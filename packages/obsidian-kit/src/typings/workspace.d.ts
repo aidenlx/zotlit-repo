@@ -1,7 +1,7 @@
 import "obsidian";
 
 // Maintained ZotLit subset of Obsidian internals. Credit: the Obsidian team.
-// Source/version: Obsidian 1.15.1; see README.md for source locations and guards.
+// Source/version: Obsidian 1.16.2; see README.md for source locations and guards.
 
 declare module "obsidian" {
   interface ViewStateResult {
@@ -9,7 +9,7 @@ declare module "obsidian" {
     done?: () => void;
   }
   interface ViewState {
-    /** Back sets it, so that the change records no history entry. Read in Obsidian 1.15.1. */
+    /** Back sets it, so that the change records no history entry. */
     popstate?: boolean;
   }
   interface WorkspaceLeaf {
@@ -17,7 +17,7 @@ declare module "obsidian" {
     updateHeader(): void;
     /** A history entry is the view descriptor and the ephemeral state together. */
     recordHistory(state: unknown): void;
-    /** Back pops the last entry of `backHistory` and shows it with `popstate`. Read in Obsidian 1.15.1. */
+    /** Back pops the last entry of `backHistory` and shows it with `popstate`. */
     history: {
       readonly backHistory: readonly unknown[];
       back(): Promise<void>;
@@ -48,11 +48,5 @@ declare module "obsidian" {
     getActiveFileView(): FileView | null;
     /** Can give an empty object when no saved workspace is available. */
     readWorkspaceFile?(): Promise<unknown>;
-
-    on(
-      name: "quick-preview",
-      callback: (file: TFile, source: string) => void,
-      ctx?: unknown,
-    ): EventRef;
   }
 }

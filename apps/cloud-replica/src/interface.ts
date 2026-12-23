@@ -207,22 +207,11 @@ export interface ReplicaMethods {
   status(): Promise<ReplicaStatus>;
   /**
    * `zotlit:query` on the copy. A query starts no sync and does not wait for the end of a sync. When the object holds a copy, the query waits until the steps of the lifecycle that came before it have run.
-   * `id` ({@link QueryId}) names the read for `cancel`. An id that another running read holds answers `query-id-in-use`, and an id of another form answers `invalid-argument`.
+   * The answer comes with its {@link ReadCost}, also when it is a refusal. `id` ({@link QueryId}) names the read for `cancel`. An id that another running read holds answers `query-id-in-use`, and an id of another form answers `invalid-argument`.
    */
-  query(args: CliArguments, id?: string): Promise<CliAnswer>;
-  /** With `cost: true`, the answer comes with its {@link ReadCost}, also when it is a refusal. */
-  query(
-    args: CliArguments,
-    id: string | undefined,
-    options: { readonly cost: true },
-  ): Promise<CostedAnswer>;
-  /** `zotlit:query-values` on the copy. `id` and `options` as in `query`. */
-  values(args: CliArguments, id?: string): Promise<CliAnswer>;
-  values(
-    args: CliArguments,
-    id: string | undefined,
-    options: { readonly cost: true },
-  ): Promise<CostedAnswer>;
+  query(args: CliArguments, id?: string): Promise<CostedAnswer>;
+  /** `zotlit:query-values` on the copy. `id` as in `query`. */
+  values(args: CliArguments, id?: string): Promise<CostedAnswer>;
   /** `zotlit:query-schema`. `id` as in `query`. */
   schema(args: CliArguments, id?: string): Promise<CliAnswer>;
   /**

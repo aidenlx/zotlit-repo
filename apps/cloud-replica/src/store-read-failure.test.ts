@@ -37,7 +37,7 @@ afterAll(async () => {
 });
 
 const queryAnswer = async (object: string) =>
-  JSON.parse(await worker.call<string>(object, "query", QUERY)) as {
+  JSON.parse(await worker.read(object, "query", QUERY)) as {
     ok: boolean;
   };
 

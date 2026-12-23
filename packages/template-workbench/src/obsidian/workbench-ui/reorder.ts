@@ -115,7 +115,7 @@ export function useReorder({
             event.clientX,
             event.clientY,
           )) as Node | null;
-        if (!into?.instanceOf(Node) || !event.currentTarget.contains(into))
+        if (!(into instanceof Node) || !event.currentTarget.contains(into))
           setOver(null);
       },
     },

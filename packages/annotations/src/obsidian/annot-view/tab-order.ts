@@ -10,7 +10,7 @@ export function confineTabOrder(grid: HTMLElement): Disposable {
     const written = new Set<Node>();
     const cards = new Set<Element>();
     for (const { target, type } of records) {
-      if (!target.instanceOf(Element)) continue;
+      if (!(target instanceof Element)) continue;
       if (type === "attributes" && target.hasAttribute(HELD)) {
         if (!written.has(target)) hold(target);
         written.add(target);
@@ -41,9 +41,9 @@ function cardsOf(grid: HTMLElement): NodeListOf<Element> {
 }
 
 function sync(card: Element): void {
-  const stop = card.instanceOf(HTMLElement) && card.tabIndex === 0;
+  const stop = card instanceof HTMLElement && card.tabIndex === 0;
   for (const control of card.querySelectorAll(FOCUSABLE)) {
-    if (!control.instanceOf(HTMLElement)) continue;
+    if (!(control instanceof HTMLElement)) continue;
     if (stop) {
       if (control.hasAttribute(HELD)) release(control);
     } else if (!control.hasAttribute(HELD) && control.tabIndex >= 0) {

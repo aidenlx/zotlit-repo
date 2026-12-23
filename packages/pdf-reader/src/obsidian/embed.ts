@@ -86,7 +86,7 @@ export class PdfEmbed extends Component {
     } else if (this.kind === "canvas") {
       reader.container.addEventListener("pointerdown", (event) => {
         const target = event.targetNode;
-        if (!target?.instanceOf(HTMLElement)) return;
+        if (!(target instanceof HTMLElement)) return;
         const layer = target.closest(".textLayer");
         if (layer && layer !== target) event.stopPropagation();
       });

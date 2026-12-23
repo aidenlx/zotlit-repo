@@ -159,10 +159,10 @@ export function templateHover(read: SuggestionSource, parent: HoverParent) {
       }
 
       move(event: MouseEvent, element = event.target) {
-        const node = element as Node | null;
-        const target = node?.instanceOf(HTMLElement)
-          ? node.closest<HTMLElement>(".cm-line span, .cm-line")
-          : null;
+        const target =
+          element instanceof HTMLElement
+            ? element.closest<HTMLElement>(".cm-line span, .cm-line")
+            : null;
         if (!target || !this.view.contentDOM.contains(target)) {
           this.#visit.rest(null);
           return;
@@ -207,10 +207,8 @@ export function templateHover(read: SuggestionSource, parent: HoverParent) {
       }
 
       leave(event: MouseEvent) {
-        const relatedTarget = event.relatedTarget as Node | null;
-        this.#visit.leave(
-          relatedTarget?.instanceOf(Node) ? relatedTarget : null,
-        );
+        const { relatedTarget } = event;
+        this.#visit.leave(relatedTarget instanceof Node ? relatedTarget : null);
       }
 
       destroy() {

@@ -37,8 +37,8 @@ ARG TARGETARCH
 ARG OBSIDIAN_VERSION
 RUN set -eu; \
     case "$TARGETARCH" in \
-      arm64) suffix=-arm64; sha=acc219e57e2630c4936e7655126572b62167ea02c2e66f8c25c948ad072b4e70 ;; \
-      amd64) suffix=; sha=09074f0635ecf366307d808d0fec06c01a87a0bcc66da6d34126ceece0eb8519 ;; \
+      arm64) suffix=-arm64; sha=d70c630c179119f6f8916e6bdd3ea419cadf2d910fe1d4f0626be74d32bae0b8 ;; \
+      amd64) suffix=; sha=22c9fb2747ce7c960e030087cc3d6fc2a1e4402a09fdb82ec131485a348527bd ;; \
     esac; \
     base="https://github.com/obsidianmd/obsidian-releases/releases/download/v${OBSIDIAN_VERSION}"; \
     curl --fail --silent --show-error --location --retry 3 "$base/obsidian-${OBSIDIAN_VERSION}${suffix}.tar.gz" -o /tmp/installer.tar.gz; \
@@ -48,7 +48,7 @@ RUN set -eu; \
     rm /tmp/installer.tar.gz
 
 # The installer carries this release's app. Verify the app separately.
-RUN echo '42bf7f34782752f159d63c17ac6bac4ad01dd55709578f9879f76f8295abb2eb  /opt/obsidian/resources/obsidian.asar' | sha256sum -c -
+RUN echo '2cd0ee589c4870b25c59d722483d3bf3d210d9ff4c5775336ebf017586f48d84  /opt/obsidian/resources/obsidian.asar' | sha256sum -c -
 
 ARG ZOTERO_VERSION
 RUN set -eu; \

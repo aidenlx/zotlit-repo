@@ -1,5 +1,5 @@
 // Maintained ZotLit subset; credit: the Obsidian and Turndown teams.
-// Source/version: Obsidian 1.15.1; see README.md for source locations.
+// Source/version: Obsidian 1.16.2; see README.md for source locations.
 
 import "obsidian";
 

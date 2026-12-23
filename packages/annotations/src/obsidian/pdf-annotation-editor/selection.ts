@@ -1416,9 +1416,8 @@ function boxDistance(box: PageBox, { x, y }: Point): number {
 
 function linkUnder(target: EventTarget | null): boolean {
   const node = target as Node | null;
-  const element = node?.instanceOf(HTMLElement)
-    ? node
-    : (node?.parentElement ?? null);
+  const element =
+    node instanceof HTMLElement ? node : (node?.parentElement ?? null);
   return element?.closest("a[href], .linkAnnotation") != null;
 }
 

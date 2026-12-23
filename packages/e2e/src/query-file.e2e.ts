@@ -313,6 +313,29 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
       return menu.rows.map((row) => row.label);
     });
     expect(folderMenu).toContain(run.m.query_file_new());
+    const breadcrumbMenu = await obRun(run.vaultId, async ({ app, page }) => {
+      const leaf = app.workspace.getLeaf("tab");
+      await leaf.openFile(
+        app.vault.getFileByPath("query-files/Reading annotations.zotquery")!,
+        { active: true },
+      );
+      const folder = leaf.view.containerEl.querySelector(
+        ".view-header-breadcrumb",
+      );
+      const menu = await page.menu("breadcrumb folder menu", () =>
+        folder!.dispatchEvent(
+          new MouseEvent("contextmenu", {
+            bubbles: true,
+            clientX: 10,
+            clientY: 10,
+          }),
+        ),
+      );
+      await menu.close();
+      leaf.detach();
+      return menu.rows.map((row) => row.label);
+    });
+    expect(breadcrumbMenu).toContain(run.m.query_file_new());
   }, 180000);
   it("shows New Zotero query table with its hotkey after Obsidian's New pills on a new tab, and creates a Query File there ready to rename", async () => {
     const command = "zotlit:new-query-file";

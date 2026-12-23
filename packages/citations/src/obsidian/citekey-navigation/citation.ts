@@ -347,8 +347,8 @@ function hoverResult(
 ): { intent: ShownHoverIntent; target: CitationHoverTarget } | null {
   const { works, where } = hover;
   const surface = where.surface;
-  const relatedTarget = event.relatedTarget as Node | null;
-  if (relatedTarget?.instanceOf(Node) && element.contains(relatedTarget)) {
+  const relatedTarget = event.relatedTarget;
+  if (relatedTarget instanceof Node && element.contains(relatedTarget)) {
     return null;
   }
 

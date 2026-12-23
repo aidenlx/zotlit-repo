@@ -252,7 +252,7 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
       expect(offered).toBe(2);
       await obRunUntil(
         run.vaultId,
-        ({ require }) => require("electron").clipboard.readText(),
+        () => window.__ztMemoryClipboard!.readText(),
         undefined,
         {
           ready: (text) => text === expected,

@@ -11,6 +11,13 @@ export async function prepareRunWindow(vaultId: string): Promise<void> {
   await installMemoryClipboard(vaultId);
   const reply = await obRun(vaultId, async ({ app, page }) => {
     window.__ztRestoreBackgroundThrottling?.();
+    // Obsidian slides a settings page in, and a press during the slide can miss its target.
+    const slide = Reflect.get(app.setting, "slide") as {
+      play(screens: unknown, options: { animate?: boolean }): void;
+    };
+    const play = slide.play.bind(slide);
+    slide.play = (screens, options) =>
+      play(screens, { ...options, animate: false });
     const remote =
       require("@electron/remote") as typeof import("@electron/remote");
     const main = remote.getCurrentWebContents();

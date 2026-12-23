@@ -36,10 +36,8 @@ async function costed(
     method,
     args,
     id,
-    { cost: true },
   );
   return {
-    text: answer,
     cost,
     answer: JSON.parse(answer) as {
       ok: boolean;
@@ -185,10 +183,3 @@ test.each<[string, "query" | "values", CliArguments]>([
     expect(JSON.stringify(cost)).not.toContain(SECRET);
   },
 );
-
-test("a caller that asks for no cost gets the text of the answer alone", async () => {
-  const args = { fields: '["key"]', limit: "2" };
-  expect(await worker.call(OBJECT, "query", args)).toBe(
-    (await costed("query", args)).text,
-  );
-});

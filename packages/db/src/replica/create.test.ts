@@ -136,10 +136,10 @@ describe("the replica stamp", () => {
   });
 
   it.each([
-    ["no full-text tables", false, 788_214_865],
-    ["the full-text tables", true, 953_815_957],
+    ["no full-text tables", false, 559_794_320],
+    ["the full-text tables", true, 738_229_594],
   ])(
-    "gives a file with %s the stamp of a file of search index version 1 and tokenizer 1",
+    "gives a file with %s a stamp that no search index version and no tokenizer version changes",
     (_, fullText, stamp) => {
       expect(replicaStamp({ pageSize: 4096, fullText })).toBe(stamp);
     },

@@ -366,10 +366,11 @@ export function useVirtualRows({
 
   const onFocus = useCallback(
     (event: { target: EventTarget }) => {
-      const target = event.target as Node;
-      const entry = target.instanceOf(Element)
-        ? target.closest<HTMLElement>("[data-index]")
-        : null;
+      const target = event.target;
+      const entry =
+        target instanceof Element
+          ? target.closest<HTMLElement>("[data-index]")
+          : null;
       const index = entry ? Number(entry.dataset.index) : -1;
       setFocused(index >= 0 && index < count ? keyOf(index) : null);
     },
