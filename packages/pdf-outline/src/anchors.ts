@@ -23,7 +23,6 @@ interface Match {
   readonly title: string;
 }
 
-/** One entry of a printed table of contents. */
 interface ContentsRow {
   readonly pageIndex: number;
   /** The first line below the title of the contents. */
@@ -101,7 +100,6 @@ function locate(
   return best;
 }
 
-/** The headings of the tags H and H1 to H6. */
 export function tagAnchors(pages: readonly OutlinePage[]): Anchor[] {
   const anchors: Anchor[] = [];
   for (const [pageIndex, { lines, tags }] of pages.entries()) {
