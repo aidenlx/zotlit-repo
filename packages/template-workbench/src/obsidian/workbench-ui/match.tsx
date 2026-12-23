@@ -29,6 +29,7 @@ import {
 import type {
   ConditionGroup,
   ConditionPath,
+  EditorCondition,
   LabelledRow,
   MatchFilter,
   MatchVocabulary,
@@ -37,11 +38,13 @@ import type {
 import {
   appendAt,
   asExpression,
-  asLabelled,
+  asVisual,
+  canMove,
   freshGroup,
   freshRow,
   fitsVocabulary,
   fromFilter,
+  groupVocabulary,
   isExpression,
   isGroup,
   moveAt,
@@ -191,7 +194,7 @@ export function MatchPane({
           isDatasetFieldKind(field.kind)
             ? FIELD_LABELS[schema][field.path]
             : undefined,
-        issue: (_, path) =>
+        issue: (path) =>
           faulty &&
           answer?.kind === "problem" &&
           placeKey(path) === placeKey(faulty.path)
@@ -366,6 +369,7 @@ export function MatchEditor<Row extends LabelledRow>({
   const { places } = storedFilter(tree, vocabulary);
   const reorder = useReorder({
     disabled,
+    accepts: (from, group) => canMove(tree, from, group),
     onMove: (from, to) => {
       const next = moveAt(tree, from, to);
       if (next === tree) return false;
@@ -416,6 +420,9 @@ function Group<Row extends LabelledRow>({
   onChange: (root: ConditionGroup<Row>) => void;
 }) {
   const look = useMatchLook();
+  const inside = groupVocabulary(group, vocabulary);
+  const stored = places.get(placeKey(path));
+  const issue = stored && vocabulary.issue?.(stored);
   const rows = useRef<HTMLUListElement>(null);
   const focusAdded = useRef(false);
   useEffect(() => {
@@ -440,24 +447,28 @@ function Group<Row extends LabelledRow>({
         className={look("actions", matchActions)}
         {...reorder.header(path)}
       >
-        <MatchSelect
-          aria-label={m.workbench_match_match()}
-          value={group.match}
-          onChange={(value) =>
-            onChange(
-              updateGroup(root, path, (node) => ({
-                ...node,
-                match:
-                  value === "any" ? "any" : value === "none" ? "none" : "all",
-              })),
-            )
-          }
-          options={[
-            { value: "all", label: m.workbench_match_match_all() },
-            { value: "any", label: m.workbench_match_match_any() },
-            { value: "none", label: m.workbench_match_match_none() },
-          ]}
-        />
+        {group.match === "annotation" ? (
+          <AnnotationHead />
+        ) : (
+          <MatchSelect
+            aria-label={m.workbench_match_match()}
+            value={group.match}
+            onChange={(value) =>
+              onChange(
+                updateGroup(root, path, (node) => ({
+                  ...node,
+                  match:
+                    value === "any" ? "any" : value === "none" ? "none" : "all",
+                })),
+              )
+            }
+            options={[
+              { value: "all", label: m.workbench_match_match_all() },
+              { value: "any", label: m.workbench_match_match_any() },
+              { value: "none", label: m.workbench_match_match_none() },
+            ]}
+          />
+        )}
         {path.length > 0 && (
           <button
             data-part="icon-button"
@@ -502,9 +513,9 @@ function Group<Row extends LabelledRow>({
               >
                 {index === 0
                   ? m.workbench_match_conjunction_where()
-                  : group.match === "all"
-                    ? m.workbench_match_conjunction_and()
-                    : m.workbench_match_conjunction_or()}
+                  : group.match === "any" || group.match === "none"
+                    ? m.workbench_match_conjunction_or()
+                    : m.workbench_match_conjunction_and()}
               </span>
             )}
             {isGroup(node) ? (
@@ -521,7 +532,7 @@ function Group<Row extends LabelledRow>({
               <Row
                 condition={node}
                 stored={places.get(placeKey([...path, index])) ?? null}
-                vocabulary={vocabulary}
+                vocabulary={inside}
                 onChange={(next) =>
                   onChange(replaceAt(root, [...path, index], next))
                 }
@@ -542,22 +553,42 @@ function Group<Row extends LabelledRow>({
           type="button"
           onClick={() => {
             focusAdded.current = true;
-            onChange(appendAt(root, path, placeholderRow(vocabulary)));
+            onChange(appendAt(root, path, placeholderRow(inside)));
           }}
         >
           <Icon name="plus" />
           {m.workbench_match_add_condition()}
         </button>
-        <button
-          data-part="button"
-          className={look("button", matchButton)}
-          type="button"
-          onClick={() => onChange(appendAt(root, path, freshGroup(vocabulary)))}
-        >
-          <Icon name="plus" />
-          {m.workbench_match_add_group()}
-        </button>
+        {group.match !== "annotation" && (
+          <button
+            data-part="button"
+            className={look("button", matchButton)}
+            type="button"
+            onClick={() =>
+              onChange(appendAt(root, path, freshGroup(vocabulary, "all")))
+            }
+          >
+            <Icon name="plus" />
+            {m.workbench_match_add_group()}
+          </button>
+        )}
+        {group.match !== "annotation" && vocabulary.annotation && (
+          <button
+            data-part="button"
+            className={look("button", matchButton)}
+            type="button"
+            onClick={() =>
+              onChange(
+                appendAt(root, path, freshGroup(vocabulary, "annotation")),
+              )
+            }
+          >
+            <Icon name="plus" />
+            {m.workbench_match_add_annotation_group()}
+          </button>
+        )}
       </div>
+      {issue && <ConditionIssue message={issue} />}
     </div>
   );
 }
@@ -572,12 +603,11 @@ function Row<Row extends LabelledRow>({
   condition: RowCondition<Row>;
   stored: FilterPath | null;
   vocabulary: MatchVocabulary<Row>;
-  onChange: (condition: RowCondition<Row>) => void;
+  onChange: (condition: EditorCondition<Row>) => void;
   onRemove: () => void;
 }) {
   const look = useMatchLook();
-  const issue =
-    stored === null ? null : (vocabulary.issue?.(condition, stored) ?? null);
+  const issue = stored === null ? null : (vocabulary.issue?.(stored) ?? null);
   const place = stored === null ? null : placeKey(stored);
   const findFault = vocabulary.fault;
   const fault = useMemo(
@@ -585,13 +615,13 @@ function Row<Row extends LabelledRow>({
     // oxlint-disable-next-line react-hooks/exhaustive-deps -- `place` stands for `stored`, a new array on each render
     [findFault, place],
   );
-  const labelled = isExpression(condition)
+  const visual = isExpression(condition)
     ? condition.text.trim() === ""
       ? placeholderRow(vocabulary)
-      : asLabelled(condition, vocabulary)
+      : asVisual(condition.text, vocabulary)
     : null;
   const editVisually =
-    labelled === null
+    visual === null
       ? m.workbench_match_edit_visually_unavailable()
       : m.workbench_match_edit_visually();
   const kind = isExpression(condition)
@@ -662,10 +692,10 @@ function Row<Row extends LabelledRow>({
               data-part="icon-button"
               className={matchIconButton}
               type="button"
-              aria-disabled={labelled === null || undefined}
+              aria-disabled={visual === null || undefined}
               {...tooltipAttrs(editVisually)}
               onClick={() => {
-                if (labelled) onChange(labelled);
+                if (visual) onChange(visual);
               }}
             >
               <Icon name="sliders-horizontal" />
@@ -692,18 +722,32 @@ function Row<Row extends LabelledRow>({
           </button>
         </div>
       </div>
-      {issue && (
-        <p
-          role="alert"
-          data-part="error"
-          className={look(
-            "error",
-            "zt:pt-1 zt:text-xs zt:leading-normal zt:text-pretty zt:text-(--text-error)",
-          )}
-        >
-          {issue}
-        </p>
-      )}
+      {issue && <ConditionIssue message={issue} />}
     </div>
+  );
+}
+
+function ConditionIssue({ message }: { message: string }) {
+  const look = useMatchLook();
+  return (
+    <p
+      role="alert"
+      data-part="error"
+      className={look(
+        "error",
+        "zt:pt-1 zt:text-xs zt:leading-normal zt:text-pretty zt:text-(--text-error)",
+      )}
+    >
+      {message}
+    </p>
+  );
+}
+
+function AnnotationHead() {
+  return (
+    <span className="zt:flex zt:min-h-(--input-height) zt:items-center zt:gap-(--size-2-2) zt:ps-(--size-2-3) zt:text-sm">
+      <Icon name="highlighter" />
+      {m.workbench_match_match_annotation()}
+    </span>
   );
 }

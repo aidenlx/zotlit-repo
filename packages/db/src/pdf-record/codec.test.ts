@@ -17,7 +17,7 @@ const page = (pageIndex: number): PageFacts => ({
   lines: [
     {
       text: `Page ${pageIndex}`,
-      sup: [[5, 6]],
+      raised: [{ span: [5, 6], fontSize: 6.6, rise: 3.3 }],
       hyphenDropped: false,
       endsParagraph: true,
       box: [72.1, 700.3, 300.7, 712.2],
@@ -49,8 +49,7 @@ const page = (pageIndex: number): PageFacts => ({
 });
 
 const record: PageStructureRecord = {
-  schemaVersion: 1,
-  extractorVersion: 1,
+  version: 1,
   contentHash: "hash",
   tagged: true,
   pageLabels: null,

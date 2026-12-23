@@ -3,7 +3,7 @@ import type { PageFacts } from "#pdf-record/index.ts";
 import type { UnitQuery, UnitRange } from "#search/unit-search.ts";
 
 import type { PageLines } from "./page-text.ts";
-import { pageBody, withNextPage } from "./page-text.ts";
+import { pageBody, withNextPage, withPageBreak } from "./page-text.ts";
 import { filesWithPages } from "./sql/filesWithPages.sql";
 import { pageRanks } from "./sql/pageRanks.sql";
 import { pageRanksIn } from "./sql/pageRanksIn.sql";
@@ -11,7 +11,7 @@ import { pagesAt } from "./sql/pagesAt.sql";
 import { partsAt } from "./sql/partsAt.sql";
 import type { PdfAttachment } from "./store.ts";
 
-import { decodePages, partOfPage } from "#pdf-record/index.ts";
+import { decodePages, partOfPage, RECORD_VERSION } from "#pdf-record/index.ts";
 import { textMarks } from "#search/unit-marks.ts";
 
 export interface PageRow extends PdfAttachment {
@@ -69,6 +69,7 @@ export interface PageMarks {
   readonly printed: string | null;
   readonly fallback: string | null;
   readonly pageCount: number;
+  /** The next page starts after a line break, or after a soft hyphen in a word. */
   readonly text: string;
   readonly ranges: readonly UnitRange[];
 }
@@ -76,7 +77,7 @@ export interface PageMarks {
 const placeOf = (textID: number, pageIndex: number) =>
   `${textID} ${partOfPage(pageIndex).part}`;
 
-/** Null for a page that the store no longer has. */
+/** Null for a page that the store no longer has, or has in a record of another version. */
 export function pageMarks(
   db: ZoteroDatabase,
   sourceID: string,
@@ -93,6 +94,7 @@ export function pageMarks(
   const rows = db.all(
     pagesAt({
       sourceID,
+      version: RECORD_VERSION,
       pages: JSON.stringify(
         pages.map(({ itemID, pageIndex }) => [itemID, pageIndex]),
       ),
@@ -135,27 +137,29 @@ export function pageMarks(
   );
   const marks = pages.map((): PageMarks | null => null);
   for (const [at, row] of rows.entries()) {
-    const { text, ownLength } = texts[at]!;
+    const { text, nextStart } = texts[at]!;
     const { pageCount } = row;
-    const next = ownLength + 1;
     const onPage =
-      ranges[at]!.length === 0 || ranges[at]!.some(([start]) => start < next);
+      ranges[at]!.length === 0 ||
+      ranges[at]!.some(([start]) => start < nextStart);
     marks[row.place] = onPage
       ? {
           pageIndex: row.pageIndex,
           printed: row.printed,
           fallback: row.fallback,
           pageCount,
-          text,
-          ranges: ranges[at]!,
+          ...withPageBreak(texts[at]!, ranges[at]!),
         }
       : {
           pageIndex: row.pageIndex + 1,
           printed: row.nextPrinted,
           fallback: row.nextFallback,
           pageCount,
-          text: text.slice(next),
-          ranges: ranges[at]!.map(([start, end]) => [start - next, end - next]),
+          text: text.slice(nextStart),
+          ranges: ranges[at]!.map(([start, end]) => [
+            start - nextStart,
+            end - nextStart,
+          ]),
         };
   }
   return marks;

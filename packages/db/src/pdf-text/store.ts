@@ -40,10 +40,7 @@ import { writePart } from "./sql/writePart.sql";
 import { writePdfTextMeta } from "./sql/writePdfTextMeta.sql";
 import { writeText } from "./sql/writeText.sql";
 
-import { decodeRecord } from "#pdf-record/index.ts";
-
-/** A PDF whose text has another version is read again. */
-export const PDF_TEXT_VERSION = 1;
+import { decodeRecord, RECORD_VERSION } from "#pdf-record/index.ts";
 
 export interface PdfAttachment {
   readonly itemID: number;
@@ -133,7 +130,7 @@ export function syncAttachments(
       const file = files.get(itemID);
       if (file?.key !== key || file.libraryID !== libraryID) return null;
       files.delete(itemID);
-      return file.version === PDF_TEXT_VERSION
+      return file.version === RECORD_VERSION
         ? {
             size: file.size,
             modifiedMs: file.modifiedMs,
@@ -202,7 +199,7 @@ export function keepKnownFile(
 ): HeldText | null {
   return inOneWrite(db, (tx) => {
     const text = tx.get(textByHash({ md5: file.md5 }));
-    if (text?.version !== PDF_TEXT_VERSION) return null;
+    if (text?.version !== RECORD_VERSION) return null;
     keepFile(tx, file, text.textID);
     return {
       size: file.size,
@@ -220,12 +217,12 @@ export function keepPdfText(
 ): void {
   inOneWrite(db, (tx) => {
     const known = tx.get(textByHash({ md5: file.md5 }));
-    if (known?.version === PDF_TEXT_VERSION)
+    if (known?.version === RECORD_VERSION)
       return keepFile(tx, file, known.textID);
     const { textID } = tx.get(
       writeText({
         md5: file.md5,
-        version: PDF_TEXT_VERSION,
+        version: RECORD_VERSION,
         pageCount,
         textPages,
       }),
@@ -313,7 +310,12 @@ export function* settleTexts(
 ): Generator<void, void> {
   yield* forgetUnused(db);
   for (;;) {
-    const next = db.get(textWithOldRules({ rules: PAGE_RULES_VERSION }));
+    const next = db.get(
+      textWithOldRules({
+        version: RECORD_VERSION,
+        rules: PAGE_RULES_VERSION,
+      }),
+    );
     if (next === undefined) return;
     const { textID } = next;
     const parts = db.all(partsOf({ textID }));

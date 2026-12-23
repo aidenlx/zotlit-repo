@@ -1,11 +1,14 @@
 import { describe, expect, it } from "vitest";
 
+import { UNIT_TERMS } from "@zotlit/db/search/limits";
+
 import {
   matchParts,
   matchPlace,
   readMatches,
   searchCoverageNote,
   searchHasWord,
+  shownCut,
 } from "./view-search.ts";
 
 const MATCH = {
@@ -88,14 +91,22 @@ describe("searchCoverageNote", () => {
   ])(
     "names the state that leaves out the most rows: $kind",
     ({ items, units, cut, kind }) => {
-      const note = searchCoverageNote(
-        [
+      const note = searchCoverageNote({
+        indexes: [
           { index: "items", state: items, cut: false },
           { index: "units", state: units, cut },
         ],
-        1,
-      );
+        terms: [],
+      });
       expect(note?.kind ?? null).toBe(kind);
     },
   );
+
+  it("counts the terms of the search, not its OR groups", () => {
+    const term = { text: "memory", quoted: false, excluded: false };
+    const units = { index: "units", state: ready, cut: true } as const;
+    expect(
+      shownCut([{ ...units, droppedTerms: true }], [[term, term], [term]]).cut,
+    ).toEqual({ cause: "terms", terms: 3, limit: UNIT_TERMS });
+  });
 });

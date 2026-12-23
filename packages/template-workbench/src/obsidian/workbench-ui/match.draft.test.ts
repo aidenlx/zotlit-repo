@@ -1,7 +1,18 @@
 import { expect, it } from "vitest";
 
-import type { ConditionGroup, ExpressionCondition } from "./match.draft.ts";
-import { moveAt } from "./match.draft.ts";
+import type {
+  ConditionGroup,
+  ExpressionCondition,
+  LabelledRow,
+  MatchVocabulary,
+} from "./match.draft.ts";
+import {
+  fitsVocabulary,
+  fromFilter,
+  moveAt,
+  removeAt,
+  storedFilter,
+} from "./match.draft.ts";
 
 type Tree = ConditionGroup<ExpressionCondition>;
 
@@ -103,4 +114,90 @@ it("answers the same tree when either path names no node", () => {
   expect(moveAt(tree, [9], { group: [], index: 0 })).toBe(tree);
   expect(moveAt(tree, [0], { group: [1], index: 0 })).toBe(tree);
   expect(moveAt(tree, [0], { group: [7], index: 0 })).toBe(tree);
+});
+
+interface Field extends LabelledRow {
+  value: string;
+}
+
+const fields = (prefix: string): MatchVocabulary<Field> => ({
+  newKind: `${prefix}color`,
+  kinds: [`${prefix}color`, `${prefix}tag`].map((kind) => ({
+    kind,
+    label: kind,
+    fresh: () => ({ kind, value: "" }),
+    parse: (text) => {
+      const [path, value] = text.split(" == ");
+      return path === kind && value ? { kind, value } : null;
+    },
+    format: (row) => (row.value === "" ? null : `${kind} == ${row.value}`),
+    renderValue: () => null,
+  })),
+});
+
+const vocabulary: MatchVocabulary<Field> = {
+  ...fields(""),
+  annotation: fields("value."),
+};
+
+const ONE = "annotations.filter(value.color == 1 && value.x).length > 0";
+
+it("reads the expression of one annotation as a group, and stores the same expression at the place of the group", () => {
+  const filter = { and: ["color == 1", { or: [ONE, "color == 2"] }] };
+  const root = fromFilter(filter, vocabulary);
+  expect(root.conditions[1]).toEqual({
+    kind: "group",
+    match: "any",
+    conditions: [
+      {
+        kind: "group",
+        match: "annotation",
+        conditions: [
+          { kind: "value.color", value: "1" },
+          { kind: "expression", text: "value.x" },
+        ],
+      },
+      { kind: "color", value: "2" },
+    ],
+  });
+  expect(fitsVocabulary(root, vocabulary)).toBe(true);
+  const stored = storedFilter(root, vocabulary);
+  expect(stored.filter).toEqual(filter);
+  expect(stored.places.get("1.0")).toEqual([1, 0]);
+  expect(storedFilter(removeAt(root, [1, 0, 1]), vocabulary).filter).toEqual({
+    and: [
+      "color == 1",
+      {
+        or: ["annotations.filter(value.color == 1).length > 0", "color == 2"],
+      },
+    ],
+  });
+});
+
+it("reads a filter that is one annotation expression as a group inside the root", () => {
+  expect(fromFilter(ONE, vocabulary)).toMatchObject({
+    match: "all",
+    conditions: [{ match: "annotation" }],
+  });
+});
+
+it("keeps the expression as code where the vocabulary has no annotation group", () => {
+  expect(fromFilter({ and: [ONE] }, fields("")).conditions).toEqual([
+    { kind: "expression", text: ONE },
+  ]);
+});
+
+it("moves a row inside a group about one annotation, and not into or out of it", () => {
+  const root = fromFilter({ and: ["color == 1", ONE] }, vocabulary);
+  expect(moveAt(root, [0], { group: [1], index: 0 })).toBe(root);
+  expect(moveAt(root, [1, 0], { group: [], index: 0 })).toBe(root);
+  expect(
+    storedFilter(moveAt(root, [1, 0], { group: [1], index: 1 }), vocabulary)
+      .filter,
+  ).toEqual({
+    and: [
+      "color == 1",
+      "annotations.filter(value.x && value.color == 1).length > 0",
+    ],
+  });
 });

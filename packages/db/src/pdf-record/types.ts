@@ -1,7 +1,12 @@
 /** Left, bottom, right and top, in points of the user space of the page. */
 export type Rect = readonly [number, number, number, number];
 
-export const RECORD_SCHEMA_VERSION = 1;
+/**
+ * Raise it with each change of the fields, of their values or of the stored
+ * form in `codec.ts`, also between two releases. The plugin then reads each PDF
+ * again.
+ */
+export const RECORD_VERSION = 2;
 
 /** A place in the document. `x` and `y` are null when the PDF names only the page. */
 export interface PageTarget {
@@ -25,8 +30,14 @@ export interface OutlineEntry {
   readonly target: PageTarget | null;
 }
 
-/** The start of a part of a text and the place after its end, for `slice`. */
-export type TextSpan = readonly [start: number, end: number];
+/** Characters above the baseline of their line, all of one font size and one height, such as the 14 of a citation. */
+export interface RaisedRun {
+  /** For `text.slice(start, end)`. */
+  readonly span: readonly [start: number, end: number];
+  readonly fontSize: number;
+  /** From the baseline of the line to that of the characters. */
+  readonly rise: number;
+}
 
 /** The ID of a line is its page index and its index in the page. */
 export interface LineFacts {
@@ -41,8 +52,8 @@ export interface LineFacts {
   readonly rotation: number;
   /** A y value; for a rotation of 90 or 270, an x value. */
   readonly baseline: number;
-  /** The raised small numbers in the text, such as the 14 of a citation. Absent when there are none, or when `rotation` is not 0. */
-  readonly sup?: readonly TextSpan[];
+  /** Absent when there are none, or when `rotation` is not 0. */
+  readonly raised?: readonly RaisedRun[];
 }
 
 export const TAG_ROLES = [
@@ -115,8 +126,7 @@ export interface ReadPage {
 export type PageFacts = ReadPage | { readonly status: "failed" };
 
 export interface DocumentFacts {
-  readonly schemaVersion: number;
-  readonly extractorVersion: number;
+  readonly version: number;
   /** The MD5 of the file, in hex. */
   readonly contentHash: string;
   readonly tagged: boolean;

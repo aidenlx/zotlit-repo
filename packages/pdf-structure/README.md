@@ -64,9 +64,8 @@ pnpm --filter @zotlit/pdf-structure extract-record --list pdfs.txt --out records
 ```
 
 The command writes one JSON file for each PDF, in UTF-8. The same PDF gives the
-same bytes on Node.js. A program that reads the files checks `schemaVersion` and
-`extractorVersion` first. A new shape raises the first one, and other values in
-the same shape raise the second one.
+same bytes on Node.js. A program that reads the files checks `version` first:
+it changes with each change of the fields or of their values.
 
 The rules for all fields:
 
@@ -80,17 +79,16 @@ The rules for all fields:
 
 ### Document
 
-| Field              | Value                                                                                                                                                                |
-| ------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `schemaVersion`    | The version of the shape of the record.                                                                                                                              |
-| `extractorVersion` | The version of the values in it.                                                                                                                                     |
-| `contentHash`      | The MD5 of the PDF file, in lower-case hex.                                                                                                                          |
-| `tagged`           | `true` when the file says that it is a tagged PDF. A file can have tags and not say so.                                                                              |
-| `pageLabels`       | The page labels that the file gives, one text for each page. `null` when it gives none.                                                                              |
-| `detectedLabels`   | One label for each page from Zotero's heuristic, which reads printed page numbers. It can be the catalog label, `"-"`, or the page number from 1 when it found none. |
-| `fonts`            | The fonts that a line names, in the order of their first line.                                                                                                       |
-| `outline`          | All entries of the outline (bookmarks) in reading order, each parent before its children. Empty when there are none.                                                 |
-| `pages`            | One entry for each page of the file.                                                                                                                                 |
+| Field            | Value                                                                                                                                                                |
+| ---------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `version`        | `RECORD_VERSION` of the code that made the record.                                                                                                                   |
+| `contentHash`    | The MD5 of the PDF file, in lower-case hex.                                                                                                                          |
+| `tagged`         | `true` when the file says that it is a tagged PDF. A file can have tags and not say so.                                                                              |
+| `pageLabels`     | The page labels that the file gives, one text for each page. `null` when it gives none.                                                                              |
+| `detectedLabels` | One label for each page from Zotero's heuristic, which reads printed page numbers. It can be the catalog label, `"-"`, or the page number from 1 when it found none. |
+| `fonts`          | The fonts that a line names, in the order of their first line.                                                                                                       |
+| `outline`        | All entries of the outline (bookmarks) in reading order, each parent before its children. Empty when there are none.                                                 |
+| `pages`          | One entry for each page of the file.                                                                                                                                 |
 
 A **font** has `name` (as in the PDF file, with a subset prefix such as
 `ABCDEF+`), `family` (the name with no prefix, style or producer suffix, for a
@@ -120,17 +118,17 @@ no such coordinate, for example for a target that fits the whole page.
 
 ### Line
 
-| Field           | Value                                                                                                                                                                                                                                         |
-| --------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `text`          | The text, with single spaces between words.                                                                                                                                                                                                   |
-| `hyphenDropped` | `true` when a hyphen at the end of the line is not in `text`, because it divides a word.                                                                                                                                                      |
-| `endsParagraph` | `true` when Zotero's reader ends a paragraph after the line.                                                                                                                                                                                  |
-| `box`           | The box around the characters, to 0.1 point.                                                                                                                                                                                                  |
-| `font`          | The index in `fonts` of the font of most characters.                                                                                                                                                                                          |
-| `fontSize`      | The median font size of the characters, to 0.1 point.                                                                                                                                                                                         |
-| `rotation`      | The turn of the text in the page: 0, 90, 180 or 270 degrees.                                                                                                                                                                                  |
-| `baseline`      | The median baseline, to 0.1 point. It is a y value, or an x value for a `rotation` of 90 or 270.                                                                                                                                              |
-| `sup`           | The small raised numbers in `text`, such as the 14 or the 12–15 of a citation, each as `[start, end]` for `text.slice(start, end)`. A run with other characters is not in it. Absent when the line has none, or when its `rotation` is not 0. |
+| Field           | Value                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                |
+| --------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `text`          | The text, with single spaces between words.                                                                                                                                                                                                                                                                                                                                                                                                                                                                          |
+| `hyphenDropped` | `true` when a hyphen at the end of the line is not in `text`, because it divides a word.                                                                                                                                                                                                                                                                                                                                                                                                                             |
+| `endsParagraph` | `true` when Zotero's reader ends a paragraph after the line.                                                                                                                                                                                                                                                                                                                                                                                                                                                         |
+| `box`           | The box around the characters, to 0.1 point.                                                                                                                                                                                                                                                                                                                                                                                                                                                                         |
+| `font`          | The index in `fonts` of the font of most characters.                                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
+| `fontSize`      | The median font size of the characters, to 0.1 point.                                                                                                                                                                                                                                                                                                                                                                                                                                                                |
+| `rotation`      | The turn of the text in the page: 0, 90, 180 or 270 degrees.                                                                                                                                                                                                                                                                                                                                                                                                                                                         |
+| `baseline`      | The median baseline, to 0.1 point. It is a y value, or an x value for a `rotation` of 90 or 270.                                                                                                                                                                                                                                                                                                                                                                                                                     |
+| `raised`        | The characters above the baseline of the line, such as the 14 of a citation, the 2 of a square or a footnote mark. One entry for each run of one font size and one height: `span` is `[start, end]` for `text.slice(start, end)`, `fontSize` is its size, and `rise` is the height of its baseline above `baseline`, both to 0.1 point. The record does not say what a run means. A height of up to 0.1 of the font size of the line does not count. Absent when the line has none, or when its `rotation` is not 0. |
 
 ### Tag
 

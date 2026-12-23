@@ -3,9 +3,9 @@ import type { StructuredChar, ZoteroChar } from "#chars.ts";
 import type { FontFacts, LineFacts, TextQuality } from "@zotlit/db/pdf-record";
 
 import { fontFacts } from "./fonts.ts";
+import { raisedRuns } from "./raised.ts";
 import type { PdfChar, PdfTextItem } from "./source.ts";
 import { mcidOf, rectOf, tenth } from "./source.ts";
-import { numericSuperscripts } from "./superscripts.ts";
 
 import { linesOfChars, median } from "#printed-lines.ts";
 
@@ -68,7 +68,8 @@ export function pageLines(
     ({ printed, chars }, index): LineFacts => {
       for (const mcid of chars.flatMap(({ mcids }) => mcids))
         linesOfMcid.set(mcid, (linesOfMcid.get(mcid) ?? new Set()).add(index));
-      const sup = numericSuperscripts(chars);
+      const baseline = median(chars.map((char) => char.baseline));
+      const raised = raisedRuns(chars, baseline);
       const fontName = dominant(chars.map((char) => char.fontName));
       return {
         text: printed.text,
@@ -83,8 +84,8 @@ export function pageLines(
         font: fonts.indexOf(chars.find((char) => char.fontName === fontName)!),
         fontSize: tenth(printed.fontSize),
         rotation: chars[0]!.rotation,
-        baseline: tenth(median(chars.map(({ baseline }) => baseline))),
-        ...(sup.length > 0 && { sup }),
+        baseline: tenth(baseline),
+        ...(raised.length > 0 && { raised }),
       };
     },
   );

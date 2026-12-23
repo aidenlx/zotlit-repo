@@ -1,4 +1,5 @@
 import type { ConditionIssue } from "#core/query-view/query-file.ts";
+import type { SearchReading } from "#core/search-input/field.ts";
 import type {
   LibraryRead,
   ViewDiagnostic,
@@ -12,7 +13,7 @@ import type {
 } from "#worker/item-query/query-view.ts";
 
 import { nameDictionary } from "@zotlit/item-query";
-import type { NameDictionary, SearchIndexCoverage } from "@zotlit/item-query";
+import type { NameDictionary } from "@zotlit/item-query";
 import type { ReaderDiagnosticSource } from "@zotlit/obsidian-kit/reader-diagnostic.ts";
 import * as m from "@zotlit/plugin-messages/messages.ts";
 import type { PlacedFault } from "@zotlit/template-workbench/core/language/index.ts";
@@ -38,8 +39,7 @@ export interface ResultSnapshot {
   overflowed?: true;
   ranked: boolean;
   warnings: readonly QueryViewWarning[];
-  searchIndexes: readonly SearchIndexCoverage[];
-  searchTerms: number;
+  search: SearchReading | null;
   formulaIssues: NameDictionary<FormulaIssue>;
 }
 
@@ -64,8 +64,7 @@ export const NO_RESULTS: ResultSnapshot = {
   truncated: false,
   ranked: false,
   warnings: [],
-  searchIndexes: [],
-  searchTerms: 0,
+  search: null,
   formulaIssues: nameDictionary(),
 };
 
@@ -99,7 +98,10 @@ export function readySnapshot(
     rows,
     ranked,
     formulaIssues,
-  }: Pick<ResultSnapshot, "rows" | "ranked" | "formulaIssues">,
+    searchText = "",
+  }: Pick<ResultSnapshot, "rows" | "ranked" | "formulaIssues"> & {
+    searchText?: string | undefined;
+  },
 ): ResultSnapshot {
   const byKey = new Map(rows.map((row) => [row.indexedKey, row]));
   return {
@@ -127,8 +129,7 @@ export function readySnapshot(
             ).values(),
           ]
         : NO_RESULTS.warnings,
-    searchIndexes: result.search?.indexes ?? NO_RESULTS.searchIndexes,
-    searchTerms: result.search?.terms.flat().length ?? NO_RESULTS.searchTerms,
+    search: result.search ? { text: searchText, search: result.search } : null,
     formulaIssues,
   };
 }

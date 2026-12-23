@@ -6,6 +6,7 @@ import { isItemKey } from "@zotlit/zotero-types/keys";
 
 import type { FakeItemMeta, FakeLibrary, FakeUser } from "./fake-zotero-api.ts";
 
+const CONTROL_CHARACTERS_RE = regex("[\\u0000-\\u0008\\u000b-\\u001f\\u007f]", "g");
 const MAX_WRITE_ITEMS = 50;
 const MAX_TEXT_CHARACTERS = 7500;
 const MAX_PAGE_LABEL_BYTES = 50;
@@ -52,7 +53,11 @@ export interface FakeWriter {
 }
 
 export function parseItems(body: string): readonly unknown[] {
-  const items: unknown = JSON.parse(body);
+  const items: unknown = JSON.parse(body, (_name, value: unknown) =>
+    typeof value === "string"
+      ? value.replaceAll(CONTROL_CHARACTERS_RE, "")
+      : value,
+  );
   if (!Array.isArray(items))
     throw refuse(400, "Uploaded data must be a JSON array");
   if (items.length > MAX_WRITE_ITEMS)

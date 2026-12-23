@@ -45,7 +45,8 @@ export function hitLabel(hit: Hit): string | null {
   }
 }
 
-const PAGE_BREAK = "\n";
+/** A soft hyphen is a page break in a word. */
+const PAGE_BREAK = /[\n\u{ad}]/gu;
 const QUOTE_LEAD = 60;
 
 /** The quote ends at the last match on the page of the first match. */
@@ -55,9 +56,9 @@ export function pageQuote({ text, ranges }: Marked): {
 } {
   const first = ranges[0];
   if (first === undefined) return { quote: "", before: "" };
-  const from = text.lastIndexOf(PAGE_BREAK, first[0]) + 1;
-  const at = text.indexOf(PAGE_BREAK, first[0]);
-  const to = at === -1 ? text.length : at;
+  const breaks = Array.from(text.matchAll(PAGE_BREAK), ({ index }) => index);
+  const from = (breaks.findLast((at) => at < first[0]) ?? -1) + 1;
+  const to = breaks.find((at) => at > first[0]) ?? text.length;
   const end = ranges.findLast(([, rangeEnd]) => rangeEnd <= to)?.[1] ?? to;
   return {
     quote: text.slice(first[0], end),

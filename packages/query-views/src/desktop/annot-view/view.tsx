@@ -339,7 +339,7 @@ export class AnnotationView extends ItemView implements HistorySurface {
     super.onPaneMenu(menu, source);
     const actions = this.#layout.actions;
     if (!actions) return;
-    const { file, view } = this.#query.state.getState();
+    const { file, saved: view } = this.#query.state.getState();
     buildPaneMenu(menu, {
       state: this.snapshot,
       actions,

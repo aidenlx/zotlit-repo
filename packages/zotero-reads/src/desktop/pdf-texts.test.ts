@@ -279,6 +279,37 @@ describe.skipIf(LIBRARY === null)("the text of the PDFs", () => {
   );
 
   it.effect(
+    "reads and finds a PDF while the text of another one is of a version that it cannot decode",
+    Effect.fnUntraced(function* () {
+      const store = String(++stores);
+      const rivers = pdf(11, "PDF00001", "rivers");
+      yield* Effect.gen(function* () {
+        const texts = yield* PdfTexts;
+        yield* texts.library;
+        yield* texts.keep(rivers, RIVERS);
+        yield* texts.keep(pdf(12, "PDF00002", "glaciers"), NUMBERED);
+      }).pipe(Effect.provide(layerWindow(SEED, store)));
+      using sqlite = new DatabaseSync(join(root, `${store}.sqlite`));
+      sqlite.exec(`
+        update pdfText set version = version - 1, rules = 0;
+        update pdfTextPart set data = x'00';`);
+
+      const found = yield* Effect.gen(function* () {
+        const texts = yield* PdfTexts;
+        yield* texts.library;
+        yield* texts.keep(rivers, RIVERS);
+        return yield* pagesFor("is");
+      }).pipe(Effect.provide(layerWindow(SEED, store)));
+      expect(new Map(found.map(({ key, marked }) => [key, marked]))).toEqual(
+        new Map([
+          ["PDF00001", ["is"]],
+          ["PDF00002", []],
+        ]),
+      );
+    }),
+  );
+
+  it.effect(
     "finds and marks a compound over a line end",
     Effect.fnUntraced(function* () {
       const pages = [["Each self-report and self\u{ad}", "report"]];
@@ -294,6 +325,38 @@ describe.skipIf(LIBRARY === null)("the text of the PDFs", () => {
       }).pipe(Effect.provide(layerWindow(SEED)));
       expect(found).toMatchObject([{ marked: ["and self-report"] }]);
     }),
+  );
+
+  it.effect(
+    "finds a word and a phrase over a page end on the page where they start, and marks them",
+    Effect.fnUntraced(
+      function* () {
+        const texts = yield* PdfTexts;
+        yield* texts.library;
+        yield* texts.keep(pdf(11, "PDF00001", "demonstrated"), {
+          parts: encodeRecord(
+            printedRecord([
+              ["We have demon\u{ad}"],
+              ["strated a small effect."],
+            ]),
+          ),
+          pageCount: 2,
+          textPages: 2,
+        });
+
+        const word = yield* pagesFor("demonstrated");
+        expect(word).toMatchObject([
+          { pageIndex: 0, marked: ["demon\u{ad}strated"] },
+        ]);
+        const phrase = yield* pagesFor('"have demonstrated a small"');
+        expect(phrase).toMatchObject([
+          { pageIndex: 0, marked: ["have demon\u{ad}strated a small"] },
+        ]);
+        const [onNext] = yield* pagesFor("effect");
+        expect(onNext).toMatchObject({ pageIndex: 1, marked: ["effect"] });
+      },
+      Effect.provide(layerWindow(SEED)),
+    ),
   );
 
   it("gives a page to the attachments of the library that is open, not to those of another with the same file", () => {

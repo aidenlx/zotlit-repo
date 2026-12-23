@@ -78,16 +78,6 @@ export const formatVersions: readonly FormatVersion[] = [
     constant: "CONTRACT_VERSION",
   },
   {
-    name: "PDF page-structure record",
-    file: "packages/db/src/pdf-record/types.ts",
-    constant: "RECORD_SCHEMA_VERSION",
-  },
-  {
-    name: "PDF page-structure extractor",
-    file: "packages/pdf-structure/src/record/extract.ts",
-    constant: "RECORD_EXTRACTOR_VERSION",
-  },
-  {
     name: "Item Index",
     file: "packages/db/src/search/index-tables.ts",
     constant: "SEARCH_INDEX_VERSION",
@@ -98,18 +88,13 @@ export const formatVersions: readonly FormatVersion[] = [
     constant: "UNIT_INDEX_VERSION",
   },
   {
-    name: "PDF text record",
-    file: "packages/db/src/pdf-text/store.ts",
-    constant: "PDF_TEXT_VERSION",
-  },
-  {
     name: "PDF page index rules",
     file: "packages/db/src/pdf-text/page-text.ts",
     constant: "PAGE_RULES_VERSION",
   },
 ];
 
-/** A numeric version in the src of a workspace that is not a ZotLit-owned persisted format, and the contract that sets it. */
+/** A numeric version in the src of a workspace that does not follow the rule of one bump per release, and the contract that sets it. */
 export interface OtherVersion {
   file: string;
   constant: string;
@@ -131,6 +116,12 @@ export const otherVersions: readonly OtherVersion[] = [
     file: "packages/notes/src/core/note-import/note-marks.ts",
     constant: "MIN_SCHEMA_VERSION",
     contract: "minimum schema of a Zotero note",
+  },
+  {
+    file: "packages/db/src/pdf-record/types.ts",
+    constant: "RECORD_VERSION",
+    contract:
+      "raised with each change of the record or of its stored form, also between releases",
   },
   {
     file: "packages/citations/src/core/pandoc/contract.ts",

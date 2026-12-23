@@ -149,7 +149,7 @@ function ExpressionField({
   check: FormulaCheck;
 }) {
   const properties = useViewProperties(view);
-  const dataset = useQueryViewState(view, (s) => s.view?.from);
+  const dataset = useQueryViewState(view, (s) => s.saved?.from);
   const formulas = useQueryViewState(view, (s) => s.file?.formulas);
   const custom = useViewCustomFields();
   const vocabulary = useMemo(
