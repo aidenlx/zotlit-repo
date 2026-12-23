@@ -175,9 +175,7 @@ function validatePackage(
   if (manifest.license !== license) bad(`license must be ${license}`);
   if (manifest.private !== undefined) bad("remove private");
   if (manifest.repository?.url !== REPOSITORY_URL)
-    bad(
-      `repository.url must be ${REPOSITORY_URL}, which npm provenance requires`,
-    );
+    bad(`repository.url must be ${REPOSITORY_URL}`);
   if (manifest.repository.directory !== folder)
     bad(`repository.directory must be ${folder}`);
   if (!isFile(join(pkgDir, "LICENSE"))) bad("LICENSE file is missing");

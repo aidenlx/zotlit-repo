@@ -126,7 +126,7 @@ export async function prepareShellCommit(
     const tagged = await git.local("rev-parse", `refs/tags/${tag}^{commit}`);
     if ((await treeOf(tagged)) !== tree) {
       throw new Error(
-        `${remote} has the tag ${tag} on ${tagged.slice(0, 12)}, whose tree is not the shell of this run. A published version is not made again: release a new version.`,
+        `${remote} has the tag ${tag} on ${tagged.slice(0, 12)}, whose tree is not the shell of this run. The message of that commit names its source commit. When the run of that source commit stopped before the source tag, re-run its failed job; otherwise release a new version.`,
       );
     }
     return {

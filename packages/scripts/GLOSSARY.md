@@ -168,12 +168,12 @@ its Release PR, a beta and a stable release alike; its version picks the line.
 _Avoid_: version bump
 
 **Stable Hotfix**:
-A stable patch release built from a local branch cut from the latest stable
-release tag, for when `next` and `stable` hold work that must not ship. Its
-Version Commit stays off `next` and `stable`: `pnpm release:publish`
-publishes it from the machine, and the release tag carries its commits to the
-source repository. The fix itself reaches `next` in a pull request of its own.
-_Avoid_: hotfix branch on the remote
+A stable patch release from `stable`, for when `next` holds work that must not
+ship. The fix and the Version Commit reach `stable` through pull requests, and
+`release.yml` publishes it. The fix reaches `next` in a pull request of its own.
+Until the first promotion of `next` into `stable`, a 2.2.x hotfix is released
+from `aidenlx/zotlit`.
+_Avoid_: local hotfix
 
 **Publish**:
 What `release.yml` does for a product whose version `next` or `stable` gained:
@@ -181,6 +181,12 @@ the steps of `pnpm release:publish`, which end with the release tag in the
 source repository. Each step skips what an earlier publish of the same
 version finished.
 _Avoid_: deploy, cut a release
+
+**Package Store**:
+`packages.zotlit.com`, which keeps the bundle of each plugin release at an
+address with the plugin's name and the full SHA of the source commit. It never
+replaces a file. Its Worker is `workers/packages` of `zotlit-admin`.
+_Avoid_: registry, npm
 
 **Shell Commit**:
 The commit of a generated shell on the line's branch of the publish

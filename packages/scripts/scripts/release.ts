@@ -211,7 +211,7 @@ async function completeRelease(): Promise<void> {
   if (created.exitCode !== 0) stopped("gh pr create", created.stderr, true);
 
   p.outro(
-    `Opened ${created.stdout.trim()}. Its CI and the Release Check run the release gate. After it merges into ${releaseBranch} and the maintainer approves the run in the environment release, release.yml publishes ${summary}: each plugin's npm package, shell and tag in its publish repository, and the release tags here. Approve or reject that run soon: later Release runs wait behind it.`,
+    `Opened ${created.stdout.trim()}. Its CI and the Release Check run the release gate. After it merges into ${releaseBranch} and the maintainer approves the run in the environment release, release.yml publishes ${summary}: each plugin's bundle in the package store, its shell and tag in its publish repository, and the release tags here. Approve or reject that run soon: later Release runs wait behind it.`,
   );
 }
 

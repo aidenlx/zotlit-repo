@@ -39,7 +39,8 @@ wt remove fix/<topic>                            when the checkout is ready to r
   the page of the run).
 - `pnpm promote` opens the promotion of `next` to `stable`, here and in
   `zotlit-site`.
-- `pnpm release:publish` runs the publish steps of one product on a machine.
+- `pnpm release:publish <product> --dry-run` runs the publish steps of one
+  product on a machine, with a local stand-in for each step that publishes.
 
 - `pnpm verify --release` adds the release checks and the full local End-to-end
   Run, and `mise run startup` measures host start-up.
@@ -52,7 +53,7 @@ that tag, which runs on a push to `main` only. After it, `release.yml` also
 publishes each app version on `stable` that is not yet released.
 
 `--help` of each command gives its steps, the forward port of a commit of
-`stable` and the hotfix from a release tag included.
+`stable` included.
 
 ### ZotLit and ZotLit Reader
 
@@ -67,52 +68,21 @@ directory listing of ZotLit Reader, then that ZotLit release.
 
 ### First release of a new plugin
 
-A plugin's npm bundle package does not exist before its first release, so
-trusted publishing cannot be set for it yet. That one release publishes from
-the lead's machine, logged in to npm as the owner of the scope, while the
-`Release` workflow is disabled.
-
 1. Add the plugin to `PUBLISHED_PLUGINS`
    (`packages/scripts/lib/shell/plugins.ts`) with the profile of its kind
    (`profiles.ts` beside it). `pnpm lint` then asks for its product in
    `PRODUCTS`, its flag of `pnpm release` and its job in `release.yml`. Keep
-   the `publish` switch of the product off. Create the publish repository and
-   do the settings in
-   [docs/CI_SETUP.md](docs/CI_SETUP.md#settings-outside-the-repository) that
-   come before a first publish.
-2. Disable the `Release` workflow in `aidenlx/zotlit-repo`
-   (`gh workflow disable Release -R aidenlx/zotlit-repo`), so that the push
-   to `next` starts no publish from CI. Then merge the commit that turns the
-   product's `publish` switch on into `next`, with the app at its first
-   version: in a pull request of its own when the app already holds that
-   version (`apps/reader` started at `1.0.0-beta.0`), else in the Release PR
-   of `pnpm release`.
-3. On that commit of `origin/next`, with a clean tree, run
-   `pnpm release:publish <product> --dry-run`, read its output, then
-   `pnpm release:publish <product>` with an npm one-time password (OTP): pass
-   the code as `npm_config_otp=<code>` in front of the command, or run it in
-   a terminal that npm can prompt in. The run publishes the npm package
-   without provenance, pushes the shell commit and the version tag to the
-   publish repository, and pushes the source tag here. GitHub starts the
-   tag's run only when `main` holds the shell's
-   `.github/workflows/plugin-release.yml`. When `main` of the new publish
-   repository has no files, the same atomic push also fast-forwards `main`
-   to the shell commit; the dry run names `main` in its `push` step. So a
-   new plugin's `main` holds its first beta shell until its first stable
-   release. If GitHub still lists no "Plugin release" workflow and starts no
-   run, delete the version tag in the publish repository and push it again
-   on the same commit.
-4. Watch the shell's `plugin-release.yml` in the publish repository publish
-   the release and its Resource Release.
-5. Set trusted publishing for the npm package from the lead's machine, each
-   npm command with an OTP (docs/CI_SETUP.md):
+   the `publish` switch of the product off until its first release.
+2. Do the settings in
+   [docs/CI_SETUP.md](docs/CI_SETUP.md#settings-outside-the-repository).
+3. Run `pnpm release:publish <product> --dry-run` and read its output.
+4. Turn the `publish` switch on, in a pull request of its own or in the
+   Release PR. After its merge, `release.yml` publishes the first version as
+   each later one.
 
-   ```sh
-   npm trust github <bundle package> --repo aidenlx/zotlit-repo --file release.yml --env release --allow-publish -y
-   npm access set mfa=publish <bundle package>
-   ```
-
-   Then check "Require two-factor authentication and disallow tokens" on the
-   package's settings page on npmjs.com, and enable the `Release` workflow
-   again with `gh workflow enable Release -R aidenlx/zotlit-repo`. Later
-   releases publish from `release.yml`.
+GitHub starts the tag's run only when `main` of the publish repository holds
+the shell's `.github/workflows/plugin-release.yml`. When `main` has no files,
+the first publish also moves `main` to the shell commit, so `main` holds the
+first beta shell until the first stable release. If GitHub lists no "Plugin
+release" workflow and starts no run, delete the version tag in the publish
+repository and push it again on the same commit.

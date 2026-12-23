@@ -8,6 +8,7 @@ import { $ } from "zx";
 import {
   githubTokenConfig,
   processEnv,
+  takeOidcRequestToken,
   takeReleaseRepoToken,
 } from "./credentials.ts";
 import { makeOutward } from "./outward.ts";
@@ -57,20 +58,26 @@ describe("a release credential", () => {
     );
   });
 
-  it("leaves the environment when the script takes it, so no other command inherits it", async () => {
-    vi.stubEnv("RELEASE_REPO_TOKEN", SECRET);
-    try {
-      const taken = takeReleaseRepoToken();
-      const { stdout } = await $({
-        quiet: true,
-      })`echo "\${RELEASE_REPO_TOKEN-absent}"`;
+  it.each([
+    { name: "RELEASE_REPO_TOKEN", take: takeReleaseRepoToken },
+    { name: "ACTIONS_ID_TOKEN_REQUEST_TOKEN", take: takeOidcRequestToken },
+  ])(
+    "leaves the environment when the script takes $name, so no other command inherits it",
+    async ({ name, take }) => {
+      vi.stubEnv(name, SECRET);
+      try {
+        const taken = take();
+        const { stdout } = await $({
+          quiet: true,
+        })`printenv ${name} || echo absent`;
 
-      expect(taken && Redacted.value(taken)).toBe(SECRET);
-      expect(stdout.trim()).toBe("absent");
-    } finally {
-      vi.unstubAllEnvs();
-    }
-  });
+        expect(taken && Redacted.value(taken)).toBe(SECRET);
+        expect(stdout.trim()).toBe("absent");
+      } finally {
+        vi.unstubAllEnvs();
+      }
+    },
+  );
 
   it("is missing when the variable is absent or empty", () => {
     try {

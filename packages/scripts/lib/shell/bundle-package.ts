@@ -26,7 +26,7 @@ export async function workspaceLicense(workspaceRoot: string): Promise<string> {
 }
 
 function shellEntrySource(plugin: PublishedPlugin): string {
-  return `// Entry module of the plugin: re-exports the plugin class from the npm package that holds the plugin's code.
+  return `// Entry module of the plugin: re-exports the plugin class from the bundle package that holds the plugin's code.
 // Generated at each release from ${SOURCE_REPOSITORY}, where changes to the plugin go.
 export { default } from "${plugin.bundlePackage}";
 `;
