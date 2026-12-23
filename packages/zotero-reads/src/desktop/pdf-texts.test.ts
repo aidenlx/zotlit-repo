@@ -332,13 +332,13 @@ describe.skipIf(LIBRARY === null)("the text of the PDFs", () => {
     }),
   );
 
-  it("forgets the files of a library that no vault used for 30 days, and only the texts that no other library has", () => {
+  it("forgets the files of a library that no vault used for 30 days, but not those of the one that a vault opens now, and only the texts that no other library has", () => {
     using store = memoryStore();
     const { db } = store;
     const DAY = 24 * 60 * 60 * 1000;
     const NOW = 100 * DAY;
     const record = { ...RIVERS, parts: plainParts(RIVERS.parts) };
-    const usedBefore = { "/own": 0, "/recent": 29, "/old": 31 };
+    const usedBefore = { "/own": 31, "/recent": 29, "/old": 31 };
     const filesOfSource = {
       "/own": ["shared"],
       "/recent": ["recent"],

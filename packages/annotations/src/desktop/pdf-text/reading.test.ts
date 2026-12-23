@@ -236,6 +236,7 @@ const readingFixture = Effect.fnUntraced(function* ({
     looksForTexts: Queue.take(looks),
     settings,
     kept: () => files.get(placeOf(PDF.key)),
+    storedCount: () => files.size,
     waitFor,
     isRead: (words: string) =>
       waitFor(
@@ -423,6 +424,44 @@ describe("the reading of the PDFs", () => {
         yield* focusWindow;
         yield* isRead("words");
         expect(library.opened).toBe(2);
+      }),
+  );
+
+  it.effect(
+    "in a vault that is still reading, also reads the PDFs again whose texts another vault deleted, after the focus of a window",
+    () =>
+      Effect.gen(function* () {
+        const secondOpens = Promise.withResolvers<void>();
+        const secondGoesOn = Promise.withResolvers<void>();
+        const page = async () => {
+          if (library.opened === 2) {
+            secondOpens.resolve();
+            await secondGoesOn.promise;
+          }
+          return onePage.page();
+        };
+        const {
+          library,
+          storedCount,
+          waitFor,
+          connectReader,
+          deleteTextsInOtherVault,
+          focusWindow,
+        } = yield* readingFixture({
+          words: "words of ",
+          withReader: false,
+          page: { page },
+          pdfs: [pdfOf(11), pdfOf(12), pdfOf(13)],
+        });
+        yield* connectReader;
+        yield* Effect.promise(() => secondOpens.promise);
+        yield* deleteTextsInOtherVault;
+        yield* focusWindow;
+        secondGoesOn.resolve();
+        const done = yield* waitFor((state) => state._tag === "Done");
+        expect(Option.getOrThrow(done)).toMatchObject({ searchable: 3 });
+        expect(storedCount()).toBe(3);
+        expect(library.opened).toBe(4);
       }),
   );
 
