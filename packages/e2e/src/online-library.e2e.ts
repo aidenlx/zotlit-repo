@@ -182,7 +182,6 @@ const downloadedWith = {
 };
 const onlineRows = [
   names.source,
-  keyRow,
   names.status,
   m.settings_online_language_name(),
   m.settings_online_remove_name(),
@@ -592,7 +591,6 @@ describe.skipIf(!reachable).each(REPLICA_ROOTS)(
         [
           names.source,
           m.settings_library_source_reload_name(),
-          keyRow,
           m.settings_online_language_name(),
           m.settings_online_remove_name(),
         ],
@@ -642,7 +640,7 @@ describe.skipIf(!reachable).each(REPLICA_ROOTS)(
       ])
         await statusRowShownBy(action);
       await openZoteroPage();
-      await rowsShow(onlineRows, "the Zotero settings with the key row");
+      await rowsShow(onlineRows, "the Zotero settings before the key");
 
       const releaseCollections = api.main.hold(
         (request) => request.query.collectionKey !== undefined,
@@ -1898,7 +1896,6 @@ describe.skipIf(!reachable).each(REPLICA_ROOTS)(
       await rowsShow(
         [
           names.source,
-          keyRow,
           names.status,
           m.settings_online_replace_name(),
           m.settings_online_language_name(),
