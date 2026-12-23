@@ -3454,47 +3454,53 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
         },
         { path, key: targetItem.key, panels, share },
       );
-      await obRunUntil(
+      await withWorkbenchSurfaces(
         run.vaultId,
-        ({ page }, { path, call }) => {
-          const view = page.workbench({ path });
-          const editor = Array.from(
-            view?.contentEl.querySelectorAll<CodeMirrorElement>(
-              ".cm-content",
-            ) ?? [],
-          )
-            .map((content) => content.cmTile?.root.view)
-            .find((editor) =>
-              /\{% render "(?:book-details|missing-partial)"/.test(
-                editor?.state.doc.toString() ?? "",
-              ),
-            );
-          if (!view || !editor) return false;
-          const text = editor.state.doc.toString();
-          const from = text.indexOf('{% render "book-details"');
-          if (from >= 0)
-            editor.dispatch({
-              changes: {
-                from,
-                to: text.indexOf("%}", from) + 2,
-                insert: call,
-              },
-              userEvent: "input.type",
-            });
-          editor.dispatch({ selection: { anchor: 0 } });
-          return true;
-        },
-        { path, call },
-        { what: "the note editor, with the call to a missing partial" },
+        obRunUntil(
+          run.vaultId,
+          ({ page }, { path, call }) => {
+            const view = page.workbench({ path });
+            const editor = Array.from(
+              view?.contentEl.querySelectorAll<CodeMirrorElement>(
+                ".cm-content",
+              ) ?? [],
+            )
+              .map((content) => content.cmTile?.root.view)
+              .find((editor) =>
+                /\{% render "(?:book-details|missing-partial)"/.test(
+                  editor?.state.doc.toString() ?? "",
+                ),
+              );
+            if (!view || !editor) return false;
+            const text = editor.state.doc.toString();
+            const from = text.indexOf('{% render "book-details"');
+            if (from >= 0)
+              editor.dispatch({
+                changes: {
+                  from,
+                  to: text.indexOf("%}", from) + 2,
+                  insert: call,
+                },
+                userEvent: "input.type",
+              });
+            editor.dispatch({ selection: { anchor: 0 } });
+            return true;
+          },
+          { path, call },
+          { what: "the note editor, with the call to a missing partial" },
+        ),
       );
-      await obRunUntil(
+      await withWorkbenchSurfaces(
         run.vaultId,
-        ({ page }, { path }) =>
-          page
-            .previewPanel(page.workbench({ path }))
-            ?.querySelector('[data-part="problem-open"]') != null,
-        { path },
-        { what: "the Preview's Show problem on the missing partial" },
+        obRunUntil(
+          run.vaultId,
+          ({ page }, { path }) =>
+            page
+              .previewPanel(page.workbench({ path }))
+              ?.querySelector('[data-part="problem-open"]') != null,
+          { path },
+          { what: "the Preview's Show problem on the missing partial" },
+        ),
       );
     };
     const showProblem = async () =>
@@ -3622,59 +3628,62 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
         },
         { path, key: targetItem.key, share },
       );
-      return await obRunUntil(
+      return await withWorkbenchSurfaces(
         run.vaultId,
-        ({ page }, { path, filename }) => {
-          const view = page.workbench({ path });
-          const panel = page.previewPanel(view);
-          const scroller = panel?.querySelector<HTMLElement>(
-            '[data-workbench-scroll="preview"]',
-          );
-          const header = scroller?.querySelector<HTMLElement>(
-            "[data-workbench-preview-header]",
-          );
-          const tabs =
-            view?.contentEl.querySelector<HTMLElement>('[role="tablist"]');
-          const editor = view?.contentEl.querySelector<HTMLElement>(
-            '[data-part="editor"]',
-          );
-          const shared = view?.contentEl.querySelector<HTMLElement>(
-            "[data-workbench-panels]",
-          );
-          if (!panel || !scroller || !header || !tabs || !editor || !shared)
-            return null;
-          if (!header.textContent.includes(`${filename}:`)) return null;
-          scroller.scrollTop = scroller.scrollHeight;
-          const box = panel.getBoundingClientRect();
-          const source = editor.getBoundingClientRect();
-          const row = header.getBoundingClientRect();
-          const tabRow = tabs.getBoundingClientRect();
-          const top = scroller.getBoundingClientRect().top;
-          return {
-            below: box.top >= source.bottom - 1,
-            scrolled: scroller.scrollTop > 0,
-            pinned:
-              Math.abs(row.top - top) <= 1 &&
-              header.contains(
-                header.ownerDocument.elementFromPoint(
-                  row.left + row.width / 2,
-                  row.top + row.height / 2,
+        obRunUntil(
+          run.vaultId,
+          ({ page }, { path, filename }) => {
+            const view = page.workbench({ path });
+            const panel = page.previewPanel(view);
+            const scroller = panel?.querySelector<HTMLElement>(
+              '[data-workbench-scroll="preview"]',
+            );
+            const header = scroller?.querySelector<HTMLElement>(
+              "[data-workbench-preview-header]",
+            );
+            const tabs =
+              view?.contentEl.querySelector<HTMLElement>('[role="tablist"]');
+            const editor = view?.contentEl.querySelector<HTMLElement>(
+              '[data-part="editor"]',
+            );
+            const shared = view?.contentEl.querySelector<HTMLElement>(
+              "[data-workbench-panels]",
+            );
+            if (!panel || !scroller || !header || !tabs || !editor || !shared)
+              return null;
+            if (!header.textContent.includes(`${filename}:`)) return null;
+            scroller.scrollTop = scroller.scrollHeight;
+            const box = panel.getBoundingClientRect();
+            const source = editor.getBoundingClientRect();
+            const row = header.getBoundingClientRect();
+            const tabRow = tabs.getBoundingClientRect();
+            const top = scroller.getBoundingClientRect().top;
+            return {
+              below: box.top >= source.bottom - 1,
+              scrolled: scroller.scrollTop > 0,
+              pinned:
+                Math.abs(row.top - top) <= 1 &&
+                header.contains(
+                  header.ownerDocument.elementFromPoint(
+                    row.left + row.width / 2,
+                    row.top + row.height / 2,
+                  ),
                 ),
-              ),
-            tabsInEditor:
-              tabRow.left >= source.left - 1 &&
-              tabRow.right <= source.right + 1 &&
-              tabRow.top >= source.top - 1,
-            fullHeight:
-              box.top >= source.bottom - 1 ||
-              Math.abs(box.top - shared.getBoundingClientRect().top) <= 1,
-          };
-        },
-        { path, filename: run.m.workbench_result_filename() },
-        {
-          what: "the Preview scrolled to its end under its header row",
-          ready: (read) => read !== null && read.scrolled,
-        },
+              tabsInEditor:
+                tabRow.left >= source.left - 1 &&
+                tabRow.right <= source.right + 1 &&
+                tabRow.top >= source.top - 1,
+              fullHeight:
+                box.top >= source.bottom - 1 ||
+                Math.abs(box.top - shared.getBoundingClientRect().top) <= 1,
+            };
+          },
+          { path, filename: run.m.workbench_result_filename() },
+          {
+            what: "the Preview scrolled to its end under its header row",
+            ready: (read) => read !== null && read.scrolled,
+          },
+        ),
       );
     };
     expect(await scrolled(null)).toEqual({
@@ -3749,23 +3758,26 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
         { what: `${label} in the ${where}` },
       );
     const body = (mode: "markdown" | "reading") =>
-      obRunUntil(
+      withWorkbenchSurfaces(
         run.vaultId,
-        ({ page }, { path, mode }) => {
-          const scroller = page
-            .previewPanel(page.workbench({ path }))
-            ?.querySelector('[data-workbench-scroll="preview"]');
-          return scroller?.querySelector(
-            mode === "markdown" ? "pre" : ".markdown-rendered",
-          )
-            ? mode
-            : null;
-        },
-        { path, mode },
-        {
-          what: `the Preview in ${mode}`,
-          ready: (shown) => shown === mode,
-        },
+        obRunUntil(
+          run.vaultId,
+          ({ page }, { path, mode }) => {
+            const scroller = page
+              .previewPanel(page.workbench({ path }))
+              ?.querySelector('[data-workbench-scroll="preview"]');
+            return scroller?.querySelector(
+              mode === "markdown" ? "pre" : ".markdown-rendered",
+            )
+              ? mode
+              : null;
+          },
+          { path, mode },
+          {
+            what: `the Preview in ${mode}`,
+            ready: (shown) => shown === mode,
+          },
+        ),
       );
     const menu = () =>
       obRun(run.vaultId, async ({ page }) => {

@@ -13,12 +13,22 @@
           "globs": ["$TURBO_ROOT$/packages/search-tokenizer/libraries/**"]
         }
       ],
-      "dependsOn": ["$TURBO_EXTENDS$", "@zotlit/search-tokenizer#libraries"]
+      "dependsOn": [
+        "$TURBO_EXTENDS$",
+        "@zotlit/search-tokenizer#libraries",
+        "@zotlit/zotero-compat#generate:client-data",
+        "@zotlit/zotero-types#generate:fields"
+      ]
     },
     "build:dev": {
       "cache": false,
       "env": ["MIN_APP_VERSION", "ZT_VAULT_CASE"],
-      "dependsOn": ["$TURBO_EXTENDS$", "@zotlit/search-tokenizer#libraries"],
+      "dependsOn": [
+        "$TURBO_EXTENDS$",
+        "@zotlit/search-tokenizer#libraries",
+        "@zotlit/zotero-compat#generate:client-data",
+        "@zotlit/zotero-types#generate:fields"
+      ],
       "inputs": [
         "$TURBO_DEFAULT$",
         {
