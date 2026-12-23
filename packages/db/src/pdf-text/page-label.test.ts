@@ -30,6 +30,18 @@ describe("the label of a page", () => {
     ).toEqual(["1", "2", "3"]);
   });
 
+  it("is the first number of a page number with the page count in the middle of a line", () => {
+    expect(
+      pageLabels(
+        printedRecord([
+          ["79 Page 2 of 15 Rivers", "Text"],
+          ["Rivers (2024) 28:79 Page 3 of 15 79", "Text"],
+          ["79 Page 4 of 15 Rivers", "Text"],
+        ]),
+      ).map(({ printed }) => printed),
+    ).toEqual(["2", "3", "4"]);
+  });
+
   it("is no number of a date or a ratio, which does not go up with the pages", () => {
     expect(
       pageLabels(
@@ -53,19 +65,28 @@ describe("the label of a page", () => {
     ).toEqual([null, null]);
   });
 
-  it("is the one that Zotero detects, then that of the file, when the pages print no series", () => {
-    expect(
-      pageLabels(
-        printedRecord([["Text"], ["Text"]], {
-          pageLabels: ["i", "ii"],
-          detectedLabels: ["5"],
-        }),
-      ),
-    ).toEqual([
-      { printed: null, fallback: "5" },
-      { printed: null, fallback: "ii" },
-    ]);
-  });
+  it.for([
+    ["the ones that Zotero detects", ["5", "6"], ["i", "ii"], ["5", "6"]],
+    [
+      "those of the file, when Zotero detects none",
+      null,
+      ["i", "ii"],
+      ["i", "ii"],
+    ],
+    ["none, when the file gives none either", null, null, [null, null]],
+  ] as const)(
+    "is, when the pages print no series, %s",
+    ([, detectedLabels, fileLabels, fallbacks]) => {
+      expect(
+        pageLabels(
+          printedRecord([["Text"], ["Text"]], {
+            pageLabels: fileLabels,
+            detectedLabels,
+          }),
+        ),
+      ).toEqual(fallbacks.map((fallback) => ({ printed: null, fallback })));
+    },
+  );
 
   it.for([
     ["1345-59", 15, "1347"],

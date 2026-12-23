@@ -12,9 +12,9 @@ const LAST_NUMBER = regex(
   "(?:^|[^\\d.])(?<prefix>[A-Za-z]?)(?<number>\\d{1,5})[-–—\\s]*$",
   "u",
 );
-/** "Page 2 of 7" and "2/7". A date such as "10/28" matches too, but it does not go up with the pages. */
+/** "Page 2 of 7" and "2/7", also in the middle of a line. A date such as "10/28" matches too, but it does not go up with the pages. */
 const NUMBER_OF_TOTAL = regex(
-  "(?:^|[^\\d./])(?<prefix>[A-Za-z]?)(?<number>\\d{1,5})\\s*(?:of|/)\\s*\\d{1,5}[-–—\\s]*$",
+  "(?:^|[^\\d./])(?<prefix>[A-Za-z]?)(?<number>\\d{1,5})\\s*(?:of|/)\\s*\\d{1,5}(?![\\d./])",
   "u",
 );
 
@@ -77,7 +77,7 @@ function printedLabels(pages: readonly PageFacts[]): (string | null)[] {
   return labels;
 }
 
-/** "-" is Zotero's label for a page before its page 1, and "" is an empty label of the file. Zotero used or rejected the labels of the file, so those do not fill the gap. */
+/** "-" is Zotero's label for a page before its page 1, and "" is an empty label of the file. */
 const NO_LABEL = /^[\s-]*$/u;
 
 export interface PageLabel {
@@ -98,7 +98,7 @@ export const pageLabels = ({
 >): PageLabel[] =>
   printedLabels(pages).map((printed, page) => ({
     printed,
-    fallback: labelOrNull(detectedLabels[page] ?? catalog?.[page]),
+    fallback: labelOrNull((detectedLabels ?? catalog)?.[page]),
   }));
 
 const PAGE_RANGE = regex(

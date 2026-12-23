@@ -222,6 +222,35 @@ it("reads the outline with its nesting and its targets", async () => {
   ]);
 });
 
+it.for([
+  [
+    "the numbers that the pages print",
+    (page: number) => `Rivers ${page} June`,
+    "",
+    ["1", "2", "3"],
+  ],
+  ["none when the pages print no number", () => "Rivers", "", null],
+  [
+    "none when the labels are those of the file",
+    () => "Rivers",
+    "/PageLabels << /Nums [0 << /S /r >>] >>",
+    null,
+  ],
+] as const)("detects as labels %s", async ([, foot, catalog, labels]) => {
+  const record = await recordOf(
+    buildPdf([
+      `<< /Type /Catalog /Pages 2 0 R ${catalog} >>`,
+      "<< /Type /Pages /Kids [3 0 R 5 0 R 7 0 R] /Count 3 >>",
+      ...[1, 2, 3].flatMap((page) => [
+        `<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Contents ${page * 2 + 2} 0 R /Resources << /Font << /F1 ${HELVETICA} >> >> >>`,
+        contentStream(`${text("Text", 700)}\n${text(foot(page), 40)}`),
+      ]),
+    ]),
+  );
+
+  expect(record.detectedLabels).toEqual(labels);
+});
+
 it("gives the web links to a DOI, with all boxes of one DOI together", async () => {
   const link = (rect: string, url: string) =>
     `<< /Type /Annot /Subtype /Link /Rect [${rect}] /A << /S /URI /URI (${url}) >> >>`;
