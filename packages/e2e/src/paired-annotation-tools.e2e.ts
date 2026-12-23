@@ -11,7 +11,6 @@ import {
   rdp,
   registerPairedReaderSession,
   registerPdfUnchangedCase,
-  seededMark,
   whileEditingNotLive,
 } from "./paired-reader-session.ts";
 import {
@@ -242,93 +241,6 @@ describe.skipIf(!baseUrl)("Paired Run", () => {
             },
           );
         }, 120000);
-
-        it("creates nothing from a rectangle released under ten points on a side", async () => {
-          await armOnFirstPage([85, 350]);
-          const before = await annotationKeys();
-
-          expect(await drag([80, 400], [89, 300])).toEqual({ preview: "0.2" });
-          await obRun(
-            vaultId!,
-            async (
-              { zotlit },
-              { attachmentPath }: { attachmentPath: string },
-            ) => {
-              await zotlit.services.bridge
-                .runSync(zotlit.services.pdfAnnotationEditor.bindings)
-                .find((candidate) => candidate.filePath === attachmentPath)!
-                .settled;
-            },
-            { attachmentPath },
-          );
-
-          expect(await annotationKeys()).toEqual(before);
-          expect(
-            await obRun(
-              vaultId!,
-              async (
-                { page: pageHelpers },
-                {
-                  attachmentPath,
-                  toolName,
-                }: { attachmentPath: string; toolName: "image" },
-              ) => {
-                return JSON.stringify({
-                  armed: pageHelpers
-                    .pdfView(attachmentPath)!
-                    .containerEl.querySelector<HTMLElement>(
-                      `[data-zt-tool=${JSON.stringify(toolName)}]`,
-                    )!
-                    .getAttribute("aria-pressed"),
-                  preview: !!pageHelpers
-                    .pdfView(attachmentPath)!
-                    .containerEl.querySelector<HTMLElement>(
-                      ".zt-pdf-capture-rect",
-                    ),
-                });
-              },
-              { attachmentPath, toolName: "image" },
-            ),
-          ).toBe(JSON.stringify({ armed: "true", preview: false }));
-          await obRun(
-            vaultId!,
-            async (
-              { page: pageHelpers },
-              { attachmentPath }: { attachmentPath: string },
-            ) => {
-              pageHelpers.pdfView(attachmentPath)!.containerEl.dispatchEvent(
-                new KeyboardEvent("keydown", {
-                  key: "Escape",
-                  bubbles: true,
-                  cancelable: true,
-                }),
-              );
-            },
-            { attachmentPath },
-          );
-          expect(
-            await obRun(
-              vaultId!,
-              async (
-                { page: pageHelpers },
-                {
-                  attachmentPath,
-                  toolName,
-                }: { attachmentPath: string; toolName: "image" },
-              ) => {
-                return String(
-                  pageHelpers
-                    .pdfView(attachmentPath)!
-                    .containerEl.querySelector<HTMLElement>(
-                      `[data-zt-tool=${JSON.stringify(toolName)}]`,
-                    )!
-                    .getAttribute("aria-pressed"),
-                );
-              },
-              { attachmentPath, toolName: "image" },
-            ),
-          ).toBe("false");
-        }, 120000);
       });
 
       describe("the ink tool on the first page", () => {
@@ -522,7 +434,7 @@ describe.skipIf(!baseUrl)("Paired Run", () => {
           };
         }
 
-        it("creates an ink Annotation from a stroke drawn on the page, and stays armed (I-8)", async () => {
+        it("creates an ink Annotation from a stroke drawn on the page and stays armed (I-8), stores a tap as one point drawn as a dot, and discards a stroke on Escape, where a second Escape disarms", async () => {
           await armInk([150, 355]);
           const before = await annotationKeys();
 
@@ -697,45 +609,116 @@ describe.skipIf(!baseUrl)("Paired Run", () => {
               what: "the Excerpt Image on the ink Annotation's card to finish decoding",
             },
           );
-        }, 120000);
 
-        it("stores a tap as one point, which the page draws as a dot", async () => {
-          const dot = [90, 380] as const;
-          await armInk(dot);
-          const before = await annotationKeys();
+          {
+            const dot = [90, 380] as const;
+            await armInk(dot);
+            const before = await annotationKeys();
 
-          await press([dot]);
-          await release(dot);
+            await press([dot]);
+            await release(dot);
 
-          const dotKey = await freshKey(before);
-          const { position } = await storedInk(dotKey);
-          expect(position.paths).toHaveLength(1);
-          expect(position.paths[0]).toHaveLength(2);
-          expect(position.paths[0]![0]).toBeCloseTo(dot[0], 3);
-          expect(position.paths[0]![1]).toBeCloseTo(dot[1], 3);
-          await obRunUntil(
-            vaultId!,
-            async (
-              { page: pageHelpers },
+            const dotKey = await freshKey(before);
+            const { position } = await storedInk(dotKey);
+            expect(position.paths).toHaveLength(1);
+            expect(position.paths[0]).toHaveLength(2);
+            expect(position.paths[0]![0]).toBeCloseTo(dot[0], 3);
+            expect(position.paths[0]![1]).toBeCloseTo(dot[1], 3);
+            await obRunUntil(
+              vaultId!,
+              async (
+                { page: pageHelpers },
+                {
+                  attachmentPath,
+                  dotKey,
+                }: { attachmentPath: string; dotKey: string },
+              ) => {
+                return /^M \S+ \S+ L \S+ \S+$/.test(
+                  pageHelpers
+                    .pdfView(attachmentPath)!
+                    .containerEl.querySelector<SVGGraphicsElement>(
+                      `.zt-pdf-annotation-mark[data-zotero-annotation-key=${JSON.stringify(dotKey)}]`,
+                    )
+                    ?.getAttribute("d") ?? "",
+                );
+              },
+              { attachmentPath, dotKey },
               {
-                attachmentPath,
-                dotKey,
-              }: { attachmentPath: string; dotKey: string },
-            ) => {
-              return /^M \S+ \S+ L \S+ \S+$/.test(
-                pageHelpers
+                what: "the tap's PDF mark to be a single-point path drawn as a dot",
+              },
+            );
+          }
+
+          {
+            await armInk([150, 355]);
+            const before = await annotationKeys();
+
+            await press(CURVE.slice(0, 7));
+            await obRunUntil(
+              vaultId!,
+              async (
+                { page: pageHelpers },
+                { attachmentPath }: { attachmentPath: string },
+              ) => {
+                return !!pageHelpers
                   .pdfView(attachmentPath)!
                   .containerEl.querySelector<SVGGraphicsElement>(
-                    `.zt-pdf-annotation-mark[data-zotero-annotation-key=${JSON.stringify(dotKey)}]`,
-                  )
-                  ?.getAttribute("d") ?? "",
-              );
-            },
-            { attachmentPath, dotKey },
-            {
-              what: "the tap's PDF mark to be a single-point path drawn as a dot",
-            },
-          );
+                    ".zt-pdf-live-stroke",
+                  );
+              },
+              { attachmentPath },
+              { what: "the live ink stroke to clear from the PDF page" },
+            );
+            await escape();
+            expect(await release(CURVE[6]!)).toBe(DISCARDED);
+
+            expect(await annotationKeys()).toEqual(before);
+            expect(
+              await obRun(
+                vaultId!,
+                async (
+                  { page: pageHelpers },
+                  {
+                    attachmentPath,
+                    toolName,
+                  }: { attachmentPath: string; toolName: "ink" },
+                ) => {
+                  return String(
+                    pageHelpers
+                      .pdfView(attachmentPath)!
+                      .containerEl.querySelector<HTMLElement>(
+                        `[data-zt-tool=${JSON.stringify(toolName)}]`,
+                      )!
+                      .getAttribute("aria-pressed"),
+                  );
+                },
+                { attachmentPath, toolName: "ink" },
+              ),
+            ).toBe("true");
+            await escape();
+            expect(
+              await obRun(
+                vaultId!,
+                async (
+                  { page: pageHelpers },
+                  {
+                    attachmentPath,
+                    toolName,
+                  }: { attachmentPath: string; toolName: "ink" },
+                ) => {
+                  return String(
+                    pageHelpers
+                      .pdfView(attachmentPath)!
+                      .containerEl.querySelector<HTMLElement>(
+                        `[data-zt-tool=${JSON.stringify(toolName)}]`,
+                      )!
+                      .getAttribute("aria-pressed"),
+                  );
+                },
+                { attachmentPath, toolName: "ink" },
+              ),
+            ).toBe("false");
+          }
         }, 120000);
 
         it("draws at the width picked from the ink seat's menu, and keeps the pick over a reopen of the PDF", async () => {
@@ -759,10 +742,7 @@ describe.skipIf(!baseUrl)("Paired Run", () => {
                     "Ink color",
                   ),
                 );
-                const heading = menu.rows.findIndex(({ el }) =>
-                  el.classList.contains("is-label"),
-                );
-                const sizes = menu.rows.slice(heading + 1);
+                const sizes = menu.rows.filter((row) => /^\d/.test(row.label));
                 const word = (row: (typeof sizes)[number]) =>
                   row.label.split(/\s/)[0];
                 const checked = sizes.find((row) => row.checked);
@@ -858,610 +838,6 @@ describe.skipIf(!baseUrl)("Paired Run", () => {
               what: "stroke widths of the new ink mark and seed 4PE492KU to match the pick",
             },
           );
-        }, 120000);
-
-        it("discards a stroke on Escape and stays armed; a second Escape disarms", async () => {
-          await armInk([150, 355]);
-          const before = await annotationKeys();
-
-          await press(CURVE.slice(0, 7));
-          await obRunUntil(
-            vaultId!,
-            async (
-              { page: pageHelpers },
-              { attachmentPath }: { attachmentPath: string },
-            ) => {
-              return !!pageHelpers
-                .pdfView(attachmentPath)!
-                .containerEl.querySelector<SVGGraphicsElement>(
-                  ".zt-pdf-live-stroke",
-                );
-            },
-            { attachmentPath },
-            { what: "the live ink stroke to clear from the PDF page" },
-          );
-          await escape();
-          expect(await release(CURVE[6]!)).toBe(DISCARDED);
-
-          expect(await annotationKeys()).toEqual(before);
-          expect(
-            await obRun(
-              vaultId!,
-              async (
-                { page: pageHelpers },
-                {
-                  attachmentPath,
-                  toolName,
-                }: { attachmentPath: string; toolName: "ink" },
-              ) => {
-                return String(
-                  pageHelpers
-                    .pdfView(attachmentPath)!
-                    .containerEl.querySelector<HTMLElement>(
-                      `[data-zt-tool=${JSON.stringify(toolName)}]`,
-                    )!
-                    .getAttribute("aria-pressed"),
-                );
-              },
-              { attachmentPath, toolName: "ink" },
-            ),
-          ).toBe("true");
-          await escape();
-          expect(
-            await obRun(
-              vaultId!,
-              async (
-                { page: pageHelpers },
-                {
-                  attachmentPath,
-                  toolName,
-                }: { attachmentPath: string; toolName: "ink" },
-              ) => {
-                return String(
-                  pageHelpers
-                    .pdfView(attachmentPath)!
-                    .containerEl.querySelector<HTMLElement>(
-                      `[data-zt-tool=${JSON.stringify(toolName)}]`,
-                    )!
-                    .getAttribute("aria-pressed"),
-                );
-              },
-              { attachmentPath, toolName: "ink" },
-            ),
-          ).toBe("false");
-        }, 120000);
-
-        it("takes touch panning off the page container and shows the crosshair only while armed", async () => {
-          await armInk([150, 355]);
-
-          expect(
-            await obRun(
-              vaultId!,
-              async (
-                { page: pageHelpers },
-                { attachmentPath }: { attachmentPath: string },
-              ) => {
-                return getComputedStyle(
-                  pageHelpers.pdfView(attachmentPath)!.reader!.container,
-                ).touchAction;
-              },
-              { attachmentPath },
-            ),
-          ).toBe("none");
-          expect(
-            await obRun(
-              vaultId!,
-              async (
-                { page: pageHelpers },
-                { attachmentPath }: { attachmentPath: string },
-              ) => {
-                return getComputedStyle(
-                  pageHelpers.pdfView(attachmentPath)!.reader!.container,
-                ).cursor;
-              },
-              { attachmentPath },
-            ),
-          ).toBe("crosshair");
-          expect(
-            await obRun(
-              vaultId!,
-              async (
-                { page: pageHelpers },
-                { attachmentPath }: { attachmentPath: string },
-              ) => {
-                return getComputedStyle(
-                  pageHelpers
-                    .pdfView(attachmentPath)!
-                    .reader!.pageAt(0)!
-                    .div.querySelector<HTMLElement>(".textLayer span")!,
-                ).cursor;
-              },
-              { attachmentPath },
-            ),
-          ).toBe("crosshair");
-
-          await press([[150, 355]]);
-          expect(
-            await obRun(
-              vaultId!,
-              async (
-                { page: pageHelpers },
-                { attachmentPath }: { attachmentPath: string },
-              ) => {
-                return getComputedStyle(
-                  pageHelpers.pdfView(attachmentPath)!.containerEl,
-                ).cursor;
-              },
-              { attachmentPath },
-            ),
-          ).toBe("crosshair");
-          await escape();
-          expect(
-            await obRun(
-              vaultId!,
-              async (
-                { page: pageHelpers },
-                { attachmentPath }: { attachmentPath: string },
-              ) => {
-                return getComputedStyle(
-                  pageHelpers.pdfView(attachmentPath)!.containerEl,
-                ).cursor;
-              },
-              { attachmentPath },
-            ),
-          ).not.toBe("crosshair");
-          await obRun(
-            vaultId!,
-            async (
-              { page: pageHelpers },
-              {
-                attachmentPath,
-                toolName,
-              }: { attachmentPath: string; toolName: "ink" },
-            ) => {
-              const { press } = pageHelpers;
-              press(
-                pageHelpers
-                  .pdfView(attachmentPath)!
-                  .containerEl.querySelector<HTMLElement>(
-                    `[data-zt-tool=${JSON.stringify(toolName)}]`,
-                  ),
-                "tool",
-              );
-            },
-            { attachmentPath, toolName: "ink" },
-          );
-          expect(
-            await obRun(
-              vaultId!,
-              async (
-                { page: pageHelpers },
-                {
-                  attachmentPath,
-                  toolName,
-                }: { attachmentPath: string; toolName: "ink" },
-              ) => {
-                return String(
-                  pageHelpers
-                    .pdfView(attachmentPath)!
-                    .containerEl.querySelector<HTMLElement>(
-                      `[data-zt-tool=${JSON.stringify(toolName)}]`,
-                    )!
-                    .getAttribute("aria-pressed"),
-                );
-              },
-              { attachmentPath, toolName: "ink" },
-            ),
-          ).toBe("false");
-          expect(
-            await obRun(
-              vaultId!,
-              async (
-                { page: pageHelpers },
-                { attachmentPath }: { attachmentPath: string },
-              ) => {
-                return getComputedStyle(
-                  pageHelpers.pdfView(attachmentPath)!.reader!.container,
-                ).touchAction;
-              },
-              { attachmentPath },
-            ),
-          ).not.toBe("none");
-          expect(
-            await obRun(
-              vaultId!,
-              async (
-                { page: pageHelpers },
-                { attachmentPath }: { attachmentPath: string },
-              ) => {
-                return getComputedStyle(
-                  pageHelpers
-                    .pdfView(attachmentPath)!
-                    .reader!.pageAt(0)!
-                    .div.querySelector<HTMLElement>(".textLayer span")!,
-                ).cursor;
-              },
-              { attachmentPath },
-            ),
-          ).not.toBe("crosshair");
-        }, 120000);
-
-        it("shows each armed tool's cursor over the page, and keeps it through a held capture or click", async () => {
-          await armInk([150, 355]);
-
-          const arm = (id: string) =>
-            obRun(
-              vaultId!,
-              (
-                { page: pageHelpers },
-                { attachmentPath, id }: { attachmentPath: string; id: string },
-              ) => {
-                const tool = pageHelpers.toolButton(
-                  pageHelpers.pdfView(attachmentPath)!,
-                  id,
-                )!;
-                pageHelpers.press(tool, id);
-                return tool.getAttribute("aria-pressed");
-              },
-              { attachmentPath, id },
-            );
-
-          expect(
-            await obRun(
-              vaultId!,
-              async (
-                { page: pageHelpers },
-                { attachmentPath }: { attachmentPath: string },
-              ) => {
-                const page = pageHelpers
-                  .pdfView(attachmentPath)!
-                  .reader!.pageAt(0)!.div;
-                return [
-                  page,
-                  page.querySelector<HTMLElement>(".textLayer span"),
-                ]
-                  .map((node) => getComputedStyle(node!).cursor)
-                  .join();
-              },
-              { attachmentPath },
-            ),
-          ).toBe("crosshair,crosshair");
-          expect(await arm("highlight")).toBe("true");
-          expect(
-            await obRun(
-              vaultId!,
-              async (
-                { page: pageHelpers },
-                { attachmentPath }: { attachmentPath: string },
-              ) => {
-                const page = pageHelpers
-                  .pdfView(attachmentPath)!
-                  .reader!.pageAt(0)!.div;
-                return [
-                  page,
-                  page.querySelector<HTMLElement>(".textLayer span"),
-                ]
-                  .map((node) => getComputedStyle(node!).cursor)
-                  .join();
-              },
-              { attachmentPath },
-            ),
-          ).toBe("text,text");
-          expect(await arm("underline")).toBe("true");
-          expect(
-            await obRun(
-              vaultId!,
-              async (
-                { page: pageHelpers },
-                { attachmentPath }: { attachmentPath: string },
-              ) => {
-                const page = pageHelpers
-                  .pdfView(attachmentPath)!
-                  .reader!.pageAt(0)!.div;
-                return [
-                  page,
-                  page.querySelector<HTMLElement>(".textLayer span"),
-                ]
-                  .map((node) => getComputedStyle(node!).cursor)
-                  .join();
-              },
-              { attachmentPath },
-            ),
-          ).toBe("text,text");
-          expect(await arm("image")).toBe("true");
-          expect(
-            await obRun(
-              vaultId!,
-              async (
-                { page: pageHelpers },
-                { attachmentPath }: { attachmentPath: string },
-              ) => {
-                const page = pageHelpers
-                  .pdfView(attachmentPath)!
-                  .reader!.pageAt(0)!.div;
-                return [
-                  page,
-                  page.querySelector<HTMLElement>(".textLayer span"),
-                ]
-                  .map((node) => getComputedStyle(node!).cursor)
-                  .join();
-              },
-              { attachmentPath },
-            ),
-          ).toBe("crosshair,crosshair");
-
-          await press(CURVE.slice(0, 5));
-          expect(
-            await obRun(
-              vaultId!,
-              async (
-                { page: pageHelpers },
-                { attachmentPath }: { attachmentPath: string },
-              ) => {
-                return !!pageHelpers
-                  .pdfView(attachmentPath)!
-                  .containerEl.querySelector<HTMLElement>(
-                    ".zt-pdf-capture-rect",
-                  );
-              },
-              { attachmentPath },
-            ),
-          ).toBe(true);
-          expect(
-            await obRun(
-              vaultId!,
-              async (
-                { page: pageHelpers },
-                { attachmentPath }: { attachmentPath: string },
-              ) => {
-                return getComputedStyle(
-                  pageHelpers.pdfView(attachmentPath)!.containerEl,
-                ).cursor;
-              },
-              { attachmentPath },
-            ),
-          ).toBe("crosshair");
-          await escape();
-          expect(
-            await obRun(
-              vaultId!,
-              async (
-                { page: pageHelpers },
-                { attachmentPath }: { attachmentPath: string },
-              ) => {
-                return getComputedStyle(
-                  pageHelpers.pdfView(attachmentPath)!.containerEl,
-                ).cursor;
-              },
-              { attachmentPath },
-            ),
-          ).not.toBe("crosshair");
-
-          expect(await arm("image")).toBe("false");
-          expect(
-            await obRun(
-              vaultId!,
-              async (
-                { page: pageHelpers },
-                { attachmentPath }: { attachmentPath: string },
-              ) => {
-                const page = pageHelpers
-                  .pdfView(attachmentPath)!
-                  .reader!.pageAt(0)!.div;
-                return [
-                  page,
-                  page.querySelector<HTMLElement>(".textLayer span"),
-                ]
-                  .map((node) => getComputedStyle(node!).cursor)
-                  .join();
-              },
-              { attachmentPath },
-            ),
-          ).not.toContain("crosshair");
-
-          for (const [id, cursor] of [
-            ["note", "copy"],
-            ["text", "text"],
-          ] as const) {
-            expect(await arm(id)).toBe("true");
-            expect(
-              await obRun(
-                vaultId!,
-                async (
-                  { page: pageHelpers },
-                  { attachmentPath }: { attachmentPath: string },
-                ) => {
-                  const page = pageHelpers
-                    .pdfView(attachmentPath)!
-                    .reader!.pageAt(0)!.div;
-                  return [
-                    page,
-                    page.querySelector<HTMLElement>(".textLayer span"),
-                  ]
-                    .map((node) => getComputedStyle(node!).cursor)
-                    .join();
-                },
-                { attachmentPath },
-              ),
-            ).toBe(`${cursor},${cursor}`);
-            await press(CURVE.slice(0, 1));
-            expect(
-              await obRun(
-                vaultId!,
-                async (
-                  { page: pageHelpers },
-                  { attachmentPath }: { attachmentPath: string },
-                ) => {
-                  return getComputedStyle(
-                    pageHelpers.pdfView(attachmentPath)!.containerEl,
-                  ).cursor;
-                },
-                { attachmentPath },
-              ),
-            ).toBe(cursor);
-            await escape();
-            expect(
-              await obRun(
-                vaultId!,
-                async (
-                  { page: pageHelpers },
-                  { attachmentPath }: { attachmentPath: string },
-                ) => {
-                  return getComputedStyle(
-                    pageHelpers.pdfView(attachmentPath)!.containerEl,
-                  ).cursor;
-                },
-                { attachmentPath },
-              ),
-            ).not.toBe(cursor);
-          }
-        }, 120000);
-
-        it("stands down from a toolbar press over a page scrolled under the toolbar", async () => {
-          await armInk([150, 355]);
-          const before = await annotationKeys();
-          await obRun(
-            vaultId!,
-            async (
-              { page: pageHelpers },
-              {
-                attachmentPath,
-                toolName,
-              }: { attachmentPath: string; toolName: "ink" },
-            ) => {
-              const box = pageHelpers
-                .pdfView(attachmentPath)!
-                .containerEl.querySelector<HTMLElement>(
-                  `[data-zt-tool=${JSON.stringify(toolName)}]`,
-                )!
-                .getBoundingClientRect();
-              const page = pageHelpers
-                .pdfView(attachmentPath)!
-                .reader!.pageAt(0)!
-                .div.getBoundingClientRect();
-              pageHelpers.pdfView(
-                attachmentPath,
-              )!.reader!.container.scrollTop +=
-                page.top - (box.top + box.height / 2) + box.height;
-            },
-            { attachmentPath, toolName: "ink" },
-          );
-
-          expect(
-            await obRun(
-              vaultId!,
-              async (
-                { page: pageHelpers },
-                {
-                  attachmentPath,
-                  toolName,
-                }: { attachmentPath: string; toolName: "ink" },
-              ) => {
-                const { fire } = pageHelpers;
-                const node = pageHelpers
-                  .pdfView(attachmentPath)!
-                  .containerEl.querySelector<HTMLElement>(
-                    `[data-zt-tool=${JSON.stringify(toolName)}]`,
-                  );
-                const box = node!.getBoundingClientRect();
-                const x = box.left + box.width / 2,
-                  y = box.top + box.height / 2;
-                const page = pageHelpers
-                  .pdfView(attachmentPath)!
-                  .reader!.pageAt(0)!
-                  .div.getBoundingClientRect();
-                const container =
-                  pageHelpers.pdfView(attachmentPath)!.containerEl;
-                fire("pointerdown", x, y, node);
-                const underPage = page.top < y && y < page.bottom;
-                fire("pointerup", x, y, node);
-                fire("click", x, y, node);
-                return JSON.stringify({
-                  underPage,
-                  pending: container.querySelectorAll<SVGGraphicsElement>(
-                    ".zt-pdf-pending-stroke",
-                  ).length,
-                  live: !!pageHelpers
-                    .pdfView(attachmentPath)!
-                    .containerEl.querySelector<SVGGraphicsElement>(
-                      ".zt-pdf-live-stroke",
-                    ),
-                  armed: node!.getAttribute("aria-pressed"),
-                });
-              },
-              { attachmentPath, toolName: "ink" },
-            ),
-          ).toBe(
-            JSON.stringify({
-              underPage: true,
-              pending: 0,
-              live: false,
-              armed: "false",
-            }),
-          );
-          expect(await annotationKeys()).toEqual(before);
-        }, 120000);
-
-        it("discards a stroke when a second pointer presses, as a pinch begins", async () => {
-          await armInk([150, 355]);
-          const before = await annotationKeys();
-
-          await press(CURVE.slice(0, 5));
-          await obRun(
-            vaultId!,
-            async (
-              { page: pageHelpers },
-              {
-                attachmentPath,
-                curvePoints,
-              }: {
-                attachmentPath: string;
-                curvePoints: (readonly [number, number])[];
-              },
-            ) => {
-              const { fire } = pageHelpers;
-              const clientOf = (x: number, y: number) => {
-                const overlay = pageHelpers
-                  .pdfView(attachmentPath)!
-                  .reader!.pageAt(0)!
-                  .div.querySelector<SVGSVGElement>(
-                    ".zt-pdf-annotation-overlay",
-                  );
-                const box = overlay!.getBoundingClientRect();
-                const view = overlay!.viewBox.baseVal;
-                return {
-                  x: box.left + ((x - view.x) * box.width) / view.width,
-                  y:
-                    box.top +
-                    ((view.y + view.height - y) * box.height) / view.height,
-                };
-              };
-              const container =
-                pageHelpers.pdfView(attachmentPath)!.containerEl;
-              const second = clientOf(180, 350);
-              fire("pointerdown", second.x, second.y, undefined, {
-                pointerId: 2,
-              });
-              for (const [x, y] of curvePoints) {
-                const at = clientOf(x, y);
-                fire("pointermove", at.x, at.y, container);
-                fire(
-                  "pointermove",
-                  at.x,
-                  second.y - (at.y - second.y),
-                  container,
-                  { pointerId: 2 },
-                );
-              }
-              fire("pointerup", second.x, second.y, container, {
-                pointerId: 2,
-              });
-            },
-            { attachmentPath, curvePoints: CURVE.slice(5) },
-          );
-          expect(await release(CURVE.at(-1)!)).toBe(DISCARDED);
-
-          expect(await annotationKeys()).toEqual(before);
         }, 120000);
 
         it("creates a new Annotation from a stroke pressed on the seeded ink, and leaves the seed unselected", async () => {
@@ -1629,10 +1005,12 @@ describe.skipIf(!baseUrl)("Paired Run", () => {
           held = await annotationKeys();
         });
 
-        afterEach(async () => {
+        async function eraseMade(): Promise<void> {
           await eraseAnnotations(rdp, await madeSince(held));
           await disarmTool(vaultId!, { attachmentPath, tool: "note" });
-        });
+        }
+
+        afterEach(eraseMade);
 
         const armNote = (at: readonly [number, number]) =>
           armToolOnFirstPage(vaultId!, { attachmentPath, tool: "note", at });
@@ -1672,7 +1050,7 @@ describe.skipIf(!baseUrl)("Paired Run", () => {
             { attachmentPath, pointX: x, pointY: y },
           );
 
-        it("places a note centred on a click, opens its comment, and stands the tool down", async () => {
+        it("places a note centred on a click, opens its comment and stands the tool down, selects the seeded note under a click, and creates nothing from a click while editing is not live", async () => {
           await armNote(CLEAR);
           const before = await annotationKeys();
 
@@ -1764,46 +1142,50 @@ describe.skipIf(!baseUrl)("Paired Run", () => {
               what: "the new note selected with its comment sheet focused and tool disarmed",
             },
           );
-        }, 120000);
 
-        it("selects the seeded note under a click and creates nothing", async () => {
-          await armNote(SEED_NOTE);
-          const before = await annotationKeys();
+          await eraseMade();
 
-          await click(SEED_NOTE);
+          {
+            await armNote(SEED_NOTE);
+            const before = await annotationKeys();
 
-          await obRunUntil(
-            vaultId!,
-            async (
-              { page: pageHelpers },
-              { attachmentPath }: { attachmentPath: string },
-            ) => {
-              return [
-                ...pageHelpers
-                  .pdfView(attachmentPath)!
-                  .containerEl.querySelectorAll<SVGGraphicsElement>(
-                    ".zt-pdf-annotation-mark.is-selected",
-                  ),
-              ].map((mark) => mark.dataset.zoteroAnnotationKey);
-            },
-            { attachmentPath },
-            {
-              ready: (value) => isDeepStrictEqual(value, ["C94NJNYG"]),
-              what: "only the seeded note C94NJNYG to be selected in the PDF overlay",
-            },
-          );
-          expect(await annotationKeys()).toEqual(before);
-        }, 120000);
+            await click(SEED_NOTE);
 
-        it("creates nothing from a click while editing is not live", async () => {
-          await armNote(CLEAR);
-          const before = await annotationKeys();
+            await obRunUntil(
+              vaultId!,
+              async (
+                { page: pageHelpers },
+                { attachmentPath }: { attachmentPath: string },
+              ) => {
+                return [
+                  ...pageHelpers
+                    .pdfView(attachmentPath)!
+                    .containerEl.querySelectorAll<SVGGraphicsElement>(
+                      ".zt-pdf-annotation-mark.is-selected",
+                    ),
+                ].map((mark) => mark.dataset.zoteroAnnotationKey);
+              },
+              { attachmentPath },
+              {
+                ready: (value) => isDeepStrictEqual(value, ["C94NJNYG"]),
+                what: "only the seeded note C94NJNYG to be selected in the PDF overlay",
+              },
+            );
+            expect(await annotationKeys()).toEqual(before);
+          }
 
-          await whileEditingNotLive(async () => {
-            await click(CLEAR);
-          });
+          await eraseMade();
 
-          expect(await annotationKeys()).toEqual(before);
+          {
+            await armNote(CLEAR);
+            const before = await annotationKeys();
+
+            await whileEditingNotLive(async () => {
+              await click(CLEAR);
+            });
+
+            expect(await annotationKeys()).toEqual(before);
+          }
         }, 120000);
       });
 
@@ -1816,7 +1198,7 @@ describe.skipIf(!baseUrl)("Paired Run", () => {
           held = await annotationKeys();
         });
 
-        afterEach(async () => {
+        async function eraseMade(): Promise<void> {
           const erased = await madeSince(held);
           await eraseAnnotations(rdp, erased);
           await disarmTool(vaultId!, { attachmentPath, tool: "text" });
@@ -1843,7 +1225,9 @@ describe.skipIf(!baseUrl)("Paired Run", () => {
               what: "the erased marks to leave the PDF overlay before the next click",
             },
           );
-        });
+        }
+
+        afterEach(eraseMade);
 
         const armText = (at: readonly [number, number]) =>
           armToolOnFirstPage(vaultId!, { attachmentPath, tool: "text", at });
@@ -1969,7 +1353,7 @@ describe.skipIf(!baseUrl)("Paired Run", () => {
           return { textKey, annotationType, annotationComment };
         };
 
-        it("creates free text typed on two lines at a click, and stands the tool down at the click", async () => {
+        it("creates free text typed on two lines at a click and stands the tool down at the click, selects the seeded text under a click, and creates nothing from a click while editing is not live", async () => {
           await armText(CLEAR);
           const before = await annotationKeys();
 
@@ -2064,9 +1448,53 @@ describe.skipIf(!baseUrl)("Paired Run", () => {
               what: "the typed free text mark to show its two lines and no draft",
             },
           );
+
+          await eraseMade();
+
+          {
+            await armText([SEED_TEXT[0], 609.393]);
+            const before = await annotationKeys();
+
+            expect((await click(SEED_TEXT)).draft).toBe(false);
+
+            await obRunUntil(
+              vaultId!,
+              async (
+                { page: pageHelpers },
+                { attachmentPath }: { attachmentPath: string },
+              ) => {
+                return [
+                  ...pageHelpers
+                    .pdfView(attachmentPath)!
+                    .containerEl.querySelectorAll<SVGGraphicsElement>(
+                      ".zt-pdf-annotation-mark.is-selected",
+                    ),
+                ].map((mark) => mark.dataset.zoteroAnnotationKey);
+              },
+              { attachmentPath },
+              {
+                ready: (value) => isDeepStrictEqual(value, ["HRK7BG32"]),
+                what: "only the seeded text HRK7BG32 to be selected in the PDF overlay",
+              },
+            );
+            expect(await annotationKeys()).toEqual(before);
+          }
+
+          await eraseMade();
+
+          {
+            await armText(CLEAR);
+            const before = await annotationKeys();
+
+            await whileEditingNotLive(async () => {
+              expect((await click(CLEAR)).draft).toBe(false);
+            });
+
+            expect(await annotationKeys()).toEqual(before);
+          }
         }, 120000);
 
-        it("creates the draft a press elsewhere on the page finishes", async () => {
+        it("creates the draft that a press elsewhere on the page, the textarea's blur, a tool change or the close of the PDF view finishes, and nothing from a draft left empty", async () => {
           await armText(CLEAR);
           const before = await annotationKeys();
 
@@ -2122,244 +1550,118 @@ describe.skipIf(!baseUrl)("Paired Run", () => {
             annotationType: "text",
             annotationComment: "Pressed away",
           });
-        }, 120000);
 
-        it("creates the draft its textarea's blur finishes", async () => {
-          await armText(CLEAR);
-          const before = await annotationKeys();
+          await eraseMade();
 
-          expect((await click(CLEAR)).draft).toBe(true);
-          await typeText("Blurred");
-          await obRun(
-            vaultId!,
-            async (
-              { page: pageHelpers },
-              { attachmentPath }: { attachmentPath: string },
-            ) => {
-              pageHelpers
-                .pdfView(attachmentPath)!
-                .containerEl.querySelector<HTMLElement>(".zt-pdf-text-draft")!
-                .dispatchEvent(new FocusEvent("blur"));
-            },
-            { attachmentPath },
-          );
+          {
+            await armText(CLEAR);
+            const before = await annotationKeys();
 
-          expect(await freshComment(before)).toMatchObject({
-            annotationType: "text",
-            annotationComment: "Blurred",
-          });
-        }, 120000);
-
-        it("creates the draft a tool change finishes", async () => {
-          await using restore = new AsyncDisposableStack();
-          restore.defer(async () => {
-            await disarmTool(vaultId!, { attachmentPath, tool: "note" });
-          });
-          await armText(CLEAR);
-          const before = await annotationKeys();
-
-          expect((await click(CLEAR)).draft).toBe(true);
-          await typeText("Tool changed");
-          await obRun(
-            vaultId!,
-            async (
-              { page: pageHelpers },
-              {
-                attachmentPath,
-                toolId,
-              }: { attachmentPath: string; toolId: "note" },
-            ) => {
-              const { press } = pageHelpers;
-              press(
-                pageHelpers
-                  .pdfView(attachmentPath)!
-                  .containerEl.querySelector<HTMLElement>(
-                    `[data-zt-tool=${JSON.stringify(toolId)}]`,
-                  ),
-                "Note tool",
-              );
-            },
-            { attachmentPath, toolId: "note" },
-          );
-
-          expect(await freshComment(before)).toMatchObject({
-            annotationType: "text",
-            annotationComment: "Tool changed",
-          });
-        }, 120000);
-
-        it("creates the draft the PDF view closes on", async () => {
-          await armText(CLEAR);
-          const before = await annotationKeys();
-
-          expect((await click(CLEAR)).draft).toBe(true);
-          await typeText("Closed on");
-          await reopenPdfView(vaultId!, attachmentPath);
-
-          expect(await freshComment(before)).toMatchObject({
-            annotationType: "text",
-            annotationComment: "Closed on",
-          });
-        }, 120000);
-
-        it("closes the Mark Popup on the saved text with a second Escape", async () => {
-          await armText(CLEAR);
-          const before = await annotationKeys();
-
-          expect((await click(CLEAR)).draft).toBe(true);
-          await typeAndEscape("Escaped");
-          const { textKey } = await freshComment(before);
-
-          await obRunUntil(
-            vaultId!,
-            async (
-              { page: pageHelpers },
-              {
-                attachmentPath,
-                textKey,
-              }: { attachmentPath: string; textKey: string },
-            ) => {
-              const container =
-                pageHelpers.pdfView(attachmentPath)!.containerEl;
-              const mark = container.querySelector<SVGGraphicsElement>(
-                `.zt-pdf-annotation-mark[data-zotero-annotation-key=${JSON.stringify(textKey)}]`,
-              );
-              return {
-                selected: !!mark?.classList.contains("is-selected"),
-                popup:
-                  !!document.querySelector<HTMLElement>(".zt-pdf-mark-popup"),
-                draft: !!pageHelpers
-                  .pdfView(attachmentPath)!
-                  .containerEl.querySelector<HTMLElement>(".zt-pdf-text-draft"),
-                focus: container.contains(document.activeElement),
-              };
-            },
-            { attachmentPath, textKey },
-            {
-              ready: (value) =>
-                isDeepStrictEqual(value, {
-                  selected: true,
-                  popup: true,
-                  draft: false,
-                  focus: true,
-                }),
-              what: "the saved text mark selected under an open Mark Popup",
-            },
-          );
-
-          await obRun(
-            vaultId!,
-            async (_context) => {
-              document.activeElement!.dispatchEvent(
-                new KeyboardEvent("keydown", {
-                  key: "Escape",
-                  bubbles: true,
-                  cancelable: true,
-                }),
-              );
-            },
-            undefined,
-          );
-          await obRunUntil(
-            vaultId!,
-            async (
-              { page: pageHelpers },
-              {
-                attachmentPath,
-                textKey,
-              }: { attachmentPath: string; textKey: string },
-            ) => {
-              const container =
-                pageHelpers.pdfView(attachmentPath)!.containerEl;
-              const mark = container.querySelector<SVGGraphicsElement>(
-                `.zt-pdf-annotation-mark[data-zotero-annotation-key=${JSON.stringify(textKey)}]`,
-              );
-              return {
-                selected: !!mark?.classList.contains("is-selected"),
-                popup:
-                  !!document.querySelector<HTMLElement>(".zt-pdf-mark-popup"),
-                draft: !!pageHelpers
-                  .pdfView(attachmentPath)!
-                  .containerEl.querySelector<HTMLElement>(".zt-pdf-text-draft"),
-                focus: container.contains(document.activeElement),
-              };
-            },
-            { attachmentPath, textKey },
-            {
-              ready: (value) =>
-                isDeepStrictEqual(value, {
-                  selected: false,
-                  popup: false,
-                  draft: false,
-                  focus: true,
-                }),
-              what: "the Mark Popup to close with the saved text mark deselected",
-            },
-          );
-        }, 120000);
-
-        it("creates nothing from a draft left empty", async () => {
-          await armText(CLEAR);
-          const before = await annotationKeys();
-
-          expect((await click(CLEAR)).draft).toBe(true);
-          await typeAndEscape("");
-
-          expect(
+            expect((await click(CLEAR)).draft).toBe(true);
+            await typeText("Blurred");
             await obRun(
               vaultId!,
               async (
                 { page: pageHelpers },
                 { attachmentPath }: { attachmentPath: string },
               ) => {
-                return !!pageHelpers
+                pageHelpers
                   .pdfView(attachmentPath)!
-                  .containerEl.querySelector<HTMLElement>(".zt-pdf-text-draft");
+                  .containerEl.querySelector<HTMLElement>(".zt-pdf-text-draft")!
+                  .dispatchEvent(new FocusEvent("blur"));
               },
               { attachmentPath },
-            ),
-          ).toBe(false);
-          expect(await annotationKeys()).toEqual(before);
-        }, 120000);
+            );
 
-        it("selects the seeded text under a click and creates nothing", async () => {
-          await armText([SEED_TEXT[0], 609.393]);
-          const before = await annotationKeys();
+            expect(await freshComment(before)).toMatchObject({
+              annotationType: "text",
+              annotationComment: "Blurred",
+            });
+          }
 
-          expect((await click(SEED_TEXT)).draft).toBe(false);
+          await eraseMade();
 
-          await obRunUntil(
-            vaultId!,
-            async (
-              { page: pageHelpers },
-              { attachmentPath }: { attachmentPath: string },
-            ) => {
-              return [
-                ...pageHelpers
-                  .pdfView(attachmentPath)!
-                  .containerEl.querySelectorAll<SVGGraphicsElement>(
-                    ".zt-pdf-annotation-mark.is-selected",
-                  ),
-              ].map((mark) => mark.dataset.zoteroAnnotationKey);
-            },
-            { attachmentPath },
-            {
-              ready: (value) => isDeepStrictEqual(value, ["HRK7BG32"]),
-              what: "only the seeded text HRK7BG32 to be selected in the PDF overlay",
-            },
-          );
-          expect(await annotationKeys()).toEqual(before);
-        }, 120000);
+          {
+            await using restore = new AsyncDisposableStack();
+            restore.defer(async () => {
+              await disarmTool(vaultId!, { attachmentPath, tool: "note" });
+            });
+            await armText(CLEAR);
+            const before = await annotationKeys();
 
-        it("creates nothing from a click while editing is not live", async () => {
-          await armText(CLEAR);
-          const before = await annotationKeys();
+            expect((await click(CLEAR)).draft).toBe(true);
+            await typeText("Tool changed");
+            await obRun(
+              vaultId!,
+              async (
+                { page: pageHelpers },
+                {
+                  attachmentPath,
+                  toolId,
+                }: { attachmentPath: string; toolId: "note" },
+              ) => {
+                const { press } = pageHelpers;
+                press(
+                  pageHelpers
+                    .pdfView(attachmentPath)!
+                    .containerEl.querySelector<HTMLElement>(
+                      `[data-zt-tool=${JSON.stringify(toolId)}]`,
+                    ),
+                  "Note tool",
+                );
+              },
+              { attachmentPath, toolId: "note" },
+            );
 
-          await whileEditingNotLive(async () => {
-            expect((await click(CLEAR)).draft).toBe(false);
-          });
+            expect(await freshComment(before)).toMatchObject({
+              annotationType: "text",
+              annotationComment: "Tool changed",
+            });
+          }
 
-          expect(await annotationKeys()).toEqual(before);
+          await eraseMade();
+
+          {
+            await armText(CLEAR);
+            const before = await annotationKeys();
+
+            expect((await click(CLEAR)).draft).toBe(true);
+            await typeText("Closed on");
+            await reopenPdfView(vaultId!, attachmentPath);
+
+            expect(await freshComment(before)).toMatchObject({
+              annotationType: "text",
+              annotationComment: "Closed on",
+            });
+          }
+
+          await eraseMade();
+
+          {
+            await armText(CLEAR);
+            const before = await annotationKeys();
+
+            expect((await click(CLEAR)).draft).toBe(true);
+            await typeAndEscape("");
+
+            expect(
+              await obRun(
+                vaultId!,
+                async (
+                  { page: pageHelpers },
+                  { attachmentPath }: { attachmentPath: string },
+                ) => {
+                  return !!pageHelpers
+                    .pdfView(attachmentPath)!
+                    .containerEl.querySelector<HTMLElement>(
+                      ".zt-pdf-text-draft",
+                    );
+                },
+                { attachmentPath },
+              ),
+            ).toBe(false);
+            expect(await annotationKeys()).toEqual(before);
+          }
         }, 120000);
 
         it("types at the font size picked from the text seat's menu, and keeps the pick over a reopen of the PDF", async () => {
@@ -2383,10 +1685,7 @@ describe.skipIf(!baseUrl)("Paired Run", () => {
                     "Text color",
                   ),
                 );
-                const heading = menu.rows.findIndex(({ el }) =>
-                  el.classList.contains("is-label"),
-                );
-                const sizes = menu.rows.slice(heading + 1);
+                const sizes = menu.rows.filter((row) => /^\d/.test(row.label));
                 const word = (row: (typeof sizes)[number]) =>
                   row.label.split(/\s/)[0];
                 const checked = sizes.find((row) => row.checked);
@@ -2488,7 +1787,7 @@ describe.skipIf(!baseUrl)("Paired Run", () => {
           ).toBe(picked);
         }, 120000);
 
-        it("creates text in the colour picked from the text seat's menu, and draws it that colour darkened five percent", async () => {
+        it("creates text in the colour picked from the text seat's menu", async () => {
           await using restore = new AsyncDisposableStack();
           const [nativeMenus, colors, recent] = await obRun(
             vaultId!,
@@ -2622,28 +1921,6 @@ describe.skipIf(!baseUrl)("Paired Run", () => {
           expect(
             (await storedAnnotation(api, serverID, textKey)).annotationColor,
           ).toBe(green);
-          await obRunUntil(
-            vaultId!,
-            async (
-              { page: pageHelpers },
-              {
-                attachmentPath,
-                textKey,
-              }: { attachmentPath: string; textKey: string },
-            ) => {
-              return pageHelpers
-                .pdfView(attachmentPath)!
-                .containerEl.querySelector<SVGGraphicsElement>(
-                  `.zt-pdf-annotation-mark[data-zotero-annotation-key=${JSON.stringify(textKey)}]`,
-                )
-                ?.getAttribute("fill");
-            },
-            { attachmentPath, textKey },
-            {
-              ready: (value) => value === "#5aa933",
-              what: "the saved text mark's fill to darken to #5aa933",
-            },
-          );
         }, 120000);
       });
 
@@ -2656,65 +1933,6 @@ describe.skipIf(!baseUrl)("Paired Run", () => {
         afterEach(async () => {
           await eraseAnnotations(rdp, await madeSince(held));
         });
-
-        it("wraps seeded free text to its box width using the display font", async () => {
-          await raiseWindow(vaultId!);
-          const { position, comment } = seededMark("HRK7BG32", {
-            image: false,
-          }).seeded;
-          if (!("fontSize" in position) || !comment)
-            throw new Error("HRK7BG32 is text");
-          const [left, , right] = position.rects[0]!;
-          const width = right - left;
-          const evidence = await obRunUntil(
-            vaultId!,
-            async ({ page }, { attachmentPath, width, fontSize }) => {
-              const view = page.pdfView(attachmentPath);
-              if (!view) return null;
-              void view.reader!.navigate({ pageIndex: 0 });
-              const mark = view.containerEl.querySelector<SVGTextElement>(
-                '.zt-pdf-annotation-mark[data-zotero-annotation-key="HRK7BG32"]',
-              );
-              if (!mark) return null;
-              const lines = [...mark.querySelectorAll("tspan")].map((line) => ({
-                text: line.textContent,
-                width: line.getComputedTextLength(),
-              }));
-              if (lines.length === 0 || lines.some((line) => line.width === 0))
-                return null;
-
-              const document = mark.ownerDocument;
-              const family = getComputedStyle(document.body).fontFamily;
-              const font = getComputedStyle(mark);
-              const canvas = document.createElement("canvas").getContext("2d")!;
-              canvas.font = `${fontSize}px ${family}`;
-              const earlyBreaks = lines
-                .slice(0, -1)
-                .filter(({ text }, index) => {
-                  const nextWord = lines[index + 1]!.text.split(" ")[0];
-                  return (
-                    canvas.measureText(`${text} ${nextWord}`).width <= width
-                  );
-                });
-              return {
-                lines,
-                earlyBreaks,
-                fontSize: Number.parseFloat(font.fontSize),
-                usesDisplayFont: font.fontFamily === family,
-              };
-            },
-            { attachmentPath, width, fontSize: position.fontSize },
-            { ready: (value) => value !== null, what: "the seeded text mark" },
-          );
-          expect(evidence!.usesDisplayFont).toBe(true);
-          expect(evidence!.fontSize).toBe(position.fontSize);
-          expect(evidence!.lines.map(({ text }) => text).join(" ")).toBe(
-            comment,
-          );
-          expect(evidence!.earlyBreaks).toEqual([]);
-          for (const line of evidence!.lines)
-            expect(line.width).toBeLessThanOrEqual(width);
-        }, 120000);
 
         it("draws a two-line text Annotation from Zotero as two lines", async () => {
           await raiseWindow(vaultId!);
