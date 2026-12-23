@@ -895,20 +895,19 @@ class Reader<H> {
   }
 
   #makeHandle(): PdfReader {
+    const selection = this.#selection;
     return {
       kind: this.#options.kind,
       root: this.#root,
       container: this.#chrome.scroller,
       state: this.#atoms.state,
       document: this.#atoms.document,
-      textSelection: this.#selection && {
+      textSelection: selection && {
         get: () => this.#atoms.selected.get(),
         subscribe: (listener) => this.#atoms.selected.subscribe(listener),
-        clear: () => {
-          this.#selection?.clear();
-        },
-        endOn: (pageIndex) => this.#selection?.endOn(pageIndex),
-        hideBar: () => this.#selection?.hideBar() ?? (() => {}),
+        clear: () => void selection.clear(),
+        endOn: (pageIndex) => selection.endOn(pageIndex),
+        hideBar: () => selection.hideBar(),
       },
       whenReady: () => this.#lifetime.whenReady(),
       settled: () => this.#lifetime.settled(),
