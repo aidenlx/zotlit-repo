@@ -38,8 +38,8 @@ const TAG: Kinds = {
 
 interface Condition {
   readonly kinds: Kinds;
-  /** The operator is always the one of `paper`, such as `contains` where a match or an annotation has `is`. */
-  readonly row: FilterRow;
+  readonly paperOperator: FilterOperator;
+  readonly values: readonly string[];
 }
 
 const COLOR_OPERATORS: Partial<Record<FilterOperator, FilterOperator>> = {
@@ -53,8 +53,8 @@ const PAPER_OPERATORS: Partial<Record<FilterOperator, FilterOperator>> = {
   "is-not": "does-not-contain",
 };
 
-const included = ({ row }: Condition) =>
-  row.operator === "contains" || row.operator === "contains-any";
+const included = ({ paperOperator }: Condition) =>
+  paperOperator === "contains" || paperOperator === "contains-any";
 const isColor = ({ kinds }: Condition) => kinds !== TAG;
 
 const fieldsOf = (dataset: QueryFileDataset, subject: Subject) =>
@@ -62,12 +62,15 @@ const fieldsOf = (dataset: QueryFileDataset, subject: Subject) =>
     ? annotationFields(dataset)
     : filterFields(dataset, { search: true });
 
+const valuesOf = ({ value, values }: FilterRow): readonly string[] =>
+  values.length > 0 ? values : [value];
+
 function kindsOf(row: FilterRow, subject: Subject): Kinds | undefined {
   const kinds = [COLOR_NAME, COLOR_HEX, TAG].filter(
     (entry) => entry[subject] === row.kind,
   );
   if (kinds.length < 2) return kinds[0];
-  const values = row.operator.endsWith("-any") ? row.values : [row.value];
+  const values = valuesOf(row);
   const hex = values.filter((value) => value.startsWith("#"));
   if (hex.length === 0) return COLOR_NAME;
   return hex.length === values.length ? COLOR_HEX : undefined;
@@ -81,23 +84,26 @@ function read(
   const row = parseFilterRow(text, fieldsOf(dataset, subject));
   const kinds = row && kindsOf(row, subject);
   if (!kinds) return null;
-  const operator = PAPER_OPERATORS[row.operator] ?? row.operator;
-  return { kinds, row: { ...row, operator } };
+  return {
+    kinds,
+    paperOperator: PAPER_OPERATORS[row.operator] ?? row.operator,
+    values: valuesOf(row),
+  };
 }
 
 function write(
-  { kinds, row }: Condition,
+  { kinds, paperOperator, values }: Condition,
   dataset: QueryFileDataset,
   subject: Subject,
 ): string | null {
   const operator =
     kinds === TAG || subject === "paper"
-      ? row.operator
-      : COLOR_OPERATORS[row.operator];
+      ? paperOperator
+      : COLOR_OPERATORS[paperOperator];
   return operator === undefined
     ? null
     : formatFilterRow(
-        { ...row, kind: kinds[subject], operator },
+        { kind: kinds[subject], operator, value: values[0] ?? "", values },
         fieldsOf(dataset, subject),
       );
 }
