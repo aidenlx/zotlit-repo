@@ -683,6 +683,7 @@ export class QueryView extends Component implements HistorySurface {
     return this.#document.canSave;
   }
 
+  /** Loses a typed condition that has no answer yet, because its run ends with the view. */
   flush(): Promise<void> {
     if (this.state.getState().typed !== null) {
       this.acceptSearch();
