@@ -73,6 +73,16 @@ export const formatVersions: readonly FormatVersion[] = [
     constant: "CONTRACT_VERSION",
   },
   {
+    name: "PDF page-structure record",
+    file: "packages/db/src/pdf-record/types.ts",
+    constant: "RECORD_SCHEMA_VERSION",
+  },
+  {
+    name: "PDF page-structure extractor",
+    file: "packages/pdf-structure/src/record/extract.ts",
+    constant: "RECORD_EXTRACTOR_VERSION",
+  },
+  {
     name: "Item Index",
     file: "packages/db/src/search/index-tables.ts",
     constant: "SEARCH_INDEX_VERSION",
@@ -84,7 +94,7 @@ export const formatVersions: readonly FormatVersion[] = [
   },
   {
     name: "PDF text record",
-    file: "packages/db/src/pdf-text/record.ts",
+    file: "packages/db/src/pdf-text/store.ts",
     constant: "PDF_TEXT_VERSION",
   },
   {

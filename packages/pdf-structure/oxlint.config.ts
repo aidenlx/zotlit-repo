@@ -1,6 +1,11 @@
 import { defineConfig } from "oxlint";
 
-import { jsPlugin, nodeAllowed, nonEffectConfig } from "@zotlit/config/oxlint";
+import {
+  jsPlugin,
+  nodeAllowed,
+  nonEffectConfig,
+  scriptImports,
+} from "@zotlit/config/oxlint";
 
 export default defineConfig({
   extends: [nonEffectConfig],
@@ -8,6 +13,11 @@ export default defineConfig({
   overrides: [
     // The parity oracle runs in Node.
     nodeAllowed(["oracle/**"]),
+    nodeAllowed(["scripts/**"]),
+    {
+      files: ["scripts/**"],
+      rules: { "no-restricted-imports": ["error", scriptImports] },
+    },
     {
       files: ["oracle/extract.mjs"],
       rules: {

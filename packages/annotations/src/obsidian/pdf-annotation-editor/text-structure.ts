@@ -17,20 +17,6 @@ export function readerPageSource(document_: ReaderDocument): PdfPageSource {
   };
 }
 
-export function uncachedReaderPageSource(
-  document_: ReaderDocument,
-): PdfPageSource {
-  return {
-    ...readerPageSource(document_),
-    getChars: async (pageIndex) => {
-      const page = await requireOpen(document_.page(pageIndex));
-      const content = await page.getTextContent({ includeChars: true });
-      page.cleanup();
-      return zoteroChars(content);
-    },
-  };
-}
-
 const zoteroChars = ({ items }: TextContent): ZoteroChar[] =>
   items.flatMap((item) =>
     "chars" in item ? (item.chars ?? []).map(zoteroChar) : [],

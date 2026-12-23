@@ -119,6 +119,7 @@
     "./fixture/paired-zotero": "./lib/fixture/paired-zotero.ts",
     "./fixture/paired-run-node": "./lib/fixture/paired-run-node.ts",
     "./fixture/mobile": "./lib/fixture/mobile.ts",
+    "./fixture/pdf-writer": "./lib/fixture/assets/pdf-writer.ts",
     "./fixture/spec": "./lib/fixture/spec.ts",
     "./memory-admission": "./lib/memory-admission.ts",
     "./obsidian-cli": "./lib/obsidian-cli.ts",
