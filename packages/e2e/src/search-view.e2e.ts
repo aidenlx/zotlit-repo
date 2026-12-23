@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 
 import { ANNOTATIONS, ATTACHMENTS, ITEMS } from "@zotlit/scripts/fixture";
 
+import { openProfilesSettings } from "./e2e-run-helpers.ts";
 import { registerEndToEndRunHooks, run } from "./e2e-run-lifecycle.ts";
 import { obRun, obRunUntil } from "./obsidian-cli.ts";
 import * as walk from "./walk/walk.ts";
@@ -226,5 +227,40 @@ describe("Search View", () => {
       run.m.library_view_menu_open_pdf(),
     );
     expect(await landedAt(null)).toMatchObject({ attachment: PDF.key });
+  }, 180_000);
+
+  it("finds no word in a PDF after the person deletes the text of the PDFs, until the setting is on again", async () => {
+    await using cleanup = new AsyncDisposableStack();
+    cleanup.defer(closeViews);
+    const pageHit = { sel: '[data-search-hit="page"]', within: PAPER_ROW };
+    const readsPdfs = () =>
+      obRun(run.vaultId, ({ zotlit }) => {
+        const { bridge, settings } = zotlit.services;
+        return bridge.runSync(settings.current)["search.read-pdfs"];
+      });
+    const turnReadingOn = () =>
+      obRun(run.vaultId, ({ zotlit }) => {
+        const { bridge, settings } = zotlit.services;
+        bridge.runSync(settings.update({ "search.read-pdfs": true }));
+      });
+    cleanup.defer(turnReadingOn);
+    await searchFor(PDF_WORD.text);
+    await walk.sees(run.vaultId, pageHit);
+
+    const name = run.m.settings_search_read_pdfs_delete();
+    await openProfilesSettings(run.vaultId, "settings_page_zotero");
+    await walk.click(run.vaultId, { role: "button", name });
+    await walk.click(run.vaultId, {
+      role: "button",
+      name,
+      within: ".modal:not(.mod-settings)",
+    });
+    await walk.gone(run.vaultId, { role: "button", name });
+    await obRun(run.vaultId, ({ app }) => app.setting.close());
+    await walk.gone(run.vaultId, pageHit);
+    expect(await readsPdfs()).toBe(false);
+
+    await turnReadingOn();
+    await walk.sees(run.vaultId, pageHit);
   }, 180_000);
 });

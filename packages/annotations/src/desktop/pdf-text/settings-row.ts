@@ -1,12 +1,11 @@
 import type { PdfTextState } from "#obsidian/pdf-text/service.ts";
 import { Effect, Queue, Stream } from "effect";
-import { stat } from "node:fs/promises";
 import type { Setting, SettingGroupItem } from "obsidian";
+import { ButtonComponent } from "obsidian";
 
-import { requireElectronRemote } from "@zotlit/obsidian-desktop/require.ts";
+import { awaitConfirm } from "@zotlit/obsidian-kit/confirm.ts";
 import { registerMigratingWindowEvent } from "@zotlit/obsidian-kit/disposables.ts";
 import * as m from "@zotlit/plugin-messages/messages.ts";
-import { pdfTextPath } from "@zotlit/plugin-services/desktop/library-source/stored-replica.ts";
 import { fileSourceActive } from "@zotlit/plugin-services/obsidian/library-source/settings-rows.ts";
 import type {
   SettingsKey,
@@ -44,7 +43,19 @@ function renderPdfReading(
   const statusEl = createDiv({ attr: { role: "status" } });
   const desc = createFragment();
   desc.append(m.settings_search_read_pdfs_desc(), statusEl);
-  setting.setDesc(desc).addToggle((toggle) => {
+  setting.setDesc(desc);
+  const { buttonEl } = new ButtonComponent(setting.controlEl)
+    .setButtonText(m.settings_search_read_pdfs_delete())
+    .setDestructive()
+    .onClick(
+      () =>
+        void ctx.tab.run(
+          confirmDelete(ctx),
+          m.settings_failed_delete_pdf_texts(),
+        ),
+    );
+  buttonEl.hide();
+  setting.addToggle((toggle) => {
     toggle
       .setValue(ctx.tab.sync(currentSettings)["search.read-pdfs"])
       .onChange((value) => {
@@ -61,17 +72,46 @@ function renderPdfReading(
       const { changes } = yield* PdfTextReading;
       yield* paintEach(
         Stream.zipLatest(changes, nowAndOnWindowFocus(statusEl)).pipe(
-          Stream.mapEffect(([state]) => statusSentences(state)),
-          Stream.map((sentences) => sentences.join(" ")),
+          Stream.mapEffect(([state]) =>
+            Effect.map(storedBytes, (bytes) => ({
+              text: statusSentences(state, bytes).join(" "),
+              canDelete: bytes > 0,
+            })),
+          ),
           Stream.changes,
         ),
-        (text) => statusEl.setText(text),
+        ({ text, canDelete }) => {
+          statusEl.setText(text);
+          buttonEl.toggle(canDelete);
+        },
       );
     }),
   );
 }
 
-/** Another vault can add texts while this window is in the background. */
+const storedBytes = PdfTextReading.use((reading) => reading.storedBytes);
+
+const confirmDelete = Effect.fnUntraced(function* (ctx: SettingTabContext) {
+  const bytes = yield* storedBytes;
+  const confirmed = yield* awaitConfirm(
+    {
+      title: m.modal_delete_pdf_texts_title(),
+      content: m.modal_delete_pdf_texts_content({
+        size: dataSize(bytes),
+        setting: m.settings_search_read_pdfs_name(),
+      }),
+      action: m.settings_search_read_pdfs_delete(),
+      cancel: m.modal_cancel(),
+      destructive: true,
+    },
+    ctx.app,
+  );
+  if (!confirmed) return;
+  yield* PdfTextReading.use((reading) => reading.deleteTexts);
+  yield* ctx.tab.update;
+});
+
+/** Another vault can add or delete texts while this window is in the background. */
 const nowAndOnWindowFocus = (el: HTMLElement) =>
   Stream.callback<void>((queue) =>
     Effect.acquireDisposable(
@@ -84,23 +124,20 @@ const nowAndOnWindowFocus = (el: HTMLElement) =>
     ),
   );
 
-const statusSentences = Effect.fnUntraced(function* (
-  state: PdfTextState | null,
-) {
+function statusSentences(state: PdfTextState | null, bytes: number): string[] {
   if (state === null) return [];
   if (state._tag === "Reading")
     return [
       m.settings_search_read_pdfs_progress(readingProgress(state)),
       ...unsearchableSentences(state),
     ];
-  const bytes = yield* Effect.promise(() => storedBytes());
   return [
     ...restingSentences(state),
     ...(bytes > 0
       ? [m.settings_search_read_pdfs_size({ size: dataSize(bytes) })]
       : []),
   ];
-});
+}
 
 function restingSentences(
   state: Exclude<PdfTextState, { _tag: "Reading" }>,
@@ -112,17 +149,6 @@ function restingSentences(
       : m.settings_search_read_pdfs_off(),
     ...(state.hasTexts ? [m.settings_search_read_pdfs_earlier()] : []),
   ];
-}
-
-async function storedBytes(): Promise<number> {
-  const path = pdfTextPath(requireElectronRemote().app.getPath("userData"));
-  const sizes = await Promise.all(
-    ["", "-wal", "-shm"].map(async (suffix) => {
-      const file = await stat(path + suffix).catch(() => null);
-      return file?.size ?? 0;
-    }),
-  );
-  return sizes.reduce((sum, size) => sum + size, 0);
 }
 
 declare module "@zotlit/plugin-services/obsidian/setting-tab/effect-tab.ts" {

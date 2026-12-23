@@ -104,18 +104,21 @@ export function settingsFeed(
 ) {
   let current: Readonly<Settings> = { ...defaults, ...overrides };
   const events = testEvent<Readonly<Settings>>();
+  const update = (patch: Partial<Settings>): Readonly<Settings> => {
+    if (events.subscribers === 0)
+      throw new Error("No layer follows the settings yet");
+    current = { ...current, ...patch };
+    events.emit(current);
+    return current;
+  };
   return {
     layer: Layer.mock(PluginSettings, {
       current: Effect.sync(() => current),
+      update: (patch) => Effect.sync(() => update(patch as Partial<Settings>)),
       changes: Stream.suspend(() =>
         events.stream.pipe(Stream.prepend([current])),
       ),
     }),
-    update(patch: Partial<Settings>): void {
-      if (events.subscribers === 0)
-        throw new Error("No layer follows the settings yet");
-      current = { ...current, ...patch };
-      events.emit(current);
-    },
+    update,
   };
 }

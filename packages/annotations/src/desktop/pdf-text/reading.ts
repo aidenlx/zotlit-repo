@@ -154,6 +154,7 @@ export const layerPdfTextReading = Layer.effect(
     const workspace = yield* Workspace;
     const state = yield* SubscriptionRef.make<PdfTextState | null>(null);
     const relist = yield* Queue.sliding<void>(1);
+    const restarts = yield* SubscriptionRef.make(0);
     const readsPdfs = Effect.map(
       settings.current,
       (current) => current["search.read-pdfs"],
@@ -288,32 +289,38 @@ export const layerPdfTextReading = Layer.effect(
       () => Queue.offer(relist, undefined),
     );
 
-    // Another vault can add the first texts.
+    const storedTexts = reads
+      .StoredPdfTexts()
+      .pipe(
+        Effect.catch((error) =>
+          Effect.logWarning("The texts of the PDFs could not be found").pipe(
+            Effect.annotateLogs({ problem: error.message, error }),
+            Effect.as(null),
+          ),
+        ),
+      );
+
+    // Another vault can add or delete texts.
     yield* forkEach(
       windowFocus(workspace.changes, workspace.windows).pipe(
         Stream.filter((focused) => focused),
         Stream.mapEffect(() => SubscriptionRef.get(state)),
-        Stream.filter(
-          (now) => now !== null && "hasTexts" in now && !now.hasTexts,
-        ),
       ),
-      () => Queue.offer(relist, undefined),
+      Effect.fnUntraced(function* (now) {
+        if (now === null || now._tag === "Reading") return;
+        if (now._tag === "Done") {
+          const stored = yield* storedTexts;
+          if (stored === null || stored >= now.searchable) return;
+        }
+        yield* Queue.offer(relist, undefined);
+      }),
     );
 
     const publishNoReading = Effect.fnUntraced(function* (
       _tag: NoReading["_tag"],
     ) {
-      const hasTexts = yield* reads
-        .StoredPdfTexts()
-        .pipe(
-          Effect.catch((error) =>
-            Effect.logWarning("The texts of the PDFs could not be found").pipe(
-              Effect.annotateLogs({ problem: error.message, error }),
-              Effect.as(null),
-            ),
-          ),
-        );
-      const next = hasTexts === null ? null : { _tag, hasTexts };
+      const stored = yield* storedTexts;
+      const next = stored === null ? null : { _tag, hasTexts: stored > 0 };
       const now = yield* SubscriptionRef.get(state);
       if (!Equal.equals(now, next)) yield* SubscriptionRef.set(state, next);
     });
@@ -332,18 +339,42 @@ export const layerPdfTextReading = Layer.effect(
         );
       }).pipe(Effect.andThen(Queue.take(relist)), Effect.forever);
 
-    yield* connection.changes.pipe(
+    const readers = connection.changes.pipe(
       Stream.map((reader) =>
         reader.status === "connected" ? reader.api : null,
       ),
       Stream.changes,
-      Stream.switchMap((api) => Stream.fromEffect(follow(api))),
+    );
+
+    yield* readers.pipe(
+      Stream.zipLatest(SubscriptionRef.changes(restarts)),
+      Stream.switchMap(([api]) => Stream.fromEffect(follow(api))),
       Stream.runDrain,
       Effect.forkScoped,
     );
 
     return PdfTextReading.of({
       changes: SubscriptionRef.changes(state),
+      storedBytes: reads
+        .PdfTextBytes()
+        .pipe(
+          Effect.catch((error) =>
+            Effect.logWarning(
+              "The size of the texts of the PDFs could not be read",
+            ).pipe(
+              Effect.annotateLogs({ problem: error.message, error }),
+              Effect.as(0),
+            ),
+          ),
+        ),
+      deleteTexts: settings
+        .update({ "search.read-pdfs": false })
+        .pipe(
+          Effect.andThen(reads.DeletePdfTexts()),
+          Effect.andThen(
+            SubscriptionRef.update(restarts, (count) => count + 1),
+          ),
+        ),
     });
   }).pipe(withLogCategory("pdf-text")),
 );

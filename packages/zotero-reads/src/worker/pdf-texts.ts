@@ -32,7 +32,9 @@ export class PdfTexts extends Context.Service<
       readonly LibraryPdf[] | null,
       DbUnavailable
     >;
-    readonly stored: Effect.Effect<boolean | null, DbUnavailable>;
+    readonly stored: Effect.Effect<number | null, DbUnavailable>;
+    readonly bytes: Effect.Effect<number, DbUnavailable>;
+    readonly deleteAll: Effect.Effect<void, DbUnavailable>;
     readonly keep: (
       file: PdfTextFile,
       record: PdfTextRecord | undefined,
@@ -54,6 +56,8 @@ export const layerNoPdfTexts: PdfTextsLayer = Layer.succeed(PdfTexts)(
   PdfTexts.of({
     library: Effect.succeed(null),
     stored: Effect.succeed(null),
+    bytes: Effect.succeed(0),
+    deleteAll: Effect.void,
     keep: Effect.fn("PdfTexts.none.keep")(() => Effect.succeed(null)),
     progress: Effect.fn("PdfTexts.none.progress")(() => Effect.void),
     find: Effect.fn("PdfTexts.none.find")(({ kinds }) =>

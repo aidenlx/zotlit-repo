@@ -842,9 +842,18 @@ export class ZoteroReads extends RpcGroup.make(
     success: Schema.NullOr(HeldTextSchema),
     error: DbUnavailable,
   }),
-  /** True: the store has a text to search. The call makes no store. Null: this source keeps no PDF text. */
+  /** The number of PDFs of this source with a text to search. The call makes no store. Null: this source keeps no PDF text. */
   Rpc.make("StoredPdfTexts", {
-    success: Schema.NullOr(Schema.Boolean),
+    success: Schema.NullOr(Schema.Int),
+    error: DbUnavailable,
+  }),
+  /** The disk that the texts of all sources use, 0 with no text. The call makes no store. */
+  Rpc.make("PdfTextBytes", {
+    success: Schema.Int,
+    error: DbUnavailable,
+  }),
+  /** Deletes the texts of all sources, and gives their disk back. */
+  Rpc.make("DeletePdfTexts", {
     error: DbUnavailable,
   }),
   /** A search says that the page index is building until `done` is `total`. */

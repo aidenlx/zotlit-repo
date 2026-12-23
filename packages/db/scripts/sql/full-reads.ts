@@ -12,6 +12,7 @@ const TABLES_NOT_GROWING_WITH_ITEMS = new Set([
   "itemTypes",
   "itemTypesCombined",
   "libraries",
+  "pdfSource",
   "pdfTextMeta",
   "replicaSyncLibraries",
   "unitIndexMeta",

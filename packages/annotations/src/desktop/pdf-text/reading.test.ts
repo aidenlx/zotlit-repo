@@ -112,12 +112,13 @@ const readingFixture = Effect.fnUntraced(function* ({
   const events = yield* PubSub.unbounded<ZoteroReadsEvent>();
   let focused = false;
   const vaultWindow = Object.assign(new EventTarget(), {
-    document: { hasFocus: () => focused },
+    document: { hasFocus: () => focused, visibilityState: "visible" },
   });
   vi.stubGlobal("window", vaultWindow);
   const library = {
     source: root,
     opened: 0,
+    listed: false,
     whenOpened: () => {},
     calls: new Set<string>(),
   };
@@ -136,6 +137,10 @@ const readingFixture = Effect.fnUntraced(function* ({
           searchable: texts.get(file.md5)!,
         };
   };
+  const forgetTexts = () => {
+    texts.clear();
+    files.clear();
+  };
   const answer = <A>(call: string, run: () => A) =>
     Effect.sync(() => {
       library.calls.add(call);
@@ -145,23 +150,31 @@ const readingFixture = Effect.fnUntraced(function* ({
     StoredPdfTexts: (() =>
       answer("StoredPdfTexts", () => {
         Queue.offerUnsafe(looks, undefined);
-        return files.size > 0;
+        return files.size;
       })) as ZoteroReadsApi["StoredPdfTexts"],
     LibraryPdfs: (() =>
-      answer("LibraryPdfs", (): LibraryPdf[] =>
-        pdfs.map((pdf) => ({ ...pdf, held: heldText(pdf.key) })),
-      )) as ZoteroReadsApi["LibraryPdfs"],
+      answer("LibraryPdfs", (): LibraryPdf[] => {
+        library.listed = true;
+        return pdfs.map((pdf) => ({ ...pdf, held: heldText(pdf.key) }));
+      })) as ZoteroReadsApi["LibraryPdfs"],
     KeepPdfText: (({
       file,
       record,
     }: Parameters<ZoteroReadsApi["KeepPdfText"]>[0]) =>
       answer("KeepPdfText", () => {
+        if (!library.listed) return null;
         if (record !== undefined) texts.set(file.md5, record.textPages > 0);
         if (!texts.has(file.md5)) return null;
         files.set(placeOf(file.key), file);
         return heldText(file.key);
       })) as ZoteroReadsApi["KeepPdfText"],
     PdfTextProgress: () => answer("PdfTextProgress", () => {}),
+    PdfTextBytes: (() => Effect.succeed(0)) as ZoteroReadsApi["PdfTextBytes"],
+    DeletePdfTexts: () =>
+      answer("DeletePdfTexts", () => {
+        library.listed = false;
+        forgetTexts();
+      }),
   });
   const api = fakeReaderApi(
     fakePdfEngine(async () => {
@@ -236,6 +249,7 @@ const readingFixture = Effect.fnUntraced(function* ({
       focused = true;
       vaultWindow.dispatchEvent(new Event("focus"));
     }),
+    deleteTextsInOtherVault: Effect.sync(forgetTexts),
     addTextFromOtherVault: Effect.sync(() => {
       const { itemID, libraryID, key } = PDF;
       const stamp = { size: 1, modifiedMs: 1, md5: "other" };
@@ -360,6 +374,55 @@ describe("the reading of the PDFs", () => {
           (state) => state._tag === "Done" && state.searchable === 3,
         );
         expect(library.opened).toBe(3);
+      }),
+  );
+
+  it.effect(
+    "deletes the texts while it reads a PDF, says so before the end of that PDF, and reads each PDF again only when it is turned on",
+    () =>
+      Effect.gen(function* () {
+        const secondOpens = Promise.withResolvers<void>();
+        const page = () => {
+          if (library.opened !== 2) return onePage.page();
+          secondOpens.resolve();
+          return new Promise<never>(() => {});
+        };
+        const { library, reading, settings, waitFor, connectReader } =
+          yield* readingFixture({
+            words: "words of ",
+            withReader: false,
+            page: { page },
+            pdfs: [pdfOf(11), pdfOf(12), pdfOf(13)],
+          });
+        yield* connectReader;
+        yield* Effect.promise(() => secondOpens.promise);
+        yield* reading.deleteTexts;
+        const off = yield* waitFor((state) => state._tag === "Off");
+        expect(Option.getOrThrow(off)).toEqual({
+          _tag: "Off",
+          hasTexts: false,
+        });
+        expect(library.opened).toBe(2);
+
+        settings.update({ "search.read-pdfs": true });
+        yield* waitFor(
+          (state) => state._tag === "Done" && state.searchable === 3,
+        );
+        expect(library.opened).toBe(5);
+      }),
+  );
+
+  it.effect(
+    "in a vault that reads, reads the PDFs again at the focus of a window after another vault deleted the texts",
+    () =>
+      Effect.gen(function* () {
+        const { library, isRead, deleteTextsInOtherVault, focusWindow } =
+          yield* readingFixture({ words: "words" });
+        yield* isRead("words");
+        yield* deleteTextsInOtherVault;
+        yield* focusWindow;
+        yield* isRead("words");
+        expect(library.opened).toBe(2);
       }),
   );
 

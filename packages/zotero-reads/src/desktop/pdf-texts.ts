@@ -7,8 +7,8 @@ import type {
   ReadsConfig,
 } from "#contract/rpc.ts";
 import type { PdfTextProgress, PdfTextsLayer } from "#worker/pdf-texts.ts";
-import { Array as Arr, Effect, Layer, Scope, Semaphore } from "effect";
-import { existsSync, mkdirSync } from "node:fs";
+import { Array as Arr, Clock, Effect, Layer, Scope, Semaphore } from "effect";
+import { existsSync, mkdirSync, statSync } from "node:fs";
 import { dirname } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { deflateRawSync, inflateRawSync } from "node:zlib";
@@ -23,7 +23,10 @@ import {
 import { connectClient } from "@zotlit/db/client/node";
 import type { PageMarks } from "@zotlit/db/pdf-text";
 import {
-  hasSearchableText,
+  countSearchablePdfs,
+  deletePdfTexts,
+  holdsTexts,
+  markSourceUsed,
   syncAttachments,
   settleTexts,
   keepKnownFile,
@@ -58,8 +61,9 @@ import { Connection, read, toDbUnavailable } from "#worker/connection.ts";
 import { NO_PAGE_MARKS, PdfTexts } from "#worker/pdf-texts.ts";
 import { indexFailed } from "#worker/unit-search.ts";
 
-/** Another window can write to the store. */
+/** Another window can write to the store. In a file that has tables, the vacuum mode has an effect only after a `vacuum`. */
 const PRAGMAS = `
+  pragma auto_vacuum = incremental;
   pragma journal_mode = wal;
   pragma synchronous = normal;
   pragma busy_timeout = 5000;`;
@@ -95,6 +99,13 @@ function openStore(config: FileReadsConfig): Store | null {
     throw cause;
   }
 }
+
+const storeBytes = (path: string): number =>
+  ["", "-wal", "-shm"].reduce(
+    (sum, suffix) =>
+      sum + (statSync(path + suffix, { throwIfNoEntry: false })?.size ?? 0),
+    0,
+  );
 
 /** "listing": the reading of the PDFs has no count yet. */
 type Reading = "none" | "listing" | PdfTextProgress;
@@ -140,8 +151,10 @@ export const layerPdfTexts = (initial: FileReadsConfig | null): PdfTextsLayer =>
         catch: toDbUnavailable,
       });
 
+      const storePath = () => config?.searchIndex?.pdfTextPath;
+
       const madeStore = Effect.suspend(() => {
-        const path = config?.searchIndex?.pdfTextPath;
+        const path = storePath();
         return path && existsSync(path) ? store : Effect.succeed(null);
       });
 
@@ -288,8 +301,9 @@ export const layerPdfTexts = (initial: FileReadsConfig | null): PdfTextsLayer =>
           const client = yield* connection.borrow;
           const sourceID = yield* sourceIDOf(client);
           const pdfs = yield* read(client, getPdfAttachments);
+          const nowMs = yield* Clock.currentTimeMillis;
           const texts = yield* onStore(held, (db) =>
-            syncAttachments(db, sourceID, pdfs),
+            syncAttachments(db, { sourceID, nowMs }, pdfs),
           );
           listedSourceID = sourceID;
           yield* index(held).pipe(
@@ -310,33 +324,54 @@ export const layerPdfTexts = (initial: FileReadsConfig | null): PdfTextsLayer =>
         }).pipe(Effect.scoped, Effect.withSpan("PdfTexts.library")),
         stored: Effect.gen(function* () {
           reading = "none";
-          if (!config?.searchIndex?.pdfTextPath) return null;
+          if (!storePath()) return null;
           const held = yield* madeStore;
-          if (held === null) return false;
+          if (held === null) return 0;
           // A new version of ZotLit can ask for a new index.
           yield* index(held);
           const client = yield* connection.borrow;
           const sourceID = yield* sourceIDOf(client);
-          return yield* onStore(held, (db) => hasSearchableText(db, sourceID));
+          const nowMs = yield* Clock.currentTimeMillis;
+          return yield* onStore(held, (db) => {
+            // A vault that only searches also uses its texts.
+            markSourceUsed(db, { sourceID, nowMs });
+            return countSearchablePdfs(db, sourceID);
+          });
         }).pipe(Effect.scoped, Effect.withSpan("PdfTexts.stored")),
+        bytes: Effect.gen(function* () {
+          const held = yield* madeStore;
+          if (held === null) return 0;
+          return yield* onStore(held, (db) =>
+            holdsTexts(db) ? storeBytes(storePath()!) : 0,
+          );
+        }).pipe(Effect.withSpan("PdfTexts.bytes")),
+        deleteAll: Effect.gen(function* () {
+          const held = yield* madeStore;
+          if (held === null) return;
+          yield* onStore(held, (db) => {
+            listedSourceID = null;
+            deletePdfTexts(db);
+          });
+        }).pipe(Effect.withSpan("PdfTexts.deleteAll")),
         keep: Effect.fn("PdfTexts.keep")(function* (
           given: PdfTextFile,
           record: PdfTextRecord | undefined,
         ) {
           const held = yield* store;
-          if (held === null || listedSourceID === null) return null;
-          const file = { ...given, sourceID: listedSourceID };
-          if (record !== undefined) {
-            const parts = yield* Effect.forEach(
-              record.parts,
-              (part) => onStore(held, () => deflate(part)),
-              { concurrency: 1 },
-            );
-            yield* onStore(held, (db) =>
-              keepPdfText(db, file, { ...record, parts }),
-            );
-          }
-          const text = yield* onStore(held, (db) => keepKnownFile(db, file));
+          if (held === null) return null;
+          const parts = yield* Effect.forEach(
+            record?.parts ?? [],
+            (part) => onStore(held, () => deflate(part)),
+            { concurrency: 1 },
+          );
+          const text = yield* onStore(held, (db) => {
+            // Null also after a delete of the texts: this PDF was read before it.
+            if (listedSourceID === null) return null;
+            const file = { ...given, sourceID: listedSourceID };
+            if (record !== undefined)
+              keepPdfText(db, file, { ...record, parts });
+            return keepKnownFile(db, file);
+          });
           yield* index(held);
           return text;
         }),

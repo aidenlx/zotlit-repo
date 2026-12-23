@@ -679,6 +679,8 @@ export function handlersLayer(options: HandlersOptions) {
 
         LibraryPdfs: () => pdfTexts.library,
         StoredPdfTexts: () => pdfTexts.stored,
+        PdfTextBytes: () => pdfTexts.bytes,
+        DeletePdfTexts: () => pdfTexts.deleteAll,
         KeepPdfText: ({ file, record }) => pdfTexts.keep(file, record),
         PdfTextProgress: pdfTexts.progress,
 

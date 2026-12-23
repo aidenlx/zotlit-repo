@@ -2,7 +2,7 @@ import type { ZoteroDatabase, ZoteroWriteDatabase } from "#client/database.ts";
 
 import { sql } from "@zotlit/sqlite";
 
-import { PAGE_INDEX_DDL, PDF_TEXT_DDL } from "./ddl.ts";
+import { PAGE_INDEX_DDL, PDF_SOURCE_DDL, PDF_TEXT_DDL } from "./ddl.ts";
 import { pageLabels } from "./page-label.ts";
 import {
   furnitureOf,
@@ -14,22 +14,27 @@ import { decodePages, PDF_TEXT_VERSION } from "./record.ts";
 import { clearPageIndex } from "./sql/clearPageIndex.sql";
 import { clearPages } from "./sql/clearPages.sql";
 import { clearParts } from "./sql/clearParts.sql";
+import { dateSources } from "./sql/dateSources.sql";
 import { expirePages } from "./sql/expirePages.sql";
 import { expireRules } from "./sql/expireRules.sql";
 import { expireUnusedText } from "./sql/expireUnusedText.sql";
 import { filesOf } from "./sql/filesOf.sql";
 import { forgetFiles } from "./sql/forgetFiles.sql";
+import { forgetOldFiles } from "./sql/forgetOldFiles.sql";
+import { forgetOldSources } from "./sql/forgetOldSources.sql";
 import { forgetText } from "./sql/forgetText.sql";
-import { hasText } from "./sql/hasText.sql";
+import { hasAnyText } from "./sql/hasAnyText.sql";
 import { indexPage } from "./sql/indexPage.sql";
 import { keepRules } from "./sql/keepRules.sql";
 import { partsOf } from "./sql/partsOf.sql";
 import { pdfTextMeta } from "./sql/pdfTextMeta.sql";
 import { rulesOf } from "./sql/rulesOf.sql";
+import { searchableTexts } from "./sql/searchableTexts.sql";
 import { storeTables } from "./sql/storeTables.sql";
 import { textByHash } from "./sql/textByHash.sql";
 import { textWithOldRules } from "./sql/textWithOldRules.sql";
 import { unusedTexts } from "./sql/unusedTexts.sql";
+import { useSource } from "./sql/useSource.sql";
 import { writeFile } from "./sql/writeFile.sql";
 import { writePage } from "./sql/writePage.sql";
 import { writePart } from "./sql/writePart.sql";
@@ -50,6 +55,11 @@ export interface FileStamp {
 export interface PdfFile extends PdfAttachment, FileStamp {
   readonly sourceID: string;
   readonly md5: string;
+}
+
+export interface SourceUse {
+  readonly sourceID: string;
+  readonly nowMs: number;
 }
 
 export interface HeldText extends FileStamp {
@@ -77,6 +87,7 @@ export function openPdfTextStore(
   inOneWrite(db, (tx) => {
     if (tx.get(storeTables())!.count === 0)
       for (const statement of PDF_TEXT_DDL) tx.run(statement);
+    tx.run(PDF_SOURCE_DDL);
     const held = tx.get(pdfTextMeta({ key: "tokenizer" }))?.value ?? 0;
     if (held >= tokenizer) return;
     for (const table of ["pageIndex", "pageUnit"])
@@ -87,13 +98,30 @@ export function openPdfTextStore(
   });
 }
 
-/** Forgets the files of all other attachments; `settleTexts` then forgets the texts with no file. Null for an attachment that must be read. */
+/** A drive that is away for a holiday keeps its texts. */
+const UNUSED_SOURCE_DAYS = 30;
+const DAY_MS = 24 * 60 * 60 * 1000;
+
+function forgetOldLibraries(db: ZoteroDatabase, nowMs: number): void {
+  const before = nowMs - UNUSED_SOURCE_DAYS * DAY_MS;
+  db.run(dateSources({ usedMs: nowMs }));
+  db.run(forgetOldFiles({ before }));
+  db.run(forgetOldSources({ before }));
+}
+
+/**
+ * Forgets the files of all other attachments and of each source out of use;
+ * `settleTexts` then forgets the texts with no file. Null for an attachment
+ * that must be read.
+ */
 export function syncAttachments(
   db: ZoteroWriteDatabase,
-  sourceID: string,
+  { sourceID, nowMs }: SourceUse,
   attachments: readonly PdfAttachment[],
 ): (HeldText | null)[] {
   return inOneWrite(db, (tx) => {
+    markSourceUsed(tx, { sourceID, nowMs });
+    forgetOldLibraries(tx, nowMs);
     const files = new Map(
       tx.all(filesOf({ sourceID })).map((file) => [file.itemID, file]),
     );
@@ -117,10 +145,47 @@ export function syncAttachments(
   });
 }
 
-export const hasSearchableText = (
+export function markSourceUsed(
+  db: ZoteroDatabase,
+  { sourceID, nowMs }: SourceUse,
+): void {
+  db.run(useSource({ sourceID, usedMs: nowMs }));
+}
+
+export const countSearchablePdfs = (
   db: ZoteroDatabase,
   sourceID: string,
-): boolean => db.get(hasText({ sourceID }))!.found > 0;
+): number => db.get(searchableTexts({ sourceID }))!.count;
+
+export const holdsTexts = (db: ZoteroDatabase): boolean =>
+  db.get(hasAnyText())!.found > 0;
+
+const TEXT_TABLES = [
+  "pageUnit",
+  "pdfFile",
+  "pdfSource",
+  "pdfTextPart",
+  "pdfText",
+];
+
+/**
+ * Deletes rows and no table or file, because another window can have the store
+ * open. The IDs go on, so an index step of that window that holds an ID of a
+ * deleted text finds no text.
+ */
+export function deletePdfTexts(db: ZoteroWriteDatabase): void {
+  inOneWrite(db, (tx) => {
+    tx.run(sql`insert into pageIndex (pageIndex) values ('delete-all')`);
+    for (const table of TEXT_TABLES)
+      tx.run(sql`delete from ${sql.identifier(table)}`);
+  });
+  db.run(sql`vacuum`);
+  truncateLog(db);
+}
+
+/** The files get smaller only with a checkpoint. */
+const truncateLog = (db: ZoteroDatabase) =>
+  db.get(sql`pragma wal_checkpoint(truncate)`);
 
 function keepFile(db: ZoteroDatabase, file: PdfFile, textID: number): void {
   db.run(writeFile({ ...file, textID }));
@@ -193,9 +258,24 @@ function clearStep(
   return pages.length < STEP_PAGES ? "done" : "more";
 }
 
+const STEP_FREE_PAGES = 500;
+
+function* returnFreePages(db: ZoteroDatabase): Generator<void, void> {
+  const { free } = db.get<{ free: number }>(
+    sql`select freelist_count as free from pragma_freelist_count`,
+  )!;
+  for (let left = free; left > 0; left -= STEP_FREE_PAGES) {
+    yield;
+    // SQLite frees one page for each row that is read, so read them all.
+    db.all(sql.raw(`pragma incremental_vacuum(${STEP_FREE_PAGES})`));
+  }
+  truncateLog(db);
+}
+
 /** A text that gets a file during this work stays, with old rules. */
 function* forgetUnused(db: ZoteroWriteDatabase): Generator<void, void> {
-  for (const { textID } of db.all(unusedTexts())) {
+  const unused = db.all(unusedTexts());
+  for (const { textID } of unused) {
     let outcome: StepOutcome = "more";
     while (outcome === "more") {
       yield;
@@ -210,6 +290,7 @@ function* forgetUnused(db: ZoteroWriteDatabase): Generator<void, void> {
       });
     }
   }
+  if (unused.length > 0) yield* returnFreePages(db);
 }
 
 /**
