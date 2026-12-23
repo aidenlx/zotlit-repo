@@ -208,9 +208,6 @@ export function registerPdfReader(
   };
   return {
     ...registration,
-    api: makeReaderApi(registration, {
-      readerVersion: plugin.manifest.version,
-      pdfjsBuild,
-    }),
+    api: makeReaderApi(registration, pdfjsBuild),
   };
 }

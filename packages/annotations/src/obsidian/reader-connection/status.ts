@@ -5,7 +5,6 @@ import { ObsidianApp } from "@zotlit/obsidian-kit/obsidian-app.ts";
 import { showPluginPage } from "@zotlit/obsidian-kit/plugin-page.ts";
 import { held } from "@zotlit/obsidian-kit/view-atoms.ts";
 import * as m from "@zotlit/plugin-messages/messages.ts";
-import { READER_API } from "@zotlit/reader-api";
 
 import type { ReaderConnectionState } from "./service.ts";
 import { ReaderConnection } from "./service.ts";
@@ -44,7 +43,7 @@ export function readerStatus(
     case "connected":
       return "connected";
     case "incompatible":
-      return state.reason.supported.some((major) => major > READER_API.major)
+      return state.reason.outdated === "client"
         ? "update-zotlit"
         : "update-reader";
     case "absent":

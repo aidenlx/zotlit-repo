@@ -51,8 +51,6 @@ interface Attached {
 
 export interface ApiReport {
   readonly identity: {
-    readonly api: { readonly major: number; readonly minor: number };
-    readonly readerVersion: string;
     readonly pdfjsBuild: string;
     readonly viewType: string;
     readonly readerOfNull: boolean;
@@ -429,8 +427,6 @@ export async function run(): Promise<ApiReport> {
     removeEarly();
   });
   const identity = {
-    api: api.api,
-    readerVersion: api.readerVersion,
     pdfjsBuild: api.pdfjsBuild,
     viewType: api.viewType,
     readerOfNull: api.readerOf(null) === null,
