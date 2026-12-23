@@ -12,9 +12,9 @@ const LAST_NUMBER = regex(
   "(?:^|[^\\d.])(?<prefix>[A-Za-z]?)(?<number>\\d{1,5})[-–—\\s]*$",
   "u",
 );
-/** "Page 2 of 7" and "2/7", also in the middle of a line. A date such as "10/28" matches too, but it does not go up with the pages. */
+/** "Page 2 of 7" and "2/7". A date such as "10/28" matches too, but it does not go up with the pages. */
 const NUMBER_OF_TOTAL = regex(
-  "(?:^|[^\\d./])(?<prefix>[A-Za-z]?)(?<number>\\d{1,5})\\s*(?:of|/)\\s*\\d{1,5}(?![\\d./])",
+  "(?:^|[^\\d./])(?<prefix>[A-Za-z]?)(?<number>\\d{1,5})\\s*(?:of|/)\\s*\\d{1,5}[-–—\\s]*$",
   "u",
 );
 

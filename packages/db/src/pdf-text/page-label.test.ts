@@ -30,18 +30,6 @@ describe("the label of a page", () => {
     ).toEqual(["1", "2", "3"]);
   });
 
-  it("is the first number of a page number with the page count in the middle of a line", () => {
-    expect(
-      pageLabels(
-        printedRecord([
-          ["79 Page 2 of 15 Rivers", "Text"],
-          ["Rivers (2024) 28:79 Page 3 of 15 79", "Text"],
-          ["79 Page 4 of 15 Rivers", "Text"],
-        ]),
-      ).map(({ printed }) => printed),
-    ).toEqual(["2", "3", "4"]);
-  });
-
   it("is no number of a date or a ratio, which does not go up with the pages", () => {
     expect(
       pageLabels(
