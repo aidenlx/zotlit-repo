@@ -13,10 +13,10 @@ export type {
   PageLink,
   PageStructureRecord,
   PageTarget,
+  RaisedRun,
   ReadPage,
   TagFacts,
   TagRole,
   TextQuality,
-  TextSpan,
 } from "./types.ts";
 export { RECORD_SCHEMA_VERSION, TAG_ROLES } from "./types.ts";
