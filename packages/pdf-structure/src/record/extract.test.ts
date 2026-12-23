@@ -147,7 +147,8 @@ it("reads the headings, lists and references of a tagged PDF with their nesting"
         marked("Chapter", 0, "Chapter one"),
         marked("Span", 1, "Section"),
         marked("P", 2, "Body text"),
-        marked("Figure", 3, "In the figure"),
+        // A form in a figure can have IDs of its own.
+        `/Figure << /MCID 3 >> BDC /Span << /MCID 9 >> BDC ${text("In the figure", 580)} EMC EMC`,
         marked("Caption", 4, "Figure 1"),
         marked("Lbl", 5, "[1]"),
         marked("LBody", 6, "Rivers 2020"),
@@ -176,7 +177,7 @@ it("reads the headings, lists and references of a tagged PDF with their nesting"
 
   expect(record.tagged).toBe(true);
   const page = firstPage(record);
-  expect(page.lines.map(({ mcid }) => mcid)).toEqual([0, 1, 2, 3, 4, 5, 6]);
+  expect(page.lines.map(({ mcid }) => mcid)).toEqual([0, 1, 2, 9, 4, 5, 6]);
   expect(page.tags).toEqual([
     { role: "H1", parent: null, lines: [0] },
     { role: "H2", parent: null, lines: [1] },

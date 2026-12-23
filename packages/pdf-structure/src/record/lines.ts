@@ -9,23 +9,25 @@ import { mcidOf, rectOf, tenth } from "./source.ts";
 import { linesOfChars, median } from "#printed-lines.ts";
 
 export interface TaggedChar extends ZoteroChar, Omit<PdfChar, "rect"> {
-  readonly mcid: number | null;
+  /** The nearest one is last. */
+  readonly mcids: readonly number[];
 }
 
-/** Each character with the marked-content ID that is the nearest around it. */
+/** Each character with the marked-content IDs around it. A form in a tagged figure can have IDs of its own. */
 export function taggedChars(items: readonly PdfTextItem[]): TaggedChar[] {
   const chars: TaggedChar[] = [];
-  const around: (number | null)[] = [];
-  let mcid: number | null = null;
+  const around: (readonly number[])[] = [];
+  let mcids: readonly number[] = [];
   for (const { type, id, chars: glyphs } of items) {
     if (type === undefined) {
       for (const glyph of glyphs ?? [])
-        chars.push({ ...glyph, rect: rectOf(glyph.rect), mcid });
+        chars.push({ ...glyph, rect: rectOf(glyph.rect), mcids });
     } else if (type === "endMarkedContent") {
-      mcid = around.pop() ?? null;
+      mcids = around.pop() ?? [];
     } else {
-      around.push(mcid);
-      mcid = mcidOf(id) ?? mcid;
+      around.push(mcids);
+      const mcid = mcidOf(id);
+      if (mcid !== null) mcids = [...mcids, mcid];
     }
   }
   return chars;
@@ -71,12 +73,8 @@ export function pageLines(
   const linesOfMcid = new Map<number, Set<number>>();
   const lines = linesOfChars(structured).map(
     ({ printed, chars }, index): LineFacts => {
-      for (const { mcid } of chars)
-        if (mcid !== null)
-          linesOfMcid.set(
-            mcid,
-            (linesOfMcid.get(mcid) ?? new Set()).add(index),
-          );
+      for (const mcid of chars.flatMap(({ mcids }) => mcids))
+        linesOfMcid.set(mcid, (linesOfMcid.get(mcid) ?? new Set()).add(index));
       const fontName = dominant(chars.map((char) => char.fontName));
       return {
         text: printed.text,
@@ -93,7 +91,7 @@ export function pageLines(
         rotation: chars[0]!.rotation,
         baseline: tenth(median(chars.map(({ baseline }) => baseline))),
         fill: dominant(chars.map(paintedFill)),
-        mcid: dominant(chars.map(({ mcid }) => mcid)),
+        mcid: dominant(chars.map(({ mcids }) => mcids.at(-1) ?? null)),
       };
     },
   );
