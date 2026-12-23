@@ -3653,11 +3653,12 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
       },
       undefined,
     );
+    const movedLiteratureFolder = "literatures of the fixture";
     await using cleanup = new AsyncDisposableStack();
     cleanup.defer(async () => {
       await obRun(
         run.vaultId,
-        async ({ app, zotlit }, { snapshot: saved }) => {
+        async ({ app, zotlit }, { snapshot: saved, moved }) => {
           zotlit.services.bridge.runSync(
             zotlit.services.zoteroPref.setDataDir(saved.dataDir),
           );
@@ -3669,16 +3670,18 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
             `${app.vault.configDir}/plugins/zotlit/data.json`,
             saved.data,
           );
+          const literature = app.vault.getFolderByPath(moved);
+          if (literature) await app.vault.rename(literature, "literatures");
           await app.plugins.enablePlugin("zotlit");
           await app.workspace.changeLayout(JSON.parse(saved.layout));
         },
-        { snapshot: snapshot },
+        { snapshot: snapshot, moved: movedLiteratureFolder },
       );
     });
 
     await obRun(
       run.vaultId,
-      async ({ app, zotlit }) => {
+      async ({ app, zotlit }, { moved }) => {
         (
           app.workspace.getLeavesOfType("zotlit-library") as (WorkspaceLeaf & {
             view: LibraryView;
@@ -3689,8 +3692,12 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
         await app.vault.adapter.remove(
           `${app.vault.configDir}/plugins/zotlit/data.json`,
         );
+        await app.vault.rename(
+          app.vault.getFolderByPath("literatures")!,
+          moved,
+        );
       },
-      undefined,
+      { moved: movedLiteratureFolder },
     );
     await obRunUntil(
       run.vaultId,

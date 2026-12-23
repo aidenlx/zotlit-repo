@@ -156,8 +156,8 @@ export class AnnotationLinkReadingCore implements Disposable {
     { anchor, link }: RenderedLink,
     sourcePath: string,
   ): void {
-    const related = event.relatedTarget as Node | null;
-    if (related?.instanceOf(Node) && anchor.contains(related)) return;
+    const related = event.relatedTarget;
+    if (related instanceof Node && anchor.contains(related)) return;
     const hoverParent = markdownViewOf(this.#deps.markdownViews(), anchor);
     if (hoverParent === null) return;
     this.#deps.show({

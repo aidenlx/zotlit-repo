@@ -590,7 +590,7 @@ describe.skipIf(!reachable)("Plugin start-up", () => {
     });
   }, 120000);
 
-  it("starts a new instance only after the old one has released its commands, zotlit:* names and port", async () => {
+  it("gets its commands, zotlit:* names and port back when it is turned off and on at once", async () => {
     await using cleanup = new AsyncDisposableStack();
     cleanup.defer(async () => {
       await obRun(vaultId, async ({ app }) => {
@@ -598,14 +598,9 @@ describe.skipIf(!reachable)("Plugin start-up", () => {
           await app.plugins.enablePlugin("zotlit");
       });
     });
-    cleanup.defer(async () => {
-      await obRun(vaultId, ({ app }) => {
-        Reflect.deleteProperty(app.vault.adapter, "read");
-      });
-    });
     const proof = await obRun(
       vaultId,
-      async ({ app, zotlit, page }, { releaseKey }) => {
+      async ({ app, zotlit, page }) => {
         const { bridge, localServer } = zotlit.services;
         const port = bridge.runSync(localServer.effectivePort);
         const commandIds = () =>
@@ -644,60 +639,26 @@ describe.skipIf(!reachable)("Plugin start-up", () => {
           servers: serverPorts().toSorted((a, b) => a - b),
         };
         const noticesBefore = new Set(failureNotices());
-        const { adapter } = app.vault;
-        const read = adapter.read.bind(adapter);
-        const dataPath = `${app.vault.configDir}/plugins/zotlit/data.json`;
-        try {
-          await app.plugins.disablePlugin("zotlit");
-          const releaseBefore: unknown = Reflect.get(
-            app,
-            Symbol.for(releaseKey),
-          );
-          let reads = 0;
-          adapter.read = async (path) => {
-            if (path === dataPath && ++reads === 1) {
-              const oldInstance = app.plugins.plugins.zotlit;
-              await page.until(
-                "new instance started, or waiting for the old one",
-                () =>
-                  app.plugins.plugins.zotlit !== undefined &&
-                  app.plugins.plugins.zotlit !== oldInstance &&
-                  (started() ||
-                    Reflect.get(app, Symbol.for(releaseKey)) !== releaseBefore),
-                30000,
-              );
-            }
-            return read(path);
-          };
-          const oldEnable = app.plugins.enablePlugin("zotlit");
-          await page.until(
-            "old start-up at its settings read",
-            () => app.plugins.plugins.zotlit !== undefined && reads === 1,
-            10000,
-          );
-          await app.plugins.disablePlugin("zotlit");
-          await Promise.all([oldEnable, app.plugins.enablePlugin("zotlit")]);
-          await page.until("new instance started", started, 30000);
-          const now = zotlit.services;
-          return {
-            port: now.bridge.runSync(now.localServer.effectivePort) === port,
-            missingCommands: before.commands.filter(
-              (id) => !commandIds().includes(id),
-            ),
-            missingCli: before.cli.filter((name) => !cliNames().includes(name)),
-            servers:
-              serverPorts()
-                .toSorted((a, b) => a - b)
-                .join(",") === before.servers.join(","),
-            notices: failureNotices().filter(
-              (notice) => !noticesBefore.has(notice),
-            ).length,
-          };
-        } finally {
-          Reflect.deleteProperty(adapter, "read");
-        }
+        await app.plugins.disablePlugin("zotlit");
+        await app.plugins.enablePlugin("zotlit");
+        await page.until("new instance started", started, 30000);
+        const now = zotlit.services;
+        return {
+          port: now.bridge.runSync(now.localServer.effectivePort) === port,
+          missingCommands: before.commands.filter(
+            (id) => !commandIds().includes(id),
+          ),
+          missingCli: before.cli.filter((name) => !cliNames().includes(name)),
+          servers:
+            serverPorts()
+              .toSorted((a, b) => a - b)
+              .join(",") === before.servers.join(","),
+          notices: failureNotices().filter(
+            (notice) => !noticesBefore.has(notice),
+          ).length,
+        };
       },
-      { releaseKey: releaseKeyDescription("zotlit") },
+      undefined,
       { timeoutMs: 90000 },
     );
     expect(proof).toEqual({

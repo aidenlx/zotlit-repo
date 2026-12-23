@@ -57,10 +57,10 @@ export function createCommentRenderer(
 }
 
 function openInternalLink(app: App, sourcePath: string, evt: MouseEvent): void {
-  const target = evt.target as Node | null;
-  if (!target?.instanceOf(HTMLElement)) return;
+  const target = evt.target;
+  if (!(target instanceof HTMLElement)) return;
   const anchor = target.closest("a.internal-link");
-  if (!anchor?.instanceOf(HTMLAnchorElement)) return;
+  if (!(anchor instanceof HTMLAnchorElement)) return;
   const href = anchor.dataset.href ?? anchor.getAttribute("href");
   if (!href) return;
   evt.preventDefault();

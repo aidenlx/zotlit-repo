@@ -181,8 +181,7 @@ describe.skipIf(!reachable)("Account", () => {
       await obRun(
         run.vaultId,
         () => {
-          const { clipboard } =
-            require("electron") as typeof import("electron");
+          const clipboard = window.__ztMemoryClipboard!;
           clipboard.clear();
         },
         undefined,
@@ -194,8 +193,7 @@ describe.skipIf(!reachable)("Account", () => {
       return obRunUntil(
         run.vaultId,
         () => {
-          const { clipboard } =
-            require("electron") as typeof import("electron");
+          const clipboard = window.__ztMemoryClipboard!;
           return clipboard.readText();
         },
         undefined,
@@ -720,6 +718,11 @@ describe.skipIf(!reachable)("Account", () => {
           "the Account action of the Library View",
         ),
       ).toEqual({ open: true, tab: "zotlit", pages: 0, dialog: false });
+      await rowShows(
+        m.settings_account_name(),
+        signedInAs,
+        "the revealed account row to end its loading line",
+      );
       await pressAt(
         {
           row: m.settings_account_name(),
@@ -1152,8 +1155,7 @@ describe.skipIf(!reachable)("Account", () => {
         await obRunUntil(
           run.vaultId,
           () => {
-            const { clipboard } =
-              require("electron") as typeof import("electron");
+            const clipboard = window.__ztMemoryClipboard!;
             return clipboard.readText();
           },
           undefined,

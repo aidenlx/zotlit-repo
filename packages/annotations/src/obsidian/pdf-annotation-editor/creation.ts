@@ -1474,7 +1474,7 @@ export class MarkCreation implements CreationGestures, Disposable {
   #inPages(target: Node | null, client: Point): boolean {
     const pagesEl = this.#deps.pagesEl();
     if (!pagesEl) return false;
-    if (target?.instanceOf?.(Node)) return pagesEl.contains(target);
+    if (target instanceof Node) return pagesEl.contains(target);
     const box = pagesEl.getBoundingClientRect();
     return (
       client.x >= box.left &&

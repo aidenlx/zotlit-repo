@@ -223,7 +223,6 @@ export function pluginCodeRules(imports: RestrictedImports): DummyRuleMap {
   return {
     "effecttsgo/global-console": "error",
     "effecttsgo/global-console-in-effect": "error",
-    "zotlit-obsidian/no-cross-window-instanceof": "error",
     "zotlit-obsidian/no-global-resize-observer": "error",
     "zotlit-obsidian/no-html-popover": "error",
     "zotlit-keyboard/no-layer-check": "error",

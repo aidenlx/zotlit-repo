@@ -54,10 +54,8 @@ import { groupedCards, visibleOrder } from "#obsidian/annot-view/state.ts";
 import { confineTabOrder } from "#obsidian/annot-view/tab-order.ts";
 
 function inFieldSheet(target: EventTarget | null): boolean {
-  const node = target as Node | null;
   return (
-    node?.instanceOf(Element) === true &&
-    node.closest(FIELD_SHEET_SELECTOR) !== null
+    target instanceof Element && target.closest(FIELD_SHEET_SELECTOR) !== null
   );
 }
 
@@ -142,9 +140,9 @@ export function AnnotView() {
         pressInField.current = inFieldSheet(e.target);
       }}
       onClickCapture={(e) => {
-        const target = e.target as Node;
+        const target = e.target;
         const background =
-          target.instanceOf(Element) &&
+          target instanceof Element &&
           target.matches('[data-annot-view-list], [role="grid"]');
         if (
           closesTextEditor(

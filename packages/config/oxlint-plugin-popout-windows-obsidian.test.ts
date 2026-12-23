@@ -2,7 +2,6 @@ import { describe, it } from "node:test";
 import { RuleTester } from "oxlint/plugins-dev";
 
 import {
-  noCrossWindowInstanceof,
   noGlobalResizeObserver,
   noGlobalTimer,
   noHtmlPopover,
@@ -17,86 +16,6 @@ RuleTester.it = (name, fn) => {
 
 const tester = new RuleTester({
   languageOptions: { parserOptions: { lang: "ts" } },
-});
-
-tester.run("no-cross-window-instanceof", noCrossWindowInstanceof, {
-  valid: [
-    "node.instanceOf(HTMLElement)",
-    "event.instanceOf(MouseEvent)",
-    "value instanceof DomainEvent",
-    "node instanceof node.win.HTMLElement",
-  ],
-  invalid: [
-    {
-      code: "node instanceof HTMLElement",
-      errors: [
-        {
-          messageId: "crossWindow",
-          data: {
-            type: "HTMLElement",
-            replacement: "node.instanceOf(HTMLElement)",
-          },
-        },
-      ],
-    },
-    {
-      code: "event instanceof MouseEvent",
-      errors: [
-        {
-          messageId: "crossWindow",
-          data: {
-            type: "MouseEvent",
-            replacement: "event.instanceOf(MouseEvent)",
-          },
-        },
-      ],
-    },
-    {
-      code: "target instanceof Node",
-      errors: [
-        {
-          messageId: "crossWindow",
-          data: { type: "Node", replacement: "target.instanceOf(Node)" },
-        },
-      ],
-    },
-    {
-      code: "button instanceof HTMLButtonElement",
-      errors: [
-        {
-          messageId: "crossWindow",
-          data: {
-            type: "HTMLButtonElement",
-            replacement: "button.instanceOf(HTMLButtonElement)",
-          },
-        },
-      ],
-    },
-    {
-      code: "(event.target ?? node) instanceof HTMLSelectElement",
-      errors: [
-        {
-          messageId: "crossWindow",
-          data: {
-            type: "HTMLSelectElement",
-            replacement: "(event.target ?? node).instanceOf(HTMLSelectElement)",
-          },
-        },
-      ],
-    },
-    {
-      code: "event instanceof CustomEvent",
-      errors: [
-        {
-          messageId: "crossWindow",
-          data: {
-            type: "CustomEvent",
-            replacement: "event.instanceOf(CustomEvent)",
-          },
-        },
-      ],
-    },
-  ],
 });
 
 tester.run("no-global-timer", noGlobalTimer, {

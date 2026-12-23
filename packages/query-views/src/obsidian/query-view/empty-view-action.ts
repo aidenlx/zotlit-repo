@@ -19,8 +19,7 @@ function isEmptyView(view: unknown): view is EmptyView {
   return (
     view instanceof Object &&
     (view as Partial<EmptyView>).getViewType?.() === "empty" &&
-    ((view as Partial<EmptyView>).actionListEl?.instanceOf(HTMLElement) ??
-      false) &&
+    (view as Partial<EmptyView>).actionListEl instanceof HTMLElement &&
     typeof (view as Partial<EmptyView>).onOpen === "function"
   );
 }

@@ -113,8 +113,8 @@ export function revealSourceOnClick(
   range: WorkbenchSliceRange,
 ): void {
   element.onclick = (event) => {
-    const target = event.target as Node | null;
-    if (target?.instanceOf(Element) && target.closest(INTERACTIVE)) return;
+    const target = event.target;
+    if (target instanceof Element && target.closest(INTERACTIVE)) return;
     view.focus();
     view.dispatch({
       selection: { anchor: range.to, head: range.from },

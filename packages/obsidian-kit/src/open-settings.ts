@@ -1,10 +1,5 @@
 import { Effect } from "effect";
-import type {
-  App,
-  SettingDefinition,
-  SettingDefinitionItem,
-  SettingDefinitionPage,
-} from "obsidian";
+import type { App, SettingDefinition, SettingDefinitionItem } from "obsidian";
 
 import {
   logServices,
@@ -14,7 +9,7 @@ import {
 import { observeResize } from "#observe-resize.ts";
 
 /** Page ids, outermost first, so that a translated or renamed title leaves a link valid. A group adds no segment. */
-export type SettingPagePath = readonly SettingDefinitionPage["id"][];
+export type SettingPagePath = readonly string[];
 
 export function openSettingsTab(
   app: App,
@@ -34,7 +29,7 @@ export function showsSettingsTab(app: App, tabId: string): boolean {
 export function revealSetting(
   app: App,
   tabId: string,
-  settingId: SettingDefinition["id"],
+  settingId: string,
 ): void {
   app.setting.open();
   const tab = app.setting.openTabById(tabId);
@@ -97,7 +92,7 @@ function recentreOnResize(page: HTMLElement, row: HTMLElement): void {
  */
 function locateSetting(
   items: SettingDefinitionItem[],
-  settingId: SettingDefinition["id"],
+  settingId: string,
   pagePath: string[] = [],
 ): { definition: SettingDefinition; pagePath: string[] } | null {
   for (const item of items) {
@@ -105,7 +100,8 @@ function locateSetting(
       if (item.id === settingId) return { definition: item, pagePath };
       continue;
     }
-    const nested = item.type === "page" ? [...pagePath, item.id] : pagePath;
+    const nested =
+      item.type === "page" ? [...pagePath, item.id ?? item.name] : pagePath;
     const hit = item.items && locateSetting(item.items, settingId, nested);
     if (hit) return hit;
   }

@@ -8,7 +8,7 @@ const TEXT_ENTRY = "input, textarea, select, [contenteditable]";
 
 function inTextEntry(event: KeyboardEvent): boolean {
   const target = event.targetNode;
-  return Boolean(target?.instanceOf(HTMLElement) && target.closest(TEXT_ENTRY));
+  return Boolean(target instanceof HTMLElement && target.closest(TEXT_ENTRY));
 }
 
 function plain(event: KeyboardEvent): boolean {

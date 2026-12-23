@@ -115,7 +115,7 @@
   "obsidian": {
     "id": "zotlit",
     "name": "ZotLit",
-    "minAppVersion": "1.15.1",
+    "minAppVersion": "1.16.2",
     "minElectronVersion": "43.0.0",
     "mobileFloor": {
       "androidWebView": "133",
