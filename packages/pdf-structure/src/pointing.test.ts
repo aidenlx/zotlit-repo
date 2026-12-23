@@ -82,6 +82,24 @@ describe("a finger on or between two lines", () => {
     expect(["short", "the"]).toContain(word(page, index));
   });
 
+  it("gives the word that runs up beside a figure inside the column", () => {
+    const figure = [
+      ...line("a line over the figure", { y: 200 }),
+      ...turned(line("survival of patients", { y: -60 })),
+      ...line("a line below the figure", { y: -20 }),
+    ];
+    const { index } = nearestChar(figure, { x: 55, y: 72 });
+    expect(word(figure, index)).toBe("patients");
+  });
+
+  it("gives the word of the nearer line where the boxes of two tight lines overlap", () => {
+    const tight = [...line("above", { y: 106 }), ...line("below", { y: 100 })];
+    const at = (y: number) =>
+      word(tight, nearestChar(tight, { x: 12, y }).index);
+    expect(at(108.5)).toBe("above");
+    expect(at(107.5)).toBe("below");
+  });
+
   it("changes sides at the middle of the character", () => {
     expect(offsetBeside(page, 0, { x: 2, y: 105 })).toBe(0);
     expect(offsetBeside(page, 0, { x: 3, y: 105 })).toBe(1);
@@ -164,6 +182,7 @@ describe("a finger that moves an end", () => {
       expect(lineUpToFinger(chars, at(146, 93), "first long")).toBe("its end.");
       expect(lineUpToFinger(chars, at(151, 99), "first long")).toBe("");
       expect(lineUpToFinger(chars, at(178, 99), "first long")).toBe("with a");
+      expect(lineUpToFinger(chars, at(178, 93.5), "with a")).toBe("with a");
     });
 
     it("keeps the start of its line when it goes on into the blank part of the other column", () => {
@@ -172,7 +191,7 @@ describe("a finger that moves an end", () => {
     });
 
     it("goes from a title over both columns to the column under the finger", () => {
-      expect(lineUpToFinger(chars, at(120, 92), "a title")).toBe("its end.");
+      expect(lineUpToFinger(chars, at(120, 96.5), "a title")).toBe("its end.");
       expect(lineUpToFinger(chars, at(178, 99), "a title")).toBe("with a");
       expect(lineUpToFinger(chars, at(210, 134), "its end")).toBe(
         "a title over the two columns of the page",
@@ -193,6 +212,58 @@ describe("a finger that moves an end", () => {
       ...tall,
     ];
     expect(lineUpToFinger(text, { x: 90, y: 92 })).toBe("the end 2");
+  });
+
+  it("keeps the start of a later line of a numbered reference when it goes a little past it", () => {
+    const references = [
+      ...line("[1]", { y: 100 }),
+      ...line("Author A. The title of a work", { x: 25, y: 100 }),
+      ...line("that goes on in a second line", { x: 25, y: 88 }),
+      ...line("and in a third.", { x: 25, y: 76 }),
+      ...line("[2]", { y: 64 }),
+      ...line("Author B. The title of another", { x: 25, y: 64 }),
+    ];
+    const at = (x: number, y: number, held: string) =>
+      lineUpToFinger(references, { x, y }, held);
+    for (const x of [7, 13, 19]) {
+      expect(at(x, 93, "that goes")).toBe("");
+      expect(at(x, 81, "and in")).toBe("");
+    }
+    expect(at(13, 69, "Author B")).toBe("[2]");
+  });
+
+  it("keeps its line when it goes past the end onto a notice that runs up the margin", () => {
+    const text = [
+      ...line("a line beside the notice", { y: 100 }),
+      ...line("and the line below it", { y: 88 }),
+      ...turned(line("published as open access", { y: -130 })),
+    ];
+    expect(lineUpToFinger(text, { x: 125, y: 93 }, "and the")).toBe(
+      "and the line below it",
+    );
+  });
+
+  it("takes the character under it in the denominator of a fraction that comes as one line", () => {
+    const fraction = [
+      ...line("x1+x2", { y: 12 }),
+      ...line("norm", { y: 0 }),
+    ].map((char, at, all) => ({
+      ...char,
+      inlineRect: [char.rect[0], 0, char.rect[2], 22],
+      lineBreakAfter: at === all.length - 1,
+    })) as StructuredChar[];
+    const { index } = nearestChar(fraction, { x: 12, y: 5 }, 1);
+    expect(fraction[index]!.c).toBe("r");
+  });
+
+  it("goes to the end of a printed formula row that comes as two lines", () => {
+    const text = [
+      ...line("the value is", { y: 100 }),
+      ...line("x = 3 here", { x: 57, y: 101.5 }),
+    ];
+    expect(lineUpToFinger(text, { x: 115, y: 105 }, "the value")).toBe(
+      "x = 3 here",
+    );
   });
 
   it("keeps the short last line of a Chinese paragraph", () => {

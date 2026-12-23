@@ -42,41 +42,62 @@ const sameRow = (a: TextLine, b: TextLine) =>
   (gap(a.across, middle(b.across)) === 0 ||
     gap(b.across, middle(a.across)) === 0);
 
+const fromMiddle = (
+  { vertical, along, across }: Pick<TextLine, "vertical" | "along" | "across">,
+  { x, y }: Point,
+) => ({
+  along: Math.abs(middle(along) - (vertical ? y : x)),
+  across: Math.abs(middle(across) - (vertical ? x : y)),
+});
+
 const nearestLineOf = (lines: readonly TextLine[], point: Point) =>
   least(lines, (line) => [
     distances(line, point).across,
-    Math.abs(middle(line.across) - (line.vertical ? point.x : point.y)),
+    fromMiddle(line, point).across,
   ]);
 
-function columnsInReach(
+function touchedChar(
   columns: readonly TextColumn[],
   point: Point,
-  previousIndex: number | undefined,
+): number | undefined {
+  const touched = columns
+    .flatMap(({ lines }) => lines)
+    .filter((line) => distances(line, point).along === 0)
+    .flatMap(({ vertical, firstIndex, chars }) =>
+      chars
+        .filter(
+          ({ rect: [x1, y1, x2, y2] }) =>
+            gap([x1, x2], point.x) === 0 && gap([y1, y2], point.y) === 0,
+        )
+        .map((char) => ({
+          index: firstIndex + chars.indexOf(char),
+          vertical,
+          along: alongOf(char, vertical),
+          across: alongOf(char, !vertical),
+        })),
+    );
+  // The boxes of an accent and its letter, or of two tight lines, overlap.
+  return least(touched, (box) => {
+    const { along, across } = fromMiddle(box, point);
+    return [across, along];
+  })?.index;
+}
+
+function columnsBeside(
+  columns: readonly TextColumn[],
+  point: Point,
+  held: TextColumn | undefined,
 ): readonly TextColumn[] {
-  const held =
-    columns.find(({ lines }) =>
-      lines.some(
-        ({ firstIndex, chars }) =>
-          previousIndex !== undefined &&
-          previousIndex >= firstIndex &&
-          previousIndex < firstIndex + chars.length,
-      ),
-    ) ??
-    least(columns, (column) => {
-      const { along, across } = distances(column, point);
-      return [Math.hypot(along, across), 0];
-    });
+  const away = (column: TextColumn) => {
+    const { along, across } = distances(column, point);
+    return Math.hypot(along, across);
+  };
+  const own = held ?? least(columns, (column) => [away(column), 0]);
   const stacked = columns.filter(
     ({ vertical, along }) =>
-      vertical === held!.vertical && overlaps(along, held!.along),
+      vertical === own!.vertical && overlaps(along, own!.along),
   );
-  const under = columns.filter((column) => {
-    const { along, across } = distances(column, point);
-    if (along > 0 || across > 0) return false;
-    if (stacked.includes(column)) return true;
-    const line = nearestLineOf(column.lines, point)!;
-    return distances(line, point).along === 0;
-  });
+  const under = stacked.filter((column) => away(column) === 0);
   return under.length > 0 ? under : stacked;
 }
 
@@ -85,7 +106,20 @@ export function nearestChar(
   point: Point,
   previousIndex?: number,
 ): NearestChar | null {
-  const lines = columnsInReach(columns, point, previousIndex).flatMap(
+  const held = columns.find(({ lines }) =>
+    lines.some(
+      ({ firstIndex, chars }) =>
+        previousIndex !== undefined &&
+        previousIndex >= firstIndex &&
+        previousIndex < firstIndex + chars.length,
+    ),
+  );
+  const sameDirection = columns.filter(
+    ({ vertical }) => !held || vertical === held.vertical,
+  );
+  const touched = touchedChar(sameDirection, point);
+  if (touched !== undefined) return { index: touched, pdfDistance: 0 };
+  const lines = columnsBeside(sameDirection, point, held).flatMap(
     (column) => column.lines,
   );
   const nearestLine = nearestLineOf(lines, point);
