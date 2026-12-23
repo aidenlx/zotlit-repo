@@ -1,7 +1,7 @@
 import type { PdfTextFile } from "#contract/rpc.ts";
 import { describe, expect, it } from "@effect/vitest";
-import { Effect, Layer } from "effect";
-import { existsSync, mkdtempSync, rmSync } from "node:fs";
+import { Context, Effect, Layer } from "effect";
+import { existsSync, mkdtempSync, rmSync, statSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
@@ -15,6 +15,7 @@ import {
   matchingPages,
   openPdfTextStore,
   settleTexts,
+  syncAttachments,
 } from "@zotlit/db/pdf-text";
 import { hostLibrary } from "@zotlit/search-tokenizer/libraries.ts";
 
@@ -311,7 +312,7 @@ describe.skipIf(LIBRARY === null)("the text of the PDFs", () => {
       const before = yield* search.pipe(
         Effect.provide(layerWindow(SEED, store)),
       );
-      expect(before).toMatchObject({ stored: false, hits: 0 });
+      expect(before).toMatchObject({ stored: 0, hits: 0 });
       expect(before.state._tag).toBe("Unavailable");
       expect(existsSync(join(root, `${store}.sqlite`))).toBe(false);
 
@@ -324,10 +325,98 @@ describe.skipIf(LIBRARY === null)("the text of the PDFs", () => {
         Effect.provide(layerWindow(SEED, store)),
       );
       expect(after).toEqual({
-        stored: true,
+        stored: 1,
         hits: 1,
         state: { _tag: "Ready", updating: false },
       });
+    }),
+  );
+
+  it("forgets the files of a library that no vault used for 30 days, and only the texts that no other library has", () => {
+    using store = memoryStore();
+    const { db } = store;
+    const DAY = 24 * 60 * 60 * 1000;
+    const NOW = 100 * DAY;
+    const record = { ...RIVERS, parts: plainParts(RIVERS.parts) };
+    const usedBefore = { "/own": 0, "/recent": 29, "/old": 31 };
+    const filesOfSource = {
+      "/own": ["shared"],
+      "/recent": ["recent"],
+      "/old": ["shared", "old"],
+    };
+    for (const [sourceID, days] of Object.entries(usedBefore))
+      syncAttachments(db, { sourceID, nowMs: NOW - days * DAY }, []);
+    for (const [sourceID, texts] of Object.entries(filesOfSource))
+      for (const [at, md5] of texts.entries())
+        keepPdfText(
+          db,
+          { ...pdf(11 + at, `PDF0000${at + 1}`, md5), sourceID },
+          record,
+        );
+
+    syncAttachments(db, { sourceID: "/own", nowMs: NOW }, [
+      pdf(11, "PDF00001", "shared"),
+    ]);
+    for (const _ of settleTexts(db, asPlain));
+
+    const column = (statement: string) =>
+      db.all<{ value: string }>(statement).map(({ value }) => value);
+    expect(column("select sourceID as value from pdfFile order by 1")).toEqual([
+      "/own",
+      "/recent",
+    ]);
+    expect(column("select md5 as value from pdfText order by 1")).toEqual([
+      "recent",
+      "shared",
+    ]);
+  });
+
+  it.effect(
+    "gives the disk back when the texts are deleted while another window has them open, and both windows go on with an empty store",
+    Effect.fnUntraced(function* () {
+      const store = String(++stores);
+      const file = pdf(11, "PDF00001", "rivers");
+      const words = Array.from(
+        { length: 20_000 },
+        (_, at) => `w${(at * 7919).toString(36)}`,
+      ).join(" ");
+      const large = {
+        parts: encodePdfText({
+          source: "text-layer",
+          pages: [printedPage([words])],
+        }),
+        pageCount: 1,
+        textPages: 1,
+      };
+      const windowOf = Effect.map(
+        Layer.build(layerWindow(SEED, store)),
+        (context) => Context.get(context, PdfTexts),
+      );
+      const [own, other] = [yield* windowOf, yield* windowOf];
+      yield* own.library;
+      yield* own.keep(file, large);
+      yield* other.library;
+      const before = yield* own.bytes;
+
+      yield* own.deleteAll;
+      const { size } = statSync(join(root, `${store}.sqlite`));
+      expect(size).toBeLessThan(before / 4);
+      const after = {
+        bytes: yield* other.bytes,
+        stored: yield* other.stored,
+        lateText: yield* own.keep(file, RIVERS),
+        text: yield* other.keep(file, RIVERS),
+      };
+      expect(after).toEqual({
+        bytes: 0,
+        stored: 0,
+        lateText: null,
+        text: { size: 10, modifiedMs: 5, searchable: true },
+      });
+      const found = yield* other.find(
+        findRequest("delta", { kinds: ["page"] }),
+      );
+      expect(found.hits).toHaveLength(1);
     }),
   );
 

@@ -29,6 +29,11 @@ export const PDF_TEXT_DDL: readonly string[] = [
     value integer not null) without rowid`,
 ];
 
+/** A store of an earlier version of ZotLit does not have this table. */
+export const PDF_SOURCE_DDL = `create table if not exists pdfSource (
+  sourceID text primary key,
+  usedMs integer not null) without rowid`;
+
 export const PAGE_INDEX_DDL: readonly string[] = [
   `create virtual table pageIndex using fts5(
     text, tokenize = 'zotlit', content = '', contentless_delete = 1,

@@ -1,5 +1,9 @@
-import type { Stream } from "effect";
+import type { Effect, Stream } from "effect";
 import { Context } from "effect";
+import type { RpcClientError } from "effect/rpc";
+
+import type { SettingsMutationError } from "@zotlit/plugin-services/obsidian/settings/service.ts";
+import type { DbUnavailable } from "@zotlit/zotero-reads/contract/rpc.ts";
 
 export interface PdfCounts {
   readonly searchable: number;
@@ -24,5 +28,12 @@ export class PdfTextReading extends Context.Service<
   {
     /** Null: nothing is known yet, or the source keeps no text of its PDFs. */
     readonly changes: Stream.Stream<PdfTextState | null>;
+    /** The disk that the texts of all libraries use on this computer. 0 with no text, and when the size cannot be read. */
+    readonly storedBytes: Effect.Effect<number>;
+    /** Turns the reading off in this vault, and deletes the texts of all libraries. */
+    readonly deleteTexts: Effect.Effect<
+      void,
+      SettingsMutationError | DbUnavailable | RpcClientError.RpcClientError
+    >;
   }
 >()("zotlit/pdf-text/PdfTextReading") {}
