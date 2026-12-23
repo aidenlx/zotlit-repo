@@ -1048,8 +1048,8 @@ describe("Open an attachment on Android", () => {
     ).toBeNull();
     await capture("mark-bare");
 
-    const line = "Scientific visualization is classically defined";
-    const touched = await wordOnScreen(FIRST.name, line, "visualization");
+    const line = "Ten Simple Rules for Better Figures";
+    const touched = await wordOnScreen(FIRST.name, line, "Simple");
     const finger = {
       x: (touched.left + touched.right) / 2,
       y: touched.middleY,
@@ -1060,16 +1060,16 @@ describe("Open an attachment on Android", () => {
       what: "a long press on a word of the PDF to select it",
     });
     expect(pressed).toMatchObject({
-      text: "visualization",
+      text: "Simple",
       native: "",
       menu: false,
     });
-    const end = await wordOnScreen(FIRST.name, line, "defined");
+    const end = await wordOnScreen(FIRST.name, line, "Better");
     const { handle } = pressed;
     await swipe(handle!, { x: end.right + handle!.fromEnd, y: handle!.y }, 800);
-    const quote = "visualization is classically defined";
+    const quote = "Simple Rules for Better";
     const extended = await waitForDevice(() => selectedInPdf(FIRST.name), {
-      ready: ({ text, copy }) => text !== "visualization" && copy !== null,
+      ready: ({ text, copy }) => text !== "Simple" && copy !== null,
       what: "a drag of the handle to extend the selection",
     });
     expect(extended.text).toBe(quote);
