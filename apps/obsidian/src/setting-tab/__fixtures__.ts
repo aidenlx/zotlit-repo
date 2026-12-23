@@ -63,7 +63,6 @@ export const unimplementedTabServices = Layer.mergeAll(
   Layer.succeed(AccountEntry, AccountEntry.of(Option.none())),
   Layer.mock(LibrarySource)({
     active: "file",
-    accountOffered: true,
     kinds: ["file", "web-api"],
     reads: stubService<ZoteroReadsClient>("LibrarySource.reads", {}),
     view: Effect.succeed(FILE_SOURCE_VIEW),

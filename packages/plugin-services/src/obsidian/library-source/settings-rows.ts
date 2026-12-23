@@ -535,7 +535,7 @@ export function librarySourceItems(
   const running = (item: SettingGroupItem<SettingsKey>) =>
     online(when((s) => Effect.succeed(s.active === "web-api"))(item));
   const choosable = when((s) => Effect.succeed(s.kinds.length > 1));
-  const { accountOffered } = ctx.tab.sync(source);
+  const accountOffered = Option.isSome(ctx.tab.sync(AccountEntry));
   const key = online(keyItem(accountOffered));
   return [
     {

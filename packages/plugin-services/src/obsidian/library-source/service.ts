@@ -1386,7 +1386,6 @@ const makeLibrarySource = (
       renewWebApi,
       selectKeySecret,
       turnOn,
-      accountOffered: Option.isSome(account),
       connectZotero,
       syncNow,
       stopSync,

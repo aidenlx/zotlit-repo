@@ -40,7 +40,6 @@ export const unimplementedPlatformTabServices = Layer.mergeAll(
   Layer.succeed(AccountEntry, AccountEntry.of(Option.none())),
   Layer.mock(LibrarySource)({
     active: "file",
-    accountOffered: true,
     reads: stubService<ZoteroReadsClient>("LibrarySource.reads", {}),
         kinds: ["file", "web-api"],
     view: Effect.succeed(FILE_SOURCE_VIEW),
