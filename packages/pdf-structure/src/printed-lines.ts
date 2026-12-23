@@ -12,7 +12,12 @@ export interface PrintedLine {
   readonly fontSize: number;
 }
 
-const median = (values: readonly number[]): number =>
+export interface LineOfChars<Char extends StructuredChar> {
+  readonly printed: PrintedLine;
+  readonly chars: readonly Char[];
+}
+
+export const median = (values: readonly number[]): number =>
   values.toSorted((a, b) => a - b)[values.length >> 1]!;
 
 function printedLine(chars: readonly StructuredChar[]): PrintedLine {
@@ -25,7 +30,9 @@ function printedLine(chars: readonly StructuredChar[]): PrintedLine {
       )
       .join("")
       .replaceAll(/\s+/gu, " ")
-      .trim(),
+      .trim()
+      // The fork decomposes each character, such as a Hangul syllable, into its parts.
+      .normalize("NFC"),
     hyphenDropped: last.ignorable === true && last.lineBreakAfter === true,
     endsParagraph: last.paragraphBreakAfter === true,
     y: Math.max(...chars.map(({ rect }) => rect[3])),
@@ -33,18 +40,23 @@ function printedLine(chars: readonly StructuredChar[]): PrintedLine {
   };
 }
 
-export function printedLines(
-  structured: readonly StructuredChar[],
-): PrintedLine[] {
-  const lines: PrintedLine[] = [];
-  let line: StructuredChar[] = [];
+/** Each printed line with the characters that make it. */
+export function linesOfChars<Char extends StructuredChar>(
+  structured: readonly Char[],
+): LineOfChars<Char>[] {
+  const lines: LineOfChars<Char>[] = [];
+  let line: Char[] = [];
   const chars = readableChars(structured);
   for (const [at, char] of chars.entries()) {
     line.push(char);
     if (!char.lineBreakAfter && at < chars.length - 1) continue;
     const printed = printedLine(line);
-    if (printed.text !== "") lines.push(printed);
+    if (printed.text !== "") lines.push({ printed, chars: line });
     line = [];
   }
   return lines;
 }
+
+export const printedLines = (
+  structured: readonly StructuredChar[],
+): PrintedLine[] => linesOfChars(structured).map(({ printed }) => printed);
