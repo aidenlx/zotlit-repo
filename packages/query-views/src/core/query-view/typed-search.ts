@@ -91,16 +91,14 @@ export interface TypedSearch {
   readonly text: string;
   /** The last text with no fault, which the view runs. */
   readonly runs: string | null;
-  /** The saved view with `runs` in place of its search. */
+  /** The saved view with `runs` as its search. Its colors and tags can differ from the file: see {@link withSearch}. */
   readonly view: QueryFileView;
-  /** What to do with `text` when its answer arrives. */
   readonly onAnswer: SearchEnding | null;
 }
 
 /** Both save the text. When the file cannot hold it, "accept" keeps it in the field and "close" drops it. */
 export type SearchEnding = "accept" | "close";
 
-/** What the field holds after its text ends, and the file to save when the text can go into it. */
 export function endSearch(
   file: QueryFile,
   place: number,
@@ -124,6 +122,6 @@ export function endSearch(
   }
 }
 
-/** Drops the unsaved text. A text that Enter accepted is not unsaved, also while its answer is on the way. */
+/** A text that waits for its answer stays, because a person already accepted it. */
 export const dropSearch = (typed: TypedSearch | null): TypedSearch | null =>
   typed === null || typed.onAnswer === null ? null : typed;

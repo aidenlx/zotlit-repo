@@ -6,7 +6,7 @@ import { filterFields } from "./fields.ts";
 /** The name that `annotations.filter()` gives to the annotation that it tests. */
 const ANNOTATION = "value.";
 
-/** The tag lists of the annotation, its file and its paper. A row of Annotations is one annotation, so it holds none. */
+/** The tag lists of the annotation, its file and its paper, in the order that the engine writes them. Null where a row is one annotation, so a group about one has no use. */
 const TAG_LISTS: Record<FilterDataset, readonly string[] | null> = {
   annotations: null,
   items: ["value.tags", "value.attachment.tags", "tags"],

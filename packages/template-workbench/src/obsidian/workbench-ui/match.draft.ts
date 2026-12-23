@@ -378,7 +378,6 @@ export function asExpression<Row extends LabelledRow>(
   };
 }
 
-/** The row, or the group about one annotation, that an expression says. */
 export function asVisual<Row extends LabelledRow>(
   text: string,
   vocabulary: MatchVocabulary<Row>,

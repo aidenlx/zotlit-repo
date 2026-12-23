@@ -33,7 +33,6 @@ export interface FieldBar {
   readonly escape: () => void;
 }
 
-/** The field follows `inUse` until a person opens or closes it. */
 function useFieldBar(
   inUse: boolean,
   { onClose, onEscape }: { onClose: () => void; onEscape?: () => void },
@@ -41,7 +40,7 @@ function useFieldBar(
   const [shown, setShown] = useState<boolean | null>(null);
   const buttonRef = useRef<HTMLButtonElement>(null);
   const close = () => {
-    // The focus leaves the field first, so that its `onLeave` runs before `onClose`.
+    // The focus leaves the field first: `onLeave` accepts the text, and after `onClose` it would replace the ending of a text that waits for its answer.
     buttonRef.current?.focus();
     onClose();
     setShown(false);

@@ -38,7 +38,7 @@ const TAG: Kinds = {
 
 interface Condition {
   readonly kinds: Kinds;
-  /** Its operator is the one of the paper. */
+  /** The operator is always the one of `paper`, such as `contains` where a match or an annotation has `is`. */
   readonly row: FilterRow;
 }
 
@@ -107,7 +107,7 @@ const unique = (rows: readonly FilterTree[]): FilterTree[] => {
   return rows.filter((_, at) => texts.indexOf(texts[at]!) === at);
 };
 
-/** One annotation that meets all the conditions, as the engine writes a color and its tags. */
+/** The colors go first, as the engine writes them, so that a group has the same text from here and from a search. */
 function together(
   conditions: readonly Condition[],
   dataset: QueryFileDataset,
@@ -168,7 +168,7 @@ const meaning = (tree: FilterTree) =>
     (typeof tree === "string" && parseOneAnnotation(tree)?.toSorted()) || tree,
   );
 
-/** The rows of a view whose search gets its first word: its colors and tags become conditions on the match, as in a search with all of them. The rows stay when {@link withoutMatch} does not give them back, such as a color and a tag that a person set apart. */
+/** The rows of a view whose search gets its first word: its colors and tags become conditions on the match, as the engine writes a text that has the words and the conditions together. The rows stay when {@link withoutMatch} does not give them back, such as a color and a tag that a person set apart. */
 export function withMatch(
   rows: readonly FilterTree[],
   dataset: QueryFileDataset,

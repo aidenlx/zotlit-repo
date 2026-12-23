@@ -686,7 +686,6 @@ export class QueryView extends Component implements HistorySurface {
     return this.#document.flush();
   }
 
-  /** Runs the view with the text of the search field and saves nothing. */
   typeSearch(text: string): void {
     const { view } = this.#document;
     if (!view) return;
@@ -815,7 +814,6 @@ export class QueryView extends Component implements HistorySurface {
     this.#document.pickView(name);
   }
 
-  /** Puts the typed search over the view that the document shows now. Another view drops it. */
   #typedOver(file: QueryFile, view: QueryFileView): TypedSearch | null {
     const { typed } = this.state.getState();
     if (typed?.view.name !== view.name) return null;
