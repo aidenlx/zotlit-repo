@@ -111,7 +111,7 @@ export const noGlobalResizeObserver: Rule = {
     },
     messages: {
       globalResizeObserver:
-        "Use observeResize from @zotlit/obsidian-kit/observe-resize.ts, or the ResizeObserver of the element's own window (el.win); the ResizeObserver of the main window or of the focused window never reports an element in another window.",
+        "Use observeResize from @zotlit/obsidian-kit/observe-resize.ts, or the ResizeObserver of windowOf(el) from @zotlit/ui/window-of.ts; the ResizeObserver of the main window or of the focused window never reports an element in another window.",
     },
     schema: [],
   },
@@ -188,7 +188,7 @@ export const noCrossWindowInstanceof: Rule = {
     },
     messages: {
       crossWindow:
-        "`instanceof {{name}}` is false for a {{name}} of another window: Obsidian matches only nodes and events across windows. Use the class of the object's own window, (node.win as Window & typeof window).{{name}}, or test a property that only a {{name}} has.",
+        "`instanceof {{name}}` is false for a {{name}} of another window: Obsidian matches only nodes and events across windows. Use `instanceof windowOf(element).{{name}}` with windowOf from @zotlit/ui/window-of.ts and an element of the object's window.",
     },
     schema: [],
   },

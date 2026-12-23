@@ -26,6 +26,7 @@ import { HoverPopover } from "@zotlit/obsidian-kit/hover-popover.ts";
 import { cn, tooltipAttrs } from "@zotlit/obsidian-kit/utils.ts";
 import { themeHook } from "@zotlit/plugin-kernel/theme-hooks.ts";
 import * as m from "@zotlit/plugin-messages/messages.ts";
+import { windowOf } from "@zotlit/ui/window-of.ts";
 
 import type { Point } from "./hit-test.ts";
 import type { MarkPopupTagSectionProps } from "./mark-popup-tags.tsx";
@@ -440,11 +441,11 @@ export class MarkPopup extends HoverPopover {
   }
 
   #watchResize(): void {
-    const win = this.hoverEl.win;
+    const win = windowOf(this.hoverEl);
     if (!this.hoverEl.isConnected || this.#resizeWin === win) return;
     this.#resize?.disconnect();
     this.#resizeWin = win;
-    const resize = new (win as Window & typeof window).ResizeObserver(() => {
+    const resize = new win.ResizeObserver(() => {
       if (this.hoverEl.isConnected) this.position();
     });
     resize.observe(this.#content);

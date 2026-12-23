@@ -16,6 +16,7 @@ import { Icon } from "@zotlit/obsidian-kit/components/obsidian/icon.tsx";
 import { cn } from "@zotlit/obsidian-kit/utils.ts";
 import type { ViewRun } from "@zotlit/obsidian-kit/view-runner.ts";
 import * as m from "@zotlit/plugin-messages/messages.ts";
+import { parseOneAnnotation } from "@zotlit/template-workbench/core/filter-fields/index.ts";
 import type { ExpressionVocabulary } from "@zotlit/template-workbench/core/language/index.ts";
 import {
   createTemplateWorkbenchHost,
@@ -24,6 +25,7 @@ import {
 import {
   MatchEditor,
   WorkbenchHostProvider,
+  annotationPath,
   filterVocabulary,
   isDatasetFieldKind,
   NO_MATCH_DATA,
@@ -48,7 +50,7 @@ import {
   expressionVocabulary,
   useFilterExpressions,
 } from "./expression-vocabulary.ts";
-import { shownFile, shownView, useQueryViewState } from "./model.ts";
+import { savedView, shownFile, useQueryViewState } from "./model.ts";
 import { propertyIcon } from "./property-icon.ts";
 import type { LiteratureNotes, VaultPropertyType } from "./table-notes.ts";
 import { useVaultPropertyNames, useVaultVersion } from "./vault-cell.tsx";
@@ -220,25 +222,34 @@ export function FilterEditor({
     const of = section === "all" ? shared : dataset;
     const conditions = filterVocabulary(of, {
       values,
-      issue: (_, path) => faultsOf.issueAt(section, path)?.message ?? null,
+      issue: (path) => faultsOf.issueAt(section, path)?.message ?? null,
       fault: faultsOf[section],
-      label: (field) => filterFieldLabel(field, properties),
-      icon: (field) => (
-        <Icon
-          name={propertyIcon(
-            of,
-            field.kind.startsWith(VAULT_KIND_PREFIX)
-              ? {
-                  path: field.kind.slice(VAULT_KIND_PREFIX.length),
-                  kind: "vault",
-                }
-              : { path: field.path, kind: "field" },
-            vaultType,
-          )}
-        />
-      ),
+      label: (field) => {
+        const path = annotationPath(field);
+        return path === null
+          ? filterFieldLabel(field, properties)
+          : filterFieldLabel({ ...field, path }, null);
+      },
+      icon: (field) => {
+        const path = annotationPath(field);
+        return (
+          <Icon
+            name={propertyIcon(
+              path === null ? of : "annotations",
+              field.kind.startsWith(VAULT_KIND_PREFIX)
+                ? {
+                    path: field.kind.slice(VAULT_KIND_PREFIX.length),
+                    kind: "vault",
+                  }
+                : { path: path ?? field.path, kind: "field" },
+              vaultType,
+            )}
+          />
+        );
+      },
       extra: DATASETS[of].literatureNotes ? vaultFields : [],
       search: section === "view" && searchWords,
+      annotationGroups: true,
     });
     return { ...conditions, expression: expressions(of) };
   };
@@ -341,14 +352,14 @@ function conditionCount(tree: MatchFilter | undefined): number {
   return tree === undefined
     ? 0
     : foldFilterTree(tree, {
-        leaf: () => 1,
+        leaf: (text) => parseOneAnnotation(text)?.length ?? 1,
         group: (_, counts) => counts.reduce((sum, count) => sum + count, 0),
       });
 }
 
 export function FilterButton({ view }: { view: QueryView }) {
   const file = useQueryViewState(view, shownFile);
-  const shown = useQueryViewState(view, shownView);
+  const saved = useQueryViewState(view, savedView);
   const filterIssue = useQueryViewState(
     view,
     (s) => s.failure?.filterIssue ?? null,
@@ -369,13 +380,13 @@ export function FilterButton({ view }: { view: QueryView }) {
     reading: open,
     vaultNames: names,
   });
-  if (!file || !shown) return null;
+  if (!file || !saved) return null;
   return (
     <ToolbarPopover
       icon="list-filter"
       label={m.query_view_filter()}
-      active={file.filters !== undefined || shown.filters !== undefined}
-      count={conditionCount(file.filters) + conditionCount(shown.filters)}
+      active={file.filters !== undefined || saved.filters !== undefined}
+      count={conditionCount(file.filters) + conditionCount(saved.filters)}
       hook="filter"
       className="zt:w-[min(--spacing(130),calc(100vw_-_var(--size-4-8)))] zt:max-w-none"
       onOpen={() => setOpen(true)}
@@ -383,17 +394,17 @@ export function FilterButton({ view }: { view: QueryView }) {
     >
       <FilterEditor
         run={view.run}
-        dataset={shown.from ?? "annotations"}
+        dataset={saved.from ?? "annotations"}
         allViewsDataset={allViewsDataset(file)}
         allViews={file.filters}
-        thisView={shown.filters}
+        thisView={saved.filters}
         values={values}
         issue={filterIssue}
         properties={properties}
         vaultFields={vaultFields}
         vaultType={(name) => literatureNotes.propertyType(name)}
         expressions={expressions}
-        searchWords={searchHasWord(shown.search)}
+        searchWords={searchHasWord(saved.search)}
         onChange={(section, next) => view.document.setFilters(section, next)}
       />
     </ToolbarPopover>

@@ -1,3 +1,4 @@
+import type { SearchReading } from "#core/search-input/field.ts";
 import type { Effect } from "effect";
 import { Option, Schema } from "effect";
 import * as Atom from "effect/reactivity/Atom";
@@ -19,7 +20,8 @@ import type { QueryView, QueryViewState } from "./view.tsx";
 
 export const INITIAL_QUERY_STATE: QueryViewState = {
   file: null,
-  view: null,
+  saved: null,
+  typed: null,
   problems: [],
   textWarnings: [],
   phase: "idle",
@@ -118,7 +120,8 @@ export function queryStateHandle(
 }
 
 export const shownFile = (s: QueryViewState) => s.file;
-export const shownView = (s: QueryViewState) => s.view;
+export const savedView = (s: QueryViewState) => s.saved;
+export const shownView = (s: QueryViewState) => s.typed?.view ?? s.saved;
 export const phaseOf = (s: QueryViewState) => s.phase;
 export const defaultsOf = (s: QueryViewState) => s.defaults;
 export const resultsOf = (s: QueryViewState) => s.results;
@@ -129,10 +132,12 @@ export const rankedOf = (s: QueryViewState) => s.results?.ranked ?? false;
 export const groupsOf = (s: QueryViewState) => (s.results ?? NO_RESULTS).groups;
 export const warningsOf = (s: QueryViewState) =>
   (s.results ?? NO_RESULTS).warnings;
-export const searchIndexesOf = (s: QueryViewState) =>
-  (s.results ?? NO_RESULTS).searchIndexes;
-export const searchTermsOf = (s: QueryViewState) =>
-  (s.results ?? NO_RESULTS).searchTerms;
+export const searchReadingOf = (s: QueryViewState): SearchReading | null =>
+  s.results?.search ?? null;
+export const isSearched = (s: QueryViewState) =>
+  s.typed !== null || s.saved?.search !== undefined;
+export const searchTextOf = (s: QueryViewState) =>
+  s.typed?.text ?? s.saved?.search ?? "";
 
 export function useQueryViewState<T>(
   view: QueryView,

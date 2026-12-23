@@ -17,14 +17,16 @@ interface PlacedRun extends Pick<RaisedRun, "fontSize" | "rise"> {
   last: number;
 }
 
-export function raisedRuns(chars: readonly PlacedChar[]): RaisedRun[] {
+export function raisedRuns(
+  chars: readonly PlacedChar[],
+  baseline: number,
+): RaisedRun[] {
   if (chars[0]!.rotation !== 0) return [];
   const printed = [...chars.entries()].filter(
     ([, { c, ignorable }]) => !ignorable && c.trim() !== "",
   );
   if (printed.length === 0) return [];
   const lineSize = median(printed.map(([, { fontSize }]) => fontSize));
-  const baseline = median(printed.map(([, char]) => char.baseline));
 
   const runs: PlacedRun[] = [];
   let run: PlacedRun | undefined;
@@ -37,12 +39,10 @@ export function raisedRuns(chars: readonly PlacedChar[]): RaisedRun[] {
     else runs.push((run = { first: at, last: at, fontSize, rise }));
   }
 
-  return runs.map(({ first, last, fontSize, rise }) => ({
-    span: [
-      textFromStart(chars.slice(0, first)).length,
-      textFromStart(chars.slice(0, last + 1)).trimEnd().length,
-    ],
-    fontSize,
-    rise,
-  }));
+  return runs.flatMap(({ first, last, fontSize, rise }) => {
+    const start = textFromStart(chars.slice(0, first)).length;
+    const end = textFromStart(chars.slice(0, last + 1)).trimEnd().length;
+    // A raised accent joins the letter before it and has no place of its own.
+    return start < end ? [{ span: [start, end], fontSize, rise }] : [];
+  });
 }

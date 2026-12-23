@@ -5,7 +5,7 @@ import type {
   PageStructureRecord,
   ReadPage,
 } from "@zotlit/db/pdf-record";
-import { RECORD_SCHEMA_VERSION } from "@zotlit/db/pdf-record";
+import { RECORD_VERSION } from "@zotlit/db/pdf-record";
 import { failureFacts } from "@zotlit/shared/log-text";
 import { logLibrary } from "@zotlit/shared/logging";
 
@@ -18,8 +18,6 @@ import { outlineEntries, pageLinks, TargetReader } from "./targets.ts";
 
 import { structureChars } from "#chars.ts";
 import { extractPageLabels } from "#page-label.ts";
-
-export const RECORD_EXTRACTOR_VERSION = 1;
 
 const LABEL_PAGES = 27;
 
@@ -119,8 +117,7 @@ export async function extractPageStructure(
   );
   const markInfo = await document.getMarkInfo();
   return {
-    schemaVersion: RECORD_SCHEMA_VERSION,
-    extractorVersion: RECORD_EXTRACTOR_VERSION,
+    version: RECORD_VERSION,
     contentHash,
     tagged: markInfo instanceof Map && markInfo.get("Marked") === true,
     pageLabels,
