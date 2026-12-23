@@ -1155,7 +1155,6 @@ export function getLanguage(): string {
 
 export class RenderContext {}
 
-/** Shows the ISO text that it reads inside `DateValue()`, so that a test sees which texts take the format of Obsidian. */
 export class DateValue {
   readonly #iso: string;
 

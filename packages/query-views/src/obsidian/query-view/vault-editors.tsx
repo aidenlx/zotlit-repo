@@ -571,7 +571,6 @@ function FieldEditor({
   );
 }
 
-/** Obsidian's own date input. It keeps the edit until it ends, and its calendar takes the focus out of the cell. So the input, not the focus, tells when the edit ends. */
 function DateEditor({
   widget,
   labelId,
@@ -626,6 +625,7 @@ function DateEditor({
         if (!composing(event) && tabEnd(event, finish)) event.stopPropagation();
       }}
       onKeyDown={(event) => event.stopPropagation()}
+      // The calendar of Obsidian is outside the cell and can take the focus during the edit.
       onBlur={(event) => event.stopPropagation()}
     />
   );

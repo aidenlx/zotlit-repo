@@ -19,16 +19,15 @@ declare module "obsidian" {
       value: string | null,
       ctx: {
         app: App;
-        /** Enter and Escape call this. The input ends its edit when it loses the focus. */
+        /** Enter and Escape call this. The caller must take the focus away, which ends the edit. */
         blur(): void;
-        /** The edit ended with another value: an ISO 8601 text, or an empty one. */
+        /** Runs only when the edit ends, with an ISO 8601 text or an empty text. */
         onChange(value: string): void;
-        /** The edit ended with the same value. */
         onFinishUnchanged(): void;
       },
     ): {
       onFocus(): void;
-      /** Closes the calendar or the time picker, and ends the edit. */
+      /** Does nothing when no calendar or time picker is open. */
       finishPopoverEdit(): void;
     };
   }

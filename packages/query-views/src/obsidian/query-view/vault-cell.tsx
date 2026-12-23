@@ -69,7 +69,6 @@ export function vaultText(value: VaultValue): string {
   return value.note ? valueText(value.value as ProjectionJson) : "";
 }
 
-/** The text of a note property on the screen. `vaultText` gives the text of a copy or an export, where a date stays ISO 8601. */
 export function shownVaultText(
   type: VaultPropertyType,
   value: VaultValue,

@@ -4,7 +4,7 @@
   all: revert-layer;
 }
 
-/* Obsidian adds a button that opens the daily note. Its press would end the edit before its click. */
+/* The daily note button of Obsidian: its press ends the edit before its click. */
 .zt-root [data-query-vault-cell] [data-query-vault-input] > .clickable-icon {
   display: none;
 }

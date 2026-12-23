@@ -1,6 +1,6 @@
 import { DateValue, getLanguage, RenderContext } from "obsidian";
 
-/** The text of an ISO 8601 date, or date and time, in the Date format and the 24-hour choice of Obsidian. A time with a UTC offset shows as local time. Another text stays as it is. */
+/** Follows the Date format and the 24-hour choice of Obsidian, which shows a time with a UTC offset as local time. */
 export function isoDateText(iso: string): string {
   const value = DateValue.parseFromString(iso);
   if (!value) return iso;
@@ -19,7 +19,7 @@ export function dateTimeText(instant: Temporal.Instant): string {
   return isoDateText(instant.toString());
 }
 
-/** Obsidian has no format for a time alone, so this takes only the 24-hour choice from it: 1:00 and 13:00 show the same digits on a 12-hour clock. */
+/** Obsidian gives plugins no format for a time alone and no 24-hour setting. On its 12-hour clock, 1:00 and 13:00 show the same digits. */
 export function timeText(instant: Temporal.Instant): string {
   const digits = (time: string) =>
     isoDateText(`2000-01-01T${time}`).replaceAll(/\P{Nd}/gu, "");

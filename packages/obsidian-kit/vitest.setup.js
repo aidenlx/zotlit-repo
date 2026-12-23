@@ -88,7 +88,7 @@ g.createEl ??= (tag, o, callback) => {
 g.createDiv ??= (o, callback) => g.createEl("div", o, callback);
 g.createSpan ??= (o, callback) =>
   typeof document === "undefined"
-    ? /** @type {HTMLSpanElement} */ ({ textContent: "" })
+    ? { textContent: "" }
     : g.createEl("span", o, callback);
 g.createFragment ??= (callback) => {
   const fragment = document.createDocumentFragment();

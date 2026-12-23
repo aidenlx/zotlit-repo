@@ -46,7 +46,6 @@ function withDateText(value: QueryViewValue): QueryViewValue {
   return isValueList(value) ? value.map(withDateText) : value;
 }
 
-/** The text of a cell on the screen. `cellText` gives the text of a copy or an export, where a timestamp stays ISO 8601. */
 export function shownCellText(
   property: string,
   value: QueryViewValue | undefined,
