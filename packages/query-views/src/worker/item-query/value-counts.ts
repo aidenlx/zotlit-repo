@@ -18,7 +18,7 @@ export interface ValueCount {
 export interface AuthorCount extends ValueCount {
   /** Whose papers `papers` counts. */
   readonly note: AuthorNote | null;
-  /** True when most of these papers are of people who only share a word with this name: the family name "P" finds each initial P. */
+  /** True for a family name whose papers are mostly of people who have it as a given name or an initial, such as "P". */
   readonly mostlyOthers: boolean;
 }
 

@@ -10,7 +10,6 @@ export interface CreatorName {
 }
 
 interface Person extends CreatorName {
-  readonly words: ReadonlySet<string>;
   readonly papers: number[];
 }
 
@@ -43,7 +42,9 @@ function papersOf(people: readonly Person[]): number {
     : new Set(people.flatMap(({ papers }) => papers)).size;
 }
 
-/** What a value finds: the one full name, or the count of names. */
+const sameItems = <A>(a: readonly A[], b: readonly A[]): boolean =>
+  a.length === b.length && a.every((item) => b.includes(item));
+
 function noteOf(value: string, people: readonly Person[]): AuthorNote | null {
   const [first] = people;
   if (first === undefined) return null;
@@ -51,6 +52,14 @@ function noteOf(value: string, people: readonly Person[]): AuthorNote | null {
   const name = writtenName(first);
   return readable(name) === value ? null : { _tag: "Name", name };
 }
+
+/** The value with the papers and the names of the people that it finds. */
+const countOf = (value: string, people: readonly Person[]): AuthorCount => ({
+  value,
+  papers: papersOf(people),
+  note: noteOf(value, people),
+  mostlyOthers: false,
+});
 
 /** The creators of the papers. */
 export class AuthorIndex {
@@ -62,11 +71,7 @@ export class AuthorIndex {
       if (key === "") continue;
       const known = this.#people.get(key);
       if (known === undefined)
-        this.#people.set(key, {
-          ...name,
-          words: wordsOf(key),
-          papers: [paper],
-        });
+        this.#people.set(key, { ...name, papers: [paper] });
       else if (known.papers.at(-1) !== paper) known.papers.push(paper);
     }
   }
@@ -80,41 +85,28 @@ export class AuthorIndex {
     const families = Map.groupBy(this.#people.values(), (person) =>
       searchFold(person.literal ?? person.family),
     );
-    const values = [...families.values()].flatMap((people) => {
+    const entries = [...families.values()].flatMap((people): AuthorCount[] => {
       const [first] = people;
       if (first === undefined) return [];
-      const value = readable(first.literal ?? first.family);
-      const own = papersOf(people);
-      return find(value).length > 1
-        ? [
-            { value, own },
-            ...people.map((person) => ({
-              value: readable(writtenName(person)),
-              own: person.papers.length,
-            })),
-          ]
-        : [{ value, own }];
+      const name = readable(first.literal ?? first.family);
+      const found = find(name);
+      const family = countOf(name, found);
+      const fullNames = found.length > 1 ? people : [];
+      return [
+        { ...family, mostlyOthers: papersOf(people) * 2 < family.papers },
+        ...fullNames.flatMap((person) => {
+          const value = readable(writtenName(person));
+          const named = find(value);
+          return sameItems(named, found) ? [] : [countOf(value, named)];
+        }),
+      ];
     });
-    const offered = Map.groupBy(values, ({ value }) =>
-      [...wordsOf(searchFold(value))].toSorted().join(" "),
+    const offered = new Map(
+      entries
+        .filter(({ value, papers }) => value !== "" && papers > 0)
+        .map((entry) => [entry.value, entry]),
     );
-    const entries = [...offered.values()].flatMap(([entry]): AuthorCount[] => {
-      if (entry === undefined || entry.value === "") return [];
-      const { value, own } = entry;
-      const people = find(value);
-      const papers = papersOf(people);
-      return papers === 0
-        ? []
-        : [
-            {
-              value,
-              papers,
-              note: noteOf(value, people),
-              mostlyOthers: own * 2 < papers,
-            },
-          ];
-    });
-    const fitting = narrow(entries, typed, authorTexts);
+    const fitting = narrow([...offered.values()], typed, authorTexts);
     return { values: fitting.slice(0, limit), cut: fitting.length > limit };
   }
 
@@ -128,7 +120,7 @@ export class AuthorIndex {
       else index.set(key, [person]);
     };
     for (const [folded, person] of this.#people) {
-      for (const word of person.words) put(byWord, word, person);
+      for (const word of wordsOf(folded)) put(byWord, word, person);
       const parts = folded.split(" ");
       if (!parts.some((part) => JOINED.test(part))) continue;
       put(byForm, parts.join(""), person);
@@ -140,9 +132,13 @@ export class AuthorIndex {
       const [rarest = []] = words
         .map((word) => byWord.get(word) ?? [])
         .toSorted((a, b) => a.length - b.length);
-      const named = rarest.filter((person) =>
-        words.every((word) => person.words.has(word)),
-      );
+      const named =
+        words.length === 1
+          ? rarest
+          : rarest.filter(({ fullName }) => {
+              const held = wordsOf(searchFold(fullName));
+              return words.every((word) => held.has(word));
+            });
       const joined = JOINED.test(folded) ? byForm.get(folded) : undefined;
       return joined ? [...new Set([...named, ...joined])] : named;
     };
