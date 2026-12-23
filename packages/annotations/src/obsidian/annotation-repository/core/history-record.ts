@@ -10,12 +10,12 @@ import { Effect } from "effect";
 
 import type {
   AnnotationRecord,
+  AnnotationRepositoryEvent,
   ConfirmedWrite,
   GroupWrite,
   GroupWrites,
 } from "./model.ts";
 import { TEXT_FIELD_SPECS, sameText } from "./model.ts";
-import type { CoreState } from "./state.ts";
 
 import {
   contentOf,
@@ -27,6 +27,13 @@ import {
   noTagChange,
   tagChange,
 } from "#obsidian/annotation-repository/write.ts";
+
+interface HistoryHost {
+  readonly histories: Map<string, AnnotationHistory>;
+  readonly steppingAttachments: Set<string>;
+  readonly steppingWrites: Set<string>;
+  readonly publish: (event: AnnotationRepositoryEvent) => void;
+}
 
 function historyChangeOf(
   before: AnnotationRecord,
@@ -63,7 +70,7 @@ function historyChangeOf(
 }
 
 const recordStep = Effect.fnUntraced(function* (
-  core: CoreState,
+  host: HistoryHost,
   before: AnnotationRecord,
   {
     attachmentKey,
@@ -71,10 +78,10 @@ const recordStep = Effect.fnUntraced(function* (
     join,
   }: { attachmentKey: string; applied: ConfirmedWrite; join?: HistoryJoin },
 ) {
-  const history = core.histories.get(attachmentKey);
-  if (!history || core.steppingWrites.has(before.key)) return;
+  const history = host.histories.get(attachmentKey);
+  if (!history || host.steppingWrites.has(before.key)) return;
   if (applied.kind === "record" && applied.write === "tags") {
-    yield* recordTagStep(core, history, {
+    yield* recordTagStep(host, history, {
       attachmentKey,
       before,
       record: applied.record,
@@ -82,7 +89,7 @@ const recordStep = Effect.fnUntraced(function* (
     return;
   }
   if (applied.kind === "record" && isTextField(applied.write)) {
-    yield* recordTextStep(core, history, {
+    yield* recordTextStep(host, history, {
       field: applied.write,
       attachmentKey,
       before,
@@ -93,7 +100,7 @@ const recordStep = Effect.fnUntraced(function* (
   const made = historyChangeOf(before, applied);
   if (!made) return;
   if (made.kind === "existence") {
-    yield* recordExistence(core, made.change, { attachmentKey });
+    yield* recordExistence(host, made.change, { attachmentKey });
     return;
   }
   const joined = history.record({
@@ -109,11 +116,11 @@ const recordStep = Effect.fnUntraced(function* (
       joined,
     }),
   );
-  core.publish({ _tag: "history-changed", attachmentKey });
+  host.publish({ _tag: "history-changed", attachmentKey });
 });
 
 const recordTextStep = Effect.fnUntraced(function* (
-  core: CoreState,
+  host: HistoryHost,
   history: AnnotationHistory,
   {
     field,
@@ -163,11 +170,11 @@ const recordTextStep = Effect.fnUntraced(function* (
       recorded: !!step,
     }),
   );
-  core.publish({ _tag: "history-changed", attachmentKey });
+  host.publish({ _tag: "history-changed", attachmentKey });
 });
 
 const recordTagStep = Effect.fnUntraced(function* (
-  core: CoreState,
+  host: HistoryHost,
   history: AnnotationHistory,
   {
     attachmentKey,
@@ -195,22 +202,22 @@ const recordTagStep = Effect.fnUntraced(function* (
       removed: tags.removed.length,
     }),
   );
-  core.publish({ _tag: "history-changed", attachmentKey });
+  host.publish({ _tag: "history-changed", attachmentKey });
 });
 
 const recordGroup = Effect.fnUntraced(function* (
-  core: CoreState,
+  host: HistoryHost,
   annotationKeys: readonly string[],
   { attachmentKey, kind, writes }: GroupWrites & { attachmentKey: string },
 ) {
-  const history = core.histories.get(attachmentKey);
-  if (!history || core.steppingAttachments.has(attachmentKey)) return;
+  const history = host.histories.get(attachmentKey);
+  if (!history || host.steppingAttachments.has(attachmentKey)) return;
   const order = (entry: GroupWrite) => annotationKeys.indexOf(entry.before.key);
   const changes: HistoryChange[] = [];
   for (const { before, applied } of writes.toSorted(
     (a, b) => order(a) - order(b),
   )) {
-    if (core.steppingWrites.has(before.key)) continue;
+    if (host.steppingWrites.has(before.key)) continue;
     const made = historyChangeOf(before, applied);
     if (!made) continue;
     if (made.kind === kind) {
@@ -235,16 +242,16 @@ const recordGroup = Effect.fnUntraced(function* (
   ).pipe(
     Effect.annotateLogs({ attachmentKey, kind, annotations: changes.length }),
   );
-  core.publish({ _tag: "history-changed", attachmentKey });
+  host.publish({ _tag: "history-changed", attachmentKey });
 });
 
 const recordExistence = Effect.fnUntraced(function* (
-  core: CoreState,
+  host: HistoryHost,
   change: HistoryChange,
   { attachmentKey, group }: { attachmentKey: string; group?: string },
 ) {
-  const history = core.histories.get(attachmentKey);
-  if (!history || core.steppingAttachments.has(attachmentKey)) return;
+  const history = host.histories.get(attachmentKey);
+  if (!history || host.steppingAttachments.has(attachmentKey)) return;
   history.record({
     kind: "existence",
     changes: [change],
@@ -259,7 +266,8 @@ const recordExistence = Effect.fnUntraced(function* (
       restores: change.before.content !== null,
     }),
   );
-  core.publish({ _tag: "history-changed", attachmentKey });
+  host.publish({ _tag: "history-changed", attachmentKey });
 });
 
 export { recordStep, recordGroup, recordExistence };
+export type { HistoryHost };

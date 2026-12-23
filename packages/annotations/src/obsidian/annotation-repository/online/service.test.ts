@@ -1,0 +1,632 @@
+import type {
+  ServerCopy,
+  UnsentAnnotation,
+} from "#core/unsent-annotation/model.ts";
+import { it } from "@effect/vitest";
+import { Deferred, Effect, Fiber, Queue, Stream } from "effect";
+import { TestClock } from "effect/testing";
+import { describe, expect } from "vitest";
+
+import {
+  DRAFT,
+  GROUP_ATTACHMENT,
+  GROUP_ID,
+  nextChangeOf,
+} from "#__fixtures__/annotation-repository.ts";
+import {
+  deviceDisk,
+  expected,
+  onlineRepository,
+  USER_ID,
+} from "#__fixtures__/online-annotations.ts";
+import {
+  departed,
+  found,
+  isSendable,
+  missing,
+  refusedBy,
+  saved,
+} from "#core/unsent-annotation/answers.ts";
+import { shownFields } from "#core/unsent-annotation/model.ts";
+
+const PDF = "RGRPDF24";
+const HIGHLIGHT = "PUPR5FG5";
+const NOTE = "C94NJNYG";
+
+const open = Effect.fnUntraced(function* (
+  options: Parameters<typeof onlineRepository>[0] = {},
+) {
+  const online = yield* onlineRepository(options);
+  const attachmentKey = options?.group ? GROUP_ATTACHMENT : PDF;
+  yield* online.service.hold([attachmentKey]);
+  yield* online.service.read(attachmentKey);
+  yield* online.service.openHistory(attachmentKey);
+  const shown = (key: string) =>
+    Effect.map(
+      online.service.peek(attachmentKey),
+      (held) =>
+        held!.value.annotations.find((record) => record.key === key) ?? null,
+    );
+  return { ...online, shown };
+});
+
+type Online = Effect.Success<ReturnType<typeof open>>;
+
+const answerWith = (
+  { unsent }: Online,
+  key: string,
+  answer: (record: UnsentAnnotation) => UnsentAnnotation,
+) =>
+  unsent.change({ userID: USER_ID, key, replicaVersion: 0 }, (record) =>
+    record ? answer(record) : null,
+  );
+const sent = (record: UnsentAnnotation) => {
+  if (!isSendable(record)) throw new Error("Nothing to send");
+  const left = departed(record);
+  if (!isSendable(left)) throw new Error("Nothing to send");
+  return left;
+};
+const savedAs = (version: number) => (record: UnsentAnnotation) =>
+  saved(sent(record), {
+    version,
+    fields: shownFields(record, null)!,
+    trashed: false,
+  } satisfies ServerCopy);
+
+const changedOnComputer = (record: UnsentAnnotation) => {
+  const left = sent(record);
+  if (typeof left.server === "string") throw new Error("Nothing is synced");
+  return found(left, {
+    version: 6,
+    fields: { ...left.server.fields, color: "#5fb236" },
+    trashed: false,
+  });
+};
+
+const setComment = (text: string) =>
+  `update itemAnnotations set comment = '${text}' where itemID = 52;
+   update items set version = 6 where itemID = 52;`;
+
+describe("a change waits on this device", () => {
+  it.effect("until the replica shows the version that Zotero saved", () =>
+    Effect.gen(function* () {
+      const online = yield* open();
+      const { service, disk, shown } = online;
+      yield* service.patchComment(NOTE, "mine");
+      const state = yield* service.annotationState(NOTE);
+      expect(state.unsent).toEqual({ kind: "waiting" });
+
+      yield* answerWith(online, NOTE, savedAs(6));
+      (yield* expected(service.annotationState(NOTE))).toMatchObject({
+        unsent: null,
+      });
+      yield* online.sync(5);
+      (yield* expected(shown(NOTE))).toMatchObject({ comment: "mine" });
+      expect(disk.records()).toHaveLength(1);
+
+      yield* online.sync(6, setComment("mine"));
+      (yield* expected(shown(NOTE))).toMatchObject({ comment: "mine" });
+      expect(disk.records()).toEqual([]);
+    }),
+  );
+
+  it.effect("and shows again after a restart", () =>
+    Effect.gen(function* () {
+      const disk = deviceDisk();
+      const first = yield* open({ disk });
+      yield* first.service.patchComment(NOTE, "mine");
+      yield* first.service.deleteAnnotation(HIGHLIGHT);
+      const made = yield* first.service.createAnnotation(PDF, DRAFT);
+      yield* first.close;
+
+      const { shown } = yield* open({ disk });
+
+      (yield* expected(shown(NOTE))).toMatchObject({ comment: "mine" });
+      (yield* expected(shown(HIGHLIGHT))).toBeNull();
+      const key = made.kind === "created" ? made.annotationKey : "";
+      (yield* expected(shown(key))).toMatchObject({ text: DRAFT.text });
+    }),
+  );
+
+  it.effect("also when the user leaves an editor open", () =>
+    Effect.gen(function* () {
+      const disk = deviceDisk();
+      const { service, close } = yield* open({ disk });
+      yield* service.editTextField("comment", NOTE, "typed");
+      yield* close;
+
+      const { shown } = yield* open({ disk });
+
+      (yield* expected(shown(NOTE))).toMatchObject({ comment: "typed" });
+    }),
+  );
+
+  it.effect("and the user is told when the device cannot store it", () =>
+    Effect.gen(function* () {
+      const { service, disk, shown } = yield* open();
+      const notStored = { kind: "failed", failure: { kind: "not-stored" } };
+      yield* service.editTextField("comment", NOTE, "typed");
+      disk.full = true;
+
+      (yield* expected(service.patchColor(HIGHLIGHT, "#ff6666"))).toEqual(
+        notStored,
+      );
+      (yield* expected(service.createAnnotation(PDF, DRAFT))).toEqual(
+        notStored,
+      );
+      (yield* expected(service.submitTextField("comment", NOTE))).toEqual(
+        notStored,
+      );
+
+      (yield* expected(shown(HIGHLIGHT))).toMatchObject({ color: "#2ea8e5" });
+      (yield* expected(service.textDraftFor("comment", NOTE))).toMatchObject({
+        text: "typed",
+        state: notStored,
+      });
+      (yield* expected(service.canUndo(PDF))).toBe(false);
+    }),
+  );
+});
+
+describe("the same field changed on the computer", () => {
+  const clash = Effect.gen(function* () {
+    const online = yield* open();
+    const { service } = online;
+    yield* service.editTextField("comment", NOTE);
+    yield* online.sync(6, setComment("computer"));
+    yield* service.editTextField("comment", NOTE, "mine");
+    const outcome = yield* service.submitTextField("comment", NOTE);
+    expect(outcome).toEqual({
+      kind: "conflict",
+      conflict: { write: "comment", attempted: "mine", fresh: "computer" },
+    });
+    (yield* expected(service.textDraftFor("comment", NOTE))).toMatchObject({
+      text: "mine",
+      state: { kind: "conflict", fresh: "computer" },
+    });
+    const state = yield* service.annotationState(NOTE);
+    expect(state.unsent).toEqual({ kind: "question", deletedInZotero: false });
+    return online;
+  });
+
+  it.effect("keeps the text of the user when the user says so", () =>
+    Effect.gen(function* () {
+      const { service, shown } = yield* clash;
+      yield* service.retryTextDraft("comment", NOTE);
+
+      (yield* expected(shown(NOTE))).toMatchObject({ comment: "mine" });
+      const state = yield* service.annotationState(NOTE);
+      expect(state).toMatchObject({
+        mutation: { kind: "idle" },
+        unsent: { kind: "waiting" },
+        textDrafts: { comment: null },
+      });
+    }),
+  );
+
+  it.effect("does not stop a change of another field", () =>
+    Effect.gen(function* () {
+      const { service } = yield* clash;
+
+      (yield* expected(service.patchColor(NOTE, "#ff6666"))).toEqual({
+        kind: "idle",
+      });
+    }),
+  );
+
+  it.effect("takes the text of Zotero when the user says so", () =>
+    Effect.gen(function* () {
+      const { service, shown, disk } = yield* clash;
+      const changed = yield* nextChangeOf(service);
+      yield* service.discardTextDraft("comment", NOTE);
+      yield* changed;
+
+      (yield* expected(shown(NOTE))).toMatchObject({ comment: "computer" });
+      expect(disk.records()).toEqual([]);
+    }),
+  );
+
+  it.effect("keeps each unsent change when the user keeps the annotation", () =>
+    Effect.gen(function* () {
+      const { service, shown } = yield* clash;
+      yield* service.patchColor(NOTE, "#ff6666");
+      yield* service.deleteAnnotation(NOTE);
+      const changed = yield* nextChangeOf(service);
+      yield* service.discardConflict(NOTE);
+      yield* changed;
+
+      (yield* expected(shown(NOTE))).toMatchObject({
+        comment: "mine",
+        color: "#ff6666",
+      });
+      (yield* expected(service.mutationFor(NOTE))).toMatchObject({
+        kind: "conflict",
+        conflict: { write: "comment", attempted: "mine", fresh: "computer" },
+      });
+    }),
+  );
+
+  it.effect(
+    "takes no edit until the user answers a question about a delete",
+    () =>
+      Effect.gen(function* () {
+        const { service, shown } = yield* clash;
+        yield* service.deleteAnnotation(NOTE);
+        const refused = {
+          kind: "failed",
+          failure: { kind: "locked", reason: "delete-question" },
+        };
+
+        (yield* expected(service.patchColor(NOTE, "#ff6666"))).toEqual(refused);
+        (yield* expected(service.patchComment(NOTE, "new"))).toEqual(refused);
+        (yield* expected(
+          service.patchColors([HIGHLIGHT, NOTE], "#ff6666"),
+        )).toContainEqual(refused);
+        (yield* expected(service.editTextField("comment", NOTE))).toBeNull();
+        (yield* expected(service.editTags(NOTE, ["new"]))).toBeNull();
+        (yield* expected(shown(HIGHLIGHT))).toMatchObject({ color: "#2ea8e5" });
+
+        const changed = yield* nextChangeOf(service);
+        yield* service.discardConflict(NOTE);
+        yield* changed;
+        (yield* expected(service.patchColor(NOTE, "#ff6666"))).toEqual({
+          kind: "idle",
+        });
+        (yield* expected(shown(NOTE))).toMatchObject({
+          comment: "mine",
+          color: "#ff6666",
+        });
+      }),
+  );
+
+  it.effect("keeps the annotation when the user undoes its delete", () =>
+    Effect.gen(function* () {
+      const online = yield* open();
+      const { service, shown } = online;
+      yield* service.patchComment(NOTE, "mine");
+      yield* service.deleteAnnotation(NOTE);
+      yield* answerWith(online, NOTE, changedOnComputer);
+      (yield* expected(service.mutationFor(NOTE))).toMatchObject({
+        conflict: { write: "delete" },
+      });
+
+      (yield* expected(service.undo(PDF))).toEqual({
+        kind: "stepped",
+        annotationKey: NOTE,
+      });
+      (yield* expected(shown(NOTE))).toMatchObject({
+        comment: "mine",
+        color: "#5fb236",
+        lock: null,
+      });
+    }),
+  );
+
+  it.effect("shows the unsent text again when Zotero refuses the delete", () =>
+    Effect.gen(function* () {
+      const online = yield* open();
+      const { service, shown } = online;
+      yield* service.patchComment(NOTE, "mine");
+      yield* service.deleteAnnotation(NOTE);
+      yield* answerWith(online, NOTE, changedOnComputer);
+      yield* service.deleteAnnotation(NOTE);
+      yield* answerWith(online, NOTE, (record) =>
+        refusedBy(sent(record), { kind: "no-write-access" }),
+      );
+
+      (yield* expected(shown(NOTE))).toMatchObject({
+        comment: "mine",
+        color: "#5fb236",
+      });
+    }),
+  );
+
+  it.effect("can undo and redo the text while the question is open", () =>
+    Effect.gen(function* () {
+      const online = yield* open();
+      const { service, shown } = online;
+      yield* service.patchComment(NOTE, "first");
+      yield* service.patchColor(NOTE, "#ff6666");
+      yield* service.patchComment(NOTE, "second");
+      yield* answerWith(online, NOTE, (record) =>
+        found(sent(record), {
+          version: 6,
+          fields: { ...shownFields(record, null)!, comment: "computer" },
+          trashed: false,
+        }),
+      );
+
+      (yield* expected(service.undo(PDF))).toEqual({
+        kind: "stepped",
+        annotationKey: NOTE,
+      });
+      (yield* expected(shown(NOTE))).toMatchObject({ comment: "first" });
+      yield* service.redo(PDF);
+      (yield* expected(shown(NOTE))).toMatchObject({ comment: "second" });
+    }),
+  );
+
+  it.effect(
+    "gives the unsent text back when the user undoes a delete that Zotero answered",
+    () =>
+      Effect.gen(function* () {
+        const online = yield* clash;
+        const { service, shown } = online;
+
+        (yield* expected(service.deleteAnnotation(NOTE))).toMatchObject({
+          kind: "conflict",
+          conflict: { write: "delete" },
+        });
+        (yield* expected(shown(NOTE))).toMatchObject({ comment: "computer" });
+        yield* service.deleteAnnotation(NOTE);
+        (yield* expected(shown(NOTE))).toBeNull();
+        yield* answerWith(online, NOTE, (record) => missing(sent(record), 7));
+        yield* service.undo(PDF);
+
+        (yield* expected(shown(NOTE))).toMatchObject({ comment: "mine" });
+      }),
+  );
+});
+
+describe("an annotation that was deleted on the computer", () => {
+  const trashed = Effect.gen(function* () {
+    const online = yield* open();
+    const { service } = online;
+    yield* service.patchComment(NOTE, "mine");
+    yield* answerWith(online, NOTE, (record) =>
+      found(sent(record), {
+        version: 6,
+        fields: shownFields(record, null)!,
+        trashed: true,
+      }),
+    );
+    (yield* expected(service.annotationState(NOTE))).toMatchObject({
+      unsent: { kind: "question", deletedInZotero: true },
+    });
+    return online;
+  });
+
+  it.effect("comes back with the change when the user keeps it", () =>
+    Effect.gen(function* () {
+      const { service, shown } = yield* trashed;
+      yield* service.retryWrite(NOTE);
+
+      (yield* expected(shown(NOTE))).toMatchObject({ comment: "mine" });
+      (yield* expected(service.annotationState(NOTE))).toMatchObject({
+        unsent: { kind: "waiting" },
+      });
+    }),
+  );
+
+  it.effect("goes when the user drops the change", () =>
+    Effect.gen(function* () {
+      const { service, shown } = yield* trashed;
+      const changed = yield* nextChangeOf(service);
+      yield* service.discardConflict(NOTE);
+      yield* changed;
+
+      (yield* expected(shown(NOTE))).toBeNull();
+    }),
+  );
+});
+
+it.effect("an automatic tag stays automatic when it comes back", () =>
+  Effect.gen(function* () {
+    const { service, shown, sync } = yield* open();
+    yield* sync(
+      6,
+      `insert into tags (tagID, name) values (900, 'auto');
+       insert into itemTags (itemID, tagID, type) values (52, 900, 1);`,
+    );
+    const automatic = { tagDetails: [{ name: "auto", type: 1 }] };
+    (yield* expected(shown(NOTE))).toMatchObject(automatic);
+    yield* service.editTags(NOTE);
+    yield* service.editTags(NOTE, []);
+    yield* service.submitTags(NOTE);
+    (yield* expected(shown(NOTE))).toMatchObject({ tags: [] });
+
+    yield* service.undo(PDF);
+    (yield* expected(shown(NOTE))).toMatchObject(automatic);
+
+    yield* service.editTags(NOTE);
+    const removed = yield* nextChangeOf(service);
+    yield* service.editTags(NOTE, []);
+    yield* removed;
+    const back = yield* nextChangeOf(service);
+    yield* service.discardTagDraft(NOTE);
+    yield* back;
+    (yield* expected(shown(NOTE))).toMatchObject(automatic);
+  }),
+);
+
+describe("a text that Zotero cannot store", () => {
+  it.effect("is cut before it is stored, and the user is told", () =>
+    Effect.gen(function* () {
+      const online = yield* open();
+      const quote = `${"a".repeat(7499)}\u{1f600}end`;
+
+      const made = yield* online.service.createAnnotation(PDF, {
+        ...DRAFT,
+        text: quote,
+        pageLabel: "é".repeat(30),
+      });
+
+      const key = made.kind === "created" ? made.annotationKey : "";
+      (yield* expected(online.shown(key))).toMatchObject({
+        text: `${"a".repeat(7499)}\u{1f600}`,
+        pageLabel: "é".repeat(25),
+      });
+      expect(online.notices.notices).toHaveLength(1);
+    }),
+  );
+
+  it.effect("loses the characters that Zotero removes", () =>
+    Effect.gen(function* () {
+      const online = yield* open();
+      const { service, shown } = online;
+      yield* service.editTextField("comment", NOTE, "a\u0002b\tc\nd\u007f");
+      yield* service.submitTextField("comment", NOTE);
+      yield* service.editTags(NOTE, [" to\u0000do "]);
+      yield* service.submitTags(NOTE);
+
+      (yield* expected(shown(NOTE))).toMatchObject({
+        comment: "ab\tc\nd",
+        tags: ["todo"],
+      });
+      expect(online.notices.notices).toEqual([]);
+    }),
+  );
+});
+
+describe("a delete that the user may not do", () => {
+  it.effect("is refused for the annotation of another member", () =>
+    Effect.gen(function* () {
+      const { service, disk } = yield* open({
+        group: { createdBy: { [HIGHLIGHT]: 7 }, userID: USER_ID },
+      });
+      const refused = yield* service.deleteAnnotation(
+        `${HIGHLIGHT}g${GROUP_ID}`,
+      );
+
+      expect(refused).toEqual({
+        kind: "failed",
+        failure: { kind: "locked", reason: "another-user-online" },
+      });
+      expect(disk.records()).toEqual([]);
+    }),
+  );
+
+  it.effect("is refused in a library that the user may only read", () =>
+    Effect.gen(function* () {
+      const { service, disk } = yield* open({
+        capability: { kind: "read-only", reason: "library-read-only" },
+      });
+
+      (yield* expected(service.deleteAnnotation(HIGHLIGHT))).toMatchObject({
+        kind: "failed",
+        failure: { kind: "library-read-only" },
+      });
+      expect(disk.records()).toEqual([]);
+    }),
+  );
+});
+
+describe("the edit access", () => {
+  const PROBING = { kind: "read-only", reason: "probing" } as const;
+
+  it.effect("stays while it is not known and a change waits", () =>
+    Effect.gen(function* () {
+      const disk = deviceDisk();
+      const first = yield* open({ disk });
+      yield* first.service.patchComment(NOTE, "mine");
+      yield* first.close;
+
+      const { service } = yield* open({ disk, capability: PROBING });
+      (yield* expected(service.capabilityFor(PDF))).toEqual({
+        kind: "writable",
+      });
+      const other = yield* open({ capability: PROBING });
+      (yield* expected(other.service.capabilityFor(PDF))).toEqual(PROBING);
+    }),
+  );
+
+  it.effect("ends while the user types, and the text is stored", () =>
+    Effect.gen(function* () {
+      const { service, access, disk } = yield* open();
+      yield* service.editTextField("comment", NOTE, "typed");
+      access.capability = { kind: "authorization-required" };
+
+      (yield* expected(service.submitTextField("comment", NOTE))).toEqual({
+        kind: "idle",
+      });
+      expect(disk.records()).toMatchObject([{ key: NOTE }]);
+      (yield* expected(service.patchColor(NOTE, "#ff6666"))).toMatchObject({
+        kind: "failed",
+      });
+    }),
+  );
+});
+
+it.effect(
+  "counts the records of another account, and does not show or remove them",
+  () =>
+    Effect.gen(function* () {
+      const disk = deviceDisk();
+      const first = yield* open({ disk });
+      yield* first.service.patchComment(NOTE, "mine");
+      yield* first.service.patchColor(HIGHLIGHT, "#ff6666");
+      yield* answerWith(first, HIGHLIGHT, (record) =>
+        refusedBy(sent(record), { kind: "no-write-access" }),
+      );
+      (yield* expected(first.service.annotationState(HIGHLIGHT))).toMatchObject(
+        {
+          unsent: { kind: "refused", onlyCopy: false },
+        },
+      );
+      yield* first.close;
+      const [, record] = disk.records();
+      const other = { ...record!, userID: 7, key: "ABCDEFGH" };
+      const online = yield* open({
+        disk: deviceDisk([...disk.records(), other]),
+      });
+
+      (yield* expected(online.shown("ABCDEFGH"))).toBeNull();
+      (yield* expected(online.unsent.summary(USER_ID))).toEqual({
+        waiting: 1,
+        refused: 1,
+        questions: 0,
+        otherAccounts: 1,
+      });
+
+      yield* online.unsent.removeAll(USER_ID);
+      expect(online.disk.records()).toEqual([other]);
+      (yield* expected(online.shown(NOTE))).toMatchObject({
+        comment: "some text comment",
+      });
+    }),
+);
+
+it.effect("reads again when a sync ends during the first read", () =>
+  Effect.gen(function* () {
+    const { service, reading, sync } = yield* onlineRepository();
+    yield* service.hold([PDF, "EPUBBKS2"]);
+    yield* service.read("EPUBBKS2");
+    const entered = yield* Deferred.make<void>();
+    const gate = yield* Deferred.make<void>();
+    reading.rowsRead = Effect.andThen(
+      Deferred.succeed(entered, undefined),
+      Deferred.await(gate),
+    );
+    const list = yield* Effect.forkChild(service.read(PDF), {
+      startImmediately: true,
+    });
+    yield* Deferred.await(entered);
+    reading.rowsRead = Effect.void;
+
+    yield* sync(6, setComment("computer"));
+    yield* Deferred.succeed(gate, undefined);
+
+    const read = yield* Fiber.join(list);
+    const note = read?.annotations.find(({ key }) => key === NOTE);
+    expect(note?.comment).toBe("computer");
+  }),
+);
+
+it.effect("stores what the user types within half a second", () =>
+  Effect.gen(function* () {
+    const { service, unsent, disk } = yield* open();
+    const stored = yield* Queue.unbounded<void>();
+    yield* Stream.runForEach(unsent.changes, () =>
+      Queue.offer(stored, undefined),
+    ).pipe(Effect.forkScoped({ startImmediately: true }));
+
+    yield* service.editTextField("comment", NOTE, "ty");
+    yield* service.editTextField("comment", NOTE, "typed");
+    yield* TestClock.adjust("500 millis");
+    yield* Queue.take(stored);
+
+    expect(disk.records()).toMatchObject([
+      { wish: { changes: { comment: { to: "typed" } } } },
+    ]);
+  }),
+);

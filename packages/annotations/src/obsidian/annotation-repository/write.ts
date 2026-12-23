@@ -28,6 +28,7 @@ export type WriteFailure =
   | { kind: "db-source" }
   | { kind: "unknown-annotation" }
   | { kind: "position-too-large" }
+  | { kind: "not-stored" }
   | { kind: "locked"; reason: LockReason };
 
 export const TEXT_FIELDS = ["comment", "text"] as const;
@@ -378,6 +379,8 @@ export function writeFailureReason(
       return m.annot_view_write_reason_unknown_annotation();
     case "position-too-large":
       return m.annot_view_write_reason_position_too_large();
+    case "not-stored":
+      return m.annot_view_write_reason_not_stored();
     case "not-found":
       return m.annot_view_write_reason_deleted();
     case "conflict":

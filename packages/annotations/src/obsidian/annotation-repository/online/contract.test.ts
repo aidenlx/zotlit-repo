@@ -1,0 +1,362 @@
+import type { AnnotationRepository } from "#obsidian/annotation-repository/service.ts";
+import { describe, it } from "@effect/vitest";
+import { Effect } from "effect";
+import { expect } from "vitest";
+
+import { ROUGIER_ANNOTATIONS } from "@zotlit/plugin-services/obsidian/zotero-local-api/__fixtures__.ts";
+
+import {
+  DRAFT,
+  GROUP_ATTACHMENT,
+  GROUP_ID,
+  REMEMBERED_KEY,
+  scopedStack,
+  setup,
+  switchServiceToLocalApi,
+  writable,
+  zoteroLibrary,
+} from "#__fixtures__/annotation-repository.ts";
+import {
+  expected,
+  onlineRepository,
+  USER_ID,
+} from "#__fixtures__/online-annotations.ts";
+
+const PDF = "RGRPDF24";
+const HIGHLIGHT = "PUPR5FG5";
+const UNDERLINE = "K3JRFLFQ";
+const TEXT = "HRK7BG32";
+const NOTE = "C94NJNYG";
+
+type Service = AnnotationRepository["Service"];
+
+const desktop = Effect.gen(function* () {
+  const stack = yield* scopedStack;
+  const { service } = yield* Effect.promise(() =>
+    writable(stack, zoteroLibrary().answers),
+  );
+  yield* service.openHistory(PDF);
+  return service;
+});
+
+const online = Effect.gen(function* () {
+  const { service } = yield* onlineRepository();
+  yield* service.hold([PDF]);
+  yield* service.read(PDF);
+  yield* service.openHistory(PDF);
+  return service;
+});
+
+const shownAt = Effect.fnUntraced(function* (service: Service, key: string) {
+  const held = yield* service.peek(PDF);
+  const record = held?.value.annotations.find((entry) => entry.key === key);
+  if (!record) return null;
+  const { color, comment, text, tags, pageLabel, sortIndex, position } = record;
+  return { color, comment, text, tags, pageLabel, sortIndex, position };
+});
+
+const keysOf = (service: Service) =>
+  Effect.map(service.peek(PDF), (held) =>
+    held!.value.annotations.map(({ key }) => key),
+  );
+
+const MOVED = {
+  position: { pageIndex: 0, rects: [[10.000_4, 20, 30, 40]] },
+  sortIndex: "00000|000001|00010",
+  text: "Identify",
+} as const;
+const MOVED_AS_STORED = {
+  position: { kind: "pdf-rects", pageIndex: 0, rects: [[10, 20, 30, 40]] },
+  sortIndex: MOVED.sortIndex,
+  text: "Identify",
+};
+
+describe.each([
+  ["desktop", desktop],
+  ["online library", online],
+] as const)("the annotation repository of the %s", (_name, open) => {
+  it.effect("creates an annotation, and undoes and redoes the create", () =>
+    Effect.gen(function* () {
+      const service = yield* open;
+      const before = yield* keysOf(service);
+
+      const made = yield* service.createAnnotation(PDF, {
+        ...DRAFT,
+        comment: "mine",
+        tags: [{ name: "method", type: 0 }],
+      });
+
+      expect(made.kind).toBe("created");
+      const key = made.kind === "created" ? made.annotationKey : "";
+      const created = {
+        color: "#ffd400",
+        comment: "mine",
+        text: "Identify Your Message",
+        tags: ["method"],
+        pageLabel: "1",
+        sortIndex: "00000|002041|00170",
+        position: {
+          kind: "pdf-rects",
+          pageIndex: 0,
+          rects: [[265.833, 611.202, 374.503, 620.019]],
+        },
+      };
+      (yield* expected(shownAt(service, key))).toEqual(created);
+
+      (yield* expected(service.undo(PDF))).toMatchObject({ kind: "removed" });
+      (yield* expected(keysOf(service))).toEqual(before);
+
+      const redone = yield* service.redo(PDF);
+      expect(redone).toMatchObject({ kind: "stepped" });
+      const again = "annotationKey" in redone ? redone.annotationKey : "";
+      (yield* expected(shownAt(service, again))).toEqual(created);
+    }),
+  );
+
+  it.effect("changes a color, and undoes and redoes the change", () =>
+    Effect.gen(function* () {
+      const service = yield* open;
+      const color = Effect.map(
+        shownAt(service, HIGHLIGHT),
+        (shown) => shown!.color,
+      );
+
+      (yield* expected(service.patchColor(HIGHLIGHT, "#FF6666"))).toEqual({
+        kind: "idle",
+      });
+      (yield* expected(color)).toBe("#ff6666");
+      yield* service.undo(PDF);
+      (yield* expected(color)).toBe("#2ea8e5");
+      yield* service.redo(PDF);
+      (yield* expected(color)).toBe("#ff6666");
+    }),
+  );
+
+  it.effect("changes the color of a group as one step", () =>
+    Effect.gen(function* () {
+      const service = yield* open;
+      const group = [HIGHLIGHT, UNDERLINE];
+      const colors = Effect.forEach(
+        group,
+        (key) => Effect.map(shownAt(service, key), (shown) => shown!.color),
+        { concurrency: 1 },
+      );
+
+      yield* service.patchColors(group, "#5fb236");
+      (yield* expected(colors)).toEqual(["#5fb236", "#5fb236"]);
+      yield* service.undo(PDF);
+      (yield* expected(colors)).toEqual(["#2ea8e5", "#ff6666"]);
+      (yield* expected(service.canUndo(PDF))).toBe(false);
+    }),
+  );
+
+  it.effect("moves an annotation with its quote", () =>
+    Effect.gen(function* () {
+      const service = yield* open;
+      const before = yield* shownAt(service, HIGHLIGHT);
+
+      yield* service.patchGeometry(HIGHLIGHT, MOVED, "pointer");
+      (yield* expected(shownAt(service, HIGHLIGHT))).toEqual({
+        ...before,
+        ...MOVED_AS_STORED,
+      });
+      yield* service.undo(PDF);
+      (yield* expected(shownAt(service, HIGHLIGHT))).toEqual(before);
+    }),
+  );
+
+  it.effect("joins the moves of a held key in one step", () =>
+    Effect.gen(function* () {
+      const service = yield* open;
+      const before = yield* shownAt(service, HIGHLIGHT);
+      const further = { ...MOVED, sortIndex: "00000|000002|00010" };
+
+      yield* service.patchGeometry(HIGHLIGHT, MOVED, "keyboard");
+      yield* service.patchGeometry(HIGHLIGHT, further, "keyboard");
+      yield* service.undo(PDF);
+
+      (yield* expected(shownAt(service, HIGHLIGHT))).toEqual(before);
+    }),
+  );
+
+  it.effect.each(["comment", "text"] as const)(
+    "saves the %s of an editor as one step, with nothing to undo while it is open",
+    (field) =>
+      Effect.gen(function* () {
+        const service = yield* open;
+        const before = yield* shownAt(service, HIGHLIGHT);
+
+        yield* service.editTextField(field, HIGHLIGHT);
+        yield* service.editTextField(field, HIGHLIGHT, "fir");
+        const draft = yield* service.editTextField(field, HIGHLIGHT, "first");
+        expect(draft).toMatchObject({
+          baseline: before![field] ?? "",
+          text: "first",
+          state: { kind: "editing" },
+        });
+        (yield* expected(service.canUndo(PDF))).toBe(false);
+
+        (yield* expected(service.submitTextField(field, HIGHLIGHT))).toEqual({
+          kind: "idle",
+        });
+        (yield* expected(service.textDraftFor(field, HIGHLIGHT))).toBeNull();
+        (yield* expected(shownAt(service, HIGHLIGHT))).toEqual({
+          ...before,
+          [field]: "first",
+        });
+        yield* service.undo(PDF);
+        (yield* expected(shownAt(service, HIGHLIGHT))).toEqual(before);
+      }),
+  );
+
+  it.effect("empties a comment", () =>
+    Effect.gen(function* () {
+      const service = yield* open;
+
+      yield* service.patchComment(NOTE, "");
+
+      (yield* expected(shownAt(service, NOTE))).toMatchObject({
+        comment: null,
+      });
+    }),
+  );
+
+  it.effect("saves the tags of an editor as one step", () =>
+    Effect.gen(function* () {
+      const service = yield* open;
+      const tags = Effect.map(
+        shownAt(service, HIGHLIGHT),
+        (shown) => shown!.tags,
+      );
+      yield* service.editTags(HIGHLIGHT);
+      yield* service.editTags(HIGHLIGHT, ["a", "b"]);
+      yield* service.submitTags(HIGHLIGHT);
+      (yield* expected(tags)).toEqual(["a", "b"]);
+
+      yield* service.editTags(HIGHLIGHT);
+      yield* service.editTags(HIGHLIGHT, ["b", "c"]);
+      yield* service.submitTags(HIGHLIGHT);
+      (yield* expected(tags)).toEqual(["b", "c"]);
+
+      yield* service.undo(PDF);
+      (yield* expected(Effect.map(tags, (names) => names.toSorted()))).toEqual([
+        "a",
+        "b",
+      ]);
+    }),
+  );
+
+  it.effect("deletes an annotation, and undoes the delete with all of it", () =>
+    Effect.gen(function* () {
+      const service = yield* open;
+      yield* service.patchComment(TEXT, "kept");
+      const before = yield* shownAt(service, TEXT);
+
+      (yield* expected(service.deleteAnnotation(TEXT))).toEqual({
+        kind: "idle",
+      });
+      (yield* expected(keysOf(service))).not.toContain(TEXT);
+      const undone = yield* service.undo(PDF);
+
+      const key = "annotationKey" in undone ? undone.annotationKey : "";
+      (yield* expected(shownAt(service, key))).toEqual(before);
+    }),
+  );
+
+  it.effect("deletes a group as one step", () =>
+    Effect.gen(function* () {
+      const service = yield* open;
+      const before = yield* keysOf(service);
+
+      yield* service.deleteAnnotations([HIGHLIGHT, TEXT]);
+      (yield* expected(keysOf(service))).toHaveLength(before.length - 2);
+      yield* service.undo(PDF);
+
+      (yield* expected(keysOf(service))).toHaveLength(before.length);
+      (yield* expected(service.canUndo(PDF))).toBe(false);
+    }),
+  );
+
+  it.effect("refuses what Zotero cannot store or does not have", () =>
+    Effect.gen(function* () {
+      const service = yield* open;
+      const long = {
+        pageIndex: 0,
+        width: 1,
+        paths: [Array.from({ length: 20_000 }, () => 100.123)],
+      };
+
+      (yield* expected(service.patchColor("ABCDEFGH", "#ff6666"))).toEqual({
+        kind: "failed",
+        failure: { kind: "unknown-annotation" },
+      });
+      (yield* expected(
+        service.createAnnotation(PDF, {
+          ...DRAFT,
+          type: "ink",
+          position: long,
+        }),
+      )).toEqual({ kind: "failed", failure: { kind: "position-too-large" } });
+      (yield* expected(service.canUndo(PDF))).toBe(false);
+    }),
+  );
+});
+
+const GROUP = {
+  createdBy: { [HIGHLIGHT]: 7, [TEXT]: USER_ID },
+  userID: USER_ID,
+};
+const inGroupLibrary = () =>
+  zoteroLibrary(
+    ROUGIER_ANNOTATIONS.map((annotation) => ({
+      ...annotation,
+      groupID: GROUP_ID,
+    })),
+  );
+const inGroup = (key: string) => `${key}g${GROUP_ID}`;
+
+describe.each([
+  [
+    "desktop",
+    Effect.gen(function* () {
+      const stack = yield* scopedStack;
+      const { service } = yield* Effect.promise(() =>
+        setup(stack, inGroupLibrary().answers, {
+          key: REMEMBERED_KEY,
+          group: GROUP,
+        }),
+      );
+      yield* service.hold([GROUP_ATTACHMENT]);
+      yield* switchServiceToLocalApi(service, GROUP_ATTACHMENT);
+      yield* service.read(GROUP_ATTACHMENT);
+      return service;
+    }),
+    "another-user",
+  ],
+  [
+    "online library",
+    Effect.gen(function* () {
+      const { service } = yield* onlineRepository({ group: GROUP });
+      yield* service.hold([GROUP_ATTACHMENT]);
+      yield* service.read(GROUP_ATTACHMENT);
+      return service;
+    }),
+    "another-user-online",
+  ],
+] as const)("a group library of the %s", (_name, open, reason) => {
+  it.effect("refuses a change of the annotation of another member", () =>
+    Effect.gen(function* () {
+      const service = yield* open;
+      const key = inGroup(HIGHLIGHT);
+      const locked = { kind: "failed", failure: { kind: "locked", reason } };
+
+      (yield* expected(service.patchColor(key, "#ff6666"))).toEqual(locked);
+      (yield* expected(service.patchComment(key, "mine"))).toEqual(locked);
+      (yield* expected(service.patchGeometry(key, MOVED, "pointer"))).toEqual(
+        locked,
+      );
+      (yield* expected(service.editTextField("comment", key))).toBeNull();
+      (yield* expected(service.editTags(key))).toBeNull();
+    }),
+  );
+});
