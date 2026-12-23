@@ -9,7 +9,6 @@ import type {
 
 export type EditingCapability =
   | { kind: "writable" }
-  /** `online`: the researcher gives the access on a web page. */
   | { kind: "authorization-required"; online?: true }
   | { kind: "authorizing"; awaiting: "zotero" | "obsidian" }
   | { kind: "cooldown"; retryAfter: DateTime.Utc }
@@ -29,7 +28,6 @@ export type EditingCapability =
 
 export type WriteBackend = "zotero-local-api" | null;
 
-/** @param groupID `null` for the personal library. */
 export function onlineCapabilityOf(
   access: OnlineAccess | null,
   groupID: number | null,

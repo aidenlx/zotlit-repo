@@ -46,7 +46,6 @@ export class CapabilityNotices extends Context.Service<
   CapabilityNotices,
   {
     readonly allowEditing: Effect.Effect<void>;
-    /** Opens the page where the researcher gives ZotLit edit access to the online library. */
     readonly askOnlineAccess: Effect.Effect<void, Error>;
     readonly showEditingCapability: Effect.Effect<void>;
     reportBlockedGesture(attachmentKey: string): Effect.Effect<void>;
@@ -57,7 +56,6 @@ export interface CapabilityNoticePorts {
   readonly openEditingSettings: () => void;
   readonly cardShown: (annotationKey: string) => boolean;
   readonly revealAnnotation: ((annotationKey: string) => void) | null;
-  /** `null` when ZotLit edits through Zotero on this computer, or not at all. */
   readonly online: {
     readonly access: LibrarySource["Service"]["access"];
     readonly view: Effect.Effect<Pick<LibrarySourceView, "status">>;

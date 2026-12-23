@@ -13,7 +13,6 @@ import {
 import type { DeviceStorage } from "@zotlit/obsidian-kit/obsidian-device-storage.ts";
 import type { GroupRoles, KeyDescription } from "@zotlit/zotero-api";
 
-/** This device starts with it, so that a researcher can edit with no network. */
 export const ONLINE_ACCESS_KEY = "zotlit-online-library-access";
 
 /**
@@ -68,7 +67,6 @@ export function onlineAccessOf(
   };
 }
 
-/** How much of what the researcher may edit in Zotero ZotLit may edit too. */
 export function editingGiven({
   library,
   groups,
@@ -98,7 +96,6 @@ export interface OnlineAccessShape {
   /** `null` while it is not known. */
   readonly current: Effect.Effect<OnlineAccess | null>;
   readonly changes: Stream.Stream<OnlineAccess | null>;
-  /** Asks Zotero again, for example after it refused a change with a 403. */
   readonly check: Effect.Effect<void>;
   /**
    * Asks Zotero after a sync that has another key or another group. Without it,
@@ -106,8 +103,9 @@ export interface OnlineAccessShape {
    */
   readonly follow: Effect.Effect<void>;
   /**
-   * Opens the page where the researcher gives edit access. At each return until
-   * more is given, reads the access and calls `answered` with each new answer.
+   * Opens the page where the researcher gives edit access. Reads the access at
+   * each return, and calls `answered` with each new answer. It stops when
+   * nothing is left to ask for, or when some access is given that differs.
    */
   ask(
     answered: (access: OnlineAccess) => Effect.Effect<void>,

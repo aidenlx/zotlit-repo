@@ -61,7 +61,6 @@ export function creationToolbar({
   capability,
   now,
 }: CreationToolbarProps): readonly CreationToolbarControl[] {
-  // The first annotation asks for edit access, so the tools stay ready.
   const blocked = asksOnline(capability)
     ? null
     : editingBlockedReason(capability, IDLE, now);

@@ -141,8 +141,8 @@ export class CapabilityNoticeLedger {
       this.#episodes.set(attachmentKey, spoken);
     }
     const reason = capabilityReason(capability);
-    // On a phone, the next annotation is the only place in the PDF to ask again.
-    if (spoken.has(reason) && !asksOnline(capability)) return null;
+    const saidOnce = !asksOnline(capability);
+    if (saidOnce && spoken.has(reason)) return null;
     spoken.add(reason);
 
     const { label, detail } = editingCapabilityCopy(capability, this.#now());

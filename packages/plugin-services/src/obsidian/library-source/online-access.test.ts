@@ -21,7 +21,6 @@ const accessOf = (access: LibraryAccess): OnlineAccess => ({
   groups: {},
 });
 
-/** Zotero refuses each key that `answers` does not name. */
 const zoteroOf = (answers: Record<string, OnlineAccess>) => {
   const asked: string[] = [];
   return {

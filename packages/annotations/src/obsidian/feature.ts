@@ -60,12 +60,10 @@ import {
 
 type Source = Pick<LibrarySource["Service"], "active">;
 
-/**
- * The one switch for edits in the online library. `"zotero-web-api"` in place
- * of `null` shows the question for edit access and its settings row.
- */
+const ONLINE_WRITE_BACKEND = null satisfies "zotero-web-api" | null;
+
 const writeBackendOf = ({ active }: Source) =>
-  active === "file" ? "zotero-local-api" : null;
+  active === "file" ? "zotero-local-api" : ONLINE_WRITE_BACKEND;
 
 const isOnline = (backend: WriteBackend | "zotero-web-api") =>
   backend === "zotero-web-api";

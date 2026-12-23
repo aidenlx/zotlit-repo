@@ -11,8 +11,7 @@ import { accountStepOf } from "@zotlit/plugin-services/obsidian/library-source/s
 interface Libraries {
   readonly personal: boolean;
   readonly notes: boolean;
-  /** How many group libraries. */
-  readonly groups: number;
+  readonly groupCount: number;
 }
 
 const groupsWith = ({ groups }: OnlineAccess, access: LibraryAccess): number =>
@@ -24,7 +23,7 @@ const librariesWith = (
 ): Libraries => ({
   personal: access.library?.access === wanted,
   notes: false,
-  groups: groupsWith(access, wanted),
+  groupCount: groupsWith(access, wanted),
 });
 
 export const withoutPermission = (access: OnlineAccess): Libraries =>
@@ -37,7 +36,6 @@ export type OnlineEditing =
   | {
       readonly kind: "known";
       readonly ownKey: boolean;
-      /** The entry stays when there is nothing left to ask for. */
       readonly entry: "allow-editing" | "change-access";
       readonly read: Libraries;
       readonly edit: Libraries;
@@ -62,7 +60,7 @@ export function onlineEditingOf(facts: {
     read: {
       personal: access.library !== null,
       notes: access.library?.notes === true,
-      groups: Object.keys(access.groups).length,
+      groupCount: Object.keys(access.groups).length,
     },
     edit: librariesWith(access, "edit"),
     withoutPermission: withoutPermission(access),
@@ -70,12 +68,16 @@ export function onlineEditingOf(facts: {
   };
 }
 
-export function librariesText({ personal, notes, groups }: Libraries): string {
+export function librariesText({
+  personal,
+  notes,
+  groupCount,
+}: Libraries): string {
   return new Intl.ListFormat(runtime.getLocale()).format([
     ...(personal ? [m.settings_online_editing_library()] : []),
     ...(notes ? [m.settings_online_editing_notes()] : []),
-    ...(groups > 0
-      ? [m.settings_online_editing_groups({ count: groups })]
+    ...(groupCount > 0
+      ? [m.settings_online_editing_groups({ count: groupCount })]
       : []),
   ]);
 }
