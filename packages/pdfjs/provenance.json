@@ -1,8 +1,8 @@
 {
   "fork": "https://github.com/aidenlx/pdf.js-zotlit",
   "branch": "zotlit/text-record-facts",
-  "tag": "v6.5.438-zotlit.6",
-  "commit": "288892953d20c526b72a05dd6785dbc199bc0311",
+  "tag": "v6.5.438-zotlit.7",
+  "commit": "40639d57949b67640491da82e8214fbf9ee0d00f",
   "upstreamTag": "v6.5.438",
   "patches": [
     {
@@ -40,6 +40,10 @@
     {
       "sha": "288892953d20c526b72a05dd6785dbc199bc0311",
       "subject": "Add the text rise to per-glyph chars"
+    },
+    {
+      "sha": "40639d57949b67640491da82e8214fbf9ee0d00f",
+      "subject": "Remove the fill color from per-glyph chars"
     }
   ],
   "modifiedFiles": [
@@ -63,5 +67,5 @@
     "web/pdf_viewer.js"
   ],
   "buildCommand": "npx gulp zotlit-dist",
-  "vendoredAt": "2026-12-23T13:40:11Z"
+  "vendoredAt": "2026-12-23T15:02:11Z"
 }
