@@ -1,6 +1,6 @@
 # @zotlit/e2e
 
-The Android journey runs on an emulator of the Mac ([Android journey](src/mobile/AGENTS.md)). The [Fixture guide](../../docs/fixture.md) owns the vault cases and data.
+The Android journey runs on an emulator of the Mac ([Android journey](src/mobile/AGENTS.md)). To test the ZotLit Reader with real iOS touches, use the [iOS Reader journeys](src/ios-reader/AGENTS.md). The [Fixture guide](../../docs/fixture.md) owns the vault cases and data.
 
 ## Edit a journey
 

@@ -13,20 +13,20 @@ import { Source } from "./source.ts";
 
 const optional = Schema.optionalKey;
 
-const library = {
+export const library = {
   libraryType: Schema.Literals(["users", "groups"]),
   libraryID: Schema.Int,
 };
 
 // The request loop reads both delay headers through decodeRetryResponse.
-const versioned = { "last-modified-version": Schema.Int };
+export const versioned = { "last-modified-version": Schema.Int };
 const counted = { ...versioned, "total-results": optional(Schema.Int) };
 
 const fileAddress = Schema.String.pipe(
   HttpApiSchema.asText({ contentType: "application/json" }),
 );
 
-const refusals = [
+export const refusals = [
   refusal("Forbidden", 403),
   refusal("NotFound", 404),
   refusal("RateLimited", 429),
@@ -61,7 +61,7 @@ export const SettingList = Schema.Record(
   ),
 );
 
-const common = [
+export const common = [
   "zotero-dataserver@318c442:controllers/ApiController.php:86",
   "zotero-dataserver@318c442:controllers/ApiController.php:290",
   "zotero-dataserver@318c442:controllers/ApiController.php:757",

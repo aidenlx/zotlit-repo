@@ -1,4 +1,4 @@
-import { Exit } from "effect";
+import { Effect, Exit } from "effect";
 import { describe, expect, it } from "vitest";
 
 import {
@@ -8,6 +8,7 @@ import {
 import type { ScenarioDatabase } from "@zotlit/db-testing/scenario";
 import { connectClient } from "@zotlit/db/client/node";
 import type { NodeDatabaseClient } from "@zotlit/db/client/node";
+import { ItemQueryDatabase } from "@zotlit/db/item-query";
 
 import type { RunOptions } from "./__fixtures__/test-helpers.ts";
 import { runEffect } from "./__fixtures__/test-helpers.ts";
@@ -19,16 +20,26 @@ type Scenario = ScenarioDatabase<NodeDatabaseClient>;
 async function ask(
   scenario: Scenario,
   filter: string,
-  { dataset = ITEMS, tuning }: RunOptions & { dataset?: QueryDataset } = {},
+  {
+    dataset = ITEMS,
+    tuning,
+    revision,
+  }: RunOptions & { dataset?: QueryDataset; revision?: object } = {},
 ) {
+  const answer = collectQuery(dataset, {
+    libraries: [SCENARIO_LIBRARIES.personal],
+    fields: [],
+    sort: [],
+    filter,
+    limit: null,
+  });
   const { exit, events } = await runEffect(
-    collectQuery(dataset, {
-      libraries: [SCENARIO_LIBRARIES.personal],
-      fields: [],
-      sort: [],
-      filter,
-      limit: null,
-    }),
+    revision
+      ? Effect.provideService(answer, ItemQueryDatabase, {
+          client: scenario.db,
+          libraryRevision: () => revision,
+        })
+      : answer,
     { client: scenario.db, tuning },
   );
   if (!Exit.isSuccess(exit)) throw new Error(String(exit.cause));
@@ -158,6 +169,21 @@ describe("a condition on a creator name", () => {
     expect(readers).toContain("creator-sweep-window");
     expect(readers).not.toContain("scan-page");
   });
+
+  it.each([
+    ['creators.contains("Ada Lovelace")', 'creators.contains("Zoë Ünal")'],
+    ['creators.contains("zoe unal")', 'creators.icontains("zoe unal")'],
+  ])(
+    "finds the papers of the second name after a search for %s in one library revision: %s",
+    async (first, second) => {
+      using scenario = openScenarioDatabase(connectClient);
+      const revision = {};
+      await ask(scenario, first, { revision });
+      const { keys, readers } = await ask(scenario, second, { revision });
+      expect(keys).toEqual(["UNI2CDE2"]);
+      expect(readers).toContain("creator-sweep-window");
+    },
+  );
 
   it.each([
     'creators.contains("Ada Lovelace") && title.contains("Exact")',

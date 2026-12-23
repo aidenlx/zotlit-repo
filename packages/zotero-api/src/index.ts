@@ -4,6 +4,7 @@ import { BetterBibtex } from "./better-bibtex.ts";
 import { LocalRead } from "./local-read.ts";
 import { LocalWrite } from "./local-write.ts";
 import { WebApi } from "./web-api.ts";
+import { WebWrite } from "./web-write.ts";
 
 export { BETTER_CSL_JSON, BetterBibtex } from "./better-bibtex.ts";
 export { WEB_API_ORIGIN, localOrigin, makeClient } from "./client.ts";
@@ -49,9 +50,12 @@ export {
 } from "./stream.ts";
 export type { StreamCloseReason, StreamConnection } from "./stream.ts";
 export { DeletionList, SettingList, WebApi } from "./web-api.ts";
+export { AnnotationChange, AnnotationCreate, WebWrite } from "./web-write.ts";
 
-export const ZoteroWebApi =
-  /* @__PURE__ */ HttpApi.make("ZoteroWebApi").add(WebApi);
+export const ZoteroWebApi = /* @__PURE__ */ HttpApi.make("ZoteroWebApi").add(
+  WebApi,
+  WebWrite,
+);
 
 export const ZoteroLocalApi = /* @__PURE__ */ HttpApi.make(
   "ZoteroLocalApi",

@@ -1,11 +1,15 @@
 import { createServer } from "node:http";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import type { AddressInfo } from "node:net";
-import { text } from "node:stream/consumers";
+import { arrayBuffer, text } from "node:stream/consumers";
 
 import { API_CONTROL_PATH, FixtureApiControls } from "./api-controls.ts";
 import type { FakeZoteroApi } from "./fake-zotero-api.ts";
-import { CORS_HEADERS, presentedApiKey } from "./fake-zotero-api.ts";
+import {
+  CORS_HEADERS,
+  LostAnswer,
+  presentedApiKey,
+} from "./fake-zotero-api.ts";
 import {
   changeLibrary,
   libraryState,
@@ -168,7 +172,13 @@ export async function startFakeZoteroServer(
         measured = incoming.method !== "OPTIONS";
         if (measured) requests++;
         response = await account.handle(
-          new Request(url, { method: incoming.method ?? "GET", headers }),
+          new Request(url, {
+            method: incoming.method ?? "GET",
+            headers,
+            ...(incoming.method === "POST" && {
+              body: await arrayBuffer(incoming),
+            }),
+          }),
           apiControls,
         );
       }
@@ -180,6 +190,10 @@ export async function startFakeZoteroServer(
   }
   const server = createServer((incoming, outgoing) => {
     answer(incoming, outgoing).catch((error: unknown) => {
+      if (error instanceof LostAnswer) {
+        outgoing.destroy();
+        return;
+      }
       outgoing.writeHead(500, { "Content-Type": "text/plain" });
       outgoing.end(Error.isError(error) ? error.message : String(error));
     });

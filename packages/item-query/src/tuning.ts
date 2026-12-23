@@ -8,6 +8,7 @@ import { VALUE_LIMITS } from "./value-limits.ts";
 export interface Tuning {
   readonly valueLimits: ValueLimits;
   readonly capRatio: number;
+  readonly candidateFirstLook: number;
   readonly textSweepSparseRatio: number;
   readonly relationPageBudget: number;
   readonly scanPageSize: number;
@@ -24,6 +25,7 @@ export interface Tuning {
 export const PRODUCTION_TUNING: Tuning = {
   valueLimits: VALUE_LIMITS,
   capRatio: 0.25,
+  candidateFirstLook: 500,
   textSweepSparseRatio: 8,
   relationPageBudget: 8,
   scanPageSize: SCAN_PAGE_SIZE,

@@ -1,0 +1,44 @@
+name: ReaderHarness
+options:
+  bundleIdPrefix: com.zotlit.readerharness
+  deploymentTarget: { iOS: "18.0" }
+targets:
+  ReaderHarness:
+    type: application
+    platform: iOS
+    sources:
+      - { path: App, excludes: [public] }
+      - { path: App/public, type: folder }
+    dependencies:
+      - { framework: Frameworks/Capacitor.xcframework, embed: true }
+      - { framework: Frameworks/Cordova.xcframework, embed: true }
+    info:
+      path: Info.plist
+      properties:
+        UILaunchScreen: {}
+        UISupportedInterfaceOrientations:
+          - UIInterfaceOrientationPortrait
+        UISupportedInterfaceOrientations~ipad:
+          - UIInterfaceOrientationPortrait
+          - UIInterfaceOrientationPortraitUpsideDown
+          - UIInterfaceOrientationLandscapeLeft
+          - UIInterfaceOrientationLandscapeRight
+        NSAppTransportSecurity: { NSAllowsLocalNetworking: true }
+        # The iOS 27 SDK stops an app without the scene life cycle at its launch.
+        UIApplicationSceneManifest:
+          UIApplicationSupportsMultipleScenes: false
+          UISceneConfigurations:
+            UIWindowSceneSessionRoleApplication:
+              - UISceneConfigurationName: Default
+                UISceneDelegateClassName: $(PRODUCT_MODULE_NAME).SceneDelegate
+  Driver:
+    type: bundle.ui-testing
+    platform: iOS
+    sources: [Driver]
+    dependencies: [{ target: ReaderHarness }]
+    settings:
+      { GENERATE_INFOPLIST_FILE: "YES", TEST_TARGET_NAME: ReaderHarness }
+schemes:
+  ReaderHarness:
+    build: { targets: { ReaderHarness: all, Driver: [test] } }
+    test: { targets: [Driver], captureScreenshotsAutomatically: false }
