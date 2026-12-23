@@ -10,7 +10,7 @@ const PAPER = ITEMS.find(({ key }) => key === "RUGIER24")!;
 const PDF = ATTACHMENTS.find(({ key }) => key === "RGRPDF24")!;
 
 /** The paper says this on its last page, and nowhere in its Zotero record. */
-const SENTENCE = { page: 7, words: "networks" };
+const LAST_PAGE_WORD = { page: 7, word: "networks" };
 
 interface PdfReadAnswer {
   readonly ok: boolean;
@@ -57,7 +57,10 @@ describe("the text of a PDF on the command line", () => {
             ) as Record<string, string>);
     }
     expect(seen.map(({ pdfPage }) => pdfPage)).toEqual([1, 2, 3, 4, 5, 6, 7]);
-    const page = seen.find(({ text }) => text.includes(SENTENCE.words));
-    expect(page).toMatchObject({ pdfPage: SENTENCE.page, pageLabel: "7" });
+    const page = seen.find(({ text }) => text.includes(LAST_PAGE_WORD.word));
+    expect(page).toMatchObject({
+      pdfPage: LAST_PAGE_WORD.page,
+      pageLabel: "7",
+    });
   }, 120_000);
 });

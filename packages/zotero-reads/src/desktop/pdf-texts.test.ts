@@ -204,10 +204,10 @@ describe.skipIf(LIBRARY === null)("the text of the PDFs", () => {
           textPages: 40,
           pageLabels: lines.map((_, at) => `${at + 101}`),
         });
-        const range = { itemID: 11, first: 30, end: 35, maxLength: 1000 };
+        const range = { itemID: 11, first: 30, end: 35, maxCharacters: 1000 };
         const read = yield* texts.pageTexts(range);
         expect(read).toEqual(lines.slice(30, 35));
-        const cut = yield* texts.pageTexts({ ...range, maxLength: 5 });
+        const cut = yield* texts.pageTexts({ ...range, maxCharacters: 5 });
         expect(cut).toEqual(lines.slice(30, 32));
         const other = yield* texts.facts(12);
         expect(other).toEqual({ _tag: "Unread" });

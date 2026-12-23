@@ -331,7 +331,7 @@ export const layerPdfTexts = (initial: FileReadsConfig | null): PdfTextsLayer =>
         itemID,
         first,
         end,
-        maxLength,
+        maxCharacters,
       }: PdfPagesRequest) {
         const texts: string[] = [];
         const held = yield* madeStore;
@@ -343,7 +343,7 @@ export const layerPdfTexts = (initial: FileReadsConfig | null): PdfTextsLayer =>
         );
         if (text === null) return texts;
         let length = 0;
-        while (first + texts.length < end && length < maxLength) {
+        while (first + texts.length < end && length < maxCharacters) {
           const more = yield* onStore(held, (db) =>
             textsOfPart(db, text, {
               first: first + texts.length,

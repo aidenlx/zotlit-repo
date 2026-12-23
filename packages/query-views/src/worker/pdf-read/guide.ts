@@ -51,8 +51,9 @@ THE ANSWER
   continue has the arguments of the call that reads the next pages, and is
   null after the last page. truncated is true when the range did not fit the
   inline limit of ${INLINE_MAX_BYTES} UTF-8 bytes; continue then reads the rest.
-  A page has about 3,000 characters. Ask for fewer pages when your own tools
-  cut a long output.
+  A page has about 3,000 characters. An answer with 5 pages is about 24 KB,
+  and can be 50 KB: a Chinese character takes 3 bytes. Ask for fewer pages when
+  your own tools cut a long output.
 
 WHAT THE TEXT IS
   ZotLit reads the text from the text layer of the PDF. The lines and the

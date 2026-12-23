@@ -2,7 +2,7 @@ import type { ZoteroDatabase } from "#client/database.ts";
 
 import type { PageLabel } from "./page-label.ts";
 import type { PageLines } from "./page-text.ts";
-import { PAGE_RULES_VERSION, printedText } from "./page-text.ts";
+import { PAGE_RULES_VERSION, pageBodyWithBreaks } from "./page-text.ts";
 import { decodePages, partOfPage, PDF_TEXT_VERSION } from "./record.ts";
 import { labelsOf } from "./sql/labelsOf.sql";
 import { linesIn } from "./sql/linesIn.sql";
@@ -53,6 +53,6 @@ export function textsOfPart(
   return db
     .all(linesIn({ textID, first, end: Math.min(end, first + pages.length) }))
     .map(({ lines }, page) =>
-      printedText(pages[page]!, JSON.parse(lines) as PageLines),
+      pageBodyWithBreaks(pages[page]!, JSON.parse(lines) as PageLines),
     );
 }

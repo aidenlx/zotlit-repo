@@ -10,6 +10,7 @@ import type { PdfTextState } from "@zotlit/annotations/obsidian/pdf-text/service
 import { PdfTextReading } from "@zotlit/annotations/obsidian/pdf-text/service.ts";
 import type { Annotation, Attachment } from "@zotlit/db";
 import { annotationTypeToName, parseAnnotationPosition } from "@zotlit/db";
+import { linkModeToName } from "@zotlit/db/domain";
 import type { CliCommandHandler } from "@zotlit/obsidian-kit/cli-command.ts";
 import { ObsidianEnv } from "@zotlit/obsidian-kit/obsidian-env.ts";
 import { VaultDiskOption } from "@zotlit/obsidian-kit/obsidian-vault-disk.ts";
@@ -45,10 +46,10 @@ const refuse = (code: PdfReadCode, message: string, details?: PdfReadDetails) =>
   PdfReadRefusal.make({ answer: failure(code, message, details) });
 
 const PDF_TYPE = "application/pdf";
-const LINKED_URL = 3;
 
 const isPdf = ({ contentType, linkMode }: Attachment): boolean =>
-  contentType === PDF_TYPE && linkMode !== LINKED_URL;
+  contentType === PDF_TYPE &&
+  (linkMode === null || linkModeToName(linkMode) !== "linked_url");
 
 const pdfFile = ({ indexedKey, path }: Attachment): PdfFile => ({
   indexedKey,
@@ -162,29 +163,29 @@ const labelSpan = (labels: readonly (string | null)[]) => {
 };
 
 function rangeRefusal(
-  { fault, page }: RangeFault,
+  { fault, asked }: RangeFault,
   parameter: "pages" | "pdf-pages",
   pageLabels: readonly (string | null)[],
 ): PdfReadRefusal {
   if (fault === "form")
     return refuse(
       "invalid-argument",
-      `pdf-pages takes a page or a range that counts from 1, such as 3 or 3-5, not '${page}'.`,
+      `pdf-pages takes a page or a range that counts from 1, such as 3 or 3-5, not '${asked}'.`,
       { parameter },
     );
   if (fault === "order")
-    return refuse("invalid-argument", `'${page}' ends before it starts.`, {
+    return refuse("invalid-argument", `'${asked}' ends before it starts.`, {
       parameter,
     });
   const count = `The PDF has ${pageLabels.length} pages`;
   if (parameter === "pdf-pages")
-    return refuse("page-not-found", `${count} and no page ${page}.`);
+    return refuse("page-not-found", `${count} and no page ${asked}.`);
   const labels = labelSpan(pageLabels);
   return refuse(
     "page-not-found",
     labels === null
       ? `${count}, and ZotLit knows no page label of them.`
-      : `${count} with the page labels ${labels.first} to ${labels.last}, and no page label '${page}'.`,
+      : `${count} with the page labels ${labels.first} to ${labels.last}, and no page label '${asked}'.`,
   );
 }
 
@@ -256,7 +257,8 @@ export const pdfReadHandler = Effect.gen(function* () {
       const texts = yield* zotero.reads.PdfPageTexts({
         itemID,
         ...range,
-        maxLength: INLINE_MAX_BYTES,
+        // A character has at least one byte, so this reads all that can fit.
+        maxCharacters: INLINE_MAX_BYTES,
       });
       if (texts.length === 0) return yield* unread(null);
       const identity = yield* readSourceIdentity;

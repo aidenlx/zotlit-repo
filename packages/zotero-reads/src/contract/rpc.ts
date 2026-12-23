@@ -655,8 +655,8 @@ export const PdfPagesRequestSchema = Schema.Struct({
   itemID: Schema.Int,
   first: Schema.Int,
   end: Schema.Int,
-  /** In characters. The read stops after the part of the record that reaches it, so the texts can be longer. */
-  maxLength: Schema.Int,
+  /** The read stops after the part of the record that reaches it, so the texts can be longer. */
+  maxCharacters: Schema.Int,
 });
 export type PdfPagesRequest = typeof PdfPagesRequestSchema.Type;
 

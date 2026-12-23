@@ -10,7 +10,7 @@ export interface PageRange {
 export interface RangeFault {
   readonly fault: "form" | "order" | "not-found";
   /** The part of the argument that the fault is about. */
-  readonly page: string;
+  readonly asked: string;
 }
 
 const PDF_PAGES = regex(
@@ -24,13 +24,13 @@ export function pdfPageRange(
   pageCount: number,
 ): PageRange | RangeFault {
   const found = PDF_PAGES.exec(text.trim())?.groups;
-  if (!found) return { fault: "form", page: text };
+  if (!found) return { fault: "form", asked: text };
   const from = Number(found.from);
-  if (from > pageCount) return { fault: "not-found", page: found.from };
+  if (from > pageCount) return { fault: "not-found", asked: found.from };
   if (found.dash === undefined) return { first: from - 1, end: from };
   if (found.to === undefined) return { first: from - 1, end: pageCount };
   const to = Number(found.to);
-  if (to < from) return { fault: "order", page: text };
+  if (to < from) return { fault: "order", asked: text };
   return { first: from - 1, end: Math.min(to, pageCount) };
 }
 
@@ -70,10 +70,10 @@ export function pageLabelRange(
     if (to === "") return { first, end: labels.length };
     const last = labels.indexOf(to, first);
     if (last !== -1) return { first, end: last + 1 };
-    if (labels.includes(to)) return { fault: "order", page: text };
+    if (labels.includes(to)) return { fault: "order", asked: text };
     return isAfterLast(to, labels)
       ? { first, end: labels.length }
-      : { fault: "not-found", page: to };
+      : { fault: "not-found", asked: to };
   }
-  return { fault: "not-found", page: text };
+  return { fault: "not-found", asked: text };
 }

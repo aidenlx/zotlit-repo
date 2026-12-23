@@ -1,7 +1,7 @@
 import type { PdfTextPage } from "./record.ts";
 import { DROPPED_HYPHEN } from "./record.ts";
 
-/** The version of the rules of this file and of the printed labels. An index of another version is made again from the records. */
+/** The version of what the page index stores: `pageLines`, `pageBody`, `withNextPage` and the printed labels. An index of another version is made again from the records. */
 export const PAGE_RULES_VERSION = 1;
 
 /** So that a phrase over the page end is found. */
@@ -232,7 +232,7 @@ export const pageBody = (
  * For a reader of one page. A word that the page end divides keeps its hyphen,
  * because its rest is on the next page.
  */
-export function printedText(
+export function pageBodyWithBreaks(
   page: PdfTextPage,
   { furniture, hyphens }: PageLines,
 ): string {

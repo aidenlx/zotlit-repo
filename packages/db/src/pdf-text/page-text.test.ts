@@ -1,6 +1,11 @@
 import { describe, expect, it } from "vitest";
 
-import { pageBody, pageLines, printedText, withNextPage } from "./page-text.ts";
+import {
+  pageBody,
+  pageBodyWithBreaks,
+  pageLines,
+  withNextPage,
+} from "./page-text.ts";
 
 import { printedPage } from "#__fixtures__/pdf-page.ts";
 
@@ -102,7 +107,7 @@ describe("the body of a page", () => {
   });
 });
 
-describe("the printed text of a page", () => {
+describe("the body of a page with its breaks", () => {
   it.for([
     [
       "the lines and the paragraphs, and no page number",
@@ -117,7 +122,7 @@ describe("the printed text of a page", () => {
     ["the hyphen of a word at the page end", ["an inter\u{ad}"], "an inter-"],
   ] as const)("has %s", ([, lines, text]) => {
     const page = printedPage(lines);
-    expect(printedText(page, pageLines([page])[0]!)).toBe(text);
+    expect(pageBodyWithBreaks(page, pageLines([page])[0]!)).toBe(text);
   });
 });
 
