@@ -32,6 +32,7 @@ import {
   readerSettings,
 } from "#__fixtures__/pdf-annotation-editor.ts";
 import {
+  attachSourceReader,
   keptInMemory,
   openPdfEditor,
 } from "#__fixtures__/pdf-annotation-editor/editor.ts";
@@ -1173,3 +1174,77 @@ it("records a read for a link turn away from a restored reader's reopen position
 
   expect(recordRead).toHaveBeenCalledExactlyOnceWith(RESOLVED.itemKey);
 });
+
+async function onlineReader(source: { key: string; owner: string | null }) {
+  const reader = pdfReader();
+  const view = pdfView(null, reader);
+  const attachments = attachmentReads();
+  const annotations = annotationReads([HIGHLIGHT], {
+    kind: "no-write-backend",
+  });
+  const harness = workspace([]);
+  const editor = await PdfAnnotationEditor({
+    app: harness.app,
+    attachments,
+    annotations,
+    capabilityGestures: capabilityGestures(),
+    ...(await standingDeps()),
+  });
+  const attached = attachSourceReader(editor.service, view, source);
+  reader.openDocument();
+  reader.renderFirstPage();
+  await editor.bindings[0]?.refreshed;
+  return { annotations, attached, attachments, editor, harness, reader, view };
+}
+
+it("draws the marks of a PDF that ZotLit opened from the online library, and each later sync", async () => {
+  const { annotations, attached, attachments, editor, reader } =
+    await onlineReader({ key: "RGRPDF24", owner: "zotlit-attachment" });
+  await using _editor = editor;
+
+  expect(annotations.read).toHaveBeenCalledExactlyOnceWith("RGRPDF24");
+  expect(attachments.resolveFile).not.toHaveBeenCalled();
+  expect(markedKeys(reader.page)).toEqual(["PUPR5FG5"]);
+
+  annotations.replace("RGRPDF24", [HIGHLIGHT, UNDERLINE]);
+  await editor.bindings[0]!.refreshed;
+  expect(markedKeys(reader.page)).toEqual(["PUPR5FG5", "K3JRFLFQ"]);
+
+  attached?.[Symbol.dispose]();
+  expect(editor.bindings).toEqual([]);
+  expect(reader.listening).toBe(0);
+});
+
+it("offers no edit on a PDF of the online library, and starts no sync on focus", async () => {
+  const { annotations, editor, harness, reader, view } = await onlineReader({
+    key: "RGRPDF24",
+    owner: "zotlit-attachment",
+  });
+  await using _editor = editor;
+
+  harness.activate(view);
+  view.containerEl.dispatchEvent(new FocusEvent("focusin", { bubbles: true }));
+  editor.bindings[0]!.session.setSelectedAnnotations(["PUPR5FG5"]);
+  view.containerEl.dispatchEvent(
+    new KeyboardEvent("keydown", { key: "Delete", bubbles: true }),
+  );
+  await editor.bindings[0]!.gestured;
+
+  expect(reader.toolbarEl.childElementCount).toBe(0);
+  expect(annotations.histories).toEqual(new Map());
+  expect(editor.bindings[0]!.historyAttachment).toBeNull();
+  expect(annotations.refresh).not.toHaveBeenCalled();
+  expect(annotations.probeRuns).not.toHaveBeenCalled();
+  expect(annotations.deleteAnnotation).not.toHaveBeenCalled();
+});
+
+it.each([null, "another-plugin"])(
+  "leaves a document source of the owner %s alone",
+  async (owner) => {
+    const { attached, editor } = await onlineReader({ key: "RGRPDF24", owner });
+    await using _editor = editor;
+
+    expect(attached).toBeUndefined();
+    expect(editor.bindings).toEqual([]);
+  },
+);

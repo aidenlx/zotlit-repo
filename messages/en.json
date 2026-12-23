@@ -431,6 +431,8 @@
   "capability_server_changed_detail": "Select the matching Zotero database in ZotLit settings, then check the connection.",
   "capability_library_read_only": "This Zotero library is read-only",
   "capability_library_read_only_detail": "You do not have write access to this library.",
+  "capability_no_write_backend": "Annotations are read-only with the online library",
+  "capability_no_write_backend_detail": "Edit annotations in Zotero. ZotLit shows the changes after the next sync.",
   "capability_affordance_tooltip": "{label} — {detail}",
   "notice_capability_open_settings": "Open editing settings",
   "notice_write_not_saved": "Zotero did not save the change.",

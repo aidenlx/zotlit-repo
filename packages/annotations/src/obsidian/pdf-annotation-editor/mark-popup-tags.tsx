@@ -64,8 +64,8 @@ export function MarkPopupTagSection({
     <div
       ref={sectionRef}
       className={cn(
-        !panel && "zt:w-0 zt:min-w-[max(100%,12em)] zt:px-1.5 zt:pb-1.5",
-        "zt:not-nth-2:-mt-1",
+        !panel && "zt:w-[12em] zt:min-w-full zt:px-1.5 zt:pb-1.5",
+        "zt:not-first:-mt-1",
       )}
       data-zt-section="tags"
     >

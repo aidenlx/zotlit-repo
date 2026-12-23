@@ -21,6 +21,8 @@ import {
   FIRST,
   HELD,
   IN_ZOTERO,
+  LATER_MARK,
+  FIRST_MARKS,
   noticeShows,
   openPdfFromCard,
   prepareOnlineLibraryVault,
@@ -316,6 +318,61 @@ type PlacedReader = {
     div: HTMLElement;
     viewport: { convertToPdfPoint(x: number, y: number): number[] };
   } | null;
+};
+
+const marksOf = (name: string) =>
+  inObsidian(
+    ({ app }, { type, name }) => {
+      const view = app.workspace
+        .getLeavesOfType(type)
+        .find((leaf) => leaf.getDisplayText() === name)?.view;
+      const drawn = new Map<string, string | null>();
+      for (const mark of view?.containerEl.querySelectorAll<SVGElement>(
+        "[data-zotero-annotation-key]",
+      ) ?? []) {
+        const key = mark.dataset.zoteroAnnotationKey;
+        if (key !== undefined && !drawn.has(key))
+          drawn.set(key, mark.getAttribute("fill"));
+      }
+      const popup = document.querySelector<HTMLElement>(".zt-pdf-mark-popup");
+      return {
+        fills: Object.fromEntries(drawn),
+        selected:
+          view?.containerEl.querySelector<SVGElement>(
+            "[data-zotero-annotation-key].is-selected",
+          )?.dataset.zoteroAnnotationKey ?? null,
+        tools:
+          view?.containerEl.querySelectorAll(
+            '[data-zpr-slot="toolbar-end"] button',
+          ).length ?? 0,
+        popup: popup && {
+          verbs: Array.from(
+            popup.querySelectorAll<HTMLElement>("[data-zt-verb]"),
+            (verb) => verb.dataset.ztVerb ?? "",
+          ),
+          text: popup.innerText,
+          cut: Array.from(popup.querySelectorAll(".zt-annot-comment")).some(
+            (comment) =>
+              comment.getBoundingClientRect().right >
+              popup.getBoundingClientRect().right,
+          ),
+          fields: popup.querySelectorAll('[role="textbox"], textarea').length,
+        },
+      };
+    },
+    { type: SOURCE_VIEW, name },
+  );
+
+const popupDrawn = () =>
+  inObsidian(async () => {
+    const popup = document.querySelector(".zt-pdf-mark-popup");
+    const moving = popup?.getAnimations({ subtree: true }) ?? [];
+    await Promise.all(moving.map(({ finished }) => finished));
+  }, undefined);
+
+const tapMark = async (key: string) => {
+  const [x, y] = await pointOf(`[data-zotero-annotation-key="${key}"]`);
+  await adb(["shell", "input", "tap", x, y]);
 };
 
 const placeInTab = (id: string) =>
@@ -726,7 +783,7 @@ describe("Open an attachment on Android", () => {
     await closeSourceTabs();
   });
 
-  it("asks a signed-out researcher to sign in, signs in with a code on the stand-in of ZotLit Cloud, opens the PDF that ZotLit Cloud holds in the ZotLit Reader from a tap on the PDF mark of its row with page 1 shown, opens a second paper from the Library View while the first loads in its hidden tab, so both show page 1 and the first at once when its tab is shown, tells the researcher that ZotLit Cloud does not hold the PDF of another item, and downloads, keeps and removes the PDF of an item from its row menu and from the pane menu of its tab, with a hollow check on a downloaded row and a filled one on a kept row, and shows the new file at the same page in the same tab once a PDF was replaced in Zotero", async ({
+  it("asks a signed-out researcher to sign in, signs in with a code on the stand-in of ZotLit Cloud, opens the PDF that ZotLit Cloud holds in the ZotLit Reader from a tap on the PDF mark of its row with page 1 shown, opens a second paper from the Library View while the first loads in its hidden tab, so both show page 1 and the first at once when its tab is shown, sees there the annotations that Zotero holds, reads the comment and tags of a mark from a tap, sees a new and a changed mark after a sync with the PDF open, tells the researcher that ZotLit Cloud does not hold the PDF of another item, and downloads, keeps and removes the PDF of an item from its row menu and from the pane menu of its tab, with a hollow check on a downloaded row and a filled one on a kept row, and shows the new file at the same page in the same tab once a PDF was replaced in Zotero", async ({
     onTestFailed,
   }) => {
     onTestFailed(async () => {
@@ -826,6 +883,57 @@ describe("Open an attachment on Android", () => {
       first.ms,
       "page 1 of the first paper within a short time after its tab is shown",
     ).toBeLessThan(3000);
+
+    const inZotero = Object.values(FIRST_MARKS).map(({ key }) => key);
+    const marked = await waitForDevice(() => marksOf(FIRST.name), {
+      ready: ({ fills }) => inZotero.every((key) => key in fills),
+      what: "page 1 of the first paper to show each mark that Zotero holds",
+    });
+    expect(Object.keys(marked.fills).toSorted()).toEqual(inZotero.toSorted());
+    expect(marked.fills[FIRST_MARKS.commented.key]).toBe(
+      FIRST_MARKS.commented.color,
+    );
+    expect(marked.tools, "no tool to draw a mark").toBe(0);
+    await capture("marks");
+
+    await tapMark(FIRST_MARKS.commented.key);
+    const tapped = await waitForDevice(() => marksOf(FIRST.name), {
+      ready: ({ popup }) =>
+        popup?.text.includes(FIRST_MARKS.commented.comment) ?? false,
+      what: "a tap on a highlight to show its comment",
+    });
+    expect(tapped.selected).toBe(FIRST_MARKS.commented.key);
+    expect(tapped.popup?.text).toContain(FIRST_MARKS.commented.tags[0]);
+    expect(
+      tapped.popup,
+      "the popup of a mark to show its whole comment, with Copy and no edit",
+    ).toMatchObject({ verbs: ["copy"], fields: 0, cut: false });
+    await popupDrawn();
+    await capture("mark-comment");
+
+    const change = { color: "#5fb236", comment: "Changed on the desktop" };
+    online.addAndChangeMark(change);
+    await command("zotlit:sync-online-library");
+    const synced = await waitForDevice(() => marksOf(FIRST.name), {
+      ready: ({ fills, popup }) =>
+        LATER_MARK.key in fills &&
+        (popup?.text.includes(change.comment) ?? false),
+      what: "a sync to bring a new mark and a changed comment into the open PDF",
+      timeoutMs: 60_000,
+    });
+    expect(synced.fills[FIRST_MARKS.commented.key]).toBe(change.color);
+    await capture("marks-synced");
+
+    await tapMark(FIRST_MARKS.ink.key);
+    const bare = await waitForDevice(() => marksOf(FIRST.name), {
+      ready: ({ selected }) => selected === FIRST_MARKS.ink.key,
+      what: "a tap on an ink mark to select it",
+    });
+    expect(
+      bare.popup,
+      "no popup for a mark with no text, comment or tag",
+    ).toBeNull();
+    await capture("mark-bare");
     await inObsidian(
       ({ app }, { type, names }) => {
         for (const leaf of app.workspace.getLeavesOfType(type))

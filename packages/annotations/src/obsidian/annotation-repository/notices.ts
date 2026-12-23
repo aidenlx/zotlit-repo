@@ -49,7 +49,7 @@ export class CapabilityNotices extends Context.Service<
 export interface CapabilityNoticePorts {
   readonly openEditingSettings: () => void;
   readonly cardShown: (annotationKey: string) => boolean;
-  readonly revealAnnotation: (annotationKey: string) => void;
+  readonly revealAnnotation: ((annotationKey: string) => void) | null;
 }
 
 export function layerCapabilityNotices(
@@ -116,7 +116,7 @@ export function layerCapabilityNotices(
           ).pipe(Effect.annotateLogs({ annotationKey }));
           yield* show(
             notice,
-            Effect.sync(() => ports.revealAnnotation(annotationKey)),
+            Effect.sync(() => ports.revealAnnotation?.(annotationKey)),
           );
         }),
       );

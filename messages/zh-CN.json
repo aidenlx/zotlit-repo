@@ -2258,6 +2258,8 @@
   "capability_server_changed_detail": "在 ZotLit 设置中选择对应的 Zotero 数据库，然后检查连接。",
   "capability_library_read_only": "此 Zotero 文库为只读",
   "capability_library_read_only_detail": "您没有此文库的写入权限。",
+  "capability_no_write_backend": "使用在线文库时，标注为只读",
+  "capability_no_write_backend_detail": "请在 Zotero 中修改标注。下次同步后，ZotLit 会显示更改。",
   "capability_affordance_tooltip": "{label} — {detail}",
   "notice_capability_open_settings": "打开编辑设置",
   "notice_write_not_saved": "Zotero 未保存更改。",

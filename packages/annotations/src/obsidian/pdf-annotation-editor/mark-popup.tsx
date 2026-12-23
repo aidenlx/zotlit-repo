@@ -42,12 +42,7 @@ import { copiedText } from "#obsidian/annot-view/copied-text.ts";
 import { commentFrameClass } from "#obsidian/annot-view/editor-sheet.ts";
 import "./style.css";
 
-const ROW_CLASSES = [
-  cn("zt:flex"),
-  cn("zt:items-center"),
-  cn("zt:gap-0.5"),
-  cn("zt:p-1"),
-];
+const CONTENT_CLASSES = [cn("zt:flex"), cn("zt:p-1")];
 
 export type MarkPopupVerbId = "color" | "tags" | "copy" | "delete" | "reveal";
 
@@ -80,7 +75,7 @@ export interface MarkPopupRow {
   verbs: readonly MarkPopupVerb[];
   color: string | null;
   stepper: MarkPopupStepper | null;
-  comment: CardControl;
+  comment: CardControl | null;
 }
 
 export interface MarkPopupRowInput {
@@ -89,7 +84,13 @@ export interface MarkPopupRowInput {
   mutation: MutationState;
   stack: MarkStack;
   tagging: boolean;
+  offers: MarkPopupOffers;
   now: Temporal.Instant;
+}
+
+export interface MarkPopupOffers {
+  edits: boolean;
+  reveal: boolean;
 }
 
 export function markPopupRow({
@@ -98,6 +99,7 @@ export function markPopupRow({
   mutation,
   stack,
   tagging,
+  offers,
 }: MarkPopupRowInput): MarkPopupRow {
   const { comment, ...controls } = cardControls({
     blocks,
@@ -116,27 +118,35 @@ export function markPopupRow({
     disabled: disabled || blocked !== null,
     pressed: null,
   });
+  const copy: MarkPopupVerb = {
+    id: "copy",
+    icon: "copy",
+    tooltip: m.annot_view_menu_copy_text(),
+    disabled: copiedText([annotation]) === "",
+    pressed: null,
+  };
+  const reveal: MarkPopupVerb = {
+    id: "reveal",
+    icon: "panel-right-open",
+    tooltip: m.pdf_mark_popup_reveal(),
+    disabled: false,
+    pressed: null,
+  };
   return {
     color: annotation.color,
-    comment,
+    comment: offers.edits ? comment : null,
     verbs: [
-      editing("color", "palette", controls.color),
-      { ...editing("tags", "tag", controls.tags), pressed: tagging },
-      {
-        id: "copy",
-        icon: "copy",
-        tooltip: m.annot_view_menu_copy_text(),
-        disabled: copiedText([annotation]) === "",
-        pressed: null,
-      },
-      editing("delete", "trash-2", controls.delete),
-      {
-        id: "reveal",
-        icon: "panel-right-open",
-        tooltip: m.pdf_mark_popup_reveal(),
-        disabled: false,
-        pressed: null,
-      },
+      ...(offers.edits
+        ? [
+            editing("color", "palette", controls.color),
+            { ...editing("tags", "tag", controls.tags), pressed: tagging },
+            copy,
+            editing("delete", "trash-2", controls.delete),
+          ]
+        : copy.disabled
+          ? []
+          : [copy]),
+      ...(offers.reveal ? [reveal] : []),
     ],
     stepper:
       stack.total > 1
@@ -149,6 +159,13 @@ export function markPopupRow({
           }
         : null,
   };
+}
+
+export function popupHolds(input: MarkPopupRowInput): boolean {
+  const { verbs, stepper } = markPopupRow(input);
+  return (
+    verbs.length > 0 || stepper !== null || input.annotation.tags.length > 0
+  );
 }
 
 export function MarkPopupVerbs({
@@ -240,7 +257,9 @@ export function PopupColumn({
       <div className="zt:flex zt:items-center zt:gap-0.5 zt:self-center">
         {row}
       </div>
-      {children}
+      <div className="zt:flex zt:min-h-0 zt:flex-col zt:gap-1 zt:overflow-x-hidden zt:overflow-y-auto zt:empty:hidden">
+        {children}
+      </div>
     </div>
   );
 }
@@ -257,14 +276,14 @@ export type SelectedPopupComment =
       kind: "view";
       html: string | null;
       render: CommentRenderer;
-      entry: CommentEntry;
+      entry?: CommentEntry;
     };
 
 export interface SelectedMarkPopupProps {
   app: App;
   row: MarkPopupRow;
   activate: MarkPopupActivate;
-  comment: SelectedPopupComment;
+  comment: SelectedPopupComment | null;
   conflict: {
     conflict: WriteConflict;
     block: CardBlock | null;
@@ -284,9 +303,13 @@ export function SelectedMarkPopup({
   return (
     <AppContext value={app}>
       <PopupColumn row={<MarkPopupVerbs row={row} activate={activate} />}>
-        <div className="zt-pdf-comment-slot">
-          <PopupCommentBody app={app} comment={comment} />
-        </div>
+        {comment && (
+          <div className="zt-pdf-comment-slot zt:flex zt:h-24 zt:basis-[content] zt:flex-col">
+            <div className="zt:min-h-0 zt:overflow-y-auto">
+              <PopupCommentBody app={app} comment={comment} />
+            </div>
+          </div>
+        )}
         {conflict && <ConflictPanelSlot surface="popup" {...conflict} />}
         {tags && <MarkPopupTagSection {...tags} />}
       </PopupColumn>
@@ -355,7 +378,7 @@ export class MarkPopup extends HoverPopover {
     this.hoverEl.addClass(themeHook.pdfMarkPopup);
     this.#render = render;
     this.#content = this.hoverEl.createDiv({
-      cls: ["zt-root", ...ROW_CLASSES],
+      cls: ["zt-root", ...CONTENT_CLASSES],
     });
     this.#root = createRoot(this.#content);
     this.register(() => {
@@ -401,12 +424,18 @@ export class MarkPopup extends HoverPopover {
 
   override position(): void {
     const { x, y } = this.#anchor;
+    // Obsidian lifts the height limit to measure the popover, and that resets
+    // each scroll position in it.
+    const scrolled = Array.from(this.#content.querySelectorAll("*"))
+      .filter((element) => element.scrollTop > 0)
+      .map((element) => ({ element, top: element.scrollTop }));
     if (!this.hoverEl.isConnected) {
       this.staticPos = this.#anchor;
       super.position();
     }
     this.staticPos = { x: x - this.hoverEl.offsetWidth / 2, y };
     super.position();
+    for (const { element, top } of scrolled) element.scrollTop = top;
     this.#watchResize();
   }
 
