@@ -5,10 +5,10 @@ import { sql } from "@zotlit/sqlite";
 import { PAGE_INDEX_DDL, PDF_SOURCE_DDL, PDF_TEXT_DDL } from "./ddl.ts";
 import { pageLabels } from "./page-label.ts";
 import {
+  indexedPage,
   PAGE_RULES_VERSION,
   pageBody,
   pageLines,
-  withNextPage,
 } from "./page-text.ts";
 import { clearPageIndex } from "./sql/clearPageIndex.sql";
 import { clearPages } from "./sql/clearPages.sql";
@@ -91,9 +91,8 @@ export function openPdfTextStore(
       for (const statement of PDF_TEXT_DDL) tx.run(statement);
     tx.run(PDF_SOURCE_DDL);
     const held = tx.get(pdfTextMeta({ key: "tokenizer" }))?.value ?? 0;
-    // Another window can have a newer tokenizer.
-    if (held > tokenizer) return;
-    if (held === tokenizer && hasShapeOf(tx, PAGE_INDEX_DDL)) return;
+    // Another window can have a newer tokenizer. An index with other columns takes no page of this build.
+    if (held >= tokenizer && hasShapeOf(tx, PAGE_INDEX_DDL)) return;
     for (const table of ["pageIndex", "pageUnit"])
       tx.run(sql`drop table if exists ${sql.identifier(table)}`);
     for (const statement of PAGE_INDEX_DDL) tx.run(statement);
@@ -355,7 +354,7 @@ export function* settleTexts(
             tx.run(
               indexPage({
                 pageID: unit.pageID,
-                text: withNextPage(body, bodies[pageIndex + 1] ?? "").text,
+                ...indexedPage(body, bodies[pageIndex + 1] ?? ""),
               }),
             );
         }

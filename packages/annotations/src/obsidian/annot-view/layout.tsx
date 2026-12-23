@@ -608,10 +608,23 @@ export class AnnotationsLayout extends Component {
         return draft ? [[annotation.key, draft] as const] : [];
       }),
     );
+    const stored = annotations.flatMap(({ key }) => {
+      const state = resultValue(
+        this.#deps.registry.get(annotationStateAtom(key)),
+      );
+      return state?.unsent
+        ? [{ key, unsent: state.unsent, mutation: state.mutation }]
+        : [];
+    });
     this.store.setState({
       ...composed,
       fieldDrafts,
       tagDrafts,
+      unsent: new Map(stored.map(({ key, unsent }) => [key, unsent])),
+      mutations: new Map([
+        ...this.store.getState().mutations,
+        ...stored.map(({ key, mutation }) => [key, mutation] as const),
+      ]),
       ...this.#host.publishing?.(this.#shown),
     });
   }
@@ -690,6 +703,9 @@ export class AnnotationsLayout extends Component {
           const state = this.store.getState();
           const mutations = new Map(state.mutations);
           mutations.set(annotationKey, now.mutation);
+          const unsent = new Map(state.unsent);
+          if (now.unsent) unsent.set(annotationKey, now.unsent);
+          else unsent.delete(annotationKey);
           const fieldDrafts = byTextField((field) => {
             const drafts = new Map(state.fieldDrafts[field]);
             const draft = now.textDrafts[field];
@@ -703,6 +719,7 @@ export class AnnotationsLayout extends Component {
           else tagDrafts.delete(annotationKey);
           this.store.setState({
             mutations,
+            unsent,
             fieldDrafts,
             tagDrafts,
             ...(ended && this.#heldList(ended.attachmentKey)),

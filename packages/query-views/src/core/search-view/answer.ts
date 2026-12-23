@@ -172,7 +172,7 @@ export function moreHitsRequest(
   { ask, search }: Pick<Shown, "ask" | "search">,
   paper: Paper,
   {
-    count = paper.listed + MORE_HITS,
+    count = paper.hits.length + MORE_HITS,
     readsPdfs = false,
   }: { readonly count?: number; readonly readsPdfs?: boolean } = {},
 ): QueryViewRequest {
@@ -184,7 +184,7 @@ export function moreHitsRequest(
         searchKinds: readKinds(ask.kinds, readsPdfs),
         filter: `indexedKey == ${key}`,
         fields: MATCH_FIELDS,
-        matchesShown: count,
+        otherMatchesShown: count,
         limit: 1,
       }
     : {
@@ -288,8 +288,7 @@ function hitsOf(
   const matchCount = numberOrNull(row.values.matchCount) ?? 0;
   return {
     matchCount,
-    // A passage that starts at the end of a page is a match of that page and of the next one.
-    hits: [...new Map(hits.map((hit) => [hit.key, hit])).values()],
+    hits,
     listed: matches.length,
     exhausted: matches.length >= matchCount,
   };
@@ -384,7 +383,7 @@ export function withMoreHits(
 ): Shown {
   const rows = rowsOf(result);
   const more = (paper: Paper): Partial<Paper> => {
-    if (asked.matchesShown !== undefined) {
+    if (asked.otherMatchesShown !== undefined) {
       const [row] = rows;
       return row === undefined
         ? { exhausted: true }
@@ -416,7 +415,9 @@ export interface Opened {
 
 export const openedOf = (shown: Shown): Opened => ({
   paperPages: Math.max(1, Math.ceil(shown.papers.length / PAPERS_PAGE)),
-  listedHits: new Map(shown.papers.map((paper) => [paper.key, paper.listed])),
+  listedHits: new Map(
+    shown.papers.map((paper) => [paper.key, paper.hits.length]),
+  ),
 });
 
 /** The reads that list again, in a new answer of the same Ask, the hits that Show more listed. */
@@ -427,7 +428,7 @@ export const hitsToReopen = (
 ): readonly Pick<MoreHitsRead, "paper" | "asked">[] =>
   shown.papers.flatMap((paper) => {
     const count = listedHits.get(paper.key) ?? 0;
-    return count > paper.listed
+    return count > paper.hits.length
       ? [
           {
             paper: paper.key,

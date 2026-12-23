@@ -389,10 +389,7 @@ export async function startOnlineLibrary(): Promise<OnlineLibrary> {
 
 const notices = () =>
   inObsidian(
-    () =>
-      Array.from(document.querySelectorAll<HTMLElement>(".notice"), (notice) =>
-        notice.textContent.trim(),
-      ),
+    ({ all }) => all(".notice").map((notice) => notice.textContent.trim()),
     undefined,
   );
 
@@ -404,10 +401,10 @@ export const noticeShows = (text: string, what: string) =>
 
 const pressInNotice = (text: string, label: string) =>
   inObsidian(
-    (_context, { text, label }) => {
-      const notice = Array.from(
-        document.querySelectorAll<HTMLElement>(".notice"),
-      ).find((candidate) => candidate.textContent.includes(text));
+    ({ all }, { text, label }) => {
+      const notice = all(".notice").find((candidate) =>
+        candidate.textContent.includes(text),
+      );
       const button = Array.from(
         notice?.querySelectorAll<HTMLElement>('[role="button"]') ?? [],
       ).find((candidate) => candidate.textContent.trim() === label);
@@ -420,8 +417,8 @@ const pressInNotice = (text: string, label: string) =>
 export const signInDialog = (ready: (state: string) => boolean, what: string) =>
   waitForDevice(
     () =>
-      inObsidian(() => {
-        const el = document.querySelector<HTMLElement>("[data-zotlit-sign-in]");
+      inObsidian(({ all }) => {
+        const [el] = all("[data-zotlit-sign-in]");
         return {
           state: el?.getAttribute("data-state") ?? "closed",
           code: el?.querySelector("[data-sign-in-code]")?.textContent ?? "",
@@ -432,10 +429,10 @@ export const signInDialog = (ready: (state: string) => boolean, what: string) =>
 
 const pressInDialog = (label: string) =>
   inObsidian(
-    (_context, { label }) => {
-      const button = Array.from(
-        document.querySelectorAll<HTMLElement>("[data-zotlit-sign-in] button"),
-      ).find((candidate) => candidate.textContent === label);
+    ({ all }, { label }) => {
+      const button = all("[data-zotlit-sign-in] button").find(
+        (candidate) => candidate.textContent === label,
+      );
       if (!button) throw new Error(`The Sign-in dialog has no ${label}`);
       button.click();
     },
@@ -504,10 +501,8 @@ const pressInSettings = (rowName: string, label: string) =>
   waitForDevice(
     () =>
       inObsidian(
-        (_api, { rowName, label }) => {
-          const row = Array.from(
-            document.querySelectorAll<HTMLElement>(".setting-item"),
-          ).find(
+        ({ all }, { rowName, label }) => {
+          const row = all(".setting-item").find(
             (candidate) =>
               candidate.querySelector(".setting-item-name")?.textContent ===
               rowName,

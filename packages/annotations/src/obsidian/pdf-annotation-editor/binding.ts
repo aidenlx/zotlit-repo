@@ -135,6 +135,7 @@ export type AnnotationReads = Pick<
   | "createAnnotation"
   | "deleteAnnotation"
   | "deleteAnnotations"
+  | "discardConflict"
   | "discardTextDraft"
   | "discardTagDraft"
   | "editTextField"
@@ -150,6 +151,7 @@ export type AnnotationReads = Pick<
   | "redo"
   | "refresh"
   | "retryTextDraft"
+  | "retryWrite"
   | "submitTextField"
   | "submitTags"
   | "undo"
@@ -351,6 +353,10 @@ export class PdfViewBinding implements Disposable, HistorySurface, HoverParent {
 
   get session(): ReaderSession {
     return this.#session;
+  }
+
+  popupShowsQuestion(annotationKey: string): boolean {
+    return this.#popupHost?.showsQuestion(annotationKey) ?? false;
   }
 
   borrow(): BorrowedExcerptDocument | null {

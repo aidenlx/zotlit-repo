@@ -40,6 +40,7 @@ import {
   onlineLibraryDataItems,
   WEB_API_KEY_CONTROL,
 } from "#obsidian/library-source/settings-rows.ts";
+import { UnsentLibrary } from "#obsidian/library-source/unsent-library.ts";
 
 it("guides to the Companion only for Immutable Source without a Companion", () => {
   expect(showsCompanionHint("immutable", false)).toBe(true);
@@ -178,10 +179,25 @@ const EMPTY: StoredReplicaFolder = {
 
 const setupOtherData = Effect.fn("setupOtherData")(function* (
   listed: OtherDataView,
+  unsent: number | null = 0,
 ) {
   const data = yield* SubscriptionRef.make<OtherDataView>({ kind: "unread" });
   const read = yield* Deferred.make<void>();
   const calls: string[] = [];
+  const remove = Effect.sync(() => {
+    calls.push("removeUnsent");
+  });
+  const library = Layer.succeed(
+    UnsentLibrary,
+    UnsentLibrary.of(
+      Option.some({
+        changes: Stream.never,
+        left: Effect.succeed(
+          unsent === null ? null : { count: unsent, remove },
+        ),
+      }),
+    ),
+  );
   const services = yield* Layer.build(
     Layer.mock(LibrarySource)({
       active: "file",
@@ -200,7 +216,7 @@ const setupOtherData = Effect.fn("setupOtherData")(function* (
       removeData: Effect.sync(() => {
         calls.push("removeData");
       }),
-    }),
+    }).pipe(Layer.merge(library)),
   );
   const { tab, ran } = recordingRuns((yield* scopedSettingTab(services)).tab);
   const ctx = stubService<SettingTabContext>("SettingTabContext", {
@@ -264,15 +280,18 @@ it.effect(
     }).pipe(Effect.scoped),
 );
 
-it.effect(
-  "removes the data of this vault through the same confirmation and action as Remove online library data",
-  () =>
+it.effect.each([
+  [0, m.modal_online_remove_action(), ["removeData", "removeUnsent"]],
+  [3, m.modal_online_remove_unsent_action(), ["removeData", "removeUnsent"]],
+  [null, m.modal_online_remove_action(), ["removeData"]],
+] as const)(
+  "removes the data of this vault after the question for %s unsent annotations",
+  ([unsent, action, removed]) =>
     Effect.gen(function* () {
-      const { calls, page, ran } = yield* setupOtherData({
-        kind: "listed",
-        scope: "gone-vaults",
-        folders: [],
-      });
+      const { calls, page, ran } = yield* setupOtherData(
+        { kind: "listed", scope: "gone-vaults", folders: [] },
+        unsent,
+      );
       const dialog = confirmation();
       try {
         const row = page().row("settings_online_data_this") as {
@@ -280,9 +299,9 @@ it.effect(
         };
         row.action(document.createElement("div"), 0);
         expect(calls).toEqual([]);
-        dialog.press(m.modal_online_remove_action());
+        dialog.press(action);
         yield* ran(1);
-        expect(calls).toEqual(["removeData"]);
+        expect(calls).toEqual(removed);
       } finally {
         dialog.restore();
       }

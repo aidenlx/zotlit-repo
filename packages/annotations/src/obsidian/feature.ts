@@ -1,4 +1,4 @@
-import { Effect, Layer } from "effect";
+import { Effect, Layer, Option } from "effect";
 
 import { VaultDiskOption } from "@zotlit/obsidian-kit/obsidian-vault-disk.ts";
 import { revealSetting } from "@zotlit/obsidian-kit/open-settings.ts";
@@ -8,6 +8,7 @@ import { QueryClients } from "@zotlit/plugin-services/core/query-client/service.
 import { ZoteroPref } from "@zotlit/plugin-services/core/zotero-pref/service.ts";
 import { AttachmentResolver } from "@zotlit/plugin-services/obsidian/attachment-resolver/service.ts";
 import { LibrarySource } from "@zotlit/plugin-services/obsidian/library-source/tag.ts";
+import { UnsentLibrary } from "@zotlit/plugin-services/obsidian/library-source/unsent-library.ts";
 import { NoteIndex } from "@zotlit/plugin-services/obsidian/note-index/service.ts";
 import type { SettingTabContext } from "@zotlit/plugin-services/obsidian/setting-tab/context.ts";
 import { UseLedger } from "@zotlit/plugin-services/obsidian/use-ledger/service.ts";
@@ -124,6 +125,11 @@ export const annotations = defineFeature({
           layerAnnotationRepository({ writeBackend: writeBackendOf(source) }),
         ),
       ),
+    ),
+    serviceGroup(
+      "UnsentLibrary",
+      { provides: [UnsentLibrary] },
+      Layer.succeed(UnsentLibrary, UnsentLibrary.of(Option.none())),
     ),
     serviceGroup(
       "CapabilityNotices",

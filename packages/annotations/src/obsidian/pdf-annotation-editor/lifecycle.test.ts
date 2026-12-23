@@ -15,6 +15,7 @@ import { Scope as ObsidianScope } from "obsidian";
 import { beforeEach, afterEach, expect } from "vitest";
 
 import {
+  Menu,
   resetMockPlatform,
   setMockPlatform,
 } from "@zotlit/obsidian-kit/__mocks__/obsidian.ts";
@@ -29,6 +30,7 @@ import { stubService } from "@zotlit/plugin-kernel/__fixtures__/service-stub.ts"
 
 import { PdfAnnotationEditor } from "./service.ts";
 
+import { onlineRepository } from "#__fixtures__/online-annotations.ts";
 import {
   annotationReads,
   attachmentReads,
@@ -39,6 +41,7 @@ import {
 } from "#__fixtures__/pdf-annotation-editor.ts";
 import {
   attachReader,
+  attachSourceReader,
   editorFixtureLayer,
 } from "#__fixtures__/pdf-annotation-editor/editor.ts";
 
@@ -175,5 +178,55 @@ it.effect(
       yield* Effect.promise(() => binding.refreshed);
       const bindings = yield* editor.bindings;
       expect(bindings).toEqual([]);
+    }),
+);
+
+it.effect(
+  "offers Undo in More options of a PDF of the online library after a delete",
+  () =>
+    Effect.gen(function* () {
+      const h = host();
+      const { service: annotations } = yield* onlineRepository();
+      const context = yield* Layer.build(
+        editorFixtureLayer({
+          app: h.app,
+          workspace: h.workspace,
+          attachments: attachmentReads(),
+          annotations,
+          capabilityGestures: capabilityGestures(),
+          markGestures: markGestures(),
+          noteIndex: { getNotesByItemKey: () => Effect.succeed([]) },
+          settings: readerSettings(),
+        }),
+      );
+      const editor = Context.get(context, PdfAnnotationEditor);
+      attachSourceReader(editor, h.view, {
+        key: "RGRPDF24",
+        owner: "zotlit-attachment",
+      });
+      h.reader.openDocument();
+      const binding = (yield* editor.bindings)[0]!;
+      yield* Effect.promise(() => binding.refreshed);
+      const moreOptions = () => {
+        const menu = new Menu();
+        h.workspace.trigger("leaf-menu", menu, { view: h.view });
+        return menu.items;
+      };
+      expect(moreOptions().map(({ disabled }) => disabled)).toEqual([
+        true,
+        true,
+      ]);
+
+      yield* annotations.deleteAnnotation("PUPR5FG5");
+      const [undo, redo] = moreOptions();
+      expect(undo!.disabled).toBe(false);
+      expect(redo!.disabled).toBe(true);
+      undo!.click();
+      yield* Effect.promise(() => binding.stepped);
+
+      const held = yield* annotations.peek("RGRPDF24");
+      expect(held!.value.annotations.map(({ key }) => key)).toContain(
+        "PUPR5FG5",
+      );
     }),
 );

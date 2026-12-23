@@ -388,7 +388,7 @@ export function answerView(
       onFormulaFault: "leave-out",
       sort: view.sort,
       limit: view.limit ?? null,
-      matchesShown: view.matchesShown,
+      otherMatchesShown: view.otherMatchesShown,
       countMode: view.countMode,
       context: view.context,
       libraries: available.map(queryLibrary),

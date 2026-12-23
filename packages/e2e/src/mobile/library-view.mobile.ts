@@ -13,6 +13,7 @@ import { startFakeZoteroServer } from "@zotlit/web-library/fake-zotero-api/serve
 import {
   adb,
   inObsidian,
+  openMenu,
   reverse,
   savedLogcat,
   screenshot,
@@ -160,8 +161,8 @@ const typeSearch = (text: string) =>
     { text },
   );
 
-async function tap(selector: string, text: string) {
-  const { x, y } = await inObsidian(
+const placeOf = (selector: string, text: string) =>
+  inObsidian(
     (_context, { selector, text }) => {
       const target = Array.from(
         document.querySelectorAll<HTMLElement>(selector),
@@ -172,13 +173,28 @@ async function tap(selector: string, text: string) {
       );
       if (!target) throw new Error(`No ${selector} shows ${text}`);
       const box = target.getBoundingClientRect();
+      const x = box.left + box.width / 2;
+      const y = box.top + box.height / 2;
       return {
-        x: Math.round((box.left + box.width / 2) * devicePixelRatio),
-        y: Math.round((box.top + box.height / 2) * devicePixelRatio),
+        x: Math.round(x * devicePixelRatio),
+        y: Math.round(y * devicePixelRatio),
+        onTop: target.contains(document.elementFromPoint(x, y)),
       };
     },
     { selector, text },
   );
+
+/** The quick switcher of Obsidian 1.16 rests below the screen before it slides in, so its place counts only on the screen. */
+async function tap(selector: string, text: string) {
+  let last = "";
+  const { x, y } = await waitForDevice(() => placeOf(selector, text), {
+    ready: ({ x, y, onTop }) => {
+      const before = last;
+      last = `${x} ${y}`;
+      return onTop && last === before;
+    },
+    what: `${selector} with ${text} to rest on the screen`,
+  });
   await adb(["shell", "input", "tap", String(x), String(y)]);
 }
 
@@ -285,18 +301,11 @@ const longPressAt = async (x: number, y: number) => {
   ]);
 };
 
-const menuItems = () =>
-  inObsidian(
-    () =>
-      (document.querySelector<HTMLElement>(".menu")?.innerText ?? "")
-        .split("\n")
-        .map((line) => line.trim())
-        .filter((line) => line !== ""),
-    undefined,
-  );
+const menuItems = async () =>
+  ((await openMenu()) ?? []).map((entry) => entry.title);
 
 const closeMenu = async () => {
-  await adb(["shell", "input", "keyevent", "KEYCODE_ESCAPE"]);
+  await adb(["shell", "input", "keyevent", "KEYCODE_BACK"]);
   await waitForDevice(menuItems, {
     ready: (items) => items.length === 0,
     what: "the row menu to close",
@@ -607,8 +616,8 @@ describe("The Library View and the quick switcher on Android", () => {
 
     await waitForDevice(
       () =>
-        inObsidian(() => {
-          const shown = document.querySelectorAll<HTMLElement>(".notice");
+        inObsidian(({ all }) => {
+          const shown = all(".notice");
           for (const notice of shown) notice.click();
           return shown.length;
         }, undefined),
@@ -677,10 +686,16 @@ describe("The Library View and the quick switcher on Android", () => {
       what: "Deselect all to list every paper again",
     });
     await filterTags("");
-    await tap("[data-library-tree-toggle]", "");
+    const beside = await inObsidian(() => {
+      const tree = document
+        .querySelector("[data-library-tree]")!
+        .getBoundingClientRect();
+      return { x: (tree.right + innerWidth) / 2, y: tree.bottom - 12 };
+    }, undefined);
+    await tapAt(beside.x, beside.y);
     await waitForDevice(tagFacet, {
       ready: ({ tags }) => tags.length === 0,
-      what: "the closed Library tree to drop its tags",
+      what: "a tap beside the open Library tree to close it and drop its tags",
     });
 
     await tap("[data-query-papers-row]", NOTED.title);
@@ -828,8 +843,8 @@ describe("The Library View and the quick switcher on Android", () => {
 
     await waitForDevice(
       () =>
-        inObsidian(() => {
-          const shown = document.querySelectorAll<HTMLElement>(".notice");
+        inObsidian(({ all }) => {
+          const shown = all(".notice");
           for (const notice of shown) notice.click();
           return shown.length;
         }, undefined),

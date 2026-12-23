@@ -247,6 +247,7 @@ export interface HeldDraftActions {
 }
 
 export interface ConflictActions {
+  allowEditing: () => void;
   applyAgain: () => void;
   discardConflict: () => void;
 }
@@ -314,6 +315,7 @@ const HELD_DRAFT_VERB: Record<HeldDraftAction["kind"], keyof HeldDraftActions> =
 const CONFLICT_VERB: Record<ConflictVerb, keyof ConflictActions> = {
   "apply-again": "applyAgain",
   "delete-anyway": "applyAgain",
+  "allow-editing": "allowEditing",
   discard: "discardConflict",
 };
 
@@ -450,7 +452,7 @@ export function renderConflictPanel(
     conflict.actions.map(({ kind, label }) => ({
       label,
       primary: false,
-      enabled: kind === "discard" || live,
+      enabled: live || kind === "discard" || kind === "allow-editing",
       run: () => actions[CONFLICT_VERB[kind]](),
     })),
   );

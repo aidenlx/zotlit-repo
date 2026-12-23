@@ -15,6 +15,7 @@ import {
   countAtLeast,
   foundNothing,
   ItemQuerySearch,
+  matchesOfHit,
   searchIndexes,
 } from "./search.ts";
 
@@ -84,9 +85,9 @@ export function hitsByKind(
     ),
   );
   for (const itemID of itemIDs)
-    for (const { kind } of set.rows.get(itemID)!.hits) {
-      const count = counts.get(kind);
-      if (count !== undefined) counts.set(kind, count + 1);
+    for (const hit of set.rows.get(itemID)!.hits) {
+      const count = counts.get(hit.kind);
+      if (count !== undefined) counts.set(hit.kind, count + matchesOfHit(hit));
     }
   return Object.fromEntries(
     counts
