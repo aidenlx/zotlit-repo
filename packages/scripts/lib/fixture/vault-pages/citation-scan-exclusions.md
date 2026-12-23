@@ -89,7 +89,7 @@ Expected: the comment contributes zero occurrences on all listed surfaces.
 
 Expected: the comment contributes zero occurrences on all listed surfaces.
 
-## Comment inside a Citation Cluster (final review round)
+## Comment inside a Citation Cluster
 
 [@rougierTenSimpleRules2014 and %% @Hensher2011 %%]
 

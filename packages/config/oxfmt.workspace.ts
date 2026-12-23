@@ -16,7 +16,7 @@ export default defineConfig({
     "packages/scripts/lib/fixture/graph-pages/**",
     // The scanner corpus is input that the scanner revision test hashes as written.
     "packages/citations/src/__fixtures__/citation-index/scanner-revision-corpus/**",
-    // pdf.js, the pdf-structure port, the Zotero copies and the ZotLit Cloud contract are upstream (provenance.json).
+    // pdf.js, the pdf-structure port and the Zotero copies are upstream (provenance.json).
     "packages/pdfjs/dist/**",
     "packages/pdf-structure/src/vendor/*.js",
     "packages/zotero-types/zotero-schema/**",

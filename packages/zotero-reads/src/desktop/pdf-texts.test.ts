@@ -177,6 +177,82 @@ describe.skipIf(LIBRARY === null)("the text of the PDFs", () => {
   );
 
   it.effect(
+    "gives the text of a range of pages over two parts of the record, and the label of each page",
+    Effect.fnUntraced(
+      function* () {
+        const texts = yield* PdfTexts;
+        yield* texts.library;
+        const lines = Array.from(
+          { length: 40 },
+          (_, at) => `Pa${"a".repeat(at)}ge.`,
+        );
+        const pages = lines.map((line, at) => [line, `${at + 101}`]);
+        yield* texts.keep(pdf(11, "PDF00001", "book"), {
+          parts: encodeRecord(printedRecord(pages)),
+          pageCount: 40,
+          textPages: 40,
+        });
+
+        const facts = yield* texts.facts(11);
+        expect(facts).toEqual({
+          _tag: "Read",
+          pageCount: 40,
+          textPages: 40,
+          pageLabels: lines.map((_, at) => `${at + 101}`),
+        });
+        const range = { itemID: 11, first: 30, end: 35, maxCharacters: 1000 };
+        const read = yield* texts.pageTexts(range);
+        expect(read).toEqual(lines.slice(30, 35));
+        const cut = yield* texts.pageTexts({ ...range, maxCharacters: 5 });
+        expect(cut).toEqual(lines.slice(30, 32));
+        const other = yield* texts.facts(12);
+        expect(other).toEqual({ _tag: "Unread" });
+      },
+      Effect.provide(layerWindow(SEED)),
+    ),
+  );
+
+  it.effect(
+    "gives the outline with the level and the page of each entry, and no blank page label",
+    Effect.fnUntraced(
+      function* () {
+        const texts = yield* PdfTexts;
+        yield* texts.library;
+        const entry = (title: string, parent: number | null, page: number) => ({
+          title,
+          parent,
+          target: { page, x: null, y: null },
+        });
+        yield* texts.keep(pdf(12, "PDF00002", "outlined"), {
+          ...RIVERS,
+          parts: encodeRecord(
+            printedRecord([["One"], ["Two"], ["Three"]], {
+              detectedLabels: ["", "-", "iii"],
+              outline: [
+                entry("Lakes\r", null, 0),
+                entry("Depth", 0, 1),
+                { ...entry("Web", 0, 0), target: null },
+                entry("Rivers", null, 3),
+              ],
+            }),
+          ),
+        });
+
+        const outline = yield* texts.outline(12);
+        expect(outline).toEqual([
+          { title: "Lakes", level: 1, pageIndex: 0 },
+          { title: "Depth", level: 2, pageIndex: 1 },
+          { title: "Web", level: 2, pageIndex: null },
+          { title: "Rivers", level: 1, pageIndex: null },
+        ]);
+        const facts = yield* texts.facts(12);
+        expect(facts).toMatchObject({ pageLabels: [null, null, "iii"] });
+      },
+      Effect.provide(layerWindow(SEED)),
+    ),
+  );
+
+  it.effect(
     "asks for a PDF again whose text is of an earlier version of the extraction, and finds the new text only",
     Effect.fnUntraced(function* () {
       const store = String(++stores);

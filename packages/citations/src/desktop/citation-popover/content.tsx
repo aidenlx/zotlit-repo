@@ -319,14 +319,6 @@ export type CitationPopoverEntryAction =
   | "library"
   | "attachment";
 
-export function entryActions(
-  block: CitationEntryBlock,
-): readonly CitationPopoverEntryAction[] {
-  return block.attachments === "unreadable" || block.attachments.length > 0
-    ? ["note", "zotero", "library", "attachment"]
-    : ["note", "zotero", "library"];
-}
-
 export function runEntryAction(
   action: CitationPopoverEntryAction,
   block: CitationEntryBlock,

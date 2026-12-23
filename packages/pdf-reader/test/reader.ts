@@ -33,12 +33,6 @@ export function installStyles(): void {
   document.head.append(style);
 }
 
-export function prependStyles(css: string): void {
-  const style = document.createElement("style");
-  style.textContent = css;
-  document.head.prepend(style);
-}
-
 export function addStyle(element: HTMLElement, declarations: string): void {
   element.style.cssText += declarations;
 }

@@ -1,6 +1,6 @@
 import type { PageFacts } from "#pdf-record/index.ts";
 
-/** The version of the rules of this file and of the printed labels. An index of another version is made again from the records. */
+/** The version of what the page index stores: `pageLines`, `pageBody`, `withNextPage` and the printed labels. An index of another version is made again from the records. */
 export const PAGE_RULES_VERSION = 1;
 
 /** So that a phrase over the page end is found. */
@@ -27,16 +27,18 @@ interface Line {
   readonly text: string;
   readonly y: number;
   readonly hyphenDropped: boolean;
+  readonly endsParagraph: boolean;
 }
 
 const linesOf = (page: PageFacts): Line[] =>
   page.status === "failed"
     ? []
-    : page.lines.map(({ text, box, hyphenDropped }, place) => ({
+    : page.lines.map(({ text, box, hyphenDropped, endsParagraph }, place) => ({
         place,
         text,
         y: box[3],
         hyphenDropped,
+        endsParagraph,
       }));
 
 function edgeLines(lines: readonly Line[]): ReadonlySet<Line> {
@@ -197,18 +199,37 @@ export function pageLines(pages: readonly PageFacts[]): PageLines[] {
   }));
 }
 
-export const pageBody = (
-  page: PageFacts,
-  { furniture, hyphens }: PageLines,
+const joinLines = (
+  lines: readonly Line[],
+  hyphens: readonly number[],
+  lineEnd: (line: Line) => string,
 ): string =>
-  bodyLines(linesOf(page), furniture)
+  lines
     .map((line) => {
       const start = beforeHyphen(line);
-      if (start === null) return `${line.text} `;
+      if (start === null) return line.text + lineEnd(line);
       return hyphens.includes(line.place) ? `${start}-` : start;
     })
     .join("")
     .trim();
+
+export const pageBody = (
+  page: PageFacts,
+  { furniture, hyphens }: PageLines,
+): string => joinLines(bodyLines(linesOf(page), furniture), hyphens, () => " ");
+
+/** A word that the page end divides keeps its hyphen, because its rest is on the next page. */
+export function pageBodyWithBreaks(
+  page: PageFacts,
+  { furniture, hyphens }: PageLines,
+): string {
+  const lines = bodyLines(linesOf(page), furniture);
+  return joinLines(
+    lines,
+    [...hyphens, ...lines.slice(-1).map(({ place }) => place)],
+    ({ endsParagraph }) => (endsParagraph ? "\n\n" : "\n"),
+  );
+}
 
 const WORD_REST =
   /^[^\s\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}]*/u;
