@@ -12,6 +12,7 @@ import {
   captureSelection,
   ingestRecords,
   selectMark,
+  setCommenting,
 } from "./reader-surface-state.ts";
 
 import {
@@ -91,8 +92,11 @@ function host() {
   };
 }
 
+const KEYBOARD_HEIGHT = "--keyboard-height";
+
 afterEach(() => {
   document.body.empty();
+  document.documentElement.style.removeProperty(KEYBOARD_HEIGHT);
 });
 
 it("reads no layout on a scroll while nothing floats", () => {
@@ -142,4 +146,20 @@ it("tells the create variant its anchor left the screen, so it can drop its sele
   expect(h.popup()).toBeNull();
   expect(h.create.unanchored).toHaveBeenCalledOnce();
   expect(h.selected.unanchored).not.toHaveBeenCalled();
+});
+
+it("keeps the comment editor while the keyboard of a phone covers its mark", () => {
+  using h = host();
+  update(h.surface, selectMark("WORD2222"));
+  update(h.surface, setCommenting(true));
+  const editor = h.popup();
+
+  document.documentElement.style.setProperty(KEYBOARD_HEIGHT, "263px");
+  h.selected.moveTo(null);
+  h.host.sync();
+  expect(h.popup()).toBe(editor);
+
+  document.documentElement.style.setProperty(KEYBOARD_HEIGHT, "0px");
+  h.host.sync();
+  expect(h.popup()).toBeNull();
 });
