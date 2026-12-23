@@ -78,6 +78,7 @@ export interface CandidateRelation {
 
 export interface CandidateParentRelation {
   readonly dataset: () => CandidateDataset;
+  readonly sweepsParents?: true;
   readonly readChildren: (page: {
     libraryID: number;
     limit: number;

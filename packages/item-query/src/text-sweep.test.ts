@@ -519,34 +519,27 @@ it.each([
   ['A "quoted" title', '"quoted"'],
   [`${"long ".repeat(400)}end`, "long end"],
 ])(
-  "sweeps the title of the paper for its child rows %#",
+  "sweeps the title of the paper for its Annotations %#",
   async (stored, text) => {
     using scenario = openScenarioDatabase(connectClient, { annotations: true });
     title(scenario, "ART2FULL", stored);
-    for (const [dataset, expected] of [
-      [ANNOTATIONS, ANNOTATED],
-      [ATTACHMENTS, ["PDF2LINK", "PDF2LIVE", "URL2LIVE", "WEB2LIVE"]],
-    ] as const) {
-      const filter = `item.title.contains(${JSON.stringify(text)})`;
-      const run = await query(scenario, filter, {
-        dataset,
-        tuning: { capRatio: 1 },
-      });
-      const scanned = await query(scenario, filter, {
-        dataset,
-        tuning: { forceScan: true },
-      });
-      expect(new Set(result(run).rows!.map((row) => row.indexedKey))).toEqual(
-        new Set(expected),
-      );
-      expect(result(run)).toEqual(result(scanned));
-      expect(statements(run).map((s) => s.reader)).toContain(
-        "text-sweep-window",
-      );
-      expect(
-        statements(run).filter((s) => s.reader.endsWith("scan-page")),
-      ).toEqual([]);
-    }
+    const filter = `item.title.contains(${JSON.stringify(text)})`;
+    const run = await query(scenario, filter, {
+      dataset: ANNOTATIONS,
+      tuning: { capRatio: 1 },
+    });
+    const scanned = await query(scenario, filter, {
+      dataset: ANNOTATIONS,
+      tuning: { forceScan: true },
+    });
+    expect(new Set(result(run).rows!.map((row) => row.indexedKey))).toEqual(
+      new Set(ANNOTATED),
+    );
+    expect(result(run)).toEqual(result(scanned));
+    expect(statements(run).map((s) => s.reader)).toContain("text-sweep-window");
+    expect(
+      statements(run).filter((s) => s.reader.endsWith("scan-page")),
+    ).toEqual([]);
   },
 );
 
@@ -556,6 +549,21 @@ it.each([
     ITEMS,
     'attachments.filter(value.item.title.icontains("Exact")).length > 0',
     ["ART2FULL"],
+  ],
+  [
+    ITEMS,
+    'attachments.filter(value.item.title.contains("Exact")).length > 0',
+    ["ART2FULL"],
+  ],
+  [
+    ATTACHMENTS,
+    'annotations.filter(value.item.title.contains("Exact")).length > 0',
+    ["PDF2LINK", "PDF2LIVE"],
+  ],
+  [
+    ATTACHMENTS,
+    'item.title.contains("Exact")',
+    ["PDF2LINK", "PDF2LIVE", "URL2LIVE", "WEB2LIVE"],
   ],
   [ATTACHMENTS, 'title.icontains("Text")', ["PDF2LIVE"]],
   [ANNOTATIONS, 'text.icontains("text")', []],

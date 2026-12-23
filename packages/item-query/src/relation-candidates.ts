@@ -107,9 +107,10 @@ function planRelatedCandidates(
           const target = relation.dataset();
           const leaf = target.lowerCandidate(expression, sources);
           if (leaf === null) {
-            const sweep = root
-              ? target.lowerSweep?.(expression, sources)
-              : null;
+            const sweep =
+              root && relation.sweepsParents
+                ? target.lowerSweep?.(expression, sources)
+                : null;
             return sweep
               ? {
                   kind: "leaf",
@@ -198,19 +199,24 @@ export const readDatasetCandidates = Effect.fnUntraced(function* (
     cap,
     libraryItems,
     sparseRatio,
+    capRatio,
   }: {
     libraryID: number;
     cap: number;
     libraryItems: number | undefined;
     sparseRatio: number;
+    capRatio: number;
   },
 ) {
   let scope: SweepScope | undefined;
   const sweep = Effect.gen(function* () {
-    scope ??= {
-      libraryRows: libraryItems ?? (yield* readLibraryRowCount(libraryID)),
+    if (scope) return scope;
+    const libraryRows = libraryItems ?? (yield* readLibraryRowCount(libraryID));
+    scope = {
+      libraryRows,
       maxItemID: yield* readMaxItemID,
       sparseRatio,
+      paperLimit: Math.floor(libraryRows * capRatio) + 1,
     };
     return scope;
   });
@@ -226,11 +232,12 @@ function sweptPaperChildren(
   { readChildren }: CandidateParentRelation,
 ): CandidateSetReader {
   return Effect.fnUntraced(function* ({ libraryID, limit, sweep }) {
+    const scope = yield* sweep;
     const papers = yield* readTextSweep({
-      ...(yield* sweep),
+      ...scope,
       libraryID,
       leaf,
-      limit,
+      limit: Math.min(limit, scope.paperLimit),
     });
     if (typeof papers === "string") return papers;
     const { itemIDs } = yield* readChildren({
