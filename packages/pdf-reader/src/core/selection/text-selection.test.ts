@@ -21,7 +21,7 @@ it.skipIf(!testElectron)(
     onTestFailed(() => {
       process.stdout.write(`${JSON.stringify(report, null, 2)}\n`);
     });
-    const { turned, columns, menus, ...gestures } = report;
+    const { turned, columns, besideLineEnd, menus, ...gestures } = report;
     expect(gestures).toEqual({
       word: "resume",
       wordAgain: "naive",
@@ -48,6 +48,19 @@ it.skipIf(!testElectron)(
       endsAboveStart: true,
       handlesUnderBar: 0,
       overCoveredSpace: false,
+    });
+    expect(besideLineEnd).toEqual({
+      pastStamp:
+        "another wide line that is as wide as the whole column short right end. Stamp that runs up the margin of the page Another page begins",
+      droppedByStamp:
+        "Stamp that runs up the margin of the page Another page begins",
+      grabbedAgain:
+        "another wide line that is as wide as the whole column short right end. Stamp that runs up the margin of the page Another page begins",
+      pastShortLine: "Second column starts",
+      onTurnedPage:
+        "more. Running header of a page with a wide table  Table of the numbers that need a wide page First ro",
+      pressedByStamp: "short",
+      cutAtEmptyPage: "words before a page with no text",
     });
     expect(menus).toEqual({
       afterSelecting: 0,

@@ -1,8 +1,13 @@
-import type { PdfReader, ReaderExtension } from "#/core/index.ts";
+import type {
+  PdfReader,
+  ReaderExtension,
+  WholeDocumentSource,
+} from "#/core/index.ts";
 import type { FixturePdf } from "#test/fixtures.ts";
 import type { TestHost } from "#test/host.ts";
 
 import { testHost } from "#test/host.ts";
+import { buildPdf, bytesSource } from "#test/pdf.ts";
 import {
   fixtureSource,
   forkText,
@@ -44,6 +49,15 @@ export interface TextSelectionReport {
     readonly endsAboveStart: boolean;
     readonly handlesUnderBar: number;
     readonly overCoveredSpace: boolean;
+  };
+  readonly besideLineEnd: {
+    readonly pastStamp: string | null;
+    readonly droppedByStamp: string | null;
+    readonly grabbedAgain: string | null;
+    readonly pastShortLine: string | null;
+    readonly onTurnedPage: string | null;
+    readonly pressedByStamp: string | null;
+    readonly cutAtEmptyPage: string | null;
   };
   readonly menus: {
     readonly afterSelecting: number;
@@ -125,6 +139,22 @@ class Hand {
     return this.#held(id, at);
   }
 
+  async moveEnd(
+    end: "start" | "end",
+    path: readonly Point[],
+  ): Promise<string | null> {
+    const [x, y] = middle(this.handle(end).getBoundingClientRect());
+    const [endX, endY] = middle(
+      this.handle(end)
+        .querySelector("[data-zpr-part='selection-stem']")!
+        .getBoundingClientRect(),
+    );
+    const grip = this.hold(end);
+    for (const [toX, toY] of path)
+      await grip.move([toX + x - endX, toY + y - endY]);
+    return grip.lift();
+  }
+
   handle(end: "start" | "end"): HTMLElement {
     return this.#reader.root.querySelector<HTMLElement>(
       `[data-zpr-part='selection-handle'][data-end='${end}']`,
@@ -177,10 +207,14 @@ const middle = (box: DOMRect): Point => [
   box.y + box.height / 2,
 ];
 
-async function mounted(name: FixturePdf, extension?: ReaderExtension<null>) {
-  const host: TestHost = testHost(name);
+async function mounted(
+  name: FixturePdf | WholeDocumentSource,
+  extension?: ReaderExtension<null>,
+) {
+  const source = typeof name === "string" ? fixtureSource(name) : name;
+  const host: TestHost = testHost(source.name);
   const fixture = mountFixture(engine, {
-    source: fixtureSource(name),
+    source,
     host: Object.assign(host, {
       ownTextSelection: true,
       legacyText: () => forkText(() => fixture.reader),
@@ -402,6 +436,126 @@ async function barOverCoveredSpace(
   return bottom > view.top + free;
 }
 
+function stampedPaper(): Uint8Array {
+  const text = (x: number, y: number, words: string) =>
+    `BT /F1 12 Tf ${x} ${y} Td (${words}) Tj ET`;
+  const turned = (x: number, y: number, words: string) =>
+    `BT /F1 12 Tf 0 1 -1 0 ${x} ${y} Tm (${words}) Tj ET`;
+  const lines = (x: number, y: number, words: readonly string[]) =>
+    words.map((line, at) => text(x, y - at * 14, line));
+  const pages = [
+    [
+      ...lines(72, 420, [
+        "The left column begins with a line",
+        "that is as wide as the whole column",
+        "short left end.",
+      ]),
+      ...lines(330, 420, [
+        "Second column starts on this line",
+        "and it goes on with another wide line",
+        "that is as wide as the whole column",
+        "short right end.",
+      ]),
+      turned(30, 300, "Stamp that runs up the margin of the page"),
+    ],
+    lines(72, 720, ["Another page begins here with a line", "and one more."]),
+    [
+      text(72, 580, "Running header of a page with a wide table"),
+      turned(200, 520, "Table of the numbers that need a wide page"),
+      turned(214, 520, "First row of the turned table with a number"),
+    ],
+    [text(72, 580, "Some words before a page with no text")],
+    [],
+    [text(72, 720, "The text after a page that has none")],
+  ];
+  return buildPdf([
+    "<< /Type /Catalog /Pages 2 0 R >>",
+    `<< /Type /Pages /Kids [${pages.map((_, at) => `${3 + at * 2} 0 R`).join(" ")}] /Count ${pages.length} >>`,
+    ...pages.flatMap((content, at) => {
+      const stream = content.join("\n");
+      return [
+        `<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 ${content.length > 0 ? 792 : 60}] /Contents ${4 + at * 2} 0 R /Resources << /Font << /F1 << /Type /Font /Subtype /Type1 /BaseFont /Helvetica >> >> >> >>`,
+        `<< /Length ${stream.length} >>\nstream\n${stream}\nendstream`,
+      ];
+    }),
+  ]);
+}
+
+async function besideLineEnd(): Promise<TextSelectionReport["besideLineEnd"]> {
+  const { fixture, reader, hand } = await mounted(
+    bytesSource("stamped.pdf", stampedPaper()),
+  );
+  using _ = fixture;
+  reader.set({ zoom: 0.3 });
+  await within("page 2", reader.whenRendered(1));
+  await within("settled", reader.settled());
+  const at = (pageIndex: number, words: string) =>
+    middle(boxOf(reader, pageIndex, words));
+  const startOf = (pageIndex: number, words: string): Point => {
+    const box = boxOf(reader, pageIndex, words);
+    return [box.left + 1, middle(box)[1]];
+  };
+  const rightOf = (words: string, by: number): Point => {
+    const box = boxOf(reader, 0, words);
+    return [box.right + by, middle(box)[1]];
+  };
+  const select = async (pageIndex: number, word: string) => {
+    reader.textSelection?.clear();
+    await (await hand.press(at(pageIndex, word))).lift();
+  };
+  const blank = [rightOf("right end.", 6), rightOf("right end.", 12)];
+
+  await select(1, "begins");
+  const pastStamp = await hand.moveEnd("start", [
+    ...blank,
+    startOf(0, "another"),
+  ]);
+
+  await select(1, "begins");
+  const droppedByStamp = await hand.moveEnd("start", blank);
+  const grabbedAgain = await hand.moveEnd("start", [startOf(0, "another")]);
+
+  await select(0, "starts");
+  const pastShortLine = await hand.moveEnd("start", [
+    at(0, "short"),
+    rightOf("left end.", 6),
+    rightOf("left end.", 12),
+  ]);
+
+  await select(0, "right");
+  const stamp = boxOf(reader, 0, "Stamp that runs up the margin of the page");
+  const text = boxOf(reader, 0, "short left end.");
+  const pressedByStamp = await (
+    await hand.press([
+      text.left - (text.left - stamp.right) / 4,
+      middle(text)[1],
+    ])
+  ).lift();
+
+  await reader.navigate({ pageIndex: 1 });
+  await within("page 3", reader.whenRendered(2));
+  await within("settled", reader.settled());
+  await select(1, "more");
+  const onTurnedPage = await hand.moveEnd("end", [at(2, "ow")]);
+
+  await reader.navigate({ pageIndex: 3 });
+  await within("page 6", reader.whenRendered(5));
+  await within("settled", reader.settled());
+  await select(3, "before");
+  await hand.moveEnd("end", [at(5, "after")]);
+  reader.textSelection?.endOn(4);
+  const cutAtEmptyPage = await hand.moveEnd("start", [startOf(3, "words")]);
+  return {
+    pastStamp,
+    droppedByStamp,
+    grabbedAgain,
+    pastShortLine,
+    onTurnedPage,
+    pressedByStamp,
+    cutAtEmptyPage,
+  };
+}
+
 async function menus(): Promise<TextSelectionReport["menus"]> {
   let reader: PdfReader | null = null;
   const extension: ReaderExtension<null> = {
@@ -480,6 +634,7 @@ export async function run(): Promise<TextSelectionReport> {
       ...(await gestures()),
       turned: await turned(),
       columns: await columns(),
+      besideLineEnd: await besideLineEnd(),
       menus: await menus(),
     };
   } finally {

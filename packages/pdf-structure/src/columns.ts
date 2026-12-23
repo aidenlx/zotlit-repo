@@ -35,12 +35,14 @@ const around = (extents: readonly Extent[]): Extent => [
 export const alongOf = (char: StructuredChar, vertical: boolean): Extent =>
   vertical ? [char.rect[1], char.rect[3]] : [char.rect[0], char.rect[2]];
 
+export const isVertical = ({ rotation }: StructuredChar): boolean =>
+  rotation === 90 || rotation === 270;
+
 function lineOf(
   chars: readonly StructuredChar[],
   firstIndex: number,
 ): TextLine {
-  const { rotation } = chars[0]!;
-  const vertical = rotation === 90 || rotation === 270;
+  const vertical = isVertical(chars[0]!);
   const axis = vertical ? 0 : 1;
   return {
     vertical,

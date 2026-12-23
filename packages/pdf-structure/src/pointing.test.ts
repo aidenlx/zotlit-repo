@@ -2,7 +2,7 @@ import type { StructuredChar } from "#chars.ts";
 import type { WordCutter } from "#pointing.ts";
 import { describe, expect, it } from "vitest";
 
-import { textColumns } from "#columns.ts";
+import { isVertical, textColumns } from "#columns.ts";
 import * as pointing from "#pointing.ts";
 import { offsetBeside, wordAt } from "#pointing.ts";
 
@@ -68,8 +68,15 @@ const word = (chars: StructuredChar[], index: number) => {
 const nearestChar = (
   chars: StructuredChar[],
   point: { x: number; y: number },
-  previousIndex?: number,
-) => pointing.nearestChar(textColumns(chars), point, previousIndex)!;
+  touched?: number,
+) =>
+  pointing.nearestChar(
+    textColumns(chars),
+    point,
+    touched === undefined
+      ? undefined
+      : { vertical: isVertical(chars[touched]!), touched },
+  )!;
 
 describe("a finger on or between two lines", () => {
   const page = [

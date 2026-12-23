@@ -13,6 +13,12 @@ export interface NearestChar {
   readonly pdfDistance: number;
 }
 
+export interface MovingEnd {
+  readonly vertical: boolean;
+  /** The character that the end touched last, if it is on this page. */
+  readonly touched?: number;
+}
+
 function least<T>(
   values: readonly T[],
   costOf: (value: T) => readonly [number, number],
@@ -104,21 +110,22 @@ function columnsBeside(
 export function nearestChar(
   columns: readonly TextColumn[],
   point: Point,
-  previousIndex?: number,
+  end?: MovingEnd,
 ): NearestChar | null {
-  const held = columns.find(({ lines }) =>
-    lines.some(
-      ({ firstIndex, chars }) =>
-        previousIndex !== undefined &&
-        previousIndex >= firstIndex &&
-        previousIndex < firstIndex + chars.length,
-    ),
-  );
   const sameDirection = columns.filter(
-    ({ vertical }) => !held || vertical === held.vertical,
+    ({ vertical }) => !end || vertical === end.vertical,
   );
   const touched = touchedChar(sameDirection, point);
   if (touched !== undefined) return { index: touched, pdfDistance: 0 };
+  const last = end?.touched;
+  const held = sameDirection.find(({ lines }) =>
+    lines.some(
+      ({ firstIndex, chars }) =>
+        last !== undefined &&
+        last >= firstIndex &&
+        last < firstIndex + chars.length,
+    ),
+  );
   const lines = columnsBeside(sameDirection, point, held).flatMap(
     (column) => column.lines,
   );

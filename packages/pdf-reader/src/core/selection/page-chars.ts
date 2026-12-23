@@ -2,6 +2,7 @@ import type { ReaderDocument } from "#/core/document/document.ts";
 
 import type { StructuredChar, TextColumn } from "@zotlit/pdf-structure";
 import {
+  isVertical,
   readableChars,
   structureChars,
   textColumns,
@@ -11,6 +12,7 @@ import {
 interface PageText {
   readonly chars: readonly StructuredChar[];
   readonly columns: readonly TextColumn[];
+  readonly mostlyVertical: boolean;
 }
 
 export class PageChars {
@@ -28,6 +30,10 @@ export class PageChars {
     return this.#loaded.get(pageIndex)?.columns ?? null;
   }
 
+  mostlyVertical(pageIndex: number): boolean {
+    return this.#loaded.get(pageIndex)?.mostlyVertical ?? false;
+  }
+
   async load(document: ReaderDocument, pageIndex: number): Promise<void> {
     const loaded = this.#loaded;
     if (loaded.has(pageIndex)) return;
@@ -43,6 +49,10 @@ export class PageChars {
       zoteroChars(content),
     );
     const chars = readableChars(structured.chars);
-    loaded.set(pageIndex, { chars, columns: textColumns(chars) });
+    loaded.set(pageIndex, {
+      chars,
+      columns: textColumns(chars),
+      mostlyVertical: chars.filter(isVertical).length > chars.length / 2,
+    });
   }
 }

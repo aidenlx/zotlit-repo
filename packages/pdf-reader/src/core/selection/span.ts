@@ -56,9 +56,3 @@ export function rangeOnPage(
     to: pageIndex === last.pageIndex ? last.offset : length,
   };
 }
-
-export function headCharIndex({ anchor, head }: TextSpan): number {
-  return compareEnds(anchor, head) < 0
-    ? Math.max(head.offset - 1, 0)
-    : head.offset;
-}

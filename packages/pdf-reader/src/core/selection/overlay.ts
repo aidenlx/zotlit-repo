@@ -152,7 +152,8 @@ export class SelectionOverlay implements Disposable {
     const page = this.#pages.page(at.pageIndex);
     const chars = this.#pages.chars(at.pageIndex);
     if (!page || !chars || chars.length === 0) return null;
-    const { char, side } = besideEnd(chars, at, end);
+    const { index, side } = besideEnd(chars, at, end);
+    const char = chars[index]!;
     const [x1, y1, x2, y2] = char.inlineRect;
     const [dx, dy] =
       TEXT_DIRECTION_BY_ROTATION[char.rotation] ??
@@ -378,14 +379,13 @@ function pageContentBox({ div }: ReaderPage): { left: number; top: number } {
   return { left: box.left + div.clientLeft, top: box.top + div.clientTop };
 }
 
-function besideEnd(
-  chars: readonly StructuredChar[],
+/** The first or the last character of a selection. */
+export function besideEnd(
+  { length }: readonly StructuredChar[],
   { offset }: TextEnd,
   end: HandleEnd,
-): { readonly char: StructuredChar; readonly side: 1 | -1 } {
-  const after = chars[offset];
-  const before = chars[offset - 1];
-  return after && (end === "start" || !before)
-    ? { char: after, side: -1 }
-    : { char: before!, side: 1 };
+): { readonly index: number; readonly side: 1 | -1 } {
+  return offset < length && (end === "start" || offset === 0)
+    ? { index: offset, side: -1 }
+    : { index: offset - 1, side: 1 };
 }

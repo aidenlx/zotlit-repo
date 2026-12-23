@@ -8,8 +8,8 @@ import type { PageRegistry } from "#/core/viewer/pages.ts";
 import type { PageView, ReaderViewer } from "#/core/viewer/viewer.ts";
 import * as Effect from "effect/Effect";
 
-import type { StructuredChar } from "@zotlit/pdf-structure";
 import {
+  isVertical,
   layerRange,
   nearestChar,
   offsetBeside,
@@ -20,13 +20,16 @@ import {
 import { pagePoint } from "#/core/annotations/annotations.ts";
 import { forkIn, reportFailure } from "#/core/internal/scheduler.ts";
 import { renderBar } from "#/core/selection/bar.tsx";
-import { caretMiddle, SelectionOverlay } from "#/core/selection/overlay.ts";
+import {
+  besideEnd,
+  caretMiddle,
+  SelectionOverlay,
+} from "#/core/selection/overlay.ts";
 import { PageChars } from "#/core/selection/page-chars.ts";
 import {
   acrossWords,
   compareEnds,
   contains,
-  headCharIndex,
   isEmpty,
   orderedEnds,
   rangeOnPage,
@@ -42,6 +45,11 @@ const SCROLL_STEP = 14;
 const OWN_PRESS =
   "a, button, input, textarea, select, [data-zpr-part='annotation-popup']";
 
+interface CharPlace {
+  readonly pageIndex: number;
+  readonly index: number;
+}
+
 type State =
   | { readonly kind: "idle" }
   | {
@@ -55,6 +63,9 @@ type State =
       readonly by: "word" | "character";
       readonly origin: TextSpan;
       readonly span: TextSpan;
+      readonly fromVertical: boolean;
+      /** `span` cannot tell it: beside a line end, the offset is that of the next text. */
+      readonly touched: CharPlace;
       readonly began: Point;
       readonly fingerToEnd: Point;
       readonly movedTo: Point | null;
@@ -275,6 +286,7 @@ export class ReaderSelection implements Disposable {
     if (!caret) return;
     const [first, last] = orderedEnds(span);
     const [anchor, head] = end === "start" ? [last, first] : [first, last];
+    const from = this.#charBeside(anchor, end === "start" ? "end" : "start");
     const began = pointOf(event);
     const at = caretMiddle(caret);
     this.#drag({
@@ -283,6 +295,8 @@ export class ReaderSelection implements Disposable {
       by: "character",
       origin: { anchor, head: anchor },
       span: { anchor, head },
+      fromVertical: this.#isVertical(from),
+      touched: this.#charBeside(head, end),
       began,
       fingerToEnd: { x: at.x - began.x, y: at.y - began.y },
       movedTo: null,
@@ -312,10 +326,11 @@ export class ReaderSelection implements Disposable {
       );
       const state = this.#state;
       if (state.kind !== "pressing" || state.press !== press) return;
-      const word =
+      const touched =
         annotation || press.defaultPrevented
           ? null
-          : this.#wordNear(view, point);
+          : this.#charNear(view, point, WORD_REACH_PX);
+      const word = touched && this.#wordOf(touched);
       if (!word || (state.kept && contains(state.kept, word))) {
         this.#settle(state.kept);
         if (menu) this.#deps.openContextMenu(menu);
@@ -327,6 +342,8 @@ export class ReaderSelection implements Disposable {
         by: "word",
         origin: word,
         span: word,
+        fromVertical: this.#isVertical(touched),
+        touched,
         began: point,
         fingerToEnd: { x: 0, y: 0 },
         movedTo: null,
@@ -348,8 +365,11 @@ export class ReaderSelection implements Disposable {
         this.#endGesture();
         return;
       }
-      const end = this.#endNear(pointOf(press));
-      if (!end) return;
+      const pressed = pointOf(press);
+      const view = this.#pageUnder(pressed);
+      const touched = view && this.#charNear(view, pressed);
+      if (!touched) return;
+      const end = this.#endBeside(view, touched, pressed);
       const origin = { anchor: end, head: end };
       this.#drag({
         kind: "dragging",
@@ -357,7 +377,9 @@ export class ReaderSelection implements Disposable {
         by: "character",
         origin,
         span: origin,
-        began: pointOf(press),
+        fromVertical: this.#isVertical(touched),
+        touched,
+        began: pressed,
         fingerToEnd: { x: 0, y: 0 },
         movedTo: point,
       });
@@ -439,28 +461,14 @@ export class ReaderSelection implements Disposable {
       this.#load(missing, () => this.#extend());
       return;
     }
-    const chars = this.#text.get(pageIndex)!;
-    const [x, y] = pagePoint(view, point.x, point.y);
-    const from =
-      state.span.head.pageIndex === pageIndex
-        ? headCharIndex(state.span)
-        : undefined;
-    const near = nearestChar(this.#text.columns(pageIndex)!, { x, y }, from);
-    if (!near) return;
+    const touched = this.#charNear(view, point);
+    if (!touched) return;
+    this.#state = { ...state, touched };
     if (state.by === "word") {
-      const { from: start, to } = this.#wordAt(chars, near.index);
-      this.#moveTo(
-        acrossWords(state.origin, {
-          anchor: { pageIndex, offset: start },
-          head: { pageIndex, offset: to },
-        }),
-      );
+      this.#moveTo(acrossWords(state.origin, this.#wordOf(touched)));
       return;
     }
-    const head = {
-      pageIndex,
-      offset: offsetBeside(chars, near.index, { x, y }),
-    };
+    const head = this.#endBeside(view, touched, point);
     if (compareEnds(anchor, head) !== 0) this.#moveTo({ anchor, head });
   }
 
@@ -511,36 +519,72 @@ export class ReaderSelection implements Disposable {
     );
   }
 
-  #wordNear(view: PageView, point: Point): TextSpan | null {
+  #charNear(
+    view: PageView,
+    point: Point,
+    reach = Number.POSITIVE_INFINITY,
+  ): CharPlace | null {
+    const state = this.#state;
     const pageIndex = view.id - 1;
-    const chars = this.#text.get(pageIndex);
+    const columns = this.#text.columns(pageIndex);
+    if (!columns) return null;
     const [x, y] = pagePoint(view, point.x, point.y);
-    const near = chars && nearestChar(this.#text.columns(pageIndex)!, { x, y });
-    if (!near || near.pdfDistance * view.viewport.scale > WORD_REACH_PX)
-      return null;
-    const { from, to } = this.#wordAt(chars, near.index);
+    const near = nearestChar(
+      columns,
+      { x, y },
+      state.kind === "dragging"
+        ? {
+            vertical:
+              state.origin.anchor.pageIndex === pageIndex
+                ? state.fromVertical
+                : this.#text.mostlyVertical(pageIndex),
+            ...(state.touched.pageIndex === pageIndex && {
+              touched: state.touched.index,
+            }),
+          }
+        : undefined,
+    );
+    return near && near.pdfDistance * view.viewport.scale <= reach
+      ? { pageIndex, index: near.index }
+      : null;
+  }
+
+  #charBeside(at: TextEnd, end: HandleEnd): CharPlace {
+    const { pageIndex } = at;
+    return {
+      pageIndex,
+      index: besideEnd(this.#text.get(pageIndex)!, at, end).index,
+    };
+  }
+
+  #isVertical({ pageIndex, index }: CharPlace): boolean {
+    // `endOn` can put an end on a page with no characters.
+    const char = this.#text.get(pageIndex)?.[index];
+    return char !== undefined && isVertical(char);
+  }
+
+  #endBeside(
+    view: PageView,
+    { pageIndex, index }: CharPlace,
+    point: Point,
+  ): TextEnd {
+    const [x, y] = pagePoint(view, point.x, point.y);
+    return {
+      pageIndex,
+      offset: offsetBeside(this.#text.get(pageIndex)!, index, { x, y }),
+    };
+  }
+
+  #wordOf({ pageIndex, index }: CharPlace): TextSpan {
+    const { from, to } = wordAt(
+      this.#text.get(pageIndex)!,
+      index,
+      this.#deps.host.hanCutter?.(),
+    );
     return {
       anchor: { pageIndex, offset: from },
       head: { pageIndex, offset: to },
     };
-  }
-
-  #wordAt(chars: readonly StructuredChar[], index: number) {
-    return wordAt(chars, index, this.#deps.host.hanCutter?.());
-  }
-
-  #endNear(point: Point): TextEnd | null {
-    const view = this.#pageUnder(point);
-    const chars = view && this.#text.get(view.id - 1);
-    if (!chars) return null;
-    const [x, y] = pagePoint(view, point.x, point.y);
-    const near = nearestChar(this.#text.columns(view.id - 1)!, { x, y });
-    return (
-      near && {
-        pageIndex: view.id - 1,
-        offset: offsetBeside(chars, near.index, { x, y }),
-      }
-    );
   }
 
   #pageUnder({ x, y }: Point): PageView | null {
