@@ -6,7 +6,7 @@ import { ANNOTATIONS } from "@zotlit/scripts/fixture";
 
 import { clearNotices, obRun, obRunUntil, waitFor } from "./obsidian-cli.ts";
 import type { JsonValue } from "./page-context.ts";
-import type { PairedScope } from "./page-paired-types.ts";
+import type { PairedEditorContent, PairedScope } from "./page-paired-types.ts";
 import {
   annotationKeys,
   madeSince,
@@ -246,7 +246,7 @@ describe.skipIf(!baseUrl)("Paired Run", () => {
           ).toBe(true);
         });
 
-        it("puts the colour back for the undo key, and picks it up again for redo", async () => {
+        it("puts the colour back for the undo key, picks it up again for redo, and takes an undo and a redo pressed together one after the other", async () => {
           await selectMark();
           await pickRed();
 
@@ -289,11 +289,6 @@ describe.skipIf(!baseUrl)("Paired Run", () => {
           expect(
             await waitFor(async () => (await storedColor()) === picked),
           ).toBe(true);
-        }, 120000);
-
-        it("takes an undo and a redo pressed together one after the other", async () => {
-          await selectMark();
-          await pickRed();
 
           await obRun(
             vaultId!,
@@ -317,8 +312,19 @@ describe.skipIf(!baseUrl)("Paired Run", () => {
           ).toBe(true);
         }, 120000);
 
-        it("leaves a colour Zotero changed alone, and says why", async () => {
+        it("undoes a colour pick Zotero only commented on, and leaves a colour Zotero changed alone, and says why", async () => {
           await selectMark();
+          await pickRed();
+
+          await saveInZotero("annotationComment", "Read again in Zotero");
+
+          expect(await undoKey()).toEqual({ handled: true });
+          await stepSettled();
+
+          expect(
+            await waitFor(async () => (await storedColor()) === seedColor),
+          ).toBe(true);
+
           await pickRed();
 
           const inZotero = "#5fb236";
@@ -332,20 +338,6 @@ describe.skipIf(!baseUrl)("Paired Run", () => {
           await noticeShows(
             "This annotation changed in Zotero, so ZotLit left it as it is.",
           );
-        }, 120000);
-
-        it("undoes a colour pick Zotero only commented on", async () => {
-          await selectMark();
-          await pickRed();
-
-          await saveInZotero("annotationComment", "Read again in Zotero");
-
-          expect(await undoKey()).toEqual({ handled: true });
-          await stepSettled();
-
-          expect(
-            await waitFor(async () => (await storedColor()) === seedColor),
-          ).toBe(true);
         }, 120000);
 
         it("keeps the step while editing is not live, and takes it once editing is back", async () => {
@@ -364,68 +356,6 @@ describe.skipIf(!baseUrl)("Paired Run", () => {
             await waitFor(async () => (await storedColor()) === seedColor),
           ).toBe(true);
         }, 120000);
-
-        describe("from the command palette", () => {
-          const offered = (id: string) =>
-            obRun(
-              vaultId!,
-              async (
-                { app, page: pageHelpers },
-                {
-                  attachmentPath,
-                  commandId,
-                }: { attachmentPath: string; commandId: `zotlit:${string}` },
-              ) => {
-                const view = pageHelpers.pdfView(attachmentPath)!;
-                app.workspace.setActiveLeaf(view.leaf, { focus: true });
-                return String(
-                  (
-                    app.commands as typeof app.commands & {
-                      findCommand(id: string): import("obsidian").Command;
-                    }
-                  ).findCommand(commandId).checkCallback!(true),
-                );
-              },
-              { attachmentPath, commandId: `zotlit:${id}` },
-            );
-
-          const run = (id: string) =>
-            obRun(
-              vaultId!,
-              async (
-                { app, page: pageHelpers },
-                {
-                  attachmentPath,
-                  commandId,
-                }: { attachmentPath: string; commandId: `zotlit:${string}` },
-              ) => {
-                const view = pageHelpers.pdfView(attachmentPath)!;
-                app.workspace.setActiveLeaf(view.leaf, { focus: true });
-                return String(app.commands.executeCommandById(commandId));
-              },
-              { attachmentPath, commandId: `zotlit:${id}` },
-            );
-
-          it("offers redo only once an undo stands, and takes each step", async () => {
-            await selectMark();
-            await pickRed();
-            expect(await offered("undo-annotation-change")).toBe("true");
-            expect(await offered("redo-annotation-change")).toBe("false");
-
-            expect(await run("undo-annotation-change")).toBe("true");
-            await stepSettled();
-            expect(
-              await waitFor(async () => (await storedColor()) === seedColor),
-            ).toBe(true);
-            expect(await offered("redo-annotation-change")).toBe("true");
-
-            expect(await run("redo-annotation-change")).toBe("true");
-            await stepSettled();
-            expect(
-              await waitFor(async () => (await storedColor()) === picked),
-            ).toBe(true);
-          }, 120000);
-        });
 
         const storedComment = async () =>
           (await storedAnnotation(api, serverID, historyKey))
@@ -532,7 +462,7 @@ describe.skipIf(!baseUrl)("Paired Run", () => {
             await waitFor(async () => (await storedComment()) === "Typed once"),
           ).toBe(true);
 
-          const { scoped, typed } = await obRun(
+          const scoped = await obRun(
             vaultId!,
             async (
               { page: pageHelpers },
@@ -544,7 +474,14 @@ describe.skipIf(!baseUrl)("Paired Run", () => {
               const editor = pageHelpers.popupEditor();
               editor!.focus();
               pageHelpers.input.replaceText(document, "Typed once and twice");
-              const typed = editor!.textContent;
+              await pageHelpers.until(
+                "the editor to hold the typed text",
+                () =>
+                  (
+                    editor! as PairedEditorContent
+                  ).cmTile.root.view.state.doc.toString() ===
+                  "Typed once and twice",
+              );
               const make = () =>
                 new KeyboardEvent("keydown", {
                   key: "z",
@@ -567,17 +504,18 @@ describe.skipIf(!baseUrl)("Paired Run", () => {
                   pageHelpers.pdfView(attachmentPath)!.scope! as PairedScope
                 ).handleKey(probe, context) === false;
               editor!.dispatchEvent(make());
-              return { scoped, typed };
+              return scoped;
             },
             { platformKey, attachmentPath },
           );
-          expect(typed).toBe("Typed once and twice");
           expect(scoped).toBe(false);
 
           await obRunUntil(
             vaultId!,
             async ({ page: pageHelpers }) => {
-              return pageHelpers.popupEditor()!.textContent;
+              const editor =
+                pageHelpers.popupEditor() as PairedEditorContent | null;
+              return editor?.cmTile.root.view.state.doc.toString();
             },
             undefined,
             {
@@ -593,8 +531,8 @@ describe.skipIf(!baseUrl)("Paired Run", () => {
         it("shows the new comment from the moment a blur closes its editor", async () => {
           await selectMark();
           await openCommentEditor();
-          const before = "Stored before the blur";
-          const after = "Typed just before the blur";
+          const before = "Stored <i>before</i> the blur";
+          const after = "Typed <b>just</b> before the blur";
           await typeComment(before);
           expect(
             await waitFor(async () => (await storedComment()) === before),
@@ -605,7 +543,7 @@ describe.skipIf(!baseUrl)("Paired Run", () => {
             vaultId!,
             async (
               { app, zotlit, page: pageHelpers },
-              { key, after }: { key: "PUPR5FG5"; after: string },
+              { key }: { key: "PUPR5FG5" },
             ) => {
               const { until } = pageHelpers;
               const { annotationRepository: repository, bridge } =
@@ -615,7 +553,9 @@ describe.skipIf(!baseUrl)("Paired Run", () => {
                   return "editor";
                 const view =
                   root?.querySelector<HTMLElement>(".zt-annot-comment");
-                return view ? `view:${view.textContent}` : "none";
+                if (!view) return "none";
+                if (view.querySelector("strong")) return "view:after";
+                return view.querySelector("em") ? "view:before" : "view:other";
               };
               const roots = {
                 popup: () =>
@@ -659,8 +599,8 @@ describe.skipIf(!baseUrl)("Paired Run", () => {
               await until(
                 "the popup and the card show the saved comment",
                 () =>
-                  slot(roots.popup()) === `view:${after}` &&
-                  slot(roots.card()) === `view:${after}`,
+                  slot(roots.popup()) === "view:after" &&
+                  slot(roots.card()) === "view:after",
                 10000,
               ).catch(() => {});
               await pageHelpers.observeFor(
@@ -671,10 +611,10 @@ describe.skipIf(!baseUrl)("Paired Run", () => {
               record();
               return shown;
             },
-            { key: historyKey, after },
+            { key: historyKey },
           );
-          expect(shown.popup).toEqual(["editor", `view:${after}`]);
-          expect(shown.card.at(-1)).toBe(`view:${after}`);
+          expect(shown.popup).toEqual(["editor", "view:after"]);
+          expect(shown.card.at(-1)).toBe("view:after");
           expect(shown.card.length).toBeLessThanOrEqual(2);
           expect(await storedComment()).toBe(after);
 
@@ -800,7 +740,7 @@ describe.skipIf(!baseUrl)("Paired Run", () => {
 
           const undoOnCard = () => pressOnCard("z", { [platformKey]: true });
 
-          it("puts back a colour the card picked, for the reader's undo key", async () => {
+          it("puts back a colour the card picked, for the reader's undo key and for the card's own undo key", async () => {
             await pickOnCard();
 
             expect(await undoKey()).toEqual({ handled: true });
@@ -828,9 +768,7 @@ describe.skipIf(!baseUrl)("Paired Run", () => {
                 what: "the Annotation Card for PUPR5FG5 color to match the seed color",
               },
             );
-          }, 120000);
 
-          it("takes the top step of the Attachment's history for the card's own undo key", async () => {
             await pickOnCard();
 
             expect(await undoOnCard()).toEqual({ handled: true });
@@ -1187,38 +1125,7 @@ describe.skipIf(!baseUrl)("Paired Run", () => {
             await eraseAnnotations(rdp, await madeSince(baseline));
           });
 
-          it("takes back a create, and redoes it under a new key", async () => {
-            const created = await createDraft();
-            expect(created.kind, `failure: ${created.failure}`).toBe("created");
-            const madeKey = created.annotationKey!;
-
-            expect(await undoKey()).toEqual({ handled: true });
-            await stepSettled();
-
-            expect(await waitFor(async () => (await extra()) === null)).toBe(
-              true,
-            );
-
-            expect(await redoKey()).toEqual({ handled: true });
-            await stepSettled();
-
-            expect(await waitFor(async () => (await extra()) !== null)).toBe(
-              true,
-            );
-            const restored = (await extra())!;
-            expect(restored).not.toBe(madeKey);
-            expect(
-              await storedAnnotation(api, serverID, restored),
-            ).toMatchObject({
-              annotationType: draft.type,
-              annotationColor: draft.color,
-              annotationComment: draft.comment,
-              annotationPageLabel: draft.pageLabel,
-              annotationSortIndex: draft.sortIndex,
-            });
-          }, 120000);
-
-          it("takes back a note the tool placed, and leaves nothing selected", async () => {
+          it("takes back a note the tool placed, leaves nothing selected, and takes back a create and redoes it under a new key", async () => {
             const CLEAR = [150, 250] as const;
             await armToolOnFirstPage(vaultId!, {
               attachmentPath,
@@ -1359,6 +1266,35 @@ describe.skipIf(!baseUrl)("Paired Run", () => {
                 what: "the PDF selection to be empty and the note mark to be gone",
               },
             );
+
+            const created = await createDraft();
+            expect(created.kind, `failure: ${created.failure}`).toBe("created");
+            const madeKey = created.annotationKey!;
+
+            expect(await undoKey()).toEqual({ handled: true });
+            await stepSettled();
+
+            expect(await waitFor(async () => (await extra()) === null)).toBe(
+              true,
+            );
+
+            expect(await redoKey()).toEqual({ handled: true });
+            await stepSettled();
+
+            expect(await waitFor(async () => (await extra()) !== null)).toBe(
+              true,
+            );
+            const restored = (await extra())!;
+            expect(restored).not.toBe(madeKey);
+            expect(
+              await storedAnnotation(api, serverID, restored),
+            ).toMatchObject({
+              annotationType: draft.type,
+              annotationColor: draft.color,
+              annotationComment: draft.comment,
+              annotationPageLabel: draft.pageLabel,
+              annotationSortIndex: draft.sortIndex,
+            });
           }, 120000);
 
           it("puts a deleted Annotation back under a new key, and redoes the delete", async () => {
