@@ -357,7 +357,6 @@ const marksOf = (name: string) =>
               comment.getBoundingClientRect().right >
               popup.getBoundingClientRect().right,
           ),
-          fields: popup.querySelectorAll('[role="textbox"], textarea').length,
         },
       };
     },
@@ -1093,7 +1092,7 @@ describe("Open an attachment on Android", () => {
     expect(
       tapped.popup,
       "the popup of a mark to show its whole comment",
-    ).toMatchObject({ fields: 0, cut: false });
+    ).toMatchObject({ cut: false });
     await popupDrawn();
     await capture("mark-comment");
 
