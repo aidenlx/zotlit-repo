@@ -64,12 +64,12 @@ function renderOnlineEditing(
   };
   return ctx.tab.mount(
     Effect.gen(function* () {
-      const { access, viewChanges } = yield* LibrarySource;
+      const { accessChanges, checkAccess, viewChanges } = yield* LibrarySource;
       const checking = Stream.concat(
         Stream.make(true),
-        Stream.as(Stream.fromEffect(access.check), false),
+        Stream.as(Stream.fromEffect(checkAccess), false),
       );
-      yield* Stream.zipLatestAll(viewChanges, access.changes, checking).pipe(
+      yield* Stream.zipLatestAll(viewChanges, accessChanges, checking).pipe(
         Stream.runForEach(([{ status }, current, now]) =>
           Effect.sync(() =>
             paint(onlineEditingOf({ status, access: current, checking: now })),

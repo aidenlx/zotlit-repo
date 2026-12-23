@@ -867,6 +867,8 @@ const writeBlocked = Effect.fnUntraced(function* (
           kind: "invalid-response",
           issue: "Zotero response unavailable",
         };
+      if (capability.reason === "group-read-only")
+        return { kind: "library-read-only" };
       return { kind: capability.reason };
     case "no-write-backend":
       return { kind: "db-source" };

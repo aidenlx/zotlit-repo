@@ -92,26 +92,6 @@ export interface OnlineAccessPorts {
   readonly openKeySettings: Effect.Effect<void>;
 }
 
-export interface OnlineAccessShape {
-  /** `null` while it is not known. */
-  readonly current: Effect.Effect<OnlineAccess | null>;
-  readonly changes: Stream.Stream<OnlineAccess | null>;
-  readonly check: Effect.Effect<void>;
-  /**
-   * Asks Zotero after a sync that has another key or another group. Without it,
-   * ZotLit asks only on `check` and `ask`.
-   */
-  readonly follow: Effect.Effect<void>;
-  /**
-   * Opens the page where the researcher gives edit access. Reads the access at
-   * each return, and calls `answered` with each new answer. It stops when
-   * nothing is left to ask for, or when some access is given that differs.
-   */
-  ask(
-    answered: (access: OnlineAccess) => Effect.Effect<void>,
-  ): Effect.Effect<void, Error>;
-}
-
 export interface SyncedLibrary {
   readonly key: Redacted.Redacted<string>;
   readonly groupIDs: readonly number[];
@@ -127,8 +107,11 @@ export const makeOnlineAccess = Effect.fnUntraced(function* (deps: {
   ) => Effect.Effect<WebApiAccess | null>;
   readonly synced: Stream.Stream<SyncedLibrary>;
 }): Effect.fn.Return<
-  Pick<OnlineAccessShape, "current" | "changes" | "follow"> & {
+  {
+    readonly current: Effect.Effect<OnlineAccess | null>;
+    readonly changes: Stream.Stream<OnlineAccess | null>;
     readonly read: Effect.Effect<OnlineAccess | null>;
+    readonly follow: Effect.Effect<void>;
     readonly forget: Effect.Effect<void>;
   },
   never,

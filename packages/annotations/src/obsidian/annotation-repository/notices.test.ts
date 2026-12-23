@@ -1,5 +1,5 @@
 import { it } from "@effect/vitest";
-import { Context, Deferred, Effect, Fiber, Layer, Stream } from "effect";
+import { Context, Deferred, Effect, Fiber, Layer } from "effect";
 import { expect } from "vitest";
 
 import {
@@ -223,17 +223,12 @@ it.effect.each<[boolean, string]>([
       const steps: string[] = [];
       const { notices, notifier, ran, setCapability } = yield* seam({
         online: {
-          access: {
-            current: Effect.succeed(null),
-            changes: Stream.never,
-            check: Effect.void,
-            follow: Effect.void,
-            ask: (answered) =>
-              Effect.andThen(
-                Effect.sync(() => steps.push("ask")),
-                answered({ userID: 42, library: null, groups: { 7: "edit" } }),
-              ),
-          },
+          followAccess: Effect.void,
+          askAccess: (answered) =>
+            Effect.andThen(
+              Effect.sync(() => steps.push("ask")),
+              answered({ userID: 42, library: null, groups: { 7: "edit" } }),
+            ),
           view: Effect.succeed({
             status: {
               kind: "running",

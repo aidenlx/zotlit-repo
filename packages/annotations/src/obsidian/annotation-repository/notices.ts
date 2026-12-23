@@ -56,10 +56,11 @@ export interface CapabilityNoticePorts {
   readonly openEditingSettings: () => void;
   readonly cardShown: (annotationKey: string) => boolean;
   readonly revealAnnotation: ((annotationKey: string) => void) | null;
-  readonly online: {
-    readonly access: LibrarySource["Service"]["access"];
-    readonly view: Effect.Effect<Pick<LibrarySourceView, "status">>;
-  } | null;
+  readonly online:
+    | (Pick<LibrarySource["Service"], "askAccess" | "followAccess"> & {
+        readonly view: Effect.Effect<Pick<LibrarySourceView, "status">>;
+      })
+    | null;
 }
 
 export function layerCapabilityNotices(
@@ -104,7 +105,7 @@ export function layerCapabilityNotices(
       });
       const askOnlineAccess = Effect.suspend(
         () =>
-          ports.online?.access.ask((access) =>
+          ports.online?.askAccess((access) =>
             show(onlineAccessNotice(access), allowEditing),
           ) ?? Effect.void,
       ).pipe(Effect.withSpan("CapabilityNotices.askOnlineAccess"));
@@ -125,7 +126,7 @@ export function layerCapabilityNotices(
       const allowEditing: Effect.Effect<void> = Effect.suspend(() =>
         ports.online ? allowOnline(ports.online) : authorizeLocally,
       ).pipe(Effect.withSpan("CapabilityNotices.allowEditing"));
-      if (ports.online) yield* Effect.forkScoped(ports.online.access.follow);
+      if (ports.online) yield* Effect.forkScoped(ports.online.followAccess);
 
       yield* forkEach(repository.capabilityChanges, () =>
         Effect.gen(function* () {

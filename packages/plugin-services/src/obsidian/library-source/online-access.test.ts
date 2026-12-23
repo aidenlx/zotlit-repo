@@ -51,11 +51,11 @@ it.effect(
         account,
         onlineAccess: zotero.ports,
       });
-      const { access } = yield* serviceOf(built);
+      const source = yield* serviceOf(built);
       expect(zotero.asked).toEqual([]);
 
       const told: (LibraryAccess | undefined)[] = [];
-      yield* access.ask((answer) =>
+      yield* source.askAccess((answer) =>
         Effect.sync(() => {
           told.push(answer.library?.access);
         }),
@@ -80,7 +80,7 @@ it.effect(
       const reads = zotero.asked.length;
       yield* visit;
       expect(zotero.asked).toHaveLength(reads);
-      const current = yield* access.current;
+      const current = yield* source.access;
       expect(current).toEqual(accessOf("edit"));
     }).pipe(Effect.scoped),
 );
@@ -96,22 +96,22 @@ it.effect(
         onlineAccess: zotero.ports,
       });
       const source = yield* serviceOf(built);
-      const unasked = yield* source.access.current;
+      const unasked = yield* source.access;
       expect(unasked).toBeNull();
-      yield* source.access.check;
+      yield* source.checkAccess;
 
       const { device, replica } = built;
       yield* Effect.scoped(
         Effect.gen(function* () {
           const restarted = yield* setup({ device, replica });
           const next = yield* serviceOf(restarted);
-          const stored = yield* next.access.current;
+          const stored = yield* next.access;
           expect(stored).toEqual(accessOf("edit"));
         }),
       );
 
       yield* source.removeData;
-      const removed = yield* source.access.current;
+      const removed = yield* source.access;
       expect(removed).toBeNull();
       expect(device.loadLocalStorage(ONLINE_ACCESS_KEY)).toBeNull();
     }).pipe(Effect.scoped),
