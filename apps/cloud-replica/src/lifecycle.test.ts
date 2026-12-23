@@ -177,6 +177,13 @@ describe("the lifecycle of a Replica", () => {
         [CLOSE_SOURCE, DELETE_ALL],
       ],
       [
+        "waiting for a first sync, erase: the sync does not start",
+        { ...waiting, lastOutcome: null },
+        erase,
+        { phase: "erasing", syncAfterErase: null, waiters: ["later erase"] },
+        [CLOSE_SOURCE, DELETE_ALL],
+      ],
+      [
         "syncing, erase: stop the sync",
         syncing,
         erase,
@@ -259,6 +266,13 @@ describe("the lifecycle of a Replica", () => {
       [
         "syncing between two slices, erase: stop the sync",
         between,
+        erase,
+        { phase: "stopping", syncAfterErase: null, waiters: ["later erase"] },
+        [STOP_SYNC],
+      ],
+      [
+        "a first sync between two slices, erase: stop the sync",
+        { ...between, lastOutcome: null },
         erase,
         { phase: "stopping", syncAfterErase: null, waiters: ["later erase"] },
         [STOP_SYNC],

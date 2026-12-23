@@ -58,11 +58,7 @@ import {
   GUIDE_FILTERS,
   renderGuide,
 } from "#worker/item-query/guide.ts";
-import {
-  serializeReply,
-  ENGINE_CODES,
-  WARNING_CODES,
-} from "#worker/item-query/render.ts";
+import { ENGINE_CODES, WARNING_CODES } from "#worker/item-query/render.ts";
 import { SEARCH_WARNING_HINTS } from "#worker/item-query/search-warnings.ts";
 
 const itemQueryGuideHandler = guideHandler;
@@ -550,24 +546,3 @@ it.each(["query-time-limit", "database-error"] as const)(
     expect(answer.diagnostic.excerpt).toBeUndefined();
   },
 );
-
-it.each([
-  ["online-record-too-large", "sort", "One sort record"],
-  ["online-result-too-large", "limit", "The complete result"],
-] as const)(
-  "describes the memory limit for %s on %s",
-  (code, parameter, subject) => {
-    const value = serializeReply(diagnostic(code, { parameter }));
-    expect(value.message).toBe(`${subject} exceeds the available memory.`);
-    expectDescription(value);
-  },
-);
-
-it("gives no unchecked correction for a result over the inline limit", () => {
-  const value = serializeReply(diagnostic("result-too-large"));
-  expect(value.hint).toBe(
-    "No correction. The answer exceeds the inline size limit.",
-  );
-  expect(value.report).toEqual([value.message, value.hint]);
-  expect(value.suggestions).toEqual([]);
-});

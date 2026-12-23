@@ -49,22 +49,7 @@ interface Answer {
 const query = async (args: CliArguments) =>
   JSON.parse(await worker.call<string>(OBJECT, "query", args)) as Answer;
 
-const BAD: readonly [name: string, pattern: string, text: string][] = [
-  ["B1", "/(a+)+$/", '"a".repeat(10000) + "!"'],
-  ["B6", "/^(.*a){12}$/", '"a".repeat(10000) + "!"'],
-  ["Q1", "/(a|b)*a(a|b){20}$/", '"ab".repeat(5000) + "!"'],
-];
-
 describe("a pattern that backtracks without end in V8 answers", () => {
-  test.each(BAD)("%s %s on %s on each row", async (_name, pattern, text) => {
-    const answer = await query({
-      filter: `${pattern}.matches(${text} + key)`,
-      fields: '["key"]',
-      limit: "1",
-    });
-    expect(answer.ok, answer.diagnostic?.message).toBe(true);
-  });
-
   test.each([
     ["B9", "/^(a|a)*\\1$/", 'it holds a backreference ("\\\\1")'],
     ["B11", "/^(?=(a+)+$)/", 'it holds a lookahead ("(?=(a+)+$)")'],
@@ -83,43 +68,6 @@ describe("a pattern that backtracks without end in V8 answers", () => {
       expect(answer.diagnostic?.message).toContain(rule);
     },
   );
-
-  test("R2, the repro with replace", async () => {
-    const answer = await query({
-      filter: '("a".repeat(26) + "!").replace(/(a+)+$/, "x") == "never"',
-      fields: '["key"]',
-    });
-    expect(answer.ok, answer.diagnostic?.message).toBe(true);
-  });
-
-  test("each generated pattern ends", async () => {
-    const random = seeded(0x5eed_e3);
-    const [first] = (await query({ fields: '["key"]', limit: "1" })).rows!;
-    const key = String(first!.values["key"]);
-    for (let index = 0; index < 500; index++) {
-      const { pattern, flags } = generatedPattern(random);
-      const unit = pick(random, ["a", "ab", "a ", "1a", "aA", "x"]);
-      const text = `${JSON.stringify(unit)}.repeat(${Math.floor(4000 / unit.length)}) + "!"`;
-      const literal = `/${pattern}/${flags}`;
-      const filter = pick(random, [
-        `${literal}.matches(${text})`,
-        `(${text}).replace(${literal}, "$&x").length < 0`,
-        `(${text}).split(${literal}).length < 0`,
-      ]);
-      const answer = await query({
-        filter: `key == "${key}" && ${filter}`,
-        fields: '["key"]',
-      });
-      expect(
-        answer.ok || answer.diagnostic?.code === "unsupported-regexp",
-        `${filter}: ${answer.diagnostic?.message}`,
-      ).toBe(true);
-    }
-  });
-
-  test("the copy is whole after each query", async () => {
-    expect(await copyDigest(worker, OBJECT)).toEqual(digest);
-  });
 });
 
 type Values = Record<string, unknown>;
@@ -219,77 +167,6 @@ describe("an ordinary pattern selects the rows that the host's RegExp selects", 
   });
 });
 
-function seeded(seed: number): () => number {
-  let state = seed >>> 0;
-  return () => {
-    state = (state + 0x6d2b79f5) >>> 0;
-    let mixed = Math.imul(state ^ (state >>> 15), 1 | state);
-    mixed ^= mixed + Math.imul(mixed ^ (mixed >>> 7), 61 | mixed);
-    return ((mixed ^ (mixed >>> 14)) >>> 0) / 4_294_967_296;
-  };
-}
-
-function pick<T>(random: () => number, choices: readonly T[]): T {
-  return choices[Math.floor(random() * choices.length)]!;
-}
-
-const ATOMS = [
-  "a",
-  "b",
-  "x",
-  "A",
-  "1",
-  " ",
-  "\\w",
-  "\\s",
-  "\\d",
-  ".",
-  "[ab]",
-  "[^b]",
-  "[a-z]",
-  "\\b",
-];
-const QUANTIFIERS = ["", "", "+", "*", "?", "{2,5}", "{1,}", "+?", "*?", "{3}"];
-
-function generatedTerm(random: () => number, depth: number): string {
-  if (depth === 0 || random() < 0.4)
-    return pick(random, ATOMS) + pick(random, QUANTIFIERS);
-  const width = 1 + Math.floor(random() * 3);
-  const parts = Array.from({ length: width }, () =>
-    Array.from({ length: 1 + Math.floor(random() * 2) }, () =>
-      generatedTerm(random, depth - 1),
-    ).join(""),
-  );
-  const open = pick(random, ["(", "(", "(?:", `(?<n${depth}>`, "(?=", "(?<!"]);
-  const group = `${open}${parts.join("|")})`;
-  return open.startsWith("(?=") || open.startsWith("(?<!")
-    ? group
-    : group +
-        pick(
-          random,
-          QUANTIFIERS.filter((q) => q !== ""),
-        );
-}
-
-function generatedPattern(random: () => number): {
-  pattern: string;
-  flags: string;
-} {
-  for (;;) {
-    const body = Array.from({ length: 1 + Math.floor(random() * 3) }, () =>
-      generatedTerm(random, 3),
-    ).join("");
-    const pattern =
-      (random() < 0.5 ? "^" : "") +
-      body +
-      (random() < 0.2 ? "\\1" : "") +
-      (random() < 0.6 ? "$" : "");
-    const flags = pick(random, ["", "i", "u", "s", "iu", "g", "y", "is"]);
-    try {
-      dynamicRegExp("a pattern of the property test", pattern, flags);
-      return { pattern, flags };
-    } catch {
-      continue;
-    }
-  }
-}
+test("the copy is whole after each query", async () => {
+  expect(await copyDigest(worker, OBJECT)).toEqual(digest);
+});

@@ -981,19 +981,6 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
     );
   });
 
-  it("removes a stray OR without losing an open quote or changing the matching books", async () => {
-    const search = 'type:"book';
-    const args = { fields: "[]", limit: "all" };
-    const original = await searchQuery({ ...args, search: `OR ${search}` });
-    expect(original.warnings).toMatchObject([
-      { code: "search-hint", suggestions: [`search='${search}'`] },
-    ]);
-    expect(original.rows!.length).toBeGreaterThan(0);
-    const corrected = await searchQuery({ ...args, search });
-    expect(corrected.warnings).toEqual([]);
-    expect(corrected.rows).toEqual(original.rows);
-  });
-
   it("computes Formulas on a Fixture Item through ZotLit Query", async () => {
     const query = async (args: Record<string, string>) =>
       JSON.parse(

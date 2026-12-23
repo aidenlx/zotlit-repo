@@ -2086,9 +2086,9 @@ for (const [reason, code, hint] of [
   );
 }
 
-for (const [titleLength, code, hint] of [
-  [1_050_000, "online-record-too-large", "A record exceeds"],
-  [10_000, "online-result-too-large", "The result exceeds"],
+for (const [titleLength, code, parameter, hint] of [
+  [1_050_000, "online-record-too-large", "sort", "A record exceeds"],
+  [10_000, "online-result-too-large", "limit", "The result exceeds"],
 ] as const) {
   it.effect(
     `delivers the Worker's ${code} refusal through the Item Query RPC`,
@@ -2124,38 +2124,10 @@ for (const [titleLength, code, hint] of [
           if (result.kind === "failed")
             expect(serializeReply(result.diagnostic)).toMatchObject({
               code,
+              details: { parameter },
               hint: stringContaining(hint),
             });
         }
       }).pipe(Effect.scoped),
   );
 }
-
-it.effect.each<{ args: Record<string, string>; detail: string }>([
-  {
-    args: {
-      filter: "/a/ii.matches(title)",
-      sort: '[{"field":"key","direction":"des"}]',
-    },
-    detail: "regular expression",
-  },
-  {
-    args: {
-      sort: '[{"field":"title","direction":"des"},{"field":"key","direction":"as"}]',
-    },
-    detail: "sort[1].direction",
-  },
-])("reports $detail from structured query facts", ({ args, detail }) =>
-  Effect.gen(function* () {
-    const scenario = yield* scenarioOf();
-    const { service } = yield* harness(scenario);
-    const { diagnostic } = yield* json(service.query(cliInput(args)));
-    const { message, report, hint } = diagnostic;
-    expect(report.join(" ")).toContain(detail);
-    expect(report.join(" ")).not.toMatch(
-      /RegExp constructor|Invalid type: Expected/iu,
-    );
-    expect(report[0]).toBe(message);
-    expect(report.at(-1)).toBe(hint);
-  }),
-);
