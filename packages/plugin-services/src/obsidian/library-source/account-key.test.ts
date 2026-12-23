@@ -444,6 +444,45 @@ it.effect(
 );
 
 it.effect(
+  "reads the connection when the account page in the app closes, where the window keeps the focus, and one time when the focus also comes back",
+  () =>
+    Effect.gen(function* () {
+      const account = fakeAccountZotero({ kind: "not-connected" });
+      const replica = { account: undefined, locale: null, committed: false };
+      const built = yield* setup({ device: deviceOf(), replica, account });
+      const source = yield* serviceOf(built);
+      yield* source.connectZotero;
+      const before = account.asked.length;
+      const reads = () => account.asked.length - before;
+      yield* settle;
+
+      yield* account.closePage;
+      yield* until(Effect.sync(() => expect(reads()).toBe(1)));
+      yield* built.idle;
+
+      const answer = yield* Deferred.make<AccountZoteroState>();
+      account.held.answer = Deferred.await(answer);
+      yield* Effect.andThen(built.setFocus(false), settle);
+      yield* Effect.andThen(built.setFocus(true), settle);
+      yield* until(Effect.sync(() => expect(reads()).toBe(2)));
+      yield* Effect.andThen(account.closePage, settle);
+      account.held.answer = undefined;
+      yield* Deferred.succeed(answer, { kind: "not-connected" });
+      yield* built.idle;
+      yield* settle;
+      expect(reads()).toBe(2);
+
+      account.held.state = connectedAs(KEY);
+      yield* account.closePage;
+      yield* until(
+        Effect.sync(() =>
+          expect(replica).toMatchObject({ account: 42, committed: true }),
+        ),
+      );
+    }).pipe(Effect.scoped),
+);
+
+it.effect(
   "syncs at each return while the connected key cannot read the library, and not at a later return",
   () =>
     Effect.gen(function* () {
