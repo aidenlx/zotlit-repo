@@ -1,8 +1,8 @@
 import { regex } from "@zotlit/config/regex";
 import { searchFold } from "@zotlit/shared/search-fold";
 
-/** Page indexes from `first` on and below `end`. */
-export interface PageRange {
+/** Indexes from `first` on and below `end`, of pages or of outline entries. */
+export interface PlaceRange {
   readonly first: number;
   readonly end: number;
 }
@@ -13,35 +13,38 @@ export interface RangeFault {
   readonly asked: string;
 }
 
-const PDF_PAGES = regex(
+const PLACES = regex(
   "^(?<from>[1-9]\\d{0,8})(?:\\s*(?<dash>[-–—])\\s*(?<to>[1-9]\\d{0,8})?)?$",
   "u",
 );
 
-/** Reads "7", "7-9" and "7-" as places in the file, from 1. */
-export function pdfPageRange(
+/** Reads "7", "7-9" and "7-" as places that count from 1. */
+export function placeRange(
   text: string,
-  pageCount: number,
-): PageRange | RangeFault {
-  const found = PDF_PAGES.exec(text.trim())?.groups;
+  count: number,
+): PlaceRange | RangeFault {
+  const found = PLACES.exec(text.trim())?.groups;
   if (!found) return { fault: "form", asked: text };
   const from = Number(found.from);
-  if (from > pageCount) return { fault: "not-found", asked: found.from };
+  if (from > count) return { fault: "not-found", asked: found.from };
   if (found.dash === undefined) return { first: from - 1, end: from };
-  if (found.to === undefined) return { first: from - 1, end: pageCount };
+  if (found.to === undefined) return { first: from - 1, end: count };
   const to = Number(found.to);
   if (to < from) return { fault: "order", asked: text };
-  return { first: from - 1, end: Math.min(to, pageCount) };
+  return { first: from - 1, end: Math.min(to, count) };
 }
 
 const DASH = /[-–—]+/gu;
 const LABEL_NUMBER = regex("^(?<prefix>\\D*)(?<number>\\d+)$", "u");
 
-function isAfterLast(label: string, labels: readonly string[]): boolean {
+function isAfterLast(
+  label: string,
+  labels: readonly (string | null)[],
+): boolean {
   const asked = LABEL_NUMBER.exec(label)?.groups;
   if (!asked) return false;
   return labels.every((other) => {
-    const known = LABEL_NUMBER.exec(other)?.groups;
+    const known = LABEL_NUMBER.exec(other ?? "")?.groups;
     return (
       known?.prefix !== asked.prefix ||
       Number(known.number) < Number(asked.number)
@@ -56,9 +59,9 @@ function isAfterLast(label: string, labels: readonly string[]): boolean {
 export function pageLabelRange(
   text: string,
   pageLabels: readonly (string | null)[],
-): PageRange | RangeFault {
-  const labels: string[] = pageLabels.map((label) =>
-    label === null ? "" : searchFold(label),
+): PlaceRange | RangeFault {
+  const labels: (string | null)[] = pageLabels.map(
+    (label) => label && searchFold(label),
   );
   const asked = searchFold(text.trim());
   const only = labels.indexOf(asked);

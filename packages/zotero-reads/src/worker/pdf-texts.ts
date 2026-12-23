@@ -1,6 +1,7 @@
 import type {
   DbUnavailable,
   LibraryPdf,
+  PdfOutlineEntry,
   PdfPagesRequest,
   PdfTextFacts,
   PdfTextFile,
@@ -49,6 +50,9 @@ export class PdfTexts extends Context.Service<
     readonly facts: (
       itemID: number,
     ) => Effect.Effect<PdfTextFacts, DbUnavailable>;
+    readonly outline: (
+      itemID: number,
+    ) => Effect.Effect<readonly PdfOutlineEntry[], DbUnavailable>;
     readonly pageTexts: (
       request: PdfPagesRequest,
     ) => Effect.Effect<readonly string[], DbUnavailable>;
@@ -77,6 +81,7 @@ export const layerNoPdfTexts: PdfTextsLayer = Layer.succeed(PdfTexts)(
       Effect.succeed(units.map(() => NO_PAGE_MARKS)),
     ),
     facts: Effect.fn("PdfTexts.none.facts")(() => Effect.succeed(null)),
+    outline: Effect.fn("PdfTexts.none.outline")(() => Effect.succeed([])),
     pageTexts: Effect.fn("PdfTexts.none.pageTexts")(() => Effect.succeed([])),
     configure: Effect.fn("PdfTexts.none.configure")(() => Effect.void),
   }),

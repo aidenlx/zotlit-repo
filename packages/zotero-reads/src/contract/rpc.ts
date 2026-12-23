@@ -650,6 +650,15 @@ export const PdfTextFactsSchema = Schema.NullOr(
 );
 export type PdfTextFacts = typeof PdfTextFactsSchema.Type;
 
+export const PdfOutlineEntrySchema = Schema.Struct({
+  title: Schema.String,
+  /** From 1. */
+  level: Schema.Int,
+  /** Null: the entry leads to no page of the file. */
+  pageIndex: Schema.NullOr(Schema.Int),
+});
+export type PdfOutlineEntry = typeof PdfOutlineEntrySchema.Type;
+
 /** The pages from index `first` on and below `end`. */
 export const PdfPagesRequestSchema = Schema.Struct({
   itemID: Schema.Int,
@@ -872,6 +881,12 @@ export class ZoteroReads extends RpcGroup.make(
   Rpc.make("PdfTextFacts", {
     payload: { itemID: Schema.Int },
     success: PdfTextFactsSchema,
+    error: DbUnavailable,
+  }),
+  /** The bookmarks of the file, each before the ones below it. Empty for a PDF that has none, or that the store does not have. */
+  Rpc.make("PdfOutline", {
+    payload: { itemID: Schema.Int },
+    success: Schema.Array(PdfOutlineEntrySchema),
     error: DbUnavailable,
   }),
   /** The lines and paragraphs of each page, without running heads and page numbers. Empty for a PDF that the store does not have. */

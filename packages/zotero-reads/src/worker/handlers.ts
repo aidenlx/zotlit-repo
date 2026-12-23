@@ -684,6 +684,7 @@ export function handlersLayer(options: HandlersOptions) {
         KeepPdfText: ({ file, record }) => pdfTexts.keep(file, record),
         PdfTextProgress: pdfTexts.progress,
         PdfTextFacts: ({ itemID }) => pdfTexts.facts(itemID),
+        PdfOutline: ({ itemID }) => pdfTexts.outline(itemID),
         PdfPageTexts: pdfTexts.pageTexts,
 
         Ping: () => Effect.void,

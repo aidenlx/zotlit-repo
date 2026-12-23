@@ -1,9 +1,10 @@
 import type {
+  AnswerRows,
   PdfFile,
   PdfReadCode,
   PdfReadDetails,
 } from "#worker/pdf-read/contract.ts";
-import type { PageRange, RangeFault } from "#worker/pdf-read/page-range.ts";
+import type { PlaceRange, RangeFault } from "#worker/pdf-read/page-range.ts";
 import { Effect, Layer, Option, Schema, Stream } from "effect";
 
 import type { PdfTextState } from "@zotlit/annotations/obsidian/pdf-text/service.ts";
@@ -24,6 +25,7 @@ import { readSourceIdentity } from "@zotlit/plugin-services/obsidian/library-sou
 import { readDisplayRef } from "@zotlit/zotero-reads/client/display-ref.ts";
 import type { ZoteroReadsApi } from "@zotlit/zotero-reads/client/service.ts";
 import { ZoteroReads } from "@zotlit/zotero-reads/client/service.ts";
+import type { PdfTextFacts } from "@zotlit/zotero-reads/contract/rpc.ts";
 
 import { INLINE_MAX_BYTES } from "#worker/item-query/render.ts";
 import {
@@ -35,7 +37,7 @@ import {
   rejection,
   success,
 } from "#worker/pdf-read/contract.ts";
-import { pageLabelRange, pdfPageRange } from "#worker/pdf-read/page-range.ts";
+import { pageLabelRange, placeRange } from "#worker/pdf-read/page-range.ts";
 
 class PdfReadRefusal extends Schema.TaggedError<
   PdfReadRefusal,
@@ -148,7 +150,7 @@ function unread(state: PdfTextState | null): PdfReadRefusal {
   }
 }
 
-const annotationPages = ({ position }: Annotation): PageRange | null => {
+const annotationPages = ({ position }: Annotation): PlaceRange | null => {
   const parsed = parseAnnotationPosition(position, PDF_TYPE);
   if (!("pageIndex" in parsed)) return null;
   const { pageIndex: first } = parsed;
@@ -157,6 +159,9 @@ const annotationPages = ({ position }: Annotation): PageRange | null => {
   return { first, end: first + (goesOn ? 2 : 1) };
 };
 
+const noText = ({ pageCount }: ReadText) =>
+  refuse("no-text", `The ${pageCount} pages of this PDF have no text.`);
+
 const labelSpan = (labels: readonly (string | null)[]) => {
   const known = labels.filter((label) => label !== null);
   return known.length === 0 ? null : { first: known[0]!, last: known.at(-1)! };
@@ -164,19 +169,27 @@ const labelSpan = (labels: readonly (string | null)[]) => {
 
 function rangeRefusal(
   { fault, asked }: RangeFault,
-  parameter: "pages" | "pdf-pages",
+  parameter: "pages" | "pdf-pages" | "outline",
   pageLabels: readonly (string | null)[],
 ): PdfReadRefusal {
   if (fault === "form")
     return refuse(
       "invalid-argument",
-      `pdf-pages takes a page or a range that counts from 1, such as 3 or 3-5, not '${asked}'.`,
+      parameter === "outline"
+        ? `outline takes all, or a range of entries that counts from 1, such as 1-100, not '${asked}'.`
+        : `pdf-pages takes a page or a range that counts from 1, such as 3 or 3-5, not '${asked}'.`,
       { parameter },
     );
   if (fault === "order")
     return refuse("invalid-argument", `'${asked}' ends before it starts.`, {
       parameter,
     });
+  if (parameter === "outline")
+    return refuse(
+      "invalid-argument",
+      `The outline has no entry ${asked}. Use outline=all.`,
+      { parameter },
+    );
   const count = `The PDF has ${pageLabels.length} pages`;
   if (parameter === "pdf-pages")
     return refuse("page-not-found", `${count} and no page ${asked}.`);
@@ -189,11 +202,13 @@ function rangeRefusal(
   );
 }
 
+type PdfReadRequest = CliOutput<typeof pdfReadParams>;
+
 function rangeOf(
-  request: CliOutput<typeof pdfReadParams>,
+  request: PdfReadRequest,
   { annotation }: PdfSource,
   pageLabels: readonly (string | null)[],
-): Effect.Effect<PageRange, PdfReadRefusal> {
+): Effect.Effect<PlaceRange, PdfReadRefusal> {
   const { pages, "pdf-pages": pdfPages } = request;
   const pageCount = pageLabels.length;
   const range =
@@ -203,7 +218,7 @@ function rangeOf(
             first: 0,
             end: Math.min(DEFAULT_READ_PAGES, pageCount),
           })
-        : pdfPageRange(pdfPages, pageCount)
+        : placeRange(pdfPages, pageCount)
       : pageLabelRange(pages, pageLabels);
   return "fault" in range
     ? rangeRefusal(
@@ -213,6 +228,70 @@ function rangeOf(
       )
     : Effect.succeed(range);
 }
+
+type ReadText = Extract<PdfTextFacts, { readonly _tag: "Read" }>;
+
+const outlineRows = Effect.fnUntraced(function* (
+  { reads }: ZoteroReads["Service"],
+  { attachment }: PdfSource,
+  {
+    outline: asked,
+    text,
+  }: { readonly outline: string; readonly text: ReadText },
+) {
+  const { pageLabels, textPages } = text;
+  const entries = yield* reads.PdfOutline({ itemID: attachment.itemID });
+  if (entries.length === 0)
+    return yield* textPages === 0
+      ? noText(text)
+      : refuse("no-outline", "This PDF has no outline.");
+  const range = placeRange(asked === "all" ? "1-" : asked, entries.length);
+  if ("fault" in range)
+    return yield* rangeRefusal(range, "outline", pageLabels);
+  return {
+    name: "outline",
+    range,
+    count: entries.length,
+    rows: entries
+      .slice(range.first, range.end)
+      .map(({ level, title, pageIndex }) => ({
+        level,
+        title,
+        pdfPage: pageIndex === null ? null : pageIndex + 1,
+        pageLabel: pageIndex === null ? null : (pageLabels[pageIndex] ?? null),
+      })),
+  } satisfies AnswerRows;
+});
+
+const pageRows = Effect.fnUntraced(function* (
+  { reads }: ZoteroReads["Service"],
+  source: PdfSource,
+  {
+    request,
+    text,
+  }: { readonly request: PdfReadRequest; readonly text: ReadText },
+) {
+  const { pageCount, pageLabels, textPages } = text;
+  if (textPages === 0) return yield* noText(text);
+  const range = yield* rangeOf(request, source, pageLabels);
+  const texts = yield* reads.PdfPageTexts({
+    itemID: source.attachment.itemID,
+    ...range,
+    // A character has at least one byte, so this reads all that can fit.
+    maxCharacters: INLINE_MAX_BYTES,
+  });
+  if (texts.length === 0) return yield* unread(null);
+  return {
+    name: "pages",
+    range,
+    count: pageCount,
+    rows: texts.map((page, at) => ({
+      pdfPage: range.first + at + 1,
+      pageLabel: pageLabels[range.first + at] ?? null,
+      text: page,
+    })),
+  } satisfies AnswerRows;
+});
 
 export const pdfReadHandler = Effect.gen(function* () {
   const zotero = yield* ZoteroReads;
@@ -242,27 +321,18 @@ export const pdfReadHandler = Effect.gen(function* () {
         const state = yield* Stream.runHead(reading.changes);
         return yield* unread(Option.getOrNull(state));
       }
-      const { pageCount, textPages, pageLabels } = facts;
+      const { pageCount, pageLabels } = facts;
       if (pageCount === 0)
         return yield* refuse(
           "unreadable-pdf",
           "ZotLit could not open this PDF.",
         );
-      if (textPages === 0)
-        return yield* refuse(
-          "no-text",
-          `The ${pageCount} pages of this PDF have no text.`,
-        );
-      const range = yield* rangeOf(request, source, pageLabels);
-      const texts = yield* zotero.reads.PdfPageTexts({
-        itemID,
-        ...range,
-        // A character has at least one byte, so this reads all that can fit.
-        maxCharacters: INLINE_MAX_BYTES,
-      });
-      if (texts.length === 0) return yield* unread(null);
+      const { outline } = request;
+      const rows = yield* outline === undefined
+        ? pageRows(zotero, source, { request, text: facts })
+        : outlineRows(zotero, source, { outline, text: facts });
       const identity = yield* readSourceIdentity;
-      return success({
+      const answerFacts = {
         identity: {
           vault: {
             name: env.vaultName,
@@ -286,13 +356,9 @@ export const pdfReadHandler = Effect.gen(function* () {
         }),
         pageLabels: labelSpan(pageLabels),
         pageCount,
-        range,
-        pages: texts.map((text, at) => ({
-          pdfPage: range.first + at + 1,
-          pageLabel: pageLabels[range.first + at] ?? null,
-          text,
-        })),
-      });
+        ...(rows.name === "outline" && { outlineCount: rows.count }),
+      };
+      return success(answerFacts, { key: attachment.indexedKey, ...rows });
     },
     Effect.catchTag("PdfReadRefusal", ({ answer }) => Effect.succeed(answer)),
     catchRejection(rejection),
@@ -309,7 +375,7 @@ export const layerPdfReadCli = Layer.effectDiscard(
     const host = yield* PluginHost;
     host.registerCliCommand(PDF_READ_COMMAND, {
       description:
-        "Read the text of pages of a PDF, or of the page of an annotation, as JSON; read zotlit:query-guide topic=read",
+        "Read the outline of a PDF, the text of its pages, or an annotation with the text of its page, as JSON; read zotlit:query-guide topic=read",
       flags: pdfReadFlags,
       handler: yield* pdfReadHandler,
     });

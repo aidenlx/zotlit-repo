@@ -1,5 +1,54 @@
 // Vitest Snapshot v1, https://vitest.dev/guide/snapshot.html
 
+exports[`zotlit:read > answers a part of the outline with the page of each entry > outline 1`] = `
+"{
+  "contractVersion": 1,
+  "command": "zotlit:read",
+  "ok": true,
+  "identity": {
+    "vault": {
+      "name": "Research",
+      "path": ""
+    },
+    "source": {
+      "kind": "file",
+      "id": null,
+      "databasePath": null
+    }
+  },
+  "item": {
+    "indexedKey": "ART2FULL",
+    "title": "Exact Matching in Literature Review"
+  },
+  "attachment": {
+    "indexedKey": "PDF2LIVE",
+    "file": "exact.pdf"
+  },
+  "pageLabels": {
+    "first": "702",
+    "last": "713"
+  },
+  "pageCount": 12,
+  "outlineCount": 3,
+  "truncated": false,
+  "continue": null,
+  "outline": [
+    {
+      "level": 2,
+      "title": "Sample",
+      "pdfPage": 3,
+      "pageLabel": "704"
+    },
+    {
+      "level": 1,
+      "title": "Supplement",
+      "pdfPage": null,
+      "pageLabel": null
+    }
+  ]
+}"
+`;
+
 exports[`zotlit:read > answers the key of an annotation with its page > annotation 1`] = `
 "{
   "contractVersion": 1,
@@ -20,6 +69,10 @@ exports[`zotlit:read > answers the key of an annotation with its page > annotati
     "indexedKey": "ART2FULL",
     "title": "Exact Matching in Literature Review"
   },
+  "attachment": {
+    "indexedKey": "PDF2LIVE",
+    "file": "exact.pdf"
+  },
   "annotation": {
     "indexedKey": "ANN2INK2",
     "type": "ink",
@@ -30,10 +83,6 @@ exports[`zotlit:read > answers the key of an annotation with its page > annotati
   "pageLabels": {
     "first": "702",
     "last": "713"
-  },
-  "attachment": {
-    "indexedKey": "PDF2LIVE",
-    "file": "exact.pdf"
   },
   "pageCount": 12,
   "truncated": false,

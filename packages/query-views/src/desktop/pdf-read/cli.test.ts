@@ -15,7 +15,10 @@ import {
   sharedClientOpener,
 } from "@zotlit/zotero-reads/__fixtures__/in-process.ts";
 import { layerZoteroReads } from "@zotlit/zotero-reads/client/service.ts";
-import type { PdfTextFacts } from "@zotlit/zotero-reads/contract/rpc.ts";
+import type {
+  PdfOutlineEntry,
+  PdfTextFacts,
+} from "@zotlit/zotero-reads/contract/rpc.ts";
 import { layerRcRef } from "@zotlit/zotero-reads/worker/connection.ts";
 import { PdfTexts } from "@zotlit/zotero-reads/worker/pdf-texts.ts";
 
@@ -28,6 +31,19 @@ const PAPER: PdfTextFacts = {
   pageLabels: Array.from({ length: 12 }, (_, at) => `${at + 702}`),
 };
 
+const SCAN: PdfTextFacts = {
+  _tag: "Read",
+  pageCount: 2,
+  textPages: 0,
+  pageLabels: [null, null],
+};
+
+const OUTLINE: PdfOutlineEntry[] = [
+  { title: "Methods", level: 1, pageIndex: 1 },
+  { title: "Sample", level: 2, pageIndex: 2 },
+  { title: "Supplement", level: 1, pageIndex: null },
+];
+
 const READING = { searchable: 1, noText: 0, unreadFileMissing: 0, unread: 3 };
 
 function read(
@@ -35,7 +51,12 @@ function read(
   {
     facts = PAPER,
     state = null,
-  }: { facts?: PdfTextFacts; state?: PdfTextState | null } = {},
+    outline = OUTLINE,
+  }: {
+    facts?: PdfTextFacts;
+    state?: PdfTextState | null;
+    outline?: PdfOutlineEntry[];
+  } = {},
 ) {
   return Effect.gen(function* () {
     const { db } = yield* Effect.acquireDisposable(
@@ -46,6 +67,7 @@ function read(
     const client = inProcessClient(layerRcRef(sharedClientOpener(db)), {
       pdfTexts: Layer.mock(PdfTexts, {
         facts: () => Effect.succeed(facts),
+        outline: () => Effect.succeed(outline),
         pageTexts: ({ first, end }) =>
           Effect.succeed(
             Array.from(
@@ -103,6 +125,23 @@ describe("zotlit:read", () => {
     }),
   );
 
+  it.effect("answers a part of the outline with the page of each entry", () =>
+    Effect.gen(function* () {
+      const answer = yield* read({ key: "PDF2LIVE", outline: "2-" });
+      expect(answer).toMatchSnapshot("outline");
+    }),
+  );
+
+  it.effect("answers the outline of a scan", () =>
+    Effect.gen(function* () {
+      const answer = yield* read(
+        { key: "PDF2LIVE", outline: "all" },
+        { facts: SCAN },
+      );
+      expect(codeOf(answer)).toBe("ok");
+    }),
+  );
+
   it.effect("lists the PDFs of a paper that has more than one", () =>
     Effect.gen(function* () {
       const answer = yield* read({ key: "ART2FULL" });
@@ -114,7 +153,11 @@ describe("zotlit:read", () => {
     [
       code: string,
       params: Record<string, string>,
-      given?: { facts?: PdfTextFacts; state?: PdfTextState | null },
+      given?: {
+        facts?: PdfTextFacts;
+        state?: PdfTextState | null;
+        outline?: PdfOutlineEntry[];
+      },
     ]
   >([
     ["key-not-found", { key: "ZZZZ9999" }],
@@ -124,24 +167,20 @@ describe("zotlit:read", () => {
     ["invalid-argument", { key: "PDF2LIVE", pages: "1", "pdf-pages": "1" }],
     ["invalid-argument", { key: "PDF2LIVE", "pdf-pages": "0" }],
     ["page-not-found", { key: "PDF2LIVE", "pdf-pages": "13" }],
+    ["invalid-argument", { key: "PDF2LIVE", outline: "4" }],
+    ["no-outline", { key: "PDF2LIVE", outline: "all" }, { outline: [] }],
+    [
+      "no-text",
+      { key: "PDF2LIVE", outline: "all" },
+      { facts: SCAN, outline: [] },
+    ],
     ["no-pdf-text", { key: "PDF2LIVE" }, { facts: null }],
     [
       "unreadable-pdf",
       { key: "PDF2LIVE" },
       { facts: { _tag: "Read", pageCount: 0, textPages: 0, pageLabels: [] } },
     ],
-    [
-      "no-text",
-      { key: "PDF2LIVE" },
-      {
-        facts: {
-          _tag: "Read",
-          pageCount: 2,
-          textPages: 0,
-          pageLabels: [null, null],
-        },
-      },
-    ],
+    ["no-text", { key: "PDF2LIVE" }, { facts: SCAN }],
     ["still-reading", { key: "PDF2LIVE" }, { facts: { _tag: "Unread" } }],
     ...(
       [

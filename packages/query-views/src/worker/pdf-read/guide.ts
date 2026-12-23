@@ -3,7 +3,7 @@ import { DEFAULT_READ_PAGES, PDF_READ_COMMAND } from "./contract.ts";
 import { INLINE_MAX_BYTES } from "#worker/item-query/render.ts";
 
 export const PDF_READ_SYNOPSIS = `obsidian ${PDF_READ_COMMAND} key=<indexed-key> [pages=<label|from-to>]
-    [pdf-pages=<n|from-to>]`;
+    [pdf-pages=<n|from-to>] [outline=<all|from-to>]`;
 
 export const pdfReadSection = ({
   findPaper,
@@ -24,14 +24,16 @@ FROM A QUESTION TO THE PAGE
   not read the pages of a PDF, so it finds the paper and not the page.
   1. Find the paper with search or filter, and note its indexedKey:
        ${findPaper}
-  2. Read the start of the PDF. With no range you get the first ${DEFAULT_READ_PAGES} pages:
+  2. Look at the outline, the sections of the PDF with the page of each:
+       obsidian ${PDF_READ_COMMAND} key=ART2FULL outline=all
+  3. Read the pages of the section that you need:
+       obsidian ${PDF_READ_COMMAND} key=PDF2LIVE pdf-pages=4-6
+     A section ends where the next entry of its level or above starts.
+  4. Read on with the arguments in continue.
+  With no range and no outline you get the first ${DEFAULT_READ_PAGES} pages:
        obsidian ${PDF_READ_COMMAND} key=ART2FULL
-  3. Read on with the arguments in continue, or go to the pages that you need:
-       obsidian ${PDF_READ_COMMAND} key=PDF2LIVE pages=702-705
-  4. Read an annotation with the text of the page that it is on:
+  The key of an annotation gives the text of the page that it is on:
        obsidian ${PDF_READ_COMMAND} key=ANN2HGHT
-  There is no outline: the answer does not list the sections of a paper. In a
-  book, read the table of contents, and use its page numbers with pages.
 
 THE TWO PAGE NUMBERS
   pages takes page labels: the numbers that the paper prints, as a citation
@@ -43,14 +45,25 @@ THE TWO PAGE NUMBERS
   A range has the form 702-705, or 702- for all pages from 702 on. A range
   that goes past the last page ends at the last page.
 
+THE OUTLINE
+  outline=all gives each entry of the outline (the bookmarks of the file) in
+  reading order. An entry is
+    {"level","title","pdfPage","pageLabel"}
+  The entries below an entry come after it with a higher level. Both page
+  numbers are null when the entry leads to no page of the file.
+  ZotLit does not make an outline of its own. Nearly half of all PDFs have none,
+  and the answer is then no-outline. An outline can also leave sections out, or
+  name figures and tables. outline=1-100 gives a part of a long one.
+
 THE ANSWER
   The answer is JSON with contractVersion, command, ok, identity, item,
   attachment, annotation (for the key of an annotation), pageLabels (the first
   and the last), pageCount, truncated, continue, and pages. Each page is
     {"pdfPage","pageLabel","text"}
-  continue has the arguments of the call that reads the next pages, and is
-  null after the last page. truncated is true when the range did not fit the
-  inline limit of ${INLINE_MAX_BYTES} UTF-8 bytes; continue then reads the rest.
+  An answer to outline has outlineCount and outline in place of pages.
+  continue has the arguments of the call that reads the next pages or entries,
+  and is null after the last one. truncated is true when the range did not fit
+  the inline limit of ${INLINE_MAX_BYTES} UTF-8 bytes; continue then reads the rest.
   A page has about 3,000 characters. An answer with 5 pages is about 24 KB,
   and can be 50 KB: a Chinese character takes 3 bytes. Ask for fewer pages when
   your own tools cut a long output.
@@ -66,8 +79,8 @@ WHAT THE TEXT IS
   at the end of the same page too. Do not quote across two such parts.
   A table is only its lines, and an equation can lose its layout. Figures are
   not in the text. The text is empty for a page with no text, such as a
-  picture. To see a page as printed, open the file: from=attachments has its
-  path.
+  picture, and for a page that ZotLit could not read. To see a page as printed,
+  open the file: from=attachments has its path.
   The text is the copy of the researcher, under the copyright of the paper. It
   stays on this computer. Quote short passages with their page, and do not
   publish the text or send it to another service.

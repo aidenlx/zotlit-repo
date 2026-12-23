@@ -213,6 +213,46 @@ describe.skipIf(LIBRARY === null)("the text of the PDFs", () => {
   );
 
   it.effect(
+    "gives the outline with the level and the page of each entry, and no blank page label",
+    Effect.fnUntraced(
+      function* () {
+        const texts = yield* PdfTexts;
+        yield* texts.library;
+        const entry = (title: string, parent: number | null, page: number) => ({
+          title,
+          parent,
+          target: { page, x: null, y: null },
+        });
+        yield* texts.keep(pdf(12, "PDF00002", "outlined"), {
+          ...RIVERS,
+          parts: encodeRecord(
+            printedRecord([["One"], ["Two"], ["Three"]], {
+              detectedLabels: ["", "-", "iii"],
+              outline: [
+                entry("Lakes\r", null, 0),
+                entry("Depth", 0, 1),
+                { ...entry("Web", 0, 0), target: null },
+                entry("Rivers", null, 3),
+              ],
+            }),
+          ),
+        });
+
+        const outline = yield* texts.outline(12);
+        expect(outline).toEqual([
+          { title: "Lakes", level: 1, pageIndex: 0 },
+          { title: "Depth", level: 2, pageIndex: 1 },
+          { title: "Web", level: 2, pageIndex: null },
+          { title: "Rivers", level: 1, pageIndex: null },
+        ]);
+        const facts = yield* texts.facts(12);
+        expect(facts).toMatchObject({ pageLabels: [null, null, "iii"] });
+      },
+      Effect.provide(layerWindow(SEED)),
+    ),
+  );
+
+  it.effect(
     "asks for a PDF again whose text is of an earlier version of the extraction, and finds the new text only",
     Effect.fnUntraced(function* () {
       const store = String(++stores);

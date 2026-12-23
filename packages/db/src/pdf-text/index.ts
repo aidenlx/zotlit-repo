@@ -1,5 +1,10 @@
 export { labelFromField } from "./page-label.ts";
-export { storedLabels, storedText, textsOfPart } from "./page-read.ts";
+export {
+  storedLabels,
+  storedOutline,
+  storedText,
+  textsOfPart,
+} from "./page-read.ts";
 export type { PageMarks } from "./page-search.ts";
 export { matchingPages, pageMarks } from "./page-search.ts";
 export type { HeldText } from "./store.ts";

@@ -38,6 +38,7 @@ import {
   openPdfTextStore,
   pageMarks,
   storedLabels,
+  storedOutline,
   storedText,
   textsOfPart,
 } from "@zotlit/db/pdf-text";
@@ -121,6 +122,9 @@ function pagesState(reading: Reading): SearchIndexState {
     ? { _tag: "Ready", updating: false }
     : { _tag: "Building", ...reading };
 }
+
+/** A file can give a page an empty label or "-". */
+const NO_LABEL = /^[\s-]*$/u;
 
 const labelOf = (
   {
@@ -320,12 +324,35 @@ export const layerPdfTexts = (initial: FileReadsConfig | null): PdfTextsLayer =>
             _tag: "Read",
             pageCount,
             textPages,
-            pageLabels: storedLabels(db, text).map((label, pageIndex) =>
-              labelOf({ ...label, pageIndex, pageCount }, field.get(itemID)),
-            ),
+            pageLabels: storedLabels(db, text).map((stored, pageIndex) => {
+              const label = labelOf(
+                { ...stored, pageIndex, pageCount },
+                field.get(itemID),
+              );
+              return label !== null && NO_LABEL.test(label) ? null : label;
+            }),
           };
         });
       }, Effect.scoped);
+
+      const heldText = Effect.fnUntraced(function* (itemID: number) {
+        const held = yield* madeStore;
+        if (held === null) return null;
+        const client = yield* connection.borrow;
+        const sourceID = yield* sourceIDOf(client);
+        const text = yield* onStore(held, (db) =>
+          storedText(db, sourceID, itemID),
+        );
+        return text && { held, text };
+      }, Effect.scoped);
+
+      const outline = Effect.fnUntraced(function* (itemID: number) {
+        const found = yield* heldText(itemID);
+        if (found === null) return [];
+        return yield* onStore(found.held, (db) =>
+          storedOutline(db, found.text, inflate),
+        );
+      });
 
       const pageTexts = Effect.fnUntraced(function* ({
         itemID,
@@ -334,14 +361,9 @@ export const layerPdfTexts = (initial: FileReadsConfig | null): PdfTextsLayer =>
         maxCharacters,
       }: PdfPagesRequest) {
         const texts: string[] = [];
-        const held = yield* madeStore;
-        if (held === null) return texts;
-        const client = yield* connection.borrow;
-        const sourceID = yield* sourceIDOf(client);
-        const text = yield* onStore(held, (db) =>
-          storedText(db, sourceID, itemID),
-        );
-        if (text === null) return texts;
+        const found = yield* heldText(itemID);
+        if (found === null) return texts;
+        const { held, text } = found;
         let length = 0;
         while (first + texts.length < end && length < maxCharacters) {
           const more = yield* onStore(held, (db) =>
@@ -356,7 +378,7 @@ export const layerPdfTexts = (initial: FileReadsConfig | null): PdfTextsLayer =>
           length += more.join("").length;
         }
         return texts;
-      }, Effect.scoped);
+      });
 
       return PdfTexts.of({
         library: Effect.gen(function* () {
@@ -454,6 +476,7 @@ export const layerPdfTexts = (initial: FileReadsConfig | null): PdfTextsLayer =>
           ),
         ),
         facts: Effect.fn("PdfTexts.facts")(facts),
+        outline: Effect.fn("PdfTexts.outline")(outline),
         pageTexts: Effect.fn("PdfTexts.pageTexts")(pageTexts),
         configure: Effect.fn("PdfTexts.configure")(function* (
           next: ReadsConfig,

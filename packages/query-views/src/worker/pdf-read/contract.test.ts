@@ -4,22 +4,36 @@ import { regex } from "@zotlit/config/regex";
 
 import { success } from "./contract.ts";
 
-const NEXT = regex("pdf-pages=(?<from>\\d+)(?:-(?<to>\\d+))?$", "u");
+const NEXT = regex(" [a-z-]+=(?<from>\\d+)(?:-(?<to>\\d+))?$", "u");
 
-const page = (pdfPage: number) => ({
-  pdfPage,
-  pageLabel: null,
-  text: "é\n".repeat(200),
-});
+const ROWS = {
+  pages: (place: number) => ({
+    pdfPage: place,
+    pageLabel: null,
+    text: "é\n".repeat(200),
+  }),
+  outline: (place: number) => ({
+    level: 1,
+    title: "é".repeat(300),
+    pdfPage: place,
+    pageLabel: null,
+  }),
+};
 
-const answer = (first: number, end: number, maxBytes: number) => {
+const answer = (
+  name: "pages" | "outline",
+  [first, end]: readonly [number, number],
+  maxBytes: number,
+) => {
   const text = success(
+    { pageCount: 40 },
     {
-      attachment: { indexedKey: "PDF2LIVE", file: "book.pdf" },
-      pageCount: 40,
+      key: "PDF2LIVE",
+      name,
       range: { first, end },
-      pages: Array.from({ length: end - first }, (_, at) =>
-        page(first + at + 1),
+      count: 40,
+      rows: Array.from({ length: end - first }, (_, at) =>
+        ROWS[name](first + at + 1),
       ),
     },
     maxBytes,
@@ -29,29 +43,37 @@ const answer = (first: number, end: number, maxBytes: number) => {
     ...(JSON.parse(text) as {
       truncated: boolean;
       continue: string | null;
-      pages: { pdfPage: number }[];
+      pages?: { pdfPage: number }[];
+      outline?: { pdfPage: number }[];
     }),
   };
 };
 
-it("gives each page of a range once when an agent follows continue", () => {
-  const read: number[] = [];
-  let range: [number, number] | null = [2, 38];
-  while (range !== null) {
-    const { bytes, truncated, pages, ...rest } = answer(...range, 5000);
-    expect(bytes).toBeLessThanOrEqual(5000);
-    read.push(...pages.map(({ pdfPage }) => pdfPage));
-    const next = NEXT.exec(rest.continue ?? "")?.groups;
-    range = truncated
-      ? [Number(next?.from) - 1, Number(next?.to ?? next?.from)]
-      : null;
-  }
-  expect(read).toEqual(Array.from({ length: 36 }, (_, at) => at + 3));
-});
+it.for(["pages", "outline"] as const)(
+  "gives each row of the %s once when an agent follows continue",
+  (name) => {
+    const read: number[] = [];
+    let range: [number, number] | null = [2, 38];
+    while (range !== null) {
+      const { bytes, truncated, ...rest } = answer(name, range, 5000);
+      expect(bytes).toBeLessThanOrEqual(5000);
+      read.push(...rest[name]!.map(({ pdfPage }) => pdfPage));
+      const next = NEXT.exec(rest.continue ?? "")?.groups;
+      range = truncated
+        ? [Number(next?.from) - 1, Number(next?.to ?? next?.from)]
+        : null;
+    }
+    expect(read).toEqual(Array.from({ length: 36 }, (_, at) => at + 3));
+  },
+);
 
-it("has nothing to read after the last page", () => {
-  expect(answer(35, 40, 50_000)).toMatchObject({
+it.for([
+  [[35, 40], null],
+  [[30, 36], "key=PDF2LIVE pdf-pages=37-40"],
+  [[0, 5], "key=PDF2LIVE pdf-pages=6-10"],
+] as const)("after the pages %j, goes on with %s", ([range, next]) => {
+  expect(answer("pages", range, 50_000)).toMatchObject({
     truncated: false,
-    continue: null,
+    continue: next,
   });
 });

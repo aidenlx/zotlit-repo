@@ -10,7 +10,7 @@ import type { TextOfRow } from "./sql/textOf.sql";
 import { textOf } from "./sql/textOf.sql";
 import { PDF_TEXT_VERSION } from "./store.ts";
 
-import { decodePages, partOfPage } from "#pdf-record/index.ts";
+import { decodePages, decodeRecord, partOfPage } from "#pdf-record/index.ts";
 
 export type StoredText = TextOfRow;
 
@@ -33,6 +33,38 @@ export const storedLabels = (
   db: ZoteroDatabase,
   { textID }: StoredText,
 ): PageLabel[] => db.all(labelsOf({ textID }));
+
+const DOCUMENT_PART = 0;
+
+export interface OutlineRow {
+  readonly title: string;
+  /** From 1. */
+  readonly level: number;
+  /** Null: the entry leads to no page of the file. */
+  readonly pageIndex: number | null;
+}
+
+/** In reading order, each entry before the entries below it. */
+export function storedOutline(
+  db: ZoteroDatabase,
+  { textID, pageCount }: StoredText,
+  inflate: (data: Uint8Array) => string,
+): OutlineRow[] {
+  const [row] = db.all(
+    partsAt({ parts: JSON.stringify([[textID, DOCUMENT_PART]]) }),
+  );
+  if (row === undefined) return [];
+  const rows: OutlineRow[] = [];
+  for (const { title, parent, target } of decodeRecord([inflate(row.data)])
+    .outline)
+    rows.push({
+      title: title.replaceAll(/\s+/gu, " ").trim(),
+      level: parent === null ? 1 : rows[parent]!.level + 1,
+      pageIndex:
+        target !== null && target.page < pageCount ? target.page : null,
+    });
+  return rows;
+}
 
 /** Can give fewer pages than the range: it stops at the end of the part of the record that holds `first`. */
 export function textsOfPart(

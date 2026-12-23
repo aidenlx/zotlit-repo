@@ -1,8 +1,8 @@
 import { describe, expect, it } from "vitest";
 
-import { pageLabelRange, pdfPageRange } from "./page-range.ts";
+import { pageLabelRange, placeRange } from "./page-range.ts";
 
-describe("a range of pages in the file", () => {
+describe("a range of places", () => {
   it.for([
     ["7", { first: 6, end: 7 }],
     ["7-9", { first: 6, end: 9 }],
@@ -14,7 +14,7 @@ describe("a range of pages in the file", () => {
     ["0", { fault: "form", asked: "0" }],
     ["xii", { fault: "form", asked: "xii" }],
   ] as const)("reads %s", ([text, range]) => {
-    expect(pdfPageRange(text, 12)).toEqual(range);
+    expect(placeRange(text, 12)).toEqual(range);
   });
 });
 
@@ -30,6 +30,7 @@ describe("a range of page labels", () => {
     ["697-20", { fault: "not-found", asked: "20" }],
     ["698-696", { fault: "order", asked: "698-696" }],
     ["12", { fault: "not-found", asked: "12" }],
+    ["-697", { fault: "not-found", asked: "-697" }],
   ] as const)("reads %s", ([text, range]) => {
     expect(pageLabelRange(text, LABELS)).toEqual(range);
   });
