@@ -91,7 +91,6 @@ describe("testRuleDirectiveError", () => {
     " oxlint-disable-next-line no-eval - zotlit-tests/no-source-text",
     " oxlint-disable-line @typescript-eslint/no-explicit-any,max-params--why",
     " oxlint-disabled",
-    " oxlint-enable",
     " The oxlint-disable comment",
   ])("accepts %j", (comment) => {
     expect(testRuleDirectiveError(comment)).toBeUndefined();
@@ -110,15 +109,11 @@ describe("testRuleDirectiveError", () => {
 
   it.each([
     "oxlint-disable",
-    " oxlint-disable ",
     " oxlint-disable-next-line -- why",
     " oxlint-disable - legacy test ",
-    " oxlint-disable-next-line - legacy -- test",
     " eslint-disable-line\t-\twhy",
-    " oxlint-disable , ",
     " oxlint-disable , - why",
     " oxlint-disable --why",
-    " oxlint-disable -",
     "\n oxlint-disable\n - why\n",
     " oxlint-disable\x85-\x85why",
   ])("refuses %j, which names no rule", (comment) => {

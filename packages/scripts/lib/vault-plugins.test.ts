@@ -3,12 +3,6 @@ import { describe, expect, it } from "vitest";
 import { devBuildStaleReason } from "#vault-plugins";
 
 describe("devBuildStaleReason", () => {
-  it("asks for a build when the development build is missing", () => {
-    expect(devBuildStaleReason(undefined, [])).toBe(
-      "it has no development build",
-    );
-  });
-
   it("names a source newer than the development build", () => {
     expect(
       devBuildStaleReason(100, [

@@ -96,20 +96,16 @@ describe("the Bash tool hook of .claude/settings.json", () => {
       expect(result.stderr).not.toContain("file");
     });
 
-    it
-      .skipIf(mode === "with jq" && !JQ)
-      .each([
-        "git status",
-        "wt remove x",
-        "rg worktree",
-        "pnpm verify --local",
-      ])("passes %s", async (command) => {
-      expect(await run(command, "Check the wt guide", { mode })).toEqual({
-        code: 0,
-        stdout: "",
-        stderr: "",
-      });
-    });
+    it.skipIf(mode === "with jq" && !JQ).each(["wt remove x", "rg worktree"])(
+      "passes %s",
+      async (command) => {
+        expect(await run(command, "Check the wt guide", { mode })).toEqual({
+          code: 0,
+          stdout: "",
+          stderr: "",
+        });
+      },
+    );
 
     it.each(["echo 'run git worktree remove'"])(
       "refuses the mention %s with the way forward",

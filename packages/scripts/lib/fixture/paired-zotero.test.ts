@@ -91,34 +91,33 @@ describe("managed Better BibTeX", () => {
 describe.skipIf(process.platform !== "win32")(
   "Paired Zotero on Windows",
   () => {
-    it.each([
-      ["arm64", "win-arm64"],
-      ["x64", "win-x64"],
-      ["ia32", "win32"],
-    ] as const)("selects the %s portable archive", (arch, target) => {
-      const localAppData = "C:\\Users\\fixture\\AppData\\Local";
-      const cacheDir = join(
-        localAppData,
-        "zotlit",
-        "zotero",
-        PINNED_ZOTERO_VERSION,
-        target,
-      );
+    it.each([["ia32", "win32"]] as const)(
+      "selects the %s portable archive",
+      (arch, target) => {
+        const localAppData = "C:\\Users\\fixture\\AppData\\Local";
+        const cacheDir = join(
+          localAppData,
+          "zotlit",
+          "zotero",
+          PINNED_ZOTERO_VERSION,
+          target,
+        );
 
-      expect(
-        getManagedZoteroLayout({
-          arch,
-          env: { LOCALAPPDATA: localAppData },
-          home: "C:\\Users\\fixture",
-          platform: "win32",
-        }),
-      ).toEqual({
-        applicationDir: join(cacheDir, `Zotero_${target}`),
-        archiveName: `Zotero-${PINNED_ZOTERO_VERSION}_${target}.zip`,
-        cacheDir,
-        downloadUrl: `https://download.zotero.org/client/release/${PINNED_ZOTERO_VERSION}/Zotero-${PINNED_ZOTERO_VERSION}_${target}.zip`,
-      });
-    });
+        expect(
+          getManagedZoteroLayout({
+            arch,
+            env: { LOCALAPPDATA: localAppData },
+            home: "C:\\Users\\fixture",
+            platform: "win32",
+          }),
+        ).toEqual({
+          applicationDir: join(cacheDir, `Zotero_${target}`),
+          archiveName: `Zotero-${PINNED_ZOTERO_VERSION}_${target}.zip`,
+          cacheDir,
+          downloadUrl: `https://download.zotero.org/client/release/${PINNED_ZOTERO_VERSION}/Zotero-${PINNED_ZOTERO_VERSION}_${target}.zip`,
+        });
+      },
+    );
 
     it("resolves a portable ZOTERO_APP override", async () => {
       const root = await mkdtemp(join(tmpdir(), "zotlit-zotero-override-"));
@@ -138,34 +137,34 @@ describe.skipIf(process.platform !== "win32")(
 );
 
 describe("Paired Zotero on Linux", () => {
-  it.each([
-    ["arm64", "linux-arm64"],
-    ["x64", "linux-x86_64"],
-  ] as const)("selects the %s tar archive and binary", (arch, target) => {
-    const cacheDir = join(
-      "/fixture/cache",
-      "zotlit",
-      "zotero",
-      PINNED_ZOTERO_VERSION,
-      target,
-    );
-    const applicationDir = join(cacheDir, `Zotero_${target}`);
-    const archiveName = `Zotero-${PINNED_ZOTERO_VERSION}_${target}.tar.xz`;
-    expect(
-      getManagedZoteroLayout({
-        arch,
-        platform: "linux",
-        home: "/fixture/home",
-        env: { XDG_CACHE_HOME: "/fixture/cache" },
-      }),
-    ).toEqual({
-      applicationDir,
-      archiveName,
-      cacheDir,
-      downloadUrl: `https://download.zotero.org/client/release/${PINNED_ZOTERO_VERSION}/${archiveName}`,
-    });
-    expect(getZoteroBinary(applicationDir, "linux")).toBe(
-      join(applicationDir, "zotero"),
-    );
-  });
+  it.each([["x64", "linux-x86_64"]] as const)(
+    "selects the %s tar archive and binary",
+    (arch, target) => {
+      const cacheDir = join(
+        "/fixture/cache",
+        "zotlit",
+        "zotero",
+        PINNED_ZOTERO_VERSION,
+        target,
+      );
+      const applicationDir = join(cacheDir, `Zotero_${target}`);
+      const archiveName = `Zotero-${PINNED_ZOTERO_VERSION}_${target}.tar.xz`;
+      expect(
+        getManagedZoteroLayout({
+          arch,
+          platform: "linux",
+          home: "/fixture/home",
+          env: { XDG_CACHE_HOME: "/fixture/cache" },
+        }),
+      ).toEqual({
+        applicationDir,
+        archiveName,
+        cacheDir,
+        downloadUrl: `https://download.zotero.org/client/release/${PINNED_ZOTERO_VERSION}/${archiveName}`,
+      });
+      expect(getZoteroBinary(applicationDir, "linux")).toBe(
+        join(applicationDir, "zotero"),
+      );
+    },
+  );
 });

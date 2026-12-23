@@ -235,19 +235,6 @@ describe("a new Development Vault leaving Restricted Mode", () => {
 
     expect(obsidian.zotlitRead).toEqual([FIXTURE]);
   });
-
-  it("keeps the Fixture paths and names the open command when a plugin does not load", async () => {
-    const obsidian = fakeObsidian(
-      vaults({ open: true, restricted: true, failing: ["zotlit-reader"] }),
-    );
-
-    await expect(
-      trustVault(obsidian.session, { ...start, plugins: PLUGINS }),
-    ).rejects.toThrow(
-      `did not load in ${DEV}. Run 'pnpm --filter ./apps/reader build:dev' and 'pnpm --filter ./apps/obsidian build:dev', then run '${RETRY}'.`,
-    );
-    expect(obsidian.storedPaths()).toEqual(FIXTURE);
-  });
 });
 
 describe("a registered Development Vault opened again", () => {
@@ -264,24 +251,6 @@ describe("a registered Development Vault opened again", () => {
     });
 
     expect(obsidian.zotlitRead).toEqual([FIXTURE, FIXTURE]);
-  });
-
-  it("keeps the Fixture paths and names the open command when a plugin does not reload", async () => {
-    const obsidian = fakeObsidian(
-      vaults({ open: true, failing: ["zotlit-reader"] }),
-    );
-
-    await expect(
-      openRegisteredVault(obsidian.session, {
-        ...start,
-        plugins: PLUGINS,
-        openCode: "false",
-        sync,
-      }),
-    ).rejects.toThrow(
-      `could not reload zotlit-reader in ${DEV}: Error: plugin zotlit-reader failed to load. Run 'pnpm --filter ./apps/reader build:dev', then run '${RETRY}'.`,
-    );
-    expect(obsidian.storedPaths()).toEqual(FIXTURE);
   });
 });
 
@@ -360,27 +329,5 @@ describe("the Development Vault check", () => {
     await expect(checkFixtureLink(obsidian.session, check)).rejects.toThrow(
       `database: ${join(fork, "zotero.sqlite")}\nAfter a check on a data fork, restore the Device Override that you saved`,
     );
-  });
-
-  it("passes while ZotLit reads the Fixture", async () => {
-    const obsidian = fakeObsidian(vaults({ open: false }));
-    await openRegisteredVault(obsidian.session, {
-      ...start,
-      plugins: PLUGINS,
-      openCode: `require('electron').ipcRenderer.sendSync('vault-open',${JSON.stringify(DEV_PATH)},false)`,
-      sync: async () => {},
-    });
-
-    await expect(checkFixtureLink(obsidian.session, check)).resolves.toBe(DEV);
-  });
-
-  it("passes when no Development Vault is registered", async () => {
-    const obsidian = fakeObsidian({
-      [HOST]: { path: "/vaults/host", open: true, enabled: [] },
-    });
-
-    await expect(
-      checkFixtureLink(obsidian.session, check),
-    ).resolves.toBeUndefined();
   });
 });

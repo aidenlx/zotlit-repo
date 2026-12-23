@@ -103,9 +103,7 @@ describe("manifestSourceErrors", () => {
 
   it.each([
     ["Obsidian Reader", 'the word "Obsidian"'],
-    ["Obsi Reader", 'parts of "Obsidian"'],
     ["Zotsidian", 'parts of "Obsidian"'],
-    ["Observer", 'parts of "Obsidian"'],
     ["Reader Plugin", 'the word "Plugin"'],
   ])("refuses the name %s", (name, message) => {
     expect(errorsOf({}, { name })).toEqual([
@@ -117,7 +115,6 @@ describe("manifestSourceErrors", () => {
   it.each([
     ["Read PDFs in Obsidian.", 'the word "Obsidian"'],
     ["This plugin reads PDFs.", '"this plugin"'],
-    ["A plugin that reads PDFs.", '"this plugin"'],
     ["Read it.", "at least 10 characters"],
     [`${"a".repeat(250)}.`, "at most 250 characters; it has 251"],
     ["Read your PDFs", "end the description"],

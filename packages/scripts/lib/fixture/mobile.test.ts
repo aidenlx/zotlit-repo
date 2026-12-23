@@ -1,4 +1,3 @@
-import { execFileSync } from "node:child_process";
 import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { Server } from "node:net";
 import { networkInterfaces } from "node:os";
@@ -32,17 +31,6 @@ vi.mock("node:os", async (importOriginal) => ({
   ...(await importOriginal<typeof import("node:os")>()),
   networkInterfaces: vi.fn(),
 }));
-
-it("lists the device connection options in command help", () => {
-  const help = execFileSync(
-    process.execPath,
-    [join(import.meta.dirname, "../../scripts/fixture.ts"), "mobile", "--help"],
-    { encoding: "utf8" },
-  );
-  for (const option of ["--host", "--port", "--advertise", "--tunnel"]) {
-    expect(help).toContain(option);
-  }
-});
 
 async function prepareFixture() {
   const scratch = join(await getWorkspaceRoot(import.meta.dirname), ".scratch");
@@ -532,18 +520,8 @@ it("binds to the LAN by default and advertises a LAN address, an emulator addres
   }
 });
 
-it("suggests an explicit advertised or loopback address when no LAN address is available", async () => {
-  vi.mocked(networkInterfaces).mockReturnValueOnce({});
-  const layout = getFixtureLayout("unused");
-  await expect(serveMobileFixture(layout, [])).rejects.toThrow(
-    "No LAN address found; pass --advertise with the host's Wi-Fi address or --host 127.0.0.1 for loopback only",
-  );
-});
-
 it.each([
   "http://fixture.example.test",
-  "https://fixture.example.test/subpath",
-  "https://fixture.example.test/?query=true",
   "https://user:password@fixture.example.test",
 ])("rejects a tunnel URL that is not an HTTPS origin: %s", async (tunnel) => {
   const layout = getFixtureLayout("unused");

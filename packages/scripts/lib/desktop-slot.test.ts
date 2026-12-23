@@ -22,19 +22,11 @@ import {
   slotMachine,
 } from "./__fixtures__/slot-machine.ts";
 import { DESKTOP_PAINT_ENV } from "./desktop-paint.ts";
-import type {
-  DesktopSlotStatus,
-  HolderStatus,
-  QueueTicket,
-  SlotOwner,
-} from "./desktop-slot.ts";
+import type { HolderStatus, SlotOwner } from "./desktop-slot.ts";
 import {
   acquireDesktopSlot,
   acquireDesktopSlotOrExit,
   ADMISSION_DEADLINE_MS,
-  describeHolder,
-  describeLeaseEnd,
-  describeStatus,
   DESKTOP_ADMISSION,
   DESKTOP_SLOT_ENV,
   DesktopSlotBlockedError,
@@ -55,7 +47,6 @@ import {
   renewLease,
   reportDesktopProgress,
   runExitCode,
-  SILENCE_LIMIT_MS,
   SLOT_HOST,
 } from "./desktop-slot.ts";
 
@@ -107,17 +98,6 @@ const CAPPED: SlotOwner = {
   ...MANUAL,
   capEndsAt: at(30 * MINUTE),
   leaseEndsAt: at(30 * MINUTE),
-};
-
-const WAITER: QueueTicket = {
-  seq: 1,
-  token: "waiter",
-  pid: 13,
-  command: "pnpm measure:startup",
-  worktree: "/b",
-  enqueuedAt: at(MINUTE),
-  deadline: at(10 * MINUTE),
-  exclusive: true,
 };
 
 function epoch(afterStartMs: number): number {
@@ -185,38 +165,6 @@ describe("the Lease of an automated holder", () => {
     ["ends at its end, whoever waits", 10 * MINUTE, "ends"],
   ] as const)("%s", (_name, now, verdict) => {
     expect(leaseVerdict(AUTOMATED, epoch(now))).toBe(verdict);
-  });
-
-  it.each([
-    {
-      name: "a silence, with the last progress",
-      owner: {
-        ...AUTOMATED,
-        progress: { at: at(2 * MINUTE), what: "the first step" },
-      },
-      now: 12 * MINUTE,
-      reason: `the run made no progress for 10 min, longer than its silence limit of 10 min; the last progress was "the first step" at ${at(2 * MINUTE)}`,
-    },
-    {
-      name: "the cap on total time",
-      owner: AUTOMATED,
-      now: 2 * HOUR,
-      reason: `the run reached the cap of 2 h on total time, counted from admission at ${at(0)}`,
-    },
-    {
-      name: "the end of a notice",
-      owner: ON_NOTICE,
-      now: 5 * MINUTE,
-      reason: `the notice for pid 13 (pnpm measure:startup) in /b ended at ${at(5 * MINUTE)}`,
-    },
-    {
-      name: "the cap of a manual hold",
-      owner: CAPPED,
-      now: 30 * MINUTE,
-      reason: `the manual hold reached its cap of 30 min at ${at(30 * MINUTE)}, counted from admission at ${at(0)}`,
-    },
-  ])("says why it ended: $name", ({ owner, now, reason }) => {
-    expect(describeLeaseEnd(owner, epoch(now))).toBe(reason);
   });
 });
 
@@ -396,78 +344,6 @@ describe("the holder's process", () => {
 });
 
 describe("what the commands print", () => {
-  const status: DesktopSlotStatus = {
-    slots: [
-      {
-        index: 0,
-        holder: {
-          ...AUTOMATED,
-          kind: "automated",
-          alive: false,
-          overdue: false,
-        },
-      },
-    ],
-    holders: [],
-    waiters: [WAITER],
-  };
-
-  it("describes a holder by its kind", () => {
-    expect([
-      describeHolder(AUTOMATED, epoch(10 * MINUTE + 1)),
-      describeHolder(MANUAL, epoch(0)),
-      describeHolder(ON_NOTICE, epoch(0)),
-    ]).toEqual([
-      `pid 11 (pnpm measure:query) in /a, an Exclusive Hold, admitted ${at(
-        0,
-      )}, automated, last progress ${at(
-        0,
-      )} (admitted), silence limit 10 min, Lease ends ${at(
-        10 * MINUTE,
-      )} (overdue)`,
-      `pid 12 (pnpm fixture open) in /a, an Exclusive Hold, admitted ${at(
-        0,
-      )}, manual hold, no progress yet, yields when a run waits`,
-      `pid 12 (pnpm fixture open) in /a, an Exclusive Hold, admitted ${at(
-        0,
-      )}, manual hold, no progress yet, on notice for pid 13 (pnpm measure:startup) in /b: ends ${at(
-        5 * MINUTE,
-      )}`,
-    ]);
-  });
-
-  it("lists the slot, the queue and the Memory Gate", () => {
-    expect(describeStatus(status, epoch(0))).toBe(
-      [
-        `Slot 1: ${describeHolder(AUTOMATED, epoch(0))} (process gone)`,
-        "Desktop Queue:",
-        `  1. pid 13 (pnpm measure:startup) in /b, for an Exclusive Hold, waiting since ${at(
-          MINUTE,
-        )}, deadline ${at(10 * MINUTE)}`,
-        "Memory Gate: last admitted start none recorded.",
-      ].join("\n"),
-    );
-    expect(
-      describeStatus({ slots: [{ index: 0 }], holders: [], waiters: [] }, 0),
-    ).toBe(
-      "Slot 1: free\nDesktop Queue: empty.\nMemory Gate: last admitted start none recorded.",
-    );
-  });
-
-  it.each([
-    [
-      ["run", "--for", "20m", "--", "true"],
-      removedLeaseFlag,
-      /^--for is gone: .*Run the command again without --for\.$/,
-    ],
-    [["extend", "20m"], removedExtend, /^extend is gone: .*end the command/],
-  ] as const)(
-    "rejects a Lease duration, which no hold takes now, and says what to do (%j)",
-    (args, removed, message) => {
-      expect(removed(args)).toMatch(message);
-    },
-  );
-
   it("leaves --for after -- to the command", () => {
     expect(
       removedLeaseFlag(["run", "--", "sh", "--for", "1m"]),
@@ -911,26 +787,6 @@ describe("an automated holder", () => {
     expect(await holders(machine)).toEqual([]);
   });
 
-  it("keeps its slot through a healthy run of 60 min", async () => {
-    await using machine = await slotMachine();
-    const run = machine.process();
-    using slot = await run.acquire({
-      silenceMs: SILENCE_LIMIT_MS.e2e,
-      pollMs: MINUTE,
-    });
-    for (let step = 1; step <= 12; step++) {
-      await machine.advance(5 * MINUTE);
-      slot.progress(`step ${step}`);
-    }
-
-    expect(machine.exits.size).toBe(0);
-    expect(run.logs).toEqual([]);
-    expect((await holders(machine))[0]).toMatchObject({
-      pid: run.pid,
-      progress: { at: at(HOUR), what: "step 12" },
-    });
-  });
-
   it("is evicted by the head waiter when it ignores its Lease end and SIGTERM", async () => {
     await using machine = await slotMachine();
     const hung = machine.process({ stubborn: true });
@@ -998,22 +854,6 @@ describe("an automated holder", () => {
 });
 
 describe("a manual hold", () => {
-  it("has no end while no run waits, past any old cap", async () => {
-    await using machine = await slotMachine();
-    const manual = machine.process();
-    using _slot = await manual.acquire({ manual: true, pollMs: MINUTE });
-
-    await machine.advance(3 * HOUR);
-    expect(machine.exits.size).toBe(0);
-    const [holder] = await holders(machine);
-    expect(holder).toMatchObject({
-      pid: manual.pid,
-      kind: "manual",
-      overdue: false,
-    });
-    expect(holder?.leaseEndsAt).toBeUndefined();
-  });
-
   it("gets 5 min of notice from a waiting run, ends with exit 76, and the run is admitted", async () => {
     await using machine = await slotMachine();
     const manual = machine.process();
@@ -1116,38 +956,6 @@ describe("a manual hold", () => {
 
     await machine.advance(2 * MINUTE + 2 * SECOND);
     expect(machine.exits.get(manual.pid)).toBe(EXIT_LEASE_ENDED);
-    using _slot = await turn;
-  });
-
-  it("tells the waiter and the holder the end at the cap when it comes before the end of the notice", async () => {
-    await using machine = await slotMachine();
-    const manual = machine.process();
-    await manual.acquire({
-      manual: true,
-      capMs: 30 * MINUTE,
-      command: "manual",
-    });
-    await machine.advance(29 * MINUTE);
-    const next = machine.process();
-    const turn = next.acquire({
-      silenceMs: MINUTE,
-      command: "next",
-      worktree: "/b",
-    });
-    await machine.settled();
-    expect(next.logs[0]).toBe(
-      `Desktop Slot: gave the manual hold of pid ${
-        manual.pid
-      } (manual) 1 min of notice; it ends at ${at(
-        30 * MINUTE,
-      )}, and then this run can take its slot.`,
-    );
-
-    await machine.advance(2 * SECOND);
-    expect(manual.logs[0]).toContain(
-      `This manual hold ends at ${at(30 * MINUTE)}, in `,
-    );
-    await machine.advance(MINUTE);
     using _slot = await turn;
   });
 

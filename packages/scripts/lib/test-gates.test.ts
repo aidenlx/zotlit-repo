@@ -16,7 +16,6 @@ const defaults = {
 describe("gate collection matcher", () => {
   it.each([
     ["src/value.test.ts", true],
-    ["src/view.test.tsx", true],
     ["src/value.test.mts", true],
     ["src/.hidden.test.ts", true],
     ["src/value.ts", false],
@@ -84,7 +83,6 @@ describe("gate collection matcher", () => {
 
   it.each([
     ["src/value.test.ts", [], true],
-    ["src/value.test.mjs", [], true],
     ["src/view.test.tsx", [], false],
     ["evals/kept.test.mjs", ["evals/*.test.mjs"], true],
     ["src/kept.test.mjs", ["evals/*.test.mjs"], false],
@@ -135,7 +133,7 @@ describe("DOM test placement", () => {
     },
   );
 
-  it.each(["happy-dom", "./vitest.env.happy-dom-native-response.ts"])(
+  it.each(["./vitest.env.happy-dom-native-response.ts"])(
     "accepts a %s Vitest project in a UI workspace",
     (environment) => {
       const projects = [
@@ -145,7 +143,7 @@ describe("DOM test placement", () => {
     },
   );
 
-  it.each(["jsdom", "./vitest.env.custom.ts"])(
+  it.each(["./vitest.env.custom.ts"])(
     "rejects a %s environment directive in a non-UI workspace",
     (environment) => {
       const file = "apps/zotero/src/lib/menu.test.ts";

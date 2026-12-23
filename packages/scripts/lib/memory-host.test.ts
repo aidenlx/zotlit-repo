@@ -19,7 +19,7 @@ import {
   MEMORY_CONFIG_DEFAULTS,
   parseProcessTable,
   readMemoryConfig,
-  readProcessTable,
+  readProcessTableTimed,
   recordEmulator,
   removeEmulator,
 } from "@zotlit/config/memory-host";
@@ -149,12 +149,11 @@ it("counts a marker only when its process started before it, and removes the mar
   const reused = join(running, String(child.pid));
   writeFileSync(reused, "");
   utimesSync(reused, 1000, 1000);
-  const nowMs = Temporal.Now.instant().epochMilliseconds;
-  expect(admittedRuns(dir, readProcessTable(nowMs))).toEqual([]);
+  expect(admittedRuns(dir, readProcessTableTimed().table)).toEqual([]);
   expect(readdirSync(running)).toEqual([]);
   writeFileSync(join(running, String(process.pid)), "");
   expect(
-    admittedRuns(dir, readProcessTable(nowMs)).map((run) => run.pid),
+    admittedRuns(dir, readProcessTableTimed().table).map((run) => run.pid),
   ).toEqual([process.pid]);
 });
 

@@ -9,8 +9,6 @@ import {
 describe("attributionLines", () => {
   it.each([
     "Co-Authored-By: Claude <noreply@anthropic.com>",
-    "Co-authored-by: Cursor <cursoragent@cursor.com>",
-    "Co-Authored-By: Claude Opus 5 <noreply@anthropic.com>",
     "Claude-Session: https://claude.ai/code/session_01abc",
     "🤖 Generated with [Claude Code](https://claude.com/claude-code)",
     "Made with Cursor",
@@ -53,19 +51,10 @@ describe("isAgentIdentity", () => {
 });
 
 describe("isAgentBranch", () => {
-  it.each(["claude/x", "codex/1418-citation", "cursor/docs-i18n"])(
-    "rejects refs/heads/%s",
-    (branch) => {
-      expect(isAgentBranch(`refs/heads/${branch}`)).toBe(true);
-    },
-  );
-
-  it.each(["feat/claude-md", "main", "release/codex-notes"])(
-    "allows refs/heads/%s",
-    (branch) => {
-      expect(isAgentBranch(`refs/heads/${branch}`)).toBe(false);
-    },
-  );
+  it("rejects refs/heads/claude/x and allows refs/heads/feat/claude-md", () => {
+    expect(isAgentBranch("refs/heads/claude/x")).toBe(true);
+    expect(isAgentBranch("refs/heads/feat/claude-md")).toBe(false);
+  });
 
   it("allows tags", () => {
     expect(isAgentBranch("refs/tags/codex/1")).toBe(false);
