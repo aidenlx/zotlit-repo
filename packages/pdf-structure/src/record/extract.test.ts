@@ -1,12 +1,11 @@
 import { expect, it } from "vitest";
 
 import type { PageFacts, PageStructureRecord } from "@zotlit/db/pdf-record";
-import { getDocument, GlobalWorkerOptions, OPS } from "@zotlit/pdfjs/lib";
+import { getDocument, GlobalWorkerOptions } from "@zotlit/pdfjs/lib";
 import { buildPdf, contentStream } from "@zotlit/scripts/fixture/pdf-writer";
 
 import { doiOf } from "./dois.ts";
 import { extractPageStructure } from "./extract.ts";
-import { KEPT_BOXES, OPERATORS } from "./graphics.ts";
 
 GlobalWorkerOptions.workerSrc = import.meta.resolve("@zotlit/pdfjs/worker");
 
@@ -58,46 +57,19 @@ const firstPage = ({
   return page;
 };
 
-it("gives each line the color that its text is painted with", async () => {
+it("counts the text that the page does not show", async () => {
   const record = await recordOf(
     onePage(
-      [
-        text("Black", 740),
-        `1 g ${text("Gray operator", 700)}`,
-        `1 0 0 rg ${text("RGB operator", 660)}`,
-        `q 0 0 1 rg ${text("Saved", 620)} Q ${text("Restored", 580)}`,
-        "/Heading Do",
-        text("After the form", 500),
-        `0 0 0 0 k ${text("CMYK operator", 460)}`,
-        `/Spot cs 1 scn ${text("Separation", 420)}`,
-        `3 Tr ${text("Invisible", 380)}`,
-      ].join("\n"),
-      {
-        resources: `/XObject << /Heading 5 0 R >> /ColorSpace << /Spot [/Separation /Ink /DeviceRGB << /FunctionType 2 /Domain [0 1] /N 1 /C0 [1 1 1] /C1 [0 1 1] >>] >>`,
-        objects: [
-          contentStream(
-            `0 1 0 rg ${text("In a form", 540)}`,
-            `/Type /XObject /Subtype /Form /BBox [0 0 612 792] /Resources << /Font << /F1 ${HELVETICA} >> >> `,
-          ),
-        ],
-      },
+      [text("Seen", 740), `3 Tr ${text("Invisible", 700)}`].join("\n"),
+      {},
     ),
   );
 
-  const page = firstPage(record);
-  expect(page.lines.map((line) => [line.text, line.fill])).toEqual([
-    ["Black", 0x000000],
-    ["Gray operator", 0xffffff],
-    ["RGB operator", 0xff0000],
-    ["Saved", 0x0000ff],
-    ["Restored", 0xff0000],
-    ["In a form", 0x00ff00],
-    ["After the form", 0xff0000],
-    ["CMYK operator", 0xffffff],
-    ["Separation", 0x00ffff],
-    ["Invisible", null],
-  ]);
-  expect(page.quality).toMatchObject({ invisible: "Invisible".length });
+  expect(firstPage(record).quality).toEqual({
+    chars: "SeenInvisible".length,
+    invisible: "Invisible".length,
+    noUnicode: 0,
+  });
 });
 
 it("composes Hangul that the PDF library takes apart", async () => {
@@ -129,7 +101,7 @@ it("keeps a dash that is alone on its line", async () => {
 
 it("keeps the coordinates of a page whose box does not start at zero", async () => {
   const record = await recordOf(
-    onePage(`${text("Text", 900, 150)} 150 600 200 50 re f`, {
+    onePage(text("Text", 900, 150), {
       page: "/MediaBox [100 200 712 992] /Rotate 90 /UserUnit 2",
     }),
   );
@@ -139,10 +111,6 @@ it("keeps the coordinates of a page whose box does not start at zero", async () 
     view: [100, 200, 712, 992],
     rotate: 90,
     userUnit: 2,
-    graphics: {
-      status: "read",
-      boxes: [{ type: "d", box: [150, 600, 350, 650] }],
-    },
   });
   const [line] = page.lines;
   expect(line).toMatchObject({ baseline: 900, fontSize: 20 });
@@ -189,7 +157,6 @@ it("reads the headings, lists and references of a tagged PDF with their nesting"
 
   expect(record.tagged).toBe(true);
   const page = firstPage(record);
-  expect(page.lines.map(({ mcid }) => mcid)).toEqual([0, 1, 2, 9, 4, 5, 6]);
   expect(page.tags).toEqual([
     { role: "H1", parent: null, lines: [0] },
     { role: "H2", parent: null, lines: [1] },
@@ -228,46 +195,6 @@ it("reads the outline with its nesting and its targets", async () => {
     { title: "No target", parent: null, target: null },
     { title: "Not a page", parent: null, target: null },
   ]);
-});
-
-it("joins the pieces of a rule and keeps the largest drawings", async () => {
-  const pieces = [72, 172, 272].map((x) => `${x} 500 99 0.5 re f`).join("\n");
-  const squares = Array.from(
-    { length: 100 },
-    (_, at) => `${10 + at} 10 ${10 + at} 10 re f`,
-  ).join("\n");
-  const { boxes } = firstPage(
-    await recordOf(onePage(`${pieces}\n${squares}`, {})),
-  ).graphics;
-
-  expect(boxes).toHaveLength(KEPT_BOXES);
-  expect(boxes[0]).toEqual({ type: "d", box: [72, 500, 371, 501] });
-  expect(boxes.at(-1)).toEqual({ type: "d", box: [31, 10, 62, 20] });
-});
-
-it("uses the operator numbers of the PDF library", () => {
-  expect(OPS).toMatchObject(OPERATORS);
-});
-
-it("keeps the text of a page whose drawings pass the time limit", async () => {
-  const task = getDocument({
-    data: new Uint8Array(onePage(text("Text", 700), {})),
-    verbosity: 0,
-  });
-  const document = await task.promise;
-  const page = await document.getPage(1);
-  page.getOperatorList = () => new Promise(() => {});
-
-  const record = await extractPageStructure(document, {
-    contentHash: "hash",
-    graphicsTimeLimitMs: 1,
-  });
-
-  expect(firstPage(record)).toMatchObject({
-    lines: [{ text: "Text" }],
-    graphics: { status: "time-limit", boxes: [] },
-  });
-  await task.destroy();
 });
 
 it("gives the web links to a DOI, with all boxes of one DOI together", async () => {

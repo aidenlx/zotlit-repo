@@ -54,10 +54,6 @@ export class FontList {
   }
 }
 
-/** The even modes fill the glyphs: 0, 2, 4 and 6. */
-const paintedFill = ({ renderingMode, fillColor }: TaggedChar): number | null =>
-  renderingMode % 2 === 0 ? fillColor : null;
-
 export interface PageLines {
   readonly lines: readonly LineFacts[];
   readonly linesOfMcid: ReadonlyMap<number, ReadonlySet<number>>;
@@ -88,8 +84,6 @@ export function pageLines(
         fontSize: tenth(printed.fontSize),
         rotation: chars[0]!.rotation,
         baseline: tenth(median(chars.map(({ baseline }) => baseline))),
-        fill: dominant(chars.map(paintedFill)),
-        mcid: dominant(chars.map(({ mcids }) => mcids.at(-1) ?? null)),
         ...(sup.length > 0 && { sup }),
       };
     },

@@ -7,11 +7,9 @@ export {
 export type {
   DoiLinks,
   FontFacts,
-  GraphicBox,
   LineFacts,
   OutlineEntry,
   PageFacts,
-  PageGraphics,
   PageLink,
   PageStructureRecord,
   PageTarget,

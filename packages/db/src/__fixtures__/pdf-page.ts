@@ -22,12 +22,9 @@ export const printedPage = (lines: readonly string[]): ReadPage => ({
       fontSize: 9.5,
       rotation: 0,
       baseline: top - 7,
-      fill: 0,
-      mcid: null,
     };
   }),
   tags: [],
-  graphics: { status: "read", boxes: [] },
   links: null,
   dois: [],
 });
