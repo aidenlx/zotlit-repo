@@ -226,6 +226,7 @@ export const AnnotationSchema = Schema.Struct({
   dateAdded: Instant,
   dateModified: Instant,
   version: Schema.Int,
+  syncedVersion: Schema.Int,
   type: rawInt<Annotation["type"]>(),
   text: Schema.NullOr(Schema.String),
   comment: Schema.NullOr(Schema.String),
