@@ -10,6 +10,7 @@ import type {
 } from "@zotlit/zotero-reads/contract/rpc.ts";
 import type { WebSyncStatus } from "@zotlit/zotero-reads/contract/web-worker-rpc.ts";
 
+import type { EditAccess, SettledAccess } from "./online-access.ts";
 import type { LibrarySourceView } from "./status.ts";
 import type {
   OtherDataRefused,
@@ -52,6 +53,30 @@ export class LibrarySource extends Context.Service<
     readonly webApi: Effect.Effect<WebApiAccess | null>;
     /** Another key of the account after Zotero refused `refused`, or `null`. */
     renewWebApi(refused: WebApiAccess): Effect.Effect<WebApiAccess | null>;
+    /**
+     * What ZotLit may edit in the online library: the last answer of Zotero
+     * about the present key. It stays during a sync and with no network. After a
+     * start, the stored answer counts for each key of its user until Zotero
+     * answers.
+     */
+    readonly access: Effect.Effect<EditAccess>;
+    readonly accessChanges: Stream.Stream<EditAccess>;
+    /** Asks Zotero again, for example after it refused a change with a 403. */
+    readonly checkAccess: Effect.Effect<void>;
+    /**
+     * Asks Zotero after a sync that has another key or another group. Without
+     * it, ZotLit asks only on `checkAccess` and `askAccess`.
+     */
+    readonly followAccess: Effect.Effect<void>;
+    /**
+     * Opens the page where the researcher gives edit access. Reads the access
+     * at each return, and calls `answered` with each new access that Zotero or
+     * the library tells. It stops when nothing is left to ask for, or when some
+     * access is given that differs.
+     */
+    askAccess(
+      answered: (access: SettledAccess) => Effect.Effect<void>,
+    ): Effect.Effect<void, Error>;
     selectKeySecret(name: string | null): Effect.Effect<void>;
     /** Lets this device use the key of the account again after `removeData`. */
     readonly turnOn: Effect.Effect<void, DbUnavailable>;

@@ -58,6 +58,17 @@ import { userActivity } from "./activity.ts";
 import { makeConsent } from "./consent.ts";
 import { effectiveZoteroLanguage } from "./language.ts";
 import { libraryStream } from "./library-stream.ts";
+import type {
+  EditAccess,
+  OnlineAccessPorts,
+  OpenLibrary,
+  SettledAccess,
+} from "./online-access.ts";
+import {
+  editingGiven,
+  makeOnlineAccess,
+  ONLINE_ACCESS_KEY,
+} from "./online-access.ts";
 import { makeReadsFacade, unavailable } from "./reads-facade.ts";
 import { runSyncSchedule } from "./schedule.ts";
 import type { LibrarySourceView, OnlineLibraryStatus } from "./status.ts";
@@ -133,6 +144,7 @@ export interface LibrarySourcePorts {
   readonly serverSchemaVersion?: (
     baseUrl: string,
   ) => Effect.Effect<number | null, SchemaVersionUnread>;
+  readonly onlineAccess: OnlineAccessPorts;
   readonly reload: Effect.Effect<void>;
 }
 
@@ -511,6 +523,23 @@ const makeLibrarySource = (
       Effect.orElseSucceed(() => null),
     );
 
+    const openLibrary = ({ status }: LibrarySourceView): OpenLibrary => ({
+      status,
+      key: running && keyOf(running),
+      consentedUserID: running?.config.consentedUserID ?? null,
+    });
+    const access = yield* makeOnlineAccess({
+      ports: shared.onlineAccess,
+      storage,
+      library: Effect.map(SubscriptionRef.get(view), (now) => openLibrary(now)),
+      libraryChanges: Stream.map(SubscriptionRef.changes(view), (now) =>
+        openLibrary(now),
+      ),
+      webApi,
+      renewWebApi,
+      sync: Effect.suspend(() => startSyncWithPresentKey),
+    });
+
     const configOf = Effect.fn("LibrarySource.configOf")(function* (
       apiKey: Redacted.Redacted<string> | null,
       url: string,
@@ -718,6 +747,7 @@ const makeLibrarySource = (
         );
         if (Exit.isSuccess(checked) && Equal.equals(keyOf(now), key)) {
           now.checked = { key, sync: checked.value };
+          if (keyRefused(now, key)) yield* access.markRefused(key);
           if (running === now)
             yield* status.update((before) =>
               before.kind === "running"
@@ -795,7 +825,10 @@ const makeLibrarySource = (
     });
 
     const removalSteps = {
-      forgetKey: strictSave(WEB_API_KEY_SECRET_KEY, null),
+      forgetKey: Effect.andThen(
+        strictSave(ONLINE_ACCESS_KEY, null),
+        strictSave(WEB_API_KEY_SECRET_KEY, null),
+      ),
       deleteReplica: Effect.andThen(
         removeStored,
         Effect.flatMap(keySource, (source) =>
@@ -967,6 +1000,7 @@ const makeLibrarySource = (
             checked.value.problem?._tag === "storage");
         if (!readable)
           return yield* Effect.asVoid(halt({ kind: "no-account-key", state }));
+        if (state.kind !== "unavailable") yield* access.markRefused(keyOf(now));
         yield* configureKey(now, null, { zotero, withoutKey: state });
       });
 
@@ -1259,25 +1293,70 @@ const makeLibrarySource = (
       Effect.withSpan("LibrarySource.syncNow"),
     );
 
+    const startSyncWithPresentKey: Effect.Effect<void> = Effect.ignore(
+      enqueue(Effect.andThen(followKey(true), firstSync(true))),
+    );
+
     const returning = yield* FiberHandle.make();
-    const connectZotero = Effect.gen(function* () {
-      if (Option.isNone(account)) return;
-      // On Android, the page can cover Obsidian before `openAccountPage` ends.
-      yield* FiberHandle.run(
+    // On Android, a page can cover Obsidian before the effect that opens it ends.
+    const beforePage = (atReturn: Effect.Effect<"wait" | "done">) =>
+      FiberHandle.run(
         returning,
         SubscriptionRef.changes(userActive).pipe(
           Stream.dropWhile((on) => on),
           Stream.filter((on) => on),
-          Stream.mapEffect(() =>
-            Effect.andThen(Effect.ignore(syncNow), status.get),
-          ),
-          Stream.takeWhile((after) => awaitsConnection(after)),
+          Stream.mapEffect(() => atReturn),
+          Stream.takeWhile((next) => next === "wait"),
           Stream.runDrain,
         ),
         { startImmediately: true },
       );
+    const connectZotero = Effect.gen(function* () {
+      if (Option.isNone(account)) return;
+      yield* beforePage(
+        Effect.andThen(
+          Effect.ignore(syncNow),
+          Effect.map(status.get, (after) =>
+            awaitsConnection(after) ? "wait" : "done",
+          ),
+        ),
+      );
       yield* account.value.openAccountPage;
     }).pipe(Effect.withSpan("LibrarySource.connectZotero"));
+
+    const askAccess = Effect.fn("LibrarySource.askAccess")(function* (
+      answered: (access: SettledAccess) => Effect.Effect<void>,
+    ) {
+      const source = yield* keySource;
+      const zotero = source.kind === "account" ? source.zotero : null;
+      const before = yield* access.current;
+      let told: EditAccess = { kind: "unknown" };
+      const tell = (now: EditAccess) =>
+        Effect.suspend(() => {
+          if (now.kind === "unknown" || Equal.equals(now, told))
+            return Effect.void;
+          told = now;
+          return answered(now);
+        });
+      yield* beforePage(
+        Effect.gen(function* () {
+          if (zotero) yield* zotero.refresh;
+          const answer = yield* access.read;
+          yield* startSyncWithPresentKey;
+          const now = yield* access.current;
+          if (answer !== null || now.kind === "blocked") yield* tell(now);
+          if (answer === null || now.kind !== "known") return "wait";
+          const given = editingGiven(now.access);
+          return given === "all" ||
+            (given === "some" && !Equal.equals(now, before))
+            ? "done"
+            : "wait";
+        }),
+      );
+      yield* zotero
+        ? zotero.openAccessPage
+        : shared.onlineAccess.openKeySettings;
+    });
 
     const syncStatus = Effect.suspend(() => {
       const now = running;
@@ -1396,6 +1475,11 @@ const makeLibrarySource = (
       keySecret,
       webApi,
       renewWebApi,
+      access: access.current,
+      accessChanges: access.changes,
+      checkAccess: Effect.asVoid(access.readOrSync),
+      followAccess: access.follow,
+      askAccess,
       selectKeySecret,
       turnOn,
       connectZotero,

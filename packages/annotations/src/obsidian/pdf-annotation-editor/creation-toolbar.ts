@@ -11,6 +11,7 @@ import "./style.css";
 import { MARK_TOOLS } from "./tools.ts";
 
 import { editingBlockedReason } from "#obsidian/annot-view/card-controls.ts";
+import { asksOnline } from "#obsidian/annotation-repository/capability.ts";
 import { IDLE } from "#obsidian/annotation-repository/write.ts";
 
 const LAYOUT_CLASSES = [cn("zt:flex"), cn("zt:items-center"), cn("zt:gap-0.5")];
@@ -60,7 +61,9 @@ export function creationToolbar({
   capability,
   now,
 }: CreationToolbarProps): readonly CreationToolbarControl[] {
-  const blocked = editingBlockedReason(capability, IDLE, now);
+  const blocked = asksOnline(capability)
+    ? null
+    : editingBlockedReason(capability, IDLE, now);
   const tool = (id: MarkTool): CreationToolbarControl[] => {
     const { icon, label } = TOOL_FACE[id];
     const name = label();
