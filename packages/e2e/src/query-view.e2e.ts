@@ -629,10 +629,45 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
               li.querySelector<HTMLElement>(".cm-completionLabel")
                 ?.textContent === "title",
           );
+          const describe = (node: EventTarget | null) =>
+            node instanceof Element
+              ? `${node.tagName.toLowerCase()}${node.id ? `#${node.id}` : ""}.${[...node.classList].join(".")}`
+              : (node?.constructor.name ?? "none");
+          const rectOf = (node: Element | null | undefined) => {
+            const box = node?.getBoundingClientRect();
+            return box && [box.left, box.top, box.right, box.bottom];
+          };
+          const box = row!.getBoundingClientRect();
+          const point = {
+            x: box.left + box.width / 2,
+            y: box.top + box.height / 2,
+          };
+          const atPoint = describe(el.doc.elementFromPoint(point.x, point.y));
+          const pressed: string[] = [];
+          const record = (event: MouseEvent) =>
+            pressed.push(describe(event.target));
+          el.doc.addEventListener("mousedown", record, { capture: true });
           await input.click(row!);
+          el.doc.removeEventListener("mousedown", record, { capture: true });
           await until("the click writes the entry", () =>
             editor.state.doc.toString().endsWith("(title"),
-          );
+          ).catch((error: unknown) => {
+            const body = popup.closest<HTMLElement>(".zt-pinned-popover-body");
+            throw new Error(
+              `${String(error)}: ${JSON.stringify({
+                doc: editor.state.doc.toString(),
+                row: { id: row!.id, connected: row!.isConnected, point },
+                atPoint,
+                pressed,
+                list: rectOf(body?.querySelector(".cm-tooltip-autocomplete")),
+                labels: [
+                  ...(body?.querySelectorAll(".cm-completionLabel") ?? []),
+                ].map((label) => label.textContent),
+                hint: rectOf(body?.querySelector(".zt-signature-hint")),
+                focus: describe(el.doc.activeElement),
+              })}`,
+            );
+          });
           const after = {
             doc: editor.state.doc.toString(),
             open: popup.isConnected,
