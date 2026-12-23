@@ -2,7 +2,7 @@ import type { ZoteroDatabase } from "#client/database.ts";
 
 import { storedShapes } from "./sql/storedShapes.sql";
 
-/** SQLite keeps the statement that made each table and index, with its first words in capitals. So an index of an earlier build shows itself with no version of its own. */
+/** SQLite keeps the statement that made each table and index, with its first words in capitals. A statement that differs shows a table of an earlier build. */
 export function hasShapeOf(
   db: ZoteroDatabase,
   ddl: readonly string[],
