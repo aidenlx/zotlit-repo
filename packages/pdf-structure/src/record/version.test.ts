@@ -168,5 +168,5 @@ it("has another version when the stored record of a PDF changes", async () => {
   expect(
     { version: RECORD_VERSION, stored: hash.digest("hex").slice(0, 16) },
     "The stored record of a PDF changed. Raise RECORD_VERSION in packages/db/src/pdf-record/types.ts, so that the plugin reads each PDF again. Then write the new version and hash here.",
-  ).toEqual({ version: 2, stored: "0a389a445f6eca1a" });
+  ).toEqual({ version: 3, stored: "a67588d65a4c0d59" });
 });

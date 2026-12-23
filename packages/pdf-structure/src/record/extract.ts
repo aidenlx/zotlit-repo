@@ -104,11 +104,15 @@ export async function extractPageStructure(
   const outline = await outlineEntries(document, targets);
   const pageLabels = await document.getPageLabels();
   const labelPage = (pageIndex: number) => labelPages[pageIndex] ?? FAILED_PAGE;
-  const detectedLabels = await extractPageLabels(
+  // Zotero counts the pages from 1 when the file gives no label and the pages
+  // print none. With an empty label for each page it gives those back.
+  const givenLabels =
+    pageLabels ?? Array.from({ length: document.numPages }, () => "");
+  const labels = await extractPageLabels(
     {
       numPages: document.numPages,
       getViewBox: async (pageIndex) => labelPage(pageIndex).view,
-      getCatalogPageLabels: async () => pageLabels,
+      getCatalogPageLabels: async () => givenLabels,
     },
     async (pageIndex) => {
       await pause();
@@ -121,7 +125,9 @@ export async function extractPageStructure(
     contentHash,
     tagged: markInfo instanceof Map && markInfo.get("Marked") === true,
     pageLabels,
-    detectedLabels,
+    detectedLabels: labels.every((label, page) => label === givenLabels[page])
+      ? null
+      : labels,
     fonts: fonts.fonts,
     outline,
     pages,

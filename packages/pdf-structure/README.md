@@ -79,16 +79,16 @@ The rules for all fields:
 
 ### Document
 
-| Field            | Value                                                                                                                                                                |
-| ---------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `version`        | `RECORD_VERSION` of the code that made the record.                                                                                                                   |
-| `contentHash`    | The MD5 of the PDF file, in lower-case hex.                                                                                                                          |
-| `tagged`         | `true` when the file says that it is a tagged PDF. A file can have tags and not say so.                                                                              |
-| `pageLabels`     | The page labels that the file gives, one text for each page. `null` when it gives none.                                                                              |
-| `detectedLabels` | One label for each page from Zotero's heuristic, which reads printed page numbers. It can be the catalog label, `"-"`, or the page number from 1 when it found none. |
-| `fonts`          | The fonts that a line names, in the order of their first line.                                                                                                       |
-| `outline`        | All entries of the outline (bookmarks) in reading order, each parent before its children. Empty when there are none.                                                 |
-| `pages`          | One entry for each page of the file.                                                                                                                                 |
+| Field            | Value                                                                                                                                                                         |
+| ---------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `version`        | `RECORD_VERSION` of the code that made the record.                                                                                                                            |
+| `contentHash`    | The MD5 of the PDF file, in lower-case hex.                                                                                                                                   |
+| `tagged`         | `true` when the file says that it is a tagged PDF. A file can have tags and not say so.                                                                                       |
+| `pageLabels`     | The page labels that the file gives, one text for each page. `null` when it gives none.                                                                                       |
+| `detectedLabels` | One label for each page, which Zotero's reader makes from the page numbers that it finds on the pages. `"-"` before page 1. `null` when it finds none, or takes `pageLabels`. |
+| `fonts`          | The fonts that a line names, in the order of their first line.                                                                                                                |
+| `outline`        | All entries of the outline (bookmarks) in reading order, each parent before its children. Empty when there are none.                                                          |
+| `pages`          | One entry for each page of the file.                                                                                                                                          |
 
 A **font** has `name` (as in the PDF file, with a subset prefix such as
 `ABCDEF+`), `family` (the name with no prefix, style or producer suffix, for a

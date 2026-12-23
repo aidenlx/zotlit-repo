@@ -63,7 +63,7 @@ setTimeout(() => {
 const device = await heldDevice();
 const record = join(device.dir, "handover.json");
 
-function settlePage(tabs) {
+function settlePage(tabs, vault) {
   return `(async () => { ${defineBuilds(RESOURCE_PACK)}
     const restored = [];
     const stay = [];
@@ -82,9 +82,11 @@ function settlePage(tabs) {
       return found.sort();
     };
     const tabs = ${JSON.stringify(tabs ?? null)};
+    const startVault = ${JSON.stringify(vault ?? null)};
+    const mayReopen = tabs && (startVault === null || startVault === app.vault.getName());
     let reopened = false;
-    const opened = tabs ? leaves(app.workspace.getLayout()).filter((leaf) => !leaves(tabs).includes(leaf)) : [];
-    if (tabs && JSON.stringify(leaves(app.workspace.getLayout())) !== JSON.stringify(leaves(tabs))) {
+    const opened = mayReopen ? leaves(app.workspace.getLayout()).filter((leaf) => !leaves(tabs).includes(leaf)) : [];
+    if (mayReopen && JSON.stringify(leaves(app.workspace.getLayout())) !== JSON.stringify(leaves(tabs))) {
       await app.workspace.changeLayout(tabs);
       app.workspace.requestSaveLayout();
       await app.workspace.requestSaveLayout.run();
@@ -156,14 +158,14 @@ function reportLostSecrets(before = [], now) {
   if (lost.length > 0) say(`NOT REPAIRED: ${lost.length} of the ${before.length} secrets of the start of the hold are gone from the keychain: ${lost.join(", ")}. Tell the owner now: only the owner can enter them again`);
 }
 
-async function putBack(tabs) {
+async function putBack(tabs, vault) {
   const silent = await ping(device, PING_SECONDS).then(() => undefined, (error) => error);
   if (silent) return { error: silent, silent: true };
-  return pageJson(device, settlePage(tabs), SWAP_SECONDS).catch((error) => ({ error }));
+  return pageJson(device, settlePage(tabs, vault), SWAP_SECONDS).catch((error) => ({ error }));
 }
 
 async function settle(start, tabs) {
-  const answer = await putBack(tabs);
+  const answer = await putBack(tabs, start?.vault);
   if (!answer.error) return answer;
   if (!answer.silent) {
     say(`at the end of the hold, the page answers but the put-back failed: ${answer.error.message}`);
@@ -176,7 +178,7 @@ async function settle(start, tabs) {
   say(`the page answered at the start of the hold and does not answer now (${answer.error.message.split(". Unlock")[0]}); starting Obsidian again`);
   const again = await startObsidianAgain(device)
     .then(() => waitForPage(device, (state) => state.visibility === "visible", START_SECONDS))
-    .then(() => pageJson(device, settlePage(tabs), SWAP_SECONDS))
+    .then(() => pageJson(device, settlePage(tabs, start.vault), SWAP_SECONDS))
     .catch((error) => ({ error }));
   if (again.error) say(`NOT REPAIRED: Obsidian gave no page after a new start (${again.error.message}). The builds and the tabs stay as the hold left them, and the next hold tries again to put back the builds. Unlock the phone and bring Obsidian to the front, or run relaunch.mjs in a hold`);
   else say("Obsidian answers again after a new start");
