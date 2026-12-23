@@ -131,6 +131,7 @@ const readingFixture = Effect.fnUntraced(function* ({
     document: { hasFocus: () => focused, visibilityState: "visible" },
   });
   vi.stubGlobal("window", vaultWindow);
+  vi.stubGlobal("activeWindow", vaultWindow);
   const library = {
     source: root,
     opened: 0,
