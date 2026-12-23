@@ -166,7 +166,7 @@ function verbPanel(conflict: WriteConflict): ConflictPanel {
           kind: "delete-anyway",
           label: m.annot_view_conflict_delete_anyway(),
         },
-        discard,
+        { kind: "discard", label: m.annot_view_unsent_keep() },
       ],
     };
   }

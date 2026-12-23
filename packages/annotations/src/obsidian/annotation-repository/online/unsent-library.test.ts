@@ -20,12 +20,21 @@ const KNOWN: EditAccess = {
   access: { userID: USER_ID, library: null, groups: {} },
 };
 
-const leftOf = (
+const READ_ONLY: EditAccess = {
+  kind: "known",
+  access: {
+    userID: USER_ID,
+    library: { access: "no-permission", notes: false },
+    groups: {},
+  },
+};
+
+const libraryOf = (
   online: Effect.Success<ReturnType<typeof onlineRepository>>,
   access: EditAccess,
 ) =>
   UnsentLibrary.pipe(
-    Effect.flatMap((library) => Option.getOrThrow(library).left),
+    Effect.map((library) => Option.getOrThrow(library)),
     Effect.provide(
       layerUnsentLibrary({
         access: Effect.succeed(access),
@@ -38,6 +47,24 @@ const leftOf = (
       ),
     ),
   );
+
+const leftOf = (...args: Parameters<typeof libraryOf>) =>
+  Effect.flatMap(libraryOf(...args), ({ left }) => left);
+
+it.effect("tells how many changes wait for permission", () =>
+  Effect.gen(function* () {
+    const online = yield* onlineRepository();
+    yield* online.service.hold(["RGRPDF24"]);
+    yield* online.service.read("RGRPDF24");
+    yield* online.service.patchComment("C94NJNYG", "mine");
+    const { changes, left } = yield* libraryOf(online, READ_ONLY);
+    const [state] = yield* Stream.runCollect(Stream.take(changes, 1));
+    (yield* expected(Effect.succeed(state))).toMatchObject({
+      summary: { waiting: 0, notAllowed: 1 },
+    });
+    (yield* expected(left)).toMatchObject({ count: 1 });
+  }),
+);
 
 it.effect(
   "counts and removes the changes of the known account, and does not take an unknown number for 0",

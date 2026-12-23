@@ -134,6 +134,9 @@ export const layerPdfAnnotationEditor = (ports: PdfAnnotationEditorPorts) =>
       yield* Effect.addFinalizer(() => PubSub.shutdown(events));
       const bindings = new Map<View, PdfViewBinding>();
       const scopes = new Map<PdfViewBinding, Scope.Closeable>();
+      yield* notices.leaveQuestionsToPopup((key) =>
+        [...bindings.values()].some((binding) => binding.popupShows(key)),
+      );
       let trackOpens = false;
       let retired = false;
       const colors = toolColorStore(settings, bridge);

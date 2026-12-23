@@ -4,8 +4,14 @@ import { withLogCategory } from "@zotlit/plugin-kernel/effect-log.ts";
 import { UnsentLibrary } from "@zotlit/plugin-services/obsidian/library-source/unsent-library.ts";
 
 import type { OnlineLibrary } from "./edit-access.ts";
-import { UnsentSender } from "./sender.ts";
+import { groupOf, UnsentSender } from "./sender.ts";
 import { UnsentAnnotations } from "./unsent-annotations.ts";
+
+import { nextStep } from "#core/unsent-annotation/model.ts";
+import {
+  asksOnline,
+  onlineCapabilityOf,
+} from "#obsidian/annotation-repository/capability.ts";
 
 export const layerUnsentLibrary = ({
   access,
@@ -24,9 +30,17 @@ export const layerUnsentLibrary = ({
       const present = Effect.gen(function* () {
         const now = yield* access;
         const userID = now.kind === "known" ? now.access.userID : null;
-        const summary = yield* unsent.summary(userID);
-        const ownerUnknown = userID === null && summary.otherAccounts > 0;
-        return ownerUnknown ? null : { userID, summary };
+        const all = yield* unsent.summary(userID);
+        const ownerUnknown = userID === null && all.otherAccounts > 0;
+        if (ownerUnknown) return null;
+        const notAllowed = (yield* unsent.records).filter(
+          (record) =>
+            record.userID === userID &&
+            nextStep(record) !== null &&
+            asksOnline(onlineCapabilityOf(now, groupOf(record))),
+        ).length;
+        const waiting = all.waiting - notAllowed;
+        return { userID, summary: { ...all, waiting, notAllowed } };
       }).pipe(Effect.orElseSucceed(() => null));
 
       const summaries = Stream.mergeAll(
@@ -36,23 +50,27 @@ export const layerUnsentLibrary = ({
           Stream.map(accessChanges, () => undefined),
         ],
         { concurrency: "unbounded" },
-      ).pipe(
-        Stream.mapEffect(() => present),
-        Stream.map((now) => now && now.summary),
-      );
+      ).pipe(Stream.mapEffect(() => present));
 
       return UnsentLibrary.of(
         Option.some({
           changes: Stream.zipLatestWith(
             summaries,
             condition,
-            (summary, sending) => ({ summary, condition: sending }),
+            (now, sending) => ({
+              summary: now && now.summary,
+              condition: sending,
+            }),
           ),
           left: Effect.map(present, (now) => {
             if (!now) return null;
             const { userID, summary } = now;
             return {
-              count: summary.waiting + summary.refused + summary.questions,
+              count:
+                summary.waiting +
+                summary.notAllowed +
+                summary.refused +
+                summary.questions,
               remove: userID === null ? Effect.void : unsent.removeAll(userID),
             };
           }),

@@ -21,7 +21,7 @@ export type SendCondition =
 
 export interface UnsentLibraryState {
   /** `null`: the number is not known, which is not 0. */
-  readonly summary: UnsentSummary | null;
+  readonly summary: (UnsentSummary & { readonly notAllowed: number }) | null;
   readonly condition: SendCondition;
 }
 
@@ -64,14 +64,17 @@ export function unsentLibraryLines({
   condition,
 }: UnsentLibraryState): string[] {
   if (summary === null) return [m.settings_online_unsent_unknown()];
-  const { waiting, otherAccounts } = summary;
+  const { waiting, notAllowed, otherAccounts } = summary;
   const decisions = summary.refused + summary.questions;
   return [
     ...(waiting > 0 ? [waitingLine(waiting, condition)] : []),
+    ...(notAllowed > 0
+      ? [m.settings_online_unsent_not_allowed({ count: notAllowed })]
+      : []),
     ...(decisions > 0
       ? [m.settings_online_unsent_decisions({ count: decisions })]
       : []),
-    ...(waiting + decisions + otherAccounts === 0
+    ...(waiting + notAllowed + decisions + otherAccounts === 0
       ? [m.settings_online_unsent_none()]
       : []),
     ...(otherAccounts > 0

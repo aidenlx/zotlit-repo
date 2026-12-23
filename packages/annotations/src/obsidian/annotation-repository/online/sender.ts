@@ -77,7 +77,7 @@ export const layerUnsentSender = (
     makeSender(options).pipe(withLogCategory("annotation-repository")),
   );
 
-const groupOf = ({ attachmentKey }: UnsentAnnotation) =>
+export const groupOf = ({ attachmentKey }: UnsentAnnotation) =>
   parseIndexedKey(attachmentKey)?.groupID ?? null;
 
 const isAccessRefusal = (refusal: Refusal | null) =>

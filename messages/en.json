@@ -1306,6 +1306,16 @@
       }
     }
   ],
+  "settings_online_unsent_not_allowed": [
+    {
+      "declarations": ["input count", "local countPlural = count: plural"],
+      "selectors": ["countPlural"],
+      "match": {
+        "countPlural=one": "Changes to 1 annotation wait until you allow ZotLit to edit its Zotero library.",
+        "countPlural=*": "Changes to {count} annotations wait until you allow ZotLit to edit their Zotero library."
+      }
+    }
+  ],
   "settings_online_unsent_offline": [
     {
       "declarations": ["input count", "local countPlural = count: plural"],

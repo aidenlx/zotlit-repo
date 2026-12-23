@@ -48,6 +48,9 @@ export class CapabilityNotices extends Context.Service<
     readonly allowEditing: Effect.Effect<void>;
     readonly askOnlineAccess: Effect.Effect<void, Error>;
     readonly showEditingCapability: Effect.Effect<void>;
+    readonly leaveQuestionsToPopup: (
+      popupShows: (annotationKey: string) => boolean,
+    ) => Effect.Effect<void>;
     reportBlockedGesture(attachmentKey: string): Effect.Effect<void>;
   }
 >()("zotlit/annotation-repository/CapabilityNotices") {}
@@ -92,6 +95,7 @@ export function layerCapabilityNotices(
         );
       });
       let question: NoticeHandle | null = null;
+      let popupShows = (_annotationKey: string) => false;
       const openEditingSettings = Effect.sync(() =>
         ports.openEditingSettings(),
       );
@@ -145,6 +149,7 @@ export function layerCapabilityNotices(
       yield* forkEach(repository.writeConflicts, ({ annotationKey }) =>
         Effect.gen(function* () {
           if (ports.cardShown(annotationKey)) return;
+          if (ports.online && popupShows(annotationKey)) return;
           const notice = ports.online
             ? ledger.unsentOffScreen(
                 annotationKey,
@@ -181,6 +186,13 @@ export function layerCapabilityNotices(
       return CapabilityNotices.of({
         allowEditing,
         askOnlineAccess,
+        leaveQuestionsToPopup: Effect.fn(
+          "CapabilityNotices.leaveQuestionsToPopup",
+        )((shows) =>
+          Effect.sync(() => {
+            popupShows = shows;
+          }),
+        ),
         showEditingCapability: (ports.online
           ? allowEditing
           : Effect.andThen(repository.probe, openEditingSettings)

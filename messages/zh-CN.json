@@ -2553,6 +2553,15 @@
       }
     }
   ],
+  "settings_online_unsent_not_allowed": [
+    {
+      "declarations": ["input count", "local countPlural = count: plural"],
+      "selectors": ["countPlural"],
+      "match": {
+        "countPlural=*": "{count} 条标注的更改正在等待您允许 ZotLit 编辑其所在的 Zotero 文库。"
+      }
+    }
+  ],
   "settings_online_unsent_offline": [
     {
       "declarations": ["input count", "local countPlural = count: plural"],

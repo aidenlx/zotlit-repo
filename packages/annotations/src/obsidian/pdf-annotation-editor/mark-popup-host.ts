@@ -56,6 +56,14 @@ export class MarkPopupHost implements Disposable {
     return hoverEl.contains(node) || hasActiveMenu(hoverEl);
   }
 
+  shows(annotationKey: string): boolean {
+    return (
+      this.#popup !== null &&
+      this.#deps.shown() &&
+      selectFloatingHead(current(this.#deps.surface)).key === annotationKey
+    );
+  }
+
   sync(): void {
     this.#place({ refresh: false });
   }
