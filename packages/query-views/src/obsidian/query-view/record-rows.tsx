@@ -18,7 +18,7 @@ import { MatchList } from "./matches-cell.tsx";
 import { recordsOf, useQueryViewState } from "./model.ts";
 import type { LiteratureNotes, VaultHost, VaultValue } from "./table-notes.ts";
 import type { CellContentModel } from "./value-text.ts";
-import { cellContentModel, cellText } from "./value-text.ts";
+import { cellContentModel, shownCellText } from "./value-text.ts";
 import { VaultCellContent, useVaultVersion, vaultText } from "./vault-cell.tsx";
 import type { PropertyEntry } from "./view-properties.ts";
 import { useViewProperties } from "./view-properties.ts";
@@ -92,7 +92,7 @@ export function recordCells(
   });
   const cells = properties.map(({ path }, at) => {
     const value = vault[at];
-    return value ? vaultText(value) : cellText(path, row.values[path]);
+    return value ? vaultText(value) : shownCellText(path, row.values[path]);
   });
   return { cells, vault };
 }

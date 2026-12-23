@@ -46,7 +46,7 @@ import {
 } from "./record-rows.tsx";
 import { TableHeader } from "./table-header.tsx";
 import type { LiteratureNotes, VaultHost } from "./table-notes.ts";
-import { cellText, isValueList } from "./value-text.ts";
+import { isValueList, shownCellText } from "./value-text.ts";
 import { VaultEditCell, useVaultVersion } from "./vault-cell.tsx";
 import type { PropertyEntry } from "./view-properties.ts";
 import { useViewProperties } from "./view-properties.ts";
@@ -859,7 +859,7 @@ function ItemRow({
                 <span className={LINE}>
                   <CellContent
                     value={record.values[path]}
-                    text={cellText(path, record.values[path])}
+                    text={shownCellText(path, record.values[path])}
                   />
                 </span>
               )}

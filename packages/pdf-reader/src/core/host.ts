@@ -32,6 +32,8 @@ export interface ReaderHost {
     key: ReaderStringKey,
     vars?: Readonly<Record<string, string | number>>,
   ): string;
+  /** The shown text of an ISO 8601 date and time. */
+  dateTime(iso: string): string;
   icon(element: HTMLElement, name: string): void;
   menu(at: MouseEvent | HTMLElement, items: readonly MenuItem[]): void;
   copy(text: string): Promise<void>;

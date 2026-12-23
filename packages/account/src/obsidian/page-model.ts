@@ -1,19 +1,21 @@
-import { Option } from "effect";
-
-import type { Account as CloudAccount } from "@zotlit/cloud-contract";
-import * as m from "@zotlit/plugin-messages/messages.ts";
-import type { StorageUsageWords } from "@zotlit/shared/storage-usage";
-import { storageUsageWords } from "@zotlit/shared/storage-usage";
-
-import { shownRetryTime } from "./refusal.ts";
-import { codeRefusedText } from "./sign-in-model.ts";
 import type {
   AccountRead,
   AccountState,
   SignedOutNotice,
   Warning,
-} from "./state.ts";
-import { checksAgain, lastReadOf } from "./state.ts";
+} from "#core/state.ts";
+import { DateTime, Option } from "effect";
+
+import type { Account as CloudAccount } from "@zotlit/cloud-contract";
+import { dateText } from "@zotlit/obsidian-kit/date-text.ts";
+import { toInstant } from "@zotlit/plugin-kernel/worker/effect-clock.ts";
+import * as m from "@zotlit/plugin-messages/messages.ts";
+import type { StorageUsageWords } from "@zotlit/shared/storage-usage";
+import { storageUsageWords } from "@zotlit/shared/storage-usage";
+
+import { codeRefusedText, retryTimeText } from "./sign-in-model.ts";
+
+import { checksAgain, lastReadOf } from "#core/state.ts";
 
 export type AccountAction =
   | "sign-in"
@@ -128,11 +130,11 @@ export function warningText(warning: Warning): string | undefined {
       return m.settings_account_refused();
     case "TooMany":
       return m.settings_account_too_many_requests({
-        time: shownRetryTime(warning.retryAt),
+        time: retryTimeText(warning.retryAt),
       });
     case "Unavailable":
       return m.settings_account_unavailable({
-        time: shownRetryTime(warning.retryAt),
+        time: retryTimeText(warning.retryAt),
       });
   }
 }
@@ -146,7 +148,9 @@ export function identityText({ name, email }: CloudAccount): string {
 export function planText({ plan_ends_at }: CloudAccount): string {
   return plan_ends_at === null
     ? m.settings_account_plan_none()
-    : m.settings_account_plan_until({ date: plan_ends_at.getTime() });
+    : m.settings_account_plan_until({
+        date: dateText(toInstant(DateTime.fromDateUnsafe(plan_ends_at))),
+      });
 }
 
 function signedInRow(read: AccountRead): AccountRow {

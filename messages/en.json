@@ -1107,17 +1107,7 @@
   "account_sign_in_code_desc": "Open {address} in a browser, sign in to ZotLit, and enter this code.",
   "account_sign_in_code_wait": "Obsidian signs in a few seconds after you allow the code.",
   "account_sign_in_code_getting": "Getting a code…",
-  "account_sign_in_code_refused": [
-    {
-      "declarations": [
-        "input time",
-        "local formatted = time: datetime timeStyle=short"
-      ],
-      "match": {
-        "formatted=*": "Too many sign-in codes. Try again at {formatted}."
-      }
-    }
-  ],
+  "account_sign_in_code_refused": "Too many sign-in codes. Try again at {time}.",
   "account_sign_in_try_again_action": "Try again",
   "settings_account_code_expired": "The code has expired. Start again.",
   "settings_account_code_answer_lost": "Could not get a code. Try again.",
@@ -1130,28 +1120,8 @@
   "settings_account_loading_desc": "Loading your account…",
   "settings_account_load_failed": "ZotLit could not load your account.",
   "settings_account_load_failed_connection": "No connection.",
-  "settings_account_too_many_requests": [
-    {
-      "declarations": [
-        "input time",
-        "local formatted = time: datetime timeStyle=short"
-      ],
-      "match": {
-        "formatted=*": "Too many requests. Try again at {formatted}."
-      }
-    }
-  ],
-  "settings_account_unavailable": [
-    {
-      "declarations": [
-        "input time",
-        "local formatted = time: datetime timeStyle=short"
-      ],
-      "match": {
-        "formatted=*": "ZotLit Cloud is not available now. Try again at {formatted}."
-      }
-    }
-  ],
+  "settings_account_too_many_requests": "Too many requests. Try again at {time}.",
+  "settings_account_unavailable": "ZotLit Cloud is not available now. Try again at {time}.",
   "settings_account_update_required": "Update ZotLit to use your account.",
   "settings_account_server_failed": "ZotLit Cloud had a problem and could not load your account. Try again later.",
   "settings_account_server_failed_reference": "ZotLit Cloud had a problem and could not load your account. Try again later. If the problem continues, contact support and give this reference: {requestId}.",
@@ -1167,17 +1137,7 @@
   "settings_account_session_desc": "Signed in to ZotLit Cloud. Changes that you make on the website can take a moment to show here.",
   "settings_account_manage_action": "Manage",
   "settings_account_plan_none": "No plan",
-  "settings_account_plan_until": [
-    {
-      "declarations": [
-        "input date",
-        "local formatted = date: datetime dateStyle=long"
-      ],
-      "match": {
-        "formatted=*": "Plan active until {formatted}."
-      }
-    }
-  ],
+  "settings_account_plan_until": "Plan active until {date}.",
   "settings_account_storage_name": "Your files in ZotLit Cloud",
   "settings_account_storage_usage": "{used} of {limit} used",
   "settings_account_storage_loading": "Checking how much storage is used…",

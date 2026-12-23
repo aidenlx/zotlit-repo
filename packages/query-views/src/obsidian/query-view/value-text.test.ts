@@ -1,7 +1,7 @@
 import type { QueryViewValue } from "#worker/item-query/query-view.ts";
 import { expect, it } from "vitest";
 
-import { cellContentModel } from "./value-text.ts";
+import { cellContentModel, cellText, shownCellText } from "./value-text.ts";
 
 it("presents each Error Value in a list with its warning code and message", () => {
   const error = (text: string): QueryViewValue => ({
@@ -31,4 +31,28 @@ it("presents each Error Value in a list with its warning code and message", () =
       },
     ],
   });
+});
+
+it.each<[string, QueryViewValue, string]>([
+  ["dateAdded", "2026-01-31T08:15:00Z", "DateValue(2026-01-31T08:15:00Z)"],
+  ["accessDate", "2026-01-31", "DateValue(2026-01-31)"],
+  ["accessDate", "last spring", "last spring"],
+  [
+    "attachments[].dateAdded",
+    ["2026-01-31T08:15:00Z", "2026-02-01T09:00:00Z"],
+    "DateValue(2026-01-31T08:15:00Z), DateValue(2026-02-01T09:00:00Z)",
+  ],
+  ["formula.dateAdded", "2026-01-31", "2026-01-31"],
+  ["title", "2026-01-31", "2026-01-31"],
+])(
+  "shows a timestamp field in the format of Obsidian, and each other value as it is: %s %j",
+  (property, value, shown) => {
+    expect(shownCellText(property, value)).toBe(shown);
+  },
+);
+
+it("keeps the ISO text of a timestamp field for a copy or an export", () => {
+  expect(cellText("dateAdded", "2026-01-31T08:15:00Z")).toBe(
+    "2026-01-31T08:15:00Z",
+  );
 });

@@ -1,5 +1,6 @@
 import type { AccountWithoutKey } from "@zotlit/obsidian-kit/account-zotero.ts";
 import { accountZoteroText } from "@zotlit/obsidian-kit/account-zotero.ts";
+import { dateTimeText } from "@zotlit/obsidian-kit/date-text.ts";
 import * as m from "@zotlit/plugin-messages/messages.ts";
 import type { PackBinaryRefusal } from "@zotlit/resource-pack/status.ts";
 import type {
@@ -111,10 +112,7 @@ export function accessProblemText(
 }
 
 export function formatSyncTime(instant: Temporal.Instant): string {
-  return instant.toLocaleString(undefined, {
-    dateStyle: "medium",
-    timeStyle: "short",
-  });
+  return dateTimeText(instant);
 }
 
 export function lastSyncOf(sync: WebSyncStatus): Temporal.Instant | null {

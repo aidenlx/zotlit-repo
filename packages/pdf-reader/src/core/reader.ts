@@ -443,7 +443,7 @@ class Reader<H> {
           id: annotation.id,
           contents,
           title: annotation.titleObj?.str ?? "",
-          date: annotationDate(annotation),
+          date: annotationDate(annotation, this.#host),
           copyText,
         },
         box: page.toBox([

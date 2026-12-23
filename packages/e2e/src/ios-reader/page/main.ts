@@ -95,6 +95,7 @@ function pageHost(name: string): ReaderHost {
           text.replaceAll(`{${variable}}`, String(value)),
         englishStrings[key],
       ),
+    dateTime: (iso) => iso,
     icon: (element, icon) => {
       element.dataset.icon = icon;
     },
