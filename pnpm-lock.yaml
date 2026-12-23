@@ -2229,6 +2229,9 @@ importers:
 
   packages/pdf-structure:
     dependencies:
+      '@zotlit/db':
+        specifier: workspace:*
+        version: link:../db
       '@zotlit/shared':
         specifier: workspace:*
         version: link:../shared

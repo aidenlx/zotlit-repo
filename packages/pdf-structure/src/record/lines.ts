@@ -1,9 +1,10 @@
 import type { StructuredChar, ZoteroChar } from "#chars.ts";
 
+import type { FontFacts, LineFacts, TextQuality } from "@zotlit/db/pdf-record";
+
 import { fontFacts } from "./fonts.ts";
 import type { PdfChar, PdfTextItem } from "./source.ts";
 import { mcidOf, rectOf, tenth } from "./source.ts";
-import type { FontFacts, LineFacts, TextQuality } from "./types.ts";
 
 import { linesOfChars, median } from "#printed-lines.ts";
 

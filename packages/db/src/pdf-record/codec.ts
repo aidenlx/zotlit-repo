@@ -1,5 +1,3 @@
-import type { Rect } from "#chars.ts";
-
 import type {
   DocumentFacts,
   GraphicBox,
@@ -8,6 +6,7 @@ import type {
   PageGraphics,
   PageStructureRecord,
   ReadPage,
+  Rect,
 } from "./types.ts";
 
 const PART_PAGES = 32;

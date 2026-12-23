@@ -74,12 +74,12 @@ export const formatVersions: readonly FormatVersion[] = [
   },
   {
     name: "PDF page-structure record",
-    file: "packages/pdf-structure/src/record/types.ts",
+    file: "packages/db/src/pdf-record/types.ts",
     constant: "RECORD_SCHEMA_VERSION",
   },
   {
     name: "PDF page-structure extractor",
-    file: "packages/pdf-structure/src/record/types.ts",
+    file: "packages/pdf-structure/src/record/extract.ts",
     constant: "RECORD_EXTRACTOR_VERSION",
   },
   {

@@ -1,5 +1,11 @@
 import type { Rect, StructuredChar } from "#chars.ts";
 
+import type {
+  PageFacts,
+  PageGraphics,
+  PageStructureRecord,
+} from "@zotlit/db/pdf-record";
+import { RECORD_SCHEMA_VERSION } from "@zotlit/db/pdf-record";
 import { failureFacts } from "@zotlit/shared/log-text";
 import { logLibrary } from "@zotlit/shared/logging";
 
@@ -9,11 +15,12 @@ import type { PdfDocument, PdfPage } from "./source.ts";
 import { rectOf } from "./source.ts";
 import { pageTags } from "./tags.ts";
 import { outlineEntries, pageLinks } from "./targets.ts";
-import type { PageFacts, PageGraphics, PageStructureRecord } from "./types.ts";
-import { RECORD_EXTRACTOR_VERSION, RECORD_SCHEMA_VERSION } from "./types.ts";
 
 import { structureChars } from "#chars.ts";
 import { extractPageLabels } from "#page-label.ts";
+
+/** The version of the values: raise it when the same PDF gives another record of the same shape. */
+export const RECORD_EXTRACTOR_VERSION = 1;
 
 /** In milliseconds. The slowest of 4377 sample pages took 1200 ms on a busy Mac. */
 const GRAPHICS_TIME_LIMIT = 5000;

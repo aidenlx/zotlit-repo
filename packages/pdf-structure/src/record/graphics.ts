@@ -1,7 +1,8 @@
 import type { Rect } from "#chars.ts";
 
+import type { GraphicBox } from "@zotlit/db/pdf-record";
+
 import type { PdfOperators } from "./source.ts";
-import type { GraphicBox } from "./types.ts";
 
 /** The operator numbers of pdf.js. This module does not import pdf.js; its test compares them. */
 export const OPERATORS = {

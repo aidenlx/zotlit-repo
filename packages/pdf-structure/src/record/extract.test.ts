@@ -1,11 +1,11 @@
 import { expect, it } from "vitest";
 
+import type { PageStructureRecord, ReadPage } from "@zotlit/db/pdf-record";
 import { getDocument, GlobalWorkerOptions, OPS } from "@zotlit/pdfjs/lib";
 import { buildPdf, contentStream } from "@zotlit/scripts/fixture/pdf-writer";
 
 import { extractPageStructure } from "./extract.ts";
 import { KEPT_BOXES, OPERATORS } from "./graphics.ts";
-import type { PageStructureRecord, ReadPage } from "./types.ts";
 
 GlobalWorkerOptions.workerSrc = import.meta.resolve("@zotlit/pdfjs/worker");
 

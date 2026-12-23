@@ -1,10 +1,11 @@
-import type { PageFacts } from "#record/index.ts";
 import { createHash } from "node:crypto";
 import { readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parentPort } from "node:worker_threads";
 import { gzipSync } from "node:zlib";
+
+import type { PageFacts } from "@zotlit/db/pdf-record";
 
 import { extractPageStructure } from "#record/index.ts";
 

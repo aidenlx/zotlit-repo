@@ -1,6 +1,7 @@
+import type { OutlineEntry, PageLink, PageTarget } from "@zotlit/db/pdf-record";
+
 import type { PdfDocument, PdfOutlineItem, PdfPage } from "./source.ts";
 import { rectOf, tenth } from "./source.ts";
-import type { OutlineEntry, PageLink, PageTarget } from "./types.ts";
 
 /** The places of x and y among the values of a destination, by its kind. `Fit` and `FitB` have none. */
 const PLACES: Readonly<Record<string, { x?: number; y?: number }>> = {

@@ -19,7 +19,7 @@ upstream modules rather than an equivalent of its own.
 | `src/text-selection.ts` | The reader's text selection: a DOM selection mapped onto Structured Characters (by its text, else by the gesture's ends), the line rectangles and text a highlight or an underline stores, and a stored range with one end dragged to a point or stepped from the keyboard. |
 | `src/page-label.ts`     | The printed-page heuristic, plus the reader's alignment to the previous Annotation.                                                                                                                                                                                         |
 | `src/session.ts`        | `PdfTextStructure` — one per Reader Session, memoizing Structured Characters per page.                                                                                                                                                                                      |
-| `src/record/`           | The page-structure record: its extractor over a pdf.js document, and the codec of its stored form. Exported as `@zotlit/pdf-structure/record`.                                                                                                                              |
+| `src/record/`           | The page-structure record: its extractor over a pdf.js document, exported as `@zotlit/pdf-structure/record`. The record type and the codec of its stored form are in `@zotlit/db/pdf-record`.                                                                               |
 | `scripts/`              | `extract-record`, which writes the records of PDF files from Node.js.                                                                                                                                                                                                       |
 | `oracle/`               | The golden oracle: Zotero's own modules, run from a local checkout in Node.                                                                                                                                                                                                 |
 
@@ -151,7 +151,7 @@ longer side, largest first. A box can go past `view`.
 
 ### Stored form
 
-`encodeRecord` gives the texts that the plugin stores: the first one has the
+`encodeRecord` of `@zotlit/db/pdf-record` gives the texts that the plugin stores: the first one has the
 document fields, and each next one has 32 pages. `partOfPage` gives the text and
 the place of a page, so a search decodes only the pages that it needs. A program
 outside of the plugin reads the JSON files of the command, not this form.

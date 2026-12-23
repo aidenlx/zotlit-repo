@@ -1,4 +1,4 @@
-import type { FontFacts } from "./types.ts";
+import type { FontFacts } from "@zotlit/db/pdf-record";
 
 /** Some files have the prefix of two producers. */
 const SUBSET_PREFIX = /^(?:[A-Z]{6}\+)+/;

@@ -1,8 +1,9 @@
+import type { TagFacts, TagRole } from "@zotlit/db/pdf-record";
+import { TAG_ROLES } from "@zotlit/db/pdf-record";
+
 import type { PageLines } from "./lines.ts";
 import type { PdfStructNode } from "./source.ts";
 import { mcidOf } from "./source.ts";
-import type { TagFacts, TagRole } from "./types.ts";
-import { TAG_ROLES } from "./types.ts";
 
 const isTagRole = (role: string | undefined): role is TagRole =>
   (TAG_ROLES as readonly (string | undefined)[]).includes(role);
