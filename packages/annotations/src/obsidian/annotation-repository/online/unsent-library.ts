@@ -1,17 +1,21 @@
+import type { UnsentAnnotation } from "#core/unsent-annotation/model.ts";
 import { Effect, Layer, Option, Stream } from "effect";
 
 import { withLogCategory } from "@zotlit/plugin-kernel/effect-log.ts";
+import type { PaperToDecide } from "@zotlit/plugin-services/obsidian/library-source/unsent-library.ts";
 import { UnsentLibrary } from "@zotlit/plugin-services/obsidian/library-source/unsent-library.ts";
+import { ZoteroReads } from "@zotlit/zotero-reads/client/service.ts";
 
 import type { OnlineLibrary } from "./edit-access.ts";
 import { groupOf, UnsentSender } from "./sender.ts";
-import { UnsentAnnotations } from "./unsent-annotations.ts";
+import { needsDecision, UnsentAnnotations } from "./unsent-annotations.ts";
 
 import { nextStep } from "#core/unsent-annotation/model.ts";
 import {
   asksOnline,
   onlineCapabilityOf,
 } from "#obsidian/annotation-repository/capability.ts";
+import { TargetOpener } from "#obsidian/attachment-open/open-target.ts";
 
 export const layerUnsentLibrary = ({
   access,
@@ -19,13 +23,45 @@ export const layerUnsentLibrary = ({
 }: Pick<OnlineLibrary, "access" | "accessChanges">): Layer.Layer<
   UnsentLibrary,
   never,
-  UnsentAnnotations | UnsentSender
+  UnsentAnnotations | UnsentSender | ZoteroReads | TargetOpener
 > =>
   Layer.effect(
     UnsentLibrary,
     Effect.gen(function* () {
       const unsent = yield* UnsentAnnotations;
       const { condition } = yield* UnsentSender;
+      const { reads } = yield* ZoteroReads;
+      const opener = yield* TargetOpener;
+
+      const papersOf = Effect.fnUntraced(function* (
+        records: readonly UnsentAnnotation[],
+      ) {
+        const first = new Map(
+          records.toReversed().map((record) => [record.attachmentKey, record]),
+        );
+        if (first.size === 0) return [];
+        const { attachments, parentItems } = yield* reads
+          .AttachmentSources({
+            attachmentKeys: [...first.keys()],
+            username: null,
+          })
+          .pipe(
+            Effect.orElseSucceed(() => ({ attachments: [], parentItems: [] })),
+          );
+        return Array.from(first, ([attachmentKey, { key }]): PaperToDecide => {
+          const parentItemID = attachments.find(
+            ({ indexedKey }) => indexedKey === attachmentKey,
+          )?.parentItemID;
+          const fields = parentItems.find(
+            ({ itemID }) => itemID === parentItemID,
+          )?.fields;
+          return {
+            title: (fields && "title" in fields && fields.title) || null,
+            attachmentKey,
+            annotationKey: key,
+          };
+        });
+      });
 
       const present = Effect.gen(function* () {
         const now = yield* access;
@@ -33,14 +69,20 @@ export const layerUnsentLibrary = ({
         const all = yield* unsent.summary(userID);
         const ownerUnknown = userID === null && all.otherAccounts > 0;
         if (ownerUnknown) return null;
-        const notAllowed = (yield* unsent.records).filter(
+        const own = (yield* unsent.records).filter(
+          (record) => record.userID === userID,
+        );
+        const notAllowed = own.filter(
           (record) =>
-            record.userID === userID &&
             nextStep(record) !== null &&
             asksOnline(onlineCapabilityOf(now, groupOf(record))),
         ).length;
         const waiting = all.waiting - notAllowed;
-        return { userID, summary: { ...all, waiting, notAllowed } };
+        return {
+          userID,
+          summary: { ...all, waiting, notAllowed },
+          toDecide: yield* papersOf(own.filter(needsDecision)),
+        };
       }).pipe(Effect.orElseSucceed(() => null));
 
       const summaries = Stream.mergeAll(
@@ -59,9 +101,23 @@ export const layerUnsentLibrary = ({
             condition,
             (now, sending) => ({
               summary: now && now.summary,
+              toDecide: now?.toDecide ?? [],
               condition: sending,
             }),
           ),
+          open: ({ attachmentKey, annotationKey }) =>
+            Effect.asVoid(
+              opener.open(
+                {
+                  kind: "annotation",
+                  attachmentKey,
+                  annotationKey,
+                  pageIndex: null,
+                  pageLabel: null,
+                },
+                false,
+              ),
+            ),
           left: Effect.map(present, (now) => {
             if (!now) return null;
             const { userID, summary } = now;

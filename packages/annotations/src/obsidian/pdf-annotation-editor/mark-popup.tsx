@@ -372,12 +372,31 @@ export interface MarkPopupDeps {
   onHide?: () => void;
 }
 
+const EDGE_GAP = 4;
+/** From the anchor to a popover that Obsidian puts above it. */
+const MARK_GAP = 20;
+
+function pixels(length: string): number {
+  const value = Number.parseFloat(length);
+  return Number.isNaN(value) ? 0 : value;
+}
+
+/** What the keyboard of a phone covers. The window keeps its height under it. */
+export function keyboardHeight(doc: Document): number {
+  return pixels(
+    doc.win
+      .getComputedStyle(doc.documentElement)
+      .getPropertyValue("--keyboard-height"),
+  );
+}
+
 export class MarkPopup extends HoverPopover {
   readonly #content: HTMLElement;
   readonly #root: Root;
   readonly #render;
   readonly #doc;
   #anchor: Point;
+  #dockedAtBottom = false;
   #mounted = true;
   #rendering = false;
   #again = false;
@@ -411,6 +430,12 @@ export class MarkPopup extends HoverPopover {
 
   retarget(anchor: Point): void {
     this.#anchor = anchor;
+    this.#dockedAtBottom = false;
+    this.position();
+  }
+
+  dockAtBottom(): void {
+    this.#dockedAtBottom = true;
     this.position();
   }
 
@@ -449,8 +474,37 @@ export class MarkPopup extends HoverPopover {
     }
     this.staticPos = { x: x - this.hoverEl.offsetWidth / 2, y };
     super.position();
+    this.#clearCovered(y);
     for (const { element, top } of scrolled) element.scrollTop = top;
     this.#watchResize();
+  }
+
+  /**
+   * Obsidian fits a popover to the window. It does not count its own bottom bar
+   * on a phone, and on iOS it does not count the keyboard.
+   */
+  #clearCovered(y: number): void {
+    const { hoverEl } = this;
+    const win = windowOf(hoverEl);
+    const style = win.getComputedStyle(hoverEl);
+    const inset = (side: "top" | "bottom") =>
+      pixels(style.getPropertyValue(`--zt-mark-popup-inset-${side}`));
+    const start = inset("top") + EDGE_GAP;
+    const end =
+      win.innerHeight -
+      Math.max(inset("bottom"), keyboardHeight(hoverEl.doc)) -
+      EDGE_GAP;
+    const { top, bottom } = hoverEl.getBoundingClientRect();
+    if (!this.#dockedAtBottom && bottom <= end) return;
+    const above = Math.min(this.#dockedAtBottom ? end : y - MARK_GAP, end);
+    const roomAbove = above - start;
+    if (this.#dockedAtBottom || roomAbove > end - top)
+      hoverEl.setCssProps({
+        top: "",
+        bottom: `${win.innerHeight - above}px`,
+        "max-height": `${roomAbove}px`,
+      });
+    else hoverEl.setCssProps({ "max-height": `${end - top}px` });
   }
 
   #watchResize(): void {

@@ -772,6 +772,7 @@ export class PdfViewBinding implements Disposable, HistorySurface, HoverParent {
       parent: this,
       doc: () => this.#view.containerEl.doc,
       surface,
+      viewEl: this.#view.containerEl,
       shown: () => this.#view.containerEl.isShown(),
       variants: {
         selected: {

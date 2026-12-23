@@ -1,4 +1,13 @@
-import { Clock, Context, Duration, Effect, FiberSet, Layer } from "effect";
+import {
+  Clock,
+  Context,
+  Duration,
+  Effect,
+  FiberSet,
+  Layer,
+  Option,
+  Stream,
+} from "effect";
 
 import type { NoticeContent } from "@zotlit/obsidian-kit/notice.ts";
 import type { NoticeHandle } from "@zotlit/obsidian-kit/notifier.ts";
@@ -8,12 +17,15 @@ import { forkEach } from "@zotlit/plugin-kernel/effect-stream.ts";
 import { dateTimeClock } from "@zotlit/plugin-kernel/worker/effect-clock.ts";
 import type { LibrarySourceView } from "@zotlit/plugin-services/obsidian/library-source/status.ts";
 import type { LibrarySource } from "@zotlit/plugin-services/obsidian/library-source/tag.ts";
+import type { UnsentLibraryState } from "@zotlit/plugin-services/obsidian/library-source/unsent-library.ts";
+import { UnsentLibrary } from "@zotlit/plugin-services/obsidian/library-source/unsent-library.ts";
 import { ZoteroLocalApi } from "@zotlit/plugin-services/obsidian/zotero-local-api/service.ts";
 
 import type { CapabilityNotice } from "./capability-notices.ts";
 import {
   allowEditingNotice,
   CapabilityNoticeLedger,
+  decisionNotice,
   onlineAccessNotice,
 } from "./capability-notices.ts";
 import { asksOnline } from "./capability.ts";
@@ -71,7 +83,7 @@ export function layerCapabilityNotices(
 ): Layer.Layer<
   CapabilityNotices,
   never,
-  AnnotationRepository | ZoteroLocalApi | Notifier
+  AnnotationRepository | ZoteroLocalApi | Notifier | UnsentLibrary
 > {
   return Layer.effect(
     CapabilityNotices,
@@ -146,24 +158,50 @@ export function layerCapabilityNotices(
           ledger.refresh(new Map(entries));
         }),
       );
-      yield* forkEach(repository.writeConflicts, ({ annotationKey }) =>
+      const reveal = (annotationKey: string) =>
+        Effect.sync(() => ports.revealAnnotation?.(annotationKey));
+      const unsentLibrary = yield* UnsentLibrary;
+      const library = Option.getOrNull(unsentLibrary);
+      const known = (library?.changes ?? Stream.empty).pipe(
+        Stream.filter(({ summary }) => summary !== null),
+        Stream.take(1),
+      );
+      const tellDecisions = (
+        { summary, toDecide }: UnsentLibraryState,
+        asked?: { annotationKey: string; attachmentKey: string },
+      ) => {
+        const paper = asked
+          ? toDecide.find((it) => it.attachmentKey === asked.attachmentKey)
+          : toDecide[0];
+        if (!library || !summary || !paper) return Effect.void;
+        const { annotationKey } = asked ?? paper;
+        return show(
+          decisionNotice({
+            count: summary.questions + summary.refused,
+            papers: toDecide.length,
+            paperTitle: paper.title,
+          }),
+          ports.revealAnnotation
+            ? reveal(annotationKey)
+            : library.open({ ...paper, annotationKey }),
+        );
+      };
+      yield* forkEach(known, (state) => tellDecisions(state));
+      yield* forkEach(repository.writeConflicts, (conflict) =>
         Effect.gen(function* () {
+          const { annotationKey } = conflict;
           if (ports.cardShown(annotationKey)) return;
           if (ports.online && popupShowsQuestion(annotationKey)) return;
-          const notice = ports.online
-            ? ledger.unsentOffScreen(
-                annotationKey,
-                ports.revealAnnotation !== null,
-              )
-            : ledger.conflictOffScreen(annotationKey);
+          const notice = ledger.conflictOffScreen(annotationKey);
           if (!notice) return;
           yield* Effect.logDebug(
             "A write conflict stands on a card no view shows",
           ).pipe(Effect.annotateLogs({ annotationKey }));
-          yield* show(
-            notice,
-            Effect.sync(() => ports.revealAnnotation?.(annotationKey)),
-          );
+          if (library)
+            yield* Stream.runForEach(known, (state) =>
+              tellDecisions(state, conflict),
+            );
+          else yield* show(notice, reveal(annotationKey));
         }),
       );
       yield* forkEach(repository.annotationChanged, (annotationKey) =>

@@ -799,6 +799,7 @@ export function readerSurfaces({
     parent,
     doc: () => containerEl.doc,
     surface,
+    viewEl: containerEl,
     shown: () => true,
     variants: {
       selected: {
