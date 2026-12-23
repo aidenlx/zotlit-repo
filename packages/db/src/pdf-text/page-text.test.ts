@@ -9,6 +9,15 @@ import {
 
 import { printedPage } from "#__fixtures__/pdf-page.ts";
 
+const pageTexts = (pages: readonly (readonly string[])[]) => {
+  const read = pages.map(printedPage);
+  const lines = pageLines(read);
+  const bodies = read.map((page, at) => pageBody(page, lines[at]!));
+  return bodies.map(
+    (body, at) => withNextPage(body, bodies[at + 1] ?? "").text,
+  );
+};
+
 describe("the furniture of a page", () => {
   it.for([
     {
@@ -101,8 +110,33 @@ describe("the body of a page", () => {
     ],
     ["Chinese text", ["河流", "水"], "河流 水"],
   ] as const)("joins the lines at %s", ([, lines, body]) => {
-    const page = printedPage(lines);
-    expect(pageBody(page, pageLines([page])[0]!)).toBe(body);
+    expect(pageTexts([lines])).toEqual([body]);
+  });
+});
+
+describe("the text over a page end", () => {
+  it.for([
+    [
+      "has a broken word whole, over the page number and the running head",
+      [
+        ["Notes on Rivers", "We demon\u{ad}", "1"],
+        ["Notes on Rivers", "strated it.", "2"],
+        ["Notes on Rivers", "We end.", "3"],
+      ],
+      ["We demonstrated it.", "strated it.\nWe end.", "We end."],
+    ],
+    [
+      "keeps the hyphen of a word that the paper writes with one",
+      [["A self-report and self\u{ad}"], ["report"]],
+      ["A self-report and self-report", "report"],
+    ],
+    [
+      "does not count the end of a broken word as a word of the paper",
+      [["An inter-group inter\u{ad}"], ["action"]],
+      ["An inter-group interaction", "action"],
+    ],
+  ] as const)("%s", ([, pages, texts]) => {
+    expect(pageTexts(pages)).toEqual(texts);
   });
 });
 
@@ -134,24 +168,21 @@ describe("the body of a page with its breaks", () => {
 
 describe("the start of the next page", () => {
   it.for([
-    ["is whole when it is short", "End of", "the page.", "the page."],
+    ["is whole when it is short", "End of", "the page.", "End of\nthe page."],
     [
       "ends after a whole word",
       "End",
       `${"a".repeat(98)} letter by letter`,
-      `${"a".repeat(98)} letter`,
+      `End\n${"a".repeat(98)} letter`,
     ],
     [
       "ends at any Chinese character",
       "End",
       "水".repeat(200),
-      "水".repeat(100),
+      `End\n${"水".repeat(100)}`,
     ],
-    ["is not on a page with no text", "", "the page.", null],
-  ] as const)("%s", ([, body, next, start]) => {
-    expect(withNextPage(body, next)).toEqual({
-      text: start === null ? body : `${body}\n${start}`,
-      ownLength: body.length,
-    });
+    ["is not on a page with no text", null, "the page.", ""],
+  ] as const)("%s", ([, own, next, text]) => {
+    expect(pageTexts([own === null ? [] : [own], [next]])[0]).toBe(text);
   });
 });

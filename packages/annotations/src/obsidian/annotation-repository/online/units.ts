@@ -1,13 +1,18 @@
-import type { Unit, UnitFields } from "#core/unsent-annotation/model.ts";
+import type {
+  ServerCopy,
+  Unit,
+  UnitFields,
+} from "#core/unsent-annotation/model.ts";
 import type { AnnotationRecord } from "#obsidian/annotation-repository/core/model.ts";
 import type { AnnotationTag } from "#obsidian/annotation-repository/write.ts";
 import { Option, Schema } from "effect";
 
 import { regex } from "@zotlit/config/regex";
-import type { Annotation } from "@zotlit/db";
+import type { Annotation, AnnotationPosition } from "@zotlit/db";
 import { parseAnnotationPosition } from "@zotlit/db";
+import type { ItemData } from "@zotlit/zotero-api";
 
-import { unitsOf, valueOf } from "#core/unsent-annotation/model.ts";
+import { isTag, unitsOf, valueOf } from "#core/unsent-annotation/model.ts";
 import { templateTags } from "#obsidian/annotation-repository/core/model.ts";
 import { storedPosition } from "#obsidian/annotation-repository/reconcile.ts";
 import {
@@ -49,10 +54,10 @@ export const tagUnit = (name: string): Unit => `tag:${name}`;
 
 const TAG = "tag:";
 
-const tagsOf = (fields: UnitFields): AnnotationTag[] =>
+export const tagsOf = (fields: UnitFields): AnnotationTag[] =>
   unitsOf(fields).flatMap((unit) => {
     const type = valueOf(fields, unit);
-    return unit.startsWith(TAG) && type !== null
+    return isTag(unit) && type !== null
       ? [{ name: unit.slice(TAG.length), type: Number(type) }]
       : [];
   });
@@ -74,13 +79,49 @@ export function annotationUnits(annotation: {
   };
 }
 
+const positionText = (
+  position: AnnotationPosition,
+  raw: Annotation["position"],
+): string => storedPosition(position) ?? JSON.stringify(raw);
+
+export function itemCopy({
+  version,
+  data,
+}: {
+  readonly version: number;
+  readonly data: ItemData;
+}): ServerCopy {
+  const raw = Option.getOrElse(
+    readPosition(data.annotationPosition ?? ""),
+    () => ({}),
+  );
+  return {
+    version,
+    trashed: data.deleted === true || data.deleted === 1,
+    fields: annotationUnits({
+      mark: {
+        position: positionText(
+          parseAnnotationPosition(raw, "application/pdf"),
+          raw,
+        ),
+        sortIndex: data.annotationSortIndex ?? "",
+        pageLabel: data.annotationPageLabel ?? "",
+        text: data.annotationText ?? "",
+      },
+      color: data.annotationColor ?? null,
+      comment: data.annotationComment ?? null,
+      tags: (data.tags ?? []).map(({ tag, type = 0 }) => ({ name: tag, type })),
+    }),
+  };
+}
+
 export const rowUnits = (
   row: Pick<Annotation, "position">,
   record: AnnotationRecord,
 ): UnitFields =>
   annotationUnits({
     mark: {
-      position: storedPosition(record.position) ?? JSON.stringify(row.position),
+      position: positionText(record.position, row.position),
       sortIndex: record.sortIndex,
       pageLabel: record.pageLabel ?? "",
       text: record.text ?? "",

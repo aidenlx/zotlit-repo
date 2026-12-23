@@ -6,6 +6,9 @@ import type { NewAnnotationKey } from "./new-key.ts";
 
 export type Unit = "mark" | "color" | "comment" | `tag:${string}`;
 
+export const isTag = (unit: Unit): unit is `tag:${string}` =>
+  unit.startsWith("tag:");
+
 export type UnitValue = string | null;
 
 export type UnitFields = Readonly<Partial<Record<Unit, UnitValue>>>;

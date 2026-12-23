@@ -296,6 +296,38 @@ describe.skipIf(LIBRARY === null)("the text of the PDFs", () => {
     }),
   );
 
+  it.effect(
+    "finds a word and a phrase over a page end on the page where they start, and marks them",
+    Effect.fnUntraced(
+      function* () {
+        const texts = yield* PdfTexts;
+        yield* texts.library;
+        yield* texts.keep(pdf(11, "PDF00001", "demonstrated"), {
+          parts: encodeRecord(
+            printedRecord([
+              ["We have demon\u{ad}"],
+              ["strated a small effect."],
+            ]),
+          ),
+          pageCount: 2,
+          textPages: 2,
+        });
+
+        const word = yield* pagesFor("demonstrated");
+        expect(word).toMatchObject([
+          { pageIndex: 0, marked: ["demon\u{ad}strated"] },
+        ]);
+        const phrase = yield* pagesFor('"have demonstrated a small"');
+        expect(phrase).toMatchObject([
+          { pageIndex: 0, marked: ["have demon\u{ad}strated a small"] },
+        ]);
+        const [onNext] = yield* pagesFor("effect");
+        expect(onNext).toMatchObject({ pageIndex: 1, marked: ["effect"] });
+      },
+      Effect.provide(layerWindow(SEED)),
+    ),
+  );
+
   it("gives a page to the attachments of the library that is open, not to those of another with the same file", () => {
     using store = memoryStore();
     const { db } = store;

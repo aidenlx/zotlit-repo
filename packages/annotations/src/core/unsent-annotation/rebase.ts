@@ -4,7 +4,7 @@ import type {
   UnitChanges,
   UnitFields,
 } from "./model.ts";
-import { mapChanges, valueOf } from "./model.ts";
+import { isTag, mapChanges, valueOf } from "./model.ts";
 
 export function rebased(
   changes: UnitChanges,
@@ -16,6 +16,8 @@ export function rebased(
     if (now === to) return null;
     const ours =
       now === seen || (unit in unanswered && now === valueOf(unanswered, unit));
-    return ours ? { seen: now, to } : { seen, to, theirs: { value: now } };
+    return ours || isTag(unit)
+      ? { seen: now, to }
+      : { seen, to, theirs: { value: now } };
   });
 }
