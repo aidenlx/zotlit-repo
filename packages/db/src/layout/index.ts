@@ -1,5 +1,6 @@
 import type { ZoteroDatabase } from "#client/database.ts";
 
+import { logText } from "@zotlit/shared/log-text";
 import { logLibrary } from "@zotlit/shared/logging";
 import { sql } from "@zotlit/sqlite";
 
@@ -188,7 +189,12 @@ export function recordLayout(
       category: ["zotlit", "db", "layout"],
       message:
         "The readers cannot read the layout of the Zotero database (userdata {userdata}, compatibility {compatibility}). Missing: {missing}",
-      properties: { ...versions, missing: describeLayoutGaps(missing) },
+      properties: {
+        ...versions,
+        missing: missing.map(({ table, column }) =>
+          logText("name", column ? `${table}.${column}` : table),
+        ),
+      },
     });
   } else {
     logLibrary({

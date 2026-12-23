@@ -1033,7 +1033,7 @@ describe("connectWorker close", () => {
             rawMessage:
               "Database worker did not confirm its close in time; terminating it",
             category: ["zotlit", "obsidian", "zotero-reads"],
-            properties: { timeout: "5s" },
+            properties: { timeoutMs: 5000 },
           }),
         ]);
       }),

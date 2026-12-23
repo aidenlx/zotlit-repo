@@ -2086,9 +2086,9 @@ describe("applying records", () => {
     expect(
       logs.map(({ properties }) => properties.reason ?? properties.field),
     ).toEqual([
-      "not a field of item type book",
-      "invalid access date yesterday",
-      "a object is not a field value",
+      "not a field of this item type",
+      "invalid access date",
+      "not a text or a number",
     ]);
   });
 

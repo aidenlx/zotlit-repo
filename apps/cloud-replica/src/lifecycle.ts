@@ -82,7 +82,7 @@ export const OUTDATED = {
 
 export const noProgress = (ms: number) => {
   const minutes = Math.ceil(ms / 60_000);
-  return `The sync stopped: in ${minutes} ${minutes === 1 ? "minute" : "minutes"}, Zotero answered no request with data and the sync did not move. Call sync again later: it continues from the last write.`;
+  return `The sync stopped: in ${minutes} ${minutes === 1 ? "minute" : "minutes"}, Zotero answered no request with data and the sync did not move. Call sync again later: it continues from the last write.` as const;
 };
 
 export const COPY_LOST =

@@ -23,6 +23,7 @@ import { RpcClient, RpcWorker } from "effect/rpc";
 import { withLogCategory } from "@zotlit/plugin-kernel/effect-log.ts";
 import { isScopeClosed } from "@zotlit/plugin-kernel/effect-scope.ts";
 import { layerHostLogPort } from "@zotlit/plugin-kernel/worker/effect-log-port.ts";
+import { failureFacts } from "@zotlit/shared/log-text";
 
 import type { StreamOptions } from "./settle-on-stop.ts";
 import {
@@ -78,7 +79,7 @@ export const terminateWhenClosed = Effect.fn("ZoteroReads.terminateWhenClosed")(
         "Database worker did not confirm its close in time; terminating it",
       ).pipe(
         Effect.annotateLogs({
-          timeout: Duration.format(WORKER_CLOSE_TIMEOUT),
+          timeoutMs: Duration.toMillis(WORKER_CLOSE_TIMEOUT),
         }),
         withLogCategory("zotero-reads"),
       );
@@ -290,7 +291,7 @@ export const makeWorkerReads = Effect.fnUntraced(function* (
         if (!current) return;
         yield* Deferred.succeed(connection.stopped, error);
         yield* Effect.logError("Database worker stopped").pipe(
-          Effect.annotateLogs({ error }),
+          Effect.annotateLogs({ failure: failureFacts(error) }),
           withLogCategory("zotero-reads"),
         );
         yield* transportGone ? connection.abandon : Effect.void;
@@ -394,7 +395,7 @@ export const makeWorkerReads = Effect.fnUntraced(function* (
         lastError: reason,
       }));
       yield* Effect.logError("Database worker did not start").pipe(
-        Effect.annotateLogs({ error: reason }),
+        Effect.annotateLogs({ failure: failureFacts(reason) }),
         withLogCategory("zotero-reads"),
       );
       yield* publish({ _tag: "degraded", error: reason });

@@ -19,6 +19,7 @@ import type { RpcClientError } from "effect/rpc";
 import { RpcSchema } from "effect/rpc";
 
 import { withLogCategory } from "@zotlit/plugin-kernel/effect-log.ts";
+import { failureFacts } from "@zotlit/shared/log-text";
 
 import { DbUnavailable, ZoteroReads as ZoteroReadsRpc } from "#contract/rpc.ts";
 
@@ -191,7 +192,11 @@ export function layerZoteroReads<R>(
             )
               return;
             yield* Effect.logError("ZoteroReads change stream ended").pipe(
-              Effect.annotateLogs({ exit }),
+              Effect.annotateLogs(
+                Exit.isFailure(exit)
+                  ? { failure: failureFacts(exit.cause) }
+                  : {},
+              ),
             );
             yield* apply({
               _tag: "degraded",
