@@ -20,6 +20,7 @@ import {
   serviceOf,
   settle,
   setup,
+  SYNCED,
   until,
 } from "#__fixtures__/library-source.ts";
 
@@ -375,7 +376,7 @@ it.effect(
 );
 
 it.effect(
-  "syncs one time when the researcher returns from the account page, after the account was not connected",
+  "reads the connection one time at each return from the account page until it is there, then syncs, and reads nothing at a later return",
   () =>
     Effect.gen(function* () {
       const account = fakeAccountZotero({ kind: "not-connected" });
@@ -385,19 +386,92 @@ it.effect(
       yield* source.connectZotero;
       const before = account.asked.length;
       expect(account.asked.at(-1)).toBe("openAccountPage");
+      const reads = () => account.asked.slice(before).length;
+      const leave = Effect.andThen(built.setFocus(false), settle);
+      const comeBack = Effect.andThen(built.setFocus(true), settle);
 
-      account.held.state = connectedAs(KEY);
-      yield* built.setFocus(false);
-      yield* settle;
-      expect(replica.committed).toBe(false);
-      yield* built.setFocus(true);
+      for (const [visit, state] of [
+        { kind: "not-connected" } as const,
+        OFFLINE,
+        connectedAs(KEY),
+      ].entries()) {
+        account.held.state = state;
+        yield* leave;
+        expect(reads()).toBe(visit);
+        yield* comeBack;
+        yield* until(Effect.sync(() => expect(reads()).toBe(visit + 1)));
+      }
       yield* until(
         Effect.sync(() =>
           expect(replica).toMatchObject({ account: 42, committed: true }),
         ),
       );
-      expect(account.asked.slice(before)).toEqual(["refresh"]);
+      yield* built.idle;
+      yield* expectStatus(source, { kind: "running", fromAccount: true });
+
+      const synced = refreshes(built);
+      yield* leave;
+      yield* comeBack;
+      yield* built.idle;
+      expect([reads(), refreshes(built)]).toEqual([3, synced]);
     }).pipe(Effect.scoped),
+);
+
+it.effect(
+  "syncs at each return while the connected key cannot read the library, and not at a later return",
+  () =>
+    Effect.gen(function* () {
+      const { device, replica } = yield* syncedDevice(KEY);
+      const account = fakeAccountZotero(connectedAs(KEY));
+      const built = yield* setup({ device, replica, account });
+      const source = yield* serviceOf(built);
+      built.behaviour.status = {
+        ...SYNCED,
+        problem: { _tag: "no-access", message: "" },
+      };
+      yield* Effect.exit(source.syncNow);
+      yield* source.connectZotero;
+      const before = refreshes(built);
+
+      for (const [status, syncs] of [
+        [built.behaviour.status, 1],
+        [SYNCED, 2],
+        [SYNCED, 2],
+      ] as const) {
+        yield* Effect.andThen(built.setFocus(false), settle);
+        built.behaviour.status = status;
+        yield* Effect.andThen(built.setFocus(true), settle);
+        yield* until(
+          Effect.sync(() => expect(refreshes(built) - before).toBe(syncs)),
+        );
+        yield* built.idle;
+      }
+      expect(refreshes(built) - before).toBe(2);
+    }).pipe(Effect.scoped),
+);
+
+it.effect("stops reading the connection at a return after the sign-out", () =>
+  Effect.gen(function* () {
+    const account = fakeAccountZotero({ kind: "not-connected" });
+    const built = yield* setup({ device: deviceOf(), account });
+    const source = yield* serviceOf(built);
+    yield* source.connectZotero;
+    yield* Effect.andThen(built.setFocus(false), settle);
+    yield* account.change(SIGNED_OUT);
+    yield* until(expectStatus(source, { kind: "no-key", signIn: true }));
+    const before = account.asked.length;
+    yield* Effect.andThen(built.setFocus(true), settle);
+    yield* built.idle;
+    yield* account.change({ kind: "not-connected" });
+    yield* until(expectStatus(source, { kind: "no-account-key" }));
+    const signedIn = account.asked.length;
+    yield* Effect.andThen(built.setFocus(false), settle);
+    yield* Effect.andThen(built.setFocus(true), settle);
+    yield* built.idle;
+    expect([signedIn - before, account.asked.length - signedIn]).toEqual([
+      1, 0,
+    ]);
+  }).pipe(Effect.scoped),
 );
 
 it.effect(

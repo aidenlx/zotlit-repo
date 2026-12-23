@@ -3,7 +3,15 @@ import type { StoredReplicaFolder } from "#obsidian/library-source/stored-replic
 import type { SettingTabContext } from "#obsidian/setting-tab/context.ts";
 // @vitest-environment happy-dom
 import { expect, it } from "@effect/vitest";
-import { DateTime, Deferred, Effect, Layer, SubscriptionRef } from "effect";
+import {
+  DateTime,
+  Deferred,
+  Effect,
+  Layer,
+  Option,
+  Stream,
+  SubscriptionRef,
+} from "effect";
 import type {
   SettingDefinitionItem,
   SettingDefinitionList,
@@ -15,6 +23,7 @@ import {
   ButtonComponent,
   ConfirmationModal,
 } from "@zotlit/obsidian-kit/__mocks__/obsidian.ts";
+import { AccountEntry } from "@zotlit/obsidian-kit/account-entry.ts";
 import { stubService } from "@zotlit/plugin-kernel/__fixtures__/service-stub.ts";
 import * as m from "@zotlit/plugin-messages/messages.ts";
 import type { ZoteroReadsClient } from "@zotlit/zotero-reads/contract/rpc.ts";
@@ -26,6 +35,8 @@ import { scopedSettingTab } from "#__fixtures__/setting-tab.ts";
 import { LibrarySource } from "#obsidian/library-source/service.ts";
 import {
   keySecretControl,
+  librarySourceItems,
+  ONLINE_KEY_ROW_ID,
   onlineLibraryDataItems,
   WEB_API_KEY_CONTROL,
 } from "#obsidian/library-source/settings-rows.ts";
@@ -81,6 +92,12 @@ function groupRows<K extends string>(
   return item.items ?? [];
 }
 
+function shown(item: { visible?: boolean | (() => boolean) }): boolean {
+  return typeof item.visible === "function"
+    ? item.visible()
+    : item.visible !== false;
+}
+
 function listOf<K extends string>(
   item: SettingDefinitionItem<K> | undefined,
 ): SettingDefinitionList<K> {
@@ -88,6 +105,63 @@ function listOf<K extends string>(
     throw new Error("Expected a list of rows");
   return item as SettingDefinitionList<K>;
 }
+
+it.effect(
+  "shows one API key row for the online library, in a build with an account and in one without, and none for the library of this computer",
+  () =>
+    Effect.gen(function* () {
+      const account = { changes: Stream.empty, activate: () => Effect.void };
+      const shownKeyRows = Effect.fnUntraced(function* (
+        selected: "file" | "web-api",
+        hasAccount: boolean,
+      ) {
+        const services = yield* Layer.build(
+          Layer.mergeAll(
+            Layer.succeed(
+              AccountEntry,
+              AccountEntry.of(
+                hasAccount ? Option.some(account) : Option.none(),
+              ),
+            ),
+            Layer.mock(LibrarySource)({
+              active: selected,
+              reads: stubService<ZoteroReadsClient>("LibrarySource.reads", {}),
+              kinds: ["file", "web-api"],
+              language: Effect.succeed({
+                setting: "auto",
+                automatic: "en-US",
+                effective: "en-US",
+              }),
+              view: Effect.succeed({
+                selected,
+                status: { kind: "no-key" },
+                actions: {
+                  syncNow: false,
+                  stopSync: false,
+                  replace: null,
+                  remove: true,
+                },
+              }),
+            }),
+          ),
+        );
+        const { tab } = yield* scopedSettingTab(services);
+        const ctx = stubService<SettingTabContext>("SettingTabContext", {
+          tab,
+        });
+        return librarySourceItems(ctx)
+          .filter((group) => shown(group))
+          .flatMap((group) => groupRows(group))
+          .filter((row) => row.id === ONLINE_KEY_ROW_ID && shown(row)).length;
+      });
+      expect([
+        yield* shownKeyRows("web-api", true),
+        yield* shownKeyRows("web-api", false),
+        yield* shownKeyRows("file", true),
+        yield* shownKeyRows("file", false),
+      ]).toEqual([1, 1, 0, 0]);
+    }).pipe(Effect.scoped),
+);
 
 const GONE: StoredReplicaFolder = {
   id: "removedvault0001",

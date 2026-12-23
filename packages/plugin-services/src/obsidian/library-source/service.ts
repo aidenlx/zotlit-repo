@@ -58,7 +58,13 @@ import { libraryStream } from "./library-stream.ts";
 import { makeReadsFacade, unavailable } from "./reads-facade.ts";
 import { runSyncSchedule } from "./schedule.ts";
 import type { LibrarySourceView, OnlineLibraryStatus } from "./status.ts";
-import { formatSyncTime, runningSyncOf, statusText, viewOf } from "./status.ts";
+import {
+  awaitsConnection,
+  formatSyncTime,
+  runningSyncOf,
+  statusText,
+  viewOf,
+} from "./status.ts";
 import type {
   OtherDataRefused,
   ReplicaFolderRefused,
@@ -1257,8 +1263,11 @@ const makeLibrarySource = (
         SubscriptionRef.changes(userActive).pipe(
           Stream.dropWhile((on) => on),
           Stream.filter((on) => on),
-          Stream.take(1),
-          Stream.runForEach(() => Effect.ignore(syncNow)),
+          Stream.mapEffect(() =>
+            Effect.andThen(Effect.ignore(syncNow), status.get),
+          ),
+          Stream.takeWhile((after) => awaitsConnection(after)),
+          Stream.runDrain,
         ),
         { startImmediately: true },
       );
