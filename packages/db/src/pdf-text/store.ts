@@ -5,10 +5,10 @@ import { sql } from "@zotlit/sqlite";
 import { PAGE_INDEX_DDL, PDF_SOURCE_DDL, PDF_TEXT_DDL } from "./ddl.ts";
 import { pageLabels } from "./page-label.ts";
 import {
+  indexedPage,
   PAGE_RULES_VERSION,
   pageBody,
   pageLines,
-  withNextPage,
 } from "./page-text.ts";
 import { clearPageIndex } from "./sql/clearPageIndex.sql";
 import { clearPages } from "./sql/clearPages.sql";
@@ -352,7 +352,7 @@ export function* settleTexts(
             tx.run(
               indexPage({
                 pageID: unit.pageID,
-                text: withNextPage(body, bodies[pageIndex + 1] ?? "").text,
+                ...indexedPage(body, bodies[pageIndex + 1] ?? ""),
               }),
             );
         }

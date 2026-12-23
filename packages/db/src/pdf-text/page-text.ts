@@ -1,11 +1,12 @@
 import type { PageFacts } from "#pdf-record/index.ts";
 import type { UnitRange } from "#search/unit-search.ts";
 
-/** The version of what the page index stores: `pageLines`, `pageBody`, `withNextPage` and the printed labels. An index of another version is made again from the records. */
+/** The version of what the page index stores: `pageLines`, `indexedPage` and the printed labels. An index of another version is made again from the records. */
 export const PAGE_RULES_VERSION = 1;
 
-/** So that a phrase over the page end is found. */
+/** So that a phrase over the page end is found. The part before the page end has room for the longest phrase of a search. */
 const NEXT_PAGE_CHARACTERS = 100;
+const PAGE_END_CHARACTERS = 200;
 
 const EDGE_LINES = 3;
 
@@ -248,6 +249,25 @@ const startOf = (text: string): string =>
 export const withNextPage = (body: string, next: string): PageText => ({
   text: body === "" ? "" : `${body}${startOf(next)}`.trimEnd(),
   nextStart: body.length,
+});
+
+const CUT_WORD = /^\S*\s/u;
+
+const endOf = (text: string): string =>
+  text.length <= PAGE_END_CHARACTERS
+    ? text
+    : text.slice(-PAGE_END_CHARACTERS).replace(CUT_WORD, "");
+
+/** The seam finds a phrase over the page end. It is not in the text, so that a word of the next page does not find this page. */
+export interface IndexedPage {
+  readonly text: string;
+  readonly seam: string;
+}
+
+export const indexedPage = (body: string, next: string): IndexedPage => ({
+  // A word that the page end divides is a word of the page where it starts.
+  text: body.endsWith(PAGE_BREAK) ? body : body + WORD_REST.exec(next)![0],
+  seam: next === "" ? "" : endOf(body) + startOf(next),
 });
 
 export function withPageBreak(

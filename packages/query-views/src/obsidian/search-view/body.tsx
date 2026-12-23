@@ -162,8 +162,8 @@ const KINDS = cn(
   "zt:col-start-1 zt:row-start-1 zt:flex zt:flex-wrap zt:content-start zt:gap-(--size-4-1) zt:[.is-phone_&]:gap-y-(--size-4-3)",
 );
 
-/** The engine counts at most `UNIT_WINDOW` pages. */
-const WIDEST_COUNT = 8888;
+/** The engine counts each PDF page that matches: some ten thousand for a common word in a library of thousands of PDFs. */
+const WIDEST_COUNT = 88_888;
 
 function ChipContent({
   kind,
@@ -211,7 +211,9 @@ function KindRow({
             <ChipContent
               kind={kind}
               pressed={pressed}
-              count={kind === PAGE_KIND ? countText(WIDEST_COUNT, true) : count}
+              count={
+                kind === PAGE_KIND ? countText(WIDEST_COUNT, false) : count
+              }
             />
           </span>
         ))}

@@ -57,6 +57,7 @@ export {
   type AnnotationCandidateLeaf,
   readAnnotationUniverseRows,
   readAnnotationHydrateChunk,
+  readAnnotationCopies,
   type AnnotationScanRow,
   type AnnotationDetails,
   type HydratedAnnotation,

@@ -40,8 +40,8 @@ import type {
   TargetLibrary,
   SortSpec,
 } from "./request.ts";
+import { readRowSearches } from "./row-searches.ts";
 import type { RowSearch, SearchColumn } from "./search-matches.ts";
-import { readRowSearches } from "./search-matches.ts";
 import type { SearchSet } from "./search-set.ts";
 import { hitsByKind, readSearchBelow } from "./search-set.ts";
 import type { QuerySearch } from "./search.ts";

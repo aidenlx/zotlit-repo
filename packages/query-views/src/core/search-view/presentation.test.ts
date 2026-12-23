@@ -102,7 +102,6 @@ describe("indexLine", () => {
       "updating and building": line(items(UPDATING), units(BUILDING)),
       "building and unavailable": line(items(BUILDING), units(UNAVAILABLE)),
       "reading PDFs": line(items(), units(), pages(BUILDING)),
-      "more PDF pages": line(items(), units(), { ...pages(), cut: true }),
       "no PDF search": line(items(), units(), pages(UNAVAILABLE)),
     }).toEqual({
       ready: null,
@@ -112,7 +111,6 @@ describe("indexLine", () => {
       "updating and building": BUILDING,
       "building and unavailable": UNAVAILABLE,
       "reading PDFs": null,
-      "more PDF pages": null,
       "no PDF search": null,
     });
   });

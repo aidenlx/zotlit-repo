@@ -6,12 +6,9 @@ import { ITEM_TYPES } from "@zotlit/zotero-types/item-types";
 
 import type { ItemQueryErrorCode } from "./error.ts";
 import { SEARCH_FORMS } from "./plain-diagnostic.ts";
-import {
-  FIELD_ORDER,
-  MATCHES_SHOWN,
-  SNIPPET_LENGTH,
-} from "./search-matches.ts";
+import { FIELD_ORDER, SNIPPET_LENGTH } from "./search-matches.ts";
 import { SEARCH_KEY_LEVELS, SEARCH_KINDS } from "./search.ts";
+import { MATCHES_SHOWN } from "./shown-hits.ts";
 
 export const SNIPPET_TEXT = `${SNIPPET_LENGTH} characters of the field at most, with … at each side that is cut`;
 
@@ -131,7 +128,7 @@ export const SEARCH_SCHEMA = {
         snippet: `string of ${SNIPPET_TEXT}`,
         ranges: "list of [start, end] UTF-16 offsets in the snippet",
       },
-      description: `The first ${MATCHES_SHOWN} matches of the row: the match in the item record, then the matches in annotations with the best first, then the matches in child notes with the best first, then the match in the abstract; it needs a word in the search and works only in fields.`,
+      description: `The match in the item record, then the first ${MATCHES_SHOWN} other matches of the row: the matches in annotations with the best first, then the matches in child notes with the best first, then the match in the abstract. Annotations of a paper with the same type, text, comment and position give one match in this list; it needs a word in the search and works only in fields.`,
     },
     {
       path: "matchCount",

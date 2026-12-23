@@ -36,6 +36,8 @@ export interface SearchHit {
   readonly parentItemID: number;
   /** For a page hit only, from 0. Its `itemID` is the attachment. */
   readonly pageIndex?: number;
+  /** On the best page hit of a file: the number of its other pages that match and are no hits, because the request shows fewer. */
+  readonly unlisted?: number;
 }
 
 export type SearchIndexState =
@@ -159,6 +161,10 @@ export interface SearchCursor {
   readonly units?: { readonly below: number; readonly top: number };
 }
 
+/** The matches that a hit stands for. */
+export const matchesOfHit = ({ unlisted = 0 }: SearchHit): number =>
+  1 + unlisted;
+
 export interface FoundUnits {
   readonly hits: readonly SearchHit[];
   readonly indexes: readonly SearchIndexCoverage[];
@@ -173,6 +179,8 @@ export interface SearchRequest {
   readonly hit: HitCondition | null;
   /** The item IDs of a small set of papers that has the paper of each row that the search can give. The port reads each match of these papers from an index that is Ready, with no window, and gives no cursor for it. */
   readonly within?: readonly number[];
+  /** The most matches of a row that the query shows. The port can give this number of page hits for a file and count its other pages (`unlisted`). Absent: each page is a hit. */
+  readonly matchesShown?: number;
 }
 
 export interface PaperNamesRequest {
@@ -205,8 +213,6 @@ export interface FieldMarks {
 
 export interface UnitMarks {
   readonly pageLabel: string | null;
-  /** The page of the passage of a page hit. It is the page after the hit when the matches start there. */
-  readonly pageIndex?: number;
   /** Each field of the unit that has text, with or without ranges. */
   readonly fields: readonly FieldMarks[];
 }

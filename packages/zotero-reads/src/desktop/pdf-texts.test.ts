@@ -99,10 +99,10 @@ const pagesFor = Effect.fnUntraced(function* (words: string) {
   const request = findRequest(words, { kinds: ["page"] });
   const { hits } = yield* texts.find(request);
   const marks = yield* texts.marks({ terms: request.terms, units: hits });
-  return hits.map(({ key, parentItemID }, at) => ({
+  return hits.map(({ key, parentItemID, pageIndex }, at) => ({
     key,
     parentItemID,
-    pageIndex: marks[at]!.pageIndex,
+    pageIndex,
     pageLabel: marks[at]!.pageLabel,
     marked: marks[at]!.fields.flatMap(({ text, ranges }) =>
       ranges.map(([start, end]) => text.slice(start, end)),
@@ -153,9 +153,15 @@ describe.skipIf(LIBRARY === null)("the text of the PDFs", () => {
         expect(overPageEnd).toEqual([
           { ...page, pageIndex: 0, pageLabel: "40", marked: ["deep\nsea"] },
         ]);
-        const [first, second] = yield* pagesFor("cold");
-        expect(first).toEqual(second);
-        expect(first).toMatchObject({ pageIndex: 1, marked: ["cold"] });
+        for (const [words, marked] of [
+          ["cold", ["cold"]],
+          ['"sea with"', ["sea with"]],
+        ] as const) {
+          const atPageStart = yield* pagesFor(words);
+          expect(atPageStart).toEqual([
+            { ...page, pageIndex: 1, pageLabel: "41", marked },
+          ]);
+        }
       },
       Effect.provide(layerWindow(SEED)),
     ),
@@ -375,47 +381,51 @@ describe.skipIf(LIBRARY === null)("the text of the PDFs", () => {
     );
     for (const _ of settleTexts(db, asPlain));
 
-    const { rows } = matchingPages(db, "/other.sqlite", {
+    const rows = matchingPages(db, "/other.sqlite", {
       match: "delta",
-      limit: 10,
       attachmentIDs: null,
     });
     expect(rows.map(({ itemID }) => itemID)).toEqual([12]);
   });
 
-  it("finds the best pages of the library that is open when another has more and better ones", () => {
-    using store = memoryStore();
-    const { db } = store;
-    const keepLines = (file: PdfTextFile, sourceID: string, lines: string[]) =>
-      keepPdfText(
-        db,
-        { ...file, sourceID },
-        {
-          parts: plainParts(
-            encodeRecord(printedRecord(lines.map((line) => [line]))),
-          ),
-          pageCount: lines.length,
-          textPages: lines.length,
-        },
-      );
-    const better = ["ice", "moraine", "valley", "crevasse", "snow"].map(
-      (word) => `glacier ${word}`,
-    );
-    keepLines(pdf(11, "PDF00001", "better"), "/one.sqlite", better);
-    const lines = ["The glacier is one word of a long line here."];
-    keepLines(pdf(12, "PDF00002", "longer"), "/other.sqlite", lines);
-    for (const _ of settleTexts(db, asPlain));
+  it.effect(
+    "gives the best pages of each PDF, however many pages of a book are better, and counts its other pages",
+    Effect.fnUntraced(
+      function* () {
+        const texts = yield* PdfTexts;
+        yield* texts.library;
+        const keep = (file: PdfTextFile, lines: readonly string[]) =>
+          texts.keep(file, {
+            parts: encodeRecord(printedRecord(lines.map((line) => [line]))),
+            pageCount: lines.length,
+            textPages: lines.length,
+          });
+        const long = "is one word of a long line of this page";
+        yield* keep(pdf(11, "PDF00001", "book"), [
+          `A glacier ${long}.`,
+          "Glacier ice.",
+          `The glacier ${long}.`,
+          "Glacier snow.",
+        ]);
+        yield* keep(pdf(12, "PDF00002", "paper"), [`One glacier ${long}.`]);
 
-    const { rows, hasMore } = matchingPages(db, "/other.sqlite", {
-      match: "glacier",
-      limit: 3,
-      attachmentIDs: null,
-    });
-    expect({ rows: rows.map(({ itemID }) => itemID), hasMore }).toEqual({
-      rows: [12],
-      hasMore: false,
-    });
-  });
+        const { hits, indexes } = yield* texts.find({
+          ...findRequest("glacier", { kinds: ["page"] }),
+          matchesShown: 2,
+        });
+        const [best, ...others] = hits.filter(({ itemID }) => itemID === 11);
+        expect(best!.unlisted).toBe(2);
+        expect(
+          new Set([best!, ...others].map(({ pageIndex }) => pageIndex)),
+        ).toEqual(new Set([1, 3]));
+        expect(hits.filter(({ itemID }) => itemID === 12)).toMatchObject([
+          { pageIndex: 0 },
+        ]);
+        expect(indexes[0]!.cut).toBe(false);
+      },
+      Effect.provide(layerWindow(SEED)),
+    ),
+  );
 
   it.effect(
     "gives two papers with the same bytes one text, and forgets it when a window no longer has their PDFs",
@@ -591,9 +601,8 @@ describe.skipIf(LIBRARY === null)("the text of the PDFs", () => {
     for (const _ of [1, 2, 3]) windows[0]!.next();
     while (windows.map((steps) => steps.next()).some(({ done }) => !done));
 
-    const { rows } = matchingPages(db, sourceID, {
+    const rows = matchingPages(db, sourceID, {
       match: "river",
-      limit: 1000,
       attachmentIDs: null,
     });
     expect(rows).toHaveLength(pageCount);
