@@ -2179,7 +2179,7 @@
   "command_open_pdf_name": "打开 PDF",
   "command_open_pdf_literature_note_name": "打开或撰写此 PDF 的文献笔记",
   "notice_no_pdf_attachment": "此条目没有 PDF 附件。",
-  "notice_pdf_file_missing": "PDF 文件缺失。",
+  "notice_attachment_file_missing": "这个附件的文件不在这台电脑上；在 Zotero 中双击该附件，即可下载文件或重新定位文件。",
   "notice_attachment_open_failed": "无法打开附件。",
   "notice_attachment_open_device_full": "此设备存储空间已满，无法打开附件。",
   "notice_attachment_read_failed": "无法从 Zotero 读取附件。",
@@ -2564,8 +2564,8 @@
       }
     }
   ],
-  "settings_search_read_pdfs_off": "ZotLit 现在不读取 PDF。",
-  "settings_search_read_pdfs_earlier": "你仍然可以搜索之前读取过的 PDF。",
+  "settings_search_read_pdfs_off": "此仓库不读取 PDF。这台电脑上开启了此设置的其他仓库仍会读取 PDF，读取到的文字由所有仓库共用。",
+  "settings_search_read_pdfs_earlier": "你仍然可以搜索 ZotLit 之前读取过的 PDF。",
   "settings_search_read_pdfs_size": "PDF 的文字在这台电脑上占用 {size}。",
   "settings_search_tokenizer_name": "搜索组件",
   "settings_search_tokenizer_desc": "把姓名、标题和文献引用标识（citation key）切分为搜索词，在每台电脑上的切分方式都相同。由 ZotLit Resource Pack 提供。没有它，在这台电脑上搜索时找不到任何条目。",

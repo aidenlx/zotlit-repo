@@ -5,7 +5,7 @@ import type {
   TargetReader,
 } from "#obsidian/attachment-open/open-target.ts";
 import type { Duration } from "effect";
-import { Effect, Layer, Schema } from "effect";
+import { Effect, FileSystem, Layer, Schema } from "effect";
 import { fileURLToPath } from "node:url";
 import type { PaneType } from "obsidian";
 
@@ -79,7 +79,13 @@ export function layerTargetOpener<R, E>({
 }: TargetOpenerPorts<R, E>): Layer.Layer<
   TargetOpener,
   never,
-  R | AttachmentResolver | PluginSettings | Notifier | ObsidianEnv | VaultDisk
+  | R
+  | AttachmentResolver
+  | PluginSettings
+  | Notifier
+  | ObsidianEnv
+  | VaultDisk
+  | FileSystem.FileSystem
 > {
   return Layer.effect(
     TargetOpener,
@@ -89,6 +95,7 @@ export function layerTargetOpener<R, E>({
       const notifier = yield* Notifier;
       const { os } = yield* ObsidianEnv;
       const { basePath } = yield* VaultDisk;
+      const fs = yield* FileSystem.FileSystem;
       const reader = yield* makeReader;
 
       const openable = (
@@ -115,6 +122,19 @@ export function layerTargetOpener<R, E>({
           catch: (cause) => SystemOpenFailed.make({ url, cause }),
         }).pipe(Effect.as<OpenOutcome>({ kind: "zotero", url }));
 
+      /** Zotero shows nothing for a link to an attachment whose file is gone. */
+      const whenPresent = Effect.fnUntraced(function* <E>(
+        absolutePath: string,
+        open: Effect.Effect<OpenOutcome, E>,
+      ) {
+        const present = yield* fs
+          .exists(absolutePath)
+          .pipe(Effect.orElseSucceed(() => true));
+        if (present) return yield* open;
+        yield* notifier.show(m.notice_attachment_file_missing());
+        return { kind: "file-missing" } satisfies OpenOutcome;
+      });
+
       const read = Effect.fnUntraced(function* (
         attachment: ObsidianOpenableAttachment,
         {
@@ -126,8 +146,8 @@ export function layerTargetOpener<R, E>({
         if (outcome === "opened")
           return { kind: "reader" } satisfies OpenOutcome;
         if (fallback === null) {
-          yield* notifier.show(m.notice_pdf_file_missing());
-          return { kind: "file-missing" } satisfies OpenOutcome;
+          yield* notifier.show(m.notice_attachment_open_failed());
+          return { kind: "failed" } satisfies OpenOutcome;
         }
         yield* Effect.logDebug(
           "Target handed to Zotero: the reader found no file",
@@ -236,32 +256,29 @@ export function layerTargetOpener<R, E>({
             );
             return { kind: "unknown" } satisfies OpenOutcome;
           }
-          if (target.kind === "annotation" && !(yield* opensAnnotations)) {
-            yield* Effect.logDebug("Target handed to Zotero").pipe(
+          const inZotero = (reason: string) =>
+            Effect.logDebug("Target handed to Zotero").pipe(
               Effect.annotateLogs({
                 attachmentKey: target.attachmentKey,
-                reason: "settings",
+                reason,
               }),
+              Effect.andThen(toZotero(uri)),
             );
-            return yield* toZotero(uri);
-          }
           const attachment = yield* lookup(target.attachmentKey);
-          if (attachment.kind !== "resolved" || !attachment.openable) {
-            yield* Effect.logDebug("Target handed to Zotero").pipe(
-              Effect.annotateLogs({
-                attachmentKey: target.attachmentKey,
-                reason:
-                  attachment.kind === "resolved"
-                    ? "not-openable"
-                    : attachment.kind,
-              }),
-            );
-            return yield* toZotero(uri);
-          }
-          return yield* read(openable(attachment, subpathOf(target)), {
-            pane,
-            fallback: uri,
-          });
+          if (attachment.kind !== "resolved")
+            return yield* inZotero(attachment.kind);
+          return yield* whenPresent(
+            attachment.absolutePath,
+            Effect.gen(function* () {
+              if (target.kind === "annotation" && !(yield* opensAnnotations))
+                return yield* inZotero("settings");
+              if (!attachment.openable) return yield* inZotero("not-openable");
+              return yield* read(openable(attachment, subpathOf(target)), {
+                pane,
+                fallback: uri,
+              });
+            }),
+          );
         }, reported),
 
         follow: Effect.fn("TargetOpener.follow")(
@@ -277,10 +294,13 @@ export function layerTargetOpener<R, E>({
               claimed === null
                 ? null
                 : reported(
-                    read(claimed.attachment, {
-                      pane,
-                      fallback: claimed.fallback,
-                    }),
+                    whenPresent(
+                      claimed.attachment.absolutePath,
+                      read(claimed.attachment, {
+                        pane,
+                        fallback: claimed.fallback,
+                      }),
+                    ),
                   ).pipe(
                     Effect.withSpan("TargetOpener.follow.open"),
                     withLogCategory("attachment-open"),

@@ -120,7 +120,7 @@ export interface TemplateAnnotation extends TemplateAnnotationBaseData {
    * `groups/<groupID>` in place of `library` for a group library). It is a bare
    * URL: wrap it in a Markdown link, as the default annotation template does
    * with the page label. Clicked in Obsidian, it opens the PDF in Obsidian's reader on the
-   * annotation when this computer holds the file, and in Zotero otherwise.
+   * annotation when this computer holds the file.
    * Computed at the app layer.
    */
   backlink: string;

@@ -16,14 +16,14 @@ async function host(
   stack: AsyncDisposableStack,
   {
     enabled = true,
-    missing = [],
-  }: { enabled?: boolean; missing?: readonly string[] } = {},
+    notFoundByReader = [],
+  }: { enabled?: boolean; notFoundByReader?: readonly string[] } = {},
 ) {
   const native = vi.fn((..._args: Parameters<Window["open"]>) => null);
   const members: Pick<Window, "open"> = { open: native };
   const target = members as Window;
   const { opener, service, opened, bridge } = await openerHarness(stack, {
-    missing,
+    notFoundByReader,
     native: (url) => void target.open(url, EXTERNAL_TARGET),
   });
   const registration = registerFileLinkCapture({
@@ -108,7 +108,9 @@ describe("registerFileLinkCapture", () => {
 
   it("lets a link the opener hands to Zotero pass the patch once", async () => {
     await using stack = new AsyncDisposableStack();
-    const capture = await host(stack, { missing: [FILES.rougier] });
+    const capture = await host(stack, {
+      notFoundByReader: [FILES.rougier],
+    });
 
     expect(capture.open(DURABLE, "")).toBeNull();
 

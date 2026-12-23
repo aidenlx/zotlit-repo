@@ -1,11 +1,12 @@
 import type { PdfTextState } from "#obsidian/pdf-text/service.ts";
-import { describe, expect, it } from "@effect/vitest";
+import { describe, expect, it, vi } from "@effect/vitest";
 import { Effect, Layer, Option, PubSub, Stream } from "effect";
 import { createHash } from "node:crypto";
 import { mkdtemp, rename, rm, utimes, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
+import { Workspace } from "@zotlit/obsidian-kit/obsidian-workspace.ts";
 import { stubService } from "@zotlit/plugin-kernel/__fixtures__/service-stub.ts";
 import { settingsFeed } from "@zotlit/plugin-services/__fixtures__/settings.ts";
 import { AttachmentResolver } from "@zotlit/plugin-services/obsidian/attachment-resolver/service.ts";
@@ -108,6 +109,11 @@ const readingFixture = Effect.fnUntraced(function* ({
       replaceFile(root, pdfs.length === 1 ? words : words + key, { key }),
     );
   const events = yield* PubSub.unbounded<ZoteroReadsEvent>();
+  let focused = false;
+  const vaultWindow = Object.assign(new EventTarget(), {
+    document: { hasFocus: () => focused },
+  });
+  vi.stubGlobal("window", vaultWindow);
   const library = {
     source: root,
     opened: 0,
@@ -189,6 +195,10 @@ const readingFixture = Effect.fnUntraced(function* ({
           }),
         ),
         settings.layer,
+        Layer.mock(Workspace, {
+          changes: Stream.never,
+          windows: Effect.succeed([]),
+        }),
         layerReaderConnection((handlers) => {
           connect = () => handlers.onAccept(api);
           if (withReader) connect();
@@ -218,6 +228,16 @@ const readingFixture = Effect.fnUntraced(function* ({
       ),
     connectReader: Effect.sync(() => connect()),
     refreshed: PubSub.publish(events, { _tag: "changed" }),
+    focusWindow: Effect.sync(() => {
+      focused = true;
+      vaultWindow.dispatchEvent(new Event("focus"));
+    }),
+    addTextFromOtherVault: Effect.sync(() => {
+      const { itemID, libraryID, key } = PDF;
+      const stamp = { size: 1, modifiedMs: 1, md5: "other" };
+      texts.set(stamp.md5, true);
+      files.set(placeOf(key), { itemID, libraryID, key, ...stamp });
+    }),
   };
 });
 
@@ -336,6 +356,22 @@ describe("the reading of the PDFs", () => {
           (state) => state._tag === "Done" && state.searchable === 3,
         );
         expect(library.opened).toBe(3);
+      }),
+  );
+
+  it.effect(
+    "finds the texts that another vault adds when a window of a vault that does not read gets the focus, and lists no PDF",
+    () =>
+      Effect.gen(function* () {
+        const { library, waitFor, addTextFromOtherVault, focusWindow } =
+          yield* readingFixture({ words: "words", withReader: false });
+        yield* waitFor((state) => "hasTexts" in state && !state.hasTexts);
+
+        yield* addTextFromOtherVault;
+        yield* focusWindow;
+        yield* waitFor((state) => "hasTexts" in state && state.hasTexts);
+
+        expect([...library.calls]).toEqual(["StoredPdfTexts"]);
       }),
   );
 
