@@ -606,6 +606,7 @@ describe("citekeyTreatment", () => {
   it.each([
     [{}, false],
     [{ "citation.render-annotation-citations": true }, false],
+    [{ "citation.annotation-citations": true }, false],
     [
       {
         "citation.render-annotation-citations": true,
