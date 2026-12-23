@@ -9,11 +9,13 @@ import { ZoteroLocalApi } from "@zotlit/plugin-services/obsidian/zotero-local-ap
 import { layerUnreadViewServices } from "#__fixtures__/view-atoms.ts";
 import { ExcerptDisplays } from "#obsidian/excerpt-image/display.ts";
 import { ExcerptImageService } from "#obsidian/excerpt-image/service.ts";
+import { PdfTextReading } from "#obsidian/pdf-text/service.ts";
 
 export const unimplementedTabServices = Layer.mergeAll(
   layerUnreadViewServices,
   unimplementedPlatformTabServices,
   Layer.mock(ZoteroLocalApi)({}),
+  Layer.mock(PdfTextReading)({}),
   Layer.succeed(
     ExcerptImageService,
     stubService<ExcerptImageService["Service"]>("ExcerptImages", {}),

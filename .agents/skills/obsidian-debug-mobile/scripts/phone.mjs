@@ -82,7 +82,25 @@ export async function pymobiledevice3(device, args) {
   return result.stdout.trim();
 }
 
-export function evaluate(device, code, seconds = 120) {
+export const TEST_SECRET_PREFIX = "zotlit-test-";
+export const REMOVE_SECRET_GUARD = "delete app.secretStorage.deleteSecret;";
+
+/**
+ * All vaults of Obsidian on a phone or tablet use one keychain, so
+ * listSecrets() in a test vault also gives the keys of the owner. A test that
+ * deleted each of them deleted the keys of every vault.
+ */
+function guardSecrets(prefix) {
+  const secrets = globalThis.app?.secretStorage;
+  if (!secrets) return;
+  secrets.deleteSecret = (id) => {
+    if (!id.startsWith(prefix)) throw new Error("REFUSED: " + id + " stays. All vaults on this device use one keychain, so a test deletes only its own secrets: start their ids with " + prefix + ". disposable-vault.mjs remove removes a test vault");
+    return Object.getPrototypeOf(secrets).deleteSecret.call(secrets, id);
+  };
+}
+
+export function evaluate(device, expression, seconds = 120) {
+  const code = "((" + guardSecrets + ")(" + JSON.stringify(TEST_SECRET_PREFIX) + "), " + expression + "\n)";
   return device.platform === "android"
     ? run(process.execPath, [join(HERE, "cdp-eval.mjs"), "-", String(seconds)], { input: code })
     : uvRun(["python", join(HERE, "ios-eval.py"), "-", String(seconds)], { input: code });
@@ -95,7 +113,8 @@ export async function pageJson(device, code, seconds = 60) {
   return JSON.parse(answer);
 }
 
-const PING = "JSON.stringify({ vault: app.vault.getName(), visibility: document.visibilityState, timeOrigin: performance.timeOrigin })";
+/** A reload before `started` makes Obsidian open the vault chooser at its next start. */
+const PING = `JSON.stringify({ vault: app.vault.getName(), id: app.appId, started: app.workspace?.layoutReady === true && !JSON.parse(localStorage.getItem(app.appId + "-last-startup"))?.isOpening, visibility: document.visibilityState, timeOrigin: performance.timeOrigin })`;
 
 export function ping(device, seconds = 40) {
   return pageJson(device, PING, seconds);

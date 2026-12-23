@@ -48,6 +48,7 @@ import {
 import { readerPageItems } from "./pdf-annotation-editor/settings-page.ts";
 import { readerSettings } from "./pdf-annotation-editor/settings.ts";
 import { layerZotlitPdfReader, ZotlitPdfReader } from "./pdf-reader/service.ts";
+import { pdfTextSettings } from "./pdf-text/settings.ts";
 import { readerHandshake } from "./reader-connection/handshake.ts";
 import {
   layerReaderConnection,
@@ -56,7 +57,7 @@ import {
 
 export const annotations = defineFeature({
   name: "annotations",
-  settings: [readerSettings],
+  settings: [readerSettings, pdfTextSettings],
   services: [
     serviceGroup(
       "ReaderConnection",
