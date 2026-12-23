@@ -3,10 +3,9 @@ import { Context } from "effect";
 import type { FilterNode } from "./filter-plan.ts";
 import type { ItemQueryPlan } from "./request.ts";
 
-/** Stands for each name that is not in the field list of the dataset: a custom field, a Formula. */
 export const OTHER_FIELD = "other";
 
-/** The fields that a query filters and sorts by, as names of the field list of its dataset or {@link OTHER_FIELD}. It holds no text of the request. */
+/** Each name is of the field list of the dataset, or {@link OTHER_FIELD}, so it holds no text of the request. */
 export interface QueryFieldUses {
   readonly filter: readonly string[];
   readonly sort: readonly string[];

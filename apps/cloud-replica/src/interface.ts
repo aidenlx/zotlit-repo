@@ -28,7 +28,7 @@ export type CliArguments = typeof CliArguments.Type;
  */
 export type CliAnswer = string;
 
-/** The number of items of the whole copy, notes, attachments and annotations included, as a range. */
+/** The items of the whole copy, with notes, attachments and annotations. */
 export type LibrarySize =
   | "under 1k"
   | "1k to 10k"
@@ -38,14 +38,14 @@ export type LibrarySize =
 
 /**
  * What a `query` or `values` read cost. It holds no text of the arguments: each field name is of the field list of ZotLit, or `other`.
- * It holds no time, because the clock of the object does not move while a query runs: the caller measures it.
+ * It holds no time, because the clock of the object moves only by the length of a pause: the caller measures it.
  */
 export interface ReadCost {
   /** The rows that the statements of this read gave to the query code, and the rows that they counted. A statement that filters in SQL reads more. */
   readonly rowsRead: number;
-  /** The rows of the storage that this read took, one for each chunk that the cache did not hold. */
+  /** The rows of the storage that the statements of this read took, one for each chunk that the cache did not hold. */
   readonly chunksRead: number;
-  /** The rows of the answer. Absent when the read ended before it had them. */
+  /** Absent when the read ended before it had the rows of the answer. */
   readonly rowsReturned?: number;
   readonly librarySize?: LibrarySize;
   /** The dataset of a query, or the kind of a values read. Absent when the arguments do not decode. */
@@ -58,7 +58,7 @@ export interface ReadCost {
   /** `filter` and `sort` are absent when the query does not plan. The sort is the default sort when the query names none. */
   readonly filter?: readonly string[];
   readonly sort?: readonly string[];
-  /** This read opened the copy, so its time holds the start of the engine. */
+  /** The copy opened during this read, so its time holds the start of the engine. */
   readonly opened?: boolean;
   /** A sync or another read ran in the object during this read, so its time holds their work. */
   readonly beside?: "sync" | "read";

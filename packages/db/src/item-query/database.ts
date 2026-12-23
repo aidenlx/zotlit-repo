@@ -163,7 +163,7 @@ export const ItemQueryStatementObserver = Context.Reference<
   (run: StatementRun) => void
 >("@zotlit/db/ItemQueryStatementObserver", { defaultValue: () => () => {} });
 
-/** Runs the read of each statement. The read is synchronous, so what the storage counts during it belongs to this query alone. */
+/** The read of a statement is synchronous, so what the storage counts during it belongs to this query alone. */
 export const ItemQueryStatementMeter = Context.Reference<
   <Row>(read: () => Row[]) => Row[]
 >("@zotlit/db/ItemQueryStatementMeter", {
