@@ -42,37 +42,51 @@ const fileOf = (key: string) => `${key}.pdf`;
 
 const md5 = (words: string) => createHash("md5").update(words).digest("hex");
 
-const onePage = {
-  proxy: stubService<DocumentProxy>("PDF proxy", {
-    numPages: 1,
-    getPageLabels: async () => null,
-  }),
-  page: async () =>
-    stubService<PdfPage>("PDF page", {
-      view: [0, 0, 600, 800],
-      getTextContent: async () => ({
-        items: [
-          {
-            str: "a",
-            chars: [
-              {
-                c: "a",
-                u: "a",
-                rect: [100, 400, 106, 410],
-                fontSize: 10,
-                fontName: "Serif",
-                rotation: 0,
-                baseline: 400,
-              },
-            ],
-          },
-        ],
-      }),
-      cleanup: () => true,
+const onePage = async () =>
+  stubService<PdfPage>("PDF page", {
+    view: [0, 0, 600, 800],
+    rotate: 0,
+    userUnit: 1,
+    getTextContent: async () => ({
+      items: [
+        {
+          str: "a",
+          chars: [
+            {
+              c: "a",
+              u: "a",
+              rect: [100, 400, 106, 410],
+              fontSize: 10,
+              fontName: "Serif",
+              rotation: 0,
+              baseline: 400,
+              fillColor: 0,
+              renderingMode: 0,
+            },
+          ],
+        },
+      ],
     }),
-  current: () => true,
-  [Symbol.asyncDispose]: async () => {},
-} satisfies Partial<HeadlessDocument>;
+    getStructTree: async () => null,
+    getOperatorList: async () => ({ fnArray: [], argsArray: [] }),
+    cleanup: () => true,
+  });
+
+const documentOf = (
+  getPage: DocumentProxy["getPage"],
+  current: () => boolean,
+) =>
+  stubService<HeadlessDocument>("PDF", {
+    proxy: stubService<DocumentProxy>("PDF proxy", {
+      numPages: 1,
+      getPage,
+      getPageLabels: async () => null,
+      getMarkInfo: async () => null,
+      getOutline: async () => null,
+    }),
+    current,
+    [Symbol.asyncDispose]: async () => {},
+  });
 
 const pageFails = async () => {
   throw new Error("The page is broken");
@@ -93,12 +107,14 @@ async function replaceFile(
 const readingFixture = Effect.fnUntraced(function* ({
   words,
   withReader = true,
-  page = {},
+  getPage = onePage,
+  current = () => true,
   pdfs = [PDF],
 }: {
   readonly words: string;
   readonly withReader?: boolean;
-  readonly page?: Partial<HeadlessDocument>;
+  readonly getPage?: DocumentProxy["getPage"];
+  readonly current?: () => boolean;
   readonly pdfs?: readonly (typeof PDF)[];
 }) {
   const root = yield* Effect.acquireRelease(
@@ -180,7 +196,7 @@ const readingFixture = Effect.fnUntraced(function* ({
     fakePdfEngine(async () => {
       library.opened++;
       library.whenOpened();
-      return stubService<HeadlessDocument>("PDF", { ...onePage, ...page });
+      return documentOf(getPage, current);
     }),
   );
   let connect = () => {};
@@ -332,7 +348,8 @@ describe("the reading of the PDFs", () => {
         ) {
           const { library, waitFor, refreshed } = yield* readingFixture({
             words: "words",
-            page: { page: pageFails, current: () => current },
+            getPage: pageFails,
+            current: () => current,
           });
           const listed = waitFor(
             (state) =>
@@ -383,8 +400,8 @@ describe("the reading of the PDFs", () => {
     () =>
       Effect.gen(function* () {
         const secondOpens = Promise.withResolvers<void>();
-        const page = () => {
-          if (library.opened !== 2) return onePage.page();
+        const getPage = () => {
+          if (library.opened !== 2) return onePage();
           secondOpens.resolve();
           return new Promise<never>(() => {});
         };
@@ -392,7 +409,7 @@ describe("the reading of the PDFs", () => {
           yield* readingFixture({
             words: "words of ",
             withReader: false,
-            page: { page },
+            getPage,
             pdfs: [pdfOf(11), pdfOf(12), pdfOf(13)],
           });
         yield* connectReader;
@@ -433,12 +450,12 @@ describe("the reading of the PDFs", () => {
       Effect.gen(function* () {
         const secondOpens = Promise.withResolvers<void>();
         const secondGoesOn = Promise.withResolvers<void>();
-        const page = async () => {
+        const getPage = async () => {
           if (library.opened === 2) {
             secondOpens.resolve();
             await secondGoesOn.promise;
           }
-          return onePage.page();
+          return onePage();
         };
         const {
           library,
@@ -450,7 +467,7 @@ describe("the reading of the PDFs", () => {
         } = yield* readingFixture({
           words: "words of ",
           withReader: false,
-          page: { page },
+          getPage,
           pdfs: [pdfOf(11), pdfOf(12), pdfOf(13)],
         });
         yield* connectReader;

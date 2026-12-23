@@ -1,6 +1,6 @@
 import { expect, it } from "vitest";
 
-import type { PageStructureRecord, ReadPage } from "@zotlit/db/pdf-record";
+import type { PageFacts, PageStructureRecord } from "@zotlit/db/pdf-record";
 import { getDocument, GlobalWorkerOptions, OPS } from "@zotlit/pdfjs/lib";
 import { buildPdf, contentStream } from "@zotlit/scripts/fixture/pdf-writer";
 
@@ -50,7 +50,9 @@ async function recordOf(pdf: Buffer): Promise<PageStructureRecord> {
   }
 }
 
-const firstPage = ({ pages }: PageStructureRecord): ReadPage => {
+const firstPage = ({
+  pages,
+}: PageStructureRecord): Extract<PageFacts, { status: "read" }> => {
   const [page] = pages;
   if (page?.status !== "read") throw new Error("The page is not read");
   return page;

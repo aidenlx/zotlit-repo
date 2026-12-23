@@ -15,8 +15,9 @@ import type { Stats } from "node:fs";
 import type { FileHandle } from "node:fs/promises";
 import { open, stat } from "node:fs/promises";
 
-import { encodePdfText } from "@zotlit/db/pdf-text";
+import { encodeRecord } from "@zotlit/db/pdf-record";
 import { Workspace } from "@zotlit/obsidian-kit/obsidian-workspace.ts";
+import { extractPageStructure } from "@zotlit/pdf-structure/record";
 import { withLogCategory } from "@zotlit/plugin-kernel/effect-log.ts";
 import { forkEach } from "@zotlit/plugin-kernel/effect-stream.ts";
 import { yieldToMain } from "@zotlit/plugin-kernel/yield-to-main.ts";
@@ -31,8 +32,6 @@ import type {
   PdfTextRecord,
 } from "@zotlit/zotero-reads/contract/rpc.ts";
 
-import { readPdfText } from "#core/pdf-text/read.ts";
-import { uncachedReaderPageSource } from "#obsidian/pdf-annotation-editor/text-structure.ts";
 import { PdfTextReading } from "#obsidian/pdf-text/service.ts";
 import { ReaderConnection } from "#obsidian/reader-connection/service.ts";
 
@@ -103,7 +102,11 @@ const md5Of = Effect.fnUntraced(function* (file: FileHandle) {
 const extract = Effect.fnUntraced(function* (
   api: ReaderApi,
   file: FileHandle,
-  { key, size }: { readonly key: string; readonly size: number },
+  {
+    key,
+    size,
+    md5,
+  }: { readonly key: string; readonly size: number; readonly md5: string },
 ): Effect.fn.Return<PdfTextRecord, PdfUnread, Scope.Scope> {
   let fileFailed = false;
   const source: DocumentSource = {
@@ -125,10 +128,16 @@ const extract = Effect.fnUntraced(function* (
   const document_ = yield* Effect.acquireDisposable(
     attempt((signal) => api.loadDocument(source, { signal })),
   );
-  const { pages, ...text } = yield* attempt((signal) =>
-    readPdfText(uncachedReaderPageSource(document_), async () => {
-      signal.throwIfAborted();
-      await yieldToMain();
+  const record = yield* attempt((signal) =>
+    extractPageStructure(document_.proxy, {
+      contentHash: md5,
+      pause: async () => {
+        signal.throwIfAborted();
+        // The record of a page that failed for one of these reasons must not stay.
+        if (fileFailed || !document_.current())
+          throw new Error("The PDF closed before its pages were read");
+        await yieldToMain();
+      },
     }),
   ).pipe(
     Effect.mapError((error) =>
@@ -138,9 +147,11 @@ const extract = Effect.fnUntraced(function* (
     ),
   );
   return {
-    parts: encodePdfText({ ...text, pages }),
-    pageCount: pages.length,
-    textPages: pages.filter((page) => page.text.trim() !== "").length,
+    parts: encodeRecord(record),
+    pageCount: record.pages.length,
+    textPages: record.pages.filter(
+      (page) => page.status === "read" && page.lines.length > 0,
+    ).length,
   };
 });
 
@@ -195,7 +206,11 @@ export const layerPdfTextReading = Layer.effect(
       const known = { itemID, libraryID, key, size, modifiedMs, md5 };
       const sameBytes = yield* reads.KeepPdfText({ file: known });
       if (sameBytes !== null) return outcomeOf(sameBytes);
-      const record = yield* extract(api, file, { key: indexedKey, size }).pipe(
+      const record = yield* extract(api, file, {
+        key: indexedKey,
+        size,
+        md5,
+      }).pipe(
         Effect.catchIf(
           ({ reason }) => LASTING_REASONS.has(reason),
           (error) =>

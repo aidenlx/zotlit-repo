@@ -56,7 +56,3 @@ export function linesOfChars<Char extends StructuredChar>(
   }
   return lines;
 }
-
-export const printedLines = (
-  structured: readonly StructuredChar[],
-): PrintedLine[] => linesOfChars(structured).map(({ printed }) => printed);

@@ -94,7 +94,7 @@ export const formatVersions: readonly FormatVersion[] = [
   },
   {
     name: "PDF text record",
-    file: "packages/db/src/pdf-text/record.ts",
+    file: "packages/db/src/pdf-text/store.ts",
     constant: "PDF_TEXT_VERSION",
   },
   {
