@@ -636,7 +636,7 @@ const baseConfig = defineConfig({
     "vitest/no-large-snapshots": ["error", { inlineMaxSize: 50 }],
     "vitest/no-conditional-expect": "error",
     "typescript/no-floating-promises": "error",
-    // It flags a rejection assertion attached before time advances (policies/test-timing.md).
+    // It flags a rejection assertion attached before time advances.
     "vitest/valid-expect": "off",
     // Default rules with an untriaged backlog; enable each when its findings are fixed.
     "vitest/require-to-throw-message": "off",

@@ -52,7 +52,7 @@ After the cases, remove the folder with
 `await (await navigator.storage.getDirectory()).removeEntry("zotlit", { recursive: true })`.
 
 The desktop check `pnpm e2e --project=desktop src/query-cli.e2e.ts -t 'first start after the update'`
-runs the first, second, third and fifth rows. The unit suite
+runs the first, second and fifth rows, and the notice of the third. The unit suite
 `packages/plugin-services/src/obsidian/managed-binary/old-store-cleanup.test.ts`
 covers the cleanup rows, and a device that refuses the removal: the next
 start removes the folder. `pack-binary.test.ts` and `pack-notice.test.ts`
