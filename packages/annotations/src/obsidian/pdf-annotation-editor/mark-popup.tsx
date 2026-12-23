@@ -441,12 +441,11 @@ export class MarkPopup extends HoverPopover {
   }
 
   #watchResize(): void {
-    const win = this.hoverEl.win;
+    const win = windowOf(this.hoverEl);
     if (!this.hoverEl.isConnected || this.#resizeWin === win) return;
     this.#resize?.disconnect();
     this.#resizeWin = win;
-    const { ResizeObserver } = windowOf(this.hoverEl);
-    const resize = new ResizeObserver(() => {
+    const resize = new win.ResizeObserver(() => {
       if (this.hoverEl.isConnected) this.position();
     });
     resize.observe(this.#content);
