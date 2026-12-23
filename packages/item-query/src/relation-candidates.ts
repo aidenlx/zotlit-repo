@@ -3,7 +3,6 @@ import { Effect } from "effect";
 import type {
   ItemQueryDatabase,
   ItemQueryReaderError,
-  TextSweepCandidateLeaf,
 } from "@zotlit/db/item-query";
 import {
   readLibraryRowCount,
@@ -16,7 +15,11 @@ import type {
   CandidatePlan,
   CandidateSources,
 } from "./candidate-plan.ts";
-import { planCandidates, readCandidatePlan } from "./candidate-plan.ts";
+import {
+  anyElement,
+  planCandidates,
+  readCandidatePlan,
+} from "./candidate-plan.ts";
 import type {
   CandidatePageReader,
   CandidateParentRelation,
@@ -27,8 +30,8 @@ import type { FilterNode } from "./filter-plan.ts";
 import { creatorNames, namedLeaf } from "./paper-set.ts";
 import type { QuerySources } from "./query-sources.ts";
 import type { TargetLibrary } from "./request.ts";
-import type { SweepScope } from "./text-sweep.ts";
-import { readTextSweep } from "./text-sweep.ts";
+import type { LibrarySweep, SweepScope } from "./text-sweep.ts";
+import { readLibrarySweep } from "./text-sweep.ts";
 
 type CandidateSetReader = (
   page: Parameters<CandidatePageReader>[0] & {
@@ -114,7 +117,7 @@ function planRelatedCandidates(
             return sweep
               ? {
                   kind: "leaf",
-                  sweep: true,
+                  sweep: sweep.kind,
                   leaf: sweptPaperChildren(sweep, relation),
                 }
               : null;
@@ -151,17 +154,17 @@ function planRelatedCandidates(
       if (sweep)
         return {
           kind: "leaf",
-          sweep: true,
+          sweep: sweep.kind,
           leaf: Effect.fnUntraced(function* ({
             libraryID,
             limit,
             sweep: scope,
           }) {
-            return yield* readTextSweep({
+            return yield* readLibrarySweep({
               ...(yield* scope),
               libraryID,
               limit,
-              leaf: sweep,
+              sweep,
             });
           }),
         };
@@ -228,15 +231,15 @@ export const readDatasetCandidates = Effect.fnUntraced(function* (
 });
 
 function sweptPaperChildren(
-  leaf: TextSweepCandidateLeaf,
+  librarySweep: LibrarySweep,
   { readChildren }: CandidateParentRelation,
 ): CandidateSetReader {
   return Effect.fnUntraced(function* ({ libraryID, limit, sweep }) {
     const scope = yield* sweep;
-    const papers = yield* readTextSweep({
+    const papers = yield* readLibrarySweep({
       ...scope,
       libraryID,
-      leaf,
+      sweep: librarySweep,
       limit: Math.min(limit, scope.paperLimit),
     });
     if (typeof papers === "string") return papers;
@@ -299,33 +302,11 @@ const ancestorCandidates = Effect.fnUntraced(function* (
 });
 
 function relationSelection(node: Node, dataset: CandidateDataset) {
-  let filtered: Node | null = null;
-  if (
-    node.kind === "binary" &&
-    node.right.kind === "literal" &&
-    ((node.operator === ">" && node.right.value === 0) ||
-      (node.operator === ">=" && node.right.value === 1)) &&
-    node.left.kind === "property" &&
-    node.left.name === "length"
-  )
-    filtered = node.left.subject;
-  if (
-    node.kind === "unary" &&
-    node.operator === "!" &&
-    node.operand.kind === "method" &&
-    node.operand.name === "isEmpty" &&
-    node.operand.args.length === 0
-  )
-    filtered = node.operand.subject;
-  if (
-    filtered?.kind !== "element" ||
-    filtered.name !== "filter" ||
-    filtered.subject.kind !== "field"
-  )
-    return null;
-  const relation = dataset.candidateRelations[filtered.subject.name];
+  const element = anyElement(node);
+  if (element?.subject.kind !== "field") return null;
+  const relation = dataset.candidateRelations[element.subject.name];
   return relation && "readParents" in relation
-    ? { relation, expression: filtered.expression }
+    ? { relation, expression: element.expression }
     : null;
 }
 

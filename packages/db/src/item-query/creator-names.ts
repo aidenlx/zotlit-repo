@@ -3,7 +3,9 @@ import { Effect } from "effect";
 
 import type { ItemQueryDatabase, ItemQueryReaderError } from "./database.ts";
 import { readRows } from "./database.ts";
+import { itemIdWindow } from "./scan-page.ts";
 import { creatorNames } from "./sql/creatorNames.sql";
+import { creatorSweepWindow } from "./sql/creatorSweepWindow.sql";
 import { creatorUse } from "./sql/creatorUse.sql";
 import { maxCreatorID } from "./sql/maxCreatorID.sql";
 
@@ -90,4 +92,35 @@ export function readNamedCreators(
       );
     return used;
   });
+}
+
+/**
+ * The items in one window of Item IDs with a creator whose first and last name, with a space between them, fit the LIKE pattern, or whose name has a character outside ASCII and passes `named`.
+ */
+export function readCreatorSweepWindow({
+  named,
+  ...page
+}: {
+  libraryID: number;
+  afterItemID: number;
+  pattern: string | null;
+  named: ((name: string) => boolean) | null;
+}): Effect.Effect<number[], ItemQueryReaderError, ItemQueryDatabase> {
+  return Effect.map(
+    readRows(
+      "creator-sweep-window",
+      creatorSweepWindow({
+        ...page,
+        ...itemIdWindow(page.afterItemID),
+        folded: named ? 1 : 0,
+      }),
+    ),
+    (rows) => [
+      ...new Set(
+        rows.flatMap(({ itemID, unsureName }) =>
+          unsureName === null || named?.(unsureName) ? [itemID] : [],
+        ),
+      ),
+    ],
+  );
 }

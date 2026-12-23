@@ -200,16 +200,27 @@ export function liftParentRecord<Item, Needs, Row, ParentNeeds>(options: {
         found = true;
         return { ...child, kind: "field", name: key, value: field.value };
       };
+      const subjectOf = (child: FilterNode<never>): FilterNode<never> => {
+        const own = member(child);
+        return own === child &&
+          (child.kind === "property" ||
+            child.kind === "element" ||
+            child.kind === "method")
+          ? { ...child, subject: subjectOf(child.subject) }
+          : own;
+      };
       const leaf =
         node.kind === "binary"
-          ? { ...node, left: member(node.left), right: member(node.right) }
-          : node.kind === "method"
-            ? {
-                ...node,
-                subject: member(node.subject),
-                args: node.args.map(member),
-              }
-            : node;
+          ? { ...node, left: subjectOf(node.left), right: member(node.right) }
+          : node.kind === "unary"
+            ? { ...node, operand: subjectOf(node.operand) }
+            : node.kind === "method"
+              ? {
+                  ...node,
+                  subject: subjectOf(node.subject),
+                  args: node.args.map(member),
+                }
+              : node;
       return found ? leaf : null;
     },
   };

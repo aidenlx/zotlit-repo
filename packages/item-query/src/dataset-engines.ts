@@ -43,6 +43,7 @@ import {
 import type { AttachmentNeeds } from "./attachment-hydration.ts";
 import { ATTACHMENT_LOADING } from "./attachment-hydration.ts";
 import { lowerItemCandidate } from "./candidate-plan.ts";
+import { lowerCreatorSweep } from "./creator-sweep.ts";
 import type { QueryDataset, QueryEngine } from "./dataset.ts";
 import type { DatasetRun } from "./execution.ts";
 import type { FieldNeeds, QueryItem } from "./fields.ts";
@@ -69,7 +70,8 @@ export const ITEM_ENGINE: QueryEngine = queryEngine<
   readsRecentRows: true,
   filterField,
   lowerCandidate: lowerItemCandidate,
-  lowerSweep: lowerTextSweep,
+  lowerSweep: (node, sources) =>
+    lowerTextSweep(node, sources) ?? lowerCreatorSweep(node),
   readCandidate: readCandidateSet,
   readRowCount: readLibraryRowCount,
   candidateParents: [],

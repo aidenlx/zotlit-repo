@@ -18,7 +18,7 @@ export type CandidatePlan<Leaf = CandidateLeaf> =
   | {
       readonly kind: "leaf";
       readonly leaf: Leaf;
-      readonly sweep?: true;
+      readonly sweep?: "text" | "creators";
       readonly maxCandidates?: number;
     }
   | { readonly kind: "all"; readonly plans: readonly CandidatePlan<Leaf>[] }
@@ -34,6 +34,30 @@ type Lowering = <Item>(
   node: FilterNode<Item>,
   sources: CandidateSources,
 ) => SeekCandidateLeaf | null;
+
+export function anyElement(node: FilterNode<never>) {
+  let filtered: FilterNode<never> | null = null;
+  if (
+    node.kind === "binary" &&
+    node.right.kind === "literal" &&
+    ((node.operator === ">" && node.right.value === 0) ||
+      (node.operator === ">=" && node.right.value === 1)) &&
+    node.left.kind === "property" &&
+    node.left.name === "length"
+  )
+    filtered = node.left.subject;
+  if (
+    node.kind === "unary" &&
+    node.operator === "!" &&
+    node.operand.kind === "method" &&
+    node.operand.name === "isEmpty" &&
+    node.operand.args.length === 0
+  )
+    filtered = node.operand.subject;
+  return filtered?.kind === "element" && filtered.name === "filter"
+    ? filtered
+    : null;
+}
 
 export const stringLiteral = <Item>(
   node: FilterNode<Item> | undefined,
@@ -247,6 +271,7 @@ export const readCandidatePlan = Effect.fnUntraced(function* <Leaf>(
   let reason: CandidateFallback | undefined;
   for (const branch of branches) {
     if (hasSeekSet && hasSweep(branch)) continue;
+    if (sets.length > 0 && sweepsCreators(branch)) continue;
     const set = yield* readCandidatePlan(branch, options);
     if (typeof set === "string") reason ??= set;
     else {
@@ -261,20 +286,27 @@ export const readCandidatePlan = Effect.fnUntraced(function* <Leaf>(
 });
 
 function requiresSweep<Leaf>(plan: CandidatePlan<Leaf>): boolean {
-  if (plan.kind === "leaf") return plan.sweep === true;
+  if (plan.kind === "leaf") return plan.sweep !== undefined;
   return plan.kind === "all"
     ? plan.plans.every(requiresSweep)
     : plan.plans.some(requiresSweep);
 }
 
-function sweepOrder<Leaf>(plan: CandidatePlan<Leaf>): 0 | 1 | 2 {
+function sweepsCreators<Leaf>(plan: CandidatePlan<Leaf>): boolean {
+  return plan.kind === "leaf"
+    ? plan.sweep === "creators"
+    : plan.plans.some(sweepsCreators);
+}
+
+function sweepOrder<Leaf>(plan: CandidatePlan<Leaf>): 0 | 1 | 2 | 3 {
   if (!hasSweep(plan)) return 0;
+  if (sweepsCreators(plan)) return 3;
   return everyLeafSweeps(plan) ? 2 : 1;
 }
 
 export function everyLeafSweeps<Leaf>(plan: CandidatePlan<Leaf>): boolean {
   return plan.kind === "leaf"
-    ? plan.sweep === true
+    ? plan.sweep !== undefined
     : plan.plans.every(everyLeafSweeps);
 }
 
@@ -287,5 +319,7 @@ export function planBound<Leaf>(plan: CandidatePlan<Leaf>): number {
 }
 
 export function hasSweep<Leaf>(plan: CandidatePlan<Leaf>): boolean {
-  return plan.kind === "leaf" ? plan.sweep === true : plan.plans.some(hasSweep);
+  return plan.kind === "leaf"
+    ? plan.sweep !== undefined
+    : plan.plans.some(hasSweep);
 }
