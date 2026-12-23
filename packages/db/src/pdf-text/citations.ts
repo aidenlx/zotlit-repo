@@ -27,6 +27,8 @@ import { wordsOfUntitled } from "./untitled-reference.ts";
 
 import { RECORD_VERSION } from "#pdf-record/index.ts";
 import { getCitableItems, getPapersOfPdfs } from "#queries/citable-items.ts";
+import { searchTokens } from "#search/statements.ts";
+import { UNIT_PHRASE_TOKENS } from "#search/unit-limits.ts";
 
 export interface CitableLibrary {
   readonly items: ReadonlyMap<number, CitableItem>;
@@ -68,31 +70,39 @@ export function* readCitableLibrary(
 
 const phrase = (words: readonly string[]): string => `"${words.join(" ")}"`;
 
-/** Not folded: the tokenizer of the page index folds them as it folds the pages. */
 const wordsOf = (text: string): string[] =>
   withoutMarkup(text).match(/[\p{L}\p{M}\p{N}]+/gu) ?? [];
 
 const TITLE_WORDS = 5;
 const HYPHENS = /(?<=\p{L})[-‐‑](?=\p{L})/gu;
 
-/** When a PDF loses a hyphen or has a line number in a title, another part can still match. */
-const partsOfTitle = (title: string): string[][] => [
-  wordsOf(title).slice(0, TITLE_WORDS),
-  wordsOf(title.replaceAll(HYPHENS, "")).slice(0, TITLE_WORDS),
-  wordsOf(title).slice(-TITLE_WORDS),
-];
+function citingPagesQuery(
+  db: ZoteroDatabase,
+  item: CitableItem,
+): string | null {
+  /** The words as the page index has them. In Chinese and Japanese, each character is one. */
+  const indexed = (words: readonly string[]): string[] =>
+    searchTokens(db, words.join(" ")).map(([term]) => term);
+  // The page index holds no longer phrase over a page end.
+  const startOf = (words: readonly string[]): string[] =>
+    indexed(words).slice(0, UNIT_PHRASE_TOKENS);
 
-function citingPagesQuery(item: CitableItem): string | null {
-  const doi = wordsOf(doiOf(item).split("/").slice(1).join(" "));
-  const arxiv = wordsOf(arxivOf(item));
-  const queries = [...partsOfTitle(item.fields.title ?? ""), doi, arxiv]
+  const title = item.fields.title ?? "";
+  // When a PDF loses a hyphen or has a line number in a title, another part can still match.
+  const queries = [
+    startOf(wordsOf(title).slice(0, TITLE_WORDS)),
+    startOf(wordsOf(title.replaceAll(HYPHENS, "")).slice(0, TITLE_WORDS)),
+    indexed(wordsOf(title).slice(-TITLE_WORDS)).slice(-UNIT_PHRASE_TOKENS),
+    startOf(wordsOf(doiOf(item).split("/").slice(1).join(" "))),
+    startOf(wordsOf(arxivOf(item))),
+  ]
     .filter((words) => words.length > 0)
     .map(phrase);
   const untitled = wordsOfUntitled(item);
   if (untitled !== null) {
-    const author = wordsOf(untitled.author);
+    const author = startOf(wordsOf(untitled.author));
     const others = untitled.others
-      .map(wordsOf)
+      .map((text) => startOf(wordsOf(text)))
       .filter(({ length }) => length > 0);
     if (author.length > 0 && others.length > 0)
       queries.push(
@@ -179,7 +189,7 @@ function* expireMatchesOfChangedItems(
     for (const itemID of changed) {
       yield;
       const item = library.items.get(itemID);
-      const match = item === undefined ? null : citingPagesQuery(item);
+      const match = item === undefined ? null : citingPagesQuery(db, item);
       inOneWrite(db, (tx) => {
         tx.run(expireMatchesOfItem({ sourceID, itemID }));
         if (match !== null)

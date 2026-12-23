@@ -30,7 +30,7 @@ const TITLES = [
   "A short study of the glaciers",
   "A short study of the deserts",
   "The uptake of CO<sub>2</sub> by <i>Quercus</i>",
-  "プラスチックごみの調査",
+  "プラスチックごみの調査と沿岸の生物への影響についての長期にわたる研究",
 ];
 const NAMES = ["Marsh", "Holt", "Lind"];
 
@@ -46,19 +46,31 @@ const WORKS: readonly Work[] = TITLES.flatMap((title) =>
 const reference = ({ title, date, creators }: Work) =>
   `${creators![0]![1]} A. ${title!.replaceAll(/<[^>]+>/gu, "")}. ${date}.`;
 
-const PAGES = 8;
+/** A title with no spaces goes over a page end. */
+function pagesOf(work: Work): string[] {
+  const text = reference(work);
+  const middle = text.indexOf("影響");
+  return middle < 0 ? [text] : [text.slice(0, middle), text.slice(middle)];
+}
+
+/** How many of each 9 works a text cites. */
+const CITED = 4;
 /** Reading 1 is the text that the next version of the extraction gives for the same bytes. */
 const TEXTS = Array.from({ length: 4 }, (_, text) => ({
   md5: `text-${text}`,
-  readings: [0, 1].map((reading) =>
-    encodeRecord(
+  readings: [0, 1]
+    .map((reading) =>
       printedRecord(
         WORKS.filter(
-          (_, work) => (work * 7 + text * 5 + reading * 3) % 9 < PAGES / 2,
-        ).map((work) => [reference(work)]),
+          (_, work) => (work * 7 + text * 5 + reading * 3) % 9 < CITED,
+        ).flatMap((work) => pagesOf(work).map((page) => [page])),
       ),
-    ),
-  ),
+    )
+    .map((record) => ({
+      parts: encodeRecord(record).map((part) => Buffer.from(part)),
+      pageCount: record.pages.length,
+      textPages: record.pages.length,
+    })),
 }));
 
 interface Pdf {
@@ -132,15 +144,11 @@ function keepPdf(
   { itemID, readings }: { itemID: number; readings: readonly number[] },
 ) {
   const { text } = pdfs.get(itemID)!;
-  const { md5, readings: parts } = TEXTS[text]!;
+  const { md5, readings: held } = TEXTS[text]!;
   keepPdfText(
     db,
     { ...attachmentOf(itemID), sourceID, size: 1, modifiedMs: 1, md5 },
-    {
-      parts: parts[readings[text]!]!.map((part) => Buffer.from(part)),
-      pageCount: PAGES,
-      textPages: PAGES,
-    },
+    held[readings[text]!]!,
   );
 }
 
@@ -275,11 +283,7 @@ function* runSequence(seed: number) {
   for (let action = 0; action < SETUP_ACTIONS; action++)
     act(["a new item", "a new or replaced PDF"]);
   for (let round = 0; round < 4; round++) {
-    settle(db, sources, readings);
-    using fresh = openStore();
-    settle(fresh.db, sources, readings);
-    yield { done, rows: rowsOf(db), expected: rowsOf(fresh.db) };
-    for (let action = 0; action < ACTIONS_OF_A_ROUND; action++) {
+    for (let action = 0; round > 0 && action < ACTIONS_OF_A_ROUND; action++) {
       const source = act(Object.keys(ACTIONS));
       if (below(3) === 0) continue;
       if (below(4) > 0) readPdfs(db, source, readings);
@@ -298,6 +302,10 @@ function* runSequence(seed: number) {
       for (const _ of interleave(windows, below)) if (--steps <= 0) break;
       done.push(`${windows.length} generators, ${steps} steps left`);
     }
+    settle(db, sources, readings);
+    using fresh = openStore();
+    settle(fresh.db, sources, readings);
+    yield { done, rows: rowsOf(db), expected: rowsOf(fresh.db) };
   }
 }
 
