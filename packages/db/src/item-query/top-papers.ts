@@ -19,6 +19,7 @@ export interface TopPapers {
   readonly rows: readonly {
     readonly itemID: number;
     readonly libraryID: number;
+    readonly sortKey: number | null;
   }[];
   readonly totalCount: number;
 }
@@ -48,7 +49,10 @@ export const readTopPapersByDate = Effect.fnUntraced(function* (
     totalCount += window[0]?.papers ?? 0;
     rows = [...rows, ...window].sort(newestFirst).slice(0, limit);
   }
-  return { rows, totalCount };
+  return {
+    rows: rows.map((row) => ({ ...row, sortKey: row.date })),
+    totalCount,
+  };
 });
 
 export const readTopPapersByActivity = (
@@ -70,5 +74,8 @@ export const readTopPapersByActivity = (
         limit,
       }),
     ),
-    (rows) => ({ rows, totalCount: rows[0]?.papers ?? 0 }),
+    (rows) => ({
+      rows: rows.map((row) => ({ ...row, sortKey: row.activity })),
+      totalCount: rows[0]?.papers ?? 0,
+    }),
   );

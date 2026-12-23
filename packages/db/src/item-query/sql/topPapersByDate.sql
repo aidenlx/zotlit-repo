@@ -1,6 +1,6 @@
 with papers as materialized (
   select i.itemID, i.libraryID, i.key,
-    unixepoch(case :field when 'dateAdded' then i.dateAdded else i.dateModified end) as date
+    unixepoch(case :field when 'dateAdded' then i.dateAdded else i.dateModified end) * 1000 as date
   from items as i
   where +i.libraryID in (select value from json_each(:libraryIDs))
     and i.itemID > :afterItemID and i.itemID <= :throughItemID

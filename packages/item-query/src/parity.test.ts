@@ -359,12 +359,13 @@ it.effect(
       using database = openScenarioDatabase(connectClient);
       database.sqlite.exec(`
     insert into items (itemID, itemTypeID, libraryID, key, dateAdded, dateModified)
-      select itemID + 5000, itemTypeID, libraryID, 'F' || substr(key, 2), dateAdded, dateModified
-      from items where key in ('ART2FULL', 'TIE2AAAA', 'GRP2BK22', 'BK2MNTH2');
+      select itemID + copy.value ->> 0, itemTypeID, libraryID, (copy.value ->> 1) || substr(items.key, 2), dateAdded, dateModified
+      from items, json_each('[[5000, "F"], [6300, "4"], [6400, "3"], [6500, "2"]]') as copy
+      where items.key in ('ART2FULL', 'TIE2AAAA', 'GRP2BK22', 'BK2MNTH2');
     update items set dateAdded = 'none', dateModified = 'none'
       where libraryID = 1 and key in ('TIE2AAAA', 'FIE2AAAA', 'RPT2NDTE');
     update items set dateAdded = '2030-01-01 00:00:00', dateModified = '2030-01-01 00:00:00'
-      where key = 'ART2FULL';`);
+      where key like '_RT2FULL';`);
       const { personal, group } = SCENARIO_LIBRARIES;
       for (const field of ["dateAdded", "dateModified"])
         for (const libraries of [

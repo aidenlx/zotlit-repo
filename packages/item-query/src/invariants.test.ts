@@ -860,7 +860,7 @@ const PLAN_PATHS: readonly {
       "top-papers-by-activity": [11],
       "universe-rows": [11],
       "hydrate-chunk": [10],
-      "activity-signals": [11, 10],
+      "activity-signals": [10],
     },
   },
   {

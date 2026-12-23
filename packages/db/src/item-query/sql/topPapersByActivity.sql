@@ -1,5 +1,5 @@
 -- @scan itemIndexItems: the index on activity gives the order and holds the rows of the exact count
-select itemID, libraryID,
+select itemID, libraryID, max(activity) as activity,
   (select count(*) from itemIndexItems
     where libraryID in (select value from json_each(:libraryIDs))) as papers
 from (
@@ -10,8 +10,7 @@ from (
     order by activity desc, key
     limit :limit)
   union all
-  select d.itemID, d.libraryID, d.key,
-    max(u.value ->> 2, ifnull(d.activity, u.value ->> 2)) as activity
+  select d.itemID, d.libraryID, d.key, cast(u.value ->> 2 as real) as activity
   from json_each(:uses) as u
   cross join itemIndexItems as d on d.key = u.value ->> 1 and d.libraryID = u.value ->> 0)
 group by itemID

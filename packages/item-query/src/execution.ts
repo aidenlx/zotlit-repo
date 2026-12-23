@@ -285,7 +285,13 @@ export function consumeDataset<I extends { scan: ScanRow }, A, E, R>(
           yield* consumer.write(rows, groupIndex);
         });
 
-      const takeRows = (index: number, rows: Iterable<number>) =>
+      const takeRows = (
+        index: number,
+        rows: Iterable<number>,
+        take: (rows: readonly I["scan"][]) => ReturnType<typeof takePage> = (
+          rows,
+        ) => takePage(index, rows),
+      ) =>
         Effect.gen(function* () {
           const itemIDs = [...rows].sort((a, b) => a - b);
           for (let start = 0; start < itemIDs.length; start += scanPageSize) {
@@ -294,7 +300,7 @@ export function consumeDataset<I extends { scan: ScanRow }, A, E, R>(
                 libraryID: libraries[index]!.libraryID,
                 itemIDs: itemIDs.slice(start, start + scanPageSize),
               })
-              .pipe(Effect.flatMap((rows) => takePage(index, rows)));
+              .pipe(Effect.flatMap(take));
           }
         });
 
@@ -353,12 +359,27 @@ export function consumeDataset<I extends { scan: ScanRow }, A, E, R>(
           libraryIDs: libraries.map(({ libraryID }) => libraryID),
           limit: needed,
         });
-        for (const [index, { libraryID }] of libraries.entries())
+        const sortKeys = new Map(
+          top.rows.map(({ itemID, sortKey }) => [itemID, sortKey]),
+        );
+        for (const [library, { libraryID }] of libraries.entries())
           yield* takeRows(
-            index,
+            library,
             top.rows.flatMap((paper) =>
               paper.libraryID === libraryID ? [paper.itemID] : [],
             ),
+            (rows) =>
+              Effect.sync(() =>
+                matches.add(
+                  rows
+                    .filter(({ itemID }) => !walked.has(itemID))
+                    .map((scan) => ({
+                      scan,
+                      keys: [sortKeys.get(scan.itemID)!],
+                      library,
+                    })),
+                ),
+              ),
           );
         totalCount = top.totalCount;
         return "complete";
