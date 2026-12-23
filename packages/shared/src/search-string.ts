@@ -73,11 +73,25 @@ export type SearchMarkKind =
   | "parenthesis"
   | "unsupported";
 
-/** A part of the search text and how the search reads it. Marks do not overlap, except an excluded mark, which holds the key and the value of its condition, and an unsupported part, which can overlap any mark. */
-export interface SearchMark {
+interface Span {
   readonly from: number;
   readonly to: number;
+}
+
+/** A key with no value that the search can read, such as `tag:`, `tag:"` or `year:..`. The search reads its text as a word. */
+export interface OpenKey {
+  readonly excluded: boolean;
+  /** The key with its colon. */
+  readonly key: Span;
+  /** What follows the colon: nothing, an empty or open quote, or punctuation. */
+  readonly value: Span;
+}
+
+/** A part of the search text and how the search reads it. Marks do not overlap, except an excluded mark, which holds the key and the value of its condition, and an unsupported part, which can overlap any mark. */
+export interface SearchMark extends Span {
   readonly kind: SearchMarkKind;
+  /** Only on the word or excluded mark of a key with no value yet. */
+  readonly openKey?: OpenKey;
 }
 
 export interface YearSpan {
@@ -95,14 +109,13 @@ type Piece =
       readonly to: number;
     };
 
-interface Span {
-  readonly from: number;
-  readonly to: number;
-}
-
 type Item<Name extends string> = Span &
   (
-    | { readonly kind: "word"; readonly term: SearchTerm }
+    | {
+        readonly kind: "word";
+        readonly term: SearchTerm;
+        readonly openKey?: OpenKey | undefined;
+      }
     | { readonly kind: "token"; readonly term: SearchToken<Name> }
     | { readonly kind: "or" }
   );
@@ -157,7 +170,7 @@ const LONE_MINUS = /^[-－]$/u;
 const QUOTE = /["“”＂]/u;
 const CLOSE = /["“”＂]$/u;
 const COLON = /[:：]/u;
-const CLOSING = regex("^(?<inner>[^(（]+?)(?<closing>[)）]+)$", "u");
+const CLOSING = regex("^(?<inner>[^(（]*?)(?<closing>[)）]+)$", "u");
 const OR = "OR";
 const OPENING = /[(（]/u;
 const PARENS = /^[()（）]+$/u;
@@ -281,11 +294,27 @@ function keyOf<Name extends string>(
   return { excluded, word, name, value: word.slice(colon + 1) };
 }
 
-function conditionOf<Name extends string>(
-  { excluded, word, name, value }: Key<Name>,
+function openKeyOf<Name extends string>(
+  { excluded, name, value }: Key<Name>,
   { from, to }: Span,
+): OpenKey | undefined {
+  if (name === undefined) return undefined;
+  const { inner = value } = CLOSING.exec(value)?.groups ?? {};
+  const start = to - value.length;
+  return {
+    excluded,
+    key: { from: from + (excluded ? 1 : 0), to: start },
+    value: { from: start, to: start + inner.length },
+  };
+}
+
+function conditionOf<Name extends string>(
+  key: Key<Name>,
+  span: Span,
   next: Piece | undefined,
 ): { readonly items: Item<Name>[]; readonly quoted: boolean } | null {
+  const { excluded, word, name, value } = key;
+  const { from, to } = span;
   if (name === undefined) return null;
   if (WORD.test(value) && !PUNCTUATION.test(value)) {
     const { inner = value, closing } = CLOSING.exec(value)?.groups ?? {};
@@ -308,7 +337,14 @@ function conditionOf<Name extends string>(
   if (value !== "" || next?.kind !== "text" || !next.quoted) return null;
   if (!WORD.test(next.text)) {
     const term = { text: word, quoted: false, excluded };
-    return { items: [{ kind: "word", term, from, to: next.to }], quoted: true };
+    const openKey = {
+      ...openKeyOf(key, span)!,
+      value: { from: next.from, to: next.to },
+    };
+    return {
+      items: [{ kind: "word", term, openKey, from, to: next.to }],
+      quoted: true,
+    };
   }
   const token: Item<Name> = {
     kind: "token",
@@ -359,38 +395,35 @@ function itemsOf<Name extends string>(
       continue;
     }
     const opens = OPENS.exec(piece.text)?.[0].length ?? 0;
-    const afterOpens =
-      opens > 0 && unpaired.has(from + opens - 1)
-        ? conditionOf(
-            keyOf(piece.text.slice(opens), byName),
-            { from: from + opens, to },
-            next,
-          )
-        : null;
-    if (afterOpens !== null)
+    const start = opens > 0 && unpaired.has(from + opens - 1) ? opens : 0;
+    const span = { from: from + start, to };
+    const key = keyOf(piece.text.slice(start), byName);
+    const condition = conditionOf(key, span, next);
+    if (condition === null) {
+      const { word, excluded } =
+        start > 0 ? { word: piece.text, excluded: false } : key;
+      add({
+        kind: "word",
+        term: { text: word, quoted: false, excluded },
+        openKey: openKeyOf(key, span),
+        from,
+        to,
+      });
+      continue;
+    }
+    if (start > 0)
       add({
         kind: "word",
         term: {
-          text: piece.text.slice(0, opens),
+          text: piece.text.slice(0, start),
           quoted: false,
           excluded: false,
         },
         from,
-        to: from + opens,
+        to: span.from,
       });
-    const own = keyOf(piece.text, byName);
-    const condition = afterOpens ?? conditionOf(own, piece, next);
-    if (condition !== null) {
-      condition.items.forEach(add);
-      if (condition.quoted) index++;
-      continue;
-    }
-    add({
-      kind: "word",
-      term: { text: own.word, quoted: false, excluded: own.excluded },
-      from,
-      to,
-    });
+    condition.items.forEach(add);
+    if (condition.quoted) index++;
   }
   return items;
 }
@@ -577,7 +610,12 @@ function itemMarks<Name extends string>(
   const { excluded, quoted } = item.term;
   if (item.kind === "word")
     return [
-      { from, to, kind: excluded ? "excluded" : quoted ? "phrase" : "word" },
+      {
+        from,
+        to,
+        kind: excluded ? "excluded" : quoted ? "phrase" : "word",
+        ...(item.openKey && { openKey: item.openKey }),
+      },
     ];
   const key = from + (excluded ? 1 : 0);
   const value = key + text.slice(key, to).search(COLON) + 1;

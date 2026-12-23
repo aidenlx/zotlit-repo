@@ -18,6 +18,7 @@ import {
   collectQuery,
   ItemQuerySearch,
   ItemQueryTuning,
+  ITEMS,
 } from "@zotlit/item-query";
 import { cannotFail } from "@zotlit/shared/cannot-fail";
 import {
@@ -40,7 +41,7 @@ import { QUERY_COMMAND } from "#worker/item-query/contract.ts";
 
 export { FIXTURE_LIBRARY };
 
-const SCENARIO_SEARCH_LIBRARIES = [
+export const SCENARIO_SEARCH_LIBRARIES = [
   SCENARIO_LIBRARIES.personal,
   SCENARIO_LIBRARIES.group,
 ] as const;
@@ -196,8 +197,10 @@ export function indexedKeyOf(sqlite: DatabaseSync, itemID: number): string {
 export type SearchRequest = Omit<ItemQueryRequest, "libraries"> &
   Partial<Pick<ItemQueryRequest, "libraries">>;
 
-export interface SearchAnswer {
-  readonly exit: Exit.Exit<QueryResult, unknown>;
+export type SearchAnswer = Asked<QueryResult>;
+
+interface Asked<A> {
+  readonly exit: Exit.Exit<A, unknown>;
   readonly asked: readonly PortRequest[];
 }
 
@@ -206,6 +209,10 @@ export interface SearchReads {
     dataset: QueryDataset,
     request: SearchRequest,
   ) => Effect.Effect<SearchAnswer>;
+  /** Runs a read of the Worker with the services that a job of Item Query gets. */
+  readonly run: <A, E>(
+    read: Effect.Effect<A, E, ItemQueryDatabase>,
+  ) => Effect.Effect<Asked<A>>;
 }
 
 type ItemIndexState = Effect.Success<
@@ -225,14 +232,10 @@ export const searchReads = Effect.fnUntraced(function* (
   db: NodeDatabaseClient,
   { itemSearch, itemIndex, tuning }: SearchReadsOptions = {},
 ): Effect.fn.Return<SearchReads, never, Scope.Scope> {
-  const pending = new Map<
-    string,
-    { readonly dataset: QueryDataset; readonly request: SearchRequest; answer?: SearchAnswer }
-  >();
+  const pending = new Map<string, (ask: SearchReads["run"]) => Effect.Effect<void>>();
   const runner: QueryJobRunner = {
     run: (job, read) =>
       Effect.gen(function* () {
-        const entry = pending.get(job.id)!;
         const asked: PortRequest[] = [];
         const search = read.search;
         const port = search && {
@@ -243,11 +246,9 @@ export const searchReads = Effect.fnUntraced(function* (
               return search.find(request);
             }),
         };
-        const exit = yield* Effect.exit(
-          collectQuery(entry.dataset, {
-            libraries: SCENARIO_SEARCH_LIBRARIES,
-            ...entry.request,
-          }).pipe(
+        const tuned = { ...(yield* ItemQueryTuning), ...tuning };
+        yield* pending.get(job.id)!((run) =>
+          run.pipe(
             Effect.provideService(ItemQueryDatabase, {
               client: read.client,
               budgetBytes: read.budgetBytes,
@@ -255,14 +256,12 @@ export const searchReads = Effect.fnUntraced(function* (
               ...(read.recentRows && { recentRows: read.recentRows }),
             }),
             Effect.provideService(ItemQuerySearch, port ?? null),
-            Effect.provideService(ItemQueryTuning, {
-              ...(yield* ItemQueryTuning),
-              ...tuning,
-            }),
+            Effect.provideService(ItemQueryTuning, tuned),
             withItemQueryScheduler,
+            Effect.exit,
+            Effect.map((exit) => ({ exit, asked })),
           ),
         );
-        entry.answer = { exit, asked };
         return { command: job.command };
       }),
     answer: () => Stream.empty,
@@ -285,34 +284,37 @@ export const searchReads = Effect.fnUntraced(function* (
     itemSearch: itemSearch ?? layerFullTextItemSearch({ slipTerms: 8 }),
   });
   let jobs = 0;
+  const run: SearchReads["run"] = <A, E>(read: Effect.Effect<A, E, ItemQueryDatabase>) =>
+    Effect.gen(function* () {
+      const id = `search-${++jobs}`;
+      let answer: Asked<A> | undefined;
+      pending.set(id, (ask) =>
+        Effect.map(ask(read), (answered) => {
+          answer = answered;
+        }),
+      );
+      yield* reads
+        .ItemQuery({
+          job: {
+            command: QUERY_COMMAND,
+            schema: false,
+            view: { from: ITEMS.id },
+            id,
+            vault: VAULT,
+            scope: MY_LIBRARY_SCOPE,
+            attachmentPaths: ATTACHMENT_PATHS,
+          },
+        })
+        .pipe(
+          Effect.ensuring(Effect.sync(() => pending.delete(id))),
+          cannotFail("the in-process Worker answers each Query View job of the fixture"),
+        );
+      return answer!;
+    });
   return {
+    run,
     query: (dataset, request) =>
-      Effect.gen(function* () {
-        const id = `search-${++jobs}`;
-        const entry = { dataset, request } as {
-          readonly dataset: QueryDataset;
-          readonly request: SearchRequest;
-          answer?: SearchAnswer;
-        };
-        pending.set(id, entry);
-        yield* reads
-          .ItemQuery({
-            job: {
-              command: QUERY_COMMAND,
-              schema: false,
-              view: { from: dataset.id },
-              id,
-              vault: VAULT,
-              scope: MY_LIBRARY_SCOPE,
-              attachmentPaths: ATTACHMENT_PATHS,
-            },
-          })
-          .pipe(
-            Effect.ensuring(Effect.sync(() => pending.delete(id))),
-            cannotFail("the in-process Worker answers each Query View job of the fixture"),
-          );
-        return entry.answer!;
-      }),
+      run(collectQuery(dataset, { libraries: SCENARIO_SEARCH_LIBRARIES, ...request })),
   };
 });
 
@@ -321,7 +323,7 @@ export function answeredRows({ exit }: SearchAnswer): string[] {
   return (exit.value.rows ?? []).map((row) => row.indexedKey);
 }
 
-export function answeredResult({ exit }: SearchAnswer): QueryResult {
+export function answeredResult<A>({ exit }: Asked<A>): A {
   if (Exit.isFailure(exit)) throw new Error(`the query failed: ${String(exit.cause)}`);
   return exit.value;
 }

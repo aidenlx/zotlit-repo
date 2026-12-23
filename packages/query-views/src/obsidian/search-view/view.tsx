@@ -1,4 +1,4 @@
-import type { Ask, Hit, Paper } from "#core/search-view/model.ts";
+import type { Ask, AskInput, Hit, Paper } from "#core/search-view/model.ts";
 import type { LiteratureNoteNavigation } from "#obsidian/query-view/note-ports.ts";
 import * as Atom from "effect/reactivity/Atom";
 import type {
@@ -43,9 +43,12 @@ import { makeSearchRunner } from "./runner.ts";
 import { askState, FIRST_ASK, savedAsk } from "./saved.ts";
 import type { SearchSurface } from "./surface.ts";
 import "./style.css";
+import type { ValueReads } from "./value-reads.ts";
+import { makeValueReads } from "./value-reads.ts";
 
 import { pageQuote } from "#core/search-view/hits.ts";
-import { sameAsk } from "#core/search-view/model.ts";
+import { askOf, sameAsk } from "#core/search-view/model.ts";
+import { readKinds } from "#core/search-view/tables.ts";
 
 export const SEARCH_VIEW_TYPE = "zotlit-search";
 
@@ -92,6 +95,7 @@ const annotationTarget = (
 interface Session extends Disposable {
   readonly tasks: ViewRunner;
   readonly runner: SearchRunner;
+  readonly values: ValueReads;
 }
 
 export class SearchView extends ItemView {
@@ -145,8 +149,8 @@ export class SearchView extends ItemView {
   }
 
   /** Sets the text of the search field, as a key of the person does. */
-  setText(text: string): void {
-    this.#change({ text });
+  setText(typed: string): void {
+    this.#change({ typed });
   }
 
   get runner(): SearchRunner {
@@ -154,7 +158,7 @@ export class SearchView extends ItemView {
   }
 
   focusSearch(): void {
-    this.contentEl.querySelector<HTMLElement>('[role="searchbox"]')?.focus();
+    this.contentEl.querySelector<HTMLElement>("[data-search-field]")?.focus();
   }
 
   #start(): Session {
@@ -162,14 +166,18 @@ export class SearchView extends ItemView {
     const { registry } = this.#deps;
     const release = registry.mount(this.#asked);
     const tasks = makeViewRunner(registry);
-    const runner = makeSearchRunner(registry, tasks, () =>
-      searchesPdfs(registry.get(this.#deps.pdfTexts)),
+    const readsPdfs = () => searchesPdfs(registry.get(this.#deps.pdfTexts));
+    const runner = makeSearchRunner(registry, tasks, readsPdfs);
+    const values = makeValueReads(registry, tasks, () =>
+      readKinds(registry.get(this.#asked).kinds, readsPdfs()),
     );
     const session: Session = {
       tasks,
       runner,
+      values,
       [Symbol.dispose]: () => {
         runner[Symbol.dispose]();
+        values[Symbol.dispose]();
         void tasks[Symbol.asyncDispose]();
         release();
       },
@@ -183,9 +191,9 @@ export class SearchView extends ItemView {
     this.#start().runner.ask(next);
   }
 
-  #change(change: Partial<Ask>): void {
+  #change(change: Partial<AskInput>): void {
     const now = this.#deps.registry.get(this.#asked);
-    const next = { ...now, ...change };
+    const next = askOf({ ...now, ...change });
     if (sameAsk(now, next)) return;
     this.#ask(next);
     this.#start().tasks.runSync(
@@ -199,11 +207,16 @@ export class SearchView extends ItemView {
     );
   }
 
-  #surface(runner: SearchRunner): SearchSurface {
+  #surface({ runner, values }: Session): SearchSurface {
     const { registry, opener, paperMenu, openSetting } = this.#deps;
     const readers = viewTargetOpener(registry, opener);
     return {
       runner,
+      completion: {
+        app: this.app,
+        read: values.read,
+        ask: (place) => values.ask(place),
+      },
       asked: this.#asked,
       pdfTexts: this.#deps.pdfTexts,
       change: (change) => this.#change(change),
@@ -252,7 +265,7 @@ export class SearchView extends ItemView {
 
   protected override async onOpen(): Promise<void> {
     const { registry } = this.#deps;
-    const { runner } = this.#start();
+    const session = this.#start();
     const signals: readonly Atom.Atom<unknown>[] = [
       searchIndexRevisionAtom,
       zoteroRevisionAtom,
@@ -260,12 +273,17 @@ export class SearchView extends ItemView {
     ];
     for (const atom of signals) {
       this.register(registry.mount(atom));
-      this.register(registry.subscribe(atom, () => runner.again()));
+      this.register(
+        registry.subscribe(atom, () => {
+          session.runner.again();
+          session.values.again();
+        }),
+      );
     }
     this.#root = createRoot(this.contentEl);
     this.#root.render(
       <ViewRegistryProvider registry={registry}>
-        <SearchViewBody surface={this.#surface(runner)} />
+        <SearchViewBody surface={this.#surface(session)} />
       </ViewRegistryProvider>,
     );
   }
