@@ -1,8 +1,10 @@
 import type { MenuItem, ReaderHost } from "#/core/index.ts";
 import type { ReaderLayer } from "#/obsidian/layer.ts";
-import type { ElectronWindow } from "#/obsidian/private.ts";
-import type { TFile } from "obsidian";
+import type { ElectronWindow, PluginApp } from "#/obsidian/private.ts";
+import type { App, TFile } from "obsidian";
 import { loadPdfJs, Menu, Platform, setIcon } from "obsidian";
+
+import type { WordCutter } from "@zotlit/pdf-structure";
 
 import { legacyText } from "#/obsidian/legacy-text.ts";
 
@@ -48,6 +50,14 @@ function showMenu(at: MouseEvent | HTMLElement, items: readonly MenuItem[]) {
   showBelow(menu, at);
 }
 
+/** The Android WebView has no dictionary of Chinese words, and this plugin can have one. */
+function hanCutter(app: App): WordCutter | undefined {
+  const patch = (app as PluginApp).plugins.plugins["cm-chs-patch"] as
+    | { cut?: WordCutter }
+    | undefined;
+  return patch?.cut && ((text) => patch.cut!(text));
+}
+
 export function obsidianHost(
   layer: ReaderLayer,
   target: {
@@ -87,6 +97,7 @@ export function obsidianHost(
     },
     legacyText: (request) => legacyText(loadPdfJs, request),
     ownTextSelection: Platform.isMobile,
+    hanCutter: () => hanCutter(app),
   };
   if (Platform.isMacOS && Platform.isDesktopApp) {
     host.lookUp = () => {

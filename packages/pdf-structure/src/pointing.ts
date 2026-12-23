@@ -125,13 +125,29 @@ export function offsetBeside(
   return past ? index + 1 : index;
 }
 
+/** Cuts a text into words. The pieces in order make up the text. */
+export type WordCutter = (text: string) => readonly string[];
+
 const WORD_CHARACTER = /[\p{L}\p{N}\p{M}]/u;
-const UNSPACED_SCRIPT =
-  /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}]/u;
-const words = new Intl.Segmenter(undefined, { granularity: "word" });
+const HAN = /\p{Script=Han}/u;
+const KANA_OR_HANGUL =
+  /[\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}]/u;
+const segmenter = new Intl.Segmenter(undefined, { granularity: "word" });
+
+function cutWords(text: string, cutHan?: WordCutter): readonly string[] {
+  if (cutHan && HAN.test(text) && !KANA_OR_HANGUL.test(text)) {
+    try {
+      return cutHan(text);
+    } catch {
+      // The dictionary of the cutter is absent or still loads.
+    }
+  }
+  return Array.from(segmenter.segment(text), ({ segment }) => segment);
+}
 
 const inWord = (char: StructuredChar) => WORD_CHARACTER.test(char.c);
-const unspaced = (char: StructuredChar) => UNSPACED_SCRIPT.test(char.c);
+const unspaced = ({ c }: StructuredChar) =>
+  HAN.test(c) || KANA_OR_HANGUL.test(c);
 
 /** Zotero sets `wordBreakAfter` at each line end, also inside a divided word. */
 function endsWord(chars: readonly StructuredChar[], index: number): boolean {
@@ -162,6 +178,7 @@ function touchedWordCharacter(
 export function wordAt(
   chars: readonly StructuredChar[],
   index: number,
+  cutHan?: WordCutter,
 ): { readonly from: number; readonly to: number } {
   const touched = touchedWordCharacter(chars, index);
   let from = touched;
@@ -177,10 +194,15 @@ export function wordAt(
       starts.push(text.length);
       if (!ignorable) text += c;
     }
-    const word = words.segment(text).containing(starts[touched - from]);
-    if (!word) return { from, to };
-    const inside = (start: number) =>
-      start >= word.index && start < word.index + word.segment.length;
+    const at = starts[touched - from]!;
+    let start = 0;
+    let end = 0;
+    for (const word of cutWords(text, cutHan)) {
+      start = end;
+      end += word.length;
+      if (end > at) break;
+    }
+    const inside = (place: number) => place >= start && place < end;
     return {
       from: from + starts.findIndex(inside),
       to: from + starts.findLastIndex(inside) + 1,

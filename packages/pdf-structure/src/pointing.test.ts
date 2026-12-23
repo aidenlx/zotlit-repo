@@ -1,4 +1,5 @@
 import type { StructuredChar } from "#chars.ts";
+import type { WordCutter } from "#pointing.ts";
 import { describe, expect, it } from "vitest";
 
 import { textColumns } from "#columns.ts";
@@ -231,6 +232,23 @@ describe("the word under a finger", () => {
     { language: "Korean", text: "한국어 문장", at: 1, wanted: "한국어" },
   ])("is a dictionary word in $language", ({ text, at, wanted }) => {
     expect(word(line(text), at)).toBe(wanted);
+  });
+
+  it("comes from the given cutter for Han text only, and from the platform while the cutter is not loaded", () => {
+    const cutInFours = (text: string) => text.match(/.{1,4}/gu)!;
+    const notLoaded = () => {
+      throw new Error("jieba not loaded");
+    };
+    const cut = (text: string, at: number, cutter: WordCutter) => {
+      const { from, to } = wordAt(line(text), at, cutter);
+      return text.slice(from, to);
+    };
+    expect(cut("我们研究机器学习方法", 4, cutInFours)).toBe("机器学习");
+    expect(cut("我们研究机器学习方法", 4, notLoaded)).toBe("机器");
+    expect(cut("東京都で研究を行う", 4, cutInFours)).toBe("研究");
+    expect(cut("한국어문장", 1, cutInFours)).toBe(
+      cut("한국어문장", 1, notLoaded),
+    );
   });
 
   it("goes over a line end inside a Chinese word", () => {

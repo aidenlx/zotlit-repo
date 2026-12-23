@@ -8,6 +8,7 @@ import type { PageRegistry } from "#/core/viewer/pages.ts";
 import type { PageView, ReaderViewer } from "#/core/viewer/viewer.ts";
 import * as Effect from "effect/Effect";
 
+import type { StructuredChar } from "@zotlit/pdf-structure";
 import {
   layerRange,
   nearestChar,
@@ -447,7 +448,7 @@ export class ReaderSelection implements Disposable {
     const near = nearestChar(this.#text.columns(pageIndex)!, { x, y }, from);
     if (!near) return;
     if (state.by === "word") {
-      const { from: start, to } = wordAt(chars, near.index);
+      const { from: start, to } = this.#wordAt(chars, near.index);
       this.#moveTo(
         acrossWords(state.origin, {
           anchor: { pageIndex, offset: start },
@@ -517,11 +518,15 @@ export class ReaderSelection implements Disposable {
     const near = chars && nearestChar(this.#text.columns(pageIndex)!, { x, y });
     if (!near || near.pdfDistance * view.viewport.scale > WORD_REACH_PX)
       return null;
-    const { from, to } = wordAt(chars, near.index);
+    const { from, to } = this.#wordAt(chars, near.index);
     return {
       anchor: { pageIndex, offset: from },
       head: { pageIndex, offset: to },
     };
+  }
+
+  #wordAt(chars: readonly StructuredChar[], index: number) {
+    return wordAt(chars, index, this.#deps.host.hanCutter?.());
   }
 
   #endNear(point: Point): TextEnd | null {
