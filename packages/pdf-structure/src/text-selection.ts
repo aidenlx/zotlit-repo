@@ -81,6 +81,13 @@ export interface SelectedText {
   readonly text: string;
 }
 
+/** What a selection covers on one page. */
+export interface PageText {
+  readonly pageIndex: number;
+  readonly rects: readonly Rect[];
+  readonly text: string;
+}
+
 function rectsFromChars(chars: readonly StructuredChar[]): Rect[] {
   const lineRects: Rect[] = [];
   let current: [number, number, number, number] | null = null;
@@ -416,6 +423,18 @@ function layerOffset(
   return at > 0 ? dom.ends[at - 1]! : 0;
 }
 
+/** Where a range of the page's characters lies in the text of its text layer. */
+export function layerRange(
+  layerText: string,
+  chars: readonly StructuredChar[],
+  { from, to }: { readonly from: number; readonly to: number },
+): { readonly start: number; readonly end: number } {
+  return {
+    start: layerOffset(layerText, { chars, offset: from }, "start"),
+    end: layerOffset(layerText, { chars, offset: to }, "end"),
+  };
+}
+
 function visibleRange(
   first: PageRange,
   last: PageRange,
@@ -449,33 +468,44 @@ function placementOf(
   via: Placement["via"],
   layers: ReadonlyMap<number, TextLayerSelection>,
 ): Placement | null {
-  const placed = ranges
-    .map((range) => ({
-      range,
-      ...textRange(range.chars, range.from, range.to),
-    }))
-    .filter(({ rects }) => rects.length > 0);
-  const [first, spilled] = placed;
-  if (!first) return null;
-  const next =
-    spilled?.range.pageIndex === first.range.pageIndex + 1
-      ? spilled
-      : undefined;
-  const trimmed = placed.length > (next ? 2 : 1);
-  const last = next ?? first;
+  const annotatable = annotatableText(
+    ranges.map(({ pageIndex, chars, from, to }) => ({
+      pageIndex,
+      ...textRange(chars, from, to),
+    })),
+  );
+  if (!annotatable) return null;
+  const { selected, trimmed } = annotatable;
+  const rangeOn = (pageIndex: number) =>
+    ranges.find((range) => range.pageIndex === pageIndex)!;
+  const last = selected.pageIndex + (selected.nextPageRects ? 1 : 0);
   return {
-    selected: {
-      pageIndex: first.range.pageIndex,
-      rects: first.rects,
-      ...(next && { nextPageRects: next.rects }),
-      text: next ? `${first.text} ${next.text}` : first.text,
-    },
+    selected,
     via,
     trimmed,
     visible:
       via === "pointer" || trimmed
-        ? visibleRange(first.range, last.range, layers)
+        ? visibleRange(rangeOn(selected.pageIndex), rangeOn(last), layers)
         : null,
+  };
+}
+
+/** The part of a selection that one annotation of Zotero can hold: its first page and the page after it. */
+export function annotatableText(
+  pages: readonly PageText[],
+): { readonly selected: SelectedText; readonly trimmed: boolean } | null {
+  const placed = pages.filter(({ rects }) => rects.length > 0);
+  const [first, spilled] = placed;
+  if (!first) return null;
+  const next = spilled?.pageIndex === first.pageIndex + 1 ? spilled : undefined;
+  return {
+    selected: {
+      pageIndex: first.pageIndex,
+      rects: [...first.rects],
+      ...(next && { nextPageRects: [...next.rects] }),
+      text: next ? `${first.text} ${next.text}` : first.text,
+    },
+    trimmed: placed.length > (next ? 2 : 1),
   };
 }
 

@@ -1,5 +1,6 @@
-import type { PdfPageSource, Rect, ZoteroChar } from "@zotlit/pdf-structure";
-import type { ReaderDocument, TextChar, TextContent } from "@zotlit/reader-api";
+import type { PdfPageSource, Rect } from "@zotlit/pdf-structure";
+import { zoteroChars } from "@zotlit/pdf-structure";
+import type { ReaderDocument } from "@zotlit/reader-api";
 
 export function readerPageSource(document_: ReaderDocument): PdfPageSource {
   return {
@@ -31,27 +32,9 @@ export function uncachedReaderPageSource(
   };
 }
 
-const zoteroChars = ({ items }: TextContent): ZoteroChar[] =>
-  items.flatMap((item) =>
-    "chars" in item ? (item.chars ?? []).map(zoteroChar) : [],
-  );
-
 async function requireOpen<A>(read: Promise<A | null>): Promise<A> {
   const value = await read;
   if (value === null)
     throw new Error("The PDF closed before its page was read");
   return value;
-}
-
-function zoteroChar(char: TextChar): ZoteroChar {
-  const [x1, y1, x2, y2] = char.rect as [number, number, number, number];
-  return {
-    c: char.c,
-    u: char.u,
-    rect: [x1, y1, x2, y2],
-    fontSize: char.fontSize,
-    fontName: char.fontName,
-    rotation: char.rotation,
-    baseline: char.baseline,
-  };
 }
