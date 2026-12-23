@@ -354,7 +354,7 @@ export function SearchViewBody({ surface }: { surface: SearchSurface }) {
           label={m.search_view_field_label()}
           placeholder={m.search_view_field_label()}
           trailing={<SettingsButton surface={surface} />}
-          completion={surface.values}
+          completion={surface.completion}
           onSubmit={goToResults}
         />
         <StateLine surface={surface} state={state} />

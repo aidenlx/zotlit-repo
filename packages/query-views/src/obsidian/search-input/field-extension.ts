@@ -164,22 +164,9 @@ export const clearText = (view: EditorView) =>
     userEvent: "delete",
   });
 
-/** Gives each key to the completion first. A key of an input method, or with Mod or Alt, stays with the text. */
-export const completionKeys = (
-  onKey: (event: KeyboardEvent, view: EditorView) => boolean,
-) =>
-  Prec.highest(
-    EditorView.domEventHandlers({
-      keydown(event, view) {
-        if (composing(event) || view.composing) return false;
-        if (event.altKey || event.ctrlKey || event.metaKey) return false;
-        if (!onKey(event, view)) return false;
-        event.preventDefault();
-        event.stopPropagation();
-        return true;
-      },
-    }),
-  );
+/** ArrowDown on the last line opens the popup of the completion. The open popup takes its keys on a Scope. */
+export const openCompletion = (openBelow: (view: EditorView) => boolean) =>
+  Prec.highest(keymap.of([{ key: "ArrowDown", run: openBelow }]));
 
 const submitOnEnter = (onEnter: (text: string) => void) =>
   Prec.highest(

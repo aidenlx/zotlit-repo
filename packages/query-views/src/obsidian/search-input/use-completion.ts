@@ -15,6 +15,8 @@ import type { YearCursor } from "#core/search-input/year.ts";
 import type { EditorView, ViewUpdate } from "@codemirror/view";
 import { useAtomValue } from "@effect/atom-react";
 import * as Atom from "effect/reactivity/Atom";
+import type { App } from "obsidian";
+import { Scope } from "obsidian";
 import type { RefObject } from "react";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 
@@ -29,6 +31,7 @@ import {
 } from "@zotlit/plugin-kernel/annotation-colors.ts";
 import type { SearchKey } from "@zotlit/shared/search-string";
 import { SEARCH_KEYS } from "@zotlit/shared/search-string";
+import { composing } from "@zotlit/ui";
 
 import {
   chooseYears,
@@ -44,6 +47,7 @@ import { readsPlace } from "#core/search-input/values-read.ts";
 
 /** What a view gives to a search field that completes keys and values. */
 export interface SearchCompletion {
+  readonly app: Pick<App, "scope" | "keymap">;
   readonly read: Atom.Atom<ValuesRead | null>;
   /** Reads the values of a place when the last read does not have them. */
   ask(place: ValuePlace): void;
@@ -80,12 +84,30 @@ export interface CompletionHandle {
   readonly open: OpenPopup | null;
   /** Follows the text and the caret of the field. */
   readonly follow: (update: ViewUpdate) => void;
-  /** True when the completion took the key. */
-  readonly onKey: (event: KeyPress, view: EditorView) => boolean;
+  /** Opens the popup from the last line of the field; false when there is nothing to open. */
+  readonly openBelow: (view: EditorView) => boolean;
   readonly press: (cell: Cell) => void;
   readonly toggle: (cell: CollectionCell) => void;
   readonly chooseYears: (cursor: YearCursor) => void;
 }
+
+const SPAN_KEYS = [
+  "ArrowLeft",
+  "ArrowRight",
+  "Home",
+  "End",
+  "PageUp",
+  "PageDown",
+];
+const POPUP_KEYS = [
+  ...SPAN_KEYS,
+  "ArrowDown",
+  "ArrowUp",
+  "Enter",
+  "Tab",
+  "Escape",
+  " ",
+];
 
 const onLastLine = (view: EditorView): boolean => {
   const { main } = view.state.selection;
@@ -164,25 +186,18 @@ export function useCompletion(
           ),
         );
       },
-      onKey(event: KeyPress, editor: EditorView) {
+      openBelow(editor: EditorView) {
         const state = latest.current;
-        if (!asked.current.completion) return false;
-        const popup = popupNow(state);
-        if (popup === null) return false;
-        if (state.shows !== "open") {
-          if (
-            event.key !== "ArrowDown" ||
-            event.shiftKey ||
-            !onLastLine(editor)
-          )
-            return false;
-          put({ ...state, shows: "open" });
-          return true;
-        }
-        const step = keyStep(popup, state, event);
-        if (step === null) return false;
-        take(step);
+        if (!asked.current.completion || popupNow(state) === null) return false;
+        if (state.shows === "open" || !onLastLine(editor)) return false;
+        put({ ...state, shows: "open" });
         return true;
+      },
+      onKey(event: KeyPress) {
+        const popup = popupNow(latest.current);
+        const step = popup && keyStep(popup, latest.current, event);
+        take(step);
+        return step !== null;
       },
     };
   });
@@ -214,6 +229,19 @@ export function useCompletion(
       }
     );
   }, [isOpen, shown, read, handle]);
+
+  const app = completion?.app;
+  const opened = open !== null;
+  useLayoutEffect(() => {
+    if (!app || !opened) return;
+    const scope = new Scope(app.scope);
+    const onKey = (event: KeyboardEvent) =>
+      composing(event) || !handle.onKey(event) ? undefined : false;
+    for (const key of POPUP_KEYS) scope.register([], key, onKey);
+    for (const key of SPAN_KEYS) scope.register(["Shift"], key, onKey);
+    app.keymap.pushScope(scope);
+    return () => app.keymap.popScope(scope);
+  }, [app, opened, handle]);
 
   return { ...handle, open };
 }

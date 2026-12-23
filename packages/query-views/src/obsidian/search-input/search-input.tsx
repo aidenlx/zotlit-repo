@@ -16,7 +16,7 @@ import { useUniqueId } from "@zotlit/ui";
 import { CompletionPopup, popupRole } from "./completion-popup.tsx";
 import {
   clearText,
-  completionKeys,
+  openCompletion,
   hideParts,
   replaceText,
   searchFieldExtension,
@@ -151,7 +151,7 @@ export function SearchInput({
   const [keyTime, setKeyTime] = useState<KeyTime>({ _tag: "Idle" });
   const [clock, setClock] = useState(0);
   const [layouts, setLayouts] = useState(0);
-  const { open, press, toggle, chooseYears, follow, onKey } = useCompletion(
+  const { open, press, toggle, chooseYears, follow, openBelow } = useCompletion(
     completion,
     view,
     focused,
@@ -192,7 +192,7 @@ export function SearchInput({
       state: EditorState.create({
         doc: latest.current.value,
         extensions: [
-          completionKeys(onKey),
+          openCompletion(openBelow),
           searchFieldExtension((text) => {
             setKeyTime({ _tag: "Idle" });
             latest.current.onSubmit?.(text);
@@ -232,7 +232,7 @@ export function SearchInput({
       editor.destroy();
       view.current = null;
     };
-  }, [labelId, linesId, follow, onKey]);
+  }, [labelId, linesId, follow, openBelow]);
 
   useLayoutEffect(() => {
     const editor = view.current;
