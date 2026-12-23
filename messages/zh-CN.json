@@ -955,8 +955,8 @@
       ],
       "selectors": ["category"],
       "match": {
-        "category=one": "1 个 PDF 不在这台电脑上。",
-        "category=*": "{formatted} 个 PDF 不在这台电脑上。"
+        "category=one": "ZotLit 尚未读取 1 个不在这台电脑上的 PDF。",
+        "category=*": "ZotLit 尚未读取 {formatted} 个不在这台电脑上的 PDF。"
       }
     }
   ],

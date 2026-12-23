@@ -94,7 +94,6 @@ const readingFixture = Effect.fnUntraced(function* ({
   page = {},
   pdfs = [PDF],
 }: {
-  /** The words of the PDF at the start of the reading. */
   readonly words: string;
   readonly withReader?: boolean;
   readonly page?: Partial<HeadlessDocument>;

@@ -912,8 +912,8 @@
       ],
       "selectors": ["category"],
       "match": {
-        "category=one": "1 PDF is not on this computer.",
-        "category=*": "{formatted} PDFs are not on this computer."
+        "category=one": "ZotLit has not read 1 PDF that is not on this computer.",
+        "category=*": "ZotLit has not read {formatted} PDFs that are not on this computer."
       }
     }
   ],

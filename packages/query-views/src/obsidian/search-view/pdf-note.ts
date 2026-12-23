@@ -16,7 +16,7 @@ type PdfFooter =
   | NoReading
   | { readonly _tag: "Reading"; readonly done: number; readonly total: number };
 
-/** The line below the list. The help and the answer with no paper say themselves why nothing reads the PDFs. */
+/** With no matches, the help or the empty answer already says why nothing reads the PDFs. */
 export function pdfFooter(
   pdfs: PdfTextState | null,
   listsMatches: boolean,

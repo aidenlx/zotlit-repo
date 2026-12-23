@@ -40,7 +40,7 @@ const PUBLISH_EVERY_MS = 3_000;
 
 const INDEX_WAIT = "1 minute";
 
-type Outcome = "searchable" | "noText" | "fileMissing" | "unread";
+type Outcome = "searchable" | "noText" | "unreadFileMissing" | "unread";
 
 class PdfUnread extends Schema.TaggedError<
   PdfUnread,
@@ -78,7 +78,7 @@ const outcomeOf = (held: LibraryPdf["held"]): Outcome =>
   held === null ? "unread" : held.searchable ? "searchable" : "noText";
 
 const outcomeWithoutFile = (held: LibraryPdf["held"]): Outcome =>
-  held === null ? "fileMissing" : outcomeOf(held);
+  held === null ? "unreadFileMissing" : outcomeOf(held);
 
 const stampOf = ({ size, mtimeMs }: Stats) => ({
   size,
@@ -219,7 +219,12 @@ export const layerPdfTextReading = Layer.effect(
       );
       let published = yield* Clock.currentTimeMillis;
       const publish = Effect.gen(function* () {
-        const count = { searchable: 0, noText: 0, fileMissing: 0, unread: 0 };
+        const count = {
+          searchable: 0,
+          noText: 0,
+          unreadFileMissing: 0,
+          unread: 0,
+        };
         for (const outcome of outcomes.values()) count[outcome]++;
         const { unread, ...known } = count;
         const total = pdfs.length;
@@ -279,7 +284,9 @@ export const layerPdfTextReading = Layer.effect(
       () => Queue.offer(relist, undefined),
     );
 
-    const rest = Effect.fnUntraced(function* (_tag: NoReading["_tag"]) {
+    const publishNoReading = Effect.fnUntraced(function* (
+      _tag: NoReading["_tag"],
+    ) {
       const hasTexts = yield* reads
         .StoredPdfTexts()
         .pipe(
@@ -298,9 +305,9 @@ export const layerPdfTextReading = Layer.effect(
 
     const follow = (api: ReaderApi | null) =>
       Effect.gen(function* () {
-        if (api === null) return yield* rest("NoReader");
+        if (api === null) return yield* publishNoReading("NoReader");
         const on = yield* readsPdfs;
-        if (!on) return yield* rest("Off");
+        if (!on) return yield* publishNoReading("Off");
         yield* pass(api).pipe(
           Effect.catch((error) =>
             Effect.logWarning(

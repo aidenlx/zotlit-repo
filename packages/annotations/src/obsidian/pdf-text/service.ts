@@ -5,10 +5,9 @@ export interface PdfCounts {
   readonly searchable: number;
   /** PDFs with no text, such as scans, and PDFs that the Reader cannot read. */
   readonly noText: number;
-  readonly fileMissing: number;
+  readonly unreadFileMissing: number;
 }
 
-/** Nothing reads the PDFs. A search finds the texts of an earlier reading. */
 export interface NoReading {
   /** With no Reader, the state is NoReader also when the reading is off. */
   readonly _tag: "NoReader" | "Off";

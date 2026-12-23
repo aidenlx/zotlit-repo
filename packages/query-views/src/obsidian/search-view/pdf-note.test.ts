@@ -4,7 +4,7 @@ import type { PdfTextState } from "@zotlit/annotations/obsidian/pdf-text/service
 
 import { pdfFooter, searchesPdfs } from "./pdf-note.ts";
 
-const COUNTS = { searchable: 8, noText: 1, fileMissing: 4 };
+const COUNTS = { searchable: 8, noText: 1, unreadFileMissing: 4 };
 
 it("has the kind of the PDF pages only when a PDF can have a text, and says below the matches what is missing", () => {
   const of = (pdfs: PdfTextState | null) => ({

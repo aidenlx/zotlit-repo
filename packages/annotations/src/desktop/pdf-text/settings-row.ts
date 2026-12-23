@@ -70,7 +70,6 @@ const statusSentences = Effect.fnUntraced(function* (
   state: PdfTextState | null,
 ) {
   if (state === null) return [];
-  // The size grows with each PDF, and it is read again only after the pass.
   if (state._tag === "Reading")
     return [
       m.settings_search_read_pdfs_progress(readingProgress(state)),
