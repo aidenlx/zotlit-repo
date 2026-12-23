@@ -394,40 +394,15 @@ export class Replica
     return this.#admit((status) => this.#withProgress(status));
   }
 
-  query(input: unknown, id?: unknown): Promise<CliAnswer>;
-  query(
-    input: unknown,
-    id: unknown,
-    options: { readonly cost: true },
-  ): Promise<CostedAnswer>;
-  async query(
-    input: unknown,
-    id?: unknown,
-    options?: { readonly cost: true },
-  ): Promise<CliAnswer | CostedAnswer> {
-    const read = await this.#read(
-      { command: QUERY_COMMAND, input, id },
-      answerCli.query,
-    );
-    return options?.cost === true ? read : read.answer;
+  query(input: unknown, id?: unknown): Promise<CostedAnswer> {
+    return this.#read({ command: QUERY_COMMAND, input, id }, answerCli.query);
   }
 
-  values(input: unknown, id?: unknown): Promise<CliAnswer>;
-  values(
-    input: unknown,
-    id: unknown,
-    options: { readonly cost: true },
-  ): Promise<CostedAnswer>;
-  async values(
-    input: unknown,
-    id?: unknown,
-    options?: { readonly cost: true },
-  ): Promise<CliAnswer | CostedAnswer> {
-    const read = await this.#read(
+  values(input: unknown, id?: unknown): Promise<CostedAnswer> {
+    return this.#read(
       { command: QUERY_VALUES_COMMAND, input, id },
       answerCli.values,
     );
-    return options?.cost === true ? read : read.answer;
   }
 
   async schema(input: unknown, id?: unknown): Promise<CliAnswer> {

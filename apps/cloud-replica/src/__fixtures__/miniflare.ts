@@ -4,6 +4,7 @@ import { join } from "node:path";
 import type { Request } from "miniflare";
 import { fetch, Miniflare, Response } from "miniflare";
 
+import type { CliAnswer, CostedAnswer } from "#interface.ts";
 import type { WorkerBundle } from "#scripts/bundle.ts";
 import { bundleWorker, COMPATIBILITY } from "#scripts/bundle.ts";
 
@@ -12,8 +13,12 @@ let bundle: Promise<WorkerBundle> | undefined;
 export const testBundle = () =>
   (bundle ??= bundleWorker(join(import.meta.dirname, "worker.ts")));
 
+export const textOf = (answer: CliAnswer | CostedAnswer): CliAnswer =>
+  typeof answer === "string" ? answer : answer.answer;
+
 export interface ReplicaWorker extends AsyncDisposable {
   call<T = unknown>(object: string, method: string, ...args: unknown[]): Promise<T>;
+  read(object: string, method: string, ...args: unknown[]): Promise<string>;
   readonly logs: string[];
   readonly answers: string[];
   restart(): Promise<void>;
@@ -160,21 +165,25 @@ export async function startReplicaWorker({
   };
   let miniflare = await start();
   stack.defer(() => miniflare.dispose());
+  const call = async <T>(object: string, method: string, ...args: unknown[]) => {
+    const response = await miniflare.dispatchFetch("http://replica/rpc", {
+      method: "POST",
+      body: JSON.stringify({ object, method, args }),
+    });
+    const text = await response.text();
+    answers.push(text);
+    const answer = JSON.parse(text) as { value?: T; error?: string };
+    if (answer.error !== undefined) throw new Error(answer.error);
+    return answer.value as T;
+  };
   const owned = stack.move();
   return {
     logs,
     answers,
     inspectorPort,
-    async call<T>(object: string, method: string, ...args: unknown[]) {
-      const response = await miniflare.dispatchFetch("http://replica/rpc", {
-        method: "POST",
-        body: JSON.stringify({ object, method, args }),
-      });
-      const text = await response.text();
-      answers.push(text);
-      const answer = JSON.parse(text) as { value?: T; error?: string };
-      if (answer.error !== undefined) throw new Error(answer.error);
-      return answer.value as T;
+    call,
+    async read(object, method, ...args) {
+      return textOf(await call(object, method, ...args));
     },
     async restart() {
       await miniflare.dispose();

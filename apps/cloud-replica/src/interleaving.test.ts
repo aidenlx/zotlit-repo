@@ -207,7 +207,7 @@ const STOP_STARTS: readonly StartState[] = [
 
 const callOf = (object: string, call: Call, request: SyncRequest) =>
   call === "query"
-    ? worker.call(object, "query", QUERY)
+    ? worker.read(object, "query", QUERY)
     : call === "sync"
       ? worker.call(object, "sync", request)
       : worker.call(object, "erase");
@@ -565,7 +565,7 @@ describe("the lifecycle of the Replica under each order of calls", () => {
         );
         const stopped = await waitForEnd(worker, object, END_LIMIT_MS);
         const read = JSON.parse(
-          await worker.call<string>(object, "query", QUERY),
+          await worker.read(object, "query", QUERY),
         ) as ReadAnswer;
         violations.hold(
           INVARIANT.noErasedRows,

@@ -47,10 +47,7 @@ afterAll(async () => {
 
 async function expectNoCopyAnswers(object: string, replica: ReplicaStatus) {
   for (const [method, command, args] of READS) {
-    const text = await answered(
-      method,
-      worker.call<string>(object, method, args),
-    );
+    const text = await answered(method, worker.read(object, method, args));
     expectNoCopy(text, replica, command);
   }
 }
@@ -164,7 +161,7 @@ describe("an object with no copy", () => {
       await answered("sync", worker.call(object, "sync", served));
       expect((await waitForEnd(worker, object)).state).toBe("ready");
       expect(
-        JSON.parse(await worker.call<string>(object, "query", READS[0]![2])),
+        JSON.parse(await worker.read(object, "query", READS[0]![2])),
       ).toMatchObject({ ok: true });
     },
   );

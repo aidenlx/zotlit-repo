@@ -78,7 +78,7 @@ test("no key reaches storage, a log line, an error or an answer", async () => {
 
   const title = (
     JSON.parse(
-      await worker.call<string>("keys", "query", {
+      await worker.read("keys", "query", {
         fields: '["title"]',
         limit: "1",
       }),

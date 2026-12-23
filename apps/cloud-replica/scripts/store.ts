@@ -231,10 +231,7 @@ export function checkBuild(asset: Uint8Array, digest: string): CheckedBuild {
     throw new Error(
       `manifest.json names the main module ${JSON.stringify(manifest.mainModule)}, and this store.ts puts the placeholder commit back in ${MAIN_MODULE}. Take the store.ts of the commit in REVISION, and run it again.`,
     );
-  const wordSearch =
-    manifest.wordSearch === undefined
-      ? "none"
-      : WORD_SEARCH.find((mode) => mode === manifest.wordSearch);
+  const wordSearch = WORD_SEARCH.find((mode) => mode === manifest.wordSearch);
   if (wordSearch === undefined)
     throw new Error(
       "manifest.json has an unknown wordSearch value. Use a build with wordSearch set to none or index.",
