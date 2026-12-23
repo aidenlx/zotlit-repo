@@ -100,7 +100,7 @@ function valueParts(text: string, marks: readonly SearchMark[]): ValuePart[] {
   });
 }
 
-const KEY_LABELS: { readonly [Key in SearchKey]: () => string } = {
+export const KEY_LABELS: { readonly [Key in SearchKey]: () => string } = {
   tag: m.search_input_key_tag,
   author: m.search_input_key_author,
   year: m.search_input_key_year,

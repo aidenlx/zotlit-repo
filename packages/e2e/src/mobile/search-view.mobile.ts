@@ -314,7 +314,7 @@ describe("The Search View on Android", () => {
     );
 
     await openSearchView();
-    await tapOn('[role="searchbox"]');
+    await tapOn("[data-search-field]");
     await adb(["shell", "input", "text", WORD]);
     const found = await waitForDevice(searchPapers, {
       ready: (papers) =>

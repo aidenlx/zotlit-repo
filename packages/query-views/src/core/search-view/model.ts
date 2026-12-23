@@ -2,16 +2,31 @@ import type { SearchFault } from "#core/search-input/fault.ts";
 import type { Diagnostic } from "#worker/item-query/contract.ts";
 
 import type { MatchRange, QuerySearch } from "@zotlit/item-query";
+import { searchHasWords } from "@zotlit/item-query";
 
 import type { HitKind, SearchSort } from "./tables.ts";
 
+import { searchInUse } from "#core/search-input/caret.ts";
 import { searchFault } from "#core/search-input/fault.ts";
 
-export interface Ask {
-  readonly text: string;
+/** What the person chose in the view. */
+export interface AskInput {
+  readonly typed: string;
   readonly kinds: readonly HitKind[];
   readonly sort: SearchSort;
 }
+
+export interface Ask extends AskInput {
+  /** The search that the engine reads: the typed text without each key that has nothing after it. */
+  readonly search: string;
+}
+
+export const askOf = ({ typed, kinds, sort }: AskInput): Ask => ({
+  typed,
+  search: searchInUse(typed),
+  kinds,
+  sort,
+});
 
 export interface Marked {
   readonly text: string;
@@ -101,13 +116,16 @@ export type SearchViewEvent =
 
 export const EMPTY: SearchViewState = { _tag: "Empty" };
 
-export const isBlank = (text: string) => text.trim() === "";
+export const isBlank = ({ search }: Ask) => search.trim() === "";
+
+/** True when the search looks for words, not only for conditions. */
+export const hasWords = ({ search }: Ask) => searchHasWords(search);
 
 export const shownOf = (state: SearchViewState): Shown | null =>
   state._tag === "Empty" ? null : state.shown;
 
 export const sameAsk = (a: Ask, b: Ask) =>
-  a.text === b.text &&
+  a.typed === b.typed &&
   a.sort === b.sort &&
   a.kinds.length === b.kinds.length &&
   a.kinds.every((kind) => b.kinds.includes(kind));
@@ -118,7 +136,7 @@ export function searchViewStep(
 ): SearchViewState {
   switch (event._tag) {
     case "Asked":
-      return isBlank(event.ask.text)
+      return isBlank(event.ask)
         ? EMPTY
         : { _tag: "Asking", ask: event.ask, shown: shownOf(state) };
     case "Previewed":
@@ -131,7 +149,7 @@ export function searchViewStep(
         : state;
     case "Failed": {
       if (state._tag !== "Asking" || state.ask !== event.ask) return state;
-      const fault = searchFault(state.ask.text);
+      const fault = searchFault(state.ask.typed);
       return fault === null
         ? {
             _tag: "Unread",
