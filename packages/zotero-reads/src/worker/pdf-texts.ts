@@ -8,7 +8,7 @@ import type {
   PdfTextRecord,
   ReadsConfig,
 } from "#contract/rpc.ts";
-import { Context, Effect, Layer } from "effect";
+import { Context, Effect, identity, Layer } from "effect";
 
 import type { HeldText } from "@zotlit/db/pdf-text";
 import type {
@@ -43,6 +43,10 @@ export class PdfTexts extends Context.Service<
       record: PdfTextRecord | undefined,
     ) => Effect.Effect<HeldText | null, DbUnavailable>;
     readonly progress: (progress: PdfTextProgress) => Effect.Effect<void>;
+    /** The index steps and the citation steps stop meanwhile: a query gives up its turn many times, and would wait for a step at each. */
+    readonly whileQuery: <A, E, R>(
+      query: Effect.Effect<A, E, R>,
+    ) => Effect.Effect<A, E, R>;
     readonly find: (request: SearchRequest) => Effect.Effect<FoundUnits>;
     readonly marks: (
       request: MarksRequest,
@@ -72,6 +76,7 @@ export const layerNoPdfTexts: PdfTextsLayer = Layer.succeed(PdfTexts)(
     deleteAll: Effect.void,
     keep: Effect.fn("PdfTexts.none.keep")(() => Effect.succeed(null)),
     progress: Effect.fn("PdfTexts.none.progress")(() => Effect.void),
+    whileQuery: identity,
     find: Effect.fn("PdfTexts.none.find")(({ kinds }) =>
       Effect.succeed(
         foundNothing(kinds, { _tag: "Unavailable", reason: "index" }),

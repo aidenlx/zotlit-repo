@@ -169,8 +169,8 @@ export const layerPdfTexts = (initial: FileReadsConfig | null): PdfTextsLayer =>
         readonly library: CitableLibrary;
       } | null = null;
       const citationsDue = yield* Queue.sliding<void>(1);
-      const noSearch = yield* Latch.make(true);
-      let searches = 0;
+      const noQuery = yield* Latch.make(true);
+      let queries = 0;
 
       const close = Effect.sync(() => {
         opened?.sqlite.close();
@@ -207,20 +207,6 @@ export const layerPdfTexts = (initial: FileReadsConfig | null): PdfTextsLayer =>
           Effect.try({ try: () => use(db), catch: toDbUnavailable }),
         );
 
-      /** The index steps and the citation steps stop meanwhile: a search gives up its turn many times, and would wait for a step at each. */
-      const asSearch = <A, E>(search: Effect.Effect<A, E>) =>
-        Effect.acquireUseRelease(
-          Effect.suspend(() => {
-            searches++;
-            return noSearch.close;
-          }),
-          () => search,
-          () =>
-            Effect.suspend(() =>
-              --searches === 0 ? noSearch.open : Effect.void,
-            ),
-        );
-
       /** Null when the store closes before the last step. */
       const runSteps = Effect.fnUntraced(function* <A>(
         { sqlite }: Store,
@@ -228,9 +214,9 @@ export const layerPdfTexts = (initial: FileReadsConfig | null): PdfTextsLayer =>
       ): Effect.fn.Return<A | null, DbUnavailable> {
         while (true) {
           do {
-            yield* noSearch.await;
+            yield* noQuery.await;
             yield* Effect.yieldNow;
-          } while (!Latch.isOpen(noSearch));
+          } while (!Latch.isOpen(noQuery));
           if (!sqlite.isOpen) return null;
           const step = yield* Effect.try({
             try: () => steps.next(),
@@ -251,7 +237,9 @@ export const layerPdfTexts = (initial: FileReadsConfig | null): PdfTextsLayer =>
         if (citable?.client === client) return citable;
         const sourceID = yield* sourceIDOf(client);
         const library = yield* runSteps(held, readCitableLibrary(client));
-        return library && (citable = { client, sourceID, library });
+        if (library === null) return null;
+        citable = { client, sourceID, library };
+        return citable;
       }, Effect.scoped);
 
       const releaseCitable = Effect.sync(() => {
@@ -261,8 +249,9 @@ export const layerPdfTexts = (initial: FileReadsConfig | null): PdfTextsLayer =>
 
       const cite = Effect.gen(function* () {
         const held = yield* madeStore;
-        const source = held && (yield* citableLibrary(held));
-        if (held && source)
+        if (held === null) return;
+        const source = yield* citableLibrary(held);
+        if (source !== null)
           yield* runSteps(held, settleCitations(held.db, source, inflate));
       }).pipe(
         Effect.catch((error) =>
@@ -556,13 +545,25 @@ export const layerPdfTexts = (initial: FileReadsConfig | null): PdfTextsLayer =>
             return releaseCitable;
           }),
         ),
+        whileQuery: Effect.fn("PdfTexts.whileQuery")(
+          <A, E, R>(query: Effect.Effect<A, E, R>) =>
+            Effect.acquireUseRelease(
+              Effect.suspend(() => {
+                queries++;
+                return noQuery.close;
+              }),
+              () => query,
+              () =>
+                Effect.suspend(() =>
+                  --queries === 0 ? noQuery.open : Effect.void,
+                ),
+            ),
+        ),
         find: Effect.fn("PdfTexts.find")((request: SearchRequest) =>
-          asSearch(find(request)).pipe(
-            Effect.catch(indexFailed(request.kinds)),
-          ),
+          find(request).pipe(Effect.catch(indexFailed(request.kinds))),
         ),
         marks: Effect.fn("PdfTexts.marks")((request: MarksRequest) =>
-          asSearch(marks(request)).pipe(
+          marks(request).pipe(
             Effect.orElseSucceed(() => request.units.map(() => NO_PAGE_MARKS)),
           ),
         ),
