@@ -1253,7 +1253,7 @@ const makeLibrarySource = (
     const returning = yield* FiberHandle.make();
     const connectZotero = Effect.gen(function* () {
       if (Option.isNone(account)) return;
-      // On Android the page can cover Obsidian before the open settles.
+      // On Android, the page can cover Obsidian before `openAccountPage` ends.
       yield* FiberHandle.run(
         returning,
         SubscriptionRef.changes(userActive).pipe(
@@ -1264,7 +1264,7 @@ const makeLibrarySource = (
         ),
         { startImmediately: true },
       );
-      yield* account.value.openPage;
+      yield* account.value.openAccountPage;
     }).pipe(Effect.withSpan("LibrarySource.connectZotero"));
 
     const syncStatus = Effect.suspend(() => {

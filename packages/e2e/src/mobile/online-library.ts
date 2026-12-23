@@ -423,7 +423,6 @@ const closeSettings = () =>
     app.setting.close();
   }, undefined);
 
-/** Follows the empty Library View to the online library, signs in there, and comes back from the account page once `connect` ran. */
 export async function signInAndConnect(
   cloud: Cloud,
   connect: () => void,

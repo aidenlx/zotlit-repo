@@ -26,7 +26,7 @@ import type {
 import { makeZoteroStorage } from "@zotlit/plugin-services/core/attachment-file/zotero-storage.ts";
 import { layerFileSync } from "@zotlit/plugin-services/obsidian/attachment-file/file-sync.ts";
 import { WebDavAccount } from "@zotlit/plugin-services/obsidian/attachment-file/webdav-account.ts";
-import { accountStateOf } from "@zotlit/plugin-services/obsidian/library-source/status.ts";
+import { accountWithoutKeyOf } from "@zotlit/plugin-services/obsidian/library-source/status.ts";
 import { LibrarySource } from "@zotlit/plugin-services/obsidian/library-source/tag.ts";
 import { SourceReadFailed } from "@zotlit/plugin-services/worker/attachment-file/source.ts";
 import { formatIndexedKey } from "@zotlit/zotero-types/keys";
@@ -119,7 +119,7 @@ const libraryOf = Effect.fnUntraced(function* (
 const accountUnreachable = (library: LibrarySource["Service"]) =>
   Effect.map(
     library.view,
-    ({ status }) => accountStateOf(status)?.kind === "unavailable",
+    ({ status }) => accountWithoutKeyOf(status)?.kind === "unavailable",
   );
 
 export const zoteroStorageSource = (

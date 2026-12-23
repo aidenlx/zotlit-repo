@@ -329,7 +329,7 @@ it.effect(
       const source = yield* serviceOf(built);
       yield* source.connectZotero;
       const before = account.asked.length;
-      expect(account.asked.at(-1)).toBe("openPage");
+      expect(account.asked.at(-1)).toBe("openAccountPage");
 
       account.held.state = connectedAs(KEY);
       yield* built.setFocus(false);

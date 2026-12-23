@@ -47,7 +47,7 @@ const openSettings = (row: string): SearchAction => ({
   target: { kind: "setting", row },
 });
 
-const openPage = (kind: "pack-page" | "plugin-page"): SearchAction => ({
+const openAccountPage = (kind: "pack-page" | "plugin-page"): SearchAction => ({
   label: m.settings_resource_pack_open(),
   target: { kind },
 });
@@ -119,22 +119,25 @@ function componentGuidance(
     case "pack-absent":
       return {
         text: m.item_search_component_missing(),
-        action: openPage("pack-page"),
+        action: openAccountPage("pack-page"),
       };
     case "pack-outdated":
     case "pack-damaged":
-      return { text: packStatusSentence(cause), action: openPage("pack-page") };
+      return {
+        text: packStatusSentence(cause),
+        action: openAccountPage("pack-page"),
+      };
     case "plugin-outdated":
       return {
         text: packStatusSentence(cause),
-        action: openPage("plugin-page"),
+        action: openAccountPage("plugin-page"),
       };
     case "unsupported-platform":
       return {
         text: m.settings_search_tokenizer_unsupported({
           platform: cause.platform,
         }),
-        action: openPage("plugin-page"),
+        action: openAccountPage("plugin-page"),
       };
     case "failed":
       return component === "search-tokenizer"

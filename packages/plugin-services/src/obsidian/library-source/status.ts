@@ -28,7 +28,6 @@ export type OnlineLibraryStatus =
   | {
       readonly kind: "no-key";
       readonly hidden?: true;
-      /** The researcher chose no key here, so a sign-in gives one. */
       readonly signIn?: true;
     }
   /** The account is signed in, but the researcher removed the data of this device. */
@@ -54,20 +53,18 @@ export type OnlineLibraryStatus =
 
 type RunningStatus = Extract<OnlineLibraryStatus, { readonly kind: "running" }>;
 
-/** Why the signed-in account gives no key; `null` when that is not the reason. */
-export function accountStateOf(
+export function accountWithoutKeyOf(
   status: OnlineLibraryStatus,
 ): AccountWithoutKey | null {
   if (status.kind === "no-account-key") return status.state;
   return (status.kind === "running" && status.withoutKey) || null;
 }
 
-/** What the researcher does next, so that the account gives a key. */
 export function accountStepOf(
   status: OnlineLibraryStatus,
 ): "sign-in" | "connect" | null {
   if (status.kind === "no-key") return status.signIn ? "sign-in" : null;
-  const state = accountStateOf(status)?.kind;
+  const state = accountWithoutKeyOf(status)?.kind;
   if (state === "not-connected" || state === "refused") return "connect";
   const problem =
     status.kind === "running" && status.fromAccount && !status.sync.syncing
@@ -78,7 +75,6 @@ export function accountStepOf(
     : null;
 }
 
-/** Zotero refused the key that the researcher chose on this device. */
 export function deviceKeyRefused(status: OnlineLibraryStatus): boolean {
   return (
     status.kind === "running" &&

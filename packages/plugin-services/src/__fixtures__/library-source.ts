@@ -205,8 +205,8 @@ export const fakeAccountZotero = (start: AccountZoteroState) => {
       changes: Stream.fromPubSub(flips),
       current: ask("current"),
       refresh: ask("refresh"),
-      openPage: Effect.sync(() => {
-        asked.push("openPage");
+      openAccountPage: Effect.sync(() => {
+        asked.push("openAccountPage");
       }),
       renew: () => ask("renew"),
       reportRefused: () =>
