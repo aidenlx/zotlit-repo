@@ -35,6 +35,8 @@ describe("caretPlace", () => {
     ["ta|g:method", "none"],
     ['"working mem|', "none"],
     ['tag:"a b"|', "none"],
+    ['-"working t|', "none"],
+    ["(tag:a OR tag:b)|", "word [tag:b)]"],
   ])("reads the key at the caret of %s", (text, expected) => {
     expect(brief(text)).toBe(expected);
   });
@@ -53,6 +55,9 @@ describe("caretPlace", () => {
     ["-year:2019 year:20|", "year [20] in -year:2019"],
     ["year:2019 -year:20|", "-year [20] in year:2019"],
     ["memory year:..19|", "year [..19] in memory"],
+    ["memory year:..|", "year [..] in memory"],
+    ['memory tag:"|', "tag [] in memory"],
+    ["memory (tag:| OR tag:b) type:", "tag [] in memory"],
   ])("reads the value at the caret of %s", (text, expected) => {
     expect(brief(text)).toBe(expected);
   });
@@ -127,7 +132,8 @@ it.each([
   ["memory tag:", "memory     "],
   ["-tag: memory", "      memory"],
   ["memory tag:a OR tag:", "memory tag:a OR     "],
-  ["memory (tag:)", "memory       "],
+  ["memory (tag:", "memory      "],
+  ['memory tag:" year:..', 'memory tag:" year:..'],
   ["tag:a color:red", "tag:a color:red"],
 ])("searches %j without a key that has no value yet", (text, used) => {
   expect(searchInUse(text)).toBe(used);

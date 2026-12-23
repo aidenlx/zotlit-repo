@@ -1,7 +1,6 @@
-import { regex } from "@zotlit/config/regex";
 import { readSearch, searchValueParts } from "@zotlit/item-query";
 import { searchFold } from "@zotlit/shared/search-fold";
-import type { SearchKey, SearchMark } from "@zotlit/shared/search-string";
+import type { SearchKey } from "@zotlit/shared/search-string";
 import {
   parseSearch,
   SEARCH_KEYS,
@@ -41,8 +40,6 @@ export interface ValuePlace extends Span {
 export type CaretPlace = { readonly _tag: "None" } | KeyPlace | ValuePlace;
 
 const NONE: CaretPlace = { _tag: "None" };
-/** The parser reads a key with no value yet as a word, so this character at the caret gives the key a value. */
-const PROBE = "0";
 const QUOTE = /["“”＂]/u;
 const WORD_HEAD = /[^\s\x85(（]*$/u;
 const WORD_GOES_ON = /^[^\s\x85)）]/u;
@@ -55,25 +52,36 @@ const ALTERNATIVE_KEYS: ReadonlySet<SearchKey> = new Set([
   "color",
 ]);
 
-const probed = (text: string, caret: number) =>
-  text.slice(0, caret) + PROBE + text.slice(caret);
-
 const keyName = (text: string, { from, to }: Span) =>
   text.slice(from, to - 1).toLowerCase() as SearchKey;
 
-interface Part extends Span {
-  readonly kind: "condition" | "or" | "other";
-  readonly key: SearchKey | null;
+/** A key of the text with its value; an open key has no value that the search can read. */
+interface KeyPart extends Span {
+  readonly kind: "condition" | "open";
+  readonly key: SearchKey;
+  readonly value: Span;
   readonly excluded: boolean;
 }
 
-function partsOf(text: string, marks: readonly SearchMark[]): Part[] {
-  const conditions = marks.flatMap((mark): Part[] => {
-    if (mark.kind !== "key") return [];
-    const { from, to } = mark;
+type Part = KeyPart | (Span & { readonly kind: "or" | "other" });
+
+const hasKey = (part: Part | undefined): part is KeyPart =>
+  part?.kind === "condition" || part?.kind === "open";
+
+function partsOf(text: string): Part[] {
+  const marks = searchMarks(text, SEARCH_KEYS);
+  const conditions = marks.flatMap((mark): KeyPart[] => {
+    const { from, to, openKey } = mark;
+    if (openKey) {
+      const { key, value, excluded } = openKey;
+      return [
+        { from, to, kind: "open", key: keyName(text, key), value, excluded },
+      ];
+    }
     const value = marks.find(
       (other) => other.kind === "value" && other.from === to,
     );
+    if (mark.kind !== "key" || !value) return [];
     const holder = marks.find(
       (other) =>
         other.kind === "excluded" && other.from <= from && to <= other.to,
@@ -81,9 +89,10 @@ function partsOf(text: string, marks: readonly SearchMark[]): Part[] {
     return [
       {
         from: holder?.from ?? from,
-        to: value?.to ?? to,
+        to: value.to,
         kind: "condition",
         key: keyName(text, mark),
+        value,
         excluded: holder !== undefined,
       },
     ];
@@ -91,11 +100,9 @@ function partsOf(text: string, marks: readonly SearchMark[]): Part[] {
   const starts = new Set(conditions.map(({ from }) => from));
   const others = marks.flatMap(({ from, to, kind }): Part[] => {
     if (kind === "or" || kind === "skipped-or")
-      return [{ from, to, kind: "or", key: null, excluded: false }];
+      return [{ from, to, kind: "or" }];
     const word = kind === "word" || kind === "phrase" || kind === "excluded";
-    return word && !starts.has(from)
-      ? [{ from, to, kind: "other", key: null, excluded: false }]
-      : [];
+    return word && !starts.has(from) ? [{ from, to, kind: "other" }] : [];
   });
   return [...conditions, ...others].toSorted((a, b) => a.from - b.from);
 }
@@ -107,42 +114,33 @@ const blanked = (text: string, parts: readonly Span[]) =>
     text,
   );
 
-const OPEN_KEY = regex("^[(（]*[-－]?(?<key>[a-z]+)[:：][)）]*$", "iu");
+const isEmpty = ({ from, to }: Span) => from === to;
 
-const isOpenKey = (word: string) => {
-  const name = OPEN_KEY.exec(word)?.groups?.key;
-  return (
-    name !== undefined && SEARCH_KEYS.some((key) => key === searchFold(name))
-  );
-};
-
-/** The text without each key that has no value yet, which the parser reads as a word. Spaces take its place, so the other parts keep their offsets. */
+/** The text without each key that has nothing after it, which the parser reads as a word. Spaces take its place, so the other parts keep their offsets. */
 export function searchInUse(text: string): string {
-  const open = searchMarks(text, SEARCH_KEYS).filter(
-    ({ kind, from, to }) =>
-      (kind === "word" || kind === "excluded") &&
-      isOpenKey(text.slice(from, to)),
+  return blanked(
+    text,
+    searchMarks(text, SEARCH_KEYS).filter(
+      ({ openKey }) => openKey && isEmpty(openKey.value),
+    ),
   );
-  return blanked(text, open);
 }
 
-/** The search without the condition at the caret, its alternatives, and each OR beside them. */
+/** The search without the condition at the caret, its alternatives, each OR beside them, and each key with nothing after it. */
 function restOf(
   text: string,
-  marks: readonly SearchMark[],
-  caret: number,
+  parts: readonly Part[],
+  own: KeyPart,
 ): string | null {
-  const parts = partsOf(text, marks);
-  const own = parts.find(
-    ({ kind, from, to }) => kind === "condition" && from <= caret && caret < to,
-  );
-  if (!own) return null;
-  const joins = ({ key, excluded }: Part) =>
-    key === own.key &&
-    !excluded &&
+  const joins = (part: Part) =>
+    part.kind === "condition" &&
+    part.key === own.key &&
+    !part.excluded &&
     !own.excluded &&
-    ALTERNATIVE_KEYS.has(own.key!);
-  const gone = new Set<Part>();
+    ALTERNATIVE_KEYS.has(own.key);
+  const gone = new Set<Part>(
+    parts.filter((part) => part.kind === "open" && isEmpty(part.value)),
+  );
   for (const [start, part] of parts.entries()) {
     if (part !== own && !joins(part)) continue;
     gone.add(part);
@@ -152,11 +150,11 @@ function restOf(
         if (or?.kind !== "or") break;
         gone.add(or);
         const next = parts[at + step];
-        if (next?.key !== own.key) break;
+        if (!hasKey(next) || next.key !== own.key) break;
         gone.add(next);
       }
   }
-  const rest = searchInUse(blanked(text, [...gone]))
+  const rest = blanked(text, [...gone])
     .replaceAll(EMPTY_PARENTHESES, " ")
     .replaceAll(/\s+/gu, " ")
     .trim();
@@ -166,54 +164,51 @@ function restOf(
 function valueAt(
   text: string,
   caret: number,
-  marks: readonly SearchMark[],
+  parts: readonly Part[],
 ): ValuePlace | null {
-  const value = marks.find(
-    ({ kind, from, to }) => kind === "value" && from <= caret && caret < to,
+  const own = parts.find(
+    (part): part is KeyPart =>
+      hasKey(part) && part.value.from <= caret && caret <= part.value.to,
   );
-  const mark = marks.find(
-    ({ kind, to }) => kind === "key" && to === value?.from,
-  );
-  if (!value || !mark) return null;
-  const { from } = value;
-  const to = value.to - PROBE.length;
-  if (caret === from && QUOTE.test(text.charAt(caret))) return null;
-  const probe = probed(text, caret);
-  const key = keyName(probe, mark);
-  const start = from + (QUOTE.test(probe.charAt(from)) ? 1 : 0);
-  const closed = value.to - 1 > start && QUOTE.test(probe.charAt(value.to - 1));
-  const inner = probe.slice(start, value.to - (closed ? 1 : 0));
+  if (!own) return null;
+  const { key, excluded, value } = own;
+  const { from, to } = value;
+  const quoted = QUOTE.test(text.slice(from, to).charAt(0));
+  if (quoted && caret === from) return null;
+  const start = from + (quoted ? 1 : 0);
+  const closed = quoted && to > start && QUOTE.test(text.charAt(to - 1));
+  if (closed && caret === to) return null;
+  const inner = text.slice(start, closed ? to - 1 : to);
   const at = caret - start;
   const entries = searchValueParts(key, inner);
-  const own = entries.findIndex((entry) => entry.from <= at && at < entry.to);
-  const typed = inner.slice(entries[own]?.from ?? 0, at);
-  const textOf = (entry: Span) => inner.slice(entry.from, entry.to);
+  const entry = entries.find((each) => each.from <= at && at <= each.to) ?? {
+    from: at,
+    to: at,
+  };
+  const textOf = (each: Span) => inner.slice(each.from, each.to);
   return {
     _tag: "Value",
     key,
-    excluded: marks.some(
-      ({ kind, from: start, to: end }) =>
-        kind === "excluded" && start <= mark.from && mark.to <= end,
-    ),
+    excluded,
     from,
     to,
-    entry: typed + inner.slice(at + PROBE.length, entries[own]?.to),
-    typed,
-    before: entries.slice(0, Math.max(own, 0)).map(textOf),
-    after: entries.slice(own + 1).map(textOf),
-    rest: restOf(probe, marks, caret),
+    entry: textOf(entry),
+    typed: inner.slice(entry.from, at),
+    before: entries.filter((each) => each.to < entry.from).map(textOf),
+    after: entries.filter((each) => each.from > entry.to).map(textOf),
+    rest: restOf(text, parts, own),
   };
 }
 
+/** True in a phrase, one with no closing quote too. Each quote opens or closes one. */
+const inQuotes = (text: string, caret: number) =>
+  text.slice(0, caret).split(QUOTE).length % 2 === 0;
+
 export function caretPlace(text: string, caret: number): CaretPlace {
-  const marks = searchMarks(probed(text, caret), SEARCH_KEYS);
-  const value = valueAt(text, caret, marks);
+  const value = valueAt(text, caret, partsOf(text));
   if (value) return value;
-  const inWord = marks.some(
-    ({ kind, from, to }) =>
-      (kind === "word" || kind === "excluded") && from <= caret && caret < to,
-  );
-  if (!inWord || WORD_GOES_ON.test(text.slice(caret))) return NONE;
+  if (inQuotes(text, caret) || WORD_GOES_ON.test(text.slice(caret)))
+    return NONE;
   const [head = ""] = WORD_HEAD.exec(text.slice(0, caret)) ?? [];
   if (QUOTE.test(head)) return NONE;
   const excluded = MINUS.test(head);
