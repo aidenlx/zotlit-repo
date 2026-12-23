@@ -20,8 +20,7 @@ export interface TopPapers {
     readonly itemID: number;
     readonly libraryID: number;
   }[];
-  /** The count of all papers of the Libraries of the page. */
-  readonly papers: number;
+  readonly totalCount: number;
 }
 
 function newestFirst(a: TopPapersByDateRow, b: TopPapersByDateRow): number {
@@ -35,7 +34,7 @@ export const readTopPapersByDate = Effect.fnUntraced(function* (
 ): Effect.fn.Return<TopPapers, ItemQueryReaderError, ItemQueryDatabase> {
   const maxItemID = yield* readMaxItemID;
   let rows: TopPapersByDateRow[] = [];
-  let papers = 0;
+  let totalCount = 0;
   for (let after = 0; after < maxItemID; after += ITEM_ID_WINDOW_SIZE) {
     const window = yield* readRows(
       "top-papers-by-date",
@@ -46,10 +45,10 @@ export const readTopPapersByDate = Effect.fnUntraced(function* (
         limit,
       }),
     );
-    papers += window[0]?.papers ?? 0;
+    totalCount += window[0]?.papers ?? 0;
     rows = [...rows, ...window].sort(newestFirst).slice(0, limit);
   }
-  return { rows, papers };
+  return { rows, totalCount };
 });
 
 export const readTopPapersByActivity = (
@@ -71,5 +70,5 @@ export const readTopPapersByActivity = (
         limit,
       }),
     ),
-    (rows) => ({ rows, papers: rows[0]?.papers ?? 0 }),
+    (rows) => ({ rows, totalCount: rows[0]?.papers ?? 0 }),
   );

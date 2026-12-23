@@ -360,7 +360,7 @@ export function consumeDataset<I extends { scan: ScanRow }, A, E, R>(
               paper.libraryID === libraryID ? [paper.itemID] : [],
             ),
           );
-        totalCount = top.papers;
+        totalCount = top.totalCount;
         return "complete";
       });
 
@@ -590,8 +590,7 @@ function sizeWithin(size: number, limit: number): number {
   return Math.max(1, Math.min(Math.floor(size), limit));
 }
 
-/** The field of a sort by that one field, newest first, in a query that can read its papers in the order of the sort. */
-function newestFirstField<I extends { scan: ScanRow }>(
+function soleDescendingField<I extends { scan: ScanRow }>(
   run: QueryRun<I>,
   tuning: Tuning,
 ): string | undefined {
@@ -610,16 +609,15 @@ const takesNewestPapers = <I extends { scan: ScanRow }>(
   run: QueryRun<I>,
   tuning: Tuning,
 ): boolean =>
-  !run.needsExactCount && newestFirstField(run, tuning) === "dateModified";
+  !run.needsExactCount && soleDescendingField(run, tuning) === "dateModified";
 
-/** The statement that picks and counts the papers of a query with no filter. */
 function topPapersReader<I extends { scan: ScanRow }>(
   run: QueryRun<I>,
   recentRows: true | undefined,
   tuning: Tuning,
 ): ((page: TopPapersPage) => Read<TopPapers>) | undefined {
   if (run.filter !== undefined) return undefined;
-  const field = newestFirstField(run, tuning);
+  const field = soleDescendingField(run, tuning);
   if (field === "dateAdded" || field === "dateModified")
     return (page) => readTopPapersByDate(field, page);
   if (field !== "lastActivity" || !recentRows) return undefined;
