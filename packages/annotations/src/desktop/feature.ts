@@ -14,6 +14,7 @@ import {
 } from "@zotlit/plugin-shell/obsidian/feature.ts";
 import type { FeatureContext } from "@zotlit/plugin-shell/obsidian/feature.ts";
 import { advancedPageSlots } from "@zotlit/plugin-shell/obsidian/setting-pages/advanced.ts";
+import { zoteroPageSlots } from "@zotlit/plugin-shell/obsidian/setting-pages/zotero.ts";
 import { ZoteroReads } from "@zotlit/zotero-reads/client/service.ts";
 
 import {
@@ -31,6 +32,7 @@ import {
 import { layerAnnotationImageCli } from "./excerpt-image/register-cli.ts";
 import { layerExcerptRevalidation } from "./excerpt-image/revalidation.ts";
 import { layerPdfTextReading } from "./pdf-text/reading.ts";
+import { pdfReadingRow } from "./pdf-text/settings-row.ts";
 
 import { addAttachmentOpenActions } from "#obsidian/attachment-open/actions.ts";
 import { bindLiteratureNoteAttachments } from "#obsidian/attachment-open/handle.ts";
@@ -124,6 +126,7 @@ export const annotations = extendFeature(obsidianAnnotations, {
   settingTab: {
     slots: {
       [advancedPageSlots.recovery]: (ctx) => [excerptCacheClearItem(ctx)],
+      [zoteroPageSlots.search]: (ctx) => [pdfReadingRow(ctx)],
     },
   },
   handles: (ctx) => {
