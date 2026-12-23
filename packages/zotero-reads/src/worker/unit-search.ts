@@ -120,6 +120,7 @@ const marksInTurns = Effect.fnUntraced(function* <E>(
 export interface FindOptions {
   readonly items: SearchIndexState;
   readonly unitsUpdating: boolean;
+  readonly textStart?: number;
   readonly window?: number;
   readonly rowsPerTurn?: number;
   readonly cursor?: SearchCursor;
@@ -214,6 +215,7 @@ export const findUnits = <E>(
   {
     items,
     unitsUpdating,
+    textStart = TEXT_START,
     window = UNIT_WINDOW,
     rowsPerTurn = WINDOW_UNITS_PER_TURN,
     cursor,
@@ -336,7 +338,7 @@ export const findUnits = <E>(
             };
       const query = unitQuery(request.terms, tokens, {
         kinds: unitKinds,
-        start: TEXT_START,
+        start: textStart,
       });
       const match =
         meta._tag === "outdated" || query === null || libraryIDs.length === 0
@@ -476,6 +478,7 @@ export const newestPapers = <E>(
 export const markUnits = <E>(
   readWith: ReadWith<E>,
   request: MarksRequest,
+  { textStart = TEXT_START }: Pick<FindOptions, "textStart"> = {},
 ): Effect.Effect<readonly UnitMarks[]> => {
   const turn = turnOf(readWith);
   return Effect.gen(function* () {
@@ -494,7 +497,7 @@ export const markUnits = <E>(
       ({ kind }) => (kind === "item" ? "papers" : "units"),
     );
     const paperMarks = (yield* marksOf(papers, PAPER_START)).values();
-    const ownMarks = (yield* marksOf(units, TEXT_START)).values();
+    const ownMarks = (yield* marksOf(units, textStart)).values();
     return request.units.map(
       ({ kind }) =>
         (kind === "item" ? paperMarks : ownMarks).next().value ?? NO_MARKS,

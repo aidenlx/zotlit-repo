@@ -18,6 +18,7 @@ import { makeInProcessClient } from "./in-process.ts";
 import type { ItemSearch } from "./item-search.ts";
 import { layerFullTextItemSearch } from "./item-search.ts";
 import { layerAbsentFileSystem } from "./serve-web-api.ts";
+import { WEB_SEARCH } from "./serve-web.ts";
 
 import { findIn, findJobs, findRequest } from "#__fixtures__/find-jobs.ts";
 import { fileConfig } from "#__fixtures__/in-process.ts";
@@ -81,7 +82,7 @@ const ENGINES: readonly {
         mobileWebApiSource(seededApi(SEED, { userID: 42, username: "reader" })),
         layerAbsentFileSystem,
       ),
-      itemSearch: layerFullTextItemSearch({ slipTerms: 8 }),
+      itemSearch: layerFullTextItemSearch(WEB_SEARCH),
     }),
   },
   {

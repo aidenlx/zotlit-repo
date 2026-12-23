@@ -13,6 +13,7 @@ import { afterAll } from "vitest";
 import type { ZoteroDatabase } from "@zotlit/db";
 import { createFixtureSchema } from "@zotlit/db-testing";
 import { openScenarioDatabase } from "@zotlit/db-testing/scenario";
+import { MOBILE_TEXT_START } from "@zotlit/db/search/limits";
 import type {
   FoundUnits,
   HitCondition,
@@ -30,7 +31,12 @@ import {
   layerFullTextItemSearch,
 } from "./item-search.ts";
 import type { FindOptions } from "./unit-search.ts";
-import { findUnits, namedPapers, newestPapers } from "./unit-search.ts";
+import {
+  findUnits,
+  markUnits,
+  namedPapers,
+  newestPapers,
+} from "./unit-search.ts";
 
 import {
   FIXTURE_LIBRARY,
@@ -103,6 +109,7 @@ const find = (db: ZoteroDatabase, search: string, options: Find = {}) =>
   findUnits((f) => read(db, f), request(search, options), {
     items: options.items ?? READY,
     unitsUpdating: false,
+    ...(options.textStart !== undefined && { textStart: options.textStart }),
     ...(options.window !== undefined && { window: options.window }),
     ...(options.cursor !== undefined && { cursor: options.cursor }),
   });
@@ -468,6 +475,38 @@ describe.skipIf(FIXTURE_LIBRARY === null)(
             "annotation MEXACT22",
             "annotation MLNGER22",
           ]);
+        }),
+    );
+
+    it.effect(
+      "matches a start in a text from the least length of the host, and a start in a paper from one letter",
+      () =>
+        Effect.gen(function* () {
+          using index = indexedFile(SEED);
+          const found = (search: string, options: Find = {}) =>
+            Effect.map(find(index.db, search, options), ({ hits }) =>
+              hits.map(({ key }) => key),
+            );
+          const mobile = { textStart: MOBILE_TEXT_START };
+          const { hits } = yield* find(index.db, "monri");
+          const [marks] = yield* markUnits(
+            (f) => read(index.db, f),
+            { ...request("mon"), units: hits },
+            mobile,
+          );
+          expect({
+            desktop: yield* found("mon"),
+            mobile: yield* found("mon", mobile),
+            mobileLonger: yield* found("monr", mobile),
+            mobileMarks: marks!.fields.flatMap(({ ranges }) => ranges),
+            mobilePaper: yield* found("q", mobile),
+          }).toEqual({
+            desktop: ["MEXACT22", "MLNGER22"],
+            mobile: [],
+            mobileLonger: ["MEXACT22", "MLNGER22"],
+            mobileMarks: [],
+            mobilePaper: ["TWINKEY1", "TWINKEY2", "ZQUILL22"],
+          });
         }),
     );
 
