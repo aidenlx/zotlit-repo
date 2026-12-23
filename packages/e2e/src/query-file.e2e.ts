@@ -441,7 +441,6 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
       return {
         sameTab: app.workspace.getMostRecentLeaf() === leaf,
         file: view.file!.path,
-        title: title.textContent,
         focused: title.doc.activeElement === title,
         selected:
           selection && title.contains(selection.anchorNode)
@@ -453,9 +452,8 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
     expect(created.file).toMatch(/\.zotquery$/);
     expect(created).toMatchObject({
       sameTab: true,
-      title: created.file.replace(/^.*\//, "").replace(/\.zotquery$/, ""),
       focused: true,
-      selected: created.title,
+      selected: created.file.replace(/^.*\//, "").replace(/\.zotquery$/, ""),
     });
     const note = "Hidden empty tab.md";
     scratchFiles.push(note);

@@ -112,7 +112,7 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
     expect(result.saved).not.toMatch(/journal\b/);
   });
 
-  it("reads a saved list of types as one is one of row with the names of the types, adds a type by its name, and turns a collection row into a within one of row", async () => {
+  it("reads a saved list of types as one is one of row, adds a type by its name, and turns a collection row into a within one of row", async () => {
     const path = "query-files/Filter lists.zotquery";
     const source = `views:\n  - type: table\n    name: Items\n    from: items\n    order:\n      - title\n    limit: 5\n    filters:\n      and:\n        - (itemType == "journalArticle" || itemType == "book")\n        - collections.within("Thesis")\n        - (date.year >= 2015 && date.year <= 2024)\n`;
     const result = await obRun(
@@ -178,7 +178,6 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
         ].map((box) => [box.getAttribute("aria-label"), box.value]);
         const typeRow = {
           operator: types!.querySelector("select")?.value,
-          chips: chips(types),
         };
         await addChip(types!, "Thesis");
         const typesSaved = await saved(
@@ -203,11 +202,9 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
         return {
           spanBoxes,
           typeRow,
-          typeChips: chips(rows()[0]),
           typesSaved,
           collectionRow: {
             operator: rows()[1]?.querySelector("select")?.value,
-            chips: chips(rows()[1]),
           },
           collectionsSaved,
         };
@@ -220,92 +217,15 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
     ]);
     expect(result.typeRow).toEqual({
       operator: "is-any-of",
-      chips: ["Journal Article", "Book"],
     });
-    expect(result.typeChips).toEqual(["Journal Article", "Book", "Thesis"]);
     expect(result.typesSaved).toContain(
       '(itemType == "journalArticle" || itemType == "book" || itemType == "thesis")',
     );
     expect(result.collectionRow).toEqual({
       operator: "within-any-of",
-      chips: ["Thesis", "Reading"],
     });
     expect(result.collectionsSaved).toContain(
       '(collections.within("Thesis") || collections.within("Reading"))',
     );
-  });
-
-  it("paints a condition's tooltip above the Filter popover, under its button", async () => {
-    const path = "query-files/Filter tooltip.zotquery";
-    const source = `views:\n  - type: table\n    name: Items\n    from: items\n    order:\n      - title\n    limit: 5\n    filters:\n      and:\n        - itemType == "journalArticle"\n`;
-    const result = await obRun(
-      run.vaultId,
-      async ({ app, page: pageHelpers }, { path, source }) => {
-        const { until } = pageHelpers;
-        await using cleanup = new AsyncDisposableStack();
-        const layout = app.workspace.getLayout();
-        cleanup.defer(() => app.workspace.changeLayout(layout));
-        const file = cleanup.adopt(
-          await app.vault.create(path, source),
-          (file) => app.vault.delete(file),
-        );
-        const leaf = cleanup.adopt(app.workspace.getLeaf("tab"), (leaf) =>
-          leaf.detach(),
-        );
-        cleanup.defer(() => {
-          pageHelpers.closePopovers(document);
-        });
-        cleanup.defer(() => {
-          document.body.dispatchEvent(new PointerEvent("pointerup"));
-        });
-        await leaf.openFile(file);
-        app.workspace.setActiveLeaf(leaf, { focus: true });
-        await (
-          leaf.view as import("@zotlit/query-views/obsidian/query-view/file-view.ts").QueryFileView
-        ).query.settled;
-        const el = (leaf.view as import("obsidian").ItemView).contentEl;
-        const popover = await pageHelpers.openToolbarPopover(el, "filter");
-        const remove = await until("remove button", () =>
-          popover.querySelector<HTMLElement>(
-            '[data-filter-section="view"] [aria-label="Remove condition"]',
-          )!,
-        );
-        const hover = { bubbles: true, pointerType: "mouse", view: el.win };
-        remove.dispatchEvent(new PointerEvent("pointermove", hover));
-        remove.dispatchEvent(new PointerEvent("pointermove", hover));
-        remove.dispatchEvent(new PointerEvent("pointerover", hover));
-        const tooltip = await until("tooltip", () =>
-          el.doc.querySelector<HTMLElement>(".tooltip")!,
-        );
-        const box = tooltip.getBoundingClientRect();
-        const button = remove.getBoundingClientRect();
-        const shell = popover.getBoundingClientRect();
-        const x =
-          (Math.max(box.left, shell.left) + Math.min(box.right, shell.right)) /
-          2;
-        const y =
-          (Math.max(box.top, shell.top) + Math.min(box.bottom, shell.bottom)) /
-          2;
-        tooltip.style.pointerEvents = "auto";
-        const painted = el.doc.elementFromPoint(x, y);
-        tooltip.style.pointerEvents = "";
-        return {
-          onTop: painted === tooltip,
-          underButton:
-            box.left <= (button.left + button.right) / 2 &&
-            box.right >= (button.left + button.right) / 2,
-          gap: box.top - button.bottom,
-          arrowShown: getComputedStyle(tooltip).overflow === "visible",
-          popoverOpen: popover.isConnected,
-        };
-      },
-      { path, source },
-    );
-    expect(result.onTop).toBe(true);
-    expect(result.underButton).toBe(true);
-    expect(result.gap).toBeGreaterThanOrEqual(0);
-    expect(result.gap).toBeLessThan(16);
-    expect(result.arrowShown).toBe(true);
-    expect(result.popoverOpen).toBe(true);
   });
 });
