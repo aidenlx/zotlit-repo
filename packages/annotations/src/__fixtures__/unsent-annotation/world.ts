@@ -8,7 +8,6 @@ import type {
 } from "#core/unsent-annotation/model.ts";
 
 import type { Answer, Zotero } from "./zotero.ts";
-
 import { deleteItem, liveItem, saveItem } from "./zotero.ts";
 
 import {
@@ -129,7 +128,8 @@ function shownIn(world: World): UnitFields | null {
 
 const isDownloaded = ({ replica }: World) => replica.version > 0;
 
-const isComputers = (value: UnitValue) => value?.startsWith("computer") === true;
+const isComputers = (value: UnitValue) =>
+  value?.startsWith("computer") === true;
 
 const theirsOf = (record: UnsentAnnotation | null, unit: Unit) =>
   record?.wish.kind === "save" ? record.wish.changes[unit]?.theirs : undefined;
@@ -163,7 +163,9 @@ function write(
 function type(world: World, from: UnitValue): World | null {
   const openEditorText = `device ${world.deviceTexts + 1}`;
   const next = write(world, { unit: "comment", from, to: openEditorText });
-  return next && { ...next, openEditorText, deviceTexts: world.deviceTexts + 1 };
+  return (
+    next && { ...next, openEditorText, deviceTexts: world.deviceTexts + 1 }
+  );
 }
 
 function filterWants(
@@ -198,7 +200,8 @@ const decide =
       };
     }
     const next = put(world, answered(record, choice));
-    if (choice === "zotero") return { ...next, fieldsAtDelete: null, wants: {} };
+    if (choice === "zotero")
+      return { ...next, fieldsAtDelete: null, wants: {} };
     return wish.kind === "deleted-there"
       ? { ...next, wants: { ...wantsShown(shownIn(world)!), ...wants } }
       : next;
@@ -301,9 +304,12 @@ export const EVENTS = {
   },
   typeInOpenEditor: (world) => {
     const { openEditorText, unseenChanges } = world;
-    const isBehind = valueOf(shownIn(world) ?? {}, "comment") !== openEditorText;
+    const isBehind =
+      valueOf(shownIn(world) ?? {}, "comment") !== openEditorText;
     return type(
-      isBehind ? { ...world, unseenChanges: [...unseenChanges, "comment"] } : world,
+      isBehind
+        ? { ...world, unseenChanges: [...unseenChanges, "comment"] }
+        : world,
       openEditorText,
     );
   },
@@ -311,7 +317,8 @@ export const EVENTS = {
     const shown = shownIn(world);
     const openEditorText = valueOf(FIRST_FIELDS, "comment");
     const from = valueOf(shown ?? {}, "comment");
-    const next = shown && write(world, { unit: "comment", from, to: openEditorText });
+    const next =
+      shown && write(world, { unit: "comment", from, to: openEditorText });
     return next && { ...next, openEditorText };
   },
   changeTag: (world) => {
@@ -477,9 +484,10 @@ function checkThatWorkArrives(start: World): void {
       world = after(world, event) ?? world;
   if (world.record) throw new Error("a record stays");
   const fields = liveItem(world.zotero)?.fields ?? null;
-  const isDone = world.fieldsAtDelete ? fields === null : hasWants(world, fields);
-  if (!isDone)
-    throw new Error("Zotero does not get what the user wants");
+  const isDone = world.fieldsAtDelete
+    ? fields === null
+    : hasWants(world, fields);
+  if (!isDone) throw new Error("Zotero does not get what the user wants");
 }
 
 export function shortestLoss(

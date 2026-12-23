@@ -1,7 +1,4 @@
-import type {
-  ServerCopy,
-  UnitFields,
-} from "#core/unsent-annotation/model.ts";
+import type { ServerCopy, UnitFields } from "#core/unsent-annotation/model.ts";
 
 export interface Zotero {
   readonly version: number;
@@ -40,7 +37,10 @@ export function saveItem(
     trashed: !request.fromTrash && before?.trashed === true,
   };
   const removedBy = item.trashed ? zotero.removedBy : null;
-  return [{ ...zotero, version, item, removedBy }, { kind: "saved", item }];
+  return [
+    { ...zotero, version, item, removedBy },
+    { kind: "saved", item },
+  ];
 }
 
 export function deleteItem(
