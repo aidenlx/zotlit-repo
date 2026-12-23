@@ -189,7 +189,11 @@ export function askedGroups(
       (_, index) =>
         !(
           wordAt(index) === "and" ||
-          (wordAt(index) === "et" && wordAt(index + 1) === "al") ||
+          (wordAt(index) === "et" &&
+            (wordAt(index + 1) === "al" ||
+              index === groups.length - 1 ||
+              (wordAt(index + 1) === "a" && index === groups.length - 2))) ||
+          (wordAt(index) === "a" && wordAt(index - 1) === "et" && index === groups.length - 1) ||
           (wordAt(index) === "al" &&
             (wordAt(index - 1) === "et" ||
               /&\s*$/u.test(groups[index - 1]?.[0].text ?? "") ||

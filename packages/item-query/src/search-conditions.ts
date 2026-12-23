@@ -489,7 +489,7 @@ const wordsOf = (groups: readonly SearchGroup[]): SearchGroup[] =>
 
 const WORD_EDGES = /^[^&\p{L}\p{N}]+|[^&\p{L}\p{N}]+$/gu;
 
-/** The groups without the words that join the names of a citation: "and", "et al." and "& al.". A word in quotes, with - or in an OR group stays. */
+/** The groups without the words that join the names of a citation: "and", "et al." and "& al.", and an "et" or "et a" at the end, where "et al." is not typed to its end. A word in quotes, with - or in an OR group stays. */
 function withoutCitationJoins(groups: readonly SearchGroup[]): SearchGroup[] {
   const plain = groups.map(([{ text, quoted, excluded }, ...others]) =>
     others.length > 0 || quoted || excluded
@@ -499,7 +499,14 @@ function withoutCitationJoins(groups: readonly SearchGroup[]): SearchGroup[] {
   return groups.filter((_, index) => {
     const word = plain[index];
     const before = plain[index - 1];
-    if (word === "et") return plain[index + 1] !== "al";
+    const [next, ...others] = plain.slice(index + 1);
+    if (word === "et")
+      return !(
+        next === undefined ||
+        next === "al" ||
+        (next === "a" && others.length === 0)
+      );
+    if (word === "a") return next !== undefined || before !== "et";
     if (word === "al") return before !== "et" && before !== "&";
     return word !== "and" && word !== "&al";
   });

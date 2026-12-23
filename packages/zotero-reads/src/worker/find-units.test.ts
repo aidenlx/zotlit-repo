@@ -331,6 +331,15 @@ describe.skipIf(FIXTURE_LIBRARY === null)(
         }),
     );
 
+    it.effect("finds no paper by a key in quotes", () =>
+      Effect.gen(function* () {
+        using index = indexedFile(SEED);
+        const bare = yield* keys(index.db, "TWINKEY1");
+        const quoted = yield* keys(index.db, '"TWINKEY1"');
+        expect({ bare, quoted }).toEqual({ bare: ["TWINKEY1"], quoted: [] });
+      }),
+    );
+
     it.effect(
       "gives a paper with the whole word first, also when it is older than the window",
       () =>

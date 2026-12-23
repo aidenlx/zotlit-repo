@@ -138,6 +138,13 @@ describe("the FTS5 expression of a unit search", () => {
     });
   });
 
+  it("is not broad for an OR group of short words", () => {
+    expect(
+      unitQuery([[term("xu"), term("li")]], [[["xu", 0, 2]], [["li", 0, 2]]])
+        ?.broad,
+    ).toBe(false);
+  });
+
   it("removes each NUL before the term is tokenized", () => {
     expect(unitTermText(term("ka\0ri"))).toBe("kari");
   });
