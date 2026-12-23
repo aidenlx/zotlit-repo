@@ -53,10 +53,9 @@ export function edited(
     case "absent":
       return null;
     case "delete":
-      if (wish.theirs) return edited(answered(record, "zotero"), edit, row);
-      if (wish.delivery.kind === "refused")
-        return edited(kept(record, wish), edit, row);
-      return null;
+      return wish.theirs || wish.delivery.kind === "refused"
+        ? edited(kept(record, wish), edit, row)
+        : null;
     case "deleted-there":
       return {
         ...record,
@@ -174,12 +173,7 @@ export function answered(
 ): UnsentAnnotation {
   const { wish } = record;
   if (wish.kind === "delete" && wish.theirs)
-    return choice === "mine"
-      ? erased(record, null)
-      : {
-          ...record,
-          wish: { kind: "save", changes: {}, delivery: wish.delivery },
-        };
+    return choice === "mine" ? erased(record, null) : kept(record, wish);
   if (wish.kind !== "deleted-there") return record;
   if (choice === "zotero") return { ...record, wish: { kind: "absent" } };
   return {

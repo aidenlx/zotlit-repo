@@ -147,16 +147,11 @@ function write(
   if (!record || edit.from === edit.to || !isDownloaded(world)) return null;
   const next = edited(record, edit, rowOf(world));
   if (!next) return null;
-  const takesZoteros =
-    record.wish.kind === "delete" && record.wish.theirs !== null;
   const isNew = edit.to !== valueOf(FIRST_FIELDS, edit.unit);
   return {
     ...put(world, next),
     fieldsAtDelete: null,
-    wants: {
-      ...(!takesZoteros && world.wants),
-      [edit.unit]: { value: edit.to, isNew },
-    },
+    wants: { ...world.wants, [edit.unit]: { value: edit.to, isNew } },
   };
 }
 
@@ -201,7 +196,11 @@ const decide =
     }
     const next = put(world, answered(record, choice));
     if (choice === "zotero")
-      return { ...next, fieldsAtDelete: null, wants: {} };
+      return {
+        ...next,
+        fieldsAtDelete: null,
+        wants: wish.kind === "delete" ? wants : {},
+      };
     return wish.kind === "deleted-there"
       ? { ...next, wants: { ...wantsShown(shownIn(world)!), ...wants } }
       : next;
@@ -303,9 +302,14 @@ export const EVENTS = {
     return shown && type(world, valueOf(shown, "comment"));
   },
   typeInOpenEditor: (world) => {
-    const { openEditorText, unseenChanges } = world;
+    const { openEditorText, record, unseenChanges } = world;
+    // The question about a delete shows the values of Zotero. The text of the
+    // user is then only in the record.
+    const isOwn =
+      record?.wish.kind === "delete" &&
+      record.wish.changes.comment?.to === openEditorText;
     const isBehind =
-      valueOf(shownIn(world) ?? {}, "comment") !== openEditorText;
+      !isOwn && valueOf(shownIn(world) ?? {}, "comment") !== openEditorText;
     return type(
       isBehind
         ? { ...world, unseenChanges: [...unseenChanges, "comment"] }

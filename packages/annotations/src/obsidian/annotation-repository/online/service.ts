@@ -205,14 +205,17 @@ const makeRepository = Effect.fnUntraced(function* (access: OnlineEditAccess) {
     }),
     held: shownRecord,
     settled: shownRecord,
-    recolor: gestures.recolor,
+    recolor: (annotationKey, color) =>
+      written(gestures.recolor(annotationKey, color)),
     writeText: (annotationKey, field, value) =>
-      Effect.map(
-        gestures.edit(annotationKey, textEdit(field, value)),
-        ({ outcome }) => outcome,
+      written(
+        Effect.map(
+          gestures.edit(annotationKey, textEdit(field, value)),
+          ({ outcome }) => outcome,
+        ),
       ),
     moveTo: (annotationKey, edit) =>
-      gestures.patchGeometry(annotationKey, edit, "pointer"),
+      written(gestures.patchGeometry(annotationKey, edit, "pointer")),
     changeTags: (annotationKey, change) =>
       Effect.map(
         gestures.edit(annotationKey, tagEdits(change)),
@@ -220,7 +223,8 @@ const makeRepository = Effect.fnUntraced(function* (access: OnlineEditAccess) {
       ),
     erase: gestures.erase,
     restore: gestures.restore,
-    discard: () => Effect.void,
+    discard: (annotationKey) =>
+      Effect.asVoid(gestures.answer(annotationKey, "zotero")),
   };
 
   yield* forkEach(changed(reads), () => lists.replicaChanged);
@@ -383,5 +387,11 @@ const makeRepository = Effect.fnUntraced(function* (access: OnlineEditAccess) {
     writeConflicts: byTag("write-conflict"),
   });
 });
+
+/** To a history step a conflict is a write that did not happen. Here it is on the disk, with its question. */
+const written = (write: Effect.Effect<MutationState>) =>
+  Effect.map(write, (outcome) =>
+    outcome.kind === "conflict" ? IDLE : outcome,
+  );
 
 const WRITABLE: EditingCapability = { kind: "writable" };

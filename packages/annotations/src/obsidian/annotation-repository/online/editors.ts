@@ -20,6 +20,7 @@ import { markOf, markUnit, acceptedText, tagUnit } from "./units.ts";
 
 import { valueOf } from "#core/unsent-annotation/model.ts";
 import {
+  annotationTags,
   IDLE,
   MANUAL_TAG_TYPE,
   mergeTags,
@@ -43,7 +44,9 @@ interface Session<V> {
 }
 
 type TextSession = Session<string>;
-type TagSession = Session<readonly string[]>;
+interface TagSession extends Session<readonly string[]> {
+  readonly baselineTags: readonly AnnotationTag[];
+}
 
 export interface EditorHost {
   /** The record that an editor can open on, or `null` when it must stay closed. */
@@ -121,10 +124,20 @@ export const tagEdits =
     ];
   };
 
-const reversed = <T extends string | AnnotationTag>({
-  added,
-  removed,
-}: TagChange<T>): TagChange<T> => ({ added: removed, removed: added });
+/** A tag that the annotation had before keeps its type when it comes back. */
+function typedTagChange(
+  { baselineTags }: TagSession,
+  before: readonly string[],
+  after: readonly string[],
+): TagChange<string | AnnotationTag> {
+  const { added, removed } = tagChange(before, after);
+  return {
+    added: added.map(
+      (name) => baselineTags.find((tag) => tag.name === name) ?? name,
+    ),
+    removed,
+  };
+}
 
 export type Sessions = ReturnType<typeof makeSessions>;
 
@@ -179,7 +192,9 @@ export const makeEditors = Effect.fnUntraced(function* (
     const names = session.value;
     const cleaned = names.map((name) => acceptedText("tag", name));
     const wanted = cleaned.map(({ text }) => text).filter((name) => name);
-    const change = tagChange(session.stored, [...new Set(wanted)]);
+    const change = typedTagChange(session, session.stored, [
+      ...new Set(wanted),
+    ]);
     if (noTagChange(change)) return;
     const outcome = yield* host.edit(session.annotationKey, tagEdits(change));
     session.failure = outcome.kind === "failed" ? outcome.failure : null;
@@ -368,6 +383,7 @@ export const makeEditors = Effect.fnUntraced(function* (
         annotationKey,
         attachmentKey,
         baseline: record.tags,
+        baselineTags: annotationTags(record),
         value: record.tags,
         stored: record.tags,
         failure: null,
@@ -398,9 +414,9 @@ export const makeEditors = Effect.fnUntraced(function* (
       return { kind: "failed", failure: session.failure };
     }
     const after = yield* host.shown(annotationKey);
-    const change = tagChange(session.baseline, session.stored);
-    if (after && !noTagChange(change)) {
-      const tagDetails = mergeTags(after.tagDetails ?? [], reversed(change));
+    const undone = typedTagChange(session, session.stored, session.baseline);
+    if (after && !noTagChange(undone)) {
+      const tagDetails = mergeTags(after.tagDetails ?? [], undone);
       yield* host.recordEdit(
         { ...after, tagDetails, tags: tagDetails.map(({ name }) => name) },
         after,
@@ -418,7 +434,11 @@ export const makeEditors = Effect.fnUntraced(function* (
     yield* inBackground(
       annotationKey,
       Effect.suspend(() => {
-        const change = tagChange(session.stored, session.baseline);
+        const change = typedTagChange(
+          session,
+          session.stored,
+          session.baseline,
+        );
         return noTagChange(change)
           ? Effect.succeed(IDLE)
           : host.edit(annotationKey, tagEdits(change));

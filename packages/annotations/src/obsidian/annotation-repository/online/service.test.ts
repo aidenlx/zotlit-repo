@@ -216,6 +216,66 @@ describe("the same field changed on the computer", () => {
     }),
   );
 
+  it.effect("keeps each unsent change when the user keeps the annotation", () =>
+    Effect.gen(function* () {
+      const { service, shown } = yield* clash;
+      yield* service.patchColor(NOTE, "#ff6666");
+      yield* service.deleteAnnotation(NOTE);
+      const changed = yield* nextChangeOf(service);
+      yield* service.discardConflict(NOTE);
+      yield* changed;
+
+      (yield* expected(shown(NOTE))).toMatchObject({
+        comment: "mine",
+        color: "#ff6666",
+      });
+      (yield* expected(service.mutationFor(NOTE))).toMatchObject({
+        kind: "conflict",
+        conflict: { write: "comment", attempted: "mine", fresh: "computer" },
+      });
+    }),
+  );
+
+  it.effect(
+    "keeps the unsent text when the user edits instead of deletes",
+    () =>
+      Effect.gen(function* () {
+        const { service, shown } = yield* clash;
+        yield* service.deleteAnnotation(NOTE);
+        yield* service.patchColor(NOTE, "#ff6666");
+
+        (yield* expected(shown(NOTE))).toMatchObject({
+          comment: "mine",
+          color: "#ff6666",
+        });
+      }),
+  );
+
+  it.effect("can undo and redo the text while the question is open", () =>
+    Effect.gen(function* () {
+      const online = yield* open();
+      const { service, shown } = online;
+      yield* service.patchComment(NOTE, "first");
+      yield* service.patchColor(NOTE, "#ff6666");
+      yield* service.patchComment(NOTE, "second");
+      yield* answerWith(online, NOTE, (record) =>
+        found(sent(record), {
+          version: 6,
+          fields: { ...shownFields(record, null)!, comment: "computer" },
+          trashed: false,
+        }),
+      );
+
+      (yield* expected(service.undo(PDF))).toEqual({
+        kind: "stepped",
+        annotationKey: NOTE,
+      });
+      (yield* expected(shown(NOTE))).toMatchObject({ comment: "first" });
+      yield* service.redo(PDF);
+      (yield* expected(shown(NOTE))).toMatchObject({ comment: "second" });
+    }),
+  );
+
   it.effect(
     "gives the unsent text back when the user undoes a delete that Zotero answered",
     () =>
@@ -279,6 +339,35 @@ describe("an annotation that was deleted on the computer", () => {
     }),
   );
 });
+
+it.effect("an automatic tag stays automatic when it comes back", () =>
+  Effect.gen(function* () {
+    const { service, shown, sync } = yield* open();
+    yield* sync(
+      6,
+      `insert into tags (tagID, name) values (900, 'auto');
+       insert into itemTags (itemID, tagID, type) values (52, 900, 1);`,
+    );
+    const automatic = { tagDetails: [{ name: "auto", type: 1 }] };
+    (yield* expected(shown(NOTE))).toMatchObject(automatic);
+    yield* service.editTags(NOTE);
+    yield* service.editTags(NOTE, []);
+    yield* service.submitTags(NOTE);
+    (yield* expected(shown(NOTE))).toMatchObject({ tags: [] });
+
+    yield* service.undo(PDF);
+    (yield* expected(shown(NOTE))).toMatchObject(automatic);
+
+    yield* service.editTags(NOTE);
+    const removed = yield* nextChangeOf(service);
+    yield* service.editTags(NOTE, []);
+    yield* removed;
+    const back = yield* nextChangeOf(service);
+    yield* service.discardTagDraft(NOTE);
+    yield* back;
+    (yield* expected(shown(NOTE))).toMatchObject(automatic);
+  }),
+);
 
 describe("a text that Zotero cannot store", () => {
   it.effect("is cut before it is stored, and the user is told", () =>
