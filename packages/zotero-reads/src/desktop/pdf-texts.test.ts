@@ -383,6 +383,34 @@ describe.skipIf(LIBRARY === null)("the text of the PDFs", () => {
     expect(rows.map(({ itemID }) => itemID)).toEqual([12]);
   });
 
+  it("makes the page index of an earlier build again from the records", () => {
+    using store = memoryStore();
+    const { db } = store;
+    const sourceID = "/zotero.sqlite";
+    keepPdfText(
+      db,
+      { ...pdf(11, "PDF00001", "rivers"), sourceID },
+      { ...RIVERS, parts: plainParts(RIVERS.parts) },
+    );
+    for (const _ of settleTexts(db, asPlain));
+    db.run("drop table pageIndex");
+    db.run(
+      "create virtual table pageIndex using fts5(text, tokenize = 'zotlit', content = '', contentless_delete = 1, prefix = '5')",
+    );
+
+    openPdfTextStore(db, 1);
+    for (const _ of settleTexts(db, asPlain));
+
+    const { rows } = matchingPages(db, sourceID, {
+      match: "delta",
+      limit: 10,
+      attachmentIDs: null,
+    });
+    expect(rows.map(({ itemID, pageIndex }) => [itemID, pageIndex])).toEqual([
+      [11, 2],
+    ]);
+  });
+
   it("finds the best pages of the library that is open when another has more and better ones", () => {
     using store = memoryStore();
     const { db } = store;

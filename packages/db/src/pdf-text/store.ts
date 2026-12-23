@@ -41,6 +41,7 @@ import { writePdfTextMeta } from "./sql/writePdfTextMeta.sql";
 import { writeText } from "./sql/writeText.sql";
 
 import { decodeRecord, RECORD_VERSION } from "#pdf-record/index.ts";
+import { hasShapeOf } from "#search/table-shape.ts";
 
 export interface PdfAttachment {
   readonly itemID: number;
@@ -90,7 +91,9 @@ export function openPdfTextStore(
       for (const statement of PDF_TEXT_DDL) tx.run(statement);
     tx.run(PDF_SOURCE_DDL);
     const held = tx.get(pdfTextMeta({ key: "tokenizer" }))?.value ?? 0;
-    if (held >= tokenizer) return;
+    // Another window can have a newer tokenizer.
+    if (held > tokenizer) return;
+    if (held === tokenizer && hasShapeOf(tx, PAGE_INDEX_DDL)) return;
     for (const table of ["pageIndex", "pageUnit"])
       tx.run(sql`drop table if exists ${sql.identifier(table)}`);
     for (const statement of PAGE_INDEX_DDL) tx.run(statement);
