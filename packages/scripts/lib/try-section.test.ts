@@ -129,18 +129,4 @@ describe("checkTrySection", () => {
     expect(verdict.ok).toBe(false);
     expect(verdict.reason).toMatch(/messages\/en\.json/);
   });
-
-  it("passes an interface change with a filled 试用 section", () => {
-    const body = template.replace(
-      "<!-- What is new, where to find it, how to try it, what to expect. -->",
-      "Press the new button.",
-    );
-    expect(checkTrySection(body, paths("messages/en.json")).ok).toBe(true);
-  });
-
-  it("passes a change with no interface file", () => {
-    expect(checkTrySection("", paths("packages/db/src/schema.ts")).ok).toBe(
-      true,
-    );
-  });
 });

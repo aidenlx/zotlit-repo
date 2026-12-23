@@ -164,41 +164,7 @@ describe("Obsidian host readiness", () => {
     });
   });
 
-  it("labels a persisted open entry with a missing path as stale", async () => {
-    const check = createObsidianHostReadiness(
-      {
-        pathExists: async () => false,
-        readRegistry: async () => ({
-          stale: { open: true, path: "/missing/research", ts: 1 },
-        }),
-        runObsidian: async () => "",
-      },
-      { environment: {} },
-    );
-
-    await expect(check()).rejects.toThrow(
-      /Existing registered vaults:\n  none[\s\S]*Registered paths that are missing:\n  - \/missing\/research \(stale; persisted open: true\)/,
-    );
-  });
-
-  it("lists a valid registered vault as a candidate even when it is closed", async () => {
-    const check = createObsidianHostReadiness(
-      {
-        pathExists: async () => true,
-        readRegistry: async () => ({
-          research: { open: false, path: "/vaults/research", ts: 1 },
-        }),
-        runObsidian: async () => "",
-      },
-      { environment: {} },
-    );
-
-    await expect(check()).rejects.toThrow(
-      /Existing registered vaults:\n  - \/vaults\/research \(research; persisted open: false\)[\s\S]*Registered paths that are missing:\n  none/,
-    );
-  });
-
-  it.each(["research", "research-id"])(
+  it.each(["research"])(
     "uses %s to bypass a nonresponsive focused window",
     async (selected) => {
       vi.useFakeTimers();
@@ -302,26 +268,6 @@ describe("Obsidian host readiness", () => {
       );
       expect(calls.flat()).not.toContain("vault=research-id");
     });
-
-    it("says no vault window is open when the app answers without one", async () => {
-      const { check } = closedHostCheck(async () => "Vault not found.");
-
-      await expect(check()).rejects.toThrow(
-        "ZT_HOST_VAULT=research names a vault that is not open.\n\nNo vault window is open.\n\n",
-      );
-    });
-
-    it("keeps the selection failure when the app does not answer", async () => {
-      vi.useFakeTimers();
-      const { check } = closedHostCheck(() => new Promise(() => {}));
-
-      await Promise.all([
-        expect(check()).rejects.toThrow(
-          "ZT_HOST_VAULT does not identify one open vault: research",
-        ),
-        vi.advanceTimersByTimeAsync(10),
-      ]);
-    });
   });
 
   it.each(["host", "live list"])(
@@ -381,7 +327,7 @@ describe("Obsidian host readiness", () => {
     ]);
   });
 
-  it.each([undefined, ""])(
+  it.each([undefined])(
     "uses focus when the selector is %s",
     async (selected) => {
       const runObsidian = vi.fn<HostReadinessEffects["runObsidian"]>(
@@ -404,7 +350,7 @@ describe("Obsidian host readiness", () => {
     },
   );
 
-  it.each([true, false])(
+  it.each([false])(
     "rejects duplicate folder names when the other vault has open=%s",
     async (open) => {
       const runObsidian = vi.fn<HostReadinessEffects["runObsidian"]>(

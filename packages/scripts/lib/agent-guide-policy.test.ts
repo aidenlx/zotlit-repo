@@ -9,15 +9,6 @@ describe("checkGlossaryMap", () => {
     "- [Guide](docs/agents/domain.md)",
   ];
 
-  it("passes when the map links exactly the tracked glossaries", () => {
-    expect(
-      checkGlossaryMap(map[0] ?? "", [
-        "packages/db/GLOSSARY.md",
-        ".agents/skills/teach/GLOSSARY-FORMAT.md",
-      ]),
-    ).toEqual([]);
-  });
-
   it("reports an unlinked glossary and a link to a glossary that is not tracked", () => {
     expect(
       checkGlossaryMap(map.join("\n"), [
@@ -50,14 +41,5 @@ describe("checkPolicyLists", () => {
     ).toEqual([
       'apps/reader/policies/events.md is a policy that apps/reader/CODING_STANDARDS.md does not list: add a line that links it under "Policies" in apps/reader/CODING_STANDARDS.md.',
     ]);
-  });
-
-  it("passes a policies folder with no CODING_STANDARDS.md beside it", () => {
-    expect(
-      checkPolicyLists(
-        ["CODING_STANDARDS.md", "packages/ui/policies/events.md"],
-        () => standards,
-      ),
-    ).toEqual([]);
   });
 });

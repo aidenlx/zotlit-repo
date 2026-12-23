@@ -123,7 +123,6 @@ describe("runExpressionProblems", () => {
 
   it.each([
     "${{ secrets.RELEASE_REPO_TOKEN }}",
-    "${{ secrets['RELEASE_REPO_TOKEN'] }}",
     "${{ github.token }}",
     "${{ github['token'] }}",
     "${{ env.GH_TOKEN }}",

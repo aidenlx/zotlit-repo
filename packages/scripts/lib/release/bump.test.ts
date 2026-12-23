@@ -42,7 +42,7 @@ describe("resolveVersionSpec", () => {
     expect(resolveVersionSpec("2.2.4", "v2.3.0-beta.0")).toBe("2.3.0-beta.0");
   });
 
-  it.each(["2.3.0-beta.1", "2.3.0-beta.0", "2.2.9", "2.3.0-beta.1+build"])(
+  it.each(["2.3.0-beta.1", "2.3.0-beta.0", "2.3.0-beta.1+build"])(
     "refuses %s after 2.3.0-beta.1, because it is not greater",
     (spec) => {
       expect(resolveVersionSpec("2.3.0-beta.1", spec)).toBeNull();

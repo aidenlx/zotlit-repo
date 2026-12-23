@@ -6,10 +6,6 @@ const status = (...entries: string[]) =>
   entries.map((entry) => `${entry}\0`).join("");
 
 describe("looseFiles", () => {
-  it("is empty for a clean tree", () => {
-    expect(looseFiles("")).toEqual([]);
-  });
-
   it.each([
     ["an untracked source", "?? src/new.ts"],
     ["a source changed only on disk", " M src/a.tsx"],

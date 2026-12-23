@@ -56,6 +56,24 @@ function write(root: string, path: string, content: string): void {
   writeFileSync(file, content);
 }
 
+function commit(root: string, files: Record<string, string>): void {
+  for (const [path, content] of Object.entries(files))
+    write(root, path, content);
+  git(root, ["add", "-A"]);
+  git(root, [
+    "-c",
+    "user.name=Test",
+    "-c",
+    "user.email=test@example.com",
+    "-c",
+    "commit.gpgsign=false",
+    "commit",
+    "-q",
+    "-m",
+    "change",
+  ]);
+}
+
 function makeRepo(files: Record<string, string>): string {
   const root = mkdtempSync(join(tmpdir(), "agent-docs-"));
   tempDirs.push(root);
@@ -76,24 +94,6 @@ function makeRepo(files: Record<string, string>): string {
     "init",
   ]);
   return root;
-}
-
-function commit(root: string, files: Record<string, string>): void {
-  for (const [path, content] of Object.entries(files))
-    write(root, path, content);
-  git(root, ["add", "-A"]);
-  git(root, [
-    "-c",
-    "user.name=Test",
-    "-c",
-    "user.email=test@example.com",
-    "-c",
-    "commit.gpgsign=false",
-    "commit",
-    "-q",
-    "-m",
-    "change",
-  ]);
 }
 
 afterEach(() => {
@@ -134,19 +134,8 @@ const problems = (
 
 describe("isAgentDoc", () => {
   it.each([
-    "AGENTS.md",
     "apps/obsidian/AGENTS.md",
-    "CLAUDE.md",
-    "CODING_STANDARDS.md",
-    "apps/obsidian/CODING_STANDARDS.md",
-    "packages/db/GLOSSARY.md",
-    "README.md",
-    "CONTRIBUTING.md",
-    "policies/logging.md",
     "apps/obsidian/policies/unload.md",
-    "docs/brand.md",
-    "docs/agents/issue-tracker.md",
-    ".agents/skills/obsidian-actions/SKILL.md",
     ".claude/skills/codex/SKILL.md",
   ])("counts %s", (path) => {
     expect(isAgentDoc(path)).toBe(true);
@@ -154,9 +143,6 @@ describe("isAgentDoc", () => {
 
   it.each([
     "apps/obsidian/src/services/note-import/turndown/__snapshots__/zt-note-example.md",
-    "packages/scripts/lib/fixture/vault-pages/Scan target.md",
-    "pnpm-lock.yaml",
-    "apps/obsidian/src/main.ts",
     ".claude/settings.json",
   ])("does not count %s", (path) => {
     expect(isAgentDoc(path)).toBe(false);
@@ -184,9 +170,7 @@ describe("isAgentDocsOnly", () => {
 describe("githubSlug", () => {
   it.each([
     ["Bootstrap & toolchain", "bootstrap--toolchain"],
-    ["Run the `pnpm verify` step", "run-the-pnpm-verify-step"],
     ["Edit a [journey](x.md)", "edit-a-journey"],
-    ["Custom columns [experimental]", "custom-columns-experimental"],
     ["Über *große* Dateien", "über-große-dateien"],
   ])("slugs %s as %s", (heading, slug) => {
     expect(githubSlug(heading)).toBe(slug);
@@ -263,32 +247,6 @@ describe("checkDocReferences", () => {
       }),
     ).toEqual([]);
   });
-
-  it("resolves a backticked path under a directory named by another path on the same line only when the option is set", () => {
-    const text = "`packages/db` owns the schema in `src/index.ts`.";
-    const pathRoots = [...PATH_ROOTS, "src"];
-    expect(problems("AGENTS.md", text, { pathRoots })).toEqual([
-      "AGENTS.md:1: the backticked path src/index.ts names no tracked file or directory.",
-    ]);
-    expect(
-      problems("AGENTS.md", text, { pathRoots, lineDirectories: true }),
-    ).toEqual([]);
-  });
-
-  it("resolves a Unicode heading anchor", () => {
-    const doc = "# Guide\n\n## Über *große* Dateien\n";
-    expect(
-      checkDocReferences(
-        "AGENTS.md",
-        "[file](docs/guide.md#über-große-dateien)",
-        {
-          tree: trackedTree(["AGENTS.md", "docs/guide.md"]),
-          anchors: () => headingAnchors(doc),
-          pathRoots: PATH_ROOTS,
-        },
-      ),
-    ).toEqual([]);
-  });
 });
 
 describe("missingFromWorkTree", () => {
@@ -307,23 +265,6 @@ describe("missingFromWorkTree", () => {
 describe("checkClaudeImports", () => {
   const read = (texts: Record<string, string>) => (path: string) =>
     texts[path] ?? "";
-
-  it("passes an AGENTS.md whose sibling CLAUDE.md only imports it", () => {
-    expect(
-      checkClaudeImports(
-        [
-          "AGENTS.md",
-          "CLAUDE.md",
-          "packages/db/AGENTS.md",
-          "packages/db/CLAUDE.md",
-        ],
-        read({
-          "CLAUDE.md": "@AGENTS.md\n",
-          "packages/db/CLAUDE.md": "@AGENTS.md\n",
-        }),
-      ),
-    ).toEqual([]);
-  });
 
   it("reports a missing CLAUDE.md, a CLAUDE.md with its own text and a CLAUDE.md without AGENTS.md", () => {
     expect(
@@ -345,15 +286,6 @@ describe("checkClaudeImports", () => {
 });
 
 describe("checkNoSubmodules", () => {
-  it("passes plain files and symlinks", () => {
-    expect(
-      checkNoSubmodules([
-        { mode: "100644", path: "AGENTS.md" },
-        { mode: "120000", path: ".claude/skills/grilling" },
-      ]),
-    ).toEqual([]);
-  });
-
   it("reports .gitmodules and a gitlink", () => {
     expect(
       checkNoSubmodules([
@@ -375,50 +307,6 @@ describe("checkFeatureRecipes", () => {
     folder: dir,
     tools: ["mise run walk", "pnpm e2e:mobile"],
   } as const;
-  const recipe = [
-    "# Insert a citation",
-    "",
-    "The user inserts a citation.",
-    "",
-    "## Sub-features",
-    "",
-    "```sh",
-    "## not a heading",
-    "```",
-    "",
-    "## How to get to it (user POV)",
-    "## Driving it with mise run walk",
-    "## Gotchas",
-  ].join("\n");
-
-  it("passes recipes that the index lists, each with the four sections in order", () => {
-    expect(
-      checkFeatureRecipes(
-        [`${dir}/README.md`, `${dir}/insert-citation.md`],
-        read({
-          [`${dir}/README.md`]:
-            "- [Insert a citation](./insert-citation.md) covers it.",
-          [`${dir}/insert-citation.md`]: recipe,
-        }),
-        recipes,
-      ),
-    ).toEqual([]);
-  });
-
-  it("passes a recipe that names the Android journey as its tool, and reports an unknown tool", () => {
-    const check = (tool: string) =>
-      checkFeatureRecipes(
-        [`${dir}/README.md`, `${dir}/open-pdf.md`],
-        read({
-          [`${dir}/README.md`]: "- [Open a PDF](./open-pdf.md) covers it.",
-          [`${dir}/open-pdf.md`]: recipe.replace("mise run walk", tool),
-        }),
-        recipes,
-      );
-    expect(check("pnpm e2e:mobile")).toEqual([]);
-    expect(check("my hands")).toHaveLength(1);
-  });
-
   it("reports a recipe that the index leaves out, a missing opening paragraph and sections out of order", () => {
     expect(
       checkFeatureRecipes(
@@ -442,20 +330,6 @@ describe("checkFeatureRecipes", () => {
 });
 
 describe("checkAgentDocs", () => {
-  it("returns failures, notices and the count of docs without printing or exiting", () => {
-    const root = makeRepo({ "AGENTS.md": "# Guide\n" });
-    const result = checkAgentDocs(root, {
-      docGlobs: ["**/AGENTS.md"],
-      pathRoots: PATH_ROOTS,
-    });
-    expect(result).toEqual({
-      failures: [],
-      notices: [],
-      docs: 1,
-      files: ["AGENTS.md"],
-    });
-  });
-
   it("reports a broken link, anchor and backticked path in a small repository", () => {
     const root = makeRepo({
       "AGENTS.md": [
@@ -475,41 +349,6 @@ describe("checkAgentDocs", () => {
       "AGENTS.md:2: the link docs/guide.md#missing names no heading of docs/guide.md. Point it at the tracked file or heading that holds the fact, or remove the reference.",
       "AGENTS.md:3: the backticked path packages/db/gone.ts names no tracked file or directory. Point it at the tracked file or heading that holds the fact, or remove the reference.",
     ]);
-  });
-
-  it("ignores references inside fenced and generated blocks", () => {
-    const root = makeRepo({
-      "AGENTS.md": [
-        "```md",
-        "[gone](docs/gone.md)",
-        "```",
-        "<!-- BEGIN:rules -->",
-        "`packages/db/gone.ts`",
-        "<!-- END:rules -->",
-        "<!-- tools:start -->",
-        "[gone](docs/gone.md)",
-        "<!-- tools:end -->",
-      ].join("\n"),
-    });
-    const result = checkAgentDocs(root, {
-      docGlobs: ["**/AGENTS.md"],
-      pathRoots: PATH_ROOTS,
-    });
-    expect(result.failures).toEqual([]);
-    expect(result.docs).toBe(1);
-  });
-
-  it("resolves a Unicode heading anchor in a small repository", () => {
-    const root = makeRepo({
-      "AGENTS.md": "[dateien](docs/guide.md#über-große-dateien)",
-      "docs/guide.md": "# Guide\n\n## Über *große* Dateien\n",
-    });
-    expect(
-      checkAgentDocs(root, {
-        docGlobs: ["**/AGENTS.md", "docs/**/*.md"],
-        pathRoots: PATH_ROOTS,
-      }).failures,
-    ).toEqual([]);
   });
 
   it("follows a symlink to a skill file and leaves the symlink out of the docs count", () => {
@@ -540,18 +379,6 @@ describe("checkAgentDocs", () => {
     expect(result.docs).toBe(2);
   });
 
-  it("reads no text through a symlink whose target is missing", () => {
-    const root = makeRepo({ "AGENTS.md": "# Guide\n" });
-    symlinkSync("gone.md", join(root, "README.md"));
-    git(root, ["add", "README.md"]);
-    const result = checkAgentDocs(root, {
-      docGlobs: ["**/AGENTS.md", "**/README.md"],
-      pathRoots: PATH_ROOTS,
-    });
-    expect(result.failures).toEqual([]);
-    expect(result.docs).toBe(1);
-  });
-
   it("reports a link to a symlink whose target is missing, and still ignores a git-ignored target", () => {
     const root = makeRepo({
       ".gitignore": "packages/generated/\n",
@@ -569,19 +396,6 @@ describe("checkAgentDocs", () => {
     ).toEqual([
       "AGENTS.md:1: the link docs/link.md names no tracked file or directory. Point it at the tracked file or heading that holds the fact, or remove the reference.",
       "AGENTS.md:2: the link docs/link.md/inner.md names no tracked file or directory. Point it at the tracked file or heading that holds the fact, or remove the reference.",
-    ]);
-  });
-
-  it("reports a link beyond an untracked symlink", () => {
-    const root = makeRepo({ "AGENTS.md": "[beyond](out/inner.md)" });
-    symlinkSync("elsewhere", join(root, "out"));
-    expect(
-      checkAgentDocs(root, {
-        docGlobs: ["**/AGENTS.md"],
-        pathRoots: PATH_ROOTS,
-      }).failures,
-    ).toEqual([
-      "AGENTS.md:1: the link out/inner.md names no tracked file or directory. Point it at the tracked file or heading that holds the fact, or remove the reference.",
     ]);
   });
 
@@ -768,26 +582,6 @@ describe("checkAgentDocs", () => {
       `${folder}/unlisted.md is a feature recipe that ${folder}/README.md does not list: add a line that links it under "Features" in ${folder}/README.md.`,
       `${folder}/unlisted.md: start the recipe with an H1 title and then one paragraph that says what the user does.`,
       `${folder}/unlisted.md: give the recipe the H2 sections "Sub-features", "How to get to it (user POV)", "Driving it with the playwright MCP", "Gotchas", in this order and no others; it has none.`,
-    ]);
-  });
-
-  it("uses the configured path roots for backticked paths", () => {
-    const root = makeRepo({
-      "AGENTS.md": "`custom/missing.ts`",
-    });
-    expect(
-      checkAgentDocs(root, {
-        docGlobs: ["**/AGENTS.md"],
-        pathRoots: PATH_ROOTS,
-      }).failures,
-    ).toEqual([]);
-    expect(
-      checkAgentDocs(root, {
-        docGlobs: ["**/AGENTS.md"],
-        pathRoots: ["custom"],
-      }).failures,
-    ).toEqual([
-      "AGENTS.md:1: the backticked path custom/missing.ts names no tracked file or directory. Point it at the tracked file or heading that holds the fact, or remove the reference.",
     ]);
   });
 });

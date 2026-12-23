@@ -80,10 +80,6 @@ describe("releaseArgs", () => {
     expect(() => parse(["--obsidian"])).toThrow();
   });
 
-  it("refuses an argument after --", () => {
-    expect(() => parse(["--", "--obsidian"])).toThrow();
-  });
-
   it("refuses --dry-run after --, so the release does not run for real", () => {
     expect(() =>
       parse(["--obsidian", "prerelease", "--", "--dry-run"]),

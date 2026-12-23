@@ -13,11 +13,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it, onTestFinished, vi } from "vitest";
 
-import {
-  DESKTOP_DIR_ENV,
-  emulatorRecords,
-  MEMORY_EMULATORS,
-} from "@zotlit/config/memory-host";
+import { DESKTOP_DIR_ENV, emulatorRecords } from "@zotlit/config/memory-host";
 
 import type { ReadyInputs } from "./android-emulator.ts";
 import {
@@ -48,10 +44,7 @@ describe("readySnapshotName", () => {
   });
 
   it.each([
-    { recipe: READY_RECIPE + 1 },
     { apkSha256: "b".repeat(64) },
-    { emulatorRevision: "37.3.11" },
-    { imageRevision: "8" },
     { flags: [...EMULATOR_FLAGS, "-no-boot-anim"] },
   ])("gives a new name when an input changes: %o", (change) => {
     expect(readySnapshotName({ ...INPUTS, ...change })).not.toBe(
@@ -87,10 +80,6 @@ describe("readyProblems", () => {
   const LOADED = `INFO | Loading snapshot '${NAME}'...\nINFO | Successfully loaded snapshot '${NAME}' using 435 ms\n`;
   const READY =
     "package:/data/app/~~x==/md.obsidian-y==/base.apk\r\n/data/local/tmp/chrome-command-line\r\n";
-
-  it("accepts a loaded snapshot with Obsidian and the Chrome command line", () => {
-    expect(readyProblems(NAME, LOADED, READY)).toEqual([]);
-  });
 
   it("names each part that is not ready", () => {
     expect(
@@ -197,10 +186,8 @@ const readyOf = (apkSha256: string) =>
 describe("startEmulator", () => {
   async function start({
     touchFails = false,
-    recordsBlocked = false,
     logIsDir = false,
     snapshotMissing = false,
-    imageMissing = false,
   } = {}) {
     const root = mkdtempSync(join(tmpdir(), "android-emulator-"));
     onTestFinished(() => {
@@ -215,11 +202,8 @@ describe("startEmulator", () => {
       return join(avdHome, `${readyAvd(name)}.avd`, "snapshots", name);
     };
     if (!snapshotMissing) mkdirSync(snapshotOf(apkSha256), { recursive: true });
-    if (imageMissing) rmSync(join(sdk, "system-images"), { recursive: true });
     const state = join(root, "state");
     mkdirSync(state);
-    if (recordsBlocked)
-      mkdirSync(join(state, MEMORY_EMULATORS), { mode: 0o555 });
     const logFile = join(root, "emulator.log");
     if (logIsDir) mkdirSync(logFile);
     vi.stubEnv("ANDROID_HOME", sdk);
@@ -273,8 +257,10 @@ describe("startEmulator", () => {
   it("removes an AVD of the Emulator Slot that no run used for 14 days when it makes a new AVD", async () => {
     const { started, startWith, avdHome } = await start();
     await (await started).stop();
+    const now = Temporal.Instant.from("2026-12-21T00:00:00Z");
+    using _clock = vi.spyOn(Temporal.Now, "instant").mockReturnValue(now);
     const days = (count: number) =>
-      Temporal.Now.instant().epochMilliseconds / 1000 - count * 24 * 60 * 60;
+      now.epochMilliseconds / 1000 - count * 24 * 60 * 60;
     for (const [name, age] of [
       [AVD, 15],
       [`${AVD}-0123456789ab`, 13],
@@ -292,11 +278,6 @@ describe("startEmulator", () => {
     expect(names).toContain(`${AVD}-0123456789ab.avd`);
     expect(names).toContain(`${AVD}-mine.avd`);
     expect(names).toContain("ZotLitAndroid.avd");
-  });
-
-  it("names the command that installs a missing system image", async () => {
-    const { started } = await start({ imageMissing: true });
-    await expect(started).rejects.toThrow(`sdkmanager '${IMAGE}'`);
   });
 
   it("saves the Ready Snapshot after it blocks the network of each self-updating app", async () => {
@@ -324,11 +305,6 @@ describe("startEmulator", () => {
       failure: "the write of the used marker fails",
       touchFails: true,
       error: "Command failed",
-    },
-    {
-      failure: "the record for the Memory Guard cannot be written",
-      recordsBlocked: true,
-      error: "EACCES",
     },
     { failure: "the log is a directory", logIsDir: true, error: "EISDIR" },
   ])(

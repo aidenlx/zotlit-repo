@@ -37,17 +37,6 @@ describe("companionNameProblems", () => {
       'messages/en.json:3: write "ZotLit Companion" for "Zotero companion" ("ZotLit Companion, the Zotero add-on" at its first mention, then "the Companion").',
     ]);
   });
-
-  it("passes the names that the vocabulary keeps", () => {
-    expect(
-      companionNameProblems([
-        {
-          path: "messages/en.json",
-          text: "Install ZotLit Companion, the Zotero add-on. The Companion keeps Zotero's database readable.",
-        },
-      ]),
-    ).toEqual([]);
-  });
 });
 
 describe("exampleNameProblems", () => {

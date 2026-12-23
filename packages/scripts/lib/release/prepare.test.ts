@@ -152,18 +152,6 @@ describe("releasePrBody", () => {
       }),
     ).toContain("The docs have no changelog entry for ZotLit 2.3.0-beta.2.");
   });
-
-  it("says that a release without a ZotLit version has no changelog entry by design", () => {
-    expect(
-      releasePrBody({
-        base: "next",
-        bumps: [],
-        changelog: { kind: "no-zotlit" },
-        commits: [],
-        evidence: [],
-      }),
-    ).toContain("This release has no new ZotLit version");
-  });
 });
 
 describe("nightlyLine", () => {

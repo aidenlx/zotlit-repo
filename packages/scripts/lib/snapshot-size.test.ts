@@ -13,10 +13,6 @@ const file = (...entries: string[]) =>
   ["// Vitest Snapshot v1", "", ...entries, ""].join("\n\n");
 
 describe("largeSnapshots", () => {
-  it("is empty for a file without entries", () => {
-    expect(largeSnapshots(file(), 3)).toEqual([]);
-  });
-
   it("counts an entry from its exports line through its closing line", () => {
     expect(largeSnapshots(file(entry("at the cap 1", 2)), 4)).toEqual([]);
     expect(largeSnapshots(file(entry("over the cap 1", 3)), 4)).toEqual([

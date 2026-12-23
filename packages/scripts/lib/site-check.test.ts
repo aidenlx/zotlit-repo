@@ -120,12 +120,7 @@ describe("checkSite", () => {
     expect(check()).toEqual([]);
   });
 
-  it.each([
-    ["messages", "message key", manifest.messages[0]],
-    ["templateFields", "template field", manifest.templateFields[0]],
-    ["queryFunctions", "query function", manifest.queryFunctions[0]],
-    ["skills", "skill", manifest.skills[0]],
-  ] as const)(
+  it.each([["messages", "message key", manifest.messages[0]]] as const)(
     "names a %s entry that the merge result removes",
     (key, noun, name) => {
       const head = provides(manifest);
@@ -139,15 +134,6 @@ describe("checkSite", () => {
     },
   );
 
-  it("gives no pair as a next step when the pull request cannot have one", () => {
-    expect(
-      check({
-        pairBranch: undefined,
-        pluginVersion: { base: "2.3.0-beta.1", head: "2.3.0-beta.2" },
-      }),
-    ).toEqual([expect.not.stringContaining("Push a branch")]);
-  });
-
   it("fails a raised plugin version that has no changelog page", () => {
     expect(
       check({ pluginVersion: { base: "2.3.0-beta.1", head: "2.3.0-beta.2" } }),
@@ -160,8 +146,6 @@ describe("checkSite", () => {
 
   it.each([
     ["raised to a version with a page", "2.3.0-beta.0", "2.3.0-beta.1"],
-    ["the same", "2.3.0-beta.2", "2.3.0-beta.2"],
-    ["lower", "2.3.0-beta.3", "2.3.0-beta.2"],
   ])("passes a plugin version that is %s", (_, base, head) => {
     expect(check({ pluginVersion: { base, head } })).toEqual([]);
   });

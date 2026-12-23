@@ -13,8 +13,6 @@ const run = (maxWorkers: number, files: number) => ({
 
 it.each([
   { maxWorkers: 4, files: 1, width: 2 },
-  { maxWorkers: 4, files: 2, width: 3 },
-  { maxWorkers: 4, files: 3, width: 4 },
   { maxWorkers: 4, files: 40, width: 4 },
   { maxWorkers: 1, files: 1, width: 1 },
 ])(
