@@ -6,6 +6,9 @@ import type { NewAnnotationKey } from "./new-key.ts";
 
 export type Unit = "mark" | "color" | "comment" | `tag:${string}`;
 
+export const isTag = (unit: Unit): unit is `tag:${string}` =>
+  unit.startsWith("tag:");
+
 export type UnitValue = string | null;
 
 export type UnitFields = Readonly<Partial<Record<Unit, UnitValue>>>;
@@ -140,6 +143,9 @@ export const inTrash = (record: UnsentAnnotation): boolean =>
 export const clashes = (changes: UnitChanges): boolean =>
   unitsOf(changes).some((unit) => changes[unit]!.theirs !== undefined);
 
+export const asksAboutDelete = ({ wish }: UnsentAnnotation): boolean =>
+  wish.kind === "delete" && wish.theirs !== null;
+
 export function hasQuestion({ wish }: UnsentAnnotation): boolean {
   switch (wish.kind) {
     case "save":
@@ -193,18 +199,14 @@ export function shownFields(
   row: ServerCopy | null,
 ): UnitFields | null {
   const { wish } = record;
-  switch (wish.kind) {
-    case "save":
-    case "deleted-there":
-      return {
-        ...newestCopy(record, row)?.fields,
-        ...wantedFields(wish.changes),
-      };
-    case "delete":
-      return (
-        wish.theirs ?? (wish.delivery.kind === "refused" ? wish.saw : null)
-      );
-    case "absent":
-      return null;
-  }
+  if (wish.kind === "absent") return null;
+  if (
+    wish.kind === "delete" &&
+    (wish.theirs || wish.delivery.kind !== "refused")
+  )
+    return wish.theirs;
+  return {
+    ...newestCopy(record, row)?.fields,
+    ...wantedFields(wish.changes),
+  };
 }

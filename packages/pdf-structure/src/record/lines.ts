@@ -3,9 +3,9 @@ import type { StructuredChar, ZoteroChar } from "#chars.ts";
 import type { FontFacts, LineFacts, TextQuality } from "@zotlit/db/pdf-record";
 
 import { fontFacts } from "./fonts.ts";
+import { raisedRuns } from "./raised.ts";
 import type { PdfChar, PdfTextItem } from "./source.ts";
 import { mcidOf, rectOf, tenth } from "./source.ts";
-import { numericSuperscripts } from "./superscripts.ts";
 
 import { linesOfChars, median } from "#printed-lines.ts";
 
@@ -54,10 +54,6 @@ export class FontList {
   }
 }
 
-/** The even modes fill the glyphs: 0, 2, 4 and 6. */
-const paintedFill = ({ renderingMode, fillColor }: TaggedChar): number | null =>
-  renderingMode % 2 === 0 ? fillColor : null;
-
 export interface PageLines {
   readonly lines: readonly LineFacts[];
   readonly linesOfMcid: ReadonlyMap<number, ReadonlySet<number>>;
@@ -72,7 +68,7 @@ export function pageLines(
     ({ printed, chars }, index): LineFacts => {
       for (const mcid of chars.flatMap(({ mcids }) => mcids))
         linesOfMcid.set(mcid, (linesOfMcid.get(mcid) ?? new Set()).add(index));
-      const sup = numericSuperscripts(chars);
+      const raised = raisedRuns(chars);
       const fontName = dominant(chars.map((char) => char.fontName));
       return {
         text: printed.text,
@@ -88,9 +84,7 @@ export function pageLines(
         fontSize: tenth(printed.fontSize),
         rotation: chars[0]!.rotation,
         baseline: tenth(median(chars.map(({ baseline }) => baseline))),
-        fill: dominant(chars.map(paintedFill)),
-        mcid: dominant(chars.map(({ mcids }) => mcids.at(-1) ?? null)),
-        ...(sup.length > 0 && { sup }),
+        ...(raised.length > 0 && { raised }),
       };
     },
   );

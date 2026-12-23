@@ -17,7 +17,7 @@ const page = (pageIndex: number): PageFacts => ({
   lines: [
     {
       text: `Page ${pageIndex}`,
-      sup: [[5, 6]],
+      raised: [{ span: [5, 6], fontSize: 6.6, rise: 3.3 }],
       hyphenDropped: false,
       endsParagraph: true,
       box: [72.1, 700.3, 300.7, 712.2],
@@ -25,8 +25,6 @@ const page = (pageIndex: number): PageFacts => ({
       fontSize: 9.9,
       rotation: 0,
       baseline: 702.6,
-      fill: 0xff0000,
-      mcid: null,
     },
     {
       text: "soft\u{ad}",
@@ -37,18 +35,9 @@ const page = (pageIndex: number): PageFacts => ({
       fontSize: 10,
       rotation: 90,
       baseline: 0.1,
-      fill: null,
-      mcid: 7,
     },
   ],
   tags: [{ role: "H1", parent: null, lines: [0] }],
-  graphics: {
-    status: "read",
-    boxes: [
-      { type: "d", box: [-3, 10, 500, 11] },
-      { type: "i", box: [0, 0, 100, 200] },
-    ],
-  },
   links:
     pageIndex === 2
       ? null

@@ -54,8 +54,7 @@ writes through the characters. `structureChars` is the same step for one page.
 ## The page-structure record
 
 One record tells what a PDF file says about its pages: the lines with their
-fonts, colors and places, the drawings, and the tags and the outline of the
-file. It has facts only. Nothing in it says that a line is a heading, and no
+fonts and places, the links, and the tags and the outline of the file. It has facts only. Nothing in it says that a line is a heading, and no
 line is left out. The ZotLit plugin and the training of a model read the same
 record, which one extractor makes.
 
@@ -65,8 +64,7 @@ pnpm --filter @zotlit/pdf-structure extract-record --list pdfs.txt --out records
 ```
 
 The command writes one JSON file for each PDF, in UTF-8. The same PDF gives the
-same bytes. This is true only with no `--graphics-time-limit`, which is the
-default. A program that reads the files checks `schemaVersion` and
+same bytes on Node.js. A program that reads the files checks `schemaVersion` and
 `extractorVersion` first. A new shape raises the first one, and other values in
 the same shape raise the second one.
 
@@ -117,25 +115,22 @@ no such coordinate, for example for a target that fits the whole page.
 | `quality`  | `chars`: the number of characters, without spaces. `invisible`: those of the text rendering modes 3 and 7, such as the text layer of a scan. `noUnicode`: those with no usable Unicode value (U+FFFD, private use or control).                                                                          |
 | `lines`    | The lines in the reading order of Zotero's reader. The ID of a line is its page and its index here.                                                                                                                                                                                                     |
 | `tags`     | The tags of the page that have one of the roles below. Empty when there are none.                                                                                                                                                                                                                       |
-| `graphics` | `status` and `boxes`. The status is `"read"`, `"time-limit"` when the reading took too long, or `"failed"`. `boxes` is empty for the last two, which does not say that the page has no drawings.                                                                                                        |
 | `links`    | The links to a place in the same file, such as from a citation to its reference, each with a `box` and a `target`. Empty when there are none, and `null` when the links of the page cannot be read.                                                                                                     |
 | `dois`     | The web links to a DOI, one entry for each DOI: `doi` in lower case with no resolver, query or percent codes, and `rects` with the box of each of its links, rounded to 1 point. The boxes keep the order of the file. Empty when there are none, and `null` when the links of the page cannot be read. |
 
 ### Line
 
-| Field           | Value                                                                                                                                                                                                                                         |
-| --------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `text`          | The text, with single spaces between words.                                                                                                                                                                                                   |
-| `hyphenDropped` | `true` when a hyphen at the end of the line is not in `text`, because it divides a word.                                                                                                                                                      |
-| `endsParagraph` | `true` when Zotero's reader ends a paragraph after the line.                                                                                                                                                                                  |
-| `box`           | The box around the characters, to 0.1 point.                                                                                                                                                                                                  |
-| `font`          | The index in `fonts` of the font of most characters.                                                                                                                                                                                          |
-| `fontSize`      | The median font size of the characters, to 0.1 point.                                                                                                                                                                                         |
-| `rotation`      | The turn of the text in the page: 0, 90, 180 or 270 degrees.                                                                                                                                                                                  |
-| `baseline`      | The median baseline, to 0.1 point. It is a y value, or an x value for a `rotation` of 90 or 270.                                                                                                                                              |
-| `fill`          | The color of most characters as a number, `red * 65536 + green * 256 + blue`. `null` when most characters are not filled (invisible or outline text), or are filled with a pattern. A color of the file is converted to RGB as pdf.js does.   |
-| `mcid`          | The marked-content ID of most characters, or `null` for none.                                                                                                                                                                                 |
-| `sup`           | The small raised numbers in `text`, such as the 14 or the 12–15 of a citation, each as `[start, end]` for `text.slice(start, end)`. A run with other characters is not in it. Absent when the line has none, or when its `rotation` is not 0. |
+| Field           | Value                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                |
+| --------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `text`          | The text, with single spaces between words.                                                                                                                                                                                                                                                                                                                                                                                                                                                                          |
+| `hyphenDropped` | `true` when a hyphen at the end of the line is not in `text`, because it divides a word.                                                                                                                                                                                                                                                                                                                                                                                                                             |
+| `endsParagraph` | `true` when Zotero's reader ends a paragraph after the line.                                                                                                                                                                                                                                                                                                                                                                                                                                                         |
+| `box`           | The box around the characters, to 0.1 point.                                                                                                                                                                                                                                                                                                                                                                                                                                                                         |
+| `font`          | The index in `fonts` of the font of most characters.                                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
+| `fontSize`      | The median font size of the characters, to 0.1 point.                                                                                                                                                                                                                                                                                                                                                                                                                                                                |
+| `rotation`      | The turn of the text in the page: 0, 90, 180 or 270 degrees.                                                                                                                                                                                                                                                                                                                                                                                                                                                         |
+| `baseline`      | The median baseline, to 0.1 point. It is a y value, or an x value for a `rotation` of 90 or 270.                                                                                                                                                                                                                                                                                                                                                                                                                     |
+| `raised`        | The characters above the baseline of the line, such as the 14 of a citation, the 2 of a square or a footnote mark. One entry for each run of one font size and one height: `span` is `[start, end]` for `text.slice(start, end)`, `fontSize` is its size, and `rise` is the height of its baseline above `baseline`, both to 0.1 point. The record does not say what a run means. A height of up to 0.1 of the font size of the line does not count. Absent when the line has none, or when its `rotation` is not 0. |
 
 ### Tag
 
@@ -144,14 +139,6 @@ no such coordinate, for example for a target that fits the whole page.
 of the file. A list (`L`) can be any list, not only a list of references. `parent` is the index in `tags` of the nearest
 tag above it, or `null`. `lines` has the index of each line with a character of
 this tag, also when the character is in a tag below it.
-
-### Graphics box
-
-`type` is `"d"` for a drawing (a line, a rule, a frame or a filled shape) or
-`"i"` for an image. `box` is rounded to 1 point. The box of a drawn line is that
-of its path and does not have the width of the line, so it can have no height. Pieces of one rule are joined,
-and equal boxes are kept one time. A page keeps its 80 largest boxes, by the
-longer side, largest first. A box can go past `view`.
 
 ### Stored form
 

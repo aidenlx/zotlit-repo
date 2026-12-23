@@ -123,6 +123,7 @@ const annotationState = Effect.fnUntraced(function* (
   );
   return {
     mutation: mutationFor(core, annotationKey),
+    unsent: null,
     textDrafts,
     tagDraft,
     hidden: draftsOn(core, annotationKey).some((draft) => !shown.has(draft)),

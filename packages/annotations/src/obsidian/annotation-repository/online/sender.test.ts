@@ -1,0 +1,460 @@
+import { it } from "@effect/vitest";
+import { Clock, Effect, Stream } from "effect";
+import { TestClock } from "effect/testing";
+import { assert, describe, expect } from "vitest";
+
+import {
+  DRAFT,
+  GROUP_ATTACHMENT,
+  GROUP_ID,
+} from "#__fixtures__/annotation-repository.ts";
+import {
+  API_KEY,
+  deviceDisk,
+  expected,
+  onlineRepository,
+  USER_ID,
+  WRITE_ALL,
+} from "#__fixtures__/online-annotations.ts";
+import { nextStep } from "#core/unsent-annotation/model.ts";
+
+const PDF = "RGRPDF24";
+const HIGHLIGHT = "PUPR5FG5";
+const NOTE = "C94NJNYG";
+
+const open = Effect.fnUntraced(function* (
+  options: Parameters<typeof onlineRepository>[0] = {},
+) {
+  const online = yield* onlineRepository({ sends: true, ...options });
+  const attachmentKey = options.group ? GROUP_ATTACHMENT : PDF;
+  yield* online.service.hold([attachmentKey]);
+  yield* online.service.read(attachmentKey);
+  yield* online.service.openHistory(attachmentKey);
+  return online;
+});
+type Online = Effect.Success<ReturnType<typeof open>>;
+
+const until = Effect.fnUntraced(function* (done: () => boolean) {
+  for (let second = 0; !done(); second++) {
+    assert(second < 5000, "This state did not come");
+    yield* TestClock.adjust("1 second");
+  }
+});
+const allSent = ({ disk }: Online) =>
+  until(() => disk.records().every((record) => nextStep(record) === null));
+const itemOf = ({ zotero }: Online, key: string) =>
+  zotero.library.items.get(key)?.data;
+const unsentOf = ({ service }: Online, key: string) =>
+  Effect.map(service.annotationState(key), ({ unsent }) => unsent);
+const create = Effect.fnUntraced(function* (
+  { service }: Online,
+  draft: { text?: string; comment?: string; pageLabel?: string } = {},
+) {
+  const made = yield* service.createAnnotation(PDF, { ...DRAFT, ...draft });
+  return made.kind === "created" ? made.annotationKey : "";
+});
+
+const POST = { match: ({ method }: { method: string }) => method === "POST" };
+
+describe("the unsent annotations go to Zotero", () => {
+  it.effect("when the network comes back", () =>
+    Effect.gen(function* () {
+      const online = yield* open();
+      const { service, zotero, sender, disk } = online;
+      zotero.library.updateItem(HIGHLIGHT, {
+        tags: [{ tag: "auto", type: 1 }],
+      });
+      yield* online.sync(
+        6,
+        `update items set version = 6 where itemID = 48;
+         insert into tags (tagID, name) values (900, 'auto');
+         insert into itemTags (itemID, tagID, type) values (48, 900, 1);`,
+      );
+      zotero.network.connected = false;
+      const key = yield* create(online);
+      yield* service.patchColor(HIGHLIGHT, "#ff6666");
+      yield* service.editTags(HIGHLIGHT, ["auto", "method"]);
+      yield* service.submitTags(HIGHLIGHT);
+      yield* service.deleteAnnotation(NOTE);
+      yield* until(() =>
+        disk
+          .records()
+          .some(
+            ({ wish }) =>
+              "delivery" in wish && wish.delivery.kind === "unanswered",
+          ),
+      );
+      yield* sender.condition.pipe(
+        Stream.filter(({ kind }) => kind === "offline"),
+        Stream.runHead,
+      );
+      expect(zotero.writes()).toEqual([]);
+
+      zotero.network.connected = true;
+      yield* online.wake;
+      yield* allSent(online);
+
+      expect(itemOf(online, key)).toMatchObject({
+        parentItem: PDF,
+        annotationType: "highlight",
+        annotationText: DRAFT.text,
+        annotationComment: "",
+        annotationColor: "#ffd400",
+        annotationPageLabel: DRAFT.pageLabel,
+      });
+      expect(itemOf(online, HIGHLIGHT)).toMatchObject({
+        annotationColor: "#ff6666",
+        annotationText: "Identify Your Message",
+        tags: [{ tag: "auto", type: 1 }, { tag: "method" }],
+      });
+      expect(itemOf(online, NOTE)).toBeUndefined();
+      (yield* expected(unsentOf(online, key))).toBeNull();
+    }),
+  );
+
+  it.effect("one second after the last change", () =>
+    Effect.gen(function* () {
+      const { service, zotero } = yield* open();
+      yield* service.patchComment(NOTE, "one");
+      yield* TestClock.adjust("900 millis");
+      yield* service.patchComment(NOTE, "two");
+      const last = yield* Clock.currentTimeMillis;
+      yield* until(() => zotero.writes().length === 1);
+
+      expect(zotero.times[0]! - last).toBeGreaterThanOrEqual(1000);
+    }),
+  );
+
+  it.effect("one time, when the answer of Zotero is lost", () =>
+    Effect.gen(function* () {
+      const online = yield* open();
+      online.zotero.api.inject({ ...POST, loseAnswer: true });
+      const key = yield* create(online, {
+        text: "a\u0002 quote\r\nof two lines",
+        comment: "b\u007f",
+        pageLabel: "é".repeat(30),
+      });
+      yield* allSent(online);
+
+      expect(online.zotero.writes()).toEqual(["POST"]);
+      expect(itemOf(online, key)).toMatchObject({
+        annotationText: "a quote\nof two lines",
+        annotationComment: "b",
+      });
+      (yield* expected(unsentOf(online, key))).toBeNull();
+    }),
+  );
+
+  it.effect("one time, when the app stops before the answer", () =>
+    Effect.gen(function* () {
+      const disk = deviceDisk();
+      const first = yield* open({ disk });
+      const { zotero } = first;
+      const release = zotero.api.hold(POST.match);
+      const key = yield* create(first);
+      yield* until(() => zotero.writes().length === 1);
+      yield* first.close;
+      release();
+      yield* Effect.promise(() =>
+        zotero.api.until(({ inFlight }) => inFlight === 0),
+      );
+      expect(disk.records()).toMatchObject([
+        { key, wish: { delivery: { kind: "unanswered" } } },
+      ]);
+
+      const second = yield* open({ disk, zotero });
+      yield* allSent(second);
+
+      expect(zotero.writes()).toEqual(["POST"]);
+      (yield* expected(unsentOf(second, key))).toBeNull();
+    }),
+  );
+
+  it.effect("again after the undo of a delete that arrived", () =>
+    Effect.gen(function* () {
+      const online = yield* open();
+      yield* online.service.deleteAnnotation(HIGHLIGHT);
+      yield* allSent(online);
+      expect(itemOf(online, HIGHLIGHT)).toBeUndefined();
+
+      yield* online.service.undo(PDF);
+      yield* allSent(online);
+
+      expect(itemOf(online, HIGHLIGHT)).toMatchObject({
+        annotationText: "Identify Your Message",
+        annotationColor: "#2ea8e5",
+      });
+    }),
+  );
+});
+
+describe("a change on a computer", () => {
+  it.effect(
+    "of another field stays, also when a sync ends during the request",
+    () =>
+      Effect.gen(function* () {
+        const online = yield* open();
+        const { zotero, service } = online;
+        zotero.library.updateItem(NOTE, {
+          annotationColor: "#5fb236",
+          tags: [{ tag: "a" }],
+        });
+        const release = zotero.api.hold(POST.match);
+        yield* service.patchComment(NOTE, "mine");
+        yield* until(() => zotero.writes().length === 1);
+        yield* online.sync(
+          6,
+          `update itemAnnotations set color = '#5fb236' where itemID = 52;
+         update items set version = 6 where itemID = 52;`,
+        );
+        release();
+        yield* allSent(online);
+
+        expect(itemOf(online, NOTE)).toMatchObject({
+          annotationComment: "mine",
+          annotationColor: "#5fb236",
+          tags: [{ tag: "a" }],
+        });
+        (yield* expected(unsentOf(online, NOTE))).toBeNull();
+      }),
+  );
+
+  it.effect("of the same text asks, and the answer goes to Zotero", () =>
+    Effect.gen(function* () {
+      const online = yield* open();
+      const { zotero, service } = online;
+      zotero.library.updateItem(NOTE, { annotationComment: "computer" });
+      yield* service.patchComment(NOTE, "mine");
+      yield* allSent(online);
+      (yield* expected(service.annotationState(NOTE))).toMatchObject({
+        mutation: {
+          kind: "conflict",
+          conflict: { write: "comment", attempted: "mine", fresh: "computer" },
+        },
+      });
+
+      yield* service.retryTextDraft("comment", NOTE);
+      yield* allSent(online);
+      expect(itemOf(online, NOTE)).toMatchObject({ annotationComment: "mine" });
+    }),
+  );
+
+  it.effect("that put it in the trash asks, and the user can keep it", () =>
+    Effect.gen(function* () {
+      const online = yield* open();
+      const { zotero, service } = online;
+      zotero.library.trashItem(NOTE);
+      yield* service.patchComment(NOTE, "mine");
+      yield* allSent(online);
+      (yield* expected(unsentOf(online, NOTE))).toEqual({
+        kind: "question",
+        deletedInZotero: true,
+      });
+
+      yield* service.retryWrite(NOTE);
+      yield* allSent(online);
+      expect(itemOf(online, NOTE)).toMatchObject({ annotationComment: "mine" });
+      expect(itemOf(online, NOTE)).not.toHaveProperty("deleted");
+    }),
+  );
+
+  it.effect(
+    "of another field asks nothing when a position has many digits",
+    () =>
+      Effect.gen(function* () {
+        const online = yield* open();
+        const { zotero, service } = online;
+        const annotationPosition = JSON.stringify({
+          pageIndex: 0,
+          rects: [[100.123456789, 200.987654321, 300.5555555, 210.0000001]],
+        });
+        zotero.library.updateItem(HIGHLIGHT, { annotationPosition });
+        yield* online.sync(
+          6,
+          `update itemAnnotations set position = '${annotationPosition}' where itemID = 48;
+         update items set version = 6 where itemID = 48;`,
+        );
+        zotero.library.updateItem(HIGHLIGHT, { annotationComment: "computer" });
+        yield* service.editTextField("text", HIGHLIGHT, "mine");
+        yield* service.submitTextField("text", HIGHLIGHT);
+        yield* allSent(online);
+
+        expect(itemOf(online, HIGHLIGHT)).toMatchObject({
+          annotationText: "mine",
+          annotationComment: "computer",
+        });
+      }),
+  );
+
+  it.effect("of the same tag asks nothing", () =>
+    Effect.gen(function* () {
+      const online = yield* open();
+      const { zotero, service } = online;
+      zotero.library.updateItem(NOTE, { tags: [{ tag: "a", type: 1 }] });
+      yield* service.editTags(NOTE, ["a", "b"]);
+      yield* service.submitTags(NOTE);
+      yield* allSent(online);
+
+      expect(itemOf(online, NOTE)).toMatchObject({
+        tags: [{ tag: "a" }, { tag: "b" }],
+      });
+    }),
+  );
+});
+
+describe("when Zotero refuses", () => {
+  it.effect("a key that ZotLit took for one with edit access", () =>
+    Effect.gen(function* () {
+      const online = yield* open({
+        key: { user: { library: true, write: false } },
+        knownAccess: {
+          userID: USER_ID,
+          library: { access: "edit", notes: true },
+          groups: {},
+        },
+      });
+      const { zotero, service, onlineLibrary } = online;
+      (yield* expected(service.capabilityFor(PDF))).toEqual({
+        kind: "writable",
+      });
+
+      yield* service.patchComment(NOTE, "mine");
+      yield* until(() => online.access.asked === 1);
+      yield* allSent(online);
+      expect(zotero.writes()).toEqual(["POST"]);
+      (yield* expected(unsentOf(online, NOTE))).toEqual({
+        kind: "refused",
+        refusal: { kind: "no-write-access" },
+        onlyCopy: false,
+      });
+      (yield* expected(service.capabilityFor(PDF))).toEqual({
+        kind: "authorization-required",
+        online: true,
+      });
+
+      zotero.give(WRITE_ALL);
+      yield* onlineLibrary.checkAccess;
+      yield* until(() => itemOf(online, NOTE)?.annotationComment === "mine");
+      expect(online.disk.records()).not.toEqual([]);
+    }),
+  );
+
+  it.effect("a role with no edit access, the user can read the reason", () =>
+    Effect.gen(function* () {
+      const online = yield* open({
+        group: { createdBy: {}, userID: USER_ID },
+        key: { groups: { [GROUP_ID]: { library: true, write: true } } },
+      });
+      const key = `${NOTE}g${GROUP_ID}`;
+      yield* online.service.patchComment(key, "mine");
+      yield* allSent(online);
+
+      (yield* expected(unsentOf(online, key))).toMatchObject({
+        kind: "refused",
+        refusal: { kind: "library-read-only" },
+      });
+      expect(online.access.asked).toBe(1);
+    }),
+  );
+
+  it.effect("a delete in a library that lost its edit access is not sent", () =>
+    Effect.gen(function* () {
+      const online = yield* open({
+        group: { createdBy: {}, userID: USER_ID },
+        key: { groups: { [GROUP_ID]: { library: true, write: true } } },
+      });
+      const key = `${NOTE}g${GROUP_ID}`;
+      yield* online.service.deleteAnnotation(key);
+      online.access.capability = {
+        kind: "read-only",
+        reason: "library-read-only",
+      };
+      yield* allSent(online);
+
+      expect(online.zotero.writes()).toEqual([]);
+      (yield* expected(unsentOf(online, key))).toMatchObject({
+        kind: "refused",
+      });
+    }),
+  );
+
+  it.effect("an old key of the account, the change goes with the new key", () =>
+    Effect.gen(function* () {
+      const online = yield* open();
+      const { zotero, access, service } = online;
+      zotero.api.revokeKey(API_KEY);
+      access.onCheck = () => zotero.renewKey();
+      yield* service.patchComment(NOTE, "mine");
+      yield* allSent(online);
+
+      expect(itemOf(online, NOTE)).toMatchObject({ annotationComment: "mine" });
+    }),
+  );
+
+  it.effect("a PDF that Zotero does not have, other annotations go on", () =>
+    Effect.gen(function* () {
+      const online = yield* open();
+      const { zotero, service } = online;
+      const pdf = zotero.library.items.get(PDF)!;
+      zotero.library.items.delete(PDF);
+      const key = yield* create(online);
+      yield* allSent(online);
+      (yield* expected(unsentOf(online, key))).toEqual({
+        kind: "refused",
+        refusal: { kind: "pdf-not-in-zotero" },
+        onlyCopy: true,
+      });
+
+      zotero.library.items.set(PDF, pdf);
+      yield* service.patchComment(NOTE, "mine");
+      yield* allSent(online);
+      expect(itemOf(online, NOTE)).toMatchObject({ annotationComment: "mine" });
+    }),
+  );
+});
+
+it.effect("waits as long as Zotero asks", () =>
+  Effect.gen(function* () {
+    const online = yield* open();
+    const { zotero, service, sender } = online;
+    zotero.api.inject({
+      ...POST,
+      answer: { status: 429, headers: { "Retry-After": "120" } },
+    });
+    yield* service.patchComment(NOTE, "mine");
+    yield* until(() => zotero.writes().length === 1);
+    yield* sender.condition.pipe(
+      Stream.filter(({ kind }) => kind === "paused"),
+      Stream.runHead,
+    );
+    yield* online.wake;
+    yield* allSent(online);
+    expect(itemOf(online, NOTE)).toMatchObject({ annotationComment: "mine" });
+    const [first, second] = zotero.times;
+    expect(second! - first!).toBeGreaterThanOrEqual(120_000);
+  }),
+);
+
+it.effect("does not send the records of another account", () =>
+  Effect.gen(function* () {
+    const disk = deviceDisk();
+    const first = yield* open({ disk });
+    first.zotero.network.connected = false;
+    yield* first.service.patchComment(NOTE, "mine");
+    yield* first.close;
+    const [record] = disk.records();
+    const other = { ...record!, userID: 7 };
+    const online = yield* open({ disk: deviceDisk([other]) });
+
+    yield* online.service.patchColor(HIGHLIGHT, "#ff6666");
+    yield* until(
+      () => itemOf(online, HIGHLIGHT)?.annotationColor === "#ff6666",
+    );
+
+    expect(online.zotero.writes()).toEqual(["POST"]);
+    expect(itemOf(online, NOTE)).toMatchObject({
+      annotationComment: "some text comment",
+    });
+    expect(online.disk.records()).toContainEqual(other);
+  }),
+);

@@ -13,14 +13,12 @@ export interface Job {
   readonly pdf: string;
   readonly out: string;
   readonly gzip: boolean;
-  readonly graphicsTimeLimitMs: number | null;
 }
 
 export type JobResult =
   | {
       readonly pages: number;
       readonly failedPages: readonly number[];
-      readonly noGraphics: readonly number[];
     }
   | { readonly error: string };
 
@@ -34,7 +32,6 @@ const pdfjsFolder = (name: string): string =>
 const READER_OPTIONS = {
   useSystemFonts: true,
   disableFontFace: false,
-  // With it, pdf.js reads ICC profiles, and the colors are not those of the Reader.
   useWorkerFetch: false,
   cMapUrl: pdfjsFolder("cmaps"),
   cMapPacked: true,
@@ -43,19 +40,13 @@ const READER_OPTIONS = {
   verbosity: 0,
 };
 
-async function run({
-  pdf,
-  out,
-  gzip,
-  graphicsTimeLimitMs,
-}: Job): Promise<JobResult> {
+async function run({ pdf, out, gzip }: Job): Promise<JobResult> {
   const data = await readFile(pdf);
   const contentHash = createHash("md5").update(data).digest("hex");
   const task = getDocument({ ...READER_OPTIONS, data: new Uint8Array(data) });
   try {
     const record = await extractPageStructure(await task.promise, {
       contentHash,
-      graphicsTimeLimitMs,
     });
     const json = `${JSON.stringify(record)}\n`;
     await writeFile(out, gzip ? gzipSync(json) : json);
@@ -64,9 +55,6 @@ async function run({
     return {
       pages: record.pages.length,
       failedPages: numbersWhere(({ status }) => status === "failed"),
-      noGraphics: numbersWhere(
-        (page) => page.status === "read" && page.graphics.status !== "read",
-      ),
     };
   } finally {
     await task.destroy();
