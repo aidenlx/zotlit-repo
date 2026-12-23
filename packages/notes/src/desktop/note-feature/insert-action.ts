@@ -36,9 +36,12 @@ export const commitAnnotation = Effect.fn("AnnotationNoteActions.insert")(
       let snapshot: AnnotationSnapshot;
       if ("hit" in options) {
         const { dataDir } = yield* (yield* ZoteroPref).current;
-        const list = yield* (yield* AnnotationRepository).read(
-          options.hit.attachmentKey,
-        );
+        const { attachmentKey } = options.hit;
+        const repository = yield* AnnotationRepository;
+        // A change of Zotero during the read drops a list that nothing holds.
+        const list = yield* Effect.acquireDisposable(
+          repository.hold([attachmentKey]),
+        ).pipe(Effect.andThen(repository.read(attachmentKey)), Effect.scoped);
         const found = list?.annotations.find(
           ({ key }) => key === options.hit.key,
         );

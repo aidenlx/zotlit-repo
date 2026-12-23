@@ -2232,6 +2232,9 @@ importers:
 
   packages/pdf-structure:
     dependencies:
+      '@zotlit/db':
+        specifier: workspace:*
+        version: link:../db
       '@zotlit/shared':
         specifier: workspace:*
         version: link:../shared
@@ -2239,9 +2242,15 @@ importers:
       '@types/node':
         specifier: 'catalog:'
         version: 26.1.2
+      '@types/yargs':
+        specifier: 'catalog:'
+        version: 17.0.35
       '@zotlit/config':
         specifier: workspace:*
         version: link:../config
+      '@zotlit/pdfjs':
+        specifier: workspace:*
+        version: link:../pdfjs
       '@zotlit/scripts':
         specifier: workspace:*
         version: link:../scripts

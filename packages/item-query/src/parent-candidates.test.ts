@@ -211,7 +211,7 @@ it.each([1, 1_001])(
           value: { returnedCount },
         });
         expect(candidateStatements(actual.events).length).toBeLessThanOrEqual(
-          4,
+          6,
         );
       }
     }

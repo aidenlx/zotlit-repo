@@ -231,6 +231,7 @@ async function openFixture(mode: string, library: LibrarySourceKind = "file") {
       }),
     ),
     Layer.mock(AnnotationRepository, {
+      hold: () => Effect.succeed({ [Symbol.dispose]: () => {} }),
       read: (attachmentKey) =>
         Effect.succeed(
           attachmentKey === options.annotation.parentKey

@@ -208,9 +208,9 @@ function overprints(kept: StructuredChar, char: StructuredChar): boolean {
  * than a hyphen-minus stays in the text, and a glyph drawn again over itself
  * (an offset fake bold) is read once. Offsets and boxes stay as they are.
  */
-export function readableChars(
-  chars: readonly StructuredChar[],
-): readonly StructuredChar[] {
+export function readableChars<Char extends StructuredChar>(
+  chars: readonly Char[],
+): readonly Char[] {
   let kept: StructuredChar | undefined;
   return chars.map((char) => {
     if (char.ignorable)

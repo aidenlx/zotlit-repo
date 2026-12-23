@@ -541,11 +541,17 @@ const PLAN_PATHS: readonly {
     attachment: true,
     request: { filter, fields: ["title"], limit: 10 },
     reads: {
-      "attachment-candidate-set": [520],
       "attachment-universe-rows": [500, 20],
       ...(filter.startsWith("tags")
-        ? { "attachment-tags": [250, 250, 20], "attachment-details": [10] }
-        : { "attachment-details": [250, 250, 20, 10] }),
+        ? {
+            "attachment-candidate-set": [502, 501, 520],
+            "attachment-tags": [250, 250, 20],
+            "attachment-details": [10],
+          }
+        : {
+            "attachment-candidate-set": [501, 520],
+            "attachment-details": [250, 250, 20, 10],
+          }),
     },
   })),
   {
@@ -567,8 +573,8 @@ const PLAN_PATHS: readonly {
       limit: 10,
     },
     reads: {
-      "parent-leaf-candidate-set": [520],
-      "parent-child-candidate-set": [500, 20],
+      "parent-leaf-candidate-set": [520, 520],
+      "parent-child-candidate-set": [500, 1, 500, 20],
       "attachment-universe-rows": [500, 20],
       "hydrate-chunk": [250, 250, 20],
       "attachment-details": [10],
@@ -583,7 +589,7 @@ const PLAN_PATHS: readonly {
       limit: 10,
     },
     reads: {
-      "attachment-candidate-set": [651],
+      "attachment-candidate-set": [501, 651],
       "attachment-scan-page": [0, 500, 500, 500, 500, 500, 100],
       "attachment-details": [
         250, 250, 250, 250, 250, 250, 250, 250, 250, 250, 100, 10,
@@ -751,7 +757,7 @@ const PLAN_PATHS: readonly {
       limit: null,
     },
     reads: {
-      "candidate-set": [520],
+      "candidate-set": [501, 520],
       "universe-rows": [500, 20],
       "hydrate-chunk": [250, 250, 250, 250, 20, 20, 250, 250, 20],
     },
@@ -764,7 +770,7 @@ const PLAN_PATHS: readonly {
       limit: 10,
     },
     reads: {
-      "candidate-set": [BULK_CAP + 1],
+      "candidate-set": [501, BULK_CAP + 1],
       "scan-page": [500, 500, 500, 500, 500, 100],
       "hydrate-chunk": [250, 250, 250, 250, 250, 250, 250, 250, 250, 250, 100],
     },
@@ -778,7 +784,7 @@ const PLAN_PATHS: readonly {
     },
     result: { returnedCount: 10, truncated: true },
     reads: {
-      "candidate-set": [520, 0],
+      "candidate-set": [501, 520, 0],
       "universe-rows": [500, 20],
       "hydrate-chunk": [250, 250, 20],
     },
@@ -792,7 +798,7 @@ const PLAN_PATHS: readonly {
     },
     result: { returnedCount: 10, truncated: true },
     reads: {
-      "candidate-set": [BULK_CAP + 1, 520],
+      "candidate-set": [501, 501, BULK_CAP + 1, 520],
       "universe-rows": [500, 20],
       "hydrate-chunk": [250, 250, 20],
     },
@@ -805,7 +811,7 @@ const PLAN_PATHS: readonly {
       limit: 10,
     },
     reads: {
-      "candidate-set": [520, 1],
+      "candidate-set": [501, 1],
       "universe-rows": [1],
       "hydrate-chunk": [1, 1],
     },
@@ -832,7 +838,7 @@ const PLAN_PATHS: readonly {
       limit: 10,
     },
     reads: {
-      "candidate-set": [3, 0, 0, BULK_CAP + 1],
+      "candidate-set": [3, 0, 0, 501, 0, BULK_CAP + 1],
       "universe-rows": [2],
       "scan-page": [500, 500, 500, 500, 500, 100],
       "hydrate-chunk": [
@@ -1111,7 +1117,8 @@ describe("the Items one statement reads", () => {
   );
 });
 
-const WINDOWED_READER = /(?:scan-page|row-count|top-papers-by-date)$/;
+const WINDOWED_READER =
+  /(?:scan-page|(?<!annotation-)row-count|top-papers-by-date)$/;
 
 describe("the newest papers that match", () => {
   const CHUNK = 250;
@@ -1696,9 +1703,12 @@ it("reads a mark's sibling list once even when its paper has several hydrate chu
 }, 30000);
 
 describe("Relation List candidate bounds", () => {
-  it.each([0, 1])(
-    "bounds matching child pages before the distinct-parent cap (ratio %s)",
-    async (capRatio) => {
+  it.each([
+    [{ capRatio: 0, candidateFirstLook: 0 }, 501],
+    [{ capRatio: 1 }, 2084],
+  ])(
+    "bounds matching child pages before the distinct-parent cap (%o)",
+    async (tuning, elements) => {
       const query = collectQuery(ITEMS, {
         libraries: [BULK_LIBRARY],
         filter: 'annotations.filter(value.type == "highlight").length > 0',
@@ -1708,7 +1718,7 @@ describe("Relation List candidate bounds", () => {
       const { db } = await database("annotations");
       const actual = await runEffect(query, {
         client: db,
-        tuning: { capRatio },
+        tuning,
       });
       const scan = await runEffect(query, {
         client: db,
@@ -1719,11 +1729,9 @@ describe("Relation List candidate bounds", () => {
       const pages = itemsRead(actual.events, "annotation-candidate-set");
       expect(pages.length).toBeGreaterThan(0);
       expect(pages.every((size) => size <= 501)).toBe(true);
-      expect(pages.reduce((sum, count) => sum + count, 0)).toBe(
-        capRatio === 0 ? 501 : 2084,
-      );
+      expect(pages.reduce((sum, count) => sum + count, 0)).toBe(elements);
       expect(itemsRead(actual.events, "scan-page").length > 0).toBe(
-        capRatio === 0,
+        elements === 501,
       );
     },
   );
@@ -1860,9 +1868,11 @@ it("reads fewer Attachment rows for a selective Parent Record Tag", async () => 
   });
   expect(resultOf(actual)).toEqual(resultOf(scan));
   expect(resultOf(actual).returnedCount).toBe(520);
-  expect(itemsRead(actual.events, "parent-leaf-candidate-set")).toEqual([1040]);
+  expect(itemsRead(actual.events, "parent-leaf-candidate-set")).toEqual([
+    1040, 1040,
+  ]);
   expect(itemsRead(actual.events, "parent-child-candidate-set")).toEqual([
-    500, 20, 0,
+    500, 1, 500, 20, 0,
   ]);
   expect(itemsRead(actual.events, "attachment-scan-page")).toEqual([]);
   expect(

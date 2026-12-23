@@ -340,6 +340,7 @@ export class SelectionOverlay implements Disposable {
       "zpr:pointer-events-auto zpr:absolute zpr:touch-none",
     );
     area.dataset.end = end;
+    area.dataset.ignoreSwipe = "true";
     const stem = this.#part(
       "selection-stem",
       "zpr:pointer-events-none zpr:absolute zpr:bg-accent",

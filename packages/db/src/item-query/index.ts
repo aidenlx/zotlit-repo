@@ -52,7 +52,7 @@ export {
   readItemAnnotations,
   readAttachmentAnnotations,
   readAnnotationScanPage,
-  readAnnotationRowCount,
+  readAllAnnotationsRowCount,
   readAnnotationCandidateSet,
   type AnnotationCandidateLeaf,
   readAnnotationUniverseRows,

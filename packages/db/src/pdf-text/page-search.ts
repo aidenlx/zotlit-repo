@@ -1,10 +1,9 @@
 import type { ZoteroDatabase } from "#client/database.ts";
+import type { PageFacts } from "#pdf-record/index.ts";
 import type { UnitQuery, UnitRange } from "#search/unit-search.ts";
 
 import type { PageLines } from "./page-text.ts";
 import { pageBody, withNextPage } from "./page-text.ts";
-import type { PdfTextPage } from "./record.ts";
-import { decodePages, partOfPage } from "./record.ts";
 import { filesWithPages } from "./sql/filesWithPages.sql";
 import { pageRanks } from "./sql/pageRanks.sql";
 import { pageRanksIn } from "./sql/pageRanksIn.sql";
@@ -12,6 +11,7 @@ import { pagesAt } from "./sql/pagesAt.sql";
 import { partsAt } from "./sql/partsAt.sql";
 import type { PdfAttachment } from "./store.ts";
 
+import { decodePages, partOfPage } from "#pdf-record/index.ts";
 import { textMarks } from "#search/unit-marks.ts";
 
 export interface PageRow extends PdfAttachment {
@@ -112,9 +112,9 @@ export function pageMarks(
           ),
         }),
       )
-      .map(({ textID, part, data }): [string, PdfTextPage[]] => [
+      .map(({ textID, part, data }): [string, PageFacts[]] => [
         `${textID} ${part}`,
-        decodePages([inflate(data)]),
+        decodePages(inflate(data)),
       ]),
   );
   const bodyOf = (textID: number, pageIndex: number, lines: string) =>

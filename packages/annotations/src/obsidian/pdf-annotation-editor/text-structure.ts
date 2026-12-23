@@ -18,20 +18,6 @@ export function readerPageSource(document_: ReaderDocument): PdfPageSource {
   };
 }
 
-export function uncachedReaderPageSource(
-  document_: ReaderDocument,
-): PdfPageSource {
-  return {
-    ...readerPageSource(document_),
-    getChars: async (pageIndex) => {
-      const page = await requireOpen(document_.page(pageIndex));
-      const content = await page.getTextContent({ includeChars: true });
-      page.cleanup();
-      return zoteroChars(content);
-    },
-  };
-}
-
 async function requireOpen<A>(read: Promise<A | null>): Promise<A> {
   const value = await read;
   if (value === null)

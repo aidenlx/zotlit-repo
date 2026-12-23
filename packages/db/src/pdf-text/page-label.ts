@@ -1,7 +1,8 @@
+import type { PageFacts, PageStructureRecord } from "#pdf-record/index.ts";
+
 import { regex } from "@zotlit/config/regex";
 
 import { edgeTexts } from "./page-text.ts";
-import type { PdfTextPage } from "./record.ts";
 
 const FIRST_NUMBER = regex(
   "^[-–—\\s]*(?<prefix>[A-Za-z]?)(?<number>\\d{1,5})(?![\\d.,:]*\\d)",
@@ -13,7 +14,7 @@ const LAST_NUMBER = regex(
 );
 
 const prefixByCandidateNumber = (
-  page: PdfTextPage,
+  page: PageFacts,
 ): ReadonlyMap<number, string> =>
   new Map(
     edgeTexts(page).flatMap((text) =>
@@ -37,7 +38,7 @@ const mostFrequent = (texts: readonly string[]): string =>
   )[0]![0];
 
 /** The numbers at the page edges that go up by one with each page. */
-function printedLabels(pages: readonly PdfTextPage[]): (string | null)[] {
+function printedLabels(pages: readonly PageFacts[]): (string | null)[] {
   const numbers = pages.map(prefixByCandidateNumber);
   const pagesOf = Map.groupBy(
     numbers.flatMap((found, page) =>
@@ -74,13 +75,18 @@ export interface PageLabel {
   readonly fallback: string | null;
 }
 
-export function pageLabels(pages: readonly PdfTextPage[]): PageLabel[] {
-  const printed = printedLabels(pages);
-  return pages.map(({ labels: { catalog, detected } }, page) => ({
-    printed: printed[page]!,
-    fallback: detected ?? catalog,
+export const pageLabels = ({
+  pages,
+  detectedLabels,
+  pageLabels: catalog,
+}: Pick<
+  PageStructureRecord,
+  "pages" | "detectedLabels" | "pageLabels"
+>): PageLabel[] =>
+  printedLabels(pages).map((printed, page) => ({
+    printed,
+    fallback: detectedLabels[page] ?? catalog?.[page] ?? null,
   }));
-}
 
 const PAGE_RANGE = regex(
   "^\\s*(?<prefix>[A-Za-z]?)(?<first>\\d+)\\s*[-–—]+\\s*[A-Za-z]?(?<last>\\d+)\\s*$",

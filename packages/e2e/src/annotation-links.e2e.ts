@@ -1109,11 +1109,10 @@ describe.skipIf(!reachable)("Annotation links", () => {
     "searches annotations from the cursor and inserts the chosen one, with no space before a trigger typed right after a word",
     async () => {
       const url = durableLink(FIRST_PAGE.key, FIRST_PAGE.pageLabel);
+      // The Fixture library has two copies of this paper with the same highlight, so the query names one copy.
+      const typed = `[>MESSAGE tag:visualization color:blue paper:${annotationItem.citationKey}`;
 
-      const outcome = await searchAndInsert(
-        "[>MESSAGE tag:visualization color:blue",
-        FIRST_PAGE.text!,
-      );
+      const outcome = await searchAndInsert(typed, FIRST_PAGE.text!);
 
       expect(outcome.citationOpen).toBe(false);
       expect(outcome.rows).toEqual([
@@ -1130,11 +1129,12 @@ describe.skipIf(!reachable)("Annotation links", () => {
       expect(outcome.text).not.toContain("[>");
       expect(outcome.use).toBe("cited");
 
-      const afterWord = await searchAndInsert(
-        "[>MESSAGE tag:visualization color:blue",
-        FIRST_PAGE.text!,
-        { line: "As argued", ch: 9, inline: true, typeOn: "next" },
-      );
+      const afterWord = await searchAndInsert(typed, FIRST_PAGE.text!, {
+        line: "As argued",
+        ch: 9,
+        inline: true,
+        typeOn: "next",
+      });
 
       expect(afterWord.text).toBe(
         `# Draft\n\nAs argued${inlineOf(FIRST_PAGE)} next`,

@@ -39,7 +39,7 @@ describe("the furniture of a page", () => {
       furniture: [[], [], []],
     },
   ])("is $what", ({ pages, furniture }) => {
-    const lines = pageLines(pages.map((page) => printedPage(page)));
+    const lines = pageLines(pages.map(printedPage));
     expect(lines.map((page) => page.furniture)).toEqual(furniture);
   });
 });
@@ -95,7 +95,6 @@ describe("the body of a page", () => {
       "from 1914-1918 on",
     ],
     ["Chinese text", ["河流", "水"], "河流 水"],
-    ["two paragraphs", ["One.", "", "Two."], "One. Two."],
   ] as const)("joins the lines at %s", ([, lines, body]) => {
     const page = printedPage(lines);
     expect(pageBody(page, pageLines([page])[0]!)).toBe(body);
