@@ -1,5 +1,7 @@
 import type { StructuredChar } from "#chars.ts";
 
+import { median } from "#printed-lines.ts";
+
 export type Extent = readonly [low: number, high: number];
 
 /** A line in its own directions, so that text that runs up is as text that runs right. */
@@ -32,9 +34,6 @@ const around = (extents: readonly Extent[]): Extent => [
   Math.min(...extents.map(([low]) => low)),
   Math.max(...extents.map(([, high]) => high)),
 ];
-
-const median = (values: readonly number[]): number =>
-  values.toSorted((a, b) => a - b)[values.length >> 1]!;
 
 export const alongOf = (char: StructuredChar, vertical: boolean): Extent =>
   vertical ? [char.rect[1], char.rect[3]] : [char.rect[0], char.rect[2]];

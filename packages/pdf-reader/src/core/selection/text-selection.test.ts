@@ -44,7 +44,11 @@ it.skipIf(!testElectron)(
     });
     expect(turned.got).toBe(turned.wanted);
     expect(turned.offBy).toBeLessThan(3);
-    expect(columns).toEqual({ endsAboveStart: true, handlesUnderBar: 0 });
+    expect(columns).toEqual({
+      endsAboveStart: true,
+      handlesUnderBar: 0,
+      overCoveredSpace: false,
+    });
     expect(menus).toEqual({
       afterSelecting: 0,
       copied: "resume",

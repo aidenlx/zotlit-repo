@@ -43,6 +43,7 @@ export interface TextSelectionReport {
   readonly columns: {
     readonly endsAboveStart: boolean;
     readonly handlesUnderBar: number;
+    readonly overCoveredSpace: boolean;
   };
   readonly menus: {
     readonly afterSelecting: number;
@@ -376,7 +377,30 @@ async function columns(): Promise<TextSelectionReport["columns"]> {
         handle.top < bar.bottom &&
         handle.bottom > bar.top,
     ).length,
+    overCoveredSpace: await barOverCoveredSpace(reader, hand, lines[0]!),
   };
+}
+
+/** Obsidian's floating bar covers the last part of the page on a phone. */
+async function barOverCoveredSpace(
+  reader: PdfReader,
+  hand: Hand,
+  line: DOMRect,
+): Promise<boolean> {
+  const view = reader.container.getBoundingClientRect();
+  const free = 130;
+  reader.root.style.setProperty(
+    "--view-bottom-spacing",
+    `${view.height - free}px`,
+  );
+  const [x, y] = middle(line);
+  const lineAt = 40;
+  reader.container.scrollTop += y - view.top - lineAt;
+  await (await hand.press([x, view.top + lineAt])).lift();
+  const { bottom } = reader.root
+    .querySelector("[data-zpr-part='selection-bar']")!
+    .getBoundingClientRect();
+  return bottom > view.top + free;
 }
 
 async function menus(): Promise<TextSelectionReport["menus"]> {

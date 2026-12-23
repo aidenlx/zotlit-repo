@@ -104,7 +104,8 @@ export class SelectionOverlay implements Disposable {
     this.#handles = { start: this.#handle("start"), end: this.#handle("end") };
     this.bar = this.#part(
       "selection-bar",
-      "zpr:pointer-events-auto zpr:absolute",
+      // Obsidian's floating bar covers the last --view-bottom-spacing of a view on a phone.
+      "zpr:pointer-events-auto zpr:absolute zpr:mb-(--view-bottom-spacing,0px)",
     );
     this.#loupe = scroller.ownerDocument.createElement("canvas");
     this.#loupe.dataset.zprPart = "selection-loupe";
@@ -187,12 +188,15 @@ export class SelectionOverlay implements Disposable {
     const lowest = tips.reduce((a, b) => (b.y > a.y ? b : a));
     const above = highest.y - clear - height;
     const below = lowest.y + clear;
-    const fits = (y: number) => y >= view.top && y + height <= view.bottom;
+    const { marginBottom } =
+      this.bar.ownerDocument.defaultView!.getComputedStyle(this.bar);
+    const bottom = view.bottom - Math.max(Number.parseFloat(marginBottom), 0);
+    const fits = (y: number) => y >= view.top && y + height <= bottom;
     const y = fits(above)
       ? above
       : fits(below)
         ? below
-        : (view.top + view.bottom - height) / 2;
+        : (view.top + bottom - height) / 2;
     const near = y === below ? lowest.x : highest.x;
     const x = clamp(near - width / 2, [
       view.left + BAR_GAP,
