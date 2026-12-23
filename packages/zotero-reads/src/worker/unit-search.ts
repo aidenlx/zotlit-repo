@@ -131,7 +131,6 @@ export interface FindOptions {
 interface Ranked {
   readonly hit: SearchHit;
   readonly score: number;
-  /** Of two hits with one score, the one changed last comes first. */
   readonly modified: string;
 }
 
@@ -194,7 +193,6 @@ const relevance =
     );
   };
 
-/** The papers whose Zotero key or citation key the search gives, when it is one word with no quotes. */
 function papersWithKey(
   db: ZoteroDatabase,
   terms: SearchRequest["terms"],

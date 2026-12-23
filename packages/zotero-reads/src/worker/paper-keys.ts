@@ -14,7 +14,7 @@ export interface CitedRow {
   readonly prefix: number;
 }
 
-/** The papers whose citation key starts with the text, the shortest key first. */
+/** In the order of the hits: first the keys that start with the text as typed, then those that start with its cleaned form, each with the shortest key first. */
 export function papersWithCitationKey(
   db: ZoteroDatabase,
   typed: string,

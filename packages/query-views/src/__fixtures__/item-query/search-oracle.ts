@@ -28,7 +28,6 @@ export interface OracleUnit {
   readonly itemID: number;
   readonly attachmentID: number | null;
   readonly paperID: number | null;
-  /** Of a record only. */
   readonly citationKey?: string;
   readonly texts: Readonly<Record<string, string>>;
   readonly fields: readonly (readonly string[])[];
