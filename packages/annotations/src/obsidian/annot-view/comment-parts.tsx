@@ -285,7 +285,6 @@ export function HeldDraftSlot({
   return <div ref={ref} {...rest} />;
 }
 
-/** The change waits on this device until Zotero has it. */
 export function UnsentMark({ className }: { className?: string }) {
   return (
     <span

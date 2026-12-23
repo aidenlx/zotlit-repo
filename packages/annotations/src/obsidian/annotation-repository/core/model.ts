@@ -165,12 +165,10 @@ export type UnsentStatus =
   | {
       kind: "refused";
       refusal: Refusal;
-      /** `delete`: the annotation is still in Zotero, so it shows again. */
       wish: "save" | "delete";
       /** Zotero has no copy, so giving up loses the annotation. */
       onlyCopy: boolean;
     }
-  /** The `mutation` holds the two versions. */
   | { kind: "question" }
   | { kind: "deleted-in-zotero" };
 

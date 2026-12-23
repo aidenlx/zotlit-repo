@@ -208,7 +208,7 @@ export function MarkPopupVerbs({
         </MarkPopupControl>
       )}
       {waiting && (
-        <UnsentMark className="zt:absolute zt:inset-y-0 zt:start-full" />
+        <UnsentMark className="zt:absolute zt:inset-y-0 zt:start-full zt:ms-1" />
       )}
     </>
   );

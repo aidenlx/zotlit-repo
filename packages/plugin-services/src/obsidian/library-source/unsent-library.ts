@@ -71,7 +71,9 @@ export function unsentLibraryLines({
     ...(decisions > 0
       ? [m.settings_online_unsent_decisions({ count: decisions })]
       : []),
-    ...(waiting + decisions === 0 ? [m.settings_online_unsent_none()] : []),
+    ...(waiting + decisions + otherAccounts === 0
+      ? [m.settings_online_unsent_none()]
+      : []),
     ...(otherAccounts > 0
       ? [m.settings_online_unsent_other_account({ count: otherAccounts })]
       : []),

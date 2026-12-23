@@ -56,10 +56,8 @@ type UnsentDecision = Extract<
   { kind: "refused" | "deleted-in-zotero" }
 >;
 
-/** What an annotation asks the researcher to decide. */
 export type Decision = WriteConflict | UnsentDecision;
 
-/** `null`: the annotation has no unsent change, or the change only waits. */
 export function unsentDecision(
   unsent: UnsentStatus | null,
   mutation: MutationState,

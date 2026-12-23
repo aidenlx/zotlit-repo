@@ -29,7 +29,6 @@ export function deleteConfirmation(count: number): ConfirmOptions {
 
 type CopiedCard = Pick<AnnotationRecord, "text" | "comment">;
 
-/** Asks one time before `giveUp` when no other copy of the annotation exists. */
 export function giveUpUnsent(
   card: CopiedCard,
   unsent: UnsentStatus | null,
