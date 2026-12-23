@@ -23,18 +23,19 @@ export interface StructuredChar extends ZoteroChar {
   ignorable?: boolean;
 }
 
-export interface StructuredPage {
+export interface StructuredPage<Char extends ZoteroChar = ZoteroChar> {
   readonly pageIndex: number;
   readonly viewBox: Rect;
-  readonly chars: readonly StructuredChar[];
+  readonly chars: readonly (StructuredChar & Char)[];
 }
 
-export function structureChars(
+export function structureChars<Char extends ZoteroChar>(
   pageIndex: number,
   viewBox: Rect,
-  zoteroChars: readonly ZoteroChar[],
-): StructuredPage {
-  const chars = getStructuredChars(zoteroChars);
+  zoteroChars: readonly Char[],
+): StructuredPage<Char> {
+  // The port puts its fields on the objects that it gets, so the other fields stay.
+  const chars = getStructuredChars(zoteroChars) as (StructuredChar & Char)[];
   for (const char of chars) char.pageIndex = pageIndex;
   return { pageIndex, viewBox, chars };
 }
