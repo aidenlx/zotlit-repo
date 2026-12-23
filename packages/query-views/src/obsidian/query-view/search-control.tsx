@@ -103,7 +103,7 @@ function FieldRow({
     <div
       ref={row}
       className={cn(
-        "zt:shrink-0 zt:border-b-(length:--border-width) zt:border-(--table-border-color) zt:py-(--size-2-2) zt:ps-(--zt-query-toolbar-inset-start,var(--size-2-1)) zt:pe-(--zt-query-toolbar-inset-end,var(--size-2-1)) zt:in-[.print]:hidden",
+        "zt:shrink-0 zt:border-b-(length:--border-width) zt:border-(--table-border-color) zt:py-(--size-2-2) zt:ps-(--zt-query-toolbar-inset-start,var(--size-2-2)) zt:pe-(--zt-query-toolbar-inset-end,var(--size-2-2)) zt:in-[.print]:hidden",
         className,
       )}
       {...hook}

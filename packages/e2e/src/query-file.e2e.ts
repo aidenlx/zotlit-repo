@@ -1,5 +1,8 @@
+import { isDeepStrictEqual } from "node:util";
 import { describe, expect, it } from "vitest";
 
+import type { QueryFileView as QueryFileViewText } from "@zotlit/query-views/core/query-view/query-file.ts";
+import { parseQueryFile } from "@zotlit/query-views/core/query-view/query-file.ts";
 import { searchQueryFileText } from "@zotlit/query-views/core/query-view/search-query-file.ts";
 import type { QueryFileView } from "@zotlit/query-views/obsidian/query-view/file-view.ts";
 import { LIBRARIES } from "@zotlit/scripts/fixture";
@@ -15,6 +18,13 @@ import { byItem, itemsByModified } from "./e2e-run-query-types.ts";
 import { revealQueryView, readQueryViewUntil } from "./note-query-view.ts";
 import { cliCommand, obRun, obRunUntil, waitFor } from "./obsidian-cli.ts";
 import type { EmptyView } from "./page-host.ts";
+import * as walk from "./walk/walk.ts";
+
+const searchOf = (view: QueryFileViewText | undefined) => ({
+  search: view?.search,
+  filters: view?.filters,
+});
+
 describe.skipIf(!reachable)("End-to-end Run", () => {
   registerEndToEndRunHooks();
   it("opens a Query File in a tab with cards grouped by Item, with Zotero closed", async () => {
@@ -518,7 +528,7 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
       expect(opened, gesture).toMatch(/\.zotquery$/);
     }
   }, 180000);
-  it("gives the rows of a search, best match first, in a query file, a query block, an embed and the file that the answer of the search writes", async () => {
+  it("gives the rows of a search, best match first, in a query file, a query block and an embed, and saves a typed search as the file that its answer writes", async () => {
     const scratchFiles: string[] = [];
     await using cleanup = new AsyncDisposableStack();
     cleanup.defer(() =>
@@ -674,24 +684,43 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
     const condition = await answered("data tag:figure");
     expect(condition.rows.length).toBeGreaterThan(0);
     expect(condition.filter).toContain("match.");
-    await openFile(
-      "query-files/Data and figure.zotquery",
+    const typed = "query-files/Data and figure.zotquery";
+    const answerFile = (found: Pick<Answered, "rest" | "filter">) =>
       searchQueryFileText({
         from: "items",
         name: "data tag:figure",
-        search: condition.rest,
-        filter: condition.filter,
-      }),
+        search: found.rest,
+        filter: found.filter,
+      });
+    await openFile(typed, answerFile({ rest: null, filter: null }));
+    await shownWhen(
+      ({ file, rows }) => file === typed && rows.length > condition.rows.length,
+    );
+    await walk.click(run.vaultId, {
+      sel: '.workspace-leaf.mod-active [data-query-toolbar="search"]',
+    });
+    await walk.type(run.vaultId, "data tag:figure");
+    await walk.press(run.vaultId, "Enter");
+    const saved = parseQueryFile(answerFile(condition)).views[0]!;
+    await obRunUntil(
+      run.vaultId,
+      ({ app }, { typed }) => app.vault.adapter.read(typed),
+      { typed },
+      {
+        ready: (text) =>
+          isDeepStrictEqual(
+            searchOf(parseQueryFile(text).views[0]),
+            searchOf(saved),
+          ),
+        what: "the words and the condition of the typed search in the file",
+        tries: 120,
+      },
     );
     expect(
       await shownWhen(
-        (shown) =>
-          shown.file === "query-files/Data and figure.zotquery" &&
-          shown.rows.length > 0,
+        ({ file, rows }) =>
+          file === typed && rows.length === condition.rows.length,
       ),
-    ).toEqual({
-      file: "query-files/Data and figure.zotquery",
-      rows: condition.rows,
-    });
+    ).toEqual({ file: typed, rows: condition.rows });
   }, 180000);
 });

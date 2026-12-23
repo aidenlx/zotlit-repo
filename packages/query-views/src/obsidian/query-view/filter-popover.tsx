@@ -48,7 +48,7 @@ import {
   expressionVocabulary,
   useFilterExpressions,
 } from "./expression-vocabulary.ts";
-import { shownFile, shownView, useQueryViewState } from "./model.ts";
+import { shownFile, useQueryViewState } from "./model.ts";
 import { propertyIcon } from "./property-icon.ts";
 import type { LiteratureNotes, VaultPropertyType } from "./table-notes.ts";
 import { useVaultPropertyNames, useVaultVersion } from "./vault-cell.tsx";
@@ -348,7 +348,8 @@ function conditionCount(tree: MatchFilter | undefined): number {
 
 export function FilterButton({ view }: { view: QueryView }) {
   const file = useQueryViewState(view, shownFile);
-  const shown = useQueryViewState(view, shownView);
+  // The rows of the file, also while the search field has a text that is not saved.
+  const shown = useQueryViewState(view, () => view.document.view);
   const filterIssue = useQueryViewState(
     view,
     (s) => s.failure?.filterIssue ?? null,

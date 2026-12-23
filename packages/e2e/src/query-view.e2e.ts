@@ -3690,7 +3690,7 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
     expect(cards.text).toContain("limit: 100\n");
   }, 180000);
 
-  it("finds the same Items in the Table, List and Cards from one search, and Cards name and show properties as the Table does", async () => {
+  it("finds the same Items in the shown rows of the Table, List and Cards, and Cards name and show properties as the Table does", async () => {
     const path = "query-files/Items in three layouts.zotquery";
     const layout = await obRun(
       run.vaultId,
@@ -3851,20 +3851,25 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
             app.workspace.getMostRecentLeaf()!
               .view as import("obsidian").ItemView
           ).contentEl;
-          if (
-            el.querySelector<HTMLInputElement>("[data-query-search]") == null
-          ) {
+          if (el.querySelector<HTMLInputElement>("[data-query-find]") == null) {
             press(
-              el.querySelector<HTMLElement>('[data-query-toolbar="search"]'),
-              "Search",
+              el.querySelector<HTMLElement>("[data-query-results]"),
+              "Results",
             );
-            await until("search field", () =>
-              el.querySelector<HTMLInputElement>("[data-query-search]")!,
+            press(
+              await until("Find in these results", () =>
+                activeDocument.querySelector<HTMLElement>(
+                  "[data-query-find-open]",
+                ),
+              ),
+              "Find in these results",
+            );
+            await until("find field", () =>
+              el.querySelector<HTMLInputElement>("[data-query-find]"),
             );
           }
-          const input = el.querySelector<HTMLInputElement>(
-            "[data-query-search]",
-          )!;
+          const input =
+            el.querySelector<HTMLInputElement>("[data-query-find]")!;
           Object.getOwnPropertyDescriptor(
             HTMLInputElement.prototype,
             "value",

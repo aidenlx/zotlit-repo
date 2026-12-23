@@ -19,6 +19,11 @@
   line-height: var(--line-height-tight);
 }
 
+/* Obsidian clears the padding of the content of each editor in a note. */
+.markdown-source-view.mod-cm6 .zt-query-note [data-query-search] .cm-content {
+  padding-block: var(--zt-search-pad);
+}
+
 .cm-embed-block:has(> .zt-query-note) {
   --zt-query-toolbar-inset-end: calc(var(--icon-m) + var(--size-4-4));
 }
