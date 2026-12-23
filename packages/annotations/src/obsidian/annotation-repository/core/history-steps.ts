@@ -1,36 +1,31 @@
+import type { LockReason } from "#core/annotation-repository/lock.ts";
 import type {
   HistoryChange,
+  HistoryContent,
   HistoryDirection,
   HistoryFields,
   HistoryOutcome,
+  HistoryStep,
   PendingExistenceStep,
   PendingStep,
   TagHistoryStep,
 } from "#obsidian/annotation-repository/history.ts";
 import type {
   AnnotationTag,
+  GeometryEdit,
   MutationState,
   TagChange,
+  TextField,
   WriteFailure,
 } from "#obsidian/annotation-repository/write.ts";
 import { Effect } from "effect";
 
-import { autosaveDue, draftFor } from "./draft-store.ts";
-import { holding, writeHolding } from "./lists.ts";
+import type { HistoryHost } from "./history-record.ts";
 import type { AnnotationRecord } from "./model.ts";
-import { DRAFT_FIELDS, proposedTags } from "./model.ts";
-import type { CoreState } from "./state.ts";
-import type { WriteReadError, WriteRunFailed } from "./writes.ts";
-import {
-  command,
-  createAnnotation,
-  deleteAnnotation,
-  discardConflict,
-  firstHeldLockRefusal,
-  patchColor,
-  patchGeometry,
-  writeBlocked,
-  writeText,
+import type {
+  CreateOutcome,
+  WriteReadError,
+  WriteRunFailed,
 } from "./writes.ts";
 
 import {
@@ -49,122 +44,153 @@ import {
   mergeTags,
   noTagChange,
   tagChange,
-  tagsPatch,
   TEXT_FIELDS,
 } from "#obsidian/annotation-repository/write.ts";
 
 type StepError = WriteRunFailed | WriteReadError;
 
+type StepWrite = Effect.Effect<MutationState, WriteRunFailed>;
+
+export interface StepHost extends HistoryHost {
+  savePending(attachmentKey: string): boolean;
+  beingEdited(annotationKey: string): Effect.Effect<boolean>;
+  blocked(attachmentKey: string): Effect.Effect<WriteFailure | null>;
+  locked(
+    annotationKeys: readonly string[],
+    kind: HistoryStep["kind"],
+  ): Effect.Effect<LockReason | null>;
+  /** The record that a write starts from. */
+  held(
+    annotationKey: string,
+  ): Effect.Effect<AnnotationRecord | undefined, WriteReadError>;
+  /** The record after a write. */
+  settled(annotationKey: string): Effect.Effect<AnnotationRecord | undefined>;
+  recolor(annotationKey: string, color: string): StepWrite;
+  writeText(annotationKey: string, field: TextField, value: string): StepWrite;
+  moveTo(annotationKey: string, edit: GeometryEdit): StepWrite;
+  /** `sent`: the record that the tags were merged into. */
+  changeTags(
+    annotationKey: string,
+    change: TagChange<AnnotationTag>,
+  ): Effect.Effect<
+    { outcome: MutationState; sent: AnnotationRecord | undefined },
+    WriteRunFailed
+  >;
+  erase(annotationKey: string): StepWrite;
+  restore(
+    attachmentKey: string,
+    annotationKey: string,
+    content: HistoryContent,
+  ): Effect.Effect<CreateOutcome, WriteReadError>;
+  discard(annotationKey: string): Effect.Effect<void>;
+}
+
 const openHistory = Effect.fnUntraced(function* (
-  core: CoreState,
+  host: HistoryHost,
   attachmentKey: string,
 ) {
-  const standing = core.histories.get(attachmentKey);
+  const standing = host.histories.get(attachmentKey);
   if (standing) {
     standing.hold();
     return;
   }
-  core.histories.set(attachmentKey, new AnnotationHistory());
+  host.histories.set(attachmentKey, new AnnotationHistory());
   yield* Effect.logDebug("An annotation history opened").pipe(
     Effect.annotateLogs({ attachmentKey }),
   );
-  core.publish({ _tag: "history-changed", attachmentKey });
+  host.publish({ _tag: "history-changed", attachmentKey });
 });
 
 const closeHistory = Effect.fnUntraced(function* (
-  core: CoreState,
+  host: HistoryHost,
   attachmentKey: string,
 ) {
-  const standing = core.histories.get(attachmentKey);
+  const standing = host.histories.get(attachmentKey);
   if (!standing || standing.release() > 0) return;
-  core.histories.delete(attachmentKey);
+  host.histories.delete(attachmentKey);
   yield* Effect.logDebug("An annotation history closed").pipe(
     Effect.annotateLogs({ attachmentKey }),
   );
-  core.publish({ _tag: "history-changed", attachmentKey });
+  host.publish({ _tag: "history-changed", attachmentKey });
 });
 
 function canUndo(
-  core: CoreState,
+  host: StepHost,
   attachmentKey: string,
 ): Effect.Effect<boolean> {
-  return stepStands(core, attachmentKey, "undo");
+  return stepStands(host, attachmentKey, "undo");
 }
 
 function canRedo(
-  core: CoreState,
+  host: StepHost,
   attachmentKey: string,
 ): Effect.Effect<boolean> {
-  return stepStands(core, attachmentKey, "redo");
+  return stepStands(host, attachmentKey, "redo");
 }
 
 function undo(
-  core: CoreState,
+  host: StepHost,
   attachmentKey: string,
 ): Effect.Effect<HistoryOutcome, StepError> {
-  return stepHistory(core, attachmentKey, "undo");
+  return stepHistory(host, attachmentKey, "undo");
 }
 
 function redo(
-  core: CoreState,
+  host: StepHost,
   attachmentKey: string,
 ): Effect.Effect<HistoryOutcome, StepError> {
-  return stepHistory(core, attachmentKey, "redo");
+  return stepHistory(host, attachmentKey, "redo");
 }
 
 const stepHistory = Effect.fnUntraced(function* (
-  core: CoreState,
+  host: StepHost,
   attachmentKey: string,
   direction: HistoryDirection,
 ): Effect.fn.Return<HistoryOutcome, StepError> {
-  const history = core.histories.get(attachmentKey);
-  if (!history || core.steppingAttachments.has(attachmentKey))
+  const history = host.histories.get(attachmentKey);
+  if (!history || host.steppingAttachments.has(attachmentKey))
     return { kind: "idle" };
-  if (savePending(core, attachmentKey)) return { kind: "idle" };
+  if (host.savePending(attachmentKey)) return { kind: "idle" };
   const step = history.peek(direction);
-  if (!step || (yield* beingEdited(core, step))) return { kind: "idle" };
-  if (yield* writeBlocked(core, attachmentKey)) return { kind: "blocked" };
-  const locked = yield* firstHeldLockRefusal(
-    core,
+  if (!step || (yield* beingEdited(host, step))) return { kind: "idle" };
+  if (yield* host.blocked(attachmentKey)) return { kind: "blocked" };
+  const locked = yield* host.locked(
     step.changes.map(({ annotationKey }) => annotationKey),
     step.kind,
   );
-  if (locked) return { kind: "locked", reason: locked.failure.reason };
+  if (locked) return { kind: "locked", reason: locked };
 
   return yield* Effect.acquireUseRelease(
-    Effect.sync(() => core.steppingAttachments.add(attachmentKey)),
-    () => takeStep(core, step, { attachmentKey, direction, history }),
+    Effect.sync(() => host.steppingAttachments.add(attachmentKey)),
+    () => takeStep(host, step, { attachmentKey, direction, history }),
     () =>
       Effect.sync(() => {
-        core.steppingAttachments.delete(attachmentKey);
-        core.publish({ _tag: "history-changed", attachmentKey });
+        host.steppingAttachments.delete(attachmentKey);
+        host.publish({ _tag: "history-changed", attachmentKey });
       }),
   );
 });
 
 const stepStands = Effect.fnUntraced(function* (
-  core: CoreState,
+  host: StepHost,
   attachmentKey: string,
   direction: HistoryDirection,
 ) {
-  const step = core.histories.get(attachmentKey)?.peek(direction);
-  return !!step && !(yield* beingEdited(core, step));
+  const step = host.histories.get(attachmentKey)?.peek(direction);
+  return !!step && !(yield* beingEdited(host, step));
 });
 
 const beingEdited = Effect.fnUntraced(function* (
-  core: CoreState,
+  host: StepHost,
   step: PendingStep,
 ) {
-  for (const { annotationKey } of step.changes) {
-    for (const field of DRAFT_FIELDS) {
-      if (yield* draftFor(core, field, annotationKey)) return true;
-    }
-  }
+  for (const { annotationKey } of step.changes)
+    if (yield* host.beingEdited(annotationKey)) return true;
   return false;
 });
 
 const takeStep = Effect.fnUntraced(function* (
-  core: CoreState,
+  host: StepHost,
   step: PendingStep,
   {
     attachmentKey,
@@ -177,14 +203,14 @@ const takeStep = Effect.fnUntraced(function* (
   },
 ): Effect.fn.Return<HistoryOutcome, StepError> {
   if (step.kind === "existence") {
-    return yield* takeExistenceStep(core, step, {
+    return yield* takeExistenceStep(host, step, {
       attachmentKey,
       direction,
       history,
     });
   }
   if (step.kind === "tags") {
-    return yield* takeTagStep(core, step, {
+    return yield* takeTagStep(host, step, {
       attachmentKey,
       direction,
       history,
@@ -192,7 +218,7 @@ const takeStep = Effect.fnUntraced(function* (
   }
   const checked: { change: HistoryChange; record: AnnotationRecord }[] = [];
   for (const change of step.changes) {
-    const record = yield* heldRecord(core, change.annotationKey);
+    const record = yield* host.held(change.annotationKey);
     if (record && stillHolds(change.after, record)) {
       checked.push({ change, record });
       continue;
@@ -216,12 +242,12 @@ const takeStep = Effect.fnUntraced(function* (
   for (const { change, record } of checked) {
     const { annotationKey } = change;
     const before = historyFieldsOf(step.kind, record) ?? change.after;
-    let outcome = yield* stepWrite(core, annotationKey, change.before);
+    let outcome = yield* stepWrite(host, annotationKey, change.before);
     if (
       outcome.kind === "conflict" &&
       stillHeldAfterConflict(change.after, outcome.conflict)
     ) {
-      outcome = yield* stepWrite(core, annotationKey, change.before);
+      outcome = yield* stepWrite(host, annotationKey, change.before);
     }
     if (outcome.kind === "failed") {
       stopped = failedStep(outcome.failure, left, {
@@ -231,11 +257,11 @@ const takeStep = Effect.fnUntraced(function* (
       break;
     }
     if (outcome.kind !== "idle") {
-      yield* discardConflict(core, annotationKey);
+      yield* host.discard(annotationKey);
       stopped = { kind: "changed", annotationKey };
       break;
     }
-    const settled = (yield* holding(core, annotationKey))?.record;
+    const settled = yield* host.settled(annotationKey);
     left.push({
       annotationKey,
       before,
@@ -270,51 +296,40 @@ function failedStep(
   };
 }
 
-const heldRecord = Effect.fnUntraced(function* (
-  core: CoreState,
-  annotationKey: string,
-) {
-  const held = yield* writeHolding(core, annotationKey);
-  return held === "server-changed" ? undefined : held?.record;
-});
-
 function stepWrite(
-  core: CoreState,
+  host: StepHost,
   annotationKey: string,
   fields: HistoryFields,
 ): Effect.Effect<MutationState, WriteRunFailed> {
   return Effect.acquireUseRelease(
-    Effect.sync(() => core.steppingWrites.add(annotationKey)),
-    () => fieldWrite(core, annotationKey, fields),
-    () => Effect.sync(() => core.steppingWrites.delete(annotationKey)),
+    Effect.sync(() => host.steppingWrites.add(annotationKey)),
+    () => fieldWrite(host, annotationKey, fields),
+    () => Effect.sync(() => host.steppingWrites.delete(annotationKey)),
   );
 }
 
 function fieldWrite(
-  core: CoreState,
+  host: StepHost,
   annotationKey: string,
   fields: HistoryFields,
 ): Effect.Effect<MutationState, WriteRunFailed> {
   if (fields.color !== undefined) {
-    return patchColor(core, annotationKey, fields.color);
+    return host.recolor(annotationKey, fields.color);
   }
   for (const field of TEXT_FIELDS) {
     const value = fields[field];
     if (value !== undefined) {
-      return writeText(core, annotationKey, { field, value });
+      return host.writeText(annotationKey, field, value);
     }
   }
   if (fields.geometry !== undefined) {
-    return patchGeometry(core, annotationKey, {
-      edit: fields.geometry,
-      input: "pointer",
-    });
+    return host.moveTo(annotationKey, fields.geometry);
   }
   return Effect.succeed(IDLE);
 }
 
 const takeTagStep = Effect.fnUntraced(function* (
-  core: CoreState,
+  host: StepHost,
   step: TagHistoryStep,
   {
     attachmentKey,
@@ -327,7 +342,7 @@ const takeTagStep = Effect.fnUntraced(function* (
   },
 ): Effect.fn.Return<HistoryOutcome, StepError> {
   const [{ annotationKey, tags }] = step.changes;
-  const record = yield* heldRecord(core, annotationKey);
+  const record = yield* host.held(annotationKey);
   if (!record) {
     yield* Effect.logDebug(
       "A history step was dropped: Zotero no longer holds it",
@@ -350,28 +365,19 @@ const takeTagStep = Effect.fnUntraced(function* (
     return { kind: "stepped", annotationKey };
   }
 
-  let sent = record;
-  const outcome = yield* Effect.acquireUseRelease(
-    Effect.sync(() => core.steppingWrites.add(annotationKey)),
-    () =>
-      command(core, annotationKey, {
-        write: "tags",
-        request: (target, against) => {
-          sent = against;
-          return tagsPatch(target, mergeTags(annotationTags(against), reverse));
-        },
-        propose: (against) =>
-          proposedTags(mergeTags(annotationTags(against), reverse)),
-      }),
-    () => Effect.sync(() => core.steppingWrites.delete(annotationKey)),
+  const { outcome, sent } = yield* Effect.acquireUseRelease(
+    Effect.sync(() => host.steppingWrites.add(annotationKey)),
+    () => host.changeTags(annotationKey, reverse),
+    () => Effect.sync(() => host.steppingWrites.delete(annotationKey)),
   );
   history.drop(direction, step);
   if (outcome.kind === "failed") {
     return { kind: "failed", failure: outcome.failure };
   }
-  const settled = (yield* holding(core, annotationKey))?.record;
+  const settled = yield* host.settled(annotationKey);
   const left =
-    settled && tagChange(annotationTags(sent), annotationTags(settled));
+    settled &&
+    tagChange(annotationTags(sent ?? record), annotationTags(settled));
   if (left && !noTagChange(left)) {
     history.push(opposite(direction), {
       kind: step.kind,
@@ -382,7 +388,7 @@ const takeTagStep = Effect.fnUntraced(function* (
 });
 
 const takeExistenceStep = Effect.fnUntraced(function* (
-  core: CoreState,
+  host: StepHost,
   pending: PendingExistenceStep,
   {
     attachmentKey,
@@ -395,7 +401,7 @@ const takeExistenceStep = Effect.fnUntraced(function* (
   },
 ): Effect.fn.Return<HistoryOutcome, StepError> {
   for (const change of pending.changes) {
-    const record = (yield* heldRecord(core, change.annotationKey)) ?? null;
+    const record = (yield* host.held(change.annotationKey)) ?? null;
     if (sameContent(change.after.content ?? null, record)) continue;
     yield* Effect.logDebug(
       "A history step was dropped: Zotero holds another value",
@@ -421,7 +427,7 @@ const takeExistenceStep = Effect.fnUntraced(function* (
     const standing = change.after.content;
     if (wanted === null) {
       if (!standing) continue;
-      const erased = yield* deleteAnnotation(core, change.annotationKey);
+      const erased = yield* host.erase(change.annotationKey);
       if (erased.kind === "failed") {
         stopped = failedStep(erased.failure, left, {
           direction,
@@ -430,7 +436,7 @@ const takeExistenceStep = Effect.fnUntraced(function* (
         break;
       }
       if (erased.kind !== "idle") {
-        yield* discardConflict(core, change.annotationKey);
+        yield* host.discard(change.annotationKey);
         stopped = { kind: "changed", annotationKey: change.annotationKey };
         break;
       }
@@ -445,9 +451,11 @@ const takeExistenceStep = Effect.fnUntraced(function* (
       });
       continue;
     }
-    const made = yield* createAnnotation(core, attachmentKey, {
-      draft: wanted,
-    });
+    const made = yield* host.restore(
+      attachmentKey,
+      change.annotationKey,
+      wanted,
+    );
     if (made.kind === "failed") {
       stopped = failedStep(made.failure, left, {
         direction,
@@ -456,7 +464,7 @@ const takeExistenceStep = Effect.fnUntraced(function* (
       break;
     }
     rename(change.annotationKey, made.annotationKey);
-    const settled = (yield* holding(core, made.annotationKey))?.record ?? null;
+    const settled = (yield* host.settled(made.annotationKey)) ?? null;
     left.push({
       annotationKey: made.annotationKey,
       before: { content: null },
@@ -486,16 +494,5 @@ const takeExistenceStep = Effect.fnUntraced(function* (
     ...(count > 0 && { restoredAsCreator: { count } }),
   };
 });
-
-function savePending(core: CoreState, attachmentKey: string): boolean {
-  if ((core.writesInFlight.get(attachmentKey) ?? 0) > 0) return true;
-  for (const field of TEXT_FIELDS) {
-    for (const draft of core.drafts[field].values()) {
-      if (draft.attachmentKey !== attachmentKey) continue;
-      if (autosaveDue(core, field, draft)) return true;
-    }
-  }
-  return false;
-}
 
 export { openHistory, closeHistory, canUndo, canRedo, undo, redo };

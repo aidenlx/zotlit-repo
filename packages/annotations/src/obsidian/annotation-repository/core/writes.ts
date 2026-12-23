@@ -3,6 +3,7 @@ import type {
   LockedVerb,
   LockReason,
 } from "#core/annotation-repository/lock.ts";
+import type { EditingCapability } from "#obsidian/annotation-repository/capability.ts";
 import type {
   HistoryJoin,
   HistoryStep,
@@ -843,6 +844,12 @@ const writeBlocked = Effect.fnUntraced(function* (
   attachmentKey: string,
 ): Effect.fn.Return<WriteFailure | null> {
   const capability = yield* editingCapability(core, attachmentKey);
+  return yield* blockedFailure(capability);
+});
+
+const blockedFailure = Effect.fnUntraced(function* (
+  capability: EditingCapability,
+): Effect.fn.Return<WriteFailure | null> {
   switch (capability.kind) {
     case "writable":
       return null;
@@ -1078,5 +1085,6 @@ export {
   lockRefusal,
   firstHeldLockRefusal,
   writeBlocked,
+  blockedFailure,
 };
 export type { WriteReadError };

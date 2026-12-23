@@ -2,6 +2,7 @@ import type {
   AnnotationLock,
   LockReason,
 } from "#core/annotation-repository/lock.ts";
+import type { Refusal } from "#core/unsent-annotation/model.ts";
 import type { WriteBackend } from "#obsidian/annotation-repository/capability.ts";
 import type { FieldHistoryStep } from "#obsidian/annotation-repository/history.ts";
 import type {
@@ -159,8 +160,20 @@ function fieldMaps<F extends string, V extends Record<F, unknown>>(
   ) as FieldMaps<F, V>;
 }
 
+export type UnsentStatus =
+  | { kind: "waiting" }
+  | {
+      kind: "refused";
+      refusal: Refusal;
+      /** Zotero has no copy, so giving up loses the annotation. */
+      onlyCopy: boolean;
+    }
+  | { kind: "question"; deletedInZotero: boolean };
+
 export interface AnnotationState {
   mutation: MutationState;
+  /** `null`: nothing waits, or the source is not the online library. */
+  unsent: UnsentStatus | null;
   textDrafts: Readonly<Record<TextField, TextFieldDraft | null>>;
   tagDraft: TagDraft | null;
   hidden: boolean;

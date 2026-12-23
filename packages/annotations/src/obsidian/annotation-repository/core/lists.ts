@@ -1139,4 +1139,6 @@ export {
   compatibleApiSource,
   sourceStillBound,
   rememberAcknowledgedRevision,
+  databaseAnnotationSource,
+  toRecord,
 };

@@ -81,6 +81,7 @@ import {
 } from "#obsidian/annotation-repository/core/lists.ts";
 import { mutationFor } from "#obsidian/annotation-repository/core/outcomes.ts";
 import { CoreState } from "#obsidian/annotation-repository/core/state.ts";
+import { stepHostOf } from "#obsidian/annotation-repository/core/step-host.ts";
 import {
   createAnnotation,
   deleteAnnotation,
@@ -109,6 +110,7 @@ export type {
   TextFieldDraft,
   TagDraft,
   AnnotationState,
+  UnsentStatus,
   AnnotationRepositoryEvent,
 } from "#obsidian/annotation-repository/core/model.ts";
 export type { EditingCapability } from "./capability.ts";
@@ -311,6 +313,7 @@ export function layerAnnotationRepository(options: {
       );
       yield* forkEach(api.changes, () => sourceMoved(shared));
       yield* forkEach(api.capabilityChanges, () => holdUnsavableDrafts(shared));
+      const steps = stepHostOf(shared);
       const onLayerClock = Effect.provideService(Clock.Clock, clock);
       const events = Stream.fromPubSub(bus);
       const byTag = <T extends AnnotationRepositoryEvent["_tag"]>(tag: T) =>
@@ -472,26 +475,23 @@ export function layerAnnotationRepository(options: {
         ),
         openHistory: Effect.fn("AnnotationRepository.openHistory")(
           (attachmentKey) =>
-            openHistory(shared, attachmentKey).pipe(inRepository, onLayerClock),
+            openHistory(steps, attachmentKey).pipe(inRepository, onLayerClock),
         ),
         closeHistory: Effect.fn("AnnotationRepository.closeHistory")(
           (attachmentKey) =>
-            closeHistory(shared, attachmentKey).pipe(
-              inRepository,
-              onLayerClock,
-            ),
+            closeHistory(steps, attachmentKey).pipe(inRepository, onLayerClock),
         ),
         canUndo: Effect.fn("AnnotationRepository.canUndo")((attachmentKey) =>
-          canUndo(shared, attachmentKey).pipe(inRepository, onLayerClock),
+          canUndo(steps, attachmentKey).pipe(inRepository, onLayerClock),
         ),
         canRedo: Effect.fn("AnnotationRepository.canRedo")((attachmentKey) =>
-          canRedo(shared, attachmentKey).pipe(inRepository, onLayerClock),
+          canRedo(steps, attachmentKey).pipe(inRepository, onLayerClock),
         ),
         undo: Effect.fn("AnnotationRepository.undo")((attachmentKey) =>
-          undo(shared, attachmentKey).pipe(inRepository, onLayerClock),
+          undo(steps, attachmentKey).pipe(inRepository, onLayerClock),
         ),
         redo: Effect.fn("AnnotationRepository.redo")((attachmentKey) =>
-          redo(shared, attachmentKey).pipe(inRepository, onLayerClock),
+          redo(steps, attachmentKey).pipe(inRepository, onLayerClock),
         ),
         annotationsChanged: byTag("annotations-changed").pipe(
           Stream.map(({ attachmentKey }) => attachmentKey),
