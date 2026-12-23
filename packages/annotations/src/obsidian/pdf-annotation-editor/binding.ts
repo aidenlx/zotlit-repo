@@ -4,6 +4,7 @@ import type { InsertRunner } from "#obsidian/annot-view/insert-run.ts";
 import type { HistorySurface } from "#obsidian/annotation-repository/actions.ts";
 import type { CapabilityAffordance } from "#obsidian/annotation-repository/capability-copy.ts";
 import type { EditingCapability } from "#obsidian/annotation-repository/capability.ts";
+import type { PopupQuestion } from "#obsidian/annotation-repository/notices.ts";
 import type {
   AnnotationList,
   AnnotationRecord,
@@ -355,8 +356,8 @@ export class PdfViewBinding implements Disposable, HistorySurface, HoverParent {
     return this.#session;
   }
 
-  popupShowsQuestion(annotationKey: string): boolean {
-    return this.#popupHost?.showsQuestion(annotationKey) ?? false;
+  questionInPopup(annotationKey: string): PopupQuestion {
+    return this.#popupHost?.question(annotationKey) ?? null;
   }
 
   borrow(): BorrowedExcerptDocument | null {

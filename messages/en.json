@@ -435,11 +435,9 @@
   "capability_library_read_only": "This Zotero library is read-only",
   "capability_library_read_only_detail": "You do not have write access to this library.",
   "capability_online_no_permission": "ZotLit has no permission to edit this Zotero library",
-  "capability_online_no_permission_detail": "To save your annotations in this library, give ZotLit edit access to Zotero.",
+  "capability_online_no_permission_detail": "Your annotations stay on this device for now. To save them in Zotero, give ZotLit edit access.",
   "capability_group_read_only": "This group does not let you edit",
   "capability_group_read_only_detail": "Only some members of this group can edit its library. If you need to edit it, ask the owner of the group.",
-  "capability_no_write_backend": "Annotations are read-only with the online library",
-  "capability_no_write_backend_detail": "Edit annotations in Zotero. ZotLit shows the changes after the next sync.",
   "capability_affordance_tooltip": "{label} — {detail}",
   "notice_capability_open_settings": "Open editing settings",
   "notice_write_not_saved": "Zotero did not save the change.",
@@ -1214,9 +1212,9 @@
   "settings_webdav_password_desc": "The password that Zotero uses for your WebDAV server. Obsidian keeps it in its keychain on this device.",
   "settings_library_source_reload_action": "Reload Obsidian",
   "settings_online_key_name": "Zotero API key",
-  "settings_online_key_desc": "Select or create a secret in Obsidian’s keychain that holds a key from your Zotero account. ZotLit only reads your library, so a read-only key is enough. ZotLit keeps only the name of the secret, on this device.",
+  "settings_online_key_desc": "Select or create a secret in Obsidian’s keychain that holds a key from your Zotero account. To save your annotations in Zotero, the key needs write access. ZotLit keeps only the name of the secret, on this device.",
   "settings_online_key_account_note": "You need no key when your ZotLit account is connected to Zotero. If you select a key here, ZotLit uses it in place of the account.",
-  "settings_online_key_create": "Create a read-only key on zotero.org",
+  "settings_online_key_create": "Create a key on zotero.org",
   "settings_online_advanced_heading": "Advanced",
   "settings_online_key_accepted": "Zotero accepted this key for the account {username}.",
   "settings_online_account_connected": "Connected through your ZotLit account to the Zotero account {username}.",
@@ -3391,7 +3389,7 @@
   "annot_view_image_unavailable": "Image unavailable",
   "annot_view_image_loading": "Loading image…",
   "annot_view_delete_confirm_title": "Delete annotation?",
-  "annot_view_delete_confirm_content": "Zotero deletes this annotation. ZotLit can undo the delete while the PDF is still open in Obsidian. The restored annotation comes back under a new Zotero key, so links to the old key stop working.",
+  "annot_view_delete_confirm_content": "Zotero deletes this annotation. ZotLit can undo the delete while the PDF is still open in Obsidian. The restored annotation can come back under a new Zotero key, and links to the old key then stop working.",
   "annot_view_delete_confirm_action": "Delete",
   "annot_view_menu_delete_group": [
     {
@@ -3413,7 +3411,7 @@
       }
     }
   ],
-  "annot_view_delete_group_confirm_content": "Zotero deletes these annotations. ZotLit can undo the delete while the PDF is still open in Obsidian, and one undo restores all of them. The restored annotations come back under new Zotero keys, so links to the old keys stop working.",
+  "annot_view_delete_group_confirm_content": "Zotero deletes these annotations. ZotLit can undo the delete while the PDF is still open in Obsidian, and one undo restores all of them. The restored annotations can come back under new Zotero keys, and links to the old keys then stop working.",
   "annot_view_write_failed": "The edit was not saved. {reason}",
   "annot_view_write_reason_db_source": "ZotLit reads these annotations from the Zotero database, which it cannot edit.",
   "annot_view_write_reason_unknown_annotation": "ZotLit no longer holds this annotation. Refresh data and try again.",

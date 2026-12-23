@@ -23,7 +23,6 @@ import { ZoteroReads } from "@zotlit/zotero-reads/client/service.ts";
 import { blockedNotice } from "./annot-view/card-verbs.ts";
 import { AnnotationNoteActions } from "./annot-view/note-actions.ts";
 import { AnnotationViewReveal } from "./annot-view/view-reveal.ts";
-import type { WriteBackend } from "./annotation-repository/capability.ts";
 import { zoteroEditingRow } from "./annotation-repository/editing-settings-row.ts";
 import { annotationHistoryFileMenu } from "./annotation-repository/menu.ts";
 import { bindCapabilityNotices } from "./annotation-repository/notices-handle.ts";
@@ -32,10 +31,12 @@ import {
   layerCapabilityNotices,
 } from "./annotation-repository/notices.ts";
 import { onlineEditingRow } from "./annotation-repository/online-editing-row.ts";
+import { layerOnlineAnnotations } from "./annotation-repository/online/layer.ts";
 import {
   AnnotationRepository,
   layerAnnotationRepository,
 } from "./annotation-repository/service.ts";
+import { TargetOpener } from "./attachment-open/open-target.ts";
 import {
   ExcerptDisplays,
   layerExcerptDisplays,
@@ -59,16 +60,13 @@ import {
   ReaderConnection,
 } from "./reader-connection/service.ts";
 
-type Source = Pick<LibrarySource["Service"], "active">;
+const editsOnline = ({ active }: Pick<LibrarySource["Service"], "active">) =>
+  active === "web-api";
 
-const ONLINE_WRITE_BACKEND = null satisfies "zotero-web-api" | null;
-
-const writeBackendOf = ({ active }: Source) =>
-  active === "file" ? "zotero-local-api" : ONLINE_WRITE_BACKEND;
-
-const isOnline = (backend: WriteBackend | "zotero-web-api") =>
-  backend === "zotero-web-api";
-const editsOnline = (source: Source) => isOnline(writeBackendOf(source));
+const layerLocalAnnotations = Layer.merge(
+  layerAnnotationRepository(),
+  Layer.succeed(UnsentLibrary, UnsentLibrary.of(Option.none())),
+);
 
 export const annotations = defineFeature({
   name: "annotations",
@@ -110,26 +108,32 @@ export const annotations = defineFeature({
     serviceGroup(
       "AnnotationRepository",
       {
-        provides: [AnnotationRepository],
+        provides: [AnnotationRepository, UnsentLibrary],
         requires: [
           ExcerptImageService,
           LibrarySource,
           ZoteroReads,
+          TargetOpener,
           QueryClients,
           ZoteroLocalApi,
           ZoteroPref,
         ],
       },
       Layer.unwrap(
-        Effect.map(LibrarySource, (source) =>
-          layerAnnotationRepository({ writeBackend: writeBackendOf(source) }),
-        ),
+        Effect.gen(function* () {
+          const host = yield* PluginHost;
+          const source = yield* LibrarySource;
+          const layer: Layer.Layer<
+            AnnotationRepository | UnsentLibrary,
+            never,
+            | Layer.Services<typeof layerLocalAnnotations>
+            | Layer.Services<ReturnType<typeof layerOnlineAnnotations>>
+          > = editsOnline(source)
+            ? layerOnlineAnnotations(source, host.app.appId)
+            : layerLocalAnnotations;
+          return layer;
+        }),
       ),
-    ),
-    serviceGroup(
-      "UnsentLibrary",
-      { provides: [UnsentLibrary] },
-      Layer.succeed(UnsentLibrary, UnsentLibrary.of(Option.none())),
     ),
     serviceGroup(
       "CapabilityNotices",

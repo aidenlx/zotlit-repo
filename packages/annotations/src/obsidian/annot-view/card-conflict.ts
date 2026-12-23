@@ -73,6 +73,12 @@ export function unsentDecision(
   }
 }
 
+export function needsPermission(unsent: UnsentStatus | null): boolean {
+  return (
+    unsent?.kind === "refused" && unsent.refusal.kind === "no-write-access"
+  );
+}
+
 export function decisionBlock(
   blocks: VerbBlocks,
   decision: Decision,
@@ -99,7 +105,7 @@ function unsentPanel(
   block: CardBlock | null,
 ): ConflictPanel {
   const again = (label: string): ConflictAction =>
-    block?.action === "allow-editing"
+    block?.action === "allow-editing" || needsPermission(decision)
       ? { kind: "allow-editing", label: m.capability_enable_editing() }
       : { kind: "apply-again", label };
   if (decision.kind === "deleted-in-zotero")

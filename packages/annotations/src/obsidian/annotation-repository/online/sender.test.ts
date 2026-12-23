@@ -401,16 +401,50 @@ describe("when Zotero refuses", () => {
         wish: "save",
         onlyCopy: false,
       });
-      (yield* expected(service.capabilityFor(PDF))).toEqual({
-        kind: "authorization-required",
-        online: true,
-      });
 
       zotero.give(WRITE_ALL);
       yield* onlineLibrary.checkAccess;
       yield* until(() => itemOf(online, NOTE)?.annotationComment === "mine");
       expect(online.disk.records()).not.toEqual([]);
     }),
+  );
+
+  it.effect(
+    "a connection for reading only: the annotation waits on this device, and goes when the user gave the permission",
+    () =>
+      Effect.gen(function* () {
+        const reading = { user: { library: true, write: false } };
+        const readOnly = {
+          key: reading,
+          knownAccess: {
+            userID: USER_ID,
+            library: { access: "no-permission", notes: true },
+            groups: {},
+          },
+        } as const;
+        const disk = deviceDisk();
+        const first = yield* open({ ...readOnly, disk });
+        const { zotero } = first;
+        const key = yield* create(first);
+        yield* first.service.patchComment(key, "mine");
+        yield* allSent(first);
+        (yield* expected(unsentOf(first, key))).toMatchObject({
+          kind: "refused",
+          refusal: { kind: "no-write-access" },
+        });
+        expect(zotero.writes()).toEqual([]);
+        yield* first.close;
+
+        zotero.give(WRITE_ALL);
+        const second = yield* open({ ...readOnly, disk, zotero });
+        yield* second.onlineLibrary.checkAccess;
+        yield* until(() => zotero.writes().length === 1);
+        yield* allSent(second);
+
+        expect(itemOf(second, key)).toMatchObject({
+          annotationComment: "mine",
+        });
+      }),
   );
 
   it.effect("a role with no edit access, the user can read the reason", () =>

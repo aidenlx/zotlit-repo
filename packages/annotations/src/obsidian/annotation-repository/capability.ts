@@ -24,10 +24,7 @@ export type EditingCapability =
         | "library-read-only"
         | "group-read-only"
         | "probing";
-    }
-  | { kind: "no-write-backend" };
-
-export type WriteBackend = "zotero-local-api" | null;
+    };
 
 export function onlineCapabilityOf(
   editing: EditAccess,
@@ -60,10 +57,13 @@ export function asksOnline(capability: EditingCapability): boolean {
   );
 }
 
+export function lacksPermission(capability: EditingCapability): boolean {
+  return asksOnline(capability) && !("problem" in capability);
+}
+
 export function editingOffered(capability: EditingCapability): boolean {
   return !(
-    capability.kind === "no-write-backend" ||
-    (capability.kind === "read-only" && capability.reason === "group-read-only")
+    capability.kind === "read-only" && capability.reason === "group-read-only"
   );
 }
 

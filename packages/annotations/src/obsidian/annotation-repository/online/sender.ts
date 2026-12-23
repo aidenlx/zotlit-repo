@@ -42,6 +42,7 @@ import {
 } from "#core/unsent-annotation/answers.ts";
 import { retried } from "#core/unsent-annotation/gestures.ts";
 import { copyOf, nextStep } from "#core/unsent-annotation/model.ts";
+import { lacksPermission } from "#obsidian/annotation-repository/capability.ts";
 
 const UNCHANGED_BEFORE_SEND_MS = 1000;
 /** The delays of Zotero's own client when Zotero names none. */
@@ -82,6 +83,16 @@ export const groupOf = ({ attachmentKey }: UnsentAnnotation) =>
 
 const isAccessRefusal = (refusal: Refusal | null) =>
   refusal?.kind === "no-write-access" || refusal?.kind === "library-read-only";
+
+const verdictOf = (
+  capability: EditingCapability,
+): Refusal | "send" | "wait" => {
+  if (capability.kind === "writable") return "send";
+  if (lacksPermission(capability)) return { kind: "no-write-access" };
+  return capability.kind === "read-only" && !isProbing(capability)
+    ? { kind: "library-read-only" }
+    : "wait";
+};
 
 const makeSender = Effect.fnUntraced(function* ({
   access,
@@ -192,11 +203,10 @@ const makeSender = Effect.fnUntraced(function* ({
       const groupID = groupOf(record);
       if (nextStep(record) === null || unreadable.has(groupID)) continue;
       const capability = yield* access.capabilityOf(groupID);
-      const readOnly =
-        capability.kind === "read-only" && !isProbing(capability);
-      if (capability.kind !== "writable" && !readOnly) continue;
+      const verdict = verdictOf(capability);
+      if (verdict === "wait") continue;
       const left = (dueAt.get(record.key) ?? 0) - now;
-      if (left <= 0) return { record, readOnly };
+      if (left <= 0) return { record, verdict };
       waits.push(left);
     }
     return waits.length > 0 ? Math.min(...waits) : null;
@@ -300,6 +310,20 @@ const makeSender = Effect.fnUntraced(function* ({
     }
   });
 
+  const refuseUnsent = Effect.fnUntraced(function* (
+    record: UnsentAnnotation,
+    refusal: Refusal,
+  ) {
+    if (refusal.kind === "no-write-access") {
+      yield* access.check;
+      const capability = yield* access.capabilityOf(groupOf(record));
+      if (!lacksPermission(capability)) return;
+    }
+    yield* change(record, (held) =>
+      refusedBy(departed(held) as SendableAnnotation, refusal),
+    );
+  });
+
   const workUntilWait = Effect.gen(function* () {
     const held = heldUntil - (yield* Clock.currentTimeMillis);
     if (held > 0) return held;
@@ -314,14 +338,10 @@ const makeSender = Effect.fnUntraced(function* ({
       yield* showReady;
       return next;
     }
-    const { record, readOnly } = next;
-    if (readOnly && nextStep(record) !== "read")
-      yield* change(record, (held) =>
-        refusedBy(departed(held) as SendableAnnotation, {
-          kind: "library-read-only",
-        }),
-      );
-    else yield* send(record, current);
+    const { record, verdict } = next;
+    if (verdict === "send" || nextStep(record) === "read")
+      yield* send(record, current);
+    else yield* refuseUnsent(record, verdict);
     return 0;
   }).pipe(
     recover(

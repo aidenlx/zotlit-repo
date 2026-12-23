@@ -1,3 +1,4 @@
+import type { Refusal } from "#core/unsent-annotation/model.ts";
 import { it } from "@effect/vitest";
 import {
   Context,
@@ -28,6 +29,7 @@ import type {
 import type { WebSyncStatus } from "@zotlit/zotero-reads/contract/web-worker-rpc.ts";
 
 import type { EditingCapability } from "./capability.ts";
+import type { UnsentStatus } from "./core/model.ts";
 import type { CapabilityNoticePorts } from "./notices.ts";
 import { CapabilityNotices, layerCapabilityNotices } from "./notices.ts";
 import { AnnotationRepository } from "./service.ts";
@@ -68,12 +70,14 @@ function seam(
     cardShown?: boolean;
     online?: CapabilityNoticePorts["online"];
     toDecide?: readonly PaperToDecide[];
+    notAllowed?: number;
   } = {},
 ) {
   return Effect.gen(function* () {
     const ran: string[] = [];
     let capability: EditingCapability = CLOSED;
     let mutation: MutationState = IDLE;
+    let unsent: UnsentStatus | null = null;
     const events = {
       capabilityChanges: testEvent<void>(),
       annotationChanged: testEvent<string>(),
@@ -109,7 +113,7 @@ function seam(
                         waiting: 0,
                         refused: 0,
                         questions: toDecide.length,
-                        notAllowed: 0,
+                        notAllowed: options.notAllowed ?? 0,
                         otherAccounts: 0,
                       },
                       toDecide,
@@ -127,6 +131,15 @@ function seam(
             Layer.mock(AnnotationRepository, {
               capabilityFor: () => Effect.sync(() => capability),
               mutationFor: () => Effect.sync(() => mutation),
+              annotationState: () =>
+                Effect.sync(() => ({
+                  mutation,
+                  unsent,
+                  textDrafts: { comment: null, text: null },
+                  tagDraft: null,
+                  hidden: false,
+                  gone: false,
+                })),
               probe: options.probe ?? Effect.void,
               capabilityChanges: events.capabilityChanges.stream,
               annotationChanged: events.annotationChanged.stream,
@@ -155,6 +168,9 @@ function seam(
       },
       setMutation: (next: MutationState) => {
         mutation = next;
+      },
+      setUnsent: (next: UnsentStatus | null) => {
+        unsent = next;
       },
     };
   });
@@ -303,8 +319,8 @@ it.effect("opens the paper that the notice names when several wait", () =>
 it.effect("leaves an online question to the popup that shows it", () =>
   Effect.gen(function* () {
     const { events, notices, notifier } = yield* seam({ online: ONLINE });
-    yield* notices.leaveQuestionsToPopup(
-      (annotationKey) => annotationKey === ANNOTATION,
+    yield* notices.leaveQuestionsToPopup((annotationKey) =>
+      annotationKey === ANNOTATION ? "shown" : null,
     );
 
     events.writeConflicts.emit({
@@ -320,6 +336,48 @@ it.effect("leaves an online question to the popup that shows it", () =>
   }).pipe(Effect.scoped),
 );
 
+it.effect(
+  "asks for edit access after the comment, and a question at once",
+  () =>
+    Effect.gen(function* () {
+      const { events, notices, notifier, setUnsent } = yield* seam({
+        online: ONLINE,
+      });
+      yield* notices.leaveQuestionsToPopup(() => "after-comment");
+      const refuse = (refusal: Refusal) => {
+        setUnsent({ kind: "refused", refusal, wish: "save", onlyCopy: true });
+        events.writeConflicts.emit({
+          annotationKey: ANNOTATION,
+          attachmentKey: ATTACHMENT,
+        });
+      };
+
+      refuse({ kind: "no-write-access" });
+      expect(notifier.notices).toEqual([]);
+      refuse({ kind: "library-read-only" });
+      expect(notifier.notices).toHaveLength(1);
+    }).pipe(Effect.scoped),
+);
+
+it.effect(
+  "asks for edit access at the start when annotations wait for it",
+  () =>
+    Effect.gen(function* () {
+      const { notifier, ran } = yield* seam({
+        online: {
+          ...ONLINE,
+          view: Effect.succeed({ status: { kind: "starting" } }),
+        },
+        toDecide: [],
+        notAllowed: 2,
+      });
+
+      expect(notifier.notices).toHaveLength(1);
+      press(notifier.notices[0]!);
+      expect(ran).toEqual(["open"]);
+    }).pipe(Effect.scoped),
+);
+
 it.effect.each<[boolean, string]>([
   [true, "ask"],
   [false, "open"],
@@ -328,7 +386,7 @@ it.effect.each<[boolean, string]>([
   ([fromAccount, expected]) =>
     Effect.gen(function* () {
       const steps: string[] = [];
-      const { notices, notifier, ran, setCapability } = yield* seam({
+      const { events, notifier, ran, setUnsent } = yield* seam({
         online: {
           followAccess: Effect.void,
           askAccess: (answered) =>
@@ -350,8 +408,18 @@ it.effect.each<[boolean, string]>([
           }),
         },
       });
-      setCapability({ kind: "authorization-required", online: true });
-      yield* notices.reportBlockedGesture(ATTACHMENT);
+      setUnsent({
+        kind: "refused",
+        refusal: { kind: "no-write-access" },
+        wish: "save",
+        onlyCopy: true,
+      });
+      for (const annotationKey of [ANNOTATION, "OTHER001"])
+        events.writeConflicts.emit({
+          annotationKey,
+          attachmentKey: ATTACHMENT,
+        });
+      expect(notifier.notices).toHaveLength(1);
       press(notifier.notices[0]!);
       expect([...steps, ...ran]).toEqual([expected]);
       expect(notifier.notices).toHaveLength(fromAccount ? 2 : 1);

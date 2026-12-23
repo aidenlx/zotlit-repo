@@ -8,14 +8,21 @@ import { ZoteroReads } from "@zotlit/zotero-reads/client/service.ts";
 
 import type { OnlineLibrary } from "./edit-access.ts";
 import { groupOf, UnsentSender } from "./sender.ts";
-import { needsDecision, UnsentAnnotations } from "./unsent-annotations.ts";
+import {
+  needsDecision,
+  refusalOf,
+  UnsentAnnotations,
+} from "./unsent-annotations.ts";
 
-import { nextStep } from "#core/unsent-annotation/model.ts";
+import { hasQuestion, nextStep } from "#core/unsent-annotation/model.ts";
 import {
   asksOnline,
   onlineCapabilityOf,
 } from "#obsidian/annotation-repository/capability.ts";
 import { TargetOpener } from "#obsidian/attachment-open/open-target.ts";
+
+const lacksOnlyPermission = (record: UnsentAnnotation) =>
+  !hasQuestion(record) && refusalOf(record)?.kind === "no-write-access";
 
 export const layerUnsentLibrary = ({
   access,
@@ -72,16 +79,25 @@ export const layerUnsentLibrary = ({
         const own = (yield* unsent.records).filter(
           (record) => record.userID === userID,
         );
-        const notAllowed = own.filter(
+        const blocked = own.filter(
           (record) =>
             nextStep(record) !== null &&
             asksOnline(onlineCapabilityOf(now, groupOf(record))),
         ).length;
-        const waiting = all.waiting - notAllowed;
+        const withoutPermission = own.filter(lacksOnlyPermission).length;
         return {
           userID,
-          summary: { ...all, waiting, notAllowed },
-          toDecide: yield* papersOf(own.filter(needsDecision)),
+          summary: {
+            ...all,
+            waiting: all.waiting - blocked,
+            refused: all.refused - withoutPermission,
+            notAllowed: blocked + withoutPermission,
+          },
+          toDecide: yield* papersOf(
+            own.filter(
+              (record) => needsDecision(record) && !lacksOnlyPermission(record),
+            ),
+          ),
         };
       }).pipe(Effect.orElseSucceed(() => null));
 
