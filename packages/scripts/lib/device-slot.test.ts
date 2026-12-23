@@ -1268,6 +1268,27 @@ esac
     expect(page.secrets.size).toBe(0);
   });
 
+  it("names the secrets of the owner that a hold lost, and no secret of a test", async () => {
+    const page = obsidianMobile({ Home: {} });
+    page.secrets.set("zotlit-test-old", "invented");
+    const lost = join(await tempDir(), "lost");
+    const { env } = await macWithEmulator({
+      pagePort: await answeringPage((expression) => {
+        if (existsSync(lost)) {
+          page.secrets.delete("owner-session");
+          page.secrets.delete("zotlit-test-old");
+          page.secrets.set("added-in-the-hold", "invented");
+        }
+        return page.answer(expression);
+      }),
+    });
+    const held = await start(run("--", "touch", lost), env);
+    expect(await held.code()).toBe(0);
+    expect(held.output()).toContain(
+      "NOT REPAIRED: 1 of the 3 secrets of the start of the hold are gone from the keychain, which all vaults of the device use: owner-session.",
+    );
+  });
+
   it("makes a disposable vault, and removes only that vault and its data", async () => {
     const vaults: Record<string, Record<string, string>> = {
       Home: { "A note.md": "theirs" },

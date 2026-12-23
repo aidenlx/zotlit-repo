@@ -84,6 +84,8 @@ export async function pymobiledevice3(device, args) {
 
 /** The start of the id of each secret that a test makes. */
 export const TEST_SECRET = "zotlit-test-";
+/** Takes the guard of the secrets out of the page. */
+export const FREE_SECRETS = "delete app.secretStorage.deleteSecret;";
 
 /**
  * Runs in the page before each expression. All vaults of Obsidian on a phone or

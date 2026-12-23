@@ -18,6 +18,7 @@ Read in the code of Obsidian 1.15.1, and seen on the emulator on 2026-12-23.
 - Obsidian keeps the secrets in one record, `secrets-encrypted`, of the secure storage of the app. On the desktop, each vault has its own record, in the `localStorage` key `<app.appId>-secrets-encrypted`.
 - `phone.mjs` puts the refusal of `deleteSecret` in the page before each expression. It stays until a page reload or the end of the hold.
 - These ways go round the refusal: a new or empty value over a secret with `setSecret`, which the plugin also uses; a write to the internals of `app.secretStorage`; and a raw `adb`, CDP or `pymobiledevice3` call after a page reload, before the next script call.
+- `handover.mjs` compares only the names, so it does not find a secret with a new or empty value. A hold of the emulator has no handover.
 
 ## Leaves and taps
 
