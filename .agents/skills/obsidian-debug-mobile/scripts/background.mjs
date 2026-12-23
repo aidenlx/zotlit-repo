@@ -8,7 +8,7 @@ const { values } = cli({
   help: `
 Sends Obsidian to the background on the held phone, waits, and brings the same
 process back to the front. The page keeps its state: globals, timers, sockets.
-Run it inside pnpm device-slot run --device pixel|iphone.
+Run it inside pnpm device-slot run --device pixel|iphone|ipad.
 
   Android: the Home key, then the launcher intent (monkey), which resumes the task.
   iPhone:  Settings to the front, then Obsidian, both with

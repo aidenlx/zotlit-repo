@@ -9,7 +9,7 @@ Ends Obsidian on the held phone and starts it again: a new process and a new
 page, which reopens the last vault. Everything that lived in the page is gone.
 Use it for a fresh process before a start-up sample, a memory sample or a timed
 run. To leave and return with the page kept, run background.mjs.
-Run it inside pnpm device-slot run --device pixel|iphone.
+Run it inside pnpm device-slot run --device pixel|iphone|ipad.
 
   Android: am force-stop, then am start -W.
   iPhone:  pymobiledevice3 developer dvt launch --kill-existing.
