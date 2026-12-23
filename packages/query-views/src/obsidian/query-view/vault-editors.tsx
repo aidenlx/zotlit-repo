@@ -617,9 +617,8 @@ function DateEditor({
       role="group"
       aria-labelledby={labelId}
       className={cn(
-        LINE,
         ONE_LINE,
-        "zt:relative zt:overflow-hidden zt:whitespace-nowrap zt:tabular-nums",
+        "zt:overflow-hidden zt:whitespace-nowrap zt:tabular-nums",
       )}
       onKeyDownCapture={(event) => {
         if (!composing(event) && tabEnd(event, finish)) event.stopPropagation();
