@@ -42,17 +42,6 @@ describe("the label of a page", () => {
     ).toEqual([null, null, null]);
   });
 
-  it("is none where Zotero detects none, also when the file gives one", () => {
-    expect(
-      pageLabels(
-        printedRecord([["Text"], ["Text"]], {
-          pageLabels: ["1", "2"],
-          detectedLabels: ["-", ""],
-        }),
-      ).map(({ fallback }) => fallback),
-    ).toEqual([null, null]);
-  });
-
   it.for([
     ["the ones that Zotero detects", ["5", "6"], ["i", "ii"], ["5", "6"]],
     [
@@ -62,6 +51,8 @@ describe("the label of a page", () => {
       ["i", "ii"],
     ],
     ["none, when the file gives none either", null, null, [null, null]],
+    ["none before the page 1 of Zotero", ["-", "1"], ["i", "1"], [null, "1"]],
+    ["none for an empty label of the file", null, ["", "ii"], [null, "ii"]],
   ] as const)(
     "is, when the pages print no series, %s",
     ([, detectedLabels, fileLabels, fallbacks]) => {
