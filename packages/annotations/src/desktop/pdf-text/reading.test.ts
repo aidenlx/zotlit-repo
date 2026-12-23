@@ -68,6 +68,7 @@ const onePage = async () =>
       ],
     }),
     getStructTree: async () => null,
+    getAnnotations: async () => [],
     getOperatorList: async () => ({ fnArray: [], argsArray: [] }),
     cleanup: () => true,
   });

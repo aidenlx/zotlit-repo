@@ -1,6 +1,6 @@
 import type { OutlineEntry, PageLink, PageTarget } from "@zotlit/db/pdf-record";
 
-import type { PdfDocument, PdfOutlineItem, PdfPage } from "./source.ts";
+import type { PdfAnnotation, PdfDocument, PdfOutlineItem } from "./source.ts";
 import { rectOf, tenth } from "./source.ts";
 
 /** The places of x and y among the values of a destination, by its kind. `Fit` and `FitB` have none. */
@@ -64,10 +64,10 @@ export async function outlineEntries(
 
 export async function pageLinks(
   document: PdfDocument,
-  page: PdfPage,
+  annotations: readonly PdfAnnotation[],
 ): Promise<PageLink[]> {
   const links: PageLink[] = [];
-  for (const { subtype, rect, dest } of await page.getAnnotations()) {
+  for (const { subtype, rect, dest } of annotations) {
     if (subtype !== "Link") continue;
     const target = await targetOf(document, dest);
     if (!target) continue;

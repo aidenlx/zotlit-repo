@@ -56,6 +56,13 @@ export const TAG_ROLES = [
   "Caption",
   "Table",
   "Figure",
+  "BibEntry",
+  "Reference",
+  "Note",
+  "L",
+  "LI",
+  "Lbl",
+  "LBody",
 ] as const;
 
 export type TagRole = (typeof TAG_ROLES)[number];
@@ -84,6 +91,14 @@ export interface PageLink {
   readonly target: PageTarget;
 }
 
+/** The links of one page that go to one DOI on the web. */
+export interface DoiLinks {
+  /** In lower case, with no resolver, no query and no percent codes. */
+  readonly doi: string;
+  /** One box for each link, in whole points. A link over a line end often has two. */
+  readonly rects: readonly Rect[];
+}
+
 /** Counts that tell a scan, and a text layer that is not usable, from a page of text. */
 export interface TextQuality {
   readonly chars: number;
@@ -104,6 +119,8 @@ export interface ReadPage {
   readonly graphics: PageGraphics;
   /** The links into the same document, or null when the links of this page are not read. */
   readonly links: readonly PageLink[] | null;
+  /** The web links to a DOI, one entry for each DOI, or null when the links cannot be read. */
+  readonly dois: readonly DoiLinks[] | null;
 }
 
 export type PageFacts = ReadPage | { readonly status: "failed" };

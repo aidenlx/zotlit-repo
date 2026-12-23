@@ -27,6 +27,15 @@ export interface PdfOperators {
   readonly argsArray: readonly unknown[];
 }
 
+export interface PdfAnnotation {
+  readonly subtype?: string;
+  readonly rect: readonly number[];
+  /** A place in the same file. */
+  readonly dest?: unknown;
+  /** A web address. */
+  readonly url?: string;
+}
+
 export interface PdfPage {
   readonly view: readonly number[];
   readonly rotate: number;
@@ -39,13 +48,9 @@ export interface PdfPage {
   getOperatorList(options: {
     readonly annotationMode: number;
   }): Promise<PdfOperators>;
-  getAnnotations(): Promise<
-    readonly {
-      readonly subtype?: string;
-      readonly rect: readonly number[];
-      readonly dest?: unknown;
-    }[]
-  >;
+  getAnnotations(options: {
+    readonly intent: "display";
+  }): Promise<readonly PdfAnnotation[]>;
   cleanup(): unknown;
 }
 
@@ -82,3 +87,6 @@ export const rectOf = (values: readonly number[]): Rect => {
 
 /** To a tenth of a point. The addition turns -0 into 0, which JSON cannot keep apart. */
 export const tenth = (value: number): number => Math.round(value * 10) / 10 + 0;
+
+/** To a whole point. */
+export const point = (value: number): number => Math.round(value) + 0;

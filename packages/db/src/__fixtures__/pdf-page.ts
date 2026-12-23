@@ -30,6 +30,7 @@ export const printedPage = (lines: readonly string[]): ReadPage => ({
   tags: [],
   graphics: { status: "read", boxes: [] },
   links: null,
+  dois: [],
 });
 
 export const printedRecord = (

@@ -109,16 +109,17 @@ no such coordinate, for example for a target that fits the whole page.
 
 `status` is `"read"` or `"failed"`. A failed page has no other field.
 
-| Field      | Value                                                                                                                                                                                                                          |
-| ---------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `view`     | The visible box of the page.                                                                                                                                                                                                   |
-| `rotate`   | The clockwise turn of the page on the screen: 0, 90, 180 or 270 degrees.                                                                                                                                                       |
-| `userUnit` | The size of one point of this page, in 1/72 inch. Nearly always 1.                                                                                                                                                             |
-| `quality`  | `chars`: the number of characters, without spaces. `invisible`: those of the text rendering modes 3 and 7, such as the text layer of a scan. `noUnicode`: those with no usable Unicode value (U+FFFD, private use or control). |
-| `lines`    | The lines in the reading order of Zotero's reader. The ID of a line is its page and its index here.                                                                                                                            |
-| `tags`     | The heading, title, caption, table and figure tags of the page. Empty when there are none.                                                                                                                                     |
-| `graphics` | `status` and `boxes`. The status is `"read"`, `"time-limit"` when the reading took too long, or `"failed"`. `boxes` is empty for the last two, which does not say that the page has no drawings.                               |
-| `links`    | The links to a place in the same file, each with a `box` and a `target`. `null` when the links are not read: they are read only on the first 20 pages of a document of more than 50 pages.                                     |
+| Field      | Value                                                                                                                                                                                                                                                                                                   |
+| ---------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `view`     | The visible box of the page.                                                                                                                                                                                                                                                                            |
+| `rotate`   | The clockwise turn of the page on the screen: 0, 90, 180 or 270 degrees.                                                                                                                                                                                                                                |
+| `userUnit` | The size of one point of this page, in 1/72 inch. Nearly always 1.                                                                                                                                                                                                                                      |
+| `quality`  | `chars`: the number of characters, without spaces. `invisible`: those of the text rendering modes 3 and 7, such as the text layer of a scan. `noUnicode`: those with no usable Unicode value (U+FFFD, private use or control).                                                                          |
+| `lines`    | The lines in the reading order of Zotero's reader. The ID of a line is its page and its index here.                                                                                                                                                                                                     |
+| `tags`     | The tags of the page that have one of the roles below. Empty when there are none.                                                                                                                                                                                                                       |
+| `graphics` | `status` and `boxes`. The status is `"read"`, `"time-limit"` when the reading took too long, or `"failed"`. `boxes` is empty for the last two, which does not say that the page has no drawings.                                                                                                        |
+| `links`    | The links to a place in the same file, each with a `box` and a `target`. `null` when the links are not read: they are read only on the first 20 pages of a document of more than 50 pages.                                                                                                              |
+| `dois`     | The web links to a DOI, one entry for each DOI: `doi` in lower case with no resolver, query or percent codes, and `rects` with the box of each of its links, rounded to 1 point. The boxes keep the order of the file. Empty when there are none, and `null` when the links of the page cannot be read. |
 
 ### Line
 
@@ -137,8 +138,9 @@ no such coordinate, for example for a target that fits the whole page.
 
 ### Tag
 
-`role` is one of `H`, `H1` to `H6`, `Title`, `Caption`, `Table` and `Figure`,
-after the role map of the file. `parent` is the index in `tags` of the nearest
+`role` is one of `H`, `H1` to `H6`, `Title`, `Caption`, `Table`, `Figure`,
+`BibEntry`, `Reference`, `Note`, `L`, `LI`, `Lbl` and `LBody`, after the role map
+of the file. A list (`L`) can be any list, not only a list of references. `parent` is the index in `tags` of the nearest
 tag above it, or `null`. `lines` has the index of each line with a character of
 this tag, also when the character is in a tag below it.
 

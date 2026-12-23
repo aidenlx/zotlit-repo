@@ -5,6 +5,7 @@ export {
   partOfPage,
 } from "./codec.ts";
 export type {
+  DoiLinks,
   FontFacts,
   GraphicBox,
   LineFacts,
@@ -14,6 +15,7 @@ export type {
   PageLink,
   PageStructureRecord,
   PageTarget,
+  ReadPage,
   TagFacts,
   TagRole,
   TextQuality,

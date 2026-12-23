@@ -50,6 +50,7 @@ const page = (pageIndex: number): PageFacts => ({
     ],
   },
   links: [{ box: [1.5, 2, 3, 4], target: { page: 3, x: null, y: 70.5 } }],
+  dois: [{ doi: "10.1000/a", rects: [[1, 2, 3, 4]] }],
 });
 
 const record: PageStructureRecord = {

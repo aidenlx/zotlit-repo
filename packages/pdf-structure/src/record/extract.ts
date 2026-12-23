@@ -4,11 +4,13 @@ import type {
   PageFacts,
   PageGraphics,
   PageStructureRecord,
+  ReadPage,
 } from "@zotlit/db/pdf-record";
 import { RECORD_SCHEMA_VERSION } from "@zotlit/db/pdf-record";
 import { failureFacts } from "@zotlit/shared/log-text";
 import { logLibrary } from "@zotlit/shared/logging";
 
+import { doiLinks } from "./dois.ts";
 import { graphicBoxes } from "./graphics.ts";
 import { FontList, pageLines, taggedChars, textQuality } from "./lines.ts";
 import type { PdfDocument, PdfPage } from "./source.ts";
@@ -109,6 +111,26 @@ export async function extractPageStructure(
   const labelPages: LabelPage[] = [];
   const hasLinks = document.numPages > LONG_DOCUMENT_PAGES;
 
+  /** A link that cannot be read must not cost the text of its page. */
+  const linkFacts = async (
+    page: PdfPage,
+    pageIndex: number,
+  ): Promise<Pick<ReadPage, "links" | "dois">> => {
+    try {
+      const annotations = await page.getAnnotations({ intent: "display" });
+      return {
+        links:
+          hasLinks && pageIndex < LINK_PAGES
+            ? await pageLinks(document, annotations)
+            : null,
+        dois: doiLinks(annotations),
+      };
+    } catch (error) {
+      logFailure("Did not read the links of a PDF page", pageIndex, error);
+      return { links: null, dois: null };
+    }
+  };
+
   const readPage = async (pageIndex: number): Promise<PageFacts> => {
     const page = await document.getPage(pageIndex + 1);
     const { items } = await page.getTextContent({
@@ -128,10 +150,7 @@ export async function extractPageStructure(
       lines,
       tags: pageTags(await page.getStructTree(), linesOfMcid),
       graphics: await pageGraphics(page, pageIndex, graphicsTimeLimit),
-      links:
-        hasLinks && pageIndex < LINK_PAGES
-          ? await pageLinks(document, page)
-          : null,
+      ...(await linkFacts(page, pageIndex)),
     };
     // pdf.js also cleans a page whose operators are still on their way, after the last one.
     page.cleanup();

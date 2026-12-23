@@ -213,7 +213,9 @@ export interface PdfPage {
   getOperatorList(options: {
     readonly annotationMode: number;
   }): Promise<OperatorList>;
-  getAnnotations(): Promise<PdfAnnotation[]>;
+  getAnnotations(options: {
+    readonly intent: "display";
+  }): Promise<PdfAnnotation[]>;
   cleanup(): boolean;
 }
 
@@ -267,6 +269,7 @@ export interface PdfAnnotation {
   readonly subtype?: string;
   readonly rect: number[];
   readonly dest?: unknown;
+  readonly url?: string;
 }
 
 export interface OutlineItem {

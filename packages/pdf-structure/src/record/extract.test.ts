@@ -4,6 +4,7 @@ import type { PageFacts, PageStructureRecord } from "@zotlit/db/pdf-record";
 import { getDocument, GlobalWorkerOptions, OPS } from "@zotlit/pdfjs/lib";
 import { buildPdf, contentStream } from "@zotlit/scripts/fixture/pdf-writer";
 
+import { doiOf } from "./dois.ts";
 import { extractPageStructure } from "./extract.ts";
 import { KEPT_BOXES, OPERATORS } from "./graphics.ts";
 
@@ -135,7 +136,7 @@ it("keeps the coordinates of a page whose box does not start at zero", async () 
   expect(line!.box[0]).toBeCloseTo(150, 0);
 });
 
-it("reads the headings and their nesting from a tagged PDF", async () => {
+it("reads the headings, lists and references of a tagged PDF with their nesting", async () => {
   const marked = (tag: string, mcid: number, value: string) =>
     `/${tag} << /MCID ${mcid} >> BDC ${text(value, 700 - 40 * mcid)} EMC`;
   const element = (parent: number, tag: string, kids: string) =>
@@ -148,20 +149,26 @@ it("reads the headings and their nesting from a tagged PDF", async () => {
         marked("P", 2, "Body text"),
         marked("Figure", 3, "In the figure"),
         marked("Caption", 4, "Figure 1"),
+        marked("Lbl", 5, "[1]"),
+        marked("LBody", 6, "Rivers 2020"),
       ].join("\n"),
       {
         catalog: "/MarkInfo << /Marked true >> /StructTreeRoot 5 0 R",
         page: "/MediaBox [0 0 612 792] /StructParents 0",
         objects: [
-          "<< /Type /StructTreeRoot /K 6 0 R /ParentTree 13 0 R /ParentTreeNextKey 1 /RoleMap << /Chapter /H1 >> >>",
-          "<< /Type /StructElem /S /Document /P 5 0 R /K [7 0 R 8 0 R 10 0 R 11 0 R] >>",
+          "<< /Type /StructTreeRoot /K 6 0 R /ParentTree 17 0 R /ParentTreeNextKey 1 /RoleMap << /Chapter /H1 >> >>",
+          "<< /Type /StructElem /S /Document /P 5 0 R /K [7 0 R 8 0 R 10 0 R 11 0 R 13 0 R] >>",
           element(6, "Chapter", "0"),
           element(6, "H2", "9 0 R"),
           element(8, "Span", "1"),
           element(6, "P", "2"),
           element(6, "Figure", "[3 12 0 R]"),
           element(11, "Caption", "4"),
-          "<< /Nums [0 [7 0 R 9 0 R 10 0 R 11 0 R 12 0 R]] >>",
+          element(6, "L", "14 0 R"),
+          element(13, "LI", "[15 0 R 16 0 R]"),
+          element(14, "Lbl", "5"),
+          element(14, "BibEntry", "6"),
+          "<< /Nums [0 [7 0 R 9 0 R 10 0 R 11 0 R 12 0 R 15 0 R 16 0 R]] >>",
         ],
       },
     ),
@@ -169,12 +176,16 @@ it("reads the headings and their nesting from a tagged PDF", async () => {
 
   expect(record.tagged).toBe(true);
   const page = firstPage(record);
-  expect(page.lines.map(({ mcid }) => mcid)).toEqual([0, 1, 2, 3, 4]);
+  expect(page.lines.map(({ mcid }) => mcid)).toEqual([0, 1, 2, 3, 4, 5, 6]);
   expect(page.tags).toEqual([
     { role: "H1", parent: null, lines: [0] },
     { role: "H2", parent: null, lines: [1] },
     { role: "Figure", parent: null, lines: [3, 4] },
     { role: "Caption", parent: 2, lines: [4] },
+    { role: "L", parent: null, lines: [5, 6] },
+    { role: "LI", parent: 4, lines: [5, 6] },
+    { role: "Lbl", parent: 5, lines: [5] },
+    { role: "BibEntry", parent: 5, lines: [6] },
   ]);
 });
 
@@ -240,6 +251,78 @@ it("keeps the text of a page whose drawings pass the time limit", async () => {
   expect(firstPage(record)).toMatchObject({
     lines: [{ text: "Text" }],
     graphics: { status: "time-limit", boxes: [] },
+  });
+  await task.destroy();
+});
+
+it("gives the web links to a DOI, with all boxes of one DOI together", async () => {
+  const link = (rect: string, url: string) =>
+    `<< /Type /Annot /Subtype /Link /Rect [${rect}] /A << /S /URI /URI (${url}) >> >>`;
+  const record = await recordOf(
+    onePage(text("Text", 700), {
+      page: `/MediaBox [0 0 612 792] /Annots [${[
+        link(
+          "400.4 100 540 110.6",
+          "https://doi.org/10.1103/PhysRevA.92.042303",
+        ),
+        link(
+          "72 88 120 98",
+          "http://dx.doi.org/%2010.1103%2fphysreva.92.042303.",
+        ),
+        link("72 60 120 70", "https://example.org/10.5"),
+        link("72 40 120 50", "mailto:rivers@example.org"),
+      ].join(" ")}]`,
+    }),
+  );
+
+  expect(firstPage(record).dois).toEqual([
+    {
+      doi: "10.1103/physreva.92.042303",
+      rects: [
+        [400, 100, 540, 111],
+        [72, 88, 120, 98],
+      ],
+    },
+  ]);
+});
+
+it.each([
+  [
+    "https://journals.aps.org/prl/abstract/10.1103/PhysRevLett.1.2",
+    "10.1103/physrevlett.1.2",
+  ],
+  [
+    "https://iopscience.iop.org/article/10.1088/2632-2153/ad2f51/meta",
+    "10.1088/2632-2153/ad2f51",
+  ],
+  [
+    "https://doi.org/10.1016/S0140-6736%2805%2966545-0",
+    "10.1016/s0140-6736(05)66545-0",
+  ],
+  ["https://doi.org/10.1016/0022-2836(05))", "10.1016/0022-2836(05)"],
+  [
+    "http://crossmark.crossref.org/dialog/?doi=10.3389/fpsyg.2021.795153%EF%BB%BF&domain=pdf",
+    "10.3389/fpsyg.2021.795153",
+  ],
+])("finds the DOI in %s", (url, doi) => {
+  expect(doiOf(url)).toBe(doi);
+});
+
+it("keeps the text of a page whose links cannot be read", async () => {
+  const task = getDocument({
+    data: new Uint8Array(onePage(text("Text", 700), {})),
+    verbosity: 0,
+  });
+  const document = await task.promise;
+  const page = await document.getPage(1);
+  page.getAnnotations = () => Promise.reject(new Error("broken"));
+
+  const record = await extractPageStructure(document, { contentHash: "hash" });
+
+  expect(firstPage(record)).toMatchObject({
+    lines: [{ text: "Text" }],
+    links: null,
+    dois: null,
   });
   await task.destroy();
 });

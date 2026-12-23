@@ -3,6 +3,7 @@ import type { Rect } from "#chars.ts";
 import type { GraphicBox } from "@zotlit/db/pdf-record";
 
 import type { PdfOperators } from "./source.ts";
+import { point } from "./source.ts";
 
 /** The operator numbers of pdf.js. This module does not import pdf.js; its test compares them. */
 export const OPERATORS = {
@@ -37,9 +38,6 @@ const multiply = (m: Matrix, n: ArrayLike<number>): Matrix => [
   m[0] * n[4]! + m[2] * n[5]! + m[4],
   m[1] * n[4]! + m[3] * n[5]! + m[5],
 ];
-
-/** The addition turns -0 into 0. */
-const point = (value: number): number => Math.round(value) + 0;
 
 function boxOf(
   m: Matrix,

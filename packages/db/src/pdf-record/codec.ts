@@ -177,13 +177,14 @@ function toStoredPart(pages: readonly PageFacts[]): StoredPart {
     status: pages.map(({ status }) => status),
     facts: toColumns(
       read.map(
-        ({ view, rotate, userUnit, quality, tags, links }): OwnFacts => ({
+        ({ view, rotate, userUnit, quality, tags, links, dois }): OwnFacts => ({
           view,
           rotate,
           userUnit,
           quality,
           tags,
           links,
+          dois,
         }),
       ),
     ),
