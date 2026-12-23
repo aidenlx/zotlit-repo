@@ -292,7 +292,6 @@ function requiresSweep<Leaf>(plan: CandidatePlan<Leaf>): boolean {
     : plan.plans.some(requiresSweep);
 }
 
-/** A sweep of the creators costs more than the read of the papers that another sweep gives. */
 function sweepsCreators<Leaf>(plan: CandidatePlan<Leaf>): boolean {
   return plan.kind === "leaf"
     ? plan.sweep === "creators"

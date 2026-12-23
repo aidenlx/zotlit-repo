@@ -59,7 +59,6 @@ const NAMES = {
   TIE2AAAA: oneName("A".repeat(300), "Kelvin \u{212a}"),
 };
 
-/** Gives each paper one creator. */
 function nameCreators({ sqlite }: Scenario) {
   const paper = "(select itemID from items where key = ? and libraryID = 1)";
   for (const [key, { first, last, fieldMode }] of Object.entries(NAMES)) {
