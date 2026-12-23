@@ -22,6 +22,7 @@ export const secretAdapters = [
   "packages/account/src/core/api.ts",
   "packages/pdf-reader/src/core/engine/engine.ts",
   "packages/pdf-reader/src/obsidian/legacy-text.ts",
+  "apps/obsidian/src/obsidian/zotero-reads/online-access.ts",
   "apps/zotero/src/cloud/zotero-port.ts",
   "apps/zotero/src/cloud/cloud-api.ts",
   "apps/zotero/src/cloud/password-field.ts",
