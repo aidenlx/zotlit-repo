@@ -42,7 +42,7 @@ interface CitableSource {
   readonly library: CitableLibrary;
 }
 
-const READ_STEP_ITEMS = 100;
+const READ_STEP_ITEMS = 50;
 
 export function* readCitableLibrary(
   zotero: ZoteroDatabase,
