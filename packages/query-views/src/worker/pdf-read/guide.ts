@@ -1,0 +1,71 @@
+import { DEFAULT_READ_PAGES, PDF_READ_COMMAND } from "./contract.ts";
+
+import { INLINE_MAX_BYTES } from "#worker/item-query/render.ts";
+
+export const PDF_READ_SYNOPSIS = `obsidian ${PDF_READ_COMMAND} key=<indexed-key> [pages=<label|from-to>]
+    [pdf-pages=<n|from-to>]`;
+
+export const pdfReadSection = ({
+  findPaper,
+  codes,
+}: {
+  readonly findPaper: string;
+  readonly codes: string;
+}) => `READ THE TEXT OF A PDF
+
+  ${PDF_READ_SYNOPSIS}
+
+  Use it to answer a question from the paper itself. key is the indexedKey of
+  a row of zotlit:query: a paper that has one PDF, a PDF (from=attachments),
+  or an annotation in a PDF (from=annotations).
+
+FROM A QUESTION TO THE PAGE
+  zotlit:query search= reads titles, abstracts, notes and annotations. It does
+  not read the pages of a PDF, so it finds the paper and not the page.
+  1. Find the paper with search or filter, and note its indexedKey:
+       ${findPaper}
+  2. Read the start of the PDF. With no range you get the first ${DEFAULT_READ_PAGES} pages:
+       obsidian ${PDF_READ_COMMAND} key=ART2FULL
+  3. Read on with the arguments in continue, or go to the pages that you need:
+       obsidian ${PDF_READ_COMMAND} key=PDF2LIVE pages=702-705
+  4. Read an annotation with the text of the page that it is on:
+       obsidian ${PDF_READ_COMMAND} key=ANN2HGHT
+  There is no outline: the answer does not list the sections of a paper. In a
+  book, read the table of contents, and use its page numbers with pages.
+
+THE TWO PAGE NUMBERS
+  pages takes page labels: the numbers that the paper prints, as a citation
+  and the pageLabel of an annotation give them. pdf-pages counts the pages of
+  the file from 1. A paper can start at page 702, so the two differ.
+  Each page of the answer has both: pageLabel and pdfPage. Cite the pageLabel.
+  When a page prints no number, its label comes from the pages field of the
+  item or from the file. It is null when ZotLit knows none: use pdf-pages.
+  A range has the form 702-705, or 702- for all pages from 702 on. A range
+  that goes past the last page ends at the last page.
+
+THE ANSWER
+  The answer is JSON with contractVersion, command, ok, identity, item,
+  attachment, annotation (for the key of an annotation), pageLabels (the first
+  and the last), pageCount, truncated, continue, and pages. Each page is
+    {"pdfPage","pageLabel","text"}
+  continue has the arguments of the call that reads the next pages, and is
+  null after the last page. truncated is true when the range did not fit the
+  inline limit of ${INLINE_MAX_BYTES} UTF-8 bytes; continue then reads the rest.
+  A page has about 3,000 characters. Ask for fewer pages when your own tools
+  cut a long output.
+
+WHAT THE TEXT IS
+  ZotLit reads the text from the text layer of the PDF. The lines and the
+  paragraphs are those of the page. Running heads and page numbers are left
+  out, and a word that a line end divides is whole again, so you can quote the
+  words. A table is only its lines, and an equation can lose its layout.
+  Figures are not in the text. The text is empty for a page with no text, such
+  as a picture. To see a page as printed, open the file: from=attachments has
+  its path.
+  The text is the copy of the researcher, under the copyright of the paper. It
+  stays on this computer. Quote short passages with their page, and do not
+  publish the text or send it to another service.
+
+DIAGNOSTICS
+  A failed answer has ok false and diagnostic with code, message, and hint.
+  ${codes}`;

@@ -1,0 +1,82 @@
+// Vitest Snapshot v1, https://vitest.dev/guide/snapshot.html
+
+exports[`zotlit:read > answers the key of an annotation with its page > annotation 1`] = `
+"{
+  "contractVersion": 1,
+  "command": "zotlit:read",
+  "ok": true,
+  "identity": {
+    "vault": {
+      "name": "Research",
+      "path": ""
+    },
+    "source": {
+      "kind": "file",
+      "id": null,
+      "databasePath": null
+    }
+  },
+  "item": {
+    "indexedKey": "ART2FULL",
+    "title": "Exact Matching in Literature Review"
+  },
+  "annotation": {
+    "indexedKey": "ANN2INK2",
+    "type": "ink",
+    "pageLabel": "iv",
+    "text": "A <i>formatted</i> excerpt",
+    "comment": "<b>Comment</b>"
+  },
+  "pageLabels": {
+    "first": "702",
+    "last": "713"
+  },
+  "attachment": {
+    "indexedKey": "PDF2LIVE",
+    "file": "exact.pdf"
+  },
+  "pageCount": 12,
+  "truncated": false,
+  "continue": "key=PDF2LIVE pdf-pages=2",
+  "pages": [
+    {
+      "pdfPage": 1,
+      "pageLabel": "702",
+      "text": "Text 1."
+    }
+  ]
+}"
+`;
+
+exports[`zotlit:read > lists the PDFs of a paper that has more than one > several PDFs 1`] = `
+"{
+  "contractVersion": 1,
+  "command": "zotlit:read",
+  "ok": false,
+  "diagnostic": {
+    "code": "several-pdfs",
+    "message": "The item 'ART2FULL' has 2 PDFs.",
+    "hint": "Run the command again with the key of one PDF of details.pdfs.",
+    "details": {
+      "pdfs": [
+        {
+          "indexedKey": "PDF2LIVE",
+          "file": "exact.pdf"
+        },
+        {
+          "indexedKey": "PDF2LINK",
+          "file": "linked.pdf"
+        }
+      ]
+    },
+    "severity": "error",
+    "report": [
+      "The item 'ART2FULL' has 2 PDFs.",
+      "Run the command again with the key of one PDF of details.pdfs."
+    ],
+    "found": "",
+    "expected": [],
+    "suggestions": []
+  }
+}"
+`;
