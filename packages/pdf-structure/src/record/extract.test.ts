@@ -211,14 +211,15 @@ it("reads the outline with its nesting and its targets", async () => {
     onePage(text("Text", 700), {
       catalog: "/Outlines 5 0 R /Dests << /intro [3 0 R /XYZ 72 650 0] >>",
       objects: [
-        "<< /Type /Outlines /First 6 0 R /Last 8 0 R /Count 3 >>",
+        "<< /Type /Outlines /First 6 0 R /Last 9 0 R /Count 4 >>",
         item(
           "Named",
           5,
           "/Dest /intro /First 7 0 R /Last 7 0 R /Count 1 /Next 8 0 R",
         ),
         item("Explicit", 6, "/Dest [3 0 R /FitH 500]"),
-        item("No target", 5, "/Prev 6 0 R /Dest /missing"),
+        item("No target", 5, "/Prev 6 0 R /Next 9 0 R /Dest /missing"),
+        item("Not a page", 5, "/Prev 8 0 R /Dest [5 0 R /Fit]"),
       ],
     }),
   );
@@ -227,6 +228,7 @@ it("reads the outline with its nesting and its targets", async () => {
     { title: "Named", parent: null, target: { page: 0, x: 72, y: 650 } },
     { title: "Explicit", parent: 0, target: { page: 0, x: null, y: 500 } },
     { title: "No target", parent: null, target: null },
+    { title: "Not a page", parent: null, target: null },
   ]);
 });
 

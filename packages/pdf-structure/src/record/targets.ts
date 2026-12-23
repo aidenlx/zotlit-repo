@@ -19,7 +19,7 @@ type Destination = readonly [
   ...values: (number | null)[],
 ];
 
-/** Null when there is no destination in this document, such as for a web link, or when its name is not in the document. */
+/** Null when there is no destination in this document, such as for a web link, or when its name or its page is not in the document. */
 async function targetOf(
   document: PdfDocument,
   dest: unknown,
@@ -29,14 +29,20 @@ async function targetOf(
     typeof dest === "string" ? await document.getDestination(dest) : dest
   ) as Destination | null | undefined;
   if (!found) return null;
-  const [page, kind, ...values] = found;
+  const [reference, kind, ...values] = found;
+  const page =
+    typeof reference === "number"
+      ? reference
+      : // pdf.js rejects a reference to an object that is not a page.
+        await document.getPageIndex(reference).catch(() => null);
+  if (page === null) return null;
   const { x, y } = PLACES[kind.name] ?? {};
   const place = (at: number | undefined): number | null => {
     const value = at === undefined ? null : values[at];
     return typeof value === "number" ? tenth(value) : null;
   };
   return {
-    page: typeof page === "number" ? page : await document.getPageIndex(page),
+    page,
     x: place(x),
     y: place(y),
   };
