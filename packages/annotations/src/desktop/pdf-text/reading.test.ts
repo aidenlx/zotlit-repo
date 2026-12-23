@@ -112,7 +112,7 @@ const readingFixture = Effect.fnUntraced(function* ({
   const events = yield* PubSub.unbounded<ZoteroReadsEvent>();
   let focused = false;
   const vaultWindow = Object.assign(new EventTarget(), {
-    document: { hasFocus: () => focused },
+    document: { hasFocus: () => focused, visibilityState: "visible" },
   });
   vi.stubGlobal("window", vaultWindow);
   const library = {
