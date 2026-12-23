@@ -9,7 +9,10 @@ import { debounce, ItemView, Keymap, Platform, Scope } from "obsidian";
 import { inTextEntry } from "@zotlit/annotations/obsidian/pdf-annotation-editor/capability-affordance.ts";
 import { AccountEntry } from "@zotlit/obsidian-kit/account-entry.ts";
 import { holdScopeWhileFocused } from "@zotlit/obsidian-kit/focus-scope.ts";
-import { showMenuAtButton } from "@zotlit/obsidian-kit/menu.ts";
+import {
+  menuAfterStillDrag,
+  showMenuAtButton,
+} from "@zotlit/obsidian-kit/menu.ts";
 import {
   Workspace,
   workspaceTrigger,
@@ -291,7 +294,10 @@ export class LibraryView extends ItemView {
           pdf: values !== null && holdsPdf(values),
         }).showAtMouseEvent(event);
       },
-      drag,
+      drag: (key, event) => {
+        menuAfterStillDrag(event.nativeEvent);
+        drag(key, event);
+      },
       shown: (rows) => {
         this.#listed = rows;
       },

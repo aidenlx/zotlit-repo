@@ -120,7 +120,7 @@ export type SearchHint =
   | { readonly kind: "skipped"; readonly text: "OR" };
 
 export interface QuerySearch {
-  /** The groups of words of the search, with or without - before them. */
+  /** The groups of words of the search, with or without - before them, and without the words that join the names of a citation, such as "et al.". */
   readonly terms: readonly SearchGroup[];
   /** The groups of conditions. The positive conditions of year are one group, and so are those of type and those of color. */
   readonly conditions: readonly SearchGroup<SearchCondition>[];
@@ -220,7 +220,7 @@ export interface MarksRequest {
 }
 
 export interface SearchPort {
-  /** The hits of the newest window of matches of each index. */
+  /** The hits of the newest window of matches of each index, and, for a search of one word, the papers that hold the whole word or that the word names as a Zotero key or as the start of a citation key, also from outside that window. */
   readonly find: (request: SearchRequest) => Effect.Effect<FoundUnits>;
   /** The hits of the next window of matches of each index of the cursor, and the coverage of those indexes only. */
   readonly findNext: (

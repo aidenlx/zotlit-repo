@@ -18,6 +18,10 @@ class FakeWindow extends EventTarget implements FocusWindow {
     this.focused = false;
     this.dispatchEvent(new Event("blur"));
   }
+  show(state: DocumentVisibilityState) {
+    this.document.visibilityState = state;
+    this.dispatchEvent(new Event("visibilitychange"));
+  }
   input(type: string, at: number) {
     const event = new Event(type);
     Object.defineProperty(event, "timeStamp", { value: at });
@@ -33,7 +37,10 @@ it.effect("counts a focused popout window of the app as focus", () =>
     const changes = yield* PubSub.unbounded<WindowChange>();
     const seen = yield* Queue.unbounded<boolean>();
     const fiber = yield* Stream.runForEach(
-      windowFocus(Stream.fromPubSub(changes), Effect.succeed([main]), main),
+      windowFocus(Stream.fromPubSub(changes), Effect.succeed([main]), {
+        main,
+        active: () => main,
+      }),
       (on) => Queue.offer(seen, on),
     ).pipe(Effect.forkChild({ startImmediately: true }));
     const item = yield* Queue.take(seen);
@@ -64,29 +71,72 @@ it.effect(
     Effect.gen(function* () {
       const main = new FakeWindow();
       main.focused = true;
-      const show = (state: DocumentVisibilityState) => {
-        main.document.visibilityState = state;
-        main.dispatchEvent(new Event("visibilitychange"));
-      };
       const seen = yield* Queue.unbounded<boolean>();
       yield* Stream.runForEach(
-        windowFocus(Stream.never, Effect.succeed([main]), main),
+        windowFocus(Stream.never, Effect.succeed([main]), {
+          main,
+          active: () => main,
+        }),
         (on) => Queue.offer(seen, on),
       ).pipe(Effect.forkScoped({ startImmediately: true }));
       const start = yield* Queue.take(seen);
       main.dispatchEvent(new Event("blur"));
-      show("hidden");
+      main.show("hidden");
       const covered = yield* Queue.take(seen);
       main.dispatchEvent(new Event("focus"));
-      show("visible");
+      main.show("visible");
       const back = yield* Queue.take(seen);
-      show("hidden");
+      main.show("hidden");
       main.dispatchEvent(new Event("blur"));
       const coveredAgain = yield* Queue.take(seen);
-      show("visible");
+      main.show("visible");
       main.dispatchEvent(new Event("focus"));
       const backAgain = yield* Queue.take(seen);
       expect([start, covered, back, coveredAgain, backAgain]).toEqual([
+        true,
+        false,
+        true,
+        false,
+        true,
+      ]);
+    }).pipe(Effect.scoped),
+);
+
+it.effect(
+  "counts the settings window, which Obsidian opens with no window-open event, and sees the return while it is open",
+  () =>
+    Effect.gen(function* () {
+      const main = new FakeWindow();
+      main.focused = true;
+      const settings = new FakeWindow();
+      let active = main;
+      const seen = yield* Queue.unbounded<boolean>();
+      const next = Queue.take(seen);
+      yield* Stream.runForEach(
+        windowFocus(Stream.never, Effect.succeed([main]), {
+          main,
+          active: () => active,
+        }),
+        (on) => Queue.offer(seen, on),
+      ).pipe(Effect.forkScoped({ startImmediately: true }));
+      const start = yield* next;
+      active = settings;
+      settings.focus();
+      main.blur();
+      main.show("hidden");
+      settings.show("hidden");
+      const covered = yield* next;
+      main.dispatchEvent(new Event("focus"));
+      main.show("visible");
+      settings.show("visible");
+      const back = yield* next;
+      settings.dispatchEvent(new Event("pagehide"));
+      const closed = yield* next;
+      active = main;
+      settings.blur();
+      main.focus();
+      const inMain = yield* next;
+      expect([start, covered, back, closed, inMain]).toEqual([
         true,
         false,
         true,
@@ -102,7 +152,10 @@ it.effect("counts a popout window that was open before the subscription", () =>
     const popout = new FakeWindow();
     const seen = yield* Queue.unbounded<boolean>();
     const fiber = yield* Stream.runForEach(
-      windowFocus(Stream.never, Effect.succeed([main, popout]), main),
+      windowFocus(Stream.never, Effect.succeed([main, popout]), {
+        main,
+        active: () => main,
+      }),
       (on) => Queue.offer(seen, on),
     ).pipe(Effect.forkChild({ startImmediately: true }));
     const item = yield* Queue.take(seen);
@@ -120,10 +173,14 @@ it.effect(
     Effect.gen(function* () {
       const main = new FakeWindow();
       const popout = new FakeWindow();
+      let active = main;
       const changes = yield* PubSub.unbounded<WindowChange>();
       const seen = yield* Queue.unbounded<void>();
       yield* Stream.runForEach(
-        windowInput(Stream.fromPubSub(changes), Effect.succeed([popout]), main),
+        windowInput(Stream.fromPubSub(changes), Effect.succeed([popout]), {
+          main,
+          active: () => active,
+        }),
         () => Queue.offer(seen, undefined),
       ).pipe(Effect.forkScoped({ startImmediately: true }));
       const settled = Effect.gen(function* () {
@@ -148,6 +205,11 @@ it.effect(
       popout.input("keydown", 60_000);
       yield* quiet;
       main.input("keydown", 60_000);
+      yield* Queue.take(seen);
+      const settings = new FakeWindow();
+      active = settings;
+      main.blur();
+      settings.input("pointerdown", 80_000);
       yield* Queue.take(seen);
     }).pipe(Effect.scoped),
 );
