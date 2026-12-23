@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { furnitureOf, pageBody, withNextPage } from "./page-text.ts";
+import { pageBody, pageLines, withNextPage } from "./page-text.ts";
 
 import { printedPage } from "#__fixtures__/pdf-page.ts";
 
@@ -25,6 +25,11 @@ describe("the furniture of a page", () => {
       furniture: [[], [], []],
     },
     {
+      what: "no decimal number that ends a sentence of the page before",
+      pages: [["0.0018.", "Water is wet."]],
+      furniture: [[]],
+    },
+    {
       what: "no line in the body of a page",
       pages: ["a", "b", "c"].map((word) => [
         ...["one", "two", "three"].map((line) => `${line} ${word}`),
@@ -34,25 +39,66 @@ describe("the furniture of a page", () => {
       furniture: [[], [], []],
     },
   ])("is $what", ({ pages, furniture }) => {
-    expect(furnitureOf(pages.map((lines) => printedPage(lines)))).toEqual(
-      furniture,
-    );
+    const lines = pageLines(pages.map((page) => printedPage(page)));
+    expect(lines.map((page) => page.furniture)).toEqual(furniture);
   });
 });
 
 describe("the body of a page", () => {
   it.for([
+    ["a broken word", ["inter\u{ad}", "action"], "interaction"],
     [
-      "a hyphen that the Reader drops",
-      ["inter\u{ad}", "action"],
+      "a broken word with a hyphen that the Reader keeps",
+      ["inter\u{2010}", "action"],
       "interaction",
     ],
-    ["a hyphen before a small letter", ["inter-", "action"], "interaction"],
-    ["a hyphen before a capital", ["Smith-", "Jones"], "Smith- Jones"],
-    ["a range of numbers", ["1914-", "1918"], "1914- 1918"],
+    [
+      "a word that the paper writes with a hyphen",
+      ["self-report,", "self\u{ad}", "report"],
+      "self-report, self-report",
+    ],
+    [
+      "a word that the paper more often writes with no hyphen",
+      ["selfreport, selfreport, self-report,", "self\u{ad}", "report"],
+      "selfreport, selfreport, self-report, selfreport",
+    ],
+    [
+      "a word whose last part follows a hyphen in another word",
+      ["parent-report,", "self\u{ad}", "report"],
+      "parent-report, self-report",
+    ],
+    [
+      "a word whose first part has a hyphen in another word, and whose last part is a word",
+      ["self-esteem, a report,", "self\u{ad}", "report"],
+      "self-esteem, a report, self-report",
+    ],
+    [
+      "a broken word whose first part has a hyphen in another word",
+      ["inter-group,", "inter\u{ad}", "action, inter\u{ad}", "action"],
+      "inter-group, interaction, interaction",
+    ],
+    ["a hyphen before a capital", ["Smith\u{ad}", "Jones"], "Smith-Jones"],
+    [
+      "a broken word in capitals",
+      ["Transparency:", "TRANS\u{ad}", "PARENCY"],
+      "Transparency: TRANSPARENCY",
+    ],
+    [
+      "a hyphen before a number",
+      ["of COVID\u{ad}", "19 cases"],
+      "of COVID-19 cases",
+    ],
+    ["a hyphen after a number", ["a 12\u{ad}", "month"], "a 12-month"],
+    [
+      "a range of numbers with a hyphen that the Reader keeps",
+      ["from 1914\u{2010}", "1918 on"],
+      "from 1914-1918 on",
+    ],
+    ["Chinese text", ["河流", "水"], "河流 水"],
     ["two paragraphs", ["One.", "", "Two."], "One. Two."],
   ] as const)("joins the lines at %s", ([, lines, body]) => {
-    expect(pageBody(printedPage(lines), [])).toBe(body);
+    const page = printedPage(lines);
+    expect(pageBody(page, pageLines([page])[0]!)).toBe(body);
   });
 });
 

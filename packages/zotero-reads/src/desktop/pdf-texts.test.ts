@@ -204,6 +204,26 @@ describe.skipIf(LIBRARY === null)("the text of the PDFs", () => {
     }),
   );
 
+  it.effect(
+    "finds and marks a compound over a line end",
+    Effect.fnUntraced(function* () {
+      const pages = [
+        printedPage(["Each self-report and self\u{ad}", "report"]),
+      ];
+      const found = yield* Effect.gen(function* () {
+        const texts = yield* PdfTexts;
+        yield* texts.library;
+        yield* texts.keep(pdf(11, "PDF00001", "report"), {
+          parts: encodePdfText({ source: "text-layer", pages }),
+          pageCount: 1,
+          textPages: 1,
+        });
+        return yield* pagesFor('"and self-report"');
+      }).pipe(Effect.provide(layerWindow(SEED)));
+      expect(found).toMatchObject([{ marked: ["and self-report"] }]);
+    }),
+  );
+
   it("gives a page to the attachments of the library that is open, not to those of another with the same file", () => {
     using store = memoryStore();
     const { db } = store;
