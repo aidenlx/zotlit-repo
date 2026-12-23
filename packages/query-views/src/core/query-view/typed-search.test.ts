@@ -17,12 +17,18 @@ const fileOf = (more: string, shared = "") =>
     `${shared}views:\n  - type: table\n    name: Papers\n    from: items\n${more}`,
   );
 
-const rowsFile = (rows: readonly string[], more = "") =>
-  fileOf(
-    `${more}    filters:\n      and:\n${rows
-      .map((row) => `        - ${JSON.stringify(row)}\n`)
-      .join("")}`,
-  );
+const filtersOf = (rows: readonly string[], indent = "") =>
+  rows.length === 0
+    ? ""
+    : `${indent}filters:\n${indent}  and:\n${rows
+        .map((row) => `${indent}    - ${JSON.stringify(row)}\n`)
+        .join("")}`;
+
+const rowsFile = (
+  rows: readonly string[],
+  more = "",
+  allViews: readonly string[] = [],
+) => fileOf(more + filtersOf(rows, "    "), filtersOf(allViews));
 
 const YELLOW_A =
   'annotations.filter(value.colorName == "yellow" && (value.tags.contains("a") || value.attachment.tags.contains("a") || tags.contains("a"))).length > 0';
@@ -172,6 +178,12 @@ describe("acceptSearch of a color or a tag beside those of the view", () => {
     /\)\.length > 0$/u,
     ' && (value.tags.contains("b") || value.attachment.tags.contains("b") || tags.contains("b"))).length > 0',
   );
+  const RED = 'hasColor("red")';
+  const RED_A = YELLOW_A.replace("yellow", "red");
+  const YELLOW_RED_A = YELLOW_A.replace(
+    'value.colorName == "yellow"',
+    '(value.colorName == "yellow" || value.colorName == "red")',
+  );
   const NOTE =
     'annotations.filter(value.colorName == "yellow" && value.type == "note").length > 0';
 
@@ -191,10 +203,46 @@ describe("acceptSearch of a color or a tag beside those of the view", () => {
       is: [YELLOW_A],
     },
     {
-      name: "a second color, which no annotation has beside the first",
+      name: "a second color",
+      rows: ["x", YELLOW, "y"],
+      added: RED,
+      is: ["x", 'hasColor("yellow", "red")', "y"],
+    },
+    {
+      name: "a color that the view has beside another",
+      rows: ['hasColor("yellow", "red")'],
+      added: YELLOW,
+      is: ['hasColor("yellow", "red")'],
+    },
+    {
+      name: "a second color after a group",
       rows: [YELLOW_A],
-      added: 'hasColor("red")',
-      is: [YELLOW_A, 'hasColor("red")'],
+      added: RED,
+      is: [YELLOW_RED_A],
+    },
+    {
+      name: "a second color and a tag after a color",
+      rows: [YELLOW],
+      added: RED_A,
+      is: [YELLOW_RED_A],
+    },
+    {
+      name: "a third color, after two that a person set apart",
+      rows: [YELLOW, RED],
+      added: 'hasColor("blue")',
+      is: [YELLOW, RED, 'hasColor("blue")'],
+    },
+    {
+      name: "a second year",
+      rows: ["date.year == 2019"],
+      added: "date.year == 2020",
+      is: ["(date.year == 2019 || date.year == 2020)"],
+    },
+    {
+      name: "a year in a span that a person set",
+      rows: ["date.year >= 2016"],
+      added: "date.year == 2020",
+      is: ["date.year >= 2016", "date.year == 2020"],
     },
     {
       name: "a tag after a group with another condition",
@@ -222,6 +270,86 @@ describe("acceptSearch of a color or a tag beside those of the view", () => {
       filters: { and: is },
     });
   });
+
+  it.each([
+    { name: "a tag beside a color", all: [YELLOW], added: A, is: [YELLOW_A] },
+    { name: "a color beside a tag", all: [A], added: YELLOW, is: [YELLOW_A] },
+    {
+      name: "the color itself, after a tag of the view",
+      all: [YELLOW],
+      rows: [A],
+      added: YELLOW,
+      is: [YELLOW_A],
+    },
+    {
+      name: "a tag beside a tag",
+      all: ['hasTag("b")'],
+      added: A,
+      is: [A],
+    },
+    {
+      name: "a second color, which cannot take the color of all views away",
+      all: [YELLOW],
+      added: RED,
+      is: [RED],
+    },
+    {
+      name: "a tag beside two colors that a person set apart",
+      all: [YELLOW, RED],
+      added: A,
+      is: [A],
+    },
+    {
+      name: "a tag with a word",
+      all: [YELLOW, 'hasTag("b")', "x"],
+      added: 'match.tags.contains("a")',
+      rest: "memory",
+      is: [
+        'match.tags.contains("a")',
+        'match.colorName == "yellow"',
+        'match.tags.contains("b")',
+      ],
+    },
+  ])(
+    "all views have the conditions: $name",
+    ({ all, rows = [], added, rest = null, is }) => {
+      const text = "tag:x";
+      const answer = answerOf(text, { filter: added, rest });
+      const file = rowsFile(rows, "", all);
+      expect(accepted(file, text, answer)).toEqual({
+        search: rest ?? undefined,
+        filters: { and: is },
+      });
+    },
+  );
+
+  it.each([
+    {
+      name: "a color",
+      from: "items",
+      rows: ['match.colorName == "yellow"'],
+      added: 'match.colorName == "red"',
+      is: '(match.colorName == "yellow" || match.colorName == "red")',
+    },
+    {
+      name: "a color of annotations",
+      from: "annotations",
+      rows: ['colorName == "yellow"'],
+      added: 'colorName == "red"',
+      is: '(colorName == "yellow" || colorName == "red")',
+    },
+  ])(
+    "keeps one row for $name and a second one with a word",
+    ({ from, rows, added, is }) => {
+      const text = "memory color:red";
+      const file = parseQueryFile(
+        `views:\n  - type: table\n    name: Papers\n    from: ${from}\n    search: memory\n${filtersOf(rows, "    ")}`,
+      );
+      expect(
+        accepted(file, text, answerOf(text, { filter: added, rest: "memory" })),
+      ).toEqual({ search: "memory", filters: { and: [is] } });
+    },
+  );
 });
 
 describe("withSearch", () => {
