@@ -1,4 +1,4 @@
-import type { Effect, Option, Redacted } from "effect";
+import type { Effect, Option, Redacted, Stream } from "effect";
 import { Context } from "effect";
 
 import * as m from "@zotlit/plugin-messages/messages.ts";
@@ -21,6 +21,7 @@ export interface ZoteroAccess {
 export type ZoteroUnavailable =
   | { readonly kind: "offline" }
   | { readonly kind: "update-required" }
+  | { readonly kind: "not-allowed" }
   | { readonly kind: "cloud"; readonly retryAt: number | undefined }
   | { readonly kind: "zotero"; readonly retryAt: number | undefined };
 
@@ -37,22 +38,32 @@ export type AccountZoteroState =
   | { readonly kind: "refused" }
   | { readonly kind: "unavailable"; readonly reason: ZoteroUnavailable };
 
+/** The answers that name why a signed-in account gives no Zotero key. */
+export type AccountWithoutKey = Exclude<
+  AccountZoteroState,
+  { readonly kind: "signed-out" | "connected" }
+>;
+
 export class AccountZotero extends Context.Service<
   AccountZotero,
   Option.Option<{
+    readonly signedIn: Effect.Effect<boolean>;
+    /** One element for each sign-in and each sign-out, after the old key is gone. */
+    readonly changes: Stream.Stream<void>;
+    /** The held answer, or one request to ZotLit Cloud. */
     readonly current: Effect.Effect<AccountZoteroState>;
     readonly refresh: Effect.Effect<AccountZoteroState>;
-    readonly reportRefused: Effect.Effect<AccountZoteroState>;
+    /** After Zotero refused `key`: reads the connection again, one time for each held key. */
+    renew(key: Redacted.Redacted<string>): Effect.Effect<AccountZoteroState>;
+    /** After Zotero refused `key`: renews it the first time, and tells ZotLit Cloud the second time. */
+    reportRefused(
+      key: Redacted.Redacted<string>,
+    ): Effect.Effect<AccountZoteroState>;
   }>
 >()("zotlit/account/AccountZotero") {}
 
-export function accountZoteroText(
-  state: AccountZoteroState,
-): string | undefined {
+export function accountZoteroText(state: AccountWithoutKey): string {
   switch (state.kind) {
-    case "signed-out":
-    case "connected":
-      return undefined;
     case "not-connected":
       return m.account_zotero_not_connected();
     case "refused":
@@ -63,6 +74,8 @@ export function accountZoteroText(
           return m.settings_account_load_failed_connection();
         case "update-required":
           return m.settings_account_update_required();
+        case "not-allowed":
+          return m.settings_account_refused();
         case "cloud":
           return m.account_zotero_read_failed();
         case "zotero":

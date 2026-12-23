@@ -43,7 +43,7 @@ export const librarySourceRebuild = Effect.map(LibrarySource, (service) =>
   service.viewChanges.pipe(
     Stream.map(
       ({ selected, actions, status }) =>
-        `${selected}:${actions.replace !== null}:${status.kind === "no-key"}`,
+        `${selected}:${actions.replace !== null}:${status.kind === "no-key"}:${status.kind === "off"}`,
     ),
     Stream.changes,
     Stream.drop(1),
@@ -187,6 +187,34 @@ function renderStatusRow(setting: Setting, ctx: SettingTabContext): () => void {
   return ctx.tab.mount(
     Effect.flatMap(source, (service) => paintEach(service.viewChanges, paint)),
   );
+}
+
+function turnOnItem(ctx: SettingTabContext): SettingGroupItem<SettingsKey> {
+  return {
+    id: "settings_online_turn_on",
+    name: m.settings_online_turn_on_name(),
+    desc: m.settings_online_turn_on_desc(),
+    visible: () =>
+      ctx.tab.sync(
+        Effect.flatMap(source, (s) =>
+          Effect.map(s.view, (view) => view.status.kind === "off"),
+        ),
+      ),
+    render: (setting) => {
+      setting.addButton((b) =>
+        b
+          .setButtonText(m.settings_online_turn_on_action())
+          .setCta()
+          .onClick(
+            () =>
+              void ctx.tab.run(
+                Effect.flatMap(source, (s) => s.turnOn),
+                m.settings_failed_online_sync(),
+              ),
+          ),
+      );
+    },
+  };
 }
 
 function replaceItem(ctx: SettingTabContext): SettingGroupItem<SettingsKey> {
@@ -487,6 +515,7 @@ export function librarySourceItems(
         choosable(reloadItem(ctx)),
         online(keyItem()),
         running(statusItem(ctx)),
+        running(turnOnItem(ctx)),
         running(replaceItem(ctx)),
         online(languageItem(ctx)),
         online(removeItem(ctx)),

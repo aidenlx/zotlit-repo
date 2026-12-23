@@ -14,6 +14,7 @@ import {
   Effect,
   Exit,
   Layer,
+  Option,
   PubSub,
   Redacted,
   Stream,
@@ -22,6 +23,7 @@ import {
 } from "effect";
 import type { Socket } from "effect/socket";
 
+import type { AccountZoteroState } from "@zotlit/obsidian-kit/account-zotero.ts";
 import { MemoryDeviceStorage } from "@zotlit/obsidian-kit/__fixtures__/obsidian-device-storage.ts";
 import { layerDeviceStorageFrom } from "@zotlit/obsidian-kit/obsidian-device-storage.ts";
 import { ObsidianEnv } from "@zotlit/obsidian-kit/obsidian-env.ts";
@@ -167,6 +169,55 @@ export class FailingDeviceStorage extends MemoryDeviceStorage {
   }
 }
 
+export const connectedAs = (key: string): AccountZoteroState => ({
+  kind: "connected",
+  userId: ACCOUNTS[key]!,
+  userName: "ada",
+  access: {},
+  key: Redacted.make(key),
+});
+
+export type FakeAccountZotero = ReturnType<typeof fakeAccountZotero>;
+
+/** The Zotero connection of an account whose answer the test sets. `asked` names each call in order. */
+export const fakeAccountZotero = (start: AccountZoteroState) => {
+  const held = {
+    state: start,
+    answer: undefined as Effect.Effect<AccountZoteroState> | undefined,
+    refusals: [] as AccountZoteroState[],
+  };
+  const asked: string[] = [];
+  const flips = Effect.runSync(PubSub.unbounded<void>());
+  const ask = (name: string) =>
+    Effect.suspend(() => {
+      asked.push(name);
+      return held.answer ?? Effect.succeed(held.state);
+    });
+  return {
+    held,
+    asked,
+    /** Signs in with the answer `state`, or signs out. */
+    change: (state: AccountZoteroState) =>
+      Effect.suspend(() => {
+        held.state = state;
+        return Effect.asVoid(PubSub.publish(flips, undefined));
+      }),
+    service: {
+      signedIn: Effect.sync(() => held.state.kind !== "signed-out"),
+      changes: Stream.fromPubSub(flips),
+      current: ask("current"),
+      refresh: ask("refresh"),
+      renew: () => ask("renew"),
+      reportRefused: () =>
+        Effect.suspend(() => {
+          asked.push("reportRefused");
+          held.state = held.refusals.shift() ?? held.state;
+          return Effect.succeed(held.state);
+        }),
+    },
+  };
+};
+
 export const fileReads = stubService<ZoteroReadsClient>("FileReads", {});
 export const layerFileSource = Layer.succeed(
   ZoteroFileSource,
@@ -201,6 +252,8 @@ export const setup = Effect.fn("setup")(function* (
     readonly startUnawaited?: boolean;
     readonly idle?: boolean;
     readonly webSocket?: Socket.WebSocketConstructor["Service"];
+    readonly account?: FakeAccountZotero;
+    readonly revoked?: string;
   } = {},
 ) {
   const device = options.device ?? new FailingDeviceStorage();
@@ -242,7 +295,7 @@ export const setup = Effect.fn("setup")(function* (
     die: options.die ?? false,
     configure: Effect.void,
     stop: Effect.succeed(false),
-    revoked: new Set(),
+    revoked: new Set(options.revoked ? [options.revoked] : []),
   };
   const workers: Worker[] = [];
   const removed: string[] = [];
@@ -316,9 +369,10 @@ export const setup = Effect.fn("setup")(function* (
       const syncModel = Effect.sync(() => {
         const current = worker.configs.at(-1)!;
         const zoteroLocale = current.zoteroLocale ?? "en-US";
-        const keyUserID = behaviour.revoked.has(Redacted.value(current.apiKey))
+        const key = current.apiKey === null ? "" : Redacted.value(current.apiKey);
+        const keyUserID = behaviour.revoked.has(key)
           ? undefined
-          : ACCOUNTS[Redacted.value(current.apiKey)];
+          : ACCOUNTS[key];
         if (keyUserID === undefined) {
           unconsented = null;
           problem = { _tag: "key-invalid", message: "an unknown key" };
@@ -472,7 +526,8 @@ export const setup = Effect.fn("setup")(function* (
   const context = yield* build(
     withReplicaRoot(
       options.webOnly ? layerWebLibrarySource : layerLibrarySource,
-    )({
+    )(
+      {
       startWeb,
       poolDirectory: Effect.succeed("/zotlit/test-vault"),
       systemLanguage:
@@ -519,7 +574,9 @@ export const setup = Effect.fn("setup")(function* (
               device.loadLocalStorage(WEB_API_URL_KEY),
             ),
           }),
-    }).pipe(
+      },
+      Option.fromUndefinedOr(options.account?.service),
+    ).pipe(
       Layer.provide([
         layerFileSource,
         layerDeviceStorageFrom(device),

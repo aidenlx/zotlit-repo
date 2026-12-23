@@ -34,7 +34,11 @@ import type { WebSyncStatus } from "@zotlit/zotero-reads/contract/web-worker-rpc
 
 import type { OriginTree } from "./__fixtures__.ts";
 import { originPools, sleepArmed, withReplicaRoot } from "./__fixtures__.ts";
-import { CONSENTED_ACCOUNT_KEY, PENDING_REMOVAL_KEY } from "./consent.ts";
+import {
+  CONSENTED_ACCOUNT_KEY,
+  PENDING_REMOVAL_KEY,
+  TURNED_OFF_KEY,
+} from "./consent.ts";
 import { REQUEST_BUDGET } from "./request-budget.ts";
 import {
   layerLibrarySource,
@@ -200,7 +204,7 @@ it.effect(
       expect(JSON.stringify(settingsValue)).not.toContain(KEY);
       const [worker] = built.workers;
       const config = worker!.configs[0]!;
-      expect(Redacted.value(config.apiKey)).toBe(KEY);
+      expect(Redacted.value(config.apiKey!)).toBe(KEY);
       expect(config).toMatchObject({
         baseUrl: "http://127.0.0.1:9",
         poolDirectory: "/zotlit/test-vault",
@@ -212,6 +216,7 @@ it.effect(
         sync: SYNCED,
         account: "ada",
         serverSchemaVersion: null,
+        withoutKey: null,
       });
       expect(JSON.stringify((yield* source.view).status)).not.toContain(KEY);
     }).pipe(Effect.scoped),
@@ -244,14 +249,14 @@ it.effect(
       built.secrets.set(SECRET_NAME, "another0invented0key000");
       expect(worker.configs).toHaveLength(1);
       yield* TestClock.adjust("60 minutes");
-      expect(Redacted.value(worker.configs.at(-1)!.apiKey)).toBe(
+      expect(Redacted.value(worker.configs.at(-1)!.apiKey!)).toBe(
         "another0invented0key000",
       );
 
       built.secrets.set("second-key", "third0invented0key00000");
       yield* source.selectKeySecret("second-key");
       expect(built.workers).toHaveLength(1);
-      expect(Redacted.value(worker.configs.at(-1)!.apiKey)).toBe(
+      expect(Redacted.value(worker.configs.at(-1)!.apiKey!)).toBe(
         "third0invented0key00000",
       );
 
@@ -1106,6 +1111,7 @@ it.effect(
       yield* source.removeData;
       expect(built.device.writes).toEqual([
         `${PENDING_REMOVAL_KEY}=true`,
+        `${TURNED_OFF_KEY}=true`,
         `${WEB_API_KEY_SECRET_KEY}=null`,
         `${CONSENTED_ACCOUNT_KEY}=null`,
         `${PENDING_REMOVAL_KEY}="replica"`,

@@ -6,6 +6,7 @@ import { TargetOpener } from "@zotlit/annotations/obsidian/attachment-open/open-
 import { ReaderConnection } from "@zotlit/annotations/obsidian/reader-connection/service.ts";
 import { AccountEntry } from "@zotlit/obsidian-kit/account-entry.ts";
 import { AccountPlan } from "@zotlit/obsidian-kit/account-plan.ts";
+import { AccountZotero } from "@zotlit/obsidian-kit/account-zotero.ts";
 import { VaultDiskOption } from "@zotlit/obsidian-kit/obsidian-vault-disk.ts";
 import { Workspace } from "@zotlit/obsidian-kit/obsidian-workspace.ts";
 import { PluginHost } from "@zotlit/obsidian-kit/plugin-host.ts";
@@ -79,7 +80,7 @@ export const mobileCapabilities = extendFeature(onlineLibraryCapabilities, {
       "LibrarySource",
       {
         provides: [LibrarySource],
-        requires: [ResourcePackPlatform, Workspace, ReplicaRoot],
+        requires: [AccountZotero, ResourcePackPlatform, Workspace, ReplicaRoot],
       },
       Layer.unwrap(
         Effect.map(mobileLibrarySourcePorts, (ports) =>

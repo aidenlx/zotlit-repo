@@ -35,7 +35,7 @@ function onlineEmptyState(status: OnlineLibraryStatus): EmptyState {
       more: [],
     };
   const problem =
-    status.kind === "running" && !status.sync.syncing
+    status.kind === "running" && !status.withoutKey && !status.sync.syncing
       ? status.sync.problem?._tag
       : undefined;
   return {
