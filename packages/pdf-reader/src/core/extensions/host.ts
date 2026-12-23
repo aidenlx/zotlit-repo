@@ -209,6 +209,7 @@ export class ExtensionHost<H> {
     const ownedSelection: ReaderTextSelection | null = textSelection && {
       ...observed("text-selection", textSelection),
       clear: () => textSelection.clear(),
+      endOn: (pageIndex) => textSelection.endOn(pageIndex),
       takeControls: () => {
         const owner = entry();
         if (!owner.live) return () => {};

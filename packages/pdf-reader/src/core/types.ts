@@ -178,6 +178,8 @@ export interface SelectedText {
 /** The selection at rest: null while there is none and while a finger moves it. */
 export interface ReaderTextSelection extends Observable<SelectedText | null> {
   clear(): void;
+  /** Ends the selection at the end of a page, when it goes on after it. */
+  endOn(pageIndex: number): void;
   /** Hides the reader's own controls of a selection, until the returned function runs: the caller shows its own. */
   takeControls(): () => void;
 }

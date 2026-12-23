@@ -216,7 +216,7 @@ function nextInkGroup(): string {
 }
 
 /** Room in CSS pixels that the popup leaves for the handles of the reader's own selection. */
-const HANDLE_ROOM = 24;
+const HANDLE_ROOM = 44;
 
 interface ClickPress {
   pointerId: number;
@@ -1245,7 +1245,8 @@ export class MarkCreation implements CreationGestures, Disposable {
       }
       if (shown.move) this.#select(shown.move, read.backward);
     }
-    this.#offer(captured, trimmed, read.pages);
+    if (trimmed) this.#notify(m.pdf_selection_two_pages());
+    this.#offer(captured, read.pages);
   }
 
   #readerSelected(selection: ReaderSelectedText | null): void {
@@ -1255,22 +1256,24 @@ export class MarkCreation implements CreationGestures, Disposable {
     }
     const annotatable = annotatableText(selection.pages);
     if (!annotatable) return;
+    const { selected, trimmed } = annotatable;
+    if (trimmed) {
+      this.#notify(m.pdf_selection_two_pages());
+      this.#deps.readerSelection?.endOn(
+        selected.nextPageRects ? selected.pageIndex + 1 : selected.pageIndex,
+      );
+      return;
+    }
     const gesture = ++this.#gesture;
     this.#settling = this.#deps.writes(
       landAfter(this.#writing ? this.#creating : null, () => {
-        if (gesture === this.#gesture)
-          this.#offer(annotatable.selected, annotatable.trimmed, []);
+        if (gesture === this.#gesture) this.#offer(selected, []);
       }),
     );
   }
 
   /** Offers to annotate the selected text, or annotates it with the tool in hand. */
-  #offer(
-    captured: SelectedText,
-    trimmed: boolean,
-    pages: readonly SelectionPage[],
-  ): void {
-    if (trimmed) this.#notify(m.pdf_selection_two_pages());
+  #offer(captured: SelectedText, pages: readonly SelectionPage[]): void {
     const { armed, colors } = this.#state();
     if (isSelectionTool(armed)) {
       this.#creating = this.#create({

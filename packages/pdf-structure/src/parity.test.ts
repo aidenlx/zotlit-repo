@@ -21,7 +21,12 @@ import {
 import { structureChars } from "#chars.ts";
 import { PdfTextStructure } from "#session.ts";
 import { computeSortIndex } from "#sort-index.ts";
-import { adjustRange, offsetsByRects, textRange } from "#text-selection.ts";
+import {
+  adjustRange,
+  annotatableText,
+  offsetsByRects,
+  textRange,
+} from "#text-selection.ts";
 
 const run = promisify(execFile);
 
@@ -232,6 +237,11 @@ const withTextLayer = () =>
       ),
   );
 
+interface TextOffset {
+  readonly pageIndex: number;
+  readonly offset: number;
+}
+
 interface ZoteroSelection {
   extractRange(options: {
     chars: readonly unknown[];
@@ -244,6 +254,11 @@ interface ZoteroSelection {
     pageIndex: number;
     rects: readonly Rect[];
   }): { from: number; to: number } | null;
+  getSelectionRanges(
+    pdfPages: Record<number, StructuredPage>,
+    anchor: TextOffset,
+    head: TextOffset,
+  ): (ZoteroRange & { readonly sortIndex: string })[];
   getSelectionRangesByPosition(
     pdfPages: Record<number, StructuredPage>,
     position: PdfPosition,
@@ -315,6 +330,77 @@ describe.skipIf(skip)("text ranges", () => {
           );
           want.push(
             `${where} ${JSON.stringify(byRects && { from: byRects.from, to: byRects.to })}`,
+          );
+        }
+      }
+
+      expect(got.length).toBeGreaterThan(0);
+      expect(got).toEqual(want);
+    },
+    180_000,
+  );
+});
+
+describe.skipIf(skip)("the annotation of a selection between two ends", () => {
+  it.each(withTextLayer())(
+    "has Zotero's text, rectangles and Sort Index on %s",
+    async (asset) => {
+      const zotero = (await import(
+        /* @vite-ignore */ join(checkout, "reader/src/pdf/selection.js")
+      )) as ZoteroSelection;
+      const oracle = await askZotero(asset);
+      const pages = oracle.pages.map((page, pageIndex) =>
+        structureChars(pageIndex, page.viewBox, zoteroChars(page.items)),
+      );
+      const got: string[] = [];
+      const want: string[] = [];
+
+      for (const [pageIndex, page] of pages.entries()) {
+        const next = pages[pageIndex + 1];
+        for (let i = 0; i < 12; i++) {
+          const from = (i * 53) % Math.max(page.chars.length, 1);
+          const onNext = i % 3 === 0 && next !== undefined;
+          const to = onNext
+            ? (i * 29 + 5) % (next.chars.length + 1)
+            : Math.min(page.chars.length, from + 1 + ((i * 29) % 400));
+          const [first, second] = zotero.getSelectionRanges(
+            Object.fromEntries(pages.entries()),
+            { pageIndex, offset: from },
+            { pageIndex: onNext ? pageIndex + 1 : pageIndex, offset: to },
+          );
+          if (!first || first.collapsed || second?.collapsed) continue;
+          const ours = annotatableText([
+            {
+              pageIndex,
+              ...textRange(page.chars, from, onNext ? page.chars.length : to),
+            },
+            ...(onNext
+              ? [
+                  {
+                    pageIndex: pageIndex + 1,
+                    ...textRange(next.chars, 0, to),
+                  },
+                ]
+              : []),
+          ])?.selected;
+          const where = `${asset} page ${pageIndex} ${from}-${to}`;
+          got.push(
+            `${where} ${JSON.stringify([
+              ours?.text,
+              ours?.rects,
+              ours?.nextPageRects ?? null,
+              ours && computeSortIndex(page, ours),
+            ])}`,
+          );
+          want.push(
+            `${where} ${JSON.stringify([
+              [first, ...(second ? [second] : [])]
+                .map(({ text }) => text)
+                .join(" "),
+              first.position.rects,
+              second?.position.rects ?? null,
+              first.sortIndex,
+            ])}`,
           );
         }
       }

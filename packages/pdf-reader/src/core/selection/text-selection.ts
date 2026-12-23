@@ -162,6 +162,15 @@ export class ReaderSelection implements Disposable {
     return had;
   }
 
+  endOn(pageIndex: number): void {
+    const state = this.#state;
+    const length = this.#text.get(pageIndex)?.length;
+    if (state.kind !== "selected" || length === undefined) return;
+    const [first, last] = orderedEnds(state.span);
+    if (last.pageIndex > pageIndex)
+      this.#settle({ anchor: first, head: { pageIndex, offset: length } });
+  }
+
   /** Forgets the text of the document that closes. */
   reset(): void {
     this.#settle(null);

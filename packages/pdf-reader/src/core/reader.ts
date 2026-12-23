@@ -907,6 +907,7 @@ class Reader<H> {
         clear: () => {
           this.#selection?.clear();
         },
+        endOn: (pageIndex) => this.#selection?.endOn(pageIndex),
         takeControls: () => this.#selection?.takeControls() ?? (() => {}),
       },
       whenReady: () => this.#lifetime.whenReady(),

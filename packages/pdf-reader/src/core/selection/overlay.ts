@@ -21,8 +21,8 @@ export interface Caret {
 }
 
 const TOUCH_SIZE = 44;
-/** The touch area is off the text, so that a finger on a short word does not hold a handle. */
-const TOUCH_OUTWARD = 16;
+/** The touch area is off the line, so that a finger on the word beside a handle does not hold the handle. */
+const TOUCH_OUTWARD = TOUCH_SIZE / 2;
 const TOUCH_SIDEWARD = 12;
 const DOT_SIZE = 12;
 const LOUPE = { width: 144, height: 56, zoom: 1.6, above: 32 };
@@ -349,7 +349,10 @@ export class SelectionOverlay implements Disposable {
       "zpr:pointer-events-auto zpr:absolute zpr:touch-none",
     );
     area.dataset.end = end;
-    const stem = this.#part("selection-stem", "zpr:absolute zpr:bg-accent");
+    const stem = this.#part(
+      "selection-stem",
+      "zpr:pointer-events-none zpr:absolute zpr:bg-accent",
+    );
     const dot = this.#part(
       "selection-dot",
       "zpr:absolute zpr:rounded-full zpr:bg-accent",

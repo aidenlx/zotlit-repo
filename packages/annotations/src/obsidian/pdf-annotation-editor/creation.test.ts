@@ -407,6 +407,12 @@ function readerSelection() {
       return () => listeners.delete(listener);
     },
     clear: () => select(null),
+    endOn: (pageIndex) => {
+      const pages = selected!.pages.filter(
+        (page) => page.pageIndex <= pageIndex,
+      );
+      select({ text: pages.map(({ text }) => text).join(" "), pages });
+    },
     takeControls: () => {
       controls++;
       return () => controls--;
@@ -1803,9 +1809,11 @@ it("keeps the first two pages of a longer selection of the reader, and says so",
     pages: [onPage(0, "one"), onPage(1, "two"), onPage(2, "three")],
   });
   await open.creation.settled;
+  const shown = selection.get()?.text;
   open.press("h");
   await open.creation.created;
 
   expect(open.notices).toHaveLength(1);
+  expect(shown).toBe("one two");
   expect(open.drafts.map(({ text }) => text)).toEqual(["one two"]);
 });

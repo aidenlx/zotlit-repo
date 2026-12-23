@@ -375,6 +375,120 @@ const tapMark = async (key: string) => {
   await adb(["shell", "input", "tap", x, y]);
 };
 
+/** The middle of a word in the PDF, the left and right end of its line in it, and its height, in pixels of the screen. */
+const wordInPdf = (name: string, line: string, word: string) =>
+  inObsidian(
+    ({ app }, { type, name, line, word }) => {
+      const view = app.workspace
+        .getLeavesOfType(type)
+        .find((leaf) => leaf.getDisplayText() === name)?.view;
+      for (const span of view?.containerEl.querySelectorAll(
+        ".textLayer span",
+      ) ?? []) {
+        const text = span.firstChild;
+        if (!(text instanceof Text) || !text.data.includes(line)) continue;
+        const range = document.createRange();
+        const start = text.data.indexOf(word, text.data.indexOf(line));
+        range.setStart(text, start);
+        range.setEnd(text, start + word.length);
+        const { left, right, top, bottom } = range.getBoundingClientRect();
+        return {
+          left: left * devicePixelRatio,
+          right: right * devicePixelRatio,
+          y: ((top + bottom) / 2) * devicePixelRatio,
+        };
+      }
+      throw new Error(`${name} shows no "${line}"`);
+    },
+    { type: SOURCE_VIEW, name, line, word },
+  );
+
+const selectedInPdf = (name: string) =>
+  inObsidian(
+    ({ app }, { type, name }) => {
+      const view = app.workspace
+        .getLeavesOfType(type)
+        .find((leaf) => leaf.getDisplayText() === name)?.view as
+        | {
+            containerEl: HTMLElement;
+            reader?: {
+              textSelection?: { get(): { text: string } | null } | null;
+            } | null;
+          }
+        | undefined;
+      const middle = (part: string) => {
+        const box = view?.containerEl
+          .querySelector(`[data-zpr-part="${part}"]`)
+          ?.getBoundingClientRect();
+        return (
+          box && {
+            x: (box.x + box.width / 2) * devicePixelRatio,
+            y: (box.y + box.height / 2) * devicePixelRatio,
+          }
+        );
+      };
+      const handle = view?.containerEl.querySelector(
+        '[data-zpr-part="selection-handle"][data-end="end"]',
+      );
+      const grip = handle?.getBoundingClientRect();
+      const stem = handle
+        ?.querySelector('[data-zpr-part="selection-stem"]')
+        ?.getBoundingClientRect();
+      return {
+        text: view?.reader?.textSelection?.get()?.text ?? null,
+        copy: middle("selection-copy") ?? null,
+        handle:
+          grip && stem
+            ? {
+                x: (grip.x + grip.width / 2) * devicePixelRatio,
+                y: (grip.y + grip.height / 2) * devicePixelRatio,
+                fromEnd:
+                  (grip.x + grip.width / 2 - stem.x - stem.width / 2) *
+                  devicePixelRatio,
+              }
+            : null,
+        native: String(getSelection()),
+        menu: document.querySelector(".menu") !== null,
+      };
+    },
+    { type: SOURCE_VIEW, name },
+  );
+
+const watchCopies = () =>
+  inObsidian(() => {
+    const copied: string[] = [];
+    const { clipboard } = navigator;
+    const write = clipboard.writeText.bind(clipboard);
+    clipboard.writeText = async (text) => {
+      await write(text);
+      copied.push(text);
+    };
+    Object.assign(window, { zotlitCopied: copied });
+  }, undefined);
+
+const copies = () =>
+  inObsidian(
+    () =>
+      "zotlitCopied" in window && Array.isArray(window.zotlitCopied)
+        ? (window.zotlitCopied as string[])
+        : [],
+    undefined,
+  );
+
+const swipe = (
+  from: { x: number; y: number },
+  to: { x: number; y: number },
+  ms: number,
+) =>
+  adb([
+    "shell",
+    "input",
+    "swipe",
+    ...[from.x, from.y, to.x, to.y, ms].map((value) =>
+      String(Math.round(value)),
+    ),
+  ]);
+
 const placeInTab = (id: string) =>
   inObsidian(
     async ({ app }, { id }) => {
@@ -783,7 +897,7 @@ describe("Open an attachment on Android", () => {
     await closeSourceTabs();
   });
 
-  it("asks a signed-out researcher to sign in, signs in with a code on the stand-in of ZotLit Cloud, opens the PDF that ZotLit Cloud holds in the ZotLit Reader from a tap on the PDF mark of its row with page 1 shown, opens a second paper from the Library View while the first loads in its hidden tab, so both show page 1 and the first at once when its tab is shown, sees there the annotations that Zotero holds, reads the comment and tags of a mark from a tap, sees a new and a changed mark after a sync with the PDF open, tells the researcher that ZotLit Cloud does not hold the PDF of another item, and downloads, keeps and removes the PDF of an item from its row menu and from the pane menu of its tab, with a hollow check on a downloaded row and a filled one on a kept row, and shows the new file at the same page in the same tab once a PDF was replaced in Zotero", async ({
+  it("asks a signed-out researcher to sign in, signs in with a code on the stand-in of ZotLit Cloud, opens the PDF that ZotLit Cloud holds in the ZotLit Reader from a tap on the PDF mark of its row with page 1 shown, opens a second paper from the Library View while the first loads in its hidden tab, so both show page 1 and the first at once when its tab is shown, sees there the annotations that Zotero holds, reads the comment and tags of a mark from a tap, sees a new and a changed mark after a sync with the PDF open, selects and copies text of the PDF with a finger, tells the researcher that ZotLit Cloud does not hold the PDF of another item, and downloads, keeps and removes the PDF of an item from its row menu and from the pane menu of its tab, with a hollow check on a downloaded row and a filled one on a kept row, and shows the new file at the same page in the same tab once a PDF was replaced in Zotero", async ({
     onTestFailed,
   }) => {
     onTestFailed(async () => {
@@ -934,6 +1048,44 @@ describe("Open an attachment on Android", () => {
       "no popup for a mark with no text, comment or tag",
     ).toBeNull();
     await capture("mark-bare");
+
+    const line = "Scientific visualization is classically defined";
+    const touched = await wordInPdf(FIRST.name, line, "visualization");
+    const finger = { x: (touched.left + touched.right) / 2, y: touched.y };
+    await swipe(finger, finger, 800);
+    const pressed = await waitForDevice(() => selectedInPdf(FIRST.name), {
+      ready: ({ text, handle }) => text !== null && handle !== null,
+      what: "a long press on a word of the PDF to select it",
+    });
+    expect(pressed).toMatchObject({
+      text: "visualization",
+      native: "",
+      menu: false,
+    });
+    const end = await wordInPdf(FIRST.name, line, "defined");
+    const { handle } = pressed;
+    await swipe(handle!, { x: end.right + handle!.fromEnd, y: handle!.y }, 800);
+    const quote = "visualization is classically defined";
+    const extended = await waitForDevice(() => selectedInPdf(FIRST.name), {
+      ready: ({ text, copy }) => text !== "visualization" && copy !== null,
+      what: "a drag of the handle to extend the selection",
+    });
+    expect(extended.text).toBe(quote);
+    await capture("selected-text");
+    await watchCopies();
+    await adb([
+      "shell",
+      "input",
+      "tap",
+      ...[extended.copy!.x, extended.copy!.y].map((value) =>
+        String(Math.round(value)),
+      ),
+    ]);
+    await waitForDevice(copies, {
+      ready: (texts) => texts.length > 0,
+      what: "Copy to copy the selected text",
+    });
+    expect(await copies()).toEqual([quote]);
     await inObsidian(
       ({ app }, { type, names }) => {
         for (const leaf of app.workspace.getLeavesOfType(type))

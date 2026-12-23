@@ -1,6 +1,4 @@
-import type { Answer } from "#ios-reader/bridge.ts";
-
-import type { PdfReader, ReaderHost } from "@zotlit/pdf-reader";
+import type { MenuItem, PdfReader, ReaderHost } from "@zotlit/pdf-reader";
 import {
   createPdfEngine,
   englishStrings,
@@ -23,6 +21,10 @@ export interface PageContext {
   readonly reader: PdfReader;
   readonly host: ReaderHost;
   readonly events: RecordedEvent[];
+  /** What the Reader put on the clipboard. */
+  readonly copied: string[];
+  /** The items of each menu that the Reader opened. */
+  readonly menus: (readonly MenuItem[])[];
 }
 
 type Command =
@@ -86,7 +88,10 @@ async function fetchBytes(url: string): Promise<Uint8Array> {
   return new Uint8Array(await response.arrayBuffer());
 }
 
-function pageHost(name: string): ReaderHost {
+function pageHost(
+  name: string,
+  { copied, menus }: Pick<PageContext, "copied" | "menus">,
+): ReaderHost {
   const stored = new Map<string, unknown>();
   return {
     t: (key, vars = {}) =>
@@ -98,8 +103,13 @@ function pageHost(name: string): ReaderHost {
     icon: (element, icon) => {
       element.dataset.icon = icon;
     },
-    menu: () => undefined,
-    copy: async () => undefined,
+    menu: (_at, items) => {
+      menus.push(items);
+    },
+    copy: async (text) => {
+      copied.push(text);
+    },
+    ownTextSelection: true,
     link: (subpath) => `[[${name}${subpath}]]`,
     openExternal: () => undefined,
     storage: {
@@ -114,7 +124,9 @@ function pageHost(name: string): ReaderHost {
 }
 
 async function openReader(pdf: string): Promise<PageContext> {
-  const host = pageHost(pdf);
+  const copied: string[] = [];
+  const menus: PageContext["menus"] = [];
+  const host = pageHost(pdf, { copied, menus });
   const reader = mountReader(document.getElementById("reader")!, {
     engine: createPdfEngine({
       idPrefix: "ios",
@@ -137,7 +149,7 @@ async function openReader(pdf: string): Promise<PageContext> {
       `The Reader did not open ${pdf}: ${JSON.stringify(reader.state.get().failure)}`,
     );
   await reader.settled();
-  return { reader, host, events };
+  return { reader, host, events, copied, menus };
 }
 
 async function importCallback(
@@ -159,13 +171,17 @@ async function importCallback(
 async function answerTo(
   command: Command,
   context: Promise<PageContext> | null,
-): Promise<Answer> {
-  if ("open" in command) return {};
+): Promise<string> {
+  if ("open" in command) return "{}";
   try {
     const callback = await importCallback(command.source);
-    return { value: await callback(await context, command.args) };
+    return JSON.stringify({
+      value: await callback(await context, command.args),
+    });
   } catch (error) {
-    return { error: error instanceof Error ? error.message : String(error) };
+    return JSON.stringify({
+      error: error instanceof Error ? error.message : String(error),
+    });
   }
 }
 
@@ -179,7 +195,7 @@ async function serve(context: Promise<PageContext> | null): Promise<void> {
     };
     await fetch(`/answer/${id}`, {
       method: "POST",
-      body: JSON.stringify(await answerTo(request, context)),
+      body: await answerTo(request, context),
     });
     if ("open" in request) {
       location.assign(request.open);
