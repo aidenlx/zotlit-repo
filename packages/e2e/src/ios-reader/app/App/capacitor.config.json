@@ -1,0 +1,5 @@
+{
+  "appId": "com.zotlit.readerharness.ReaderHarness",
+  "appName": "ReaderHarness",
+  "ios": { "scrollEnabled": false, "contentInset": "never" }
+}

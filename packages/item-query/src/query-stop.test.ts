@@ -77,6 +77,53 @@ it("stops a query after a statement at its deadline", async () => {
   expect(statements).toBe(3);
 });
 
+it.each([
+  'tags.contains("to-read")',
+  'tags.contains("to-read") && tags.contains("methods")',
+  'attachments.filter(value.contentType == "application/pdf").length > 0',
+])(
+  "stops at its deadline after each statement that reads the candidates of %s",
+  async (filter) => {
+    const run = async (last: number) => {
+      const reads: string[] = [];
+      const exit = await query(
+        filter,
+        () => ({
+          limitMs: 2_000,
+          charge: () => {},
+          afterStatement: Effect.suspend(() =>
+            reads.length === last
+              ? Effect.fail(ItemQueryStopped.make({}))
+              : Effect.void,
+          ),
+        }),
+        {
+          onEvent: (event) => {
+            if (
+              event.type === "statement" &&
+              (reads.length > 0 ||
+                event.statement.reader.endsWith("candidate-set"))
+            )
+              reads.push(event.statement.reader);
+          },
+        },
+      );
+      return { exit, reads };
+    };
+    const complete = await run(Infinity);
+    expect(Exit.isSuccess(complete.exit), String(complete.exit)).toBe(true);
+    const candidateReads = complete.reads.filter((reader) =>
+      reader.endsWith("candidate-set"),
+    ).length;
+    expect(candidateReads).toBeGreaterThan(0);
+    for (let last = 1; last <= candidateReads; last++) {
+      const stopped = await run(last);
+      expect(failure(stopped.exit)).toBeInstanceOf(ItemQueryTimeLimit);
+      expect(stopped.reads).toHaveLength(last);
+    }
+  },
+);
+
 it("stops a query at the first statement past its deadline when the evaluator has no work", async () => {
   let reads = 0;
   const stopped = failure(

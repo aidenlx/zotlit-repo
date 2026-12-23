@@ -5,10 +5,12 @@ export interface ReaderDocument {
   readonly proxy: Pick<
     PDFDocumentProxy,
     | "numPages"
+    | "getPage"
     | "getPageLabels"
     | "getPageIndex"
     | "getDestination"
     | "getOutline"
+    | "getMarkInfo"
     | "getOptionalContentConfig"
   >;
   readonly fingerprint: string;

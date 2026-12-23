@@ -190,6 +190,8 @@ export interface RenderTask {
 
 export interface PdfPage {
   readonly view: number[];
+  readonly rotate: number;
+  readonly userUnit: number;
   getViewport(options: {
     scale: number;
     rotation?: number;
@@ -205,7 +207,15 @@ export interface PdfPage {
   }): RenderTask;
   getTextContent(options: {
     readonly includeChars: boolean;
+    readonly includeMarkedContent?: boolean;
   }): Promise<TextContent>;
+  getStructTree(): Promise<StructTreeNode | null>;
+  getOperatorList(options: {
+    readonly annotationMode: number;
+  }): Promise<OperatorList>;
+  getAnnotations(options: {
+    readonly intent: "display";
+  }): Promise<PdfAnnotation[]>;
   cleanup(): boolean;
 }
 
@@ -215,8 +225,15 @@ export interface TextChar {
   readonly rect: number[];
   readonly fontSize: number;
   readonly fontName: string;
+  /** Only for a font that is not in the PDF file. */
+  readonly bold?: boolean | undefined;
+  readonly italic?: boolean | undefined;
   readonly rotation: number;
   readonly baseline: number;
+  /** Packed RGB, or null for a pattern. */
+  readonly fillColor: number | null;
+  /** The text rendering mode of the PDF file, from 0 to 7. */
+  readonly renderingMode: number;
 }
 
 export interface TextItem {
@@ -226,15 +243,54 @@ export interface TextItem {
 
 export interface TextMarkedContent {
   readonly type: string;
+  readonly id: string;
 }
 
 export interface TextContent {
   readonly items: (TextItem | TextMarkedContent)[];
 }
 
+export interface StructTreeContent {
+  readonly type: string;
+  readonly id: string;
+}
+
+export interface StructTreeNode {
+  readonly role: string;
+  readonly children: (StructTreeNode | StructTreeContent)[];
+}
+
+export interface OperatorList {
+  readonly fnArray: number[];
+  readonly argsArray: unknown[];
+}
+
+export interface PdfAnnotation {
+  readonly subtype?: string;
+  readonly rect: number[];
+  readonly dest?: unknown;
+  readonly url?: string;
+}
+
+export interface OutlineItem {
+  readonly title: string;
+  readonly dest: string | unknown[] | null;
+  readonly items: OutlineItem[];
+}
+
+export interface PageReference {
+  num: number;
+  gen: number;
+}
+
 export interface DocumentProxy {
   readonly numPages: number;
+  getPage(pageNumber: number): Promise<PdfPage>;
   getPageLabels(): Promise<string[] | null>;
+  getMarkInfo(): Promise<unknown>;
+  getOutline(): Promise<OutlineItem[] | null>;
+  getDestination(id: string): Promise<unknown[] | null>;
+  getPageIndex(ref: PageReference): Promise<number>;
 }
 
 export interface ReaderDocument {

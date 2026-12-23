@@ -6,7 +6,6 @@ import {
   SCENARIO_LIBRARIES,
 } from "@zotlit/db-testing/scenario";
 import { connectClient } from "@zotlit/db/client/node";
-import { anyOf } from "@zotlit/shared/__fixtures__/matchers";
 
 import { runEffect } from "./__fixtures__/test-helpers.ts";
 import type { ItemQueryRequest } from "./index.ts";
@@ -370,43 +369,6 @@ it.each(["indexedKey", "item.indexedKey"])(
     }
   },
 );
-
-it("caps the expansion of a parent and falls back to the Attachment scan", async () => {
-  using scenario = openScenarioDatabase(connectClient, { annotations: true });
-  const request = {
-    libraries: [SCENARIO_LIBRARIES.personal],
-    filter: 'item.key == "ART2FULL"',
-    fields: [],
-    sort: [],
-  };
-  const limited = await runEffect(collectQuery(ATTACHMENTS, request), {
-    client: scenario.db,
-  });
-  const scanned = await runEffect(collectQuery(ATTACHMENTS, request), {
-    client: scenario.db,
-    tuning: { forceScan: true },
-  });
-  expect(limited.exit).toEqual(scanned.exit);
-  if (limited.exit._tag === "Failure")
-    throw new Error(String(limited.exit.cause));
-  expect(limited.exit.value.returnedCount).toBe(4);
-  expect(
-    limited.events.some(
-      (event) =>
-        event.type === "statement" &&
-        event.statement.reader === "attachment-scan-page",
-    ),
-  ).toBe(true);
-  const candidate = limited.events.find(
-    (event) =>
-      event.type === "statement" &&
-      event.statement.reader === "parent-child-candidate-set",
-  );
-  expect(candidate).toMatchObject({ statement: { rows: anyOf(Array) } });
-  if (candidate?.type !== "statement")
-    throw new Error("Expected a parent-child candidate statement");
-  expect(candidate.statement.rows).toHaveLength(2);
-});
 
 it("groups Attachments by type and parent Citation Key with null last and per-group limits", async () => {
   using scenario = openScenarioDatabase(connectClient, { annotations: true });

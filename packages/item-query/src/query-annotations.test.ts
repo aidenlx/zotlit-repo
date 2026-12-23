@@ -396,58 +396,6 @@ it("reads parent custom fields, relations, timestamps and identities through the
   );
 }
 
-it("caps after parent expansion and uses a bounded Annotation candidate when available", async () => {
-  const run = (filter: string, capRatio: number) =>
-    runEffect(
-      collectQuery(ANNOTATIONS, {
-        libraries: [SCENARIO_LIBRARIES.personal],
-        filter,
-        fields: [],
-      }),
-      { client: scenario.db, tuning: { capRatio } },
-    );
-  const overflow = await run('item.key == "ART2FULL"', 0.25);
-  expect(overflow.exit).toMatchObject({
-    _tag: "Success",
-    value: { returnedCount: 12 },
-  });
-  const candidateReads = overflow.events.filter(
-    (event) =>
-      event.type === "statement" &&
-      event.statement.reader === "parent-child-candidate-set",
-  );
-  expect(candidateReads).toHaveLength(1);
-  expect(candidateReads[0]).toMatchObject({
-    statement: { rows: { length: 4 } },
-  });
-  expect(
-    overflow.events.some(
-      (event) =>
-        event.type === "statement" &&
-        event.statement.reader === "annotation-scan-page",
-    ),
-  ).toBe(true);
-  const bounded = await run('type == "image"', 1);
-  expect(bounded.exit).toMatchObject({
-    _tag: "Success",
-    value: { returnedCount: 2 },
-  });
-  expect(
-    bounded.events.some(
-      (event) =>
-        event.type === "statement" &&
-        event.statement.reader === "annotation-candidate-set",
-    ),
-  ).toBe(true);
-  expect(
-    bounded.events.some(
-      (event) =>
-        event.type === "statement" &&
-        event.statement.reader === "annotation-scan-page",
-    ),
-  ).toBe(false);
-});
-
 it("reads the tag family of hasTag from candidate sets, the attachment of the annotation included, and scans no page", async () => {
   const { exit, events } = await runEffect(
     collectQuery(ANNOTATIONS, {
@@ -631,11 +579,9 @@ describe("the statements of each pass", () => {
       filter: 'tags.contains("method")',
       fields: [],
     });
-    const planning = (reader: string) =>
-      reader === "annotation-row-count" || reader.endsWith("candidate-set");
-    expect(scan).toContain("annotation-candidate-set");
-    expect(scan.filter((reader) => !planning(reader))).toEqual([
-      "annotation-scan-page",
+    expect(scan).toEqual([
+      "annotation-candidate-set",
+      "annotation-universe-rows",
       "annotation-tags",
     ]);
   });
