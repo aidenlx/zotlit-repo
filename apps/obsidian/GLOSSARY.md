@@ -473,7 +473,7 @@ A ` ```zotquery ` code block in a note that holds the same text as a Query File.
 _Avoid_: annotation block, embed block
 
 **Query View**:
-One named view of a Query File or Query Block: a Layout with its own filters, sort, grouping and visible properties, edited through its toolbar. The sidebar Annotation View is a Query View with a fixed Query Context.
+One named view of a Query File or Query Block: a Layout with its own search, filters, sort, grouping and visible properties, edited through its toolbar. Its search holds words; a condition typed in the search field becomes one of its filters. The sidebar Annotation View is a Query View with a fixed Query Context.
 _Avoid_: tab, page, saved search
 
 **Layout**:

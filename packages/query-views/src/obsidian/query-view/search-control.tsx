@@ -176,9 +176,7 @@ export function FindRow({ view, bar }: { view: QueryView; bar: FieldBar }) {
     <FieldRow
       bar={bar}
       field="input"
-      className={cn(
-        "zt:flex zt:items-center zt:[--background-modifier-form-field-hover:transparent] zt:[--background-modifier-form-field:transparent] zt:[--input-border-width-focus:0px] zt:[--input-border-width:0px] zt:[--input-shadow:none]",
-      )}
+      className="zt:flex zt:items-center zt:[--background-modifier-form-field-hover:transparent] zt:[--background-modifier-form-field:transparent] zt:[--input-border-width-focus:0px] zt:[--input-border-width:0px] zt:[--input-shadow:none]"
     >
       <FindInput
         className="zt:grow"

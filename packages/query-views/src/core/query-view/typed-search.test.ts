@@ -1,3 +1,4 @@
+import type { SearchReading } from "#core/search-input/field.ts";
 import { describe, expect, it } from "vitest";
 
 import type { QuerySearch } from "@zotlit/item-query";
@@ -10,34 +11,21 @@ const fileOf = (more: string, shared = "") =>
     `${shared}views:\n  - type: table\n    name: Papers\n    from: items\n${more}`,
   );
 
+const tag = { key: "tag", value: "", excluded: false } as const;
+
 const answerOf = (
   text: string,
-  read: Pick<QuerySearch, "filter" | "rest"> & { unknown?: true },
-) => ({
+  read: Pick<QuerySearch, "filter" | "rest"> &
+    Partial<Pick<QuerySearch, "conditions">>,
+): SearchReading => ({
   text,
-  search: {
-    terms: [],
-    conditions: [
-      [
-        {
-          key: "tag" as const,
-          value: "",
-          excluded: false,
-          ...(read.unknown && { unknown: read.unknown }),
-        },
-      ] as const,
-    ],
-    filter: read.filter,
-    rest: read.rest,
-    hints: [],
-    indexes: [],
-  },
+  search: { terms: [], conditions: [[tag]], hints: [], indexes: [], ...read },
 });
 
 const accepted = (
   file: ReturnType<typeof fileOf>,
   text: string,
-  answer: ReturnType<typeof answerOf> | null = null,
+  answer: SearchReading | null,
 ) => {
   const result = acceptSearch(file, 0, { text, answer });
   if (result._tag !== "Written") return result._tag;
@@ -117,9 +105,23 @@ describe("acceptSearch", () => {
       answer: answerOf("tag:nope", {
         filter: 'hasTag("nope")',
         rest: null,
-        unknown: true,
+        conditions: [[{ ...tag, unknown: true }]],
       }),
       expected: "Held",
+    },
+    {
+      name: "moves a group with one value that the library has",
+      file: fileOf(""),
+      text: "tag:a OR tag:nope",
+      answer: answerOf("tag:a OR tag:nope", {
+        filter: 'hasTag("a", "nope")',
+        rest: null,
+        conditions: [[tag, { ...tag, unknown: true }]],
+      }),
+      expected: {
+        search: undefined,
+        filters: { and: ['hasTag("a", "nope")'] },
+      },
     },
     {
       name: "holds a text with a fault",
@@ -155,6 +157,10 @@ describe("withSearch", () => {
     expect(withSearch(file, 0, "attention").views[0]!.filters).toEqual(
       file.views[0]!.filters,
     );
+    const group = fileOf("    filters:\n      or:\n        - a\n        - b\n");
+    expect(withSearch(group, 0, "").views[0]!.filters).toEqual({
+      or: ["a", "b"],
+    });
     expect(withSearch(file, 0, "").views[0]).toMatchObject({
       filters: {
         and: [

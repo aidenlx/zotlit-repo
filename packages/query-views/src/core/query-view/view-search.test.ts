@@ -88,13 +88,13 @@ describe("searchCoverageNote", () => {
   ])(
     "names the state that leaves out the most rows: $kind",
     ({ items, units, cut, kind }) => {
-      const note = searchCoverageNote(
-        [
+      const note = searchCoverageNote({
+        indexes: [
           { index: "items", state: items, cut: false },
           { index: "units", state: units, cut },
         ],
-        1,
-      );
+        terms: [],
+      });
       expect(note?.kind ?? null).toBe(kind);
     },
   );

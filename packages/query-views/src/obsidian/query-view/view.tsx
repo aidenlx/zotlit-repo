@@ -677,8 +677,10 @@ export class QueryView extends Component implements HistorySurface {
   }
 
   flush(): Promise<void> {
-    if (this.state.getState().typed !== null) this.acceptSearch();
-    this.state.setState({ typed: null });
+    if (this.state.getState().typed !== null) {
+      this.acceptSearch();
+      this.state.setState({ typed: null });
+    }
     return this.#document.flush();
   }
 
@@ -1233,10 +1235,7 @@ function Warnings({ view }: { view: QueryView }) {
     s.results ? firstRowsText(s.results, searching) : null,
   );
   const search = useQueryViewState(view, searchReadingOf)?.search;
-  const coverage =
-    search === undefined
-      ? null
-      : searchCoverageNote(search.indexes, search.terms.flat().length);
+  const coverage = search ? searchCoverageNote(search) : null;
   if (
     warnings.length === 0 &&
     textWarnings.length === 0 &&

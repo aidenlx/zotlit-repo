@@ -2,7 +2,7 @@ import type { SearchCut } from "#worker/item-query/search-cut.ts";
 import { Option, Schema } from "effect";
 
 import { SEARCH_KINDS } from "@zotlit/item-query";
-import type { SearchIndexCoverage } from "@zotlit/item-query";
+import type { QuerySearch, SearchIndexCoverage } from "@zotlit/item-query";
 import * as m from "@zotlit/plugin-messages/messages.ts";
 import { searchFold } from "@zotlit/shared/search-fold";
 import { parseSearch, SEARCH_KEYS } from "@zotlit/shared/search-string";
@@ -174,14 +174,16 @@ function coverageText(
   }
 }
 
-export function searchCoverageNote(
-  indexes: readonly Coverage[],
-  terms: number,
-): SearchCoverageNote | null {
+export function searchCoverageNote({
+  indexes,
+  terms,
+}: Pick<QuerySearch, "terms"> & {
+  indexes: readonly Coverage[];
+}): SearchCoverageNote | null {
   for (const { kind, holds } of COVERAGE_ORDER) {
     const found = indexes.filter(holds);
     if (found.length > 0)
-      return { kind, text: coverageText(kind, found, terms) };
+      return { kind, text: coverageText(kind, found, terms.flat().length) };
   }
   return null;
 }

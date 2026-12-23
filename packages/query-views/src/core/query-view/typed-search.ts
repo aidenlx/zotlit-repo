@@ -55,17 +55,19 @@ export function withSearch(
 ): QueryFile {
   const { from = "annotations", filters } = file.views[place]!;
   const next = withViewSearch(file, place, text);
-  if (filters === undefined || searchHasWord(text)) return next;
-  return withFilters(next, place, {
-    and: rowsOf(filters).map((row) =>
-      typeof row === "string" ? withoutMatch(row, from) : row,
-    ),
-  });
+  if (searchHasWord(text)) return next;
+  const rows = rowsOf(filters);
+  const and = rows.map((row) =>
+    typeof row === "string" ? withoutMatch(row, from) : row,
+  );
+  return and.every((row, at) => row === rows[at])
+    ? next
+    : withFilters(next, place, { and });
 }
 
 export type AcceptedSearch =
   | { readonly _tag: "Written"; readonly file: QueryFile }
-  /** The text has a fault or a value that the library does not have, so it stays in the field. */
+  /** The text has a fault or a condition whose values the library does not have, so it stays in the field. */
   | { readonly _tag: "Held" }
   /** The text has a condition, and the engine has not answered the text yet. */
   | { readonly _tag: "Unanswered" };
@@ -87,7 +89,9 @@ export function acceptSearch(
     return written(withSearch(file, place, text.trim()));
   if (answer?.text !== text) return { _tag: "Unanswered" };
   const { conditions, filter, rest } = answer.search;
-  if (conditions.flat().some(({ unknown }) => unknown === true))
+  if (
+    conditions.some((group) => group.every(({ unknown }) => unknown === true))
+  )
     return { _tag: "Held" };
   const next = withSearch(file, place, rest ?? "");
   const { from = "annotations", filters } = next.views[place]!;
