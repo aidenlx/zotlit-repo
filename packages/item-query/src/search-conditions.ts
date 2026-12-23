@@ -255,6 +255,9 @@ const KEYS: { readonly [K in SearchKey]: KeyRule } = {
   },
 };
 
+/** True for a key whose values a search text joins with "or", also in separate conditions. */
+export const isOneOfKey = (key: SearchKey): boolean => KEYS[key].oneOf;
+
 const LOOKUP_CHUNK = 1000;
 
 const lookup = Effect.fnUntraced(function* (
@@ -303,7 +306,7 @@ export function searchValueParts(
   text: string,
 ): readonly Span[] {
   const whole = [{ from: 0, to: text.length }];
-  if (!KEYS[key].oneOf) return whole;
+  if (!isOneOfKey(key)) return whole;
   const parts = Array.from(
     text.matchAll(LIST_VALUE),
     ({ index, 0: value }) => ({
@@ -554,7 +557,7 @@ function oneGroupForEachKey(
   const merged: ResolvedCondition[][] = [];
   for (const group of groups) {
     const [{ key, excluded }] = group;
-    const oneOf = KEYS[key].oneOf && !excluded;
+    const oneOf = isOneOfKey(key) && !excluded;
     const known = oneOf ? ofKey.get(key) : undefined;
     if (known) {
       known.push(...group);
