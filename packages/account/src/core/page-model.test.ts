@@ -5,7 +5,7 @@ import { AccountId } from "@zotlit/cloud-contract";
 import type { Account as CloudAccount } from "@zotlit/cloud-contract";
 
 import type { AccountPage } from "./cloud.ts";
-import { ACCOUNT_ROW_ID, accountRows, STORAGE_ROW_ID } from "./page-model.ts";
+import { accountRows, STORAGE_ROW_ID } from "./page-model.ts";
 import { AccountRead, AccountState, Via, Warning } from "./state.ts";
 
 const PLAN_UNTIL = DateTime.toDateUtc(
@@ -17,6 +17,7 @@ const ADA: CloudAccount = {
   email: "ada@example.edu",
   name: "Ada",
   plan_ends_at: PLAN_UNTIL,
+  storage: { used_bytes: 2_400, quota_bytes: 25_000_000_000 },
 };
 const CONFIG = {
   accountOrigin: "https://account.test",
@@ -80,7 +81,7 @@ describe("the actions of the Account group", () => {
     [
       "a new read of an account that was read before",
       signedIn(AccountRead.Loading({ last: Option.some(ADA) })),
-      ["sign-out"],
+      ["sign-out", "open-files"],
     ],
     [
       "an account that was never read",
@@ -95,7 +96,7 @@ describe("the actions of the Account group", () => {
           warning: Warning.TooMany({ retryAt: RETRY_AT, wait: "running" }),
         }),
       ),
-      ["refresh:off", "manage-account", "sign-out"],
+      ["refresh:off", "manage-account", "sign-out", "open-files"],
     ],
     [
       "a read refused until a time that passed",
@@ -127,10 +128,7 @@ describe("the storage row of the Account group", () => {
   const read = (me: CloudAccount) =>
     signedIn(AccountRead.Read({ me, warning: Warning.None() }));
 
-  it("is not there for an api that gives no storage, or while signed out", () => {
-    expect(accountRows(read(ADA)).map(({ id }) => id)).toEqual([
-      ACCOUNT_ROW_ID,
-    ]);
+  it("is not there while signed out", () => {
     expect(
       storageRowOf(
         AccountState.SignedOut({ notice: "none", revocationPending: false }),

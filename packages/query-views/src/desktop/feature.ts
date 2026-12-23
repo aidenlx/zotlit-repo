@@ -57,6 +57,7 @@ import { layerQueryMeasureCli } from "./item-query/measure.ts";
 import { layerLocalMcp, LocalMcp } from "./mcp/service.ts";
 import { mcpPage } from "./mcp/settings.ts";
 import { registerPdfNote } from "./pdf-note/register.ts";
+import { layerPdfReadCli } from "./pdf-read/cli.ts";
 import {
   layerLiteratureNoteNavigation,
   layerNoteReplacedKeys,
@@ -166,6 +167,7 @@ export const queryViews = extendFeature(obsidianQueryViews, {
   },
   registrations: [
     registration("QueryCli", layerQueryCli),
+    registration("PdfReadCli", layerPdfReadCli),
     ...(__DEV__ ? [registration("QueryMeasureCli", layerQueryMeasureCli)] : []),
   ],
   handles: (ctx) => {

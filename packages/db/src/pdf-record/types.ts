@@ -41,9 +41,6 @@ export interface LineFacts {
   readonly rotation: number;
   /** A y value; for a rotation of 90 or 270, an x value. */
   readonly baseline: number;
-  /** Packed RGB, or null when most characters have no known fill color or are not painted with a fill. */
-  readonly fill: number | null;
-  readonly mcid: number | null;
   /** The raised small numbers in the text, such as the 14 of a citation. Absent when there are none, or when `rotation` is not 0. */
   readonly sup?: readonly TextSpan[];
 }
@@ -79,17 +76,6 @@ export interface TagFacts {
   readonly lines: readonly number[];
 }
 
-/** `d` is a drawing and `i` is an image. */
-export interface GraphicBox {
-  readonly type: "d" | "i";
-  readonly box: Rect;
-}
-
-export interface PageGraphics {
-  readonly status: "read" | "time-limit" | "failed";
-  readonly boxes: readonly GraphicBox[];
-}
-
 export interface PageLink {
   readonly box: Rect;
   readonly target: PageTarget;
@@ -120,7 +106,6 @@ export interface ReadPage {
   readonly quality: TextQuality;
   readonly lines: readonly LineFacts[];
   readonly tags: readonly TagFacts[];
-  readonly graphics: PageGraphics;
   /** The links into the same document, or null when the links cannot be read. */
   readonly links: readonly PageLink[] | null;
   /** The web links to a DOI, one entry for each DOI, or null when the links cannot be read. */

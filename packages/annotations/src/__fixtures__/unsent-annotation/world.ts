@@ -147,16 +147,11 @@ function write(
   if (!record || edit.from === edit.to || !isDownloaded(world)) return null;
   const next = edited(record, edit, rowOf(world));
   if (!next) return null;
-  const takesZoteros =
-    record.wish.kind === "delete" && record.wish.theirs !== null;
   const isNew = edit.to !== valueOf(FIRST_FIELDS, edit.unit);
   return {
     ...put(world, next),
     fieldsAtDelete: null,
-    wants: {
-      ...(!takesZoteros && world.wants),
-      [edit.unit]: { value: edit.to, isNew },
-    },
+    wants: { ...world.wants, [edit.unit]: { value: edit.to, isNew } },
   };
 }
 
@@ -201,7 +196,11 @@ const decide =
     }
     const next = put(world, answered(record, choice));
     if (choice === "zotero")
-      return { ...next, fieldsAtDelete: null, wants: {} };
+      return {
+        ...next,
+        fieldsAtDelete: null,
+        wants: wish.kind === "delete" ? wants : {},
+      };
     return wish.kind === "deleted-there"
       ? { ...next, wants: { ...wantsShown(shownIn(world)!), ...wants } }
       : next;
@@ -451,6 +450,25 @@ function withSeen(world: World): World {
   };
 }
 
+function checkThatEditsStartFromTheScreen(world: World): void {
+  const row = rowOf(world);
+  const record = recordOf(world);
+  const shown = shownIn(world);
+  if (!record || !shown) return;
+  for (const unit of UNITS) {
+    const edit = { unit, from: valueOf(shown, unit), to: "probe" };
+    const next = edited(record, edit, row);
+    const nextShown = next && shownFields(next, row);
+    if (!nextShown) continue;
+    const isKept = UNITS.every(
+      (of) =>
+        valueOf(nextShown, of) === (of === unit ? "probe" : valueOf(shown, of)),
+    );
+    if (!isKept)
+      throw new Error("an edit starts from values that the screen does not show");
+  }
+}
+
 function after(world: World, event: WorldEvent): World | null {
   const reached = event(world);
   if (!reached) return null;
@@ -461,6 +479,7 @@ function after(world: World, event: WorldEvent): World | null {
   const asks = record !== null && hasQuestion(record);
   const isRefused =
     record?.wish.kind === "delete" && record.wish.delivery.kind === "refused";
+  checkThatEditsStartFromTheScreen(next);
   if (asks && !shown) throw new Error("a question is on a hidden mark");
   if (!fieldsAtDelete && !hasWants(next, shown))
     throw new Error("a change of the user goes from the screen");

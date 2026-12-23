@@ -69,6 +69,7 @@ export function repository() {
     annotationState: (key) =>
       Effect.sync(() => ({
         mutation: mutations.get(key) ?? { kind: "idle" as const },
+        unsent: null,
         textDrafts: { comment: null, text: null },
         tagDraft: null,
         hidden: false,

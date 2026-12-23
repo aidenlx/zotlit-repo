@@ -19,7 +19,7 @@ const obsidianFonts = resolve(
 );
 
 it.skipIf(!testElectron)(
-  "renders the 14 standard fonts the same from Obsidian 1.15.1's font files as from the fork's",
+  "renders the 14 standard fonts the same from Obsidian 1.16.2's font files as from the fork's",
   async () => {
     if (!existsSync(obsidianFonts)) {
       throw new Error(missingObsidianRuntime(obsidianFonts));

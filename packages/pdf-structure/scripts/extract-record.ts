@@ -54,7 +54,7 @@ async function extractAll(
         console.error(`FAILED ${job.pdf}: ${result.error}`);
       } else {
         console.log(
-          `${job.out}: ${result.pages} pages${pagesText("not read", result.failedPages)}${pagesText("no graphics", result.noGraphics)}`,
+          `${job.out}: ${result.pages} pages${pagesText("not read", result.failedPages)}`,
         );
       }
     }
@@ -97,19 +97,10 @@ await yargs(hideBin(process.argv))
             default: 1,
             describe: "The number of PDFs to read at the same time",
           },
-          "graphics-time-limit": {
-            type: "number",
-            describe:
-              "The longest time to read the drawings of one page, in milliseconds. Without it there is no limit, so that each computer gives the same record",
-          },
         })
-        .check(({ jobs, pdf, list, "graphics-time-limit": timeLimit }) => {
+        .check(({ jobs, pdf, list }) => {
           if (!Number.isInteger(jobs) || jobs < 1)
             throw new Error("--jobs must be a whole number from 1.");
-          if (timeLimit !== undefined && !(timeLimit > 0))
-            throw new Error(
-              "--graphics-time-limit must be a number of milliseconds above 0.",
-            );
           if (pdf.length === 0 && list === undefined)
             throw new Error("Give PDF paths, or --list with a file of paths.");
           return true;
@@ -124,7 +115,6 @@ await yargs(hideBin(process.argv))
         pdf: resolve(callerDir, pdf),
         out: join(out, recordName(pdf, argv.gzip)),
         gzip: argv.gzip,
-        graphicsTimeLimitMs: argv["graphics-time-limit"] ?? null,
       }));
       checkNames(jobs);
       await mkdir(out, { recursive: true });

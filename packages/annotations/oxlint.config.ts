@@ -98,10 +98,11 @@ export default defineConfig({
   jsPlugins: [...pluginCodeJsPlugins, "./lint/oxlint-plugin.ts"],
   rules: pluginCodeRules(runtimeImports),
   overrides: [
-    // the cache and pending-request keys and the write scope id are JSON arrays of strings and numbers, which cannot fail to encode
+    // the cache and pending-request keys and the write scope id are JSON arrays of strings and numbers, and a stored position was parsed from JSON: they cannot fail to encode
     jsonWireText([
       "src/desktop/excerpt-image/layer.ts",
       "src/obsidian/annotation-repository/core/writes.ts",
+      "src/obsidian/annotation-repository/online/units.ts",
       "src/obsidian/excerpt-image/renderer.ts",
     ]),
     // canvas.toBlob reports through a callback inside Effect.tryPromise; Effect.callback would change the error type.
