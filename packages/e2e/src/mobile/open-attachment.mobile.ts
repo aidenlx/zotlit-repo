@@ -375,6 +375,12 @@ const tapMark = async (key: string) => {
   await adb(["shell", "input", "tap", x, y]);
 };
 
+/** On a phone a notice is a native view that takes the touches, also after its `.notice` element is gone. */
+const noticeLeaves = (action: string) =>
+  waitForDevice(() => nativeElement(action), {
+    ready: (notice) => notice === undefined,
+    what: `the notice with "${action}" to leave the screen`,
+  });
 const wordOnScreen = (name: string, line: string, word: string) =>
   inObsidian(
     ({ app }, { type, name, line, word }) => {
@@ -922,10 +928,7 @@ describe("Open an attachment on Android", () => {
       "no note before the edit access",
     ).toEqual([]);
 
-    await waitForDevice(() => nativeElement(m.capability_enable_editing()), {
-      ready: (notice) => notice === undefined,
-      what: "the notice of the start to leave the page",
-    });
+    await noticeLeaves(m.capability_enable_editing());
     const { fills } = await marksOf(IN_ZOTERO.name);
     await tapMark(Object.keys(fills)[0]!);
     await waitForDevice(() => marksOf(IN_ZOTERO.name), {
@@ -1331,6 +1334,7 @@ describe("Open an attachment on Android", () => {
     const keepChecked = { ...keep, checked: true };
 
     await showLibraryRow(TO_DOWNLOAD.item);
+    await noticeLeaves(m.notice_open_mobile_web_action());
     expect(
       await deviceMark(TO_DOWNLOAD.item),
       "no mark on the row of a PDF that only ZotLit Cloud holds",
