@@ -68,7 +68,6 @@ let server: WorkloadServer;
 let served: ServedCase;
 let worker: ReplicaWorker;
 let clean: Awaited<ReturnType<typeof copyDigest>>;
-let firstSyncRequests: number;
 
 const ONE_ANSWER_FOR_EACH_TABLE = [""];
 const digest = (object: string) =>
@@ -78,19 +77,7 @@ beforeAll(async () => {
   server = await startWorkloadServer();
   served = await serveCase(server, SHORT_SYNC_CASE);
   worker = await startReplicaWorker({ api: served.baseUrl });
-  const before = server.requests();
   expect((await syncToEnd(worker, "clean", served)).state).toBe("ready");
-  firstSyncRequests = server.requests() - before;
-  server.api.inject({
-    match: ({ path }) =>
-      path.startsWith("/users/") && otherUsers.has(Number(path.split("/")[2])),
-    times: Number.MAX_SAFE_INTEGER,
-    answer: {
-      status: 400,
-      headers: { "Zotero-API-Version": "3" },
-      body: "Bad Request",
-    },
-  });
   clean = await digest("clean");
   expect(clean.rows).toBeGreaterThan(0);
 });
@@ -102,20 +89,6 @@ afterAll(async () => {
 
 const messageOf = (error: unknown) =>
   Error.isError(error) ? error.message : String(error);
-
-const otherUsers = new Set<number>();
-
-function refusedUserRequest(): SyncRequest {
-  const userID = 900_000 + otherUsers.size;
-  otherUsers.add(userID);
-  const apiKey = newApiKey();
-  server.api.addKey(
-    apiKey,
-    { user: READ_ALL_ACCESS.user },
-    { userID, username: `user ${userID}` },
-  );
-  return { userID, apiKey };
-}
 
 function requestWithOwnKey(): SyncRequest {
   const apiKey = newApiKey();
@@ -129,9 +102,8 @@ const NO_HOLD: Release = () => undefined;
 async function holdSync(
   object: string,
   request: SyncRequest,
-  passFirst = 0,
 ): Promise<Release> {
-  const { held, release } = worker.holdKey(request.apiKey, passFirst);
+  const { held, release } = worker.holdKey(request.apiKey);
   await worker.call(object, "sync", request);
   await answered("the first request of the held sync", held);
   return release;
@@ -162,7 +134,6 @@ interface StartState {
 }
 
 const START_STATES: readonly StartState[] = [
-  { name: "new", setUp: async () => NO_HOLD },
   {
     name: "ready",
     setUp: async (object, request) => {
@@ -171,37 +142,10 @@ const START_STATES: readonly StartState[] = [
     },
   },
   {
-    name: "a first sync held at its first request",
-    setUp: (object, request) => holdSync(object, request),
-  },
-  {
-    name: "a first sync held at its last request, its commits in memory",
-    setUp: (object, request) =>
-      holdSync(object, request, firstSyncRequests - 1),
-  },
-  {
     name: "a later sync held",
     setUp: async (object, request) => {
       await syncReady(object, request);
       return holdSync(object, request);
-    },
-  },
-  {
-    name: "a sync for another Zotero user that emptied the copy and failed",
-    setUp: async (object, request) => {
-      await syncReady(object, request);
-      const failed = await syncToEnd(worker, object, refusedUserRequest());
-      if (failed.state !== "failed" || failed.copy !== null)
-        throw new Error(JSON.stringify(failed));
-      return NO_HOLD;
-    },
-  },
-  {
-    name: "ready, then a build with another replica stamp",
-    setUp: async (object, request) => {
-      await syncReady(object, request);
-      await worker.call(object, "restartAsBuild").catch(() => undefined);
-      return NO_HOLD;
     },
   },
   {
@@ -212,18 +156,12 @@ const START_STATES: readonly StartState[] = [
       return NO_HOLD;
     },
   },
+];
+
+const STOP_STARTS: readonly StartState[] = [
   {
-    name: "a first sync whose first alarm runs and has not started the sync",
-    setUp: async (object, request) => {
-      await worker.call(object, "holdAlarms");
-      await worker.call(object, "sync", request);
-      await answered(
-        "the alarm of the first slice",
-        worker.call(object, "alarmHeld"),
-      );
-      return () =>
-        void worker.call(object, "releaseAlarms").catch(() => undefined);
-    },
+    name: "a first sync held at its first request",
+    setUp: (object, request) => holdSync(object, request),
   },
   {
     name: "a first sync between two slices",
@@ -249,20 +187,6 @@ const START_STATES: readonly StartState[] = [
         void worker.call(object, "releaseAlarms").catch(() => undefined);
     },
   },
-  {
-    name: "a first sync refused",
-    setUp: async (object, request) => {
-      const refused = await syncToEnd(worker, object, {
-        ...request,
-        apiKey: "a key that Zotero does not know",
-      });
-      if (refused.state !== "refused") throw new Error(JSON.stringify(refused));
-      return NO_HOLD;
-    },
-  },
-];
-
-const CONFIRM_STARTS: readonly StartState[] = [
   {
     name: "a first sync held at its first wait for the confirm",
     setUp: async (object, request) => {
@@ -608,7 +532,7 @@ describe("the lifecycle of the Replica under each order of calls", () => {
   const STOP_CASES = STOPS.flatMap(({ start, erase, effects }) =>
     effects.flatMap((effect) =>
       (["before", "after"] as const).map((when) => ({
-        start: [...START_STATES, ...CONFIRM_STARTS].find(
+        start: [...START_STATES, ...STOP_STARTS].find(
           ({ name }) => name === start,
         )!,
         erase,

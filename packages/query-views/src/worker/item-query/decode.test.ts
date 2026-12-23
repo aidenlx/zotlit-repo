@@ -21,6 +21,7 @@ import { DecodedQuery } from "@zotlit/zotero-reads/contract/query-codec.ts";
 import { advice, checkedAdvice } from "./advice.ts";
 import { diagnostic } from "./contract.ts";
 import * as decode from "./decode.ts";
+import { queryRejection } from "./recovery.ts";
 import { serializeReply } from "./render.ts";
 
 const desktopDecodeQuery = decode.queryDecoder(isAbsolute);
@@ -928,6 +929,39 @@ it.effect.each(["group:1"])("names the duplicate selector %s", (selector) =>
       code: "invalid-argument",
       details: { parameter: "library" },
       message: { code: "duplicate-selector", params: [{ value: selector }] },
+    });
+  }),
+);
+
+it.effect.each<{ name: string; args: CliData; second: object }>([
+  {
+    name: "a wrong sort and a wrong filter",
+    args: {
+      filter: "/a/ii.matches(title)",
+      sort: '[{"field":"key","direction":"des"}]',
+    },
+    second: { code: "at", params: [{ value: "filter" }, { code: "engine" }] },
+  },
+  {
+    name: "two wrong parts of the sort",
+    args: {
+      sort: '[{"field":"title","direction":"des"},{"field":"key","direction":"as"}]',
+    },
+    second: {
+      code: "argument",
+      params: [{ path: { value: "sort[1].direction" } }],
+    },
+  },
+])("reports the place of each mistake for $name", ({ args, second }) =>
+  Effect.gen(function* () {
+    const rejection = yield* Effect.flip(desktopDecodeQuery(cliInput(args)));
+    const reply = yield* queryRejection(rejection, "index", {
+      decodeQuery: desktopDecodeQuery,
+      replay: () => Effect.succeed(true),
+    });
+    expect(reply).toMatchObject({
+      location: { argument: "sort", path: "sort[0].direction" },
+      report: [reply.message, second, reply.hint],
     });
   }),
 );
