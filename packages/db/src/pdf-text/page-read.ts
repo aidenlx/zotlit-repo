@@ -3,12 +3,14 @@ import type { ZoteroDatabase } from "#client/database.ts";
 import type { PageLabel } from "./page-label.ts";
 import type { PageLines } from "./page-text.ts";
 import { PAGE_RULES_VERSION, pageBodyWithBreaks } from "./page-text.ts";
-import { decodePages, partOfPage, PDF_TEXT_VERSION } from "./record.ts";
 import { labelsOf } from "./sql/labelsOf.sql";
 import { linesIn } from "./sql/linesIn.sql";
 import { partsAt } from "./sql/partsAt.sql";
 import type { TextOfRow } from "./sql/textOf.sql";
 import { textOf } from "./sql/textOf.sql";
+import { PDF_TEXT_VERSION } from "./store.ts";
+
+import { decodePages, partOfPage } from "#pdf-record/index.ts";
 
 export type StoredText = TextOfRow;
 
@@ -49,7 +51,7 @@ export function textsOfPart(
   const { part, at } = partOfPage(first);
   const [row] = db.all(partsAt({ parts: JSON.stringify([[textID, part]]) }));
   if (row === undefined) return [];
-  const pages = decodePages([inflate(row.data)]).slice(at);
+  const pages = decodePages(inflate(row.data)).slice(at);
   return db
     .all(linesIn({ textID, first, end: Math.min(end, first + pages.length) }))
     .map(({ lines }, page) =>

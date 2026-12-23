@@ -7,10 +7,10 @@ import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { afterAll } from "vitest";
 
-import { printedPage } from "@zotlit/db/__fixtures__/pdf-page";
+import { printedRecord } from "@zotlit/db/__fixtures__/pdf-page";
 import { connectClient } from "@zotlit/db/client/node";
+import { encodeRecord } from "@zotlit/db/pdf-record";
 import {
-  encodePdfText,
   keepPdfText,
   matchingPages,
   openPdfTextStore,
@@ -72,28 +72,26 @@ const pdf = (itemID: number, key: string, md5: string): PdfTextFile => ({
 });
 
 const RIVERS = {
-  parts: encodePdfText({
-    source: "text-layer",
-    pages: [
+  parts: encodeRecord(
+    printedRecord([
       ["A river runs to the deep"],
       ["sea with cold water."],
       ["A line of other words. ".repeat(5), "The delta is flat."],
-    ].map((lines) => printedPage(lines)),
-  }),
+    ]),
+  ),
   pageCount: 3,
   textPages: 3,
 };
 
 const NUMBERED = {
   ...RIVERS,
-  parts: encodePdfText({
-    source: "text-layer",
-    pages: [
+  parts: encodeRecord(
+    printedRecord([
       ["102", "A glacier melts."],
       ["103", "The moraine stays."],
       ["104", "The valley is wide."],
-    ].map((lines) => printedPage(lines)),
-  }),
+    ]),
+  ),
 };
 
 const pagesFor = Effect.fnUntraced(function* (words: string) {
@@ -188,11 +186,9 @@ describe.skipIf(LIBRARY === null)("the text of the PDFs", () => {
           { length: 40 },
           (_, at) => `Pa${"a".repeat(at)}ge.`,
         );
-        const pages = lines.map((line, at) =>
-          printedPage([line, "", `${at + 101}`]),
-        );
+        const pages = lines.map((line, at) => [line, `${at + 101}`]);
         yield* texts.keep(pdf(11, "PDF00001", "book"), {
-          parts: encodePdfText({ source: "text-layer", pages }),
+          parts: encodeRecord(printedRecord(pages)),
           pageCount: 40,
           textPages: 40,
         });
@@ -245,14 +241,12 @@ describe.skipIf(LIBRARY === null)("the text of the PDFs", () => {
   it.effect(
     "finds and marks a compound over a line end",
     Effect.fnUntraced(function* () {
-      const pages = [
-        printedPage(["Each self-report and self\u{ad}", "report"]),
-      ];
+      const pages = [["Each self-report and self\u{ad}", "report"]];
       const found = yield* Effect.gen(function* () {
         const texts = yield* PdfTexts;
         yield* texts.library;
         yield* texts.keep(pdf(11, "PDF00001", "report"), {
-          parts: encodePdfText({ source: "text-layer", pages }),
+          parts: encodeRecord(printedRecord(pages)),
           pageCount: 1,
           textPages: 1,
         });
@@ -295,10 +289,7 @@ describe.skipIf(LIBRARY === null)("the text of the PDFs", () => {
         { ...file, sourceID },
         {
           parts: plainParts(
-            encodePdfText({
-              source: "text-layer",
-              pages: lines.map((line) => printedPage([line])),
-            }),
+            encodeRecord(printedRecord(lines.map((line) => [line]))),
           ),
           pageCount: lines.length,
           textPages: lines.length,
@@ -439,10 +430,7 @@ describe.skipIf(LIBRARY === null)("the text of the PDFs", () => {
         (_, at) => `w${(at * 7919).toString(36)}`,
       ).join(" ");
       const large = {
-        parts: encodePdfText({
-          source: "text-layer",
-          pages: [printedPage([words])],
-        }),
+        parts: encodeRecord(printedRecord([[words]])),
         pageCount: 1,
         textPages: 1,
       };
@@ -482,17 +470,15 @@ describe.skipIf(LIBRARY === null)("the text of the PDFs", () => {
     using store = memoryStore();
     const { db } = store;
     const pageCount = 450;
-    const pages = Array.from({ length: pageCount }, (_, page) =>
-      printedPage([
-        `river ${page.toString(2).replaceAll(/./gu, (bit) => (bit === "1" ? "a" : "b"))}`,
-      ]),
-    );
+    const pages = Array.from({ length: pageCount }, (_, page) => [
+      `river ${page.toString(2).replaceAll(/./gu, (bit) => (bit === "1" ? "a" : "b"))}`,
+    ]);
     const sourceID = "/zotero.sqlite";
     keepPdfText(
       db,
       { ...pdf(11, "PDF00001", "rivers"), sourceID },
       {
-        parts: plainParts(encodePdfText({ source: "text-layer", pages })),
+        parts: plainParts(encodeRecord(printedRecord(pages))),
         pageCount,
         textPages: pageCount,
       },

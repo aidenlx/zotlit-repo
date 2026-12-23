@@ -12,38 +12,47 @@ export interface PrintedLine {
   readonly fontSize: number;
 }
 
-const median = (values: readonly number[]): number =>
+export interface LineOfChars<Char extends StructuredChar> {
+  readonly printed: PrintedLine;
+  readonly chars: readonly Char[];
+}
+
+export const median = (values: readonly number[]): number =>
   values.toSorted((a, b) => a - b)[values.length >> 1]!;
 
 function printedLine(chars: readonly StructuredChar[]): PrintedLine {
   const last = chars.at(-1)!;
+  const onlyHyphens = chars.every(({ ignorable }) => ignorable);
   return {
     text: chars
       .map(
         ({ c, ignorable, spaceAfter }) =>
-          `${ignorable ? "" : c}${spaceAfter ? " " : ""}`,
+          `${ignorable && !onlyHyphens ? "" : c}${spaceAfter ? " " : ""}`,
       )
       .join("")
       .replaceAll(/\s+/gu, " ")
-      .trim(),
-    hyphenDropped: last.ignorable === true && last.lineBreakAfter === true,
+      .trim()
+      // The fork decomposes each character, such as a Hangul syllable, into its parts.
+      .normalize("NFC"),
+    hyphenDropped:
+      !onlyHyphens && last.ignorable === true && last.lineBreakAfter === true,
     endsParagraph: last.paragraphBreakAfter === true,
     y: Math.max(...chars.map(({ rect }) => rect[3])),
     fontSize: median(chars.map(({ fontSize }) => fontSize)),
   };
 }
 
-export function printedLines(
-  structured: readonly StructuredChar[],
-): PrintedLine[] {
-  const lines: PrintedLine[] = [];
-  let line: StructuredChar[] = [];
+export function linesOfChars<Char extends StructuredChar>(
+  structured: readonly Char[],
+): LineOfChars<Char>[] {
+  const lines: LineOfChars<Char>[] = [];
+  let line: Char[] = [];
   const chars = readableChars(structured);
   for (const [at, char] of chars.entries()) {
     line.push(char);
     if (!char.lineBreakAfter && at < chars.length - 1) continue;
     const printed = printedLine(line);
-    if (printed.text !== "") lines.push(printed);
+    if (printed.text !== "") lines.push({ printed, chars: line });
     line = [];
   }
   return lines;

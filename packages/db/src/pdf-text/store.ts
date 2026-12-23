@@ -10,7 +10,6 @@ import {
   pageLines,
   withNextPage,
 } from "./page-text.ts";
-import { decodePages, PDF_TEXT_VERSION } from "./record.ts";
 import { clearPageIndex } from "./sql/clearPageIndex.sql";
 import { clearPages } from "./sql/clearPages.sql";
 import { clearParts } from "./sql/clearParts.sql";
@@ -41,6 +40,11 @@ import { writePart } from "./sql/writePart.sql";
 import { writePdfTextMeta } from "./sql/writePdfTextMeta.sql";
 import { writeText } from "./sql/writeText.sql";
 
+import { decodeRecord } from "#pdf-record/index.ts";
+
+/** A PDF whose text has another version is read again. */
+export const PDF_TEXT_VERSION = 1;
+
 export interface PdfAttachment {
   readonly itemID: number;
   readonly libraryID: number;
@@ -69,7 +73,7 @@ export interface HeldText extends FileStamp {
 
 /** No part: the Reader cannot read the file. */
 export interface StoredRecord {
-  /** Each part is raw deflate: a phone reads it with DecompressionStream("deflate-raw"). */
+  /** The parts of `encodeRecord`, in their order. Each is raw deflate: a phone reads it with DecompressionStream("deflate-raw"). */
   readonly parts: readonly Uint8Array[];
   readonly pageCount: number;
   readonly textPages: number;
@@ -293,6 +297,12 @@ function* forgetUnused(db: ZoteroWriteDatabase): Generator<void, void> {
   if (unused.length > 0) yield* returnFreePages(db);
 }
 
+function textFacts(parts: readonly string[]) {
+  if (parts.length === 0) return { pages: [], labels: [] };
+  const record = decodeRecord(parts);
+  return { pages: record.pages, labels: pageLabels(record) };
+}
+
 /**
  * Each step is one transaction. A stop leaves its text marked, and the next run
  * goes on with it. A page that another window wrote stays.
@@ -306,11 +316,9 @@ export function* settleTexts(
     const next = db.get(textWithOldRules({ rules: PAGE_RULES_VERSION }));
     if (next === undefined) return;
     const { textID } = next;
-    const pages = decodePages(
-      db.all(partsOf({ textID })).map(({ data }) => inflate(data)),
-    );
+    const parts = db.all(partsOf({ textID }));
+    const { pages, labels } = textFacts(parts.map(({ data }) => inflate(data)));
     const lines = pageLines(pages);
-    const labels = pageLabels(pages);
     const bodies = pages.map((page, at) => pageBody(page, lines[at]!));
     let outcome: StepOutcome = "more";
     while (outcome === "more") {

@@ -1,5 +1,4 @@
-import type { PdfTextPage } from "./record.ts";
-import { DROPPED_HYPHEN } from "./record.ts";
+import type { PageFacts } from "#pdf-record/index.ts";
 
 /** The version of what the page index stores: `pageLines`, `pageBody`, `withNextPage` and the printed labels. An index of another version is made again from the records. */
 export const PAGE_RULES_VERSION = 1;
@@ -31,25 +30,16 @@ interface Line {
   readonly endsParagraph: boolean;
 }
 
-function linesOf({ text, lines }: PdfTextPage): Line[] {
-  return text
-    .split("\n")
-    .map((line, at, printed) => ({
-      line,
-      endsParagraph: printed[at + 1] === "",
-    }))
-    .filter(({ line }) => line !== "")
-    .map(({ line, endsParagraph }, at) => {
-      const hyphenDropped = line.endsWith(DROPPED_HYPHEN);
-      return {
-        place: at,
-        text: hyphenDropped ? line.slice(0, -1) : line,
-        y: lines[at]!.y,
+const linesOf = (page: PageFacts): Line[] =>
+  page.status === "failed"
+    ? []
+    : page.lines.map(({ text, box, hyphenDropped, endsParagraph }, place) => ({
+        place,
+        text,
+        y: box[3],
         hyphenDropped,
         endsParagraph,
-      };
-    });
-}
+      }));
 
 function edgeLines(lines: readonly Line[]): ReadonlySet<Line> {
   const fromTop = lines.toSorted((a, b) => b.y - a.y);
@@ -59,7 +49,7 @@ function edgeLines(lines: readonly Line[]): ReadonlySet<Line> {
   ]);
 }
 
-export const edgeTexts = (page: PdfTextPage): string[] =>
+export const edgeTexts = (page: PageFacts): string[] =>
   Array.from(edgeLines(linesOf(page)), ({ text }) => text);
 
 const textWithoutPageNumber = (text: string): string =>
@@ -190,7 +180,7 @@ function isCompound(spelling: Spelling, start: string, rest: string): boolean {
   );
 }
 
-export function pageLines(pages: readonly PdfTextPage[]): PageLines[] {
+export function pageLines(pages: readonly PageFacts[]): PageLines[] {
   const linesOfPages = pages.map(linesOf);
   const spelling = spellingOf(linesOfPages);
   return furnitureOf(linesOfPages).map((furniture, at) => ({
@@ -224,7 +214,7 @@ const joinLines = (
     .trim();
 
 export const pageBody = (
-  page: PdfTextPage,
+  page: PageFacts,
   { furniture, hyphens }: PageLines,
 ): string => joinLines(bodyLines(linesOf(page), furniture), hyphens, () => " ");
 
@@ -233,7 +223,7 @@ export const pageBody = (
  * because its rest is on the next page.
  */
 export function pageBodyWithBreaks(
-  page: PdfTextPage,
+  page: PageFacts,
   { furniture, hyphens }: PageLines,
 ): string {
   const lines = bodyLines(linesOf(page), furniture);
