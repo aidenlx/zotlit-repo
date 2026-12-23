@@ -446,6 +446,8 @@
   "notice_write_conflict": "This annotation changed in Zotero.",
   "notice_write_conflict_detail": "Your edit was not saved. Compare it with the Zotero version in the annotation view.",
   "notice_write_conflict_show": "Show annotation",
+  "notice_unsent_decision": "An annotation needs your decision.",
+  "notice_unsent_decision_detail": "Your change is not in Zotero yet. Select the annotation to decide.",
   "settings_db_data_dir_name": "Data directory override",
   "settings_db_data_dir_desc": "Override where ZotLit reads `zotero.sqlite`. Use only when Zotero runs on a non-default profile.",
   "settings_db_data_dir_auto": "Auto-detect",
@@ -1291,6 +1293,73 @@
   "settings_online_status_never_synced": "Not synced yet.",
   "settings_online_status_syncing": "Syncing…",
   "settings_online_status_rate_wait": "Zotero asked ZotLit to wait. The sync continues at {time}.",
+  "settings_online_unsent_name": "Annotations not in Zotero yet",
+  "settings_online_unsent_none": "Zotero has all your changes to annotations.",
+  "settings_online_unsent_unknown": "ZotLit cannot tell how many changes to your annotations are not in Zotero yet.",
+  "settings_online_unsent_waiting": [
+    {
+      "declarations": ["input count", "local countPlural = count: plural"],
+      "selectors": ["countPlural"],
+      "match": {
+        "countPlural=one": "Changes to 1 annotation are not in Zotero yet.",
+        "countPlural=*": "Changes to {count} annotations are not in Zotero yet."
+      }
+    }
+  ],
+  "settings_online_unsent_not_allowed": [
+    {
+      "declarations": ["input count", "local countPlural = count: plural"],
+      "selectors": ["countPlural"],
+      "match": {
+        "countPlural=one": "Changes to 1 annotation wait until you allow ZotLit to edit its Zotero library.",
+        "countPlural=*": "Changes to {count} annotations wait until you allow ZotLit to edit their Zotero library."
+      }
+    }
+  ],
+  "settings_online_unsent_offline": [
+    {
+      "declarations": ["input count", "local countPlural = count: plural"],
+      "selectors": ["countPlural"],
+      "match": {
+        "countPlural=one": "Changes to 1 annotation wait until ZotLit can connect to zotero.org.",
+        "countPlural=*": "Changes to {count} annotations wait until ZotLit can connect to zotero.org."
+      }
+    }
+  ],
+  "settings_online_unsent_paused": [
+    {
+      "declarations": [
+        "input count",
+        "input time",
+        "local countPlural = count: plural"
+      ],
+      "selectors": ["countPlural"],
+      "match": {
+        "countPlural=one": "Zotero asked ZotLit to wait. ZotLit saves the changes to 1 annotation at {time}.",
+        "countPlural=*": "Zotero asked ZotLit to wait. ZotLit saves the changes to {count} annotations at {time}."
+      }
+    }
+  ],
+  "settings_online_unsent_decisions": [
+    {
+      "declarations": ["input count", "local countPlural = count: plural"],
+      "selectors": ["countPlural"],
+      "match": {
+        "countPlural=one": "1 annotation needs your decision. Select it to decide.",
+        "countPlural=*": "{count} annotations need your decision. Select each one to decide."
+      }
+    }
+  ],
+  "settings_online_unsent_other_account": [
+    {
+      "declarations": ["input count", "local countPlural = count: plural"],
+      "selectors": ["countPlural"],
+      "match": {
+        "countPlural=one": "Changes to 1 annotation belong to another Zotero account. ZotLit keeps them until you use that account here again.",
+        "countPlural=*": "Changes to {count} annotations belong to another Zotero account. ZotLit keeps them until you use that account here again."
+      }
+    }
+  ],
   "settings_online_status_downloading": "Downloading items and collections: {done} of {total}…",
   "settings_online_status_downloaded": "Downloading items and collections: {done} so far…",
   "settings_online_status_applying": "Updating your library: {done} of {total}…",
@@ -1322,6 +1391,19 @@
   "modal_online_remove_content": "ZotLit deletes the copy of your Zotero library from this device, and stops using the online library here. A Zotero API key stays in Obsidian’s keychain. Your ZotLit account stays connected to Zotero, and your library on zotero.org does not change.",
   "modal_online_remove_action": "Remove",
   "modal_online_remove_cancel": "Cancel",
+  "modal_online_remove_unsent": [
+    {
+      "declarations": ["input count", "local countPlural = count: plural"],
+      "selectors": ["countPlural"],
+      "match": {
+        "countPlural=one": "Changes to 1 annotation are not in Zotero yet. If you remove them too, they are lost.",
+        "countPlural=*": "Changes to {count} annotations are not in Zotero yet. If you remove them too, they are lost."
+      }
+    }
+  ],
+  "modal_online_remove_unsent_unknown": "ZotLit cannot tell whether some changes to your annotations are not in Zotero yet. If there are some, ZotLit keeps them until you use the online library here again.",
+  "modal_online_remove_unsent_action": "Remove these too",
+  "modal_online_remove_unsent_cancel": "Cancel, send first",
   "settings_online_data_heading": "Online library data",
   "settings_online_data_this_name": "Remove the data of this vault",
   "settings_online_data_others_name": "Data of other vaults",
@@ -3389,6 +3471,22 @@
   "annot_view_conflict_keep_zotero_text": "Keep Zotero's text",
   "annot_view_conflict_delete_anyway": "Delete anyway",
   "annot_view_conflict_discard": "Discard",
+  "annot_view_unsent_waiting": "Not in Zotero yet",
+  "annot_view_unsent_refused_title": "Not saved in Zotero",
+  "annot_view_unsent_refused_delete_title": "Not deleted in Zotero",
+  "annot_view_unsent_reason_no_access": "ZotLit has no permission to edit this Zotero library.",
+  "annot_view_unsent_reason_no_pdf": "The PDF of this annotation is no longer in this Zotero library.",
+  "annot_view_unsent_reason_too_large": "This annotation is too large for Zotero. A shorter comment or fewer tags can help.",
+  "annot_view_unsent_reason_invalid": "Zotero did not accept this annotation: {message}",
+  "annot_view_unsent_try_again": "Try again",
+  "annot_view_unsent_keep": "Keep",
+  "annot_view_unsent_keep_zotero": "Keep Zotero's version",
+  "annot_view_unsent_deleted_title": "Deleted in Zotero",
+  "annot_view_unsent_deleted_prompt": "If you keep it, ZotLit puts it back in Zotero with your change. If you delete it, your change is lost.",
+  "annot_view_unsent_delete_here": "Delete",
+  "annot_view_unsent_copy_text": "Copy text",
+  "annot_view_unsent_discard_title": "Discard this annotation?",
+  "annot_view_unsent_discard_content": "Zotero does not have this annotation, so no copy is left after this.",
   "pdf_mark_popup_reveal": "Reveal in the annotation view",
   "pdf_mark_popup_next_in_stack": "Next mark here ({position} of {total})",
   "annot_view_write_reason_position_too_large": "This selection is too large for Zotero to store as one annotation.",
@@ -3593,6 +3691,120 @@
   ],
   "search_input_fold_one": "+{part}",
   "search_input_fold_both": "+{filters}, {words}",
+  "search_completion_keys_heading": "Narrow the search",
+  "search_completion_key_tag": "with a tag",
+  "search_completion_key_author": "by an author",
+  "search_completion_key_year": "from a year or a span of years",
+  "search_completion_key_type": "of an item type",
+  "search_completion_key_collection": "in a collection",
+  "search_completion_key_color": "with an annotation color",
+  "search_completion_key_exclude": "leave out a word or a condition",
+  "search_completion_heading_library": [
+    {
+      "declarations": ["input key"],
+      "selectors": ["key"],
+      "match": {
+        "key=tag": "Tags in your Zotero library",
+        "key=author": "Authors in your Zotero library",
+        "key=year": "Years in your Zotero library",
+        "key=type": "Item types in your Zotero library",
+        "key=collection": "Collections in your Zotero library",
+        "key=*": "Annotation colors in your Zotero library"
+      }
+    }
+  ],
+  "search_completion_heading_match": [
+    {
+      "declarations": ["input key"],
+      "selectors": ["key"],
+      "match": {
+        "key=tag": "Tags in the papers that match",
+        "key=author": "Authors in the papers that match",
+        "key=year": "Years in the papers that match",
+        "key=type": "Item types in the papers that match",
+        "key=collection": "Collections in the papers that match",
+        "key=*": "Annotation colors in the papers that match"
+      }
+    }
+  ],
+  "search_completion_papers": [
+    {
+      "declarations": [
+        "input papers",
+        "input papersText",
+        "local papersCategory = papers: plural"
+      ],
+      "selectors": ["papersCategory"],
+      "match": {
+        "papersCategory=one": "{papersText} paper",
+        "papersCategory=*": "{papersText} papers"
+      }
+    }
+  ],
+  "search_completion_reading": "Reading your Zotero library…",
+  "search_completion_failed": "ZotLit could not read these values. You can still type one.",
+  "search_completion_nothing_library": [
+    {
+      "declarations": ["input key"],
+      "selectors": ["key"],
+      "match": {
+        "key=tag": "No tags in your Zotero library.",
+        "key=author": "No authors in your Zotero library.",
+        "key=year": "No years in your Zotero library.",
+        "key=type": "No item types in your Zotero library.",
+        "key=collection": "No collections in your Zotero library.",
+        "key=*": "No annotation colors in your Zotero library."
+      }
+    }
+  ],
+  "search_completion_nothing_match": [
+    {
+      "declarations": ["input key"],
+      "selectors": ["key"],
+      "match": {
+        "key=tag": "No tags in the papers that match.",
+        "key=author": "No authors in the papers that match.",
+        "key=year": "No years in the papers that match.",
+        "key=type": "No item types in the papers that match.",
+        "key=collection": "No collections in the papers that match.",
+        "key=*": "No annotation colors in the papers that match."
+      }
+    }
+  ],
+  "search_completion_nothing_typed": [
+    {
+      "declarations": ["input key"],
+      "selectors": ["key"],
+      "match": {
+        "key=tag": "No tags match.",
+        "key=author": "No authors match.",
+        "key=year": "No years match.",
+        "key=type": "No item types match.",
+        "key=collection": "No collections match.",
+        "key=*": "No colors match."
+      }
+    }
+  ],
+  "search_completion_more": "Type to find more.",
+  "search_completion_author_names": "{count} names",
+  "search_completion_year_in": "In {year}",
+  "search_completion_year_from": "{year} or later",
+  "search_completion_year_until": "{year} or earlier",
+  "search_completion_year_between": "{from} to {to}",
+  "search_completion_year_decade": "The {decade}s",
+  "search_completion_year_open": "{year} to …",
+  "search_completion_year_open_note": "type the last year",
+  "search_completion_year_swapped_note": "earlier year first",
+  "search_completion_year_this": "This year",
+  "search_completion_year_last": "Last {count} years",
+  "search_completion_year_before": "Before {year}",
+  "search_completion_year_only": "All these papers are from {year}.",
+  "search_completion_year_hint_example": "Type a year, such as 2019, or a span, such as 2015..2023.",
+  "search_completion_year_hint_last": "Type the last year to end the span.",
+  "search_completion_year_hint_digits": "Type the last year with four digits.",
+  "search_completion_chart_idle": "Select a year, or drag across years",
+  "search_completion_chart_keys": "←→ year, Shift: span",
+  "search_completion_chart_label": "Papers by year, {from} to {to}. {chosen}: {papers}. Left and Right choose a year, with Shift a span.",
   "query_view_no_views_match": "No views match.",
   "query_view_add_view": "Add view",
   "query_view_new_view_name": "View",

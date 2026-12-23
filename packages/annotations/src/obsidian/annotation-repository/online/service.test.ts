@@ -94,7 +94,7 @@ describe("a change waits on this device", () => {
       const { service, disk, shown } = online;
       yield* service.patchComment(NOTE, "mine");
       const state = yield* service.annotationState(NOTE);
-      expect(state.unsent).toEqual({ kind: "waiting" });
+      expect(state.unsent?.kind).toBe("waiting");
 
       yield* answerWith(online, NOTE, savedAs(6));
       (yield* expected(service.annotationState(NOTE))).toMatchObject({
@@ -185,7 +185,7 @@ describe("the same field changed on the computer", () => {
       state: { kind: "conflict", fresh: "computer" },
     });
     const state = yield* service.annotationState(NOTE);
-    expect(state.unsent).toEqual({ kind: "question", deletedInZotero: false });
+    expect(state.unsent?.kind).toBe("question");
     return online;
   });
 
@@ -381,7 +381,7 @@ describe("an annotation that was deleted on the computer", () => {
       }),
     );
     (yield* expected(service.annotationState(NOTE))).toMatchObject({
-      unsent: { kind: "question", deletedInZotero: true },
+      unsent: { kind: "deleted-in-zotero" },
     });
     return online;
   });

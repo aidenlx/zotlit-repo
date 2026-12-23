@@ -42,6 +42,7 @@ function rowInput(overrides: RowOverrides): MarkPopupRowInput {
     annotation: overrides.annotation ?? HIGHLIGHT,
     blocks: capabilityBlocks(overrides.capability ?? { kind: "writable" }, NOW),
     mutation: overrides.mutation ?? IDLE,
+    unsent: null,
     stack: overrides.stack ?? { index: 0, total: 1 },
     tagging: overrides.tagging ?? false,
     offers: overrides.offers ?? { edits: true, reveal: true },

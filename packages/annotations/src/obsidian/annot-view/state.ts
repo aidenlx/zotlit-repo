@@ -1,5 +1,6 @@
 import type { CardPlace } from "#core/annot-view/card-selection.ts";
 import type { CardSelection } from "#core/annot-view/card-selection.ts";
+import type { UnsentStatus } from "#obsidian/annotation-repository/core/model.ts";
 import type {
   AnnotationRecord,
   AnnotationSource,
@@ -68,6 +69,7 @@ export interface AnnotState {
   capabilities: ReadonlyMap<string, EditingCapability>;
   capability: EditingCapability;
   mutations: ReadonlyMap<string, MutationState>;
+  unsent: ReadonlyMap<string, UnsentStatus>;
   fieldDrafts: FieldDrafts;
   tagDrafts: ReadonlyMap<string, TagDraft>;
   editing: EditingTarget | null;
@@ -122,6 +124,7 @@ export function initialAnnotState(): AnnotState {
     capabilities: new Map(),
     capability: { kind: "read-only", reason: "probing" },
     mutations: new Map(),
+    unsent: new Map(),
     fieldDrafts: noFieldDrafts(),
     tagDrafts: new Map(),
     editing: null,

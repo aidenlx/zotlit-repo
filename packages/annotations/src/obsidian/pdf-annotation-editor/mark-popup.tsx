@@ -1,3 +1,4 @@
+import type { Decision } from "#obsidian/annot-view/card-conflict.ts";
 import type {
   CardBlock,
   CardControl,
@@ -9,12 +10,13 @@ import type {
   EditorSheetSlotProps,
 } from "#obsidian/annot-view/comment-parts.tsx";
 import type { CommentRenderer } from "#obsidian/annot-view/comment-render.ts";
-import type { TextDraftActions } from "#obsidian/annot-view/editor-sheet.ts";
-import type { AnnotationRecord } from "#obsidian/annotation-repository/service.ts";
 import type {
-  MutationState,
-  WriteConflict,
-} from "#obsidian/annotation-repository/write.ts";
+  ConflictActions,
+  TextDraftActions,
+} from "#obsidian/annot-view/editor-sheet.ts";
+import type { UnsentStatus } from "#obsidian/annotation-repository/core/model.ts";
+import type { AnnotationRecord } from "#obsidian/annotation-repository/service.ts";
+import type { MutationState } from "#obsidian/annotation-repository/write.ts";
 import type { App, HoverParent, IconName } from "obsidian";
 import type { CSSProperties, ReactNode } from "react";
 import type { Root } from "react-dom/client";
@@ -38,6 +40,7 @@ import {
   ConflictPanelSlot,
   EditorSheetSlot,
   HeldDraftSlot,
+  UnsentMark,
 } from "#obsidian/annot-view/comment-parts.tsx";
 import { copiedText } from "#obsidian/annot-view/copied-text.ts";
 import { commentFrameClass } from "#obsidian/annot-view/editor-sheet.ts";
@@ -77,12 +80,14 @@ export interface MarkPopupRow {
   color: string | null;
   stepper: MarkPopupStepper | null;
   comment: CardControl | null;
+  waiting: boolean;
 }
 
 export interface MarkPopupRowInput {
   annotation: AnnotationRecord;
   blocks: VerbBlocks;
   mutation: MutationState;
+  unsent: UnsentStatus | null;
   stack: MarkStack;
   tagging: boolean;
   offers: MarkPopupOffers;
@@ -98,6 +103,7 @@ export function markPopupRow({
   annotation,
   blocks,
   mutation,
+  unsent,
   stack,
   tagging,
   offers,
@@ -136,6 +142,7 @@ export function markPopupRow({
   return {
     color: annotation.color,
     comment: offers.edits ? comment : null,
+    waiting: unsent?.kind === "waiting",
     verbs: [
       ...(offers.edits
         ? [
@@ -165,12 +172,15 @@ export function markPopupRow({
 export function popupHolds(input: MarkPopupRowInput): boolean {
   const { verbs, stepper } = markPopupRow(input);
   return (
-    verbs.length > 0 || stepper !== null || input.annotation.tags.length > 0
+    verbs.length > 0 ||
+    stepper !== null ||
+    input.unsent !== null ||
+    input.annotation.tags.length > 0
   );
 }
 
 export function MarkPopupVerbs({
-  row: { verbs, color, stepper },
+  row: { verbs, color, stepper, waiting },
   activate,
 }: {
   row: MarkPopupRow;
@@ -196,6 +206,9 @@ export function MarkPopupVerbs({
         >
           <span className="zt:text-xs zt:tabular-nums">{stepper.text}</span>
         </MarkPopupControl>
+      )}
+      {waiting && (
+        <UnsentMark className="zt:absolute zt:inset-y-0 zt:start-full zt:ms-1" />
       )}
     </>
   );
@@ -255,7 +268,7 @@ export function PopupColumn({
 }) {
   return (
     <div className="zt:flex zt:flex-col zt:gap-1">
-      <div className="zt:flex zt:items-center zt:gap-0.5 zt:self-center">
+      <div className="zt:relative zt:flex zt:items-center zt:gap-0.5 zt:self-center">
         {row}
       </div>
       <div className="zt:flex zt:min-h-0 zt:flex-col zt:gap-1 zt:overflow-x-hidden zt:overflow-y-auto zt:empty:hidden">
@@ -286,9 +299,9 @@ export interface SelectedMarkPopupProps {
   activate: MarkPopupActivate;
   comment: SelectedPopupComment | null;
   conflict: {
-    conflict: WriteConflict;
+    conflict: Decision;
     block: CardBlock | null;
-    actions: TextDraftActions;
+    actions: ConflictActions;
   } | null;
   tags: MarkPopupTagSectionProps | null;
 }

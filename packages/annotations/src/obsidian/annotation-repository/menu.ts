@@ -1,4 +1,4 @@
-import type { WorkspaceLeaf } from "obsidian";
+import type { Menu, WorkspaceLeaf } from "obsidian";
 
 import type { EffectBridge } from "@zotlit/plugin-kernel/effect-bridge.ts";
 import { MENU_SECTION } from "@zotlit/plugin-kernel/menu-section.ts";
@@ -18,37 +18,44 @@ const ICONS: Readonly<Record<HistoryDirection, string>> = {
   redo: "redo-2",
 };
 
-export interface AnnotationHistoryMenuDeps {
+interface HistoryStandsDeps {
   annotations: Pick<AnnotationRepository["Service"], "canRedo" | "canUndo">;
   bridge: Pick<EffectBridge, "runSync">;
+}
+
+export interface AnnotationHistoryMenuDeps extends HistoryStandsDeps {
   surfaceFor: (leaf: WorkspaceLeaf) => HistorySurface | null;
 }
 
-export function annotationHistoryFileMenu(
-  deps: AnnotationHistoryMenuDeps,
-): FileMenuSegment {
+export function annotationHistoryFileMenu({
+  surfaceFor,
+  ...deps
+}: AnnotationHistoryMenuDeps): FileMenuSegment {
   return (menu, { source, leaf }) => {
     if (source !== "more-options" || !leaf) return;
-    const surface = deps.surfaceFor(leaf);
-    const attachmentKey = surface?.historyAttachment ?? null;
-    if (!surface || attachmentKey === null) return;
-
-    for (const direction of HISTORY_DIRECTIONS) {
-      menu.addItem((item) =>
-        item
-          .setSection(MENU_SECTION.action)
-          .setTitle(historyCommandName(direction))
-          .setIcon(ICONS[direction])
-          .setDisabled(
-            !historyStands({
-              annotations: deps.annotations,
-              bridge: deps.bridge,
-              attachmentKey,
-              direction,
-            }),
-          )
-          .onClick(() => surface.stepHistory(direction)),
-      );
-    }
+    const surface = surfaceFor(leaf);
+    if (surface) addHistoryEntries(menu, surface, deps);
   };
+}
+
+export function addHistoryEntries(
+  menu: Menu,
+  surface: HistorySurface,
+  { annotations, bridge }: HistoryStandsDeps,
+): void {
+  const attachmentKey = surface.historyAttachment;
+  if (attachmentKey === null) return;
+
+  for (const direction of HISTORY_DIRECTIONS) {
+    menu.addItem((item) =>
+      item
+        .setSection(MENU_SECTION.action)
+        .setTitle(historyCommandName(direction))
+        .setIcon(ICONS[direction])
+        .setDisabled(
+          !historyStands({ annotations, bridge, attachmentKey, direction }),
+        )
+        .onClick(() => surface.stepHistory(direction)),
+    );
+  }
 }

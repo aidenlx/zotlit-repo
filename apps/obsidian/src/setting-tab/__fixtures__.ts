@@ -36,6 +36,7 @@ import { LanguagePack } from "@zotlit/plugin-services/obsidian/language-pack/ser
 import { LibraryScope } from "@zotlit/plugin-services/obsidian/library-scope/service.ts";
 import { LibrarySource } from "@zotlit/plugin-services/obsidian/library-source/service.ts";
 import type { LibrarySourceView } from "@zotlit/plugin-services/obsidian/library-source/service.ts";
+import { UnsentLibrary } from "@zotlit/plugin-services/obsidian/library-source/unsent-library.ts";
 import { NoteIndex } from "@zotlit/plugin-services/obsidian/note-index/service.ts";
 import { PluginSettings } from "@zotlit/plugin-services/obsidian/settings/service.ts";
 import { ZoteroLocalApi } from "@zotlit/plugin-services/obsidian/zotero-local-api/service.ts";
@@ -61,6 +62,7 @@ export const unimplementedTabServices = Layer.mergeAll(
   }),
   Layer.mock(LibraryScope)({}),
   Layer.succeed(AccountEntry, AccountEntry.of(Option.none())),
+  Layer.succeed(UnsentLibrary, UnsentLibrary.of(Option.none())),
   Layer.mock(LibrarySource)({
     active: "file",
     kinds: ["file", "web-api"],

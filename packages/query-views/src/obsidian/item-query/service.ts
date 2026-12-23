@@ -9,12 +9,16 @@ import type {
   QueryViewOutcome,
   QueryViewRequest,
 } from "#worker/item-query/query-view.ts";
+import type {
+  SearchValuesReply,
+  SearchValuesRequest,
+} from "#worker/item-query/search-values.ts";
 import type { QueryObserver } from "#worker/item-query/trace.ts";
 import type {
   QueryAnswer,
   QueryCommand,
   QueryJob,
-  QueryCustomFieldsCommand,
+  QueryTypedCommand,
   QueryTypedJob,
   QueryViewCommand,
 } from "#worker/item-query/worker-protocol.ts";
@@ -91,15 +95,15 @@ function readRefusal(error: ReadTooLarge): Diagnostic {
 }
 
 function failedAnswer(
-  command: QueryViewCommand | QueryCustomFieldsCommand,
+  typed: QueryTypedCommand,
   reason: Diagnostic,
 ): QueryAnswer {
-  return "view" in command
-    ? {
-        command: command.command,
-        view: { kind: "failed", diagnostic: reason },
-      }
-    : { command: command.command };
+  const { command } = typed;
+  if ("view" in typed)
+    return { command, view: { kind: "failed", diagnostic: reason } };
+  return "searchValues" in typed
+    ? { command, searchValues: { kind: "failed" } }
+    : { command };
 }
 
 export type ItemQueryError = SnapshotExpired | RpcClientError.RpcClientError;
@@ -131,6 +135,10 @@ export class QueryService extends Context.Service<
       request: QueryViewRequest,
     ): Effect.Effect<QueryViewOutcome, ItemQueryError>;
     readonly customFieldNames: Effect.Effect<readonly string[], ItemQueryError>;
+    /** The values of a search key in the papers that the rest of a search leaves; null when the read was cancelled. */
+    searchValues(
+      request: SearchValuesRequest,
+    ): Effect.Effect<SearchValuesReply | null, ItemQueryError>;
     cancel(id: string): Effect.Effect<boolean>;
     readonly runningJobs: Effect.Effect<number>;
     readonly viewRuns: Effect.Effect<number>;
@@ -242,7 +250,7 @@ export function layerQueryService({
         );
 
       const send = (
-        command: QueryViewCommand | QueryCustomFieldsCommand,
+        command: QueryTypedCommand,
       ): Effect.Effect<QueryAnswer, ItemQueryError> =>
         Effect.gen(function* () {
           const id = SecureRandom.uuidV4Unsafe();
@@ -420,6 +428,25 @@ export function layerQueryService({
             (): readonly string[] => [],
           );
         }).pipe(Effect.withSpan("QueryService.customFieldNames")),
+        searchValues: Effect.fn("QueryService.searchValues")(function* (
+          request: SearchValuesRequest,
+        ) {
+          const settled = yield* settle(
+            forkUnnamed(
+              send({
+                command: QUERY_VALUES_COMMAND,
+                schema: false,
+                searchValues: request,
+              }).pipe(
+                Effect.map(
+                  ({ searchValues = { kind: "failed" as const } }) =>
+                    searchValues,
+                ),
+              ),
+            ),
+          );
+          return Option.getOrNull(settled ?? Option.none());
+        }),
         cancel: Effect.fn("QueryService.cancel")(function* (id: string) {
           if (!FiberMap.hasUnsafe(jobs, id)) return false;
           yield* Effect.forkIn(FiberMap.remove(jobs, id), scope, {

@@ -213,6 +213,32 @@ it.effect("leaves a write conflict to the view that shows its card", () =>
   }).pipe(Effect.scoped),
 );
 
+it.effect("leaves an online question to the popup that shows it", () =>
+  Effect.gen(function* () {
+    const { events, notices, notifier } = yield* seam({
+      online: {
+        followAccess: Effect.void,
+        askAccess: () => Effect.void,
+        view: Effect.never,
+      },
+    });
+    yield* notices.leaveQuestionsToPopup(
+      (annotationKey) => annotationKey === ANNOTATION,
+    );
+
+    events.writeConflicts.emit({
+      annotationKey: ANNOTATION,
+      attachmentKey: ATTACHMENT,
+    });
+    expect(notifier.notices).toEqual([]);
+    events.writeConflicts.emit({
+      annotationKey: "OTHER001",
+      attachmentKey: ATTACHMENT,
+    });
+    expect(notifier.notices).toHaveLength(1);
+  }).pipe(Effect.scoped),
+);
+
 it.effect.each<[boolean, string]>([
   [true, "ask"],
   [false, "open"],

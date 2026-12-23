@@ -94,6 +94,7 @@ export function editorFixtureLayer(options: EditorFixtureOptions) {
       ),
     }),
     Layer.mock(CapabilityNotices, {
+      leaveQuestionsToPopup: () => Effect.void,
       reportBlockedGesture: (key) =>
         Effect.sync(() => options.capabilityGestures.reportBlockedGesture(key)),
       showEditingCapability: Effect.sync(() =>

@@ -12,12 +12,12 @@ import {
   keyFilter,
   PAGE_KIND,
   SEARCH_KINDS,
-  searchHasWords,
 } from "@zotlit/item-query";
 import * as m from "@zotlit/plugin-messages/messages.ts";
 import { formatIndexedKey, parseIndexedKey } from "@zotlit/zotero-types/keys";
 
 import type { Ask, Hit, Marked, Paper, PaperMeta, Shown } from "./model.ts";
+import { hasWords } from "./model.ts";
 import { readKinds, searchSort } from "./tables.ts";
 
 export const PAPERS_PAGE = 30;
@@ -116,10 +116,10 @@ export function papersRequest(
   } = {},
 ): QueryViewRequest {
   const { spec } = searchSort(ask.sort);
-  const words = searchHasWords(ask.text);
+  const words = hasWords(ask);
   return {
     from: "items",
-    search: ask.text,
+    search: ask.search,
     fields: words ? [...PAPER_FIELDS, ...MATCH_FIELDS] : PAPER_FIELDS,
     ...(words && { searchKinds: readKinds(ask.kinds, readsPdfs) }),
     ...(spec.length > 0 && { sort: spec }),
@@ -180,7 +180,7 @@ export function moreHitsRequest(
   return search?.annotations === undefined
     ? {
         from: "items",
-        search: ask.text,
+        search: ask.search,
         searchKinds: readKinds(ask.kinds, readsPdfs),
         filter: `indexedKey == ${key}`,
         fields: MATCH_FIELDS,

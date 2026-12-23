@@ -67,6 +67,10 @@ import { tagChipVariants } from "#core/annot-view/tag-chip.ts";
 import { typeIcon } from "#core/annot-view/type-icon.ts";
 import { lockReasonText } from "#core/annotation-repository/lock-copy.ts";
 import {
+  decisionBlock,
+  unsentDecision,
+} from "#obsidian/annot-view/card-conflict.ts";
+import {
   annotationBlocks,
   cardControls,
   conflictBlock,
@@ -82,6 +86,7 @@ import {
 import {
   CommentView,
   ConflictPanelSlot,
+  UnsentMark,
   controlEntry,
   EditorSheetSlot,
   HeldDraftSlot,
@@ -91,6 +96,7 @@ import {
   useAnnotStore,
   useEditingTarget,
   useMutation,
+  useUnsent,
   useToggleSelectedTag,
 } from "#obsidian/annot-view/model.ts";
 import {
@@ -230,6 +236,7 @@ export function Annotation({
             }}
           />
           {annot.lock && <LockMark lock={annot.lock} />}
+          <WaitingMark annot={annot} />
           <CardActionBar
             annot={annot}
             controls={controls}
@@ -277,24 +284,33 @@ function LockMark({ lock }: { lock: AnnotationLock }) {
   );
 }
 
+function WaitingMark({ annot }: { annot: AnnotationRecord }) {
+  return useUnsent(annot.key)?.kind === "waiting" ? <UnsentMark /> : null;
+}
+
 function ConflictSlot({ annot }: { annot: AnnotationRecord }) {
   const actions = useContext(AnnotActionsContext);
   const mutation = useMutation(annot.key);
+  const unsent = useUnsent(annot.key);
   const blocks = useVerbBlocks(annot);
+  const decision =
+    unsentDecision(unsent, mutation) ??
+    (mutation.kind === "conflict" ? mutation.conflict : null);
   const drafted = useAnnotStore(
     (state) =>
-      mutation.kind === "conflict" &&
-      isTextField(mutation.conflict.write) &&
-      fieldDraft(state, mutation.conflict.write, annot.key)?.state.kind ===
-        "conflict",
+      decision !== null &&
+      "write" in decision &&
+      isTextField(decision.write) &&
+      fieldDraft(state, decision.write, annot.key)?.state.kind === "conflict",
   );
-  if (mutation.kind !== "conflict" || drafted) return null;
+  if (!decision || drafted) return null;
   return (
     <ConflictPanelSlot
-      conflict={mutation.conflict}
-      block={conflictBlock(blocks, mutation.conflict.write)}
+      conflict={decision}
+      block={decisionBlock(blocks, decision)}
       surface="card"
       actions={{
+        allowEditing: () => actions.onAllowEditing(),
         applyAgain: () => actions.onApplyAgain(annot),
         discardConflict: () => actions.onDiscardConflict(annot),
       }}

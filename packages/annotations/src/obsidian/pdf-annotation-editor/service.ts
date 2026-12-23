@@ -56,6 +56,7 @@ import { toolColorStore } from "./tools.ts";
 
 import { PdfReads } from "#core/pdf-annotation-editor/reads.ts";
 import { AnnotationNoteActions } from "#obsidian/annot-view/note-actions.ts";
+import { addHistoryEntries } from "#obsidian/annotation-repository/menu.ts";
 import { CapabilityNotices } from "#obsidian/annotation-repository/notices.ts";
 import { AnnotationRepository } from "#obsidian/annotation-repository/service.ts";
 import { ATTACHMENT_SOURCE_OWNER } from "#obsidian/pdf-reader/attachment-source.ts";
@@ -134,6 +135,11 @@ export const layerPdfAnnotationEditor = (ports: PdfAnnotationEditorPorts) =>
       yield* Effect.addFinalizer(() => PubSub.shutdown(events));
       const bindings = new Map<View, PdfViewBinding>();
       const scopes = new Map<PdfViewBinding, Scope.Closeable>();
+      yield* notices.leaveQuestionsToPopup((key) =>
+        [...bindings.values()].some((binding) =>
+          binding.popupShowsQuestion(key),
+        ),
+      );
       let trackOpens = false;
       let retired = false;
       const colors = toolColorStore(settings, bridge);
@@ -387,6 +393,13 @@ export const layerPdfAnnotationEditor = (ports: PdfAnnotationEditorPorts) =>
           Effect.sync(() => api.addExtension(extension)),
           (remove) => Effect.sync(remove),
         ),
+      );
+      yield* workspace.onLeafMenu((menu, leaf) =>
+        Effect.sync(() => {
+          const binding = bindings.get(leaf.view);
+          if (binding?.filePath === null)
+            addHistoryEntries(menu, binding, { annotations, bridge });
+        }),
       );
       yield* forkEach(workspace.changes, (event) => {
         if (event._tag === "css-change") forgetInterfaceFonts();
