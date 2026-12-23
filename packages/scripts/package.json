@@ -53,6 +53,7 @@
     "#desktop-paint": "./lib/desktop-paint.ts",
     "#desktop-slot": "./lib/desktop-slot.ts",
     "#android-emulator": "./lib/android-emulator.ts",
+    "#android-screen": "./lib/android-screen.ts",
     "#device-slot": "./lib/device-slot.ts",
     "#drift-skip": "./lib/drift-skip.ts",
     "#slot-run": "./lib/slot-run.ts",
@@ -110,6 +111,7 @@
   },
   "exports": {
     "./android-emulator": "./lib/android-emulator.ts",
+    "./android-screen": "./lib/android-screen.ts",
     "./desktop-paint": "./lib/desktop-paint.ts",
     "./desktop-slot": "./lib/desktop-slot.ts",
     "./device-slot": "./lib/device-slot.ts",
@@ -126,6 +128,7 @@
     "./bin/obsidian-cli": "./scripts/obsidian-cli.ts",
     "./bin/obsidian-vault": "./scripts/obsidian-vault.ts",
     "./obsidian-cdp": "./lib/obsidian-cdp.ts",
+    "./obsidian-windows": "./lib/obsidian-windows.ts",
     "./worker-notices": "./lib/shell/worker-notices.ts",
     "./docs-site-url": "./lib/docs-site-url.ts",
     "./site-checkout": "./lib/site-checkout.ts",
