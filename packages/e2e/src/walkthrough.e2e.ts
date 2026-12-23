@@ -303,6 +303,112 @@ describe.skipIf(!reachable)("Walkthrough regressions", () => {
     expect(html).not.toContain("[!note]");
   });
 
+  it("opens the Library View with the Welcome View beside the active note and reuses its tab", async () => {
+    const notePath = "Welcome navigation.md";
+    const noteId = await obRun(
+      vaultId,
+      async ({ app: host }, { notePath }) => {
+        const app = host as WalkthroughApp;
+
+        for (const leaf of app.workspace.getLeavesOfType("zotlit-library"))
+          leaf.detach();
+        const file = await app.vault.create(notePath, "Keep this note open.");
+        const leaf = app.workspace.getLeaf("tab");
+        await leaf.openFile(file);
+        app.workspace.setActiveLeaf(leaf, { focus: true });
+        app.commands.executeCommandById("zotlit:open-welcome-view");
+        return leaf.id;
+      },
+      { notePath },
+    );
+    await using cleanup = new AsyncDisposableStack();
+    cleanup.defer(async () => {
+      await obRun(
+        vaultId,
+        async ({ app: host }, { noteId, notePath }) => {
+          const app = host as WalkthroughApp;
+
+          const leaf = app.workspace.getLeafById(noteId);
+          leaf?.detach();
+          const file = app.vault.getFileByPath(notePath)!;
+          if (file != null) await app.vault.delete(file);
+        },
+        { noteId, notePath },
+      );
+    });
+    await obRunUntil(
+      vaultId,
+      async ({ app: host }) => {
+        const app = host as WalkthroughApp;
+
+        return (
+          app.workspace.activeLeaf?.view.getViewType() === "zotlit-library"
+        );
+      },
+      undefined,
+      { what: "the active leaf to be the Library View" },
+    );
+    expect(
+      await obRun(
+        vaultId,
+        async ({ app: host }, { noteId }) => {
+          const app = host as WalkthroughApp;
+
+          return (
+            (app.workspace.getLeafById(noteId)!.view as MarkdownView).file
+              ?.path ?? "<no file>"
+          );
+        },
+        { noteId },
+      ),
+    ).toBe(notePath);
+    const welcomeId = await obRun(
+      vaultId,
+      async ({ app: host }) => {
+        const app = host as WalkthroughApp;
+
+        return app.workspace.activeLeaf!.id;
+      },
+      undefined,
+    );
+    await obRun(
+      vaultId,
+      async ({ app: host }, { noteId }) => {
+        const app = host as WalkthroughApp;
+
+        app.workspace.setActiveLeaf(app.workspace.getLeafById(noteId)!, {
+          focus: true,
+        });
+        app.commands.executeCommandById("zotlit:open-welcome-view");
+      },
+      { noteId },
+    );
+    await obRunUntil(
+      vaultId,
+      async ({ app: host }) => {
+        const app = host as WalkthroughApp;
+
+        return app.workspace.activeLeaf?.id;
+      },
+      undefined,
+      {
+        ready: (value) => value === welcomeId,
+        what: "the active leaf id to match the Welcome View leaf",
+      },
+    );
+    expect(
+      await obRun(
+        vaultId,
+        async ({ app: host }) => {
+          const app = host as WalkthroughApp;
+
+          return app.workspace.getLeavesOfType("zotlit-library").length;
+        },
+        undefined,
+      ),
+    ).toBe(1);
+  });
+
   it("reuses an open literature note when searching from Welcome", async () => {
     const notePath = "Search existing note.md";
     const leafId = await obRun(

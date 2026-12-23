@@ -93,7 +93,7 @@ describe.skipIf(!reachable)("Template settings", () => {
       { what: "the Workbench to open the Citation text template" },
     );
   });
-  it("keeps the active JavaScript templates button focused while turning it off", async () => {
+  it("keeps the active JavaScript templates button focused while turning it off, and asks before turning it on", async () => {
     const setPermission = (enabled: boolean) =>
       obRun(
         run.vaultId,
@@ -140,11 +140,33 @@ describe.skipIf(!reachable)("Template settings", () => {
         page.press(button, name);
         const retained = button.ownerDocument.activeElement === button;
         await page.until("JavaScript templates to turn off", () => !enabled());
-        return { retained, enabled: enabled() };
+        const turnOn = await page.until(
+          "the JavaScript templates button after the change",
+          () => {
+            const next = page.settingRow(name)?.querySelector("button");
+            return next && next !== button ? next : null;
+          },
+        );
+        page.press(turnOn, name);
+        const confirm = await page.until("the JavaScript confirmation", () =>
+          [
+            ...activeDocument.querySelectorAll<HTMLButtonElement>(
+              ".modal:not(.mod-settings) button.mod-cta",
+            ),
+          ].at(-1),
+        );
+        const offWhileAsked = !enabled();
+        page.press(confirm, "Confirm JavaScript templates");
+        await page.until("JavaScript templates to turn on", () => enabled());
+        return { retained, offWhileAsked, enabled: enabled() };
       },
       { name: run.m.settings_template_js_enable_name() },
       { timeoutMs: 30_000 },
     );
-    expect(result).toEqual({ retained: true, enabled: false });
+    expect(result).toEqual({
+      retained: true,
+      offWhileAsked: true,
+      enabled: true,
+    });
   });
 });

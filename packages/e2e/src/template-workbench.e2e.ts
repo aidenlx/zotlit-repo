@@ -292,10 +292,11 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
         if (!handle) throw new Error("No drag handle on the first row");
         const revision = view.registry.get(view.workbench.scheduler.state)
           .result?.sourceRevision;
-        const aligned = () => {
+        const draftKeys = () => {
           const source = view.controller.source;
           const start = source.indexOf("\nfrontmatter:\n");
-          const keys = source
+          if (start < 0) return null;
+          return source
             .slice(
               start + "\nfrontmatter:\n".length,
               source.indexOf("\n---", 4),
@@ -310,26 +311,44 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
                   ?.slice("key: ".length)
                   .trim() ?? null,
             );
-          const result = view.registry.get(
-            view.workbench.scheduler.state,
-          ).result;
-          return (
-            start >= 0 &&
-            (result?.properties ?? []).every(
-              ({ key, position }) =>
-                keys[position - 1] === null || keys[position - 1] === key,
-            )
-          );
         };
-        const read = () =>
-          JSON.stringify({
-            aligned: aligned(),
+        const read = () => {
+          const keys = draftKeys();
+          const properties =
+            view.registry.get(view.workbench.scheduler.state).result
+              ?.properties ?? [];
+          const rows = Array.from(
+            list.querySelectorAll<HTMLElement>('[data-part="row"]'),
+          );
+          const shown = rows.map((row, index) => {
+            const property = properties.find(
+              ({ key, position }) =>
+                position === index + 1 && key === keys?.[index],
+            );
+            if (typeof property?.value !== "string" || property.missing)
+              return null;
+            return (
+              row
+                .querySelector('[data-part="summary"]')
+                ?.getAttribute("aria-label") === property.value
+            );
+          });
+          return JSON.stringify({
+            aligned:
+              keys !== null &&
+              properties.every(
+                ({ key, position }) =>
+                  keys[position - 1] === null || keys[position - 1] === key,
+              ),
+            own: shown.filter((value) => value === true).length,
+            other: shown.filter((value) => value === false).length,
             rules: list.querySelectorAll('[data-part="row-toggle"] code')
               .length,
             status:
               el.querySelector('[data-part="actions"] [role="status"]') !==
               null,
           });
+        };
         const first = read();
         const states: string[] = [];
         const observer = new MutationObserver(() => {
@@ -367,8 +386,16 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
     );
 
     const [title, second, ...rest] = before;
+    const { own } = JSON.parse(seen.first) as { own: number };
+    expect(own).toBeGreaterThan(1);
     expect(seen).toEqual({
-      first: JSON.stringify({ aligned: true, rules: 0, status: false }),
+      first: JSON.stringify({
+        aligned: true,
+        own,
+        other: 0,
+        rules: 0,
+        status: false,
+      }),
       states: [],
     });
     expect(await rowsShown()).toEqual([second, title, ...rest]);
