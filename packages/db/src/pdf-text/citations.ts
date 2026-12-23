@@ -150,7 +150,7 @@ function keepHashes(
 }
 
 /** For more changed items than this, a new match of all PDFs costs less than a page search for each. */
-const SEARCHED_ITEMS = 100;
+const SEARCHED_ITEMS = 300;
 const WRITE_STEP_ITEMS = 1000;
 
 /** A text whose pages are all in the index. */
