@@ -584,6 +584,7 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
     }
     interface Step {
       frames: Frame[];
+      staged: Frame[];
       mutations: Frame[];
       delayedReads: number;
     }
@@ -696,6 +697,7 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
           );
           observer.observe(el, { childList: true, subtree: true });
           const frames: Step["frames"] = [sample()];
+          const staged: Step["staged"] = [];
           // oxlint-disable-next-line typescript/unbound-method -- Restored unchanged and called with the original worker receiver.
           const post = Worker.prototype.postMessage;
           const pending = new Map<ReturnType<typeof setTimeout>, () => void>();
@@ -729,6 +731,22 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
                 .getMostRecentLeaf(app.workspace.rootSplit)!
                 .openFile(app.vault.getFileByPath(to)!);
             else choice!.click();
+            if (delay > 0) {
+              let staging = true;
+              const sampling = (async () => {
+                while (staging) {
+                  await frame();
+                  staged.push(sample());
+                }
+              })();
+              await page.observeFor(
+                100,
+                "the staged loading delay of the Annotation View",
+              );
+              staging = false;
+              await sampling;
+              frames.push(...staged);
+            }
             const first = frames[0]!.cards.join();
             const moved = () => {
               const now = frames.at(-1);
@@ -767,14 +785,14 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
             }
             observer.disconnect();
           }
-          return { frames, mutations, delayedReads };
+          return { frames, staged, mutations, delayedReads };
         },
         { mode: mode, from: from, titleInput: title, to: to, delay: delay },
       );
 
     const oneStep = (
       what: string,
-      { frames, mutations, delayedReads }: Step,
+      { frames, staged, mutations, delayedReads }: Step,
       { named, slow }: { named: boolean; slow: boolean },
     ) => {
       expect(
@@ -806,6 +824,18 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
             : cards.join() === after.cards.join()
               ? "next"
               : `other: ${cards.join()}`;
+      expect(
+        staged.length > 0,
+        `${what}: frames in the staged loading delay`,
+      ).toBe(slow);
+      expect
+        .soft(
+          staged.filter(
+            ({ cards, loading }) => shown(cards) !== "last" || loading,
+          ),
+          `${what}: the last Item's cards through the staged loading delay`,
+        )
+        .toEqual([]);
       for (const [kind, samples] of [
         ["frames", frames],
         ["mutations", mutations],

@@ -699,6 +699,107 @@ describe.skipIf(!reachable)("Library View long lists", () => {
       "",
     ].join("\n");
 
+  it("keeps the List's height as the scroll bar is dragged while its rows wrap, and after Indent properties makes them taller", async () => {
+    const path = "Long indent.zotquery";
+    await using cleanup = new AsyncDisposableStack();
+    await createFiles(cleanup, { [path]: wrappingList(false) });
+    await obRun(
+      vaultId,
+      async ({ app }, { path }) => {
+        const leaf = app.workspace.getLeaf("tab");
+        await leaf.openFile(app.vault.getFileByPath(path)!);
+        app.workspace.setActiveLeaf(leaf, { focus: true });
+      },
+      { path },
+    );
+    const drawn = (indent: boolean) =>
+      obRunUntil(
+        vaultId,
+        ({ app }, { path, indent }) => {
+          const leaf = app.workspace
+            .getLeavesOfType("zotlit-query-file")
+            .find((l) => (l.view as MarkdownView).file?.path === path);
+          const row = leaf?.view.containerEl.querySelector(
+            '[data-query-layout="list"] li[data-query-row]',
+          );
+          const indented = row?.querySelector("[data-query-row-lines]") != null;
+          return row != null && indented === indent;
+        },
+        { path, indent },
+        {
+          what: `the List drawn with Indent properties ${indent ? "on" : "off"}`,
+        },
+      );
+    const drag = (width?: number) =>
+      obRun(
+        vaultId,
+        async ({ app, page }, { path, width }) => {
+          const leaf = app.workspace
+            .getLeavesOfType("zotlit-query-file")
+            .find((l) => (l.view as MarkdownView).file?.path === path)!;
+          const list = leaf.view.containerEl.querySelector<HTMLElement>(
+            '[data-query-layout="list"]',
+          )!;
+          const style = { width: list.style.width, flex: list.style.flex };
+          if (width !== undefined)
+            Object.assign(list.style, { width: `${width}px`, flex: "none" });
+          try {
+            list.scrollTop = 0;
+            await page.until(
+              "the List's height holds",
+              async () => {
+                const last = list.scrollHeight;
+                for (let still = 0; still < 5; still++) {
+                  await new Promise((resolve) =>
+                    requestAnimationFrame(resolve),
+                  );
+                  if (list.scrollHeight !== last) return false;
+                }
+                return true;
+              },
+              10000,
+            );
+            const start = list.scrollHeight;
+            const heights = new Set<number>();
+            const end = list.scrollHeight - list.clientHeight;
+            for (let at = 0; at <= end; at += 200) {
+              const was = list.scrollTop;
+              list.scrollTop = at;
+              if (list.scrollTop !== was)
+                await new Promise((resolve) =>
+                  list.addEventListener("scroll", resolve, { once: true }),
+                );
+              heights.add(list.scrollHeight);
+            }
+            return {
+              start,
+              heightMoved: Math.max(...heights) - Math.min(...heights),
+            };
+          } finally {
+            Object.assign(list.style, style);
+          }
+        },
+        { path, width },
+        { timeoutMs: 120_000 },
+      );
+    await drawn(false);
+    const inline = await drag();
+    const wrapped = await drag(180);
+    expect(wrapped.start).toBeGreaterThan(inline.start * 1.5);
+    expect(wrapped.heightMoved).toBe(0);
+    await obRun(
+      vaultId,
+      async ({ app }, { path, text }) => {
+        await app.vault.modify(app.vault.getFileByPath(path)!, text);
+      },
+      { path, text: wrappingList(true) },
+    );
+    await drawn(true);
+    const indented = await drag();
+    expect(indented.start).toBeGreaterThan(inline.start * 1.3);
+    expect(indented.heightMoved).toBe(0);
+  }, 180_000);
+
   it("keeps a long List's rows in place as a scroll ends, where rows above the screen drew taller than their text foretold", async () => {
     const path = "Scroll end.zotquery";
     await using cleanup = new AsyncDisposableStack();
