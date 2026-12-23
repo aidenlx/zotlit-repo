@@ -349,19 +349,23 @@ function Chart({
       : { from: hover, to: hover });
   const { onClick: _, ...attributes } = cell(chart);
   const said = chosen ?? cursorSpan(cursor);
+  const labelId = `${attributes.id}-label`;
   return (
     <div
       role="option"
       {...attributes}
       aria-selected={chosen !== null}
-      aria-label={m.search_completion_chart_label({
-        from: year(axis.from),
-        to: year(axis.to),
-        chosen: spanLabel(said),
-        papers: papersText(papersIn(years, said)),
-      })}
+      aria-labelledby={labelId}
       className="zt:rounded-sm zt:px-2 zt:pt-0.5 zt:pb-1 zt:data-reached:shadow-focus-inset"
     >
+      <span id={labelId} hidden>
+        {m.search_completion_chart_label({
+          from: year(axis.from),
+          to: year(axis.to),
+          chosen: spanLabel(said),
+          papers: papersText(papersIn(years, said)),
+        })}
+      </span>
       <div className="zt:flex zt:min-h-5 zt:items-baseline zt:gap-2 zt:text-xs zt:text-(--text-muted)">
         {read ? (
           <span className="zt:shrink-0">
@@ -567,6 +571,7 @@ export function CompletionPopup({
       : place.rest === null
         ? m.search_completion_heading_library({ key: place.key })
         : m.search_completion_heading_match({ key: place.key });
+  const headingId = `${id}-heading`;
   const line = (text: string, className?: string) => (
     <div role="status" className={cn(LINE, className)}>
       {text}
@@ -616,18 +621,18 @@ export function CompletionPopup({
       )}
       onMouseDown={(event) => event.preventDefault()}
     >
-      {body._tag !== "Nothing" && (
-        <div
-          aria-hidden
-          className="zt:truncate zt:px-2 zt:pt-1 zt:pb-1 zt:text-xs zt:font-medium zt:text-(--text-muted)"
-        >
-          {heading}
-        </div>
-      )}
+      <div
+        id={headingId}
+        aria-hidden
+        hidden={body._tag === "Nothing"}
+        className="zt:truncate zt:px-2 zt:pt-1 zt:pb-1 zt:text-xs zt:font-medium zt:text-(--text-muted)"
+      >
+        {heading}
+      </div>
       <div
         id={id}
         role={popupRole(body)}
-        aria-label={heading}
+        aria-labelledby={headingId}
         aria-busy={waiting || body._tag === "Reading" || undefined}
         aria-multiselectable={body._tag === "Colors" || undefined}
         tabIndex={-1}
