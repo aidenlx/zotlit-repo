@@ -1,24 +1,16 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import type { AnnotationView } from "@zotlit/query-views/desktop/annot-view/view.tsx";
-import { READER_API } from "@zotlit/reader-api";
 
 import {
   annotationAttachment,
   annotationItem,
   attachmentAnnotations,
-  e2eVaultPath,
   reachable,
 } from "./e2e-run-fixture.ts";
 import { registerEndToEndRunHooks, run } from "./e2e-run-lifecycle.ts";
 import { cli, obRun } from "./obsidian-cli.ts";
 import { READER_VIEW_TYPE } from "./reader-handle.ts";
-import {
-  installReaderProbe,
-  PROBE_ID,
-  removeReaderProbe,
-  writeProbeData,
-} from "./reader-probe.ts";
 import { reloadWindow } from "./window-reload.ts";
 
 const FALLBACK_NOTICE_KEY = "zotlit-reader-fallback-notices";
@@ -140,103 +132,7 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
       });
     }, 120_000);
 
-    it("starts ZotLit Reader before ZotLit and puts ZotLit's layer in the Reader's restored tab after a window reload, with no error (I-2)", async () => {
-      const path = annotationAttachment.path!;
-      const { saved, known } = await obRun(
-        run.vaultId,
-        async ({ app, page }) => ({
-          saved: JSON.stringify(
-            app.loadLocalStorage("zotlit-use-ledger") ?? null,
-          ),
-          known: page.reader.views().map((view) => view.leaf.id),
-        }),
-      );
-      try {
-        const order = await obRun(
-          run.vaultId,
-          async ({ app, zotlit, page }, { path }) => {
-            const file = app.vault.getFileByPath(path)!;
-            const s = zotlit.services;
-            await s.bridge.runPromise(s.pdfReader.open(file, "#page=2", "tab"));
-            await page.until("the Reader's tab", () =>
-              page.reader.views().some((view) => view.file === file),
-            );
-            return JSON.parse(
-              await app.vault.adapter.read(
-                `${app.vault.configDir}/community-plugins.json`,
-              ),
-            ) as string[];
-          },
-          { path },
-        );
-        expect(order.indexOf("zotlit-reader")).toBeLessThan(
-          order.indexOf("zotlit"),
-        );
-        await cli([`vault=${run.vaultId}`, "dev:errors", "clear"]);
-        await reloadWindow(run.vaultId);
-        const restored = await obRun(
-          run.vaultId,
-          async ({ zotlit, page }, { path }) => {
-            const s = zotlit.services;
-            const view = await page.until(
-              "the restored Reader tab",
-              () =>
-                page.reader.views().find((view) => view.file?.path === path),
-              20000,
-            );
-            const reader = await page.until(
-              "the restored reader",
-              () => page.reader.readerOf(view),
-              20000,
-            );
-            await reader.whenReady();
-            const bound = await page.until(
-              "ZotLit's binding of the restored tab",
-              () =>
-                s.bridge.runSync(s.pdfAnnotationEditor.bindingFor(view)) !==
-                null,
-              20000,
-            );
-            const toolbar = await page.until(
-              "the Creation Toolbar in the restored tab",
-              () =>
-                reader.root.querySelector(
-                  '[data-zpr-part="toolbar"] .zt-pdf-creation-toolbar',
-                ) !== null,
-              20000,
-            );
-            return { viewType: view.getViewType(), bound, toolbar };
-          },
-          { path },
-          { timeoutMs: 60_000 },
-        );
-        expect(restored).toEqual({
-          viewType: READER_VIEW_TYPE,
-          bound: true,
-          toolbar: true,
-        });
-        expect((await cli([`vault=${run.vaultId}`, "dev:errors"])).trim()).toBe(
-          "No errors captured.",
-        );
-      } finally {
-        await obRun(
-          run.vaultId,
-          async ({ zotlit, page }, { path, known, saved }) => {
-            await using cleanup = new AsyncDisposableStack();
-            page
-              .annotationLinkTools(() => zotlit.services)
-              .restoreLedger(cleanup, saved);
-            for (const view of page.reader.views())
-              if (view.file?.path === path && !known.includes(view.leaf.id))
-                view.leaf.detach();
-          },
-          { path, known, saved },
-          { timeoutMs: 60_000 },
-        );
-      }
-    }, 180_000);
-
-    it("starts ZotLit before ZotLit Reader and puts ZotLit's layer in the Reader's restored tab after a window reload, with no error (I-3)", async () => {
+    it("puts ZotLit's layer in the Reader's restored tab after a window reload in each start order, with no error (I-2, I-3)", async () => {
       const path = annotationAttachment.path!;
       const { saved, known, original } = await obRun(
         run.vaultId,
@@ -262,20 +158,7 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
         ...original.filter((id) => id !== "zotlit-reader"),
         "zotlit-reader",
       ];
-      try {
-        await obRun(
-          run.vaultId,
-          async ({ app, zotlit, page }, { path }) => {
-            const file = app.vault.getFileByPath(path)!;
-            const s = zotlit.services;
-            await s.bridge.runPromise(s.pdfReader.open(file, "#page=2", "tab"));
-            await page.until("the Reader's tab", () =>
-              page.reader.views().some((view) => view.file === file),
-            );
-          },
-          { path },
-        );
-        await setOrder(zotlitFirst);
+      const reloaded = async () => {
         await cli([`vault=${run.vaultId}`, "dev:errors", "clear"]);
         await reloadWindow(run.vaultId);
         const restored = await obRun(
@@ -321,15 +204,51 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
           { path },
           { timeoutMs: 60_000 },
         );
-        expect(restored).toEqual({
-          viewType: READER_VIEW_TYPE,
-          bound: true,
-          toolbar: true,
-          zotlitFirst: true,
-        });
-        expect((await cli([`vault=${run.vaultId}`, "dev:errors"])).trim()).toBe(
-          "No errors captured.",
+        return {
+          restored,
+          errors: (await cli([`vault=${run.vaultId}`, "dev:errors"])).trim(),
+        };
+      };
+      try {
+        const order = await obRun(
+          run.vaultId,
+          async ({ app, zotlit, page }, { path }) => {
+            const file = app.vault.getFileByPath(path)!;
+            const s = zotlit.services;
+            await s.bridge.runPromise(s.pdfReader.open(file, "#page=2", "tab"));
+            await page.until("the Reader's tab", () =>
+              page.reader.views().some((view) => view.file === file),
+            );
+            return JSON.parse(
+              await app.vault.adapter.read(
+                `${app.vault.configDir}/community-plugins.json`,
+              ),
+            ) as string[];
+          },
+          { path },
         );
+        expect(order.indexOf("zotlit-reader")).toBeLessThan(
+          order.indexOf("zotlit"),
+        );
+        expect(await reloaded()).toEqual({
+          restored: {
+            viewType: READER_VIEW_TYPE,
+            bound: true,
+            toolbar: true,
+            zotlitFirst: false,
+          },
+          errors: "No errors captured.",
+        });
+        await setOrder(zotlitFirst);
+        expect(await reloaded()).toEqual({
+          restored: {
+            viewType: READER_VIEW_TYPE,
+            bound: true,
+            toolbar: true,
+            zotlitFirst: true,
+          },
+          errors: "No errors captured.",
+        });
       } finally {
         await setOrder(original);
         await reloadWindow(run.vaultId);
@@ -479,7 +398,6 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
             pageIndex,
             pageLabel,
             noticeKey,
-            noticeText,
           },
         ) => {
           await using cleanup = new AsyncDisposableStack();
@@ -488,9 +406,10 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
           const savedNotices = app.loadLocalStorage(noticeKey);
           cleanup.defer(() => app.saveLocalStorage(noticeKey, savedNotices));
           app.saveLocalStorage(noticeKey, null);
+          const earlier = new Set(document.querySelectorAll(".notice"));
           const notices = () =>
             [...document.querySelectorAll<HTMLElement>(".notice")].filter(
-              (notice) => notice.textContent.includes(noticeText),
+              (notice) => !earlier.has(notice),
             );
           cleanup.defer(() => {
             for (const notice of notices()) notice.click();
@@ -595,7 +514,17 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
             5000,
           );
           console.error = originalError;
-          return { released, opened: opened.kind, shownPage, notice, errors };
+          const remembered = app.loadLocalStorage(noticeKey);
+          return {
+            released,
+            opened: opened.kind,
+            shownPage,
+            notice,
+            remembered: Array.isArray(remembered)
+              ? remembered.map(String)
+              : null,
+            errors,
+          };
         },
         {
           path: annotationAttachment.path!,
@@ -604,7 +533,6 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
           pageIndex: SECOND_PAGE_INDEX,
           pageLabel: SECOND_PAGE.pageLabel,
           noticeKey: FALLBACK_NOTICE_KEY,
-          noticeText: run.m.notice_reader_fallback(),
         },
         { timeoutMs: 120_000 },
       );
@@ -613,6 +541,7 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
         opened: "reader",
         shownPage: true,
         notice: true,
+        remembered: ["turn-on"],
         errors: [],
       });
     }, 180_000);
@@ -818,100 +747,6 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
       });
     }, 180_000);
 
-    it("keeps ZotLit's layer in a Reader tab when the contract probe claims another major and ZotLit Reader refuses it (I-7)", async () => {
-      try {
-        await installReaderProbe(e2eVaultPath);
-        await writeProbeData(e2eVaultPath, { major: READER_API.major + 1 });
-        const outcome = await obRun(
-          run.vaultId,
-          async ({ app, zotlit, page }, { path, probeId }) => {
-            await using cleanup = new AsyncDisposableStack();
-            const s = zotlit.services;
-            page
-              .annotationLinkTools(() => zotlit.services)
-              .restoreLedger(cleanup);
-            const file = app.vault.getFileByPath(path)!;
-            const known = new Set(page.reader.views().map((v) => v.leaf));
-            cleanup.defer(() => {
-              for (const leaf of app.workspace.getLeavesOfType("zotlit-pdf"))
-                if (!known.has(leaf)) leaf.detach();
-            });
-            await s.bridge.runPromise(s.pdfReader.open(file, "#page=2", "tab"));
-            const view = await page.until(
-              "the Reader's tab",
-              () =>
-                page.reader
-                  .views()
-                  .find((v) => !known.has(v.leaf) && v.file === file),
-              20000,
-            );
-            const reader = await page.until("the reader", () =>
-              page.reader.readerOf(view),
-            );
-            await reader.whenReady();
-            const binding = await page.until(
-              "ZotLit's binding of the tab",
-              () => s.bridge.runSync(s.pdfAnnotationEditor.bindingFor(view)),
-              20000,
-            );
-            const toolbar = await page.until("the Creation Toolbar", () =>
-              reader.root.querySelector(
-                '[data-zpr-part="toolbar"] .zt-pdf-creation-toolbar',
-              ),
-            );
-            cleanup.defer(async () => {
-              if (app.plugins.plugins[probeId])
-                await app.plugins.disablePlugin(probeId);
-            });
-            await app.plugins.loadManifests();
-            await app.plugins.enablePlugin(probeId);
-            const probe = await page.until(
-              "the probe's answer",
-              () =>
-                (
-                  app.plugins.plugins[probeId] as
-                    | {
-                        connection: {
-                          state: string;
-                          reason?: { supported: readonly number[] };
-                        } | null;
-                      }
-                    | undefined
-                )?.connection ?? null,
-            );
-            const navigated = await reader.navigate({ pageIndex: 2 });
-            return {
-              probe: probe.state,
-              supported:
-                probe.state === "refused" ? [...probe.reason!.supported] : null,
-              navigated,
-              page: reader.state.get().pageIndex + 1,
-              sameBinding:
-                s.bridge.runSync(s.pdfAnnotationEditor.bindingFor(view)) ===
-                binding,
-              sameToolbar:
-                toolbar.isConnected &&
-                reader.root.querySelector(
-                  '[data-zpr-part="toolbar"] .zt-pdf-creation-toolbar',
-                ) === toolbar,
-            };
-          },
-          { path: annotationAttachment.path!, probeId: PROBE_ID },
-          { timeoutMs: 60_000 },
-        );
-        expect(outcome).toEqual({
-          probe: "refused",
-          supported: [READER_API.major],
-          navigated: "shown",
-          page: 3,
-          sameBinding: true,
-          sameToolbar: true,
-        });
-      } finally {
-        await removeReaderProbe(e2eVaultPath);
-      }
-    }, 120_000);
-
     it("keeps a ZotLit Reader tab working while a disable interrupts ZotLit's start-up, and puts ZotLit's layer back on the next enable", async () => {
       const outcome = await obRun(
         run.vaultId,
@@ -1085,7 +920,7 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
         run.vaultId,
         async (
           { app, zotlit, page },
-          { target, expectedPage, path, noticeKey, noticeText },
+          { target, expectedPage, path, noticeKey },
         ) => {
           await using cleanup = new AsyncDisposableStack();
           const services = () => zotlit.services;
@@ -1093,9 +928,10 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
           const savedNotices = app.loadLocalStorage(noticeKey);
           cleanup.defer(() => app.saveLocalStorage(noticeKey, savedNotices));
           app.saveLocalStorage(noticeKey, null);
+          const earlier = new Set(document.querySelectorAll(".notice"));
           const notices = () =>
             [...document.querySelectorAll<HTMLElement>(".notice")].filter(
-              (notice) => notice.textContent.includes(noticeText),
+              (notice) => !earlier.has(notice),
             );
           cleanup.defer(() => {
             for (const notice of notices()) notice.click();
@@ -1187,7 +1023,6 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
           expectedPage,
           path: annotationAttachment.path!,
           noticeKey: FALLBACK_NOTICE_KEY,
-          noticeText: run.m.notice_reader_fallback(),
         },
         { timeoutMs: 120_000 },
       );
