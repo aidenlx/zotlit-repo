@@ -27,6 +27,7 @@ import {
   encodeCommand,
   queryFailed,
   answerCustomFields,
+  answerSearchValues,
   answerView,
 } from "./answer.ts";
 import { makeAttachmentFileResolver } from "./attachment-files.ts";
@@ -74,11 +75,13 @@ export function runQueryJob(
     | "search"
   >,
 ): Effect.Effect<QueryAnswer> {
-  return (
-    "view" in job
-      ? answerView(job, { attachmentFiles: env.attachmentFiles })
-      : answerCustomFields(job.command)
-  ).pipe(onItemQueryDatabase(env));
+  const answer = (): Effect.Effect<QueryAnswer, never, ItemQueryDatabase> => {
+    if ("view" in job)
+      return answerView(job, { attachmentFiles: env.attachmentFiles });
+    if ("searchValues" in job) return answerSearchValues(job);
+    return answerCustomFields(job.command);
+  };
+  return answer().pipe(onItemQueryDatabase(env));
 }
 
 export function answerParts(

@@ -1,0 +1,368 @@
+import type {
+  CollectionCount,
+  SearchValues,
+  ValueCount,
+} from "#core/search-input/values.ts";
+import { Effect } from "effect";
+
+import { readCollectionPaths } from "@zotlit/db/item-query";
+import type {
+  ItemQueryRequest,
+  ProjectionValue,
+  QueryDataset,
+  QueryRow,
+  SearchKind,
+} from "@zotlit/item-query";
+import {
+  ANNOTATIONS,
+  consumeQuery,
+  ITEMS,
+  readSearch,
+} from "@zotlit/item-query";
+import { searchFold } from "@zotlit/shared/search-fold";
+import type { SearchKey } from "@zotlit/shared/search-string";
+
+import type { CreatorName } from "./author-values.ts";
+import { AuthorIndex } from "./author-values.ts";
+
+import { canWrite } from "#core/search-input/caret.ts";
+import { narrow } from "#core/search-input/values.ts";
+
+/** The most values of an open set, tags or authors, that cross to the window in one answer. */
+const VALUES_LIMIT = 2_000;
+
+export interface SearchValuesRequest {
+  readonly key: SearchKey;
+  /** The rest of the search, or null for the whole library. */
+  readonly search: string | null;
+  readonly searchKinds?: readonly SearchKind[];
+  /** Narrows tags and authors before the limit. */
+  readonly typed: string;
+}
+
+export type SearchValuesReply =
+  | { readonly kind: "result"; readonly values: SearchValues }
+  | { readonly kind: "failed" };
+
+type Libraries = ItemQueryRequest["libraries"];
+
+const PAPER = "item.indexedKey";
+
+const isList = (
+  value: ProjectionValue | undefined,
+): value is readonly ProjectionValue[] => Array.isArray(value);
+
+const list = (value: ProjectionValue | undefined): readonly ProjectionValue[] =>
+  isList(value) ? value : [];
+
+const texts = (value: ProjectionValue | undefined): readonly string[] =>
+  typeof value === "string"
+    ? [value]
+    : list(value).flatMap((element) => texts(element));
+
+/** Streams the rows of one read into `take`. */
+const eachRow = (
+  dataset: QueryDataset,
+  request: Omit<ItemQueryRequest, "limit">,
+  take: (row: QueryRow) => void,
+) =>
+  consumeQuery(dataset, { ...request, limit: null }, () =>
+    Effect.succeed({
+      write: (rows: readonly QueryRow[]) =>
+        Effect.sync(() => {
+          for (const row of rows) take(row);
+        }),
+      end: Effect.void,
+    }),
+  );
+
+/** The papers of each value of a field that holds one value for each paper. */
+const eachGroup = (request: ItemQueryRequest, group: string) =>
+  consumeQuery(
+    ITEMS,
+    { ...request, fields: [], group, limit: 1 },
+    ({ groups = [] }) =>
+      Effect.sync(() => {
+        const counts = Array.from(groups, ({ value, count }) => ({
+          value,
+          count,
+        }));
+        return { write: () => Effect.void, end: Effect.succeed(counts) };
+      }),
+  );
+
+/** The papers of each value, where values that the search reads as one are one. */
+class Tally {
+  readonly #papers = new Map<string, Set<string>>();
+  readonly #forms = new Map<string, Map<string, number>>();
+
+  add(paper: string, values: readonly string[]): void {
+    for (const value of new Set(values)) {
+      const key = searchFold(value);
+      const papers = this.#papers.get(key) ?? new Set();
+      this.#papers.set(key, papers.add(paper));
+      const forms = this.#forms.get(key) ?? new Map<string, number>();
+      this.#forms.set(key, forms.set(value, (forms.get(value) ?? 0) + 1));
+    }
+  }
+
+  get values(): readonly ValueCount[] {
+    return Array.from(this.#papers, ([key, papers]) => {
+      const forms = [...(this.#forms.get(key) ?? [])];
+      const [[value] = [key]] = forms.toSorted((a, b) => b[1] - a[1]);
+      return { value, papers: papers.size };
+    });
+  }
+}
+
+interface Rest {
+  readonly text: string | null;
+  readonly words: boolean;
+  readonly tags: { readonly named: boolean; readonly excluded: boolean };
+  readonly colors: { readonly named: boolean; readonly excluded: boolean };
+}
+
+function readRest(text: string | null): Rest {
+  const read = text === null ? null : readSearch(text);
+  const known = read === null || "problem" in read ? null : read;
+  const conditions = known?.tokens.flat() ?? [];
+  const uses = (key: SearchKey) => {
+    const own = conditions.filter(({ name }) => name === key);
+    return {
+      named: own.some(({ excluded }) => !excluded),
+      excluded: own.some(({ excluded }) => excluded),
+    };
+  };
+  return {
+    text: known === null ? null : text,
+    words: (known?.terms.length ?? 0) > 0,
+    tags: uses("tag"),
+    colors: uses("color"),
+  };
+}
+
+interface Reads {
+  readonly rest: Rest;
+  readonly libraries: Libraries;
+  readonly typed: string;
+  readonly papers: Omit<ItemQueryRequest, "limit">;
+  /** The annotations that the rest finds, or null when the search looks at no annotation. */
+  readonly annotations: Omit<ItemQueryRequest, "limit"> | null;
+}
+
+/** The names of the papers that the rest leaves. */
+const paperKeys = Effect.fnUntraced(function* ({ papers }: Reads) {
+  const keys = new Set<string>();
+  yield* eachRow(ITEMS, { ...papers, fields: [] }, ({ indexedKey }) => {
+    keys.add(indexedKey);
+  });
+  return keys;
+});
+
+/**
+ * A search with words tests a tag or a color on the annotation that matched. A search with no word tests a color and the tags beside it on one annotation, and an excluded tag or color on all annotations of the paper.
+ */
+const readAnnotations = Effect.fnUntraced(function* (
+  reads: Reads,
+  fields: readonly string[],
+  take: (paper: string, row: QueryRow) => void,
+) {
+  const { rest, annotations } = reads;
+  if (annotations === null) return;
+  const within =
+    !rest.words && (rest.tags.excluded || rest.colors.excluded)
+      ? yield* paperKeys(reads)
+      : null;
+  yield* eachRow(
+    ANNOTATIONS,
+    { ...annotations, fields: [PAPER, ...fields] },
+    (row) => {
+      const [paper] = texts(row.values[PAPER]);
+      if (paper !== undefined && (within?.has(paper) ?? true)) take(paper, row);
+    },
+  );
+});
+
+const tagValues = Effect.fnUntraced(function* (reads: Reads) {
+  const { rest, papers, typed } = reads;
+  const tally = new Tally();
+  const own = "tags[].name";
+  if (!rest.colors.named) {
+    const fields = rest.words
+      ? [own]
+      : [own, "attachments[].tags", "annotations[].tags"];
+    yield* eachRow(ITEMS, { ...papers, fields }, ({ indexedKey, values }) =>
+      tally.add(
+        indexedKey,
+        fields.flatMap((field) => texts(values[field])),
+      ),
+    );
+  }
+  if (rest.words || rest.colors.named) {
+    const fields = ["tags", "attachment.tags", "item.tags[].name"];
+    yield* readAnnotations(reads, fields, (paper, { values }) =>
+      tally.add(
+        paper,
+        fields.flatMap((field) => texts(values[field])),
+      ),
+    );
+  }
+  const fitting = narrow(
+    tally.values.filter(({ value }) => canWrite(value)),
+    typed,
+  );
+  return {
+    key: "tag",
+    values: fitting.slice(0, VALUES_LIMIT),
+    cut: fitting.length > VALUES_LIMIT,
+  } satisfies SearchValues;
+});
+
+const creatorNames = (value: ProjectionValue | undefined): CreatorName[] =>
+  list(value).flatMap((creator) => {
+    if (typeof creator !== "object" || creator === null) return [];
+    const { family, literal, fullName } = creator as Readonly<
+      Record<string, ProjectionValue>
+    >;
+    return typeof fullName === "string" && typeof family === "string"
+      ? [
+          {
+            family,
+            fullName,
+            literal: typeof literal === "string" ? literal : null,
+          },
+        ]
+      : [];
+  });
+
+const authorValues = Effect.fnUntraced(function* ({ papers, typed }: Reads) {
+  const index = new AuthorIndex();
+  let at = 0;
+  yield* eachRow(ITEMS, { ...papers, fields: ["creators"] }, ({ values }) =>
+    index.add(at++, creatorNames(values.creators)),
+  );
+  const found = yield* Effect.sync(() => index.values(typed, VALUES_LIMIT));
+  return { key: "author", ...found } satisfies SearchValues;
+});
+
+const yearValues = Effect.fnUntraced(function* ({ papers }: Reads) {
+  const groups = yield* eachGroup(papers, "date.year");
+  return {
+    key: "year",
+    years: groups
+      .flatMap(({ value, count }) =>
+        typeof value === "number" ? [{ year: value, papers: count }] : [],
+      )
+      .toSorted((a, b) => a.year - b.year),
+  } satisfies SearchValues;
+});
+
+const typeValues = Effect.fnUntraced(function* ({ papers }: Reads) {
+  const groups = yield* eachGroup(papers, "itemType");
+  return {
+    key: "type",
+    values: groups
+      .flatMap(({ value, count }) =>
+        typeof value === "string" ? [{ value, papers: count }] : [],
+      )
+      .toSorted((a, b) => b.papers - a.papers),
+  } satisfies SearchValues;
+});
+
+const colorValues = Effect.fnUntraced(function* (reads: Reads) {
+  const tally = new Tally();
+  yield* readAnnotations(reads, ["colorName"], (paper, { values }) =>
+    tally.add(paper, texts(values.colorName)),
+  );
+  return { key: "color", values: tally.values } satisfies SearchValues;
+});
+
+const SEPARATOR = "/";
+
+/** The ends of a path, the shortest first: a search finds a collection by each of them. */
+const pathEnds = (path: string): readonly string[] => {
+  const parts = searchFold(path).split(SEPARATOR);
+  return parts.map((_, at) => parts.slice(-at - 1).join(SEPARATOR));
+};
+
+/** A collection counts the papers of its subcollections too. */
+const collectionValues = Effect.fnUntraced(function* ({
+  papers,
+  libraries,
+}: Reads) {
+  const paths = new Map<string, readonly string[]>();
+  for (const library of libraries)
+    for (const path of (yield* readCollectionPaths(library)).values())
+      paths.set(path.join(SEPARATOR), path);
+  const members = new Map<string, Set<number>>();
+  for (const path of paths.keys()) members.set(path, new Set());
+  let at = 0;
+  yield* eachRow(ITEMS, { ...papers, fields: ["collections"] }, (row) => {
+    const paper = at++;
+    for (const path of texts(row.values.collections)) {
+      const parts = paths.get(path) ?? [];
+      for (const depth of parts.keys())
+        members.get(parts.slice(0, depth + 1).join(SEPARATOR))?.add(paper);
+    }
+  });
+  const byEnd = new Map<string, string[]>();
+  for (const path of paths.keys())
+    for (const end of new Set(pathEnds(path)))
+      byEnd.set(end, [...(byEnd.get(end) ?? []), path]);
+  const collections = Array.from(paths, ([joined, path]): CollectionCount => {
+    const parts = joined.split(SEPARATOR);
+    const ends = pathEnds(joined);
+    const only = ends.findIndex((end) => byEnd.get(end)?.length === 1);
+    const length = only === -1 ? parts.length : only + 1;
+    const found = byEnd.get(ends[length - 1] ?? "") ?? [joined];
+    return {
+      path,
+      value: parts.slice(-length).join(SEPARATOR),
+      papers: new Set(found.flatMap((each) => [...(members.get(each) ?? [])]))
+        .size,
+    };
+  });
+  return {
+    key: "collection",
+    collections: collections.filter(({ value }) => canWrite(value)),
+  } satisfies SearchValues;
+});
+
+const READERS = {
+  tag: tagValues,
+  author: authorValues,
+  year: yearValues,
+  type: typeValues,
+  collection: collectionValues,
+  color: colorValues,
+} as const;
+
+/** The values of a key in the papers that the rest of a search leaves, each with the papers that the search gives when the value joins it. */
+export const readSearchValues = Effect.fnUntraced(function* (
+  { key, search, searchKinds, typed }: SearchValuesRequest,
+  libraries: Libraries,
+) {
+  const rest = readRest(search);
+  const annotations =
+    !rest.words || (searchKinds?.includes("annotation") ?? true);
+  const request = {
+    libraries,
+    ...(rest.text !== null && { search: rest.text }),
+  };
+  const read: (typeof READERS)[typeof key] = READERS[key];
+  return yield* read({
+    rest,
+    libraries,
+    typed,
+    papers: {
+      ...request,
+      ...(rest.words && searchKinds && { searchKinds }),
+    },
+    annotations: annotations
+      ? {
+          ...request,
+          ...(rest.words && { searchKinds: ["annotation"] as const }),
+        }
+      : null,
+  });
+});
