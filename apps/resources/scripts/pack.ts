@@ -3,11 +3,13 @@ import { join, resolve } from "node:path";
 import { promisify } from "node:util";
 import { constants, gzip } from "node:zlib";
 
-import type { PackEntryPin, PackPins } from "@zotlit/resource-pack/pins.ts";
+import type { PackPins } from "@zotlit/resource-pack/pins.ts";
 import type { PackSource } from "@zotlit/resource-pack/writer.ts";
 import { writePack } from "@zotlit/resource-pack/writer.ts";
 import type { TreeBuild } from "@zotlit/search-tokenizer/libraries.ts";
 
+import { PDF_OUTLINE_NOTICE, pdfOutlineEntries } from "./pdf-outline.ts";
+import { pinOf } from "./pins.ts";
 import { searchTokenizerEntries } from "./search-tokenizer.ts";
 
 const packageRoot = resolve(import.meta.dirname, "..");
@@ -15,12 +17,6 @@ const packageRoot = resolve(import.meta.dirname, "..");
 interface PinnedSource {
   readonly source: PackSource;
   readonly notice: string;
-}
-
-function pinOf(pins: PackPins, name: string): PackEntryPin {
-  const pin = pins[name];
-  if (!pin) throw new Error(`package.json has no pin for "${name}"`);
-  return pin;
 }
 
 const PANDOC_BINARY = "src/pandoc.wasm";
@@ -64,6 +60,7 @@ const gzipSmallest = promisify(gzip);
 export interface ResourcePackOptions {
   readonly pins: PackPins;
   readonly pandocWasm: string;
+  readonly pdfOutline: string;
   readonly searchTokenizer: string;
   readonly tree: TreeBuild;
 }
@@ -76,13 +73,19 @@ export async function buildResourcePack(
     tree: options.tree,
     packageDir: options.searchTokenizer,
   });
+  const outline = await pdfOutlineEntries(options.pins, options.pdfOutline);
   return writePack({
     notice: [
+      PDF_OUTLINE_NOTICE,
       "The Resource Pack redistributes these binaries under their own licences.",
       ...sources.map(({ notice }) => notice),
       ...(tokenizer.sources.length > 0 ? [tokenizer.notice] : []),
     ].join("\n\n"),
-    entries: [...sources.map(({ source }) => source), ...tokenizer.sources],
+    entries: [
+      ...sources.map(({ source }) => source),
+      ...tokenizer.sources,
+      ...outline,
+    ],
     gzip: (bytes) =>
       gzipSmallest(bytes, { level: constants.Z_BEST_COMPRESSION }),
   });

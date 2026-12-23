@@ -798,6 +798,9 @@ importers:
       '@zotlit/electron-renderer':
         specifier: workspace:*
         version: link:../../packages/electron-renderer
+      '@zotlit/pdf-outline':
+        specifier: workspace:*
+        version: link:../../packages/pdf-outline
       '@zotlit/resource-pack':
         specifier: workspace:*
         version: link:../../packages/resource-pack
