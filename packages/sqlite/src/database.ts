@@ -19,12 +19,10 @@ export interface SqliteDriver {
 export class QueryError extends Error {
   override readonly name = "QueryError";
   readonly text: string;
-  readonly values: readonly SqlValue[];
 
   constructor(statement: Sql, cause: unknown) {
     super(`Failed query: ${statement.text}`, { cause });
     this.text = statement.text;
-    this.values = statement.values;
   }
 }
 

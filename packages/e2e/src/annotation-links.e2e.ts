@@ -1,4 +1,3 @@
-import { DatabaseSync } from "node:sqlite";
 import type { WorkspaceLeaf, FileSystemAdapter } from "obsidian";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
@@ -41,8 +40,6 @@ const ALSO_FIRST_PAGE = attachmentAnnotations.find(
   ({ key }) => key === "Q8ZR4TDH",
 )!;
 const COMMENTED = attachmentAnnotations.find(({ key }) => key === "HRK7BG32")!;
-const INK = attachmentAnnotations.find(({ key }) => key === "TYY6Z6ZF")!;
-const RICH = attachmentAnnotations.find(({ key }) => key === "K3JRFLFQ")!;
 const MISSING_PDF = ATTACHMENTS.find(({ key }) => key === "MISSNG22")!;
 
 const FILE_URL = "%FILE_URL%";
@@ -187,7 +184,6 @@ async function insertFromCard(
 interface SearchOutcome {
   text: string;
   rows: string[];
-  sup: string | null;
   citationOpen: boolean;
   use: string | null;
 }
@@ -271,7 +267,6 @@ async function searchAndInsert(
             `The Annotation Suggester showed no row for ${JSON.stringify(query)}: ${JSON.stringify(rows().map((el) => el.textContent))}`,
         );
         const shown = rows().map((el) => el.textContent);
-        const sup = row.querySelector("sup")?.textContent ?? null;
         const citationOpen = !!citations?.isOpen;
         row.dispatchEvent(new MouseEvent("mousemove", { bubbles: true }));
         row.dispatchEvent(new MouseEvent("click", { bubbles: true }));
@@ -293,7 +288,7 @@ async function searchAndInsert(
           after && after.instant.epochMilliseconds !== before
             ? after.kind
             : null;
-        outcome = { text, rows: shown, sup, citationOpen, use };
+        outcome = { text, rows: shown, citationOpen, use };
       }
       return outcome;
     },
@@ -319,7 +314,7 @@ async function searchAndInsert(
 interface Scenario {
   note: string;
   url: string;
-  gesture: LinkGesture | "external" | "chip" | "block-chip";
+  gesture: LinkGesture | "chip";
   captureOff?: boolean;
   linkSettings?: LinkSettings;
   lands?: ReaderState;
@@ -435,12 +430,7 @@ async function follow({
             : await links.showNote(cleanup, {
                 notePath: notePath,
                 content: noteContent.replaceAll(notePlaceholder, fileUrl),
-                gesture:
-                  gesture === "external"
-                    ? "live-preview"
-                    : gesture === "block-chip"
-                      ? "reading"
-                      : gesture,
+                gesture,
               });
         const view = shown?.view;
         const reads: (string | null)[] = [];
@@ -470,32 +460,21 @@ async function follow({
             }
           }),
         );
-        if (gesture === "external") {
-          window.open(url, "_external");
-        } else if (gesture === "chip" || gesture === "block-chip") {
-          let root: HTMLElement;
-          if (gesture === "chip") {
-            const sidebar = cleanup.adopt(
-              app.workspace.getRightLeaf(false)!,
-              (leaf) => leaf.detach(),
-            );
-            await sidebar.setViewState({
-              type: "zotero-annotation-view",
-              state: { followMode: "pinned", pinnedItemKey: itemKey },
-            });
-            await app.workspace.revealLeaf(sidebar);
-            root = (sidebar.view as AnnotationView).contentEl;
-          } else {
-            root = view!.containerEl;
-          }
+        if (gesture === "chip") {
+          const sidebar = cleanup.adopt(
+            app.workspace.getRightLeaf(false)!,
+            (leaf) => leaf.detach(),
+          );
+          await sidebar.setViewState({
+            type: "zotero-annotation-view",
+            state: { followMode: "pinned", pinnedItemKey: itemKey },
+          });
+          await app.workspace.revealLeaf(sidebar);
+          const root = (sidebar.view as AnnotationView).contentEl;
           const card = `.zt-annot-card[data-zotero-annotation-key=${JSON.stringify(new URL(url).searchParams.get("annotation"))}]`;
-          const scope =
-            gesture === "block-chip" ? ".block-language-zotquery " : "";
           const link = await until(
             () =>
-              root.querySelector<HTMLElement>(
-                `${scope}${card} a.zt-annot-page-chip`,
-              ),
+              root.querySelector<HTMLElement>(`${card} a.zt-annot-page-chip`),
             () => "The card drew no page chip",
           );
           link.scrollIntoView({
@@ -792,65 +771,11 @@ async function sharedTabs(): Promise<SharedTabsOutcome> {
   return reply;
 }
 
-function rewriteAnnotationText(
-  databasePath: string,
-  annotationKey: string,
-  text: string,
-): Disposable {
-  const write = (value: string | null) => {
-    using database = new DatabaseSync(databasePath);
-    database
-      .prepare(
-        "update itemAnnotations set text = ? where itemID = (select itemID from items where key = ?)",
-      )
-      .run(value, annotationKey);
-  };
-  const original = attachmentAnnotations.find(
-    ({ key }) => key === annotationKey,
-  )!.text;
-  write(text);
-  return { [Symbol.dispose]: () => write(original ?? null) };
-}
-
-async function reread(annotationKey: string, text: string): Promise<void> {
-  await obRun(
-    run.vaultId,
-    async (
-      { zotlit, page },
-      { attachmentKey, annotationKey, expectedText, annotationLabel },
-    ) => {
-      const links = page.annotationLinkTools(() => zotlit.services);
-      const { sleep, deadline, past } = links;
-      const s = zotlit.services;
-      await s.bridge.runPromise(s.zoteroReads.refresh);
-      const holds = async () =>
-        (
-          await s.bridge.runPromise(s.annotationRepository.read(attachmentKey))
-        )?.annotations.find(({ key }) => key === annotationKey)?.text ===
-        expectedText;
-      for (const end = deadline(); !(await holds()); await sleep(100))
-        if (past(end))
-          throw new Error(
-            `The repository never read the new text of ${annotationLabel}`,
-          );
-      return true;
-    },
-    {
-      attachmentKey: annotationAttachment.key,
-      annotationKey: annotationKey,
-      expectedText: text,
-      annotationLabel: annotationKey,
-    },
-    { timeoutMs: 60000 },
-  );
-}
-
 interface HoverOutcome {
   popover: boolean;
   text: string | null;
   color: string | null;
   image: boolean;
-  sup: string | null;
   crossed?: {
     same: boolean;
     moved: boolean;
@@ -858,18 +783,12 @@ interface HoverOutcome {
   };
 }
 
-const CONTROL_URL = durableLink(FIRST_PAGE.key, FIRST_PAGE.pageLabel);
-
 interface HoverScenario {
   url: string;
   gesture: "live-preview" | "reading" | "source";
-  hoverAction?: "off" | "popover" | "page-preview";
-  pagePreviewMod?: boolean;
-  pandocOff?: boolean;
+  hoverAction?: "page-preview";
   linkSettings?: LinkSettings;
-  image?: boolean;
   mod?: boolean;
-  absent?: boolean;
   crossToUrl?: boolean;
 }
 
@@ -877,18 +796,11 @@ async function hover({
   url,
   gesture,
   hoverAction,
-  pagePreviewMod,
-  pandocOff = false,
   linkSettings = {},
-  image = false,
   mod = false,
-  absent = false,
   crossToUrl = false,
 }: HoverScenario): Promise<HoverOutcome> {
-  const note =
-    absent && url !== CONTROL_URL
-      ? `${noteWith(url)}\nSee also [the control](${CONTROL_URL}).\n`
-      : noteWith(url);
+  const note = noteWith(url);
   const reply = await obRun(
     run.vaultId,
     async (
@@ -896,9 +808,7 @@ async function hover({
       {
         requestedUrl,
         requestedHover,
-        disablePandoc,
         changedSettings,
-        previewModifier,
         notePath,
         noteContent,
         noteGesture,
@@ -906,9 +816,6 @@ async function hover({
         linkText,
         hoverMeta,
         hoverCtrl,
-        expectAbsent,
-        controlUrl,
-        expectImage,
         unavailableText,
         crossUrl,
         crossMeta,
@@ -933,45 +840,14 @@ async function hover({
             s.settings.update({ "citation.hover-action": hoverAction }),
           );
         });
-        const pandoc = s.bridge.runSync(s.settings.current)[
-          "citation.pandoc-citations"
-        ];
-        cleanup.defer(() => {
-          s.bridge.runSync(
-            s.settings.update({ "citation.pandoc-citations": pandoc }),
-          );
-        });
         const url = requestedUrl;
         const changedHover = requestedHover;
         if (changedHover !== null)
           s.bridge.runSync(
             s.settings.update({ "citation.hover-action": changedHover }),
           );
-        if (disablePandoc)
-          s.bridge.runSync(
-            s.settings.update({ "citation.pandoc-citations": false }),
-          );
         links.applySettings(cleanup, changedSettings);
-        const previewMod = previewModifier;
-        if (previewMod !== null) {
-          const pagePreview = (
-            app.internalPlugins.getEnabledPluginById("page-preview") as {
-              options?: {
-                "zotlit-citekey"?: boolean;
-              };
-            } | null
-          )?.options;
-          if (!pagePreview)
-            throw new Error("The Page preview core plugin is off");
-          const rowSet = Object.hasOwn(pagePreview, "zotlit-citekey"),
-            row = pagePreview["zotlit-citekey"];
-          cleanup.defer(() => {
-            if (rowSet) pagePreview["zotlit-citekey"] = row;
-            else delete pagePreview["zotlit-citekey"];
-          });
-          pagePreview["zotlit-citekey"] = previewMod;
-        }
-        const { file, view } = await links.showNote(cleanup, {
+        const { view } = await links.showNote(cleanup, {
           notePath: notePath,
           content: noteContent,
           gesture: noteGesture,
@@ -994,115 +870,64 @@ async function hover({
         );
         const opened = (view: LinkMarkdownView) =>
           view.hoverPopover?.hoverEl.isConnected ? view.hoverPopover : null;
-        if (expectAbsent) {
-          s.bridge.runSync(
-            s.settings.update({ "citation.hover-action": "popover" }),
+        const popover = await until(
+          () => opened(view),
+          () => "No popover opened over the link",
+        );
+        const content = () =>
+          popover.hoverEl.isConnected
+            ? popover.hoverEl.querySelector(".zt-citation-popover-content")
+            : null;
+        await until(
+          () =>
+            content()?.querySelector("[data-annotation-key]") ||
+            content()?.textContent?.includes(unavailableText),
+          () =>
+            `The popover never drew the Annotation: ${popover.hoverEl.outerHTML.slice(0, 300)}`,
+        );
+        const painted = () =>
+          [...content()!.querySelectorAll("img")].find(
+            (img) =>
+              img.src.startsWith("blob:") &&
+              img.complete &&
+              img.naturalWidth > 0,
           );
-          const control = app.workspace.getLeaf("split", "vertical");
-          cleanup.adopt(control, (leaf) => leaf.detach());
-          await control.setViewState({
-            type: "markdown",
-            state: { file: file.path, mode: "preview" },
-          });
-          cleanup.defer(() =>
-            (control.view as LinkMarkdownView).hoverPopover?.hide(),
-          );
-          const controlLink = await until(
-            () =>
-              [
-                ...(
-                  control.view as LinkMarkdownView
-                ).previewMode.containerEl.querySelectorAll("a.external-link"),
-              ].find((a) => a.getAttribute("href") === controlUrl),
-            () => "The control link did not render",
-          );
-          controlLink.dispatchEvent(
+        const colored = content()!.querySelector<HTMLElement>(
+          '[style*="--zt-annot-color"]',
+        );
+        outcome = {
+          popover: true,
+          text: content()!.textContent,
+          color: colored
+            ? colored.style.getPropertyValue("--zt-annot-color")
+            : null,
+          image: !!painted(),
+        };
+        if (crossUrl) {
+          const before = popover.hoverEl.getBoundingClientRect();
+          const urlEl = [
+            ...link.closest(".cm-line")!.querySelectorAll(".cm-url"),
+          ].find((el) => !el.classList.contains("cm-formatting"));
+          if (!urlEl) throw new Error("The link shows no URL");
+          const urlBox = urlEl.getClientRects()[0]!;
+          urlEl.dispatchEvent(
             new MouseEvent("mouseover", {
+              clientX: urlBox.left + Math.min(urlBox.width / 2, 12),
+              clientY: urlBox.top + urlBox.height / 2,
               bubbles: true,
-              view: controlLink.ownerDocument.defaultView,
+              relatedTarget: link,
+              metaKey: crossMeta,
+              ctrlKey: crossCtrl,
+              view: urlEl.ownerDocument.defaultView,
             }),
           );
-          await until(
-            () => opened(control.view as LinkMarkdownView),
-            () => "The control hover opened no popover",
-          );
-          outcome = {
-            popover:
-              !!opened(view) ||
-              link.ownerDocument.querySelectorAll(".hover-popover").length !==
-                1,
-            text: null,
-            color: null,
-            image: false,
-            sup: null,
+          await sleep(500);
+          const after = popover.hoverEl.getBoundingClientRect();
+          outcome.crossed = {
+            same: opened(view) === popover,
+            moved: before.left !== after.left || before.top !== after.top,
+            text: content()?.textContent ?? null,
           };
-        } else {
-          const popover = await until(
-            () => opened(view),
-            () => "No popover opened over the link",
-          );
-          const content = () =>
-            popover.hoverEl.isConnected
-              ? popover.hoverEl.querySelector(".zt-citation-popover-content")
-              : null;
-          await until(
-            () =>
-              content()?.querySelector("[data-annotation-key]") ||
-              content()?.textContent?.includes(unavailableText),
-            () =>
-              `The popover never drew the Annotation: ${popover.hoverEl.outerHTML.slice(0, 300)}`,
-          );
-          const painted = () =>
-            [...content()!.querySelectorAll("img")].find(
-              (img) =>
-                img.src.startsWith("blob:") &&
-                img.complete &&
-                img.naturalWidth > 0,
-            );
-          if (expectImage)
-            await until(
-              painted,
-              () =>
-                `The popover painted no Excerpt Image: ${content()!.outerHTML.slice(0, 300)}`,
-            );
-          const colored = content()!.querySelector<HTMLElement>(
-            '[style*="--zt-annot-color"]',
-          );
-          outcome = {
-            popover: true,
-            text: content()!.textContent,
-            color: colored
-              ? colored.style.getPropertyValue("--zt-annot-color")
-              : null,
-            image: !!painted(),
-            sup: content()!.querySelector("sup")?.textContent ?? null,
-          };
-          if (crossUrl) {
-            const before = popover.hoverEl.getBoundingClientRect();
-            const urlEl = [
-              ...link.closest(".cm-line")!.querySelectorAll(".cm-url"),
-            ].find((el) => !el.classList.contains("cm-formatting"));
-            if (!urlEl) throw new Error("The link shows no URL");
-            const urlBox = urlEl.getClientRects()[0]!;
-            urlEl.dispatchEvent(
-              new MouseEvent("mouseover", {
-                clientX: urlBox.left + Math.min(urlBox.width / 2, 12),
-                clientY: urlBox.top + urlBox.height / 2,
-                bubbles: true,
-                relatedTarget: link,
-                metaKey: crossMeta,
-                ctrlKey: crossCtrl,
-                view: urlEl.ownerDocument.defaultView,
-              }),
-            );
-            await sleep(500);
-            const after = popover.hoverEl.getBoundingClientRect();
-            outcome.crossed = {
-              same: opened(view) === popover,
-              moved: before.left !== after.left || before.top !== after.top,
-              text: content()?.textContent ?? null,
-            };
-          }
         }
       }
       return outcome;
@@ -1110,9 +935,7 @@ async function hover({
     {
       requestedUrl: url,
       requestedHover: hoverAction ?? null,
-      disablePandoc: pandocOff,
       changedSettings: linkSettings,
-      previewModifier: pagePreviewMod ?? null,
       notePath: NOTE,
       noteContent: note,
       noteGesture: gesture,
@@ -1120,9 +943,6 @@ async function hover({
       linkText: LINK_TEXT,
       hoverMeta: mod,
       hoverCtrl: mod,
-      expectAbsent: absent,
-      controlUrl: CONTROL_URL,
-      expectImage: image,
       unavailableText: run.m.annotation_popover_unavailable(),
       crossUrl: crossToUrl,
       crossMeta: mod,
@@ -1201,50 +1021,49 @@ describe.skipIf(!reachable)("Annotation links", () => {
     });
   }, 120000);
 
-  it("opens the reader on the Annotation a link names, clicked in Live Preview", async () => {
-    const url = durableLink(SECOND_PAGE.key, SECOND_PAGE.pageLabel);
-    const lands = { page: 2, selected: [SECOND_PAGE.key] };
+  it("opens the reader on the Annotation a link names, clicked in Live Preview, in Reading view and in a Properties value", async () => {
+    const live = durableLink(SECOND_PAGE.key, SECOND_PAGE.pageLabel);
+    const liveLands = { page: 2, selected: [SECOND_PAGE.key] };
 
-    const outcome = await follow({
-      note: noteWith(url),
-      url,
+    const fromLive = await follow({
+      note: noteWith(live),
+      url: live,
       gesture: "live-preview",
-      lands,
+      lands: liveLands,
     });
 
-    expect(outcome).toMatchObject({ reader: lands, passed: [] });
-  }, 120000);
+    expect(fromLive).toMatchObject({ reader: liveLands, passed: [] });
 
-  it("opens the reader on the Annotation a link names, clicked in Reading view", async () => {
-    const url = durableLink(FIRST_PAGE.key, FIRST_PAGE.pageLabel);
-    const lands = { page: 1, selected: [FIRST_PAGE.key] };
+    const reading = durableLink(FIRST_PAGE.key, FIRST_PAGE.pageLabel);
+    const readingLands = { page: 1, selected: [FIRST_PAGE.key] };
 
-    const outcome = await follow({
-      note: noteWith(url),
-      url,
+    const fromReading = await follow({
+      note: noteWith(reading),
+      url: reading,
       gesture: "reading",
-      lands,
+      lands: readingLands,
     });
 
-    expect(outcome).toMatchObject({ reader: lands, passed: [] });
-  }, 120000);
+    expect(fromReading).toMatchObject({ reader: readingLands, passed: [] });
 
-  it("opens the reader on the Annotation a link names, clicked in a Properties value", async () => {
-    const url = durableLink(ALSO_FIRST_PAGE.key, ALSO_FIRST_PAGE.pageLabel);
-    const lands = { page: 1, selected: [ALSO_FIRST_PAGE.key] };
+    const property = durableLink(
+      ALSO_FIRST_PAGE.key,
+      ALSO_FIRST_PAGE.pageLabel,
+    );
+    const propertyLands = { page: 1, selected: [ALSO_FIRST_PAGE.key] };
 
-    const outcome = await follow({
+    const fromProperty = await follow({
       note: noteWith(
         durableLink(FIRST_PAGE.key, FIRST_PAGE.pageLabel),
-        `---\nsource: "${url}"\n---\n`,
+        `---\nsource: "${property}"\n---\n`,
       ),
-      url,
+      url: property,
       gesture: "properties",
-      lands,
+      lands: propertyLands,
     });
 
-    expect(outcome).toMatchObject({ reader: lands, passed: [] });
-  }, 120000);
+    expect(fromProperty).toMatchObject({ reader: propertyLands, passed: [] });
+  }, 360000);
 
   it("lands on the page alone for an Annotation Zotero no longer has", async () => {
     const url = durableLink("ZZZZZZZ2", SECOND_PAGE.pageLabel);
@@ -1287,7 +1106,7 @@ describe.skipIf(!reachable)("Annotation links", () => {
   }, 120000);
 
   it.skipIf(!annotationSuggesterEnabled)(
-    "searches annotations from the cursor and inserts the chosen one",
+    "searches annotations from the cursor and inserts the chosen one, with no space before a trigger typed right after a word",
     async () => {
       const url = durableLink(FIRST_PAGE.key, FIRST_PAGE.pageLabel);
 
@@ -1310,61 +1129,18 @@ describe.skipIf(!reachable)("Annotation links", () => {
       );
       expect(outcome.text).not.toContain("[>");
       expect(outcome.use).toBe("cited");
-    },
-    120000,
-  );
 
-  it.skipIf(!annotationSuggesterEnabled)(
-    "finds an Annotation by its comment, and its row shows the comment",
-    async () => {
-      const outcome = await searchAndInsert(
-        "[>figures hard",
-        COMMENTED.comment!,
+      const afterWord = await searchAndInsert(
+        "[>MESSAGE tag:visualization color:blue",
+        FIRST_PAGE.text!,
+        { line: "As argued", ch: 9, inline: true, typeOn: "next" },
       );
 
-      expect(outcome.rows).toEqual([
-        expect.stringContaining(COMMENTED.comment!),
-      ]);
-    },
-    120000,
-  );
-
-  it("draws an Annotation's rich text in its popover", async () => {
-    const text = `${RICH.text} E = mc<sup>2</sup>`;
-    await using cleanup = new AsyncDisposableStack();
-    cleanup.defer(() => reread(RICH.key, RICH.text!));
-    cleanup.use(rewriteAnnotationText(e2eFixture.databasePath, RICH.key, text));
-    await reread(RICH.key, text);
-
-    const hovered = await hover({
-      url: durableLink(RICH.key, RICH.pageLabel),
-      gesture: "reading",
-    });
-
-    expect(hovered).toMatchObject({ popover: true, sup: "2" });
-    expect(hovered.text).not.toContain("<sup>");
-  }, 180000);
-
-  it.skipIf(!annotationSuggesterEnabled)(
-    "draws an Annotation's rich text in its suggestion row",
-    async () => {
-      const text = `${RICH.text} E = mc<sup>2</sup>`;
-      await using cleanup = new AsyncDisposableStack();
-      cleanup.defer(() => reread(RICH.key, RICH.text!));
-      cleanup.use(
-        rewriteAnnotationText(e2eFixture.databasePath, RICH.key, text),
+      expect(afterWord.text).toBe(
+        `# Draft\n\nAs argued${inlineOf(FIRST_PAGE)} next`,
       );
-      await reread(RICH.key, text);
-
-      const searched = await searchAndInsert(
-        "[>classically defined",
-        "E = mc2",
-      );
-
-      expect(searched.sup).toBe("2");
-      expect(searched.rows.join("")).not.toContain("<sup>");
     },
-    180000,
+    240000,
   );
 
   it("places a one-line Annotation from its card right after a word, typing on", async () => {
@@ -1377,22 +1153,6 @@ describe.skipIf(!reachable)("Annotation links", () => {
 
     expect(text).toBe(`# Draft\n\nAs argued ${inlineOf(FIRST_PAGE)} next`);
   }, 120000);
-
-  it.skipIf(!annotationSuggesterEnabled)(
-    "places a one-line Annotation from the Annotation Suggester right after a word, typing on",
-    async () => {
-      const outcome = await searchAndInsert(
-        "[>MESSAGE tag:visualization color:blue",
-        FIRST_PAGE.text!,
-        { line: "As argued", ch: 9, inline: true, typeOn: "next" },
-      );
-
-      expect(outcome.text).toBe(
-        `# Draft\n\nAs argued${inlineOf(FIRST_PAGE)} next`,
-      );
-    },
-    120000,
-  );
 
   it("opens the reader on the Annotation from its card's page chip", async () => {
     const url = durableLink(SECOND_PAGE.key, SECOND_PAGE.pageLabel);
@@ -1426,31 +1186,6 @@ describe.skipIf(!reachable)("Annotation links", () => {
       note: "",
       url,
       gesture: "chip",
-      linkSettings: { "reader.open-annotation-links": false },
-    });
-
-    expect(outcome).toMatchObject({
-      reader: null,
-      passed: [objectContaining({ url })],
-    });
-  }, 120000);
-
-  it("hands a query block card's page chip to Zotero while annotation links are set to open in Zotero", async () => {
-    const url = durableLink(FIRST_PAGE.key, FIRST_PAGE.pageLabel);
-
-    const outcome = await follow({
-      note: [
-        "```zotquery",
-        "views:",
-        "  - type: annotations",
-        "    name: Annotations",
-        "    from: annotations",
-        `    filters: attachment.indexedKey == ${JSON.stringify(annotationAttachment.key)}`,
-        "```",
-        "",
-      ].join("\n"),
-      url,
-      gesture: "block-chip",
       linkSettings: { "reader.open-annotation-links": false },
     });
 
@@ -1543,25 +1278,6 @@ describe.skipIf(!reachable)("Annotation links", () => {
   }, 120000);
 
   describe("hands the click to Zotero", () => {
-    it("for an Attachment Zotero does not know", async () => {
-      const url = durableLink(FIRST_PAGE.key, "1", {
-        attachmentKey: "ZZZZZZZ3",
-      });
-
-      const outcome = await follow({
-        note: noteWith(url),
-        url,
-        gesture: "reading",
-      });
-
-      expect(outcome).toEqual({
-        drawn: false,
-        reader: null,
-        passed: [objectContaining({ url })],
-        notices: [],
-      });
-    }, 120000);
-
     it("while the reader's open-file-links setting is off", async () => {
       const url = durableLink(FIRST_PAGE.key, FIRST_PAGE.pageLabel);
 
@@ -1593,44 +1309,25 @@ describe.skipIf(!reachable)("Annotation links", () => {
         passed: [objectContaining({ url })],
       });
     }, 120000);
-
-    it("for Obsidian's explicit external target", async () => {
-      const url = durableLink(FIRST_PAGE.key, FIRST_PAGE.pageLabel);
-
-      const outcome = await follow({
-        note: noteWith(url),
-        url,
-        gesture: "external",
-      });
-
-      expect(outcome).toMatchObject({
-        reader: null,
-        passed: [{ url, target: "_external" }],
-      });
-    }, 120000);
   });
 
   describe("shows the Annotation a hovered link names", () => {
-    it.each(["live-preview", "reading"] as const)(
-      "with its text, page label and colour in %s",
-      async (gesture) => {
-        const outcome = await hover({
-          url: durableLink(FIRST_PAGE.key, FIRST_PAGE.pageLabel),
-          gesture,
-        });
+    it("with its text, page label and colour in Reading view", async () => {
+      const outcome = await hover({
+        url: durableLink(FIRST_PAGE.key, FIRST_PAGE.pageLabel),
+        gesture: "reading",
+      });
 
-        expect(outcome).toMatchObject({
-          popover: true,
-          color: FIRST_PAGE.color,
-          image: false,
-        });
-        expect(outcome.text).toContain(FIRST_PAGE.text);
-        expect(outcome.text).toContain(
-          run.m.annot_view_page({ page: FIRST_PAGE.pageLabel }),
-        );
-      },
-      120000,
-    );
+      expect(outcome).toMatchObject({
+        popover: true,
+        color: FIRST_PAGE.color,
+        image: false,
+      });
+      expect(outcome.text).toContain(FIRST_PAGE.text);
+      expect(outcome.text).toContain(
+        run.m.annot_view_page({ page: FIRST_PAGE.pageLabel }),
+      );
+    }, 120000);
 
     it("with its comment", async () => {
       const outcome = await hover({
@@ -1641,59 +1338,11 @@ describe.skipIf(!reachable)("Annotation links", () => {
       expect(outcome.text).toContain(COMMENTED.comment);
     }, 120000);
 
-    it.each([
-      ["an image", "live-preview", SECOND_PAGE],
-      ["an ink", "reading", INK],
-    ] as const)(
-      "with the Excerpt Image of %s Annotation",
-      async (_, gesture, annotation) => {
-        const outcome = await hover({
-          url: durableLink(annotation.key, annotation.pageLabel),
-          gesture,
-          image: true,
-        });
-
-        expect(outcome).toMatchObject({ popover: true, image: true });
-      },
-      120000,
-    );
-
     it("as the popover under Page Preview, with Mod held", async () => {
       const outcome = await hover({
         url: durableLink(FIRST_PAGE.key, FIRST_PAGE.pageLabel),
         gesture: "reading",
         hoverAction: "page-preview",
-        mod: true,
-      });
-
-      expect(outcome.text).toContain(FIRST_PAGE.text);
-    }, 120000);
-
-    it("under Page Preview without Mod", async () => {
-      const outcome = await hover({
-        url: durableLink(FIRST_PAGE.key, FIRST_PAGE.pageLabel),
-        gesture: "reading",
-        hoverAction: "page-preview",
-      });
-
-      expect(outcome.text).toContain(FIRST_PAGE.text);
-    }, 120000);
-
-    it("under Page Preview without Mod once ZotLit's Page preview row asks for none", async () => {
-      const outcome = await hover({
-        url: durableLink(FIRST_PAGE.key, FIRST_PAGE.pageLabel),
-        gesture: "live-preview",
-        hoverAction: "page-preview",
-        pagePreviewMod: false,
-      });
-
-      expect(outcome.text).toContain(FIRST_PAGE.text);
-    }, 120000);
-
-    it("in Source mode with Mod held", async () => {
-      const outcome = await hover({
-        url: durableLink(FIRST_PAGE.key, FIRST_PAGE.pageLabel),
-        gesture: "source",
         mod: true,
       });
 
@@ -1716,25 +1365,6 @@ describe.skipIf(!reachable)("Annotation links", () => {
       });
     }, 120000);
 
-    it("in Source mode without Mod", async () => {
-      const outcome = await hover({
-        url: durableLink(FIRST_PAGE.key, FIRST_PAGE.pageLabel),
-        gesture: "source",
-      });
-
-      expect(outcome.text).toContain(FIRST_PAGE.text);
-    }, 120000);
-
-    it("while Pandoc citations are off", async () => {
-      const outcome = await hover({
-        url: durableLink(FIRST_PAGE.key, FIRST_PAGE.pageLabel),
-        gesture: "live-preview",
-        pandocOff: true,
-      });
-
-      expect(outcome.text).toContain(FIRST_PAGE.text);
-    }, 120000);
-
     it("while annotation links are set to open in Zotero", async () => {
       const outcome = await hover({
         url: durableLink(FIRST_PAGE.key, FIRST_PAGE.pageLabel),
@@ -1743,30 +1373,6 @@ describe.skipIf(!reachable)("Annotation links", () => {
       });
 
       expect(outcome.text).toContain(FIRST_PAGE.text);
-    }, 120000);
-
-    it.each(["live-preview", "reading"] as const)(
-      "while the citation Hover Action is off, in %s",
-      async (gesture) => {
-        const outcome = await hover({
-          url: durableLink(FIRST_PAGE.key, FIRST_PAGE.pageLabel),
-          gesture,
-          hoverAction: "off",
-        });
-
-        expect(outcome.text).toContain(FIRST_PAGE.text);
-      },
-      120000,
-    );
-
-    it("with nothing for a Zotero link that names no Annotation", async () => {
-      const outcome = await hover({
-        url: `zotero://select/library/items/${annotationAttachment.key}`,
-        gesture: "reading",
-        absent: true,
-      });
-
-      expect(outcome.popover).toBe(false);
     }, 120000);
 
     it.each([

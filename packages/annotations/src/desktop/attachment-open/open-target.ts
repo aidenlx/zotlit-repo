@@ -4,8 +4,7 @@ import type {
   OpenTarget,
   TargetReader,
 } from "#obsidian/attachment-open/open-target.ts";
-import type { Duration } from "effect";
-import { Effect, FileSystem, Layer, Schema } from "effect";
+import { Duration, Effect, FileSystem, Layer, Schema } from "effect";
 import { fileURLToPath } from "node:url";
 import type { PaneType } from "obsidian";
 
@@ -48,10 +47,9 @@ export interface TargetOpenerPorts<R, E> {
   readonly indexWait?: Duration.Input;
 }
 
-interface Claim {
-  readonly attachment: ObsidianOpenableAttachment;
-  readonly fallback: string | null;
-}
+type Claim<E> = (pane: PaneType | boolean) => Effect.Effect<OpenOutcome, E>;
+
+const MISSING_NOTICE_DURATION = Duration.seconds(10);
 
 function subpathOf(target: OpenTarget): string {
   switch (target.kind) {
@@ -131,7 +129,9 @@ export function layerTargetOpener<R, E>({
           .exists(absolutePath)
           .pipe(Effect.orElseSucceed(() => true));
         if (present) return yield* open;
-        yield* notifier.show(m.notice_attachment_file_missing());
+        yield* notifier.show(m.notice_attachment_file_missing(), {
+          duration: Duration.toMillis(MISSING_NOTICE_DURATION),
+        });
         return { kind: "file-missing" } satisfies OpenOutcome;
       });
 
@@ -180,7 +180,7 @@ export function layerTargetOpener<R, E>({
 
       const followFile = Effect.fnUntraced(function* (
         parsed: URL,
-      ): Effect.fn.Return<Claim | null> {
+      ): Effect.fn.Return<Claim<E | SystemOpenFailed> | null> {
         const absolutePath = yield* Effect.try({
           try: () => fileURLToPath(parsed),
           catch: (cause) => InvalidFileUrl.make({ cause }),
@@ -188,60 +188,57 @@ export function layerTargetOpener<R, E>({
         if (absolutePath === null) return null;
         const resolution = yield* attachments.resolve(absolutePath);
         if (resolution.kind !== "resolved" || !resolution.openable) return null;
-        return {
-          attachment: openable(
-            { attachmentKey: resolution.attachmentKey, absolutePath },
-            parsed.hash,
-          ),
-          fallback: null,
-        };
+        const attachment = openable(
+          { attachmentKey: resolution.attachmentKey, absolutePath },
+          parsed.hash,
+        );
+        return (pane) =>
+          whenPresent(absolutePath, read(attachment, { pane, fallback: null }));
       });
 
       const followDurable = Effect.fnUntraced(function* (
         url: string,
-      ): Effect.fn.Return<Claim | null> {
+      ): Effect.fn.Return<Claim<E | SystemOpenFailed> | null> {
         const link = parseAnnotationOpenUri(url);
         if (link === null) return null;
-        if (!(yield* opensAnnotations)) {
-          yield* Effect.logDebug("Durable Annotation Link left to Zotero").pipe(
-            Effect.annotateLogs({
-              attachmentKey: link.attachmentKey,
-              groupID: link.groupID,
-              reason: "settings",
-            }),
-          );
-          return null;
-        }
         const attachment = yield* attachments.lookup(
           formatIndexedKey(link.attachmentKey, link.groupID),
         );
-        if (attachment.kind !== "resolved" || !attachment.openable) {
+        const inReader = yield* opensAnnotations;
+        if (
+          attachment.kind !== "resolved" ||
+          !attachment.openable ||
+          !inReader
+        ) {
           yield* Effect.logDebug("Durable Annotation Link left to Zotero").pipe(
             Effect.annotateLogs({
               attachmentKey: link.attachmentKey,
               groupID: link.groupID,
               reason:
-                attachment.kind === "resolved"
-                  ? "not-openable"
-                  : attachment.kind,
+                attachment.kind !== "resolved"
+                  ? attachment.kind
+                  : inReader
+                    ? "not-openable"
+                    : "settings",
             }),
           );
-          return null;
+          return attachment.kind === "resolved"
+            ? () => whenPresent(attachment.absolutePath, toZotero(url))
+            : null;
         }
         const page =
           link.pageLabel !== null && PAGE_NUMBER_RE.test(link.pageLabel)
             ? Number(link.pageLabel)
             : null;
-        return {
-          attachment: openable(
-            attachment,
-            formatAnnotationSubpath({
-              page,
-              annotation: formatIndexedKey(link.annotationKey, link.groupID),
-            }),
-          ),
-          fallback: url,
-        };
+        const subpath = formatAnnotationSubpath({
+          page,
+          annotation: formatIndexedKey(link.annotationKey, link.groupID),
+        });
+        return (pane) =>
+          whenPresent(
+            attachment.absolutePath,
+            read(openable(attachment, subpath), { pane, fallback: url }),
+          );
       });
 
       return TargetOpener.of({
@@ -293,15 +290,7 @@ export function layerTargetOpener<R, E>({
             Effect.map(claim, (claimed) =>
               claimed === null
                 ? null
-                : reported(
-                    whenPresent(
-                      claimed.attachment.absolutePath,
-                      read(claimed.attachment, {
-                        pane,
-                        fallback: claimed.fallback,
-                      }),
-                    ),
-                  ).pipe(
+                : reported(claimed(pane)).pipe(
                     Effect.withSpan("TargetOpener.follow.open"),
                     withLogCategory("attachment-open"),
                   ),

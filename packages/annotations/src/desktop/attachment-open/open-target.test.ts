@@ -469,6 +469,26 @@ describe("follow", () => {
       }),
   );
 
+  it.effect.each<[file: string, notOnDisk: string[], handed: string[]]>([
+    ["is there", [], [DURABLE]],
+    ["is gone", [FILES.rougier], []],
+  ])(
+    "with annotation links set to open in Zotero, hands a Durable Annotation Link to it only when the file is there: the file %s",
+    ([, notOnDisk, toZotero]) =>
+      Effect.gen(function* () {
+        const { opener, opened, handed, notices } = yield* openerFixture({
+          notOnDisk,
+          settings: { ...defaults, "reader.open-annotation-links": false },
+        });
+
+        yield* followed(opener, DURABLE, false);
+
+        expect(handed).toEqual(toZotero);
+        expect(notices).toHaveLength(notOnDisk.length);
+        expect(opened).toEqual([]);
+      }),
+  );
+
   it.effect("opens a Durable Annotation Link at the Annotation it names", () =>
     Effect.gen(function* () {
       const { opener, opened } = yield* openerFixture();

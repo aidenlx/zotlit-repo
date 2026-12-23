@@ -103,6 +103,7 @@
     "#vendor-sources": "./vendor-sources.ts",
     "#vendor-upstream": "./lib/vendor-upstream.ts",
     "#agent-guide-policy": "./lib/agent-guide-policy.ts",
+    "#research-text-rule": "./lib/research-text-rule.ts",
     "#zotlit-check": "./lib/zotlit-check.ts",
     "#fast-glob.wasm": "./fast-glob-wasm/fast_glob.wasm",
     "#fast-glob-wasm": "./lib/fast-glob-wasm.ts"

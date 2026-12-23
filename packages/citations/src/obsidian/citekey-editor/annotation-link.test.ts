@@ -333,6 +333,16 @@ describe("Annotation Citations in Live Preview", () => {
     expect(renders.in(view.dom)).toEqual([[{ t: "Str", c: "(Doe 2024, 2)" }]]);
   });
 
+  it("keeps the link while Annotation Citations are off", () => {
+    const view = livePreviewEditor(
+      `See ${CITATION} here.`,
+      linkHandlers([], { citationText: () => citationsOf() }),
+    );
+    using _ = { [Symbol.dispose]: () => view.destroy() };
+
+    expect(view.dom.querySelector(`.${themeHook.citation}`)).toBeNull();
+  });
+
   it("keeps a link with text, and one the citations leave out, as links", () => {
     const labelled = `[p. 2](${CITATION_URL})`;
     const view = livePreviewEditor(

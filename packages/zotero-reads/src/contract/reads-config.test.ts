@@ -39,7 +39,7 @@ describe("ReadsConfigSchema", () => {
     expect(fileConfigOf(config)).toBeNull();
     if (config.source !== "web-api") throw new Error("not the Web API source");
     expect(Redacted.isRedacted(config.apiKey)).toBe(true);
-    expect(Redacted.value(config.apiKey)).toBe(KEY);
+    expect(Redacted.value(config.apiKey!)).toBe(KEY);
     expect(config.baseUrl).toBe(WEB_API_ORIGIN);
   });
 

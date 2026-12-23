@@ -3,6 +3,7 @@ import type { Scope } from "effect";
 import {
   Clock,
   Effect,
+  Equal,
   Layer,
   Queue,
   Schema,
@@ -287,12 +288,14 @@ export const layerPdfTextReading = Layer.effect(
       () => Queue.offer(relist, undefined),
     );
 
-    // Another vault can add the first texts. A vault that reads would list all its PDFs.
+    // Another vault can add the first texts.
     yield* forkEach(
       windowFocus(workspace.changes, workspace.windows).pipe(
         Stream.filter((focused) => focused),
         Stream.mapEffect(() => SubscriptionRef.get(state)),
-        Stream.filter((now) => now !== null && "hasTexts" in now),
+        Stream.filter(
+          (now) => now !== null && "hasTexts" in now && !now.hasTexts,
+        ),
       ),
       () => Queue.offer(relist, undefined),
     );
@@ -310,10 +313,9 @@ export const layerPdfTextReading = Layer.effect(
             ),
           ),
         );
-      yield* SubscriptionRef.set(
-        state,
-        hasTexts === null ? null : { _tag, hasTexts },
-      );
+      const next = hasTexts === null ? null : { _tag, hasTexts };
+      const now = yield* SubscriptionRef.get(state);
+      if (!Equal.equals(now, next)) yield* SubscriptionRef.set(state, next);
     });
 
     const follow = (api: ReaderApi | null) =>

@@ -64,7 +64,7 @@ export class CitekeySnapshot {
         }
       }),
     );
-    for (const [citekey, candidates] of byCitekey) {
+    for (const candidates of byCitekey.values()) {
       const pause = work.step();
       if (pause) yield* pause;
       if (candidates.length > 1) {
@@ -75,8 +75,7 @@ export class CitekeySnapshot {
         );
         yield* Effect.logDebug("Ambiguous citation key in library scope").pipe(
           Effect.annotateLogs({
-            citekey,
-            candidates: candidates.length,
+            itemIDs: candidates.map(({ itemID }) => itemID),
           }),
           withLogCategory("citation-index"),
         );

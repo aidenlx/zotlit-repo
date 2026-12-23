@@ -450,13 +450,9 @@ describe.skipIf(!reachable)("Citation scan pipeline", () => {
   }, 120_000);
 
   it("says when the References Sidebar cannot read the citations of a note, and reads them again after an edit and after Try again", async () => {
-    const m = await import("@zotlit/plugin-messages/messages.ts");
     const shown = await obRun(
       run.vaultId,
-      async (
-        { app, page, zotlit },
-        { citekey, title, failedText, retryText, effectModulePath },
-      ) => {
+      async ({ app, page, zotlit }, { citekey, title, effectModulePath }) => {
         await using cleanup = new AsyncDisposableStack();
         const { Stream } = require(
           effectModulePath,
@@ -499,11 +495,10 @@ describe.skipIf(!reachable)("Citation scan pipeline", () => {
         app.workspace.setActiveLeaf(leaf, { focus: true });
         const content = (sidebar.view as ReferencesView).contentEl;
         const retry = () =>
-          [...content.querySelectorAll("button")].find(
-            (button) => button.textContent === retryText,
+          content.querySelector<HTMLButtonElement>(
+            "[data-references-scan-failed] button",
           );
-        const failure = () =>
-          content.textContent.includes(failedText) && retry();
+        const failure = retry;
         const listed = () =>
           [...content.querySelectorAll("li")].some((row) =>
             row.textContent.includes(title),
@@ -535,21 +530,19 @@ describe.skipIf(!reachable)("Citation scan pipeline", () => {
         );
         return {
           active: app.workspace.getActiveFile()?.path,
-          failed: content.textContent.includes(failedText),
+          retryOffered: retry() !== null,
         };
       },
       {
         citekey: annotationItem.citationKey,
         title: "Ten Simple Rules for Better Figures",
-        failedText: m.references_scan_failed(),
-        retryText: m.references_scan_retry(),
         effectModulePath: EFFECT_MODULE_PATH,
       },
       { timeoutMs: 60_000 },
     );
     expect(shown).toEqual({
       active: "Unreadable citations B.md",
-      failed: false,
+      retryOffered: false,
     });
   });
 });

@@ -1,6 +1,6 @@
 import type { PdfTextState } from "#obsidian/pdf-text/service.ts";
 import { describe, expect, it, vi } from "@effect/vitest";
-import { Effect, Layer, Option, PubSub, Stream } from "effect";
+import { Effect, Layer, Option, PubSub, Queue, Stream } from "effect";
 import { createHash } from "node:crypto";
 import { mkdtemp, rename, rm, utimes, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -8,6 +8,7 @@ import { join } from "node:path";
 
 import { Workspace } from "@zotlit/obsidian-kit/obsidian-workspace.ts";
 import { stubService } from "@zotlit/plugin-kernel/__fixtures__/service-stub.ts";
+import { forkEach } from "@zotlit/plugin-kernel/effect-stream.ts";
 import { settingsFeed } from "@zotlit/plugin-services/__fixtures__/settings.ts";
 import { AttachmentResolver } from "@zotlit/plugin-services/obsidian/attachment-resolver/service.ts";
 import type {
@@ -120,6 +121,7 @@ const readingFixture = Effect.fnUntraced(function* ({
     whenOpened: () => {},
     calls: new Set<string>(),
   };
+  const looks = yield* Queue.unbounded<void>();
   const settings = settingsFeed(defaults);
   const texts = new Map<string, boolean>();
   const files = new Map<string, PdfTextFile>();
@@ -141,10 +143,10 @@ const readingFixture = Effect.fnUntraced(function* ({
     });
   const reads = stubService<ZoteroReadsApi>("reads", {
     StoredPdfTexts: (() =>
-      answer(
-        "StoredPdfTexts",
-        () => files.size > 0,
-      )) as ZoteroReadsApi["StoredPdfTexts"],
+      answer("StoredPdfTexts", () => {
+        Queue.offerUnsafe(looks, undefined);
+        return files.size > 0;
+      })) as ZoteroReadsApi["StoredPdfTexts"],
     LibraryPdfs: (() =>
       answer("LibraryPdfs", (): LibraryPdf[] =>
         pdfs.map((pdf) => ({ ...pdf, held: heldText(pdf.key) })),
@@ -217,6 +219,8 @@ const readingFixture = Effect.fnUntraced(function* ({
   return {
     root,
     library,
+    reading,
+    looksForTexts: Queue.take(looks),
     settings,
     kept: () => files.get(placeOf(PDF.key)),
     waitFor,
@@ -360,18 +364,32 @@ describe("the reading of the PDFs", () => {
   );
 
   it.effect(
-    "finds the texts that another vault adds when a window of a vault that does not read gets the focus, and lists no PDF",
+    "in a vault that does not read, finds the texts of another vault at the focus of a window, and tells only a new answer",
     () =>
       Effect.gen(function* () {
-        const { library, waitFor, addTextFromOtherVault, focusWindow } =
-          yield* readingFixture({ words: "words", withReader: false });
-        yield* waitFor((state) => "hasTexts" in state && !state.hasTexts);
+        const {
+          reading,
+          looksForTexts,
+          waitFor,
+          refreshed,
+          addTextFromOtherVault,
+          focusWindow,
+        } = yield* readingFixture({ words: "words", withReader: false });
+        yield* looksForTexts;
+        yield* waitFor((state) => state._tag === "NoReader");
+        const told: (PdfTextState | null)[] = [];
+        yield* forkEach(reading.changes, (state) => void told.push(state));
 
+        yield* refreshed;
+        yield* looksForTexts;
         yield* addTextFromOtherVault;
         yield* focusWindow;
         yield* waitFor((state) => "hasTexts" in state && state.hasTexts);
 
-        expect([...library.calls]).toEqual(["StoredPdfTexts"]);
+        expect(told).toEqual([
+          { _tag: "NoReader", hasTexts: false },
+          { _tag: "NoReader", hasTexts: true },
+        ]);
       }),
   );
 

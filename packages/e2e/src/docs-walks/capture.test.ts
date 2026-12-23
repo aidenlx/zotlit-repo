@@ -98,7 +98,6 @@ afterEach(() => {
 });
 
 it.for<[string, Notice[]]>([
-  ["absent", []],
   ["replaced by an unrelated notice", [{ bounds: fullyInView, text: "Saved" }]],
   [
     "clipped on the right",

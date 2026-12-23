@@ -13,7 +13,11 @@ import {
   releaseLogOutputs,
 } from "@zotlit/plugin-kernel/effect-log.ts";
 
-import { makeAccountZotero, zoteroStateOf } from "./zotero-connection.ts";
+import {
+  FAILED_READ_HOLD,
+  makeAccountZotero,
+  zoteroStateOf,
+} from "./zotero-connection.ts";
 
 import { transportOver } from "#__fixtures__/fetch-cloud.ts";
 import { textIn } from "#__fixtures__/log-values.ts";
@@ -46,6 +50,11 @@ const CONNECTION: FakeZoteroConnection = {
 const CONNECTION_PATH = "/v1/zotero_connection";
 const CHECK_PATH = "/v1/zotero_key_checks";
 
+interface Refusal {
+  readonly status: number;
+  readonly code: string;
+}
+
 const connected = (key: string): AccountZoteroState => ({
   kind: "connected",
   userId: CONNECTION.userId,
@@ -69,13 +78,28 @@ const vault = Effect.gen(function* () {
   const account = yield* Effect.promise(() =>
     cloud.createAccount({ ...ADA, ...PRO }),
   );
-  const reaches = { api: true };
+  const reaches = { api: true, refusal: undefined as Refusal | undefined };
   const requests: { readonly method: string; readonly path: string }[] = [];
   const send: typeof fetch = (input, init) => {
     const url = new URL(input instanceof Request ? input.url : input);
     requests.push({ method: init?.method ?? "GET", path: url.pathname });
     if (!reaches.api && url.pathname.startsWith("/v1/"))
       return Promise.reject(new TypeError("Failed to fetch"));
+    if (reaches.refusal && url.pathname === CONNECTION_PATH) {
+      const { status, code } = reaches.refusal;
+      return Promise.resolve(
+        Response.json(
+          {
+            type: `https://zotlit.com/problems/${code}`,
+            status,
+            title: code,
+            detail: code,
+            code,
+          },
+          { status, headers: { "content-type": "application/problem+json" } },
+        ),
+      );
+    }
     return fetch(input, init);
   };
   const browser = recordingBrowser();
@@ -167,7 +191,7 @@ describe("the Zotero connection of the signed-in account", () => {
       cloud.setZotero(accountId, CONNECTION);
 
       const read = yield* zotero.current;
-      const checked = yield* zotero.reportRefused;
+      const checked = yield* zotero.reportRefused(Redacted.make(KEY));
 
       assert.deepStrictEqual(
         [read, checked],
@@ -209,7 +233,7 @@ describe("the Zotero connection of the signed-in account", () => {
   );
 
   it.effect(
-    "is unavailable while ZotLit Cloud cannot be reached, and reads again at the next ask",
+    "is unavailable while ZotLit Cloud cannot be reached, with one request for the reads at one time, and reads again later",
     () =>
       Effect.gen(function* () {
         const { cloud, accountId, zotero, signIn, reaches, reads } =
@@ -218,8 +242,13 @@ describe("the Zotero connection of the signed-in account", () => {
         yield* signIn;
 
         reaches.api = false;
-        const offline = yield* zotero.current;
+        const [offline] = yield* Effect.all(
+          [zotero.current, zotero.current, zotero.current],
+          { concurrency: "unbounded" },
+        );
+        assert.strictEqual(reads(), 1);
         reaches.api = true;
+        yield* TestClock.adjust(FAILED_READ_HOLD);
         const online = yield* zotero.current;
 
         assert.deepStrictEqual(
@@ -230,6 +259,32 @@ describe("the Zotero connection of the signed-in account", () => {
           ],
         );
         assert.strictEqual(reads(), 2);
+      }),
+  );
+
+  it.effect(
+    "holds an answer that only a new version or a new sign-in can change",
+    () =>
+      Effect.gen(function* () {
+        for (const [refusal, kind] of [
+          [{ status: 426, code: "client_update_required" }, "update-required"],
+          [{ status: 403, code: "insufficient_scope" }, "not-allowed"],
+        ] as const) {
+          const { zotero, signIn, reaches, reads } = yield* vault;
+          yield* signIn;
+          reaches.refusal = refusal;
+          const first = yield* zotero.current;
+          yield* TestClock.adjust("1 day");
+          const later = yield* zotero.current;
+          assert.deepStrictEqual(
+            [first, later],
+            [
+              { kind: "unavailable", reason: { kind } },
+              { kind: "unavailable", reason: { kind } },
+            ],
+          );
+          assert.strictEqual(reads(), 1);
+        }
       }),
   );
 
@@ -276,7 +331,7 @@ describe("the Zotero connection of the signed-in account", () => {
   );
 
   it.effect(
-    "reports a refused key to ZotLit Cloud and becomes refused when Zotero refuses it there too",
+    "reads a refused key again the first time, reports it the second time, and becomes refused when Zotero refuses it there too",
     () =>
       Effect.gen(function* () {
         const { cloud, accountId, zotero, signIn, reads, checks } =
@@ -285,14 +340,46 @@ describe("the Zotero connection of the signed-in account", () => {
         yield* signIn;
         yield* zotero.current;
 
-        const reported = yield* zotero.reportRefused;
+        const again = yield* zotero.reportRefused(Redacted.make(KEY));
+        assert.deepStrictEqual(comparable(again), comparable(connected(KEY)));
+        assert.deepStrictEqual([checks(), reads()], [0, 2]);
+
+        const reported = yield* zotero.reportRefused(Redacted.make(KEY));
         const later = yield* zotero.current;
 
         assert.deepStrictEqual(
           [reported, later],
           [{ kind: "refused" }, { kind: "refused" }],
         );
-        assert.deepStrictEqual([checks(), reads()], [1, 1]);
+        assert.deepStrictEqual([checks(), reads()], [1, 2]);
+      }),
+  );
+
+  it.effect(
+    "gives the new key with no request to a caller that still has the old one, and renews one key one time",
+    () =>
+      Effect.gen(function* () {
+        const { cloud, accountId, zotero, signIn, reads, checks } =
+          yield* vault;
+        cloud.setZotero(accountId, CONNECTION);
+        yield* signIn;
+        yield* zotero.current;
+        cloud.setZotero(accountId, { ...CONNECTION, key: NEW_KEY });
+
+        const both = yield* Effect.all(
+          [
+            zotero.renew(Redacted.make(KEY)),
+            zotero.reportRefused(Redacted.make(KEY)),
+          ],
+          { concurrency: "unbounded" },
+        );
+        const kept = yield* zotero.renew(Redacted.make(NEW_KEY));
+
+        assert.deepStrictEqual(
+          [...both, kept].map(comparable),
+          Array.from({ length: 3 }, () => comparable(connected(NEW_KEY))),
+        );
+        assert.deepStrictEqual([checks(), reads()], [0, 2]);
       }),
   );
 
@@ -305,13 +392,15 @@ describe("the Zotero connection of the signed-in account", () => {
         cloud.setZotero(accountId, { ...CONNECTION, keyCheck: "accepts" });
         yield* signIn;
         yield* zotero.current;
+        const refused = zotero.reportRefused(Redacted.make(KEY));
+        yield* refused;
 
-        const accepted = yield* zotero.reportRefused;
+        const accepted = yield* refused;
         cloud.setZotero(accountId, { ...CONNECTION, keyCheck: "silent" });
-        const silent = yield* zotero.reportRefused;
+        const silent = yield* refused;
         const stillHeld = yield* zotero.current;
         cloud.setZotero(accountId, undefined);
-        const gone = yield* zotero.reportRefused;
+        const gone = yield* refused;
         const afterGone = yield* zotero.current;
 
         assert.deepStrictEqual(
@@ -327,7 +416,7 @@ describe("the Zotero connection of the signed-in account", () => {
           [gone, afterGone],
           [{ kind: "not-connected" }, { kind: "not-connected" }],
         );
-        assert.deepStrictEqual([checks(), reads()], [3, 1]);
+        assert.deepStrictEqual([checks(), reads()], [3, 3]);
       }),
   );
 });
@@ -353,9 +442,11 @@ describe("the key of the Zotero connection", () => {
         yield* here.signIn;
 
         const state = yield* zotero.current;
-        const silent = yield* zotero.reportRefused;
+        const refused = zotero.reportRefused(Redacted.make(KEY));
+        yield* refused;
+        const silent = yield* refused;
         cloud.setZotero(accountId, { ...CONNECTION, keyCheck: "refuses" });
-        yield* zotero.reportRefused;
+        yield* refused;
         reaches.api = false;
         yield* zotero.refresh;
         reaches.api = true;

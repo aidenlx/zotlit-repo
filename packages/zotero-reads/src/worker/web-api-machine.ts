@@ -117,11 +117,11 @@ const degraded = (problem: WebSyncProblem): ChangeEvent => ({
   error: DbUnavailable.make({ message: problem.message }),
 });
 
-export function describe(state: SourceState): string {
+export function describe(state: SourceState) {
   const { availability, activity } = state;
   const outcome =
     availability.kind === "unavailable" ? "problem" : availability.outcome.kind;
-  return `${availability.kind}/${outcome}/${activity.kind}`;
+  return `${availability.kind}/${outcome}/${activity.kind}` as const;
 }
 
 /** The one holder of the availability: `step` changes it through `transition`, and `state` only reads it. */
