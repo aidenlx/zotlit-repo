@@ -227,6 +227,12 @@ describe("acceptSearch of a color or a tag beside those of the view", () => {
       is: [YELLOW_RED_A],
     },
     {
+      name: "a tag after two rows of the same colors in another order",
+      rows: ['hasColor("yellow", "red")', 'hasColor("red", "yellow")'],
+      added: A,
+      is: [YELLOW_RED_A],
+    },
+    {
       name: "a third color, after two that a person set apart",
       rows: [YELLOW, RED],
       added: 'hasColor("blue")',

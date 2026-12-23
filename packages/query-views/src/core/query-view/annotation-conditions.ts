@@ -278,8 +278,9 @@ function anyColor(colors: readonly Condition[]): Condition | null {
     : null;
 }
 
-const setApart = (colors: readonly Condition[]) =>
-  new Set(colors.map(({ values }) => JSON.stringify(values))).size > 1;
+const differInColors = (colors: readonly Condition[]) =>
+  new Set(colors.map(({ values }) => JSON.stringify(values.toSorted()))).size >
+  1;
 
 /** Adds the conditions of a typed search with the meaning of one text that has them and those of the view: a color and the tags are true of one annotation, or of one match when the search has a `word`. A typed color or tag also takes the tags of all views (`shared`), and their color when the view and the text have none. The rows of all views still apply, so a second color cannot widen them. */
 export function withConditions(
@@ -308,7 +309,7 @@ export function withConditions(
   const own = asked(joined);
   const all = asked(shared);
   const fromAll =
-    own.some(isColor) || setApart(all.filter(isColor))
+    own.some(isColor) || differInColors(all.filter(isColor))
       ? all.filter((condition) => !isColor(condition))
       : all;
   if (word)
@@ -324,7 +325,7 @@ export function withConditions(
   if (
     color === null ||
     conditions.every(isColor) ||
-    setApart(asked(rows).filter(isColor))
+    differInColors(asked(rows).filter(isColor))
   )
     return joined;
   const group = together(
