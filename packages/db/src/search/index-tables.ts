@@ -126,7 +126,7 @@ export function dropReplicaItemKeyIndex(db: ZoteroDatabase): boolean {
   return true;
 }
 
-/** The sign of an index that waits for its build: without this table, the replica writes the word index only. */
+/** The first step of a new Item Index: without this table, a sync writes only the word index until the build makes both again. */
 export function dropReplicaItemEnds(db: ZoteroDatabase): boolean {
   if (!hasTable(db, PAPER_TEXTS.ends)) return false;
   db.run(sql`drop table ${sql.identifier(PAPER_TEXTS.ends)}`);

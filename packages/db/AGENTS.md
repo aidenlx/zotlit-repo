@@ -51,7 +51,7 @@ A reader that selects a column some copies lack asks `layout.has(table, column)`
 ## Search indexes
 
 - Each word index (`itemIndex`, `unitIndex`, `pageIndex`) has an ends table (`itemEnds`, `unitEnds`, `pageEnds`) with the same row IDs. Write and remove rows through `insertTexts` and `deleteTexts` (`src/search/text-index.ts`). An ends table gives row IDs only: a phrase, a column filter or a position needs the word index.
-- `node:sqlite` binds a JavaScript number as REAL, and FTS5 ignores a REAL row ID: `match ? and rowid = ?` gives every match. Write `rowid = cast(? as integer)`.
+- Beside a `match`, write `rowid = cast(? as integer)`: `node:sqlite` binds a JavaScript number as REAL, and FTS5 ignores a REAL row ID and gives every match.
 
 ## Item Index
 

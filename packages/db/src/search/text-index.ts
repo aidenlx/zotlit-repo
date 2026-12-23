@@ -5,7 +5,7 @@ import { sql } from "@zotlit/sqlite";
 
 import { tablePresent } from "./sql/tablePresent.sql";
 
-/** A word index and its ends table, which has the same row IDs. The ends table holds each word of the text and each end of it, so that letters inside a word are the start of one entry: "ress" is the start of "ress", an end of "address". */
+/** A word index and its ends table, which has the same row IDs. The ends table holds each word and each end of it from a least length, so that letters inside a word are the start of an entry: "dres" in "address" is the start of its end "dress". */
 export interface TextIndex {
   readonly words: string;
   readonly ends: string;
@@ -43,7 +43,7 @@ export const PAGE_TEXTS: TextIndex = {
 const hasEnds = (db: ZoteroDatabase, { ends }: TextIndex): boolean =>
   db.get(tablePresent({ name: ends })) !== undefined;
 
-/** `rows` selects the row ID and then each column of the word index. Give all rows of a step in one call: FTS5 writes its pages to the file before each `insert … select`. */
+/** `rows` selects the row ID and then each column of the word index. Give all rows of a step in one call: in a transaction, FTS5 flushes its pending terms before each `insert … select`, so a call for each row is slower. */
 export function insertTexts(
   db: ZoteroDatabase,
   index: TextIndex,

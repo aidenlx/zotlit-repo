@@ -2,7 +2,6 @@ type Rows = (text: string) => readonly Record<string, unknown>[];
 
 type EndsTable = "item" | "page" | "unit";
 
-/** The entries of each row of an ends table, by row ID. */
 export function endsRows(rows: Rows, table: EndsTable): Map<number, string> {
   rows(
     `create virtual table if not exists temp.${table}EndsTerms using fts5vocab(main, ${table}Ends, instance)`,
