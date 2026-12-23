@@ -1,2 +1,2 @@
--- @scan itemAnnotations: an upper bound of the annotations of one Library sets the cap of a candidate set
+-- @scan itemAnnotations: the count of all annotations, an upper bound for each Library
 select count(*) as rows from itemAnnotations
