@@ -25,7 +25,7 @@ pnpm device-slot run --device pixel|iphone|ipad|emulator.
 It never touches a secret. All vaults on the device use one keychain, so a
 secret in ${NAME} is also a secret in each vault of the owner. Start the id of
 each secret that your test makes with ${TEST_SECRET}, and delete it by that id
-before remove.
+before remove. app.secretStorage.deleteSecret refuses each other id.
 
 It opens a vault as the vault switcher of Obsidian does: it selects the vault
 and loads the page again. It clicks nothing, so the layout and the language of

@@ -1239,6 +1239,35 @@ esac
   const script = (name: string, ...args: string[]) =>
     `node ${join(MOBILE, name)} ${args.join(" ")}`;
 
+  it("refuses to delete the secrets that listSecrets gives, and lets a test delete its own", async () => {
+    const page = obsidianMobile({ Home: {} });
+    const { env } = await macWithEmulator({
+      pagePort: await answeringPage(page.answer),
+    });
+    const loop = join(await tempDir(), "loop.js");
+    await writeFile(
+      loop,
+      `(() => { for (const id of app.secretStorage.listSecrets()) app.secretStorage.deleteSecret(id); return "deleted"; })()`,
+    );
+    const refused = await start(
+      run("--", "sh", "-c", script("eval.mjs", loop)),
+      env,
+    );
+    await refused.code();
+    expect(refused.output()).toContain("REFUSED: owner-key stays");
+    expect([...page.secrets.keys()]).toEqual(["owner-key", "owner-session"]);
+
+    page.secrets.clear();
+    page.secrets.set("zotlit-test-key", "invented");
+    const own = await start(
+      run("--", "sh", "-c", script("eval.mjs", loop)),
+      env,
+    );
+    await own.code();
+    expect(own.output()).toContain("deleted");
+    expect(page.secrets.size).toBe(0);
+  });
+
   it("makes a disposable vault, and removes only that vault and its data", async () => {
     const vaults: Record<string, Record<string, string>> = {
       Home: { "A note.md": "theirs" },

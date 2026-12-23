@@ -85,7 +85,25 @@ export async function pymobiledevice3(device, args) {
 /** The start of the id of each secret that a test makes. */
 export const TEST_SECRET = "zotlit-test-";
 
-export function evaluate(device, code, seconds = 120) {
+/**
+ * Runs in the page before each expression. All vaults of Obsidian on a phone or
+ * tablet use one keychain: a test deleted "its" secrets by listSecrets(), and
+ * these were the keys of the owner in each vault. The guard stays in the page
+ * until a reload or the end of the hold, so it also stops a later call that
+ * does not come through evaluate. The plugin clears a secret with setSecret,
+ * which works as before.
+ */
+function guardSecrets(prefix) {
+  const secrets = globalThis.app?.secretStorage;
+  if (!secrets) return;
+  secrets.deleteSecret = (id) => {
+    if (!id.startsWith(prefix)) throw new Error("REFUSED: " + id + " stays. All vaults on this device use one keychain, so a test deletes only its own secrets: start their ids with " + prefix + ". disposable-vault.mjs remove removes a test vault");
+    return Object.getPrototypeOf(secrets).deleteSecret.call(secrets, id);
+  };
+}
+
+export function evaluate(device, expression, seconds = 120) {
+  const code = "((" + guardSecrets + ")(" + JSON.stringify(TEST_SECRET) + "), " + expression + "\n)";
   return device.platform === "android"
     ? run(process.execPath, [join(HERE, "cdp-eval.mjs"), "-", String(seconds)], { input: code })
     : uvRun(["python", join(HERE, "ios-eval.py"), "-", String(seconds)], { input: code });
