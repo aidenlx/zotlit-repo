@@ -434,7 +434,6 @@ export function editView(
   };
 }
 
-/** Blank text removes the search. */
 export function withViewSearch(
   file: QueryFile,
   index: number,

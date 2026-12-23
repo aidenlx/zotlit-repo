@@ -30,7 +30,7 @@ const PAPER_OPERATORS: Partial<Record<FilterOperator, FilterOperator>> = {
   "is-not": "does-not-contain",
 };
 
-/** The condition as a search with no word writes it: a color or a tag of the match becomes one of the paper. */
+/** A condition on the match stops a view whose search has no word (`match-without-search`), so its color or tag becomes one of the paper. */
 function withoutMatch(condition: string, dataset: QueryFileDataset): string {
   const fields = filterFields(dataset, { search: true });
   const row = parseFilterRow(condition, fields);
@@ -47,7 +47,6 @@ const rowsOf = (filters: FilterTree | undefined): readonly FilterTree[] => {
   return kind === "and" ? entries : [filters];
 };
 
-/** The file with this text as the search of the view at the place. */
 export function withSearch(
   file: QueryFile,
   place: number,
@@ -67,7 +66,7 @@ export function withSearch(
 
 export type AcceptedSearch =
   | { readonly _tag: "Written"; readonly file: QueryFile }
-  /** The text has a fault or a condition whose values the library does not have, so it stays in the field. */
+  /** The text has a fault, or a condition with no value of the library: a typo saved as a filter can hide every row. */
   | { readonly _tag: "Held" }
   /** The text has a condition, and the engine has not answered the text yet. */
   | { readonly _tag: "Unanswered" };

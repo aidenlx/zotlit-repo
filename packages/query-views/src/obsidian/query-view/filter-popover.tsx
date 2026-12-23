@@ -348,7 +348,7 @@ function conditionCount(tree: MatchFilter | undefined): number {
 
 export function FilterButton({ view }: { view: QueryView }) {
   const file = useQueryViewState(view, shownFile);
-  // The rows of the file, also while the search field has a text that is not saved.
+  // An edit here saves these rows, so they come from the file: a typed search can show them in another form.
   const shown = useQueryViewState(view, () => view.document.view);
   const filterIssue = useQueryViewState(
     view,

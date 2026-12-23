@@ -117,7 +117,7 @@ export class QueryFileDocument {
     this.#commit(editView(file, view, edit), this.#shown, timing);
   }
 
-  /** Saves the file that an edit of the shown view gives, and nothing when the edit changes nothing. */
+  /** Saves nothing when the file stays the same, but still shows it, because the screen can hold a typed search. */
   replaceFile(next: QueryFile): void {
     const file = this.#file;
     if (!file) return;

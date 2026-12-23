@@ -268,8 +268,8 @@ export interface TypedSearch {
 }
 
 export interface QueryViewState {
+  /** With the typed search in place of the saved one, as `view` is. `document.file` is the file as saved. */
   file: QueryFile | null;
-  /** The view of the file, with the typed search in place of its own. */
   view: QueryFileView | null;
   typed: TypedSearch | null;
   problems: readonly string[];
@@ -698,7 +698,7 @@ export class QueryView extends Component implements HistorySurface {
     this.#choose();
   }
 
-  /** Saves the text of the search field: its words as the search of the view, and its conditions as filter rows. */
+  /** Saves the typed search. A text that the engine has not answered is saved when its answer arrives, and a held text stays typed. */
   acceptSearch(): void {
     const { file, view } = this.#document;
     if (!file || !view) return;
@@ -713,7 +713,7 @@ export class QueryView extends Component implements HistorySurface {
     this.#document.replaceFile(accepted.file);
   }
 
-  /** Saves the text of the search field, and drops a text that cannot be saved. */
+  /** Saves the typed search as its field closes, and drops a held text. */
   leaveSearch(): void {
     if (this.state.getState().typed === null) return;
     this.acceptSearch();

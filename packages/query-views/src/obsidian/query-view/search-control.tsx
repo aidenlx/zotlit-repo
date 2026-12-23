@@ -25,14 +25,14 @@ import { SearchInput } from "#obsidian/search-input/search-input.tsx";
 
 export interface FieldBar {
   readonly open: boolean;
-  /** A person opened the field, so it takes the focus. */
+  /** A person opened the field or typed in it. A field that opens with the view does not take the focus. */
   readonly asked: boolean;
   readonly buttonRef: RefObject<HTMLButtonElement | null>;
   readonly show: () => void;
   readonly close: () => void;
 }
 
-/** A field that a button opens. Until a person opens or closes it, it follows `initially`. */
+/** The field follows `initially` until a person opens or closes it. */
 function useFieldBar(initially: boolean, onClose: () => void): FieldBar {
   const [shown, setShown] = useState<boolean | null>(null);
   const buttonRef = useRef<HTMLButtonElement>(null);
