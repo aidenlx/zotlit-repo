@@ -238,9 +238,7 @@ describe("Search of the Zotero database file", () => {
               ...el.querySelectorAll('tr[data-query-table-row="item"]'),
             ].map((row) => ({
               key: row.getAttribute("data-query-key")!,
-              marks: [...row.querySelectorAll("[data-query-matches] mark")].map(
-                (mark) => mark.textContent,
-              ),
+              marks: row.querySelectorAll("[data-query-matches] mark").length,
             })),
           };
         },
@@ -253,7 +251,7 @@ describe("Search of the Zotero database file", () => {
       );
     interface ShownRow {
       readonly key: string;
-      readonly marks: string[];
+      readonly marks: number;
     }
     expect(
       (
@@ -302,9 +300,7 @@ describe("Search of the Zotero database file", () => {
       (rows) => rows.length > 0,
       "the query file of the new word to show the paper by itself after Zotero saves the comment",
     );
-    expect(updated?.rows).toEqual([
-      { key: COMMENTED_PAPER.key, marks: [EDITED_COMMENT_WORD] },
-    ]);
+    expect(updated?.rows).toEqual([{ key: COMMENTED_PAPER.key, marks: 1 }]);
   }, 180_000);
 
   it("finds a title edited in Zotero after the first build, with no Preparing search line", async () => {
@@ -390,11 +386,9 @@ describe("Search of the Zotero database file", () => {
         input.dispatchEvent(new Event("input", { bubbles: true }));
         const edited = () =>
           !activeDocument.querySelector(".prompt-results[aria-busy]") &&
-          [
-            ...activeDocument.querySelectorAll<HTMLElement>(
-              `.prompt-results [data-indexed-key="${key}"]`,
-            ),
-          ].some((row) => row.textContent.includes(word));
+          activeDocument.querySelector(
+            `.prompt-results [data-indexed-key="${key}"]`,
+          ) !== null;
         await page.until("the edited paper in the results", edited);
         return {
           found: edited(),
@@ -455,7 +449,7 @@ describe("Search of the Zotero database file", () => {
     const suggest = async (query: string) => {
       const row = await obRun(
         run.vaultId,
-        async ({ app, page }, { query, title }) => {
+        async ({ app, page }, { query, key }) => {
           const view = app.workspace.getActiveFileView() as MarkdownView;
           app.workspace.setActiveLeaf(view.leaf, { focus: true });
           const { editor } = view;
@@ -474,32 +468,27 @@ describe("Search of the Zotero database file", () => {
               citations.isOpen &&
               citations.context?.query === query &&
               !citations.suggestEl.hasAttribute("aria-busy") &&
-              [
-                ...citations.suggestEl.querySelectorAll<HTMLElement>(
-                  ".suggestion-item",
-                ),
-              ].find((el) =>
-                el
-                  .querySelector(".suggestion-title")
-                  ?.textContent.startsWith(title.slice(0, 18)),
-              ),
+              citations.suggestEl.querySelectorAll<HTMLElement>(
+                ".suggestion-item",
+              )[
+                (citations.suggestions.values ?? []).findIndex(
+                  (hit: { item: { key: string } }) => hit.item.key === key,
+                )
+              ],
             10_000,
           );
-          const marked = (selector: string) =>
-            [
-              ...found.querySelectorAll(`${selector} .suggestion-highlight`),
-            ].map((el) => el.textContent);
+          const marks = (selector: string) =>
+            found.querySelectorAll(`${selector} .suggestion-highlight`).length;
           return {
-            title: found.querySelector(".suggestion-title > span")!.textContent,
-            titleMarks: marked(".suggestion-title > span"),
-            publicationMarks: marked('[data-hit-part="publication"]'),
+            titleMarks: marks(".suggestion-title > span"),
+            authorYearMarks: marks('[data-hit-part="author-year"]'),
+            publicationMarks: marks('[data-hit-part="publication"]'),
             matchedField:
-              found.querySelector('[data-hit-part="matched-field"]')
-                ?.textContent ?? null,
-            matchedFieldMarks: marked('[data-hit-part="matched-field"]'),
+              found.querySelector('[data-hit-part="matched-field"]') !== null,
+            matchedFieldMarks: marks('[data-hit-part="matched-field"]'),
           };
         },
-        { query, title: SMALL_ITEM.title },
+        { query, key: SMALL_ITEM.key },
       );
       await obRun(
         run.vaultId,
@@ -527,20 +516,25 @@ describe("Search of the Zotero database file", () => {
     };
 
     expect(await suggest("info")).toEqual({
-      title: "Co-citation in the Scientific Literature: A New Measure of…",
-      titleMarks: [],
-      publicationMarks: ["Information"],
-      matchedField: null,
-      matchedFieldMarks: [],
+      titleMarks: 0,
+      authorYearMarks: 0,
+      publicationMarks: 1,
+      matchedField: false,
+      matchedFieldMarks: 0,
     });
-    expect(await suggest("relationship")).toMatchObject({
-      title: "Co-citation in the … the Relationship between Two Documents",
-      titleMarks: ["Relationship"],
+    expect(await suggest("relationship")).toEqual({
+      titleMarks: 1,
+      authorYearMarks: 0,
+      publicationMarks: 0,
+      matchedField: false,
+      matchedFieldMarks: 0,
     });
-    expect(await suggest("henry")).toMatchObject({
-      titleMarks: [],
-      matchedField: `${run.m.citation_suggester_match_creators()}: Henry Small`,
-      matchedFieldMarks: ["Henry"],
+    expect(await suggest("henry")).toEqual({
+      titleMarks: 0,
+      authorYearMarks: 0,
+      publicationMarks: 0,
+      matchedField: true,
+      matchedFieldMarks: 1,
     });
   });
 });

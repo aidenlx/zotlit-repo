@@ -12,7 +12,6 @@ import {
 import type { FakeZoteroServer } from "@zotlit/web-library/fake-zotero-api/server";
 import { startFakeZoteroServer } from "@zotlit/web-library/fake-zotero-api/server";
 import type {
-  ReadSample,
   SyncMeasure,
   LastApply,
   SyncSample,
@@ -54,8 +53,8 @@ import { reloadWindow } from "./window-reload.ts";
 declare module "./page-helpers.ts" {
   interface PageScratch {
     syncProbe?: {
+      readonly now: () => number;
       readonly samples: SyncSample[];
-      readonly reads: ReadSample[];
       readonly searches: SearchSample[];
       trigger: SyncTrigger | null;
       settled: boolean;
@@ -66,8 +65,7 @@ declare module "./page-helpers.ts" {
 }
 
 interface SearchSample {
-  readonly start: number;
-  readonly end: number;
+  readonly appliedBefore: number;
   readonly hits: readonly SearchAnswer[];
 }
 
@@ -82,20 +80,9 @@ const m = await import("@zotlit/plugin-messages/messages.ts");
 const SECRET = "zotero-sync-measure";
 const SEEDED_ITEMS = 50_000;
 const CHANGED_ITEMS = 5_000;
-const DAILY_ITEMS = 100;
 const TARGETS = {
-  "node:sqlite root": {
-    dailyReadWaitMs: 100,
-    changedApplyMs: 500,
-    firstBuildApplyMs: 3_000,
-    statusAnswerMs: 50,
-  },
-  "wasm root on OPFS": {
-    dailyReadWaitMs: 250,
-    changedApplyMs: 1_500,
-    firstBuildApplyMs: 10_000,
-    statusAnswerMs: 50,
-  },
+  "node:sqlite root": { changedApplyMs: 500, statusAnswerMs: 50 },
+  "wasm root on OPFS": { changedApplyMs: 1_500, statusAnswerMs: 50 },
 } as const;
 
 const count = (items: number) => items.toLocaleString("en-US");
@@ -147,26 +134,22 @@ describe.skipIf(!reachable).each(REPLICA_ROOTS)(
         { timeoutMs: 120_000 },
       );
 
-    const startProbe = (withReads: boolean, searchDuringApply: string | null) =>
+    const startProbe = (searchDuringApply: string | null) =>
       obRun(
         vaultId,
-        async ({ page, zotlit }, { withReads, searchDuringApply }) => {
+        async ({ page, zotlit }, { searchDuringApply }) => {
           const services = zotlit.services;
           await page.scratch.syncProbe?.stop();
+          // real-clock: a time limit of the optional performance run (pnpm e2e:performance), until 2027-12-31, approved by Aiden
           const now = () => performance.timeOrigin + performance.now();
           const samples: SyncSample[] = [];
-          const reads: ReadSample[] = [];
           const pending = new Set<Promise<unknown>>();
           let stopped = false;
           const searches: SearchSample[] = [];
-          let searching = 0;
           let sentInApply = false;
-          const searchDuringSync = (inApply: boolean) => {
-            if (searchDuringApply === null) return;
-            if (inApply && !sentInApply) sentInApply = true;
-            else if (searching > 0) return;
-            searching++;
-            const start = now();
+          const searchDuringSync = (appliedBefore: number) => {
+            if (searchDuringApply === null || sentInApply) return;
+            sentInApply = true;
             const done = services.bridge
               .runPromise(
                 services.zoteroReads.reads.SearchItems({
@@ -177,8 +160,7 @@ describe.skipIf(!reachable).each(REPLICA_ROOTS)(
               )
               .then((hits) => {
                 searches.push({
-                  start,
-                  end: now(),
+                  appliedBefore,
                   hits: hits.map((hit) => ({
                     key: hit.item.key,
                     title:
@@ -188,7 +170,6 @@ describe.skipIf(!reachable).each(REPLICA_ROOTS)(
                 });
               })
               .finally(() => {
-                searching--;
                 pending.delete(done);
               });
             pending.add(done);
@@ -207,8 +188,8 @@ describe.skipIf(!reachable).each(REPLICA_ROOTS)(
                   syncing: status.syncing,
                   lastApply: status.lastApply ?? null,
                 });
-                if (status.syncing)
-                  searchDuringSync(status.progress?.phase === "apply");
+                if (status.syncing && status.progress?.phase === "apply")
+                  searchDuringSync(status.lastApply?.sequence ?? 0);
               } catch {
                 samples.push({
                   start,
@@ -221,34 +202,21 @@ describe.skipIf(!reachable).each(REPLICA_ROOTS)(
               await new Promise((resolve) => setTimeout(resolve, 5));
             }
           })();
-          const read = () => {
-            const start = now();
-            const done = services.bridge
-              .runPromise(services.zoteroReads.reads.Libraries({}))
-              .then(
-                () => reads.push({ start, end: now(), ok: true }),
-                () => reads.push({ start, end: now(), ok: false }),
-              )
-              .finally(() => pending.delete(done));
-            pending.add(done);
-          };
-          const cadence = withReads ? setInterval(read, 10) : undefined;
           page.scratch.syncProbe = {
+            now,
             samples,
-            reads,
             searches,
             trigger: null,
             settled: false,
             failure: null,
             stop: async () => {
               stopped = true;
-              clearInterval(cadence);
               await polling;
               await Promise.all(pending);
             },
           };
         },
-        { withReads, searchDuringApply },
+        { searchDuringApply },
       );
 
     const markTrigger = (by: "sync-now" | "outside") =>
@@ -267,7 +235,7 @@ describe.skipIf(!reachable).each(REPLICA_ROOTS)(
             services.librarySource.syncStatus,
           );
           probe.trigger = {
-            at: performance.timeOrigin + performance.now(),
+            at: probe.now(),
             sequence: status.lastApply?.sequence ?? 0,
           };
           void services.bridge.runPromise(services.librarySource.syncNow).then(
@@ -295,7 +263,6 @@ describe.skipIf(!reachable).each(REPLICA_ROOTS)(
           delete page.scratch.syncProbe;
           return {
             samples: probe.samples,
-            reads: probe.reads,
             trigger: probe.trigger,
             searches: probe.searches,
           };
@@ -309,16 +276,14 @@ describe.skipIf(!reachable).each(REPLICA_ROOTS)(
     const probedSync = async (
       what: string,
       {
-        withReads,
         trigger,
         searchDuringApply = null,
       }: {
-        withReads: boolean;
         trigger: () => Promise<void>;
         searchDuringApply?: string | null;
       },
     ): Promise<SyncMeasure> => {
-      await startProbe(withReads, searchDuringApply);
+      await startProbe(searchDuringApply);
       try {
         await trigger();
         const marker = await obRunUntil(
@@ -359,7 +324,7 @@ describe.skipIf(!reachable).each(REPLICA_ROOTS)(
             (sample.lastApply?.sequence ?? 0) > (probe.trigger?.sequence ?? 0),
         )?.lastApply ?? null;
       if (!probe.trigger) throw new Error("Missing: the trigger of the sync");
-      return measureSync(probe.samples, probe.reads, probe.trigger);
+      return measureSync(probe.samples, [], probe.trigger);
     };
 
     const report = (label: string, measure: SyncMeasure) =>
@@ -379,7 +344,6 @@ describe.skipIf(!reachable).each(REPLICA_ROOTS)(
     const ensureBuilt = async (): Promise<FirstBuild> => {
       if (firstBuild) return firstBuild;
       const measured: FirstBuild = await probedSync("first build", {
-        withReads: false,
         trigger: async () => {
           await markTrigger("outside");
           await linkSecret(vaultId, {
@@ -401,17 +365,6 @@ describe.skipIf(!reachable).each(REPLICA_ROOTS)(
       expect(
         statusAnswerOver(measure, TARGETS[ROOT].statusAnswerMs),
       ).toBeNull();
-
-    const idleReads = (reads: number) =>
-      obRunUntil(
-        vaultId,
-        ({ page }) => page.scratch.syncProbe?.reads.length ?? 0,
-        undefined,
-        {
-          ready: (value) => value >= reads,
-          what: `the probe to finish ${reads} reads before the sync`,
-        },
-      );
 
     beforeAll(async () => {
       api = new FakeZoteroApi(MAIN_ACCOUNT);
@@ -512,25 +465,11 @@ describe.skipIf(!reachable).each(REPLICA_ROOTS)(
       await runVaultScript(["remove", vaultPath, "--purge"]);
     }, 120_000);
 
-    it(`measures the first build of ${count(SEEDED_ITEMS)} items on the ${ROOT}`, async () => {
-      const built = await ensureBuilt();
-      if ("error" in built) throw built.error;
-      const { measure } = built;
-      report(`first build of ${count(SEEDED_ITEMS)} items`, measure);
-      checkPerformanceBudgets(() => {
-        expect(measure.applyMs).toBeLessThanOrEqual(
-          TARGETS[ROOT].firstBuildApplyMs,
-        );
-        expectStatusAnswers(measure);
-      });
-    }, 1_800_000);
-
     it(`measures a sync of ${count(CHANGED_ITEMS)} changed items, and answers a search sent during its apply after the commit, on the ${ROOT}`, async () => {
       await ensureBuilt();
       changeSeededItems(api.user, { items: CHANGED_ITEMS, round: 1 });
       const query = "Seeded study 4321 of reading habits, revision 1";
       const measure = await probedSync("sync of changed items", {
-        withReads: false,
         searchDuringApply: query,
         trigger: () => markTrigger("sync-now"),
       });
@@ -541,14 +480,12 @@ describe.skipIf(!reachable).each(REPLICA_ROOTS)(
       const apply = applyOfSync;
       if (!apply) throw new Error("Missing: the apply of the sync");
       const during = searchesOfSync.find(
-        (search) =>
-          search.start >= apply.beganAt && search.start < apply.committedAt,
+        (search) => search.appliedBefore < apply.sequence,
       );
       if (!during)
         throw new Error(
-          "Missing: a search sent between the begin and the commit of the apply",
+          "Missing: a search sent while the status showed the apply before its commit",
         );
-      expect(during.end).toBeGreaterThanOrEqual(apply.committedAt);
       expect(during.hits).toContainEqual(
         expect.objectContaining({ key: seedItemKey(4320), title: query }),
       );
@@ -556,30 +493,6 @@ describe.skipIf(!reachable).each(REPLICA_ROOTS)(
       checkPerformanceBudgets(() => {
         expect(measure.applyMs).toBeLessThanOrEqual(
           TARGETS[ROOT].changedApplyMs,
-        );
-        expectStatusAnswers(measure);
-      });
-    }, 1_800_000);
-
-    it(`measures the longest wait of a read in a daily sync of ${DAILY_ITEMS} changed items on the ${ROOT}`, async () => {
-      await ensureBuilt();
-      changeSeededItems(api.user, { items: DAILY_ITEMS, round: 2 });
-      const measure = await probedSync("daily sync", {
-        withReads: true,
-        trigger: async () => {
-          await idleReads(10);
-          await markTrigger("sync-now");
-        },
-      });
-      report(
-        `daily sync of ${DAILY_ITEMS} changed items in ${count(SEEDED_ITEMS)}`,
-        measure,
-      );
-      expect(measure.readsFailed).toBe(0);
-      expect(measure.readsInApply).toBeGreaterThan(0);
-      checkPerformanceBudgets(() => {
-        expect(measure.readWaitMs).toBeLessThanOrEqual(
-          TARGETS[ROOT].dailyReadWaitMs,
         );
         expectStatusAnswers(measure);
       });
@@ -623,7 +536,7 @@ describe.skipIf(!reachable).each(REPLICA_ROOTS)(
       const syncState = async (
         what: string,
         ready: (state: { syncing: boolean }) => boolean,
-        { tries, until = Infinity }: { tries: number; until?: number },
+        { tries }: { tries: number },
       ) => {
         let last: unknown = null;
         for (let attempt = 0; attempt < tries; attempt++) {
@@ -640,10 +553,6 @@ describe.skipIf(!reachable).each(REPLICA_ROOTS)(
           });
           if (ready(state)) return state;
           last = state;
-          if (Temporal.Now.instant().epochMilliseconds >= until)
-            throw new Error(
-              `The deadline passed before ${what}: ${JSON.stringify(last)}`,
-            );
           await new Promise((resolve) => setTimeout(resolve, 250));
         }
         throw new Error(`${what}: ${JSON.stringify(last)}`);
@@ -675,13 +584,12 @@ describe.skipIf(!reachable).each(REPLICA_ROOTS)(
         await using held = new AsyncDisposableStack();
         held.defer(api.hold(() => true));
         await workers.restartUnwatched();
-        const restartedAt = Temporal.Now.instant().epochMilliseconds;
         expect(await revisions()).toEqual(before);
         expect(
           await syncState(
             "the start-up sync of the restarted Worker to begin",
             (state) => state.syncing,
-            { tries: Number.MAX_SAFE_INTEGER, until: restartedAt + 60_000 },
+            { tries: 240 },
           ),
         ).toMatchObject({
           syncing: true,

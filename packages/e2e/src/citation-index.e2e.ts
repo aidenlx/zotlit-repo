@@ -70,7 +70,6 @@ async function preserveFixture(vaultId: string): Promise<AsyncDisposableStack> {
     await backup(source, path);
   }
   cleanup.defer(async () => {
-    const started = performance.now();
     // Write the saved bytes into the same file. A copy over the file makes a
     // new file for the search index, and the index then builds again from
     // zero, which can take longer than the test limit on a slow runner.
@@ -89,9 +88,6 @@ async function preserveFixture(vaultId: string): Promise<AsyncDisposableStack> {
       undefined,
       { timeoutMs: 120000 },
     );
-    console.info("Refresh after the restore of the fixture database", {
-      ms: Math.round(performance.now() - started),
-    });
     // Each change of the answer goes to the log, because the test limit can
     // end the run before this wait ends.
     let last: RestoreAnswer | null = null;
@@ -115,10 +111,10 @@ async function preserveFixture(vaultId: string): Promise<AsyncDisposableStack> {
         { itemKey: item.key },
       );
       if (JSON.stringify(answer) !== JSON.stringify(last))
-        console.info("Search after the restore of the fixture database", {
-          ms: Math.round(performance.now() - started),
-          ...answer,
-        });
+        console.info(
+          "Search after the restore of the fixture database",
+          answer,
+        );
       last = answer;
       return answer.title === item.title;
     }, 240);
@@ -257,7 +253,9 @@ describe.skipIf(!reachable)("Citation Index renderer responsiveness", () => {
                 using _disposeProjection = projection;
                 projection.set(request);
                 await first.promise;
-                let previous = performance.now(),
+                // real-clock: a time limit of the optional performance run (pnpm e2e:performance), until 2027-12-31, approved by Aiden
+                const now = () => performance.now();
+                let previous = now(),
                   heldThroughout = true;
                 using cleanup = new DisposableStack();
                 const changed = Promise.withResolvers<void>();
@@ -267,9 +265,9 @@ describe.skipIf(!reachable)("Citation Index renderer responsiveness", () => {
                   }),
                 );
                 const sample = () => {
-                  const now = performance.now();
-                  gaps.push(now - previous);
-                  previous = now;
+                  const sampled = now();
+                  gaps.push(sampled - previous);
+                  previous = sampled;
                   heldThroughout &&=
                     projection.current?.value.citekeyOf(key) === expected;
                 };
@@ -286,11 +284,11 @@ describe.skipIf(!reachable)("Citation Index renderer responsiveness", () => {
                 });
                 const reads = (async () => {
                   do {
-                    const started = performance.now();
+                    const started = now();
                     const hits = await s.itemLookup.search(itemTitle, {
                       limit: 1,
                     });
-                    readMs.push(performance.now() - started);
+                    readMs.push(now() - started);
                     readsCorrect &&=
                       hits.length === 1 &&
                       hits[0]!.item.itemID === expectedItemId &&
@@ -302,9 +300,9 @@ describe.skipIf(!reachable)("Citation Index renderer responsiveness", () => {
                 })();
                 const citationReads = (async () => {
                   do {
-                    const started = performance.now();
+                    const started = now();
                     await s.bridge.runPromise(lookup.read(request));
-                    citationReadMs.push(performance.now() - started);
+                    citationReadMs.push(now() - started);
                     await new Promise((resolve) => setTimeout(resolve, 0));
                   } while (refreshing);
                 })();
@@ -440,10 +438,12 @@ describe.skipIf(!reachable)("Citation Index renderer responsiveness", () => {
             await obRun(
               vaultId,
               async (
-                { zotlit },
+                { zotlit, page },
                 { itemKey, expectedItemId, expectedTitle },
               ) => {
                 const s = zotlit.services;
+                // real-clock: a time limit of the optional performance run (pnpm e2e:performance), until 2027-12-31, approved by Aiden
+                const now = () => performance.now();
                 using cleanup = new DisposableStack();
                 const changed = Promise.withResolvers<void>();
                 cleanup.defer(
@@ -467,27 +467,25 @@ describe.skipIf(!reachable)("Citation Index renderer responsiveness", () => {
                   refreshed = true;
                 });
                 s.bridge.runAndForget(s.zoteroReads.refresh);
-                const deadline = performance.now() + 60000;
-                do {
-                  const start = performance.now();
-                  const hits = await s.itemLookup.search(itemKey, {
-                    limit: 1,
-                  });
-                  maximum = Math.max(maximum, performance.now() - start);
-                  samples++;
-                  correct &&=
-                    hits.length === 1 &&
-                    hits[0]!.item.itemID === expectedItemId;
-                  fresh =
-                    (hits[0] && "title" in hits[0].item.fields
-                      ? "title" in hits[0].item.fields
+                await page.until(
+                  "the search to give the changed title once the refresh published",
+                  async () => {
+                    const start = now();
+                    const hits = await s.itemLookup.search(itemKey, {
+                      limit: 1,
+                    });
+                    maximum = Math.max(maximum, now() - start);
+                    samples++;
+                    correct &&=
+                      hits.length === 1 &&
+                      hits[0]!.item.itemID === expectedItemId;
+                    fresh =
+                      (hits[0] && "title" in hits[0].item.fields
                         ? hits[0].item.fields.title
-                        : undefined
-                      : undefined) === expectedTitle;
-                  await new Promise((resolve) => setTimeout(resolve, 50));
-                } while (
-                  (!refreshed || !fresh) &&
-                  performance.now() < deadline
+                        : undefined) === expectedTitle;
+                    return refreshed && fresh;
+                  },
+                  60000,
                 );
                 await settled;
                 return { maximum, samples, correct, fresh };
@@ -556,13 +554,15 @@ describe.skipIf(!reachable)("Citation Index renderer responsiveness", () => {
         vaultId,
         async ({ zotlit }, { itemKey, expectedItemID, expected }) => {
           const s = zotlit.services;
+          // real-clock: a time limit of the optional performance run (pnpm e2e:performance), until 2027-12-31, approved by Aiden
+          const now = () => performance.now();
           const rounds = [];
           for (let round = 0; round < 3; round++) {
             let done = false;
-            const start = performance.now();
+            const start = now();
             const summary = s.bridge
               .runPromise(s.zoteroReads.reads.ConnectionReadout({}))
-              .then((result) => ({ ...result, ms: performance.now() - start }));
+              .then((result) => ({ ...result, ms: now() - start }));
             const selection = Promise.all(
               expected.map(async (library) => {
                 const ids = await s.bridge.runPromise(
@@ -586,9 +586,9 @@ describe.skipIf(!reachable)("Citation Index renderer responsiveness", () => {
               samples = 0,
               correct = true;
             do {
-              const start = performance.now();
+              const start = now();
               const hits = await s.itemLookup.search(itemKey, { limit: 1 });
-              maximum = Math.max(maximum, performance.now() - start);
+              maximum = Math.max(maximum, now() - start);
               samples++;
               correct &&=
                 hits.length === 1 && hits[0]!.item.itemID === expectedItemID;
