@@ -127,6 +127,27 @@ it("keeps a dash that is alone on its line", async () => {
   ]);
 });
 
+it("drops a hyphen that divides a word, and keeps a dash after a space", async () => {
+  const record = await recordOf(
+    onePage(
+      [
+        text("We demon-", 700),
+        text("strated a treatment -", 660),
+        text("received treatment", 620),
+      ].join("\n"),
+      {},
+    ),
+  );
+
+  expect(
+    firstPage(record).lines.map((line) => [line.text, line.hyphenDropped]),
+  ).toEqual([
+    ["We demon", true],
+    ["strated a treatment -", false],
+    ["received treatment", false],
+  ]);
+});
+
 it("keeps the coordinates of a page whose box does not start at zero", async () => {
   const record = await recordOf(
     onePage(`${text("Text", 900, 150)} 150 600 200 50 re f`, {

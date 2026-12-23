@@ -28,6 +28,12 @@ it.for([
     quote: { quote: "river", before: "One " },
   },
   {
+    what: "to the page end for a match of a word over it",
+    text: "We have demon\u{ad}strated it.",
+    ranges: [[8, 21]],
+    quote: { quote: "demon", before: "We have " },
+  },
+  {
     what: "with no words for a page with no match",
     text: "One river",
     ranges: [],
