@@ -52,7 +52,7 @@ const queryAnswer = async (object: string) =>
   JSON.parse(
     await answered(
       `query of ${object}`,
-      worker.call<string>(object, "query", QUERY),
+      worker.read(object, "query", QUERY),
       AT_ONCE_MS,
     ),
   ) as { ok: boolean; diagnostic?: { code: string } };
@@ -117,7 +117,7 @@ test("an erase while a read waits for a sync whose request gets no answer answer
     await worker.call(object, "holdReadsAfterCheck");
     await worker.call(object, "sync", { userID, apiKey });
     await key.reached;
-    const read = worker.call<string>(object, "query", QUERY);
+    const read = worker.read(object, "query", QUERY);
     await answered("the read after its check", worker.call(object, "readHeld"));
     key.release();
     await library.reached;

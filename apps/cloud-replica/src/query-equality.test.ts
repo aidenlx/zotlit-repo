@@ -61,20 +61,17 @@ async function firstRow(args: CliArguments) {
 
 test(
   "replays the recovery matrix on the cloud copy",
-  () =>
-    verifyCloudCorrections((args) =>
-      worker.call<string>("library", "query", args),
-    ),
+  () => verifyCloudCorrections((args) => worker.read("library", "query", args)),
   60_000,
 );
 
 test("the cloud recommends only inline results", async () => {
-  const full = await worker.call<string>("library", "guide", {});
-  expect(
-    await worker.call<string>("library", "guide", { topic: "cancel" }),
-  ).toContain("invalid-argument");
+  const full = await worker.read("library", "guide", {});
+  expect(await worker.read("library", "guide", { topic: "cancel" })).toContain(
+    "invalid-argument",
+  );
   const refused = JSON.parse(
-    await worker.call<string>("library", "query", {
+    await worker.read("library", "query", {
       limit: "2",
       output: "/absolute/path/items.json",
     }),
@@ -86,7 +83,7 @@ test("the cloud recommends only inline results", async () => {
     .not.toMatch(
       /\b(?:exports?(?!-unavailable:)|cancel\w*|output|csv|tsv)\b/iu,
     );
-  const reply = await worker.call<string>("library", "query", {
+  const reply = await worker.read("library", "query", {
     sort: "title",
     limit: "all",
   });
@@ -98,11 +95,11 @@ test("the cloud recommends only inline results", async () => {
 });
 
 test("the cloud can run the non-search examples as printed in the guide", async () => {
-  const full = await worker.call<string>("library", "guide", {});
+  const full = await worker.read("library", "guide", {});
   for (const command of full.matchAll(/\bzotlit:[\w-]+/gu))
     expect(guideMethods.has(command[0]), command[0]).toBe(true);
 
-  const search = await worker.call<string>("library", "guide", {
+  const search = await worker.read("library", "guide", {
     topic: "search",
   });
   const ran = new Set<string>();
@@ -112,7 +109,7 @@ test("the cloud can run the non-search examples as printed in the guide", async 
       expect(supportsArgument("none", key), line).toBe(true);
     const method = guideMethods.get(command);
     if (!method) throw new Error(line);
-    const text = await worker.call<string>("library", method, args);
+    const text = await worker.read("library", method, args);
     if (method === "guide") {
       if (!full.includes(text)) throw new Error(line);
       continue;
@@ -126,8 +123,7 @@ test("the cloud can run the non-search examples as printed in the guide", async 
 });
 
 test("the full guide and each topic teach only searches that the cloud query can run", async () => {
-  const guide = (args: CliArguments) =>
-    worker.call<string>("library", "guide", args);
+  const guide = (args: CliArguments) => worker.read("library", "guide", args);
   const full = await guide({});
   const search = await guide({ topic: "search" });
   for (const topic of guideTopicNames("none")) {
@@ -139,7 +135,7 @@ test("the full guide and each topic teach only searches that the cloud query can
   for (const { name } of SEARCH_SCHEMA.keys)
     expect(search.includes(`${name}:`), name).toBe(true);
   const items = rows(
-    await worker.call<string>("library", "query", {
+    await worker.read("library", "query", {
       fields: "title,itemType,date.year",
       limit: "all",
     }),
@@ -158,9 +154,9 @@ test("the full guide and each topic teach only searches that the cloud query can
   );
   expect(commands).toHaveLength(expected.length);
   for (const [index, { line, args }] of commands.entries()) {
-    const reply = JSON.parse(
-      await worker.call<string>("library", "query", args),
-    ) as { rows: { indexedKey: string }[] };
+    const reply = JSON.parse(await worker.read("library", "query", args)) as {
+      rows: { indexedKey: string }[];
+    };
     expect(reply, line).toMatchObject({
       ok: true,
       warnings: [],
@@ -216,9 +212,7 @@ test.each([
 ])(
   "the cloud gives a supported recovery for %o",
   async (args, code, suggestions) => {
-    const reply = JSON.parse(
-      await worker.call<string>("library", "query", args),
-    ) as {
+    const reply = JSON.parse(await worker.read("library", "query", args)) as {
       diagnostic?: { code: string; suggestions: string[] };
       warnings?: { code: string; suggestions: string[] }[];
     };
@@ -245,12 +239,12 @@ test.each([
     ...params,
   };
   const { diagnostic } = JSON.parse(
-    await worker.call<string>("library", "query", args),
+    await worker.read("library", "query", args),
   ) as { diagnostic: { suggestions: string[] } };
   expect(diagnostic.suggestions).toHaveLength(1);
   for (const suggestion of diagnostic.suggestions) {
     const [correction] = guideCommands(`obsidian zotlit:query ${suggestion}`);
-    const reply = await worker.call<string>("library", "query", {
+    const reply = await worker.read("library", "query", {
       ...args,
       ...correction!.args,
     });
@@ -294,7 +288,7 @@ describe("the cloud copy answers as the Node driver does", () => {
     const expected = await node.query(request);
     expect(JSON.parse(expected)).toMatchObject({ ok: true });
     expect(rows(expected).length).toBeGreaterThan(0);
-    expect(await worker.call("library", "query", request)).toBe(expected);
+    expect(await worker.read("library", "query", request)).toBe(expected);
   });
 
   test
@@ -314,12 +308,12 @@ describe("the cloud copy answers as the Node driver does", () => {
   ])("values %o", async (args) => {
     const expected = await node.values(args);
     expect(JSON.parse(expected)).toMatchObject({ ok: true });
-    expect(await worker.call("library", "values", args)).toBe(expected);
+    expect(await worker.read("library", "values", args)).toBe(expected);
   });
 
   test("schema", async () => {
     const expected = await node.schema({});
     expect(JSON.parse(expected)).toMatchObject({ ok: true });
-    expect(await worker.call("library", "schema", {})).toBe(expected);
+    expect(await worker.read("library", "schema", {})).toBe(expected);
   });
 });
