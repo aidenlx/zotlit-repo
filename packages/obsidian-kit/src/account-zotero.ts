@@ -53,6 +53,8 @@ export class AccountZotero extends Context.Service<
     readonly current: Effect.Effect<AccountZoteroState>;
     readonly refresh: Effect.Effect<AccountZoteroState>;
     readonly openAccountPage: Effect.Effect<void, Error>;
+    /** The account page at its entry that asks Zotero for edit access again. */
+    readonly openAccessPage: Effect.Effect<void, Error>;
     /** After Zotero refused `key`: reads the connection again, one time for each held key. */
     renew(key: Redacted.Redacted<string>): Effect.Effect<AccountZoteroState>;
     /** After Zotero refused `key`: renews it the first time, and tells ZotLit Cloud the second time. */

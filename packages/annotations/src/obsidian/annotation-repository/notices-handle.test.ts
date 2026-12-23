@@ -33,6 +33,7 @@ async function open() {
       },
       cardShown: () => false,
       revealAnnotation: () => undefined,
+      online: null,
     }).pipe(
       Layer.provide(
         Layer.mergeAll(

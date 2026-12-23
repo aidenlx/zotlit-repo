@@ -6,16 +6,15 @@ import { Events } from "obsidian";
 import { ObsidianApp } from "@zotlit/obsidian-kit/obsidian-app.ts";
 import { stubService } from "@zotlit/plugin-kernel/__fixtures__/service-stub.ts";
 import type { ReaderApi } from "@zotlit/reader-api";
-import { answerConnect, READER_API } from "@zotlit/reader-api";
+import { answerConnect } from "@zotlit/reader-api";
 
+import { refuseConnect } from "#__fixtures__/reader-answer.ts";
 import { readerHandshake } from "#obsidian/reader-connection/handshake.ts";
 import { layerReaderConnection } from "#obsidian/reader-connection/service.ts";
 import { readerStatusChanges } from "#obsidian/reader-connection/status.ts";
 
-function readerApi(major: number): ReaderApi {
+function readerApi(): ReaderApi {
   return stubService<ReaderApi>("ReaderApi", {
-    api: { major, minor: READER_API.minor },
-    readerVersion: "2.0.0",
     addExtension: () => () => {},
     onClose: () => () => {},
     routeEmbeds: () => () => {},
@@ -52,12 +51,6 @@ const statusPresentation = Effect.fnUntraced(function* (options: {
   return Option.getOrThrow(head);
 });
 
-const answering =
-  (major: number) =>
-  (events: Events): void => {
-    answerConnect(events, new Map([[major, readerApi(major)]]));
-  };
-
 it.effect(
   "asks to install ZotLit Reader when Obsidian lists no such plugin",
   () =>
@@ -79,24 +72,24 @@ it.effect("asks to turn on ZotLit Reader when it is installed but off", () =>
 );
 
 it.effect(
-  "asks to update ZotLit Reader when the running Reader refuses ZotLit's contract",
+  "asks to update ZotLit Reader when the running Reader has an older contract",
   () =>
     Effect.gen(function* () {
       const statusPresentationResult = yield* statusPresentation({
         installed: true,
-        answer: answering(READER_API.major - 1),
+        answer: (events) => refuseConnect(events, "reader"),
       });
       expect(statusPresentationResult).toBe("update-reader");
     }),
 );
 
 it.effect(
-  "asks to update ZotLit when the running Reader offers only a newer contract",
+  "asks to update ZotLit when the running Reader has a newer contract",
   () =>
     Effect.gen(function* () {
       const statusPresentationResult = yield* statusPresentation({
         installed: true,
-        answer: answering(READER_API.major + 1),
+        answer: (events) => refuseConnect(events, "client"),
       });
       expect(statusPresentationResult).toBe("update-zotlit");
     }),
@@ -106,7 +99,7 @@ it.effect("says it is connected once the Reader accepts", () =>
   Effect.gen(function* () {
     const statusPresentationResult = yield* statusPresentation({
       installed: true,
-      answer: answering(READER_API.major),
+      answer: (events) => answerConnect(events, readerApi()),
     });
     expect(statusPresentationResult).toBe("connected");
   }),

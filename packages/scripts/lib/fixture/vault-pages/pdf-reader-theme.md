@@ -25,10 +25,9 @@ display menu of the reader toolbar and in **More options** of the reader view.
 | In the light theme, with **Adapt to theme** on, turn on a CSS snippet with `body { --pdf-page-background: #f4ecd8; }`. | The page turns sepia. The "H" stays black and the rectangle stays dark blue. |
 
 The desktop check, `pnpm e2e --project=desktop src/reader.e2e.ts -t R-4`,
-covers the first three rows, the change back to the light theme and the
-background tab on this PDF in the reader view of ZotLit Reader alone, and
-`-t E-13` checks the `--pdf-*` variables and that **Adapt to theme** stays on
-for the next reader.
+covers the option off and on, the change to the dark theme and back, the
+background tab, and the option kept for the next reader, on `chrome.pdf` in
+ZotLit Reader alone. The colours in the table stay manual.
 `packages/pdf-reader/src/core/persist/persist.test.ts` checks that the option
 is kept after a reopen. The snippet row stays manual.
 

@@ -38,6 +38,15 @@ A journey proves that a user can complete one full workflow of a feature. It ass
 
 Spend complexity on failures that happen. When only a constructed test can trigger a failure (an injected fault, a crafted input, a simulated server or a timing that the test holds), tell the maintainer the concrete failure, how likely it is, and what the guard, retry, lock or check costs in complexity. Build it once the maintainer agrees to that finding. A guard of this kind that is already in code you touch stays in place: report its location, failure, likelihood and cost, and the maintainer decides. Keep the scope of the task to what was asked.
 
+## Rules and what enforces them
+
+Add a rule when its mistake happens the second time, with the strongest thing that can enforce it. Delete it when the mistake cannot happen any more.
+
+| Rule                                                                                                                                                 | What enforces it                                                                                                                                            |
+| ---------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Support only the current version of what is not released, such as ZotLit Reader or a stored format: change it in place, with one version in the code | `answerConnect` of `packages/reader-api` for the Reader, `pnpm lint:format-versions` for a version number that is raised too early, and review for the rest |
+| Block a merge only on a finding that occurs in real use                                                                                              | The merge gate of ZotLit Home                                                                                                                               |
+
 ## Target users
 
 ZotLit's primary users are non-technical academics: assume research expertise and little programming knowledge. Design around their research tasks, with familiar academic terms, useful defaults, and complete UI workflows for routine work. Explain choices in terms of research outcomes; introduce technical details when they help the user make a decision.

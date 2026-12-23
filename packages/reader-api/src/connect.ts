@@ -2,14 +2,10 @@ import type { Events } from "obsidian";
 
 import type { ConnectRequest, ReaderApi, RefuseReason } from "./index.ts";
 
+export const READER_API = { major: 1, minor: 13 } as const;
+
 export const CONNECT_EVENT = "zotlit-reader:connect";
 export const READY_EVENT = "zotlit-reader:ready";
-
-export interface ConnectOptions {
-  readonly client: string;
-  readonly major: number;
-  readonly minor: number;
-}
 
 export interface ConnectHandlers {
   onAccept(api: ReaderApi): void;
@@ -19,25 +15,17 @@ export interface ConnectHandlers {
 
 export function connectReader(
   workspace: Events,
-  options: ConnectOptions,
+  client: string,
   handlers: ConnectHandlers,
 ): () => void {
-  const { client, major, minor } = options;
   const connect = () => {
     let answered = false;
     const request: ConnectRequest = {
       client,
-      major,
-      minor,
+      ...READER_API,
       accept: (api) => {
         answered = true;
-        if (api.api.major === major && api.api.minor >= minor)
-          handlers.onAccept(api);
-        else
-          handlers.onRefuse({
-            supported: [api.api.major],
-            readerVersion: api.readerVersion,
-          });
+        handlers.onAccept(api);
       },
       refuse: (reason) => {
         answered = true;
@@ -58,18 +46,18 @@ interface AnswerOptions {
 
 export function answerConnect(
   workspace: Events,
-  apiByMajor: ReadonlyMap<number, ReaderApi>,
+  api: ReaderApi,
   options: AnswerOptions = {},
 ): () => void {
-  const supported = [...apiByMajor.keys()];
-  const readerVersion = apiByMajor.values().next().value?.readerVersion ?? "";
   const answer = (...data: unknown[]) => {
     const request = data[0] as ConnectRequest;
-    const api = apiByMajor.get(request.major);
-    if (api) request.accept(api);
+    const majorsAhead = request.major - READER_API.major;
+    const ahead =
+      majorsAhead === 0 ? request.minor - READER_API.minor : majorsAhead;
+    if (ahead === 0) request.accept(api);
     else {
       options.onRefuse?.(request);
-      request.refuse({ supported, readerVersion });
+      request.refuse({ outdated: ahead > 0 ? "reader" : "client" });
     }
   };
   const connect = workspace.on(CONNECT_EVENT, answer);

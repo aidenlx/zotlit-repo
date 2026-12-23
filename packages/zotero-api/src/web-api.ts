@@ -4,6 +4,7 @@ import { HttpApiEndpoint, HttpApiGroup, HttpApiSchema } from "effect/http-api";
 import {
   Collection,
   Group,
+  GroupRoles,
   Item,
   KeyDescription,
   VersionMap,
@@ -108,6 +109,28 @@ export const WebApi = HttpApiGroup.make("webApi").add(
     "zotero-dataserver@318c442:model/Groups.inc.php:318",
     "zotero-dataserver@318c442:model/API.inc.php:1049",
     "zotero-dataserver@318c442:model/API.inc.php:1105",
+  ]),
+  HttpApiEndpoint.get("groupRoles", "/users/:userID/groups", {
+    params: { userID: Schema.Int },
+    query: {
+      format: Schema.Literal("json"),
+      limit: Schema.Int,
+      start: Schema.Int,
+    },
+    success: HttpApiSchema.WithHeaders(Schema.Array(GroupRoles), {
+      "total-results": Schema.Int,
+    }),
+    error: refusals,
+  }).annotate(Source, [
+    ...common,
+    "zotero-dataserver@318c442:include/config/routes.inc.php:117",
+    "zotero-dataserver@318c442:controllers/GroupsController.php:225",
+    "zotero-dataserver@318c442:controllers/GroupsController.php:270",
+    "zotero-dataserver@318c442:model/Groups.inc.php:106",
+    "zotero-dataserver@318c442:model/Group.inc.php:452",
+    "zotero-dataserver@318c442:model/Group.inc.php:821",
+    "zotero-dataserver@318c442:model/Group.inc.php:836",
+    "zotero-dataserver@318c442:model/API.inc.php:1049",
   ]),
   HttpApiEndpoint.get("group", "/groups/:groupID", {
     params: { groupID: Schema.Int },

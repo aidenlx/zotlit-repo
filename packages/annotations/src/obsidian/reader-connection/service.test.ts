@@ -27,7 +27,7 @@ import type {
   ReaderApi,
   ReaderHostContext,
 } from "@zotlit/reader-api";
-import { answerConnect, READER_API } from "@zotlit/reader-api";
+import { answerConnect } from "@zotlit/reader-api";
 
 import { readerHandshake } from "./handshake.ts";
 import { FALLBACK_NOTICE_KEY } from "./notice.ts";
@@ -51,6 +51,7 @@ import {
   editorFixtureLayer,
   keptInMemory,
 } from "#__fixtures__/pdf-annotation-editor/editor.ts";
+import { refuseConnect } from "#__fixtures__/reader-answer.ts";
 import { PdfAnnotationEditor } from "#obsidian/pdf-annotation-editor/service.ts";
 import {
   layerZotlitPdfReader,
@@ -101,8 +102,6 @@ function fakeApi(viewType = "zotlit-pdf") {
   });
   const open = vi.fn<ReaderApi["open"]>(async () => "opened");
   const api: ReaderApi = {
-    api: READER_API,
-    readerVersion: "1.0.0",
     pdfjsBuild: "test",
     viewType,
     addExtension,
@@ -204,11 +203,11 @@ it.effect("is incompatible with the reason the source gives", () =>
   Effect.gen(function* () {
     const reader = fakeSource();
     const { connection } = yield* buildWith(reader.source);
-    reader.handlers!.onRefuse({ supported: [2], readerVersion: "2.0.0" });
+    reader.handlers!.onRefuse({ outdated: "client" });
     const current = yield* connection.current;
     expect(current).toEqual({
       status: "incompatible",
-      reason: { supported: [2], readerVersion: "2.0.0" },
+      reason: { outdated: "client" },
     });
   }),
 );
@@ -412,7 +411,7 @@ it.effect(
     Effect.gen(function* () {
       const { api, open } = fakeApi();
       const { workspace, connection, reader } = yield* handshakeReader(
-        (events) => answerConnect(events, new Map([[READER_API.major, api]])),
+        (events) => answerConnect(events, api),
       );
       const current = yield* connection.current;
       expect(current).toEqual({ status: "connected", api });
@@ -435,7 +434,7 @@ it.effect(
       const anchored = yield* openAnchored();
       expect(anchored).toBe("pdf");
       const reader = fakeApi("reader-view");
-      answerConnect(events, new Map([[READER_API.major, reader.api]]));
+      answerConnect(events, reader.api);
       yield* settled("connected");
       const anchoredConnected = yield* openAnchored();
       expect(anchoredConnected).toBe("reader-view");
@@ -463,7 +462,7 @@ it.effect(
         { subpath: "#page=2" },
       );
       const { api, open } = fakeApi();
-      answerConnect(events, new Map([[READER_API.major, api]]));
+      answerConnect(events, api);
       const connectedState = yield* connection.current;
       expect(connectedState).toEqual({ status: "connected", api });
       const connectedOpen = yield* reader.open(file, "", false);
@@ -474,20 +473,16 @@ it.effect(
 );
 
 it.effect(
-  "is incompatible when the Reader refuses ZotLit's major, and opens in Obsidian's PDF view",
+  "is incompatible when the Reader refuses ZotLit's request, and opens in Obsidian's PDF view",
   () =>
     Effect.gen(function* () {
       const { events, workspace, connection, reader } =
         yield* handshakeReader();
-      const { api } = fakeApi();
-      answerConnect(events, new Map([[READER_API.major + 1, api]]));
+      refuseConnect(events, "client");
       const current = yield* connection.current;
       expect(current).toEqual({
         status: "incompatible",
-        reason: {
-          supported: [READER_API.major + 1],
-          readerVersion: "1.0.0",
-        },
+        reason: { outdated: "client" },
       });
       const file = paper();
       const openResult = yield* reader.open(file, "", true);
@@ -535,7 +530,7 @@ it.effect("shows no notice when the PDF opens in ZotLit Reader", () =>
   Effect.gen(function* () {
     const { api } = fakeApi();
     const { reader, notices } = yield* handshakeReader(
-      (events) => answerConnect(events, new Map([[READER_API.major, api]])),
+      (events) => answerConnect(events, api),
       { installed: true },
     );
     yield* reader.open(paper(), "", "tab");

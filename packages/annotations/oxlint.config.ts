@@ -21,6 +21,7 @@ const readerModules = {
     "@zotlit/pdf-reader/**",
     "@zotlit/pdfjs",
     "@zotlit/pdfjs/**",
+    "!@zotlit/pdfjs/provenance.json",
   ],
   allowTypeImports: true,
   message:

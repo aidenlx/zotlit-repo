@@ -445,7 +445,7 @@ Expected: the tool says that the database is locked. Quit Obsidian and open it a
 
 Expected: a second `zotlit/<vault ID>` folder appears for that vault. Each vault searches only its own library.
 
-The status text for a replica file whose checkpoint failed after a good sync has no case here: a tester cannot make that checkpoint fail by hand, so the unit tests of the status text cover it.
+The status text for a replica file whose checkpoint failed after a good sync has no case here: a tester cannot make that checkpoint fail by hand, so the unit tests of the sync status cover the choice of the text.
 
 ## Remove online library data
 

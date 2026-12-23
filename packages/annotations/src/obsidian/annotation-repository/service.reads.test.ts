@@ -303,6 +303,41 @@ it.effect(
     }),
 );
 
+it.effect(
+  "answers a read with the new rows when the database changes during it",
+  () =>
+    Effect.gen(function* () {
+      const stack = yield* scopedStack;
+      const { service, client, dbEvents, acquireRead } = yield* Effect.promise(
+        () => setup(stack),
+      );
+      const readSnapshot = acquireRead.getMockImplementation()!;
+      const entered = Promise.withResolvers<void>();
+      const gate = Promise.withResolvers<void>();
+      acquireRead.mockImplementationOnce(async () => {
+        const lease = await readSnapshot();
+        entered.resolve();
+        await gate.promise;
+        return lease;
+      });
+
+      const reading = yield* Effect.forkChild(service.read("RGRPDF24"), {
+        startImmediately: true,
+      });
+      yield* Effect.promise(() => entered.promise);
+      client.sqlite.exec(
+        "update itemAnnotations set color = '#5fb236' where itemID = 48;",
+      );
+      const change = yield* nextChangeOf(service);
+      dbEvents.emit("changed");
+      yield* change;
+      gate.resolve();
+      const list = yield* Fiber.join(reading);
+
+      expect(colorOf(list, "PUPR5FG5")).toBe("#5fb236");
+    }),
+);
+
 it.effect("leaves the Zotero database exactly as it found it", () =>
   Effect.gen(function* () {
     const stack = yield* scopedStack;

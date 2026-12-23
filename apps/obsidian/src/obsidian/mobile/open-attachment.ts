@@ -111,8 +111,6 @@ type SourceResolver = Parameters<ReaderApi["addSourceResolver"]>[0];
 type ReaderProgress = NonNullable<Parameters<SourceResolver["resolve"]>[2]>;
 type ReaderExtension = Parameters<ReaderApi["addExtension"]>[0];
 
-export const OPEN_PENDING_SINCE_MINOR = 9;
-
 export interface MobileOpensShape {
   readonly opens: Opens;
   readonly openItem: (itemKey: string, pane: PaneType | boolean) => void;
@@ -1609,7 +1607,6 @@ export const layerMobileTargetOpener = Layer.effectContext(
           }
           if (
             state.status !== "connected" ||
-            state.api.api.minor < OPEN_PENDING_SINCE_MINOR ||
             (yield* needOf(attachment)) !== null
           )
             return yield* openNow(open);
