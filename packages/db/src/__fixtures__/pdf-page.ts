@@ -33,8 +33,7 @@ export const printedRecord = (
   pages: readonly (readonly string[])[],
   facts: Partial<DocumentFacts> = {},
 ): PageStructureRecord => ({
-  schemaVersion: 1,
-  extractorVersion: 1,
+  version: 1,
   contentHash: "hash",
   tagged: false,
   pageLabels: null,

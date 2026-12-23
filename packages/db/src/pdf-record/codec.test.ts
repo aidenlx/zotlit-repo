@@ -49,8 +49,7 @@ const page = (pageIndex: number): PageFacts => ({
 });
 
 const record: PageStructureRecord = {
-  schemaVersion: 1,
-  extractorVersion: 1,
+  version: 1,
   contentHash: "hash",
   tagged: true,
   pageLabels: null,
