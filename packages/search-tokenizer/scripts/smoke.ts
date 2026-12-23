@@ -12,19 +12,28 @@ export type Sql = {
 export const INDEX_PARTS = [
   "vocabulary",
   "instances",
+  "ends",
   "names",
   "years",
   "folds",
   "notes",
 ] as const;
 
-const PARTS = ["tokens", ...INDEX_PARTS, "queries", "distances"] as const;
+const PARTS = [
+  "tokens",
+  ...INDEX_PARTS,
+  "queries",
+  "inside",
+  "distances",
+] as const;
 
 type Outcome = Record<(typeof PARTS)[number], unknown[]>;
 
 type Smoke = {
   documents: string[];
   queries: string[];
+  ends: string[];
+  inside: [string, string, number][];
   distances: [string, string][];
   names: [string, string, number, string][];
   years: string[];
@@ -98,6 +107,24 @@ function outcome(sql: Sql, smoke: Smoke): Outcome {
       [],
     )
     .map(({ term, doc, offset }) => [term, doc, offset]);
+  sql.exec(
+    "CREATE VIRTUAL TABLE smoke_ends USING fts5(body, tokenize='zotlit ends 4')",
+  );
+  smoke.ends.forEach((text, index) =>
+    sql.rows("INSERT INTO smoke_ends(rowid, body) VALUES (?, ?)", [
+      index + 1,
+      text,
+    ]),
+  );
+  sql.exec(
+    "CREATE VIRTUAL TABLE smoke_ends_instances USING fts5vocab(smoke_ends, instance)",
+  );
+  const ends = sql
+    .rows(
+      'SELECT term, doc, "offset" FROM smoke_ends_instances ORDER BY doc, "offset", term',
+      [],
+    )
+    .map(({ term, doc, offset }) => [term, doc, offset]);
   const queries = smoke.queries.map((query) => {
     const words = query.replaceAll('"', "").replace(/\*$/u, "");
     try {
@@ -121,6 +148,10 @@ function outcome(sql: Sql, smoke: Smoke): Outcome {
       return [query, "error"];
     }
   });
+  const inside = smoke.inside.map((fields) => [
+    ...fields,
+    parsed(value(sql, "SELECT zot_highlight(?, ?, ?)", fields)),
+  ]);
   const distances = smoke.distances.map(([a, b]) => [
     a,
     b,
@@ -146,13 +177,47 @@ function outcome(sql: Sql, smoke: Smoke): Outcome {
     tokens,
     vocabulary,
     instances,
+    ends,
     names,
     years,
     folds,
     notes,
     queries,
+    inside,
     distances,
   };
+}
+
+function endsFailures(sql: Sql): string[] {
+  const word = Array.from({ length: 300 }, (_, at) =>
+    String.fromCodePoint(0x61 + ((at * at * at) % 26)),
+  ).join("");
+  sql.exec(
+    "CREATE VIRTUAL TABLE long_ends USING fts5(body, tokenize='zotlit ends 4', detail=none, content='', contentless_delete=1)",
+  );
+  sql.rows("INSERT INTO long_ends(rowid, body) VALUES (1, ?)", [word]);
+  const failures = [4, 64, 65, 200].flatMap((length) =>
+    [0, 1, 90, 300 - length]
+      .map((at) => word.slice(at, at + length))
+      .filter(
+        (typed) =>
+          sql.rows("SELECT rowid FROM long_ends WHERE long_ends MATCH ?", [
+            `"${typed}" *`,
+          ]).length !== 1,
+      )
+      .map((typed) => `Part of a long word not found: ${typed}`),
+  );
+  for (const options of ["ends", "ends 0", "ends x", "ends 4 4", "starts 4"]) {
+    try {
+      sql.exec(
+        `CREATE VIRTUAL TABLE refused USING fts5(body, tokenize='zotlit ${options}')`,
+      );
+      failures.push(`The tokenizer accepts the options ${options}`);
+    } catch {
+      continue;
+    }
+  }
+  return failures;
 }
 
 function cjkMisses(sql: Sql): string[] {
@@ -286,6 +351,7 @@ export function checkTokenizer(sql: Sql, update: boolean): string[] {
     ...cjkMisses(sql).map((miss) => `CJK substring not found: ${miss}`),
     ...invalidTextFailures(sql),
     ...typedWordFailures(sql),
+    ...endsFailures(sql),
   ];
   if (update) {
     writeFileSync(

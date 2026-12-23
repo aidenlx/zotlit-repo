@@ -146,6 +146,32 @@ fn joins(c: char) -> bool {
 
 type Token = (String, usize, usize, Class);
 
+fn characters(text: &str) -> impl Iterator<Item = Span> {
+    let mut at = 0;
+    core::iter::from_fn(move || {
+        loop {
+            let c = text[at..].chars().next()?;
+            if c == '<' {
+                if let Some(tag) = TAGS.iter().find(|tag| text[at..].starts_with(*tag)) {
+                    at += tag.len();
+                    continue;
+                }
+            }
+            let start = at;
+            at += c.len_utf8();
+            return Some((c, start, at));
+        }
+    })
+}
+
+fn fold_spans(chars: impl Iterator<Item = Span>) -> Vec<Span> {
+    compose(
+        decompose(chars)
+            .into_iter()
+            .flat_map(|(c, s, e)| c.to_lowercase().map(move |l| (l, s, e))),
+    )
+}
+
 fn fold_run(kind: Class, chars: &[Span], out: &mut Vec<Token>) {
     let (Some(&(_, start, _)), Some(&(_, _, end))) = (chars.first(), chars.last()) else {
         return;
@@ -162,11 +188,7 @@ fn fold_run(kind: Class, chars: &[Span], out: &mut Vec<Token>) {
             .collect();
         compose(decomposed.to_lowercase().chars().map(|c| (c, start, end)))
     } else {
-        compose(
-            decompose(chars.iter().copied())
-                .into_iter()
-                .flat_map(|(c, s, e)| c.to_lowercase().map(move |l| (l, s, e))),
-        )
+        fold_spans(chars.iter().copied())
     };
     let mut term = String::new();
     let mut span = (usize::MAX, 0);
@@ -255,7 +277,6 @@ fn tokenize_str(
     let mut gap: Vec<char> = Vec::new();
     let mut tokens: Vec<Token> = Vec::new();
     let mut previous = Class::Gap;
-    let mut at = 0;
     let mut close =
         |kind: Class, run: &[Span], gap: &mut Vec<char>, chain: &mut Chain| -> Result<(), i32> {
             fold_run(kind, run, &mut tokens);
@@ -273,13 +294,7 @@ fn tokenize_str(
             }
             Ok(())
         };
-    while let Some(c) = text[at..].chars().next() {
-        if c == '<' {
-            if let Some(tag) = TAGS.iter().find(|tag| text[at..].starts_with(*tag)) {
-                at += tag.len();
-                continue;
-            }
-        }
+    for (c, start, end) in characters(text) {
         let k = class(c);
         if k != run_class || k == Class::Symbol {
             if run_class != Class::Gap {
@@ -291,9 +306,8 @@ fn tokenize_str(
         if k == Class::Gap {
             gap.push(c);
         } else {
-            run.push((c, at, at + c.len_utf8()));
+            run.push((c, start, end));
         }
-        at += c.len_utf8();
     }
     if run_class != Class::Gap {
         close(run_class, &run, &mut gap, &mut chain)?;
@@ -314,6 +328,45 @@ pub fn tokenize(
         at += chunk.valid().len() + chunk.invalid().len();
     }
     Ok(())
+}
+
+/// The most code points of an end that an index stores, so that a word of n letters takes up to 64n and not n² / 2.
+const END_LETTERS: usize = 64;
+
+fn ends(term: &str) -> impl Iterator<Item = &str> {
+    term.char_indices().skip(1).map(|(at, _)| &term[at..])
+}
+
+fn first_letters(term: &str, count: usize) -> &str {
+    term.char_indices()
+        .nth(count)
+        .map_or(term, |(at, _)| &term[..at])
+}
+
+/// The tokens of a document, each with its ends of `least` code points or more at its position.
+pub fn tokenize_with_ends(
+    text: &[u8],
+    least: usize,
+    mut emit: impl FnMut(&str, usize, usize, bool) -> Result<(), i32>,
+) -> Result<(), i32> {
+    tokenize(text, true, |term, start, end, colocated| {
+        emit(term, start, end, colocated)?;
+        let count = term.chars().count().saturating_sub(least);
+        for part in ends(term).take(count) {
+            emit(first_letters(part, END_LETTERS), start, end, true)?;
+        }
+        Ok(())
+    })
+}
+
+/// The tokens of a typed prefix, no longer than a stored end. A longer typed text also finds a word that holds only its first 64 letters.
+pub fn tokenize_prefix(
+    text: &[u8],
+    mut emit: impl FnMut(&str, usize, usize, bool) -> Result<(), i32>,
+) -> Result<(), i32> {
+    tokenize(text, false, |term, start, end, colocated| {
+        emit(first_letters(term, END_LETTERS), start, end, colocated)
+    })
 }
 
 pub fn fold_bytes(text: &[u8]) -> String {
@@ -352,7 +405,45 @@ fn utf16_offsets(text: &[u8], positions: &[usize]) -> Vec<usize> {
     offsets
 }
 
-pub fn highlight(title: &[u8], words: &[u8]) -> Vec<(usize, usize)> {
+fn ranges_inside(
+    text: &[u8],
+    (term, start, end): &(String, usize, usize),
+    typed: &str,
+) -> Vec<(usize, usize)> {
+    let found: Vec<usize> = (1..)
+        .zip(ends(term))
+        .filter(|(_, part)| part.starts_with(typed))
+        .map(|(at, _)| at)
+        .collect();
+    if found.is_empty() {
+        return vec![];
+    }
+    let source = str::from_utf8(&text[*start..*end]).unwrap_or_default();
+    let letters: Vec<Span> =
+        fold_spans(characters(source).filter(|&(c, _, _)| class(c) != Class::Gap))
+            .into_iter()
+            .filter(|&(c, _, _)| class(c) == Class::Word)
+            .collect();
+    if letters.len() != term.chars().count() {
+        return vec![(*start, *end)];
+    }
+    let count = typed.chars().count();
+    found
+        .into_iter()
+        .map(|at| {
+            let last = letters[at + count - 1].2;
+            let marks: usize = source[last..]
+                .chars()
+                .take_while(|&c| is_mark(c))
+                .map(char::len_utf8)
+                .sum();
+            (start + letters[at].1, start + last + marks)
+        })
+        .collect()
+}
+
+/// The UTF-16 ranges of the words in the title. A word marks each whole token that it starts, and with `least`, a word of one token and `least` code points or more also marks its letters inside a token.
+pub fn highlight(title: &[u8], words: &[u8], least: Option<usize>) -> Vec<(usize, usize)> {
     let mut positions: Vec<Vec<(String, usize, usize)>> = vec![];
     let _ = tokenize(title, true, |t, s, e, colocated| {
         match positions.last_mut() {
@@ -371,6 +462,11 @@ pub fn highlight(title: &[u8], words: &[u8]) -> Vec<(usize, usize)> {
         let Some(last) = q.len().checked_sub(1) else {
             continue;
         };
+        if last == 0 && least.is_some_and(|least| q[0].chars().count() >= least) {
+            for token in positions.iter().flatten() {
+                ranges.extend(ranges_inside(title, token, &q[0]));
+            }
+        }
         let prefix_end = |at: usize| {
             let mut length = 0;
             positions[at..]
@@ -455,16 +551,35 @@ pub unsafe extern "C" fn zot_highlight(
     tlen: i32,
     words: *const u8,
     wlen: i32,
+    least: i32,
     ctx: *mut c_void,
     emit: extern "C" fn(*mut c_void, i32, i32),
 ) {
     let (title, words) = unsafe { (input(title, tlen), input(words, wlen)) };
-    for (start, end) in highlight(title, words) {
+    let least = usize::try_from(least).ok().filter(|&least| least > 0);
+    for (start, end) in highlight(title, words, least) {
         emit(ctx, start as i32, end as i32);
     }
 }
 
 type Callback = extern "C" fn(*mut c_void, *const u8, i32, i32, i32, i32) -> i32;
+
+fn calling(
+    ctx: *mut c_void,
+    cb: Callback,
+) -> impl FnMut(&str, usize, usize, bool) -> Result<(), i32> {
+    move |term, start, end, colocated| match cb(
+        ctx,
+        term.as_ptr(),
+        term.len() as i32,
+        start as i32,
+        end as i32,
+        i32::from(colocated),
+    ) {
+        0 => Ok(()),
+        rc => Err(rc),
+    }
+}
 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn zot_tokenize(
@@ -474,23 +589,35 @@ pub unsafe extern "C" fn zot_tokenize(
     joined: i32,
     cb: Callback,
 ) -> i32 {
-    tokenize(
-        unsafe { input(ptr, len) },
-        joined != 0,
-        |term, start, end, colocated| match cb(
-            ctx,
-            term.as_ptr(),
-            term.len() as i32,
-            start as i32,
-            end as i32,
-            i32::from(colocated),
-        ) {
-            0 => Ok(()),
-            rc => Err(rc),
-        },
-    )
-    .err()
-    .unwrap_or(0)
+    tokenize(unsafe { input(ptr, len) }, joined != 0, calling(ctx, cb))
+        .err()
+        .unwrap_or(0)
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn zot_tokenize_with_ends(
+    ctx: *mut c_void,
+    ptr: *const u8,
+    len: i32,
+    least: i32,
+    cb: Callback,
+) -> i32 {
+    let least = usize::try_from(least).unwrap_or(0);
+    tokenize_with_ends(unsafe { input(ptr, len) }, least, calling(ctx, cb))
+        .err()
+        .unwrap_or(0)
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn zot_tokenize_prefix(
+    ctx: *mut c_void,
+    ptr: *const u8,
+    len: i32,
+    cb: Callback,
+) -> i32 {
+    tokenize_prefix(unsafe { input(ptr, len) }, calling(ctx, cb))
+        .err()
+        .unwrap_or(0)
 }
 
 #[unsafe(no_mangle)]
@@ -555,6 +682,9 @@ pub unsafe extern "C" fn zot_name(
 #[cfg(test)]
 mod tests {
     use super::*;
+    fn highlight(title: &[u8], words: &[u8]) -> Vec<(usize, usize)> {
+        super::highlight(title, words, None)
+    }
     fn terms(t: &str) -> Vec<String> {
         let mut v = vec![];
         tokenize(t.as_bytes(), false, |s, _, _, _| {
@@ -930,6 +1060,112 @@ mod tests {
                 token("obriens", 0, 9, true)
             ]
         );
+    }
+
+    fn with_ends(text: &[u8], least: usize) -> Vec<(String, usize, usize, bool)> {
+        let mut v = vec![];
+        tokenize_with_ends(text, least, |s, a, b, colocated| {
+            v.push((s.to_string(), a, b, colocated));
+            Ok(())
+        })
+        .unwrap();
+        v
+    }
+
+    #[test]
+    fn a_word_gives_its_ends_in_the_folded_form_at_its_own_position() {
+        let ends_of = |t: &str| {
+            with_ends(t.as_bytes(), 4)
+                .into_iter()
+                .map(|(term, ..)| term)
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(
+            with_ends("Le Réseau".as_bytes(), 4),
+            [
+                ("le".to_string(), 0, 2, false),
+                ("reseau".to_string(), 3, 10, false),
+                ("eseau".to_string(), 3, 10, true),
+                ("seau".to_string(), 3, 10, true)
+            ]
+        );
+        assert_eq!(ends_of("Straße"), ["strasse", "trasse", "rasse", "asse"]);
+        assert_eq!(ends_of("ﬁeld"), ["field", "ield"]);
+        assert_eq!(
+            ends_of("O'Brien"),
+            [
+                "o", "obrien", "brien", "rien", "brien", "rien", "obrien", "brien", "rien"
+            ]
+        );
+        assert_eq!(
+            with_ends("東京大学 ภาษา".as_bytes(), 1),
+            indexed("東京大学 ภาษา")
+        );
+        assert_eq!(
+            with_ends(b"M\xc3\xbcller\xffnets", 4),
+            [
+                ("muller".to_string(), 0, 7, false),
+                ("uller".to_string(), 0, 7, true),
+                ("ller".to_string(), 0, 7, true),
+                ("nets".to_string(), 8, 12, false)
+            ]
+        );
+    }
+
+    #[test]
+    fn each_part_of_a_long_word_starts_a_stored_end() {
+        let word: String = (0..300u32)
+            .filter_map(|n| char::from_u32(0x43a + n * n % 22))
+            .collect();
+        let stored = with_ends(word.as_bytes(), 4);
+        assert_eq!(stored[0].0, word);
+        assert!(stored[1..].iter().all(|t| t.0.chars().count() <= 64));
+        let letters: Vec<char> = word.chars().collect();
+        for length in [4, 63, 64, 65, 299] {
+            for part in letters.windows(length) {
+                let typed: String = part.iter().collect();
+                tokenize_prefix(typed.as_bytes(), |start, _, _, _| {
+                    assert!(stored.iter().any(|t| t.0.starts_with(start)), "{typed}");
+                    Ok(())
+                })
+                .unwrap();
+            }
+        }
+    }
+
+    #[test]
+    fn a_typed_text_marks_its_letters_inside_a_word() {
+        for (text, typed, ranges) in [
+            ("The address book", "ress", vec![(7, 11)]),
+            ("Networks", "netw", vec![(0, 8)]),
+            ("Networks", "etw", vec![]),
+            ("bananana", "anan", vec![(1, 7)]),
+            ("a Re\u{301}seau x", "eseau", vec![(3, 9)]),
+            ("cafe\u{301}s", "afe", vec![]),
+            ("decafe\u{301}s", "cafe", vec![(2, 7)]),
+            ("Straßenbahn", "raße", vec![(2, 6)]),
+            ("Straßenbahn", "senb", vec![(4, 8)]),
+            ("ﬁeld", "ield", vec![(0, 4)]),
+            ("Lévi-Strauss", "vistr", vec![(2, 8)]),
+            ("O'Brien", "rien", vec![(3, 7)]),
+            ("inter\u{ad}national", "erna", vec![(3, 8)]),
+            ("The Dros<i>oph</i>ila", "sophi", vec![(7, 19)]),
+            ("𝐚𝐝𝐝𝐫𝐞𝐬𝐬", "ress", vec![(6, 14)]),
+            ("10㎎ ΠΕΡΙΟΔΟΣ", "οδος", vec![(8, 12)]),
+            (
+                "in address of",
+                "ress of in",
+                vec![(0, 2), (6, 10), (11, 13)],
+            ),
+            ("COVID-19", "ovid-19", vec![]),
+        ] {
+            assert_eq!(
+                super::highlight(text.as_bytes(), typed.as_bytes(), Some(4)),
+                ranges,
+                "{typed} in {text}"
+            );
+        }
+        assert_eq!(super::highlight(b"\xffaddress", b"ress", Some(4)), [(4, 8)]);
     }
 
     #[test]
