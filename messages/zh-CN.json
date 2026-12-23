@@ -3366,7 +3366,7 @@
   "annot_view_unsent_keep": "保留",
   "annot_view_unsent_keep_zotero": "保留 Zotero 的版本",
   "annot_view_unsent_deleted_title": "已在 Zotero 中删除",
-  "annot_view_unsent_deleted_prompt": "如果保留，ZotLit 会将它连同您的更改放回 Zotero。",
+  "annot_view_unsent_deleted_prompt": "如果保留，ZotLit 会将它连同您的更改放回 Zotero。如果删除，您的更改将丢失。",
   "annot_view_unsent_delete_here": "删除",
   "annot_view_unsent_copy_text": "复制文本",
   "annot_view_unsent_discard_title": "放弃这条标注？",

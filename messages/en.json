@@ -3482,7 +3482,7 @@
   "annot_view_unsent_keep": "Keep",
   "annot_view_unsent_keep_zotero": "Keep Zotero's version",
   "annot_view_unsent_deleted_title": "Deleted in Zotero",
-  "annot_view_unsent_deleted_prompt": "If you keep it, ZotLit puts it back in Zotero with your change.",
+  "annot_view_unsent_deleted_prompt": "If you keep it, ZotLit puts it back in Zotero with your change. If you delete it, your change is lost.",
   "annot_view_unsent_delete_here": "Delete",
   "annot_view_unsent_copy_text": "Copy text",
   "annot_view_unsent_discard_title": "Discard this annotation?",
