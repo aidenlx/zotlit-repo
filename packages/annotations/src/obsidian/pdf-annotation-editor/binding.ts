@@ -355,8 +355,8 @@ export class PdfViewBinding implements Disposable, HistorySurface, HoverParent {
     return this.#session;
   }
 
-  popupShows(annotationKey: string): boolean {
-    return this.#popupHost?.shows(annotationKey) ?? false;
+  popupShowsQuestion(annotationKey: string): boolean {
+    return this.#popupHost?.showsQuestion(annotationKey) ?? false;
   }
 
   borrow(): BorrowedExcerptDocument | null {

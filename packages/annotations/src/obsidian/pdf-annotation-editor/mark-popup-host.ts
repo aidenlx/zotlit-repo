@@ -15,7 +15,11 @@ import { MarkPopup } from "./mark-popup.tsx";
 import type { ReaderSurface } from "./reader-surface-model.ts";
 import { current } from "./reader-surface-model.ts";
 import type { Floating, PopuplessFloating } from "./reader-surface-state.ts";
-import { drawsNoPopup, selectFloatingHead } from "./reader-surface-state.ts";
+import {
+  drawsNoPopup,
+  selectFloatingHead,
+  selectCanShowQuestion,
+} from "./reader-surface-state.ts";
 
 export interface MarkPopupVariant {
   anchor: () => Point | null;
@@ -56,11 +60,11 @@ export class MarkPopupHost implements Disposable {
     return hoverEl.contains(node) || hasActiveMenu(hoverEl);
   }
 
-  shows(annotationKey: string): boolean {
+  showsQuestion(annotationKey: string): boolean {
     return (
       this.#popup !== null &&
       this.#deps.shown() &&
-      selectFloatingHead(current(this.#deps.surface)).key === annotationKey
+      selectCanShowQuestion(current(this.#deps.surface), annotationKey)
     );
   }
 

@@ -17,6 +17,7 @@ import {
   WRITE_ALL,
 } from "#__fixtures__/online-annotations.ts";
 import { nextStep } from "#core/unsent-annotation/model.ts";
+import { losesOnlyCopy } from "#obsidian/annot-view/card-verbs.ts";
 
 const PDF = "RGRPDF24";
 const HIGHLIGHT = "PUPR5FG5";
@@ -239,6 +240,23 @@ describe("a change on a computer", () => {
     }),
   );
 
+  it.effect.each([
+    ["for good", "deleteItem", true],
+    ["to the trash", "trashItem", false],
+  ] as const)(
+    "%s: a Delete here asks only when it ends the last copy",
+    ([, remove, asks]) =>
+      Effect.gen(function* () {
+        const online = yield* open();
+        online.zotero.library[remove](NOTE);
+        yield* online.service.patchComment(NOTE, "mine");
+        yield* allSent(online);
+        const unsent = yield* unsentOf(online, NOTE);
+        expect(unsent).toMatchObject({ kind: "deleted-in-zotero" });
+        expect(losesOnlyCopy(unsent)).toBe(asks);
+      }),
+  );
+
   it.effect("that put it in the trash asks, and the user can keep it", () =>
     Effect.gen(function* () {
       const online = yield* open();
@@ -248,6 +266,7 @@ describe("a change on a computer", () => {
       yield* allSent(online);
       (yield* expected(unsentOf(online, NOTE))).toEqual({
         kind: "deleted-in-zotero",
+        onlyCopy: false,
       });
 
       yield* service.retryWrite(NOTE);

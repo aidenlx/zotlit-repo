@@ -3370,7 +3370,7 @@
   "annot_view_unsent_delete_here": "删除",
   "annot_view_unsent_copy_text": "复制文本",
   "annot_view_unsent_discard_title": "放弃这条标注？",
-  "annot_view_unsent_discard_content": "Zotero 中没有这条标注。放弃后将不再有任何副本。",
+  "annot_view_unsent_discard_content": "Zotero 中没有这条标注，此操作后将不再有任何副本。",
   "pdf_mark_popup_reveal": "在标注视图中显示",
   "pdf_mark_popup_next_in_stack": "此处下一个标记（第 {position} 个，共 {total} 个）",
   "annot_view_write_reason_position_too_large": "所选内容过大，Zotero 无法将其存为一条标注。",

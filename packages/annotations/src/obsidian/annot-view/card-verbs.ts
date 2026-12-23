@@ -29,14 +29,17 @@ export function deleteConfirmation(count: number): ConfirmOptions {
 
 type CopiedCard = Pick<AnnotationRecord, "text" | "comment">;
 
+export function losesOnlyCopy(unsent: UnsentStatus | null): boolean {
+  const keeps = unsent?.kind === "refused" && unsent.wish === "delete";
+  return unsent !== null && unsent.onlyCopy && !keeps;
+}
+
 export function giveUpUnsent(
   card: CopiedCard,
   unsent: UnsentStatus | null,
   { app, giveUp }: { app: App; giveUp: () => void },
 ): void {
-  const loses =
-    unsent?.kind === "refused" && unsent.wish === "save" && unsent.onlyCopy;
-  if (!loses) {
+  if (!losesOnlyCopy(unsent)) {
     giveUp();
     return;
   }
@@ -46,9 +49,16 @@ export function giveUpUnsent(
   ];
   void confirm(
     {
-      title: m.annot_view_unsent_discard_title(),
+      ...(unsent?.kind === "deleted-in-zotero"
+        ? {
+            title: m.annot_view_delete_confirm_title(),
+            action: m.annot_view_delete_confirm_action(),
+          }
+        : {
+            title: m.annot_view_unsent_discard_title(),
+            action: m.annot_view_conflict_discard(),
+          }),
       content: m.annot_view_unsent_discard_content(),
-      action: m.annot_view_conflict_discard(),
       destructive: true,
       ...(copiedText(everything) !== "" && {
         beside: {

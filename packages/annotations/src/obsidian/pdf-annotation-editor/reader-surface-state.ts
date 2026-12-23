@@ -810,6 +810,14 @@ export function selectFloatingHead({
   };
 }
 
+export function selectCanShowQuestion(
+  state: ReaderSurfaceState,
+  annotationKey: string,
+): boolean {
+  const { key, commenting } = selectFloatingHead(state);
+  return key === annotationKey && !commenting;
+}
+
 export function selectTextDraft({
   floating,
 }: ReaderSurfaceState): TextDraft | null {

@@ -47,6 +47,7 @@ import {
   selectCreateRow,
   selectMark,
   selectSelectedRow,
+  selectCanShowQuestion,
   selectTextDraft,
   setCommenting,
   setInFlight,
@@ -365,6 +366,17 @@ it("keeps the editor open when an ordinary draft settles and is dropped", () => 
   update(surface, ingestCommentDraft("WRDS2222", null));
 
   expect(current(surface).floating).toMatchObject({ commenting: true });
+});
+
+it("has room for the question of the selected mark, and not while its comment is typed", () => {
+  const surface = reader();
+  const shows = (key: string) => selectCanShowQuestion(current(surface), key);
+  update(surface, selectMark("WRDS2222"));
+  expect(shows("WRDS2222")).toBe(true);
+  expect(shows("PARA7777")).toBe(false);
+
+  update(surface, setCommenting(true));
+  expect(shows("WRDS2222")).toBe(false);
 });
 
 it("closes the editor when the selected draft turns into a Write Conflict", () => {

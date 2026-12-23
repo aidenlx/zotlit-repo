@@ -160,15 +160,13 @@ function fieldMaps<F extends string, V extends Record<F, unknown>>(
   ) as FieldMaps<F, V>;
 }
 
-export type UnsentStatus =
+export type UnsentStatus = UnsentKind & {
+  onlyCopy: boolean;
+};
+
+export type UnsentKind =
   | { kind: "waiting" }
-  | {
-      kind: "refused";
-      refusal: Refusal;
-      wish: "save" | "delete";
-      /** Zotero has no copy, so giving up loses the annotation. */
-      onlyCopy: boolean;
-    }
+  | { kind: "refused"; refusal: Refusal; wish: "save" | "delete" }
   | { kind: "question" }
   | { kind: "deleted-in-zotero" };
 

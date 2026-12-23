@@ -135,7 +135,9 @@ export const layerPdfAnnotationEditor = (ports: PdfAnnotationEditorPorts) =>
       const bindings = new Map<View, PdfViewBinding>();
       const scopes = new Map<PdfViewBinding, Scope.Closeable>();
       yield* notices.leaveQuestionsToPopup((key) =>
-        [...bindings.values()].some((binding) => binding.popupShows(key)),
+        [...bindings.values()].some((binding) =>
+          binding.popupShowsQuestion(key),
+        ),
       );
       let trackOpens = false;
       let retired = false;

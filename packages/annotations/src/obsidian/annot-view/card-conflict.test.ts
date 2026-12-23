@@ -32,12 +32,13 @@ it("asks for a decision only where the unsent change cannot go on alone", () => 
   const idle = { kind: "idle" } as const;
 
   expect(unsentDecision(null, conflict)).toBeNull();
-  expect(unsentDecision({ kind: "waiting" }, idle)).toBeNull();
+  expect(unsentDecision({ kind: "waiting", onlyCopy: true }, idle)).toBeNull();
   expect(unsentDecision(REFUSED, idle)).toBe(REFUSED);
-  expect(unsentDecision({ kind: "question" }, conflict)).toBe(CONFLICT);
-  expect(unsentDecision({ kind: "deleted-in-zotero" }, idle)).toEqual({
-    kind: "deleted-in-zotero",
-  });
+  expect(unsentDecision({ kind: "question", onlyCopy: false }, conflict)).toBe(
+    CONFLICT,
+  );
+  const deleted = { kind: "deleted-in-zotero", onlyCopy: true } as const;
+  expect(unsentDecision(deleted, idle)).toBe(deleted);
 });
 
 it("offers the permission in place of a try that cannot succeed", () => {

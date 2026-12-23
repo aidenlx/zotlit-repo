@@ -128,6 +128,7 @@ import {
   endAdjust,
   moveAdjust,
   selectAdjust,
+  selectCanShowQuestion,
   selectSelectedRowInput,
   selectFloatingHead,
   selectMark,
@@ -1048,7 +1049,7 @@ export class MarkSelection implements Disposable {
 
   #conflictSlot(input: SelectedRowInput): SelectedMarkPopupProps["conflict"] {
     const { annotation } = input;
-    if (input.commenting) return null;
+    if (!selectCanShowQuestion(this.#state(), annotation.key)) return null;
     const draft = this.#deps.bridge.runSync(
       this.#deps.annotations.textDraftFor("comment", annotation.key),
     );
