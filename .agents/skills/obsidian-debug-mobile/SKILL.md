@@ -16,6 +16,7 @@ Each common job has one script in [`scripts/`](scripts/). Each script works on A
    | Job | Script |
    | --- | --- |
    | Evaluate one expression in the page; give it a secret with `--secret <NAME>` | `eval.mjs` |
+   | List and touch what is on the screen, native parts too | `screen.mjs` |
    | Send Obsidian to the background and bring the same page back | `background.mjs` |
    | Start Obsidian again with a new page: start-up, memory, a fresh state | `relaunch.mjs` |
    | Print the vault folder; put files in the vault | `vault.mjs` |
@@ -25,10 +26,10 @@ Each common job has one script in [`scripts/`](scripts/). Each script works on A
 
    Page templates for `eval.mjs`: `ios-ping.js`, `startup-time.js`, `worker-probe.js`. `cdp-watch.mjs` shows the console of Android Workers.
 
-   Use the tap helper, `tap(<element>)` in `eval.mjs`, for each action that opens, focuses or moves a leaf. `revealLeaf` selects a tab and does not make its leaf active: to read what is on the screen, read the selected tab of each tab group, not `workspace.activeLeaf` ([Leaves and taps](reference.md#leaves-and-taps)). On the iPhone, a long press and the Back and Forward buttons of the bottom bar need a finger.
-4. **Leave the vault as you found it.** The devices have the vault `ReaderFloor` open, and other sessions use it. All vaults of a device use [one keychain](reference.md#one-keychain-for-all-vaults): start the id of each secret that your test makes with `zotlit-test-`, and delete only these. A build that `install.mjs put` puts in lasts for its hold: the Device Slot puts the old files back when the hold ends, so you run no restore. Only when the owner asks to try a build, leave it with `install.mjs keep --reason "<whose trial, and why>"`, and report it.
+   Use the tap helper, `tap(<element>)` in `eval.mjs`, for each action that opens, focuses or moves a leaf. `revealLeaf` selects a tab and does not make its leaf active: to read what is on the screen, read the selected tab of each tab group, not `workspace.activeLeaf` ([Leaves and taps](reference.md#leaves-and-taps)). For a menu, a native button or a long press, use `screen.mjs tap` ([The native interface](reference.md#the-native-interface)).
+4. **Leave the vault as you found it.** The devices have the vault `ReaderFloor` open, and other sessions use it. Vaults can share [one keychain](reference.md#one-keychain-for-all-vaults): start the id of each secret that your test makes with `zotlit-test-`, and delete only these. A build that `install.mjs put` puts in lasts for its hold: the Device Slot puts the old files back when the hold ends. Only when the owner asks to try a build, leave it with `install.mjs keep --reason "<whose trial, and why>"`, and report it.
 
-To set up a phone or an emulator, and for Workers, memory and start-up time, read [android.md](android.md) or [ios.md](ios.md). [reference.md](reference.md) holds the facts that no script holds and the rules of the device tools themselves: the emulator, usbmuxd, adb, restarts and routes. Before code depends on a platform fact (an API, the vault ID, storage, network, memory), read [android-platform.md](android-platform.md) and [ios-platform.md](ios-platform.md).
+To set up a phone or an emulator, and for Workers, memory and start-up time, read [android.md](android.md) or [ios.md](ios.md). [reference.md](reference.md) holds the facts that no script holds and the rules of the device tools. Before code depends on a platform fact (an API, the vault ID, storage, network, memory), read [android-platform.md](android-platform.md) and [ios-platform.md](ios-platform.md).
 
 ## Rules and what enforces them
 

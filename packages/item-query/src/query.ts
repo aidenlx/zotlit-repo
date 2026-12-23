@@ -44,8 +44,8 @@ import type {
 } from "./request.ts";
 import { planRequest } from "./request.ts";
 import { markWithoutRows, searchAnswer } from "./search-conditions.ts";
-import { MATCHES_SHOWN } from "./search-matches.ts";
 import { readSearchSet } from "./search-set.ts";
+import { OTHER_MATCHES_SHOWN } from "./shown-hits.ts";
 import { ItemQueryTuning } from "./tuning.ts";
 import { ItemQueryMemoryLimit } from "./value-limits.ts";
 
@@ -349,6 +349,7 @@ function consumeDatasetQuery<A, E, R>(
         libraries: request.libraries,
         sources,
       }));
+    const { otherMatchesShown = OTHER_MATCHES_SHOWN } = request;
     const search =
       words &&
       (yield* readSearchSet(engine.search, {
@@ -356,6 +357,7 @@ function consumeDatasetQuery<A, E, R>(
         kinds: words.kinds,
         hit: words.hit,
         libraryIDs: request.libraries.map((library) => library.libraryID),
+        otherMatchesShown,
         ...(papers && { within: papers }),
       }));
     const rank = (item: { scan: { itemID: number } }) =>
@@ -372,7 +374,7 @@ function consumeDatasetQuery<A, E, R>(
         searchColumns: plan.columns.flatMap((column) =>
           column.kind === "search" ? [column.field] : [],
         ),
-        matchesShown: request.matchesShown ?? MATCHES_SHOWN,
+        otherMatchesShown,
         sources,
         filter: plan.filter?.root,
         query,

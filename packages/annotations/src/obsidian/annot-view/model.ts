@@ -1,3 +1,4 @@
+import type { UnsentStatus } from "#obsidian/annotation-repository/core/model.ts";
 import type { MutationState } from "#obsidian/annotation-repository/service.ts";
 import { useAtomValue } from "@effect/atom-react";
 import * as Atom from "effect/reactivity/Atom";
@@ -193,6 +194,10 @@ export function useAnnotStore<A>(selector: (state: AnnotState) => A): A {
 }
 export function useMutation(annotationKey: string): MutationState {
   return useAnnotStore((s) => s.mutations.get(annotationKey) ?? IDLE);
+}
+
+export function useUnsent(annotationKey: string): UnsentStatus | null {
+  return useAnnotStore((s) => s.unsent.get(annotationKey) ?? null);
 }
 
 export function useEditingTarget(

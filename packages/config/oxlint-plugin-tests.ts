@@ -1598,7 +1598,7 @@ export const noStringTransport: Rule = {
 const MENU_ITEM_CLASS = /(?<![\w-])menu-item(?![a-z\d])/;
 /** page.menu finds the items, and the locator of a walk lists them among the controls that a step can name. */
 const menuItemOwner =
-  /(?:^|[\\/])packages[\\/]e2e[\\/]src[\\/](?:page-helpers|walk[\\/]locator)\.ts$/;
+  /(?:^|[\\/])packages[\\/]e2e[\\/]src[\\/](?:page-helpers|mobile[\\/]android|walk[\\/]locator)\.ts$/;
 
 export const noRawMenuItem: Rule = {
   meta: {

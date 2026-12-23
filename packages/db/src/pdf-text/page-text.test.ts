@@ -195,16 +195,16 @@ describe("the start of the next page", () => {
   it.for([
     ["is whole when it is short", "End of", "the page.", "End of\nthe page."],
     [
-      "ends after a whole word",
+      "ends after the words that the longest phrase can have, without the punctuation",
       "End",
-      `${"a".repeat(98)} letter by letter`,
-      `End\n${"a".repeat(98)} letter`,
+      `One – ${"word ".repeat(20)}`,
+      `End\nOne –${" word".repeat(11)}`,
     ],
     [
-      "ends at any Chinese character",
+      "counts each character of a script with no spaces",
       "End",
-      "水".repeat(200),
-      `End\n${"水".repeat(100)}`,
+      "水".repeat(20),
+      `End\n${"水".repeat(12)}`,
     ],
     ["is not on a page with no text", null, "the page.", ""],
   ] as const)("%s", ([, own, next, text]) => {

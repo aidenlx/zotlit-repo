@@ -1304,8 +1304,28 @@ esac
     const held = await start(run("--", "touch", lost), env);
     expect(await held.code()).toBe(0);
     expect(held.output()).toContain(
-      "NOT REPAIRED: 1 of the 3 secrets of the start of the hold are gone from the keychain, which all vaults of the device use: owner-session.",
+      "NOT REPAIRED: 1 of the 3 secrets of the start of the hold are gone from the keychain: owner-session.",
     );
+  });
+
+  it("names the two vaults, and no lost secret, when a hold ends in another vault", async () => {
+    const page = obsidianMobile({ Home: {} });
+    const { env } = await macWithEmulator({
+      pagePort: await answeringPage((expression) => {
+        if (page.stored["mobile-selected-vault"] === "ZotLitTest")
+          page.secrets.clear();
+        return page.answer(expression);
+      }),
+    });
+    const held = await start(
+      run("--", "sh", "-c", script("disposable-vault.mjs", "make")),
+      env,
+    );
+    expect(await held.code()).toBe(0);
+    expect(held.output()).toContain(
+      "NOT REPAIRED: the hold began in the vault Home and ended in ZotLitTest.",
+    );
+    expect(held.output()).not.toContain("are gone from the keychain");
   });
 
   it("makes a disposable vault, and removes only that vault and its data", async () => {

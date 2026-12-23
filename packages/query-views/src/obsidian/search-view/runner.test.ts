@@ -327,7 +327,7 @@ describe("a signal that asks the same search again", () => {
     const more = await h.queries.nth(6);
     expect(more.request).toMatchObject({
       filter: 'indexedKey == "PAPERAAA"',
-      matchesShown: 3,
+      otherMatchesShown: 3,
     });
     await answerMore(h, 6, ["ANNAAAA1", "ANNAAAA2", "ANNAAAA3"]);
     await vi.waitFor(() => expect(h.state()._tag).toBe("Answered"));
@@ -374,7 +374,9 @@ describe("a signal that asks the same search again", () => {
     expect(h.queries.reads).toHaveLength(3);
     await answerMore(h, 2, ["ANNAAAA1", "ANNAAAA2"]);
     await answerMore(h, 4, ["ANNAAAA1"]);
-    expect((await h.queries.nth(6)).request).toMatchObject({ matchesShown: 2 });
+    expect((await h.queries.nth(6)).request).toMatchObject({
+      otherMatchesShown: 2,
+    });
   });
 
   it("stops for a Show more of the person, and asks again after it", async () => {
