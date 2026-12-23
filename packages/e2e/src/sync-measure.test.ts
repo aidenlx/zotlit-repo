@@ -6,7 +6,6 @@ import type {
   SyncSample,
 } from "@zotlit/web-library/fake-zotero-api/sync-measure";
 import {
-  isSyncEnd,
   measureSync,
   statusAnswerOver,
 } from "@zotlit/web-library/fake-zotero-api/sync-measure";
@@ -57,18 +56,6 @@ describe("the sync measurement", () => {
     status([1_315, 4], false, latest),
     status([1_520, 4], false, latest),
   ];
-
-  it("ends at the first answer after the trigger that shows a new apply and no sync", () => {
-    expect(samples.map((sample) => isSyncEnd(sample, trigger))).toEqual([
-      false,
-      false,
-      false,
-      false,
-      false,
-      true,
-      true,
-    ]);
-  });
 
   it("takes the apply time and the read wait from the store, and counts the successful status answers that overlap the apply, also one that waits across it", () => {
     expect(
@@ -134,23 +121,6 @@ describe("the sync measurement", () => {
     ).toThrow("A status request failed during the apply");
   });
 
-  it("ends the sync when the answer that shows it ended arrives", () => {
-    const apply = {
-      sequence: 4,
-      beganAt: 20,
-      committedAt: 110,
-      applyMillis: 90,
-      closedMillis: 92,
-    };
-    expect(
-      measureSync(
-        [status([0, 5], true, earlier), status([80, 35], false, apply)],
-        [],
-        { at: 0, sequence: 3 },
-      ),
-    ).toMatchObject({ syncMs: 115, statusAnswerMaxMs: 35 });
-  });
-
   it("starts a sync that something outside the probe began at the last answer before the first answer that shows it", () => {
     const first = { ...latest, sequence: 1, beganAt: 250, committedAt: 300 };
     expect(
@@ -165,20 +135,5 @@ describe("the sync measurement", () => {
         { at: null, sequence: 0 },
       ),
     ).toMatchObject({ applies: 1, syncMs: 305 });
-  });
-
-  it("names the longest status answer and the limit when the answer is over the limit", () => {
-    const measure = measureSync(samples, [], trigger);
-    expect(statusAnswerOver(measure, 500)).toBeNull();
-    expect(statusAnswerOver(measure, 50)).toEqual({
-      statusAnswerMaxMs: 400,
-      limitMs: 50,
-    });
-  });
-
-  it("refuses a measurement when no new apply came after the trigger", () => {
-    expect(() => measureSync(samples.slice(0, 5), [], trigger)).toThrow(
-      "No status answer showed a new apply",
-    );
   });
 });

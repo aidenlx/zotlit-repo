@@ -29,24 +29,25 @@ describe("Run Container image tag", () => {
     expect(tag).toMatch(regex("^zotlit-e2e:[0-9a-f]{16}$"));
   });
 
-  it.each([
-    ["platform", "linux/amd64"],
-    ["pnpm", "12.3.5"],
-    ["obsidian", "1.15.2"],
-    ["zotero", "10.0.2"],
-    ["betterBibtex", "b".repeat(64)],
-  ])("changes when the %s input changes", (input, value) => {
-    expect(runImageTag(context, { ...versions, [input]: value })).not.toBe(
-      runImageTag(context, versions),
-    );
-  });
-
-  it.each([
-    ["Dockerfile", "FROM node:27\n"],
-    ["entry.sh", "exec pnpm e2e --project=desktop\n"],
-  ])("changes when %s changes", (file, content) => {
+  it("changes when any image input changes", () => {
     const before = runImageTag(context, versions);
-    writeFileSync(join(context, file), content);
-    expect(runImageTag(context, versions)).not.toBe(before);
+    for (const [input, value] of [
+      ["platform", "linux/amd64"],
+      ["pnpm", "12.3.5"],
+      ["obsidian", "1.15.2"],
+      ["zotero", "10.0.2"],
+      ["betterBibtex", "b".repeat(64)],
+    ] as const)
+      expect(runImageTag(context, { ...versions, [input]: value })).not.toBe(
+        before,
+      );
+    for (const [file, content] of [
+      ["Dockerfile", "FROM node:27\n"],
+      ["entry.sh", "exec pnpm e2e --project=desktop\n"],
+    ] as const) {
+      const unchanged = runImageTag(context, versions);
+      writeFileSync(join(context, file), content);
+      expect(runImageTag(context, versions)).not.toBe(unchanged);
+    }
   });
 });

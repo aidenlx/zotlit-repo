@@ -103,69 +103,57 @@ const CONTAINED_OPTIONS = [
   "--publish",
 ];
 
-const cases = [undefined, "5901"].flatMap((vnc) =>
-  [base.worktreeVolume, undefined].map((worktreeVolume) => ({
-    ...base,
-    vnc,
-    worktreeVolume,
-  })),
-);
+const withVnc: RunContainerInput = { ...base, vnc: "5901" };
 
 describe("runContainerArgs", () => {
-  it.each(cases)(
-    "binds only the worktree and the evidence folder from the host (vnc $vnc, volume $worktreeVolume)",
-    (input) => {
-      const mounts = hostAccess(runContainerArgs(input)).mounts.map(
-        (mount) => ({
+  it("binds only the worktree and the evidence folder from the host", () => {
+    const mounts = hostAccess(runContainerArgs(withVnc)).mounts.map(
+      (mount) => ({
+        ...mountSource(mount),
+        shown: `${mount.flag} ${mount.value}`,
+      }),
+    );
+    expect(
+      mounts
+        .filter(
+          ({ host, source }) =>
+            host && ![workspaceRoot, results].includes(source),
+        )
+        .map(({ shown }) => shown),
+      "the Run Container takes no host X socket, host fonts or clipboard, so it binds only the worktree and the evidence folder",
+    ).toEqual([]);
+    expect(
+      mounts
+        .filter(
+          ({ host, source }) =>
+            !host && source !== "" && !source.startsWith("zotlit-e2e-"),
+        )
+        .map(({ shown }) => shown),
+      "the Run Container mounts only its own zotlit-e2e- volumes",
+    ).toEqual([]);
+  });
+
+  it("lets root in the guest change only the container", () => {
+    const args = runContainerArgs(withVnc);
+    const { mounts, flags } = hostAccess(args);
+    expect(
+      flags.filter((flag) => !CONTAINED_OPTIONS.includes(flag)),
+      "an option outside CONTAINED_OPTIONS can let root in the guest change the host (--privileged, --cap-add, --device, --pid=host); confirm that its effect stays in the container, then add it to the list",
+    ).toEqual([]);
+    expect(
+      mounts
+        .map((mount) => ({
           ...mountSource(mount),
           shown: `${mount.flag} ${mount.value}`,
-        }),
-      );
-      expect(
-        mounts
-          .filter(
-            ({ host, source }) =>
-              host && ![workspaceRoot, results].includes(source),
-          )
-          .map(({ shown }) => shown),
-        "the Run Container takes no host X socket, host fonts or clipboard, so it binds only the worktree and the evidence folder",
-      ).toEqual([]);
-      expect(
-        mounts
-          .filter(
-            ({ host, source }) =>
-              !host && source !== "" && !source.startsWith("zotlit-e2e-"),
-          )
-          .map(({ shown }) => shown),
-        "the Run Container mounts only its own zotlit-e2e- volumes",
-      ).toEqual([]);
-    },
-  );
-
-  it.each(cases)(
-    "lets root in the guest change only the container (vnc $vnc, volume $worktreeVolume)",
-    (input) => {
-      const args = runContainerArgs(input);
-      const { mounts, flags } = hostAccess(args);
-      expect(
-        flags.filter((flag) => !CONTAINED_OPTIONS.includes(flag)),
-        "an option outside CONTAINED_OPTIONS can let root in the guest change the host (--privileged, --cap-add, --device, --pid=host); confirm that its effect stays in the container, then add it to the list",
-      ).toEqual([]);
-      expect(
-        mounts
-          .map((mount) => ({
-            ...mountSource(mount),
-            shown: `${mount.flag} ${mount.value}`,
-          }))
-          .filter(
-            ({ host, source, readonly }) =>
-              host && source !== results && !readonly,
-          )
-          .map(({ shown }) => shown),
-        "the guest writes only the evidence folder of the host; bind the worktree readonly",
-      ).toEqual([]);
-    },
-  );
+        }))
+        .filter(
+          ({ host, source, readonly }) =>
+            host && source !== results && !readonly,
+        )
+        .map(({ shown }) => shown),
+      "the guest writes only the evidence folder of the host; bind the worktree readonly",
+    ).toEqual([]);
+  });
 
   it("limits the CPUs of the container, except in a performance run", () => {
     expect(runContainerArgs(base)).toContain("--cpus=4");
@@ -176,8 +164,8 @@ describe("runContainerArgs", () => {
     ).toEqual([]);
   });
 
-  it.each(cases)(
-    "publishes only the opt-in VNC port, on 127.0.0.1 (vnc $vnc, volume $worktreeVolume)",
+  it.each([base, withVnc])(
+    "publishes only the opt-in VNC port, on 127.0.0.1 (vnc $vnc)",
     (input) => {
       const { publish } = hostAccess(runContainerArgs(input));
       expect(

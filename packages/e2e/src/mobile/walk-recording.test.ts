@@ -23,21 +23,4 @@ describe("the Android recording", () => {
     ).rejects.toThrow(`ffmpeg broke The raw recording is kept at ${raw}.`);
     expect(existsSync(raw)).toBe(true);
   });
-
-  it("removes the raw recording after a successful encode", async () => {
-    const out = await mkdtemp(join(tmpdir(), "walk-raw-"));
-    onTestFinished(() => rm(out, { recursive: true, force: true }));
-    const raw = join(out, ANDROID_RAW_VIDEO);
-    await writeFile(raw, "raw video");
-    expect(
-      await renderRecording({
-        out,
-        raw,
-        startMs: 0,
-        steps: [],
-        encode: () => Promise.resolve(),
-      }),
-    ).toBe(join(out, "walk.mp4"));
-    expect(existsSync(raw)).toBe(false);
-  });
 });

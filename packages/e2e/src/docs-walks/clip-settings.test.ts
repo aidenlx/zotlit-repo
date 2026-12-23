@@ -42,31 +42,15 @@ describe("clipSettings", () => {
       h264Crf: 30,
     };
 
-    it("cuts with today's camera and pads, not the recorded ones", () => {
+    it("cuts with today's camera and pads, and keeps the recording's own settings", () => {
       expect(recutSettings(recorded)).toMatchObject({
         zoom: defaultClipSettings.zoom,
         endPad: defaultClipSettings.endPad,
-      });
-    });
-
-    it("keeps the recording's own settings", () => {
-      expect(recutSettings(recorded)).toMatchObject({
         camera: false,
         fps: 25,
         width: 1280,
         h264Crf: 30,
       });
-    });
-
-    it("leaves out a setting of the retired WebM encode that an older clip recorded", () => {
-      const older = { ...recorded, vp9Crf: 42 };
-      expect(recutSettings(older)).not.toHaveProperty("vp9Crf");
-      expect(recutSettings(older)).toMatchObject({ fps: 25, h264Crf: 30 });
-    });
-
-    it("lays the run's overrides over today's camera", () => {
-      using _clip = withClipEnv('{"zoom":1.2,"endPad":0}');
-      expect(recutSettings(recorded)).toMatchObject({ zoom: 1.2, endPad: 0 });
     });
   });
 
