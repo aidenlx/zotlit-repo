@@ -44,6 +44,7 @@ export class Account extends Context.Service<
     readonly cancelSignIn: Effect.Effect<void>;
     readonly openCodePage: Effect.Effect<void, BrowserOpenFailed>;
     openCloudPage(page: CloudPage): Effect.Effect<void, BrowserOpenFailed>;
+    readonly pageClosed: Stream.Stream<void>;
     receiveCallback(params: CallbackParams): Effect.Effect<CallbackOutcome>;
     receiveSignedOut(state: string | undefined): Effect.Effect<void>;
     readonly reload: Effect.Effect<void>;
@@ -294,6 +295,7 @@ export const layerAccount = (options: AccountOptions) =>
         cancelSignIn: outsideTokenLock(attempt.cancel),
         openCodePage: attempt.openCodePage,
         openCloudPage,
+        pageClosed: browser.closedByUser,
         receiveCallback: Effect.fnUntraced(function* (params: CallbackParams) {
           return yield* outsideTokenLock(attempt.receiveCallback(params));
         }),

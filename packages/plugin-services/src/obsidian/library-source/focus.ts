@@ -27,14 +27,23 @@ const INPUT_EVENTS = ["keydown", "pointerdown", "pointermove", "wheel"];
 const INPUT_OPTIONS = { capture: true, passive: true };
 const INPUT_SAMPLE_MS = 10_000;
 
-interface AppWindows {
+interface HostWindows {
+  readonly main: FocusWindow;
+  readonly active: () => FocusWindow;
+}
+
+const hostWindows = (): HostWindows => ({
+  main: window,
+  active: () => activeWindow,
+});
+
+interface AppWindows extends HostWindows {
   readonly changes: Stream.Stream<WindowChange>;
   readonly open: Effect.Effect<Iterable<FocusWindow>>;
-  readonly main: FocusWindow;
 }
 
 const watchWindows = (
-  { changes, open, main }: AppWindows,
+  { changes, open, main, active }: AppWindows,
   listen: {
     readonly types: readonly string[];
     readonly options?: AddEventListenerOptions;
@@ -48,42 +57,57 @@ const watchWindows = (
 ): Effect.Effect<ReadonlySet<FocusWindow>, never, Scope.Scope> =>
   Effect.gen(function* () {
     const windows = new Set<FocusWindow>([main]);
-    const listeners = new Map<FocusWindow, (event: Event) => void>();
+    const watched = new Map<FocusWindow, () => void>();
     const watch = (win: FocusWindow) => {
+      if (watched.has(win)) return;
       const listener = (event: Event) => listen.onEvent(win, event, windows);
-      listeners.set(win, listener);
+      const close = () => remove(win);
+      win.addEventListener("blur", addActive);
+      if (win !== main) win.addEventListener("pagehide", close);
       for (const type of listen.types)
         win.addEventListener(type, listener, listen.options);
+      watched.set(win, () => {
+        win.removeEventListener("blur", addActive);
+        win.removeEventListener("pagehide", close);
+        for (const type of listen.types)
+          win.removeEventListener(type, listener, listen.options);
+      });
     };
     const unwatch = (win: FocusWindow) => {
-      const listener = listeners.get(win);
-      if (!listener) return;
-      listeners.delete(win);
-      for (const type of listen.types)
-        win.removeEventListener(type, listener, listen.options);
+      watched.get(win)?.();
+      watched.delete(win);
+    };
+    const add = (win: FocusWindow) => {
+      windows.add(win);
+      watch(win);
+      listen.onChange(windows);
+    };
+    const remove = (win: FocusWindow) => {
+      windows.delete(win);
+      unwatch(win);
+      listen.onChange(windows);
+    };
+    const addActive = () => {
+      const win = active();
+      if (!windows.has(win)) add(win);
     };
     for (const win of yield* open) windows.add(win);
+    windows.add(active());
     yield* Effect.acquireRelease(
       Effect.sync(() => {
         for (const win of windows) watch(win);
       }),
       () =>
         Effect.sync(() => {
-          for (const win of listeners.keys()) unwatch(win);
+          for (const win of watched.keys()) unwatch(win);
         }),
     );
     yield* Stream.runForEach(changes, (change) =>
       Effect.sync(() => {
         const changed = change.window;
         if (!changed) return;
-        if (change._tag === "window-open") {
-          windows.add(changed);
-          watch(changed);
-        } else if (change._tag === "window-close") {
-          windows.delete(changed);
-          unwatch(changed);
-        } else return;
-        listen.onChange(windows);
+        if (change._tag === "window-open") add(changed);
+        else if (change._tag === "window-close") remove(changed);
       }),
     ).pipe(Effect.forkScoped({ startImmediately: true }));
     return windows;
@@ -92,7 +116,7 @@ const watchWindows = (
 export const windowFocus = (
   changes: Stream.Stream<WindowChange>,
   open: Effect.Effect<Iterable<FocusWindow>>,
-  main: FocusWindow = window,
+  host = hostWindows(),
 ): Stream.Stream<boolean> =>
   Stream.callback<boolean>(
     (queue) =>
@@ -107,10 +131,10 @@ export const windowFocus = (
             ),
           );
         const windows = yield* watchWindows(
-          { changes, open, main },
+          { changes, open, ...host },
           {
             types: ["focus", "blur", "visibilitychange"],
-            onEvent: (_win, _event, watched) => check(watched),
+            onEvent: (_win, _event, windows) => check(windows),
             onChange: check,
           },
         );
@@ -122,13 +146,13 @@ export const windowFocus = (
 export const windowInput = (
   changes: Stream.Stream<WindowChange>,
   open: Effect.Effect<Iterable<FocusWindow>>,
-  main: FocusWindow = window,
+  host = hostWindows(),
 ): Stream.Stream<void> =>
   Stream.callback<void>(
     (queue) => {
       const sampled = new WeakMap<FocusWindow, number>();
       return watchWindows(
-        { changes, open, main },
+        { changes, open, ...host },
         {
           types: INPUT_EVENTS,
           options: INPUT_OPTIONS,
