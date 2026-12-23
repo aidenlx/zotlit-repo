@@ -95,7 +95,7 @@ function placeMenu(menu: Menu, anchor: MenuAnchor, align: MenuAlign): void {
 
 const STILL_PX = 5;
 
-/** Opens the menu of a draggable element or a link after a long press on iOS. iOS turns that press into a drag, and the drag stops the timer with which Obsidian opens the menu. Call it from `dragstart`: when the finger lifts where the drag began, the element gets its `contextmenu`, as Obsidian does for its own rows. */
+/** Call from `dragstart` of a draggable element or a link. On iOS a long press starts a drag, which cancels Obsidian's long-press menu; this opens the menu when the finger lifts without moving. */
 export function menuAfterStillDrag(start: DragEvent): void {
   const { target, view, clientX, clientY } = start;
   if (!Platform.isIosApp || !target || !view) return;
