@@ -1,4 +1,7 @@
 import type { FilterTree } from "@zotlit/filter-expression";
+import { isOneOfKey } from "@zotlit/item-query";
+import { SEARCH_KEYS } from "@zotlit/shared/search-string";
+import type { SearchKey } from "@zotlit/shared/search-string";
 import type {
   FilterField,
   FilterFieldKind,
@@ -66,13 +69,18 @@ const fieldsOf = (dataset: QueryFileDataset, subject: Subject) =>
 const valuesOf = ({ value, values }: FilterRow): readonly string[] =>
   values.length > 0 ? values : [value];
 
-/** The fields of the search keys that `KEYS` of `@zotlit/item-query` marks `oneOf`: a search text joins their values with "or". */
-const ONE_OF: ReadonlySet<FilterFieldKind> = new Set([
-  ...Object.values(COLOR_NAME),
-  ...Object.values(COLOR_HEX),
-  "year",
-  "item-type",
-]);
+const KEY_FIELDS: Readonly<Record<SearchKey, readonly FilterFieldKind[]>> = {
+  tag: Object.values(TAG),
+  author: ["author"],
+  year: ["year"],
+  type: ["item-type"],
+  collection: ["collection"],
+  color: [...Object.values(COLOR_NAME), ...Object.values(COLOR_HEX)],
+};
+
+const ONE_OF: ReadonlySet<FilterFieldKind> = new Set(
+  SEARCH_KEYS.filter(isOneOfKey).flatMap((key) => KEY_FIELDS[key]),
+);
 
 const ANY_OF: Partial<Record<FilterOperator, FilterOperator>> = {
   is: "is-any-of",
