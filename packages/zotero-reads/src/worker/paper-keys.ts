@@ -11,7 +11,7 @@ const WHITESPACE = regex("\\s", "u");
 export interface CitedRow {
   readonly row: SearchRow;
   /** The length of the start of the citation key that the text gives. */
-  readonly prefix: number;
+  readonly prefixLength: number;
 }
 
 /** In the order of the hits: first the keys that start with the text as typed, then those that start with its cleaned form, each with the shortest key first. */
@@ -25,7 +25,7 @@ export function papersWithCitationKey(
   for (const prefix of new Set([pasted, cleanQuery(typed).normalize("NFC")]))
     if (prefix.length > 0 && !WHITESPACE.test(prefix))
       for (const row of searchByCitationKeyPrefix(db, prefix, scope))
-        if ((cited.get(row.itemID)?.prefix ?? 0) < prefix.length)
-          cited.set(row.itemID, { row, prefix: prefix.length });
+        if ((cited.get(row.itemID)?.prefixLength ?? 0) < prefix.length)
+          cited.set(row.itemID, { row, prefixLength: prefix.length });
   return cited;
 }

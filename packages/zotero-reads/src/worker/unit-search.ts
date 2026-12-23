@@ -62,12 +62,9 @@ const SET_PAPERS_PER_TURN = 100;
 
 const SET_UNITS_PER_TURN = 5000;
 
-/** The span of the unit IDs of one turn: SQLite also reads the matches of other papers between them. The longest turn for a word in most of 650,000 units is 14 ms with the first span and 17 ms with the second. A prefix costs the same in each turn, so it gets fewer turns. */
+/** The span of the unit IDs of one turn: SQLite also reads the matches of other papers between them. A prefix costs the same in each turn, so it gets fewer turns. */
 const SET_UNIT_SPAN = 80_000;
 const SET_PREFIX_UNIT_SPAN = 160_000;
-
-/** Above each score of bm25, so the papers that a key names come first, in their order. */
-const KEY_SCORE = 1e6;
 
 const NO_RANKS: UnitWindowRanks = { more: false, ranks: [] };
 
@@ -130,6 +127,8 @@ export interface FindOptions {
 
 interface Ranked {
   readonly hit: SearchHit;
+  /** The place among the papers that a key names, which come before each other paper, or null. */
+  readonly keyPlace: number | null;
   readonly score: number;
   readonly modified: string;
 }
@@ -185,6 +184,8 @@ const relevance =
   (a: Ranked, b: Ranked): number => {
     if (a.hit.kind !== b.hit.kind)
       return KIND_ORDER.indexOf(a.hit.kind) - KIND_ORDER.indexOf(b.hit.kind);
+    if (a.keyPlace !== b.keyPlace)
+      return (a.keyPlace ?? Infinity) - (b.keyPlace ?? Infinity);
     if (a.score !== b.score) return b.score > a.score ? 1 : -1;
     if (a.modified !== b.modified) return a.modified < b.modified ? 1 : -1;
     if (a.hit.key !== b.hit.key) return a.hit.key < b.hit.key ? -1 : 1;
@@ -258,10 +259,10 @@ export const findUnits = <E>(
                 limit: papers === undefined ? window : Number.MAX_SAFE_INTEGER,
               }),
             )).filter((itemID) => papers?.has(itemID) ?? true);
-      const known = new Set(keyed);
+      const keyPlaces = new Map(keyed.map((itemID, place) => [itemID, place]));
       const ranked = [
-        ...keyed.map((itemID, place) => ({ itemID, rank: place - KEY_SCORE })),
-        ...found.ranks.filter(({ itemID }) => !known.has(itemID)),
+        ...keyed.map((itemID) => ({ itemID, rank: 0 })),
+        ...found.ranks.filter(({ itemID }) => !keyPlaces.has(itemID)),
       ];
       const rows: ItemWindowRow[] = [];
       for (const ranks of Arr.chunksOf(ranked, rowsPerTurn))
@@ -280,6 +281,7 @@ export const findUnits = <E>(
             attachmentID: null,
             parentItemID: itemID,
           },
+          keyPlace: keyPlaces.get(itemID) ?? null,
           score,
           modified,
         })),
@@ -372,6 +374,7 @@ export const findUnits = <E>(
       return {
         ranked: rows.map(({ score, modified, ...hit }) => ({
           hit,
+          keyPlace: null,
           score,
           modified,
         })),

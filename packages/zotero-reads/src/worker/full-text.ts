@@ -177,7 +177,7 @@ function highlighted(
       ...row,
       matches: mark?.title ?? [],
       fieldMatches: mark?.fields ?? [],
-      citationKeyPrefix: keyed.get(row.itemID)?.prefix ?? 0,
+      citationKeyPrefix: keyed.get(row.itemID)?.prefixLength ?? 0,
     };
   });
 }
