@@ -207,7 +207,7 @@ export const layerPdfTexts = (initial: FileReadsConfig | null): PdfTextsLayer =>
 
       const find = Effect.fnUntraced(function* (request: SearchRequest) {
         const held = yield* madeStore;
-        const { kinds, within, libraryIDs, hit, matchesShown } = request;
+        const { kinds, within, libraryIDs, hit, otherMatchesShown } = request;
         if (held === null)
           return foundNothing(kinds, { _tag: "Unavailable", reason: "index" });
         const query = yield* queryOf(held, request.terms);
@@ -223,7 +223,7 @@ export const layerPdfTexts = (initial: FileReadsConfig | null): PdfTextsLayer =>
             : matchingPages(db, sourceID, {
                 match: unitMatch(query),
                 attachmentIDs: files,
-                pagesOfFile: matchesShown,
+                pagesOfFile: otherMatchesShown,
               }),
         );
         const listed = Map.groupBy(rows, ({ itemID }) => itemID);
@@ -233,10 +233,12 @@ export const layerPdfTexts = (initial: FileReadsConfig | null): PdfTextsLayer =>
         );
         return {
           hits: rows.flatMap((row) => {
-            const { itemID, libraryID, key, pageIndex, pages } = row;
+            const { itemID, libraryID, key, pageIndex, matchingPageCount } =
+              row;
             const parentItemID = papers.get(itemID);
             const ofFile = listed.get(itemID)!;
-            const unlisted = row === ofFile[0] ? pages - ofFile.length : 0;
+            const unlisted =
+              row === ofFile[0] ? matchingPageCount - ofFile.length : 0;
             return parentItemID === undefined
               ? []
               : [

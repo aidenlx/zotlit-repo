@@ -11,7 +11,7 @@ import { shownHits } from "./shown-hits.ts";
 
 const shownHitsOf = Effect.fnUntraced(function* (
   rows: readonly (readonly SearchHit[])[],
-  matchesShown: number,
+  otherMatchesShown: number,
 ) {
   const annotations = rows
     .map((hits) =>
@@ -22,20 +22,20 @@ const shownHitsOf = Effect.fnUntraced(function* (
     .filter(({ length }) => length > 1);
   const copies = yield* readAnnotationCopies(annotations);
   const copied = new Set(copies);
-  return rows.map((hits) => shownHits(hits, copied, matchesShown));
+  return rows.map((hits) => shownHits(hits, copied, otherMatchesShown));
 });
 
 /** One marks() call reads the texts of the shown hits of the chunk. */
 export const readRowSearches = Effect.fnUntraced(function* (
   search: SearchSet,
   itemIDs: readonly number[],
-  matchesShown: number,
+  otherMatchesShown: number,
 ) {
   const rows = itemIDs.map((itemID) => search.rows.get(itemID)?.hits ?? []);
   const shown =
-    matchesShown === 0
+    otherMatchesShown === 0
       ? rows.map(() => [])
-      : yield* shownHitsOf(rows, matchesShown);
+      : yield* shownHitsOf(rows, otherMatchesShown);
   const units = shown.flat();
   const port = yield* ItemQuerySearch;
   const marks =

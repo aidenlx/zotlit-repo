@@ -184,7 +184,7 @@ export function moreHitsRequest(
         searchKinds: readKinds(ask.kinds, readsPdfs),
         filter: `indexedKey == ${key}`,
         fields: MATCH_FIELDS,
-        matchesShown: count,
+        otherMatchesShown: count,
         limit: 1,
       }
     : {
@@ -383,7 +383,7 @@ export function withMoreHits(
 ): Shown {
   const rows = rowsOf(result);
   const more = (paper: Paper): Partial<Paper> => {
-    if (asked.matchesShown !== undefined) {
+    if (asked.otherMatchesShown !== undefined) {
       const [row] = rows;
       return row === undefined
         ? { exhausted: true }

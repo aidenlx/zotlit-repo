@@ -82,8 +82,8 @@ export interface ItemQueryRequest {
   readonly sort?: readonly SortSpec[] | undefined;
   readonly group?: string | undefined;
   readonly limit?: number | null | undefined;
-  /** The most matches in the field matches of a row, without the match in the item record. The default is {@link MATCHES_SHOWN}. A higher number also gives each annotation with the same type, text, comment and position as another one, after the other matches. */
-  readonly matchesShown?: number | undefined;
+  /** The most matches in the field matches of a row beside the one in the item record. The default is {@link OTHER_MATCHES_SHOWN}. A higher number also gives each annotation with the same type, text, comment and position as another one, after the other matches. */
+  readonly otherMatchesShown?: number | undefined;
   /** With at-least, the engine can stop at the limit; the summary then sets matchedAtLeast. The default is exact. */
   readonly countMode?: "exact" | "at-least" | undefined;
   readonly context?: QueryContext | undefined;

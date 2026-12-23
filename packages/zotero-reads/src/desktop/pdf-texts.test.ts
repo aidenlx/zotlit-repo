@@ -316,6 +316,46 @@ describe.skipIf(LIBRARY === null)("the text of the PDFs", () => {
   );
 
   it.effect(
+    "makes the page index of a store again when its table has other columns, and fills the store after a delete",
+    Effect.fnUntraced(function* () {
+      const store = String(++stores);
+      const rivers = pdf(11, "PDF00001", "rivers");
+      const window = <A, E>(use: Effect.Effect<A, E, PdfTexts>) =>
+        use.pipe(Effect.provide(layerWindow(SEED, store)));
+      yield* window(
+        Effect.gen(function* () {
+          const texts = yield* PdfTexts;
+          yield* texts.library;
+          yield* texts.keep(rivers, RIVERS);
+        }),
+      );
+      using sqlite = new DatabaseSync(join(root, `${store}.sqlite`), {
+        allowExtension: true,
+      });
+      loadSearchTokenizer(sqlite, LIBRARY!);
+      sqlite.exec(`
+        drop table pageIndex;
+        create virtual table pageIndex using fts5(
+          text, tokenize = 'zotlit', content = '', contentless_delete = 1);`);
+
+      const found = yield* window(
+        Effect.gen(function* () {
+          const texts = yield* PdfTexts;
+          yield* texts.stored;
+          const phrases = yield* pagesFor('"deep sea"');
+          yield* texts.deleteAll;
+          const deleted = yield* pagesFor('"deep sea"');
+          yield* texts.library;
+          yield* texts.keep(rivers, RIVERS);
+          const again = yield* pagesFor('"deep sea"');
+          return [phrases, deleted, again].map(({ length }) => length);
+        }),
+      );
+      expect(found).toEqual([1, 0, 1]);
+    }),
+  );
+
+  it.effect(
     "finds and marks a compound over a line end",
     Effect.fnUntraced(function* () {
       const pages = [["Each self-report and self\u{ad}", "report"]];
@@ -411,7 +451,7 @@ describe.skipIf(LIBRARY === null)("the text of the PDFs", () => {
 
         const { hits, indexes } = yield* texts.find({
           ...findRequest("glacier", { kinds: ["page"] }),
-          matchesShown: 2,
+          otherMatchesShown: 2,
         });
         const [best, ...others] = hits.filter(({ itemID }) => itemID === 11);
         expect(best!.unlisted).toBe(2);

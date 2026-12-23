@@ -178,8 +178,8 @@ export interface SearchRequest {
   readonly hit: HitCondition | null;
   /** The item IDs of a small set of papers that has the paper of each row that the search can give. The port reads each match of these papers from an index that is Ready, with no window, and gives no cursor for it. */
   readonly within?: readonly number[];
-  /** The most matches of a row that the query shows, without the match in the item record. The port can stop at this number of page hits for a file and count its other pages (`unlisted`). Absent: each page is a hit. */
-  readonly matchesShown?: number;
+  /** The port can stop at this number of page hits for a file and count its other pages (`unlisted`). Absent: each page is a hit. */
+  readonly otherMatchesShown?: number;
 }
 
 export interface PaperNamesRequest {

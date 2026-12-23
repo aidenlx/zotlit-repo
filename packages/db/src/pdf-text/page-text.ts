@@ -1,12 +1,15 @@
 import type { PageFacts } from "#pdf-record/index.ts";
 import type { UnitRange } from "#search/unit-search.ts";
 
+import { regex } from "@zotlit/config/regex";
+
+import { UNIT_PHRASE_TOKENS } from "#search/unit-limits.ts";
+
 /** The version of what the page index stores: `pageLines`, `indexedPage` and the printed labels. An index of another version is made again from the records. */
 export const PAGE_RULES_VERSION = 1;
 
-/** The characters on each side of a page end in which the words of a phrase over it are found. */
-const NEXT_PAGE_CHARACTERS = 100;
-const PAGE_END_CHARACTERS = 200;
+/** The words on each side of a page end that hold each phrase over it that a search can have: a word has one token or more. */
+const SEAM_WORDS = UNIT_PHRASE_TOKENS;
 
 const EDGE_LINES = 3;
 
@@ -239,24 +242,30 @@ export function pageBodyWithBreaks(
   ).trim();
 }
 
-const WORD_REST =
-  /^[^\s\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}]*/u;
+/** The Search Tokenizer makes a token of each character of these scripts. */
+const UNSPACED =
+  "\\p{Script=Han}\\p{Script=Hiragana}\\p{Script=Katakana}\\p{Script=Hangul}\\p{Script=Thai}\\p{Script=Lao}\\p{Script=Khmer}\\p{Script=Myanmar}";
+const WORD_REST = regex.as(`^[^\\s${UNSPACED}]*`, "u");
+const WORD = regex.as(`[${UNSPACED}]|[^\\s${UNSPACED}]+`, "gu");
+const HAS_TOKEN = /[\p{L}\p{N}]/u;
 
-const startOf = (text: string): string =>
-  text.slice(0, NEXT_PAGE_CHARACTERS) +
-  WORD_REST.exec(text.slice(NEXT_PAGE_CHARACTERS))![0];
+const wordsOf = (text: string) =>
+  text.matchAll(WORD).filter(([word]) => HAS_TOKEN.test(word));
+
+function startOf(text: string): string {
+  const last = wordsOf(text)
+    .drop(SEAM_WORDS - 1)
+    .next().value;
+  return last === undefined ? text : text.slice(0, last.index + last[0].length);
+}
+
+const endOf = (text: string): string =>
+  text.slice(wordsOf(text).toArray().at(-SEAM_WORDS)?.index ?? 0);
 
 export const withNextPage = (body: string, next: string): PageText => ({
   text: body === "" ? "" : `${body}${startOf(next)}`.trimEnd(),
   nextStart: body.length,
 });
-
-const CUT_WORD = /^\S*\s/u;
-
-const endOf = (text: string): string =>
-  text.length <= PAGE_END_CHARACTERS
-    ? text
-    : text.slice(-PAGE_END_CHARACTERS).replace(CUT_WORD, "");
 
 /** The seam is the text around the page end, for a phrase over it. It has its own column, so that the search can drop a page that has only words of the next page. */
 export interface IndexedPage {

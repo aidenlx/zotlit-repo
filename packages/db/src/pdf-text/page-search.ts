@@ -14,8 +14,8 @@ import { textMarks } from "#search/unit-marks.ts";
 
 export interface PageRow extends PdfAttachment {
   readonly pageIndex: number;
-  /** The number of pages of the file that match. */
-  readonly pages: number;
+  /** Of the file, with the pages that are no row. */
+  readonly matchingPageCount: number;
 }
 
 /** The best pages of each file with a match, best first. A text of several attachments gives rows for each. */
