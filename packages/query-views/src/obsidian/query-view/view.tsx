@@ -434,7 +434,7 @@ export class QueryView extends Component implements HistorySurface {
     this.state = queryStateHandle(this.registry, this.model);
     this.#host = host;
     this.#document = new QueryFileDocument(host, {
-      show: () => this.#choose(),
+      show: (change) => this.#choose(change),
       saveFailed: (saveFailed) => {
         if (this.#release) this.state.setState({ saveFailed });
       },
@@ -814,9 +814,13 @@ export class QueryView extends Component implements HistorySurface {
     this.#document.pickView(name);
   }
 
-  #typedOver(file: QueryFile, view: QueryFileView): TypedSearch | null {
+  #typedOver(
+    file: QueryFile,
+    view: QueryFileView,
+    { renamed }: { renamed: boolean },
+  ): TypedSearch | null {
     const { typed } = this.state.getState();
-    if (typed?.view.name !== view.name) return null;
+    if (!typed || (typed.view.name !== view.name && !renamed)) return null;
     if (typed.runs === null) return { ...typed, view };
     const place = file.views.indexOf(view);
     return {
@@ -825,11 +829,11 @@ export class QueryView extends Component implements HistorySurface {
     };
   }
 
-  #choose(): void {
+  #choose(change = { renamed: false }): void {
     const { file, view, wanted, viewName } = this.#document;
     this.registry.set(this.model.wanted, viewName);
     if (!file) return;
-    const typed = view && this.#typedOver(file, view);
+    const typed = view && this.#typedOver(file, view, change);
     const shown = typed?.view ?? view;
     const { problems, textWarnings } = textProblems(file, shown, wanted);
     this.state.setState({ file, view, typed, problems, textWarnings });

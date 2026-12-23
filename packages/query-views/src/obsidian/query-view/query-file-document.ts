@@ -35,7 +35,8 @@ export type DocumentHost = Pick<
 >;
 
 export interface DocumentEvents {
-  show: () => void;
+  /** `renamed` when the shown view is the one shown before under its new name. */
+  show: (change?: { renamed: boolean }) => void;
   saveFailed: (failed: boolean) => void;
   win: () => Window;
 }
@@ -183,6 +184,7 @@ export class QueryFileDocument {
     if (!file) return;
     this.#commit(edits.renameView(file, index, name), this.#shown, {
       typed: true,
+      renamed: true,
     });
   }
 
@@ -247,7 +249,11 @@ export class QueryFileDocument {
     return this.#writing;
   }
 
-  #commit(next: QueryFile, place: number, { typed }: EditTiming = {}): void {
+  #commit(
+    next: QueryFile,
+    place: number,
+    { typed, renamed = false }: EditTiming & { renamed?: boolean } = {},
+  ): void {
     const text = serializeQueryFile(next);
     const before = this.view?.name ?? null;
     const file = parseQueryFile(text);
@@ -258,7 +264,7 @@ export class QueryFileDocument {
       if (placeOf(file, this.#wanted, place) !== place)
         this.#wanted = view.name;
       this.#shown = place;
-      this.#events.show();
+      this.#events.show({ renamed });
       if (view.name !== before) this.#host.onSelectView?.(view.name);
     } else this.#choose();
     this.#cancelTypedSave();
