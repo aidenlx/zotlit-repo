@@ -369,6 +369,13 @@ describe("the end of a typed search", () => {
     },
   );
 
+  it("closes a text that waits for its answer, also when a later ending accepts it", () => {
+    const closing = typedOf("tag:a", "close");
+    expect(
+      endSearch(file, 0, { typed: closing, answer: null, ending: "accept" }),
+    ).toEqual({ typed: closing, file: null });
+  });
+
   it("drops a text on Escape, and keeps one that waits for its answer to be saved", () => {
     expect(dropSearch(typedOf("tag:a"))).toBeNull();
     const waits = typedOf("tag:a", "accept");

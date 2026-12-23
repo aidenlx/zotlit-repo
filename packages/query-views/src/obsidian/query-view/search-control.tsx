@@ -41,7 +41,6 @@ function useFieldBar(
   const [shown, setShown] = useState<boolean | null>(null);
   const buttonRef = useRef<HTMLButtonElement>(null);
   const close = () => {
-    // The focus leaves the field first: `onLeave` accepts the text, and after `onClose` it would replace the ending of a text that waits for its answer.
     buttonRef.current?.focus();
     onClose();
     setShown(false);

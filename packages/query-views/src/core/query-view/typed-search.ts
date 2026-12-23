@@ -96,7 +96,7 @@ export interface TypedSearch {
   readonly onAnswer: SearchEnding | null;
 }
 
-/** Both save the text. When the file cannot hold it, "accept" keeps it in the field and "close" drops it. */
+/** Both save the text. When the file cannot hold it, "accept" keeps it in the field and "close" drops it. A later "accept" does not replace a "close" that waits for its answer. */
 export type SearchEnding = "accept" | "close";
 
 export function endSearch(
@@ -113,7 +113,13 @@ export function endSearch(
     case "Written":
       return { typed: null, file: accepted.file };
     case "Unanswered":
-      return { typed: { ...typed, onAnswer: ending }, file: null };
+      return {
+        typed: {
+          ...typed,
+          onAnswer: typed.onAnswer === "close" ? "close" : ending,
+        },
+        file: null,
+      };
     case "Held":
       return {
         typed: ending === "close" ? null : { ...typed, onAnswer: null },
