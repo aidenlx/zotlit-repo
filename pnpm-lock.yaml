@@ -1033,6 +1033,9 @@ importers:
       '@zotlit/ui':
         specifier: workspace:*
         version: link:../ui
+      '@zotlit/zotero-api':
+        specifier: workspace:*
+        version: link:../zotero-api
       '@zotlit/zotero-reads':
         specifier: workspace:*
         version: link:../zotero-reads
@@ -1094,6 +1097,9 @@ importers:
       '@zotlit/scripts':
         specifier: workspace:*
         version: link:../scripts
+      '@zotlit/web-library':
+        specifier: workspace:*
+        version: link:../web-library
       happy-dom:
         specifier: 'catalog:'
         version: 20.9.0
