@@ -1,4 +1,3 @@
-import { dirname, relative, sep } from "node:path";
 import type { RuleTester } from "oxlint/plugins-dev";
 
 import { regex } from "@zotlit/config/regex";
@@ -8,11 +7,8 @@ import {
   constOf,
   declaredName,
   definitionOf,
-  findWorkspaceRoot,
   importOf,
   isWindowMember,
-  readTestBaselines,
-  TEST_BASELINES_FILE,
   resolveSource,
 } from "./oxlint-ast.ts";
 import { isBoundaryAdapter } from "./oxlint-boundary-adapters.ts";
@@ -68,19 +64,6 @@ function inClassListContains(node: Node): boolean {
 
 const RULE_TESTER_MODULE = "oxlint/plugins-dev";
 const RULE_TESTER = "RuleTester";
-
-const BASELINE_SCHEMA: NonNullable<Rule["meta"]>["schema"] = [
-  {
-    type: "object",
-    properties: {
-      baseline: {
-        type: "object",
-        additionalProperties: { type: "integer", minimum: 1 },
-      },
-    },
-    additionalProperties: false,
-  },
-];
 
 export const noClassAssertion: Rule = {
   meta: {
@@ -1088,13 +1071,11 @@ export const noFixedWait: Rule = {
         "Rejects, in a test case, a hook, a helper of the file or a page callback of obRun, obRunUntil or readQueryViewUntil, an await of a promise that a timer resolves (setTimeout, setImmediate, queueMicrotask, requestAnimationFrame, process.nextTick or timers/promises), of page.waitForTimeout of Playwright, of a sleep that a module of the repository exports (delay of @zotlit/shared/async, sleep of zx, pause of the pdf-reader test helpers), of the global sleep of Obsidian (sleep with no binding, or sleep on window, activeWindow, globalThis or self) or of a helper of the file that returns one, and a counted microtask flush or frame: an await of Promise.resolve() or of one requestAnimationFrame beside another one or in a loop that only counts. One await of Promise.resolve() passes, since it runs after the microtasks queued before it, and one frame passes, since the next frame is a browser event; a frame requested inside a frame counts frames. A wait in a loop that leaves on a condition other than its count polls and passes, a wait inside a fake passes, and a timer sleep passes in a file that calls vi.useFakeTimers. A page callback that tests a delay of the product or watches a window in which nothing may happen calls page.observeFor.",
     },
     messages: {
-      wait: "Await the signal of the operation (its promise, an event, a Deferred or a callback of the fake), or poll the asserted value with vi.waitFor, expect.poll, obRunUntil or page.until; a fixed sleep, a counted microtask flush or counted frames pass or fail by timing (policies/test-timing.md). Fixed waits in this file: {{count}}; the baseline allows {{allowed}}.",
-      stale: `Fixed waits in this file: {{count}}. Its entry for zotlit-tests/no-fixed-wait in ${TEST_BASELINES_FILE} at the workspace root allows {{allowed}}. Set the entry to {{count}}, or remove it at 0, so that the baseline only goes down.`,
+      wait: "Await the signal of the operation (its promise, an event, a Deferred or a callback of the fake), or poll the asserted value with vi.waitFor, expect.poll, obRunUntil or page.until; a fixed sleep, a counted microtask flush or counted frames pass or fail by timing (policies/test-timing.md).",
     },
-    schema: BASELINE_SCHEMA,
+    schema: [],
   },
   create(context) {
-    const baseline = baselineFor(context, "zotlit-tests/no-fixed-wait");
     const timerImports = new Set<string>();
     let fakeTimers = false;
     const waits: AnyNode[] = [];
@@ -1329,7 +1310,7 @@ export const noFixedWait: Rule = {
       AwaitExpression(node) {
         waits.push(node);
       },
-      "Program:exit"(program) {
+      "Program:exit"() {
         const found: { node: AnyNode }[] = [];
         for (const node of waits) {
           if (node.type !== "AwaitExpression") continue;
@@ -1342,9 +1323,8 @@ export const noFixedWait: Rule = {
               : holder === "counted" || afterFlush(node);
           if (fixed) found.push({ node });
         }
-        ratchet(context, { program, found, baseline }, ({ node }, data) =>
-          context.report({ node, messageId: "wait", data }),
-        );
+        for (const { node } of found)
+          context.report({ node, messageId: "wait" });
       },
     };
   },
@@ -1842,14 +1822,12 @@ export const noMountedViewTest: Rule = {
     },
     messages: {
       mountedView:
-        "A unit test does not render a view: what a view shows is in its declaration. Test the choice that the view shows through the typed value of the function or store below it, prove a user task in a journey, or delete the test. Rendered component tests belong only in packages/ui and packages/obsidian-kit. Imports that render in this file: {{count}}; the baseline allows {{allowed}}.",
-      stale: `Imports that render in this file: {{count}}. Its entry for zotlit-tests/no-mounted-view-test in ${TEST_BASELINES_FILE} at the workspace root allows {{allowed}}. Set the entry to {{count}}, or remove it at 0, so that the baseline only goes down.`,
+        "A unit test does not render a view: what a view shows is in its declaration. Test the choice that the view shows through the typed value of the function or store below it, prove a user task in a journey, or delete the test. Rendered component tests belong only in packages/ui and packages/obsidian-kit.",
     },
-    schema: BASELINE_SCHEMA,
+    schema: [],
   },
   create(context) {
     if (primitiveWorkspace.test(context.filename)) return {};
-    const baseline = baselineFor(context, "zotlit-tests/no-mounted-view-test");
     const found: { node: AnyNode }[] = [];
     return {
       ImportDeclaration(node) {
@@ -1867,10 +1845,9 @@ export const noMountedViewTest: Rule = {
         )
           found.push({ node });
       },
-      "Program:exit"(program) {
-        ratchet(context, { program, found, baseline }, ({ node }, data) =>
-          context.report({ node, messageId: "mountedView", data }),
-        );
+      "Program:exit"() {
+        for (const { node } of found)
+          context.report({ node, messageId: "mountedView" });
       },
     };
   },
@@ -1894,31 +1871,6 @@ const EXCEPTION_FORM = regex(
   "^\\s*real-clock:\\s*\\S.*?,\\s*until (?<until>\\d{4}-\\d{2}-\\d{2}),\\s*approved by Aiden\\s*$",
   "u",
 );
-const workspaceRoots = new Map<string, string>();
-
-function workspacePath(filename: string): string {
-  const folder = dirname(filename);
-  let root = workspaceRoots.get(folder);
-  if (root === undefined) {
-    root = findWorkspaceRoot(folder);
-    workspaceRoots.set(folder, root);
-  }
-  return relative(root, filename).split(sep).join("/");
-}
-
-function baselineFor(
-  context: Context,
-  rule: string,
-): Readonly<Record<string, number>> {
-  const option = (
-    context.options[0] as { baseline?: Record<string, number> } | undefined
-  )?.baseline;
-  if (option !== undefined) return option;
-  return (
-    readTestBaselines(findWorkspaceRoot(dirname(context.filename)))[rule] ?? {}
-  );
-}
-
 function isItemQuery(source: string, importer: string): boolean {
   return (
     source === "@zotlit/item-query" ||
@@ -1932,20 +1884,18 @@ export const noRealClock: Rule = {
     type: "problem",
     docs: {
       description:
-        "Rejects, in a test file or a test fixture, a read of a real clock: Date.now, new Date() with no argument, performance.now, process.hrtime, process.cpuUsage, process.threadCpuUsage, process.resourceUsage and Temporal.Now (except timeZoneId), as a global, a member of globalThis, window or self, or an import of node:perf_hooks or node:process, and a call of deadlineStop of @zotlit/item-query with no clock argument. A local object of the same name is a fake and passes, as do a clock that the file replaces with vi.spyOn and, in a file that calls vi.useFakeTimers, Date, performance.now and process.hrtime. A file may keep the count of reads that its entry in test-baselines.json at the workspace root (or the baseline option) allows; a file with fewer reads than its entry fails until the entry goes down. A read with the comment `real-clock: <reason>, until YYYY-MM-DD, approved by Aiden` on its line or the line above passes until that date.",
+        "Rejects, in a test file or a test fixture, a read of a real clock: Date.now, new Date() with no argument, performance.now, process.hrtime, process.cpuUsage, process.threadCpuUsage, process.resourceUsage and Temporal.Now (except timeZoneId), as a global, a member of globalThis, window or self, or an import of node:perf_hooks or node:process, and a call of deadlineStop of @zotlit/item-query with no clock argument. A local object of the same name is a fake and passes, as do a clock that the file replaces with vi.spyOn and, in a file that calls vi.useFakeTimers, Date, performance.now and process.hrtime. A read with the comment `real-clock: <reason>, until YYYY-MM-DD, approved by Aiden` on its line or the line above passes until that date.",
     },
     messages: {
-      read: "{{what}} reads the real clock, so the test passes or fails by the load of the machine (real-clock reads in this file: {{count}}; the baseline allows {{allowed}}). Inject a clock or use TestClock, count steps (the work units that @zotlit/item-query charges to its QueryStop), wait on a completion signal, or move CPU timing to a *.bench.ts, which CI does not run. Only a read that Aiden approved stays, with the comment `// real-clock: <reason>, until YYYY-MM-DD, approved by Aiden` on its line or the line above.",
-      stale: `Real-clock reads in this file: {{count}}. Its entry for zotlit-tests/no-real-clock in ${TEST_BASELINES_FILE} at the workspace root allows {{allowed}}. Set the entry to {{count}}, or remove it at 0, so that the baseline only goes down.`,
+      read: "{{what}} reads the real clock, so the test passes or fails by the load of the machine. Inject a clock or use TestClock, count steps (the work units that @zotlit/item-query charges to its QueryStop), wait on a completion signal, or move CPU timing to a *.bench.ts, which CI does not run. Only a read that Aiden approved stays, with the comment `// real-clock: <reason>, until YYYY-MM-DD, approved by Aiden` on its line or the line above.",
       exception:
         "Write a real-clock exception as `// real-clock: <reason>, until YYYY-MM-DD, approved by Aiden`, on the line of the read or the line above it.",
       expired:
         "This real-clock exception ended on {{until}}. Remove the clock read, or get a new date approved by Aiden.",
     },
-    schema: BASELINE_SCHEMA,
+    schema: [],
   },
   create(context) {
-    const baseline = baselineFor(context, "zotlit-tests/no-real-clock");
     let fakeTimers = false;
     const spied = new Set<string>();
     const reads: { node: AnyNode; what: string }[] = [];
@@ -2036,7 +1986,7 @@ export const noRealClock: Rule = {
             what: "deadlineStop with no clock argument",
           });
       },
-      "Program:exit"(program) {
+      "Program:exit"() {
         const exceptions = context.sourceCode
           .getAllComments()
           .filter((comment) => EXCEPTION.test(comment.value));
@@ -2072,16 +2022,8 @@ export const noRealClock: Rule = {
             });
           return false;
         });
-        ratchet(
-          context,
-          { program, found: counted, baseline },
-          ({ node, what }, data) =>
-            context.report({
-              node,
-              messageId: "read",
-              data: { ...data, what },
-            }),
-        );
+        for (const { node, what } of counted)
+          context.report({ node, messageId: "read", data: { what } });
       },
     };
   },
@@ -2152,43 +2094,20 @@ const ELEMENT_LOCATORS = new Set([
   "closest",
 ]);
 
-interface Ratchet<T> {
-  readonly program: AnyNode;
-  readonly found: readonly T[];
-  readonly baseline: Readonly<Record<string, number>>;
-}
-
-function ratchet<T extends { readonly node: AnyNode }>(
-  context: Context,
-  { program, found, baseline }: Ratchet<T>,
-  over: (item: T, data: { count: string; allowed: string }) => void,
-): void {
-  const allowed = baseline[workspacePath(context.filename)] ?? 0;
-  const data = { count: String(found.length), allowed: String(allowed) };
-  if (found.length > allowed) for (const item of found) over(item, data);
-  else if (found.length < allowed)
-    context.report({ node: program, messageId: "stale", data });
-}
-
 export const noUiSurfaceAssertion: Rule = {
   meta: {
     type: "problem",
     docs: {
       description:
-        "Rejects, in a test file, a test fixture or a journey, an assertion on what the declarative UI already states: its text (a call of m from a message module, textContent, innerText, innerHTML, outerHTML, the Playwright text reads, getByText, an HTML string of react-dom/server or preact-render-to-string, and the matchers toHaveText, toContainText and toHaveTextContent), its style (className, classList, a CSS property or getPropertyValue of style, getComputedStyle, the class or style attribute, and the matchers toHaveClass, toHaveCSS and toHaveStyle) and its layout (getBoundingClientRect, getClientRects, boundingBox, the offset and client sizes, and the matchers toHaveScreenshot and toMatchAriaSnapshot). A value reaches an assertion when it is inside an expect call or in the initializer of a const that an assertion reads. A value in the arguments of a call that finds an element (getByRole, getByLabel, getByPlaceholder, getByAltText, getByTitle, getByTestId, locator, querySelector, querySelectorAll or closest) locates and passes. A file may keep the count that its entry in test-baselines.json at the workspace root (or the baseline option) allows; a file with fewer than its entry fails until the entry goes down.",
+        "Rejects, in a test file, a test fixture or a journey, an assertion on what the declarative UI already states: its text (a call of m from a message module, textContent, innerText, innerHTML, outerHTML, the Playwright text reads, getByText, an HTML string of react-dom/server or preact-render-to-string, and the matchers toHaveText, toContainText and toHaveTextContent), its style (className, classList, a CSS property or getPropertyValue of style, getComputedStyle, the class or style attribute, and the matchers toHaveClass, toHaveCSS and toHaveStyle) and its layout (getBoundingClientRect, getClientRects, boundingBox, the offset and client sizes, and the matchers toHaveScreenshot and toMatchAriaSnapshot). A value reaches an assertion when it is inside an expect call or in the initializer of a const that an assertion reads. A value in the arguments of a call that finds an element (getByRole, getByLabel, getByPlaceholder, getByAltText, getByTitle, getByTestId, locator, querySelector, querySelectorAll or closest) locates and passes.",
     },
     messages: {
       surface:
-        "This assertion checks the {{surface}} of the UI, which the view already declares, so the test only repeats the view and must change with each edit of it (assertions on the UI surface in this file: {{count}}; the baseline allows {{allowed}}). Assert the outcome of the task: the data that it writes, the state that it reaches, the navigation, the action that it sends or the error that it reports. Test a choice of the view (which message, which control) through the typed value of the function or store below the view. If the test checks nothing else, delete it.",
-      stale: `Assertions on the UI surface in this file: {{count}}. Its entry for zotlit-tests/no-ui-surface-assertion in ${TEST_BASELINES_FILE} at the workspace root allows {{allowed}}. Set the entry to {{count}}, or remove it at 0, so that the baseline only goes down.`,
+        "This assertion checks the {{surface}} of the UI, which the view already declares, so the test only repeats the view and must change with each edit of it. Assert the outcome of the task: the data that it writes, the state that it reaches, the navigation, the action that it sends or the error that it reports. Test a choice of the view (which message, which control) through the typed value of the function or store below the view. If the test checks nothing else, delete it.",
     },
-    schema: BASELINE_SCHEMA,
+    schema: [],
   },
   create(context) {
-    const baseline = baselineFor(
-      context,
-      "zotlit-tests/no-ui-surface-assertion",
-    );
     const found = new Map<AnyNode, Surface>();
     const reaches = new Map<AnyNode, boolean>();
 
@@ -2337,21 +2256,9 @@ export const noUiSurfaceAssertion: Rule = {
         )
           check(node, "style");
       },
-      "Program:exit"(program) {
-        ratchet(
-          context,
-          {
-            program,
-            found: [...found].map(([node, surface]) => ({ node, surface })),
-            baseline,
-          },
-          ({ node, surface }, data) =>
-            context.report({
-              node,
-              messageId: "surface",
-              data: { ...data, surface },
-            }),
-        );
+      "Program:exit"() {
+        for (const [node, surface] of found)
+          context.report({ node, messageId: "surface", data: { surface } });
       },
     };
   },
