@@ -57,6 +57,8 @@ it.skipIf(!testElectron)(
       grabbedAgain:
         "another wide line that is as wide as the whole column short right end. Stamp that runs up the margin of the page Another page begins",
       pastShortLine: "Second column starts",
+      byNextColumn: "end.",
+      besideStamp: "Stamp that runs up the margin",
       onTurnedPage:
         "more. Running header of a page with a wide table  Table of the numbers that need a wide page First ro",
       pressedByStamp: "short",

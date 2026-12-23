@@ -60,7 +60,7 @@ import {
 import type { PdfPoint, PdfRect } from "./geometry-edit.ts";
 import { captureRect } from "./geometry-edit.ts";
 import type { Point } from "./hit-test.ts";
-import { CLICK_SLOP, distance } from "./hit-test.ts";
+import { CLICK_SLOP, distance, TOUCH_SLOP } from "./hit-test.ts";
 import { InkStroke } from "./ink-stroke.ts";
 import type { MarkPopupHost } from "./mark-popup-host.ts";
 import type {
@@ -139,6 +139,7 @@ import {
   pageContentBox,
   pdfPointAt,
   selectionCollapsed,
+  capturePress,
   releaseCapture,
 } from "./surface.ts";
 import type {
@@ -538,7 +539,7 @@ export class MarkCreation implements CreationGestures, Disposable {
     }
     event.preventDefault();
     this.#collapse();
-    this.#deps.containerEl.setPointerCapture(event.pointerId);
+    capturePress(this.#deps.pagesEl(), event);
     if (isClickTool(armed)) {
       this.#holdClick({
         pointerId: event.pointerId,
@@ -591,12 +592,13 @@ export class MarkCreation implements CreationGestures, Disposable {
     }
     const click = this.#clickPress;
     if (click && event.pointerId === click.pointerId) {
-      this.#holdClick(releaseCapture(this.#deps.containerEl, click));
+      this.#holdClick(releaseCapture(this.#deps.pagesEl(), click));
       const travel = distance(click.client, {
         x: event.clientX,
         y: event.clientY,
       });
-      if (travel >= CLICK_SLOP) return;
+      const slop = event.pointerType === "touch" ? TOUCH_SLOP : CLICK_SLOP;
+      if (travel >= slop) return;
       if (click.tool === "note")
         this.#creating = this.#createNote(click.pageIndex, click.at);
       else this.#openDraft(click.pageIndex, click.at);
@@ -604,7 +606,7 @@ export class MarkCreation implements CreationGestures, Disposable {
     }
     const capturing = this.#capturing;
     if (!capturing || event.pointerId !== capturing.pointerId) return;
-    this.#capturing = releaseCapture(this.#deps.containerEl, this.#capturing);
+    this.#capturing = releaseCapture(this.#deps.pagesEl(), this.#capturing);
     const rect = modify(this.#deps.surface, endCapture);
     if (!rect) return;
     this.#creating = this.#createImage(capturing.page.pageIndex, rect);
@@ -1008,7 +1010,7 @@ export class MarkCreation implements CreationGestures, Disposable {
     }
     event.preventDefault();
     this.#collapse();
-    this.#deps.containerEl.setPointerCapture(event.pointerId);
+    capturePress(this.#deps.pagesEl(), event);
     const width = this.#deps.colors.inkWidth();
     const color = this.#state().colors.ink;
     const group = nextInkGroup();
@@ -1042,7 +1044,7 @@ export class MarkCreation implements CreationGestures, Disposable {
     this.#stroke = null;
     const group = this.#inkGroup ?? undefined;
     this.#inkGroup = null;
-    releaseCapture(this.#deps.containerEl, stroke);
+    releaseCapture(this.#deps.pagesEl(), stroke);
     this.#queueStroke(
       {
         pageIndex: stroke.page.pageIndex,
@@ -1120,7 +1122,7 @@ export class MarkCreation implements CreationGestures, Disposable {
     if (!stroke) return;
     this.#stroke = null;
     this.#inkGroup = null;
-    releaseCapture(this.#deps.containerEl, stroke);
+    releaseCapture(this.#deps.pagesEl(), stroke);
     stroke[Symbol.dispose]();
     if (logLevelEnabled("debug"))
       this.#deps.bridge.runSync(
@@ -1131,7 +1133,7 @@ export class MarkCreation implements CreationGestures, Disposable {
   }
 
   #dropClickPress(): void {
-    this.#holdClick(releaseCapture(this.#deps.containerEl, this.#clickPress));
+    this.#holdClick(releaseCapture(this.#deps.pagesEl(), this.#clickPress));
   }
 
   #holdClick(press: ClickPress | null): void {
@@ -1140,7 +1142,7 @@ export class MarkCreation implements CreationGestures, Disposable {
   }
 
   #cancelCapture(): void {
-    this.#capturing = releaseCapture(this.#deps.containerEl, this.#capturing);
+    this.#capturing = releaseCapture(this.#deps.pagesEl(), this.#capturing);
     if (selectCapture(this.#state())?.phase !== "saving")
       update(this.#deps.surface, cancelCapture);
   }

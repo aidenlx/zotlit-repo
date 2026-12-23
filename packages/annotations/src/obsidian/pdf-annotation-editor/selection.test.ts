@@ -29,6 +29,7 @@ import { selectAdjust, selectMarkHandles } from "./reader-surface-state.ts";
 import { useFakeTimers } from "#__fixtures__/annotation-repository.ts";
 import {
   annotation,
+  finger,
   pageView,
   readerOverZotero,
 } from "#__fixtures__/pdf-annotation-editor.ts";
@@ -249,6 +250,30 @@ it("leaves a drag across a mark to the browser's own text selection", async () =
 
   expect(h.selection.selected.size).toBe(0);
   expect(h.reported).toEqual([]);
+});
+
+it("takes a tap near the screen edge, whose click Android moves", async () => {
+  await using h = await setup();
+  click(h.page.div, ON_WORD);
+
+  finger(h.page.div, h.containerEl)({ x: 606, y: 300 });
+  h.page.div.dispatchEvent(
+    new MouseEvent("click", { clientX: 599, clientY: 300, bubbles: true }),
+  );
+
+  expect(h.selection.selected.size).toBe(0);
+});
+
+it("takes a tap on the scrollbar, which has no click, and no scroll there", async () => {
+  await using h = await setup();
+  click(h.page.div, ON_WORD);
+  const touch = finger(h.containerEl, h.containerEl);
+
+  touch({ x: 606, y: 300 }, { x: 606, y: 330 });
+  expect([...h.selection.selected]).toEqual(["WRDS2222"]);
+
+  touch({ x: 606, y: 300 }, { x: 606, y: 304 });
+  expect(h.selection.selected.size).toBe(0);
 });
 
 it("opens no popup for a mark in the strip of the view below the scroller of pages", async () => {
@@ -568,6 +593,22 @@ it("moves the selected image by its body", async () => {
     position: { pageIndex: 0, rects: [[130, 310, 330, 510]] },
     sortIndex: "00000|000012|00517",
   });
+});
+
+it("takes the next touch after a finger moved a mark", async () => {
+  const pagesEl = createDiv();
+  await using h = await setup([FIGURE], undefined, { pagesEl: () => pagesEl });
+  h.containerEl.append(pagesEl);
+  pagesEl.append(h.page.div);
+  const touch = finger(h.page.div, pagesEl);
+  click(h.page.div, ON_FIGURE);
+
+  touch(ON_FIGURE, { x: 230, y: 392 });
+  await geometrySaved(h, "FIGR3333");
+  touch({ x: 230, y: 392 }, { x: 260, y: 392 });
+  await geometrySaved(h, "FIGR3333");
+
+  expect(h.writes()).toHaveLength(2);
 });
 
 it("sends nothing for a Geometry Edit whose view closes while its Sort Index is read", async () => {

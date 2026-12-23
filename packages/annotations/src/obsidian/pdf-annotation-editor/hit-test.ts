@@ -3,6 +3,9 @@ import type { MarkTarget, PageRect } from "./render.ts";
 
 export const CLICK_SLOP = 4;
 
+/** A finger moves in a tap: Android sends the `click` of a tap after up to 8 px. */
+export const TOUCH_SLOP = 10;
+
 export const HIT_PAD = 2;
 
 export interface Point {
