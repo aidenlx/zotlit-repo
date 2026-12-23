@@ -16,6 +16,7 @@ import {
   KEY,
   OTHER_KEY,
   replicaOf,
+  SECRET_NAME,
   serviceOf,
   setup,
   until,
@@ -68,16 +69,17 @@ const syncedDevice = Effect.fn(function* (key: string) {
 });
 
 it.effect(
-  "syncs with the key of the account when the device has none, and stores the key nowhere",
+  "syncs with the key of the account when this vault chose no key, also when the keychain holds the key of another vault, and stores the key nowhere",
   () =>
     Effect.gen(function* () {
       const device = deviceOf();
       const replica = { account: undefined, locale: null, committed: false };
       const account = fakeAccountZotero(connectedAs(KEY));
-      const built = yield* setup({ device, replica, account });
+      const built = yield* setup({ device, replica, account, key: OTHER_KEY });
       const source = yield* serviceOf(built);
 
       const access = yield* source.webApi;
+      expect(built.secrets.get(SECRET_NAME)).toBe(OTHER_KEY);
       expect(replica).toMatchObject({ account: 42, committed: true });
       expect(access && Redacted.value(access.apiKey)).toBe(KEY);
       expect(new Set(keysOf(built))).toEqual(new Set([KEY]));

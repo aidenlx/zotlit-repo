@@ -693,7 +693,6 @@ describe("Open an attachment on Android", () => {
       timeoutMs: 60_000,
     });
     await capture("account-pdf");
-    await closeSourceTabs();
 
     const synced = online.zotero.requests();
     await restartObsidian();
@@ -722,6 +721,7 @@ describe("Open an attachment on Android", () => {
       what: "the Library View to hide the library after the sign-out",
     });
     await capture("account-signed-out");
+    await closeSourceTabs();
   });
 
   it("asks a signed-out researcher to sign in, signs in with a code on the stand-in of ZotLit Cloud, opens the PDF that ZotLit Cloud holds in the ZotLit Reader from a tap on the PDF mark of its row with page 1 shown, opens a second paper from the Library View while the first loads in its hidden tab, so both show page 1 and the first at once when its tab is shown, tells the researcher that ZotLit Cloud does not hold the PDF of another item, and downloads, keeps and removes the PDF of an item from its row menu and from the pane menu of its tab, with a hollow check on a downloaded row and a filled one on a kept row, and shows the new file at the same page in the same tab once a PDF was replaced in Zotero", async ({
