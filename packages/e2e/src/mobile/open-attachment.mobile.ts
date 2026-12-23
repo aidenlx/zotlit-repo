@@ -923,19 +923,17 @@ describe("Open an attachment on Android", () => {
       "no note before the edit access",
     ).toEqual([]);
 
-    await waitForDevice(
-      () => inObsidian(({ all }) => all(".notice").length, undefined),
-      {
-        ready: (count) => count === 0,
-        what: "the notice of the start to leave the page",
-      },
-    );
+    await waitForDevice(() => nativeElement(m.capability_enable_editing()), {
+      ready: (notice) => notice === undefined,
+      what: "the notice of the start to leave the page",
+    });
     const { fills } = await marksOf(IN_ZOTERO.name);
     await tapMark(Object.keys(fills)[0]!);
     await waitForDevice(() => marksOf(IN_ZOTERO.name), {
       ready: ({ popup }) =>
         popup?.text.includes(m.capability_enable_editing()) ?? false,
       what: "the popup of the note to ask for the edit access",
+      timeoutMs: 60_000,
     });
     await popupDrawn();
     await adb([

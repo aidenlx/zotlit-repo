@@ -113,6 +113,23 @@ describe("the unsent annotations go to Zotero", () => {
     }),
   );
 
+  it.effect("when ZotLit can read the key of the account again", () =>
+    Effect.gen(function* () {
+      const online = yield* open();
+      const { zotero, service } = online;
+      zotero.current.apiKey = null;
+      yield* service.patchComment(NOTE, "mine");
+      yield* online.wake;
+      yield* TestClock.adjust("5 seconds");
+      expect(zotero.writes()).toEqual([]);
+
+      zotero.renewKey();
+      yield* allSent(online);
+
+      expect(itemOf(online, NOTE)).toMatchObject({ annotationComment: "mine" });
+    }),
+  );
+
   it.effect("one second after the last change", () =>
     Effect.gen(function* () {
       const { service, zotero } = yield* open();

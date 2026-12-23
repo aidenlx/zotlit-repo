@@ -158,7 +158,10 @@ function zoteroServer(
   api.addKey(API_KEY, key);
   const network = { connected: true };
   const times: number[] = [];
-  const current = { apiKey: Redacted.make(API_KEY), access: key };
+  const current: {
+    apiKey: Redacted.Redacted<string> | null;
+    access: KeyDescription["access"];
+  } = { apiKey: Redacted.make(API_KEY), access: key };
   return {
     api,
     library,
@@ -265,10 +268,10 @@ export const onlineRepository = Effect.fnUntraced(function* (
         ),
       });
     }),
-    webApi: Effect.sync(() => ({
-      apiKey: zotero.current.apiKey,
-      baseUrl: zotero.api.baseUrl,
-    })),
+    webApi: Effect.sync(() => {
+      const { apiKey } = zotero.current;
+      return apiKey && { apiKey, baseUrl: zotero.api.baseUrl };
+    }),
   };
   const stubbed: OnlineEditAccess = {
     capabilityOf: () => Effect.sync(() => access.capability),

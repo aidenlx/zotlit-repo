@@ -327,11 +327,13 @@ const makeSender = Effect.fnUntraced(function* ({
   const workUntilWait = Effect.gen(function* () {
     const held = heldUntil - (yield* Clock.currentTimeMillis);
     if (held > 0) return held;
+    const all = yield* unsent.records;
     const current = yield* account;
-    if (!current) return null;
-    const records = (yield* unsent.records).filter(
-      ({ userID }) => userID === current.userID,
-    );
+    if (!current)
+      return all.some((record) => nextStep(record) !== null)
+        ? DELAYS_MS[0]!
+        : null;
+    const records = all.filter(({ userID }) => userID === current.userID);
     yield* retryForNewAccess(records);
     const next = yield* nextRecord(records);
     if (next === null || typeof next === "number") {
