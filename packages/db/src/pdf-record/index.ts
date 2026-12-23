@@ -19,4 +19,4 @@ export type {
   TagRole,
   TextQuality,
 } from "./types.ts";
-export { RECORD_SCHEMA_VERSION, TAG_ROLES } from "./types.ts";
+export { RECORD_VERSION, TAG_ROLES } from "./types.ts";
