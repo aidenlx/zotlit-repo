@@ -8,7 +8,7 @@ import type {
 } from "@zotlit/db/item-query";
 import {
   readAnnotationCandidateSet,
-  readAnnotationRowCount,
+  readAllAnnotationsRowCount,
   readAnnotationScanPage,
   readAnnotationUniverseRows,
   readAttachmentCandidateSet,
@@ -176,7 +176,8 @@ export const ANNOTATION_ENGINE: QueryEngine = queryEngine<
   filterField: (name) => annotationFilterRegistry.field(name),
   lowerCandidate: lowerAnnotationCandidate,
   readCandidate: readAnnotationCandidateSet,
-  readRowCount: readAnnotationRowCount,
+  countsFirst: ({ kind }) => kind === "type" || kind === "color",
+  readRowCount: () => readAllAnnotationsRowCount,
   candidateParents: ANNOTATION_PARENTS,
   search: {
     row: (hit) => hit.itemID,
