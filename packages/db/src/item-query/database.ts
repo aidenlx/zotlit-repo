@@ -146,9 +146,8 @@ export const ITEM_QUERY_READERS = [
   "creator-use",
   "hydrate-chunk",
   "activity-signals",
-  "recent-top-rows",
-  "recent-used-rows",
-  "recent-row-count",
+  "top-papers-by-activity",
+  "top-papers-by-date",
 ] as const;
 
 export type ItemQueryReader = (typeof ITEM_QUERY_READERS)[number];

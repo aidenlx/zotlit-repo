@@ -2,21 +2,21 @@ import { Array as Arr, Effect } from "effect";
 
 import {
   ItemQueryDatabase,
-  readRecentRowCount,
-  readRecentTopRows,
-  readRecentUsedRows,
   sortOperation,
   sortedQueryPages,
   HYDRATE_CHUNK_SIZE,
   ITEM_ID_WINDOW_SIZE,
   readMaxItemID,
+  readTopPapersByActivity,
+  readTopPapersByDate,
   SCAN_PAGE_SIZE,
 } from "@zotlit/db/item-query";
 import type {
   ItemQueryReaderError,
-  RecentRow,
   ScanRow,
   SortedQueryPages,
+  TopPapers,
+  TopPapersPage,
 } from "@zotlit/db/item-query";
 import { formatIndexedKey, parseIndexedKey } from "@zotlit/zotero-types/keys";
 
@@ -284,25 +284,6 @@ export function consumeDataset<I extends { scan: ScanRow }, A, E, R>(
           }
           yield* consumer.write(rows, groupIndex);
         });
-      if (
-        !disk &&
-        limit !== null &&
-        takesRecentRows(run, (yield* ItemQueryDatabase).recentRows, tuning)
-      ) {
-        const page = yield* readRecentPage(run, limit, scanPageSize);
-        const consumer = yield* begin({
-          ...metadata(),
-          matchedCount: page.matchedCount,
-          returnedCount: page.rows.length,
-          truncated: page.truncated,
-        });
-        for (let start = 0; start < page.rows.length; start += hydrateChunkSize)
-          yield* deliver(
-            consumer,
-            page.rows.slice(start, start + hydrateChunkSize),
-          );
-        return yield* consumer.end;
-      }
 
       const takeRows = (index: number, rows: Iterable<number>) =>
         Effect.gen(function* () {
@@ -364,12 +345,34 @@ export function consumeDataset<I extends { scan: ScanRow }, A, E, R>(
         return readsAllPapers ? "complete" : "incomplete";
       });
 
-      const newest =
-        !disk && limit !== null && takesNewestPapers(run, tuning)
-          ? yield* takeNewestPapers(limit + libraries.length)
-          : "incomplete";
+      const takeTopPapers = Effect.fnUntraced(function* (needed: number) {
+        const { recentRows } = yield* ItemQueryDatabase;
+        const readTop = topPapersReader(run, recentRows, tuning);
+        if (!readTop) return "incomplete";
+        const top = yield* readTop({
+          libraryIDs: libraries.map(({ libraryID }) => libraryID),
+          limit: needed,
+        });
+        for (const [index, { libraryID }] of libraries.entries())
+          yield* takeRows(
+            index,
+            top.rows.flatMap((paper) =>
+              paper.libraryID === libraryID ? [paper.itemID] : [],
+            ),
+          );
+        totalCount = top.papers;
+        return "complete";
+      });
 
-      for (const [index, library] of newest === "incomplete"
+      let taken: "complete" | "limit-reached" | "incomplete" = "incomplete";
+      if (limit !== null) {
+        const needed = limit + libraries.length;
+        if (takesNewestPapers(run, tuning))
+          taken = yield* takeNewestPapers(needed);
+        if (taken === "incomplete") taken = yield* takeTopPapers(needed);
+      }
+
+      for (const [index, library] of taken === "incomplete"
         ? libraries.entries()
         : []) {
         const { libraryID } = library;
@@ -513,7 +516,7 @@ export function consumeDataset<I extends { scan: ScanRow }, A, E, R>(
       const consumer = yield* begin({
         ...metadata(),
         matchedCount: totalCount,
-        ...(newest === "limit-reached" && { matchedAtLeast: true }),
+        ...(taken === "limit-reached" && { matchedAtLeast: true }),
         returnedCount:
           query.group === undefined
             ? returned.length
@@ -587,106 +590,50 @@ function sizeWithin(size: number, limit: number): number {
   return Math.max(1, Math.min(Math.floor(size), limit));
 }
 
-function takesRecentRows<I extends { scan: ScanRow }>(
+/** The field of a sort by that one field, newest first, in a query that can read its papers in the order of the sort. */
+function newestFirstField<I extends { scan: ScanRow }>(
+  run: QueryRun<I>,
+  tuning: Tuning,
+): string | undefined {
+  const [order, ...more] = run.sort;
+  return !tuning.forceScan &&
+    run.search === null &&
+    run.dataset.readsRecentRows === true &&
+    run.query.group === undefined &&
+    more.length === 0 &&
+    order?.direction === "desc"
+    ? order.field
+    : undefined;
+}
+
+const takesNewestPapers = <I extends { scan: ScanRow }>(
+  run: QueryRun<I>,
+  tuning: Tuning,
+): boolean =>
+  !run.needsExactCount && newestFirstField(run, tuning) === "dateModified";
+
+/** The statement that picks and counts the papers of a query with no filter. */
+function topPapersReader<I extends { scan: ScanRow }>(
   run: QueryRun<I>,
   recentRows: true | undefined,
   tuning: Tuning,
-): boolean {
-  const [order, ...more] = run.sort;
-  return (
-    recentRows === true &&
-    !tuning.forceScan &&
-    run.search === null &&
-    run.dataset.readsRecentRows === true &&
-    run.filter === undefined &&
-    run.query.group === undefined &&
-    run.query.limit !== null &&
-    more.length === 0 &&
-    order?.field === "lastActivity" &&
-    order.direction === "desc"
-  );
-}
-
-function takesNewestPapers<I extends { scan: ScanRow }>(
-  run: QueryRun<I>,
-  tuning: Tuning,
-): boolean {
-  const [order, ...more] = run.sort;
-  return (
-    !run.needsExactCount &&
-    !tuning.forceScan &&
-    run.search === null &&
-    run.dataset.readsRecentRows === true &&
-    run.query.group === undefined &&
-    more.length === 0 &&
-    order?.field === "dateModified" &&
-    order.direction === "desc"
-  );
-}
-
-const readRecentPage = Effect.fnUntraced(function* <
-  I extends { scan: ScanRow },
->(run: QueryRun<I>, limit: number, scanPageSize: number) {
-  const { libraries, uses } = run;
-  const compare = byKeysThenKey<RecentRow>(run.sort, libraries);
-  const libraryIDs = libraries.map((library) => library.libraryID);
-  const top = yield* readRecentTopRows({
-    libraryIDs,
-    limit: limit + libraries.length,
-  });
-  const usedKeys = Object.keys(uses ?? {}).flatMap((indexedKey) => {
+): ((page: TopPapersPage) => Read<TopPapers>) | undefined {
+  if (run.filter !== undefined) return undefined;
+  const field = newestFirstField(run, tuning);
+  if (field === "dateAdded" || field === "dateModified")
+    return (page) => readTopPapersByDate(field, page);
+  if (field !== "lastActivity" || !recentRows) return undefined;
+  const uses = Object.entries(run.uses ?? {}).flatMap(([indexedKey, use]) => {
     const parsed = parseIndexedKey(indexedKey);
     const library =
-      parsed && libraries.find((target) => target.groupID === parsed.groupID);
-    return library ? [{ libraryID: library.libraryID, key: parsed.key }] : [];
+      parsed &&
+      run.libraries.find((target) => target.groupID === parsed.groupID);
+    return library
+      ? [{ libraryID: library.libraryID, key: parsed.key, use }]
+      : [];
   });
-  const candidates = [...top];
-  for (let start = 0; start < usedKeys.length; start += SCAN_PAGE_SIZE)
-    candidates.push(
-      ...(yield* readRecentUsedRows(
-        usedKeys.slice(start, start + SCAN_PAGE_SIZE),
-      )),
-    );
-  const ranked = yield* Effect.sync(() => {
-    const libraryAt = new Map(
-      libraries.map((library, index) => [library.libraryID, index]),
-    );
-    return [...new Map(candidates.map((row) => [row.itemID, row])).values()]
-      .map((row): Match<RecentRow> => {
-        const library = libraryAt.get(row.libraryID)!;
-        const use =
-          uses?.[formatIndexedKey(row.key, libraries[library]!.groupID)];
-        const newer =
-          use !== undefined && (row.activity === null || use >= row.activity);
-        return { scan: row, keys: [newer ? use : row.activity], library };
-      })
-      .sort(compare)
-      .slice(0, limit);
-  });
-  const matchedCount = yield* readRecentRowCount(libraryIDs);
-  const scans = new Map<number, I["scan"]>();
-  for (const [index, { libraryID }] of libraries.entries()) {
-    const itemIDs = ranked
-      .filter((match) => match.library === index)
-      .map((match) => match.scan.itemID)
-      .sort((a, b) => a - b);
-    for (let start = 0; start < itemIDs.length; start += scanPageSize)
-      for (const scan of yield* run.readUniverseRows({
-        libraryID,
-        itemIDs: itemIDs.slice(start, start + scanPageSize),
-      }))
-        scans.set(scan.itemID, scan);
-  }
-  return {
-    rows: ranked.map(({ scan, keys, library }): Match<I["scan"]> => ({
-      scan: scans.get(scan.itemID)!,
-      keys,
-      library,
-    })),
-    matchedCount,
-    truncated: top.length > limit,
-  };
-});
+  return (page) => readTopPapersByActivity(uses, page);
+}
 
 function byKeysThenKey<S extends { readonly key: string }>(
   sorts: readonly SortSpec[],

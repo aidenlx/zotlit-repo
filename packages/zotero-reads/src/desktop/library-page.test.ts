@@ -177,8 +177,7 @@ describe.skipIf(LIBRARY === null)("the library page on the replica", () => {
             const ordered = yield* readersOfQuery(client, base);
             expect(ordered.readers).toEqual(
               expect.arrayContaining([
-                "recent-top-rows",
-                "recent-row-count",
+                "top-papers-by-activity",
                 "activity-signals",
               ]),
             );
@@ -201,13 +200,13 @@ describe.skipIf(LIBRARY === null)("the library page on the replica", () => {
             ] satisfies ItemQueryRequest[]) {
               const { readers } = yield* readersOfQuery(client, request);
               expect(readers, JSON.stringify(request)).not.toContain(
-                "recent-top-rows",
+                "top-papers-by-activity",
               );
             }
             const local = yield* readersOfQuery(client, base, {
               recentRows: false,
             });
-            expect(local.readers).not.toContain("recent-top-rows");
+            expect(local.readers).not.toContain("top-papers-by-activity");
             expect(local.readers).toContain("scan-page");
             expect(local.result).toEqual(ordered.result);
           }),

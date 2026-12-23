@@ -46,12 +46,12 @@
     "filesOpenAtOnce": 1
   },
   "seed 1000 / query": {
-    "compiled": 5,
-    "statements": 7,
+    "compiled": 6,
+    "statements": 6,
     "misses": 40,
     "writes": 0,
     "changes": 0,
-    "longestRun": 7,
+    "longestRun": 6,
     "fileBytes": 1748992,
     "logBytes": 0,
     "peakFileBytes": 1748992,
@@ -76,7 +76,7 @@
     "filesOpenAtOnce": 1
   },
   "seed 1000 / export": {
-    "compiled": 2,
+    "compiled": 3,
     "statements": 12,
     "misses": 44,
     "writes": 0,
@@ -196,12 +196,12 @@
     "filesOpenAtOnce": 1
   },
   "seed 1000 / library page": {
-    "compiled": 5,
-    "statements": 10,
+    "compiled": 2,
+    "statements": 12,
     "misses": 106,
     "writes": 0,
     "changes": 0,
-    "longestRun": 10,
+    "longestRun": 12,
     "fileBytes": 1748992,
     "logBytes": 0,
     "peakFileBytes": 1748992,
@@ -393,12 +393,12 @@
     "filesOpenAtOnce": 1
   },
   "seed 2000 / library page": {
-    "compiled": 8,
-    "statements": 10,
+    "compiled": 6,
+    "statements": 12,
     "misses": 154,
     "writes": 0,
     "changes": 0,
-    "longestRun": 10,
+    "longestRun": 12,
     "fileBytes": 3158016,
     "logBytes": 0,
     "peakFileBytes": 3158016,
@@ -454,12 +454,12 @@
     "filesOpenAtOnce": 1
   },
   "long notes and CJK 1000 / query": {
-    "compiled": 5,
-    "statements": 7,
+    "compiled": 6,
+    "statements": 6,
     "misses": 55,
     "writes": 0,
     "changes": 0,
-    "longestRun": 7,
+    "longestRun": 6,
     "fileBytes": 15290368,
     "logBytes": 0,
     "peakFileBytes": 15290368,
@@ -484,7 +484,7 @@
     "filesOpenAtOnce": 1
   },
   "long notes and CJK 1000 / export": {
-    "compiled": 2,
+    "compiled": 3,
     "statements": 12,
     "misses": 44,
     "writes": 0,

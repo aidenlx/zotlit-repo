@@ -578,18 +578,9 @@ const PLAN_PATHS: readonly {
   })),
   {
     name: "a limited scan that hydrates the returned rows only",
-    request: { fields: ["title"], limit: 10 },
-    reads: {
-      "scan-page": [500, 500, 500, 500, 500, 100],
-      "hydrate-chunk": [10],
-    },
-  },
-  {
-    name: "a limited scan that leaves out a Formula with a mistake",
     request: {
-      fields: ["title", "formula.bad", "formula.next"],
-      formulas: { bad: "title * 2", next: "date.year + 1" },
-      onFormulaFault: "leave-out",
+      fields: ["title"],
+      sort: [{ field: "dateModified", direction: "asc" }],
       limit: 10,
     },
     reads: {
@@ -598,7 +589,35 @@ const PLAN_PATHS: readonly {
     },
   },
   {
-    name: "a limited scan that leaves out a Formula with a custom field the source lacks, and a Formula that reads it",
+    name: "the newest papers of two Libraries by the date added",
+    libraries: [SCENARIO_LIBRARIES.personal, BULK_LIBRARY],
+    request: {
+      fields: ["title"],
+      sort: [{ field: "dateAdded", direction: "desc" }],
+      limit: 10,
+    },
+    reads: {
+      "top-papers-by-date": [12, 12],
+      "universe-rows": [3, 9],
+      "hydrate-chunk": [10],
+    },
+  },
+  {
+    name: "a page of the newest papers that leaves out a Formula with a mistake",
+    request: {
+      fields: ["title", "formula.bad", "formula.next"],
+      formulas: { bad: "title * 2", next: "date.year + 1" },
+      onFormulaFault: "leave-out",
+      limit: 10,
+    },
+    reads: {
+      "top-papers-by-date": [11, 11],
+      "universe-rows": [11],
+      "hydrate-chunk": [10],
+    },
+  },
+  {
+    name: "a page of the newest papers that leaves out a Formula with a custom field the source lacks, and a Formula that reads it",
     request: {
       fields: ["title", "formula.missing", "formula.reader", "formula.next"],
       formulas: {
@@ -610,7 +629,8 @@ const PLAN_PATHS: readonly {
       limit: 10,
     },
     reads: {
-      "scan-page": [500, 500, 500, 500, 500, 100],
+      "top-papers-by-date": [11, 11],
+      "universe-rows": [11],
       "hydrate-chunk": [10],
     },
   },
@@ -725,10 +745,14 @@ const PLAN_PATHS: readonly {
   {
     name: "a limited scan of two Libraries",
     libraries: [SCENARIO_LIBRARIES.personal, BULK_LIBRARY],
-    request: { fields: ["title"], limit: 10 },
+    request: {
+      fields: ["title"],
+      sort: [{ field: "dateModified", direction: "asc" }],
+      limit: 10,
+    },
     reads: {
       "scan-page": [10, 0, 500, 500, 500, 500, 500, 100],
-      "hydrate-chunk": [9],
+      "hydrate-chunk": [10],
     },
   },
   {
@@ -807,10 +831,11 @@ const PLAN_PATHS: readonly {
     },
   },
   {
-    name: "a limited scan that reads the last activity",
+    name: "a page of the newest papers that shows the last activity",
     request: { fields: ["title", "lastActivity"], limit: 10 },
     reads: {
-      "scan-page": [500, 500, 500, 500, 500, 100],
+      "top-papers-by-date": [11, 11],
+      "universe-rows": [11],
       "hydrate-chunk": [10],
       "activity-signals": [10],
     },
@@ -832,12 +857,10 @@ const PLAN_PATHS: readonly {
       limit: 10,
     },
     reads: {
-      "recent-top-rows": [11],
-      "recent-used-rows": [2],
-      "recent-row-count": [1],
-      "universe-rows": [10],
+      "top-papers-by-activity": [11],
+      "universe-rows": [11],
       "hydrate-chunk": [10],
-      "activity-signals": [10],
+      "activity-signals": [11, 10],
     },
   },
   {
@@ -1020,8 +1043,7 @@ describe("the Items one statement reads", () => {
   );
 });
 
-/** recent-row-count counts the search rows in one statement on the covering index itemIndexActivity; zotero-reads pins that plan in replica-plans.test.ts. */
-const WINDOWED_READER = /^(?!recent-).*(?:scan-page|row-count)$/;
+const WINDOWED_READER = /(?:scan-page|row-count|top-papers-by-date)$/;
 
 describe("the newest papers that match", () => {
   const CHUNK = 250;
@@ -1044,6 +1066,12 @@ describe("the newest papers that match", () => {
       request: { filter: 'key == "BLK22222"', countMode: "at-least" },
       counted: { matchedCount: 1 },
       papersRead: [CHUNK - PAPERS_OF_OTHER_LIBRARIES, 1],
+    },
+    {
+      name: "stop the read at the rows of the limit with no filter too",
+      request: { countMode: "at-least" },
+      counted: { matchedCount: 238, matchedAtLeast: true },
+      papersRead: [CHUNK - PAPERS_OF_OTHER_LIBRARIES],
     },
     {
       name: "are all counted for a caller that asks for the exact number",

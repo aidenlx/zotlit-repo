@@ -270,9 +270,7 @@ describe("ZotLit Query over the online library", () => {
     };
     const outcome = await run(fixture, request);
     expect(rowCount(outcome)).toBe(3);
-    expect(readers).toEqual(
-      expect.arrayContaining(["recent-top-rows", "recent-row-count"]),
-    );
+    expect(readers).toContain("top-papers-by-activity");
     expect(readers).not.toContain("scan-page");
     expect(withoutState(outcome)).toEqual(
       withoutState(await run(sources.file, request)),

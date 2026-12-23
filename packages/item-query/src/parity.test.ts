@@ -1,5 +1,6 @@
+import { describe, expect, it } from "@effect/vitest";
 import { Cause, Effect, Exit } from "effect";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll } from "vitest";
 
 import { regex } from "@zotlit/config/regex";
 import {
@@ -15,6 +16,7 @@ import {
 } from "@zotlit/db/item-query";
 
 import { ATTACHMENT_SCENARIO_QUERIES } from "./__fixtures__/attachment-scenario-queries.ts";
+import { readersOfQuery } from "./__fixtures__/library-page.ts";
 import {
   PAGED_MARK_QUERIES,
   seedPagedMarks,
@@ -349,6 +351,43 @@ describe("parity of every plan with the forced scan", () => {
     );
   });
 });
+
+it.effect(
+  "answers each page of the newest papers as the forced scan does, with ties, trash and papers with no date",
+  () =>
+    Effect.gen(function* () {
+      using database = openScenarioDatabase(connectClient);
+      database.sqlite.exec(`
+    insert into items (itemID, itemTypeID, libraryID, key, dateAdded, dateModified)
+      select itemID + 5000, itemTypeID, libraryID, 'F' || substr(key, 2), dateAdded, dateModified
+      from items where key in ('ART2FULL', 'TIE2AAAA', 'GRP2BK22', 'BK2MNTH2');
+    update items set dateAdded = 'none', dateModified = 'none'
+      where libraryID = 1 and key in ('TIE2AAAA', 'FIE2AAAA', 'RPT2NDTE');
+    update items set dateAdded = '2030-01-01 00:00:00', dateModified = '2030-01-01 00:00:00'
+      where key = 'ART2FULL';`);
+      const { personal, group } = SCENARIO_LIBRARIES;
+      for (const field of ["dateAdded", "dateModified"])
+        for (const libraries of [
+          [personal, group],
+          [group, personal],
+          [personal],
+        ])
+          for (let limit = 1; limit <= 18; limit++) {
+            const request: ItemQueryRequest = {
+              libraries,
+              fields: [field],
+              sort: [{ field, direction: "desc" }],
+              limit,
+            };
+            const page = yield* readersOfQuery(database.db, request);
+            const scan = yield* readersOfQuery(database.db, request, {
+              forceScan: true,
+            });
+            expect(page.readers).toContain("top-papers-by-date");
+            expect(page.result, JSON.stringify(request)).toEqual(scan.result);
+          }
+    }),
+);
 
 function indexedKeys(outcome: unknown): string[] {
   const { result } = outcome as { result: { rows: { indexedKey: string }[] } };
