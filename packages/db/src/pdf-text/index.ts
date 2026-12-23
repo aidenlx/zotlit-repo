@@ -7,8 +7,14 @@ export {
 } from "./page-read.ts";
 export type { PageMarks } from "./page-search.ts";
 export { matchingPages, pageMarks } from "./page-search.ts";
-export type { HeldText, StoredPdfs } from "./store.ts";
+export type {
+  FileStamp,
+  PdfCounts,
+  PdfFileState,
+  StoredPdfs,
+} from "./store.ts";
 export {
+  countPdfs,
   countStoredPdfs,
   deletePdfTexts,
   holdsTexts,

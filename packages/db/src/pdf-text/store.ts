@@ -13,7 +13,8 @@ import {
 import { clearPageIndex } from "./sql/clearPageIndex.sql";
 import { clearPages } from "./sql/clearPages.sql";
 import { clearParts } from "./sql/clearParts.sql";
-import { countPdfs } from "./sql/countPdfs.sql";
+import { countPdfs as countEach } from "./sql/countPdfs.sql";
+import { countStoredPdfs as countStored } from "./sql/countStoredPdfs.sql";
 import { dateSources } from "./sql/dateSources.sql";
 import { expirePages } from "./sql/expirePages.sql";
 import { expireRules } from "./sql/expireRules.sql";
@@ -62,11 +63,6 @@ export interface PdfFile extends PdfAttachment, FileStamp {
 export interface SourceUse {
   readonly sourceID: string;
   readonly nowMs: number;
-}
-
-export interface HeldText extends FileStamp {
-  /** False for a file with no text layer, and for a file that the Reader cannot read. */
-  readonly searchable: boolean;
 }
 
 /** No part: the Reader cannot read the file. */
@@ -121,7 +117,7 @@ export function syncAttachments(
   db: ZoteroWriteDatabase,
   { sourceID, nowMs }: SourceUse,
   attachments: readonly PdfAttachment[],
-): (HeldText | null)[] {
+): (FileStamp | null)[] {
   return inOneWrite(db, (tx) => {
     markSourceUsed(tx, { sourceID, nowMs });
     forgetOldLibraries(tx, nowMs);
@@ -133,11 +129,7 @@ export function syncAttachments(
       if (file?.key !== key || file.libraryID !== libraryID) return null;
       files.delete(itemID);
       return file.version === RECORD_VERSION
-        ? {
-            size: file.size,
-            modifiedMs: file.modifiedMs,
-            searchable: file.textPages > 0,
-          }
+        ? { size: file.size, modifiedMs: file.modifiedMs }
         : null;
     });
     if (files.size > 0)
@@ -155,10 +147,27 @@ export function markSourceUsed(
   db.run(useSource({ sourceID, usedMs: nowMs }));
 }
 
-/** The PDFs with a text of this version. A search finds the pages of a waiting one only after `settleTexts`. */
 export interface StoredPdfs {
+  /** PDFs whose pages a search finds. */
   readonly searchable: number;
-  readonly waiting: number;
+  /** PDFs whose text is stored, but whose pages a search finds only after `settleTexts`. */
+  readonly unindexed: number;
+}
+
+/** Each PDF has one of these states, so the sum is the number of PDFs. */
+export interface PdfCounts extends StoredPdfs {
+  /** PDFs that ZotLit still reads. One with a changed file counts here, whatever the store has of the earlier file. */
+  readonly unread: number;
+  /** PDFs with no text, such as scans, and PDFs that the Reader cannot read. */
+  readonly noText: number;
+  /** PDFs with no stored text whose file is not on this computer. */
+  readonly fileMissing: number;
+}
+
+export interface PdfFileState {
+  readonly itemID: number;
+  /** "read": the store has the text of this file. "failed": the Reader did not read it, and the store has no record of that. */
+  readonly file: "unread" | "read" | "failed" | "missing";
 }
 
 export const countStoredPdfs = (
@@ -166,8 +175,22 @@ export const countStoredPdfs = (
   sourceID: string,
 ): StoredPdfs =>
   db.get(
-    countPdfs({
+    countStored({
       sourceID,
+      version: RECORD_VERSION,
+      rules: PAGE_RULES_VERSION,
+    }),
+  )!;
+
+export const countPdfs = (
+  db: ZoteroDatabase,
+  sourceID: string,
+  pdfs: readonly PdfFileState[],
+): PdfCounts =>
+  db.get(
+    countEach({
+      sourceID,
+      pdfs: JSON.stringify(pdfs),
       version: RECORD_VERSION,
       rules: PAGE_RULES_VERSION,
     }),
@@ -211,16 +234,12 @@ function keepFile(db: ZoteroDatabase, file: PdfFile, textID: number): void {
 export function keepKnownFile(
   db: ZoteroWriteDatabase,
   file: PdfFile,
-): HeldText | null {
+): FileStamp | null {
   return inOneWrite(db, (tx) => {
     const text = tx.get(textByHash({ md5: file.md5 }));
     if (text?.version !== RECORD_VERSION) return null;
     keepFile(tx, file, text.textID);
-    return {
-      size: file.size,
-      modifiedMs: file.modifiedMs,
-      searchable: text.textPages > 0,
-    };
+    return { size: file.size, modifiedMs: file.modifiedMs };
   });
 }
 

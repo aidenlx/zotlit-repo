@@ -682,7 +682,7 @@ export function handlersLayer(options: HandlersOptions) {
         PdfTextBytes: () => pdfTexts.bytes,
         DeletePdfTexts: () => pdfTexts.deleteAll,
         KeepPdfText: ({ file, record }) => pdfTexts.keep(file, record),
-        PdfTextProgress: pdfTexts.progress,
+        PdfTextProgress: ({ pdfs }) => pdfTexts.progress(pdfs),
         PdfTextFacts: ({ itemID }) => pdfTexts.facts(itemID),
         PdfOutline: ({ itemID }) => pdfTexts.outline(itemID),
         PdfPageTexts: pdfTexts.pageTexts,

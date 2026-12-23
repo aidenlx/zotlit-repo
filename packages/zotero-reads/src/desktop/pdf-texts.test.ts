@@ -11,7 +11,9 @@ import type { ZoteroWriteDatabase } from "@zotlit/db";
 import { printedRecord } from "@zotlit/db/__fixtures__/pdf-page";
 import { connectClient } from "@zotlit/db/client/node";
 import { encodeRecord } from "@zotlit/db/pdf-record";
+import type { PdfCounts, PdfFileState } from "@zotlit/db/pdf-text";
 import {
+  countPdfs,
   keepPdfText,
   matchingPages,
   openPdfTextStore,
@@ -93,6 +95,14 @@ const NUMBERED = {
       ["104", "The valley is wide."],
     ]),
   ),
+};
+
+const NO_PDFS: PdfCounts = {
+  searchable: 0,
+  unindexed: 0,
+  unread: 0,
+  noText: 0,
+  fileMissing: 0,
 };
 
 const pagesFor = Effect.fnUntraced(function* (words: string) {
@@ -289,7 +299,7 @@ describe.skipIf(LIBRARY === null)("the text of the PDFs", () => {
         };
       }).pipe(Effect.provide(layerWindow(SEED, store)));
       expect(read).toEqual({
-        stored: { searchable: 0, waiting: 0 },
+        stored: { searchable: 0, unindexed: 0 },
         held: null,
         known: null,
         earlier: [],
@@ -356,7 +366,7 @@ describe.skipIf(LIBRARY === null)("the text of the PDFs", () => {
         Effect.gen(function* () {
           const texts = yield* PdfTexts;
           yield* Effect.repeat(texts.stored, {
-            until: (stored) => stored?.waiting === 0,
+            until: (stored) => stored?.unindexed === 0,
           });
           const phrases = yield* pagesFor('"deep sea"');
           yield* texts.deleteAll;
@@ -385,23 +395,70 @@ describe.skipIf(LIBRARY === null)("the text of the PDFs", () => {
           texts.find(findRequest("glacier", { kinds: ["page"] })),
           ({ indexes }) => indexes[0]!.state,
         );
-        const allRead = { done: 2, total: 2 };
+        const files = (glaciersFile: PdfFileState["file"]) =>
+          [
+            { itemID: 11, file: "read" },
+            { itemID: 12, file: glaciersFile },
+          ] as const;
         using otherWindow = new DatabaseSync(join(root, `${store}.sqlite`));
         otherWindow.exec("update pdfText set rules = 0 where md5 = 'glaciers'");
-        const waiting = yield* texts.progress(allRead);
-        const during = yield* coverage;
+        const seen = [];
+        for (const file of ["unread", "read"] as const)
+          seen.push([yield* texts.progress(files(file)), yield* coverage]);
         yield* texts.keep(glaciers, undefined);
-        const atEnd = yield* texts.progress(allRead);
-        const after = yield* coverage;
+        seen.push([yield* texts.progress(files("read")), yield* coverage]);
 
-        expect({ waiting, during, atEnd, after }).toEqual({
-          waiting: 1,
-          during: { _tag: "Building", done: 1, total: 2 },
-          atEnd: 0,
-          after: { _tag: "Ready", updating: false },
-        });
+        const oneOfTwo = { _tag: "Building", done: 1, total: 2 };
+        expect(seen).toEqual([
+          [{ ...NO_PDFS, searchable: 1, unread: 1 }, oneOfTwo],
+          [{ ...NO_PDFS, searchable: 1, unindexed: 1 }, oneOfTwo],
+          [
+            { ...NO_PDFS, searchable: 2 },
+            { _tag: "Ready", updating: false },
+          ],
+        ]);
       }).pipe(Effect.provide(layerWindow(SEED, store)));
     }),
+  );
+
+  it.each<
+    [
+      file: PdfFileState["file"],
+      text: "none" | "scan" | "unindexed" | "indexed" | "earlier version",
+      state: keyof PdfCounts,
+    ]
+  >([
+    ["unread", "none", "unread"],
+    ["unread", "unindexed", "unread"],
+    ["unread", "indexed", "unread"],
+    ["read", "indexed", "searchable"],
+    ["read", "unindexed", "unindexed"],
+    ["read", "scan", "noText"],
+    ["read", "none", "unread"],
+    ["failed", "none", "noText"],
+    ["missing", "none", "fileMissing"],
+    ["missing", "earlier version", "fileMissing"],
+    ["missing", "indexed", "searchable"],
+  ])(
+    "counts a PDF one time, with the file %s and the text %s as %s",
+    (file, text, state) => {
+      using store = memoryStore();
+      const { db } = store;
+      const sourceID = "/zotero.sqlite";
+      const pdfFile = { ...pdf(11, "PDF00001", "rivers"), sourceID };
+      if (text !== "none")
+        keepPdfText(db, pdfFile, {
+          parts: plainParts(RIVERS.parts),
+          pageCount: 3,
+          textPages: text === "scan" ? 0 : 3,
+        });
+      if (text !== "unindexed") for (const _ of settleTexts(db, asPlain));
+      if (text === "earlier version")
+        db.run("update pdfText set version = version - 1");
+
+      const counts = countPdfs(db, sourceID, [{ itemID: 11, file }]);
+      expect(counts).toEqual({ ...NO_PDFS, [state]: 1 });
+    },
   );
 
   it.effect(
@@ -590,7 +647,7 @@ describe.skipIf(LIBRARY === null)("the text of the PDFs", () => {
       }).pipe(Effect.provide(layerWindow(SEED, store)));
       const { before, after, papers } = yield* kept;
       expect(before).toBeNull();
-      expect(after).toEqual({ size: 10, modifiedMs: 5, searchable: true });
+      expect(after).toEqual({ size: 10, modifiedMs: 5 });
       expect(new Set(papers)).toEqual(new Set([1, 2]));
 
       const forgotten = Effect.gen(function* () {
@@ -621,7 +678,7 @@ describe.skipIf(LIBRARY === null)("the text of the PDFs", () => {
         Effect.provide(layerWindow(SEED, store)),
       );
       expect(before).toMatchObject({
-        stored: { searchable: 0, waiting: 0 },
+        stored: { searchable: 0, unindexed: 0 },
         hits: 0,
       });
       expect(before.state._tag).toBe("Unavailable");
@@ -636,7 +693,7 @@ describe.skipIf(LIBRARY === null)("the text of the PDFs", () => {
         Effect.provide(layerWindow(SEED, store)),
       );
       expect(after).toEqual({
-        stored: { searchable: 1, waiting: 0 },
+        stored: { searchable: 1, unindexed: 0 },
         hits: 1,
         state: { _tag: "Ready", updating: false },
       });
@@ -717,9 +774,9 @@ describe.skipIf(LIBRARY === null)("the text of the PDFs", () => {
       };
       expect(after).toEqual({
         bytes: 0,
-        stored: { searchable: 0, waiting: 0 },
+        stored: { searchable: 0, unindexed: 0 },
         lateText: null,
-        text: { size: 10, modifiedMs: 5, searchable: true },
+        text: { size: 10, modifiedMs: 5 },
       });
       const found = yield* other.find(
         findRequest("delta", { kinds: ["page"] }),

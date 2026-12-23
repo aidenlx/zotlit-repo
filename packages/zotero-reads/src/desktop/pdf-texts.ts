@@ -8,7 +8,7 @@ import type {
   PdfTextRecord,
   ReadsConfig,
 } from "#contract/rpc.ts";
-import type { PdfTextProgress, PdfTextsLayer } from "#worker/pdf-texts.ts";
+import type { PdfTextsLayer } from "#worker/pdf-texts.ts";
 import { Array as Arr, Clock, Effect, Layer, Scope, Semaphore } from "effect";
 import { existsSync, mkdirSync, statSync } from "node:fs";
 import { dirname } from "node:path";
@@ -23,8 +23,14 @@ import {
   getPdfsOfPapers,
 } from "@zotlit/db";
 import { connectClient } from "@zotlit/db/client/node";
-import type { PageMarks, StoredPdfs } from "@zotlit/db/pdf-text";
+import type {
+  PageMarks,
+  PdfCounts,
+  PdfFileState,
+  StoredPdfs,
+} from "@zotlit/db/pdf-text";
 import {
+  countPdfs,
   countStoredPdfs,
   deletePdfTexts,
   holdsTexts,
@@ -113,21 +119,23 @@ const storeBytes = (path: string): number =>
     0,
   );
 
-/** "listing": the reading of the PDFs has no count yet. */
-type Reading = "none" | "listing" | PdfTextProgress;
+/** "listing": the reading does not know the state of each file yet. */
+type Reading = "none" | "listing" | readonly PdfFileState[];
 
 function pagesState(
-  reading: Reading,
-  { searchable, waiting }: StoredPdfs,
+  {
+    searchable,
+    unindexed,
+    noText = 0,
+    unread = 0,
+  }: StoredPdfs & Partial<PdfCounts>,
+  updating: boolean,
 ): SearchIndexState {
-  const { done, total } =
-    typeof reading === "object"
-      ? // The text of a changed file can wait while its PDF is not read again yet.
-        { ...reading, done: Math.max(0, reading.done - waiting) }
-      : { done: searchable, total: searchable + waiting };
+  const done = searchable + noText;
+  const total = done + unindexed + unread;
   return done < total
     ? { _tag: "Building", done, total }
-    : { _tag: "Ready", updating: reading === "listing" };
+    : { _tag: "Ready", updating };
 }
 
 const labelOf = (
@@ -236,8 +244,10 @@ export const layerPdfTexts = (initial: FileReadsConfig | null): PdfTextsLayer =>
             ? null
             : yield* read(client, (c) => getPdfsOfPapers(c, within));
         // Before the rows: a text that is indexed between the two reads must not make short rows look complete.
-        const stored = yield* onStore(held, (db) =>
-          countStoredPdfs(db, sourceID),
+        const counts = yield* onStore(held, (db) =>
+          typeof reading === "object"
+            ? countPdfs(db, sourceID, reading)
+            : countStoredPdfs(db, sourceID),
         );
         const rows = yield* onStore(held, (db) =>
           query === null
@@ -279,7 +289,7 @@ export const layerPdfTexts = (initial: FileReadsConfig | null): PdfTextsLayer =>
           indexes: [
             {
               index: "pages" as const,
-              state: pagesState(reading, stored),
+              state: pagesState(counts, reading === "listing"),
               cut: query?.cut ?? false,
               ...(query?.longPhrase && { longPhrase: true as const }),
               ...(query?.droppedTerms && { droppedTerms: true as const }),
@@ -346,6 +356,7 @@ export const layerPdfTexts = (initial: FileReadsConfig | null): PdfTextsLayer =>
         return yield* onStore(held, (db): PdfTextFacts => {
           const text = storedText(db, sourceID, itemID);
           if (text === null) return { _tag: "Unread" };
+          if (text.unindexed > 0) return { _tag: "Unindexed" };
           const { pageCount, textPages } = text;
           return {
             _tag: "Read",
@@ -366,7 +377,7 @@ export const layerPdfTexts = (initial: FileReadsConfig | null): PdfTextsLayer =>
         const text = yield* onStore(held, (db) =>
           storedText(db, sourceID, itemID),
         );
-        return text && { held, text };
+        return text !== null && text.unindexed === 0 ? { held, text } : null;
       }, Effect.scoped);
 
       const outline = Effect.fnUntraced(function* (itemID: number) {
@@ -426,7 +437,7 @@ export const layerPdfTexts = (initial: FileReadsConfig | null): PdfTextsLayer =>
           reading = "none";
           if (!storePath()) return null;
           const held = yield* madeStore;
-          if (held === null) return { searchable: 0, waiting: 0 };
+          if (held === null) return { searchable: 0, unindexed: 0 };
           // A new version of ZotLit can ask for a new index. An index run in progress also takes these texts, so this call starts no second run.
           yield* inBackground(
             settle(held).pipe(indexing.withPermitsIfAvailable(1)),
@@ -478,16 +489,13 @@ export const layerPdfTexts = (initial: FileReadsConfig | null): PdfTextsLayer =>
           return text;
         }),
         progress: Effect.fn("PdfTexts.progress")(function* (
-          next: PdfTextProgress,
+          pdfs: readonly PdfFileState[],
         ) {
-          reading = next;
+          reading = pdfs;
           const held = yield* madeStore;
           const sourceID = listedSourceID;
-          if (held === null || sourceID === null) return 0;
-          const { waiting } = yield* onStore(held, (db) =>
-            countStoredPdfs(db, sourceID),
-          );
-          return waiting;
+          if (held === null || sourceID === null) return null;
+          return yield* onStore(held, (db) => countPdfs(db, sourceID, pdfs));
         }),
         find: Effect.fn("PdfTexts.find")((request: SearchRequest) =>
           find(request).pipe(Effect.catch(indexFailed(request.kinds))),

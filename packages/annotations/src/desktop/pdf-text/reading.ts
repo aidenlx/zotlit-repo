@@ -1,4 +1,4 @@
-import type { NoReading, PdfTextState } from "#obsidian/pdf-text/service.ts";
+import type { PdfTextState } from "#obsidian/pdf-text/service.ts";
 import type { Scope } from "effect";
 import {
   Clock,
@@ -16,7 +16,7 @@ import type { FileHandle } from "node:fs/promises";
 import { open, stat } from "node:fs/promises";
 
 import { encodeRecord } from "@zotlit/db/pdf-record";
-import type { StoredPdfs } from "@zotlit/db/pdf-text";
+import type { PdfFileState, StoredPdfs } from "@zotlit/db/pdf-text";
 import { Workspace } from "@zotlit/obsidian-kit/obsidian-workspace.ts";
 import { extractPageStructure } from "@zotlit/pdf-structure/record";
 import { withLogCategory } from "@zotlit/plugin-kernel/effect-log.ts";
@@ -33,6 +33,7 @@ import type {
   PdfTextRecord,
 } from "@zotlit/zotero-reads/contract/rpc.ts";
 
+import { preparingProgress } from "#obsidian/pdf-text/counts.ts";
 import { PdfTextReading } from "#obsidian/pdf-text/service.ts";
 import { ReaderConnection } from "#obsidian/reader-connection/service.ts";
 
@@ -42,8 +43,6 @@ const HASH_BYTES = 2 ** 20;
 const PUBLISH_EVERY_MS = 3_000;
 
 const INDEX_WAIT = "1 minute";
-
-type Outcome = "searchable" | "noText" | "unreadFileMissing" | "unread";
 
 class PdfUnread extends Schema.TaggedError<
   PdfUnread,
@@ -77,25 +76,8 @@ const LASTING_REASONS: ReadonlySet<string> = new Set([
 
 const NO_TEXT: PdfTextRecord = { parts: [], pageCount: 0, textPages: 0 };
 
-const outcomeOf = (held: LibraryPdf["held"]): Outcome =>
-  held === null ? "unread" : held.searchable ? "searchable" : "noText";
-
-const outcomeWithoutFile = (held: LibraryPdf["held"]): Outcome =>
-  held === null ? "unreadFileMissing" : outcomeOf(held);
-
-const noReadingState = (
-  _tag: NoReading["_tag"],
-  { searchable, waiting }: StoredPdfs,
-): PdfTextState =>
-  waiting > 0
-    ? {
-        _tag: "Preparing",
-        waiting,
-        searchable,
-        noText: 0,
-        unreadFileMissing: 0,
-      }
-    : { _tag, searchable };
+const hasUnindexed = (pdfs: StoredPdfs | null): boolean =>
+  pdfs !== null && pdfs.unindexed > 0;
 
 const stampOf = ({ size, mtimeMs }: Stats) => ({
   size,
@@ -191,35 +173,34 @@ export const layerPdfTextReading = Layer.effect(
     }: LibraryPdf) {
       const place = yield* files.lookup(indexedKey, { wait: INDEX_WAIT });
       if (place.kind !== "resolved")
-        return { outcome: outcomeWithoutFile(held), path: null };
+        return { file: "missing" as const, path: null };
       const path = place.absolutePath;
       const found = yield* attempt(() => stat(path)).pipe(
         Effect.orElseSucceed(() => null),
       );
-      if (found === null)
-        return { outcome: outcomeWithoutFile(held), path: null };
+      if (found === null) return { file: "missing" as const, path: null };
       const { size, modifiedMs } = stampOf(found);
       return held?.size === size && held.modifiedMs === modifiedMs
-        ? { outcome: outcomeOf(held), path: null }
-        : { outcome: "unread" as const, path };
+        ? { file: "read" as const, path: null }
+        : { file: "unread" as const, path };
     });
 
     const keep = Effect.fnUntraced(function* (
       api: ReaderApi,
-      { itemID, libraryID, key, indexedKey, held }: LibraryPdf,
+      { itemID, libraryID, key, indexedKey }: LibraryPdf,
       path: string,
     ) {
       const file = yield* Effect.acquireRelease(
         attempt(() => open(path)),
         (opened) => Effect.promise(() => opened.close()),
       ).pipe(Effect.orElseSucceed(() => null));
-      if (file === null) return outcomeWithoutFile(held);
+      if (file === null) return "missing" as const;
       const found = yield* attempt(() => file.stat());
       const { size, modifiedMs } = stampOf(found);
       const md5 = yield* md5Of(file);
       const known = { itemID, libraryID, key, size, modifiedMs, md5 };
       const sameBytes = yield* reads.KeepPdfText({ file: known });
-      if (sameBytes !== null) return outcomeOf(sameBytes);
+      if (sameBytes !== null) return "read" as const;
       const record = yield* extract(api, file, {
         key: indexedKey,
         size,
@@ -239,15 +220,18 @@ export const layerPdfTextReading = Layer.effect(
         ),
       );
       const kept = yield* reads.KeepPdfText({ file: known, record });
-      return outcomeOf(kept);
+      return kept === null ? ("unread" as const) : ("read" as const);
     }, Effect.scoped);
 
     /** The store indexes the texts by itself, and tells nobody when it ends. */
     const publishUntilIndexed = Effect.fnUntraced(function* <E>(
-      publish: Effect.Effect<boolean, E>,
+      publish: Effect.Effect<StoredPdfs | null, E>,
     ) {
-      while ((yield* publish) && (yield* Queue.size(relist)) === 0)
+      for (;;) {
+        const pdfs = yield* publish;
+        if (!hasUnindexed(pdfs) || (yield* Queue.size(relist)) > 0) return;
         yield* Effect.sleep(PUBLISH_EVERY_MS);
+      }
     });
 
     const pass = Effect.fnUntraced(function* (api: ReaderApi) {
@@ -256,46 +240,27 @@ export const layerPdfTextReading = Layer.effect(
         yield* SubscriptionRef.set(state, null);
         return;
       }
-      const outcomes = new Map(
-        pdfs.map(({ indexedKey, held }) => [indexedKey, outcomeOf(held)]),
-      );
+      const fileStates = new Map<number, PdfFileState["file"]>();
       let published = yield* Clock.currentTimeMillis;
       const publish = Effect.gen(function* () {
-        const count = {
-          searchable: 0,
-          noText: 0,
-          unreadFileMissing: 0,
-          unread: 0,
-        };
-        for (const outcome of outcomes.values()) count[outcome]++;
-        const { unread, ...known } = count;
-        const total = pdfs.length;
-        const unindexed = yield* reads.PdfTextProgress({
-          done: total - unread,
-          total,
+        const counts = yield* reads.PdfTextProgress({
+          pdfs: Array.from(fileStates, ([itemID, file]) => ({ itemID, file })),
         });
-        // The text of a changed file can wait while its PDF counts as unread.
-        const searchable = Math.max(0, known.searchable - unindexed);
-        const waiting = unread + known.searchable - searchable;
-        yield* SubscriptionRef.set(
-          state,
-          waiting > 0
-            ? { _tag: "Preparing", waiting, ...known, searchable }
-            : { _tag: "Done", ...known },
-        );
+        if (counts !== null)
+          yield* SubscriptionRef.set(state, { _tag: "On", ...counts });
         published = yield* Clock.currentTimeMillis;
-        return unindexed > 0;
+        return counts;
       });
       const changedPdfs: { readonly pdf: LibraryPdf; readonly path: string }[] =
         [];
       for (const pdf of pdfs) {
-        const { outcome, path } = yield* check(pdf);
-        outcomes.set(pdf.indexedKey, outcome);
+        const { file, path } = yield* check(pdf);
+        fileStates.set(pdf.itemID, file);
         if (path !== null) changedPdfs.push({ pdf, path });
       }
-      const indexes = yield* publish;
+      const listed = yield* publish;
       for (const { pdf, path } of changedPdfs) {
-        const outcome = yield* keep(api, pdf, path).pipe(
+        const file = yield* keep(api, pdf, path).pipe(
           Effect.catch((error) =>
             Effect.logWarning("The text of a PDF could not be read").pipe(
               Effect.annotateLogs({
@@ -303,16 +268,16 @@ export const layerPdfTextReading = Layer.effect(
                 problem: error.message,
                 error,
               }),
-              Effect.as<Outcome>("noText"),
+              Effect.as("failed" as const),
             ),
           ),
         );
-        outcomes.set(pdf.indexedKey, outcome);
+        fileStates.set(pdf.itemID, file);
         if ((yield* Clock.currentTimeMillis) - published >= PUBLISH_EVERY_MS)
           yield* publish;
         if ((yield* Queue.size(relist)) > 0) break;
       }
-      if (indexes || changedPdfs.length > 0)
+      if (hasUnindexed(listed) || changedPdfs.length > 0)
         yield* publishUntilIndexed(publish);
     });
 
@@ -353,14 +318,11 @@ export const layerPdfTextReading = Layer.effect(
       ),
       Effect.fnUntraced(function* (now) {
         if (now === null) return;
-        if (now._tag === "Done") {
+        if (now._tag === "On" && preparingProgress(now) === null) {
           const stored = yield* storedTexts;
           if (stored === null) return;
           // No signal tells that the disk of a missing file is there again.
-          if (
-            now.unreadFileMissing === 0 &&
-            stored.searchable >= now.searchable
-          )
+          if (now.fileMissing === 0 && stored.searchable >= now.searchable)
             return;
         }
         yield* Queue.offer(relist, undefined);
@@ -368,13 +330,13 @@ export const layerPdfTextReading = Layer.effect(
     );
 
     const publishNoReading = Effect.fnUntraced(function* (
-      _tag: NoReading["_tag"],
+      _tag: "NoReader" | "Off",
     ) {
       const stored = yield* storedTexts;
-      const next = stored && noReadingState(_tag, stored);
+      const next = stored && { _tag, ...stored };
       const now = yield* SubscriptionRef.get(state);
       if (!Equal.equals(now, next)) yield* SubscriptionRef.set(state, next);
-      return next?._tag === "Preparing";
+      return stored;
     });
 
     const follow = (api: ReaderApi | null) =>

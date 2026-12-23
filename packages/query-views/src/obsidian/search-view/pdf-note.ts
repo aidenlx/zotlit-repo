@@ -2,18 +2,14 @@ import {
   countSentences,
   preparingProgress,
 } from "@zotlit/annotations/obsidian/pdf-text/counts.ts";
-import type {
-  NoReading,
-  PdfTextState,
-} from "@zotlit/annotations/obsidian/pdf-text/service.ts";
+import type { PdfTextState } from "@zotlit/annotations/obsidian/pdf-text/service.ts";
 import * as m from "@zotlit/plugin-messages/messages.ts";
 
-const readsNoPdf = (pdfs: PdfTextState): pdfs is NoReading =>
-  pdfs._tag === "NoReader" || pdfs._tag === "Off";
+type NoReading = Exclude<PdfTextState, { _tag: "On" }>;
 
-/** False: no PDF has a text that a search can find, so a search says nothing about the pages. */
+/** False: no PDF has a text that a search can find now or later, so a search says nothing about the pages. */
 export const searchesPdfs = (pdfs: PdfTextState | null): boolean =>
-  pdfs !== null && (!readsNoPdf(pdfs) || pdfs.searchable > 0);
+  pdfs !== null && (pdfs._tag === "On" || pdfs.searchable + pdfs.unindexed > 0);
 
 type PdfFooter =
   | NoReading
@@ -29,19 +25,14 @@ export function pdfFooter(
   pdfs: PdfTextState | null,
   listsMatches: boolean,
 ): PdfFooter | null {
-  switch (pdfs?._tag) {
-    case "NoReader":
-    case "Off":
-      return listsMatches ? pdfs : null;
-    case "Preparing":
-      return { _tag: "Preparing", ...preparingProgress(pdfs) };
-    case "Done":
-      return listsMatches && pdfs.unreadFileMissing > 0
-        ? { _tag: "FileMissing", count: pdfs.unreadFileMissing }
-        : null;
-    default:
-      return null;
-  }
+  if (pdfs === null) return null;
+  const progress = preparingProgress(pdfs);
+  if (progress !== null) return { _tag: "Preparing", ...progress };
+  if (!listsMatches) return null;
+  if (pdfs._tag !== "On") return pdfs;
+  return pdfs.fileMissing > 0
+    ? { _tag: "FileMissing", count: pdfs.fileMissing }
+    : null;
 }
 
 export function pdfFooterText(footer: PdfFooter): string {
@@ -68,6 +59,7 @@ function noReadingText({ _tag, searchable }: NoReading): string {
 
 export function pdfNoteText(pdfs: PdfTextState | null): string | null {
   if (pdfs === null) return null;
-  if (readsNoPdf(pdfs)) return noReadingText(pdfs);
-  return countSentences(pdfs).join(" ") || null;
+  if (pdfs._tag === "On") return countSentences(pdfs).join(" ") || null;
+  // The footer gives the progress, and a count of the searchable PDFs is not final.
+  return preparingProgress(pdfs) === null ? noReadingText(pdfs) : null;
 }

@@ -604,23 +604,33 @@ const PdfAttachmentSchema = Schema.Struct({
   key: Schema.String,
 });
 
-const HeldTextSchema = Schema.Struct({
+const FileStampSchema = Schema.Struct({
   size: Schema.Int,
   modifiedMs: Schema.Int,
-  /** False for a PDF with no text, such as a scan, and for one that the Reader cannot open. */
-  searchable: Schema.Boolean,
 });
 
-/** A search finds the pages of a waiting PDF only after the store indexes them. */
 const StoredPdfsSchema = Schema.Struct({
   searchable: Schema.Int,
-  waiting: Schema.Int,
+  unindexed: Schema.Int,
+});
+
+const PdfCountsSchema = Schema.Struct({
+  ...StoredPdfsSchema.fields,
+  unread: Schema.Int,
+  noText: Schema.Int,
+  fileMissing: Schema.Int,
+});
+
+const PdfFileStateSchema = Schema.Struct({
+  itemID: Schema.Int,
+  file: Schema.Literals(["unread", "read", "failed", "missing"]),
 });
 
 export const LibraryPdfSchema = Schema.Struct({
   ...PdfAttachmentSchema.fields,
   indexedKey: Schema.String,
-  held: Schema.NullOr(HeldTextSchema),
+  /** The file that the stored text is from. Null: the store has no text of this PDF. */
+  held: Schema.NullOr(FileStampSchema),
 });
 export type LibraryPdf = typeof LibraryPdfSchema.Type;
 
@@ -644,6 +654,8 @@ export type PdfTextRecord = typeof PdfTextRecordSchema.Type;
 export const PdfTextFactsSchema = Schema.NullOr(
   Schema.TaggedUnion({
     Unread: {},
+    /** The store has the text, and can give it after it indexes the pages. */
+    Unindexed: {},
     Read: {
       /** 0 for a PDF that the Reader cannot open. */
       pageCount: Schema.Int,
@@ -881,7 +893,7 @@ export class ZoteroReads extends RpcGroup.make(
       file: PdfTextFileSchema,
       record: Schema.optionalKey(PdfTextRecordSchema),
     },
-    success: Schema.NullOr(HeldTextSchema),
+    success: Schema.NullOr(FileStampSchema),
     error: DbUnavailable,
   }),
   Rpc.make("PdfTextFacts", {
@@ -915,10 +927,10 @@ export class ZoteroReads extends RpcGroup.make(
   Rpc.make("DeletePdfTexts", {
     error: DbUnavailable,
   }),
-  /** A search says that the page index is building until `done` is `total` and no text waits for the index. Gives the number of PDFs whose text waits. */
+  /** Takes the state of the file of each PDF of the last `LibraryPdfs`. A search says that the page index is building while a PDF is unread or unindexed. Null: the texts were deleted or the source changed after that listing. */
   Rpc.make("PdfTextProgress", {
-    payload: { done: Schema.Int, total: Schema.Int },
-    success: Schema.Int,
+    payload: { pdfs: Schema.Array(PdfFileStateSchema) },
+    success: Schema.NullOr(PdfCountsSchema),
     error: DbUnavailable,
   }),
   Rpc.make("DatabaseIdentity", {

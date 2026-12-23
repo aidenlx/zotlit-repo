@@ -44,7 +44,7 @@ const OUTLINE: PdfOutlineEntry[] = [
   { title: "Supplement", level: 1, pageIndex: null },
 ];
 
-const COUNTS = { searchable: 1, noText: 0, unreadFileMissing: 0 };
+const COUNTS = { searchable: 1, unindexed: 0, noText: 0, fileMissing: 0 };
 
 function read(
   params: Record<string, string>,
@@ -182,12 +182,21 @@ describe("zotlit:read", () => {
     ],
     ["no-text", { key: "PDF2LIVE" }, { facts: SCAN }],
     ["still-reading", { key: "PDF2LIVE" }, { facts: { _tag: "Unread" } }],
+    [
+      "still-reading",
+      { key: "PDF2LIVE" },
+      {
+        facts: { _tag: "Unindexed" },
+        state: { _tag: "Off", searchable: 0, unindexed: 1 },
+      },
+    ],
     ...(
       [
-        ["reading-off", { _tag: "Off", searchable: 1 }],
-        ["reader-missing", { _tag: "NoReader", searchable: 0 }],
-        ["still-reading", { _tag: "Preparing", waiting: 3, ...COUNTS }],
-        ["not-read", { _tag: "Done", ...COUNTS }],
+        ["reading-off", { _tag: "Off", searchable: 1, unindexed: 3 }],
+        ["reader-missing", { _tag: "NoReader", searchable: 0, unindexed: 3 }],
+        ["still-reading", { _tag: "On", ...COUNTS, unread: 3 }],
+        ["not-read", { _tag: "On", ...COUNTS, unread: 0, unindexed: 3 }],
+        ["not-read", { _tag: "On", ...COUNTS, unread: 0 }],
       ] satisfies [string, PdfTextState][]
     ).map(
       ([code, state]) =>
