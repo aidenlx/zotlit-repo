@@ -88,7 +88,7 @@ function loadingView(text: string) {
   const state = queryStateHandle(registry, model);
   const file = parseQueryFile(text);
   const view = file.views[0]!;
-  state.setState({ file, view, phase: "loading" });
+  state.setState({ file, saved: view, phase: "loading" });
   const notified = new Set<string>();
   for (const [name, reader] of Object.entries(READERS))
     registry.subscribe(

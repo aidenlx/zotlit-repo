@@ -20,7 +20,7 @@ import type { QueryView, QueryViewState } from "./view.tsx";
 
 export const INITIAL_QUERY_STATE: QueryViewState = {
   file: null,
-  view: null,
+  saved: null,
   typed: null,
   problems: [],
   textWarnings: [],
@@ -120,8 +120,8 @@ export function queryStateHandle(
 }
 
 export const shownFile = (s: QueryViewState) => s.file;
-export const savedView = (s: QueryViewState) => s.view;
-export const shownView = (s: QueryViewState) => s.typed?.view ?? s.view;
+export const savedView = (s: QueryViewState) => s.saved;
+export const shownView = (s: QueryViewState) => s.typed?.view ?? s.saved;
 export const phaseOf = (s: QueryViewState) => s.phase;
 export const defaultsOf = (s: QueryViewState) => s.defaults;
 export const resultsOf = (s: QueryViewState) => s.results;
@@ -135,9 +135,9 @@ export const warningsOf = (s: QueryViewState) =>
 export const searchReadingOf = (s: QueryViewState): SearchReading | null =>
   s.results?.search ?? null;
 export const isSearched = (s: QueryViewState) =>
-  s.typed !== null || s.view?.search !== undefined;
+  s.typed !== null || s.saved?.search !== undefined;
 export const searchTextOf = (s: QueryViewState) =>
-  s.typed?.text ?? s.view?.search ?? "";
+  s.typed?.text ?? s.saved?.search ?? "";
 
 export function useQueryViewState<T>(
   view: QueryView,

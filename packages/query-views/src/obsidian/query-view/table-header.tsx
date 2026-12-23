@@ -223,10 +223,10 @@ export function TableHeader({
   useVaultVersion(literatureNotes);
   const vaultNames = useVaultPropertyNames(literatureNotes);
   const ranked = useQueryViewState(view, rankedOf);
-  const sort = useQueryViewState(view, (s) => s.view?.sort);
+  const sort = useQueryViewState(view, (s) => s.saved?.sort);
   const sortable = (path: string): boolean =>
     !ranked &&
-    viewSortOptions(view.state.getState().view?.from, vaultNames, {
+    viewSortOptions(view.state.getState().saved?.from, vaultNames, {
       labelOf: (named) => named,
       typeOf: (name) => literatureNotes.propertyType(name),
     }).some((option) => option.path === path);
@@ -346,7 +346,7 @@ export function TableHeader({
         saved = true;
         swallowClick(th.win);
         showWidth(th, width);
-        const current = view.state.getState().view?.columnSize;
+        const current = view.state.getState().saved?.columnSize;
         if (current?.[path] !== width)
           view.document.editView({
             columnSize: withColumnWidth(current, path, width),
@@ -372,7 +372,7 @@ export function TableHeader({
     const th = event.currentTarget;
     editor.current?.close();
     const rtl = isRTL(th);
-    const { view: shown } = view.state.getState();
+    const { saved: shown } = view.state.getState();
     const dataset = shown?.from;
     const at = columns.findIndex((entry) => entry.path === path);
     const grouping =
@@ -437,7 +437,7 @@ export function TableHeader({
   const toggleSort = (event: MouseEvent<HTMLElement>, path: string) => {
     if (event.defaultPrevented || event.button !== 0) return;
     event.preventDefault();
-    const now = view.state.getState().view;
+    const now = view.state.getState().saved;
     if (!now || !sortable(path)) return;
     const current = now.sort ?? [];
     view.document.editView({

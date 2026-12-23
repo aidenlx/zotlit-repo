@@ -182,7 +182,7 @@ export function SearchRow({ view, bar }: { view: QueryView; bar: FieldBar }) {
 }
 
 export function FindRow({ view, bar }: { view: QueryView; bar: FieldBar }) {
-  const dataset = useQueryViewState(view, (s) => s.view?.from);
+  const dataset = useQueryViewState(view, (s) => s.saved?.from);
   const query = useAnnotStore((s) => s.filterQuery);
   const setQuery = useSetFilterQuery();
   const nameId = useUniqueId();

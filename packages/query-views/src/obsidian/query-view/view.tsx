@@ -269,8 +269,8 @@ const DISPLAY_CHANGES: QueryViewCapabilities = Object.freeze({
 
 export interface QueryViewState {
   file: QueryFile | null;
-  /** The view as saved. `shownView` gives the view that runs. */
-  view: QueryFileView | null;
+  /** `shownView` gives the view that runs. */
+  saved: QueryFileView | null;
   typed: TypedSearch | null;
   problems: readonly string[];
   textWarnings: readonly string[];
@@ -357,7 +357,9 @@ export function textProblems(
 }
 
 export function canRunQueryView(
-  state: Pick<QueryViewState, "file" | "view" | "problems">,
+  state: Pick<QueryViewState, "file" | "problems"> & {
+    view: QueryFileView | null;
+  },
 ): boolean {
   return (
     state.file !== null && state.view !== null && state.problems.length === 0
@@ -554,7 +556,7 @@ export class QueryView extends Component implements HistorySurface {
       if (
         revisionAffectsRows(
           revision,
-          this.state.getState().view?.from,
+          this.state.getState().saved?.from,
           this.#runSearch,
         )
       )
@@ -836,7 +838,7 @@ export class QueryView extends Component implements HistorySurface {
     const typed = view && this.#typedOver(file, view, change);
     const shown = typed?.view ?? view;
     const { problems, textWarnings } = textProblems(file, shown, wanted);
-    this.state.setState({ file, view, typed, problems, textWarnings });
+    this.state.setState({ file, saved: view, typed, problems, textWarnings });
     if (
       shown &&
       problems.length === 0 &&
@@ -1321,10 +1323,10 @@ export function bodyShows(
 }
 
 function NoResults({ view }: { view: QueryView }) {
-  const dataset = useQueryViewState(view, (s) => s.view?.from);
+  const dataset = useQueryViewState(view, (s) => s.saved?.from);
   const filtered = useQueryViewState(
     view,
-    (s) => s.file?.filters !== undefined || s.view?.filters !== undefined,
+    (s) => s.file?.filters !== undefined || s.saved?.filters !== undefined,
   );
   const Empty = view.empty;
   const sentence = datasetSpec(dataset).empty();
@@ -1390,7 +1392,7 @@ function rankedLayout(
 
 function LayoutBody({ view }: { view: QueryView }) {
   const type = useQueryViewState(view, (s) =>
-    s.view ? layoutOf(s.view)?.type : null,
+    s.saved ? layoutOf(s.saved)?.type : null,
   );
   switch (type) {
     case null:

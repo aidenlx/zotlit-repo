@@ -78,7 +78,7 @@ export const saveResults = (name: string, table: ResultTable) =>
   saveFile(new Blob([toCSV(table)], { type: "text/csv" }), `${name}.csv`);
 
 export function exportResults(view: QueryView): void {
-  const name = view.state.getState().view?.name || m.query_view_results_menu();
+  const name = view.state.getState().saved?.name || m.query_view_results_menu();
   view.runTask(
     Effect.flatMap(view.everyRowTable(), (table) => saveResults(name, table)),
     () => m.query_view_export_failed(),
@@ -104,7 +104,7 @@ function CountText({ view }: { view: QueryView }) {
 }
 
 function LimitField({ view, close }: { view: QueryView; close: () => void }) {
-  const limit = useQueryViewState(view, (s) => s.view?.limit);
+  const limit = useQueryViewState(view, (s) => s.saved?.limit);
   const [text, setText] = useState(limit === undefined ? "" : String(limit));
   const [invalid, setInvalid] = useState(false);
   const id = useUniqueId();

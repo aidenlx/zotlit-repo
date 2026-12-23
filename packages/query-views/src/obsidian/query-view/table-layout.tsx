@@ -660,10 +660,13 @@ export function TableLayout({ view }: { view: QueryView }) {
   const { literatureNotes, readers } = view.tableDeps;
   const { children: expanded, toggle } = useChildren(view);
   const properties = useViewProperties(view);
-  const dataset = useQueryViewState(view, (s) => s.view?.from ?? "annotations");
+  const dataset = useQueryViewState(
+    view,
+    (s) => s.saved?.from ?? "annotations",
+  );
   const columns = useMemo(() => properties?.visible ?? [], [properties]);
   const [scroller, setScroller] = useState<HTMLElement | null>(null);
-  const sizes = useQueryViewState(view, (s) => s.view?.columnSize);
+  const sizes = useQueryViewState(view, (s) => s.saved?.columnSize);
   const vaultVersion = useVaultVersion(literatureNotes);
   const visible = useMemo(() => {
     const _vaultVersion = vaultVersion;
