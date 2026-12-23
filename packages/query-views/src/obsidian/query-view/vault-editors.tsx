@@ -1,5 +1,10 @@
 import { Effect } from "effect";
-import type { App, SearchMatchPart, SearchResult } from "obsidian";
+import type {
+  App,
+  DatePropertyWidget,
+  SearchMatchPart,
+  SearchResult,
+} from "obsidian";
 import {
   AbstractInputSuggest,
   Component,
@@ -46,6 +51,7 @@ import {
   dateValue,
   tagText,
 } from "#core/query-view/vault-value.ts";
+import { dateWidget } from "#obsidian/query-view/obsidian-private/metadata-type-manager.ts";
 import {
   canClearSuggestHighlight,
   clearSuggestHighlight,
@@ -69,7 +75,7 @@ export function listItems(value: unknown): string[] {
   );
 }
 
-const isDate = (type: VaultPropertyType): type is "date" | "datetime" =>
+export const isDate = (type: VaultPropertyType): type is "date" | "datetime" =>
   type === "date" || type === "datetime";
 
 export function draftOf(type: VaultPropertyType, value: unknown): VaultDraft {
@@ -466,7 +472,11 @@ function tabEnd(
 }
 
 export function VaultEditor(props: VaultEditorProps) {
-  if (LIST_TYPES.has(props.type)) return <ListEditor {...props} />;
+  const app = useObsidianApp();
+  const { type } = props;
+  if (LIST_TYPES.has(type)) return <ListEditor {...props} />;
+  const widget = isDate(type) ? dateWidget(app, type) : null;
+  if (widget) return <DateEditor {...props} widget={widget} />;
   return <FieldEditor {...props} />;
 }
 
@@ -557,6 +567,66 @@ function FieldEditor({
         ONE_LINE,
         type === "number" && "zt:text-end zt:tabular-nums",
       )}
+    />
+  );
+}
+
+/** Obsidian's own date input. It keeps the edit until it ends, and its calendar takes the focus out of the cell. So the input, not the focus, tells when the edit ends. */
+function DateEditor({
+  widget,
+  labelId,
+  draft,
+  onEnd,
+}: VaultEditorProps & { readonly widget: DatePropertyWidget }) {
+  const app = useObsidianApp();
+  const host = useRef<HTMLDivElement>(null);
+  const how = useRef<VaultEditEnd>("leave");
+  const latest = useRef({ draft, onEnd });
+  useLayoutEffect(() => {
+    latest.current = { draft, onEnd };
+  });
+  const finish = (next: VaultEditEnd) => {
+    how.current = next;
+    const active = host.current?.doc.activeElement;
+    if (active instanceof HTMLElement) active.blur();
+  };
+  useLayoutEffect(() => {
+    const el = host.current;
+    if (!el) return;
+    let mounted = true;
+    const end = (text: string) => {
+      const { draft, onEnd } = latest.current;
+      if (mounted) onEnd(true, { ...draft, text }, how.current);
+    };
+    const initial = latest.current.draft.text;
+    const input = widget.render(el, initial, {
+      app,
+      blur: () => finish("stay"),
+      onChange: end,
+      onFinishUnchanged: () => end(initial),
+    });
+    input.onFocus();
+    return () => {
+      mounted = false;
+      input.finishPopoverEdit();
+    };
+  }, [app, widget]);
+  return (
+    <div
+      ref={host}
+      data-query-vault-input=""
+      role="group"
+      aria-labelledby={labelId}
+      className={cn(
+        LINE,
+        ONE_LINE,
+        "zt:overflow-hidden zt:whitespace-nowrap zt:tabular-nums",
+      )}
+      onKeyDownCapture={(event) => {
+        if (!composing(event) && tabEnd(event, finish)) event.stopPropagation();
+      }}
+      onKeyDown={(event) => event.stopPropagation()}
+      onBlur={(event) => event.stopPropagation()}
     />
   );
 }

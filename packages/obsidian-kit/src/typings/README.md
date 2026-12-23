@@ -10,7 +10,7 @@ The declarations were checked against the source of **Obsidian 1.16.2**, which `
 | `app.d.ts`           | `app.js:37203`, physical keyboard; `app.js:72079`, hotkey lookup                                      |
 | `workspace.d.ts`     | `app.js:91086–91394`, view handoff and history                                                        |
 | `vault.d.ts`         | `app.js:83046`, reconcile; `app.js:64058`, case-insensitive path lookup                               |
-| `metadata.d.ts`      | `app.js:67387`, property values; `app.js:67673`, property types                                       |
+| `metadata.d.ts`      | `app.js:67387`, property values; `app.js:67673`, property types; `app.js:77972`, date input           |
 | `embeds.d.ts`        | `app.js:127082–127116`, registry, creators and nesting                                                |
 | `graph.d.ts`         | `app.js:129402`, color queries and their controls                                                     |
 | `settings.d.ts`      | `app.js:177881–178056`, settings pages and search navigation; `app.js:84334`, definition lookup       |

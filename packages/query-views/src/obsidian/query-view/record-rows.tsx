@@ -19,7 +19,11 @@ import { recordsOf, useQueryViewState } from "./model.ts";
 import type { LiteratureNotes, VaultHost, VaultValue } from "./table-notes.ts";
 import type { CellContentModel } from "./value-text.ts";
 import { cellContentModel, shownCellText } from "./value-text.ts";
-import { VaultCellContent, useVaultVersion, vaultText } from "./vault-cell.tsx";
+import {
+  VaultCellContent,
+  shownVaultText,
+  useVaultVersion,
+} from "./vault-cell.tsx";
 import type { PropertyEntry } from "./view-properties.ts";
 import { useViewProperties } from "./view-properties.ts";
 import type { QueryView } from "./view.tsx";
@@ -84,15 +88,24 @@ export function recordCells(
   {
     notes,
     host,
-  }: { notes: Pick<LiteratureNotes, "read">; host: VaultHost | null },
+  }: {
+    notes: Pick<LiteratureNotes, "read" | "propertyType">;
+    host: VaultHost | null;
+  },
 ): Pick<RecordCells, "cells" | "vault"> {
   const vault = properties.map(({ path }) => {
     const name = vaultName(path);
     return name === null ? null : notes.read(row.indexedKey, name, host);
   });
   const cells = properties.map(({ path }, at) => {
+    const name = vaultName(path);
     const value = vault[at];
-    return value ? vaultText(value) : shownCellText(path, row.values[path]);
+    return name !== null && value
+      ? shownVaultText(
+          notes.propertyType(name, value.note ? value.value : null),
+          value,
+        )
+      : shownCellText(path, row.values[path]);
   });
   return { cells, vault };
 }
@@ -186,7 +199,7 @@ export function RecordCell({
   const value = vault[at];
   if (value)
     return cells[at] === "" && value.note ? null : (
-      <VaultCellContent value={value} />
+      <VaultCellContent value={value} text={cells[at]!} />
     );
   const { path } = properties[at]!;
   if (path === "matches") return <MatchList value={row.values[path]} />;

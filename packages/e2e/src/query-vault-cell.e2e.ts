@@ -178,28 +178,28 @@ describe.skipIf(!reachable)("Query Table vault cells", () => {
     );
     expect(result).toEqual({ named: true, namedInput: true, cancelled: true });
   });
-  it("edits a native date and time without changing the note on an unchanged commit, and follows a whole link", async () => {
+  it("edits a date and time in the Date format of Obsidian without changing the note on an unchanged commit, and follows a whole link", async () => {
     const result = await obRun(
       run.vaultId,
       async ({ app, page }, { notePath, target }) => {
         const leaf = app.workspace.getLeavesOfType("zotlit-query-file")[0]!;
+        const format = localStorage.getItem("date-format");
+        using _format = {
+          [Symbol.dispose]: () =>
+            format === null
+              ? localStorage.removeItem("date-format")
+              : localStorage.setItem("date-format", format),
+        };
+        localStorage.setItem("date-format", "DD.MM.YYYY");
         const el = leaf.view.containerEl;
         const cell = (name: string) =>
           el.querySelector<HTMLElement>(`[data-query-vault-name="${name}"]`)!;
         const time = cell("review-time");
-        const shown = time.querySelector<HTMLInputElement>(
-          "[data-query-vault-date]",
-        )!;
-        const display = [
-          shown.type,
-          shown.hasAttribute("inert"),
-          shown.value,
-          el
-            .querySelector(
-              '[data-query-column="vault.review-time"] [data-query-icon]',
-            )
-            ?.getAttribute("data-query-icon"),
-        ];
+        const icon = el
+          .querySelector(
+            '[data-query-column="vault.review-time"] [data-query-icon]',
+          )
+          ?.getAttribute("data-query-icon");
         const file = app.vault.getFileByPath(notePath)!;
         const initial = await app.vault.read(file);
         let writes = 0;
@@ -207,31 +207,67 @@ describe.skipIf(!reachable)("Query Table vault cells", () => {
           if (changedFile === file) writes++;
         });
         using _listener = { [Symbol.dispose]: () => app.vault.offref(changed) };
+        const trusted = page.trusted(el.win);
         const editor = () =>
-          time.querySelector<HTMLInputElement>("[data-query-vault-input]");
-        page.press(time, "Edit time");
-        const f = await page.until("the date editor", editor);
-        const was = [f.type, f.value];
-        f.dispatchEvent(
-          new KeyboardEvent("keydown", { key: "Enter", bubbles: true }),
-        );
+          time.querySelector<HTMLElement>("[data-query-vault-input]");
+        const segment = () => {
+          const active = el.doc.activeElement;
+          return editor()?.contains(active) &&
+            active?.matches(".date-input-segment")
+            ? active
+            : null;
+        };
+        const type = (digits: string) => {
+          for (const digit of digits)
+            page.input.sendKey(digit, { char: true, win: el.win });
+        };
+        const open = () => {
+          page.press(time, "Edit time");
+          return page.until("the focus in the date editor", segment);
+        };
+        const saved = (value: string) =>
+          page.until(
+            `${value} in the note`,
+            () =>
+              !editor() &&
+              app.metadataCache.getCache(notePath)?.frontmatter?.[
+                "review-time"
+              ] === value,
+          );
+        await open();
+        await trusted.key("Enter");
         await page.until("unchanged edit closes", () => !editor());
+        await open();
+        type("09");
+        await trusted.key("Escape");
+        await page.until(
+          "Escape returns the focus to the cell",
+          () => !editor() && el.doc.activeElement === time,
+        );
         const kept = initial === (await app.vault.read(file));
-        page.press(time, "Edit time");
-        const second = await page.until("the date editor again", editor);
-        second.value = "2024-05-02T09:00";
-        second.dispatchEvent(new Event("input", { bubbles: true }));
-        await new Promise<void>((resolve) =>
-          second.win.requestAnimationFrame(() => resolve()),
+        await open();
+        type("02");
+        await trusted.key("Tab");
+        await saved("2024-05-02T10:30:00");
+        await page.until(
+          "Tab to focus the next cell",
+          () => el.doc.activeElement === cell("review-link"),
         );
-        second.dispatchEvent(
-          new KeyboardEvent("keydown", { key: "Enter", bubbles: true }),
+        await trusted.click(await open());
+        const day = await page.until("the calendar", () =>
+          [
+            ...el.doc.querySelectorAll<HTMLElement>(
+              ".date-picker-day:not(.date-picker-day-other-month)",
+            ),
+          ].find((node) => node.textContent === "15"),
         );
-        await page.until("the note's new time", () =>
-          String(
-            app.metadataCache.getCache(notePath)?.frontmatter?.["review-time"],
-          ).startsWith("2024-05-02T09:00"),
+        await trusted.click(day);
+        await page.until(
+          "the pick to close the calendar and keep the editor",
+          () => segment() && !el.doc.querySelector(".date-picker-popup"),
         );
+        await trusted.key("Enter");
+        await saved("2024-05-15T10:30:00");
         const resolved =
           cell("review-link").querySelector<HTMLAnchorElement>(
             "a.internal-link",
@@ -249,28 +285,18 @@ describe.skipIf(!reachable)("Query Table vault cells", () => {
           "the linked note opens",
           () => app.workspace.getActiveFile()?.path === target,
         );
-        return {
-          display,
-          writes,
-          savedTime: String(
-            app.metadataCache.getCache(notePath)?.frontmatter?.["review-time"],
-          ),
-          was,
-          kept,
-          links,
-          editorOpened: !!el.querySelector("[data-query-vault-input]"),
-        };
+        return { icon, kept, writes, links };
       },
-      { notePath, target },
+      {
+        notePath,
+        target,
+      },
     );
     expect(result).toEqual({
-      display: ["datetime-local", true, "2024-05-01T10:30", "clock"],
-      writes: 1,
-      savedTime: "2024-05-02T09:00:00",
-      was: ["datetime-local", "2024-05-01T10:30"],
+      icon: "clock",
       kept: true,
+      writes: 2,
       links: [true, true],
-      editorOpened: false,
     });
   });
   it("lets the input method own Enter and Escape in text, list and chip editors", async () => {

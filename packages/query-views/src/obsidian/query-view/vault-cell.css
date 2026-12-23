@@ -1,5 +1,12 @@
-.zt-root [data-query-vault-cell] :is(input:not([type="checkbox"]), textarea) {
+.zt-root
+  [data-query-vault-cell]
+  :is(input:not([type="checkbox"], .date-input-native), textarea) {
   all: revert-layer;
+}
+
+/* Obsidian adds a button that opens the daily note. Its press would end the edit before its click. */
+.zt-root [data-query-vault-cell] [data-query-vault-input] > .clickable-icon {
+  display: none;
 }
 
 .zt-root input[data-query-vault-checkbox] {
