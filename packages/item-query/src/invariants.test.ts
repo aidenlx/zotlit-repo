@@ -860,7 +860,7 @@ const PLAN_PATHS: readonly {
     annotation: true,
     request: { filter: 'type == "image"', fields: ["text"], limit: 10 },
     reads: {
-      "annotation-candidate-set": [501, 520],
+      "annotation-candidate-set": [520],
       "annotation-universe-rows": [500, 20],
       "annotation-details": [250, 250, 20, 10],
     },
@@ -870,7 +870,7 @@ const PLAN_PATHS: readonly {
     annotation: true,
     request: { filter: 'type == "highlight"', fields: ["text"], limit: 10 },
     reads: {
-      "annotation-candidate-set": [501, BULK_CAP + 1],
+      "annotation-candidate-set": [BULK_CAP + 1],
       "annotation-scan-page": [0, 500, 500, 500, 500, 500, 100],
       "annotation-details": [
         250, 250, 250, 250, 250, 250, 250, 250, 250, 250, 100, 10,

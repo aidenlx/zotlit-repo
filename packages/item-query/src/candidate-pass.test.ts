@@ -178,6 +178,30 @@ it.each([
   },
 );
 
+it.each([
+  { text: 'tags.contains("table")', counts: 1 },
+  { text: 'tags.contains("table") || tags.contains("index")', counts: 1 },
+  { text: 'tags.contains("table") && tags.contains("index")', counts: 0 },
+])(
+  "counts the rows $counts times for $text when the reads of a leaf cost more than the count",
+  async ({ text, counts }) => {
+    const { dataset, limits } = fake(4000, [1, 2, 3]);
+    let counted = 0;
+    expect(
+      await choose(
+        {
+          ...dataset,
+          countsFirst: (leaf) => "value" in leaf && leaf.value === "table",
+          readRowCount: () => Effect.sync(() => (counted++, 4000)),
+        },
+        text,
+      ),
+    ).toEqual(new Set([1, 2, 3]));
+    expect(counted).toBe(counts);
+    expect(new Set(limits)).toEqual(new Set([counts === 1 ? 1001 : 501]));
+  },
+);
+
 it("reads no candidates again when the cap of the Library is no larger", async () => {
   const { dataset, limits } = fake(2000, idsTo(501));
   expect(await choose(dataset, 'tags.contains("selected")')).toBeNull();

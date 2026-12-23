@@ -3,7 +3,12 @@ import { Effect } from "effect";
 import { ItemQueryDatabase, readLibraryRowCount } from "@zotlit/db/item-query";
 import { withLogCategory } from "@zotlit/shared/logging";
 
-import { everyLeafSweeps, hasSweep, planBound } from "./candidate-plan.ts";
+import {
+  countsFirst,
+  everyLeafSweeps,
+  hasSweep,
+  planBound,
+} from "./candidate-plan.ts";
 import type { CandidateDataset } from "./dataset.ts";
 import type { FilterNode } from "./filter-plan.ts";
 import type { QuerySources } from "./query-sources.ts";
@@ -65,9 +70,11 @@ const readWithinCap = Effect.fnUntraced(function* (
   if (!hasSweep(plan)) {
     const bound = planBound(plan);
     if (Number.isFinite(bound) && bound <= budgetCap) return yield* read(bound);
-    readCap = Math.min(tuning.candidateFirstLook, budgetCap);
-    const first = yield* read(readCap);
-    if (first.outcome !== "candidate-cap-exceeded") return first;
+    if (!countsFirst(plan)) {
+      readCap = Math.min(tuning.candidateFirstLook, budgetCap);
+      const first = yield* read(readCap);
+      if (first.outcome !== "candidate-cap-exceeded") return first;
+    }
   }
   const readRowCount = everyLeafSweeps(plan)
     ? readLibraryRowCount

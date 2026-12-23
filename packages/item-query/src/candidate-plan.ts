@@ -20,6 +20,7 @@ export type CandidatePlan<Leaf = CandidateLeaf> =
       readonly leaf: Leaf;
       readonly sweep?: "text" | "creators";
       readonly maxCandidates?: number;
+      readonly countsFirst?: boolean;
     }
   | { readonly kind: "all"; readonly plans: readonly CandidatePlan<Leaf>[] }
   | { readonly kind: "any"; readonly plans: readonly CandidatePlan<Leaf>[] };
@@ -317,6 +318,13 @@ export function planBound<Leaf>(plan: CandidatePlan<Leaf>): number {
   return plan.kind === "all"
     ? Math.min(...bounds)
     : bounds.reduce((sum, bound) => sum + bound, 0);
+}
+
+export function countsFirst<Leaf>(plan: CandidatePlan<Leaf>): boolean {
+  if (plan.kind === "leaf") return plan.countsFirst === true;
+  return plan.kind === "all"
+    ? plan.plans.every(countsFirst)
+    : plan.plans.some(countsFirst);
 }
 
 export function hasSweep<Leaf>(plan: CandidatePlan<Leaf>): boolean {

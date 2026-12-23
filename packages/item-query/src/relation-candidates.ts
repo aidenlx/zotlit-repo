@@ -183,6 +183,7 @@ function planRelatedCandidates(
         kind: "leaf",
         leaf: read,
         ...(leaf.kind === "keys" && { maxCandidates: leaf.keys.length }),
+        countsFirst: dataset.countsFirst?.(leaf),
       };
     },
   );

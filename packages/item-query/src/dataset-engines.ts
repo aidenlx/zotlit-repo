@@ -176,6 +176,7 @@ export const ANNOTATION_ENGINE: QueryEngine = queryEngine<
   filterField: (name) => annotationFilterRegistry.field(name),
   lowerCandidate: lowerAnnotationCandidate,
   readCandidate: readAnnotationCandidateSet,
+  countsFirst: ({ kind }) => kind === "type" || kind === "color",
   readRowCount: () => readAllAnnotationsRowCount,
   candidateParents: ANNOTATION_PARENTS,
   search: {
