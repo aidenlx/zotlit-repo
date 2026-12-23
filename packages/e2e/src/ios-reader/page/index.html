@@ -1,0 +1,26 @@
+<!doctype html>
+<html>
+  <head>
+    <meta charset="utf-8" />
+    <meta
+      name="viewport"
+      content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover"
+    />
+    <title>ZotLit Reader</title>
+    <style>
+      html,
+      body {
+        margin: 0;
+        height: 100%;
+      }
+      #reader {
+        position: fixed;
+        inset: env(safe-area-inset-top) 0 env(safe-area-inset-bottom);
+      }
+    </style>
+  </head>
+  <body>
+    <div id="reader"></div>
+    <script type="module" src="./main.ts"></script>
+  </body>
+</html>

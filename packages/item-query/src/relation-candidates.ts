@@ -43,6 +43,8 @@ type CandidateSetReader = (
   ItemQueryDatabase
 >;
 
+export type DatasetCandidatePlan = CandidatePlan<CandidateSetReader>;
+
 type Node = FilterNode<never>;
 
 export function planDatasetCandidates(
@@ -181,6 +183,7 @@ function planRelatedCandidates(
         kind: "leaf",
         leaf: read,
         ...(leaf.kind === "keys" && { maxCandidates: leaf.keys.length }),
+        countsFirst: dataset.countsFirst?.(leaf),
       };
     },
   );
@@ -196,7 +199,7 @@ function flattenPlan(
 }
 
 export const readDatasetCandidates = Effect.fnUntraced(function* (
-  plan: CandidatePlan<CandidateSetReader>,
+  plan: DatasetCandidatePlan,
   {
     libraryID,
     cap,

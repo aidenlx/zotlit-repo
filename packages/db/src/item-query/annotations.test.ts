@@ -7,7 +7,6 @@ import { scenarioDatabase } from "./__fixtures__/scenario-database.ts";
 import {
   ItemQueryDatabase,
   readAnnotationScanPage,
-  readAnnotationRowCount,
   readAnnotationCandidateSet,
   readParentCandidateSet,
   readAnnotationUniverseRows,
@@ -131,50 +130,42 @@ it.effect(
     }),
 );
 
-it.effect(
-  "counts the live Annotation universe and applies a candidate limit after the parent join",
-  () =>
-    Effect.gen(function* () {
-      const scenario = yield* scenarioDatabase({ annotations: true });
-      const run = <A, E>(effect: Effect.Effect<A, E, ItemQueryDatabase>) =>
-        Effect.provideService(effect, ItemQueryDatabase, {
-          client: scenario.db,
-        });
-      const annotationRowCount = yield* run(readAnnotationRowCount(1));
-      expect(annotationRowCount).toBe(12);
-      const groupRowCount = yield* run(
-        readAnnotationRowCount(SCENARIO_LIBRARIES.group.libraryID),
-      );
-      expect(groupRowCount).toBe(1);
-      const candidates = yield* run(
+it.effect("applies a candidate limit after the parent join", () =>
+  Effect.gen(function* () {
+    const scenario = yield* scenarioDatabase({ annotations: true });
+    const run = <A, E>(effect: Effect.Effect<A, E, ItemQueryDatabase>) =>
+      Effect.provideService(effect, ItemQueryDatabase, {
+        client: scenario.db,
+      });
+    const candidates = yield* run(
+      readParentCandidateSet({
+        relation: "annotation-item",
+        budget: 3000,
+        libraryID: 1,
+        leaf: { kind: "key", key: "ART2FULL" },
+        limit: 4,
+      }),
+    );
+    expect(candidates.itemIDs).toHaveLength(4);
+    const live = yield* run(
+      readAnnotationUniverseRows({
+        libraryID: 1,
+        itemIDs: candidates.itemIDs,
+      }),
+    );
+    expect(live.every((row) => row.parent.key === "ART2FULL")).toBe(true);
+    expect(
+      (yield* run(
         readParentCandidateSet({
           relation: "annotation-item",
           budget: 3000,
-          libraryID: 1,
+          libraryID: SCENARIO_LIBRARIES.group.libraryID,
           leaf: { kind: "key", key: "ART2FULL" },
           limit: 4,
         }),
-      );
-      expect(candidates.itemIDs).toHaveLength(4);
-      const live = yield* run(
-        readAnnotationUniverseRows({
-          libraryID: 1,
-          itemIDs: candidates.itemIDs,
-        }),
-      );
-      expect(live.every((row) => row.parent.key === "ART2FULL")).toBe(true);
-      expect(
-        (yield* run(
-          readParentCandidateSet({
-            relation: "annotation-item",
-            budget: 3000,
-            libraryID: SCENARIO_LIBRARIES.group.libraryID,
-            leaf: { kind: "key", key: "ART2FULL" },
-            limit: 4,
-          }),
-        )).itemIDs,
-      ).toHaveLength(1);
-    }),
+      )).itemIDs,
+    ).toHaveLength(1);
+  }),
 );
 
 it.effect.each([

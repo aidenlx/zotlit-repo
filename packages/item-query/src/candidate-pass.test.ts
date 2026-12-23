@@ -1,6 +1,14 @@
 import { Effect, Exit } from "effect";
 import { beforeEach, expect, it } from "vitest";
 
+import {
+  BULK_LIBRARY,
+  openScenarioDatabase,
+  seedBulkAnnotations,
+  seedBulkAttachments,
+  seedBulkLibrary,
+} from "@zotlit/db-testing/scenario";
+import { connectClient } from "@zotlit/db/client/node";
 import { cannotFail } from "@zotlit/shared/cannot-fail";
 
 import type { CapturedLog } from "./__fixtures__/test-helpers.ts";
@@ -9,6 +17,7 @@ import { runCandidatePass } from "./candidate-pass.ts";
 import { lowerItemCandidate } from "./candidate-plan.ts";
 import type { CandidateDataset } from "./dataset.ts";
 import { planFilter } from "./filter-plan.ts";
+import { ANNOTATIONS, ATTACHMENTS, collectQuery, ITEMS } from "./index.ts";
 import { PRODUCTION_TUNING } from "./tuning.ts";
 
 const logs: CapturedLog[] = [];
@@ -16,9 +25,12 @@ beforeEach(() => {
   logs.length = 0;
 });
 
+const idsTo = (last: number, first = 1) =>
+  Array.from({ length: last - first + 1 }, (_, i) => first + i);
+
 function fake(
   count: number,
-  ids: number[],
+  ids: readonly number[],
   id: "items" | "attachments" | "annotations" = "items",
 ) {
   const reads: number[] = [];
@@ -56,9 +68,17 @@ function fake(
 }
 
 it.each(["items", "attachments", "annotations"] as const)(
-  "uses candidates at the cap of one Target Library and logs the %s decision",
+  "uses a small candidate set with no row count and logs the %s decision",
   async (id) => {
-    const { dataset, reads } = fake(12, [1, 2, 3], id);
+    const { dataset: counted, reads } = fake(12, [1, 2, 3, 4], id);
+    const dataset: CandidateDataset = {
+      ...counted,
+      readRowCount: () =>
+        cannotFail(
+          "A small candidate set counts no rows of the Library",
+          "Unexpected count",
+        ),
+    };
     const filter = planFilter('tags.contains("selected")');
     if ("kind" in filter) throw new Error("Invalid test filter");
     const run = await runEffect(
@@ -77,7 +97,7 @@ it.each(["items", "attachments", "annotations"] as const)(
       }),
       { logs },
     );
-    expect(run.exit).toEqual(Exit.succeed(new Set([1, 2, 3])));
+    expect(run.exit).toEqual(Exit.succeed(new Set([1, 2, 3, 4])));
     expect(reads).toEqual([1]);
     expect(logs[0]?.message).toBe(
       "ZotLit Query uses {plan} for {dataset} in Library {libraryID}",
@@ -87,8 +107,8 @@ it.each(["items", "attachments", "annotations"] as const)(
       libraryID: 1,
       groupID: null,
       plan: "candidates",
-      candidateCount: 3,
-      candidateCap: 3,
+      candidateCount: 4,
+      candidateCap: 500,
       reason: null,
     });
   },
@@ -133,37 +153,70 @@ async function choose(
 }
 
 it.each([
-  [2, [1, 2], null],
-  [3, [1, 2, 3], null],
-  [4, null, "candidate-cap-exceeded"],
-] as const)(
-  "applies the 25%% cap to %i candidates",
-  async (size, expected, reason) => {
-    const { dataset } = fake(12, [1, 2, 3, 4].slice(0, size));
+  { size: 500, readLimits: [501], plan: "candidates", cap: 500 },
+  { size: 501, readLimits: [501, 1001], plan: "candidates", cap: 1000 },
+  { size: 1000, readLimits: [501, 1001], plan: "candidates", cap: 1000 },
+  { size: 1001, readLimits: [501, 1001], plan: "scan", cap: 1000 },
+])(
+  "reads $size candidates of 4,000 rows with the limits $readLimits",
+  async ({ size, readLimits, plan, cap }) => {
+    const { dataset, limits } = fake(4000, idsTo(size));
+    const used = plan === "candidates";
     expect(await choose(dataset, 'tags.contains("selected")')).toEqual(
-      expected === null ? null : new Set(expected),
+      used ? new Set(idsTo(size)) : null,
     );
+    expect(limits).toEqual(readLimits);
     expect(logs[0]?.properties).toEqual({
       dataset: dataset.id,
       libraryID: 1,
       groupID: null,
-      plan: expected === null ? "scan" : "candidates",
-      candidateCount: expected === null ? null : size,
-      candidateCap: 3,
-      reason,
+      plan,
+      candidateCount: used ? size : null,
+      candidateCap: cap,
+      reason: used ? null : "candidate-cap-exceeded",
     });
   },
 );
 
+it.each([
+  { text: 'tags.contains("table")', counts: 1 },
+  { text: 'tags.contains("table") || tags.contains("index")', counts: 1 },
+  { text: 'tags.contains("table") && tags.contains("index")', counts: 0 },
+])(
+  "counts the rows $counts times for $text when the reads of a leaf cost more than the count",
+  async ({ text, counts }) => {
+    const { dataset, limits } = fake(4000, [1, 2, 3]);
+    let counted = 0;
+    expect(
+      await choose(
+        {
+          ...dataset,
+          countsFirst: (leaf) => "value" in leaf && leaf.value === "table",
+          readRowCount: () => Effect.sync(() => (counted++, 4000)),
+        },
+        text,
+      ),
+    ).toEqual(new Set([1, 2, 3]));
+    expect(counted).toBe(counts);
+    expect(new Set(limits)).toEqual(new Set([counts === 1 ? 1001 : 501]));
+  },
+);
+
+it("reads no candidates again when the cap of the Library is no larger", async () => {
+  const { dataset, limits } = fake(2000, idsTo(501));
+  expect(await choose(dataset, 'tags.contains("selected")')).toBeNull();
+  expect(limits).toEqual([501]);
+});
+
 it("chooses separately for two Target Libraries of different sizes", async () => {
-  const { dataset } = fake(12, [1, 2, 3]);
+  const { dataset } = fake(0, idsTo(900));
   const libraries = {
     ...dataset,
-    readRowCount: (id: number) => Effect.succeed(id === 1 ? 12 : 8),
+    readRowCount: (id: number) => Effect.succeed(id === 1 ? 4000 : 3200),
   };
   expect(
     await choose(libraries, 'tags.contains("selected")', { libraryID: 1 }),
-  ).toEqual(new Set([1, 2, 3]));
+  ).toEqual(new Set(idsTo(900)));
   expect(
     await choose(libraries, 'tags.contains("selected")', { libraryID: 2 }),
   ).toBeNull();
@@ -173,8 +226,8 @@ it("chooses separately for two Target Libraries of different sizes", async () =>
       libraryID: 1,
       groupID: null,
       plan: "candidates",
-      candidateCount: 3,
-      candidateCap: 3,
+      candidateCount: 900,
+      candidateCap: 1000,
       reason: null,
     },
     {
@@ -183,7 +236,7 @@ it("chooses separately for two Target Libraries of different sizes", async () =>
       groupID: 9,
       plan: "scan",
       candidateCount: null,
-      candidateCap: 2,
+      candidateCap: 800,
       reason: "candidate-cap-exceeded",
     },
   ]);
@@ -328,21 +381,35 @@ it("uses an empty candidate set without scanning", async () => {
   expect(await choose(dataset, 'tags.contains("selected")')).toEqual(new Set());
   expect(logs[0]?.properties).toMatchObject({
     plan: "candidates",
-    candidateCap: 0,
     candidateCount: 0,
     reason: null,
   });
 });
 
 it.each([
-  { operator: "||", left: [1, 2], right: [2, 3], expected: [1, 2, 3] },
-  { operator: "||", left: [1, 2], right: [3, 4], expected: null },
-  { operator: "&&", left: [1, 2, 3, 4], right: [2], expected: [2] },
-  { operator: "&&", left: [1, 2], right: [2, 3], expected: [2] },
-] as const)(
-  "caps composed candidate sets for $operator",
+  {
+    operator: "||",
+    left: idsTo(600),
+    right: idsTo(1000, 400),
+    expected: idsTo(1000),
+  },
+  {
+    operator: "||",
+    left: idsTo(600),
+    right: idsTo(1001, 400),
+    expected: null,
+  },
+  { operator: "&&", left: idsTo(1001), right: [2], expected: [2] },
+  {
+    operator: "&&",
+    left: idsTo(400),
+    right: idsTo(800, 400),
+    expected: [400],
+  },
+])(
+  "caps composed candidate sets for $left.length $operator $right.length",
   async ({ operator, left, right, expected }) => {
-    const { dataset } = fake(12, []);
+    const { dataset } = fake(4000, []);
     const composed: CandidateDataset = {
       ...dataset,
       readCandidate: ({ leaf, limit }) =>
@@ -445,7 +512,7 @@ it.each([
   { elements: 501, parents: [7], budget: 2, expected: [7], reason: null },
   {
     elements: 500,
-    parents: [1, 2, 3, 4],
+    parents: idsTo(501),
     budget: 1,
     expected: null,
     reason: "candidate-cap-exceeded",
@@ -501,27 +568,27 @@ it.each([
   },
   {
     operator: "&&",
-    direct: [1, 2, 3, 4],
+    direct: idsTo(501),
     relationFirst: true,
     expected: null,
-    reason: "relation-page-budget-exhausted",
+    reason: "candidate-cap-exceeded",
   },
   {
     operator: "&&",
-    direct: [1, 2, 3, 4],
+    direct: idsTo(501),
     relationFirst: false,
     expected: null,
     reason: "candidate-cap-exceeded",
   },
   {
     operator: "||",
-    direct: [1, 2, 3, 4],
+    direct: idsTo(501),
     relationFirst: false,
     expected: null,
     reason: "candidate-cap-exceeded",
   },
 ])(
-  "combines an exhausted Relation List branch with $operator, relation first: $relationFirst, direct: $direct",
+  "combines an exhausted Relation List branch with $operator, relation first: $relationFirst, direct: $direct.length",
   async ({ operator, direct, relationFirst, expected, reason }) => {
     const element = fake(
       12,
@@ -592,7 +659,7 @@ it.each([false, true])(
     );
     if (!Exit.isSuccess(run.exit)) throw new Error(String(run.exit.cause));
     expect(run.exit.value === null).toBe(exhausted);
-    expect(reads).toEqual([{ budget: 4000, limit: 10_001 }]);
+    expect(reads).toEqual([{ budget: 4000, limit: 501 }]);
     expect(logs[0]?.properties).toMatchObject({
       reason: exhausted ? "parent-page-budget-exhausted" : null,
     });
@@ -600,13 +667,13 @@ it.each([false, true])(
 );
 
 it("preserves the local candidate read limit for a cap ratio above one", async () => {
-  const { dataset, limits } = fake(2, [1, 2]);
+  const { dataset, limits } = fake(600, idsTo(600));
   expect(
     await choose(dataset, 'tags.contains("selected")', { capRatio: 2 }),
-  ).toEqual(new Set([1, 2]));
-  expect(limits).toEqual([5]);
+  ).toEqual(new Set(idsTo(600)));
+  expect(limits).toEqual([501, 1201]);
   expect(logs[0]?.properties).toMatchObject({
-    candidateCap: 4,
+    candidateCap: 1200,
     plan: "candidates",
   });
 });
@@ -614,14 +681,60 @@ it("preserves the local candidate read limit for a cap ratio above one", async (
 it.each([32, 64, 128])(
   "preserves candidate IDs as the online read cap grows at %i MiB",
   async (mib) => {
-    const { dataset, limits } = fake(2_000_000, [1, 2]);
+    const { dataset, limits } = fake(2_000_000, idsTo(501));
     const budgetBytes = mib * 1024 ** 2;
     expect(
       await choose(dataset, 'tags.contains("selected")', {
         budgetBytes,
         capRatio: 1,
       }),
-    ).toEqual(new Set([1, 2]));
-    expect(limits).toEqual([Math.floor(budgetBytes / 512) + 1]);
+    ).toEqual(new Set(idsTo(501)));
+    expect(limits).toEqual([501, Math.floor(budgetBytes / 512) + 1]);
+  },
+);
+
+it.each(
+  [
+    { dataset: ITEMS, prefix: "BLK" },
+    { dataset: ATTACHMENTS, prefix: "ATT" },
+    { dataset: ANNOTATIONS, prefix: "ANN" },
+  ].flatMap((source) => [499, 500, 501].map((size) => ({ ...source, size }))),
+)(
+  "gives the $dataset.id of the scan for $size candidates",
+  async ({ dataset, prefix, size }) => {
+    using scenario = openScenarioDatabase(connectClient);
+    seedBulkLibrary(scenario.sqlite, 600);
+    seedBulkAttachments(scenario.sqlite, 600);
+    seedBulkAnnotations(scenario.sqlite, 600);
+    scenario.sqlite.exec("insert into tags (name) values ('boundary')");
+    scenario.sqlite
+      .prepare(
+        `insert into itemTags (itemID, tagID, type)
+         select itemID, (select tagID from tags where name = 'boundary'), 0
+         from items where libraryID = ? and key like ? order by itemID limit ?`,
+      )
+      .run(BULK_LIBRARY.libraryID, `${prefix}%`, size);
+    const read = async (tuning: Partial<typeof PRODUCTION_TUNING>) => {
+      const { exit } = await runEffect(
+        collectQuery(dataset, {
+          libraries: [BULK_LIBRARY],
+          filter: 'tags.contains("boundary")',
+          fields: ["key"],
+          limit: null,
+        }),
+        { client: scenario.db, logs, tuning },
+      );
+      if (!Exit.isSuccess(exit)) throw new Error(String(exit.cause));
+      return exit.value;
+    };
+    const scan = await read({ forceScan: true });
+    expect(scan.returnedCount).toBe(size);
+    expect(await read({})).toEqual(scan);
+    expect(await read({ capRatio: 1 })).toEqual(scan);
+    expect(
+      logs.flatMap(({ properties }) =>
+        "candidateCount" in properties ? [properties.candidateCount] : [],
+      ),
+    ).toEqual([null, size > 500 ? null : size, size]);
   },
 );

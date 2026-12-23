@@ -5,18 +5,12 @@ import type { Sql } from "@zotlit/sqlite";
 import { sql } from "@zotlit/sqlite";
 
 import type { TagCandidateLeaf, KeysCandidateLeaf } from "./candidate-leaf.ts";
-import { countInWindows } from "./candidate-set.ts";
 import { childHasKey, readChildCandidates } from "./child-candidates.ts";
 import type { ItemQueryDatabase, ItemQueryReaderError } from "./database.ts";
 import { readRows } from "./database.ts";
 import { HYDRATE_CHUNK_SIZE } from "./hydrate-chunk.ts";
 import type { ScanPage, ScanRow } from "./scan-page.ts";
-import {
-  childRow,
-  itemIdWindow,
-  SCAN_PAGE_SIZE,
-  scanPageParams,
-} from "./scan-page.ts";
+import { childRow, SCAN_PAGE_SIZE, scanPageParams } from "./scan-page.ts";
 import type { AnnotationDetailsRow } from "./sql/annotationDetails.sql";
 import { annotationDetails } from "./sql/annotationDetails.sql";
 import { annotationRowCount } from "./sql/annotationRowCount.sql";
@@ -220,15 +214,9 @@ export type AnnotationCandidateLeaf =
   | TagCandidateLeaf
   | KeysCandidateLeaf;
 
-export const readAnnotationRowCount = countInWindows(
-  ({ libraryID, afterItemID }) =>
-    Effect.map(
-      readRows(
-        "annotation-row-count",
-        annotationRowCount({ libraryID, ...itemIdWindow(afterItemID) }),
-      ),
-      (rows) => rows[0]?.rows ?? 0,
-    ),
+export const readAllAnnotationsRowCount = Effect.map(
+  readRows("annotation-row-count", annotationRowCount()),
+  (rows) => rows[0]?.rows ?? 0,
 );
 
 const TYPE_NAME = sql.raw(
