@@ -343,7 +343,6 @@ fn first_letters(term: &str, count: usize) -> &str {
         .map_or(term, |(at, _)| &term[..at])
 }
 
-/// The tokens of a document, each with its ends of `least` code points or more at its position.
 pub fn tokenize_with_ends(
     text: &[u8],
     least: usize,
@@ -359,7 +358,7 @@ pub fn tokenize_with_ends(
     })
 }
 
-/// The tokens of a typed prefix, no longer than a stored end. A longer typed text also finds a word that holds only its first 64 letters.
+/// Cuts each token as `tokenize_with_ends` cuts an end, or a longer prefix finds no end. So a typed text over 64 code points also finds a word that holds only its first 64.
 pub fn tokenize_prefix(
     text: &[u8],
     mut emit: impl FnMut(&str, usize, usize, bool) -> Result<(), i32>,
@@ -442,7 +441,7 @@ fn ranges_inside(
         .collect()
 }
 
-/// The UTF-16 ranges of the words in the title. A word marks each whole token that it starts, and with `least`, a word of one token and `least` code points or more also marks its letters inside a token.
+/// UTF-16 ranges. A typed word marks the whole of each token that it starts. With `least`, a typed word that is one token of `least` code points or more also marks its own letters inside a token.
 pub fn highlight(title: &[u8], words: &[u8], least: Option<usize>) -> Vec<(usize, usize)> {
     let mut positions: Vec<Vec<(String, usize, usize)>> = vec![];
     let _ = tokenize(title, true, |t, s, e, colocated| {

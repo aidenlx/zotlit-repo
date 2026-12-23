@@ -14,7 +14,7 @@ extern void zot_note_text(const unsigned char *, int, void *, emit_text);
 extern void zot_year(const unsigned char *, int, void *, emit_text);
 extern void zot_name(const unsigned char *const *, const int *, int, void *, emit_text);
 
-/* least: the fewest code points of an end that a document also gives, or 0 for no ends. */
+/* least: the fewest code points of a stored end, or 0 when the index stores words only. */
 struct Fts5Tokenizer {
     int least;
 };
