@@ -3,7 +3,7 @@ import type { CitableItem } from "#queries/citable-items.ts";
 
 import { djb2a } from "@zotlit/protocol";
 
-import { arxivOf, doiOf, plain } from "./cited-work.ts";
+import { arxivOf, doiOf, withoutMarkup } from "./cited-work.ts";
 import {
   CitationDictionary,
   citationsIn,
@@ -68,8 +68,9 @@ export function* readCitableLibrary(
 
 const phrase = (words: readonly string[]): string => `"${words.join(" ")}"`;
 
+/** Not folded: the tokenizer of the page index folds them as it folds the pages. */
 const wordsOf = (text: string): string[] =>
-  plain(text).match(/[\p{L}\p{N}]+/gu) ?? [];
+  withoutMarkup(text).match(/[\p{L}\p{M}\p{N}]+/gu) ?? [];
 
 const TITLE_WORDS = 5;
 const HYPHENS = /(?<=\p{L})[-‐‑](?=\p{L})/gu;

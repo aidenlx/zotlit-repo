@@ -24,20 +24,27 @@ import { loadSearchTokenizer } from "./search-tokenizer.ts";
 import { seedWorksSql } from "#__fixtures__/in-process.ts";
 
 const TOKENIZER = hostLibrary();
-const TOPICS = ["rivers", "lakes", "glaciers", "deserts", "forests", "islands"];
+const TITLES = [
+  "A short study of the rivers",
+  "A short study of the lakes",
+  "A short study of the glaciers",
+  "A short study of the deserts",
+  "The uptake of CO<sub>2</sub> by <i>Quercus</i>",
+  "プラスチックごみの調査",
+];
 const NAMES = ["Marsh", "Holt", "Lind"];
 
 type Work = Pick<SeededWork, "title" | "date" | "creators">;
 /** A short title, so that a hit also needs its author and its year. */
-const WORKS: readonly Work[] = TOPICS.flatMap((topic) =>
+const WORKS: readonly Work[] = TITLES.flatMap((title) =>
   NAMES.map((name, at) => ({
-    title: `A short study of the ${topic}`,
+    title,
     date: String(2010 + 3 * at),
     creators: [["Ada", name]] as const,
   })),
 );
 const reference = ({ title, date, creators }: Work) =>
-  `${creators![0]![1]} A. ${title}. ${date}.`;
+  `${creators![0]![1]} A. ${title!.replaceAll(/<[^>]+>/gu, "")}. ${date}.`;
 
 const PAGES = 8;
 /** Reading 1 is the text that the next version of the extraction gives for the same bytes. */

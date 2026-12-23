@@ -3,6 +3,10 @@ import type { CitableItem } from "#queries/citable-items.ts";
 import { regex } from "@zotlit/config/regex";
 
 const MARKUP = /<\/?(?:i|b|sub|sup|sc|span)[^>]*>/gu;
+
+export const withoutMarkup = (text: string): string =>
+  text.replaceAll(MARKUP, "");
+
 const NOT_LETTER = /[^\p{L}\p{N}_]/gu;
 
 /** A PDF keeps the letters of a title, but not its spaces, hyphens and quotes. */
