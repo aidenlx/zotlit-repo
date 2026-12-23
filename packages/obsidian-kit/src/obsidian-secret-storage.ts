@@ -12,6 +12,14 @@ export function readSecret(
   return secret ? Option.some(Redacted.make(secret)) : Option.none();
 }
 
+/** True also for a secret with an empty text. */
+export function holdsSecret(
+  secrets: Pick<SecretStorage, "getSecret">,
+  id: string,
+): boolean {
+  return Redacted.value(Redacted.make(secrets.getSecret(id))) !== null;
+}
+
 export function writeSecret(
   secrets: Pick<SecretStorage, "setSecret">,
   id: string,

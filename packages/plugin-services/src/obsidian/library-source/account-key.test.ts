@@ -6,7 +6,7 @@ import type { AccountZoteroState } from "@zotlit/obsidian-kit/account-zotero.ts"
 
 import { CONSENTED_ACCOUNT_KEY } from "./consent.ts";
 import type { LibrarySource } from "./service.ts";
-import { LIBRARY_SOURCE_KEY } from "./service.ts";
+import { LIBRARY_SOURCE_KEY, WEB_API_KEY_SECRET_KEY } from "./service.ts";
 import type { OnlineLibraryStatus } from "./status.ts";
 
 import {
@@ -103,6 +103,32 @@ it.effect("asks the account for nothing while the device has its own key", () =>
     expect(new Set(keysOf(built))).toEqual(new Set([KEY]));
     expect(account.asked).toEqual([]);
   }).pipe(Effect.scoped),
+);
+
+it.effect(
+  "uses the account when the keychain no longer holds the chosen secret, and the secret again when it is back",
+  () =>
+    Effect.gen(function* () {
+      const { device, replica } = yield* syncedDevice(KEY);
+      device.saveLocalStorage(WEB_API_KEY_SECRET_KEY, SECRET_NAME);
+      const account = fakeAccountZotero(SIGNED_OUT);
+      const built = yield* setup({ device, replica, account });
+      const source = yield* serviceOf(built);
+      yield* expectStatus(source, {
+        kind: "no-key",
+        hidden: true,
+        signIn: true,
+      });
+
+      yield* account.change(connectedAs(KEY));
+      yield* until(
+        expectStatus(source, { kind: "running", fromAccount: true }),
+      );
+
+      built.secrets.set(SECRET_NAME, KEY);
+      yield* source.syncNow;
+      yield* expectStatus(source, { kind: "running", fromAccount: false });
+    }).pipe(Effect.scoped),
 );
 
 it.effect(
