@@ -1159,6 +1159,7 @@ esac
     };
     const stored: Record<string, string> = {};
     const databases = new Set<string>();
+    const laidOut: string[] = [];
     const at = (path: string) => {
       const [vault = "", file] = path.split("/");
       return { vault, file };
@@ -1199,7 +1200,14 @@ esac
         configDir: ".obsidian",
         adapter: { exists: () => false },
       },
-      workspace: { layoutReady: true, getLayout: () => ({}) },
+      workspace: {
+        layoutReady: true,
+        getLayout: () => ({ type: "leaf", state: { type: `tab of ${id}` } }),
+        changeLayout: () => laidOut.push(id),
+        requestSaveLayout: Object.assign(() => undefined, {
+          run: () => undefined,
+        }),
+      },
       secretStorage: Object.create(keychain) as typeof keychain,
     });
     const performance = { timeOrigin: 1 };
@@ -1245,6 +1253,7 @@ esac
       secrets,
       stored,
       databases,
+      laidOut,
       answer: async (expression: string): Promise<unknown> => {
         try {
           return await runInContext(expression, page);
@@ -1308,7 +1317,7 @@ esac
     );
   });
 
-  it("names the two vaults, and no lost secret, when a hold ends in another vault", async () => {
+  it("names the two vaults, and leaves the tabs and names no lost secret, when a hold ends in another vault", async () => {
     const page = obsidianMobile({ Home: {} });
     const { env } = await macWithEmulator({
       pagePort: await answeringPage((expression) => {
@@ -1326,6 +1335,7 @@ esac
       "NOT REPAIRED: the hold began in the vault Home and ended in ZotLitTest.",
     );
     expect(held.output()).not.toContain("are gone from the keychain");
+    expect(page.laidOut).toEqual([]);
   });
 
   it("makes a disposable vault, and removes only that vault and its data", async () => {
