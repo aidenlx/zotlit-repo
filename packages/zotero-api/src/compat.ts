@@ -5,6 +5,12 @@ export const supportedVersions = {
     latest: "318c442",
     why: "one server, one version",
   },
+  webWrite: {
+    repo: "zotero-dataserver",
+    minimum: "318c442",
+    latest: "318c442",
+    why: "one server, one version",
+  },
   localRead: {
     repo: "zotero",
     minimum: "9.0.0",
