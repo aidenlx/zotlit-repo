@@ -80,8 +80,8 @@ function joinPages(bodies: readonly string[]) {
 }
 
 /**
- * One citation for each cited item: the first place of its title, else of its
- * DOI, else of its arXiv number, else of its reference with no title.
+ * One citation for each cited item: the best place of its title, else the first
+ * of its DOI, else of its arXiv number, else of its reference with no title.
  */
 export function* citationsIn(
   dictionary: CitationDictionary,

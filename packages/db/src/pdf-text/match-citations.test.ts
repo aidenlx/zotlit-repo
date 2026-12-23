@@ -104,6 +104,29 @@ describe("a reference that prints the title", () => {
   });
 });
 
+describe("the place of a cited title", () => {
+  const title = "Rivers as slow archives of a changing climate";
+  const placeOf = (text: string, items: readonly CitableItem[]) =>
+    cited(text, { items: [...items] }).map(({ citedItemID, start }) => [
+      citedItemID,
+      text.slice(0, start).split("\n").length,
+    ]);
+
+  it("is its own reference when two papers have the same title", () => {
+    const other = item(5, ["Cora Lind"], { title, date: "2015" });
+    const text = `[1] C. Lind. ${title}. 2015.\n[2] A. Marsh. ${title}. 2014.`;
+    expect(placeOf(text, [RIVERS, other])).toEqual([
+      [1, 2],
+      [5, 1],
+    ]);
+  });
+
+  it("is the reference and not a sentence that names the paper", () => {
+    const text = `In “${title},” Marsh asks how.\nA. Marsh. ${title}. 2014.`;
+    expect(placeOf(text, [RIVERS])).toEqual([[1, 2]]);
+  });
+});
+
 describe("a reference that prints a number", () => {
   it("is found by a DOI that a line end divides, but not by a longer DOI", () => {
     expect(channels("See doi:10.5555/jrr. 2014.301. PMID: 4")).toEqual([

@@ -207,7 +207,7 @@ function* expireMatchesOfChangedItems(
 }
 
 /** Both versions only go up, so their sum does too. */
-const MATCH_VERSION = MATCHER_VERSION + PAGE_RULES_VERSION;
+const MATCH_RULES = MATCHER_VERSION + PAGE_RULES_VERSION;
 
 interface UnmatchedText {
   readonly textID: number;
@@ -228,8 +228,7 @@ function unmatchedTexts(
       const list = JSON.stringify(paperIDs);
       const isMatched = same.every(
         ({ matched, papers }) =>
-          matched > MATCH_VERSION ||
-          (matched === MATCH_VERSION && papers === list),
+          matched > MATCH_RULES || (matched === MATCH_RULES && papers === list),
       );
       return isMatched
         ? []
@@ -279,7 +278,7 @@ export function* settleCitations(
         keepMatch({
           sourceID,
           textID,
-          matched: MATCH_VERSION,
+          matched: MATCH_RULES,
           papers: JSON.stringify(paperIDs),
           ...FULLY_INDEXED,
         }),

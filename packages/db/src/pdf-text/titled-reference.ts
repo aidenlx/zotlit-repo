@@ -134,14 +134,19 @@ function surroundings(
   const years = [
     text.slice(Math.max(0, start - REACH.yearBefore), start),
     text.slice(end, end + REACH.after),
-  ].flatMap((part) => part.match(YEARS) ?? []);
+  ]
+    .flatMap((part) => part.match(YEARS) ?? [])
+    .map(Number);
   return {
+    start,
+    end,
     hasAuthor: authors.some(
       (name) => before.includes(name) || nearAfter.includes(name),
     ),
     hasYear:
-      year > 0 &&
-      years.some((found) => Math.abs(Number(found) - year) <= NEAR_YEARS),
+      year > 0 && years.some((found) => Math.abs(found - year) <= NEAR_YEARS),
+    hasExactYear: years.includes(year),
+    hasFirstAuthorBefore: authors.length > 0 && before.includes(authors[0]!),
     hasVenue: venues.some((venue) => after.startsWith(venue)),
   };
 }
@@ -151,17 +156,17 @@ const SUBTITLE_FOLLOWS = /^\s*[:：]/u;
 const VENUE_FOLLOWS = /^\s+(?:[\p{Lu}\d]|npj\s)/u;
 const AFTER_IN = /\bIn:?\s*[“"'‘]?$/u;
 
+type Surroundings = ReturnType<typeof surroundings>;
+
 function isReference(
   text: string,
   work: TitledWork,
-  place: Omit<Hit, "itemID">,
+  { start, end, hasAuthor, hasYear, hasVenue }: Surroundings,
 ): boolean {
-  const { start, end } = place;
   if (!work.isCjk && LETTER.test(text[end] ?? "")) return false;
   // "In: <title>" names the book that holds the cited chapter.
   if (!work.isBook && AFTER_IN.test(text.slice(Math.max(0, start - 6), start)))
     return false;
-  const { hasAuthor, hasYear, hasVenue } = surroundings(text, work, place);
   const next = text.slice(end, end + 8);
   if (TITLE_ENDS.test(next)) {
     if (!work.isLong) return hasAuthor && hasYear;
@@ -171,6 +176,11 @@ function isReference(
   if (!work.isLong || !hasAuthor || !hasYear) return false;
   return SUBTITLE_FOLLOWS.test(next) || VENUE_FOLLOWS.test(next) || hasVenue;
 }
+
+const evidenceIn = (near: Surroundings): number =>
+  (near.hasAuthor ? 4 : 0) +
+  (near.hasExactYear ? 2 : 0) +
+  (near.hasFirstAuthorBefore ? 1 : 0);
 
 const AFTER_MARK = "[.,;:?!()[\\]“”\"'‘’«»„《》〈〉。，．、：；–—\\n]\\s*";
 const AFTER_YEAR = "\\b(?:1[5-9]|20)\\d\\d[a-z]?\\s+";
@@ -187,27 +197,37 @@ const BEFORE_TITLE = regex.as<string>(
   "gu",
 );
 
+/**
+ * One hit for each item, at the place with the most evidence: the first place
+ * can be a sentence, or the reference of another paper with the same title.
+ */
 export function* titleHits(
   { byTitleStart }: TitledWorks,
   text: string,
   add: (hit: Hit) => void,
 ): Generator<void, void> {
+  const best = new Map<number, { hit: Hit; evidence: number }>();
   let last = -1;
   const tryAt = (from: number) => {
     if (from === last) return;
     last = from;
     for (const work of byTitleStart.get(firstLetters(text, from)) ?? []) {
       const end = endOfTitle(text, from, work.title);
-      if (end === null || !isReference(text, work, { start: from, end }))
-        continue;
+      if (end === null) continue;
+      const near = surroundings(text, work, { start: from, end });
+      if (!isReference(text, work, near)) continue;
+      const { itemID } = work;
+      const evidence = evidenceIn(near);
+      if (evidence <= (best.get(itemID)?.evidence ?? -1)) continue;
       const lead = text.slice(from, end).search(LETTER);
-      add({ itemID: work.itemID, start: from + lead, end });
+      best.set(itemID, { hit: { itemID, start: from + lead, end }, evidence });
     }
   };
   tryAt(0);
   yield* eachMatch(text, BEFORE_TITLE, (start, match) =>
     tryAt(start + match.length),
   );
+  for (const { hit } of best.values()) add(hit);
 }
 
 const DOI_REACH = 160;

@@ -22,7 +22,7 @@ export const PDF_TEXT_DDL: readonly string[] = [
     size integer not null,
     modifiedMs integer not null,
     textID integer not null,
-    -- The MATCH_VERSION that wrote the citations of the file. 0: match it again.
+    -- The MATCH_RULES that wrote the citations of the file. 0: match it again.
     matched integer not null default 0,
     -- The item IDs of the papers that the text belonged to at that match.
     papers text not null default '[]',
