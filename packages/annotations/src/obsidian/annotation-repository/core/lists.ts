@@ -187,14 +187,12 @@ const letGo = Effect.fnUntraced(function* (
   attachmentKey: string,
 ) {
   if (kept(core, attachmentKey)) return false;
-  const reading = (yield* attachmentsHeld(core, [ANNOTATIONS])).includes(
-    attachmentKey,
-  );
+  const held = (yield* attachmentsHeld(core)).includes(attachmentKey);
   core.queries.client.removeQueries({
     queryKey: [ANNOTATIONS],
     predicate: ({ queryKey }) => queryKey.at(-1) === attachmentKey,
   });
-  const published = core.publishedLists.delete(attachmentKey);
+  core.publishedLists.delete(attachmentKey);
   core.publishedStatuses.delete(attachmentKey);
   core.locks.delete(attachmentKey);
   core.databaseBindings.delete(attachmentKey);
@@ -207,7 +205,7 @@ const letGo = Effect.fnUntraced(function* (
   yield* Effect.logDebug("Annotation list no surface holds was dropped").pipe(
     Effect.annotateLogs({ attachmentKey }),
   );
-  return published || reading;
+  return held;
 });
 
 function kept(core: CoreState, attachmentKey: string): boolean {
@@ -710,7 +708,7 @@ const adoptDatabaseSource = Effect.fnUntraced(function* (
 
 const sourceMoved = Effect.fnUntraced(function* (core: CoreState) {
   yield* core.queries.invalidate([ANNOTATIONS, ZOTERO_LOCAL_API]);
-  const held = yield* attachmentsHeld(core, [ANNOTATIONS]);
+  const held = yield* attachmentsHeld(core);
   const source = yield* core.localApi.demandSource;
   yield* Effect.logDebug("The Zotero Local API source moved").pipe(
     Effect.annotateLogs({ attachments: held.length, source }),
@@ -721,22 +719,17 @@ const sourceMoved = Effect.fnUntraced(function* (core: CoreState) {
   yield* rereadSuperseded(core, held);
 });
 
-const attachmentsHeld = Effect.fnUntraced(function* (
-  core: CoreState,
-  prefix: QueryKey,
-) {
-  const keys = (yield* core.queries.keysUnder(prefix))
+const attachmentsHeld = Effect.fnUntraced(function* (core: CoreState) {
+  const reading = (yield* core.queries.keysUnder([ANNOTATIONS]))
     .map((queryKey) => queryKey.at(-1))
     .filter((key) => typeof key === "string");
-  return [...new Set(keys)];
+  return [...new Set([...core.publishedLists.keys(), ...reading])];
 });
 
 const dropDatabasePartition = Effect.fnUntraced(function* (core: CoreState) {
   core.databaseGeneration += 1;
-  const prefix = [ANNOTATIONS, ZOTERO_DB];
-  const held = yield* attachmentsHeld(core, prefix);
-  yield* core.queries.invalidate(prefix);
-  yield* core.queries.invalidate([ANNOTATIONS, ZOTERO_LOCAL_API]);
+  const held = yield* attachmentsHeld(core);
+  yield* core.queries.invalidate([ANNOTATIONS]);
   yield* Effect.logDebug("Zotero database annotation partition dropped").pipe(
     Effect.annotateLogs({ attachments: held.length }),
   );
@@ -750,10 +743,7 @@ const rereadSuperseded = Effect.fnUntraced(function* (
   core: CoreState,
   announced: readonly string[],
 ) {
-  for (const attachmentKey of new Set([
-    ...announced,
-    ...core.publishedLists.keys(),
-  ])) {
+  for (const attachmentKey of announced) {
     if (!kept(core, attachmentKey)) {
       yield* letGo(core, attachmentKey);
       continue;
