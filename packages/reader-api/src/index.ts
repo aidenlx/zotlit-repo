@@ -206,9 +206,6 @@ export interface PdfPage {
     readonly includeMarkedContent?: boolean;
   }): Promise<TextContent>;
   getStructTree(): Promise<StructTreeNode | null>;
-  getOperatorList(options: {
-    readonly annotationMode: number;
-  }): Promise<OperatorList>;
   getAnnotations(options: {
     readonly intent: "display";
   }): Promise<PdfAnnotation[]>;
@@ -226,8 +223,6 @@ export interface TextChar {
   readonly italic?: boolean | undefined;
   readonly rotation: number;
   readonly baseline: number;
-  /** Packed RGB, or null for a pattern. */
-  readonly fillColor: number | null;
   /** The text rendering mode of the PDF file, from 0 to 7. */
   readonly renderingMode: number;
   /** The text rise in points of the page, which `rect` and `baseline` do not contain. */
@@ -256,11 +251,6 @@ export interface StructTreeContent {
 export interface StructTreeNode {
   readonly role: string;
   readonly children: (StructTreeNode | StructTreeContent)[];
-}
-
-export interface OperatorList {
-  readonly fnArray: number[];
-  readonly argsArray: unknown[];
 }
 
 export interface PdfAnnotation {

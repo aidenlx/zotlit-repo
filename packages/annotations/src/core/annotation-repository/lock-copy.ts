@@ -8,5 +8,9 @@ export function lockReasonText(reason: LockReason): string {
       return m.annot_view_lock_external();
     case "another-user":
       return m.annot_view_lock_another_user();
+    case "another-user-online":
+      return m.annot_view_lock_another_user_online();
+    case "delete-question":
+      return m.annot_view_lock_delete_question();
   }
 }
