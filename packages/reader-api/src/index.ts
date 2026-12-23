@@ -230,6 +230,8 @@ export interface TextChar {
   readonly fillColor: number | null;
   /** The text rendering mode of the PDF file, from 0 to 7. */
   readonly renderingMode: number;
+  /** The text rise in points of the page, which `rect` and `baseline` do not contain. */
+  readonly rise: number;
 }
 
 export interface TextItem {

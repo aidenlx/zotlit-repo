@@ -20,8 +20,8 @@
  */
 
 /**
- * pdfjsVersion = 6.5.446
- * pdfjsBuild = ed603a6fe
+ * pdfjsVersion = 6.5.447
+ * pdfjsBuild = 288892953
  */
 
 ;// ./src/shared/util.js
@@ -36484,6 +36484,7 @@ class PartialEvaluator {
             italic: textState.font.italic,
             glyphWidth,
             baseline,
+            rise: textState.textRise * Math.hypot(m[2], m[3]),
             rotation,
             diagonal,
             fillColor: textState.fillColor,
@@ -64983,7 +64984,7 @@ class WorkerMessageHandler {
       docId,
       apiVersion
     } = docParams;
-    const workerVersion = "6.5.446";
+    const workerVersion = "6.5.447";
     if (apiVersion !== workerVersion) {
       throw new Error(`The API version "${apiVersion}" does not match the Worker version "${workerVersion}".`);
     }

@@ -17,6 +17,7 @@ const page = (pageIndex: number): PageFacts => ({
   lines: [
     {
       text: `Page ${pageIndex}`,
+      sup: [[5, 6]],
       hyphenDropped: false,
       endsParagraph: true,
       box: [72.1, 700.3, 300.7, 712.2],
@@ -48,7 +49,13 @@ const page = (pageIndex: number): PageFacts => ({
       { type: "i", box: [0, 0, 100, 200] },
     ],
   },
-  links: [{ box: [1.5, 2, 3, 4], target: { page: 3, x: null, y: 70.5 } }],
+  links:
+    pageIndex === 2
+      ? null
+      : [
+          { box: [1.5, 2, 3.4, 4], target: { page: 3, x: null, y: 70.5 } },
+          { box: [9, -1.2, 10, 4], target: { page: 0, x: 0, y: 700.1 } },
+        ],
   dois: [{ doi: "10.1000/a", rects: [[1, 2, 3, 4]] }],
 });
 

@@ -20,20 +20,27 @@ export interface LineOfChars<Char extends StructuredChar> {
 export const median = (values: readonly number[]): number =>
   values.toSorted((a, b) => a - b)[values.length >> 1]!;
 
+/** Keeps the space after the last character, so that its length is the place of the next one in the line. */
+export const textFromStart = (
+  chars: readonly StructuredChar[],
+  { keepsHyphens = false }: { readonly keepsHyphens?: boolean } = {},
+): string =>
+  chars
+    .map(
+      ({ c, ignorable, spaceAfter }) =>
+        `${ignorable && !keepsHyphens ? "" : c}${spaceAfter ? " " : ""}`,
+    )
+    .join("")
+    .replaceAll(/\s+/gu, " ")
+    .trimStart()
+    // The fork decomposes each character, such as a Hangul syllable, into its parts.
+    .normalize("NFC");
+
 function printedLine(chars: readonly StructuredChar[]): PrintedLine {
   const last = chars.at(-1)!;
   const onlyHyphens = chars.every(({ ignorable }) => ignorable);
   return {
-    text: chars
-      .map(
-        ({ c, ignorable, spaceAfter }) =>
-          `${ignorable && !onlyHyphens ? "" : c}${spaceAfter ? " " : ""}`,
-      )
-      .join("")
-      .replaceAll(/\s+/gu, " ")
-      .trim()
-      // The fork decomposes each character, such as a Hangul syllable, into its parts.
-      .normalize("NFC"),
+    text: textFromStart(chars, { keepsHyphens: onlyHyphens }).trimEnd(),
     hyphenDropped:
       !onlyHyphens && last.ignorable === true && last.lineBreakAfter === true,
     endsParagraph: last.paragraphBreakAfter === true,

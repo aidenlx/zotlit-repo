@@ -42,10 +42,10 @@ Spend complexity on failures that happen. When only a constructed test can trigg
 
 Add a rule when its mistake happens the second time, with the strongest thing that can enforce it. Delete it when the mistake cannot happen any more.
 
-| Rule                                                                                                                                                 | What enforces it                                                                                                                                            |
-| ---------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Support only the current version of what is not released, such as ZotLit Reader or a stored format: change it in place, with one version in the code | `answerConnect` of `packages/reader-api` for the Reader, `pnpm lint:format-versions` for a version number that is raised too early, and review for the rest |
-| Block a merge only on a finding that occurs in real use                                                                                              | The merge gate of ZotLit Home                                                                                                                               |
+| Rule                                                                                                                                                                                                       | What enforces it                                                                                                                                            |
+| ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Support only the current version of what is not released, such as ZotLit Reader or a stored format: change it in place, with one version in the code. A change of the Reader API still raises `READER_API` | `answerConnect` of `packages/reader-api` for the Reader, `pnpm lint:format-versions` for a version number that is raised too early, and review for the rest |
+| Block a merge only on a finding that occurs in real use                                                                                                                                                    | The merge gate of ZotLit Home                                                                                                                               |
 
 ## Target users
 

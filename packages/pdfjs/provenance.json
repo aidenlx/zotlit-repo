@@ -1,8 +1,8 @@
 {
   "fork": "https://github.com/aidenlx/pdf.js-zotlit",
   "branch": "zotlit/text-record-facts",
-  "tag": "v6.5.438-zotlit.5",
-  "commit": "ed603a6fe542d32c7eafdb6491829a787aeaa6d2",
+  "tag": "v6.5.438-zotlit.6",
+  "commit": "288892953d20c526b72a05dd6785dbc199bc0311",
   "upstreamTag": "v6.5.438",
   "patches": [
     {
@@ -36,6 +36,10 @@
     {
       "sha": "ed603a6fe542d32c7eafdb6491829a787aeaa6d2",
       "subject": "Add the fill color and rendering mode to per-glyph chars"
+    },
+    {
+      "sha": "288892953d20c526b72a05dd6785dbc199bc0311",
+      "subject": "Add the text rise to per-glyph chars"
     }
   ],
   "modifiedFiles": [
@@ -59,5 +63,5 @@
     "web/pdf_viewer.js"
   ],
   "buildCommand": "npx gulp zotlit-dist",
-  "vendoredAt": "2026-12-23T13:01:49Z"
+  "vendoredAt": "2026-12-23T13:40:11Z"
 }
