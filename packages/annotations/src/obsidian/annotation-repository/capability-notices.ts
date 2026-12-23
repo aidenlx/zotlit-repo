@@ -125,6 +125,20 @@ export class CapabilityNoticeLedger {
     };
   }
 
+  unsentOffScreen(
+    annotationKey: string,
+    reveals: boolean,
+  ): CapabilityNotice | null {
+    if (this.#conflictsSpoken.has(annotationKey)) return null;
+    this.#conflictsSpoken.add(annotationKey);
+    return {
+      title: m.notice_unsent_decision(),
+      lines: [m.notice_unsent_decision_detail()],
+      sticky: false,
+      action: reveals ? m.notice_write_conflict_show() : null,
+    };
+  }
+
   conflictResolved(annotationKey: string): void {
     this.#conflictsSpoken.delete(annotationKey);
   }

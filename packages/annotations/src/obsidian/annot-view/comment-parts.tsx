@@ -1,13 +1,14 @@
-import type { WriteConflict } from "#obsidian/annotation-repository/write.ts";
 import type { App } from "obsidian";
 import type { HTMLAttributes, RefObject } from "react";
 import { useLayoutEffect, useMemo, useRef, useState } from "react";
 
-import { claimClick, cn } from "@zotlit/obsidian-kit/utils.ts";
+import { Icon } from "@zotlit/obsidian-kit/components/obsidian/icon.tsx";
+import { claimClick, cn, tooltipAttrs } from "@zotlit/obsidian-kit/utils.ts";
 import { themeHook } from "@zotlit/plugin-kernel/theme-hooks.ts";
 import * as m from "@zotlit/plugin-messages/messages.ts";
 import { useUniqueId } from "@zotlit/ui";
 
+import type { Decision } from "./card-conflict.ts";
 import { conflictPanel } from "./card-conflict.ts";
 import type { CardBlock, CardControl, HeldDraft } from "./card-controls.ts";
 import { sameHeldDraft } from "./card-controls.ts";
@@ -284,13 +285,28 @@ export function HeldDraftSlot({
   return <div ref={ref} {...rest} />;
 }
 
+export function UnsentMark({ className }: { className?: string }) {
+  return (
+    <span
+      role="img"
+      className={cn(
+        "zt:flex zt:shrink-0 zt:items-center zt:text-muted-foreground",
+        className,
+      )}
+      {...tooltipAttrs(m.annot_view_unsent_waiting())}
+    >
+      <Icon name="cloud-upload" size="xs" />
+    </span>
+  );
+}
+
 export function ConflictPanelSlot({
   conflict,
   block,
   surface,
   actions,
 }: {
-  conflict: WriteConflict;
+  conflict: Decision;
   block: CardBlock | null;
   surface: EditorSurface;
   actions: ConflictActions;
@@ -330,6 +346,7 @@ function boundConflictActions(
   latest: RefObject<ConflictActions>,
 ): ConflictActions {
   return {
+    allowEditing: () => latest.current.allowEditing(),
     applyAgain: () => latest.current.applyAgain(),
     discardConflict: () => latest.current.discardConflict(),
   };

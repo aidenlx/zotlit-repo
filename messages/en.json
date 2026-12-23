@@ -446,6 +446,8 @@
   "notice_write_conflict": "This annotation changed in Zotero.",
   "notice_write_conflict_detail": "Your edit was not saved. Compare it with the Zotero version in the annotation view.",
   "notice_write_conflict_show": "Show annotation",
+  "notice_unsent_decision": "An annotation needs your decision.",
+  "notice_unsent_decision_detail": "Your change is not in Zotero yet. Select the annotation to decide.",
   "settings_db_data_dir_name": "Data directory override",
   "settings_db_data_dir_desc": "Override where ZotLit reads `zotero.sqlite`. Use only when Zotero runs on a non-default profile.",
   "settings_db_data_dir_auto": "Auto-detect",
@@ -1291,6 +1293,73 @@
   "settings_online_status_never_synced": "Not synced yet.",
   "settings_online_status_syncing": "Syncing…",
   "settings_online_status_rate_wait": "Zotero asked ZotLit to wait. The sync continues at {time}.",
+  "settings_online_unsent_name": "Annotations not in Zotero yet",
+  "settings_online_unsent_none": "Zotero has all your changes to annotations.",
+  "settings_online_unsent_unknown": "ZotLit cannot tell how many changes to your annotations are not in Zotero yet.",
+  "settings_online_unsent_waiting": [
+    {
+      "declarations": ["input count", "local countPlural = count: plural"],
+      "selectors": ["countPlural"],
+      "match": {
+        "countPlural=one": "Changes to 1 annotation are not in Zotero yet.",
+        "countPlural=*": "Changes to {count} annotations are not in Zotero yet."
+      }
+    }
+  ],
+  "settings_online_unsent_not_allowed": [
+    {
+      "declarations": ["input count", "local countPlural = count: plural"],
+      "selectors": ["countPlural"],
+      "match": {
+        "countPlural=one": "Changes to 1 annotation wait until you allow ZotLit to edit its Zotero library.",
+        "countPlural=*": "Changes to {count} annotations wait until you allow ZotLit to edit their Zotero library."
+      }
+    }
+  ],
+  "settings_online_unsent_offline": [
+    {
+      "declarations": ["input count", "local countPlural = count: plural"],
+      "selectors": ["countPlural"],
+      "match": {
+        "countPlural=one": "Changes to 1 annotation wait until ZotLit can connect to zotero.org.",
+        "countPlural=*": "Changes to {count} annotations wait until ZotLit can connect to zotero.org."
+      }
+    }
+  ],
+  "settings_online_unsent_paused": [
+    {
+      "declarations": [
+        "input count",
+        "input time",
+        "local countPlural = count: plural"
+      ],
+      "selectors": ["countPlural"],
+      "match": {
+        "countPlural=one": "Zotero asked ZotLit to wait. ZotLit saves the changes to 1 annotation at {time}.",
+        "countPlural=*": "Zotero asked ZotLit to wait. ZotLit saves the changes to {count} annotations at {time}."
+      }
+    }
+  ],
+  "settings_online_unsent_decisions": [
+    {
+      "declarations": ["input count", "local countPlural = count: plural"],
+      "selectors": ["countPlural"],
+      "match": {
+        "countPlural=one": "1 annotation needs your decision. Select it to decide.",
+        "countPlural=*": "{count} annotations need your decision. Select each one to decide."
+      }
+    }
+  ],
+  "settings_online_unsent_other_account": [
+    {
+      "declarations": ["input count", "local countPlural = count: plural"],
+      "selectors": ["countPlural"],
+      "match": {
+        "countPlural=one": "Changes to 1 annotation belong to another Zotero account. ZotLit keeps them until you use that account here again.",
+        "countPlural=*": "Changes to {count} annotations belong to another Zotero account. ZotLit keeps them until you use that account here again."
+      }
+    }
+  ],
   "settings_online_status_downloading": "Downloading items and collections: {done} of {total}…",
   "settings_online_status_downloaded": "Downloading items and collections: {done} so far…",
   "settings_online_status_applying": "Updating your library: {done} of {total}…",
@@ -1322,6 +1391,19 @@
   "modal_online_remove_content": "ZotLit deletes the copy of your Zotero library from this device, and stops using the online library here. A Zotero API key stays in Obsidian’s keychain. Your ZotLit account stays connected to Zotero, and your library on zotero.org does not change.",
   "modal_online_remove_action": "Remove",
   "modal_online_remove_cancel": "Cancel",
+  "modal_online_remove_unsent": [
+    {
+      "declarations": ["input count", "local countPlural = count: plural"],
+      "selectors": ["countPlural"],
+      "match": {
+        "countPlural=one": "Changes to 1 annotation are not in Zotero yet. If you remove them too, they are lost.",
+        "countPlural=*": "Changes to {count} annotations are not in Zotero yet. If you remove them too, they are lost."
+      }
+    }
+  ],
+  "modal_online_remove_unsent_unknown": "ZotLit cannot tell whether some changes to your annotations are not in Zotero yet. If there are some, ZotLit keeps them until you use the online library here again.",
+  "modal_online_remove_unsent_action": "Remove these too",
+  "modal_online_remove_unsent_cancel": "Cancel, send first",
   "settings_online_data_heading": "Online library data",
   "settings_online_data_this_name": "Remove the data of this vault",
   "settings_online_data_others_name": "Data of other vaults",
@@ -3389,6 +3471,22 @@
   "annot_view_conflict_keep_zotero_text": "Keep Zotero's text",
   "annot_view_conflict_delete_anyway": "Delete anyway",
   "annot_view_conflict_discard": "Discard",
+  "annot_view_unsent_waiting": "Not in Zotero yet",
+  "annot_view_unsent_refused_title": "Not saved in Zotero",
+  "annot_view_unsent_refused_delete_title": "Not deleted in Zotero",
+  "annot_view_unsent_reason_no_access": "ZotLit has no permission to edit this Zotero library.",
+  "annot_view_unsent_reason_no_pdf": "The PDF of this annotation is no longer in this Zotero library.",
+  "annot_view_unsent_reason_too_large": "This annotation is too large for Zotero. A shorter comment or fewer tags can help.",
+  "annot_view_unsent_reason_invalid": "Zotero did not accept this annotation: {message}",
+  "annot_view_unsent_try_again": "Try again",
+  "annot_view_unsent_keep": "Keep",
+  "annot_view_unsent_keep_zotero": "Keep Zotero's version",
+  "annot_view_unsent_deleted_title": "Deleted in Zotero",
+  "annot_view_unsent_deleted_prompt": "If you keep it, ZotLit puts it back in Zotero with your change. If you delete it, your change is lost.",
+  "annot_view_unsent_delete_here": "Delete",
+  "annot_view_unsent_copy_text": "Copy text",
+  "annot_view_unsent_discard_title": "Discard this annotation?",
+  "annot_view_unsent_discard_content": "Zotero does not have this annotation, so no copy is left after this.",
   "pdf_mark_popup_reveal": "Reveal in the annotation view",
   "pdf_mark_popup_next_in_stack": "Next mark here ({position} of {total})",
   "annot_view_write_reason_position_too_large": "This selection is too large for Zotero to store as one annotation.",
