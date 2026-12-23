@@ -167,13 +167,10 @@ const classesUnmatchedAcrossWindows = new Set([
   "HTMLCollection",
   "ImageBitmap",
   "ImageData",
-  "IntersectionObserverEntry",
   "MediaQueryList",
-  "MutationRecord",
   "NamedNodeMap",
   "NodeList",
   "Range",
-  "ResizeObserverEntry",
   "Selection",
   "StaticRange",
   "StyleSheet",
@@ -191,7 +188,7 @@ export const noCrossWindowInstanceof: Rule = {
     },
     messages: {
       crossWindow:
-        "`instanceof {{name}}` is false for a {{name}} of another window: Obsidian matches only nodes and events across windows. Use the class of the object's own window (node.win.{{name}}), or test a property that only a {{name}} has.",
+        "`instanceof {{name}}` is false for a {{name}} of another window: Obsidian matches only nodes and events across windows. Use the class of the object's own window, (node.win as Window & typeof window).{{name}}, or test a property that only a {{name}} has.",
     },
     schema: [],
   },
