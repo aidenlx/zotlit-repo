@@ -26,7 +26,6 @@ function creatorCondition(node: FilterNode<never>) {
   return text !== null && (folded || exact) ? { text, folded } : null;
 }
 
-/** For a condition on a creator name or on a part of it, a sweep that gives at least the items with a name that contains the text. */
 export function lowerCreatorSweep(
   node: FilterNode<never>,
 ): LibrarySweep | null {

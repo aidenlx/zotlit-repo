@@ -35,7 +35,6 @@ type Lowering = <Item>(
   sources: CandidateSources,
 ) => SeekCandidateLeaf | null;
 
-/** The `filter` of a condition that asks whether at least one element passes it. */
 export function anyElement(node: FilterNode<never>) {
   let filtered: FilterNode<never> | null = null;
   if (

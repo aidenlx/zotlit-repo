@@ -12,10 +12,8 @@ import type { CandidatePageReader } from "./dataset.ts";
 import { isStoredStringField } from "./fields.ts";
 import type { FilterNode } from "./filter-plan.ts";
 
-/** A read of the whole Library in windows of Item IDs. */
 export interface LibrarySweep {
   readonly kind: "text" | "creators";
-  /** Two sweeps of one kind with one key read the same items. */
   readonly key: readonly unknown[];
   readonly readWindow: (
     page: Required<Parameters<CandidatePageReader>[0]>,
