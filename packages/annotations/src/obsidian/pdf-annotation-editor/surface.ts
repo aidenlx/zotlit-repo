@@ -3,6 +3,7 @@ import { Menu } from "obsidian";
 import { menuSections } from "@zotlit/obsidian-kit/menu-events.ts";
 import { themeHook } from "@zotlit/plugin-kernel/theme-hooks.ts";
 import * as m from "@zotlit/plugin-messages/messages.ts";
+import type { ReaderTextSelection } from "@zotlit/reader-api";
 
 import { annotationColorMenu, buildColorMenu } from "./color-menu.ts";
 import type { PdfPoint } from "./geometry-edit.ts";
@@ -50,6 +51,16 @@ export function pageContentBox(div: HTMLElement): {
     width: rect.width - 2 * x,
     height: rect.height - 2 * y,
   };
+}
+
+/** Whether no text is selected, neither by the window nor by the reader itself. */
+export function nothingSelected(
+  containerEl: HTMLElement,
+  readerSelection: ReaderTextSelection | null,
+): boolean {
+  return (
+    selectionCollapsed(containerEl) && (readerSelection?.get() ?? null) === null
+  );
 }
 
 export function selectionCollapsed(containerEl: HTMLElement): boolean {

@@ -86,6 +86,7 @@ export function obsidianHost(
       return () => app.workspace.offref(ref);
     },
     legacyText: (request) => legacyText(loadPdfJs, request),
+    ownTextSelection: Platform.isMobile,
   };
   if (Platform.isMacOS && Platform.isDesktopApp) {
     host.lookUp = () => {

@@ -1,6 +1,6 @@
 import type { PaneType, TFile, View } from "obsidian";
 
-export const READER_API = { major: 1, minor: 12 } as const;
+export const READER_API = { major: 1, minor: 13 } as const;
 export const READER_CSS_PARTS = ["root", "scroller", "toolbar"] as const;
 
 export type ReaderCssPart = (typeof READER_CSS_PARTS)[number];
@@ -322,12 +322,36 @@ export interface ReaderEvents {
   subpath: (event: { readonly subpath: ReaderSubpath }) => void;
 }
 
+/** What a selection covers on one page, as an annotation of Zotero stores it. */
+export interface SelectedPageText {
+  readonly pageIndex: number;
+  readonly rects: readonly PdfRect[];
+  readonly text: string;
+}
+
+export interface SelectedText {
+  readonly text: string;
+  readonly pages: readonly SelectedPageText[];
+}
+
+/** The selection at rest: null while there is none and while a finger moves it. */
+export interface ReaderTextSelection extends Observable<SelectedText | null> {
+  clear(): void;
+  /** Hides the reader's own controls of a selection, until the returned function runs: the caller shows its own. */
+  takeControls(): () => void;
+}
+
 export interface PdfReader {
   readonly kind: SurfaceKind;
   readonly root: HTMLElement;
   readonly container: HTMLElement;
   readonly state: Observable<ReaderState>;
   readonly document: Observable<ReaderDocument | null>;
+  /**
+   * The text selection that the reader makes itself, on Obsidian Mobile. Null
+   * on desktop, where the selection is the one of the window. Since 1.13.
+   */
+  readonly textSelection?: ReaderTextSelection | null;
   pageAt(pageIndex: number): ReaderPage | null;
   renderedPages(): readonly ReaderPage[];
   navigate(target: NavigationTarget): Promise<NavigateOutcome>;

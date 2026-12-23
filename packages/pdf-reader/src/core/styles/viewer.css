@@ -28,6 +28,17 @@
   opacity: 0.2;
 }
 
+.zpr-root[data-zpr-own-selection] :is([data-zpr-part="scroller"], .textLayer) {
+  -webkit-user-select: none;
+  user-select: none;
+}
+
+.zpr-root[data-zpr-own-selection]
+  :is(input, textarea, [data-zpr-part="annotation-popup"]) {
+  -webkit-user-select: text;
+  user-select: text;
+}
+
 .zpr-root .textLayer ::selection {
   background-color: var(--zpr-accent);
 }
