@@ -20,12 +20,15 @@ import {
 } from "@zotlit/plugin-services/obsidian/library-source/stored-replica.ts";
 import { ResourcePackPlatform } from "@zotlit/plugin-services/obsidian/managed-binary/pack-platform.ts";
 
+import { readOnlineAccess } from "./online-access.ts";
 import { readRefusalNotice } from "./read-refusal-notice.ts";
 import { readServerSchemaVersion } from "./schema-version.ts";
 import { WEB_API_URL_KEY } from "./storage-keys.ts";
 import { ZoteroReadsWebWorker } from "./web-worker-client.ts";
 
 export { WEB_API_URL_KEY };
+
+const KEY_SETTINGS_URL = "https://www.zotero.org/settings/keys";
 
 export const layerWebReplicaRoot = Layer.effect(
   ReplicaRoot,
@@ -91,6 +94,12 @@ export const sharedPorts = Effect.fn("LibrarySource.sharedPorts")(function* (
     }),
     serverSchemaVersion: (baseUrl) =>
       readServerSchemaVersion(requestUrl, baseUrl),
+    onlineAccess: {
+      read: (access) => readOnlineAccess(requestUrl, access),
+      openKeySettings: Effect.sync(() => {
+        window.open(KEY_SETTINGS_URL);
+      }),
+    },
     reload: Effect.sync(() => {
       app.commands.executeCommandById("app:reload");
     }),

@@ -356,6 +356,16 @@ export const Group = withRest({
 });
 export type Group = typeof Group.Type;
 
+export const GroupRoles = withRest({
+  id: Schema.Int,
+  data: withRest({
+    owner: Schema.Int,
+    admins: optional(Schema.Array(Schema.Int)),
+    libraryEditing: Schema.Literals(["admins", "members"]),
+  }),
+});
+export type GroupRoles = typeof GroupRoles.Type;
+
 export const KeyDescription = withRest({
   userID: Schema.Int,
   username: Schema.String,
@@ -364,12 +374,16 @@ export const KeyDescription = withRest({
       withRest({
         library: optional(Schema.Boolean),
         notes: optional(Schema.Boolean),
+        write: optional(Schema.Boolean),
       }),
     ),
     groups: optional(
       Schema.Record(
         Schema.String,
-        withRest({ library: optional(Schema.Boolean) }),
+        withRest({
+          library: optional(Schema.Boolean),
+          write: optional(Schema.Boolean),
+        }),
       ),
     ),
   }),

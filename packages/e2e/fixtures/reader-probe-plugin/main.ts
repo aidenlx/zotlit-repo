@@ -1,13 +1,15 @@
 import { Plugin } from "obsidian";
 
 import type {
+  ConnectHandlers,
+  ConnectRequest,
   ReaderApi,
   ReaderExtension,
   ReaderPage,
   RefuseReason,
   SourceResolver,
 } from "@zotlit/reader-api";
-import { connectReader, READER_API } from "@zotlit/reader-api";
+import { CONNECT_EVENT, connectReader } from "@zotlit/reader-api";
 
 const PROBE_LAYER = "probe-band";
 
@@ -74,28 +76,30 @@ export default class ReaderProbePlugin extends Plugin {
 
   override async onload(): Promise<void> {
     const data = ((await this.loadData()) ?? {}) as ProbeData;
-    this.register(
-      connectReader(
-        this.app.workspace,
-        {
-          client: this.manifest.id,
-          major: data.major ?? READER_API.major,
-          minor: READER_API.minor,
-        },
-        {
-          onAccept: (api) => {
-            this.connection = { state: "connected", api };
-            this.register(api.addExtension(this.extension));
-            this.register(api.addSourceResolver(this.resolver));
-          },
-          onRefuse: (reason) => {
-            this.connection = { state: "refused", reason };
-          },
-          onAbsent: () => {
-            this.connection = { state: "absent" };
-          },
-        },
-      ),
-    );
+    const { workspace } = this.app;
+    const client = this.manifest.id;
+    const handlers: ConnectHandlers = {
+      onAccept: (api) => {
+        this.connection = { state: "connected", api };
+        this.register(api.addExtension(this.extension));
+        this.register(api.addSourceResolver(this.resolver));
+      },
+      onRefuse: (reason) => {
+        this.connection = { state: "refused", reason };
+      },
+      onAbsent: () => {
+        this.connection = { state: "absent" };
+      },
+    };
+    if (data.major === undefined)
+      this.register(connectReader(workspace, client, handlers));
+    else
+      workspace.trigger(CONNECT_EVENT, {
+        client,
+        major: data.major,
+        minor: 0,
+        accept: (api) => handlers.onAccept(api),
+        refuse: (reason) => handlers.onRefuse(reason),
+      } satisfies ConnectRequest);
   }
 }

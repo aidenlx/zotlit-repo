@@ -88,7 +88,7 @@ export default defineConfig({
       rules: { "effecttsgo/new-promise": "off" },
     },
     {
-      // 542 of the 557 hits sit in the e2e journeys, which are not an Effect program; the arrows read the same with a block.
+      // The e2e journeys are not an Effect program; the arrows read the same with a block.
       files: ["packages/e2e/**"],
       rules: { "effecttsgo/unnecessary-arrow-block": "off" },
     },

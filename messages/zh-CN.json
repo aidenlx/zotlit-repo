@@ -2223,6 +2223,9 @@
   "notice_zotero_editing_enabled": "已启用 Zotero 编辑。",
   "notice_zotero_editing_not_remembered": "如需编辑标注，请在 Zotero 中选择“始终允许”。",
   "notice_zotero_editing_not_saved": "ZotLit 无法在此设备上保存授权。",
+  "notice_online_editing_some": "ZotLit 可以编辑您的部分 Zotero 文库。",
+  "notice_online_editing_none": "ZotLit 仍然没有编辑您 Zotero 文库的权限。",
+  "notice_online_editing_none_detail": "要再次向 Zotero 申请，请选择“允许编辑”。",
   "modal_zotero_editing_confirm_title": "在 ZotLit 中开启编辑？",
   "modal_zotero_editing_confirm_content": "Zotero 报告 ZotLit 已获准修改你的标注。无论你选择“始终允许”还是直接关闭 Zotero 的窗口，Zotero 都会报告相同的结果。仅当你选择了“始终允许”时才开启编辑。",
   "modal_zotero_editing_confirm_action": "开启编辑",
@@ -2258,6 +2261,10 @@
   "capability_server_changed_detail": "在 ZotLit 设置中选择对应的 Zotero 数据库，然后检查连接。",
   "capability_library_read_only": "此 Zotero 文库为只读",
   "capability_library_read_only_detail": "您没有此文库的写入权限。",
+  "capability_online_no_permission": "ZotLit 没有编辑此 Zotero 文库的权限",
+  "capability_online_no_permission_detail": "要将标注保存到此文库，请授予 ZotLit 编辑 Zotero 的权限。",
+  "capability_group_read_only": "此群组不允许您编辑",
+  "capability_group_read_only_detail": "此群组只允许部分成员编辑其文库。如需编辑，请联系群组所有者。",
   "capability_no_write_backend": "使用在线文库时，标注为只读",
   "capability_no_write_backend_detail": "请在 Zotero 中修改标注。下次同步后，ZotLit 会显示更改。",
   "capability_affordance_tooltip": "{label} — {detail}",
@@ -2482,6 +2489,31 @@
   "settings_online_status_name": "在线文库",
   "settings_online_sync_now": "立即同步",
   "settings_online_connect_action": "连接 Zotero",
+  "settings_online_editing_read": "ZotLit 可以读取{libraries}。",
+  "settings_online_editing_edit": "ZotLit 可以编辑{libraries}。",
+  "settings_online_editing_no_permission": "ZotLit 没有编辑{libraries}的权限。",
+  "settings_online_editing_group_read_only": [
+    {
+      "declarations": ["input count", "local category = count: plural"],
+      "selectors": ["category"],
+      "match": {
+        "category=*": "{count} 个群组不允许您编辑其文库。"
+      }
+    }
+  ],
+  "settings_online_editing_library": "您的文库",
+  "settings_online_editing_notes": "您的笔记",
+  "settings_online_editing_groups": [
+    {
+      "declarations": ["input count", "local category = count: plural"],
+      "selectors": ["category"],
+      "match": {
+        "category=*": "{count} 个群组文库"
+      }
+    }
+  ],
+  "settings_online_editing_change": "更改权限",
+  "settings_online_editing_own_key": "您使用的是自己的 Zotero API 密钥。请在 Zotero 页面打开该密钥，允许对您的文库和群组的写入权限，并保存密钥，然后返回 Obsidian。",
   "settings_online_stop_sync": "停止同步",
   "settings_online_status_no_key": "选择保存您 Zotero API 密钥的机密以同步文库。",
   "settings_online_status_sign_in": "登录您的 ZotLit 账户，并在那里连接 Zotero。随后 ZotLit 会将您的文库下载到此设备。",

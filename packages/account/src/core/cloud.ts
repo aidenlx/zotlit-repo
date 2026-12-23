@@ -10,7 +10,14 @@ export interface CloudConfig {
   readonly issuer: string;
 }
 
-export type CloudPage = "account" | "files" | "billing";
+const pagePaths = {
+  account: "account",
+  files: "files",
+  billing: "billing",
+  "zotero-access": "account?zotero=access",
+};
+
+export type CloudPage = keyof typeof pagePaths;
 
 declare const onAccountSite: unique symbol;
 
@@ -35,7 +42,7 @@ export const linePricingUrl = () => {
 };
 
 export const cloudPageUrl = ({ accountOrigin }: CloudConfig, page: CloudPage) =>
-  `${accountOrigin}/${page}` as AccountPage;
+  `${accountOrigin}/${pagePaths[page]}` as AccountPage;
 
 const CloudOrigins = Schema.Struct({
   accountOrigin: Schema.String,

@@ -74,7 +74,7 @@ export const noClassAssertion: Rule = {
     },
     messages: {
       ztClass:
-        "Assert what the element does or says (text, role, state, data attribute), not its zt: classes; the running app proves the drawing (policies/ui-testing.md).",
+        "Assert the structure or the state of the element (role, state, data attribute), not its zt: classes; a person reviews the look with pnpm ui-diff (policies/ui-testing.md).",
     },
     schema: [],
   },
@@ -267,7 +267,7 @@ export const noMarkupAssertion: Rule = {
     },
     messages: {
       markup:
-        "Assert what the element does or says (text, role, state, data attribute), not its classes; find it by role or data attribute, or by a class that Obsidian or CodeMirror owns. Read a documented theme hook from themeHook (@zotlit/plugin-kernel/theme-hooks.ts) in place of its string. Markup belongs in an *.e2e.ts test (policies/ui-testing.md).",
+        "Assert the structure or the state of the element (role, state, data attribute, link), not its classes; find it by role or data attribute, or by a class that Obsidian or CodeMirror owns. Read a documented theme hook from themeHook (@zotlit/plugin-kernel/theme-hooks.ts) in place of its string (policies/ui-testing.md).",
     },
     schema: [],
   },
@@ -493,7 +493,7 @@ export const noSourceText: Rule = {
     schema: [],
     messages: {
       sourceText:
-        "Test the behavior a file produces, or enforce its static rules with lint or types; use fixtures for test data, or a ?raw import of a shipped asset: a default template, a brand SVG or a stylesheet (policies/testing-strategy.md).",
+        "Test the behavior a file produces, or enforce its static rules with lint or types; use fixtures for test data, or a ?raw import of a shipped asset: a default template, a brand SVG or a stylesheet.",
     },
   },
   create(context) {
@@ -668,7 +668,7 @@ export const noInternalMock: Rule = {
     schema: [],
     messages: {
       internalMock:
-        "Run repository modules for real; mock process, network and OS boundaries and assert outputs and effects. A module that holds only a boundary call joins packages/config/oxlint-boundary-adapters.ts (policies/testing-strategy.md).",
+        "Run repository modules for real; mock process, network and OS boundaries and assert outputs and effects. A module that holds only a boundary call joins packages/config/oxlint-boundary-adapters.ts.",
     },
   },
   create(context) {
@@ -716,7 +716,7 @@ export const noEvalCapture: Rule = {
     type: "problem",
     docs: {
       description:
-        "Keep serialized page callbacks self-contained: a callback of obRun, obRunUntil or readQueryViewUntil, and any function that code turns into source with toString, captures no binding of the host module (policies/testing-strategy.md).",
+        "Keep serialized page callbacks self-contained: a callback of obRun, obRunUntil or readQueryViewUntil, and any function that code turns into source with toString, captures no binding of the host module.",
     },
     schema: [],
     messages: {
@@ -1786,7 +1786,7 @@ export const noMutationObserver: Rule = {
     },
     messages: {
       mutationObserver:
-        "Await a model or store completion signal in Node or obRunUntil in *.e2e.ts instead of MutationObserver; happy-dom weakly retains observer callbacks and drops wakeups on GC (policies/ui-testing.md).",
+        "Await a model or store completion signal in Node or obRunUntil in *.e2e.ts instead of MutationObserver; happy-dom weakly retains observer callbacks and drops wakeups on GC.",
     },
     schema: [],
   },

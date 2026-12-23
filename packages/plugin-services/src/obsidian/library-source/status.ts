@@ -88,6 +88,28 @@ function keyRefused({ sync }: RunningStatus): boolean {
   );
 }
 
+export type KeyProblem = "key-invalid" | "no-access" | "account-changed";
+type ShownProblem = WebSyncProblem | { readonly _tag: KeyProblem };
+
+export function accessProblemText(
+  status: OnlineLibraryStatus,
+  keyProblem: KeyProblem | null,
+): string | null {
+  switch (status.kind) {
+    case "file-source":
+    case "starting":
+      return null;
+    case "running": {
+      const { withoutKey, fromAccount } = status;
+      if (withoutKey && (keyProblem || withoutKey.kind !== "unavailable"))
+        return accountZoteroText(withoutKey);
+      return keyProblem && syncProblemText({ _tag: keyProblem }, fromAccount);
+    }
+    default:
+      return statusText(status, formatSyncTime);
+  }
+}
+
 export function formatSyncTime(instant: Temporal.Instant): string {
   return instant.toLocaleString(undefined, {
     dateStyle: "medium",
@@ -107,7 +129,7 @@ export function lastSyncOf(sync: WebSyncStatus): Temporal.Instant | null {
   return last;
 }
 
-export function problemText(problem: WebSyncProblem): string {
+export function problemText(problem: ShownProblem): string {
   switch (problem._tag) {
     case "key-invalid":
       return m.settings_online_problem_key_invalid();
@@ -132,7 +154,7 @@ export function problemText(problem: WebSyncProblem): string {
   }
 }
 
-function accountProblemText(problem: WebSyncProblem): string {
+function accountProblemText(problem: ShownProblem): string {
   switch (problem._tag) {
     case "key-invalid":
       return m.account_zotero_key_refused();
@@ -144,6 +166,9 @@ function accountProblemText(problem: WebSyncProblem): string {
       return problemText(problem);
   }
 }
+
+const syncProblemText = (problem: ShownProblem, fromAccount = false) =>
+  (fromAccount ? accountProblemText : problemText)(problem);
 
 export function syncPhaseOf(sync: WebSyncStatus): SyncPhase | null {
   const { progress } = sync;
@@ -212,11 +237,7 @@ function syncText(
   const phase = syncPhaseOf(sync);
   if (phase) return syncPhaseLines(phase, formatTime).join(" ");
   const outcome = sync.problem
-    ? withLastGood(
-        (fromAccount ? accountProblemText : problemText)(sync.problem),
-        sync,
-        formatTime,
-      )
+    ? withLastGood(syncProblemText(sync.problem, fromAccount), sync, formatTime)
     : syncedText(sync, formatTime);
   return sync.fileProblem
     ? `${outcome} ${fileProblemText(sync, sync.fileProblem)}`

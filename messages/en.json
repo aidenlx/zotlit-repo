@@ -395,6 +395,9 @@
   "notice_zotero_editing_enabled": "Zotero editing is enabled.",
   "notice_zotero_editing_not_remembered": "To edit annotations, choose Always Allow in Zotero.",
   "notice_zotero_editing_not_saved": "ZotLit could not save the permission on this device.",
+  "notice_online_editing_some": "ZotLit can edit some of your Zotero libraries.",
+  "notice_online_editing_none": "ZotLit still has no permission to edit your Zotero libraries.",
+  "notice_online_editing_none_detail": "To ask Zotero again, select Allow editing.",
   "modal_zotero_editing_confirm_title": "Turn on editing in ZotLit?",
   "modal_zotero_editing_confirm_content": "Zotero reports permission to change your annotations. Zotero reports the same answer when you choose Always Allow and when you close its window. Turn on editing only if you chose Always Allow.",
   "modal_zotero_editing_confirm_action": "Turn on editing",
@@ -431,6 +434,10 @@
   "capability_server_changed_detail": "Select the matching Zotero database in ZotLit settings, then check the connection.",
   "capability_library_read_only": "This Zotero library is read-only",
   "capability_library_read_only_detail": "You do not have write access to this library.",
+  "capability_online_no_permission": "ZotLit has no permission to edit this Zotero library",
+  "capability_online_no_permission_detail": "To save your annotations in this library, give ZotLit edit access to Zotero.",
+  "capability_group_read_only": "This group does not let you edit",
+  "capability_group_read_only_detail": "Only some members of this group can edit its library. If you need to edit it, ask the owner of the group.",
   "capability_no_write_backend": "Annotations are read-only with the online library",
   "capability_no_write_backend_detail": "Edit annotations in Zotero. ZotLit shows the changes after the next sync.",
   "capability_affordance_tooltip": "{label} — {detail}",
@@ -1235,6 +1242,33 @@
   "settings_online_status_name": "Online library",
   "settings_online_sync_now": "Sync now",
   "settings_online_connect_action": "Connect Zotero",
+  "settings_online_editing_read": "ZotLit can read {libraries}.",
+  "settings_online_editing_edit": "ZotLit can edit {libraries}.",
+  "settings_online_editing_no_permission": "ZotLit has no permission to edit {libraries}.",
+  "settings_online_editing_group_read_only": [
+    {
+      "declarations": ["input count", "local category = count: plural"],
+      "selectors": ["category"],
+      "match": {
+        "category=one": "1 group does not let you edit its library.",
+        "category=*": "{count} groups do not let you edit their libraries."
+      }
+    }
+  ],
+  "settings_online_editing_library": "your library",
+  "settings_online_editing_notes": "your notes",
+  "settings_online_editing_groups": [
+    {
+      "declarations": ["input count", "local category = count: plural"],
+      "selectors": ["category"],
+      "match": {
+        "category=one": "1 group library",
+        "category=*": "{count} group libraries"
+      }
+    }
+  ],
+  "settings_online_editing_change": "Change access",
+  "settings_online_editing_own_key": "You use your own Zotero API key. On the Zotero page, open this key, allow write access for your library and your groups, and save the key. Then return to Obsidian.",
   "settings_online_stop_sync": "Stop sync",
   "settings_online_status_no_key": "Select the secret with your Zotero API key to sync your library.",
   "settings_online_status_sign_in": "Sign in to your ZotLit account, and connect Zotero there. ZotLit then downloads your library to this device.",
