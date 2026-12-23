@@ -1,6 +1,3 @@
-import { Effect } from "effect";
-
-import type { SearchSet } from "./search-set.ts";
 import type {
   FieldMarks,
   MatchRange,
@@ -9,9 +6,6 @@ import type {
   SearchKind,
   UnitMarks,
 } from "./search.ts";
-import { ItemQuerySearch } from "./search.ts";
-
-export const MATCHES_SHOWN = 3;
 
 /** The most UTF-16 units of a stored text in a snippet. */
 export const SNIPPET_LENGTH = 200;
@@ -60,7 +54,7 @@ export const FIELD_ORDER: Readonly<Record<SearchKind, readonly SearchField[]>> =
     page: ["page"],
   };
 
-const NO_MARKS: UnitMarks = { pageLabel: null, fields: [] };
+export const NO_MARKS: UnitMarks = { pageLabel: null, fields: [] };
 
 const isHighSurrogate = (code: number) => code >= 0xd800 && code <= 0xdbff;
 const isLowSurrogate = (code: number) => code >= 0xdc00 && code <= 0xdfff;
@@ -166,10 +160,11 @@ function snippetOfField(marks: FieldMarks) {
   }
 }
 
-function rowMatch(
+export function rowMatch(
   hit: SearchHit,
-  { pageLabel, pageIndex = hit.pageIndex, fields }: UnitMarks,
+  { pageLabel, fields }: UnitMarks,
 ): RowMatch {
+  const { pageIndex } = hit;
   const order = FIELD_ORDER[hit.kind];
   const own = order.flatMap((field) =>
     fields.filter((marks) => marks.field === field),
@@ -184,37 +179,3 @@ function rowMatch(
     ...(chosen ? snippetOfField(chosen) : { snippet: "", ranges: [] }),
   };
 }
-
-/** One marks() call reads the texts of the shown hits of the chunk. */
-export const readRowSearches = Effect.fnUntraced(function* (
-  search: SearchSet,
-  itemIDs: readonly number[],
-  shownHits: number,
-) {
-  const rows = itemIDs.map((itemID) => search.rows.get(itemID));
-  const shown = rows.map((row) => row?.hits.slice(0, shownHits) ?? []);
-  const units = shown.flat();
-  const port = yield* ItemQuerySearch;
-  const marks =
-    port === null || units.length === 0
-      ? []
-      : yield* port.marks({
-          terms: search.request.terms,
-          units: units.map(({ kind, itemID, key, libraryID, pageIndex }) => ({
-            kind,
-            itemID,
-            key,
-            libraryID,
-            ...(pageIndex !== undefined && { pageIndex }),
-          })),
-        });
-  return yield* Effect.sync(() => {
-    let place = 0;
-    return rows.map((row, index): RowSearch => ({
-      matchCount: row?.hits.length ?? 0,
-      matches: shown[index]!.map((hit) =>
-        rowMatch(hit, marks[place++] ?? NO_MARKS),
-      ),
-    }));
-  });
-});

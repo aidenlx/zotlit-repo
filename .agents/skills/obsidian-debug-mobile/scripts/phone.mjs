@@ -82,11 +82,17 @@ export async function pymobiledevice3(device, args) {
   return result.stdout.trim();
 }
 
+export async function iosScreen(device, job) {
+  const result = await uvRun(["--with", "pillow==12.0.0", "python", join(HERE, "ios-screen.py"), device.serial, JSON.stringify(job)]);
+  if (result.code !== 0) throw new Error(result.stderr.trim().split("\n").at(-1));
+  return JSON.parse(result.stdout.trim().split("\n").at(-1));
+}
+
 export const TEST_SECRET_PREFIX = "zotlit-test-";
 export const REMOVE_SECRET_GUARD = "delete app.secretStorage.deleteSecret;";
 
 /**
- * All vaults of Obsidian on a phone or tablet use one keychain, so
+ * Before Obsidian 1.16, all vaults on a phone or tablet use one keychain, so
  * listSecrets() in a test vault also gives the keys of the owner. A test that
  * deleted each of them deleted the keys of every vault.
  */
@@ -94,7 +100,7 @@ function guardSecrets(prefix) {
   const secrets = globalThis.app?.secretStorage;
   if (!secrets) return;
   secrets.deleteSecret = (id) => {
-    if (!id.startsWith(prefix)) throw new Error("REFUSED: " + id + " stays. All vaults on this device use one keychain, so a test deletes only its own secrets: start their ids with " + prefix + ". disposable-vault.mjs remove removes a test vault");
+    if (!id.startsWith(prefix)) throw new Error("REFUSED: " + id + " stays. Before Obsidian 1.16, all vaults on a device use one keychain, so a test deletes only its own secrets: start their ids with " + prefix + ". disposable-vault.mjs remove removes a test vault");
     return Object.getPrototypeOf(secrets).deleteSecret.call(secrets, id);
   };
 }
@@ -133,12 +139,17 @@ export async function startObsidianAgain(device) {
     await adb(device, ["shell", "am force-stop " + APP]);
     await adb(device, ["shell", "am start -W -n " + APP + "/.MainActivity"]);
   } else {
-    await pymobiledevice3(device, ["developer", "dvt", "launch", "--userspace", "--kill-existing", APP]);
+    await launchOnIos(device, APP, "kill");
   }
 }
 
 export async function bringForwardOnIos(device, bundle) {
-  await pymobiledevice3(device, ["developer", "dvt", "launch", "--userspace", "--no-kill-existing", bundle]);
+  await launchOnIos(device, bundle, "keep");
+}
+
+async function launchOnIos(device, bundle, existing) {
+  const result = await uvRun(["python", join(HERE, "ios-launch.py"), device.serial, bundle, existing]);
+  if (result.code !== 0) throw new Error("the start of " + bundle + " failed: " + result.stderr.trim().split("\n").at(-1));
 }
 
 export async function waitForPage(device, check, seconds) {

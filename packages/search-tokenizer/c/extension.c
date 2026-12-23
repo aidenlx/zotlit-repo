@@ -4,27 +4,46 @@ SQLITE_EXTENSION_INIT1
 
 typedef int (*emit_token)(void *, const char *, int, int, int, int);
 extern int zot_tokenize(void *, const char *, int, int, emit_token);
+extern int zot_tokenize_with_ends(void *, const char *, int, int, emit_token);
+extern int zot_tokenize_prefix(void *, const char *, int, emit_token);
 extern int zot_distance(const unsigned char *, int, const unsigned char *, int, int);
-extern void zot_highlight(const unsigned char *, int, const unsigned char *, int, void *, void (*)(void *, int, int));
+extern void zot_highlight(const unsigned char *, int, const unsigned char *, int, int, void *, void (*)(void *, int, int));
 typedef void (*emit_text)(void *, const char *, int);
 extern void zot_fold(const unsigned char *, int, void *, emit_text);
 extern void zot_note_text(const unsigned char *, int, void *, emit_text);
 extern void zot_year(const unsigned char *, int, void *, emit_text);
 extern void zot_name(const unsigned char *const *, const int *, int, void *, emit_text);
 
+struct Fts5Tokenizer {
+    int with_ends;
+    int min_end_code_points;
+};
+
 struct split_ctx {
     void *ctx;
     int (*token)(void *, int, const char *, int, int, int);
 };
 
-static int create_tokenizer(void *api, const char **args, int argc, Fts5Tokenizer **out) {
-    (void)args;
-    if (argc) return SQLITE_ERROR;
-    *out = (Fts5Tokenizer *)api;
+/* tokenize = 'zotlit' gives the words, and tokenize = 'zotlit ends 4' the words and their ends of 4 code points or more. */
+static int create_tokenizer(void *ctx, const char **args, int argc, Fts5Tokenizer **out) {
+    (void)ctx;
+    int min_end_code_points = 0;
+    if (argc) {
+        if (argc != 2 || sqlite3_stricmp(args[0], "ends")) return SQLITE_ERROR;
+        const char *digit = args[1];
+        for (; *digit >= '0' && *digit <= '9' && min_end_code_points < 100; ++digit)
+            min_end_code_points = min_end_code_points * 10 + *digit - '0';
+        if (*digit || !min_end_code_points) return SQLITE_ERROR;
+    }
+    Fts5Tokenizer *tokenizer = sqlite3_malloc((int)sizeof *tokenizer);
+    if (!tokenizer) return SQLITE_NOMEM;
+    tokenizer->with_ends = argc > 0;
+    tokenizer->min_end_code_points = min_end_code_points;
+    *out = tokenizer;
     return SQLITE_OK;
 }
 
-static void delete_tokenizer(Fts5Tokenizer *tokenizer) { (void)tokenizer; }
+static void delete_tokenizer(Fts5Tokenizer *tokenizer) { sqlite3_free(tokenizer); }
 
 static int forward(void *p, const char *term, int len, int start, int end, int colocated) {
     struct split_ctx *s = p;
@@ -33,9 +52,12 @@ static int forward(void *p, const char *term, int len, int start, int end, int c
 
 static int split(Fts5Tokenizer *tokenizer, void *ctx, int flags, const char *input, int len,
                  int (*token)(void *, int, const char *, int, int, int)) {
-    (void)tokenizer;
     struct split_ctx s = {ctx, token};
-    return zot_tokenize(&s, input, len, !(flags & FTS5_TOKENIZE_QUERY), forward);
+    int query = flags & FTS5_TOKENIZE_QUERY;
+    if (tokenizer->with_ends && !query)
+        return zot_tokenize_with_ends(&s, input, len, tokenizer->min_end_code_points, forward);
+    if (tokenizer->with_ends && flags & FTS5_TOKENIZE_PREFIX) return zot_tokenize_prefix(&s, input, len, forward);
+    return zot_tokenize(&s, input, len, !query, forward);
 }
 
 static int write_json(void *p, const char *term, int len, int start, int end, int colocated) {
@@ -82,13 +104,12 @@ static void write_range(void *p, int start, int end) {
 }
 
 static void highlight_fn(sqlite3_context *ctx, int argc, sqlite3_value **args) {
-    (void)argc;
     const unsigned char *t = sqlite3_value_text(args[0]);
     const unsigned char *w = sqlite3_value_text(args[1]);
     int tn = sqlite3_value_bytes(args[0]), wn = sqlite3_value_bytes(args[1]);
     sqlite3_str *json = sqlite3_str_new(sqlite3_context_db_handle(ctx));
     sqlite3_str_appendchar(json, 1, '[');
-    zot_highlight(t, tn, w, wn, json, write_range);
+    zot_highlight(t, tn, w, wn, argc > 2 ? sqlite3_value_int(args[2]) : 0, json, write_range);
     sqlite3_str_appendchar(json, 1, ']');
     int err = sqlite3_str_errcode(json);
     char *out = sqlite3_str_finish(json);
@@ -150,12 +171,13 @@ int sqlite3_zotlit_init(sqlite3 *db, char **error, const sqlite3_api_routines *r
         return rc ? rc : SQLITE_ERROR;
     }
     fts5_tokenizer methods = {create_tokenizer, delete_tokenizer, split};
-    rc = api->xCreateTokenizer(api, "zotlit", api, &methods, NULL);
+    rc = api->xCreateTokenizer(api, "zotlit", NULL, &methods, NULL);
     const int pure = SQLITE_UTF8 | SQLITE_DETERMINISTIC | SQLITE_INNOCUOUS;
     if (!rc) rc = sqlite3_create_function(db, "zot_tokens", 1, pure, NULL, tokens_fn, NULL, NULL);
     if (!rc) rc = sqlite3_create_function(db, "zot_distance", 2, pure, NULL, distance_fn, NULL, NULL);
     if (!rc) rc = sqlite3_create_function(db, "zot_distance", 3, pure, NULL, distance_fn, NULL, NULL);
     if (!rc) rc = sqlite3_create_function(db, "zot_highlight", 2, pure, NULL, highlight_fn, NULL, NULL);
+    if (!rc) rc = sqlite3_create_function(db, "zot_highlight", 3, pure, NULL, highlight_fn, NULL, NULL);
     if (!rc) rc = sqlite3_create_function(db, "zot_fold", 1, pure, NULL, fold_fn, NULL, NULL);
     if (!rc) rc = sqlite3_create_function(db, "zot_note_text", 1, pure, NULL, note_text_fn, NULL, NULL);
     if (!rc) rc = sqlite3_create_function(db, "zot_year", 1, pure, NULL, year_fn, NULL, NULL);

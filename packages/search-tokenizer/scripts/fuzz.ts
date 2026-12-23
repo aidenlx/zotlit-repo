@@ -63,7 +63,7 @@ const options = await yargs(hideBin(process.argv))
   .epilogue(
     [
       "Each input is a short string of mixed Unicode: ASCII words, apostrophes, quotes and dashes, letters with runs of combining marks, half-width kana, Hangul Jamo and syllables, CJK, symbols that fold to letters, Zotero's rich-text tags, parts of note HTML (tags, attributes, comments, style and script, entities), NUL and other code points; one input in four also has bytes that are not UTF-8.",
-      "Each input goes into each zot_* function, with a second input where the function takes two, and into an FTS5 table of the zotlit tokenizer, which answers a MATCH query of the second input, quoted as a phrase without NUL, for every 50th input. The results are compared as bytes. At the end each side runs the FTS5 integrity check.",
+      "Each input goes into each zot_* function, with a second input where the function takes two, and into an FTS5 table of the zotlit tokenizer and one of its words and ends, which answer a MATCH query of the second input, quoted as a phrase without NUL (in the second table a prefix), for every 50th input. The results are compared as bytes. At the end each side runs the FTS5 integrity check.",
       "It exits 1 when a result differs or an integrity check fails, and prints the first differences with their inputs in hex.",
     ].join("\n"),
   )
@@ -307,11 +307,16 @@ const FUNCTIONS = `SELECT
   hex(zot_fold(CAST(?1 AS TEXT))) AS fold,
   hex(zot_note_text(CAST(?1 AS TEXT))) AS note,
   hex(zot_highlight(CAST(?1 AS TEXT), CAST(?2 AS TEXT))) AS highlight,
+  hex(zot_highlight(CAST(?1 AS TEXT), CAST(?2 AS TEXT), 1 + ?4)) AS inside,
   zot_distance(CAST(?1 AS TEXT), CAST(?2 AS TEXT)) AS distance,
   zot_distance(CAST(?1 AS TEXT), CAST(?2 AS TEXT), ?3) AS capped,
   hex(zot_year(CAST(?1 AS TEXT))) AS year,
   hex(zot_name(CAST(?1 AS TEXT), CAST(?2 AS TEXT), ?4, CAST(?2 AS TEXT))) AS name`;
 const INSERT = "INSERT INTO fuzz (rowid, body) VALUES (?1, CAST(?2 AS TEXT))";
+const INSERT_ENDS =
+  "INSERT INTO fuzz_ends (rowid, body) VALUES (?1, CAST(?2 AS TEXT))";
+const MATCH_ENDS =
+  "SELECT rowid FROM fuzz_ends WHERE fuzz_ends MATCH CAST(?1 AS TEXT) || '*' ORDER BY rowid";
 const MATCH =
   "SELECT rowid, hex(highlight(fuzz, 0, '[', ']')) AS marked FROM fuzz WHERE fuzz MATCH CAST(?1 AS TEXT) ORDER BY rowid";
 const MATCH_EVERY = 50;
@@ -335,7 +340,9 @@ function answer(sql: Sql, query: string, params: readonly Param[]): unknown {
 
 function integrity(sql: Sql): string {
   try {
-    sql.exec("INSERT INTO fuzz (fuzz) VALUES ('integrity-check')");
+    sql.exec(
+      "INSERT INTO fuzz (fuzz) VALUES ('integrity-check'); INSERT INTO fuzz_ends (fuzz_ends) VALUES ('integrity-check')",
+    );
     return "ok";
   } catch (error) {
     return error instanceof Error ? error.message : String(error);
@@ -347,7 +354,9 @@ const SHOWN = 10;
 
 const sides = [nativeSql(options.library), await engineSql(options.engine)];
 for (const sql of sides)
-  sql.exec("CREATE VIRTUAL TABLE fuzz USING fts5(body, tokenize='zotlit')");
+  sql.exec(
+    "CREATE VIRTUAL TABLE fuzz USING fts5(body, tokenize='zotlit'); CREATE VIRTUAL TABLE fuzz_ends USING fts5(body, tokenize='zotlit ends 2')",
+  );
 const differences: unknown[] = [];
 let compared = 0;
 let matched = 0;
@@ -358,12 +367,15 @@ for (let index = 1; index <= options.count; index++) {
   const checks: [string, readonly Param[]][] = [
     [FUNCTIONS, params],
     [INSERT, [index, first]],
+    [INSERT_ENDS, [index, first]],
   ];
-  if (index % MATCH_EVERY === 0) checks.push([MATCH, [phrase(previous)]]);
+  if (index % MATCH_EVERY === 0)
+    checks.push([MATCH, [phrase(previous)]], [MATCH_ENDS, [phrase(previous)]]);
   for (const [query, values] of checks) {
     const [native, wasm] = sides.map((sql) => answer(sql, query, values));
     compared++;
-    if (query === MATCH && Array.isArray(native)) matched += native.length;
+    if (query.includes("MATCH") && Array.isArray(native))
+      matched += native.length;
     if (!isDeepStrictEqual(native, wasm)) {
       differences.push({
         input: hex(first),
@@ -380,7 +392,7 @@ const integrities = sides.map(integrity);
 for (const sql of sides) sql.close();
 
 console.log(
-  `${options.count} inputs (seed ${options.seed}), ${compared} comparisons, ${matched} rows found by ${Math.floor(options.count / MATCH_EVERY)} MATCH queries, ${differences.length} differences; integrity check: native ${integrities[0]}, engine ${integrities[1]}`,
+  `${options.count} inputs (seed ${options.seed}), ${compared} comparisons, ${matched} rows found by ${2 * Math.floor(options.count / MATCH_EVERY)} MATCH queries, ${differences.length} differences; integrity check: native ${integrities[0]}, engine ${integrities[1]}`,
 );
 for (const difference of differences.slice(0, SHOWN))
   console.log(JSON.stringify(difference));

@@ -76,14 +76,14 @@ export interface ItemQueryRequest {
   /**
    * The Projection Paths and Formula paths of each row.
    *
-   * With a search that has a word, two more fields are valid, here only (not in a sort, a group, a filter or a formula). matchCount is the number of matches of the row. matches holds its first 3 matches: the match in the item record, then the matches in annotations with the best first, then the matches in child notes with the best first, then the match in the abstract. Each match shows one field of its unit: the first field with a mark in the order title, short title, creators, venue, year (item record), comment, text (annotation), note (child note), abstract, else the first field with text. For each match: the kind of the unit (item, annotation, note or abstract), its Zotero key (the key of the item for an item record or an abstract), that field, the page label of an annotation, one snippet of the stored text of the field (for a note, its text without the markup) around its first mark (200 characters of the field at most, with … at each side that is cut), and the ranges of the matched words in the snippet. A term that matched in another field of the unit has no range in the match.
+   * With a search that has a word, two more fields are valid, here only (not in a sort, a group, a filter or a formula). matchCount is the number of matches of the row. matches holds the match in the item record, then the first 3 other matches: the matches in annotations with the best first, then the matches in child notes with the best first, then the match in the abstract. Annotations of a paper with the same type, text, comment and position give one match in matches, and matchCount counts each of them. Each match shows one field of its unit: the first field with a mark in the order title, short title, creators, venue, year (item record), comment, text (annotation), note (child note), abstract, else the first field with text. For each match: the kind of the unit (item, annotation, note or abstract), its Zotero key (the key of the item for an item record or an abstract), that field, the page label of an annotation, one snippet of the stored text of the field (for a note, its text without the markup) around its first mark (200 characters of the field at most, with … at each side that is cut), and the ranges of the matched words in the snippet. A term that matched in another field of the unit has no range in the match.
    */
   readonly fields?: readonly string[] | undefined;
   readonly sort?: readonly SortSpec[] | undefined;
   readonly group?: string | undefined;
   readonly limit?: number | null | undefined;
-  /** The most matches in the field matches of a row. The default is {@link MATCHES_SHOWN}. */
-  readonly matchesShown?: number | undefined;
+  /** The most matches in the field matches of a row beside the one in the item record. The default is {@link OTHER_MATCHES_SHOWN}. A higher number also gives each annotation with the same type, text, comment and position as another one, after the other matches. */
+  readonly otherMatchesShown?: number | undefined;
   /** With at-least, the engine can stop at the limit; the summary then sets matchedAtLeast. The default is exact. */
   readonly countMode?: "exact" | "at-least" | undefined;
   readonly context?: QueryContext | undefined;

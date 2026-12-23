@@ -12,7 +12,7 @@ run. To leave and return with the page kept, run background.mjs.
 Run it inside pnpm device-slot run --device pixel|iphone|ipad.
 
   Android: am force-stop, then am start -W.
-  iPhone:  pymobiledevice3 developer dvt launch --kill-existing.
+  iPhone:  ios-launch.py, which ends a running Obsidian first.
 
 The phone must be unlocked. It waits up to 90 s for the new page.`,
   exits: {

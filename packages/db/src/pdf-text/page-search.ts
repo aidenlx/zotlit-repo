@@ -4,9 +4,7 @@ import type { UnitQuery, UnitRange } from "#search/unit-search.ts";
 
 import type { PageLines } from "./page-text.ts";
 import { pageBody, withNextPage, withPageBreak } from "./page-text.ts";
-import { filesWithPages } from "./sql/filesWithPages.sql";
-import { pageRanks } from "./sql/pageRanks.sql";
-import { pageRanksIn } from "./sql/pageRanksIn.sql";
+import { bestPages } from "./sql/bestPages.sql";
 import { pagesAt } from "./sql/pagesAt.sql";
 import { partsAt } from "./sql/partsAt.sql";
 import type { PdfAttachment } from "./store.ts";
@@ -16,56 +14,38 @@ import { textMarks } from "#search/unit-marks.ts";
 
 export interface PageRow extends PdfAttachment {
   readonly pageIndex: number;
-  readonly score: number;
+  /** Of the file, with the pages that are no row. */
+  readonly matchingPageCount: number;
 }
 
-export interface PageMatches {
-  readonly hasMore: boolean;
-  /** Best first. A file of several attachments gives a row for each. */
-  readonly rows: readonly PageRow[];
-}
-
+/** The best pages of each file with a match, best first. A text of several attachments gives rows for each. */
 export function matchingPages(
   db: ZoteroDatabase,
   sourceID: string,
   {
     match,
-    limit,
     attachmentIDs,
+    pagesOfFile = Number.MAX_SAFE_INTEGER,
   }: {
     readonly match: string;
-    readonly limit: number;
     readonly attachmentIDs: readonly number[] | null;
+    readonly pagesOfFile?: number | undefined;
   },
-): PageMatches {
-  const search = { match, sourceID, limit: limit + 1 };
-  const ranks = db.all(
-    attachmentIDs === null
-      ? pageRanks(search)
-      : pageRanksIn({
-          ...search,
-          itemIDs: JSON.stringify(attachmentIDs),
-        }),
-  );
-  const best = ranks.slice(0, limit);
-  const wanted = attachmentIDs === null ? null : new Set(attachmentIDs);
-  return {
-    hasMore: ranks.length > best.length,
-    rows: db
-      .all(
-        filesWithPages({
-          sourceID,
-          pageIDs: JSON.stringify(best.map(({ pageID }) => pageID)),
-        }),
-      )
-      .filter(({ itemID }) => wanted?.has(itemID) ?? true)
-      .map(({ place, ...row }) => ({ ...row, score: -best[place]!.rank })),
-  };
+): PageRow[] {
+  const wanted = attachmentIDs && new Set(attachmentIDs);
+  return db
+    .all(
+      bestPages({
+        match,
+        sourceID,
+        pagesOfFile,
+        itemIDs: attachmentIDs && JSON.stringify(attachmentIDs),
+      }),
+    )
+    .filter(({ itemID }) => wanted?.has(itemID) ?? true);
 }
 
 export interface PageMarks {
-  /** The page of the passage: the next one, when no match starts on the page of the hit. */
-  readonly pageIndex: number;
   readonly printed: string | null;
   readonly fallback: string | null;
   readonly pageCount: number;
@@ -136,31 +116,12 @@ export function pageMarks(
     query,
   );
   const marks = pages.map((): PageMarks | null => null);
-  for (const [at, row] of rows.entries()) {
-    const { text, nextStart } = texts[at]!;
-    const { pageCount } = row;
-    const onPage =
-      ranges[at]!.length === 0 ||
-      ranges[at]!.some(([start]) => start < nextStart);
-    marks[row.place] = onPage
-      ? {
-          pageIndex: row.pageIndex,
-          printed: row.printed,
-          fallback: row.fallback,
-          pageCount,
-          ...withPageBreak(texts[at]!, ranges[at]!),
-        }
-      : {
-          pageIndex: row.pageIndex + 1,
-          printed: row.nextPrinted,
-          fallback: row.nextFallback,
-          pageCount,
-          text: text.slice(nextStart),
-          ranges: ranges[at]!.map(([start, end]) => [
-            start - nextStart,
-            end - nextStart,
-          ]),
-        };
-  }
+  for (const [at, { place, printed, fallback, pageCount }] of rows.entries())
+    marks[place] = {
+      printed,
+      fallback,
+      pageCount,
+      ...withPageBreak(texts[at]!, ranges[at]!),
+    };
   return marks;
 }
