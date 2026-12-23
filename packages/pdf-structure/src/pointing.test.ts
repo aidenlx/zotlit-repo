@@ -166,6 +166,11 @@ describe("a finger that moves an end", () => {
       expect(lineUpToFinger(chars, at(178, 99), "first long")).toBe("with a");
     });
 
+    it("keeps the start of its line when it goes on into the blank part of the other column", () => {
+      expect(lineUpToFinger(chars, at(100, 97), "with a line")).toBe("");
+      expect(lineUpToFinger(chars, at(30, 97), "with a line")).toBe("its en");
+    });
+
     it("goes from a title over both columns to the column under the finger", () => {
       expect(lineUpToFinger(chars, at(120, 92), "a title")).toBe("its end.");
       expect(lineUpToFinger(chars, at(178, 99), "a title")).toBe("with a");

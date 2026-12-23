@@ -42,16 +42,17 @@ const sameRow = (a: TextLine, b: TextLine) =>
   (gap(a.across, middle(b.across)) === 0 ||
     gap(b.across, middle(a.across)) === 0);
 
+const nearestLineOf = (lines: readonly TextLine[], point: Point) =>
+  least(lines, (line) => [
+    distances(line, point).across,
+    Math.abs(middle(line.across) - (line.vertical ? point.x : point.y)),
+  ]);
+
 function columnsInReach(
   columns: readonly TextColumn[],
   point: Point,
   previousIndex: number | undefined,
 ): readonly TextColumn[] {
-  const under = columns.filter((column) => {
-    const { along, across } = distances(column, point);
-    return along === 0 && across === 0;
-  });
-  if (under.length > 0) return under;
   const held =
     columns.find(({ lines }) =>
       lines.some(
@@ -65,10 +66,18 @@ function columnsInReach(
       const { along, across } = distances(column, point);
       return [Math.hypot(along, across), 0];
     });
-  return columns.filter(
+  const stacked = columns.filter(
     ({ vertical, along }) =>
       vertical === held!.vertical && overlaps(along, held!.along),
   );
+  const under = columns.filter((column) => {
+    const { along, across } = distances(column, point);
+    if (along > 0 || across > 0) return false;
+    if (stacked.includes(column)) return true;
+    const line = nearestLineOf(column.lines, point)!;
+    return distances(line, point).along === 0;
+  });
+  return under.length > 0 ? under : stacked;
 }
 
 export function nearestChar(
@@ -79,10 +88,7 @@ export function nearestChar(
   const lines = columnsInReach(columns, point, previousIndex).flatMap(
     (column) => column.lines,
   );
-  const nearestLine = least(lines, (line) => [
-    distances(line, point).across,
-    Math.abs(middle(line.across) - (line.vertical ? point.x : point.y)),
-  ]);
+  const nearestLine = nearestLineOf(lines, point);
   if (!nearestLine) return null;
   const { vertical } = nearestLine;
   const inRow = lines
