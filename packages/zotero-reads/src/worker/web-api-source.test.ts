@@ -298,9 +298,10 @@ describe("the Web API source", () => {
           }),
         );
         const before = api.api.requests.length;
+        const { apiKey: _apiKey, ...withoutKey } = webApiConfig(api.key);
         const { connection, sync } = yield* source(api, {
           engine,
-          initial: { ...webApiConfig(api.key), apiKey: null },
+          initial: withoutKey,
         });
         const opened = yield* read(connection, (client) => titleOf(client));
         expect(opened).toBe("Main Study");
@@ -316,10 +317,7 @@ describe("the Web API source", () => {
         yield* connection.refresh;
         const synced = api.api.requests.length;
         expect(synced).toBeGreaterThan(before);
-        yield* connection.configure({
-          ...webApiConfig(api.key),
-          apiKey: null,
-        });
+        yield* connection.configure(withoutKey);
         const kept = yield* read(connection, (client) => titleOf(client));
         expect(kept).toBe("Main Study");
         const afterwards = yield* sync.status;

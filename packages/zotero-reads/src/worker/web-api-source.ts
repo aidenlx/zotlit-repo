@@ -377,7 +377,7 @@ export function layerWebApiSource(
 
       const syncOnce = Effect.gen(function* () {
         const settings = config;
-        if (settings.apiKey === null)
+        if (settings.apiKey === undefined)
           return yield* DbUnavailable.make({
             message: "The source has no Zotero API key, so it cannot sync",
           });
@@ -753,7 +753,7 @@ export function layerWebApiSource(
           stale.superseded = true;
           yield* Fiber.interrupt(stale.fiber);
         }
-        if (next.apiKey === null) return;
+        if (next.apiKey === undefined) return;
         yield* Effect.forkIn(Effect.ignore(refresh), lifetime);
       });
 
@@ -795,7 +795,7 @@ export function layerWebApiSource(
           _tag: "opened",
           committed: store.report().committed.complete,
         });
-      if (options.syncOnOpen ?? options.initial.apiKey !== null)
+      if (options.syncOnOpen ?? options.initial.apiKey !== undefined)
         yield* startSync;
 
       return Context.make(

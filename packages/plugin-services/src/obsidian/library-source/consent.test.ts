@@ -26,13 +26,13 @@ it.effect(
       const consent = yield* Effect.map(DeviceStorage, (storage) =>
         makeConsent(storage),
       ).pipe(Effect.provide(layerDeviceStorageFrom(device)));
-      yield* consent.grantFirst(A);
-      yield* consent.grantFirst(B);
+      yield* consent.grantFirst(A, false);
+      yield* consent.grantFirst(B, false);
       const current = yield* consent.current;
       expect(current).toBe(A);
       device.saveLocalStorage(CONSENTED_ACCOUNT_KEY, null);
       device.saveLocalStorage(PENDING_REMOVAL_KEY, true);
-      yield* consent.grantFirst(B);
+      yield* consent.grantFirst(B, false);
       const duringRemoval = yield* consent.current;
       expect(duringRemoval).toBeNull();
     }),

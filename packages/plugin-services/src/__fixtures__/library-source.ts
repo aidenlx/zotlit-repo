@@ -367,7 +367,7 @@ export const setup = Effect.fn("setup")(function* (
       const syncModel = Effect.sync(() => {
         const current = worker.configs.at(-1)!;
         const zoteroLocale = current.zoteroLocale ?? "en-US";
-        const key = current.apiKey === null ? "" : Redacted.value(current.apiKey);
+        const key = current.apiKey ? Redacted.value(current.apiKey) : "";
         const keyUserID = behaviour.revoked.has(key)
           ? undefined
           : ACCOUNTS[key];

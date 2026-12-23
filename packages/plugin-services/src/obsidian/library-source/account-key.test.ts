@@ -39,7 +39,7 @@ const deviceOf = (consented: number | null = null) => {
 
 const keysOf = ({ workers }: Built) =>
   workers.flatMap(({ configs }) =>
-    configs.map(({ apiKey }) => apiKey && Redacted.value(apiKey)),
+    configs.map(({ apiKey }) => (apiKey ? Redacted.value(apiKey) : null)),
   );
 
 const refreshes = ({ workers }: Built) =>

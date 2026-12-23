@@ -188,7 +188,7 @@ interface Running {
   } | null;
 }
 
-const keyOf = (now: Running) => now.config.apiKey;
+const keyOf = (now: Running) => now.config.apiKey ?? null;
 
 const replaceTargetOf = (now: Running | null): number | null => {
   const problem = now?.checked?.sync.problem;
@@ -335,9 +335,7 @@ const makeLibrarySource = (
     const followStream = Effect.suspend(() =>
       SubscriptionRef.set(
         streamKey,
-        running?.config.baseUrl === WEB_API_ORIGIN
-          ? running.config.apiKey
-          : null,
+        running?.config.baseUrl === WEB_API_ORIGIN ? keyOf(running) : null,
       ),
     );
 
@@ -352,7 +350,7 @@ const makeLibrarySource = (
     const stopped = () => unavailable(textOf({ kind: "stopped" }));
 
     const isRunning = () => running !== null;
-    const hasKey = () => (running?.config.apiKey ?? null) !== null;
+    const hasKey = () => running?.config.apiKey !== undefined;
     let closed = false;
     const enqueue = <A>(
       run: Effect.Effect<A, DbUnavailable>,
@@ -501,7 +499,7 @@ const makeLibrarySource = (
       return {
         ...(consented === null ? {} : { consentedUserID: consented }),
         source: "web-api",
-        apiKey,
+        ...(apiKey && { apiKey }),
         baseUrl: url,
         poolDirectory: yield* ports.poolDirectory,
         zoteroLocale: (yield* language).effective,
@@ -631,7 +629,7 @@ const makeLibrarySource = (
 
     const configureNow = (now: Running) =>
       Effect.gen(function* () {
-        const next = yield* configOf(now.config.apiKey, now.config.baseUrl);
+        const next = yield* configOf(keyOf(now), now.config.baseUrl);
         if (sameConfig(next, now.config)) return;
         now.config = next;
         yield* now.client.Configure(next).pipe(Effect.ignore);
