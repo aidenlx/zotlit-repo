@@ -57,11 +57,16 @@ THE ANSWER
 WHAT THE TEXT IS
   ZotLit reads the text from the text layer of the PDF. The lines and the
   paragraphs are those of the page. Running heads and page numbers are left
-  out, and a word that a line end divides is whole again, so you can quote the
-  words. A table is only its lines, and an equation can lose its layout.
-  Figures are not in the text. The text is empty for a page with no text, such
-  as a picture. To see a page as printed, open the file: from=attachments has
-  its path.
+  out, and a word that a line end divides is whole again, except a few that
+  keep the hyphen: correct "collabo-rated" when you quote it.
+  The parts of a page come in the order of the file. On some pages a title
+  comes after the abstract, or the right column before the left one. When a
+  page starts in the middle of a sentence, look for the start of that sentence
+  at the end of the same page too. Do not quote across two such parts.
+  A table is only its lines, and an equation can lose its layout. Figures are
+  not in the text. The text is empty for a page with no text, such as a
+  picture. To see a page as printed, open the file: from=attachments has its
+  path.
   The text is the copy of the researcher, under the copyright of the paper. It
   stays on this computer. Quote short passages with their page, and do not
   publish the text or send it to another service.

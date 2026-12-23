@@ -78,7 +78,7 @@ export function registerQueryCli(host: CliHost, runs: QueryRuns): void {
     flags: {
       topic: {
         value: `<${GUIDE_TOPIC_NAMES.join("|")}>`,
-        description: "Guide topic; omit it for the whole guide",
+        description: "Guide topic; omit it for the whole guide, which is long",
       },
     },
     handler: guideHandler,
