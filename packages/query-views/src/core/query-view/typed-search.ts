@@ -43,7 +43,7 @@ export type AcceptedSearch =
   /** The text has a condition, and the engine has not answered the text yet. */
   | { readonly _tag: "Unanswered" };
 
-/** Moves a search text into the view: its words to `search`, and each condition to a row of `filters`. */
+/** Moves a search text into the view: its words to `search`, and its conditions to `filters`. */
 export function acceptSearch(
   file: QueryFile,
   place: number,
@@ -67,22 +67,17 @@ export function acceptSearch(
   const next = withSearch(file, place, rest ?? "");
   const { from = "annotations", filters } = next.views[place]!;
   const rows = rowsOf(filters);
-  const known = new Set([
-    ...rows,
-    ...(from === allViewsDataset(file) ? rowsOf(file.filters) : []),
-  ]);
-  const added = [
-    ...new Set(filter === null ? [] : topLevelParts(filter)),
-  ].filter((row) => !known.has(row));
+  const shared = from === allViewsDataset(file) ? rowsOf(file.filters) : [];
+  const typed = [...new Set(filter === null ? [] : topLevelParts(filter))];
+  const and = withConditions(
+    rows,
+    typed.filter((row) => !rows.includes(row)),
+    { dataset: from, shared, word: rest !== null },
+  ).filter((row) => rows.includes(row) || !shared.includes(row));
   return written(
-    added.length === 0
+    and.length === rows.length && and.every((row, at) => row === rows[at])
       ? next
-      : withFilters(next, place, {
-          and:
-            rest === null
-              ? withConditions(rows, added, from)
-              : [...rows, ...added],
-        }),
+      : withFilters(next, place, { and }),
   );
 }
 
