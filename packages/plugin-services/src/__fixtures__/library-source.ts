@@ -193,6 +193,7 @@ export const fakeAccountZotero = (start: AccountZoteroState) => {
   };
   const asked: string[] = [];
   const flips = Effect.runSync(PubSub.unbounded<void>());
+  const pageCloses = Effect.runSync(PubSub.unbounded<void>());
   const ask = (name: string) =>
     Effect.suspend(() => {
       asked.push(name);
@@ -206,6 +207,7 @@ export const fakeAccountZotero = (start: AccountZoteroState) => {
         held.state = state;
         return Effect.asVoid(PubSub.publish(flips, undefined));
       }),
+    closePage: Effect.asVoid(PubSub.publish(pageCloses, undefined)),
     service: {
       signedIn: Effect.sync(() => held.state.kind !== "signed-out"),
       changes: Stream.fromPubSub(flips),
@@ -217,6 +219,7 @@ export const fakeAccountZotero = (start: AccountZoteroState) => {
       openAccessPage: Effect.sync(() => {
         asked.push("openAccessPage");
       }),
+      pageClosed: Stream.fromPubSub(pageCloses),
       renew: () => ask("renew"),
       reportRefused: () =>
         Effect.suspend(() => {
