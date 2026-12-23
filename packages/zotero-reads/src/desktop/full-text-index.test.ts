@@ -25,6 +25,7 @@ import publicGroup from "@zotlit/zotero-api/fixtures/web-api-public-group.json" 
 import { nodeReplicaDriver } from "./replica-driver-node.ts";
 import { loadSearchTokenizer } from "./search-tokenizer.ts";
 
+import { endsRows, unpairedRows } from "#__fixtures__/ends-rows.ts";
 import { matchRuleSeed } from "#__fixtures__/match-rules.ts";
 import { searchIndexSettled } from "#__fixtures__/search-index.ts";
 import { seededApi, webApiConfig, keyOwner } from "#__fixtures__/web-api.ts";
@@ -298,7 +299,10 @@ function readFile<A>(
 }
 
 function changeFile(directory: string, change: string): void {
-  using db = new DatabaseSync(join(directory, REPLICA_FILES[0]));
+  using db = new DatabaseSync(join(directory, REPLICA_FILES[0]), {
+    allowExtension: true,
+  });
+  loadSearchTokenizer(db, LIBRARY!);
   db.exec(change);
 }
 
@@ -320,6 +324,9 @@ function fileItemState(directory: string) {
         "select name from sqlite_master where name = 'itemIndexPending'",
       ),
       rows: rows(SEARCH_ROWS),
+      itemEnds: endsRows(rows, "item"),
+      units: endsRows(rows, "unit"),
+      unpaired: [...unpairedRows(rows, "item"), ...unpairedRows(rows, "unit")],
     })),
   };
 }
@@ -561,13 +568,18 @@ describe.skipIf(LIBRARY === null)(
 
     it.effect.each([
       [
-        "unit index",
+        "unit index version",
         "update unitIndexMeta set value = 0 where key = 'version'",
         1,
       ],
-      ["tokenizer", null, 2],
+      ["tokenizer version", null, 2],
+      [
+        "ends table of each index",
+        "drop table itemEnds; drop table unitEnds",
+        1,
+      ],
     ] as const)(
-      "says that the units build after an app update with a new %s version, until the next sync builds them again",
+      "says that the units build after an app update with a new %s, until the next sync builds them again",
       ([, change, version]) =>
         Effect.gen(function* () {
           const seeded = seededApi(matchRuleSeed(papers(12)), ACCOUNT);
@@ -613,9 +625,15 @@ describe.skipIf(LIBRARY === null)(
         }),
     );
 
-    it.effect(
-      "opens a replica whose item index has an older version with its file, items and library versions, says that the index builds until the next sync builds it again in place, and asks for no item",
-      () =>
+    it.effect.each([
+      [
+        "an older version",
+        "update itemIndexMeta set value = 0 where key = 'index'",
+      ],
+      ["no ends table", "drop table itemEnds"],
+    ] as const)(
+      "opens a replica whose search index has %s with its file, items and library versions, says that the index builds until the next sync builds it again in place, and asks for no item",
+      ([, change]) =>
         Effect.gen(function* () {
           const seeded = seededApi(matchRuleSeed(papers(30)), ACCOUNT);
           const directory = mkdtempSync(join(replicas, "old-items-"));
@@ -631,10 +649,7 @@ describe.skipIf(LIBRARY === null)(
           const expected = yield* synced;
           const unchanged = seeded.api.requests.length - first;
           const before = fileItemState(directory);
-          changeFile(
-            directory,
-            "update itemIndexMeta set value = 0 where key = 'index'",
-          );
+          changeFile(directory, change);
           const requests = seeded.api.requests.length;
           const answers: { readonly _tag: string; readonly total?: number }[] =
             [];
@@ -700,7 +715,7 @@ describe.skipIf(LIBRARY === null)(
     );
 
     it.effect(
-      "clears an old item index in bounded steps: one key index, the texts or the records in each step",
+      "clears an old item index in bounded steps: the ends table, one key index, the texts or the records in each step",
       () =>
         Effect.gen(function* () {
           const seeded = seededApi(matchRuleSeed(papers(30)), ACCOUNT);
@@ -716,6 +731,7 @@ describe.skipIf(LIBRARY === null)(
             "update itemIndexMeta set value = 0 where key = 'tokenizer'",
           );
           const parts: {
+            ends: number;
             keyIndexes: number;
             texts: number;
             records: number;
@@ -727,6 +743,9 @@ describe.skipIf(LIBRARY === null)(
                 Number(served().db.get<{ n: number }>(text)!.n);
               const read = Effect.sync(() =>
                 parts.push({
+                  ends: count(
+                    "select count(*) as n from sqlite_master where name = 'itemEnds'",
+                  ),
                   keyIndexes: count(
                     "select count(*) as n from sqlite_master where type = 'index' and tbl_name = 'itemIndexItems' and sql is not null",
                   ),
@@ -745,13 +764,14 @@ describe.skipIf(LIBRARY === null)(
           const dropped = parts.slice(1).map((now, step) => {
             const before = parts[step]!;
             return (
+              Math.max(before.ends - now.ends, 0) +
               Math.max(before.keyIndexes - now.keyIndexes, 0) +
               Number(before.texts > 0 && now.texts === 0) +
               Number(before.records > 0 && now.records === 0)
             );
           });
           expect(dropped.filter((count) => count > 0)).toEqual([
-            1, 1, 1, 1, 1, 1,
+            1, 1, 1, 1, 1, 1, 1,
           ]);
         }),
     );
@@ -959,7 +979,7 @@ describe.skipIf(LIBRARY === null)(
         expect(keys).toEqual([]);
         expect((yield* replica.results(changed))[0]).toEqual(title);
         const countResult = yield* replica.count(
-          "select count(*) as n from itemIndexItems where itemID not in (select rowid from itemIndex)",
+          "select count(*) as n from itemIndexItems where itemID not in (select rowid from itemIndex intersect select rowid from itemEnds)",
         );
         expect(countResult).toBe(0);
         yield* replica.connection.refresh;
@@ -1008,7 +1028,7 @@ describe.skipIf(LIBRARY === null)(
           const indexedAfterLeave = yield* replica.count(indexed);
           expect(indexedAfterLeave).toBe(0);
           const strayRows = yield* replica.count(
-            "select (select count(*) from itemIndex) - (select count(*) from itemIndexItems) as n",
+            "select (select count(*) from itemIndex) + (select count(*) from itemEnds) - 2 * (select count(*) from itemIndexItems) as n",
           );
           expect(strayRows).toBe(0);
         }).pipe(Effect.scoped),

@@ -1,9 +1,10 @@
 import type { ZoteroDatabase } from "#client/database.ts";
 
+import { sql } from "@zotlit/sqlite";
+
 import { REPLICA_INDEX_DDL } from "./schema.ts";
 import { closeActivity } from "./sql/closeActivity.sql";
 import { closeIndexedItems } from "./sql/closeIndexedItems.sql";
-import { closeItemTexts } from "./sql/closeItemTexts.sql";
 import { closeMembers } from "./sql/closeMembers.sql";
 import { deleteSyncMeta } from "./sql/deleteSyncMeta.sql";
 import { nextMemberRange } from "./sql/nextMemberRange.sql";
@@ -18,6 +19,7 @@ import { BUILD_ACTIVITY_DDL } from "./sync-tables.ts";
 
 import { KEY_INDEX_DDL } from "#search/ddl.ts";
 import { hasTable } from "#search/index-tables.ts";
+import { insertTexts, PAPER_TEXTS } from "#search/text-index.ts";
 
 export const SEARCH_RANGE = 2000;
 
@@ -94,7 +96,12 @@ export function* closeBuild(
       );
       const { high } = db.get(nextSearchRange({ after, limit: SEARCH_RANGE }))!;
       if (high === null) break;
-      db.run(closeItemTexts({ after, high }));
+      insertTexts(
+        db,
+        PAPER_TEXTS,
+        sql`select itemID, title, shortTitle, creators, venue, year from replicaBuildSearch
+          where itemID > ${after} and itemID <= ${high} order by itemID`,
+      );
       db.run(closeIndexedItems({ after, high }));
       db.run(writeSyncMeta({ key: CURSOR_KEY, value: String(high) }));
       yield true;

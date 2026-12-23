@@ -1,4 +1,5 @@
-import { UNIT_PREFIX_LENGTHS } from "#search/unit-limits.ts";
+import { endsTable } from "#search/ddl.ts";
+import { TEXT_INSIDE, UNIT_PREFIX_LENGTHS } from "#search/unit-limits.ts";
 
 export const PDF_TEXT_DDL: readonly string[] = [
   `create table pdfText (
@@ -38,6 +39,7 @@ export const PAGE_INDEX_DDL: readonly string[] = [
   `create virtual table pageIndex using fts5(
     text, seam, tokenize = 'zotlit', content = '', contentless_delete = 1,
     prefix = '${UNIT_PREFIX_LENGTHS.join(" ")}')`,
+  endsTable("pageEnds", TEXT_INSIDE),
   `create table pageUnit (
     pageID integer primary key autoincrement,
     textID integer not null,

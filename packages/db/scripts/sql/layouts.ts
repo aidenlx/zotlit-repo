@@ -27,7 +27,7 @@ import { cacheFile, writeCacheFile } from "./cache.ts";
 
 /** The Search Tokenizer is a native library; the names and types are the same without it. */
 const withoutTokenizer = (statement: string) =>
-  statement.replace("tokenize = 'zotlit'", "tokenize = 'unicode61'");
+  statement.replace(/tokenize = 'zotlit[^']*'/u, "tokenize = 'unicode61'");
 
 const SEARCH = [
   ...TABLE_DDL,

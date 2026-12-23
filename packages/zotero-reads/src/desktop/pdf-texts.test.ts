@@ -12,6 +12,7 @@ import { printedRecord } from "@zotlit/db/__fixtures__/pdf-page";
 import { connectClient } from "@zotlit/db/client/node";
 import { encodeRecord } from "@zotlit/db/pdf-record";
 import {
+  deletePdfTexts,
   keepPdfText,
   matchingPages,
   openPdfTextStore,
@@ -23,6 +24,7 @@ import { hostLibrary } from "@zotlit/search-tokenizer/libraries.ts";
 import { layerPdfTexts } from "./pdf-texts.ts";
 import { loadSearchTokenizer } from "./search-tokenizer.ts";
 
+import { endsRows, unpairedRows } from "#__fixtures__/ends-rows.ts";
 import { findRequest } from "#__fixtures__/find-jobs.ts";
 import {
   fileConfig,
@@ -443,37 +445,78 @@ describe.skipIf(LIBRARY === null)("the text of the PDFs", () => {
       attachmentIDs: null,
     }).map(({ itemID, pageIndex }) => [itemID, pageIndex]);
 
+  const pageRows = (db: ZoteroWriteDatabase) => ({
+    ends: endsRows((text) => db.all(text), "page"),
+    unpaired: unpairedRows((text) => db.all(text), "page"),
+  });
+  const pageIndexWith = (columns: string) =>
+    `create virtual table pageIndex using fts5(
+    ${columns}, tokenize = 'zotlit', content = '', contentless_delete = 1,
+    prefix = '5')`;
+
   it.each([
     {
       why: "only its prefix length differs",
       tokenizer: 1,
-      columns: "text, seam",
+      change: ["drop table pageIndex", pageIndexWith("text, seam")],
     },
     {
       why: "a newer tokenizer made it with other columns",
       tokenizer: 2,
-      columns: "text",
+      change: ["drop table pageIndex", pageIndexWith("text")],
+    },
+    {
+      why: "it has no ends table",
+      tokenizer: 1,
+      change: ["drop table pageEnds"],
     },
   ])(
-    "makes the page index again from the records when $why",
-    ({ tokenizer, columns }) => {
+    "makes the page index again one time from the records when $why",
+    ({ tokenizer, change }) => {
       using store = memoryStore();
       const { db } = store;
+      const settle = () => {
+        openPdfTextStore(db, 1);
+        for (const _ of settleTexts(db, asPlain));
+      };
       openPdfTextStore(db, tokenizer);
       keepRivers(db);
-      db.run("drop table pageIndex");
-      db.run(
-        `create virtual table pageIndex using fts5(
-    ${columns}, tokenize = 'zotlit', content = '', contentless_delete = 1,
-    prefix = '5')`,
-      );
+      for (const statement of change) db.run(statement);
 
-      openPdfTextStore(db, 1);
-      for (const _ of settleTexts(db, asPlain));
-
+      settle();
       expect(pagesWithDelta(db)).toEqual([[11, 2]]);
+      const { ends, unpaired } = pageRows(db);
+      expect([ends.size, unpaired]).toEqual([3, []]);
+
+      const written = () =>
+        db.get<{ rows: number }>("select total_changes() as rows")!.rows;
+      const before = written();
+      settle();
+      expect(written()).toBe(before);
     },
   );
+
+  it("writes the words and their ends with each page, without the words of the next page, and removes them with the text", () => {
+    using store = memoryStore();
+    const { db } = store;
+    const rows = () => [...pageRows(db).ends.values()];
+    keepRivers(db);
+
+    expect(rows()).toEqual([
+      "a deep iver river runs the to",
+      "ater cold sea water with",
+      "a delta elta flat is line of ords other the ther words",
+    ]);
+    expect(pageRows(db).unpaired).toEqual([]);
+
+    syncAttachments(db, { sourceID: "/zotero.sqlite", nowMs: 0 }, []);
+    for (const _ of settleTexts(db, asPlain));
+    expect([rows(), pageRows(db).unpaired]).toEqual([[], []]);
+
+    keepRivers(db);
+    deletePdfTexts(db);
+    expect([rows(), pageRows(db).unpaired]).toEqual([[], []]);
+  });
 
   it("keeps the page index of a newer tokenizer when its tables are the same", () => {
     using store = memoryStore();

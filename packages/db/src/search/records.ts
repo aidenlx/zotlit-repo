@@ -6,6 +6,7 @@ import { sql } from "@zotlit/sqlite";
 import { createMissingKeyIndex } from "./index-tables.ts";
 import { indexedItemCount } from "./sql/indexedItemCount.sql";
 import { pendingItemCount } from "./sql/pendingItemCount.sql";
+import { deleteTexts, insertTexts, PAPER_TEXTS } from "./text-index.ts";
 import { writeUnits } from "./units.ts";
 
 import { CHILD_ITEM_TYPES } from "#lib/item-types.ts";
@@ -119,7 +120,7 @@ function writeRecords(db: ZoteroDatabase): void {
         and not exists (select 1 from deletedItems as x where x.itemID = i.itemID)) as r`);
   const gone = sql`(select itemID from itemIndexItems where itemID in ${batch}
     and itemID not in (select itemID from temp.searchRecords))`;
-  db.run(sql`delete from itemIndex where rowid in ${gone}`);
+  deleteTexts(db, PAPER_TEXTS, gone);
   db.run(sql`delete from itemIndexItems where itemID in ${gone}`);
   db.run(sql`update itemIndexItems set modified = r.modified, activity = r.activity from temp.searchRecords as r
     where itemIndexItems.itemID in (select itemID from temp.searchRecords)
@@ -133,15 +134,18 @@ function writeRecords(db: ZoteroDatabase): void {
     and s.title is r.title and s.shortTitle is r.shortTitle and s.creators is r.creators
     and s.venue is r.venue and s.year is r.year)`);
   const changed = sql`(select itemID from temp.searchRecords)`;
-  db.run(sql`delete from itemIndex where rowid in ${changed}`);
+  deleteTexts(db, PAPER_TEXTS, changed);
   db.run(sql`update itemIndexItems set libraryID = r.libraryID, key = r.key from temp.searchRecords as r
     where itemIndexItems.itemID in ${changed} and itemIndexItems.itemID = r.itemID
     and (itemIndexItems.libraryID is not r.libraryID or itemIndexItems.key is not r.key)`);
   db.run(sql`update itemIndexItems set citationKey = r.citationKey from temp.searchRecords as r
     where itemIndexItems.itemID in ${changed} and itemIndexItems.itemID = r.itemID
     and itemIndexItems.citationKey is not r.citationKey`);
-  db.run(sql`insert into itemIndex (rowid, title, shortTitle, creators, venue, year)
-    select itemID, title, shortTitle, creators, venue, year from temp.searchRecords`);
+  insertTexts(
+    db,
+    PAPER_TEXTS,
+    sql`select itemID, title, shortTitle, creators, venue, year from temp.searchRecords`,
+  );
   db.run(sql`insert into itemIndexItems (itemID, libraryID, key, citationKey, modified, activity)
     select r.itemID, r.libraryID, r.key, r.citationKey, r.modified, r.activity from temp.searchRecords as r
     where not exists (select 1 from itemIndexItems as d where d.itemID = r.itemID)`);

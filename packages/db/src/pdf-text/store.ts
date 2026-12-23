@@ -10,7 +10,6 @@ import {
   pageBody,
   pageLines,
 } from "./page-text.ts";
-import { clearPageIndex } from "./sql/clearPageIndex.sql";
 import { clearPages } from "./sql/clearPages.sql";
 import { clearParts } from "./sql/clearParts.sql";
 import { dateSources } from "./sql/dateSources.sql";
@@ -23,7 +22,6 @@ import { forgetOldFiles } from "./sql/forgetOldFiles.sql";
 import { forgetOldSources } from "./sql/forgetOldSources.sql";
 import { forgetText } from "./sql/forgetText.sql";
 import { hasAnyText } from "./sql/hasAnyText.sql";
-import { indexPage } from "./sql/indexPage.sql";
 import { keepRules } from "./sql/keepRules.sql";
 import { partsOf } from "./sql/partsOf.sql";
 import { pdfTextMeta } from "./sql/pdfTextMeta.sql";
@@ -42,6 +40,7 @@ import { writeText } from "./sql/writeText.sql";
 
 import { decodeRecord, RECORD_VERSION } from "#pdf-record/index.ts";
 import { hasShapeOf } from "#search/table-shape.ts";
+import { deleteTexts, insertTexts, PAGE_TEXTS } from "#search/text-index.ts";
 
 export interface PdfAttachment {
   readonly itemID: number;
@@ -93,7 +92,7 @@ export function openPdfTextStore(
     const held = tx.get(pdfTextMeta({ key: "tokenizer" }))?.value ?? 0;
     // Another window can have a newer tokenizer. Its index stays only with the tables of this build: one with other columns can refuse a page of this build.
     if (held >= tokenizer && hasShapeOf(tx, PAGE_INDEX_DDL)) return;
-    for (const table of ["pageIndex", "pageUnit"])
+    for (const table of [PAGE_TEXTS.words, PAGE_TEXTS.ends, "pageUnit"])
       tx.run(sql`drop table if exists ${sql.identifier(table)}`);
     for (const statement of PAGE_INDEX_DDL) tx.run(statement);
     tx.run(expireRules());
@@ -178,7 +177,10 @@ const TEXT_TABLES = [
  */
 export function deletePdfTexts(db: ZoteroWriteDatabase): void {
   inOneWrite(db, (tx) => {
-    tx.run(sql`insert into pageIndex (pageIndex) values ('delete-all')`);
+    for (const table of [PAGE_TEXTS.words, PAGE_TEXTS.ends]) {
+      const name = sql.identifier(table);
+      tx.run(sql`insert into ${name} (${name}) values ('delete-all')`);
+    }
     for (const table of TEXT_TABLES)
       tx.run(sql`delete from ${sql.identifier(table)}`);
   });
@@ -239,7 +241,7 @@ export function keepPdfText(
 }
 
 /** So that a search does not wait for a whole book. */
-const STEP_PAGES = 100;
+const STEP_PAGES = 50;
 
 const hasOldRules = (db: ZoteroDatabase, textID: number): boolean =>
   (db.get(rulesOf({ textID }))?.rules ?? PAGE_RULES_VERSION) <
@@ -253,11 +255,8 @@ function clearStep(
   below: number,
 ): StepOutcome {
   const pages = db.all(clearPages({ textID, below, limit: STEP_PAGES }));
-  db.run(
-    clearPageIndex({
-      pageIDs: JSON.stringify(pages.map(({ pageID }) => pageID)),
-    }),
-  );
+  const pageIDs = JSON.stringify(pages.map(({ pageID }) => pageID));
+  deleteTexts(db, PAGE_TEXTS, sql`(select value from json_each(${pageIDs}))`);
   return pages.length < STEP_PAGES ? "done" : "more";
 }
 
@@ -337,6 +336,7 @@ export function* settleTexts(
       yield;
       inOneWrite(db, (tx) => {
         if (!hasOldRules(tx, textID)) return;
+        const rows: [pageID: number, text: string, seam: string][] = [];
         for (const [at, body] of bodies
           .slice(from, from + STEP_PAGES)
           .entries()) {
@@ -350,14 +350,15 @@ export function* settleTexts(
               lines: JSON.stringify(lines[pageIndex]),
             }),
           );
-          if (unit !== undefined && body !== "")
-            tx.run(
-              indexPage({
-                pageID: unit.pageID,
-                ...indexedPage(body, bodies[pageIndex + 1] ?? ""),
-              }),
-            );
+          if (unit === undefined || body === "") continue;
+          const { text, seam } = indexedPage(body, bodies[pageIndex + 1] ?? "");
+          rows.push([unit.pageID, text, seam]);
         }
+        insertTexts(
+          tx,
+          PAGE_TEXTS,
+          sql`select value ->> 0, value ->> 1, value ->> 2 from json_each(${JSON.stringify(rows)})`,
+        );
       });
     }
     inOneWrite(db, (tx) =>

@@ -13,12 +13,15 @@ import { itemKeyIndexes } from "./sql/itemKeyIndexes.sql";
 import { replicaItemIndexState } from "./sql/replicaItemIndexState.sql";
 import { tablePresent } from "./sql/tablePresent.sql";
 import { writeItemIndexMeta } from "./sql/writeItemIndexMeta.sql";
+import { hasShapeOf } from "./table-shape.ts";
+import { PAPER_TEXTS } from "./text-index.ts";
 import { createUnitIndex } from "./units.ts";
 
 const SEARCH_INDEX_VERSION = 1;
 
 const SEARCH_INDEX_TABLES = [
-  "itemIndex",
+  PAPER_TEXTS.words,
+  PAPER_TEXTS.ends,
   "itemIndexTerms",
   "itemIndexItems",
   "itemIndexPending",
@@ -59,7 +62,8 @@ export function isSearchIndexCurrent(
   );
   return (
     stored.get("index") === SEARCH_INDEX_VERSION &&
-    stored.get("tokenizer") === tokenizerVersion
+    stored.get("tokenizer") === tokenizerVersion &&
+    hasShapeOf(db, TABLE_DDL)
   );
 }
 
@@ -89,7 +93,7 @@ export function storedReplicaItemIndex(
       tokenizer: tokenizerVersion,
     }),
   )!;
-  if (row.current !== 1) return "stale";
+  if (row.current !== 1 || !hasShapeOf(db, SEARCH_TABLE_DDL)) return "stale";
   return row.queued === 1 ? "queued" : "current";
 }
 
@@ -119,6 +123,13 @@ export function dropReplicaItemKeyIndex(db: ZoteroDatabase): boolean {
   const present = presentKeyIndexes(db).find((name) => name in KEY_INDEXES);
   if (present === undefined) return false;
   db.run(sql`drop index ${sql.identifier(present)}`);
+  return true;
+}
+
+/** The sign of an index that waits for its build: without this table, the replica writes the word index only. */
+export function dropReplicaItemEnds(db: ZoteroDatabase): boolean {
+  if (!hasTable(db, PAPER_TEXTS.ends)) return false;
+  db.run(sql`drop table ${sql.identifier(PAPER_TEXTS.ends)}`);
   return true;
 }
 
