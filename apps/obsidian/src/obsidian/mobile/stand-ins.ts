@@ -251,7 +251,7 @@ export const mobileStandIns = [
       AnnotationViewReveal,
       AnnotationViewReveal.of({
         cardShown: () => false,
-        revealAnnotation: () => {},
+        revealAnnotation: null,
       }),
     ),
   ),

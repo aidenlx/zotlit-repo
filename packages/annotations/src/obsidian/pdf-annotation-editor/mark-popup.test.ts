@@ -3,8 +3,12 @@ import type { AnnotationRecord } from "#obsidian/annotation-repository/service.t
 import type { MutationState } from "#obsidian/annotation-repository/write.ts";
 import { describe, expect, it } from "vitest";
 
-import type { MarkPopupRow } from "./mark-popup.tsx";
-import { markPopupRow } from "./mark-popup.tsx";
+import type {
+  MarkPopupOffers,
+  MarkPopupRow,
+  MarkPopupRowInput,
+} from "./mark-popup.tsx";
+import { markPopupRow, popupHolds } from "./mark-popup.tsx";
 
 import { annotation } from "#__fixtures__/pdf-annotation-editor.ts";
 import { capabilityBlocks } from "#obsidian/annot-view/card-controls.ts";
@@ -20,23 +24,29 @@ const HIGHLIGHT: AnnotationRecord = {
   text: "a quoted sentence",
 };
 
-function row(
-  overrides: {
-    annotation?: AnnotationRecord;
-    capability?: EditingCapability;
-    mutation?: MutationState;
-    stack?: { index: number; total: number };
-    tagging?: boolean;
-  } = {},
-): MarkPopupRow {
-  return markPopupRow({
+interface RowOverrides {
+  annotation?: AnnotationRecord;
+  capability?: EditingCapability;
+  mutation?: MutationState;
+  stack?: { index: number; total: number };
+  tagging?: boolean;
+  offers?: MarkPopupOffers;
+}
+
+function row(overrides: RowOverrides = {}): MarkPopupRow {
+  return markPopupRow(rowInput(overrides));
+}
+
+function rowInput(overrides: RowOverrides): MarkPopupRowInput {
+  return {
     annotation: overrides.annotation ?? HIGHLIGHT,
     blocks: capabilityBlocks(overrides.capability ?? { kind: "writable" }, NOW),
     mutation: overrides.mutation ?? IDLE,
     stack: overrides.stack ?? { index: 0, total: 1 },
     tagging: overrides.tagging ?? false,
+    offers: overrides.offers ?? { edits: true, reveal: true },
     now: NOW,
-  });
+  };
 }
 
 function verbs(
@@ -64,5 +74,35 @@ describe("markPopupRow", () => {
       disabled: false,
       blocked: { reason },
     });
+  });
+
+  it("shows no edit where the library source takes none", () => {
+    const built = row({
+      capability: { kind: "no-write-backend" },
+      offers: { edits: false, reveal: false },
+    });
+
+    expect(verbs(built)).toEqual({ copy: [false, "Copy annotation text"] });
+    expect(built.comment).toBeNull();
+  });
+});
+
+describe("popupHolds", () => {
+  const phone = { edits: false, reveal: false };
+  const bare = { ...HIGHLIGHT, text: null };
+
+  it("opens no popup for a mark of the online library that has nothing to show", () => {
+    expect(popupHolds(rowInput({ annotation: bare, offers: phone }))).toBe(
+      false,
+    );
+  });
+
+  it.each([
+    ["text", { annotation: HIGHLIGHT }],
+    ["a comment", { annotation: { ...bare, comment: "Check this" } }],
+    ["a tag", { annotation: { ...bare, tags: ["method"] } }],
+    ["a mark under it", { annotation: bare, stack: { index: 0, total: 2 } }],
+  ])("opens the popup for a mark with %s", (_what, overrides) => {
+    expect(popupHolds(rowInput({ ...overrides, offers: phone }))).toBe(true);
   });
 });

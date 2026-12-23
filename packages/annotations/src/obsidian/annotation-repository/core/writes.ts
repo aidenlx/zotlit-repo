@@ -868,6 +868,8 @@ const writeBlocked = Effect.fnUntraced(function* (
           issue: "Zotero response unavailable",
         };
       return { kind: capability.reason };
+    case "no-write-backend":
+      return { kind: "db-source" };
   }
 });
 

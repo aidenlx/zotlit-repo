@@ -79,6 +79,7 @@ import {
   DatabaseChangeRounds,
   layerAnnotationRepository,
 } from "#obsidian/annotation-repository/service.ts";
+import type { WriteBackend } from "#obsidian/annotation-repository/capability.ts";
 import type { TextFieldDraft } from "#obsidian/annotation-repository/core/model.ts";
 import type { GeometryEdit, TextField } from "#obsidian/annotation-repository/write.ts";
 
@@ -185,6 +186,7 @@ export async function setup(
   stack: AsyncDisposableStack,
   answers: ZoteroAnswers = { root: unreachable },
   options: ClientOptions & {
+    writeBackend?: WriteBackend;
     writeToken?: () => string;
     persistedExcerpt?: (
       annotation: AnnotationRecord,
@@ -195,6 +197,7 @@ export async function setup(
   } = {},
 ) {
   const {
+    writeBackend = "zotero-local-api",
     writeToken,
     persistedExcerpt,
     external = [],
@@ -307,7 +310,7 @@ export async function setup(
   const handledWaiters = new Set<() => void>();
   const repositoryContext = await runtime.runPromise(
     Layer.buildWithScope(
-      layerAnnotationRepository({ writeToken }).pipe(
+      layerAnnotationRepository({ writeBackend, writeToken }).pipe(
         Layer.provide(
           Layer.succeedContext(
             Context.add(dependencies, DatabaseChangeRounds, {

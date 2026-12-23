@@ -373,7 +373,7 @@ The origin of one complete set of an Attachment's Annotation data: the Zotero da
 _Avoid_: fallback (that is the switch, not the source), primary/secondary source, merged source
 
 **Editing Capability**:
-Whether edits to an Attachment's Annotations can be committed to Zotero at present, including any authorization required. It is separate from whether the Annotations can be read.
+Whether edits to an Attachment's Annotations can be committed to Zotero at present, including any authorization required. It is separate from whether the Annotations can be read. A library source with no store that takes edits, such as the online library, offers no edit at all.
 _Avoid_: degraded state (names the feeling, not the reason), fallback state, write mode, read-only mode (one of its values, not the whole)
 
 **Locked Annotation**:

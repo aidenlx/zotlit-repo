@@ -7,6 +7,7 @@ import * as m from "@zotlit/plugin-messages/messages.ts";
 import { QueryClients } from "@zotlit/plugin-services/core/query-client/service.ts";
 import { ZoteroPref } from "@zotlit/plugin-services/core/zotero-pref/service.ts";
 import { AttachmentResolver } from "@zotlit/plugin-services/obsidian/attachment-resolver/service.ts";
+import { LibrarySource } from "@zotlit/plugin-services/obsidian/library-source/tag.ts";
 import { NoteIndex } from "@zotlit/plugin-services/obsidian/note-index/service.ts";
 import type { SettingTabContext } from "@zotlit/plugin-services/obsidian/setting-tab/context.ts";
 import { UseLedger } from "@zotlit/plugin-services/obsidian/use-ledger/service.ts";
@@ -98,13 +99,20 @@ export const annotations = defineFeature({
         provides: [AnnotationRepository],
         requires: [
           ExcerptImageService,
+          LibrarySource,
           ZoteroReads,
           QueryClients,
           ZoteroLocalApi,
           ZoteroPref,
         ],
       },
-      layerAnnotationRepository({}),
+      Layer.unwrap(
+        Effect.map(LibrarySource, ({ active }) =>
+          layerAnnotationRepository({
+            writeBackend: active === "file" ? "zotero-local-api" : null,
+          }),
+        ),
+      ),
     ),
     serviceGroup(
       "CapabilityNotices",

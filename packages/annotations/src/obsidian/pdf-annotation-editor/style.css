@@ -188,8 +188,8 @@
 }
 
 .zt-pdf-comment-slot {
-  inline-size: 0;
-  min-inline-size: max(100%, 14em);
+  inline-size: 14em;
+  min-inline-size: 100%;
 }
 
 .zt-pdf-comment-slot :is(.zt-pdf-comment-sheet, .zt-annot-draft) {

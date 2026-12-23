@@ -49,6 +49,7 @@ import {
 import { editingCapabilityAffordance } from "#obsidian/annotation-repository/capability-copy.ts";
 import {
   capabilityReason,
+  editingOffered,
   sameDeadline,
 } from "#obsidian/annotation-repository/capability.ts";
 import {
@@ -136,6 +137,7 @@ export interface ReaderSurfaceState {
   recentColors: readonly string[];
   capability: EditingCapability;
   capabilityAt: Temporal.Instant;
+  revealsInView: boolean;
   now: Temporal.Instant;
   floating: Floating;
   liveStroke: LiveStroke | null;
@@ -154,9 +156,12 @@ export function initialReaderSurfaceState({
   colors,
   recentColors = [],
   capability,
+  revealsInView = true,
   now,
 }: Pick<ReaderSurfaceState, "colors" | "capability" | "now"> &
-  Partial<Pick<ReaderSurfaceState, "recentColors">>): ReaderSurfaceState {
+  Partial<
+    Pick<ReaderSurfaceState, "recentColors" | "revealsInView">
+  >): ReaderSurfaceState {
   return {
     armed: null,
     marksVisible: true,
@@ -164,6 +169,7 @@ export function initialReaderSurfaceState({
     recentColors,
     capability,
     capabilityAt: now,
+    revealsInView,
     now,
     floating: NONE,
     liveStroke: null,
@@ -850,6 +856,7 @@ export function selectSelectedRowInput({
   mutations,
   capability,
   capabilityAt,
+  revealsInView,
 }: ReaderSurfaceState): SelectedRowInput | null {
   if (floating.kind !== "selected") return null;
   const annotation = records.find(({ key }) => key === floating.key);
@@ -861,6 +868,7 @@ export function selectSelectedRowInput({
     stack: { index: floating.index, total: floating.stack.length },
     commenting: floating.commenting,
     tagging: floating.tagging,
+    offers: { edits: editingOffered(capability), reveal: revealsInView },
     now: capabilityAt,
   };
 }

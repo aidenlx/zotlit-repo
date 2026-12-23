@@ -63,6 +63,14 @@ export function editingCapabilityCopy(
       };
     case "read-only":
       return readOnlyCopy(capability.reason);
+    case "no-write-backend":
+      return {
+        icon: "book-open",
+        tone: "ready",
+        label: m.capability_no_write_backend(),
+        detail: m.capability_no_write_backend_detail(),
+        spinning: false,
+      };
   }
 }
 
@@ -80,7 +88,11 @@ export function editingCapabilityAffordance(
   capability: EditingCapability,
   now: CopyInstant,
 ): CapabilityAffordance | null {
-  if (capability.kind === "writable" || capability.kind === "read-only")
+  if (
+    capability.kind === "writable" ||
+    capability.kind === "read-only" ||
+    capability.kind === "no-write-backend"
+  )
     return null;
   const { icon, tone, label, detail, spinning } = editingCapabilityCopy(
     capability,

@@ -175,6 +175,25 @@ export function attachReader(
   });
 }
 
+export function attachSourceReader(
+  editor: PdfAnnotationEditor["Service"],
+  view: OpenReaderView,
+  source: { key: string; owner: string | null },
+): Disposable | void {
+  const members: Partial<View> = view;
+  return editor.extension.attachSource?.({
+    reader: view.fake.reader as PdfReader,
+    host: {
+      kind: "view",
+      source: { name: "Rougier 2014.pdf", ...source },
+      view: members as View,
+      restored: false,
+      unloading: () => false,
+    },
+    subpath: null,
+  });
+}
+
 export async function openPdfEditor(
   options: EditorFixtureOptions & { open?: readonly OpenReaderView[] },
 ) {

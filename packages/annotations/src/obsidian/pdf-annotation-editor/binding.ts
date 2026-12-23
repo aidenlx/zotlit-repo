@@ -47,7 +47,7 @@ import {
   removeCapabilityAffordance,
   renderCapabilityAffordance,
 } from "./capability-affordance.ts";
-import type { ReaderPage } from "./creation.ts";
+import type { MarkCreationDeps, ReaderPage } from "./creation.ts";
 import { MarkCreation } from "./creation.ts";
 import type { TextRotation } from "./geometry-edit.ts";
 import { isRangeGrip, rangeHandles } from "./geometry-edit.ts";
@@ -111,6 +111,7 @@ import { ReaderSessionHost } from "#core/reader-session/session.ts";
 import { editingLive } from "#obsidian/annot-view/card-controls.ts";
 import { createCommentRenderer } from "#obsidian/annot-view/comment-render.ts";
 import { createDragInsertHandler } from "#obsidian/annot-view/drag-insert.ts";
+import { editingOffered } from "#obsidian/annotation-repository/capability.ts";
 
 const KEPT_ATTACHMENT = "zotlit-attachment";
 
@@ -166,9 +167,13 @@ export interface CapabilityGestures {
 
 type CommentNotes = Pick<NoteIndex["Service"], "getNotesByItemKey">;
 
+export type BindingTarget =
+  | { kind: "file"; file: TFile; kept: KeptValues }
+  | { kind: "source"; attachmentKey: string };
+
 export interface PdfViewBindingDeps {
   view: View;
-  file: TFile;
+  target: BindingTarget;
   reader: HostedReader;
   fullPath: (path: string) => string | null;
   attachments: AttachmentReads;
@@ -186,7 +191,6 @@ export interface PdfViewBindingDeps {
   libraryTagNames: (annotationKey: string) => Promise<readonly string[]>;
   reads?: PdfReads;
   anchor?: ParsedAnnotationSubpath | null;
-  kept?: KeptValues | null;
   openedAt?: Temporal.Instant | null;
   now?: () => Temporal.Instant;
   registry: ReaderSurfaceRegistry;
@@ -197,7 +201,7 @@ export interface PdfViewBindingDeps {
 export class PdfViewBinding implements Disposable, HistorySurface, HoverParent {
   hoverPopover: HoverPopover | null = null;
   readonly #view;
-  readonly #file;
+  readonly #target;
   readonly #reader;
   readonly #fullPath;
   readonly #attachments;
@@ -213,7 +217,6 @@ export class PdfViewBinding implements Disposable, HistorySurface, HoverParent {
   readonly #now;
   readonly #reads;
   readonly #openedAt;
-  readonly #kept;
   readonly #registry;
   readonly #dragOut: ReturnType<typeof createDragInsertHandler<never>>;
   readonly #session = new ReaderSessionHost({
@@ -265,7 +268,7 @@ export class PdfViewBinding implements Disposable, HistorySurface, HoverParent {
 
   constructor({
     view,
-    file,
+    target,
     reader,
     fullPath,
     attachments,
@@ -282,13 +285,12 @@ export class PdfViewBinding implements Disposable, HistorySurface, HoverParent {
     reads,
     openedAt = null,
     anchor = null,
-    kept = null,
     registry,
     inserts,
     sourceScope,
   }: PdfViewBindingDeps) {
     this.#view = view;
-    this.#file = file;
+    this.#target = target;
     this.#anchor = anchor;
     this.#reader = reader;
     this.#fullPath = fullPath;
@@ -306,7 +308,6 @@ export class PdfViewBinding implements Disposable, HistorySurface, HoverParent {
     this.#reads = reads;
     this.#registry = registry;
     this.#openedAt = openedAt;
-    this.#kept = kept;
     this.#dragOut = createDragInsertHandler({
       ...inserts,
       app: view.app,
@@ -343,7 +344,7 @@ export class PdfViewBinding implements Disposable, HistorySurface, HoverParent {
   }
 
   get historyAttachment(): string | null {
-    return this.#attachment.kind === "resolved"
+    return this.#attachment.kind === "resolved" && this.#editable()
       ? this.#attachment.attachmentKey
       : null;
   }
@@ -390,11 +391,17 @@ export class PdfViewBinding implements Disposable, HistorySurface, HoverParent {
   }
 
   activate(): void {
-    if (this.#attachment.kind === "resolved") {
-      this.#bridge.runAndForget(
-        this.#annotations.refresh(this.#attachment.attachmentKey),
-      );
-    }
+    if (this.#attachment.kind === "resolved")
+      this.#refreshForEdits(this.#attachment.attachmentKey);
+  }
+
+  #refreshForEdits(attachmentKey: string): void {
+    if (this.#editable())
+      this.#bridge.runAndForget(this.#annotations.refresh(attachmentKey));
+  }
+
+  #editable(): boolean {
+    return editingOffered(this.#capability());
   }
 
   aim(anchor: ParsedAnnotationSubpath | null): void {
@@ -407,15 +414,17 @@ export class PdfViewBinding implements Disposable, HistorySurface, HoverParent {
   }
 
   load(): void {
-    const file = this.#file;
-    this.#filePath = file.path;
-    this.#absolutePath = filePathOf(file, this.#fullPath);
     this.#surfaces.defer(() => this.#cancelScroll());
-    this.#surfaces.defer(
-      this.#bridge.subscribe(this.#attachments.resolutionsChanged, () =>
-        this.#resolve(),
-      ),
-    );
+    if (this.#target.kind === "file") {
+      const { file } = this.#target;
+      this.#filePath = file.path;
+      this.#absolutePath = filePathOf(file, this.#fullPath);
+      this.#surfaces.defer(
+        this.#bridge.subscribe(this.#attachments.resolutionsChanged, () =>
+          this.#resolve(),
+        ),
+      );
+    }
     this.#resolve();
   }
 
@@ -431,13 +440,19 @@ export class PdfViewBinding implements Disposable, HistorySurface, HoverParent {
   }
 
   get renamed(): boolean {
-    if (this.#attachment.kind !== "resolved" || this.#absolutePath === null)
+    if (
+      this.#target.kind !== "file" ||
+      this.#attachment.kind !== "resolved" ||
+      this.#absolutePath === null
+    )
       return false;
     const named = this.#anchor?.attachment ?? null;
     if (named === null || named === this.#attachment.attachmentKey)
       return false;
     const resolution = this.#bridge.runSync(
-      this.#attachments.resolveFile(this.#file, { attachmentKey: named }),
+      this.#attachments.resolveFile(this.#target.file, {
+        attachmentKey: named,
+      }),
     );
     return (
       resolution.kind === "resolved" &&
@@ -445,16 +460,30 @@ export class PdfViewBinding implements Disposable, HistorySurface, HoverParent {
     );
   }
 
-  #resolve(): void {
-    if (this.#surfaces.disposed || this.#attachment.kind !== "pending") return;
-    this.#attachment = this.#bridge.runSync(
-      this.#attachments.resolveFile(this.#file, {
+  #resolution(): AttachmentResolution {
+    const target = this.#target;
+    if (target.kind === "source")
+      return {
+        kind: "resolved",
+        attachmentKey: target.attachmentKey,
+        serverID: null,
+        itemKey: null,
+        openable: true,
+      };
+    const resolution = this.#bridge.runSync(
+      this.#attachments.resolveFile(target.file, {
         attachmentKey:
-          this.#anchor?.attachment ?? this.#kept?.get(KEPT_ATTACHMENT) ?? null,
+          this.#anchor?.attachment ?? target.kept.get(KEPT_ATTACHMENT),
       }),
     );
-    if (this.#attachment.kind === "resolved")
-      this.#kept?.set(KEPT_ATTACHMENT, this.#attachment.attachmentKey);
+    if (resolution.kind === "resolved")
+      target.kept.set(KEPT_ATTACHMENT, resolution.attachmentKey);
+    return resolution;
+  }
+
+  #resolve(): void {
+    if (this.#surfaces.disposed || this.#attachment.kind !== "pending") return;
+    this.#attachment = this.#resolution();
     this.#bridge.runSync(
       Effect.logDebug("PDF view resolved").pipe(
         Effect.annotateLogs({
@@ -482,10 +511,12 @@ export class PdfViewBinding implements Disposable, HistorySurface, HoverParent {
     this.#surfaces.use(
       this.#bridge.runSync(this.#annotations.hold([attachmentKey])),
     );
-    this.#bridge.runSync(this.#annotations.openHistory(attachmentKey));
-    this.#surfaces.defer(() =>
-      this.#bridge.runSync(this.#annotations.closeHistory(attachmentKey)),
-    );
+    if (this.#editable()) {
+      this.#bridge.runSync(this.#annotations.openHistory(attachmentKey));
+      this.#surfaces.defer(() =>
+        this.#bridge.runSync(this.#annotations.closeHistory(attachmentKey)),
+      );
+    }
     this.#mountSelection(attachmentKey);
     this.#mountToolbar();
     this.#surfaces.defer(
@@ -504,13 +535,13 @@ export class PdfViewBinding implements Disposable, HistorySurface, HoverParent {
     this.#surfaces.use(
       registerDomEvent(this.#view.containerEl, "focusin", (event) => {
         if (event.target === this.#draftArea) return;
-        this.#bridge.runAndForget(this.#annotations.refresh(attachmentKey));
+        this.#refreshForEdits(attachmentKey);
       }),
     );
     this.#surfaces.use(
-      registerMigratingWindowEvent(this.#view.containerEl, "focus", () => {
-        this.#bridge.runAndForget(this.#annotations.refresh(attachmentKey));
-      }),
+      registerMigratingWindowEvent(this.#view.containerEl, "focus", () =>
+        this.#refreshForEdits(attachmentKey),
+      ),
     );
     this.#surfaces.defer(() => this.#unpaint());
     this.#refresh();
@@ -617,6 +648,7 @@ export class PdfViewBinding implements Disposable, HistorySurface, HoverParent {
         colors: this.#toolColors.current(),
         recentColors: this.#toolColors.recent(),
         capability: this.#capability(),
+        revealsInView: this.#markGestures.revealAnnotation !== null,
         now: this.#now(),
       }),
     );
@@ -634,49 +666,9 @@ export class PdfViewBinding implements Disposable, HistorySurface, HoverParent {
       contains: (node: Node | null) => host.contains(node),
       sync: () => host.sync(),
     };
-    const creation = new MarkCreation({
-      app: this.#view.app,
-      containerEl: this.#view.containerEl,
-      popup,
-      attachmentKey,
-      pages: () => this.#pages(),
-      records: () => this.#records,
-      structure: () => this.#structure(),
-      repaint: () => this.#repaint(),
-      reveal: (
-        annotationKey,
-        { commenting }: Pick<SelectOptions, "commenting"> = {},
-      ) => {
-        void this.refreshed.then(() =>
-          this.#selection?.select(annotationKey, { commenting }),
-        );
-      },
-      reportBlockedGesture: () => this.#editGesture(),
-      reportCreateFailure: (reason) =>
-        this.#bridge.runAndForget(
-          this.#notifier.show(m.pdf_create_failed({ reason })),
-        ),
-      notifier: this.#notifier,
-      pagesEl: () => (this.#attached ? this.#reader.container : null),
-      currentPage: () =>
-        this.#attached ? this.#reader.state.get().pageIndex : null,
-      renderCapability: (slot) => {
-        this.#capabilitySlot = slot;
-        this.#drawCapability(registry.get(model.capabilityAffordance));
-      },
-      focusReader: () => {
-        this.#view.app.workspace.setActiveLeaf(this.#view.leaf, {
-          focus: true,
-        });
-        this.#reader.focus();
-      },
-      colors: this.#toolColors,
-      surface,
-      annotations: this.#annotations,
-      bridge: this.#bridge,
-      writes: this.#writes,
-      now: this.#now,
-    });
+    const creation = this.#editable()
+      ? this.#newCreation(attachmentKey, { surface, popup })
+      : null;
     this.#creation = creation;
     const selection = new MarkSelection({
       app: this.#view.app,
@@ -703,8 +695,7 @@ export class PdfViewBinding implements Disposable, HistorySurface, HoverParent {
       colors: this.#toolColors,
       surface,
       gestures: {
-        revealAnnotation: (annotationKey) =>
-          this.#markGestures.revealAnnotation(annotationKey),
+        revealAnnotation: this.#markGestures.revealAnnotation,
         blockedPress: (block) => this.#markGestures.blockedPress(block),
         reportBlockedGesture: () => this.#editGesture(),
         allowEditing: () => this.#gestures.allowEditing(),
@@ -721,11 +712,11 @@ export class PdfViewBinding implements Disposable, HistorySurface, HoverParent {
       mountReaderKeymap(
         this.#view,
         {
-          escape: () => selection.escape() || creation.escape(),
+          escape: () => selection.escape() || (creation?.escape() ?? false),
           undo: () => this.stepHistory("undo"),
           redo: () => this.stepHistory("redo"),
           copy: () => selection.copy(),
-          selectAll: () => creation.selectPage(),
+          selectAll: () => creation?.selectPage() ?? false,
         },
         { isMacOS: Platform.isMacOS },
       ),
@@ -782,9 +773,9 @@ export class PdfViewBinding implements Disposable, HistorySurface, HoverParent {
           render: (content) => selection.popupView(content),
         },
         create: {
-          anchor: () => creation.anchor(),
-          render: () => creation.popupView(),
-          unanchored: () => creation.unanchored(),
+          anchor: () => creation?.anchor() ?? null,
+          render: () => creation?.popupView(),
+          unanchored: () => creation?.unanchored(),
         },
       },
     });
@@ -795,8 +786,62 @@ export class PdfViewBinding implements Disposable, HistorySurface, HoverParent {
       this.#popupHost = null;
       this.#surface = null;
       selection[Symbol.dispose]();
-      creation[Symbol.dispose]();
+      creation?.[Symbol.dispose]();
       host[Symbol.dispose]();
+    });
+  }
+
+  #newCreation(
+    attachmentKey: string,
+    {
+      surface,
+      popup,
+    }: { surface: ReaderSurface; popup: MarkCreationDeps["popup"] },
+  ): MarkCreation {
+    return new MarkCreation({
+      app: this.#view.app,
+      containerEl: this.#view.containerEl,
+      popup,
+      attachmentKey,
+      pages: () => this.#pages(),
+      records: () => this.#records,
+      structure: () => this.#structure(),
+      repaint: () => this.#repaint(),
+      reveal: (
+        annotationKey,
+        { commenting }: Pick<SelectOptions, "commenting"> = {},
+      ) => {
+        void this.refreshed.then(() =>
+          this.#selection?.select(annotationKey, { commenting }),
+        );
+      },
+      reportBlockedGesture: () => this.#editGesture(),
+      reportCreateFailure: (reason) =>
+        this.#bridge.runAndForget(
+          this.#notifier.show(m.pdf_create_failed({ reason })),
+        ),
+      notifier: this.#notifier,
+      pagesEl: () => (this.#attached ? this.#reader.container : null),
+      currentPage: () =>
+        this.#attached ? this.#reader.state.get().pageIndex : null,
+      renderCapability: (slot) => {
+        this.#capabilitySlot = slot;
+        this.#drawCapability(
+          surface.registry.get(surface.model.capabilityAffordance),
+        );
+      },
+      focusReader: () => {
+        this.#view.app.workspace.setActiveLeaf(this.#view.leaf, {
+          focus: true,
+        });
+        this.#reader.focus();
+      },
+      colors: this.#toolColors,
+      surface,
+      annotations: this.#annotations,
+      bridge: this.#bridge,
+      writes: this.#writes,
+      now: this.#now,
     });
   }
 
@@ -994,7 +1039,8 @@ export class PdfViewBinding implements Disposable, HistorySurface, HoverParent {
   }
 
   #editGesture(): void {
-    if (editingLive(this.#capability())) return;
+    const capability = this.#capability();
+    if (editingLive(capability) || !editingOffered(capability)) return;
     this.#gesturing = this.#writes(
       reportBlockedEdit(this.#annotations, () => {
         if (this.#attachment.kind !== "resolved") return;
@@ -1004,8 +1050,8 @@ export class PdfViewBinding implements Disposable, HistorySurface, HoverParent {
   }
 
   stepHistory(direction: HistoryDirection): void {
-    if (this.#attachment.kind !== "resolved") return;
-    const { attachmentKey } = this.#attachment;
+    const attachmentKey = this.historyAttachment;
+    if (attachmentKey === null) return;
     this.#stepping = this.#writes(
       pressHistory(
         this.#presses,

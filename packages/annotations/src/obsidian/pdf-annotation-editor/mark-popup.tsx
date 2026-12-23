@@ -80,7 +80,7 @@ export interface MarkPopupRow {
   verbs: readonly MarkPopupVerb[];
   color: string | null;
   stepper: MarkPopupStepper | null;
-  comment: CardControl;
+  comment: CardControl | null;
 }
 
 export interface MarkPopupRowInput {
@@ -89,7 +89,13 @@ export interface MarkPopupRowInput {
   mutation: MutationState;
   stack: MarkStack;
   tagging: boolean;
+  offers: MarkPopupOffers;
   now: Temporal.Instant;
+}
+
+export interface MarkPopupOffers {
+  edits: boolean;
+  reveal: boolean;
 }
 
 export function markPopupRow({
@@ -98,6 +104,7 @@ export function markPopupRow({
   mutation,
   stack,
   tagging,
+  offers,
 }: MarkPopupRowInput): MarkPopupRow {
   const { comment, ...controls } = cardControls({
     blocks,
@@ -116,27 +123,35 @@ export function markPopupRow({
     disabled: disabled || blocked !== null,
     pressed: null,
   });
+  const copy: MarkPopupVerb = {
+    id: "copy",
+    icon: "copy",
+    tooltip: m.annot_view_menu_copy_text(),
+    disabled: copiedText([annotation]) === "",
+    pressed: null,
+  };
+  const reveal: MarkPopupVerb = {
+    id: "reveal",
+    icon: "panel-right-open",
+    tooltip: m.pdf_mark_popup_reveal(),
+    disabled: false,
+    pressed: null,
+  };
   return {
     color: annotation.color,
-    comment,
+    comment: offers.edits ? comment : null,
     verbs: [
-      editing("color", "palette", controls.color),
-      { ...editing("tags", "tag", controls.tags), pressed: tagging },
-      {
-        id: "copy",
-        icon: "copy",
-        tooltip: m.annot_view_menu_copy_text(),
-        disabled: copiedText([annotation]) === "",
-        pressed: null,
-      },
-      editing("delete", "trash-2", controls.delete),
-      {
-        id: "reveal",
-        icon: "panel-right-open",
-        tooltip: m.pdf_mark_popup_reveal(),
-        disabled: false,
-        pressed: null,
-      },
+      ...(offers.edits
+        ? [
+            editing("color", "palette", controls.color),
+            { ...editing("tags", "tag", controls.tags), pressed: tagging },
+            copy,
+            editing("delete", "trash-2", controls.delete),
+          ]
+        : copy.disabled
+          ? []
+          : [copy]),
+      ...(offers.reveal ? [reveal] : []),
     ],
     stepper:
       stack.total > 1
@@ -149,6 +164,13 @@ export function markPopupRow({
           }
         : null,
   };
+}
+
+export function popupHolds(input: MarkPopupRowInput): boolean {
+  const { verbs, stepper } = markPopupRow(input);
+  return (
+    verbs.length > 0 || stepper !== null || input.annotation.tags.length > 0
+  );
 }
 
 export function MarkPopupVerbs({
@@ -257,14 +279,14 @@ export type SelectedPopupComment =
       kind: "view";
       html: string | null;
       render: CommentRenderer;
-      entry: CommentEntry;
+      entry?: CommentEntry;
     };
 
 export interface SelectedMarkPopupProps {
   app: App;
   row: MarkPopupRow;
   activate: MarkPopupActivate;
-  comment: SelectedPopupComment;
+  comment: SelectedPopupComment | null;
   conflict: {
     conflict: WriteConflict;
     block: CardBlock | null;
@@ -284,9 +306,11 @@ export function SelectedMarkPopup({
   return (
     <AppContext value={app}>
       <PopupColumn row={<MarkPopupVerbs row={row} activate={activate} />}>
-        <div className="zt-pdf-comment-slot">
-          <PopupCommentBody app={app} comment={comment} />
-        </div>
+        {comment && (
+          <div className="zt-pdf-comment-slot">
+            <PopupCommentBody app={app} comment={comment} />
+          </div>
+        )}
         {conflict && <ConflictPanelSlot surface="popup" {...conflict} />}
         {tags && <MarkPopupTagSection {...tags} />}
       </PopupColumn>

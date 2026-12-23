@@ -8,7 +8,7 @@ import type {
 
 import { editingCapabilityCopy } from "./capability-copy.ts";
 import type { EditingCapability } from "./capability.ts";
-import { capabilityReason } from "./capability.ts";
+import { capabilityReason, editingOffered } from "./capability.ts";
 
 export interface CapabilityNotice {
   title: string;
@@ -114,7 +114,9 @@ export class CapabilityNoticeLedger {
       title: label,
       lines: detail === null ? [] : [detail],
       sticky: false,
-      action: m.notice_capability_open_settings(),
+      action: editingOffered(capability)
+        ? m.notice_capability_open_settings()
+        : null,
     };
   }
 

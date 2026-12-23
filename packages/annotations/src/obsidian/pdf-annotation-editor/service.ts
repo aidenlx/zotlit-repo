@@ -16,7 +16,7 @@ import {
   Stream,
   SubscriptionRef,
 } from "effect";
-import type { TFile, View } from "obsidian";
+import type { View } from "obsidian";
 
 import type { ParsedAnnotationSubpath } from "@zotlit/db";
 import { attachmentPathKey } from "@zotlit/db/path";
@@ -40,12 +40,13 @@ import { UseLedger } from "@zotlit/plugin-services/obsidian/use-ledger/service.t
 import { writeReadUse } from "@zotlit/plugin-services/obsidian/zotero-local-api/last-read.ts";
 import { ZoteroLocalApi } from "@zotlit/plugin-services/obsidian/zotero-local-api/service.ts";
 import type {
-  KeptValues,
   ReaderExtension,
   ReaderHostContext,
+  ReaderSubpath,
 } from "@zotlit/reader-api";
 import { ZoteroReads } from "@zotlit/zotero-reads/client/service.ts";
 
+import type { BindingTarget } from "./binding.ts";
 import { PdfViewBinding } from "./binding.ts";
 import type { HostedReader } from "./hosted-reader.ts";
 import { bindingResources } from "./operations.ts";
@@ -57,6 +58,7 @@ import { PdfReads } from "#core/pdf-annotation-editor/reads.ts";
 import { AnnotationNoteActions } from "#obsidian/annot-view/note-actions.ts";
 import { CapabilityNotices } from "#obsidian/annotation-repository/notices.ts";
 import { AnnotationRepository } from "#obsidian/annotation-repository/service.ts";
+import { ATTACHMENT_SOURCE_OWNER } from "#obsidian/pdf-reader/attachment-source.ts";
 import { anchorIn } from "#obsidian/pdf-reader/viewer.ts";
 import {
   ReaderConnection,
@@ -188,15 +190,13 @@ export const layerPdfAnnotationEditor = (ports: PdfAnnotationEditorPorts) =>
         view: View,
         reader: HostedReader,
         {
-          file,
+          target,
           restored,
           anchor,
-          kept,
         }: {
-          file: TFile;
+          target: BindingTarget;
           restored: boolean;
           anchor: ParsedAnnotationSubpath | null;
-          kept: KeptValues;
         },
       ) {
         const scope = yield* Scope.fork(bindingScopes);
@@ -209,7 +209,7 @@ export const layerPdfAnnotationEditor = (ports: PdfAnnotationEditorPorts) =>
         );
         const binding = new PdfViewBinding({
           view,
-          file,
+          target,
           reader,
           fullPath: (path) =>
             Option.isSome(disk)
@@ -240,7 +240,6 @@ export const layerPdfAnnotationEditor = (ports: PdfAnnotationEditorPorts) =>
           reads,
           openedAt: restored ? null : now(),
           anchor,
-          kept,
           registry,
           inserts: {
             execute: (request) => annotationNotes.insert(request),
@@ -261,73 +260,99 @@ export const layerPdfAnnotationEditor = (ports: PdfAnnotationEditorPorts) =>
       });
       const context = yield* Effect.context<never>();
       const run = Effect.runSyncWith(context);
+      const mount = (
+        view: View,
+        reader: HostedReader,
+        {
+          target,
+          restored,
+          unloading,
+          subpath,
+        }: {
+          target: BindingTarget;
+          restored: boolean;
+          unloading: () => boolean;
+          subpath: ReaderSubpath | null;
+        },
+      ): Disposable => {
+        let binding = run(
+          bind(view, reader, {
+            target,
+            restored,
+            anchor: subpath ? anchorIn(subpath.raw) : null,
+          }),
+        );
+        let attached = false;
+        const offReady = reader.on("ready", () => {
+          if (attached || retired) return;
+          attached = true;
+          binding.attachDocument();
+        });
+        if (reader.document.get() !== null) {
+          attached = true;
+          binding.attachDocument();
+        }
+        const offSubpath = reader.on("subpath", ({ subpath }) => {
+          if (retired) return;
+          const anchor = anchorIn(subpath.raw);
+          binding.aim(anchor);
+          if (anchor === null) return;
+          if (!binding.renamed) {
+            binding.land();
+            return;
+          }
+          run(
+            Effect.logDebug(
+              "An open named another Attachment of the bound file",
+            ).pipe(
+              withLogCategory("pdf-annotation-editor"),
+              Effect.annotateLogs({
+                path: binding.filePath,
+                bound: binding.attachment,
+              }),
+            ),
+          );
+          run(unbind(view, binding, { unloading: false }));
+          binding = run(
+            bind(view, reader, { target, restored: false, anchor }),
+          );
+          if (attached) binding.attachDocument();
+        });
+        return {
+          [Symbol.dispose]: () => {
+            offReady();
+            offSubpath();
+            if (!retired)
+              run(
+                unbind(view, binding, { unloading: unloading() }).pipe(
+                  Effect.andThen(publishSessions),
+                ),
+              );
+          },
+        };
+      };
       const extension: ReaderExtension<ReaderHostContext> = {
         id: "zotlit-annotation-editor",
         kinds: ["view"],
-        attach: ({ reader, host, subpath: mounted }) => {
-          const { view, file } = host;
+        attach: ({ reader, host, subpath }) => {
+          if (retired || host.view === null) return;
+          return mount(host.view, reader, {
+            target: { kind: "file", file: host.file, kept: host.kept },
+            restored: host.restored,
+            unloading: () => host.unloading(),
+            subpath,
+          });
+        },
+        attachSource: ({ reader, host, subpath }) => {
+          const { view, source } = host;
           if (retired || view === null) return;
-          let binding = run(
-            bind(view, reader, {
-              file,
-              restored: host.restored,
-              anchor: mounted ? anchorIn(mounted.raw) : null,
-              kept: host.kept,
-            }),
-          );
-          let attached = false;
-          const offReady = reader.on("ready", () => {
-            if (attached || retired) return;
-            attached = true;
-            binding.attachDocument();
+          if (source.owner !== ATTACHMENT_SOURCE_OWNER) return;
+          return mount(view, reader, {
+            target: { kind: "source", attachmentKey: source.key },
+            restored: host.restored,
+            unloading: () => host.unloading(),
+            subpath,
           });
-          if (reader.document.get() !== null) {
-            attached = true;
-            binding.attachDocument();
-          }
-          const offSubpath = reader.on("subpath", ({ subpath }) => {
-            if (retired) return;
-            const anchor = anchorIn(subpath.raw);
-            binding.aim(anchor);
-            if (anchor === null) return;
-            if (!binding.renamed) {
-              binding.land();
-              return;
-            }
-            run(
-              Effect.logDebug(
-                "An open named another Attachment of the bound file",
-              ).pipe(
-                withLogCategory("pdf-annotation-editor"),
-                Effect.annotateLogs({
-                  path: binding.filePath,
-                  bound: binding.historyAttachment,
-                }),
-              ),
-            );
-            run(unbind(view, binding, { unloading: false }));
-            binding = run(
-              bind(view, reader, {
-                file,
-                restored: false,
-                anchor,
-                kept: host.kept,
-              }),
-            );
-            if (attached) binding.attachDocument();
-          });
-          return {
-            [Symbol.dispose]: () => {
-              offReady();
-              offSubpath();
-              if (!retired)
-                run(
-                  unbind(view, binding, { unloading: host.unloading() }).pipe(
-                    Effect.andThen(publishSessions),
-                  ),
-                );
-            },
-          };
         },
       };
       const bindingFor = Effect.fn("PdfAnnotationEditor.bindingFor")(
