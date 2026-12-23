@@ -121,6 +121,10 @@ export {
   type QuerySummary,
   withQueryStop,
 } from "./query.ts";
+export {
+  ItemQueryFieldObserver,
+  type QueryFieldUses,
+} from "./query-field-uses.ts";
 export { keyBeforeEach } from "./plain-diagnostic.ts";
 export { COUNT_FIELDS, UNLIMITED_LIMIT } from "./request.ts";
 export { planPath } from "./projection.ts";
