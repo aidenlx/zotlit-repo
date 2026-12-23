@@ -20,6 +20,7 @@ interface PdfReadAnswer {
     readonly pageLabel: string | null;
     readonly text: string;
   }[];
+  readonly diagnostic?: { readonly code: string };
 }
 
 const command = async <T>(name: string, args: Record<string, string>) =>
@@ -28,7 +29,7 @@ const command = async <T>(name: string, args: Record<string, string>) =>
 const readPdf = (args: Record<string, string>) =>
   readUntil(
     () => command<PdfReadAnswer>("zotlit:read", args),
-    ({ ok }) => ok,
+    ({ diagnostic }) => diagnostic?.code !== "still-reading",
     { what: "the text of the PDF", tries: 120 },
   );
 
@@ -43,6 +44,9 @@ describe("the text of a PDF on the command line", () => {
     expect(found.rows!.map(({ indexedKey }) => indexedKey)).toEqual([
       PAPER.key,
     ]);
+
+    const outline = await readPdf({ key: PAPER.key, outline: "all" });
+    expect(outline.diagnostic?.code).toBe("no-outline");
 
     const seen: PdfReadAnswer["pages"][number][] = [];
     let next: Record<string, string> | null = { key: PDF.key };

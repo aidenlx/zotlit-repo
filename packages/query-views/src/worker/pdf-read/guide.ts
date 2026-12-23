@@ -49,8 +49,8 @@ THE OUTLINE
   outline=all gives each entry of the outline (the bookmarks of the file) in
   reading order. An entry is
     {"level","title","pdfPage","pageLabel"}
-  The entries below an entry come after it with a higher level. Both page
-  numbers are null when the entry leads to no page of the file.
+  Level 1 is the top, and an entry of level 2 belongs to the level 1 before it.
+  Both page numbers are null when the entry leads to no page of the file.
   ZotLit does not make an outline of its own. Nearly half of all PDFs have none,
   and the answer is then no-outline. An outline can also leave sections out, or
   name figures and tables. outline=1-100 gives a part of a long one.
