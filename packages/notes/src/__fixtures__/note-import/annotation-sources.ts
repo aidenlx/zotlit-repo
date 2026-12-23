@@ -31,6 +31,7 @@ export function annotationSources(
       dateAdded: DATE,
       dateModified: DATE,
       version: 0,
+      syncedVersion: 0,
       type: 1,
       text: "excerpt",
       comment: null,

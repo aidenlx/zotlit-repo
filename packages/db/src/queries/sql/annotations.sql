@@ -7,6 +7,7 @@ select
   a.itemID, i.key, i.libraryID, i.dateAdded, i.dateModified,
   (select groupID from groups where libraryID = i.libraryID) as groupID,
   coalesce((select clientVersion from items where itemID = a.itemID), 0) as version,
+  i.version as syncedVersion,
   a.type, a.text, a.comment, a.color, a.pageLabel, a.sortIndex, a.position,
   a.authorName, a.isExternal,
   g.createdByUserID, a.parentItemID, p.key as parentKey,

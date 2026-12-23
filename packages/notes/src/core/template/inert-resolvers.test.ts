@@ -55,6 +55,7 @@ function makeAnnotation(overrides: Partial<Annotation>): Annotation {
     groupID: null,
     dateAdded: Temporal.Instant.from("2024-01-01T00:00:00Z"),
     dateModified: Temporal.Instant.from("2024-01-01T00:00:00Z"),
+    syncedVersion: 0,
     type: 1,
     text: "excerpt",
     comment: null,

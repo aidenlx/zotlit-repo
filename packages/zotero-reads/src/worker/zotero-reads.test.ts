@@ -646,13 +646,16 @@ function describeReadOperations(source: ReadsSource) {
     );
 
     it.effect(
-      "AnnotationsOfAttachments answers each key with its attachment, its annotations and the account user",
+      "AnnotationsOfAttachments answers each key with its attachment, its annotations, their versions and the account user",
       () =>
         Effect.gen(function* () {
-          const [found, unknown] = yield* withSource("", (reads) =>
-            reads.AnnotationsOfAttachments({
-              attachmentKeys: ["ATCH2345", "MISS2345"],
-            }),
+          const [found, unknown] = yield* withSource(
+            `update libraries set version = 17 where libraryID = 1;
+             update items set version = 17, clientVersion = 24 where key = 'ANNT2345';`,
+            (reads) =>
+              reads.AnnotationsOfAttachments({
+                attachmentKeys: ["ATCH2345", "MISS2345"],
+              }),
           );
           expect(found!.attachment).toMatchObject({
             key: "ATCH2345",
@@ -662,6 +665,10 @@ function describeReadOperations(source: ReadsSource) {
             ["ANNT2345", 1],
             ["ANNT2346", 3],
           ]);
+          expect(found!.annotations[0]).toMatchObject({
+            version: web ? 0 : 24,
+            syncedVersion: 17,
+          });
           expect(found!.accountUserID).toBe(42);
           expect(unknown).toEqual({
             attachmentKey: "MISS2345",
