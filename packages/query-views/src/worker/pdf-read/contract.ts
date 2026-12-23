@@ -176,7 +176,7 @@ export function success(
     count,
     rows,
   }: AnswerRows & {
-    /** Of the PDF. */
+    /** Of the PDF, also when the request has the key of its paper or of an annotation. */
     readonly key: string;
   },
   maxBytes: number = INLINE_MAX_BYTES,

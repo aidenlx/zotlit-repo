@@ -218,10 +218,7 @@ export const pageBody = (
   { furniture, hyphens }: PageLines,
 ): string => joinLines(bodyLines(linesOf(page), furniture), hyphens, () => " ");
 
-/**
- * For a reader of one page. A word that the page end divides keeps its hyphen,
- * because its rest is on the next page.
- */
+/** A word that the page end divides keeps its hyphen, because its rest is on the next page. */
 export function pageBodyWithBreaks(
   page: PageFacts,
   { furniture, hyphens }: PageLines,

@@ -883,7 +883,7 @@ export class ZoteroReads extends RpcGroup.make(
     success: PdfTextFactsSchema,
     error: DbUnavailable,
   }),
-  /** The bookmarks of the file, each before the ones below it. Empty for a PDF that has none, or that the store does not have. */
+  /** The bookmarks in the order of the file, a parent before its children. Empty for a PDF that has none, or that the store does not have. */
   Rpc.make("PdfOutline", {
     payload: { itemID: Schema.Int },
     success: Schema.Array(PdfOutlineEntrySchema),

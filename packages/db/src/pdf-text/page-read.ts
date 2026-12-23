@@ -44,7 +44,7 @@ export interface OutlineRow {
   readonly pageIndex: number | null;
 }
 
-/** In reading order, each entry before the entries below it. */
+/** In the order of the file, a parent before its children. */
 export function storedOutline(
   db: ZoteroDatabase,
   { textID, pageCount }: StoredText,
