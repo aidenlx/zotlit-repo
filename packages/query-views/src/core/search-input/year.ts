@@ -57,6 +57,11 @@ export const inSpan = (year: number, { from, to }: YearSpan) =>
   year >= (from ?? Number.NEGATIVE_INFINITY) &&
   year <= (to ?? Number.POSITIVE_INFINITY);
 
+/** True when a bar has a year of the span. */
+export const meetsSpan = (bar: YearAxis, { from, to }: YearSpan) =>
+  bar.from <= (to ?? Number.POSITIVE_INFINITY) &&
+  bar.to >= (from ?? Number.NEGATIVE_INFINITY);
+
 export const papersIn = (years: readonly YearCount[], span: YearSpan) =>
   years.reduce(
     (sum, { year, papers }) => sum + (inSpan(year, span) ? papers : 0),

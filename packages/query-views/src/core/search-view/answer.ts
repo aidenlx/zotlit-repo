@@ -12,12 +12,12 @@ import {
   keyFilter,
   PAGE_KIND,
   SEARCH_KINDS,
-  searchHasWords,
 } from "@zotlit/item-query";
 import * as m from "@zotlit/plugin-messages/messages.ts";
 import { formatIndexedKey, parseIndexedKey } from "@zotlit/zotero-types/keys";
 
 import type { Ask, Hit, Marked, Paper, PaperMeta, Shown } from "./model.ts";
+import { hasWords } from "./model.ts";
 import { readKinds, searchSort } from "./tables.ts";
 
 import { searchInUse } from "#core/search-input/caret.ts";
@@ -118,7 +118,7 @@ export function papersRequest(
   } = {},
 ): QueryViewRequest {
   const { spec } = searchSort(ask.sort);
-  const words = searchHasWords(ask.text);
+  const words = hasWords(ask);
   return {
     from: "items",
     search: searchInUse(ask.text),

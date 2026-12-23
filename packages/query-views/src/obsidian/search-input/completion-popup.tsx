@@ -30,7 +30,7 @@ import { colorHex } from "./use-completion.ts";
 import { CHART } from "#core/search-input/popup.ts";
 import {
   cursorSpan,
-  inSpan,
+  meetsSpan,
   papersIn,
   yearBars,
   yearTicks,
@@ -430,7 +430,7 @@ function Chart({
             height={height}
             className={cn(
               "zt:bottom-0 zt:h-(--zt-bar) zt:min-h-0.5 zt:border-r zt:border-(--menu-background)",
-              chosen === null || inSpan(span.from, chosen)
+              chosen === null || meetsSpan(span, chosen)
                 ? "zt:bg-(--interactive-accent)"
                 : "zt:bg-(--text-faint)",
             )}

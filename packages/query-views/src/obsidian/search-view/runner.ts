@@ -16,7 +16,6 @@ import type { Fiber } from "effect";
 import { Duration, Effect } from "effect";
 import * as Atom from "effect/reactivity/Atom";
 
-import { searchHasWords } from "@zotlit/item-query";
 import type {
   ViewRegistryHandle,
   ViewServices,
@@ -39,6 +38,7 @@ import {
 import {
   askAgain,
   EMPTY,
+  hasWords,
   isBlank,
   searchViewStep,
   shownOf,
@@ -139,12 +139,7 @@ const answerFor = Effect.fn("SearchView.ask")(function* (
     readonly pageRead: { lastMs: number };
   },
 ) {
-  if (
-    opened === null &&
-    readsPdfs &&
-    searchHasWords(ask.text) &&
-    pagesJoinLater(ask)
-  ) {
+  if (opened === null && readsPdfs && hasWords(ask) && pagesJoinLater(ask)) {
     const first = yield* answerOf(papersRequest(ask));
     if (first.kind !== "read") return first;
     const shown = readAnswer(ask, first.papers, first.hits);

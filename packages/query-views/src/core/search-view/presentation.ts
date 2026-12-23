@@ -12,14 +12,13 @@ import {
   countAtLeast,
   PAGE_KIND,
   SEARCH_KINDS,
-  searchHasWords,
   searchIndexes,
 } from "@zotlit/item-query";
 import * as m from "@zotlit/plugin-messages/messages.ts";
 
 import { MORE_HITS } from "./answer.ts";
 import type { Paper, SearchViewState, Shown } from "./model.ts";
-import { shownOf } from "./model.ts";
+import { hasWords, shownOf } from "./model.ts";
 import type { HitKind } from "./tables.ts";
 import { HIT_KINDS } from "./tables.ts";
 
@@ -307,7 +306,7 @@ export function liveStatus(state: SearchViewState): LiveStatus | null {
         atLeast: mark || shown.matchedAtLeast,
       };
       if (readInPart(shown)) return { _tag: "Part", papers };
-      const matches = searchHasWords(shown.ask.text) ? matchTotal(shown) : null;
+      const matches = hasWords(shown.ask) ? matchTotal(shown) : null;
       return {
         _tag: "Found",
         papers,
@@ -405,10 +404,10 @@ export function listShown(state: SearchViewState): ListShown {
 }
 
 export const offersAllKinds = ({ ask }: Shown) =>
-  ask.kinds.length > 0 && searchHasWords(ask.text);
+  ask.kinds.length > 0 && hasWords(ask);
 
 export const showsKinds = (state: SearchViewState) =>
-  state._tag !== "Empty" && searchHasWords((state.shown ?? state).ask.text);
+  state._tag !== "Empty" && hasWords((state.shown ?? state).ask);
 
 /** What an answer with no paper says: nothing matches, or the part that the index read has no paper. */
 export const emptyAnswerText = (

@@ -205,6 +205,57 @@ describe("Search View", () => {
     expect(await activeNoteKey()).toBe(PAPER.key);
   }, 180_000);
 
+  it("narrows a search with a value that the field completes, and goes to the results from the keyboard", async () => {
+    await using cleanup = new AsyncDisposableStack();
+    cleanup.defer(closeViews);
+    const author = "Droettboom";
+    const wrote = (key: string) =>
+      ITEMS.find((each) => each.key === key)?.creators.some(
+        ({ lastName }) => lastName === author,
+      ) === true;
+    await searchFor("the");
+    await walk.sees(run.vaultId, title);
+    const wide = await paperKeys();
+
+    await walk.type(run.vaultId, " auth");
+    await walk.press(run.vaultId, "ArrowDown");
+    await walk.press(run.vaultId, "Enter");
+    await walk.type(run.vaultId, "droe");
+    await walk.sees(run.vaultId, {
+      sel: '[role="option"][aria-selected="true"]',
+      textIncludes: author,
+    });
+    await walk.press(run.vaultId, "Enter");
+    const narrow = wide.filter(wrote).toSorted();
+    await obRunUntil(
+      run.vaultId,
+      ({ app }) => {
+        const view =
+          app.workspace.getLeavesOfType("zotlit-search")[0]?.view.containerEl;
+        return {
+          text: view?.querySelector("[data-search-field]")?.textContent ?? "",
+          papers: Array.from(
+            view?.querySelectorAll<HTMLElement>("[data-search-paper]") ?? [],
+            (paper) => paper.dataset.searchPaper ?? "",
+          ).toSorted(),
+        };
+      },
+      undefined,
+      {
+        ready: ({ text, papers }) =>
+          text.trim() === `the author:${author}` &&
+          JSON.stringify(papers) === JSON.stringify(narrow),
+        what: "the papers of the completed author",
+      },
+    );
+    expect(narrow.length).toBeGreaterThan(0);
+    expect(narrow.length).toBeLessThan(wide.length);
+
+    await walk.press(run.vaultId, "Enter");
+    await walk.press(run.vaultId, "Enter");
+    expect(narrow).toContain(await activeNoteKey());
+  }, 180_000);
+
   it("opens the PDF of a paper from its menu while its note is open, and Escape gives the focus back to the paper", async () => {
     await using cleanup = new AsyncDisposableStack();
     cleanup.defer(closeViews);

@@ -2,6 +2,7 @@ import type { SearchFault } from "#core/search-input/fault.ts";
 import type { Diagnostic } from "#worker/item-query/contract.ts";
 
 import type { MatchRange, QuerySearch } from "@zotlit/item-query";
+import { searchHasWords } from "@zotlit/item-query";
 
 import type { HitKind, SearchSort } from "./tables.ts";
 
@@ -103,6 +104,9 @@ export type SearchViewEvent =
 export const EMPTY: SearchViewState = { _tag: "Empty" };
 
 export const isBlank = (text: string) => searchInUse(text).trim() === "";
+
+/** True when the search looks for words, not only for conditions. */
+export const hasWords = ({ text }: Ask) => searchHasWords(searchInUse(text));
 
 export const shownOf = (state: SearchViewState): Shown | null =>
   state._tag === "Empty" ? null : state.shown;

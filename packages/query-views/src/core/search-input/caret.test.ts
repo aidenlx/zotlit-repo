@@ -119,6 +119,10 @@ describe("completion", () => {
   });
 });
 
+it("counts without another key that has no value yet", () => {
+  expect(at("memory type: year:|")).toMatchObject({ rest: "memory" });
+});
+
 it.each([
   ["memory tag:", "memory     "],
   ["-tag: memory", "      memory"],
