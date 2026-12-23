@@ -57,7 +57,7 @@ const expectStatus = (
 const expectNoAccess = (source: LibrarySource["Service"]) =>
   Effect.map(source.webApi, (access) => expect(access).toBeNull());
 
-/** A device that synced the library of the user of `key` with the account, in an app start that ended. */
+/** A device that synced with the account in an earlier app start. */
 const syncedDevice = Effect.fn(function* (key: string) {
   const device = deviceOf();
   const replica = { account: undefined, locale: null, committed: false };
@@ -147,7 +147,7 @@ it.effect(
       const built = yield* setup({ device: deviceOf(), account });
       const source = yield* serviceOf(built);
       yield* expectStatus(source, {
-        kind: "account",
+        kind: "no-account-key",
         state: { kind: "not-connected" },
       });
       expect(built.workers).toEqual([]);
@@ -265,7 +265,7 @@ it.effect(
       const built = yield* setup({ device, replica, account });
       const source = yield* serviceOf(built);
       yield* expectStatus(source, {
-        kind: "account",
+        kind: "no-account-key",
         state: OFFLINE,
       });
       expect(built.workers).toEqual([]);
@@ -322,7 +322,7 @@ it.effect(
     Effect.gen(function* () {
       for (const [state, status] of [
         [connectedAs(OTHER_KEY), { kind: "other-user", accountUserID: 99 }],
-        [OFFLINE, { kind: "account", state: OFFLINE }],
+        [OFFLINE, { kind: "no-account-key", state: OFFLINE }],
       ] as const) {
         const account = fakeAccountZotero(state);
         const built = yield* setup({

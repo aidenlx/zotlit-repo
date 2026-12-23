@@ -46,15 +46,14 @@ export class LibrarySource extends Context.Service<
     readonly reload: Effect.Effect<void>;
     readonly keySecret: Effect.Effect<string | null>;
     /**
-     * The API key of the online library and the address of the Web API: the
-     * key that the researcher chose on this device, else the key of the
+     * The key that the researcher chose on this device, else the key of the
      * signed-in account. `null` while neither gives a key.
      */
     readonly webApi: Effect.Effect<WebApiAccess | null>;
-    /** After Zotero refused `refused`: another key of the account, or `null` when there is none. */
+    /** Another key of the account after Zotero refused `refused`, or `null`. */
     renewWebApi(refused: WebApiAccess): Effect.Effect<WebApiAccess | null>;
     selectKeySecret(name: string | null): Effect.Effect<void>;
-    /** Uses the key of the account on this device again, after `removeData`. */
+    /** Lets this device use the key of the account again after `removeData`. */
     readonly turnOn: Effect.Effect<void, DbUnavailable>;
     readonly syncNow: Effect.Effect<void, DbUnavailable | UserCancelled>;
     readonly stopSync: Effect.Effect<void>;

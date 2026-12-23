@@ -32,7 +32,7 @@ import {
   startOnlineLibrary,
   TO_DOWNLOAD,
   TO_KEEP,
-  useFileHost,
+  replaceFileHost,
   ZOTERO,
   ZOTERO_KEY,
 } from "./online-library.ts";
@@ -682,7 +682,7 @@ describe("Open an attachment on Android", () => {
     await capture("account-library");
     expect(connectionReads(), "requests for the connection at sign-in").toBe(1);
 
-    await useFileHost(online.fileHost);
+    await replaceFileHost(online.fileHost);
     await openPdfFromCard(IN_ZOTERO.item);
     await waitForDevice(() => tabsOf(IN_ZOTERO.name), {
       ready: (tabs) =>

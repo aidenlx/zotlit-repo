@@ -483,7 +483,7 @@ export type FileReadsConfig = typeof FileReadsConfigSchema.Type;
 
 export const WebApiReadsConfigSchema = Schema.Struct({
   source: Schema.Literal("web-api"),
-  /** With no key, the source reads the copy that the store holds and refuses each sync before a request. */
+  /** With `null`, the source reads the stored copy and refuses each sync before a request. */
   apiKey: Schema.NullOr(Schema.RedactedFromValue(Schema.String)),
   baseUrl: Schema.String.pipe(
     Schema.optionalKey,

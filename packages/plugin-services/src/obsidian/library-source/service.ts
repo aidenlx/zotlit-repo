@@ -154,7 +154,7 @@ type WebConfig = WebApiReadsConfig & {
 
 type AccountConnection = Option.Option.Value<AccountZotero["Service"]>;
 
-/** Where the online library of this device takes its Zotero key from. A key that the researcher chose on this device wins. */
+/** A key that the researcher chose on this device wins over the key of the account. */
 type KeySource =
   | { readonly kind: "device"; readonly key: Redacted.Redacted<string> }
   | { readonly kind: "account"; readonly zotero: AccountConnection }
@@ -178,7 +178,7 @@ interface Running {
   readonly worker: WebReadsClient;
   readonly stopReads: Effect.Effect<void>;
   config: WebConfig;
-  /** The account that gave the key of `config`, or `null` for a key of the device. */
+  /** `null` when the key comes from this device. */
   zotero: AccountConnection | null;
   withoutKey: AccountWithoutKey | null;
   account: string | null;
@@ -941,7 +941,7 @@ const makeLibrarySource = (
           (checked.value.state === "ready" ||
             checked.value.problem?._tag === "storage");
         if (!readable)
-          return yield* Effect.asVoid(halt({ kind: "account", state }));
+          return yield* Effect.asVoid(halt({ kind: "no-account-key", state }));
         yield* configureKey(now, null, { zotero, withoutKey: state });
       });
 
@@ -961,7 +961,7 @@ const makeLibrarySource = (
           return yield* Effect.as(
             stays
               ? loseKey(now, use.zotero, state)
-              : halt({ kind: "account", state }),
+              : halt({ kind: "no-account-key", state }),
             false,
           );
         }
@@ -980,7 +980,7 @@ const makeLibrarySource = (
           : yield* open(state.key, use.zotero);
       });
 
-    /** Opens the stored library before the account answers, so that a slow or absent network does not hold it back. */
+    /** Opens the stored library first, so that a slow or absent network does not hold it back. */
     const followAccount = (zotero: AccountConnection, manual: boolean) =>
       Effect.gen(function* () {
         if (

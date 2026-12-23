@@ -179,7 +179,6 @@ export const connectedAs = (key: string): AccountZoteroState => ({
 
 export type FakeAccountZotero = ReturnType<typeof fakeAccountZotero>;
 
-/** The Zotero connection of an account whose answer the test sets. `asked` names each call in order. */
 export const fakeAccountZotero = (start: AccountZoteroState) => {
   const held = {
     state: start,
@@ -196,7 +195,6 @@ export const fakeAccountZotero = (start: AccountZoteroState) => {
   return {
     held,
     asked,
-    /** Signs in with the answer `state`, or signs out. */
     change: (state: AccountZoteroState) =>
       Effect.suspend(() => {
         held.state = state;

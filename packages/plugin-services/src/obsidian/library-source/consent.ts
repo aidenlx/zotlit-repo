@@ -9,9 +9,9 @@ import type { ReplicaFolderRefused } from "./stored-replica.ts";
 
 export const CONSENTED_ACCOUNT_KEY = "zotlit-online-library-account";
 export const PENDING_REMOVAL_KEY = "zotlit-online-library-removal";
-/** `true` from "Remove the online library data" until the researcher turns the online library on again. */
+/** Set by a data removal, so that the key of the account does not download the library again. */
 export const TURNED_OFF_KEY = "zotlit-online-library-off";
-/** `true` while the present sign-in is known to have the Zotero user of the stored library. */
+/** `true` while this sign-in is known to have the Zotero user of the stored library. */
 export const SIGN_IN_MATCHES_KEY = "zotlit-online-library-sign-in-matches";
 const REPLICA_LEFT = "replica" as const;
 

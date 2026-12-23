@@ -38,7 +38,6 @@ export type AccountZoteroState =
   | { readonly kind: "refused" }
   | { readonly kind: "unavailable"; readonly reason: ZoteroUnavailable };
 
-/** The answers that name why a signed-in account gives no Zotero key. */
 export type AccountWithoutKey = Exclude<
   AccountZoteroState,
   { readonly kind: "signed-out" | "connected" }

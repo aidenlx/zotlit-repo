@@ -79,7 +79,7 @@ export interface Cloud extends AsyncDisposable {
   ) => void;
   readonly putFile: (accountId: string, file: NewFile) => FakeFile;
   readonly removeFile: (accountId: string, key: string) => void;
-  /** The method and the path of each request that the api got, without preflights. */
+  /** Method and path of each api request, without preflights. */
   readonly apiRequests: () => readonly string[];
   readonly endRefreshReuse: () => Promise<void>;
   readonly expireRotatedRefresh: () => Promise<void>;

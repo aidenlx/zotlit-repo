@@ -24,13 +24,13 @@ export type SyncPhase =
 
 export type OnlineLibraryStatus =
   | { readonly kind: "file-source" }
-  /** `hidden` when this device keeps a library that opens with a key again. */
+  /** `hidden` when this device keeps a library that a key opens again. */
   | { readonly kind: "no-key"; readonly hidden?: true }
-  /** The researcher removed the data of this device, and the account is signed in. */
+  /** The account is signed in, but the researcher removed the data of this device. */
   | { readonly kind: "off" }
   /** The signed-in account gives no key, and no library opens without one. */
-  | { readonly kind: "account"; readonly state: AccountWithoutKey }
-  /** The stored library belongs to another Zotero user than the account, so it stays closed. */
+  | { readonly kind: "no-account-key"; readonly state: AccountWithoutKey }
+  /** The stored library belongs to another Zotero user, so it stays closed. */
   | { readonly kind: "other-user"; readonly accountUserID: number }
   | { readonly kind: "pack"; readonly refusal: PackBinaryRefusal }
   | { readonly kind: "code-unreadable" }
@@ -42,7 +42,7 @@ export type OnlineLibraryStatus =
       readonly sync: WebSyncStatus;
       readonly account: string | null;
       readonly serverSchemaVersion: number | null;
-      /** Why the open library does not sync: the account gives no key. */
+      /** Why the open library does not sync. */
       readonly withoutKey?: AccountWithoutKey | null;
     };
 
@@ -212,7 +212,7 @@ export function statusText(
         : m.settings_online_status_no_key();
     case "off":
       return m.settings_online_status_off();
-    case "account":
+    case "no-account-key":
       return accountZoteroText(status.state);
     case "other-user":
       return m.settings_online_status_other_user();
@@ -243,7 +243,7 @@ export function isProblem(status: OnlineLibraryStatus): boolean {
     case "code-unreadable":
     case "stopped":
     case "device-record":
-    case "account":
+    case "no-account-key":
     case "other-user":
       return true;
     case "running":

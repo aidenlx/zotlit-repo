@@ -85,7 +85,6 @@ export const TO_DOWNLOAD = {
   title: "Paper to download",
   file: assetOf("sakimas-song"),
 };
-/** A paper whose PDF is in Zotero storage, and not in ZotLit Cloud. */
 export const IN_ZOTERO = {
   item: "R4STRG22",
   pdf: "R4PDF777",
@@ -144,7 +143,7 @@ function libraryOf(api: FakeZoteroApi) {
   }
 }
 
-/** Zotero gives an https address of its file host, which the stand-in cannot serve to the phone. */
+/** The stand-in cannot serve the https address of Zotero's file host to the phone. */
 async function startFileHost(api: FakeZoteroApi) {
   const server = createServer((incoming, outgoing) => {
     const { method, url } = incoming;
@@ -162,8 +161,8 @@ async function startFileHost(api: FakeZoteroApi) {
   };
 }
 
-/** Sends the requests of the running Obsidian for the file host of Zotero to its stand-in. */
-export const useFileHost = (to: string) =>
+/** Sends Obsidian's requests for Zotero's file host to the stand-in. */
+export const replaceFileHost = (to: string) =>
   inObsidian(
     (_context, { host, to }) => {
       type Send = (
@@ -190,10 +189,8 @@ export const useFileHost = (to: string) =>
 export interface OnlineLibrary {
   cloud: Cloud;
   zotero: FakeZoteroServer;
-  /** Where the stand-in of the file host of Zotero listens. */
   fileHost: string;
   accountId: string;
-  /** Connects or disconnects the phone and every stand-in. */
   setNetwork(on: boolean): Promise<void>;
   replacePdf(
     paper: { item: string; pdf: string; name: string },
@@ -484,7 +481,6 @@ async function signInWithCode(cloud: Cloud): Promise<void> {
   );
 }
 
-/** A vault with no API key, as a researcher has it after the first install. */
 export const prepareVaultWithNoKey = ({
   cloud,
   zotero,

@@ -1,7 +1,4 @@
 import type { Replica } from "#__fixtures__/library-source.ts";
-
-/** No key opens the library that this device keeps. */
-const HIDDEN = { kind: "no-key", hidden: true } as const;
 import type { Settings } from "#core/settings/schema.ts";
 import { expect, it, vi } from "@effect/vitest";
 import {
@@ -80,6 +77,8 @@ import {
 import { platformDefaults } from "#__fixtures__/platform-settings.ts";
 import { ResourcePackPlatform } from "#obsidian/managed-binary/pack-platform.ts";
 import { PluginSettings } from "#obsidian/settings/service.ts";
+
+const HIDDEN = { kind: "no-key", hidden: true } as const;
 it.effect(
   "reads the Zotero database file when the device has no choice, and starts no Worker",
   () =>
