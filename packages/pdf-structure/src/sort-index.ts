@@ -60,11 +60,15 @@ function rectsDist(a: Rect, b: Rect): number {
   return 0;
 }
 
+/** Positions hold 3 decimals, so a character that touches the exact rectangle can be this far from the saved one. */
+const ROUNDING = 0.001;
+
 function closestOffset(chars: readonly StructuredChar[], rect: Rect): number {
   let dist = Number.POSITIVE_INFINITY;
   let index = 0;
   for (const [i, char] of chars.entries()) {
-    const distance = rectsDist(char.rect, rect);
+    const exact = rectsDist(char.rect, rect);
+    const distance = exact < ROUNDING ? 0 : exact;
     if (distance < dist) {
       dist = distance;
       index = i;

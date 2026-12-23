@@ -352,6 +352,8 @@ describe.skipIf(skip)("the annotation of a selection between two ends", () => {
       const pages = oracle.pages.map((page, pageIndex) =>
         structureChars(pageIndex, page.viewBox, zoteroChars(page.items)),
       );
+      const round = (rects: readonly Rect[] | undefined) =>
+        rects?.map((rect) => rect.map((value) => +value.toFixed(3))) ?? null;
       const got: string[] = [];
       const want: string[] = [];
 
@@ -387,8 +389,8 @@ describe.skipIf(skip)("the annotation of a selection between two ends", () => {
           got.push(
             `${where} ${JSON.stringify([
               ours?.text,
-              ours?.rects,
-              ours?.nextPageRects ?? null,
+              round(ours?.rects),
+              round(ours?.nextPageRects),
               ours && computeSortIndex(page, ours),
             ])}`,
           );
@@ -397,8 +399,8 @@ describe.skipIf(skip)("the annotation of a selection between two ends", () => {
               [first, ...(second ? [second] : [])]
                 .map(({ text }) => text)
                 .join(" "),
-              first.position.rects,
-              second?.position.rects ?? null,
+              round(first.position.rects),
+              round(second?.position.rects),
               first.sortIndex,
             ])}`,
           );
