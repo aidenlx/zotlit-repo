@@ -214,12 +214,12 @@ const joinLines = (
     })
     .join("");
 
-/** Chinese and Japanese write no space between words. */
-const LETTER = "[\\p{sc=Han}\\p{sc=Hiragana}\\p{sc=Katakana}]";
-/** Adds the marks that Unicode gives to these scripts, such as "。" but not "，". A formula can use "·", so one side of a line end must be a letter. */
-const LETTER_OR_MARK = "[\\p{scx=Han}\\p{scx=Hiragana}\\p{scx=Katakana}]";
+/** The letters of Chinese and Japanese, which have no space between words. */
+const LETTER = "\\p{sc=Han}\\p{sc=Hiragana}\\p{sc=Katakana}ー";
+/** The marks that have their own white space in the character. "〈" and "·" are not here, because a formula uses them too. The record has "，" as ",". */
+const WIDE_MARK = "[、。「」『』【】《》・]";
 const UNSPACED_LINE_END = regex(
-  `${LETTER}\n${LETTER_OR_MARK}|${LETTER_OR_MARK}\n${LETTER}`,
+  `[${LETTER}]\n[${LETTER}\\p{P}]|\\p{P}\n[${LETTER}]|${WIDE_MARK}\n(?!\\p{sc=Hangul})|(?<!\\p{sc=Hangul})\n${WIDE_MARK}`,
   "u",
 );
 
