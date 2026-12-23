@@ -16,7 +16,7 @@ import { FontList, pageLines, taggedChars, textQuality } from "./lines.ts";
 import type { PdfDocument, PdfPage } from "./source.ts";
 import { rectOf } from "./source.ts";
 import { pageTags } from "./tags.ts";
-import { outlineEntries, pageLinks } from "./targets.ts";
+import { outlineEntries, pageLinks, TargetReader } from "./targets.ts";
 
 import { structureChars } from "#chars.ts";
 import { extractPageLabels } from "#page-label.ts";
@@ -24,9 +24,6 @@ import { extractPageLabels } from "#page-label.ts";
 export const RECORD_EXTRACTOR_VERSION = 1;
 
 const GRAPHICS_TIME_LIMIT_MS = 5000;
-
-const INTERNAL_LINK_PAGES = 20;
-const LONG_DOCUMENT_PAGES = 50;
 
 const LABEL_PAGES = 27;
 
@@ -103,7 +100,7 @@ export async function extractPageStructure(
 ): Promise<PageStructureRecord> {
   const fonts = new FontList();
   const labelPages: LabelPage[] = [];
-  const readsInternalLinks = document.numPages > LONG_DOCUMENT_PAGES;
+  const targets = new TargetReader(document);
 
   const linkFacts = async (
     page: PdfPage,
@@ -112,10 +109,7 @@ export async function extractPageStructure(
     try {
       const annotations = await page.getAnnotations({ intent: "display" });
       return {
-        links:
-          readsInternalLinks && pageIndex < INTERNAL_LINK_PAGES
-            ? await pageLinks(document, annotations)
-            : null,
+        links: await pageLinks(targets, annotations),
         dois: doiLinks(annotations),
       };
     } catch (error) {
@@ -160,7 +154,7 @@ export async function extractPageStructure(
     );
     await pause();
   }
-  const outline = await outlineEntries(document);
+  const outline = await outlineEntries(document, targets);
   const pageLabels = await document.getPageLabels();
   const labelPage = (pageIndex: number) => labelPages[pageIndex] ?? FAILED_PAGE;
   const detectedLabels = await extractPageLabels(

@@ -341,3 +341,122 @@ it("keeps the text of a page whose links cannot be read", async () => {
   });
   await task.destroy();
 });
+
+const partsLine = (
+  y: number,
+  parts: readonly (readonly [value: string, rise?: number, size?: number])[],
+): string => {
+  let x = 72;
+  return parts
+    .map(([value, rise = 0, size = 20]) => {
+      const part = `BT /F1 ${size} Tf ${x} ${y + rise} Td (${value}) Tj ET`;
+      x += value.length * size * 0.56;
+      return part;
+    })
+    .join("\n");
+};
+
+it("gives the place of each raised number in the text of its line", async () => {
+  const record = await recordOf(
+    onePage(
+      [
+        partsLine(700, [
+          ["nnnnnnnnnn"],
+          ["14-16", 8, 12],
+          ["nnnnnn"],
+          ["1,2", 8, 12],
+        ]),
+        partsLine(640, [["  nnn   nnn"], ["7", 8, 12], ["nnn"]]),
+        partsLine(580, [["nnn"], ["2", -4, 12], ["nnn"]]),
+        partsLine(520, [["nnnn"], ["TM", 8, 12], ["nnnn"], ["a", 8, 12]]),
+        partsLine(460, [["Year 2020, pages 12-15"]]),
+        partsLine(400, [["nnnnnnnnnn"], ["31", 6, 16], ["nnnnnn"]]),
+        partsLine(340, [["nnnnnnnnnn"], ["1984", 0, 14], ["nnnnnn"]]),
+      ].join("\n"),
+      {},
+    ),
+  );
+
+  const page = firstPage(record);
+  expect(
+    page.lines.map((line) => line.sup?.map((span) => line.text.slice(...span))),
+  ).toEqual([
+    ["14-16", "1,2"],
+    ["7"],
+    undefined,
+    undefined,
+    undefined,
+    ["31"],
+    undefined,
+  ]);
+  expect(page.lines.filter((line) => "sup" in line)).toHaveLength(3);
+});
+
+it("finds a number that the text rise operator raises, and not one that it lowers", async () => {
+  const record = await recordOf(
+    onePage(
+      "BT /F1 20 Tf 72 700 Td (method) Tj /F1 12 Tf 8 Ts (14) Tj /F1 20 Tf 0 Ts (water) Tj /F1 12 Tf -4 Ts (2) Tj ET",
+      {},
+    ),
+  );
+
+  const [line] = firstPage(record).lines;
+  expect(line!.sup!.map((span) => line!.text.slice(...span))).toEqual(["14"]);
+  expect(line!.baseline).toBe(700);
+});
+
+it("counts the place of a raised number after the text is composed", async () => {
+  const toUnicode =
+    "/CIDInit /ProcSet findresource begin begincmap 1 begincodespacerange <00> <FF> endcodespacerange 3 beginbfchar <41> <D55C> <42> <AE00> <39> <0039> endbfchar endcmap end";
+  const record = await recordOf(
+    onePage(partsLine(700, [["ABAB"], ["9", 8, 12], ["AB"]]), {
+      font: "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /ToUnicode 5 0 R >>",
+      objects: [contentStream(toUnicode)],
+    }),
+  );
+
+  expect(firstPage(record).lines).toMatchObject([
+    {
+      text: "\u{d55c}\u{ae00}\u{d55c}\u{ae00}9\u{d55c}\u{ae00}",
+      sup: [[4, 5]],
+    },
+  ]);
+});
+
+it("gives the links into the file with their targets, and leaves out a link that leads to no page", async () => {
+  const link = (rect: string, dest: string) =>
+    `<< /Type /Annot /Subtype /Link /Rect [${rect}] /Dest ${dest} >>`;
+  const task = getDocument({
+    data: new Uint8Array(
+      onePage(text("Text", 700), {
+        catalog: "/Dests << /ref [3 0 R /XYZ 72 650.25 0] >>",
+        page: `/MediaBox [0 0 612 792] /Annots [${[
+          link("72 100 80.04 110", "/ref"),
+          link("90 100 98 110", "/ref"),
+          link("72 80 80 90", "[3 0 R /FitH 500]"),
+          link("72 60 80 70", "[4 0 R /Fit]"),
+          link("72 40 80 50", "/missing"),
+        ].join(" ")}]`,
+      }),
+    ),
+    verbosity: 0,
+  });
+  const document = await task.promise;
+  const asked: unknown[] = [];
+  const getDestination = document.getDestination.bind(document);
+  document.getDestination = (id) => {
+    asked.push(id);
+    return getDestination(id);
+  };
+
+  const record = await extractPageStructure(document, { contentHash: "hash" });
+
+  const ref = { page: 0, x: 72, y: 650.3 };
+  expect(firstPage(record).links).toEqual([
+    { box: [72, 100, 80, 110], target: ref },
+    { box: [90, 100, 98, 110], target: ref },
+    { box: [72, 80, 80, 90], target: { page: 0, x: null, y: 500 } },
+  ]);
+  expect(asked).toEqual(["ref", "missing"]);
+  await task.destroy();
+});
