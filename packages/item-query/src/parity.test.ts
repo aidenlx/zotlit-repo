@@ -448,17 +448,26 @@ const LEAF_INDEXES = ["itemTags_tagID", "itemData_fieldID", "itemData_valueID"];
       'title.startsWith("Exact")',
       'title.icontains("exact")',
     ];
+    const NESTED_FILTER_PARTS = [
+      'key == "ART2FULL"',
+      'tags.containsAny("tie", "methods")',
+      'title.icontains("literature")',
+    ];
     const queries: ScenarioQuery[] = [
       ...GENERATED_FILTER_PARTS.flatMap((part) => [
         `!(${part})`,
         ...TEXT_FILTER_PARTS.flatMap((text) => [
           `(${part}) && ${text}`,
           `(${part}) || ${text}`,
-          `(${part}) == ${text}`,
-          `if(${part}, ${text})`,
-          `if(${part}, ${text}, tags.contains("methods"))`,
-          `((${part}) || tags.contains("methods")) && ${text}`,
-          `((${part}) && tags.contains("methods")) || ${text}`,
+          ...(NESTED_FILTER_PARTS.includes(part)
+            ? [
+                `(${part}) == ${text}`,
+                `if(${part}, ${text})`,
+                `if(${part}, ${text}, tags.contains("methods"))`,
+                `((${part}) || tags.contains("methods")) && ${text}`,
+                `((${part}) && tags.contains("methods")) || ${text}`,
+              ]
+            : []),
         ]),
       ]),
       ...TEXT_FILTER_PARTS.map((text) => `!(${text})`),

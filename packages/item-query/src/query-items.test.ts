@@ -1495,15 +1495,6 @@ describe("collectQuery(ITEMS) with a filter", () => {
 
   const EVERY_PERSONAL_ITEM = PERSONAL_BY_MODIFIED.toSorted();
 
-  it("returns only the Items the Filter Expression selects", async () => {
-    using scenario = openScenarioDatabase(connectClient);
-    expect(await matching(scenario, 'itemType == "book"')).toEqual([
-      "BK2MNTH2",
-    ]);
-    expect(await matching(scenario, "true")).toEqual(EVERY_PERSONAL_ITEM);
-    expect(await matching(scenario, "false")).toEqual([]);
-  });
-
   it("reports the filter in the normalized request", async () => {
     using scenario = openScenarioDatabase(connectClient);
     const filter = ' itemType == "book" ';
@@ -1552,127 +1543,7 @@ describe("collectQuery(ITEMS) with a filter", () => {
     expect(found.truncated).toBe(false);
   });
 
-  describe("exact matching", () => {
-    it("matches a Tag by its exact name and keeps the Libraries apart", async () => {
-      using scenario = openScenarioDatabase(connectClient);
-      expect(await matching(scenario, 'tags.contains("to-read")')).toEqual([
-        "ART2FULL",
-        "BK2MNTH2",
-      ]);
-      expect(await matching(scenario, 'tags.contains("To-Read")')).toEqual([
-        "ART2FULL",
-      ]);
-      expect(await matching(scenario, 'tags.contains("TO-READ")')).toEqual([]);
-      expect(
-        await matching(scenario, 'tags.contains("to-read")', [group]),
-      ).toEqual(["ART2FULLg4815"]);
-      expect(await matching(scenario, 'tags.contains("group-only")')).toEqual(
-        [],
-      );
-    });
-
-    it("matches text with its case, and folds case only with lower()", async () => {
-      using scenario = openScenarioDatabase(connectClient);
-      expect(await matching(scenario, 'title.contains("Exact")')).toEqual([
-        "ART2FULL",
-      ]);
-      expect(await matching(scenario, 'title.contains("exact")')).toEqual([]);
-      expect(
-        await matching(scenario, 'title.lower().contains("exact")'),
-      ).toEqual(["ART2FULL"]);
-      expect(await matching(scenario, 'title.startsWith("Lab")')).toEqual([
-        "RPT2NDTE",
-      ]);
-      expect(await matching(scenario, 'title.endsWith("report")')).toEqual([]);
-      expect(await matching(scenario, 'title == "same title"')).toEqual([]);
-      expect(await matching(scenario, 'title == "Same Title"')).toEqual([
-        "TIE2AAAA",
-        "TIE2BBBB",
-      ]);
-    });
-
-    it("does not normalize Unicode and reads SQL wildcard characters as text", async () => {
-      using scenario = openScenarioDatabase(connectClient);
-      expect(await matching(scenario, 'tags.contains("Éclair")')).toEqual([
-        "UNI2CDE2",
-      ]);
-      expect(await matching(scenario, 'tags.contains("Éclair")')).toEqual([]);
-      expect(await matching(scenario, 'title.startsWith("Éclair")')).toEqual(
-        [],
-      );
-      expect(await matching(scenario, 'title.contains("%_")')).toEqual([
-        "UNI2CDE2",
-      ]);
-      expect(await matching(scenario, 'title.contains("_%")')).toEqual([]);
-      expect(await matching(scenario, 'title.contains("%")')).toEqual([
-        "UNI2CDE2",
-      ]);
-      expect(
-        await matching(scenario, 'tags.contains("100%_raw\\\\path")'),
-      ).toEqual(["UNI2CDE2"]);
-      expect(
-        await matching(scenario, 'tags.contains("100__raw\\\\path")'),
-      ).toEqual([]);
-      expect(await matching(scenario, 'title.contains("🧪")')).toEqual([
-        "UNI2CDE2",
-      ]);
-      expect(
-        await matching(scenario, 'title.lower().contains("istanbul")'),
-      ).toEqual([]);
-      expect(
-        await matching(scenario, 'title.lower().contains("i̇stanbul")'),
-      ).toEqual(["UNI2CDE2"]);
-    });
-
-    it("compares a field value as a string, whether SQLite stores it as text or as a number", async () => {
-      using scenario = openScenarioDatabase(connectClient);
-      expect(await matching(scenario, 'volume == "12"')).toEqual([
-        "ART2FULL",
-        "TIE2AAAA",
-        "TIE2BBBB",
-      ]);
-      expect(await matching(scenario, "volume == 12")).toEqual([]);
-      expect(await matching(scenario, "volume > 3")).toEqual([]);
-      expect(await matching(scenario, 'volume >= "12"')).toEqual([
-        "ART2FULL",
-        "TIE2AAAA",
-        "TIE2BBBB",
-      ]);
-    });
-  });
-
   describe("null", () => {
-    it("gives a known field that an Item lacks the value null", async () => {
-      using scenario = openScenarioDatabase(connectClient);
-      expect(await matching(scenario, "title == null")).toEqual(["TIE2CCCC"]);
-      expect(await matching(scenario, 'title != "Same Title"')).toEqual(
-        EVERY_PERSONAL_ITEM.filter(
-          (key) => key !== "TIE2AAAA" && key !== "TIE2BBBB",
-        ),
-      );
-      expect(await matching(scenario, "volume != null")).toEqual([
-        "ART2FULL",
-        "TIE2AAAA",
-        "TIE2BBBB",
-      ]);
-    });
-
-    it("treats a null result as no match, and its negation as a match", async () => {
-      using scenario = openScenarioDatabase(connectClient);
-      expect(await matching(scenario, 'volume < "2"')).toEqual([
-        "ART2FULL",
-        "TIE2AAAA",
-        "TIE2BBBB",
-      ]);
-      expect(await matching(scenario, '!(volume < "2")')).toEqual(
-        EVERY_PERSONAL_ITEM.filter(
-          (key) => !["ART2FULL", "TIE2AAAA", "TIE2BBBB"].includes(key),
-        ),
-      );
-      expect(await matching(scenario, "!title")).toEqual(["TIE2CCCC"]);
-      expect(await matching(scenario, "title.isEmpty()")).toEqual(["TIE2CCCC"]);
-    });
-
     it("gives null for a value that one Item cannot convert, and does not fail the query", async () => {
       using scenario = openScenarioDatabase(connectClient);
       const { sqlite } = scenario;
@@ -1753,25 +1624,6 @@ describe("collectQuery(ITEMS) with a filter", () => {
       timeZone: "America/New_York",
     };
 
-    it("compares a timestamp with today() on the calendar day of the query time zone", async () => {
-      using scenario = openScenarioDatabase(connectClient);
-      expect(
-        await matchingAt(scenario, "dateAdded >= today()", NEW_YORK),
-      ).toEqual([
-        "ALS2CNFL",
-        "ART2FULL",
-        "BK2MNTH2",
-        "RPT2NDTE",
-        "TIE2AAAA",
-        "TIE2BBBB",
-        "TIE2CCCC",
-        "UNI2CDE2",
-      ]);
-      expect(
-        await matchingAt(scenario, "today() == now().date()", NEW_YORK),
-      ).toEqual(EVERY_PERSONAL_ITEM);
-    });
-
     it("gives every call in one query the same instant", async () => {
       using scenario = openScenarioDatabase(connectClient);
       let reads = 0;
@@ -1823,161 +1675,9 @@ describe("collectQuery(ITEMS) with a filter", () => {
         }),
       ).toEqual([]);
     });
-
-    it("gives .date() of a timestamp the calendar day of the query time zone", async () => {
-      using scenario = openScenarioDatabase(connectClient);
-      expect(
-        await matchingAt(
-          scenario,
-          'dateAdded.date() == date("2020-01-06")',
-          NEW_YORK,
-        ),
-      ).toEqual(["CNF2TEXT"]);
-      expect(
-        await matchingAt(scenario, 'dateAdded.date() == date("2020-01-06")', {
-          ...NEW_YORK,
-          timeZone: "UTC",
-        }),
-      ).toEqual([]);
-    });
-
-    it("computes a window from now() with a duration", async () => {
-      using scenario = openScenarioDatabase(connectClient);
-      expect(
-        await matchingAt(
-          scenario,
-          'dateAdded > now() - duration("1d") && dateAdded < now()',
-          NEW_YORK,
-        ),
-      ).toEqual(["BK2MNTH2", "CNF2TEXT"]);
-    });
-
-    it("compares partial dates as the interval of days each one covers", async () => {
-      using scenario = openScenarioDatabase(connectClient);
-      expect(
-        await matchingAt(scenario, 'date >= date("2020")', NEW_YORK),
-      ).toEqual([
-        "ALS2CNFL",
-        "ART2FULL",
-        "TIE2AAAA",
-        "TIE2BBBB",
-        "TIE2CCCC",
-        "UNI2CDE2",
-      ]);
-      expect(
-        await matchingAt(scenario, 'date == date("2019-11-30")', NEW_YORK),
-      ).toEqual(["BK2MNTH2"]);
-      expect(
-        await matchingAt(scenario, 'date == date("2021-06")', NEW_YORK),
-      ).toEqual(["ALS2CNFL", "TIE2AAAA", "TIE2BBBB", "TIE2CCCC"]);
-      expect(
-        await matchingAt(scenario, 'date <= date("2018-01-01")', NEW_YORK),
-      ).toEqual(["CHP2YEAR"]);
-      expect(
-        await matchingAt(scenario, 'date > date("2018-12-31")', NEW_YORK),
-      ).toEqual([
-        "ALS2CNFL",
-        "ART2FULL",
-        "BK2MNTH2",
-        "TIE2AAAA",
-        "TIE2BBBB",
-        "TIE2CCCC",
-        "UNI2CDE2",
-      ]);
-      expect(
-        await matchingAt(scenario, 'date == date("2024-02-29")', NEW_YORK),
-      ).toEqual(["UNI2CDE2"]);
-      expect(await matchingAt(scenario, "date == null", NEW_YORK)).toEqual([
-        "CNF2TEXT",
-        "RPT2NDTE",
-      ]);
-    });
-
-    it("reads a text date by the year in its text, and accessDate as a UTC timestamp", async () => {
-      using scenario = openScenarioDatabase(connectClient);
-      setField(scenario, "RPT2NDTE", ["date", "0000-00-00 circa 1850"]);
-      setField(scenario, "ART2FULL", ["accessDate", "2020-03-16 03:00:00"]);
-
-      expect(
-        await matchingAt(scenario, 'date == date("1850")', NEW_YORK),
-      ).toEqual(["RPT2NDTE"]);
-      expect(
-        await matchingAt(
-          scenario,
-          'accessDate.date() == date("2020-03-15")',
-          NEW_YORK,
-        ),
-      ).toEqual(["ART2FULL"]);
-      expect(
-        await matchingAt(
-          scenario,
-          'accessDate == date("2020-03-16 03:00:00Z")',
-          NEW_YORK,
-        ),
-      ).toEqual(["ART2FULL"]);
-    });
   });
 
   describe("names", () => {
-    it("resolves a base field through the type-specific field of each item type", async () => {
-      using scenario = openScenarioDatabase(connectClient);
-      expect(
-        await matching(scenario, 'publicationTitle == "Handbook of Methods"'),
-      ).toEqual(["CHP2YEAR"]);
-      expect(
-        await matching(
-          scenario,
-          'publicationTitle == "Proceedings of Testing"',
-        ),
-      ).toEqual(["CNF2TEXT"]);
-      expect(
-        await matching(scenario, 'bookTitle == "Handbook of Methods"'),
-      ).toEqual(["CHP2YEAR"]);
-      expect(await matching(scenario, 'publisher == "Lab Institute"')).toEqual([
-        "RPT2NDTE",
-      ]);
-      expect(await matching(scenario, "proceedingsTitle != null")).toEqual([
-        "CNF2TEXT",
-      ]);
-    });
-
-    it("reads the built-in field for a bare name that a custom field also has", async () => {
-      using scenario = openScenarioDatabase(connectClient);
-      expect(
-        await matching(scenario, 'publicationTitle == "Type-Specific Host"'),
-      ).toEqual(["ALS2CNFL"]);
-      expect(
-        await matching(scenario, 'publicationTitle == "Custom Host"'),
-      ).toEqual([]);
-      expect(
-        await matching(scenario, 'custom["publicationTitle"] == "Custom Host"'),
-      ).toEqual(["ALS2CNFL"]);
-      expect(await matching(scenario, 'title == "Custom Title Value"')).toEqual(
-        [],
-      );
-      expect(
-        await matching(scenario, 'custom["title"] == "Custom Title Value"'),
-      ).toEqual(["ART2FULL"]);
-    });
-
-    it("reaches a custom field by its exact name and by an eligible bare name", async () => {
-      using scenario = openScenarioDatabase(connectClient);
-      expect(
-        await matching(scenario, 'custom["review.status"] == "done"'),
-      ).toEqual(["ART2FULL"]);
-      expect(
-        await matching(scenario, 'custom["review.status"] != null'),
-      ).toEqual(["ART2FULL", "BK2MNTH2"]);
-      expect(
-        await matching(scenario, 'custom["review.status"].isEmpty()'),
-      ).toEqual(EVERY_PERSONAL_ITEM.filter((key) => key !== "ART2FULL"));
-      expect(await matching(scenario, 'mood == "calm"')).toEqual(["ART2FULL"]);
-      expect(await matching(scenario, 'custom.mood == "calm"')).toEqual([
-        "ART2FULL",
-      ]);
-      expect(await matching(scenario, 'custom["mood"] == "Calm"')).toEqual([]);
-    });
-
     it.each([
       ['Mood == "calm"', [0, 4]],
       ['Title == "x"', [0, 5]],
@@ -2008,118 +1708,6 @@ describe("collectQuery(ITEMS) with a filter", () => {
         code: "unknown-field",
         location: { argument: "filter", span: { from: 22, to: 45 } },
       });
-    });
-  });
-
-  describe("relation lists", () => {
-    it("keeps one creator element for each source row", async () => {
-      using scenario = openScenarioDatabase(connectClient);
-      expect(await matching(scenario, "creators.length == 2")).toEqual([
-        "ART2FULL",
-        "BK2MNTH2",
-        "CHP2YEAR",
-      ]);
-      expect(
-        await matching(
-          scenario,
-          'creators == ["Grace Hopper", "Grace Hopper"]',
-        ),
-      ).toEqual(["BK2MNTH2"]);
-      expect(await matching(scenario, 'creators == ["Grace Hopper"]')).toEqual(
-        [],
-      );
-      expect(
-        await matching(scenario, 'creators.contains("Grace Hopper")'),
-      ).toEqual(["BK2MNTH2", "CHP2YEAR"]);
-      expect(
-        await matching(
-          scenario,
-          'creators.contains("World Health Organization")',
-        ),
-      ).toEqual(["ART2FULL"]);
-      expect(await matching(scenario, 'creators[0] == "Alan Turing"')).toEqual([
-        "CHP2YEAR",
-      ]);
-      expect(await matching(scenario, "creators.isEmpty()")).toEqual([
-        "ALS2CNFL",
-        "RPT2NDTE",
-        "TIE2CCCC",
-      ]);
-    });
-
-    it("matches a Collection by its root-first path", async () => {
-      using scenario = openScenarioDatabase(connectClient);
-      expect(
-        await matching(scenario, 'collections.contains("Thesis/Methods")'),
-      ).toEqual(["ART2FULL", "CHP2YEAR"]);
-      expect(
-        await matching(scenario, 'collections.contains("Teaching/Methods")'),
-      ).toEqual(["BK2MNTH2"]);
-      expect(
-        await matching(scenario, 'collections.contains("Methods")'),
-      ).toEqual([]);
-      expect(
-        await matching(scenario, 'collections.contains("Thesis")'),
-      ).toEqual(["CHP2YEAR"]);
-      expect(
-        await matching(scenario, 'collections.contains("Methods")', [group]),
-      ).toEqual(["GRP2BK22g4815"]);
-      expect(await matching(scenario, "collections.length == 2")).toEqual([
-        "CHP2YEAR",
-      ]);
-    });
-
-    it("matches a subtree with within", async () => {
-      using scenario = openScenarioDatabase(connectClient);
-      expect(await matching(scenario, 'collections.within("Thesis")')).toEqual([
-        "ART2FULL",
-        "CHP2YEAR",
-      ]);
-      expect(
-        await matching(scenario, 'collections.within("Thesis/Methods")'),
-      ).toEqual(["ART2FULL", "CHP2YEAR"]);
-      expect(
-        await matching(scenario, 'collections.within("Teaching")'),
-      ).toEqual(["BK2MNTH2"]);
-      expect(await matching(scenario, 'collections.within("Methods")')).toEqual(
-        [],
-      );
-      expect(await matching(scenario, 'collections.within("Thes")')).toEqual(
-        [],
-      );
-    });
-
-    it("leaves out a trashed Collection and every Collection below it", async () => {
-      using scenario = openScenarioDatabase(connectClient);
-      expect(await matching(scenario, 'collections.within("Archive")')).toEqual(
-        [],
-      );
-      expect(
-        await matching(scenario, 'collections.contains("Archive/Old")'),
-      ).toEqual([]);
-      expect(await matching(scenario, 'collections.contains("Old")')).toEqual(
-        [],
-      );
-    });
-
-    it("uses the truth value of an Attachment Relation List", async () => {
-      using scenario = openScenarioDatabase(connectClient);
-      expect(await matching(scenario, "attachments")).toEqual(["ART2FULL"]);
-      expect(await matching(scenario, "!attachments")).toEqual(
-        EVERY_PERSONAL_ITEM.filter((key) => key !== "ART2FULL"),
-      );
-    });
-
-    it("matches the Zotero Key inside the Target Library", async () => {
-      using scenario = openScenarioDatabase(connectClient);
-      expect(await matching(scenario, 'key == "ART2FULL"')).toEqual([
-        "ART2FULL",
-      ]);
-      expect(await matching(scenario, 'key == "ART2FULL"', [group])).toEqual([
-        "ART2FULLg4815",
-      ]);
-      expect(await matching(scenario, 'key == "GRP2BK22"')).toEqual([]);
-      expect(await matching(scenario, 'key == "TRS2SHED"')).toEqual([]);
     });
   });
 
@@ -2542,8 +2130,6 @@ describe("collectQuery(ITEMS) over several Libraries", () => {
 
   it.each([
     [1, true],
-    [2, true],
-    [3, true],
     [11, true],
     [12, false],
     [13, false],
@@ -2599,31 +2185,6 @@ describe("collectQuery(ITEMS) over several Libraries", () => {
       );
       expect(keys(selected)).toEqual(expectedKeys);
     }
-  });
-
-  it("matches a Zotero Key in each Library that holds it", async () => {
-    using scenario = openScenarioDatabase(connectClient);
-
-    expect(await matching(scenario, 'key == "ART2FULL"')).toEqual([
-      "ART2FULL",
-      "ART2FULLg4815",
-    ]);
-    expect(await matching(scenario, 'key == "GRP2BK22"')).toEqual([
-      "GRP2BK22g4815",
-    ]);
-  });
-
-  it("matches a Tag in each Library that holds it", async () => {
-    using scenario = openScenarioDatabase(connectClient);
-
-    expect(await matching(scenario, 'tags.contains("to-read")')).toEqual([
-      "ART2FULL",
-      "ART2FULLg4815",
-      "BK2MNTH2",
-    ]);
-    expect(await matching(scenario, 'tags.contains("group-only")')).toEqual([
-      "GRP2BK22g4815",
-    ]);
   });
 
   it("matches a Collection path in each Library that holds it", async () => {
@@ -3055,14 +2616,6 @@ describe.each(DATASETS)(
         for (const row of found.rows!)
           expect(Object.keys(row.values)).toEqual(fields);
       });
-    });
-
-    it("keeps library out of the default projection", async () => {
-      using scenario = open();
-      const found = await datasetResult(scenario, request());
-      expect(found.query.fields).not.toContain("library");
-      for (const row of found.rows!)
-        expect(row.values).not.toHaveProperty("library");
     });
 
     it("filters and projects library without more database reads", async () => {

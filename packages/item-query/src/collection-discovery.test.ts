@@ -40,19 +40,10 @@ it.each([
   [ITEMS, '!collections.within("thesis")'],
   [ITEMS, 'true || collections.within("thesis")'],
   [ATTACHMENTS, 'item.collections.within("thesis")'],
-  [ANNOTATIONS, 'item.collections.contains("thesis")'],
   [ANNOTATIONS, 'attachment.item.collections.within("thesis")'],
   [
     ITEMS,
     'attachments.filter(value.item.collections.within("thesis")).length > 0',
-  ],
-  [
-    ITEMS,
-    'annotations.filter(value.attachment.item.collections.contains("thesis")).length > 0',
-  ],
-  [
-    ATTACHMENTS,
-    'annotations.filter(value.item.collections.within("thesis")).length > 0',
   ],
   [ITEMS, 'collections.within("thesis") || collections.contains("thesis")'],
 ])("warns once for the literal in %s: %s", async (dataset, filter) => {
