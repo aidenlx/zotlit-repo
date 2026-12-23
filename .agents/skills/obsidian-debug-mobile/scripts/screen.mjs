@@ -31,8 +31,8 @@ tap --css <selector>
              finds a notice or the bottom bar fast.
 --hold <ms>  how long the finger stays down (default 60). 1300 is a long press.
 
-A touch on an iPhone or iPad needs iOS 27 or later. Below that, list works, and
-tap() of eval.mjs clicks in the page.
+A touch needs an iPhone with iOS 27 or later. On an older one and on an iPad,
+list works, and tap() of eval.mjs clicks in the page.
 
   Android: uiautomator dump gives the elements, and adb shell input the touch.
   iPhone:  the accessibility inspector and the touch service of the developer
@@ -98,7 +98,7 @@ function placeInPage(all, { css, nth }) {
   const [x, y] = [box.left + box.width / 2, box.top + box.height / 2];
   const top = page.elementFromPoint(x, y);
   // The settings of an iPhone are a sheet at the bottom of the screen, and iOS reports no offset for it.
-  const isIosSheet = document.body.hasClass("is-ios") && view !== window && page === app.setting.modalEl.ownerDocument;
+  const isIosSheet = document.body.hasClass("is-ios") && page === app.setting.modalEl.ownerDocument;
   return JSON.stringify({
     at: [x + view.screenX, y + view.screenY + (isIosSheet ? innerHeight - view.innerHeight : 0)],
     over: element.contains(top) ? null : (top?.outerHTML.slice(0, 120) ?? "nothing"),

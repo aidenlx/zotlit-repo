@@ -37,7 +37,8 @@ Each line that it prints says what the hold found or left, and what it repaired.
          next start of Obsidian. When the page answered at begin and does not
          answer now, it starts Obsidian again, as relaunch.mjs does, and then
          does that. It names each secret of begin that is gone, but not a
-         secret of a test (${TEST_SECRET_PREFIX}…). It reads no value of a secret.`,
+         secret of a test (${TEST_SECRET_PREFIX}…), or the two vaults when another
+         vault is open now. It reads no value of a secret.`,
   exits: {
     0: "done; each line says what it found, what it did, and what it could not repair",
     1: "it failed or ran past its time limit; the next hold of the phone does its work at its begin",

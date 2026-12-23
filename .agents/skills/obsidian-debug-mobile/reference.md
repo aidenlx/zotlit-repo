@@ -14,8 +14,8 @@ Seen on the Pixel 7a (Android 17, WebView 158) and the iPhone (iOS 18.6) with Ob
 
 Read in the code of Obsidian 1.15.1, and seen on the emulator on 2026-12-23.
 
-- **From 1.16 on**, each vault has its own secrets (read in the code of 1.16.2). Obsidian copies the shared ones into each vault that it finds at the first start. The rules below stay, because they are also right there. The secrets of a disposable vault stay in the keychain after `disposable-vault.mjs remove`, and the next vault with this name has them again.
-- On Android and iOS, all vaults of the device use one keychain. `app.secretStorage.listSecrets()` gives the secrets of every vault, and `deleteSecret(id)` deletes a secret for every vault: a disposable vault has no secrets of its own. There is no `removeSecret`.
+- **From 1.16 on**, each vault has its own secrets (read in the code of 1.16.2). Obsidian copies the shared ones into each vault that it finds at the first start.
+- Before 1.16, on Android and iOS, all vaults of the device use one keychain. `app.secretStorage.listSecrets()` gives the secrets of every vault, and `deleteSecret(id)` deletes a secret for every vault: a disposable vault has no secrets of its own. There is no `removeSecret`.
 - Obsidian keeps the secrets in one record, `secrets-encrypted`, of the secure storage of the app. On the desktop, each vault has its own record, in the `localStorage` key `<app.appId>-secrets-encrypted`.
 - `phone.mjs` puts the refusal of `deleteSecret` in the page before each expression. It stays until a page reload or the end of the hold.
 - These ways go round the refusal: a new or empty value over a secret with `setSecret`, which the plugin also uses; a write to the internals of `app.secretStorage`; and a raw `adb`, CDP or `pymobiledevice3` call after a page reload, before the next script call.
@@ -35,7 +35,7 @@ Read in the code of Obsidian 1.16.2 and seen on an iPhone 16 (iOS 27.3), a Pixel
 - **Bottom bar of the iPhone:** its buttons take the touches from 49 px above the bar that they draw (iPhone 16). A sidebar has no such zone.
 - **Long press on the iPhone:** Obsidian opens the menu itself, 800 ms after `touchstart` and 1200 ms on a draggable element. iOS starts to drag a draggable element or a link after 650 ms, and that stops the menu, unless the element uses the drag manager of Obsidian.
 
-`all(<selector>)` of `eval.mjs` searches each of these windows. `screen.mjs` sees all of it, as the user does. To touch an element of a page, use `screen.mjs tap --css <selector>`, and use a name for a native one: on the iPhone, a search by name moves the focus of the screen reader, which scrolls the page.
+`all(<selector>)` of `eval.mjs` searches each of these windows. `screen.mjs` sees all of it, as the user does.
 
 ## Leaves and taps
 
@@ -56,8 +56,8 @@ Read in the code of Obsidian 1.15.1 (`refs/obsidian-app-1.15.1/app.js`, line num
 | Attach again an iPhone or iPad that usbmuxd dropped, with no cable | `device-slot run` after it gives the hold, and `repair` for a phone that no session holds: they re-enumerate its USB device with [`usb-reenumerate.c`](../../../packages/scripts/lib/usb-reenumerate.c), as a new plug does; `device-slot.test.ts` |
 | Tell "not connected", "on the cable but dropped by usbmuxd" (with the time of the drop) and "reachable" apart | `linkProblem` and `readDropTimes` in `device-slot.ts`; `device-slot.test.ts` |
 | Restart adb only when it lost an Android device | `repairAdb`: a restart re-enumerates each Android device, so it leaves adb running when adb lists them all |
-| Bring Obsidian back with no restart | `background.mjs`: it launches with `--no-kill-existing` or the launcher intent, and exits 3 when the pid or the page's `timeOrigin` changed |
-| Start Obsidian again only on purpose | `startObsidianAgain` in `phone.mjs`, the only code that passes `--kill-existing` or `force-stop`; `relaunch.mjs` calls it, and `handover.mjs` at the end of a hold whose page answered at its start and does not answer now |
+| Bring Obsidian back with no restart | `background.mjs`: it launches with `ios-launch.py … keep` or the launcher intent, and exits 3 when the pid or the page's `timeOrigin` changed |
+| Start Obsidian again only on purpose | `startObsidianAgain` in `phone.mjs`, the only code that passes `kill` to `ios-launch.py`, or `force-stop`; `relaunch.mjs` calls it, and `handover.mjs` at the end of a hold whose page answered at its start and does not answer now |
 | Serve files on a route that the phone reaches, and stop the server | `serve.mjs`: `adb reverse` to `127.0.0.1` on Android, the LAN address on the iPhone, both removed at the end |
 | Reach the held iPhone, not the first one that usbmuxd lists | A hold of an iPhone sets `PYMOBILEDEVICE3_UDID`, so a `pymobiledevice3` call with no `--udid` in the command reaches it; the scripts also pass `--udid` |
 | Run pymobiledevice3 through mise and uv | The scripts. Prose only for a manual `pmd` call in ios.md |

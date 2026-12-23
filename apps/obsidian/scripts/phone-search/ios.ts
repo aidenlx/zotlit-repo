@@ -102,10 +102,7 @@ export async function hangRecord(dir: string, what: string): Promise<string> {
 }
 
 export function iosTransport(repo: string): PhoneTransport {
-  const evalScript = join(
-    repo,
-    ".agents/skills/obsidian-debug-mobile/scripts/ios-eval.py",
-  );
+  const scripts = join(repo, ".agents/skills/obsidian-debug-mobile/scripts");
   return {
     memory: "WebContent",
     host: async () =>
@@ -114,15 +111,13 @@ export function iosTransport(repo: string): PhoneTransport {
         .flat()
         .find((address) => address?.family === "IPv4" && !address.internal)!
         .address,
-    evaluate: (file, seconds) => device([evalScript, file, String(seconds)]),
+    evaluate: (file, seconds) =>
+      device([join(scripts, "ios-eval.py"), file, String(seconds)]),
     relaunch: async () => {
-      const launched = await pymobiledevice3([
-        "developer",
-        "dvt",
-        "launch",
-        "--userspace",
-        "--kill-existing",
+      const launched = await device([
+        join(scripts, "ios-launch.py"),
         "md.obsidian",
+        "kill",
       ]);
       if (launched.status !== 0)
         throw new Error(

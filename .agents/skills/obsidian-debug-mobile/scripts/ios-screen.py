@@ -99,6 +99,8 @@ def largest_change(plain, marked):
 
 
 async def touch(rsd, x_fraction: float, y_fraction: float, hold: float) -> None:
+    if rsd.product_type.startswith("iPad"):
+        raise RuntimeError("iOS accepts the touch on an iPad and gives it to no app: use tap() of eval.mjs")
     x = round(x_fraction * TOUCH_RANGE)
     y = round(y_fraction * TOUCH_RANGE)
     async with touch_session(rsd) as screen:
