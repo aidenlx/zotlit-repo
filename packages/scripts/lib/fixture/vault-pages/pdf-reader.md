@@ -9,8 +9,8 @@ all PDFs**. Then select each link below. Turn the setting off again at the end.
 
 The desktop check, `pnpm e2e --project=desktop src/reader.e2e.ts`, covers each
 table below in ZotLit Reader alone, with its own **Open all PDFs** setting
-(`-t R-5`) and the password prompt (`-t E-14`). The last row of **Rendering and
-theme** stays manual.
+(`-t R-5`) and the password prompt (`-t E-14`). The theme colours,
+a wrong password, **Cancel** and the comparison of the two views stay manual.
 
 ## The setting
 

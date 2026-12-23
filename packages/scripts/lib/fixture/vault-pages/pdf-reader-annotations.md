@@ -24,8 +24,9 @@ the pop-out window. It also checks the annotation links in the tab that already
 shows the PDF and in a background tab, which loads the PDF only when the tab
 shows, a reload after the file changes on disk, links that name a second Attachment of the same file, and, with the setting
 off, an annotation link from a tab of Obsidian's own PDF view, which then shows
-the ZotLit PDF reader. The highlight popup and the popup of a selected
-Annotation stay manual checks.
+the ZotLit PDF reader. It also checks that the popup of a text
+selection opens in the window of the reader. What each popup offers stays a
+manual check.
 
 ## Opens from ZotLit
 
