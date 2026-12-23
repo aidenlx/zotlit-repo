@@ -1,21 +1,31 @@
 import type { ReaderDocument } from "#/core/document/document.ts";
 
-import type { StructuredChar } from "@zotlit/pdf-structure";
+import type { StructuredChar, TextColumn } from "@zotlit/pdf-structure";
 import {
   readableChars,
   structureChars,
+  textColumns,
   zoteroChars,
 } from "@zotlit/pdf-structure";
 
+interface PageText {
+  readonly chars: readonly StructuredChar[];
+  readonly columns: readonly TextColumn[];
+}
+
 export class PageChars {
-  #loaded = new Map<number, readonly StructuredChar[]>();
+  #loaded = new Map<number, PageText>();
 
   clear(): void {
     this.#loaded = new Map();
   }
 
   get(pageIndex: number): readonly StructuredChar[] | null {
-    return this.#loaded.get(pageIndex) ?? null;
+    return this.#loaded.get(pageIndex)?.chars ?? null;
+  }
+
+  columns(pageIndex: number): readonly TextColumn[] | null {
+    return this.#loaded.get(pageIndex)?.columns ?? null;
   }
 
   async load(document: ReaderDocument, pageIndex: number): Promise<void> {
@@ -27,11 +37,12 @@ export class PageChars {
     ]);
     if (!page || !content || loaded.has(pageIndex)) return;
     const [left = 0, bottom = 0, right = 0, top = 0] = page.view;
-    const { chars } = structureChars(
+    const structured = structureChars(
       pageIndex,
       [left, bottom, right, top],
       zoteroChars(content),
     );
-    loaded.set(pageIndex, readableChars(chars));
+    const chars = readableChars(structured.chars);
+    loaded.set(pageIndex, { chars, columns: textColumns(chars) });
   }
 }

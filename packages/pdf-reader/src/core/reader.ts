@@ -395,7 +395,7 @@ class Reader<H> {
     this.#press = press;
     const document = this.#root.ownerDocument;
     const { clientX, clientY } = event;
-    const signal = AbortSignal.any([press.signal, this.#viewer.signal]);
+    const { signal } = press;
     const up = (released: PointerEvent) => {
       press.abort();
       if (
@@ -882,6 +882,7 @@ class Reader<H> {
     this.#keepLatest();
     this.#extensions[Symbol.dispose]();
     this.#disposed = true;
+    this.#press?.abort();
     this.#stopWatch();
     this.#stopTheme();
     this.#resize?.disconnect();

@@ -5,6 +5,8 @@ export type {
   ZoteroChar,
 } from "#chars.ts";
 export { structureChars, zoteroChars } from "#chars.ts";
+export type { TextColumn } from "#columns.ts";
+export { textColumns } from "#columns.ts";
 export type { PageLabelSource, PreviousAnnotation } from "#page-label.ts";
 export { alignPageLabel, extractPageLabels } from "#page-label.ts";
 export type { NearestChar } from "#pointing.ts";

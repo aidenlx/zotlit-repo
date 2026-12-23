@@ -444,7 +444,7 @@ export class ReaderSelection implements Disposable {
       state.span.head.pageIndex === pageIndex
         ? headCharIndex(state.span)
         : undefined;
-    const near = nearestChar(chars, { x, y }, from);
+    const near = nearestChar(this.#text.columns(pageIndex)!, { x, y }, from);
     if (!near) return;
     if (state.by === "word") {
       const { from: start, to } = wordAt(chars, near.index);
@@ -514,7 +514,7 @@ export class ReaderSelection implements Disposable {
     const pageIndex = view.id - 1;
     const chars = this.#text.get(pageIndex);
     const [x, y] = pagePoint(view, point.x, point.y);
-    const near = chars && nearestChar(chars, { x, y });
+    const near = chars && nearestChar(this.#text.columns(pageIndex)!, { x, y });
     if (!near || near.pdfDistance * view.viewport.scale > WORD_REACH_PX)
       return null;
     const { from, to } = wordAt(chars, near.index);
@@ -529,7 +529,7 @@ export class ReaderSelection implements Disposable {
     const chars = view && this.#text.get(view.id - 1);
     if (!chars) return null;
     const [x, y] = pagePoint(view, point.x, point.y);
-    const near = nearestChar(chars, { x, y });
+    const near = nearestChar(this.#text.columns(view.id - 1)!, { x, y });
     return (
       near && {
         pageIndex: view.id - 1,

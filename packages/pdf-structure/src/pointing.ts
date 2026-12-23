@@ -1,7 +1,7 @@
-import type { Rect, StructuredChar } from "#chars.ts";
+import type { StructuredChar } from "#chars.ts";
+import type { TextColumn, TextLine } from "#columns.ts";
 
-/** A finger misses a line more easily than a column, so a finger past the end of a line stays on that line. */
-const ACROSS_LINES_WEIGHT = 3;
+import { alongOf, gap, middle, overlaps } from "#columns.ts";
 
 interface Point {
   readonly x: number;
@@ -13,72 +13,100 @@ export interface NearestChar {
   readonly pdfDistance: number;
 }
 
-const vertical = ({ rotation }: StructuredChar) =>
-  rotation === 90 || rotation === 270;
-
-function gaps([x1, y1, x2, y2]: Rect, x: number, y: number) {
-  return [Math.max(x1 - x, x - x2, 0), Math.max(y1 - y, y - y2, 0)] as const;
+function least<T>(
+  values: readonly T[],
+  costOf: (value: T) => readonly [number, number],
+): T | undefined {
+  let best: { readonly value: T; readonly cost: readonly number[] } | undefined;
+  for (const value of values) {
+    const cost = costOf(value);
+    const lower =
+      !best ||
+      cost[0] < best.cost[0]! ||
+      (cost[0] === best.cost[0] && cost[1] < best.cost[1]!);
+    if (lower) best = { value, cost };
+  }
+  return best?.value;
 }
 
-function closest(
-  chars: readonly StructuredChar[],
+const distances = (
+  { vertical, along, across }: Pick<TextLine, "vertical" | "along" | "across">,
   { x, y }: Point,
-  counts: (char: StructuredChar) => boolean = () => true,
-): NearestChar | null {
-  let nearest: NearestChar | null = null;
-  let best = Number.POSITIVE_INFINITY;
-  for (const [index, char] of chars.entries()) {
-    if (!counts(char)) continue;
-    const [dx, dy] = gaps(char.inlineRect, x, y);
-    const weighed = vertical(char)
-      ? Math.hypot(dx * ACROSS_LINES_WEIGHT, dy)
-      : Math.hypot(dx, dy * ACROSS_LINES_WEIGHT);
-    if (weighed >= best) continue;
-    best = weighed;
-    nearest = { index, pdfDistance: Math.hypot(dx, dy) };
-  }
-  return nearest;
+) =>
+  vertical
+    ? { along: gap(along, y), across: gap(across, x) }
+    : { along: gap(along, x), across: gap(across, y) };
+
+const sameRow = (a: TextLine, b: TextLine) =>
+  a.vertical === b.vertical &&
+  (gap(a.across, middle(b.across)) === 0 ||
+    gap(b.across, middle(a.across)) === 0);
+
+function columnsInReach(
+  columns: readonly TextColumn[],
+  point: Point,
+  previousIndex: number | undefined,
+): readonly TextColumn[] {
+  const under = columns.filter((column) => {
+    const { along, across } = distances(column, point);
+    return along === 0 && across === 0;
+  });
+  if (under.length > 0) return under;
+  const held =
+    columns.find(({ lines }) =>
+      lines.some(
+        ({ firstIndex, chars }) =>
+          previousIndex !== undefined &&
+          previousIndex >= firstIndex &&
+          previousIndex < firstIndex + chars.length,
+      ),
+    ) ??
+    least(columns, (column) => {
+      const { along, across } = distances(column, point);
+      return [Math.hypot(along, across), 0];
+    });
+  return columns.filter(
+    ({ vertical, along }) =>
+      vertical === held!.vertical && overlaps(along, held!.along),
+  );
 }
 
-function lineExtent(
-  chars: readonly StructuredChar[],
-  index: number,
-): readonly [number, number] {
-  const axis = vertical(chars[index]!) ? 1 : 0;
-  let start = index;
-  while (start > 0 && !chars[start - 1]!.lineBreakAfter) start--;
-  let low = Number.POSITIVE_INFINITY;
-  let high = Number.NEGATIVE_INFINITY;
-  for (const char of chars.slice(start)) {
-    low = Math.min(low, char.inlineRect[axis]);
-    high = Math.max(high, char.inlineRect[axis + 2]!);
-    if (char.lineBreakAfter) break;
-  }
-  return [low, high];
-}
-
+/** The line comes from the height of the finger, and then the character from its place along that line. */
 export function nearestChar(
-  chars: readonly StructuredChar[],
+  columns: readonly TextColumn[],
   point: Point,
   previousIndex?: number,
 ): NearestChar | null {
-  const nearest = closest(chars, point);
-  const held = previousIndex === undefined ? undefined : chars[previousIndex];
-  if (!nearest || !held) return nearest;
-  const other = chars[nearest.index]!;
-  if (vertical(held) !== vertical(other)) return nearest;
-  const axis = vertical(held) ? 1 : 0;
-  const [low, high] = lineExtent(chars, previousIndex!);
-  const [otherLow, otherHigh] = lineExtent(chars, nearest.index);
-  const at = axis === 1 ? point.y : point.x;
-  const sameColumn = otherLow <= high && otherHigh >= low;
-  if (sameColumn || (at >= otherLow && at <= otherHigh)) return nearest;
-  return closest(
-    chars,
-    point,
-    (char) =>
-      char.inlineRect[axis] <= high && char.inlineRect[axis + 2]! >= low,
+  const lines = columnsInReach(columns, point, previousIndex).flatMap(
+    (column) => column.lines,
   );
+  const nearest = least(lines, (line) => [
+    distances(line, point).across,
+    Math.abs(middle(line.across) - (line.vertical ? point.x : point.y)),
+  ]);
+  if (!nearest) return null;
+  const { vertical } = nearest;
+  const inRow = lines
+    .filter((line) => sameRow(line, nearest))
+    .flatMap(({ chars, firstIndex }) =>
+      chars.map((char, at) => {
+        const [x1, y1, x2, y2] = char.inlineRect;
+        const { along, across } = distances(
+          {
+            vertical,
+            along: alongOf(char, vertical),
+            across: vertical ? [x1, x2] : [y1, y2],
+          },
+          point,
+        );
+        return { index: firstIndex + at, along, across };
+      }),
+    );
+  const { index, along, across } = least(inRow, (char) => [
+    char.along,
+    char.across,
+  ])!;
+  return { index, pdfDistance: Math.hypot(along, across) };
 }
 
 export function offsetBeside(
