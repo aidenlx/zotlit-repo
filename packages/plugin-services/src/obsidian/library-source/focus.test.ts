@@ -59,24 +59,40 @@ it.effect("counts a focused popout window of the app as focus", () =>
 );
 
 it.effect(
-  "counts the app as away while another app covers it on Android, where the document keeps the focus",
+  "counts the app as away while another app covers it on Android, where the document keeps the focus and the visibility changes before or after the focus events",
   () =>
     Effect.gen(function* () {
       const main = new FakeWindow();
       main.focused = true;
+      const show = (state: DocumentVisibilityState) => {
+        main.document.visibilityState = state;
+        main.dispatchEvent(new Event("visibilitychange"));
+      };
       const seen = yield* Queue.unbounded<boolean>();
       yield* Stream.runForEach(
         windowFocus(Stream.never, Effect.succeed([main]), main),
         (on) => Queue.offer(seen, on),
       ).pipe(Effect.forkScoped({ startImmediately: true }));
       const start = yield* Queue.take(seen);
-      main.document.visibilityState = "hidden";
       main.dispatchEvent(new Event("blur"));
+      show("hidden");
       const covered = yield* Queue.take(seen);
-      main.document.visibilityState = "visible";
       main.dispatchEvent(new Event("focus"));
+      show("visible");
       const back = yield* Queue.take(seen);
-      expect([start, covered, back]).toEqual([true, false, true]);
+      show("hidden");
+      main.dispatchEvent(new Event("blur"));
+      const coveredAgain = yield* Queue.take(seen);
+      show("visible");
+      main.dispatchEvent(new Event("focus"));
+      const backAgain = yield* Queue.take(seen);
+      expect([start, covered, back, coveredAgain, backAgain]).toEqual([
+        true,
+        false,
+        true,
+        false,
+        true,
+      ]);
     }).pipe(Effect.scoped),
 );
 

@@ -226,7 +226,11 @@ it.effect(
       yield* account.change(SIGNED_OUT);
       yield* until(
         Effect.gen(function* () {
-          yield* expectStatus(source, { kind: "no-key", hidden: true });
+          yield* expectStatus(source, {
+            kind: "no-key",
+            hidden: true,
+            signIn: true,
+          });
           expect(built.workers[0]!.stopped).toBe(true);
         }),
       );
@@ -236,6 +240,57 @@ it.effect(
       yield* account.change(connectedAs(KEY));
       yield* until(expectStatus(source, { kind: "running" }));
       expect(built.removed).toEqual([]);
+    }).pipe(Effect.scoped),
+);
+
+it.effect(
+  "keeps the library closed for a new sign-in with no Zotero connection, also after a restart",
+  () =>
+    Effect.gen(function* () {
+      const { device, replica } = yield* syncedDevice(KEY);
+      const notConnected = {
+        kind: "no-account-key",
+        state: { kind: "not-connected" },
+      } as const;
+      yield* Effect.scoped(
+        Effect.gen(function* () {
+          const account = fakeAccountZotero(connectedAs(KEY));
+          const built = yield* setup({ device, replica, account });
+          const source = yield* serviceOf(built);
+          yield* account.change({ kind: "not-connected" });
+          yield* until(
+            Effect.gen(function* () {
+              yield* expectStatus(source, notConnected);
+              expect(built.workers[0]!.stopped).toBe(true);
+            }),
+          );
+        }),
+      );
+      const account = fakeAccountZotero({ kind: "not-connected" });
+      const built = yield* setup({ device, replica, account });
+      const source = yield* serviceOf(built);
+      yield* expectStatus(source, notConnected);
+      expect(built.workers).toEqual([]);
+      expect(replica).toMatchObject({ account: 42, committed: true });
+    }).pipe(Effect.scoped),
+);
+
+it.effect(
+  "asks a signed-in researcher for the chosen key and not for a sign-in when its secret is empty",
+  () =>
+    Effect.gen(function* () {
+      const built = yield* setup({
+        source: "web-api",
+        key: KEY,
+        account: fakeAccountZotero(connectedAs(KEY)),
+      });
+      const source = yield* serviceOf(built);
+      built.secrets.set(SECRET_NAME, "");
+      yield* Effect.flip(source.syncNow);
+      expect((yield* source.view).status).toEqual({
+        kind: "no-key",
+        hidden: true,
+      });
     }).pipe(Effect.scoped),
 );
 

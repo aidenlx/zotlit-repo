@@ -109,7 +109,7 @@ export const windowFocus = (
         const windows = yield* watchWindows(
           { changes, open, main },
           {
-            types: ["focus", "blur"],
+            types: ["focus", "blur", "visibilitychange"],
             onEvent: (_win, _event, watched) => check(watched),
             onChange: check,
           },

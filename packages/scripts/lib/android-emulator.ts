@@ -50,7 +50,8 @@ const CHROME_FLAGS = [
   "--no-default-browser-check",
   "--no-first-run",
   "--disable-component-update",
-  "--disable-features=OptimizationHints,OptimizationGuideModelDownloading",
+  // IPH_CCTMinimized is a help bubble on the first Custom Tab. It takes the first Back.
+  "--disable-features=IPH_CCTMinimized,OptimizationHints,OptimizationGuideModelDownloading",
 ];
 /** Google apps of the system image that download their updates in the first seconds after each boot. A run discards its disk, so without a block each run downloads them again: 25 to 80 MB in the first minute. */
 export const OFFLINE_PACKAGES = [
@@ -64,7 +65,7 @@ const USED_MARKER = "/data/local/tmp/zotlit-used";
 const READY_PREFIX = "zotlit-ready-";
 const HELD = "another Mobile run holds the emulator";
 /** Part of the snapshot name. Increase it when makeReadySnapshot changes, so that each run makes the snapshot again. */
-export const READY_RECIPE = 2;
+export const READY_RECIPE = 3;
 
 export const androidHome =
   process.env.ANDROID_HOME ?? "/opt/homebrew/share/android-commandlinetools";

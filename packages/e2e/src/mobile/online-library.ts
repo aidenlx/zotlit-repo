@@ -4,7 +4,6 @@ import { readFile } from "node:fs/promises";
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
 import { join } from "node:path";
-import { setTimeout as delay } from "node:timers/promises";
 
 import {
   CLOUD_ORIGINS_KEY,
@@ -478,33 +477,29 @@ export async function signOutFromSettings(): Promise<void> {
   await closeSettings();
 }
 
-// Chrome drops a Back that comes while the page loads.
-const leaveInAppBrowser = (what: string) =>
-  waitForDevice(
-    async () => {
-      const top = await topActivity();
-      if (top === CUSTOM_TAB) {
-        await adb(["shell", "input", "keyevent", "KEYCODE_BACK"]);
-        await delay(1000);
-      }
-      return top;
-    },
+async function leaveInAppBrowser(what: string): Promise<void> {
+  await waitForDevice(
+    () => inObsidian(() => document.visibilityState, undefined),
     {
-      ready: (top) => top === OBSIDIAN,
-      what,
+      ready: (state) => state === "hidden",
+      what: "the in-app browser to cover Obsidian",
     },
   );
+  await adb(["shell", "input", "keyevent", "KEYCODE_BACK"]);
+  await waitForDevice(topActivity, {
+    ready: (top) => top === OBSIDIAN,
+    what,
+  });
+}
 
 async function signInWithCode(cloud: Cloud): Promise<void> {
   await waitForDevice(topActivity, {
     ready: (top) => top === CUSTOM_TAB,
     what: "the sign-in page of the stand-in to open in the in-app browser",
   });
-  await adb(["shell", "input", "keyevent", "KEYCODE_BACK"]);
-  await waitForDevice(topActivity, {
-    ready: (top) => top === OBSIDIAN,
-    what: "Obsidian to come back after Back in the in-app browser",
-  });
+  await leaveInAppBrowser(
+    "Obsidian to come back after Back in the in-app browser",
+  );
   await signInDialog(
     (state) => state === "waiting",
     "the Sign-in dialog to offer a sign-in with a code",
