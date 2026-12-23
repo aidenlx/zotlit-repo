@@ -2276,8 +2276,17 @@
   "notice_write_conflict": "此标注已在 Zotero 中更改。",
   "notice_write_conflict_detail": "您的编辑未保存。请在标注视图中将其与 Zotero 版本比对。",
   "notice_write_conflict_show": "显示标注",
-  "notice_unsent_decision": "有一条标注需要您决定。",
-  "notice_unsent_decision_detail": "您的更改尚未保存到 Zotero。请选择该标注，再作决定。",
+  "notice_unsent_decision": [
+    {
+      "declarations": ["input count", "local countPlural = count: plural"],
+      "selectors": ["countPlural"],
+      "match": {
+        "countPlural=*": "有 {count} 条标注需要您决定。"
+      }
+    }
+  ],
+  "notice_unsent_decision_detail": "您的更改尚未保存到 Zotero。请选择标注，再作决定。",
+  "notice_unsent_decision_papers": "您的更改尚未保存到 Zotero。ZotLit 设置的 Zotero 页面列出了每篇文献。",
   "command_annot_view_follow_active_tab_name": "在 Zotero 标注中跟随活动标签页",
   "command_annot_view_follow_zotero_reader_name": "在 Zotero 标注中跟随 Zotero 阅读器",
   "command_annot_view_pin_current_item_name": "在 Zotero 标注中固定当前条目",
@@ -2589,7 +2598,7 @@
       "declarations": ["input count", "local countPlural = count: plural"],
       "selectors": ["countPlural"],
       "match": {
-        "countPlural=*": "{count} 条标注需要您决定。请逐条选择标注，再作决定。"
+        "countPlural=*": "{count} 条标注需要您决定。请选择文献，打开对应的标注。"
       }
     }
   ],

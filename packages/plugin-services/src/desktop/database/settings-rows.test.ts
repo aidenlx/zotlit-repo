@@ -192,6 +192,7 @@ const setupOtherData = Effect.fn("setupOtherData")(function* (
     UnsentLibrary.of(
       Option.some({
         changes: Stream.never,
+        open: () => Effect.void,
         left: Effect.succeed(
           unsent === null ? null : { count: unsent, remove },
         ),

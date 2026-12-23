@@ -18,6 +18,7 @@ import { AccountEntry } from "@zotlit/obsidian-kit/account-entry.ts";
 import { awaitConfirm } from "@zotlit/obsidian-kit/confirm.ts";
 import type { ConfirmOptions } from "@zotlit/obsidian-kit/confirm.ts";
 import { ObsidianEnv } from "@zotlit/obsidian-kit/obsidian-env.ts";
+import { leaveSettingsFor } from "@zotlit/obsidian-kit/plugin-host.ts";
 import { toInstant } from "@zotlit/plugin-kernel/worker/effect-clock.ts";
 import * as m from "@zotlit/plugin-messages/messages.ts";
 import { dataSize } from "@zotlit/shared/storage-usage";
@@ -39,7 +40,7 @@ import {
 } from "./status.ts";
 import type { StoredReplicaFolder } from "./stored-replica.ts";
 import { syncOnlineLibrary } from "./sync-action.ts";
-import type { UnsentLeft } from "./unsent-library.ts";
+import type { PaperToDecide, UnsentLeft } from "./unsent-library.ts";
 import { UnsentLibrary, unsentLibraryLines } from "./unsent-library.ts";
 
 import { AUTOMATIC_ZOTERO_LANGUAGE } from "#core/database/settings.ts";
@@ -227,6 +228,20 @@ function renderStatusRow(setting: Setting, ctx: SettingTabContext): () => void {
 
 const unsentLibrary = Effect.map(UnsentLibrary, (library) => library);
 
+function paperLink({ title }: PaperToDecide, open: () => void): HTMLElement {
+  const link = createEl("a", {
+    text: title ?? m.link_notes_untitled(),
+    href: "#",
+  });
+  link.addEventListener("click", (event) => {
+    event.preventDefault();
+    open();
+  });
+  const line = createDiv();
+  line.append(link);
+  return line;
+}
+
 function unsentItem(ctx: SettingTabContext): SettingGroupItem<SettingsKey> {
   return {
     id: "settings_online_unsent",
@@ -242,11 +257,17 @@ function unsentItem(ctx: SettingTabContext): SettingGroupItem<SettingsKey> {
           unsentLibrary,
           Option.match({
             onNone: () => Effect.void,
-            onSome: ({ changes }) =>
+            onSome: ({ changes, open }) =>
               paintEach(changes, (state) =>
                 linesEl.replaceChildren(
                   ...unsentLibraryLines(state).map((text) =>
                     createDiv({ text }),
+                  ),
+                  ...state.toDecide.map((paper) =>
+                    paperLink(
+                      paper,
+                      () => void ctx.tab.run(leaveSettingsFor(open(paper))),
+                    ),
                   ),
                 ),
               ),

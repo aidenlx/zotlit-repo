@@ -1,5 +1,13 @@
 import { it } from "@effect/vitest";
-import { Context, Deferred, Effect, Fiber, Layer } from "effect";
+import {
+  Context,
+  Deferred,
+  Effect,
+  Fiber,
+  Layer,
+  Option,
+  Stream,
+} from "effect";
 import { expect } from "vitest";
 
 import {
@@ -10,6 +18,8 @@ import type { RecordedNotice } from "@zotlit/obsidian-kit/__fixtures__/notifier.
 import type { NoticeAction } from "@zotlit/obsidian-kit/notice.ts";
 // @vitest-environment happy-dom
 import { testEvent } from "@zotlit/plugin-kernel/__fixtures__/event-stream.ts";
+import type { PaperToDecide } from "@zotlit/plugin-services/obsidian/library-source/unsent-library.ts";
+import { UnsentLibrary } from "@zotlit/plugin-services/obsidian/library-source/unsent-library.ts";
 import { ZoteroLocalApi } from "@zotlit/plugin-services/obsidian/zotero-local-api/service.ts";
 import type {
   LocalApiFailure,
@@ -57,6 +67,7 @@ function seam(
     probe?: Effect.Effect<void>;
     cardShown?: boolean;
     online?: CapabilityNoticePorts["online"];
+    toDecide?: readonly PaperToDecide[];
   } = {},
 ) {
   return Effect.gen(function* () {
@@ -79,13 +90,40 @@ function seam(
       layerCapabilityNotices({
         openEditingSettings: () => ran.push("open"),
         cardShown: () => options.cardShown ?? false,
-        revealAnnotation: (annotationKey) =>
-          ran.push(`reveal ${annotationKey}`),
+        revealAnnotation: options.toDecide
+          ? null
+          : (annotationKey) => ran.push(`reveal ${annotationKey}`),
         online: options.online ?? null,
       }).pipe(
         Layer.provide(
           Layer.mergeAll(
             notifier.layer,
+            Layer.succeed(
+              UnsentLibrary,
+              UnsentLibrary.of(
+                Option.map(
+                  Option.fromUndefinedOr(options.toDecide),
+                  (toDecide) => ({
+                    changes: Stream.make({
+                      summary: {
+                        waiting: 0,
+                        refused: 0,
+                        questions: toDecide.length,
+                        notAllowed: 0,
+                        otherAccounts: 0,
+                      },
+                      toDecide,
+                      condition: { kind: "ready" as const },
+                    }),
+                    open: ({ annotationKey }) =>
+                      Effect.sync(() => {
+                        ran.push(`open ${annotationKey}`);
+                      }),
+                    left: Effect.succeed(null),
+                  }),
+                ),
+              ),
+            ),
             Layer.mock(AnnotationRepository, {
               capabilityFor: () => Effect.sync(() => capability),
               mutationFor: () => Effect.sync(() => mutation),
@@ -213,15 +251,58 @@ it.effect("leaves a write conflict to the view that shows its card", () =>
   }).pipe(Effect.scoped),
 );
 
+const ONLINE: CapabilityNoticePorts["online"] = {
+  followAccess: Effect.void,
+  askAccess: () => Effect.void,
+  view: Effect.never,
+};
+
+it.effect(
+  "names the paper of an open question one time at the start, and opens it there",
+  () =>
+    Effect.gen(function* () {
+      const { notifier, ran } = yield* seam({
+        online: ONLINE,
+        toDecide: [
+          {
+            title: "Ten Simple Rules",
+            attachmentKey: ATTACHMENT,
+            annotationKey: ANNOTATION,
+          },
+        ],
+      });
+
+      expect(notifier.notices).toHaveLength(1);
+      expect(noticeContentOf(notifier.notices[0]!.messages[0]).lines).toContain(
+        "Ten Simple Rules",
+      );
+      press(notifier.notices[0]!);
+      expect(ran).toEqual([`open ${ANNOTATION}`]);
+    }).pipe(Effect.scoped),
+);
+
+it.effect("opens the paper that the notice names when several wait", () =>
+  Effect.gen(function* () {
+    const { notifier, ran } = yield* seam({
+      online: ONLINE,
+      toDecide: ["First paper", "Second paper"].map((title, index) => ({
+        title,
+        attachmentKey: `PDF0000${index}`,
+        annotationKey: `MARK000${index}`,
+      })),
+    });
+
+    expect(noticeContentOf(notifier.notices[0]!.messages[0]).lines).toContain(
+      "First paper",
+    );
+    press(notifier.notices[0]!);
+    expect(ran).toEqual(["open MARK0000"]);
+  }).pipe(Effect.scoped),
+);
+
 it.effect("leaves an online question to the popup that shows it", () =>
   Effect.gen(function* () {
-    const { events, notices, notifier } = yield* seam({
-      online: {
-        followAccess: Effect.void,
-        askAccess: () => Effect.void,
-        view: Effect.never,
-      },
-    });
+    const { events, notices, notifier } = yield* seam({ online: ONLINE });
     yield* notices.leaveQuestionsToPopup(
       (annotationKey) => annotationKey === ANNOTATION,
     );

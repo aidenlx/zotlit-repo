@@ -19,9 +19,17 @@ export type SendCondition =
   | { readonly kind: "offline" }
   | { readonly kind: "paused"; readonly until: DateTime.Utc };
 
+export interface PaperToDecide {
+  /** `null`: the paper has no title, or the library does not have it now. */
+  readonly title: string | null;
+  readonly attachmentKey: string;
+  readonly annotationKey: string;
+}
+
 export interface UnsentLibraryState {
   /** `null`: the number is not known, which is not 0. */
   readonly summary: (UnsentSummary & { readonly notAllowed: number }) | null;
+  readonly toDecide: readonly PaperToDecide[];
   readonly condition: SendCondition;
 }
 
@@ -39,7 +47,9 @@ export interface UnsentLeft {
 export class UnsentLibrary extends Context.Service<
   UnsentLibrary,
   Option.Option<{
+    /** Gives the present state first. */
     readonly changes: Stream.Stream<UnsentLibraryState>;
+    readonly open: (paper: PaperToDecide) => Effect.Effect<void>;
     /** `null`: the number is not known, which is not 0. */
     readonly left: Effect.Effect<UnsentLeft | null>;
   }>

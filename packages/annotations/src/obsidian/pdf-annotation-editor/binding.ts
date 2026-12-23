@@ -707,6 +707,7 @@ export class PdfViewBinding implements Disposable, HistorySurface, HoverParent {
         allowEditing: () => this.#gestures.allowEditing(),
       },
       creation,
+      readerSelection: this.#reader.textSelection,
       sortIndex: (position) => this.sortIndex(position),
       adjustRange: (adjustment) => this.adjustRange(adjustment),
       textRotation: this.#textRotation,
@@ -772,6 +773,7 @@ export class PdfViewBinding implements Disposable, HistorySurface, HoverParent {
       parent: this,
       doc: () => this.#view.containerEl.doc,
       surface,
+      viewEl: this.#view.containerEl,
       shown: () => this.#view.containerEl.isShown(),
       variants: {
         selected: {
@@ -844,6 +846,7 @@ export class PdfViewBinding implements Disposable, HistorySurface, HoverParent {
       },
       colors: this.#toolColors,
       surface,
+      readerSelection: this.#reader.textSelection,
       annotations: this.#annotations,
       bridge: this.#bridge,
       writes: this.#writes,

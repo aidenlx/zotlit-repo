@@ -202,5 +202,8 @@ export const refusalOf = ({ wish }: UnsentAnnotation) =>
     ? wish.delivery.refusal
     : null;
 
+export const needsDecision = (record: UnsentAnnotation) =>
+  hasQuestion(record) || refusalOf(record) !== null;
+
 const isRefused = (record: UnsentAnnotation) =>
   !hasQuestion(record) && refusalOf(record) !== null;

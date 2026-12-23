@@ -15,7 +15,7 @@ import {
 import { restrictImports } from "@zotlit/config/restrict-imports";
 
 const hostAgnostic =
-  "The reader core imports @zotlit/pdfjs, @zotlit/ui (the key module ime.ts) and @zotlit/config/regex, and no other ZotLit package. Reach the host through ReaderHost (src/core/host.ts), and put the import in an adapter such as src/obsidian/.";
+  "The reader core imports @zotlit/pdfjs, @zotlit/pdf-structure, @zotlit/ui (the key module ime.ts) and @zotlit/config/regex, and no other ZotLit package. Reach the host through ReaderHost (src/core/host.ts), and put the import in an adapter such as src/obsidian/.";
 
 const zotlitPackagesExcept = (allowed: string[]) => ({
   group: [
@@ -25,7 +25,12 @@ const zotlitPackagesExcept = (allowed: string[]) => ({
   message: hostAgnostic,
 });
 
-const CORE_PACKAGES = ["@zotlit/pdfjs", "@zotlit/ui", "@zotlit/config/regex"];
+const CORE_PACKAGES = [
+  "@zotlit/pdfjs",
+  "@zotlit/pdf-structure",
+  "@zotlit/ui",
+  "@zotlit/config/regex",
+];
 const otherPackages = zotlitPackagesExcept(CORE_PACKAGES);
 const readerState =
   "Reader state lives in effect/reactivity atoms (src/core/state/atoms.ts), and a synchronous state holder is a plain class, as Emitter, PageRegistry, Motion and FindSession are.";

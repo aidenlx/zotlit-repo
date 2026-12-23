@@ -31,6 +31,7 @@ import type {
   SelectionEnd,
   VisibleRange,
 } from "@zotlit/pdf-structure";
+import { annotatableText } from "@zotlit/pdf-structure";
 import { ANNOTATION_COLORS } from "@zotlit/plugin-kernel/annotation-colors.ts";
 import type { EffectBridge } from "@zotlit/plugin-kernel/effect-bridge.ts";
 import {
@@ -39,6 +40,10 @@ import {
 } from "@zotlit/plugin-kernel/effect-log.ts";
 import { themeHook } from "@zotlit/plugin-kernel/theme-hooks.ts";
 import * as m from "@zotlit/plugin-messages/messages.ts";
+import type {
+  ReaderTextSelection,
+  SelectedText as ReaderSelectedText,
+} from "@zotlit/reader-api";
 
 import { inTextEntry, isEditGesture } from "./capability-affordance.ts";
 import { annotationColorMenu } from "./color-menu.ts";
@@ -67,6 +72,7 @@ import type {
 import {
   afterRun,
   createMark,
+  landAfter,
   oneAtATime,
   placeSelection,
   queued,
@@ -209,6 +215,8 @@ function nextInkGroup(): string {
   return `ink-${inkGroupSerial}`;
 }
 
+const SELECTION_HANDLE_ROOM_PX = 44;
+
 interface ClickPress {
   pointerId: number;
   tool: ClickTool;
@@ -298,6 +306,7 @@ export interface MarkCreationDeps {
   focusReader: () => void;
   colors: ToolColorStore;
   surface: ReaderSurface;
+  readerSelection: ReaderTextSelection | null;
   annotations: AnnotationCreates;
   bridge: Pick<EffectBridge, "runSync" | "runPromiseExit" | "runAndForget">;
   writes: BindingWrites;
@@ -342,6 +351,13 @@ export class MarkCreation implements CreationGestures, Disposable {
         if (armed !== null) this.finishDraft();
       }),
     );
+    const { readerSelection } = deps;
+    if (readerSelection) {
+      this.#surfaces.defer(readerSelection.hideBar());
+      this.#surfaces.defer(
+        readerSelection.subscribe((selected) => this.#readerSelected(selected)),
+      );
+    }
   }
 
   get created(): Promise<void> {
@@ -389,7 +405,7 @@ export class MarkCreation implements CreationGestures, Disposable {
     )
       this.finishDraft();
     const inPopup = this.#deps.popup.contains(event.target as Node);
-    if (!inPopup) this.#clear();
+    if (!inPopup && !this.#deps.readerSelection) this.#clear();
     this.#stopResting();
     const client = { x: event.clientX, y: event.clientY };
     if (inPopup || !this.#inPages(event.target as Node | null, client)) {
@@ -425,6 +441,7 @@ export class MarkCreation implements CreationGestures, Disposable {
   }
 
   changed(): void {
+    if (this.#deps.readerSelection) return;
     const floating = this.#floating();
     if (
       floating.kind === "create" &&
@@ -497,7 +514,7 @@ export class MarkCreation implements CreationGestures, Disposable {
   }
 
   unanchored(): void {
-    this.#clear();
+    if (!this.#deps.readerSelection) this.#clear();
   }
 
   grab(event: PointerEvent, { onMark }: { onMark: () => boolean }): void {
@@ -667,6 +684,7 @@ export class MarkCreation implements CreationGestures, Disposable {
     }
     if (floating.kind === "create") {
       this.#clear();
+      this.#deps.readerSelection?.clear();
       return true;
     }
     if (this.#state().armed === null) return false;
@@ -1149,6 +1167,7 @@ export class MarkCreation implements CreationGestures, Disposable {
 
   #collapse(): void {
     this.#deps.containerEl.win.getSelection()?.removeAllRanges();
+    this.#deps.readerSelection?.clear();
   }
 
   #capability(): EditingCapability {
@@ -1224,6 +1243,36 @@ export class MarkCreation implements CreationGestures, Disposable {
       if (shown.move) this.#select(shown.move, read.backward);
     }
     if (trimmed) this.#notify(m.pdf_selection_two_pages());
+    this.#offerOrAnnotate(captured, read.pages);
+  }
+
+  #readerSelected(selection: ReaderSelectedText | null): void {
+    if (!selection) {
+      this.#clear();
+      return;
+    }
+    const annotatable = annotatableText(selection.pages);
+    if (!annotatable) return;
+    const { selected, trimmed } = annotatable;
+    if (trimmed) {
+      this.#notify(m.pdf_selection_two_pages());
+      this.#deps.readerSelection?.endOn(
+        selected.nextPageRects ? selected.pageIndex + 1 : selected.pageIndex,
+      );
+      return;
+    }
+    const gesture = ++this.#gesture;
+    this.#settling = this.#deps.writes(
+      landAfter(this.#writing ? this.#creating : null, () => {
+        if (gesture === this.#gesture) this.#offerOrAnnotate(selected, []);
+      }),
+    );
+  }
+
+  #offerOrAnnotate(
+    captured: SelectedText,
+    pages: readonly SelectionPage[],
+  ): void {
     const { armed, colors } = this.#state();
     if (isSelectionTool(armed)) {
       this.#creating = this.#create({
@@ -1235,8 +1284,7 @@ export class MarkCreation implements CreationGestures, Disposable {
       return;
     }
     const anchorAt =
-      this.#anchorOf(captured) ??
-      anchorFractionOf(read.pages, captured.pageIndex);
+      this.#anchorOf(captured) ?? anchorFractionOf(pages, captured.pageIndex);
     if (!anchorAt) {
       this.#notify(m.pdf_selection_unplaced());
       return;
@@ -1487,7 +1535,10 @@ export class MarkCreation implements CreationGestures, Disposable {
   anchor(): Point | null {
     const floating = this.#floating();
     if (floating.kind !== "create") return null;
-    return this.#pointOf(floating.anchorAt, { inView: true });
+    const at = this.#pointOf(floating.anchorAt, { inView: true });
+    return at && this.#deps.readerSelection
+      ? { x: at.x, y: at.y + SELECTION_HANDLE_ROOM_PX }
+      : at;
   }
 
   /**

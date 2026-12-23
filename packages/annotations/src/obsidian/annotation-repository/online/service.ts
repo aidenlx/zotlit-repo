@@ -1,4 +1,3 @@
-import type { UnsentAnnotation } from "#core/unsent-annotation/model.ts";
 import type { EditingCapability } from "#obsidian/annotation-repository/capability.ts";
 import type { StepHost } from "#obsidian/annotation-repository/core/history-steps.ts";
 import type { AnnotationRepositoryEvent } from "#obsidian/annotation-repository/core/model.ts";
@@ -17,9 +16,9 @@ import { makeEditors, makeSessions, tagEdits, textEdit } from "./editors.ts";
 import { makeGestures } from "./gestures.ts";
 import { makeLists } from "./lists.ts";
 import { unsentStatus } from "./questions.ts";
-import { refusalOf, UnsentAnnotations } from "./unsent-annotations.ts";
+import { needsDecision, UnsentAnnotations } from "./unsent-annotations.ts";
 
-import { hasQuestion, nextStep } from "#core/unsent-annotation/model.ts";
+import { nextStep } from "#core/unsent-annotation/model.ts";
 import { recordStep } from "#obsidian/annotation-repository/core/history-record.ts";
 import {
   canRedo,
@@ -240,7 +239,7 @@ const makeRepository = Effect.fnUntraced(function* (access: OnlineEditAccess) {
       const { key: annotationKey, attachmentKey } = (after ?? before)!;
       publish({ _tag: "annotations-changed", attachmentKey });
       publish({ _tag: "annotation-changed", annotationKey });
-      if (needsDecision(after) && !needsDecision(before))
+      if (after && needsDecision(after) && !(before && needsDecision(before)))
         publish({ _tag: "write-conflict", annotationKey, attachmentKey });
     }),
   );
@@ -396,8 +395,5 @@ const conflictAsStored = (write: Effect.Effect<MutationState>) =>
   Effect.map(write, (outcome) =>
     outcome.kind === "conflict" ? IDLE : outcome,
   );
-
-const needsDecision = (record: UnsentAnnotation | null) =>
-  record !== null && (hasQuestion(record) || refusalOf(record) !== null);
 
 const WRITABLE: EditingCapability = { kind: "writable" };
