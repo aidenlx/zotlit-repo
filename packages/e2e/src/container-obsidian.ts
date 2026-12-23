@@ -95,7 +95,7 @@ export default async function setup() {
         );
       }
       version = await call(["version"]).catch(() => undefined);
-      if (version && !version.startsWith("Error:")) break;
+      if (version === OBSIDIAN_VERSION_PAIR) break;
       await delay(250);
     }
     if (version !== OBSIDIAN_VERSION_PAIR) {
