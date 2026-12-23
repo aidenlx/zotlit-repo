@@ -129,7 +129,7 @@ describe.skipIf(FIXTURE_LIBRARY === null)(
     );
 
     it.effect(
-      "marks each term of the search in one field, the exact word for a term before the prefix term",
+      "marks the longer words of each term of the search in one field",
       () =>
         Effect.gen(function* () {
           using index = indexedFile(SEED);
@@ -140,7 +140,9 @@ describe.skipIf(FIXTURE_LIBRARY === null)(
             {
               comment: [
                 [0, 4],
+                [9, 14],
                 [15, 20],
+                [22, 29],
               ],
             },
           ]);

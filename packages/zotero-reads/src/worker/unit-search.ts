@@ -1,8 +1,10 @@
 import { Array as Arr, Effect } from "effect";
 
+import type { ZoteroDatabase } from "@zotlit/db";
 import type {
   ItemWindowRow,
   MarkUnit,
+  SearchScope,
   SearchToken,
   UnitQuery,
   UnitRank,
@@ -16,6 +18,7 @@ import {
   newestPapers as readNewestPapers,
   papersWithCreators,
   readUnitIndexMeta,
+  searchByZoteroKey,
   unitBuildProgress,
   unitMarks,
   unitMatch,
@@ -28,7 +31,12 @@ import {
   unitWindowRanks,
   unitWindowRows,
 } from "@zotlit/db/search";
-import { UNIT_WINDOW } from "@zotlit/db/search/limits";
+import {
+  PAPER_STARTS,
+  UNIT_STARTS,
+  UNIT_WINDOW,
+} from "@zotlit/db/search/limits";
+import type { WordStarts } from "@zotlit/db/search/limits";
 import type {
   FoundUnits,
   MarksRequest,
@@ -46,6 +54,8 @@ import { withLogCategory } from "@zotlit/plugin-kernel/worker/effect-log-categor
 import { failureFacts } from "@zotlit/shared/log-text";
 
 import type { ReadWith } from "./item-scan.ts";
+import { papersWithCitationKey } from "./paper-keys.ts";
+import { cleanQuery, zoteroKeyOf } from "./query.ts";
 
 const TURN_TERM_CHARACTERS = 100_000;
 
@@ -60,6 +70,9 @@ const SET_UNITS_PER_TURN = 5000;
 /** The span of the unit IDs of one turn: SQLite also reads the matches of other papers between them. The longest turn for a word in most of 650,000 units is 14 ms with the first span and 17 ms with the second. A prefix costs the same in each turn, so it gets fewer turns. */
 const SET_UNIT_SPAN = 80_000;
 const SET_PREFIX_UNIT_SPAN = 160_000;
+
+/** Above each score of bm25, so the papers that a key names come first, in their order. */
+const KEY_SCORE = 1e6;
 
 const NO_RANKS: UnitWindowRanks = { more: false, ranks: [] };
 
@@ -123,6 +136,8 @@ export interface FindOptions {
 interface Ranked {
   readonly hit: SearchHit;
   readonly score: number;
+  /** Of two hits with one score, the one changed last comes first. */
+  readonly modified: string;
 }
 
 interface Found {
@@ -176,12 +191,28 @@ const relevance =
   (a: Ranked, b: Ranked): number => {
     if (a.hit.kind !== b.hit.kind)
       return KIND_ORDER.indexOf(a.hit.kind) - KIND_ORDER.indexOf(b.hit.kind);
-    if (a.score !== b.score) return b.score - a.score;
+    if (a.score !== b.score) return b.score > a.score ? 1 : -1;
+    if (a.modified !== b.modified) return a.modified < b.modified ? 1 : -1;
     if (a.hit.key !== b.hit.key) return a.hit.key < b.hit.key ? -1 : 1;
     return (
       libraryPlace.get(a.hit.libraryID)! - libraryPlace.get(b.hit.libraryID)!
     );
   };
+
+/** The papers whose Zotero key or citation key the search gives, when it is one word with no quotes. */
+function papersWithKey(
+  db: ZoteroDatabase,
+  terms: SearchRequest["terms"],
+  scope: SearchScope,
+): number[] {
+  const [term, ...others] = terms.flat();
+  if (term === undefined || others.length > 0 || term.quoted || term.excluded)
+    return [];
+  const key = zoteroKeyOf(cleanQuery(term.text));
+  const named = key === null ? [] : searchByZoteroKey(db, key, scope);
+  const cited = papersWithCitationKey(db, term.text, scope).keys();
+  return [...new Set([...named.map(({ itemID }) => itemID), ...cited])];
+}
 
 export const findUnits = <E>(
   readWith: ReadWith<E>,
@@ -211,6 +242,7 @@ export const findUnits = <E>(
               within === undefined
                 ? itemWindowRanks(db, {
                     match: unitMatch(query),
+                    broad: query.broad,
                     window,
                     below: cursor?.items,
                   })
@@ -218,19 +250,35 @@ export const findUnits = <E>(
                     more: false,
                     ranks: itemSetRanks(db, {
                       match: unitMatch(query),
+                      broad: query.broad,
                       itemIDs: within,
                     }),
                   },
             );
+      const papers = within && new Set(within);
+      const keyed =
+        cursor !== undefined || query === null || query.broad
+          ? []
+          : (yield* turn((db) =>
+              papersWithKey(db, request.terms, {
+                libraryIDs,
+                limit: papers === undefined ? window : Number.MAX_SAFE_INTEGER,
+              }),
+            )).filter((itemID) => papers?.has(itemID) ?? true);
+      const known = new Set(keyed);
+      const ranked = [
+        ...keyed.map((itemID, place) => ({ itemID, rank: place - KEY_SCORE })),
+        ...found.ranks.filter(({ itemID }) => !known.has(itemID)),
+      ];
       const rows: ItemWindowRow[] = [];
-      for (const ranks of Arr.chunksOf(found.ranks, rowsPerTurn))
+      for (const ranks of Arr.chunksOf(ranked, rowsPerTurn))
         rows.push(
           ...(yield* turn((db) =>
             itemWindowRows(db, { ranks, libraryIDs, hit: request.hit }),
           )),
         );
       return {
-        ranked: rows.map(({ itemID, libraryID, key, score }) => ({
+        ranked: rows.map(({ itemID, libraryID, key, modified, score }) => ({
           hit: {
             kind: "item",
             key,
@@ -240,6 +288,7 @@ export const findUnits = <E>(
             parentItemID: itemID,
           },
           score,
+          modified,
         })),
         indexes: [
           {
@@ -259,7 +308,9 @@ export const findUnits = <E>(
     within: readonly number[],
   ) {
     const match = unitMatch(query);
-    const size = query.prefix ? SET_PREFIX_UNIT_SPAN : SET_UNIT_SPAN;
+    const size = query.positive.flat().some(({ prefix }) => prefix)
+      ? SET_PREFIX_UNIT_SPAN
+      : SET_UNIT_SPAN;
     const unitIDs: number[] = [];
     for (const papers of Arr.chunksOf(within, SET_PAPERS_PER_TURN))
       for (const unitID of yield* turn((db) => unitsOfPapers(db, papers)))
@@ -267,7 +318,7 @@ export const findUnits = <E>(
     const ranks: UnitRank[] = [];
     for (const span of unitSpans(unitIDs, size))
       for (const rank of yield* turn((db) =>
-        unitSetRanks(db, { match, unitIDs: span }),
+        unitSetRanks(db, { match, broad: query.broad, unitIDs: span }),
       ))
         ranks.push(rank);
     return ranks;
@@ -288,7 +339,10 @@ export const findUnits = <E>(
                 ),
               )),
             };
-      const query = unitQuery(request.terms, tokens, unitKinds);
+      const query = unitQuery(request.terms, tokens, {
+        kinds: unitKinds,
+        starts: UNIT_STARTS,
+      });
       const match =
         meta._tag === "outdated" || query === null || libraryIDs.length === 0
           ? null
@@ -299,7 +353,14 @@ export const findUnits = <E>(
       }) =>
         match === null
           ? Effect.succeed(NO_RANKS)
-          : turn((db) => unitWindowRanks(db, { match, window, ...range }));
+          : turn((db) =>
+              unitWindowRanks(db, {
+                match,
+                broad: query!.broad,
+                window,
+                ...range,
+              }),
+            );
       const units = cursor?.units;
       const ranked =
         request.within !== undefined &&
@@ -323,7 +384,11 @@ export const findUnits = <E>(
           )),
         );
       return {
-        ranked: rows.map(({ score, ...hit }) => ({ hit, score })),
+        ranked: rows.map(({ score, modified, ...hit }) => ({
+          hit,
+          score,
+          modified,
+        })),
         indexes: [
           {
             index: "units",
@@ -429,8 +494,21 @@ export const markUnits = <E>(
     const tokens = yield* turn((db) =>
       unitTokens(db, request.terms.flat().map(unitTermText)),
     );
-    const query = unitQuery(request.terms, tokens);
-    if (query === null) return noMarks(request);
-    return yield* marksInTurns(turn, request.units, query);
+    const marksOf = (units: readonly MarkUnit[], starts: WordStarts) => {
+      const query = unitQuery(request.terms, tokens, { starts });
+      return query === null || units.length === 0
+        ? Effect.succeed(units.map(() => NO_MARKS))
+        : marksInTurns(turn, units, query);
+    };
+    const { papers = [], units = [] } = Object.groupBy(
+      request.units,
+      ({ kind }) => (kind === "item" ? "papers" : "units"),
+    );
+    const paperMarks = (yield* marksOf(papers, PAPER_STARTS)).values();
+    const ownMarks = (yield* marksOf(units, UNIT_STARTS)).values();
+    return request.units.map(
+      ({ kind }) =>
+        (kind === "item" ? paperMarks : ownMarks).next().value ?? NO_MARKS,
+    );
   }).pipe(Effect.catch(marksFailed(request)));
 };

@@ -1,6 +1,7 @@
 import type { DatabaseSync } from "node:sqlite";
 
-import type { SearchGroup } from "@zotlit/shared/search-string";
+import { searchFold } from "@zotlit/shared/search-fold";
+import type { SearchGroup, SearchTerm } from "@zotlit/shared/search-string";
 
 export function tokenizer(sqlite: DatabaseSync): (text: string) => readonly string[] {
   const statement = sqlite.prepare("select zot_tokens(?) as tokens");
@@ -27,6 +28,8 @@ export interface OracleUnit {
   readonly itemID: number;
   readonly attachmentID: number | null;
   readonly paperID: number | null;
+  /** Of a record only. */
+  readonly citationKey?: string;
   readonly texts: Readonly<Record<string, string>>;
   readonly fields: readonly (readonly string[])[];
 }
@@ -45,21 +48,25 @@ export function readOracleUnits(sqlite: DatabaseSync): OracleUnit[] {
   const records = (
     sqlite
       .prepare(
-        `select s.rowid as itemID, d.libraryID, d.key, s.title, s.shortTitle, s.creators, s.venue, s.year
+        `select s.rowid as itemID, d.libraryID, d.key, d.citationKey, s.title, s.shortTitle, s.creators, s.venue, s.year
           from itemIndex as s join itemIndexItems as d on d.itemID = s.rowid`,
       )
       .all() as {
       itemID: number;
       libraryID: number;
       key: string;
+      citationKey: string;
       title: string;
       shortTitle: string;
       creators: string;
       venue: string;
       year: string;
     }[]
-  ).map(({ itemID, libraryID, key, ...texts }) =>
-    unit({ kind: "item", key, libraryID, itemID, attachmentID: null, paperID: itemID }, texts),
+  ).map(({ itemID, libraryID, key, citationKey, ...texts }) =>
+    unit(
+      { kind: "item", key, libraryID, itemID, attachmentID: null, paperID: itemID, citationKey },
+      texts,
+    ),
   );
   const annotations = (
     sqlite
@@ -112,20 +119,20 @@ export function readOracleUnits(sqlite: DatabaseSync): OracleUnit[] {
 }
 
 const ORACLE_TERMS = 16;
-const ORACLE_PHRASE_TOKENS = 16;
-const ORACLE_PREFIX_CHARACTERS = 5;
+const ORACLE_PHRASE_TOKENS = 12;
 const ORACLE_PREFIX_OR_TERMS = 12;
+const ORACLE_EARLIER_CHARACTERS = 3;
 
 interface Phrase {
-  readonly tokens: readonly string[];
-  readonly prefix: boolean;
+  readonly forms: readonly (readonly string[])[];
+  readonly prefix: (kind: OracleKind) => boolean;
 }
 
 export type UnitMatcher =
   | { readonly cut: true }
   | { readonly cut: false; readonly matches: (unit: OracleUnit) => boolean };
 
-function holds(field: readonly string[], { tokens, prefix }: Phrase): boolean {
+function holds(field: readonly string[], tokens: readonly string[], prefix: boolean): boolean {
   for (let start = 0; start + tokens.length <= field.length; start++)
     if (
       tokens.every((token, at) =>
@@ -138,44 +145,83 @@ function holds(field: readonly string[], { tokens, prefix }: Phrase): boolean {
   return false;
 }
 
+const inUnit = (unit: OracleUnit, { forms, prefix }: Phrase): boolean =>
+  forms.some((form) => unit.fields.some((field) => holds(field, form, prefix(unit.kind))));
+
+const plain = (term: SearchTerm | undefined): term is SearchTerm =>
+  term !== undefined && !term.quoted && !term.excluded;
+
+/** A word such as o'brien, whose parts the index also holds as one word. */
+function joinedParts(text: string, tokens: readonly string[]): readonly string[][] {
+  const parts = text.replaceAll(/^[^\p{L}\p{N}]+|[^\p{L}\p{N}]+$/gu, "").split(/['’ʼ\-‐‑]/u);
+  return tokens.length > 1 && parts.length === tokens.length ? [[tokens.join("")]] : [];
+}
+
+function namedByKey(groups: readonly SearchGroup[]): (unit: OracleUnit) => boolean {
+  const [term, ...others] = groups.flat();
+  if (others.length > 0 || !plain(term)) return () => false;
+  const typed = searchFold(term.text.replace(/^@/, ""));
+  if (/^\p{sc=Latin}{0,2}$/u.test(typed)) return () => false;
+  return ({ key, citationKey }) =>
+    citationKey !== undefined &&
+    (key === term.text.toUpperCase() || citationKey.startsWith(typed));
+}
+
 export function unitMatcher(
   groups: readonly SearchGroup[],
   tokens: (text: string) => readonly string[],
 ): UnitMatcher {
-  const terms = groups.flatMap((group, place) => group.map((term) => ({ term, group: place })));
-  const read = terms.flatMap(({ term, group }, index) => {
-    const own = tokens(term.text);
-    return own.length === 0 ? [] : [{ term, group, index, tokens: own }];
-  });
+  const terms = groups.flatMap((group, place) =>
+    group.map((term) => ({ term, group: place, tokens: tokens(term.text) })),
+  );
+  const wordAt = (index: number) => {
+    const entry = terms[index];
+    return entry && plain(entry.term) && groups[entry.group]!.length === 1
+      ? entry.tokens.join(" ")
+      : null;
+  };
+  const citation = terms.map(
+    (_, index) =>
+      wordAt(index) === "and" ||
+      (wordAt(index) === "et" && wordAt(index + 1) === "al") ||
+      (wordAt(index) === "al" &&
+        (wordAt(index - 1) === "et" || terms[index]!.term.text === "al.")),
+  );
+  const all = terms.filter((entry) => entry.tokens.length > 0);
+  const names = terms.filter((entry, index) => entry.tokens.length > 0 && !citation[index]);
+  const read = names.some(({ term }) => !term.excluded) ? names : all;
   if (read.length > ORACLE_TERMS || read.some((phrase) => phrase.tokens.length > ORACLE_PHRASE_TOKENS))
     return { cut: true };
-  const last = read.findLast(({ term }) => !term.excluded);
+  const last = terms.findLast(({ term }) => !term.excluded);
   const grouped = [
     ...Map.groupBy(
       read.filter(({ term }) => !term.excluded),
       ({ group }) => group,
     ).values(),
   ];
-  const prefixed =
-    grouped.flatMap((group) => (group.length > 1 ? group : [])).length <= ORACLE_PREFIX_OR_TERMS &&
-    last !== undefined &&
-    last.index === terms.findLastIndex(({ term }) => !term.excluded) &&
-    !last.term.quoted &&
-    Array.from(last.tokens.at(-1)!).length >= ORACLE_PREFIX_CHARACTERS;
-  const positive = grouped.map((group) =>
-    group.map((phrase): Phrase => ({ tokens: phrase.tokens, prefix: prefixed && phrase === last })),
-  );
-  const excluded = read
-    .filter(({ term }) => term.excluded)
-    .map((phrase): Phrase => ({ tokens: phrase.tokens, prefix: false }));
+  const inOrGroups = read.filter(
+    ({ term, group }) => !term.excluded && groups[group]!.length > 1,
+  ).length;
+  const phraseOf = (entry: (typeof read)[number]): Phrase => {
+    const long = Array.from(entry.tokens.at(-1)!).length >= ORACLE_EARLIER_CHARACTERS;
+    return {
+      forms: [entry.tokens, ...(plain(entry.term) ? joinedParts(entry.term.text, entry.tokens) : [])],
+      prefix: (kind) =>
+        plain(entry.term) &&
+        inOrGroups <= ORACLE_PREFIX_OR_TERMS &&
+        (kind === "item" || entry === last || long),
+    };
+  };
+  const positive = grouped.map((group) => group.map(phraseOf));
+  const excluded = read.filter(({ term }) => term.excluded).map(phraseOf);
+  const named = namedByKey(groups);
   return {
     cut: false,
     matches: (unit) =>
-      positive.length > 0 &&
-      positive.every((group) =>
-        group.some((phrase) => unit.fields.some((field) => holds(field, phrase))),
-      ) &&
-      !excluded.some((phrase) => unit.fields.some((field) => holds(field, phrase))),
+      named(unit) ||
+      (positive.length > 0 &&
+        positive.every((group) => group.some((phrase) => inUnit(unit, phrase))) &&
+        !excluded.some((phrase) => inUnit(unit, phrase))),
   };
 }
 

@@ -1,7 +1,7 @@
 import {
   UNIT_PHRASE_TOKENS,
-  UNIT_PREFIX_CHARACTERS,
   UNIT_PREFIX_OR_TERMS,
+  UNIT_STARTS,
   UNIT_TERMS,
   UNIT_WINDOW,
 } from "@zotlit/db/search/limits";
@@ -108,15 +108,21 @@ WORDS
   another unit without the word, such as its title or an annotation. A
   search with words needs a word with no - before it.
     ${example({ search: "visualization -definition", fields: "title" })}
-  A word with a hyphen, such as note-taking, finds note-taking and note
-  taking. notetaking finds note-taking, but not note taking.
-  The last word with no - before it also matches the start of a longer
-  word when it has no quotes and ${UNIT_PREFIX_CHARACTERS} letters or more: visua finds Visual and
-  visualization. This holds in an OR group too: (chart OR visua) finds
-  visualization, and (visua OR chart) does not, because chart is the last
-  word. No word does this when the OR groups have more than ${UNIT_PREFIX_OR_TERMS} words
-  together.
+  A word with a hyphen or an apostrophe finds each form: note-taking finds
+  note-taking, note taking and notetaking. notetaking finds note-taking,
+  but not note taking.
+  Each word with no quotes and no - before it also matches the start of a
+  longer word: visua finds Visual and visualization, and prospect theo
+  finds prospect theory. For the whole word only, put it in double quotes.
+  In annotations, child notes and abstracts, a word before the last one
+  needs ${UNIT_STARTS.earlier} letters or more for this. No word does this when the OR groups
+  have more than ${UNIT_PREFIX_OR_TERMS} words together.
     ${example({ search: "visua", fields: "title,matches" })}
+  A search with one word, with or without conditions, also finds the paper
+  with this Zotero key and each paper whose citation key starts with the
+  word, such as vaswani2017. These papers come first.
+  The words and, et and al of a citation do not count: Tversky et al. 1974
+  searches for Tversky and 1974. In double quotes they count.
   OR in capitals, as a word of its own, joins the two words or phrases
   beside it, and a chain a OR b OR c is one group: a unit must hold one
   term of the group. Parentheses with an OR in them hold one group. Each
@@ -173,7 +179,9 @@ ORDER
   With a word and no sort, the rows are in the order of relevance, best
   first: sort=relevance. A row with a match in its record comes first,
   then a row with a match in an annotation, then a row with a match in a
-  child note, then a row with only a match in its abstract. sort=-relevance
+  child note, then a row with only a match in its abstract. When each word
+  has only one or two letters, the newest come first in each of these
+  groups. sort=-relevance
   reverses the order. Another sort orders the rows of the search as it
   orders all rows.
     ${example({ search: "visualization", sort: "-date", fields: "title,date" })}

@@ -19,6 +19,10 @@ export {
   writeUnitStep,
 } from "./units.ts";
 export {
+  boundedPhrase,
+  isBroadWord,
+  joinedForm,
+  phraseForms,
   readUnitIndexMeta,
   unitBuildProgress,
   unitMatch,
