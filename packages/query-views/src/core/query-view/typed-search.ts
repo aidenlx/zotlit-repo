@@ -3,89 +3,15 @@ import type { SearchReading } from "#core/search-input/field.ts";
 import type { FilterTree } from "@zotlit/filter-expression";
 import { filterGroup, topLevelParts } from "@zotlit/filter-expression";
 import { readSearch } from "@zotlit/item-query";
-import type {
-  FilterFieldKind,
-  FilterOperator,
-} from "@zotlit/template-workbench/core/filter-fields/index.ts";
-import {
-  annotationFields,
-  filterFields,
-  formatFilterRow,
-  formatOneAnnotation,
-  parseFilterRow,
-} from "@zotlit/template-workbench/core/filter-fields/index.ts";
 
-import type { QueryFile, QueryFileDataset } from "./query-file.ts";
+import {
+  withConditions,
+  withMatch,
+  withoutMatch,
+} from "./annotation-conditions.ts";
+import type { QueryFile, QueryFileView } from "./query-file.ts";
 import { allViewsDataset, withFilters, withViewSearch } from "./query-file.ts";
 import { searchHasWord } from "./view-search.ts";
-
-/** The condition that says the same of the paper, and the one of a group about one annotation. */
-const MATCH_KINDS: Partial<
-  Record<
-    FilterFieldKind,
-    { readonly paper: FilterFieldKind; readonly annotation: FilterFieldKind }
-  >
-> = {
-  "match-color": { paper: "annotation-color", annotation: "color" },
-  "field:match.color": {
-    paper: "annotation-color",
-    annotation: "field:color",
-  },
-  "match-tags": { paper: "tag-line", annotation: "tag-line" },
-};
-
-const EXCLUDES: ReadonlySet<FilterOperator> = new Set([
-  "is-not",
-  "does-not-contain",
-  "does-not-contain-any",
-]);
-
-const PAPER_OPERATORS: Partial<Record<FilterOperator, FilterOperator>> = {
-  is: "contains",
-  "is-any-of": "contains-any",
-  "is-not": "does-not-contain",
-};
-
-/** A condition on the match stops a view whose search has no word (`match-without-search`), so its color or tag becomes one of the paper. A color and the conditions beside it are true of one match, so they become one group about one annotation, as the search writes them with no word. */
-function withoutMatch(
-  rows: readonly FilterTree[],
-  dataset: QueryFileDataset,
-): readonly FilterTree[] {
-  const fields = filterFields(dataset, { search: true });
-  const read = rows.map((tree) => {
-    const row = typeof tree === "string" ? parseFilterRow(tree, fields) : null;
-    const kinds = row && MATCH_KINDS[row.kind];
-    return { tree, match: kinds ? { row, kinds } : null };
-  });
-  const included = read
-    .flatMap(({ match }) => match ?? [])
-    .filter(({ row }) => !EXCLUDES.has(row.operator));
-  const tags = included.filter(({ row }) => row.kind === "match-tags");
-  const colors = included.filter((match) => !tags.includes(match));
-  const joint =
-    colors.length > 0 && included.length > 1 ? [...colors, ...tags] : [];
-  return read.flatMap(({ tree, match }): FilterTree[] => {
-    if (!match) return [tree];
-    const { row, kinds } = match;
-    if (!joint.includes(match)) {
-      const operator = PAPER_OPERATORS[row.operator] ?? row.operator;
-      return [
-        formatFilterRow({ ...row, kind: kinds.paper, operator }, fields) ??
-          tree,
-      ];
-    }
-    if (match !== included[0]) return [];
-    const inside = annotationFields(dataset);
-    return [
-      formatOneAnnotation(
-        joint.flatMap(
-          ({ row, kinds }) =>
-            formatFilterRow({ ...row, kind: kinds.annotation }, inside) ?? [],
-        ),
-      ),
-    ];
-  });
-}
 
 const rowsOf = (filters: FilterTree | undefined): readonly FilterTree[] => {
   if (filters === undefined) return [];
@@ -99,11 +25,12 @@ export function withSearch(
   place: number,
   text: string,
 ): QueryFile {
-  const { from = "annotations", filters } = file.views[place]!;
+  const { from = "annotations", filters, search } = file.views[place]!;
   const next = withViewSearch(file, place, text);
-  if (searchHasWord(text)) return next;
   const rows = rowsOf(filters);
-  const and = withoutMatch(rows, from);
+  const word = searchHasWord(text);
+  if (word && searchHasWord(search)) return next;
+  const and = word ? withMatch(rows, from) : withoutMatch(rows, from);
   return and.length === rows.length && and.every((row, at) => row === rows[at])
     ? next
     : withFilters(next, place, { and });
@@ -150,6 +77,53 @@ export function acceptSearch(
   return written(
     added.length === 0
       ? next
-      : withFilters(next, place, { and: [...rows, ...added] }),
+      : withFilters(next, place, {
+          and:
+            rest === null
+              ? withConditions(rows, added, from)
+              : [...rows, ...added],
+        }),
   );
 }
+
+/** The text of the search field that the file does not hold yet. */
+export interface TypedSearch {
+  readonly text: string;
+  /** The last text with no fault, which the view runs. */
+  readonly runs: string | null;
+  /** The saved view with `runs` in place of its search. */
+  readonly view: QueryFileView;
+  /** What to do with `text` when its answer arrives. */
+  readonly onAnswer: SearchEnding | null;
+}
+
+/** Both save the text. When the file cannot hold it, "accept" keeps it in the field and "close" drops it. */
+export type SearchEnding = "accept" | "close";
+
+/** What the field holds after its text ends, and the file to save when the text can go into it. */
+export function endSearch(
+  file: QueryFile,
+  place: number,
+  {
+    typed,
+    answer,
+    ending,
+  }: { typed: TypedSearch; answer: SearchReading | null; ending: SearchEnding },
+): { readonly typed: TypedSearch | null; readonly file: QueryFile | null } {
+  const accepted = acceptSearch(file, place, { text: typed.text, answer });
+  switch (accepted._tag) {
+    case "Written":
+      return { typed: null, file: accepted.file };
+    case "Unanswered":
+      return { typed: { ...typed, onAnswer: ending }, file: null };
+    case "Held":
+      return {
+        typed: ending === "close" ? null : { ...typed, onAnswer: null },
+        file: null,
+      };
+  }
+}
+
+/** Drops the unsaved text. A text that Enter accepted is not unsaved, also while its answer is on the way. */
+export const dropSearch = (typed: TypedSearch | null): TypedSearch | null =>
+  typed === null || typed.onAnswer === null ? null : typed;

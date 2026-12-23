@@ -7,6 +7,10 @@ import type {
   QueryFileSort,
   QueryFileView,
 } from "#core/query-view/query-file.ts";
+import type {
+  SearchEnding,
+  TypedSearch,
+} from "#core/query-view/typed-search.ts";
 import type { QueryHandle } from "#obsidian/item-query/handle.ts";
 import type { ItemQueryError } from "#obsidian/item-query/service.ts";
 import type { QueryCardFocus } from "#obsidian/query-view/card-focus.ts";
@@ -161,7 +165,11 @@ import {
   sameSort,
   vaultName,
 } from "#core/query-view/query-file.ts";
-import { acceptSearch, withSearch } from "#core/query-view/typed-search.ts";
+import {
+  dropSearch,
+  endSearch,
+  withSearch,
+} from "#core/query-view/typed-search.ts";
 import { searchCoverageNote } from "#core/query-view/view-search.ts";
 import { searchFault } from "#core/search-input/fault.ts";
 import { queryRevisionAtom } from "#obsidian/item-query/atoms.ts";
@@ -258,20 +266,6 @@ const DISPLAY_CHANGES: QueryViewCapabilities = Object.freeze({
   propertyPages: false,
   search: false,
 });
-
-/** The text of the search field that the file does not hold yet. */
-export interface TypedSearch {
-  readonly text: string;
-  /** The last text with no fault, which the view runs. */
-  readonly runs: string | null;
-  /** The saved view with `runs` in place of its search. */
-  readonly view: QueryFileView;
-  /** What to do with `text` when its answer arrives. */
-  readonly onAnswer: SearchEnding | null;
-}
-
-/** Both save the text. When the file cannot hold it, "accept" keeps it in the field and "close" drops it. */
-export type SearchEnding = "accept" | "close";
 
 export interface QueryViewState {
   file: QueryFile | null;
@@ -713,10 +707,11 @@ export class QueryView extends Component implements HistorySurface {
     if (this.state.getState().typed !== null) this.#endSearch("close");
   }
 
-  /** Drops the unsaved text. A text that Enter accepted is not unsaved, also while its answer is on the way. */
   dropSearch(): void {
-    if (this.state.getState().typed?.onAnswer !== null) return;
-    this.state.setState({ typed: null });
+    const { typed } = this.state.getState();
+    const next = dropSearch(typed);
+    if (next === typed) return;
+    this.state.setState({ typed: next });
     this.#choose();
   }
 
@@ -724,31 +719,19 @@ export class QueryView extends Component implements HistorySurface {
     const { file, view } = this.#document;
     if (!file || !view) return;
     const { typed, phase, results } = this.state.getState();
-    const text = typed?.text ?? view.search ?? "";
-    const accepted = acceptSearch(file, file.views.indexOf(view), {
-      text,
+    const next = endSearch(file, file.views.indexOf(view), {
+      typed: typed ?? {
+        text: view.search ?? "",
+        runs: null,
+        view,
+        onAnswer: null,
+      },
       answer: phase === "ready" ? (results?.search ?? null) : null,
+      ending,
     });
-    switch (accepted._tag) {
-      case "Written":
-        this.state.setState({ typed: null });
-        this.#document.replaceFile(accepted.file);
-        return;
-      case "Unanswered":
-        this.state.setState({
-          typed: { runs: null, view, ...typed, text, onAnswer: ending },
-        });
-        return;
-      case "Held":
-        if (ending === "close") {
-          this.state.setState({ typed: null });
-          this.#choose();
-        } else if (typed)
-          this.state.setState({ typed: { ...typed, onAnswer: null } });
-        return;
-      default:
-        accepted satisfies never;
-    }
+    this.state.setState({ typed: next.typed });
+    if (next.file) this.#document.replaceFile(next.file);
+    else if (next.typed === null) this.#choose();
   }
 
   runTask<E>(

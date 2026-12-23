@@ -4,12 +4,28 @@ import { describe, expect, it } from "vitest";
 import type { QuerySearch } from "@zotlit/item-query";
 
 import { parseQueryFile, serializeQueryFile } from "./query-file.ts";
-import { acceptSearch, withSearch } from "./typed-search.ts";
+import type { TypedSearch } from "./typed-search.ts";
+import {
+  acceptSearch,
+  dropSearch,
+  endSearch,
+  withSearch,
+} from "./typed-search.ts";
 
 const fileOf = (more: string, shared = "") =>
   parseQueryFile(
     `${shared}views:\n  - type: table\n    name: Papers\n    from: items\n${more}`,
   );
+
+const rowsFile = (rows: readonly string[], more = "") =>
+  fileOf(
+    `${more}    filters:\n      and:\n${rows
+      .map((row) => `        - ${JSON.stringify(row)}\n`)
+      .join("")}`,
+  );
+
+const YELLOW_A =
+  'annotations.filter(value.colorName == "yellow" && (value.tags.contains("a") || value.attachment.tags.contains("a") || tags.contains("a"))).length > 0';
 
 const tag = { key: "tag", value: "", excluded: false } as const;
 
@@ -50,6 +66,13 @@ describe("acceptSearch", () => {
         search: "memory OR (attention OR focus)",
         filters: undefined,
       },
+    },
+    {
+      name: "leaves no search in the file for an empty text",
+      file: fileOf("    search: old\n"),
+      text: " ",
+      answer: null,
+      expected: { search: undefined, filters: undefined },
     },
     {
       name: "moves each condition to a row after the rows of the view",
@@ -142,13 +165,68 @@ describe("acceptSearch", () => {
   });
 });
 
+describe("acceptSearch of a color or a tag beside those of the view", () => {
+  const YELLOW = 'hasColor("yellow")';
+  const A = 'hasTag("a")';
+  const YELLOW_A_B = YELLOW_A.replace(
+    /\)\.length > 0$/u,
+    ' && (value.tags.contains("b") || value.attachment.tags.contains("b") || tags.contains("b"))).length > 0',
+  );
+  const NOTE =
+    'annotations.filter(value.colorName == "yellow" && value.type == "note").length > 0';
+
+  it.each([
+    { name: "a tag after a color", rows: [YELLOW], added: A, is: [YELLOW_A] },
+    { name: "a color after a tag", rows: [A], added: YELLOW, is: [YELLOW_A] },
+    {
+      name: "a tag after a group",
+      rows: ["x", YELLOW_A, "y"],
+      added: 'hasTag("b")',
+      is: ["x", YELLOW_A_B, "y"],
+    },
+    {
+      name: "a tag that the group has",
+      rows: [YELLOW_A],
+      added: A,
+      is: [YELLOW_A],
+    },
+    {
+      name: "a second color, which no annotation has beside the first",
+      rows: [YELLOW_A],
+      added: 'hasColor("red")',
+      is: [YELLOW_A, 'hasColor("red")'],
+    },
+    {
+      name: "a tag after a group with another condition",
+      rows: [NOTE],
+      added: A,
+      is: [NOTE, A],
+    },
+    {
+      name: "an excluded tag",
+      rows: [YELLOW],
+      added: '!hasTag("a")',
+      is: [YELLOW, '!hasTag("a")'],
+    },
+    {
+      name: "another condition, after a color and a tag that a person set apart",
+      rows: [YELLOW, A],
+      added: "date.year == 2019",
+      is: [YELLOW, A, "date.year == 2019"],
+    },
+  ])("$name", ({ rows, added, is }) => {
+    const answer = answerOf("typed:x", { filter: added, rest: null });
+    const text = "tag:x";
+    expect(accepted(rowsFile(rows), text, { ...answer, text })).toEqual({
+      search: undefined,
+      filters: { and: is },
+    });
+  });
+});
+
 describe("withSearch", () => {
   const withRows = (rows: readonly string[]) =>
-    fileOf(
-      `    search: memory\n    filters:\n      and:\n${rows
-        .map((row) => `        - ${JSON.stringify(row)}\n`)
-        .join("")}`,
-    );
+    rowsFile(rows, "    search: memory\n");
   const LAST_WORD: readonly (readonly [string, string])[] = [
     ['match.colorName == "red"', 'hasColor("red")'],
     [
@@ -202,10 +280,98 @@ describe("withSearch", () => {
     });
   });
 
+  it("keeps one row for a condition of the paper and the same one of the match", () => {
+    const file = withRows(['hasTag("a")', 'match.tags.contains("a")']);
+    expect(withSearch(file, 0, "").views[0]!.filters).toEqual({
+      and: ['hasTag("a")'],
+    });
+  });
+
+  it.each([
+    [['match.colorName == "yellow"']],
+    [['match.color == "#ff6666"']],
+    [['match.colorName != "red"', 'match.tags.contains("a")']],
+    [['match.colorName == "yellow"', 'match.tags.contains("a")', "x"]],
+  ])("gives back %j when a word comes again", (rows) => {
+    const cleared = withSearch(withRows(rows), 0, "");
+    expect(withSearch(cleared, 0, "memory").views[0]!.filters).toEqual({
+      and: rows,
+    });
+  });
+
+  it.each([
+    [['hasColor("yellow")', "x"]],
+    [[YELLOW_A]],
+    [['hasColor("yellow")', 'hasTag("a")']],
+    [['hasColor("yellow", "#ff6666")']],
+    [['annotations.filter(value.type == "note").length > 0']],
+  ])("gives back %j when a word comes and goes", (rows) => {
+    const searched = withSearch(rowsFile(rows), 0, "memory");
+    expect(withSearch(searched, 0, "").views[0]!.filters).toEqual({
+      and: rows,
+    });
+  });
+
+  it("keeps a color and a tag that a person set apart when a word comes", () => {
+    const rows = ['hasColor("yellow")', 'hasTag("a")'];
+    expect(withSearch(rowsFile(rows), 0, "memory").views[0]!.filters).toEqual({
+      and: rows,
+    });
+  });
+
   it("keeps an or group when the last word goes", () => {
     const group = fileOf("    filters:\n      or:\n        - a\n        - b\n");
     expect(withSearch(group, 0, "").views[0]!.filters).toEqual({
       or: ["a", "b"],
     });
+  });
+});
+
+describe("the end of a typed search", () => {
+  const file = fileOf("    search: old\n");
+  const typedOf = (
+    text: string,
+    onAnswer: TypedSearch["onAnswer"] = null,
+  ): TypedSearch => ({ text, runs: text, view: file.views[0]!, onAnswer });
+
+  it.each([
+    { ending: "accept", text: "new", typed: null, saved: "new" },
+    { ending: "close", text: "new", typed: null, saved: "new" },
+    {
+      ending: "accept",
+      text: "year:soon",
+      typed: typedOf("year:soon"),
+      saved: null,
+    },
+    { ending: "close", text: "year:soon", typed: null, saved: null },
+    {
+      ending: "accept",
+      text: "tag:a",
+      typed: typedOf("tag:a", "accept"),
+      saved: null,
+    },
+    {
+      ending: "close",
+      text: "tag:a",
+      typed: typedOf("tag:a", "close"),
+      saved: null,
+    },
+  ] as const)(
+    "$ending of $text before an answer",
+    ({ ending, text, typed, saved }) => {
+      const end = endSearch(file, 0, {
+        typed: typedOf(text),
+        answer: null,
+        ending,
+      });
+      expect(end.typed).toEqual(typed);
+      expect(end.file?.views[0]!.search ?? null).toBe(saved);
+    },
+  );
+
+  it("drops a text on Escape, and keeps one that waits for its answer to be saved", () => {
+    expect(dropSearch(typedOf("tag:a"))).toBeNull();
+    const waits = typedOf("tag:a", "accept");
+    expect(dropSearch(waits)).toBe(waits);
   });
 });
