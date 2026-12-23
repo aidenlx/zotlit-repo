@@ -20,7 +20,7 @@ A transaction whose changed pages pass `spillBytes` writes its oldest ones as st
 - Each segment gets a number that no other segment had, so a cached slot of a dropped segment is never read again.
 - A journal record whose page equals the last commit keeps only its page number and checksum. The other bytes of a journal go to the stored file `<journal>-spill`, which never commits, and count in the limit.
 
-**Cost in billed rows:** one for each changed chunk, and one when the file size changes. A spilled transaction adds one row to write and one to delete for each segment, and one read for each spilled page that SQLite reads again. `src/workerd.test.ts` counts them in Miniflare as Cloudflare bills them.
+**Cost in billed rows:** one for each changed chunk, and one when the file size changes. A spilled transaction adds one row to write and one to delete for each segment, and one read for each spilled page that SQLite reads again. `src/workerd.test.ts` counts the rows of a build with no spill in Miniflare, as Cloudflare bills them.
 
 ## Memory
 

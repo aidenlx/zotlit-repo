@@ -56,4 +56,4 @@ OKLCH values computed from the hex sources via sRGB → linear → OKLab → OKL
 
 The tile is theme-invariant: it carries its own navy ground, so one file serves light and dark UIs.
 
-`PALETTE` in [`packages/plugin-kernel/src/brand.ts`](../packages/plugin-kernel/src/brand.ts) holds the hex values of this table, and its test checks each file of `assets/logo/` against them: a light file takes the light inks, a `-dark` file the dark inks, the tile its navy ground, accent and knockout, and the auto file the dark inks in its dark-scheme rule.
+`PALETTE` in [`packages/plugin-kernel/src/brand.ts`](../packages/plugin-kernel/src/brand.ts) holds the hex values of this table. In `assets/logo/`, a light file takes the light inks, a `-dark` file the dark inks, the tile its navy ground, accent and knockout, and the auto file the dark inks in its dark-scheme rule.

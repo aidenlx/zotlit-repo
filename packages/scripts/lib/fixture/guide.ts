@@ -371,8 +371,7 @@ Regenerate it after a Zotero schema bump:
 
 const CHANGING_THE_FIXTURE_SECTION = `CHANGING THE FIXTURE
 
-Edit packages/scripts/lib/fixture/spec.ts and rebuild.
-packages/scripts/lib/fixture/build.test.ts guards the Fixture Spec properties.`;
+Edit packages/scripts/lib/fixture/spec.ts and rebuild.`;
 
 const C = STRESS_LIBRARY_VALUES.collections;
 

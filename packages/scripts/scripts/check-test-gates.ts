@@ -262,7 +262,7 @@ for (const file of ["package.json", ...packageFiles]) {
 const ungated = tests.filter((file) => !collected.has(file));
 if (ungated.length > 0) {
   console.error(
-    `${ungated.length} test file(s) run in no package test gate (policies/testing-strategy.md):\n${ungated.map((file) => `  ${file}`).join("\n")}`,
+    `${ungated.length} test file(s) run in no package test gate:\n${ungated.map((file) => `  ${file}`).join("\n")}`,
   );
   process.exitCode = 1;
 } else
@@ -273,7 +273,7 @@ if (ungated.length > 0) {
 const policyErrors = await checkTestPolicy(root, gitFiles, vitestProjects);
 if (policyErrors.length > 0) {
   console.error(
-    `Test policy violations (policies/testing-strategy.md):\n${policyErrors.map((error) => `  ${error}`).join("\n")}`,
+    `Test policy violations:\n${policyErrors.map((error) => `  ${error}`).join("\n")}`,
   );
   process.exitCode = 1;
 }

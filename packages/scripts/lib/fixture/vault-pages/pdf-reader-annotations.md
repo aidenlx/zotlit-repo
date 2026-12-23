@@ -19,12 +19,10 @@ Form XObject PDF by the Paired Run check
 `pnpm e2e --project=paired src/paired-mark-handles.e2e.ts -t E-1`, which compares the
 highlight's Page Label and Sort Index with the values Zotero's own reader
 gives. The desktop check, `pnpm e2e --project=desktop src/zotlit-pdf-editor.e2e.ts`,
-covers the annotation links, the Creation Toolbar on a narrow tab, the PDFs
-with no tools, the password prompt, the pop-out window and the plugin reload.
-It also checks the annotation links in the tab that already shows the PDF and
-in a background tab, which loads the PDF only when the tab shows, a background
-tab after ZotLit is turned off and on, a reload after the file changes on disk,
-links that name a second Attachment of the same file, and, with the setting
+covers the annotation links, the PDFs with no tools, the password prompt and
+the pop-out window. It also checks the annotation links in the tab that already
+shows the PDF and in a background tab, which loads the PDF only when the tab
+shows, a reload after the file changes on disk, links that name a second Attachment of the same file, and, with the setting
 off, an annotation link from a tab of Obsidian's own PDF view, which then shows
 the ZotLit PDF reader. The highlight popup and the popup of a selected
 Annotation stay manual checks.

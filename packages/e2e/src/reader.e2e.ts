@@ -1094,7 +1094,7 @@ describe.skipIf(!reachable)("ZotLit Reader alone", () => {
     });
   });
 
-  describe("the Reader's view, its toolbar, sidebar, find, input, links, reading position, theme variables, embeds and fonts", () => {
+  describe("the Reader's view, its toolbar, sidebar, find, input, links, reading position, theme, embeds and fonts", () => {
     registerRunVaultGuard(() => vaultId);
 
     it("keeps the focus that moves elsewhere while a PDF opened with focus still loads", async () => {
