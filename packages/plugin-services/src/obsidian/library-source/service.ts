@@ -521,7 +521,7 @@ const makeLibrarySource = (
     const openLibrary = ({ status }: LibrarySourceView): OpenLibrary => ({
       status,
       key: running && keyOf(running),
-      userID: running?.config.consentedUserID ?? null,
+      consentedUserID: running?.config.consentedUserID ?? null,
     });
     const access = yield* makeOnlineAccess({
       ports: shared.onlineAccess,
@@ -1468,7 +1468,7 @@ const makeLibrarySource = (
       renewWebApi,
       access: access.current,
       accessChanges: access.changes,
-      checkAccess: Effect.asVoid(access.check),
+      checkAccess: Effect.asVoid(access.readOrSync),
       followAccess: access.follow,
       askAccess,
       selectKeySecret,

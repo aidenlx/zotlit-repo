@@ -4,7 +4,7 @@ import type { WebSyncStatus } from "@zotlit/zotero-reads/contract/web-worker-rpc
 
 import type { OnlineLibraryStatus } from "./status.ts";
 import {
-  accessProblemOf,
+  accessProblemText,
   accountStepOf,
   deviceKeyRefused,
   fileProblemKeepsLibrary,
@@ -106,7 +106,7 @@ it.each<
     expect([
       accountStepOf(status),
       deviceKeyRefused(status),
-      accessProblemOf(status) !== null,
+      accessProblemText(status) !== null,
     ]).toEqual(expected);
   },
 );

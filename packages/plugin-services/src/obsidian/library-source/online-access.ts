@@ -14,15 +14,14 @@ import type { DeviceStorage } from "@zotlit/obsidian-kit/obsidian-device-storage
 import type { GroupRoles, KeyDescription } from "@zotlit/zotero-api";
 
 import type { OnlineLibraryStatus } from "./status.ts";
-import { accessProblemOf, accountStepOf, deviceKeyRefused } from "./status.ts";
+import {
+  accessProblemText,
+  accountStepOf,
+  deviceKeyRefused,
+} from "./status.ts";
 
 export const ONLINE_ACCESS_KEY = "zotlit-online-library-access";
 
-/**
- * `no-permission`: the researcher did not give ZotLit edit access.
- * `group-read-only`: the group does not let the researcher edit, so more access
- * for ZotLit changes nothing.
- */
 export const LibraryAccess = Schema.Literals([
   "edit",
   "no-permission",
@@ -32,7 +31,6 @@ export type LibraryAccess = typeof LibraryAccess.Type;
 
 export const OnlineAccess = Schema.Struct({
   userID: Schema.Int,
-  /** `null` when ZotLit cannot read the personal library. */
   library: Schema.NullOr(
     Schema.Struct({ access: LibraryAccess, notes: Schema.Boolean }),
   ),
@@ -40,11 +38,9 @@ export const OnlineAccess = Schema.Struct({
 });
 export type OnlineAccess = typeof OnlineAccess.Type;
 
-/** What ZotLit may edit in the library that is open, for its Zotero user. */
 export type EditAccess =
   | { readonly kind: "unknown" }
   | { readonly kind: "known"; readonly access: OnlineAccess }
-  /** No key of the researcher opens this library. `problem` tells the next step. */
   | { readonly kind: "blocked"; readonly problem: string };
 
 export type SettledAccess = Exclude<EditAccess, { readonly kind: "unknown" }>;
@@ -100,24 +96,22 @@ export interface OnlineAccessPorts {
   readonly read: (
     access: WebApiAccess,
   ) => Effect.Effect<OnlineAccess | "key-refused", OnlineAccessUnread>;
-  /** Opens the page of Zotero where the researcher edits their own key. */
   readonly openKeySettings: Effect.Effect<void>;
 }
 
 export interface OpenLibrary {
   readonly status: OnlineLibraryStatus;
   readonly key: Redacted.Redacted<string> | null;
-  /** The Zotero user whose library this device keeps. */
-  readonly userID: number | null;
+  readonly consentedUserID: number | null;
 }
 
 function editAccessOf(
-  { status, userID }: OpenLibrary,
+  { status, consentedUserID }: OpenLibrary,
   answer: OnlineAccess | null,
 ): EditAccess {
-  const problem = accessProblemOf(status);
+  const problem = accessProblemText(status);
   if (problem !== null) return { kind: "blocked", problem };
-  return answer !== null && answer.userID === userID
+  return answer !== null && answer.userID === consentedUserID
     ? { kind: "known", access: answer }
     : { kind: "unknown" };
 }
@@ -136,10 +130,8 @@ export const makeOnlineAccess = Effect.fnUntraced(function* (deps: {
   {
     readonly current: Effect.Effect<EditAccess>;
     readonly changes: Stream.Stream<EditAccess>;
-    /** `null` when Zotero gave no answer. */
     readonly read: Effect.Effect<OnlineAccess | "key-refused" | null>;
-    /** Reads, and syncs after a refusal, so that the status tells its reason. */
-    readonly check: Effect.Effect<OnlineAccess | "key-refused" | null>;
+    readonly readOrSync: Effect.Effect<OnlineAccess | "key-refused" | null>;
     readonly follow: Effect.Effect<void>;
     readonly forget: Effect.Effect<void>;
   },
@@ -196,7 +188,7 @@ export const makeOnlineAccess = Effect.fnUntraced(function* (deps: {
     ),
     Effect.withSpan("OnlineAccess.read"),
   );
-  const check = Effect.tap(read, (answer) =>
+  const readOrSync = Effect.tap(read, (answer) =>
     answer === "key-refused" ? deps.sync : Effect.void,
   );
 
@@ -211,7 +203,7 @@ export const makeOnlineAccess = Effect.fnUntraced(function* (deps: {
       const sameKey = Equal.equals(key, readWith);
       if (sameKey && groupIDs.every((id) => seenGroups.has(id))) return;
       if (!sameKey && readWith) yield* forget;
-      const answer = yield* check;
+      const answer = yield* readOrSync;
       if (answer !== null) for (const id of groupIDs) seenGroups.add(id);
     }),
   );
@@ -228,7 +220,7 @@ export const makeOnlineAccess = Effect.fnUntraced(function* (deps: {
       (library, answer) => editAccessOf(library, answer),
     ).pipe(Stream.changes),
     read,
-    check,
+    readOrSync,
     follow,
     forget,
   };

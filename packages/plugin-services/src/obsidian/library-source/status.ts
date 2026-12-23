@@ -94,25 +94,20 @@ export const KEY_PROBLEMS: ReadonlySet<WebSyncProblem["_tag"]> = new Set([
   "account-changed",
 ]);
 
-/**
- * Why the researcher has no working key for the open library, with the step
- * that helps. A key that ZotLit cannot check now, for example with no network,
- * is no such reason.
- */
-export function accessProblemOf(status: OnlineLibraryStatus): string | null {
+export function accessProblemText(status: OnlineLibraryStatus): string | null {
   switch (status.kind) {
     case "file-source":
     case "starting":
       return null;
     case "running": {
       const { withoutKey, sync, fromAccount } = status;
-      const refused =
+      const keyProblem =
         sync.problem && !sync.syncing && KEY_PROBLEMS.has(sync.problem._tag)
           ? sync.problem
           : null;
-      if (withoutKey && (refused || withoutKey.kind !== "unavailable"))
+      if (withoutKey && (keyProblem || withoutKey.kind !== "unavailable"))
         return accountZoteroText(withoutKey);
-      return refused && syncProblemText(refused, fromAccount);
+      return keyProblem && syncProblemText(keyProblem, fromAccount);
     }
     default:
       return statusText(status, formatSyncTime);

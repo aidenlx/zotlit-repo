@@ -9,8 +9,8 @@ import type {
 
 export type EditingCapability =
   | { kind: "writable" }
-  /** `problem`: why no key of the researcher opens the online library now. */
-  | { kind: "authorization-required"; online?: true; problem?: string }
+  | { kind: "authorization-required"; online?: never; problem?: never }
+  | { kind: "authorization-required"; online: true; problem?: string }
   | { kind: "authorizing"; awaiting: "zotero" | "obsidian" }
   | { kind: "cooldown"; retryAfter: DateTime.Utc }
   | {
