@@ -103,9 +103,13 @@ await yargs(hideBin(process.argv))
               "The longest time to read the drawings of one page, in milliseconds. Without it there is no limit, so that each computer gives the same record",
           },
         })
-        .check(({ jobs, pdf, list }) => {
+        .check(({ jobs, pdf, list, "graphics-time-limit": timeLimit }) => {
           if (!Number.isInteger(jobs) || jobs < 1)
             throw new Error("--jobs must be a whole number from 1.");
+          if (timeLimit !== undefined && !(timeLimit > 0))
+            throw new Error(
+              "--graphics-time-limit must be a number of milliseconds above 0.",
+            );
           if (pdf.length === 0 && list === undefined)
             throw new Error("Give PDF paths, or --list with a file of paths.");
           return true;
