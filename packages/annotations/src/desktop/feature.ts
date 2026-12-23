@@ -2,6 +2,7 @@ import type { LiteratureNoteServices } from "#obsidian/attachment-open/literatur
 import { Effect, FileSystem, Layer } from "effect";
 
 import { VaultDisk } from "@zotlit/obsidian-kit/obsidian-vault-disk.ts";
+import { Workspace } from "@zotlit/obsidian-kit/obsidian-workspace.ts";
 import { PluginHost } from "@zotlit/obsidian-kit/plugin-host.ts";
 import { ViewRegistry } from "@zotlit/obsidian-kit/view-atoms.ts";
 import { ZoteroPref } from "@zotlit/plugin-services/core/zotero-pref/service.ts";
@@ -73,7 +74,12 @@ export const annotations = extendFeature(obsidianAnnotations, {
       "TargetOpener",
       {
         provides: [TargetOpener],
-        requires: [PdfTargetReader, AttachmentResolver, VaultDisk],
+        requires: [
+          PdfTargetReader,
+          AttachmentResolver,
+          VaultDisk,
+          FileSystem.FileSystem,
+        ],
       },
       layerTargetOpener({
         reader: PdfTargetReader,
@@ -115,7 +121,12 @@ export const annotations = extendFeature(obsidianAnnotations, {
       "PdfTextReading",
       {
         provides: [PdfTextReading],
-        requires: [AttachmentResolver, ReaderConnection, ZoteroReads],
+        requires: [
+          AttachmentResolver,
+          ReaderConnection,
+          Workspace,
+          ZoteroReads,
+        ],
       },
       layerPdfTextReading,
     ),

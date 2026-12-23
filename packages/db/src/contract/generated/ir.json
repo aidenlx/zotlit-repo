@@ -1763,7 +1763,7 @@
         },
         {
           "name": "backlink",
-          "description": "The durable link to this annotation: Zotero's own open link, naming the\nattachment and the annotation by their Zotero keys, with the printed page\nlabel (`zotero://open/library/items/<attachmentKey>?annotation=<key>&page=<pageLabel>`;\n`groups/<groupID>` in place of `library` for a group library). It is a bare\nURL: wrap it in a Markdown link, as the default annotation template does\nwith the page label. Clicked in Obsidian, it opens the PDF in Obsidian's reader on the\nannotation when this computer holds the file, and in Zotero otherwise.\nComputed at the app layer.",
+          "description": "The durable link to this annotation: Zotero's own open link, naming the\nattachment and the annotation by their Zotero keys, with the printed page\nlabel (`zotero://open/library/items/<attachmentKey>?annotation=<key>&page=<pageLabel>`;\n`groups/<groupID>` in place of `library` for a group library). It is a bare\nURL: wrap it in a Markdown link, as the default annotation template does\nwith the page label. Clicked in Obsidian, it opens the PDF in Obsidian's reader on the\nannotation when this computer holds the file.\nComputed at the app layer.",
           "optional": false,
           "type": {
             "kind": "primitive",
@@ -4160,7 +4160,7 @@
         },
         {
           "name": "backlink",
-          "description": "The durable link to this annotation: Zotero's own open link, naming the\nattachment and the annotation by their Zotero keys, with the printed page\nlabel (`zotero://open/library/items/<attachmentKey>?annotation=<key>&page=<pageLabel>`;\n`groups/<groupID>` in place of `library` for a group library). It is a bare\nURL: wrap it in a Markdown link, as the default annotation template does\nwith the page label. Clicked in Obsidian, it opens the PDF in Obsidian's reader on the\nannotation when this computer holds the file, and in Zotero otherwise.\nComputed at the app layer.",
+          "description": "The durable link to this annotation: Zotero's own open link, naming the\nattachment and the annotation by their Zotero keys, with the printed page\nlabel (`zotero://open/library/items/<attachmentKey>?annotation=<key>&page=<pageLabel>`;\n`groups/<groupID>` in place of `library` for a group library). It is a bare\nURL: wrap it in a Markdown link, as the default annotation template does\nwith the page label. Clicked in Obsidian, it opens the PDF in Obsidian's reader on the\nannotation when this computer holds the file.\nComputed at the app layer.",
           "optional": false,
           "type": {
             "kind": "primitive",

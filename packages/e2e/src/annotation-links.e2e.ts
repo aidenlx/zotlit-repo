@@ -517,8 +517,11 @@ async function follow({
         const lands = expectedLanding;
         if (lands === null) {
           await until(
-            () => page.scratch.links!.passed.length > 0,
-            () => "No link reached the system handler",
+            () => {
+              const { passed, notices } = observe();
+              return passed.length > 0 || notices.length > 0;
+            },
+            () => "No link reached the system handler, and no notice came",
           );
         } else {
           const binding = await until(
@@ -1255,26 +1258,26 @@ describe.skipIf(!reachable)("Annotation links", () => {
     expect(outcome).toMatchObject({ reader: lands, passed: [] });
   }, 120000);
 
+  it("shows a notice and hands no link to Zotero for a PDF this computer does not hold", async () => {
+    const url = durableLink("ZZZZZZZ2", "1", {
+      attachmentKey: MISSING_PDF.key,
+    });
+
+    const outcome = await follow({
+      note: noteWith(url),
+      url,
+      gesture: "reading",
+    });
+
+    expect(outcome).toEqual({
+      drawn: false,
+      reader: null,
+      passed: [],
+      notices: [expect.any(String)],
+    });
+  }, 120000);
+
   describe("hands the click to Zotero", () => {
-    it("for a PDF this computer does not hold", async () => {
-      const url = durableLink("ZZZZZZZ2", "1", {
-        attachmentKey: MISSING_PDF.key,
-      });
-
-      const outcome = await follow({
-        note: noteWith(url),
-        url,
-        gesture: "reading",
-      });
-
-      expect(outcome).toEqual({
-        drawn: false,
-        reader: null,
-        passed: [objectContaining({ url })],
-        notices: [],
-      });
-    }, 120000);
-
     it("while the reader's open-file-links setting is off", async () => {
       const url = durableLink(FIRST_PAGE.key, FIRST_PAGE.pageLabel);
 
