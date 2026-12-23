@@ -1,5 +1,3 @@
-import { readFile } from "node:fs/promises";
-
 import type {
   LineFacts,
   PageLink,
@@ -8,25 +6,6 @@ import type {
   TagFacts,
 } from "@zotlit/db/pdf-record";
 import { RECORD_VERSION } from "@zotlit/db/pdf-record";
-import { extractPageStructure } from "@zotlit/pdf-structure/record";
-import { getDocument, GlobalWorkerOptions } from "@zotlit/pdfjs/lib";
-
-GlobalWorkerOptions.workerSrc = import.meta.resolve("@zotlit/pdfjs/worker");
-
-const ASSETS = new URL("../../../scripts/lib/fixture/assets/", import.meta.url);
-
-/** A paper of ten rules, each with a title, and with no bookmarks. */
-export async function paperRecord(): Promise<PageStructureRecord> {
-  const pdf = await readFile(new URL("sandve-2013/sandve-2013.pdf", ASSETS));
-  const task = getDocument({ data: new Uint8Array(pdf), verbosity: 0 });
-  try {
-    return await extractPageStructure(await task.promise, {
-      contentHash: "hash",
-    });
-  } finally {
-    await task.destroy();
-  }
-}
 
 const TEXT = { font: 0, fontSize: 10 };
 const BOLD = { font: 1, fontSize: 14 };

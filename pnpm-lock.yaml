@@ -2139,12 +2139,6 @@ importers:
       '@zotlit/config':
         specifier: workspace:*
         version: link:../config
-      '@zotlit/pdf-structure':
-        specifier: workspace:*
-        version: link:../pdf-structure
-      '@zotlit/pdfjs':
-        specifier: workspace:*
-        version: link:../pdfjs
       oxlint:
         specifier: 'catalog:'
         version: 1.98.0
@@ -2252,6 +2246,9 @@ importers:
       '@zotlit/config':
         specifier: workspace:*
         version: link:../config
+      '@zotlit/pdf-outline':
+        specifier: workspace:*
+        version: link:../pdf-outline
       '@zotlit/pdfjs':
         specifier: workspace:*
         version: link:../pdfjs
@@ -3415,6 +3412,9 @@ importers:
       '@zotlit/obsidian-kit':
         specifier: workspace:*
         version: link:../obsidian-kit
+      '@zotlit/pdf-outline':
+        specifier: workspace:*
+        version: link:../pdf-outline
       '@zotlit/plugin-kernel':
         specifier: workspace:*
         version: link:../plugin-kernel

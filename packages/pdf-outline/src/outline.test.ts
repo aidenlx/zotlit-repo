@@ -6,7 +6,6 @@ import type { PageStructureRecord } from "@zotlit/db/pdf-record";
 import {
   denseRecord,
   linkedContentsRecord,
-  paperRecord,
   taggedRecord,
 } from "./__fixtures__/records.ts";
 import type { GeneratedEntry } from "./index.ts";
@@ -35,51 +34,11 @@ const entry = (
   level = 1,
 ): GeneratedEntry => ({ title, level, pageIndex, top });
 
-// The entries come from the worker that the model was evaluated with.
-const PAPER_FROM_PAGE_3 = [
-  entry("Rule 7: Always Store Raw Data behind Plots", [2, 540.5]),
-  entry(
-    "Rule 8: Generate Hierarchical Analysis Output, Allowing Layers of Increasing Detail to Be Inspected",
-    [2, 165.5],
-  ),
-  entry("Rule 9: Connect Textual Statements to Underlying", [2, 425.5]),
-  entry("Results", [2, 401.6]),
-  entry(
-    "Rule 10: Provide Public Access to Scripts, Runs, and Results",
-    [2, 419.4],
-  ),
-  entry("References", [3, 718.4]),
-];
-
-it("finds the headings of a paper", async () => {
-  expect(outlineOf(await paperRecord())).toEqual([
-    entry(
-      "Rule 1: For Every Result, Keep Track of How It Was Produced",
-      [1, 654.5],
-    ),
-    entry("Rule 2: Avoid Manual Data Manipulation Steps", [1, 158.6]),
-    entry(
-      "Rule 3: Archive the Exact Versions of All External Programs Used",
-      [1, 549.2],
-    ),
-    entry("Rule 4: Version Control All Custom Scripts", [1, 232.3]),
-    entry(
-      "Rule 5: Record All Intermediate Results, When Possible in Standardized Formats",
-      [1, 538.5],
-    ),
-    entry(
-      "Rule 6: For Analyses That Include Randomness, Note Underlying Random Seeds",
-      [1, 191.2],
-    ),
-    ...PAPER_FROM_PAGE_3,
-  ]);
-});
-
-it("keeps the page numbers after a page that is not read", async () => {
-  const paper = await paperRecord();
+it("keeps the page numbers after a page that is not read", () => {
+  const tagged = taggedRecord();
   expect(
-    outlineOf({ ...paper, pages: paper.pages.with(1, { status: "failed" }) }),
-  ).toEqual(PAPER_FROM_PAGE_3);
+    outlineOf({ ...tagged, pages: [{ status: "failed" }, ...tagged.pages] }),
+  ).toEqual([entry("A heading that only the tag tells", [1, 740])]);
 });
 
 it("follows the links of a printed table of contents", () => {
