@@ -196,7 +196,7 @@ const indexedRows = (side: Side, ref: string) =>
     to: Math.max(...side.items.keys()) + 1,
   }).toSorted((a, b) => a.key.localeCompare(b.key));
 
-function readAll(side: Side): unknown {
+function readAll(side: Side): Record<string, unknown> {
   const reads: Record<string, unknown> = {
     libraries: getLibraries(side.db),
     identity: (({ userID, username }) => ({ userID, username }))(
@@ -261,7 +261,28 @@ function readAll(side: Side): unknown {
       ),
     );
   }
-  return byKey(side, reads);
+  const answers: Record<string, unknown> = {};
+  for (const [name, value] of Object.entries(
+    byKey(side, reads) as Record<string, unknown>,
+  )) {
+    if (!(LIBRARIES as readonly string[]).includes(name)) answers[name] = value;
+    else
+      for (const [reader, answer] of Object.entries(
+        value as Record<string, unknown>,
+      ))
+        answers[`${name} ${reader}`] = answer;
+  }
+  return answers;
+}
+
+function expectSameReads(
+  actual: Record<string, unknown>,
+  expected: Record<string, unknown>,
+  context = "",
+): void {
+  expect(Object.keys(actual)).toEqual(Object.keys(expected));
+  for (const [name, answer] of Object.entries(expected))
+    expect(actual[name], `${context}${name}`).toEqual(answer);
 }
 
 describe("the columns that the replica fills differently from the client", () => {
@@ -279,8 +300,12 @@ describe("the columns that the replica fills differently from the client", () =>
         Number((changed as { changes: number }).changes),
         column,
       ).toBeGreaterThan(0);
+      expectSameReads(
+        readAll(describeSide(local.replica.db)),
+        before,
+        `${column}: `,
+      );
     }
-    expect(readAll(describeSide(local.replica.db))).toEqual(before);
   });
 
   it("names every column of the parity list that has one", () => {
@@ -296,7 +321,8 @@ describe("the replica built from Web API records of the scenario database, on sq
     expect(
       local.results.flatMap((result) => [...result.pending, ...result.skipped]),
     ).toEqual([]);
-    expect(readAll(describeSide(local.replica.db))).toEqual(
+    expectSameReads(
+      readAll(describeSide(local.replica.db)),
       readAll(describeSide(local.desktop.db)),
     );
   });
@@ -327,7 +353,7 @@ describe("the replica built from Web API records of the scenario database, on no
   });
 
   it("gives the same answer from each reader", () => {
-    expect(readAll(replica)).toEqual(readAll(desktop));
+    expectSameReads(readAll(replica), readAll(desktop));
   });
 
   it("gives the citation key of an item, a key of digits included", () => {

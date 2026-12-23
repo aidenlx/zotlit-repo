@@ -2,7 +2,11 @@ import type { NodeDatabaseClient } from "#desktop/node-client.ts";
 import { DatabaseSync } from "node:sqlite";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
-import { createFixtureSchema } from "@zotlit/db-testing";
+import {
+  countCompiles,
+  countStatements,
+  createFixtureSchema,
+} from "@zotlit/db-testing";
 
 import { getItemsByID, getItemsByKey, itemHydrationSizes } from "./items.ts";
 
@@ -207,6 +211,21 @@ describe("getItemsByID", () => {
       [7, 1, 7, 6],
     );
   });
+
+  it("runs the same cached statements for one id as for many", () => {
+    const statements = countStatements(sqlite);
+    const compiles = countCompiles(sqlite);
+    const cost = (itemIDs: number[]) => {
+      const before = statements();
+      getItemsByID(db, itemIDs);
+      return statements() - before;
+    };
+    cost([1]);
+    expect(cost([1, 6, 2, 3, 999, 6])).toBe(cost([1]));
+    const compiled = compiles();
+    cost([1, 6, 2, 3, 999, 6]);
+    expect(compiles()).toBe(compiled);
+  });
 });
 
 describe("getItemsByKey", () => {
@@ -240,6 +259,24 @@ describe("getItemsByKey", () => {
         libraryID: USER_LIBRARY_ID,
       }).map((item) => item.key),
     ).toEqual(["USER2", "USER1", "USER2"]);
+  });
+
+  it("runs the same cached statements for one key as for fifty", () => {
+    const statements = countStatements(sqlite);
+    const compiles = countCompiles(sqlite);
+    const cost = (keys: string[]) => {
+      const before = statements();
+      getItemsByKey(db, keys, { libraryID: USER_LIBRARY_ID });
+      return statements() - before;
+    };
+    cost(["USER1"]);
+    const fifty = Array.from({ length: 50 }, (_, i) =>
+      i % 2 === 0 ? "USER1" : `MISS${i}`,
+    );
+    expect(cost(["USER2", ...fifty.slice(1)])).toBe(cost(["USER1"]));
+    const compiled = compiles();
+    cost(["USER2", ...fifty.slice(1)]);
+    expect(compiles()).toBe(compiled);
   });
 });
 

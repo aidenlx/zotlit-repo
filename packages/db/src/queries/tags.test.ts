@@ -2,7 +2,11 @@ import type { NodeDatabaseClient } from "#desktop/node-client.ts";
 import { DatabaseSync } from "node:sqlite";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
-import { createFixtureSchema } from "@zotlit/db-testing";
+import {
+  countCompiles,
+  countStatements,
+  createFixtureSchema,
+} from "@zotlit/db-testing";
 
 import {
   getAllTagNames,
@@ -58,6 +62,16 @@ describe("getTagsByItemIDs", () => {
       getTagsByItemIDs(db, [4]).map((t) => [t.itemID, t.tag.name]),
     ).toEqual([[4, "alpha"]]);
   });
+
+  it("returns item-tag applications with nested tag records", () => {
+    const [first] = getTagsByItemIDs(db, [1]);
+
+    expect(first).toEqual({
+      itemID: 1,
+      tag: { tagID: 10, name: "alpha" },
+      type: 0,
+    });
+  });
   it("returns items in request order, repeating a repeated id and leaving misses out", () => {
     expect(
       getTagsByItemIDs(db, [2, 999, 1, 2]).map((t) => [t.itemID, t.tag.name]),
@@ -69,6 +83,21 @@ describe("getTagsByItemIDs", () => {
       [2, "alpha"],
       [2, "gamma"],
     ]);
+  });
+
+  it("runs the same cached statements for one id as for many", () => {
+    const statements = countStatements(sqlite);
+    const compiles = countCompiles(sqlite);
+    const cost = (itemIDs: number[]) => {
+      const before = statements();
+      getTagsByItemIDs(db, itemIDs);
+      return statements() - before;
+    };
+    cost([4]);
+    expect(cost([1, 2, 3, 4, 999, 2])).toBe(cost([4]));
+    const compiled = compiles();
+    cost([1, 2, 3, 4, 999, 2]);
+    expect(compiles()).toBe(compiled);
   });
 });
 

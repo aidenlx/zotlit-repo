@@ -34,7 +34,7 @@ describe("highlightColorToName", () => {
 });
 
 describe("textColorToName", () => {
-  it.each(["#ff2020"])("names %s", (raw) => {
+  it.each(["#ff2020", "rgb(255, 32, 32)"])("names %s", (raw) => {
     expect(textColorToName(raw)).toBe("red");
   });
 

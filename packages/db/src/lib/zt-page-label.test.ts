@@ -3,12 +3,12 @@ import { describe, expect, it } from "vitest";
 import { isPageNumber } from "./zt-page-label.ts";
 
 describe("isPageNumber", () => {
-  it.each(["57", "XIV", " 12 ", "12–15", "iii - v"])(
+  it.each(["57", "XIV", "mcmxc", " 12 ", "12–15", "iii - v"])(
     "takes %j as a page number",
     (label) => expect(isPageNumber(label)).toBe(true),
   );
 
-  it.each(["", "Chapter 1", "12a", "iiii", "12-"])(
+  it.each(["", "Chapter 1", "12a", "iiii", "vv", "12-"])(
     "takes %j as a named label",
     (label) => expect(isPageNumber(label)).toBe(false),
   );

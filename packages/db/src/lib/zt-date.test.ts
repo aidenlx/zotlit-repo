@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { parseItemDate, parseOriginalDate } from "./zt-date.ts";
+import { formatItemDate, parseItemDate, parseOriginalDate } from "./zt-date.ts";
 
 describe("parseItemDate", () => {
   it.each([null, ""])("returns null for %j", (raw) => {
@@ -84,5 +84,12 @@ describe("parseOriginalDate", () => {
 
     expect(String(parsed)).toBe(text);
     expect(parsed?.raw).toBe(raw);
+  });
+});
+
+describe("formatItemDate", () => {
+  it("returns '' for null/undefined", () => {
+    expect(formatItemDate(null)).toBe("");
+    expect(formatItemDate(undefined)).toBe("");
   });
 });

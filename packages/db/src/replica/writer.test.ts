@@ -479,6 +479,150 @@ describe("records of a real personal library", () => {
       },
     ]);
   });
+
+  it("holds no identifier of the sandbox account", () => {
+    const text = JSON.stringify(sandbox);
+    const libraries = new Set(
+      SANDBOX_ITEMS.map((item) => JSON.stringify(item.library)),
+    );
+    expect([...libraries]).toEqual([
+      JSON.stringify({
+        type: "user",
+        id: 7654321,
+        name: "sandbox-reader",
+        links: {
+          alternate: {
+            href: "https://www.zotero.org/sandbox-reader",
+            type: "text/html",
+          },
+        },
+      }),
+    ]);
+    expect(
+      SANDBOX_ITEMS.every((item) => /^SBX[2-9A-Z]{5}$/.test(item.key)),
+    ).toBe(true);
+    const zoteroLinks =
+      text.match(/https?:\/\/(?:api\.|www\.)?zotero\.org\/[^"\s<]*/g) ?? [];
+    expect(
+      zoteroLinks.filter(
+        (link) =>
+          !/^https?:\/\/(?:api\.|www\.)?zotero\.org\/(?:users\/7654321|sandbox-reader)(?:\/|$)/.test(
+            link,
+          ),
+      ),
+    ).toEqual([]);
+    const byKey = new Map(SANDBOX_ITEMS.map((item) => [item.key, item.data]));
+    expect(byKey.get("SBXGHIJK")).toMatchObject({
+      annotationComment: "An invented comment for the fixture.",
+      tags: [
+        { tag: "invented-tag-1" },
+        { tag: "invented-tag-2" },
+        { tag: "invented-tag-3" },
+      ],
+    });
+    expect(byKey.get("SBXVWXYZ")?.note).toBe(
+      '<div data-schema-version="9"><p>Invented note</p>\n</div>',
+    );
+    expect(
+      SANDBOX_ITEMS.filter((item) => item.data.itemType === "annotation").map(
+        (item) => item.data.annotationAuthorName ?? "",
+      ),
+    ).toEqual([""]);
+    expect(
+      [...byKey.values()]
+        .map((data) => (typeof data.extra === "string" ? data.extra : ""))
+        .filter((extra) => extra.startsWith("tex.mendeley-tags:")),
+    ).toEqual([
+      "tex.mendeley-tags: invented-topic",
+      "tex.mendeley-tags: invented-place",
+    ]);
+    for (const data of byKey.values()) {
+      for (const objects of Object.values(data.relations ?? {})) {
+        for (const uri of [objects].flat()) {
+          expect(uri).toMatch(
+            /^http:\/\/zotero\.org\/users\/7654321\/items\/SBX[2-9A-Z]{5}$/,
+          );
+        }
+      }
+    }
+    const publisherKeywords = new Set([
+      "Choice experiments",
+      "attribute processing",
+      "evidential rules",
+      "heuristics",
+      "majority of confirming dimensions",
+      "plausible choice",
+      "reference revision",
+      "referencing",
+      "sequence effects",
+      "value learning",
+      "*Heterozygote",
+      "*Mutation",
+      "Adult-onset nemaline myopathy",
+      "Compound heterozygote",
+      "Diagnosis, Differential",
+      "Disease Progression",
+      "Humans",
+      "Male",
+      "Middle Aged",
+      "Muscle Proteins/*genetics",
+      "Muscle Weakness/genetics",
+      "Myopathies, Nemaline/diagnosis/*genetics/pathology/physiopathology",
+      "Nebulin (NEB)",
+      "Respiratory Insufficiency/diagnosis/genetics/pathology/physiopathology",
+    ]);
+    const inventedTags = new Set([
+      "invented-tag-1",
+      "invented-tag-2",
+      "invented-tag-3",
+      "invented-tag-4",
+      "invented-topic",
+      "invented-place",
+    ]);
+    expect(
+      SANDBOX_ITEMS.flatMap((item) => item.data.tags ?? []).filter(
+        ({ tag }) => !inventedTags.has(tag) && !publisherKeywords.has(tag),
+      ),
+    ).toEqual([]);
+    const highlight = byKey.get("SBXGHIJK")!;
+    expect(highlight).toMatchObject({
+      annotationText:
+        "The evidence suggests that there is a great deal of behavioural sense in stated choice responses",
+      annotationComment: "An invented comment for the fixture.",
+      annotationColor: "#2ea8e5",
+      annotationPageLabel: "63",
+      annotationSortIndex: "00001|000846|00267",
+      annotationPosition:
+        '{"pageIndex":1,"rects":[[72.5,512.25,523.75,524.5],[72.5,498,301.25,510.25]]}',
+    });
+    const data = [...byKey.values()];
+    expect(
+      data.map(({ dateAdded, dateModified }) => [dateAdded, dateModified]),
+    ).toEqual(
+      data.map((_, index) => [
+        `2024-01-0${index + 1}T10:00:00Z`,
+        `2024-02-0${index + 1}T10:00:00Z`,
+      ]),
+    );
+    expect(new Set(data.map((entry) => entry.accessDate || null))).toEqual(
+      new Set([null, "2024-03-01T12:00:00Z"]),
+    );
+    expect(
+      data.flatMap((entry) =>
+        entry.filename === undefined ? [] : [entry.filename],
+      ),
+    ).toEqual(["invented-attachment.pdf"]);
+    expect(
+      data.flatMap((entry) => (entry.md5 === undefined ? [] : [entry.md5])),
+    ).toEqual(["0".repeat(32)]);
+    expect(
+      data.flatMap((entry) =>
+        entry.lastRead === undefined ? [] : [entry.lastRead],
+      ),
+    ).toEqual([1700000000]);
+    expect(text).not.toMatch(/"(?:createdByUser|lastModifiedByUser|email)"/);
+    expect(text).not.toMatch(/[\w.+-]+@[\w-]+\.[\w.]+/);
+  });
 });
 
 describe("the file of an attachment", () => {

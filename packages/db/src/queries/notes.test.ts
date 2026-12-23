@@ -2,7 +2,11 @@ import type { NodeDatabaseClient } from "#desktop/node-client.ts";
 import { DatabaseSync } from "node:sqlite";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
-import { createFixtureSchema } from "@zotlit/db-testing";
+import {
+  countCompiles,
+  countStatements,
+  createFixtureSchema,
+} from "@zotlit/db-testing";
 
 import { hydrationReadBytes } from "./hydration-bytes.ts";
 import {
@@ -97,6 +101,23 @@ describe("getNotesByKey", () => {
       ["LIVE", "<p>Live note</p>"],
       ["CHILD002", "<p>Two</p>"],
     ]);
+  });
+
+  it("runs the same cached statements for one key as for many", () => {
+    const statements = countStatements(sqlite);
+    const compiles = countCompiles(sqlite);
+    const cost = (keys: string[]) => {
+      const before = statements();
+      getNotesByKey(db, 1, keys);
+      return statements() - before;
+    };
+    cost(["LIVE"]);
+    expect(cost(["LIVE", "CHILD001", "CHILD002", "TRASHED", "MISSING"])).toBe(
+      cost(["LIVE"]),
+    );
+    const compiled = compiles();
+    cost(["LIVE", "CHILD001", "CHILD002", "TRASHED", "MISSING"]);
+    expect(compiles()).toBe(compiled);
   });
 });
 

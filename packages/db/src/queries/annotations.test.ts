@@ -2,7 +2,11 @@ import type { NodeDatabaseClient } from "#desktop/node-client.ts";
 import { DatabaseSync } from "node:sqlite";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
-import { createFixtureSchema } from "@zotlit/db-testing";
+import {
+  countCompiles,
+  countStatements,
+  createFixtureSchema,
+} from "@zotlit/db-testing";
 
 import {
   getAnnotationParentKeys,
@@ -184,6 +188,23 @@ describe("getAnnotationsByKey", () => {
       [20, "XMPLANN9", 0],
       [21, "XMPLANNC", 0],
     ]);
+  });
+
+  it("runs the same cached statements for one key as for many", () => {
+    const statements = countStatements(sqlite);
+    const compiles = countCompiles(sqlite);
+    const cost = (keys: string[]) => {
+      const before = statements();
+      getAnnotationsByKey(db, keys, USER_LIBRARY_ID);
+      return statements() - before;
+    };
+    cost(["XMPLANN9"]);
+    expect(
+      cost(["XMPLANN9", "XMPLANNC", "XMPLANN7", "XMPLANN2", "MISSING"]),
+    ).toBe(cost(["XMPLANN9"]));
+    const compiled = compiles();
+    cost(["XMPLANN9", "XMPLANNC", "XMPLANN7", "XMPLANN2", "MISSING"]);
+    expect(compiles()).toBe(compiled);
   });
 });
 
