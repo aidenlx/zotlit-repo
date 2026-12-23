@@ -77,7 +77,7 @@ export async function buildResourcePack(
   return writePack({
     notice: [
       PDF_OUTLINE_NOTICE,
-      "The Resource Pack redistributes these binaries under their own licences.",
+      "The Resource Pack redistributes the binaries below under their own licences.",
       ...sources.map(({ notice }) => notice),
       ...(tokenizer.sources.length > 0 ? [tokenizer.notice] : []),
     ].join("\n\n"),
