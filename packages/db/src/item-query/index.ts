@@ -1,7 +1,6 @@
 export {
   type CandidateLeaf,
   type SeekCandidateLeaf,
-  type TextSweepCandidateLeaf,
   readMaxItemID,
   readTextSweepWindow,
   readCandidateSet,
