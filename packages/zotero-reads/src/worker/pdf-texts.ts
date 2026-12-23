@@ -1,6 +1,8 @@
 import type {
   DbUnavailable,
   LibraryPdf,
+  PdfPagesRequest,
+  PdfTextFacts,
   PdfTextFile,
   PdfTextRecord,
   ReadsConfig,
@@ -44,6 +46,12 @@ export class PdfTexts extends Context.Service<
     readonly marks: (
       request: MarksRequest,
     ) => Effect.Effect<readonly UnitMarks[]>;
+    readonly facts: (
+      itemID: number,
+    ) => Effect.Effect<PdfTextFacts, DbUnavailable>;
+    readonly pageTexts: (
+      request: PdfPagesRequest,
+    ) => Effect.Effect<readonly string[], DbUnavailable>;
     readonly configure: (config: ReadsConfig) => Effect.Effect<void>;
   }
 >()("zotlit/zotero-reads/PdfTexts") {}
@@ -68,6 +76,8 @@ export const layerNoPdfTexts: PdfTextsLayer = Layer.succeed(PdfTexts)(
     marks: Effect.fn("PdfTexts.none.marks")(({ units }) =>
       Effect.succeed(units.map(() => NO_PAGE_MARKS)),
     ),
+    facts: Effect.fn("PdfTexts.none.facts")(() => Effect.succeed(null)),
+    pageTexts: Effect.fn("PdfTexts.none.pageTexts")(() => Effect.succeed([])),
     configure: Effect.fn("PdfTexts.none.configure")(() => Effect.void),
   }),
 );

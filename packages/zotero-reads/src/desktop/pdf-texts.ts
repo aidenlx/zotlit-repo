@@ -2,6 +2,8 @@ import type {
   DbUnavailable,
   FileReadsConfig,
   LibraryPdf,
+  PdfPagesRequest,
+  PdfTextFacts,
   PdfTextFile,
   PdfTextRecord,
   ReadsConfig,
@@ -35,6 +37,9 @@ import {
   matchingPages,
   openPdfTextStore,
   pageMarks,
+  storedLabels,
+  storedText,
+  textsOfPart,
 } from "@zotlit/db/pdf-text";
 import type { UnitQuery } from "@zotlit/db/search";
 import {
@@ -118,7 +123,12 @@ function pagesState(reading: Reading): SearchIndexState {
 }
 
 const labelOf = (
-  { printed, fallback, pageIndex, pageCount }: PageMarks,
+  {
+    printed,
+    fallback,
+    pageIndex,
+    pageCount,
+  }: Pick<PageMarks, "printed" | "fallback" | "pageIndex" | "pageCount">,
   field: string | undefined,
 ): string | null =>
   printed ??
@@ -293,6 +303,61 @@ export const layerPdfTexts = (initial: FileReadsConfig | null): PdfTextsLayer =>
         });
       }, Effect.scoped);
 
+      const facts = Effect.fnUntraced(function* (
+        itemID: number,
+      ): Effect.fn.Return<PdfTextFacts, DbUnavailable, Scope.Scope> {
+        if (!storePath()) return null;
+        const held = yield* madeStore;
+        if (held === null) return { _tag: "Unread" };
+        const client = yield* connection.borrow;
+        const sourceID = yield* sourceIDOf(client);
+        const field = yield* read(client, (c) => getPagesOfPapers(c, [itemID]));
+        return yield* onStore(held, (db): PdfTextFacts => {
+          const text = storedText(db, sourceID, itemID);
+          if (text === null) return { _tag: "Unread" };
+          const { pageCount, textPages } = text;
+          return {
+            _tag: "Read",
+            pageCount,
+            textPages,
+            pageLabels: storedLabels(db, text).map((label, pageIndex) =>
+              labelOf({ ...label, pageIndex, pageCount }, field.get(itemID)),
+            ),
+          };
+        });
+      }, Effect.scoped);
+
+      const pageTexts = Effect.fnUntraced(function* ({
+        itemID,
+        first,
+        end,
+        maxLength,
+      }: PdfPagesRequest) {
+        const texts: string[] = [];
+        const held = yield* madeStore;
+        if (held === null) return texts;
+        const client = yield* connection.borrow;
+        const sourceID = yield* sourceIDOf(client);
+        const text = yield* onStore(held, (db) =>
+          storedText(db, sourceID, itemID),
+        );
+        if (text === null) return texts;
+        let length = 0;
+        while (first + texts.length < end && length < maxLength) {
+          const more = yield* onStore(held, (db) =>
+            textsOfPart(db, text, {
+              first: first + texts.length,
+              end,
+              inflate,
+            }),
+          );
+          if (more.length === 0) break;
+          texts.push(...more);
+          length += more.join("").length;
+        }
+        return texts;
+      }, Effect.scoped);
+
       return PdfTexts.of({
         library: Effect.gen(function* () {
           if (reading === "none") reading = "listing";
@@ -388,6 +453,8 @@ export const layerPdfTexts = (initial: FileReadsConfig | null): PdfTextsLayer =>
             Effect.orElseSucceed(() => request.units.map(() => NO_PAGE_MARKS)),
           ),
         ),
+        facts: Effect.fn("PdfTexts.facts")(facts),
+        pageTexts: Effect.fn("PdfTexts.pageTexts")(pageTexts),
         configure: Effect.fn("PdfTexts.configure")(function* (
           next: ReadsConfig,
         ) {

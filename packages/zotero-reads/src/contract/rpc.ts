@@ -634,6 +634,32 @@ export const PdfTextRecordSchema = Schema.Struct({
 });
 export type PdfTextRecord = typeof PdfTextRecordSchema.Type;
 
+/** Null: this source keeps no PDF text. */
+export const PdfTextFactsSchema = Schema.NullOr(
+  Schema.TaggedUnion({
+    Unread: {},
+    Read: {
+      /** 0 for a PDF that the Reader cannot open. */
+      pageCount: Schema.Int,
+      /** 0 for a PDF with no text, such as a scan. */
+      textPages: Schema.Int,
+      /** The page label of each page in the order of the file, null where ZotLit knows none. */
+      pageLabels: Schema.Array(Schema.NullOr(Schema.String)),
+    },
+  }),
+);
+export type PdfTextFacts = typeof PdfTextFactsSchema.Type;
+
+/** The pages from index `first` on and below `end`. */
+export const PdfPagesRequestSchema = Schema.Struct({
+  itemID: Schema.Int,
+  first: Schema.Int,
+  end: Schema.Int,
+  /** The read stops soon after the texts reach this length. */
+  maxLength: Schema.Int,
+});
+export type PdfPagesRequest = typeof PdfPagesRequestSchema.Type;
+
 export class ZoteroReads extends RpcGroup.make(
   Rpc.make("CancelItemQuery", {
     payload: { id: Schema.String, ...snapshot },
@@ -841,6 +867,17 @@ export class ZoteroReads extends RpcGroup.make(
       record: Schema.optionalKey(PdfTextRecordSchema),
     },
     success: Schema.NullOr(HeldTextSchema),
+    error: DbUnavailable,
+  }),
+  Rpc.make("PdfTextFacts", {
+    payload: { itemID: Schema.Int },
+    success: PdfTextFactsSchema,
+    error: DbUnavailable,
+  }),
+  /** The text of each page as the page prints it, with no running heads. Empty for a PDF that the store does not have. */
+  Rpc.make("PdfPageTexts", {
+    payload: PdfPagesRequestSchema,
+    success: Schema.Array(Schema.String),
     error: DbUnavailable,
   }),
   /** The number of PDFs of this source with a text to search. The call makes no store. Null: this source keeps no PDF text. */

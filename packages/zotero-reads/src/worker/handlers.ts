@@ -683,6 +683,8 @@ export function handlersLayer(options: HandlersOptions) {
         DeletePdfTexts: () => pdfTexts.deleteAll,
         KeepPdfText: ({ file, record }) => pdfTexts.keep(file, record),
         PdfTextProgress: pdfTexts.progress,
+        PdfTextFacts: ({ itemID }) => pdfTexts.facts(itemID),
+        PdfPageTexts: pdfTexts.pageTexts,
 
         Ping: () => Effect.void,
 

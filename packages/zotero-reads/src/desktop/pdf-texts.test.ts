@@ -179,6 +179,44 @@ describe.skipIf(LIBRARY === null)("the text of the PDFs", () => {
   );
 
   it.effect(
+    "gives the text of a range of pages over two parts of the record, and the label of each page",
+    Effect.fnUntraced(
+      function* () {
+        const texts = yield* PdfTexts;
+        yield* texts.library;
+        const lines = Array.from(
+          { length: 40 },
+          (_, at) => `Pa${"a".repeat(at)}ge.`,
+        );
+        const pages = lines.map((line, at) =>
+          printedPage([line, "", `${at + 101}`]),
+        );
+        yield* texts.keep(pdf(11, "PDF00001", "book"), {
+          parts: encodePdfText({ source: "text-layer", pages }),
+          pageCount: 40,
+          textPages: 40,
+        });
+
+        const facts = yield* texts.facts(11);
+        expect(facts).toEqual({
+          _tag: "Read",
+          pageCount: 40,
+          textPages: 40,
+          pageLabels: lines.map((_, at) => `${at + 101}`),
+        });
+        const range = { itemID: 11, first: 30, end: 35, maxLength: 1000 };
+        const read = yield* texts.pageTexts(range);
+        expect(read).toEqual(lines.slice(30, 35));
+        const cut = yield* texts.pageTexts({ ...range, maxLength: 5 });
+        expect(cut).toEqual(lines.slice(30, 32));
+        const other = yield* texts.facts(12);
+        expect(other).toEqual({ _tag: "Unread" });
+      },
+      Effect.provide(layerWindow(SEED)),
+    ),
+  );
+
+  it.effect(
     "asks for a PDF again whose text is of an earlier version of the extraction, and finds the new text only",
     Effect.fnUntraced(function* () {
       const store = String(++stores);

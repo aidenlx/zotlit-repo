@@ -28,19 +28,25 @@ interface Line {
   readonly text: string;
   readonly y: number;
   readonly hyphenDropped: boolean;
+  readonly endsParagraph: boolean;
 }
 
 function linesOf({ text, lines }: PdfTextPage): Line[] {
   return text
     .split("\n")
-    .filter((line) => line !== "")
-    .map((line, at) => {
+    .map((line, at, printed) => ({
+      line,
+      endsParagraph: printed[at + 1] === "",
+    }))
+    .filter(({ line }) => line !== "")
+    .map(({ line, endsParagraph }, at) => {
       const hyphenDropped = line.endsWith(DROPPED_HYPHEN);
       return {
         place: at,
         text: hyphenDropped ? line.slice(0, -1) : line,
         y: lines[at]!.y,
         hyphenDropped,
+        endsParagraph,
       };
     });
 }
@@ -203,18 +209,40 @@ export function pageLines(pages: readonly PdfTextPage[]): PageLines[] {
   }));
 }
 
-export const pageBody = (
-  page: PdfTextPage,
-  { furniture, hyphens }: PageLines,
+const joinLines = (
+  lines: readonly Line[],
+  hyphens: readonly number[],
+  lineEnd: (line: Line) => string,
 ): string =>
-  bodyLines(linesOf(page), furniture)
+  lines
     .map((line) => {
       const start = beforeHyphen(line);
-      if (start === null) return `${line.text} `;
+      if (start === null) return line.text + lineEnd(line);
       return hyphens.includes(line.place) ? `${start}-` : start;
     })
     .join("")
     .trim();
+
+export const pageBody = (
+  page: PdfTextPage,
+  { furniture, hyphens }: PageLines,
+): string => joinLines(bodyLines(linesOf(page), furniture), hyphens, () => " ");
+
+/**
+ * The words of `pageBody` with the lines and the paragraphs of the page. The
+ * page ends with "inter-" when the next one has the rest of the word.
+ */
+export function printedText(
+  page: PdfTextPage,
+  { furniture, hyphens }: PageLines,
+): string {
+  const lines = bodyLines(linesOf(page), furniture);
+  return joinLines(
+    lines,
+    [...hyphens, ...lines.slice(-1).map(({ place }) => place)],
+    ({ endsParagraph }) => (endsParagraph ? "\n\n" : "\n"),
+  );
+}
 
 const WORD_REST =
   /^[^\s\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}]*/u;
