@@ -188,25 +188,73 @@ function outcome(sql: Sql, smoke: Smoke): Outcome {
   };
 }
 
-function endsFailures(sql: Sql): string[] {
+function partsOf(text: string, lengths: readonly number[]): string[] {
+  const characters = Array.from(text);
+  const parts = lengths.flatMap((length) =>
+    characters
+      .slice(0, Math.max(0, characters.length - length + 1))
+      .map((_, at) => characters.slice(at, at + length).join("")),
+  );
+  return [...new Set(parts)].filter((part) => !/\s/u.test(part));
+}
+
+function endsMarkFailures(sql: Sql, smoke: Smoke): string[] {
   const word = Array.from({ length: 300 }, (_, at) =>
     String.fromCodePoint(0x61 + ((at * at * at) % 26)),
   ).join("");
+  const typedInTexts: [string, string[]][] = [
+    ...smoke.documents,
+    ...smoke.ends,
+    ...smoke.inside.map(([text]) => text),
+  ].map((text) => [text, partsOf(text, [1, 2, 3, 4, 7])]);
+  typedInTexts.push([
+    word,
+    [...partsOf(word, [4, 64, 65, 200]), `${word.slice(1, 65)}0`],
+  ]);
   sql.exec(
-    "CREATE VIRTUAL TABLE long_ends USING fts5(body, tokenize='zotlit ends 4', detail=none, content='', contentless_delete=1)",
+    "CREATE VIRTUAL TABLE unphrased_ends USING fts5(body, tokenize='zotlit ends 4', detail=none, content='', contentless_delete=1)",
   );
-  sql.rows("INSERT INTO long_ends(rowid, body) VALUES (1, ?)", [word]);
-  const failures = [4, 64, 65, 200].flatMap((length) =>
-    [0, 1, 90, 300 - length]
-      .map((at) => word.slice(at, at + length))
-      .filter(
-        (typed) =>
-          sql.rows("SELECT rowid FROM long_ends WHERE long_ends MATCH ?", [
-            `"${typed}" *`,
-          ]).length !== 1,
-      )
-      .map((typed) => `Part of a long word not found: ${typed}`),
-  );
+  const finds = (typed: string, id: number) => {
+    try {
+      return sql
+        .rows(
+          "SELECT rowid AS id FROM unphrased_ends WHERE unphrased_ends MATCH ?",
+          [`"${typed.replaceAll('"', '""')}" *`],
+        )
+        .some((row) => Number(row.id) === id);
+    } catch {
+      return "error";
+    }
+  };
+  const failures: string[] = [];
+  typedInTexts.forEach(([text, typedTexts], index) => {
+    sql.rows("INSERT INTO unphrased_ends(rowid, body) VALUES (?, ?)", [
+      index + 1,
+      text,
+    ]);
+    for (const typed of typedTexts) {
+      const tokens = parsed(
+        value(sql, "SELECT zot_tokens(?)", [typed]),
+      ) as unknown[];
+      if (tokens.length === 0) continue;
+      const found = finds(typed, index + 1);
+      const marks = value(sql, "SELECT zot_highlight(?, ?, 4)", [text, typed]);
+      const holds =
+        tokens.length === 1
+          ? found === (marks !== "[]")
+          : found === "error" &&
+            marks === value(sql, "SELECT zot_highlight(?, ?)", [text, typed]);
+      if (!holds)
+        failures.push(
+          `Ends of ${text}: typed ${typed}, found ${found}, marks ${String(marks)}`,
+        );
+    }
+  });
+  return failures;
+}
+
+function optionFailures(sql: Sql): string[] {
+  const failures: string[] = [];
   for (const options of ["ends", "ends 0", "ends x", "ends 4 4", "starts 4"]) {
     try {
       sql.exec(
@@ -351,7 +399,8 @@ export function checkTokenizer(sql: Sql, update: boolean): string[] {
     ...cjkMisses(sql).map((miss) => `CJK substring not found: ${miss}`),
     ...invalidTextFailures(sql),
     ...typedWordFailures(sql),
-    ...endsFailures(sql),
+    ...endsMarkFailures(sql, smoke),
+    ...optionFailures(sql),
   ];
   if (update) {
     writeFileSync(

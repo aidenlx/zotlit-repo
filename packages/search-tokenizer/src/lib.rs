@@ -330,14 +330,17 @@ pub fn tokenize(
     Ok(())
 }
 
-/// The most code points of an end that an index stores, so that a word of n letters takes up to 64n and not n² / 2.
-const END_LETTERS: usize = 64;
+const MAX_END_CODE_POINTS: usize = 64;
 
-fn ends(term: &str) -> impl Iterator<Item = &str> {
-    term.char_indices().skip(1).map(|(at, _)| &term[at..])
+fn ends(term: &str, min_end_code_points: usize) -> impl Iterator<Item = &str> {
+    let count = term.chars().count().saturating_sub(min_end_code_points);
+    term.char_indices()
+        .skip(1)
+        .take(count)
+        .map(|(at, _)| &term[at..])
 }
 
-fn first_letters(term: &str, count: usize) -> &str {
+fn first_code_points(term: &str, count: usize) -> &str {
     term.char_indices()
         .nth(count)
         .map_or(term, |(at, _)| &term[..at])
@@ -345,26 +348,35 @@ fn first_letters(term: &str, count: usize) -> &str {
 
 pub fn tokenize_with_ends(
     text: &[u8],
-    least: usize,
+    min_end_code_points: usize,
     mut emit: impl FnMut(&str, usize, usize, bool) -> Result<(), i32>,
 ) -> Result<(), i32> {
     tokenize(text, true, |term, start, end, colocated| {
         emit(term, start, end, colocated)?;
-        let count = term.chars().count().saturating_sub(least);
-        for part in ends(term).take(count) {
-            emit(first_letters(part, END_LETTERS), start, end, true)?;
+        for part in ends(term, min_end_code_points) {
+            emit(
+                first_code_points(part, MAX_END_CODE_POINTS),
+                start,
+                end,
+                true,
+            )?;
         }
         Ok(())
     })
 }
 
-/// Cuts each token as `tokenize_with_ends` cuts an end, or a longer prefix finds no end. So a typed text over 64 code points also finds a word that holds only its first 64.
+/// Cuts each token as `tokenize_with_ends` cuts an end, or a longer prefix finds no end. So a longer typed text also finds a word that holds only its first `MAX_END_CODE_POINTS`.
 pub fn tokenize_prefix(
     text: &[u8],
     mut emit: impl FnMut(&str, usize, usize, bool) -> Result<(), i32>,
 ) -> Result<(), i32> {
     tokenize(text, false, |term, start, end, colocated| {
-        emit(first_letters(term, END_LETTERS), start, end, colocated)
+        emit(
+            first_code_points(term, MAX_END_CODE_POINTS),
+            start,
+            end,
+            colocated,
+        )
     })
 }
 
@@ -408,9 +420,10 @@ fn ranges_inside(
     text: &[u8],
     (term, start, end): &(String, usize, usize),
     typed: &str,
+    min_end_code_points: usize,
 ) -> Vec<(usize, usize)> {
     let found: Vec<usize> = (1..)
-        .zip(ends(term))
+        .zip(ends(term, min_end_code_points))
         .filter(|(_, part)| part.starts_with(typed))
         .map(|(at, _)| at)
         .collect();
@@ -441,8 +454,12 @@ fn ranges_inside(
         .collect()
 }
 
-/// UTF-16 ranges. A typed word marks the whole of each token that it starts. With `least`, a typed word that is one token of `least` code points or more also marks its own letters inside a token.
-pub fn highlight(title: &[u8], words: &[u8], least: Option<usize>) -> Vec<(usize, usize)> {
+/// UTF-16 ranges. A typed word marks the whole of each token that it starts. With `min_end_code_points`, a typed word that is one token also marks its own letters where a `detail=none` index with these ends finds them inside a token.
+pub fn highlight(
+    title: &[u8],
+    words: &[u8],
+    min_end_code_points: Option<usize>,
+) -> Vec<(usize, usize)> {
     let mut positions: Vec<Vec<(String, usize, usize)>> = vec![];
     let _ = tokenize(title, true, |t, s, e, colocated| {
         match positions.last_mut() {
@@ -461,9 +478,10 @@ pub fn highlight(title: &[u8], words: &[u8], least: Option<usize>) -> Vec<(usize
         let Some(last) = q.len().checked_sub(1) else {
             continue;
         };
-        if last == 0 && least.is_some_and(|least| q[0].chars().count() >= least) {
+        if let (0, Some(min_end_code_points)) = (last, min_end_code_points) {
+            q[0] = first_code_points(&q[0], MAX_END_CODE_POINTS).to_string();
             for token in positions.iter().flatten() {
-                ranges.extend(ranges_inside(title, token, &q[0]));
+                ranges.extend(ranges_inside(title, token, &q[0], min_end_code_points));
             }
         }
         let prefix_end = |at: usize| {
@@ -550,13 +568,15 @@ pub unsafe extern "C" fn zot_highlight(
     tlen: i32,
     words: *const u8,
     wlen: i32,
-    least: i32,
+    min_end_code_points: i32,
     ctx: *mut c_void,
     emit: extern "C" fn(*mut c_void, i32, i32),
 ) {
     let (title, words) = unsafe { (input(title, tlen), input(words, wlen)) };
-    let least = usize::try_from(least).ok().filter(|&least| least > 0);
-    for (start, end) in highlight(title, words, least) {
+    let min_end_code_points = usize::try_from(min_end_code_points)
+        .ok()
+        .filter(|&count| count > 0);
+    for (start, end) in highlight(title, words, min_end_code_points) {
         emit(ctx, start as i32, end as i32);
     }
 }
@@ -598,13 +618,17 @@ pub unsafe extern "C" fn zot_tokenize_with_ends(
     ctx: *mut c_void,
     ptr: *const u8,
     len: i32,
-    least: i32,
+    min_end_code_points: i32,
     cb: Callback,
 ) -> i32 {
-    let least = usize::try_from(least).unwrap_or(0);
-    tokenize_with_ends(unsafe { input(ptr, len) }, least, calling(ctx, cb))
-        .err()
-        .unwrap_or(0)
+    let min_end_code_points = usize::try_from(min_end_code_points).unwrap_or(0);
+    tokenize_with_ends(
+        unsafe { input(ptr, len) },
+        min_end_code_points,
+        calling(ctx, cb),
+    )
+    .err()
+    .unwrap_or(0)
 }
 
 #[unsafe(no_mangle)]
@@ -1061,9 +1085,9 @@ mod tests {
         );
     }
 
-    fn with_ends(text: &[u8], least: usize) -> Vec<(String, usize, usize, bool)> {
+    fn with_ends(text: &[u8], min_end_code_points: usize) -> Vec<(String, usize, usize, bool)> {
         let mut v = vec![];
-        tokenize_with_ends(text, least, |s, a, b, colocated| {
+        tokenize_with_ends(text, min_end_code_points, |s, a, b, colocated| {
             v.push((s.to_string(), a, b, colocated));
             Ok(())
         })
@@ -1137,10 +1161,10 @@ mod tests {
         for (text, typed, ranges) in [
             ("The address book", "ress", vec![(7, 11)]),
             ("Networks", "netw", vec![(0, 8)]),
-            ("Networks", "etw", vec![]),
+            ("Networks", "etw", vec![(1, 4)]),
+            ("Networks", "rks", vec![]),
             ("bananana", "anan", vec![(1, 7)]),
             ("a Re\u{301}seau x", "eseau", vec![(3, 9)]),
-            ("cafe\u{301}s", "afe", vec![]),
             ("decafe\u{301}s", "cafe", vec![(2, 7)]),
             ("Straßenbahn", "raße", vec![(2, 6)]),
             ("Straßenbahn", "senb", vec![(4, 8)]),
@@ -1165,6 +1189,13 @@ mod tests {
             );
         }
         assert_eq!(super::highlight(b"\xffaddress", b"ress", Some(4)), [(4, 8)]);
+        let word: String = ('a'..='z').cycle().take(90).collect();
+        for (typed, range) in [(&word[1..65], (1, 65)), (&word[..64], (0, 90))] {
+            assert_eq!(
+                super::highlight(word.as_bytes(), format!("{typed}0").as_bytes(), Some(4)),
+                [range]
+            );
+        }
     }
 
     #[test]

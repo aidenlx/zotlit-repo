@@ -14,9 +14,9 @@ extern void zot_note_text(const unsigned char *, int, void *, emit_text);
 extern void zot_year(const unsigned char *, int, void *, emit_text);
 extern void zot_name(const unsigned char *const *, const int *, int, void *, emit_text);
 
-/* least: the fewest code points of a stored end, or 0 when the index stores words only. */
 struct Fts5Tokenizer {
-    int least;
+    int with_ends;
+    int min_end_code_points;
 };
 
 struct split_ctx {
@@ -27,16 +27,18 @@ struct split_ctx {
 /* tokenize = 'zotlit' gives the words, and tokenize = 'zotlit ends 4' the words and their ends of 4 code points or more. */
 static int create_tokenizer(void *ctx, const char **args, int argc, Fts5Tokenizer **out) {
     (void)ctx;
-    int least = 0;
+    int min_end_code_points = 0;
     if (argc) {
         if (argc != 2 || sqlite3_stricmp(args[0], "ends")) return SQLITE_ERROR;
         const char *digit = args[1];
-        for (; *digit >= '0' && *digit <= '9' && least < 100; ++digit) least = least * 10 + *digit - '0';
-        if (*digit || !least) return SQLITE_ERROR;
+        for (; *digit >= '0' && *digit <= '9' && min_end_code_points < 100; ++digit)
+            min_end_code_points = min_end_code_points * 10 + *digit - '0';
+        if (*digit || !min_end_code_points) return SQLITE_ERROR;
     }
     Fts5Tokenizer *tokenizer = sqlite3_malloc((int)sizeof *tokenizer);
     if (!tokenizer) return SQLITE_NOMEM;
-    tokenizer->least = least;
+    tokenizer->with_ends = argc > 0;
+    tokenizer->min_end_code_points = min_end_code_points;
     *out = tokenizer;
     return SQLITE_OK;
 }
@@ -52,8 +54,9 @@ static int split(Fts5Tokenizer *tokenizer, void *ctx, int flags, const char *inp
                  int (*token)(void *, int, const char *, int, int, int)) {
     struct split_ctx s = {ctx, token};
     int query = flags & FTS5_TOKENIZE_QUERY;
-    if (tokenizer->least && !query) return zot_tokenize_with_ends(&s, input, len, tokenizer->least, forward);
-    if (tokenizer->least && flags & FTS5_TOKENIZE_PREFIX) return zot_tokenize_prefix(&s, input, len, forward);
+    if (tokenizer->with_ends && !query)
+        return zot_tokenize_with_ends(&s, input, len, tokenizer->min_end_code_points, forward);
+    if (tokenizer->with_ends && flags & FTS5_TOKENIZE_PREFIX) return zot_tokenize_prefix(&s, input, len, forward);
     return zot_tokenize(&s, input, len, !query, forward);
 }
 
