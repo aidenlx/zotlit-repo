@@ -4,7 +4,7 @@ Observed on a Pixel 7a with Android 17, WebView 158 and Obsidian 1.15.1 (2026-12
 
 ## Identity
 
-- `app.appId` is the absolute path of the vault, `/storage/emulated/0/Documents/<vault name>` for a vault in `Documents`: it holds slashes, as on iOS.
+- `app.appId` is the absolute path of the vault, `/storage/emulated/0/Documents/<vault name>` for a vault in `Documents`: it holds slashes, as on iOS. For a vault in the storage of the app, it is the vault name only (code of Obsidian 1.15.1, and seen on the emulator).
 
 ## Storage (OPFS)
 
