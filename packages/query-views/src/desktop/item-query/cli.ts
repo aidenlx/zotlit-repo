@@ -74,11 +74,11 @@ export function registerQueryCli(host: CliHost, runs: QueryRuns): void {
   });
   host.registerCliCommand(QUERY_GUIDE_COMMAND, {
     description:
-      "Print the guide for zotlit:query, zotlit:query-values, zotlit:query-schema, and zotlit:query-cancel",
+      "Print the guide for zotlit:query, zotlit:query-values, zotlit:query-schema, zotlit:query-cancel, and zotlit:read",
     flags: {
       topic: {
         value: `<${GUIDE_TOPIC_NAMES.join("|")}>`,
-        description: "Guide topic; omit it for the whole guide",
+        description: "Guide topic; omit it for the whole guide, which is long",
       },
     },
     handler: guideHandler,

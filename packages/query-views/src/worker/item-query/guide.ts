@@ -44,6 +44,8 @@ import {
   RESULT_TOO_LARGE_HINTS,
   queryCancelledText,
 } from "#worker/item-query/contract.ts";
+import { PDF_READ_COMMAND, PDF_READ_HINTS } from "#worker/pdf-read/contract.ts";
+import { PDF_READ_SYNOPSIS, pdfReadSection } from "#worker/pdf-read/guide.ts";
 
 export type GuideExample = Readonly<Record<string, string>>;
 
@@ -865,6 +867,15 @@ function guideTopics(mode: WordSearch) {
   fields and defaults for one dataset. schema.url links to the catalog.
   Read topic=search for the conditions available on this library.`,
     values: valuesSection(host),
+    read: host.plugin
+      ? pdfReadSection({
+          findPaper: print({
+            filter: 'title.contains("Exact")',
+            fields: "title,attachments[].indexedKey",
+          }),
+          codes: codeList(Object.entries(PDF_READ_HINTS)),
+        })
+      : "",
     cancel: HOST[mode].cancellation
       ? `${CANCEL_SECTION}\n\n${annotation.cancel}`
       : "",
@@ -898,7 +909,9 @@ const CLOUD_LIBRARIES = libraryExamples(HOST.none, cloudExample);
 
 export function guideTopicNames(mode: WordSearch) {
   return GUIDE_TOPIC_NAMES.filter(
-    (topic) => topic !== "cancel" || HOST[mode].cancellation,
+    (topic) =>
+      (topic !== "cancel" || HOST[mode].cancellation) &&
+      (topic !== "read" || HOST[mode].plugin),
   );
 }
 
@@ -919,12 +932,18 @@ WORKFLOW
       : `1. Read the dataset fields and defaults with ${QUERY_SCHEMA_COMMAND}.`
   }
   2. Run a query with filter, fields, sort, and limit.
-  3. On ok false, read diagnostic.report before you change the request.
+  3. On ok false, read diagnostic.report before you change the request.${
+    HOST[mode].plugin
+      ? `
+  4. To answer from the text of a paper, read its pages with ${PDF_READ_COMMAND}.
+     Read topic=read first.`
+      : ""
+  }
 
 SYNOPSIS
   obsidian ${QUERY_SCHEMA_COMMAND}
   obsidian ${QUERY_VALUES_COMMAND} kind=<collections|tags> [library=<selector|all>] [match=<text>] [limit=<n|all>]
-  ${querySynopsis(mode)}${HOST[mode].cancellation ? `\n  obsidian ${QUERY_CANCEL_COMMAND} id=<id>` : ""}
+  ${querySynopsis(mode)}${HOST[mode].cancellation ? `\n  obsidian ${QUERY_CANCEL_COMMAND} id=<id>` : ""}${HOST[mode].plugin ? `\n  ${PDF_READ_SYNOPSIS}` : ""}
   obsidian ${QUERY_GUIDE_COMMAND} [topic=<${names.join("|")}>]
 
 DEFAULTS
