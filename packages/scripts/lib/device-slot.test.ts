@@ -1452,7 +1452,9 @@ esac
     const { dir, env } = await macWithEmulator();
     const held = await start(run("--", "sleep", "30"), env);
     const path = join(dir, "emulator-5999/slot-0/owner.json");
-    await expect.poll(() => existsSync(path), { timeout: 10_000 }).toBe(true);
+    await expect
+      .poll(() => readFile(path, "utf8").catch(() => ""), { timeout: 10_000 })
+      .toContain('"capEndsAt"');
     const owner = JSON.parse(await readFile(path, "utf8")) as SlotOwner;
     expect(
       Temporal.Instant.from(owner.capEndsAt!).epochMilliseconds -
