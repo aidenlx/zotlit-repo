@@ -21,7 +21,7 @@ import {
 } from "./column-menu.ts";
 import type { ColumnPropertyHandle } from "./column-property-popover.tsx";
 import { ColumnPropertyPopover } from "./column-property-popover.tsx";
-import { rankedOf, useQueryViewState } from "./model.ts";
+import { rankedOf, shownView, useQueryViewState } from "./model.ts";
 import { groupOptions } from "./properties.ts";
 import { propertyIcon } from "./property-icon.ts";
 import { useVaultPropertyNames, useVaultVersion } from "./vault-cell.tsx";
@@ -298,9 +298,10 @@ export function TableHeader({
         if (!table.contains(drop.targetNode)) return false;
         drop.preventDefault();
         const at = place(drop.clientX);
-        const { file, view: shown } = view.state.getState();
+        const state = view.state.getState();
+        const shown = shownView(state);
         if (!at || !shown) return true;
-        const current = viewProperties(file, shown);
+        const current = viewProperties(state.file, shown);
         const order = current.visible.map((entry) => entry.path);
         if (order.join("\0") !== at.paths.join("\0")) return true;
         const to = gapMove(at.from, at.gap);
@@ -393,7 +394,8 @@ export function TableHeader({
     });
 
     const run = (action: ColumnMenuAction) => {
-      const { file, view: now } = view.state.getState();
+      const state = view.state.getState();
+      const now = shownView(state);
       if (!now) return;
       switch (action) {
         case "edit-property":
@@ -403,7 +405,7 @@ export function TableHeader({
         default: {
           const edit = columnMenuEdit({
             action,
-            file,
+            file: state.file,
             view: now,
             path,
             grouping,

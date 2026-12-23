@@ -120,7 +120,9 @@ export function queryStateHandle(
 }
 
 export const shownFile = (s: QueryViewState) => s.file;
-export const shownView = (s: QueryViewState) => s.view;
+export const savedView = (s: QueryViewState) => s.view;
+/** The view that runs: the saved one with the typed search over it. */
+export const shownView = (s: QueryViewState) => s.typed?.view ?? s.view;
 export const phaseOf = (s: QueryViewState) => s.phase;
 export const defaultsOf = (s: QueryViewState) => s.defaults;
 export const resultsOf = (s: QueryViewState) => s.results;

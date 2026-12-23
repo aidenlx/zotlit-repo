@@ -48,7 +48,7 @@ import {
   expressionVocabulary,
   useFilterExpressions,
 } from "./expression-vocabulary.ts";
-import { shownFile, useQueryViewState } from "./model.ts";
+import { savedView, shownFile, useQueryViewState } from "./model.ts";
 import { propertyIcon } from "./property-icon.ts";
 import type { LiteratureNotes, VaultPropertyType } from "./table-notes.ts";
 import { useVaultPropertyNames, useVaultVersion } from "./vault-cell.tsx";
@@ -348,8 +348,7 @@ function conditionCount(tree: MatchFilter | undefined): number {
 
 export function FilterButton({ view }: { view: QueryView }) {
   const file = useQueryViewState(view, shownFile);
-  // An edit here saves these rows, so they come from the file: a typed search can show them in another form.
-  const shown = useQueryViewState(view, () => view.document.view);
+  const saved = useQueryViewState(view, savedView);
   const filterIssue = useQueryViewState(
     view,
     (s) => s.failure?.filterIssue ?? null,
@@ -370,13 +369,13 @@ export function FilterButton({ view }: { view: QueryView }) {
     reading: open,
     vaultNames: names,
   });
-  if (!file || !shown) return null;
+  if (!file || !saved) return null;
   return (
     <ToolbarPopover
       icon="list-filter"
       label={m.query_view_filter()}
-      active={file.filters !== undefined || shown.filters !== undefined}
-      count={conditionCount(file.filters) + conditionCount(shown.filters)}
+      active={file.filters !== undefined || saved.filters !== undefined}
+      count={conditionCount(file.filters) + conditionCount(saved.filters)}
       hook="filter"
       className="zt:w-[min(--spacing(130),calc(100vw_-_var(--size-4-8)))] zt:max-w-none"
       onOpen={() => setOpen(true)}
@@ -384,17 +383,17 @@ export function FilterButton({ view }: { view: QueryView }) {
     >
       <FilterEditor
         run={view.run}
-        dataset={shown.from ?? "annotations"}
+        dataset={saved.from ?? "annotations"}
         allViewsDataset={allViewsDataset(file)}
         allViews={file.filters}
-        thisView={shown.filters}
+        thisView={saved.filters}
         values={values}
         issue={filterIssue}
         properties={properties}
         vaultFields={vaultFields}
         vaultType={(name) => literatureNotes.propertyType(name)}
         expressions={expressions}
-        searchWords={searchHasWord(shown.search)}
+        searchWords={searchHasWord(saved.search)}
         onChange={(section, next) => view.document.setFilters(section, next)}
       />
     </ToolbarPopover>

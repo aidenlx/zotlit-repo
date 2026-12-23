@@ -32,25 +32,26 @@ export interface FieldBar {
   readonly close: () => void;
 }
 
-/** The field follows `initially` until a person opens or closes it. */
-function useFieldBar(initially: boolean, onClose: () => void): FieldBar {
+/** The field follows `inUse` until a person opens or closes it. */
+function useFieldBar(inUse: boolean, onClose: () => void): FieldBar {
   const [shown, setShown] = useState<boolean | null>(null);
   const buttonRef = useRef<HTMLButtonElement>(null);
   return {
-    open: shown ?? initially,
+    open: shown ?? inUse,
     asked: shown === true,
     buttonRef,
     show: () => setShown(true),
     close: () => {
+      // The focus leaves the field first, so that its `onLeave` runs before `onClose`.
+      buttonRef.current?.focus();
       onClose();
       setShown(false);
-      buttonRef.current?.focus();
     },
   };
 }
 
 export const useSearchBar = (view: QueryView): FieldBar =>
-  useFieldBar(useQueryViewState(view, isSearched), () => view.leaveSearch());
+  useFieldBar(useQueryViewState(view, isSearched), () => view.closeSearch());
 
 export function useFindBar(): FieldBar {
   const setQuery = useSetFilterQuery();
@@ -80,14 +81,12 @@ export function SearchButton({
 
 function FieldRow({
   bar,
-  field,
   className,
   onLeave,
   children,
   ...hook
 }: {
   bar: FieldBar;
-  field: string;
   className?: string;
   onLeave?: () => void;
   children: ReactNode;
@@ -96,9 +95,9 @@ function FieldRow({
   useLayoutEffect(() => {
     if (bar.asked)
       row.current
-        ?.querySelector<HTMLElement>(field)
+        ?.querySelector<HTMLElement>('input, [role="searchbox"]')
         ?.focus({ preventScroll: true });
-  }, [bar.asked, field]);
+  }, [bar.asked]);
   return (
     <div
       ref={row}
@@ -144,7 +143,6 @@ export function SearchRow({ view, bar }: { view: QueryView; bar: FieldBar }) {
   return (
     <FieldRow
       bar={bar}
-      field='[role="searchbox"]'
       onLeave={() => {
         if (typed) view.acceptSearch();
       }}
@@ -175,7 +173,6 @@ export function FindRow({ view, bar }: { view: QueryView; bar: FieldBar }) {
   return (
     <FieldRow
       bar={bar}
-      field="input"
       className="zt:flex zt:items-center zt:[--background-modifier-form-field-hover:transparent] zt:[--background-modifier-form-field:transparent] zt:[--input-border-width-focus:0px] zt:[--input-border-width:0px] zt:[--input-shadow:none]"
     >
       <FindInput

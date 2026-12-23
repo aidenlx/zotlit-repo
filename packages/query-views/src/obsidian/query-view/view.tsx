@@ -264,12 +264,18 @@ export interface TypedSearch {
   readonly text: string;
   /** The last text with no fault, which the view runs. */
   readonly runs: string | null;
-  readonly view: string | null;
+  /** The saved view with `runs` in place of its search. */
+  readonly view: QueryFileView;
+  /** What to do with `text` when its answer arrives. */
+  readonly onAnswer: SearchEnding | null;
 }
 
+/** Both save the text. When the file cannot hold it, "accept" keeps it in the field and "close" drops it. */
+export type SearchEnding = "accept" | "close";
+
 export interface QueryViewState {
-  /** With the typed search in place of the saved one, as `view` is. `document.file` is the file as saved. */
   file: QueryFile | null;
+  /** The view as saved. `shownView` gives the view that runs. */
   view: QueryFileView | null;
   typed: TypedSearch | null;
   problems: readonly string[];
@@ -403,7 +409,6 @@ export class QueryView extends Component implements HistorySurface {
   > | null = null;
   #runRequest: string | null = null;
   #runSearch: string | undefined;
-  #accepting = false;
   #shownViewName: string | null = null;
   #shownDataset: QueryFileDataset | null = null;
   #shownBinding: string | null = null;
@@ -647,7 +652,9 @@ export class QueryView extends Component implements HistorySurface {
 
   contextChanged(): void {
     this.state.setState({ defaults: this.#host.defaults?.() ?? {} });
-    const { file, view, problems } = this.state.getState();
+    const state = this.state.getState();
+    const { file, problems } = state;
+    const view = shownView(state);
     if (!file || !view || problems.length > 0) return;
     if (this.#runKey(this.#planner.plan(file, view)) !== this.#runRequest)
       this.refresh();
@@ -686,40 +693,54 @@ export class QueryView extends Component implements HistorySurface {
 
   /** Runs the view with the text of the search field and saves nothing. */
   typeSearch(text: string): void {
+    const { view } = this.#document;
+    if (!view) return;
     const { typed } = this.state.getState();
     const runs =
       text.trim() === "" || searchFault(text) === null
         ? text
         : (typed?.runs ?? null);
-    this.#accepting = false;
-    this.state.setState({
-      typed: { text, runs, view: this.#document.viewName },
-    });
+    this.state.setState({ typed: { text, runs, view, onAnswer: null } });
     this.#choose();
   }
 
-  /** Saves the typed search. A text that the engine has not answered is saved when its answer arrives, and a held text stays typed. */
   acceptSearch(): void {
+    this.#endSearch("accept");
+  }
+
+  closeSearch(): void {
+    if (this.state.getState().typed !== null) this.#endSearch("close");
+  }
+
+  #endSearch(ending: SearchEnding): void {
     const { file, view } = this.#document;
     if (!file || !view) return;
     const { typed, phase, results } = this.state.getState();
+    const text = typed?.text ?? view.search ?? "";
     const accepted = acceptSearch(file, file.views.indexOf(view), {
-      text: typed?.text ?? view.search ?? "",
+      text,
       answer: phase === "ready" ? (results?.search ?? null) : null,
     });
-    this.#accepting = accepted._tag === "Unanswered";
-    if (accepted._tag !== "Written") return;
-    this.state.setState({ typed: null });
-    this.#document.replaceFile(accepted.file);
-  }
-
-  /** Saves the typed search as its field closes, and drops a held text. */
-  leaveSearch(): void {
-    if (this.state.getState().typed === null) return;
-    this.acceptSearch();
-    if (this.#accepting || this.state.getState().typed === null) return;
-    this.state.setState({ typed: null });
-    this.#choose();
+    switch (accepted._tag) {
+      case "Written":
+        this.state.setState({ typed: null });
+        this.#document.replaceFile(accepted.file);
+        return;
+      case "Unanswered":
+        this.state.setState({
+          typed: { runs: null, view, ...typed, text, onAnswer: ending },
+        });
+        return;
+      case "Held":
+        if (ending === "close") {
+          this.state.setState({ typed: null });
+          this.#choose();
+        } else if (typed)
+          this.state.setState({ typed: { ...typed, onAnswer: null } });
+        return;
+      default:
+        accepted satisfies never;
+    }
   }
 
   runTask<E>(
@@ -803,31 +824,32 @@ export class QueryView extends Component implements HistorySurface {
     this.#document.pickView(name);
   }
 
-  #searched(): Pick<QueryViewState, "file" | "view" | "typed"> {
-    const { file, view, viewName } = this.#document;
+  /** Puts the typed search over the view that the document shows now. Another view drops it. */
+  #typedOver(file: QueryFile, view: QueryFileView): TypedSearch | null {
     const { typed } = this.state.getState();
-    if (!file || !view || typed?.view !== viewName)
-      return { file, view, typed: null };
-    if (typed.runs === null) return { file, view, typed };
+    if (typed?.view.name !== view.name) return null;
+    if (typed.runs === null) return { ...typed, view };
     const place = file.views.indexOf(view);
-    const searched = withSearch(file, place, typed.runs);
-    return { file: searched, view: searched.views[place]!, typed };
+    return {
+      ...typed,
+      view: withSearch(file, place, typed.runs).views[place]!,
+    };
   }
 
   #choose(): void {
-    const { wanted } = this.#document;
-    this.registry.set(this.model.wanted, this.#document.viewName);
-    const { file, view, typed } = this.#searched();
-    if (typed === null) this.#accepting = false;
+    const { file, view, wanted, viewName } = this.#document;
+    this.registry.set(this.model.wanted, viewName);
     if (!file) return;
-    const { problems, textWarnings } = textProblems(file, view, wanted);
+    const typed = view && this.#typedOver(file, view);
+    const shown = typed?.view ?? view;
+    const { problems, textWarnings } = textProblems(file, shown, wanted);
     this.state.setState({ file, view, typed, problems, textWarnings });
     if (
-      view &&
+      shown &&
       problems.length === 0 &&
-      this.#runKey(this.#planner.plan(file, view)) === this.#runRequest
+      this.#runKey(this.#planner.plan(file, shown)) === this.#runRequest
     ) {
-      if (this.#shownRequest === this.#runRequest) this.#redraw(view);
+      if (this.#shownRequest === this.#runRequest) this.#redraw(shown);
       return;
     }
     this.refresh();
@@ -861,13 +883,14 @@ export class QueryView extends Component implements HistorySurface {
   table(
     rows: readonly QueryViewRow[] = this.state.getState().results?.rows ?? [],
   ): ResultTable {
-    const { file, view } = this.state.getState();
+    const state = this.state.getState();
+    const view = shownView(state);
     const notes = this.#deps.literatureNotes;
     const host = this.vaultHost();
     return resultTable(
       rows,
       view
-        ? viewProperties(file, view).visible.filter(
+        ? viewProperties(state.file, view).visible.filter(
             ({ path }) => path !== LITERATURE_NOTE,
           )
         : [],
@@ -937,7 +960,9 @@ export class QueryView extends Component implements HistorySurface {
 
   #run(fromList: boolean): void {
     this.#stopRun();
-    const { file, view, problems } = this.state.getState();
+    const state = this.state.getState();
+    const { file, problems } = state;
+    const view = shownView(state);
     if (!file || !view || !canRunQueryView({ file, view, problems })) {
       this.#runRequest = null;
       void this.#show(null);
@@ -1043,12 +1068,13 @@ export class QueryView extends Component implements HistorySurface {
           }),
           failure: null,
         });
-        const current = this.state.getState().view ?? view;
+        const current = shownView(this.state.getState()) ?? view;
         await this.#show(key, drawsCards(current) ? shown.rows : null);
         this.#shownViewName = view.name;
         this.#shownDataset = view.from ?? "annotations";
         this.#shownBinding = run.binding;
-        if (this.#accepting && key === this.#runRequest) this.acceptSearch();
+        const ending = this.state.getState().typed?.onAnswer;
+        if (ending && key === this.#runRequest) this.#endSearch(ending);
         return;
       }
       default:
