@@ -13,7 +13,7 @@ On desktop, ZotLit writes the Search Tokenizer of your platform to a file outsid
 
 ## Licences
 
-The pack redistributes each of these data files under its own licence. The licence text is in `main.js`.
+The pack redistributes the data files below under their own licences. The licence texts are in `main.js`.
 
 - Pandoc engine: [Pandoc](https://github.com/jgm/pandoc) 3.10, GPL-2.0-or-later, as built for WebAssembly by [pandoc-wasm](https://github.com/pandoc/pandoc-wasm). The source code of this version is at <https://github.com/jgm/pandoc/tree/3.10>.
 - SQLite engine: [SQLite](https://www.sqlite.org), dedicated to the public domain, built for WebAssembly with the Search Tokenizer. The Search Tokenizer in it is under AGPL-3.0-or-later.
