@@ -119,6 +119,7 @@ function endOfTitle(text: string, from: number, title: string): number | null {
   return null;
 }
 
+const TITLE_ENDS = /^\s*(?:$|[.,;?!()[\]“”"'‘’«»《》〈〉。，．、；]|[-–—]\s)/u;
 const YEARS = /(?<![\d.])(?:1[5-9]|20)\d\d(?!\d)/gu;
 
 function surroundings(
@@ -147,11 +148,11 @@ function surroundings(
       year > 0 && years.some((found) => Math.abs(found - year) <= NEAR_YEARS),
     hasExactYear: years.includes(year),
     hasFirstAuthorBefore: authors.length > 0 && before.includes(authors[0]!),
+    isWholeTitle: TITLE_ENDS.test(text.slice(end, end + 8)),
     hasVenue: venues.some((venue) => after.startsWith(venue)),
   };
 }
 
-const TITLE_ENDS = /^\s*(?:$|[.,;?!()[\]“”"'‘’«»《》〈〉。，．、；]|[-–—]\s)/u;
 const SUBTITLE_FOLLOWS = /^\s*[:：]/u;
 const VENUE_FOLLOWS = /^\s+(?:[\p{Lu}\d]|npj\s)/u;
 const AFTER_IN = /\bIn:?\s*[“"'‘]?$/u;
@@ -161,24 +162,25 @@ type Surroundings = ReturnType<typeof surroundings>;
 function isReference(
   text: string,
   work: TitledWork,
-  { start, end, hasAuthor, hasYear, hasVenue }: Surroundings,
+  { start, end, hasAuthor, hasYear, isWholeTitle, hasVenue }: Surroundings,
 ): boolean {
   if (!work.isCjk && LETTER.test(text[end] ?? "")) return false;
   // "In: <title>" names the book that holds the cited chapter.
   if (!work.isBook && AFTER_IN.test(text.slice(Math.max(0, start - 6), start)))
     return false;
-  const next = text.slice(end, end + 8);
-  if (TITLE_ENDS.test(next)) {
+  if (isWholeTitle) {
     if (!work.isLong) return hasAuthor && hasYear;
     const saysNoMore = work.authors.length === 0 && work.year === 0;
     return hasAuthor || hasYear || saysNoMore;
   }
   if (!work.isLong || !hasAuthor || !hasYear) return false;
+  const next = text.slice(end, end + 8);
   return SUBTITLE_FOLLOWS.test(next) || VENUE_FOLLOWS.test(next) || hasVenue;
 }
 
 const evidenceIn = (near: Surroundings): number =>
-  (near.hasAuthor ? 4 : 0) +
+  (near.hasAuthor ? 8 : 0) +
+  (near.isWholeTitle ? 4 : 0) +
   (near.hasExactYear ? 2 : 0) +
   (near.hasFirstAuthorBefore ? 1 : 0);
 

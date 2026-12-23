@@ -121,6 +121,11 @@ describe("the place of a cited title", () => {
     ]);
   });
 
+  it("is its own reference and not one whose title goes on", () => {
+    const text = `[1] A. Marsh. ${title}: a review. 2009.\n[2] A. Marsh. ${title}. 2014.`;
+    expect(placeOf(text, [RIVERS])).toEqual([[1, 2]]);
+  });
+
   it("is the reference and not a sentence that names the paper", () => {
     const text = `In “${title},” Marsh asks how.\nA. Marsh. ${title}. 2014.`;
     expect(placeOf(text, [RIVERS])).toEqual([[1, 2]]);
