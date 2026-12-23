@@ -13,17 +13,21 @@ import {
   paintAfterFailure,
   reportDesktopProgress,
 } from "@zotlit/scripts/desktop-slot";
-import { reportEmulatorProgress } from "@zotlit/scripts/device-slot";
+import {
+  reportEmulatorProgress,
+  reportSimulatorProgress,
+} from "@zotlit/scripts/device-slot";
 
 import { dedicatedDesktop } from "./dedicated-desktop.ts";
 import { e2eResultsDir, publishE2eResultsDir } from "./results-dir.ts";
 import type { HookSpan, ModuleTiming } from "./run-timings.ts";
 import { EACH_TEST, moduleTiming, runTimings } from "./run-timings.ts";
 
-/** Renews the Lease of the slot that this run holds: the Desktop Slot, or the Emulator Slot of pnpm e2e:mobile. */
+/** Renews the Lease of the slot that this run holds: the Desktop Slot, the Emulator Slot of pnpm e2e:mobile, or the Simulator Slot of the iOS Reader journeys. */
 function reportProgress(what: string): void {
   reportDesktopProgress(what);
   reportEmulatorProgress(what);
+  reportSimulatorProgress(what);
 }
 
 export default class E2eReporter extends DefaultReporter {

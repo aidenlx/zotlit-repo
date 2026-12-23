@@ -383,6 +383,20 @@ describe("the status", () => {
     expect(emulatorUse).toBe("  Free.");
   });
 
+  it("shows the iOS simulator only while a session holds or awaits it", async () => {
+    const dir = await tempDir();
+    const shown = async () =>
+      describeDevices(
+        await readDeviceStatus({ dir, host: fakeMac() }),
+        SLOT_HOST.now(),
+      );
+    expect(await shown()).not.toContain("iOS simulator");
+    using _hold = await hold(dir, "ios-simulator", "iOS simulator");
+    expect(await shown()).toContain(
+      `iOS simulator (ios-simulator): reachable; it runs for the holder of the Simulator Slot.\n  In use: pid ${process.pid} (the reader check) in /reader`,
+    );
+  });
+
   it("gives the time at which usbmuxd dropped the iPhone", async () => {
     const status = await readDeviceStatus({
       dir: await tempDir(),
@@ -743,13 +757,19 @@ describe("the repair of adb", () => {
     expect(mac.calls).not.toContain("kill-server");
   });
 
-  it("runs while a session holds the iPhone, which uses no adb", async () => {
-    const dir = await tempDir();
-    using _hold = await hold(dir, IPHONE, "iPhone");
-    const mac = fakeMac({ afterRestart: { [PIXEL]: "device" } });
-    await repairAdb({ host: mac, dir });
-    expect(mac.calls).toContain("kill-server");
-  });
+  it.each([
+    [IPHONE, "iPhone"],
+    ["ios-simulator", "iOS simulator"],
+  ])(
+    "runs while a session holds %s, which uses no adb",
+    async (serial, name) => {
+      const dir = await tempDir();
+      using _hold = await hold(dir, serial, name);
+      const mac = fakeMac({ afterRestart: { [PIXEL]: "device" } });
+      await repairAdb({ host: mac, dir });
+      expect(mac.calls).toContain("kill-server");
+    },
+  );
 });
 
 describe("the handover of a hold of a phone", () => {
