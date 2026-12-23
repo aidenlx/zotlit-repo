@@ -2,18 +2,11 @@
   "zotlit-tests/no-real-clock": {
     "packages/e2e/src/account.e2e.ts": 1,
     "packages/e2e/src/citation-index.e2e.ts": 17,
-    "packages/e2e/src/library-view-long-list.e2e.ts": 6,
-    "packages/e2e/src/library-view-navigation.e2e.ts": 9,
-    "packages/e2e/src/library-view.e2e.ts": 2,
     "packages/e2e/src/online-library-sync.e2e.ts": 4,
     "packages/e2e/src/query-cli.e2e.ts": 9
   },
   "zotlit-tests/no-ui-surface-assertion": {
     "packages/e2e/src/account.e2e.ts": 10,
-    "packages/e2e/src/library-view-long-list.e2e.ts": 36,
-    "packages/e2e/src/library-view-navigation.e2e.ts": 23,
-    "packages/e2e/src/library-view-reading.e2e.ts": 21,
-    "packages/e2e/src/library-view.e2e.ts": 124,
     "packages/e2e/src/local-search.e2e.ts": 6,
     "packages/e2e/src/online-library.e2e.ts": 16,
     "packages/e2e/src/paired-annotation-history.e2e.ts": 2,
