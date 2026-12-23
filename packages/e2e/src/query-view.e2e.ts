@@ -87,7 +87,7 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
         ].join("\n"),
       },
     );
-    const expected = { active: 1, inSurface: true, closed: true };
+    const expected = { active: 1, marks: 1, inSurface: true, closed: true };
 
     const inFilter = await obRun(
       run.vaultId,
@@ -157,6 +157,7 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
                 : ([...mark.parentNode!.childNodes].indexOf(mark) - 1) / 2)(
               hint.querySelector("mark"),
             ),
+            marks: hint.querySelectorAll("mark").length,
             inSurface:
               hint.closest<HTMLElement>(".zt-pinned-popover-body")! === root,
           };
@@ -267,6 +268,7 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
                 : ([...mark.parentNode!.childNodes].indexOf(mark) - 1) / 2)(
               hint.querySelector("mark"),
             ),
+            marks: hint.querySelectorAll("mark").length,
             inSurface:
               hint.closest<HTMLElement>(".zt-pinned-popover-body")! === root,
           };

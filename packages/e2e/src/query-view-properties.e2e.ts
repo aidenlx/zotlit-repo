@@ -2926,18 +2926,26 @@ views:
           th("title").getBoundingClientRect().left + 5,
         );
         fire(th("date"), "dragover", date.left + 5);
-        const line = () =>
-          activeDocument.querySelector<HTMLElement>(".table-drag-target") !=
-          null;
-        const during = line();
+        const state = () => ({
+          line:
+            activeDocument.querySelector<HTMLElement>(".table-drag-target") !=
+            null,
+          grabbing:
+            activeDocument.querySelector<HTMLElement>("body.is-grabbing") !=
+            null,
+        });
+        const during = state();
         const layout = (
           view as import("@zotlit/query-views/obsidian/query-view/file-view.ts").QueryFileView
         ).query.layout;
         leaf.detach();
         if ((layout as typeof layout & { _loaded: boolean })._loaded)
           throw new Error("the Table stays mounted");
-        await until("drag ends", () => !line()).catch(() => {});
-        const after = line();
+        await until("drag ends", () => {
+          const now = state();
+          return !now.line && !now.grabbing;
+        }).catch(() => {});
+        const after = state();
         fire(activeDocument.body, "dragover", 10);
         fire(activeDocument.body, "drop", 10);
         return {
@@ -2948,7 +2956,11 @@ views:
       },
       undefined,
     );
-    expect(closed).toEqual({ during: true, after: false, same: true });
+    expect(closed).toEqual({
+      during: { line: true, grabbing: true },
+      after: { line: false, grabbing: false },
+      same: true,
+    });
   }, 240000);
 
   it("moves, resizes and hides the Literature Note Property in the Table, saves it in the Query File view, and keeps it across a switch to Cards", async () => {
