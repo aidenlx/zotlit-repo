@@ -916,6 +916,8 @@
   "search_view_help_intro_pdfs": "在 Zotero 文库的标题、标注、摘要和 PDF 正文中查找词语。",
   "search_view_pdfs_need_reader": "要在 PDF 正文中查找词语，请安装并启用 ZotLit Reader 插件。",
   "search_view_pdfs_need_reader_for_new": "你可以搜索 ZotLit 之前读取过的 PDF。要搜索其他 PDF，请安装并启用 ZotLit Reader 插件。",
+  "search_view_pdfs_off": "要在 PDF 正文中查找词语，请在 ZotLit 设置中开启“{setting}”。",
+  "search_view_pdfs_off_for_new": "PDF 读取已关闭。你可以搜索 ZotLit 之前读取过的 PDF。要搜索其他 PDF，请在 ZotLit 设置中开启“{setting}”。",
   "search_view_pdfs_searchable": [
     {
       "declarations": [
@@ -2545,6 +2547,26 @@
   "settings_search_index_checking": "正在准备搜索索引…",
   "settings_search_index_ready": "已就绪。",
   "settings_search_index_waits_for_download": "等待您的文库下载完成。",
+  "settings_search_read_pdfs_name": "读取 PDF 以供搜索",
+  "settings_search_read_pdfs_desc": "让 Zotero 搜索能找到 PDF 正文中的词语。ZotLit 在后台读取 PDF，并把文字保存在这台电脑上。",
+  "settings_search_read_pdfs_needs_reader": "ZotLit 需要 ZotLit Reader 插件才能读取 PDF。安装并启用 ZotLit Reader 之前，此开关不起作用。",
+  "settings_search_read_pdfs_progress": [
+    {
+      "declarations": [
+        "input done",
+        "input total",
+        "local doneFormatted = done: number",
+        "local totalFormatted = total: number"
+      ],
+      "selectors": ["doneFormatted"],
+      "match": {
+        "doneFormatted=*": "ZotLit 已读取 {doneFormatted} / {totalFormatted} 个 PDF。"
+      }
+    }
+  ],
+  "settings_search_read_pdfs_off": "ZotLit 现在不读取 PDF。",
+  "settings_search_read_pdfs_earlier": "你仍然可以搜索之前读取过的 PDF。",
+  "settings_search_read_pdfs_size": "PDF 的文字在这台电脑上占用 {size}。",
   "settings_search_tokenizer_name": "搜索组件",
   "settings_search_tokenizer_desc": "把姓名、标题和文献引用标识（citation key）切分为搜索词，在每台电脑上的切分方式都相同。由 ZotLit Resource Pack 提供。没有它，在这台电脑上搜索时找不到任何条目。",
   "settings_search_tokenizer_unsupported": "此版本的 ZotLit 没有适用于 {platform} 的搜索组件。有更新版本时，请更新 ZotLit。",

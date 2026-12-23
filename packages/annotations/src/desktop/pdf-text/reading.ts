@@ -1,4 +1,4 @@
-import type { PdfTextState } from "#obsidian/pdf-text/service.ts";
+import type { NoReading, PdfTextState } from "#obsidian/pdf-text/service.ts";
 import type { Scope } from "effect";
 import {
   Clock,
@@ -19,6 +19,7 @@ import { withLogCategory } from "@zotlit/plugin-kernel/effect-log.ts";
 import { forkEach } from "@zotlit/plugin-kernel/effect-stream.ts";
 import { yieldToMain } from "@zotlit/plugin-kernel/yield-to-main.ts";
 import { AttachmentResolver } from "@zotlit/plugin-services/obsidian/attachment-resolver/service.ts";
+import { PluginSettings } from "@zotlit/plugin-services/obsidian/settings/service.ts";
 import type { DocumentSource, ReaderApi } from "@zotlit/reader-api";
 import { changed } from "@zotlit/zotero-reads/client/events.ts";
 import { ZoteroReads } from "@zotlit/zotero-reads/client/service.ts";
@@ -146,8 +147,13 @@ export const layerPdfTextReading = Layer.effect(
     const { reads, ...zotero } = yield* ZoteroReads;
     const connection = yield* ReaderConnection;
     const files = yield* AttachmentResolver;
+    const settings = yield* PluginSettings;
     const state = yield* SubscriptionRef.make<PdfTextState | null>(null);
     const relist = yield* Queue.sliding<void>(1);
+    const readsPdfs = Effect.map(
+      settings.current,
+      (current) => current["search.read-pdfs"],
+    );
 
     const check = Effect.fnUntraced(function* ({
       indexedKey,
@@ -257,53 +263,59 @@ export const layerPdfTextReading = Layer.effect(
 
     // A file that Zotero downloads changes no path, and a new PDF has no path before the resolver reads the library again.
     yield* forkEach(
-      Stream.merge(changed(zotero), files.resolutionsChanged),
+      Stream.mergeAll(
+        [
+          changed(zotero),
+          files.resolutionsChanged,
+          settings.changes.pipe(
+            Stream.map((current) => current["search.read-pdfs"]),
+            Stream.changes,
+            Stream.drop(1),
+            Stream.map(() => undefined),
+          ),
+        ],
+        { concurrency: "unbounded" },
+      ),
       () => Queue.offer(relist, undefined),
     );
-    const readAll = (api: ReaderApi) =>
-      pass(api).pipe(
-        Effect.catch((error) =>
-          Effect.logWarning("The PDFs of the library could not be listed").pipe(
-            Effect.annotateLogs({ problem: error.message, error }),
-          ),
-        ),
-        Effect.andThen(Queue.take(relist)),
-        Effect.forever,
-      );
 
-    const withoutReader = Stream.make(undefined).pipe(
-      Stream.merge(changed(zotero)),
-      Stream.mapEffect(() =>
-        reads
-          .StoredPdfTexts()
-          .pipe(
-            Effect.catch((error) =>
-              Effect.logWarning(
-                "The texts of the PDFs could not be found",
-              ).pipe(
-                Effect.annotateLogs({ problem: error.message, error }),
-                Effect.as(null),
-              ),
+    const rest = Effect.fnUntraced(function* (_tag: NoReading["_tag"]) {
+      const hasTexts = yield* reads
+        .StoredPdfTexts()
+        .pipe(
+          Effect.catch((error) =>
+            Effect.logWarning("The texts of the PDFs could not be found").pipe(
+              Effect.annotateLogs({ problem: error.message, error }),
+              Effect.as(null),
             ),
           ),
-      ),
-      Stream.changes,
-      Stream.mapEffect((hasTexts) =>
-        SubscriptionRef.set(
-          state,
-          hasTexts === null ? null : { _tag: "NoReader", hasTexts },
-        ),
-      ),
-    );
+        );
+      yield* SubscriptionRef.set(
+        state,
+        hasTexts === null ? null : { _tag, hasTexts },
+      );
+    });
+
+    const follow = (api: ReaderApi | null) =>
+      Effect.gen(function* () {
+        if (api === null) return yield* rest("NoReader");
+        const on = yield* readsPdfs;
+        if (!on) return yield* rest("Off");
+        yield* pass(api).pipe(
+          Effect.catch((error) =>
+            Effect.logWarning(
+              "The PDFs of the library could not be listed",
+            ).pipe(Effect.annotateLogs({ problem: error.message, error })),
+          ),
+        );
+      }).pipe(Effect.andThen(Queue.take(relist)), Effect.forever);
 
     yield* connection.changes.pipe(
       Stream.map((reader) =>
         reader.status === "connected" ? reader.api : null,
       ),
       Stream.changes,
-      Stream.switchMap((api) =>
-        api === null ? withoutReader : Stream.fromEffect(readAll(api)),
-      ),
+      Stream.switchMap((api) => Stream.fromEffect(follow(api))),
       Stream.runDrain,
       Effect.forkScoped,
     );
