@@ -722,5 +722,61 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
           file === typed && rows.length === condition.rows.length,
       ),
     ).toEqual({ file: typed, rows: condition.rows });
-  }, 180000);
+
+    const oneAnnotation = await answered("color:yellow tag:figure");
+    expect(oneAnnotation.rows.length).toBeGreaterThan(0);
+    const grouped = "query-files/Yellow figures.zotquery";
+    await openFile(grouped, answerFile({ rest: null, filter: null }));
+    await shownWhen(
+      ({ file, rows }) =>
+        file === grouped && rows.length > oneAnnotation.rows.length,
+    );
+    await walk.click(run.vaultId, {
+      sel: '.workspace-leaf.mod-active [data-query-toolbar="search"]',
+    });
+    await walk.type(run.vaultId, "color:yellow tag:figure");
+    await walk.press(run.vaultId, "Enter");
+    const savedGroup = parseQueryFile(answerFile(oneAnnotation)).views[0]!;
+    const groupedText = await obRunUntil(
+      run.vaultId,
+      ({ app }, { grouped }) => app.vault.adapter.read(grouped),
+      { grouped },
+      {
+        ready: (text) =>
+          isDeepStrictEqual(
+            searchOf(parseQueryFile(text).views[0]),
+            searchOf(savedGroup),
+          ),
+        what: "the conditions on one annotation in the file",
+        tries: 120,
+      },
+    );
+    const shownGroup = { file: grouped, rows: oneAnnotation.rows };
+    expect(
+      await shownWhen(
+        ({ file, rows }) =>
+          file === grouped && rows.length === oneAnnotation.rows.length,
+      ),
+    ).toEqual(shownGroup);
+
+    await walk.type(run.vaultId, "tag:pitfall");
+    await shownWhen(
+      ({ file, rows }) =>
+        file === grouped && rows.length < oneAnnotation.rows.length,
+    );
+    await walk.press(run.vaultId, "Escape");
+    expect(
+      await shownWhen(
+        ({ file, rows }) =>
+          file === grouped && rows.length === oneAnnotation.rows.length,
+      ),
+    ).toEqual(shownGroup);
+    expect(
+      await obRun(
+        run.vaultId,
+        ({ app }, { grouped }) => app.vault.adapter.read(grouped),
+        { grouped },
+      ),
+    ).toBe(groupedText);
+  }, 240000);
 });
