@@ -43,7 +43,7 @@ export function syncActionOf(
         : null;
   return {
     title:
-      status.kind === "no-key"
+      status.kind === "no-key" && !status.hidden
         ? m.library_view_sync_add_key()
         : keyRefused
           ? m.library_view_sync_check_key()

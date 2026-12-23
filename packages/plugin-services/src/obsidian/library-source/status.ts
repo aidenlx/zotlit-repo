@@ -24,7 +24,8 @@ export type SyncPhase =
 
 export type OnlineLibraryStatus =
   | { readonly kind: "file-source" }
-  | { readonly kind: "no-key" }
+  /** `hidden` when this device keeps a library that opens with a key again. */
+  | { readonly kind: "no-key"; readonly hidden?: true }
   /** The researcher removed the data of this device, and the account is signed in. */
   | { readonly kind: "off" }
   /** The signed-in account gives no key, and no library opens without one. */
@@ -206,7 +207,9 @@ export function statusText(
     case "file-source":
       return "";
     case "no-key":
-      return m.settings_online_status_no_key();
+      return status.hidden
+        ? m.settings_online_status_hidden()
+        : m.settings_online_status_no_key();
     case "off":
       return m.settings_online_status_off();
     case "account":

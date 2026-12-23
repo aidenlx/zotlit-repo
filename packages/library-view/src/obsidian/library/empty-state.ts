@@ -27,6 +27,13 @@ const openSettings = (): EmptyStateAction => ({
 });
 
 function onlineEmptyState(status: OnlineLibraryStatus): EmptyState {
+  if (status.kind === "no-key" && status.hidden)
+    return {
+      title: m.library_view_online_hidden(),
+      body: m.library_view_online_hidden_body(),
+      action: openSettings(),
+      more: [],
+    };
   if (status.kind === "no-key")
     return {
       title: m.library_view_online_no_key(),

@@ -160,7 +160,10 @@ type KeySource =
   | { readonly kind: "account"; readonly zotero: AccountConnection }
   | {
       readonly kind: "none";
-      readonly status: { readonly kind: "no-key" | "off" };
+      readonly status: Extract<
+        OnlineLibraryStatus,
+        { readonly kind: "no-key" | "off" }
+      >;
     };
 
 interface KeyUse {
@@ -417,6 +420,11 @@ const makeLibrarySource = (
           ),
         ),
       );
+    const withoutAnyKey = Effect.map(
+      consent.current,
+      (stored): Extract<OnlineLibraryStatus, { readonly kind: "no-key" }> =>
+        stored === null ? { kind: "no-key" } : { kind: "no-key", hidden: true },
+    );
     const keySource = Effect.gen(function* (): Effect.fn.Return<
       KeySource,
       DbUnavailable
@@ -426,10 +434,10 @@ const makeLibrarySource = (
         const key = yield* readDeviceKey(name);
         return key
           ? { kind: "device", key }
-          : { kind: "none", status: { kind: "no-key" } };
+          : { kind: "none", status: yield* withoutAnyKey };
       }
       if (Option.isNone(account) || !(yield* account.value.signedIn))
-        return { kind: "none", status: { kind: "no-key" } };
+        return { kind: "none", status: yield* withoutAnyKey };
       return (yield* consent.turnedOff)
         ? { kind: "none", status: { kind: "off" } }
         : { kind: "account", zotero: account.value };
@@ -944,7 +952,10 @@ const makeLibrarySource = (
       Effect.gen(function* () {
         const now = running;
         if (state.kind === "signed-out")
-          return yield* Effect.as(halt({ kind: "no-key" }), false);
+          return yield* Effect.as(
+            Effect.flatMap(withoutAnyKey, (status) => halt(status)),
+            false,
+          );
         if (state.kind !== "connected") {
           const stays = now !== null && (yield* consent.signInMatches);
           return yield* Effect.as(

@@ -1,4 +1,7 @@
 import type { Replica } from "#__fixtures__/library-source.ts";
+
+/** No key opens the library that this device keeps. */
+const HIDDEN = { kind: "no-key", hidden: true } as const;
 import type { Settings } from "#core/settings/schema.ts";
 import { expect, it, vi } from "@effect/vitest";
 import {
@@ -110,7 +113,7 @@ it.effect(
       const setupResult = yield* setup({ source: "web-api" });
       const waiting = yield* serviceOf(setupResult);
       expect((yield* Effect.flip(waiting.syncStatus)).message).toBe(
-        statusText({ kind: "no-key" }, formatSyncTime),
+        statusText(HIDDEN, formatSyncTime),
       );
       const built = yield* setup({ source: "web-api", key: KEY });
       const source = yield* serviceOf(built);
@@ -171,7 +174,7 @@ it.effect(
     Effect.gen(function* () {
       const built = yield* setup({ source: "web-api" });
       const source = yield* serviceOf(built);
-      expect((yield* source.view).status).toEqual({ kind: "no-key" });
+      expect((yield* source.view).status).toEqual(HIDDEN);
       expect(built.workers).toEqual([]);
       const error = yield* Effect.flip(source.reads.Libraries({}));
       expect(error).toMatchObject({
@@ -179,12 +182,12 @@ it.effect(
       });
 
       yield* source.selectKeySecret("missing-secret");
-      expect((yield* source.view).status).toEqual({ kind: "no-key" });
+      expect((yield* source.view).status).toEqual(HIDDEN);
       expect(built.workers).toEqual([]);
 
       built.secrets.set("blank-secret", "  ");
       yield* source.selectKeySecret("blank-secret");
-      expect((yield* source.view).status).toEqual({ kind: "no-key" });
+      expect((yield* source.view).status).toEqual(HIDDEN);
       expect(built.workers).toEqual([]);
 
       built.secrets.set(SECRET_NAME, ` ${KEY} `);
@@ -263,7 +266,7 @@ it.effect(
       built.secrets.set("second-key", "");
       yield* Effect.flip(source.syncNow);
       expect(worker.stopped).toBe(true);
-      expect((yield* source.view).status).toEqual({ kind: "no-key" });
+      expect((yield* source.view).status).toEqual(HIDDEN);
     }).pipe(Effect.scoped),
 );
 
@@ -343,7 +346,7 @@ it.effect(
       built.secrets.set(SECRET_NAME, "");
       yield* TestClock.adjust("60 minutes");
       expect(built.workers[0]!.stopped).toBe(true);
-      expect((yield* source.view).status).toEqual({ kind: "no-key" });
+      expect((yield* source.view).status).toEqual(HIDDEN);
       built.secrets.set("second-key", KEY);
       yield* source.selectKeySecret("second-key");
       yield* until(
@@ -367,7 +370,7 @@ it.effect(
       });
       yield* Effect.flip(source.syncNow);
       expect(built.workers[0]!.stopped).toBe(true);
-      expect((yield* source.view).status).toEqual({ kind: "no-key" });
+      expect((yield* source.view).status).toEqual(HIDDEN);
       expect(logs.records.at(-1)).toMatchObject({
         level: "warning",
         text: "Obsidian's keychain refused to answer",
@@ -581,7 +584,7 @@ it.effect("fails Sync now with the reason when no Worker can run", () =>
     const built = yield* setup({ source: "web-api" });
     const source = yield* serviceOf(built);
     const error = yield* Effect.flip(source.syncNow);
-    expect(error.message).toBe(statusText({ kind: "no-key" }, formatSyncTime));
+    expect(error.message).toBe(statusText(HIDDEN, formatSyncTime));
   }).pipe(Effect.scoped),
 );
 
@@ -1752,7 +1755,7 @@ it.effect(
           what: "Sync now with no key",
           answer: yield* answerOf(source.syncNow),
           ok: false,
-          message: statusText({ kind: "no-key" }, formatSyncTime),
+          message: statusText(HIDDEN, formatSyncTime),
         });
         yield* Scope.close(lifetime, Exit.void);
         check("after the unload");

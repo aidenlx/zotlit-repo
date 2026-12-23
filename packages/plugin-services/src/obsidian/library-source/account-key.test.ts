@@ -223,7 +223,7 @@ it.effect(
       yield* account.change(SIGNED_OUT);
       yield* until(
         Effect.gen(function* () {
-          yield* expectStatus(source, { kind: "no-key" });
+          yield* expectStatus(source, { kind: "no-key", hidden: true });
           expect(built.workers[0]!.stopped).toBe(true);
         }),
       );

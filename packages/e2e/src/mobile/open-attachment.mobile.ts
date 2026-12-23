@@ -4,6 +4,8 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import type { Cloud } from "@zotlit/cloud-testing";
 import * as m from "@zotlit/plugin-messages/messages.ts";
+import { OBSIDIAN_PACKAGE } from "@zotlit/scripts/android-emulator";
+import { READ_ALL_ACCESS } from "@zotlit/web-library/fake-zotero-api";
 
 import {
   adb,
@@ -17,15 +19,22 @@ import {
   ABSENT,
   FIRST,
   HELD,
+  IN_ZOTERO,
   noticeShows,
   openPdfFromCard,
   prepareOnlineLibraryVault,
+  prepareVaultWithNoKey,
   SECOND,
   showLibraryRow,
+  signInFromSettings,
   signInFromSignedOutNotice,
+  signOutFromSettings,
   startOnlineLibrary,
   TO_DOWNLOAD,
   TO_KEEP,
+  useFileHost,
+  ZOTERO,
+  ZOTERO_KEY,
 } from "./online-library.ts";
 
 import { e2eResultsDir } from "#results-dir.ts";
@@ -608,6 +617,34 @@ const savedTrace = async () =>
     ),
   );
 
+const closeSourceTabs = () =>
+  inObsidian(
+    ({ app }, { type }) => {
+      for (const leaf of app.workspace.getLeavesOfType(type)) leaf.detach();
+    },
+    { type: SOURCE_VIEW },
+  );
+
+const restartObsidian = async () => {
+  await adb(["shell", "am", "force-stop", OBSIDIAN_PACKAGE]);
+  await adb([
+    "shell",
+    "am",
+    "start",
+    "-n",
+    `${OBSIDIAN_PACKAGE}/.MainActivity`,
+  ]);
+};
+
+const listsRow = (item: string) =>
+  inObsidian(
+    (_context, { item }) =>
+      document
+        .querySelector(`[data-query-papers-row="${item}"]`)
+        ?.checkVisibility() === true,
+    { item },
+  );
+
 describe("Open an attachment on Android", () => {
   let online: OnlineLibrary;
   let cloud: Cloud;
@@ -619,6 +656,72 @@ describe("Open an attachment on Android", () => {
 
   afterAll(async () => {
     await online?.close();
+  });
+
+  it("syncs the online library of a researcher who connected Zotero to the ZotLit account and signs in with no API key, opens a PDF from Zotero storage, asks ZotLit Cloud for the connection one time for each start, lists the library after a start with no network, and hides it after the sign-out", async ({
+    onTestFailed,
+  }) => {
+    onTestFailed(async () => {
+      await capture("account-failure");
+      await writeFile(join(e2eResultsDir(), "logcat.txt"), await savedLogcat());
+    });
+    const connectionReads = () =>
+      cloud
+        .apiRequests()
+        .filter((request) => request === "GET /v1/zotero_connection").length;
+    cloud.setZotero(online.accountId, {
+      userId: ZOTERO.userID,
+      userName: ZOTERO.username,
+      key: ZOTERO_KEY,
+      access: READ_ALL_ACCESS,
+    });
+
+    await prepareVaultWithNoKey(online);
+    await signInFromSettings(cloud);
+    await showLibraryRow(IN_ZOTERO.item);
+    await capture("account-library");
+    expect(connectionReads(), "requests for the connection at sign-in").toBe(1);
+
+    await useFileHost(online.fileHost);
+    await openPdfFromCard(IN_ZOTERO.item);
+    await waitForDevice(() => tabsOf(IN_ZOTERO.name), {
+      ready: (tabs) =>
+        tabs.some(
+          ({ status, rendered }) => status === "ready" && rendered.includes(0),
+        ),
+      what: "the ZotLit Reader to show page 1 of the PDF from Zotero storage",
+      timeoutMs: 60_000,
+    });
+    await capture("account-pdf");
+    await closeSourceTabs();
+
+    const synced = online.zotero.requests();
+    await restartObsidian();
+    await showLibraryRow(IN_ZOTERO.item);
+    await waitForDevice(() => Promise.resolve(online.zotero.requests()), {
+      ready: (requests) => requests > synced,
+      what: "the restarted Obsidian to sync with Zotero",
+      timeoutMs: 60_000,
+    });
+    expect(connectionReads(), "requests for the connection of 2 starts").toBe(
+      2,
+    );
+
+    await online.setNetwork(false);
+    try {
+      await restartObsidian();
+      await showLibraryRow(IN_ZOTERO.item);
+      await capture("account-offline");
+    } finally {
+      await online.setNetwork(true);
+    }
+
+    await signOutFromSettings();
+    await waitForDevice(() => listsRow(IN_ZOTERO.item), {
+      ready: (listed) => !listed,
+      what: "the Library View to hide the library after the sign-out",
+    });
+    await capture("account-signed-out");
   });
 
   it("asks a signed-out researcher to sign in, signs in with a code on the stand-in of ZotLit Cloud, opens the PDF that ZotLit Cloud holds in the ZotLit Reader from a tap on the PDF mark of its row with page 1 shown, opens a second paper from the Library View while the first loads in its hidden tab, so both show page 1 and the first at once when its tab is shown, tells the researcher that ZotLit Cloud does not hold the PDF of another item, and downloads, keeps and removes the PDF of an item from its row menu and from the pane menu of its tab, with a hollow check on a downloaded row and a filled one on a kept row, and shows the new file at the same page in the same tab once a PDF was replaced in Zotero", async ({
@@ -742,12 +845,7 @@ describe("Open an attachment on Android", () => {
       timeoutMs: 10_000,
     });
 
-    await inObsidian(
-      ({ app }, { type }) => {
-        for (const leaf of app.workspace.getLeavesOfType(type)) leaf.detach();
-      },
-      { type: SOURCE_VIEW },
-    );
+    await closeSourceTabs();
     const blank = await besideLibraryView();
     const fromLibrary = await shownTab();
     await holdRequests(cloud.apiOrigin, true);
