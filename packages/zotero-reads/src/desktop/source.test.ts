@@ -771,6 +771,28 @@ describe("ZoteroReads source", () => {
   );
 
   it.effect(
+    "reads the new database once a Configure of a new database path returns",
+    () =>
+      Effect.gen(function* () {
+        const { ports } = testPorts();
+        yield* Effect.promise(() => mkdir(join(dir, "next")));
+        const next = join(dir, "next", "zotero.sqlite");
+        writeLibrary(next, 3);
+        const source = yield* startSource(config(), ports);
+        const before = yield* source.version();
+        expect(before).toBe(1);
+
+        const { release } = holdRead(ports);
+        yield* source
+          .called("prepareRead", 2)
+          .pipe(Effect.andThen(release()), Effect.forkChild);
+        yield* source.reads.Configure(config({ databasePath: next }));
+        const after = yield* source.version();
+        expect(after).toBe(3);
+      }),
+  );
+
+  it.effect(
     "sweeps read snapshots beside each database path it binds, once each",
     () =>
       Effect.gen(function* () {

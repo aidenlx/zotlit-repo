@@ -53,6 +53,7 @@ import type {
   CancelAnswer,
   CliAnswer,
   Copy,
+  CostedAnswer,
   InvalidSyncRequest,
   NoCopyStatus,
   ReplicaMethods,
@@ -87,6 +88,7 @@ import {
   SYNC_CACHE_BYTES,
 } from "./limits.ts";
 import { objectQueryStop } from "./query-stop.ts";
+import { librarySizeOf, recordReadCost } from "./read-cost.ts";
 import type { SliceClock, SlicedFetch, SlicePlan } from "./slices.ts";
 import { slicedFetch } from "./slices.ts";
 
@@ -274,6 +276,8 @@ export class Replica
   #confirming: Promise<void> = Promise.resolve();
   #alarmAt = 0;
   readonly #reads = new Map<string, { cancelled: boolean }>();
+  #readsStarted = 0;
+  #readsRunning = 0;
   readonly #hooks: ReplicaHooks;
   readonly #stamp: number;
 
@@ -394,22 +398,48 @@ export class Replica
     return this.#admit((status) => this.#withProgress(status));
   }
 
-  query(input: unknown, id?: unknown): Promise<CliAnswer> {
-    return this.#read({ command: QUERY_COMMAND, input, id }, answerCli.query);
+  query(input: unknown, id?: unknown): Promise<CliAnswer>;
+  query(
+    input: unknown,
+    id: unknown,
+    options: { readonly cost: true },
+  ): Promise<CostedAnswer>;
+  async query(
+    input: unknown,
+    id?: unknown,
+    options?: { readonly cost: true },
+  ): Promise<CliAnswer | CostedAnswer> {
+    const read = await this.#read(
+      { command: QUERY_COMMAND, input, id },
+      answerCli.query,
+    );
+    return options?.cost === true ? read : read.answer;
   }
 
-  values(input: unknown, id?: unknown): Promise<CliAnswer> {
-    return this.#read(
+  values(input: unknown, id?: unknown): Promise<CliAnswer>;
+  values(
+    input: unknown,
+    id: unknown,
+    options: { readonly cost: true },
+  ): Promise<CostedAnswer>;
+  async values(
+    input: unknown,
+    id?: unknown,
+    options?: { readonly cost: true },
+  ): Promise<CliAnswer | CostedAnswer> {
+    const read = await this.#read(
       { command: QUERY_VALUES_COMMAND, input, id },
       answerCli.values,
     );
+    return options?.cost === true ? read : read.answer;
   }
 
-  schema(input: unknown, id?: unknown): Promise<CliAnswer> {
-    return this.#read(
+  async schema(input: unknown, id?: unknown): Promise<CliAnswer> {
+    const { answer } = await this.#read(
       { command: QUERY_SCHEMA_COMMAND, input, id },
       answerCli.schema,
     );
+    return answer;
   }
 
   async cancel(input: unknown): Promise<CancelAnswer> {
@@ -699,23 +729,37 @@ export class Replica
       args: CliArguments,
       source: AnswerSource,
     ) => Effect.Effect<CliAnswer>,
-  ): Promise<CliAnswer> {
+  ): Promise<CostedAnswer> {
+    const cost = recordReadCost(() => this.#copier?.held.rows.read ?? 0);
+    const costed = (answer: CliAnswer) => ({ answer, cost: cost.cost() });
     const decoded = decodeReadId(idInput);
-    if (Result.isFailure(decoded)) return replicaFailure(command, "invalid-id");
+    if (Result.isFailure(decoded))
+      return costed(replicaFailure(command, "invalid-id"));
     const id = decoded.success;
     if (id !== undefined && this.#reads.has(id))
-      return replicaFailure(command, "query-id-in-use");
+      return costed(replicaFailure(command, "query-id-in-use"));
     const read = { cancelled: false };
     const stop = () => objectQueryStop(() => read.cancelled);
     if (id !== undefined) this.#reads.set(id, read);
+    const sourceBefore = this.#source;
+    const readsBefore = ++this.#readsStarted;
+    const alone = this.#readsRunning++ === 0;
+    const syncing = () => statusOf(this.#life).state === "syncing";
+    const besideSync = syncing();
     try {
-      return await this.#answer(command, input, async (args) => {
+      const answered = await this.#answer(command, input, async (args) => {
         const source = await this.#admit(async (status) =>
           holdsNoCopy(status) ? status : this.#borrowSource(),
         );
         if ("state" in source)
           return noCopyAnswer(command, await this.#withProgress(source));
         try {
+          cost.note({
+            opened: source !== sourceBefore,
+            librarySize: await Effect.runPromise(
+              librarySizeOf(source.connection),
+            ),
+          });
           await this.#hooks.beforeRead();
           return await Effect.runPromise(
             this.#hooks.read(
@@ -724,6 +768,7 @@ export class Replica
                 budgetBytes: BUDGET_BYTES,
                 stop,
                 pluginVersion: BUILD.pluginVersion,
+                cost,
               }),
             ),
           );
@@ -732,7 +777,12 @@ export class Replica
           if (source.readers === 0) source.idle?.resolve();
         }
       });
+      if (besideSync || syncing()) cost.note({ beside: "sync" });
+      else if (!alone || this.#readsStarted !== readsBefore)
+        cost.note({ beside: "read" });
+      return costed(answered);
     } finally {
+      this.#readsRunning--;
       if (id !== undefined) this.#reads.delete(id);
     }
   }

@@ -51,12 +51,10 @@ export function matchParts({ snippet, ranges }: ViewMatch): MatchPart[] {
   const parts: MatchPart[] = [];
   let at = 0;
   for (const [start, end] of ranges) {
-    const from = Math.max(start, at);
-    const to = Math.min(end, snippet.length);
-    if (from >= to) continue;
-    if (from > at) parts.push({ text: snippet.slice(at, from), marked: false });
-    parts.push({ text: snippet.slice(from, to), marked: true });
-    at = to;
+    if (start > at)
+      parts.push({ text: snippet.slice(at, start), marked: false });
+    parts.push({ text: snippet.slice(start, end), marked: true });
+    at = end;
   }
   if (at < snippet.length)
     parts.push({ text: snippet.slice(at), marked: false });

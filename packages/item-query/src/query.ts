@@ -29,6 +29,7 @@ import {
 } from "./indexed-key-selection.ts";
 import { readPaperSet } from "./paper-set.ts";
 import { readQueryClock } from "./query-clock.ts";
+import { ItemQueryFieldObserver, queryFieldUses } from "./query-field-uses.ts";
 import type { QuerySources } from "./query-sources.ts";
 import { openQuerySources } from "./query-sources.ts";
 import type { QueryStop } from "./query-stop.ts";
@@ -328,6 +329,8 @@ function consumeDatasetQuery<A, E, R>(
   return Effect.gen(function* () {
     const sources = yield* openQuerySources;
     const plan = yield* planRequest(dataset, request, sources);
+    const observeFields = yield* ItemQueryFieldObserver;
+    observeFields(queryFieldUses(plan));
     const { query, sorts } = plan;
     const { valueLimits } = yield* ItemQueryTuning;
     const clock = {
