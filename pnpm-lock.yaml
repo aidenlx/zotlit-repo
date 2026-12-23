@@ -213,8 +213,8 @@ catalogs:
       specifier: ^17.0.35
       version: 17.0.35
     '@zotlit/cloud-contract':
-      specifier: https://packages.zotlit.com/cloud-contract/ee5463932efe93c50114666c73b3fc7188c004fb.tgz
-      version: https://packages.zotlit.com/cloud-contract/ee5463932efe93c50114666c73b3fc7188c004fb.tgz
+      specifier: https://packages.zotlit.com/cloud-contract/83b3d9974776a587f3e99e2f072cd2bbfaa4e803.tgz
+      version: https://packages.zotlit.com/cloud-contract/83b3d9974776a587f3e99e2f072cd2bbfaa4e803.tgz
     ajv:
       specifier: ^8.20.0
       version: 8.20.0
@@ -504,7 +504,7 @@ importers:
         version: link:../../packages/citations
       '@zotlit/cloud-contract':
         specifier: 'catalog:'
-        version: https://packages.zotlit.com/cloud-contract/ee5463932efe93c50114666c73b3fc7188c004fb.tgz(effect@4.2.0)
+        version: https://packages.zotlit.com/cloud-contract/83b3d9974776a587f3e99e2f072cd2bbfaa4e803.tgz(effect@4.2.0)
       '@zotlit/db':
         specifier: workspace:*
         version: link:../../packages/db
@@ -830,7 +830,7 @@ importers:
         version: 2.1.0
       '@zotlit/cloud-contract':
         specifier: 'catalog:'
-        version: https://packages.zotlit.com/cloud-contract/ee5463932efe93c50114666c73b3fc7188c004fb.tgz(effect@4.2.0)
+        version: https://packages.zotlit.com/cloud-contract/83b3d9974776a587f3e99e2f072cd2bbfaa4e803.tgz(effect@4.2.0)
       '@zotlit/db':
         specifier: workspace:*
         version: link:../../packages/db
@@ -917,7 +917,7 @@ importers:
     dependencies:
       '@zotlit/cloud-contract':
         specifier: 'catalog:'
-        version: https://packages.zotlit.com/cloud-contract/ee5463932efe93c50114666c73b3fc7188c004fb.tgz(effect@4.2.0)
+        version: https://packages.zotlit.com/cloud-contract/83b3d9974776a587f3e99e2f072cd2bbfaa4e803.tgz(effect@4.2.0)
       '@zotlit/obsidian-kit':
         specifier: workspace:*
         version: link:../obsidian-kit
@@ -1274,7 +1274,7 @@ importers:
         version: 26.1.2
       '@zotlit/cloud-contract':
         specifier: 'catalog:'
-        version: https://packages.zotlit.com/cloud-contract/ee5463932efe93c50114666c73b3fc7188c004fb.tgz(effect@4.2.0)
+        version: https://packages.zotlit.com/cloud-contract/83b3d9974776a587f3e99e2f072cd2bbfaa4e803.tgz(effect@4.2.0)
       '@zotlit/config':
         specifier: workspace:*
         version: link:../config
@@ -2567,7 +2567,7 @@ importers:
         version: link:../annotations
       '@zotlit/cloud-contract':
         specifier: 'catalog:'
-        version: https://packages.zotlit.com/cloud-contract/ee5463932efe93c50114666c73b3fc7188c004fb.tgz(effect@4.2.0)
+        version: https://packages.zotlit.com/cloud-contract/83b3d9974776a587f3e99e2f072cd2bbfaa4e803.tgz(effect@4.2.0)
       '@zotlit/db':
         specifier: workspace:*
         version: link:../db
@@ -6490,8 +6490,8 @@ packages:
   '@vitest/spy@5.1.2':
     resolution: {integrity: sha512-PQl0/3+p9GaY71+MHywN6oyHfLhVDD5kcbm7oNRldA2F0ExMU3S8RQdnpteJ9gFAdK5P6KCgE6LqCpUgy57KzA==}
 
-  '@zotlit/cloud-contract@https://packages.zotlit.com/cloud-contract/ee5463932efe93c50114666c73b3fc7188c004fb.tgz':
-    resolution: {integrity: sha512-wvczoeATFJODMi2VyjrLoSq/PndeRQ6oACmFxd/SN13R+kHijz/F1NVTN3l7D91h/B4MaJkK/CZxiQXdwIveHw==, tarball: https://packages.zotlit.com/cloud-contract/ee5463932efe93c50114666c73b3fc7188c004fb.tgz}
+  '@zotlit/cloud-contract@https://packages.zotlit.com/cloud-contract/83b3d9974776a587f3e99e2f072cd2bbfaa4e803.tgz':
+    resolution: {integrity: sha512-0z/Q31q0GIy5nvdPhdta32pZmJ9NPGuffghHqHafJATBu63Hc1IppyuiDOucc5tGHuBklgT0O+UkGfX9w56XtA==, tarball: https://packages.zotlit.com/cloud-contract/83b3d9974776a587f3e99e2f072cd2bbfaa4e803.tgz}
     version: 0.1.0
     peerDependencies:
       effect: ^4.2.0
@@ -12751,7 +12751,7 @@ snapshots:
 
   '@vitest/spy@5.1.2': {}
 
-  '@zotlit/cloud-contract@https://packages.zotlit.com/cloud-contract/ee5463932efe93c50114666c73b3fc7188c004fb.tgz(effect@4.2.0)':
+  '@zotlit/cloud-contract@https://packages.zotlit.com/cloud-contract/83b3d9974776a587f3e99e2f072cd2bbfaa4e803.tgz(effect@4.2.0)':
     dependencies:
       effect: 4.2.0
 
