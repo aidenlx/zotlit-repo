@@ -241,7 +241,6 @@ export interface MarkSelectionDeps {
   surface: ReaderSurface;
   gestures: MarkGestures;
   creation: CreationGestures | null;
-  /** The selection that the reader makes itself, or null where the window makes it. */
   readerSelection: ReaderTextSelection | null;
   sortIndex: (position: PdfPosition) => Promise<string | null>;
   adjustRange: (adjustment: RangeAdjustment) => Promise<SelectedText | null>;

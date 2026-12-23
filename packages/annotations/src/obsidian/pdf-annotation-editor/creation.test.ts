@@ -390,10 +390,9 @@ async function reader(
   };
 }
 
-/** A reader that makes the selection itself, as on Obsidian Mobile. */
 function readerSelection() {
   let selected: ReaderSelectedText | null = null;
-  let controls = 0;
+  let hiding = 0;
   const listeners = new Set<Parameters<ReaderTextSelection["subscribe"]>[0]>();
   const select = (next: ReaderSelectedText | null) => {
     const previous = selected;
@@ -413,13 +412,13 @@ function readerSelection() {
       );
       select({ text: pages.map(({ text }) => text).join(" "), pages });
     },
-    takeControls: () => {
-      controls++;
-      return () => controls--;
+    hideBar: () => {
+      hiding++;
+      return () => hiding--;
     },
     select,
-    get controlsTaken() {
-      return controls > 0;
+    get barHidden() {
+      return hiding > 0;
     },
   } satisfies ReaderTextSelection & Record<string, unknown>;
 }
@@ -1755,7 +1754,7 @@ it("says nothing of a create that landed when what follows it fails, and logs it
 it("annotates the text that the reader selected itself, and clears that selection", async () => {
   const selection = readerSelection();
   await using open = await reader({ readerSelection: selection });
-  expect(selection.controlsTaken).toBe(true);
+  expect(selection.barHidden).toBe(true);
 
   const quote = onPage(0, "Scientific visualization");
   selection.select({ text: quote.text, pages: [quote] });

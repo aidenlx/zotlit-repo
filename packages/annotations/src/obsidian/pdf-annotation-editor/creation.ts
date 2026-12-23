@@ -215,8 +215,7 @@ function nextInkGroup(): string {
   return `ink-${inkGroupSerial}`;
 }
 
-/** Room in CSS pixels that the popup leaves for the handles of the reader's own selection. */
-const HANDLE_ROOM = 44;
+const SELECTION_HANDLE_ROOM_PX = 44;
 
 interface ClickPress {
   pointerId: number;
@@ -307,7 +306,6 @@ export interface MarkCreationDeps {
   focusReader: () => void;
   colors: ToolColorStore;
   surface: ReaderSurface;
-  /** The selection that the reader makes itself, or null where the window makes it. */
   readerSelection: ReaderTextSelection | null;
   annotations: AnnotationCreates;
   bridge: Pick<EffectBridge, "runSync" | "runPromiseExit" | "runAndForget">;
@@ -355,7 +353,7 @@ export class MarkCreation implements CreationGestures, Disposable {
     );
     const { readerSelection } = deps;
     if (readerSelection) {
-      this.#surfaces.defer(readerSelection.takeControls());
+      this.#surfaces.defer(readerSelection.hideBar());
       this.#surfaces.defer(
         readerSelection.subscribe((selected) => this.#readerSelected(selected)),
       );
@@ -516,7 +514,6 @@ export class MarkCreation implements CreationGestures, Disposable {
   }
 
   unanchored(): void {
-    // The reader's own selection stays while it is out of view, and the popup comes back with it.
     if (!this.#deps.readerSelection) this.#clear();
   }
 
@@ -1246,7 +1243,7 @@ export class MarkCreation implements CreationGestures, Disposable {
       if (shown.move) this.#select(shown.move, read.backward);
     }
     if (trimmed) this.#notify(m.pdf_selection_two_pages());
-    this.#offer(captured, read.pages);
+    this.#offerOrAnnotate(captured, read.pages);
   }
 
   #readerSelected(selection: ReaderSelectedText | null): void {
@@ -1267,13 +1264,15 @@ export class MarkCreation implements CreationGestures, Disposable {
     const gesture = ++this.#gesture;
     this.#settling = this.#deps.writes(
       landAfter(this.#writing ? this.#creating : null, () => {
-        if (gesture === this.#gesture) this.#offer(selected, []);
+        if (gesture === this.#gesture) this.#offerOrAnnotate(selected, []);
       }),
     );
   }
 
-  /** Offers to annotate the selected text, or annotates it with the tool in hand. */
-  #offer(captured: SelectedText, pages: readonly SelectionPage[]): void {
+  #offerOrAnnotate(
+    captured: SelectedText,
+    pages: readonly SelectionPage[],
+  ): void {
     const { armed, colors } = this.#state();
     if (isSelectionTool(armed)) {
       this.#creating = this.#create({
@@ -1538,7 +1537,7 @@ export class MarkCreation implements CreationGestures, Disposable {
     if (floating.kind !== "create") return null;
     const at = this.#pointOf(floating.anchorAt, { inView: true });
     return at && this.#deps.readerSelection
-      ? { x: at.x, y: at.y + HANDLE_ROOM }
+      ? { x: at.x, y: at.y + SELECTION_HANDLE_ROOM_PX }
       : at;
   }
 

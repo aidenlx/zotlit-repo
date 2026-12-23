@@ -5,7 +5,6 @@ import { nearestChar, offsetBeside, wordAt } from "#pointing.ts";
 
 type Ending = "line" | "paragraph" | "hyphen";
 
-/** One line of 5 by 8 unit characters, 10 units high as a line. A space takes 5 units. */
 function line(
   text: string,
   {
@@ -41,7 +40,6 @@ function line(
   return chars as StructuredChar[];
 }
 
-/** The same page turned a quarter, so its lines run up. */
 const turned = (chars: StructuredChar[]): StructuredChar[] =>
   chars.map((char) => ({
     ...char,
@@ -81,7 +79,7 @@ describe("the character under a finger", () => {
     ({ chars, at }) => {
       const nearest = nearestChar(chars, at(90, 101))!;
       expect(nearest.index).toBe(above.length - 1);
-      expect(nearest.distance).toBe(30);
+      expect(nearest.pdfDistance).toBe(30);
       expect(offsetBeside(chars, nearest.index, at(90, 101))).toBe(
         above.length,
       );

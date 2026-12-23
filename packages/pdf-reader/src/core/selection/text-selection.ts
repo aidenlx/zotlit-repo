@@ -25,7 +25,7 @@ import {
   acrossWords,
   compareEnds,
   contains,
-  headChar,
+  headCharIndex,
   isEmpty,
   orderedEnds,
   rangeOnPage,
@@ -34,8 +34,7 @@ import {
 const LONG_PRESS_MS = 500;
 const TOUCH_SLOP = 10;
 const MOUSE_SLOP = 3;
-/** The farthest that a long press reaches for a word, in CSS pixels. */
-const REACH = 24;
+const WORD_REACH_PX = 24;
 const SCROLL_EDGE = 48;
 const SCROLL_STEP = 14;
 
@@ -56,10 +55,8 @@ type State =
       readonly origin: TextSpan;
       readonly span: TextSpan;
       readonly began: Point;
-      /** From the finger to the end that it moves. */
-      readonly grip: Point;
-      /** Where the finger moved to, or null while it rests where the drag began. */
-      readonly finger: Point | null;
+      readonly fingerToEnd: Point;
+      readonly movedTo: Point | null;
     }
   | { readonly kind: "selected"; readonly span: TextSpan };
 
@@ -75,10 +72,8 @@ export interface TextSelectionDeps {
     clientX: number,
     clientY: number,
   ): Promise<PdfAnnotation | null>;
-  /** The selection changed and no finger moves it. */
-  settled(selected: SelectedText | null): void;
-  /** Opens the menu of a long press that selected no text. */
-  contextMenu(event: MouseEvent): void;
+  setSelected(selected: SelectedText | null): void;
+  openContextMenu(event: MouseEvent): void;
   showMenu(target: ContextTarget, at: HTMLElement): void;
 }
 
@@ -89,7 +84,6 @@ const pointOf = ({ clientX, clientY }: MouseEvent): Point => ({
 
 const distance = (a: Point, b: Point) => Math.hypot(a.x - b.x, a.y - b.y);
 
-/** The text selection that the Reader makes itself, where the host turns off the one of the system. */
 export class ReaderSelection implements Disposable {
   readonly #deps: TextSelectionDeps;
   readonly #text = new PageChars();
@@ -99,7 +93,7 @@ export class ReaderSelection implements Disposable {
   #state: State = { kind: "idle" };
   #timer = 0;
   #frame = 0;
-  #otherControls = 0;
+  #barHiders = 0;
 
   constructor(deps: TextSelectionDeps) {
     this.#deps = deps;
@@ -118,7 +112,7 @@ export class ReaderSelection implements Disposable {
     ) => scroller.addEventListener(type, listener, { signal, passive: false });
     on("pointerdown", (event) => this.#down(event));
     on("touchstart", (event) => {
-      if (event.touches.length > 1) this.#stop();
+      if (event.touches.length > 1) this.#endGesture();
     });
     on("touchmove", (event) => {
       if (this.#state.kind === "dragging" && event.cancelable)
@@ -127,7 +121,6 @@ export class ReaderSelection implements Disposable {
     this.#followPointers(scroller.ownerDocument, signal);
   }
 
-  /** A drag can leave the pages, and a page can drop the element where it began. */
   #followPointers(document: Document, signal: AbortSignal): void {
     const options = { signal, capture: true };
     document.addEventListener(
@@ -171,32 +164,29 @@ export class ReaderSelection implements Disposable {
       this.#settle({ anchor: first, head: { pageIndex, offset: length } });
   }
 
-  /** Forgets the text of the document that closes. */
   reset(): void {
     this.#settle(null);
     this.#text.clear();
   }
 
-  /** Hides the Reader's own controls until the caller ends it. */
-  takeControls(): () => void {
-    this.#otherControls++;
+  hideBar(): () => void {
+    this.#barHiders++;
     this.draw();
     let taken = true;
     return () => {
       if (!taken) return;
       taken = false;
-      this.#otherControls--;
+      this.#barHiders--;
       this.draw();
     };
   }
 
-  /** Whether the event belongs to a gesture that selects text, so that it opens no menu now. */
-  holdsMenu(event: MouseEvent): boolean {
+  takeContextMenu(event: MouseEvent): boolean {
     const state = this.#state;
     if (state.kind === "dragging") return true;
     if (state.kind !== "pressing" || state.press.pointerType === "mouse")
       return false;
-    this.#hold(state.press, event);
+    this.#longPressed(state.press, event);
     return true;
   }
 
@@ -235,9 +225,7 @@ export class ReaderSelection implements Disposable {
       !(state.kind === "dragging" && state.by === "word"),
     );
     const barFor =
-      state.kind === "selected" && this.#otherControls === 0
-        ? state.span
-        : null;
+      state.kind === "selected" && this.#barHiders === 0 ? state.span : null;
     const { host } = this.#deps;
     renderBar(
       this.#overlay.bar,
@@ -259,8 +247,8 @@ export class ReaderSelection implements Disposable {
   }
 
   #down(event: PointerEvent): void {
-    // The touch before this one can have ended with no event.
-    this.#stop();
+    // iOS can end a touch with no event.
+    this.#endGesture();
     if (event.button !== 0 || event.ctrlKey) return;
     const target = event.target as Element;
     const end = this.#overlay.handleAt(target);
@@ -275,7 +263,7 @@ export class ReaderSelection implements Disposable {
     this.#load([view.id - 1], () => {});
     if (event.pointerType === "mouse") return;
     this.#timer = this.#window.setTimeout(
-      () => this.#hold(event),
+      () => this.#longPressed(event),
       LONG_PRESS_MS,
     );
   }
@@ -295,20 +283,19 @@ export class ReaderSelection implements Disposable {
       origin: { anchor, head: anchor },
       span: { anchor, head },
       began,
-      grip: { x: at.x - began.x, y: at.y - began.y },
-      finger: null,
+      fingerToEnd: { x: at.x - began.x, y: at.y - began.y },
+      movedTo: null,
     });
   }
 
   #drag(state: State & { readonly kind: "dragging" }): void {
     this.#window.clearTimeout(this.#timer);
     this.#state = state;
-    this.#deps.settled(null);
+    this.#deps.setSelected(null);
     this.draw();
   }
 
-  /** The finger rested long enough: it selects the word under it, or the press keeps its menu. */
-  #hold(press: PointerEvent, menu?: MouseEvent): void {
+  #longPressed(press: PointerEvent, menu?: MouseEvent): void {
     this.#window.clearTimeout(this.#timer);
     const point = pointOf(press);
     const view = this.#pageUnder(point);
@@ -330,7 +317,7 @@ export class ReaderSelection implements Disposable {
           : this.#wordNear(view, point);
       if (!word || (state.kept && contains(state.kept, word))) {
         this.#settle(state.kept);
-        if (menu) this.#deps.contextMenu(menu);
+        if (menu) this.#deps.openContextMenu(menu);
         return;
       }
       this.#drag({
@@ -340,8 +327,8 @@ export class ReaderSelection implements Disposable {
         origin: word,
         span: word,
         began: point,
-        grip: { x: 0, y: 0 },
-        finger: null,
+        fingerToEnd: { x: 0, y: 0 },
+        movedTo: null,
       });
     });
     this.#fork(held, flow);
@@ -357,7 +344,7 @@ export class ReaderSelection implements Disposable {
       const slop = mouse ? MOUSE_SLOP : TOUCH_SLOP;
       if (distance(point, pointOf(press)) <= slop) return;
       if (!mouse || press.defaultPrevented) {
-        this.#stop();
+        this.#endGesture();
         return;
       }
       const end = this.#endNear(pointOf(press));
@@ -370,8 +357,8 @@ export class ReaderSelection implements Disposable {
         origin,
         span: origin,
         began: pointOf(press),
-        grip: { x: 0, y: 0 },
-        finger: point,
+        fingerToEnd: { x: 0, y: 0 },
+        movedTo: point,
       });
       this.#extend();
       return;
@@ -380,11 +367,11 @@ export class ReaderSelection implements Disposable {
       return;
     if (
       state.by === "word" &&
-      !state.finger &&
+      !state.movedTo &&
       distance(point, state.began) <= TOUCH_SLOP
     )
       return;
-    this.#state = { ...state, finger: point };
+    this.#state = { ...state, movedTo: point };
     this.#extend();
     this.#scrollAtEdge();
   }
@@ -394,7 +381,7 @@ export class ReaderSelection implements Disposable {
     if (state.kind === "pressing" && state.press.pointerId === event.pointerId)
       this.#settle(null);
     if (state.kind === "dragging" && state.pointerId === event.pointerId)
-      this.#stop();
+      this.#endGesture();
   }
 
   #cancel(event: PointerEvent): void {
@@ -405,11 +392,10 @@ export class ReaderSelection implements Disposable {
         : state.kind === "dragging"
           ? state.pointerId
           : null;
-    if (pointerId === event.pointerId) this.#stop();
+    if (pointerId === event.pointerId) this.#endGesture();
   }
 
-  /** Ends the gesture and keeps what is selected. */
-  #stop(): void {
+  #endGesture(): void {
     if (this.#state.kind === "pressing" || this.#state.kind === "dragging")
       this.#settle(this.#span);
   }
@@ -424,17 +410,17 @@ export class ReaderSelection implements Disposable {
     if (before.kind === "idle" && this.#state.kind === "idle") return;
     this.draw();
     if (before.kind === "pressing" && before.kept === span) return;
-    this.#deps.settled(
+    this.#deps.setSelected(
       this.#state.kind === "selected" ? this.#selectedText(span!) : null,
     );
   }
 
   #extend(): void {
     const state = this.#state;
-    if (state.kind !== "dragging" || !state.finger) return;
+    if (state.kind !== "dragging" || !state.movedTo) return;
     const point = {
-      x: state.finger.x + state.grip.x,
-      y: state.finger.y + state.grip.y,
+      x: state.movedTo.x + state.fingerToEnd.x,
+      y: state.movedTo.y + state.fingerToEnd.y,
     };
     const view = this.#pageUnder(point);
     if (!view) return;
@@ -456,7 +442,7 @@ export class ReaderSelection implements Disposable {
     const [x, y] = pagePoint(view, point.x, point.y);
     const from =
       state.span.head.pageIndex === pageIndex
-        ? headChar(state.span)
+        ? headCharIndex(state.span)
         : undefined;
     const near = nearestChar(chars, { x, y }, from);
     if (!near) return;
@@ -489,17 +475,17 @@ export class ReaderSelection implements Disposable {
     this.draw();
   }
 
-  /** Scrolls while the finger is near the top or the bottom of the view. */
   #scrollAtEdge(): void {
     this.#window.cancelAnimationFrame(this.#frame);
     const state = this.#state;
-    if (state.kind !== "dragging" || !state.finger) return;
+    if (state.kind !== "dragging" || !state.movedTo) return;
     const { scroller } = this.#deps;
     const { top, bottom } = scroller.getBoundingClientRect();
-    const { y } = state.finger;
+    const { y } = state.movedTo;
     const depth =
-      Math.max(0, y - (bottom - SCROLL_EDGE)) -
-      Math.max(0, top + SCROLL_EDGE - y);
+      y > state.began.y
+        ? Math.max(0, y - (bottom - SCROLL_EDGE))
+        : Math.min(0, y - (top + SCROLL_EDGE));
     if (depth === 0) return;
     this.#frame = this.#window.requestAnimationFrame(() => {
       const before = scroller.scrollTop;
@@ -529,7 +515,8 @@ export class ReaderSelection implements Disposable {
     const chars = this.#text.get(pageIndex);
     const [x, y] = pagePoint(view, point.x, point.y);
     const near = chars && nearestChar(chars, { x, y });
-    if (!near || near.distance * view.viewport.scale > REACH) return null;
+    if (!near || near.pdfDistance * view.viewport.scale > WORD_REACH_PX)
+      return null;
     const { from, to } = wordAt(chars, near.index);
     return {
       anchor: { pageIndex, offset: from },

@@ -21,9 +21,7 @@ export interface PageContext {
   readonly reader: PdfReader;
   readonly host: ReaderHost;
   readonly events: RecordedEvent[];
-  /** What the Reader put on the clipboard. */
   readonly copied: string[];
-  /** The items of each menu that the Reader opened. */
   readonly menus: (readonly MenuItem[])[];
 }
 

@@ -375,8 +375,7 @@ const tapMark = async (key: string) => {
   await adb(["shell", "input", "tap", x, y]);
 };
 
-/** The middle of a word in the PDF, the left and right end of its line in it, and its height, in pixels of the screen. */
-const wordInPdf = (name: string, line: string, word: string) =>
+const wordOnScreen = (name: string, line: string, word: string) =>
   inObsidian(
     ({ app }, { type, name, line, word }) => {
       const view = app.workspace
@@ -395,7 +394,7 @@ const wordInPdf = (name: string, line: string, word: string) =>
         return {
           left: left * devicePixelRatio,
           right: right * devicePixelRatio,
-          y: ((top + bottom) / 2) * devicePixelRatio,
+          middleY: ((top + bottom) / 2) * devicePixelRatio,
         };
       }
       throw new Error(`${name} shows no "${line}"`);
@@ -1050,8 +1049,11 @@ describe("Open an attachment on Android", () => {
     await capture("mark-bare");
 
     const line = "Scientific visualization is classically defined";
-    const touched = await wordInPdf(FIRST.name, line, "visualization");
-    const finger = { x: (touched.left + touched.right) / 2, y: touched.y };
+    const touched = await wordOnScreen(FIRST.name, line, "visualization");
+    const finger = {
+      x: (touched.left + touched.right) / 2,
+      y: touched.middleY,
+    };
     await swipe(finger, finger, 800);
     const pressed = await waitForDevice(() => selectedInPdf(FIRST.name), {
       ready: ({ text, handle }) => text !== null && handle !== null,
@@ -1062,7 +1064,7 @@ describe("Open an attachment on Android", () => {
       native: "",
       menu: false,
     });
-    const end = await wordInPdf(FIRST.name, line, "defined");
+    const end = await wordOnScreen(FIRST.name, line, "defined");
     const { handle } = pressed;
     await swipe(handle!, { x: end.right + handle!.fromEnd, y: handle!.y }, 800);
     const quote = "visualization is classically defined";

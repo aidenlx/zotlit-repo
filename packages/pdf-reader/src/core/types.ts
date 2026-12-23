@@ -163,7 +163,6 @@ export interface ReaderEvents {
   "window-migrated": (event: { readonly window: Window }) => void;
 }
 
-/** What a selection covers on one page, as an annotation of Zotero stores it. */
 export interface SelectedPageText {
   readonly pageIndex: number;
   readonly rects: readonly PdfRect[];
@@ -175,13 +174,10 @@ export interface SelectedText {
   readonly pages: readonly SelectedPageText[];
 }
 
-/** The selection at rest: null while there is none and while a finger moves it. */
 export interface ReaderTextSelection extends Observable<SelectedText | null> {
   clear(): void;
-  /** Ends the selection at the end of a page, when it goes on after it. */
   endOn(pageIndex: number): void;
-  /** Hides the reader's own controls of a selection, until the returned function runs: the caller shows its own. */
-  takeControls(): () => void;
+  hideBar(): () => void;
 }
 
 export interface PdfReader extends Disposable {
@@ -190,7 +186,6 @@ export interface PdfReader extends Disposable {
   readonly container: HTMLElement;
   readonly state: Observable<ReaderState>;
   readonly document: Observable<ReaderDocument | null>;
-  /** The text selection that the reader makes itself, or null where the system makes it. */
   readonly textSelection: ReaderTextSelection | null;
   whenReady(): Promise<ReaderDocument | null>;
   settled(): Promise<void>;

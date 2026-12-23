@@ -41,7 +41,6 @@ export function structureChars(
   return { pageIndex, viewBox, chars };
 }
 
-/** The characters of a page's text content from the pdf.js fork, as new objects: `structureChars` writes on them. */
 export function zoteroChars({
   items,
 }: {

@@ -15,9 +15,7 @@ const PDF = "sandve-2013/sandve-2013.pdf";
 const TOLERANCE_PX = 3;
 
 interface Handle {
-  /** Where a finger holds it. */
   readonly grip: Point;
-  /** The end of the selection that it moves. */
   readonly end: Point;
 }
 
@@ -51,7 +49,6 @@ async function handles(): Promise<{ start: Handle; end: Handle }> {
   return { start: start!, end: end! };
 }
 
-/** Drags a handle so that its end comes to `to`. */
 async function moveEnd(side: "start" | "end", to: Point): Promise<void> {
   const { [side]: handle } = await handles();
   await drag(
@@ -102,7 +99,7 @@ it("selects a word with a long press, moves both ends with the handles, goes on 
   const ten = await word("Ten");
   await longPress(center(ten));
   const replaced = await selection();
-  expect(replaced.text).toBe("Ten");
+  expect(replaced).toMatchObject({ text: "Ten", native: "" });
   expectOver(replaced.marks[0], ten, ten);
 
   await inReader(async ({ reader }) => {

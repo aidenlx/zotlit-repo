@@ -322,7 +322,7 @@ export interface ReaderEvents {
   subpath: (event: { readonly subpath: ReaderSubpath }) => void;
 }
 
-/** What a selection covers on one page, as an annotation of Zotero stores it. */
+/** `rects` and `text` are as Zotero stores them in an annotation. */
 export interface SelectedPageText {
   readonly pageIndex: number;
   readonly rects: readonly PdfRect[];
@@ -334,13 +334,13 @@ export interface SelectedText {
   readonly pages: readonly SelectedPageText[];
 }
 
-/** The selection at rest: null while there is none and while a finger moves it. */
+/** Null while nothing is selected and while a drag changes the selection. */
 export interface ReaderTextSelection extends Observable<SelectedText | null> {
   clear(): void;
-  /** Ends the selection at the end of a page, when it goes on after it. */
+  /** Cuts a selection that goes past this page at the end of the page. */
   endOn(pageIndex: number): void;
-  /** Hides the reader's own controls of a selection, until the returned function runs: the caller shows its own. */
-  takeControls(): () => void;
+  /** Hides the reader's bar beside the selection until the returned function runs. The handles stay. */
+  hideBar(): () => void;
 }
 
 export interface PdfReader {
@@ -349,10 +349,7 @@ export interface PdfReader {
   readonly container: HTMLElement;
   readonly state: Observable<ReaderState>;
   readonly document: Observable<ReaderDocument | null>;
-  /**
-   * The text selection that the reader makes itself, on Obsidian Mobile. Null
-   * on desktop, where the selection is the one of the window. Since 1.13.
-   */
+  /** Null on desktop, where the window holds the selection. Since 1.13. */
   readonly textSelection?: ReaderTextSelection | null;
   pageAt(pageIndex: number): ReaderPage | null;
   renderedPages(): readonly ReaderPage[];

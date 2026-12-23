@@ -1,7 +1,7 @@
 import type { Rect, StructuredChar } from "#chars.ts";
 
 /** A finger misses a line more easily than a column, so a finger past the end of a line stays on that line. */
-const ACROSS_LINES = 3;
+const ACROSS_LINES_WEIGHT = 3;
 
 interface Point {
   readonly x: number;
@@ -10,8 +10,7 @@ interface Point {
 
 export interface NearestChar {
   readonly index: number;
-  /** From the point to the character's box, in PDF units. */
-  readonly distance: number;
+  readonly pdfDistance: number;
 }
 
 const vertical = ({ rotation }: StructuredChar) =>
@@ -32,16 +31,15 @@ function closest(
     if (!counts(char)) continue;
     const [dx, dy] = gaps(char.inlineRect, x, y);
     const weighed = vertical(char)
-      ? Math.hypot(dx * ACROSS_LINES, dy)
-      : Math.hypot(dx, dy * ACROSS_LINES);
+      ? Math.hypot(dx * ACROSS_LINES_WEIGHT, dy)
+      : Math.hypot(dx, dy * ACROSS_LINES_WEIGHT);
     if (weighed >= best) continue;
     best = weighed;
-    nearest = { index, distance: Math.hypot(dx, dy) };
+    nearest = { index, pdfDistance: Math.hypot(dx, dy) };
   }
   return nearest;
 }
 
-/** Where the line of a character runs, from its first to its last edge along the text. */
 function lineExtent(
   chars: readonly StructuredChar[],
   index: number,
@@ -59,23 +57,18 @@ function lineExtent(
   return [low, high];
 }
 
-/**
- * The character nearest to a point of the page. `from` is the character where
- * a moving end was: between two columns the end stays in the column of `from`,
- * until the point is on a line of the other column.
- */
 export function nearestChar(
   chars: readonly StructuredChar[],
   point: Point,
-  from?: number,
+  previousIndex?: number,
 ): NearestChar | null {
   const nearest = closest(chars, point);
-  const held = from === undefined ? undefined : chars[from];
+  const held = previousIndex === undefined ? undefined : chars[previousIndex];
   if (!nearest || !held) return nearest;
   const other = chars[nearest.index]!;
   if (vertical(held) !== vertical(other)) return nearest;
   const axis = vertical(held) ? 1 : 0;
-  const [low, high] = lineExtent(chars, from!);
+  const [low, high] = lineExtent(chars, previousIndex!);
   const [otherLow, otherHigh] = lineExtent(chars, nearest.index);
   const at = axis === 1 ? point.y : point.x;
   const sameColumn = otherLow <= high && otherHigh >= low;
@@ -88,7 +81,6 @@ export function nearestChar(
   );
 }
 
-/** The offset on the side of a character where the point lies. */
 export function offsetBeside(
   chars: readonly StructuredChar[],
   index: number,
@@ -113,7 +105,7 @@ const words = new Intl.Segmenter(undefined, { granularity: "word" });
 const inWord = (char: StructuredChar) => WORD_CHARACTER.test(char.c);
 const unspaced = (char: StructuredChar) => UNSPACED_SCRIPT.test(char.c);
 
-/** Zotero ends each word at the end of its line. A finger means the whole of a word that the line end divides. */
+/** Zotero sets `wordBreakAfter` at each line end, also inside a divided word. */
 function endsWord(chars: readonly StructuredChar[], index: number): boolean {
   const char = chars[index]!;
   const next = chars[index + 1];
@@ -139,11 +131,6 @@ function touchedWordCharacter(
   return index;
 }
 
-/**
- * The word that a finger on a character means: Zotero's word with no quotation
- * marks around it, or a word of the dictionary in Chinese, Japanese and Korean.
- * A finger on a punctuation mark means the word beside it.
- */
 export function wordAt(
   chars: readonly StructuredChar[],
   index: number,

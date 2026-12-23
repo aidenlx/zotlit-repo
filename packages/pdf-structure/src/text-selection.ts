@@ -8,6 +8,7 @@
 import type { Rect, StructuredChar, StructuredPage } from "#chars.ts";
 import type { PdfRectsPosition } from "#sort-index.ts";
 
+import { POSITION_DECIMALS } from "#sort-index.ts";
 import {
   alignTextUnits,
   buildReaderUnitMap,
@@ -81,7 +82,6 @@ export interface SelectedText {
   readonly text: string;
 }
 
-/** What a selection covers on one page. */
 export interface PageText {
   readonly pageIndex: number;
   readonly rects: readonly Rect[];
@@ -129,7 +129,8 @@ export function textRange(
     Math.min(anchorOffset, headOffset),
     Math.max(anchorOffset, headOffset),
   );
-  const round = (value: number) => Number.parseFloat(value.toFixed(3));
+  const round = (value: number) =>
+    Number.parseFloat(value.toFixed(POSITION_DECIMALS));
   return {
     rects: rectsFromChars(rangeChars).map(
       ([x1, y1, x2, y2]) =>
@@ -423,7 +424,6 @@ function layerOffset(
   return at > 0 ? dom.ends[at - 1]! : 0;
 }
 
-/** Where a range of the page's characters lies in the text of its text layer. */
 export function layerRange(
   layerText: string,
   chars: readonly StructuredChar[],
@@ -490,7 +490,7 @@ function placementOf(
   };
 }
 
-/** The part of a selection that one annotation of Zotero can hold: its first page and the page after it. */
+/** An annotation of Zotero covers one page, or that page and the next. */
 export function annotatableText(
   pages: readonly PageText[],
 ): { readonly selected: SelectedText; readonly trimmed: boolean } | null {

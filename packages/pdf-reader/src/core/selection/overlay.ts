@@ -13,23 +13,21 @@ export interface Point {
 
 export type HandleEnd = "start" | "end";
 
-/** The edge of a character where a selection ends, on the screen. */
 export interface Caret {
-  /** At the top and at the bottom of the line, as the text runs. */
   readonly top: Point;
   readonly bottom: Point;
 }
 
 const TOUCH_SIZE = 44;
-/** The touch area is off the line, so that a finger on the word beside a handle does not hold the handle. */
-const TOUCH_OUTWARD = TOUCH_SIZE / 2;
-const TOUCH_SIDEWARD = 12;
+const TOUCH_OFF_LINE = TOUCH_SIZE / 2;
+const TOUCH_AWAY_FROM_TEXT = 12;
 const DOT_SIZE = 12;
 const LOUPE = { width: 144, height: 56, zoom: 1.6, above: 32 };
 const BAR_GAP = 12;
 
-/** Which way the text of a character runs in PDF coordinates. */
-const DIRECTIONS: Readonly<Record<number, readonly [number, number]>> = {
+const TEXT_DIRECTION_BY_ROTATION: Readonly<
+  Record<number, readonly [number, number]>
+> = {
   0: [1, 0],
   90: [0, 1],
   180: [-1, 0],
@@ -72,8 +70,7 @@ interface OverlayPages {
 }
 
 interface Handle {
-  /** The touch area, which holds the other two. */
-  readonly area: HTMLElement;
+  readonly touchArea: HTMLElement;
   readonly stem: HTMLElement;
   readonly dot: HTMLElement;
 }
@@ -83,11 +80,7 @@ interface DrawnPage {
   readonly key: string;
 }
 
-/**
- * Draws a selection over the pages, in one element beside them. A page draws
- * its own layers again at any time, and a touch ends with no event when the
- * element where it began leaves the document.
- */
+/** Stays outside the pages: a touch ends with no event when the element where it began leaves the document. */
 export class SelectionOverlay implements Disposable {
   readonly #scroller: HTMLElement;
   readonly #viewer: HTMLElement;
@@ -120,8 +113,8 @@ export class SelectionOverlay implements Disposable {
     this.#loupe.hidden = true;
     this.#element.append(
       this.#marks,
-      this.#handles.start.area,
-      this.#handles.end.area,
+      this.#handles.start.touchArea,
+      this.#handles.end.touchArea,
       this.bar,
       this.#loupe,
     );
@@ -129,8 +122,8 @@ export class SelectionOverlay implements Disposable {
   }
 
   handleAt(target: Element): HandleEnd | null {
-    if (this.#handles.start.area.contains(target)) return "start";
-    return this.#handles.end.area.contains(target) ? "end" : null;
+    if (this.#handles.start.touchArea.contains(target)) return "start";
+    return this.#handles.end.touchArea.contains(target) ? "end" : null;
   }
 
   draw(span: TextSpan | null, withHandles: boolean): void {
@@ -147,12 +140,11 @@ export class SelectionOverlay implements Disposable {
     for (const end of ["start", "end"] as const) {
       const caret = shown && withHandles ? this.caret(shown, end) : null;
       const handle = this.#handles[end];
-      handle.area.hidden = caret === null;
+      handle.touchArea.hidden = caret === null;
       if (caret) this.#placeHandle(handle, caret, end);
     }
   }
 
-  /** In window coordinates. */
   caret(span: TextSpan, end: HandleEnd): Caret | null {
     const [first, last] = orderedEnds(span);
     const at = end === "start" ? first : last;
@@ -161,12 +153,14 @@ export class SelectionOverlay implements Disposable {
     if (!page || !chars || chars.length === 0) return null;
     const { char, side } = besideEnd(chars, at, end);
     const [x1, y1, x2, y2] = char.inlineRect;
-    const [dx, dy] = DIRECTIONS[char.rotation] ?? DIRECTIONS[0]!;
+    const [dx, dy] =
+      TEXT_DIRECTION_BY_ROTATION[char.rotation] ??
+      TEXT_DIRECTION_BY_ROTATION[0]!;
     const along = side * (dx === 0 ? (y2 - y1) / 2 : (x2 - x1) / 2);
     const across = dx === 0 ? (x2 - x1) / 2 : (y2 - y1) / 2;
     const x = (x1 + x2) / 2 + dx * along;
     const y = (y1 + y2) / 2 + dy * along;
-    const content = contentBox(page);
+    const content = pageContentBox(page);
     const onScreen = (pdfX: number, pdfY: number): Point => {
       const [left = 0, top = 0] = page.viewport.convertToViewportPoint(
         pdfX,
@@ -180,14 +174,13 @@ export class SelectionOverlay implements Disposable {
     };
   }
 
-  /** Puts the bar near the selection where the reader shows it, off the handles. */
   placeBar(span: TextSpan): void {
     const start = this.caret(span, "start");
     const end = this.caret(span, "end");
     if (!start || !end) return;
     const view = this.#scroller.getBoundingClientRect();
     const { width, height } = this.bar.getBoundingClientRect();
-    const clear = TOUCH_SIZE / 2 + TOUCH_OUTWARD + BAR_GAP;
+    const clear = TOUCH_SIZE / 2 + TOUCH_OFF_LINE + BAR_GAP;
     const above = Math.min(start.top.y, start.bottom.y) - clear - height;
     const below = Math.max(end.top.y, end.bottom.y) + clear;
     const fits = (y: number) => y >= view.top && y + height <= view.bottom;
@@ -205,7 +198,6 @@ export class SelectionOverlay implements Disposable {
     moveBox(this.bar, { x: x - origin.left, y: y - origin.top });
   }
 
-  /** Shows the text at a point, above the finger that covers it. */
   magnify(page: { readonly div: HTMLElement }, at: Point): void {
     const loupe = this.#loupe;
     const window = loupe.ownerDocument.defaultView;
@@ -277,7 +269,7 @@ export class SelectionOverlay implements Disposable {
           known?.key === key
             ? known.element
             : this.#pageMarks(page, textRange(chars, from, to).rects);
-        const content = contentBox(page);
+        const content = pageContentBox(page);
         moveBox(element, {
           x: content.left - origin.left,
           y: content.top - origin.top,
@@ -308,22 +300,21 @@ export class SelectionOverlay implements Disposable {
   #placeHandle(handle: Handle, { top, bottom }: Caret, end: HandleEnd): void {
     const [tip, tail] = end === "start" ? [top, bottom] : [bottom, top];
     const outward = toward(tail, tip);
-    // A quarter turn from the outward direction leads away from the selected text, at both ends.
-    const sideward = { x: outward.y, y: -outward.x };
+    const awayFromText = { x: outward.y, y: -outward.x };
     const area = {
       x:
         tip.x +
-        outward.x * TOUCH_OUTWARD +
-        sideward.x * TOUCH_SIDEWARD -
+        outward.x * TOUCH_OFF_LINE +
+        awayFromText.x * TOUCH_AWAY_FROM_TEXT -
         TOUCH_SIZE / 2,
       y:
         tip.y +
-        outward.y * TOUCH_OUTWARD +
-        sideward.y * TOUCH_SIDEWARD -
+        outward.y * TOUCH_OFF_LINE +
+        awayFromText.y * TOUCH_AWAY_FROM_TEXT -
         TOUCH_SIZE / 2,
     };
     const origin = this.#element.getBoundingClientRect();
-    moveBox(handle.area, {
+    moveBox(handle.touchArea, {
       x: area.x - origin.left,
       y: area.y - origin.top,
       width: TOUCH_SIZE,
@@ -358,7 +349,7 @@ export class SelectionOverlay implements Disposable {
       "zpr:absolute zpr:rounded-full zpr:bg-accent",
     );
     area.append(stem, dot);
-    return { area, stem, dot };
+    return { touchArea: area, stem, dot };
   }
 
   #part(name: string, className: string): HTMLElement {
@@ -373,13 +364,11 @@ function clamp(value: number, [low, high]: readonly [number, number]): number {
   return Math.max(low, Math.min(value, high));
 }
 
-/** The box of the page's content in the window, without its border. */
-function contentBox({ div }: ReaderPage): { left: number; top: number } {
+function pageContentBox({ div }: ReaderPage): { left: number; top: number } {
   const box = div.getBoundingClientRect();
   return { left: box.left + div.clientLeft, top: box.top + div.clientTop };
 }
 
-/** The character beside an end, on the selected side, and which of its edges the end is on. */
 function besideEnd(
   chars: readonly StructuredChar[],
   { offset }: TextEnd,

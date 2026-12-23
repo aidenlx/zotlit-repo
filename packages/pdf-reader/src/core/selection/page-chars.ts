@@ -7,7 +7,6 @@ import {
   zoteroChars,
 } from "@zotlit/pdf-structure";
 
-/** The characters of each page as Zotero orders them. */
 export class PageChars {
   #loaded = new Map<number, readonly StructuredChar[]>();
 

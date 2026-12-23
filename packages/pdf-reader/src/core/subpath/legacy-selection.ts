@@ -129,7 +129,6 @@ export class SelectionLinks implements Disposable {
     return items && mapTextRange(forkItems(view), items, range);
   }
 
-  /** As `linkRange`, for a range of the text that the page's text layer holds. */
   async linkText(
     view: PageView,
     rangeOf: (layerText: string) => {

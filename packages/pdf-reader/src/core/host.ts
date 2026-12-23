@@ -41,7 +41,6 @@ export interface ReaderHost {
     get(key: string): unknown;
     set(key: string, value: unknown): void;
   };
-  /** The reader selects text itself, with its own handles, and the selection of the system is off on the pages. */
   readonly ownTextSelection?: boolean;
   lookUp?(text: string): void;
   watchTheme?(onChange: () => void): () => void;

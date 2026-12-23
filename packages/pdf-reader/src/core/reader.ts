@@ -378,8 +378,8 @@ class Reader<H> {
       held: () => this.#lifetime.current,
       annotationAt: (view, clientX, clientY) =>
         this.#annotationAt(view, clientX, clientY),
-      settled: (selected) => this.#atoms.setSelected(selected),
-      contextMenu: (event) => this.#contextMenu(event),
+      setSelected: (selected) => this.#atoms.setSelected(selected),
+      openContextMenu: (event) => this.#contextMenu(event),
       showMenu: (target, at) => this.#showMenu([target], at, null),
     });
   }
@@ -497,7 +497,7 @@ class Reader<H> {
   }
 
   #contextMenu(event: MouseEvent): void {
-    if (this.#selection?.holdsMenu(event)) {
+    if (this.#selection?.takeContextMenu(event)) {
       event.preventDefault();
       return;
     }
@@ -908,7 +908,7 @@ class Reader<H> {
           this.#selection?.clear();
         },
         endOn: (pageIndex) => this.#selection?.endOn(pageIndex),
-        takeControls: () => this.#selection?.takeControls() ?? (() => {}),
+        hideBar: () => this.#selection?.hideBar() ?? (() => {}),
       },
       whenReady: () => this.#lifetime.whenReady(),
       settled: () => this.#lifetime.settled(),

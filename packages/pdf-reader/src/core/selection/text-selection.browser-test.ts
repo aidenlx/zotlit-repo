@@ -92,7 +92,6 @@ class Hand {
     pointer("pointerup", at, { id });
   }
 
-  /** Holds until the word is drawn, and gives the finger back while it is still down. */
   async press(at: Point): Promise<{
     move(to: Point): Promise<void>;
     lift(): Promise<string | null>;
@@ -371,7 +370,7 @@ async function menus(): Promise<TextSelectionReport["menus"]> {
   host.choose("copy-selection-link");
   const link = host.copied.at(-1);
 
-  const release = reader!.textSelection!.takeControls();
+  const release = reader!.textSelection!.hideBar();
   const barWithOtherControls = bar() !== null;
   release();
   const barAfter = bar() !== null;

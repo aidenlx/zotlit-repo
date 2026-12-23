@@ -4,7 +4,6 @@ export interface TextEnd {
   readonly offset: number;
 }
 
-/** `head` is the end that moves; it can lie before `anchor`. */
 export interface TextSpan {
   readonly anchor: TextEnd;
   readonly head: TextEnd;
@@ -35,7 +34,6 @@ export function contains(span: TextSpan, inner: TextSpan): boolean {
   );
 }
 
-/** From the word where a drag began to the word under the finger, both whole. */
 export function acrossWords(origin: TextSpan, word: TextSpan): TextSpan {
   const [first, last] = orderedEnds(origin);
   const [wordFirst, wordLast] = orderedEnds(word);
@@ -59,8 +57,7 @@ export function rangeOnPage(
   };
 }
 
-/** The character that the moving end touches, inside the selection. */
-export function headChar({ anchor, head }: TextSpan): number {
+export function headCharIndex({ anchor, head }: TextSpan): number {
   return compareEnds(anchor, head) < 0
     ? Math.max(head.offset - 1, 0)
     : head.offset;

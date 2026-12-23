@@ -53,7 +53,6 @@ export function pageContentBox(div: HTMLElement): {
   };
 }
 
-/** Whether no text is selected, neither by the window nor by the reader itself. */
 export function nothingSelected(
   containerEl: HTMLElement,
   readerSelection: ReaderTextSelection | null,

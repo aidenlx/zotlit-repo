@@ -69,10 +69,9 @@ class Accumulator {
 }
 
 /**
- * `TouchManager` ends its listeners with signals from `AbortSignal.any` that it
- * does not keep. WebKit collects such a signal, so its abort removes nothing,
- * and the listener stops the `pointerdown` of each later touch. Here each
- * listener keeps its signal.
+ * WebKit collects an `AbortSignal.any` signal that only a listener uses, and
+ * its abort then never removes the listener. pdf.js `TouchManager` keeps no
+ * reference to such signals.
  */
 function holdingSignals(container: HTMLElement): HTMLElement {
   const addEventListener = (

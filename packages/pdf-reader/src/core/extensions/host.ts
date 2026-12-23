@@ -210,10 +210,10 @@ export class ExtensionHost<H> {
       ...observed("text-selection", textSelection),
       clear: () => textSelection.clear(),
       endOn: (pageIndex) => textSelection.endOn(pageIndex),
-      takeControls: () => {
+      hideBar: () => {
         const owner = entry();
         if (!owner.live) return () => {};
-        const off = textSelection.takeControls();
+        const off = textSelection.hideBar();
         owner.offs.add(off);
         return () => {
           owner.offs.delete(off);
