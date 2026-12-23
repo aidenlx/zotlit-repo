@@ -18,22 +18,29 @@ HIGHLIGHT_SECONDS = 0.4
 CELL_PIXELS = 6
 MOST_REPEATS = 3
 # Each element takes about 80 ms, and a page of a PDF has some hundred.
-MOST_ELEMENTS = 200
-LAST_ELEMENTS = 40
+MOST_ELEMENTS = 240
 REPORT_SECONDS = 1 / 60
 
 
-async def elements(inspector, back=False):
-    # iOS reports no move to the element that already has the focus, so a timeout is no error here.
-    for direction in (Direction.Last, Direction.Next) if back else (Direction.First, Direction.Previous):
+async def move(inspector, *directions):
+    """Returns the last focus that iOS reports. It reports no move to the element that has the focus, so a timeout is no error."""
+    focus = None
+    for direction in directions:
         with contextlib.suppress(TimeoutError):
-            await inspector.move_focus_and_wait(direction, timeout=1)
+            focus = await inspector.move_focus_and_wait(direction, timeout=1)
+    return focus
+
+
+async def moves(inspector, direction, start=None):
     # iOS can report one move twice, so the round ends at the first element and not at the first repeat.
-    seen: list[bytes] = []
+    seen = []
+    if start:
+        seen.append(start.element.identifier)
+        yield start
     repeats = 0
     while repeats < MOST_REPEATS:
         try:
-            focus = await inspector.move_focus_and_wait(Direction.Previous if back else Direction.Next)
+            focus = await inspector.move_focus_and_wait(direction)
         except TimeoutError:
             return
         identifier = focus.element.identifier
@@ -44,19 +51,34 @@ async def elements(inspector, back=False):
             continue
         repeats = 0
         seen.append(identifier)
-        yield str(await inspector.element_attribute(identifier, "Label") or focus.caption or "")
+        yield focus
 
 
-async def box_of(inspector, shot, name: str, nth: int):
+async def elements(inspector):
+    """Returns the elements, and whether they come from the last to the first."""
+    # In one page, First works and Next goes round. With the native interface, First does nothing, Next stops at the last element and Previous goes round.
+    first = await move(inspector, Direction.First)
+    if not first:
+        await move(inspector, Direction.Next)
+        first = await move(inspector, Direction.First)
+    if first:
+        return moves(inspector, Direction.Next, first), False
+    async for _ in moves(inspector, Direction.Next):
+        pass
+    # A new page has no focus: then Previous is the move to the last element, and Next has no place to go.
+    last = await move(inspector, Direction.Previous, Direction.Next)
+    return moves(inspector, Direction.Previous, last), True
+
+
+async def box_of(inspector, shot, identifier: bytes):
     # iOS gives no position of an element, so the box is where the screen changes when the inspector's highlight goes off. The highlight shows only after the focus moves.
     async def screen():
         return Image.open(io.BytesIO(await shot.get_screenshot())).convert("RGB")
 
     await inspector.set_show_visuals(True)
-    left = abs(nth)
-    async for each in elements(inspector, back=nth < 0):
-        left -= each == name
-        if left == 0:
+    walk, _ = await elements(inspector)
+    async for focus in walk:
+        if focus.element.identifier == identifier:
             break
     else:
         raise RuntimeError("the element went away before the touch")
@@ -124,31 +146,27 @@ async def main() -> None:
     async with AccessibilityAudit(rsd) as inspector:
         await inspector.set_show_visuals(False)
         nth = job["nth"]
-        names = []
-        cut = False
-        async for name in elements(inspector, back=nth is not None and nth < 0):
-            cut = len(names) == MOST_ELEMENTS
-            if cut:
+        found = []
+        walk, back = await elements(inspector)
+        async for focus in walk:
+            name = str(await inspector.element_attribute(focus.element.identifier, "Label") or focus.caption or "")
+            found.append((name, focus.element.identifier))
+            cut = len(found) == MOST_ELEMENTS
+            if cut or (nth is not None and (nth < 0) == back and [each for each, _ in found].count(job["name"]) == abs(nth)):
                 break
-            names.append(name)
-            if nth is not None and names.count(job["name"]) == abs(nth):
-                break
-        if cut and nth is None:
-            # The notices and the bottom bar of Obsidian come after the content of the page.
-            last = []
-            async for name in elements(inspector, back=True):
-                last.append(name)
-                if len(last) == LAST_ELEMENTS:
-                    break
-            names += reversed(last)
+        if back:
+            found.reverse()
+        names = [name for name, _ in found]
         if not names:
-            raise RuntimeError("the screen has no element that iOS can read: unlock the phone and bring Obsidian to the front")
-        answer = {"elements": [{"name": name} for name in names], "matches": names.count(job.get("name")), "cut": cut}
-        if job["do"] == "list" or answer["matches"] < abs(nth or 1) or (nth is None and answer["matches"] > 1):
+            raise RuntimeError("the screen has no element that iOS can read: unlock the phone and bring Obsidian to the front. After a change of the native interface, run relaunch.mjs")
+        matches = [identifier for name, identifier in found if name == job.get("name")]
+        answer = {"elements": [{"name": name} for name in names], "matches": len(matches), "cut": cut}
+        if job["do"] == "list" or len(matches) < abs(nth or 1) or (nth is None and len(matches) > 1):
             print(json.dumps(answer))
             return
+        place = nth if nth is not None and nth < 0 else (nth or 1) - 1
         async with DvtProvider(rsd) as dvt, Screenshot(dvt) as shot:
-            box, size = await box_of(inspector, shot, job["name"], nth or 1)
+            box, size = await box_of(inspector, shot, matches[place])
         # The page scrolls back when the inspector ends, so the touch comes before that.
         left, top, right, bottom = box
         await touch(rsd, (left + right) / 2 / size[0], (top + bottom) / 2 / size[1], job["hold"] / 1000)

@@ -26,7 +26,7 @@ Read in the code of Obsidian 1.15.1, and seen on the emulator on 2026-12-23.
 Read in the code of Obsidian 1.16.2 and seen on an iPhone 16 (iOS 27.3), a Pixel 7a and the emulator on 2026-12-24. The setting is "Native interface", on by default (`mobileNativeInterface`), and `app.nativeChrome.isShown()` tells if it is in use.
 
 - **Which device has it:** an Android phone, and an iPhone whose Obsidian registers the handler `nativeChrome`. The iPhone SE with iOS 18.6 registers none, and Obsidian does not offer it on an iPad: on both, `app.nativeChrome` shows nothing native and all is in the one page.
-- **On and off:** the setting belongs to the vault and applies at once. To try both, use `app.vault.setConfig("mobileNativeInterface", false)` in a disposable vault.
+- **On and off:** the setting belongs to the vault and applies at once. To try both, use `app.vault.setConfig("mobileNativeInterface", false)` in a disposable vault. On an iPhone, `screen.mjs` reads the page only after a `relaunch.mjs`.
 - **Windows:** each sidebar is a page of its own, `about:blank#sidebar-left` or `-right`, and so are the settings. The main page opened them, so it reaches their DOM. The main page is the one with `window.opener === null`: on the iPhone, the settings have the address of the app page. A sidebar fills the screen from its top left corner. The settings of the iPhone are a sheet at the bottom of the screen, less high than the main page, with a `screenY` of 0.
 - **Settings:** the content is in `app.setting.modalEl`. `app.setting.containerEl` can be detached and empty.
 - **Dialogs and notices** open in `activeDocument`: a dialog that a setting opens is in the window of the settings. A native notice keeps its `.notice` element, with the class `mod-native`.

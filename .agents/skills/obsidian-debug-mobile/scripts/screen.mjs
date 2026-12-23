@@ -17,8 +17,9 @@ content of each page, and the dialogs of the system, all in one list. Run it
 inside pnpm device-slot run --device pixel|iphone|ipad|emulator.
 
 list         prints the name of each element on the screen, one on each line. On
-             an iPhone or iPad, a screen with more than 200, such as a page of a
-             PDF, gives the first 200 and the last 40.
+             an iPhone or iPad, a screen with more than 240, such as a page of a
+             PDF, gives the last 240 with the native interface, and
+             the first 240 without it.
 tap <name>   touches the centre of the element with exactly this name.
 
 tap --css <selector>
@@ -27,8 +28,9 @@ tap --css <selector>
              iPhone, the search by name moves the focus of the screen reader over
              the screen, and that scrolls the page.
 
---nth <n>    takes the n-th element of this name, from 1. -1 is the last one, and
-             finds a notice or the bottom bar fast.
+--nth <n>    takes the n-th element of this name in the list, from 1. --nth=-1
+             is the last one. With the native interface, that finds a notice
+             or the bottom bar fast.
 --hold <ms>  how long the finger stays down (default 60). 1300 is a long press.
 
 A touch needs an iPhone with iOS 27 or later. On an older one and on an iPad,
@@ -67,7 +69,7 @@ else {
   const job = { do: action, name, nth, hold };
   const result = device.platform === "android" ? await androidScreen(job) : await iosScreen(device, job);
   const names = result.elements.map((each) => each.name).join("\n");
-  if (result.cut) console.error("The screen has more elements than these: the middle of the list is left out");
+  if (result.cut) console.error("The screen has more elements than these: the rest is left out");
   if (action === "list") console.log(names);
   else if (result.box) console.log("touched " + name + " in " + JSON.stringify(result.box));
   else noMatch(result.matches, "the name " + JSON.stringify(name), ". On the screen:\n" + names);

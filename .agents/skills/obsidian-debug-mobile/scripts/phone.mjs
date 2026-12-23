@@ -148,7 +148,7 @@ export async function bringForwardOnIos(device, bundle) {
 }
 
 async function launchOnIos(device, bundle, existing) {
-  const result = await uvRun(["python", join(HERE, "ios-launch.py"), bundle, existing, device.serial]);
+  const result = await uvRun(["python", join(HERE, "ios-launch.py"), device.serial, bundle, existing]);
   if (result.code !== 0) throw new Error("the start of " + bundle + " failed: " + result.stderr.trim().split("\n").at(-1));
 }
 

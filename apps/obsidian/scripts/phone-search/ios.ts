@@ -116,6 +116,7 @@ export function iosTransport(repo: string): PhoneTransport {
     relaunch: async () => {
       const launched = await device([
         join(scripts, "ios-launch.py"),
+        process.env.PYMOBILEDEVICE3_UDID!,
         "md.obsidian",
         "kill",
       ]);
