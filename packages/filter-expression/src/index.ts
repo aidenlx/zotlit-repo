@@ -33,6 +33,8 @@ export type {
   ParseExpressionAstResult,
 } from "./ast.ts";
 
+export { topLevelParts } from "./parts.ts";
+
 export {
   composeFilterTree,
   FILTER_GROUP_KINDS,

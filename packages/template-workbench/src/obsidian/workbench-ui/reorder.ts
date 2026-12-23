@@ -35,9 +35,11 @@ export interface ReorderDestination {
 
 export function useReorder({
   disabled,
+  accepts,
   onMove,
 }: {
   disabled: boolean;
+  accepts?: (from: RowPath, group: RowPath) => boolean;
   onMove: (from: RowPath, to: ReorderDestination) => boolean;
 }) {
   const [dragging, setDraggingState] = useState<RowPath | null>(null);
@@ -84,7 +86,11 @@ export function useReorder({
       if (!from) return;
       event.stopPropagation();
       const next = place(event);
-      if (next === null || pathStartsWith(next.group, from)) {
+      if (
+        next === null ||
+        pathStartsWith(next.group, from) ||
+        accepts?.(from, next.group) === false
+      ) {
         setOver(null);
         return;
       }

@@ -190,7 +190,7 @@ function ViewList({ view }: { view: QueryView }) {
             action: () => {
               view.document.addView();
               const added = view.state.getState();
-              if (added.file && added.view) openPage(added.view.name);
+              if (added.file && added.saved) openPage(added.saved.name);
             },
           },
         ],

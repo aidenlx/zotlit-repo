@@ -1,13 +1,15 @@
 import { describe, expect, it } from "@effect/vitest";
 import { Effect, Exit } from "effect";
 
-import { parseExpressionAst } from "@zotlit/filter-expression";
-import type { ExpressionNode } from "@zotlit/filter-expression";
+import { topLevelParts } from "@zotlit/filter-expression";
 import { ANNOTATIONS, ATTACHMENTS, ITEMS } from "@zotlit/item-query";
 import {
+  annotationFields,
   filterFields,
   formatFilterRow,
+  formatOneAnnotation,
   parseFilterRow,
+  parseOneAnnotation,
 } from "@zotlit/template-workbench/core/filter-fields/index.ts";
 
 import {
@@ -73,6 +75,8 @@ const SEARCHES: Readonly<Record<string, readonly string[]>> = {
     "color:#ff6666,#ffd400",
     "color:red,#ff6666",
     "color:red tag:methods",
+    "color:red,yellow tag:to-read tag:methods",
+    "color:#ff6666 tag:methods OR tag:to-read",
   ],
 };
 
@@ -80,10 +84,6 @@ const CODE: readonly (readonly [
   name: string,
   is: (part: string) => boolean,
 ])[] = [
-  [
-    "the part of rule 7 that tests one annotation",
-    (part) => part.startsWith("annotations.filter("),
-  ],
   [
     "a list of years with a span",
     (part) => part.includes(" || ") && part.includes(" && "),
@@ -95,24 +95,11 @@ const CODE: readonly (readonly [
   ["a negated list", (part) => part.startsWith("!(") && part.includes(" || ")],
 ];
 
-function filterParts(text: string): string[] {
-  const parts: string[] = [];
-  const visit = (node: ExpressionNode): void => {
-    if (node.type === "binary" && node.operator === "&&") {
-      visit(node.left);
-      visit(node.right);
-    } else parts.push(text.slice(node.from, node.to));
-  };
-  const { ast } = parseExpressionAst(text);
-  if (ast) visit(ast);
-  return parts;
-}
-
 describe.skipIf(FIXTURE_LIBRARY === null)(
   "the filter of a search as filter rows",
   () => {
     it.effect(
-      "gives a row for each part of the filter, which writes the text of the engine again, except the parts of code that this test names",
+      "gives a row, or a group about one annotation, for each part of the filter, which writes the text of the engine again, except the parts of code that this test names",
       () =>
         Effect.gen(function* () {
           using database = openSearchDatabase();
@@ -120,6 +107,7 @@ describe.skipIf(FIXTURE_LIBRARY === null)(
           const wrong: unknown[] = [];
           const named = new Set<string>();
           let rows = 0;
+          let groups = 0;
           for (const dataset of [ITEMS, ATTACHMENTS, ANNOTATIONS])
             for (const word of ["", "review "])
               for (const [key, searches] of Object.entries(SEARCHES))
@@ -142,7 +130,23 @@ describe.skipIf(FIXTURE_LIBRARY === null)(
                   const fields = filterFields(dataset.id, {
                     search: word !== "",
                   });
-                  for (const part of filterParts(filter)) {
+                  for (const part of topLevelParts(filter)) {
+                    const group = parseOneAnnotation(part);
+                    if (group !== null) {
+                      const inside = annotationFields(dataset.id);
+                      const written = group.map((text) => {
+                        const row = parseFilterRow(text, inside);
+                        return row && formatFilterRow(row, inside);
+                      });
+                      const texts = written.flatMap((text) => text ?? []);
+                      if (
+                        texts.length !== group.length ||
+                        formatOneAnnotation(texts) !== part
+                      )
+                        wrong.push({ search, part, written });
+                      else groups++;
+                      continue;
+                    }
                     const code = CODE.find(([, is]) => is(part))?.[0];
                     const row = parseFilterRow(part, fields);
                     const at = { dataset: dataset.id, key, search, part };
@@ -163,6 +167,7 @@ describe.skipIf(FIXTURE_LIBRARY === null)(
             CODE.map(([name]) => name).toSorted(),
           );
           expect(rows).toBeGreaterThan(200);
+          expect(groups).toBe(6);
         }).pipe(Effect.scoped),
       600_000,
     );

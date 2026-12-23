@@ -67,6 +67,8 @@ export interface FilterField {
   readonly label?: string;
   readonly searchTerms?: readonly string[];
   readonly operators?: readonly FilterOperator[];
+  /** The tag lists that a `short-form` condition tests where the language has no function for them. */
+  readonly tagLists?: readonly string[];
 }
 
 export type FilterOperator =
@@ -419,12 +421,17 @@ export function hasFilterValue(row: FilterRow): boolean {
   }
 }
 
+const tagMethod = (args: readonly string[]) =>
+  args.length === 1 ? "contains" : "containsAny";
+
 function callText(
-  { path, type }: FilterField,
+  { path, type, tagLists }: FilterField,
   method: string,
   args: readonly string[],
 ): string {
   const list = args.map((value) => JSON.stringify(value)).join(", ");
+  if (tagLists)
+    return anyOf(tagLists.map((tags) => `${tags}.${tagMethod(args)}(${list})`));
   if (type === "short-form") return `${path}(${list})`;
   return `${path}.${type === "name" ? "named" : method}(${list})`;
 }
@@ -672,6 +679,35 @@ function anyOfRow(
   return { kind: target.kind, operator: first.operator, value: "", values };
 }
 
+function tagListsRow(
+  node: ExpressionNode,
+  fields: readonly FilterField[],
+  negated: boolean,
+): FilterRow | null {
+  const tests = orLeaves(node).map((leaf) => {
+    if (leaf.type !== "call" || leaf.callee.type !== "object-access")
+      return null;
+    const { object, property } = leaf.callee;
+    const args = strings(leaf.args);
+    return args && args.length > 0 && property === tagMethod(args)
+      ? { path: pathOf(object), args }
+      : null;
+  });
+  const args = tests[0]?.args;
+  const field = fields.find(
+    ({ tagLists }) =>
+      tagLists?.length === tests.length &&
+      tests.every(
+        (test, at) =>
+          test?.path === tagLists[at] &&
+          JSON.stringify(test?.args) === JSON.stringify(args),
+      ),
+  );
+  return field && args
+    ? callRow({ field, method: field.path, args, negated })
+    : null;
+}
+
 export function parseFilterRow(
   text: string,
   fields: readonly FilterField[],
@@ -705,6 +741,9 @@ export function parseFilterRow(
       }
     return null;
   }
+  const tags =
+    node.type === "binary" ? tagListsRow(node, fields, negated) : null;
+  if (tags) return tags;
   if (node.type === "binary" && negated) {
     const row = comparisonRow(node, fields);
     const operator = row && COMPLEMENTS.get(row.operator);

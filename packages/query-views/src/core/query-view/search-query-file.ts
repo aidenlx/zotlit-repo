@@ -1,5 +1,4 @@
-import { parseExpressionAst } from "@zotlit/filter-expression";
-import type { ExpressionNode } from "@zotlit/filter-expression";
+import { topLevelParts } from "@zotlit/filter-expression";
 import { ANNOTATIONS, ATTACHMENTS, ITEMS } from "@zotlit/item-query";
 import type { QueryDataset } from "@zotlit/item-query";
 
@@ -24,20 +23,6 @@ export interface SearchQueryFile {
   readonly search: string | null;
   /** The Filter Expression of the conditions: `filter` of the answer. */
   readonly filter: string | null;
-}
-
-export function topLevelParts(filter: string): string[] {
-  const { ast } = parseExpressionAst(filter);
-  if (ast === null) return [filter];
-  const parts: string[] = [];
-  const visit = (node: ExpressionNode): void => {
-    if (node.type === "binary" && node.operator === "&&") {
-      visit(node.left);
-      visit(node.right);
-    } else parts.push(filter.slice(node.from, node.to));
-  };
-  visit(ast);
-  return parts;
 }
 
 export function searchQueryFileText({
