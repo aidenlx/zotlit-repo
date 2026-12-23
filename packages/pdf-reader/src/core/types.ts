@@ -59,6 +59,13 @@ export type NavigateOutcome =
   | "unknown-destination"
   | "superseded";
 
+export interface OfferedOutlineItem {
+  readonly title: string;
+  readonly pageIndex: number;
+  readonly top: number | null;
+  readonly items: readonly OfferedOutlineItem[];
+}
+
 export interface ReaderPlace {
   readonly pageIndex: number;
   readonly left: number;
@@ -175,6 +182,7 @@ export interface PdfReader extends Disposable {
   renderedPages(): readonly ReaderPage[];
   whenRendered(pageIndex: number): Promise<ReaderPage | null>;
   navigate(target: NavigationTarget): Promise<NavigateOutcome>;
+  offerOutline(outline: readonly OfferedOutlineItem[] | null): void;
   set(intent: ReaderIntent): void;
   command(command: ReaderCommand): boolean;
   redraw(pageIndex?: number): Promise<void>;

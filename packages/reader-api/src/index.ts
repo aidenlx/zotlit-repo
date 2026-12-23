@@ -350,6 +350,14 @@ export type NavigateOutcome =
 
 export type PageChangeCause = "restore" | "navigate" | "user";
 
+/** `top` is the y value of the top of the heading in PDF user space, or null for the top of the page. */
+export interface OfferedOutlineItem {
+  readonly title: string;
+  readonly pageIndex: number;
+  readonly top: number | null;
+  readonly items: readonly OfferedOutlineItem[];
+}
+
 export interface ReaderEvents {
   ready: (event: {
     readonly document: ReaderDocument;
@@ -375,6 +383,13 @@ export interface PdfReader {
   pageAt(pageIndex: number): ReaderPage | null;
   renderedPages(): readonly ReaderPage[];
   navigate(target: NavigationTarget): Promise<NavigateOutcome>;
+  /**
+   * Offers an outline for the document that is open now. The sidebar shows it
+   * when the file has no outline of its own. A close or a reload of the
+   * document drops the offer, a later offer replaces it, and null takes it
+   * back. With no open document, the call does nothing.
+   */
+  offerOutline(outline: readonly OfferedOutlineItem[] | null): void;
   slot(name: ReaderSlot): HTMLElement;
   focus(): void;
   on(event: "ready", listener: ReaderEvents["ready"]): () => void;
