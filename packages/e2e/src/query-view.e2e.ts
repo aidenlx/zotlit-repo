@@ -455,6 +455,10 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
           >,
           list: HTMLElement,
         ) => {
+          await pageHelpers.observeFor(
+            completionInteractionDelay,
+            "CodeMirror ignores keys on a list that just opened",
+          );
           await until("the list takes keys", async () => {
             await input.key("Down");
             return picked(list) > 0;
@@ -537,8 +541,9 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
             caret: editor.state.selection.main.head,
           };
           await listOf(popup, content, "ti");
-          await new Promise((settle) =>
-            el.win.setTimeout(settle, completionInteractionDelay),
+          await pageHelpers.observeFor(
+            completionInteractionDelay,
+            "CodeMirror ignores keys on a list that just opened",
           );
           await input.key("Tab");
           await until(
@@ -4517,7 +4522,7 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
             ? [{ text: record.text, comment: record.comment }]
             : [];
         });
-        (require("electron") as typeof import("electron")).clipboard.writeText(
+        window.__ztMemoryClipboard!.writeText(
           "before copying the selected cards",
         );
         return text;
@@ -4531,8 +4536,7 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
     expect(await press("c", "Mod")).toBe(true);
     await obRunUntil(
       run.vaultId,
-      () =>
-        (require("electron") as typeof import("electron")).clipboard.readText(),
+      () => window.__ztMemoryClipboard!.readText(),
       undefined,
       {
         what: "the selected Annotation text in the clipboard",

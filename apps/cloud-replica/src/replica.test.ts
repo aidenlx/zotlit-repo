@@ -56,7 +56,7 @@ const versions = (copy: Copy) =>
 const itemCount = async (object: string) =>
   (
     JSON.parse(
-      await worker.call<string>(object, "query", {
+      await worker.read(object, "query", {
         limit: "all",
         fields: '["key"]',
       }),

@@ -8,7 +8,7 @@ mkdir -p "$target"
 
 case "$(uname -s)" in
   Darwin)
-    sha=e05c7e3e2262b14c965bb246dcb74a30fc9098bd669e42957c4d9f788d04fdf4
+    sha=fbe15c03e21526a54c8a770de4abbb3fa8b9771bdb8db5a6084c6b0ec50ec81c
     curl --fail --silent --show-error --location --retry 5 --retry-all-errors --retry-max-time 300 "$base/Obsidian-$version.dmg" -o "$target/obsidian.dmg"
     echo "$sha  $target/obsidian.dmg" | shasum -a 256 -c - >&2
     hdiutil attach -nobrowse -readonly -mountpoint "$target/dmg" "$target/obsidian.dmg" >&2
@@ -17,7 +17,7 @@ case "$(uname -s)" in
     echo "$target/Obsidian.app/Contents/MacOS/Obsidian"
     ;;
   MINGW* | MSYS*)
-    sha=218c7d30acc065355ce94719dd996d5e2a2347cde3811ea5dc29380583f02b58
+    sha=7091e2cbb364120d9a217a63c9eb95e09998d19cd888d1a5dced8b6f461d7f4c
     curl --fail --silent --show-error --location --retry 5 --retry-all-errors --retry-max-time 300 "$base/Obsidian-$version.exe" -o "$target/obsidian-setup.exe"
     echo "$sha  $target/obsidian-setup.exe" | sha256sum -c - >&2
     powershell -NoProfile -Command "Start-Process -Wait -FilePath '$(cygpath -w "$target/obsidian-setup.exe")' -ArgumentList '/S'"

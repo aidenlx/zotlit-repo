@@ -40,7 +40,7 @@ Repaired annotation.`;
     const ok = await obRun(
       run.vaultId,
       async (
-        { app, page, require },
+        { app, page },
         { path, source, report, item, missing, copy, expected },
       ) => {
         await using cleanup = new AsyncDisposableStack();
@@ -82,7 +82,7 @@ Repaired annotation.`;
               (b) => b.textContent === copy,
             ),
         );
-        const { clipboard } = require("electron");
+        const clipboard = window.__ztMemoryClipboard!;
         clipboard.writeText("");
         page.press(button, copy);
         return await page.until(
@@ -118,7 +118,7 @@ Annotation.`;
     const copyReport = (path: string, source: string) =>
       obRun(
         run.vaultId,
-        async ({ app, page, require }, { path, source, item }) => {
+        async ({ app, page }, { path, source, item }) => {
           await using cleanup = new AsyncDisposableStack();
           const file = cleanup.adopt(
             await app.vault.create(path, source),
@@ -146,7 +146,7 @@ Annotation.`;
               '[data-part="problems-copy"]',
             ),
           );
-          const { clipboard } = require("electron");
+          const clipboard = window.__ztMemoryClipboard!;
           clipboard.writeText("");
           page.press(button, "Copy error report");
           return await page.until("the report on the clipboard", () => {
@@ -215,10 +215,7 @@ Repaired note
 Repaired annotation.`;
     const opened = await obRun(
       run.vaultId,
-      async (
-        { app, page, require },
-        { path, source, item, next, resolved },
-      ) => {
+      async ({ app, page }, { path, source, item, next, resolved }) => {
         await using cleanup = new AsyncDisposableStack();
         const file = cleanup.adopt(await app.vault.create(path, source), (f) =>
           app.vault.delete(f),
@@ -264,7 +261,7 @@ Repaired annotation.`;
             '[data-part="problems-copy"]',
           ),
         );
-        const { clipboard } = require("electron");
+        const clipboard = window.__ztMemoryClipboard!;
         clipboard.writeText("");
         page.press(copy, "Copy error report");
         return await page.until("the Property report on the clipboard", () => {

@@ -284,7 +284,7 @@ test("a query restores a lost alarm before it waits for an apply to finish", asy
     expect(status).toMatchObject({ state: "syncing", progress: { phase } });
     const due = await stored();
     await replica.call(object, "loseAlarm");
-    reads.push(replica.call<string>(object, "query", { limit: "1" }));
+    reads.push(replica.read(object, "query", { limit: "1" }));
     await expect.poll(stored).toBe(due! + 1);
   }
   while (status.state === "syncing") status = await next();

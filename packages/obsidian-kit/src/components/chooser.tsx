@@ -350,7 +350,7 @@ function ChooserSession({ children }: { children: ReactNode }) {
     const commitField = () => {
       const field = popupRef.current?.doc.activeElement;
       if (
-        !field?.instanceOf(HTMLInputElement) ||
+        !(field instanceof HTMLInputElement) ||
         !["text", "search"].includes(field.type) ||
         !popupRef.current?.contains(field)
       )
@@ -908,8 +908,8 @@ function PageBody({ className, ...rest }: HTMLAttributes<HTMLDivElement>) {
     );
     (field ?? page)?.focus();
     if (
-      field?.instanceOf(HTMLInputElement) ||
-      field?.instanceOf(HTMLTextAreaElement)
+      field instanceof HTMLInputElement ||
+      field instanceof HTMLTextAreaElement
     )
       field.select();
   }, []);

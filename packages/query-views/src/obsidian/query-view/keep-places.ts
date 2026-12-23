@@ -5,8 +5,8 @@ export function keepPlaces(root: HTMLElement): Disposable {
   const places = new Map<HTMLElement, { top: number; left: number }>();
   const onScroll = (event: Event) => {
     if (!root.isConnected) return;
-    const box = event.target as Node;
-    if (!box.instanceOf(HTMLElement)) return;
+    const box = event.target;
+    if (!(box instanceof HTMLElement)) return;
     if (box.scrollTop === 0 && box.scrollLeft === 0) places.delete(box);
     else places.set(box, { top: box.scrollTop, left: box.scrollLeft });
   };

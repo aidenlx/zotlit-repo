@@ -119,7 +119,7 @@ export async function copyDigest(
   let rows = 0;
   for (const from of ["items", "attachments", "annotations"])
     for (const character of keyStarts) {
-      const text = await worker.call<string>(object, "query", {
+      const text = await worker.read(object, "query", {
         from,
         library: "all",
         filter: `key.startsWith("${character}")`,

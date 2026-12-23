@@ -1559,6 +1559,7 @@ describe("Profile", () => {
               .mockImplementation(async (file) => {
                 order.push(file.path);
                 vault.deleteFile(file.path);
+                return true;
               }),
           ),
         );

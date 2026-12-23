@@ -33,7 +33,10 @@ export function createTemplateHost(files: Record<string, string> = {}) {
     loadLocalStorage: (key) => storage.get(key) ?? null,
     saveLocalStorage: (key, value) => storage.set(key, value),
     fileManager: stubService<App["fileManager"]>("FileManager", {
-      trashFile: async (file) => host.vault.deleteFile(file.path),
+      trashFile: async (file) => {
+        host.vault.deleteFile(file.path);
+        return true;
+      },
     }),
   });
   const plugin = new PluginStub(app, {

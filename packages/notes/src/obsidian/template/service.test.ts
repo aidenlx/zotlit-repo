@@ -3366,6 +3366,7 @@ async function makeHarness(
     fileManager: {
       trashFile: async (file: { path: string }) => {
         vault.deleteFile(file.path);
+        return true;
       },
     },
     loadLocalStorage: (key: string) => localStorage.get(key) ?? null,

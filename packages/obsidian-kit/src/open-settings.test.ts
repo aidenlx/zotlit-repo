@@ -24,22 +24,22 @@ const collectGarbage = runInNewContext("gc") as () => void;
 
 const TAB_ID = "zotlit";
 
-const style: SettingDefinition = {
+const style = {
   id: "citation_references_style",
   name: "Citation and references style",
-};
-const engine: SettingDefinition = {
+} satisfies SettingDefinition;
+const engine = {
   id: "citation_engine",
   name: "Pandoc engine",
-};
-const logLevel: SettingDefinition = {
+} satisfies SettingDefinition;
+const logLevel = {
   id: "log_level",
   name: "Log level",
-};
-const approvedFolder: SettingDefinition = {
+} satisfies SettingDefinition;
+const approvedFolder = {
   id: "settings_attachment_approved_folder",
   name: "Approved folder",
-};
+} satisfies SettingDefinition;
 
 const settingItems: SettingDefinitionItem[] = [
   logLevel,
@@ -132,7 +132,7 @@ function createSettingsModal(items = settingItems) {
   const tab = stubService<SettingTab>("SettingTab", {
     id: TAB_ID,
     settingItems: items,
-    getElementForDefinition: (definition) => rowOf(definition.id).element,
+    getElementForDefinition: (definition) => rowOf(definition.id!).element,
   });
   const setting = {
     open: vi.fn(),

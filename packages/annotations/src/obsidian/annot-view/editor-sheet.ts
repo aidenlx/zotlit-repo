@@ -228,7 +228,7 @@ export function clickEdits(
   const target = event.target as Node | null;
   const field = event.currentTarget as Node | null;
   if (!target || !field) return false;
-  const element = target.instanceOf(Element) ? target : target.parentElement;
+  const element = target instanceof Element ? target : target.parentElement;
   const selection = field.doc.getSelection();
   return commentClickEdits({
     onLink: element?.closest("a") !== null,

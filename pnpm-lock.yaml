@@ -246,8 +246,8 @@ catalogs:
       specifier: 4.2.0
       version: 4.2.0
     electron:
-      specifier: 43.3.0
-      version: 43.3.0
+      specifier: 45.3.4
+      version: 45.3.4
     entities:
       specifier: 7.0.1
       version: 7.0.1
@@ -285,8 +285,8 @@ catalogs:
       specifier: ^5.1.16
       version: 5.1.16
     obsidian:
-      specifier: 1.14.4
-      version: 1.14.4
+      specifier: 1.16.0
+      version: 1.16.0
     oxc-parser:
       specifier: ^0.158.0
       version: 0.158.0
@@ -392,7 +392,7 @@ importers:
         version: 2.1.6
       obsidian:
         specifier: 'catalog:'
-        version: 1.14.4(@codemirror/state@6.7.6)(@codemirror/view@6.43.13)
+        version: 1.16.0(@codemirror/state@6.7.6)(@codemirror/view@6.43.13)
       oxfmt:
         specifier: 'catalog:'
         version: 0.83.0
@@ -601,7 +601,7 @@ importers:
         version: 4.2.0(effect@4.2.0)(vitest@5.1.2(@types/node@26.1.2)(happy-dom@20.9.0)(vite@8.4.0(@types/node@26.1.2)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1)))
       '@electron/remote':
         specifier: 'catalog:'
-        version: 2.1.3(electron@43.3.0(supports-color@10.2.2))
+        version: 2.1.3(electron@45.3.4(supports-color@10.2.2))
       '@preact/preset-vite':
         specifier: 'catalog:'
         version: 2.10.6(@babel/core@7.29.7(supports-color@10.2.2))(preact@11.0.0-rc.2)(supports-color@10.2.2)(vite@8.4.0(@types/node@26.1.2)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1))
@@ -673,13 +673,13 @@ importers:
         version: 10.1.0
       electron:
         specifier: 'catalog:'
-        version: 43.3.0(supports-color@10.2.2)
+        version: 45.3.4(supports-color@10.2.2)
       happy-dom:
         specifier: 'catalog:'
         version: 20.9.0
       obsidian:
         specifier: 'catalog:'
-        version: 1.14.4(@codemirror/state@6.7.6)(@codemirror/view@6.43.13)
+        version: 1.16.0(@codemirror/state@6.7.6)(@codemirror/view@6.43.13)
       oxlint:
         specifier: 'catalog:'
         version: 1.98.0
@@ -782,7 +782,7 @@ importers:
         version: 20.9.0
       obsidian:
         specifier: 'catalog:'
-        version: 1.14.4(@codemirror/state@6.7.6)(@codemirror/view@6.43.13)
+        version: 1.16.0(@codemirror/state@6.7.6)(@codemirror/view@6.43.13)
       oxlint:
         specifier: 'catalog:'
         version: 1.98.0
@@ -972,7 +972,7 @@ importers:
         version: link:../config
       obsidian:
         specifier: 'catalog:'
-        version: 1.14.4(@codemirror/state@6.7.6)(@codemirror/view@6.43.13)
+        version: 1.16.0(@codemirror/state@6.7.6)(@codemirror/view@6.43.13)
       oxlint:
         specifier: 'catalog:'
         version: 1.98.0
@@ -1114,7 +1114,7 @@ importers:
         version: 20.9.0
       obsidian:
         specifier: 'catalog:'
-        version: 1.14.4(@codemirror/state@6.7.6)(@codemirror/view@6.43.13)
+        version: 1.16.0(@codemirror/state@6.7.6)(@codemirror/view@6.43.13)
       oxlint:
         specifier: 'catalog:'
         version: 1.98.0
@@ -1256,7 +1256,7 @@ importers:
         version: 20.9.0
       obsidian:
         specifier: 'catalog:'
-        version: 1.14.4(@codemirror/state@6.7.6)(@codemirror/view@6.43.13)
+        version: 1.16.0(@codemirror/state@6.7.6)(@codemirror/view@6.43.13)
       oxlint:
         specifier: 'catalog:'
         version: 1.98.0
@@ -1451,7 +1451,7 @@ importers:
         version: 6.43.13
       '@electron/remote':
         specifier: 'catalog:'
-        version: 2.1.3(electron@43.3.0(supports-color@10.2.2))
+        version: 2.1.3(electron@45.3.4(supports-color@10.2.2))
       '@types/node':
         specifier: 'catalog:'
         version: 26.1.2
@@ -1541,7 +1541,7 @@ importers:
         version: 4.2.0
       obsidian:
         specifier: 'catalog:'
-        version: 1.14.4(@codemirror/state@6.7.6)(@codemirror/view@6.43.13)
+        version: 1.16.0(@codemirror/state@6.7.6)(@codemirror/view@6.43.13)
       tsrs:
         specifier: 'catalog:'
         version: 7.1.0
@@ -1571,7 +1571,7 @@ importers:
         version: link:../scripts
       electron:
         specifier: 'catalog:'
-        version: 43.3.0(supports-color@10.2.2)
+        version: 45.3.4(supports-color@10.2.2)
       oxlint:
         specifier: 'catalog:'
         version: 1.98.0
@@ -1778,7 +1778,7 @@ importers:
         version: 20.9.0
       obsidian:
         specifier: 'catalog:'
-        version: 1.14.4(@codemirror/state@6.7.6)(@codemirror/view@6.43.13)
+        version: 1.16.0(@codemirror/state@6.7.6)(@codemirror/view@6.43.13)
       oxlint:
         specifier: 'catalog:'
         version: 1.98.0
@@ -1899,7 +1899,7 @@ importers:
         version: 20.9.0
       obsidian:
         specifier: 'catalog:'
-        version: 1.14.4(@codemirror/state@6.7.6)(@codemirror/view@6.43.13)
+        version: 1.16.0(@codemirror/state@6.7.6)(@codemirror/view@6.43.13)
       oxlint:
         specifier: 'catalog:'
         version: 1.98.0
@@ -1933,7 +1933,7 @@ importers:
         version: 4.2.0(effect@4.2.0)(vitest@5.1.2(@types/node@26.1.2)(happy-dom@20.9.0)(vite@8.4.0(@types/node@26.1.2)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1)))
       '@electron/remote':
         specifier: 'catalog:'
-        version: 2.1.3(electron@43.3.0(supports-color@10.2.2))
+        version: 2.1.3(electron@45.3.4(supports-color@10.2.2))
       '@types/node':
         specifier: 'catalog:'
         version: 26.1.2
@@ -1951,10 +1951,10 @@ importers:
         version: link:../shared
       electron:
         specifier: 'catalog:'
-        version: 43.3.0(supports-color@10.2.2)
+        version: 45.3.4(supports-color@10.2.2)
       obsidian:
         specifier: 'catalog:'
-        version: 1.14.4(@codemirror/state@6.7.6)(@codemirror/view@6.43.13)
+        version: 1.16.0(@codemirror/state@6.7.6)(@codemirror/view@6.43.13)
       oxlint:
         specifier: 'catalog:'
         version: 1.98.0
@@ -2091,7 +2091,7 @@ importers:
         version: 20.9.0
       obsidian:
         specifier: 'catalog:'
-        version: 1.14.4(@codemirror/state@6.7.6)(@codemirror/view@6.43.13)
+        version: 1.16.0(@codemirror/state@6.7.6)(@codemirror/view@6.43.13)
       oxlint:
         specifier: 'catalog:'
         version: 1.98.0
@@ -2210,7 +2210,7 @@ importers:
         version: 1.32.0
       obsidian:
         specifier: 'catalog:'
-        version: 1.14.4(@codemirror/state@6.7.6)(@codemirror/view@6.43.13)
+        version: 1.16.0(@codemirror/state@6.7.6)(@codemirror/view@6.43.13)
       oxlint:
         specifier: 'catalog:'
         version: 1.98.0
@@ -2478,7 +2478,7 @@ importers:
         version: 20.9.0
       obsidian:
         specifier: 'catalog:'
-        version: 1.14.4(@codemirror/state@6.7.6)(@codemirror/view@6.43.13)
+        version: 1.16.0(@codemirror/state@6.7.6)(@codemirror/view@6.43.13)
       oxlint:
         specifier: 'catalog:'
         version: 1.98.0
@@ -2548,7 +2548,7 @@ importers:
         version: 20.9.0
       obsidian:
         specifier: 'catalog:'
-        version: 1.14.4(@codemirror/state@6.7.6)(@codemirror/view@6.43.13)
+        version: 1.16.0(@codemirror/state@6.7.6)(@codemirror/view@6.43.13)
       oxlint:
         specifier: 'catalog:'
         version: 1.98.0
@@ -2721,7 +2721,7 @@ importers:
         version: 20.9.0
       obsidian:
         specifier: 'catalog:'
-        version: 1.14.4(@codemirror/state@6.7.6)(@codemirror/view@6.43.13)
+        version: 1.16.0(@codemirror/state@6.7.6)(@codemirror/view@6.43.13)
       oxlint:
         specifier: 'catalog:'
         version: 1.98.0
@@ -2748,7 +2748,7 @@ importers:
         version: link:../obsidian-kit
       obsidian:
         specifier: 'catalog:'
-        version: 1.14.4(@codemirror/state@6.7.6)(@codemirror/view@6.43.13)
+        version: 1.16.0(@codemirror/state@6.7.6)(@codemirror/view@6.43.13)
       oxlint:
         specifier: 'catalog:'
         version: 1.98.0
@@ -2791,7 +2791,7 @@ importers:
         version: link:../config
       obsidian:
         specifier: 'catalog:'
-        version: 1.14.4(@codemirror/state@6.7.6)(@codemirror/view@6.43.13)
+        version: 1.16.0(@codemirror/state@6.7.6)(@codemirror/view@6.43.13)
       oxlint:
         specifier: 'catalog:'
         version: 1.98.0
@@ -2940,7 +2940,7 @@ importers:
         version: 4.2.0
       electron:
         specifier: 'catalog:'
-        version: 43.3.0(supports-color@10.2.2)
+        version: 45.3.4(supports-color@10.2.2)
       get-port:
         specifier: ^7.2.0
         version: 7.2.0
@@ -3206,7 +3206,7 @@ importers:
         version: 20.9.0
       obsidian:
         specifier: 'catalog:'
-        version: 1.14.4(@codemirror/state@6.7.6)(@codemirror/view@6.43.13)
+        version: 1.16.0(@codemirror/state@6.7.6)(@codemirror/view@6.43.13)
       oxlint:
         specifier: 'catalog:'
         version: 1.98.0
@@ -3489,7 +3489,7 @@ importers:
         version: 10.1.0
       obsidian:
         specifier: 'catalog:'
-        version: 1.14.4(@codemirror/state@6.7.6)(@codemirror/view@6.43.13)
+        version: 1.16.0(@codemirror/state@6.7.6)(@codemirror/view@6.43.13)
       oxlint:
         specifier: 'catalog:'
         version: 1.98.0
@@ -7364,8 +7364,8 @@ packages:
   electron-to-chromium@1.5.504:
     resolution: {integrity: sha512-O0cyU+BBK9YG23S9lMVw0fshIhB/RKuQCs8pgeefj7YltmFlSrqLMDyiQHBP8xWlg+mhdE3lZsmwTrQm9CtTWA==}
 
-  electron@43.3.0:
-    resolution: {integrity: sha512-nLlvu0WFjftWsSaTkV2B/c4NDuJBspTyXu8vKSQ6vLvFt8uG3NgN49LLKcXddwX0GqVvAQDhciWp+4xOdTdhew==}
+  electron@45.3.4:
+    resolution: {integrity: sha512-cqU5u6arfGd9KJvCODjj32ckxkDQbweTL3v8J51tAsKGmDWYKcAqszvie0NDKBIGl6Ze19QTL74yIAUHrqNDig==}
     engines: {node: '>= 22.12.0'}
     hasBin: true
 
@@ -8844,8 +8844,8 @@ packages:
     resolution: {integrity: sha512-gXah6aZrcUxjWg2zR2MwouP2eHlCBzdV4pygudehaKXSGW4v2AsRQUK+lwwXhii6KFZcunEnmSUoYp5CXibxtA==}
     engines: {node: '>= 0.4'}
 
-  obsidian@1.14.4:
-    resolution: {integrity: sha512-Kyo+5t0wFW2On5irLOPrgtwWDnaJsvE9n/P1OVvdPytx+NqeHJXvxVqADNOqLp9bU1+I64B6i+dHb0fxR/ss3w==}
+  obsidian@1.16.0:
+    resolution: {integrity: sha512-kMnyIP3t1QrxUNyQVqs3hrobUS5cD1HJHPeK9pZBez+oY1Th6zYZ2/tgrE9etSURpmam76YBWGbhwU9lubHqJA==}
     peerDependencies:
       '@codemirror/state': 6.7.6
       '@codemirror/view': 6.43.13
@@ -10871,9 +10871,9 @@ snapshots:
     transitivePeerDependencies:
       - supports-color
 
-  '@electron/remote@2.1.3(electron@43.3.0(supports-color@10.2.2))':
+  '@electron/remote@2.1.3(electron@45.3.4(supports-color@10.2.2))':
     dependencies:
-      electron: 43.3.0(supports-color@10.2.2)
+      electron: 45.3.4(supports-color@10.2.2)
 
   '@emnapi/core@1.11.2':
     dependencies:
@@ -13445,7 +13445,7 @@ snapshots:
 
   electron-to-chromium@1.5.504: {}
 
-  electron@43.3.0(supports-color@10.2.2):
+  electron@45.3.4(supports-color@10.2.2):
     dependencies:
       '@electron-internal/extract-zip': 1.0.5
       '@electron/get': 5.1.0(supports-color@10.2.2)
@@ -15195,7 +15195,7 @@ snapshots:
       define-properties: 1.2.1
       es-object-atoms: 1.1.2
 
-  obsidian@1.14.4(@codemirror/state@6.7.6)(@codemirror/view@6.43.13):
+  obsidian@1.16.0(@codemirror/state@6.7.6)(@codemirror/view@6.43.13):
     dependencies:
       '@codemirror/state': 6.7.6
       '@codemirror/view': 6.43.13
