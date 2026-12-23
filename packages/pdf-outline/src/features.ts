@@ -3,7 +3,6 @@ import type { DocumentLayout, LayoutLine, OutlinePage } from "./layout.ts";
 import { documentLayout, increment, plainI } from "./layout.ts";
 import { DIGIT, NUMBERED, NUMBER_FAMILIES, SECTION_NAME } from "./patterns.ts";
 
-/** The features of one line. */
 export const COLUMNS = 124;
 
 const LINES_PER_STEP = 128;
