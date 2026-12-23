@@ -312,4 +312,23 @@ describe.skipIf(TOKENIZER === null)("the citations of the PDFs", () => {
       expect(rows).toBeGreaterThan(1000);
     },
   );
+
+  it("are complete after an import of more items than the page search takes", () => {
+    const source: Source = {
+      sourceID: "/one.sqlite",
+      items: new Map([[1, 0]]),
+      pdfs: new Map(TEXTS.map((_, text) => [101 + text, { paperID: 1, text }])),
+      staleLibrary: null,
+    };
+    const readings = TEXTS.map(() => 0);
+    using store = openStore();
+    settle(store.db, [source], readings);
+    for (let itemID = 1001; itemID <= 1400; itemID++)
+      source.items.set(itemID, itemID % WORKS.length);
+    settle(store.db, [source], readings);
+    using fresh = openStore();
+    settle(fresh.db, [source], readings);
+    expect(rowsOf(store.db)).toEqual(rowsOf(fresh.db));
+    expect(rowsOf(fresh.db).length).toBeGreaterThan(400);
+  });
 });

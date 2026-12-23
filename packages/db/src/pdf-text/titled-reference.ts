@@ -1,5 +1,7 @@
 import type { CitableItem } from "#queries/citable-items.ts";
 
+import { regex } from "@zotlit/config/regex";
+
 import type { Hit } from "./cited-work.ts";
 import {
   addTo,
@@ -73,15 +75,13 @@ export function addTitledWork(works: TitledWorks, item: CitableItem): void {
 
 const LETTER = /[\p{L}\p{N}]/u;
 
+const LETTERS_OF_ASCII = Array.from({ length: 128 }, (_, code) =>
+  lettersOf(String.fromCharCode(code)),
+);
+
 /** A fast `lettersOf` for one character: most are ASCII. */
-function letterOf(character: string): string {
-  const code = character.codePointAt(0)!;
-  if (code >= 128) return lettersOf(character);
-  const isUpper = code > 64 && code < 91;
-  const isLetter =
-    (code > 47 && code < 58) || (code > 96 && code < 123) || code === 95;
-  return isUpper ? character.toLowerCase() : isLetter ? character : "";
-}
+const letterOf = (character: string): string =>
+  LETTERS_OF_ASCII[character.codePointAt(0)!] ?? lettersOf(character);
 
 function firstLetters(text: string, from: number): string {
   let letters = "";
@@ -172,9 +172,20 @@ function isReference(
   return SUBTITLE_FOLLOWS.test(next) || VENUE_FOLLOWS.test(next) || hasVenue;
 }
 
-/** A title can start after ". ", "2014a ", " - ", ". The ", "In: " or the initials "AB ". */
-const BEFORE_TITLE =
-  /[.,;:?!()[\]“”"'‘’«»„《》〈〉。，．、：；–—\n]\s*|\b(?:1[5-9]|20)\d\d[a-z]?\s+|\s-\s+|(?<=[.,;:?!()[\]“”"'‘’«»\n]\s*|\d\s+)(?:The|An?)\s+|\bIn:?\s+|(?<![\p{L}\p{N}])(?!(?:IN|OF|ON|TO|BY|AN|FOR|THE|AND|A)\s)\p{Lu}{1,3}\s+/gu;
+const AFTER_MARK = "[.,;:?!()[\\]“”\"'‘’«»„《》〈〉。，．、：；–—\\n]\\s*";
+const AFTER_YEAR = "\\b(?:1[5-9]|20)\\d\\d[a-z]?\\s+";
+const AFTER_HYPHEN = "\\s-\\s+";
+/** The item can lack the article that the reference prints. */
+const AFTER_ARTICLE =
+  "(?<=[.,;:?!()[\\]“”\"'‘’«»\\n]\\s*|\\d\\s+)(?:The|An?)\\s+";
+const AFTER_IN_WORD = "\\bIn:?\\s+";
+/** "Marsh AB ", and not a word of a title in capitals. */
+const AFTER_INITIALS =
+  "(?<![\\p{L}\\p{N}])(?!(?:IN|OF|ON|TO|BY|AN|FOR|THE|AND|A)\\s)\\p{Lu}{1,3}\\s+";
+const BEFORE_TITLE = regex.as<string>(
+  `${AFTER_MARK}|${AFTER_YEAR}|${AFTER_HYPHEN}|${AFTER_ARTICLE}|${AFTER_IN_WORD}|${AFTER_INITIALS}`,
+  "gu",
+);
 
 export function* titleHits(
   { byTitleStart }: TitledWorks,

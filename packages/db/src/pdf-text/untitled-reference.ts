@@ -99,8 +99,6 @@ const LEAD_CHARACTERS = 24;
 const AFTER_ANOTHER_NAME =
   /(?:\p{L}\.?,|\band|&)\s*(?:\p{L}\p{M}*\.?[\s-]*){0,3}$/iu;
 
-const ET_AL_NEAR =
-  /^[^\p{L}]*(?:[a-z]{1,2}[.\s-]*){0,4}[,.;\s]*(?:et al|and others|& al)/u;
 const ET_AL =
   /^[^\p{L}]*(?:[a-z]{1,2}[.\s-]+){0,4}[,.;\s]*(?:et al\.?|and others|& al\.?)[,.;:\s]*/u;
 /** ", A., " in "Marsh, A., Phys. Rev." */
@@ -126,10 +124,29 @@ const NAME_LINKS = new Set([
 const isLetter = (character: string | undefined): boolean =>
   character !== undefined && /\p{L}/u.test(character);
 
+/** The words of three letters or more that can stand between two authors. */
+type AllowedWords = ReadonlySet<string> | "any";
+
 interface AuthorList {
   readonly end: number;
   readonly named: number;
   readonly isWhole: boolean;
+}
+
+/** Null when no such name is near `from`, or when the text names another person before it. */
+function endOfNextAuthor(
+  text: string,
+  from: number,
+  { name, allowed }: { readonly name: string; readonly allowed: AllowedWords },
+): number | null {
+  const start = text.indexOf(name, from);
+  if (start < 0 || start - from > AUTHOR_GAP) return null;
+  const end = start + name.length;
+  if (isLetter(text[start - 1]) || isLetter(text[end])) return null;
+  const between = text.slice(from, start).match(/\p{L}{3,}/gu) ?? [];
+  return allowed === "any" || between.every((word) => allowed.has(word))
+    ? end
+    : null;
 }
 
 function readAuthors(
@@ -138,47 +155,36 @@ function readAuthors(
 ): AuthorList | null {
   if (!text.startsWith(authors[0]!.name)) return null;
   let end = authors[0]!.name.length;
-  let next = 1;
-  let missed = 0;
-  const namesOnly = (gap: string) =>
-    (gap.match(/\p{L}{3,}/gu) ?? []).every(
-      (word) =>
-        NAME_LINKS.has(word) ||
-        authors[next - 1]!.firstNames.includes(word) ||
-        authors[next]!.firstNames.includes(word),
-    );
-  for (; next < authors.length; next++) {
-    const { name } = authors[next]!;
-    const start = text.indexOf(name, end);
-    const follows =
-      start >= 0 &&
-      start - end <= AUTHOR_GAP &&
-      (missed > 0 || namesOnly(text.slice(end, start))) &&
-      !isLetter(text[start - 1]) &&
-      !isLetter(text[start + name.length]);
-    if (follows) {
-      end = start + name.length;
-      continue;
-    }
-    if (
-      missed > 0 ||
+  let read = 1;
+  let hasMissed = false;
+  for (; read < authors.length; read++) {
+    const { name, firstNames } = authors[read]!;
+    const allowed = hasMissed
+      ? "any"
+      : new Set([
+          ...NAME_LINKS,
+          ...authors[read - 1]!.firstNames,
+          ...firstNames,
+        ]);
+    const next = endOfNextAuthor(text, end, { name, allowed });
+    if (next !== null) end = next;
+    else if (
+      hasMissed ||
       authors.length < LONG_AUTHOR_LIST ||
-      ET_AL_NEAR.test(text.slice(end, end + 40))
+      ET_AL.test(text.slice(end, end + 40))
     )
       break;
-    missed++;
+    else hasMissed = true;
   }
-  const named = next - missed;
+  const isAtEnd = read === authors.length;
   const etAl = ET_AL.exec(text.slice(end))?.[0];
-  if (etAl !== undefined)
-    return {
-      end: end + etAl.length,
-      named,
-      isWhole: next === authors.length && missed === 0,
-    };
-  if (next < authors.length) return null;
-  const initials = LAST_INITIALS.exec(text.slice(end))![0];
-  return { end: end + initials.length, named, isWhole: missed === 0 };
+  if (etAl === undefined && !isAtEnd) return null;
+  const rest = etAl ?? LAST_INITIALS.exec(text.slice(end))![0];
+  return {
+    end: end + rest.length,
+    named: hasMissed ? read - 1 : read,
+    isWhole: isAtEnd && !hasMissed,
+  };
 }
 
 const YEAR_BEFORE =
@@ -219,39 +225,54 @@ const isNameOf = (
       (word.length > 3 && word.startsWith(journal[at]!)),
   );
 
+interface PrintedPlace {
+  readonly journal: string;
+  readonly volume: string;
+  readonly page: string | undefined;
+  readonly years: readonly string[];
+}
+
+function isPlaceOf(
+  printed: PrintedPlace,
+  { journals, volume, page, year }: UntitledWork,
+  { named, isWhole }: AuthorList,
+): boolean {
+  const hasVolume = volume !== "" && volume === printed.volume;
+  const hasPage = page !== "" && page === printed.page;
+  const hasBoth = hasVolume && hasPage;
+  const hasOtherVolume = volume !== "" && !hasVolume;
+  const hasOtherPage =
+    page !== "" &&
+    !hasPage &&
+    printed.page !== undefined &&
+    !ONLY_YEAR.test(printed.page);
+  if (hasOtherVolume || hasOtherPage) return false;
+  const words = journalWords(printed.journal);
+  const hasJournal = journals.some((name) => isNameOf(words, name));
+  const hasYear = printed.years.some(
+    (found) => Math.abs(Number(found) - year) <= 1,
+  );
+  return (
+    (hasJournal || (isWhole && hasBoth && page.length > 2)) &&
+    (hasYear || hasBoth) &&
+    (hasVolume || hasPage || named >= 3)
+  );
+}
+
 function lengthOfPlace(
   text: string,
-  { authors, journals, volume, page, year }: UntitledWork,
-  { named, isWhole }: AuthorList,
+  work: UntitledWork,
+  authors: AuthorList,
 ): number | null {
   const found = JOURNAL_PLACE.exec(text);
   if (found === null) return null;
-  const { yearBefore, journal, rest, ...cited } = found.groups;
-  const hasVolume = volume !== "" && volume === cited.volume;
-  const hasPage = page !== "" && page === cited.page;
-  const words = journalWords(journal);
-  const hasJournal = journals.some((name) => isNameOf(words, name));
-  if (!hasJournal && !(isWhole && hasVolume && hasPage && page.length > 2))
-    return null;
-  if (volume !== "" && !hasVolume) return null;
-  if (
-    page !== "" &&
-    cited.page !== undefined &&
-    !hasPage &&
-    !ONLY_YEAR.test(cited.page)
-  )
-    return null;
+  const { yearBefore, journal, volume, page, rest } = found.groups;
   const years = [
     yearBefore ?? "",
-    ...(`${cited.page ?? ""} ${rest}`.match(YEAR) ?? []),
-    ONLY_YEAR.test(cited.volume) ? cited.volume : "",
+    ...(`${page ?? ""} ${rest}`.match(YEAR) ?? []),
+    ONLY_YEAR.test(volume) ? volume : "",
   ];
-  const hasYear = years.some(
-    (printed) => Math.abs(Number(printed) - year) <= 1,
-  );
-  if (!hasYear && !(hasVolume && hasPage)) return null;
-  if (!hasVolume && !hasPage && !(authors.length >= 3 && named >= 3))
-    return null;
+  if (!isPlaceOf({ journal, volume, page, years }, work, authors)) return null;
   const yearAfter = [...rest.matchAll(YEAR)][0];
   const afterPlace =
     yearAfter === undefined ? 0 : yearAfter.index + yearAfter[0].length;
