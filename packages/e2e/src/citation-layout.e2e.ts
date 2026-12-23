@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 
+import type { ReferencesView } from "@zotlit/citations/desktop/references/view.tsx";
 import type { CitedByView } from "@zotlit/citations/obsidian/cited-by/view.tsx";
 
 import { annotationItem, reachable } from "./e2e-run-fixture.ts";
@@ -8,6 +9,88 @@ import { obRun } from "./obsidian-cli.ts";
 
 describe.skipIf(!reachable)("Citation layout", () => {
   registerEndToEndRunHooks();
+
+  it("shows the loading state, never the empty state, until the References Sidebar lists the references of a note", async () => {
+    const shown = await obRun(
+      run.vaultId,
+      async ({ app, page }, { citekey }) => {
+        await using cleanup = new AsyncDisposableStack();
+        const file = cleanup.adopt(
+          await app.vault.create(
+            "Citation layout references.md",
+            `[@${citekey}]\n`,
+          ),
+          (file) => app.vault.delete(file),
+        );
+        const leaf = cleanup.adopt(app.workspace.getLeaf("tab"), (leaf) =>
+          leaf.detach(),
+        );
+        await leaf.openFile(file, { state: { mode: "preview" } });
+        const sidebar = cleanup.adopt(
+          app.workspace.getRightLeaf(false)!,
+          (leaf) => leaf.detach(),
+        );
+        await sidebar.setViewState({ type: "zotlit-references" });
+        const content = (sidebar.view as ReferencesView).contentEl;
+        const hooks = {
+          loading: "data-references-loading",
+          empty: "data-references-empty",
+        } as const;
+        const seen = new Set<keyof typeof hooks>();
+        const look = (node: Node) => {
+          if (node.nodeType !== Node.ELEMENT_NODE) return;
+          const element = node as Element;
+          for (const [state, hook] of Object.entries(hooks) as [
+            keyof typeof hooks,
+            string,
+          ][]) {
+            if (
+              element.matches(`[${hook}]`) ||
+              element.querySelector(`[${hook}]`)
+            )
+              seen.add(state);
+          }
+        };
+        const states = new MutationObserver((records) => {
+          for (const record of records) {
+            if (record.type === "attributes") {
+              const state =
+                record.attributeName === hooks.loading ? "loading" : "empty";
+              if (
+                record.oldValue !== null ||
+                (record.target as Element).hasAttribute(record.attributeName!)
+              )
+                seen.add(state);
+            }
+            for (const node of record.addedNodes) look(node);
+          }
+        });
+        states.observe(content, {
+          childList: true,
+          subtree: true,
+          attributes: true,
+          attributeOldValue: true,
+          attributeFilter: Object.values(hooks),
+        });
+        cleanup.defer(() => states.disconnect());
+        look(content);
+        await app.workspace.revealLeaf(sidebar);
+        app.workspace.setActiveLeaf(leaf, { focus: true });
+        await page.until(
+          "the References Sidebar to end its loading state and show the list (limit 15 s, for the first start of the citation engine)",
+          () =>
+            !content.querySelector(`[${hooks.loading}]`) &&
+            content.querySelector("ul"),
+          15_000,
+        );
+        look(content);
+        return { loading: seen.has("loading"), empty: seen.has("empty") };
+      },
+      { citekey: annotationItem.citationKey },
+      { timeoutMs: 60_000 },
+    );
+    expect(shown).toEqual({ loading: true, empty: false });
+  });
 
   it("expands the remaining citation context and opens its source note", async () => {
     const opened = await obRun(
