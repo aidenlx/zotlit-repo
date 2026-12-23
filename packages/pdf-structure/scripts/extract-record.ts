@@ -19,7 +19,8 @@ const recordName = (pdf: string, gzip: boolean): string =>
   `${basename(pdf).replace(/\.pdf$/i, "")}.json${gzip ? ".gz" : ""}`;
 
 function checkNames(jobs: readonly Job[]): void {
-  for (const [out, same] of Map.groupBy(jobs, (job) => job.out))
+  // Paper.json and paper.json are one file on a Mac.
+  for (const [out, same] of Map.groupBy(jobs, (job) => job.out.toLowerCase()))
     if (same.length > 1)
       throw new Error(
         `These PDFs have the same record file ${out}: ${same.map(({ pdf }) => pdf).join(", ")}. Give each its own name, or use one --out for each folder.`,

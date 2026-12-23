@@ -147,7 +147,8 @@ this tag, also when the character is in a tag below it.
 ### Graphics box
 
 `type` is `"d"` for a drawing (a line, a rule, a frame or a filled shape) or
-`"i"` for an image. `box` is rounded to 1 point. Pieces of one rule are joined,
+`"i"` for an image. `box` is rounded to 1 point. The box of a drawn line is that
+of its path and does not have the width of the line, so it can have no height. Pieces of one rule are joined,
 and equal boxes are kept one time. A page keeps its 80 largest boxes, by the
 longer side, largest first. A box can go past `view`.
 

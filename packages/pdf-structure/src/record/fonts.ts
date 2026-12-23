@@ -18,6 +18,9 @@ const ITALIC = /ital|obliq|slant|[-.,]B?I$/i;
 const SHORT_ITALIC = /Ita?$/;
 
 const STYLE_SUFFIXES = [
+  // A weight before a width: "MyriadPro-BoldSemiCn" goes with "MyriadPro-SemiCn".
+  /(?:Extra|Ultra|Semi|Demi)?(?:[Bb]old|Black|Light|Medium|Regular)(?=(?:Semi|Extra|Ultra)?(?:Cn|Cond|Condensed|Narrow)(?:It|Ital|Italic)?$)/,
+  /(?<=Cn|Cond|Condensed|Narrow)(?:It|Ital)$/,
   /(?: ?(?:PSMT|PS|MT)|[-.,](?:B|I|BI))$/,
   // A word such as "Roman" is a style only after a separator: "Times-Roman", but "TimesNewRoman".
   /[-.,](?:Regular|Regu|Roman|Roma|Normal|Book|Medium|Medi|Black|Heavy|Thin|Light|Extra|Ultra|Semi|Demi|SmBd|Bold|Bd|Italic|Ital|Ita|It|Oblique|MT)+\d*$/i,

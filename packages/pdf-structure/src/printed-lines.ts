@@ -22,18 +22,21 @@ export const median = (values: readonly number[]): number =>
 
 function printedLine(chars: readonly StructuredChar[]): PrintedLine {
   const last = chars.at(-1)!;
+  // A dash alone in a table cell divides no word.
+  const onlyHyphens = chars.every(({ ignorable }) => ignorable);
   return {
     text: chars
       .map(
         ({ c, ignorable, spaceAfter }) =>
-          `${ignorable ? "" : c}${spaceAfter ? " " : ""}`,
+          `${ignorable && !onlyHyphens ? "" : c}${spaceAfter ? " " : ""}`,
       )
       .join("")
       .replaceAll(/\s+/gu, " ")
       .trim()
       // The fork decomposes each character, such as a Hangul syllable, into its parts.
       .normalize("NFC"),
-    hyphenDropped: last.ignorable === true && last.lineBreakAfter === true,
+    hyphenDropped:
+      !onlyHyphens && last.ignorable === true && last.lineBreakAfter === true,
     endsParagraph: last.paragraphBreakAfter === true,
     y: Math.max(...chars.map(({ rect }) => rect[3])),
     fontSize: median(chars.map(({ fontSize }) => fontSize)),

@@ -114,6 +114,20 @@ it("composes Hangul that the PDF library takes apart", async () => {
   expect(firstPage(record).lines[0]!.text).toBe("\u{d55c}\u{ae00}");
 });
 
+it("keeps a dash that is alone on its line", async () => {
+  const record = await recordOf(
+    onePage([text("12", 700), text("-", 660), text("34", 620)].join("\n"), {}),
+  );
+
+  expect(
+    firstPage(record).lines.map((line) => [line.text, line.hyphenDropped]),
+  ).toEqual([
+    ["12", false],
+    ["-", false],
+    ["34", false],
+  ]);
+});
+
 it("keeps the coordinates of a page whose box does not start at zero", async () => {
   const record = await recordOf(
     onePage(`${text("Text", 900, 150)} 150 600 200 50 re f`, {
