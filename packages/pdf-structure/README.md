@@ -19,6 +19,8 @@ upstream modules rather than an equivalent of its own.
 | `src/text-selection.ts` | The reader's text selection: a DOM selection mapped onto Structured Characters (by its text, else by the gesture's ends), the line rectangles and text a highlight or an underline stores, and a stored range with one end dragged to a point or stepped from the keyboard. |
 | `src/page-label.ts`     | The printed-page heuristic, plus the reader's alignment to the previous Annotation.                                                                                                                                                                                         |
 | `src/session.ts`        | `PdfTextStructure` — one per Reader Session, memoizing Structured Characters per page.                                                                                                                                                                                      |
+| `src/record/`           | The page-structure record: its extractor over a pdf.js document, and the codec of its stored form. Exported as `@zotlit/pdf-structure/record`.                                                                                                                              |
+| `scripts/`              | `extract-record`, which writes the records of PDF files from Node.js.                                                                                                                                                                                                       |
 | `oracle/`               | The golden oracle: Zotero's own modules, run from a local checkout in Node.                                                                                                                                                                                                 |
 
 ## Using it
@@ -48,6 +50,111 @@ of the ZotLit PDF Reader. Its `getChars` gives the fork's per-glyph records,
 which are already in Zotero's shape, so `PdfTextStructure` groups them as they
 come. `getChars` returns new objects on each call, because the line grouping
 writes through the characters. `structureChars` is the same step for one page.
+
+## The page-structure record
+
+One record tells what a PDF file says about its pages: the lines with their
+fonts, colors and places, the drawings, and the tags and the outline of the
+file. It has facts only. Nothing in it says that a line is a heading, and no
+line is left out. The ZotLit plugin and the training of a model read the same
+record, which one extractor makes.
+
+```sh
+pnpm --filter @zotlit/pdf-structure extract-record --help
+pnpm --filter @zotlit/pdf-structure extract-record --list pdfs.txt --out records --gzip --jobs 6
+```
+
+The command writes one JSON file for each PDF, in UTF-8. The same PDF gives the
+same bytes. This is true only with no `--graphics-time-limit`, which is the
+default. A program that reads the files checks `schemaVersion` and
+`extractorVersion` first. A new shape raises the first one, and other values in
+the same shape raise the second one.
+
+The rules for all fields:
+
+- A **page number** or an **index** starts at 0.
+- A **length** is in points of the user space of the page, 1/72 inch when
+  `userUnit` is 1. The y axis goes up. The origin is that of the PDF file, so
+  the corner of a page is `view[0], view[1]`, which can differ from 0, 0.
+  `rotate` is not applied.
+- A **box** is `[left, bottom, right, top]`.
+- A text of a line and a title of the outline have the Unicode form NFC.
+
+### Document
+
+| Field              | Value                                                                                                                                                                |
+| ------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `schemaVersion`    | The version of the shape of the record.                                                                                                                              |
+| `extractorVersion` | The version of the values in it.                                                                                                                                     |
+| `contentHash`      | The MD5 of the PDF file, in lower-case hex.                                                                                                                          |
+| `tagged`           | `true` when the file says that it is a tagged PDF. A file can have tags and not say so.                                                                              |
+| `pageLabels`       | The page labels that the file gives, one text for each page. `null` when it gives none.                                                                              |
+| `detectedLabels`   | One label for each page from Zotero's heuristic, which reads printed page numbers. It can be the catalog label, `"-"`, or the page number from 1 when it found none. |
+| `fonts`            | The fonts that a line names, in the order of their first line.                                                                                                       |
+| `outline`          | All entries of the outline (bookmarks) in reading order, each parent before its children. Empty when there are none.                                                 |
+| `pages`            | One entry for each page of the file.                                                                                                                                 |
+
+A **font** has `name` (as in the PDF file, with a subset prefix such as
+`ABCDEF+`), `family` (the name with no prefix, style or producer suffix, for a
+comparison of two fonts), `bold` and `italic`.
+
+An **outline entry** has `title`, `parent` (the index of its parent in
+`outline`, or `null` at the top level) and `target`. `target` is `null` when the
+entry leads to no place in this file.
+
+A **target** has `page`, `x` and `y`. `x` or `y` is `null` when the file gives
+no such coordinate, for example for a target that fits the whole page.
+
+### Page
+
+`status` is `"read"` or `"failed"`. A failed page has no other field.
+
+| Field      | Value                                                                                                                                                                                                                          |
+| ---------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `view`     | The visible box of the page.                                                                                                                                                                                                   |
+| `rotate`   | The clockwise turn of the page on the screen: 0, 90, 180 or 270 degrees.                                                                                                                                                       |
+| `userUnit` | The size of one point of this page, in 1/72 inch. Nearly always 1.                                                                                                                                                             |
+| `quality`  | `chars`: the number of characters, without spaces. `invisible`: those of the text rendering modes 3 and 7, such as the text layer of a scan. `noUnicode`: those with no usable Unicode value (U+FFFD, private use or control). |
+| `lines`    | The lines in the reading order of Zotero's reader. The ID of a line is its page and its index here.                                                                                                                            |
+| `tags`     | The heading, title, caption, table and figure tags of the page. Empty when there are none.                                                                                                                                     |
+| `graphics` | `status` and `boxes`. The status is `"read"`, `"time-limit"` when the reading took too long, or `"failed"`. `boxes` is empty for the last two, which does not say that the page has no drawings.                               |
+| `links`    | The links to a place in the same file, each with a `box` and a `target`. `null` when the links are not read: they are read only on the first 20 pages of a document of more than 50 pages.                                     |
+
+### Line
+
+| Field           | Value                                                                                                                                                                                                                                       |
+| --------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `text`          | The text, with single spaces between words.                                                                                                                                                                                                 |
+| `hyphenDropped` | `true` when a hyphen at the end of the line is not in `text`, because it divides a word.                                                                                                                                                    |
+| `endsParagraph` | `true` when Zotero's reader ends a paragraph after the line.                                                                                                                                                                                |
+| `box`           | The box around the characters, to 0.1 point.                                                                                                                                                                                                |
+| `font`          | The index in `fonts` of the font of most characters.                                                                                                                                                                                        |
+| `fontSize`      | The median font size of the characters, to 0.1 point.                                                                                                                                                                                       |
+| `rotation`      | The turn of the text in the page: 0, 90, 180 or 270 degrees.                                                                                                                                                                                |
+| `baseline`      | The median baseline, to 0.1 point. It is a y value, or an x value for a `rotation` of 90 or 270.                                                                                                                                            |
+| `fill`          | The color of most characters as a number, `red * 65536 + green * 256 + blue`. `null` when most characters are not filled (invisible or outline text), or are filled with a pattern. A color of the file is converted to RGB as pdf.js does. |
+| `mcid`          | The marked-content ID of most characters, or `null` for none.                                                                                                                                                                               |
+
+### Tag
+
+`role` is one of `H`, `H1` to `H6`, `Title`, `Caption`, `Table` and `Figure`,
+after the role map of the file. `parent` is the index in `tags` of the nearest
+tag above it, or `null`. `lines` has the index of each line with a character of
+this tag, also when the character is in a tag below it.
+
+### Graphics box
+
+`type` is `"d"` for a drawing (a line, a rule, a frame or a filled shape) or
+`"i"` for an image. `box` is rounded to 1 point. Pieces of one rule are joined,
+and equal boxes are kept one time. A page keeps its 80 largest boxes, by the
+longer side, largest first. A box can go past `view`.
+
+### Stored form
+
+`encodeRecord` gives the texts that the plugin stores: the first one has the
+document fields, and each next one has 32 pages. `partOfPage` gives the text and
+the place of a page, so a search decodes only the pages that it needs. A program
+outside of the plugin reads the JSON files of the command, not this form.
 
 ## Parity
 
