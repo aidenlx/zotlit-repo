@@ -7,6 +7,7 @@ import { CapabilityNotices } from "@zotlit/annotations/obsidian/annotation-repos
 import { AnnotationRepository } from "@zotlit/annotations/obsidian/annotation-repository/service.ts";
 import { ExcerptDisplays } from "@zotlit/annotations/obsidian/excerpt-image/display.ts";
 import { ExcerptImageService } from "@zotlit/annotations/obsidian/excerpt-image/service.ts";
+import { PdfTextReading } from "@zotlit/annotations/obsidian/pdf-text/service.ts";
 import { ReaderConnection } from "@zotlit/annotations/obsidian/reader-connection/service.ts";
 import { CitationIndex } from "@zotlit/citations/obsidian/citation-index/service.ts";
 import { PandocEngine } from "@zotlit/citations/obsidian/pandoc/service.ts";
@@ -94,6 +95,7 @@ export const unimplementedTabServices = Layer.mergeAll(
   Layer.mock(ZoteroLocalApi)({}),
   Layer.mock(CapabilityNotices)({}),
   Layer.mock(ReaderConnection)({}),
+  Layer.mock(PdfTextReading)({}),
   Layer.succeed(ObsidianApp, stubService<ObsidianApp["Service"]>("App", {})),
   Layer.mock(CitationIndex)({}),
   Layer.mock(PandocEngine)({}),

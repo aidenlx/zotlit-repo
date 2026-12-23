@@ -10,7 +10,7 @@ const { values, positionals } = cli({
   positionals: [1, 3],
   help: `
 Finds the folder of the vault that Obsidian has open on the held phone, and
-puts files in it. Run it inside pnpm device-slot run --device pixel|iphone.
+puts files in it. Run it inside pnpm device-slot run --device pixel|iphone|ipad.
 
   path   prints the folder. It comes from the page (app.vault.adapter.fs.uri
          and basePath), not from a guess: on the Pixel a vault made in app

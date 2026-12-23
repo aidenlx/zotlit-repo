@@ -14,7 +14,7 @@ const { values, positionals } = cli({
 Serves a folder of the Mac to the Obsidian page of the held phone while
 <command> runs, and then stops. The command gets the address that the page
 uses in PHONE_SERVER_URL (it ends in /). Run it inside
-pnpm device-slot run --device pixel|iphone.
+pnpm device-slot run --device pixel|iphone|ipad.
 
   Android: a server on 127.0.0.1 and adb reverse of its port, removed at the
            end. The Pixel could not reach the Mac's LAN address (2026-12-11).

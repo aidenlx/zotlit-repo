@@ -75,7 +75,7 @@ A Worker on the device can `fetch` a LAN `http://` server directly when the serv
 
 ## Run a plugin build
 
-For a fresh vault, run `app.openVaultChooser()`: the page reloads (`eval.mjs` exits 3), then click "Create new vault", set the name input (dispatch an `input` event), click "Device storage" and "Create a vault". Confirm `app.vault.getName()`.
+For a fresh vault, run `disposable-vault.mjs make`, and `disposable-vault.mjs remove` at the end.
 
 Install the build with `install.mjs put`. Before a series of puts, read [Puts and reloads](#memory): each put adds memory to the page. For a desktop-only plugin, set `isDesktopOnly: false` in the manifest of the build folder that you install. When a plugin does not enable, `install.mjs` prints what Obsidian logged to `console.error`; Safari's stack holds no message.
 

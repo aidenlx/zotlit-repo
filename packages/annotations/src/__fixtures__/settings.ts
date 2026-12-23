@@ -7,6 +7,7 @@ import { logSettings } from "@zotlit/plugin-services/core/log/settings.ts";
 import type { Settings } from "@zotlit/plugin-services/core/settings/schema.ts";
 
 import { readerSettings } from "#obsidian/pdf-annotation-editor/settings.ts";
+import { pdfTextSettings } from "#obsidian/pdf-text/settings.ts";
 
 export const defaults = Object.freeze({
   ...logSettings.defaults,
@@ -14,6 +15,7 @@ export const defaults = Object.freeze({
   ...serverSettings.defaults,
   ...databaseSettings.defaults,
   ...libraryScopeSettings.defaults,
+  ...pdfTextSettings.defaults,
   ...attachmentSettings.defaults,
   ...readerSettings.defaults,
 }) as Readonly<Settings>;

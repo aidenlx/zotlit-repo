@@ -59,7 +59,7 @@ Read the screen with `adb exec-out screencap -p > .scratch/<task>/screen.png`, t
 
 1. Start Obsidian when `adb shell pidof md.obsidian` prints nothing: `relaunch.mjs`.
 2. Evaluate a file or stdin with `eval.mjs`. It awaits a returned promise and prints the value or `ERROR <exceptionDetails>`.
-3. A fresh install opens on onboarding, and the WebView is already attachable there. Create a disposable vault by clicking through it in the page: "Create a vault" → "Continue without sync" → set the name input (dispatch an `input` event) → click "App storage" → "Create a vault". Then confirm `app.vault.getName()`. With a vault already open, `app.openVaultChooser()` reloads the page to "Manage vaults": attach again, click "Create new vault", and continue as above.
+3. For a disposable vault, run `disposable-vault.mjs make`, and `disposable-vault.mjs remove` at the end. A fresh install opens on onboarding and has no home vault: create one by clicking through the onboarding in the page ("Create a vault" → "Continue without sync" → set the name input and dispatch an `input` event → "App storage" → "Create a vault"), then confirm `app.vault.getName()`.
 
 ## Move files
 

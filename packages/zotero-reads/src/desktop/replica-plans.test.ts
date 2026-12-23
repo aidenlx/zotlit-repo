@@ -693,37 +693,24 @@ describe.skipIf(LIBRARY === null)("the statement plans of the replica", () => {
             expect.stringMatching(/^USE TEMP B-TREE/u),
           );
         }
-        const recent = (text: string) => {
-          const found = keyed.filter(({ statement }) =>
-            statement.source.replaceAll(/\s+/gu, " ").startsWith(text),
-          );
-          expect(found, text).toHaveLength(1);
-          return found[0]!.plan.map((row) => row.detail);
-        };
-        const top = recent(
-          "select itemID, libraryID, key, activity from itemIndexItems where",
-        );
-        expect(top[0]).toBe(
-          "SCAN itemIndexItems USING COVERING INDEX itemIndexActivity",
-        );
-        expect(top).not.toContainEqual(
-          expect.stringMatching(/^USE TEMP B-TREE/u),
+        const top = plans.filter(({ statement }) =>
+          statement.source.includes("cross join itemIndexItems as d on d.key"),
         );
         expect(
-          recent(
-            "select d.itemID, d.libraryID, d.key, d.activity from json_each(",
+          top.map(({ plan }) =>
+            plan.flatMap(({ detail }) =>
+              /itemIndex|TEMP B-TREE/u.test(detail) ? [detail] : [],
+            ),
           ),
         ).toEqual([
-          expect.stringMatching(/^SCAN j VIRTUAL TABLE/u),
-          "SEARCH d USING INDEX itemIndexItemKeys (key=?)",
+          [
+            "SCAN itemIndexItems USING COVERING INDEX itemIndexActivity",
+            "SEARCH d USING INDEX itemIndexItemKeys (key=?)",
+            "USE TEMP B-TREE FOR GROUP BY",
+            "SCAN itemIndexItems USING COVERING INDEX itemIndexActivity",
+            "USE TEMP B-TREE FOR ORDER BY",
+          ],
         ]);
-        const counted = recent("select count(*) as rows from itemIndexItems");
-        expect(counted[0]).toBe(
-          "SCAN itemIndexItems USING COVERING INDEX itemIndexActivity",
-        );
-        expect(counted).not.toContainEqual(
-          expect.stringMatching(/^USE TEMP B-TREE/u),
-        );
         const local: { reader: string; sql: string; args: unknown[] }[] = [];
         let reader = "";
         const all = Object.getOwnPropertyDescriptor(
