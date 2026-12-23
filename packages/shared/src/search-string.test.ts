@@ -410,6 +410,21 @@ const mark = (kind: SearchMarkKind, from: number, to: number): SearchMark => ({
   kind,
 });
 
+type Place = readonly [from: number, to: number];
+const span = ([from, to]: Place) => ({ from, to });
+
+const open = (
+  kind: "word" | "excluded",
+  { whole, key, value }: Readonly<Record<"whole" | "key" | "value", Place>>,
+): SearchMark => ({
+  ...mark(kind, ...whole),
+  openKey: {
+    excluded: kind === "excluded",
+    key: span(key),
+    value: span(value),
+  },
+});
+
 describe("searchMarks", () => {
   it.each<[string, SearchMark[]]>([
     [
@@ -503,6 +518,25 @@ describe("searchMarks", () => {
   ])("marks %j", (input, marks) => {
     expect(searchMarks(input, NAMES)).toEqual(marks);
   });
+
+  it.each<[string, SearchMark[]]>([
+    ["tag:", [open("word", { whole: [0, 4], key: [0, 4], value: [4, 4] })]],
+    [
+      'fig -tag:""',
+      [
+        mark("word", 0, 3),
+        open("excluded", { whole: [4, 11], key: [5, 9], value: [9, 11] }),
+      ],
+    ],
+    ["(tag:", [open("word", { whole: [0, 5], key: [1, 5], value: [5, 5] })]],
+    ["tag:..)", [open("word", { whole: [0, 7], key: [0, 4], value: [4, 6] })]],
+    ["(tag:)", [mark("word", 0, 6)]],
+  ])(
+    "marks a key that has no value yet as the word that the search reads: %j",
+    (input, marks) => {
+      expect(searchMarks(input, NAMES)).toEqual(marks);
+    },
+  );
 });
 
 describe("parseYearSpan", () => {

@@ -293,7 +293,7 @@ describe("The Search View on Android", () => {
     );
 
     await runCommand("zotlit:open-search-view");
-    await tapOn('[role="searchbox"]');
+    await tapOn("[data-search-field]");
     await adb(["shell", "input", "text", WORD]);
     const found = await waitForDevice(searchPapers, {
       ready: (papers) =>

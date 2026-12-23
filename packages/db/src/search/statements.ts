@@ -46,13 +46,18 @@ export function searchByZoteroKey(
 
 const TOP = "\u{10FFFF}";
 
+export interface CitationKeyRow extends SearchRow {
+  /** 1 when the prefix is the whole citation key. */
+  readonly whole: 0 | 1;
+}
+
 export function searchByCitationKeyPrefix(
   db: ZoteroDatabase,
   prefix: string,
   { libraryIDs, limit }: SearchScope,
-): SearchRow[] {
-  return db.all<SearchRow>(
-    sql`select d.itemID, d.libraryID, d.key from itemIndexItems as d ${requested(libraryIDs)}
+): CitationKeyRow[] {
+  return db.all<CitationKeyRow>(
+    sql`select d.itemID, d.libraryID, d.key, d.citationKey = zot_fold(${prefix}) as whole from itemIndexItems as d ${requested(libraryIDs)}
       where d.citationKey >= zot_fold(${prefix})
         and d.citationKey < zot_fold(${prefix}) || ${TOP}
       order by length(d.citationKey), ${TIES} limit ${limit}`,
@@ -118,6 +123,7 @@ export interface ItemWindowRanks {
 }
 
 export interface ItemWindowRow extends SearchRow {
+  readonly modified: string;
   readonly score: number;
 }
 
@@ -125,16 +131,23 @@ export function itemWindowRanks(
   db: ZoteroDatabase,
   {
     match,
+    broad,
     window,
     below = Number.MAX_SAFE_INTEGER,
   }: {
     readonly match: string;
+    readonly broad: boolean;
     readonly window: number;
     readonly below?: number | undefined;
   },
 ): ItemWindowRanks {
   const rows = db.all(
-    itemRanksBelow({ match, below, limit: window + 1 }),
+    itemRanksBelow({
+      match,
+      broad: Number(broad),
+      below,
+      limit: window + 1,
+    }),
   ) as ItemRank[];
   return { more: rows.length > window, ranks: rows.slice(0, window) };
 }
@@ -143,11 +156,20 @@ export function itemSetRanks(
   db: ZoteroDatabase,
   {
     match,
+    broad,
     itemIDs,
-  }: { readonly match: string; readonly itemIDs: readonly number[] },
+  }: {
+    readonly match: string;
+    readonly broad: boolean;
+    readonly itemIDs: readonly number[];
+  },
 ): ItemRank[] {
   return db.all(
-    itemRanksIn({ match, itemIDs: JSON.stringify(itemIDs) }),
+    itemRanksIn({
+      match,
+      broad: Number(broad),
+      itemIDs: JSON.stringify(itemIDs),
+    }),
   ) as ItemRank[];
 }
 
@@ -193,8 +215,8 @@ export function itemWindowRows(
 ): ItemWindowRow[] {
   const rankOf = new Map(ranks.map(({ itemID, rank }) => [itemID, rank]));
   return db
-    .all<SearchRow>(
-      sql`select d.itemID, d.libraryID, d.key
+    .all<Omit<ItemWindowRow, "score">>(
+      sql`select d.itemID, d.libraryID, d.key, d.modified
         from json_each(${JSON.stringify(ranks.map(({ itemID }) => itemID))}) as r
         cross join itemIndexItems as d on d.itemID = r.value
         cross join json_each(${JSON.stringify(libraryIDs)}) as l on l.value = d.libraryID

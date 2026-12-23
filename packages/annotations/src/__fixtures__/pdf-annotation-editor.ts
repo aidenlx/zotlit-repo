@@ -475,6 +475,8 @@ export function annotationReads(
     discardTextDraft: vi.fn(() => Effect.void),
     discardTagDraft: vi.fn(() => Effect.void),
     retryTextDraft: vi.fn(() => Effect.succeed(IDLE)),
+    retryWrite: vi.fn(() => Effect.succeed(IDLE)),
+    discardConflict: vi.fn(() => Effect.void),
     patchColor: vi.fn(() => Effect.succeed(IDLE)),
     patchColors: vi.fn((keys: readonly string[]) =>
       Effect.succeed(keys.map(() => IDLE)),

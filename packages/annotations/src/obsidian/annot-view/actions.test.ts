@@ -90,7 +90,8 @@ function inertActionDeps(): Partial<AnnotActionDeps> {
     controls: () => stubService<CardControls>("CardControls", {}),
     selectedCards: () => [],
     libraryTagNames: async () => [],
-    getState: () => stubService<AnnotState>("AnnotState", {}),
+    getState: () =>
+      stubService<AnnotState>("AnnotState", { unsent: new Map() }),
     setSelectedAttachmentKey: () => {},
     toggleSelectedTag: () => {},
     refresh: async () => {},

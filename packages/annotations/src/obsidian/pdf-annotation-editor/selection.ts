@@ -11,6 +11,7 @@ import type { CommentRenderer } from "#obsidian/annot-view/comment-render.ts";
 import type { AnnotationDragStart } from "#obsidian/annot-view/drag-insert.ts";
 import type {
   CaretPoint,
+  ConflictActions,
   TextDraftActions,
   EditorSheet,
   HeldDraftActions,
@@ -128,6 +129,7 @@ import {
   endAdjust,
   moveAdjust,
   selectAdjust,
+  selectCanShowQuestion,
   selectSelectedRowInput,
   selectFloatingHead,
   selectMark,
@@ -170,6 +172,10 @@ import {
   lockBlock,
 } from "#core/annotation-repository/lock.ts";
 import {
+  decisionBlock,
+  unsentDecision,
+} from "#obsidian/annot-view/card-conflict.ts";
+import {
   fieldEditorControls,
   editingLive,
   heldTagDraft,
@@ -182,6 +188,7 @@ import {
 import {
   copyText,
   deleteConfirmation,
+  giveUpUnsent,
 } from "#obsidian/annot-view/card-verbs.ts";
 import { controlEntry } from "#obsidian/annot-view/comment-parts.tsx";
 import {
@@ -197,11 +204,13 @@ export type AnnotationEdits = Pick<
   | "discardTextDraft"
   | "discardTagDraft"
   | "editTextField"
+  | "discardConflict"
   | "editTags"
   | "patchColor"
   | "patchColors"
   | "patchGeometry"
   | "retryTextDraft"
+  | "retryWrite"
   | "submitTextField"
   | "submitTags"
 >;
@@ -1049,10 +1058,20 @@ export class MarkSelection implements Disposable {
 
   #conflictSlot(input: SelectedRowInput): SelectedMarkPopupProps["conflict"] {
     const { annotation } = input;
+    if (!selectCanShowQuestion(this.#state(), annotation.key)) return null;
     const draft = this.#deps.bridge.runSync(
       this.#deps.annotations.textDraftFor("comment", annotation.key),
     );
-    if (input.commenting || draft?.state.kind !== "conflict") return null;
+    if (draft?.state.kind !== "conflict") {
+      const decision = unsentDecision(input.unsent, input.mutation);
+      return (
+        decision && {
+          conflict: decision,
+          block: decisionBlock(input.blocks, decision),
+          actions: this.#decisionActions(input),
+        }
+      );
+    }
     return {
       conflict: {
         write: "comment",
@@ -1061,6 +1080,20 @@ export class MarkSelection implements Disposable {
       },
       block: input.blocks.comment,
       actions: this.#draftActions(annotation),
+    };
+  }
+
+  #decisionActions({ annotation, unsent }: SelectedRowInput): ConflictActions {
+    const { annotations, app, bridge, gestures } = this.#deps;
+    return {
+      allowEditing: () => gestures.allowEditing(),
+      applyAgain: () => this.#write(annotations.retryWrite(annotation.key)),
+      discardConflict: () =>
+        giveUpUnsent(annotation, unsent, {
+          app,
+          giveUp: () =>
+            bridge.runSync(annotations.discardConflict(annotation.key)),
+        }),
     };
   }
 

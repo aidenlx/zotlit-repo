@@ -250,6 +250,7 @@ export const makeAccountZotero = Effect.fnUntraced(function* (
     refresh: serial("refresh", Effect.andThen(forget, current)),
     openAccountPage: account.openCloudPage("account"),
     openAccessPage: account.openCloudPage("zotero-access"),
+    pageClosed: account.pageClosed,
     renew: (key: Redacted.Redacted<string>) =>
       serial("renew", afterRefusal(key, current)),
     reportRefused: (key: Redacted.Redacted<string>) =>
