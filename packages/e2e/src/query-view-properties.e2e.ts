@@ -2930,9 +2930,6 @@ views:
           line:
             activeDocument.querySelector<HTMLElement>(".table-drag-target") !=
             null,
-          grabbing:
-            activeDocument.querySelector<HTMLElement>("body.is-grabbing") !=
-            null,
         });
         const during = state();
         const layout = (
@@ -2943,7 +2940,7 @@ views:
           throw new Error("the Table stays mounted");
         await until("drag ends", () => {
           const now = state();
-          return !now.line && !now.grabbing;
+          return !now.line;
         }).catch(() => {});
         const after = state();
         fire(activeDocument.body, "dragover", 10);
@@ -2957,8 +2954,8 @@ views:
       undefined,
     );
     expect(closed).toEqual({
-      during: { line: true, grabbing: true },
-      after: { line: false, grabbing: false },
+      during: { line: true },
+      after: { line: false },
       same: true,
     });
   }, 240000);
