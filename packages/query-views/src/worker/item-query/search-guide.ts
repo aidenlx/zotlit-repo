@@ -120,7 +120,7 @@ WORDS
     ${example({ search: "visua", fields: "title,matches" })}
   A search with one word, with or without conditions, also finds the paper
   with this Zotero key and each paper whose citation key starts with the
-  word, such as vaswani2017. These papers come first.
+  word, such as vaswani2017. ORDER below tells their place.
   The words and, et and al of a citation do not count: Tversky et al. 1974
   searches for Tversky and 1974. In double quotes they count.
   OR in capitals, as a word of its own, joins the two words or phrases
@@ -179,8 +179,13 @@ ORDER
   With a word and no sort, the rows are in the order of relevance, best
   first: sort=relevance. A row with a match in its record comes first,
   then a row with a match in an annotation, then a row with a match in a
-  child note, then a row with only a match in its abstract. When each word
-  has only one or two letters, the papers changed last come first.
+  child note, then a row with only a match in its abstract. For a search
+  with one word, the records come in this order: the paper with this
+  Zotero key or this whole citation key, the papers with the whole word,
+  the papers whose citation key starts with the word, and the papers with
+  only a longer word. For one word of one or two letters, the last group is
+  in the order of the last change, newest first, and the citation key does
+  not count.
   sort=-relevance
   reverses the order. Another sort orders the rows of the search as it
   orders all rows.

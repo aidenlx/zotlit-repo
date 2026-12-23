@@ -332,6 +332,23 @@ describe.skipIf(FIXTURE_LIBRARY === null)(
     );
 
     it.effect(
+      "gives a paper with the whole word first, also when it is older than the window",
+      () =>
+        Effect.gen(function* () {
+          using index = indexedFile(`${SEED}
+            insert into items (itemID, itemTypeID, dateAdded, dateModified, libraryID, key) values
+              (12, 1, ${ADDED}, ${ADDED}, 1, 'WHQLE222'), (13, 1, ${ADDED}, ${ADDED}, 1, 'LNGER222');
+            insert into itemDataValues (valueID, value) values (9110, 'Voyage to Vo'), (9111, 'Volcano maps');
+            insert into itemData (itemID, fieldID, valueID) values (12, ${TITLE_FIELD}, 9110), (13, ${TITLE_FIELD}, 9111);`);
+          const { hits } = yield* find(index.db, "vo", {
+            kinds: ["item"],
+            window: 1,
+          });
+          expect(hits.map(({ key }) => key)).toEqual(["WHQLE222", "LNGER222"]);
+        }),
+    );
+
+    it.effect(
       "reads the matches below the cursor of each index, one window of matches of each index in a read, and gives the cursor of the next read",
       () =>
         Effect.gen(function* () {

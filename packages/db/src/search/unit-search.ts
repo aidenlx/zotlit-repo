@@ -57,7 +57,7 @@ interface UnitPhrase {
 export interface UnitQuery {
   readonly positive: readonly (readonly UnitPhrase[])[];
   readonly excluded: readonly UnitPhrase[];
-  /** Each word has one or two Latin letters, so a score says little: the papers come in the order of their last change. */
+  /** The search is one word of one or two Latin letters, so the score of a word start says little: those papers come in the order of their last change. */
   readonly broad: boolean;
   readonly columns: string | null;
   readonly cut: boolean;
@@ -154,7 +154,7 @@ export function unitQuery(
       .values()
       .toArray(),
     excluded: phrases.filter(({ excluded }) => excluded),
-    broad: orTerms.length === 0 && positive.every(({ broad }) => broad),
+    broad: positive.length === 1 && positive[0]!.broad,
     columns:
       kinds === undefined || columns.length === UNIT_COLUMNS.length
         ? null
@@ -195,6 +195,14 @@ export function unitMatch(query: UnitQuery): string {
   return query.columns === null
     ? expression
     : `${query.columns} : (${expression})`;
+}
+
+/** The match of a search of one word without the word starts, for the papers that hold the whole word. Null when the search has more words or matches no start. */
+export function wholeWordMatch(query: UnitQuery): string | null {
+  const [phrase, ...others] = query.positive.flat();
+  return others.length > 0 || !phrase!.prefix
+    ? null
+    : unitMatch({ ...query, positive: [[{ ...phrase!, prefix: false }]] });
 }
 
 export function unitTokens(

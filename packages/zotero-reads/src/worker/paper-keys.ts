@@ -12,6 +12,8 @@ export interface CitedRow {
   readonly row: SearchRow;
   /** The length of the start of the citation key that the text gives. */
   readonly prefixLength: number;
+  /** The text is the whole citation key. */
+  readonly whole: boolean;
 }
 
 /** In the order of the hits: first the keys that start with the text as typed, then those that start with its cleaned form, each with the shortest key first. */
@@ -24,8 +26,16 @@ export function papersWithCitationKey(
   const cited = new Map<number, CitedRow>();
   for (const prefix of new Set([pasted, cleanQuery(typed).normalize("NFC")]))
     if (prefix.length > 0 && !WHITESPACE.test(prefix))
-      for (const row of searchByCitationKeyPrefix(db, prefix, scope))
+      for (const { whole, ...row } of searchByCitationKeyPrefix(
+        db,
+        prefix,
+        scope,
+      ))
         if ((cited.get(row.itemID)?.prefixLength ?? 0) < prefix.length)
-          cited.set(row.itemID, { row, prefixLength: prefix.length });
+          cited.set(row.itemID, {
+            row,
+            prefixLength: prefix.length,
+            whole: whole === 1,
+          });
   return cited;
 }

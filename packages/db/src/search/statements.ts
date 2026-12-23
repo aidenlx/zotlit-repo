@@ -46,13 +46,18 @@ export function searchByZoteroKey(
 
 const TOP = "\u{10FFFF}";
 
+export interface CitationKeyRow extends SearchRow {
+  /** 1 when the prefix is the whole citation key. */
+  readonly whole: 0 | 1;
+}
+
 export function searchByCitationKeyPrefix(
   db: ZoteroDatabase,
   prefix: string,
   { libraryIDs, limit }: SearchScope,
-): SearchRow[] {
-  return db.all<SearchRow>(
-    sql`select d.itemID, d.libraryID, d.key from itemIndexItems as d ${requested(libraryIDs)}
+): CitationKeyRow[] {
+  return db.all<CitationKeyRow>(
+    sql`select d.itemID, d.libraryID, d.key, d.citationKey = zot_fold(${prefix}) as whole from itemIndexItems as d ${requested(libraryIDs)}
       where d.citationKey >= zot_fold(${prefix})
         and d.citationKey < zot_fold(${prefix}) || ${TOP}
       order by length(d.citationKey), ${TIES} limit ${limit}`,

@@ -220,7 +220,7 @@ export interface MarksRequest {
 }
 
 export interface SearchPort {
-  /** The hits of the newest window of matches of each index, and, for a search of one word, the papers that the word names as a Zotero key or as the start of a citation key, also from outside that window. */
+  /** The hits of the newest window of matches of each index, and, for a search of one word, the papers that hold the whole word or that the word names as a Zotero key or as the start of a citation key, also from outside that window. */
   readonly find: (request: SearchRequest) => Effect.Effect<FoundUnits>;
   /** The hits of the next window of matches of each index of the cursor, and the coverage of those indexes only. */
   readonly findNext: (

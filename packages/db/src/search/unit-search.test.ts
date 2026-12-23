@@ -121,7 +121,7 @@ describe("the FTS5 expression of a unit search", () => {
     });
   });
 
-  it("is broad when each word has one or two Latin letters", () => {
+  it("is broad when it is one word of one or two Latin letters", () => {
     expect(
       Object.fromEntries(
         ["xy", "x y", "xyl", "xy kari", "歴"].map((text) => [
@@ -131,7 +131,7 @@ describe("the FTS5 expression of a unit search", () => {
       ),
     ).toEqual({
       xy: true,
-      "x y": true,
+      "x y": false,
       xyl: false,
       "xy kari": false,
       歴: false,

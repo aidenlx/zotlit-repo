@@ -2,6 +2,7 @@ import { Array as Arr, Effect } from "effect";
 
 import type { ZoteroDatabase } from "@zotlit/db";
 import type {
+  ItemRank,
   ItemWindowRow,
   MarkUnit,
   SearchScope,
@@ -30,6 +31,7 @@ import {
   unitTokens,
   unitWindowRanks,
   unitWindowRows,
+  wholeWordMatch,
 } from "@zotlit/db/search";
 import { PAPER_START, TEXT_START, UNIT_WINDOW } from "@zotlit/db/search/limits";
 import type {
@@ -126,10 +128,14 @@ export interface FindOptions {
   readonly cursor?: SearchCursor;
 }
 
+/** The groups of the papers of a search of one word, in the order of the answer: the word is the key of the paper, the paper holds the whole word, its citation key starts with the word, and it holds only a longer word. Each other hit is in the last group. */
+const PAPER_GROUP = { key: 0, wholeWord: 1, keyStart: 2, rest: 3 } as const;
+
+type PaperGroup = (typeof PAPER_GROUP)[keyof typeof PAPER_GROUP];
+
 interface Ranked {
   readonly hit: SearchHit;
-  /** The place among the papers that a key names, which come before each other paper, or null. */
-  readonly keyPlace: number | null;
+  readonly group: PaperGroup;
   readonly score: number;
   readonly modified: string;
 }
@@ -185,8 +191,7 @@ const relevance =
   (a: Ranked, b: Ranked): number => {
     if (a.hit.kind !== b.hit.kind)
       return KIND_ORDER.indexOf(a.hit.kind) - KIND_ORDER.indexOf(b.hit.kind);
-    if (a.keyPlace !== b.keyPlace)
-      return (a.keyPlace ?? Infinity) - (b.keyPlace ?? Infinity);
+    if (a.group !== b.group) return a.group - b.group;
     if (a.score !== b.score) return b.score > a.score ? 1 : -1;
     if (a.modified !== b.modified) return a.modified < b.modified ? 1 : -1;
     if (a.hit.key !== b.hit.key) return a.hit.key < b.hit.key ? -1 : 1;
@@ -195,18 +200,31 @@ const relevance =
     );
   };
 
+interface KeyedPapers {
+  readonly key: readonly number[];
+  readonly keyStart: readonly number[];
+}
+
+const NO_KEYED_PAPERS: KeyedPapers = { key: [], keyStart: [] };
+
 function papersWithKey(
   db: ZoteroDatabase,
   terms: SearchRequest["terms"],
   scope: SearchScope,
-): number[] {
+): KeyedPapers {
   const [term, ...others] = terms.flat();
   if (term === undefined || others.length > 0 || term.quoted || term.excluded)
-    return [];
+    return NO_KEYED_PAPERS;
   const key = zoteroKeyOf(cleanQuery(term.text));
   const named = key === null ? [] : searchByZoteroKey(db, key, scope);
-  const cited = papersWithCitationKey(db, term.text, scope).keys();
-  return [...new Set([...named.map(({ itemID }) => itemID), ...cited])];
+  const { whole = [], start = [] } = Object.groupBy(
+    papersWithCitationKey(db, term.text, scope).values(),
+    (cited) => (cited.whole ? "whole" : "start"),
+  );
+  return {
+    key: [...named, ...whole.map(({ row }) => row)].map(({ itemID }) => itemID),
+    keyStart: start.map(({ row }) => row.itemID),
+  };
 }
 
 export const findUnits = <E>(
@@ -231,43 +249,53 @@ export const findUnits = <E>(
     Effect.gen(function* () {
       const query = unitQuery(request.terms, tokens);
       const within = items._tag === "Ready" ? request.within : undefined;
-      const found =
-        query === null || libraryIDs.length === 0
-          ? { more: false, ranks: [] }
-          : yield* turn((db) =>
-              within === undefined
-                ? itemWindowRanks(db, {
-                    match: unitMatch(query),
-                    broad: query.broad,
-                    window,
-                    below: cursor?.items,
-                  })
-                : {
-                    more: false,
-                    ranks: itemSetRanks(db, {
-                      match: unitMatch(query),
-                      broad: query.broad,
-                      itemIDs: within,
-                    }),
-                  },
-            );
-      const papers = within && new Set(within);
+      const read = (match: string, broad: boolean) =>
+        turn((db) =>
+          within === undefined
+            ? itemWindowRanks(db, {
+                match,
+                broad,
+                window,
+                below: cursor?.items,
+              })
+            : {
+                more: false,
+                ranks: itemSetRanks(db, { match, broad, itemIDs: within }),
+              },
+        );
+      const asked = query !== null && libraryIDs.length > 0;
+      const found = asked
+        ? yield* read(unitMatch(query), query.broad)
+        : { more: false, ranks: [] };
+      const whole =
+        asked && cursor === undefined ? wholeWordMatch(query) : null;
+      const wholeWord = whole === null ? [] : (yield* read(whole, false)).ranks;
       const keyed =
         cursor !== undefined || query === null || query.broad
-          ? []
-          : (yield* turn((db) =>
+          ? NO_KEYED_PAPERS
+          : yield* turn((db) =>
               papersWithKey(db, request.terms, {
                 libraryIDs,
-                limit: papers === undefined ? window : Number.MAX_SAFE_INTEGER,
+                limit: within === undefined ? window : Number.MAX_SAFE_INTEGER,
               }),
-            )).filter((itemID) => papers?.has(itemID) ?? true);
-      const keyPlaces = new Map(keyed.map((itemID, place) => [itemID, place]));
-      const ranked = [
-        ...keyed.map((itemID) => ({ itemID, rank: 0 })),
-        ...found.ranks.filter(({ itemID }) => !keyPlaces.has(itemID)),
-      ];
+            );
+      const papers = within && new Set(within);
+      const placed = (itemIDs: readonly number[]) =>
+        itemIDs
+          .filter((itemID) => papers?.has(itemID) ?? true)
+          .map((itemID, rank) => ({ itemID, rank }));
+      const ranked = new Map<number, ItemRank & Pick<Ranked, "group">>();
+      // A paper of two groups stays in the one that comes last here.
+      for (const [group, ranks] of [
+        ["rest", found.ranks],
+        ["keyStart", placed(keyed.keyStart)],
+        ["wholeWord", wholeWord],
+        ["key", placed(keyed.key)],
+      ] as const)
+        for (const rank of ranks)
+          ranked.set(rank.itemID, { ...rank, group: PAPER_GROUP[group] });
       const rows: ItemWindowRow[] = [];
-      for (const ranks of Arr.chunksOf(ranked, rowsPerTurn))
+      for (const ranks of Arr.chunksOf([...ranked.values()], rowsPerTurn))
         rows.push(
           ...(yield* turn((db) =>
             itemWindowRows(db, { ranks, libraryIDs, hit: request.hit }),
@@ -283,7 +311,7 @@ export const findUnits = <E>(
             attachmentID: null,
             parentItemID: itemID,
           },
-          keyPlace: keyPlaces.get(itemID) ?? null,
+          group: ranked.get(itemID)!.group,
           score,
           modified,
         })),
@@ -376,7 +404,7 @@ export const findUnits = <E>(
       return {
         ranked: rows.map(({ score, modified, ...hit }) => ({
           hit,
-          keyPlace: null,
+          group: PAPER_GROUP.rest,
           score,
           modified,
         })),

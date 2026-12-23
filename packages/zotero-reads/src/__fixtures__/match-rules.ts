@@ -945,7 +945,7 @@ export const MATCH_RULE_PAPERS: readonly MatchRulePaper[] = [
   {
     key: "GAZZZZ73",
     itemType: "journalArticle",
-    title: "Xuanzang and the pilgrimage record",
+    title: "Xuanzang and the monastery records",
     creators: [["Clara", "Xuereb"]],
     year: "1999",
     venue: "Asian Religions",
@@ -1064,6 +1064,7 @@ export const MATCH_RULE_QUERIES: readonly MatchRuleQuery[] = [
   { query: "xy", row: "O6", level: "need", expect: { first: ["GAZZZZ62", "GAZZZZ6Y", "GAZZZZ63", "GAZZZZ6X"], absent: ["GAZZZZ64"] } },
   { query: "xyl", row: "O1", level: "need", expect: { first: ["GAZZZZ64"] } },
   { query: "xu", row: "O3", level: "need", expect: { before: ["GAZZZZ72", "GAZZZZ73"] } },
+  { query: "xu m", row: "O3", level: "need", expect: { before: ["GAZZZZ72", "GAZZZZ73"] } },
   { query: "lin", row: "O3", level: "need", expect: { before: ["GAZZZZ74", "GAZZZZ75"] } },
   { query: "sediment", row: "O1", level: "need", expect: { first: ["GAZZZZ76", "GAZZZZ74"] } },
   { query: "smith.2020", row: "F2", level: "need", expect: { first: ["GAZZZZ65"] } },
