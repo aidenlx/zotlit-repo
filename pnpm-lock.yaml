@@ -1021,6 +1021,9 @@ importers:
       '@zotlit/pdf-structure':
         specifier: workspace:*
         version: link:../pdf-structure
+      '@zotlit/pdfjs':
+        specifier: workspace:*
+        version: link:../pdfjs
       '@zotlit/plugin-kernel':
         specifier: workspace:*
         version: link:../plugin-kernel
@@ -1103,9 +1106,6 @@ importers:
       '@zotlit/pdf-reader':
         specifier: workspace:*
         version: link:../pdf-reader
-      '@zotlit/pdfjs':
-        specifier: workspace:*
-        version: link:../pdfjs
       '@zotlit/scripts':
         specifier: workspace:*
         version: link:../scripts

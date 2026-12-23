@@ -42,6 +42,11 @@ export const formatVersions: readonly FormatVersion[] = [
     constant: "EXCERPT_RENDERER_VERSION",
   },
   {
+    name: "Unsent annotation store",
+    file: "packages/annotations/src/core/unsent-annotation/store.ts",
+    constant: "SCHEMA_VERSION",
+  },
+  {
     name: "Settings",
     file: "packages/plugin-services/src/obsidian/settings/service.ts",
     constant: "CURRENT_VERSION",

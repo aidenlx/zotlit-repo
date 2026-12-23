@@ -23,4 +23,4 @@ and ink cards are the subjects of these checks.
 
 Saved edits require the disposable Fixture's Paired Zotero and editing permission.
 The deterministic unload checks also run in `display-lifecycle.test.ts`; the
-desktop checks are in `annotations-excerpts.e2e.ts` and `follow-mode.e2e.ts`.
+desktop checks are in `annotations-excerpts.e2e.ts`.

@@ -1,0 +1,375 @@
+import { expect, it } from "@effect/vitest";
+import { Effect, Equal, Redacted, Stream } from "effect";
+
+import * as m from "@zotlit/plugin-messages/messages.ts";
+
+import type {
+  EditAccess,
+  LibraryAccess,
+  OnlineAccess,
+  SettledAccess,
+} from "./online-access.ts";
+import { ONLINE_ACCESS_KEY, OnlineAccessUnread } from "./online-access.ts";
+
+import {
+  connectedAs,
+  fakeAccountZotero,
+  KEY,
+  offline,
+  OTHER_KEY,
+  RENEWED_KEY,
+  SECRET_NAME,
+  serviceOf,
+  settle,
+  setup,
+  until,
+} from "#__fixtures__/library-source.ts";
+
+const accessOf = (access: LibraryAccess, userID = 42): OnlineAccess => ({
+  userID,
+  library: { access, notes: true },
+  groups: {},
+});
+const known = (access: LibraryAccess): EditAccess => ({
+  kind: "known",
+  access: accessOf(access),
+});
+const blocked = (problem: string): EditAccess => ({ kind: "blocked", problem });
+
+const zoteroOf = (answers: Record<string, OnlineAccess | "offline">) => {
+  const asked: string[] = [];
+  return {
+    answers,
+    asked,
+    ports: {
+      read: ({ apiKey }: { readonly apiKey: Redacted.Redacted<string> }) =>
+        Effect.gen(function* () {
+          const key = Redacted.value(apiKey);
+          asked.push(key);
+          yield* settle;
+          const answer = answers[key] ?? ("key-refused" as const);
+          return answer === "offline"
+            ? yield* OnlineAccessUnread.make({ message: answer, cause: null })
+            : answer;
+        }),
+      openKeySettings: Effect.sync(() => {
+        asked.push("openKeySettings");
+      }),
+    },
+  };
+};
+
+type World = Effect.Success<ReturnType<typeof setup>>;
+
+const reads = Effect.gen(function* () {
+  for (let read = 0; read < 5; read++) yield* settle;
+});
+
+const visit = ({ idle, setFocus }: World) =>
+  Effect.gen(function* () {
+    yield* Effect.andThen(setFocus(false), settle);
+    yield* Effect.andThen(setFocus(true), settle);
+    yield* idle;
+    yield* reads;
+  });
+
+it.effect(
+  "opens the page for edit access, tells each new answer one time at the returns, and reads nothing after Zotero gave the access",
+  () =>
+    Effect.gen(function* () {
+      const account = fakeAccountZotero(connectedAs(KEY));
+      const zotero = zoteroOf({ [KEY]: accessOf("no-permission") });
+      const built = yield* setup({
+        source: "web-api",
+        account,
+        onlineAccess: zotero.ports,
+      });
+      const source = yield* serviceOf(built);
+      expect(zotero.asked).toEqual([]);
+
+      const told: (LibraryAccess | undefined)[] = [];
+      yield* source.askAccess((answer) =>
+        Effect.sync(() => {
+          told.push(
+            answer.kind === "known" ? answer.access.library?.access : undefined,
+          );
+        }),
+      );
+      expect(account.asked.at(-1)).toBe("openAccessPage");
+      yield* visit(built);
+      yield* visit(built);
+      expect(told).toEqual(["no-permission"]);
+
+      delete zotero.answers[KEY];
+      zotero.answers[RENEWED_KEY] = accessOf("edit");
+      account.held.state = connectedAs(RENEWED_KEY);
+      yield* visit(built);
+      yield* until(
+        Effect.sync(() => expect(told).toEqual(["no-permission", "edit"])),
+      );
+      const reads = zotero.asked.length;
+      yield* visit(built);
+      expect(zotero.asked).toHaveLength(reads);
+      const current = yield* source.access;
+      expect(current).toEqual(known("edit"));
+    }).pipe(Effect.scoped),
+);
+
+const offlineAccount = {
+  kind: "unavailable",
+  reason: { kind: "offline" },
+} as const;
+
+type Happens = (world: {
+  readonly built: World;
+  readonly account: ReturnType<typeof fakeAccountZotero>;
+  readonly answers: Record<string, OnlineAccess | "offline">;
+}) => void;
+
+const connectionRefused: Happens = ({ built, account, answers }) => {
+  built.behaviour.revoked.add(KEY);
+  delete answers[KEY];
+  account.held.state = { kind: "refused" };
+};
+
+it.effect.each<{
+  name: string;
+  account: boolean;
+  earlier?: Happens;
+  happens: Happens;
+  expected: EditAccess;
+  told: readonly EditAccess[];
+}>([
+  {
+    name: "Zotero refuses the key of the researcher",
+    account: false,
+    happens: ({ built, answers }) => {
+      built.behaviour.revoked.add(KEY);
+      delete answers[KEY];
+    },
+    expected: blocked(m.settings_online_problem_key_invalid()),
+    told: [blocked(m.settings_online_problem_key_invalid())],
+  },
+  {
+    name: "Zotero refuses the connection of the account",
+    account: true,
+    happens: connectionRefused,
+    expected: blocked(m.account_zotero_key_refused()),
+    told: [blocked(m.account_zotero_key_refused())],
+  },
+  {
+    name: "the researcher connects again after a sync met a refused connection",
+    account: true,
+    earlier: ({ built, account, answers }) => {
+      built.behaviour.revoked.add(KEY);
+      delete answers[KEY];
+      account.held.refusals = [{ kind: "refused" }];
+    },
+    happens: ({ account, answers }) => {
+      account.held.state = connectedAs(RENEWED_KEY);
+      answers[RENEWED_KEY] = accessOf("edit");
+    },
+    expected: known("edit"),
+    told: [known("edit")],
+  },
+  {
+    name: "a sync met a refused connection, and ZotLit Cloud does not answer",
+    account: true,
+    earlier: ({ built, account }) => {
+      built.behaviour.revoked.add(KEY);
+      account.held.refusals = [offlineAccount];
+    },
+    happens: () => {},
+    expected: blocked(m.settings_account_load_failed_connection()),
+    told: [blocked(m.settings_account_load_failed_connection())],
+  },
+  {
+    name: "the key of the researcher reads no library",
+    account: false,
+    happens: ({ answers }) => {
+      answers[KEY] = { userID: 42, library: null, groups: {} };
+    },
+    expected: blocked(m.settings_online_problem_no_access()),
+    told: [blocked(m.settings_online_problem_no_access())],
+  },
+  {
+    name: "the key of the researcher is one of another Zotero user",
+    account: false,
+    happens: ({ built }) => {
+      built.secrets.set(SECRET_NAME, OTHER_KEY);
+    },
+    expected: blocked(m.settings_online_problem_account_changed()),
+    told: [blocked(m.settings_online_problem_account_changed())],
+  },
+  {
+    name: "the account has the connection of another Zotero user",
+    account: true,
+    happens: ({ account }) => {
+      account.held.state = connectedAs(OTHER_KEY);
+    },
+    expected: blocked(m.settings_online_status_other_user()),
+    told: [blocked(m.settings_online_status_other_user())],
+  },
+  {
+    name: "Zotero does not answer",
+    account: false,
+    happens: ({ built, answers }) => {
+      built.behaviour.refresh = offline;
+      answers[KEY] = "offline";
+    },
+    expected: known("edit"),
+    told: [],
+  },
+  {
+    name: "ZotLit Cloud does not answer",
+    account: true,
+    happens: ({ account }) => {
+      account.held.state = offlineAccount;
+    },
+    expected: known("edit"),
+    told: [],
+  },
+])(
+  "after edit access, gives and tells the access that is true when $name",
+  ({ account: fromAccount, earlier, happens, expected, told }) =>
+    Effect.gen(function* () {
+      const account = fakeAccountZotero(connectedAs(KEY));
+      const { answers, ports } = zoteroOf({
+        [KEY]: accessOf("edit"),
+        [OTHER_KEY]: accessOf("edit", 99),
+      });
+      const built = yield* setup({
+        source: "web-api",
+        ...(fromAccount ? { account } : { key: KEY }),
+        onlineAccess: ports,
+      });
+      const source = yield* serviceOf(built);
+      yield* Effect.forkScoped(source.followAccess);
+      yield* until(
+        Effect.map(source.access, (now) => expect(now).toEqual(known("edit"))),
+      );
+      earlier?.({ built, account, answers });
+      if (earlier) yield* Effect.exit(source.syncNow);
+
+      const heard: SettledAccess[] = [];
+      yield* source.askAccess((access) =>
+        Effect.sync(() => {
+          heard.push(access);
+        }),
+      );
+      happens({ built, account, answers });
+      yield* visit(built);
+      expect(heard).toEqual(told);
+      yield* visit(built);
+      const after = yield* source.access;
+      expect(after).toEqual(expected);
+      expect(heard).toEqual(told);
+      const stored = built.device.loadLocalStorage(ONLINE_ACCESS_KEY);
+      expect(Equal.equals(stored, accessOf("edit"))).toBe(
+        Equal.equals(after, known("edit")),
+      );
+    }).pipe(Effect.scoped),
+);
+
+it.effect(
+  "keeps a refused key refused during each sync and with no network, until Zotero accepts it",
+  () =>
+    Effect.gen(function* () {
+      const { answers, ports } = zoteroOf({ [KEY]: accessOf("edit") });
+      const built = yield* setup({
+        source: "web-api",
+        key: KEY,
+        onlineAccess: ports,
+      });
+      const { behaviour, device } = built;
+      const source = yield* serviceOf(built);
+      yield* source.checkAccess;
+      yield* Effect.forkScoped(source.followAccess);
+      behaviour.revoked.add(KEY);
+      yield* Effect.andThen(Effect.exit(source.syncNow), settle);
+      expect(device.loadLocalStorage(ONLINE_ACCESS_KEY)).toBeNull();
+      const refused = yield* source.access;
+      expect(refused.kind).toBe("blocked");
+
+      const seen: EditAccess[] = [];
+      yield* Stream.runForEach(source.accessChanges, (now) =>
+        Effect.sync(() => {
+          seen.push(now);
+        }),
+      ).pipe(Effect.forkScoped({ startImmediately: true }));
+      const calm = behaviour.status;
+      behaviour.refresh = Effect.gen(function* () {
+        behaviour.status = { ...calm, syncing: true, syncId: 1 };
+        yield* Effect.andThen(built.workers.at(-1)!.refreshing, settle);
+        behaviour.status = calm;
+        return yield* offline;
+      });
+      yield* Effect.exit(source.syncNow);
+      behaviour.revoked.clear();
+      yield* Effect.andThen(Effect.exit(source.syncNow), reads);
+      expect(seen).toEqual([refused]);
+
+      behaviour.refresh = Effect.void;
+      answers[KEY] = accessOf("no-permission");
+      yield* Effect.andThen(source.syncNow, reads);
+      expect(seen.at(-1)).toEqual(known("no-permission"));
+    }).pipe(Effect.scoped),
+);
+
+it.effect(
+  "takes the renewed key of the account when Zotero refuses the old one in a check",
+  () =>
+    Effect.gen(function* () {
+      const account = fakeAccountZotero(connectedAs(KEY));
+      const { answers, ports } = zoteroOf({ [KEY]: accessOf("edit") });
+      const built = yield* setup({
+        source: "web-api",
+        account,
+        onlineAccess: ports,
+      });
+      const source = yield* serviceOf(built);
+      yield* source.checkAccess;
+      delete answers[KEY];
+      answers[RENEWED_KEY] = accessOf("no-permission");
+      account.service.renew = () =>
+        Effect.sync(() => (account.held.state = connectedAs(RENEWED_KEY)));
+      yield* source.checkAccess;
+      const renewed = yield* source.access;
+      expect(renewed).toEqual(known("no-permission"));
+    }).pipe(Effect.scoped),
+);
+
+it.effect(
+  "keeps the last access for a start with no network, and removes it with the library",
+  () =>
+    Effect.gen(function* () {
+      const zotero = zoteroOf({ [KEY]: accessOf("edit") });
+      const account = fakeAccountZotero(connectedAs(KEY));
+      const built = yield* setup({
+        source: "web-api",
+        account,
+        onlineAccess: zotero.ports,
+      });
+      const source = yield* serviceOf(built);
+      const unasked = yield* source.access;
+      expect(unasked).toEqual({ kind: "unknown" });
+      yield* source.checkAccess;
+
+      const { device, replica } = built;
+      yield* Effect.scoped(
+        Effect.gen(function* () {
+          const restarted = yield* setup({
+            device,
+            replica,
+            account: fakeAccountZotero(offlineAccount),
+          });
+          const next = yield* serviceOf(restarted);
+          const stored = yield* next.access;
+          expect(stored).toEqual(known("edit"));
+        }),
+      );
+
+      yield* source.removeData;
+      expect(device.loadLocalStorage(ONLINE_ACCESS_KEY)).toBeNull();
+    }).pipe(Effect.scoped),
+);

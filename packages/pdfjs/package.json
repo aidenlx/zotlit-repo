@@ -21,6 +21,7 @@
     "./cmaps/*": "./dist/cmaps/*",
     "./standard_fonts/*": "./dist/standard_fonts/*",
     "./types/*": "./dist/types/*",
+    "./provenance.json": "./provenance.json",
     "./package.json": "./package.json"
   },
   "scripts": {

@@ -45,7 +45,7 @@ A named, saved Library Scope state (all, available, partial, unavailable).
 
 **Vault Case**:
 A named, saved Fixture Vault state beside the Library Scope — settings file,
-notes, Profiles, and template files (configured, fresh, upgrader).
+notes, Profiles, and template files (configured, fresh, upgrader, demo, graph, docs).
 _Avoid_: vault preset, vault scenario
 
 **End-to-end Run**:

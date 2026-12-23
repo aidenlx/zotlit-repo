@@ -22,7 +22,6 @@ Each type declares the members that a client reads today, in the shape that `@zo
 
 ## Versioning
 
-- Major: a member goes or changes meaning, or a name in `READER_CSS_PARTS` is renamed or goes. Minor: a member is added.
-- A client asks for the lowest minor it works with, not `READER_API.minor`, and checks `api.minor` before it calls a member added later, so that a Reader one minor behind still connects: the plugin and the Reader are released apart.
-- `apiByMajor` maps each supported major to an adapter of the current implementation. It holds N and N-1 for one release after a major change.
-- `onRefuse` names the plugin to update: when `supported` holds the client's major, or only majors below it, update ZotLit Reader; when it holds only majors above it, update the client.
+- ZotLit and ZotLit Reader connect only when both are built with the same `READER_API`. `answerConnect` makes this one check. Its refusal names the plugin that the user updates.
+- A client calls each member of `ReaderApi` directly. A connected Reader has all of them.
+- Raise `READER_API` in `src/connect.ts` with each change of the contract, and release ZotLit and ZotLit Reader together.

@@ -23,6 +23,12 @@ import {
   ledgerHost,
 } from "@zotlit/plugin-services/obsidian/use-ledger/__fixtures__.ts";
 import { UseLedger } from "@zotlit/plugin-services/obsidian/use-ledger/service.ts";
+import {
+  annotationPage,
+  rootOk,
+  ROUGIER_ANNOTATIONS,
+} from "@zotlit/plugin-services/obsidian/zotero-local-api/__fixtures__.ts";
+import type { ZoteroAnswers } from "@zotlit/plugin-services/obsidian/zotero-local-api/__fixtures__.ts";
 
 import { insertAnnotation } from "./annotation-insert.ts";
 import type { AnnotationHit } from "./annotation-search.ts";
@@ -58,9 +64,15 @@ function host(): { sources: HostSources; app: App } {
 async function harness(
   stack: AsyncDisposableStack,
   doc: string,
-  { whileRendering }: { whileRendering?: (cm: EditorView) => void } = {},
+  {
+    whileRendering,
+    zotero,
+  }: {
+    whileRendering?: (cm: EditorView) => void;
+    zotero?: ZoteroAnswers;
+  } = {},
 ) {
-  const { service: repository } = await repositorySetup(stack);
+  const { service: repository } = await repositorySetup(stack, zotero);
   const { sources, app } = host();
   const useLedger = buildUseLedger(sources, stack);
   const cm = stateEditor({ doc });
@@ -175,6 +187,20 @@ describe("insertAnnotation", () => {
         expect(h.prepare).not.toHaveBeenCalled();
         expect(h.useLedger.runtime.runSync(h.useLedger.current)).toEqual({});
       }),
+  );
+
+  it.effect("inserts while Zotero gives its first answer of the session", () =>
+    Effect.promise(async () => {
+      await using stack = new AsyncDisposableStack();
+      const h = await harness(stack, "[>message]", {
+        zotero: {
+          root: () => rootOk(),
+          children: () => annotationPage(ROUGIER_ANNOTATIONS),
+        },
+      });
+
+      expect(await h.insert(hit, 0, 10)).toMatchObject({ kind: "inserted" });
+    }),
   );
 
   it.effect("interrupts the render when an edit cancels the destination", () =>

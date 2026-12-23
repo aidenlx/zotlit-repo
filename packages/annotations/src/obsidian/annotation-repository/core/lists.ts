@@ -120,11 +120,9 @@ const readList = Effect.fnUntraced(function* (
   }
   const { queryKey, read } = yield* activePartition(core, attachmentKey);
   const candidate = yield* core.queries.read(queryKey, read);
-  if (
-    candidate &&
-    !overtakenPartition(core, queryKey) &&
-    (yield* canPublish(core, attachmentKey, candidate))
-  ) {
+  if (overtakenPartition(core, queryKey))
+    return yield* readList(core, attachmentKey);
+  if (candidate && (yield* canPublish(core, attachmentKey, candidate))) {
     if (candidate.source.kind === "zotero-db") {
       yield* adoptDatabaseSource(core, attachmentKey, candidate.source);
       coverDatabaseDeletions(core, attachmentKey, candidate);
