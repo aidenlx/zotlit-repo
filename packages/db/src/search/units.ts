@@ -11,6 +11,7 @@ import { unitBuildCursor } from "./sql/unitBuildCursor.sql";
 import { unitIndexMeta } from "./sql/unitIndexMeta.sql";
 import { unitsFollowChanges } from "./sql/unitsFollowChanges.sql";
 import { writeUnitIndexMeta } from "./sql/writeUnitIndexMeta.sql";
+import { hasShapeOf } from "./table-shape.ts";
 
 import { CHILD_ITEM_TYPES } from "#lib/item-types.ts";
 
@@ -134,7 +135,8 @@ export function isUnitIndexCurrent(
   const meta = storedMeta(db);
   return (
     meta.get("version") === UNIT_INDEX_VERSION &&
-    meta.get("tokenizer") === tokenizerVersion
+    meta.get("tokenizer") === tokenizerVersion &&
+    hasShapeOf(db, UNIT_DDL)
   );
 }
 

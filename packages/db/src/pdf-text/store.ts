@@ -30,7 +30,6 @@ import { pdfTextMeta } from "./sql/pdfTextMeta.sql";
 import { rulesOf } from "./sql/rulesOf.sql";
 import { searchableTexts } from "./sql/searchableTexts.sql";
 import { storeTables } from "./sql/storeTables.sql";
-import { tableDeclarations } from "./sql/tableDeclarations.sql";
 import { textByHash } from "./sql/textByHash.sql";
 import { textWithOldRules } from "./sql/textWithOldRules.sql";
 import { unusedTexts } from "./sql/unusedTexts.sql";
@@ -42,6 +41,7 @@ import { writePdfTextMeta } from "./sql/writePdfTextMeta.sql";
 import { writeText } from "./sql/writeText.sql";
 
 import { decodeRecord, RECORD_VERSION } from "#pdf-record/index.ts";
+import { hasShapeOf } from "#search/table-shape.ts";
 
 export interface PdfAttachment {
   readonly itemID: number;
@@ -82,16 +82,6 @@ const inOneWrite = <A>(
   write: (tx: ZoteroWriteDatabase) => A,
 ): A => db.transaction(write, { immediate: true });
 
-/** False for an index that another build of ZotLit declared, such as with other columns. SQLite keeps a declaration as written, but writes its first words in capitals. */
-function hasPageIndex(db: ZoteroDatabase): boolean {
-  const held = new Set(
-    db
-      .all(tableDeclarations())
-      .map(({ declaration }) => declaration.toLowerCase()),
-  );
-  return PAGE_INDEX_DDL.every((statement) => held.has(statement.toLowerCase()));
-}
-
 export function openPdfTextStore(
   db: ZoteroWriteDatabase,
   tokenizer: number,
@@ -101,7 +91,8 @@ export function openPdfTextStore(
       for (const statement of PDF_TEXT_DDL) tx.run(statement);
     tx.run(PDF_SOURCE_DDL);
     const held = tx.get(pdfTextMeta({ key: "tokenizer" }))?.value ?? 0;
-    if (held >= tokenizer && hasPageIndex(tx)) return;
+    // Another window can have a newer tokenizer. Its index stays only with the tables of this build: one with other columns can refuse a page of this build.
+    if (held >= tokenizer && hasShapeOf(tx, PAGE_INDEX_DDL)) return;
     for (const table of ["pageIndex", "pageUnit"])
       tx.run(sql`drop table if exists ${sql.identifier(table)}`);
     for (const statement of PAGE_INDEX_DDL) tx.run(statement);

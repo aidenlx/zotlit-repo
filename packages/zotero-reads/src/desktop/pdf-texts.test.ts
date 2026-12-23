@@ -7,6 +7,7 @@ import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { afterAll } from "vitest";
 
+import type { ZoteroWriteDatabase } from "@zotlit/db";
 import { printedRecord } from "@zotlit/db/__fixtures__/pdf-page";
 import { connectClient } from "@zotlit/db/client/node";
 import { encodeRecord } from "@zotlit/db/pdf-record";
@@ -426,6 +427,63 @@ describe.skipIf(LIBRARY === null)("the text of the PDFs", () => {
       attachmentIDs: null,
     });
     expect(rows.map(({ itemID }) => itemID)).toEqual([12]);
+  });
+
+  const keepRivers = (db: ZoteroWriteDatabase) => {
+    keepPdfText(
+      db,
+      { ...pdf(11, "PDF00001", "rivers"), sourceID: "/zotero.sqlite" },
+      { ...RIVERS, parts: plainParts(RIVERS.parts) },
+    );
+    for (const _ of settleTexts(db, asPlain));
+  };
+  const pagesWithDelta = (db: ZoteroWriteDatabase) =>
+    matchingPages(db, "/zotero.sqlite", {
+      match: "delta",
+      attachmentIDs: null,
+    }).map(({ itemID, pageIndex }) => [itemID, pageIndex]);
+
+  it.each([
+    {
+      why: "only its prefix length differs",
+      tokenizer: 1,
+      columns: "text, seam",
+    },
+    {
+      why: "a newer tokenizer made it with other columns",
+      tokenizer: 2,
+      columns: "text",
+    },
+  ])(
+    "makes the page index again from the records when $why",
+    ({ tokenizer, columns }) => {
+      using store = memoryStore();
+      const { db } = store;
+      openPdfTextStore(db, tokenizer);
+      keepRivers(db);
+      db.run("drop table pageIndex");
+      db.run(
+        `create virtual table pageIndex using fts5(
+    ${columns}, tokenize = 'zotlit', content = '', contentless_delete = 1,
+    prefix = '5')`,
+      );
+
+      openPdfTextStore(db, 1);
+      for (const _ of settleTexts(db, asPlain));
+
+      expect(pagesWithDelta(db)).toEqual([[11, 2]]);
+    },
+  );
+
+  it("keeps the page index of a newer tokenizer when its tables are the same", () => {
+    using store = memoryStore();
+    const { db } = store;
+    openPdfTextStore(db, 2);
+    keepRivers(db);
+
+    openPdfTextStore(db, 1);
+
+    expect(pagesWithDelta(db)).toEqual([[11, 2]]);
   });
 
   it.effect(

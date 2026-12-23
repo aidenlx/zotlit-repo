@@ -511,9 +511,20 @@ describe.skipIf(LIBRARY === null)(
         }).pipe(Effect.scoped),
     );
 
-    it.effect(
-      "opens a replica that has no unit tables with its item rows, its library version and its file, makes new unit tables, and asks for no item",
-      () =>
+    it.effect.each([
+      [
+        "no unit tables",
+        "drop table unitIndex; drop table unitIndexUnits; drop table unitIndexMeta",
+      ],
+      [
+        "the unit index of an earlier build",
+        `drop table unitIndex;
+        create virtual table unitIndex using fts5(text, comment, abstract, note,
+          tokenize = 'zotlit', content = '', contentless_delete = 1, prefix = '5')`,
+      ],
+    ] as const)(
+      "opens a replica that has %s with its item rows, its library version and its file, makes new unit tables, and asks for no item",
+      ([, change]) =>
         Effect.gen(function* () {
           const seeded = seededApi(matchRuleSeed(papers(30)), ACCOUNT);
           seeded.api.library({ type: "user", id: 42 }).putItem(ABSTRACT_PAPER);
@@ -531,13 +542,15 @@ describe.skipIf(LIBRARY === null)(
               allowExtension: true,
             });
             loadSearchTokenizer(db, LIBRARY!);
-            db.exec(
-              "drop table unitIndex; drop table unitIndexUnits; drop table unitIndexMeta",
-            );
+            db.exec(change);
           }
           const requests = seeded.api.requests.length;
           yield* synced;
           expect(fileUnitState(directory)).toEqual(before);
+          const found = readFile(directory, (rows) =>
+            rows("select rowid from unitIndex where unitIndex match 'ledgers'"),
+          );
+          expect(found).toHaveLength(1);
           expect(
             seeded.api.requests
               .slice(requests)
