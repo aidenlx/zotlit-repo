@@ -10,7 +10,7 @@ import type {
   Popup,
   PopupChoices,
 } from "#core/search-input/popup.ts";
-import type { ValuesRead } from "#core/search-input/values.ts";
+import type { ValuesRead } from "#core/search-input/values-read.ts";
 import type { YearCursor } from "#core/search-input/year.ts";
 import type { EditorView, ViewUpdate } from "@codemirror/view";
 import { useAtomValue } from "@effect/atom-react";
@@ -40,7 +40,7 @@ import {
 } from "#core/search-input/completion.ts";
 import { KEY_LABELS } from "#core/search-input/field.ts";
 import { popupOf } from "#core/search-input/popup.ts";
-import { readsPlace } from "#core/search-input/values.ts";
+import { readsPlace } from "#core/search-input/values-read.ts";
 
 /** What a view gives to a search field that completes keys and values. */
 export interface SearchCompletion {

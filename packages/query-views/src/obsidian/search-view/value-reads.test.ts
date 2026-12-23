@@ -1,9 +1,9 @@
 import type { ValuePlace } from "#core/search-input/caret.ts";
-import type { SearchValues } from "#core/search-input/values.ts";
 import type {
   SearchValuesReply,
   SearchValuesRequest,
 } from "#worker/item-query/search-values.ts";
+import type { SearchValues } from "#worker/item-query/value-counts.ts";
 import { Effect, Layer } from "effect";
 import { expect, it, vi } from "vitest";
 

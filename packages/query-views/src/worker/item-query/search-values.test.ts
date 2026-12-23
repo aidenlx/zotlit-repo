@@ -1,5 +1,5 @@
 import type { SearchReads } from "#__fixtures__/item-query/search-scenario.ts";
-import type { SearchValues } from "#core/search-input/values.ts";
+import type { SearchValues } from "#worker/item-query/value-counts.ts";
 import { describe, expect, layer } from "@effect/vitest";
 import { Context, Effect, Layer } from "effect";
 

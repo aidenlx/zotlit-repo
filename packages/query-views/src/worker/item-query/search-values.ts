@@ -1,8 +1,3 @@
-import type {
-  CollectionCount,
-  SearchValues,
-  ValueCount,
-} from "#core/search-input/values.ts";
 import { DateTime, Effect } from "effect";
 
 import { readCollectionPaths } from "@zotlit/db/item-query";
@@ -24,9 +19,12 @@ import type { SearchKey } from "@zotlit/shared/search-string";
 
 import type { CreatorName } from "./author-values.ts";
 import { AuthorIndex } from "./author-values.ts";
-
-import { canWrite } from "#core/search-input/caret.ts";
-import { narrow } from "#core/search-input/values.ts";
+import type {
+  CollectionCount,
+  SearchValues,
+  ValueCount,
+} from "./value-counts.ts";
+import { canWrite, narrow } from "./value-counts.ts";
 
 /** The most values of an open set, tags or authors, that cross to the window in one answer. */
 const VALUES_LIMIT = 2_000;

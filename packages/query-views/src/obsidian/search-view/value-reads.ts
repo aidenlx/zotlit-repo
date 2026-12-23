@@ -1,5 +1,5 @@
 import type { ValuePlace } from "#core/search-input/caret.ts";
-import type { ValuesRead } from "#core/search-input/values.ts";
+import type { ValuesRead } from "#core/search-input/values-read.ts";
 import type { SearchCompletion } from "#obsidian/search-input/use-completion.ts";
 import { Effect } from "effect";
 import * as Atom from "effect/reactivity/Atom";
@@ -10,7 +10,7 @@ import { latestSlot } from "@zotlit/obsidian-kit/view-runner.ts";
 import type { ViewRunner } from "@zotlit/obsidian-kit/view-runner.ts";
 import { withLogCategory } from "@zotlit/plugin-kernel/effect-log.ts";
 
-import { nextRead, readsPlace } from "#core/search-input/values.ts";
+import { nextRead, readsPlace } from "#core/search-input/values-read.ts";
 import { QueryService } from "#obsidian/item-query/service.ts";
 
 export interface ValueReads extends SearchCompletion, Disposable {

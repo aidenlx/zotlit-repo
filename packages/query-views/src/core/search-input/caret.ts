@@ -250,9 +250,6 @@ export interface Completed extends Span {
   readonly done: boolean;
 }
 
-/** False for a value that holds a quote mark: the search text has no form for it. */
-export const canWrite = (value: string) => !QUOTE.test(value);
-
 /** A value as the search text needs it: in quotes when the parser would read a part of it as something else. */
 export function writtenValue(key: SearchKey, value: string): string {
   const { terms, tokens, unsupported } = parseSearch(

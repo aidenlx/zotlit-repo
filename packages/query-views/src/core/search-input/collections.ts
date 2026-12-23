@@ -1,9 +1,9 @@
+import type { CollectionCount } from "#worker/item-query/value-counts.ts";
 import { Order } from "effect";
 
 import { searchFold } from "@zotlit/shared/search-fold";
 
-import type { CollectionCount } from "./values.ts";
-import { fit } from "./values.ts";
+import { fit } from "#worker/item-query/value-counts.ts";
 
 export interface CollectionRow {
   /** One for each collection. */

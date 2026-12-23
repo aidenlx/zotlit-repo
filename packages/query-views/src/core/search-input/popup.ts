@@ -1,3 +1,9 @@
+import type {
+  AuthorCount,
+  SearchValues,
+  ValueCount,
+} from "#worker/item-query/value-counts.ts";
+
 import { searchFold } from "@zotlit/shared/search-fold";
 import type { SearchKey, YearSpan } from "@zotlit/shared/search-string";
 import { parseYearSpan } from "@zotlit/shared/search-string";
@@ -6,8 +12,6 @@ import type { Completed, CaretPlace, KeyPlace, ValuePlace } from "./caret.ts";
 import { completeKey, completeValue, keysFor, writeValue } from "./caret.ts";
 import type { CollectionRow } from "./collections.ts";
 import { collectionHits, treeRows } from "./collections.ts";
-import type { AuthorCount, SearchValues, ValueCount } from "./values.ts";
-import { authorTexts, narrow } from "./values.ts";
 import type {
   QuickSpan,
   TypedSpan,
@@ -23,6 +27,8 @@ import {
   typedYears,
   yearAxis,
 } from "./year.ts";
+
+import { authorTexts, narrow } from "#worker/item-query/value-counts.ts";
 
 /** A part of the popup that the keys can reach. */
 export interface Cell {

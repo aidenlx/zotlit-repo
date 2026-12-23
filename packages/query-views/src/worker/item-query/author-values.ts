@@ -1,8 +1,7 @@
-import type { AuthorCount } from "#core/search-input/values.ts";
-
 import { searchFold } from "@zotlit/shared/search-fold";
 
-import { authorTexts, narrow } from "#core/search-input/values.ts";
+import type { AuthorCount } from "./value-counts.ts";
+import { authorTexts, narrow } from "./value-counts.ts";
 
 export interface CreatorName {
   readonly family: string;

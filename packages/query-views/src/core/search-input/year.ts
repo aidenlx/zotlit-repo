@@ -1,8 +1,8 @@
+import type { YearCount } from "#worker/item-query/value-counts.ts";
+
 import { regex } from "@zotlit/config/regex";
 import type { YearSpan } from "@zotlit/shared/search-string";
 import { parseYearSpan } from "@zotlit/shared/search-string";
-
-import type { YearCount } from "./values.ts";
 
 export interface SpanCount {
   readonly span: YearSpan;

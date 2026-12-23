@@ -1,9 +1,9 @@
+import type { SearchValues } from "#worker/item-query/value-counts.ts";
 import { describe, expect, it } from "vitest";
 
 import type { Step } from "./completion.ts";
 import { keyStep, moved, NO_COMPLETION } from "./completion.ts";
 import { popupOf } from "./popup.ts";
-import type { SearchValues } from "./values.ts";
 
 const KEY_LABELS = {
   tag: "tag",
