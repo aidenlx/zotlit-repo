@@ -68,6 +68,28 @@ class Accumulator {
   }
 }
 
+/**
+ * WebKit collects an `AbortSignal.any` signal that only a listener uses, and
+ * its abort then never removes the listener. pdf.js `TouchManager` keeps no
+ * reference to such signals.
+ */
+function holdingSignals(container: HTMLElement): HTMLElement {
+  const addEventListener = (
+    type: string,
+    listener: (event: Event) => void,
+    options: AddEventListenerOptions,
+  ) => {
+    const holding = Object.assign((event: Event) => listener(event), {
+      signal: options.signal,
+    });
+    container.addEventListener(type, holding, options);
+  };
+  return new Proxy(container, {
+    get: (element, key): unknown =>
+      key === "addEventListener" ? addEventListener : Reflect.get(element, key),
+  });
+}
+
 export function bindZoomInput(target: ZoomTarget): void {
   const { container, signal } = target;
   const wheel = new Accumulator();
@@ -113,7 +135,7 @@ export function bindZoomInput(target: ZoomTarget): void {
     { passive: false, signal },
   );
   new TouchManager({
-    container,
+    container: holdingSignals(container),
     isPinchingDisabled: () => !target.enabled(),
     onPinching: (
       ...[origin, previousDistance, distance, panX, panY]: Pinch

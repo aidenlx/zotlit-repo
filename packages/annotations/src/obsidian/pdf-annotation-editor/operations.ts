@@ -285,6 +285,11 @@ export const afterRun = <A, E, R>(
 ): Effect.Effect<A, E, R> =>
   run ? Effect.andThen(Fiber.await(run), next) : next;
 
+export const landAfter = (
+  run: WriteRun | null,
+  land: () => void,
+): Effect.Effect<void> => afterRun(run, Effect.sync(land));
+
 export const captureText = Effect.fn("PdfAnnotationEditor.captureText")(
   (structure: PdfTextStructure, selection: TextSelection) =>
     Effect.tryPromise({

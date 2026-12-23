@@ -1,6 +1,8 @@
 import type { ReaderStringKey } from "#/generated/strings.ts";
 import type * as Redacted from "effect/Redacted";
 
+import type { WordCutter } from "@zotlit/pdf-structure";
+
 export interface MenuItem {
   readonly id: string;
   readonly title: string;
@@ -41,6 +43,8 @@ export interface ReaderHost {
     get(key: string): unknown;
     set(key: string, value: unknown): void;
   };
+  readonly ownTextSelection?: boolean;
+  hanCutter?(): WordCutter | undefined;
   lookUp?(text: string): void;
   watchTheme?(onChange: () => void): () => void;
   legacyText?(request: LegacyTextRequest): LegacyText;

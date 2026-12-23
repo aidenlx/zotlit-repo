@@ -1,0 +1,641 @@
+import type { PdfAnnotation } from "#/core/annotations/annotations.ts";
+import type { Held } from "#/core/document/lifetime.ts";
+import type { ReaderHost } from "#/core/host.ts";
+import type { HandleEnd, Point } from "#/core/selection/overlay.ts";
+import type { TextEnd, TextSpan } from "#/core/selection/span.ts";
+import type { ContextTarget, SelectedText } from "#/core/types.ts";
+import type { PageRegistry } from "#/core/viewer/pages.ts";
+import type { PageView, ReaderViewer } from "#/core/viewer/viewer.ts";
+import * as Effect from "effect/Effect";
+
+import {
+  isVertical,
+  layerRange,
+  nearestChar,
+  offsetBeside,
+  textRange,
+  wordAt,
+} from "@zotlit/pdf-structure";
+
+import { pagePoint } from "#/core/annotations/annotations.ts";
+import { forkIn, reportFailure } from "#/core/internal/scheduler.ts";
+import { renderBar } from "#/core/selection/bar.tsx";
+import {
+  besideEnd,
+  caretMiddle,
+  SelectionOverlay,
+} from "#/core/selection/overlay.ts";
+import { PageChars } from "#/core/selection/page-chars.ts";
+import {
+  acrossWords,
+  compareEnds,
+  contains,
+  isEmpty,
+  orderedEnds,
+  rangeOnPage,
+} from "#/core/selection/span.ts";
+
+const LONG_PRESS_MS = 500;
+const TOUCH_SLOP = 10;
+const MOUSE_SLOP = 3;
+const WORD_REACH_PX = 24;
+const SCROLL_EDGE = 48;
+const SCROLL_STEP = 14;
+
+const OWN_PRESS =
+  "a, button, input, textarea, select, [data-zpr-part='annotation-popup']";
+
+interface CharPlace {
+  readonly pageIndex: number;
+  readonly index: number;
+}
+
+type State =
+  | { readonly kind: "idle" }
+  | {
+      readonly kind: "pressing";
+      readonly press: PointerEvent;
+      readonly kept: TextSpan | null;
+    }
+  | {
+      readonly kind: "dragging";
+      readonly pointerId: number;
+      readonly by: "word" | "character";
+      readonly origin: TextSpan;
+      readonly span: TextSpan;
+      readonly fromVertical: boolean;
+      /** `span` cannot tell it: beside a line end, the offset is that of the next text. */
+      readonly touched: CharPlace;
+      readonly began: Point;
+      readonly fingerToEnd: Point;
+      readonly movedTo: Point | null;
+    }
+  | { readonly kind: "selected"; readonly span: TextSpan };
+
+export interface TextSelectionDeps {
+  readonly host: ReaderHost;
+  readonly viewer: ReaderViewer;
+  readonly pages: PageRegistry;
+  readonly scroller: HTMLElement;
+  readonly viewerEl: HTMLElement;
+  held(): Held | null;
+  annotationAt(
+    view: PageView,
+    clientX: number,
+    clientY: number,
+  ): Promise<PdfAnnotation | null>;
+  setSelected(selected: SelectedText | null): void;
+  openContextMenu(event: MouseEvent): void;
+  showMenu(target: ContextTarget, at: HTMLElement): void;
+}
+
+const pointOf = ({ clientX, clientY }: MouseEvent): Point => ({
+  x: clientX,
+  y: clientY,
+});
+
+const distance = (a: Point, b: Point) => Math.hypot(a.x - b.x, a.y - b.y);
+
+export class ReaderSelection implements Disposable {
+  readonly #deps: TextSelectionDeps;
+  readonly #text = new PageChars();
+  readonly #overlay: SelectionOverlay;
+  readonly #resize: ResizeObserver;
+  readonly #window: Window & typeof globalThis;
+  #state: State = { kind: "idle" };
+  #timer = 0;
+  #frame = 0;
+  #barHiders = 0;
+
+  constructor(deps: TextSelectionDeps) {
+    this.#deps = deps;
+    const { scroller, viewerEl, viewer, pages } = deps;
+    this.#window = scroller.ownerDocument.defaultView!;
+    this.#overlay = new SelectionOverlay(scroller, viewerEl, {
+      page: (pageIndex) => pages.page(pageIndex),
+      chars: (pageIndex) => this.#text.get(pageIndex),
+    });
+    this.#resize = new this.#window.ResizeObserver(() => this.draw());
+    this.#resize.observe(viewerEl);
+    const { signal } = viewer;
+    const on = <K extends keyof HTMLElementEventMap>(
+      type: K,
+      listener: (event: HTMLElementEventMap[K]) => void,
+    ) => scroller.addEventListener(type, listener, { signal, passive: false });
+    on("pointerdown", (event) => this.#down(event));
+    on("touchstart", (event) => {
+      if (event.touches.length > 1) this.#endGesture();
+    });
+    on("touchmove", (event) => {
+      if (this.#state.kind === "dragging" && event.cancelable)
+        event.preventDefault();
+    });
+    this.#followPointers(scroller.ownerDocument, signal);
+  }
+
+  #followPointers(document: Document, signal: AbortSignal): void {
+    const options = { signal, capture: true };
+    document.addEventListener(
+      "pointermove",
+      (event) => this.#move(event),
+      options,
+    );
+    document.addEventListener("pointerup", (event) => this.#up(event), options);
+    document.addEventListener(
+      "pointercancel",
+      (event) => this.#cancel(event),
+      options,
+    );
+  }
+
+  get #span(): TextSpan | null {
+    const state = this.#state;
+    switch (state.kind) {
+      case "idle":
+        return null;
+      case "pressing":
+        return state.kept;
+      case "dragging":
+      case "selected":
+        return state.span;
+    }
+  }
+
+  clear(): boolean {
+    const had = this.#span !== null;
+    this.#settle(null);
+    return had;
+  }
+
+  endOn(pageIndex: number): void {
+    const state = this.#state;
+    const length = this.#text.get(pageIndex)?.length;
+    if (state.kind !== "selected" || length === undefined) return;
+    const [first, last] = orderedEnds(state.span);
+    if (last.pageIndex > pageIndex)
+      this.#settle({ anchor: first, head: { pageIndex, offset: length } });
+  }
+
+  reset(): void {
+    this.#settle(null);
+    this.#text.clear();
+  }
+
+  hideBar(): () => void {
+    this.#barHiders++;
+    this.draw();
+    let taken = true;
+    return () => {
+      if (!taken) return;
+      taken = false;
+      this.#barHiders--;
+      this.draw();
+    };
+  }
+
+  takeContextMenu(event: MouseEvent): boolean {
+    const state = this.#state;
+    if (state.kind === "dragging") return true;
+    if (state.kind !== "pressing" || state.press.pointerType === "mouse")
+      return false;
+    this.#longPressed(state.press, event);
+    return true;
+  }
+
+  async menuTarget(): Promise<ContextTarget | null> {
+    const span = this.#span;
+    const held = this.#deps.held();
+    if (!span || !held) return null;
+    const selected = this.#selectedText(span);
+    const [first, last] = orderedEnds(span);
+    const { pageIndex } = first;
+    const view = this.#deps.viewer.pageView(pageIndex);
+    const chars = this.#text.get(pageIndex);
+    const mapped =
+      view && chars && last.pageIndex === pageIndex
+        ? await held.links.linkText(view, (layerText) =>
+            layerRange(layerText, chars, {
+              from: first.offset,
+              to: last.offset,
+            }),
+          )
+        : null;
+    const page = `#page=${pageIndex + 1}`;
+    return {
+      kind: "text",
+      text: selected.text,
+      pageIndex,
+      subpath: mapped ? `${page}&selection=${mapped.join(",")}` : page,
+    };
+  }
+
+  draw(): void {
+    const state = this.#state;
+    const span = this.#span;
+    this.#overlay.draw(
+      span,
+      !(state.kind === "dragging" && state.by === "word"),
+    );
+    const barFor =
+      state.kind === "selected" && this.#barHiders === 0 ? state.span : null;
+    const { host } = this.#deps;
+    renderBar(
+      this.#overlay.bar,
+      host,
+      barFor && {
+        copy: () => host.copy(this.#selectedText(barFor).text),
+        more: (button) => this.#openMenu(button),
+      },
+    );
+    if (barFor) this.#overlay.placeBar(barFor);
+  }
+
+  [Symbol.dispose](): void {
+    this.#window.clearTimeout(this.#timer);
+    this.#window.cancelAnimationFrame(this.#frame);
+    this.#resize.disconnect();
+    renderBar(this.#overlay.bar, this.#deps.host, null);
+    this.#overlay[Symbol.dispose]();
+  }
+
+  #down(event: PointerEvent): void {
+    // iOS can end a touch with no event.
+    this.#endGesture();
+    if (event.button !== 0 || event.ctrlKey) return;
+    const target = event.target as Element;
+    const end = this.#overlay.handleAt(target);
+    if (end) {
+      this.#grab(event, end);
+      return;
+    }
+    if (this.#overlay.bar.contains(target) || target.closest(OWN_PRESS)) return;
+    const view = this.#pageUnder(pointOf(event));
+    if (!view) return;
+    this.#state = { kind: "pressing", press: event, kept: this.#span };
+    this.#load([view.id - 1], () => {});
+    if (event.pointerType === "mouse") return;
+    this.#timer = this.#window.setTimeout(
+      () => this.#longPressed(event),
+      LONG_PRESS_MS,
+    );
+  }
+
+  #grab(event: PointerEvent, end: HandleEnd): void {
+    const span = this.#span;
+    const caret = span && this.#overlay.caret(span, end);
+    if (!caret) return;
+    const [first, last] = orderedEnds(span);
+    const [anchor, head] = end === "start" ? [last, first] : [first, last];
+    const from = this.#charBeside(anchor, end === "start" ? "end" : "start");
+    const began = pointOf(event);
+    const at = caretMiddle(caret);
+    this.#drag({
+      kind: "dragging",
+      pointerId: event.pointerId,
+      by: "character",
+      origin: { anchor, head: anchor },
+      span: { anchor, head },
+      fromVertical: this.#isVertical(from),
+      touched: this.#charBeside(head, end),
+      began,
+      fingerToEnd: { x: at.x - began.x, y: at.y - began.y },
+      movedTo: null,
+    });
+  }
+
+  #drag(state: State & { readonly kind: "dragging" }): void {
+    this.#window.clearTimeout(this.#timer);
+    this.#state = state;
+    this.#deps.setSelected(null);
+    this.draw();
+  }
+
+  #longPressed(press: PointerEvent, menu?: MouseEvent): void {
+    this.#window.clearTimeout(this.#timer);
+    const point = pointOf(press);
+    const view = this.#pageUnder(point);
+    const held = this.#deps.held();
+    if (!view || !held) return;
+    const pageIndex = view.id - 1;
+    const flow = Effect.gen({ self: this }, function* () {
+      yield* Effect.promise(() =>
+        this.#text.load(held.lease.document, pageIndex),
+      );
+      const annotation = yield* Effect.promise(() =>
+        this.#deps.annotationAt(view, press.clientX, press.clientY),
+      );
+      const state = this.#state;
+      if (state.kind !== "pressing" || state.press !== press) return;
+      const touched =
+        annotation || press.defaultPrevented
+          ? null
+          : this.#charNear(view, point, WORD_REACH_PX);
+      const word = touched && this.#wordOf(touched);
+      if (!word || (state.kept && contains(state.kept, word))) {
+        this.#settle(state.kept);
+        if (menu) this.#deps.openContextMenu(menu);
+        return;
+      }
+      this.#drag({
+        kind: "dragging",
+        pointerId: press.pointerId,
+        by: "word",
+        origin: word,
+        span: word,
+        fromVertical: this.#isVertical(touched),
+        touched,
+        began: point,
+        fingerToEnd: { x: 0, y: 0 },
+        movedTo: null,
+      });
+    });
+    this.#fork(held, flow);
+  }
+
+  #move(event: PointerEvent): void {
+    const state = this.#state;
+    const point = pointOf(event);
+    if (state.kind === "pressing") {
+      const { press } = state;
+      if (press.pointerId !== event.pointerId) return;
+      const mouse = press.pointerType === "mouse";
+      const slop = mouse ? MOUSE_SLOP : TOUCH_SLOP;
+      if (distance(point, pointOf(press)) <= slop) return;
+      if (!mouse || press.defaultPrevented) {
+        this.#endGesture();
+        return;
+      }
+      const pressed = pointOf(press);
+      const view = this.#pageUnder(pressed);
+      const touched = view && this.#charNear(view, pressed);
+      if (!touched) return;
+      const end = this.#endBeside(view, touched, pressed);
+      const origin = { anchor: end, head: end };
+      this.#drag({
+        kind: "dragging",
+        pointerId: event.pointerId,
+        by: "character",
+        origin,
+        span: origin,
+        fromVertical: this.#isVertical(touched),
+        touched,
+        began: pressed,
+        fingerToEnd: { x: 0, y: 0 },
+        movedTo: point,
+      });
+      this.#extend();
+      return;
+    }
+    if (state.kind !== "dragging" || state.pointerId !== event.pointerId)
+      return;
+    if (
+      state.by === "word" &&
+      !state.movedTo &&
+      distance(point, state.began) <= TOUCH_SLOP
+    )
+      return;
+    this.#state = { ...state, movedTo: point };
+    this.#extend();
+    this.#scrollAtEdge();
+  }
+
+  #up(event: PointerEvent): void {
+    const state = this.#state;
+    if (state.kind === "pressing" && state.press.pointerId === event.pointerId)
+      this.#settle(null);
+    if (state.kind === "dragging" && state.pointerId === event.pointerId)
+      this.#endGesture();
+  }
+
+  #cancel(event: PointerEvent): void {
+    const state = this.#state;
+    const pointerId =
+      state.kind === "pressing"
+        ? state.press.pointerId
+        : state.kind === "dragging"
+          ? state.pointerId
+          : null;
+    if (pointerId === event.pointerId) this.#endGesture();
+  }
+
+  #endGesture(): void {
+    if (this.#state.kind === "pressing" || this.#state.kind === "dragging")
+      this.#settle(this.#span);
+  }
+
+  #settle(span: TextSpan | null): void {
+    const before = this.#state;
+    this.#window.clearTimeout(this.#timer);
+    this.#window.cancelAnimationFrame(this.#frame);
+    this.#state =
+      span && !isEmpty(span) ? { kind: "selected", span } : { kind: "idle" };
+    this.#overlay.hideLoupe();
+    if (before.kind === "idle" && this.#state.kind === "idle") return;
+    this.draw();
+    if (before.kind === "pressing" && before.kept === span) return;
+    this.#deps.setSelected(
+      this.#state.kind === "selected" ? this.#selectedText(span!) : null,
+    );
+  }
+
+  #extend(): void {
+    const state = this.#state;
+    if (state.kind !== "dragging" || !state.movedTo) return;
+    const point = {
+      x: state.movedTo.x + state.fingerToEnd.x,
+      y: state.movedTo.y + state.fingerToEnd.y,
+    };
+    const view = this.#pageUnder(point);
+    if (!view) return;
+    this.#overlay.magnify(view, point);
+    const pageIndex = view.id - 1;
+    const { anchor } = state.origin;
+    const missing: number[] = [];
+    for (
+      let index = Math.min(anchor.pageIndex, pageIndex);
+      index <= Math.max(anchor.pageIndex, pageIndex);
+      index++
+    )
+      if (!this.#text.get(index)) missing.push(index);
+    if (missing.length > 0) {
+      this.#load(missing, () => this.#extend());
+      return;
+    }
+    const touched = this.#charNear(view, point);
+    if (!touched) return;
+    this.#state = { ...state, touched };
+    if (state.by === "word") {
+      this.#moveTo(acrossWords(state.origin, this.#wordOf(touched)));
+      return;
+    }
+    const head = this.#endBeside(view, touched, point);
+    if (compareEnds(anchor, head) !== 0) this.#moveTo({ anchor, head });
+  }
+
+  #moveTo(span: TextSpan): void {
+    const state = this.#state;
+    if (state.kind !== "dragging") return;
+    if (
+      compareEnds(state.span.anchor, span.anchor) === 0 &&
+      compareEnds(state.span.head, span.head) === 0
+    )
+      return;
+    this.#state = { ...state, span };
+    this.draw();
+  }
+
+  #scrollAtEdge(): void {
+    this.#window.cancelAnimationFrame(this.#frame);
+    const state = this.#state;
+    if (state.kind !== "dragging" || !state.movedTo) return;
+    const { scroller } = this.#deps;
+    const { top, bottom } = scroller.getBoundingClientRect();
+    const { y } = state.movedTo;
+    const depth =
+      y > state.began.y
+        ? Math.max(0, y - (bottom - SCROLL_EDGE))
+        : Math.min(0, y - (top + SCROLL_EDGE));
+    if (depth === 0) return;
+    this.#frame = this.#window.requestAnimationFrame(() => {
+      const before = scroller.scrollTop;
+      const share = Math.max(-1, Math.min(depth / SCROLL_EDGE, 1));
+      scroller.scrollTop += Math.sign(share) + share * SCROLL_STEP;
+      if (scroller.scrollTop === before) return;
+      this.#extend();
+      this.#scrollAtEdge();
+    });
+  }
+
+  #openMenu(button: HTMLElement): void {
+    const held = this.#deps.held();
+    if (!held) return;
+    this.#fork(
+      held,
+      Effect.promise(() => this.menuTarget()).pipe(
+        Effect.map((target) => {
+          if (target) this.#deps.showMenu(target, button);
+        }),
+      ),
+    );
+  }
+
+  #charNear(
+    view: PageView,
+    point: Point,
+    reach = Number.POSITIVE_INFINITY,
+  ): CharPlace | null {
+    const state = this.#state;
+    const pageIndex = view.id - 1;
+    const columns = this.#text.columns(pageIndex);
+    if (!columns) return null;
+    const [x, y] = pagePoint(view, point.x, point.y);
+    const near = nearestChar(
+      columns,
+      { x, y },
+      state.kind === "dragging"
+        ? {
+            vertical:
+              state.origin.anchor.pageIndex === pageIndex
+                ? state.fromVertical
+                : this.#text.mostlyVertical(pageIndex),
+            ...(state.touched.pageIndex === pageIndex && {
+              touched: state.touched.index,
+            }),
+          }
+        : undefined,
+    );
+    return near && near.pdfDistance * view.viewport.scale <= reach
+      ? { pageIndex, index: near.index }
+      : null;
+  }
+
+  #charBeside(at: TextEnd, end: HandleEnd): CharPlace {
+    const { pageIndex } = at;
+    return {
+      pageIndex,
+      index: besideEnd(this.#text.get(pageIndex)!, at, end).index,
+    };
+  }
+
+  #isVertical({ pageIndex, index }: CharPlace): boolean {
+    // `endOn` can put an end on a page with no characters.
+    const char = this.#text.get(pageIndex)?.[index];
+    return char !== undefined && isVertical(char);
+  }
+
+  #endBeside(
+    view: PageView,
+    { pageIndex, index }: CharPlace,
+    point: Point,
+  ): TextEnd {
+    const [x, y] = pagePoint(view, point.x, point.y);
+    return {
+      pageIndex,
+      offset: offsetBeside(this.#text.get(pageIndex)!, index, { x, y }),
+    };
+  }
+
+  #wordOf({ pageIndex, index }: CharPlace): TextSpan {
+    const { from, to } = wordAt(
+      this.#text.get(pageIndex)!,
+      index,
+      this.#deps.host.hanCutter?.(),
+    );
+    return {
+      anchor: { pageIndex, offset: from },
+      head: { pageIndex, offset: to },
+    };
+  }
+
+  #pageUnder({ x, y }: Point): PageView | null {
+    let nearest: PageView | null = null;
+    let least = Number.POSITIVE_INFINITY;
+    for (const view of this.#deps.viewer.visiblePages()) {
+      const box = view.div.getBoundingClientRect();
+      const away = Math.hypot(
+        Math.max(box.left - x, x - box.right, 0),
+        Math.max(box.top - y, y - box.bottom, 0),
+      );
+      if (away >= least) continue;
+      least = away;
+      nearest = view;
+    }
+    return nearest;
+  }
+
+  #selectedText(span: TextSpan): SelectedText {
+    const [first, last] = orderedEnds(span);
+    const pages: SelectedText["pages"][number][] = [];
+    for (let index = first.pageIndex; index <= last.pageIndex; index++) {
+      const chars = this.#text.get(index);
+      if (!chars) continue;
+      const { from, to } = rangeOnPage(span, index, chars.length);
+      const part = textRange(chars, from, to);
+      if (part.rects.length > 0) pages.push({ pageIndex: index, ...part });
+    }
+    return { text: pages.map(({ text }) => text).join(" "), pages };
+  }
+
+  #load(pageIndexes: readonly number[], loaded: () => void): void {
+    const held = this.#deps.held();
+    if (!held) return;
+    this.#fork(
+      held,
+      Effect.forEach(
+        pageIndexes,
+        (pageIndex) =>
+          Effect.promise(() => this.#text.load(held.lease.document, pageIndex)),
+        { concurrency: 4 },
+      ).pipe(Effect.map(loaded)),
+    );
+  }
+
+  #fork(held: Held, flow: Effect.Effect<void>): void {
+    forkIn(
+      held.scope,
+      reportFailure(flow, (error) =>
+        this.#deps.host.report(error, { phase: "text-selection" }),
+      ),
+    );
+  }
+}

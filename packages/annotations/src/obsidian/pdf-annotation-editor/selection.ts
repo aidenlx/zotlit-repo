@@ -49,6 +49,7 @@ import { ANNOTATION_COLORS } from "@zotlit/plugin-kernel/annotation-colors.ts";
 import type { EffectBridge } from "@zotlit/plugin-kernel/effect-bridge.ts";
 import { withLogCategory } from "@zotlit/plugin-kernel/effect-log.ts";
 import * as m from "@zotlit/plugin-messages/messages.ts";
+import type { ReaderTextSelection } from "@zotlit/reader-api";
 
 import { inTextEntry, isEditGesture } from "./capability-affordance.ts";
 import { annotationColorMenu } from "./color-menu.ts";
@@ -158,6 +159,7 @@ import {
   pageBoxOf,
   pdfPointAt,
   pdfPointOf,
+  nothingSelected,
   releaseCapture,
   selectionCollapsed,
   unitsOf,
@@ -248,6 +250,7 @@ export interface MarkSelectionDeps {
   surface: ReaderSurface;
   gestures: MarkGestures;
   creation: CreationGestures | null;
+  readerSelection: ReaderTextSelection | null;
   sortIndex: (position: PdfPosition) => Promise<string | null>;
   adjustRange: (adjustment: RangeAdjustment) => Promise<SelectedText | null>;
   textRotation: TextRotation;
@@ -415,6 +418,13 @@ export class MarkSelection implements Disposable {
         this.#deps.creation?.changed();
       }),
     );
+    const { readerSelection } = this.#deps;
+    if (readerSelection)
+      this.#surfaces.defer(
+        readerSelection.subscribe((selected) => {
+          if (selected && this.#selectedKeys().length > 0) this.#apply(null);
+        }),
+      );
     const { registry, model } = this.#deps.surface;
     this.#surfaces.defer(
       watch(registry, model.selectedKeys, (keys) => {
@@ -503,7 +513,7 @@ export class MarkSelection implements Disposable {
     const outcome = resolveMarkClick({
       page,
       travel: pressed === null ? 0 : distance(pressed, client),
-      collapsed: selectionCollapsed(this.#deps.containerEl),
+      collapsed: this.#nothingSelected(),
       onLink: linkUnder(event.target),
       altKey: event.altKey,
       previous: this.#previous(),
@@ -537,8 +547,7 @@ export class MarkSelection implements Disposable {
 
   copy(): boolean {
     const selected = this.#selectedKeys();
-    if (selected.length === 0 || !selectionCollapsed(this.#deps.containerEl))
-      return false;
+    if (selected.length === 0 || !this.#nothingSelected()) return false;
     const records = new Map(
       this.#deps.records().map((record) => [record.key, record]),
     );
@@ -1341,6 +1350,11 @@ export class MarkSelection implements Disposable {
     return current(this.#deps.surface);
   }
 
+  #nothingSelected(): boolean {
+    const { containerEl, readerSelection } = this.#deps;
+    return nothingSelected(containerEl, readerSelection);
+  }
+
   #selectedKey(): string | null {
     return selectSelectedKey(this.#state());
   }
@@ -1357,7 +1371,7 @@ export class MarkSelection implements Disposable {
     this.#disarmDragOut();
     if (event.button !== 0 || this.#dragging || this.#pressedStroke) return;
     if (this.#deps.creation?.capturing) return;
-    if (!selectionCollapsed(this.#deps.containerEl)) return;
+    if (!this.#nothingSelected()) return;
     const record = this.#record();
     if (!record) return;
     const page = this.#pageUnder({ x: event.clientX, y: event.clientY });

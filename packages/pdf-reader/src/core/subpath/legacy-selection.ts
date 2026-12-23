@@ -129,6 +129,21 @@ export class SelectionLinks implements Disposable {
     return items && mapTextRange(forkItems(view), items, range);
   }
 
+  async linkText(
+    view: PageView,
+    rangeOf: (layerText: string) => {
+      readonly start: number;
+      readonly end: number;
+    },
+  ): Promise<TextRange | null> {
+    const layout = layoutOf(forkItems(view));
+    if (!layout.text) return null;
+    const { start, end } = rangeOf(layout.text);
+    const head = startPoint(layout, start);
+    const tail = endPoint(layout, end);
+    return head && tail && this.linkRange(view, [...head, ...tail]);
+  }
+
   async load(pageIndex: number): Promise<void> {
     this.#loaded.delete(pageIndex);
     this.#loaded.set(pageIndex, await this.#items(pageIndex));

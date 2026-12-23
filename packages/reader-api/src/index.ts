@@ -366,12 +366,35 @@ export interface ReaderEvents {
   subpath: (event: { readonly subpath: ReaderSubpath }) => void;
 }
 
+/** `rects` and `text` are as Zotero stores them in an annotation. */
+export interface SelectedPageText {
+  readonly pageIndex: number;
+  readonly rects: readonly PdfRect[];
+  readonly text: string;
+}
+
+export interface SelectedText {
+  readonly text: string;
+  readonly pages: readonly SelectedPageText[];
+}
+
+/** Null while nothing is selected and while a drag changes the selection. */
+export interface ReaderTextSelection extends Observable<SelectedText | null> {
+  clear(): void;
+  /** Cuts a selection that goes past this page at the end of the page. */
+  endOn(pageIndex: number): void;
+  /** Hides the reader's bar beside the selection until the returned function runs. The handles stay. */
+  hideBar(): () => void;
+}
+
 export interface PdfReader {
   readonly kind: SurfaceKind;
   readonly root: HTMLElement;
   readonly container: HTMLElement;
   readonly state: Observable<ReaderState>;
   readonly document: Observable<ReaderDocument | null>;
+  /** Null on desktop, where the window holds the selection. */
+  readonly textSelection: ReaderTextSelection | null;
   pageAt(pageIndex: number): ReaderPage | null;
   renderedPages(): readonly ReaderPage[];
   navigate(target: NavigationTarget): Promise<NavigateOutcome>;
