@@ -205,6 +205,9 @@ export const fakeAccountZotero = (start: AccountZoteroState) => {
       changes: Stream.fromPubSub(flips),
       current: ask("current"),
       refresh: ask("refresh"),
+      openAccountPage: Effect.sync(() => {
+        asked.push("openAccountPage");
+      }),
       renew: () => ask("renew"),
       reportRefused: () =>
         Effect.suspend(() => {
@@ -642,6 +645,7 @@ export const setup = Effect.fn("setup")(function* (
       answer = next;
     },
     packChanged: PubSub.publish(packChanges, undefined),
+    setFocus: (on: boolean) => SubscriptionRef.set(focus, on),
   };
 });
 

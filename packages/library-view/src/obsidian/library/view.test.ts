@@ -742,7 +742,7 @@ it("opens the Zotero API key in the settings from the sync action where no key i
     {
       title: "Add Zotero API key",
       status: "Select the secret.",
-      tap: "open-settings",
+      tap: "open-key",
       running: false,
       problem: false,
       stop: false,

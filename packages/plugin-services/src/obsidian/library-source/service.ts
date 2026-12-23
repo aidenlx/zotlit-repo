@@ -8,6 +8,7 @@ import {
   Effect,
   Equal,
   Exit,
+  FiberHandle,
   Layer,
   Option,
   PubSub,
@@ -418,11 +419,17 @@ const makeLibrarySource = (
           ),
         ),
       );
-    const withoutAnyKey = Effect.map(
-      consent.current,
-      (stored): Extract<OnlineLibraryStatus, { readonly kind: "no-key" }> =>
-        stored === null ? { kind: "no-key" } : { kind: "no-key", hidden: true },
-    );
+    const withoutAnyKey = ({ signIn }: { readonly signIn: boolean }) =>
+      Effect.map(
+        consent.current,
+        (
+          stored,
+        ): Extract<OnlineLibraryStatus, { readonly kind: "no-key" }> => ({
+          kind: "no-key",
+          ...(stored !== null && { hidden: true }),
+          ...(signIn && { signIn: true }),
+        }),
+      );
     const keySource = Effect.gen(function* (): Effect.fn.Return<
       KeySource,
       DbUnavailable
@@ -432,10 +439,13 @@ const makeLibrarySource = (
         const key = yield* readDeviceKey(name);
         return key
           ? { kind: "device", key }
-          : { kind: "none", status: yield* withoutAnyKey };
+          : { kind: "none", status: yield* withoutAnyKey({ signIn: false }) };
       }
       if (Option.isNone(account) || !(yield* account.value.signedIn))
-        return { kind: "none", status: yield* withoutAnyKey };
+        return {
+          kind: "none",
+          status: yield* withoutAnyKey({ signIn: Option.isSome(account) }),
+        };
       return (yield* consent.turnedOff)
         ? { kind: "none", status: { kind: "off" } }
         : { kind: "account", zotero: account.value };
@@ -545,7 +555,12 @@ const makeLibrarySource = (
       return now
         ? status.update((before) =>
             before.kind === "running"
-              ? { ...before, account: now.account, withoutKey: now.withoutKey }
+              ? {
+                  ...before,
+                  account: now.account,
+                  withoutKey: now.withoutKey,
+                  fromAccount: now.zotero !== null,
+                }
               : before,
           )
         : Effect.void;
@@ -609,6 +624,7 @@ const makeLibrarySource = (
               account: now.account,
               serverSchemaVersion,
               withoutKey: now.withoutKey,
+              fromAccount: now.zotero !== null,
             });
           }
           if (sync._tag === "Some" && sync.value.syncing)
@@ -951,7 +967,9 @@ const makeLibrarySource = (
         const now = running;
         if (state.kind === "signed-out")
           return yield* Effect.as(
-            Effect.flatMap(withoutAnyKey, (status) => halt(status)),
+            Effect.flatMap(withoutAnyKey({ signIn: true }), (status) =>
+              halt(status),
+            ),
             false,
           );
         if (state.kind !== "connected") {
@@ -1143,10 +1161,10 @@ const makeLibrarySource = (
         ).pipe(Effect.ignore),
       ).pipe(Effect.forkScoped({ startImmediately: true }));
 
+    const userActive = yield* SubscriptionRef.make(false);
     if (facade) {
-      const active = yield* SubscriptionRef.make(false);
       yield* Stream.runForEach(userActivity(ports.focused, ports.input), (on) =>
-        SubscriptionRef.set(active, on),
+        SubscriptionRef.set(userActive, on),
       ).pipe(Effect.forkScoped({ startImmediately: true }));
       yield* Stream.mergeAll(
         [Stream.as(Stream.drop(settings.changes, 1), undefined), pack.changes],
@@ -1165,7 +1183,7 @@ const makeLibrarySource = (
       const changes = ports.webSocket
         ? libraryStream({
             key: SubscriptionRef.changes(streamKey),
-            active: SubscriptionRef.changes(active),
+            active: SubscriptionRef.changes(userActive),
             synced: SubscriptionRef.changes(goodSyncs),
             committed: Effect.suspend(() =>
               running
@@ -1181,7 +1199,7 @@ const makeLibrarySource = (
         : Stream.empty;
       yield* Effect.forkScoped(
         runSyncSchedule((onJoin) => syncStep(true, onJoin), {
-          active: SubscriptionRef.changes(active),
+          active: SubscriptionRef.changes(userActive),
           stream: changes,
           synced: SubscriptionRef.changes(goodSyncs),
         }),
@@ -1229,6 +1247,23 @@ const makeLibrarySource = (
     const syncNow = syncStep(false, Effect.void).pipe(
       Effect.withSpan("LibrarySource.syncNow"),
     );
+
+    const returning = yield* FiberHandle.make();
+    const connectZotero = Effect.gen(function* () {
+      if (Option.isNone(account)) return;
+      // On Android, the page can cover Obsidian before `openAccountPage` ends.
+      yield* FiberHandle.run(
+        returning,
+        SubscriptionRef.changes(userActive).pipe(
+          Stream.dropWhile((on) => on),
+          Stream.filter((on) => on),
+          Stream.take(1),
+          Stream.runForEach(() => Effect.ignore(syncNow)),
+        ),
+        { startImmediately: true },
+      );
+      yield* account.value.openAccountPage;
+    }).pipe(Effect.withSpan("LibrarySource.connectZotero"));
 
     const syncStatus = Effect.suspend(() => {
       const now = running;
@@ -1349,6 +1384,7 @@ const makeLibrarySource = (
       renewWebApi,
       selectKeySecret,
       turnOn,
+      connectZotero,
       syncNow,
       stopSync,
       removeData,

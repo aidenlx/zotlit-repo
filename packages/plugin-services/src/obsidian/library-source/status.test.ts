@@ -3,7 +3,13 @@ import { expect, it } from "vitest";
 import type { WebSyncStatus } from "@zotlit/zotero-reads/contract/web-worker-rpc.ts";
 
 import type { OnlineLibraryStatus } from "./status.ts";
-import { fileProblemKeepsLibrary, isProblem, syncPhaseOf } from "./status.ts";
+import {
+  accountStepOf,
+  deviceKeyRefused,
+  fileProblemKeepsLibrary,
+  isProblem,
+  syncPhaseOf,
+} from "./status.ts";
 
 const WAIT = Temporal.Instant.from("2026-11-20T09:31:00Z");
 
@@ -20,12 +26,57 @@ const sync = (patch: Partial<WebSyncStatus> = {}): WebSyncStatus => ({
   ...patch,
 });
 
-const running = (patch: Partial<WebSyncStatus> = {}): OnlineLibraryStatus => ({
-  kind: "running",
+const running = (patch: Partial<WebSyncStatus> = {}) => ({
+  kind: "running" as const,
   sync: sync(patch),
   account: null,
   serverSchemaVersion: null,
 });
+
+it.each<
+  [string, OnlineLibraryStatus, [ReturnType<typeof accountStepOf>, boolean]]
+>([
+  ["signed out", { kind: "no-key", signIn: true }, ["sign-in", false]],
+  ["a chosen key that is gone", { kind: "no-key" }, [null, false]],
+  [
+    "Zotero not connected, before the first sync",
+    { kind: "no-account-key", state: { kind: "not-connected" } },
+    ["connect", false],
+  ],
+  [
+    "a connection that Zotero refuses, with a stored library",
+    { ...running(), withoutKey: { kind: "refused" }, fromAccount: true },
+    ["connect", false],
+  ],
+  [
+    "no network, with a stored library",
+    {
+      ...running(),
+      withoutKey: { kind: "unavailable", reason: { kind: "offline" } },
+      fromAccount: true,
+    },
+    [null, false],
+  ],
+  [
+    "a connection with no access to the library",
+    {
+      ...running({ problem: { _tag: "no-access", message: "" } }),
+      fromAccount: true,
+    },
+    ["connect", false],
+  ],
+  [
+    "a chosen key that Zotero refuses",
+    running({ problem: { _tag: "key-invalid", message: "" } }),
+    [null, true],
+  ],
+  ["connected", { ...running(), fromAccount: true }, [null, false]],
+])(
+  "gives the next step of the account, or the key to check: %s",
+  (_name, status, expected) => {
+    expect([accountStepOf(status), deviceKeyRefused(status)]).toEqual(expected);
+  },
+);
 
 it("gives the phase of a sync: the apply and its wait over a wait that Zotero asked for, that wait over the download", () => {
   const download = { phase: "download", done: 50, total: 1200 } as const;

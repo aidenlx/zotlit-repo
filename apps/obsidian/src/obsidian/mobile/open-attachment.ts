@@ -280,7 +280,13 @@ export function refusalNotice(
         ],
       };
     case "no-api-key":
-      return { title: m.notice_open_mobile_no_api_key(), actions: onZotero };
+      return {
+        title:
+          __CLOUD_LINE__ === null
+            ? m.notice_open_mobile_no_api_key()
+            : m.notice_open_mobile_no_zotero_access(),
+        actions: onZotero,
+      };
     case "rate-limited":
       return { title: m.notice_open_mobile_rate_limited() };
     case "file-changed":

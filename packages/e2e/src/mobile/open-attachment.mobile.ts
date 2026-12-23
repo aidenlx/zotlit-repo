@@ -26,7 +26,7 @@ import {
   prepareVaultWithNoKey,
   SECOND,
   showLibraryRow,
-  signInFromSettings,
+  signInAndConnect,
   signInFromSignedOutNotice,
   signOutFromSettings,
   startOnlineLibrary,
@@ -658,7 +658,7 @@ describe("Open an attachment on Android", () => {
     await online?.close();
   });
 
-  it("syncs the online library of a researcher who connected Zotero to the ZotLit account and signs in with no API key, opens a PDF from Zotero storage, asks ZotLit Cloud for the connection one time for each start, lists the library after a start with no network, and hides it after the sign-out", async ({
+  it("syncs the online library of a researcher who signs in from the empty Library View and connects Zotero on the account page with no API key, opens a PDF from Zotero storage, asks ZotLit Cloud for the connection one time for each start, lists the library after a start with no network, and hides it after the sign-out", async ({
     onTestFailed,
   }) => {
     onTestFailed(async () => {
@@ -669,18 +669,23 @@ describe("Open an attachment on Android", () => {
       cloud
         .apiRequests()
         .filter((request) => request === "GET /v1/zotero_connection").length;
-    cloud.setZotero(online.accountId, {
-      userId: ZOTERO.userID,
-      userName: ZOTERO.username,
-      key: ZOTERO_KEY,
-      access: READ_ALL_ACCESS,
-    });
 
     await prepareVaultWithNoKey(online);
-    await signInFromSettings(cloud);
+    await signInAndConnect(cloud, () => {
+      cloud.setZotero(online.accountId, {
+        userId: ZOTERO.userID,
+        userName: ZOTERO.username,
+        key: ZOTERO_KEY,
+        access: READ_ALL_ACCESS,
+      });
+    });
     await showLibraryRow(IN_ZOTERO.item);
     await capture("account-library");
-    expect(connectionReads(), "requests for the connection at sign-in").toBe(1);
+    const connected = connectionReads();
+    expect(
+      connected,
+      "requests for the connection at the sign-in and at the return from the account page",
+    ).toBe(2);
 
     await replaceFileHost(online.fileHost);
     await openPdfFromCard(IN_ZOTERO.item);
@@ -702,9 +707,10 @@ describe("Open an attachment on Android", () => {
       what: "the restarted Obsidian to sync with Zotero",
       timeoutMs: 60_000,
     });
-    expect(connectionReads(), "requests for the connection of 2 starts").toBe(
-      2,
-    );
+    expect(
+      connectionReads() - connected,
+      "requests for the connection of one start",
+    ).toBe(1);
 
     await online.setNetwork(false);
     try {

@@ -45,7 +45,12 @@ export function stopNotice(
     case "not-in-zotero-storage":
       return { title: m.keep_stop_not_in_zotero_storage() };
     case "no-api-key":
-      return { title: m.keep_stop_no_api_key() };
+      return {
+        title:
+          __CLOUD_LINE__ === null
+            ? m.keep_stop_no_api_key()
+            : m.keep_stop_no_zotero_access(),
+      };
     case "no-file-access":
       return {
         title: m.keep_stop_no_file_access(),

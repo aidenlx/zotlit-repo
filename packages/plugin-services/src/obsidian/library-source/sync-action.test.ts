@@ -72,9 +72,14 @@ describe("the sync action of the Library View", () => {
     ]
   >([
     [
-      "no key: the action opens the settings to add one",
-      { kind: "no-key" },
+      "signed out: the action opens the settings to sign in",
+      { kind: "no-key", signIn: true },
       { tap: "open-settings", running: false, problem: false, stop: false },
+    ],
+    [
+      "no key: the action opens the key to add one",
+      { kind: "no-key" },
+      { tap: "open-key", running: false, problem: false, stop: false },
     ],
     [
       "starting",
@@ -102,9 +107,9 @@ describe("the sync action of the Library View", () => {
       { tap: null, running: true, problem: false, stop: true },
     ],
     [
-      "idle after Zotero refused the key: the action opens the settings to check it",
+      "idle after Zotero refused the key: the action opens the key to check it",
       running({ problem: { _tag: "key-invalid", message: "" } }),
-      { tap: "open-settings", running: false, problem: true, stop: false },
+      { tap: "open-key", running: false, problem: true, stop: false },
     ],
   ])("%s", (_name, status, view) => {
     expect(action(status)).toEqual(view);

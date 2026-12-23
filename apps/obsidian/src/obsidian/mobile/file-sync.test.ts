@@ -6,6 +6,7 @@ import type {
   WebApiAccess,
   ZoteroStorage,
 } from "@zotlit/plugin-services/core/attachment-file/zotero-storage.ts";
+import { viewOf } from "@zotlit/plugin-services/obsidian/library-source/status.ts";
 import type { LibrarySource } from "@zotlit/plugin-services/obsidian/library-source/tag.ts";
 
 import { zoteroStorageSource } from "./file-sync.ts";
@@ -69,5 +70,33 @@ it.effect(
         yield* located(NEW, null),
         yield* located(Redacted.make("another-key"), renewed),
       ]).toEqual([FILE, REFUSED, REFUSED]);
+    }),
+);
+
+it.effect(
+  "tells that Zotero storage is out of reach, and asks for no key, while the account does not answer",
+  () =>
+    Effect.gen(function* () {
+      const storage = zoteroStorageSource(
+        stubService<LibrarySource["Service"]>("LibrarySource", {
+          webApi: Effect.succeed(null),
+          view: Effect.succeed(
+            viewOf({
+              selected: "web-api",
+              status: {
+                kind: "no-account-key",
+                state: { kind: "unavailable", reason: { kind: "offline" } },
+              },
+              replace: null,
+              removal: false,
+            }),
+          ),
+        }),
+        stubService<ZoteroStorage>("ZoteroStorage", {}),
+      );
+      expect([
+        yield* storage.need,
+        yield* storage.locate({ key: "ABCD2345", groupID: null }),
+      ]).toEqual([null, { kind: "unavailable", reason: { kind: "offline" } }]);
     }),
 );

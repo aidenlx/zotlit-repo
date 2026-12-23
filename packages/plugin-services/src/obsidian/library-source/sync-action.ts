@@ -5,6 +5,8 @@ import * as m from "@zotlit/plugin-messages/messages.ts";
 
 import type { LibrarySourceView } from "./status.ts";
 import {
+  accountStepOf,
+  deviceKeyRefused,
   formatSyncTime,
   isProblem,
   runningSyncOf,
@@ -16,10 +18,26 @@ export interface SyncActionView {
   readonly title: string;
   readonly status: string;
   /** What a tap does; `null` while the action is disabled. */
-  readonly tap: "sync" | "open-settings" | null;
+  readonly tap: "sync" | "open-settings" | "open-key" | null;
   readonly running: boolean;
   readonly problem: boolean;
   readonly stop: boolean;
+}
+
+function tapOf({
+  status,
+  actions,
+}: LibrarySourceView): Pick<SyncActionView, "title" | "tap"> {
+  if (accountStepOf(status) === "sign-in")
+    return { title: m.library_view_sync_sign_in(), tap: "open-settings" };
+  if (status.kind === "no-key")
+    return { title: m.library_view_sync_add_key(), tap: "open-key" };
+  if (deviceKeyRefused(status))
+    return { title: m.library_view_sync_check_key(), tap: "open-key" };
+  const title = m.library_view_sync_action();
+  if (status.kind === "off" || status.kind === "other-user")
+    return { title, tap: "open-settings" };
+  return { title, tap: actions.syncNow ? "sync" : null };
 }
 
 export function syncActionOf(
@@ -27,29 +45,9 @@ export function syncActionOf(
   formatTime: Parameters<typeof statusText>[1],
 ): SyncActionView {
   const { status } = view;
-  const keyRefused =
-    status.kind === "running" &&
-    !status.withoutKey &&
-    !status.sync.syncing &&
-    status.sync.problem?._tag === "key-invalid";
-  const tap =
-    status.kind === "no-key" ||
-    status.kind === "off" ||
-    status.kind === "other-user" ||
-    keyRefused
-      ? "open-settings"
-      : view.actions.syncNow
-        ? "sync"
-        : null;
   return {
-    title:
-      status.kind === "no-key" && !status.hidden
-        ? m.library_view_sync_add_key()
-        : keyRefused
-          ? m.library_view_sync_check_key()
-          : m.library_view_sync_action(),
+    ...tapOf(view),
     status: statusText(status, formatTime),
-    tap,
     running: status.kind === "starting" || runningSyncOf(status) !== null,
     problem: isProblem(status),
     stop: view.actions.stopSync,
