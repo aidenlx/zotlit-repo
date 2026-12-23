@@ -31,11 +31,11 @@
   "src/query-view-properties.e2e.ts": 19153,
   "src/query-view-table.e2e.ts": 22757,
   "src/query-view.e2e.ts": 32898,
-  "src/reader-interop.e2e.ts": 30654,
-  "src/reader.e2e.ts": 27916,
+  "src/reader-interop.e2e.ts": 27835,
+  "src/reader.e2e.ts": 26874,
   "src/template-workbench.e2e.ts": 25607,
   "src/walkthrough.e2e.ts": 32916,
   "src/window-reload.e2e.ts": 26479,
-  "src/zotlit-pdf-editor.e2e.ts": 35182,
-  "src/zotlit-pdf-reader.e2e.ts": 11700
+  "src/zotlit-pdf-editor.e2e.ts": 26415,
+  "src/zotlit-pdf-reader.e2e.ts": 10606
 }

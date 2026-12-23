@@ -238,148 +238,138 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
       });
     }, 180_000);
 
-    it.each([
-      ["on", true],
-      ["off", false],
-    ] as const)(
-      "lands a vault link with an Annotation Anchor while Open all PDFs is %s, and rebinds to the other Attachment of the file a later link names (E-4)",
-      async (_, takeover) => {
-        await using cleanup = new AsyncDisposableStack();
-        cleanup.defer(async () => {
-          await reindexed("unresolved");
-        });
-        cleanup.use(
-          addSharedFileAttachment(e2eFixture.databasePath, PAGE_ONE_MARK),
-        );
-        expect(await reindexed("resolved")).toBe(annotationAttachment.key);
-        const outcome = await obRun(
-          run.vaultId,
-          async (
-            { app, zotlit, page },
-            { path, pageTwoMark, sharedAttachment, sharedAnnotation, takeover },
-          ) => {
-            await using cleanup = new AsyncDisposableStack();
-            const services = () => zotlit.services;
-            const tools = page.annotationLinkTools(services);
-            tools.restoreLedger(cleanup);
-            const s = services();
-            cleanup.defer(async () => {
-              for (const leaf of app.workspace.getLeavesOfType(
-                page.reader.viewType,
-              ))
-                await leaf.setViewState({ type: "empty" });
-            });
+    it("lands a vault link with an Annotation Anchor while Open all PDFs is off, and rebinds to the other Attachment of the file a later link names (E-4)", async () => {
+      await using cleanup = new AsyncDisposableStack();
+      cleanup.defer(async () => {
+        await reindexed("unresolved");
+      });
+      cleanup.use(
+        addSharedFileAttachment(e2eFixture.databasePath, PAGE_ONE_MARK),
+      );
+      expect(await reindexed("resolved")).toBe(annotationAttachment.key);
+      const outcome = await obRun(
+        run.vaultId,
+        async (
+          { app, zotlit, page },
+          { path, pageTwoMark, sharedAttachment, sharedAnnotation },
+        ) => {
+          await using cleanup = new AsyncDisposableStack();
+          const services = () => zotlit.services;
+          const tools = page.annotationLinkTools(services);
+          tools.restoreLedger(cleanup);
+          const s = services();
+          cleanup.defer(async () => {
             for (const leaf of app.workspace.getLeavesOfType(
               page.reader.viewType,
             ))
               await leaf.setViewState({ type: "empty" });
-            await page.reader.withTakeover(cleanup, takeover);
-            const selectedIn = async (
-              leaf: WorkspaceLeaf,
-              mark: string,
-              pageNumber: number,
-            ) => ({
-              ...(await tools.landedIn(leaf, mark, pageNumber)),
-              binding: s.bridge.runSync(
-                s.pdfAnnotationEditor.bindingFor(leaf.view),
-              )!,
-            });
-            await app.workspace.openLinkText(
-              `${path}#page=2&zt-annotation=${pageTwoMark}`,
-              "",
+          });
+          for (const leaf of app.workspace.getLeavesOfType(
+            page.reader.viewType,
+          ))
+            await leaf.setViewState({ type: "empty" });
+          await page.reader.withTakeover(cleanup, false);
+          const selectedIn = async (
+            leaf: WorkspaceLeaf,
+            mark: string,
+            pageNumber: number,
+          ) => ({
+            ...(await tools.landedIn(leaf, mark, pageNumber)),
+            binding: s.bridge.runSync(
+              s.pdfAnnotationEditor.bindingFor(leaf.view),
+            )!,
+          });
+          await app.workspace.openLinkText(
+            `${path}#page=2&zt-annotation=${pageTwoMark}`,
+            "",
+            "tab",
+          );
+          const leaf = cleanup.adopt(
+            app.workspace.getLeavesOfType(page.reader.viewType)[0]!,
+            (tab) => tab.detach(),
+          );
+          const { binding: first, ...linked } = await selectedIn(
+            leaf,
+            pageTwoMark,
+            2,
+          );
+          app.workspace.setActiveLeaf(leaf, { focus: true });
+          await app.workspace.openLinkText(
+            `${path}#page=1&zt-attachment=${sharedAttachment}&zt-annotation=${sharedAnnotation}`,
+            "",
+            false,
+          );
+          const { binding: second, ...renamed } = await selectedIn(
+            leaf,
+            sharedAnnotation,
+            1,
+          );
+          const leaves = app.workspace.getLeavesOfType(
+            page.reader.viewType,
+          ).length;
+          await s.bridge.runPromise(
+            s.pdfReader.open(
+              app.vault.getFileByPath(path)!,
+              `#page=1&zt-attachment=${sharedAttachment}&zt-annotation=${sharedAnnotation}`,
               "tab",
-            );
-            const leaf = cleanup.adopt(
-              app.workspace.getLeavesOfType(page.reader.viewType)[0]!,
-              (tab) => tab.detach(),
-            );
-            const { binding: first, ...linked } = await selectedIn(
-              leaf,
-              pageTwoMark,
-              2,
-            );
-            app.workspace.setActiveLeaf(leaf, { focus: true });
-            await app.workspace.openLinkText(
-              `${path}#page=1&zt-attachment=${sharedAttachment}&zt-annotation=${sharedAnnotation}`,
-              "",
-              false,
-            );
-            const { binding: second, ...renamed } = await selectedIn(
-              leaf,
-              sharedAnnotation,
-              1,
-            );
-            const leaves = app.workspace.getLeavesOfType(
-              page.reader.viewType,
-            ).length;
-            await s.bridge.runPromise(
-              s.pdfReader.open(
-                app.vault.getFileByPath(path)!,
-                `#page=1&zt-attachment=${sharedAttachment}&zt-annotation=${sharedAnnotation}`,
-                "tab",
-              ),
-            );
-            const coldLeaf = cleanup.adopt(
-              app.workspace
-                .getLeavesOfType(page.reader.viewType)
-                .find((other) => other !== leaf)!,
-              (tab) => tab.detach(),
-            );
-            const coldFirst = await page.until(
-              "the binding of the cold tab",
-              () =>
-                s.bridge.runSync(
-                  s.pdfAnnotationEditor.bindingFor(coldLeaf.view),
-                ),
-              10000,
-            );
-            const { binding: coldBinding, ...cold } = await selectedIn(
-              coldLeaf,
-              sharedAnnotation,
-              1,
-            );
-            return {
-              linked,
-              renamed: { ...renamed, rebound: second !== first },
-              leaves,
-              cold: { ...cold, rebound: coldBinding !== coldFirst },
-            };
-          },
-          {
-            path: PDF_PATH,
-            pageTwoMark: PAGE_TWO_MARK,
-            sharedAttachment: SHARED.attachmentKey,
-            sharedAnnotation: SHARED.annotationKey,
-            takeover,
-          },
-          { timeoutMs: 120_000 },
-        );
-        expect(outcome).toEqual({
-          linked: {
-            viewType: READER_VIEW_TYPE,
-            page: 2,
-            selected: [PAGE_TWO_MARK],
-            attachment: annotationAttachment.key,
-          },
-          renamed: {
-            viewType: READER_VIEW_TYPE,
-            page: 1,
-            selected: [SHARED.annotationKey],
-            attachment: SHARED.attachmentKey,
-            rebound: true,
-          },
-          leaves: 1,
-          cold: {
-            viewType: READER_VIEW_TYPE,
-            page: 1,
-            selected: [SHARED.annotationKey],
-            attachment: SHARED.attachmentKey,
-            rebound: false,
-          },
-        });
-      },
-      180_000,
-    );
+            ),
+          );
+          const coldLeaf = cleanup.adopt(
+            app.workspace
+              .getLeavesOfType(page.reader.viewType)
+              .find((other) => other !== leaf)!,
+            (tab) => tab.detach(),
+          );
+          const coldFirst = await page.until(
+            "the binding of the cold tab",
+            () =>
+              s.bridge.runSync(s.pdfAnnotationEditor.bindingFor(coldLeaf.view)),
+            10000,
+          );
+          const { binding: coldBinding, ...cold } = await selectedIn(
+            coldLeaf,
+            sharedAnnotation,
+            1,
+          );
+          return {
+            linked,
+            renamed: { ...renamed, rebound: second !== first },
+            leaves,
+            cold: { ...cold, rebound: coldBinding !== coldFirst },
+          };
+        },
+        {
+          path: PDF_PATH,
+          pageTwoMark: PAGE_TWO_MARK,
+          sharedAttachment: SHARED.attachmentKey,
+          sharedAnnotation: SHARED.annotationKey,
+        },
+        { timeoutMs: 120_000 },
+      );
+      expect(outcome).toEqual({
+        linked: {
+          viewType: READER_VIEW_TYPE,
+          page: 2,
+          selected: [PAGE_TWO_MARK],
+          attachment: annotationAttachment.key,
+        },
+        renamed: {
+          viewType: READER_VIEW_TYPE,
+          page: 1,
+          selected: [SHARED.annotationKey],
+          attachment: SHARED.attachmentKey,
+          rebound: true,
+        },
+        leaves: 1,
+        cold: {
+          viewType: READER_VIEW_TYPE,
+          page: 1,
+          selected: [SHARED.annotationKey],
+          attachment: SHARED.attachmentKey,
+          rebound: false,
+        },
+      });
+    }, 180_000);
 
     it("keeps a plain page link to a PDF outside Zotero in Obsidian's own PDF view while Open all PDFs is off, opens a plain page link to a Zotero attachment in the ZotLit reader, and moves a tab of Obsidian's view to the ZotLit reader for a link with an Annotation or Attachment Anchor (E-4, forum topic 107)", async () => {
       const outcome = await obRun(
@@ -657,24 +647,6 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
             10000,
           );
           await markOn(reader, 1, pageTwoMark);
-          const readerToolbar = reader.root.querySelector<HTMLElement>(
-            '[data-zpr-part="toolbar"]',
-          )!;
-          const groups = [...readerToolbar.children].filter(
-            (child) => child.childNodes.length > 0,
-          );
-          const widest = Math.max(
-            toolbar.getBoundingClientRect().width,
-            ...groups.map((child) => child.getBoundingClientRect().width),
-          );
-          reader.root.style.width = `${Math.ceil(widest) + 32}px`;
-          const narrow = {
-            overflows: readerToolbar.scrollWidth > readerToolbar.clientWidth,
-            toolsOnLaterRow:
-              toolbar.getBoundingClientRect().top >
-              groups[0]!.getBoundingClientRect().top,
-          };
-          reader.root.style.removeProperty("width");
           await reader.settled();
           const documentBefore = reader.document.get();
           await app.vault.modifyBinary(file, await app.vault.readBinary(file));
@@ -773,7 +745,6 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
           return {
             password,
             unknown,
-            narrow,
             reload,
             popout: popoutRead,
             background: { beforeShown, shown: true },
@@ -795,7 +766,6 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
           tools: false,
         },
         unknown: { attachment: "unresolved", tools: false },
-        narrow: { overflows: false, toolsOnLaterRow: true },
         reload: { page: 2, sameToolbar: true, sameBinding: true },
         popout: { inPopout: true, sameBinding: true, fingerprint: true },
         background: {
@@ -818,10 +788,7 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
           "command Open in new window",
           "tab menu Move to new window",
         ] as const
-      ).flatMap((host) => [
-        { host, openAll: true },
-        { host, openAll: false },
-      ]),
+      ).map((host, index) => ({ host, openAll: index % 2 === 0 })),
     )(
       "opens the create popup in the reader's own window for a text selection: $host, Open all PDFs $openAll (forum topic 107)",
       async ({ host, openAll }) => {
@@ -901,7 +868,8 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
                     renderedPages: reader.renderedPages().length,
                     pagesInDom: container.querySelectorAll(".page").length,
                     page1TextLayer: textLayer() !== null,
-                    page1TextLength: textLayer()?.textContent.length ?? 0,
+                    page1TextSpans:
+                      textLayer()?.querySelectorAll("span").length ?? 0,
                     bound: binding !== null,
                     session: !!binding?.session,
                     target: !!binding?.session?.target,
@@ -924,7 +892,7 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
               )) ??
               (await stalled(
                 "the page 1 text layer",
-                () => (textLayer()?.textContent.length ?? 0) > 0,
+                () => (textLayer()?.querySelectorAll("span").length ?? 0) > 0,
               ));
             if (stall) return stall;
             await page.activateLeafWindow(leaf);

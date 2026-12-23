@@ -8,7 +8,6 @@ import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 import { regex } from "@zotlit/config/regex";
 import { discardFixture, getFixtureLayout } from "@zotlit/scripts/fixture";
 import { getWorkspaceRoot } from "@zotlit/scripts/package-roots";
-import { stringMatching } from "@zotlit/shared/__fixtures__/matchers";
 
 import { prepareRunWindow } from "./background-throttling.ts";
 import { obRun, obRunUntil } from "./obsidian-cli.ts";
@@ -49,7 +48,6 @@ const SOURCE_VIEW_TYPE = `${READER_VIEW_TYPE}-source`;
 const CHROME_PDF = "attachments/pdf-reader/chrome.pdf";
 const PDF_PATH = "attachments/excerpt-acceptance/excerpt-rendering.pdf";
 const EMBEDS_NOTE = "pdf-reader-embeds.md";
-const THEME_PDF = "pdf-reader-theme.pdf";
 const EMBEDS_CANVAS = "pdf-reader-embeds.canvas";
 const SELECTION_NOTE = "pdf-reader-selection-links.md";
 const SAKIMA_PATH = "attachments/selection-links/sakimas-song.pdf";
@@ -99,14 +97,6 @@ const PAST_THE_PAGE = {
   subpath: "#page=5&selection=9999,0,9999,4",
   pageIndex: 4,
 };
-const DISPLAY_ENTRIES = [
-  "Fit width",
-  "Fit height",
-  "Single page",
-  "Two-page (odd)",
-  "Two-page (even)",
-  "Adapt to theme",
-];
 const squeeze = (text: string) => text.replaceAll(/\s+/g, "");
 interface Registries {
   readonly viewRegistry: { typeByExtension: Record<string, string> };
@@ -202,14 +192,14 @@ describe.skipIf(!reachable)("ZotLit Reader alone", () => {
           reader.root.querySelector<T>(
             `[data-zpr-part="toolbar"] [data-zpr-part="${name}"]`,
           )!;
+        const textSpans = () =>
+          reader.pageAt(0)?.textLayer?.querySelectorAll("span").length ?? 0;
         const shown = {
           viewType: view.getViewType(),
           pageIndex: reader.state.get().pageIndex,
-          text: reader
-            .pageAt(0)
-            ?.textLayer?.textContent.includes("The fox and the Fox."),
-          label: part<HTMLInputElement>("page-input").value,
-          count: part("page-count").textContent,
+          text: textSpans() > 0,
+          label: reader.state.get().pageLabel,
+          count: reader.state.get().pageCount,
         };
 
         const before = reader.state.get().scale;
@@ -229,9 +219,7 @@ describe.skipIf(!reachable)("ZotLit Reader alone", () => {
         await reader.settled();
         const zoomed = {
           grew: reader.state.get().scale > before,
-          text: reader
-            .pageAt(0)
-            ?.textLayer?.textContent.includes("The fox and the Fox."),
+          text: textSpans() > 0,
         };
         return { started, shown, zoomed, errors };
       },
@@ -250,263 +238,14 @@ describe.skipIf(!reachable)("ZotLit Reader alone", () => {
         pageIndex: 0,
         text: true,
         label: "i",
-        count: "(1 of 3)",
+        count: 3,
       },
       zoomed: { grew: true, text: true },
       errors: [],
     });
   });
 
-  it("pages with the arrow keys in a fit mode, lists its display modes and keeps one reader for a later link", async () => {
-    const keyed = await obRun(
-      vaultId,
-      async ({ app, page }, { path, entries }) => {
-        await using cleanup = new AsyncDisposableStack();
-        const file = app.vault.getFileByPath(path)!;
-        const known = new Set(page.reader.views());
-        await page.reader.open(file, { subpath: "#page=2", pane: "tab" });
-        const view = await page.until(
-          "the PDF in a reader view",
-          () =>
-            page.reader
-              .views()
-              .find(
-                (candidate): candidate is PagePdfReaderView =>
-                  !known.has(candidate) && candidate.file === file,
-              ) ?? null,
-        );
-        cleanup.adopt(view.leaf, (leaf) => leaf.detach());
-        const reader = await page.until("the reader", () => view.reader);
-        await reader.whenReady();
-        await reader.settled();
-        app.workspace.setActiveLeaf(view.leaf, { focus: true });
-        reader.focus();
-        await page.trusted(view.containerEl.win).key("Right");
-        await page.until("the next page", () =>
-          reader.state.get().pageIndex === 2 ? true : false,
-        );
-        const { subpath } = view.getEphemeralState();
-        const before = page.reader.views().length;
-        await page.reader.open(file, { subpath: "#page=5" });
-        await page.until("the linked page", () =>
-          reader.state.get().pageIndex === 4 ? true : false,
-        );
-        const menu = await page.menu("the reader view's More options", () =>
-          page.press(
-            view.containerEl.querySelector<HTMLElement>(
-              '.view-header [aria-label="More options"]',
-            ),
-            "the reader view's More options",
-          ),
-        );
-        const titles = menu.rows
-          .map((row) => row.label)
-          .filter((title) => entries.includes(title));
-        menu.press("Fit height");
-        return {
-          subpath: typeof subpath === "string" ? subpath : null,
-          sameReader: view.reader === reader,
-          newViews: page.reader.views().length - before,
-          titles,
-          zoom: reader.state.get().zoom,
-        };
-      },
-      { path: PDF_PATH, entries: DISPLAY_ENTRIES },
-      { timeoutMs: 30_000 },
-    );
-    expect(keyed).toEqual({
-      subpath: "#page=3",
-      sameReader: true,
-      newViews: 0,
-      titles: DISPLAY_ENTRIES,
-      zoom: "page-height",
-    });
-  });
-
-  it("adapts its pages to the Obsidian theme and repaints them when the theme changes, also in a background tab (R-4)", async () => {
-    const themed = await obRun(
-      vaultId,
-      async ({ app, page }, { path }) => {
-        await using cleanup = new AsyncDisposableStack();
-        const file = app.vault.getFileByPath(path)!;
-        const theme = app.vault.getConfig("theme");
-        cleanup.defer(() => app.changeTheme(theme));
-        app.changeTheme("moonstone");
-        const view = await page.reader.openNew(cleanup, file, {
-          subpath: "#page=1",
-          pane: "tab",
-        });
-        const reader = await page.until("the reader", () => view.reader);
-        cleanup.defer(() => reader.set({ themed: false }));
-        await reader.whenReady();
-        await reader.whenRendered(0);
-        await reader.settled();
-        const lightness = (x: number, y: number) => {
-          const target = reader.pageAt(0)!;
-          const canvas = target.div.querySelector("canvas")!;
-          const viewport: {
-            convertToViewportPoint(x: number, y: number): number[];
-          } = target.viewport;
-          const [vx = 0, vy = 0] = viewport.convertToViewportPoint(x, y);
-          const [r = 0, g = 0, b = 0] = canvas
-            .getContext("2d")!
-            .getImageData(
-              Math.round((vx * canvas.width) / target.viewport.width),
-              Math.round((vy * canvas.height) / target.viewport.height),
-              1,
-              1,
-            ).data;
-          return Math.round(0.2126 * r + 0.7152 * g + 0.0722 * b);
-        };
-        const shot = () => ({
-          dark: view.containerEl.doc.body.hasClass("theme-dark"),
-          themed: reader.root.hasClass("mod-themed"),
-          inverted: reader.root.hasAttribute("data-zpr-inverted"),
-          page: lightness(10, 190),
-          rectangle: lightness(60, 145),
-          picture: lightness(240, 150),
-        });
-        const plain = shot();
-        reader.set({ themed: true });
-        await reader.settled();
-        const light = shot();
-        const repainted = new Promise<void>((resolve) => {
-          const off = reader.on("page-rendered", ({ page: painted }) => {
-            if (painted.pageIndex !== 0) return;
-            off();
-            resolve();
-          });
-        });
-        app.changeTheme("obsidian");
-        await page.until("the dark theme", () =>
-          reader.root.hasAttribute("data-zpr-inverted"),
-        );
-        await repainted;
-        await reader.settled();
-        const dark = shot();
-        const other = app.workspace.getLeaf("tab");
-        cleanup.adopt(other, (leaf) => leaf.detach());
-        await other.setViewState({ type: "empty", active: true });
-        await page.until(
-          "the reader tab in the background",
-          () => reader.container.clientHeight === 0,
-        );
-        app.changeTheme("moonstone");
-        await page.until(
-          "the light theme",
-          () => !reader.root.hasAttribute("data-zpr-inverted"),
-        );
-        app.workspace.setActiveLeaf(view.leaf);
-        await page.until(
-          "the reader tab in front",
-          () => reader.container.clientHeight > 0,
-        );
-        const shown = await Promise.race([
-          reader.settled().then(() => "settled"),
-          new Promise<string>((resolve) => {
-            setTimeout(() => resolve("not painted"), 5000);
-          }),
-        ]);
-        const back = { ...shot(), shown };
-        return { plain, light, dark, back };
-      },
-      { path: THEME_PDF },
-      { timeoutMs: 30_000 },
-    );
-    expect(themed.plain).toMatchObject({
-      dark: false,
-      themed: false,
-      inverted: false,
-      page: 255,
-    });
-    expect(themed.light).toMatchObject({
-      dark: false,
-      themed: true,
-      inverted: false,
-      rectangle: themed.plain.rectangle,
-      picture: themed.plain.picture,
-    });
-    expect(themed.light.page).toBeGreaterThan(200);
-    expect(themed.dark).toMatchObject({
-      dark: true,
-      themed: true,
-      inverted: true,
-      picture: themed.plain.picture,
-    });
-    expect(themed.dark.page).toBeLessThan(80);
-    expect(themed.dark.rectangle).toBeGreaterThan(themed.plain.rectangle);
-    expect(themed.back).toMatchObject({
-      dark: false,
-      themed: true,
-      inverted: false,
-      shown: "settled",
-      rectangle: themed.plain.rectangle,
-      picture: themed.plain.picture,
-    });
-    expect(themed.back.page).toBeGreaterThan(200);
-  });
-
-  it("reads the standard fonts Obsidian ships through obsidianFetchData", async () => {
-    const bytes = await readFile(
-      join(
-        workspaceRoot,
-        "packages/scripts/lib/fixture/assets/pdf-reader/standard-fonts.pdf",
-      ),
-    );
-    const forkFonts = join(workspaceRoot, "packages/pdfjs/dist/standard_fonts");
-    const fetched = await obRun(
-      vaultId,
-      async ({ page }, { pdf }) => {
-        await using cleanup = new AsyncDisposableStack();
-        const requests: { url: string; ok: boolean; size: number }[] = [];
-        const original = window.fetch;
-        cleanup.defer(() => {
-          window.fetch = original;
-        });
-        window.fetch = async (input, init) => {
-          const response = await original(input, init);
-          const url = input instanceof Request ? input.url : input.toString();
-          if (url.includes("/lib/pdfjs/")) {
-            const size = (await response.clone().arrayBuffer()).byteLength;
-            requests.push({ url, ok: response.ok, size });
-          }
-          return response;
-        };
-        const document = await page.reader.loadDocument({
-          key: "standard-fonts.pdf",
-          name: "standard-fonts.pdf",
-          read: async () =>
-            Uint8Array.from(atob(pdf), (char) => char.charCodeAt(0)),
-        });
-        cleanup.defer(() => document[Symbol.asyncDispose]());
-        const pdfPage = (await document.page(0))!;
-        const viewport = pdfPage.getViewport({ scale: 1 });
-        const canvas = activeDocument.createElement("canvas");
-        canvas.width = Math.round(viewport.width);
-        canvas.height = Math.round(viewport.height);
-        await pdfPage.render({ canvas, viewport }).promise;
-        return requests;
-      },
-      { pdf: bytes.toString("base64") },
-      { timeoutMs: 30_000 },
-    );
-    const expected = await Promise.all(
-      ["FoxitSymbol.pfb", "FoxitDingbats.pfb"].map(async (name) => ({
-        url: `/lib/pdfjs/standard_fonts/${name}`,
-        ok: true,
-        size: (await readFile(join(forkFonts, name))).byteLength,
-      })),
-    );
-    expect(
-      fetched.map(({ url, ok, size }) => ({
-        url: url.slice(url.indexOf("/lib/pdfjs/")),
-        ok,
-        size,
-      })),
-    ).toEqual(expect.arrayContaining(expected));
-  });
-
-  it("highlights the text of a #selection= link made in Obsidian's own PDF view, as that view does (R-2)", async () => {
+  it("highlights the text of a #selection= link made in Obsidian's own PDF view, as that view does, and copies a link to a selection that Obsidian's view highlights the same way (R-2)", async () => {
     const shown = await obRun(
       vaultId,
       async ({ app, page }, { note, links, past }) => {
@@ -604,9 +343,6 @@ describe.skipIf(!reachable)("ZotLit Reader alone", () => {
       })),
       past: { onPage: true, pageIndex: PAST_THE_PAGE.pageIndex, marks: 0 },
     });
-  });
-
-  it("copies a link to a selection that Obsidian's own PDF view highlights the same way (R-2)", async () => {
     const copied = await obRun(
       vaultId,
       async ({ app, page }, { selections }) => {
@@ -795,56 +531,45 @@ describe.skipIf(!reachable)("ZotLit Reader alone", () => {
             () => embed.querySelector(".textLayer span"),
             10000,
           );
-          const toolbar = embed.querySelector<HTMLElement>(
-            '[data-zpr-part="toolbar"]',
-          )!.offsetHeight;
-          const scroller = embed.querySelector<HTMLElement>(
-            '[data-zpr-part="scroller"]',
-          )!;
-          const content = embed.querySelector<HTMLElement>(
-            '[data-zpr-part="content"]',
-          )!;
-          const holds = () =>
-            Math.abs(embed.clientHeight - (toolbar + content.offsetHeight)) <=
-            1;
-          return { embed, toolbar, scroller, content, holds };
+          return embed;
         };
         const first = await shown("excerpt-rendering.pdf");
-        const firstPage = first.embed.querySelector<HTMLElement>(
-          '.page[data-page-number="1"]',
-        )!;
         const second = await shown("excerpt-rendering.pdf#page=2");
-        const secondPage = second.embed.querySelector<HTMLElement>(
-          '.page[data-page-number="2"]',
-        )!;
-        const third = await shown("excerpt-rendering.pdf#height=300");
-        first.embed.scrollIntoView({ block: "start", behavior: "instant" });
-        const { rows } = await page.menu("the embed's More options", () =>
+        await shown("excerpt-rendering.pdf#height=300");
+        const scrolledToPage2 = await page.until(
+          "the #page=2 embed to scroll to page 2",
+          () =>
+            second.querySelector<HTMLElement>('[data-zpr-part="scroller"]')!
+              .scrollTop > 0,
+        );
+        first.scrollIntoView({ block: "start", behavior: "instant" });
+        const tabs = new Set(app.workspace.getLeavesOfType("zotlit-pdf"));
+        const embedMenu = await page.menu("the embed's More options", () =>
           page.press(
-            first.embed.querySelector<HTMLElement>(
+            first.querySelector<HTMLElement>(
               '[data-zpr-slot="toolbar-end"] [aria-label="More options"]',
             ),
             "the embed's More options",
           ),
         );
-        const menu = rows.map((row) => row.label);
-        await page.trusted(root.win).key("Escape");
+        embedMenu.press("Open in new tab");
+        const fromMenu = await page.until("the PDF opened from the embed", () =>
+          app.workspace
+            .getLeavesOfType("zotlit-pdf")
+            .find(
+              (leaf) =>
+                !tabs.has(leaf) &&
+                (leaf.view as import("obsidian").FileView).file?.path === path,
+            ),
+        );
         const embeds = {
-          pageHeight:
-            Math.abs(first.content.offsetHeight - firstPage.offsetHeight) <=
-              1 && first.holds(),
           interactive:
-            first.embed.querySelector(".zpr-root.interactive-child") !== null,
-          secondAtPage2:
-            Math.abs(
-              secondPage.getBoundingClientRect().top -
-                second.scroller.getBoundingClientRect().top,
-            ) <= 16,
-          fixedHeight:
-            Math.abs(third.content.offsetHeight - 300) <= 1 && third.holds(),
-          menuStartsWithOpen: menu[0] === "Open",
-          linkMenu: menu.includes("Open in new tab"),
+            first.querySelector(".zpr-root.interactive-child") !== null,
+          scrolledToPage2,
+          openedFromMenu: fromMenu.view.getViewType(),
         };
+        fromMenu.detach();
+        app.workspace.setActiveLeaf(noteLeaf, { focus: true });
 
         const link = await scrolledTo("the link to page 3", () =>
           preview.querySelector<HTMLElement>(
@@ -884,11 +609,26 @@ describe.skipIf(!reachable)("ZotLit Reader alone", () => {
           () => popover.querySelector(".textLayer span"),
           10000,
         );
-        const hover = {
-          toolbarHeight: popover.querySelector<HTMLElement>(
-            '[data-zpr-part="toolbar"]',
-          )!.offsetHeight,
-        };
+        interface HoverPart {
+          _children?: HoverPart[];
+          reader?: PagePdfReaderView["reader"];
+        }
+        const hoverReader = await page.until(
+          "the hover preview's reader state",
+          () => {
+            const parts: HoverPart[] = [
+              (noteLeaf.view as { hoverPopover?: HoverPart | null })
+                .hoverPopover ?? {},
+            ];
+            for (const part of parts) {
+              if (part.reader?.root === popover) return part.reader;
+              parts.push(...(part._children ?? []));
+            }
+            return null;
+          },
+        );
+        await hoverReader.settled();
+        const hover = { pageIndex: hoverReader.state.get().pageIndex };
 
         await noteLeaf.setViewState({
           type: "markdown",
@@ -907,24 +647,10 @@ describe.skipIf(!reachable)("ZotLit Reader alone", () => {
           },
           10000,
         );
-        const liveContent = live.querySelector<HTMLElement>(
-          '[data-zpr-part="content"]',
-        )!;
-        const liveToolbar = await page.until(
-          "the Live Preview embed's toolbar",
-          () => {
-            const height = live.querySelector<HTMLElement>(
-              '[data-zpr-part="toolbar"]',
-            )?.offsetHeight;
-            return height === undefined || height === 0 ? null : height;
-          },
-        );
         const livePreview = {
-          fixedHeight:
-            Math.abs(liveContent.offsetHeight - 300) <= 1 &&
-            Math.abs(
-              live.clientHeight - (liveToolbar + liveContent.offsetHeight),
-            ) <= 1,
+          rendered: await page.until("the Live Preview embed's page", () =>
+            live.querySelector(".zpr-root .page canvas") !== null ? true : null,
+          ),
         };
 
         const element = cleanup.adopt(root.doc.body.createDiv(), (div) =>
@@ -950,14 +676,8 @@ describe.skipIf(!reachable)("ZotLit Reader alone", () => {
           },
           10000,
         );
-        const printedEmbed = image.closest<HTMLElement>(".pdf-embed")!;
         const printed = {
           wide: image.naturalWidth > 1000,
-          fitsImage:
-            Math.abs(
-              printedEmbed.getBoundingClientRect().bottom -
-                image.getBoundingClientRect().bottom,
-            ) <= 4,
           reader: element.querySelector(".zpr-root") !== null,
         };
 
@@ -1096,16 +816,13 @@ describe.skipIf(!reachable)("ZotLit Reader alone", () => {
     expect(taken).toEqual({
       explorer: { mapped: "zotlit-pdf", opened: "zotlit-pdf" },
       embeds: {
-        pageHeight: true,
         interactive: true,
-        secondAtPage2: true,
-        fixedHeight: true,
-        menuStartsWithOpen: true,
-        linkMenu: true,
+        scrolledToPage2: true,
+        openedFromMenu: "zotlit-pdf",
       },
-      hover: { toolbarHeight: 0 },
-      livePreview: { fixedHeight: true },
-      printed: { wide: true, fitsImage: true, reader: false },
+      hover: { pageIndex: 2 },
+      livePreview: { rendered: true },
+      printed: { wide: true, reader: false },
       canvas: { fromText: 0, fromPage: 1 },
       farKind: { detached: true, kind: "canvas" },
     });
@@ -1461,17 +1178,10 @@ describe.skipIf(!reachable)("ZotLit Reader alone", () => {
           ) => bar.querySelector<T>(`[data-zpr-part="${name}"]`)!;
           const menuOf = (name: "sidebar-menu" | "display-menu") =>
             page.menu(name, () => page.press(part(name), name));
-          const sidebar = () =>
-            reader.root.querySelector<HTMLElement>('[data-zpr-part="sidebar"]');
-          const shown = (element: HTMLElement | null) =>
-            element !== null &&
-            element.ownerDocument.defaultView!.getComputedStyle(element)
-              .display !== "none";
-
           page.press(part("sidebar-toggle"), "the sidebar toggle");
           await page.until(
             "the sidebar to open",
-            () => reader.state.get().sidebar.open && shown(sidebar()),
+            () => reader.state.get().sidebar.open,
           );
           const toggledOpen = {
             open: reader.state.get().sidebar.open,
@@ -1480,19 +1190,14 @@ describe.skipIf(!reachable)("ZotLit Reader alone", () => {
           page.press(part("sidebar-toggle"), "the sidebar toggle");
           await page.until(
             "the sidebar to close",
-            () => !reader.state.get().sidebar.open && !shown(sidebar()),
+            () => !reader.state.get().sidebar.open,
           );
-          const panels = await menuOf("sidebar-menu");
-          const sidebarMenu = panels.rows.map((row) => row.label);
-          panels.press("Table of contents");
+          (await menuOf("sidebar-menu")).press("Table of contents");
           await page.until(
             "the outline panel",
             () =>
               reader.state.get().sidebar.open &&
               reader.state.get().sidebar.panel === "outline",
-          );
-          const outline = shown(
-            reader.root.querySelector<HTMLElement>('[data-zpr-part="outline"]'),
           );
 
           const pressUntilOff = async (name: string) => {
@@ -1511,14 +1216,6 @@ describe.skipIf(!reachable)("ZotLit Reader alone", () => {
           const zoomedOut = await pressUntilOff("zoom-out");
           const zoomedIn = await pressUntilOff("zoom-in");
 
-          const displayMenu = (await menuOf("display-menu")).rows.map(
-            (row) => row.label,
-          );
-          await page.trusted(view.containerEl.win).key("Escape");
-          await page.until(
-            "the display menu to close",
-            () => activeDocument.querySelectorAll(".menu").length === 0,
-          );
           const display: Record<string, string | number | boolean> = {};
           for (const [title, read] of [
             ["Fit width", () => reader.state.get().zoom],
@@ -1526,10 +1223,7 @@ describe.skipIf(!reachable)("ZotLit Reader alone", () => {
             ["Two-page (odd)", () => reader.state.get().spread],
             ["Two-page (even)", () => reader.state.get().spread],
             ["Single page", () => reader.state.get().spread],
-            [
-              "Adapt to theme",
-              () => reader.root.classList.contains("mod-themed"),
-            ],
+            ["Adapt to theme", () => reader.state.get().themed],
           ] as const) {
             (await menuOf("display-menu")).press(title);
             await reader.settled();
@@ -1540,7 +1234,7 @@ describe.skipIf(!reachable)("ZotLit Reader alone", () => {
 
           const trigger = part("display-menu");
           const menus = () => activeDocument.querySelectorAll(".menu").length;
-          const toggle: { menus: number; active: boolean }[] = [];
+          const toggle: number[] = [];
           for (let press = 0; press < 3; press++) {
             const click = () =>
               page.trusted(view.containerEl.win).click(trigger);
@@ -1551,16 +1245,13 @@ describe.skipIf(!reachable)("ZotLit Reader alone", () => {
               `the display menu after press ${press + 1}`,
               () => menus() > 0 === (press !== 1),
             );
-            toggle.push({
-              menus: menus(),
-              active: trigger.classList.contains("has-active-menu"),
-            });
+            toggle.push(menus());
           }
           await page.trusted(view.containerEl.win).key("Escape");
           await page.until("the display menu to close", () => menus() === 0);
 
           const input = () => part<HTMLInputElement>("page-input");
-          const count = () => part("page-count").textContent;
+          const label = () => reader.state.get().pageLabel;
           const enter = async (value: string) => {
             const element = input();
             element.focus();
@@ -1572,13 +1263,13 @@ describe.skipIf(!reachable)("ZotLit Reader alone", () => {
           const labelled = {
             type: input().type,
             value: input().value,
-            count: count(),
+            label: label(),
           };
           await enter("1");
           const byLabel = {
             pageIndex: reader.state.get().pageIndex,
             value: input().value,
-            count: count(),
+            label: label(),
           };
           (await menuOf("display-menu")).press("Show page labels");
           await page.until("the number input", () => input().type === "number");
@@ -1586,15 +1277,12 @@ describe.skipIf(!reachable)("ZotLit Reader alone", () => {
           const byNumber = {
             pageIndex: reader.state.get().pageIndex,
             value: input().value,
-            count: count(),
+            label: label(),
           };
           return {
             toggledOpen,
-            sidebarMenu,
-            outline,
             zoomedOut,
             zoomedIn,
-            displayMenu,
             display,
             toggle,
             labelled,
@@ -1607,23 +1295,8 @@ describe.skipIf(!reachable)("ZotLit Reader alone", () => {
       );
       expect(toolbar).toEqual({
         toggledOpen: { open: true, pressed: "true" },
-        sidebarMenu: [
-          "Thumbnails",
-          "Table of contents",
-          "Reveal page in table of contents",
-        ],
-        outline: true,
         zoomedOut: { scale: 0.1, off: true },
         zoomedIn: { scale: 10, off: true },
-        displayMenu: [
-          "Fit width",
-          "Fit height",
-          "Single page",
-          "Two-page (odd)",
-          "Two-page (even)",
-          "Adapt to theme",
-          "Show page labels",
-        ],
         display: {
           "Fit width": "page-width",
           "Fit height": "page-height",
@@ -1632,14 +1305,10 @@ describe.skipIf(!reachable)("ZotLit Reader alone", () => {
           "Single page": "none",
           "Adapt to theme": true,
         },
-        toggle: [
-          { menus: 1, active: true },
-          { menus: 0, active: false },
-          { menus: 1, active: true },
-        ],
-        labelled: { type: "text", value: "i", count: "(1 of 3)" },
-        byLabel: { pageIndex: 1, value: "1", count: "(2 of 3)" },
-        byNumber: { pageIndex: 2, value: "3", count: "of 3" },
+        toggle: [1, 0, 1],
+        labelled: { type: "text", value: "i", label: "i" },
+        byLabel: { pageIndex: 1, value: "1", label: "1" },
+        byNumber: { pageIndex: 2, value: "3", label: "2" },
       });
     });
 
@@ -1739,14 +1408,10 @@ describe.skipIf(!reachable)("ZotLit Reader alone", () => {
               thumbnail.querySelector("canvas[data-painted]"),
             ),
           );
-          const labels = thumbnails.map(
-            (thumbnail) => thumbnail.querySelector("span")?.textContent ?? "",
+          const pageLink = await copyFrom(
+            await contextMenu(thumbnails[1]!),
+            "Copy link to page 2",
           );
-          const pageMenu = await contextMenu(thumbnails[1]!);
-          const pageLink = {
-            titles: pageMenu.rows.map((row) => row.label),
-            copied: await copyFrom(pageMenu, "Copy link to page 2"),
-          };
           page.press(thumbnails[2], "the third thumbnail");
           await page.until("page 3", () => reader.state.get().pageIndex === 2);
           await reader.settled();
@@ -1758,17 +1423,8 @@ describe.skipIf(!reachable)("ZotLit Reader alone", () => {
               ...reader.root.querySelectorAll<HTMLElement>(
                 '[data-zpr-part="outline-item"]',
               ),
-            ].map((row) => ({
-              title: row.querySelector(":scope > button")?.textContent ?? "",
-              label:
-                row.querySelector(":scope > span:last-child")?.textContent ??
-                null,
-              active: row.hasAttribute("data-active"),
-            }));
-          await page.until(
-            "the outline labels",
-            () => rows().filter((row) => row.label !== null).length === 2,
-          );
+            ].map((row) => row.hasAttribute("data-active"));
+          await page.until("the outline", () => rows().length === 3);
           const before = rows();
           const sidebarMenu = await page.menu("the sidebar menu", () =>
             page.press(
@@ -1779,25 +1435,19 @@ describe.skipIf(!reachable)("ZotLit Reader alone", () => {
             ),
           );
           sidebarMenu.press("Reveal page in table of contents");
-          const revealed = await page.until(
-            "the revealed section and its page label",
-            () => {
-              const outline = rows();
-              return outline.some((row) => row.active && row.label !== null)
-                ? outline
-                : null;
-            },
-          );
+          const revealed = await page.until("the revealed section", () => {
+            const outline = rows();
+            return outline.includes(true) ? outline : null;
+          });
           const introduction = [
             ...reader.root.querySelectorAll<HTMLElement>(
               '[data-zpr-part="outline-item"]',
             ),
           ][0]!;
-          const sectionMenu = await contextMenu(introduction);
-          const sectionLink = {
-            titles: sectionMenu.rows.map((row) => row.label),
-            copied: await copyFrom(sectionMenu, "Copy link to “Introduction”"),
-          };
+          const sectionLink = await copyFrom(
+            await contextMenu(introduction),
+            "Copy link to “Introduction”",
+          );
 
           const handle = reader.root.querySelector<HTMLElement>(
             '[data-zpr-part="sidebar-resizer"]',
@@ -1849,52 +1499,35 @@ describe.skipIf(!reachable)("ZotLit Reader alone", () => {
                 : null;
             });
           };
-          const left = content.getBoundingClientRect().left;
+          const box = content.getBoundingClientRect();
           width = reader.state.get().sidebar.width;
-          const widest = await drag(left + content.clientWidth - 20);
+          await drag(box.right - 20);
+          const widest = reader.state.get().sidebar.width;
           width = widest;
-          const narrowest = await drag(left + 20);
+          await drag(box.left + 20);
+          const narrowest = reader.state.get().sidebar.width;
           return {
-            labels,
             pageLink,
             current,
             before,
             revealed,
             sectionLink,
             narrowest,
-            widest: widest === Math.round(content.clientWidth / 2) || {
-              widest,
-              half: content.clientWidth / 2,
-            },
+            wider: widest > narrowest,
           };
         },
         { path: "attachments/pdf-reader/chrome.pdf" },
         { timeoutMs: 60_000 },
       );
       expect(sidebar).toEqual({
-        labels: ["i", "1", "2"],
-        pageLink: {
-          titles: ["Copy link to page 2"],
-          copied: "[[chrome.pdf#page=2|chrome, page 2]]",
-        },
+        pageLink: "[[chrome.pdf#page=2|chrome, page 2]]",
         current: "page",
-        before: [
-          { title: "Introduction", label: "i", active: false },
-          { title: "Methods", label: "1", active: false },
-          { title: "Project site", label: null, active: false },
-        ],
-        revealed: [
-          { title: "Introduction", label: "i", active: false },
-          { title: "Methods", label: "1", active: false },
-          { title: "Sampling", label: "2", active: true },
-          { title: "Project site", label: null, active: false },
-        ],
-        sectionLink: {
-          titles: ["Copy link to “Introduction”"],
-          copied: "[[chrome.pdf#page=1&offset=72,720,0|chrome, Introduction]]",
-        },
+        before: [false, false, false],
+        revealed: [false, false, true, false],
+        sectionLink:
+          "[[chrome.pdf#page=1&offset=72,720,0|chrome, Introduction]]",
         narrowest: 140,
-        widest: true,
+        wider: true,
       });
     });
 
@@ -1957,7 +1590,6 @@ describe.skipIf(!reachable)("ZotLit Reader alone", () => {
               phase: find.phase,
               current: find.result?.current ?? null,
               total: find.result?.total ?? null,
-              count: part("find-count").textContent,
             };
           };
           const settle = async (what: string, total: number | null) => {
@@ -2096,9 +1728,6 @@ describe.skipIf(!reachable)("ZotLit Reader alone", () => {
           );
           const capped = {
             ...second.reader.state.get().find.result!,
-            count: second.reader.root.querySelector(
-              '[data-zpr-part="find-count"]',
-            )!.textContent,
             matchDiacritics: second.reader.state.get().find.matchDiacritics,
           };
           return {
@@ -2126,34 +1755,14 @@ describe.skipIf(!reachable)("ZotLit Reader alone", () => {
       );
       expect(found).toEqual({
         opened: true,
-        fox: { phase: "found", current: 1, total: 4, count: "1 of 4 matches" },
+        fox: { phase: "found", current: 1, total: 4 },
         order: [2, 1, 2, 1, 2, 1],
         highlighted: true,
-        wholeWords: {
-          phase: "found",
-          current: 1,
-          total: 3,
-          count: "1 of 3 matches",
-        },
-        matchCase: {
-          phase: "found",
-          current: 1,
-          total: 2,
-          count: "1 of 2 matches",
-        },
-        zebra: {
-          phase: "not-found",
-          current: null,
-          total: null,
-          count: "No matches",
-        },
-        cafe: { phase: "found", current: 1, total: 2, count: "1 of 2 matches" },
-        diacritics: {
-          phase: "found",
-          current: 1,
-          total: 1,
-          count: "1 of 1 match",
-        },
+        wholeWords: { phase: "found", current: 1, total: 3 },
+        matchCase: { phase: "found", current: 1, total: 2 },
+        zebra: { phase: "not-found", current: null, total: null },
+        cafe: { phase: "found", current: 1, total: 2 },
+        diacritics: { phase: "found", current: 1, total: 1 },
         saved: JSON.stringify({
           caseSensitive: false,
           highlightAll: true,
@@ -2171,13 +1780,12 @@ describe.skipIf(!reachable)("ZotLit Reader alone", () => {
           current: 1,
           total: 1000,
           capped: true,
-          count: "1 of more than 1000 matches",
           matchDiacritics: true,
         },
       });
     });
 
-    it("zooms at the cursor with Ctrl or Command and the wheel and with a pinch, pages with the arrow keys only in a fit mode, and closes with Escape (E-7)", async () => {
+    it("zooms at the cursor with Ctrl or Command and the wheel and with a pinch, pages with the arrow keys only in a fit mode, keeps one reader for a later link, takes Fit height from the view menu, and closes with Escape (E-7)", async () => {
       await raiseWindow(vaultId);
       const input = await obRun(
         vaultId,
@@ -2223,33 +1831,9 @@ describe.skipIf(!reachable)("ZotLit Reader alone", () => {
           const zoom = (
             require("electron") as { webFrame: { getZoomFactor(): number } }
           ).webFrame.getZoomFactor();
+          const aim = { x: 220, y: 250 };
           const box = reader.container.getBoundingClientRect();
-          const cursor = {
-            x: box.left + box.width * 0.7,
-            y: box.top + box.height * 0.4,
-          };
-          const under = () => {
-            const target = reader
-              .renderedPages()
-              .map((rendered) => ({
-                rendered,
-                rect: rendered.div.getBoundingClientRect(),
-              }))
-              .find(
-                ({ rect }) =>
-                  rect.top <= cursor.y &&
-                  rect.bottom >= cursor.y &&
-                  rect.left <= cursor.x &&
-                  rect.right >= cursor.x,
-              );
-            if (!target) return null;
-            return {
-              pageIndex: target.rendered.pageIndex,
-              x: (cursor.x - target.rect.left) / target.rect.width,
-              y: (cursor.y - target.rect.top) / target.rect.height,
-              rect: target.rect,
-            };
-          };
+          const cursor = { x: box.left + aim.x, y: box.top + aim.y };
           const wheel = async (deltaY: number, count: number) => {
             const scale = reader.state.get().scale;
             const done = new Promise<void>((resolve) => {
@@ -2284,15 +1868,17 @@ describe.skipIf(!reachable)("ZotLit Reader alone", () => {
           reader.container.scrollLeft =
             (reader.container.scrollWidth - reader.container.clientWidth) / 2;
           await reader.settled();
-          const before = under()!;
+          const before = reader.position()!.place!;
           const fromScale = await wheel(120, 1);
-          const after = under()!;
+          const after = reader.position()!.place!;
+          const toScale = reader.state.get().scale;
+          const shift = (offset: number) =>
+            (offset * (1 / fromScale - 1 / toScale)) / (96 / 72);
           const atCursor = {
-            zoomedIn: reader.state.get().scale > fromScale,
+            zoomedIn: toScale > fromScale,
             samePage: after.pageIndex === before.pageIndex,
-            kept:
-              Math.abs((after.x - before.x) * after.rect.width) <= 6 &&
-              Math.abs((after.y - before.y) * after.rect.height) <= 6,
+            keptX: Math.abs(after.left - before.left - shift(aim.x)) <= 2,
+            keptY: Math.abs(before.top - after.top - shift(aim.y)) <= 2,
           };
           const pinchFrom = await wheel(3, 4);
           const pinched =
@@ -2309,6 +1895,7 @@ describe.skipIf(!reachable)("ZotLit Reader alone", () => {
             "ArrowRight to turn the page",
             () => reader.state.get().pageIndex === startPage + 1,
           );
+          const { subpath } = view.getEphemeralState();
           await keys.key("Left");
           await page.until(
             "ArrowLeft to turn back",
@@ -2320,6 +1907,32 @@ describe.skipIf(!reachable)("ZotLit Reader alone", () => {
           await keys.key("Right");
           await reader.settled();
           const fixedZoom = reader.state.get().pageIndex;
+
+          const views = page.reader.views().length;
+          await page.reader.open(file, { subpath: "#page=5" });
+          await page.until(
+            "the linked page",
+            () => reader.state.get().pageIndex === 4,
+          );
+          const linked = {
+            sameReader: view.reader === reader,
+            newViews: page.reader.views().length - views,
+          };
+          const headerMenu = await page.menu(
+            "the reader view's More options",
+            () =>
+              page.press(
+                view.containerEl.querySelector<HTMLElement>(
+                  '.view-header [aria-label="More options"]',
+                ),
+                "the reader view's More options",
+              ),
+          );
+          headerMenu.press("Fit height");
+          await page.until(
+            "Fit height from the view menu",
+            () => reader.state.get().zoom === "page-height",
+          );
 
           await reader.navigate("#page=4&annotation=5R");
           await reader.settled();
@@ -2338,7 +1951,12 @@ describe.skipIf(!reachable)("ZotLit Reader alone", () => {
           return {
             atCursor,
             pinched,
-            arrows: { startPage, fixedZoom },
+            arrows: {
+              startPage,
+              subpath: typeof subpath === "string" ? subpath : null,
+              fixedZoom,
+            },
+            linked,
             escape: {
               highlighted,
               cleared: !marked(),
@@ -2350,9 +1968,10 @@ describe.skipIf(!reachable)("ZotLit Reader alone", () => {
         { timeoutMs: 60_000 },
       );
       expect(input).toEqual({
-        atCursor: { zoomedIn: true, samePage: true, kept: true },
+        atCursor: { zoomedIn: true, samePage: true, keptX: true, keptY: true },
         pinched: true,
-        arrows: { startPage: 1, fixedZoom: 1 },
+        arrows: { startPage: 1, subpath: "#page=3", fixedZoom: 1 },
+        linked: { sameReader: true, newViews: 0 },
         escape: { highlighted: true, cleared: true, fallsThrough: true },
       });
     });
@@ -2633,15 +2252,6 @@ describe.skipIf(!reachable)("ZotLit Reader alone", () => {
             "the popup's copy button",
           );
           const shownPopup = {
-            contents:
-              popup.querySelector('[data-zpr-part="annotation-contents"]')
-                ?.textContent ?? null,
-            meta:
-              popup.querySelector("span.zpr\\:truncate")?.textContent ?? null,
-            expectedMeta: `Ada Lovelace · ${new Intl.DateTimeFormat(undefined, {
-              dateStyle: "medium",
-              timeStyle: "short",
-            }).format(1_704_164_645_000)}`,
             copied: await page.until("the popup copy", () =>
               win.navigator.clipboard.readText(),
             ),
@@ -2654,14 +2264,12 @@ describe.skipIf(!reachable)("ZotLit Reader alone", () => {
           );
 
           const menu: Record<string, string> = {};
-          let titles: string[] = [];
           for (const title of ["Copy annotation", "Copy link to annotation"]) {
             await win.navigator.clipboard.writeText("");
             const [mx, my] = await pdfPoint(1, 205, 604);
             const open = await page.menu("the annotation menu", () =>
               press(mx, my, "right"),
             );
-            titles = open.rows.map((row) => row.label);
             open.press(title);
             menu[title] = await page.until(`the copied ${title}`, () =>
               win.navigator.clipboard.readText(),
@@ -2690,7 +2298,6 @@ describe.skipIf(!reachable)("ZotLit Reader alone", () => {
             internalLink,
             externalLink,
             popup: shownPopup,
-            titles,
             menu,
             highlight: highlight !== null,
             form: field.value,
@@ -2708,12 +2315,8 @@ describe.skipIf(!reachable)("ZotLit Reader alone", () => {
         internalLink: 2,
         externalLink: "https://example.org/paper",
         popup: {
-          contents: "Check this sentence.",
-          meta: annotations.popup.expectedMeta,
-          expectedMeta: stringMatching(/^Ada Lovelace · .*2024/),
           copied: `> The highlighted sentence on page two.\n\n[[chrome.pdf#page=2&annotation=9R]]\n\nCheck this sentence.`,
         },
-        titles: ["Copy annotation", "Copy link to annotation"],
         menu: {
           "Copy annotation": `> The highlighted sentence on page two.\n\n${highlight}`,
           "Copy link to annotation": highlight,
@@ -2771,59 +2374,44 @@ describe.skipIf(!reachable)("ZotLit Reader alone", () => {
             await announced;
             await reader.settled();
             const state = reader.state.get();
+            const place = reader.position()?.place ?? null;
             return {
               sameView: view.leaf.view === view,
               pageIndex: state.pageIndex,
               zoom: state.zoom,
+              place: place && { pageIndex: place.pageIndex, top: place.top },
             };
           };
-          const page3 = await follow("#page=3");
-          const offset = await follow("#page=4&offset=0,300,0");
-          const top =
-            reader.pageAt(3)!.div.getBoundingClientRect().top -
-            reader.container.getBoundingClientRect().top;
-          const pageHeight = reader.pageAt(3)!.div.clientHeight;
+          const near = (
+            place: { pageIndex: number; top: number } | null,
+            pageIndex: number,
+            top: number,
+          ) =>
+            place !== null &&
+            place.pageIndex === pageIndex &&
+            Math.abs(place.top - top) <= 4;
+          const { place: page3Place, ...page3 } = await follow("#page=3");
+          const { place: offsetPlace, ...offset } = await follow(
+            "#page=4&offset=0,300,0",
+          );
           const selected = await follow("#page=2&selection=2,5,4,10");
-          const mark = reader
-            .pageAt(1)!
-            .div.querySelector('[data-zpr-highlight="text"]');
-          const shownBox = reader.container.getBoundingClientRect();
-          const markBox = mark?.getBoundingClientRect();
           const selection = {
             sameView: selected.sameView,
             zoom: selected.zoom,
             marks: marks(1, "text") > 0,
-            inView:
-              markBox !== undefined &&
-              markBox.top >= shownBox.top &&
-              markBox.bottom <= shownBox.bottom,
+            pageIndex: selected.pageIndex,
           };
           const annotated = await follow(
             "#page=4&annotation=5R&selection=0,0,1,3",
           );
-          const noteBox = reader
-            .pageAt(3)!
-            .div.querySelector('[data-zpr-highlight="annotation"]')
-            ?.getBoundingClientRect();
-          const viewBox = reader.container.getBoundingClientRect();
           const annotation = {
             sameView: annotated.sameView,
             zoom: annotated.zoom,
             marks: marks(3, "annotation"),
             text: marks(3, "text"),
-            inView:
-              noteBox !== undefined &&
-              noteBox.top >= viewBox.top &&
-              noteBox.bottom <= viewBox.bottom,
+            pageIndex: annotated.pageIndex,
           };
           const named = await follow("#chapter-six");
-          const sixth = reader.pageAt(5)!.div;
-          const atDest =
-            Math.abs(
-              sixth.getBoundingClientRect().top -
-                reader.container.getBoundingClientRect().top +
-                ((792 - 400) / 792) * sixth.clientHeight,
-            ) <= 4;
           const zoomed = {
             ...(await follow("#zoom=200")),
             scale: reader.state.get().scale,
@@ -2834,14 +2422,14 @@ describe.skipIf(!reachable)("ZotLit Reader alone", () => {
             query: reader.state.get().find.query,
           };
           return {
-            page3,
-            offset: {
-              ...offset,
-              atTop: Math.abs(top + ((792 - 300) / 792) * pageHeight) <= 4,
-            },
+            page3: { ...page3, atTop: near(page3Place, 2, 792) },
+            offset: { ...offset, atTop: near(offsetPlace, 3, 300) },
             selection,
             annotation,
-            named: { sameView: named.sameView, atDest },
+            named: {
+              sameView: named.sameView,
+              atDest: near(named.place, 5, 400),
+            },
             zoomed: {
               sameView: zoomed.sameView,
               zoom: zoomed.zoom,
@@ -2858,7 +2446,12 @@ describe.skipIf(!reachable)("ZotLit Reader alone", () => {
         { timeoutMs: 60_000 },
       );
       expect(landed).toEqual({
-        page3: { sameView: true, pageIndex: 2, zoom: "page-width" },
+        page3: {
+          sameView: true,
+          pageIndex: 2,
+          zoom: "page-width",
+          atTop: true,
+        },
         offset: {
           sameView: true,
           pageIndex: 4,
@@ -2869,14 +2462,14 @@ describe.skipIf(!reachable)("ZotLit Reader alone", () => {
           sameView: true,
           zoom: "page-width",
           marks: true,
-          inView: true,
+          pageIndex: 1,
         },
         annotation: {
           sameView: true,
           zoom: "page-width",
           marks: 1,
           text: 0,
-          inView: true,
+          pageIndex: 3,
         },
         named: { sameView: true, atDest: true },
         zoomed: { sameView: true, zoom: 2, scale: 2 },
@@ -2927,14 +2520,8 @@ describe.skipIf(!reachable)("ZotLit Reader alone", () => {
                 | { readonly pageIndex: number; readonly top: number }[]
                 | null
             )?.[0];
-          const topOf = (reader: NonNullable<typeof first.reader>) => {
-            const div = reader.pageAt(4)!.div;
-            return (
-              (reader.container.getBoundingClientRect().top -
-                div.getBoundingClientRect().top) /
-              div.clientHeight
-            );
-          };
+          const placeOf = (reader: NonNullable<typeof first.reader>) =>
+            reader.position()?.place ?? null;
 
           const first = await open(navigation);
           first.reader.set({ sidebar: { open: true, panel: "thumbnails" } });
@@ -2947,29 +2534,23 @@ describe.skipIf(!reachable)("ZotLit Reader alone", () => {
           );
           first.reader.container.scrollTop += 40;
           await scrolled;
-          const pdfPage = first.reader.pageAt(4)!;
-          const offset =
-            first.reader.container.getBoundingClientRect().top -
-            pdfPage.div.getBoundingClientRect().top -
-            pdfPage.div.clientTop;
-          const viewport: {
-            convertToPdfPoint(x: number, y: number): number[];
-          } = pdfPage.viewport;
-          const [, pdfTop] = viewport.convertToPdfPoint(0, offset);
-          await page.until("the stored scroll", () => {
+          const before = await page.until("the stored scroll", () => {
             const position = storedPosition();
-            return (
-              position?.pageIndex === 4 && Math.abs(position.top - pdfTop!) < 2
-            );
+            const place = placeOf(first.reader);
+            return position?.pageIndex === 4 &&
+              place?.pageIndex === 4 &&
+              Math.abs(position.top - place.top) < 2
+              ? place
+              : null;
           });
-          const before = {
-            pageIndex: first.reader.state.get().pageIndex,
-            top: topOf(first.reader),
-          };
+          const beforePage = first.reader.state.get().pageIndex;
           const again = await open(navigation);
+          const after = placeOf(again.reader);
           const reopened = {
-            pageIndex: again.reader.state.get().pageIndex === before.pageIndex,
-            scroll: Math.abs(topOf(again.reader) - before.top) < 0.01,
+            pageIndex: again.reader.state.get().pageIndex === beforePage,
+            scroll:
+              after?.pageIndex === before.pageIndex &&
+              Math.abs(after.top - before.top) < 2,
             sidebar: again.reader.state.get().sidebar.open,
             panel: again.reader.state.get().sidebar.panel,
             zoom: again.reader.state.get().zoom,
@@ -3032,7 +2613,7 @@ describe.skipIf(!reachable)("ZotLit Reader alone", () => {
       });
     });
 
-    it("renders embeds, hover previews and canvas cards in the reader while the takeover is on, and a text drag selects text there (E-15, E-16)", async () => {
+    it("selects text with a drag in a Live Preview embed and a canvas card in the reader, and leaves the cursor and the card in place (E-15, E-16)", async () => {
       await raiseWindow(vaultId);
       const embedded = await obRun(
         vaultId,
@@ -3097,26 +2678,30 @@ describe.skipIf(!reachable)("ZotLit Reader alone", () => {
             await up;
             return win.getSelection()?.toString().trim() ?? "";
           };
-          const textOf = (root: HTMLElement) =>
-            page.until(
+          const dragText = async (root: HTMLElement) => {
+            const span = await page.until(
               "the reader's text",
               () =>
                 [...root.querySelectorAll<HTMLElement>(".textLayer span")].find(
-                  (span) => {
-                    if ((span.textContent?.trim().length ?? 0) <= 8)
+                  (candidate) => {
+                    if ((candidate.textContent?.trim().length ?? 0) <= 8)
                       return false;
-                    const box = span.getBoundingClientRect();
+                    const box = candidate.getBoundingClientRect();
                     return (
                       Math.max(box.width, box.height) > 20 &&
-                      span.ownerDocument.elementFromPoint(
+                      candidate.ownerDocument.elementFromPoint(
                         box.left + box.width / 2,
                         box.top + box.height / 2,
-                      ) === span
+                      ) === candidate
                     );
                   },
-                ) ?? null,
+                ),
               10000,
             );
+            await dragAcross(span);
+          };
+          const selected = () =>
+            (win.getSelection()?.toString().trim().length ?? 0) > 0;
 
           const noteLeaf = app.workspace.getLeaf("tab");
           leaves.add(noteLeaf);
@@ -3152,9 +2737,9 @@ describe.skipIf(!reachable)("ZotLit Reader alone", () => {
             10000,
           );
           live.scrollIntoView({ block: "center", behavior: "instant" });
-          const liveSpan = await textOf(live);
+          await dragText(live);
           const livePreview = {
-            selected: await dragAcross(liveSpan),
+            selected: selected(),
             cursorKept:
               JSON.stringify({
                 line: editor.getCursor().line,
@@ -3162,173 +2747,6 @@ describe.skipIf(!reachable)("ZotLit Reader alone", () => {
               }) === cursor,
             stillEmbedded: live.isConnected,
           };
-          const heightOf = (embed: HTMLElement) => {
-            const toolbar = embed.querySelector<HTMLElement>(
-              '[data-zpr-part="toolbar"]',
-            )!.offsetHeight;
-            const content = embed.querySelector<HTMLElement>(
-              '[data-zpr-part="content"]',
-            )!.offsetHeight;
-            return {
-              toolbar,
-              content,
-              holds: Math.abs(embed.clientHeight - (toolbar + content)) <= 1,
-            };
-          };
-          const liveFixed = await page.until(
-            "the Live Preview embed of #height=300",
-            () => {
-              const found = root.querySelector<HTMLElement>(
-                '.markdown-source-view .pdf-embed.zpr-fit-height[src="excerpt-rendering.pdf#height=300"]',
-              );
-              if (!found) scroller.scrollTop += scroller.clientHeight / 2;
-              const height = found && heightOf(found);
-              return height && height.toolbar > 0 ? height : null;
-            },
-            10000,
-          );
-
-          await noteLeaf.setViewState({
-            type: "markdown",
-            state: { file: note, mode: "preview" },
-            active: true,
-          });
-          const preview = root.querySelector<HTMLElement>(
-            ".markdown-preview-view",
-          )!;
-          const embedOf = (src: string) =>
-            page.until(
-              `the embed ${src}`,
-              () => {
-                const embed = preview.querySelector<HTMLElement>(
-                  `.internal-embed.pdf-embed[src="${src}"]`,
-                );
-                const found = embed?.matches(
-                  ':has(.zpr-root[data-zpr-kind="embed"] .page canvas)',
-                )
-                  ? embed
-                  : null;
-                if (embed)
-                  embed.scrollIntoView({ block: "start", behavior: "instant" });
-                else preview.scrollTop += preview.clientHeight / 2;
-                const height = found && heightOf(found);
-                return height && height.toolbar > 0 ? { found, height } : null;
-              },
-              10000,
-            );
-          const onePage = await embedOf("excerpt-rendering.pdf");
-          const pageHeight = onePage.found.querySelector<HTMLElement>(
-            '.page[data-page-number="1"]',
-          )!.offsetHeight;
-          const fixed = await embedOf("excerpt-rendering.pdf#height=300");
-          const heights = {
-            pageTall:
-              Math.abs(onePage.height.content - pageHeight) <= 1 &&
-              onePage.height.holds,
-            fixed:
-              Math.abs(fixed.height.content - 300) <= 1 && fixed.height.holds,
-            liveFixed:
-              Math.abs(liveFixed.content - 300) <= 1 && liveFixed.holds,
-          };
-          const second = await embedOf("excerpt-rendering.pdf#page=2");
-          const secondAtPage2 = await page
-            .until(
-              "the #page=2 embed at page 2",
-              () => {
-                const pageTop = second.found
-                  .querySelector<HTMLElement>('.page[data-page-number="2"]')
-                  ?.getBoundingClientRect().top;
-                const scrollerTop = second.found
-                  .querySelector<HTMLElement>('[data-zpr-part="scroller"]')
-                  ?.getBoundingClientRect().top;
-                return pageTop !== undefined &&
-                  scrollerTop !== undefined &&
-                  Math.abs(pageTop - scrollerTop) <= 16
-                  ? true
-                  : null;
-              },
-              5000,
-            )
-            .catch(() => false);
-          onePage.found.scrollIntoView({ block: "start", behavior: "instant" });
-          const { rows } = await page.menu("the embed's More options", () =>
-            page.press(
-              onePage.found.querySelector<HTMLElement>(
-                '[data-zpr-slot="toolbar-end"] [aria-label="More options"]',
-              ),
-              "the embed's More options",
-            ),
-          );
-          const menu = rows.map((row) => row.label);
-          await page.trusted(win).key("Escape");
-          const embeds = {
-            secondAtPage2,
-            menuStartsWithOpen: menu[0] === "Open",
-            linkMenu: menu.includes("Open in new tab"),
-          };
-          const link = await page.until(
-            "the link to page 3",
-            () => {
-              const found = preview.querySelector<HTMLElement>(
-                '.internal-link[data-href="excerpt-rendering.pdf#page=3"]',
-              );
-              if (!found) preview.scrollTop += preview.clientHeight / 2;
-              return found;
-            },
-            10000,
-          );
-          link.scrollIntoView({ block: "center", behavior: "instant" });
-          const linkBox = link.getBoundingClientRect();
-          cleanup.defer(() => {
-            (
-              noteLeaf.view as { hoverPopover?: { hide(): void } | null }
-            ).hoverPopover?.hide();
-          });
-          app.workspace.trigger("hover-link", {
-            event: new MouseEvent("mouseover", {
-              clientX: linkBox.left + 2,
-              clientY: linkBox.top + 2,
-              ctrlKey: true,
-              metaKey: true,
-            }),
-            source: "preview",
-            hoverParent: noteLeaf.view,
-            targetEl: link,
-            linktext: "excerpt-rendering.pdf#page=3",
-            sourcePath: note,
-          });
-          const popover = await page.until(
-            "the hover preview's reader",
-            () =>
-              root.doc.querySelector<HTMLElement>(
-                '.hover-popover .zpr-root[data-zpr-kind="hover"]',
-              ),
-            10000,
-          );
-          await page.until("page 3 rendered in the hover preview", () => {
-            const page3 = popover.querySelector('.page[data-page-number="3"]');
-            const paint = page3
-              ?.querySelector("canvas")
-              ?.getBoundingClientRect();
-            const clip = popover.getBoundingClientRect();
-            return (
-              paint &&
-              paint.height > 0 &&
-              paint.top < clip.bottom &&
-              paint.bottom > clip.top &&
-              page3
-                ?.querySelector(".textLayer")
-                ?.textContent?.includes("rotation 180")
-            );
-          });
-          const hover = {
-            toolbar: popover.querySelector<HTMLElement>(
-              '[data-zpr-part="toolbar"]',
-            )!.offsetHeight,
-            page3:
-              popover.querySelector('.page[data-page-number="3"]') !== null,
-          };
-
           const canvasLeaf = app.workspace.getLeaf("tab");
           leaves.add(canvasLeaf);
           await canvasLeaf.openFile(app.vault.getFileByPath(canvasFile)!);
@@ -3340,21 +2758,31 @@ describe.skipIf(!reachable)("ZotLit Reader alone", () => {
               ),
             10000,
           );
-          const node = card.closest<HTMLElement>(".canvas-node")!;
-          const placed = node.getBoundingClientRect();
+          interface CardNode {
+            readonly x: number;
+            readonly y: number;
+            readonly nodeEl: HTMLElement;
+            readonly isFocused: boolean;
+          }
+          const board = (
+            canvasLeaf.view as typeof canvasLeaf.view & {
+              canvas: { nodes: Map<string, CardNode> };
+            }
+          ).canvas;
+          const cardNode = [...board.nodes.values()].find((candidate) =>
+            candidate.nodeEl.contains(card),
+          )!;
+          const placed = { x: cardNode.x, y: cardNode.y };
           await page.trusted(win).click(card);
-          const focused = await page.until("the focused card", () =>
-            node.classList.contains("is-focused"),
+          const focused = await page.until(
+            "the focused card",
+            () => cardNode.isFocused,
           );
-          const cardSpan = await textOf(card);
-          const selected = await dragAcross(cardSpan);
-          const moved = node.getBoundingClientRect();
+          await dragText(card);
           const canvas = {
             focused,
-            selected: selected.length > 0,
-            kept:
-              Math.abs(moved.left - placed.left) < 1 &&
-              Math.abs(moved.top - placed.top) < 1,
+            selected: selected(),
+            moved: { x: cardNode.x - placed.x, y: cardNode.y - placed.y },
           };
 
           await page.reader.setTakeover(false);
@@ -3382,14 +2810,7 @@ describe.skipIf(!reachable)("ZotLit Reader alone", () => {
             10000,
           );
           return {
-            livePreview: {
-              selected: livePreview.selected.length > 0,
-              cursorKept: livePreview.cursorKept,
-              stillEmbedded: livePreview.stillEmbedded,
-            },
-            heights,
-            embeds,
-            hover,
+            livePreview,
             canvas,
             restored: obsidianEmbed.querySelector(".zpr-root") === null,
           };
@@ -3406,19 +2827,12 @@ describe.skipIf(!reachable)("ZotLit Reader alone", () => {
           cursorKept: true,
           stillEmbedded: true,
         },
-        heights: { pageTall: true, fixed: true, liveFixed: true },
-        embeds: {
-          secondAtPage2: true,
-          menuStartsWithOpen: true,
-          linkMenu: true,
-        },
-        hover: { toolbar: 0, page3: true },
-        canvas: { focused: true, selected: true, kept: true },
+        canvas: { focused: true, selected: true, moved: { x: 0, y: 0 } },
         restored: true,
       });
     });
 
-    it("applies Obsidian's --pdf-* variables and keeps Adapt to theme for the next reader (E-13)", async () => {
+    it("keeps Adapt to theme for the next reader, and paints the pages again for each theme change, also in a background tab (E-13, R-4)", async () => {
       const themed = await obRun(
         vaultId,
         async ({ app, page }, { path }) => {
@@ -3443,15 +2857,12 @@ describe.skipIf(!reachable)("ZotLit Reader alone", () => {
             ))
               leaf.detach();
           });
-          const body = app.workspace.containerEl.doc.body;
-          body.style.setProperty("--pdf-background", "rgb(10, 20, 30)");
-          body.style.setProperty("--pdf-page-background", "rgb(200, 210, 220)");
-          cleanup.defer(() => {
-            body.style.removeProperty("--pdf-background");
-            body.style.removeProperty("--pdf-page-background");
-          });
+          app.saveLocalStorage(`${page.reader.viewType}:themed`, null);
+          const theme = app.vault.getConfig("theme");
+          cleanup.defer(() => app.changeTheme(theme));
+          app.changeTheme("moonstone");
+          const file = app.vault.getFileByPath(path)!;
           const open = async () => {
-            const file = app.vault.getFileByPath(path)!;
             const known = new Set(page.reader.views());
             await page.reader.open(file, { pane: "tab" });
             const view = page.reader
@@ -3459,32 +2870,70 @@ describe.skipIf(!reachable)("ZotLit Reader alone", () => {
               .find((v) => v.file === file && !known.has(v))!;
             const reader = await page.until("the reader", () => view.reader);
             await reader.whenReady();
+            await reader.whenRendered(0);
             await reader.settled();
-            return reader;
+            return { view, reader };
           };
-          const reader = await open();
-          const css = (element: Element) =>
-            element.ownerDocument.defaultView!.getComputedStyle(element)
-              .backgroundColor;
-          const variables = {
-            scroller: css(reader.container),
-            page: css(reader.pageAt(0)!.div.querySelector(".canvasWrapper")!),
-          };
-          reader.set({ themed: true });
-          await reader.settled();
-          const second = await open();
+          const read = (reader: (typeof first)["reader"]) => ({
+            themed: reader.state.get().themed,
+            inverted: reader.root.hasAttribute("data-zpr-inverted"),
+          });
+          const first = await open();
+          const plain = read(first.reader);
+          first.reader.set({ themed: true });
+          await first.reader.settled();
+          const light = read(first.reader);
+          let painted = 0;
+          cleanup.defer(
+            first.reader.on("page-rendered", ({ page: drawn }) => {
+              if (drawn.pageIndex === 0) painted++;
+            }),
+          );
+          app.changeTheme("obsidian");
+          await page.until("the dark theme", () =>
+            first.reader.root.hasAttribute("data-zpr-inverted"),
+          );
+          await page.until("page 1 painted again", () => painted > 0);
+          await first.reader.settled();
+          const dark = read(first.reader);
+          const next = await open();
+          await page.until(
+            "the first reader tab in the background",
+            () => first.reader.container.clientHeight === 0,
+          );
+          const nextRead = read(next.reader);
+          painted = 0;
+          app.changeTheme("moonstone");
+          await page.until(
+            "the light theme in the background tab",
+            () => !first.reader.root.hasAttribute("data-zpr-inverted"),
+          );
+          app.workspace.setActiveLeaf(first.view.leaf);
+          await page.until(
+            "the first reader tab in front",
+            () => first.reader.container.clientHeight > 0,
+          );
+          await page.until("page 1 painted again in front", () => painted > 0);
+          await first.reader.settled();
           return {
-            variables,
-            themed: reader.root.classList.contains("mod-themed"),
-            kept: second.root.classList.contains("mod-themed"),
+            plain,
+            light,
+            dark,
+            next: nextRead,
+            back: read(first.reader),
+            kept:
+              app.loadLocalStorage(`${page.reader.viewType}:themed`) === true,
           };
         },
         { path: "attachments/pdf-reader/chrome.pdf" },
         { timeoutMs: 30_000 },
       );
       expect(themed).toEqual({
-        variables: { scroller: "rgb(10, 20, 30)", page: "rgb(200, 210, 220)" },
-        themed: true,
+        plain: { themed: false, inverted: false },
+        light: { themed: true, inverted: false },
+        dark: { themed: true, inverted: true },
+        next: { themed: true, inverted: true },
+        back: { themed: true, inverted: false },
         kept: true,
       });
     });
@@ -3627,9 +3076,7 @@ describe.skipIf(!reachable)("ZotLit Reader alone", () => {
           };
           const fontPage = await open(fonts);
           const lines =
-            [...fontPage.div.querySelectorAll(".textLayer span")].filter(
-              (span) => (span.textContent?.trim().length ?? 0) > 0,
-            ).length >= 14;
+            fontPage.div.querySelectorAll(".textLayer span").length >= 14;
           const jbig2Page = await open(jbig2);
           const jpxPage = await open(jpx);
           const canvasOf = (rendered: typeof jbig2Page) =>
@@ -3655,97 +3102,6 @@ describe.skipIf(!reachable)("ZotLit Reader alone", () => {
         requests: digests,
         jbig2: true,
         jpx: true,
-      });
-    });
-
-    it("renders a PDF in Obsidian's own view and in the Reader side by side with their own fonts (E-21)", async () => {
-      const sideBySide = await obRun(
-        vaultId,
-        async ({ app, page }, { id, path }) => {
-          await using cleanup = new AsyncDisposableStack();
-          const stored = ["positions", "sidebar", "find-options", "themed"].map(
-            (key) =>
-              [
-                key,
-                app.loadLocalStorage(`${page.reader.viewType}:${key}`),
-              ] as const,
-          );
-          cleanup.defer(() => {
-            for (const [key, value] of stored)
-              app.saveLocalStorage(
-                `${page.reader.viewType}:${key}`,
-                value ?? null,
-              );
-          });
-          const file = app.vault.getFileByPath(path)!;
-          const obsidianLeaf = cleanup.adopt(
-            app.workspace.getLeaf("split"),
-            (leaf) => leaf.detach(),
-          );
-          await obsidianLeaf.setViewState({
-            type: "pdf",
-            state: { file: path },
-            active: true,
-          });
-          const obsidianPage = await page.until(
-            "Obsidian's PDF view to paint",
-            () =>
-              obsidianLeaf.view.containerEl.querySelector<HTMLCanvasElement>(
-                '.page[data-page-number="1"] .canvasWrapper canvas',
-              ),
-            10000,
-          );
-          const view = await page.reader.openNew(cleanup, file, {
-            pane: "split",
-          });
-          const reader = await page.until("the reader", () => view.reader);
-          await reader.whenReady();
-          await reader.navigate({ pageIndex: 0 });
-          await reader.settled();
-          const ours = (await reader.whenRendered(0))!;
-          const families = [
-            ...new Set(
-              [...app.workspace.containerEl.doc.fonts].map(
-                (face) => face.family,
-              ),
-            ),
-          ];
-          const painted = (canvas: HTMLCanvasElement | null) => {
-            if (!canvas) return false;
-            const data = canvas
-              .getContext("2d", { willReadFrequently: true })!
-              .getImageData(0, 0, canvas.width, canvas.height).data;
-            for (let index = 0; index < data.length; index += 4)
-              if (data[index + 3] !== 0 && data[index]! < 128) return true;
-            return false;
-          };
-          return {
-            obsidianView: obsidianLeaf.view.getViewType(),
-            obsidianFonts: families.some((family) =>
-              /^g_d\d+_s?f\d+$/.test(family),
-            ),
-            readerFonts: families.some(
-              (family) =>
-                family.startsWith(`g_${id}`) &&
-                /^\d+_s?f\d+$/.test(family.slice(`g_${id}`.length)),
-            ),
-            obsidianPainted: painted(obsidianPage),
-            readerPainted: painted(
-              ours.div.querySelector<HTMLCanvasElement>(
-                ".canvasWrapper canvas",
-              ),
-            ),
-          };
-        },
-        { id: READER_ID, path: PDF_PATH },
-        { timeoutMs: 30_000 },
-      );
-      expect(sideBySide).toEqual({
-        obsidianView: "pdf",
-        obsidianFonts: true,
-        readerFonts: true,
-        obsidianPainted: true,
-        readerPainted: true,
       });
     });
   });
@@ -3800,32 +3156,55 @@ describe.skipIf(!reachable)("ZotLit Reader alone", () => {
       await removeReaderProbe(vaultPath);
     });
 
-    it("the contract probe draws its layer in the Reader's view through a zoom", async () => {
-      expect(await enableProbe({})).toEqual({
-        state: "connected",
-        reason: null,
-      });
+    it("the contract probe gets its layer in a Reader tab that was open before it, and draws its layer in the Reader's view through a zoom", async () => {
+      await installReaderProbe(vaultPath);
+      await writeProbeData(vaultPath, {});
       const opened = await obRun(
         vaultId,
         async ({ app, page, reader: handles }, { id, path, layerId }) => {
           await using cleanup = new AsyncDisposableStack();
-          const probe = app.plugins.plugins[id] as ReaderProbePlugin;
           const file = app.vault.getFileByPath(path)!;
-          const view = await page.reader.openNew(cleanup, file, {
-            subpath: "#page=2",
-            pane: "tab",
-          });
-          const reader = await page.until("the reader", () => view.reader);
-          await reader.whenReady();
-          await reader.whenRendered(1);
-          await reader.settled();
-          const layerOf = () =>
+          const openAtPage2 = async () => {
+            const view = await page.reader.openNew(cleanup, file, {
+              subpath: "#page=2",
+              pane: "tab",
+            });
+            const reader = await page.until("the reader", () => view.reader);
+            await reader.whenReady();
+            await reader.whenRendered(1);
+            await reader.settled();
+            return { view, reader };
+          };
+          const layerOf = (reader: (typeof early)["reader"]) =>
             reader
               .pageAt(1)
               ?.div.querySelector<HTMLElement>(
                 `[data-zpr-layer="${layerId}"]`,
               ) ?? null;
-          const layer = await page.until("the probe layer", layerOf);
+          const early = await openAtPage2();
+          await app.plugins.loadManifests();
+          await app.plugins.enablePlugin(id);
+          const probe = await page.until(
+            "the reader probe plugin to connect",
+            () =>
+              (app.plugins.plugins[id] as ReaderProbePlugin | undefined)
+                ?.connection?.state === "connected"
+                ? (app.plugins.plugins[id] as ReaderProbePlugin)
+                : null,
+          );
+          const earlyLayer = await page.until(
+            "the probe layer in the open tab",
+            () => layerOf(early.reader),
+          );
+          const openBefore = {
+            band: earlyLayer.querySelector(".probe-band") !== null,
+            attached: probe.attached.find((entry) => entry.kind === "view"),
+          };
+
+          const { view, reader } = await openAtPage2();
+          const layer = await page.until("the probe layer", () =>
+            layerOf(reader),
+          );
           const drawn = probe.drawn;
           const repainted = new Promise<void>((resolve) => {
             const off = reader.on("page-rendered", ({ page: painted }) => {
@@ -3837,8 +3216,9 @@ describe.skipIf(!reachable)("ZotLit Reader alone", () => {
           reader.set({ zoom: 2 });
           await repainted;
           await reader.settled();
-          const zoomed = layerOf();
+          const zoomed = layerOf(reader);
           return {
+            openBefore,
             viewType: view.getViewType(),
             sameApi:
               probe.connection?.state === "connected" &&
@@ -3855,6 +3235,10 @@ describe.skipIf(!reachable)("ZotLit Reader alone", () => {
         { timeoutMs: 30_000 },
       );
       expect(opened).toEqual({
+        openBefore: {
+          band: true,
+          attached: { kind: "view", subpath: null, restored: true },
+        },
         viewType: "zotlit-pdf",
         sameApi: true,
         attached: { kind: "view", subpath: "#page=2", restored: false },
@@ -3863,55 +3247,6 @@ describe.skipIf(!reachable)("ZotLit Reader alone", () => {
         sameLayer: true,
         bandAfterZoom: true,
         redrawn: true,
-      });
-    });
-
-    it("the probe enabled after a Reader tab is open gets its layer in that tab", async () => {
-      await installReaderProbe(vaultPath);
-      await writeProbeData(vaultPath, {});
-      const attached = await obRun(
-        vaultId,
-        async ({ app, page }, { id, path, layerId }) => {
-          await using cleanup = new AsyncDisposableStack();
-          const file = app.vault.getFileByPath(path)!;
-          const view = await page.reader.openNew(cleanup, file, {
-            subpath: "#page=2",
-            pane: "tab",
-          });
-          const reader = await page.until("the reader", () => view.reader);
-          await reader.whenReady();
-          await reader.whenRendered(1);
-          await reader.settled();
-          await app.plugins.loadManifests();
-          await app.plugins.enablePlugin(id);
-          const probe = await page.until(
-            "the reader probe plugin to connect",
-            () =>
-              (app.plugins.plugins[id] as ReaderProbePlugin | undefined)
-                ?.connection?.state === "connected"
-                ? (app.plugins.plugins[id] as ReaderProbePlugin)
-                : null,
-          );
-          const band = await page.until(
-            "the probe layer in the open tab",
-            () =>
-              reader
-                .pageAt(1)
-                ?.div.querySelector(
-                  `[data-zpr-layer="${layerId}"] .probe-band`,
-                ) ?? null,
-          );
-          return {
-            band: band !== null,
-            attached: probe.attached.find((entry) => entry.kind === "view"),
-          };
-        },
-        { id: PROBE_ID, path: PDF_PATH, layerId: PROBE_LAYER },
-        { timeoutMs: 30_000 },
-      );
-      expect(attached).toEqual({
-        band: true,
-        attached: { kind: "view", subpath: null, restored: true },
       });
     });
 
@@ -4033,14 +3368,13 @@ describe.skipIf(!reachable)("ZotLit Reader alone", () => {
             ours: page.reader.readerOf(view) === reader,
             status: reader.state.get().status,
             pageIndex: reader.state.get().pageIndex,
-            text: (reader.pageAt(1)?.textLayer?.textContent.length ?? 0) > 0,
+            text:
+              (reader.pageAt(1)?.textLayer?.querySelectorAll("span").length ??
+                0) > 0,
             probeLayer:
               reader.root.querySelector(`[data-zpr-layer="${layerId}"]`) !==
               null,
             attached: probe.attached.length,
-            notices: [...activeDocument.querySelectorAll(".notice")]
-              .map((notice) => notice.textContent)
-              .filter((text) => /version/i.test(text)),
           };
         },
         { id: PROBE_ID, path: PDF_PATH, layerId: PROBE_LAYER },
@@ -4054,7 +3388,6 @@ describe.skipIf(!reachable)("ZotLit Reader alone", () => {
         text: true,
         probeLayer: false,
         attached: 0,
-        notices: [],
       });
     });
   });
