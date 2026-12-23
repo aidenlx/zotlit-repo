@@ -25,8 +25,14 @@ export interface OutlineEntry {
   readonly target: PageTarget | null;
 }
 
-/** The start of a part of a text and the place after its end, for `slice`. */
-export type TextSpan = readonly [start: number, end: number];
+/** Characters above the baseline of their line, all of one font size and one height, such as the 14 of a citation. */
+export interface RaisedRun {
+  /** For `text.slice(start, end)`. */
+  readonly span: readonly [start: number, end: number];
+  readonly fontSize: number;
+  /** From the baseline of the line to that of the characters. */
+  readonly rise: number;
+}
 
 /** The ID of a line is its page index and its index in the page. */
 export interface LineFacts {
@@ -41,8 +47,8 @@ export interface LineFacts {
   readonly rotation: number;
   /** A y value; for a rotation of 90 or 270, an x value. */
   readonly baseline: number;
-  /** The raised small numbers in the text, such as the 14 of a citation. Absent when there are none, or when `rotation` is not 0. */
-  readonly sup?: readonly TextSpan[];
+  /** Absent when there are none, or when `rotation` is not 0. */
+  readonly raised?: readonly RaisedRun[];
 }
 
 export const TAG_ROLES = [

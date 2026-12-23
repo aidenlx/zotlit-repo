@@ -1,6 +1,10 @@
 import { expect, it } from "vitest";
 
-import type { PageFacts, PageStructureRecord } from "@zotlit/db/pdf-record";
+import type {
+  LineFacts,
+  PageFacts,
+  PageStructureRecord,
+} from "@zotlit/db/pdf-record";
 import { getDocument, GlobalWorkerOptions } from "@zotlit/pdfjs/lib";
 import { buildPdf, contentStream } from "@zotlit/scripts/fixture/pdf-writer";
 
@@ -283,7 +287,14 @@ const partsLine = (
     .join("\n");
 };
 
-it("gives the place of each raised number in the text of its line", async () => {
+const raisedTexts = ({ text: line, raised }: LineFacts) =>
+  raised?.map(({ span, fontSize, rise }) => [
+    line.slice(...span),
+    fontSize,
+    rise,
+  ]);
+
+it("gives the place, the size and the height of each raised run of a line", async () => {
   const record = await recordOf(
     onePage(
       [
@@ -291,32 +302,28 @@ it("gives the place of each raised number in the text of its line", async () => 
           ["nnnnnnnnnn"],
           ["14-16", 8, 12],
           ["nnnnnn"],
-          ["1,2", 8, 12],
+          ["16]", 8, 12],
         ]),
-        partsLine(640, [["  nnn   nnn"], ["7", 8, 12], ["nnn"]]),
+        partsLine(640, [["  nnn   nnn"], ["ref.", 4, 14], ["7", 9, 10]]),
         partsLine(580, [["nnn"], ["2", -4, 12], ["nnn"]]),
-        partsLine(520, [["nnnn"], ["TM", 8, 12], ["nnnn"], ["a", 8, 12]]),
-        partsLine(460, [["Year 2020, pages 12-15"]]),
-        partsLine(400, [["nnnnnnnnnn"], ["31", 6, 16], ["nnnnnn"]]),
-        partsLine(340, [["nnnnnnnnnn"], ["1984", 0, 14], ["nnnnnn"]]),
+        partsLine(520, [["nnnnnnnnnn"], ["1984", 0, 14], ["nnnnnn"]]),
       ].join("\n"),
       {},
     ),
   );
 
-  const page = firstPage(record);
-  expect(
-    page.lines.map((line) => line.sup?.map((span) => line.text.slice(...span))),
-  ).toEqual([
-    ["14-16", "1,2"],
-    ["7"],
+  expect(firstPage(record).lines.map(raisedTexts)).toEqual([
+    [
+      ["14-16", 12, 8],
+      ["16]", 12, 8],
+    ],
+    [
+      ["ref.", 14, 4],
+      ["7", 10, 9],
+    ],
     undefined,
-    undefined,
-    undefined,
-    ["31"],
     undefined,
   ]);
-  expect(page.lines.filter((line) => "sup" in line)).toHaveLength(3);
 });
 
 it("finds a number that the text rise operator raises, and not one that it lowers", async () => {
@@ -328,11 +335,11 @@ it("finds a number that the text rise operator raises, and not one that it lower
   );
 
   const [line] = firstPage(record).lines;
-  expect(line!.sup!.map((span) => line!.text.slice(...span))).toEqual(["14"]);
+  expect(raisedTexts(line!)).toEqual([["14", 12, 8]]);
   expect(line!.baseline).toBe(700);
 });
 
-it("counts the place of a raised number after the text is composed", async () => {
+it("counts the place of a raised run after the text is composed", async () => {
   const toUnicode =
     "/CIDInit /ProcSet findresource begin begincmap 1 begincodespacerange <00> <FF> endcodespacerange 3 beginbfchar <41> <D55C> <42> <AE00> <39> <0039> endbfchar endcmap end";
   const record = await recordOf(
@@ -345,7 +352,7 @@ it("counts the place of a raised number after the text is composed", async () =>
   expect(firstPage(record).lines).toMatchObject([
     {
       text: "\u{d55c}\u{ae00}\u{d55c}\u{ae00}9\u{d55c}\u{ae00}",
-      sup: [[4, 5]],
+      raised: [{ span: [4, 5] }],
     },
   ]);
 });
