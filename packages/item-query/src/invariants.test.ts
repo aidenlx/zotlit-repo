@@ -340,6 +340,44 @@ const PLAN_PATHS: readonly {
     reads: { "scan-page": [10, 0], "hydrate-chunk": [9] },
   },
   {
+    name: "a text sweep of papers for their Attachments",
+    category: "text-sweep",
+    expectedFallback: null,
+    attachment: true,
+    request: {
+      filter: 'item.title.contains("02599")',
+      fields: ["title"],
+      sort: [],
+      limit: 10,
+    },
+    result: { returnedCount: 1, truncated: false },
+    reads: {
+      "text-sweep-window": [0, 1, 1],
+      "parent-child-candidate-set": [1],
+      "attachment-universe-rows": [1],
+      "hydrate-chunk": [1],
+      "attachment-details": [1],
+    },
+  },
+  {
+    name: "a text sweep of too many papers for their Attachments",
+    category: "text-sweep",
+    expectedFallback: "candidate-cap-exceeded",
+    attachment: true,
+    request: {
+      filter: 'item.title.contains("Bulk")',
+      fields: ["title"],
+      sort: [],
+      limit: 10,
+    },
+    reads: {
+      "text-sweep-window": [2 * BULK_CAP + 1],
+      "attachment-scan-page": [0, 500, 500, 500, 500, 500, 100],
+      "hydrate-chunk": [250, 250, 250, 250, 250, 250, 250, 250, 250, 250, 100],
+      "attachment-details": [10],
+    },
+  },
+  {
     name: "Item lastRead sort",
     attachment: true,
     relation: true,
@@ -1861,15 +1899,16 @@ it("scans nested Parent Record keys without candidate reads", async () => {
 
 describe.each(PLAN_PATHS.filter((path) => path.category === "text-sweep"))(
   "text sweep fallback and cancellation: $name",
-  ({ request, libraries, sweep, result: expected }) => {
+  ({ request, libraries, sweep, attachment, result: expected }) => {
+    const source = { libraries, sweep, attachment };
     it("keeps the forced-scan result", async () => {
-      const complete = await run(request, { libraries, sweep });
+      const complete = await run(request, source);
       expect(resultOf(complete)).toMatchObject(
         expected ?? { returnedCount: 10, truncated: true },
       );
       expect(resultOf(complete)).toEqual(
         resultOf(
-          await run(request, { libraries, sweep, tuning: { forceScan: true } }),
+          await run(request, { ...source, tuning: { forceScan: true } }),
         ),
       );
       expect(
@@ -1877,18 +1916,19 @@ describe.each(PLAN_PATHS.filter((path) => path.category === "text-sweep"))(
           (a, b) => a + b,
           0,
         ),
-      ).toBeLessThanOrEqual(sweep ? BULK_CAP - 1 : BULK_CAP + 1);
+      ).toBeLessThanOrEqual(
+        sweep ? BULK_CAP - 1 : (attachment ? 2 : 1) * BULK_CAP + 1,
+      );
     });
     it("starts no statement after cancellation at a statement or pause", async () => {
-      const complete = await run(request, { libraries, sweep });
+      const complete = await run(request, source);
       resultOf(complete);
       for (const index of [
         ...statementCheckpoints(complete.events),
         ...pauseCheckpoints(complete.events),
       ]) {
         const cancelled = await run(request, {
-          libraries,
-          sweep,
+          ...source,
           ...cancelAt(index),
         });
         expect(

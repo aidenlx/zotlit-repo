@@ -496,25 +496,62 @@ it("rejects a non-string text argument before candidate reads", async () => {
   expect(statements(run)).toEqual([]);
 });
 
+const ANNOTATED = [
+  "ANL2IMAG",
+  "ANL2INK2",
+  "ANL2TEXT",
+  "ANL2UNDR",
+  "ANN2BAD2",
+  "ANN2HGHT",
+  "ANN2IMAG",
+  "ANN2INK2",
+  "ANN2LINK",
+  "ANN2NOTE",
+  "ANN2TEXT",
+  "ANN2UNDR",
+] as const;
+
 it.each([
-  [
-    ANNOTATIONS,
-    'item.title.contains("Exact")',
-    [
-      "ANL2IMAG",
-      "ANL2INK2",
-      "ANL2TEXT",
-      "ANL2UNDR",
-      "ANN2BAD2",
-      "ANN2HGHT",
-      "ANN2IMAG",
-      "ANN2INK2",
-      "ANN2LINK",
-      "ANN2NOTE",
-      "ANN2TEXT",
-      "ANN2UNDR",
-    ],
-  ],
+  ["100%_Raw\\Path", "Raw\\Path"],
+  ["Un Éclair", "Éclair"],
+  ["Un Éclair".normalize("NFD"), "Éclair".normalize("NFD")],
+  ["气候变化", "气候"],
+  ['A "quoted" title', '"quoted"'],
+  [`${"long ".repeat(400)}end`, "long end"],
+])(
+  "sweeps the title of the paper for its child rows %#",
+  async (stored, text) => {
+    using scenario = openScenarioDatabase(connectClient, { annotations: true });
+    title(scenario, "ART2FULL", stored);
+    for (const [dataset, expected] of [
+      [ANNOTATIONS, ANNOTATED],
+      [ATTACHMENTS, ["PDF2LINK", "PDF2LIVE", "URL2LIVE", "WEB2LIVE"]],
+    ] as const) {
+      const filter = `item.title.contains(${JSON.stringify(text)})`;
+      const run = await query(scenario, filter, {
+        dataset,
+        tuning: { capRatio: 1 },
+      });
+      const scanned = await query(scenario, filter, {
+        dataset,
+        tuning: { forceScan: true },
+      });
+      expect(new Set(result(run).rows!.map((row) => row.indexedKey))).toEqual(
+        new Set(expected),
+      );
+      expect(result(run)).toEqual(result(scanned));
+      expect(statements(run).map((s) => s.reader)).toContain(
+        "text-sweep-window",
+      );
+      expect(
+        statements(run).filter((s) => s.reader.endsWith("scan-page")),
+      ).toEqual([]);
+    }
+  },
+);
+
+it.each([
+  [ANNOTATIONS, 'item.title.icontains("exact")', ANNOTATED],
   [
     ITEMS,
     'attachments.filter(value.item.title.icontains("Exact")).length > 0',

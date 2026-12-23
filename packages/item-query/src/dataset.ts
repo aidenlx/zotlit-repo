@@ -6,6 +6,7 @@ import type {
   ParentCandidates,
   TextSweepCandidateLeaf,
   ParentCandidateLeaf,
+  ParentItemsLeaf,
   ItemQueryDatabase,
   ItemQueryReaderError,
   ScanRow,
@@ -81,7 +82,7 @@ export interface CandidateParentRelation {
     libraryID: number;
     limit: number;
     budget: number;
-    leaf: ParentCandidateLeaf;
+    leaf: ParentCandidateLeaf | ParentItemsLeaf;
   }) => Effect.Effect<
     ParentCandidates,
     ItemQueryReaderError,

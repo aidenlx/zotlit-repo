@@ -18,6 +18,11 @@ export type ParentCandidateLeaf =
   | SeekCandidateLeaf
   | { readonly kind: "key"; readonly value: string };
 
+export interface ParentItemsLeaf {
+  readonly kind: "items";
+  readonly itemIDs: readonly number[];
+}
+
 export interface ParentCandidates {
   readonly itemIDs: number[];
   readonly exhausted: boolean;
@@ -38,15 +43,18 @@ export const readParentCandidateSet = Effect.fnUntraced(function* ({
 }: {
   relation: ParentCandidateRelation;
   libraryID: number;
-  leaf: ParentCandidateLeaf;
+  leaf: ParentCandidateLeaf | ParentItemsLeaf;
   limit: number;
   budget: number;
 }) {
-  const parents = yield* readUnorderedCandidateSet({
-    libraryID,
-    limit: budget + 1,
-    leaf: parentItemLeaf(leaf),
-  });
+  const parents =
+    leaf.kind === "items"
+      ? leaf.itemIDs
+      : yield* readUnorderedCandidateSet({
+          libraryID,
+          limit: budget + 1,
+          leaf: parentItemLeaf(leaf),
+        });
   if (parents.length > budget) return { itemIDs: [], exhausted: true };
   const itemIDs: number[] = [];
   const childLimit = Math.min(limit, budget + 1);

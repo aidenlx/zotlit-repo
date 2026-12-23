@@ -3,21 +3,23 @@ import { Effect } from "effect";
 import type {
   ItemQueryDatabase,
   ItemQueryReaderError,
+  TextSweepCandidateLeaf,
 } from "@zotlit/db/item-query";
-import { readMaxItemID, SCAN_PAGE_SIZE } from "@zotlit/db/item-query";
+import {
+  readLibraryRowCount,
+  readMaxItemID,
+  SCAN_PAGE_SIZE,
+} from "@zotlit/db/item-query";
 
 import type {
   CandidateFallback,
   CandidatePlan,
   CandidateSources,
 } from "./candidate-plan.ts";
-import {
-  hasSweep,
-  planCandidates,
-  readCandidatePlan,
-} from "./candidate-plan.ts";
+import { planCandidates, readCandidatePlan } from "./candidate-plan.ts";
 import type {
   CandidatePageReader,
+  CandidateParentRelation,
   CandidateRelation,
   CandidateDataset,
 } from "./dataset.ts";
@@ -29,7 +31,9 @@ import type { SweepScope } from "./text-sweep.ts";
 import { readTextSweep } from "./text-sweep.ts";
 
 type CandidateSetReader = (
-  page: Parameters<CandidatePageReader>[0] & { sweep?: SweepScope },
+  page: Parameters<CandidatePageReader>[0] & {
+    sweep: Effect.Effect<SweepScope, ItemQueryReaderError, ItemQueryDatabase>;
+  },
 ) => Effect.Effect<
   number[] | CandidateFallback,
   ItemQueryReaderError,
@@ -100,8 +104,20 @@ function planRelatedCandidates(
         const expression = parent.candidateLeaf(node);
         const relation = dataset.candidateRelations[parent.name];
         if (expression && relation && "readChildren" in relation) {
-          const leaf = relation.dataset().lowerCandidate(expression, sources);
-          if (leaf === null) return null;
+          const target = relation.dataset();
+          const leaf = target.lowerCandidate(expression, sources);
+          if (leaf === null) {
+            const sweep = root
+              ? target.lowerSweep?.(expression, sources)
+              : null;
+            return sweep
+              ? {
+                  kind: "leaf",
+                  sweep: true,
+                  leaf: sweptPaperChildren(sweep, relation),
+                }
+              : null;
+          }
           const budget = relationPageBudget * SCAN_PAGE_SIZE;
           return {
             kind: "leaf",
@@ -135,8 +151,18 @@ function planRelatedCandidates(
         return {
           kind: "leaf",
           sweep: true,
-          leaf: ({ libraryID, limit, sweep: scope }) =>
-            readTextSweep({ libraryID, limit, leaf: sweep, ...scope! }),
+          leaf: Effect.fnUntraced(function* ({
+            libraryID,
+            limit,
+            sweep: scope,
+          }) {
+            return yield* readTextSweep({
+              ...(yield* scope),
+              libraryID,
+              limit,
+              leaf: sweep,
+            });
+          }),
         };
       const leaf = dataset.lowerCandidate(node, sources);
       if (leaf === null) return null;
@@ -170,24 +196,52 @@ export const readDatasetCandidates = Effect.fnUntraced(function* (
   {
     libraryID,
     cap,
-    libraryRows,
+    libraryItems,
     sparseRatio,
   }: {
     libraryID: number;
     cap: number;
-    libraryRows: number;
+    libraryItems: number | undefined;
     sparseRatio: number;
   },
 ) {
-  const sweep = hasSweep(plan)
-    ? { maxItemID: yield* readMaxItemID, libraryRows, sparseRatio }
-    : undefined;
+  let scope: SweepScope | undefined;
+  const sweep = Effect.gen(function* () {
+    scope ??= {
+      libraryRows: libraryItems ?? (yield* readLibraryRowCount(libraryID)),
+      maxItemID: yield* readMaxItemID,
+      sparseRatio,
+    };
+    return scope;
+  });
   return yield* readCandidatePlan(plan, {
     libraryID,
     cap,
     readLeaf: ({ leaf, ...options }) => leaf({ ...options, sweep }),
   });
 });
+
+function sweptPaperChildren(
+  leaf: TextSweepCandidateLeaf,
+  { readChildren }: CandidateParentRelation,
+): CandidateSetReader {
+  return Effect.fnUntraced(function* ({ libraryID, limit, sweep }) {
+    const papers = yield* readTextSweep({
+      ...(yield* sweep),
+      libraryID,
+      leaf,
+      limit,
+    });
+    if (typeof papers === "string") return papers;
+    const { itemIDs } = yield* readChildren({
+      libraryID,
+      leaf: { kind: "items", itemIDs: papers },
+      budget: Infinity,
+      limit,
+    });
+    return itemIDs;
+  });
+}
 
 function parentCandidates(
   read: CandidatePageReader,
