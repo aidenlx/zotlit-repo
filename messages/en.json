@@ -3604,8 +3604,48 @@
   ],
   "search_completion_reading": "Reading your Zotero library…",
   "search_completion_failed": "ZotLit could not read these values. You can still type one.",
-  "search_completion_nothing_library": "Nothing in your Zotero library fits here.",
-  "search_completion_nothing_match": "Nothing in the papers that match fits here.",
+  "search_completion_nothing_library": [
+    {
+      "declarations": ["input key"],
+      "selectors": ["key"],
+      "match": {
+        "key=tag": "No tags in your Zotero library.",
+        "key=author": "No authors in your Zotero library.",
+        "key=year": "No years in your Zotero library.",
+        "key=type": "No item types in your Zotero library.",
+        "key=collection": "No collections in your Zotero library.",
+        "key=*": "No annotation colors in your Zotero library."
+      }
+    }
+  ],
+  "search_completion_nothing_match": [
+    {
+      "declarations": ["input key"],
+      "selectors": ["key"],
+      "match": {
+        "key=tag": "No tags in the papers that match.",
+        "key=author": "No authors in the papers that match.",
+        "key=year": "No years in the papers that match.",
+        "key=type": "No item types in the papers that match.",
+        "key=collection": "No collections in the papers that match.",
+        "key=*": "No annotation colors in the papers that match."
+      }
+    }
+  ],
+  "search_completion_nothing_typed": [
+    {
+      "declarations": ["input key"],
+      "selectors": ["key"],
+      "match": {
+        "key=tag": "No tags match.",
+        "key=author": "No authors match.",
+        "key=year": "No years match.",
+        "key=type": "No item types match.",
+        "key=collection": "No collections match.",
+        "key=*": "No colors match."
+      }
+    }
+  ],
   "search_completion_more": "Type to find more.",
   "search_completion_author_names": "{count} names",
   "search_completion_year_in": "In {year}",

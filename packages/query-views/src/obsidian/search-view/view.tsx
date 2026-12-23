@@ -27,6 +27,7 @@ import type { ViewRegistryHandle } from "@zotlit/obsidian-kit/view-atoms.ts";
 import { makeViewRunner } from "@zotlit/obsidian-kit/view-runner.ts";
 import type { ViewRunner } from "@zotlit/obsidian-kit/view-runner.ts";
 import * as m from "@zotlit/plugin-messages/messages.ts";
+import { composing } from "@zotlit/ui";
 import {
   searchIndexRevisionAtom,
   zoteroRevisionAtom,
@@ -108,9 +109,15 @@ export class SearchView extends ItemView {
     super(leaf);
     this.#deps = deps;
     this.contentEl.addClass("zt-root", "zt-search-view");
-    // Obsidian sends the focus to the page body on Escape; in the view it stays where it is.
+    // Obsidian sends the focus to the page body on Escape; in the view it stays where it is. An open popup of the field takes the key itself.
     this.scope = new Scope(this.app.scope);
-    this.scope.register([], "Escape", () => false);
+    this.scope.register(
+      [],
+      "Escape",
+      (event) =>
+        !composing(event) &&
+        this.contentEl.querySelector("[data-search-completion]") !== null,
+    );
   }
 
   override getViewType(): string {

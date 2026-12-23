@@ -3486,8 +3486,48 @@
   ],
   "search_completion_reading": "正在读取 Zotero 文库…",
   "search_completion_failed": "ZotLit 无法读取可选的值。你仍可以直接输入。",
-  "search_completion_nothing_library": "Zotero 文库中没有合适的值。",
-  "search_completion_nothing_match": "匹配的文献中没有合适的值。",
+  "search_completion_nothing_library": [
+    {
+      "declarations": ["input key"],
+      "selectors": ["key"],
+      "match": {
+        "key=tag": "Zotero 文库中没有标签。",
+        "key=author": "Zotero 文库中没有作者。",
+        "key=year": "Zotero 文库中没有年份。",
+        "key=type": "Zotero 文库中没有条目类型。",
+        "key=collection": "Zotero 文库中没有分类。",
+        "key=*": "Zotero 文库中没有标注颜色。"
+      }
+    }
+  ],
+  "search_completion_nothing_match": [
+    {
+      "declarations": ["input key"],
+      "selectors": ["key"],
+      "match": {
+        "key=tag": "匹配的文献中没有标签。",
+        "key=author": "匹配的文献中没有作者。",
+        "key=year": "匹配的文献中没有年份。",
+        "key=type": "匹配的文献中没有条目类型。",
+        "key=collection": "匹配的文献中没有分类。",
+        "key=*": "匹配的文献中没有标注颜色。"
+      }
+    }
+  ],
+  "search_completion_nothing_typed": [
+    {
+      "declarations": ["input key"],
+      "selectors": ["key"],
+      "match": {
+        "key=tag": "没有匹配的标签。",
+        "key=author": "没有匹配的作者。",
+        "key=year": "没有匹配的年份。",
+        "key=type": "没有匹配的条目类型。",
+        "key=collection": "没有匹配的分类。",
+        "key=*": "没有匹配的颜色。"
+      }
+    }
+  ],
   "search_completion_more": "继续输入以查找更多。",
   "search_completion_author_names": "{count} 个姓名",
   "search_completion_year_in": "{year} 年",

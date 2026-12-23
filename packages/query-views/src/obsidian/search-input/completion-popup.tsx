@@ -1,3 +1,4 @@
+import type { ValuePlace } from "#core/search-input/caret.ts";
 import type {
   Cell,
   CollectionCell,
@@ -36,7 +37,7 @@ import {
 } from "#core/search-input/year.ts";
 
 const ROW = cn(
-  "zt:flex zt:min-h-7 zt:w-full zt:cursor-(--cursor) zt:items-center zt:gap-2 zt:rounded-sm zt:px-2 zt:text-sm zt:text-foreground zt:hover:bg-(--background-modifier-hover) zt:data-active:bg-(--background-modifier-hover) zt:data-active:shadow-focus-inset zt:[.is-phone_&]:min-h-(--touch-size-s)",
+  "zt:flex zt:min-h-7 zt:w-full zt:cursor-(--cursor) zt:items-center zt:gap-2 zt:rounded-sm zt:px-2 zt:text-sm zt:text-foreground zt:hover:bg-(--background-modifier-hover) zt:data-active:bg-(--background-modifier-hover) zt:data-entered:shadow-focus-inset zt:[.is-phone_&]:min-h-(--touch-size-s)",
 );
 const NOTE = cn("zt:text-xs zt:text-(--text-muted)");
 const COUNT = cn(
@@ -44,6 +45,10 @@ const COUNT = cn(
 );
 const LINE = cn(
   "zt:px-2 zt:py-1.5 zt:text-xs zt:leading-snug zt:text-(--text-muted)",
+);
+/** A short read ends before its line comes into view. */
+const LATE = cn(
+  "zt:transition-opacity zt:delay-300 zt:duration-150 zt:starting:opacity-0",
 );
 /** Eight rows and a part of the next one, which shows that there are more. */
 const SCROLL = cn(
@@ -66,7 +71,10 @@ interface CellProps {
   /** The attributes that make an element a cell of the popup. */
   readonly cell: (cell: Cell) => {
     readonly id: string;
+    /** The cell that Enter takes. */
     readonly "data-active": "" | undefined;
+    /** The same cell, once the person went there with a key. */
+    readonly "data-entered": "" | undefined;
     readonly "aria-selected": boolean;
     readonly onClick: () => void;
   };
@@ -177,7 +185,7 @@ function CollectionRows({
 }
 
 const COLOR_CELL = cn(
-  "zt:flex zt:min-w-0 zt:cursor-(--cursor) zt:flex-col zt:items-center zt:gap-0.5 zt:rounded-sm zt:border zt:border-transparent zt:px-0.5 zt:py-1.5 zt:text-xs zt:text-foreground zt:hover:bg-(--background-modifier-hover) zt:aria-selected:border-(--text-accent) zt:aria-selected:bg-primary-soft zt:data-active:shadow-focus-inset zt:aria-disabled:opacity-50",
+  "zt:flex zt:min-w-0 zt:cursor-(--cursor) zt:flex-col zt:items-center zt:gap-0.5 zt:rounded-sm zt:border zt:border-transparent zt:px-0.5 zt:py-1.5 zt:text-xs zt:text-foreground zt:hover:bg-(--background-modifier-hover) zt:aria-selected:border-(--text-accent) zt:aria-selected:bg-primary-soft zt:data-entered:shadow-focus-inset zt:aria-disabled:opacity-50",
 );
 
 function ColorCells({
@@ -353,11 +361,11 @@ function Chart({
         chosen: spanLabel(said),
         papers: papersText(papersIn(years, said)),
       })}
-      className="zt:rounded-sm zt:px-2 zt:pt-0.5 zt:pb-1 zt:data-active:shadow-focus-inset"
+      className="zt:rounded-sm zt:px-2 zt:pt-0.5 zt:pb-1 zt:data-entered:shadow-focus-inset"
     >
       <div className="zt:flex zt:min-h-5 zt:items-baseline zt:gap-2 zt:text-xs zt:text-(--text-muted)">
         {read ? (
-          <span>
+          <span className="zt:shrink-0">
             <span className="zt:font-semibold zt:text-foreground">
               {spanLabel(read)}
             </span>
@@ -369,7 +377,7 @@ function Chart({
         ) : (
           m.search_completion_chart_idle()
         )}
-        {entered && (
+        {entered && chart.chosen === null && (
           <span className="zt:ms-auto zt:truncate">
             {m.search_completion_chart_keys()}
           </span>
@@ -397,13 +405,14 @@ function Chart({
         onPointerUp={() => {
           if (drag) choose(drag);
           setDrag(null);
+          setHover(null);
         }}
       >
         {chosen && (
           <Band
             axis={axis}
             span={chosen}
-            className="zt:inset-y-0 zt:bg-primary-soft"
+            className="zt:inset-y-0 zt:min-w-1 zt:border-b-2 zt:border-(--interactive-accent) zt:bg-primary-soft"
           />
         )}
         {(hover !== null || (entered && chart.chosen === null)) && (
@@ -514,6 +523,13 @@ function YearCells({
   );
 }
 
+function nothingText({ key, typed, rest }: ValuePlace): string {
+  if (typed.trim() !== "") return m.search_completion_nothing_typed({ key });
+  return rest === null
+    ? m.search_completion_nothing_library({ key })
+    : m.search_completion_nothing_match({ key });
+}
+
 export const popupRole = (body: PopupBody) =>
   body._tag === "Collections" && body.tree ? "tree" : "listbox";
 
@@ -542,6 +558,7 @@ export function CompletionPopup({
   const cell: CellProps["cell"] = (each) => ({
     id: `${id}-${each.id}`,
     "data-active": each.id === active ? "" : undefined,
+    "data-entered": entered && each.id === active ? "" : undefined,
     "aria-selected": each.id === active,
     onClick: () => press(each),
   });
@@ -551,8 +568,8 @@ export function CompletionPopup({
       : place.rest === null
         ? m.search_completion_heading_library({ key: place.key })
         : m.search_completion_heading_match({ key: place.key });
-  const line = (text: string) => (
-    <div role="status" className={LINE}>
+  const line = (text: string, className?: string) => (
+    <div role="status" className={cn(LINE, className)}>
       {text}
     </div>
   );
@@ -561,15 +578,11 @@ export function CompletionPopup({
       case "Keys":
         return <KeyRows rows={body.rows} cell={cell} />;
       case "Reading":
-        return line(m.search_completion_reading());
+        return line(m.search_completion_reading(), LATE);
       case "Failed":
         return line(m.search_completion_failed());
       case "Nothing":
-        return line(
-          place._tag === "Value" && place.rest !== null
-            ? m.search_completion_nothing_match()
-            : m.search_completion_nothing_library(),
-        );
+        return place._tag === "Value" && line(nothingText(place));
       case "Values":
         return <ValueRows rows={body.rows} cell={cell} />;
       case "Collections":
@@ -604,12 +617,14 @@ export function CompletionPopup({
       )}
       onMouseDown={(event) => event.preventDefault()}
     >
-      <div
-        aria-hidden
-        className="zt:truncate zt:px-2 zt:pt-1 zt:pb-1 zt:text-xs zt:font-medium zt:text-(--text-muted)"
-      >
-        {heading}
-      </div>
+      {body._tag !== "Nothing" && (
+        <div
+          aria-hidden
+          className="zt:truncate zt:px-2 zt:pt-1 zt:pb-1 zt:text-xs zt:font-medium zt:text-(--text-muted)"
+        >
+          {heading}
+        </div>
+      )}
       <div
         id={id}
         role={popupRole(body)}

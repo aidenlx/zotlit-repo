@@ -51,10 +51,9 @@ export function makeValueReads(
           ),
           Effect.flatMap((reply) =>
             Effect.sync(() => {
-              if (reply === null) return;
               registry.set(read, {
                 ask: next,
-                values: reply.kind === "failed" ? "failed" : reply.values,
+                values: reply?.kind === "result" ? reply.values : "failed",
                 reading: false,
               });
             }),

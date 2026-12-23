@@ -111,9 +111,11 @@ export function useCompletion(
       latest.current = next;
       setShown(next);
     };
-    const popupNow = (state: Completion): Popup | null => {
+    const popupNow = (
+      state: Completion,
+      last = asked.current.read,
+    ): Popup | null => {
       const { place, text } = state;
-      const { read: last } = asked.current;
       const values =
         place._tag === "Value" && last && readsPlace(last, place)
           ? last.values
@@ -202,7 +204,7 @@ export function useCompletion(
   }, [focused, shows, handle, view]);
 
   const open = useMemo((): OpenPopup | null => {
-    const popup = isOpen ? handle.popupNow(shown) : null;
+    const popup = isOpen ? handle.popupNow(shown, read) : null;
     return (
       popup && {
         popup,
@@ -211,7 +213,6 @@ export function useCompletion(
         waiting: read?.reading === true && popup.body._tag !== "Reading",
       }
     );
-    // The popup of a place follows the read of its values.
   }, [isOpen, shown, read, handle]);
 
   return { ...handle, open };

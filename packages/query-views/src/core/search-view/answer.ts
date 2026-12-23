@@ -20,6 +20,8 @@ import { formatIndexedKey, parseIndexedKey } from "@zotlit/zotero-types/keys";
 import type { Ask, Hit, Marked, Paper, PaperMeta, Shown } from "./model.ts";
 import { readKinds, searchSort } from "./tables.ts";
 
+import { searchInUse } from "#core/search-input/caret.ts";
+
 export const PAPERS_PAGE = 30;
 export const MORE_HITS = 20;
 const FIRST_HITS = 3;
@@ -119,7 +121,7 @@ export function papersRequest(
   const words = searchHasWords(ask.text);
   return {
     from: "items",
-    search: ask.text,
+    search: searchInUse(ask.text),
     fields: words ? [...PAPER_FIELDS, ...MATCH_FIELDS] : PAPER_FIELDS,
     ...(words && { searchKinds: readKinds(ask.kinds, readsPdfs) }),
     ...(spec.length > 0 && { sort: spec }),
@@ -180,7 +182,7 @@ export function moreHitsRequest(
   return search?.annotations === undefined
     ? {
         from: "items",
-        search: ask.text,
+        search: searchInUse(ask.text),
         searchKinds: readKinds(ask.kinds, readsPdfs),
         filter: `indexedKey == ${key}`,
         fields: MATCH_FIELDS,

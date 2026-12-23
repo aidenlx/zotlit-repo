@@ -5,6 +5,7 @@ import type { MatchRange, QuerySearch } from "@zotlit/item-query";
 
 import type { HitKind, SearchSort } from "./tables.ts";
 
+import { searchInUse } from "#core/search-input/caret.ts";
 import { searchFault } from "#core/search-input/fault.ts";
 
 export interface Ask {
@@ -101,7 +102,7 @@ export type SearchViewEvent =
 
 export const EMPTY: SearchViewState = { _tag: "Empty" };
 
-export const isBlank = (text: string) => text.trim() === "";
+export const isBlank = (text: string) => searchInUse(text).trim() === "";
 
 export const shownOf = (state: SearchViewState): Shown | null =>
   state._tag === "Empty" ? null : state.shown;

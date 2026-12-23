@@ -1,3 +1,4 @@
+import { regex } from "@zotlit/config/regex";
 import { readSearch, searchValueParts } from "@zotlit/item-query";
 import { searchFold } from "@zotlit/shared/search-fold";
 import type { SearchKey, SearchMark } from "@zotlit/shared/search-string";
@@ -100,6 +101,13 @@ function partsOf(text: string, marks: readonly SearchMark[]): Part[] {
   return [...conditions, ...others].toSorted((a, b) => a.from - b.from);
 }
 
+const blanked = (text: string, parts: readonly Span[]) =>
+  parts.reduce(
+    (left, { from, to }) =>
+      left.slice(0, from) + " ".repeat(to - from) + left.slice(to),
+    text,
+  );
+
 /** The search without the condition at the caret, its alternatives, and each OR beside them. */
 function restOf(
   text: string,
@@ -130,16 +138,30 @@ function restOf(
         gone.add(next);
       }
   }
-  const rest = [...gone]
-    .reduce(
-      (left, { from, to }) =>
-        left.slice(0, from) + " ".repeat(to - from) + left.slice(to),
-      text,
-    )
+  const rest = blanked(text, [...gone])
     .replaceAll(EMPTY_PARENTHESES, " ")
     .replaceAll(/\s+/gu, " ")
     .trim();
   return rest === "" || "problem" in readSearch(rest) ? null : rest;
+}
+
+const OPEN_KEY = regex("^[(（]*[-－]?(?<key>[a-z]+)[:：][)）]*$", "iu");
+
+const isOpenKey = (word: string) => {
+  const name = OPEN_KEY.exec(word)?.groups?.key;
+  return (
+    name !== undefined && SEARCH_KEYS.some((key) => key === searchFold(name))
+  );
+};
+
+/** The search that the text gives now: a key that has no value yet is left out, and every other part keeps its place. */
+export function searchInUse(text: string): string {
+  const open = searchMarks(text, SEARCH_KEYS).filter(
+    ({ kind, from, to }) =>
+      (kind === "word" || kind === "excluded") &&
+      isOpenKey(text.slice(from, to)),
+  );
+  return blanked(text, open);
 }
 
 function valueAt(

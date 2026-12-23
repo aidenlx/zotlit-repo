@@ -4,6 +4,7 @@ import {
   caretPlace,
   completeKey,
   completeValue,
+  searchInUse,
   keysFor,
   writtenValue,
 } from "./caret.ts";
@@ -116,4 +117,14 @@ describe("completion", () => {
   ])("writes %s so that the search reads it as one value", (value, written) => {
     expect(writtenValue("tag", value)).toBe(written);
   });
+});
+
+it.each([
+  ["memory tag:", "memory     "],
+  ["-tag: memory", "      memory"],
+  ["memory tag:a OR tag:", "memory tag:a OR     "],
+  ["memory (tag:)", "memory       "],
+  ["tag:a color:red", "tag:a color:red"],
+])("searches %j without a key that has no value yet", (text, used) => {
+  expect(searchInUse(text)).toBe(used);
 });
