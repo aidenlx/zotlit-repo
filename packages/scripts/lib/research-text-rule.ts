@@ -1,7 +1,7 @@
 import type { Node } from "tsrs/ast";
 import { SyntaxKind } from "tsrs/ast";
-import type { Symbol as TsSymbol, Type } from "tsrs/sync";
-import { TypeFlags } from "tsrs/sync";
+import type { ObjectType, Symbol as TsSymbol, Type } from "tsrs/sync";
+import { ObjectFlags, TypeFlags } from "tsrs/sync";
 
 import type { ProgramRule, RuleFile } from "./zotlit-check.ts";
 
@@ -171,8 +171,8 @@ class SinkCheck {
 }
 
 /** `{}`, the type that a truth test leaves of `unknown`; the literal `{}` holds nothing. */
-const isEmptyType = (type: Type) =>
-  type.getSymbol()?.name !== "__object" &&
+const isEmptyType = (type: ObjectType) =>
+  (type.objectFlags & ObjectFlags.ObjectLiteral) === 0 &&
   type.getProperties().length === 0 &&
   type.getIndexInfos().length === 0 &&
   type.getCallSignatures().length === 0;

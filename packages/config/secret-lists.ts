@@ -65,10 +65,7 @@ export const researchTextExceptions = {
     "prints the results of a test run on the Fixture to the terminal",
 } as const;
 
-/**
- * The plugin UI, whose logs stay on the user's device. A file of it that one of
- * the entries bundles is checked all the same.
- */
+/** The plugin UI, whose logs stay on the user's device. */
 export const researchTextUi = {
   files: [
     "packages/plugin-kernel/src/*.ts",

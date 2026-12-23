@@ -27,7 +27,6 @@ export interface TsSession extends Disposable {
 
 export interface Edges {
   readonly resolvedFiles: readonly string[];
-  /** The resolved files of the imports and exports that are not type-only. */
   readonly valueFiles: readonly string[];
   readonly specifiers: readonly string[];
 }
@@ -47,7 +46,6 @@ export interface TsProgram extends Disposable {
   sourceFile(file: string): SourceFile | undefined;
   edges(file: string): Edges;
   loadEdges(files: readonly string[]): void;
-  /** The entries and each workspace file that their value imports reach. */
   valueClosure(entries: readonly string[]): ReadonlySet<string>;
   errors(files: readonly string[]): TsDiagnostic[];
   missingTypes(): string[];

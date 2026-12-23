@@ -76,12 +76,12 @@ export interface ProgramRule {
   readonly files: readonly string[];
   /** Globs from the check root, matched as `files` is; a file that matches one is skipped. */
   readonly excludeFiles?: readonly string[];
-  /** Skips each file that matches `files` and that no value import from an `entries` file reaches. Both are globs from the check root; each entry glob must match a file. */
+  /** Skips each file of its `files` that the value imports of its `entries` do not reach. Both are globs from the check root; each entry must match a file. */
   readonly excludeUnbundled?: {
     readonly files: readonly string[];
     readonly entries: readonly string[];
   };
-  /** Called once for each matching TypeScript file of the program (`files` and no `excludeFiles`), and each matching JavaScript file when `compilerOptions.allowJs` is on. A throw fails the run as a `ConfigError` (exit 2 from the bin). */
+  /** Called once for each TypeScript file of the program that the globs above select, and each such JavaScript file when `compilerOptions.allowJs` is on. A throw fails the run as a `ConfigError` (exit 2 from the bin). */
   readonly check: (file: RuleFile) => void;
 }
 
