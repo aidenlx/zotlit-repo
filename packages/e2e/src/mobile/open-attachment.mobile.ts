@@ -27,7 +27,7 @@ import {
   prepareVaultWithNoKey,
   SECOND,
   showLibraryRow,
-  signInAndConnect,
+  signInAndConnectAfterEarlyReturns,
   signInFromSignedOutNotice,
   signOutFromSettings,
   startOnlineLibrary,
@@ -667,7 +667,7 @@ describe("Open an attachment on Android", () => {
       await writeFile(join(e2eResultsDir(), "logcat.txt"), await savedLogcat());
     });
     await prepareVaultWithNoKey(online);
-    await signInAndConnect(cloud, () => {
+    await signInAndConnectAfterEarlyReturns(cloud, () => {
       cloud.setZotero(online.accountId, {
         userId: ZOTERO.userID,
         userName: ZOTERO.username,

@@ -427,11 +427,7 @@ export const connectionReads = (cloud: Cloud): number =>
     .apiRequests()
     .filter((request) => request === "GET /v1/zotero_connection").length;
 
-/**
- * Signs in and presses Connect Zotero one time. The researcher comes back two
- * times before `connect` gives the account its connection, and one time after.
- */
-export async function signInAndConnect(
+export async function signInAndConnectAfterEarlyReturns(
   cloud: Cloud,
   connect: () => void,
 ): Promise<void> {
