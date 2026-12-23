@@ -1,0 +1,36 @@
+{
+  "name": "@zotlit/pdf-outline",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Generates the outline of a PDF that has no bookmarks, from its page-structure record and a small model",
+  "type": "module",
+  "sideEffects": false,
+  "imports": {
+    "#*": "./src/*"
+  },
+  "exports": {
+    ".": "./src/index.ts",
+    "./model/*": "./model/*",
+    "./package.json": "./package.json"
+  },
+  "scripts": {
+    "build:runtime": "sh scripts/build-runtime.sh",
+    "lint": "oxlint",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@zotlit/db": "workspace:*"
+  },
+  "devDependencies": {
+    "@types/node": "catalog:",
+    "@zotlit/config": "workspace:*",
+    "@zotlit/pdf-structure": "workspace:*",
+    "@zotlit/pdfjs": "workspace:*",
+    "oxlint": "catalog:",
+    "tsrs": "catalog:",
+    "vitest": "catalog:"
+  },
+  "zotlit": {
+    "layer": "worker"
+  }
+}

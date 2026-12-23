@@ -2124,6 +2124,34 @@ importers:
         specifier: 'catalog:'
         version: 5.1.2(@types/node@26.1.2)(happy-dom@20.9.0)(vite@8.4.0(@types/node@26.1.2)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1))
 
+  packages/pdf-outline:
+    dependencies:
+      '@zotlit/db':
+        specifier: workspace:*
+        version: link:../db
+    devDependencies:
+      '@types/node':
+        specifier: 'catalog:'
+        version: 26.1.2
+      '@zotlit/config':
+        specifier: workspace:*
+        version: link:../config
+      '@zotlit/pdf-structure':
+        specifier: workspace:*
+        version: link:../pdf-structure
+      '@zotlit/pdfjs':
+        specifier: workspace:*
+        version: link:../pdfjs
+      oxlint:
+        specifier: 'catalog:'
+        version: 1.98.0
+      tsrs:
+        specifier: 'catalog:'
+        version: 7.1.0
+      vitest:
+        specifier: 'catalog:'
+        version: 5.1.2(@types/node@26.1.2)(happy-dom@20.9.0)(vite@8.4.0(@types/node@26.1.2)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1))
+
   packages/pdf-reader:
     dependencies:
       '@effect/atom-react':
