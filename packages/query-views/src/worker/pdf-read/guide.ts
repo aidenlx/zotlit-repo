@@ -73,10 +73,12 @@ WHAT THE TEXT IS
   paragraphs are those of the page. Running heads and page numbers are left
   out, and a word that a line end divides is whole again, except a few that
   keep the hyphen: correct "collabo-rated" when you quote it.
-  The parts of a page come in the order of the file. On some pages a title
+  The parts of a page come in the order of the file. On a few pages a title
   comes after the abstract, or the right column before the left one. When a
   page starts in the middle of a sentence, look for the start of that sentence
   at the end of the same page too. Do not quote across two such parts.
+  Footnotes come after the body of their page. A sentence or a word that goes
+  on at the next page is thus divided by them, and is not joined.
   A table is only its lines, and an equation can lose its layout. Figures are
   not in the text. The text is empty for a page with no text, such as a
   picture, and for a page that ZotLit could not read. To see a page as printed,
