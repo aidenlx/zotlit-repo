@@ -1,6 +1,10 @@
 import { DateTime } from "effect";
+import { createHash } from "node:crypto";
 import { readFile } from "node:fs/promises";
+import { createServer } from "node:http";
+import type { AddressInfo } from "node:net";
 import { join } from "node:path";
+import { setTimeout as delay } from "node:timers/promises";
 
 import {
   CLOUD_ORIGINS_KEY,
@@ -12,6 +16,7 @@ import * as m from "@zotlit/plugin-messages/messages.ts";
 import { FILE_SYNC_SOURCE_KEY } from "@zotlit/plugin-services/core/attachment-file/file-sync.ts";
 import { getWorkspaceRoot } from "@zotlit/scripts/package-roots";
 import {
+  FAKE_FILE_HOST,
   FakeZoteroApi,
   READ_ALL_ACCESS,
 } from "@zotlit/web-library/fake-zotero-api";
@@ -80,9 +85,16 @@ export const TO_DOWNLOAD = {
   title: "Paper to download",
   file: assetOf("sakimas-song"),
 };
+export const IN_ZOTERO = {
+  item: "R4STRG22",
+  pdf: "R4PDF777",
+  name: "Wilson 2014 in Zotero.pdf",
+  title: "Paper in Zotero storage",
+};
 export const CUSTOM_TAB =
   "com.android.chrome/org.chromium.chrome.browser.customtabs.CustomTabActivity";
 export const OBSIDIAN = "md.obsidian/.MainActivity";
+const WEB_API_URL_KEY = "zotlit-zotero-web-api-url";
 export const SETUP_FILE = ".obsidian/plugins/zotlit/mobile-fixture-setup.json";
 
 const portOf = (origin: string) => new URL(origin).port;
@@ -96,6 +108,7 @@ function libraryOf(api: FakeZoteroApi) {
     SECOND,
     TO_KEEP,
     TO_DOWNLOAD,
+    IN_ZOTERO,
   ]) {
     api.user.putItem({
       key: item,
@@ -130,10 +143,55 @@ function libraryOf(api: FakeZoteroApi) {
   }
 }
 
+/** The stand-in cannot serve the https address of Zotero's file host to the phone. */
+async function startFileHost(api: FakeZoteroApi) {
+  const server = createServer((incoming, outgoing) => {
+    const { method, url } = incoming;
+    void api
+      .handle(new Request(`${FAKE_FILE_HOST}${url}`, { method }))
+      .then(async (answer) => {
+        outgoing.writeHead(answer.status, Object.fromEntries(answer.headers));
+        outgoing.end(Buffer.from(await answer.arrayBuffer()));
+      });
+  });
+  await new Promise<void>((done) => server.listen(0, "127.0.0.1", done));
+  return {
+    origin: `http://127.0.0.1:${(server.address() as AddressInfo).port}`,
+    close: () => new Promise((done) => server.close(done)),
+  };
+}
+
+/** Sends Obsidian's requests for Zotero's file host to the stand-in. */
+export const replaceFileHost = (to: string) =>
+  inObsidian(
+    (_context, { host, to }) => {
+      type Send = (
+        plugin: string,
+        method: string,
+        options?: { url?: unknown },
+      ) => Promise<unknown>;
+      const capacitor = Reflect.get(window, "Capacitor") as {
+        nativePromise: Send;
+      };
+      const send = capacitor.nativePromise.bind(capacitor);
+      capacitor.nativePromise = (plugin, method, options) =>
+        send(
+          plugin,
+          method,
+          typeof options?.url === "string" && options.url.startsWith(host)
+            ? { ...options, url: to + options.url.slice(host.length) }
+            : options,
+        );
+    },
+    { host: FAKE_FILE_HOST, to },
+  );
+
 export interface OnlineLibrary {
   cloud: Cloud;
   zotero: FakeZoteroServer;
+  fileHost: string;
   accountId: string;
+  setNetwork(on: boolean): Promise<void>;
   replacePdf(
     paper: { item: string; pdf: string; name: string },
     next: { file: string; title: string },
@@ -144,6 +202,7 @@ export interface OnlineLibrary {
 export async function startOnlineLibrary(): Promise<OnlineLibrary> {
   const cloud = await startCloud({ codeIntervalSeconds: 1 });
   let zotero: FakeZoteroServer | undefined;
+  let fileHost: Awaited<ReturnType<typeof startFileHost>> | undefined;
   try {
     const accountId = (
       await cloud.createAccount({ ...RESEARCHER, planUntil: PLAN_UNTIL })
@@ -163,18 +222,40 @@ export async function startOnlineLibrary(): Promise<OnlineLibrary> {
     const api = new FakeZoteroApi(ZOTERO);
     api.addKey(ZOTERO_KEY, READ_ALL_ACCESS);
     libraryOf(api);
+    const stored = await readFile(PDF_PATH);
+    api.user.updateItem(
+      IN_ZOTERO.pdf,
+      { md5: createHash("md5").update(stored).digest("hex"), mtime: 1 },
+      { file: { size: stored.byteLength, bytes: new Uint8Array(stored) } },
+    );
     zotero = await startFakeZoteroServer(api);
-    for (const port of [
-      portOf(cloud.accountOrigin),
-      portOf(cloud.apiOrigin),
-      portOf(cloud.filesOrigin),
-      String(zotero.port),
-    ])
-      await reverse(port);
+    fileHost = await startFileHost(api);
+    const ports = [
+      cloud.accountOrigin,
+      cloud.apiOrigin,
+      cloud.filesOrigin,
+      zotero.url,
+      fileHost.origin,
+    ].map(portOf);
+    for (const port of ports) await reverse(port);
     return {
       cloud,
       zotero,
+      fileHost: fileHost.origin,
       accountId,
+      setNetwork: async (on) => {
+        await adb([
+          "shell",
+          "cmd",
+          "connectivity",
+          "airplane-mode",
+          on ? "disable" : "enable",
+        ]);
+        for (const port of ports)
+          await (on
+            ? reverse(port)
+            : adb(["reverse", "--remove", `tcp:${port}`]));
+      },
       replacePdf: async ({ item, pdf, name }, { file, title }) => {
         const { md5 } = cloud.putFile(accountId, {
           key: pdf,
@@ -185,11 +266,13 @@ export async function startOnlineLibrary(): Promise<OnlineLibrary> {
         api.user.updateItem(item, { title });
       },
       close: async () => {
+        await fileHost?.close();
         await zotero?.close();
         await cloud.stop();
       },
     };
   } catch (error) {
+    await fileHost?.close();
     await zotero?.close().catch(() => undefined);
     await cloud.stop().catch(() => undefined);
     throw error;
@@ -300,6 +383,79 @@ export async function signInFromSignedOutNotice(cloud: Cloud): Promise<void> {
     m.notice_open_mobile_signed_out(),
     m.settings_account_sign_in_action(),
   );
+  await signInWithCode(cloud);
+}
+
+const pressInSettings = (rowName: string, label: string) =>
+  waitForDevice(
+    () =>
+      inObsidian(
+        ({ app }, { rowName, label }) => {
+          app.setting.open();
+          app.setting.openTabById("zotlit");
+          const row = Array.from(
+            document.querySelectorAll<HTMLElement>(".setting-item"),
+          ).find(
+            (candidate) =>
+              candidate.querySelector(".setting-item-name")?.textContent ===
+              rowName,
+          );
+          const button = Array.from(row?.querySelectorAll("button") ?? []).find(
+            (candidate) => candidate.textContent === label,
+          );
+          button?.click();
+          return button !== undefined;
+        },
+        { rowName, label },
+      ),
+    {
+      ready: (pressed) => pressed,
+      what: `the ZotLit settings to offer ${label} in the row ${rowName}`,
+    },
+  );
+
+const closeSettings = () =>
+  inObsidian(({ app }) => {
+    app.setting.close();
+  }, undefined);
+
+export async function signInFromSettings(cloud: Cloud): Promise<void> {
+  await pressInSettings(
+    m.settings_account_name(),
+    m.settings_account_sign_in_action(),
+  );
+  await signInWithCode(cloud);
+  await closeSettings();
+}
+
+export async function signOutFromSettings(): Promise<void> {
+  await pressInSettings(
+    m.settings_account_name(),
+    m.settings_account_sign_out_action(),
+  );
+  await waitForDevice(topActivity, {
+    ready: (top) => top === CUSTOM_TAB,
+    what: "the sign-out page of the stand-in to open in the in-app browser",
+  });
+  // Chrome drops a Back that comes while the page loads.
+  await waitForDevice(
+    async () => {
+      const top = await topActivity();
+      if (top === CUSTOM_TAB) {
+        await adb(["shell", "input", "keyevent", "KEYCODE_BACK"]);
+        await delay(1000);
+      }
+      return top;
+    },
+    {
+      ready: (top) => top === OBSIDIAN,
+      what: "Obsidian to come back after the sign-out",
+    },
+  );
+  await closeSettings();
+}
+
+async function signInWithCode(cloud: Cloud): Promise<void> {
   await waitForDevice(topActivity, {
     ready: (top) => top === CUSTOM_TAB,
     what: "the sign-in page of the stand-in to open in the in-app browser",
@@ -324,6 +480,28 @@ export async function signInFromSignedOutNotice(cloud: Cloud): Promise<void> {
     "the Sign-in dialog to close once the stand-in accepts the code",
   );
 }
+
+export const prepareVaultWithNoKey = ({
+  cloud,
+  zotero,
+}: Pick<OnlineLibrary, "cloud" | "zotero">) =>
+  inObsidian(
+    async ({ app }, { stored }) => {
+      for (const [key, value] of stored) app.saveLocalStorage(key, value);
+      await app.plugins.disablePlugin("zotlit");
+      await app.plugins.enablePlugin("zotlit");
+    },
+    {
+      stored: [
+        [
+          CLOUD_ORIGINS_KEY,
+          { accountOrigin: cloud.accountOrigin, apiOrigin: cloud.apiOrigin },
+        ],
+        [WEB_API_URL_KEY, zotero.url],
+        [FILE_SYNC_SOURCE_KEY, "zotero-storage"],
+      ] satisfies [string, unknown][],
+    },
+  );
 
 export async function prepareOnlineLibraryVault({
   cloud,

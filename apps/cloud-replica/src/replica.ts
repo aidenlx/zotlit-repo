@@ -614,12 +614,10 @@ export class Replica
         ...(this.env.ZOTERO_API_BASE_URL !== undefined && {
           baseUrl: this.env.ZOTERO_API_BASE_URL,
         }),
-        ...(request === undefined
-          ? { apiKey: null }
-          : {
-              apiKey: request.apiKey,
-              consentedUserID: request.userID,
-            }),
+        ...(request !== undefined && {
+          apiKey: request.apiKey,
+          consentedUserID: request.userID,
+        }),
         logLevel: null,
       },
       objectsPerRequest: MAX_OBJECTS_PER_REQUEST,

@@ -4,7 +4,7 @@ import type {
   WebSyncProgress,
   WebSyncStatus,
 } from "#contract/web-worker-rpc.ts";
-import type { Duration } from "effect";
+import type { Duration, Redacted } from "effect";
 import {
   Cause,
   Clock,
@@ -89,16 +89,11 @@ export class WebLibrarySync extends Context.Service<
   }
 >()("zotlit/zotero-reads/WebLibrarySync") {}
 
-/** A source with no Zotero API key: it reads the copy that the store holds, and it refuses each sync before a request. */
-type KeylessReadsConfig = Omit<WebApiReadsConfig, "apiKey"> & {
-  readonly apiKey: null;
-};
-
 export interface WebApiSourceOptions {
   readonly budgetBytes?: number;
   readonly objectsPerRequest?: number;
   readonly driver: Effect.Effect<ReplicaDriver, DbUnavailable>;
-  readonly initial: WebApiReadsConfig | KeylessReadsConfig;
+  readonly initial: WebApiReadsConfig;
   readonly holdBack?: Duration.Input;
   readonly slicing?: Partial<ApplySlicing>;
   readonly betweenSlices?: Effect.Effect<void>;
@@ -179,10 +174,7 @@ function failedLibraries(report: DownloadReport): WebSyncProblem | null {
   };
 }
 
-function sameRemote(
-  a: WebApiReadsConfig | KeylessReadsConfig,
-  b: WebApiReadsConfig,
-): boolean {
+function sameRemote(a: WebApiReadsConfig, b: WebApiReadsConfig): boolean {
   return a.baseUrl === b.baseUrl && Equal.equals(a.apiKey, b.apiKey);
 }
 
@@ -211,12 +203,15 @@ export function layerWebApiSource(
             Effect.sync(() => map.set(key, made)),
           );
         });
-      const pausesOf = (settings: WebApiReadsConfig) =>
+      const pausesOf = (
+        settings: WebApiReadsConfig,
+        apiKey: Redacted.Redacted<string>,
+      ) =>
         Effect.gen(function* () {
           const baseUrl = settings.baseUrl ?? WEB_API_ORIGIN;
           return {
             endpoint: yield* kept(endpointPauses, baseUrl),
-            credential: keyPauses.of(baseUrl, settings.apiKey),
+            credential: keyPauses.of(baseUrl, apiKey),
           };
         });
 
@@ -382,7 +377,7 @@ export function layerWebApiSource(
 
       const syncOnce = Effect.gen(function* () {
         const settings = config;
-        if (settings.apiKey === null)
+        if (settings.apiKey === undefined)
           return yield* DbUnavailable.make({
             message: "The source has no Zotero API key, so it cannot sync",
           });
@@ -405,7 +400,7 @@ export function layerWebApiSource(
           verifyKey({
             apiKey: settings.apiKey,
             baseUrl: settings.baseUrl,
-            pauses: yield* pausesOf(settings),
+            pauses: yield* pausesOf(settings, settings.apiKey),
             onWait: (until) => {
               rateWaitUntil = until;
             },
@@ -758,6 +753,7 @@ export function layerWebApiSource(
           stale.superseded = true;
           yield* Fiber.interrupt(stale.fiber);
         }
+        if (next.apiKey === undefined) return;
         yield* Effect.forkIn(Effect.ignore(refresh), lifetime);
       });
 
@@ -799,7 +795,8 @@ export function layerWebApiSource(
           _tag: "opened",
           committed: store.report().committed.complete,
         });
-      if (options.syncOnOpen ?? true) yield* startSync;
+      if (options.syncOnOpen ?? options.initial.apiKey !== undefined)
+        yield* startSync;
 
       return Context.make(
         Connection,
