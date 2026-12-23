@@ -255,6 +255,11 @@ describe("checkResetLayer", () => {
       'in the layer "utilities", which is not before "utilities"',
     ],
     [
+      "a second reset outside the layers",
+      `${reset}${utility}${rule}`,
+      "outside the cascade layers",
+    ],
+    [
       "no reset and another rule in base",
       `${other}${utility}`,
       'holds the zt: utilities and no reset ".zt-root *"',

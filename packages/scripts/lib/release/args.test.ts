@@ -47,6 +47,14 @@ describe("releaseArgs", () => {
     });
   });
 
+  it.each(["--help", "-h"])("prints the help for %s", async (flag) => {
+    let printed = "";
+    await releaseArgs([]).parse(flag, {}, (_error, _argv, output) => {
+      printed = output;
+    });
+    expect(printed).toBe(await releaseArgs([]).getHelp());
+  });
+
   it.each(RELEASE_EXAMPLES)(
     "reads the example %s of the help",
     async (example) => {
@@ -76,5 +84,11 @@ describe("releaseArgs", () => {
     expect(() =>
       parse(["--obsidian", "prerelease", "--", "--dry-run"]),
     ).toThrow();
+  });
+
+  it("takes the last value of a flag given twice", () => {
+    expect(
+      parse(["--obsidian", "minor", "--obsidian", "prerelease"]).obsidian,
+    ).toBe("prerelease");
   });
 });

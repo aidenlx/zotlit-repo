@@ -56,6 +56,24 @@ function write(root: string, path: string, content: string): void {
   writeFileSync(file, content);
 }
 
+function commit(root: string, files: Record<string, string>): void {
+  for (const [path, content] of Object.entries(files))
+    write(root, path, content);
+  git(root, ["add", "-A"]);
+  git(root, [
+    "-c",
+    "user.name=Test",
+    "-c",
+    "user.email=test@example.com",
+    "-c",
+    "commit.gpgsign=false",
+    "commit",
+    "-q",
+    "-m",
+    "change",
+  ]);
+}
+
 function makeRepo(files: Record<string, string>): string {
   const root = mkdtempSync(join(tmpdir(), "agent-docs-"));
   tempDirs.push(root);
@@ -415,6 +433,32 @@ describe("checkAgentDocs", () => {
     ]);
   });
 
+  it("reads a skills-lock.json for the root and each apps skill root", () => {
+    const root = makeRepo({
+      "AGENTS.md": "# Guide\n",
+      "skills-lock.json": JSON.stringify({
+        skills: { vendored: { computedHash: "abc" } },
+      }),
+      ".agents/skills/own/SKILL.md": "# Own\n",
+      ".agents/skills/vendored/SKILL.md": "[gone](missing.md)",
+      "apps/a/skills-lock.json": JSON.stringify({
+        skills: { "app-vendored": { computedHash: "xyz" } },
+      }),
+      "apps/a/.agents/skills/app-vendored/SKILL.md": "[gone](missing.md)",
+      "apps/a/.agents/skills/app-own/SKILL.md": "# App own\n",
+    });
+    const result = checkAgentDocs(root, {
+      docGlobs: [
+        "**/AGENTS.md",
+        ".agents/skills/*/**/*.md",
+        "apps/*/.agents/skills/*/**/*.md",
+      ],
+      pathRoots: PATH_ROOTS,
+    });
+    expect(result.failures).toEqual([]);
+    expect(result.docs).toBe(3);
+  });
+
   it("reads untracked new files only when includeUntracked is set", () => {
     const root = makeRepo({
       "AGENTS.md": "[new](docs/new.md)",
@@ -440,5 +484,104 @@ describe("checkAgentDocs", () => {
     });
     expect(result.failures).toEqual([]);
     expect(result.docs).toBe(2);
+  });
+
+  it("checks CLAUDE.md beside each AGENTS.md only when claudeImports runs", () => {
+    const root = makeRepo({ "AGENTS.md": "# Guide\n" });
+    const options = {
+      docGlobs: ["**/AGENTS.md"],
+      pathRoots: PATH_ROOTS,
+    };
+    expect(checkAgentDocs(root, options).failures).toEqual([]);
+    expect(
+      checkAgentDocs(root, {
+        ...options,
+        structure: { claudeImports: true },
+      }).failures,
+    ).toEqual([
+      "AGENTS.md has no sibling CLAUDE.md: add CLAUDE.md that holds only the line @AGENTS.md, so Claude sessions load the guide.",
+    ]);
+    commit(root, { "CLAUDE.md": "@AGENTS.md\n" });
+    expect(
+      checkAgentDocs(root, {
+        ...options,
+        structure: { claudeImports: true },
+      }).failures,
+    ).toEqual([]);
+  });
+
+  it("refuses each file of a docs/adr folder only when noAdrs runs", () => {
+    const root = makeRepo({
+      "docs/adr/0001-one.md": "# One\n",
+      "apps/a/docs/adr/notes.txt": "Notes\n",
+      "docs/adr-notes.md": "# Notes\n",
+    });
+    const options = { docGlobs: ["docs/**/*.md"], pathRoots: PATH_ROOTS };
+    expect(checkAgentDocs(root, options).failures).toEqual([]);
+    expect(
+      checkAgentDocs(root, { ...options, structure: { noAdrs: true } })
+        .failures,
+    ).toEqual([
+      expect.stringMatching(/^apps\/a\/docs\/adr\/notes\.txt is an ADR\./),
+      expect.stringMatching(/^docs\/adr\/0001-one\.md is an ADR\./),
+    ]);
+  });
+
+  it("reports submodules only when noSubmodules runs", () => {
+    const root = makeRepo({ ".gitmodules": "[submodule]\n" });
+    const options = {
+      docGlobs: ["**/AGENTS.md"],
+      pathRoots: PATH_ROOTS,
+    };
+    expect(checkAgentDocs(root, options).failures).toEqual([]);
+    expect(
+      checkAgentDocs(root, { ...options, structure: { noSubmodules: true } })
+        .failures,
+    ).toEqual([
+      ".gitmodules: the repository has no submodules. Vendor upstream files with the vendor-upstream script of @zotlit/scripts.",
+    ]);
+  });
+
+  it("checks feature recipes in the configured folder with the configured tool", () => {
+    const folder = "custom/features";
+    const recipe = [
+      "# A recipe",
+      "",
+      "What the user does.",
+      "",
+      "## Sub-features",
+      "## How to get to it (user POV)",
+      "## Driving it with the playwright MCP",
+      "## Gotchas",
+    ].join("\n");
+    const root = makeRepo({
+      [`${folder}/README.md`]: "- [A recipe](./recipe.md)",
+      [`${folder}/recipe.md`]: recipe,
+    });
+    const options = {
+      docGlobs: ["**/AGENTS.md"],
+      pathRoots: PATH_ROOTS,
+    };
+    expect(
+      checkAgentDocs(root, {
+        ...options,
+        structure: {
+          featureRecipes: { folder, tools: ["the playwright MCP"] },
+        },
+      }).failures,
+    ).toEqual([]);
+    commit(root, { [`${folder}/unlisted.md`]: "Unlisted\n" });
+    expect(
+      checkAgentDocs(root, {
+        ...options,
+        structure: {
+          featureRecipes: { folder, tools: ["the playwright MCP"] },
+        },
+      }).failures,
+    ).toEqual([
+      `${folder}/unlisted.md is a feature recipe that ${folder}/README.md does not list: add a line that links it under "Features" in ${folder}/README.md.`,
+      `${folder}/unlisted.md: start the recipe with an H1 title and then one paragraph that says what the user does.`,
+      `${folder}/unlisted.md: give the recipe the H2 sections "Sub-features", "How to get to it (user POV)", "Driving it with the playwright MCP", "Gotchas", in this order and no others; it has none.`,
+    ]);
   });
 });

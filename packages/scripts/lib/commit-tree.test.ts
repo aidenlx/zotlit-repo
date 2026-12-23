@@ -10,6 +10,7 @@ describe("looseFiles", () => {
     ["an untracked source", "?? src/new.ts"],
     ["a source changed only on disk", " M src/a.tsx"],
     ["a source deleted only on disk", " D src/old.mts"],
+    ["a message catalog changed only on disk", " M messages/en.json"],
   ])("names %s", (_case, entry) => {
     expect(looseFiles(status(entry))).toEqual([entry.slice(3)]);
   });

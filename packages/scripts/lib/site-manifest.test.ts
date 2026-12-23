@@ -91,6 +91,16 @@ describe("fetchManifest", () => {
         ),
       /Last answer: no answer: TimeoutError/,
     ],
+    [
+      "a network error",
+      () =>
+        Promise.reject(
+          new TypeError("fetch failed", {
+            cause: new Error("getaddrinfo ENOTFOUND beta.zotlit.com"),
+          }),
+        ),
+      /fetch failed \(getaddrinfo ENOTFOUND beta\.zotlit\.com\)/,
+    ],
   ])("fails after each try on %s", async (_, answer, message) => {
     const options = fetching(answer);
     await expect(fetchManifest(BETA_MANIFEST_URL, options)).rejects.toThrow(

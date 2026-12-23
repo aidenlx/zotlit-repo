@@ -253,6 +253,17 @@ describe("phonePass", () => {
     ]);
   });
 
+  it("reminds of both passes when this clone has no tag of the last release, and goes on", async () => {
+    expectGoesOn(
+      await phonePass({ ...inputs({}), tag: undefined }),
+      [],
+      `${PLUGIN_RUN}: the release changes the Mobile build with no tag of the last ZotLit release in this clone.`,
+      "has no plugin-report.md",
+      `${SEARCH_RUN}: the release changes the search Worker or the SQLite Engine with no tag`,
+      "has no report.md",
+    );
+  });
+
   it("reminds of the pass of a stale report, whose code changed after its commit, and leaves the report out of the evidence", async () => {
     expectGoesOn(
       await phonePass(

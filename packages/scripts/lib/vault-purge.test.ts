@@ -24,6 +24,14 @@ const exists = (path: string) =>
   );
 
 describe("purgeVault", () => {
+  it("succeeds when the vault folder does not exist", async () => {
+    await using scratch = await scratchFolder();
+
+    await expect(
+      purgeVault(join(scratch.path, "never-created")),
+    ).resolves.toBeUndefined();
+  });
+
   it("refuses an existing folder with no .obsidian and keeps its files", async () => {
     await using scratch = await scratchFolder();
     const folder = join(scratch.path, "not-a-vault");

@@ -409,9 +409,12 @@ it("with the gate off, starts at once without reading memory, records the run, a
 });
 
 it("is skipped under a run it already admitted", async () => {
-  expect(await gated({}, "process.exit(0)").exit).toBe(0);
   await writeFile(pressure, "4");
-  const nested = gated({ [MEMORY_GATE_ADMITTED_ENV]: "1" });
+  anotherRunIsRunning();
+  const nested = gated({
+    [MEMORY_GATE_ADMITTED_ENV]: "1",
+    [DESKTOP_WAIT_ENV]: "1s",
+  });
   expect(await nested.exit).toBe(0);
   expect(await ran()).toBe("ran\n");
 });

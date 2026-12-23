@@ -53,9 +53,11 @@ describe("checkLoads", () => {
     'if (typeof require === "function") hint();',
     "function load(require) { return require(name); }",
     "{ const require = makeLoader(); require(name); }",
+    "try { run(); } catch (require) { report(require); }",
     "self.importScripts(self.zotlitFloorPiece)",
     "importScripts(self[`zotlitFloorPiece`])",
     "var Q9, $9; Q9 = {}, $9 = self, $9.importScripts($9.zotlitFloorPiece);",
+    "const g = globalThis; g.importScripts(g.zotlitFloorPiece);",
   ])("lets %s build", (code) => {
     expect(loads(code, "zotlitFloorPiece")).toEqual([]);
   });

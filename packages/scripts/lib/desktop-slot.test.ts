@@ -11,6 +11,7 @@ import {
   MEMORY_GATE_ADMITTED_ENV,
   MEMORY_GATE_ENV,
 } from "@zotlit/config/memory-gate";
+import { stringContaining } from "@zotlit/shared/__fixtures__/matchers";
 
 import type { FakeProcess, SlotMachine } from "./__fixtures__/slot-machine.ts";
 import {
@@ -41,6 +42,8 @@ import {
   NOTICE_MS,
   readDesktopSlotStatus,
   recordDesktopSlotGroup,
+  removedExtend,
+  removedLeaseFlag,
   renewLease,
   reportDesktopProgress,
   runExitCode,
@@ -341,6 +344,13 @@ describe("the holder's process", () => {
 });
 
 describe("what the commands print", () => {
+  it("leaves --for after -- to the command", () => {
+    expect(
+      removedLeaseFlag(["run", "--", "sh", "--for", "1m"]),
+    ).toBeUndefined();
+    expect(removedExtend(["run", "--", "extend"])).toBeUndefined();
+  });
+
   it.each([
     ["the command's exit code", { code: 7, signal: null }, 7],
     [
@@ -556,7 +566,43 @@ describe("the Desktop Queue", () => {
   });
 });
 
-describe("one Desktop Slot", () => {});
+describe("one Desktop Slot", () => {
+  it("waits for a legacy holder beyond slot zero and refuses to reuse a legacy non-exclusive hold", async () => {
+    await using machine = await slotMachine();
+    const old = machine.process();
+    await mkdir(join(machine.dir, "slot-2"));
+    await writeFile(
+      join(machine.dir, "slot-2", "owner.json"),
+      JSON.stringify({
+        token: "legacy",
+        pid: old.pid,
+        processStart: old.start,
+        command: "holder",
+        worktree: "/old",
+        admittedAt: at(0),
+        silenceMs: 30 * MINUTE,
+        leaseEndsAt: at(30 * MINUTE),
+      }),
+    );
+    const error = refusal(
+      machine.process().acquire({ silenceMs: MINUTE, waitMs: MINUTE }),
+    );
+    await machine.advance(MINUTE);
+    expect(await error).toMatchObject({
+      message: stringContaining(`pid ${old.pid} (holder)`),
+    });
+
+    const child = machine.process({ env: { [DESKTOP_SLOT_ENV]: "legacy" } });
+    await expect(child.acquire({ silenceMs: MINUTE })).rejects.toThrow(
+      `Desktop Slot: pid ${
+        old.pid
+      } (holder) has a hold from the old Desktop Slot pool. End that command and start it again with the current pnpm desktop-slot run.`,
+    );
+    expect((await holders(machine)).map((holder) => holder.pid)).toEqual([
+      old.pid,
+    ]);
+  });
+});
 
 describe("the desktop mutex", () => {
   const path = (machine: SlotMachine) => join(machine.dir, "registry.lock");
@@ -881,6 +927,22 @@ describe("a manual hold", () => {
     });
     using slot = await inside.acquire(options);
     expect(slot.reused).toBe(true);
+  });
+
+  it("ends at its cap with exit 76 while no run waits", async () => {
+    await using machine = await slotMachine();
+    const manual = machine.process();
+    await manual.acquire({ manual: true, capMs: 30 * MINUTE });
+    const [holder] = await holders(machine);
+    expect(holder).toMatchObject({
+      capEndsAt: at(30 * MINUTE),
+      leaseEndsAt: at(30 * MINUTE),
+    });
+
+    await machine.advance(30 * MINUTE - 1);
+    expect(machine.exits.size).toBe(0);
+    await machine.advance(2 * SECOND);
+    expect(machine.exits.get(manual.pid)).toBe(EXIT_LEASE_ENDED);
   });
 
   it("gets a notice that ends no later than its cap", async () => {

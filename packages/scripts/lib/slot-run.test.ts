@@ -403,7 +403,7 @@ describe.skipIf(process.platform === "win32")(
       };
     }
 
-    it.each(["SIGTERM"] as const)(
+    it.each(["SIGTERM", "SIGINT"] as const)(
       "stops the device and releases the slot before the earlier listener gets %s",
       async (signal) => {
         const held = await start();
@@ -420,6 +420,21 @@ describe.skipIf(process.platform === "win32")(
         });
       },
     );
+
+    it("stops the device, releases the slot and exits 75 when the Memory Guard ends the run", async () => {
+      const held = await start();
+      const { table, nowMs } = readProcessTableTimed();
+      endRun(
+        { dir: held.machine, table, nowMs },
+        { pid: held.child.pid!, markedMs: nowMs },
+        "macOS memory pressure is critical",
+      );
+      expect(await held.end()).toEqual({
+        code: 75,
+        events: ["device", "booted", "device gone", "released"],
+      });
+      expect(held.stderr()).toContain(": macOS memory pressure is critical.");
+    });
   },
 );
 

@@ -368,6 +368,7 @@ const sinkInvalid: Case[] = [
   "headers.Authorization = token",
   "const line = `Authorization: Bearer ${token}`",
   'const line = "AUTHORIZATION: basic " + token',
+  'const { "setSecret": store } = storage',
   'import { bearerToken as token } from "./auth.ts"; token()',
 ].map(sink);
 

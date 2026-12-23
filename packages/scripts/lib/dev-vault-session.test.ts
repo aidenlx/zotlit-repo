@@ -282,6 +282,24 @@ describe("a Development Vault cleared by sync --purge", () => {
   });
 });
 
+describe("a registered Development Vault given an installed plugin", () => {
+  it("registers the plugin that the sync copied in", async () => {
+    const specs = vaults({ open: true, onDisk: ["zotlit-reader", "zotlit"] });
+    const obsidian = fakeObsidian(specs);
+
+    await openRegisteredVault(obsidian.session, {
+      ...start,
+      plugins: PLUGINS,
+      openCode: "false",
+      sync: async () => {
+        specs[DEV]!.onDisk!.push("zotlit-resources");
+      },
+    });
+
+    expect(obsidian.manifests(DEV)).toContain("zotlit-resources");
+  });
+});
+
 describe("the Development Vault check", () => {
   const check = { host: HOST, vaultPath: DEV_PATH, fixtureRoot: FIXTURE_ROOT };
 
@@ -290,6 +308,26 @@ describe("the Development Vault check", () => {
 
     await expect(checkFixtureLink(obsidian.session, check)).rejects.toThrow(
       `ZotLit in the Development Vault ${DEV} reads Zotero outside the Fixture at ${FIXTURE_ROOT}:\n  profile: ${PERSONAL.profileDir}\n  database: ${join(PERSONAL.dataDir, "zotero.sqlite")}`,
+    );
+  });
+
+  it("fails while ZotLit reads a data fork of the Fixture, and names the saved Device Override", async () => {
+    const fork = join(FIXTURE_ROOT, "forks", "scan-check");
+    const obsidian = fakeObsidian(vaults({ open: false }));
+    await openRegisteredVault(obsidian.session, {
+      ...start,
+      plugins: PLUGINS,
+      openCode: `require('electron').ipcRenderer.sendSync('vault-open',${JSON.stringify(DEV_PATH)},false)`,
+      sync: async () => {},
+    });
+    obsidian.storage.set(
+      `${DEV}-${ZOTERO_PATHS_KEY}`,
+      JSON.stringify({ ...FIXTURE, dataDir: fork }),
+    );
+    await obsidian.session.call([`vault=${DEV}`, "plugin:reload", "id=zotlit"]);
+
+    await expect(checkFixtureLink(obsidian.session, check)).rejects.toThrow(
+      `database: ${join(fork, "zotero.sqlite")}\nAfter a check on a data fork, restore the Device Override that you saved`,
     );
   });
 });

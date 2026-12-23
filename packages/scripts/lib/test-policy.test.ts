@@ -64,21 +64,25 @@ describe("testRuleConfigErrors", () => {
     ]);
   });
 
-  it.each([[".", testRules.journeys, "zotlit-tests/no-eval-capture"]])(
-    "asks the config of %s for its own entries",
-    (folder, own, name) => {
-      const required = testRuleEntries(join(import.meta.dirname, "../../.."));
-      expect(
-        testRuleConfigErrors({ extends: [baseConfig] }, required.get(folder)),
-      ).toEqual([expect.stringContaining(name)]);
-      expect(
-        testRuleConfigErrors(
-          { extends: [baseConfig], overrides: own },
-          required.get(folder),
-        ),
-      ).toEqual([]);
-    },
-  );
+  it.each([
+    [".", testRules.journeys, "zotlit-tests/no-eval-capture"],
+    [
+      "packages/notes",
+      testRules.pluginCode,
+      "zotlit-effect-tests/no-notice-mock",
+    ],
+  ])("asks the config of %s for its own entries", (folder, own, name) => {
+    const required = testRuleEntries(join(import.meta.dirname, "../../.."));
+    expect(
+      testRuleConfigErrors({ extends: [baseConfig] }, required.get(folder)),
+    ).toEqual([expect.stringContaining(name)]);
+    expect(
+      testRuleConfigErrors(
+        { extends: [baseConfig], overrides: own },
+        required.get(folder),
+      ),
+    ).toEqual([]);
+  });
 });
 
 describe("testRuleDirectiveError", () => {
