@@ -61,6 +61,16 @@ describe("reportParts", () => {
     expect(body).toContain("| no-match | ![no-match](./shots/no-match.png) |");
   });
 
+  it("puts the problem of the source in a warning", () => {
+    const [part] = reportParts(evidence, {
+      ran: "9f68a2abf",
+      problem: "the walk ran on 9f68a2abf.",
+    });
+    expect(part!.body).toContain(
+      "> This evidence is not of the head of the pull request: the walk ran on 9f68a2abf.",
+    );
+  });
+
   it("splits a long walk, so that each image is in one part and no part is above the limit of 50 attachments", () => {
     const steps = Array.from({ length: 128 }, (_, index) => ({
       ...evidence.steps[0]!,

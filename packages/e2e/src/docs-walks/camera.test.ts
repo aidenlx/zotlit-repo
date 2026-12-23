@@ -128,6 +128,15 @@ describe("planCamera", () => {
     expect(viewAt(huge, 8)).toEqual(full);
   });
 
+  it("frames only the part of a typing field inside the window", () => {
+    const track = plan([
+      { kind: "keys", t: 4, end: 5, rect: { x: 400, y: 600, w: 300, h: 900 } },
+    ]);
+    const shot = viewAt(track, 8);
+    expect(shot.w).toBeCloseTo(tight);
+    expect(shot.y + shot.h).toBeCloseTo(860);
+  });
+
   it("widens a zoomed shot to one still view of both ends of a far drag", () => {
     const track = plan(
       [

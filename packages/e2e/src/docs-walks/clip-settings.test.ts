@@ -52,6 +52,12 @@ describe("clipSettings", () => {
         h264Crf: 30,
       });
     });
+
+    it("leaves out a setting of the retired WebM encode that an older clip recorded", () => {
+      const older = { ...recorded, vp9Crf: 42 };
+      expect(recutSettings(older)).not.toHaveProperty("vp9Crf");
+      expect(recutSettings(older)).toMatchObject({ fps: 25, h264Crf: 30 });
+    });
   });
 
   it("refuses a setting it does not know", () => {
