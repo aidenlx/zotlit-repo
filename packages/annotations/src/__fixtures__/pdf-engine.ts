@@ -35,8 +35,6 @@ export function fakeReaderApi(
   pdfjsBuild: string = VENDORED_PDFJS_BUILD,
 ): ReaderApi {
   return {
-    api: { major: 1, minor: 0 },
-    readerVersion: "0.0.0",
     pdfjsBuild,
     viewType: "zotlit-pdf",
     addExtension: () => () => {},

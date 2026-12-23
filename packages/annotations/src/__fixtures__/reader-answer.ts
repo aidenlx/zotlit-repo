@@ -1,10 +1,14 @@
-import { Events } from "obsidian";
+import type { Events } from "obsidian";
 
-import type { ReaderApi } from "@zotlit/reader-api";
-import { answerConnect } from "@zotlit/reader-api";
+import type { ConnectRequest, RefuseReason } from "@zotlit/reader-api";
+import { CONNECT_EVENT, READY_EVENT } from "@zotlit/reader-api";
 
-export function answeringReader(api: ReaderApi): Events {
-  const events = new Events();
-  answerConnect(events, new Map([[api.api.major, api]]));
-  return events;
+export function refuseConnect(
+  events: Events,
+  outdated: RefuseReason["outdated"],
+): void {
+  events.on(CONNECT_EVENT, (...data: unknown[]) => {
+    (data[0] as ConnectRequest).refuse({ outdated });
+  });
+  events.trigger(READY_EVENT);
 }
