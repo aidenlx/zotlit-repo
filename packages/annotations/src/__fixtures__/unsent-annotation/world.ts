@@ -302,14 +302,9 @@ export const EVENTS = {
     return shown && type(world, valueOf(shown, "comment"));
   },
   typeInOpenEditor: (world) => {
-    const { openEditorText, record, unseenChanges } = world;
-    // The question about a delete shows the values of Zotero. The text of the
-    // user is then only in the record.
-    const isOwn =
-      record?.wish.kind === "delete" &&
-      record.wish.changes.comment?.to === openEditorText;
+    const { openEditorText, unseenChanges } = world;
     const isBehind =
-      !isOwn && valueOf(shownIn(world) ?? {}, "comment") !== openEditorText;
+      valueOf(shownIn(world) ?? {}, "comment") !== openEditorText;
     return type(
       isBehind
         ? { ...world, unseenChanges: [...unseenChanges, "comment"] }
@@ -455,6 +450,25 @@ function withSeen(world: World): World {
   };
 }
 
+function checkThatEditsStartFromTheScreen(world: World): void {
+  const row = rowOf(world);
+  const record = recordOf(world);
+  const shown = shownIn(world);
+  if (!record || !shown) return;
+  for (const unit of UNITS) {
+    const edit = { unit, from: valueOf(shown, unit), to: "probe" };
+    const next = edited(record, edit, row);
+    const nextShown = next && shownFields(next, row);
+    if (!nextShown) continue;
+    const isKept = UNITS.every(
+      (of) =>
+        valueOf(nextShown, of) === (of === unit ? "probe" : valueOf(shown, of)),
+    );
+    if (!isKept)
+      throw new Error("an edit starts from values that the screen does not show");
+  }
+}
+
 function after(world: World, event: WorldEvent): World | null {
   const reached = event(world);
   if (!reached) return null;
@@ -465,6 +479,7 @@ function after(world: World, event: WorldEvent): World | null {
   const asks = record !== null && hasQuestion(record);
   const isRefused =
     record?.wish.kind === "delete" && record.wish.delivery.kind === "refused";
+  checkThatEditsStartFromTheScreen(next);
   if (asks && !shown) throw new Error("a question is on a hidden mark");
   if (!fieldsAtDelete && !hasWants(next, shown))
     throw new Error("a change of the user goes from the screen");

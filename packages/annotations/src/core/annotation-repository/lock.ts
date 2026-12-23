@@ -10,7 +10,11 @@ import {
 import { lockReasonText } from "./lock-copy.ts";
 
 /** `another-user-online`: Zotero accepts a delete from a member who may not edit, so ZotLit refuses it. */
-export type LockReason = "external" | "another-user" | "another-user-online";
+export type LockReason =
+  | "external"
+  | "another-user"
+  | "another-user-online"
+  | "delete-question";
 
 export interface AnnotationLock {
   reason: LockReason;
@@ -34,6 +38,7 @@ export function lockRefuses(
     case "another-user-online":
       return true;
     case "another-user":
+    case "delete-question":
       return verb !== "delete";
   }
 }

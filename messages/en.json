@@ -3392,6 +3392,7 @@
   "annot_view_lock_external": "Zotero imported this annotation from the PDF file, so it cannot be changed.",
   "annot_view_lock_another_user": "Another member of this group created this annotation, so it cannot be changed. You can still delete it.",
   "annot_view_lock_another_user_online": "Another member of this group created this annotation, so it cannot be changed or deleted.",
+  "annot_view_lock_delete_question": "This annotation changed in Zotero, so it was not deleted. Delete it again or keep it before you edit it.",
   "annot_view_lock_label": "Locked. {reason}",
   "pdf_toolbar_tools": "Annotation tool",
   "pdf_toolbar_highlight": "Highlight",

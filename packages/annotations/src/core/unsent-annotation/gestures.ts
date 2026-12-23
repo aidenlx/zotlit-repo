@@ -42,7 +42,6 @@ export function opened(
 const unrefused = (delivery: Delivery): Delivery =>
   delivery.kind === "refused" ? READY : delivery;
 
-/** `null`: the annotation is gone, and the caller must tell the user. */
 export function edited(
   record: UnsentAnnotation,
   edit: UnitEdit,
@@ -53,7 +52,7 @@ export function edited(
     case "absent":
       return null;
     case "delete":
-      return wish.theirs || wish.delivery.kind === "refused"
+      return !wish.theirs && wish.delivery.kind === "refused"
         ? edited(kept(record, wish), edit, row)
         : null;
     case "deleted-there":

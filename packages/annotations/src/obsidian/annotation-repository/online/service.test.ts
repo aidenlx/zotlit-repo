@@ -73,6 +73,16 @@ const savedAs = (version: number) => (record: UnsentAnnotation) =>
     trashed: false,
   } satisfies ServerCopy);
 
+const changedOnComputer = (record: UnsentAnnotation) => {
+  const left = sent(record);
+  if (typeof left.server === "string") throw new Error("Nothing is synced");
+  return found(left, {
+    version: 6,
+    fields: { ...left.server.fields, color: "#5fb236" },
+    trashed: false,
+  });
+};
+
 const setComment = (text: string) =>
   `update itemAnnotations set comment = '${text}' where itemID = 52;
    update items set version = 6 where itemID = 52;`;
@@ -237,18 +247,78 @@ describe("the same field changed on the computer", () => {
   );
 
   it.effect(
-    "keeps the unsent text when the user edits instead of deletes",
+    "takes no edit until the user answers a question about a delete",
     () =>
       Effect.gen(function* () {
         const { service, shown } = yield* clash;
         yield* service.deleteAnnotation(NOTE);
-        yield* service.patchColor(NOTE, "#ff6666");
+        const refused = {
+          kind: "failed",
+          failure: { kind: "locked", reason: "delete-question" },
+        };
 
+        (yield* expected(service.patchColor(NOTE, "#ff6666"))).toEqual(refused);
+        (yield* expected(service.patchComment(NOTE, "new"))).toEqual(refused);
+        (yield* expected(
+          service.patchColors([HIGHLIGHT, NOTE], "#ff6666"),
+        )).toContainEqual(refused);
+        (yield* expected(service.editTextField("comment", NOTE))).toBeNull();
+        (yield* expected(service.editTags(NOTE, ["new"]))).toBeNull();
+        (yield* expected(shown(HIGHLIGHT))).toMatchObject({ color: "#2ea8e5" });
+
+        const changed = yield* nextChangeOf(service);
+        yield* service.discardConflict(NOTE);
+        yield* changed;
+        (yield* expected(service.patchColor(NOTE, "#ff6666"))).toEqual({
+          kind: "idle",
+        });
         (yield* expected(shown(NOTE))).toMatchObject({
           comment: "mine",
           color: "#ff6666",
         });
       }),
+  );
+
+  it.effect("keeps the annotation when the user undoes its delete", () =>
+    Effect.gen(function* () {
+      const online = yield* open();
+      const { service, shown } = online;
+      yield* service.patchComment(NOTE, "mine");
+      yield* service.deleteAnnotation(NOTE);
+      yield* answerWith(online, NOTE, changedOnComputer);
+      (yield* expected(service.mutationFor(NOTE))).toMatchObject({
+        conflict: { write: "delete" },
+      });
+
+      (yield* expected(service.undo(PDF))).toEqual({
+        kind: "stepped",
+        annotationKey: NOTE,
+      });
+      (yield* expected(shown(NOTE))).toMatchObject({
+        comment: "mine",
+        color: "#5fb236",
+        lock: null,
+      });
+    }),
+  );
+
+  it.effect("shows the unsent text again when Zotero refuses the delete", () =>
+    Effect.gen(function* () {
+      const online = yield* open();
+      const { service, shown } = online;
+      yield* service.patchComment(NOTE, "mine");
+      yield* service.deleteAnnotation(NOTE);
+      yield* answerWith(online, NOTE, changedOnComputer);
+      yield* service.deleteAnnotation(NOTE);
+      yield* answerWith(online, NOTE, (record) =>
+        refusedBy(sent(record), { kind: "no-write-access" }),
+      );
+
+      (yield* expected(shown(NOTE))).toMatchObject({
+        comment: "mine",
+        color: "#5fb236",
+      });
+    }),
   );
 
   it.effect("can undo and redo the text while the question is open", () =>

@@ -203,19 +203,22 @@ const makeRepository = Effect.fnUntraced(function* (access: OnlineEditAccess) {
       }
       return null;
     }),
-    held: shownRecord,
+    held: (annotationKey) =>
+      Effect.map(shownRecord(annotationKey), (record) =>
+        record?.lock?.reason === "delete-question" ? undefined : record,
+      ),
     settled: shownRecord,
     recolor: (annotationKey, color) =>
-      written(gestures.recolor(annotationKey, color)),
+      conflictAsStored(gestures.recolor(annotationKey, color)),
     writeText: (annotationKey, field, value) =>
-      written(
+      conflictAsStored(
         Effect.map(
           gestures.edit(annotationKey, textEdit(field, value)),
           ({ outcome }) => outcome,
         ),
       ),
     moveTo: (annotationKey, edit) =>
-      written(gestures.patchGeometry(annotationKey, edit, "pointer")),
+      conflictAsStored(gestures.patchGeometry(annotationKey, edit, "pointer")),
     changeTags: (annotationKey, change) =>
       Effect.map(
         gestures.edit(annotationKey, tagEdits(change)),
@@ -388,8 +391,7 @@ const makeRepository = Effect.fnUntraced(function* (access: OnlineEditAccess) {
   });
 });
 
-/** To a history step a conflict is a write that did not happen. Here it is on the disk, with its question. */
-const written = (write: Effect.Effect<MutationState>) =>
+const conflictAsStored = (write: Effect.Effect<MutationState>) =>
   Effect.map(write, (outcome) =>
     outcome.kind === "conflict" ? IDLE : outcome,
   );

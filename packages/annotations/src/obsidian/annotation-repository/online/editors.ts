@@ -124,7 +124,6 @@ export const tagEdits =
     ];
   };
 
-/** A tag that the annotation had before keeps its type when it comes back. */
 function typedTagChange(
   { baselineTags }: TagSession,
   before: readonly string[],

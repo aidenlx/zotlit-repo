@@ -19,7 +19,7 @@ import type { ZoteroReads } from "@zotlit/zotero-reads/client/service.ts";
 import { drawnRecord, rowUnits } from "./units.ts";
 import type { UnsentAnnotations } from "./unsent-annotations.ts";
 
-import { shownFields } from "#core/unsent-annotation/model.ts";
+import { asksAboutDelete, shownFields } from "#core/unsent-annotation/model.ts";
 import {
   databaseRows,
   databaseRowsResolver,
@@ -294,8 +294,17 @@ function drawnOver(
     const row = rows.byKey.get(record.key) ?? null;
     const fields = shownFields(record, row?.copy ?? null);
     const base = row?.record ?? ownRecord(record);
-    if (fields) byKey.set(record.key, drawnRecord(base, fields, contentType));
-    else byKey.delete(record.key);
+    if (!fields) {
+      byKey.delete(record.key);
+      continue;
+    }
+    const drawn = drawnRecord(base, fields, contentType);
+    byKey.set(
+      record.key,
+      asksAboutDelete(record)
+        ? { ...drawn, lock: { reason: "delete-question" } }
+        : drawn,
+    );
   }
   const annotations = [...byKey.values()];
   if (over.length > 0)
