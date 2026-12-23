@@ -32,7 +32,10 @@ import {
   accountZoteroText,
 } from "@zotlit/obsidian-kit/account-zotero.ts";
 import { DeviceStorage } from "@zotlit/obsidian-kit/obsidian-device-storage.ts";
-import { readSecret } from "@zotlit/obsidian-kit/obsidian-secret-storage.ts";
+import {
+  holdsSecret,
+  readSecret,
+} from "@zotlit/obsidian-kit/obsidian-secret-storage.ts";
 import { withLogCategory } from "@zotlit/plugin-kernel/effect-log.ts";
 import * as m from "@zotlit/plugin-messages/messages.ts";
 import type { PackBinaryRefusal } from "@zotlit/resource-pack/status.ts";
@@ -413,7 +416,9 @@ const makeLibrarySource = (
     const readDeviceKey = (name: string) =>
       Effect.try({
         try: () =>
-          Option.getOrNull(readSecret(ports.secrets, name, { trim: true })),
+          holdsSecret(ports.secrets, name)
+            ? Option.getOrNull(readSecret(ports.secrets, name, { trim: true }))
+            : ("gone" as const),
         catch: (cause) => KeychainUnreadable.make({ cause }),
       }).pipe(
         Effect.catch((error) =>
@@ -441,12 +446,12 @@ const makeLibrarySource = (
       DbUnavailable
     > {
       const name = yield* keySecret;
-      if (name) {
-        const key = yield* readDeviceKey(name);
+      // Obsidian's key row cannot clear a choice whose secret is gone, so the account takes its place.
+      const key = name ? yield* readDeviceKey(name) : "gone";
+      if (key !== "gone")
         return key
           ? { kind: "device", key }
           : { kind: "none", status: yield* withoutAnyKey({ signIn: false }) };
-      }
       if (Option.isNone(account) || !(yield* account.value.signedIn))
         return {
           kind: "none",
