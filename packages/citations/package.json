@@ -59,7 +59,6 @@
     "@types/react-dom": "catalog:",
     "@zotlit/config": "workspace:*",
     "@zotlit/db-testing": "workspace:*",
-    "@zotlit/scripts": "workspace:*",
     "fake-indexeddb": "6.2.5",
     "fflate": "catalog:",
     "happy-dom": "catalog:",

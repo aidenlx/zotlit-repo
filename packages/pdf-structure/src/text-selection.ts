@@ -179,7 +179,7 @@ function normalizedPrefix(text: string): { units: string[]; prefix: number[] } {
 
 // structure.js marks every line-final dash ignorable. Only a hyphen-minus
 // breaks a word across lines; an em dash or a CJK dash is text the reader sees.
-const WORD_BREAKING_HYPHEN = "-";
+export const WORD_BREAKING_HYPHEN = "-";
 
 /**
  * A fake bold draws a glyph again a fraction of a point away; a doubled

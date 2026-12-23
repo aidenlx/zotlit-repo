@@ -6,8 +6,7 @@ lang: en-GB
 
 Use the settings from `citation-scan-forms.md`. Run **ZotLit: Export note with
 citations** on this whole page. Use built-in export, whose adapter reads the
-worker's parse. The short symbolic input in the spec uses `a`; here it names
-the existing Rougier Item. The unclosed display-math case is on
+worker's parse. The unclosed display-math case is on
 `pandoc-export-unclosed-math.md`.
 
 ```sh
@@ -23,14 +22,14 @@ occurrences. Cited By and its CLI command show those two occurrences for this
 page. Hensher and Annotation uses have no group for this page. CitationText and
 citation popovers use only the two visible Rougier citations.
 
-## Comment between key and following text (final review round)
+## Comment between key and following text
 
 [@rougierTenSimpleRules2014%% hidden %%b]
 
 Expected: export cites `rougierTenSimpleRules2014`, removes the comment, and
 keeps the following `b` as text. It must not fail on a newly joined key ending
 in `2014b`. References, Cited By, their CLI commands, the popover, and CitationText
-count one Rougier citation. This is S1's `[@a%% hidden %%b]` case.
+count one Rougier citation.
 
 ## Fence nested in a callout
 

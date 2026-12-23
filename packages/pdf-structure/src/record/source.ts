@@ -4,8 +4,9 @@ export interface PdfChar extends Omit<ZoteroChar, "rect"> {
   readonly rect: readonly number[];
   readonly bold?: boolean;
   readonly italic?: boolean;
-  readonly fillColor: number | null;
   readonly renderingMode: number;
+  /** The text rise, which `rect` and `baseline` do not contain. Positive for a raised character. */
+  readonly rise: number;
 }
 
 export interface PdfTextItem {
@@ -19,11 +20,6 @@ export interface PdfStructNode {
   readonly type?: string;
   readonly id?: string;
   readonly children?: readonly PdfStructNode[];
-}
-
-export interface PdfOperators {
-  readonly fnArray: readonly number[];
-  readonly argsArray: readonly unknown[];
 }
 
 export interface PdfAnnotation {
@@ -44,9 +40,6 @@ export interface PdfPage {
     readonly includeMarkedContent: true;
   }): Promise<{ readonly items: readonly PdfTextItem[] }>;
   getStructTree(): Promise<PdfStructNode | null>;
-  getOperatorList(options: {
-    readonly annotationMode: number;
-  }): Promise<PdfOperators>;
   getAnnotations(options: {
     readonly intent: "display";
   }): Promise<readonly PdfAnnotation[]>;

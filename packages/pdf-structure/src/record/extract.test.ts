@@ -1,12 +1,15 @@
 import { expect, it } from "vitest";
 
-import type { PageFacts, PageStructureRecord } from "@zotlit/db/pdf-record";
-import { getDocument, GlobalWorkerOptions, OPS } from "@zotlit/pdfjs/lib";
+import type {
+  LineFacts,
+  PageFacts,
+  PageStructureRecord,
+} from "@zotlit/db/pdf-record";
+import { getDocument, GlobalWorkerOptions } from "@zotlit/pdfjs/lib";
 import { buildPdf, contentStream } from "@zotlit/scripts/fixture/pdf-writer";
 
 import { doiOf } from "./dois.ts";
 import { extractPageStructure } from "./extract.ts";
-import { KEPT_BOXES, OPERATORS } from "./graphics.ts";
 
 GlobalWorkerOptions.workerSrc = import.meta.resolve("@zotlit/pdfjs/worker");
 
@@ -58,46 +61,19 @@ const firstPage = ({
   return page;
 };
 
-it("gives each line the color that its text is painted with", async () => {
+it("counts the text that the page does not show", async () => {
   const record = await recordOf(
     onePage(
-      [
-        text("Black", 740),
-        `1 g ${text("Gray operator", 700)}`,
-        `1 0 0 rg ${text("RGB operator", 660)}`,
-        `q 0 0 1 rg ${text("Saved", 620)} Q ${text("Restored", 580)}`,
-        "/Heading Do",
-        text("After the form", 500),
-        `0 0 0 0 k ${text("CMYK operator", 460)}`,
-        `/Spot cs 1 scn ${text("Separation", 420)}`,
-        `3 Tr ${text("Invisible", 380)}`,
-      ].join("\n"),
-      {
-        resources: `/XObject << /Heading 5 0 R >> /ColorSpace << /Spot [/Separation /Ink /DeviceRGB << /FunctionType 2 /Domain [0 1] /N 1 /C0 [1 1 1] /C1 [0 1 1] >>] >>`,
-        objects: [
-          contentStream(
-            `0 1 0 rg ${text("In a form", 540)}`,
-            `/Type /XObject /Subtype /Form /BBox [0 0 612 792] /Resources << /Font << /F1 ${HELVETICA} >> >> `,
-          ),
-        ],
-      },
+      [text("Seen", 740), `3 Tr ${text("Invisible", 700)}`].join("\n"),
+      {},
     ),
   );
 
-  const page = firstPage(record);
-  expect(page.lines.map((line) => [line.text, line.fill])).toEqual([
-    ["Black", 0x000000],
-    ["Gray operator", 0xffffff],
-    ["RGB operator", 0xff0000],
-    ["Saved", 0x0000ff],
-    ["Restored", 0xff0000],
-    ["In a form", 0x00ff00],
-    ["After the form", 0xff0000],
-    ["CMYK operator", 0xffffff],
-    ["Separation", 0x00ffff],
-    ["Invisible", null],
-  ]);
-  expect(page.quality).toMatchObject({ invisible: "Invisible".length });
+  expect(firstPage(record).quality).toEqual({
+    chars: "SeenInvisible".length,
+    invisible: "Invisible".length,
+    noUnicode: 0,
+  });
 });
 
 it("composes Hangul that the PDF library takes apart", async () => {
@@ -127,9 +103,30 @@ it("keeps a dash that is alone on its line", async () => {
   ]);
 });
 
+it("drops a hyphen that divides a word, and keeps a dash after a space", async () => {
+  const record = await recordOf(
+    onePage(
+      [
+        text("We demon-", 700),
+        text("strated a treatment -", 660),
+        text("received treatment", 620),
+      ].join("\n"),
+      {},
+    ),
+  );
+
+  expect(
+    firstPage(record).lines.map((line) => [line.text, line.hyphenDropped]),
+  ).toEqual([
+    ["We demon", true],
+    ["strated a treatment -", false],
+    ["received treatment", false],
+  ]);
+});
+
 it("keeps the coordinates of a page whose box does not start at zero", async () => {
   const record = await recordOf(
-    onePage(`${text("Text", 900, 150)} 150 600 200 50 re f`, {
+    onePage(text("Text", 900, 150), {
       page: "/MediaBox [100 200 712 992] /Rotate 90 /UserUnit 2",
     }),
   );
@@ -139,10 +136,6 @@ it("keeps the coordinates of a page whose box does not start at zero", async () 
     view: [100, 200, 712, 992],
     rotate: 90,
     userUnit: 2,
-    graphics: {
-      status: "read",
-      boxes: [{ type: "d", box: [150, 600, 350, 650] }],
-    },
   });
   const [line] = page.lines;
   expect(line).toMatchObject({ baseline: 900, fontSize: 20 });
@@ -189,7 +182,6 @@ it("reads the headings, lists and references of a tagged PDF with their nesting"
 
   expect(record.tagged).toBe(true);
   const page = firstPage(record);
-  expect(page.lines.map(({ mcid }) => mcid)).toEqual([0, 1, 2, 9, 4, 5, 6]);
   expect(page.tags).toEqual([
     { role: "H1", parent: null, lines: [0] },
     { role: "H2", parent: null, lines: [1] },
@@ -228,46 +220,6 @@ it("reads the outline with its nesting and its targets", async () => {
     { title: "No target", parent: null, target: null },
     { title: "Not a page", parent: null, target: null },
   ]);
-});
-
-it("joins the pieces of a rule and keeps the largest drawings", async () => {
-  const pieces = [72, 172, 272].map((x) => `${x} 500 99 0.5 re f`).join("\n");
-  const squares = Array.from(
-    { length: 100 },
-    (_, at) => `${10 + at} 10 ${10 + at} 10 re f`,
-  ).join("\n");
-  const { boxes } = firstPage(
-    await recordOf(onePage(`${pieces}\n${squares}`, {})),
-  ).graphics;
-
-  expect(boxes).toHaveLength(KEPT_BOXES);
-  expect(boxes[0]).toEqual({ type: "d", box: [72, 500, 371, 501] });
-  expect(boxes.at(-1)).toEqual({ type: "d", box: [31, 10, 62, 20] });
-});
-
-it("uses the operator numbers of the PDF library", () => {
-  expect(OPS).toMatchObject(OPERATORS);
-});
-
-it("keeps the text of a page whose drawings pass the time limit", async () => {
-  const task = getDocument({
-    data: new Uint8Array(onePage(text("Text", 700), {})),
-    verbosity: 0,
-  });
-  const document = await task.promise;
-  const page = await document.getPage(1);
-  page.getOperatorList = () => new Promise(() => {});
-
-  const record = await extractPageStructure(document, {
-    contentHash: "hash",
-    graphicsTimeLimitMs: 1,
-  });
-
-  expect(firstPage(record)).toMatchObject({
-    lines: [{ text: "Text" }],
-    graphics: { status: "time-limit", boxes: [] },
-  });
-  await task.destroy();
 });
 
 it("gives the web links to a DOI, with all boxes of one DOI together", async () => {
@@ -339,5 +291,127 @@ it("keeps the text of a page whose links cannot be read", async () => {
     links: null,
     dois: null,
   });
+  await task.destroy();
+});
+
+const partsLine = (
+  y: number,
+  parts: readonly (readonly [value: string, rise?: number, size?: number])[],
+): string => {
+  let x = 72;
+  return parts
+    .map(([value, rise = 0, size = 20]) => {
+      const part = `BT /F1 ${size} Tf ${x} ${y + rise} Td (${value}) Tj ET`;
+      x += value.length * size * 0.56;
+      return part;
+    })
+    .join("\n");
+};
+
+const raisedTexts = ({ text: line, raised }: LineFacts) =>
+  raised?.map(({ span, fontSize, rise }) => [
+    line.slice(...span),
+    fontSize,
+    rise,
+  ]);
+
+it("gives the place, the size and the height of each raised run of a line", async () => {
+  const record = await recordOf(
+    onePage(
+      [
+        partsLine(700, [
+          ["nnnnnnnnnn"],
+          ["14-16", 8, 12],
+          ["nnnnnn"],
+          ["16]", 8, 12],
+        ]),
+        partsLine(640, [["  nnn   nnn"], ["ref.", 4, 14], ["7", 9, 10]]),
+        partsLine(580, [["nnn"], ["2", -4, 12], ["nnn"]]),
+        partsLine(520, [["nnnnnnnnnn"], ["1984", 0, 14], ["nnnnnn"]]),
+      ].join("\n"),
+      {},
+    ),
+  );
+
+  expect(firstPage(record).lines.map(raisedTexts)).toEqual([
+    [
+      ["14-16", 12, 8],
+      ["16]", 12, 8],
+    ],
+    [
+      ["ref.", 14, 4],
+      ["7", 10, 9],
+    ],
+    undefined,
+    undefined,
+  ]);
+});
+
+it("finds a number that the text rise operator raises, and not one that it lowers", async () => {
+  const record = await recordOf(
+    onePage(
+      "BT /F1 20 Tf 72 700 Td (method) Tj /F1 12 Tf 8 Ts (14) Tj /F1 20 Tf 0 Ts (water) Tj /F1 12 Tf -4 Ts (2) Tj ET",
+      {},
+    ),
+  );
+
+  const [line] = firstPage(record).lines;
+  expect(raisedTexts(line!)).toEqual([["14", 12, 8]]);
+  expect(line!.baseline).toBe(700);
+});
+
+it("counts the place of a raised run after the text is composed", async () => {
+  const toUnicode =
+    "/CIDInit /ProcSet findresource begin begincmap 1 begincodespacerange <00> <FF> endcodespacerange 3 beginbfchar <41> <D55C> <42> <AE00> <39> <0039> endbfchar endcmap end";
+  const record = await recordOf(
+    onePage(partsLine(700, [["ABAB"], ["9", 8, 12], ["AB"]]), {
+      font: "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /ToUnicode 5 0 R >>",
+      objects: [contentStream(toUnicode)],
+    }),
+  );
+
+  expect(firstPage(record).lines).toMatchObject([
+    {
+      text: "\u{d55c}\u{ae00}\u{d55c}\u{ae00}9\u{d55c}\u{ae00}",
+      raised: [{ span: [4, 5] }],
+    },
+  ]);
+});
+
+it("gives the links into the file with their targets, and leaves out a link that leads to no page", async () => {
+  const link = (rect: string, dest: string) =>
+    `<< /Type /Annot /Subtype /Link /Rect [${rect}] /Dest ${dest} >>`;
+  const task = getDocument({
+    data: new Uint8Array(
+      onePage(text("Text", 700), {
+        catalog: "/Dests << /ref [3 0 R /XYZ 72 650.25 0] >>",
+        page: `/MediaBox [0 0 612 792] /Annots [${[
+          link("72 100 80.04 110", "/ref"),
+          link("90 100 98 110", "/ref"),
+          link("72 80 80 90", "[3 0 R /FitH 500]"),
+          link("72 60 80 70", "[4 0 R /Fit]"),
+          link("72 40 80 50", "/missing"),
+        ].join(" ")}]`,
+      }),
+    ),
+    verbosity: 0,
+  });
+  const document = await task.promise;
+  const asked: unknown[] = [];
+  const getDestination = document.getDestination.bind(document);
+  document.getDestination = (id) => {
+    asked.push(id);
+    return getDestination(id);
+  };
+
+  const record = await extractPageStructure(document, { contentHash: "hash" });
+
+  const ref = { page: 0, x: 72, y: 650.3 };
+  expect(firstPage(record).links).toEqual([
+    { box: [72, 100, 80, 110], target: ref },
+    { box: [90, 100, 98, 110], target: ref },
+    { box: [72, 80, 80, 90], target: { page: 0, x: null, y: 500 } },
+  ]);
+  expect(asked).toEqual(["ref", "missing"]);
   await task.destroy();
 });

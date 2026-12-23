@@ -60,8 +60,8 @@ const onePage = async () =>
               fontName: "Serif",
               rotation: 0,
               baseline: 400,
-              fillColor: 0,
               renderingMode: 0,
+              rise: 0,
             },
           ],
         },
@@ -69,7 +69,6 @@ const onePage = async () =>
     }),
     getStructTree: async () => null,
     getAnnotations: async () => [],
-    getOperatorList: async () => ({ fnArray: [], argsArray: [] }),
     cleanup: () => true,
   });
 

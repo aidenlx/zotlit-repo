@@ -81,6 +81,7 @@ const ME: CloudAccount = {
   email: "ada@example.edu",
   name: "Ada",
   plan_ends_at: null,
+  storage: null,
 };
 const TOKENS = {
   access_token: SECRETS.access,
@@ -619,12 +620,14 @@ describe("a read that the cloud refuses", () => {
           }),
         );
         assert.deepStrictEqual(
-          accountRows(loading).map(({ desc, plan, status, warning }) => ({
-            desc,
-            plan,
-            status,
-            warning,
-          })),
+          accountRows(loading)
+            .slice(0, 1)
+            .map(({ desc, plan, status, warning }) => ({
+              desc,
+              plan,
+              status,
+              warning,
+            })),
           [
             {
               desc: m.settings_account_loading_desc(),

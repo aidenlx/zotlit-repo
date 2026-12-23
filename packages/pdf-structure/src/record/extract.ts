@@ -2,7 +2,6 @@ import type { Rect, StructuredChar } from "#chars.ts";
 
 import type {
   PageFacts,
-  PageGraphics,
   PageStructureRecord,
   ReadPage,
 } from "@zotlit/db/pdf-record";
@@ -11,22 +10,16 @@ import { failureFacts } from "@zotlit/shared/log-text";
 import { logLibrary } from "@zotlit/shared/logging";
 
 import { doiLinks } from "./dois.ts";
-import { graphicBoxes } from "./graphics.ts";
 import { FontList, pageLines, taggedChars, textQuality } from "./lines.ts";
 import type { PdfDocument, PdfPage } from "./source.ts";
 import { rectOf } from "./source.ts";
 import { pageTags } from "./tags.ts";
-import { outlineEntries, pageLinks } from "./targets.ts";
+import { outlineEntries, pageLinks, TargetReader } from "./targets.ts";
 
 import { structureChars } from "#chars.ts";
 import { extractPageLabels } from "#page-label.ts";
 
 export const RECORD_EXTRACTOR_VERSION = 1;
-
-const GRAPHICS_TIME_LIMIT_MS = 5000;
-
-const INTERNAL_LINK_PAGES = 20;
-const LONG_DOCUMENT_PAGES = 50;
 
 const LABEL_PAGES = 27;
 
@@ -37,33 +30,11 @@ interface LabelPage {
 
 const FAILED_PAGE: LabelPage = { view: [0, 0, 0, 0], chars: [] };
 
-/** `AnnotationMode.DISABLE` of pdf.js. */
-const NO_ANNOTATIONS = 0;
-
 export interface RecordOptions {
   /** The MD5 of the file, in hex. */
   readonly contentHash: string;
-  /**
-   * The longest time to read the graphics of one page, in milliseconds, or null
-   * for no limit. With a limit, two computers can give different records.
-   */
-  readonly graphicsTimeLimitMs?: number | null;
   /** Runs after each page, also in the label detection, so that the caller can free the thread, or stop the read with an error. */
   readonly pause?: () => Promise<void>;
-}
-
-async function within<T>(
-  work: Promise<T>,
-  milliseconds: number | null,
-): Promise<T | null> {
-  if (milliseconds === null) return work;
-  const { promise: late, resolve } = Promise.withResolvers<null>();
-  const timer = setTimeout(() => resolve(null), milliseconds);
-  try {
-    return await Promise.race([work, late]);
-  } finally {
-    clearTimeout(timer);
-  }
 }
 
 const logFailure = (message: string, pageIndex: number, error: unknown): void =>
@@ -74,36 +45,13 @@ const logFailure = (message: string, pageIndex: number, error: unknown): void =>
     properties: { pageIndex, failure: failureFacts(error) },
   });
 
-async function pageGraphics(
-  page: PdfPage,
-  pageIndex: number,
-  timeLimit: number | null,
-): Promise<PageGraphics> {
-  try {
-    const operators = await within(
-      page.getOperatorList({ annotationMode: NO_ANNOTATIONS }),
-      timeLimit,
-    );
-    return operators
-      ? { status: "read", boxes: graphicBoxes(operators) }
-      : { status: "time-limit", boxes: [] };
-  } catch (error) {
-    logFailure("Did not read the graphics of a PDF page", pageIndex, error);
-    return { status: "failed", boxes: [] };
-  }
-}
-
 export async function extractPageStructure(
   document: PdfDocument,
-  {
-    contentHash,
-    graphicsTimeLimitMs = GRAPHICS_TIME_LIMIT_MS,
-    pause = async () => {},
-  }: RecordOptions,
+  { contentHash, pause = async () => {} }: RecordOptions,
 ): Promise<PageStructureRecord> {
   const fonts = new FontList();
   const labelPages: LabelPage[] = [];
-  const readsInternalLinks = document.numPages > LONG_DOCUMENT_PAGES;
+  const targets = new TargetReader(document);
 
   const linkFacts = async (
     page: PdfPage,
@@ -112,10 +60,7 @@ export async function extractPageStructure(
     try {
       const annotations = await page.getAnnotations({ intent: "display" });
       return {
-        links:
-          readsInternalLinks && pageIndex < INTERNAL_LINK_PAGES
-            ? await pageLinks(document, annotations)
-            : null,
+        links: await pageLinks(targets, annotations),
         dois: doiLinks(annotations),
       };
     } catch (error) {
@@ -142,10 +87,8 @@ export async function extractPageStructure(
       quality: textQuality(chars),
       lines,
       tags: pageTags(await page.getStructTree(), linesOfMcid),
-      graphics: await pageGraphics(page, pageIndex, graphicsTimeLimitMs),
       ...(await linkFacts(page, pageIndex)),
     };
-    // pdf.js also cleans a page whose operators are still on their way, after the last one.
     page.cleanup();
     return facts;
   };
@@ -160,7 +103,7 @@ export async function extractPageStructure(
     );
     await pause();
   }
-  const outline = await outlineEntries(document);
+  const outline = await outlineEntries(document, targets);
   const pageLabels = await document.getPageLabels();
   const labelPage = (pageIndex: number) => labelPages[pageIndex] ?? FAILED_PAGE;
   const detectedLabels = await extractPageLabels(

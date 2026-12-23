@@ -51,7 +51,6 @@
     "@types/react-dom": "catalog:",
     "@types/semver": "^7.7.1",
     "@zotlit/config": "workspace:*",
-    "@zotlit/db-testing": "workspace:*",
     "@zotlit/shared": "workspace:*",
     "@zotlit/template-workbench": "workspace:*",
     "@zotlit/web-library": "workspace:*",

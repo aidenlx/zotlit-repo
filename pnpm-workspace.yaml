@@ -21,7 +21,7 @@ allowBuilds:
   workerd: true
 
 catalog:
-  "@zotlit/cloud-contract": "https://packages.zotlit.com/cloud-contract/ee5463932efe93c50114666c73b3fc7188c004fb.tgz"
+  "@zotlit/cloud-contract": "https://packages.zotlit.com/cloud-contract/83b3d9974776a587f3e99e2f072cd2bbfaa4e803.tgz"
   "@stryker-mutator/core": 10.2.0
   "@stryker-mutator/vitest-runner": 10.2.0
   "@noble/hashes": ^2.4.0
@@ -30,7 +30,6 @@ catalog:
   re2js: 2.10.0
   yargs: ^18.1.0
   "@types/yargs": ^17.0.35
-  "@base-ui/react": ^1.9.0
   "@better-auth/memory-adapter": 1.7.29
   "@better-auth/oauth-provider": 1.7.29
   better-auth: 1.7.29
@@ -53,7 +52,6 @@ catalog:
   core-js-compat: ^3.49.0
   urlpattern-polyfill: ^10.1.0
   happy-dom: ^20.9.0
-  hono: ^4.13.0
   liquidjs: ^10.27.2
   yaml: ^2.9.0
   "@effect/atom-react": 4.2.0
@@ -68,8 +66,6 @@ catalog:
   "@tailwindcss/vite": ^4.3.0
   "@preact/preset-vite": ^2.10.6
   "@tanstack/query-core": ^5.102.8
-  "@tanstack/react-query": 5.102.8
-  "@tanstack/react-router-ssr-query": 1.167.3
   "@testing-library/dom": ^10.4.1
   "@testing-library/preact": ^3.2.4
   "@testing-library/react": ^16.3.3
@@ -77,7 +73,6 @@ catalog:
   "@types/node-24": npm:@types/node@^24.13.3
   "@types/react": ^19.2.0
   "@types/react-dom": ^19.2.0
-  "@types/semver": ^7.7.1
   "@types/turndown": ^5.0.6
   ajv: ^8.20.0
   arkregex: ^0.0.5
@@ -104,7 +99,6 @@ catalog:
   react-dom: ^19.2.0
   reylo: 0.13.0
   scheduler: 0.27.0
-  semver: ^7.7.2
   tailwindcss: ^4.3.0
   turndown: 7.2.0
   tsrs: 7.1.0

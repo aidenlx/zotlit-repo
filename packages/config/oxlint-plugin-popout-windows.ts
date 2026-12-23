@@ -70,6 +70,38 @@ function unwrapped(node: Node): Node {
   return value;
 }
 
+function definition(context: Context, node: Node, name: string) {
+  for (
+    let scope = context.sourceCode.getScope(node);
+    scope != null;
+    scope = scope.upper!
+  ) {
+    const def = scope.set.get(name)?.defs[0];
+    if (def) return def;
+  }
+  return null;
+}
+
+function sharedWindow(context: Context, node: Node): boolean {
+  const value = unwrapped(node);
+  if (value.type === "Identifier")
+    return (
+      sharedWindows.has(value.name) && !definition(context, value, value.name)
+    );
+  if (
+    value.type !== "MemberExpression" ||
+    value.property.type !== "Identifier" ||
+    value.property.name !== "defaultView"
+  )
+    return false;
+  const owner = unwrapped(value.object);
+  return (
+    owner.type === "Identifier" &&
+    sharedDocuments.has(owner.name) &&
+    !definition(context, owner, owner.name)
+  );
+}
+
 export const noGlobalResizeObserver: Rule = {
   meta: {
     type: "problem",
@@ -79,60 +111,104 @@ export const noGlobalResizeObserver: Rule = {
     },
     messages: {
       globalResizeObserver:
-        "Use observeResize from @zotlit/obsidian-kit/observe-resize.ts, or the ResizeObserver of the element's own window (el.win); the ResizeObserver of the main window or of the focused window never reports an element in another window.",
+        "Use observeResize from @zotlit/obsidian-kit/observe-resize.ts, or the ResizeObserver of windowOf(el) from @zotlit/ui/window-of.ts; the ResizeObserver of the main window or of the focused window never reports an element in another window.",
     },
     schema: [],
   },
   create(context) {
-    const definition = (node: Node, name: string) => {
-      for (
-        let scope = context.sourceCode.getScope(node);
-        scope != null;
-        scope = scope.upper!
-      ) {
-        const def = scope.set.get(name)?.defs[0];
-        if (def) return def;
-      }
-      return null;
-    };
-    const sharedDocument = (value: Node): boolean =>
-      value.type === "Identifier" &&
-      sharedDocuments.has(value.name) &&
-      !definition(value, value.name);
-    const sharedWindow = (node: Node): boolean => {
-      const value = unwrapped(node);
-      if (value.type === "Identifier")
-        return sharedWindows.has(value.name) && !definition(value, value.name);
-      return (
-        value.type === "MemberExpression" &&
-        value.property.type === "Identifier" &&
-        value.property.name === "defaultView" &&
-        sharedDocument(unwrapped(value.object))
-      );
-    };
     const global = (callee: Node): boolean => {
       if (callee.type === "MemberExpression")
         return (
           callee.property.type === "Identifier" &&
           callee.property.name === "ResizeObserver" &&
-          sharedWindow(callee.object)
+          sharedWindow(context, callee.object)
         );
       if (callee.type !== "Identifier" || callee.name !== "ResizeObserver")
         return false;
-      const def = definition(callee, callee.name);
+      const def = definition(context, callee, callee.name);
       if (!def) return true;
       const declarator = def.node;
       return (
         declarator.type === "VariableDeclarator" &&
         declarator.id.type === "ObjectPattern" &&
         declarator.init != null &&
-        sharedWindow(declarator.init)
+        sharedWindow(context, declarator.init)
       );
     };
     return {
       NewExpression(node) {
         if (global(unwrapped(node.callee)))
           context.report({ node, messageId: "globalResizeObserver" });
+      },
+    };
+  },
+};
+
+const classesUnmatchedAcrossWindows = new Set([
+  "Animation",
+  "Blob",
+  "CanvasRenderingContext2D",
+  "ClipboardItem",
+  "CSSRule",
+  "CSSRuleList",
+  "CSSStyleDeclaration",
+  "CSSStyleRule",
+  "CSSStyleSheet",
+  "DataTransfer",
+  "DataTransferItem",
+  "DataTransferItemList",
+  "DOMRect",
+  "DOMRectList",
+  "DOMRectReadOnly",
+  "DOMStringMap",
+  "DOMTokenList",
+  "File",
+  "FileList",
+  "HTMLCollection",
+  "ImageBitmap",
+  "ImageData",
+  "MediaQueryList",
+  "NamedNodeMap",
+  "NodeList",
+  "Range",
+  "Selection",
+  "StaticRange",
+  "StyleSheet",
+  "Touch",
+  "TouchList",
+  "Window",
+]);
+
+export const noCrossWindowInstanceof: Rule = {
+  meta: {
+    type: "problem",
+    docs: {
+      description:
+        "Disallow instanceof with a browser class that does not match an object of another window. Nodes and events match.",
+    },
+    messages: {
+      crossWindow:
+        "`instanceof {{name}}` is false for a {{name}} of another window: Obsidian matches only nodes and events across windows. Use `instanceof windowOf(element).{{name}}` with windowOf from @zotlit/ui/window-of.ts and an element of the object's window.",
+    },
+    schema: [],
+  },
+  create(context) {
+    const className = (node: Node): string | null => {
+      const value = unwrapped(node);
+      if (value.type === "Identifier")
+        return definition(context, value, value.name) ? null : value.name;
+      return value.type === "MemberExpression" &&
+        value.property.type === "Identifier" &&
+        sharedWindow(context, value.object)
+        ? value.property.name
+        : null;
+    };
+    return {
+      BinaryExpression(node) {
+        if (node.operator !== "instanceof") return;
+        const name = className(node.right);
+        if (name !== null && classesUnmatchedAcrossWindows.has(name))
+          context.report({ node, messageId: "crossWindow", data: { name } });
       },
     };
   },
@@ -511,6 +587,7 @@ export const noObsidianSleep: Rule = {
 export default {
   meta: { name: "zotlit-obsidian" },
   rules: {
+    "no-cross-window-instanceof": noCrossWindowInstanceof,
     "no-global-resize-observer": noGlobalResizeObserver,
     "no-global-timer": noGlobalTimer,
     "no-html-popover": noHtmlPopover,

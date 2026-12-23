@@ -1,6 +1,7 @@
 import type { PageFacts } from "#pdf-record/index.ts";
+import type { UnitRange } from "#search/unit-search.ts";
 
-/** The version of the rules of this file and of the printed labels. An index of another version is made again from the records. */
+/** The version of what the page index stores: `pageLines`, `pageBody`, `withNextPage` and the printed labels. An index of another version is made again from the records. */
 export const PAGE_RULES_VERSION = 1;
 
 /** So that a phrase over the page end is found. */
@@ -12,7 +13,7 @@ const RUNNING_HEAD = { minCharacters: 3, minPages: 3, minPageShare: 0.01 };
 
 export interface PageText {
   readonly text: string;
-  readonly ownLength: number;
+  readonly nextStart: number;
 }
 
 /** What only the text of all pages can decide, as places of lines on one page. */
@@ -27,16 +28,18 @@ interface Line {
   readonly text: string;
   readonly y: number;
   readonly hyphenDropped: boolean;
+  readonly endsParagraph: boolean;
 }
 
 const linesOf = (page: PageFacts): Line[] =>
   page.status === "failed"
     ? []
-    : page.lines.map(({ text, box, hyphenDropped }, place) => ({
+    : page.lines.map(({ text, box, hyphenDropped, endsParagraph }, place) => ({
         place,
         text,
         y: box[3],
         hyphenDropped,
+        endsParagraph,
       }));
 
 function edgeLines(lines: readonly Line[]): ReadonlySet<Line> {
@@ -126,18 +129,15 @@ interface Spelling {
 const OTHER_HYPHENS = /[\u{2010}\u{2011}]/gu;
 const WRITTEN_WORD = /[\p{L}\p{M}]+(?:-[\p{L}\p{M}]+)*/gu;
 
-function spellingOf(linesOfPages: readonly (readonly Line[])[]): Spelling {
+function spellingOf(lines: readonly Line[]): Spelling {
   const words = new Map<string, number>();
   const compounds = new Map<string, number>();
   const firstParts = new Set<string>();
   const lastParts = new Set<string>();
   const count = (counts: Map<string, number>, key: string) =>
     counts.set(key, (counts.get(key) ?? 0) + 1);
-  for (const lines of linesOfPages) {
-    const text = [...textWithoutDividedWords(lines)]
-      .join("\n")
-      .toLowerCase()
-      .replaceAll(OTHER_HYPHENS, "-");
+  for (const line of textWithoutDividedWords(lines)) {
+    const text = line.toLowerCase().replaceAll(OTHER_HYPHENS, "-");
     for (const word of text.match(WRITTEN_WORD) ?? []) {
       if (!word.includes("-")) {
         count(words, word);
@@ -180,35 +180,63 @@ function isCompound(spelling: Spelling, start: string, rest: string): boolean {
 
 export function pageLines(pages: readonly PageFacts[]): PageLines[] {
   const linesOfPages = pages.map(linesOf);
-  const spelling = spellingOf(linesOfPages);
-  return furnitureOf(linesOfPages).map((furniture, at) => ({
-    furniture,
-    hyphens: bodyLines(linesOfPages[at]!, furniture).flatMap(
-      (line, index, lines) => {
-        const start = beforeHyphen(line);
-        const rest = lines[index + 1]?.text;
-        return start !== null &&
-          rest !== undefined &&
-          isCompound(spelling, start, rest)
-          ? [line.place]
-          : [];
-      },
-    ),
+  const furnitureOfPages = furnitureOf(linesOfPages);
+  const bodies = linesOfPages.map((lines, at) =>
+    bodyLines(lines, furnitureOfPages[at]!),
+  );
+  const spelling = spellingOf(bodies.flat());
+  return bodies.map((lines, page) => ({
+    furniture: furnitureOfPages[page]!,
+    hyphens: lines.flatMap((line, at) => {
+      const start = beforeHyphen(line);
+      const rest = (lines[at + 1] ?? bodies[page + 1]?.[0])?.text;
+      return start !== null &&
+        rest !== undefined &&
+        isCompound(spelling, start, rest)
+        ? [line.place]
+        : [];
+    }),
   }));
 }
 
+const joinLines = (
+  lines: readonly Line[],
+  hyphens: readonly number[],
+  lineEnd: (line: Line) => string,
+): string =>
+  lines
+    .map((line) => {
+      const start = beforeHyphen(line);
+      if (start === null) return line.text + lineEnd(line);
+      return hyphens.includes(line.place) ? `${start}-` : start;
+    })
+    .join("");
+
+const PAGE_BREAK = "\n";
+const PAGE_BREAK_IN_WORD = "\u{ad}";
+
+/** Ends with a page break when its last word is whole. */
 export const pageBody = (
   page: PageFacts,
   { furniture, hyphens }: PageLines,
 ): string =>
-  bodyLines(linesOf(page), furniture)
-    .map((line) => {
-      const start = beforeHyphen(line);
-      if (start === null) return `${line.text} `;
-      return hyphens.includes(line.place) ? `${start}-` : start;
-    })
-    .join("")
-    .trim();
+  joinLines(bodyLines(linesOf(page), furniture), hyphens, () => " ").replace(
+    / $/u,
+    PAGE_BREAK,
+  );
+
+/** A word that the page end divides keeps its hyphen, because its rest is on the next page. */
+export function pageBodyWithBreaks(
+  page: PageFacts,
+  { furniture, hyphens }: PageLines,
+): string {
+  const lines = bodyLines(linesOf(page), furniture);
+  return joinLines(
+    lines,
+    [...hyphens, ...lines.slice(-1).map(({ place }) => place)],
+    ({ endsParagraph }) => (endsParagraph ? "\n\n" : "\n"),
+  ).trim();
+}
 
 const WORD_REST =
   /^[^\s\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}]*/u;
@@ -218,6 +246,21 @@ const startOf = (text: string): string =>
   WORD_REST.exec(text.slice(NEXT_PAGE_CHARACTERS))![0];
 
 export const withNextPage = (body: string, next: string): PageText => ({
-  text: body === "" || next === "" ? body : `${body}\n${startOf(next)}`,
-  ownLength: body.length,
+  text: body === "" ? "" : `${body}${startOf(next)}`.trimEnd(),
+  nextStart: body.length,
 });
+
+export function withPageBreak(
+  { text, nextStart }: PageText,
+  ranges: readonly UnitRange[],
+): { readonly text: string; readonly ranges: readonly UnitRange[] } {
+  if (nextStart >= text.length || text[nextStart - 1] === PAGE_BREAK)
+    return { text, ranges };
+  return {
+    text: text.slice(0, nextStart) + PAGE_BREAK_IN_WORD + text.slice(nextStart),
+    ranges: ranges.map(([start, end]) => [
+      start < nextStart ? start : start + 1,
+      end <= nextStart ? end : end + 1,
+    ]),
+  };
+}

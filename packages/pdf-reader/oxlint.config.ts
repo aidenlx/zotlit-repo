@@ -110,6 +110,7 @@ export default defineConfig({
       rules: {
         "zotlit-css/no-ancestor-has-variant": "error",
         "zotlit-css/no-open-has-argument": "error",
+        "zotlit-obsidian/no-cross-window-instanceof": "error",
         "zotlit-obsidian/no-html-popover": "error",
         "zotlit-reader/zpr-prefix": "error",
       },

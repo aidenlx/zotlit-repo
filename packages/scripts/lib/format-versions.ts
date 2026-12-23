@@ -143,6 +143,11 @@ export const otherVersions: readonly OtherVersion[] = [
     contract: "CLI envelope",
   },
   {
+    file: "packages/query-views/src/worker/pdf-read/contract.ts",
+    constant: "CONTRACT_VERSION",
+    contract: "CLI envelope",
+  },
+  {
     file: "packages/plugin-services/src/obsidian/library-scope/cli.ts",
     constant: "CONTRACT_VERSION",
     contract: "CLI envelope",

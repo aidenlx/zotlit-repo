@@ -7,7 +7,7 @@ import type { TraceNames, TraceStep } from "@zotlit/shared/machine/replay";
 import { fromTrace, replay } from "@zotlit/shared/machine/replay";
 
 import type { AccountPage } from "./cloud.ts";
-import { accountRows } from "./page-model.ts";
+import { ACCOUNT_ROW_ID, accountRows } from "./page-model.ts";
 import { SignOutState } from "./sign-out.ts";
 import type { AccountEvent as Event } from "./state.ts";
 import {
@@ -35,6 +35,7 @@ const ADA: CloudAccount = {
   email: "ada@example.edu",
   name: "Ada",
   plan_ends_at: null,
+  storage: null,
 };
 const GRACE: CloudAccount = {
   object: "account",
@@ -42,6 +43,7 @@ const GRACE: CloudAccount = {
   email: "grace@example.edu",
   name: "Grace",
   plan_ends_at: null,
+  storage: null,
 };
 const first = { id: "first", config: CONFIG, via: Via.Browser() };
 const second = { id: "second", config: CONFIG, via: Via.Browser() };
@@ -524,6 +526,7 @@ const BUTTONS: Readonly<Record<string, string>> = {
 
 const buttonsShown = (state: RowState) =>
   accountRows(viewOf(state))
+    .filter(({ id }) => id === ACCOUNT_ROW_ID)
     .flatMap(({ actions }) => actions ?? [])
     .filter((action) => !("disabled" in action && action.disabled))
     .map(({ kind }) => BUTTONS[kind] ?? kind)

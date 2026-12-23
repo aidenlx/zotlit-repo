@@ -2,6 +2,7 @@ import { describe, it } from "node:test";
 import { RuleTester } from "oxlint/plugins-dev";
 
 import {
+  noCrossWindowInstanceof,
   noGlobalResizeObserver,
   noGlobalTimer,
   noHtmlPopover,
@@ -16,6 +17,31 @@ RuleTester.it = (name, fn) => {
 
 const tester = new RuleTester({
   languageOptions: { parserOptions: { lang: "ts" } },
+});
+
+tester.run("no-cross-window-instanceof", noCrossWindowInstanceof, {
+  valid: [
+    "target instanceof HTMLElement",
+    "event instanceof MouseEvent",
+    "error instanceof Error",
+    "item instanceof windowOf(element).File",
+    "import { File } from './file.ts'; item instanceof File",
+    "function f(window: Window) { return item instanceof window.File }",
+  ],
+  invalid: [
+    {
+      code: "item instanceof File",
+      errors: [{ messageId: "crossWindow", data: { name: "File" } }],
+    },
+    {
+      code: "box instanceof window.DOMRect",
+      errors: [{ messageId: "crossWindow", data: { name: "DOMRect" } }],
+    },
+    {
+      code: "data instanceof (activeWindow as typeof window).DataTransfer",
+      errors: [{ messageId: "crossWindow", data: { name: "DataTransfer" } }],
+    },
+  ],
 });
 
 tester.run("no-global-timer", noGlobalTimer, {

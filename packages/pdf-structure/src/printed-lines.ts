@@ -1,6 +1,6 @@
 import type { StructuredChar } from "#chars.ts";
 
-import { readableChars } from "#text-selection.ts";
+import { readableChars, WORD_BREAKING_HYPHEN } from "#text-selection.ts";
 
 export interface PrintedLine {
   readonly text: string;
@@ -20,22 +20,30 @@ export interface LineOfChars<Char extends StructuredChar> {
 export const median = (values: readonly number[]): number =>
   values.toSorted((a, b) => a - b)[values.length >> 1]!;
 
+/** Keeps the space after the last character, so that its length is the place of the next one in the line. */
+export const textFromStart = (chars: readonly StructuredChar[]): string =>
+  chars
+    .map(
+      ({ c, ignorable, spaceAfter }) =>
+        `${ignorable ? "" : c}${spaceAfter ? " " : ""}`,
+    )
+    .join("")
+    .replaceAll(/\s+/gu, " ")
+    .trimStart()
+    // The fork decomposes each character, such as a Hangul syllable, into its parts.
+    .normalize("NFC");
+
+const ENDS_IN_WORD = /\S$/u;
+
 function printedLine(chars: readonly StructuredChar[]): PrintedLine {
   const last = chars.at(-1)!;
-  const onlyHyphens = chars.every(({ ignorable }) => ignorable);
+  const text = textFromStart(chars);
+  const endsWithHyphen =
+    last.ignorable === true && last.c === WORD_BREAKING_HYPHEN;
+  const hyphenDropped = endsWithHyphen && ENDS_IN_WORD.test(text);
   return {
-    text: chars
-      .map(
-        ({ c, ignorable, spaceAfter }) =>
-          `${ignorable && !onlyHyphens ? "" : c}${spaceAfter ? " " : ""}`,
-      )
-      .join("")
-      .replaceAll(/\s+/gu, " ")
-      .trim()
-      // The fork decomposes each character, such as a Hangul syllable, into its parts.
-      .normalize("NFC"),
-    hyphenDropped:
-      !onlyHyphens && last.ignorable === true && last.lineBreakAfter === true,
+    text: endsWithHyphen && !hyphenDropped ? text + last.c : text.trimEnd(),
+    hyphenDropped,
     endsParagraph: last.paragraphBreakAfter === true,
     y: Math.max(...chars.map(({ rect }) => rect[3])),
     fontSize: median(chars.map(({ fontSize }) => fontSize)),

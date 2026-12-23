@@ -575,7 +575,7 @@ export interface GroupLibrary {
   userID?: number;
 }
 
-function moveToGroup(
+export function moveToGroup(
   client: ReturnType<typeof createClient>,
   { createdBy, userID }: GroupLibrary,
 ): void {

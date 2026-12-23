@@ -20,8 +20,8 @@
  */
 
 /**
- * pdfjsVersion = 6.5.446
- * pdfjsBuild = ed603a6fe
+ * pdfjsVersion = 6.5.448
+ * pdfjsBuild = 40639d579
  */
 
 ;// ./src/shared/util.js
@@ -2080,7 +2080,7 @@ class FloatingToolbar {
 }
 
 ;// ./src/shared/internal_evt.js
-const INTERNAL_EVT = "1dc59b7b-7f50-4b9d-bdc7-47086b29017b";
+const INTERNAL_EVT = "bfaecca6-d7c0-43fb-9e3b-aea8f460e8db";
 const internalOpt = Object.freeze({
   internal: INTERNAL_EVT
 });
@@ -15656,7 +15656,7 @@ class RendererWorker {
         terminateEarly("TypedArray transfer test failed.");
         return;
       }
-      const apiVersion = "6.5.446";
+      const apiVersion = "6.5.448";
       if (apiVersion !== data.workerVersion) {
         terminateEarly(`The API version "${apiVersion}" does not match the Worker version "${data.workerVersion}".`);
         return;
@@ -16306,7 +16306,7 @@ function getDocument(src = {}) {
   }
   const docParams = {
     docId,
-    apiVersion: "6.5.446",
+    apiVersion: "6.5.448",
     data,
     password,
     disableAutoFetch,
@@ -18070,8 +18070,8 @@ class InternalRenderTask {
     }
   }
 }
-const version = "6.5.446";
-const build = "ed603a6fe";
+const version = "6.5.448";
+const build = "40639d579";
 
 ;// ./src/display/editor/color_picker.js
 

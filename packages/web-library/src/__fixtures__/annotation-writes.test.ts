@@ -137,6 +137,20 @@ describe("a write of annotations", () => {
     expect(api.user.items.get(MARK)?.data).toEqual(successful[0]!.data);
   });
 
+  it("removes the control characters of each text except tab and line feed (model/Utilities.inc.php:123)", async () => {
+    const { post } = openApi();
+    const { successful } = await post([
+      draft(MARK, {
+        annotationComment: "a\u0002b\tc\r\nd\u007f",
+        tags: [{ tag: "me\u0000thod" }],
+      }),
+    ]);
+    expect(successful[0]!.data).toMatchObject({
+      annotationComment: "ab\tc\nd",
+      tags: [{ tag: "method" }],
+    });
+  });
+
   it("answers only the key of an object with no change, whose version stays while the library version moves, but takes each list of tags as a change (model/DataObjects.inc.php:326, 367, model/Item.inc.php:3668, 3847-3866)", async () => {
     const { api, post } = openApi();
     const tags = [{ tag: "method", type: 0 }];

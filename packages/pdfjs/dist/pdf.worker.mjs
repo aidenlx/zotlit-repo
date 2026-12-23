@@ -20,8 +20,8 @@
  */
 
 /**
- * pdfjsVersion = 6.5.446
- * pdfjsBuild = ed603a6fe
+ * pdfjsVersion = 6.5.448
+ * pdfjsBuild = 40639d579
  */
 
 ;// ./src/shared/util.js
@@ -35967,45 +35967,8 @@ class PartialEvaluator {
     let xobjs = null;
     const emptyXObjectCache = new LocalImageCache();
     const emptyGStateCache = new LocalGStateCache();
-    const localColorSpaceCache = new LocalColorSpaceCache();
     const preprocessor = new EvaluatorPreprocessor(stream, xref, stateManager);
     let textState, currentTextState;
-    function parseFillColorSpace(cs) {
-      try {
-        return ColorSpaceUtils.parse({
-          cs,
-          xref,
-          resources,
-          pdfFunctionFactory: self._pdfFunctionFactory,
-          globalColorSpaceCache: self.globalColorSpaceCache,
-          localColorSpaceCache
-        });
-      } catch (ex) {
-        warn(`getTextContent - ignoring ColorSpace: "${ex}".`);
-        return null;
-      }
-    }
-    function setFillColor(cs, comps) {
-      textState.fillColorSpace = cs;
-      textState.fillColor = null;
-      if (!cs || cs.name === "Pattern" || !isNumberArray(comps, null) || comps.length < cs.numComps) {
-        return;
-      }
-      try {
-        const [r, g, b] = cs.getRgb(comps, 0);
-        textState.fillColor = r << 16 | g << 8 | b;
-      } catch (ex) {
-        warn(`getTextContent - ignoring fill color: "${ex}".`);
-      }
-    }
-    function setFillColorSpace(cs) {
-      if (cs instanceof AlternateCS) {
-        setFillColor(cs, new Array(cs.numComps).fill(1));
-        return;
-      }
-      textState.fillColorSpace = cs;
-      textState.fillColor = !cs || cs.name === "Pattern" ? null : 0x000000;
-    }
     function pushWhitespace({
       width = 0,
       height = 0,
@@ -36484,9 +36447,9 @@ class PartialEvaluator {
             italic: textState.font.italic,
             glyphWidth,
             baseline,
+            rise: textState.textRise * Math.hypot(m[2], m[3]),
             rotation,
             diagonal,
-            fillColor: textState.fillColor,
             renderingMode: textState.renderingMode
           });
         }
@@ -36878,32 +36841,6 @@ class PartialEvaluator {
             break;
           case OPS.setTextRenderingMode:
             textState.renderingMode = args[0];
-            break;
-          case OPS.setFillColorSpace:
-            if (includeChars) {
-              setFillColorSpace(parseFillColorSpace(args[0]));
-            }
-            break;
-          case OPS.setFillColor:
-          case OPS.setFillColorN:
-            if (includeChars) {
-              setFillColor(textState.fillColorSpace, args);
-            }
-            break;
-          case OPS.setFillGray:
-            if (includeChars) {
-              setFillColor(ColorSpaceUtils.gray, args);
-            }
-            break;
-          case OPS.setFillRGBColor:
-            if (includeChars) {
-              setFillColor(ColorSpaceUtils.rgb, args);
-            }
-            break;
-          case OPS.setFillCMYKColor:
-            if (includeChars) {
-              setFillColor(ColorSpaceUtils.cmyk, args);
-            }
             break;
         }
         if (textContent.items.length >= sink.desiredSize) {
@@ -38018,8 +37955,6 @@ class TextState {
   textHScale = 1;
   textRise = 0;
   renderingMode = TextRenderingMode.FILL;
-  fillColorSpace = ColorSpaceUtils.gray;
-  fillColor = 0x000000;
   setTextMatrix(a, b, c, d, e, f) {
     const m = this.textMatrix;
     m[0] = a;
@@ -59914,12 +59849,11 @@ class Page {
     intersector = null,
     includeChars = false
   }) {
-    const resourceKeys = includeChars ? [...RESOURCES_KEYS_TEXT_CONTENT, "ColorSpace"] : RESOURCES_KEYS_TEXT_CONTENT;
     const contentStreamPromise = this.getContentStream();
-    const resourcesPromise = this.loadResources(resourceKeys);
+    const resourcesPromise = this.loadResources(RESOURCES_KEYS_TEXT_CONTENT);
     const langPromise = this.pdfManager.ensureCatalog("lang");
     const [contentStream,, lang] = await Promise.all([contentStreamPromise, resourcesPromise, langPromise]);
-    const resources = await this.#getMergedResources(contentStream.dict, resourceKeys);
+    const resources = await this.#getMergedResources(contentStream.dict, RESOURCES_KEYS_TEXT_CONTENT);
     const partialEvaluator = this._createPartialEvaluator(handler);
     return partialEvaluator.getTextContent({
       stream: contentStream,
@@ -64983,7 +64917,7 @@ class WorkerMessageHandler {
       docId,
       apiVersion
     } = docParams;
-    const workerVersion = "6.5.446";
+    const workerVersion = "6.5.448";
     if (apiVersion !== workerVersion) {
       throw new Error(`The API version "${apiVersion}" does not match the Worker version "${workerVersion}".`);
     }

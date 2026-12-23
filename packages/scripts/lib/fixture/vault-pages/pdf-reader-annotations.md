@@ -96,4 +96,4 @@ Close every tab of `rougier-2014.pdf`.
 | --- | --- |
 | `Ctrl`-select or `Command`-select [[attachments/rougier-2014.pdf#page=3&zt-annotation=FDRFQ7C2&zt-attachment=RGRPDF24\|the image on page 2]]. | A new tab opens the PDF in the ZotLit PDF reader. It shows page 2, and the image Annotation there is selected. |
 | Come back to this note and `Ctrl`-select or `Command`-select [[attachments/rougier-2014.pdf#page=1&zt-attachment=RGRPDF24\|the Attachment at page 1]]. | A new tab opens the PDF in the ZotLit PDF reader at page 1, with the Creation Toolbar and no Annotation selected. |
-| Come back to this note and `Ctrl`-select or `Command`-select [[attachments/rougier-2014.pdf#page=2\|page 2]]. | A new tab opens the PDF in Obsidian's own PDF view at page 2, with no Creation Toolbar. |
+| Come back to this note and `Ctrl`-select or `Command`-select [[attachments/rougier-2014.pdf#page=2\|page 2]]. | A new tab opens the PDF in the ZotLit PDF reader at page 2, with the Creation Toolbar and no Annotation selected. |

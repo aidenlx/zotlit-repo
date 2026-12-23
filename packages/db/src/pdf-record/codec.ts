@@ -1,12 +1,10 @@
 import type {
   DocumentFacts,
-  GraphicBox,
   LineFacts,
   PageFacts,
-  PageGraphics,
   PageStructureRecord,
+  RaisedRun,
   ReadPage,
-  Rect,
 } from "./types.ts";
 
 const PART_PAGES = 32;
@@ -39,8 +37,10 @@ interface StoredLines {
   readonly font: readonly number[];
   readonly fontSize: readonly number[];
   readonly rotation: readonly number[];
-  readonly fill: readonly (number | null)[];
-  readonly mcid: readonly number[];
+  readonly raised: readonly (readonly [
+    line: number,
+    runs: readonly RaisedRun[],
+  ])[];
 }
 
 function toStoredLines(lines: readonly LineFacts[]): StoredLines {
@@ -65,14 +65,15 @@ function toStoredLines(lines: readonly LineFacts[]): StoredLines {
     font: lines.map(({ font }) => font),
     fontSize: tenths(({ fontSize }) => fontSize),
     rotation: lines.map(({ rotation }) => rotation),
-    fill: lines.map(({ fill }) => fill),
-    mcid: toDeltas(lines.map(({ mcid }) => mcid ?? -1)),
+    raised: lines.flatMap(({ raised }, at) =>
+      raised ? [[at, raised] as const] : [],
+    ),
   };
 }
 
 function fromStoredLines(stored: StoredLines): LineFacts[] {
   const baselines = fromDeltas(stored.baseline);
-  const mcids = fromDeltas(stored.mcid);
+  const raisedRuns = new Map(stored.raised);
   return stored.text
     .split("\n")
     .slice(0, -1)
@@ -80,6 +81,7 @@ function fromStoredLines(stored: StoredLines): LineFacts[] {
       const ends = Number(stored.ends[at]);
       const baseline = baselines[at]!;
       const left = stored.left[at]!;
+      const raised = raisedRuns.get(at);
       const bottom = baseline - stored.baselineAboveBottom[at]!;
       return {
         text,
@@ -95,47 +97,12 @@ function fromStoredLines(stored: StoredLines): LineFacts[] {
         fontSize: stored.fontSize[at]! / 10,
         rotation: stored.rotation[at]!,
         baseline: baseline / 10,
-        fill: stored.fill[at]!,
-        mcid: mcids[at] === -1 ? null : mcids[at]!,
+        ...(raised && { raised }),
       };
     });
 }
 
-interface StoredGraphics {
-  readonly status: PageGraphics["status"];
-  readonly types: string;
-  readonly left: readonly number[];
-  readonly bottom: readonly number[];
-  readonly width: readonly number[];
-  readonly height: readonly number[];
-}
-
-const toStoredGraphics = ({ status, boxes }: PageGraphics): StoredGraphics => ({
-  status,
-  types: boxes.map(({ type }) => type).join(""),
-  left: boxes.map(({ box }) => box[0]),
-  bottom: boxes.map(({ box }) => box[1]),
-  width: boxes.map(({ box }) => box[2] - box[0]),
-  height: boxes.map(({ box }) => box[3] - box[1]),
-});
-
-const fromStoredGraphics = ({
-  status,
-  types,
-  left,
-  bottom,
-  width,
-  height,
-}: StoredGraphics): PageGraphics => ({
-  status,
-  boxes: left.map((x, at) => {
-    const y = bottom[at]!;
-    const box: Rect = [x, y, x + width[at]!, y + height[at]!];
-    return { type: types[at] as GraphicBox["type"], box };
-  }),
-});
-
-type OwnFacts = Omit<ReadPage, "status" | "lines" | "graphics">;
+type OwnFacts = Omit<ReadPage, "status" | "lines">;
 
 type Columns<Row> = { readonly [Key in keyof Row]: readonly Row[Key][] };
 
@@ -158,7 +125,6 @@ interface StoredPart {
   readonly status: readonly PageFacts["status"][];
   readonly facts: Columns<OwnFacts>;
   readonly lines: Columns<StoredLines>;
-  readonly graphics: Columns<StoredGraphics>;
 }
 
 function toStoredPart(pages: readonly PageFacts[]): StoredPart {
@@ -179,7 +145,6 @@ function toStoredPart(pages: readonly PageFacts[]): StoredPart {
       ),
     ),
     lines: toColumns(read.map(({ lines }) => toStoredLines(lines))),
-    graphics: toColumns(read.map(({ graphics }) => toStoredGraphics(graphics))),
   };
 }
 
@@ -193,7 +158,6 @@ export function decodePages(part: string): PageFacts[] {
       status,
       ...rowAt(stored.facts, at),
       lines: fromStoredLines(rowAt(stored.lines, at)),
-      graphics: fromStoredGraphics(rowAt(stored.graphics, at)),
     };
   });
 }
