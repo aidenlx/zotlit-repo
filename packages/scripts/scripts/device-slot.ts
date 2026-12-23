@@ -43,7 +43,7 @@ const EXIT_USAGE = 2;
 
 const epilogue = `A phone or an emulator runs one Obsidian, with one open vault and one set of plugin builds. One task holds the device from its first write to its last read, and every other session on this Mac waits in that device's queue, in first-in, first-out order.
 
-Device: a part of the name (pixel, iphone), a serial that status prints, or ${EMULATOR_DEVICE}. The Device Slot holds only a phone that ${testDevicesFile()} lists, as {"<serial>": "<name>"}, and finds it by that name. Only the owner of a phone adds it there: a phone that the list does not name, such as the owner's own phone, is not for tests.
+Device: a part of the name (pixel, iphone, ipad), a serial that status prints, or ${EMULATOR_DEVICE}. The Device Slot holds only a phone that ${testDevicesFile()} lists, as {"<serial>": "<name>"}, and finds it by that name. Only the owner of a phone adds it there: a phone that the list does not name, such as the owner's own phone, is not for tests.
 
 The device ${EMULATOR_DEVICE} is the Emulator Slot: the Android emulator ${SERIAL} of an AVD ${AVD}-<key>, which pnpm e2e:mobile also takes. Each Ready Snapshot has its own AVD, so a worktree with another APK, emulator or recipe keeps its snapshot. It runs only inside a hold: run --device ${EMULATOR_DEVICE} passes the Memory Gate, boots it, runs the command, then stops it and waits until it is gone before the next holder gets the slot. Do not start an emulator of a ZotLit AVD outside this command.
   pnpm device-slot run --device ${EMULATOR_DEVICE} -- adb shell getprop ro.build.version.sdk
@@ -62,11 +62,11 @@ Exit codes of run:
 
 A hold ends when its command ends or its process is gone. When the command ends, each process that it left running in its process group gets SIGTERM, and SIGKILL ${formatDuration(KILL_AFTER_MS)} later, before the end of the hold. SIGTERM, SIGINT and SIGHUP end the hold: the command's process group gets the signal and SIGKILL ${formatDuration(KILL_AFTER_MS)} later, the emulator stops at once, and the slot is free when both are gone. While another session waits, a hold gets ${formatDuration(NOTICE_MS)} of notice and then ends; a hold without --measure ends ${formatDuration(MANUAL_HOLD_CAP_MS)} after its admission at the latest. With --measure it never yields: each line of output keeps it, ${formatDuration(MEASURE_SILENCE_MS)} of silence ends it, and it lasts ${formatDuration(MAX_LEASE_MS)} at most.
 
-At the end of a hold of a phone, the Device Slot leaves the phone as the hold found it: airplane mode off, the Wi-Fi connected when it was, Obsidian answering, and the tabs of the start open. It prints each state that it repaired, and NOT REPAIRED for one that it could not repair.
+At the end of a hold of a phone, the Device Slot leaves the phone as the hold found it: airplane mode off, the Wi-Fi connected when it was, Obsidian answering, and the tabs of the start open. It prints each state that it repaired, and NOT REPAIRED for one that it could not repair. It also prints NOT REPAIRED with the name of each secret that the hold lost: all vaults of a phone use one keychain.
 
 A put of a plugin build (install.mjs put) lasts for its hold: after the command, by each end, and before the phone is free, the Device Slot puts back the old files of each put that its owner does not keep (install.mjs keep). The next hold of the phone does it at its start for a hold that ended with no time for it.
 
-Inside run, ANDROID_SERIAL names the held Android device and PYMOBILEDEVICE3_UDID the held iPhone, so plain adb and pymobiledevice3 calls reach it.
+Inside run, ANDROID_SERIAL names the held Android device and PYMOBILEDEVICE3_UDID the held iPhone or iPad, so plain adb and pymobiledevice3 calls reach it.
 
 Environment:
   ${DEVICE_SLOT_ENV}   the holder's token; inside the command, the scripts in .agents/skills/obsidian-debug-mobile/scripts find the device by it

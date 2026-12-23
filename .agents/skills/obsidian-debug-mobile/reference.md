@@ -8,8 +8,17 @@ Seen on the Pixel 7a (Android 17, WebView 158) and the iPhone (iOS 18.6) with Ob
 
 - In the background, the timers of the page stop. A 1 s interval had a gap of 120 s on the Pixel and 228 s on the iPhone. A WebSocket that died in the background reports `close 1006` only at the return. On the iPhone, a socket gave no close event for 3 min 49 s in the background; then the `error`, the `close 1006` and the change to `visible` came in the same millisecond.
 - The first WebSocket open on the Pixel took 7 to 10 s in 3 of 4 samples. The iPhone opened in 1 s.
-- `app.secretStorage` removes a secret with `deleteSecret(id)`. It has no `removeSecret`.
 - This pnpm refuses `pnpm -s device-slot …` with exit 2. Write `pnpm device-slot …`.
+
+## One keychain for all vaults
+
+Read in the code of Obsidian 1.15.1, and seen on the emulator on 2026-12-23.
+
+- On Android and iOS, all vaults of the device use one keychain. `app.secretStorage.listSecrets()` gives the secrets of every vault, and `deleteSecret(id)` deletes a secret for every vault: a disposable vault has no secrets of its own. There is no `removeSecret`.
+- Obsidian keeps the secrets in one record, `secrets-encrypted`, of the secure storage of the app. On the desktop, each vault has its own record, in the `localStorage` key `<app.appId>-secrets-encrypted`.
+- `phone.mjs` puts the refusal of `deleteSecret` in the page before each expression. It stays until a page reload or the end of the hold.
+- These ways go round the refusal: a new or empty value over a secret with `setSecret`, which the plugin also uses; a write to the internals of `app.secretStorage`; and a raw `adb`, CDP or `pymobiledevice3` call after a page reload, before the next script call.
+- `handover.mjs` compares only the names, so it does not find a secret with a new or empty value. A hold of the emulator has no handover.
 
 ## Leaves and taps
 
@@ -27,7 +36,7 @@ Read in the code of Obsidian 1.15.1 (`refs/obsidian-app-1.15.1/app.js`, line num
 | Rule | Enforced by |
 | --- | --- |
 | An Android emulator of a ZotLit AVD runs only while a holder of the device slot has recorded it: `pnpm e2e:mobile`, or by hand `pnpm device-slot run --device emulator -- <command>` | The Memory Guard sends SIGTERM to each qemu-system process of a ZotLit AVD with no valid record, 60 s after its start (zotlit-repo#1178, key `endStrayEmulators`); mobile-setup and the device slot stop the emulator and remove the record at the end of the run and on SIGTERM, SIGINT and SIGHUP |
-| Attach again an iPhone that usbmuxd dropped, with no cable | `device-slot run` after it gives the hold, and `repair` for a phone that no session holds: they re-enumerate its USB device with [`usb-reenumerate.c`](../../../packages/scripts/lib/usb-reenumerate.c), as a new plug does; `device-slot.test.ts` |
+| Attach again an iPhone or iPad that usbmuxd dropped, with no cable | `device-slot run` after it gives the hold, and `repair` for a phone that no session holds: they re-enumerate its USB device with [`usb-reenumerate.c`](../../../packages/scripts/lib/usb-reenumerate.c), as a new plug does; `device-slot.test.ts` |
 | Tell "not connected", "on the cable but dropped by usbmuxd" (with the time of the drop) and "reachable" apart | `linkProblem` and `readDropTimes` in `device-slot.ts`; `device-slot.test.ts` |
 | Restart adb only when it lost an Android device | `repairAdb`: a restart re-enumerates each Android device, so it leaves adb running when adb lists them all |
 | Bring Obsidian back with no restart | `background.mjs`: it launches with `--no-kill-existing` or the launcher intent, and exits 3 when the pid or the page's `timeOrigin` changed |

@@ -15,7 +15,7 @@ const { values, positionals } = cli({
   positionals: [1, 1],
   help: `
 Evaluates one JavaScript expression in the Obsidian page of the held phone and
-prints its settled value. Run it inside pnpm device-slot run --device pixel|iphone.
+prints its settled value. Run it inside pnpm device-slot run --device pixel|iphone|ipad.
 <file> holds the expression; - reads it from stdin. It can be of any size: the
 inspector of the iPhone takes about 6 KB in one message, so a longer expression
 goes to the page in parts.

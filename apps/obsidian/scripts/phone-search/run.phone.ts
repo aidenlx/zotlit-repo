@@ -506,7 +506,7 @@ describe.skipIf(["clean", "plugin", "restore", "query"].includes(MODE))(
   },
 );
 
-const PLUGIN_SECRET = "zotlit-phone-pass-key";
+const PLUGIN_SECRET = "zotlit-test-phone-pass-key";
 const PLUGIN_SYNC_SECONDS = Number(process.env.PHONE_PLUGIN_SYNC ?? "900");
 const PLUGIN_NAMES = {
   searchIndex: m.settings_search_index_name(),
