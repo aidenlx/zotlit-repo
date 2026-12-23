@@ -28,6 +28,7 @@ import {
   showMenuAtButton,
   showMenuFromGesture,
 } from "@zotlit/obsidian-kit/menu.ts";
+import { observeResize } from "@zotlit/obsidian-kit/observe-resize.ts";
 import { cn, tooltipAttrs } from "@zotlit/obsidian-kit/utils.ts";
 import {
   logServices,
@@ -881,22 +882,10 @@ function useTruncated(el: RefObject<HTMLElement | null>, text: string) {
   useEffect(() => {
     const label = el.current;
     if (!label) return;
-    const observe = (win: Window) => {
-      const next = new (win as Window & typeof window).ResizeObserver(() =>
-        setTruncated(label.scrollWidth > label.clientWidth),
-      );
-      next.observe(label);
-      return next;
-    };
-    let observer = observe(label.win);
-    const stopMigration = label.onWindowMigrated((win) => {
-      observer.disconnect();
-      observer = observe(win);
-    });
-    return () => {
-      stopMigration();
-      observer.disconnect();
-    };
+    const observer = observeResize(label, [label], () =>
+      setTruncated(label.scrollWidth > label.clientWidth),
+    );
+    return () => observer[Symbol.dispose]();
   }, [el, text]);
   return truncated;
 }

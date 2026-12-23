@@ -2,6 +2,7 @@ import { Component, Scope } from "obsidian";
 
 import { observeResize } from "@zotlit/obsidian-kit/observe-resize.ts";
 import { itemKeyFromFrontmatter } from "@zotlit/plugin-services/obsidian/note-index/parse.ts";
+import { windowOf } from "@zotlit/ui/window-of.ts";
 
 import {
   noteShownAction,
@@ -169,7 +170,7 @@ export function whenNear(el: HTMLElement, near: () => void): () => void {
       frame = { win, id: win.requestAnimationFrame(() => watch(win)) };
       return;
     }
-    const { IntersectionObserver } = win as typeof window;
+    const { IntersectionObserver } = windowOf(el);
     observer = new IntersectionObserver(
       (entries) => {
         if (!entries.some((entry) => entry.isIntersecting)) return;

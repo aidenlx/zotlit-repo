@@ -114,6 +114,7 @@ import * as m from "@zotlit/plugin-messages/messages.ts";
 import type { ItemLookupHandle } from "@zotlit/plugin-services/obsidian/item-lookup/handle.ts";
 import type { ItemSearchDeps } from "@zotlit/plugin-services/obsidian/item-lookup/search-modal.ts";
 import type { TemplateLanguage } from "@zotlit/templates/facade";
+import { windowOf } from "@zotlit/ui/window-of.ts";
 import { zoteroStateAtom } from "@zotlit/zotero-reads/client/atoms.ts";
 
 import { arrivalResolved } from "./arrival.ts";
@@ -763,11 +764,11 @@ export class TemplateWorkbenchView extends TextFileView implements HoverParent {
   #panelsBox: HTMLElement | null = null;
   readonly measurePanels = (box: HTMLElement | null): void => {
     this.#panelsBox = box;
-    if (!this.#closed) this.#observeSize(this.contentEl.win);
+    if (!this.#closed) this.#observeSize();
   };
-  #observeSize(win: Window): void {
+  #observeSize(): void {
     this.#sizeObserver?.disconnect();
-    const { ResizeObserver } = win as typeof window;
+    const { ResizeObserver } = windowOf(this.contentEl);
     const observer = new ResizeObserver(() => this.#measure());
     observer.observe(this.#panelsBox ?? this.contentEl);
     this.#sizeObserver = observer;
@@ -1304,10 +1305,8 @@ export class TemplateWorkbenchView extends TextFileView implements HoverParent {
   protected override onOpen(): Promise<void> {
     this.#closed = false;
     this.#release ??= holdTemplateWorkbenchModel(this.registry, this.model);
-    this.#observeSize(this.contentEl.win);
-    const migrated = this.contentEl.onWindowMigrated((win) =>
-      this.#observeSize(win),
-    );
+    this.#observeSize();
+    const migrated = this.contentEl.onWindowMigrated(() => this.#observeSize());
     this.#cleanup.defer(migrated);
     this.registerDomEvent(
       this.contentEl,
