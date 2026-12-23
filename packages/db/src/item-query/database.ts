@@ -163,6 +163,13 @@ export const ItemQueryStatementObserver = Context.Reference<
   (run: StatementRun) => void
 >("@zotlit/db/ItemQueryStatementObserver", { defaultValue: () => () => {} });
 
+/** The read of a statement is synchronous, so what the storage counts during it belongs to this query alone. */
+export const ItemQueryStatementMeter = Context.Reference<
+  <Row>(read: () => Row[]) => Row[]
+>("@zotlit/db/ItemQueryStatementMeter", {
+  defaultValue: () => (read) => read(),
+});
+
 export class ItemQueryStopped extends Schema.TaggedError<
   ItemQueryStopped,
   { readonly brand: unique symbol }
@@ -187,9 +194,10 @@ function runStatement<Row, Result>(
   return Effect.gen(function* () {
     const client = yield* itemQueryClient;
     const observe = yield* ItemQueryStatementObserver;
+    const meter = yield* ItemQueryStatementMeter;
     const after = yield* ItemQueryAfterStatement;
     const rows = yield* Effect.try({
-      try: () => client.all(statement).map((row) => toRow(row)),
+      try: () => meter(() => client.all(statement)).map((row) => toRow(row)),
       catch: failure,
     });
     observe({ reader, statement, rows });

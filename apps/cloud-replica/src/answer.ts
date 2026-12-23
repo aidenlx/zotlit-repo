@@ -1,5 +1,7 @@
 import { Effect, FileSystem, Stream } from "effect";
 
+import { ItemQueryStatementMeter } from "@zotlit/db/item-query";
+import { ItemQueryFieldObserver } from "@zotlit/item-query";
 import type { QueryStop } from "@zotlit/item-query";
 import { cliInput } from "@zotlit/obsidian-kit/worker/cli-input.ts";
 import type { CliRejection } from "@zotlit/obsidian-kit/worker/cli-params.ts";
@@ -45,12 +47,14 @@ import type { Connection } from "@zotlit/zotero-reads/worker/connection.ts";
 
 import type { CliAnswer, CliArguments, NoCopyStatus } from "./interface.ts";
 import { QUERY_CAPABILITIES } from "./interface.ts";
+import type { ReadCostRecorder } from "./read-cost.ts";
 
 export interface AnswerSource {
   readonly connection: Connection["Service"];
   readonly budgetBytes: number;
   readonly stop: () => QueryStop;
   readonly pluginVersion: string;
+  readonly cost: ReadCostRecorder;
 }
 
 const renderGuide = guideFor(QUERY_CAPABILITIES);
@@ -62,7 +66,7 @@ const noFileSystem = FileSystem.layerNoop({});
 
 function answerJob(
   command: QueryCommand,
-  { connection, budgetBytes, stop }: AnswerSource,
+  { connection, budgetBytes, stop, cost }: AnswerSource,
   target: AnswerTarget = { kind: "inline" },
 ): Effect.Effect<CliAnswer> {
   const runner = makeQueryJobRunner({ meter: {}, stop, ...QUERY_CAPABILITIES });
@@ -92,13 +96,28 @@ function answerJob(
         },
       );
     }),
-  ).pipe(Stream.provide(noFileSystem));
+  ).pipe(
+    Stream.tap((part) =>
+      Effect.sync(() => {
+        if (
+          part._tag === "Head" &&
+          typeof part.summary.returnedCount === "number"
+        )
+          cost.note({ rowsReturned: part.summary.returnedCount });
+      }),
+    ),
+    Stream.provide(noFileSystem),
+  );
   return deliverAnswer({
     command: command.command,
     target,
     answer,
     files: undefined,
-  }).pipe(replyFailure(command.command));
+  }).pipe(
+    replyFailure(command.command),
+    Effect.provideService(ItemQueryStatementMeter, cost.meter),
+    Effect.provideService(ItemQueryFieldObserver, cost.note),
+  );
 }
 
 function replyFailure(command: QueryCliCommand) {
@@ -163,33 +182,37 @@ function decoded<A>(
 
 export const answerCli = {
   query: (args: CliArguments, source: AnswerSource) => {
-    const run = (query: DecodedQuery) =>
-      answerJob(
+    const run = (query: DecodedQuery, cost: ReadCostRecorder) => {
+      cost.note({ from: query.from });
+      return answerJob(
         { schema: false, dataset: query.from, command: QUERY_COMMAND, query },
-        source,
+        { ...source, cost },
         answerTarget(query),
       );
+    };
+    const corrected = { ...source.cost, note: () => {} };
     return decodeQuery(cliInput(args)).pipe(
       Effect.matchEffect({
         onFailure: (rejection) =>
           Effect.map(
             queryRejection(rejection, QUERY_CAPABILITIES.wordSearch, {
               decodeQuery,
-              replay: replayInline(run),
+              replay: replayInline((query) => run(query, corrected)),
             }),
             (diagnostic) => failure(QUERY_COMMAND, diagnostic),
           ),
-        onSuccess: run,
+        onSuccess: (query) => run(query, source.cost),
       }),
     );
   },
   values: (args: CliArguments, source: AnswerSource) =>
-    decoded(QUERY_VALUES_COMMAND, decodeValues(cliInput(args)), (values) =>
-      answerJob(
+    decoded(QUERY_VALUES_COMMAND, decodeValues(cliInput(args)), (values) => {
+      source.cost.note({ from: values.kind });
+      return answerJob(
         { schema: false, command: QUERY_VALUES_COMMAND, values },
         source,
-      ),
-    ),
+      );
+    }),
   schema: (args: CliArguments, source: AnswerSource) =>
     decoded(
       QUERY_SCHEMA_COMMAND,

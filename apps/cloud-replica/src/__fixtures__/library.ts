@@ -24,6 +24,7 @@ import { answerCli } from "#answer.ts";
 import type { CliArguments, ReplicaStatus, SyncRequest } from "#interface.ts";
 import { BUDGET_BYTES } from "#limits.ts";
 import { objectQueryStop } from "#query-stop.ts";
+import { recordReadCost } from "#read-cost.ts";
 import { buildFacts } from "#scripts/bundle.ts";
 import type { ReplicaWorker } from "./miniflare.ts";
 import { searchStatement } from "./search.ts";
@@ -173,6 +174,7 @@ export async function nodeCopy({ apiKey, userID, baseUrl }: ServedCase) {
     budgetBytes: BUDGET_BYTES,
     stop: () => objectQueryStop(() => false),
     pluginVersion: buildFacts().pluginVersion,
+    cost: recordReadCost(() => 0),
   };
   const owned = stack.move();
   return {

@@ -28,6 +28,47 @@ export type CliArguments = typeof CliArguments.Type;
  */
 export type CliAnswer = string;
 
+/** The items of the whole copy, with notes, attachments and annotations. */
+export type LibrarySize =
+  | "under 1k"
+  | "1k to 10k"
+  | "10k to 50k"
+  | "50k to 100k"
+  | "100k or more";
+
+/**
+ * What a `query` or `values` read cost. It holds no text of the arguments: each field name is of the field list of ZotLit, or `other`.
+ * It holds no time, because the clock of the object moves only by the length of a pause: the caller measures it.
+ */
+export interface ReadCost {
+  /** The rows that the statements of this read gave to the query code, and the rows that they counted. A statement that filters in SQL reads more. */
+  readonly rowsRead: number;
+  /** The rows of the storage that the statements of this read took, one for each chunk that the cache did not hold. */
+  readonly chunksRead: number;
+  /** Absent when the read ended before it had the rows of the answer. */
+  readonly rowsReturned?: number;
+  readonly librarySize?: LibrarySize;
+  /** The dataset of a query, or the kind of a values read. Absent when the arguments do not decode. */
+  readonly from?:
+    | "items"
+    | "attachments"
+    | "annotations"
+    | "collections"
+    | "tags";
+  /** `filter` and `sort` are absent when the query does not plan. The sort is the default sort when the query names none. */
+  readonly filter?: readonly string[];
+  readonly sort?: readonly string[];
+  /** The copy opened during this read, so its time holds the start of the engine. */
+  readonly opened?: boolean;
+  /** A sync or another read ran in the object during this read, so its time holds their work. */
+  readonly beside?: "sync" | "read";
+}
+
+export interface CostedAnswer {
+  readonly answer: CliAnswer;
+  readonly cost: ReadCost;
+}
+
 export const QUERY_ID_RULE = `The id of a read must be ${QUERY_ID_FORM}.`;
 
 /**
@@ -169,8 +210,19 @@ export interface ReplicaMethods {
    * `id` ({@link QueryId}) names the read for `cancel`. An id that another running read holds answers `query-id-in-use`, and an id of another form answers `invalid-argument`.
    */
   query(args: CliArguments, id?: string): Promise<CliAnswer>;
-  /** `zotlit:query-values` on the copy. `id` as in `query`. */
+  /** With `cost: true`, the answer comes with its {@link ReadCost}, also when it is a refusal. */
+  query(
+    args: CliArguments,
+    id: string | undefined,
+    options: { readonly cost: true },
+  ): Promise<CostedAnswer>;
+  /** `zotlit:query-values` on the copy. `id` and `options` as in `query`. */
   values(args: CliArguments, id?: string): Promise<CliAnswer>;
+  values(
+    args: CliArguments,
+    id: string | undefined,
+    options: { readonly cost: true },
+  ): Promise<CostedAnswer>;
   /** `zotlit:query-schema`. `id` as in `query`. */
   schema(args: CliArguments, id?: string): Promise<CliAnswer>;
   /**
