@@ -61,6 +61,7 @@ import {
   writeSidebar,
   writeThemed,
 } from "#/core/persist/settings.ts";
+import { ReaderSelection } from "#/core/selection/text-selection.ts";
 import { makeReaderAtoms } from "#/core/state/atoms.ts";
 import { intended, opened, scaled } from "#/core/state/transitions.ts";
 import { clampZoom, stepped, zoomOf } from "#/core/state/zoom.ts";
@@ -134,6 +135,7 @@ class Reader<H> {
   readonly #lifetime: DocumentLifetime<ReaderPlace>;
   readonly #navigation: Navigation;
   readonly #annotations = new PageAnnotations();
+  readonly #selection: ReaderSelection | null;
   #popup: { readonly id: string; readonly view: Disposable } | null = null;
   #press: AbortController | null = null;
   #resize: ResizeObserver | null = null;
@@ -205,6 +207,7 @@ class Reader<H> {
       cancelSearch: () => this.#find.cancel(),
     });
     this.#bindInput();
+    this.#selection = this.#host.ownTextSelection ? this.#ownSelection() : null;
     this.handle = this.#makeHandle();
     this.#extensions = new ExtensionHost(this.#host, this.handle, (id) =>
       this.#pages.dropLayer(id),
@@ -364,6 +367,23 @@ class Reader<H> {
     );
   }
 
+  #ownSelection(): ReaderSelection {
+    this.#root.toggleAttribute("data-zpr-own-selection", true);
+    return new ReaderSelection({
+      host: this.#host,
+      viewer: this.#viewer,
+      pages: this.#pages,
+      scroller: this.#chrome.scroller,
+      viewerEl: this.#chrome.viewer,
+      held: () => this.#lifetime.current,
+      annotationAt: (view, clientX, clientY) =>
+        this.#annotationAt(view, clientX, clientY),
+      setSelected: (selected) => this.#atoms.setSelected(selected),
+      openContextMenu: (event) => this.#contextMenu(event),
+      showMenu: (target, at) => this.#showMenu([target], at, null),
+    });
+  }
+
   #pointerDown(event: PointerEvent): void {
     if (event.button !== 0 || event.ctrlKey) return;
     const target = event.target as Element | null;
@@ -375,7 +395,7 @@ class Reader<H> {
     this.#press = press;
     const document = this.#root.ownerDocument;
     const { clientX, clientY } = event;
-    const signal = AbortSignal.any([press.signal, this.#viewer.signal]);
+    const { signal } = press;
     const up = (released: PointerEvent) => {
       press.abort();
       if (
@@ -477,6 +497,10 @@ class Reader<H> {
   }
 
   #contextMenu(event: MouseEvent): void {
+    if (this.#selection?.takeContextMenu(event)) {
+      event.preventDefault();
+      return;
+    }
     const target = event.target as Element | null;
     const view = this.#pageAt(target);
     const held = this.#lifetime.current;
@@ -491,7 +515,8 @@ class Reader<H> {
       selection && selection.rangeCount > 0 && !selection.isCollapsed
         ? selection.getRangeAt(0)
         : null;
-    let textTarget: Promise<ContextTarget | null> = Promise.resolve(null);
+    let textTarget: Promise<ContextTarget | null> =
+      this.#selection?.menuTarget() ?? Promise.resolve(null);
     if (
       range &&
       this.#chrome.scroller.contains(range.commonAncestorContainer)
@@ -682,6 +707,7 @@ class Reader<H> {
     this.#navigation.closing();
     this.#closePopup();
     this.#annotations.clear();
+    this.#selection?.reset();
     this.#find.reset();
     this.#atoms.write(this.#atoms.outlineAtom, null);
     this.#atoms.write(this.#atoms.labelsAtom, null);
@@ -731,6 +757,7 @@ class Reader<H> {
 
   #rendered(page: ReaderPage): void {
     this.#navigation.rendered(page);
+    this.#selection?.draw();
     this.#extensions.drawPage(page);
     this.#emitter.emit("page-rendered", { page });
     this.#lifetime.rendered(page);
@@ -806,9 +833,10 @@ class Reader<H> {
       case "escape": {
         const popup = this.#closePopup();
         const highlight = this.#navigation.clearHighlight();
+        const selection = this.#selection?.clear() ?? false;
         const find = this.#atoms.state.get().find.open;
         if (find) this.#set({ find: { open: false } });
-        return popup || highlight || find;
+        return popup || highlight || selection || find;
       }
       case "find-next":
       case "find-previous":
@@ -854,9 +882,11 @@ class Reader<H> {
     this.#keepLatest();
     this.#extensions[Symbol.dispose]();
     this.#disposed = true;
+    this.#press?.abort();
     this.#stopWatch();
     this.#stopTheme();
     this.#resize?.disconnect();
+    this.#selection?.[Symbol.dispose]();
     this.#chrome[Symbol.dispose]();
     this.#lifetime.dispose();
     this.#viewer[Symbol.dispose]();
@@ -866,12 +896,20 @@ class Reader<H> {
   }
 
   #makeHandle(): PdfReader {
+    const selection = this.#selection;
     return {
       kind: this.#options.kind,
       root: this.#root,
       container: this.#chrome.scroller,
       state: this.#atoms.state,
       document: this.#atoms.document,
+      textSelection: selection && {
+        get: () => this.#atoms.selected.get(),
+        subscribe: (listener) => this.#atoms.selected.subscribe(listener),
+        clear: () => void selection.clear(),
+        endOn: (pageIndex) => selection.endOn(pageIndex),
+        hideBar: () => selection.hideBar(),
+      },
       whenReady: () => this.#lifetime.whenReady(),
       settled: () => this.#lifetime.settled(),
       pageAt: (pageIndex) =>

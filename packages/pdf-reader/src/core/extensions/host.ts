@@ -8,6 +8,7 @@ import type {
   ReaderExtension,
   ReaderPage,
   ReaderSlot,
+  ReaderTextSelection,
   SurfaceKind,
 } from "#/core/types.ts";
 
@@ -184,7 +185,7 @@ export class ExtensionHost<H> {
       };
     };
     const observed = <T>(
-      name: "state" | "document",
+      name: "state" | "document" | "text-selection",
       source: Observable<T>,
     ): Observable<T> => ({
       get: () => source.get(),
@@ -204,12 +205,29 @@ export class ExtensionHost<H> {
         };
       },
     });
+    const { textSelection } = reader;
+    const ownedSelection: ReaderTextSelection | null = textSelection && {
+      ...observed("text-selection", textSelection),
+      clear: () => textSelection.clear(),
+      endOn: (pageIndex) => textSelection.endOn(pageIndex),
+      hideBar: () => {
+        const owner = entry();
+        if (!owner.live) return () => {};
+        const off = textSelection.hideBar();
+        owner.offs.add(off);
+        return () => {
+          owner.offs.delete(off);
+          off();
+        };
+      },
+    };
     const pageOf = (page: ReaderPage | null) =>
       page && this.#page(entry(), page);
     return Object.create(reader, {
       on: { value: on },
       state: { value: observed("state", reader.state) },
       document: { value: observed("document", reader.document) },
+      textSelection: { value: ownedSelection },
       pageAt: {
         value: (pageIndex: number) => pageOf(reader.pageAt(pageIndex)),
       },

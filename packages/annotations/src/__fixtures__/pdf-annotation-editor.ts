@@ -1,3 +1,4 @@
+import type { ReaderTextSelection } from "@zotlit/reader-api";
 import {
   DateTime,
   Effect,
@@ -321,6 +322,7 @@ export function pdfReader(page = pageView()) {
   const navigate = vi.fn<HostedReader["navigate"]>(async () => "shown");
   const focus = vi.fn();
   const reader: HostedReader = {
+    textSelection: null,
     root,
     container,
     state: stubService<HostedReader["state"]>("ReaderState", {}),
@@ -660,6 +662,7 @@ export interface ReaderSurfacesOptions {
   currentPage?: () => number | null;
   /** The reader's scroller of pages; the view's container by default. */
   pagesEl?: () => HTMLElement | null;
+  readerSelection?: ReaderTextSelection | null;
 }
 
 export function readerSurfaces({
@@ -678,6 +681,7 @@ export function readerSurfaces({
   notifier = testNotifier(),
   currentPage = () => 0,
   pagesEl = () => containerEl,
+  readerSelection = null,
 }: ReaderSurfacesOptions) {
   const parent: HoverParent = { hoverPopover: null };
   const draggedOut = vi.fn<MarkSelectionDeps["dragOut"]>();
@@ -744,6 +748,7 @@ export function readerSurfaces({
     focusReader,
     colors,
     surface,
+    readerSelection,
     annotations,
     bridge,
     writes,
@@ -775,6 +780,7 @@ export function readerSurfaces({
     surface,
     gestures,
     creation,
+    readerSelection,
     sortIndex,
     adjustRange,
     textRotation,

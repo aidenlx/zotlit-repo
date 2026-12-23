@@ -25,6 +25,7 @@
   },
   "dependencies": {
     "@effect/atom-react": "catalog:",
+    "@zotlit/pdf-structure": "workspace:*",
     "@zotlit/reader-api": "workspace:*",
     "@zotlit/ui": "workspace:*",
     "effect": "catalog:",
