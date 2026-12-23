@@ -1,0 +1,243 @@
+import { expect, it } from "vitest";
+
+import { getDocument, GlobalWorkerOptions, OPS } from "@zotlit/pdfjs/lib";
+import { buildPdf, contentStream } from "@zotlit/scripts/fixture/pdf-writer";
+
+import { extractPageStructure } from "./extract.ts";
+import { KEPT_BOXES, OPERATORS } from "./graphics.ts";
+import type { PageStructureRecord, ReadPage } from "./types.ts";
+
+GlobalWorkerOptions.workerSrc = import.meta.resolve("@zotlit/pdfjs/worker");
+
+const HELVETICA = "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>";
+
+const text = (value: string, y: number, x = 72): string =>
+  `BT /F1 20 Tf ${x} ${y} Td (${value}) Tj ET`;
+
+/** One page is object 3 and its content object 4. The other objects start at 5. */
+const onePage = (
+  content: string,
+  {
+    catalog = "",
+    page = "/MediaBox [0 0 612 792]",
+    resources = "",
+    font = HELVETICA,
+    objects = [],
+  }: {
+    readonly catalog?: string;
+    readonly page?: string;
+    readonly resources?: string;
+    readonly font?: string;
+    readonly objects?: readonly string[];
+  },
+): Buffer =>
+  buildPdf([
+    `<< /Type /Catalog /Pages 2 0 R ${catalog} >>`,
+    "<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+    `<< /Type /Page /Parent 2 0 R ${page} /Contents 4 0 R /Resources << /Font << /F1 ${font} >> ${resources} >> >>`,
+    contentStream(content),
+    ...objects,
+  ]);
+
+async function recordOf(pdf: Buffer): Promise<PageStructureRecord> {
+  const task = getDocument({ data: new Uint8Array(pdf), verbosity: 0 });
+  try {
+    return await extractPageStructure(await task.promise, {
+      contentHash: "hash",
+    });
+  } finally {
+    await task.destroy();
+  }
+}
+
+const firstPage = ({ pages }: PageStructureRecord): ReadPage => {
+  const [page] = pages;
+  if (page?.status !== "read") throw new Error("The page is not read");
+  return page;
+};
+
+it("gives each line the color that its text is painted with", async () => {
+  const record = await recordOf(
+    onePage(
+      [
+        text("Black", 740),
+        `1 g ${text("Gray operator", 700)}`,
+        `1 0 0 rg ${text("RGB operator", 660)}`,
+        `q 0 0 1 rg ${text("Saved", 620)} Q ${text("Restored", 580)}`,
+        "/Heading Do",
+        text("After the form", 500),
+        `0 0 0 0 k ${text("CMYK operator", 460)}`,
+        `/Spot cs 1 scn ${text("Separation", 420)}`,
+        `3 Tr ${text("Invisible", 380)}`,
+      ].join("\n"),
+      {
+        resources: `/XObject << /Heading 5 0 R >> /ColorSpace << /Spot [/Separation /Ink /DeviceRGB << /FunctionType 2 /Domain [0 1] /N 1 /C0 [1 1 1] /C1 [0 1 1] >>] >>`,
+        objects: [
+          contentStream(
+            `0 1 0 rg ${text("In a form", 540)}`,
+            `/Type /XObject /Subtype /Form /BBox [0 0 612 792] /Resources << /Font << /F1 ${HELVETICA} >> >> `,
+          ),
+        ],
+      },
+    ),
+  );
+
+  const page = firstPage(record);
+  expect(page.lines.map((line) => [line.text, line.fill])).toEqual([
+    ["Black", 0x000000],
+    ["Gray operator", 0xffffff],
+    ["RGB operator", 0xff0000],
+    ["Saved", 0x0000ff],
+    ["Restored", 0xff0000],
+    ["In a form", 0x00ff00],
+    ["After the form", 0xff0000],
+    ["CMYK operator", 0xffffff],
+    ["Separation", 0x00ffff],
+    ["Invisible", null],
+  ]);
+  expect(page.quality).toMatchObject({ invisible: "Invisible".length });
+});
+
+it("composes Hangul that the PDF library takes apart", async () => {
+  const toUnicode =
+    "/CIDInit /ProcSet findresource begin begincmap 1 begincodespacerange <00> <FF> endcodespacerange 2 beginbfchar <41> <D55C> <42> <AE00> endbfchar endcmap end";
+  const record = await recordOf(
+    onePage(text("AB", 700), {
+      font: "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /ToUnicode 5 0 R >>",
+      objects: [contentStream(toUnicode)],
+    }),
+  );
+
+  expect(firstPage(record).lines[0]!.text).toBe("\u{d55c}\u{ae00}");
+});
+
+it("keeps the coordinates of a page whose box does not start at zero", async () => {
+  const record = await recordOf(
+    onePage(`${text("Text", 900, 150)} 150 600 200 50 re f`, {
+      page: "/MediaBox [100 200 712 992] /Rotate 90 /UserUnit 2",
+    }),
+  );
+
+  const page = firstPage(record);
+  expect(page).toMatchObject({
+    view: [100, 200, 712, 992],
+    rotate: 90,
+    userUnit: 2,
+    graphics: {
+      status: "read",
+      boxes: [{ type: "d", box: [150, 600, 350, 650] }],
+    },
+  });
+  const [line] = page.lines;
+  expect(line).toMatchObject({ baseline: 900, fontSize: 20 });
+  expect(line!.box[0]).toBeCloseTo(150, 0);
+});
+
+it("reads the headings and their nesting from a tagged PDF", async () => {
+  const marked = (tag: string, mcid: number, value: string) =>
+    `/${tag} << /MCID ${mcid} >> BDC ${text(value, 700 - 40 * mcid)} EMC`;
+  const element = (parent: number, tag: string, kids: string) =>
+    `<< /Type /StructElem /S /${tag} /P ${parent} 0 R /Pg 3 0 R /K ${kids} >>`;
+  const record = await recordOf(
+    onePage(
+      [
+        marked("Chapter", 0, "Chapter one"),
+        marked("Span", 1, "Section"),
+        marked("P", 2, "Body text"),
+        marked("Figure", 3, "In the figure"),
+        marked("Caption", 4, "Figure 1"),
+      ].join("\n"),
+      {
+        catalog: "/MarkInfo << /Marked true >> /StructTreeRoot 5 0 R",
+        page: "/MediaBox [0 0 612 792] /StructParents 0",
+        objects: [
+          "<< /Type /StructTreeRoot /K 6 0 R /ParentTree 13 0 R /ParentTreeNextKey 1 /RoleMap << /Chapter /H1 >> >>",
+          "<< /Type /StructElem /S /Document /P 5 0 R /K [7 0 R 8 0 R 10 0 R 11 0 R] >>",
+          element(6, "Chapter", "0"),
+          element(6, "H2", "9 0 R"),
+          element(8, "Span", "1"),
+          element(6, "P", "2"),
+          element(6, "Figure", "[3 12 0 R]"),
+          element(11, "Caption", "4"),
+          "<< /Nums [0 [7 0 R 9 0 R 10 0 R 11 0 R 12 0 R]] >>",
+        ],
+      },
+    ),
+  );
+
+  expect(record.tagged).toBe(true);
+  const page = firstPage(record);
+  expect(page.lines.map(({ mcid }) => mcid)).toEqual([0, 1, 2, 3, 4]);
+  expect(page.tags).toEqual([
+    { role: "H1", parent: null, lines: [0] },
+    { role: "H2", parent: null, lines: [1] },
+    { role: "Figure", parent: null, lines: [3, 4] },
+    { role: "Caption", parent: 2, lines: [4] },
+  ]);
+});
+
+it("reads the outline with its nesting and its targets", async () => {
+  const item = (title: string, parent: number, entries: string) =>
+    `<< /Title (${title}) /Parent ${parent} 0 R ${entries} >>`;
+  const record = await recordOf(
+    onePage(text("Text", 700), {
+      catalog: "/Outlines 5 0 R /Dests << /intro [3 0 R /XYZ 72 650 0] >>",
+      objects: [
+        "<< /Type /Outlines /First 6 0 R /Last 8 0 R /Count 3 >>",
+        item(
+          "Named",
+          5,
+          "/Dest /intro /First 7 0 R /Last 7 0 R /Count 1 /Next 8 0 R",
+        ),
+        item("Explicit", 6, "/Dest [3 0 R /FitH 500]"),
+        item("No target", 5, "/Prev 6 0 R /Dest /missing"),
+      ],
+    }),
+  );
+
+  expect(record.outline).toEqual([
+    { title: "Named", parent: null, target: { page: 0, x: 72, y: 650 } },
+    { title: "Explicit", parent: 0, target: { page: 0, x: null, y: 500 } },
+    { title: "No target", parent: null, target: null },
+  ]);
+});
+
+it("joins the pieces of a rule and keeps the largest drawings", async () => {
+  const pieces = [72, 172, 272].map((x) => `${x} 500 99 0.5 re f`).join("\n");
+  const squares = Array.from(
+    { length: 100 },
+    (_, at) => `${10 + at} 10 ${10 + at} 10 re f`,
+  ).join("\n");
+  const { boxes } = firstPage(
+    await recordOf(onePage(`${pieces}\n${squares}`, {})),
+  ).graphics;
+
+  expect(boxes).toHaveLength(KEPT_BOXES);
+  expect(boxes[0]).toEqual({ type: "d", box: [72, 500, 371, 501] });
+  expect(boxes.at(-1)).toEqual({ type: "d", box: [31, 10, 62, 20] });
+});
+
+it("uses the operator numbers of the PDF library", () => {
+  expect(OPS).toMatchObject(OPERATORS);
+});
+
+it("keeps the text of a page whose drawings pass the time limit", async () => {
+  const task = getDocument({
+    data: new Uint8Array(onePage(text("Text", 700), {})),
+    verbosity: 0,
+  });
+  const document = await task.promise;
+  const page = await document.getPage(1);
+  page.getOperatorList = () => new Promise(() => {});
+
+  const record = await extractPageStructure(document, {
+    contentHash: "hash",
+    graphicsTimeLimit: 1,
+  });
+
+  expect(firstPage(record)).toMatchObject({
+    lines: [{ text: "Text" }],
+    graphics: { status: "time-limit", boxes: [] },
+  });
+  await task.destroy();
+});
