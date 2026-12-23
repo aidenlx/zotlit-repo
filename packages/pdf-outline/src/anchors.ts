@@ -234,9 +234,10 @@ export function* contentsAnchors(
 ): Generator<void, ContentsAnchors> {
   if (pages.length < MIN_PAGES) return { anchors: [], listStarts: new Map() };
   const { rows, listStarts } = readContentsPages(pages);
-  const pageOfLabel = new Map(
-    (pageLabels ?? detectedLabels).map((label, index) => [label, index]),
-  );
+  // With no label, pages count from 1, as in the records that the frozen model was checked with.
+  const labels =
+    pageLabels ?? detectedLabels ?? pages.map((_, index) => `${index + 1}`);
+  const pageOfLabel = new Map(labels.map((label, index) => [label, index]));
   /** Votes for the page index of the printed page 0. */
   const offsets = new Map<number, number>();
   const vote = (offset: number): void => {
