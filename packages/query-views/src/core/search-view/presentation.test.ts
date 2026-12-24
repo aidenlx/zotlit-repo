@@ -11,6 +11,7 @@ import {
   indexLine,
   kindCounts,
   listShown,
+  listsPdfMatches,
   liveStatus,
   moreHits,
 } from "./presentation.ts";
@@ -188,6 +189,25 @@ describe("listShown and fieldLine", () => {
       "failed text after papers": ["Rows", true, null],
       "failed read after no paper": ["NothingFound", true, "Failed"],
     });
+  });
+});
+
+describe("listsPdfMatches", () => {
+  it("holds for papers that words or a citation condition found, and not for a year or no paper", () => {
+    const of = (typed: string, ...indexes: readonly SearchIndexCoverage[]) =>
+      shown({
+        ask: askOf({ typed, kinds: [], sort: "relevance" }),
+        search: searchOf(indexes),
+      });
+    const cites = of("cites:marsh2014", items(), citations(READY));
+    expect({
+      words: listsPdfMatches(answered(of("rivers", items(), units()))),
+      cites: listsPdfMatches(answered(cites)),
+      year: listsPdfMatches(answered(of("year:2014", items()))),
+      "no paper": listsPdfMatches(
+        answered({ ...cites, papers: [], matched: 0 }),
+      ),
+    }).toEqual({ words: true, cites: true, year: false, "no paper": false });
   });
 });
 
