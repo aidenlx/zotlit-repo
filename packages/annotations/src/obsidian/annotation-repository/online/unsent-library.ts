@@ -168,16 +168,14 @@ export const layerUnsentLibrary = (
           );
           if (!discards) return false;
           const shown = shownFields(record, null);
-          let changed = false;
           yield* unsent.change(
             { ...record, replicaVersion: Infinity },
-            (held) => {
-              if (!held) return null;
-              changed = !Equal.equals(shownFields(held, null), shown);
-              return changed ? null : givenUp(held);
-            },
+            (held) =>
+              held && Equal.equals(shownFields(held, null), shown)
+                ? givenUp(held)
+                : null,
           );
-          return changed;
+          return (yield* unsent.find(record.userID, record.key)) !== null;
         },
         Effect.catchCause((cause) =>
           Effect.as(

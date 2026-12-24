@@ -35,6 +35,8 @@ export interface UnsentChange {
   readonly typing?: true;
 }
 
+type UnsentEvent = (record: UnsentAnnotation | null) => UnsentAnnotation | null;
+
 export interface UnsentTarget {
   readonly userID: number;
   readonly key: string;
@@ -55,16 +57,19 @@ export class UnsentAnnotations extends Context.Service<
     /** Empty until `loaded`, and the same array until a record changes. */
     readonly records: Effect.Effect<readonly UnsentAnnotation[]>;
     find(userID: number, key: string): Effect.Effect<UnsentAnnotation | null>;
-    /** `event` gives `null` when nothing changes. */
+    /**
+     * Gives the change of the last run of `event`, or `null` when that run gave
+     * `null`. `event` runs again when typed words came in during the write.
+     */
     change(
       target: UnsentTarget,
-      event: (record: UnsentAnnotation | null) => UnsentAnnotation | null,
-    ): Effect.Effect<void, UnsentStoreFailed>;
+      event: UnsentEvent,
+    ): Effect.Effect<UnsentChange | null, UnsentStoreFailed>;
     /** Like `change`, but it does not wait for the disk or a `change` that runs. */
     changeTyped(
       target: UnsentTarget,
-      event: (record: UnsentAnnotation | null) => UnsentAnnotation | null,
-    ): Effect.Effect<void, UnsentStoreFailed>;
+      event: UnsentEvent,
+    ): Effect.Effect<UnsentChange | null, UnsentStoreFailed>;
     /** Puts all typed words on the disk now. `notStored` tells of a failure. */
     readonly storeTyped: Effect.Effect<void>;
     notStored(userID: number | null, key: string): Effect.Effect<boolean>;
@@ -121,11 +126,12 @@ export const layerUnsentAnnotations = (
       const recordAt = (id: string) => records.get(id) ?? null;
       const changeOf = (
         { userID, key, replicaVersion }: UnsentTarget,
-        event: (record: UnsentAnnotation | null) => UnsentAnnotation | null,
+        event: UnsentEvent,
       ): UnsentChange | null => {
         const before = recordAt(idOf(userID, key));
         const next = event(before);
-        if (next === null || next === before) return null;
+        if (next === null) return null;
+        if (next === before) return { before, after: before };
         return { before, after: isCovered(next, replicaVersion) ? null : next };
       };
       const write = (
@@ -144,19 +150,23 @@ export const layerUnsentAnnotations = (
           ? PubSub.publish(changes, change)
           : Effect.void;
 
+      const writeTyped = Effect.fnUntraced(function* (store: UnsentStore) {
+        for (const [id, words] of typed) {
+          const record = recordAt(id);
+          const stored = yield* Effect.exit(write(store, words, record));
+          if (stored._tag === "Failure") {
+            words.failed = true;
+            yield* Effect.logError("Typed words not stored", stored.cause);
+          } else if (recordAt(id) !== record) continue;
+          else typed.delete(id);
+          yield* announce({ before: words.before, after: record });
+        }
+      });
       const storeTyped = (store: UnsentStore) =>
-        Effect.gen(function* () {
-          for (const [id, words] of typed) {
-            const record = recordAt(id);
-            const stored = yield* Effect.exit(write(store, words, record));
-            if (stored._tag === "Failure") {
-              words.failed = true;
-              yield* Effect.logError("Typed words not stored", stored.cause);
-            } else if (recordAt(id) !== record) continue;
-            else typed.delete(id);
-            yield* announce({ before: words.before, after: record });
-          }
-        }).pipe(oneAtATime.withPermits(1), Effect.uninterruptible);
+        writeTyped(store).pipe(
+          oneAtATime.withPermits(1),
+          Effect.uninterruptible,
+        );
 
       const opening = yield* Effect.gen(function* () {
         const store = yield* Effect.acquireDisposable(storing(openStore));
@@ -181,17 +191,21 @@ export const layerUnsentAnnotations = (
       )(function* (target, event) {
         const store = yield* opened;
         const id = idOf(target.userID, target.key);
-        yield* Effect.gen(function* () {
-          let made: UnsentChange | null;
-          do {
-            made = changeOf(target, event);
-            if (!made) return;
+        return yield* Effect.gen(function* () {
+          for (let written = false; ; written = true) {
+            const made = changeOf(target, event);
+            if (!made || made.after === made.before) {
+              if (written) yield* writeTyped(store);
+              return made;
+            }
             yield* write(store, target, made.after);
-          } while (recordAt(id) !== made.before);
-          const { before } = typed.get(id) ?? made;
-          typed.delete(id);
-          show(id, made.after);
-          yield* announce({ before, after: made.after });
+            if (recordAt(id) !== made.before) continue;
+            const { before } = typed.get(id) ?? made;
+            typed.delete(id);
+            show(id, made.after);
+            yield* announce({ before, after: made.after });
+            return made;
+          }
         }).pipe(oneAtATime.withPermits(1), Effect.uninterruptible);
       });
 
@@ -201,7 +215,7 @@ export const layerUnsentAnnotations = (
           const { userID, key } = target;
           const id = idOf(userID, key);
           const made = changeOf(target, event);
-          if (!made) return;
+          if (!made || made.after === made.before) return made;
           const { before } = typed.get(id) ?? made;
           typed.set(id, { userID, key, before, failed: false });
           show(id, made.after);
@@ -216,6 +230,7 @@ export const layerUnsentAnnotations = (
             ),
             { onlyIfMissing: true },
           );
+          return made;
         });
 
       const remove = (
