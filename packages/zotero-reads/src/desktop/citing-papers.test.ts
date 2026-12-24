@@ -159,7 +159,6 @@ const readAll = Effect.fnUntraced(function* (papers: readonly Citing[]) {
   );
 });
 
-/** Long enough for the search for citations in the few PDFs of a test. */
 const steps = Effect.replicateEffect(Effect.yieldNow, 200);
 
 const followEvents = Effect.gen(function* () {

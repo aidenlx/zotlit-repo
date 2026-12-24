@@ -13,7 +13,6 @@ const SETTING_LINK = cn(
 );
 /* oxlint-enable zotlit-css/native-control-layout */
 
-/** Stands after the text of a line and opens the settings at the row that the text tells about. */
 export function SettingLink({
   row,
   openSetting,

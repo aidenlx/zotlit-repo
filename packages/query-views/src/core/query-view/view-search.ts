@@ -139,7 +139,6 @@ const UNREAD_PDFS_TEXT = {
   },
 };
 
-/** What the PDFs that ZotLit does not read make incomplete. */
 export function unreadPdfsNote(
   what: keyof typeof UNREAD_PDFS_TEXT,
   count: number,

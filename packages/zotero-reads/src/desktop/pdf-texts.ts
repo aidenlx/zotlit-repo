@@ -301,7 +301,6 @@ export const layerPdfTexts = (initial: FileReadsConfig | null): PdfTextsLayer =>
       } | null = null;
       const events = yield* PubSub.unbounded<ChangeEvent>();
       let announced: { readonly textsRevision: number } | null = null;
-      /** While ZotLit read no PDF, an answer lacked the texts of some. */
       let answeredWithUnread = false;
       const noQuery = yield* Latch.make(true);
       let queries = 0;
@@ -892,7 +891,6 @@ export const layerPdfTexts = (initial: FileReadsConfig | null): PdfTextsLayer =>
         lastCitationSearch?.client === client &&
         lastCitationSearch.textsRevision === textsRevision;
 
-      /** 0 while ZotLit reads the PDFs. */
       const unreadPdfs = Effect.fnUntraced(function* (
         held: Store,
         client: ZoteroDatabase,
