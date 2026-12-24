@@ -70,6 +70,7 @@ export function onlineStatus(
       zoteroLocale: "en-US",
       unconsentedUserID: null,
       libraries: [],
+      groupVersions: {},
       ...patch,
     },
     account: null,

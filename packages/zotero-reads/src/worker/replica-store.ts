@@ -105,6 +105,7 @@ export interface ReplicaStoreOptions {
 export interface CommittedReplica {
   readonly complete: boolean;
   readonly libraries: WebSyncStatus["libraries"];
+  readonly groupVersions: WebSyncStatus["groupVersions"];
   readonly zoteroLocale: string | null;
   readonly identity: SourceIdentity | null;
 }
@@ -210,6 +211,7 @@ interface StoreState {
 const NOTHING_COMMITTED: CommittedReplica = {
   complete: false,
   libraries: [],
+  groupVersions: {},
   zoteroLocale: null,
   identity: null,
 };
@@ -563,7 +565,8 @@ export const makeReplicaStore = Effect.fnUntraced(function* (
 
   const lastCommitOf = (db: ZoteroDatabase, complete: boolean) =>
     storage("The replica could not read its last commit", () => {
-      const { libraries, zoteroLocale, account } = readReplicaCommit(db);
+      const { libraries, groupVersions, zoteroLocale, account } =
+        readReplicaCommit(db);
       return {
         complete,
         libraries: libraries
@@ -574,6 +577,7 @@ export const makeReplicaStore = Effect.fnUntraced(function* (
             lastSync: library.lastSync,
             retained: library.retained,
           })),
+        groupVersions,
         zoteroLocale,
         identity: {
           kind: "web-api",

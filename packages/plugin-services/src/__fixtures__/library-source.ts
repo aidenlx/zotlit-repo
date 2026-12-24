@@ -104,6 +104,7 @@ export const SYNCED: WebSyncStatus = {
       retained: { deferred: 0, skipped: 0 },
     },
   ],
+  groupVersions: {},
 };
 
 interface Worker {

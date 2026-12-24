@@ -17,6 +17,7 @@ import type {
   Transition,
 } from "./reader-surface-state.ts";
 import {
+  colorTool,
   ingestAnnotationState,
   ingestRecords,
   sameCapability,
@@ -73,6 +74,7 @@ export interface ReaderSurfaceModel {
   readonly drawing: Atom.Atom<boolean>;
   readonly pendingStrokes: Atom.Atom<ReaderSurfaceState["pendingStrokes"]>;
   readonly popup: Atom.Atom<PopupView>;
+  readonly unsaved: Atom.Atom<ReaderSurfaceState["unsaved"]>;
 }
 
 export function makeReaderSurfaceModel(
@@ -105,6 +107,7 @@ export function makeReaderSurfaceModel(
         current.liveStroke !== null || selectCapture(current) !== null,
     ),
     pendingStrokes: derive(({ pendingStrokes }) => pendingStrokes),
+    unsaved: derive(({ unsaved }) => unsaved),
     popup: derive(
       (current): PopupView => ({
         floating: current.floating,
@@ -150,7 +153,7 @@ export function setToolColor(
   { tool, color }: { tool: AnnotationTool; color: string },
 ): void {
   toolColors.set(tool, color);
-  update(surface, (state) => ({ ...state, colors: toolColors.current() }));
+  update(surface, colorTool(tool, toolColors.current()));
   recordColorUse(surface, toolColors, color);
 }
 

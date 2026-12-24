@@ -364,6 +364,7 @@ export function recordUnchanged(
 
 export interface ReplicaCommit {
   readonly libraries: readonly SyncLibraryStatus[];
+  readonly groupVersions: Readonly<Record<string, number>>;
   readonly zoteroLocale: string | null;
   readonly account: ZoteroUserIdentity;
 }
@@ -390,6 +391,12 @@ export function readReplicaCommit(db: ZoteroDatabase): ReplicaCommit {
     );
   return {
     libraries,
+    groupVersions: Object.fromEntries(
+      parseJson(row.groupVersions).map(({ groupID, version }) => [
+        groupID,
+        version,
+      ]),
+    ),
     zoteroLocale: row.zoteroLocale,
     account: zoteroIdentityOf(parseJson(row.account)),
   };
