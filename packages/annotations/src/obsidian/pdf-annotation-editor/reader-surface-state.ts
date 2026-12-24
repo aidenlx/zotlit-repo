@@ -95,6 +95,8 @@ export interface TextDraft {
   key?: string;
 }
 
+export type SelectionDraft = Extract<Floating, { kind: "create" }>;
+
 export type Floating =
   | { kind: "none" }
   | {
@@ -116,6 +118,7 @@ export type Floating =
       captured: SelectedText;
       anchorAt: AnchorAt;
       commenting: boolean;
+      comment: string;
       inFlight: boolean;
     }
   | Capture
@@ -293,16 +296,16 @@ export const captureSelection =
   ({
     captured,
     anchorAt,
-  }: {
-    captured: SelectedText;
-    anchorAt: AnchorAt;
-  }): Transition =>
+    comment = "",
+  }: Pick<SelectionDraft, "captured" | "anchorAt"> &
+    Partial<Pick<SelectionDraft, "comment">>): Transition =>
   (state) =>
     withFloating(state, {
       kind: "create",
       captured,
       anchorAt,
-      commenting: false,
+      commenting: comment !== "",
+      comment,
       inFlight: false,
     });
 
@@ -499,9 +502,16 @@ export const setCommenting =
             commenting,
             tagging: commenting ? false : floating.tagging,
           }
-        : { ...floating, commenting },
+        : { ...floating, commenting, comment: "" },
     );
   };
+
+export const typeComment =
+  (comment: string): Transition =>
+  (state) =>
+    state.floating.kind === "create"
+      ? withFloating(state, { ...state.floating, comment })
+      : state;
 
 export const setTagging =
   (tagging: boolean): Transition =>

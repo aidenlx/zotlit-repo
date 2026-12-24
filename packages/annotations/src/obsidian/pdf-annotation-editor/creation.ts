@@ -1,7 +1,4 @@
-import type {
-  EditorSheet,
-  EditorSheetStatus,
-} from "#obsidian/annot-view/editor-sheet.ts";
+import type { EditorSheetStatus } from "#obsidian/annot-view/editor-sheet.ts";
 import type { EditingCapability } from "#obsidian/annotation-repository/capability.ts";
 import type {
   AnnotationRecord,
@@ -14,7 +11,7 @@ import type {
 import { Effect } from "effect";
 import type { App } from "obsidian";
 import { Platform } from "obsidian";
-import type { ReactNode, RefObject } from "react";
+import type { ReactNode } from "react";
 import { createElement } from "react";
 
 import { registerDomEvent } from "@zotlit/obsidian-kit/disposables.ts";
@@ -91,6 +88,7 @@ import type {
   Floating,
   PendingStroke,
   ReaderSurfaceState,
+  SelectionDraft,
   TextDraft,
 } from "./reader-surface-state.ts";
 import {
@@ -116,6 +114,7 @@ import {
   settleTextDraft,
   textDraftPosition,
   toggleMarks,
+  typeComment,
 } from "./reader-surface-state.ts";
 import type { OverlayPageView } from "./render.ts";
 import { interfaceFont } from "./render.ts";
@@ -267,6 +266,7 @@ interface MarkDraft {
 interface CreateOptions extends Pick<SelectOptions, "commenting"> {
   structure?: PdfTextStructure | null;
   group?: string;
+  background?: boolean;
   uninterruptible?: boolean;
   settle?: (annotationKey: string | null) => void;
 }
@@ -317,7 +317,6 @@ export interface MarkCreationDeps {
 export class MarkCreation implements CreationGestures, Disposable {
   readonly #deps;
   readonly #surfaces = new DisposableStack();
-  readonly #sheet: RefObject<EditorSheet | null> = { current: null };
   #writing = false;
   #creating: WriteRun | null = null;
   #settling: WriteRun | null = null;
@@ -339,9 +338,16 @@ export class MarkCreation implements CreationGestures, Disposable {
     this.#surfaces.defer(
       watch(
         deps.surface.registry,
-        deps.surface.model.floatingHead,
-        ({ kind, commenting }) => {
-          if (kind !== "create" || !commenting) this.#dropSheet();
+        deps.surface.model.popup,
+        ({ floating }, { floating: before }) => {
+          if (before.kind !== "create") return;
+          if (
+            floating.kind !== "create" ||
+            floating.captured !== before.captured
+          )
+            this.#saveWords(before);
+          else if (floating.commenting && !before.commenting)
+            this.#preloadForSave(floating.captured.pageIndex);
         },
       ),
     );
@@ -514,8 +520,16 @@ export class MarkCreation implements CreationGestures, Disposable {
     update(this.#deps.surface, setCommenting(true));
   }
 
-  unanchored(): void {
-    if (!this.#deps.readerSelection) this.#clear();
+  unanchored({ wasOpen }: { wasOpen: boolean }): void {
+    const floating = this.#floating();
+    if (floating.kind !== "create") return;
+    if (!hasWords(floating)) {
+      if (!this.#deps.readerSelection) this.#clear();
+      return;
+    }
+    if (!wasOpen) return;
+    this.#clearOrReport();
+    if (this.#floating().kind === "none") this.#collapse();
   }
 
   grab(event: PointerEvent, { onMark }: { onMark: () => boolean }): void {
@@ -642,8 +656,8 @@ export class MarkCreation implements CreationGestures, Disposable {
     this.#dropClickPress();
     this.#cancelCapture();
     this.#discardStroke();
+    this.#clearOrReport();
     this.#surfaces.dispose();
-    this.#clear();
   }
 
   #arm(tool: MarkTool | null): void {
@@ -734,7 +748,8 @@ export class MarkCreation implements CreationGestures, Disposable {
 
   popupView(): ReactNode | undefined {
     const input = selectCreateRowInput(this.#state());
-    if (!input) return undefined;
+    const floating = this.#floating();
+    if (!input || floating.kind !== "create") return undefined;
     const tool = selectionToolOf(this.#state().armed);
     const commit = (): void => this.#commit(tool, this.#state().colors[tool]);
     return createElement(CreateMarkPopup, {
@@ -743,9 +758,9 @@ export class MarkCreation implements CreationGestures, Disposable {
       activate: (action) => this.#activate(action),
       sheet: input.commenting
         ? {
-            sheetRef: this.#sheet,
             field: textFieldWording("comment"),
-            value: "",
+            value: floating.comment,
+            onChange: (text) => update(this.#deps.surface, typeComment(text)),
             status: sheetStatus(input.capability, input.now),
             onSubmit: commit,
             commit: {
@@ -797,12 +812,44 @@ export class MarkCreation implements CreationGestures, Disposable {
     const floating = this.#floating();
     if (floating.kind !== "create" || this.#writing) return;
     this.#stopResting();
-    this.#creating = this.#create({
-      type,
-      color,
-      comment: floating.commenting ? (this.#sheet.current?.text() ?? "") : "",
-      ...selectionDraft(floating.captured),
-    });
+    this.#creating = this.#create(
+      {
+        type,
+        color,
+        comment: floating.comment,
+        ...selectionDraft(floating.captured),
+      },
+      { settle: (key) => key === null && this.#putBack(floating) },
+    );
+  }
+
+  #saveWords(draft: SelectionDraft): void {
+    if (draft.inFlight || !hasWords(draft)) return;
+    const { armed, colors } = this.#state();
+    const type = selectionToolOf(armed);
+    const run = this.#create(
+      {
+        type,
+        color: colors[type],
+        comment: draft.comment,
+        ...selectionDraft(draft.captured),
+      },
+      {
+        structure: this.#draftStructure,
+        background: true,
+        uninterruptible: true,
+        settle: (key) => key === null && this.#putBack(draft),
+      },
+    );
+    if (run) this.#creating = run;
+    else this.#putBack(draft);
+  }
+
+  #putBack(draft: SelectionDraft): void {
+    const floating = this.#floating();
+    if (!hasWords(draft) || (floating.kind === "create" && hasWords(floating)))
+      return;
+    update(this.#deps.surface, captureSelection(draft));
   }
 
   #createNote(pageIndex: number, [x, y]: PdfPoint): WriteRun | null {
@@ -847,6 +894,10 @@ export class MarkCreation implements CreationGestures, Disposable {
           withLogCategory("pdf-annotation-editor"),
         ),
       );
+    this.#preloadForSave(pageIndex);
+  }
+
+  #preloadForSave(pageIndex: number): void {
     const structure = this.#deps.structure();
     this.#draftStructure = structure;
     void structure?.page(pageIndex).catch(() => undefined);
@@ -939,6 +990,7 @@ export class MarkCreation implements CreationGestures, Disposable {
     {
       structure: given,
       group,
+      background = false,
       uninterruptible,
       settle,
       ...reveal
@@ -956,7 +1008,8 @@ export class MarkCreation implements CreationGestures, Disposable {
       this.#deps.reportCreateFailure(m.pdf_create_reason_no_document());
       return null;
     }
-    const { foreground, disarm } = CREATE_EFFECTS[type];
+    const { disarm } = CREATE_EFFECTS[type];
+    const foreground = CREATE_EFFECTS[type].foreground && !background;
     const surface = this.#deps.surface;
     const begun = this.#gesture;
     return createMark(
@@ -985,6 +1038,8 @@ export class MarkCreation implements CreationGestures, Disposable {
         end: (annotationKey) => {
           if (foreground) {
             this.#writing = false;
+            if (annotationKey !== null && this.#floating().kind === "create")
+              update(surface, setCommenting(false));
             update(surface, setInFlight(false));
             update(surface, cancelCapture);
           }
@@ -1158,13 +1213,16 @@ export class MarkCreation implements CreationGestures, Disposable {
   }
 
   #clear(): void {
-    this.#dropSheet();
     if (this.#floating().kind === "create")
       update(this.#deps.surface, clearFloating);
   }
 
-  #dropSheet(): void {
-    this.#sheet.current = null;
+  #clearOrReport(): void {
+    this.#clear();
+    if (this.#floating().kind === "create")
+      this.#deps.reportCreateFailure(
+        blockedReason(this.#capability(), this.#deps.now()),
+      );
   }
 
   #collapse(): void {
@@ -1584,6 +1642,9 @@ export class MarkCreation implements CreationGestures, Disposable {
     );
   }
 }
+
+const hasWords = ({ comment }: SelectionDraft): boolean =>
+  comment.trim() !== "";
 
 function sheetStatus(
   capability: EditingCapability,
