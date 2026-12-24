@@ -5,6 +5,7 @@ import { nanoid } from "nanoid";
 import { MarkdownView } from "obsidian";
 import type { App, Editor, MarkdownFileInfo, TFile } from "obsidian";
 
+import { markupToPlainText } from "@zotlit/db/annotation-markup";
 import { profileRecoveryNotice } from "@zotlit/obsidian-kit/profile-recovery.ts";
 import { latestSlot } from "@zotlit/obsidian-kit/view-runner.ts";
 import * as m from "@zotlit/plugin-messages/messages.ts";
@@ -213,7 +214,10 @@ export function createDragInsertHandler<R>(deps: InsertDeps<R>) {
 
     const request = nanoid();
     event.dataTransfer.dropEffect = "copy";
-    event.dataTransfer.setData("text/plain", annotation.text ?? annotation.key);
+    event.dataTransfer.setData(
+      "text/plain",
+      markupToPlainText(annotation.text ?? annotation.key),
+    );
     event.dataTransfer.setData(SOURCE_TAG, request);
 
     const { workspace } = deps.app;

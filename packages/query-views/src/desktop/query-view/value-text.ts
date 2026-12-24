@@ -5,8 +5,11 @@
 // it; the label of a property comes from view-properties.
 import type { QueryViewValue } from "#desktop/item-query/query-view.ts";
 
+import { markupToPlainText } from "@zotlit/db/annotation-markup";
 import { valueText } from "@zotlit/item-query";
 import { itemTypeLabel } from "@zotlit/notes/obsidian/profile-selection/describe.ts";
+
+import { formulaName } from "#core/query-view/query-file.ts";
 
 /** One value as the text of a cell. */
 export function cellText(
@@ -15,5 +18,18 @@ export function cellText(
 ): string {
   if (property === "itemType" && typeof value === "string")
     return itemTypeLabel(value);
+  if (value !== undefined && isMarkupField(property))
+    return valueText(plainMarkup(value));
   return valueText(value);
+}
+
+const MARKUP_FIELDS: ReadonlySet<string> = new Set(["text", "comment"]);
+
+const isMarkupField = (property: string): boolean =>
+  formulaName(property) === null &&
+  MARKUP_FIELDS.has(property.split(".").at(-1)!);
+
+function plainMarkup(value: QueryViewValue): QueryViewValue {
+  if (typeof value === "string") return markupToPlainText(value);
+  return Array.isArray(value) ? value.map(plainMarkup) : value;
 }

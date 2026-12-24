@@ -668,18 +668,6 @@ export class FileSystemAdapter {
 }
 
 /**
- * Parses like the real `sanitizeHTMLToDom`, but sanitizes nothing — Obsidian
- * runs the markup through DOMPurify, which the plugin does not depend on.
- * A test that asserts on sanitizing belongs against the real Obsidian runtime.
- * Needs a DOM, so its callers run under `// @vitest-environment happy-dom`.
- */
-export function sanitizeHTMLToDom(html: string): DocumentFragment {
-  const template = document.createElement("template");
-  template.innerHTML = html;
-  return template.content;
-}
-
-/**
  * Appends `text` to `el`, wrapping each match range in the highlight span the
  * real renderer uses. Needs a DOM, so its callers run under
  * `// @vitest-environment happy-dom`.

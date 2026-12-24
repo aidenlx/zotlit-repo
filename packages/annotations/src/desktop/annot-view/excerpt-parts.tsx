@@ -1,22 +1,27 @@
 // What every surface that shows an Annotation draws the same way: its quoted
 // text, its Excerpt Image, and its page locator. The Annotation View's card and
 // the Annotation Popover both render through these, and the Annotation
-// Suggester's rows draw their text through the same sanitizer.
+// Suggester's rows draw their text through the same builder.
 
 import type { ExcerptImage } from "#core/excerpt-image/format.ts";
 import type { ExcerptDisplayDemand } from "#desktop/excerpt-image/display.ts";
 import type { AnnotationRecord } from "#obsidian/annotation-repository/service.ts";
-import { sanitizeHTMLToDom } from "obsidian";
-import { useEffect, useRef, useState, useSyncExternalStore } from "react";
+import {
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+  useSyncExternalStore,
+} from "react";
 
 import { isPageNumber } from "@zotlit/db";
+import { markupNodes, markupToPlainText } from "@zotlit/db/annotation-markup";
+import type { MarkupNode } from "@zotlit/db/annotation-markup";
 import { cn } from "@zotlit/obsidian-kit/utils.ts";
 import * as m from "@zotlit/plugin-messages/messages.ts";
 
 import { excerptImageOwnership } from "./excerpt-image-state.ts";
 import type { ExcerptImageOwnership } from "./excerpt-image-state.ts";
-
-import { useSanitizedHtml } from "#obsidian/annot-view/sanitize-html.ts";
 
 /**
  * The page locator of one Annotation: `p. 2` for a page number, and Zotero's
@@ -33,7 +38,7 @@ export function excerptImageAlt(
   annotation: Pick<AnnotationRecord, "text" | "pageLabel">,
 ): string {
   const { text, pageLabel } = annotation;
-  if (text) return text;
+  if (text) return markupToPlainText(text);
   if (pageLabel === null) return m.annot_view_card_image_alt_no_page();
   return isPageNumber(pageLabel)
     ? m.annot_view_card_image_alt({ page: pageLabel })
@@ -42,9 +47,8 @@ export function excerptImageAlt(
 
 /**
  * Zotero stores the excerpt as text carrying its reader's inline rich-text tags
- * (`i`/`b`/`sub`/`sup`), so it goes through Obsidian's sanitizer rather than
- * rendering as a plain string — formulas and emphasis survive, and untrusted DB
- * HTML can never inject markup.
+ * (`i`/`b`/`sub`/`sup`), so formulas and emphasis draw as elements, and every
+ * other character, a `<` included, draws as text.
  */
 export function ExcerptText({
   text,
@@ -53,7 +57,14 @@ export function ExcerptText({
   text: string;
   className?: string;
 }) {
-  const ref = useSanitizedHtml<HTMLParagraphElement>(text);
+  const ref = useCallback(
+    (el: HTMLParagraphElement | null) => {
+      if (!el) return;
+      el.empty();
+      appendMarkup(el, markupNodes(text));
+    },
+    [text],
+  );
   return <p ref={ref} className={cn(EXCERPT_TEXT_CLASS, className)} />;
 }
 
@@ -61,7 +72,7 @@ const EXCERPT_TEXT_CLASS = "zt:select-text";
 
 /**
  * {@link ExcerptText} on a surface built with Obsidian's DOM helpers rather
- * than React, such as a suggestion row: the same sanitized rich text,
+ * than React, such as a suggestion row: the same rich text,
  * appended to `parent`.
  */
 export function appendExcerptText(
@@ -70,8 +81,15 @@ export function appendExcerptText(
   className?: string,
 ): HTMLParagraphElement {
   const el = parent.createEl("p", { cls: cn(EXCERPT_TEXT_CLASS, className) });
-  el.replaceChildren(sanitizeHTMLToDom(text));
+  appendMarkup(el, markupNodes(text));
   return el;
+}
+
+function appendMarkup(el: HTMLElement, nodes: readonly MarkupNode[]): void {
+  for (const node of nodes) {
+    if (typeof node === "string") el.append(node);
+    else appendMarkup(el.createEl(node.format), node.children);
+  }
 }
 
 /**

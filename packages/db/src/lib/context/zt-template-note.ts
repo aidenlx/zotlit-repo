@@ -136,11 +136,6 @@ export interface AnnotationResolvers {
    * embed.
    */
   annotationImageLink: (annotation: Annotation) => TemplateLink | null;
-  /**
-   * Convert an annotation's raw comment HTML to Markdown. Called lazily, only
-   * when a template reads `zt.comment`, so the conversion is skipped otherwise.
-   */
-  commentToMarkdown: (html: string) => string;
   /** Short author summary (e.g. `"Smith et al."`) for the annotation's parent item. */
   authorsShort: (item: Item) => string;
 }
@@ -251,7 +246,6 @@ export function buildNoteContext(input: NoteContextInput): NoteTemplateContext {
         tags: input.tagsByItemID.get(annotation.itemID) ?? [],
         fileLink: (anchor) => input.fileLink(attachment, anchor),
         annotationImageLink: input.annotationImageLink,
-        commentToMarkdown: input.commentToMarkdown,
         getParentAttachment: () => tplAttachment,
         getParentItem: () => result,
       });

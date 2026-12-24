@@ -81,7 +81,6 @@ export function snapshotResolvers(
           )
         );
       },
-      commentToMarkdown,
     },
     resolveChildNote: (note) => ({
       key: note.key,
@@ -130,14 +129,4 @@ function assertNotAbsolutePath(value: string, label: string): void {
 function attachmentAlias(attachment: Attachment): string {
   const path = attachment.path?.replaceAll("\\", "/");
   return path?.slice(path.lastIndexOf("/") + 1) || attachment.key;
-}
-
-function commentToMarkdown(html: string): string {
-  return html
-    .replaceAll("<i>", "*")
-    .replaceAll("</i>", "*")
-    .replaceAll("<b>", "**")
-    .replaceAll("</b>", "**")
-    .replaceAll("\n", "  \n")
-    .trim();
 }

@@ -11,6 +11,7 @@
   },
   "exports": {
     ".": "./src/index.ts",
+    "./annotation-markup": "./src/lib/zt-annot-markup.ts",
     "./client/node": "./src/client/node.ts",
     "./contract/ir": "./src/contract/ir.ts",
     "./item-fixture": "./src/item-fixture.ts",

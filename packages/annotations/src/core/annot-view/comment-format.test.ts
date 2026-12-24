@@ -5,7 +5,6 @@ import {
   activeFormats,
   clearFormatting,
   htmlToComment,
-  parseComment,
   toggleFormat,
 } from "./comment-format.ts";
 
@@ -33,30 +32,6 @@ function mark(edit: { text: string; anchor: number; head: number }) {
   const to = Math.max(anchor, head);
   return `${text.slice(0, from)}[${text.slice(from, to)}]${text.slice(to)}`;
 }
-
-describe("parseComment", () => {
-  it("reads nested pairs, outer before inner", () => {
-    expect(
-      parseComment("a<b>x<i>y</i></b>").map((s) => [s.format, s.from, s.to]),
-    ).toEqual([
-      ["b", 1, 17],
-      ["i", 5, 13],
-    ]);
-  });
-
-  it("keeps an unmatched or crossing tag as text, as Zotero does", () => {
-    // Zotero takes `<b>…</b>` first; the `<i>` inside has no `</i>` before
-    // the bold ends, so both `<i>` and the trailing `</i>` stay literal.
-    expect(parseComment("<b>a<i>b</b>c</i>").map((s) => s.format)).toEqual([
-      "b",
-    ]);
-    expect(parseComment("x <sup>2 y")).toEqual([]);
-  });
-
-  it("matches tags in any case", () => {
-    expect(parseComment("<B>x</B>").map((s) => s.format)).toEqual(["b"]);
-  });
-});
 
 describe("toggleFormat", () => {
   it("wraps a plain selection", () => {

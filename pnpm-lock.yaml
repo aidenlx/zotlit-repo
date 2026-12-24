@@ -2086,9 +2086,6 @@ importers:
       '@types/node-24':
         specifier: 'catalog:'
         version: '@types/node@24.13.3'
-      '@types/turndown':
-        specifier: 'catalog:'
-        version: 5.0.6
       '@zotlit/config':
         specifier: workspace:*
         version: link:../config
@@ -2098,9 +2095,6 @@ importers:
       oxlint:
         specifier: 'catalog:'
         version: 1.93.0(oxlint-tsgolint@7.0.2006)
-      turndown:
-        specifier: 'catalog:'
-        version: 7.2.0
       typescript:
         specifier: 'catalog:'
         version: 7.0.2

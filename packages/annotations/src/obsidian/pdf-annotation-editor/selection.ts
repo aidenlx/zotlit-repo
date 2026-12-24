@@ -42,6 +42,7 @@ import { Keymap, setIcon } from "obsidian";
 import { createElement } from "react";
 import type { ReactNode, RefObject } from "react";
 
+import { markupToPlainText } from "@zotlit/db/annotation-markup";
 import { confirm } from "@zotlit/obsidian-kit/confirm.ts";
 import { registerDomEvent } from "@zotlit/obsidian-kit/disposables.ts";
 import { raiseMenu } from "@zotlit/obsidian-kit/menu-events.ts";
@@ -1792,7 +1793,7 @@ function dragGhost(
   ghost.setCssProps({ left: `${clientX}px`, top: `${clientY}px` });
   const self = ghost.createDiv({ cls: "drag-ghost-self" });
   setIcon(self, typeIcon(type));
-  self.createSpan({ text: text || comment || "" });
+  self.createSpan({ text: markupToPlainText(text || comment || "") });
   dataTransfer.setDragImage(ghost, 0, 0);
   // The browser takes its picture of the ghost as the drag starts.
   doc.win.setTimeout(() => ghost.remove(), 0);

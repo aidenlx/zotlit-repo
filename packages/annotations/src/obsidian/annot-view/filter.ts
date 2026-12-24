@@ -2,6 +2,7 @@
 
 import type { AnnotationRecord } from "#obsidian/annotation-repository/service.ts";
 
+import { markupToPlainText } from "@zotlit/db/annotation-markup";
 import { ANNOTATION_COLORS } from "@zotlit/plugin-kernel/annotation-colors.ts";
 
 export interface AnnotFilter {
@@ -21,17 +22,11 @@ const SWATCH_PALETTE_ORDER = ANNOTATION_COLORS.map((color) =>
   color.toUpperCase(),
 );
 
-const HTML_TAG = /<[^>]*>/g;
-
-function stripHtml(html: string): string {
-  return html.replaceAll(HTML_TAG, " ");
-}
-
 function matchesQuery(annot: AnnotationRecord, query: string): boolean {
   const needle = query.toLowerCase();
-  if (annot.text?.toLowerCase().includes(needle)) return true;
-  if (annot.comment && stripHtml(annot.comment).toLowerCase().includes(needle))
-    return true;
+  for (const markup of [annot.text, annot.comment])
+    if (markup && markupToPlainText(markup).toLowerCase().includes(needle))
+      return true;
   if (annot.tags.some((tag) => tag.toLowerCase().includes(needle))) return true;
   if (annot.pageLabel?.toLowerCase().includes(needle)) return true;
   return false;

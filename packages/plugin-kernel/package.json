@@ -36,11 +36,9 @@
     "@effect/vitest": "catalog:",
     "@types/node": "catalog:",
     "@types/node-24": "catalog:",
-    "@types/turndown": "catalog:",
     "@zotlit/config": "workspace:*",
     "@zotlit/item-lookup": "workspace:*",
     "oxlint": "catalog:",
-    "turndown": "catalog:",
     "typescript": "catalog:",
     "vite": "catalog:",
     "vitest": "catalog:"

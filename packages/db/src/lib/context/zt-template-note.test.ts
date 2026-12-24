@@ -130,7 +130,6 @@ describe("buildNoteContext", () => {
         anchor?.page == null
           ? "[paper.pdf](file:///x/paper.pdf)"
           : `[paper.pdf](file:///x/paper.pdf#page=${anchor.page})`,
-      commentToMarkdown: (html) => `md(${html})`,
       notePath: () => "",
       noteLink: () => "",
       annotationImageLink: (annotation) => () => `[[${annotation.key}.png]]`,
@@ -156,9 +155,8 @@ describe("buildNoteContext", () => {
     expect(annot.imgLink?.()).toBe("[[ANNO0001.png]]");
     // prefix `!` to embed the excerpt image
     expect(`!${annot.imgLink?.()}`).toBe("![[ANNO0001.png]]");
-    // raw HTML from the mapper; `comment` lazily converts it via commentToMarkdown
     expect(annot.commentHtml).toBe("<i>raw</i>");
-    expect(annot.comment).toBe("md(<i>raw</i>)");
+    expect(annot.comment).toBe("_raw_");
     // page derived from position.pageIndex (0) + 1; fileLink anchors to it
     expect(annot.page).toBe(1);
     expect(annot.fileLink()).toBe("[paper.pdf](file:///x/paper.pdf#page=1)");
@@ -193,7 +191,6 @@ describe("buildNoteContext", () => {
       authorsShort: () => "",
       filePath: () => null,
       fileLink: () => () => null,
-      commentToMarkdown: (html) => html,
       notePath: () => "",
       noteLink: () => "",
       annotationImageLink: () => null,
@@ -204,11 +201,10 @@ describe("buildNoteContext", () => {
     expect(annot.commentHtml).toBeNull();
     expect(annot.pageLabel).toBeNull();
     expect(annot.authorName).toBeNull();
-    // No comment HTML means `comment` never calls commentToMarkdown.
     expect(annot.comment).toBeNull();
   });
 
-  it("normalizes a commentToMarkdown '' result to a null comment", () => {
+  it("gives a null comment when its tags hold nothing", () => {
     const attachment = makeAttachment({});
     const annotation = makeAnnotation({ comment: "<i></i>" });
 
@@ -223,7 +219,6 @@ describe("buildNoteContext", () => {
       authorsShort: () => "",
       filePath: () => null,
       fileLink: () => () => null,
-      commentToMarkdown: () => "",
       notePath: () => "",
       noteLink: () => "",
       annotationImageLink: () => null,
@@ -254,7 +249,6 @@ describe("buildNoteContext", () => {
         anchor?.page == null
           ? "[book.epub](file:///x/book.epub)"
           : `[book.epub](file:///x/book.epub#page=${anchor.page})`,
-      commentToMarkdown: (html) => html,
       notePath: () => "",
       noteLink: () => "",
       annotationImageLink: () => null,
@@ -283,7 +277,6 @@ describe("buildNoteContext", () => {
       authorsShort: () => "",
       filePath: () => null,
       fileLink: () => () => "",
-      commentToMarkdown: (html) => html,
       notePath: () => "",
       noteLink: () => "",
       annotationImageLink: (annotation) =>
@@ -318,7 +311,6 @@ describe("buildNoteContext", () => {
       authorsShort: () => "",
       filePath: () => null,
       fileLink: () => () => "",
-      commentToMarkdown: (html) => html,
       notePath: () => "",
       noteLink: () => "",
       annotationImageLink: () => null,
@@ -341,7 +333,6 @@ describe("buildNoteContext", () => {
       authorsShort: () => "",
       filePath: () => null,
       fileLink: () => () => "",
-      commentToMarkdown: (html) => html,
       notePath: () => "",
       noteLink: () => "",
       annotationImageLink: () => null,
@@ -364,7 +355,6 @@ describe("buildNoteContext", () => {
       authorsShort: () => "",
       filePath: () => null,
       fileLink: () => () => "",
-      commentToMarkdown: (html) => html,
       notePath: () => "",
       noteLink: () => "",
       annotationImageLink: () => null,
@@ -384,7 +374,6 @@ describe("buildNoteContext", () => {
       authorsShort: () => "",
       filePath: () => null,
       fileLink: () => () => "",
-      commentToMarkdown: (html) => html,
       notePath: () => "",
       noteLink: () => "",
       annotationImageLink: () => null,
@@ -408,7 +397,6 @@ describe("buildNoteContext", () => {
       authorsShort: () => "",
       filePath: () => null,
       fileLink: () => () => "",
-      commentToMarkdown: (html) => html,
       notePath: () => "",
       noteLink: () => "",
       annotationImageLink: () => null,
@@ -462,7 +450,6 @@ describe("buildNoteContext", () => {
       authorsShort: (item) => `short:${item.key}`,
       filePath: () => null,
       fileLink: () => () => "",
-      commentToMarkdown: (html) => html,
       notePath: () => "",
       noteLink: () => "",
       annotationImageLink: () => null,
@@ -513,7 +500,6 @@ describe("buildNoteContext", () => {
       authorsShort: () => "",
       filePath: () => null,
       fileLink: () => () => "",
-      commentToMarkdown: (html) => html,
       notePath: (item) => {
         calls.push(`path:${item.indexedKey}`);
         return `notes/${item.indexedKey}.md`;
@@ -569,7 +555,6 @@ describe("buildNoteContext", () => {
       authorsShort: () => "",
       filePath: () => null,
       fileLink: () => () => "",
-      commentToMarkdown: (html) => html,
       notePath: (item) => {
         captured.push(item);
         return "";
@@ -634,7 +619,6 @@ describe("buildNoteContext", () => {
       authorsShort: () => "",
       filePath: () => null,
       fileLink: () => () => "",
-      commentToMarkdown: (html) => html,
       notePath: () => "",
       noteLink: () => "",
       annotationImageLink: () => null,
@@ -657,7 +641,6 @@ describe("buildNoteContext", () => {
       authorsShort: () => "",
       filePath: () => null,
       fileLink: () => () => "",
-      commentToMarkdown: (html) => html,
       notePath: () => "",
       noteLink: () => "",
       annotationImageLink: () => null,

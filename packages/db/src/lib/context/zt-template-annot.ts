@@ -14,6 +14,7 @@ import type {
 } from "./zt-template-item.ts";
 
 import { defineToString } from "#lib/to-string.ts";
+import { markupToMarkdown } from "#lib/zt-annot-markup.ts";
 import { annotationTypeToName } from "#lib/zt-annot.ts";
 import { annotationColorToName } from "#lib/zt-color.ts";
 import { toTemplateTag } from "#lib/zt-tag.ts";
@@ -40,15 +41,21 @@ export interface TemplateAnnotationBaseData {
    */
   type: ResolvedAnnotationTypeName;
   /**
-   * The highlighted or underlined excerpt; `null` when the type carries none.
-   * Verbatim as Zotero stores it, so it can hold the attribute-free inline tags
-   * the reader's editor allows (`<i>`, `<b>`, `<sub>`, `<sup>`).
+   * The highlighted or underlined excerpt as Markdown, with the bold, italic,
+   * subscript and superscript of Zotero, `&lt;` for a `<` that Markdown can
+   * read as a tag, and `\$` for a `$` outside code and links; `null` when the
+   * type carries none.
    */
   text: string | null;
   /**
-   * Raw comment HTML as stored by Zotero — "plain text flavored with some HTML
-   * tags" (only `<i>`/`<b>`/`<sub>`/`<sup>` plus `\n` line breaks); `null` when
-   * there is no comment. For rendered Markdown use {@link comment}.
+   * The comment as Markdown, with the bold, italic, subscript and superscript
+   * of Zotero; `null` when there is no comment.
+   */
+  comment: string | null;
+  /**
+   * The comment as Zotero stores it: plain text with `\n` line breaks, in which
+   * only the pairs `<b>`, `<i>`, `<sub>` and `<sup>` are tags; `null` when there
+   * is no comment. For Markdown use {@link comment}.
    */
   commentHtml: string | null;
   /** Hex color, e.g. `"#ffd400"`. */
@@ -103,8 +110,6 @@ export interface TemplateAnnotation extends TemplateAnnotationBaseData {
    * ```
    */
   imgLink: TemplateLink | null;
-  /** {@link commentHtml} converted to Markdown; `null` when there is no comment. Computed at the app layer. */
-  comment: string | null;
   /**
    * Deprecated: use {@link backlink}. The link holds the file path on the
    * computer that rendered it, so it opens nothing on another computer or
@@ -181,9 +186,24 @@ export function withAnnotationCitation(
   }) as AnnotationTemplateContext;
 }
 
+/** The template fields of the text and the comment that Zotero stores. */
+export function annotationMarkupFields({
+  text,
+  comment,
+}: Pick<Annotation, "text" | "comment">): Pick<
+  TemplateAnnotationBaseData,
+  "text" | "comment" | "commentHtml"
+> {
+  return {
+    text: text ? emptyToNull(markupToMarkdown(text, { math: false })) : null,
+    comment: comment ? emptyToNull(markupToMarkdown(comment)) : null,
+    commentHtml: emptyToNull(comment),
+  };
+}
+
 /**
  * Map a DB {@link Annotation} to its template shape. App-layer fields
- * (`imgLink`, `comment`, `fileLink`, `backlink`) and parent references are
+ * (`imgLink`, `fileLink`, `backlink`) and parent references are
  * omitted — they are filled by the Obsidian-side note-create flow.
  */
 function annotationToTemplateBaseData(
@@ -196,8 +216,7 @@ function annotationToTemplateBaseData(
     indexedKey: annotation.indexedKey,
     libraryID: annotation.libraryID,
     type: annotationTypeToName(annotation.type),
-    text: emptyToNull(annotation.text),
-    commentHtml: emptyToNull(annotation.comment),
+    ...annotationMarkupFields(annotation),
     colorHex: annotation.color,
     colorName: annotationColorToName(annotation.color),
     pageLabel: emptyToNull(annotation.pageLabel),
@@ -215,11 +234,6 @@ export interface AnnotationTemplateDataInput {
   tags: readonly ItemTag[];
   getParentAttachment(this: void): TemplateAttachment;
   getParentItem(this: void): TemplateParentItemData | null;
-  /**
-   * Convert an annotation's raw comment HTML to Markdown. Called lazily, only
-   * when a template reads `zt.comment`, so the conversion is skipped otherwise.
-   */
-  commentToMarkdown: (html: string) => string;
   /**
    * Build an annotation's excerpt-image link helper, or `null` when the
    * annotation type has no cached image. Prefix `!` to the rendered link for an
@@ -241,15 +255,11 @@ export function annotationToTemplateData({
   getParentAttachment,
   getParentItem,
   annotationImageLink,
-  commentToMarkdown,
   fileLink,
 }: AnnotationTemplateDataInput): TemplateAnnotation {
-  let comment: string | null | undefined;
   const baseData = annotationToTemplateBaseData(annotation, tags);
-  // Previews by excerpt text, falling back to the raw comment then the type
-  // name — so `zt.annotations` items read as content, not a bare index. Uses
-  // `commentHtml` (not the lazy `comment` getter) to avoid triggering Markdown
-  // conversion on every stringify.
+  // Previews by excerpt text, falling back to the comment then the type name —
+  // so `zt.annotations` items read as content, not a bare index.
   return defineToString(
     {
       ...baseData,
@@ -262,14 +272,6 @@ export function annotationToTemplateData({
         });
       },
       imgLink: annotationImageLink(annotation),
-      get comment() {
-        if (comment === undefined) {
-          comment = baseData.commentHtml
-            ? emptyToNull(commentToMarkdown(baseData.commentHtml))
-            : null;
-        }
-        return comment ?? null;
-      },
       // An Annotation with no page is in an Attachment no reader places a
       // Mark in — an EPUB, a snapshot — so its link keeps the plain shape it
       // has always had, with no Anchor and no fragment.
@@ -286,7 +288,7 @@ export function annotationToTemplateData({
       },
     },
     function () {
-      return this.text ?? this.commentHtml ?? this.type;
+      return this.text ?? this.comment ?? this.type;
     },
   );
 }

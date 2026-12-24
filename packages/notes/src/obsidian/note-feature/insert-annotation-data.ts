@@ -1,10 +1,9 @@
 // The annotation template's data for one captured card, read lazily by the render.
 
 import type { AnnotationRecord } from "@zotlit/annotations/obsidian/annotation-repository/service.ts";
-import { annotationColorToName } from "@zotlit/db";
+import { annotationColorToName, annotationMarkupFields } from "@zotlit/db";
 import type {
   AnnotationParent,
-  AnnotationResolvers,
   FallibleTemplateLink,
   TemplateLink,
 } from "@zotlit/db";
@@ -21,25 +20,20 @@ export function annotationInsertData(options: {
   key: string;
   libraryID: number;
   page: number | null;
-  resolvers: Pick<AnnotationResolvers, "commentToMarkdown">;
   imgLink: TemplateLink | null;
   fileLink: FallibleTemplateLink;
   backlink: string;
   parent: Pick<AnnotationParent, "parentItem" | "tplAttachment">;
   citation: () => string | null;
 }) {
-  const { annotation: a, resolvers, parent } = options;
+  const { annotation: a, parent } = options;
   const metadata = a.templateMetadata;
   return {
     key: options.key,
     indexedKey: a.key,
     libraryID: options.libraryID,
     type: a.type,
-    text: a.text,
-    commentHtml: a.comment,
-    get comment() {
-      return a.comment ? resolvers.commentToMarkdown(a.comment) : null;
-    },
+    ...annotationMarkupFields(a),
     colorHex: a.color,
     colorName: annotationColorToName(a.color),
     pageLabel: a.pageLabel,
@@ -71,7 +65,9 @@ export function annotationInsertData(options: {
     get citation() {
       return options.citation();
     },
-    toString: () => a.text ?? a.comment ?? a.type,
+    toString() {
+      return this.text ?? this.comment ?? this.type;
+    },
   };
 }
 

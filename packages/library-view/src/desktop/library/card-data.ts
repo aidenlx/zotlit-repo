@@ -1,4 +1,5 @@
 // Pure Reading Card data: row previews, bibliographic fields and annotation quotes.
+import { markupToPlainText } from "@zotlit/db/annotation-markup";
 import { ANNOTATION_COLORS } from "@zotlit/plugin-kernel/annotation-colors.ts";
 import * as m from "@zotlit/plugin-messages/messages.ts";
 import type { QueryViewValue } from "@zotlit/query-views/desktop/item-query/query-view.ts";
@@ -77,8 +78,8 @@ export const QUOTE_PATHS = [
 
 export function quoteOf(key: string, values: Values): CardQuote {
   const type = text(values.type);
-  const quoted = text(values.text);
-  const comment = text(values.comment);
+  const quoted = markupToPlainText(text(values.text));
+  const comment = markupToPlainText(text(values.comment));
   const kind =
     type === "image" || type === "ink"
       ? "image"

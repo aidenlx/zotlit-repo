@@ -133,7 +133,6 @@ function makeResolverDeps(
         dataDir: pathContext.dataDir,
         groupID: annotation.groupID,
       }),
-    commentToMarkdown: (html) => (html === "<b>hi</b>" ? "**hi**" : html),
     authorsShort: () => "Host author summary",
     fileUrlLink: (absPath, defaultAlias) => {
       const href = pathToFileURL(absPath).href;

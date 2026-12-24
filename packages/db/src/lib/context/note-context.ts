@@ -397,7 +397,6 @@ export function buildAnnotationsTemplateData(
         tags: tagsByItemID.get(annotation.itemID) ?? [],
         getParentAttachment: () => bundle.tplAttachment,
         getParentItem: () => bundle.parentItem,
-        commentToMarkdown: resolvers.commentToMarkdown,
         annotationImageLink: resolvers.annotationImageLink,
         fileLink: (anchor) => resolvers.fileLink(bundle.attachment, anchor),
       }),

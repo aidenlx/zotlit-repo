@@ -1,19 +1,15 @@
 // Markdown rendering for an Annotation Card comment.
 //
-// A comment is stored as Zotero HTML, yet it reaches the card as HTML→Markdown→
-// DOM rather than rendering that HTML directly. The extra hop is the point: it
-// runs through the same `commentToMarkdown` seam the `annotation` template uses,
+// A comment reaches the card as Markdown → DOM. The extra hop is the point: it
+// runs through the same `markupToMarkdown` that the `annotation` template uses,
 // so the card previews exactly the text a Literature Note will contain and a
 // `**bold**` typed in Zotero reads the same in both places.
 
 import { Keymap, MarkdownRenderChild, MarkdownRenderer } from "obsidian";
 import type { App, Component } from "obsidian";
 
+import { markupToMarkdown } from "@zotlit/db/annotation-markup";
 import { getLogger } from "@zotlit/plugin-kernel/log.ts";
-import {
-  commentToMarkdown,
-  createCommentTurndown,
-} from "@zotlit/plugin-kernel/turndown/comment.ts";
 
 import { postProcessComment } from "#core/annot-view/comment-postprocess.ts";
 
@@ -34,15 +30,11 @@ export interface CommentRenderDeps {
 /** Renders `html` into `el`; the returned callback disposes that render. */
 export type CommentRenderer = (el: HTMLElement, html: string) => () => void;
 
-/** One Turndown instance is shared across every comment the view renders. */
 export function createCommentRenderer(
   deps: CommentRenderDeps,
 ): CommentRenderer {
-  let turndown: ReturnType<typeof createCommentTurndown> | null = null;
-
   return (el, html) => {
-    turndown ??= createCommentTurndown(TurndownService);
-    const markdown = commentToMarkdown(turndown, html);
+    const markdown = markupToMarkdown(html);
     let disposed = false;
 
     el.empty();

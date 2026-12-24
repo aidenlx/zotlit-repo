@@ -28,6 +28,7 @@ import { zoteroUri } from "@zotlit/annotations/desktop/attachment-open/open-targ
 import type { OpenTarget } from "@zotlit/annotations/desktop/attachment-open/open-target.ts";
 import { useAnnotStore } from "@zotlit/annotations/obsidian/annot-view/store.ts";
 import { isPageNumber } from "@zotlit/db";
+import { markupToPlainText } from "@zotlit/db/annotation-markup";
 import { Icon } from "@zotlit/obsidian-kit/components/obsidian/icon.tsx";
 import { cn } from "@zotlit/obsidian-kit/utils.ts";
 import type { ViewServices } from "@zotlit/obsidian-kit/view-atoms.ts";
@@ -230,7 +231,7 @@ export const TABLE_CHILD_SOURCES: readonly TableChildSource[] = [
           // as an image, still has a link to open it by.
           <>
             <span className="zt:truncate">
-              {text(values.text) || text(values.comment)}
+              {markupToPlainText(text(values.text) || text(values.comment))}
             </span>
             {text(values.pageLabel) !== "" && (
               <span className="zt:shrink-0 zt:text-muted-foreground">

@@ -1,82 +1,18 @@
-// Zotero's annotation comment format: parse, restyle, and paste conversion.
+// Zotero's annotation comment format: restyle and paste conversion.
 //
 // A comment is "plain text flavored with some HTML tags": attribute-free
 // `<b>`/`<i>`/`<sub>`/`<sup>` pairs and literal `\n` line breaks. Every edit
 // here works on that string itself, so what the editor holds is byte for byte
 // what Zotero stores, and anything these functions cannot parse stays text.
 
-/** @see https://github.com/zotero/zotero/blob/9.0.3/reader/src/common/components/common/editor.js#L4 */
-export const COMMENT_FORMATS = ["b", "i", "sub", "sup"] as const;
-export type CommentFormat = (typeof COMMENT_FORMATS)[number];
-
-/**
- * The regular expression source of one tag of {@link COMMENT_FORMATS},
- * opening or closing, to match without regard to case: the only markup in
- * Zotero's annotation text and comment. Any other angle bracket, as in
- * `p < 0.05`, is text.
- */
-export const COMMENT_TAG_SOURCE = `</?(?:${COMMENT_FORMATS.join("|")})>`;
-
-/** One matched tag pair, in document offsets. */
-export interface FormatSpan {
-  format: CommentFormat;
-  /** Start of the opening tag. */
-  from: number;
-  contentFrom: number;
-  contentTo: number;
-  /** End of the closing tag. */
-  to: number;
-}
+import { MARKUP_FORMATS, parseMarkup } from "@zotlit/db/annotation-markup";
+import type { MarkupFormat, MarkupSpan } from "@zotlit/db/annotation-markup";
 
 /** A replacement of the whole comment, with the selection it leaves. */
 export interface CommentEdit {
   text: string;
   anchor: number;
   head: number;
-}
-
-/**
- * Every tag pair Zotero renders, outer before inner.
- *
- * Mirrors Zotero's `walkFormat`: in each run of text, the earliest opening tag
- * that has a closing tag after it wins, its content is parsed again on its own,
- * and the text after it is parsed next. An opening tag with no match stays
- * literal text, and so does a pair that crosses another.
- *
- * @see https://github.com/zotero/zotero/blob/9.0.3/reader/src/common/components/common/editor.js#L66
- */
-export function parseComment(text: string): FormatSpan[] {
-  const lower = text.toLowerCase();
-  const spans: FormatSpan[] = [];
-  const walk = (from: number, to: number): void => {
-    let pos = from;
-    while (pos < to) {
-      const span = nextSpan(lower, pos, to);
-      if (!span) return;
-      spans.push(span);
-      walk(span.contentFrom, span.contentTo);
-      pos = span.to;
-    }
-  };
-  walk(0, text.length);
-  return spans;
-}
-
-function nextSpan(lower: string, from: number, to: number): FormatSpan | null {
-  const opens = COMMENT_FORMATS.map((format) => ({
-    format,
-    at: lower.indexOf(`<${format}>`, from),
-  }))
-    .filter(({ format, at }) => at >= 0 && at + format.length + 2 <= to)
-    .sort((a, b) => a.at - b.at);
-  for (const { format, at } of opens) {
-    const contentFrom = at + format.length + 2;
-    const close = lower.indexOf(`</${format}>`, contentFrom);
-    const end = close + format.length + 3;
-    if (close < 0 || end > to) continue;
-    return { format, from: at, contentFrom, contentTo: close, to: end };
-  }
-  return null;
 }
 
 /**
@@ -87,14 +23,14 @@ export function activeFormats(
   text: string,
   from: number,
   to: number,
-): Set<CommentFormat> {
+): Set<MarkupFormat> {
   if (from === to) {
-    return new Set(spansAt(parseComment(text), from).map((s) => s.format));
+    return new Set(spansAt(parseMarkup(text), from).map((s) => s.format));
   }
   const chars = charsIn(toChars(text), from, to);
   if (chars.length === 0) return new Set();
   return new Set(
-    COMMENT_FORMATS.filter((format) =>
+    MARKUP_FORMATS.filter((format) =>
       chars.every((char) => char.formats.has(format)),
     ),
   );
@@ -109,12 +45,12 @@ export function activeFormats(
 export function toggleFormat(
   text: string,
   selection: { anchor: number; head: number },
-  format: CommentFormat,
+  format: MarkupFormat,
 ): CommentEdit {
   const from = Math.min(selection.anchor, selection.head);
   const to = Math.max(selection.anchor, selection.head);
   if (from === to) {
-    const span = spansAt(parseComment(text), from).findLast(
+    const span = spansAt(parseMarkup(text), from).findLast(
       (s) => s.format === format,
     );
     if (span) return unwrap(text, [span], from);
@@ -140,16 +76,8 @@ export function clearFormatting(
 ): CommentEdit {
   const from = Math.min(selection.anchor, selection.head);
   const to = Math.max(selection.anchor, selection.head);
-  if (from === to) return unwrap(text, spansAt(parseComment(text), from), from);
+  if (from === to) return unwrap(text, spansAt(parseMarkup(text), from), from);
   return restyle(text, selection, (formats) => formats.clear());
-}
-
-/**
- * The comment as plain text: every tag pair Zotero renders leaves only its
- * content, and a tag with no match stays text, as the card shows it.
- */
-export function commentPlainText(text: string): string {
-  return unwrap(text, parseComment(text), 0).text;
 }
 
 /**
@@ -182,7 +110,7 @@ export function htmlToComment(root: Node): string {
     .trim();
 }
 
-const PASTE_FORMATS: Record<string, CommentFormat> = {
+const PASTE_FORMATS: Record<string, MarkupFormat> = {
   b: "b",
   strong: "b",
   i: "i",
@@ -220,11 +148,11 @@ const BLOCKS = new Set([
 ]);
 
 /** The pairs whose content holds `pos`, outer before inner. */
-function spansAt(spans: FormatSpan[], pos: number): FormatSpan[] {
+function spansAt(spans: MarkupSpan[], pos: number): MarkupSpan[] {
   return spans.filter((s) => s.contentFrom <= pos && pos <= s.contentTo);
 }
 
-function unwrap(text: string, spans: FormatSpan[], caret: number): CommentEdit {
+function unwrap(text: string, spans: MarkupSpan[], caret: number): CommentEdit {
   const cuts = spans
     .flatMap((s) => [
       { from: s.from, to: s.contentFrom },
@@ -245,11 +173,11 @@ interface CommentChar {
   char: string;
   /** Offset of the character in the comment it was read from. */
   at: number;
-  formats: Set<CommentFormat>;
+  formats: Set<MarkupFormat>;
 }
 
 function toChars(text: string): CommentChar[] {
-  const spans = parseComment(text);
+  const spans = parseMarkup(text);
   const tags = spans.flatMap((s) => [
     [s.from, s.contentFrom],
     [s.contentTo, s.to],
@@ -278,12 +206,12 @@ function charsIn(chars: CommentChar[], from: number, to: number) {
 /**
  * Apply `change` to the formats of every character in the selection, then
  * write the whole comment out again with one tag pair per run. Tags nest in
- * {@link COMMENT_FORMATS} order, the order Zotero's own toolbar never breaks.
+ * {@link MARKUP_FORMATS} order, the order Zotero's own toolbar never breaks.
  */
 function restyle(
   text: string,
   selection: { anchor: number; head: number },
-  change: (formats: Set<CommentFormat>) => void,
+  change: (formats: Set<MarkupFormat>) => void,
 ): CommentEdit {
   const from = Math.min(selection.anchor, selection.head);
   const to = Math.max(selection.anchor, selection.head);
@@ -298,7 +226,7 @@ function restyle(
   }
 
   let out = "";
-  const open: CommentFormat[] = [];
+  const open: MarkupFormat[] = [];
   let selFrom = 0;
   let selTo = 0;
   chars.forEach((c, index) => {
@@ -307,7 +235,7 @@ function restyle(
     if (keep >= 0) {
       for (const f of open.splice(keep).reverse()) out += `</${f}>`;
     }
-    for (const f of COMMENT_FORMATS) {
+    for (const f of MARKUP_FORMATS) {
       if (c.formats.has(f) && !open.includes(f)) {
         open.push(f);
         out += `<${f}>`;

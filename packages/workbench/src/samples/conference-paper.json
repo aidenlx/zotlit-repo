@@ -83,6 +83,7 @@
           "libraryID": 1,
           "type": "highlight",
           "text": "A reproducible interface makes its inputs and outputs inspectable.",
+          "comment": "Reviewed Fixture text; it contains no personal library data.",
           "commentHtml": "Reviewed Fixture text; it contains no personal library data.",
           "colorHex": "#ffd400",
           "colorName": "yellow",
@@ -100,7 +101,6 @@
             "value": null
           },
           "backlink": "zotero://open/library/items/CNPDF26A?annotation=CNPAN26A&page=1",
-          "comment": "Reviewed Fixture text; it contains no personal library data.",
           "parentItem": {
             "$ref": "zt"
           },
@@ -125,6 +125,7 @@
           "libraryID": 1,
           "type": "highlight",
           "text": "A reproducible interface makes its inputs and outputs inspectable.",
+          "comment": null,
           "commentHtml": null,
           "colorHex": "#ffd400",
           "colorName": "yellow",
@@ -142,7 +143,6 @@
             "value": null
           },
           "backlink": "zotero://open/library/items/CNPVLT26?annotation=CNPVL26A&page=1",
-          "comment": null,
           "parentItem": {
             "$ref": "zt"
           },
@@ -321,6 +321,7 @@
         "libraryID": 1,
         "type": "highlight",
         "text": "A reproducible interface makes its inputs and outputs inspectable.",
+        "comment": "Reviewed Fixture text; it contains no personal library data.",
         "commentHtml": "Reviewed Fixture text; it contains no personal library data.",
         "colorHex": "#ffd400",
         "colorName": "yellow",
@@ -338,7 +339,6 @@
           "value": null
         },
         "backlink": "zotero://open/library/items/CNPDF26A?annotation=CNPAN26A&page=1",
-        "comment": "Reviewed Fixture text; it contains no personal library data.",
         "parentItem": {
           "title": "Designing reproducible research interfaces",
           "date": {
@@ -444,6 +444,7 @@
         "libraryID": 1,
         "type": "highlight",
         "text": "A reproducible interface makes its inputs and outputs inspectable.",
+        "comment": null,
         "commentHtml": null,
         "colorHex": "#ffd400",
         "colorName": "yellow",
@@ -461,7 +462,6 @@
           "value": null
         },
         "backlink": "zotero://open/library/items/CNPVLT26?annotation=CNPVL26A&page=1",
-        "comment": null,
         "parentItem": {
           "title": "Designing reproducible research interfaces",
           "date": {
@@ -1079,5 +1079,5 @@
       ]
     ]
   },
-  "revision": "06e127e8c5dee86eda45e23db8821ae914c797e7d6badce3ea46f06163e9474b"
+  "revision": "2504f99cd9c2028d32c821fd7023e23c3bfc314de820dffaa5eddc46544acb2c"
 }

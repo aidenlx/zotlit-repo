@@ -141,7 +141,6 @@ export const prepareAnnotationInsert = Effect.fn(
     key: key.key,
     libraryID: request.libraryID,
     page,
-    resolvers,
     imgLink: prepared.helper,
     fileLink,
     backlink,

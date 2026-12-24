@@ -2,16 +2,11 @@
 
 import { normalizePath } from "obsidian";
 import type { FileManager, TFile, Vault } from "obsidian";
-import TurndownService from "turndown";
 
 import type { NoteResolvers } from "@zotlit/db";
 import { attachmentAbsPath, resolveAnnotCachePath } from "@zotlit/db/path";
 import { fileUrlLink } from "@zotlit/obsidian-desktop/markdown-link.ts";
 import { creatorSummary } from "@zotlit/plugin-kernel/item-summary.ts";
-import {
-  commentToMarkdown,
-  createCommentTurndown,
-} from "@zotlit/plugin-kernel/turndown/comment.ts";
 import * as m from "@zotlit/plugin-messages/messages.ts";
 import type { ZoteroPrefSnapshot } from "@zotlit/plugin-services/core/zotero-pref/service.ts";
 import {
@@ -41,7 +36,6 @@ export function buildObsidianInertNoteResolvers(
   deps: ObsidianInertNoteResolverDeps,
 ): NoteResolvers {
   const { dataDir, baseAttachmentPath } = deps.zoteroPref;
-  let turndown: ReturnType<typeof createCommentTurndown> | null = null;
 
   return buildInertNoteResolvers<TFile>({
     noteIndex: deps.noteIndex,
@@ -60,10 +54,6 @@ export function buildObsidianInertNoteResolvers(
         dataDir,
         groupID: annotation.groupID,
       }),
-    commentToMarkdown: (html) => {
-      turndown ??= createCommentTurndown(TurndownService);
-      return commentToMarkdown(turndown, html);
-    },
     authorsShort: creatorSummary,
     fileUrlLink,
     normalizeVaultPath: normalizePath,

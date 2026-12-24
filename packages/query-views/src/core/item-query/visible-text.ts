@@ -1,6 +1,6 @@
 // The text an annotation search matches, as a ZotLit Query expression.
 
-import { COMMENT_TAG_SOURCE } from "@zotlit/annotations/core/annot-view/comment-format.ts";
+import { MARKUP_TAG_SOURCE } from "@zotlit/db/annotation-markup";
 
 /**
  * A ZotLit Query expression for the visible text of `field`, an annotation's
@@ -17,5 +17,5 @@ import { COMMENT_TAG_SOURCE } from "@zotlit/annotations/core/annot-view/comment-
  *   dataset, `value.text` inside an Item's `annotations.filter(...)`.
  */
 export function visibleText(field: string): string {
-  return `${field}.replace(/${COMMENT_TAG_SOURCE.replaceAll("/", "\\/")}/gi, "")`;
+  return `${field}.replace(/${MARKUP_TAG_SOURCE.replaceAll("/", "\\/")}/gi, "")`;
 }
