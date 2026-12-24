@@ -14,7 +14,7 @@ The declarations were checked against the source of **Obsidian 1.16.2**, which `
 | `embeds.d.ts`        | `app.js:127082–127116`, registry, creators and nesting                                                |
 | `graph.d.ts`         | `app.js:129402`, color queries and their controls                                                     |
 | `settings.d.ts`      | `app.js:177881–178056`, settings pages and search navigation; `app.js:84334`, definition lookup       |
-| `editor.d.ts`        | `app.js:121959`, clickable tokens; search `replaceCode` for the postprocessor callback                |
+| `editor.d.ts`        | `app.js:121959`, clickable tokens; search `replaceCode` for the postprocessor callback and pane       |
 | `menus.d.ts`         | `app.js:64925`, notice button callback and container                                                  |
 | `suggestions.d.ts`   | `app.js:70341`, selected suggestion; `app.js:116966`, hover resize                                    |
 | `codemirror-ex.d.ts` | `app.js:19872–19881`, bundled language node properties                                                |

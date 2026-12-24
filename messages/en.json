@@ -4081,6 +4081,7 @@
   "query_view_search": "Search",
   "query_view_search_field": "Search this view",
   "query_view_search_unsaved": "Not saved yet. Press Enter to save this search in the view.",
+  "query_view_search_dropped": "The search “{search}” was not saved, because its view was renamed or removed.",
   "query_view_find": "Find in these results",
   "query_view_property_item": "Item",
   "query_view_property_attachment": "Attachment",

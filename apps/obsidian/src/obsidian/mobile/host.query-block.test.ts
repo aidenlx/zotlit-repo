@@ -190,6 +190,7 @@ it("renders the rows of a Query Block in a note from the online library on the M
         "MarkdownPostProcessorContext",
         {
           sourcePath: "Reading list.md",
+          containerEl: printing,
           addChild: (child) => {
             note.addChild(child);
           },
