@@ -2068,8 +2068,11 @@ it.each([
     selection.select({ text, pages: [{ pageIndex: 0, text, rects }] });
     await open.creation.settled;
 
-    const { y, top } = open.creation.anchor()!;
-    const place = topAroundText({ y, top: top! }, height, { start: 0, end });
+    const { x, y, clearTop } = open.creation.anchor()!;
+    const place = topAroundText({ x, y, clearTop: clearTop! }, height, {
+      start: 0,
+      end,
+    });
     const covers = (a: number, b: number) => place < b && place + height > a;
     expect({
       startHandle: covers(from - handle, from),
@@ -2094,8 +2097,11 @@ it("keeps the popup clear of a selection end on the next page", async () => {
   selection.select({ text: "two lines", pages: [page(0, 300), page(1, 40)] });
   await open.creation.settled;
 
-  const { y, top } = open.creation.anchor()!;
-  const place = topAroundText({ y, top: top! }, 40, { start: 0, end: 460 });
+  const { x, y, clearTop } = open.creation.anchor()!;
+  const place = topAroundText({ x, y, clearTop: clearTop! }, 40, {
+    start: 0,
+    end: 460,
+  });
   expect(place + 40).toBeLessThanOrEqual(300 - 44);
 });
 

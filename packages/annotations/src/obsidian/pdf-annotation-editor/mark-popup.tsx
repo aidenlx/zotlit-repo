@@ -365,8 +365,7 @@ function PopupCommentBody({
 }
 
 export interface PopupAnchor extends Point {
-  /** Where the text starts that the popup must not cover. */
-  readonly top?: number;
+  readonly clearTop?: number;
 }
 
 export interface MarkPopupDeps {
@@ -381,17 +380,17 @@ const EDGE_GAP = 4;
 /** From the anchor to a popover that Obsidian puts above or below it. */
 const MARK_GAP = 20;
 
-/** Under the text, else above it, else in the middle, between two ends that lie far apart. */
 export function topAroundText(
-  text: { readonly y: number; readonly top: number },
+  text: Required<PopupAnchor>,
   height: number,
   free: { readonly start: number; readonly end: number },
 ): number {
   const below = text.y + MARK_GAP;
   if (below + height <= free.end) return below;
-  const above = text.top - MARK_GAP - height;
+  const above = text.clearTop - MARK_GAP - height;
   if (above >= free.start) return above;
-  return Math.max(free.start, (free.start + free.end - height) / 2);
+  const middle = (free.start + free.end - height) / 2;
+  return Math.max(free.start, middle);
 }
 
 function pixels(length: string): number {
@@ -503,7 +502,7 @@ export class MarkPopup extends HoverPopover {
    */
   #clearCovered(): void {
     const { hoverEl } = this;
-    const { y, top: textTop } = this.#anchor;
+    const { x, y, clearTop } = this.#anchor;
     const win = windowOf(hoverEl);
     const style = win.getComputedStyle(hoverEl);
     const inset = (side: "top" | "bottom") =>
@@ -513,8 +512,8 @@ export class MarkPopup extends HoverPopover {
       win.innerHeight -
       Math.max(inset("bottom"), keyboardHeight(hoverEl.doc)) -
       EDGE_GAP;
-    if (textTop !== undefined && !this.#dockedAtBottom) {
-      const top = topAroundText({ y, top: textTop }, hoverEl.scrollHeight, {
+    if (clearTop !== undefined && !this.#dockedAtBottom) {
+      const top = topAroundText({ x, y, clearTop }, hoverEl.scrollHeight, {
         start,
         end,
       });

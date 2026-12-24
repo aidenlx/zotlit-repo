@@ -1,5 +1,3 @@
-/* What the floating bottom bar of Obsidian covers, from the bottom of the window.
-   ZotLit and ZotLit Reader both ship this file. */
 body {
   --zotlit-covered-bottom: var(--view-bottom-spacing, 0px);
 }

@@ -1603,15 +1603,16 @@ export class MarkCreation implements CreationGestures, Disposable {
     return {
       x: at.x,
       y: bottom + SELECTION_HANDLE_ROOM_PX,
-      top: top - SELECTION_HANDLE_ROOM_PX,
+      clearTop: top - SELECTION_HANDLE_ROOM_PX,
     };
   }
 
-  /** An end on a page that is not drawn lies out of view. */
   #edgesOf({ pageIndex, rects, nextPageRects }: SelectedText): {
     top: number;
     bottom: number;
   } {
+    const aboveView = Number.NEGATIVE_INFINITY;
+    const belowView = Number.POSITIVE_INFINITY;
     const lines = (index: number, on: SelectedText["rects"]) =>
       this.#linesOf(index, on)?.lines ?? [];
     const inWindow = (index: number, fy: number) =>
@@ -1620,9 +1621,8 @@ export class MarkCreation implements CreationGestures, Disposable {
     const tops = lines(pageIndex, rects).map(({ top }) => top);
     const bottoms = lines(lastPage, nextPageRects ?? rects).map(({ fy }) => fy);
     return {
-      top: inWindow(pageIndex, Math.min(...tops)) ?? Number.NEGATIVE_INFINITY,
-      bottom:
-        inWindow(lastPage, Math.max(...bottoms)) ?? Number.POSITIVE_INFINITY,
+      top: inWindow(pageIndex, Math.min(...tops)) ?? aboveView,
+      bottom: inWindow(lastPage, Math.max(...bottoms)) ?? belowView,
     };
   }
 
