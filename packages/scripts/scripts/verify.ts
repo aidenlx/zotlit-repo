@@ -75,7 +75,7 @@ await step("Generated artifacts", async () => {
   const stale = (
     await $({
       cwd: root,
-    })`git status --porcelain -- packages/db/src/contract/generated apps/docs/content/docs/reference/templates/data.mdx apps/docs/content/docs/reference/functions-and-methods.mdx`
+    })`git status --porcelain -- packages/db/src/contract/generated packages/item-query/generated apps/docs/content/docs/reference/templates/data.mdx apps/docs/content/docs/reference/functions-and-methods.mdx`
   ).stdout.trim();
   if (stale) {
     throw new Error(
