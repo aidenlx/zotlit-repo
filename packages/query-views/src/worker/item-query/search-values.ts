@@ -63,7 +63,6 @@ const texts = (value: ProjectionValue | undefined): readonly string[] =>
     ? [value]
     : list(value).flatMap((element) => texts(element));
 
-/** Each row with its item and with the paper of the item. A paper that the library has more than once has rows for each of its items. */
 const eachRow = (
   dataset: QueryDataset,
   request: Omit<ItemQueryRequest, "limit">,
@@ -102,12 +101,11 @@ const eachGroup = (request: ItemQueryRequest, group: string) =>
       }),
   );
 
-/** The papers of each value of a field that holds one value for each item. */
 const papersByValue = Effect.fnUntraced(function* (
   { rest, papers }: Reads,
-  field: string,
+  field: "date.year" | "itemType",
 ) {
-  // The groups count items, and are faster to read than the rows.
+  // With no such condition each item is a paper, so the groups of the engine count papers.
   if (!rest.citations) return yield* eachGroup(papers, field);
   const found = new Map<ProjectionValue, Set<string>>();
   yield* eachRow(
@@ -148,7 +146,6 @@ class Tally {
 interface Rest {
   readonly text: string | null;
   readonly words: boolean;
-  /** True when the search finds papers by their citations, so that the items of one paper count once. */
   readonly citations: boolean;
   readonly tags: { readonly named: boolean; readonly excluded: boolean };
   readonly colors: { readonly named: boolean; readonly excluded: boolean };

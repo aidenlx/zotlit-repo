@@ -62,7 +62,7 @@ export interface ItemQueryRequest {
    *
    * A row is in the answer when the row or a unit below it matched and the filter holds. On Items, these units are the item record, its abstract, its child notes, and the annotations of its attachments. On Annotations, the unit is the annotation. On Attachments, the units are the annotations of the attachment. The rows are the rows of the dataset without a search: a match below an item in the trash gives no row.
    *
-   * cites: finds the papers whose PDF cites the paper of its value, and citedby: the papers that its PDF cites. On Items, such a condition without - gives one row for a paper that is in the library more than once.
+   * cites: finds the papers whose PDF cites the paper of its value, and citedby: the papers that its PDF cites. On Items, such a condition without - gives one row for a paper that is in the library more than once, unless copies is each.
    *
    * A condition on the paper (author, year, type, collection, cites, citedby) tests the paper of the row: the row itself on Items, and the paper of the attachment on Attachments and Annotations. With words, a color keeps or removes the annotation matches of that color (a note has no color), and a tag the matches whose unit, attachment or paper has it. With no word, the search reads no index of words and gives the rows of its conditions in the default order.
    *
@@ -88,7 +88,7 @@ export interface ItemQueryRequest {
   readonly otherMatchesShown?: number | undefined;
   /** With at-least, the engine can stop at the limit; the summary then sets matchedAtLeast. The default is exact. */
   readonly countMode?: "exact" | "at-least" | undefined;
-  /** On Items, the rows of a paper that the library has more than once, in a search with cites: or citedby: without -. With one, the first of its items that is in the answer; with each, all of them, and the summary then gives paperOf. The default is one. */
+  /** For a search with cites: or citedby: without -. On Items, one gives one row for a paper that the library has more than once: its first match in the scan, whatever the sort. each gives a row for each matching item. On each dataset, each also gives paperOf in the summary. The default is one. */
   readonly copies?: "one" | "each" | undefined;
   readonly context?: QueryContext | undefined;
   readonly formulas?: Readonly<Record<string, string>> | undefined;

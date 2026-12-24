@@ -243,7 +243,7 @@ export type UnreadPaper = "no-pdf" | "no-text";
 /** The indexed keys of the items of one paper. Items with one DOI, or with a PDF of one text, are one paper. */
 export type PaperItems = readonly string[];
 
-/** For each item of the papers, the indexed key of one item that is the same for all items of its paper. */
+/** For each item, by indexed key, the key that stands for its paper: one of the items of the paper, the same for all of them. */
 export function paperOfItems(
   papers: Iterable<PaperItems>,
 ): ReadonlyMap<string, string> {

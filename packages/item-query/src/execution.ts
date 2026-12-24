@@ -84,7 +84,7 @@ export interface QueryRun<I extends { scan: ScanRow }> extends DatasetRun<I> {
   readonly filter: FilterNode<never> | undefined;
   readonly search: SearchSet | null;
   readonly searchAnswer: QuerySearch | null;
-  /** The paper of an item, by indexed key: only the first match of a paper is a row. An attachment or an annotation has no entry, so each match stays. Null: each match is a row. */
+  /** The paper of an item, by indexed key: only its first match in the scan is a row. Attachments and annotations have no entry, so each match is a row. Null: each match is a row. */
   readonly paperOf: ReadonlyMap<string, string> | null;
   readonly searchColumns: readonly SearchColumn[];
   readonly otherMatchesShown: number;

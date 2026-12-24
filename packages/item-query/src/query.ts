@@ -56,7 +56,7 @@ export interface QuerySummary extends QueryMetadata {
   readonly totalCount?: number;
   readonly matchedCount: number;
   readonly matchedAtLeast?: true;
-  /** For each item, by indexed key, the key of its paper, when a request with copies each has a condition cites: or citedby: without -. */
+  /** The papers that the conditions cites: and citedby: without - find, as `paperOfItems` gives them. Only with copies each and such a condition. */
   readonly paperOf?: ReadonlyMap<string, string>;
 }
 

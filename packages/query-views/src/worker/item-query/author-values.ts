@@ -10,7 +10,6 @@ export interface CreatorName {
 }
 
 interface Person extends CreatorName {
-  /** A paper can be here more than once. */
   readonly papers: string[];
 }
 
@@ -35,7 +34,7 @@ function writtenName({ family, literal, fullName }: CreatorName): string {
 const readable = (name: string) =>
   name.replaceAll(QUOTES, " ").replaceAll(/\s+/gu, " ").trim();
 
-/** The papers of the people, each once. A large library has 100,000 people, most of them with one paper and alone in what a value finds. */
+/** The number of papers of the people, each paper once. */
 function papersOf(people: readonly Person[]): number {
   const papers =
     people.length === 1
