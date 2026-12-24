@@ -82,6 +82,7 @@ import { engineReply, warningReply, formulaReplies } from "./render.ts";
 import type { WordSearch } from "./search-help.ts";
 import { SEARCH_HELP } from "./search-help.ts";
 import { readSearchValues } from "./search-values.ts";
+import { citingCountWarnings } from "./search-warnings.ts";
 import type {
   QueryAnswer,
   QueryCommand,
@@ -626,6 +627,7 @@ function warningAdvice(result: QuerySummary, context: DocumentContext) {
       recoverWarning(context.query, warning, context.libraries),
     ),
     ...SEARCH_HELP[context.wordSearch].warnings(result.search, context.query),
+    ...citingCountWarnings(result.citations),
   ];
 }
 

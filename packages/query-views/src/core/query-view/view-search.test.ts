@@ -7,6 +7,7 @@ import {
   matchParts,
   matchPlace,
   readMatches,
+  citingCountNote,
   searchCoverageNote,
   searchHasWord,
   shownCut,
@@ -126,6 +127,12 @@ describe("searchCoverageNote", () => {
       kind: "unavailable",
       text: needsPdfText(),
     });
+  });
+
+  it("tells when the counts of citing papers can still change, and when the source cannot give them", () => {
+    expect(citingCountNote(ready)).toBeNull();
+    expect(citingCountNote(updating)?.kind).toBe("updating");
+    expect(citingCountNote(NO_PDF_TEXT)?.kind).toBe("unavailable");
   });
 
   it("counts the terms of the search, not its OR groups", () => {
