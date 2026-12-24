@@ -27,15 +27,15 @@ export const plain = (text: string): string =>
 export const CJK =
   /[\p{Script=Han}\p{Script=Hangul}\p{Script=Hiragana}\p{Script=Katakana}]/u;
 
-const DOI_IN_EXTRA = regex("^DOI:\\s*(?<doi>10\\.\\S+)", "imu");
-const DOI_PREFIX = /^(?:https?:\/\/)?(?:dx\.)?(?:doi\.org\/|doi:\s*)/u;
+/** "10/abc" is the short form of a DOI. */
+const DOI = /(?<![\d.])10(?:\.\d{4,9}(?:\.\d+)*)?\/\S+/u;
+const DOI_LINE = /^DOI:.*$/imu;
+
+const doiIn = (text: string | undefined): string =>
+  DOI.exec(text?.toLowerCase() ?? "")?.[0].replace(/[.,;)]+$/u, "") ?? "";
 
 export const doiOf = ({ fields }: Pick<ItemDoi, "fields">): string =>
-  (fields.DOI ?? DOI_IN_EXTRA.exec(fields.extra ?? "")?.groups.doi ?? "")
-    .trim()
-    .toLowerCase()
-    .replace(DOI_PREFIX, "")
-    .replace(/[.,;)]+$/u, "");
+  doiIn(fields.DOI) || doiIn(DOI_LINE.exec(fields.extra ?? "")?.[0]);
 
 const ARXIV_NUMBER = regex.as<string, { names: { number: string } }>(
   "(?:arxiv\\.org/(?:abs|pdf)/|arxiv[.:]\\s?)(?<number>\\d{4}\\.\\d{4,5})",
