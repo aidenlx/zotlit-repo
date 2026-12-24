@@ -31,7 +31,6 @@ export function shellStart<
   return async (plugin) => {
     if (__DEV__) enableStartupLogging();
 
-    // Before the graph, so that the start-up failure notice uses the active language.
     const languagePack = startI18n(
       plugin.app,
       host.languagePack,

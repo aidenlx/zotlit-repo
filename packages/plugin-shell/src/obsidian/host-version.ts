@@ -1,6 +1,5 @@
 import { Platform } from "@zotlit/obsidian-kit/platform.ts";
 
-/** The `obsidian` field of the plugin's package.json. */
 export interface HostFloor {
   readonly minElectronVersion: string;
   readonly mobileFloor: {

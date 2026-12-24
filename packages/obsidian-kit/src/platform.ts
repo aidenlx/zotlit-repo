@@ -63,7 +63,6 @@ const ownFacts = {
     );
   },
   electronVersion: (): string | null =>
-    // oxlint-disable-next-line no-restricted-globals -- absent on Mobile, where the answer is null
     (window as AppPage).process?.versions.electron ?? null,
   userAgentForSupport: (): string => navigator.userAgent,
   inAppBrowser: (page: AppPage): InAppBrowser | undefined =>

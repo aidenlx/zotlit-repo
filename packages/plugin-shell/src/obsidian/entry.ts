@@ -39,7 +39,7 @@ export type StartShell = (
 
 export type ShellStartTime = "onload" | "layout-ready";
 
-/** `load` gives the body once `piece` has filled the `floor` APIs that the window lacks. `belowFloor` stands in where it cannot, or where the host is older than `minimum`. */
+/** `load` gives the body once the host is known to be at `minimum` and `piece` has filled the `floor` APIs that the window lacks. Otherwise `belowFloor` stands in. */
 export interface ShellBody {
   readonly minimum: HostFloor;
   readonly floor: Floor;
