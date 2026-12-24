@@ -1,7 +1,10 @@
 import type { EditingCapability } from "#obsidian/annotation-repository/capability.ts";
 import type { StepHost } from "#obsidian/annotation-repository/core/history-steps.ts";
 import type { AnnotationRepositoryEvent } from "#obsidian/annotation-repository/core/model.ts";
-import type { MutationState } from "#obsidian/annotation-repository/write.ts";
+import type {
+  MutationState,
+  WriteFailure,
+} from "#obsidian/annotation-repository/write.ts";
 import { Clock, Effect, FiberSet, Layer, PubSub, Stream } from "effect";
 
 import { Notifier } from "@zotlit/obsidian-kit/notifier.ts";
@@ -146,7 +149,17 @@ const makeRepository = Effect.fnUntraced(function* (access: OnlineEditAccess) {
     shown: (annotationKey) =>
       Effect.map(lists.find(annotationKey), (found) => found?.shown ?? null),
     edit: (annotationKey, edits) =>
-      Effect.map(gestures.edit(annotationKey, edits), ({ outcome }) => outcome),
+      Effect.map(
+        gestures.edit(annotationKey, edits, "changeTyped"),
+        ({ outcome }) => outcome,
+      ),
+    store: unsent.storeTyped,
+    notStored: (annotationKey) =>
+      Effect.map(
+        unsent.notStored(lists.account(), annotationKey),
+        (failed): WriteFailure | null =>
+          failed ? { kind: "not-stored" } : null,
+      ),
     answer: gestures.answer,
     recordEdit: (before, record, write) =>
       recordStep(history, before, {
@@ -236,8 +249,9 @@ const makeRepository = Effect.fnUntraced(function* (access: OnlineEditAccess) {
   yield* forkEach(access.changes, () =>
     Effect.sync(() => publish({ _tag: "capability-changed" })),
   );
-  yield* forkEach(unsent.changes, ({ before, after }) =>
+  yield* forkEach(unsent.changes, ({ before, after, typing }) =>
     Effect.sync(() => {
+      if (typing) return;
       const { key: annotationKey, attachmentKey } = (after ?? before)!;
       publish({ _tag: "annotations-changed", attachmentKey });
       publish({ _tag: "annotation-changed", annotationKey });
@@ -282,7 +296,7 @@ const makeRepository = Effect.fnUntraced(function* (access: OnlineEditAccess) {
           comment: yield* editors.textDraft("comment", annotationKey),
           text: yield* editors.textDraft("text", annotationKey),
         },
-        tagDraft: editors.tagDraft(annotationKey),
+        tagDraft: yield* editors.tagDraft(annotationKey),
         hidden: false,
         gone: sessions.isOpen(annotationKey) && !at?.found.shown,
       };
@@ -296,9 +310,7 @@ const makeRepository = Effect.fnUntraced(function* (access: OnlineEditAccess) {
     retryTextDraft: named("retryTextDraft", (field, annotationKey) =>
       onAnnotation(annotationKey, editors.retryText(field, annotationKey)),
     ),
-    tagDraftFor: named("tagDraftFor", (annotationKey) =>
-      Effect.sync(() => editors.tagDraft(annotationKey)),
-    ),
+    tagDraftFor: named("tagDraftFor", editors.tagDraft),
     editTags: editors.editTags,
     submitTags: named("submitTags", (annotationKey) =>
       onAnnotation(annotationKey, editors.submitTags(annotationKey)),
@@ -356,11 +368,14 @@ const makeRepository = Effect.fnUntraced(function* (access: OnlineEditAccess) {
     retryWrite: named("retryWrite", (annotationKey) =>
       onAnnotation(annotationKey, gestures.answer(annotationKey, "mine")),
     ),
-    discardConflict: named("discardConflict", (annotationKey) =>
+    discardConflict: named("discardConflict", (annotationKey, asShown) =>
       FiberSet.run(
         fibers,
         Effect.flatMap(
-          onAnnotation(annotationKey, gestures.answer(annotationKey, "zotero")),
+          onAnnotation(
+            annotationKey,
+            gestures.answer(annotationKey, "zotero", asShown),
+          ),
           (outcome) => tellFailure(outcome),
         ),
       ).pipe(Effect.asVoid),

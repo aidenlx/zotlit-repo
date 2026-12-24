@@ -204,7 +204,10 @@ export type AnnotationRepositoryShape = {
   retryWrite(
     annotationKey: string,
   ): Effect.Effect<MutationState, WriteRunFailed>;
-  discardConflict(annotationKey: string): Effect.Effect<void>;
+  discardConflict(
+    annotationKey: string,
+    asShown: AnnotationRecord,
+  ): Effect.Effect<void>;
   openHistory(attachmentKey: string): Effect.Effect<void>;
   closeHistory(attachmentKey: string): Effect.Effect<void>;
   canUndo(attachmentKey: string): Effect.Effect<boolean>;

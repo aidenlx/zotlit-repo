@@ -12,7 +12,7 @@ import type {
   TextField,
   WriteFailure,
 } from "#obsidian/annotation-repository/write.ts";
-import { Effect, FiberMap, FiberSet, Semaphore } from "effect";
+import { Effect, FiberSet } from "effect";
 
 import type { Question } from "./questions.ts";
 import type { AcceptedText } from "./units.ts";
@@ -29,8 +29,6 @@ import {
 } from "#obsidian/annotation-repository/write.ts";
 
 export const ONLINE_SERVER = "zotero-web-api";
-
-const STORE_DELAY = "500 millis";
 
 type EditsOf = (shown: UnitFields) => readonly UnitEdit[];
 
@@ -60,6 +58,8 @@ export interface EditorHost {
   question(annotationKey: string): Effect.Effect<Question | null>;
   shown(annotationKey: string): Effect.Effect<AnnotationRecord | null>;
   edit(annotationKey: string, edits: EditsOf): Effect.Effect<MutationState>;
+  readonly store: Effect.Effect<void>;
+  notStored(annotationKey: string): Effect.Effect<WriteFailure | null>;
   answer(annotationKey: string, choice: Choice): Effect.Effect<MutationState>;
   recordEdit(
     before: AnnotationRecord,
@@ -175,15 +175,13 @@ export const makeEditors = Effect.fnUntraced(function* (
   host: EditorHost,
 ) {
   const fibers = yield* FiberSet.make();
-  const timers = yield* FiberMap.make<string>();
-  const oneAtATime = yield* Semaphore.make(1);
 
-  const storeText = Effect.fnUntraced(function* (
+  const enterText = Effect.fnUntraced(function* (
     field: TextField,
     session: TextSession,
   ) {
-    const typed = session.value;
-    const { text, cut } = acceptedText(STORED_AS[field], typed);
+    const { text, cut } = acceptedText(STORED_AS[field], session.value);
+    session.failure = null;
     if (text === session.stored) return;
     const outcome = yield* host.edit(
       session.annotationKey,
@@ -192,24 +190,24 @@ export const makeEditors = Effect.fnUntraced(function* (
     session.failure = outcome.kind === "failed" ? outcome.failure : null;
     if (outcome.kind === "failed") return;
     session.stored = text;
-    if (cut && session.value === typed) session.value = text;
+    if (cut) session.value = text;
     if (cut) yield* host.tellShortened;
-  }, oneAtATime.withPermits(1));
+  });
 
-  const storeTags = Effect.fnUntraced(function* (session: TagSession) {
-    const names = session.value;
-    const cleaned = names.map((name) => acceptedText("tag", name));
+  const enterTags = Effect.fnUntraced(function* (session: TagSession) {
+    const cleaned = session.value.map((name) => acceptedText("tag", name));
     const wanted = cleaned.map(({ text }) => text).filter((name) => name);
     const change = typedTagChange(session, session.stored, [
       ...new Set(wanted),
     ]);
+    session.failure = null;
     if (noTagChange(change)) return;
     const outcome = yield* host.edit(session.annotationKey, tagEdits(change));
     session.failure = outcome.kind === "failed" ? outcome.failure : null;
     if (outcome.kind === "failed") return;
     session.stored = wanted;
     if (cleaned.some(({ cut }) => cut)) yield* host.tellShortened;
-  }, oneAtATime.withPermits(1));
+  });
 
   const inBackground = (key: string, work: Effect.Effect<void>) =>
     FiberSet.run(
@@ -219,6 +217,21 @@ export const makeEditors = Effect.fnUntraced(function* (
         Effect.sync(() => host.changed(key)),
       ),
     );
+
+  const failureOf = ({ annotationKey, failure }: Session<unknown>) =>
+    failure ? Effect.succeed(failure) : host.notStored(annotationKey);
+
+  const save = Effect.fnUntraced(function* (
+    session: Session<unknown>,
+    enter: Effect.Effect<void>,
+  ) {
+    const { annotationKey } = session;
+    yield* enter;
+    yield* host.store;
+    const failure = yield* failureOf(session);
+    if (failure) host.changed(annotationKey);
+    return failure;
+  });
 
   const draftState = (
     failure: WriteFailure | null,
@@ -237,16 +250,15 @@ export const makeEditors = Effect.fnUntraced(function* (
     const attachmentKey = session?.attachmentKey ?? record?.parentKey;
     if (attachmentKey === undefined) return null;
     const fresh = conflict?.fresh ?? "";
+    const failure = session ? yield* failureOf(session) : null;
     return {
       annotationKey,
       attachmentKey,
       serverID: ONLINE_SERVER,
       baseline: session?.baseline ?? fresh,
       text: session?.value ?? conflict?.attempted ?? "",
-      state: conflict
-        ? { kind: "conflict", fresh }
-        : draftState(session?.failure ?? null),
-      ...(session?.failure && { manualSave: true }),
+      state: conflict ? { kind: "conflict", fresh } : draftState(failure),
+      ...(failure && { manualSave: true }),
     };
   });
 
@@ -272,27 +284,16 @@ export const makeEditors = Effect.fnUntraced(function* (
     }
     if (text !== undefined && text !== session.value) {
       session.value = text;
-      session.failure = null;
-      yield* FiberMap.run(
-        timers,
-        `${field}:${annotationKey}`,
-        Effect.andThen(
-          Effect.sleep(STORE_DELAY),
-          inBackground(annotationKey, storeText(field, session)),
-        ),
-        { onlyIfMissing: true },
-      );
+      yield* enterText(field, session);
     }
     host.changed(annotationKey);
     return yield* textDraft(field, annotationKey);
   });
 
-  const closeText = (field: TextField, session: TextSession) =>
-    Effect.gen(function* () {
-      yield* FiberMap.remove(timers, `${field}:${session.annotationKey}`);
-      texts[field].delete(session.annotationKey);
-      host.changed(session.annotationKey);
-    });
+  const closeText = (field: TextField, annotationKey: string) => {
+    texts[field].delete(annotationKey);
+    host.changed(annotationKey);
+  };
 
   const submitText = Effect.fnUntraced(function* (
     field: TextField,
@@ -300,14 +301,11 @@ export const makeEditors = Effect.fnUntraced(function* (
   ): Effect.fn.Return<MutationState> {
     const session = texts[field].get(annotationKey);
     if (!session) return IDLE;
-    yield* storeText(field, session);
-    if (session.failure) {
-      host.changed(annotationKey);
-      return { kind: "failed", failure: session.failure };
-    }
+    const failure = yield* save(session, enterText(field, session));
+    if (failure) return { kind: "failed", failure };
     const question = yield* host.question(annotationKey);
     if (question && textOf(question, field)) {
-      yield* closeText(field, session);
+      closeText(field, annotationKey);
       return { kind: "conflict", conflict: question.conflict };
     }
     const shown = yield* host.shown(annotationKey);
@@ -315,7 +313,7 @@ export const makeEditors = Effect.fnUntraced(function* (
       const { before, after } = textSessionEdit(field, session, shown);
       yield* host.recordEdit(before, after, field);
     }
-    yield* closeText(field, session);
+    closeText(field, annotationKey);
     return IDLE;
   });
 
@@ -324,17 +322,30 @@ export const makeEditors = Effect.fnUntraced(function* (
     annotationKey: string,
   ): Effect.fn.Return<MutationState> {
     const session = texts[field].get(annotationKey);
-    if (session) yield* storeText(field, session);
-    if (session?.failure) {
-      host.changed(annotationKey);
-      return { kind: "failed", failure: session.failure };
-    }
+    const failure =
+      session && (yield* save(session, enterText(field, session)));
+    if (failure) return { kind: "failed", failure };
     const question = yield* host.question(annotationKey);
     if (!question || !textOf(question, field))
       return yield* submitText(field, annotationKey);
     const outcome = yield* host.answer(annotationKey, "mine");
-    if (session && outcome.kind !== "failed") yield* closeText(field, session);
+    if (session && outcome.kind !== "failed") closeText(field, annotationKey);
     return outcome;
+  });
+
+  const takeBack = Effect.fnUntraced(function* (
+    annotationKey: string,
+    edits: EditsOf,
+  ) {
+    yield* host.edit(annotationKey, edits);
+    yield* inBackground(
+      annotationKey,
+      Effect.gen(function* () {
+        yield* host.store;
+        const failure = yield* host.notStored(annotationKey);
+        if (failure) yield* host.tellFailure({ kind: "failed", failure });
+      }),
+    );
   });
 
   const discardText = Effect.fnUntraced(function* (
@@ -342,39 +353,38 @@ export const makeEditors = Effect.fnUntraced(function* (
     annotationKey: string,
   ) {
     const session = texts[field].get(annotationKey);
-    if (session) yield* closeText(field, session);
-    yield* inBackground(
-      annotationKey,
-      Effect.gen(function* () {
-        const question = yield* host.question(annotationKey);
-        if (question && textOf(question, field))
-          return yield* host.answer(annotationKey, "zotero");
-        if (!session || session.stored === session.baseline) return IDLE;
-        return yield* host.edit(
-          annotationKey,
-          textEdits(field, session.stored, session.baseline),
-        );
-      }).pipe(
-        oneAtATime.withPermits(1),
-        Effect.flatMap((outcome) => host.tellFailure(outcome)),
-      ),
-    );
+    if (session) closeText(field, annotationKey);
+    const question = yield* host.question(annotationKey);
+    if (question && textOf(question, field))
+      return yield* inBackground(
+        annotationKey,
+        Effect.flatMap(host.answer(annotationKey, "zotero"), (outcome) =>
+          host.tellFailure(outcome),
+        ),
+      );
+    if (session && session.stored !== session.baseline)
+      yield* takeBack(
+        annotationKey,
+        textEdits(field, session.stored, session.baseline),
+      );
   });
 
-  const tagDraft = (annotationKey: string): TagDraft | null => {
+  const tagDraft = Effect.fnUntraced(function* (
+    annotationKey: string,
+  ): Effect.fn.Return<TagDraft | null> {
     const session = tags.get(annotationKey);
-    return session
-      ? {
-          annotationKey,
-          attachmentKey: session.attachmentKey,
-          serverID: ONLINE_SERVER,
-          baseline: session.baseline,
-          names: session.value,
-          state: draftState(session.failure),
-          ...(session.failure && { manualSave: true, held: true }),
-        }
-      : null;
-  };
+    if (!session) return null;
+    const failure = yield* failureOf(session);
+    return {
+      annotationKey,
+      attachmentKey: session.attachmentKey,
+      serverID: ONLINE_SERVER,
+      baseline: session.baseline,
+      names: session.value,
+      state: draftState(failure),
+      ...(failure && { manualSave: true, held: true }),
+    };
+  });
 
   const editTags = Effect.fnUntraced(function* (
     annotationKey: string,
@@ -398,10 +408,11 @@ export const makeEditors = Effect.fnUntraced(function* (
     }
     if (names !== undefined) {
       session.value = names;
-      yield* inBackground(annotationKey, storeTags(session));
+      yield* enterTags(session);
+      yield* inBackground(annotationKey, host.store);
     }
     host.changed(annotationKey);
-    return tagDraft(annotationKey);
+    return yield* tagDraft(annotationKey);
   });
 
   const closeTags = (annotationKey: string) => {
@@ -414,11 +425,8 @@ export const makeEditors = Effect.fnUntraced(function* (
   ): Effect.fn.Return<MutationState> {
     const session = tags.get(annotationKey);
     if (!session) return IDLE;
-    yield* storeTags(session);
-    if (session.failure) {
-      host.changed(annotationKey);
-      return { kind: "failed", failure: session.failure };
-    }
+    const failure = yield* save(session, enterTags(session));
+    if (failure) return { kind: "failed", failure };
     const after = yield* host.shown(annotationKey);
     const undone = typedTagChange(session, session.stored, session.baseline);
     if (after && !noTagChange(undone)) {
@@ -437,35 +445,9 @@ export const makeEditors = Effect.fnUntraced(function* (
     const session = tags.get(annotationKey);
     if (!session) return;
     closeTags(annotationKey);
-    yield* inBackground(
-      annotationKey,
-      Effect.suspend(() => {
-        const change = typedTagChange(
-          session,
-          session.stored,
-          session.baseline,
-        );
-        return noTagChange(change)
-          ? Effect.succeed(IDLE)
-          : host.edit(annotationKey, tagEdits(change));
-      }).pipe(
-        oneAtATime.withPermits(1),
-        Effect.flatMap((outcome) => host.tellFailure(outcome)),
-      ),
-    );
+    const change = typedTagChange(session, session.stored, session.baseline);
+    if (!noTagChange(change)) yield* takeBack(annotationKey, tagEdits(change));
   });
-
-  const storeAll = (annotationKey?: string) =>
-    Effect.gen(function* () {
-      for (const field of ["comment", "text"] as const)
-        for (const session of texts[field].values())
-          if (!annotationKey || session.annotationKey === annotationKey)
-            yield* storeText(field, session);
-      for (const session of tags.values())
-        if (!annotationKey || session.annotationKey === annotationKey)
-          yield* storeTags(session);
-    });
-  yield* Effect.addFinalizer(() => storeAll());
 
   return {
     textDraft,
@@ -478,11 +460,11 @@ export const makeEditors = Effect.fnUntraced(function* (
     submitTags,
     discardTags,
     storeAndClose: Effect.fnUntraced(function* (annotationKey: string) {
-      yield* storeAll(annotationKey);
-      for (const field of ["comment", "text"] as const) {
-        const session = texts[field].get(annotationKey);
-        if (session && !session.failure) yield* closeText(field, session);
-      }
+      yield* host.store;
+      if (yield* host.notStored(annotationKey)) return;
+      for (const field of ["comment", "text"] as const)
+        if (texts[field].get(annotationKey)?.failure === null)
+          closeText(field, annotationKey);
       if (!tags.get(annotationKey)?.failure) closeTags(annotationKey);
     }),
   };
