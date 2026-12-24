@@ -657,6 +657,7 @@ function ListEditor({
   useEditorScope(root);
   const add = (text: string) => onDraft(withPending({ ...draft, text }));
   const refreshSuggest = useRef(false);
+  const lastClickWasRemove = useRef(false);
   useValueSuggest(
     field,
     type === "aliases"
@@ -814,7 +815,10 @@ function ListEditor({
         event.preventDefault();
         field.current?.focus();
       }}
-      onClick={(event) => leaveChip(event.currentTarget.doc.activeElement)}
+      onClick={(event) => {
+        lastClickWasRemove.current = false;
+        leaveChip(event.currentTarget.doc.activeElement);
+      }}
     >
       {draft.items.map((item, at) => (
         <VaultChip
@@ -847,6 +851,9 @@ function ListEditor({
             onMouseDown={(event) => event.preventDefault()}
             onClick={(event) => {
               event.stopPropagation();
+              // A double click counts by place and time, so its second click can land on a button that the first click moved there.
+              if (event.detail > 1 && !lastClickWasRemove.current) return;
+              lastClickWasRemove.current = true;
               remove(at, true);
             }}
           >

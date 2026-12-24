@@ -58,7 +58,7 @@ describe.skipIf(!reachable)("Query Table vault cells", () => {
         ];
         const file = await app.vault.create(
           path,
-          `views:\n  - name: Review\n    type: table\n    from: items\n    filters:\n      and:\n        - 'indexedKey == "${key}"'\n    order:\n${columns.map((name) => `      - vault.${name}`).join("\n")}\n`,
+          `views:\n  - name: Review\n    type: table\n    from: items\n    filters:\n      and:\n        - 'indexedKey == "${key}"'\n    order:\n${columns.map((name) => `      - vault.${name}`).join("\n")}\n    columnSize:\n      vault.review-list: 320\n`,
         );
         const leaf = app.workspace.getLeaf("tab");
         await leaf.openFile(file);
@@ -584,7 +584,7 @@ describe.skipIf(!reachable)("Query Table vault cells", () => {
           "Koe",
           "Loe",
           "Noe",
-          "Zoe",
+          "Zoe and others",
         ];
         await app.fileManager.processFrontMatter(
           app.vault.getFileByPath(notePath)!,
@@ -629,7 +629,7 @@ describe.skipIf(!reachable)("Query Table vault cells", () => {
           "Koe",
           "Loe",
           "Noe",
-          "Zoe",
+          "Zoe and others",
         ]);
         await rename("Poe", "");
         const beside = await page.menu("the menu of the next item", () =>
@@ -641,7 +641,7 @@ describe.skipIf(!reachable)("Query Table vault cells", () => {
           "Koe",
           "Loe",
           "Noe",
-          "Zoe",
+          "Zoe and others",
         ]);
         await rename("Koe", "");
         const touched = inChip("Loe", "span");
@@ -667,23 +667,33 @@ describe.skipIf(!reachable)("Query Table vault cells", () => {
         await stays("a long touch on the item after an emptied one", [
           "Roes",
           "Noe",
-          "Zoe",
+          "Zoe and others",
         ]);
         await rename("Noe", "");
-        await trusted.click(inChip("Zoe", "span"));
-        await stays("a click on the item after an emptied one", [
+        const next = inChip("Zoe and others", "span");
+        const { left, height } = next.getBoundingClientRect();
+        const shift = left - inChip("Noe", "span").getBoundingClientRect().left;
+        const button = inChip(
+          "Zoe and others",
+          "[data-query-vault-chip-remove]",
+        ).getBoundingClientRect();
+        await trusted.clicks(next, 2, {
+          x: button.left + button.width / 2 - shift - left,
+          y: height / 2,
+        });
+        await stays("a double click on the item after an emptied one", [
           "Roes",
-          "Zoe",
+          "Zoe and others",
         ]);
         await page.until(
           "the clicked item to keep the focus",
           () =>
             el.doc.activeElement?.getAttribute("data-query-vault-chip") ===
-            "Zoe",
+            "Zoe and others",
         );
         await trusted.click(inChip("Roes", "[data-query-vault-chip-remove]"));
-        await stays("the removal beside the selected item", ["Zoe"]);
-        await rename("Zoe", "memex");
+        await stays("the removal beside the selected item", ["Zoe and others"]);
+        await rename("Zoe and others", "memex");
         await trusted.click(field);
         await page.until("the suggestions without the new item text", () => {
           const texts = Array.from(
