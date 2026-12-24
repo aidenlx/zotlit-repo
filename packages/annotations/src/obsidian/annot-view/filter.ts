@@ -1,5 +1,6 @@
 import type { AnnotationRecord } from "#obsidian/annotation-repository/service.ts";
 
+import { markupToPlainText } from "@zotlit/db/annotation-markup";
 import { ANNOTATION_COLORS } from "@zotlit/plugin-kernel/annotation-colors.ts";
 import type { FoldedText } from "@zotlit/shared/search-fold";
 import { searchFold } from "@zotlit/shared/search-fold";
@@ -14,18 +15,13 @@ const SWATCH_PALETTE_ORDER = ANNOTATION_COLORS.map((color) =>
   color.toUpperCase(),
 );
 
-const HTML_TAG = /<[^>]*>/g;
-
-function stripHtml(html: string): string {
-  return html.replaceAll(HTML_TAG, " ");
-}
-
 function matchesQuery(annot: AnnotationRecord, needle: FoldedText): boolean {
   const has = (text: string | null) =>
     text !== null && searchFold(text).includes(needle);
   return (
-    has(annot.text) ||
-    (annot.comment !== null && has(stripHtml(annot.comment))) ||
+    [annot.text, annot.comment].some(
+      (markup) => markup !== null && has(markupToPlainText(markup)),
+    ) ||
     annot.tags.some(has) ||
     has(annot.pageLabel)
   );

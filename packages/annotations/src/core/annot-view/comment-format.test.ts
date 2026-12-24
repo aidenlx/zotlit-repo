@@ -4,7 +4,6 @@ import { describe, expect, it } from "vitest";
 import {
   activeFormats,
   clearFormatting,
-  commentPlainText,
   htmlToComment,
   toggleFormat,
 } from "./comment-format.ts";
@@ -32,16 +31,6 @@ function mark(edit: { text: string; anchor: number; head: number }) {
   const to = Math.max(anchor, head);
   return `${text.slice(0, from)}[${text.slice(from, to)}]${text.slice(to)}`;
 }
-
-describe("commentPlainText", () => {
-  it("preserves text when casing expands a character before a pair", () => {
-    expect(commentPlainText("İ <b>book</b> tail")).toBe("İ book tail");
-  });
-
-  it("preserves text when casing expands a character inside a pair", () => {
-    expect(commentPlainText("<b>İstanbul</b> tail")).toBe("İstanbul tail");
-  });
-});
 
 describe("toggleFormat", () => {
   it("wraps a plain selection", () => {

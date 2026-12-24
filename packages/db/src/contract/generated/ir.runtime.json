@@ -713,23 +713,6 @@
           }
         },
         {
-          "name": "comment",
-          "optional": false,
-          "type": {
-            "kind": "union",
-            "options": [
-              {
-                "kind": "primitive",
-                "type": "string"
-              },
-              {
-                "kind": "primitive",
-                "type": "null"
-              }
-            ]
-          }
-        },
-        {
           "name": "fileLink",
           "optional": false,
           "type": {
@@ -819,6 +802,23 @@
         },
         {
           "name": "text",
+          "optional": false,
+          "type": {
+            "kind": "union",
+            "options": [
+              {
+                "kind": "primitive",
+                "type": "string"
+              },
+              {
+                "kind": "primitive",
+                "type": "null"
+              }
+            ]
+          }
+        },
+        {
+          "name": "comment",
           "optional": false,
           "type": {
             "kind": "union",
@@ -2896,23 +2896,6 @@
           }
         },
         {
-          "name": "comment",
-          "optional": false,
-          "type": {
-            "kind": "union",
-            "options": [
-              {
-                "kind": "primitive",
-                "type": "string"
-              },
-              {
-                "kind": "primitive",
-                "type": "null"
-              }
-            ]
-          }
-        },
-        {
           "name": "fileLink",
           "optional": false,
           "type": {
@@ -3002,6 +2985,23 @@
         },
         {
           "name": "text",
+          "optional": false,
+          "type": {
+            "kind": "union",
+            "options": [
+              {
+                "kind": "primitive",
+                "type": "string"
+              },
+              {
+                "kind": "primitive",
+                "type": "null"
+              }
+            ]
+          }
+        },
+        {
+          "name": "comment",
           "optional": false,
           "type": {
             "kind": "union",

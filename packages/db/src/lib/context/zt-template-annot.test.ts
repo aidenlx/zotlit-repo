@@ -62,7 +62,6 @@ function makeTemplateData(
     tags: [],
     getParentAttachment: () => parentAttachment,
     getParentItem: () => null,
-    commentToMarkdown: (html) => `md(${html})`,
     annotationImageLink: () => null,
     fileLink,
   });

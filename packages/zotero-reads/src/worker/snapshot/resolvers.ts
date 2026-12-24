@@ -6,7 +6,6 @@ import type {
 import { formatAnnotationFragment, zoteroNoteLink } from "@zotlit/db";
 import type { Attachment, Item, NoteResolvers, TemplateLink } from "@zotlit/db";
 import { markInertPlaceholder } from "@zotlit/db/template-data";
-import { commentToMarkdown } from "@zotlit/plugin-kernel/worker/annotation-comment.ts";
 
 import { SnapshotSelectionError } from "#contract/snapshot/types.ts";
 import { formatWikiLink } from "#contract/snapshot/wiki-link.ts";
@@ -83,7 +82,6 @@ export function snapshotResolvers(
           )
         );
       },
-      commentToMarkdown,
     },
     resolveChildNote: (note) => ({
       key: note.key,

@@ -2,6 +2,7 @@ import type { AnnotationRecord } from "#obsidian/annotation-repository/service.t
 import { nanoid } from "nanoid";
 import type { App, Editor, MarkdownFileInfo, TFile } from "obsidian";
 
+import { markupToPlainText } from "@zotlit/db/annotation-markup";
 import {
   holdsInsertion,
   insertionEditor,
@@ -185,7 +186,10 @@ export function createDragInsertHandler<R>(deps: InsertDeps<R>) {
 
     const request = nanoid();
     event.dataTransfer.dropEffect = "copy";
-    event.dataTransfer.setData("text/plain", annotation.text ?? annotation.key);
+    event.dataTransfer.setData(
+      "text/plain",
+      markupToPlainText(annotation.text ?? annotation.key),
+    );
     event.dataTransfer.setData(SOURCE_TAG, request);
 
     const { workspace } = deps.app;

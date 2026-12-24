@@ -1,5 +1,6 @@
 import type { QueryViewValue } from "#worker/item-query/query-view.ts";
 
+import { markupToPlainText } from "@zotlit/db/annotation-markup";
 import { errorCell, valueText } from "@zotlit/item-query";
 import { itemTypeLabel } from "@zotlit/notes/obsidian/profile-selection/describe.ts";
 import { isoDateText } from "@zotlit/obsidian-kit/date-text.ts";
@@ -27,8 +28,12 @@ export function cellText(
 ): string {
   if (property === "itemType" && typeof value === "string")
     return itemTypeLabel(value);
+  if (value !== undefined && isMarkupField(property))
+    return valueText(mapText(value, markupToPlainText));
   return valueText(value);
 }
+
+const MARKUP_FIELDS: ReadonlySet<string> = new Set(["text", "comment"]);
 
 const TIMESTAMP_FIELDS: ReadonlySet<string> = new Set([
   "accessDate",
@@ -37,13 +42,21 @@ const TIMESTAMP_FIELDS: ReadonlySet<string> = new Set([
   "lastRead",
 ]);
 
-const isTimestampField = (property: string): boolean =>
-  formulaName(property) === null &&
-  TIMESTAMP_FIELDS.has(property.split(".").at(-1)!);
+const isFieldIn =
+  (fields: ReadonlySet<string>) =>
+  (property: string): boolean =>
+    formulaName(property) === null && fields.has(property.split(".").at(-1)!);
+const isTimestampField = isFieldIn(TIMESTAMP_FIELDS);
+const isMarkupField = isFieldIn(MARKUP_FIELDS);
 
-function withDateText(value: QueryViewValue): QueryViewValue {
-  if (typeof value === "string") return isoDateText(value);
-  return isValueList(value) ? value.map(withDateText) : value;
+function mapText(
+  value: QueryViewValue,
+  change: (text: string) => string,
+): QueryViewValue {
+  if (typeof value === "string") return change(value);
+  return isValueList(value)
+    ? value.map((entry) => mapText(entry, change))
+    : value;
 }
 
 export function shownCellText(
@@ -51,7 +64,7 @@ export function shownCellText(
   value: QueryViewValue | undefined,
 ): string {
   return value !== undefined && isTimestampField(property)
-    ? valueText(withDateText(value))
+    ? valueText(mapText(value, isoDateText))
     : cellText(property, value);
 }
 

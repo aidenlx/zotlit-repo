@@ -7,7 +7,6 @@ import { attachmentAbsPath, resolveAnnotCachePath } from "@zotlit/db/path";
 import type { AttachmentPathContext } from "@zotlit/db/path";
 import { fileUrlLink } from "@zotlit/obsidian-desktop/markdown-link.ts";
 import { creatorSummary } from "@zotlit/plugin-kernel/item-summary.ts";
-import { commentToMarkdown } from "@zotlit/plugin-kernel/worker/annotation-comment.ts";
 import * as m from "@zotlit/plugin-messages/messages.ts";
 
 import { attachmentFileLink } from "./annotation-render.ts";
@@ -54,7 +53,6 @@ export function buildObsidianInertNoteResolvers(
         dataDir,
         groupID: annotation.groupID,
       }),
-    commentToMarkdown,
     authorsShort: creatorSummary,
     fileUrlLink,
     normalizeVaultPath: normalizePath,

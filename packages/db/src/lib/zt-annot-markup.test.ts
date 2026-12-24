@@ -1,11 +1,16 @@
 import { describe, expect, it } from "vitest";
 
-import { commentToMarkdown, parseComment } from "./annotation-comment.ts";
+import {
+  markupNodes,
+  markupToMarkdown,
+  markupToPlainText,
+  parseMarkup,
+} from "./zt-annot-markup.ts";
 
-describe("parseComment", () => {
+describe("parseMarkup", () => {
   it("reads nested pairs, outer before inner", () => {
     expect(
-      parseComment("a<b>x<i>y</i></b>").map((s) => [s.format, s.from, s.to]),
+      parseMarkup("a<b>x<i>y</i></b>").map((s) => [s.format, s.from, s.to]),
     ).toEqual([
       ["b", 1, 17],
       ["i", 5, 13],
@@ -13,47 +18,57 @@ describe("parseComment", () => {
   });
 
   it("keeps an unmatched or crossing tag as text, as Zotero does", () => {
-    expect(parseComment("<b>a<i>b</b>c</i>").map((s) => s.format)).toEqual([
+    expect(parseMarkup("<b>a<i>b</b>c</i>").map((s) => s.format)).toEqual([
       "b",
     ]);
-    expect(parseComment("x <sup>2 y")).toEqual([]);
+    expect(parseMarkup("x <sup>2 y")).toEqual([]);
   });
 
   it("matches tags in any case", () => {
-    expect(parseComment("<B>x</B>").map((s) => s.format)).toEqual(["b"]);
+    expect(parseMarkup("<B>x</B>").map((s) => s.format)).toEqual(["b"]);
   });
 
   it("returns offsets into the original text when casing expands span content", () => {
     const text = "<b>İstanbul</b> tail";
     expect(
-      parseComment(text).map((span) =>
+      parseMarkup(text).map((span) =>
         text.slice(span.contentFrom, span.contentTo),
       ),
     ).toEqual(["İstanbul"]);
   });
 });
 
-describe("commentToMarkdown", () => {
+it("keeps the text of each part, with and without its format", () => {
+  const text = "<b>H<sub>2</sub></b>O x<y; List<String> <i></i>İ <I>z";
+  expect(markupNodes(text)).toEqual([
+    { format: "b", children: ["H", { format: "sub", children: ["2"] }] },
+    "O x<y; List<String> ",
+    "İ <I>z",
+  ]);
+  expect(markupToPlainText(text)).toBe("H2O x<y; List<String> İ <I>z");
+});
+
+describe("markupToMarkdown", () => {
   it("converts the four supported inline tags", () => {
-    expect(commentToMarkdown("a <b>bold</b> and <i>italic</i> word")).toBe(
+    expect(markupToMarkdown("a <b>bold</b> and <i>italic</i> word")).toBe(
       "a **bold** and _italic_ word",
     );
   });
 
   it("keeps sub/sup as HTML (no Markdown equivalent)", () => {
-    expect(commentToMarkdown("H<sub>2</sub>O and x<sup>2</sup>")).toBe(
+    expect(markupToMarkdown("H<sub>2</sub>O and x<sup>2</sup>")).toBe(
       "H<sub>2</sub>O and x<sup>2</sup>",
     );
   });
 
   it("promotes literal newlines to hard line breaks instead of collapsing them", () => {
-    expect(commentToMarkdown("first line\nsecond line")).toBe(
+    expect(markupToMarkdown("first line\nsecond line")).toBe(
       "first line  \nsecond line",
     );
   });
 
-  it("returns an empty string for an empty comment", () => {
-    expect(commentToMarkdown("")).toBe("");
+  it("returns an empty string for an empty text", () => {
+    expect(markupToMarkdown("")).toBe("");
   });
 
   it.each([
@@ -69,8 +84,8 @@ describe("commentToMarkdown", () => {
     ["``a `b<c`", "``a `b<c`"],
     ["`a\n\nb<c`", "`a  \n  \nb&lt;c`"],
     ["\\$x<y\\$", "\\$x&lt;y\\$"],
-  ])("keeps the text after < in %j", (comment, markdown) => {
-    expect(commentToMarkdown(comment)).toBe(markdown);
+  ])("keeps the text after < in %j", (text, markdown) => {
+    expect(markupToMarkdown(text)).toBe(markdown);
   });
 
   it.each([
@@ -83,8 +98,8 @@ describe("commentToMarkdown", () => {
     "`a<b` and ``c`<d``",
     "$x<y$ and $$x <y $$",
     "a\\<b",
-  ])("leaves %j as typed", (comment) => {
-    expect(commentToMarkdown(comment)).toBe(comment);
+  ])("leaves %j as typed", (text) => {
+    expect(markupToMarkdown(text)).toBe(text);
   });
 
   it.each([
@@ -98,19 +113,16 @@ describe("commentToMarkdown", () => {
     ["x<b> (a) </b>y", "x **(a)** y"],
     ["<b>a<i>b</i></b>", "**a<i>b</i>**"],
     ["<i>a</i><i>b</i>", "_a_<i>b</i>"],
-  ])(
-    "uses a marker in %j only where Markdown reads it",
-    (comment, markdown) => {
-      expect(commentToMarkdown(comment)).toBe(markdown);
-    },
-  );
+  ])("uses a marker in %j only where Markdown reads it", (text, markdown) => {
+    expect(markupToMarkdown(text)).toBe(markdown);
+  });
 
   it.each([
     ["\ta \t b\u00a0c ", "a b\u00a0c"],
     ["a \n\n b", "a  \n  \nb"],
     ["x<b> <I>y </I></b>z", "x **_y_** z"],
     ["a<b> </b>b<sup></sup>c", "a bc"],
-  ])("normalizes the white space of %j", (comment, markdown) => {
-    expect(commentToMarkdown(comment)).toBe(markdown);
+  ])("normalizes the white space of %j", (text, markdown) => {
+    expect(markupToMarkdown(text)).toBe(markdown);
   });
 });

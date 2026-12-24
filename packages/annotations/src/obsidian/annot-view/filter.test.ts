@@ -53,7 +53,7 @@ describe("filterAnnotations", () => {
 
   it("matches a query that ignores accents, in either direction", () => {
     const accented = makeAnnot({ key: "AAAAAAAA", text: "Müller in Łódź" });
-    const plain = makeAnnot({ key: "BBBBBBBB", comment: "<p>Muller</p>" });
+    const plain = makeAnnot({ key: "BBBBBBBB", comment: "Muller" });
     const street = makeAnnot({ key: "CCCCCCCC", tags: ["Straße"] });
     const find = (query: string, annots: AnnotationRecord[]) =>
       filterAnnotations(annots, { ...NO_FILTER, query });
@@ -61,19 +61,6 @@ describe("filterAnnotations", () => {
     expect(find("lodz", [accented])).toEqual([accented]);
     expect(find("Müller", [plain])).toEqual([plain]);
     expect(find("strasse", [street])).toEqual([street]);
-  });
-
-  it("matches query against HTML-stripped comment", () => {
-    const a = makeAnnot({
-      key: "AAAAAAAA",
-      comment: "<p>See <b>methodology</b> section</p>",
-    });
-    const b = makeAnnot({ key: "BBBBBBBB", comment: "<p>unrelated</p>" });
-    const result = filterAnnotations([a, b], {
-      ...NO_FILTER,
-      query: "methodology",
-    });
-    expect(result).toEqual([a]);
   });
 
   it("matches a query with an angle bracket in either field", () => {

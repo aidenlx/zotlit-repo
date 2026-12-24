@@ -2,11 +2,11 @@ import { Effect } from "effect";
 import type { App, Component } from "obsidian";
 import { Keymap, MarkdownRenderChild, MarkdownRenderer } from "obsidian";
 
+import { markupToMarkdown } from "@zotlit/db/annotation-markup";
 import {
   logServices,
   withLogCategory,
 } from "@zotlit/plugin-kernel/effect-log.ts";
-import { commentToMarkdown } from "@zotlit/plugin-kernel/worker/annotation-comment.ts";
 
 import { postProcessComment } from "#core/annot-view/comment-postprocess.ts";
 
@@ -22,7 +22,7 @@ export function createCommentRenderer(
   deps: CommentRenderDeps,
 ): CommentRenderer {
   return (el, html) => {
-    const markdown = commentToMarkdown(html);
+    const markdown = markupToMarkdown(html);
     let disposed = false;
 
     el.empty();

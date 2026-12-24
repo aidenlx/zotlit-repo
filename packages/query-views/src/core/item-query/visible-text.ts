@@ -1,5 +1,5 @@
-import { COMMENT_TAG_SOURCE } from "@zotlit/annotations/core/annot-view/comment-format.ts";
+import { MARKUP_TAG_SOURCE } from "@zotlit/db/annotation-markup";
 
 export function visibleText(field: string): string {
-  return `${field}.replace(/${COMMENT_TAG_SOURCE.replaceAll("/", "\\/")}/gi, "")`;
+  return `${field}.replace(/${MARKUP_TAG_SOURCE.replaceAll("/", "\\/")}/gi, "")`;
 }
