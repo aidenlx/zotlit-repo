@@ -91,6 +91,9 @@ export const PROBLEM_STOPS = {
 
 export type ColumnSizes = Readonly<Record<string, number>>;
 
+/** The name of each group, by the group's value, or by `""` for the group of no value. */
+export type GroupNames = Readonly<Record<string, string>>;
+
 export interface QueryFileView {
   readonly type: string;
   readonly name: string;
@@ -100,6 +103,7 @@ export interface QueryFileView {
   readonly sort?: readonly QueryFileSort[];
   readonly groupBy?: QueryFileSort;
   readonly groupOrder?: readonly QueryFileGroupValue[];
+  readonly groupNames?: GroupNames;
   readonly limit?: number;
   readonly order?: readonly string[];
   readonly columnSize?: ColumnSizes;
@@ -129,6 +133,7 @@ const VIEW_KEYS = [
   "sort",
   "groupBy",
   "groupOrder",
+  "groupNames",
   "limit",
   "order",
   "columnSize",
@@ -182,6 +187,17 @@ function readColumnSize(value: unknown): ColumnSizes | undefined {
     (entry): entry is [string, number] => Schema.is(ColumnWidth)(entry[1]),
   );
   return sizes.length > 0 ? Object.fromEntries(sizes) : undefined;
+}
+
+function readGroupNames(value: unknown): GroupNames | null {
+  if (!isMap(value)) return null;
+  const names: [string, string][] = [];
+  for (const [group, entry] of Object.entries(value)) {
+    if (entry !== null && typeof entry !== "string") return null;
+    const name = entry?.trim();
+    if (name) names.push([group, name]);
+  }
+  return Object.fromEntries(names);
 }
 
 function plainText(node: unknown): string | undefined {
@@ -259,6 +275,11 @@ function readView(value: unknown, searchNode: unknown): QueryFileView {
     )
       view.groupOrder = order as QueryFileGroupValue[];
     else invalid("groupOrder");
+  }
+  if (source.groupNames !== undefined) {
+    const names = readGroupNames(source.groupNames);
+    if (names === null) invalid("groupNames");
+    else view.groupNames = names;
   }
   if (source.limit !== undefined) {
     const { limit } = source;
@@ -388,6 +409,7 @@ function writeView(view: QueryFileView): Entries {
     sort: view.sort?.map((sort) => ({ ...sort })) ?? view.source.sort,
     groupBy: view.groupBy ? { ...view.groupBy } : view.source.groupBy,
     groupOrder: view.groupOrder ? [...view.groupOrder] : view.source.groupOrder,
+    groupNames: view.source.groupNames ?? view.groupNames,
     limit: view.limit ?? view.source.limit,
     order: view.order ? [...view.order] : view.source.order,
     columnSize: view.columnSize
@@ -410,12 +432,14 @@ export function editView(
 ): QueryFile {
   const changes: {
     -readonly [K in keyof QueryFileViewEdit]: QueryFileViewEdit[K];
-  } = { ...edit };
+  } & { groupNames?: undefined } = { ...edit };
   if (
     Object.hasOwn(edit, "groupBy") &&
     edit.groupBy?.property !== view.groupBy?.property
-  )
+  ) {
     changes.groupOrder = undefined;
+    changes.groupNames = undefined;
+  }
   const source: Entries = { ...view.source };
   for (const [key, value] of Object.entries(changes))
     if (value === undefined) delete source[key];
@@ -431,6 +455,33 @@ export function editView(
     views: file.views.map((candidate) =>
       candidate === view ? next : candidate,
     ),
+  };
+}
+
+export function withGroupName(
+  file: QueryFile,
+  index: number,
+  { group, name }: { group: string; name: string },
+): QueryFile {
+  const view = file.views[index]!;
+  const saved = view.source.groupNames;
+  const entries = new Map(Object.entries(isMap(saved) ? saved : {}));
+  const text = name.trim();
+  if (text === "") entries.delete(group);
+  else entries.set(group, text);
+  const groupNames = entries.size > 0 ? Object.fromEntries(entries) : undefined;
+  const next: QueryFileView = {
+    ...view,
+    groupNames: readGroupNames(groupNames) ?? undefined,
+    source: merged(view.source, { groupNames }),
+    problems: view.problems.filter(
+      (problem) =>
+        !(problem.code === "invalid-value" && problem.key === "groupNames"),
+    ),
+  };
+  return {
+    ...file,
+    views: file.views.map((candidate, at) => (at === index ? next : candidate)),
   };
 }
 

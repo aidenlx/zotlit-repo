@@ -57,6 +57,7 @@
     "id": "zotlit-reader",
     "name": "ZotLit Reader",
     "minAppVersion": "1.16.2",
+    "minElectronVersion": "43.0.0",
     "mobileFloor": {
       "androidWebView": "149",
       "ios": "26.2"

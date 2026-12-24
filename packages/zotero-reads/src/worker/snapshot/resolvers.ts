@@ -6,6 +6,7 @@ import type {
 import { formatAnnotationFragment, zoteroNoteLink } from "@zotlit/db";
 import type { Attachment, Item, NoteResolvers, TemplateLink } from "@zotlit/db";
 import { markInertPlaceholder } from "@zotlit/db/template-data";
+import { commentToMarkdown } from "@zotlit/plugin-kernel/worker/annotation-comment.ts";
 
 import { SnapshotSelectionError } from "#contract/snapshot/types.ts";
 import { formatWikiLink } from "#contract/snapshot/wiki-link.ts";
@@ -131,14 +132,4 @@ function assertNotAbsolutePath(value: string, label: string): void {
 function attachmentAlias(attachment: Attachment): string {
   const path = attachment.path?.replaceAll("\\", "/");
   return path?.slice(path.lastIndexOf("/") + 1) || attachment.key;
-}
-
-function commentToMarkdown(html: string): string {
-  return html
-    .replaceAll("<i>", "*")
-    .replaceAll("</i>", "*")
-    .replaceAll("<b>", "**")
-    .replaceAll("</b>", "**")
-    .replaceAll("\n", "  \n")
-    .trim();
 }

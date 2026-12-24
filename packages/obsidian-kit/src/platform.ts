@@ -28,6 +28,10 @@ export interface AppPage {
   };
 }
 
+interface NodePage {
+  readonly process?: { readonly versions: { readonly electron?: string } };
+}
+
 export type ObsidianPlatform = Readonly<
   typeof HostPlatform & PlatformInternals
 >;
@@ -61,6 +65,8 @@ const ownFacts = {
       WEBVIEW_IN_USER_AGENT.exec(navigator.userAgent)?.groups.version ?? null
     );
   },
+  electronVersion: (): string | null =>
+    (window as NodePage).process?.versions.electron ?? null,
   userAgentForSupport: (): string => navigator.userAgent,
   inAppBrowser: (page: AppPage): InAppBrowser | undefined =>
     page.Capacitor?.Plugins?.Browser,
