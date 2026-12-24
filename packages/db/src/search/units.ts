@@ -5,9 +5,10 @@ import { sql } from "@zotlit/sqlite";
 
 import { withCacheKiB } from "./cache-size.ts";
 import {
-  UNIT_BUILD_PENDING_STATEMENTS,
+  UNIT_BUILD_STATEMENTS,
   UNIT_DDL,
-  UNIT_PENDING_STATEMENTS,
+  UNIT_DELETE_STATEMENTS,
+  UNIT_SYNC_STATEMENTS,
 } from "./ddl.ts";
 import { endUnitBuild } from "./sql/endUnitBuild.sql";
 import { nextItemRange } from "./sql/nextItemRange.sql";
@@ -23,11 +24,10 @@ import { CHILD_ITEM_TYPES } from "#lib/item-types.ts";
 
 export const UNIT_INDEX_VERSION = 1;
 
-// Measured on the SQLite Engine at 30,000 papers, with the ends of abstracts in
-// unitEnds: with 256 items a step, a build takes 10 % more instructions. With 1024
-// it takes 4 % fewer, but the p95 of a step, which stops the engine, goes from 131
-// to 217 ms on a Mac.
-export const UNIT_RANGE = 512;
+// Measured on the SQLite Engine at 100,000 papers: with 512 items a step, a build
+// takes 1 % fewer instructions, but the p95 of a step, which stops the engine, goes
+// from 75 to 168 ms on a Mac.
+export const UNIT_RANGE = 256;
 
 // A step holds more pending terms than a sync and takes the memory for them from
 // the page cache. With the usual 4 MiB of cache, a build takes the same number of
@@ -102,14 +102,17 @@ const unitText = (within: Within) =>
 function deleteUnits(db: ZoteroDatabase, source: Sql, within: Within): void {
   const doomed = sql`select u.unitID from s cross join unitIndexUnits as u on u.itemID = s.itemID
     where ${within(sql`u.itemID`)}`;
+  // A setting writes to the file, and a refresh can name items that have no unit.
+  if (db.get(sql`${sources(source)} ${doomed} limit 1`) === undefined) return;
+  for (const statement of UNIT_DELETE_STATEMENTS) db.run(statement);
   deleteTexts(db, UNIT_TEXTS, sql`(${sources(source)} ${doomed})`);
+  for (const statement of UNIT_SYNC_STATEMENTS) db.run(statement);
   db.run(
     sql`${sources(source)} delete from unitIndexUnits where unitID in (${doomed})`,
   );
 }
 
-function rewriteUnits(db: ZoteroDatabase, source: Sql, within: Within): void {
-  deleteUnits(db, source, within);
+function insertUnits(db: ZoteroDatabase, source: Sql, within: Within): void {
   db.run(
     sql`${sources(source)} insert into unitIndexUnits (kind, itemID, parentItemID, libraryID, key) ${unitRows(within)}`,
   );
@@ -186,7 +189,8 @@ export function restartUnitBuild(db: ZoteroDatabase): void {
 }
 
 export function writeUnits(db: ZoteroDatabase, sourceIDs: Sql): void {
-  rewriteUnits(db, sourceIDs, owned);
+  deleteUnits(db, sourceIDs, owned);
+  insertUnits(db, sourceIDs, owned);
   db.run(sql`${sources(sourceIDs)} update unitIndexUnits
     set parentItemID = (select ${paperOfAnnotation} from itemAnnotations as n where n.itemID = unitIndexUnits.itemID)
     where unitID in (select u.unitID from s
@@ -209,14 +213,12 @@ export function writeUnitStep(db: ZoteroDatabase): number {
     db.run(endUnitBuild());
     return 0;
   }
+  const range = sql`(select itemID from items where itemID > ${after} and itemID <= ${high})`;
   withCacheKiB(db, BUILD_CACHE_KIB, () => {
-    for (const statement of UNIT_BUILD_PENDING_STATEMENTS) db.run(statement);
-    rewriteUnits(
-      db,
-      sql`(select itemID from items where itemID > ${after} and itemID <= ${high})`,
-      everyUnit,
-    );
-    for (const statement of UNIT_PENDING_STATEMENTS) db.run(statement);
+    deleteUnits(db, range, everyUnit);
+    for (const statement of UNIT_BUILD_STATEMENTS) db.run(statement);
+    insertUnits(db, range, everyUnit);
+    for (const statement of UNIT_SYNC_STATEMENTS) db.run(statement);
   });
   writeUnitIndexValues(db, { cursor: high });
   return count;
