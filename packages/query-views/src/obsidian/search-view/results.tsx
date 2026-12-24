@@ -246,19 +246,19 @@ function MoreButton({
 
 function PaperMetaLine({
   meta: { creators, year },
-  children,
+  citedBy,
 }: {
   meta: PaperMeta;
-  /** Stays whole at the end of the line: the creators truncate, and the narrowest pane wraps it. */
-  children: ReactNode;
+  /** Never truncates: the creators do, and the narrowest pane wraps it. */
+  citedBy: ReactNode;
 }) {
   const bare = creators === null && year === null;
-  if (bare && children === null) return null;
+  if (bare && citedBy === null) return null;
   return (
     <span
       className={cn(
         "zt:col-start-1 zt:row-start-2 zt:flex zt:min-w-0 zt:flex-wrap zt:text-(length:--font-ui-smaller) zt:leading-snug zt:text-(--text-muted)",
-        children !== null && "zt:col-end-3",
+        citedBy !== null && "zt:col-end-3",
       )}
       data-search-meta=""
     >
@@ -272,11 +272,11 @@ function PaperMetaLine({
           <span className="zt:shrink-0 zt:whitespace-pre zt:tabular-nums">
             {creators !== null && year !== null && " · "}
             {year}
-            {children !== null && " · "}
+            {citedBy !== null && " · "}
           </span>
         </span>
       )}
-      {children}
+      {citedBy}
     </span>
   );
 }
@@ -497,28 +497,31 @@ function PaperRow({
             </span>
           </a>
         </h3>
-        <PaperMetaLine meta={paper.meta}>
-          {citedBy === 0 ? null : (
-            <button
-              ref={citedByRef}
-              type="button"
-              className={CITED_BY}
-              aria-expanded={citingList !== null}
-              aria-controls={citingList === null ? undefined : citingId}
-              data-search-cited-by=""
-              onClick={() => surface.citing.toggle(paper.key)}
-            >
-              {m.search_view_cited_by({ count: citedBy })}
-              <Icon
-                name="chevron-down"
-                size={12}
-                className={cn(
-                  citingList === null && "zt:-rotate-90 zt:rtl:rotate-90",
-                )}
-              />
-            </button>
-          )}
-        </PaperMetaLine>
+        <PaperMetaLine
+          meta={paper.meta}
+          citedBy={
+            citedBy === 0 ? null : (
+              <button
+                ref={citedByRef}
+                type="button"
+                className={CITED_BY}
+                aria-expanded={citingList !== null}
+                aria-controls={citingList === null ? undefined : citingId}
+                data-search-cited-by=""
+                onClick={() => surface.citing.toggle(paper.key)}
+              >
+                {m.search_view_cited_by({ count: citedBy })}
+                <Icon
+                  name="chevron-down"
+                  size={12}
+                  className={cn(
+                    citingList === null && "zt:-rotate-90 zt:rtl:rotate-90",
+                  )}
+                />
+              </button>
+            )
+          }
+        />
         {paper.hits.length > 0 && (
           <button
             type="button"

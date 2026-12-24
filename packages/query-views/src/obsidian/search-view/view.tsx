@@ -1,4 +1,4 @@
-import type { PageText } from "#core/search-view/hits.ts";
+import type { PdfPlace } from "#core/search-view/hits.ts";
 import type { Ask, AskInput, Hit, Paper } from "#core/search-view/model.ts";
 import type { LiteratureNoteNavigation } from "#obsidian/query-view/note-ports.ts";
 import * as Atom from "effect/reactivity/Atom";
@@ -78,7 +78,7 @@ const pageTarget = ({
   attachmentKey,
   pageIndex,
   text,
-}: PageText): OpenTarget => ({
+}: PdfPlace): OpenTarget => ({
   kind: "page",
   attachmentKey,
   pageIndex,
@@ -217,7 +217,7 @@ export class SearchView extends ItemView {
   #surface({ runner, citing, values }: Session): SearchSurface {
     const { registry, opener, paperMenu, openSetting } = this.#deps;
     const readers = viewTargetOpener(registry, opener);
-    const openPage = (page: PageText, event: MouseEvent) =>
+    const openPage = (page: PdfPlace, event: MouseEvent) =>
       readers.open(pageTarget(page), Keymap.isModEvent(event));
     return {
       runner,

@@ -58,17 +58,14 @@ const placeOf = (textID: number, pageIndex: number) =>
   `${textID} ${partOfPage(pageIndex).part}`;
 
 interface PageBodies {
-  /** In the list of the caller. */
-  readonly place: number;
+  readonly requestIndex: number;
   readonly printed: string | null;
   readonly fallback: string | null;
   readonly pageCount: number;
   readonly body: string;
-  /** Empty after the last page. */
   readonly next: string;
 }
 
-/** No row for a page that the store no longer has, or has in a record of another version. */
 export function pageBodies(
   db: ZoteroDatabase,
   sourceID: string,
@@ -124,7 +121,7 @@ export function pageBodies(
       lines,
       nextLines,
     }) => ({
-      place,
+      requestIndex: place,
       printed,
       fallback,
       pageCount,
@@ -134,7 +131,7 @@ export function pageBodies(
   );
 }
 
-/** Null for a page that `pageBodies` does not have. */
+/** Null for a page that the store no longer has, or has in a record of another version. */
 export function pageMarks(
   db: ZoteroDatabase,
   sourceID: string,
@@ -156,8 +153,11 @@ export function pageMarks(
     query,
   );
   const marks = pages.map((): PageMarks | null => null);
-  for (const [at, { place, printed, fallback, pageCount }] of rows.entries())
-    marks[place] = {
+  for (const [
+    at,
+    { requestIndex, printed, fallback, pageCount },
+  ] of rows.entries())
+    marks[requestIndex] = {
       printed,
       fallback,
       pageCount,

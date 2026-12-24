@@ -30,11 +30,10 @@ const CITED = "RVERS222";
 const TITLE = "Rivers as slow archives of a changing climate";
 const REFERENCE = `Marsh A. ${TITLE}. 2014.`;
 
-/** The `text` names the bytes of a PDF: two PDFs of one text are copies. */
 interface Pdf {
   readonly itemID: number;
   readonly key: string;
-  readonly text: string;
+  readonly md5: string;
 }
 type Citing = SeededWork & { readonly pdfs: readonly Pdf[] };
 
@@ -47,10 +46,10 @@ const paper = (
   key: `PAPER22${itemID}`,
   title: `Paper ${itemID}`,
   date,
-  pdfs: texts.map((text, at) => ({
+  pdfs: texts.map((md5, at) => ({
     itemID: 10 * itemID + at,
     key: `PDFFL${itemID}2${at + 2}`,
-    text,
+    md5,
   })),
 });
 
@@ -98,12 +97,12 @@ const layerLibrary = (papers: readonly Citing[], sql = "") =>
   );
 
 const keepPdf = Effect.fnUntraced(function* (
-  { itemID, key, text }: Pdf,
+  { itemID, key, md5 }: Pdf,
   pages: readonly string[] = ["A page of words.", REFERENCE],
 ) {
   const texts = yield* PdfTexts;
   yield* texts.keep(
-    { itemID, key, libraryID: 1, size: 1, modifiedMs: 1, md5: text },
+    { itemID, key, libraryID: 1, size: 1, modifiedMs: 1, md5 },
     {
       parts: encodeRecord(printedRecord(pages.map((line) => [line]))),
       pageCount: pages.length,

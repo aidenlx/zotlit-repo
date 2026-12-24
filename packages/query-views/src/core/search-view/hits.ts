@@ -7,16 +7,16 @@ import { pageText } from "./presentation.ts";
 type AnnotationHit = Extract<Hit, { kind: "annotation" }>;
 
 /** The place of some text in a PDF. */
-export type PageText = Pick<
+export type PdfPlace = Pick<
   Extract<Hit, { kind: "page" }>,
   "attachmentKey" | "pageIndex" | "pageLabel" | "text"
 >;
 
-const pagePlace = ({ pageIndex }: Pick<PageText, "pageIndex">) =>
+const pagePlace = ({ pageIndex }: Pick<PdfPlace, "pageIndex">) =>
   m.search_view_hit_page_place({ page: pageIndex + 1 });
 
 export const pageLabelText = (
-  place: Pick<PageText, "pageIndex" | "pageLabel">,
+  place: Pick<PdfPlace, "pageIndex" | "pageLabel">,
 ) => (place.pageLabel === null ? pagePlace(place) : pageText(place.pageLabel));
 
 /** What a screen reader hears before the text of a hit: its kind, the name of its color and its page. */

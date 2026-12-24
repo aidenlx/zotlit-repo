@@ -22,11 +22,10 @@ const PAPER = ITEMS.find(({ itemID }) => itemID === PDF.parentItemID)!;
 /** A word that only the body of the PDF has, on this page of it. */
 const PDF_WORD = { text: "networks", page: 7 };
 
-/** A book of the library that the PDF cites in its references, on this page of it. */
 const CITED = {
   key: ITEMS.find(({ citationKey }) => citationKey === "tufte1983")!.key,
   search: "quantitative information",
-  page: 7,
+  referencePage: 7,
 };
 
 const WORDLESS_IMAGE = ANNOTATIONS.find(({ key }) => key === "FDRFQ7C2")!;
@@ -185,8 +184,8 @@ describe("Search View", () => {
       sel: `[data-search-citing="${PAPER.key}"]`,
       within,
     });
-    expect(await landedAt(null, CITED.page)).toMatchObject({
-      page: CITED.page,
+    expect(await landedAt(null, CITED.referencePage)).toMatchObject({
+      page: CITED.referencePage,
       attachment: PDF.key,
     });
     await walk.sees(run.vaultId, { sel: '[data-zpr-highlight="text"]' });

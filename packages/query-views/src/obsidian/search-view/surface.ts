@@ -1,4 +1,4 @@
-import type { PageText } from "#core/search-view/hits.ts";
+import type { PdfPlace } from "#core/search-view/hits.ts";
 import type { Ask, AskInput, Hit, Paper } from "#core/search-view/model.ts";
 import type { SearchCompletion } from "#obsidian/search-input/use-completion.ts";
 import type * as Atom from "effect/reactivity/Atom";
@@ -18,12 +18,12 @@ export interface SearchSurface {
   readonly pdfTexts: Atom.Atom<PdfTextState | null>;
   change(change: Partial<AskInput>): void;
   openHit(paper: Paper, hit: Hit, event: MouseEvent): void;
-  openPage(page: PageText, event: MouseEvent): void;
+  openPage(page: PdfPlace, event: MouseEvent): void;
   openPaper(paper: Paper, event: MouseEvent): void;
   paperMenu(paper: Paper, trigger: HTMLElement, event: MouseEvent | null): void;
   paperHref(paper: Paper): string | null;
   hitHref(paper: Paper, hit: Hit): string | null;
-  pageHref(page: PageText): string | null;
+  pageHref(page: PdfPlace): string | null;
   openSetting(row: string): void;
   focusSearch(): void;
 }

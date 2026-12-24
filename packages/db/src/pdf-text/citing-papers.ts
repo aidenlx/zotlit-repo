@@ -61,7 +61,7 @@ export function papersCiting(
 const CHARACTERS_BEFORE = 120;
 const CHARACTERS_AFTER = 400;
 
-/** The text around each citation. Null for a page that the store no longer has. */
+/** The text around each citation. Null for a page that the store no longer has, or has in a record of another version. */
 export function citationMarks(
   db: ZoteroDatabase,
   sourceID: string,
@@ -74,13 +74,13 @@ export function citationMarks(
   },
 ): (PageMarks | null)[] {
   const marks = citations.map((): PageMarks | null => null);
-  for (const { place, body, next, ...page } of pageBodies(db, sourceID, {
+  for (const { requestIndex, body, next, ...page } of pageBodies(db, sourceID, {
     pages: citations,
     inflate,
   })) {
-    const { start, end } = citations[place]!;
+    const { start, end } = citations[requestIndex]!;
     const from = Math.max(0, start - CHARACTERS_BEFORE);
-    marks[place] = {
+    marks[requestIndex] = {
       ...page,
       text: withWholeNextPage(body, next).slice(from, end + CHARACTERS_AFTER),
       ranges: [[start - from, end - from]],

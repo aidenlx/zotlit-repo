@@ -5,13 +5,11 @@ import type {
 
 import type { SearchViewState } from "./model.ts";
 
-/** The citing papers of one paper that the person opened. */
 export type CitingList =
   | { readonly _tag: "Reading" }
   | { readonly _tag: "Failed" }
   | { readonly _tag: "Read"; readonly papers: readonly CitingPaper[] };
 
-/** Which papers of the library cite the papers of the shown answer. Each fact is by the key of the cited paper, so the counts of an earlier answer stay true for a paper that the next one also has. */
 export type CitingState =
   | { readonly _tag: "None" }
   | {
@@ -21,7 +19,6 @@ export type CitingState =
     };
 
 export type CitingEvent =
-  /** The search is empty, or a read of the counts failed. */
   | { readonly _tag: "Cleared" }
   | {
       readonly _tag: "Counted";
@@ -94,17 +91,17 @@ export function citedCount(state: CitingState, paper: string): number {
 export const settledIn = (state: CitingState) =>
   state._tag === "None" || state.counts.settled;
 
-/** The open lists to read again after new counts. While PDFs are read, the counts come each second, and only a list with another count can have changed. */
+/** While PDFs are read, an open list with the same count waits for the last read of the counts. */
 export function staleLists(
   state: CitingState,
   { polled }: { readonly polled: boolean },
 ): string[] {
   if (state._tag === "None") return [];
   const { counts, lists } = state;
-  const every = !polled || counts.settled;
+  const rereadAll = !polled || counts.settled;
   return Array.from(lists).flatMap(([paper, list]) =>
     list._tag !== "Failed" &&
-    (every ||
+    (rereadAll ||
       (list._tag === "Read" &&
         list.papers.length !== (counts.counts.get(paper) ?? 0)))
       ? [paper]
@@ -112,7 +109,6 @@ export function staleLists(
   );
 }
 
-/** The papers to count: those of a new answer, or of one that got its next page. Null when the step brings neither. */
 export function papersToCount(
   before: SearchViewState,
   now: SearchViewState,

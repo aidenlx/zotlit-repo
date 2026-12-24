@@ -23,9 +23,7 @@ const COUNTS_POLL = Duration.seconds(1);
 
 export interface CitingReads extends Disposable {
   readonly state: Atom.Atom<CitingState>;
-  /** Opens the citing papers of a paper, or closes them. */
   toggle(paper: string): void;
-  /** Reads the citing papers of an open paper again after a failure. */
   retry(paper: string): void;
 }
 
@@ -51,7 +49,6 @@ const orNull = (message: string) =>
     ),
   );
 
-/** Reads which papers cite the papers of each answer, after the answer. The counts read again while PDFs wait for their citations. */
 export function makeCitingReads(
   registry: ViewRegistryHandle,
   tasks: Pick<ViewRunner, "run">,

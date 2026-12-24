@@ -22,7 +22,6 @@ import { layerUnreadViewServices } from "#__fixtures__/view-atoms.ts";
 import { citedCount, listOf } from "#core/search-view/citing.ts";
 import { askOf, EMPTY } from "#core/search-view/model.ts";
 
-/** Reads that wait until the test answers them. */
 function held<Request, Answer>() {
   const reads: {
     readonly request: Request;
@@ -167,7 +166,6 @@ describe("the citing papers of an answer", () => {
 
     (await h.counting.nth(2)).answer(counts({ CITED: 2 }));
     (await h.listing.nth(2)).answer([citing("B"), citing("C")]);
-    // Ends only when no read and no wait for the next read is left.
     await h.settled();
     expect(h.list("CITED")).toEqual({
       _tag: "Read",

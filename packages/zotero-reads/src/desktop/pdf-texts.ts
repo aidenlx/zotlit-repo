@@ -239,12 +239,11 @@ export const layerPdfTexts = (initial: FileReadsConfig | null): PdfTextsLayer =>
         readonly library: CitableLibrary;
       } | null = null;
       const citationsDue = yield* Queue.sliding<void>(1);
-      /** One more for each text that a PDF gets. */
-      let keptTexts = 0;
-      /** What the last search for citations took. It says nothing of its success: a new one starts only after a change. */
-      let cited: {
+      let textsRevision = 0;
+      /** A failed search also counts as ended. */
+      let lastCitationSearch: {
         readonly client: ZoteroDatabase;
-        readonly keptTexts: number;
+        readonly textsRevision: number;
       } | null = null;
       const noQuery = yield* Latch.make(true);
       let queries = 0;
@@ -255,7 +254,7 @@ export const layerPdfTexts = (initial: FileReadsConfig | null): PdfTextsLayer =>
         if (reading !== "none") reading = "listing";
         listedSourceID = null;
         citable = null;
-        cited = null;
+        lastCitationSearch = null;
       });
       yield* Effect.addFinalizer(() => close);
 
@@ -343,7 +342,7 @@ export const layerPdfTexts = (initial: FileReadsConfig | null): PdfTextsLayer =>
         const held = yield* madeStore;
         if (held === null) return;
         const client = yield* Effect.scoped(connection.borrow);
-        const taken = { client, keptTexts };
+        const taken = { client, textsRevision };
         yield* Effect.gen(function* () {
           const source = yield* citableLibrary(held);
           if (source !== null)
@@ -351,7 +350,7 @@ export const layerPdfTexts = (initial: FileReadsConfig | null): PdfTextsLayer =>
         }).pipe(
           Effect.ensuring(
             Effect.sync(() => {
-              cited = taken;
+              lastCitationSearch = taken;
             }),
           ),
         );
@@ -523,12 +522,12 @@ export const layerPdfTexts = (initial: FileReadsConfig | null): PdfTextsLayer =>
             Array.from(items.values(), ({ itemID }) => itemID),
           ),
         );
+        const uniquePdfs = [
+          ...new Map(pdfs.map((pdf) => [pdf.itemID, pdf])).values(),
+        ];
         const paperOfPdf = yield* read(client, (c) =>
           getPapersOfHits(c, {
-            // One PDF can cite many of the papers.
-            attachments: [
-              ...new Map(pdfs.map((pdf) => [pdf.itemID, pdf])).values(),
-            ],
+            attachments: uniquePdfs,
             libraryIDs: resolveLibraryScope(
               getLibraries(c),
               scope,
@@ -554,8 +553,8 @@ export const layerPdfTexts = (initial: FileReadsConfig | null): PdfTextsLayer =>
         // Before the counts: a search for citations that ends between the two must not make old counts look complete.
         const settled =
           !readsPdfs() &&
-          cited?.client === client &&
-          cited.keptTexts === keptTexts;
+          lastCitationSearch?.client === client &&
+          lastCitationSearch.textsRevision === textsRevision;
         const citing = yield* citingPdfs(held, client, request);
         return {
           counts: new Map(
@@ -817,7 +816,7 @@ export const layerPdfTexts = (initial: FileReadsConfig | null): PdfTextsLayer =>
               keepPdfText(db, file, { ...record, parts });
             return keepKnownFile(db, file);
           });
-          if (text !== null) keptTexts++;
+          if (text !== null) textsRevision++;
           yield* index(held);
           return text;
         }),
