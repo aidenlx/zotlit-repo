@@ -100,7 +100,10 @@ describe("Explorer sample data", () => {
       kind: "data",
       data: {
         title: "Real paper",
-        annotations: [{ key: "ANNA2345", text: "Real evidence" }],
+        annotations: [{ key: "ANNA2345", text: "_Real_ evidence" }],
+      },
+      annotationTexts: {
+        ANNA2345: { text: "Real evidence", comment: null },
       },
     });
     await session.ready();
@@ -108,7 +111,11 @@ describe("Explorer sample data", () => {
       title: "Designing reproducible research interfaces",
     });
     expect(session.state().annotations).toEqual([
-      { id: "ANNA2345", root: { key: "ANNA2345", text: "Real evidence" } },
+      {
+        id: "ANNA2345",
+        root: { key: "ANNA2345", text: "_Real_ evidence" },
+        plain: { text: "Real evidence", comment: null },
+      },
     ]);
     expect(read).toHaveBeenCalledExactlyOnceWith("MAIN2345", "note");
   });
