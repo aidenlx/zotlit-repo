@@ -27,6 +27,7 @@ export interface TextSelectionReport {
   readonly wordAgain: string | null;
   readonly dragged: string | null;
   readonly whileDragging: string | null;
+  readonly whileMovingEnd: string | null;
   readonly movedEnd: string | null;
   readonly crossed: string | null;
   readonly afterLostTouch: string | null;
@@ -104,7 +105,15 @@ class Hand {
   }
 
   get text(): string | null {
-    return this.#reader.textSelection?.get()?.text ?? null;
+    const selected = this.#reader.textSelection?.get() ?? null;
+    return selected === "adjusting" ? selected : (selected?.text ?? null);
+  }
+
+  get pages(): number[] {
+    const selected = this.#reader.textSelection?.get() ?? null;
+    return selected === null || selected === "adjusting"
+      ? []
+      : selected.pages.map(({ pageIndex }) => pageIndex);
   }
 
   tap(at: Point): void {
@@ -249,6 +258,7 @@ async function gestures() {
   const last = boxOf(reader, 0, "Fox.");
   const first = boxOf(reader, 0, "The fox and the Fox.");
   await grip.move([from[0] + last.width, from[1]]);
+  const whileMovingEnd = hand.text;
   const movedEnd = await grip.lift();
 
   const over = hand.hold("end");
@@ -332,6 +342,7 @@ async function gestures() {
     wordAgain,
     dragged,
     whileDragging,
+    whileMovingEnd,
     movedEnd,
     crossed,
     afterLostTouch,
@@ -343,9 +354,7 @@ async function gestures() {
     atEdge,
     nextPage: {
       text: nextPage,
-      pages:
-        reader.textSelection?.get()?.pages.map(({ pageIndex }) => pageIndex) ??
-        [],
+      pages: hand.pages,
     },
     native: document.getSelection()?.toString() ?? "",
   };
