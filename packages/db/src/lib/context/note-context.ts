@@ -26,6 +26,7 @@ import {
   resolveItemCore,
   withItemPreview,
 } from "#lib/context/zt-template-item.ts";
+import { markupToPlainText } from "#lib/zt-annot-markup.ts";
 import {
   getItemCollections,
   toTemplateCollection,
@@ -214,6 +215,35 @@ function fetchParentSources(
   ]);
 
   return { annotations, attachments, parentItems, tagsByItemID, username };
+}
+
+export interface AnnotationPlainText {
+  readonly text: string | null;
+  readonly comment: string | null;
+}
+
+export function annotationPlainText({
+  text,
+  comment,
+}: Pick<Annotation, "text" | "comment">): AnnotationPlainText {
+  return {
+    text: text && markupToPlainText(text),
+    comment: comment && markupToPlainText(comment),
+  };
+}
+
+/** By Annotation key, for a label: `zt` gives the text and the comment as Markdown. */
+export function annotationPlainTexts({
+  annotationsByAttachment,
+}: Pick<NoteSource, "annotationsByAttachment">): Record<
+  string,
+  AnnotationPlainText
+> {
+  return Object.fromEntries(
+    [...annotationsByAttachment.values()]
+      .flat()
+      .map((annotation) => [annotation.key, annotationPlainText(annotation)]),
+  );
 }
 
 export function buildAnnotationsTemplateData(

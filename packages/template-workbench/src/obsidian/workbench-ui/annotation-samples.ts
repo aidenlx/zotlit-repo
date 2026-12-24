@@ -17,6 +17,7 @@ export function annotationSamples(
       id: JSON.stringify([source, root.indexedKey]),
       revision: snapshot.revision,
       root,
+      plain: snapshot.annotationTexts[root.key as string]!,
       descriptors: snapshot.descriptors.annotations[index]!,
     }),
   );

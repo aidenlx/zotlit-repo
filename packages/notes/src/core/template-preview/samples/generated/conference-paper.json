@@ -960,6 +960,16 @@
       }
     ]
   },
+  "annotationTexts": {
+    "CNPAN26A": {
+      "text": "A reproducible interface makes its inputs and outputs inspectable.",
+      "comment": "Reviewed Fixture text; it contains no personal library data."
+    },
+    "CNPVL26A": {
+      "text": "A reproducible interface makes its inputs and outputs inspectable.",
+      "comment": null
+    }
+  },
   "unavailable": [
     {
       "path": "zt.annotations[0].fileLink",
@@ -1067,5 +1077,5 @@
       ]
     ]
   },
-  "revision": "dbbcb9a8e21ca2aaccc084f5bdf0c1718bcd179434375b0059738ce31686969a"
+  "revision": "ae13f0e4f1032993da4d101573584c23b8107108475f3898784bacb493ca7dc0"
 }

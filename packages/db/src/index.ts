@@ -182,6 +182,8 @@ export {
 } from "./lib/context/zt-template-note.ts";
 export {
   buildAnnotationParents,
+  annotationPlainText,
+  annotationPlainTexts,
   buildAnnotationsTemplateData,
   buildNoteContextFromSource,
   fetchAnnotationSources,
@@ -189,6 +191,7 @@ export {
   fetchItemFacets,
   fetchNoteSource,
   type AnnotationParent,
+  type AnnotationPlainText,
   type AnnotationResolvers,
   type AnnotationSources,
   type ItemFacets,

@@ -1,6 +1,6 @@
 import type { DisplayNode, TreeState } from "#core/data-tree/index.ts";
-import type { AnnotationExample } from "#core/render/index.ts";
 import type {
+  AnnotationChoice,
   ExplorerPresentation,
   TemplateRoot,
   WorkbenchItemChoice,
@@ -43,7 +43,7 @@ import {
   explorerSectionIds,
 } from "#obsidian/workbench-ui/index.tsx";
 
-type AnnotationChoices = readonly Pick<AnnotationExample, "id" | "root">[];
+type AnnotationChoices = readonly AnnotationChoice[];
 
 export interface ExplorerSession {
   readonly presentation: ExplorerPresentation;
@@ -409,7 +409,7 @@ export function restoreEphemeralExplorer(
 
 const annotationChoices = (
   itemId: string,
-  data: unknown,
+  { data, annotationTexts }: Extract<TemplateDataLoadResult, { kind: "data" }>,
 ): AnnotationChoices => {
   const values = (data as Record<string, unknown>).annotations;
   return Array.isArray(values)
@@ -422,7 +422,11 @@ const annotationChoices = (
         )
           return [];
         const id = annotationIndexedKey(itemId, value.key);
-        return id ? [{ id, root: value }] : [];
+        const plain = annotationTexts?.[value.key] ?? {
+          text: null,
+          comment: null,
+        };
+        return id ? [{ id, root: value, plain }] : [];
       })
     : [];
 };
@@ -532,7 +536,7 @@ const loadExplorerData = (
         if (note.success.kind === "data") {
           annotations = snapshot
             ? annotationSamples(snapshot, annotationId).current
-            : annotationChoices(item.id, note.success.data);
+            : annotationChoices(item.id, note.success);
         }
       }
       if (shown) return { ...shown, annotations };

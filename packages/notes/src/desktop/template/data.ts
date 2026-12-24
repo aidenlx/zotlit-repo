@@ -4,6 +4,7 @@ import type { Template } from "#obsidian/template/service.ts";
 import { Effect, Schema, Stream } from "effect";
 
 import {
+  annotationPlainTexts,
   buildAnnotationsTemplateData,
   buildFilenameContext,
   buildNoteContextFromSource,
@@ -11,6 +12,7 @@ import {
   withAnnotationCitation,
 } from "@zotlit/db";
 import type {
+  AnnotationPlainText,
   AnnotationSources,
   CitationTemplateData,
   CitationVariant,
@@ -50,7 +52,11 @@ export type CitationSelector =
   | { readonly example: CitationExampleId };
 
 export type TemplateDataLoadResult =
-  | { kind: "data"; data: object }
+  | {
+      kind: "data";
+      data: object;
+      annotationTexts?: Record<string, AnnotationPlainText>;
+    }
   | { kind: "not-found" }
   | { kind: "no-parent-item" }
   | { kind: "annotation-required" }
@@ -195,6 +201,7 @@ export const readTemplateData = Effect.fn("TemplateData.read")(function* (
   return {
     kind: "data",
     data: yield* build(() => buildNoteContextFromSource(source, resolvers)),
+    annotationTexts: annotationPlainTexts(source),
   };
 });
 

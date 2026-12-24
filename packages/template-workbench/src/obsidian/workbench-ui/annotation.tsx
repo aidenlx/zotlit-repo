@@ -22,6 +22,8 @@ import type { SampleOption } from "./sample-suggester.tsx";
 import { SampleSuggester } from "./sample-suggester.tsx";
 import type { SliceEditorProps } from "./slice-editor.tsx";
 import { SliceEditor } from "./slice-editor.tsx";
+
+export type AnnotationChoice = Pick<AnnotationExample, "id" | "root" | "plain">;
 import { chooseWorkbenchOption } from "./suggester.ts";
 
 import { documentRevision } from "#core/document/atoms.ts";
@@ -41,8 +43,8 @@ export function AnnotationSampleBar({
   compact = false,
 }: {
   id?: string;
-  current: readonly Pick<AnnotationExample, "id" | "root">[];
-  example: Pick<AnnotationExample, "id" | "root"> | null;
+  current: readonly AnnotationChoice[];
+  example: AnnotationChoice | null;
   onSelect: (id: string) => void;
   hideLabel?: boolean;
   compact?: boolean;
@@ -124,19 +126,17 @@ export function AnnotationSampleBar({
 export function annotationOption({
   id,
   root,
-}: Pick<AnnotationExample, "id" | "root">): SampleOption {
+  plain,
+}: AnnotationChoice): SampleOption {
   const type = m.workbench_annotation_type({
     type: typeof root.type === "string" ? root.type : "unknown",
   });
-  const content = root.text || root.comment;
+  const content = plain.text || plain.comment;
   const parent = root.parentItem as Record<string, unknown> | null;
   const tags = (root.tags ?? []) as readonly { name: string }[];
   return {
     value: id,
-    label:
-      typeof content === "string" && content.length > 0
-        ? `${type}: ${content}`
-        : type,
+    label: content ? `${type}: ${content}` : type,
     description: [
       parent?.title,
       typeof root.pageLabel !== "string"
@@ -144,7 +144,7 @@ export function annotationOption({
         : isPageNumber(root.pageLabel)
           ? m.workbench_annotation_page({ page: root.pageLabel })
           : root.pageLabel,
-      root.text ? root.comment : null,
+      plain.text ? plain.comment : null,
       ...tags.map(({ name }) => `#${name}`),
     ]
       .filter((value) => typeof value === "string" && value.length > 0)
