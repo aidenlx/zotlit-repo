@@ -219,12 +219,11 @@ function GroupNameRow({
   name: saved,
   onName,
 }: NameableGroup & { onName: (name: string) => void }) {
-  // An untouched row must not write its old text over a name that the file got while the popover was open.
-  const last = useRef(saved);
+  const savedName = useRef(saved);
   const [text, setText, commit] = useChooserPageText(saved, (typed) => {
     const name = typed.trim();
-    if (name === last.current) return;
-    last.current = name;
+    if (name === savedName.current) return;
+    savedName.current = name;
     onName(name);
   });
   return (

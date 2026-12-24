@@ -458,7 +458,6 @@ export function editView(
   };
 }
 
-/** Keeps the other entries as the user typed them. */
 export function withGroupName(
   file: QueryFile,
   index: number,

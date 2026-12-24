@@ -1547,7 +1547,6 @@ function GroupButton({ view }: { view: QueryView }) {
             groupOrder: next.groupOrder,
           })
         }
-        // A closed popover keeps its content, so a name field would show an old name after an edit of the file or a change of the view.
         nameable={open ? nameableGroups(current, groups) : []}
         onName={(group, name) => view.document.nameGroup(group, name)}
       />

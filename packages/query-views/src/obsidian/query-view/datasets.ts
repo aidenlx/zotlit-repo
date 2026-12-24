@@ -32,8 +32,7 @@ export interface Grouping {
   readonly label: () => string;
   readonly fields: readonly string[];
   place(row: QueryViewRow): Placement[];
-  /** The groups to offer for a name even when no row is in them. */
-  readonly standard?: () => { value: string; label: string }[];
+  readonly alwaysNameable?: () => { value: string; label: string }[];
 }
 
 function text(value: unknown): string | null {
@@ -106,7 +105,7 @@ const BY_COLOR: Grouping = {
     if (value === null) return each([]);
     return [{ value, label: hex ? annotationColorLabel(hex) : value }];
   },
-  standard: () =>
+  alwaysNameable: () =>
     ANNOTATION_COLORS.map((hex) => ({
       value: annotationColorToName(hex) ?? hex,
       label: annotationColorLabel(hex),

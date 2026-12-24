@@ -21,7 +21,6 @@ export function groupPaths(
 export interface LayoutGroup {
   value: QueryFileGroupValue;
   label: string;
-  /** The label of the group without its name. */
   defaultLabel: string;
   count: number;
   shown: boolean;
@@ -109,14 +108,11 @@ export function layoutRows(
 }
 
 export interface NameableGroup {
-  /** The key of the group in `groupNames`. */
   readonly group: string;
   readonly defaultLabel: string;
-  /** Empty for a group without a name. */
   readonly name: string;
 }
 
-/** Sorts the groups of the results by their default labels, so that a new name does not move its row. */
 export function nameableGroups(
   {
     from,
@@ -135,7 +131,7 @@ export function nameableGroups(
   for (const { value, label } of [
     ...found.filter(({ value }) => value !== "").toSorted(compareLabels),
     ...found.filter(({ value }) => value === ""),
-    ...(by.standard?.() ?? []),
+    ...(by.alwaysNameable?.() ?? []),
     ...Object.keys(groupNames).map((value) => ({
       value,
       label: value === "" ? m.query_view_group_none() : value,
