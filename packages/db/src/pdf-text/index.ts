@@ -1,8 +1,16 @@
 export type { CitableLibrary } from "./citations.ts";
 export { readCitableLibrary, settleCitations } from "./citations.ts";
-export type { CitingPaperPdf, OnePaper, PaperCopies } from "./citing-papers.ts";
+export type { CitationPlaceInPdf } from "./citation-places.ts";
+export { citationPlacesIn } from "./citation-places.ts";
+export type {
+  CitationPair,
+  CitingPaperPdf,
+  CitingPdf,
+  OnePaper,
+  PaperCopies,
+} from "./citing-papers.ts";
 export {
-  citationMarks,
+  citationsOfPairs,
   citedItemsOf,
   citingPdfsOf,
   copiesOf,

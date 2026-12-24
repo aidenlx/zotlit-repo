@@ -1,5 +1,7 @@
 import type { LibraryScope } from "#contract/library-scope.ts";
 import type {
+  CitationPair,
+  CitationPlace,
   CitingPaper,
   CitingPaperCounts,
   DbUnavailable,
@@ -85,6 +87,10 @@ export class PdfTexts extends Context.Service<
       readonly scope: LibraryScope | null;
       readonly paper: string;
     }) => Effect.Effect<readonly CitingPaper[], DbUnavailable>;
+    readonly citationPlaces: (request: {
+      readonly scope: LibraryScope | null;
+      readonly pairs: readonly CitationPair[];
+    }) => Effect.Effect<readonly (CitationPlace | null)[], DbUnavailable>;
     readonly citations: SearchPort["citations"];
     readonly configure: (config: ReadsConfig) => Effect.Effect<void>;
   }
@@ -130,6 +136,9 @@ export const layerNoPdfTexts: PdfTextsLayer = Layer.succeed(PdfTexts)(
     ),
     citingPapers: Effect.fn("PdfTexts.none.citingPapers")(() =>
       Effect.succeed([]),
+    ),
+    citationPlaces: Effect.fn("PdfTexts.none.citationPlaces")(({ pairs }) =>
+      Effect.succeed(pairs.map(() => null)),
     ),
     citations: Effect.fn("PdfTexts.none.citations")(() =>
       Effect.succeed(noCitations(NO_PDF_TEXT)),

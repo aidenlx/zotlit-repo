@@ -919,6 +919,23 @@
       }
     }
   ],
+  "search_view_place_mentions": [
+    {
+      "declarations": [
+        "input count",
+        "local category = count: plural",
+        "local formatted = count: number"
+      ],
+      "selectors": ["category"],
+      "match": {
+        "category=one": "1 mention",
+        "category=*": "{formatted} mentions"
+      }
+    }
+  ],
+  "search_view_place_reference": "Reference list",
+  "search_view_place_cites": "Cites: {title}",
+  "search_view_place_cited_by": "Cited by: {title}",
   "search_view_more_failed": "Could not load more matches. Select to try again.",
   "search_view_more_papers": "Show more papers",
   "search_view_more_papers_failed": "Could not load more papers. Select to try again.",

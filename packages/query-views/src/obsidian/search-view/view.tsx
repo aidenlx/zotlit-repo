@@ -32,7 +32,9 @@ import { parseIndexedKey } from "@zotlit/zotero-types/keys";
 import { itemSelectUri } from "@zotlit/zotero-types/uri";
 
 import { SearchViewBody } from "./body.tsx";
-import { countAnsweredPapers } from "./count-papers.ts";
+import type { CitationReads } from "./citation-reads.ts";
+import { makeCitationReads } from "./citation-reads.ts";
+import { followPapers } from "./follow-papers.ts";
 import { openPaper } from "./open-paper.ts";
 import type { PaperMenuItem } from "./paper-menu.ts";
 import { searchesPdfs } from "./pdf-note.ts";
@@ -85,6 +87,7 @@ interface Session extends Disposable {
   readonly tasks: ViewRunner;
   readonly runner: SearchRunner;
   readonly citing: CitingReads;
+  readonly citations: CitationReads;
   readonly values: ValueReads;
 }
 
@@ -159,7 +162,17 @@ export class SearchView extends ItemView {
     const readsPdfs = () => searchesPdfs(registry.get(this.#deps.pdfTexts));
     const runner = makeSearchRunner(registry, tasks, readsPdfs);
     const citing = makeCitingReads(registry, tasks);
-    const stopCounting = countAnsweredPapers(registry, runner.state, citing);
+    const citations = makeCitationReads(registry, tasks);
+    const stopFollowing = followPapers(registry, runner.state, {
+      listed: (shown, { again }) => {
+        citing.count(shown.papers.map(({ key }) => key));
+        citations.read(shown, { again });
+      },
+      clear: () => {
+        citing.clear();
+        citations.clear();
+      },
+    });
     const values = makeValueReads(registry, tasks, () =>
       readKinds(registry.get(this.#asked).kinds, readsPdfs()),
     );
@@ -167,9 +180,11 @@ export class SearchView extends ItemView {
       tasks,
       runner,
       citing,
+      citations,
       values,
       [Symbol.dispose]: () => {
-        stopCounting();
+        stopFollowing();
+        citations[Symbol.dispose]();
         citing[Symbol.dispose]();
         runner[Symbol.dispose]();
         values[Symbol.dispose]();
@@ -202,12 +217,13 @@ export class SearchView extends ItemView {
     );
   }
 
-  #surface({ runner, citing, values }: Session): SearchSurface {
+  #surface({ runner, citing, citations, values }: Session): SearchSurface {
     const { registry, opener, paperMenu, openSetting } = this.#deps;
     const readers = viewTargetOpener(registry, opener);
     return {
       runner,
       citing,
+      places: citations.places,
       readers,
       completion: {
         app: this.app,

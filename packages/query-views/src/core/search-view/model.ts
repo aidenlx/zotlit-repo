@@ -1,7 +1,7 @@
 import type { SearchFault } from "#core/search-input/fault.ts";
 import type { Diagnostic } from "#worker/item-query/contract.ts";
 
-import type { MatchRange, QuerySearch } from "@zotlit/item-query";
+import type { CitationTerm, MatchRange, QuerySearch } from "@zotlit/item-query";
 import { searchHasWords } from "@zotlit/item-query";
 
 import type { HitKind, SearchSort } from "./tables.ts";
@@ -77,6 +77,7 @@ export interface Shown {
   readonly ask: Ask;
   readonly papers: readonly Paper[];
   readonly search: QuerySearch | null;
+  readonly terms: readonly (readonly CitationTerm[])[];
   readonly matched: number;
   readonly matchedAtLeast: boolean;
   readonly more: boolean;
