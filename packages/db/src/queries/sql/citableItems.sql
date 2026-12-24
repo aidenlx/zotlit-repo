@@ -10,10 +10,10 @@ select i.itemID, y.typeName as itemType,
     from itemCreators as c
     join creators as p on p.creatorID = c.creatorID
     where c.itemID = i.itemID) as creators
-from items as i
+from json_each(:itemIDs) as j
+cross join items as i on i.itemID = j.value
 join itemTypes as y on y.itemTypeID = i.itemTypeID
-where i.itemID > :after
-  and +i.libraryID in (select libraryID from libraries where type in ('user', 'group'))
+where i.libraryID in (select libraryID from libraries where type in ('user', 'group'))
   and y.typeName not in ('attachment', 'note', 'annotation')
   and not exists (select 1 from deletedItems as d where d.itemID = i.itemID)
-order by i.itemID limit :limit
+order by i.itemID

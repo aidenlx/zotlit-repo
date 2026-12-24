@@ -1,9 +1,6 @@
 import type { ZoteroDatabase } from "#client/database.ts";
 
 import { doiOf } from "./cited-work.ts";
-import type { PageMarks } from "./page-search.ts";
-import { pageBodies } from "./page-search.ts";
-import { withWholeNextPage } from "./page-text.ts";
 import type { CitedItemsRow } from "./sql/citedItems.sql";
 import { citedItems } from "./sql/citedItems.sql";
 import type { CitingPdfsRow } from "./sql/citingPdfs.sql";
@@ -175,33 +172,38 @@ export function papersCitedBy(
   );
 }
 
-const CHARACTERS_BEFORE = 120;
-const CHARACTERS_AFTER = 400;
+/** Papers by their item IDs, the item that shows first. */
+export interface CitationPair {
+  readonly citing: readonly number[];
+  readonly cited: readonly number[];
+}
 
-/** The text around each citation. Null for a page that the store no longer has, or has in a record of another version. */
-export function citationMarks(
-  db: ZoteroDatabase,
-  sourceID: string,
+/** For each pair, the citations of the second paper in the PDFs of the first, those of the item that shows before those of its copies. */
+export function citationsOfPairs(
+  pdfs: readonly CitingPdf[],
   {
-    citations,
-    inflate,
+    pairs,
+    paperOfPdf,
+    copies,
   }: {
-    readonly citations: readonly CitingPdf[];
-    readonly inflate: (data: Uint8Array) => string;
+    readonly pairs: readonly CitationPair[];
+    readonly paperOfPdf: ReadonlyMap<number, number>;
+    readonly copies: PaperCopies;
   },
-): (PageMarks | null)[] {
-  const marks = citations.map((): PageMarks | null => null);
-  for (const { requestIndex, body, next, ...page } of pageBodies(db, sourceID, {
-    pages: citations,
-    inflate,
-  })) {
-    const { start, end } = citations[requestIndex]!;
-    const from = Math.max(0, start - CHARACTERS_BEFORE);
-    marks[requestIndex] = {
-      ...page,
-      text: withWholeNextPage(body, next).slice(from, end + CHARACTERS_AFTER),
-      ranges: [[start - from, end - from]],
-    };
-  }
-  return marks;
+): CitingPdf[][] {
+  const itemsOf = (itemIDs: readonly number[]) => [
+    ...new Set([
+      ...itemIDs,
+      ...itemIDs.flatMap((itemID) => copiesOf(copies, itemID)),
+    ]),
+  ];
+  const byPaper = Map.groupBy(pdfs, ({ itemID }) => paperOfPdf.get(itemID));
+  return pairs.map(({ citing, cited }) => {
+    const wanted = new Set(itemsOf(cited));
+    return itemsOf(citing).flatMap((paperID) =>
+      (byPaper.get(paperID) ?? []).filter(({ citedItemID }) =>
+        wanted.has(citedItemID),
+      ),
+    );
+  });
 }

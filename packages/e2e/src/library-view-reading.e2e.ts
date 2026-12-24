@@ -989,7 +989,7 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
     });
   }, 180000);
 
-  it("counts in the Reading Card the papers of the library that cite the selected book, and opens the PDF of one at its reference with the reference marked", async () => {
+  it("counts in the Reading Card the papers of the library that cite the selected book, and opens the PDF of one at the sentence that cites the book with the sentence marked", async () => {
     await using cleanup = new AsyncDisposableStack();
     const saved = await obRun(
       run.vaultId,
@@ -1042,14 +1042,15 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
     });
     await newReader(cleanup);
     await walk.click(run.vaultId, {
-      sel: `[data-citing-paper="${CITING.paper.key}"]`,
+      sel: `[data-citing-paper="${CITING.paper.key}"] a`,
       within: "[data-library-card]",
     });
-    expect(await landedAt(null, CITING.referencePage)).toMatchObject({
-      page: CITING.referencePage,
+    expect(await landedAt(null, null)).toMatchObject({
       attachment: CITING.pdf.key,
     });
-    await untilOnlyMarked(CITED.title);
+    expect(await untilOnlyMarked(CITING.sentence.text)).toEqual([
+      CITING.sentence.page,
+    ]);
   }, 180_000);
 
   it("shows a Literature Note's Item in the Library View from its command, the Cited By toolbar and a Library Link, and keeps the search when a link names no Item, with Zotero closed", async () => {

@@ -275,17 +275,29 @@ export function* pageLines(
   }));
 }
 
+const joinedLine = (
+  line: Line,
+  next: Line | undefined,
+  {
+    hyphens,
+    lineEnd,
+  }: {
+    readonly hyphens: readonly number[];
+    readonly lineEnd: (line: Line, next: Line | undefined) => string;
+  },
+): string => {
+  const start = beforeHyphen(line);
+  if (start === null) return line.text + lineEnd(line, next);
+  return hyphens.includes(line.place) ? `${start}-` : start;
+};
+
 const joinLines = (
   lines: readonly Line[],
   hyphens: readonly number[],
   lineEnd: (line: Line, next: Line | undefined) => string,
 ): string =>
   lines
-    .map((line, at) => {
-      const start = beforeHyphen(line);
-      if (start === null) return line.text + lineEnd(line, lines[at + 1]);
-      return hyphens.includes(line.place) ? `${start}-` : start;
-    })
+    .map((line, at) => joinedLine(line, lines[at + 1], { hyphens, lineEnd }))
     .join("");
 
 /** The letters of Chinese and Japanese, which have no space between words. */
@@ -307,8 +319,8 @@ const spaceBetween = (
     ? ""
     : " ";
 
-const PAGE_BREAK = "\n";
-const PAGE_BREAK_IN_WORD = "\u{ad}";
+export const PAGE_BREAK = "\n";
+export const PAGE_BREAK_IN_WORD = "\u{ad}";
 
 /** Ends with a page break when its last word is whole. */
 export const pageBody = (
@@ -319,6 +331,28 @@ export const pageBody = (
     / $/u,
     PAGE_BREAK,
   );
+
+export interface BodyLine {
+  readonly facts: LineFacts;
+  /** In the body of the page: `slice(start, start + facts.text.length)`, with no hyphen that joins the line to the next one. */
+  readonly start: number;
+}
+
+export function linesOfBody(
+  page: PageFacts,
+  { furniture, hyphens }: PageLines,
+): BodyLine[] {
+  const lines = bodyLines(linesOf(page), furniture);
+  let end = 0;
+  return lines.map((line, at) => {
+    const start = end;
+    end += joinedLine(line, lines[at + 1], {
+      hyphens,
+      lineEnd: spaceBetween,
+    }).length;
+    return { facts: line, start };
+  });
+}
 
 /** A word that the page end divides keeps its hyphen, because its rest is on the next page. */
 export function pageBodyWithBreaks(
@@ -357,12 +391,6 @@ export const withNextPage = (body: string, next: string): PageText => ({
   text: body === "" ? "" : `${body}${startOf(next)}`.trimEnd(),
   nextStart: body.length,
 });
-
-/** Has the offsets of a `Citation`: one page break comes between the two bodies. */
-export const withWholeNextPage = (body: string, next: string): string =>
-  body.endsWith(PAGE_BREAK) || next === ""
-    ? body + next
-    : body + PAGE_BREAK_IN_WORD + next;
 
 /** The seam is the text around the page end, for a phrase over it. It has its own column, so that the search can drop a page that has only words of the next page. */
 export interface IndexedPage {

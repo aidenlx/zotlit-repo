@@ -7,6 +7,7 @@ import type {
 import { cannotFail } from "@zotlit/shared/cannot-fail";
 import { parseIndexedKey } from "@zotlit/zotero-types/keys";
 
+import type { CitationTerm } from "./citation-conditions.ts";
 import { customFieldError } from "./custom-field-uses.ts";
 import type { QueryDataset } from "./dataset.ts";
 import type { Diagnostic, ExpressionWarning } from "./diagnose.ts";
@@ -169,6 +170,8 @@ export interface QueryMetadata {
   readonly query: ItemQuery;
   /** The parts that the engine read from the search text, and the state of each index that the search read. A cut index did not give each match of the whole search. */
   readonly search?: QuerySearch;
+  /** The conditions cites: and citedby: without - that name a paper, in the order of the search. The terms of one group are joined with OR. */
+  readonly citationTerms?: readonly (readonly CitationTerm[])[];
   readonly returnedCount: number;
   readonly truncated: boolean;
 }

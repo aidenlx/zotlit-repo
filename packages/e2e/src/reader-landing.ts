@@ -20,7 +20,10 @@ export const CITING = {
   paper: ITEMS.find(({ key }) => key === "RUGIER24")!,
   copy: ITEMS.find(({ key }) => key === "CNPF226A")!,
   pdf: ATTACHMENTS.find(({ key }) => key === "RGRPDF24")!,
-  referencePage: 7,
+  sentence: {
+    page: 2,
+    text: "However, as explained by Edward Tufte [1], color can be either your greatest ally or your worst enemy if not used properly.",
+  },
 };
 
 /** Notes the open readers, so that the next one is the one that the step opens, and closes that one at the end. */
@@ -39,7 +42,10 @@ export async function newReader(cleanup: AsyncDisposableStack): Promise<void> {
 }
 
 /** Waits for that reader, and gives its attachment, its page and its selected annotations. */
-export const landedAt = (annotationKey: string | null, pageNumber = 1) =>
+export const landedAt = (
+  annotationKey: string | null,
+  pageNumber: number | null = 1,
+) =>
   obRun(
     run.vaultId,
     async ({ zotlit, page }, { annotationKey, pageNumber }) => {
@@ -65,20 +71,36 @@ export const landedAt = (annotationKey: string | null, pageNumber = 1) =>
 const lettersOf = (text: string) =>
   text.toLowerCase().replaceAll(/[^\p{L}\p{N}]/gu, "");
 
-export const untilOnlyMarked = (words: string) =>
-  obRunUntil(
+export async function untilOnlyMarked(words: string): Promise<number[]> {
+  const { pages } = await obRunUntil(
     run.vaultId,
     ({ page }) => {
       const known = page.scratch.knownReaders;
       const view = page.reader.views().find((each) => !known?.has(each));
-      return Array.from(
-        view?.containerEl.querySelectorAll('[data-zpr-highlight="text"]') ?? [],
-        (mark) => mark.textContent,
-      ).join("");
+      const marks = Array.from(
+        view?.containerEl.querySelectorAll<HTMLElement>(
+          '[data-zpr-highlight="text"]',
+        ) ?? [],
+      );
+      return {
+        text: marks.map((mark) => mark.textContent).join(""),
+        pages: [
+          ...new Set(
+            marks.map((mark) =>
+              Number(
+                mark.closest<HTMLElement>("[data-page-number]")?.dataset
+                  .pageNumber,
+              ),
+            ),
+          ),
+        ],
+      };
     },
     undefined,
     {
-      ready: (marked) => lettersOf(marked) === lettersOf(words),
+      ready: ({ text }) => lettersOf(text) === lettersOf(words),
       what: `the words "${words}" marked in the PDF`,
     },
   );
+  return pages;
+}
