@@ -25,7 +25,6 @@ import {
   replicaLocale,
   replicaStamp,
   storedAccountUserID,
-  storedGroupVersions,
 } from "@zotlit/db/replica";
 import {
   createReplicaSearchTables,
@@ -566,7 +565,8 @@ export const makeReplicaStore = Effect.fnUntraced(function* (
 
   const lastCommitOf = (db: ZoteroDatabase, complete: boolean) =>
     storage("The replica could not read its last commit", () => {
-      const { libraries, zoteroLocale, account } = readReplicaCommit(db);
+      const { libraries, groupVersions, zoteroLocale, account } =
+        readReplicaCommit(db);
       return {
         complete,
         libraries: libraries
@@ -577,7 +577,7 @@ export const makeReplicaStore = Effect.fnUntraced(function* (
             lastSync: library.lastSync,
             retained: library.retained,
           })),
-        groupVersions: Object.fromEntries(storedGroupVersions(db)),
+        groupVersions,
         zoteroLocale,
         identity: {
           kind: "web-api",
