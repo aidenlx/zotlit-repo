@@ -41,10 +41,28 @@ export interface BelowFloorHost {
   readonly userAgent: string;
 }
 
-const FOUND_VERSION = {
-  android: regex("Chrome/(?<version>\\d+)"),
-  ios: regex(" OS (?<version>\\d+(?:_\\d+)*) like Mac OS X"),
-};
+interface AppWindow {
+  readonly Capacitor?: {
+    readonly Plugins?: {
+      readonly Device?: {
+        getInfo(): Promise<{ readonly osVersion: string }>;
+      };
+    };
+  };
+}
+
+const WEBVIEW_VERSION = regex("Chrome/(?<version>\\d+)");
+
+/** The user agent of an iPhone stays at iOS 18.7 on later versions, and an iPad reports a Mac. */
+async function foundVersion(
+  platform: Mobile,
+  userAgent: string,
+): Promise<string | null> {
+  if (platform === "android")
+    return WEBVIEW_VERSION.exec(userAgent)?.groups.version ?? null;
+  const device = (window as AppWindow).Capacitor?.Plugins?.Device;
+  return (await device?.getInfo())?.osVersion ?? null;
+}
 
 function isBelow(found: string, needed: string): boolean {
   const have = found.split(".").map(Number);
@@ -57,16 +75,11 @@ function isBelow(found: string, needed: string): boolean {
 }
 
 export function belowFloorReport(
-  platform: Mobile | "desktop",
-  userAgent: string,
+  platform: Mobile,
+  found: string | null,
   floor: MobileFloor,
-): BelowFloorReport {
-  if (platform === "desktop") return { kind: "desktop" };
+): Exclude<BelowFloorReport, { kind: "desktop" }> {
   const needed = platform === "android" ? floor.androidWebView : floor.ios;
-  const found =
-    FOUND_VERSION[platform]
-      .exec(userAgent)
-      ?.groups.version.replaceAll("_", ".") ?? null;
   return found !== null && isBelow(found, needed)
     ? { kind: "update", platform, found, needed }
     : { kind: "unexplained", platform, found, needed };
@@ -212,8 +225,16 @@ export function belowFloorStart(floor: MobileFloor): StartShell {
         ? "ios"
         : "desktop";
     const { userAgent } = navigator;
+    const report: BelowFloorReport =
+      platform === "desktop"
+        ? { kind: "desktop" }
+        : belowFloorReport(
+            platform,
+            await foundVersion(platform, userAgent),
+            floor,
+          );
     new BaseNotice(
-      belowFloorNotice(belowFloorReport(platform, userAgent, floor), {
+      belowFloorNotice(report, {
         plugin: plugin.manifest.name,
         version: plugin.manifest.version,
         obsidian: apiVersion,
