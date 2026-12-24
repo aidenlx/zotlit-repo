@@ -548,6 +548,8 @@ export const ChangeEventSchema = Schema.Union([
   Schema.TaggedStruct("refreshing", { active: Schema.Boolean }),
   Schema.TaggedStruct("db-file-missing", {}),
   Schema.TaggedStruct("search-index", { state: SearchIndexStateSchema }),
+  /** All PDFs are read, and the search for the citations in them ended. */
+  Schema.TaggedStruct("citations-settled", {}),
 ]);
 export type ChangeEvent = typeof ChangeEventSchema.Type;
 
