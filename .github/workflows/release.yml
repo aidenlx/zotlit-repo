@@ -59,8 +59,12 @@ jobs:
 
       - uses: ./.github/actions/setup-workspace
 
+      # The build asks the GitHub API for the Pandoc release. A call without a
+      # token shares the rate limit of the runner's address.
       - name: Release gate
         run: pnpm verify --release
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
 
   obsidian:
     needs: [plan, verify]
@@ -84,6 +88,7 @@ jobs:
       - name: Publish
         run: pnpm release:publish obsidian
         env:
+          GITHUB_TOKEN: ${{ github.token }}
           RELEASE_REPO_TOKEN: ${{ secrets.RELEASE_REPO_TOKEN }}
 
   zotero:
