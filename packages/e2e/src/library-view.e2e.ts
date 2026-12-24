@@ -42,6 +42,7 @@ import type { LibraryWorkerMessage } from "./page-library-types.ts";
 import type {} from "./page-library-types.ts";
 import type { PagePdfReaderView } from "./page-notes-types.ts";
 import { verifyPdfReads } from "./pdf-reads.ts";
+import { CITED, CITING } from "./reader-landing.ts";
 import { verifyRecentUses } from "./recent-uses.ts";
 import { e2eResultsDir } from "./results-dir.ts";
 import { writeLastReadAsZoteroSaves } from "./zotero-save-form.ts";
@@ -78,7 +79,7 @@ async function waitForLibraryDocument(
 describe.skipIf(!reachable)("End-to-end Run", () => {
   registerEndToEndRunHooks();
 
-  it("opens the Library View from the ribbon and the command, lists My Library newest first, and keeps a sort change across a plugin reload, with Zotero closed", async () => {
+  it("opens the Library View from the ribbon and the command, lists My Library newest first, keeps a sort change across a plugin reload, and puts the papers that the library cites first when sorted by that number, with Zotero closed", async () => {
     const layout = await obRun(
       run.vaultId,
       async ({ app }) => {
@@ -519,6 +520,50 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
     );
     expect(reloaded).toMatchObject({ leaves: 1, failure: null });
     expectSeedOrder(reloaded!, 1);
+
+    await obRun(run.vaultId, async ({ app, page }) => {
+      const { until, pick } = page;
+      const { contentEl } = app.workspace.getLeavesOfType("zotlit-library")[0]!
+        .view as LibraryView;
+      const popover = await page.openToolbarPopover(contentEl, "sort");
+      const control = (hook: string) =>
+        until(hook, () =>
+          popover.querySelector<HTMLButtonElement | HTMLSelectElement>(
+            `[data-sort-row] [${hook}]`,
+          ),
+        );
+      await pick(
+        await control("data-sort-property"),
+        "citingPaperCount",
+        "sort property",
+      );
+      await pick(await control("data-sort-direction"), "DESC", "direction");
+      await page.closeToolbarPopover(contentEl, "sort");
+    });
+    const mostCited = await obRunUntil(
+      run.vaultId,
+      async ({ app }) => {
+        const { query } = app.workspace.getLeavesOfType("zotlit-library")[0]!
+          .view as LibraryView;
+        await query.settled;
+        return query.state
+          .getState()
+          .results?.rows.map(({ indexedKey, values }) => ({
+            key: indexedKey,
+            count: values.citingPaperCount ?? null,
+          }));
+      },
+      undefined,
+      {
+        what: "the papers that the library cites most, first",
+        tries: 120,
+        ready: (rows) => typeof rows?.[0]?.count === "number",
+      },
+    );
+    expect(mostCited).toHaveLength(personal.length);
+    expect(mostCited).toContainEqual({ key: CITED.key, count: CITING.count });
+    const counts = mostCited!.map(({ count }) => Number(count));
+    expect(counts).toEqual(counts.toSorted((a, b) => b - a));
   });
 
   it("refreshes the empty quick switcher after a lastRead-only write without restarting Obsidian", async () => {
