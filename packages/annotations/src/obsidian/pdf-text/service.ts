@@ -2,26 +2,21 @@ import type { Effect, Stream } from "effect";
 import { Context } from "effect";
 import type { RpcClientError } from "effect/rpc";
 
+import type { PdfCounts, StoredPdfs } from "@zotlit/db/pdf-text";
 import type { SettingsMutationError } from "@zotlit/plugin-services/obsidian/settings/service.ts";
 import type { DbUnavailable } from "@zotlit/zotero-reads/contract/rpc.ts";
 
-export interface PdfCounts {
-  readonly searchable: number;
-  /** PDFs with no text, such as scans, and PDFs that the Reader cannot read. */
-  readonly noText: number;
-  readonly unreadFileMissing: number;
-}
-
-export interface NoReading {
-  /** With no Reader, the state is NoReader also when the reading is off. */
-  readonly _tag: "NoReader" | "Off";
-  readonly hasTexts: boolean;
-}
-
+/**
+ * What a search finds in the PDFs, and whether ZotLit reads PDFs here. Texts
+ * can wait for the page index in each case. With no reading, ZotLit knows only
+ * the PDFs that have a stored text.
+ */
 export type PdfTextState =
-  | NoReading
-  | ({ readonly _tag: "Reading"; readonly unread: number } & PdfCounts)
-  | ({ readonly _tag: "Done" } & PdfCounts);
+  | ({
+      /** With no Reader, the state is NoReader also when the reading is off. */
+      readonly _tag: "NoReader" | "Off";
+    } & StoredPdfs)
+  | ({ readonly _tag: "On" } & PdfCounts);
 
 export class PdfTextReading extends Context.Service<
   PdfTextReading,

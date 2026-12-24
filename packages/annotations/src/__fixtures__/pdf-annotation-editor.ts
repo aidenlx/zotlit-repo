@@ -855,7 +855,7 @@ export function readerSurfaces({
       create: {
         anchor: () => creation.anchor(),
         render: () => creation.popupView(),
-        unanchored: () => creation.unanchored(),
+        unanchored: (popup) => creation.unanchored(popup),
       },
     },
   });

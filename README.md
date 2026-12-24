@@ -34,7 +34,7 @@
 > [!WARNING]
 > **Update the Obsidian installer first.** ZotLit needs Obsidian 1.16.2 or newer, and the **installer version** must also be 1.16.2 or newer. Obsidian's in-app update does not replace the installer. Check yours in **Settings → About**.
 >
-> On a phone or tablet, ZotLit reads the Zotero online library and needs Android System WebView 133 or iOS 18.6 or newer.
+> On a phone or tablet, ZotLit reads the Zotero online library and needs Android System WebView 149 or iOS 26.2 or newer.
 >
 > If the installer is older, ZotLit does not start. Obsidian shows the notice _Update Obsidian to use ZotLit_ or, with a very old installer, _Failed to load plugin "zotlit"_.
 >

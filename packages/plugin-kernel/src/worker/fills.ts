@@ -26,16 +26,5 @@ export async function fillMissing(
   floor: Floor,
   pieces: FillPieces,
 ): Promise<void> {
-  const error: unknown = Reflect.get(scope, "Error");
-  if (
-    typeof error === "function" &&
-    typeof Reflect.get(error, "captureStackTrace") !== "function"
-  ) {
-    Object.defineProperty(error, "captureStackTrace", {
-      value: () => undefined,
-      writable: true,
-      configurable: true,
-    });
-  }
   if (missingFloorApis(scope, floor).length > 0) await pieces.floor();
 }

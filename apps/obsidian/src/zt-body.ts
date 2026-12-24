@@ -1,43 +1,14 @@
 import semverGte from "semver/functions/gte";
 
-import { docsUrl } from "@zotlit/obsidian-kit/docs-url.ts";
-import { BaseNotice, noticeSteps } from "@zotlit/obsidian-kit/notice.ts";
-import * as m from "@zotlit/plugin-messages/messages.ts";
+import { BaseNotice } from "@zotlit/obsidian-kit/notice.ts";
+import { installerNotice } from "@zotlit/plugin-shell/obsidian/installer-notice.ts";
 import { shellStart } from "@zotlit/plugin-shell/obsidian/plugin.ts";
 
 import { host } from "./host.ts";
 import { linkActions } from "./obsidian/link-actions.ts";
 
 export function showInstallerUpdateNotice(): BaseNotice {
-  return new BaseNotice(
-    {
-      title: m.notice_installer_update_needed(),
-      lines: [
-        m.notice_installer_update_explanation(),
-        ...noticeSteps([
-          m.notice_installer_update_step_download(),
-          m.notice_installer_update_step_close(),
-          m.notice_installer_update_step_run(),
-        ]),
-        m.notice_installer_update_no_uninstall(),
-      ],
-      actions: [
-        {
-          label: m.notice_installer_update_learn_more(),
-          run: () => {
-            window.open(docsUrl("/docs/how-to/update-obsidian-installer"));
-          },
-        },
-        {
-          label: m.notice_installer_update_download(),
-          run: () => {
-            window.open("https://obsidian.md/download");
-          },
-        },
-      ],
-    },
-    0,
-  );
+  return new BaseNotice(installerNotice("ZotLit"), 0);
 }
 
 function assertElectronVersion(): void {

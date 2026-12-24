@@ -37,7 +37,7 @@ export type StartShell = (
 
 export type ShellStartTime = "onload" | "layout-ready";
 
-/** `load` gives the body once `piece` has filled the `floor` APIs that the window lacks, and `belowFloor` stands in where it cannot. */
+/** `load` gives the body once `piece` has filled the `floor` APIs that the window lacks. `belowFloor` stands in where it cannot, or where the window is below the Mobile floor. */
 export interface ShellBody {
   readonly floor: Floor;
   readonly piece: () => Promise<string>;

@@ -82,6 +82,17 @@ describe("a reference that prints the title", () => {
     expect(channels(text)).toEqual([[1, "title"]]);
   });
 
+  it.each(["「」", "『』"])("is found in the brackets %s", ([open, close]) => {
+    const title = "長江流域の水文変化と沿岸の生態系の百年史";
+    const book = item(5, ["花 山田"], { title, date: "2018" });
+    const quoted = `${open}${title}${close}`;
+    for (const text of [
+      `山田花 (2018) ${quoted} 東京、岩波書店`,
+      `山田花${quoted}東京、岩波書店、2018年`,
+    ])
+      expect(channels(text, { items: [book] })).toEqual([[5, "title"]]);
+  });
+
   it("is not found in the longer title of another paper", () => {
     const text =
       "Lind C, Marsh A. Rivers as slow archives of a changing climate and its seasons. 2016.";
@@ -157,6 +168,17 @@ describe("a reference that prints no title", () => {
     [`${authors}, 2019, Physical Review Letters 77 (12), 120501`],
   ])("is found by its authors, journal and place: %s", (text) => {
     expect(channels(text)).toEqual([[3, "untitled"]]);
+  });
+
+  it.each([
+    ["van der Meer", "A. van der Meer"],
+    ["van Dam", "W. van Dam"],
+    ["D'Ariano", "G. M. D’Ariano"],
+  ])("is found by a first author such as %s", (lastName, printed) => {
+    const creators = [{ firstName: "", lastName }, ...QUBITS.creators];
+    const items = [{ ...QUBITS, creators }];
+    const text = `[4] ${printed}, ${authors}, Phys. Rev. Lett. 77, 120501 (2019).`;
+    expect(channels(text, { items })).toEqual([[3, "untitled"]]);
   });
 
   it.each([

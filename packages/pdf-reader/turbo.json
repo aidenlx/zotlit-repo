@@ -5,7 +5,6 @@
     "generate": {
       "inputs": [
         "build/embed-assets.ts",
-        "build/worker-floor.ts",
         "build/gen-strings.ts",
         "build/gen-pdfjs-build.ts",
         "build/build-css.ts",

@@ -604,17 +604,33 @@ const PdfAttachmentSchema = Schema.Struct({
   key: Schema.String,
 });
 
-const HeldTextSchema = Schema.Struct({
+const FileStampSchema = Schema.Struct({
   size: Schema.Int,
   modifiedMs: Schema.Int,
-  /** False for a PDF with no text, such as a scan, and for one that the Reader cannot open. */
-  searchable: Schema.Boolean,
+});
+
+const StoredPdfsSchema = Schema.Struct({
+  searchable: Schema.Int,
+  unindexed: Schema.Int,
+});
+
+const PdfCountsSchema = Schema.Struct({
+  ...StoredPdfsSchema.fields,
+  unread: Schema.Int,
+  noText: Schema.Int,
+  fileMissing: Schema.Int,
+});
+
+const PdfFileStateSchema = Schema.Struct({
+  itemID: Schema.Int,
+  file: Schema.Literals(["unread", "read", "failed", "missing"]),
 });
 
 export const LibraryPdfSchema = Schema.Struct({
   ...PdfAttachmentSchema.fields,
   indexedKey: Schema.String,
-  held: Schema.NullOr(HeldTextSchema),
+  /** The file that the stored text is from. Null: the store has no text of this PDF. */
+  held: Schema.NullOr(FileStampSchema),
 });
 export type LibraryPdf = typeof LibraryPdfSchema.Type;
 
@@ -637,7 +653,12 @@ export type PdfTextRecord = typeof PdfTextRecordSchema.Type;
 /** Null: this source keeps no PDF text. */
 export const PdfTextFactsSchema = Schema.NullOr(
   Schema.TaggedUnion({
-    Unread: {},
+    Unread: {
+      /** The last `PdfTextProgress` said that the file is not on this computer. */
+      fileMissing: Schema.Boolean,
+    },
+    /** The store has the text, and can give it after it indexes the pages. */
+    Unindexed: {},
     Read: {
       /** 0 for a PDF that the Reader cannot open. */
       pageCount: Schema.Int,
@@ -905,7 +926,7 @@ export class ZoteroReads extends RpcGroup.make(
       file: PdfTextFileSchema,
       record: Schema.optionalKey(PdfTextRecordSchema),
     },
-    success: Schema.NullOr(HeldTextSchema),
+    success: Schema.NullOr(FileStampSchema),
     error: DbUnavailable,
   }),
   Rpc.make("PdfTextFacts", {
@@ -935,9 +956,9 @@ export class ZoteroReads extends RpcGroup.make(
     success: Schema.Array(Schema.String),
     error: DbUnavailable,
   }),
-  /** The number of PDFs of this source with a text to search. The call makes no store. Null: this source keeps no PDF text. */
+  /** The PDFs of this source with a text to search. The call makes no store. Null: this source keeps no PDF text. */
   Rpc.make("StoredPdfTexts", {
-    success: Schema.NullOr(Schema.Int),
+    success: Schema.NullOr(StoredPdfsSchema),
     error: DbUnavailable,
   }),
   /** The disk that the texts of all sources use, 0 with no text. The call makes no store. */
@@ -949,9 +970,11 @@ export class ZoteroReads extends RpcGroup.make(
   Rpc.make("DeletePdfTexts", {
     error: DbUnavailable,
   }),
-  /** A search says that the page index is building until `done` is `total`. */
+  /** Takes the state of the file of each PDF of the last `LibraryPdfs`. A search says that the page index is building while a PDF is unread or unindexed. Null: the texts were deleted or the source changed after that listing. */
   Rpc.make("PdfTextProgress", {
-    payload: { done: Schema.Int, total: Schema.Int },
+    payload: { pdfs: Schema.Array(PdfFileStateSchema) },
+    success: Schema.NullOr(PdfCountsSchema),
+    error: DbUnavailable,
   }),
   Rpc.make("DatabaseIdentity", {
     payload: snapshot,

@@ -52,7 +52,9 @@ export function parseMobileFloor(data: unknown): MobileFloor {
 }
 
 export function mobileFloorTargets(floor: MobileFloor): string[] {
-  return [`chrome${floor.androidWebView}`, `safari${floor.ios}`];
+  // Rolldown takes a `using` declaration as supported by each Safari, and iOS
+  // has it from 27.3. ES2025 is the last edition without it.
+  return [`chrome${floor.androidWebView}`, `safari${floor.ios}`, "es2025"];
 }
 
 type ManifestField = keyof typeof PluginManifestSchema.Type;

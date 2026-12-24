@@ -1,4 +1,5 @@
-import { UNIT_PREFIX_LENGTHS } from "#search/unit-limits.ts";
+import { endsTable } from "#search/ddl.ts";
+import { TEXT_INSIDE, UNIT_PREFIX_LENGTHS } from "#search/unit-limits.ts";
 
 export const PDF_TEXT_DDL: readonly string[] = [
   `create table pdfText (
@@ -39,8 +40,8 @@ export const PDF_TEXT_DDL: readonly string[] = [
     pageIndex integer not null,
     start integer not null,
     end integer not null,
-    primary key (sourceID, itemID, citedItemID)) without rowid`,
-  `create index pdfCitationCited on pdfCitation (sourceID, citedItemID)`,
+    primary key (sourceID, citedItemID, itemID)) without rowid`,
+  `create index pdfCitationCiting on pdfCitation (sourceID, itemID)`,
   // Item 0 has the hash of all other rows of the source, only while they are of one library state.
   `create table pdfCitableItem (
     sourceID text not null,
@@ -56,6 +57,7 @@ export const PAGE_INDEX_DDL: readonly string[] = [
   `create virtual table pageIndex using fts5(
     text, seam, tokenize = 'zotlit', content = '', contentless_delete = 1,
     prefix = '${UNIT_PREFIX_LENGTHS.join(" ")}')`,
+  endsTable("pageEnds", TEXT_INSIDE),
   `create table pageUnit (
     pageID integer primary key autoincrement,
     textID integer not null,

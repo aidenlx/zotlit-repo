@@ -31,10 +31,12 @@ import { layerReaderConnection } from "#obsidian/reader-connection/service.ts";
 
 const KEY = "RVERSPDF";
 const DONE: PdfTextState = {
-  _tag: "Done",
+  _tag: "On",
   searchable: 1,
+  unindexed: 0,
+  unread: 0,
   noText: 0,
-  unreadFileMissing: 0,
+  fileMissing: 0,
 };
 const MODEL = {
   "pdf-outline-runtime": new Uint8Array([1]),

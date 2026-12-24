@@ -10,6 +10,7 @@ import { BaseNotice, noticeSteps } from "@zotlit/obsidian-kit/notice.ts";
 import * as m from "@zotlit/plugin-messages/messages.ts";
 
 import type { StartShell } from "./entry.ts";
+import { installerNotice } from "./installer-notice.ts";
 
 export interface MobileFloor {
   readonly androidWebView: string;
@@ -129,17 +130,7 @@ export function belowFloorNotice(
   host: BelowFloorHost,
 ): NoticeContent {
   const { plugin } = host;
-  if (report.kind === "desktop")
-    return {
-      title: m.notice_below_floor_desktop_title({ plugin }),
-      lines: [m.notice_below_floor_desktop({ plugin })],
-      actions: [
-        opens(
-          m.notice_below_floor_open_guide(),
-          docsUrl("/docs/how-to/update-obsidian-installer"),
-        ),
-      ],
-    };
+  if (report.kind === "desktop") return installerNotice(plugin);
   const messages = PLATFORM_MESSAGES[report.platform];
   const { found, needed } = report;
   if (report.kind === "update")

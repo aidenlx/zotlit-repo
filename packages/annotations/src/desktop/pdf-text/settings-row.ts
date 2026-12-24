@@ -17,7 +17,7 @@ import { dataSize } from "@zotlit/shared/storage-usage";
 
 import {
   countSentences,
-  readingProgress,
+  preparingProgress,
   unsearchableSentences,
 } from "#obsidian/pdf-text/counts.ts";
 import { PdfTextReading } from "#obsidian/pdf-text/service.ts";
@@ -126,11 +126,13 @@ const nowAndOnWindowFocus = (el: HTMLElement) =>
 
 function statusSentences(state: PdfTextState | null, bytes: number): string[] {
   if (state === null) return [];
-  if (state._tag === "Reading")
-    return [
-      m.settings_search_read_pdfs_progress(readingProgress(state)),
-      ...unsearchableSentences(state),
-    ];
+  const progress = preparingProgress(state);
+  if (progress !== null) {
+    const preparing = m.settings_search_read_pdfs_progress(progress);
+    return state._tag === "On"
+      ? [preparing, ...unsearchableSentences(state)]
+      : [noReadingSentence(state), preparing];
+  }
   return [
     ...restingSentences(state),
     ...(bytes > 0
@@ -139,15 +141,20 @@ function statusSentences(state: PdfTextState | null, bytes: number): string[] {
   ];
 }
 
-function restingSentences(
-  state: Exclude<PdfTextState, { _tag: "Reading" }>,
-): string[] {
-  if (state._tag === "Done") return countSentences(state);
+const noReadingSentence = ({
+  _tag,
+}: Exclude<PdfTextState, { _tag: "On" }>): string =>
+  _tag === "NoReader"
+    ? m.settings_search_read_pdfs_needs_reader()
+    : m.settings_search_read_pdfs_off();
+
+function restingSentences(state: PdfTextState): string[] {
+  if (state._tag === "On") return countSentences(state);
   return [
-    state._tag === "NoReader"
-      ? m.settings_search_read_pdfs_needs_reader()
-      : m.settings_search_read_pdfs_off(),
-    ...(state.hasTexts ? [m.settings_search_read_pdfs_earlier()] : []),
+    noReadingSentence(state),
+    ...(state.searchable > 0
+      ? [m.settings_search_read_pdfs_earlier({ count: state.searchable })]
+      : []),
   ];
 }
 

@@ -28,22 +28,10 @@ const ALLOW: readonly AllowedUse[] = [
     uses: 1,
   },
   {
-    api: "Uint8Array.prototype.toHex",
-    module: "effect/dist/encoding/Hex.js",
-    reason: "Effect calls toHex only when it is a function",
-    uses: 1,
-  },
-  {
     api: "Element.prototype.moveBefore",
     module: "preact/dist/preact.mjs",
     reason: "Preact calls moveBefore only when Element.prototype has it",
     uses: 1,
-  },
-  {
-    api: "Float16Array",
-    module: "pdfjs/dist/pdf.mjs",
-    reason: "pdf.js tests typeof Float16Array and falls back to Float32Array",
-    uses: 2,
   },
   {
     api: "Temporal",

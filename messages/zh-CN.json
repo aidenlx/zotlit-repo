@@ -828,7 +828,7 @@
       }
     }
   ],
-  "search_view_reading_pdfs": [
+  "search_view_preparing_pdfs": [
     {
       "declarations": [
         "input done",
@@ -838,7 +838,7 @@
       ],
       "selectors": ["doneFormatted"],
       "match": {
-        "doneFormatted=*": "正在读取 PDF：{doneFormatted} / {totalFormatted}，可能还会出现更多匹配。"
+        "doneFormatted=*": "正在准备 PDF 以供搜索：{doneFormatted} / {totalFormatted}，可能还会出现更多匹配。"
       }
     }
   ],
@@ -920,9 +920,36 @@
   "search_view_help_intro": "在 Zotero 文库的标题、标注和摘要中查找词语。",
   "search_view_help_intro_pdfs": "在 Zotero 文库的标题、标注、摘要和 PDF 正文中查找词语。",
   "search_view_pdfs_need_reader": "要在 PDF 正文中查找词语，请安装并启用 ZotLit Reader 插件。",
-  "search_view_pdfs_need_reader_for_new": "你可以搜索 ZotLit 之前读取过的 PDF。要搜索其他 PDF，请安装并启用 ZotLit Reader 插件。",
+  "search_view_pdfs_need_reader_for_new": [
+    {
+      "declarations": [
+        "input count",
+        "local category = count: plural",
+        "local formatted = count: number"
+      ],
+      "selectors": ["category"],
+      "match": {
+        "category=one": "你可以搜索 ZotLit 之前读取过的 1 个 PDF。要搜索其他 PDF，请安装并启用 ZotLit Reader 插件。",
+        "category=*": "你可以搜索 ZotLit 之前读取过的 {formatted} 个 PDF。要搜索其他 PDF，请安装并启用 ZotLit Reader 插件。"
+      }
+    }
+  ],
   "search_view_pdfs_off": "要在 PDF 正文中查找词语，请在 ZotLit 设置中开启“{setting}”。",
-  "search_view_pdfs_off_for_new": "PDF 读取已关闭。你可以搜索 ZotLit 之前读取过的 PDF。要搜索其他 PDF，请在 ZotLit 设置中开启“{setting}”。",
+  "search_view_pdfs_off_for_new": [
+    {
+      "declarations": [
+        "input setting",
+        "input count",
+        "local category = count: plural",
+        "local formatted = count: number"
+      ],
+      "selectors": ["category"],
+      "match": {
+        "category=one": "PDF 读取已关闭。你可以搜索 ZotLit 之前读取过的 1 个 PDF。要搜索其他 PDF，请在 ZotLit 设置中开启“{setting}”。",
+        "category=*": "PDF 读取已关闭。你可以搜索 ZotLit 之前读取过的 {formatted} 个 PDF。要搜索其他 PDF，请在 ZotLit 设置中开启“{setting}”。"
+      }
+    }
+  ],
   "search_view_pdfs_searchable": [
     {
       "declarations": [
@@ -960,8 +987,8 @@
       ],
       "selectors": ["category"],
       "match": {
-        "category=one": "ZotLit 尚未读取 1 个不在这台电脑上的 PDF。",
-        "category=*": "ZotLit 尚未读取 {formatted} 个不在这台电脑上的 PDF。"
+        "category=one": "有 1 个 PDF 不在这台电脑上，因此无法搜索其正文。",
+        "category=*": "有 {formatted} 个 PDF 不在这台电脑上，因此无法搜索其正文。"
       }
     }
   ],
@@ -1570,8 +1597,8 @@
   "notice_protocol_invalid": "ZotLit 协议链接无效。",
   "notice_protocol_update_obsidian": "更新 Obsidian 中的 ZotLit，以使用此版本的 ZotLit Companion（Zotero 扩展）。",
   "notice_protocol_update_zotero": "更新 ZotLit Companion（Zotero 扩展），以使用此版本的 ZotLit。",
-  "notice_installer_update_needed": "更新 Obsidian 以使用 ZotLit",
-  "notice_installer_update_explanation": "自动更新无法更新 ZotLit 所需的部分 Obsidian 组件。请按以下步骤更新：",
+  "notice_installer_update_needed": "更新 Obsidian 以使用 {plugin}",
+  "notice_installer_update_explanation": "自动更新无法更新 {plugin} 所需的部分 Obsidian 组件。请按以下步骤更新：",
   "notice_installer_update_step_download": "下载最新的 Obsidian 安装程序。",
   "notice_installer_update_step_close": "关闭 Obsidian。",
   "notice_installer_update_step_run": "运行安装程序。",
@@ -1600,8 +1627,6 @@
   "notice_below_floor_get_help": "获取帮助",
   "notice_below_floor_open_play": "打开 Google Play",
   "notice_below_floor_open_guide": "打开指南",
-  "notice_below_floor_desktop_title": "更新 Obsidian 以使用 {plugin}",
-  "notice_below_floor_desktop": "{plugin} 需要更新版本的 Obsidian 应用。请更新 Obsidian 应用，然后重新启动它。",
   "notice_startup_failed": "{plugin} 无法启动",
   "notice_startup_failed_detail": "{plugin} 的一部分（{service}）在加载时出错。请重新加载 Obsidian 再试。如果问题持续出现，请附上开发者控制台中的详细信息进行反馈。",
   "notice_citation_index_reset": "引用索引已清除，ZotLit 正在后台重建。",
@@ -2665,12 +2690,25 @@
       ],
       "selectors": ["doneFormatted"],
       "match": {
-        "doneFormatted=*": "ZotLit 已读取 {doneFormatted} / {totalFormatted} 个 PDF。"
+        "doneFormatted=*": "ZotLit 已准备好 {doneFormatted} / {totalFormatted} 个 PDF 以供搜索。"
       }
     }
   ],
   "settings_search_read_pdfs_off": "此仓库不读取 PDF。这台电脑上开启了此设置的其他仓库仍会读取 PDF，读取到的文字由所有仓库共用。",
-  "settings_search_read_pdfs_earlier": "你仍然可以搜索 ZotLit 之前读取过的 PDF。",
+  "settings_search_read_pdfs_earlier": [
+    {
+      "declarations": [
+        "input count",
+        "local category = count: plural",
+        "local formatted = count: number"
+      ],
+      "selectors": ["category"],
+      "match": {
+        "category=one": "你仍然可以搜索 ZotLit 之前读取过的 1 个 PDF。",
+        "category=*": "你仍然可以搜索 ZotLit 之前读取过的 {formatted} 个 PDF。"
+      }
+    }
+  ],
   "settings_search_read_pdfs_size": "PDF 的文字在这台电脑上占用 {size}。",
   "settings_search_read_pdfs_delete": "删除文字",
   "modal_delete_pdf_texts_title": "删除 PDF 的文字？",
