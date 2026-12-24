@@ -646,7 +646,7 @@ The active-Literature-Note view of every Citation Occurrence in the vault that r
 _Avoid_: backlinks (Obsidian's view omits literal Pandoc citations), reverse references, incoming citations
 
 **Citing Paper**:
-A paper of the Zotero library with a PDF whose text has a reference to another paper of the library. The Search View counts the Citing Papers of each paper in the libraries that the search reads ("Cited by 14 in your library") and shows the reference in each. PDFs of one paper, and Items that hold the same PDF text, are one Citing Paper. It is a fact between two papers of the library; the Cited By Sidebar shows the notes of the vault that cite an Item.
+A paper of the Zotero library with a PDF whose text has a reference to another paper of the library. The Search View counts the Citing Papers of each paper in the libraries that the search reads ("Cited by 14 in your library") and shows the reference in each. Items with the same DOI are one paper: each shows the same Citing Papers, they count as one Citing Paper, and they do not cite each other. PDFs of one paper, and Items that hold the same PDF text, are also one Citing Paper. It is a fact between two papers of the library; the Cited By Sidebar shows the notes of the vault that cite an Item.
 _Avoid_: cited-by count (the worldwide number of a citation index), citing note (a note of the Cited By Sidebar), citing item, reference
 
 **Citation Context** _(Obsidian)_:

@@ -46,6 +46,7 @@ import { parseItemDate } from "@zotlit/db/domain";
 import type {
   CitableLibrary,
   CitingPaperPdf,
+  PaperCopies,
   PageMarks,
   PdfCounter,
   PdfCounts,
@@ -56,6 +57,7 @@ import type {
 import {
   citationMarks,
   citingPdfsOf,
+  copiesOf,
   deletePdfTexts,
   holdsTexts,
   markSourceUsed,
@@ -70,6 +72,7 @@ import {
   papersCiting,
   pdfCounter,
   readCitableLibrary,
+  readPaperCopies,
   settleCitations,
   storedLabels,
   storedOutline,
@@ -238,6 +241,8 @@ export const layerPdfTexts = (initial: FileReadsConfig | null): PdfTextsLayer =>
         readonly sourceID: string;
         readonly library: CitableLibrary;
       } | null = null;
+      /** A refresh of the library gives a new client. */
+      const copiesByClient = new WeakMap<ZoteroDatabase, PaperCopies>();
       const citationsDue = yield* Queue.sliding<void>(1);
       let textsRevision = 0;
       /** A failed search also counts as ended. */
@@ -495,6 +500,14 @@ export const layerPdfTexts = (initial: FileReadsConfig | null): PdfTextsLayer =>
         });
       }, Effect.scoped);
 
+      const paperCopies = Effect.fnUntraced(function* (client: ZoteroDatabase) {
+        const known = copiesByClient.get(client);
+        if (known !== undefined) return known;
+        const copies = yield* read(client, readPaperCopies);
+        copiesByClient.set(client, copies);
+        return copies;
+      });
+
       const citingPdfs = Effect.fnUntraced(function* (
         held: Store,
         client: ZoteroDatabase,
@@ -515,12 +528,12 @@ export const layerPdfTexts = (initial: FileReadsConfig | null): PdfTextsLayer =>
             getItemIDsByKey(c, libraryID, keys),
           ),
         );
+        const copies = yield* paperCopies(client);
+        const citedItemIDs = new Set(
+          [...items.values()].flatMap(({ itemID }) => copiesOf(copies, itemID)),
+        );
         const pdfs = yield* onStore(held, (db) =>
-          citingPdfsOf(
-            db,
-            sourceID,
-            Array.from(items.values(), ({ itemID }) => itemID),
-          ),
+          citingPdfsOf(db, sourceID, [...citedItemIDs]),
         );
         const uniquePdfs = [
           ...new Map(pdfs.map((pdf) => [pdf.itemID, pdf])).values(),
@@ -535,7 +548,7 @@ export const layerPdfTexts = (initial: FileReadsConfig | null): PdfTextsLayer =>
             hit: null,
           }),
         );
-        const citing = papersCiting(pdfs, paperOfPdf);
+        const citing = papersCiting(pdfs, { paperOfPdf, copies });
         return new Map(
           [...items].flatMap(([indexedKey, { itemID }]) => {
             const found = citing.get(itemID);

@@ -19,7 +19,7 @@ import {
   seedWorksSql,
 } from "#__fixtures__/in-process.ts";
 import { MY_LIBRARY_SCOPE } from "#contract/library-scope.ts";
-import { layerRcRef } from "#worker/connection.ts";
+import { Connection, layerRcRef } from "#worker/connection.ts";
 import { PdfTexts } from "#worker/pdf-texts.ts";
 
 const TOKENIZER = hostLibrary();
@@ -55,7 +55,15 @@ const paper = (
 
 const keyOf = (itemID: number) => `PAPER22${itemID}`;
 
-const layerLibrary = (papers: readonly Citing[], sql = "") =>
+const FIVE_IN_A_GROUP = `
+  insert into libraries (libraryID, type) values (2, 'group');
+  insert into groups (groupID, libraryID, name, description, version) values (7, 2, 'Lab', '', 1);
+  update items set libraryID = 2 where itemID in (5, 50);`;
+
+const layerLibrary = (
+  papers: readonly Citing[],
+  sql: string | ((opened: number) => string) = "",
+) =>
   layerPdfTexts({
     ...fileConfig("/zotero.sqlite", null),
     searchIndex: {
@@ -65,10 +73,10 @@ const layerLibrary = (papers: readonly Citing[], sql = "") =>
       pdfTextPath: join(mkdtempSync(join(root, "store-")), "texts.sqlite"),
     },
   }).pipe(
-    Layer.provide(
+    Layer.provideMerge(
       layerRcRef(
         memoryOpener(
-          () => `${seedWorksSql(
+          (opened) => `${seedWorksSql(
             [
               {
                 itemID: 1,
@@ -90,7 +98,7 @@ const layerLibrary = (papers: readonly Citing[], sql = "") =>
             ),
           )}
           update itemAttachments set contentType = 'application/pdf';
-          ${sql}`,
+          ${typeof sql === "string" ? sql : sql(opened)}`,
         ).open,
       ),
     ),
@@ -128,9 +136,12 @@ const settledCount = Effect.fnUntraced(function* (scope: LibraryScope) {
   return now.count;
 });
 
-const listIn = Effect.fnUntraced(function* (scope: LibraryScope) {
+const listIn = Effect.fnUntraced(function* (
+  scope: LibraryScope,
+  cited: string = CITED,
+) {
   const texts = yield* PdfTexts;
-  return yield* texts.citingPapers({ scope, paper: CITED });
+  return yield* texts.citingPapers({ scope, paper: cited });
 });
 
 const readAll = Effect.fnUntraced(function* (papers: readonly Citing[]) {
@@ -202,16 +213,7 @@ describe.skipIf(TOKENIZER === null)("the papers that cite a paper", () => {
         ]);
         const own = yield* listIn(MY_LIBRARY_SCOPE);
         expect(own).toEqual([listed]);
-      }).pipe(
-        Effect.provide(
-          layerLibrary(
-            papers,
-            `insert into libraries (libraryID, type) values (2, 'group');
-          insert into groups (groupID, libraryID, name, description, version) values (7, 2, 'Lab', '', 1);
-          update items set libraryID = 2 where itemID in (5, 50);`,
-          ),
-        ),
-      );
+      }).pipe(Effect.provide(layerLibrary(papers, FIVE_IN_A_GROUP)));
     },
   );
 
@@ -284,4 +286,206 @@ describe.skipIf(TOKENIZER === null)("the papers that cite a paper", () => {
       }).pipe(Effect.provide(layerLibrary(papers)));
     },
   );
+});
+
+const DOI = "10.1234/rivers.2014";
+const COPY_TITLE = "Sediment records of an unquiet climate";
+const COPY: Citing = {
+  ...paper(9, "2014", ["copy"]),
+  title: COPY_TITLE,
+  creators: [["Ada", "Marsh"]],
+};
+const COPY_REFERENCE = `Marsh A. ${COPY_TITLE}. 2014.`;
+
+const NO_DOI = "The publisher gave no DOI: see the print.";
+
+const FIELD_IDS = { DOI: 20, extra: 21 } as const;
+type Field = readonly [itemID: number, keyof typeof FIELD_IDS, value: string];
+
+/** One field for each item. */
+const fieldsSql = (...fields: readonly Field[]) =>
+  [
+    "insert into fieldsCombined (fieldID, fieldName, custom) values (20, 'DOI', 0), (21, 'extra', 0);",
+    ...fields.map(
+      ([itemID, field, value]) =>
+        `insert into itemDataValues (valueID, value) values (${10_000 + itemID}, '${value}');
+        insert into itemData (itemID, fieldID, valueID) values (${itemID}, ${FIELD_IDS[field]}, ${10_000 + itemID});`,
+    ),
+  ].join("\n");
+
+const readPages = Effect.fnUntraced(function* (
+  papers: readonly (readonly [Citing, readonly string[]])[],
+) {
+  const texts = yield* PdfTexts;
+  yield* texts.library;
+  const pdfs = papers.flatMap(([each, references]) =>
+    each.pdfs.map((pdf) => ({ pdf, references })),
+  );
+  for (const { pdf, references } of pdfs)
+    yield* keepPdf(pdf, ["A page of words.", ...references]);
+  yield* texts.progress(
+    pdfs.map(({ pdf: { itemID } }) => ({ itemID, file: "read" as const })),
+  );
+  yield* settledCount(ALL);
+});
+
+const placesOf = (cited: string) =>
+  Effect.map(listIn(ALL, cited), (list) =>
+    list.map(({ attachmentKey, pageIndex }) => [attachmentKey, pageIndex]),
+  );
+
+describe.skipIf(TOKENIZER === null)("two items of one paper", () => {
+  const CITES_FIRST = paper(2, "2020", ["a"]);
+  const CITES_COPY = paper(3, "2019", ["b"]);
+  const CITES_BOTH = paper(4, "2018", ["c"]);
+  const library = [COPY, CITES_FIRST, CITES_COPY, CITES_BOTH];
+  const readLibrary = readPages([
+    [COPY, []],
+    [CITES_FIRST, [REFERENCE]],
+    [CITES_COPY, [COPY_REFERENCE]],
+    [CITES_BOTH, [COPY_REFERENCE, REFERENCE]],
+  ]);
+
+  const OF_THE_PAPER = [
+    ["PDFFL222", 1],
+    ["PDFFL322", 1],
+    ["PDFFL422", 1],
+  ];
+  const OF_THE_FIRST_ALONE = [
+    ["PDFFL222", 1],
+    ["PDFFL422", 2],
+  ];
+
+  it.effect.each<{ form: string; field: Field }>([
+    { form: "in its field", field: [9, "DOI", DOI] },
+    {
+      form: "as a link in capitals",
+      field: [9, "DOI", `https://doi.org/${DOI.toUpperCase()}`],
+    },
+    { form: "in Extra", field: [9, "extra", `Read twice.\nDOI: ${DOI}`] },
+  ])(
+    "have one count, and one list with the same places, for a DOI $form",
+    ({ field }) =>
+      Effect.gen(function* () {
+        yield* readLibrary;
+        const texts = yield* PdfTexts;
+        const { counts } = yield* texts.citingPaperCounts({
+          scope: ALL,
+          papers: [CITED, keyOf(9)],
+        });
+        expect([...counts]).toEqual([
+          [CITED, 3],
+          [keyOf(9), 3],
+        ]);
+        const ofFirst = yield* placesOf(CITED);
+        expect(ofFirst).toEqual(OF_THE_PAPER);
+        const ofCopy = yield* placesOf(keyOf(9));
+        expect(ofCopy).toEqual(OF_THE_PAPER);
+      }).pipe(
+        Effect.provide(
+          layerLibrary(library, fieldsSql([1, "DOI", DOI], field)),
+        ),
+      ),
+  );
+
+  it.effect(
+    "are one paper only while Zotero has one DOI for both, out of the trash, and the counts wait for the next search for citations",
+    () => {
+      const states = [
+        {
+          sql: fieldsSql([1, "extra", NO_DOI], [9, "extra", NO_DOI]),
+          places: OF_THE_FIRST_ALONE,
+        },
+        {
+          sql: fieldsSql(
+            [1, "DOI", DOI],
+            [9, "DOI", "10.48550/arxiv.1401.00001"],
+          ),
+          places: OF_THE_FIRST_ALONE,
+        },
+        {
+          sql: fieldsSql([1, "DOI", DOI], [9, "DOI", DOI]),
+          places: OF_THE_PAPER,
+        },
+        {
+          sql: `${fieldsSql([1, "DOI", DOI], [9, "DOI", DOI])}
+          insert into deletedItems (itemID) values (9);`,
+          places: OF_THE_FIRST_ALONE,
+        },
+      ];
+      return Effect.gen(function* () {
+        const { refresh } = yield* Connection;
+        yield* readLibrary;
+        for (const [at, { places }] of states.entries()) {
+          if (at > 0) yield* refresh;
+          const now = yield* placesOf(CITED);
+          expect(now).toEqual(places);
+          const { settled } = yield* countIn(ALL);
+          expect(settled).toBe(at === 0);
+        }
+        yield* Effect.flatMap(PdfTexts, ({ library }) => library);
+        const count = yield* settledCount(ALL);
+        expect(count).toBe(OF_THE_FIRST_ALONE.length);
+      }).pipe(
+        Effect.provide(
+          layerLibrary(library, (opened) => states[opened - 1]!.sql),
+        ),
+      );
+    },
+  );
+
+  it.effect("are one citing paper, also with one out of the scope", () => {
+    const mine = paper(2, "2020", ["a"]);
+    const inGroup = paper(5, "2020", ["b"]);
+    return Effect.gen(function* () {
+      yield* readPages([
+        [mine, [REFERENCE]],
+        [inGroup, [REFERENCE]],
+      ]);
+      for (const { scope, listed } of [
+        { scope: ALL, listed: keyOf(2) },
+        { scope: MY_LIBRARY_SCOPE, listed: keyOf(2) },
+        {
+          scope: {
+            mode: "selected" as const,
+            libraries: [{ type: "group" as const, groupID: 7 }],
+          },
+          listed: `${keyOf(5)}g7`,
+        },
+      ]) {
+        const { count } = yield* countIn(scope);
+        expect(count).toBe(1);
+        const list = yield* listIn(scope);
+        expect(list.map(({ indexedKey }) => indexedKey)).toEqual([listed]);
+      }
+    }).pipe(
+      Effect.provide(
+        layerLibrary(
+          [mine, inGroup],
+          FIVE_IN_A_GROUP + fieldsSql([2, "DOI", DOI], [5, "DOI", DOI]),
+        ),
+      ),
+    );
+  });
+
+  it.effect("do not cite each other from the time that they are one", () => {
+    const papers = [COPY, CITES_FIRST];
+    const apart = fieldsSql([1, "DOI", DOI]);
+    const together = fieldsSql([1, "DOI", DOI], [9, "DOI", DOI]);
+    return Effect.gen(function* () {
+      yield* readPages(papers.map((each) => [each, [REFERENCE]]));
+      const before = yield* placesOf(CITED);
+      expect(before).toEqual([
+        ["PDFFL222", 1],
+        ["PDFFL922", 1],
+      ]);
+      yield* Effect.flatMap(Connection, ({ refresh }) => refresh);
+      const after = yield* placesOf(CITED);
+      expect(after).toEqual([["PDFFL222", 1]]);
+    }).pipe(
+      Effect.provide(
+        layerLibrary(papers, (opened) => (opened === 1 ? apart : together)),
+      ),
+    );
+  });
 });

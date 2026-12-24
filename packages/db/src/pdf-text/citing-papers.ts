@@ -1,5 +1,6 @@
 import type { ZoteroDatabase } from "#client/database.ts";
 
+import { doiOf } from "./cited-work.ts";
 import type { PageMarks } from "./page-search.ts";
 import { pageBodies } from "./page-search.ts";
 import { withWholeNextPage } from "./page-text.ts";
@@ -7,10 +8,33 @@ import type { CitingPdfsRow } from "./sql/citingPdfs.sql";
 import { citingPdfs } from "./sql/citingPdfs.sql";
 
 import { RECORD_VERSION } from "#pdf-record/index.ts";
+import { getItemDois } from "#queries/citable-items.ts";
 
 export type CitingPdf = CitingPdfsRow;
 
-/** The PDFs that cite each of these items, on a page that the store has. */
+/** The items of each paper that the library holds as several items, by each of these items. */
+export type PaperCopies = ReadonlyMap<number, readonly number[]>;
+
+/** Items with one DOI are one paper. */
+export function readPaperCopies(zotero: ZoteroDatabase): PaperCopies {
+  const byDoi = Map.groupBy(getItemDois(zotero), doiOf);
+  byDoi.delete("");
+  return new Map(
+    [...byDoi.values()]
+      .filter(({ length }) => length > 1)
+      .flatMap((items) => {
+        const itemIDs = items.map(({ itemID }) => itemID);
+        return itemIDs.map((itemID) => [itemID, itemIDs] as const);
+      }),
+  );
+}
+
+export const copiesOf = (
+  copies: PaperCopies,
+  itemID: number,
+): readonly number[] => copies.get(itemID) ?? [itemID];
+
+/** The PDFs that cite one of these items, on a page that the store has, in a fixed order. */
 export const citingPdfsOf = (
   db: ZoteroDatabase,
   sourceID: string,
@@ -29,31 +53,42 @@ export interface CitingPaperPdf extends CitingPdf {
 }
 
 /**
- * The papers that cite each item, as one PDF of each paper. Papers that hold
- * the same text are copies of one paper. A PDF that `paperOfPdf` leaves out
- * counts for nothing.
+ * The papers that cite each item, as one PDF of each paper: the first in the
+ * order of `citingPdfsOf`. Papers that hold the same text are also copies of
+ * one paper. A PDF that `paperOfPdf` leaves out counts for nothing.
  */
 export function papersCiting(
   pdfs: readonly CitingPdf[],
-  paperOfPdf: ReadonlyMap<number, number>,
+  {
+    paperOfPdf,
+    copies,
+  }: {
+    readonly paperOfPdf: ReadonlyMap<number, number>;
+    readonly copies: PaperCopies;
+  },
 ): Map<number, CitingPaperPdf[]> {
+  const firstCopy = (itemID: number) => copiesOf(copies, itemID)[0]!;
   const listed = pdfs.flatMap((pdf): CitingPaperPdf[] => {
     const paperID = paperOfPdf.get(pdf.itemID);
-    return paperID === undefined ? [] : [{ ...pdf, paperID }];
+    return paperID === undefined ||
+      firstCopy(paperID) === firstCopy(pdf.citedItemID)
+      ? []
+      : [{ ...pdf, paperID }];
   });
-  const byCited = Map.groupBy(listed, ({ citedItemID }) => citedItemID);
+  const byCited = Map.groupBy(listed, ({ citedItemID }) =>
+    firstCopy(citedItemID),
+  );
   return new Map(
-    Array.from(byCited, ([citedItemID, citing]) => {
+    Array.from(byCited).flatMap(([cited, citing]) => {
       const texts = new Set<number>();
       const papers: CitingPaperPdf[] = [];
-      for (const own of Map.groupBy(
-        citing,
-        ({ paperID }) => paperID,
+      for (const own of Map.groupBy(citing, ({ paperID }) =>
+        firstCopy(paperID),
       ).values()) {
         if (!own.some(({ textID }) => texts.has(textID))) papers.push(own[0]!);
         for (const { textID } of own) texts.add(textID);
       }
-      return [citedItemID, papers];
+      return copiesOf(copies, cited).map((itemID) => [itemID, papers] as const);
     }),
   );
 }
