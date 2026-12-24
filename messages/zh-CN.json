@@ -2330,7 +2330,7 @@
     }
   ],
   "notice_unsent_decision_detail": "您的更改尚未保存到 Zotero。请选择标注，再作决定。",
-  "notice_unsent_decision_papers": "您的更改尚未保存到 Zotero。ZotLit 设置的 Zotero 页面列出了每篇文献。",
+  "notice_unsent_decision_papers": "您的更改尚未保存到 Zotero。ZotLit 设置的 Zotero 页面列出了全部更改。",
   "command_annot_view_follow_active_tab_name": "在 Zotero 标注中跟随活动标签页",
   "command_annot_view_follow_zotero_reader_name": "在 Zotero 标注中跟随 Zotero 阅读器",
   "command_annot_view_pin_current_item_name": "在 Zotero 标注中固定当前条目",
@@ -2602,7 +2602,7 @@
       "declarations": ["input count", "local countPlural = count: plural"],
       "selectors": ["countPlural"],
       "match": {
-        "countPlural=*": "{count} 条标注需要您决定。请选择文献，打开对应的标注。"
+        "countPlural=*": "{count} 条标注需要您决定。请选择链接，打开对应的标注。"
       }
     }
   ],
@@ -3385,6 +3385,7 @@
   "annot_view_unsent_refused_title": "未保存到 Zotero",
   "annot_view_unsent_refused_delete_title": "未在 Zotero 中删除",
   "annot_view_unsent_reason_no_access": "ZotLit 没有编辑此 Zotero 文库的权限。",
+  "annot_view_unsent_reason_left_group": "您的 Zotero 账户中已没有此群组，因此无法将更改保存到 Zotero。",
   "annot_view_unsent_reason_no_pdf": "此标注所属的 PDF 已不在此 Zotero 文库中。",
   "annot_view_unsent_reason_too_large": "此标注对 Zotero 来说过大。缩短评论或减少标签可能有帮助。",
   "annot_view_unsent_reason_invalid": "Zotero 未接受此标注：{message}",

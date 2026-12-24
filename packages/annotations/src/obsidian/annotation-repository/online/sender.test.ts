@@ -55,6 +55,21 @@ const create = Effect.fnUntraced(function* (
   return made.kind === "created" ? made.annotationKey : "";
 });
 
+const IN_GROUP = {
+  group: { createdBy: {}, userID: USER_ID },
+  knownAccess: {
+    userID: USER_ID,
+    library: null,
+    groups: { [GROUP_ID]: "edit" },
+  },
+} as const;
+const letMembersEdit = (library: Online["zotero"]["library"]) => {
+  const { group } = library;
+  library.group = {
+    ...group!,
+    data: { ...group!.data, libraryEditing: "members" },
+  };
+};
 const POST = { match: ({ method }: { method: string }) => method === "POST" };
 
 describe("the unsent annotations go to Zotero", () => {
@@ -486,14 +501,7 @@ describe("when Zotero refuses", () => {
     "a group that the account left, and Try again sends the change when the group is back",
     () =>
       Effect.gen(function* () {
-        const online = yield* open({
-          group: { createdBy: {}, userID: USER_ID },
-          knownAccess: {
-            userID: USER_ID,
-            library: null,
-            groups: { [GROUP_ID]: "edit" },
-          },
-        });
+        const online = yield* open(IN_GROUP);
         const { zotero, service, onlineLibrary } = online;
         const key = `${NOTE}g${GROUP_ID}`;
         const refused = {
@@ -514,14 +522,70 @@ describe("when Zotero refuses", () => {
         expect(zotero.writes()).toEqual([]);
 
         const { library } = zotero;
-        const { group } = library;
-        library.group = {
-          ...group!,
-          data: { ...group!.data, libraryEditing: "members" },
-        };
+        letMembersEdit(library);
         zotero.api.groups.set(GROUP_ID, library);
         yield* service.retryWrite(key);
         yield* until(() => itemOf(online, NOTE)?.annotationComment === "mine");
+      }),
+  );
+
+  it.effect(
+    "a group that the account left, the changes of the own library still go",
+    () =>
+      Effect.gen(function* () {
+        const disk = deviceDisk();
+        const first = yield* open({ ...IN_GROUP, disk });
+        first.zotero.network.connected = false;
+        yield* first.service.createAnnotation(GROUP_ATTACHMENT, DRAFT);
+        yield* until(() => first.zotero.times.length > 0);
+        yield* first.service.undo(GROUP_ATTACHMENT);
+        yield* first.close;
+
+        const second = yield* open({
+          disk,
+          knownAccess: {
+            userID: USER_ID,
+            library: { access: "edit", notes: true },
+            groups: {},
+          },
+        });
+        yield* second.service.patchComment(NOTE, "mine");
+        yield* TestClock.adjust("10 seconds");
+
+        expect(itemOf(second, NOTE)).toMatchObject({
+          annotationComment: "mine",
+        });
+        const asked = second.zotero.times.length;
+        yield* TestClock.adjust("10 minutes");
+        expect(second.zotero.times).toHaveLength(asked);
+      }),
+  );
+
+  it.effect(
+    "a group that the account left, and the undo of a delete with a lost answer goes when the group is back",
+    () =>
+      Effect.gen(function* () {
+        const online = yield* open(IN_GROUP);
+        const { zotero, service, onlineLibrary } = online;
+        const { library } = zotero;
+        letMembersEdit(library);
+        zotero.api.inject({
+          match: ({ method }) => method === "DELETE",
+          loseAnswer: true,
+        });
+        yield* service.deleteAnnotation(`${NOTE}g${GROUP_ID}`);
+        yield* until(() => itemOf(online, NOTE) === undefined);
+        yield* service.undo(GROUP_ATTACHMENT);
+        zotero.api.leaveGroup(GROUP_ID);
+        yield* onlineLibrary.checkAccess;
+        yield* TestClock.adjust("10 seconds");
+        zotero.api.groups.set(GROUP_ID, library);
+        yield* onlineLibrary.checkAccess;
+        yield* until(() => itemOf(online, NOTE) !== undefined);
+
+        expect(itemOf(online, NOTE)).toMatchObject({
+          annotationComment: "some text comment",
+        });
       }),
   );
 

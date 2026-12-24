@@ -179,6 +179,18 @@ export function refusedBy(
   );
 }
 
+export function readRefused(
+  record: SendableAnnotation,
+  refusal: Refusal,
+): UnsentAnnotation {
+  const { delivery } = record.wish;
+  return withDelivery(record, {
+    kind: "refused",
+    refusal,
+    ...(delivery.kind === "unanswered" && { unanswered: delivery }),
+  });
+}
+
 function sameRequest(wish: SaveWish | DeleteWish): boolean {
   if (wish.delivery.kind !== "unanswered") return false;
   const { request } = wish.delivery;

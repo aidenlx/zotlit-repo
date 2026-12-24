@@ -40,7 +40,7 @@ export function opened(
 }
 
 const unrefused = (delivery: Delivery): Delivery =>
-  delivery.kind === "refused" ? READY : delivery;
+  delivery.kind === "refused" ? (delivery.unanswered ?? READY) : delivery;
 
 export function edited(
   record: UnsentAnnotation,
@@ -63,15 +63,22 @@ export function edited(
           changes: withEdit(wish, edit, copyOf(record)),
         },
       };
-    case "save":
+    case "save": {
+      const delivery = unrefused(wish.delivery);
+      const { changes } = wish;
       return {
         ...record,
         wish: {
           kind: "save",
-          changes: withEdit(wish, edit, newestCopy(record, row)),
-          delivery: unrefused(wish.delivery),
+          changes: withEdit(
+            { changes, delivery },
+            edit,
+            newestCopy(record, row),
+          ),
+          delivery,
         },
       };
+    }
   }
 }
 
@@ -120,8 +127,9 @@ export function erased(
           delivery: unrefused(wish.delivery),
         },
       };
-    case "save":
-      if (server === "never-sent" && wish.delivery.kind !== "unanswered")
+    case "save": {
+      const delivery = unrefused(wish.delivery);
+      if (server === "never-sent" && delivery.kind !== "unanswered")
         return { ...record, wish: { kind: "absent" } };
       return {
         ...record,
@@ -130,9 +138,10 @@ export function erased(
           saw: shownFields(record, row) ?? {},
           changes: wish.changes,
           theirs: clashes(wish.changes) ? copyOf(record)!.fields : null,
-          delivery: unrefused(wish.delivery),
+          delivery,
         },
       };
+    }
   }
 }
 
@@ -198,7 +207,7 @@ export function retried(record: UnsentAnnotation): UnsentAnnotation {
   const { wish } = record;
   return (wish.kind === "save" || wish.kind === "delete") &&
     wish.delivery.kind === "refused"
-    ? { ...record, wish: { ...wish, delivery: READY } }
+    ? { ...record, wish: { ...wish, delivery: unrefused(wish.delivery) } }
     : record;
 }
 

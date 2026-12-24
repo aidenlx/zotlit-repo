@@ -1,15 +1,16 @@
-import type {
-  Refusal,
-  UnsentAnnotation,
-} from "#core/unsent-annotation/model.ts";
-import { Effect, Layer, Option, Stream } from "effect";
+import type { UnsentAnnotation } from "#core/unsent-annotation/model.ts";
+import { Array as Arr, Effect, Layer, Option, Stream } from "effect";
 import type { App } from "obsidian";
 
 import { itemToTemplateBaseData } from "@zotlit/db/domain";
 import { awaitConfirm } from "@zotlit/obsidian-kit/confirm.ts";
 import { withLogCategory } from "@zotlit/plugin-kernel/effect-log.ts";
 import * as m from "@zotlit/plugin-messages/messages.ts";
-import type { PaperToDecide } from "@zotlit/plugin-services/obsidian/library-source/unsent-library.ts";
+import type { EditAccess } from "@zotlit/plugin-services/obsidian/library-source/online-access.ts";
+import type {
+  AnnotationToOpen,
+  PaperToDecide,
+} from "@zotlit/plugin-services/obsidian/library-source/unsent-library.ts";
 import { UnsentLibrary } from "@zotlit/plugin-services/obsidian/library-source/unsent-library.ts";
 import { ZoteroReads } from "@zotlit/zotero-reads/client/service.ts";
 
@@ -40,7 +41,29 @@ import { TargetOpener } from "#obsidian/attachment-open/open-target.ts";
 const lacksOnlyPermission = (record: UnsentAnnotation) =>
   !hasQuestion(record) && refusalOf(record)?.kind === "no-write-access";
 
+function reasonToDiscard(
+  record: UnsentAnnotation,
+  now: EditAccess,
+): string | null {
+  const groupID = groupOf(record);
+  if (groupID !== null && now.kind === "known" && !now.access.groups[groupID])
+    return m.annot_view_unsent_reason_left_group();
+  const refusal = refusalOf(record);
+  return refusal?.kind === "pdf-not-in-zotero" ? refusalText(refusal) : null;
+}
+
 const LABEL_LENGTH = 80;
+
+const nameOf = (record: UnsentAnnotation) => {
+  const { pageLabel } = markOf(shownFields(record, null) ?? {});
+  return (
+    copiedText(wordsOf(record)) ||
+    [
+      m.workbench_annotation_type({ type: record.type }),
+      ...(pageLabel ? [m.workbench_annotation_page({ page: pageLabel })] : []),
+    ].join(" · ")
+  );
+};
 
 const wordsOf = (record: UnsentAnnotation) => {
   const fields = shownFields(record, null) ?? {};
@@ -90,30 +113,47 @@ export const layerUnsentLibrary = (
       const papersOf = Effect.fnUntraced(function* (
         records: readonly UnsentAnnotation[],
       ) {
-        const first = new Map(
-          records.toReversed().map((record) => [record.attachmentKey, record]),
+        const byPdf = Object.values(
+          Arr.groupBy(records, ({ attachmentKey }) => attachmentKey),
         );
-        if (first.size === 0) return [];
-        const paperOf = yield* papersOn([...first.keys()]);
-        return Array.from(first, ([attachmentKey, record]): PaperToDecide => {
+        if (byPdf.length === 0) return [];
+        const paperOf = yield* papersOn(
+          byPdf.map(([{ attachmentKey }]) => attachmentKey),
+        );
+        return byPdf.flatMap((onPdf): PaperToDecide[] => {
+          const [{ attachmentKey }] = onPdf;
           const { item } = paperOf(attachmentKey);
-          return {
-            label: item
-              ? itemToTemplateBaseData({ item, tags: [] }).title
-              : copiedText(wordsOf(record)).slice(0, LABEL_LENGTH) || null,
+          const title =
+            item && itemToTemplateBaseData({ item, tags: [] }).title;
+          if (title)
+            return [
+              {
+                label: title,
+                attachmentKey,
+                annotationKeys: Arr.map(onPdf, ({ key }) => key),
+              },
+            ];
+          return onPdf.map((record) => ({
+            label: nameOf(record).slice(0, LABEL_LENGTH),
             attachmentKey,
-            annotationKey: record.key,
-          };
+            annotationKeys: [record.key],
+          }));
         });
       });
 
       const offerToDiscard = Effect.fnUntraced(
-        function* (record: UnsentAnnotation, refusal: Refusal) {
+        function* (record: UnsentAnnotation, reason: string) {
           const words = wordsOf(record);
+          const content = createFragment();
+          content.createEl("p", { text: nameOf(record) });
+          content.createEl("p", { text: reason });
           const discards = yield* awaitConfirm(
             {
-              title: m.annot_view_unsent_refused_title(),
-              content: refusalText(refusal),
+              title:
+                record.wish.kind === "delete"
+                  ? m.annot_view_unsent_refused_delete_title()
+                  : m.annot_view_unsent_refused_title(),
+              content,
               action: m.annot_view_conflict_discard(),
               destructive: true,
               ...(copiedText(words) !== "" && {
@@ -139,7 +179,7 @@ export const layerUnsentLibrary = (
       const open = Effect.fnUntraced(function* ({
         attachmentKey,
         annotationKey,
-      }: PaperToDecide) {
+      }: AnnotationToOpen) {
         const paperOf = yield* papersOn([attachmentKey]);
         const { gone, item } = paperOf(attachmentKey);
         const now = yield* access;
@@ -147,8 +187,8 @@ export const layerUnsentLibrary = (
           gone && now.kind === "known"
             ? yield* unsent.find(now.access.userID, annotationKey)
             : null;
-        const refusal = record && refusalOf(record);
-        if (refusal) return yield* offerToDiscard(record, refusal);
+        const reason = record && reasonToDiscard(record, now);
+        if (reason) return yield* offerToDiscard(record, reason);
         if (item && revealAnnotation) {
           revealAnnotation(annotationKey, {
             itemKey: item.indexedKey,

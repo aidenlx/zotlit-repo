@@ -464,7 +464,7 @@
       }
     }
   ],
-  "notice_unsent_decision_papers": "Your changes are not in Zotero yet. The Zotero page of the ZotLit settings lists each paper.",
+  "notice_unsent_decision_papers": "Your changes are not in Zotero yet. The Zotero page of the ZotLit settings lists them all.",
   "settings_db_data_dir_name": "Data directory override",
   "settings_db_data_dir_desc": "Override where ZotLit reads `zotero.sqlite`. Use only when Zotero runs on a non-default profile.",
   "settings_db_data_dir_auto": "Auto-detect",
@@ -1370,8 +1370,8 @@
       "declarations": ["input count", "local countPlural = count: plural"],
       "selectors": ["countPlural"],
       "match": {
-        "countPlural=one": "1 annotation needs your decision. Select the paper to open it at this annotation.",
-        "countPlural=*": "{count} annotations need your decision. Select a paper to open it at one of them."
+        "countPlural=one": "1 annotation needs your decision. Select the link to open the paper at this annotation.",
+        "countPlural=*": "{count} annotations need your decision. Select a link to open the paper at one of them."
       }
     }
   ],
@@ -3511,6 +3511,7 @@
   "annot_view_unsent_refused_title": "Not saved in Zotero",
   "annot_view_unsent_refused_delete_title": "Not deleted in Zotero",
   "annot_view_unsent_reason_no_access": "ZotLit has no permission to edit this Zotero library.",
+  "annot_view_unsent_reason_left_group": "This group is no longer in your Zotero account, so ZotLit cannot save your change there.",
   "annot_view_unsent_reason_no_pdf": "The PDF of this annotation is no longer in this Zotero library.",
   "annot_view_unsent_reason_too_large": "This annotation is too large for Zotero. A shorter comment or fewer tags can help.",
   "annot_view_unsent_reason_invalid": "Zotero did not accept this annotation: {message}",

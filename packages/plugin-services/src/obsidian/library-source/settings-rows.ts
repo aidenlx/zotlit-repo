@@ -230,7 +230,7 @@ const unsentLibrary = Effect.map(UnsentLibrary, (library) => library);
 
 function paperLink({ label }: PaperToDecide, open: () => void): HTMLElement {
   const link = createEl("a", {
-    text: label ?? m.link_notes_untitled(),
+    text: label,
     href: "#",
   });
   link.addEventListener("click", (event) => {
@@ -266,7 +266,15 @@ function unsentItem(ctx: SettingTabContext): SettingGroupItem<SettingsKey> {
                   ...state.toDecide.map((paper) =>
                     paperLink(
                       paper,
-                      () => void ctx.tab.run(leaveSettingsFor(open(paper))),
+                      () =>
+                        void ctx.tab.run(
+                          leaveSettingsFor(
+                            open({
+                              attachmentKey: paper.attachmentKey,
+                              annotationKey: paper.annotationKeys[0],
+                            }),
+                          ),
+                        ),
                     ),
                   ),
                 ),
