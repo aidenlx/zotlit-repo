@@ -40,6 +40,7 @@ import {
   moveAdjust,
   moveCapture,
   openTextDraft,
+  pressTool,
   refitTextDraft,
   sameFlat,
   sameFlatList,
@@ -51,10 +52,10 @@ import {
   selectCanShowQuestion,
   selectTextDraft,
   setCommenting,
-  setInFlight,
   setTagging,
   settlePendingStroke,
   settleTextDraft,
+  typeComment,
 } from "./reader-surface-state.ts";
 
 import { deadlineAfter } from "#__fixtures__/annotation-repository/capability.ts";
@@ -185,24 +186,9 @@ it("lets a captured selection take the place of a selected mark", () => {
     anchorAt: ANCHOR_AT,
     commenting: false,
     comment: "",
-    inFlight: false,
-  });
-});
-
-it("opens the comment sheet and marks a create in flight on the create variant", () => {
-  const surface = reader();
-  update(
-    surface,
-    captureSelection({ captured: CAPTURED, anchorAt: ANCHOR_AT }),
-  );
-
-  update(surface, setCommenting(true));
-  update(surface, setInFlight(true));
-
-  expect(current(surface).floating).toMatchObject({
-    kind: "create",
-    commenting: true,
-    inFlight: true,
+    tool: "highlight",
+    color: current(surface).colors.highlight,
+    step: "writing",
   });
 });
 
@@ -464,8 +450,9 @@ it.each([
   const surface = reader();
   update(
     surface,
-    captureSelection({ captured: CAPTURED, anchorAt: ANCHOR_AT, comment }),
+    captureSelection({ captured: CAPTURED, anchorAt: ANCHOR_AT }),
   );
+  update(surface, typeComment(comment));
 
   const { floating } = current(surface);
   expect(floating.kind === "create" && hasWords(floating)).toBe(words);
@@ -478,7 +465,7 @@ it("stands the create row down while its create is in flight", () => {
     captureSelection({ captured: CAPTURED, anchorAt: ANCHOR_AT }),
   );
 
-  update(surface, setInFlight(true));
+  update(surface, pressTool("highlight"));
 
   const row = selectCreateRow(current(surface));
   expect(row.find(({ id }) => id === "highlight")).toMatchObject({

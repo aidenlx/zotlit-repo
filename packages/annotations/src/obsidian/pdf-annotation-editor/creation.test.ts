@@ -340,6 +340,7 @@ async function reader(
     surface,
     focusReader: reader.focusReader,
     reportCreateFailure: reader.reportCreateFailure,
+    settled: () => reader.settled(),
     sync: () => reader.sync(),
     close() {
       closed = true;
@@ -360,7 +361,7 @@ async function reader(
     slot: document.body.createDiv(),
     async selectText(rects = boxes(), gesture: Gesture = {}) {
       this.startSelecting(rects, gesture);
-      await creation.settled;
+      await reader.settled();
     },
     startSelecting(
       rects = boxes(),
@@ -512,7 +513,7 @@ it("leaves a selection off the pages to the rest of the view", async () => {
     new PointerEvent("pointerdown", { clientX: 100, clientY: 100 }),
   );
   open.creation.settle();
-  await open.creation.settled;
+  await open.settled();
 
   expect(open.selections).toEqual([]);
   expect(open.notices).toEqual([]);
@@ -566,7 +567,7 @@ it.each([
       new MouseEvent("mousedown", { ...at, detail: clicks }),
     );
     document.dispatchEvent(new PointerEvent("pointerup", at));
-    await open.creation.settled;
+    await open.settled();
 
     expect(open.selections[0]?.pointer?.mode).toBe(mode);
   },
@@ -595,7 +596,7 @@ it("places a selection made from the keyboard once it rests", async () => {
   open.creation.changed();
   expect(open.selections).toEqual([]);
   await vi.advanceTimersByTimeAsync(1000);
-  await open.creation.settled;
+  await open.settled();
 
   expect(open.popup()).not.toBeNull();
   const pointer = open.selections[0]?.pointer;
@@ -611,7 +612,7 @@ it("selects the text of the page in view on Ctrl+A, and nothing of the reader ar
   vi.spyOn(Range.prototype, "getClientRects").mockReturnValue(boxes() as never);
 
   const event = open.key({ key: "a", ctrlKey: true });
-  await open.creation.settled;
+  await open.settled();
 
   expect(event.defaultPrevented).toBe(true);
   expect(selection.toString()).toBe("Scientific visualization");
@@ -624,7 +625,7 @@ it("says so on Ctrl+A over a page with no text", async () => {
   open.liveSelection(null);
 
   open.key({ key: "a", ctrlKey: true });
-  await open.creation.settled;
+  await open.settled();
 
   expect(open.popup()).toBeNull();
   expect(noticeTexts(open.notices)).toHaveLength(1);
@@ -642,7 +643,7 @@ it("says the page is still loading on Ctrl+A while the page in view has no view 
   const selection = open.liveSelection(null);
 
   open.key({ key: "a", ctrlKey: true });
-  await open.creation.settled;
+  await open.settled();
 
   expect(selection.toString()).toBe("");
   expect(noticeTexts(open.notices)).toHaveLength(1);
@@ -654,7 +655,7 @@ it("says the page is still loading on Ctrl+A before its text layer is drawn", as
   const selection = open.liveSelection(null);
 
   open.key({ key: "a", ctrlKey: true });
-  await open.creation.settled;
+  await open.settled();
 
   expect(selection.toString()).toBe("");
   expect(open.popup()).toBeNull();
@@ -762,7 +763,7 @@ it("says so when the selection has left the view by the time it is placed", asyn
       width: PAGE_BOX.width,
       height: 600,
     });
-  await open.creation.settled;
+  await open.settled();
 
   expect(open.popup()).toBeNull();
   expect(noticeTexts(open.notices)).toHaveLength(1);
@@ -777,7 +778,7 @@ it("leaves a selection of white space alone, as a double click on a space makes"
   space.dispatchEvent(new PointerEvent("pointerdown", { ...at, detail: 0 }));
   space.dispatchEvent(new MouseEvent("mousedown", { ...at, detail: 2 }));
   document.dispatchEvent(new PointerEvent("pointerup", at));
-  await open.creation.settled;
+  await open.settled();
 
   expect(open.selections).toEqual([]);
   expect(open.notices).toEqual([]);
@@ -794,7 +795,7 @@ it("places a long touch that the browser cancels, once the selection rests", asy
   );
   open.creation.cancel(new PointerEvent("pointercancel", touch));
   await vi.advanceTimersByTimeAsync(1000);
-  await open.creation.settled;
+  await open.settled();
 
   expect(open.popup()).not.toBeNull();
 });
@@ -928,8 +929,7 @@ it("places a selection made while a create saves, once the create ends", async (
 
   open.startSelecting();
   answer();
-  await open.creation.created;
-  await open.creation.settled;
+  await open.settled();
 
   expect(open.drafts).toHaveLength(1);
   expect(open.popup()).not.toBeNull();
@@ -966,7 +966,7 @@ it("writes the rectangles and the text the page's characters give", async () => 
   await open.selectText();
 
   open.press("h");
-  await open.creation.created;
+  await open.settled();
 
   const position = {
     pageIndex: 0,
@@ -995,7 +995,7 @@ it("opens nothing for a selection that collapsed before it was placed", async ()
   vi.spyOn(window, "getSelection").mockReturnValue(
     selectionOf({ rangeCount: 0, isCollapsed: true }),
   );
-  await open.creation.settled;
+  await open.settled();
 
   expect(open.popup()).toBeNull();
 });
@@ -1012,7 +1012,7 @@ it("saves the comment with the create from the sheet's commit, named for the mar
     .querySelector<HTMLButtonElement>("button.mod-cta")!;
 
   commit.click();
-  await open.creation.created;
+  await open.settled();
 
   expect(open.drafts.map(({ comment }) => comment)).toEqual(["worth quoting"]);
 });
@@ -1067,7 +1067,7 @@ it.each<[string, (open: Reader) => void]>([
     typeComment(open, "worth quoting");
 
     closePopup(open);
-    await open.creation.created;
+    await open.settled();
 
     expect(open.drafts).toMatchObject([
       {
@@ -1097,7 +1097,7 @@ effectIt.effect.each<[string, (open: Reader) => void]>([
       typeComment(open, "worth quoting");
 
       closePopup(open);
-      yield* Effect.promise(async () => open.creation.created);
+      yield* Effect.promise(async () => open.settled());
 
       expect(online.disk.records()).toMatchObject([
         { wish: { changes: { comment: { to: "worth quoting" } } } },
@@ -1112,7 +1112,7 @@ it("saves the typed comment on its own text when the user selects other text", a
   typeComment(open, "worth quoting");
 
   await open.selectText();
-  await open.creation.created;
+  await open.settled();
 
   expect(open.drafts.map(({ comment }) => comment)).toEqual(["worth quoting"]);
   expect(open.popup()).not.toBeNull();
@@ -1148,7 +1148,7 @@ it.each<[string, (open: Reader) => void]>([
     pressIcon(open, "comment");
 
     save(open);
-    await open.creation.created;
+    await open.settled();
     scrollBack(open);
     await open.selectText();
     open.press("c");
@@ -1171,7 +1171,7 @@ it.each<[string, (open: Reader) => void]>([
 
   open.press("Escape");
   scrollAway(open);
-  await open.creation.created;
+  await open.settled();
 
   expect(open.drafts).toEqual([]);
 });
@@ -1183,7 +1183,7 @@ it("saves a typed comment one time when its save button is pressed and the text 
 
   open.popup()!.querySelector<HTMLButtonElement>("button.mod-cta")!.click();
   scrollAway(open);
-  await open.creation.created;
+  await open.settled();
 
   expect(open.drafts.map(({ comment }) => comment)).toEqual(["worth quoting"]);
 });
@@ -1207,13 +1207,13 @@ it.each<[string, (open: Reader) => void]>([
     open.zotero.answerNextWrite(() => createRefused());
 
     closePopup(open);
-    await open.creation.created;
+    await open.settled();
     scrollBack(open);
 
     expect(typedIn(open)).toBe("worth quoting");
     expect(open.reportCreateFailure).toHaveBeenCalledOnce();
     open.pressEmpty();
-    await open.creation.created;
+    await open.settled();
     expect(open.zotero.at("MADE2345")?.comment).toBe("worth quoting");
   },
 );
@@ -1246,7 +1246,7 @@ it("commits a released selection at once while a tool is armed", async () => {
 
   open.press("u");
   await open.selectText();
-  await open.creation.created;
+  await open.settled();
 
   expect(open.drafts.map(({ type }) => type)).toEqual(["underline"]);
   expect(open.popup()).toBeNull();
@@ -1275,7 +1275,7 @@ it("writes nothing under a block, and leaves the notice to the binding", async (
   await open.selectText();
 
   open.press("h");
-  await open.creation.created;
+  await open.settled();
 
   expect(open.drafts).toEqual([]);
 });
@@ -1317,13 +1317,11 @@ it("creates a drag released while an armed create is still in flight, once that 
   const answer = open.zotero.holdWrites();
   open.press("u");
   open.startSelecting();
-  await open.creation.settled;
+  await vi.waitFor(() => expect(open.sorted).toHaveLength(1));
 
   open.startSelecting();
   answer();
-  await open.creation.created;
-  await open.creation.settled;
-  await open.creation.created;
+  await open.settled();
 
   expect(open.drafts.map(({ type }) => type)).toEqual([
     "underline",
@@ -1426,7 +1424,7 @@ async function imageReader(
       pointer("pointerdown", from);
       pointer("pointermove", to);
       pointer("pointerup", to);
-      await surfaces.creation.created;
+      await surfaces.settled();
     },
     key(name: string) {
       surfaces.key({ key: name });
@@ -1467,7 +1465,7 @@ it.each(["note", "ink"] as const)(
     for (const x of [100, 200, 300]) {
       update(open.surface, arm(tool));
       open.finger({ x, y: 300 });
-      await open.creation.created;
+      await open.settled();
     }
 
     expect(open.drafts.map(({ type }) => type)).toEqual([tool, tool, tool]);
@@ -1481,7 +1479,7 @@ it.each(["image", "ink"] as const)(
     update(open.surface, arm(tool));
 
     const moved = open.finger({ x: 100, y: 100 }, { x: 300, y: 300 });
-    await open.creation.created;
+    await open.settled();
 
     expect(moved).toEqual({ scrolled: false, swiped: false });
     expect(open.drafts.map(({ type }) => type)).toEqual([tool]);
@@ -1500,7 +1498,7 @@ it("makes a note for a tap whose finger moves a little, and none for a swipe", a
     { x: 130, y: 300 },
   );
   open.finger({ x: 200, y: 300 }, { x: 206, y: 300 });
-  await open.creation.created;
+  await open.settled();
 
   expect(open.drafts.map(({ position }) => position)).toEqual([
     { pageIndex: 0, rects: [[189, 481, 211, 503]] },
@@ -1512,7 +1510,7 @@ it("leaves a note by the page edge unclamped, as Zotero does", async () => {
 
   open.pointer("pointerdown", [5, 787]);
   open.pointer("pointerup", [5, 787]);
-  await open.creation.created;
+  await open.settled();
 
   expect(open.drafts.map(({ position }) => position)).toEqual([
     { pageIndex: 0, rects: [[-6, -6, 16, 16]] },
@@ -1533,7 +1531,7 @@ it.each([
   discard(open);
   open.pointer("pointerup", [100, 100]);
   open.pointer("pointerup", [200, 200], 2);
-  await open.creation.created;
+  await open.settled();
 
   expect(open.drafts).toEqual([]);
 });
@@ -1592,7 +1590,7 @@ function secondInkView(open: ImageReader) {
       pointer("pointerdown", from);
       pointer("pointermove", to);
       pointer("pointerup", to);
-      await surfaces.creation.created;
+      await surfaces.settled();
     },
     [Symbol.dispose]() {
       surfaces[Symbol.dispose]();
@@ -1659,7 +1657,7 @@ it.each([
   discard(open);
   open.pointer("pointerup", [150, 150]);
   open.pointer("pointerup", [200, 200], 2);
-  await open.creation.created;
+  await open.settled();
 
   expect(open.drafts).toEqual([]);
   expect(current(open.surface).liveStroke).toBeNull();
@@ -1672,7 +1670,7 @@ it("saves a stroke in the colour it was pressed in", async () => {
   open.pointer("pointerdown", [100, 100]);
   open.key("5");
   open.pointer("pointerup", [100, 100]);
-  await open.creation.created;
+  await open.settled();
   expect(open.drafts).toHaveLength(1);
 
   expect(current(open.surface).colors.ink).toBe(ANNOTATION_COLORS[4]);
@@ -1695,10 +1693,12 @@ it("creates an image while an ink stroke still saves", async () => {
   expect(open.drafts).toHaveLength(1);
 
   update(open.surface, arm("image"));
-  await open.drag([300, 292], [100, 100]);
+  open.pointer("pointerdown", [300, 292]);
+  open.pointer("pointermove", [100, 100]);
+  open.pointer("pointerup", [100, 100]);
+  await vi.waitFor(() => expect(open.revealed).toEqual(["MADE2345"]));
 
   expect(open.drafts.map(({ type }) => type)).toEqual(["ink", "image"]);
-  expect(open.revealed).toEqual(["MADE2345"]);
   inkAnswered.resolve();
   await vi.waitFor(() => expect(open.zotero.at("MADE2346")?.type).toBe("ink"));
 });
@@ -1720,7 +1720,7 @@ it("draws while an earlier stroke saves, and creates in release order", async ()
   const answerSecond = open.zotero.holdWrites();
   await vi.waitFor(() => expect(open.drafts).toHaveLength(2));
   answerSecond();
-  await open.creation.created;
+  await open.settled();
 
   expect(open.drafts.map(({ position }) => position)).toEqual([
     { pageIndex: 0, width: 2, paths: [[100, 692]] },
@@ -1739,7 +1739,7 @@ it("sends no stroke still waiting behind a create when its view closes", async (
 
   open[Symbol.dispose]();
   answerFirst();
-  await open.creation.created;
+  await open.settled();
 
   expect(open.drafts.map(({ position }) => position)).toEqual([
     { pageIndex: 0, width: 2, paths: [[100, 692]] },
@@ -1772,7 +1772,7 @@ it("takes a stroke off the page and says why when editing lapsed while it waited
     ingestCapability({ kind: "read-only", reason: "zotero-unavailable" }, NOW),
   );
   answer();
-  await open.creation.created;
+  await open.settled();
 
   expect(open.drafts).toHaveLength(1);
   expect(open.gestures.reportBlockedGesture).toHaveBeenCalledOnce();
@@ -1816,7 +1816,7 @@ it("finishes a stroke that reaches the position ceiling as its own Annotation, a
   expect(open.creation.capturing).toBe(true);
   expect(current(open.surface)).toMatchObject({ armed: "ink" });
   open.pointer("pointerup", samples.at(-1)!);
-  await open.creation.created;
+  await open.settled();
   expect(open.drafts).toHaveLength(2);
 
   const [first, second] = open.drafts.map(({ position }) => position);
@@ -1889,7 +1889,7 @@ it("says why when a Text Draft's create reply is lost, and takes the draft off t
 
   typeDraft(open, "Typed");
   open.key("Escape");
-  await open.creation.created;
+  await open.settled();
 
   expect(open.drafts).toHaveLength(1);
   expect(open.reportCreateFailure.mock.calls).toHaveLength(1);
@@ -1906,7 +1906,7 @@ it("says why a Text Draft finished after editing lapsed was not created", async 
   typeDraft(open, "Typed");
   update(open.surface, ingestCapability(lapsed, NOW));
   open.key("Escape");
-  await open.creation.created;
+  await open.settled();
 
   expect(open.drafts).toEqual([]);
   expect(open.reportCreateFailure.mock.calls).toEqual([
@@ -1928,7 +1928,7 @@ it("creates a Text Draft finished as the view closes, from the page it read at t
     await document_.read();
     document_.close();
   }
-  await open.creation.created;
+  await open.settled();
 
   expect(open.reportCreateFailure).not.toHaveBeenCalled();
   expect(open.drafts).toEqual([
@@ -1966,7 +1966,7 @@ it("creates a Text Draft the view closes on before the Page Label pass ends, wit
     await structure.page(0);
   }
   structure.close();
-  await open.creation.created;
+  await open.settled();
 
   expect(open.reportCreateFailure).not.toHaveBeenCalled();
   expect(open.drafts).toMatchObject([
@@ -1985,7 +1985,7 @@ it("stops an image create waiting for PDF geometry when its view closes", async 
 
   open[Symbol.dispose]();
   read.resolve("00000|000100|00100");
-  await open.creation.created;
+  await open.settled();
 
   expect(open.drafts).toEqual([]);
   expect(open.reportCreateFailure).not.toHaveBeenCalled();
@@ -2007,7 +2007,7 @@ it("waits for a create Zotero holds when its view closes, and says why it failed
 
   open[Symbol.dispose]();
   reply.reject(new AbortError("The reply was lost"));
-  await open.creation.created;
+  await open.settled();
 
   expect(open.reportCreateFailure.mock.calls).toHaveLength(1);
 });
@@ -2021,7 +2021,7 @@ it("says a create's outcome is unknown when its PDF geometry read fails", async 
   open.pointer("pointerdown", [100, 100]);
   open.pointer("pointermove", [200, 200]);
   open.pointer("pointerup", [200, 200]);
-  await open.creation.created;
+  await open.settled();
 
   expect(open.drafts).toEqual([]);
   expect(open.reportCreateFailure.mock.calls).toHaveLength(1);
@@ -2040,7 +2040,7 @@ it("says nothing of a create that landed when what follows it fails, and logs it
   open.pointer("pointerdown", [100, 100]);
   open.pointer("pointermove", [200, 200]);
   open.pointer("pointerup", [200, 200]);
-  await open.creation.created;
+  await open.settled();
 
   expect(open.drafts).toHaveLength(1);
   expect(open.reportCreateFailure).not.toHaveBeenCalled();
@@ -2064,7 +2064,7 @@ it("annotates the text that the reader selected itself, and clears that selectio
 
   const quote = onPage(0, "Scientific visualization");
   selection.select({ text: quote.text, pages: [quote] });
-  await open.creation.settled;
+  await open.settled();
   open.creation.press(
     new PointerEvent("pointerdown", { clientX: 100, clientY: 100 }),
   );
@@ -2072,7 +2072,7 @@ it("annotates the text that the reader selected itself, and clears that selectio
   expect(open.popup()).not.toBeNull();
 
   open.press("h");
-  await open.creation.created;
+  await open.settled();
 
   expect(open.drafts).toEqual([
     expect.objectContaining({
@@ -2105,7 +2105,7 @@ it.each([
     const rects = [line(from), line(to - 9)];
 
     selection.select({ text, pages: [{ pageIndex: 0, text, rects }] });
-    await open.creation.settled;
+    await open.settled();
 
     const { x, y, clearTop } = open.creation.anchor()!;
     const place = topAroundText({ x, y, clearTop: clearTop! }, height, {
@@ -2134,7 +2134,7 @@ it("keeps the popup clear of a selection end on the next page", async () => {
   });
 
   selection.select({ text: "two lines", pages: [page(0, 300), page(1, 40)] });
-  await open.creation.settled;
+  await open.settled();
 
   const { x, y, clearTop } = open.creation.anchor()!;
   const place = topAroundText({ x, y, clearTop: clearTop! }, 40, {
@@ -2172,7 +2172,7 @@ it.each<{
     await using open = await reader({ readerSelection: selection });
     const select = async (text: string) => {
       selection.select({ text, pages: [onPage(0, text)] });
-      await open.creation.settled;
+      await open.settled();
     };
     await select("Scientific");
     write(open);
@@ -2182,7 +2182,7 @@ it.each<{
     await select("Scientific visualization");
     const typed = typedIn(open);
     open.press("u");
-    await open.creation.created;
+    await open.settled();
 
     expect(whileMoving).toBeNull();
     expect(typed).toBe(inField);
@@ -2199,12 +2199,12 @@ it("saves the typed comment when the view closes while a finger moves an end of 
   await using open = await reader({ readerSelection: selection });
   const quote = onPage(0, "Scientific visualization");
   selection.select({ text: quote.text, pages: [quote] });
-  await open.creation.settled;
+  await open.settled();
   typeComment(open, "worth quoting");
 
   selection.select("adjusting");
   open.close();
-  await open.creation.created;
+  await open.settled();
 
   expect(open.drafts).toMatchObject([
     { text: quote.text, comment: "worth quoting" },
@@ -2227,11 +2227,11 @@ it.each<
   await using open = await reader({ readerSelection: selection });
   const quote = onPage(0, "Scientific visualization");
   selection.select({ text: quote.text, pages: [quote] });
-  await open.creation.settled;
+  await open.settled();
   typeComment(open, "worth quoting");
 
   closePopup(open, selection);
-  await open.creation.created;
+  await open.settled();
 
   expect(open.drafts).toMatchObject([
     { text: quote.text, comment: "worth quoting" },
@@ -2239,12 +2239,72 @@ it.each<
   expect(selection.get()).toBeNull();
 });
 
+it("saves a comment that came back after a refusal, on the same tool and color, when a finger taps the page", async () => {
+  const selection = readerSelection();
+  await using open = await reader({ readerSelection: selection });
+  const quote = onPage(0, "Scientific visualization");
+  selection.select({ text: quote.text, pages: [quote] });
+  await open.settled();
+  typeComment(open, "worth quoting");
+  open.zotero.answerNextWrite(() => createRefused());
+  pressIcon(open, "underline");
+  selection.select(null);
+  await open.settled();
+  expect(typedIn(open)).toBe("worth quoting");
+
+  const at = { clientX: 100, clientY: 100 };
+  open.creation.press(new PointerEvent("pointerdown", at));
+  open.creation.settle(new PointerEvent("pointerup", at));
+  await open.settled();
+
+  expect(open.zotero.at("MADE2345")).toMatchObject({
+    type: "underline",
+    comment: "worth quoting",
+  });
+  expect(open.popup()).toBeNull();
+});
+
+it("keeps what is typed while the save of the comment is out as it was sent, and closes the popup also after a press in it", async () => {
+  await using open = await reader();
+  await open.selectText();
+  typeComment(open, "worth quoting");
+  const answer = open.zotero.holdWrites();
+
+  pressIcon(open, "highlight");
+  const saving = commentView(open.popup()!)!.state.readOnly;
+  const inPopup = open.popup()!;
+  inPopup.addEventListener("pointerdown", (event) =>
+    open.creation.press(event),
+  );
+  inPopup.dispatchEvent(new PointerEvent("pointerdown"));
+  answer();
+  await open.settled();
+
+  expect(saving).toBe(true);
+  expect(open.popup()).toBeNull();
+  expect(open.revealed).toEqual(["MADE2345"]);
+});
+
+it("saves the comment when the view closes just after a tool is pressed", async () => {
+  await using open = await reader();
+  await open.selectText();
+  typeComment(open, "worth quoting");
+
+  pressIcon(open, "underline");
+  open.close();
+  await open.settled();
+
+  expect(open.drafts).toMatchObject([
+    { type: "underline", comment: "worth quoting" },
+  ]);
+});
+
 it("keeps the reader's selection with no comment while its text is out of view", async () => {
   const selection = readerSelection();
   await using open = await reader({ readerSelection: selection });
   const quote = onPage(0, "Scientific visualization");
   selection.select({ text: quote.text, pages: [quote] });
-  await open.creation.settled;
+  await open.settled();
 
   scrollAway(open);
   expect(open.popup()).toBeNull();
@@ -2262,10 +2322,10 @@ it("keeps the first two pages of a longer selection of the reader, and says so",
     text: "one two three",
     pages: [onPage(0, "one"), onPage(1, "two"), onPage(2, "three")],
   });
-  await open.creation.settled;
+  await open.settled();
   const shown = selection.get();
   open.press("h");
-  await open.creation.created;
+  await open.settled();
 
   expect(open.notices).toHaveLength(1);
   expect(shown).toMatchObject({ text: "one two" });

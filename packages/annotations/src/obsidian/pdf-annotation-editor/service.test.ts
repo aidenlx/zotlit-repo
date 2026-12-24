@@ -328,9 +328,7 @@ function paintedPage() {
     page,
     reader,
     view,
-    dragAcrossGlyph: async (
-      service: Awaited<ReturnType<typeof PdfAnnotationEditor>>,
-    ) => {
+    dragAcrossGlyph: async () => {
       const range = document.createRange();
       range.selectNodeContents(textLayer);
       vi.spyOn(Range.prototype, "getClientRects").mockReturnValue([
@@ -357,7 +355,7 @@ function paintedPage() {
         }),
       );
       document.dispatchEvent(new PointerEvent("pointerup", { bubbles: true }));
-      await service.bindings[0]!.settled;
+      await vi.waitFor(() => expect(createPopup()).not.toBeNull());
       vi.restoreAllMocks();
     },
     cleanup: () => {
@@ -386,7 +384,7 @@ it("reads the text structure of a document the reader opened after the binding a
 
   painted.reader.openDocument();
   painted.reader.renderFirstPage();
-  await painted.dragAcrossGlyph(service);
+  await painted.dragAcrossGlyph();
 
   expect(createPopup()).not.toBeNull();
   painted.cleanup();
@@ -425,13 +423,13 @@ it("reads the text structure again once the view reopened its document", async (
     ...(await standingDeps()),
   });
   await service.bindings[0]!.refreshed;
-  await painted.dragAcrossGlyph(service);
+  await painted.dragAcrossGlyph();
   const readsOfOld = painted.page.pdfPage.getTextContent.mock.calls.length;
 
   const reopened = pageView();
   painted.reader.reloadDocument(readerDocument(reopened));
   painted.reader.renderFirstPage();
-  await painted.dragAcrossGlyph(service);
+  await painted.dragAcrossGlyph();
 
   expect(reopened.pdfPage.getTextContent).toHaveBeenCalledOnce();
   expect(painted.page.pdfPage.getTextContent).toHaveBeenCalledTimes(readsOfOld);

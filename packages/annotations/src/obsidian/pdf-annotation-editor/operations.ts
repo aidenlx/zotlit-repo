@@ -120,7 +120,6 @@ const UNKNOWN_OUTCOME = {
 export type CreateWrite = Effect.Effect<string | null>;
 
 export interface CreateSeam {
-  begin: () => void;
   created: (annotationKey: string) => void;
   failed: (reason: string) => void;
   end: (annotationKey: string | null) => void;
@@ -183,9 +182,7 @@ export const createMark = Effect.fn("PdfAnnotationEditor.createMark")(
         ),
       );
       return Effect.acquireUseRelease(
-        annotations
-          .hold([attachmentKey])
-          .pipe(Effect.tap(() => Effect.sync(() => seam.begin()))),
+        annotations.hold([attachmentKey]),
         () =>
           Effect.flatMap(send, (outcome) => {
             if (outcome.kind === "failed") {

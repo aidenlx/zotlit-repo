@@ -102,7 +102,8 @@ export class MarkPopupHost implements Disposable {
   #place(options: { refresh: boolean }): void {
     const state = current(this.#deps.surface);
     const { floating } = state;
-    const adjusting = floating.kind === "create" && floating.adjusting;
+    const adjusting =
+      floating.kind === "create" && floating.step === "adjusting";
     const variant =
       drawsNoPopup(floating) ||
       adjusting ||
