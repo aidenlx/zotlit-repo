@@ -1,5 +1,5 @@
 import { it } from "@effect/vitest";
-import { Clock, Effect, Stream } from "effect";
+import { Clock, Effect, Fiber, Stream } from "effect";
 import { TestClock } from "effect/testing";
 import { assert, describe, expect } from "vitest";
 
@@ -156,6 +156,42 @@ describe("the unsent annotations go to Zotero", () => {
 
       expect(zotero.times[0]! - last).toBeGreaterThanOrEqual(1000);
     }),
+  );
+
+  it.effect.each(["the typed text", "a color"])(
+    "with the last words, when a write of %s to the disk ends after them",
+    (first) =>
+      Effect.gen(function* () {
+        const online = yield* open();
+        const { service, disk, zotero } = online;
+        const started = Promise.withResolvers<void>();
+        const gate = Promise.withResolvers<void>();
+        disk.writing = () => {
+          started.resolve();
+          return gate.promise;
+        };
+        yield* service.editTextField("comment", NOTE, "first");
+        const ending = yield* Effect.forkChild(
+          first === "a color"
+            ? service.patchColor(NOTE, "#ff6666")
+            : TestClock.adjust("500 millis"),
+          { startImmediately: true },
+        );
+        yield* Effect.promise(() => started.promise);
+        yield* service.editTextField("comment", NOTE, "first and second");
+        gate.resolve();
+        yield* Fiber.join(ending);
+
+        yield* until(() => zotero.writes().length > 0);
+        yield* allSent(online);
+        expect(zotero.writes()).toEqual(["POST"]);
+        expect(itemOf(online, NOTE)).toMatchObject({
+          annotationComment: "first and second",
+        });
+        expect(disk.records()).toMatchObject([
+          { server: { fields: { comment: "first and second" } } },
+        ]);
+      }),
   );
 
   it.effect("one time, when the answer of Zotero is lost", () =>

@@ -673,3 +673,32 @@ it.effect("stores what the user types within half a second", () =>
     ]);
   }),
 );
+
+it.effect("stores the last words when an earlier write ends after them", () =>
+  Effect.gen(function* () {
+    const { service, disk, shown } = yield* open();
+    const started = Promise.withResolvers<void>();
+    const gate = Promise.withResolvers<void>();
+    disk.writing = () => {
+      started.resolve();
+      return gate.promise;
+    };
+    yield* service.editTextField("comment", NOTE, "first");
+    yield* TestClock.adjust("500 millis");
+    yield* Effect.promise(() => started.promise);
+    yield* service.editTextField("comment", NOTE, "first and second");
+    const ended = Promise.withResolvers<void>();
+    disk.writing = async () => ended.resolve();
+    gate.resolve();
+    yield* Effect.promise(() => gate.promise);
+    yield* TestClock.adjust("1 second");
+    yield* Effect.promise(() => ended.promise);
+
+    (yield* expected(shown(NOTE))).toMatchObject({
+      comment: "first and second",
+    });
+    expect(disk.records()).toMatchObject([
+      { wish: { changes: { comment: { to: "first and second" } } } },
+    ]);
+  }),
+);
