@@ -1384,6 +1384,24 @@ esac
     expect(held.output()).not.toContain("NOT REPAIRED");
   });
 
+  it("removes the test vault that an earlier hold left behind the open vault", async () => {
+    const vaults: Record<string, Record<string, string>> = {
+      Home: {},
+      Work: {},
+      ZotLitTest: { ".zotlit-test-vault.json": '{"home":"Work"}' },
+    };
+    const page = obsidianMobile(vaults);
+    page.databases.add("ZotLitTest-cache");
+    const { env } = await macWithEmulator({
+      pagePort: await answeringPage(page.answer),
+    });
+    const held = await start(run("--", "true"), env);
+    expect(await held.code()).toBe(0);
+    expect(Object.keys(vaults)).toEqual(["Home", "Work"]);
+    expect([...page.databases]).toEqual([]);
+    expect(page.stored["mobile-selected-vault"]).toBeUndefined();
+  });
+
   it("puts only a build that connects to the simulated Zotero of the vault", async () => {
     const page = obsidianMobile({ Home: {} });
     const { env } = await macWithEmulator({

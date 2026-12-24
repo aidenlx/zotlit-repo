@@ -1,4 +1,5 @@
 import type {
+  GroupNames,
   QueryFileDataset,
   QueryFileGroupValue,
   QueryFileView,
@@ -7,6 +8,7 @@ import type { QueryViewRow } from "#worker/item-query/query-view.ts";
 
 import type { LayoutRow } from "@zotlit/annotations/obsidian/annot-view/layout.tsx";
 import { compareStrings } from "@zotlit/item-query";
+import * as m from "@zotlit/plugin-messages/messages.ts";
 
 import { datasetSpec, grouping } from "./datasets.ts";
 
@@ -19,6 +21,7 @@ export function groupPaths(
 export interface LayoutGroup {
   value: QueryFileGroupValue;
   label: string;
+  defaultLabel: string;
   count: number;
   shown: boolean;
 }
@@ -29,13 +32,26 @@ export interface LayoutRows {
   count: number;
 }
 
+const groupKey = (value: QueryFileGroupValue): string => value ?? "";
+
+const nameOf = (names: GroupNames, key: string): string | undefined =>
+  Object.hasOwn(names, key) ? names[key] : undefined;
+
+type LabeledValue = { value: string; label: string };
+
+function compareLabels(a: LabeledValue, b: LabeledValue): number {
+  const byLabel = compareStrings(a.label, b.label);
+  return byLabel !== 0 ? byLabel : compareStrings(a.value, b.value);
+}
+
 export function layoutRows(
   rows: readonly QueryViewRow[],
   {
     from,
     groupBy,
     groupOrder,
-  }: Pick<QueryFileView, "from" | "groupBy" | "groupOrder">,
+    groupNames = {},
+  }: Pick<QueryFileView, "from" | "groupBy" | "groupOrder" | "groupNames">,
 ): LayoutRows {
   const base = (row: QueryViewRow): LayoutRow => ({
     annotationKey: row.indexedKey,
@@ -46,15 +62,14 @@ export function layoutRows(
     return { rows: rows.map(base), groups: [], count: rows.length };
   const groups = new Map<
     QueryFileGroupValue,
-    { label: string; rows: LayoutRow[] }
+    { label: string; defaultLabel: string; rows: LayoutRow[] }
   >();
   for (const row of rows)
-    for (const { value, label } of by.place(row)) {
-      const group = groups.get(value) ?? { label, rows: [] };
-      group.rows.push({
-        ...base(row),
-        group: { key: value ?? "", label },
-      });
+    for (const { value, label: defaultLabel } of by.place(row)) {
+      const key = groupKey(value);
+      const label = nameOf(groupNames, key) ?? defaultLabel;
+      const group = groups.get(value) ?? { label, defaultLabel, rows: [] };
+      group.rows.push({ ...base(row), group: { key, label } });
       groups.set(value, group);
     }
   const sign = groupBy.direction === "DESC" ? -1 : 1;
@@ -63,9 +78,10 @@ export function layoutRows(
     .sort(
       (a, b) =>
         sign *
-        (compareStrings(groups.get(a)!.label, groups.get(b)!.label) !== 0
-          ? compareStrings(groups.get(a)!.label, groups.get(b)!.label)
-          : compareStrings(a, b)),
+        compareLabels(
+          { value: a, label: groups.get(a)!.label },
+          { value: b, label: groups.get(b)!.label },
+        ),
     );
   if (groups.has(null)) order.push(null);
   let hidden: QueryFileGroupValue[] = [];
@@ -77,6 +93,7 @@ export function layoutRows(
   const summary = (value: QueryFileGroupValue, shown: boolean) => ({
     value,
     label: groups.get(value)!.label,
+    defaultLabel: groups.get(value)!.defaultLabel,
     count: groups.get(value)!.rows.length,
     shown,
   });
@@ -88,4 +105,42 @@ export function layoutRows(
     ],
     count: new Set(shownRows.map((row) => row.annotationKey)).size,
   };
+}
+
+export interface NameableGroup {
+  readonly group: string;
+  readonly defaultLabel: string;
+  readonly name: string;
+}
+
+export function nameableGroups(
+  {
+    from,
+    groupBy,
+    groupNames = {},
+  }: Pick<QueryFileView, "from" | "groupBy" | "groupNames">,
+  groups: readonly LayoutGroup[],
+): NameableGroup[] {
+  const by = groupBy && grouping(from, groupBy.property);
+  if (!by) return [];
+  const found = groups.map(({ value, defaultLabel }) => ({
+    value: groupKey(value),
+    label: defaultLabel,
+  }));
+  const labels = new Map<string, string>();
+  for (const { value, label } of [
+    ...found.filter(({ value }) => value !== "").toSorted(compareLabels),
+    ...found.filter(({ value }) => value === ""),
+    ...(by.alwaysNameable?.() ?? []),
+    ...Object.keys(groupNames).map((value) => ({
+      value,
+      label: value === "" ? m.query_view_group_none() : value,
+    })),
+  ])
+    if (!labels.has(value)) labels.set(value, label);
+  return [...labels].map(([group, defaultLabel]) => ({
+    group,
+    defaultLabel,
+    name: nameOf(groupNames, group) ?? "",
+  }));
 }

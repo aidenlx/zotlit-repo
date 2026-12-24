@@ -154,7 +154,10 @@ export function viewSortOptions(
 
 export function vaultSortedLayout<R extends QueryViewRow>(
   rows: readonly R[],
-  view: Pick<QueryFileView, "from" | "groupBy" | "groupOrder" | "limit">,
+  view: Pick<
+    QueryFileView,
+    "from" | "groupBy" | "groupOrder" | "groupNames" | "limit"
+  >,
   {
     sort,
     read,

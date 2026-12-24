@@ -40,9 +40,10 @@ Each line that it prints says what the hold found or left, and what it repaired.
          answer now, it starts Obsidian again, as relaunch.mjs does, and then
          does that. It names each secret of begin that is gone, but not a
          secret of a test (${TEST_SECRET_PREFIX}…), or the two vaults when another
-         vault is open now. When the vault ${TEST_VAULT} is open, it deletes the
-         secrets that the test made, opens the home vault again and removes
-         ${TEST_VAULT} before that. It reads no value of a secret. It first puts back
+         vault is open now. Before it names them, it removes the vault
+         ${TEST_VAULT}, also one that an earlier hold left. When that vault is
+         open, it first deletes the secrets that the test made and opens the
+         home vault again. It reads no value of a secret. It first puts back
          the direction and the size of the screen that live.mjs changed.`,
   exits: {
     0: "done; each line says what it found, what it did, and what it could not repair",
@@ -159,21 +160,22 @@ async function repairScreen() {
   }
 }
 
-async function leaveTestVault(start, tabs) {
+async function leaveTestVault(start, tabs, answer) {
   try {
-    if (start?.secrets) await pageJson(device, `(() => { const before = ${JSON.stringify(start.secrets)}; for (const id of app.secretStorage.listSecrets()) if (id.startsWith("${TEST_SECRET_PREFIX}") && !before.includes(id)) app.secretStorage.deleteSecret(id); return "true"; })()`);
+    if (start?.secrets && answer.vault === TEST_VAULT) await pageJson(device, `(() => { const before = ${JSON.stringify(start.secrets)}; for (const id of app.secretStorage.listSecrets()) if (id.startsWith("${TEST_SECRET_PREFIX}") && !before.includes(id)) app.secretStorage.deleteSecret(id); return "true"; })()`);
     const home = await removeTestVault(device);
-    if (home) say(`opened ${home} again, and removed the vault ${TEST_VAULT} of the hold and its secrets`);
+    if (!home) return answer;
+    say(`removed the vault ${TEST_VAULT}; ${home} is open`);
   } catch (error) {
-    say(`the vault ${TEST_VAULT} of the hold is not removed: ${error.message}`);
+    say(`the vault ${TEST_VAULT} is not removed: ${error.message}`);
   }
-  return settle(start, tabs);
+  return answer.vault === TEST_VAULT ? settle(start, tabs) : answer;
 }
 
 async function end(start, tabs = start?.tabs) {
   await repairScreen();
   let [, answer] = await Promise.all([repairNetwork(start?.wifi, start?.joined), settle(start, tabs)]);
-  if (answer.vault === TEST_VAULT) answer = await leaveTestVault(start, tabs);
+  if (!answer.error) answer = await leaveTestVault(start, tabs, answer);
   if (!answer.error) {
     report(answer);
     if (start?.vault === undefined || start.vault === answer.vault) reportLostSecrets(start?.secrets, answer.secrets);
