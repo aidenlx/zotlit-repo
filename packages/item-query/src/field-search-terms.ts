@@ -333,6 +333,7 @@ const ANNOTATION_TERMS: Terms = {
     "underline",
     "ink",
     "image",
+    "标注类型",
     "批注类型",
   ],
   text: [
