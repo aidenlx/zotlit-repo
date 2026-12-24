@@ -245,7 +245,7 @@ Expected: **Reload to apply** is gone. **Online library** says "Select the secre
 
 ## The key is a secret of Obsidian's keychain
 
-1. In **Zotero API key**, select **Create a read-only key on zotero.org**.
+1. In **Zotero API key**, select **Create a key on zotero.org**.
 
 Expected: the browser opens `https://www.zotero.org/settings/keys/new`.
 

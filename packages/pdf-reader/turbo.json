@@ -17,11 +17,6 @@
         "$TURBO_ROOT$/packages/scripts/lib/shell/floor-syntax.ts",
         "$TURBO_ROOT$/apps/reader/package.json",
         "$TURBO_ROOT$/packages/scripts/package.json",
-        "$TURBO_ROOT$/packages/pdfjs/provenance.json",
-        "$TURBO_ROOT$/packages/pdfjs/dist/pdf.worker.mjs",
-        "$TURBO_ROOT$/packages/pdfjs/dist/wasm/*.wasm",
-        "$TURBO_ROOT$/packages/pdfjs/dist/pdf_viewer.css",
-        "$TURBO_ROOT$/packages/pdfjs/dist/images/*.svg",
         "$TURBO_ROOT$/messages/en.json"
       ],
       "outputs": ["src/generated/**"],

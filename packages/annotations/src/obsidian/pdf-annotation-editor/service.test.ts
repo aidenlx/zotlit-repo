@@ -1180,7 +1180,8 @@ async function onlineReader(source: { key: string; owner: string | null }) {
   const view = pdfView(null, reader);
   const attachments = attachmentReads();
   const annotations = annotationReads([HIGHLIGHT], {
-    kind: "no-write-backend",
+    kind: "read-only",
+    reason: "group-read-only",
   });
   const harness = workspace([]);
   const editor = await PdfAnnotationEditor({

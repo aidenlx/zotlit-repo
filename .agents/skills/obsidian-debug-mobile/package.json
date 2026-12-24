@@ -2,6 +2,8 @@
   "name": "@zotlit/obsidian-debug-mobile",
   "private": true,
   "dependencies": {
-    "@zotlit/scripts": "workspace:*"
+    "@zotlit/plugin-services": "workspace:*",
+    "@zotlit/scripts": "workspace:*",
+    "@zotlit/web-library": "workspace:*"
   }
 }

@@ -30,12 +30,38 @@ Read in the code of Obsidian 1.16.2 and seen on an iPhone 16 (iOS 27.3), a Pixel
 - **Windows:** each sidebar is a page of its own, `about:blank#sidebar-left` or `-right`, and so are the settings. The main page opened them, so it reaches their DOM. The main page is the one with `window.opener === null`: on the iPhone, the settings have the address of the app page. A sidebar fills the screen from its top left corner. The settings of the iPhone are a sheet at the bottom of the screen, less high than the main page, with a `screenY` of 0.
 - **Settings:** the content is in `app.setting.modalEl`. `app.setting.containerEl` can be detached and empty.
 - **Dialogs and notices** open in `activeDocument`: a dialog that a setting opens is in the window of the settings. A native notice keeps its `.notice` element, with the class `mod-native`.
-- **Menus** are not in the DOM. `app.nativeChrome.menus.menus` holds the open ones that the page made, each with `menu.items`, but not the menu of the New button of an iPhone. Touch an entry with `screen.mjs tap <name>`. On Android, a menu is a window of its own: `uiautomator dump` shows it only with `--windows`, and Back closes it (Escape does not).
+- **Menus** are not in the DOM. `app.nativeChrome.menus.menus` holds the open ones that the page made, each with `menu.items`, but not the menu of the New button of an iPhone. Touch an entry with `screen.mjs tap <name>`. On iOS, the search for a name goes through all elements and can scroll a long page, which closes the menu for selected text (Copy, Look Up). Touch its entry by a point of a screenshot there. On Android, a menu is a window of its own: `uiautomator dump` shows it only with `--windows`, and Back closes it (Escape does not).
 - **Motion:** a sheet such as the quick switcher slides in for about half a second, and so does a sidebar, as a native view: its page already reports the final place. Touch an element after the slide, or the touch lands beside it. The animation settings of Android do not stop the slide of a sidebar.
 - **Bottom bar of the iPhone:** its buttons take the touches from 49 px above the bar that they draw (iPhone 16). A sidebar has no such zone.
 - **Long press on the iPhone:** Obsidian opens the menu itself, 800 ms after `touchstart` and 1200 ms on a draggable element. iOS starts to drag a draggable element or a link after 650 ms, and that stops the menu, unless the element uses the drag manager of Obsidian.
 
 `all(<selector>)` of `eval.mjs` searches each of these windows. `screen.mjs` sees all of it, as the user does.
+
+## One script for many steps
+
+The comment above `connect()` in `scripts/live.mjs` lists each call. This is a whole check of a build, from a phone with another vault open; it took 17 s on a Pixel 7a (2026-12-24):
+
+```js
+import { connect } from "<path to this skill>/scripts/live.mjs";
+
+const phone = await connect();
+await phone.vault();
+await phone.zotero();
+await phone.install("apps/resources/dist-dev", "apps/obsidian/dist-dev");
+await phone.eval('app.commands.executeCommandById("zotlit:open-library-view")');
+await phone.until("all('[data-query-papers-row]').some((row) => row.checkVisibility())");
+await phone.tap({ css: '[data-query-papers-row="R4FRST22"]' });
+await phone.shot(".scratch/card.png");
+```
+
+- Build the plugins before the hold: `pnpm exec turbo run build:dev --filter=@zotlit/obsidian --filter=@zotlit/resources`.
+- For a library of your own, fill a `FakeZoteroApi` of `@zotlit/web-library/fake-zotero-api` and give it to `zotero()`. Change it during the check to test a sync.
+- Points are in the pixels of the page. A real touch reaches the native parts too, so use a point of a screenshot for a part with no name, divided by `devicePixelRatio`.
+- `touch()` is the base of `tap` and `drag`: each finger is a list of `[ms, x, y]`. On Android, more than one finger needs the full screen, not a smaller `size()`.
+- An iPad window reaches the asked size within some 12 pixels: read `phone.screen()`. Below 600 pixels, Obsidian treats it as a phone.
+- `phone.device` goes to `adb()` or `pymobiledevice3()` of `phone.mjs` for all that has no call here.
+
+Seen on an iPad 10 (iPadOS 27.3) on 2026-12-24: the touchscreen of iOS counts from the corner of the upright device, a screenshot follows the direction of the screen, and `window.orientation` tells the direction. `live.mjs` converts the points. iPadOS keeps a window in the middle and at the top while its lower right corner is dragged, and a page does not know the place of its window.
 
 ## Leaves and taps
 
@@ -52,12 +78,17 @@ Read in the code of Obsidian 1.15.1 (`refs/obsidian-app-1.15.1/app.js`, line num
 
 | Rule | Enforced by |
 | --- | --- |
+| Give the phone back when the job is done | `device-slot run`: a hold without `--measure` ends at its cap after its admission; `device-slot.test.ts` |
+| Put files in the folder of the open vault | `vault.mjs`: it reads the folder from the page, refuses another vault, and checks each size that the page reads |
+| Keep the old build, its data and its log; install the Resource Pack, not enabled | `install.mjs`; its restore touches only the files of the put |
+| Hold only a phone that its owner offers for tests | `device-slot` holds only a phone that the list of phones for tests names (`pnpm device-slot --help` gives its path), refuses each other phone, also by its serial, and `status` reads nothing from it; `device-slot.test.ts`. Prose only: only the owner of a phone adds it to the list |
+| Tell what to do when the phone drops during the hold | Each script: one message that names `pnpm device-slot status` or `repair`, and exit 69 |
 | An Android emulator of a ZotLit AVD runs only while a holder of the device slot has recorded it: `pnpm e2e:mobile`, or by hand `pnpm device-slot run --device emulator -- <command>` | The Memory Guard sends SIGTERM to each qemu-system process of a ZotLit AVD with no valid record, 60 s after its start (zotlit-repo#1178, key `endStrayEmulators`); mobile-setup and the device slot stop the emulator and remove the record at the end of the run and on SIGTERM, SIGINT and SIGHUP |
 | Attach again an iPhone or iPad that usbmuxd dropped, with no cable | `device-slot run` after it gives the hold, and `repair` for a phone that no session holds: they re-enumerate its USB device with [`usb-reenumerate.c`](../../../packages/scripts/lib/usb-reenumerate.c), as a new plug does; `device-slot.test.ts` |
 | Tell "not connected", "on the cable but dropped by usbmuxd" (with the time of the drop) and "reachable" apart | `linkProblem` and `readDropTimes` in `device-slot.ts`; `device-slot.test.ts` |
 | Restart adb only when it lost an Android device | `repairAdb`: a restart re-enumerates each Android device, so it leaves adb running when adb lists them all |
-| Bring Obsidian back with no restart | `background.mjs`: it launches with `ios-launch.py … keep` or the launcher intent, and exits 3 when the pid or the page's `timeOrigin` changed |
-| Start Obsidian again only on purpose | `startObsidianAgain` in `phone.mjs`, the only code that passes `kill` to `ios-launch.py`, or `force-stop`; `relaunch.mjs` calls it, and `handover.mjs` at the end of a hold whose page answered at its start and does not answer now |
+| Bring Obsidian back with no restart | `background.mjs`: it launches with the job `launch` of `ios-phone.py`, which leaves a running app as it is, or the launcher intent, and exits 3 when the pid or the page's `timeOrigin` changed |
+| Start Obsidian again only on purpose | `startObsidianAgain` in `phone.mjs`, the only code that sends `ios-phone.py` a `launch` with `kill`, or `force-stop`; `relaunch.mjs` calls it, and `handover.mjs` at the end of a hold whose page answered at its start and does not answer now |
 | Serve files on a route that the phone reaches, and stop the server | `serve.mjs`: `adb reverse` to `127.0.0.1` on Android, the LAN address on the iPhone, both removed at the end |
 | Reach the held iPhone, not the first one that usbmuxd lists | A hold of an iPhone sets `PYMOBILEDEVICE3_UDID`, so a `pymobiledevice3` call with no `--udid` in the command reaches it; the scripts also pass `--udid` |
 | Run pymobiledevice3 through mise and uv | The scripts. Prose only for a manual `pmd` call in ios.md |

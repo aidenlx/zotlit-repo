@@ -1,4 +1,4 @@
-import { Clock, Effect, Exit, Layer, PubSub, Redacted, Scope, Stream, SubscriptionRef } from "effect";
+import { Clock, Effect, Exit, Layer, PubSub, Redacted, Schema, Scope, Stream, SubscriptionRef } from "effect";
 import { expect } from "vitest";
 
 import { createFixtureSchema } from "@zotlit/db-testing";
@@ -21,6 +21,7 @@ import { DbUnavailable } from "@zotlit/zotero-reads/contract/rpc.ts";
 import type { EditAccess, OnlineAccess } from "@zotlit/plugin-services/obsidian/library-source/online-access.ts";
 import { onlineAccessOf } from "@zotlit/plugin-services/obsidian/library-source/online-access.ts";
 import type { KeyDescription } from "@zotlit/zotero-api";
+import { GroupRoles } from "@zotlit/zotero-api";
 
 import {
   FIXTURE_ROWS,
@@ -158,7 +159,10 @@ function zoteroServer(
   api.addKey(API_KEY, key);
   const network = { connected: true };
   const times: number[] = [];
-  const current = { apiKey: Redacted.make(API_KEY), access: key };
+  const current: {
+    apiKey: Redacted.Redacted<string> | null;
+    access: KeyDescription["access"];
+  } = { apiKey: Redacted.make(API_KEY), access: key };
   return {
     api,
     library,
@@ -261,14 +265,16 @@ export const onlineRepository = Effect.fnUntraced(function* (
             username: "researcher",
             access: zotero.current.access,
           },
-          [],
+          [...zotero.api.groups.values()].map(({ group: held }) =>
+            Schema.decodeUnknownSync(GroupRoles)(held),
+          ),
         ),
       });
     }),
-    webApi: Effect.sync(() => ({
-      apiKey: zotero.current.apiKey,
-      baseUrl: zotero.api.baseUrl,
-    })),
+    webApi: Effect.sync(() => {
+      const { apiKey } = zotero.current;
+      return apiKey && { apiKey, baseUrl: zotero.api.baseUrl };
+    }),
   };
   const stubbed: OnlineEditAccess = {
     capabilityOf: () => Effect.sync(() => access.capability),

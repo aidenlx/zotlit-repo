@@ -7,6 +7,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { regex } from "@zotlit/config/regex";
 import type { LibraryView } from "@zotlit/library-view/obsidian/library/view.ts";
 import { RESOURCE_PACK_ID } from "@zotlit/plugin-services/core/managed-binary/resource-pack.ts";
+import { WEB_API_URL_KEY } from "@zotlit/plugin-services/obsidian/library-source/storage-keys.ts";
 import { ITEMS, NOTES } from "@zotlit/scripts/fixture";
 import { pluginsOption } from "@zotlit/scripts/vault-plugins";
 import {
@@ -72,7 +73,6 @@ import {
   REPLICA_ROOTS,
   replicaFolderFiles,
   setOnlineLibraryRoot,
-  WEB_API_URL_KEY,
 } from "./online-library.ts";
 import type { SearchAnswer } from "./query-search.ts";
 import {

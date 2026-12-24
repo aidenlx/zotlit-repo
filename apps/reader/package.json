@@ -41,7 +41,7 @@
     "@types/node": "catalog:",
     "@zotlit/config": "workspace:*",
     "@zotlit/obsidian-i18n": "workspace:*",
-    "@zotlit/pdfjs": "workspace:*",
+    "@zotlit/pdfjs": "catalog:",
     "@zotlit/plugin-messages": "workspace:*",
     "@zotlit/scripts": "workspace:*",
     "happy-dom": "catalog:",

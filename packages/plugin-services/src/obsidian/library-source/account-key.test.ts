@@ -6,8 +6,8 @@ import type { AccountZoteroState } from "@zotlit/obsidian-kit/account-zotero.ts"
 
 import { CONSENTED_ACCOUNT_KEY } from "./consent.ts";
 import type { LibrarySource } from "./service.ts";
-import { LIBRARY_SOURCE_KEY, WEB_API_KEY_SECRET_KEY } from "./service.ts";
 import type { OnlineLibraryStatus } from "./status.ts";
+import { LIBRARY_SOURCE_KEY, WEB_API_KEY_SECRET_KEY } from "./storage-keys.ts";
 
 import {
   connectedAs,

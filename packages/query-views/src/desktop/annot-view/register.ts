@@ -4,6 +4,7 @@ import type { App, Plugin } from "obsidian";
 import type { AnnotActions } from "@zotlit/annotations/obsidian/annot-view/actions.tsx";
 import type { AnnotViewModel } from "@zotlit/annotations/obsidian/annot-view/model.ts";
 import type { AnnotState } from "@zotlit/annotations/obsidian/annot-view/state.ts";
+import type { PaperOfAnnotation } from "@zotlit/annotations/obsidian/annot-view/view-reveal.ts";
 import type { AnnotViewState } from "@zotlit/annotations/obsidian/annot-view/view-state.ts";
 import type { ViewRegistryHandle } from "@zotlit/obsidian-kit/view-atoms.ts";
 import * as m from "@zotlit/plugin-messages/messages.ts";
@@ -42,9 +43,10 @@ export function registerAnnotView(
 export async function revealAnnotationInView(
   plugin: Pick<Plugin, "app">,
   annotationKey: string,
+  paper?: PaperOfAnnotation,
 ): Promise<void> {
   await activateAnnotView(plugin.app);
-  targetView(plugin.app)?.revealAnnotation(annotationKey);
+  await targetView(plugin.app)?.revealAnnotation(annotationKey, paper);
 }
 
 export async function showItemInAnnotView(

@@ -10,7 +10,12 @@ import type {
 
 import { editingCapabilityCopy } from "./capability-copy.ts";
 import type { EditingCapability } from "./capability.ts";
-import { asksOnline, capabilityReason, editingOffered } from "./capability.ts";
+import {
+  asksOnline,
+  capabilityReason,
+  editingOffered,
+  lacksPermission,
+} from "./capability.ts";
 import { librariesText, withoutPermission } from "./online-editing.ts";
 
 export interface CapabilityNotice {
@@ -107,6 +112,19 @@ function blockedGestureAction(capability: EditingCapability): string | null {
     : null;
 }
 
+export function blockedNotice(
+  capability: EditingCapability,
+  now: DateTime.Utc,
+): CapabilityNotice {
+  const { label, detail } = editingCapabilityCopy(capability, now);
+  return {
+    title: label,
+    lines: detail === null ? [] : [detail],
+    sticky: false,
+    action: blockedGestureAction(capability),
+  };
+}
+
 export class CapabilityNoticeLedger {
   readonly #now;
   readonly #episodes = new Map<string, Set<string>>();
@@ -169,17 +187,11 @@ export class CapabilityNoticeLedger {
       this.#episodes.set(attachmentKey, spoken);
     }
     const reason = capabilityReason(capability);
-    const saidOnce = !asksOnline(capability);
+    const saidOnce = !asksOnline(capability) || lacksPermission(capability);
     if (saidOnce && spoken.has(reason)) return null;
     spoken.add(reason);
 
-    const { label, detail } = editingCapabilityCopy(capability, this.#now());
-    return {
-      title: label,
-      lines: detail === null ? [] : [detail],
-      sticky: false,
-      action: blockedGestureAction(capability),
-    };
+    return blockedNotice(capability, this.#now());
   }
 
   writeRefused(

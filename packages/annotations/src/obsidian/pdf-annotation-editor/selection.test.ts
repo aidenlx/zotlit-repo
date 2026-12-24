@@ -267,7 +267,7 @@ it("takes a tap near the screen edge, whose click Android moves", async () => {
 it("takes a tap on the scrollbar, which has no click, and no scroll there", async () => {
   await using h = await setup();
   click(h.page.div, ON_WORD);
-  const touch = finger(h.containerEl, h.containerEl);
+  const touch = finger(h.containerEl, h.containerEl, { pageFits: true });
 
   touch({ x: 606, y: 300 }, { x: 606, y: 330 });
   expect([...h.selection.selected]).toEqual(["WRDS2222"]);
@@ -552,17 +552,18 @@ const FIGURE = annotation("FIGR3333", "image", {
 });
 const ON_FIGURE = { x: 200, y: 392 };
 const BOTTOM_RIGHT = { x: 300, y: 492 };
+const BESIDE_FIGURE = { x: 330, y: 392 };
 
 function pointer(
   node: HTMLElement,
   type: "pointerdown" | "pointermove" | "pointerup",
-  { x, y }: { x: number; y: number },
+  { x, y, pointerId = 1 }: { x: number; y: number; pointerId?: number },
 ): void {
   node.dispatchEvent(
     new PointerEvent(type, {
       clientX: x,
       clientY: y,
-      pointerId: 1,
+      pointerId,
       bubbles: true,
       cancelable: true,
     }),
@@ -595,12 +596,20 @@ it("moves the selected image by its body", async () => {
   });
 });
 
-it("takes the next touch after a finger moved a mark", async () => {
+async function underFinger(
+  record: AnnotationRecord,
+  capability?: EditingCapability,
+) {
   const pagesEl = createDiv();
-  await using h = await setup([FIGURE], undefined, { pagesEl: () => pagesEl });
+  const h = await setup([record], capability, { pagesEl: () => pagesEl });
   h.containerEl.append(pagesEl);
   pagesEl.append(h.page.div);
-  const touch = finger(h.page.div, pagesEl);
+  return { ...h, pagesEl };
+}
+
+it("takes the next touch after a finger moved a mark", async () => {
+  await using h = await underFinger(FIGURE);
+  const touch = finger(h.page.div, h.pagesEl);
   click(h.page.div, ON_FIGURE);
 
   touch(ON_FIGURE, { x: 230, y: 392 });
@@ -609,6 +618,58 @@ it("takes the next touch after a finger moved a mark", async () => {
   await geometrySaved(h, "FIGR3333");
 
   expect(h.writes()).toHaveLength(2);
+});
+
+it("moves a selected image under a finger, and scrolls beside it or when it is not selected", async () => {
+  await using h = await underFinger(FIGURE);
+  const touch = finger(h.page.div, h.pagesEl);
+  const drag = (from: { x: number; y: number }) =>
+    touch(from, { x: from.x + 30, y: from.y });
+
+  expect(drag(ON_FIGURE)).toEqual({ scrolled: true, swiped: true });
+  click(h.page.div, ON_FIGURE);
+  expect(drag(BESIDE_FIGURE)).toEqual({ scrolled: true, swiped: true });
+  expect(h.writes()).toEqual([]);
+
+  expect(drag(ON_FIGURE)).toEqual({ scrolled: false, swiped: false });
+  await geometrySaved(h, "FIGR3333");
+  expect(h.writes()).toHaveLength(1);
+});
+
+it("leaves a selected image in place for a tap whose finger moves a little", async () => {
+  await using h = await underFinger(FIGURE);
+  click(h.page.div, ON_FIGURE);
+
+  finger(h.page.div, h.pagesEl)(ON_FIGURE, { x: 206, y: 392 });
+  await geometrySaved(h, "FIGR3333");
+
+  expect(h.writes()).toEqual([]);
+});
+
+it("moves a selected image when a repaint removes the shape under the finger", async () => {
+  await using h = await underFinger(FIGURE);
+  click(h.page.div, ON_FIGURE);
+  const shape = h.page.div.createDiv();
+  h.containerEl.addEventListener("pointerdown", () => shape.remove());
+
+  const moved = finger(shape, h.pagesEl)(ON_FIGURE, { x: 230, y: 392 });
+  await geometrySaved(h, "FIGR3333");
+
+  expect(moved).toEqual({ scrolled: false, swiped: false });
+  expect(h.writes()).toHaveLength(1);
+});
+
+it("scrolls under a finger on a selected image that cannot change", async () => {
+  await using h = await underFinger(FIGURE, {
+    kind: "read-only",
+    reason: "zotero-unavailable",
+  });
+  click(h.page.div, ON_FIGURE);
+
+  expect(finger(h.page.div, h.pagesEl)(ON_FIGURE, { x: 230, y: 392 })).toEqual({
+    scrolled: true,
+    swiped: true,
+  });
 });
 
 it("sends nothing for a Geometry Edit whose view closes while its Sort Index is read", async () => {
@@ -671,6 +732,19 @@ it("writes nothing for a release that did not move, and keeps the selection", as
   expect(h.writes()).toEqual([]);
   expect([...h.selection.selected]).toEqual(["FIGR3333"]);
   expect(h.popup()).not.toBeNull();
+});
+
+it("gives a drag back to a pinch when a second finger comes down", async () => {
+  await using h = await figureSelected();
+
+  pointer(h.page.div, "pointerdown", ON_FIGURE);
+  pointer(h.containerEl, "pointermove", { x: 230, y: 382 });
+  pointer(h.page.div, "pointerdown", { x: 400, y: 392, pointerId: 2 });
+  pointer(h.containerEl, "pointerup", { x: 230, y: 382 });
+  await geometrySaved(h, "FIGR3333");
+
+  expect(h.writes()).toEqual([]);
+  expect([...h.selection.selected]).toEqual(["FIGR3333"]);
 });
 
 it("cancels a drag on Escape, writes nothing, and keeps the mark selected", async () => {

@@ -3,7 +3,6 @@ import type {
   LockReason,
 } from "#core/annotation-repository/lock.ts";
 import type { Refusal } from "#core/unsent-annotation/model.ts";
-import type { WriteBackend } from "#obsidian/annotation-repository/capability.ts";
 import type { FieldHistoryStep } from "#obsidian/annotation-repository/history.ts";
 import type {
   AnnotationTag,
@@ -223,7 +222,6 @@ export interface AnnotationRepositoryCoreDeps {
     | "state"
     | "writeStateFor"
   >;
-  writeBackend: WriteBackend;
   writeToken?: () => string;
   persistedExcerpt?: (
     annotation: AnnotationRecord,
