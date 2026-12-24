@@ -4019,6 +4019,19 @@
   "query_view_property_matches": "匹配",
   "query_view_property_match_count": "匹配数",
   "query_view_property_creators": "创建者",
+  "query_view_property_citing_paper_count": "被引用",
+  "query_view_paper_cited_by": [
+    {
+      "declarations": ["input count", "local formatted = count: number"],
+      "selectors": ["formatted"],
+      "match": {
+        "formatted=*": "库内 {formatted} 篇引用"
+      }
+    }
+  ],
+  "query_view_property_citing_paper_count_hint": "你的文库中有多少篇文献引用了此文献，依据你的 PDF 正文统计",
+  "query_view_citing_counts_reading_pdfs": "ZotLit 仍在读取你的 PDF，被引用数可能还会变化。此视图会自动更新。",
+  "query_view_citing_counts_no_pdf_text": "被引用数需要 PDF 的正文。ZotLit 在存有 Zotero 文库的电脑上读取正文，且需打开“{setting}”设置。",
   "query_view_property_year": "年份",
   "query_view_property_title": "标题",
   "query_view_property_date": "日期",

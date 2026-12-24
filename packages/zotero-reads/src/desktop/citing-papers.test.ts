@@ -2,7 +2,7 @@ import type { SeededWork } from "#__fixtures__/in-process.ts";
 import type { LibraryScope } from "#contract/library-scope.ts";
 import type { CitationPair } from "#contract/rpc.ts";
 import { describe, expect, it } from "@effect/vitest";
-import { Effect, Layer } from "effect";
+import { Effect, Layer, Stream } from "effect";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -277,6 +277,11 @@ describe.skipIf(TOKENIZER === null)("the papers that cite a paper", () => {
       const steps = Effect.replicateEffect(Effect.yieldNow, 200);
       return Effect.gen(function* () {
         const texts = yield* PdfTexts;
+        const events: string[] = [];
+        yield* texts.changes!.pipe(
+          Stream.runForEach(({ _tag }) => Effect.sync(() => events.push(_tag))),
+          Effect.forkScoped,
+        );
         yield* texts.library;
         yield* keepPdf(first!);
         yield* texts.progress([
@@ -286,6 +291,7 @@ describe.skipIf(TOKENIZER === null)("the papers that cite a paper", () => {
         yield* steps;
         const early = yield* countIn(ALL);
         expect(early).toEqual({ count: 1, settled: false });
+        expect(events).toEqual([]);
 
         yield* keepPdf(last!);
         yield* texts.progress([
@@ -296,6 +302,14 @@ describe.skipIf(TOKENIZER === null)("the papers that cite a paper", () => {
         expect(read.settled).toBe(false);
         const count = yield* settledCount(ALL);
         expect(count).toBe(2);
+        yield* steps;
+        expect(events).toEqual(["citations-settled"]);
+
+        const scan = { itemID: last!.itemID };
+        yield* texts.progress([{ ...scan, file: "unread" }]);
+        yield* texts.progress([{ ...scan, file: "read" }]);
+        yield* steps;
+        expect(events).toEqual(["citations-settled", "citations-settled"]);
       }).pipe(Effect.provide(layerLibrary(papers)));
     },
   );

@@ -84,6 +84,18 @@ function indexWarnings(
   return warnings;
 }
 
+export function citingCountWarnings(
+  state: SearchIndexCoverage["state"] | undefined,
+): SearchAdvice[] {
+  if (state === undefined || (state._tag === "Ready" && !state.updating))
+    return [];
+  const reply = problem<SearchWarningCode>(
+    "search-incomplete",
+    line("citing-count-state", state),
+  );
+  return [advice({ ...reply, severity: "warning" })];
+}
+
 function unknownWarnings({
   key,
   unknown,

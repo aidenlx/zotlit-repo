@@ -2,7 +2,11 @@ import type { SearchCut } from "#worker/item-query/search-cut.ts";
 import { Option, Schema } from "effect";
 
 import { SEARCH_KINDS } from "@zotlit/item-query";
-import type { QuerySearch, SearchIndexCoverage } from "@zotlit/item-query";
+import type {
+  QuerySearch,
+  SearchIndexCoverage,
+  SearchIndexState,
+} from "@zotlit/item-query";
 import * as m from "@zotlit/plugin-messages/messages.ts";
 import { searchFold } from "@zotlit/shared/search-fold";
 import { parseSearch, SEARCH_KEYS } from "@zotlit/shared/search-string";
@@ -191,6 +195,24 @@ function coverageText(
     case "updating":
       return m.query_view_search_updating({ index });
   }
+}
+
+export function citingCountNote(
+  state: SearchIndexState,
+): SearchCoverageNote | null {
+  if (state._tag === "Unavailable")
+    return {
+      kind: "unavailable",
+      text:
+        state.reason === "pdf-text"
+          ? m.query_view_citing_counts_no_pdf_text({
+              setting: m.settings_search_read_pdfs_name(),
+            })
+          : m.search_view_index_failed(),
+    };
+  return state._tag === "Ready" && !state.updating
+    ? null
+    : { kind: "updating", text: m.query_view_citing_counts_reading_pdfs() };
 }
 
 export function searchCoverageNote({
