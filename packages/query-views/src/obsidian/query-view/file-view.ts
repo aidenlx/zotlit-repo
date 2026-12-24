@@ -61,8 +61,6 @@ export class QueryFileView extends TextFileView {
     }
     if (this.#open !== open) return;
     this.#show(open);
-    // Obsidian saves each view that is dirty before it quits.
-    this.dirty = true;
   }
 
   #show(open: OpenFile): void {

@@ -18,6 +18,7 @@ export type QueryFileTextState = Data.TaggedEnum<{
 export const QueryFileTextState = Data.taggedEnum<QueryFileTextState>();
 
 export type QueryFileTextEvent = Data.TaggedEnum<{
+  ViewOpened: object;
   FileMayHaveChanged: object;
   ReadLanded: { readonly text: string };
   ReadFailed: { readonly error: unknown };
@@ -38,6 +39,9 @@ export const textOf = (state: QueryFileTextState): string | null =>
 export const isTyping = (state: QueryFileTextState): boolean =>
   state._tag === "Typing" ||
   (state._tag === "WritingOlder" && !state.writeNext);
+
+export const hasUnsavedText = (state: QueryFileTextState): boolean =>
+  state._tag !== "Unread" && state._tag !== "Reading" && state._tag !== "Saved";
 
 function fileMayHaveChanged(state: QueryFileTextState): QueryFileTextState {
   switch (state._tag) {
@@ -113,6 +117,10 @@ export function transition(
   event: QueryFileTextEvent,
 ): Option.Option<QueryFileTextState> {
   switch (event._tag) {
+    case "ViewOpened":
+      return state._tag === "Unread"
+        ? Option.some(Reading({ text: null }))
+        : Option.none();
     case "FileMayHaveChanged":
       return Option.some(fileMayHaveChanged(state));
     case "ReadLanded":

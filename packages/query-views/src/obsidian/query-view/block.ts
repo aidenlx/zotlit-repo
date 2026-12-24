@@ -9,6 +9,7 @@ import { BlockSearches, queryBlocksAbove } from "./block-searches.ts";
 import { NoteQueryHost } from "./note-host.ts";
 import { inPreview, renderPreviewPlaceholder } from "./preview-placeholder.ts";
 import { QueryFileText } from "./query-file-text.ts";
+import type { QueryFiles } from "./query-files.ts";
 import type { QueryViewDeps } from "./view.tsx";
 
 import {
@@ -28,12 +29,18 @@ type QueryBlockPlugin = Pick<Plugin, "registerMarkdownCodeBlockProcessor">;
 export function registerQueryBlock(
   plugin: QueryBlockPlugin,
   deps: QueryViewDeps,
+  files: QueryFiles,
 ): void {
   const searches = new BlockSearches();
   plugin.registerMarkdownCodeBlockProcessor(
     QUERY_FILE_EXTENSION,
     (source, el, ctx) => {
-      const block = new QueryBlock(el, deps, { ctx, source, searches });
+      const block = new QueryBlock(el, deps, {
+        ctx,
+        source,
+        searches,
+        files,
+      });
       ctx.addChild(block);
       return block.shown;
     },
@@ -44,6 +51,7 @@ class QueryBlock extends MarkdownRenderChild implements SlottedBlock {
   readonly #deps: QueryViewDeps;
   readonly #ctx: MarkdownPostProcessorContext;
   readonly #searches: BlockSearches;
+  readonly #files: QueryFiles;
   #source: string;
   #host: NoteQueryHost | null = null;
   #lineStart: number | null = null;
@@ -56,10 +64,12 @@ class QueryBlock extends MarkdownRenderChild implements SlottedBlock {
       ctx,
       source,
       searches,
+      files,
     }: {
       ctx: MarkdownPostProcessorContext;
       source: string;
       searches: BlockSearches;
+      files: QueryFiles;
     },
   ) {
     super(el);
@@ -67,6 +77,7 @@ class QueryBlock extends MarkdownRenderChild implements SlottedBlock {
     this.#ctx = ctx;
     this.#source = source;
     this.#searches = searches;
+    this.#files = files;
   }
 
   override onload(): void {
@@ -82,15 +93,15 @@ class QueryBlock extends MarkdownRenderChild implements SlottedBlock {
       return;
     }
     const sourcePath = this.#ctx.sourcePath;
+    const text = new QueryFileText({
+      write: (file) => this.#save(file),
+      canWrite: () => this.#canSave(),
+    });
+    this.register(this.#files.saveAtQuit(text).release);
     const host = new NoteQueryHost(this.#deps, {
       el: this.containerEl,
       sourcePath: () => sourcePath,
-      storage: {
-        text: new QueryFileText({
-          write: (text) => this.#save(text),
-          canWrite: () => this.#canSave(),
-        }),
-      },
+      storage: { text },
       view: this.#source,
     });
     this.addChild(host);

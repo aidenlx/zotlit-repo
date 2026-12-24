@@ -1,6 +1,7 @@
-import type { App, EventRef, TFile } from "obsidian";
+import type { App, EventRef, Plugin, Tasks, TFile } from "obsidian";
 
 import { BaseNotice } from "@zotlit/obsidian-kit/notice.ts";
+import { yieldToMain } from "@zotlit/plugin-kernel/yield-to-main.ts";
 import * as m from "@zotlit/plugin-messages/messages.ts";
 
 import { QueryFileText } from "./query-file-text.ts";
@@ -12,16 +13,20 @@ export interface QueryFileHold {
 
 interface OpenText {
   readonly text: QueryFileText;
-  readonly changed: EventRef;
+  readonly events: readonly EventRef[];
   views: number;
 }
 
 export class QueryFiles {
   readonly #app: App;
   readonly #open = new Map<TFile, OpenText>();
+  readonly #texts = new Set<QueryFileText>();
 
-  constructor(app: App) {
-    this.#app = app;
+  constructor(plugin: Pick<Plugin, "app" | "registerEvent">) {
+    this.#app = plugin.app;
+    plugin.registerEvent(
+      this.#app.workspace.on("quit", (tasks) => this.#beforeQuit(tasks)),
+    );
   }
 
   hold(file: TFile): QueryFileHold {
@@ -29,13 +34,19 @@ export class QueryFiles {
     let open = this.#open.get(file);
     if (!open) {
       const text = this.#text(file);
-      const changed = vault.on("modify", (modified) => {
-        if (modified === file) text.fileMayHaveChanged();
-      });
-      open = { text, changed, views: 0 };
+      const events = [
+        vault.on("modify", (modified) => {
+          if (modified === file) text.fileMayHaveChanged();
+        }),
+        vault.on("delete", (deleted) => {
+          if (deleted === file) text.fileDeleted();
+        }),
+      ];
+      open = { text, events, views: 0 };
       this.#open.set(file, open);
+      this.#texts.add(text);
     }
-    const { text, changed } = open;
+    const { text, events } = open;
     open.views++;
     return {
       text,
@@ -43,18 +54,39 @@ export class QueryFiles {
         await text.flush();
         open.views--;
         if (open.views > 0) return;
-        vault.offref(changed);
+        for (const event of events) vault.offref(event);
         this.#open.delete(file);
+        this.#texts.delete(text);
       },
     };
+  }
+
+  saveAtQuit(text: QueryFileText): Pick<QueryFileHold, "release"> {
+    this.#texts.add(text);
+    return {
+      release: async () => {
+        await text.flush();
+        this.#texts.delete(text);
+      },
+    };
+  }
+
+  #beforeQuit(tasks: Tasks): void {
+    const unsaved = [...this.#texts].filter((text) => text.hasUnsavedText);
+    if (unsaved.length === 0) return;
+    tasks.add(async () => {
+      await Promise.all(unsaved.map((text) => text.flush()));
+      // Obsidian now closes its window. In the turn of the quit event, that close has no effect.
+      await yieldToMain();
+    });
   }
 
   #text(file: TFile): QueryFileText {
     const { vault, fileManager } = this.#app;
     return new QueryFileText({
       read: () => vault.read(file),
+      canWrite: () => !file.deleted,
       write: async (text) => {
-        if (file.deleted) return;
         try {
           await vault.process(file, () => text);
         } catch (error) {

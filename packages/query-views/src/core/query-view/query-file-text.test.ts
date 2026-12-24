@@ -12,6 +12,7 @@ import {
 } from "./query-file-text.ts";
 
 const {
+  ViewOpened,
   FileMayHaveChanged,
   ReadLanded,
   ReadFailed,
@@ -24,7 +25,7 @@ const {
 const { Unread, Reading, Saved, Typing, Writing, WritingOlder, SaveFailed } =
   QueryFileTextState;
 
-const OPENED = [FileMayHaveChanged(), ReadLanded({ text: "saved" })];
+const OPENED = [ViewOpened(), ReadLanded({ text: "saved" })];
 const end = (...events: QueryFileTextEvent[]) =>
   replay(QueryFileTextMachine, [...OPENED, ...events]).at(-1)!;
 const edit = (text: string) => Edited({ text, typed: false });
@@ -68,10 +69,9 @@ describe("a read of the file and an edit", () => {
       Saved({ text: "saved" }),
     );
     expect(
-      replay(QueryFileTextMachine, [
-        FileMayHaveChanged(),
-        ReadFailed({ error }),
-      ]).at(-1),
+      replay(QueryFileTextMachine, [ViewOpened(), ReadFailed({ error })]).at(
+        -1,
+      ),
     ).toEqual(Unread({ error }));
   });
 });
@@ -103,6 +103,10 @@ describe("the writes", () => {
     expect(end(...failed, FileMayHaveChanged())).toEqual(
       Reading({ text: "mine" }),
     );
+    expect(
+      transition(end(...failed), ViewOpened()),
+      "a second view brings no news about the file",
+    ).toEqual(Option.none());
     expect(end(...failed, SaveDue()), "a flush tries again").toEqual(
       Writing({ text: "mine", readAfterWrite: false }),
     );

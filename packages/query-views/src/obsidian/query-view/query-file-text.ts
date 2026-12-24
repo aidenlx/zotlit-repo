@@ -8,6 +8,7 @@ import {
 import { run } from "@zotlit/shared/machine";
 
 import {
+  hasUnsavedText,
   isTyping,
   QueryFileTextEvent,
   QueryFileTextMachine,
@@ -54,6 +55,10 @@ export class QueryFileText {
     return this.#storage.canWrite?.() ?? true;
   }
 
+  get hasUnsavedText(): boolean {
+    return hasUnsavedText(this.#state);
+  }
+
   follow(follower: QueryFileTextFollower): () => void {
     this.#followers.add(follower);
     if (this.#state._tag === "SaveFailed") follower.saveFailed(true);
@@ -61,7 +66,7 @@ export class QueryFileText {
   }
 
   async load(): Promise<void> {
-    this.fileMayHaveChanged();
+    this.#send(QueryFileTextEvent.ViewOpened());
     while (this.text === null) {
       await this.#reading;
       const state = this.#state;
@@ -71,6 +76,11 @@ export class QueryFileText {
 
   fileMayHaveChanged(): void {
     this.#send(QueryFileTextEvent.FileMayHaveChanged());
+  }
+
+  fileDeleted(): void {
+    void this.flush();
+    this.#tellSaveFailed(true);
   }
 
   give(text: string): void {
@@ -108,7 +118,7 @@ export class QueryFileText {
     return true;
   }
 
-  #settled(failed: boolean): void {
+  #tellSaveFailed(failed: boolean): void {
     for (const follower of this.#followers) follower.saveFailed(failed);
   }
 
@@ -124,7 +134,8 @@ export class QueryFileText {
       event = QueryFileTextEvent.ReadFailed({ error });
     }
     if (read !== this.#reads) return;
-    if (this.#send(event) && event._tag === "ReadLanded") this.#settled(false);
+    if (this.#send(event) && event._tag === "ReadLanded")
+      this.#tellSaveFailed(false);
   }
 
   #startWrite(event: QueryFileTextEvent): void {
@@ -150,7 +161,7 @@ export class QueryFileText {
       );
       state = this.#state;
       if (state._tag !== "Writing" && state._tag !== "Typing")
-        this.#settled(!saved);
+        this.#tellSaveFailed(!saved);
     }
   }
 }

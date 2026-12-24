@@ -24,6 +24,7 @@ import { registerQueryBlock } from "./query-view/block.ts";
 import { QueryCardFocus } from "./query-view/card-focus.ts";
 import { whenNear } from "./query-view/note-host.ts";
 import { LiteratureNoteNavigation } from "./query-view/note-ports.ts";
+import { QueryFiles } from "./query-view/query-files.ts";
 import {
   queryFileFileMenu,
   queryFileFolderMenu,
@@ -88,8 +89,9 @@ export const queryViews = defineFeature({
   onload: (ctx) => {
     const { plugin, app, manifest, bridge, read } = ctx;
     const { queryViewDeps: deps, pdfTexts } = ctx.handlesOf(queryViews);
-    registerQueryFileView(plugin, deps);
-    registerQueryBlock(plugin, deps);
+    const files = new QueryFiles(plugin);
+    registerQueryFileView(plugin, deps, files);
+    registerQueryBlock(plugin, deps, files);
     const menus = read(PaperMenu);
     const menuHost = {
       registry: deps.registry,

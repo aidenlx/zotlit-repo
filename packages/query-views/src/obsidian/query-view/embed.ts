@@ -3,26 +3,24 @@ import type {
   EmbedContext,
   EmbedCreator,
 } from "#obsidian/query-view/obsidian-private/embed-registry.ts";
-import type { App, TFile } from "obsidian";
-import { Component, Keymap } from "obsidian";
+import type { TAbstractFile } from "obsidian";
+import { Component, Keymap, TFile } from "obsidian";
 
 import { NoteQueryHost } from "./note-host.ts";
 import { inPreview, renderPreviewPlaceholder } from "./preview-placeholder.ts";
-import type { QueryFileHold, QueryFiles } from "./query-files.ts";
+import type { QueryFileText } from "./query-file-text.ts";
+import type { QueryFiles } from "./query-files.ts";
 import type { QueryViewDeps } from "./view.tsx";
 
 import { parseQueryFile } from "#core/query-view/query-file.ts";
 
 export class QueryFileEmbed extends Component implements EmbedComponent {
-  readonly #app: App;
-  readonly #file: TFile;
-  readonly #hold: QueryFileHold;
-  readonly #host: NoteQueryHost | null;
-  readonly #placeholder: {
-    el: HTMLElement;
-    name: string;
-    viewName: string | null;
-  } | null = null;
+  readonly #deps: QueryViewDeps;
+  readonly #context: EmbedContext;
+  readonly #files: QueryFiles;
+  readonly #viewName: string | null;
+  #file: TFile;
+  #shown: Promise<void> = Promise.resolve();
 
   constructor(
     deps: QueryViewDeps,
@@ -39,51 +37,69 @@ export class QueryFileEmbed extends Component implements EmbedComponent {
     },
   ) {
     super();
-    this.#app = deps.app;
+    this.#deps = deps;
+    this.#context = context;
+    this.#files = files;
     this.#file = file;
-    this.#hold = files.hold(file);
-    if (inPreview(context.containerEl)) {
-      const name =
-        viewName === null ? file.basename : `${file.basename} › ${viewName}`;
-      renderPreviewPlaceholder(context.containerEl, { name });
-      this.#placeholder = { el: context.containerEl, name, viewName };
-      this.#host = null;
-      return;
-    }
-    this.#host = new NoteQueryHost(deps, {
-      el: context.containerEl,
-      sourcePath: () => context.sourcePath,
-      storage: {
-        text: this.#hold.text,
-        openFile: (event) => this.#open(event),
-      },
-      view: `${file.path}#${viewName ?? ""}`,
-    });
-    this.#host.selectView(viewName);
+    this.#viewName = viewName;
   }
 
   override onload(): void {
-    if (this.#host !== null) this.addChild(this.#host);
+    const { text, release } = this.#files.hold(this.#file);
+    this.register(release);
+    const { vault } = this.#deps.app;
+    for (const event of [
+      vault.on("create", (file) => this.#showFileNowAtPath(file)),
+      vault.on("rename", (file) => this.#showFileNowAtPath(file)),
+    ])
+      this.register(() => vault.offref(event));
+    this.#shown = this.#show(text);
+    // Obsidian can call `loadFile` before this load.
+    this.#shown.catch(() => {});
   }
 
-  override onunload(): void {
-    void this.#hold.release();
+  loadFile(): Promise<void> {
+    return this.#shown;
   }
 
-  async loadFile(): Promise<void> {
-    const { text } = this.#hold;
-    await text.load();
-    const placeholder = this.#placeholder;
-    if (placeholder !== null) {
-      const file = parseQueryFile(text.text ?? "");
-      renderPreviewPlaceholder(placeholder.el, { ...placeholder, file });
+  #showFileNowAtPath(file: TAbstractFile): void {
+    if (!(file instanceof TFile) || file === this.#file) return;
+    if (file.path !== this.#file.path) return;
+    this.#file = file;
+    this.unload();
+    this.load();
+  }
+
+  async #show(text: QueryFileText): Promise<void> {
+    const { containerEl } = this.#context;
+    const file = this.#file;
+    const viewName = this.#viewName;
+    if (inPreview(containerEl)) {
+      const name =
+        viewName === null ? file.basename : `${file.basename} › ${viewName}`;
+      renderPreviewPlaceholder(containerEl, { name });
+      await text.load();
+      renderPreviewPlaceholder(containerEl, {
+        name,
+        viewName,
+        file: parseQueryFile(text.text ?? ""),
+      });
+      return;
     }
-    await this.#host?.shown();
+    const host: NoteQueryHost = new NoteQueryHost(this.#deps, {
+      el: containerEl,
+      sourcePath: () => this.#context.sourcePath,
+      storage: { text, openFile: (event) => this.#open(event, host.viewName) },
+      view: `${file.path}#${viewName ?? ""}`,
+    });
+    host.selectView(viewName);
+    this.addChild(host);
+    await text.load();
+    await host.shown();
   }
 
-  #open(event: MouseEvent): void {
-    const view = this.#host?.viewName ?? null;
-    void this.#app.workspace
+  #open(event: MouseEvent, view: string | null): void {
+    void this.#deps.app.workspace
       .getLeaf(Keymap.isModEvent(event))
       .openFile(this.#file, {
         active: true,

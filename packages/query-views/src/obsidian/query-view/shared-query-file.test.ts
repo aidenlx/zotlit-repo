@@ -3,6 +3,7 @@ import { Effect, Layer } from "effect";
 import type {
   App,
   EmbedCreator,
+  MarkdownPostProcessorContext,
   Plugin,
   Tasks,
   View,
@@ -21,8 +22,11 @@ import {
 import { makeViewRegistry } from "@zotlit/obsidian-kit/view-atoms.ts";
 import type { ViewServices } from "@zotlit/obsidian-kit/view-atoms.ts";
 import { stubService } from "@zotlit/plugin-kernel/__fixtures__/service-stub.ts";
+import { yieldToMain } from "@zotlit/plugin-kernel/yield-to-main.ts";
 
+import { registerQueryBlock } from "./block.ts";
 import type { QueryFileView } from "./file-view.ts";
+import { QueryFiles } from "./query-files.ts";
 import { registerQueryFileView } from "./register.ts";
 import type { QueryView, QueryViewDeps } from "./view.tsx";
 
@@ -100,29 +104,37 @@ async function openVault(files: Record<string, string>) {
       unregisterExtension: () => {},
     },
   });
-  registerQueryFileView(
-    stubService<Plugin>("Plugin", {
-      app,
-      registerView: (_, creator) => {
-        makeTab = creator;
-      },
-      registerExtensions: () => {},
-      register: () => {},
-      registerEvent: () => {},
-      addCommand: (command) => command,
-    }),
-    stubService<QueryViewDeps>("QueryViewDeps", {
-      app,
-      registry,
-      opener: stubService<QueryViewDeps["opener"]>("Opener", {}),
-      nearScreen: () => () => {},
-      cardFocus: { hold: () => ({ [Symbol.dispose]() {} }) },
-      literatureNotes: stubService<QueryViewDeps["literatureNotes"]>(
-        "LiteratureNotes",
-        { on: () => () => {}, propertyNames: () => [], find: () => null },
-      ),
-    }),
-  );
+  let drawBlock:
+    | Parameters<Plugin["registerMarkdownCodeBlockProcessor"]>[1]
+    | null = null;
+  const plugin = stubService<Plugin>("Plugin", {
+    app,
+    registerView: (_, creator) => {
+      makeTab = creator;
+    },
+    registerMarkdownCodeBlockProcessor: (_, draw) => {
+      drawBlock = draw;
+      return () => {};
+    },
+    registerExtensions: () => {},
+    register: () => {},
+    registerEvent: () => {},
+    addCommand: (command) => command,
+  });
+  const deps = stubService<QueryViewDeps>("QueryViewDeps", {
+    app,
+    registry,
+    opener: stubService<QueryViewDeps["opener"]>("Opener", {}),
+    nearScreen: () => () => {},
+    cardFocus: { hold: () => ({ [Symbol.dispose]() {} }) },
+    literatureNotes: stubService<QueryViewDeps["literatureNotes"]>(
+      "LiteratureNotes",
+      { on: () => () => {}, propertyNames: () => [], find: () => null },
+    ),
+  });
+  const queryFiles = new QueryFiles(plugin);
+  registerQueryFileView(plugin, deps, queryFiles);
+  registerQueryBlock(plugin, deps, queryFiles);
 
   const openTab = async (path: string) => {
     const leaf = stubService<WorkspaceLeaf>("WorkspaceLeaf", {
@@ -167,6 +179,24 @@ async function openVault(files: Record<string, string>) {
     };
   };
 
+  const openBlock = (path: string) => {
+    const el = document.createElement("div");
+    const text = host.text(path)!;
+    const code = text.split("```zotquery\n")[1]!.split("\n```")[0]!;
+    const context = stubService<MarkdownPostProcessorContext>("Context", {
+      sourcePath: path,
+      containerEl: document.createElement("div"),
+      addChild: (child) => {
+        child.load();
+        cleanup.defer(() => child.unload());
+      },
+      getSectionInfo: () => ({ text, lineStart: 0, lineEnd: 9 }),
+      replaceCode: undefined,
+    });
+    void drawBlock!(code, el, context);
+    return Reflect.get(el, "zotlitQueryView") as QueryView;
+  };
+
   /** Asks each view as Obsidian does before it quits, and returns the promises that it then waits for. */
   const quit = (): Promise<unknown>[] => {
     const waits: Promise<unknown>[] = [];
@@ -184,6 +214,7 @@ async function openVault(files: Record<string, string>) {
     host,
     openTab,
     openEmbed,
+    openBlock,
     makeUnloadedEmbed,
     quit,
     backups,
@@ -390,6 +421,15 @@ it.each(["tab", "embed"])(
   },
 );
 
+it("writes a name that still waits in a Query Block to its note before Obsidian quits", async () => {
+  const { host, openBlock, quit } = await openVault({
+    "Note.md": `\`\`\`zotquery\n${queryFile("A")}\`\`\`\n`,
+  });
+  openBlock("Note.md").document.renameView(0, "Typed");
+  await Promise.all(quit());
+  expect(nameAndLimit(host.text("Note.md"))[0]).toBe("Typed");
+});
+
 it("ends the wait of a quit in a later turn than the quit, also when the text cannot be saved", async () => {
   const { host, openEmbed, quit } = await openVault({
     "Q.zotquery": queryFile("A"),
@@ -398,9 +438,7 @@ it("ends the wait of a quit in a later turn than the quit, also when the text ca
   await vi.waitFor(() => expect(embed.query.document.text).not.toBeNull());
   host.vault.deleteFile("Q.zotquery");
   embed.query.document.renameView(0, "Typed");
-  const nextTurn = new Promise((resolve) => {
-    setTimeout(() => resolve("next turn"));
-  });
+  const nextTurn = yieldToMain().then(() => "next turn");
   const ended = Promise.all(quit()).then(() => "quit");
   expect(await Promise.race([ended, nextTurn])).toBe("next turn");
   expect(await ended).toBe("quit");
