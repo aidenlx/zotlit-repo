@@ -29,6 +29,7 @@ import { editorApp } from "@zotlit/obsidian-kit/__fixtures__/editor-app.ts";
 import { dispatchKey } from "@zotlit/obsidian-kit/__fixtures__/keymap.ts";
 import { testNotifier } from "@zotlit/obsidian-kit/__fixtures__/notifier.ts";
 import type { PdfPosition, PdfTextStructure } from "@zotlit/pdf-structure";
+import { TouchManager } from "@zotlit/pdfjs/lib";
 import { testEvent } from "@zotlit/plugin-kernel/__fixtures__/event-stream.ts";
 import { stubService } from "@zotlit/plugin-kernel/__fixtures__/service-stub.ts";
 import { passAborted } from "@zotlit/plugin-kernel/abort-error.ts";
@@ -61,6 +62,7 @@ import { defaults } from "./settings.ts";
 import type { AttachmentReads } from "#obsidian/pdf-annotation-editor/binding.ts";
 import { MarkCreation } from "#obsidian/pdf-annotation-editor/creation.ts";
 import type { AnnotationCreates } from "#obsidian/pdf-annotation-editor/creation.ts";
+import type { Point } from "#obsidian/pdf-annotation-editor/hit-test.ts";
 import type { HostedReader } from "#obsidian/pdf-annotation-editor/hosted-reader.ts";
 import { MarkPopupHost } from "#obsidian/pdf-annotation-editor/mark-popup-host.ts";
 import { bindingResources } from "#obsidian/pdf-annotation-editor/operations.ts";
@@ -198,6 +200,44 @@ export function pageView(
       view: [0, 0, 612, 792],
       getTextContent: vi.fn(async () => content),
     },
+  };
+}
+
+function capturingElement(touched: HTMLElement, pointerId: number) {
+  let element: HTMLElement | null = touched;
+  while (element && !element.hasPointerCapture(pointerId))
+    element = element.parentElement;
+  return element ?? touched;
+}
+
+export function finger(touched: HTMLElement, pagesEl: HTMLElement) {
+  new TouchManager({
+    container: pagesEl,
+    signal: new AbortController().signal,
+  });
+  return (from: Point, to: Point = from) => {
+    const pointerId = 1;
+    const send = (type: string, { x, y }: Point) => {
+      capturingElement(touched, pointerId).dispatchEvent(
+        new PointerEvent(type, {
+          clientX: x,
+          clientY: y,
+          pointerId,
+          pointerType: "touch",
+          bubbles: true,
+          cancelable: true,
+        }),
+      );
+    };
+    send("pointerdown", from);
+    touched.dispatchEvent(
+      Object.assign(new Event("touchstart", { bubbles: true }), {
+        touches: [{ identifier: 0 }],
+        changedTouches: [{ identifier: 0 }],
+      }),
+    );
+    send("pointermove", to);
+    send("pointerup", to);
   };
 }
 
