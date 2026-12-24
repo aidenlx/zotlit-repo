@@ -119,6 +119,13 @@ export interface Popup {
   readonly preselected: string | null;
 }
 
+/** True while the popup shows values that can complete the one at the caret, or reads them. */
+export const completesValue = ({ place, body }: Popup): boolean =>
+  place._tag === "Value" &&
+  body._tag !== "Failed" &&
+  body._tag !== "Nothing" &&
+  body._tag !== "UnreadPdfs";
+
 export interface PopupChoices {
   readonly keyLabels: { readonly [Key in SearchKey]: string };
   readonly typeLabel: (itemType: string) => string;

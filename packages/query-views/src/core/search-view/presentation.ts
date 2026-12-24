@@ -290,17 +290,21 @@ type LiveStatus =
     };
 
 /** Silent: the field is empty, or the line under it already says the failure. Null: the last status stays spoken. */
-export function liveStatus(state: SearchViewState): LiveStatus | null {
+export function liveStatus(
+  state: SearchViewState,
+  completing = false,
+): LiveStatus | null {
   if (state._tag === "Empty" || failed(state)) return { _tag: "Silent" };
   if (state.shown?.ask !== state.ask) return null;
   if (state._tag === "Asking" && state.previewed) return null;
   const line = lineOf(state.shown);
   if (line?._tag === "Building") return { _tag: "Building" };
-  const list = listShown(state);
+  const list = listShown(state, completing);
   switch (list._tag) {
     case "Help":
     case "Blank":
-      return line === null ? { _tag: "Nothing" } : { _tag: "Index", line };
+      if (line !== null) return { _tag: "Index", line };
+      return completing ? null : { _tag: "Nothing" };
     case "NothingFound":
       return { _tag: "Nothing" };
     case "Cut":
@@ -371,6 +375,8 @@ type ListShown =
   | {
       readonly _tag: "NothingFound";
       readonly shown: Shown;
+      /** The fewest letters of a word that also finds longer words, when a word of the search has fewer. */
+      readonly shortWord: number | null;
       /** The answer is of a text before this one, which failed. */
       readonly stale: boolean;
     }
@@ -389,17 +395,25 @@ const failed = (state: SearchViewState) =>
 export const countedShown = (state: SearchViewState): Shown | null =>
   failed(state) ? null : shownOf(state);
 
-/** An answer with no paper says "nothing found" only when each index that the search read is ready; while one builds or is unavailable, its index line is the whole answer. */
-export function listShown(state: SearchViewState): ListShown {
+/** Each index of one device has the same least length, so the first one that names it answers for all. */
+const shortWordOf = (shown: Shown): number | null =>
+  shownIndexes(shown).find(({ shortWord }) => shortWord !== undefined)
+    ?.shortWord ?? null;
+
+/** An answer with no paper says "nothing found" only when each index that the search read is ready; while one builds or is unavailable, its index line is the whole answer. It says nothing while the popup completes a value (`completing`), because the typed part of a value finds no paper. */
+export function listShown(
+  state: SearchViewState,
+  completing = false,
+): ListShown {
   if (state._tag === "Empty") return { _tag: "Help" };
   const { shown } = state;
   if (shown === null) return { _tag: "Blank" };
   if (shown.papers.length === 0) {
-    if (!indexesReady(shown)) return { _tag: "Blank" };
+    if (completing || !indexesReady(shown)) return { _tag: "Blank" };
     const cut = cutOf(shownIndexes(shown), termCount(shown));
     const stale = failed(state);
     return cut === null
-      ? { _tag: "NothingFound", shown, stale }
+      ? { _tag: "NothingFound", shown, shortWord: shortWordOf(shown), stale }
       : { _tag: "Cut", shown, cut, stale };
   }
   return {
@@ -431,7 +445,13 @@ export const emptyAnswerText = (
 ) =>
   list._tag === "Cut"
     ? { title: m.search_view_cut_nothing(), hint: cutText(list.cut) }
-    : { title: m.search_view_nothing(), hint: m.search_view_nothing_hint() };
+    : {
+        title: m.search_view_nothing(),
+        hint:
+          list.shortWord === null
+            ? m.search_view_nothing_hint()
+            : m.search_view_nothing_short({ letters: list.shortWord }),
+      };
 
 export function readingOf(state: SearchViewState): SearchReading | null {
   const shown = state._tag === "Empty" ? null : state.shown;

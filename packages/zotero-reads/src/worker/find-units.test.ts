@@ -515,6 +515,10 @@ describe.skipIf(FIXTURE_LIBRARY === null)(
             );
           const mobile = { textStart: MOBILE_TEXT_START };
           const { hits } = yield* find(index.db, "monri");
+          const shortWord = (search: string) =>
+            Effect.map(find(index.db, search, mobile), ({ indexes }) =>
+              indexes.map((coverage) => coverage.shortWord),
+            );
           const [marks] = yield* markUnits(
             (f) => read(index.db, f),
             { ...request("mon"), units: hits },
@@ -524,12 +528,16 @@ describe.skipIf(FIXTURE_LIBRARY === null)(
             desktop: yield* found("mon"),
             mobile: yield* found("mon", mobile),
             mobileLonger: yield* found("monr", mobile),
+            mobileShortWord: yield* shortWord("mon"),
+            mobileLongerShortWord: yield* shortWord("monr"),
             mobileMarks: marks!.fields.flatMap(({ ranges }) => ranges),
             mobilePaper: yield* found("q", mobile),
           }).toEqual({
             desktop: ["MEXACT22", "MLNGER22"],
             mobile: [],
             mobileLonger: ["MEXACT22", "MLNGER22"],
+            mobileShortWord: [undefined, MOBILE_TEXT_START],
+            mobileLongerShortWord: [undefined, undefined],
             mobileMarks: [],
             mobilePaper: ["TWINKEY1", "TWINKEY2", "ZQUILL22"],
           });

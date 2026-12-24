@@ -252,10 +252,16 @@ function KindRow({
   );
 }
 
-function LiveRegion({ state }: { state: SearchViewState }) {
+function LiveRegion({
+  state,
+  completing,
+}: {
+  state: SearchViewState;
+  completing: boolean;
+}) {
   const el = useRef<HTMLDivElement>(null);
   const [spoken, setSpoken] = useState("");
-  const status = liveStatus(state);
+  const status = liveStatus(state, completing);
   const text = status && liveText(status);
   useEffect(() => {
     const win = el.current?.win;
@@ -273,12 +279,14 @@ function LiveRegion({ state }: { state: SearchViewState }) {
 function List({
   surface,
   state,
+  completing,
 }: {
   surface: SearchSurface;
   state: SearchViewState;
+  completing: boolean;
 }) {
   const extending = useAtomValue(surface.runner.extending);
-  const list = listShown(state);
+  const list = listShown(state, completing);
   switch (list._tag) {
     case "Help":
       return <Help surface={surface} />;
@@ -339,6 +347,13 @@ export function SearchViewBody({ surface }: { surface: SearchSurface }) {
   const { root, goToResults } = useEnterToResults(state, typed);
   const reading = useMemo(() => readingOf(state), [state]);
   const fault = useMemo(() => faultOf(state), [state]);
+  const [popupCompletes, setPopupCompletes] = useState(false);
+  // The answer to a value that the popup completed stays in the state until the next answer.
+  const [unfinished, setUnfinished] = useState<Shown | null>(null);
+  const shown = shownOf(state);
+  if (popupCompletes && shown !== unfinished) setUnfinished(shown);
+  const completing =
+    popupCompletes || (state._tag === "Asking" && shown === unfinished);
   return (
     <div
       ref={root}
@@ -359,6 +374,7 @@ export function SearchViewBody({ surface }: { surface: SearchSurface }) {
           placeholder={m.search_view_field_label()}
           trailing={<SettingsButton surface={surface} />}
           completion={surface.completion}
+          onCompleting={setPopupCompletes}
           onSubmit={goToResults}
         />
         <StateLine surface={surface} state={state} />
@@ -367,10 +383,10 @@ export function SearchViewBody({ surface }: { surface: SearchSurface }) {
         )}
       </div>
       <div className="zt:min-h-0 zt:flex-1 zt:overflow-y-auto zt:px-[calc(var(--zt-sv-edge)-var(--zt-sv-row))] zt:pt-(--size-4-1) zt:pb-(--size-4-8) zt:scroll-pb-(--size-4-8)">
-        <List surface={surface} state={state} />
+        <List surface={surface} state={state} completing={completing} />
       </div>
       <PdfFooter surface={surface} listsMatches={rowsCanComeFromPdfs(state)} />
-      <LiveRegion state={state} />
+      <LiveRegion state={state} completing={completing} />
     </div>
   );
 }

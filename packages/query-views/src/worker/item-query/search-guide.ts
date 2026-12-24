@@ -215,7 +215,9 @@ THE ANSWER
   indexes (the state and cut of each index that the search read, and of
   the citations for cites and citedby,
   longPhrase when the index read only the first ${UNIT_PHRASE_TOKENS} words of a phrase,
-  and droppedTerms when it read only the first ${UNIT_TERMS} words of the search),
+  droppedTerms when it read only the first ${UNIT_TERMS} words of the search,
+  and shortWord, the fewest letters of a word that also matches longer words,
+  when a word of the search has fewer),
   and found (for each kind of unit that the search read, item, annotation,
   note or abstract, the count of its matches on the rows that the filter
   keeps, also past the limit, and atLeast). A kind has a count only when its

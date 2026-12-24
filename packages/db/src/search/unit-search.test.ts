@@ -49,6 +49,7 @@ function matchOf(
         longPhrase: query.longPhrase,
         droppedTerms: query.droppedTerms,
         broad: query.broad,
+        shortWord: query.shortWord,
       };
 }
 
@@ -135,6 +136,30 @@ describe("the FTS5 expression of a unit search", () => {
       xyl: false,
       "xy kari": false,
       歴: false,
+    });
+  });
+
+  it("says that a word is too short to match the start of a longer word", () => {
+    const short = (...terms: UnitTerm[]) =>
+      matchOf(terms, { start: 4 })?.shortWord;
+    expect({
+      shorter: short(term("par")),
+      "of the least length": short(term("pari")),
+      "beside a longer word": short(term("cortex"), term("par")),
+      "after a hyphen": short(term("x-ray")),
+      quoted: short(term("par", { quoted: true })),
+      excluded: short(term("cortex"), term("par", { excluded: true })),
+      "a character of Chinese": short(term("歴")),
+      "from one letter": matchOf([term("p")])?.shortWord,
+    }).toEqual({
+      shorter: true,
+      "of the least length": false,
+      "beside a longer word": true,
+      "after a hyphen": true,
+      quoted: false,
+      excluded: false,
+      "a character of Chinese": false,
+      "from one letter": false,
     });
   });
 

@@ -29,6 +29,7 @@ import { useCompletion } from "./use-completion.ts";
 
 import { faultView } from "#core/search-input/fault.ts";
 import { lineText, searchField } from "#core/search-input/field.ts";
+import { completesValue } from "#core/search-input/popup.ts";
 import { PHONE_TAP } from "#obsidian/phone-tap.ts";
 
 export interface SearchInputProps {
@@ -44,6 +45,8 @@ export interface SearchInputProps {
   trailing?: ReactNode;
   /** Completes the keys and the values of the search in a popup under the field. */
   completion?: SearchCompletion;
+  /** Called with true while the popup completes a value, and with false after it. */
+  onCompleting?: (completing: boolean) => void;
 }
 
 const box = cn(
@@ -139,6 +142,7 @@ export function SearchInput({
   note,
   trailing,
   completion,
+  onCompleting,
 }: SearchInputProps) {
   const host = useRef<HTMLDivElement>(null);
   const sign = useRef<HTMLSpanElement>(null);
@@ -162,6 +166,8 @@ export function SearchInput({
     focused,
   );
   const completes = completion !== undefined;
+  const completing = open !== null && completesValue(open.popup);
+  useLayoutEffect(() => onCompleting?.(completing), [onCompleting, completing]);
   const popupKind = open && popupRole(open.popup.body);
   const activeId =
     open && open.active !== null ? `${popupId}-${open.active}` : null;

@@ -192,6 +192,35 @@ describe("listShown and fieldLine", () => {
   });
 });
 
+describe("an answer with no paper", () => {
+  it("names the least length of a word when the search has a shorter one, and claims nothing while the popup completes a value", () => {
+    const said = (state: SearchViewState, completing: boolean) => {
+      const list = listShown(state, completing);
+      return [
+        list._tag,
+        "shortWord" in list ? list.shortWord : null,
+        liveStatus(state, completing)?._tag ?? null,
+      ];
+    };
+    const whole = answered(nothing(items(), units()));
+    const short = answered(nothing(items(), units(READY, { shortWord: 4 })));
+    const unread = answered(nothing(items(), units(UNAVAILABLE)));
+    expect({
+      "long words": said(whole, false),
+      "a short word": said(short, false),
+      "a value in the popup": said(whole, true),
+      "a value in the popup, with no index": said(unread, true),
+      "a value in the popup, with papers": said(answered(shown()), true),
+    }).toEqual({
+      "long words": ["NothingFound", null, "Nothing"],
+      "a short word": ["NothingFound", 4, "Nothing"],
+      "a value in the popup": ["Blank", null, null],
+      "a value in the popup, with no index": ["Blank", null, "Index"],
+      "a value in the popup, with papers": ["Rows", null, "Found"],
+    });
+  });
+});
+
 describe("rowsCanComeFromPdfs", () => {
   it("holds for papers that words or a citation condition found, and not for a year or no paper", () => {
     const of = (typed: string, ...indexes: readonly SearchIndexCoverage[]) =>
@@ -249,6 +278,9 @@ describe("liveStatus", () => {
         searchOf([items(), units(), citations()], counts),
       ),
       "a full window": page(searchOf([items(), CUT], counts)),
+      "a full window for a short word": page(
+        searchOf([items(), units(READY, { cut: true, shortWord: 4 })], counts),
+      ),
       "a part": page(searchOf([items(), DROPPED])),
       "papers while an index builds": whole(
         searchOf([items(), units(BUILDING)], { item: exact(2) }),
@@ -292,6 +324,11 @@ describe("liveStatus", () => {
         matches: exact(241),
       },
       "a full window": {
+        _tag: "Found",
+        papers: orMore(40),
+        matches: orMore(241),
+      },
+      "a full window for a short word": {
         _tag: "Found",
         papers: orMore(40),
         matches: orMore(241),
