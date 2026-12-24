@@ -2054,6 +2054,9 @@ const line = (y: number) =>
 it.each([
   { place: "under the text", from: 300, to: 320, end: 700 },
   { place: "above the last lines", from: 300, to: 320, end: 420 },
+  { place: "close under the text of a low view", from: 100, to: 110, end: 200 },
+  { place: "close above the text of a low view", from: 90, to: 100, end: 130 },
+  { place: "above a line under the free space", from: 290, to: 300, end: 220 },
   { place: "between two far ends", from: 40, to: 320, end: 420 },
 ])(
   "finds a place for the popup $place, clear of both selection handles",

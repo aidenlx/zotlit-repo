@@ -385,10 +385,11 @@ export function topAroundText(
   height: number,
   free: { readonly start: number; readonly end: number },
 ): number {
-  const below = text.y + MARK_GAP;
-  if (below + height <= free.end) return below;
-  const above = text.clearTop - MARK_GAP - height;
-  if (above >= free.start) return above;
+  const below = Math.min(text.y + MARK_GAP, free.end - height);
+  if (below >= text.y) return below;
+  const highest = Math.min(text.clearTop - MARK_GAP, free.end) - height;
+  const above = Math.max(highest, free.start);
+  if (above + height <= text.clearTop) return above;
   const middle = (free.start + free.end - height) / 2;
   return Math.max(free.start, middle);
 }
@@ -505,7 +506,7 @@ export class MarkPopup extends HoverPopover {
     const { x, y, clearTop } = this.#anchor;
     const win = windowOf(hoverEl);
     const style = win.getComputedStyle(hoverEl);
-    const inset = (side: "top" | "bottom") =>
+    const inset = (side: "top" | "bottom" | "header") =>
       pixels(style.getPropertyValue(`--zt-mark-popup-inset-${side}`));
     const start = inset("top") + EDGE_GAP;
     const end =
@@ -514,7 +515,7 @@ export class MarkPopup extends HoverPopover {
       EDGE_GAP;
     if (clearTop !== undefined && !this.#dockedAtBottom) {
       const top = topAroundText({ x, y, clearTop }, hoverEl.scrollHeight, {
-        start,
+        start: Math.max(start, inset("header") + EDGE_GAP),
         end,
       });
       hoverEl.setCssProps({
