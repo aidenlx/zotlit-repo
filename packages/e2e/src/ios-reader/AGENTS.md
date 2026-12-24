@@ -12,10 +12,10 @@ Name the file `<area>.ios.ts` and import from [ios-reader.ts](ios-reader.ts). `o
 await openPdf("sandve-2013/sandve-2013.pdf");
 const word = await wordBox("Ten Simple Rules for", "Simple");
 const events = await longPress(center(word));
-const text = await inReader(
-  ({ reader }) => reader.textSelection!.get()?.text,
-  undefined,
-);
+const text = await inReader(({ reader }) => {
+  const selected = reader.textSelection!.get();
+  return selected === "adjusting" ? selected : selected?.text;
+}, undefined);
 ```
 
 - **Points and boxes** are CSS pixels of the page. Compare the box of a selection with `wordBox`, because the same text can stand on another line. Read a box again after a scroll or a zoom.

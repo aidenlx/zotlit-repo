@@ -40,8 +40,8 @@ import {
 } from "./geometry-edit.ts";
 import type { MarkPopupRowInput, MarkPopupVerb } from "./mark-popup.tsx";
 import { markPopupRow } from "./mark-popup.tsx";
-import type { AnnotationTool, MarkTool } from "./tools.ts";
-import { gestureOf } from "./tools.ts";
+import type { AnnotationTool, MarkTool, SelectionTool } from "./tools.ts";
+import { gestureOf, isSelectionTool, selectionToolOf } from "./tools.ts";
 
 import { lockBlock } from "#core/annotation-repository/lock.ts";
 import {
@@ -96,7 +96,17 @@ export interface TextDraft {
   key?: string;
 }
 
-export type SelectionDraft = Extract<Floating, { kind: "create" }>;
+export interface HighlightDraft {
+  kind: "create";
+  id: number;
+  captured: SelectedText;
+  anchorAt: AnchorAt;
+  comment: string;
+  commenting: boolean;
+  tool: SelectionTool;
+  color: string;
+  step: "writing" | "adjusting" | "saving" | "refused";
+}
 
 export type Floating =
   | { kind: "none" }
@@ -114,15 +124,7 @@ export type Floating =
       kind: "group";
       keys: readonly string[];
     }
-  | {
-      kind: "create";
-      captured: SelectedText;
-      anchorAt: AnchorAt;
-      commenting: boolean;
-      comment: string;
-      inFlight: boolean;
-      adjusting?: true;
-    }
+  | HighlightDraft
   | Capture
   | TextDraft;
 
@@ -146,6 +148,8 @@ export interface ReaderSurfaceState {
   revealsInView: boolean;
   now: Temporal.Instant;
   floating: Floating;
+  unsaved: readonly HighlightDraft[];
+  nextDraftId: number;
   liveStroke: LiveStroke | null;
   pendingStrokes: readonly PendingStroke[];
   records: readonly AnnotationRecord[];
@@ -179,6 +183,8 @@ export function initialReaderSurfaceState({
     revealsInView,
     now,
     floating: NONE,
+    unsaved: [],
+    nextDraftId: 1,
     liveStroke: null,
     pendingStrokes: [],
     records: [],
@@ -193,14 +199,28 @@ export const arm =
   (tool: MarkTool | null): Transition =>
   (state) => {
     const gesture = gestureOf(tool);
-    const floating =
+    const next =
       (gesture === "click" || gesture === "stroke") &&
       state.floating.kind !== "text-draft"
-        ? NONE
-        : state.floating;
-    return state.armed === tool && state.floating === floating
-      ? state
-      : { ...state, armed: tool, floating };
+        ? clearFloating(state)
+        : state;
+    if (state.armed === tool) return next;
+    const armed = { ...next, armed: tool };
+    if (!isSelectionTool(tool ?? state.armed)) return armed;
+    const draftTool = selectionToolOf(tool);
+    return editDraft({ tool: draftTool, color: state.colors[draftTool] })(
+      armed,
+    );
+  };
+
+export const colorTool =
+  (tool: AnnotationTool, colors: ReaderSurfaceState["colors"]): Transition =>
+  (state) => {
+    const { floating } = state;
+    const next = { ...state, colors };
+    return floating.kind === "create" && floating.tool === tool
+      ? editDraft({ color: colors[tool] })(next)
+      : next;
   };
 
 export const toggleMarks: Transition = (state) => ({
@@ -229,6 +249,44 @@ function withFloating(
   return state.floating === floating ? state : { ...state, floating };
 }
 
+function takePlace(
+  state: ReaderSurfaceState,
+  floating: Floating,
+): ReaderSurfaceState {
+  const left = state.floating;
+  if (left.kind !== "create" || left.step === "saving" || !hasWords(left))
+    return showRefused(withFloating(state, floating));
+  if (!editingLive(state.capability)) return state;
+  return showRefused({
+    ...state,
+    floating,
+    unsaved: [...state.unsaved, { ...left, step: "saving" }],
+  });
+}
+
+const isRefused = ({ step }: HighlightDraft): boolean => step === "refused";
+
+function showRefused(state: ReaderSurfaceState): ReaderSurfaceState {
+  const { floating, unsaved } = state;
+  const refused = unsaved.find(isRefused);
+  return !refused || (floating.kind === "create" && hasWords(floating))
+    ? state
+    : {
+        ...state,
+        floating: refused,
+        unsaved: unsaved.filter((draft) => draft !== refused),
+      };
+}
+
+const editDraft =
+  (
+    change: Partial<Pick<HighlightDraft, "comment" | "tool" | "color">>,
+  ): Transition =>
+  (state) =>
+    state.floating.kind === "create" && state.floating.step !== "saving"
+      ? withFloating(state, { ...state.floating, ...change })
+      : state;
+
 export const selectMark =
   (
     key: string | null,
@@ -244,9 +302,9 @@ export const selectMark =
   ): Transition =>
   (state) => {
     const { floating } = state;
-    if (key === null) return withFloating(state, NONE);
+    if (key === null) return clearFloating(state);
     const same = floating.kind === "selected" && floating.key === key;
-    return withFloating(
+    return takePlace(
       state,
       selectedMark(key, stack, {
         quiet,
@@ -274,7 +332,7 @@ function selectedMark(
 export const selectGroup =
   (keys: readonly string[]): Transition =>
   (state) =>
-    withFloating(state, { kind: "group", keys: [...keys] });
+    takePlace(state, { kind: "group", keys: [...keys] });
 
 export type PopuplessFloating = Extract<
   Floating,
@@ -292,33 +350,116 @@ export function drawsNoPopup(
   );
 }
 
-export const clearFloating: Transition = (state) => withFloating(state, NONE);
+export const clearFloating: Transition = (state) => takePlace(state, NONE);
 
-export const captureSelection =
-  ({
-    captured,
-    anchorAt,
-    comment = "",
-    commenting = comment !== "",
-  }: Pick<SelectionDraft, "captured" | "anchorAt"> &
-    Partial<Pick<SelectionDraft, "comment" | "commenting">>): Transition =>
-  (state) =>
-    withFloating(state, {
+export const leaveAll: Step<readonly HighlightDraft[]> = (state) => {
+  const { floating, unsaved } = state;
+  if (floating.kind !== "create") return [[], state];
+  const next = clearFloating(state);
+  return next === state
+    ? [[floating, ...unsaved.filter(isRefused)], state]
+    : leaveAll(next);
+};
+
+type DraftSelection = Pick<HighlightDraft, "captured" | "anchorAt">;
+
+function beginDraft(
+  state: ReaderSurfaceState,
+  { captured, anchorAt }: DraftSelection,
+  step: "writing" | "adjusting",
+): ReaderSurfaceState {
+  const { armed, colors, nextDraftId } = state;
+  const tool = selectionToolOf(armed);
+  return takePlace(
+    { ...state, nextDraftId: nextDraftId + 1 },
+    {
       kind: "create",
+      id: nextDraftId,
       captured,
       anchorAt,
-      commenting,
-      comment,
-      inFlight: false,
-    });
+      comment: "",
+      commenting: false,
+      tool,
+      color: colors[tool],
+      step,
+    },
+  );
+}
+
+export const captureSelection =
+  (selection: DraftSelection): Transition =>
+  (state) => {
+    const { floating } = state;
+    return floating.kind === "create" && floating.step === "adjusting"
+      ? withFloating(state, { ...floating, ...selection, step: "writing" })
+      : beginDraft(state, selection, "writing");
+  };
 
 export const adjustSelection: Transition = (state) => {
   const { floating } = state;
   if (floating.kind !== "create") return state;
-  return withFloating(
-    state,
-    floating.inFlight ? NONE : { ...floating, adjusting: true },
-  );
+  return floating.step === "saving"
+    ? beginDraft(state, floating, "adjusting")
+    : withFloating(state, { ...floating, step: "adjusting" });
+};
+
+export const pressTool =
+  (pressed?: SelectionTool, color?: string): Transition =>
+  (state) => {
+    const { floating, colors, capability, unsaved } = state;
+    if (
+      floating.kind !== "create" ||
+      floating.step === "saving" ||
+      !editingLive(capability)
+    )
+      return state;
+    const tool = pressed ?? floating.tool;
+    const draft: HighlightDraft = {
+      ...floating,
+      tool,
+      color: color ?? (tool === floating.tool ? floating.color : colors[tool]),
+      step: "saving",
+    };
+    return { ...state, floating: draft, unsaved: [...unsaved, draft] };
+  };
+
+export const takeSaves: Step<readonly HighlightDraft[]> = (state) => {
+  const saves = state.unsaved.filter(({ step }) => step === "saving");
+  const waiting = state.unsaved.filter(isRefused);
+  return [saves, saves.length > 0 ? { ...state, unsaved: waiting } : state];
+};
+
+const isShown = (
+  floating: Floating,
+  { id }: HighlightDraft,
+): floating is HighlightDraft =>
+  floating.kind === "create" && floating.id === id;
+
+export const draftSaved =
+  (draft: HighlightDraft): Step<boolean> =>
+  (state) =>
+    isShown(state.floating, draft)
+      ? [true, clearFloating(state)]
+      : [false, state];
+
+export const draftRefused =
+  (draft: HighlightDraft): Transition =>
+  (state) => {
+    const { floating, unsaved } = state;
+    if (isShown(floating, draft))
+      return withFloating(state, { ...floating, step: "refused" });
+    if (!hasWords(draft)) return state;
+    const refused = { ...draft, commenting: true, step: "refused" } as const;
+    return showRefused({ ...state, unsaved: [...unsaved, refused] });
+  };
+
+export const cancelDraft: Transition = (state) => {
+  const { floating } = state;
+  if (floating.kind !== "create") return state;
+  const cancelled = editDraft({ comment: "" })(state);
+  return floating.commenting
+    ? showRefused(setCommenting(false)(cancelled))
+    : clearFloating(cancelled);
 };
 
 export const stepStack: Transition = (state) => {
@@ -401,7 +542,7 @@ export const beginCapture =
   (state) =>
     state.floating.kind === "capture"
       ? state
-      : withFloating(state, {
+      : takePlace(state, {
           kind: "capture",
           pageIndex,
           from,
@@ -446,10 +587,9 @@ export const openTextDraft =
   (state) => {
     const [x, y] = at;
     const half = fontSize / 2;
-    return {
-      ...state,
-      armed: null,
-      floating: {
+    return takePlace(
+      { ...state, armed: null },
+      {
         kind: "text-draft",
         pageIndex,
         fontSize,
@@ -459,7 +599,7 @@ export const openTextDraft =
         text: "",
         phase: "typing",
       },
-    };
+    );
   };
 
 export const refitTextDraft =
@@ -518,20 +658,11 @@ export const setCommenting =
     );
   };
 
-export const hasWords = ({ comment }: SelectionDraft): boolean =>
+export const hasWords = ({ comment }: HighlightDraft): boolean =>
   markupToPlainText(comment).trim() !== "";
 
-export const dropComment: Transition = (state) =>
-  state.floating.kind === "create"
-    ? withFloating(state, { ...state.floating, commenting: false, comment: "" })
-    : state;
-
-export const typeComment =
-  (comment: string): Transition =>
-  (state) =>
-    state.floating.kind === "create"
-      ? withFloating(state, { ...state.floating, comment })
-      : state;
+export const typeComment = (comment: string): Transition =>
+  editDraft({ comment });
 
 export const setTagging =
   (tagging: boolean): Transition =>
@@ -544,15 +675,6 @@ export const setTagging =
       tagging,
       commenting: tagging ? false : floating.commenting,
     });
-  };
-
-export const setInFlight =
-  (inFlight: boolean): Transition =>
-  (state) => {
-    const { floating } = state;
-    if (floating.kind !== "create" || floating.inFlight === inFlight)
-      return state;
-    return withFloating(state, { ...floating, inFlight });
   };
 
 export const ingestRecords =
@@ -983,12 +1105,14 @@ export function selectCreateRowInput({
   capabilityAt,
 }: ReaderSurfaceState): CreatePopupRowInput | null {
   if (floating.kind !== "create") return null;
+  const { tool, color } = floating;
   return {
-    armed,
-    colors,
+    armed: tool === selectionToolOf(armed) ? armed : tool,
+    colors: { ...colors, [tool]: color },
     swatches: offeredSwatches(recentColors, CREATE_POPUP_SWATCHES),
     capability,
-    mutation: floating.inFlight ? { kind: "pending", write: "create" } : IDLE,
+    mutation:
+      floating.step === "saving" ? { kind: "pending", write: "create" } : IDLE,
     commenting: floating.commenting,
     now: capabilityAt,
   };
