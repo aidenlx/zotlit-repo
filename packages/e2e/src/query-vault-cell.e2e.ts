@@ -34,6 +34,7 @@ describe.skipIf(!reachable)("Query Table vault cells", () => {
               "review-status": "read",
               "review-other": "",
               "review-list": ["Doe, J", "Roe", "Poe"],
+              "review-count": 3,
               "review-time": "2024-05-01T10:30",
               "review-link": "[[Cell target|the memex]]",
               "review-missing": "[[Unwritten cell note]]",
@@ -53,6 +54,7 @@ describe.skipIf(!reachable)("Query Table vault cells", () => {
           "review-time",
           "review-link",
           "review-missing",
+          "review-count",
         ];
         const file = await app.vault.create(
           path,
@@ -88,7 +90,7 @@ describe.skipIf(!reachable)("Query Table vault cells", () => {
     );
   });
 
-  it("names the cell and its editor, commits with Tab and Enter, and cancels with Escape", async () => {
+  it("names the cell and its editor, commits with Tab and Enter, cancels with Escape, and keeps a synced value when an edit ends with no change", async () => {
     const result = await obRun(
       run.vaultId,
       async ({ app, page }, { notePath }) => {
@@ -164,19 +166,60 @@ describe.skipIf(!reachable)("Query Table vault cells", () => {
           "Escape returns focus to the unchanged cell",
           () => !input() && el.doc.activeElement === cell("review-other"),
         );
-        return {
-          named,
-          namedInput,
-          cancelled:
-            fm()?.["review-other"] === "first" &&
-            el.doc.activeElement === cell("review-other"),
+        const cancelled =
+          fm()?.["review-other"] === "first" &&
+          el.doc.activeElement === cell("review-other");
+        const synced = {
+          "review-status": "synced",
+          "review-count": 7,
+          "review-list": ["Synced"],
         };
+        for (const [name, value] of Object.entries(synced)) {
+          page.press(cell(name), name);
+          await page.until(`${name} input`, input);
+          await app.fileManager.processFrontMatter(
+            app.vault.getFileByPath(notePath)!,
+            (frontmatter: Record<string, unknown>) => {
+              frontmatter[name] = value;
+            },
+          );
+          await page.until(
+            `the background change of ${name}`,
+            () => JSON.stringify(fm()?.[name]) === JSON.stringify(value),
+          );
+          await new Promise<void>((resolve) =>
+            el.win.requestAnimationFrame(() => resolve()),
+          );
+          input()!.blur();
+          await page.until(`${name} editor closes`, () => !input());
+        }
+        page.press(cell("review-other"), "Other");
+        await page.until("Other input", input);
+        await set("last");
+        press("Enter");
+        await page.until(
+          "the last edit saved",
+          () => fm()?.["review-other"] === "last",
+        );
+        const kept = Object.fromEntries(
+          Object.keys(synced).map((name) => [name, fm()?.[name]]),
+        );
+        return { named, namedInput, cancelled, kept };
       },
       {
         notePath,
       },
     );
-    expect(result).toEqual({ named: true, namedInput: true, cancelled: true });
+    expect(result).toEqual({
+      named: true,
+      namedInput: true,
+      cancelled: true,
+      kept: {
+        "review-status": "synced",
+        "review-count": 7,
+        "review-list": ["Synced"],
+      },
+    });
   });
   it("edits a date and time in the Date format of Obsidian without changing the note on an unchanged commit, and follows a whole link", async () => {
     const result = await obRun(
