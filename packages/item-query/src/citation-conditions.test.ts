@@ -365,3 +365,119 @@ describe("the answer about citations", () => {
     ]);
   });
 });
+
+describe("the count of the papers that cite a paper", () => {
+  const FIELD = "citingPaperCount";
+  const valuesOf = ({ rows }: QueryResult) =>
+    rows!.map(({ indexedKey, values }) => [indexedKey, values[FIELD]]);
+  const cites: CitationsModel["cites"] = [
+    ["ART2FULL", CITED],
+    ["CNF2TEXT", CITED],
+    ["RPT2NDTE", CITED],
+    ["ART2FULL", "GRP2BK22g4815"],
+    ["CNF2TEXT", COPIES[1]!],
+    ["RPT2NDTE", COPIES[1]!],
+  ];
+  const citations: CitationsModel = { cites, copies: [COPIES] };
+  const sorted = (direction: "asc" | "desc", limit: number | null = null) =>
+    outcome(
+      { fields: [FIELD], sort: [{ field: FIELD, direction }], limit },
+      { citations },
+    );
+
+  it.each([
+    [
+      "desc",
+      [
+        [CITED, 3],
+        ["ART2FULLg4815", 2],
+        ["TIE2AAAA", 2],
+        ["TIE2BBBB", 2],
+        ["GRP2BK22g4815", 1],
+      ],
+    ],
+    [
+      "asc",
+      [
+        ["GRP2BK22g4815", 1],
+        ["ART2FULLg4815", 2],
+        ["TIE2AAAA", 2],
+        ["TIE2BBBB", 2],
+        [CITED, 3],
+      ],
+    ],
+  ] as const)(
+    "orders the whole list before the limit, with the papers that none cites last: %s",
+    async (direction, cited) => {
+      const every = valuesOf((await sorted(direction)).result);
+      expect(every.slice(0, cited.length)).toEqual(cited);
+      expect(every.slice(cited.length).map(([, count]) => count)).toEqual(
+        Array.from({ length: PAPER_COUNT - cited.length }, () => null),
+      );
+      const first = await sorted(direction, 2);
+      expect(valuesOf(first.result)).toEqual(cited.slice(0, 2));
+    },
+  );
+
+  it("is a number that a filter compares, and that an annotation reads from its paper", async () => {
+    const { result } = await outcome(
+      { filter: `${FIELD} >= 3` },
+      { citations },
+    );
+    expect(rowsOf(result)).toEqual([CITED]);
+    const annotations = await outcome(
+      {
+        fields: ["item.indexedKey", `item.${FIELD}`],
+        filter: `item.${FIELD} != null`,
+      },
+      { citations, dataset: ANNOTATIONS },
+    );
+    expect(
+      new Set(
+        annotations.result.rows!.map(({ values }) => JSON.stringify(values)),
+      ),
+    ).toEqual(
+      new Set([
+        JSON.stringify({
+          "item.indexedKey": "ART2FULLg4815",
+          [`item.${FIELD}`]: 2,
+        }),
+      ]),
+    );
+  });
+
+  it("comes with the state of the citations, which another query does not read", async () => {
+    const updating = { _tag: "Ready", updating: true } as const;
+    const read = await outcome(
+      { fields: [FIELD] },
+      { citations: { ...citations, state: updating } },
+    );
+    expect(read.result.citations).toEqual(updating);
+    const model = searchModel(database.sqlite, { citations });
+    let reads = 0;
+    const port: SearchPort = {
+      ...model,
+      citations: (request) => {
+        reads++;
+        return model.citations(request);
+      },
+    };
+    const { result } = await outcome({ fields: ["title"] }, { port });
+    expect(result.citations).toBeUndefined();
+    expect(reads).toBe(0);
+  });
+
+  it.each([{ citations: null }, { port: null }])(
+    "is null, not 0, for a source that keeps no text of PDFs",
+    async (setup) => {
+      const { result } = await outcome({ fields: [FIELD] }, setup);
+      expect(new Set(valuesOf(result).map(([, count]) => count))).toEqual(
+        new Set([null]),
+      );
+      expect(result.citations).toEqual({
+        _tag: "Unavailable",
+        reason: "pdf-text",
+      });
+    },
+  );
+});

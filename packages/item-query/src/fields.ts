@@ -53,6 +53,7 @@ import { WORK_UNITS } from "./work-budget.ts";
 export interface QueryItem {
   readonly scan: ScanRow;
   readonly lastUse?: number;
+  readonly citingPapers?: number;
   readonly groupID: number | null;
   readonly hydrated: HydratedItem;
   readonly activity?: ActivitySignals;
@@ -84,6 +85,7 @@ export interface FieldNeeds {
   readonly custom?: readonly string[] | "all";
   readonly relations?: readonly HydrateRelation[];
   readonly activity?: true;
+  readonly citingPapers?: true;
   readonly nonEmpty?: readonly ChildRelation[];
   readonly attachments?: readonly AttachmentNeeds[];
   readonly annotations?: readonly AnnotationNeeds[];
@@ -639,6 +641,21 @@ const lastActivitySourceField: FieldDefinition = {
   },
 };
 
+export const CITING_PAPER_COUNT = "citingPaperCount";
+
+const citingPaperCount = (item: QueryItem): number | null =>
+  item.citingPapers ?? null;
+
+const citingPaperCountField: FieldDefinition = {
+  description:
+    "How many papers of the Target Libraries cite the paper, as ZotLit found them in the text of the PDFs. Null when it found none.",
+  shape: NUMBER,
+  needs: () => ({ citingPapers: true }),
+  read: citingPaperCount,
+  sortKey: citingPaperCount,
+  filter: { type: "number", read: citingPaperCount },
+};
+
 export const ACTIVITY_FIELDS: ReadonlySet<string> = new Set([
   "lastActivity",
   "lastActivitySource",
@@ -664,6 +681,7 @@ const FIELDS: ReadonlyMap<string, FieldDefinition> = new Map<
   ["lastRead", lastReadField],
   ["lastActivity", lastActivityField],
   ["lastActivitySource", lastActivitySourceField],
+  [CITING_PAPER_COUNT, citingPaperCountField],
   ["library", libraryField],
   ["key", keyField],
   ["indexedKey", indexedKeyField],

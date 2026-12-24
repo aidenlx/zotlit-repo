@@ -144,6 +144,7 @@ export {
 } from "./subexpression-types.ts";
 export type { StaticType } from "./filter-plan.ts";
 export {
+  CITING_PAPER_COUNT,
   CREATOR_LINE_SIZE,
   creatorLineOf,
   projectedSortKey,

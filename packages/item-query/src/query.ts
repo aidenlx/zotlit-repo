@@ -374,6 +374,7 @@ function consumeDatasetQuery<A, E, R>(
         dataset: engine,
         search,
         searchAnswer: plan.search && searchAnswer(plan.search),
+        citations: sources.citationsState(),
         paperOf: eachCopy ? null : paperOf,
         searchColumns: plan.columns.flatMap((column) =>
           column.kind === "search" ? [column.field] : [],

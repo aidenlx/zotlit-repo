@@ -20,6 +20,7 @@ import type { FormulaSourceCheck } from "./formulas.ts";
 import type { LoadRequest } from "./record-loader.ts";
 import type { ItemQueryRequest, TargetLibrary } from "./request.ts";
 import type { SearchVocabulary } from "./search-conditions.ts";
+import type { CitationsRequest, SearchIndexState } from "./search.ts";
 import { ItemQuerySearch, NO_PDF_TEXT, noCitations } from "./search.ts";
 import { ItemQueryTuning } from "./tuning.ts";
 
@@ -27,6 +28,7 @@ const ITEM_KEY_LENGTH = 8;
 
 export const openQuerySources = Effect.sync(() => {
   let fields: FieldVocabulary | undefined;
+  let citationsState: SearchIndexState | undefined;
   const paths = new Map<number, CollectionPaths>();
   const readVocabulary = Effect.fnUntraced(function* () {
     if (!fields) fields = yield* readFieldVocabulary;
@@ -66,6 +68,36 @@ export const openQuerySources = Effect.sync(() => {
     const check: FormulaSourceCheck = (plan) =>
       missingCustomField(plan, customFieldNames);
     return check;
+  });
+  const readCitations = Effect.fnUntraced(function* (
+    libraries: readonly TargetLibrary[],
+    request: Omit<CitationsRequest, "libraryIDs">,
+  ) {
+    const port = yield* ItemQuerySearch;
+    return port
+      ? yield* port.citations({
+          ...request,
+          libraryIDs: libraries.map(({ libraryID }) => libraryID),
+        })
+      : noCitations(NO_PDF_TEXT);
+  });
+  const citingPaperCounts = Effect.fnUntraced(function* (
+    libraries: readonly TargetLibrary[],
+  ) {
+    const countsOf = (papers: readonly string[]) =>
+      readCitations(libraries, { direction: "citing", papers });
+    // Before the counts: citations that ZotLit finds between the two must not make old counts look complete.
+    citationsState ??= (yield* countsOf([])).state;
+    return (papers: readonly string[]) =>
+      Effect.map(
+        countsOf(papers),
+        (found) =>
+          new Map(
+            Array.from(found.papers).flatMap(([key, { length }]) =>
+              length === 0 ? [] : [[key, length] as const],
+            ),
+          ),
+      );
   });
   const searchVocabulary = (
     libraries: readonly TargetLibrary[],
@@ -138,21 +170,15 @@ export const openQuerySources = Effect.sync(() => {
         }
         return named;
       }),
-    citations: (request) =>
-      Effect.gen(function* () {
-        const port = yield* ItemQuerySearch;
-        return port
-          ? yield* port.citations({
-              ...request,
-              libraryIDs: libraries.map(({ libraryID }) => libraryID),
-            })
-          : noCitations(NO_PDF_TEXT);
-      }),
+    citations: (request) => readCitations(libraries, request),
   });
   const sources = {
     vocabulary: readVocabulary,
     collectionPaths,
     searchVocabulary,
+    citingPaperCounts,
+    /** Absent: nothing opened the counts of citing papers. */
+    citationsState: () => citationsState,
     checkCustomFields,
     formulaSourceCheck,
     candidateContext: (library: TargetLibrary): CandidateSources => ({

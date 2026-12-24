@@ -32,6 +32,7 @@ import {
 
 interface ItemOwn {
   readonly lastUse?: number;
+  readonly citingPapers?: number;
   readonly hydrated: HydratedItem;
   readonly activity?: ActivitySignals;
   readonly nonEmpty: ReadonlyMap<ChildRelation, ReadonlySet<number>>;
@@ -58,6 +59,9 @@ export const ITEM_LOADING: LoadingDescriptor<
         (need.relations?.length ?? 0) > 0,
     );
     const activity = needs.some((need) => need.activity);
+    const citingPaperCounts = needs.some((need) => need.citingPapers)
+      ? yield* sources.citingPaperCounts(libraries)
+      : null;
     const vocabulary = hydrates ? yield* sources.vocabulary() : null;
     const fields = {
       builtIn: [...new Set(needs.flatMap((need) => need.builtIn ?? []))],
@@ -89,7 +93,7 @@ export const ITEM_LOADING: LoadingDescriptor<
       collectionPaths = paths;
     }
     return {
-      hydrates: hydrates || activity,
+      hydrates: hydrates || activity || citingPaperCounts !== null,
       load: Effect.fnUntraced(function* (chunk, libraryAt) {
         const loaded = vocabulary
           ? yield* readHydrateChunk({
@@ -111,8 +115,13 @@ export const ITEM_LOADING: LoadingDescriptor<
           );
           nonEmpty.set(relation, papers);
         }
+        const keys = chunk.map((row, index) =>
+          formatIndexedKey(row.key, libraryAt(index).groupID),
+        );
+        const citing = citingPaperCounts && (yield* citingPaperCounts(keys));
         return chunk.map((row, index) => ({
-          lastUse: uses?.[formatIndexedKey(row.key, libraryAt(index).groupID)],
+          lastUse: uses?.[keys[index]!],
+          ...(citing && { citingPapers: citing.get(keys[index]!) }),
           hydrated: loaded?.get(row.itemID) ?? NOTHING_HYDRATED,
           ...(signals && { activity: signals.get(row.itemID) }),
           nonEmpty,

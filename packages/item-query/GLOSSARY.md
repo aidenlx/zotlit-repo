@@ -91,6 +91,10 @@ _Avoid_: field list, query metadata, Item Query Schema
 A condition of a search on the papers that a paper cites (`citedby:`) or that cite it (`cites:`), as ZotLit found them in the text of the PDFs of the library. Its value names a paper by its whole citation key or its item key. Without `-`, an Item Query that has one gives one Query Row for each paper: Items with one DOI, or with a PDF of one text, are one paper, and the first of them that passes the query is the row.
 _Avoid_: reference filter, cited by (for a count of all publications)
 
+**Citing Paper Count**:
+How many papers of the Target Libraries cite the paper of an Item, as ZotLit found them in the text of the PDFs: as many as the rows of a query with the Citing Condition `cites:` for this paper. It is the field `citingPaperCount` of Item Query, and Items with one DOI have the same count. It is null when ZotLit found none, and also where the source keeps no text of the PDFs; the state of the citations in the result tells the two apart.
+_Avoid_: citation count (for a count of all publications), citedByCount (`citedby:` finds what a paper cites)
+
 **Search Term**:
 A word that finds a field in a list that offers fields, such as "journal" or "期刊" for `publicationTitle`: a researcher's word, a label in another language, or a type-specific name of the same base field. A Search Term is a shortcut for the list alone: accepting the entry writes the field's name, and no query, Query Schema, or Filter Expression holds one.
 _Avoid_: alias (Zotero's base-field aliases do resolve in a query), field alias, synonym
