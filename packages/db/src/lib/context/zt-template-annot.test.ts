@@ -101,12 +101,15 @@ describe("text", () => {
   });
 
   it("shows its dollar signs as typed, while a comment can hold math", () => {
-    const typed = "df$age and x<y$sex, `a$b`, <b>$5</b>, <https://a.b/$c>";
+    const typed =
+      "df$age and x<y$sex, `a$b`, <b>$5</b>, <https://a.b/$c>, https://a.b/?q=$c&r=$d www.a.b/$e";
     const { text, comment } = makeTemplateData({ text: typed, comment: typed });
     expect(text).toBe(
-      "df\\$age and x&lt;y\\$sex, `a$b`, **\\$5**, <https://a.b/$c>",
+      "df\\$age and x&lt;y\\$sex, `a$b`, **\\$5**, <https://a.b/$c>, https://a.b/?q=$c&r=$d www.a.b/$e",
     );
-    expect(comment).toBe("df$age and x<y$sex, `a$b`, **$5**, <https://a.b/$c>");
+    expect(comment).toBe(
+      "df$age and x<y$sex, `a$b`, **$5**, <https://a.b/$c>, https://a.b/?q=$c&r=$d www.a.b/$e",
+    );
   });
 });
 

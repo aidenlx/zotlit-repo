@@ -86,6 +86,7 @@ const DISPLAY_MATH = "\\$\\$[^]+?\\$\\$";
 const INLINE_MATH =
   "\\$(?!\\s)(?:(?!\\n\\s*\\n)(?:\\\\[^]|[^$\\\\]))*?(?:\\\\\\S|[^$\\\\\\s])\\$(?!\\d)";
 const AUTOLINK = "<[a-z][a-z\\d+.-]+:[^\\s<>]*>";
+const BARE_URL = "\\b(?:https?://|www\\.)[^\\s<]+";
 const TAG_START = "<(?=[a-z/!?])";
 
 /**
@@ -98,7 +99,7 @@ const TOKENS = regex.as(
   "gi",
 );
 const TOKENS_WITHOUT_MATH = regex.as(
-  `${ESCAPED}|${CODE}|${UNOPENED_CODE}|${AUTOLINK}|${TAG_START}|\\$`,
+  `${ESCAPED}|${CODE}|${UNOPENED_CODE}|${AUTOLINK}|${BARE_URL}|${TAG_START}|\\$`,
   "gi",
 );
 
