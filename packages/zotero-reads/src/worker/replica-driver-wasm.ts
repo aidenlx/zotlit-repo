@@ -63,7 +63,12 @@ export function wasmReplicaDriver(
         commitApply: () => run("commit"),
         checkpoint: () => undefined,
         renew: () => database.renew(),
-        releaseStatements: () => database.releaseStatements(),
+        // FTS5 keeps the table of its pending terms at the largest size of the
+        // build until the schema loads again.
+        releaseMemory: () => {
+          database.releaseStatements();
+          database.exec("pragma writable_schema = reset");
+        },
         close: () => database.close(),
       };
     },

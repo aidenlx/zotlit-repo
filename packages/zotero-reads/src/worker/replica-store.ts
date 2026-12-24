@@ -940,7 +940,7 @@ export const makeReplicaStore = Effect.fnUntraced(function* (
     }
     indexComplete = handle;
     if (items + ranges === 0) return;
-    handle.releaseStatements();
+    handle.releaseMemory();
     yield* checkpointOf(handle, "a search index build");
   }).pipe(Effect.ensuring(unitsUpdating(false)));
 

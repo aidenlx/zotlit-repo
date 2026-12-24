@@ -9,18 +9,38 @@ export const endsTable = (name: string, least: number): string =>
   `create virtual table ${name} using fts5(
     text, tokenize = 'zotlit ends ${least}', detail = none, content = '', contentless_delete = 1)`;
 
+const setting = (table: string, name: string, value: number): string =>
+  `insert into ${table} (${table}, rank) values ('${name}', ${value})`;
+
 // FTS5 holds up to 1 MiB of a transaction's terms in each table by default; a
 // large sync would take that much of the search budget of the SQLite Engine.
-const PENDING_BYTES = 128 * 1024;
+const SYNC_PENDING_KIB = 128;
 
-const pendingBytes = (name: string): string =>
-  `insert into ${name} (${name}, rank) values ('hashsize', ${PENDING_BYTES})`;
+const pendingKiB = (table: string, kib: number): string =>
+  setting(table, "hashsize", kib * 1024);
+
+const unitPending = (kib: number): readonly string[] => [
+  pendingKiB("unitIndex", kib),
+  pendingKiB("unitEnds", kib),
+];
+
+export const UNIT_SYNC_PENDING = unitPending(SYNC_PENDING_KIB);
+export const UNIT_BUILD_PENDING = unitPending(1280);
+
+// Most of the time of a unit build is the merge of FTS5 segments. The default
+// merges 4 segments at a time, so it writes each term again many times.
+// `crisismerge` stays above `automerge`: at that number of segments, FTS5
+// merges all of them in one statement, which stops the engine for seconds.
+const mergeSettings = (table: string): readonly string[] => [
+  setting(table, "automerge", 16),
+  setting(table, "crisismerge", 100),
+];
 
 export const SEARCH_TABLE_DDL: readonly string[] = [
   `create virtual table itemIndex using fts5(
     title, shortTitle, creators, venue, year, tokenize = 'zotlit', prefix = '1 2')`,
   endsTable("itemEnds", PAPER_INSIDE),
-  pendingBytes("itemEnds"),
+  pendingKiB("itemEnds", SYNC_PENDING_KIB),
   `create virtual table itemIndexTerms using fts5vocab(itemIndex, row)`,
   `create table itemIndexItems (
     itemID integer primary key,
@@ -58,9 +78,10 @@ export const UNIT_DDL: readonly string[] = [
   `create virtual table unitIndex using fts5(
     text, comment, abstract, note, tokenize = 'zotlit', content = '', contentless_delete = 1,
     prefix = '${UNIT_PREFIX_LENGTHS.join(" ")}')`,
-  pendingBytes("unitIndex"),
   endsTable("unitEnds", TEXT_INSIDE),
-  pendingBytes("unitEnds"),
+  ...UNIT_SYNC_PENDING,
+  ...mergeSettings("unitIndex"),
+  ...mergeSettings("unitEnds"),
   `create table unitIndexUnits (
     unitID integer primary key autoincrement,
     kind text not null,

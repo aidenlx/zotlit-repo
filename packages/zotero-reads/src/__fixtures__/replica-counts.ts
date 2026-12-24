@@ -534,7 +534,10 @@ export function describeReplicaCounts(
             const a = measured[`seed 1000 / ${op}`]!,
               b = measured[`seed 2000 / ${op}`]!;
             const read = op === "note source";
-            for (const k of Object.keys(a) as Metric[])
+            for (const k of Object.keys(a) as Metric[]) {
+              // A step of the unit build halves the page cache, so only a file
+              // larger than that half has misses. The baselines hold them.
+              if (op === "first sync" && k === "misses") continue;
               scale(`${op} ${k}`, [a[k]!, b[k]!], {
                 constant:
                   k === "compiled" ||
@@ -542,6 +545,7 @@ export function describeReplicaCounts(
                   ((read || op.startsWith("open")) && k === "statements") ||
                   (read && k === "misses"),
               });
+            }
           }
           {
             const a = measured["seed 1000 / library page"]!,
@@ -566,12 +570,7 @@ export function describeReplicaCounts(
           {
             const rebuild = measured[REBUILD]!;
             const first = measured["seed 1000 / first sync"]!;
-            for (const k of [
-              "statements",
-              "compiled",
-              "misses",
-              "writes",
-            ] as const)
+            for (const k of ["statements", "compiled", "writes"] as const)
               if (countOutside(k, rebuild[k], first[k]))
                 issues.push(
                   `language rebuild ${k}: ${rebuild[k]} against ${first[k]} of the first sync`,

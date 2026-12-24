@@ -3,7 +3,8 @@ import type { ZoteroDatabase } from "#client/database.ts";
 import type { Sql } from "@zotlit/sqlite";
 import { sql } from "@zotlit/sqlite";
 
-import { UNIT_DDL } from "./ddl.ts";
+import { withCacheKiB } from "./cache-size.ts";
+import { UNIT_BUILD_PENDING, UNIT_DDL, UNIT_SYNC_PENDING } from "./ddl.ts";
 import { endUnitBuild } from "./sql/endUnitBuild.sql";
 import { nextItemRange } from "./sql/nextItemRange.sql";
 import { tablePresent } from "./sql/tablePresent.sql";
@@ -18,7 +19,11 @@ import { CHILD_ITEM_TYPES } from "#lib/item-types.ts";
 
 export const UNIT_INDEX_VERSION = 1;
 
-export const UNIT_RANGE = 128;
+export const UNIT_RANGE = 512;
+
+// A step holds more pending terms than a sync, so it takes the memory for them
+// from the page cache: the peak of the SQLite Engine stays in its search budget.
+const BUILD_CACHE_KIB = 2048;
 
 const UNIT_TABLES = [
   UNIT_TEXTS.words,
@@ -193,11 +198,15 @@ export function writeUnitStep(db: ZoteroDatabase): number {
     db.run(endUnitBuild());
     return 0;
   }
-  rewriteUnits(
-    db,
-    sql`(select itemID from items where itemID > ${after} and itemID <= ${high})`,
-    everyUnit,
-  );
+  withCacheKiB(db, BUILD_CACHE_KIB, () => {
+    for (const statement of UNIT_BUILD_PENDING) db.run(statement);
+    rewriteUnits(
+      db,
+      sql`(select itemID from items where itemID > ${after} and itemID <= ${high})`,
+      everyUnit,
+    );
+    for (const statement of UNIT_SYNC_PENDING) db.run(statement);
+  });
   writeUnitIndexValues(db, { cursor: high });
   return count;
 }
