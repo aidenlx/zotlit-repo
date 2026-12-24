@@ -643,7 +643,6 @@ function ListEditor({
   const root = useRef<HTMLDivElement>(null);
   const chipBox = useRef<HTMLSpanElement>(null);
   const chipField = useRef<HTMLInputElement>(null);
-  const focusAfter = useRef<number | null>(null);
   const latest = useRef(draft);
   useLayoutEffect(() => {
     latest.current = draft;
@@ -653,7 +652,7 @@ function ListEditor({
   const editingAt = draft.chip?.at;
   useEditorScope(root);
   const add = (text: string) => onDraft(withPending({ ...draft, text }));
-  const picked = useRef(false);
+  const refreshSuggest = useRef(false);
   useValueSuggest(
     field,
     type === "aliases"
@@ -663,7 +662,7 @@ function ListEditor({
           values: suggestions,
           taken: () => draft.items,
           pick: (value) => {
-            picked.current = true;
+            refreshSuggest.current = true;
             add(value);
           },
         },
@@ -672,17 +671,6 @@ function ListEditor({
     if (latest.current.chip === undefined)
       field.current?.focus({ preventScroll: true });
   }, []);
-  useLayoutEffect(() => {
-    const at = focusAfter.current;
-    if (at === null) return;
-    focusAfter.current = null;
-    if (at >= 0) {
-      pills.current[at]?.focus();
-      return;
-    }
-    field.current?.focus();
-    showAgain(field.current);
-  });
   useLayoutEffect(() => {
     const box = chipBox.current;
     const el = root.current;
@@ -701,8 +689,8 @@ function ListEditor({
     input.setSelectionRange(input.value.length, input.value.length);
   }, [editingAt]);
   useLayoutEffect(() => {
-    if (!picked.current) return;
-    picked.current = false;
+    if (!refreshSuggest.current) return;
+    refreshSuggest.current = false;
     showAgain(field.current);
   });
   const focusPill = (at: number) => {
@@ -719,8 +707,8 @@ function ListEditor({
     const emptied = next.items.length < rest.items.length;
     if (emptied && rest.chip && rest.chip.at <= before) before -= 1;
     chipEnded.current = true;
-    if (before < 0) focusAfter.current = -1;
-    else focusNow(before);
+    focusNow(before);
+    if (before < 0) refreshSuggest.current = true;
     onDraft(next);
   };
   const editChip = (at: number) => {
@@ -734,6 +722,15 @@ function ListEditor({
     chipEnded.current = true;
     const next = finishChipEdit(latest.current, keep);
     focusNow(next.items.length === latest.current.items.length ? at : at - 1);
+    onDraft(next);
+  };
+  const leaveChip = (target: EventTarget) => {
+    const { chip, items } = latest.current;
+    if (!chip || chipEnded.current || target === chipField.current) return;
+    chipEnded.current = true;
+    const next = withChip(latest.current);
+    const at = pills.current.findIndex((pill) => pill === target);
+    if (next.items.length < items.length && at > chip.at) focusNow(at - 1);
     onDraft(next);
   };
   const onChipKey = (event: KeyboardEvent<HTMLInputElement>) => {
@@ -817,6 +814,7 @@ function ListEditor({
         event.preventDefault();
         field.current?.focus();
       }}
+      onFocus={(event) => leaveChip(event.target)}
     >
       {draft.items.map((item, at) => (
         <VaultChip
@@ -878,12 +876,6 @@ function ListEditor({
                     })
                   }
                   onKeyDown={onChipKey}
-                  onBlur={(event) => {
-                    if (chipEnded.current) return;
-                    if (!root.current?.contains(event.relatedTarget)) return;
-                    chipEnded.current = true;
-                    onDraft(withChip(latest.current));
-                  }}
                 />
               </span>
             </span>
