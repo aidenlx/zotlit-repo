@@ -1,6 +1,6 @@
 import { DateTime } from "effect";
 
-import type { EditAccess } from "@zotlit/plugin-services/obsidian/library-source/online-access.ts";
+import type { EditAccess } from "@zotlit/plugin-services/core/library-source/access.ts";
 import type {
   LocalApiFailure,
   LocalApiState,

@@ -44,6 +44,12 @@ export function refreshing(source: EventsSource): StreamType.Stream<boolean> {
   return byTag(source, "refreshing").pipe(Stream.map((event) => event.active));
 }
 
+export function citationsSettled(
+  source: EventsSource,
+): StreamType.Stream<void> {
+  return byTag(source, "citations-settled").pipe(Stream.map(() => undefined));
+}
+
 export function searchIndex(
   source: EventsSource,
 ): StreamType.Stream<EventOf<"search-index">["state"]> {

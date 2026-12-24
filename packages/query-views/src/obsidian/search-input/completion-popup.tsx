@@ -573,7 +573,7 @@ function nothingText({ key, typed, rest }: ValuePlace): string {
     : m.search_completion_nothing_match({ key });
 }
 
-const PDFS_TEXT = { "no-text": needsPdfText, reading: readingPdfsText };
+const UNREAD_PDFS_TEXT = { "no-text": needsPdfText, reading: readingPdfsText };
 
 export const popupRole = (body: PopupBody) =>
   body._tag === "Collections" && body.tree ? "tree" : "listbox";
@@ -628,10 +628,9 @@ export function CompletionPopup({
       case "Failed":
         return line(m.search_completion_failed());
       case "Nothing":
-        return (
-          place._tag === "Value" &&
-          line(body.pdfs ? PDFS_TEXT[body.pdfs]() : nothingText(place))
-        );
+        return place._tag === "Value" && line(nothingText(place));
+      case "UnreadPdfs":
+        return line(UNREAD_PDFS_TEXT[body.why]());
       case "Values":
         return <ValueRows rows={body.rows} cell={cell} />;
       case "Collections":
@@ -669,7 +668,7 @@ export function CompletionPopup({
       <div
         id={headingId}
         aria-hidden
-        hidden={body._tag === "Nothing"}
+        hidden={body._tag === "Nothing" || body._tag === "UnreadPdfs"}
         className="zt:truncate zt:px-2 zt:pt-1 zt:pb-1 zt:text-xs zt:font-medium zt:text-(--text-muted)"
       >
         {heading}

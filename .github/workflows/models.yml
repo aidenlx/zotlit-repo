@@ -5,6 +5,14 @@ on:
     branches: [next, stable]
     paths:
       - "packages/account/models/**"
+      - "packages/annotations/models/**"
+      - "packages/annotations/scripts/*unsent-delivery*.ts"
+      - "packages/annotations/src/__fixtures__/unsent-annotation/zotero.ts"
+      - "packages/annotations/src/core/unsent-annotation/answers.ts"
+      - "packages/annotations/src/core/unsent-annotation/delivery.ts"
+      - "packages/annotations/src/core/unsent-annotation/gestures.ts"
+      - "packages/annotations/src/core/unsent-annotation/model.ts"
+      - "packages/annotations/src/core/unsent-annotation/rebase.ts"
       - "packages/plugin-services/models/**"
       - "packages/plugin-services/src/obsidian/library-source/schedule.ts"
       - "packages/plugin-services/src/obsidian/library-source/library-stream.ts"
@@ -49,3 +57,7 @@ jobs:
               echo "::warning file=$file::verify-sync-schedule-models covers this file. The models read no code: check SyncSchedule and LibraryStream against this change, then move the sync commit of the skill."
             done || true
       - run: mise run models
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - run: pnpm install --filter "@zotlit/annotations..." --frozen-lockfile --ignore-scripts
+      - name: Compare the model UnsentDelivery with the code
+        run: node packages/annotations/scripts/replay-unsent-delivery.ts

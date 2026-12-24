@@ -13,7 +13,7 @@ import type {
 } from "#worker/item-query/query-view.ts";
 
 import { nameDictionary } from "@zotlit/item-query";
-import type { NameDictionary } from "@zotlit/item-query";
+import type { NameDictionary, SearchIndexState } from "@zotlit/item-query";
 import type { ReaderDiagnosticSource } from "@zotlit/obsidian-kit/reader-diagnostic.ts";
 import * as m from "@zotlit/plugin-messages/messages.ts";
 import type { PlacedFault } from "@zotlit/template-workbench/core/language/index.ts";
@@ -40,6 +40,7 @@ export interface ResultSnapshot {
   ranked: boolean;
   warnings: readonly QueryViewWarning[];
   search: SearchReading | null;
+  citations: SearchIndexState | null;
   formulaIssues: NameDictionary<FormulaIssue>;
 }
 
@@ -65,6 +66,7 @@ export const NO_RESULTS: ResultSnapshot = {
   ranked: false,
   warnings: [],
   search: null,
+  citations: null,
   formulaIssues: nameDictionary(),
 };
 
@@ -91,7 +93,12 @@ export function firstRowsText(
 export function readySnapshot(
   result: Pick<
     QueryViewResult,
-    "matchedCount" | "truncated" | "overflowed" | "warnings" | "search"
+    | "matchedCount"
+    | "truncated"
+    | "overflowed"
+    | "warnings"
+    | "search"
+    | "citations"
   >,
   shown: LayoutRows & { dropped: boolean },
   {
@@ -130,6 +137,7 @@ export function readySnapshot(
           ]
         : NO_RESULTS.warnings,
     search: result.search ? { text: searchText, search: result.search } : null,
+    citations: result.citations ?? null,
     formulaIssues,
   };
 }

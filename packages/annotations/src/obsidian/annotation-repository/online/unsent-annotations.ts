@@ -14,13 +14,8 @@ import {
 
 import { withLogCategory } from "@zotlit/plugin-kernel/effect-log.ts";
 import { forkEach } from "@zotlit/plugin-kernel/effect-stream.ts";
-import type { UnsentSummary } from "@zotlit/plugin-services/obsidian/library-source/unsent-library.ts";
 
-import {
-  hasQuestion,
-  isCovered,
-  nextStep,
-} from "#core/unsent-annotation/model.ts";
+import { isCovered, READY } from "#core/unsent-annotation/model.ts";
 
 export class UnsentStoreFailed extends Schema.TaggedError<
   UnsentStoreFailed,
@@ -52,6 +47,7 @@ const STORE_TYPED_DELAY = "500 millis";
 export class UnsentAnnotations extends Context.Service<
   UnsentAnnotations,
   {
+    /** Fails when the store does not open: a number is then unknown, not 0. */
     readonly loaded: Effect.Effect<void, UnsentStoreFailed>;
     /** Empty until `loaded`, and the same array until a record changes. */
     readonly records: Effect.Effect<readonly UnsentAnnotation[]>;
@@ -76,10 +72,6 @@ export class UnsentAnnotations extends Context.Service<
       attachmentKey: string,
       replicaVersion: number,
     ): Effect.Effect<void>;
-    /** Fails when the store does not open: the number is then unknown, not 0. */
-    summary(
-      userID: number | null,
-    ): Effect.Effect<UnsentSummary, UnsentStoreFailed>;
     removeAll(userID: number): Effect.Effect<void, UnsentStoreFailed>;
     readonly changes: Stream.Stream<UnsentChange>;
   }
@@ -96,6 +88,7 @@ const idOf = (userID: number | null, key: string) => `${userID}/${key}`;
 export const givenUp = (record: UnsentAnnotation): UnsentAnnotation => ({
   ...record,
   wish: { kind: "absent" },
+  delivery: READY,
 });
 
 export const layerUnsentAnnotations = (
@@ -269,19 +262,6 @@ export const layerUnsentAnnotations = (
             Effect.logWarning("A sent annotation stays in the store", cause),
           ),
         ),
-        summary: Effect.fn("UnsentAnnotations.summary")(function* (userID) {
-          yield* opened;
-          const own = ownedBy(userID);
-          const questions = own.filter((record) => hasQuestion(record));
-          const waiting = own.filter((record) => nextStep(record) !== null);
-          const refused = own.filter((record) => isRefused(record));
-          return {
-            questions: questions.length,
-            waiting: waiting.length,
-            refused: refused.length,
-            otherAccounts: records.size - own.length,
-          };
-        }),
         removeAll: Effect.fn("UnsentAnnotations.removeAll")(function* (userID) {
           yield* opened;
           for (const record of ownedBy(userID)) yield* remove(record);
@@ -290,15 +270,3 @@ export const layerUnsentAnnotations = (
       });
     }).pipe(withLogCategory("annotation-repository")),
   );
-
-export const refusalOf = ({ wish }: UnsentAnnotation) =>
-  (wish.kind === "save" || wish.kind === "delete") &&
-  wish.delivery.kind === "refused"
-    ? wish.delivery.refusal
-    : null;
-
-export const needsDecision = (record: UnsentAnnotation) =>
-  hasQuestion(record) || refusalOf(record) !== null;
-
-const isRefused = (record: UnsentAnnotation) =>
-  !hasQuestion(record) && refusalOf(record) !== null;

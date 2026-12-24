@@ -4,15 +4,17 @@ import type {
   OpenTarget,
 } from "#obsidian/attachment-open/open-target.ts";
 import { it } from "@effect/vitest";
-import { Effect, Layer, Option, Stream } from "effect";
+import { Effect, Layer, Option, Queue, Stream } from "effect";
 import { TestClock } from "effect/testing";
 import type { App, ConfirmationModal } from "obsidian";
 import { expect, vi } from "vitest";
 
 import { answerConfirmation } from "@zotlit/obsidian-kit/__fixtures__/confirm.ts";
 import { stubService } from "@zotlit/plugin-kernel/__fixtures__/service-stub.ts";
-import type { EditAccess } from "@zotlit/plugin-services/obsidian/library-source/online-access.ts";
+import type { EditAccess } from "@zotlit/plugin-services/core/library-source/access.ts";
 import { UnsentLibrary } from "@zotlit/plugin-services/obsidian/library-source/unsent-library.ts";
+import type { UnsentLibraryState } from "@zotlit/plugin-services/obsidian/library-source/unsent-library.ts";
+import { ZoteroReads } from "@zotlit/zotero-reads/client/service.ts";
 
 import { UnsentSender } from "./sender.ts";
 import { UnsentAnnotations } from "./unsent-annotations.ts";
@@ -37,14 +39,11 @@ const KNOWN: EditAccess = {
   access: { userID: USER_ID, library: null, groups: {} },
 };
 
-const READ_ONLY: EditAccess = {
-  kind: "known",
-  access: {
-    userID: USER_ID,
-    library: { access: "no-permission", notes: false },
-    groups: {},
-  },
-};
+const READ_ONLY = {
+  userID: USER_ID,
+  library: { access: "no-permission", notes: false },
+  groups: {},
+} as const;
 
 const libraryOf = (
   online: Effect.Success<ReturnType<typeof onlineRepository>>,
@@ -61,7 +60,7 @@ const libraryOf = (
     Effect.map((library) => Option.getOrThrow(library)),
     Effect.provide(
       layerUnsentLibrary(
-        { access: Effect.succeed(access), accessChanges: Stream.empty },
+        { access: Effect.succeed(access) },
         stubService<App>("App", {}),
       ).pipe(
         Layer.provide([
@@ -89,11 +88,18 @@ const leftOf = (...args: Parameters<typeof libraryOf>) =>
 
 it.effect("tells how many changes wait for permission", () =>
   Effect.gen(function* () {
-    const online = yield* onlineRepository();
+    const online = yield* onlineRepository({
+      knownAccess: READ_ONLY,
+      key: { user: { library: true, write: false } },
+    });
     yield* online.service.hold(["RGRPDF24"]);
     yield* online.service.read("RGRPDF24");
     yield* online.service.patchComment("C94NJNYG", "mine");
-    const { changes, left } = yield* libraryOf(online, READ_ONLY);
+    yield* TestClock.adjust("10 seconds");
+    const { changes, left } = yield* libraryOf(online, {
+      kind: "known",
+      access: READ_ONLY,
+    });
     const [state] = yield* Stream.runCollect(Stream.take(changes, 1));
     (yield* expected(Effect.succeed(state))).toMatchObject({
       summary: { waiting: 0, notAllowed: 1 },
@@ -152,6 +158,61 @@ it.effect(
     }),
 );
 
+it.effect(
+  "reads the papers one time while the user types on another annotation",
+  () =>
+    Effect.gen(function* () {
+      const online = yield* onlineRepository();
+      const { service } = online;
+      yield* service.hold(["RGRPDF24"]);
+      yield* service.read("RGRPDF24");
+      yield* service.editTextField("comment", "C94NJNYG");
+      yield* online.sync(
+        6,
+        `update itemAnnotations set comment = 'computer' where itemID = 52;
+         update items set version = 6 where itemID = 52;`,
+      );
+      yield* service.editTextField("comment", "C94NJNYG", "mine");
+      yield* service.submitTextField("comment", "C94NJNYG");
+      const made = yield* service.createAnnotation("RGRPDF24", DRAFT);
+      const other = made.kind === "created" ? made.annotationKey : "";
+
+      const { reads: source } = yield* ZoteroReads.pipe(
+        Effect.provide(online.reads),
+      );
+      const AttachmentSources = vi.fn(source.AttachmentSources);
+      const { changes } = yield* libraryOf(
+        {
+          ...online,
+          reads: Layer.succeed(
+            ZoteroReads,
+            stubService<ZoteroReads["Service"]>("ZoteroReads", {
+              reads: {
+                ...source,
+                AttachmentSources:
+                  AttachmentSources as typeof source.AttachmentSources,
+              },
+            }),
+          ),
+        },
+        KNOWN,
+      );
+      const states = yield* Queue.unbounded<UnsentLibraryState>();
+      yield* Effect.forkScoped(
+        Stream.runForEach(changes, (state) => Queue.offer(states, state)),
+      );
+      expect((yield* Queue.take(states)).toDecide).toMatchObject([
+        { annotationKeys: ["C94NJNYG"] },
+      ]);
+      yield* service.editTextField("comment", other);
+      for (const comment of ["t", "ty", "typ"]) {
+        yield* service.editTextField("comment", other, comment);
+        yield* TestClock.adjust("100 millis");
+      }
+      expect(AttachmentSources).toHaveBeenCalledOnce();
+    }),
+);
+
 const editedGroup = Effect.fnUntraced(function* () {
   const online = yield* onlineRepository({
     group: { createdBy: {}, userID: USER_ID },
@@ -165,6 +226,22 @@ const editedGroup = Effect.fnUntraced(function* () {
   yield* online.service.read(GROUP_ATTACHMENT);
   return online;
 });
+
+it.effect("counts again when only the access changes", () =>
+  Effect.gen(function* () {
+    const online = yield* editedGroup();
+    yield* online.service.patchComment(`C94NJNYGg${GROUP_ID}`, "mine");
+    const { changes } = yield* libraryOf(online, KNOWN);
+    const states = yield* Queue.unbounded<UnsentLibraryState>();
+    yield* Effect.forkScoped(
+      Stream.runForEach(changes, (state) => Queue.offer(states, state)),
+    );
+    const summary = Effect.map(Queue.take(states), (state) => state.summary);
+    (yield* expected(summary)).toMatchObject({ waiting: 1, refused: 0 });
+    yield* online.onlineLibrary.checkAccess;
+    (yield* expected(summary)).toMatchObject({ waiting: 0, refused: 1 });
+  }),
+);
 
 it.effect(
   "names each annotation of a left group by its words, and discards only the one that the question shows",
@@ -308,6 +385,14 @@ it.effect(
       yield* online.service.patchComment("C94NJNYG", "mine");
 
       (yield* expected(leftOf(online, { kind: "unknown" }))).toBeNull();
+      const [record] = online.disk.records();
+      const beside = yield* onlineRepository({
+        disk: deviceDisk([record!, { ...record!, userID: 7 }]),
+      });
+      const { changes } = yield* libraryOf(beside, KNOWN);
+      const [state] = yield* Stream.runCollect(Stream.take(changes, 1));
+      expect(state?.summary).toMatchObject({ waiting: 1, otherAccounts: 1 });
+
       const left = yield* leftOf(online, KNOWN);
       (yield* expected(Effect.succeed(left))).toMatchObject({ count: 1 });
       yield* left!.remove;

@@ -128,6 +128,22 @@ describe.skipIf(FIXTURE_LIBRARY === null)(
       );
 
       it.effect(
+        "says that a source with no text of the PDFs cannot count who cites a paper",
+        () =>
+          Effect.gen(function* () {
+            const { warnings } = yield* answerOf({ sort: "-citingPaperCount" });
+            expect(warnings.map(said)).toEqual([
+              {
+                code: "search-incomplete",
+                message:
+                  "citingPaperCount needs the text of the PDFs, which ZotLit reads on a computer. The library that answered has none, so the field is null in each row.",
+                hint: "No correction. The results can be incomplete.",
+              },
+            ]);
+          }),
+      );
+
+      it.effect(
         "marks each condition with a value that no Target Library has or that Zotero does not know, and what it does to the rows",
         () =>
           Effect.gen(function* () {

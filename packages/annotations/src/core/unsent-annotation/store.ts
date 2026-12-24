@@ -24,7 +24,7 @@ export interface UnsentStore extends Disposable {
  */
 export async function openUnsentStore(appId: string): Promise<UnsentStore> {
   const db = await openDB<UnsentSchema>(
-    `${appId}-zotlit-unsent-annotations`,
+    `${appId}-zotlit-unsent`,
     SCHEMA_VERSION,
     {
       upgrade(database) {

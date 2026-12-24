@@ -1,5 +1,6 @@
 import type { LibraryScope } from "#contract/library-scope.ts";
 import type {
+  ChangeEvent,
   CitationPair,
   CitationPlace,
   CitingPaper,
@@ -21,9 +22,11 @@ import {
   Effect,
   Latch,
   Layer,
+  PubSub,
   Queue,
   Scope,
   Semaphore,
+  Stream,
 } from "effect";
 import { existsSync, mkdirSync, statSync } from "node:fs";
 import { dirname } from "node:path";
@@ -240,6 +243,8 @@ export const layerPdfTexts = (initial: FileReadsConfig | null): PdfTextsLayer =>
         readonly client: ZoteroDatabase;
         readonly textsRevision: number;
       } | null = null;
+      const events = yield* PubSub.unbounded<ChangeEvent>();
+      let announced: { readonly textsRevision: number } | null = null;
       const noQuery = yield* Latch.make(true);
       let queries = 0;
 
@@ -319,6 +324,18 @@ export const layerPdfTexts = (initial: FileReadsConfig | null): PdfTextsLayer =>
         reading === "listing" ||
         (reading !== "none" && reading.some(({ file }) => file === "unread"));
 
+      const announceSettled = Effect.suspend(() => {
+        const ended =
+          readsPdfs() || lastCitationSearch?.textsRevision !== textsRevision
+            ? null
+            : lastCitationSearch;
+        if (ended === announced) return Effect.void;
+        announced = ended;
+        return ended === null
+          ? Effect.void
+          : PubSub.publish(events, { _tag: "citations-settled" });
+      });
+
       const citableLibrary = Effect.fnUntraced(function* (held: Store) {
         const client = yield* connection.borrow;
         if (citable?.client === client) return citable;
@@ -359,6 +376,7 @@ export const layerPdfTexts = (initial: FileReadsConfig | null): PdfTextsLayer =>
           ),
         ),
         Effect.andThen(releaseCitable),
+        Effect.andThen(announceSettled),
         Effect.withSpan("PdfTexts.cite"),
       );
       yield* Queue.take(citationsDue).pipe(
@@ -1135,6 +1153,7 @@ export const layerPdfTexts = (initial: FileReadsConfig | null): PdfTextsLayer =>
         ) {
           reading = pdfs;
           yield* releaseCitable;
+          yield* announceSettled;
           const held = yield* madeStore;
           const sourceID = listedSourceID;
           if (held === null || sourceID === null) return null;
@@ -1177,6 +1196,7 @@ export const layerPdfTexts = (initial: FileReadsConfig | null): PdfTextsLayer =>
             Effect.catch((error) => citationsFailed(error)),
           ),
         ),
+        changes: Stream.fromPubSub(events),
         configure: Effect.fn("PdfTexts.configure")(function* (
           next: ReadsConfig,
         ) {

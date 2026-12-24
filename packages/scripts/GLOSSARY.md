@@ -171,8 +171,6 @@ _Avoid_: version bump
 A stable patch release from `stable`, for when `next` holds work that must not
 ship. The fix and the Version Commit reach `stable` through pull requests, and
 `release.yml` publishes it. The fix reaches `next` in a pull request of its own.
-Until the first promotion of `next` into `stable`, a 2.2.x hotfix is released
-from `aidenlx/zotlit`.
 _Avoid_: local hotfix
 
 **Publish**:
@@ -190,6 +188,7 @@ _Avoid_: registry, npm
 
 **Shell Commit**:
 The commit of a generated shell on the line's branch of the publish
-repository (`beta` or `main`), pushed with the version tag in one atomic
-push. The tag starts the publish repository's release workflow.
+repository (`beta` or `main`). The version tag starts the publish repository's
+release workflow. A beta pushes its branch and tag in one atomic push. A stable
+version pushes its tag, and moves `main` after the release is public.
 _Avoid_: release commit, publish commit

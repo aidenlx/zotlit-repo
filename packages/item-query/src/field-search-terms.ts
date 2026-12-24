@@ -284,6 +284,14 @@ const ITEM_TERMS: Terms = {
   lastRead: ["last opened", "reading date", "最近阅读", "上次阅读"],
   lastActivity: ["recent", "recently worked on", "最近活动", "最近使用"],
   lastActivitySource: ["activity kind", "活动来源"],
+  citingPaperCount: [
+    "citation count",
+    "times cited",
+    "citing papers",
+    "引用次数",
+    "被引次数",
+    "施引文献",
+  ],
   tags: ["tag", "keyword", "keywords", "label", "标签", "关键词"],
   collections: [
     "collection",
@@ -333,6 +341,7 @@ const ANNOTATION_TERMS: Terms = {
     "underline",
     "ink",
     "image",
+    "标注类型",
     "批注类型",
   ],
   text: [

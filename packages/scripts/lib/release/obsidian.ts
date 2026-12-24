@@ -6,7 +6,11 @@ import { $ } from "zx";
 import { SOURCE_REPOSITORY } from "@zotlit/config/repositories";
 
 import { releaseBuildEnv, releaseLine } from "./lines.ts";
-import type { PublishRepoOptions, ShellCommit } from "./publish-repo.ts";
+import type {
+  PublishRepoOptions,
+  ShellCommit,
+  ShellRefs,
+} from "./publish-repo.ts";
 import { prepareShellCommit } from "./publish-repo.ts";
 
 import { publishedBundleReports } from "#bundle-gate";
@@ -34,7 +38,8 @@ export interface ObsidianPublish {
   bundleUrl: string;
   storeBundle: (tarball: string) => Promise<void>;
   publishRepo: PublishRepoOptions;
-  pushShell: (shell: ShellCommit) => Promise<void>;
+  pushShell: (shell: ShellCommit, refs: ShellRefs) => Promise<void>;
+  waitForRelease: (tag: string) => Promise<void>;
   sourceTags: SourceTags;
   say: (line: string) => void;
 }
@@ -141,19 +146,12 @@ ${SOURCE_REPOSITORY}@${options.sourceCommit}.
 `,
   });
   say(
-    shell.state === "released"
+    shell.state !== "ready"
       ? `The tag ${shell.tag} names this shell already, on ${shell.commit.slice(0, 12)}.`
       : `${shell.commit.slice(0, 12)} on ${shell.branch}, parents ${shell.parents.map((parent) => parent.slice(0, 12)).join(" ")}.`,
   );
 
-  step(
-    `push: ${shell.movesMain ? `${shell.branch}, main` : shell.branch} and the tag ${shell.tag}`,
-  );
-  if (shell.state === "released") {
-    say("Pushed by an earlier run; nothing to push.");
-  } else {
-    await options.pushShell(shell);
-  }
+  await pushShell({ ...options, shell, step });
 
   step(
     `source tag: ${options.sourceTag} on ${options.sourceCommit.slice(0, 12)}`,
@@ -165,6 +163,39 @@ ${SOURCE_REPOSITORY}@${options.sourceCommit}.
     say,
   });
   return { tarball, shell, shellDir };
+}
+
+export async function pushShell({
+  shell,
+  pushShell: push,
+  waitForRelease,
+  step,
+  say,
+}: Pick<ObsidianPublish, "pushShell" | "waitForRelease" | "say"> & {
+  shell: ShellCommit;
+  step: (name: string) => void;
+}): Promise<void> {
+  const { branch, tag } = shell;
+  if (shell.state === "released") {
+    step(`push: ${branch} and the tag ${tag}`);
+    say("Pushed by an earlier run; nothing to push.");
+    return;
+  }
+  if (!shell.branchWaits) {
+    step(
+      `push: ${shell.movesMain ? `${branch}, main` : branch} and the tag ${tag}`,
+    );
+    await push(shell, "all");
+    return;
+  }
+  if (shell.state === "ready") {
+    step(`push: the tag ${tag}`);
+    await push(shell, "tag");
+  }
+  step(`wait: the public release ${tag}`);
+  await waitForRelease(tag);
+  step(`push: ${branch}, so that Obsidian offers ${tag}`);
+  await push(shell, "branch");
 }
 
 export async function pushSourceTag({
