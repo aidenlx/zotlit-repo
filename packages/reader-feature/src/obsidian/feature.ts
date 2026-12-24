@@ -20,6 +20,8 @@ import { readerT } from "./strings.ts";
 
 import { provideReaderApi } from "#obsidian/interop/provider.ts";
 
+import "./style.css";
+
 const READER_VIEW_TYPE = "zotlit-pdf";
 
 const LOG_AT = {
