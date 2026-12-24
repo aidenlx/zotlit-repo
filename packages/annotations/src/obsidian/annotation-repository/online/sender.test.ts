@@ -240,6 +240,61 @@ describe("a change on a computer", () => {
     }),
   );
 
+  it.effect("stays when the user undoes the editor that was open", () =>
+    Effect.gen(function* () {
+      const online = yield* open();
+      const { zotero, service } = online;
+      yield* service.editTextField("comment", NOTE, "mine");
+      yield* until(() => itemOf(online, NOTE)?.annotationComment === "mine");
+      yield* allSent(online);
+      const version = zotero.library.updateItem(NOTE, {
+        annotationComment: "computer",
+      });
+      yield* online.sync(
+        version,
+        `update itemAnnotations set comment = 'computer' where itemID = 52;
+         update items set version = ${version} where itemID = 52;`,
+      );
+      yield* service.submitTextField("comment", NOTE);
+
+      (yield* expected(service.undo(PDF))).toEqual({
+        kind: "changed",
+        annotationKey: NOTE,
+      });
+      yield* allSent(online);
+      expect(itemOf(online, NOTE)).toMatchObject({
+        annotationComment: "computer",
+      });
+    }),
+  );
+
+  it.effect("goes when the user picks the first color at the question", () =>
+    Effect.gen(function* () {
+      const online = yield* open();
+      const { zotero, service } = online;
+      zotero.library.updateItem(NOTE, { annotationColor: "#5fb236" });
+      yield* service.patchColor(NOTE, "#ff6666");
+      yield* allSent(online);
+
+      const question = {
+        kind: "conflict",
+        conflict: { write: "color", attempted: "#ffd400", fresh: "#5fb236" },
+      };
+      (yield* expected(service.patchColor(NOTE, "#ffd400"))).toEqual(question);
+      (yield* expected(service.mutationFor(NOTE))).toEqual(question);
+      yield* allSent(online);
+      expect(itemOf(online, NOTE)).toMatchObject({
+        annotationColor: "#5fb236",
+      });
+
+      yield* service.retryWrite(NOTE);
+      yield* allSent(online);
+      expect(itemOf(online, NOTE)).toMatchObject({
+        annotationColor: "#ffd400",
+      });
+    }),
+  );
+
   it.effect.each([
     ["for good", "deleteItem", true],
     ["to the trash", "trashItem", false],

@@ -22,17 +22,35 @@ export const PDF_TEXT_DDL: readonly string[] = [
     size integer not null,
     modifiedMs integer not null,
     textID integer not null,
+    -- The MATCH_RULES that wrote the citations of the file. 0: match it again.
+    matched integer not null default 0,
+    -- The item IDs of the papers that the text belonged to at that match.
+    papers text not null default '[]',
     primary key (sourceID, itemID)) without rowid`,
   `create index pdfFileTexts on pdfFile (textID)`,
+  `create table pdfSource (
+    sourceID text primary key,
+    usedMs integer not null) without rowid`,
+  `create table pdfCitation (
+    sourceID text not null,
+    itemID integer not null,
+    citedItemID integer not null,
+    via text not null,
+    pageIndex integer not null,
+    start integer not null,
+    end integer not null,
+    primary key (sourceID, itemID, citedItemID)) without rowid`,
+  `create index pdfCitationCited on pdfCitation (sourceID, citedItemID)`,
+  // Item 0 has the hash of all other rows of the source, only while they are of one library state.
+  `create table pdfCitableItem (
+    sourceID text not null,
+    itemID integer not null,
+    hash integer not null,
+    primary key (sourceID, itemID)) without rowid`,
   `create table pdfTextMeta (
     key text primary key,
     value integer not null) without rowid`,
 ];
-
-/** A store of an earlier version of ZotLit does not have this table. */
-export const PDF_SOURCE_DDL = `create table if not exists pdfSource (
-  sourceID text primary key,
-  usedMs integer not null) without rowid`;
 
 export const PAGE_INDEX_DDL: readonly string[] = [
   `create virtual table pageIndex using fts5(
