@@ -20,8 +20,8 @@
  */
 
 /**
- * pdfjsVersion = 6.5.448
- * pdfjsBuild = 40639d579
+ * pdfjsVersion = 6.5.449
+ * pdfjsBuild = 2b4bcab15
  */
 
 ;// ./src/shared/util.js
@@ -504,18 +504,11 @@ class FeatureTest {
   static get isSanitizerSupported() {
     return shadow(this, "isSanitizerSupported", typeof Sanitizer !== "undefined");
   }
+  static setPlatform(platform) {
+    shadow(this, "platform", platform);
+  }
   static get platform() {
-    const {
-      platform,
-      userAgent
-    } = navigator;
-    return shadow(this, "platform", {
-      isAndroid: userAgent.includes("Android"),
-      isLinux: platform.includes("Linux"),
-      isMac: platform.includes("Mac"),
-      isWindows: platform.includes("Win"),
-      isFirefox: userAgent.includes("Firefox")
-    });
+    return unreachable("Call `FeatureTest.setPlatform` before you use PDF.js.");
   }
   static get isCanvasFilterSupported() {
     let ctx;
@@ -31895,14 +31888,6 @@ class GlobalImageCache {
     if (!FeatureTest.isVideoFrameSupported) {
       return;
     }
-    if (!FeatureTest.platform.isFirefox) {
-      return;
-    }
-    this.#decodedImages.get(ref)?.imgData?.bitmap.close();
-    this.#decodedImages.put(ref, {
-      pageProxyId,
-      imgData: null
-    });
   }
   setDecodedImage(ref, imgData) {
     const entry = this.#decodedImages.get(ref);
@@ -64917,7 +64902,7 @@ class WorkerMessageHandler {
       docId,
       apiVersion
     } = docParams;
-    const workerVersion = "6.5.448";
+    const workerVersion = "6.5.449";
     if (apiVersion !== workerVersion) {
       throw new Error(`The API version "${apiVersion}" does not match the Worker version "${workerVersion}".`);
     }

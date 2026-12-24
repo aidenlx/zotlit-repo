@@ -1,5 +1,5 @@
 import { execFileSync } from "node:child_process";
-import { cpSync, rmSync, writeFileSync } from "node:fs";
+import { cpSync, globSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import yargs from "yargs";
 import { hideBin } from "yargs/helpers";
@@ -7,6 +7,7 @@ import { hideBin } from "yargs/helpers";
 const BUILD_COMMAND = "npx gulp zotlit-dist";
 const BUILD_OUTPUT = join("build", "zotlit");
 const TAG_PATTERN = "v*-zotlit.*";
+const BROWSER_PLATFORM = /\buserAgent(?:Data)?\b|\bnavigator\.platform\b/;
 const DECODER_LICENSES = [
   "LICENSE_JBIG2",
   "LICENSE_PDFJS_JBIG2",
@@ -60,6 +61,10 @@ function vendor(forkDir: string) {
     );
 
   const upstreamTag = tag.slice(0, tag.lastIndexOf("-zotlit."));
+  if (git("tag", "--list", upstreamTag) === "")
+    fail(
+      `${forkDir} has no tag ${upstreamTag}. Run: git -C ${forkDir} fetch https://github.com/mozilla/pdf.js refs/tags/${upstreamTag}:refs/tags/${upstreamTag}`,
+    );
   const branch =
     git("branch", "--show-current") ||
     lines(
@@ -83,6 +88,11 @@ function vendor(forkDir: string) {
   ).sort();
 
   const buildDir = join(forkDir, BUILD_OUTPUT);
+  for (const file of globSync("*.mjs", { cwd: buildDir }))
+    if (BROWSER_PLATFORM.test(readFileSync(join(buildDir, file), "utf8")))
+      fail(
+        `${file} reads the platform from navigator, which names a wrong system on iOS. Read FeatureTest.platform in the ZOTLIT build of the fork, and give it from createPdfEngine in packages/pdf-reader`,
+      );
 
   const distDir = join(packageRoot, "dist");
   rmSync(distDir, { recursive: true, force: true });
@@ -128,8 +138,10 @@ await yargs(hideBin(process.argv))
   )
   .epilogue(
     [
-      `Build the fork first with '${BUILD_COMMAND}'. This script runs no build.`,
-      `It refuses a fork with uncommitted changes, a fork HEAD with no ${TAG_PATTERN} tag, and a tag that is not on the remote origin.`,
+      'To change the fork: clone it, make a branch from the branch that provenance.json names, and change the source. `PDFJSDev.test("ZOTLIT")` marks code of our build only.',
+      `Build it with '${BUILD_COMMAND}'. This script runs no build. To try the build before its tag, copy ${BUILD_OUTPUT} over dist/.`,
+      `Then commit, add the next ${TAG_PATTERN} tag, push the branch and the tag, and run this script.`,
+      `It refuses a fork with uncommitted changes, a fork HEAD with no ${TAG_PATTERN} tag, a tag that is not on the remote origin, and a build that reads the platform from navigator.`,
       `It replaces dist/ with <fork>/${BUILD_OUTPUT}, copies the fork LICENSE and ${DECODER_LICENSES.join(", ")} (from <fork>/${BUILD_OUTPUT}/wasm) to the package root, and writes provenance.json: fork URL, branch, tag, commit, upstream tag, patches, modified files, build command and time.`,
     ].join("\n"),
   )

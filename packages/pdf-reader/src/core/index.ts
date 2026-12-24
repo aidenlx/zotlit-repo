@@ -5,6 +5,7 @@ export type {
 export { createPdfEngine } from "#/core/engine/engine.ts";
 export type {
   DocumentSource,
+  EnginePlatform,
   PdfEngine,
   PdfEngineOptions,
   RangedDocumentSource,

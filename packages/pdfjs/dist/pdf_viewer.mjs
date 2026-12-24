@@ -20,8 +20,8 @@
  */
 
 /**
- * pdfjsVersion = 6.5.448
- * pdfjsBuild = 40639d579
+ * pdfjsVersion = 6.5.449
+ * pdfjsBuild = 2b4bcab15
  */
 import { AbortException as __WEBPACK_EXTERNAL_MODULE__pdf_mjs_f3db7160_AbortException__, AnnotationEditorLayer as __WEBPACK_EXTERNAL_MODULE__pdf_mjs_f3db7160_AnnotationEditorLayer__, AnnotationEditorType as __WEBPACK_EXTERNAL_MODULE__pdf_mjs_f3db7160_AnnotationEditorType__, AnnotationEditorUIManager as __WEBPACK_EXTERNAL_MODULE__pdf_mjs_f3db7160_AnnotationEditorUIManager__, AnnotationLayer as __WEBPACK_EXTERNAL_MODULE__pdf_mjs_f3db7160_AnnotationLayer__, AnnotationMode as __WEBPACK_EXTERNAL_MODULE__pdf_mjs_f3db7160_AnnotationMode__, AnnotationType as __WEBPACK_EXTERNAL_MODULE__pdf_mjs_f3db7160_AnnotationType__, DrawLayer as __WEBPACK_EXTERNAL_MODULE__pdf_mjs_f3db7160_DrawLayer__, FeatureTest as __WEBPACK_EXTERNAL_MODULE__pdf_mjs_f3db7160_FeatureTest__, MathClamp as __WEBPACK_EXTERNAL_MODULE__pdf_mjs_f3db7160_MathClamp__, OutputScale as __WEBPACK_EXTERNAL_MODULE__pdf_mjs_f3db7160_OutputScale__, PasswordException as __WEBPACK_EXTERNAL_MODULE__pdf_mjs_f3db7160_PasswordException__, PermissionFlag as __WEBPACK_EXTERNAL_MODULE__pdf_mjs_f3db7160_PermissionFlag__, PixelsPerInch as __WEBPACK_EXTERNAL_MODULE__pdf_mjs_f3db7160_PixelsPerInch__, RenderingCancelledException as __WEBPACK_EXTERNAL_MODULE__pdf_mjs_f3db7160_RenderingCancelledException__, TextLayer as __WEBPACK_EXTERNAL_MODULE__pdf_mjs_f3db7160_TextLayer__, TextLayerImages as __WEBPACK_EXTERNAL_MODULE__pdf_mjs_f3db7160_TextLayerImages__, Util as __WEBPACK_EXTERNAL_MODULE__pdf_mjs_f3db7160_Util__, XfaLayer as __WEBPACK_EXTERNAL_MODULE__pdf_mjs_f3db7160_XfaLayer__, createValidAbsoluteUrl as __WEBPACK_EXTERNAL_MODULE__pdf_mjs_f3db7160_createValidAbsoluteUrl__, fetchData as __WEBPACK_EXTERNAL_MODULE__pdf_mjs_f3db7160_fetchData__, getPdfFilenameFromUrl as __WEBPACK_EXTERNAL_MODULE__pdf_mjs_f3db7160_getPdfFilenameFromUrl__, getUuid as __WEBPACK_EXTERNAL_MODULE__pdf_mjs_f3db7160_getUuid__, isPdfFile as __WEBPACK_EXTERNAL_MODULE__pdf_mjs_f3db7160_isPdfFile__, isValidExplicitDest as __WEBPACK_EXTERNAL_MODULE__pdf_mjs_f3db7160_isValidExplicitDest__, makeArr as __WEBPACK_EXTERNAL_MODULE__pdf_mjs_f3db7160_makeArr__, makeMap as __WEBPACK_EXTERNAL_MODULE__pdf_mjs_f3db7160_makeMap__, makeSet as __WEBPACK_EXTERNAL_MODULE__pdf_mjs_f3db7160_makeSet__, normalizeUnicode as __WEBPACK_EXTERNAL_MODULE__pdf_mjs_f3db7160_normalizeUnicode__, setLayerDimensions as __WEBPACK_EXTERNAL_MODULE__pdf_mjs_f3db7160_setLayerDimensions__, shadow as __WEBPACK_EXTERNAL_MODULE__pdf_mjs_f3db7160_shadow__, stopEvent as __WEBPACK_EXTERNAL_MODULE__pdf_mjs_f3db7160_stopEvent__, updateUrlHash as __WEBPACK_EXTERNAL_MODULE__pdf_mjs_f3db7160_updateUrlHash__, version as __WEBPACK_EXTERNAL_MODULE__pdf_mjs_f3db7160_version__ } from "./pdf.mjs";
 
@@ -565,7 +565,7 @@ const calcRound = function () {
 }();
 
 ;// ./web/internal_evt.js
-const INTERNAL_EVT = "bfaecca6-d7c0-43fb-9e3b-aea8f460e8db";
+const INTERNAL_EVT = "6976d043-04fe-4548-afad-30663cc57ff7";
 const internalOpt = Object.freeze({
   internal: INTERNAL_EVT
 });
@@ -4299,19 +4299,6 @@ class AnnotationEditorLayerBuilder {
 ;// ./web/app_options.js
 {
   var compatParams = new Map();
-  const {
-    maxTouchPoints,
-    platform,
-    userAgent
-  } = navigator;
-  const isAndroid = /Android/.test(userAgent);
-  const isIOS = /\b(?:iPad|iPhone|iPod)(?=;)/.test(userAgent) || platform === "MacIntel" && maxTouchPoints > 1;
-  if (isIOS || isAndroid) {
-    compatParams.set("maxCanvasPixels", 5242880);
-  }
-  if (isAndroid) {
-    compatParams.set("useSystemFonts", false);
-  }
 }
 const OptionKind = {
   BROWSER: 0x01,
@@ -6311,15 +6298,7 @@ class TextLayerBuilder {
           reset(endDiv, textLayerDiv);
         }
       }
-      if (isFirefoxOrModernChromium === undefined) {
-        isFirefoxOrModernChromium = getComputedStyle(this.#textLayers.values().next().value).getPropertyValue("-moz-user-select") === "none";
-        if (!isFirefoxOrModernChromium) {
-          const chromiumVersion = navigator.userAgentData ? navigator.userAgentData.brands.find(({
-            brand
-          }) => brand === "Chromium")?.version : /\bChrome\/(\d+)\b/.exec(navigator.userAgent)?.[1];
-          isFirefoxOrModernChromium = !!chromiumVersion && parseInt(chromiumVersion, 10) >= 148;
-        }
-      }
+      isFirefoxOrModernChromium = __WEBPACK_EXTERNAL_MODULE__pdf_mjs_f3db7160_FeatureTest__.platform.isChromium;
       if (isFirefoxOrModernChromium) {
         return;
       }
@@ -7479,7 +7458,7 @@ class PDFScriptingManager {
         objects,
         calculationOrder,
         appInfo: {
-          platform: navigator.platform,
+          platform: "",
           language: navigator.language
         },
         docInfo: {
@@ -7996,7 +7975,7 @@ class PDFViewer {
   #savedPageViews = null;
   #deletedPageNumbers = null;
   constructor(options) {
-    const viewerVersion = "6.5.448";
+    const viewerVersion = "6.5.449";
     if (__WEBPACK_EXTERNAL_MODULE__pdf_mjs_f3db7160_version__ !== viewerVersion) {
       throw new Error(`The API version "${__WEBPACK_EXTERNAL_MODULE__pdf_mjs_f3db7160_version__}" does not match the Viewer version "${viewerVersion}".`);
     }
