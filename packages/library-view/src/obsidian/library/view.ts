@@ -556,20 +556,22 @@ export class LibraryView extends ItemView {
     if (this.welcome) column.append(this.welcome.el);
     const shell = column.createDiv({
       cls: cn(
-        "zt:group zt:@container/library zt:relative zt:flex zt:min-h-[min(20rem,100%)] zt:flex-1 zt:overflow-hidden zt:@max-4xl/column:not-data-zotero-missing:data-library-card-open:min-h-[min(36rem,100%)]",
+        "zt:group zt:relative zt:flex zt:min-h-[min(20rem,100%)] zt:flex-1 zt:overflow-hidden zt:library-card-below:not-data-zotero-missing:data-library-card-open:min-h-[min(36rem,100%)]",
       ),
       attr: { "data-library-shell": "" },
     });
     this.#shellEl = shell;
     const frame = shell.createDiv({
-      cls: cn("zt:flex zt:min-h-0 zt:min-w-0 zt:flex-1 zt:@max-4xl:flex-col"),
+      cls: cn(
+        "zt:flex zt:min-h-0 zt:min-w-0 zt:flex-1 zt:library-card-below:flex-col",
+      ),
     });
     const top = frame.createDiv({
       cls: cn("zt:relative zt:flex zt:min-h-0 zt:min-w-0 zt:flex-1"),
     });
     const treePane = top.createDiv({
       cls: cn(
-        "zt:relative zt:hidden zt:w-[var(--zt-library-tree-width,14rem)] zt:group-data-mobile/root:@max-xl:w-72 zt:shrink-0 zt:flex-col zt:@max-xl:border-e-(length:--border-width) zt:border-(--divider-color) zt:bg-(--background-primary) zt:@xl:flex zt:@xl:group-data-tree-collapsed:hidden zt:@max-xl:group-data-tree-open:flex zt:@max-xl:absolute zt:@max-xl:inset-y-0 zt:@max-xl:start-0 zt:@max-xl:max-w-[85%] zt:@max-xl:z-(--layer-popover) zt:@max-xl:shadow-(--shadow-s)",
+        "zt:library-tree-beside:relative zt:library-tree-over:hidden zt:w-[var(--zt-library-tree-width,14rem)] zt:group-data-mobile/root:library-tree-over:w-72 zt:shrink-0 zt:flex-col zt:library-tree-over:border-e-(length:--border-width) zt:border-(--divider-color) zt:bg-(--background-primary) zt:library-tree-beside:flex zt:library-tree-beside:group-data-tree-collapsed:hidden zt:library-tree-over:group-data-tree-open:flex zt:library-tree-over:absolute zt:library-tree-over:inset-y-0 zt:library-tree-over:start-0 zt:library-tree-over:max-w-[85%] zt:library-tree-over:z-(--layer-popover) zt:library-tree-over:shadow-(--shadow-s)",
       ),
       attr: { "data-library-tree": "" },
     });
@@ -584,7 +586,7 @@ export class LibraryView extends ItemView {
       .createDiv({ cls: cn("zt:contents", hidden) })
       .createDiv({
         cls: cn(
-          "zt:@container/card zt:relative zt:hidden zt:w-[var(--zt-library-card-width,24rem)] zt:shrink-0 zt:flex-col zt:min-h-0 zt:bg-(--background-primary) zt:[&:not([hidden])]:flex zt:@max-4xl:w-auto zt:@max-4xl:h-[var(--zt-library-card-height,16rem)]",
+          "zt:@container/card zt:relative zt:hidden zt:w-[var(--zt-library-card-width,24rem)] zt:shrink-0 zt:flex-col zt:min-h-0 zt:bg-(--background-primary) zt:[&:not([hidden])]:flex zt:library-card-below:w-auto zt:library-card-below:h-[var(--zt-library-card-height,16rem)]",
         ),
         attr: { "data-library-card": "", hidden: "" },
       });
@@ -602,7 +604,7 @@ export class LibraryView extends ItemView {
         property: "--zt-library-card-width",
         fallback: CARD_WIDTH_DEFAULT,
         min: CARD_WIDTH_MIN,
-        cls: cn("zt:@max-4xl/library:hidden"),
+        cls: cn("zt:library-card-below:hidden"),
         hint: m.library_view_card_resize_hint(),
         attr: "data-library-card-resizer",
       },
@@ -628,7 +630,7 @@ export class LibraryView extends ItemView {
         property: "--zt-library-card-height",
         fallback: CARD_HEIGHT_DEFAULT,
         min: CARD_HEIGHT_MIN,
-        cls: cn("zt:@4xl/library:hidden"),
+        cls: cn("zt:library-card-beside:hidden"),
         hint: m.library_view_card_resize_hint(),
         attr: "data-library-card-height-resizer",
       },
@@ -654,7 +656,7 @@ export class LibraryView extends ItemView {
         property: "--zt-library-tree-width",
         fallback: TREE_WIDTH_DEFAULT,
         min: TREE_WIDTH_MIN,
-        cls: cn("zt:@max-xl:hidden"),
+        cls: cn("zt:library-tree-over:hidden"),
         hint: m.library_view_tree_resize_hint(),
         attr: "data-library-tree-resizer",
       },
@@ -882,7 +884,7 @@ export class LibraryView extends ItemView {
   #tapRow(tap: RowTap, key: string, event: MouseEvent): void {
     const answer = answerRowTap(tap, {
       touch: Platform.isMobile,
-      card: this.#cardWidth?.beside() ? "beside" : "sheet",
+      card: !Platform.isPhone && this.#cardWidth?.beside() ? "beside" : "sheet",
       cardClosed: this.#storage.document().cardClosed === true,
     });
     if (answer === "open-pdf") {
