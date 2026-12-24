@@ -25,12 +25,19 @@ const unitPending = (kib: number): readonly string[] => [
 ];
 
 export const UNIT_SYNC_PENDING = unitPending(SYNC_PENDING_KIB);
+// Measured on the SQLite Engine at 100,000 papers: 512 KiB takes 19 % more
+// instructions than 1 MiB. 1.5 MiB takes 8 % fewer than 1.25 MiB, but the
+// memory peak goes from 5.9 to 6.5 MiB, and the memory test permits 6.75.
 export const UNIT_BUILD_PENDING = unitPending(1280);
 
 // Most of the time of a unit build is the merge of FTS5 segments. The default
-// merges 4 segments at a time, so it writes each term again many times.
-// `crisismerge` stays above `automerge`: at that number of segments, FTS5
-// merges all of them in one statement, which stops the engine for seconds.
+// merges 4 segments at a time, so it writes each term again many times. A build
+// with 8 takes 13 % more instructions than with 16. With 32 it takes 2 % fewer,
+// but leaves twice as many segments, and the first sync of 5,000 changes takes
+// 4.3 s in place of 2.8 s.
+// At `crisismerge` segments on one level, FTS5 merges all of them in one
+// statement. With the defaults (4 and 16) after a build, one sync of 128 changes
+// stopped the engine for 1.7 to 3.2 s; with 100 the longest stop was 0.2 s.
 const mergeSettings = (table: string): readonly string[] => [
   setting(table, "automerge", 16),
   setting(table, "crisismerge", 100),

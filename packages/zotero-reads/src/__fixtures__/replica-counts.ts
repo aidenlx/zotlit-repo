@@ -535,8 +535,9 @@ export function describeReplicaCounts(
               b = measured[`seed 2000 / ${op}`]!;
             const read = op === "note source";
             for (const k of Object.keys(a) as Metric[]) {
-              // A step of the unit build halves the page cache, so only a file
-              // larger than that half has misses. The baselines hold them.
+              // A step of the unit build has a page cache of 2 MiB. The file of
+              // 1,000 papers fits in it and the file of 2,000 does not, so the
+              // ratio of their misses says nothing. The baselines hold them.
               if (op === "first sync" && k === "misses") continue;
               scale(`${op} ${k}`, [a[k]!, b[k]!], {
                 constant:
