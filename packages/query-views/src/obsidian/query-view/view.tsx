@@ -24,7 +24,7 @@ import * as Atom from "effect/reactivity/Atom";
 import type { Scope } from "obsidian";
 import { Component } from "obsidian";
 import type { ComponentType } from "react";
-import { useLayoutEffect, useMemo } from "react";
+import { useLayoutEffect, useMemo, useState } from "react";
 
 import {
   CardDisplayContext,
@@ -1521,6 +1521,7 @@ function GroupButton({ view }: { view: QueryView }) {
   const current = useQueryViewState(view, shownView);
   const groups = useQueryViewState(view, groupsOf);
   const properties = useViewProperties(view);
+  const [open, setOpen] = useState(false);
   if (!current || !properties) return null;
   return (
     <ToolbarPopover
@@ -1528,6 +1529,8 @@ function GroupButton({ view }: { view: QueryView }) {
       label={m.query_view_group()}
       active={current.groupBy !== undefined}
       hook="group"
+      onOpen={() => setOpen(true)}
+      onClose={() => setOpen(false)}
     >
       <GroupEditor
         value={{ groupBy: current.groupBy, groupOrder: current.groupOrder }}
@@ -1544,7 +1547,8 @@ function GroupButton({ view }: { view: QueryView }) {
             groupOrder: next.groupOrder,
           })
         }
-        nameable={nameableGroups(current, groups)}
+        // A closed popover keeps its content, so a name field would show an old name after an edit of the file or a change of the view.
+        nameable={open ? nameableGroups(current, groups) : []}
         onName={(group, name) => view.document.nameGroup(group, name)}
       />
     </ToolbarPopover>
