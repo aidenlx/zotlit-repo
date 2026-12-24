@@ -8,8 +8,9 @@ on:
 permissions:
   contents: read
 
+# By default, GitHub cancels the waiting run of a group when a newer run joins it.
 concurrency:
-  group: release
+  group: release-${{ github.ref_name }}
   cancel-in-progress: false
 
 jobs:
@@ -57,22 +58,10 @@ jobs:
   verify:
     needs: [plan, tokenizer, tokenizer-store]
     if: ${{ !cancelled() && needs.tokenizer.result == 'success' && (needs.tokenizer.outputs.stored == 'true' || needs.tokenizer-store.result == 'success') && needs.plan.result == 'success' && (needs.plan.outputs.obsidian == 'true' || needs.plan.outputs.zotero == 'true' || needs.plan.outputs.reader == 'true' || needs.plan.outputs.resources == 'true') }}
-    runs-on: ubuntu-latest
+    uses: ./.github/workflows/release-gate.yml
     permissions:
       contents: read
       attestations: read
-    steps:
-      - uses: actions/checkout@v7
-        with:
-          lfs: true
-          fetch-depth: 0
-
-      - uses: ./.github/actions/setup-workspace
-
-      - name: Release gate
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: pnpm verify --release
 
   obsidian:
     needs: [plan, verify]

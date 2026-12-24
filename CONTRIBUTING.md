@@ -36,21 +36,21 @@ wt remove fix/<topic>                            when the checkout is ready to r
   (`--base stable` on `stable` for a stable hotfix).
 - After its merge, the publish jobs of `release.yml` wait for the approval of
   the maintainer in the GitHub environment `release` ("Review deployments" on
-  the page of the run).
+  the page of the run). A stable version reaches `main` of its publish
+  repository after its public release has the files, because Obsidian offers
+  the version that `main` names.
 - `pnpm promote` opens the promotion of `next` to `stable`, here and in
   `zotlit-site`.
 - `pnpm release:publish <product> --dry-run` runs the publish steps of one
   product on a machine, with a local stand-in for each step that publishes.
 
-- `pnpm verify --release` adds the release checks and the full local End-to-end
-  Run, and `mise run startup` measures host start-up.
+- `release-gate.yml` runs the release gate in CI, on parallel runners.
+  `pnpm verify --release` runs it on a machine with the full End-to-end Run, and `mise run startup` measures host start-up.
 
 A push to `next` that changes a file the site reads rebuilds beta.zotlit.com
 (`site-build.yml`), and `release.yml` publishes each app version on it that is
-not yet released, after the approval. `stable` started at the tag `site-22`.
-Until the first promotion of `next` into `stable`, it holds the `release.yml` of
-that tag, which runs on a push to `main` only. After it, `release.yml` also
-publishes each app version on `stable` that is not yet released.
+not yet released, after the approval. `release.yml` on `stable` does the same
+for each app version there.
 
 `--help` of each command gives its steps, the forward port of a commit of
 `stable` included.
