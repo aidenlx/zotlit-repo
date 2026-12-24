@@ -1,0 +1,87 @@
+name: Release Gate
+
+on:
+  workflow_call:
+  pull_request:
+    branches: [next]
+    paths: [.github/workflows/release-gate.yml]
+
+permissions: {}
+
+jobs:
+  lint:
+    name: Lint
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          filter: blob:none
+      - uses: ./.github/actions/setup-workspace
+      - run: pnpm verify --local --all
+
+  test:
+    name: Tests, shard ${{ matrix.shard }}
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4, 5, 6]
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          filter: blob:none
+
+      - name: Obsidian app archive of the renderer tests
+        run: |
+          version=$(sed -n 's/.*OBSIDIAN_RUNTIME_VERSION = "\(.*\)".*/\1/p' packages/scripts/lib/obsidian-runtime.ts)
+          sha=$(bash .github/scripts/obsidian-asar-sha256.sh)
+          mkdir -p ~/.config/obsidian
+          bash .github/scripts/download-gz.sh \
+            "https://github.com/obsidianmd/obsidian-releases/releases/download/v$version/obsidian-$version.asar.gz" \
+            "$HOME/.config/obsidian/obsidian-$version.asar"
+          echo "$sha  $HOME/.config/obsidian/obsidian-$version.asar" | sha256sum -c -
+
+      - uses: ./.github/actions/setup-workspace
+        with:
+          turbo-cache-scope: shard-${{ matrix.shard }}
+
+      - name: Electron binary of the renderer tests
+        uses: actions/cache@v5
+        with:
+          path: ~/.cache/electron
+          key: electron-${{ runner.os }}-${{ hashFiles('pnpm-workspace.yaml') }}
+      - name: Let the Electron of the renderer tests start its sandbox
+        run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+
+      - name: Tests, and the built bundles on the last shard
+        env:
+          SHARD: ${{ matrix.shard }}/${{ strategy.job-total }}
+        run: pnpm verify --pr --all --shard="$SHARD"
+
+  release-only:
+    name: Release-only checks
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      attestations: read
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          lfs: true
+          fetch-depth: 0
+      - uses: ./.github/actions/setup-workspace
+      - name: Publish shell
+        run: pnpm release:check-shell
+      - name: Search Tokenizer in the Resource Pack
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: node apps/resources/scripts/tokenizer-release.ts

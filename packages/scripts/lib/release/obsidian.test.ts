@@ -5,7 +5,8 @@ import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import type { ObsidianPublish } from "./obsidian.ts";
-import { publishObsidian } from "./obsidian.ts";
+import { publishObsidian, pushShell } from "./obsidian.ts";
+import type { ShellCommit } from "./publish-repo.ts";
 
 import { BUNDLE_PACKAGE_DIR, PUBLISHED_PLUGINS } from "#shell/plugins";
 
@@ -36,6 +37,7 @@ function publish(
     storeBundle: unreached,
     publishRepo: { gitDir: workDir, remote: workDir },
     pushShell: unreached,
+    waitForRelease: unreached,
     sourceTags: { get: unreached, push: unreached },
     say: () => {},
   });
@@ -105,5 +107,44 @@ describe("the bundle gate of an Obsidian plugin release", () => {
     ).rejects.toThrow(
       'main.js holds "CloudFiles.offered", which only a development build may hold',
     );
+  });
+});
+
+describe("the push of a shell commit", () => {
+  async function pushed(shell: Partial<ShellCommit>) {
+    const did: string[] = [];
+    await pushShell({
+      shell: {
+        state: "ready",
+        commit: "c",
+        branch: "main",
+        tag: "2.3.0",
+        parents: [],
+        base: "b",
+        movesMain: false,
+        branchWaits: true,
+        ...shell,
+      },
+      pushShell: async (_, refs) => void did.push(refs),
+      waitForRelease: async (tag) => void did.push(`wait ${tag}`),
+      step: () => {},
+      say: () => {},
+    });
+    return did;
+  }
+
+  it("moves main to a stable version after its release is public", async () => {
+    expect(await pushed({})).toEqual(["tag", "wait 2.3.0", "branch"]);
+  });
+
+  it("finishes a run that stopped between the tag and main", async () => {
+    expect(await pushed({ state: "tagged" })).toEqual(["wait 2.3.0", "branch"]);
+  });
+
+  it("pushes a beta in one step, and a finished release not at all", async () => {
+    expect(await pushed({ branch: "beta", branchWaits: false })).toEqual([
+      "all",
+    ]);
+    expect(await pushed({ state: "released", branchWaits: false })).toEqual([]);
   });
 });
