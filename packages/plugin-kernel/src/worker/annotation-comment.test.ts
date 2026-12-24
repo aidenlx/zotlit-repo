@@ -1,31 +1,59 @@
-// @vitest-environment happy-dom
-import TurndownService from "turndown";
 import { describe, expect, it } from "vitest";
 
-import { commentToMarkdown, createCommentTurndown } from "./comment.ts";
+import { commentToMarkdown, parseComment } from "./annotation-comment.ts";
 
-const md = (html: string): string =>
-  commentToMarkdown(createCommentTurndown(TurndownService), html);
+describe("parseComment", () => {
+  it("reads nested pairs, outer before inner", () => {
+    expect(
+      parseComment("a<b>x<i>y</i></b>").map((s) => [s.format, s.from, s.to]),
+    ).toEqual([
+      ["b", 1, 17],
+      ["i", 5, 13],
+    ]);
+  });
+
+  it("keeps an unmatched or crossing tag as text, as Zotero does", () => {
+    expect(parseComment("<b>a<i>b</b>c</i>").map((s) => s.format)).toEqual([
+      "b",
+    ]);
+    expect(parseComment("x <sup>2 y")).toEqual([]);
+  });
+
+  it("matches tags in any case", () => {
+    expect(parseComment("<B>x</B>").map((s) => s.format)).toEqual(["b"]);
+  });
+
+  it("returns offsets into the original text when casing expands span content", () => {
+    const text = "<b>İstanbul</b> tail";
+    expect(
+      parseComment(text).map((span) =>
+        text.slice(span.contentFrom, span.contentTo),
+      ),
+    ).toEqual(["İstanbul"]);
+  });
+});
 
 describe("commentToMarkdown", () => {
   it("converts the four supported inline tags", () => {
-    expect(md("a <b>bold</b> and <i>italic</i> word")).toBe(
+    expect(commentToMarkdown("a <b>bold</b> and <i>italic</i> word")).toBe(
       "a **bold** and _italic_ word",
     );
   });
 
   it("keeps sub/sup as HTML (no Markdown equivalent)", () => {
-    expect(md("H<sub>2</sub>O and x<sup>2</sup>")).toBe(
+    expect(commentToMarkdown("H<sub>2</sub>O and x<sup>2</sup>")).toBe(
       "H<sub>2</sub>O and x<sup>2</sup>",
     );
   });
 
   it("promotes literal newlines to hard line breaks instead of collapsing them", () => {
-    expect(md("first line\nsecond line")).toBe("first line  \nsecond line");
+    expect(commentToMarkdown("first line\nsecond line")).toBe(
+      "first line  \nsecond line",
+    );
   });
 
   it("returns an empty string for an empty comment", () => {
-    expect(md("")).toBe("");
+    expect(commentToMarkdown("")).toBe("");
   });
 
   it.each([
@@ -42,7 +70,7 @@ describe("commentToMarkdown", () => {
     ["`a\n\nb<c`", "`a  \n  \nb&lt;c`"],
     ["\\$x<y\\$", "\\$x&lt;y\\$"],
   ])("keeps the text after < in %j", (comment, markdown) => {
-    expect(md(comment)).toBe(markdown);
+    expect(commentToMarkdown(comment)).toBe(markdown);
   });
 
   it.each([
@@ -56,7 +84,7 @@ describe("commentToMarkdown", () => {
     "$x<y$ and $$x <y $$",
     "a\\<b",
   ])("leaves %j as typed", (comment) => {
-    expect(md(comment)).toBe(comment);
+    expect(commentToMarkdown(comment)).toBe(comment);
   });
 
   it.each([
@@ -65,6 +93,6 @@ describe("commentToMarkdown", () => {
     ["x<b> <I>y </I></b>z", "x **_y_** z"],
     ["a<b> </b>b<sup></sup>c", "a bc"],
   ])("normalizes the white space of %j", (comment, markdown) => {
-    expect(md(comment)).toBe(markdown);
+    expect(commentToMarkdown(comment)).toBe(markdown);
   });
 });
