@@ -11,6 +11,7 @@ import * as Atom from "effect/reactivity/Atom";
 import type * as AtomRegistry from "effect/reactivity/AtomRegistry";
 import { createContext, useContext } from "react";
 
+import type { AnnotationPlainText } from "@zotlit/db";
 import { DEFAULT_CITATION_VARIANT } from "@zotlit/db";
 import { TemplateDataReads } from "@zotlit/notes/desktop/template/data-reads.ts";
 import type {
@@ -59,6 +60,7 @@ export interface ExplorerSession {
 export interface ExplorerLoad {
   readonly itemId: string | null;
   readonly annotations: AnnotationChoices | null;
+  readonly annotation: AnnotationChoice | null;
   readonly data: Record<string, unknown> | null;
   readonly status: "no-item" | "loading" | "ready" | "empty" | "error";
   readonly error: string | null;
@@ -122,6 +124,7 @@ export function makeExplorerModel(): ExplorerModel {
         ...current,
         engines,
         annotations: null,
+        annotation: null,
         data: null,
         status: "error",
         error: errorMessage(Cause.squash(result.cause)),
@@ -132,6 +135,7 @@ export function makeExplorerModel(): ExplorerModel {
       (): ExplorerLoad => ({
         itemId: null,
         annotations: null,
+        annotation: null,
         data: null,
         status: "loading",
         error: null,
@@ -407,11 +411,22 @@ export function restoreEphemeralExplorer(
   };
 }
 
+type LoadedData = Extract<TemplateDataLoadResult, { kind: "data" }>;
+
+const plainText = (
+  { annotationTexts }: LoadedData,
+  key: unknown,
+): AnnotationPlainText =>
+  (typeof key === "string" && annotationTexts?.[key]) || {
+    text: null,
+    comment: null,
+  };
+
 const annotationChoices = (
   itemId: string,
-  { data, annotationTexts }: Extract<TemplateDataLoadResult, { kind: "data" }>,
+  loaded: LoadedData,
 ): AnnotationChoices => {
-  const values = (data as Record<string, unknown>).annotations;
+  const values = (loaded.data as Record<string, unknown>).annotations;
   return Array.isArray(values)
     ? values.flatMap((value: unknown) => {
         if (
@@ -422,11 +437,9 @@ const annotationChoices = (
         )
           return [];
         const id = annotationIndexedKey(itemId, value.key);
-        const plain = annotationTexts?.[value.key] ?? {
-          text: null,
-          comment: null,
-        };
-        return id ? [{ id, root: value, plain }] : [];
+        return id
+          ? [{ id, root: value, plain: plainText(loaded, value.key) }]
+          : [];
       })
     : [];
 };
@@ -444,6 +457,7 @@ const loadExplorerData = (
     ): ExplorerLoad => ({
       itemId,
       annotations: previousAnnotations,
+      annotation: null,
       data: null,
       error: null,
       status,
@@ -472,6 +486,7 @@ const loadExplorerData = (
     const shown = sample
       ? load("ready", {
           data: restoreTemplateData(sample.root, sample.descriptors),
+          annotation: sample,
           annotations: snapshot
             ? annotationSamples(snapshot, annotationId).current
             : (previousAnnotations ?? []),
@@ -511,6 +526,9 @@ const loadExplorerData = (
           ? {
               kind: "data",
               data: restoreTemplateData(selected.root, selected.descriptors),
+              annotationTexts: {
+                [selected.root.key as string]: selected.plain,
+              },
             }
           : { kind: annotationId ? "not-found" : "annotation-required" },
       );
@@ -561,29 +579,19 @@ const loadExplorerData = (
       const data = result.success.data as Record<string, unknown>;
       return load(Object.keys(data).length > 0 ? "ready" : "empty", {
         annotations,
+        annotation:
+          root === "annotation" && annotationId
+            ? {
+                id: annotationId,
+                root: data,
+                plain: plainText(result.success, data.key),
+              }
+            : null,
         data,
       });
     }).pipe(withLogCategory("template-data-explorer"));
     return Stream.concat(Stream.make(first), Stream.fromEffect(read));
   });
-
-export function selectedAnnotation({
-  root,
-  item,
-  annotationId,
-  annotations,
-}: Pick<
-  ExplorerState,
-  "root" | "item" | "annotationId" | "annotations"
->): AnnotationChoice | null {
-  if (root !== "annotation" || !annotationId) return null;
-  const key = item && annotationIndexedKey(item.id, annotationId);
-  return (
-    [...(annotations ?? []), ...SAMPLE_ANNOTATIONS].find(
-      ({ id }) => id === annotationId || id === key,
-    ) ?? null
-  );
-}
 
 export function annotationIndexedKey(
   itemId: string,

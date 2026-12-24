@@ -57,7 +57,6 @@ import {
   refresh,
   restoreEphemeralExplorer,
   savedExplorerState,
-  selectedAnnotation,
   setTarget,
   toggleSections,
 } from "./model.ts";
@@ -154,7 +153,7 @@ export class TemplateDataExplorerView extends ItemView {
         : state.item?.title;
     return selectionViewTitle({
       item: state.item && { ...state.item, title: title ?? null },
-      annotation: selectedAnnotation(state),
+      annotation: state.annotation,
       annotationMode: state.root === "annotation",
       view: "fields",
     });

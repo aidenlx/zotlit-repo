@@ -84,6 +84,7 @@ const statusOf = (
   read: Exclude<WorkbenchItemRead, { status: "ready" }>,
 ): FieldsData => ({
   annotations: null,
+  annotation: null,
   data: null,
   status: read.status === "empty" ? "no-item" : read.status,
   error: read.error,
@@ -91,6 +92,7 @@ const statusOf = (
 
 const dataOf = (data: Record<string, unknown>): FieldsData => ({
   annotations: null,
+  annotation: null,
   data,
   status: Object.keys(data).length > 0 ? "ready" : "empty",
   error: null,
@@ -188,9 +190,16 @@ export function makeFieldsPanelModel(
         return {
           ...dataOf(restoreTemplateData(example.root, example.descriptors)),
           annotations,
+          annotation: example,
         };
       return read.status === "ready"
-        ? { annotations, data: null, status: "empty", error: null }
+        ? {
+            annotations,
+            annotation: null,
+            data: null,
+            status: "empty",
+            error: null,
+          }
         : statusOf(read);
     }
     return read.status === "ready"

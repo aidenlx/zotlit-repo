@@ -445,13 +445,16 @@ describe("zotlit:template-data with the real loader", () => {
       }),
   );
 
-  it.effect(
-    "reads the plain text of each annotation beside the note data",
-    () =>
+  it.effect.each([
+    { key: "MAIN2345", root: "note" },
+    { key: "ANNA2345", root: "annotation" },
+  ] as const)(
+    "reads the plain text of the annotations beside the $root data",
+    ({ key, root }) =>
       Effect.gen(function* () {
         const { deps } = yield* scopedFixture();
 
-        const result = yield* readTemplateData("MAIN2345", "note").pipe(
+        const result = yield* readTemplateData(key, root).pipe(
           Effect.provideContext(deps.context),
         );
 

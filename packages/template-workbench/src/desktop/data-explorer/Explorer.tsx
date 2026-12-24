@@ -15,7 +15,6 @@ import { runtime } from "@zotlit/plugin-messages/runtime.ts";
 
 import {
   clearRestore,
-  selectedAnnotation,
   setCollapsedSections,
   setNavigation,
   setPresentation,
@@ -91,7 +90,7 @@ export function Explorer({
           ? data.title
           : state.item.title) ?? null,
     },
-    annotation: selectedAnnotation(state),
+    annotation: state.annotation,
     annotationMode: root === "annotation",
   });
 

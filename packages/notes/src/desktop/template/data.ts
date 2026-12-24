@@ -4,6 +4,7 @@ import type { Template } from "#obsidian/template/service.ts";
 import { Effect, Schema, Stream } from "effect";
 
 import {
+  annotationPlainText,
   annotationPlainTextByKey,
   buildAnnotationsTemplateData,
   buildFilenameContext,
@@ -170,6 +171,12 @@ export const readTemplateData = Effect.fn("TemplateData.read")(function* (
               data.pageLabel,
               templates,
             ),
+          ),
+          annotationTexts: Object.fromEntries(
+            sources.annotations.map((annotation) => [
+              annotation.key,
+              annotationPlainText(annotation),
+            ]),
           ),
         } as const;
       }),

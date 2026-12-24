@@ -11,7 +11,6 @@ import {
   explorerWorkspaceStateChanged,
   restoreEphemeralExplorer,
   savedExplorerState,
-  selectedAnnotation,
   setCollapsedSections,
   setFilter,
   setNavigation,
@@ -119,11 +118,7 @@ describe("Explorer sample data", () => {
       },
     ]);
     expect(read).toHaveBeenCalledExactlyOnceWith("MAIN2345", "note");
-    expect(selectedAnnotation(session.state())?.id).toBe("example:highlight");
-    session.setTarget(real, "annotation", "ANNA2345");
-    expect(selectedAnnotation(session.state())?.plain.text).toBe(
-      "Real evidence",
-    );
+    expect(session.state().annotation?.id).toBe("example:highlight");
   });
 
   it("keeps the built-in ready when the selected real Item is unavailable", async () => {
@@ -152,6 +147,11 @@ describe("Explorer sample data", () => {
         status: "ready",
         data: {
           text: "A reproducible interface makes its inputs and outputs inspectable.",
+        },
+        annotation: {
+          plain: {
+            text: "A reproducible interface makes its inputs and outputs inspectable.",
+          },
         },
       });
       expect(session.state().annotations?.[0]?.id).toBe(id);
