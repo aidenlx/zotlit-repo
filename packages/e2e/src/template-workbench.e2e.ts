@@ -1,4 +1,4 @@
-import { mkdir, readFile, writeFile } from "node:fs/promises";
+import { mkdir } from "node:fs/promises";
 import { join } from "node:path";
 import type { WorkspaceRoot } from "obsidian";
 import { describe, expect, it } from "vitest";
@@ -9,7 +9,6 @@ import {
   booksProfile,
   booksProfileTargetItem,
   createTargetItem,
-  e2eVaultPath,
   reachable,
   targetItem,
 } from "./e2e-run-fixture.ts";
@@ -156,25 +155,20 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
   });
 
   it("keeps each Properties row's example value through a reorder while the preview renders again", async () => {
-    const documentPath = join(e2eVaultPath, "templates", booksProfile.document);
-    const original = await readFile(documentPath, "utf-8");
+    const path = `templates/${booksProfile.document}`;
     await using cleanup = new AsyncDisposableStack();
-    cleanup.defer(async () => {
-      await obRun(
+    await suite.restoreWorkbenchDocument(cleanup, path);
+    cleanup.defer(() =>
+      obRun(
         run.vaultId,
-        async ({ app }, { path }) => {
-          for (const type of [
-            "zotlit-template-workbench",
-            "zotlit-template-data-explorer",
-          ])
-            app.workspace.detachLeavesOfType(type);
+        ({ app }, { path }) => {
+          app.workspace.detachLeavesOfType("zotlit-template-data-explorer");
           for (const leaf of app.workspace.getLeavesOfType("markdown"))
             if (leaf.view.getState().file === path) leaf.detach();
         },
-        { path: `templates/${booksProfile.document}` },
-      );
-      await writeFile(documentPath, original);
-    });
+        { path },
+      ),
+    );
 
     await obRun(
       run.vaultId,
@@ -403,18 +397,8 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
 
   it("keeps visited CodeMirror editors and their history through file tabs, Source, and a pop-out move", async () => {
     const path = `templates/${booksProfile.document}`;
-    const documentPath = join(e2eVaultPath, path);
-    const original = await readFile(documentPath, "utf-8");
     await using cleanup = new AsyncDisposableStack();
-    cleanup.defer(async () => {
-      await obRun(
-        run.vaultId,
-        ({ app }) =>
-          app.workspace.detachLeavesOfType("zotlit-template-workbench"),
-        undefined,
-      );
-      await writeFile(documentPath, original);
-    });
+    await suite.restoreWorkbenchDocument(cleanup, path);
     await obRun(
       run.vaultId,
       async ({ app }, { path }) => {
@@ -1201,20 +1185,13 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
 
   it("inserts a field from the Fields popover of a narrow leaf with the keyboard, and closes it on Escape, a press outside and the action", async () => {
     const path = `templates/${booksProfile.document}`;
-    const documentPath = join(e2eVaultPath, path);
-    const original = await readFile(documentPath, "utf-8");
     await using cleanup = new AsyncDisposableStack();
-    cleanup.defer(async () => {
-      await obRun(
-        run.vaultId,
-        ({ app }) => {
-          app.workspace.detachLeavesOfType("zotlit-template-workbench");
-          app.workspace.detachLeavesOfType("empty");
-        },
-        undefined,
-      );
-      await writeFile(documentPath, original);
-    });
+    cleanup.defer(() =>
+      obRun(run.vaultId, ({ app }) =>
+        app.workspace.detachLeavesOfType("empty"),
+      ),
+    );
+    await suite.restoreWorkbenchDocument(cleanup, path);
     await suite.wideWindow(cleanup);
     await obRun(
       run.vaultId,
@@ -1467,20 +1444,13 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
 
   it("shows a field's details beside the Fields popover in a wide leaf and in a bar in a narrow one, and closes them on Copy, Insert, a press outside and Escape", async () => {
     const path = `templates/${booksProfile.document}`;
-    const documentPath = join(e2eVaultPath, path);
-    const original = await readFile(documentPath, "utf-8");
     await using cleanup = new AsyncDisposableStack();
-    cleanup.defer(async () => {
-      await obRun(
-        run.vaultId,
-        ({ app }) => {
-          app.workspace.detachLeavesOfType("zotlit-template-workbench");
-          app.workspace.detachLeavesOfType("empty");
-        },
-        undefined,
-      );
-      await writeFile(documentPath, original);
-    });
+    cleanup.defer(() =>
+      obRun(run.vaultId, ({ app }) =>
+        app.workspace.detachLeavesOfType("empty"),
+      ),
+    );
+    await suite.restoreWorkbenchDocument(cleanup, path);
     await suite.wideWindow(cleanup);
     await obRun(
       run.vaultId,
@@ -1706,19 +1676,8 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
 
   it("inserts a list in the Each item form, and the Preview shows one list line per item", async () => {
     const path = `templates/${booksProfile.document}`;
-    const documentPath = join(e2eVaultPath, path);
-    const original = await readFile(documentPath, "utf-8");
     await using cleanup = new AsyncDisposableStack();
-    cleanup.defer(async () => {
-      await obRun(
-        run.vaultId,
-        ({ app }) => {
-          app.workspace.detachLeavesOfType("zotlit-template-workbench");
-        },
-        undefined,
-      );
-      await writeFile(documentPath, original);
-    });
+    await suite.restoreWorkbenchDocument(cleanup, path);
     await suite.wideWindow(cleanup);
     await obRun(
       run.vaultId,
@@ -1830,19 +1789,8 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
 
   it("passes over a creator with no family name in the details' results and in the Preview", async () => {
     const path = `templates/${booksProfile.document}`;
-    const documentPath = join(e2eVaultPath, path);
-    const original = await readFile(documentPath, "utf-8");
     await using cleanup = new AsyncDisposableStack();
-    cleanup.defer(async () => {
-      await obRun(
-        run.vaultId,
-        ({ app }) => {
-          app.workspace.detachLeavesOfType("zotlit-template-workbench");
-        },
-        undefined,
-      );
-      await writeFile(documentPath, original);
-    });
+    await suite.restoreWorkbenchDocument(cleanup, path);
     await suite.wideWindow(cleanup);
     await obRun(
       run.vaultId,
@@ -1983,18 +1931,8 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
 
   it("pins the Fields Panel in a wide leaf, inserts while docked, hides and shows it, and restores the pin and width with the workspace", async () => {
     const path = `templates/${booksProfile.document}`;
-    const documentPath = join(e2eVaultPath, path);
-    const original = await readFile(documentPath, "utf-8");
     await using cleanup = new AsyncDisposableStack();
-    cleanup.defer(async () => {
-      await obRun(
-        run.vaultId,
-        ({ app }) =>
-          app.workspace.detachLeavesOfType("zotlit-template-workbench"),
-        undefined,
-      );
-      await writeFile(documentPath, original);
-    });
+    await suite.restoreWorkbenchDocument(cleanup, path);
     await suite.wideWindow(cleanup);
     const openLeaf = (state: string) =>
       obRun(
@@ -2195,18 +2133,8 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
 
   it("shows a field's details beside the docked Fields Panel with the focus in them, inserts with Mod+Enter and stays docked, and stops Escape after the search", async () => {
     const path = `templates/${booksProfile.document}`;
-    const documentPath = join(e2eVaultPath, path);
-    const original = await readFile(documentPath, "utf-8");
     await using cleanup = new AsyncDisposableStack();
-    cleanup.defer(async () => {
-      await obRun(
-        run.vaultId,
-        ({ app }) =>
-          app.workspace.detachLeavesOfType("zotlit-template-workbench"),
-        undefined,
-      );
-      await writeFile(documentPath, original);
-    });
+    await suite.restoreWorkbenchDocument(cleanup, path);
     await suite.wideWindow(cleanup);
     await obRun(
       run.vaultId,
@@ -2417,18 +2345,8 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
 
   it("refuses an insert with no place in the editor, and finds a field by its template path", async () => {
     const path = `templates/${booksProfile.document}`;
-    const documentPath = join(e2eVaultPath, path);
-    const original = await readFile(documentPath, "utf-8");
     await using cleanup = new AsyncDisposableStack();
-    cleanup.defer(async () => {
-      await obRun(
-        run.vaultId,
-        ({ app }) =>
-          app.workspace.detachLeavesOfType("zotlit-template-workbench"),
-        undefined,
-      );
-      await writeFile(documentPath, original);
-    });
+    await suite.restoreWorkbenchDocument(cleanup, path);
     await suite.wideWindow(cleanup);
     await obRun(
       run.vaultId,
@@ -2539,20 +2457,13 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
 
   it("reveals the call from the Preview's Show problem in a narrow and a wide leaf, keeping the Preview in place", async () => {
     const path = `templates/${booksProfile.document}`;
-    const documentPath = join(e2eVaultPath, path);
-    const original = await readFile(documentPath, "utf-8");
     await using cleanup = new AsyncDisposableStack();
-    cleanup.defer(async () => {
-      await obRun(
-        run.vaultId,
-        ({ app }) => {
-          app.workspace.detachLeavesOfType("zotlit-template-workbench");
-          app.workspace.detachLeavesOfType("empty");
-        },
-        undefined,
-      );
-      await writeFile(documentPath, original);
-    });
+    cleanup.defer(() =>
+      obRun(run.vaultId, ({ app }) =>
+        app.workspace.detachLeavesOfType("empty"),
+      ),
+    );
+    await suite.restoreWorkbenchDocument(cleanup, path);
     await suite.wideWindow(cleanup);
     const call = '{% render "missing-partial" %}';
     const panels = {

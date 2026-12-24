@@ -49,6 +49,7 @@ import {
   PaneMessage,
   PaneState,
 } from "@zotlit/obsidian-kit/components/pane-state.tsx";
+import { BaseNotice } from "@zotlit/obsidian-kit/notice.ts";
 import { reportOutcome } from "@zotlit/obsidian-kit/notifier.ts";
 import type { NoticeMessage } from "@zotlit/obsidian-kit/notifier.ts";
 import { Platform } from "@zotlit/obsidian-kit/platform.ts";
@@ -97,6 +98,7 @@ import { MatchList } from "./matches-cell.tsx";
 import {
   defaultsOf,
   groupsOf,
+  isSearchUnsaved,
   phaseOf,
   QueryTaskProvider,
   rankedOf,
@@ -159,12 +161,14 @@ import {
 import { DrawLatch } from "#core/query-view/draw-latch.ts";
 import {
   LITERATURE_NOTE,
+  parseQueryFile,
   PROBLEM_STOPS,
   sameSort,
   vaultName,
 } from "#core/query-view/query-file.ts";
 import {
   dropSearch,
+  endWait,
   enterSearch,
   savedSearch,
   searchedView,
@@ -641,8 +645,27 @@ export class QueryView extends Component implements HistorySurface {
     else this.#mount.schedule(el.win, draw);
   }
 
+  /** The text can change outside this view, so a person may not know that the view of a typed search is gone. */
   setText(text: string): void {
+    const lost = this.unsavedSearch;
     this.#document.setText(text);
+    if (lost !== null && this.state.getState().typed === null)
+      new BaseNotice(m.query_view_search_dropped({ search: lost.text }));
+  }
+
+  /** Includes a text that waits for its answer after Enter, because the file does not hold it yet. */
+  get unsavedSearch(): TypedSearch | null {
+    const state = this.state.getState();
+    return state.typed?.entered || isSearchUnsaved(state) ? state.typed : null;
+  }
+
+  /** Shows the first text of this view, with the typed search that an earlier view of the same block held. */
+  resumeSearch(text: string, typed: TypedSearch): void {
+    const { name } = typed.view;
+    if (parseQueryFile(text).views.some((view) => view.name === name))
+      this.selectView(name);
+    this.state.setState({ typed });
+    this.setText(text);
   }
 
   contextChanged(): void {
@@ -715,12 +738,11 @@ export class QueryView extends Component implements HistorySurface {
   enterSearch(): void {
     const { file, view } = this.#document;
     if (!file || !view) return;
-    const { typed, results } = this.state.getState();
-    const next = enterSearch(
-      file,
-      file.views.indexOf(view),
-      typed ?? savedSearch(view, results?.search ?? null),
-    );
+    const { typed, results, phase } = this.state.getState();
+    const next = enterSearch(file, file.views.indexOf(view), {
+      typed: typed ?? savedSearch(view, results?.search ?? null),
+      answers: phase !== "idle" && phase !== "failed",
+    });
     this.state.setState({ typed: next.typed });
     if (next.file) this.#document.replaceFile(next.file);
   }
@@ -814,13 +836,16 @@ export class QueryView extends Component implements HistorySurface {
     this.#document.pickView(name);
   }
 
+  /** Keeps the text also in a file with no views, because a person can still repair a mistake in its text. */
   #typedOver(
     file: QueryFile,
-    view: QueryFileView,
+    view: QueryFileView | null,
     { renamed }: { renamed: boolean },
   ): TypedSearch | null {
     const { typed } = this.state.getState();
-    if (!typed || (typed.view.name !== view.name && !renamed)) return null;
+    if (file.views.length === 0) return typed;
+    if (!typed || !view) return null;
+    if (typed.view.name !== view.name && !renamed) return null;
     const { runs, answer } = typed;
     if (runs === null) return { ...typed, view };
     const place = file.views.indexOf(view);
@@ -834,8 +859,8 @@ export class QueryView extends Component implements HistorySurface {
     const { file, view, wanted, viewName } = this.#document;
     this.registry.set(this.model.wanted, viewName);
     if (!file) return;
-    const typed = view && this.#typedOver(file, view, change);
-    const shown = typed?.view ?? view;
+    const typed = this.#typedOver(file, view, change);
+    const shown = view && (typed?.view ?? view);
     const { problems, textWarnings } = textProblems(file, shown, wanted);
     this.state.setState({ file, saved: view, typed, problems, textWarnings });
     if (
@@ -961,6 +986,7 @@ export class QueryView extends Component implements HistorySurface {
       this.#runRequest = null;
       void this.#show(null);
       this.state.setState({
+        typed: endWait(state.typed),
         phase: "idle",
         results: null,
         failure: null,
@@ -1100,8 +1126,9 @@ export class QueryView extends Component implements HistorySurface {
         ? diagnostic.location.span
         : undefined;
     const at = plan.fault?.at ?? (span ? plan.locate(span) : null);
-    this.state.setState((state) =>
-      failedSnapshot(state.results, kept, {
+    this.state.setState((state) => ({
+      typed: endWait(state.typed),
+      ...failedSnapshot(state.results, kept, {
         diagnostic,
         reader,
         filterIssue: at && {
@@ -1110,7 +1137,7 @@ export class QueryView extends Component implements HistorySurface {
         },
         formulaIssues: issues,
       }),
-    );
+    }));
   }
 
   #library(): LibraryRead {

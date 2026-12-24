@@ -622,12 +622,15 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
               .closest<HTMLElement>(".zt-pinned-popover-body")!
               .querySelector<HTMLElement>(".zt-signature-hint"),
           );
-          const row = [
-            ...offered.list.querySelectorAll<HTMLElement>("li"),
-          ].find(
-            (li) =>
-              li.querySelector<HTMLElement>(".cm-completionLabel")
-                ?.textContent === "title",
+          // CodeMirror keeps a new list far above the window until it knows its place.
+          const row = await pageHelpers.stands(
+            () =>
+              [...offered.list.querySelectorAll<HTMLElement>("li")].find(
+                (li) =>
+                  li.querySelector<HTMLElement>(".cm-completionLabel")
+                    ?.textContent === "title",
+              ),
+            "the title row of the list",
           );
           const describe = (node: EventTarget | null) =>
             node instanceof Element
@@ -637,7 +640,7 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
             const box = node?.getBoundingClientRect();
             return box && [box.left, box.top, box.right, box.bottom];
           };
-          const box = row!.getBoundingClientRect();
+          const box = row.getBoundingClientRect();
           const point = {
             x: box.left + box.width / 2,
             y: box.top + box.height / 2,
@@ -647,7 +650,7 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
           const record = (event: MouseEvent) =>
             pressed.push(describe(event.target));
           el.doc.addEventListener("mousedown", record, { capture: true });
-          await input.click(row!);
+          await input.click(row);
           el.doc.removeEventListener("mousedown", record, { capture: true });
           await until("the click writes the entry", () =>
             editor.state.doc.toString().endsWith("(title"),
@@ -656,7 +659,7 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
             throw new Error(
               `${String(error)}: ${JSON.stringify({
                 doc: editor.state.doc.toString(),
-                row: { id: row!.id, connected: row!.isConnected, point },
+                row: { id: row.id, connected: row.isConnected, point },
                 atPoint,
                 pressed,
                 list: rectOf(body?.querySelector(".cm-tooltip-autocomplete")),

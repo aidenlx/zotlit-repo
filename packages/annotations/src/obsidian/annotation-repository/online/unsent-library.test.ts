@@ -19,6 +19,7 @@ import { UnsentAnnotations } from "./unsent-annotations.ts";
 import { layerUnsentLibrary } from "./unsent-library.ts";
 
 import {
+  DRAFT,
   GROUP_ATTACHMENT,
   GROUP_ID,
 } from "#__fixtures__/annotation-repository.ts";
@@ -128,10 +129,11 @@ it.effect(
         {
           label: "Ten Simple Rules",
           attachmentKey: "RGRPDF24",
-          annotationKey: "C94NJNYG",
+          annotationKeys: ["C94NJNYG"],
         },
       ]);
-      yield* open(state!.toDecide[0]!);
+      const target = { attachmentKey: "RGRPDF24", annotationKey: "C94NJNYG" };
+      yield* open(target);
       (yield* expected(Effect.succeed(opened))).toMatchObject([
         { attachmentKey: "RGRPDF24", annotationKey: "C94NJNYG" },
       ]);
@@ -141,7 +143,7 @@ it.effect(
         opened,
         revealAnnotation,
       });
-      yield* desktop.open(state!.toDecide[0]!);
+      yield* desktop.open(target);
       expect(revealAnnotation).toHaveBeenCalledExactlyOnceWith("C94NJNYG", {
         itemKey: "RUGIER24",
         attachmentKey: "RGRPDF24",
@@ -150,23 +152,41 @@ it.effect(
     }),
 );
 
+const editedGroup = Effect.fnUntraced(function* () {
+  const online = yield* onlineRepository({
+    group: { createdBy: {}, userID: USER_ID },
+    knownAccess: {
+      userID: USER_ID,
+      library: null,
+      groups: { [GROUP_ID]: "edit" },
+    },
+  });
+  yield* online.service.hold([GROUP_ATTACHMENT]);
+  yield* online.service.read(GROUP_ATTACHMENT);
+  return online;
+});
+
 it.effect(
-  "names an annotation of a group that left this device by its words, and discards it only after a yes",
+  "names each annotation of a left group by its words, and discards only the one that the question shows",
   () =>
     Effect.gen(function* () {
-      const online = yield* onlineRepository({
-        group: { createdBy: {}, userID: USER_ID },
-        knownAccess: {
-          userID: USER_ID,
-          library: null,
-          groups: { [GROUP_ID]: "edit" },
-        },
-      });
-      yield* online.service.hold([GROUP_ATTACHMENT]);
-      yield* online.service.read(GROUP_ATTACHMENT);
-      yield* online.service.patchComment(`C94NJNYGg${GROUP_ID}`, "mine");
-      online.zotero.api.leaveGroup(GROUP_ID);
-      yield* online.onlineLibrary.checkAccess;
+      const online = yield* editedGroup();
+      const { service, zotero, onlineLibrary, disk } = online;
+      zotero.network.connected = false;
+      const made: string[] = [];
+      for (const comment of ["First note", "Second note", ""]) {
+        const outcome = yield* service.createAnnotation(GROUP_ATTACHMENT, {
+          ...DRAFT,
+          type: comment ? "note" : "ink",
+          text: "",
+          comment,
+          pageLabel: "7",
+        });
+        if (outcome.kind === "created") made.push(outcome.annotationKey);
+      }
+      zotero.api.leaveGroup(GROUP_ID);
+      zotero.network.connected = true;
+      yield* onlineLibrary.checkAccess;
       yield* TestClock.adjust("10 seconds");
       yield* online.sync(
         6,
@@ -177,19 +197,54 @@ it.effect(
 
       const { changes, open } = yield* libraryOf(online, KNOWN);
       const [state] = yield* Stream.runCollect(Stream.take(changes, 1));
-      (yield* expected(Effect.succeed(state))).toMatchObject({
-        summary: { waiting: 0, refused: 1 },
-        toDecide: [{ label: "mine" }],
+      expect(state).toMatchObject({
+        summary: { waiting: 0, refused: 3 },
+        toDecide: [
+          { label: "First note", annotationKeys: [made[0]] },
+          { label: "Second note", annotationKeys: [made[1]] },
+          { label: "Ink · Page 7", annotationKeys: [made[2]] },
+        ],
       });
-      for (const [yes, left] of [
-        [false, 1],
-        [true, 0],
-      ] as const) {
+      const second = state!.toDecide[1]!;
+      const target = {
+        attachmentKey: second.attachmentKey,
+        annotationKey: second.annotationKeys[0],
+      };
+      const left = () => disk.records().map(({ key }) => key);
+      for (const yes of [false, true]) {
+        expect(left()).toEqual(made);
         using question = answerConfirmation(yes);
-        yield* open(state!.toDecide[0]!);
+        yield* open(target);
         expect(question.opened).toHaveBeenCalledOnce();
-        expect(online.disk.records()).toHaveLength(left);
       }
+      expect(left()).toEqual([made[0], made[2]]);
+    }),
+);
+
+it.effect(
+  "does not offer to discard while Zotero still names the group of a PDF that is not on this device",
+  () =>
+    Effect.gen(function* () {
+      const online = yield* editedGroup();
+      const { service, onlineLibrary } = online;
+      const annotationKey = `C94NJNYGg${GROUP_ID}`;
+      yield* service.patchComment(annotationKey, "mine");
+      yield* onlineLibrary.checkAccess;
+      yield* TestClock.adjust("10 seconds");
+      yield* online.sync(6, "delete from itemAttachments where itemID = 47");
+
+      const access = yield* onlineLibrary.access;
+      const opened: OpenTarget[] = [];
+      const { changes, open } = yield* libraryOf(online, access, { opened });
+      const [state] = yield* Stream.runCollect(Stream.take(changes, 1));
+      expect(state).toMatchObject({
+        toDecide: [{ label: "mine", annotationKeys: [annotationKey] }],
+      });
+      using question = answerConfirmation(true);
+      yield* open({ attachmentKey: GROUP_ATTACHMENT, annotationKey });
+      expect(question.opened).not.toHaveBeenCalled();
+      expect(opened).toMatchObject([{ annotationKey }]);
+      expect(online.disk.records()).toHaveLength(1);
     }),
 );
 

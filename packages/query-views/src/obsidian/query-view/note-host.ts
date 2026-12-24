@@ -1,3 +1,4 @@
+import type { TypedSearch } from "#core/query-view/typed-search.ts";
 import { Component, Scope } from "obsidian";
 
 import { observeResize } from "@zotlit/obsidian-kit/observe-resize.ts";
@@ -103,6 +104,17 @@ export class NoteQueryHost extends Component {
 
   setText(text: string): void {
     this.#query.setText(text);
+  }
+
+  resumeSearch(text: string, typed: TypedSearch): void {
+    this.#query.resumeSearch(text, typed);
+  }
+
+  /** Calls `keep` on each change of the view with the search that the note does not hold yet, or with null. */
+  onSearch(keep: (typed: TypedSearch | null) => void): void {
+    this.register(
+      this.#query.state.subscribe(() => keep(this.#query.unsavedSearch)),
+    );
   }
 
   selectView(name: string | null): void {

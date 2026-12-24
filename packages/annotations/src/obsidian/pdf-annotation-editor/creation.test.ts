@@ -38,6 +38,7 @@ import type {
 import { stringMatching } from "@zotlit/shared/__fixtures__/matchers";
 
 import { POPUP_ROOM } from "./creation.ts";
+import { topAroundText } from "./mark-popup.tsx";
 import { current, update } from "./reader-surface-model.ts";
 import {
   arm,
@@ -253,6 +254,7 @@ async function reader(
     currentPage?: () => number | null;
     pagesEl?: () => HTMLElement | null;
     readerSelection?: ReaderTextSelection;
+    nextPageTop?: number;
     annotations?: AnnotationRepository["Service"];
   } = {},
 ) {
@@ -300,14 +302,21 @@ async function reader(
     page: vi.fn(async () => ({})),
     pageLabels: vi.fn(async () => ["1"]),
   };
-  const reader = await readerOverZotero(stack, {
-    containerEl,
-    page: stubService<OverlayPageView>("OverlayPageView", {
-      div: pageEl,
+  const viewOf = (div: HTMLElement) =>
+    stubService<OverlayPageView>("OverlayPageView", {
+      div,
       viewport: stubService<OverlayPageView["viewport"]>("PDFPageViewport", {
         transform: [SCALE, 0, 0, -SCALE, 0, PAGE_HEIGHT * SCALE],
       }),
-    }),
+    });
+  const nextPageEl = containerEl.createDiv();
+  const { nextPageTop } = options;
+  nextPageEl.getBoundingClientRect = () =>
+    DOMRect.fromRect({ ...PAGE_BOX, x: 0, y: nextPageTop });
+  const reader = await readerOverZotero(stack, {
+    containerEl,
+    page: viewOf(pageEl),
+    ...(nextPageTop !== undefined && { nextPage: viewOf(nextPageEl) }),
     records: [
       annotation("PUPR5FG5", "highlight", {
         pageIndex: 0,
@@ -2072,6 +2081,66 @@ it("annotates the text that the reader selected itself, and clears that selectio
     }),
   ]);
   expect(selection.get()).toBeNull();
+});
+
+const line = (y: number) =>
+  [60, PAGE_HEIGHT - (y + 9) / SCALE, 300, PAGE_HEIGHT - y / SCALE] as const;
+
+it.each([
+  { place: "under the text", from: 300, to: 320, end: 700 },
+  { place: "above the last lines", from: 300, to: 320, end: 420 },
+  { place: "close under the text of a low view", from: 100, to: 110, end: 200 },
+  { place: "close above the text of a low view", from: 90, to: 100, end: 130 },
+  { place: "above a line under the free space", from: 290, to: 300, end: 220 },
+  { place: "between two far ends", from: 40, to: 320, end: 420 },
+])(
+  "finds a place for the popup $place, clear of both selection handles",
+  async ({ from, to, end }) => {
+    const handle = 44;
+    const height = 40;
+    const selection = readerSelection();
+    await using open = await reader({ readerSelection: selection });
+    const text = "two lines";
+    const rects = [line(from), line(to - 9)];
+
+    selection.select({ text, pages: [{ pageIndex: 0, text, rects }] });
+    await open.creation.settled;
+
+    const { x, y, clearTop } = open.creation.anchor()!;
+    const place = topAroundText({ x, y, clearTop: clearTop! }, height, {
+      start: 0,
+      end,
+    });
+    const covers = (a: number, b: number) => place < b && place + height > a;
+    expect({
+      startHandle: covers(from - handle, from),
+      endHandle: covers(to, to + handle),
+      inView: place >= 0 && place + height <= end,
+    }).toEqual({ startHandle: false, endHandle: false, inView: true });
+  },
+);
+
+it("keeps the popup clear of a selection end on the next page", async () => {
+  const selection = readerSelection();
+  await using open = await reader({
+    readerSelection: selection,
+    nextPageTop: 360,
+  });
+  const page = (pageIndex: number, y: number) => ({
+    pageIndex,
+    text: "a line",
+    rects: [line(y)],
+  });
+
+  selection.select({ text: "two lines", pages: [page(0, 300), page(1, 40)] });
+  await open.creation.settled;
+
+  const { x, y, clearTop } = open.creation.anchor()!;
+  const place = topAroundText({ x, y, clearTop: clearTop! }, 40, {
+    start: 0,
+    end: 460,
+  });
+  expect(place + 40).toBeLessThanOrEqual(300 - 44);
 });
 
 it("hides the popup while a finger moves the reader's own selection, then offers the new text", async () => {

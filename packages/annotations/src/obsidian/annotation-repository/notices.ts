@@ -199,20 +199,24 @@ export function layerCapabilityNotices(
       );
       const tellDecisions = (
         { summary, toDecide }: UnsentLibraryState,
-        asked?: { annotationKey: string; attachmentKey: string },
+        asked?: { annotationKey: string },
       ) => {
         const paper = asked
-          ? toDecide.find((it) => it.attachmentKey === asked.attachmentKey)
+          ? toDecide.find(({ annotationKeys }) =>
+              annotationKeys.includes(asked.annotationKey),
+            )
           : toDecide[0];
         if (!library || !summary || !paper) return Effect.void;
-        const { annotationKey } = asked ?? paper;
         return show(
           decisionNotice({
             count: summary.questions + summary.refused,
             papers: toDecide.length,
             paperTitle: paper.label,
           }),
-          library.open({ ...paper, annotationKey }),
+          library.open({
+            attachmentKey: paper.attachmentKey,
+            annotationKey: asked?.annotationKey ?? paper.annotationKeys[0],
+          }),
         );
       };
       yield* forkEach(known, (state) =>

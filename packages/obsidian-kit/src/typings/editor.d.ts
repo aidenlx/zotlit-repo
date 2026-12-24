@@ -7,6 +7,8 @@ declare module "obsidian" {
   interface MarkdownPostProcessorContext {
     /** Replaces the source of its own code block, and Live Preview keeps the widget mounted. */
     replaceCode?: (code: string) => void;
+    /** The scroll box of the editor in Live Preview, and the sizer of the sections in Reading view: one element for all blocks of the note in one pane. */
+    containerEl?: HTMLElement;
   }
 
   interface ClickableToken {

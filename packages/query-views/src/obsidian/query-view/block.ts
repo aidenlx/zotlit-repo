@@ -4,6 +4,8 @@ import { MarkdownRenderChild } from "obsidian";
 import { BaseNotice } from "@zotlit/obsidian-kit/notice.ts";
 import * as m from "@zotlit/plugin-messages/messages.ts";
 
+import type { BlockSlot, SlottedBlock } from "./block-searches.ts";
+import { BlockSearches, queryBlocksAbove } from "./block-searches.ts";
 import { NoteQueryHost } from "./note-host.ts";
 import { inPreview, renderPreviewPlaceholder } from "./preview-placeholder.ts";
 import type { QueryViewDeps } from "./view.tsx";
@@ -26,19 +28,21 @@ export function registerQueryBlock(
   plugin: QueryBlockPlugin,
   deps: QueryViewDeps,
 ): void {
+  const searches = new BlockSearches();
   plugin.registerMarkdownCodeBlockProcessor(
     QUERY_FILE_EXTENSION,
     (source, el, ctx) => {
-      const block = new QueryBlock(el, deps, { ctx, source });
+      const block = new QueryBlock(el, deps, { ctx, source, searches });
       ctx.addChild(block);
       return block.shown;
     },
   );
 }
 
-class QueryBlock extends MarkdownRenderChild {
+class QueryBlock extends MarkdownRenderChild implements SlottedBlock {
   readonly #deps: QueryViewDeps;
   readonly #ctx: MarkdownPostProcessorContext;
+  readonly #searches: BlockSearches;
   #source: string;
   #host: NoteQueryHost | null = null;
   #lineStart: number | null = null;
@@ -47,12 +51,21 @@ class QueryBlock extends MarkdownRenderChild {
   constructor(
     el: HTMLElement,
     deps: QueryViewDeps,
-    { ctx, source }: { ctx: MarkdownPostProcessorContext; source: string },
+    {
+      ctx,
+      source,
+      searches,
+    }: {
+      ctx: MarkdownPostProcessorContext;
+      source: string;
+      searches: BlockSearches;
+    },
   ) {
     super(el);
     this.#deps = deps;
     this.#ctx = ctx;
     this.#source = source;
+    this.#searches = searches;
   }
 
   override onload(): void {
@@ -78,13 +91,27 @@ class QueryBlock extends MarkdownRenderChild {
       view: this.#source,
     });
     this.addChild(host);
-    host.setText(this.#source);
+    host.onSearch((typed) => this.#searches.keep(this, typed));
+    const { slot } = this;
+    const typed = slot && this.#searches.take(slot);
+    if (typed) host.resumeSearch(this.#source, typed);
+    else host.setText(this.#source);
     this.#host = host;
   }
 
   override unload(): void {
+    const { containerEl } = this.#ctx;
+    if (containerEl) this.#searches.follow(containerEl);
     this.#leaving = true;
     super.unload();
+  }
+
+  /** Also null when Obsidian does not give `containerEl`, which it does not document. A typed search then goes away with its block. */
+  get slot(): BlockSlot | null {
+    const { containerEl: container, sourcePath } = this.#ctx;
+    const section = this.#ctx.getSectionInfo(this.containerEl);
+    if (this.#leaving || !container || section === null) return null;
+    return { container, sourcePath, blocksAbove: queryBlocksAbove(section) };
   }
 
   get shown(): Promise<void> {

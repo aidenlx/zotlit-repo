@@ -36,6 +36,7 @@ import {
   found,
   isSendable,
   missing,
+  readRefused,
   refusedBy,
   saved,
   saveRequest,
@@ -242,8 +243,9 @@ const makeSender = Effect.fnUntraced(function* ({
       unreadable.add(groupID);
       return;
     }
+    const refusal = closed ? verdict : ({ kind: "no-write-access" } as const);
     yield* change(record, (held) =>
-      refusedBy(held, closed ? verdict : { kind: "no-write-access" }),
+      reading ? readRefused(held, refusal) : refusedBy(held, refusal),
     );
   });
 

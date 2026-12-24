@@ -568,11 +568,21 @@ describe("a typed search", () => {
       typed: { ...typedOf("tag:a", true), view: savedTag.views[0]! },
       search: null,
     },
-  ])("$name on Enter", ({ file: from = file, entered, typed, search }) => {
-    const next = enterSearch(from, 0, entered);
-    expect(next.typed).toEqual(typed);
-    expect(next.file?.views[0]!.search ?? null).toBe(search);
-  });
+    {
+      name: "keeps a condition unsaved in a view that gives no answer",
+      answers: false,
+      entered: typedOf("tag:a"),
+      typed: typedOf("tag:a"),
+      search: null,
+    },
+  ])(
+    "$name on Enter",
+    ({ file: from = file, answers = true, entered, typed, search }) => {
+      const next = enterSearch(from, 0, { typed: entered, answers });
+      expect(next.typed).toEqual(typed);
+      expect(next.file?.views[0]!.search ?? null).toBe(search);
+    },
+  );
 
   it("drops a text on Escape, and keeps one that waits for its answer to be saved", () => {
     expect(dropSearch(typedOf("tag:a"))).toBeNull();

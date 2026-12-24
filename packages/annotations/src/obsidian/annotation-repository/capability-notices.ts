@@ -86,12 +86,12 @@ export function decisionNotice({
 }: {
   count: number;
   papers: number;
-  paperTitle: string | null;
+  paperTitle: string;
 }): CapabilityNotice {
   return {
     title: m.notice_unsent_decision({ count }),
     lines: [
-      ...(paperTitle === null ? [] : [paperTitle]),
+      paperTitle,
       papers > 1
         ? m.notice_unsent_decision_papers()
         : m.notice_unsent_decision_detail({ count }),
