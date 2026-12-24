@@ -9,7 +9,6 @@ import { Component, Keymap, TFile } from "obsidian";
 import { NoteQueryHost } from "./note-host.ts";
 import { inPreview, renderPreviewPlaceholder } from "./preview-placeholder.ts";
 import type { QueryFileText } from "./query-file-text.ts";
-import type { QueryFiles } from "./query-files.ts";
 import type { QueryViewDeps } from "./view.tsx";
 
 import { parseQueryFile } from "#core/query-view/query-file.ts";
@@ -17,7 +16,6 @@ import { parseQueryFile } from "#core/query-view/query-file.ts";
 export class QueryFileEmbed extends Component implements EmbedComponent {
   readonly #deps: QueryViewDeps;
   readonly #context: EmbedContext;
-  readonly #files: QueryFiles;
   readonly #viewName: string | null;
   #file: TFile;
   #shown: Promise<void> = Promise.resolve();
@@ -26,12 +24,10 @@ export class QueryFileEmbed extends Component implements EmbedComponent {
     deps: QueryViewDeps,
     {
       context,
-      files,
       file,
       viewName,
     }: {
       context: EmbedContext;
-      files: QueryFiles;
       file: TFile;
       viewName: string | null;
     },
@@ -39,13 +35,12 @@ export class QueryFileEmbed extends Component implements EmbedComponent {
     super();
     this.#deps = deps;
     this.#context = context;
-    this.#files = files;
     this.#file = file;
     this.#viewName = viewName;
   }
 
   override onload(): void {
-    const { text, release } = this.#files.hold(this.#file);
+    const { text, release } = this.#deps.files.hold(this.#file);
     this.register(release);
     const { vault } = this.#deps.app;
     for (const event of [
@@ -110,12 +105,10 @@ export class QueryFileEmbed extends Component implements EmbedComponent {
 
 export function createQueryFileEmbed(
   deps: QueryViewDeps,
-  files: QueryFiles,
 ): (...args: Parameters<EmbedCreator>) => QueryFileEmbed {
   return (context, file, subpath) =>
     new QueryFileEmbed(deps, {
       context,
-      files,
       file,
       viewName:
         subpath.startsWith("#") && subpath.length > 1 ? subpath.slice(1) : null,

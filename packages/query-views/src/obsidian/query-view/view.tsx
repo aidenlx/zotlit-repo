@@ -118,6 +118,7 @@ import { groupOptions } from "./properties.ts";
 import type { ShownChange } from "./query-file-document.ts";
 import { QueryFileDocument } from "./query-file-document.ts";
 import type { QueryFileText } from "./query-file-text.ts";
+import type { QueryFiles } from "./query-files.ts";
 import { ResultsMenu } from "./results-menu.tsx";
 import type {
   FormulaIssue,
@@ -196,6 +197,7 @@ export interface QueryViewDeps extends AnnotationsLayoutDeps {
   cardFocus: Pick<QueryCardFocus, "hold">;
   nearScreen: (el: HTMLElement, near: () => void) => () => void;
   literatureNotes: LiteratureNotes;
+  files: QueryFiles;
 }
 
 export interface QueryViewHost {
@@ -206,6 +208,7 @@ export interface QueryViewHost {
   keepsRowsOnRebind?: boolean;
   onSelectView?: (name: string) => void;
   text: QueryFileText;
+  textInNote?: boolean;
   openFile?: (event: MouseEvent) => void;
   start?: Promise<void>;
   layout?: Pick<
@@ -695,6 +698,11 @@ export class QueryView extends Component implements HistorySurface {
 
   get canSave(): boolean {
     return this.#document.canSave;
+  }
+
+  get unsavedLine(): "open-note" | "not-saved" | null {
+    if (this.canSave && !this.state.getState().saveFailed) return null;
+    return this.#host.textInNote === true ? "open-note" : "not-saved";
   }
 
   flush(): Promise<void> {
@@ -1384,16 +1392,19 @@ function NoResults({ view }: { view: QueryView }) {
   );
 }
 
-function ReadOnlyNote({ view }: { view: QueryView }) {
+function UnsavedLine({ view }: { view: QueryView }) {
   useQueryViewState(view, phaseOf);
-  const saveFailed = useQueryViewState(view, (s) => s.saveFailed);
-  if (view.canSave && !saveFailed) return null;
+  useQueryViewState(view, (s) => s.saveFailed);
+  const line = view.unsavedLine;
+  if (line === null) return null;
   return (
     <p
       className="zt:mx-3 zt:mt-1 zt:mb-0 zt:text-xs zt:text-(--text-faint) zt:in-[.print]:hidden"
       data-query-read-only=""
     >
-      {m.query_view_read_only()}
+      {line === "open-note"
+        ? m.query_view_read_only()
+        : m.query_view_not_saved()}
     </p>
   );
 }
@@ -1628,7 +1639,7 @@ function QueryViewBody({ view }: { view: QueryView }) {
           <FindRow view={view} bar={find} />
         </>
       )}
-      <ReadOnlyNote view={view} />
+      <UnsavedLine view={view} />
       <UnusedNote view={view} />
       {shows === "problem" ? (
         <PaneState>

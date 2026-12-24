@@ -4017,6 +4017,7 @@
   "query_view_property_of_attachment": "附件{property}",
   "query_view_property_parent_item": "所属条目",
   "query_view_property_source_attachment": "来源附件",
+  "query_view_not_saved": "此处的更改未保存。",
   "query_view_read_only": "此处的更改不会保存。打开笔记以更改此视图。",
   "query_view_placeholder": "查询块",
   "query_view_placeholder_desc": "实时结果会显示在创建的笔记中。",

@@ -5,7 +5,6 @@ import type {
   EmbedCreator,
   MarkdownPostProcessorContext,
   Plugin,
-  Tasks,
   View,
   WorkspaceLeaf,
 } from "obsidian";
@@ -30,6 +29,7 @@ import { QueryFiles } from "./query-files.ts";
 import { registerQueryFileView } from "./register.ts";
 import type { QueryView, QueryViewDeps } from "./view.tsx";
 
+import { askToQuit } from "#__fixtures__/query-view/quit.ts";
 import { layerUnreadViewServices } from "#__fixtures__/view-atoms.ts";
 import { QueryService } from "#obsidian/item-query/service.ts";
 
@@ -131,10 +131,10 @@ async function openVault(files: Record<string, string>) {
       "LiteratureNotes",
       { on: () => () => {}, propertyNames: () => [], find: () => null },
     ),
+    files: new QueryFiles(plugin),
   });
-  const queryFiles = new QueryFiles(plugin);
-  registerQueryFileView(plugin, deps, queryFiles);
-  registerQueryBlock(plugin, deps, queryFiles);
+  registerQueryFileView(plugin, deps);
+  registerQueryBlock(plugin, deps);
 
   const openTab = async (path: string) => {
     const leaf = stubService<WorkspaceLeaf>("WorkspaceLeaf", {
@@ -179,8 +179,16 @@ async function openVault(files: Record<string, string>) {
     };
   };
 
-  const openBlock = (path: string) => {
+  const openBlock = (
+    path: string,
+    { inComment = false }: { inComment?: boolean } = {},
+  ) => {
     const el = document.createElement("div");
+    if (inComment) {
+      const comment = document.createElement("div");
+      comment.className = "zt-annot-comment";
+      comment.append(el);
+    }
     const text = host.text(path)!;
     const code = text.split("```zotquery\n")[1]!.split("\n```")[0]!;
     const context = stubService<MarkdownPostProcessorContext>("Context", {
@@ -197,19 +205,11 @@ async function openVault(files: Record<string, string>) {
     return Reflect.get(el, "zotlitQueryView") as QueryView;
   };
 
-  /** Asks each view as Obsidian does before it quits, and returns the promises that it then waits for. */
-  const quit = (): Promise<unknown>[] => {
-    const waits: Promise<unknown>[] = [];
-    for (const tab of tabs) if (tab.dirty) waits.push(tab.save());
-    const tasks: Tasks = {
-      add: (start) => void waits.push(start()),
-      addPromise: (promise) => void waits.push(promise),
-      isEmpty: () => waits.length === 0,
-      promise: () => Promise.all(waits),
-    };
-    host.workspace.trigger("quit", tasks);
-    return waits;
-  };
+  const quit = () =>
+    askToQuit((tasks) => {
+      for (const tab of tabs) if (tab.dirty) tasks.addPromise(tab.save());
+      host.workspace.trigger("quit", tasks);
+    });
   return {
     host,
     openTab,
@@ -468,6 +468,30 @@ it("says that the text of a deleted file is not saved, makes no new file, and sa
   await embed.query.flush();
   expect(nameAndLimit(host.text("Q.zotquery"))).toEqual(["Again", "6"]);
   expect(nameAndLimit(tab.query.document.text)).toEqual(["Again", "6"]);
+});
+
+it("sends the user to the note for a change of a Query Block that cannot be saved, and only for that", async () => {
+  const { host, openTab, openEmbed, openBlock } = await openVault({
+    "A.zotquery": queryFile("A"),
+    "B.zotquery": queryFile("B"),
+    "Note.md": `\`\`\`zotquery\n${queryFile("Start")}\n\`\`\`\n`,
+  });
+  const { tab } = await openTab("A.zotquery");
+  const embed = openEmbed("B.zotquery");
+  await vi.waitFor(() => expect(embed.query.document.text).not.toBeNull());
+  const block = openBlock("Note.md", { inComment: true });
+  const lines = () => [
+    tab.query.unsavedLine,
+    embed.query.unsavedLine,
+    block.unsavedLine,
+  ];
+  expect(lines()).toEqual([null, null, "open-note"]);
+  vi.spyOn(host.vault, "process").mockRejectedValueOnce(new Error("disk full"));
+  tab.query.document.editView({ limit: 5 });
+  host.vault.deleteFile("B.zotquery");
+  block.document.editView({ limit: 5 });
+  await Promise.all([tab.query.flush(), block.flush()]);
+  expect(lines()).toEqual(["not-saved", "not-saved", "open-note"]);
 });
 
 it("shares the text of an open file with the embed of a deleted file when the open file is renamed to its path", async () => {

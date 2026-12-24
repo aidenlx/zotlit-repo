@@ -3,7 +3,7 @@ import { Scope, TextFileView } from "obsidian";
 
 import "./file-view.css";
 import { readSavedQueryViewName } from "./model.ts";
-import type { QueryFileHold, QueryFiles } from "./query-files.ts";
+import type { QueryFileHold } from "./query-files.ts";
 import type { QueryViewDeps } from "./view.tsx";
 import { QueryView } from "./view.tsx";
 
@@ -17,14 +17,12 @@ interface OpenFile {
 export class QueryFileView extends TextFileView {
   override scope: Scope;
   readonly #deps: QueryViewDeps;
-  readonly #files: QueryFiles;
   #open: OpenFile | null = null;
   #viewName: string | null = null;
 
-  constructor(leaf: WorkspaceLeaf, deps: QueryViewDeps, files: QueryFiles) {
+  constructor(leaf: WorkspaceLeaf, deps: QueryViewDeps) {
     super(leaf);
     this.#deps = deps;
-    this.#files = files;
     this.scope = new Scope(deps.app.scope);
     this.contentEl.addClass("zt-root");
   }
@@ -48,7 +46,7 @@ export class QueryFileView extends TextFileView {
   }
 
   override async onLoadFile(file: TFile): Promise<void> {
-    const open: OpenFile = { hold: this.#files.hold(file), query: null };
+    const open: OpenFile = { hold: this.#deps.files.hold(file), query: null };
     this.#open = open;
     await super.onLoadFile(file);
     try {

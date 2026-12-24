@@ -38,7 +38,7 @@ import { registerSearchView } from "./search-view/view.tsx";
 function queryViewDeps(
   ctx: FeatureContext,
 ): QueryViewDeps & { readonly cardFocus: QueryCardFocus } {
-  const { app, runtime, read } = ctx;
+  const { plugin, app, runtime, read } = ctx;
   const registry = read(ViewRegistry);
   return {
     registry,
@@ -55,6 +55,7 @@ function queryViewDeps(
       metadata: read(MetadataCache),
     }),
     opener: read(TargetOpener),
+    files: new QueryFiles(plugin),
   };
 }
 
@@ -89,9 +90,8 @@ export const queryViews = defineFeature({
   onload: (ctx) => {
     const { plugin, app, manifest, bridge, read } = ctx;
     const { queryViewDeps: deps, pdfTexts } = ctx.handlesOf(queryViews);
-    const files = new QueryFiles(plugin);
-    registerQueryFileView(plugin, deps, files);
-    registerQueryBlock(plugin, deps, files);
+    registerQueryFileView(plugin, deps);
+    registerQueryBlock(plugin, deps);
     const menus = read(PaperMenu);
     const menuHost = {
       registry: deps.registry,
