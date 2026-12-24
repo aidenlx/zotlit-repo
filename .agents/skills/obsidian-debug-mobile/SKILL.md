@@ -45,7 +45,7 @@ To set up a phone or an emulator, and for Workers, memory and start-up time, rea
 | Make and remove a disposable vault only with `disposable-vault.mjs` | It deletes only a vault with its marker; `device-slot.test.ts`. Prose only: clean-up code of your own |
 | Delete only a secret that your test made | `phone.mjs`: the page refuses `deleteSecret` of another id. `handover.mjs`: the end of a hold prints `NOT REPAIRED` with the name of each lost secret; `device-slot.test.ts`. Prose only: [the ways round both](reference.md#one-keychain-for-all-vaults) |
 | Put a plugin build only with `install.mjs` | `vault.mjs push` refuses a path in the plugins folder |
-| Test with a simulated Zotero only a build that connects to it | `install.mjs put` refuses a release build; `device-slot.test.ts` |
+| With a simulated Zotero, test a development build | `install.mjs put` refuses a release build; `device-slot.test.ts` |
 | Leave a build after its hold only for a trial that the owner asked for | `install.mjs keep` records the owner and the reason; a later put stops on it and names both; `restore` needs `--end-keep`. Prose only: whether the trial is over |
 | Tell what to do when the phone drops during the hold | Each script: one message that names `pnpm device-slot status` or `repair`, and exit 69 |
 | Send a secret through a pipe, and keep it out of the output | `eval.mjs --secret`; it refuses code that holds the value |
