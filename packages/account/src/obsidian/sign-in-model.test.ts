@@ -1,10 +1,11 @@
+import type { AccountPage } from "#core/cloud.ts";
+import type { CallbackFailure, SignedOutNotice } from "#core/state.ts";
 import { DateTime, Option } from "effect";
 import { describe, expect, it } from "vitest";
 
 import { AccountId } from "@zotlit/cloud-contract";
 import type { Account as CloudAccount } from "@zotlit/cloud-contract";
 
-import type { AccountPage } from "./cloud.ts";
 import {
   attemptEndNotice,
   callbackNotice,
@@ -14,14 +15,14 @@ import {
   signInView,
   startEndNotice,
 } from "./sign-in-model.ts";
-import type { CallbackFailure, SignedOutNotice } from "./state.ts";
+
 import {
   AccountRead,
   AccountState,
   CallbackOutcome,
   Via,
   Warning,
-} from "./state.ts";
+} from "#core/state.ts";
 
 const ADA: CloudAccount = {
   object: "account",

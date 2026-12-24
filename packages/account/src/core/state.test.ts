@@ -7,7 +7,6 @@ import type { TraceNames, TraceStep } from "@zotlit/shared/machine/replay";
 import { fromTrace, replay } from "@zotlit/shared/machine/replay";
 
 import type { AccountPage } from "./cloud.ts";
-import { ACCOUNT_ROW_ID, accountRows } from "./page-model.ts";
 import { SignOutState } from "./sign-out.ts";
 import type { AccountEvent as Event } from "./state.ts";
 import {
@@ -22,6 +21,8 @@ import {
   Via,
   Warning,
 } from "./state.ts";
+
+import { ACCOUNT_ROW_ID, accountRows } from "#obsidian/page-model.ts";
 
 const CONFIG = {
   accountOrigin: "https://account.test",

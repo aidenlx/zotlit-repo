@@ -6,11 +6,11 @@ import type { AccountEntryState } from "@zotlit/obsidian-kit/account-entry.ts";
 import { revealSetting } from "@zotlit/obsidian-kit/open-settings.ts";
 import { PluginHost } from "@zotlit/obsidian-kit/plugin-host.ts";
 
+import { ACCOUNT_ROW_ID } from "./page-model.ts";
+import { entryAction } from "./sign-in-model.ts";
 import { SignInSurface } from "./sign-in-surface.ts";
 
 import { Account } from "#core/account.ts";
-import { ACCOUNT_ROW_ID } from "#core/page-model.ts";
-import { entryAction } from "#core/sign-in-model.ts";
 import { lastReadOf } from "#core/state.ts";
 
 export function entryState(state: AccountState): AccountEntryState {

@@ -49,6 +49,7 @@ export {
   searchIndexes,
 } from "./search.ts";
 export {
+  isOneOfKey,
   readSearch,
   searchHasWords,
   searchValueParts,

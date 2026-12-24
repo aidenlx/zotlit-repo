@@ -364,7 +364,7 @@ export function inferType(value: unknown): VaultPropertyType {
     return "date";
   if (
     typeof value === "string" &&
-    /^\d{4}-[01]\d-[0-3]\dT[0-2]\d:[0-5]\d$/.test(value)
+    /^\d{4}-[01]\d-[0-3]\dT[0-2]\d:[0-5]\d(?::[0-5]\d)?$/.test(value)
   )
     return "datetime";
   return "text";

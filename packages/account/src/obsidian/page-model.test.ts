@@ -1,12 +1,13 @@
+import type { AccountPage } from "#core/cloud.ts";
 import { DateTime, Option } from "effect";
 import { describe, expect, it } from "vitest";
 
 import { AccountId } from "@zotlit/cloud-contract";
 import type { Account as CloudAccount } from "@zotlit/cloud-contract";
 
-import type { AccountPage } from "./cloud.ts";
 import { accountRows, STORAGE_ROW_ID } from "./page-model.ts";
-import { AccountRead, AccountState, Via, Warning } from "./state.ts";
+
+import { AccountRead, AccountState, Via, Warning } from "#core/state.ts";
 
 const PLAN_UNTIL = DateTime.toDateUtc(
   DateTime.makeUnsafe("2099-06-15T12:00:00Z"),

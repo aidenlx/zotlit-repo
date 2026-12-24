@@ -141,16 +141,14 @@ export async function annotatedText(
   return joined || null;
 }
 
-export function annotationDate(annotation: PdfAnnotation): string | null {
+export function annotationDate(
+  annotation: PdfAnnotation,
+  host: Pick<ReaderHost, "dateTime">,
+): string | null {
   const raw = annotation.modificationDate ?? annotation.creationDate;
   if (!raw) return null;
   const date = PDFDateString.toDateObject(raw);
-  return date
-    ? date.toLocaleString(undefined, {
-        dateStyle: "medium",
-        timeStyle: "short",
-      })
-    : null;
+  return date ? host.dateTime(date.toISOString()) : null;
 }
 
 export function showIcons(div: HTMLElement, t: ReaderHost["t"]): void {

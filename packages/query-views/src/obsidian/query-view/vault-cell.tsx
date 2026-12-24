@@ -14,6 +14,7 @@ import {
 import { valueText } from "@zotlit/item-query";
 import type { ProjectionJson } from "@zotlit/item-query";
 import { Icon } from "@zotlit/obsidian-kit/components/obsidian/icon.tsx";
+import { isoDateText } from "@zotlit/obsidian-kit/date-text.ts";
 import { BaseNotice } from "@zotlit/obsidian-kit/notice.ts";
 import { cn, tooltipAttrs } from "@zotlit/obsidian-kit/utils.ts";
 import * as m from "@zotlit/plugin-messages/messages.ts";
@@ -31,13 +32,12 @@ import { LIST_TYPES } from "./table-notes.ts";
 import type { ChipMenu, VaultDraft, VaultEditEnd } from "./vault-editors.tsx";
 import {
   CHIPS,
-  FIELD,
   LINE,
-  ONE_LINE,
   VaultChip,
   VaultEditor,
   asksForMenu,
   draftOf,
+  isDate,
   listItems,
   openChipMenu,
   openListMenu,
@@ -67,6 +67,15 @@ export function vaultState(value: VaultValue): VaultCellState {
 
 export function vaultText(value: VaultValue): string {
   return value.note ? valueText(value.value as ProjectionJson) : "";
+}
+
+export function shownVaultText(
+  type: VaultPropertyType,
+  value: VaultValue,
+): string {
+  const text = vaultText(value);
+  const date = isDate(type) ? dateInputValue(type, text) : "";
+  return date === "" ? text : isoDateText(date);
 }
 
 export function vaultEditable(options: {
@@ -191,14 +200,20 @@ function unwrittenMessage(result: VaultWrite, name: string): string | null {
   }
 }
 
-export function VaultCellContent({ value }: { value: VaultValue }) {
+export function VaultCellContent({
+  value,
+  text,
+}: {
+  value: VaultValue;
+  text: string;
+}) {
   const state = vaultState(value);
   return (
     <span
       data-query-vault={state}
       className={state === "no-note" ? "zt:text-(--text-faint)" : undefined}
     >
-      {state === "no-note" ? m.query_view_vault_no_note() : vaultText(value)}
+      {state === "no-note" ? m.query_view_vault_no_note() : text}
     </span>
   );
 }
@@ -254,26 +269,6 @@ function VaultPreview({
       </span>
     );
   }
-  const text = vaultText(value);
-  const date =
-    type === "date" || type === "datetime" ? dateInputValue(type, text) : "";
-  if (date !== "")
-    return (
-      <input
-        data-query-vault={state}
-        data-query-vault-date=""
-        type={type === "date" ? "date" : "datetime-local"}
-        value={date}
-        inert
-        tabIndex={-1}
-        className={cn(
-          FIELD,
-          ONE_LINE,
-          // oxlint-disable-next-line zotlit-css/native-control-layout -- the shown date has the same room for the date icon as the date editor, so that the text does not move when the editor opens.
-          "zt:pointer-events-none zt:ps-7 zt:tabular-nums",
-        )}
-      />
-    );
   const link =
     type === "text" && typeof current === "string" ? linkOf(current) : null;
   if (link?.kind === "internal") {
@@ -317,10 +312,10 @@ function VaultPreview({
       className={cn(
         LINE,
         "zt:truncate",
-        type === "number" && "zt:tabular-nums",
+        (type === "number" || isDate(type)) && "zt:tabular-nums",
       )}
     >
-      {text}
+      {shownVaultText(type, value)}
     </span>
   );
 }

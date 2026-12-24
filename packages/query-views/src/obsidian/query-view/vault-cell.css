@@ -1,5 +1,31 @@
-.zt-root [data-query-vault-cell] :is(input:not([type="checkbox"]), textarea) {
+.zt-root
+  [data-query-vault-cell]
+  :is(input:not([type="checkbox"], .date-input-native), textarea) {
   all: revert-layer;
+}
+
+/* A press beside the text of Obsidian's date input ends the edit, so the input takes each press in the cell. */
+.zt-root [data-query-vault-cell] [data-query-vault-input] > .date-input {
+  position: static;
+
+  &::before {
+    content: "";
+    position: absolute;
+    inset: 0;
+  }
+
+  > .date-input-segments {
+    position: relative;
+  }
+
+  > .date-input-native {
+    border-radius: 0;
+  }
+}
+
+/* The daily note button of Obsidian: its press ends the edit before its click. */
+.zt-root [data-query-vault-cell] [data-query-vault-input] > .clickable-icon {
+  display: none;
 }
 
 .zt-root input[data-query-vault-checkbox] {

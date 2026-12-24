@@ -666,9 +666,7 @@ describe.skipIf(!reachable)("Account", () => {
       ).toEqual({ open: true, tab: "zotlit", pages: 0 });
       await rowShows(
         m.settings_account_name(),
-        m.settings_account_plan_until({
-          date: DateTime.toEpochMillis(PLAN_UNTIL),
-        }),
+        m.settings_account_plan_until({ date: "6/15/2099" }),
         "the account row that the Continue in Obsidian link revealed to show the account",
       );
 
@@ -681,9 +679,7 @@ describe.skipIf(!reachable)("Account", () => {
       await screenshot("settings-revealed");
       await rowShows(
         m.settings_account_name(),
-        m.settings_account_plan_until({
-          date: DateTime.toEpochMillis(PLAN_UNTIL),
-        }),
+        m.settings_account_plan_until({ date: "6/15/2099" }),
         "the revealed account row to show the plan",
       );
       expect(
@@ -739,9 +735,7 @@ describe.skipIf(!reachable)("Account", () => {
       );
       await rowShows(
         m.settings_account_name(),
-        m.settings_account_plan_until({
-          date: DateTime.toEpochMillis(LATER_PLAN_UNTIL),
-        }),
+        m.settings_account_plan_until({ date: "6/15/2100" }),
         "the Account group to show the plan that changed on the website after Check again in the row that the Account action revealed",
       );
       expect(await accountCard()).toEqual({
