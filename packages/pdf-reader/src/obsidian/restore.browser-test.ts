@@ -2,7 +2,6 @@ import type { PdfReader } from "#/core/index.ts";
 import type { ShownPlace } from "#test/reader.ts";
 import type { App, ItemView, PluginManifest, WorkspaceLeaf } from "obsidian";
 
-import { setMockPlatform } from "@zotlit/obsidian-kit/__mocks__/obsidian.ts";
 import type { RangedDocumentSource } from "@zotlit/reader-api";
 
 import { registerPdfReader } from "#/obsidian/register.ts";
@@ -17,7 +16,12 @@ import {
   within,
 } from "#test/reader.ts";
 import { recordWaiter } from "#test/records.ts";
-import { TrialPlugin, trialApp, trialLeaf } from "#test/trial-host.ts";
+import {
+  TRIAL_PLATFORM,
+  TrialPlugin,
+  trialApp,
+  trialLeaf,
+} from "#test/trial-host.ts";
 
 const NAVIGATION = fixturePdf("pdf-reader/navigation.pdf");
 const SONG = fixturePdf("sakimas-song/sakimas-song.pdf");
@@ -414,7 +418,6 @@ async function history(trial: Trial): Promise<HistoryReport> {
 }
 
 export async function run(): Promise<RestoreTrialReport> {
-  setMockPlatform({ isMacOS: false, isDesktopApp: true });
   installStyles();
   const icons = document.createElement("style");
   icons.textContent = "svg { width: 16px; height: 16px; }";
@@ -430,6 +433,7 @@ export async function run(): Promise<RestoreTrialReport> {
   const registration = registerPdfReader(plugin, {
     viewType: "trial-pdf",
     engine: testEngine(),
+    platform: TRIAL_PLATFORM,
     dateTime: (iso) => iso,
     log: waiter.log,
     extensions: [

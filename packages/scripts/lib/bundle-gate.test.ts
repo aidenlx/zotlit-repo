@@ -368,6 +368,13 @@ describe("checkUtilityPrefix", () => {
     expect(check('cx("own:flex")', ".own\\:flex{display:flex}")).toEqual([]);
   });
 
+  it("reads the class names in strings, not a minified name before a colon", () => {
+    expect(
+      check("switch(e){case other:return 1}var a=b?new other:c", ""),
+    ).toEqual([]);
+    expect(check("cx(`own:p-1 ${a} other:flex`)", "")).toHaveLength(1);
+  });
+
   it("fails the style sheet and the code that hold a utility of another plugin", () => {
     expect(check("", ".other\\:flex{display:flex}")).toEqual([
       expect.stringContaining('styles.css ships "other:" utilities'),
@@ -610,7 +617,7 @@ describe("checkFloorLoad", () => {
   it("fails a plugin with a Mobile floor whose class shellEntry did not make", async () => {
     const dir = await app(
       "no-floor",
-      { obsidian: { mobileFloor: { androidWebView: 133, ios: "18.6" } } },
+      { obsidian: { mobileFloor: { androidWebView: 149, ios: "26.2" } } },
       {
         "main.js":
           'module.exports = class extends require("obsidian").Plugin {};',
@@ -661,9 +668,9 @@ describe("checkFreeGlobals", () => {
   });
 
   it.each([
-    ["RegExp.escape", "RegExp.escape(text);"],
-    ["RegExp.escape", 'RegExp["escape"](text);'],
-    ["RegExp.escape", "globalThis.RegExp.escape(text);"],
+    ["Error.isError", "Error.isError(value);"],
+    ["Error.isError", 'Error["isError"](value);'],
+    ["Error.isError", "globalThis.Error.isError(value);"],
     ["Symbol.dispose", "store?.[Symbol.dispose]();"],
   ])("fails a Web Worker root that reads %s: %s", (api, code) => {
     expect(checkFreeGlobals("worker.js", code, RUNTIMES.webWorker)).toEqual([
@@ -673,11 +680,11 @@ describe("checkFreeGlobals", () => {
 
   it("lets a Web Worker root test a floor API before it reads it", () => {
     const code = [
-      'if (typeof RegExp.escape === "function") RegExp.escape(text);',
+      'if (typeof Error.isError === "function") Error.isError(value);',
       "globalThis.Temporal?.Now.instant();",
       "const temporal = globalThis.Temporal; use(temporal !== undefined);",
-      "function wrap(RegExp) { return RegExp.escape(text); }",
-      "use(own.Temporal, own.RegExp.escape);",
+      "function wrap(Error) { return Error.isError(value); }",
+      "use(own.Temporal, own.Error.isError);",
     ].join("\n");
     expect(checkFreeGlobals("worker.js", code, RUNTIMES.webWorker)).toEqual([]);
   });

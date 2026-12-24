@@ -1,3 +1,4 @@
+import type { ReaderPlatform } from "#/obsidian/layer.ts";
 import type {
   ClosingViewStateResult,
   EmbedCreator,
@@ -14,10 +15,17 @@ import type {
 } from "obsidian";
 import { Plugin } from "obsidian";
 
+import { TEST_PLATFORM } from "#test/data.ts";
 import { fixturePdf } from "#test/fixtures.ts";
 import { addStyle } from "#test/reader.ts";
 
 const NAVIGATION = fixturePdf("pdf-reader/navigation.pdf");
+
+export const TRIAL_PLATFORM: ReaderPlatform = {
+  ...TEST_PLATFORM,
+  isMobile: false,
+  isDesktopApp: true,
+};
 
 export class TrialPlugin extends Plugin {
   readonly views = new Map<string, ViewCreator>();

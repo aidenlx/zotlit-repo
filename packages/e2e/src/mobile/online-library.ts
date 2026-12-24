@@ -44,6 +44,11 @@ export const RESEARCHER = {
 export const PLAN_UNTIL = DateTime.makeUnsafe("2099-06-15T12:00:00Z");
 export const ZOTERO = { userID: 7_700_101, username: "e2e-reader" } as const;
 export const ZOTERO_KEY = "e2e0000000000000000000r4";
+export const ZOTERO_EDIT_KEY = "e2e0000000000000000000w4";
+const EDIT_ALL_ACCESS = {
+  user: { library: true, notes: true, files: true, write: true },
+  groups: { all: { library: true, write: true } },
+} as const;
 export const HELD = {
   item: "R4HELD22",
   pdf: "R4PDF222",
@@ -297,6 +302,8 @@ export interface OnlineLibrary {
     next: { file: string; title: string },
   ): Promise<void>;
   addAndChangeMark(change: { color: string; comment: string }): void;
+  allowEdits(): void;
+  marksOn(pdf: string): { type: unknown; comment: unknown }[];
   close(): Promise<void>;
 }
 
@@ -373,6 +380,26 @@ export async function startOnlineLibrary(): Promise<OnlineLibrary> {
           annotationComment: comment,
         });
       },
+      allowEdits: () => {
+        api.addKey(ZOTERO_EDIT_KEY, EDIT_ALL_ACCESS);
+        cloud.setZotero(accountId, {
+          userId: ZOTERO.userID,
+          userName: ZOTERO.username,
+          key: ZOTERO_EDIT_KEY,
+          access: EDIT_ALL_ACCESS,
+        });
+      },
+      marksOn: (pdf) =>
+        [...api.user.items.values()]
+          .map(({ data }) => data)
+          .filter(
+            ({ itemType, parentItem }) =>
+              itemType === "annotation" && parentItem === pdf,
+          )
+          .map(({ annotationType, annotationComment }) => ({
+            type: annotationType,
+            comment: annotationComment,
+          })),
       close: async () => {
         await fileHost?.close();
         await zotero?.close();
@@ -597,6 +624,15 @@ async function visitAnotherApp(there = () => {}): Promise<void> {
     ready: (top) => top === OBSIDIAN,
     what: "Obsidian to come back from another app",
   });
+}
+
+export async function allowOnAccountPage(allow: () => void): Promise<void> {
+  await waitForDevice(topActivity, {
+    ready: (top) => top === CUSTOM_TAB,
+    what: "the account page to open in the in-app browser",
+  });
+  allow();
+  await leaveInAppBrowser("Obsidian to come back with the edit access");
 }
 
 export async function signOutFromSettings(): Promise<void> {

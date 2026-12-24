@@ -1,9 +1,10 @@
 import { Effect } from "effect";
 import { around } from "monkey-around";
-import type { App, EmptyView, PlatformInternals } from "obsidian";
-import { Platform, setIcon, setTooltip } from "obsidian";
+import type { App, EmptyView } from "obsidian";
+import { setIcon, setTooltip } from "obsidian";
 
 import { disposable } from "@zotlit/obsidian-kit/disposables.ts";
+import { Platform } from "@zotlit/obsidian-kit/platform.ts";
 import {
   logServices,
   withLogCategory,
@@ -82,7 +83,7 @@ function addAction(
   setIcon(button.createSpan("text-button-icon"), "list-filter");
   button.createSpan({ cls: "text-button-label", text: label });
   setTooltip(button, label);
-  if ((Platform as typeof Platform & PlatformInternals).hasPhysicalKeyboard) {
+  if (Platform.hasPhysicalKeyboard) {
     const hotkey = app.hotkeyManager.printHotkeyForCommand(commandId);
     if (hotkey)
       button.createSpan({ cls: "empty-state-hotkey", text: ` ${hotkey}` });

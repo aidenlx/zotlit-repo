@@ -17,7 +17,7 @@ export JAVA_HOME=/opt/homebrew/opt/openjdk@21/libexec/openjdk.jdk/Contents/Home
 export ANDROID_HOME=/opt/homebrew/share/android-commandlinetools
 export PATH="$JAVA_HOME/bin:$ANDROID_HOME/cmdline-tools/latest/bin:$ANDROID_HOME/emulator:$ANDROID_HOME/platform-tools:$PATH"
 yes | sdkmanager --licenses
-sdkmanager platform-tools emulator 'system-images;android-36;google_apis;arm64-v8a'
+sdkmanager platform-tools emulator 'system-images;android-37.2;google_apis;arm64-v8a'
 ```
 
 The device slot creates an AVD `ZotLitE2E36-<key>` of this image in `~/.android/avd` for each Ready Snapshot, about 4 GB each. When it creates one, it removes each of these AVDs that no run used for 14 days.
@@ -33,9 +33,9 @@ Each system image ships one WebView, and that version is what the emulator tests
 | `android-37.0` | 145 | |
 | `android-37.2` | 149 | |
 
-The Mobile floor's Android WebView (`rg -n -A3 mobileFloor --glob package.json` finds it) is a version with an image here, so `android-36` tests at the floor and `android-35` tests below it. Test OPFS files at the floor on the stock WebView of `android-36`: a sideloaded WebView older than 133.0.6943.84 refuses them ([Storage in android-platform.md](android-platform.md#storage-opfs)). Read the version on the booted device (`adb shell dumpsys webviewupdate`) and add a new image to the table when you install one.
+The Mobile floor's Android WebView (`rg -n -A3 mobileFloor --glob package.json` finds it) is a version with an image here, so `android-37.2` tests at the floor, and the others test below it, where ZotLit shows only the notice to update. Use the stock WebView of an image: a sideloaded one older than 133.0.6943.84 refuses OPFS files ([Storage in android-platform.md](android-platform.md#storage-opfs)). Read the version on the booted device (`adb shell dumpsys webviewupdate`) and add a new image to the table when you install one.
 
-An image takes several GB. Check free disk before `sdkmanager` (`df -h ~`); an emulator that starts on a full disk fails to boot. When an AVD has no more use, remove it and its image: `avdmanager delete avd -n <name>`, then `sdkmanager --uninstall 'system-images;<api>;google_apis;arm64-v8a'`.
+An image takes several GB. Check free disk before `sdkmanager` (`df -h ~`); an emulator that starts on a full disk fails to boot. When an AVD has no more use, remove it and its image: `avdmanager delete avd -n <name>`, then `sdkmanager --uninstall 'system-images;<api>;google_apis;arm64-v8a'`. An AVD `ZotLitE2E36-<key>` of a worktree from before `android-37.2` needs the image `android-36`, so keep that image until no worktree uses it.
 
 ## Boot and install
 

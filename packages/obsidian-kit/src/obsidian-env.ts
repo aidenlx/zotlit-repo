@@ -1,11 +1,11 @@
+import type { ObsidianPlatform } from "#platform.ts";
 import { Context, Effect, Layer } from "effect";
-import { apiVersion, getLanguage, Platform } from "obsidian";
+import { apiVersion, getLanguage } from "obsidian";
 
 import type { OperatingSystem } from "@zotlit/shared/platform";
 
 import { ObsidianApp } from "#obsidian-app.ts";
-
-export type ObsidianPlatform = Readonly<typeof Platform>;
+import { Platform } from "#platform.ts";
 
 export class ObsidianEnv extends Context.Service<
   ObsidianEnv,
@@ -22,27 +22,14 @@ export class ObsidianEnv extends Context.Service<
   }
 >()("zotlit/obsidian/ObsidianEnv") {}
 
-export function osOf(
-  platform: Pick<
-    ObsidianPlatform,
-    "isWin" | "isMacOS" | "isIosApp" | "isAndroidApp"
-  >,
-): OperatingSystem {
-  if (platform.isIosApp) return "ios";
-  if (platform.isAndroidApp) return "android";
-  if (platform.isWin) return "win32";
-  if (platform.isMacOS) return "darwin";
-  return "linux";
-}
-
 export const layerObsidianEnv: Layer.Layer<ObsidianEnv, never, ObsidianApp> =
   Layer.effect(
     ObsidianEnv,
     Effect.gen(function* () {
       const app = yield* ObsidianApp;
       return ObsidianEnv.of({
-        platform: { ...Platform },
-        os: osOf(Platform),
+        platform: Platform,
+        os: Platform.os,
         apiVersion,
         language: getLanguage(),
         vaultName: app.vault.getName(),

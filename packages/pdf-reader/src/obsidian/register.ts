@@ -5,7 +5,7 @@ import type {
   PdfReader,
   ReaderHost,
 } from "#/core/index.ts";
-import type { ObsidianExtension } from "#/obsidian/layer.ts";
+import type { ObsidianExtension, ReaderPlatform } from "#/obsidian/layer.ts";
 import type { EmbedRoute, TakeoverState } from "#/obsidian/takeover.ts";
 import type {
   PaneType,
@@ -34,6 +34,7 @@ import { makeTakeover } from "#/obsidian/takeover.ts";
 import { PdfReaderView, viewCreator } from "#/obsidian/view.ts";
 
 export interface PdfReaderOptions {
+  readonly platform: ReaderPlatform;
   readonly viewType: string;
   readonly displayName?: string;
   readonly icon?: string;
@@ -92,6 +93,7 @@ export function registerPdfReader(
     owned.use(
       createPdfEngine({
         idPrefix: plugin.manifest.id,
+        platform: options.platform,
         fetchData: obsidianFetchData,
         log,
       }),
@@ -109,6 +111,7 @@ export function registerPdfReader(
     engine,
     extensions: options.extensions ?? [],
     t: options.t ?? englishT,
+    platform: options.platform,
     dateTime: options.dateTime,
     report,
     log,

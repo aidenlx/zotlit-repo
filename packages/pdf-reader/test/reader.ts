@@ -15,7 +15,7 @@ import type { FixturePdf } from "#test/fixtures.ts";
 import type { TestHost } from "#test/host.ts";
 
 import { createPdfEngine, mountExtensible } from "#/core/index.ts";
-import { testFetchData } from "#test/data.ts";
+import { TEST_PLATFORM, testFetchData } from "#test/data.ts";
 import { fixturePdf } from "#test/fixtures.ts";
 import { testHost } from "#test/host.ts";
 
@@ -45,7 +45,11 @@ export async function importSource<T>(source: string): Promise<T> {
 }
 
 export function testEngine(idPrefix = "t"): PdfEngine {
-  return createPdfEngine({ idPrefix, fetchData: testFetchData });
+  return createPdfEngine({
+    idPrefix,
+    platform: TEST_PLATFORM,
+    fetchData: testFetchData,
+  });
 }
 
 export async function forkItems(

@@ -1237,8 +1237,8 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
       await obRunUntil(
         run.vaultId,
         () =>
-          activeDocument.activeElement?.matches("[data-query-vault-input]") ??
-          false,
+          activeDocument.activeElement?.closest("[data-query-vault-input]") !=
+          null,
         undefined,
         { what: "the vault property editor to take focus" },
       );

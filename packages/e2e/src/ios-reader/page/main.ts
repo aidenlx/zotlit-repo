@@ -129,6 +129,13 @@ async function openReader(pdf: string): Promise<PageContext> {
   const reader = mountReader(document.getElementById("reader")!, {
     engine: createPdfEngine({
       idPrefix: "ios",
+      platform: {
+        isIosApp: true,
+        isAndroidApp: false,
+        isMacOS: true,
+        isWin: false,
+        isLinux: false,
+      },
       fetchData: (kind, filename) =>
         fetchBytes(
           `/pdfjs/${kind === "cmap" ? "cmaps" : "standard_fonts"}/${filename}`,

@@ -4,6 +4,7 @@ import type { InsertRunner } from "#obsidian/annot-view/insert-run.ts";
 import type { HistorySurface } from "#obsidian/annotation-repository/actions.ts";
 import type { CapabilityAffordance } from "#obsidian/annotation-repository/capability-copy.ts";
 import type { EditingCapability } from "#obsidian/annotation-repository/capability.ts";
+import type { PopupQuestion } from "#obsidian/annotation-repository/notices.ts";
 import type {
   AnnotationList,
   AnnotationRecord,
@@ -14,7 +15,6 @@ import type {
 import type { BorrowedExcerptDocument } from "#obsidian/excerpt-image/reader-borrow.ts";
 import { Effect } from "effect";
 import type { HoverParent, HoverPopover, TFile, View } from "obsidian";
-import { Platform } from "obsidian";
 
 import type { ParsedAnnotationSubpath } from "@zotlit/db";
 import {
@@ -22,6 +22,7 @@ import {
   registerMigratingWindowEvent,
 } from "@zotlit/obsidian-kit/disposables.ts";
 import type { Notifier } from "@zotlit/obsidian-kit/notifier.ts";
+import { Platform } from "@zotlit/obsidian-kit/platform.ts";
 import { watch } from "@zotlit/obsidian-kit/view-atoms.ts";
 import { PdfTextStructure } from "@zotlit/pdf-structure";
 import type {
@@ -355,8 +356,8 @@ export class PdfViewBinding implements Disposable, HistorySurface, HoverParent {
     return this.#session;
   }
 
-  popupShowsQuestion(annotationKey: string): boolean {
-    return this.#popupHost?.showsQuestion(annotationKey) ?? false;
+  questionInPopup(annotationKey: string): PopupQuestion {
+    return this.#popupHost?.question(annotationKey) ?? null;
   }
 
   borrow(): BorrowedExcerptDocument | null {

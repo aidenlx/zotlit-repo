@@ -19,19 +19,14 @@ import { sqliteEngine } from "@zotlit/search-tokenizer/libraries.ts";
 export type PostFloorApi =
   | { readonly global: string }
   | { readonly static: string; readonly of: string }
-  | { readonly method: string; readonly of: string }
-  | { readonly iteratorHelper: string };
+  | { readonly method: string; readonly of: string };
 
-const statics = (of: string, names: readonly string[]): PostFloorApi[] =>
-  names.map((name) => ({ static: name, of }));
 const methods = (of: string, names: readonly string[]): PostFloorApi[] =>
   names.map((name) => ({ method: name, of }));
 
 function postFloorApi(api: string): PostFloorApi {
-  const [of, member, method] = api.split(".") as [string, string?, string?];
-  if (member === undefined) return { global: of };
-  if (method === undefined) return { static: member, of };
-  return of === "Iterator" ? { iteratorHelper: method } : { method, of };
+  const [of, member] = api.split(".") as [string, string?];
+  return member === undefined ? { global: of } : { static: member, of };
 }
 
 // Node cannot delete the disposal symbols; "fills every API of ZOTLIT_FLOOR" of web-worker.test.ts removes them.
@@ -40,22 +35,9 @@ const DELETABLE = floorApis(ZOTLIT_FLOOR).filter(
 );
 
 export const POST_FLOOR_APIS: readonly PostFloorApi[] = [
-  { global: "Float16Array" },
-  ...statics("Error", ["captureStackTrace"]),
-  ...statics("Math", ["f16round", "sumPrecise"]),
-  ...statics("JSON", ["rawJSON", "isRawJSON"]),
-  ...statics("Uint8Array", ["fromBase64", "fromHex"]),
-  ...statics("Atomics", ["pause"]),
-  ...statics("Iterator", ["from"]),
-  ...methods("Map", ["getOrInsert", "getOrInsertComputed"]),
-  ...methods("Uint8Array", [
-    "toBase64",
-    "toHex",
-    "setFromBase64",
-    "setFromHex",
-  ]),
+  { static: "concat", of: "Iterator" },
+  ...methods("Iterator", ["Symbol.dispose"]),
   ...methods("ReadableStream", ["values", "Symbol.asyncIterator"]),
-  { iteratorHelper: "Symbol.dispose" },
   ...DELETABLE.map(postFloorApi),
 ];
 
@@ -72,8 +54,7 @@ const keyOf = (name) => name.startsWith("Symbol.") ? Symbol[name.slice(7)] : nam
 function ownerOf(api) {
   if ("global" in api) return [globalThis, api.global];
   if ("static" in api) return [globalThis[api.of], api.static];
-  if ("method" in api) return [globalThis[api.of].prototype, api.method];
-  return [Object.getPrototypeOf(Object.getPrototypeOf([].values())), api.iteratorHelper];
+  return [globalThis[api.of].prototype, api.method];
 }
 function removePostFloorApis(apis) {
   for (const api of apis) {

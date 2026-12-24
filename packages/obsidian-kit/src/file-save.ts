@@ -1,12 +1,12 @@
 import { Effect } from "effect";
 import type { TFile } from "obsidian";
-import { Platform } from "obsidian";
 
 import type { VaultError } from "@zotlit/plugin-kernel/vault-errors.ts";
 import * as m from "@zotlit/plugin-messages/messages.ts";
 
 import { Notifier } from "#notifier.ts";
 import { Vault } from "#obsidian-vault.ts";
+import { Platform } from "#platform.ts";
 
 export function downloadFile(data: Blob, filename: string): void {
   const url = URL.createObjectURL(data);

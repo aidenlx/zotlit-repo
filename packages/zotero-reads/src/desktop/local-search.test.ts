@@ -69,6 +69,7 @@ import { loadSearchTokenizer } from "./search-tokenizer.ts";
 import { snapshotRevision } from "./snapshot-revision.ts";
 import { layerSource } from "./source.ts";
 
+import { endsRows, unpairedRows } from "#__fixtures__/ends-rows.ts";
 import {
   findIn,
   findJobs,
@@ -117,7 +118,7 @@ function layoutOf(path: string) {
   return readDatabaseLayout(connectClient(copy));
 }
 
-const UNITS = `select u.kind, u.itemID, u.parentItemID, u.libraryID, u.key,
+const UNITS = `select u.unitID, u.kind, u.itemID, u.parentItemID, u.libraryID, u.key,
   (select group_concat(t.col || ':' || t.term, ' ' order by t.col, t."offset")
     from temp.unitTerms as t where t.doc = u.unitID) as terms
   from unitIndexUnits as u order by u.itemID, u.kind`;
@@ -126,11 +127,13 @@ function unitRows(index: DatabaseSync): Record<string, unknown>[] {
   index.exec(
     "create virtual table if not exists temp.unitTerms using fts5vocab(main, unitIndex, instance)",
   );
+  const ends = endsRows((text) => index.prepare(text).all(), "unit");
   return index
     .prepare(UNITS)
     .all()
-    .map((row) => ({
+    .map(({ unitID, ...row }) => ({
       ...row,
+      ends: ends.get(Number(unitID)),
       itemID: Number(row.itemID),
       parentItemID: Number(row.parentItemID),
       libraryID: Number(row.libraryID),
@@ -157,6 +160,7 @@ function storedIndex(path: string) {
       libraryID: Number(row.libraryID),
     })),
     units: unitRows(index),
+    itemEnds: endsRows((text) => index.prepare(text).all(), "item"),
   };
 }
 
@@ -1358,9 +1362,12 @@ function indexRecords(reader: DatabaseSync) {
 function indexState(reader: DatabaseSync) {
   reader.exec("insert into itemIndex (itemIndex) values ('integrity-check')");
   reader.exec("insert into unitIndex (unitIndex) values ('integrity-check')");
+  const rows = (text: string) => reader.prepare(text).all();
   return {
     records: indexRecords(reader),
     units: unitRows(reader),
+    itemEnds: endsRows(rows, "item"),
+    unpaired: [...unpairedRows(rows, "item"), ...unpairedRows(rows, "unit")],
     fts: reader.prepare(FTS_STATE).get(),
   };
 }
@@ -1913,6 +1920,7 @@ describe.skipIf(LIBRARY === null)(
         create virtual table unitIndex using fts5(text, comment, abstract, note,
           tokenize = 'zotlit', content = '', contentless_delete = 1, prefix = '5')`,
       ],
+      ["no ends table of the units", "drop table unitEnds"],
     ] as const)(
       "builds the units of an index with %s, and answers that they build and then the hits",
       ([, change]) =>
@@ -2191,6 +2199,8 @@ describe.skipIf(LIBRARY === null)(`a change in Zotero${skip}`, () => {
           const stored = storedIndex(scenario.path);
           expect(after.records).toEqual(stored.records);
           expect(after.units).toEqual(stored.units);
+          expect(after.itemEnds).toEqual(stored.itemEnds);
+          expect(after.unpaired).toEqual([]);
           expect(
             change.writes === undefined || [
               isDeepStrictEqual(after.fts, before.fts),
@@ -2561,6 +2571,26 @@ describe.skipIf(LIBRARY === null)(`a change in Zotero${skip}`, () => {
     expect(follow()).toMatchObject({ _tag: "update", changes: 0 });
   });
 
+  it("fails a write to an index with no ends table", () => {
+    const path = seededDatabase();
+    using index = new DatabaseSync(join(path, "..", "search.sqlite"), {
+      allowExtension: true,
+    });
+    loadSearchTokenizer(index, LIBRARY!);
+    const db = connectClient(index);
+    index.prepare("attach database ? as zotero").run(`file:${path}?mode=ro`);
+    const next = followLocalSearchIndex(db, {
+      tokenizerVersion: 1,
+      directory: "zotero",
+      file: "zotero",
+      layout: layoutOf(path),
+    });
+    index.exec("drop table itemEnds");
+    expect(() => writeLocalSearchStep(db, next, 320)).toThrow(
+      'Failed query: delete from "itemEnds"',
+    );
+  });
+
   it("creates the key indexes for the first build of an empty Zotero database that stops before its first step", () => {
     using scenario = openScenarioDatabase((sqlite) => sqlite, {
       storage: "temp-directory",
@@ -2701,50 +2731,72 @@ describe.skipIf(LIBRARY === null)(`a change in Zotero${skip}`, () => {
     expect(lab.plan).not.toContain("SCAN i");
   });
 
-  it("rebuilds once an Item Index that a next build stamped with version 2, and keeps none of its records", () => {
-    using scenario = openScenarioDatabase((sqlite) => sqlite, {
-      storage: "temp-directory",
-    });
-    using index = new DatabaseSync(join(scenario.path, "..", "search.sqlite"), {
-      allowExtension: true,
-    });
-    loadSearchTokenizer(index, LIBRARY!);
-    const follow = () => {
-      index
-        .prepare("attach database ? as zotero")
-        .run(`file:${scenario.path}?mode=ro`);
-      const db = connectClient(index);
-      const next = followLocalSearchIndex(db, {
-        tokenizerVersion: 1,
-        directory: "zotero",
-        file: "zotero",
-        layout: layoutOf(scenario.path),
+  it.each([
+    [
+      "a next build stamped with version 2",
+      "update itemIndexMeta set value = 2 where key = 'index'",
+    ],
+    [
+      "an earlier build made with no ends tables",
+      "drop table itemEnds; drop table unitEnds",
+    ],
+  ])(
+    "rebuilds once an Item Index that %s, and keeps none of its records",
+    (_, change) => {
+      using scenario = openScenarioDatabase((sqlite) => sqlite, {
+        storage: "temp-directory",
       });
-      while (writeLocalSearchStep(db, next, 320) > 0);
-      index.exec("detach database zotero");
-      return next;
-    };
-    const indexVersion = () =>
-      index.prepare("select value from itemIndexMeta where key = 'index'").get()
-        ?.value;
-    const staleRows = () =>
-      index
-        .prepare("select count(*) as n from itemIndexItems where key = 'STALE'")
-        .get()?.n;
-    follow();
-    index.exec("update itemIndexMeta set value = 2 where key = 'index'");
-    index.exec(
-      "insert into itemIndexItems (itemID, libraryID, key, citationKey, modified) values (999999, 1, 'STALE', '', '2026-11-30 00:00:00')",
-    );
-    expect(staleRows()).toBe(1);
+      using index = new DatabaseSync(
+        join(scenario.path, "..", "search.sqlite"),
+        {
+          allowExtension: true,
+        },
+      );
+      loadSearchTokenizer(index, LIBRARY!);
+      const follow = () => {
+        index
+          .prepare("attach database ? as zotero")
+          .run(`file:${scenario.path}?mode=ro`);
+        const db = connectClient(index);
+        const next = followLocalSearchIndex(db, {
+          tokenizerVersion: 1,
+          directory: "zotero",
+          file: "zotero",
+          layout: layoutOf(scenario.path),
+        });
+        while (writeLocalSearchStep(db, next, 320) > 0);
+        index.exec("detach database zotero");
+        return next;
+      };
+      const indexVersion = () =>
+        index
+          .prepare("select value from itemIndexMeta where key = 'index'")
+          .get()?.value;
+      const staleRows = () =>
+        index
+          .prepare(
+            "select count(*) as n from itemIndexItems where key = 'STALE'",
+          )
+          .get()?.n;
+      follow();
+      index.exec(change);
+      index.exec(
+        "insert into itemIndexItems (itemID, libraryID, key, citationKey, modified) values (999999, 1, 'STALE', '', '2026-11-30 00:00:00')",
+      );
+      expect(staleRows()).toBe(1);
 
-    expect(follow()).toMatchObject({ _tag: "build", done: 0 });
+      expect(follow()).toMatchObject({ _tag: "build", done: 0 });
 
-    expect(indexVersion()).toBe(1);
-    expect(staleRows()).toBe(0);
-    expect(indexState(index).records).toEqual(storedRecords(scenario.path));
-    expect(follow()).toMatchObject({ _tag: "update", changes: 0 });
-  });
+      expect(indexVersion()).toBe(1);
+      expect(staleRows()).toBe(0);
+      const { records, itemEnds, unpaired } = indexState(index);
+      const stored = storedIndex(scenario.path);
+      expect(records).toEqual(stored.records);
+      expect(itemEnds).toEqual(stored.itemEnds);
+      expect(unpaired).toEqual([]);
+      expect(follow()).toMatchObject({ _tag: "update", changes: 0 });
+    },
+  );
 
   it.each(FORMS)(
     "stores in a %s index the Last Activity of a paper after a change of each input of it",

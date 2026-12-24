@@ -14,9 +14,10 @@ import {
   pageLines,
   STEP_PAGES,
 } from "./page-text.ts";
-import { clearPageIndex } from "./sql/clearPageIndex.sql";
 import { clearPages } from "./sql/clearPages.sql";
 import { clearParts } from "./sql/clearParts.sql";
+import { countPdfs } from "./sql/countPdfs.sql";
+import { countStoredPdfs } from "./sql/countStoredPdfs.sql";
 import { dateSources } from "./sql/dateSources.sql";
 import { expireMatchesOfText } from "./sql/expireMatchesOfText.sql";
 import { expirePages } from "./sql/expirePages.sql";
@@ -27,12 +28,10 @@ import { forgetCitations } from "./sql/forgetCitations.sql";
 import { forgetFiles } from "./sql/forgetFiles.sql";
 import { forgetText } from "./sql/forgetText.sql";
 import { hasAnyText } from "./sql/hasAnyText.sql";
-import { indexPage } from "./sql/indexPage.sql";
 import { keepRules } from "./sql/keepRules.sql";
 import { partsOf } from "./sql/partsOf.sql";
 import { pdfTextMeta } from "./sql/pdfTextMeta.sql";
 import { rulesOf } from "./sql/rulesOf.sql";
-import { searchableTexts } from "./sql/searchableTexts.sql";
 import { storeTables } from "./sql/storeTables.sql";
 import { textByHash } from "./sql/textByHash.sql";
 import { textWithOldRules } from "./sql/textWithOldRules.sql";
@@ -44,12 +43,14 @@ import { writePart } from "./sql/writePart.sql";
 import { writePdfTextMeta } from "./sql/writePdfTextMeta.sql";
 import { writeText } from "./sql/writeText.sql";
 
+import { DATABASE_STATE } from "#client/database-state.ts";
 import {
   decodePages,
   decodeRecord,
   RECORD_VERSION,
 } from "#pdf-record/index.ts";
 import { hasShapeOf } from "#search/table-shape.ts";
+import { deleteTexts, insertTexts, PAGE_TEXTS } from "#search/text-index.ts";
 
 export interface PdfAttachment {
   readonly itemID: number;
@@ -70,11 +71,6 @@ export interface PdfFile extends PdfAttachment, FileStamp {
 export interface SourceUse {
   readonly sourceID: string;
   readonly nowMs: number;
-}
-
-export interface HeldText extends FileStamp {
-  /** False for a file with no text layer, and for a file that the Reader cannot read. */
-  readonly searchable: boolean;
 }
 
 /** No part: the Reader cannot read the file. */
@@ -110,7 +106,7 @@ export function openPdfTextStore(
     const held = tx.get(pdfTextMeta({ key: "tokenizer" }))?.value ?? 0;
     // Another window can have a newer tokenizer. Its index stays only with the tables of this build: one with other columns can refuse a page of this build.
     if (held >= tokenizer && hasShapeOf(tx, PAGE_INDEX_DDL)) return;
-    for (const table of ["pageIndex", "pageUnit"])
+    for (const table of [PAGE_TEXTS.words, PAGE_TEXTS.ends, "pageUnit"])
       tx.run(sql`drop table if exists ${sql.identifier(table)}`);
     for (const statement of PAGE_INDEX_DDL) tx.run(statement);
     tx.run(expireRules());
@@ -139,7 +135,7 @@ export function syncAttachments(
   db: ZoteroWriteDatabase,
   { sourceID, nowMs }: SourceUse,
   attachments: readonly PdfAttachment[],
-): (HeldText | null)[] {
+): (FileStamp | null)[] {
   return inOneWrite(db, (tx) => {
     markSourceUsed(tx, { sourceID, nowMs });
     forgetOldLibraries(tx, nowMs);
@@ -151,11 +147,7 @@ export function syncAttachments(
       if (file?.key !== key || file.libraryID !== libraryID) return null;
       files.delete(itemID);
       return file.version === RECORD_VERSION
-        ? {
-            size: file.size,
-            modifiedMs: file.modifiedMs,
-            searchable: file.textPages > 0,
-          }
+        ? { size: file.size, modifiedMs: file.modifiedMs }
         : null;
     });
     if (files.size > 0) {
@@ -174,10 +166,65 @@ export function markSourceUsed(
   db.run(useSource({ sourceID, usedMs: nowMs }));
 }
 
-export const countSearchablePdfs = (
+export interface StoredPdfs {
+  /** PDFs whose pages a search finds. */
+  readonly searchable: number;
+  /** PDFs whose text is stored, but whose pages a search finds only after `settleTexts`. */
+  readonly unindexed: number;
+}
+
+/** Each PDF has one of these states, so the sum is the number of PDFs. */
+export interface PdfCounts extends StoredPdfs {
+  /** PDFs that ZotLit still reads. One with a changed file counts here, whatever the store has of the earlier file. */
+  readonly unread: number;
+  /** PDFs with no text, such as scans, and PDFs that the Reader cannot read. */
+  readonly noText: number;
+  /** PDFs with no stored text whose file is not on this computer. */
+  readonly fileMissing: number;
+}
+
+export interface PdfFileState {
+  readonly itemID: number;
+  /** "read": the store has the text of this file. "failed": the Reader did not read it, and the store has no record of that. */
+  readonly file: "unread" | "read" | "failed" | "missing";
+}
+
+function heldUntilWrite<Key extends readonly unknown[], A>(
   db: ZoteroDatabase,
-  sourceID: string,
-): number => db.get(searchableTexts({ sourceID }))!.count;
+  read: (...key: Key) => A,
+): (...key: Key) => A {
+  let held: { readonly state: readonly unknown[]; readonly answer: A } | null =
+    null;
+  return (...key) => {
+    const { version, changes } = db.get(DATABASE_STATE)!;
+    const state = [version, changes, ...key];
+    if (!held?.state.every((part, at) => part === state[at]))
+      held = { state, answer: read(...key) };
+    return held.answer;
+  };
+}
+
+/** Gives the last counts again until a window writes to the store or the caller has a new list. */
+export function pdfCounter(db: ZoteroDatabase) {
+  const current = { version: RECORD_VERSION, rules: PAGE_RULES_VERSION };
+  return {
+    stored: heldUntilWrite(db, (sourceID: string): StoredPdfs =>
+      db.get(countStoredPdfs({ sourceID, ...current }))!,
+    ),
+    listed: heldUntilWrite(
+      db,
+      (sourceID: string, pdfs: readonly PdfFileState[]): PdfCounts => {
+        const idsByFile: Partial<Record<PdfFileState["file"], number[]>> = {};
+        for (const { itemID, file } of pdfs)
+          (idsByFile[file] ??= []).push(itemID);
+        return db.get(
+          countPdfs({ sourceID, pdfs: JSON.stringify(idsByFile), ...current }),
+        )!;
+      },
+    ),
+  };
+}
+export type PdfCounter = ReturnType<typeof pdfCounter>;
 
 export const holdsTexts = (db: ZoteroDatabase): boolean =>
   db.get(hasAnyText())!.found > 0;
@@ -189,7 +236,10 @@ export const holdsTexts = (db: ZoteroDatabase): boolean =>
  */
 export function deletePdfTexts(db: ZoteroWriteDatabase): void {
   inOneWrite(db, (tx) => {
-    tx.run(sql`insert into pageIndex (pageIndex) values ('delete-all')`);
+    for (const table of [PAGE_TEXTS.words, PAGE_TEXTS.ends]) {
+      const name = sql.identifier(table);
+      tx.run(sql`insert into ${name} (${name}) values ('delete-all')`);
+    }
     for (const table of TEXT_TABLES)
       tx.run(sql`delete from ${sql.identifier(table)}`);
   });
@@ -209,16 +259,12 @@ function keepFile(db: ZoteroDatabase, file: PdfFile, textID: number): void {
 export function keepKnownFile(
   db: ZoteroWriteDatabase,
   file: PdfFile,
-): HeldText | null {
+): FileStamp | null {
   return inOneWrite(db, (tx) => {
     const text = tx.get(textByHash({ md5: file.md5 }));
     if (text?.version !== RECORD_VERSION) return null;
     keepFile(tx, file, text.textID);
-    return {
-      size: file.size,
-      modifiedMs: file.modifiedMs,
-      searchable: text.textPages > 0,
-    };
+    return { size: file.size, modifiedMs: file.modifiedMs };
   });
 }
 
@@ -262,11 +308,8 @@ function clearStep(
   below: number,
 ): StepOutcome {
   const pages = db.all(clearPages({ textID, below, limit: STEP_PAGES }));
-  db.run(
-    clearPageIndex({
-      pageIDs: JSON.stringify(pages.map(({ pageID }) => pageID)),
-    }),
-  );
+  const pageIDs = JSON.stringify(pages.map(({ pageID }) => pageID));
+  deleteTexts(db, PAGE_TEXTS, sql`(select value from json_each(${pageIDs}))`);
   return pages.length < STEP_PAGES ? "done" : "more";
 }
 
@@ -361,6 +404,7 @@ export function* settleTexts(
       yield;
       inOneWrite(db, (tx) => {
         if (!hasOldRules(tx, textID)) return;
+        const rows: [pageID: number, text: string, seam: string][] = [];
         for (const [at, body] of bodies
           .slice(from, from + STEP_PAGES)
           .entries()) {
@@ -374,14 +418,15 @@ export function* settleTexts(
               lines: JSON.stringify(lines[pageIndex]),
             }),
           );
-          if (unit !== undefined && body !== "")
-            tx.run(
-              indexPage({
-                pageID: unit.pageID,
-                ...indexedPage(body, bodies[pageIndex + 1] ?? ""),
-              }),
-            );
+          if (unit === undefined || body === "") continue;
+          const { text, seam } = indexedPage(body, bodies[pageIndex + 1] ?? "");
+          rows.push([unit.pageID, text, seam]);
         }
+        insertTexts(
+          tx,
+          PAGE_TEXTS,
+          sql`select value ->> 0, value ->> 1, value ->> 2 from json_each(${JSON.stringify(rows)})`,
+        );
       });
     }
     inOneWrite(db, (tx) =>

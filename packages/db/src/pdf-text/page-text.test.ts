@@ -24,9 +24,9 @@ describe("the furniture of a page", () => {
     {
       what: "a running head with its page number, and a page number alone",
       pages: [
-        ["Journal of Rivers 12", "Water is wet.", "12"],
-        ["Journal of Rivers 13", "Stones are hard.", "13"],
-        ["Journal of Rivers 14", "Sand is dry.", "14"],
+        ["Journal of Rivers 8 (2014) 12", "Water is wet.", "12"],
+        ["Journal of Rivers 8 (2014) 13", "Stones are hard.", "13"],
+        ["Journal of Rivers 8 (2014) 14", "Sand is dry.", "14"],
       ],
       furniture: [
         [0, 2],
@@ -48,6 +48,15 @@ describe("the furniture of a page", () => {
         `Text ${word}`,
         `https://doi.org/10.5555/rivers.2014.30${at}`,
       ]),
+      furniture: [[], [], []],
+    },
+    {
+      what: "no note or heading with a number that does not go up with the pages",
+      pages: [
+        ["Table 3", "Water is wet.", "48 Ibid., 187-188."],
+        ["Table 7", "Stones are hard.", "53 Ibid., 15."],
+        ["Table 8", "Sand is dry.", "55 Ibid., 7-8."],
+      ],
       furniture: [[], [], []],
     },
     {

@@ -16,7 +16,6 @@ import {
   Scope,
 } from "effect";
 import type { PaneType, View, ViewState, WorkspaceLeaf } from "obsidian";
-import { Platform } from "obsidian";
 
 import { linePricingUrl } from "@zotlit/account/core/cloud.ts";
 import { TargetOpener } from "@zotlit/annotations/obsidian/attachment-open/open-target.ts";
@@ -45,6 +44,7 @@ import { loadingNotice } from "@zotlit/obsidian-kit/notice.ts";
 import { Notifier, withOutcome } from "@zotlit/obsidian-kit/notifier.ts";
 import { ObsidianApp } from "@zotlit/obsidian-kit/obsidian-app.ts";
 import { Workspace } from "@zotlit/obsidian-kit/obsidian-workspace.ts";
+import { Platform } from "@zotlit/obsidian-kit/platform.ts";
 import { scopedBridge } from "@zotlit/plugin-kernel/effect-bridge.ts";
 import { recover } from "@zotlit/plugin-kernel/effect-cause.ts";
 import { withLogCategory } from "@zotlit/plugin-kernel/effect-log.ts";

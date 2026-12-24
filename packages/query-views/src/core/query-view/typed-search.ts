@@ -20,6 +20,9 @@ const rowsOf = (filters: FilterTree | undefined): readonly FilterTree[] => {
   return kind === "and" ? entries : [filters];
 };
 
+const sameRows = (a: readonly FilterTree[], b: readonly FilterTree[]) =>
+  a.length === b.length && a.every((row, at) => row === b[at]);
+
 export function withSearch(
   file: QueryFile,
   place: number,
@@ -31,13 +34,16 @@ export function withSearch(
   const word = searchHasWord(text);
   if (word && searchHasWord(search)) return next;
   const and = word ? withMatch(rows, from) : withoutMatch(rows, from);
-  return and.length === rows.length && and.every((row, at) => row === rows[at])
-    ? next
-    : withFilters(next, place, { and });
+  return sameRows(and, rows) ? next : withFilters(next, place, { and });
 }
 
 export type AcceptedSearch =
-  | { readonly _tag: "Written"; readonly file: QueryFile }
+  | {
+      readonly _tag: "Written";
+      readonly file: QueryFile;
+      /** A typed condition became one with a row of the view or of all views. The two side by side can give other papers. */
+      readonly joined: boolean;
+    }
   /** The text has a fault, or a condition with no value of the library: a typo saved as a filter can hide every row. */
   | { readonly _tag: "Held" }
   /** The text has a condition, and the engine has not answered the text yet. */
@@ -49,9 +55,10 @@ export function acceptSearch(
   place: number,
   { text, answer }: { text: string; answer: SearchReading | null },
 ): AcceptedSearch {
-  const written = (file: QueryFile): AcceptedSearch => ({
+  const written = (file: QueryFile, joined = false): AcceptedSearch => ({
     _tag: "Written",
     file,
+    joined,
   });
   if (text.trim() === "") return written(withSearch(file, place, ""));
   const read = readSearch(text);
@@ -69,16 +76,33 @@ export function acceptSearch(
   const rows = rowsOf(filters);
   const shared = from === allViewsDataset(file) ? rowsOf(file.filters) : [];
   const typed = [...new Set(filter === null ? [] : topLevelParts(filter))];
-  const and = withConditions(
-    rows,
-    typed.filter((row) => !rows.includes(row)),
-    { dataset: from, shared, word: rest !== null },
-  ).filter((row) => rows.includes(row) || !shared.includes(row));
-  return written(
-    and.length === rows.length && and.every((row, at) => row === rows[at])
-      ? next
-      : withFilters(next, place, { and }),
+  const added = typed.filter((row) => !rows.includes(row));
+  const together = withConditions(rows, added, {
+    dataset: from,
+    shared,
+    word: rest !== null,
+  });
+  const and = together.filter(
+    (row) => rows.includes(row) || !shared.includes(row),
   );
+  return written(
+    sameRows(and, rows) ? next : withFilters(next, place, { and }),
+    !sameRows(together, [...rows, ...added]),
+  );
+}
+
+/** The view that runs for a typed text. When a typed condition joins with a row, it is the view that Enter writes. In each other case the text stays whole in `search`, so that one run gives the answer and the papers. */
+export function searchedView(
+  file: QueryFile,
+  place: number,
+  typed: { text: string; answer: SearchReading | null },
+): QueryFileView {
+  const accepted = acceptSearch(file, place, typed);
+  const shown =
+    accepted._tag === "Written" && accepted.joined
+      ? accepted.file
+      : withSearch(file, place, typed.text);
+  return shown.views[place]!;
 }
 
 /** The text of the search field that the file does not hold yet. */
@@ -86,43 +110,50 @@ export interface TypedSearch {
   readonly text: string;
   /** The last text with no fault, which the view runs. */
   readonly runs: string | null;
-  /** The saved view with `runs` as its search. Its colors and tags can differ from the file: see {@link withSearch}. */
+  /** What the engine read in `runs`, or in an earlier text while `runs` has no answer. */
+  readonly answer: SearchReading | null;
+  /** The view that runs: see {@link searchedView}. */
   readonly view: QueryFileView;
-  readonly onAnswer: SearchEnding | null;
+  /** A person pressed Enter before the engine answered. */
+  readonly entered: boolean;
 }
 
-/** Both save the text. When the file cannot hold it, "accept" keeps it in the field and "close" drops it. A later "accept" does not replace a "close" that waits for its answer. */
-export type SearchEnding = "accept" | "close";
+/** The saved search of a view, as if a person had typed it. The view runs it, so `runs` names the answer that it gets. */
+export const savedSearch = (
+  view: QueryFileView,
+  answer: SearchReading | null,
+): TypedSearch => ({
+  text: view.search ?? "",
+  runs: view.search ?? null,
+  answer,
+  view,
+  entered: false,
+});
 
-export function endSearch(
+export function enterSearch(
   file: QueryFile,
   place: number,
-  {
-    typed,
-    answer,
-    ending,
-  }: { typed: TypedSearch; answer: SearchReading | null; ending: SearchEnding },
+  typed: TypedSearch,
 ): { readonly typed: TypedSearch | null; readonly file: QueryFile | null } {
-  const accepted = acceptSearch(file, place, { text: typed.text, answer });
+  const accepted = acceptSearch(file, place, typed);
   switch (accepted._tag) {
     case "Written":
       return { typed: null, file: accepted.file };
     case "Unanswered":
-      return {
-        typed: {
-          ...typed,
-          onAnswer: typed.onAnswer === "close" ? "close" : ending,
-        },
-        file: null,
-      };
+      return { typed: { ...typed, entered: true }, file: null };
     case "Held":
-      return {
-        typed: ending === "close" ? null : { ...typed, onAnswer: null },
-        file: null,
-      };
+      return { typed: { ...typed, entered: false }, file: null };
   }
 }
 
-/** A text that waits for its answer stays, because a person already accepted it. */
+/** A text that waits for its answer stays, because a person already pressed Enter. */
 export const dropSearch = (typed: TypedSearch | null): TypedSearch | null =>
-  typed === null || typed.onAnswer === null ? null : typed;
+  typed?.entered ? typed : null;
+
+export const isUnsaved = (
+  typed: TypedSearch | null,
+  saved: QueryFileView | null,
+): typed is TypedSearch =>
+  typed !== null &&
+  !typed.entered &&
+  typed.text.trim() !== (saved?.search ?? "").trim();

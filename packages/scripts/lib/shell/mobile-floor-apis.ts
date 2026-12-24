@@ -5,77 +5,48 @@ export interface PlatformFloor {
   readonly presentDespiteCoreJs: readonly string[];
 }
 
-const ITERATOR_HELPERS = [
-  "drop",
-  "every",
-  "filter",
-  "find",
-  "flatMap",
-  "forEach",
-  "map",
-  "reduce",
-  "some",
-  "take",
-].map((name) => `Iterator.prototype.${name}`);
-
-// `missing`: probed with feature detection on an iPhone SE with iOS 18.6 and on
-// Android System WebView 133.0.6943.0, on 2026-12-10.
-// `presentDespiteCoreJs`: read from MDN browser-compat-data at the same floors.
+// Made on 2026-12-24 without a device at the floor: feature detection in a
+// window and a Worker of Playwright's desktop WebKit 26.0, WebKit 26.4 and
+// Chromium 149.0.7827.55, compared with `safari_ios` and `webview_android` of
+// MDN browser-compat-data 8.1.14. The compat data wins: the WebKit 26.0 build
+// has `Iterator.concat`, which Safari has from 26.4.
+//
+// `missing` adds to the core-js-compat list; `presentDespiteCoreJs` takes away.
+// `Error.isError` stays missing: on iOS it is false for a `DOMException`.
 export const MOBILE_FLOOR_APIS = {
   ios: {
     platform: "iOS",
-    version: "18.6",
+    version: "26.2",
     missing: [
       "requestIdleCallback",
       "Window.prototype.requestIdleCallback",
       "scheduler",
-      "Document.prototype.caretPositionFromPoint",
       "ImageDecoder",
-      "navigation",
       "CloseWatcher",
       "Element.prototype.moveBefore",
-      "URLPattern",
       "Temporal",
       "Symbol.dispose",
+      "Symbol.asyncDispose",
       "DisposableStack",
       "AsyncDisposableStack",
       "SuppressedError",
-      "Map.prototype.getOrInsertComputed",
-      "WeakMap.prototype.getOrInsert",
-      "Math.sumPrecise",
     ],
     presentDespiteCoreJs: [
       "Array.prototype.includes",
-      "Iterator.from",
-      ...ITERATOR_HELPERS,
-      "Set.prototype.difference",
-      "Set.prototype.symmetricDifference",
-      "Set.prototype.union",
-      "Uint8Array.fromBase64",
-      "Uint8Array.prototype.setFromBase64",
+      "Iterator.prototype.drop",
+      "Iterator.prototype.take",
+      "Math.sumPrecise",
+      "RegExp.escape",
     ],
   },
   androidWebView: {
     platform: "Android System WebView",
-    version: "133",
-    missing: [
-      "DisposableStack",
-      "AsyncDisposableStack",
-      "SuppressedError",
-      "Error.isError",
-      "RegExp.escape",
-      "Map.prototype.getOrInsert",
-      "Map.prototype.getOrInsertComputed",
-      "WeakMap.prototype.getOrInsert",
-      "WeakMap.prototype.getOrInsertComputed",
+    version: "149",
+    missing: [],
+    presentDespiteCoreJs: [
+      "Iterator.prototype.drop",
+      "Iterator.prototype.take",
       "Math.sumPrecise",
-      "Uint8Array.fromBase64",
-      "Uint8Array.prototype.toBase64",
-      "Uint8Array.prototype.toHex",
-      "Temporal",
-      "Float16Array",
-      "Selection.prototype.getComposedRanges",
     ],
-    presentDespiteCoreJs: ITERATOR_HELPERS,
   },
 } as const satisfies Record<string, PlatformFloor>;

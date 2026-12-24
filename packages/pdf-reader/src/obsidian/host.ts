@@ -2,7 +2,7 @@ import type { MenuItem, ReaderHost } from "#/core/index.ts";
 import type { ReaderLayer } from "#/obsidian/layer.ts";
 import type { ElectronWindow, PluginApp } from "#/obsidian/private.ts";
 import type { App, TFile } from "obsidian";
-import { loadPdfJs, Menu, Platform, setIcon } from "obsidian";
+import { loadPdfJs, Menu, setIcon } from "obsidian";
 
 import type { WordCutter } from "@zotlit/pdf-structure";
 
@@ -66,7 +66,7 @@ export function obsidianHost(
     readonly element: HTMLElement;
   },
 ): ReaderHost {
-  const { app } = layer;
+  const { app, platform } = layer;
   const prefix = `${layer.viewType}:`;
   const host: ReaderHost = {
     t: layer.t,
@@ -97,10 +97,10 @@ export function obsidianHost(
       return () => app.workspace.offref(ref);
     },
     legacyText: (request) => legacyText(loadPdfJs, request),
-    ownTextSelection: Platform.isMobile,
+    ownTextSelection: platform.isMobile,
     hanCutter: () => hanCutter(app),
   };
-  if (Platform.isMacOS && Platform.isDesktopApp) {
+  if (platform.isMacOS && platform.isDesktopApp) {
     host.lookUp = () => {
       (target.element.win as ElectronWindow).electron?.remote
         .getCurrentWebContents()

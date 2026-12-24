@@ -20,7 +20,7 @@ import {
 
 export type StoredText = TextOfRow;
 
-/** Null for a PDF that is not read, or whose pages do not have the rules of this version yet. */
+/** Null for a PDF that is not read. The pages of an unindexed text do not have the rules of this version yet. */
 export const storedText = (
   db: ZoteroDatabase,
   sourceID: string,

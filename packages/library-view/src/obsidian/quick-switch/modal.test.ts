@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 import { Context, Effect, Layer, Option } from "effect";
 import type { App, WorkspaceLeaf } from "obsidian";
-import { Keymap, MarkdownView, Platform, TFile } from "obsidian";
+import { Keymap, MarkdownView, TFile } from "obsidian";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { makeItem } from "@zotlit/db/item-fixture";
@@ -14,6 +14,10 @@ import {
 } from "@zotlit/obsidian-kit/__fixtures__/keymap.ts";
 import { testNotifier } from "@zotlit/obsidian-kit/__fixtures__/notifier.ts";
 import { MemoryWorkspace } from "@zotlit/obsidian-kit/__fixtures__/obsidian-workspace.ts";
+import {
+  resetMockPlatform,
+  setMockPlatform,
+} from "@zotlit/obsidian-kit/__mocks__/obsidian.ts";
 import { Notifier } from "@zotlit/obsidian-kit/notifier.ts";
 import { VaultDiskOption } from "@zotlit/obsidian-kit/obsidian-vault-disk.ts";
 import {
@@ -53,6 +57,7 @@ let cleanup = new AsyncDisposableStack();
 afterEach(async () => {
   await cleanup.disposeAsync();
   cleanup = new AsyncDisposableStack();
+  resetMockPlatform();
 });
 
 const PAPER = "PAPER234";
@@ -92,7 +97,7 @@ function profileSettings(profiles: { id: ProfileId; label: string }[] = []): {
 }
 
 function onPlatform(isMacOS: boolean): void {
-  vi.spyOn(Platform, "isMacOS", "get").mockReturnValue(isMacOS);
+  setMockPlatform({ isMacOS });
 }
 
 const searchDeps = (app: App = stubService<App>("App", {})) => ({

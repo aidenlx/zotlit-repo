@@ -1,6 +1,5 @@
-import { Platform } from "obsidian";
-
 import type { BaseNotice } from "@zotlit/obsidian-kit/notice.ts";
+import { Platform } from "@zotlit/obsidian-kit/platform.ts";
 import { ZOTLIT_FLOOR } from "@zotlit/plugin-kernel/worker/zotlit-floor.ts";
 import { shellEntry } from "@zotlit/plugin-shell/obsidian/entry.ts";
 

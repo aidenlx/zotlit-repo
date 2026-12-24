@@ -1,11 +1,14 @@
 // @vitest-environment happy-dom
 
 import type { EditingCapability } from "#obsidian/annotation-repository/capability.ts";
+import type { AnnotationRepository } from "#obsidian/annotation-repository/service.ts";
 import type {
   TextPosition,
   WritablePosition,
 } from "#obsidian/annotation-repository/write.ts";
 import { EditorView } from "@codemirror/view";
+import { it as effectIt } from "@effect/vitest";
+import { Effect } from "effect";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 
 import {
@@ -48,6 +51,7 @@ import { SHOWN_TOLERANCE } from "./selection-capture.ts";
 import type { ToolColorStore } from "./tools.ts";
 
 import { useFakeTimers } from "#__fixtures__/annotation-repository.ts";
+import { onlineRepository } from "#__fixtures__/online-annotations.ts";
 import {
   annotation,
   finger,
@@ -249,6 +253,7 @@ async function reader(
     currentPage?: () => number | null;
     pagesEl?: () => HTMLElement | null;
     readerSelection?: ReaderTextSelection;
+    annotations?: AnnotationRepository["Service"];
   } = {},
 ) {
   const stack = new AsyncDisposableStack();
@@ -315,6 +320,7 @@ async function reader(
     ...(options.currentPage && { currentPage: options.currentPage }),
     ...(options.pagesEl && { pagesEl: options.pagesEl }),
     readerSelection: options.readerSelection,
+    annotations: options.annotations,
   });
   useFakeTimers();
   const { app, creation, surface, revealed, zotero, notices } = reader;
@@ -1063,6 +1069,31 @@ it.each<[string, (open: Reader) => void]>([
     expect(open.popup()).toBeNull();
     expect(open.revealed).toEqual([]);
   },
+);
+
+effectIt.effect.each<[string, (open: Reader) => void]>([
+  ["the text leaves the view", scrollAway],
+  ["the view closes or shows another PDF", (open) => open.close()],
+])(
+  "stores a highlight of the online library with its typed comment one time with no network when %s",
+  ([, closePopup]) =>
+    Effect.gen(function* () {
+      const online = yield* onlineRepository({ sends: true });
+      online.zotero.network.connected = false;
+      const open = yield* Effect.acquireDisposable(
+        Effect.promise(() => reader({ annotations: online.service })),
+      );
+      yield* Effect.promise(() => open.selectText());
+      typeComment(open, "worth quoting");
+
+      closePopup(open);
+      yield* Effect.promise(async () => open.creation.created);
+
+      expect(online.disk.records()).toMatchObject([
+        { wish: { changes: { comment: { to: "worth quoting" } } } },
+      ]);
+      expect(open.reportCreateFailure).not.toHaveBeenCalled();
+    }),
 );
 
 it("saves the typed comment on its own text when the user selects other text", async () => {

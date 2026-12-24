@@ -232,7 +232,7 @@ describe("the Web Worker root of main.js", () => {
   });
 
   it.effect(
-    "syncs a library and answers each kind of read with the globals, statics, prototype methods and iterator helpers that Chrome 133 or Safari 18.6 lack removed",
+    "syncs a library and answers each kind of read with the globals, statics and prototype methods that iOS 26.2 lacks removed",
     () =>
       Effect.gen(function* () {
         const code = yield* Effect.promise(() => built);
@@ -648,11 +648,7 @@ describe("the Web Worker root of main.js", () => {
           (root) => Effect.promise(() => builtRoot(root)),
           { concurrency: "unbounded" },
         );
-        for (const name of [
-          "temporal-polyfill",
-          "core-js",
-          "urlpattern-polyfill",
-        ]) {
+        for (const name of ["temporal-polyfill", "core-js"]) {
           const polyfill = (id: string) => id.includes(`/${name}/`);
           expect(piece!.moduleIds.some(polyfill)).toBe(true);
           expect(worker!.moduleIds.filter(polyfill)).toEqual([]);
@@ -746,7 +742,6 @@ describe("the Web Worker root of main.js", () => {
     expect(sourceNotice).toMatch(/^effect \S+ \(MIT\)$/m);
     expect(floorNotice).toMatch(/^temporal-polyfill \S+ \(MIT\)$/m);
     expect(floorNotice).toMatch(/^core-js \S+ \(MIT\)$/m);
-    expect(floorNotice).toMatch(/^urlpattern-polyfill \S+ \(MIT\)$/m);
     expect(floorNotice).toContain("Permission is hereby granted");
   });
 });

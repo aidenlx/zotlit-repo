@@ -2,6 +2,7 @@ import type { ZoteroDatabase } from "#client/database.ts";
 
 import {
   createQueuedReplicaItemIndex,
+  dropReplicaItemEnds,
   dropReplicaItemKeyIndex,
   emptyReplicaItemTexts,
   storedReplicaItemIndex,
@@ -41,7 +42,7 @@ export function startReplicaItemIndexStep(
   tokenizerVersion: number,
 ): boolean {
   if (storedReplicaItemIndex(db, tokenizerVersion) !== "stale") return false;
-  if (dropReplicaItemKeyIndex(db)) return true;
+  if (dropReplicaItemEnds(db) || dropReplicaItemKeyIndex(db)) return true;
   if (db.get(itemIndexMetaValue({ key: "emptied" })) === undefined) {
     emptyReplicaItemTexts(db);
     writeItemIndexValues(db, { emptied: 1 });

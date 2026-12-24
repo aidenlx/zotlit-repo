@@ -20,8 +20,7 @@ export type SendCondition =
   | { readonly kind: "paused"; readonly until: DateTime.Utc };
 
 export interface PaperToDecide {
-  /** `null`: the paper has no title, or the library does not have it now. */
-  readonly title: string | null;
+  readonly label: string | null;
   readonly attachmentKey: string;
   readonly annotationKey: string;
 }

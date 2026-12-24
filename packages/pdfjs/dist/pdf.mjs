@@ -20,8 +20,8 @@
  */
 
 /**
- * pdfjsVersion = 6.5.448
- * pdfjsBuild = 40639d579
+ * pdfjsVersion = 6.5.449
+ * pdfjsBuild = 2b4bcab15
  */
 
 ;// ./src/shared/util.js
@@ -504,18 +504,11 @@ class FeatureTest {
   static get isSanitizerSupported() {
     return shadow(this, "isSanitizerSupported", typeof Sanitizer !== "undefined");
   }
+  static setPlatform(platform) {
+    shadow(this, "platform", platform);
+  }
   static get platform() {
-    const {
-      platform,
-      userAgent
-    } = navigator;
-    return shadow(this, "platform", {
-      isAndroid: userAgent.includes("Android"),
-      isLinux: platform.includes("Linux"),
-      isMac: platform.includes("Mac"),
-      isWindows: platform.includes("Win"),
-      isFirefox: userAgent.includes("Firefox")
-    });
+    return unreachable("Call `FeatureTest.setPlatform` before you use PDF.js.");
   }
   static get isCanvasFilterSupported() {
     let ctx;
@@ -2080,7 +2073,7 @@ class FloatingToolbar {
 }
 
 ;// ./src/shared/internal_evt.js
-const INTERNAL_EVT = "bfaecca6-d7c0-43fb-9e3b-aea8f460e8db";
+const INTERNAL_EVT = "6976d043-04fe-4548-afad-30663cc57ff7";
 const internalOpt = Object.freeze({
   internal: INTERNAL_EVT
 });
@@ -15656,7 +15649,7 @@ class RendererWorker {
         terminateEarly("TypedArray transfer test failed.");
         return;
       }
-      const apiVersion = "6.5.448";
+      const apiVersion = "6.5.449";
       if (apiVersion !== data.workerVersion) {
         terminateEarly(`The API version "${apiVersion}" does not match the Worker version "${data.workerVersion}".`);
         return;
@@ -16306,7 +16299,7 @@ function getDocument(src = {}) {
   }
   const docParams = {
     docId,
-    apiVersion: "6.5.448",
+    apiVersion: "6.5.449",
     data,
     password,
     disableAutoFetch,
@@ -18070,8 +18063,8 @@ class InternalRenderTask {
     }
   }
 }
-const version = "6.5.448";
-const build = "40639d579";
+const version = "6.5.449";
+const build = "2b4bcab15";
 
 ;// ./src/display/editor/color_picker.js
 

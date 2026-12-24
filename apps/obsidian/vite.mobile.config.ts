@@ -10,7 +10,7 @@ import { BUILT_ROOTS } from "@zotlit/scripts/shell/plugins";
 import { pluginBuildBase, pluginCode } from "./scripts/build-base.ts";
 import {
   MOBILE_FLOOR_TARGETS,
-  zotlitFloorApis,
+  ZOTLIT_FLOOR_APIS,
 } from "./scripts/floor-targets.ts";
 import {
   attachmentStoreRoot,
@@ -22,7 +22,6 @@ const root = BUILT_ROOTS.mobileHost;
 
 export default defineConfig(({ mode }) => {
   const {
-    cloudLine,
     resolve: resolveConfig,
     define,
     external,
@@ -54,7 +53,7 @@ export default defineConfig(({ mode }) => {
     },
     plugins: [
       floorSyntax(),
-      floorApis({ ...zotlitFloorApis(cloudLine), floor: ZOTLIT_FLOOR }),
+      floorApis({ ...ZOTLIT_FLOOR_APIS, floor: ZOTLIT_FLOOR }),
       ...rendererPlugins,
       ...webWorkerRoots(mode).map(embeddedWorker),
       embeddedWorker(

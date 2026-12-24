@@ -1,15 +1,16 @@
-import { apiVersion, Platform } from "obsidian";
+import { apiVersion } from "obsidian";
 
-import { regex } from "@zotlit/config/regex";
 import { docsUrl } from "@zotlit/obsidian-kit/docs-url.ts";
 import type {
   NoticeAction,
   NoticeContent,
 } from "@zotlit/obsidian-kit/notice.ts";
 import { BaseNotice, noticeSteps } from "@zotlit/obsidian-kit/notice.ts";
+import { Platform } from "@zotlit/obsidian-kit/platform.ts";
 import * as m from "@zotlit/plugin-messages/messages.ts";
 
 import type { StartShell } from "./entry.ts";
+import { installerNotice } from "./installer-notice.ts";
 
 export interface MobileFloor {
   readonly androidWebView: string;
@@ -37,13 +38,8 @@ export interface BelowFloorHost {
   readonly plugin: string;
   readonly version: string;
   readonly obsidian: string;
-  readonly userAgent: string;
+  readonly userAgentForSupport: string;
 }
-
-const FOUND_VERSION = {
-  android: regex("Chrome/(?<version>\\d+)"),
-  ios: regex(" OS (?<version>\\d+(?:_\\d+)*) like Mac OS X"),
-};
 
 function isBelow(found: string, needed: string): boolean {
   const have = found.split(".").map(Number);
@@ -56,16 +52,11 @@ function isBelow(found: string, needed: string): boolean {
 }
 
 export function belowFloorReport(
-  platform: Mobile | "desktop",
-  userAgent: string,
+  platform: Mobile,
+  found: string | null,
   floor: MobileFloor,
-): BelowFloorReport {
-  if (platform === "desktop") return { kind: "desktop" };
+): Exclude<BelowFloorReport, { kind: "desktop" }> {
   const needed = platform === "android" ? floor.androidWebView : floor.ios;
-  const found =
-    FOUND_VERSION[platform]
-      .exec(userAgent)
-      ?.groups.version.replaceAll("_", ".") ?? null;
   return found !== null && isBelow(found, needed)
     ? { kind: "update", platform, found, needed }
     : { kind: "unexplained", platform, found, needed };
@@ -120,7 +111,7 @@ export function belowFloorDetails(
     `Platform: ${report.platform}`,
     `Found: ${report.found === null ? "unknown" : `${component} ${report.found}`}`,
     `Needed: ${component} ${report.needed} or later`,
-    `User agent: ${host.userAgent}`,
+    `User agent: ${host.userAgentForSupport}`,
   ].join("\n");
 }
 
@@ -129,17 +120,7 @@ export function belowFloorNotice(
   host: BelowFloorHost,
 ): NoticeContent {
   const { plugin } = host;
-  if (report.kind === "desktop")
-    return {
-      title: m.notice_below_floor_desktop_title({ plugin }),
-      lines: [m.notice_below_floor_desktop({ plugin })],
-      actions: [
-        opens(
-          m.notice_below_floor_open_guide(),
-          docsUrl("/docs/how-to/update-obsidian-installer"),
-        ),
-      ],
-    };
+  if (report.kind === "desktop") return installerNotice(plugin);
   const messages = PLATFORM_MESSAGES[report.platform];
   const { found, needed } = report;
   if (report.kind === "update")
@@ -220,13 +201,22 @@ export function belowFloorStart(floor: MobileFloor): StartShell {
       : Platform.isIosApp
         ? "ios"
         : "desktop";
-    const { userAgent } = navigator;
+    const report: BelowFloorReport =
+      platform === "desktop"
+        ? { kind: "desktop" }
+        : belowFloorReport(
+            platform,
+            platform === "android"
+              ? Platform.androidWebViewVersion()
+              : await Platform.iosVersion(),
+            floor,
+          );
     new BaseNotice(
-      belowFloorNotice(belowFloorReport(platform, userAgent, floor), {
+      belowFloorNotice(report, {
         plugin: plugin.manifest.name,
         version: plugin.manifest.version,
         obsidian: apiVersion,
-        userAgent,
+        userAgentForSupport: Platform.userAgentForSupport(),
       }),
       0,
     );

@@ -5,6 +5,7 @@ Observed on one iPhone SE (2nd generation, iPhone12,8) with iOS 18.6, its WebKit
 ## Identity
 
 - `app.appId` is the vault's path, `documents/<vault name>`: it holds a slash, and it changes when the vault is renamed. On desktop it is 16 hex characters.
+- `navigator.userAgent` does not hold the iOS version: iOS 27.3.1 on the iPhone SE says `iPhone OS 18_7`, and iPadOS 27.3 says `Macintosh` (2026-12-24). `await window.Capacitor.Plugins.Device.getInfo()` gives the true one as `osVersion`.
 
 ## Missing globals
 
