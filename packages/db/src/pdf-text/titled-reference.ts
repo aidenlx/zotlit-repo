@@ -119,7 +119,8 @@ function endOfTitle(text: string, from: number, title: string): number | null {
   return null;
 }
 
-const TITLE_ENDS = /^\s*(?:$|[.,;?!()[\]“”"'‘’«»《》〈〉。，．、；]|[-–—]\s)/u;
+const TITLE_ENDS =
+  /^\s*(?:$|[.,;?!()[\]“”"'‘’«»《》〈〉「」『』。，．、；]|[-–—]\s)/u;
 const YEARS = /(?<![\d.])(?:1[5-9]|20)\d\d(?!\d)/gu;
 
 function surroundings(
@@ -184,7 +185,8 @@ const evidenceIn = (near: Surroundings): number =>
   (near.hasExactYear ? 2 : 0) +
   (near.hasFirstAuthorBefore ? 1 : 0);
 
-const AFTER_MARK = "[.,;:?!()[\\]“”\"'‘’«»„《》〈〉。，．、：；–—\\n]\\s*";
+const AFTER_MARK =
+  "[.,;:?!()[\\]“”\"'‘’«»„《》〈〉「」『』。，．、：；–—\\n]\\s*";
 const AFTER_YEAR = "\\b(?:1[5-9]|20)\\d\\d[a-z]?\\s+";
 const AFTER_HYPHEN = "\\s-\\s+";
 /** The item can lack the article that the reference prints. */

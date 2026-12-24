@@ -72,14 +72,21 @@ function edgeLines(lines: readonly Line[]): ReadonlySet<Line> {
 export const edgeTexts = (page: PageFacts): string[] =>
   Array.from(edgeLines(linesOf(page)), ({ text }) => text);
 
-const textWithoutPageNumber = (text: string): string =>
-  text
-    .normalize("NFKC")
-    .toLowerCase()
-    .replace(/[\d\s\p{P}ivxlc]*$/u, "")
-    .replace(/^[\d\s\p{P}]*/u, "")
-    .replaceAll(/\d+/gu, "#")
-    .replaceAll(/\s+/gu, "");
+const DOI = /\b10\.\d{4,9}\/\S*[^\s\p{P}]/u;
+
+function keyOfRunningHead(text: string): string {
+  const doi = DOI.exec(text)?.[0] ?? "";
+  return (
+    text
+      .replace(doi, "")
+      .normalize("NFKC")
+      .toLowerCase()
+      .replace(/[\d\s\p{P}ivxlc]*$/u, "")
+      .replace(/^[\d\s\p{P}]*/u, "")
+      .replaceAll(/\d+/gu, "#")
+      .replaceAll(/\s+/gu, "") + doi
+  );
+}
 
 /** A decimal number is a value or the end of a DOI, not a page number. */
 const PAGE_NUMBER = /^(?!.*\d\.\d)[\s\divxlcIVXLC.\-–—•·]+$/u;
@@ -93,7 +100,7 @@ function* furnitureOf(
     const heads = new Map(
       Array.from(edgeLines(lines), (line) => [
         line,
-        textWithoutPageNumber(line.text),
+        keyOfRunningHead(line.text),
       ]),
     );
     for (const head of new Set(heads.values()))
