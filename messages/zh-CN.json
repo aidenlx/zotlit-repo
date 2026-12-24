@@ -3939,6 +3939,7 @@
   "query_view_group_hide_all": "全部隐藏",
   "query_view_group_none": "无值",
   "query_view_group_empty": "未找到分组",
+  "query_view_group_names": "分组名称",
   "query_view_search": "搜索",
   "query_view_search_field": "搜索此视图",
   "query_view_search_unsaved": "尚未保存。按 Enter 将此搜索保存到视图。",

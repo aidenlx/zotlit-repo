@@ -1,7 +1,7 @@
 import type { QueryViewRow } from "#worker/item-query/query-view.ts";
 import { describe, expect, it } from "vitest";
 
-import { layoutRows } from "./rows.ts";
+import { layoutRows, nameableGroups } from "./rows.ts";
 
 function row(
   key: string,
@@ -240,5 +240,137 @@ describe("layoutRows", () => {
       ["green", 1, false],
     ]);
     expect(shown.count).toBe(3);
+  });
+
+  const COLORS = [
+    row("ANNOT001", "ITEMAAAA", { itemTitle: "A" }),
+    row("ANNOT002", "ITEMAAAA", {
+      itemTitle: "A",
+      color: "#ff6666",
+      colorName: "red",
+    }),
+    row("ANNOT003", "ITEMAAAA", {
+      itemTitle: "A",
+      color: "#5fb236",
+      colorName: "green",
+    }),
+  ];
+
+  it("shows the name of a group over its label, and sorts the groups by what shows", () => {
+    const shown = layoutRows(COLORS, {
+      from: "annotations",
+      groupBy: { property: "colorName", direction: "ASC" },
+      groupNames: { yellow: "Claim", red: "Question", blue: "Method" },
+    });
+    expect(placed(shown)).toEqual([
+      ["ANNOT001", "Claim"],
+      ["ANNOT003", "Green"],
+      ["ANNOT002", "Question"],
+    ]);
+    expect(shown.groups.map((g) => [g.value, g.label, g.defaultLabel])).toEqual(
+      [
+        ["yellow", "Claim", "Yellow"],
+        ["green", "Green", "Green"],
+        ["red", "Question", "Red"],
+      ],
+    );
+  });
+
+  it("orders and hides named groups by their values, and keeps two groups of one name apart", () => {
+    const shown = layoutRows(COLORS, {
+      from: "annotations",
+      groupBy: { property: "colorName", direction: "ASC" },
+      groupOrder: ["red", "yellow"],
+      groupNames: { yellow: "Claim", red: "Claim" },
+    });
+    expect(shown.groups.map((g) => [g.value, g.label, g.shown])).toEqual([
+      ["red", "Claim", true],
+      ["yellow", "Claim", true],
+      ["green", "Green", false],
+    ]);
+    expect(shown.rows.map((r) => r.group?.key)).toEqual(["red", "yellow"]);
+  });
+
+  it("names a tag and the group of no value", () => {
+    const shown = layoutRows(
+      [
+        row("ANNOT001", "ITEMAAAA", { itemTitle: "A", tags: ["todo"] }),
+        row("ANNOT002", "ITEMAAAA", { itemTitle: "A", tags: ["constructor"] }),
+        row("ANNOT003", "ITEMAAAA", { itemTitle: "A" }),
+      ],
+      {
+        from: "annotations",
+        groupBy: { property: "tags[]", direction: "ASC" },
+        groupNames: { todo: "To read", "": "Untagged" },
+      },
+    );
+    expect(placed(shown)).toEqual([
+      ["ANNOT002", "constructor"],
+      ["ANNOT001", "To read"],
+      ["ANNOT003", "Untagged"],
+    ]);
+  });
+});
+
+describe("nameableGroups", () => {
+  const nameable = (
+    rows: QueryViewRow[],
+    view: Parameters<typeof layoutRows>[1],
+  ) =>
+    nameableGroups(view, layoutRows(rows, view).groups).map(
+      ({ group, defaultLabel, name }) => [group, defaultLabel, name],
+    );
+
+  it("lists the groups of the results by their default labels, then the standard colors, then the other named groups", () => {
+    const rows = [
+      row("ANNOT001", "ITEMAAAA", { itemTitle: "A" }),
+      row("ANNOT002", "ITEMAAAA", {
+        itemTitle: "A",
+        color: "#a6507b",
+        colorName: "plum",
+      }),
+    ];
+    expect(
+      nameable(rows, {
+        from: "annotations",
+        groupBy: { property: "colorName", direction: "DESC" },
+        groupNames: { yellow: "Aside", red: "Question", "#123456": "Old" },
+      }),
+    ).toEqual([
+      ["plum", "Plum", ""],
+      ["yellow", "Yellow", "Aside"],
+      ["red", "Red", "Question"],
+      ["green", "Green", ""],
+      ["blue", "Blue", ""],
+      ["purple", "Purple", ""],
+      ["magenta", "Magenta", ""],
+      ["orange", "Orange", ""],
+      ["gray", "Gray", ""],
+      ["#123456", "#123456", "Old"],
+    ]);
+  });
+
+  it("lists only the groups of the results and the named ones for a property with open values", () => {
+    expect(
+      nameable(
+        [
+          row("ANNOT001", "ITEMAAAA", { itemTitle: "A" }),
+          row("ANNOT002", "ITEMAAAA", {
+            itemTitle: "A",
+            tags: ["todo", "constructor"],
+          }),
+        ],
+        {
+          from: "annotations",
+          groupBy: { property: "tags[]", direction: "ASC" },
+          groupNames: { figure: "Figures" },
+        },
+      ),
+    ).toEqual([
+      ["constructor", "constructor", ""],
+      ["todo", "todo", ""],
+      ["", "No value", ""],
+      ["figure", "figure", "Figures"],
+    ]);
   });
 });
