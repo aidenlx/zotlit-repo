@@ -9,7 +9,7 @@ import { onlineCapabilityOf } from "#obsidian/annotation-repository/capability.t
 
 export type OnlineLibrary = Pick<
   LibrarySource["Service"],
-  "access" | "accessChanges" | "checkAccess" | "webApi"
+  "access" | "accessChanges" | "accessAnswers" | "checkAccess" | "webApi"
 >;
 
 export const onlineEditAccess = ({

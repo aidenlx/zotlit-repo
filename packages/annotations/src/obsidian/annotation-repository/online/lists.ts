@@ -1,4 +1,6 @@
+import type { SenderState } from "#core/unsent-annotation/delivery.ts";
 import type {
+  Beside,
   ServerCopy,
   UnsentAnnotation,
 } from "#core/unsent-annotation/model.ts";
@@ -16,9 +18,11 @@ import { recover } from "@zotlit/plugin-kernel/effect-cause.ts";
 import type { Held } from "@zotlit/plugin-services/core/query-client/service.ts";
 import type { ZoteroReads } from "@zotlit/zotero-reads/client/service.ts";
 
+import type { UnsentSender } from "./sender.ts";
 import { drawnRecord, rowUnits } from "./units.ts";
 import type { UnsentAnnotations } from "./unsent-annotations.ts";
 
+import { isTurnedDown, wordOf } from "#core/unsent-annotation/delivery.ts";
 import { asksAboutDelete, shownFields } from "#core/unsent-annotation/model.ts";
 import {
   databaseRows,
@@ -45,6 +49,7 @@ export interface Rows {
 interface Drawn {
   readonly rows: Rows;
   readonly records: readonly UnsentAnnotation[];
+  readonly turnedDownDeletes: string;
   readonly list: AnnotationList;
   readonly byKey: ReadonlyMap<string, AnnotationRecord>;
 }
@@ -54,15 +59,25 @@ export interface Found {
   readonly rows: Rows & { readonly userID: number };
   readonly row: Row | null;
   readonly shown: AnnotationRecord | null;
+  /** What the user sees beside the record now, before a gesture changes it. */
+  beside(record: UnsentAnnotation): Beside;
 }
+
+const besideIn =
+  (sender: SenderState, row: Row | null) =>
+  (record: UnsentAnnotation): Beside => ({
+    row: row?.copy ?? null,
+    turnedDown: isTurnedDown(record, wordOf(sender, record)),
+  });
 
 export const makeLists = Effect.fnUntraced(function* (deps: {
   readonly reads: ZoteroReads["Service"];
   readonly unsent: UnsentAnnotations["Service"];
+  readonly sender: UnsentSender["Service"];
   readonly publish: (event: AnnotationRepositoryEvent) => void;
   readonly usedWithNoHold: (attachmentKey: string) => boolean;
 }) {
-  const { reads, unsent, publish } = deps;
+  const { reads, unsent, sender, publish } = deps;
   const fibers = yield* FiberSet.make();
   const partition = {
     databaseGeneration: 0,
@@ -111,9 +126,25 @@ export const makeLists = Effect.fnUntraced(function* (deps: {
 
   const draw = Effect.fnUntraced(function* (attachmentKey: string, rows: Rows) {
     const records = yield* unsent.records;
+    const state = yield* sender.state;
+    const turnedDownDeletes = records
+      .filter(
+        (record) =>
+          record.attachmentKey === attachmentKey &&
+          record.wish.kind === "delete" &&
+          isTurnedDown(record, wordOf(state, record)),
+      )
+      .map(({ key }) => key)
+      .join();
     const cached = drawn.get(attachmentKey);
-    if (cached?.rows === rows && cached.records === records) return cached;
-    const next = drawnOver(attachmentKey, rows, records);
+    if (
+      cached?.rows === rows &&
+      cached.records === records &&
+      cached.turnedDownDeletes === turnedDownDeletes
+    )
+      return cached;
+    const over = drawnOver(attachmentKey, { rows, records, state });
+    const next: Drawn = { rows, records, turnedDownDeletes, ...over };
     if (loaded.get(attachmentKey) === rows) drawn.set(attachmentKey, next);
     return next;
   });
@@ -161,8 +192,15 @@ export const makeLists = Effect.fnUntraced(function* (deps: {
       const { byKey } = yield* draw(attachmentKey, rows);
       const shown = byKey.get(annotationKey) ?? null;
       const record = yield* unsent.find(userID, annotationKey);
+      const state = yield* sender.state;
       if (row || shown || record?.attachmentKey === attachmentKey)
-        return { attachmentKey, rows: { ...rows, userID }, row, shown };
+        return {
+          attachmentKey,
+          rows: { ...rows, userID },
+          row,
+          shown,
+          beside: besideIn(state, row),
+        };
     }
     return null;
   });
@@ -279,9 +317,12 @@ export const ownRecord = ({
 
 function drawnOver(
   attachmentKey: string,
-  rows: Rows,
-  records: readonly UnsentAnnotation[],
-): Drawn {
+  {
+    rows,
+    records,
+    state,
+  }: Pick<Drawn, "rows" | "records"> & { readonly state: SenderState },
+): Pick<Drawn, "list" | "byKey"> {
   const { source, contentType, userID } = rows;
   const byKey = new Map(
     [...rows.byKey].map(([key, { record }]) => [key, record]),
@@ -292,7 +333,7 @@ function drawnOver(
   );
   for (const record of over) {
     const row = rows.byKey.get(record.key) ?? null;
-    const fields = shownFields(record, row?.copy ?? null);
+    const fields = shownFields(record, besideIn(state, row)(record));
     const base = row?.record ?? ownRecord(record);
     if (!fields) {
       byKey.delete(record.key);
@@ -311,5 +352,5 @@ function drawnOver(
     annotations.sort((a, b) =>
       a.sortIndex < b.sortIndex ? -1 : a.sortIndex > b.sortIndex ? 1 : 0,
     );
-  return { rows, records, list: { source, annotations }, byKey };
+  return { list: { source, annotations }, byKey };
 }

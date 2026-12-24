@@ -1,4 +1,9 @@
 import type { WebApiAccess } from "#core/attachment-file/zotero-storage.ts";
+import type {
+  AccessAnswer,
+  EditAccess,
+  LibraryAccess,
+} from "#core/library-source/access.ts";
 import type { Redacted, Scope } from "effect";
 import {
   Effect,
@@ -18,36 +23,9 @@ import type { WebSyncStatus } from "@zotlit/zotero-reads/contract/web-worker-rpc
 import type { KeyProblem, OnlineLibraryStatus } from "./status.ts";
 import { accessProblemText } from "./status.ts";
 
+import { OnlineAccess } from "#core/library-source/access.ts";
+
 export const ONLINE_ACCESS_KEY = "zotlit-online-library-access";
-
-export const LibraryAccess = Schema.Literals([
-  "edit",
-  "no-permission",
-  "group-read-only",
-]);
-export type LibraryAccess = typeof LibraryAccess.Type;
-
-export const OnlineAccess = Schema.Struct({
-  userID: Schema.Int,
-  library: Schema.NullOr(
-    Schema.Struct({ access: LibraryAccess, notes: Schema.Boolean }),
-  ),
-  groups: Schema.Record(Schema.String, LibraryAccess),
-});
-export type OnlineAccess = typeof OnlineAccess.Type;
-
-export type EditAccess =
-  | { readonly kind: "unknown" }
-  | { readonly kind: "known"; readonly access: OnlineAccess }
-  | { readonly kind: "blocked"; readonly problem: string };
-
-export interface AccessAnswer {
-  readonly access: EditAccess;
-  /** Grows with each answer, also with an equal one. */
-  readonly serial: number;
-  /** Grows with each new key, and with each sync that has a new or changed group. */
-  readonly era: number;
-}
 
 export type SettledAccess = Exclude<EditAccess, { readonly kind: "unknown" }>;
 

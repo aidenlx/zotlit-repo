@@ -18,7 +18,7 @@ import {
 import { ZoteroReads } from "@zotlit/zotero-reads/client/service.ts";
 import type { ZoteroReadsEvent } from "@zotlit/zotero-reads/client/service.ts";
 import { DbUnavailable } from "@zotlit/zotero-reads/contract/rpc.ts";
-import type { EditAccess, OnlineAccess } from "@zotlit/plugin-services/obsidian/library-source/online-access.ts";
+import type { AccessAnswer, OnlineAccess } from "@zotlit/plugin-services/core/library-source/access.ts";
 import { onlineAccessOf } from "@zotlit/plugin-services/obsidian/library-source/online-access.ts";
 import type { KeyDescription } from "@zotlit/zotero-api";
 import { GroupRoles } from "@zotlit/zotero-api";
@@ -33,11 +33,11 @@ import type { GroupLibrary } from "./annotation-repository.ts";
 
 import type { UnsentAnnotation } from "#core/unsent-annotation/model.ts";
 import type { UnsentStore } from "#core/unsent-annotation/store.ts";
+import { statusOf, wordOf } from "#core/unsent-annotation/delivery.ts";
 import type { EditingCapability } from "#obsidian/annotation-repository/capability.ts";
 import type { OnlineLibrary } from "#obsidian/annotation-repository/online/edit-access.ts";
 import { onlineEditAccess, zoteroAccount } from "#obsidian/annotation-repository/online/edit-access.ts";
 import { layerUnsentSender, UnsentSender } from "#obsidian/annotation-repository/online/sender.ts";
-import type { OnlineEditAccess } from "#obsidian/annotation-repository/online/service.ts";
 import { layerOnlineAnnotationRepository } from "#obsidian/annotation-repository/online/service.ts";
 import {
   layerUnsentAnnotations,
@@ -216,15 +216,15 @@ export const onlineRepository = Effect.fnUntraced(function* (
   const source = stack.use(inProcessReadsService(sharedClientOpener(client)));
   const events = yield* PubSub.unbounded<ZoteroReadsEvent>();
   const access: {
-    capability: EditingCapability;
+    /** In place of what the answer gives to the tools. */
+    capability: EditingCapability | null;
     asked: number;
     onCheck: () => void;
   } = {
-    capability: options.capability ?? { kind: "writable" },
+    capability: options.capability ?? null,
     asked: 0,
     onCheck: () => {},
   };
-  const accessChanges = yield* PubSub.unbounded<void>();
   const notices = testNotifier();
   const reading: { rowsRead: Effect.Effect<void> } = { rowsRead: Effect.void };
   const reads = Layer.succeed(
@@ -249,61 +249,79 @@ export const onlineRepository = Effect.fnUntraced(function* (
       reads: source.reads,
     }),
   );
-  const told = yield* SubscriptionRef.make<EditAccess>(
-    options.knownAccess
-      ? { kind: "known", access: options.knownAccess }
-      : { kind: "unknown" },
-  );
+  const known = (
+    access: OnlineAccess,
+  ): Extract<AccessAnswer["access"], { kind: "known" }> => ({ kind: "known", access });
+  const told = yield* SubscriptionRef.make<AccessAnswer>({
+    access: known(
+      options.knownAccess ?? {
+        userID: USER_ID,
+        library: { access: "edit", notes: true },
+        groups: { [GROUP_ID]: "edit" },
+      },
+    ),
+    serial: 0,
+    era: 0,
+  });
+  let checkedKey = zotero.current.apiKey;
+  const answers = SubscriptionRef.changes(told);
   const onlineLibrary: OnlineLibrary = {
-    access: SubscriptionRef.get(told),
-    accessChanges: SubscriptionRef.changes(told),
+    access: Effect.map(SubscriptionRef.get(told), ({ access: now }) => now),
+    accessChanges: Stream.map(answers, ({ access: now }) => now),
+    accessAnswers: answers,
     checkAccess: Effect.suspend(() => {
       access.asked += 1;
-      return SubscriptionRef.set(told, {
-        kind: "known",
-        access: onlineAccessOf(
-          {
-            userID: USER_ID,
-            username: "researcher",
-            access: zotero.current.access,
-          },
-          [...zotero.api.groups.values()].map(({ group: held }) =>
-            Schema.decodeUnknownSync(GroupRoles)(held),
+      access.onCheck();
+      const { apiKey } = zotero.current;
+      const isNewKey = apiKey !== checkedKey;
+      checkedKey = apiKey;
+      return SubscriptionRef.updateAndGet(told, ({ serial, era }) => ({
+        access: known(
+          onlineAccessOf(
+            {
+              userID: USER_ID,
+              username: "researcher",
+              access: zotero.current.access,
+            },
+            [...zotero.api.groups.values()].map(({ group: held }) =>
+              Schema.decodeUnknownSync(GroupRoles)(held),
+            ),
           ),
         ),
-      });
-    }).pipe(Effect.as(null)),
+        serial: serial + 1,
+        era: isNewKey ? era + 1 : era,
+      }));
+    }),
     webApi: Effect.sync(() => {
       const { apiKey } = zotero.current;
       return apiKey && { apiKey, baseUrl: zotero.api.baseUrl };
     }),
   };
-  const stubbed: OnlineEditAccess = {
-    capabilityOf: () => Effect.sync(() => access.capability),
-    changes: Stream.fromPubSub(accessChanges),
-    check: Effect.suspend(() => {
-      access.asked += 1;
-      access.onCheck();
-      return PubSub.publish(accessChanges, undefined);
-    }),
-  };
-  const port = options.knownAccess ? onlineEditAccess(onlineLibrary) : stubbed;
+  const editAccess = onlineEditAccess(onlineLibrary);
   const wakes = yield* PubSub.unbounded<void>();
   const scope = yield* Scope.make();
   yield* Effect.addFinalizer(() => Scope.close(scope, Exit.void));
   const services = yield* Layer.buildWithScope(
-    Layer.mergeAll(
-      layerOnlineAnnotationRepository({ access: port }),
-      layerUnsentSender({
-        access: port,
-        account: options.knownAccess
-          ? zoteroAccount(onlineLibrary)
-          : Effect.map(onlineLibrary.webApi, (webApi) =>
-              options.sends && webApi ? { userID: USER_ID, webApi } : null,
-            ),
-        wakes: Stream.fromPubSub(wakes),
-      }),
-    ).pipe(
+      layerOnlineAnnotationRepository({
+        access: {
+          ...editAccess,
+          capabilityOf: (groupID) =>
+            access.capability
+              ? Effect.succeed(access.capability)
+              : editAccess.capabilityOf(groupID),
+        },
+      }).pipe(
+      Layer.provideMerge(
+        layerUnsentSender({
+          answers,
+          check: onlineLibrary.checkAccess,
+          account:
+            options.knownAccess || options.sends
+              ? zoteroAccount(onlineLibrary)
+              : Effect.succeed(null),
+          wakes: Stream.fromPubSub(wakes),
+        }),
+      ),
       Layer.provideMerge(layerUnsentAnnotations(disk.open)),
       Layer.provide([reads, notices.layer, zotero.layer]),
     ),
@@ -322,9 +340,16 @@ export const onlineRepository = Effect.fnUntraced(function* (
     yield* PubSub.publish(events, { _tag: "changed" });
     yield* announced;
   });
+  const waiting = Effect.gen(function* () {
+    const state = yield* sender.state;
+    return (yield* unsent.records).filter(
+      (record) => statusOf(record, wordOf(state, record))?.kind === "waiting",
+    );
+  });
   return {
     service,
     unsent,
+    waiting,
     disk,
     access,
     notices,
@@ -334,7 +359,6 @@ export const onlineRepository = Effect.fnUntraced(function* (
     sender,
     zotero,
     onlineLibrary,
-    accessChanged: PubSub.publish(accessChanges, undefined),
     wake: PubSub.publish(wakes, undefined),
     close: Scope.close(scope, Exit.void),
   };

@@ -1,15 +1,15 @@
+import type {
+  EditAccess,
+  LibraryAccess,
+  OnlineAccess,
+} from "#core/library-source/access.ts";
 import { expect, it } from "@effect/vitest";
 import { Effect, Equal, Redacted, Stream } from "effect";
 
 import * as m from "@zotlit/plugin-messages/messages.ts";
 import type { WebSyncStatus } from "@zotlit/zotero-reads/contract/web-worker-rpc.ts";
 
-import type {
-  EditAccess,
-  LibraryAccess,
-  OnlineAccess,
-  SettledAccess,
-} from "./online-access.ts";
+import type { SettledAccess } from "./online-access.ts";
 import { ONLINE_ACCESS_KEY, OnlineAccessUnread } from "./online-access.ts";
 import type { LibrarySource } from "./tag.ts";
 

@@ -1,5 +1,6 @@
 import type { WebApiAccess } from "#core/attachment-file/zotero-storage.ts";
 import type {} from "#core/database/settings.ts";
+import type { EditAccess } from "#core/library-source/access.ts";
 import type { Redacted } from "effect";
 import {
   Cause,
@@ -59,7 +60,6 @@ import { makeConsent } from "./consent.ts";
 import { effectiveZoteroLanguage } from "./language.ts";
 import { libraryStream } from "./library-stream.ts";
 import type {
-  EditAccess,
   OnlineAccessPorts,
   OpenLibrary,
   SettledAccess,

@@ -11,7 +11,7 @@ import { expect, vi } from "vitest";
 
 import { answerConfirmation } from "@zotlit/obsidian-kit/__fixtures__/confirm.ts";
 import { stubService } from "@zotlit/plugin-kernel/__fixtures__/service-stub.ts";
-import type { EditAccess } from "@zotlit/plugin-services/obsidian/library-source/online-access.ts";
+import type { EditAccess } from "@zotlit/plugin-services/core/library-source/access.ts";
 import { UnsentLibrary } from "@zotlit/plugin-services/obsidian/library-source/unsent-library.ts";
 
 import { UnsentSender } from "./sender.ts";
@@ -37,14 +37,11 @@ const KNOWN: EditAccess = {
   access: { userID: USER_ID, library: null, groups: {} },
 };
 
-const READ_ONLY: EditAccess = {
-  kind: "known",
-  access: {
-    userID: USER_ID,
-    library: { access: "no-permission", notes: false },
-    groups: {},
-  },
-};
+const READ_ONLY = {
+  userID: USER_ID,
+  library: { access: "no-permission", notes: false },
+  groups: {},
+} as const;
 
 const libraryOf = (
   online: Effect.Success<ReturnType<typeof onlineRepository>>,
@@ -61,7 +58,7 @@ const libraryOf = (
     Effect.map((library) => Option.getOrThrow(library)),
     Effect.provide(
       layerUnsentLibrary(
-        { access: Effect.succeed(access), accessChanges: Stream.empty },
+        { access: Effect.succeed(access) },
         stubService<App>("App", {}),
       ).pipe(
         Layer.provide([
@@ -89,11 +86,18 @@ const leftOf = (...args: Parameters<typeof libraryOf>) =>
 
 it.effect("tells how many changes wait for permission", () =>
   Effect.gen(function* () {
-    const online = yield* onlineRepository();
+    const online = yield* onlineRepository({
+      knownAccess: READ_ONLY,
+      key: { user: { library: true, write: false } },
+    });
     yield* online.service.hold(["RGRPDF24"]);
     yield* online.service.read("RGRPDF24");
     yield* online.service.patchComment("C94NJNYG", "mine");
-    const { changes, left } = yield* libraryOf(online, READ_ONLY);
+    yield* TestClock.adjust("10 seconds");
+    const { changes, left } = yield* libraryOf(online, {
+      kind: "known",
+      access: READ_ONLY,
+    });
     const [state] = yield* Stream.runCollect(Stream.take(changes, 1));
     (yield* expected(Effect.succeed(state))).toMatchObject({
       summary: { waiting: 0, notAllowed: 1 },
@@ -308,6 +312,14 @@ it.effect(
       yield* online.service.patchComment("C94NJNYG", "mine");
 
       (yield* expected(leftOf(online, { kind: "unknown" }))).toBeNull();
+      const [record] = online.disk.records();
+      const beside = yield* onlineRepository({
+        disk: deviceDisk([record!, { ...record!, userID: 7 }]),
+      });
+      const { changes } = yield* libraryOf(beside, KNOWN);
+      const [state] = yield* Stream.runCollect(Stream.take(changes, 1));
+      expect(state?.summary).toMatchObject({ waiting: 1, otherAccounts: 1 });
+
       const left = yield* leftOf(online, KNOWN);
       (yield* expected(Effect.succeed(left))).toMatchObject({ count: 1 });
       yield* left!.remove;

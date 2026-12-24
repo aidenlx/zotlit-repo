@@ -27,10 +27,7 @@ it("sees the loss of a device that takes a lost answer for a refusal", () => {
       ? {
           ...world,
           answer: null,
-          record: {
-            ...record,
-            wish: { ...record.wish, delivery: { kind: "ready" } },
-          },
+          record: { ...record, delivery: { kind: "ready" } },
         }
       : null;
   expect(

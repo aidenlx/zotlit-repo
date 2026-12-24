@@ -1,4 +1,5 @@
 import type { WebApiAccess } from "#core/attachment-file/zotero-storage.ts";
+import type { AccessAnswer, EditAccess } from "#core/library-source/access.ts";
 import type { Effect, Scope, Stream } from "effect";
 import { Context } from "effect";
 
@@ -10,11 +11,7 @@ import type {
 } from "@zotlit/zotero-reads/contract/rpc.ts";
 import type { WebSyncStatus } from "@zotlit/zotero-reads/contract/web-worker-rpc.ts";
 
-import type {
-  AccessAnswer,
-  EditAccess,
-  SettledAccess,
-} from "./online-access.ts";
+import type { SettledAccess } from "./online-access.ts";
 import type { LibrarySourceView } from "./status.ts";
 import type {
   OtherDataRefused,

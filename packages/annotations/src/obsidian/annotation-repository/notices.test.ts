@@ -1,4 +1,4 @@
-import type { Refusal } from "#core/unsent-annotation/model.ts";
+import type { AccessRefusal } from "#core/unsent-annotation/delivery.ts";
 import { it } from "@effect/vitest";
 import {
   Context,
@@ -365,8 +365,14 @@ it.effect(
         online: ONLINE,
       });
       yield* notices.leaveQuestionsToPopup(() => "after-comment");
-      const refuse = (refusal: Refusal) => {
-        setUnsent({ kind: "refused", refusal, wish: "save", onlyCopy: true });
+      const refuse = (refusal: AccessRefusal) => {
+        setUnsent({
+          kind: "refused",
+          refusal,
+          wish: "save",
+          onlyCopy: true,
+          mayHaveArrived: false,
+        });
         events.writeConflicts.emit({
           annotationKey: ANNOTATION,
           attachmentKey: ATTACHMENT,
@@ -434,6 +440,7 @@ it.effect.each<[boolean, string]>([
         refusal: { kind: "no-write-access" },
         wish: "save",
         onlyCopy: true,
+        mayHaveArrived: false,
       });
       for (const annotationKey of [ANNOTATION, "OTHER001"])
         events.writeConflicts.emit({

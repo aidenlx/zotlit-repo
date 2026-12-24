@@ -2,7 +2,7 @@ import type {
   AnnotationLock,
   LockReason,
 } from "#core/annotation-repository/lock.ts";
-import type { Refusal } from "#core/unsent-annotation/model.ts";
+import type { UnsentStatus } from "#core/unsent-annotation/delivery.ts";
 import type { FieldHistoryStep } from "#obsidian/annotation-repository/history.ts";
 import type {
   AnnotationTag,
@@ -159,15 +159,7 @@ function fieldMaps<F extends string, V extends Record<F, unknown>>(
   ) as FieldMaps<F, V>;
 }
 
-export type UnsentStatus = UnsentKind & {
-  onlyCopy: boolean;
-};
-
-export type UnsentKind =
-  | { kind: "waiting" }
-  | { kind: "refused"; refusal: Refusal; wish: "save" | "delete" }
-  | { kind: "question" }
-  | { kind: "deleted-in-zotero" };
+export type { UnsentStatus } from "#core/unsent-annotation/delivery.ts";
 
 export interface AnnotationState {
   mutation: MutationState;

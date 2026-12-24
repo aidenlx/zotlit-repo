@@ -3384,6 +3384,7 @@
   "annot_view_conflict_delete_anyway": "仍然删除",
   "annot_view_conflict_discard": "放弃",
   "annot_view_unsent_waiting": "尚未保存到 Zotero",
+  "annot_view_unsent_unknown": "ZotLit 尚不知道 Zotero 中是否有这条标注。",
   "annot_view_unsent_refused_title": "未保存到 Zotero",
   "annot_view_unsent_refused_delete_title": "未在 Zotero 中删除",
   "annot_view_unsent_reason_no_access": "ZotLit 没有编辑此 Zotero 文库的权限。",
