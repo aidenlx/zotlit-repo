@@ -178,6 +178,7 @@ export function layerZoteroReads<R>(
             break;
           case "refreshing":
           case "search-index":
+          case "citations-settled":
             break;
         }
         if (event._tag !== "state") yield* PubSub.publish(events, event);

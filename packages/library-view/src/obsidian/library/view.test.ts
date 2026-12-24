@@ -269,6 +269,7 @@ const LIST_ROWS = {
     returnedCount: 2,
     warnings: [],
     search: undefined,
+    citations: undefined,
     libraries: [],
   }),
 } as const;
@@ -338,6 +339,7 @@ const PAPERS = {
     returnedCount: 2,
     warnings: [],
     search: undefined,
+    citations: undefined,
     libraries: [],
   }),
 } as const;
@@ -608,6 +610,7 @@ const NO_ROWS_READ = Effect.succeed({
     returnedCount: 0,
     warnings: [],
     search: undefined,
+    citations: undefined,
     libraries: [],
   }),
 } as const);

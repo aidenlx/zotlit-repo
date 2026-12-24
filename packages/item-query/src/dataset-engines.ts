@@ -90,11 +90,12 @@ export const ITEM_ENGINE: QueryEngine = queryEngine<
   },
   readScanPage,
   readUniverseRows,
-  open: (plan, { libraries, uses }, { clock, sources }) =>
+  open: (plan, { libraries, citingLibraries, uses }, { clock, sources }) =>
     Effect.gen(function* () {
       const { filter, columns } = plan;
       const hydration = yield* openRecordLoader(ITEM_LOADING, plan, {
         libraries,
+        citingLibraries,
         sources,
         uses,
       });
@@ -148,6 +149,7 @@ export const ATTACHMENT_ENGINE: QueryEngine = queryEngine<
       const { filter, columns } = plan;
       const hydration = yield* openRecordLoader(ATTACHMENT_LOADING, plan, {
         libraries: request.libraries,
+        citingLibraries: request.citingLibraries,
         sources,
       });
       const run: DatasetRun<QueryAttachment> = {
@@ -207,6 +209,7 @@ export const ANNOTATION_ENGINE: QueryEngine = queryEngine<
       const { filter, columns } = plan;
       const hydration = yield* openRecordLoader(ANNOTATION_LOADING, plan, {
         libraries: request.libraries,
+        citingLibraries: request.citingLibraries,
         sources,
       });
       const run: DatasetRun<QueryAnnotation> = {

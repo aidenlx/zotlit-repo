@@ -888,14 +888,17 @@ export function readerSurfaces({
     doc: () => containerEl.doc,
     surface,
     viewEl: containerEl,
+    pagesEl,
     shown: () => true,
     variants: {
       selected: {
         anchor: () => selection.anchor(),
+        text: () => selection.text(),
         render: (content) => selection.popupView(content),
       },
       create: {
         anchor: () => creation.anchor(),
+        text: () => creation.text(),
         render: () => creation.popupView(),
         unanchored: (popup) => creation.unanchored(popup),
       },
