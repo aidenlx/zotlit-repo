@@ -9,6 +9,7 @@ import type { Point } from "./hit-test.ts";
 import { MarkPopupHost } from "./mark-popup-host.ts";
 import { update } from "./reader-surface-model.ts";
 import {
+  adjustSelection,
   captureSelection,
   ingestAnnotationState,
   ingestRecords,
@@ -220,4 +221,23 @@ it("keeps the popup of a new highlight while the keyboard closes after its comme
   document.documentElement.style.setProperty(KEYBOARD_HEIGHT, "0px");
   h.host.sync();
   expect(h.popup()).toBeNull();
+});
+
+it("hides the popup of a new highlight while its selection is adjusted with the keyboard open, and shows it after", () => {
+  using h = host();
+  const draft = {
+    captured: CAPTURED,
+    anchorAt: { pageIndex: 0, fx: 0.5, fy: 0.5 },
+    comment: "worth quoting",
+  };
+  update(h.surface, captureSelection(draft));
+  document.documentElement.style.setProperty(KEYBOARD_HEIGHT, "263px");
+
+  update(h.surface, adjustSelection);
+  h.host.sync();
+  expect(h.popup()).toBeNull();
+  expect(h.create.unanchored).not.toHaveBeenCalled();
+
+  update(h.surface, captureSelection(draft));
+  expect(h.popup()).not.toBeNull();
 });

@@ -102,8 +102,10 @@ export class MarkPopupHost implements Disposable {
   #place(options: { refresh: boolean }): void {
     const state = current(this.#deps.surface);
     const { floating } = state;
+    const adjusting = floating.kind === "create" && floating.adjusting;
     const variant =
       drawsNoPopup(floating) ||
+      adjusting ||
       (floating.kind === "selected" &&
         (floating.quiet ||
           (floating.adjust !== undefined &&
@@ -126,6 +128,7 @@ export class MarkPopupHost implements Disposable {
     const keyboardCoversMark = !anchor && keyboardHeight(this.#deps.doc()) > 0;
     const docks =
       keyboardCoversMark &&
+      !adjusting &&
       this.#popup !== null &&
       (head.commenting ||
         head.tagging ||

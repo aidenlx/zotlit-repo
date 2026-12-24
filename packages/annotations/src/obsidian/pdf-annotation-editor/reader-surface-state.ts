@@ -14,6 +14,7 @@ import type {
   TextPosition,
 } from "#obsidian/annotation-repository/write.ts";
 
+import { markupToPlainText } from "@zotlit/db/annotation-markup";
 import type { SelectedText } from "@zotlit/pdf-structure";
 import { offeredSwatches } from "@zotlit/plugin-kernel/annotation-colors.ts";
 
@@ -120,6 +121,7 @@ export type Floating =
       commenting: boolean;
       comment: string;
       inFlight: boolean;
+      adjusting?: true;
     }
   | Capture
   | TextDraft;
@@ -297,17 +299,27 @@ export const captureSelection =
     captured,
     anchorAt,
     comment = "",
+    commenting = comment !== "",
   }: Pick<SelectionDraft, "captured" | "anchorAt"> &
-    Partial<Pick<SelectionDraft, "comment">>): Transition =>
+    Partial<Pick<SelectionDraft, "comment" | "commenting">>): Transition =>
   (state) =>
     withFloating(state, {
       kind: "create",
       captured,
       anchorAt,
-      commenting: comment !== "",
+      commenting,
       comment,
       inFlight: false,
     });
+
+export const adjustSelection: Transition = (state) => {
+  const { floating } = state;
+  if (floating.kind !== "create") return state;
+  return withFloating(
+    state,
+    floating.inFlight ? NONE : { ...floating, adjusting: true },
+  );
+};
 
 export const stepStack: Transition = (state) => {
   const { floating } = state;
@@ -507,7 +519,7 @@ export const setCommenting =
   };
 
 export const hasWords = ({ comment }: SelectionDraft): boolean =>
-  comment.trim() !== "";
+  markupToPlainText(comment).trim() !== "";
 
 export const dropComment: Transition = (state) =>
   state.floating.kind === "create"
