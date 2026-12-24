@@ -430,6 +430,7 @@ export async function run(): Promise<RestoreTrialReport> {
   const registration = registerPdfReader(plugin, {
     viewType: "trial-pdf",
     engine: testEngine(),
+    dateTime: (iso) => iso,
     log: waiter.log,
     extensions: [
       {

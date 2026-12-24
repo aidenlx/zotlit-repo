@@ -1,4 +1,3 @@
-import type { SignInView } from "#core/sign-in-model.ts";
 import type { App } from "obsidian";
 import { ButtonComponent, Modal, Setting } from "obsidian";
 
@@ -9,6 +8,8 @@ import {
 } from "@zotlit/obsidian-kit/dialog-frame.ts";
 import { cn } from "@zotlit/obsidian-kit/utils.ts";
 import * as m from "@zotlit/plugin-messages/messages.ts";
+
+import type { SignInView } from "./sign-in-model.ts";
 
 export interface SignInDialogActions {
   readonly signIn: () => void;

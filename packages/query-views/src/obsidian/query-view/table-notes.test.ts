@@ -210,7 +210,7 @@ describe("literatureNotes vault properties", () => {
     expect(notes.propertyType("missing")).toBe("text");
   });
 
-  it("infers a date and time without seconds, as Obsidian does", async () => {
+  it("infers a date and time with or without seconds, as Obsidian does", async () => {
     const { notes } = await setup({
       "A.md": lit("ITEMAAAA", {
         at: "2024-05-01T10:30",
@@ -219,7 +219,7 @@ describe("literatureNotes vault properties", () => {
     });
 
     expect(notes.propertyType("at")).toBe("datetime");
-    expect(notes.propertyType("stamp")).toBe("text");
+    expect(notes.propertyType("stamp")).toBe("datetime");
   });
 
   it("infers an unassigned type from the cell's own value, and from the column's first value for no value", async () => {

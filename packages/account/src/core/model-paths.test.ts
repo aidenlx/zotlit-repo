@@ -20,11 +20,6 @@ import * as m from "@zotlit/plugin-messages/messages.ts";
 
 import { Account, layerAccount } from "./account.ts";
 import { Online } from "./ports.ts";
-import {
-  attemptEndNotice,
-  callbackNotice,
-  startEndNotice,
-} from "./sign-in-model.ts";
 import type { AccountState, CallbackParams } from "./state.ts";
 
 import {
@@ -38,6 +33,11 @@ import {
   SCRIPTED_CLOUD,
   scriptedCloud,
 } from "#__fixtures__/scripted-cloud.ts";
+import {
+  attemptEndNotice,
+  callbackNotice,
+  startEndNotice,
+} from "#obsidian/sign-in-model.ts";
 
 const ME: CloudAccount = {
   object: "account",

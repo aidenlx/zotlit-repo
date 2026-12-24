@@ -84,6 +84,7 @@ export interface ReaderLayer {
   readonly icon: string;
   readonly engine: PdfEngine;
   readonly t: ReaderHost["t"];
+  readonly dateTime: ReaderHost["dateTime"];
   readonly report: ReaderHost["report"];
   readonly log: NonNullable<ReaderHost["log"]>;
   unloading(): boolean;
@@ -114,6 +115,7 @@ export interface LayerOptions {
   readonly engine: PdfEngine;
   readonly extensions: readonly ObsidianExtension[];
   readonly t: ReaderHost["t"];
+  readonly dateTime: ReaderHost["dateTime"];
   readonly report: ReaderHost["report"];
   readonly log: NonNullable<ReaderHost["log"]>;
   readonly foundOpen: ReadonlySet<WorkspaceLeaf>;
@@ -215,6 +217,7 @@ export function makeLayer(options: LayerOptions): OwnedLayer {
     icon: options.icon,
     engine: options.engine,
     t: options.t,
+    dateTime: options.dateTime,
     report: options.report,
     log: options.log,
     unloading: () => unloading,

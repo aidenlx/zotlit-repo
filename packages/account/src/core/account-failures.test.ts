@@ -34,17 +34,8 @@ import * as m from "@zotlit/plugin-messages/messages.ts";
 import { Account, layerAccount } from "./account.ts";
 import type { CloudConfig } from "./cloud.ts";
 import { cloudConfig } from "./cloud.ts";
-import { accountRows, identityText, planText } from "./page-model.ts";
 import type { PendingRoute } from "./ports.ts";
 import { Online } from "./ports.ts";
-import { shownRetryTime } from "./refusal.ts";
-import {
-  attemptEndNotice,
-  callbackNotice,
-  closesDialog,
-  signInView,
-  startEndNotice,
-} from "./sign-in-model.ts";
 import {
   AccountRead,
   AccountRefreshUnsettled,
@@ -67,6 +58,15 @@ import {
   SCRIPTED_CLOUD,
   scriptedCloud,
 } from "#__fixtures__/scripted-cloud.ts";
+import { accountRows, identityText, planText } from "#obsidian/page-model.ts";
+import {
+  attemptEndNotice,
+  callbackNotice,
+  closesDialog,
+  signInView,
+  startEndNotice,
+  retryTimeText,
+} from "#obsidian/sign-in-model.ts";
 
 const VAULT = "vault-a";
 const SECRETS = {
@@ -650,12 +650,7 @@ describe("a read that the cloud refuses", () => {
         const [row] = accountRows(refused);
         assert.strictEqual(row?.desc, identityText(ME));
         assert.strictEqual(row?.plan, planText(ME));
-        assert.include(
-          row?.warning,
-          new Intl.DateTimeFormat("en", { timeStyle: "short" }).format(
-            shownRetryTime(retryAt),
-          ),
-        );
+        assert.include(row?.warning, retryTimeText(retryAt));
       }),
   );
 
