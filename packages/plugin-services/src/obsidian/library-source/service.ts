@@ -79,6 +79,7 @@ import {
   statusText,
   viewOf,
 } from "./status.ts";
+import { LIBRARY_SOURCE_KEY, WEB_API_KEY_SECRET_KEY } from "./storage-keys.ts";
 import type {
   OtherDataRefused,
   ReplicaFolderRefused,
@@ -104,9 +105,7 @@ export type {
 } from "./tag.ts";
 export type { LibrarySourceView } from "./status.ts";
 
-export const LIBRARY_SOURCE_KEY = "zotlit-library-source";
 export const PROGRESS_INTERVAL = "250 millis";
-export const WEB_API_KEY_SECRET_KEY = "zotlit-zotero-web-api-key-secret";
 
 export type WebReadsClient = RpcClient.FromGroup<
   typeof ZoteroReadsWeb,

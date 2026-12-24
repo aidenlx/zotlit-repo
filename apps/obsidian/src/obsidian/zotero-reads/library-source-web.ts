@@ -12,6 +12,7 @@ import type {
   WebStart,
 } from "@zotlit/plugin-services/obsidian/library-source/service.ts";
 import { ReplicaRoot } from "@zotlit/plugin-services/obsidian/library-source/service.ts";
+import { WEB_API_URL_KEY } from "@zotlit/plugin-services/obsidian/library-source/storage-keys.ts";
 import {
   listOtherPools,
   openOrigin,
@@ -23,10 +24,7 @@ import { ResourcePackPlatform } from "@zotlit/plugin-services/obsidian/managed-b
 import { readOnlineAccess } from "./online-access.ts";
 import { readRefusalNotice } from "./read-refusal-notice.ts";
 import { readServerSchemaVersion } from "./schema-version.ts";
-import { WEB_API_URL_KEY } from "./storage-keys.ts";
 import { ZoteroReadsWebWorker } from "./web-worker-client.ts";
-
-export { WEB_API_URL_KEY };
 
 const KEY_SETTINGS_URL = "https://www.zotero.org/settings/keys";
 

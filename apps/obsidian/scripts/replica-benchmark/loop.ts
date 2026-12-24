@@ -140,9 +140,9 @@ const host =
   execFileSync("ipconfig", ["getifaddr", "en0"], { encoding: "utf8" }).trim();
 const pluginDir = join(packageRoot, ".scratch/replica-benchmark/plugin");
 const resultsDir = join(packageRoot, ".scratch/replica-benchmark/results");
-const IOS_EVAL = join(
+const PHONE_EVAL = join(
   workspaceRoot,
-  ".agents/skills/obsidian-debug-mobile/scripts/ios-eval.py",
+  ".agents/skills/obsidian-debug-mobile/scripts/eval.mjs",
 );
 const log = (...line: unknown[]) =>
   process.stdout.write(
@@ -203,17 +203,8 @@ const evaluate = (expression: string, timeoutSeconds = 30) =>
 function iosEval(expression: string, timeoutSeconds = 30): Promise<unknown> {
   return new Promise((done, fail) => {
     const child = spawn(
-      "uv",
-      [
-        "run",
-        "--no-project",
-        "--with",
-        "pymobiledevice3==11.54.0",
-        "python",
-        IOS_EVAL,
-        "-",
-        String(timeoutSeconds),
-      ],
+      process.execPath,
+      [PHONE_EVAL, "-", "--seconds", String(timeoutSeconds)],
       {
         stdio: ["pipe", "pipe", "pipe"],
       },
@@ -225,14 +216,10 @@ function iosEval(expression: string, timeoutSeconds = 30): Promise<unknown> {
     child.on("error", fail);
     child.on("close", (code) => {
       const text = out.trim();
-      if (code === 4) {
-        done(iosEval(expression, timeoutSeconds));
-        return;
-      }
       if (code !== 0)
         return fail(
           new Error(
-            `ios-eval failed (${code}): ${text || err.trim().slice(-2000)}.`,
+            `eval.mjs failed (${code}): ${text || err.trim().slice(-2000)}.`,
           ),
         );
       try {

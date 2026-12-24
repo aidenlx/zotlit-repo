@@ -13,7 +13,7 @@ function heldSlot() {
   for (const serial of existsSync(root) ? readdirSync(root) : []) {
     const path = join(root, serial, "slot-0", "owner.json");
     const owner = existsSync(path) ? JSON.parse(readFileSync(path, "utf8")) : undefined;
-    if (owner?.token !== token) continue;
+    if (!owner || owner.token !== token) continue;
     if (runsInside(owner.pid)) return { serial, owner, dir: join(root, serial) };
     console.log(`NO HOLD: this call runs outside the command of the hold of pid ${owner.pid} (${owner.command}). A hold covers only its command and the processes that it starts: put the call in that command, or run it in a hold of its own with pnpm device-slot run`);
     process.exit(EXIT_NO_HOLD);

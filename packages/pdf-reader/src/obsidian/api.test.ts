@@ -1,10 +1,9 @@
 import type { ShownPlace } from "#test/reader.ts";
-import { readFile } from "node:fs/promises";
 import { resolve } from "node:path";
 import { expect, it, onTestFailed } from "vitest";
 
 import { runInElectron, testElectron } from "@zotlit/electron-renderer";
-import { getWorkspaceRoot } from "@zotlit/scripts/package-roots";
+import provenance from "@zotlit/pdfjs/provenance.json" with { type: "json" };
 
 import type { ApiReport } from "./api.browser-test.ts";
 import type { RestoreTrialReport } from "./restore.browser-test.ts";
@@ -21,15 +20,6 @@ const entry = resolve(import.meta.dirname, "api.browser-test.ts");
 it.skipIf(!testElectron)(
   "gives the registration's ReaderApi: live extensions on mounted embeds, documents with a reason on failure, a source with no vault file in a view of its own with the extensions that attach to a source, and close listeners before the layer goes, past one that throws",
   async () => {
-    const provenance = JSON.parse(
-      await readFile(
-        resolve(
-          await getWorkspaceRoot(import.meta.dirname),
-          "packages/pdfjs/provenance.json",
-        ),
-        "utf8",
-      ),
-    ) as { readonly commit: string };
     const report = (await runInElectron({
       entry,
       name: "pdfReaderApiTrial",

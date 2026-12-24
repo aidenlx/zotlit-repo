@@ -5,8 +5,6 @@ import { parse } from "yaml";
 
 import { readConfig } from "./read-config.ts";
 
-// The vendored pdf.js build ships its types beside its JavaScript.
-const CONDITIONS_ALLOWED = new Set(["@zotlit/pdfjs"]);
 // The task "libraries" gets the Tokenizer Build and declares no outputs.
 const FETCHED = "packages/search-tokenizer/libraries/*";
 
@@ -49,9 +47,9 @@ export function packageExportFailures(root: string): string[] {
     .flatMap((pattern) => globSync(`${pattern}/package.json`, { cwd: root }))
     .map((path) => path.split(sep).join("/"))
     .toSorted()) {
-    const { name, exports = {} } = JSON.parse(
+    const { exports = {} } = JSON.parse(
       readFileSync(join(root, manifest), "utf8"),
-    ) as { name: string; exports?: string | Record<string, unknown> };
+    ) as { exports?: string | Record<string, unknown> };
     const workspace = dirname(manifest);
     const subpaths =
       typeof exports === "object" &&
@@ -62,7 +60,7 @@ export function packageExportFailures(root: string): string[] {
       const where = `${manifest} exports["${key}"]`;
       if (typeof target === "string")
         entries.push({ workspace, where, target });
-      else if (!CONDITIONS_ALLOWED.has(name) && !isTypesOnly(target))
+      else if (!isTypesOnly(target))
         failures.push(
           `${where} has export conditions, so tsc, Vite and Node can resolve different files: give it one string path to the TypeScript source`,
         );

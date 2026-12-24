@@ -11,11 +11,13 @@ import { stubService } from "@zotlit/plugin-kernel/__fixtures__/service-stub.ts"
 import { withReplicaRoot } from "@zotlit/plugin-services/obsidian/library-source/__fixtures__.ts";
 import {
   layerLibrarySource,
-  LIBRARY_SOURCE_KEY,
-  WEB_API_KEY_SECRET_KEY,
   ZoteroFileSource,
 } from "@zotlit/plugin-services/obsidian/library-source/service.ts";
 import { WEB_API_KEY_CONTROL } from "@zotlit/plugin-services/obsidian/library-source/settings-rows.ts";
+import {
+  LIBRARY_SOURCE_KEY,
+  WEB_API_KEY_SECRET_KEY,
+} from "@zotlit/plugin-services/obsidian/library-source/storage-keys.ts";
 import { ResourcePackPlatform } from "@zotlit/plugin-services/obsidian/managed-binary/pack-platform.ts";
 import type { SettingTabContext } from "@zotlit/plugin-services/obsidian/setting-tab/context.ts";
 import { PluginSettings } from "@zotlit/plugin-services/obsidian/settings/service.ts";

@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-import { appPid, cli, heldDevice, ping, startObsidianAgain, waitForPage } from "./phone.mjs";
+import { appPid, cli, heldDevice, relaunch } from "./phone.mjs";
 
 cli({
   usage: "relaunch.mjs",
@@ -12,7 +12,7 @@ run. To leave and return with the page kept, run background.mjs.
 Run it inside pnpm device-slot run --device pixel|iphone|ipad.
 
   Android: am force-stop, then am start -W.
-  iPhone:  ios-launch.py, which ends a running Obsidian first.
+  iPhone:  ios-phone.py, which ends a running Obsidian first.
 
 The phone must be unlocked. It waits up to 90 s for the new page.`,
   exits: {
@@ -22,8 +22,6 @@ The phone must be unlocked. It waits up to 90 s for the new page.`,
 });
 
 const device = await heldDevice();
-const before = await ping(device, 20).catch(() => null);
 const pid = await appPid(device);
-await startObsidianAgain(device);
-const after = await waitForPage(device, (state) => state.visibility === "visible" && (!before || Math.abs(state.timeOrigin - before.timeOrigin) > 1000), 90);
+const after = await relaunch(device);
 console.log("Obsidian started again: pid " + pid + " -> " + (await appPid(device)) + ", vault " + after.vault + ", page loaded " + new Date(after.timeOrigin).toISOString() + ".");

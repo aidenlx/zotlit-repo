@@ -8,14 +8,13 @@ import type { PhoneTransport } from "./transport.ts";
 
 const PYMOBILEDEVICE3 = "pymobiledevice3==11.54.0";
 
-const device = (args: readonly string[], timeout?: number) =>
+const output = (command: string, args: readonly string[], timeout?: number) =>
   new Promise<{ readonly status: number | null; readonly stdout: string }>(
     (resolve, reject) => {
-      const child = spawn(
-        "uv",
-        ["run", "--no-project", "--with", PYMOBILEDEVICE3, "python", ...args],
-        { stdio: ["ignore", "pipe", "inherit"], timeout },
-      );
+      const child = spawn(command, args, {
+        stdio: ["ignore", "pipe", "inherit"],
+        timeout,
+      });
       let stdout = "";
       child.stdout.setEncoding("utf8").on("data", (chunk: string) => {
         stdout += chunk;
@@ -23,7 +22,7 @@ const device = (args: readonly string[], timeout?: number) =>
       child.on("error", (cause) =>
         reject(
           new Error(
-            `Could not run uv (${cause.message}). Install uv, or put it on PATH`,
+            `Could not run ${command} (${cause.message}). Install ${command}, or put it on PATH`,
             { cause },
           ),
         ),
@@ -35,7 +34,20 @@ const device = (args: readonly string[], timeout?: number) =>
   );
 
 const pymobiledevice3 = (args: readonly string[], timeout?: number) =>
-  device(["-m", "pymobiledevice3", ...args], timeout);
+  output(
+    "uv",
+    [
+      "run",
+      "--no-project",
+      "--with",
+      PYMOBILEDEVICE3,
+      "python",
+      "-m",
+      "pymobiledevice3",
+      ...args,
+    ],
+    timeout,
+  );
 
 export function stop(group: number | undefined): void {
   try {
@@ -112,13 +124,15 @@ export function iosTransport(repo: string): PhoneTransport {
         .find((address) => address?.family === "IPv4" && !address.internal)!
         .address,
     evaluate: (file, seconds) =>
-      device([join(scripts, "ios-eval.py"), file, String(seconds)]),
+      output(process.execPath, [
+        join(scripts, "eval.mjs"),
+        file,
+        "--seconds",
+        String(seconds),
+      ]),
     relaunch: async () => {
-      const launched = await device([
-        join(scripts, "ios-launch.py"),
-        process.env.PYMOBILEDEVICE3_UDID!,
-        "md.obsidian",
-        "kill",
+      const launched = await output(process.execPath, [
+        join(scripts, "relaunch.mjs"),
       ]);
       if (launched.status !== 0)
         throw new Error(

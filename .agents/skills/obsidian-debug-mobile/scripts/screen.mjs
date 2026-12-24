@@ -1,8 +1,6 @@
 #!/usr/bin/env node
-import { middleOf, readAndroidScreen } from "@zotlit/scripts/android-screen";
-import { QUERY_ALL_WINDOWS } from "@zotlit/scripts/obsidian-windows";
-
-import { adb, cli, EXIT_USAGE, fail, heldDevice, iosScreen, pageJson } from "./phone.mjs";
+import { connect, NoMatch } from "./live.mjs";
+import { cli, EXIT_USAGE, fail } from "./phone.mjs";
 
 const EXIT_NO_MATCH = 3;
 
@@ -33,8 +31,9 @@ tap --css <selector>
              or the bottom bar fast.
 --hold <ms>  how long the finger stays down (default 60). 1300 is a long press.
 
-A touch needs an iPhone with iOS 27 or later. On an older one and on an iPad,
-list works, and tap() of eval.mjs clicks in the page.
+A touch needs iOS 27 or later. On an older one, list works, and tap() of eval.mjs
+clicks in the page. For a drag, two fingers, a turned screen or some steps in a
+row, write a script with live.mjs.
 
   Android: uiautomator dump gives the elements, and adb shell input the touch.
   iPhone:  the accessibility inspector and the touch service of the developer
@@ -53,69 +52,23 @@ const [action, name] = positionals;
 if (action !== "list" && action !== "tap") fail("the first argument is list or tap", EXIT_USAGE);
 const { css } = values;
 if (action === "tap" ? (name === undefined) === (css === undefined) : name !== undefined || css !== undefined) fail("tap takes a name or --css, and list takes none", EXIT_USAGE);
-const nth = values.nth === undefined ? null : Number(values.nth);
-if (nth !== null && !(Number.isInteger(nth) && nth !== 0)) fail("--nth takes a whole number from 1, or from -1 for the end", EXIT_USAGE);
+const nth = values.nth === undefined ? undefined : Number(values.nth);
+if (nth !== undefined && !(Number.isInteger(nth) && nth !== 0)) fail("--nth takes a whole number from 1, or from -1 for the end", EXIT_USAGE);
 const hold = Number(values.hold);
 if (!(hold >= 0)) fail("--hold takes a number of milliseconds", EXIT_USAGE);
 
-const device = await heldDevice();
-const press = async (x, y) => {
-  const at = [String(x), String(y)];
-  await adb(device, ["shell", "input", "swipe", ...at, ...at, String(hold)]);
-};
-
-if (css !== undefined) await tapInPage();
-else {
-  const job = { do: action, name, nth, hold };
-  const result = device.platform === "android" ? await androidScreen(job) : await iosScreen(device, job);
-  const names = result.elements.map((each) => each.name).join("\n");
-  if (result.cut) console.error("The screen has more elements than these: the rest is left out");
-  if (action === "list") console.log(names);
-  else if (result.box) console.log("touched " + name + " in " + JSON.stringify(result.box));
-  else noMatch(result.matches, "the name " + JSON.stringify(name), ". On the screen:\n" + names);
-}
-
-function noMatch(matches, what, rest = "") {
-  console.error(matches + " elements have " + what + (matches ? ": give --nth" : "") + rest);
+const phone = await connect();
+try {
+  if (action === "list") {
+    const { elements, cut } = await phone.elements();
+    if (cut) console.error("The screen has more elements than these: the rest is left out");
+    console.log(elements.map((each) => each.name).join("\n"));
+  } else {
+    await phone.tap(css === undefined ? name : { css }, { hold, nth });
+    console.log("touched " + (name ?? css));
+  }
+} catch (error) {
+  if (!(error instanceof NoMatch)) throw error;
+  console.error(error.message);
   process.exitCode = EXIT_NO_MATCH;
-}
-
-async function tapInPage() {
-  const found = await pageJson(device, "(" + placeInPage + ")(" + QUERY_ALL_WINDOWS + ", " + JSON.stringify({ css, nth }) + ")");
-  if (!found.at) return noMatch(found.matches, "the selector " + css);
-  if (found.over) fail("the centre of the element is outside the screen or under " + found.over);
-  const [x, y] = found.at;
-  if (device.platform === "android") await press(Math.round(x * found.ratio), Math.round(y * found.ratio));
-  else await iosScreen(device, { do: "touch", at: [x / found.screen[0], y / found.screen[1]], hold });
-  console.log("touched " + css + " at " + JSON.stringify(found.at.map(Math.round)));
-}
-
-function placeInPage(all, { css, nth }) {
-  const matches = all(css).filter((each) => each.checkVisibility());
-  const element = nth === null ? (matches.length === 1 ? matches[0] : undefined) : matches.at(nth > 0 ? nth - 1 : nth);
-  if (!element) return JSON.stringify({ matches: matches.length });
-  const page = element.ownerDocument;
-  const view = page.defaultView;
-  const box = element.getBoundingClientRect();
-  const [x, y] = [box.left + box.width / 2, box.top + box.height / 2];
-  const top = page.elementFromPoint(x, y);
-  // The settings of an iPhone are a sheet at the bottom of the screen, and iOS reports no offset for it.
-  const isIosSheet = document.body.hasClass("is-ios") && page === app.setting.modalEl.ownerDocument;
-  return JSON.stringify({
-    at: [x + view.screenX, y + view.screenY + (isIosSheet ? innerHeight - view.innerHeight : 0)],
-    over: element.contains(top) ? null : (top?.outerHTML.slice(0, 120) ?? "nothing"),
-    screen: [innerWidth, innerHeight],
-    ratio: devicePixelRatio,
-  });
-}
-
-async function androidScreen({ do: action, name, nth, hold }) {
-  const elements = await readAndroidScreen((args) => adb(device, args));
-  if (action === "list") return { elements };
-  const matches = elements.filter((each) => each.name === name);
-  const target = nth === null ? (matches.length === 1 ? matches[0] : undefined) : matches.at(nth > 0 ? nth - 1 : nth);
-  if (!target) return { elements, matches: matches.length };
-  const { x, y } = middleOf(target);
-  await press(x, y);
-  return { elements, matches: matches.length, box: target.box };
 }
