@@ -10,6 +10,7 @@ import {
   reachable,
 } from "./e2e-run-fixture.ts";
 import { registerEndToEndRunHooks, run } from "./e2e-run-lifecycle.ts";
+import * as suite from "./e2e-run-suite-helpers.ts";
 import { obRun } from "./obsidian-cli.ts";
 import { raiseWindow } from "./reader-gestures.ts";
 import { READER_VIEW_TYPE } from "./reader-handle.ts";
@@ -65,6 +66,8 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
     });
 
     it("goes to a section of a paper that has no bookmarks from the table of contents that ZotLit makes", async () => {
+      await using cleanup = new AsyncDisposableStack();
+      await suite.wideWindow(cleanup);
       const pages = await obRun(
         run.vaultId,
         async ({ app, page }, { path, contents, entry }) => {
