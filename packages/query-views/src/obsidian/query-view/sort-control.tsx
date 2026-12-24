@@ -47,7 +47,6 @@ export function sortEditorPresentation(value: readonly QueryFileSort[]): {
   };
 }
 
-/** Without a direction that a person chose, the property gives it. */
 export const sortOf = (
   property: string,
   chosen: QueryFileDirection | null,
@@ -219,7 +218,6 @@ export function SortEditor({
   const unused = options.filter(
     (option) => !value.some((sort) => sort.property === option.path),
   );
-  /** The property of the row that a person added and gave no direction yet. */
   const [undirected, setUndirected] = useState<string | null>(null);
   const set = (index: number, sort: QueryFileSort) =>
     onChange(value.map((entry, at) => (at === index ? sort : entry)));

@@ -86,7 +86,6 @@ export const openQuerySources = Effect.sync(() => {
   ) {
     const countsOf = (papers: readonly string[]) =>
       readCitations(libraries, { direction: "citing", papers });
-    // Before the counts: citations that ZotLit finds between the two must not make old counts look complete.
     citationsState ??= (yield* countsOf([])).state;
     return (papers: readonly string[]) =>
       Effect.map(
@@ -177,7 +176,6 @@ export const openQuerySources = Effect.sync(() => {
     collectionPaths,
     searchVocabulary,
     citingPaperCounts,
-    /** Absent: nothing opened the counts of citing papers. */
     citationsState: () => citationsState,
     checkCustomFields,
     formulaSourceCheck,

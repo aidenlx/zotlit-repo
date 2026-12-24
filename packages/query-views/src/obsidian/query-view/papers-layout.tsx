@@ -119,7 +119,6 @@ export function metaText(values: TableRecord["values"]): string {
     .join(" · ");
 }
 
-/** Only a list in the order of these counts has them. */
 function citingPapersOf(values: TableRecord["values"]): number | null {
   const count = values[CITING_PAPER_COUNT];
   return typeof count === "number" ? count : null;
