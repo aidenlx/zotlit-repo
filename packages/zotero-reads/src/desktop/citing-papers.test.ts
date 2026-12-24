@@ -362,7 +362,12 @@ describe.skipIf(TOKENIZER === null)("two items of one paper", () => {
       form: "as a link in capitals",
       field: [9, "DOI", `https://doi.org/${DOI.toUpperCase()}`],
     },
+    { form: "with words around it", field: [9, "DOI", `doi/${DOI} ·`] },
     { form: "in Extra", field: [9, "extra", `Read twice.\nDOI: ${DOI}`] },
+    {
+      form: "as a link in Extra",
+      field: [9, "extra", `DOI: http://dx.doi.org/${DOI}`],
+    },
   ])(
     "have one count, and one list with the same places, for a DOI $form",
     ({ field }) =>
@@ -394,6 +399,10 @@ describe.skipIf(TOKENIZER === null)("two items of one paper", () => {
       const states = [
         {
           sql: fieldsSql([1, "extra", NO_DOI], [9, "extra", NO_DOI]),
+          places: OF_THE_FIRST_ALONE,
+        },
+        {
+          sql: fieldsSql([1, "DOI", "n/a"], [9, "DOI", "n/a"]),
           places: OF_THE_FIRST_ALONE,
         },
         {
