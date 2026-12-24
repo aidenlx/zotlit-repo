@@ -5,6 +5,7 @@ import {
   Equal,
   Option,
   PubSub,
+  Record,
   Schema,
   Stream,
   SubscriptionRef,
@@ -12,6 +13,7 @@ import {
 
 import type { DeviceStorage } from "@zotlit/obsidian-kit/obsidian-device-storage.ts";
 import type { GroupRoles, KeyDescription } from "@zotlit/zotero-api";
+import type { WebSyncStatus } from "@zotlit/zotero-reads/contract/web-worker-rpc.ts";
 
 import type { KeyProblem, OnlineLibraryStatus } from "./status.ts";
 import { accessProblemText } from "./status.ts";
@@ -184,7 +186,7 @@ export const makeOnlineAccess = Effect.fnUntraced(function* (deps: {
         ? hold({ key: key ?? "stored-without-key", access: "key-refused" })
         : Effect.void,
     );
-  let answeredGroups: readonly number[] = [];
+  let answeredGroups: WebSyncStatus["groupVersions"] = {};
 
   const request = (
     access: WebApiAccess,
@@ -223,19 +225,19 @@ export const makeOnlineAccess = Effect.fnUntraced(function* (deps: {
     Effect.gen(function* () {
       const { status, key } = open;
       if (!key || status.kind !== "running" || status.sync.syncing) return;
-      const groupIDs = status.sync.libraries.flatMap(({ library }) =>
-        library.type === "group" ? [library.id] : [],
+      const { problem, groupVersions } = status.sync;
+      answeredGroups = Record.filter(
+        answeredGroups,
+        (version, id) => groupVersions[id] === version,
       );
-      answeredGroups = answeredGroups.filter((id) => groupIDs.includes(id));
-      const { problem } = status.sync;
       const fact = yield* SubscriptionRef.get(held);
       const answered =
         fact && keyProblemOf(fact, open)
           ? problem !== null
           : problem?._tag !== "no-access" &&
-            groupIDs.every((id) => answeredGroups.includes(id));
+            Object.keys(groupVersions).every((id) => id in answeredGroups);
       if (fact && Equal.equals(fact.key, key) && answered) return;
-      if (yield* read) answeredGroups = groupIDs;
+      if (yield* read) answeredGroups = groupVersions;
     }),
   );
 
