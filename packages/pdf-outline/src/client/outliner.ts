@@ -36,20 +36,22 @@ const buffersOf = (request: OutlineRequest): ArrayBuffer[] =>
   request.kind === "outline" ? request.parts.map(({ buffer }) => buffer) : [];
 
 const ask = (worker: OutlineWorker, request: OutlineRequest) =>
-  Effect.callback<readonly GeneratedEntry[], OutlineFailed>((resume) => {
-    const { port1, port2 } = new MessageChannel();
-    const fail = (message: string) =>
-      resume(Effect.fail(OutlineFailed.make({ message })));
-    port1.onmessage = ({ data }: MessageEvent<OutlineReply>) => {
-      port1.close();
-      if (data.ok) resume(Effect.succeed(data.entries));
-      else fail(data.message);
-    };
-    worker.onerror = ({ message }) => fail(message);
-    const message: OutlineMessage = { request, reply: port2 };
-    worker.postMessage(message, [port2, ...buffersOf(request)]);
-    return Effect.sync(() => port1.close());
-  });
+  Effect.callback<Extract<OutlineReply, { ok: true }>, OutlineFailed>(
+    (resume) => {
+      const { port1, port2 } = new MessageChannel();
+      const fail = (message: string) =>
+        resume(Effect.fail(OutlineFailed.make({ message })));
+      port1.onmessage = ({ data }: MessageEvent<OutlineReply>) => {
+        port1.close();
+        if (data.ok) resume(Effect.succeed(data));
+        else fail(data.message);
+      };
+      worker.onerror = ({ message }) => fail(message);
+      const message: OutlineMessage = { request, reply: port2 };
+      worker.postMessage(message, [port2, ...buffersOf(request)]);
+      return Effect.sync(() => port1.close());
+    },
+  );
 
 const startWorker = Effect.fnUntraced(function* <E>({
   workerSource,
@@ -90,7 +92,16 @@ export const makeOutliner = Effect.fnUntraced(function* <E>(
         if (known !== undefined) return known;
         const worker = yield* RcRef.get(workers);
         const parts = yield* readParts;
-        const entries = yield* ask(worker, { kind: "outline", parts });
+        const { entries, backend } = yield* ask(worker, {
+          kind: "outline",
+          parts,
+        });
+        yield* Effect.logDebug("Generated the outline of a PDF").pipe(
+          Effect.annotateLogs({
+            backend: backend.kind,
+            ...("gpuFailure" in backend && { gpuFailure: backend.gpuFailure }),
+          }),
+        );
         outlines.set(key, entries);
         return entries;
       }).pipe(

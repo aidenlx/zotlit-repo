@@ -5,7 +5,10 @@ import { deflateRawSync } from "node:zlib";
 import type { TFile, View } from "obsidian";
 import { beforeEach, vi } from "vitest";
 
-import type { OutlineMessage } from "@zotlit/pdf-outline/worker/protocol.ts";
+import type {
+  OutlineMessage,
+  OutlineReply,
+} from "@zotlit/pdf-outline/worker/protocol.ts";
 import { stubService } from "@zotlit/plugin-kernel/__fixtures__/service-stub.ts";
 import { AttachmentResolver } from "@zotlit/plugin-services/obsidian/attachment-resolver/service.ts";
 import {
@@ -60,7 +63,8 @@ beforeEach(() => {
             request.kind === "outline"
               ? ENTRIES.slice(0, request.parts.length)
               : [],
-        });
+          backend: { kind: "cpu" },
+        } satisfies OutlineReply);
       }
       terminate() {}
     },

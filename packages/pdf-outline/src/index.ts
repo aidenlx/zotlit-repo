@@ -24,17 +24,16 @@ const outlinePage = (page: PageFacts): OutlinePage =>
   page.status === "read" ? page : UNREAD_PAGE;
 
 /** In reading order, each parent before its children. The caller leaves out a PDF that has bookmarks. */
-export function generateOutline(
+export async function generateOutline(
   record: PageStructureRecord,
   model: OutlineModel,
-): GeneratedEntry[] {
+): Promise<GeneratedEntry[]> {
   const pages = record.pages.map(outlinePage);
   const source = featureSource(pages, record.fonts);
-  const headings: boolean[][] = [];
-  for (const pageIndex of pages.keys()) {
-    const features = pageFeatures(source, pageIndex);
-    headings.push(headingLines(model, features));
-  }
+  const headings = await headingLines(
+    model,
+    pages.map((_, pageIndex) => pageFeatures(source, pageIndex)),
+  );
   const contents = contentsAnchors(pages, record);
   for (const [pageIndex, listStart] of contents.listStarts)
     headings[pageIndex]!.fill(false, listStart);

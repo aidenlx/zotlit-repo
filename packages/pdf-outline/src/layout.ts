@@ -209,10 +209,7 @@ function countRepeats(pages: readonly PageLayout[], pageIndex: number): void {
 }
 
 export function documentLayout(source: readonly OutlinePage[]): DocumentLayout {
-  const pages: PageLayout[] = [];
-  for (const page of source) {
-    pages.push(pageLayout(page));
-  }
+  const pages = source.map(pageLayout);
   const sizes = new Map<number, number>();
   const fonts = new Map<number, number>();
   const edgePages = new Map<string, number>();
