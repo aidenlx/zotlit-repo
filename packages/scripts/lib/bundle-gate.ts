@@ -660,6 +660,7 @@ function readCascade(
 }
 
 export function checkResetLayer(file: string, css: string): string[] {
+  if (!css.includes(".zt-root")) return [];
   const cascade: Cascade = { order: new Set(), resets: [], utilities: false };
   transform({
     filename: file,

@@ -230,6 +230,7 @@ describe("checkResetLayer", () => {
       `@layer theme,base,utilities;${utility}${reset}`,
     ],
     ["the blocks in order", `${reset}${utility}`],
+    ["the utilities of another prefix alone", utility],
   ])("passes a sheet with %s", (_, css) => {
     expect(checkResetLayer("styles.css", css)).toEqual([]);
   });
