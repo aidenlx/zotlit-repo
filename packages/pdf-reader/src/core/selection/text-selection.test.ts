@@ -21,12 +21,14 @@ it.skipIf(!testElectron)(
     onTestFailed(() => {
       process.stdout.write(`${JSON.stringify(report, null, 2)}\n`);
     });
-    const { turned, columns, besideLineEnd, menus, ...gestures } = report;
+    const { turned, columns, besideLineEnd, fromEdge, menus, ...gestures } =
+      report;
     expect(gestures).toEqual({
       word: "resume",
       wordAgain: "naive",
       whileDragging: null,
       dragged: "and the Fox",
+      whileMovingEnd: "adjusting",
       movedEnd: "and the Fox.",
       crossed: "The fox",
       afterLostTouch: "foxes",
@@ -63,6 +65,17 @@ it.skipIf(!testElectron)(
         "more. Running header of a page with a wide table  Table of the numbers that need a wide page First ro",
       pressedByStamp: "short",
       cutAtEmptyPage: "words before a page with no text",
+    });
+    const wholeLine = {
+      text: "that is as wide as the whole column",
+      scrolled: 0,
+    };
+    expect(fromEdge).toEqual({
+      alongTopLine: wholeLine,
+      alongLastLine: wholeLine,
+      backToLastLine: wholeLine,
+      upScrolls: true,
+      downScrolls: true,
     });
     expect(menus).toEqual({
       afterSelecting: 0,

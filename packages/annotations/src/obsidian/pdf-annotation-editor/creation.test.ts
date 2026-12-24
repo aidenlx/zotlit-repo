@@ -33,7 +33,7 @@ import { createRefused } from "@zotlit/plugin-services/obsidian/zotero-local-api
 import type { ZoteroRequest } from "@zotlit/plugin-services/obsidian/zotero-local-api/__fixtures__.ts";
 import type {
   ReaderTextSelection,
-  SelectedText as ReaderSelectedText,
+  TextSelectionState,
 } from "@zotlit/reader-api";
 import { stringMatching } from "@zotlit/shared/__fixtures__/matchers";
 
@@ -419,10 +419,10 @@ async function reader(
 }
 
 function readerSelection() {
-  let selected: ReaderSelectedText | null = null;
+  let selected: TextSelectionState = null;
   let hiding = 0;
   const listeners = new Set<Parameters<ReaderTextSelection["subscribe"]>[0]>();
-  const select = (next: ReaderSelectedText | null) => {
+  const select = (next: TextSelectionState) => {
     const previous = selected;
     selected = next;
     for (const listener of listeners) listener(next, previous);
@@ -435,7 +435,8 @@ function readerSelection() {
     },
     clear: () => select(null),
     endOn: (pageIndex) => {
-      const pages = selected!.pages.filter(
+      if (selected === null || selected === "adjusting") return;
+      const pages = selected.pages.filter(
         (page) => page.pageIndex <= pageIndex,
       );
       select({ text: pages.map(({ text }) => text).join(" "), pages });
@@ -2143,24 +2144,70 @@ it("keeps the popup clear of a selection end on the next page", async () => {
   expect(place + 40).toBeLessThanOrEqual(300 - 44);
 });
 
-it("hides the popup while a finger moves the reader's own selection, then offers the new text", async () => {
+it.each<{
+  draft: string;
+  write: (open: Reader) => void;
+  comment: string;
+  inField?: string;
+}>([
+  { draft: "no comment", write: () => undefined, comment: "" },
+  {
+    draft: "a comment in the open field",
+    write: (open) => typeComment(open, "worth quoting"),
+    comment: "worth quoting",
+    inField: "worth quoting",
+  },
+  {
+    draft: "a hidden comment",
+    write: (open) => {
+      typeComment(open, "worth quoting");
+      pressIcon(open, "comment");
+    },
+    comment: "worth quoting",
+  },
+])(
+  "makes one highlight, on the text last chosen, when a finger moves an end of a selection with $draft",
+  async ({ write, comment, inField }) => {
+    const selection = readerSelection();
+    await using open = await reader({ readerSelection: selection });
+    const select = async (text: string) => {
+      selection.select({ text, pages: [onPage(0, text)] });
+      await open.creation.settled;
+    };
+    await select("Scientific");
+    write(open);
+
+    selection.select("adjusting");
+    const whileMoving = open.popup();
+    await select("Scientific visualization");
+    const typed = typedIn(open);
+    open.press("u");
+    await open.creation.created;
+
+    expect(whileMoving).toBeNull();
+    expect(typed).toBe(inField);
+    expect(
+      open.drafts.map(({ type, text, comment }) => ({ type, text, comment })),
+    ).toEqual([
+      { type: "underline", text: "Scientific visualization", comment },
+    ]);
+  },
+);
+
+it("saves the typed comment when the view closes while a finger moves an end of the selection", async () => {
   const selection = readerSelection();
   await using open = await reader({ readerSelection: selection });
-  const select = async (text: string) => {
-    selection.select({ text, pages: [onPage(0, text)] });
-    await open.creation.settled;
-  };
-  await select("Scientific");
+  const quote = onPage(0, "Scientific visualization");
+  selection.select({ text: quote.text, pages: [quote] });
+  await open.creation.settled;
+  typeComment(open, "worth quoting");
 
-  selection.select(null);
-  const whileMoving = open.popup();
-  await select("Scientific visualization");
-  open.press("u");
+  selection.select("adjusting");
+  open.close();
   await open.creation.created;
 
-  expect(whileMoving).toBeNull();
-  expect(open.drafts.map(({ text }) => text)).toEqual([
-    "Scientific visualization",
+  expect(open.drafts).toMatchObject([
+    { text: quote.text, comment: "worth quoting" },
   ]);
 });
 
@@ -2172,7 +2219,7 @@ it.each<
 >([
   ["the text leaves the view with the keyboard closed", scrollAway],
   [
-    "a finger taps the page or moves the selection",
+    "a finger taps the page or selects other text",
     (_, selection) => selection.select(null),
   ],
 ])("saves the comment typed on a phone when %s", async (_, closePopup) => {
@@ -2216,11 +2263,11 @@ it("keeps the first two pages of a longer selection of the reader, and says so",
     pages: [onPage(0, "one"), onPage(1, "two"), onPage(2, "three")],
   });
   await open.creation.settled;
-  const shown = selection.get()?.text;
+  const shown = selection.get();
   open.press("h");
   await open.creation.created;
 
   expect(open.notices).toHaveLength(1);
-  expect(shown).toBe("one two");
+  expect(shown).toMatchObject({ text: "one two" });
   expect(open.drafts.map(({ text }) => text)).toEqual(["one two"]);
 });

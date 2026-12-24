@@ -181,7 +181,9 @@ export interface SelectedText {
   readonly pages: readonly SelectedPageText[];
 }
 
-export interface ReaderTextSelection extends Observable<SelectedText | null> {
+export type TextSelectionState = SelectedText | "adjusting" | null;
+
+export interface ReaderTextSelection extends Observable<TextSelectionState> {
   clear(): void;
   endOn(pageIndex: number): void;
   hideBar(): () => void;

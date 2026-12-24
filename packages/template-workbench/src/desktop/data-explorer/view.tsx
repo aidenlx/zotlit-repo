@@ -153,10 +153,7 @@ export class TemplateDataExplorerView extends ItemView {
         : state.item?.title;
     return selectionViewTitle({
       item: state.item && { ...state.item, title: title ?? null },
-      annotation:
-        state.root === "annotation" && state.data && state.annotationId
-          ? { id: state.annotationId, root: state.data }
-          : null,
+      annotation: state.annotation,
       annotationMode: state.root === "annotation",
       view: "fields",
     });

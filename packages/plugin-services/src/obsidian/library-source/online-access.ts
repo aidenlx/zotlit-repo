@@ -184,7 +184,7 @@ export const makeOnlineAccess = Effect.fnUntraced(function* (deps: {
         ? hold({ key: key ?? "stored-without-key", access: "key-refused" })
         : Effect.void,
     );
-  const seenGroups = new Set<number>();
+  let answeredGroups: readonly number[] = [];
 
   const request = (
     access: WebApiAccess,
@@ -226,15 +226,16 @@ export const makeOnlineAccess = Effect.fnUntraced(function* (deps: {
       const groupIDs = status.sync.libraries.flatMap(({ library }) =>
         library.type === "group" ? [library.id] : [],
       );
+      answeredGroups = answeredGroups.filter((id) => groupIDs.includes(id));
       const { problem } = status.sync;
       const fact = yield* SubscriptionRef.get(held);
       const answered =
         fact && keyProblemOf(fact, open)
           ? problem !== null
           : problem?._tag !== "no-access" &&
-            groupIDs.every((id) => seenGroups.has(id));
+            groupIDs.every((id) => answeredGroups.includes(id));
       if (fact && Equal.equals(fact.key, key) && answered) return;
-      if (yield* read) for (const id of groupIDs) seenGroups.add(id);
+      if (yield* read) answeredGroups = groupIDs;
     }),
   );
 

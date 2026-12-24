@@ -53,6 +53,7 @@ export type {
   ReaderZoom,
   SelectedPageText,
   SelectedText,
+  TextSelectionState,
   SurfaceKind,
 } from "#/core/types.ts";
 export { englishStrings } from "#/generated/strings.ts";
