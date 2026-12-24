@@ -51,7 +51,11 @@ export {
   SEARCH_KINDS,
   searchIndexes,
 } from "./search.ts";
-export { isCitationKey, type CitationKey } from "./citation-conditions.ts";
+export {
+  isCitationKey,
+  type CitationKey,
+  type CitationTerm,
+} from "./citation-conditions.ts";
 export {
   isOneOfKey,
   readSearch,

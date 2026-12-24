@@ -2,6 +2,7 @@ import type { LineFacts, ReadPage } from "#pdf-record/index.ts";
 import { describe, expect, it } from "vitest";
 
 import {
+  linesOfBody,
   pageBody,
   pageBodyWithBreaks,
   pageLines,
@@ -472,4 +473,23 @@ describe("the start of the next page", () => {
   ] as const)("%s", ([, own, next, text]) => {
     expect(pageTexts([own === null ? [] : [own], [next]])[0]).toBe(text);
   });
+});
+
+it("gives each line its place in the body of the page", () => {
+  const page = printedPage([
+    "Journal of Rivers",
+    "Water shapes the river\u{ad}",
+    "bank in self\u{ad}",
+    "made curves.",
+    "河流保存",
+    "记忆。",
+  ]);
+  const lines = { furniture: [0], hyphens: [2] };
+  const body = pageBody(page, lines);
+  expect(
+    linesOfBody(page, lines).map(({ facts: { text }, start }) => [
+      text,
+      body.slice(start, start + text.length),
+    ]),
+  ).toEqual(page.lines.slice(1).map(({ text }) => [text, text]));
 });

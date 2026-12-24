@@ -6,12 +6,14 @@ import type * as Atom from "effect/reactivity/Atom";
 import type { TargetOpenGesture } from "@zotlit/annotations/obsidian/attachment-open/actions.ts";
 import type { PdfTextState } from "@zotlit/annotations/obsidian/pdf-text/service.ts";
 
+import type { CitationReads } from "./citation-reads.ts";
 import type { SearchRunner } from "./runner.ts";
 
 /** What the rows of a Search View ask of the view that holds them. */
 export interface SearchSurface {
   readonly runner: SearchRunner;
   readonly citing: CitingReads;
+  readonly places: CitationReads["places"];
   readonly readers: TargetOpenGesture;
   readonly completion: SearchCompletion;
   readonly asked: Atom.Atom<Ask>;

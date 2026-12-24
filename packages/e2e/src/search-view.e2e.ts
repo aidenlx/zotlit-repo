@@ -137,7 +137,7 @@ describe("Search View", () => {
     await walk.sees(run.vaultId, { sel: '[data-zpr-highlight="text"]' });
   }, 180_000);
 
-  it("counts the papers of the library that cite a paper, and opens the PDF of one at its reference with the reference marked", async () => {
+  it("counts the papers of the library that cite a paper, and opens the PDF of one at the sentence that cites the paper with the sentence marked", async () => {
     await using cleanup = new AsyncDisposableStack();
     cleanup.defer(closeViews);
     const within = `${VIEW} [data-search-paper="${CITED.key}"]`;
@@ -149,17 +149,18 @@ describe("Search View", () => {
     });
     await newReader(cleanup);
     await walk.click(run.vaultId, {
-      sel: `[data-citing-paper="${CITING.paper.key}"]`,
+      sel: `[data-citing-paper="${CITING.paper.key}"] a`,
       within,
     });
-    expect(await landedAt(null, CITING.referencePage)).toMatchObject({
-      page: CITING.referencePage,
+    expect(await landedAt(null, null)).toMatchObject({
       attachment: CITING.pdf.key,
     });
-    await untilOnlyMarked(CITED.title);
+    expect(await untilOnlyMarked(CITING.sentence.text)).toEqual([
+      CITING.sentence.page,
+    ]);
   }, 180_000);
 
-  it("finds the papers that cite a paper that the person chooses by its title, one row for items with the same PDF, and the item that meets a condition added to the search", async () => {
+  it("finds the papers that cite a paper that the person chooses by its title, one row for items with the same PDF, and opens the PDF at the sentence that cites the paper", async () => {
     await using cleanup = new AsyncDisposableStack();
     cleanup.defer(closeViews);
     const untilFound = (text: string, paper: string) =>
@@ -179,6 +180,19 @@ describe("Search View", () => {
     await walk.press(run.vaultId, "Enter");
     await untilFound(search, CITING.paper.key);
 
+    await newReader(cleanup);
+    await walk.click(run.vaultId, {
+      sel: '[data-citation-place="Mention"]',
+      within: `${VIEW} [data-search-paper="${CITING.paper.key}"]`,
+    });
+    expect(await landedAt(null, null)).toMatchObject({
+      attachment: CITING.pdf.key,
+    });
+    expect(await untilOnlyMarked(CITING.sentence.text)).toEqual([
+      CITING.sentence.page,
+    ]);
+
+    await walk.command(run.vaultId, "zotlit:open-search-view");
     const { date, key } = CITING.copy;
     await walk.type(run.vaultId, `year:${date}`);
     await untilFound(`${search} year:${date}`, key);

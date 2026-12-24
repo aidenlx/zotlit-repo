@@ -7,6 +7,8 @@ import type { ZoteroReadsApi } from "@zotlit/zotero-reads/client/service.ts";
 import { DbUnavailable } from "@zotlit/zotero-reads/contract/db-unavailable.ts";
 import type { LibraryScope } from "@zotlit/zotero-reads/contract/library-scope.ts";
 import type {
+  CitationPair,
+  CitationPlace,
   CitingPaper,
   CitingPaperCounts,
 } from "@zotlit/zotero-reads/contract/rpc.ts";
@@ -44,13 +46,20 @@ export const counts = (
   settled = true,
 ): CitingPaperCounts => ({ counts: new Map(Object.entries(of)), settled });
 
-export const citing = (indexedKey: string): CitingPaper => ({
-  indexedKey,
-  title: indexedKey,
+export const mentionIn = (indexedKey: string): CitationPlace => ({
+  _tag: "Mention",
   attachmentKey: `${indexedKey}P`,
   pageIndex: 0,
   pageLabel: null,
   text: { text: "", ranges: [] },
+  onPage: [0, 0],
+  count: 1,
+});
+
+export const citing = (indexedKey: string): CitingPaper => ({
+  indexedKey,
+  title: indexedKey,
+  place: mentionIn(indexedKey),
 });
 
 export function heldCitingPapers() {
@@ -59,13 +68,19 @@ export function heldCitingPapers() {
     CitingPaperCounts
   >();
   const listing = held<{ readonly paper: string }, readonly CitingPaper[]>();
+  const placing = held<
+    { readonly pairs: readonly CitationPair[] },
+    readonly (CitationPlace | null)[]
+  >();
   return {
     counting,
     listing,
+    placing,
     layer: Layer.mock(ZoteroReads, {
       reads: stubService<ZoteroReadsApi>("ZoteroReadsApi", {
         CitingPaperCounts: counting.run as ZoteroReadsApi["CitingPaperCounts"],
         CitingPapers: listing.run as ZoteroReadsApi["CitingPapers"],
+        CitationPlaces: placing.run as ZoteroReadsApi["CitationPlaces"],
       }),
     }),
   };
