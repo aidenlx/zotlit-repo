@@ -81,6 +81,8 @@ const textWithoutNumbers = (text: string): string =>
     .replaceAll(/\d+/gu, "#")
     .replaceAll(/\s+/gu, "");
 
+const ANY_NUMBER = "any number";
+
 interface EdgeText {
   readonly text: string;
   readonly numberKeys: readonly (readonly [
@@ -99,8 +101,8 @@ function edgeTextOf(line: string, page: number): EdgeText {
   return {
     text,
     numberKeys: numbers.map((number) => [
-      `${text} same ${number}`,
-      `${text} page offset ${Number(number) - page}`,
+      `same ${number}`,
+      `page offset ${Number(number) - page}`,
     ]),
   };
 }
@@ -112,7 +114,7 @@ const PAGE_NUMBER = /^(?!.*\d\.\d)[\s\divxlcIVXLC.\-–—•·]+$/u;
 function* furnitureOf(
   linesOfPages: readonly (readonly Line[])[],
 ): Generator<void, number[][]> {
-  const pagesOf = new Map<string, number>();
+  const pagesOfTexts = new Map<string, Map<string, number>>();
   const edgesOfPages = yield* mapInSteps(linesOfPages, (lines, page) => {
     const edges = new Map(
       Array.from(edgeLines(lines), (line) => [
@@ -120,22 +122,29 @@ function* furnitureOf(
         edgeTextOf(line.text, page),
       ]),
     );
-    const found = [...edges.values()].filter(
-      ({ text }) => text.length >= RUNNING_HEAD.minCharacters,
-    );
-    for (const key of new Set(
-      found.flatMap(({ text, numberKeys }) => [text, ...numberKeys.flat()]),
-    ))
-      pagesOf.set(key, (pagesOf.get(key) ?? 0) + 1);
+    const edgesOfTexts = Map.groupBy(edges.values(), ({ text }) => text);
+    for (const [text, sameText] of edgesOfTexts) {
+      if (text.length < RUNNING_HEAD.minCharacters) continue;
+      const pagesOf = pagesOfTexts.get(text) ?? new Map<string, number>();
+      pagesOfTexts.set(text, pagesOf);
+      const keys = sameText.flatMap(({ numberKeys }) => numberKeys.flat());
+      for (const key of new Set([ANY_NUMBER, ...keys]))
+        pagesOf.set(key, (pagesOf.get(key) ?? 0) + 1);
+    }
     return edges;
   });
   const enough = Math.max(
     RUNNING_HEAD.minPages,
     Math.ceil(RUNNING_HEAD.minPageShare * linesOfPages.length),
   );
-  const isRepeated = (key: string) => (pagesOf.get(key) ?? 0) >= enough;
-  const isRunningHead = ({ text, numberKeys }: EdgeText) =>
-    isRepeated(text) && numberKeys.every((keys) => keys.some(isRepeated));
+  const isRunningHead = ({ text, numberKeys }: EdgeText) => {
+    const pagesOf = pagesOfTexts.get(text);
+    const isRepeated = (key: string) => (pagesOf?.get(key) ?? 0) >= enough;
+    return (
+      isRepeated(ANY_NUMBER) &&
+      numberKeys.every((keys) => keys.some(isRepeated))
+    );
+  };
   return linesOfPages.map((lines, page) =>
     lines.flatMap((line, at) => {
       const edge = edgesOfPages[page]!.get(line);
