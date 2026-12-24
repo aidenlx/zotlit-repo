@@ -293,7 +293,9 @@ function check(world: World): void {
   if (!shown) return;
   const row = selectCreateRowInput(state);
   if (!row) throw new Error("the draft has no popup");
-  const { tool, color } = wishes[shown.id]!;
+  const wish = wishes[shown.id];
+  if (!wish) throw new Error("a draft that the user did not begin");
+  const { tool, color } = wish;
   if (selectionToolOf(row.armed) !== tool || row.colors[tool] !== color)
     throw new Error("the popup shows another tool or color");
 }
