@@ -1,14 +1,12 @@
 #!/usr/bin/env zx
 
-import { existsSync } from "node:fs";
-import { homedir } from "node:os";
-import { join } from "node:path";
+// only for the type checker
 import type {} from "zx/globals";
-
-import { OBSIDIAN_RUNTIME_VERSION } from "#obsidian-runtime";
 
 $.verbose = true;
 
+// path to the primary worktree; wt itself copies gitignored files matched by
+// .worktreeinclude when creating the worktree
 const primary = argv._[0];
 
 if (primary) {
@@ -17,41 +15,9 @@ if (primary) {
   await $`pnpm install --frozen-lockfile`;
 }
 
-await $`turbo run generate:language-packs`;
-
-const tokenizerBuild =
-  await $`node packages/search-tokenizer/scripts/tokenizer-build.ts`.nothrow();
-if (tokenizerBuild.exitCode !== 0)
-  console.warn(
-    "warning: this worktree has no Tokenizer Build, so the tests that read the Search Tokenizer libraries fail until it does. Each task that reads them asks for it again.",
-  );
-
-const obsidianRuntime = OBSIDIAN_RUNTIME_VERSION;
-const asarDirs: Record<string, string[]> = {
-  darwin: [
-    join(homedir(), "Library/Application Support/obsidian"),
-    "/Applications/Obsidian.app/Contents/Resources",
-  ],
-  linux: [join(homedir(), ".config/obsidian")],
-  win32: [join(process.env.APPDATA ?? "", "obsidian")],
-};
-const { runAsarExtractScript } = await import("#obsidian-runtime-extract");
-let runtimeAsar: string | undefined;
-for (const dir of asarDirs[process.platform] ?? []) {
-  for (const name of [`obsidian-${obsidianRuntime}.asar`, "obsidian.asar"]) {
-    const file = join(dir, name);
-    if (runtimeAsar || !existsSync(file)) continue;
-    const probe = await runAsarExtractScript("probe-version.mjs", file).catch(
-      () => undefined,
-    );
-    if (probe?.stdout.trim() === obsidianRuntime) runtimeAsar = file;
-  }
-}
-if (runtimeAsar) {
-  const { stderr } = await runAsarExtractScript("extract.mjs", runtimeAsar);
-  process.stderr.write(stderr);
-} else {
-  console.warn(
-    `warning: no installed Obsidian ${obsidianRuntime} archive found; the Electron tests of packages/pdf-reader and packages/annotations need node_modules/.ob-rev-${obsidianRuntime}/. Install Obsidian ${obsidianRuntime}, then run: mise run init`,
-  );
-}
+// Workspace packages export their TypeScript source, so nothing builds here.
+// Turbo generates these files before each task that reads them; generating
+// them now gives the editor the plugin's message facade and the Workbench
+// message contract. The docs Vite lifecycle generates its collections and
+// messages during dev/build.
+await $`turbo run generate:language-packs generate:message-types`;

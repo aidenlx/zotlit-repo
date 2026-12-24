@@ -1,5 +1,6 @@
 import type { ImporterFakes } from "#__fixtures__/note-import/importer.ts";
 // @vitest-environment happy-dom
+// Exercises live and frozen Child Note images through the import writer.
 import { it } from "@effect/vitest";
 import { Effect } from "effect";
 import {
@@ -11,7 +12,14 @@ import {
   writeFile,
 } from "node:fs/promises";
 import { join } from "node:path";
-import type { App, FileManager, TFile } from "obsidian";
+import type {
+  App,
+  FileManager,
+  MetadataCache,
+  TFile,
+  Vault,
+  Workspace,
+} from "obsidian";
 import Turndown from "turndown";
 import { expect, vi } from "vitest";
 
@@ -41,7 +49,6 @@ import {
   sharedClientOpener,
 } from "@zotlit/zotero-reads/__fixtures__/in-process.ts";
 
-import { hostAppParts } from "#__fixtures__/host-app.ts";
 import { diskImageHost } from "#__fixtures__/note-import/disk-image-host.ts";
 import { noteImporterOver } from "#__fixtures__/note-import/importer.ts";
 import { profileReader } from "#__fixtures__/profile/reader.ts";
@@ -96,7 +103,9 @@ async function setupFixture(mode = "normal") {
     .run(html);
   const host = diskImageHost(vaultRoot);
   const app = stubService<App>("App", {
-    ...hostAppParts(host.app),
+    vault: host.app.vault as unknown as Vault,
+    metadataCache: host.app.metadataCache as unknown as MetadataCache,
+    workspace: host.app.workspace as unknown as Workspace,
     loadLocalStorage: () => null,
     saveLocalStorage: () => {},
     fileManager: stubService<FileManager>("FileManager", {
@@ -210,7 +219,8 @@ async function setupFixture(mode = "normal") {
   };
 }
 
-const fixture = Effect.fnUntraced(function* (mode: string = "normal") {
+/** {@link setupFixture} for the case's Scope, with the real importer over its fakes. */
+const fixture = Effect.fnUntraced(function* (mode = "normal") {
   const f = yield* Effect.acquireDisposable(
     Effect.promise(() => setupFixture(mode)),
   );
@@ -258,20 +268,16 @@ it.effect(
       const updated = yield* Effect.promise(() => f.app.vault.read(file));
       expect(updated).not.toBe(original);
       expect(f.host.text("Other.md")).toBe(original);
-      const images = yield* Effect.promise(() => f.images());
-      expect(images).toHaveLength(5);
-      for (const name of names) {
-        const fileResult = yield* Effect.promise(() =>
-          readFile(join(f.vaultRoot, "Images", name)),
-        );
-        expect(fileResult).toEqual(
-          name === "FRZN2345-snapshot.png" ? redPng : bluePng,
-        );
-      }
+      expect(yield* Effect.promise(() => f.images())).toHaveLength(5);
+      for (const name of names)
+        expect(
+          yield* Effect.promise(() =>
+            readFile(join(f.vaultRoot, "Images", name)),
+          ),
+        ).toEqual(name === "FRZN2345-snapshot.png" ? redPng : bluePng);
       f.setOutcome({ kind: "unavailable" });
       yield* f.import(file);
-      const readResult = yield* Effect.promise(() => f.app.vault.read(file));
-      expect(readResult).toBe(updated);
+      expect(yield* Effect.promise(() => f.app.vault.read(file))).toBe(updated);
       expect(f.reports.at(-1)).toEqual({
         zotero: 0,
         unchecked: 0,
@@ -293,8 +299,9 @@ it.effect(
           recursive: true,
         }),
       );
-      const error = yield* Effect.flip(f.import());
-      expect(error).toBeInstanceOf(AttachmentCopyError);
+      expect(yield* Effect.flip(f.import())).toBeInstanceOf(
+        AttachmentCopyError,
+      );
       const content = yield* Effect.promise(() => f.app.vault.read(f.note()));
       expect(content).toContain("Keep this prose.");
       expect(content).not.toContain("zotlit-excerpt-");
@@ -322,12 +329,13 @@ const live = [
   "![[Images/SNAP3456-snapshot.png]]",
 ];
 const unavailableReport = [{ zotero: 0, unchecked: 0, unavailable: 2 }];
+// An unavailable excerpt points back to its Annotation by the Durable
+// Annotation Link, never by this computer's file path.
 const sourceLinks = [
   "[Zotero](zotero://open/library/items/RGRPDF24?annotation=FDRFQ7C2&page=1)",
   "[Zotero](zotero://open/library/items/RGRPDF24?annotation=TYY6Z6ZF&page=1)",
 ];
-const anyNumber: unknown = expect.any(Number);
-const anyArray: unknown = expect.any(Array);
+// `expect.any` leaves a count or report unconstrained for that mode.
 it.effect.each([
   {
     mode: "disabled",
@@ -342,7 +350,7 @@ it.effect.each([
     contains: sourceLinks,
     excludes: ["zotlit-excerpt-", "zt-annotation="],
     reports: unavailableReport,
-    resolves: anyNumber,
+    resolves: expect.any(Number),
     renders: 2,
   },
   {
@@ -350,32 +358,32 @@ it.effect.each([
     contains: ["No image requested"],
     excludes: [],
     reports: [{ zotero: 0, unchecked: 0, unavailable: 0 }],
-    resolves: anyNumber,
+    resolves: expect.any(Number),
     renders: 2,
   },
   {
     mode: "blank",
     contains: live,
     excludes: [],
-    reports: anyArray,
-    resolves: anyNumber,
+    reports: expect.any(Array),
+    resolves: expect.any(Number),
     renders: 2,
   },
   {
     mode: "frozen",
     contains: live,
     excludes: [],
-    reports: anyArray,
+    reports: expect.any(Array),
     resolves: 0,
-    renders: anyNumber,
+    renders: expect.any(Number),
   },
   {
     mode: "missing",
     contains: live,
     excludes: [],
-    reports: anyArray,
+    reports: expect.any(Array),
     resolves: 0,
-    renders: anyNumber,
+    renders: expect.any(Number),
   },
 ])(
   "preserves parser and image outcomes ($mode)",

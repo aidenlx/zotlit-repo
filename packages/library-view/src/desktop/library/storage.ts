@@ -1,27 +1,23 @@
-import { Cause, Effect, Fiber, Option } from "effect";
+// The Library's document atom and its coalesced settings commands.
+import { Effect, Option } from "effect";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
 import * as Atom from "effect/reactivity/Atom";
 
 import { viewRuntime } from "@zotlit/obsidian-kit/view-atoms.ts";
-import type {
-  ViewRegistryHandle,
-  ViewServices,
-} from "@zotlit/obsidian-kit/view-atoms.ts";
+import type { ViewRegistryHandle } from "@zotlit/obsidian-kit/view-atoms.ts";
 import { answerOf, makeViewRunner } from "@zotlit/obsidian-kit/view-runner.ts";
 import type { ViewRunner } from "@zotlit/obsidian-kit/view-runner.ts";
-import { recover } from "@zotlit/plugin-kernel/effect-cause.ts";
-import { withLogCategory } from "@zotlit/plugin-kernel/effect-log.ts";
 import { PluginSettings } from "@zotlit/plugin-services/obsidian/settings/service.ts";
 
-import type { LibraryViewDocument } from "./document.ts";
 import {
   DEFAULT_LIBRARY_VIEW_DOCUMENT,
   parseLibraryViewDocument,
   serializeLibraryViewDocument,
   withText,
 } from "./document.ts";
+import type { LibraryViewDocument } from "./document.ts";
 
-import { readOnView } from "#obsidian/library/model.ts";
+import { waitForRead } from "#obsidian/library/model.ts";
 
 const savedDocumentAtom = viewRuntime.atom(
   Effect.gen(function* () {
@@ -41,12 +37,15 @@ const updateDocumentCommand = viewRuntime.fn(
   { concurrent: true },
 );
 
-const awaitDetached = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
-  Effect.flatMap(Effect.forkDetach(effect), (fiber) => Fiber.join(fiber));
-
+/**
+ * Writes plugin data to disk. It waits one turn first, so the changes of one
+ * task reach disk in one write; a close in that turn skips the write. Once
+ * the write starts it finishes, even when the view closes:
+ * `PluginSettings.flush` runs uninterruptible.
+ */
 const flushDocument = Effect.andThen(
   Effect.yieldNow,
-  PluginSettings.use((settings) => awaitDetached(settings.flush)),
+  PluginSettings.use((settings) => settings.flush),
 );
 
 export class LibraryViewStorage {
@@ -57,8 +56,15 @@ export class LibraryViewStorage {
   readonly #registry;
   readonly #toolbar;
   #release: (() => void) | null;
+  /**
+   * Runs the writes. Its fibers stand apart from the registry's nodes, so a
+   * write's wait ends with the write even when the plugin disposes the
+   * registry first, as it does while a reload closes the view.
+   */
   #runner: ViewRunner | null = null;
   #taken: string | null = null;
+  /** What waits for a write; a close ends each wait. */
+  readonly #waiting = new Set<() => void>();
 
   constructor(registry: ViewRegistryHandle, toolbar: () => string | null) {
     this.#registry = registry;
@@ -87,19 +93,16 @@ export class LibraryViewStorage {
     };
   }
 
-  async load(): Promise<boolean> {
+  async load(): Promise<void> {
     this.#release ??= this.#hold();
     this.#registry.refresh(savedDocumentAtom);
-    const runner = this.#runner!;
-    if (!(await readOnView(runner.run, this.#registry, savedDocumentAtom)))
-      return false;
+    await waitForRead(this.#registry, savedDocumentAtom, new Set());
     const saved = Option.getOrElse(
       AsyncResult.value(this.#registry.get(savedDocumentAtom)),
       () => DEFAULT_LIBRARY_VIEW_DOCUMENT,
     );
     this.#registry.set(this.model.document, saved);
     this.#taken = this.#toolbar();
-    return true;
   }
 
   document(): LibraryViewDocument {
@@ -115,42 +118,36 @@ export class LibraryViewStorage {
     this.#registry.set(this.model.document, change(this.document()));
   }
 
-  #requestSave(): void {
+  /**
+   * Write the document to disk. Settles once the writes asked for so far
+   * end, or the storage closes; rejects where a write failed.
+   */
+  async save(): Promise<void> {
     this.#registry.set(this.model.save, { document: this.document() });
+    if (!this.#runner) return;
+    const written = answerOf(this.#runner.run(flushDocument), undefined);
+    let finish = () => {};
+    const closed = new Promise<void>((resolve) => {
+      finish = resolve;
+      this.#waiting.add(finish);
+    });
+    try {
+      await Promise.race([written, closed]);
+    } finally {
+      this.#waiting.delete(finish);
+    }
   }
 
-  #flush<E>(flushing: Effect.Effect<void, E, ViewServices>): Promise<void> {
-    if (!this.#runner) return Promise.resolve();
-    return answerOf(this.#runner.run(flushing), undefined);
-  }
-
-  keep(
-    failureMessage: string,
-    change?: (doc: LibraryViewDocument) => LibraryViewDocument,
+  change(
+    change: (doc: LibraryViewDocument) => LibraryViewDocument,
   ): Promise<void> {
-    if (change) this.set(change);
-    this.#requestSave();
-    return this.#flush(
-      flushDocument.pipe(
-        recover(
-          (cause) =>
-            Effect.logWarning(failureMessage).pipe(
-              Effect.annotateLogs({ error: Cause.squash(cause) }),
-              withLogCategory("library-view"),
-            ),
-          Effect.void,
-        ),
-      ),
-    );
-  }
-
-  save(): Promise<void> {
-    this.#requestSave();
-    return this.#flush(flushDocument);
+    this.set(change);
+    return this.save();
   }
 
   close(): void {
     this.#release?.();
     this.#release = null;
+    for (const finish of this.#waiting) finish();
   }
 }

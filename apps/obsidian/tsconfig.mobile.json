@@ -1,14 +1,16 @@
 {
   "$schema": "https://www.schemastore.org/tsconfig",
+  // The Node-free host (src/__fixtures__/mobile-host/): its program names
+  // no Node types itself. A dependency's typings (liquidjs, undici-types)
+  // still bring in @types/node, so scripts/check-mobile-host.ts reads the
+  // program's file list for a desktop file instead.
   "extends": "./tsconfig.app.json",
   "compilerOptions": {
     "types": []
   },
   "include": [
-    "./src/obsidian/mobile/body.ts",
-    "./src/obsidian/floor.ts",
-    "./src/obsidian/below-floor.ts",
-    "./src/obsidian/mobile/host.check.ts",
+    "./src/__fixtures__/mobile-host/host.check.ts",
+    // The build constants and asset modules the features read.
     "./src/env.d.ts",
     "../../packages/obsidian-kit/src/typings/*.d.ts"
   ],

@@ -4,6 +4,7 @@ import type {
   PaperMatch,
   ScannedNote,
 } from "#core/link-notes/plan.ts";
+// Reads the notes of a folder and finds the paper of each one.
 import { Effect } from "effect";
 
 import { CitationLookup } from "@zotlit/citations/obsidian/citation-index/lookup-service.ts";
@@ -13,7 +14,10 @@ import {
 } from "@zotlit/obsidian-kit/ensure-folder.ts";
 import { MetadataCache } from "@zotlit/obsidian-kit/obsidian-metadata-cache.ts";
 import { Vault } from "@zotlit/obsidian-kit/obsidian-vault.ts";
-import { FIELD_ZOTERO_KEY } from "@zotlit/plugin-kernel/constants.ts";
+import {
+  FIELD_ZOTERO_KEY,
+  FIELD_ZOTERO_NOTE_KEY,
+} from "@zotlit/plugin-kernel/constants.ts";
 import { LibraryScope } from "@zotlit/plugin-services/obsidian/library-scope/service.ts";
 import { NoteIndex } from "@zotlit/plugin-services/obsidian/note-index/service.ts";
 import { ZoteroReads } from "@zotlit/zotero-reads/client/service.ts";
@@ -22,6 +26,7 @@ import type { WorkLabelSource } from "@zotlit/zotero-reads/contract/rpc.ts";
 import { parseIndexedKey } from "@zotlit/zotero-types/keys";
 
 import { firstMatch, noteClues, planLinks } from "#core/link-notes/plan.ts";
+import { hasReadableProperties } from "#core/link-notes/zotero-key.ts";
 
 export type LinkNotesServices =
   | CitationLookup
@@ -71,17 +76,26 @@ export const scanFolder = Effect.fn("LinkNotes.scanFolder")(function* (
     (file) =>
       Effect.gen(function* () {
         const frontmatter = (yield* metadata.fileCache(file))?.frontmatter;
-        if (frontmatter && Object.hasOwn(frontmatter, FIELD_ZOTERO_KEY))
-          return { file, clues: null };
+        if (
+          frontmatter &&
+          (Object.hasOwn(frontmatter, FIELD_ZOTERO_KEY) ||
+            Object.hasOwn(frontmatter, FIELD_ZOTERO_NOTE_KEY))
+        )
+          return { file, state: "linked" as const };
         const text = yield* vault.cachedRead(file);
+        if (!hasReadableProperties(text))
+          return { file, state: "unreadable" as const };
         return {
           file,
+          state: "searched" as const,
           clues: noteClues({ basename: file.basename, frontmatter, text }),
         };
       }),
     { concurrency: 1 },
   );
-  const clues = read.flatMap(({ clues }) => clues ?? []);
+  const clues = read.flatMap((note) =>
+    note.state === "searched" ? note.clues : [],
+  );
   const citekeys = [
     ...new Set(
       clues.flatMap((clue) => (clue.source === "link" ? [] : [clue.citekey])),
@@ -123,15 +137,19 @@ export const scanFolder = Effect.fn("LinkNotes.scanFolder")(function* (
       };
     return { kind: "missing" };
   };
-  const scanned = read.map(({ file, clues }): ScannedNote =>
-    clues === null
-      ? { path: file.path, linked: true }
-      : { path: file.path, linked: false, ...firstMatch(clues, matchOf) },
+  const scanned = read.map((note): ScannedNote =>
+    note.state === "searched"
+      ? {
+          path: note.file.path,
+          state: note.state,
+          ...firstMatch(note.clues, matchOf),
+        }
+      : { path: note.file.path, state: note.state },
   );
   yield* noteIndex.whenIndexed;
   const literatureNotes = new Map<string, readonly string[]>();
   for (const note of scanned)
-    if (!note.linked && note.match.kind === "unique") {
+    if (note.state === "searched" && note.match.kind === "unique") {
       const { indexedKey } = note.match;
       const held = yield* noteIndex.getNotesByItemKey(indexedKey);
       literatureNotes.set(

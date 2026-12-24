@@ -1,9 +1,13 @@
 import { defineConfig } from "oxlint";
 
-import { nonEffectConfig } from "@zotlit/config/oxlint";
+import baseConfig, {
+  engineBoundaryRules,
+  engineNodeOnlyOverride,
+} from "@zotlit/config/oxlint";
 
 export default defineConfig({
-  extends: [nonEffectConfig],
-  // lezer-generator writes this code.
+  extends: [baseConfig],
+  rules: engineBoundaryRules(),
+  overrides: [engineNodeOnlyOverride()],
   ignorePatterns: ["src/generated/**"],
 });

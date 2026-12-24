@@ -1,7 +1,12 @@
 import type { ZoteroDatabase } from "#client/database.ts";
-import { sql } from "drizzle-orm";
+import type { QueryRow } from "#queries/_shared.ts";
 
 import { defineToString } from "./to-string.ts";
+
+import {
+  collectionIDsByItemQuery,
+  collectionNodesByLibraryQuery,
+} from "#queries/collections.ts";
 
 /**
  * A Zotero collection an item belongs to, in the template vocabulary. Coerces
@@ -22,46 +27,156 @@ export interface TemplateCollection {
   path: readonly string[];
 }
 
+type CollectionNodeRow = QueryRow<typeof collectionNodesByLibraryQuery>;
+
+/** Internal node form: the nodes-query row with Zotero column names normalized. */
+interface CollectionNode {
+  collectionID: number;
+  name: string;
+  key: string;
+  parentID: number | null;
+}
+
+function toNodeMap(
+  rows: readonly CollectionNodeRow[],
+): ReadonlyMap<number, CollectionNode> {
+  return new Map(
+    rows.map((row) => [
+      row.collectionID,
+      {
+        collectionID: row.collectionID,
+        name: row.collectionName,
+        key: row.key,
+        parentID: row.parentCollectionID,
+      },
+    ]),
+  );
+}
+
 const byName = (a: TemplateCollection, b: TemplateCollection): number =>
   a.name.localeCompare(b.name);
 
-export function getItemCollections(
-  db: ZoteroDatabase,
-  itemIDs: readonly number[],
-): Map<number, TemplateCollection[]> {
-  const result = new Map<number, TemplateCollection[]>(
-    itemIDs.map((itemID) => [itemID, []]),
-  );
-  if (itemIDs.length === 0) return result;
-  const rows = db.all<{
-    itemID: number;
-    key: string;
-    name: string;
-    path: string;
-  }>(sql`with recursive branch(itemID, leaf, key, leafName, ancestor, parentID, depth) as (
-      select m.itemID, c.collectionID, c.key, c.collectionName, c.collectionName, c.parentCollectionID, 0
-        from json_each(${JSON.stringify([...new Set(itemIDs)])}) j
-        cross join collectionItems m on m.itemID = j.value
-        cross join collections c on c.collectionID = m.collectionID
-        where not exists (select 1 from deletedCollections d where d.collectionID = c.collectionID)
-          and not exists (select 1 from deletedItems d where d.itemID = m.itemID)
-      union all
-      select b.itemID, b.leaf, b.key, b.leafName, p.collectionName, p.parentCollectionID, b.depth + 1
-        from branch b cross join collections p on p.collectionID = b.parentID
-        where not exists (select 1 from deletedCollections d where d.collectionID = p.collectionID)
-    )
-    select itemID, key, leafName as name, json_group_array(ancestor order by depth desc) as path
-      from branch group by itemID, leaf order by itemID, leaf`);
-  for (const row of rows)
-    result.get(row.itemID)?.push({
-      key: row.key,
-      name: row.name,
-      path: JSON.parse(row.path) as string[],
+/**
+ * Per-batch memo for resolving an item's collections into `TemplateCollection` objects.
+ * Owns four things so the cost stays cheap across a batch:
+ *
+ * 1. A lazy per-library bulk load of every non-trashed collection node,
+ *    cached so each library loads once.
+ * 2. A resolved-path cache keyed by the globally-unique `collectionID`, so a
+ *    shared ancestor's path is built once.
+ * 3. The in-memory ancestor walk, which truncates at the first parent absent
+ *    from the node set (a live collection under a trashed parent roots there).
+ * 4. An itemID-level result cache, so a repeat `byItemIDs` call for the same
+ *    itemID within this instance's lifetime skips the membership query too.
+ *
+ * Hold one instance across a batch (like a `GroupIDMemo`); discard per single op.
+ * @see collectionNodesByLibraryQuery
+ */
+export class CollectionCache {
+  readonly #nodesByLibrary = new Map<
+    number,
+    ReadonlyMap<number, CollectionNode>
+  >();
+  readonly #resolved = new Map<number, TemplateCollection>();
+  readonly #byItem = new Map<number, TemplateCollection[]>();
+
+  /** Resolve each item's collections, sorted by name within each item. */
+  byItemIDs(
+    db: ZoteroDatabase,
+    libraryID: number,
+    itemIDs: readonly number[],
+  ): Map<number, TemplateCollection[]> {
+    const nodes = this.#nodes(db, libraryID);
+    const result = new Map<number, TemplateCollection[]>();
+    for (const itemID of itemIDs) {
+      const cached = this.#byItem.get(itemID);
+      if (cached) {
+        result.set(itemID, cached);
+        continue;
+      }
+      const rows = collectionIDsByItemQuery.prepared(db).all({ itemID });
+      const collections = this.#resolveItem(rows, nodes);
+      this.#byItem.set(itemID, collections);
+      result.set(itemID, collections);
+    }
+    return result;
+  }
+
+  #resolveItem(
+    rows: readonly { collectionID: number }[],
+    nodes: ReadonlyMap<number, CollectionNode>,
+  ): TemplateCollection[] {
+    const collections: TemplateCollection[] = [];
+    for (const { collectionID } of rows) {
+      const resolved = this.#resolvePath(collectionID, nodes);
+      if (resolved) collections.push(resolved);
+    }
+    return collections.toSorted(byName);
+  }
+
+  #nodes(
+    db: ZoteroDatabase,
+    libraryID: number,
+  ): ReadonlyMap<number, CollectionNode> {
+    return (
+      this.#nodesByLibrary.get(libraryID) ??
+      this.#storeNodes(
+        libraryID,
+        collectionNodesByLibraryQuery.prepared(db).all({ libraryID }),
+      )
+    );
+  }
+
+  #storeNodes(
+    libraryID: number,
+    rows: readonly CollectionNodeRow[],
+  ): ReadonlyMap<number, CollectionNode> {
+    const nodes = toNodeMap(rows);
+    this.#nodesByLibrary.set(libraryID, nodes);
+    return nodes;
+  }
+
+  /**
+   * Walk ancestors to build the root→leaf path, memoizing per collectionID.
+   * A `parentID` absent from `nodes` (its parent is trashed) truncates the path,
+   * rooting it at the first live node — never throwing, never including the
+   * trashed parent.
+   *
+   * The recursion needs no cycle guard: Zotero rejects reparenting a collection
+   * into itself or any of its own descendants, so `parentCollectionID` is always
+   * an acyclic tree and the walk terminates at a `null` or trashed parent.
+   * @see https://github.com/zotero/zotero/blob/9.0.3/chrome/content/zotero/xpcom/data/collection.js#L250-L283 throws
+   *   "Cannot move collection into itself!" and "into one of its own descendents".
+   * @returns `undefined` when the collection itself is absent from `nodes` (trashed).
+   */
+  #resolvePath(
+    collectionID: number,
+    nodes: ReadonlyMap<number, CollectionNode>,
+  ): TemplateCollection | undefined {
+    const memoized = this.#resolved.get(collectionID);
+    if (memoized) return memoized;
+
+    const node = nodes.get(collectionID);
+    if (!node) return undefined;
+
+    const parentPath =
+      node.parentID == null
+        ? []
+        : (this.#resolvePath(node.parentID, nodes)?.path ?? []);
+    const collection = toTemplateCollection({
+      key: node.key,
+      name: node.name,
+      path: [...parentPath, node.name],
     });
-  for (const collections of result.values()) collections.sort(byName);
-  return result;
+    this.#resolved.set(collectionID, collection);
+    return collection;
+  }
 }
 
+/**
+ * Give a plain collection record its string coercion to `name`. A collection
+ * that crossed a structured clone has lost it; this restores it.
+ */
 export function toTemplateCollection(
   collection: TemplateCollection,
 ): TemplateCollection {

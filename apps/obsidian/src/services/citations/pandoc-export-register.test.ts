@@ -7,31 +7,15 @@ import {
   FileSystem,
   ManagedRuntime,
 } from "effect";
-import {
-  mkdir,
-  mkdtemp,
-  readdir,
-  readFile,
-  rm,
-  writeFile,
-} from "node:fs/promises";
+import { mkdtemp, readdir, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import type { App, Command, Plugin } from "obsidian";
 import { TFile } from "obsidian";
-import {
-  afterAll,
-  afterEach,
-  beforeAll,
-  beforeEach,
-  describe,
-  expect,
-  it,
-  vi,
-} from "vitest";
+import type { App, Command, FileSystemAdapter, Plugin } from "obsidian";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { nodeFileSystem } from "@zotlit/citations/__fixtures__/pandoc/file-effects.ts";
-import { openPandocExportModal } from "@zotlit/citations/desktop/pandoc-export/modal.ts";
+import type { InstalledCslStyle } from "@zotlit/citations/core/pandoc/csl-style.ts";
 import {
   exportWithCitations,
   registerPandocExport,
@@ -42,23 +26,14 @@ import type {
 } from "@zotlit/citations/desktop/pandoc-export/register.ts";
 import { CitationLookup } from "@zotlit/citations/obsidian/citation-index/lookup-service.ts";
 import { CitationParse } from "@zotlit/citations/obsidian/citation-parse/service.ts";
-import type {
-  CitationEngine,
-  PreparedDocument,
-  RenderRequest,
-} from "@zotlit/citations/obsidian/pandoc/engine.ts";
+import type { CitationEngine } from "@zotlit/citations/obsidian/pandoc/engine.ts";
 import { ProfileStyles } from "@zotlit/citations/obsidian/pandoc/profile-styles.ts";
 import { PandocEngine } from "@zotlit/citations/obsidian/pandoc/service.ts";
-import { scanNote } from "@zotlit/citations/worker/citation-index/scan-note.ts";
 import { profileReader } from "@zotlit/notes/__fixtures__/profile/reader.ts";
 import type { ProfileFixtureSettings as Settings } from "@zotlit/notes/__fixtures__/profile/reader.ts";
 import type { ResolvedLiteratureNoteProfileBindings } from "@zotlit/notes/obsidian/profile/bindings.ts";
 import { defaultProfileStyle } from "@zotlit/notes/obsidian/profile/profile-styles.ts";
-import {
-  noticeContentOf,
-  testNotifier,
-} from "@zotlit/obsidian-kit/__fixtures__/notifier.ts";
-import { testPluginHost } from "@zotlit/obsidian-kit/__fixtures__/plugin-host.ts";
+import { testNotifier } from "@zotlit/obsidian-kit/__fixtures__/notifier.ts";
 // @vitest-environment happy-dom
 import {
   ButtonComponent,
@@ -66,12 +41,7 @@ import {
   Modal,
   settingsOf,
 } from "@zotlit/obsidian-kit/__mocks__/obsidian.ts";
-import { noticeText } from "@zotlit/obsidian-kit/notice.ts";
-import type { NoticeMessage } from "@zotlit/obsidian-kit/notice.ts";
 import { Notifier } from "@zotlit/obsidian-kit/notifier.ts";
-import { MetadataCache } from "@zotlit/obsidian-kit/obsidian-metadata-cache.ts";
-import { Vault } from "@zotlit/obsidian-kit/obsidian-vault.ts";
-import { PluginHost } from "@zotlit/obsidian-kit/plugin-host.ts";
 import type { ProfileId } from "@zotlit/obsidian-kit/profile-stamp.ts";
 import { stubService } from "@zotlit/plugin-kernel/__fixtures__/service-stub.ts";
 import { effectBridge } from "@zotlit/plugin-kernel/effect-bridge.ts";
@@ -79,16 +49,64 @@ import { ZoteroHttp } from "@zotlit/plugin-kernel/zotero-http.ts";
 import * as m from "@zotlit/plugin-messages/messages.ts";
 import { ZoteroPref } from "@zotlit/plugin-services/core/zotero-pref/service.ts";
 import type { ZoteroPrefSnapshot } from "@zotlit/plugin-services/core/zotero-pref/service.ts";
-import { ManagedBinaryError } from "@zotlit/plugin-services/obsidian/managed-binary/pack-binary.ts";
 import { PluginSettings } from "@zotlit/plugin-services/obsidian/settings/service.ts";
-import { anyOf } from "@zotlit/shared/__fixtures__/matchers";
 import { lookupAnswer } from "@zotlit/zotero-reads/__fixtures__/citation-lookup.ts";
 import { ZoteroReads } from "@zotlit/zotero-reads/client/service.ts";
 
-import { defaults } from "#obsidian/settings/schema.ts";
+import { defaults } from "@/services/settings/schema.ts";
 
-const exportRun = { unload: false };
-let dataDir: string;
+/** The styles Zotero has installed while the export dialog is open. */
+const zotero = vi.hoisted(() => ({ styles: [] as InstalledCslStyle[] }));
+/** How the stubbed export run ends. */
+const exportRun = vi.hoisted(() => ({
+  /** Interrupt the run, as unloading the plugin does. */
+  unload: false,
+}));
+
+vi.mock(
+  "@zotlit/citations/desktop/pandoc/styles.ts",
+  async (importOriginal) => {
+    const actual =
+      await importOriginal<
+        typeof import("@zotlit/citations/desktop/pandoc/styles.ts")
+      >();
+    return {
+      ...actual,
+      // An installed style resolves as Zotero lists it; anything else takes the
+      // real resolver's answer for a data directory that holds no styles.
+      resolveInstalledStyle: (
+        ...args: Parameters<typeof actual.resolveInstalledStyle>
+      ) => {
+        const listed = zotero.styles.find(({ id }) => id === args[1].styleId);
+        return listed
+          ? Effect.succeed({
+              kind: "installed" as const,
+              styleId: listed.id,
+              title: listed.title,
+              parentId: undefined,
+              xml: "<style/>",
+            })
+          : actual.resolveInstalledStyle(...args);
+      },
+    };
+  },
+);
+vi.mock(
+  "@zotlit/citations/desktop/pandoc/export.ts",
+  async (importOriginal) => ({
+    ...(await importOriginal<
+      typeof import("@zotlit/citations/desktop/pandoc/export.ts")
+    >()),
+    exportCitedDocument: () =>
+      exportRun.unload
+        ? Effect.interrupt
+        : Effect.succeed({ output: new Uint8Array() }),
+  }),
+);
+vi.mock("@zotlit/citations/desktop/pandoc/installed-styles.ts", () => ({
+  listInstalledStylesOrNone: () => Effect.succeed(zotero.styles),
+}));
+const DATA_DIR = "/zotero";
 const BASE_PATH = "/vault";
 const NOTE_STYLE = {
   id: "http://www.zotero.org/styles/note-numbered",
@@ -98,22 +116,12 @@ const VAULT_STYLE = {
   id: "http://www.zotero.org/styles/vault-prose",
   title: "Vault prose",
 };
-const styleXml = ({ id, title }: { id: string; title: string }) =>
-  `<?xml version="1.0" encoding="utf-8"?>
-<style xmlns="http://purl.org/net/xbiblio/csl" class="in-text" version="1.0">
-  <info>
-    <title>${title}</title>
-    <id>${id}</id>
-    <updated>2020-01-01T00:00:00+00:00</updated>
-  </info>
-  <citation><layout><text variable="citation-number"/></layout></citation>
-  <bibliography><layout><text variable="title"/></layout></bibliography>
-</style>`;
 const MISSING_STYLE_ID = "http://www.zotero.org/styles/missing-profile-style";
 const PROFILE_ID = "Aa1Bb2Cc3Dd4" as ProfileId;
 
 interface VaultOptions {
   fileSystem?: FileSystem.FileSystem;
+  /** The properties the active note carries; `undefined` leaves no note active. */
   note?: Record<string, unknown>;
   settings?: Partial<Settings> &
     Pick<
@@ -121,26 +129,22 @@ interface VaultOptions {
       "citation.references-style"
     >;
   engineInstalled?: boolean;
-  engineStarts?: boolean;
+  /** Where the vault stands on disk, which is where an export is written. */
   basePath?: string;
 }
 
+/** One vault the built-in export command is registered in, on one note. */
 function openVault({
   note,
   settings = {},
   engineInstalled = true,
-  engineStarts = true,
   basePath = BASE_PATH,
   fileSystem = nodeFileSystem,
 }: VaultOptions = {}) {
   const file = markdownFile("draft.md");
   const frontmatter = note ?? {};
+  // The export stub above still needs an available engine handle.
   const getEngine = vi.fn(() => Promise.resolve({}));
-  const rendered: RenderRequest[] = [];
-  const prepared: PreparedDocument = {
-    citedIds: [],
-    withCitedIds: () => prepared,
-  };
   let command: Command | undefined;
   const {
     ["citation.references-style"]: referencesStyle,
@@ -162,38 +166,35 @@ function openVault({
     },
   };
 
+  const app = stubService<App>("App", {
+    workspace: stubService<App["workspace"]>("Workspace", {
+      getActiveFile: () => (note ? file : null),
+    }),
+    metadataCache: stubService<App["metadataCache"]>("MetadataCache", {
+      getFileCache: () => ({ frontmatter }),
+    }),
+    vault: stubService<App["vault"]>("Vault", {
+      adapter: stubService<FileSystemAdapter>("FileSystemAdapter", {
+        getBasePath: () => basePath,
+      }),
+      getName: () => "Research",
+      cachedRead: () => Promise.resolve("[[Doe 2020]]\n"),
+    }),
+  });
+
   const reader = profileReader(resolvedSettings, {
     getFileCache: () => ({ frontmatter }),
   });
   const notifier = testNotifier();
   const runtime = ManagedRuntime.make(notifier.layer);
   runtimes.push(runtime);
-  const base = effectBridge(runtime);
-  const runs: Promise<unknown>[] = [];
-  const bridge: typeof base = {
-    ...base,
-    runPromiseExit: (effect, options) => {
-      const started = Promise.withResolvers<unknown>();
-      runs.push(started.promise);
-      const run = base.runPromiseExit(effect, options);
-      started.resolve(run);
-      return run;
-    },
-  };
-  const noticeWaiters: (() => void)[] = [];
-  const opened = Promise.withResolvers<unknown>();
-  const open = Object.getOwnPropertyDescriptor(Modal.prototype, "open")!
-    .value as (this: Modal) => void;
-  vi.spyOn(Modal.prototype, "open").mockImplementation(function (this: Modal) {
-    open.call(this);
-    opened.resolve(runs.at(-1)!);
-  });
+  const bridge = effectBridge(runtime);
   const context = Context.make(
     ZoteroPref,
     stubService<ZoteroPref["Service"]>("ZoteroPref", {
       current: Effect.succeed(
         stubService<ZoteroPrefSnapshot>("ZoteroPrefSnapshot", {
-          dataDir,
+          dataDir: DATA_DIR,
           httpPort: 23119,
         }),
       ),
@@ -220,46 +221,23 @@ function openVault({
     ),
     Context.add(FileSystem.FileSystem, fileSystem),
     Context.add(
-      Vault,
-      stubService<Vault["Service"]>("Vault", {
-        cachedRead: () => Effect.succeed("[[Doe 2020]]\n"),
-      }),
-    ),
-    Context.add(
-      MetadataCache,
-      stubService<MetadataCache["Service"]>("MetadataCache", {
-        fileCache: () => Effect.succeed({ frontmatter }),
-        firstLinkpathDest: () => Effect.succeed(null),
-      }),
-    ),
-    Context.add(
       PandocEngine,
       stubService<PandocEngine["Service"]>("PandocEngine", {
-        current: Effect.sync(() =>
-          !engineInstalled
-            ? { kind: "pack-absent" }
-            : engineStarts
-              ? { kind: "ready", version: "test" }
-              : null,
+        getStatus: Effect.succeed(
+          engineInstalled
+            ? {
+                kind: "installed",
+                version: "test",
+                binary: {
+                  directory: "pandoc-engine",
+                  name: "pandoc.wasm",
+                },
+              }
+            : { kind: "absent" },
         ),
-        getEngine: Effect.suspend(
-          (): Effect.Effect<unknown, ManagedBinaryError> => {
-            if (engineStarts) return Effect.promise(() => getEngine());
-            return Effect.fail(
-              ManagedBinaryError.make({
-                message: "The Resource Pack gave no Pandoc engine",
-                status: { kind: "pack-damaged" },
-              }),
-            );
-          },
-        ).pipe(
+        getEngine: Effect.promise(() => getEngine()).pipe(
           Effect.map(() =>
             stubService<CitationEngine>("CitationEngine", {
-              prepareDocument: async () => prepared,
-              renderPrepared: async (request) => {
-                rendered.push(request);
-                return new Uint8Array();
-              },
               [Symbol.asyncDispose]: async () => {},
             }),
           ),
@@ -268,16 +246,7 @@ function openVault({
     ),
     Context.add(
       CitationParse,
-      stubService<CitationParse["Service"]>("CitationParse", {
-        parse: ({ path, generation, text }) =>
-          exportRun.unload
-            ? Effect.interrupt
-            : Effect.succeed({ path, generation, record: scanNote(text) }),
-      }),
-    ),
-    Context.add(
-      PluginHost,
-      testPluginHost({ manifest: { id: "zotlit" } }).host,
+      stubService<CitationParse["Service"]>("CitationParse", {}),
     ),
     Context.add(
       ZoteroHttp,
@@ -293,36 +262,25 @@ function openVault({
       Notifier,
       Notifier.of({
         ...notifier.service,
-        progress: Effect.map(notifier.service.progress, (progress) => ({
-          setMessage: (message) =>
-            Effect.tap(progress.setMessage(message), () =>
-              Effect.sync(() => {
-                for (const resolve of noticeWaiters.splice(0)) resolve();
-              }),
-            ),
-        })),
         track: (notice) => runtime.runSync(Notifier).track(notice),
       }),
     ),
   );
   const deps: PandocExportDeps = {
-    app: stubService<App>("App", {}),
-    vault: { basePath, vaultName: "Research" },
+    app,
     bridge,
+    openSettings: () => undefined,
     context,
-    openModal: openPandocExportModal,
   };
   registerPandocExport(
-    stubService<Pick<Plugin, "addCommand">>("Plugin", {
+    stubService<Pick<Plugin, "addCommand" | "app">>("Plugin", {
+      app,
       addCommand: (added: Command) => {
         command = added;
         return added;
       },
     }),
-    {
-      ...deps,
-      workspace: { getActiveFile: Effect.succeed(note ? file : null) },
-    },
+    deps,
   );
 
   if (!command) throw new Error("the export registered no command");
@@ -331,32 +289,18 @@ function openVault({
     file,
     close: () => runtime.dispose(),
     notices: notifier.notices,
+    /** Whether the engine was ever asked to convert anything. */
     converted: () => getEngine.mock.calls.length > 0,
-    rendered,
+    /** The command palette entry, as the palette offers it. */
     offered: () => palette.checkCallback?.(true) === true,
+    /** Run one export of the note, as the palette entry does. */
     export: runExport,
+    /** Run one export, and read the dialog it opens. */
     openDialog: () => dialog(runExport()),
-    runFromPalette() {
-      const started = runs.length;
+    /** Run the command from the palette, and read the dialog it opens. */
+    openDialogFromPalette() {
       palette.checkCallback?.(false);
-      return runs[started]!;
-    },
-    async openDialogFromPalette() {
-      const started = runs.length;
-      palette.checkCallback?.(false);
-      const run = runs[started]!;
-      return Object.assign(await dialog(null), { run });
-    },
-    async noticeWhere<T>(
-      pick: (messages: NoticeMessage[]) => T | undefined,
-    ): Promise<T> {
-      for (;;) {
-        const found = pick(
-          notifier.notices.flatMap((notice) => notice.messages),
-        );
-        if (found !== undefined) return found;
-        await new Promise<void>((resolve) => noticeWaiters.push(resolve));
-      }
+      return dialog(null);
     },
   };
 
@@ -369,23 +313,32 @@ function openVault({
     throw Cause.squash(exit.cause);
   }
 
+  /**
+   * The dialog an export opened.
+   *
+   * @param outcome how the export ends, where the test holds it.
+   */
   async function dialog(outcome: Promise<PandocExportOutcome> | null) {
-    await opened.promise;
-    expect(Modal.instances).toHaveLength(1);
+    await vi.waitFor(() => expect(Modal.instances).toHaveLength(1));
     const modal = Modal.instances.at(-1)!;
     const rows = settingsOf(modal.contentEl);
     const [format, style] = rows
       .flatMap((row) => row.components)
       .filter((component) => component instanceof DropdownComponent);
-    expect(style!.options.length).toBeGreaterThan(1);
+    // The listing lands after the dialog is built, so the entries the user
+    // reads are the ones the resolved listing left in the picker.
+    await vi.waitFor(() => expect(style!.options.length).toBeGreaterThan(1));
     return {
       format: format!,
       style: style!,
+      /** What the dialog says under the style picker. */
       styleNote: () =>
         rows.find((row) => row.name === m.pandoc_export_style_name())?.desc,
+      /** The destination the dialog names, as the user reads it. */
       destination: () =>
         rows.find((row) => row.name === m.pandoc_export_destination_name())
           ?.desc,
+      /** Dismiss the dialog without answering, as closing its window does. */
       dismiss: () => modal.close(),
       confirm: () =>
         rows
@@ -397,6 +350,7 @@ function openVault({
           )
           ?.click(),
       title: modal.title,
+      /** How the export ended. */
       outcome,
     };
   }
@@ -412,22 +366,11 @@ function markdownFile(path: string): TFile {
 const runtimes: ManagedRuntime.ManagedRuntime<Notifier, never>[] = [];
 afterEach(async () => {
   await Promise.all(runtimes.splice(0).map((runtime) => runtime.dispose()));
-  vi.restoreAllMocks();
 });
-
-beforeAll(async () => {
-  dataDir = await mkdtemp(join(tmpdir(), "zotlit-export-styles-"));
-  await mkdir(join(dataDir, "styles"));
-  await Promise.all(
-    [NOTE_STYLE, VAULT_STYLE].map((style, index) =>
-      writeFile(join(dataDir, "styles", `${index}.csl`), styleXml(style)),
-    ),
-  );
-});
-afterAll(() => rm(dataDir, { recursive: true, force: true }));
 
 beforeEach(() => {
   Modal.instances.length = 0;
+  zotero.styles = [NOTE_STYLE, VAULT_STYLE];
   exportRun.unload = false;
 });
 
@@ -439,8 +382,7 @@ describe("the Export note with citations command", () => {
       expect(Modal.instances.at(-1)?.isOpen).toBe(true);
       yield* Effect.promise(() => vault.close());
       expect(Modal.instances.at(-1)?.isOpen).toBe(false);
-      const outcome = yield* Effect.promise(() => dialog.outcome!);
-      expect(outcome).toEqual({
+      expect(yield* Effect.promise(() => dialog.outcome!)).toEqual({
         kind: "stopped",
       });
       expect(vault.converted()).toBe(false);
@@ -477,10 +419,9 @@ describe("the Export note with citations command", () => {
       expect(closed).toBe(false);
       writing.resolve();
       yield* Effect.promise(() => closing);
-      const file = yield* Effect.promise(() =>
-        readFile(join(basePath, "draft.docx")),
-      );
-      expect(file).toHaveLength(0);
+      expect(
+        yield* Effect.promise(() => readFile(join(basePath, "draft.docx"))),
+      ).toHaveLength(0);
     }),
   );
 
@@ -497,7 +438,7 @@ describe("the Export note with citations command", () => {
       kind: "failed",
       problem: {
         kind: "destination-unwritable",
-        detail: anyOf(String),
+        detail: expect.any(String),
       },
     });
     expect(await readdir(root)).toEqual([]);
@@ -552,7 +493,7 @@ describe("the Export note with citations command", () => {
 
     const dialog = await vault.openDialog();
     dialog.dismiss();
-    await dialog.outcome;
+    await vi.waitFor(() => expect(Modal.instances).toHaveLength(1));
 
     expect(vault.converted()).toBe(false);
   });
@@ -642,9 +583,6 @@ describe("the Export note with citations command", () => {
       destination: join(basePath, "draft.docx"),
       styleTitle: VAULT_STYLE.title,
     });
-    expect(
-      vault.rendered.map(({ format, styleXml }) => [format, styleXml]),
-    ).toEqual([["docx", styleXml(VAULT_STYLE)]]);
     expect(await readFile(join(basePath, "draft.docx"))).toHaveLength(0);
   });
 
@@ -658,71 +596,18 @@ describe("the Export note with citations command", () => {
 
     const dialog = await vault.openDialogFromPalette();
     dialog.confirm();
-    await dialog.run;
 
-    expect(await readdir(basePath)).toEqual(["draft.docx"]);
-    const done = m.notice_pandoc_export_done({
-      file: "draft.docx",
-      style: m.settings_citation_references_style_default(),
-    });
-    expect(
-      await vault.noticeWhere((messages) =>
-        messages.find((shown) => shown === done),
+    await vi.waitFor(async () =>
+      expect(await readdir(basePath)).toEqual(["draft.docx"]),
+    );
+    await vi.waitFor(() =>
+      expect(vault.notices.flatMap((notice) => notice.messages)).toContain(
+        m.notice_pandoc_export_done({
+          file: "draft.docx",
+          style: m.settings_citation_references_style_default(),
+        }),
       ),
-    ).toBe(done);
-  });
-
-  it("names the Resource Pack and opens its page where no pack is installed", async () => {
-    const open = vi.spyOn(window, "open").mockReturnValue(null);
-    const vault = openVault({ note: {}, engineInstalled: false });
-
-    expect(await vault.export()).toEqual({
-      kind: "engine-missing",
-      status: { kind: "pack-absent" },
-    });
-    await vault.runFromPalette();
-
-    const notice = await vault.noticeWhere((messages) =>
-      messages.find((message) => typeof message !== "string"),
     );
-    expect(Modal.instances).toHaveLength(0);
-    expect(noticeText(notice)).toContain(
-      m.notice_pandoc_export_engine_missing(),
-    );
-    expect(noticeText(notice)).toContain(
-      m.settings_resource_pack_status_absent(),
-    );
-    const [action] = noticeContentOf(notice).actions ?? [];
-    expect(action?.label).toBe(m.settings_resource_pack_open());
-    action?.run();
-    expect(open.mock.calls).toEqual([
-      ["obsidian://show-plugin?id=zotlit-resources"],
-    ]);
-  });
-
-  it("waits for a notice the export shows after the wait begins", async () => {
-    const vault = openVault({ note: {}, engineInstalled: false });
-
-    const shown = vault.noticeWhere((messages) =>
-      messages.find((message) => typeof message !== "string"),
-    );
-    await vault.runFromPalette();
-
-    expect(noticeText(await shown)).toContain(
-      m.notice_pandoc_export_engine_missing(),
-    );
-  });
-
-  it("answers a pack that gives no engine at the first borrow as a missing engine", async () => {
-    const vault = openVault({ note: {}, engineStarts: false });
-
-    const dialog = await vault.openDialog();
-    dialog.confirm();
-
-    expect(await dialog.outcome).toEqual({
-      kind: "engine-missing",
-      status: { kind: "pack-damaged" },
-    });
   });
 
   it("stops without a file where the export run is interrupted", async () => {

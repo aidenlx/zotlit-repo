@@ -10,14 +10,19 @@ import {
 const publisher = {
   "@type": "Organization",
   name: "ZotLit",
-  url: "https://zotlit.com",
-  logo: "https://zotlit.com/logo/zotlit-logo-512.png",
+  url: "https://zotlit.aidenlx.site",
+  logo: "https://zotlit.aidenlx.site/logo/zotlit-logo-512.png",
   sameAs: [
     "https://github.com/aidenlx/zotlit",
     "https://community.obsidian.md/plugins/zotlit",
   ],
 };
 
+// schema.org: TechArticle is an Article; headline, description,
+// datePublished, dateModified, author and image are CreativeWork properties,
+// and the dates take an ISO Date. Google reads `mainEntityOfPage` to tie the
+// article to its page, and lists datePublished, author and image among an
+// Article's recommended properties.
 describe("docsArticleSchema", () => {
   it("names the page's canonical URL, headline, description, card, author and its first and last commit days", () => {
     expect(
@@ -39,9 +44,10 @@ describe("docsArticleSchema", () => {
       inLanguage: "en",
       author: publisher,
       publisher,
-      url: "https://zotlit.com/docs/how-to/insert-citations",
-      mainEntityOfPage: "https://zotlit.com/docs/how-to/insert-citations",
-      image: "https://zotlit.com/og/docs/how-to/insert-citations.webp",
+      url: "https://zotlit.aidenlx.site/docs/how-to/insert-citations",
+      mainEntityOfPage:
+        "https://zotlit.aidenlx.site/docs/how-to/insert-citations",
+      image: "https://zotlit.aidenlx.site/og/docs/how-to/insert-citations.webp",
     });
   });
 
@@ -78,8 +84,9 @@ describe("lessonArticleSchema", () => {
       inLanguage: "en",
       author: publisher,
       publisher,
-      url: "https://zotlit.com/learn/cite-in-obsidian-with-zotero",
-      image: "https://zotlit.com/og/learn/cite-in-obsidian-with-zotero.webp",
+      url: "https://zotlit.aidenlx.site/learn/cite-in-obsidian-with-zotero",
+      image:
+        "https://zotlit.aidenlx.site/og/learn/cite-in-obsidian-with-zotero.webp",
     });
   });
 });
@@ -102,12 +109,14 @@ describe("changelogArticleSchema", () => {
       inLanguage: "zh-CN",
       author: publisher,
       publisher,
-      url: "https://zotlit.com/zh-CN/changelog/2.2.2",
-      image: "https://zotlit.com/og/zh-CN/changelog/2.2.2/image.webp",
+      url: "https://zotlit.aidenlx.site/zh-CN/changelog/2.2.2",
+      image: "https://zotlit.aidenlx.site/og/zh-CN/changelog/2.2.2/image.webp",
     });
   });
 });
 
+// schema.org: FAQPage.mainEntity holds Questions; each Question's `name` is
+// the question and its `acceptedAnswer` an Answer whose `text` is the answer.
 describe("faqPageSchema", () => {
   it("publishes each question with its accepted answer, in page order", () => {
     expect(
@@ -121,7 +130,7 @@ describe("faqPageSchema", () => {
     ).toEqual({
       "@context": "https://schema.org",
       "@type": "FAQPage",
-      url: "https://zotlit.com/docs/answers/zotero-and-obsidian-versions",
+      url: "https://zotlit.aidenlx.site/docs/answers/zotero-and-obsidian-versions",
       inLanguage: "en",
       mainEntity: [
         {

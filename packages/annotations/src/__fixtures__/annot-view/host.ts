@@ -1,5 +1,7 @@
 import { Effect, Layer, Scope, Stream } from "effect";
 import type * as Atom from "effect/reactivity/Atom";
+// A view registry over controlled repository and Zotero services for annotation tests.
+import { onTestFinished } from "vitest";
 
 import { layerHost } from "@zotlit/obsidian-kit/__fixtures__/obsidian-host-app.ts";
 import type { HostSources } from "@zotlit/obsidian-kit/__fixtures__/obsidian-host-app.ts";
@@ -9,10 +11,10 @@ import { makeViewRegistry } from "@zotlit/obsidian-kit/view-atoms.ts";
 import type { ViewServices } from "@zotlit/obsidian-kit/view-atoms.ts";
 import { CapabilityNotices } from "#obsidian/annotation-repository/notices.ts";
 import { AnnotationRepository } from "#obsidian/annotation-repository/service.ts";
-import { ExcerptDisplays } from "#obsidian/excerpt-image/display.ts";
+import { ExcerptDisplays } from "#desktop/excerpt-image/display.ts";
 import type {
   ExcerptImageDisplay,
-} from "#obsidian/excerpt-image/display.ts";
+} from "#desktop/excerpt-image/display.ts";
 import { DEFAULT_LIBRARY_SCOPE } from "@zotlit/zotero-reads/contract/library-scope.ts";
 import { LibraryScope } from "@zotlit/plugin-services/obsidian/library-scope/service.ts";
 import { LocalServer } from "@zotlit/plugin-services/core/local-server/service.ts";
@@ -27,7 +29,7 @@ import {
   annotationWriteCommand,
   openExcerptDemandCommand,
   refreshExcerptDisplayCommand,
-} from "#obsidian/annot-view/atoms.ts";
+} from "#desktop/annot-view/atoms.ts";
 import { createAnnotStore } from "#obsidian/annot-view/model.ts";
 
 export const ANNOT_PATHS: ZoteroPrefSnapshot = {
@@ -39,7 +41,6 @@ export const ANNOT_PATHS: ZoteroPrefSnapshot = {
   dataDir: "/zotero",
   databasePath: "/zotero/zotero.sqlite",
   sourceId: null,
-  acceptedSourceIds: [],
   baseAttachmentPath: null,
   httpPort: null,
 };
@@ -55,6 +56,7 @@ export type AnnotHostOptions<R = never> = {
   services?: Layer.Layer<R>;
 };
 
+/** Annotation services shared by the card-only and Query View test hosts. */
 export function layerAnnotServices<R = never>(
   options: AnnotHostOptions<R> = {},
 ) {
@@ -136,6 +138,11 @@ export function layerAnnotServices<R = never>(
   );
 }
 
+/**
+ * The view services a test registry holds beside the Obsidian host and
+ * {@link layerAnnotServices}. A test passes them as `unread`: the host's
+ * program registers more view services than this package does.
+ */
 export type UnreadViewServices = Exclude<
   ViewServices,
   | Layer.Success<ReturnType<typeof layerHost>>
@@ -172,4 +179,14 @@ export function makeAnnotHost<R = never>(
       await resource.close();
     },
   };
+}
+
+/** Consumer fixtures close their view before the test releases its services. */
+export function testAnnotHost<R = never>(
+  unread: Layer.Layer<UnreadViewServices>,
+  options: AnnotHostOptions<R> = {},
+) {
+  const host = makeAnnotHost(unread, options);
+  onTestFinished(() => host[Symbol.asyncDispose]());
+  return host;
 }

@@ -1,6 +1,5 @@
 import { Effect } from "effect";
 
-import { ItemQueryDatabase } from "@zotlit/db/item-query";
 import { withLogCategory } from "@zotlit/shared/logging";
 
 import type { CandidateDataset } from "./dataset.ts";
@@ -13,6 +12,7 @@ import {
 import type { TargetLibrary } from "./request.ts";
 import type { Tuning } from "./tuning.ts";
 
+/** Choose the candidate set or the scan independently for each Target Library. */
 export const runCandidatePass = Effect.fnUntraced(function* ({
   dataset,
   filter,
@@ -35,13 +35,7 @@ export const runCandidatePass = Effect.fnUntraced(function* ({
         })
       : null;
   const libraryRows = plan ? yield* dataset.readRowCount(library.libraryID) : 0;
-  const budgetBytes = plan ? (yield* ItemQueryDatabase).budgetBytes : 0;
-  const cap = plan
-    ? Math.min(
-        Math.floor(libraryRows * tuning.capRatio),
-        budgetBytes === undefined ? Infinity : Math.floor(budgetBytes / 512),
-      )
-    : null;
+  const cap = plan ? Math.floor(libraryRows * tuning.capRatio) : null;
   const outcome = plan
     ? yield* readDatasetCandidates(plan, {
         libraryID: library.libraryID,

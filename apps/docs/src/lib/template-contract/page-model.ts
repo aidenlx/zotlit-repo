@@ -1,6 +1,10 @@
+// Turns the Template Contract IR into the page model behind the generated
+// reference page: sections, tables, rows, normalized prose, and resolved links.
+//
+// Pure and framework-free — the emitter renders it to MDX, the table component
+// renders it to React, and both restate the contract identically.
+
 import { regex } from "arkregex";
-import type { Token } from "liquidjs";
-import { Tokenizer, TypeGuards } from "liquidjs";
 
 import type {
   ContractExample,
@@ -12,27 +16,96 @@ import type {
   ContractType,
 } from "@zotlit/db/contract/ir";
 
-import type {
-  Doc,
-  HelperPresentation,
-  InlineNode,
-  ItemTypeRow,
-  PageModel,
-  PageSection,
-  RowModel,
-  SectionValue,
-  TableModel,
-} from "./model.ts";
-import type { SectionSpec } from "./sections.ts";
 import { SECTIONS } from "./sections.ts";
+import type { SectionSpec } from "./sections.ts";
 
-import { inlineCodeSpans } from "#mdx-text";
+/** One run of a description: plain prose, inline code, or a resolved link. */
+export type InlineNode =
+  | { kind: "text"; value: string }
+  | { kind: "code"; value: string }
+  | { kind: "link"; href: string; text: string; code: boolean };
 
+/** A normalized doc comment: paragraphs of inline runs. */
+export type Doc = readonly (readonly InlineNode[])[];
+
+export interface PageModel {
+  sections: readonly PageSection[];
+  /** Members and types the contract leaves undocumented. */
+  warnings: readonly string[];
+}
+
+export interface PageSection {
+  id: string;
+  title: string;
+  level: 2 | 3;
+  /** Fixed page-template prose, emitted as MDX verbatim. */
+  lead?: string;
+  /** Hand-written partial inlined under this heading. */
+  include?: string;
+  /** The contract's own description of the sole type documented here. */
+  description: Doc;
+  tables: readonly TableModel[];
+  /** Options of a section documenting a union of string literals. */
+  values: readonly SectionValue[];
+  /** Rows of the item-type → `zt` field map. */
+  itemTypes: readonly ItemTypeRow[];
+}
+
+/** One option of a documented union of string literals. */
+export interface SectionValue {
+  value: string;
+  description: Doc;
+}
+
+export interface TableModel {
+  /** Element id the row anchors extend, e.g. `#creators-family`. */
+  id: string;
+  caption?: string;
+  /** The contract's own description of this table's type; empty unless the section documents several. */
+  description: Doc;
+  /** Rendered before every row name, e.g. `zt.`. */
+  prefix?: string;
+  rows: readonly RowModel[];
+}
+
+export interface RowModel {
+  name: string;
+  optional: boolean;
+  /** Compact type for the collapsed row. */
+  shortType: string;
+  /** Complete type for the expanded row. */
+  fullType: string;
+  /** Anchor of the section documenting this member's type. */
+  typeHref?: string;
+  description: Doc;
+  examples: readonly ContractExample[];
+  helper?: HelperPresentation;
+}
+
+/** How a function-valued member is written in each engine. */
+export interface HelperPresentation {
+  signature: string;
+  /** Plain access in Liquid, e.g. `{{ zt.noteLink }}`. */
+  liquid: string;
+  /** The call in Eta, e.g. `<%= zt.noteLink(alias, subpath) %>`. */
+  eta: string;
+  /** Liquid filter overriding the arguments, e.g. `{{ zt | note_link: alias, subpath }}`. */
+  filter?: string;
+}
+
+export interface ItemTypeRow {
+  itemType: string;
+  fields: readonly string[];
+}
+
+/** A member serialized as a path back to an object the root already emitted. */
 interface ReferenceTarget {
   path: string;
+  /** Anchor of the root section the path is rooted at. */
   href: string;
 }
 
+/** `specs` is the page template; tests pass a fixture one. */
 export function buildPageModel(
   ir: ContractIR,
   specs: readonly SectionSpec[] = SECTIONS,
@@ -51,6 +124,13 @@ export function buildPageModel(
   };
 }
 
+/** The section `id` documents; both renderers resolve a section id through here, so they fail alike. */
+export function sectionOf(model: PageModel, id: string): PageSection {
+  const section = model.sections.find((entry) => entry.id === id);
+  if (!section) throw new Error(`No contract section ${id}`);
+  return section;
+}
+
 interface BuildContext {
   ir: ContractIR;
   specs: readonly SectionSpec[];
@@ -58,6 +138,7 @@ interface BuildContext {
   warnings: string[];
 }
 
+/** The section documenting `type`, or `undefined` when the page template places none. */
 function sectionForType(
   specs: readonly SectionSpec[],
   type: string,
@@ -82,6 +163,7 @@ function collectReferences(
   return references;
 }
 
+/** Every named type the contract reaches needs a section, so none lands undocumented. */
 function assertEveryTypeIsPlaced(
   ir: ContractIR,
   specs: readonly SectionSpec[],
@@ -141,6 +223,11 @@ function namedType(ir: ContractIR, name: string): ContractNamedType {
   return type;
 }
 
+/**
+ * The tables a section holds, in order: one per object type it documents, plus
+ * one per object variant of a union it documents. The emitter and the link
+ * resolver both number rows off these ids, so they agree by construction.
+ */
 function sectionTables(spec: SectionSpec, ir: ContractIR): TableSlot[] {
   const objects = (spec.types ?? []).flatMap((name) =>
     variantsOf(name, namedType(ir, name)),
@@ -153,6 +240,7 @@ function sectionTables(spec: SectionSpec, ir: ContractIR): TableSlot[] {
   }));
 }
 
+/** A union of objects documents one table per variant; every other type documents one. */
 function variantsOf(
   name: string,
   type: ContractNamedType,
@@ -192,6 +280,7 @@ function itemTypeRows(ir: ContractIR): ItemTypeRow[] {
   }));
 }
 
+/** One table's place in its section: which type, which variant, under which id. */
 interface TableSlot {
   owner: string;
   object: ContractObject;
@@ -257,6 +346,12 @@ function buildRow(
   };
 }
 
+/**
+ * A doc comment writes its `@example` against the `zt` root, but the IR flattens
+ * an inherited member into every shape that carries it. Point the member's own
+ * accessor at this section's sample so a nested shape's example reads the
+ * property the row documents; everything else in the sample stays verbatim.
+ */
 function retarget(
   examples: readonly ContractExample[],
   name: string,
@@ -266,76 +361,11 @@ function retarget(
   if (sample === "zt") return examples;
   return examples.map((example) => ({
     ...example,
-    code: retargetLiquidExample(example.code, name, sample),
+    code: example.code.replaceAll(`zt.${name}`, `${sample}.${name}`),
   }));
 }
 
-function retargetLiquidExample(code: string, member: string, sample: string) {
-  const edits: Token[] = [];
-
-  function collectAccesses(token: Token | undefined) {
-    if (TypeGuards.isPropertyAccessToken(token)) {
-      const [root, field] = token.props;
-      if (
-        token.variable === undefined &&
-        TypeGuards.isWordToken(root) &&
-        root.getText() === "zt" &&
-        TypeGuards.isWordToken(field) &&
-        field.getText() === member
-      ) {
-        edits.push(root);
-      }
-      collectAccesses(token.variable);
-      token.props.forEach(collectAccesses);
-    } else if (TypeGuards.isFilteredValueToken(token)) {
-      token.initial.postfix.forEach(collectAccesses);
-      for (const filter of token.filters) {
-        for (const arg of filter.args) {
-          collectAccesses(Array.isArray(arg) ? arg[1] : arg);
-        }
-      }
-    } else if (TypeGuards.isRangeToken(token)) {
-      collectAccesses(token.lhs);
-      collectAccesses(token.rhs);
-    }
-  }
-
-  for (const token of new Tokenizer(code).readTopLevelTokens()) {
-    if (TypeGuards.isTagToken(token)) {
-      const tags =
-        token.name === "liquid"
-          ? token.tokenizer.readLiquidTagTokens()
-          : [token];
-      for (const { tokenizer } of tags) {
-        while (!tokenizer.end()) {
-          if (tokenizer.readOperator()) continue;
-          const value = tokenizer.readValue();
-          if (value) {
-            tokenizer.skipBlank();
-            if (tokenizer.peek() !== ":") collectAccesses(value);
-          } else {
-            tokenizer.advance();
-          }
-        }
-      }
-    } else if (TypeGuards.isOutputToken(token)) {
-      const output = new Tokenizer(
-        code,
-        undefined,
-        undefined,
-        token.contentRange,
-      );
-      collectAccesses(output.readFilteredValue());
-    }
-  }
-
-  let retargeted = code;
-  for (const { begin, end } of edits.toSorted((a, b) => b.begin - a.begin)) {
-    retargeted = retargeted.slice(0, begin) + sample + retargeted.slice(end);
-  }
-  return retargeted;
-}
-
+/** A link helper reaches the page either bare or as one option of `helper | null`. */
 function findHelper(type: ContractType): ContractHelper | undefined {
   switch (type.kind) {
     case "helper":
@@ -365,6 +395,7 @@ function presentHelper(
   };
 }
 
+/** Parameter names of a rendered signature, e.g. `alias`, `subpath`. */
 function parameterNames(signature: string): string[] {
   const parameters = signature.slice(1, signature.indexOf(")"));
   return parameters
@@ -373,6 +404,7 @@ function parameterNames(signature: string): string[] {
     .filter((parameter) => parameter.length > 0);
 }
 
+/** Section anchor for the type a member exposes, seen through arrays and `| null`. */
 function typeHrefFor(
   type: ContractType,
   specs: readonly SectionSpec[],
@@ -403,6 +435,7 @@ function unwrapRef(type: ContractType): string | undefined {
   }
 }
 
+/** Options past this many collapse to an ellipsis in a collapsed row. */
 const SHORT_UNION_OPTIONS = 3;
 
 function renderType(type: ContractType, short: boolean): string {
@@ -437,6 +470,7 @@ function renderType(type: ContractType, short: boolean): string {
     case "union": {
       const options = type.options.map((option) => {
         const rendered = renderType(option, short);
+        // A signature inside a union needs parentheses to keep its return type.
         return rendered.includes("=>") ? `(${rendered})` : rendered;
       });
       if (short && options.length > SHORT_UNION_OPTIONS) {
@@ -447,8 +481,19 @@ function renderType(type: ContractType, short: boolean): string {
   }
 }
 
-const DOC_LINK = regex("\\{@link\\s+(?<target>[^}\\s]+)}", "g");
+/**
+ * A doc comment writes code as a Markdown span and links as the plain
+ * `{@link Target}` form.
+ */
+const INLINE = regex("`(?<span>[^`]+)`|\\{@link\\s+(?<target>[^}\\s]+)}", "g");
 
+/**
+ * JSDoc wraps at the source's column limit and links its own symbols. Rejoin
+ * each paragraph so the description reads as prose, keep the paragraph breaks,
+ * and split it into the runs both renderers need — a code span stays code in
+ * Markdown and in React, and every link tag resolves against the page. `owner`
+ * is the type whose doc this is, so a bare member link resolves within it.
+ */
 export function normalizeDoc(
   text: string | undefined,
   owner: string | undefined,
@@ -469,29 +514,27 @@ function splitInline(
   context: Pick<BuildContext, "ir" | "specs">,
 ): InlineNode[] {
   const nodes: InlineNode[] = [];
-  function appendProse(text: string) {
-    let cursor = 0;
-    for (let match = DOC_LINK.exec(text); match; match = DOC_LINK.exec(text)) {
-      if (match.index > cursor) {
-        nodes.push({ kind: "text", value: text.slice(cursor, match.index) });
-      }
-      nodes.push(resolveLink(match.groups.target, owner, context));
-      cursor = match.index + match[0].length;
-    }
-    if (cursor < text.length) {
-      nodes.push({ kind: "text", value: text.slice(cursor) });
-    }
-  }
   let cursor = 0;
-  for (const { start, end, value } of inlineCodeSpans(paragraph)) {
-    appendProse(paragraph.slice(cursor, start));
-    nodes.push(code(value));
-    cursor = end;
+  for (const match of paragraph.matchAll(INLINE)) {
+    const start = match.index;
+    if (start > cursor) {
+      nodes.push({ kind: "text", value: paragraph.slice(cursor, start) });
+    }
+    const { span, target } = match.groups ?? {};
+    nodes.push(span ? code(span) : resolveLink(target!, owner, context));
+    cursor = start + match[0].length;
   }
-  appendProse(paragraph.slice(cursor));
+  if (cursor < paragraph.length) {
+    nodes.push({ kind: "text", value: paragraph.slice(cursor) });
+  }
   return nodes;
 }
 
+/**
+ * A type target links to the section documenting it, a qualified or bare member
+ * target to the member's row. Both keep the contract's own name as the link
+ * text. A target the IR does not carry degrades to plain code text.
+ */
 function resolveLink(
   target: string,
   owner: string | undefined,

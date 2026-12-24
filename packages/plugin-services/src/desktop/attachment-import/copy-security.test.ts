@@ -1,3 +1,6 @@
+// Real-filesystem coverage for the attachment-import service seam: the
+// copy-time confirmation that resolves each approved source before a byte
+// moves, and the destination-containment guarantees around the write itself.
 import { it } from "@effect/vitest";
 import { Effect, Logger, References } from "effect";
 import {
@@ -15,7 +18,6 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, vi } from "vitest";
 
-import { layerNodeFileSystemWith } from "@zotlit/obsidian-desktop/__fixtures__/node-file-system.ts";
 import { reflink } from "@zotlit/obsidian-desktop/reflink.ts";
 
 import { attachmentImportFixture } from "./__fixtures__.ts";
@@ -24,28 +26,24 @@ import type { SourceOrigin } from "./source.ts";
 
 import { platformDefaults } from "#__fixtures__/platform-settings.ts";
 
-interface ConfirmationHook {
-  readonly step: "stat" | "open";
-  readonly path: string;
-  readonly run: () => Promise<void>;
-}
-
-let afterConfirmation: ConfirmationHook | null = null;
-
-const confirmed = (step: ConfirmationHook["step"], path: string) =>
-  Effect.promise(async () => {
-    const hook = afterConfirmation;
-    if (hook?.step !== step || hook.path !== path) return;
-    afterConfirmation = null;
-    await hook.run();
-  });
-
-const fileSystem = layerNodeFileSystemWith((fs) => ({
-  stat: (path) => fs.stat(path).pipe(Effect.tap(() => confirmed("stat", path))),
-  open: (path, options) =>
-    fs.open(path, options).pipe(Effect.tap(() => confirmed("open", path))),
+/** Lets a test act in the window between the confirmation and the copy. */
+const hooks = vi.hoisted(() => ({
+  beforeCopy: null as (() => Promise<void>) | null,
 }));
 
+vi.mock("./copy-attachments.ts", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("./copy-attachments.ts")>();
+  return {
+    ...actual,
+    copyAttachments: (items: Parameters<typeof actual.copyAttachments>[0]) =>
+      Effect.promise(async () => hooks.beforeCopy?.()).pipe(
+        Effect.andThen(actual.copyAttachments(items)),
+      ),
+  };
+});
+
+// Spied rather than stubbed: whether a copy reflinks is the observable
+// difference between the two strategies, and the real call still runs.
 vi.mock("@zotlit/obsidian-desktop/reflink.ts", async (importOriginal) => {
   const actual =
     await importOriginal<
@@ -59,19 +57,21 @@ let vaultDir: string;
 let attachmentsDir: string;
 let dataDir: string;
 let storageDir: string;
+/** Zotero's base attachment directory, outside its data directory. */
 let baseDir: string;
+/** A folder the user approved on this device, outside Zotero's control. */
 let approvedDir: string;
 
-function makeService(zoteroDataDir = dataDir) {
+function makeService() {
   return attachmentImportFixture({
     defaults: platformDefaults,
-    dataDir: zoteroDataDir,
+    dataDir,
     baseAttachmentPath: baseDir,
     basePath: vaultDir,
-    fileSystem,
   }).pipe(Effect.map(({ service }) => service));
 }
 
+/** Queue one copy of `source` and settle the batch. */
 const importSource = Effect.fnUntraced(function* (
   service: AttachmentImport["Service"],
   source: string,
@@ -89,7 +89,7 @@ const fsStep = <A>(step: () => Promise<A>) => Effect.promise(() => step());
 
 beforeEach(async () => {
   vi.clearAllMocks();
-  afterConfirmation = null;
+  hooks.beforeCopy = null;
   dir = await realpath(
     await mkdtemp(join(tmpdir(), "zotlit-attachment-import-security-")),
   );
@@ -121,15 +121,15 @@ describe("AttachmentImport copy-time confirmation", () => {
           await symlink(outside, source);
         });
 
-        const service = yield* makeService();
-        const importReport = yield* importSource(service, source);
+        const result = yield* importSource(yield* makeService(), source);
 
-        expect(importReport).toMatchObject({ copied: 0, refused: 1 });
-        const fsStepResult = yield* fsStep(() => readdir(attachmentsDir));
-        expect(fsStepResult).toEqual([]);
+        expect(result).toMatchObject({ copied: 0, refused: 1 });
+        expect(yield* fsStep(() => readdir(attachmentsDir))).toEqual([]);
       }),
   );
 
+  // The refusal record is the support signal for a user who cannot reproduce
+  // the problem, so its fields — and what they leave out — are asserted here.
   it.effect(
     "logs a refusal with its origin and reason, and without the location",
     () =>
@@ -153,8 +153,7 @@ describe("AttachmentImport copy-time confirmation", () => {
           });
         });
 
-        const service = yield* makeService();
-        yield* importSource(service, source).pipe(
+        yield* importSource(yield* makeService(), source).pipe(
           Effect.provide(Logger.layer([capture])),
         );
 
@@ -189,8 +188,7 @@ describe("AttachmentImport copy-time confirmation", () => {
         });
 
         expect(result).toMatchObject({ copied: 0, refused: 1 });
-        const fsStepResult = yield* fsStep(() => readdir(attachmentsDir));
-        expect(fsStepResult).toEqual([]);
+        expect(yield* fsStep(() => readdir(attachmentsDir))).toEqual([]);
       }),
   );
 
@@ -201,20 +199,17 @@ describe("AttachmentImport copy-time confirmation", () => {
         const source = join(storageDir, "IMG12345");
         yield* fsStep(() => mkdir(source));
 
-        const service = yield* makeService();
-        const importReport = yield* importSource(service, source);
+        const result = yield* importSource(yield* makeService(), source);
 
-        expect(importReport).toMatchObject({ copied: 0, refused: 1 });
-        const fsStepResult = yield* fsStep(() => readdir(attachmentsDir));
-        expect(fsStepResult).toEqual([]);
+        expect(result).toMatchObject({ copied: 0, refused: 1 });
+        expect(yield* fsStep(() => readdir(attachmentsDir))).toEqual([]);
       }),
   );
 
   it.effect("counts a source that is gone as missing rather than refused", () =>
     Effect.gen(function* () {
-      const service = yield* makeService();
       const result = yield* importSource(
-        service,
+        yield* makeService(),
         join(storageDir, "never-written.png"),
       );
 
@@ -228,9 +223,8 @@ describe("AttachmentImport copy-time confirmation", () => {
       Effect.gen(function* () {
         yield* fsStep(() => writeFile(join(storageDir, "IMG12345"), "file"));
 
-        const service = yield* makeService();
         const result = yield* importSource(
-          service,
+          yield* makeService(),
           join(storageDir, "IMG12345", "image.png"),
         );
 
@@ -243,10 +237,9 @@ describe("AttachmentImport copy-time confirmation", () => {
       const source = join(storageDir, "loop.png");
       yield* fsStep(() => symlink(source, source));
 
-      const service = yield* makeService();
-      const importReport = yield* importSource(service, source);
+      const result = yield* importSource(yield* makeService(), source);
 
-      expect(importReport).toMatchObject({ copied: 0, missing: 0, refused: 1 });
+      expect(result).toMatchObject({ copied: 0, missing: 0, refused: 1 });
     }),
   );
 
@@ -255,14 +248,14 @@ describe("AttachmentImport copy-time confirmation", () => {
       const source = join(storageDir, "image.png");
       yield* fsStep(() => writeFile(source, "image"));
 
-      const service = yield* makeService();
-      const importReport = yield* importSource(service, source);
+      const result = yield* importSource(yield* makeService(), source);
 
-      expect(importReport).toMatchObject({ copied: 1, refused: 0 });
-      const fsStepResult = yield* fsStep(() =>
-        readFile(join(attachmentsDir, "IMG-image.png"), "utf8"),
-      );
-      expect(fsStepResult).toBe("image");
+      expect(result).toMatchObject({ copied: 1, refused: 0 });
+      expect(
+        yield* fsStep(() =>
+          readFile(join(attachmentsDir, "IMG-image.png"), "utf8"),
+        ),
+      ).toBe("image");
     }),
   );
 });
@@ -274,32 +267,22 @@ describe("AttachmentImport copy strategy by origin", () => {
       Effect.gen(function* () {
         const source = join(baseDir, "paper.pdf");
         yield* fsStep(() => writeFile(source, "confirmed"));
-        afterConfirmation = {
-          step: "open",
-          path: source,
-          run: async () => {
-            await rm(source);
-            await writeFile(source, "substituted");
-          },
+        hooks.beforeCopy = async () => {
+          await rm(source);
+          await writeFile(source, "substituted");
         };
 
-        const service = yield* makeService();
-        const importReport = yield* importSource(service, source, {
+        const result = yield* importSource(yield* makeService(), source, {
           origin: "linked-base",
           vaultName: "paper.pdf",
         });
 
-        expect(importReport).toMatchObject({
-          copied: 1,
-          missing: 0,
-          refused: 0,
-        });
-        const fsStepResult = yield* fsStep(() => readFile(source, "utf8"));
-        expect(fsStepResult).toBe("substituted");
-        const copiedText = yield* fsStep(() =>
-          readFile(join(attachmentsDir, "paper.pdf"), "utf8"),
-        );
-        expect(copiedText).toBe("confirmed");
+        expect(result).toMatchObject({ copied: 1, missing: 0, refused: 0 });
+        expect(
+          yield* fsStep(() =>
+            readFile(join(attachmentsDir, "paper.pdf"), "utf8"),
+          ),
+        ).toBe("confirmed");
       }),
   );
 
@@ -310,18 +293,18 @@ describe("AttachmentImport copy strategy by origin", () => {
         const source = join(baseDir, "paper.pdf");
         yield* fsStep(() => writeFile(source, "linked"));
 
-        const service = yield* makeService();
-        const importReport = yield* importSource(service, source, {
+        const result = yield* importSource(yield* makeService(), source, {
           origin: "linked-base",
           vaultName: "paper.pdf",
         });
 
-        expect(importReport).toMatchObject({ copied: 1 });
+        expect(result).toMatchObject({ copied: 1 });
         expect(reflink).not.toHaveBeenCalled();
-        const fsStepResult = yield* fsStep(() =>
-          readFile(join(attachmentsDir, "paper.pdf"), "utf8"),
-        );
-        expect(fsStepResult).toBe("linked");
+        expect(
+          yield* fsStep(() =>
+            readFile(join(attachmentsDir, "paper.pdf"), "utf8"),
+          ),
+        ).toBe("linked");
       }),
   );
 
@@ -330,18 +313,11 @@ describe("AttachmentImport copy strategy by origin", () => {
     () =>
       Effect.gen(function* () {
         const source = join(storageDir, "image.png");
-        const linkedDataDir = join(dir, "zotero-link");
-        yield* fsStep(async () => {
-          await writeFile(source, "image");
-          await symlink(dataDir, linkedDataDir);
-        });
+        yield* fsStep(() => writeFile(source, "image"));
 
-        const service = yield* makeService(linkedDataDir);
-        const importSourceResult = yield* importSource(
-          service,
-          join(linkedDataDir, "storage", "image.png"),
+        expect(yield* importSource(yield* makeService(), source)).toMatchObject(
+          { copied: 1 },
         );
-        expect(importSourceResult).toMatchObject({ copied: 1 });
 
         expect(reflink).toHaveBeenCalledExactlyOnceWith(
           source,
@@ -360,11 +336,7 @@ describe("AttachmentImport copy strategy by origin", () => {
           await writeFile(removed, "image");
           await writeFile(kept, "image");
         });
-        afterConfirmation = {
-          step: "stat",
-          path: removed,
-          run: () => rm(removed),
-        };
+        hooks.beforeCopy = () => rm(removed);
 
         const service = yield* makeService();
         const batch = yield* service.prepare("Notes/A.md");
@@ -378,14 +350,14 @@ describe("AttachmentImport copy strategy by origin", () => {
           })();
         }
 
-        const flushResult = yield* batch.flush;
-        expect(flushResult).toMatchObject({
+        expect(yield* batch.flush).toMatchObject({
           copied: 1,
           missing: 1,
           refused: 0,
         });
-        const fsStepResult = yield* fsStep(() => readdir(attachmentsDir));
-        expect(fsStepResult).toEqual(["kept.png"]);
+        expect(yield* fsStep(() => readdir(attachmentsDir))).toEqual([
+          "kept.png",
+        ]);
       }),
   );
 });
@@ -404,14 +376,16 @@ describe("AttachmentImport destination protection", () => {
           await symlink(outsideTarget, dest);
         });
 
-        const service = yield* makeService();
-        const error = yield* Effect.flip(importSource(service, source));
+        const error = yield* Effect.flip(
+          importSource(yield* makeService(), source),
+        );
 
         expect(error._tag).toBe("AttachmentCopyError");
-        const fsStepResult = yield* fsStep(() =>
-          readFile(outsideTarget, "utf8"),
+        // The symlink's target is never opened for writing...
+        expect(yield* fsStep(() => readFile(outsideTarget, "utf8"))).toBe(
+          "untouched",
         );
-        expect(fsStepResult).toBe("untouched");
+        // ...and the symlink itself is left in place, not followed.
         expect((yield* fsStep(() => lstat(dest))).isSymbolicLink()).toBe(true);
       }),
   );
@@ -421,11 +395,14 @@ describe("AttachmentImport destination protection", () => {
       const source = join(storageDir, "image.png");
       yield* fsStep(async () => {
         await writeFile(source, "image");
+        // A directory at the destination makes the final rename fail, after
+        // the temp file has already been written.
         await mkdir(join(attachmentsDir, "IMG-image.png"));
       });
 
-      const service = yield* makeService();
-      const error = yield* Effect.flip(importSource(service, source));
+      const error = yield* Effect.flip(
+        importSource(yield* makeService(), source),
+      );
 
       expect(error._tag).toBe("AttachmentCopyError");
       const entries = yield* fsStep(() => readdir(attachmentsDir));

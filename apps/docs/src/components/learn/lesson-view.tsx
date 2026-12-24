@@ -1,36 +1,44 @@
-import type { LessonOpeningView } from "#lib/lesson-opening.ts";
-import {
-  Link,
-  useHydrated,
-  useLocation,
-  useNavigate,
-} from "@tanstack/react-router";
+// One lesson page: the opener, the outcome, the checklist of steps from the
+// lesson body, and the end. See DESIGN.md → Learn.
+//
+// The page prerenders every step open, in order, so search engines and readers
+// without JavaScript get the whole lesson. Once it runs, at most one row is
+// open: the row the URL hash names (`#3`), or the first one not ticked for a
+// reader who began. A new reader starts with every row closed, on the
+// outcome, until they press Start or open a row themselves. The outcome's
+// recording loops; a step's plays once and ends dimmed under its replay and
+// tick buttons. Ticks are saved per step for this browser, and the course
+// page reads them. Until the page runs, CSS alone opens the row the hash
+// targets — see `preHydration`.
+
+import { Link, useLocation, useNavigate } from "@tanstack/react-router";
 import { ArrowRight, Check } from "lucide-react";
-import type { ReactNode } from "react";
 import {
   use,
   useEffect,
   useLayoutEffect,
-  useMemo,
   useRef,
   useState,
+  useSyncExternalStore,
 } from "react";
+import type { ReactNode } from "react";
 
-import { DecisionOpening } from "./decision-opening.tsx";
+import { cn } from "@/lib/cn.ts";
+import * as m from "@/paraglide/messages.js";
+import { localizeHref } from "@/paraglide/runtime.js";
+
+import { textLinkClass } from "./action-classes.ts";
 import {
   bodyClass,
+  buttonClass,
   displayClass,
   focusClass,
   focusPart,
   labelClass,
+  metaClass,
   TickButton,
   titleClass,
 } from "./lesson-mdx.tsx";
-import type {
-  LessonProgress,
-  LessonStepMeta,
-  LessonState,
-} from "./lesson-state.ts";
 import {
   firstOpenStep,
   LessonContext,
@@ -39,15 +47,14 @@ import {
   readProgress,
   saveTicks,
 } from "./lesson-state.ts";
+import type {
+  LessonProgress,
+  LessonStepMeta,
+  LessonState,
+} from "./lesson-state.ts";
 import { StepPicture } from "./step-picture.tsx";
 
-import { Button } from "#components/ui/button.tsx";
-import { linkVariants, TextLink } from "#components/ui/link.tsx";
-import { cn } from "#lib/cn.ts";
-import { useMediaQuery } from "#lib/use-media-query.ts";
-import * as m from "#paraglide/messages.js";
-import { localizeHref } from "#paraglide/runtime.js";
-
+/** Another lesson, as the end offers it. */
 export interface ChoreLink {
   slug: string;
   lesson: number;
@@ -55,6 +62,7 @@ export interface ChoreLink {
   chore: string;
   minutes: number;
   media: string;
+  /** The lesson's last step, whose picture shows the result. */
   result: { n: number; alt: string };
 }
 
@@ -69,14 +77,18 @@ export interface LessonViewData {
   needs: { item: string; detail: string }[];
   steps: LessonStepMeta[];
   end: { title: string; caption: string };
+  /** The guides for the other ways to do the lesson's task. */
   further: FurtherLink[];
-  opening?: LessonOpeningView;
+  /** Every other lesson, in course order. */
   others: ChoreLink[];
 }
 
+/** A docs page the lesson's "Go further" list links, by its title. */
 export interface FurtherLink {
   title: string;
+  /** A root-relative `/docs/...` path. */
   href: string;
+  /** When the reader needs the page, as a phrase that follows the title. */
   when: string;
 }
 
@@ -84,49 +96,70 @@ function prefersReducedMotion() {
   return window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 }
 
+// Tailwind's `xl`, from which the lesson shows its media panel.
+const wideQuery = "(min-width: 80rem)";
+
+/** Whether the window is `xl` wide; false while the page prerenders. */
+function useWide() {
+  return useSyncExternalStore(
+    (change) => {
+      const query = window.matchMedia(wideQuery);
+      query.addEventListener("change", change);
+      return () => query.removeEventListener("change", change);
+    },
+    () => window.matchMedia(wideQuery).matches,
+    () => false,
+  );
+}
+
 export function LessonView({
   lesson,
   children,
 }: {
   lesson: LessonViewData;
+  /** The compiled lesson body: its `<Step>` rows. */
   children: ReactNode;
 }) {
   const total = lesson.steps.length;
   const hash = useLocation({ select: (location) => location.hash });
   const navigate = useNavigate();
-  const wide = useMediaQuery("(min-width: 80rem)");
-  const ready = useHydrated();
-  const progress = useMemo<Record<string, LessonProgress>>(
-    () => (ready ? readProgress() : {}),
-    [ready],
-  );
-  const savedTicks = useMemo<ReadonlySet<number>>(
-    () => new Set(progress[lesson.slug]?.ticks),
-    [progress, lesson.slug],
-  );
-  const [tickedTicks, setTicks] = useState<ReadonlySet<number> | null>(null);
-  const ticks = tickedTicks ?? savedTicks;
+  const wide = useWide();
+  const [ready, setReady] = useState(false);
+  const [ticks, setTicks] = useState<ReadonlySet<number>>(new Set());
   const [open, setOpen] = useState<number | null>(null);
+  // The row the reader opened with Start, whose recording plays at once.
   const [launched, setLaunched] = useState<number | null>(null);
+  const [progress, setProgress] = useState<Record<string, LessonProgress>>({});
   const [say, setSay] = useState("");
-  const currentTicks = useRef<ReadonlySet<number>>(new Set());
+  // The hash this page wrote itself, which the hash effect leaves alone.
   const written = useRef<string | null>(null);
+  // The row to bring into view after the next render.
   const reveal = useRef<number | null>(null);
 
+  // Runs before paint, so a client-side visit — which never ran the inline
+  // script below — does not show every row open for a frame.
   useLayoutEffect(() => {
     document.documentElement.setAttribute("data-lesson-js", "");
   }, []);
 
+  // Saved ticks live in this browser only, so they are read after mount.
   useLayoutEffect(() => {
-    currentTicks.current = savedTicks;
-    written.current = null;
-  }, [savedTicks]);
+    const all = readProgress();
+    const saved = all[lesson.slug]?.ticks ?? [];
+    setProgress(all);
+    setTicks(new Set(saved));
+    setReady(true);
+  }, [lesson.slug]);
 
+  // The hash names the open row; with none, a reader who began finds the
+  // first row not ticked open, and a new reader finds every row closed.
   useLayoutEffect(() => {
     if (!ready) return;
     if (written.current === hash) return;
     written.current = null;
-    setOpen(openOnLoad(hash, [...currentTicks.current], total));
+    // Storage holds the latest ticks, so this effect need not run on each tick.
+    const saved = readProgress()[lesson.slug]?.ticks ?? [];
+    setOpen(openOnLoad(hash, saved, total));
   }, [hash, total, ready, lesson.slug]);
 
   useEffect(() => {
@@ -146,6 +179,7 @@ export function LessonView({
     }
   }, [open, total]);
 
+  /** Opens row `n`, or closes every row, and brings `into` view: a row, or the end. */
   function show(n: number | null, into: number | null = n) {
     setOpen(n);
     setLaunched(null);
@@ -165,7 +199,6 @@ export function LessonView({
     const next = new Set(ticks);
     if (done) next.add(n);
     else next.delete(n);
-    currentTicks.current = next;
     setTicks(next);
     saveTicks(lesson.slug, next, total);
     if (!done) {
@@ -190,6 +223,10 @@ export function LessonView({
     return after;
   }
 
+  /**
+   * Start, or "Continue with step N": opens the first row not ticked, exactly
+   * as selecting its title does, and plays its recording at once.
+   */
   function start() {
     const n = firstOpenStep(ticks, total);
     if (n === undefined) return;
@@ -205,13 +242,17 @@ export function LessonView({
   }
   const next = ready && open === null ? firstOpenStep(ticks, total) : undefined;
   const startButton = next !== undefined && (
-    <Button variant="ink" onClick={start} className="justify-self-start">
+    <button
+      type="button"
+      onClick={start}
+      className={cn(buttonClass, "justify-self-start")}
+    >
       {m.docs_learn_start_step({
         number: next,
         begun: ticks.size > 0 ? "yes" : "no",
       })}
       <ArrowRight aria-hidden strokeWidth={2.25} className="size-4" />
-    </Button>
+    </button>
   );
 
   const state: LessonState = {
@@ -235,6 +276,8 @@ export function LessonView({
   return (
     <LessonContext value={state}>
       <script
+        // Marks a running page before it paints, so `preHydration` closes
+        // every row but the one the hash targets.
         dangerouslySetInnerHTML={{
           __html: `document.documentElement.setAttribute("data-lesson-js","")`,
         }}
@@ -249,9 +292,6 @@ export function LessonView({
           <Outcome lesson={lesson} active={ready && !wide}>
             {startButton}
           </Outcome>
-          {lesson.opening && (
-            <DecisionOpening opening={lesson.opening} media={lesson.media} />
-          )}
           <div>
             <div
               data-lesson-bar=""
@@ -277,7 +317,8 @@ export function LessonView({
               </span>
               <p
                 className={cn(
-                  "shrink-0 text-meta leading-meta tabular-nums",
+                  metaClass,
+                  "shrink-0 tabular-nums",
                   allDone ? "text-check-label" : "text-fd-muted-foreground",
                 )}
               >
@@ -309,7 +350,7 @@ function Opener({ lesson }: { lesson: LessonViewData }) {
   return (
     <section aria-labelledby="lesson-title" className="grid gap-4">
       <div className="grid gap-2">
-        <p className="text-meta leading-meta text-fd-muted-foreground">
+        <p className={cn(metaClass, "text-fd-muted-foreground")}>
           {m.docs_learn_minutes({ minutes: lesson.minutes })}
         </p>
         <h1
@@ -320,7 +361,7 @@ function Opener({ lesson }: { lesson: LessonViewData }) {
         </h1>
       </div>
       <p className={cn(bodyClass, "text-pretty")}>{lesson.instead}</p>
-      <div className="grid gap-1 text-meta leading-meta">
+      <div className={cn(metaClass, "grid gap-1")}>
         <p>
           <span className="text-fd-muted-foreground">
             {m.docs_learn_you_need()}{" "}
@@ -345,13 +386,20 @@ function Opener({ lesson }: { lesson: LessonViewData }) {
   );
 }
 
+/**
+ * Below `xl`, the result once, above the checklist: its title, the Start
+ * button while no row is open, and the last step's recording in a loop. From
+ * `xl` a running page shows it in the panel.
+ */
 function Outcome({
   lesson,
   active,
   children,
 }: {
   lesson: LessonViewData;
+  /** The page runs without the panel, so the recording can mount. */
   active: boolean;
+  /** The Start button, while no row is open. */
   children: ReactNode;
 }) {
   const total = lesson.steps.length;
@@ -373,28 +421,35 @@ function Outcome({
         >
           {lesson.end.title}
         </p>
-        {children != null && children !== false && children !== "" && (
-          <div className="mt-2.5">{children}</div>
-        )}
+        {children && <div className="mt-2.5">{children}</div>}
       </div>
       <StepPicture
         media={lesson.media}
         n={total}
         alt={last.alt}
         active={active}
+        // The page's first picture, and what a visitor sees on arrival.
         priority
       />
     </section>
   );
 }
 
+/**
+ * From `xl`: the open row's recording beside the checklist, or, while no row
+ * is open, the outcome in a loop over the Start button. The open row's
+ * recording plays at once after Start, and otherwise while it crosses the
+ * middle of the window; it plays once and ends under the row's tick action.
+ */
 function MediaPanel({
   lesson,
   children,
 }: {
   lesson: LessonViewData;
+  /** The Start button, while no row is open. */
   children: ReactNode;
 }) {
+  // LessonView provides the context and renders the panel only once the page runs, so `live` is set.
   const live = use(LessonContext)!.live!;
   const { open, ticks, launched } = live;
   const total = lesson.steps.length;
@@ -430,6 +485,7 @@ function MediaPanel({
             <span className="min-w-0">{step.title}</span>
           </p>
           <StepPicture
+            // The last step shares its clip with the outcome; the key mounts a fresh player when the panel turns.
             key="step"
             media={lesson.media}
             n={open}
@@ -471,6 +527,10 @@ function MediaPanel({
   );
 }
 
+/**
+ * Two other chores: lesson 1 first while it is not done, then the lessons
+ * after this one not done yet, then any others.
+ */
 function nextChores(
   lesson: LessonViewData,
   progress: Record<string, LessonProgress>,
@@ -486,6 +546,7 @@ function nextChores(
   return [...(first ? [first] : []), ...open, ...done].slice(0, 2);
 }
 
+/** Every step ticked: what ZotLit now does, and two more chores. */
 function End({
   lesson,
   progress,
@@ -498,7 +559,7 @@ function End({
       id="done"
       tabIndex={-1}
       aria-labelledby="lesson-end-title"
-      className="grid scroll-mt-[calc(var(--fd-banner-height,0px)+5rem)] gap-5 rounded-card border border-transparent bg-fd-card p-5 shadow-ring outline-none motion-safe:animate-lesson-in min-[561px]:p-7"
+      className="grid scroll-mt-[calc(var(--fd-banner-height,0px)+5rem)] gap-5 rounded-[14px] border border-transparent bg-fd-card p-5 shadow-ring outline-none motion-safe:animate-lesson-in min-[561px]:p-7"
     >
       <div className="flex items-center gap-3">
         <span className="grid size-10 shrink-0 place-items-center rounded-full bg-check-label text-fd-background">
@@ -513,7 +574,7 @@ function End({
       </div>
       <p className={cn(bodyClass, "text-pretty")}>{lesson.end.caption}</p>
       <div className="grid gap-3">
-        <h3 className="text-meta leading-meta font-semibold text-fd-muted-foreground">
+        <h3 className={cn(metaClass, "font-semibold text-fd-muted-foreground")}>
           {m.docs_learn_more_chores()}
         </h3>
         <ul className="grid gap-3 min-[561px]:grid-cols-2">
@@ -526,8 +587,10 @@ function End({
         <Link
           to="/learn"
           className={cn(
-            linkVariants(),
-            "justify-self-start py-1.5 text-meta leading-meta font-semibold",
+            metaClass,
+            textLinkClass,
+            "justify-self-start py-1.5 font-semibold",
+            focusClass,
           )}
         >
           {m.docs_learn_all_chores()}
@@ -537,9 +600,10 @@ function End({
   );
 }
 
+/** A small link card to another lesson: its result, the chore and its minutes. */
 function ChoreCard({ chore, done }: { chore: ChoreLink; done?: boolean }) {
   return (
-    <div className="group relative grid h-full content-start gap-2.5 rounded-xl border border-transparent bg-fd-background p-3 shadow-ring transition-shadow duration-150 hover:shadow-ring-hover">
+    <div className="group relative grid h-full content-start gap-2.5 rounded-[12px] border border-transparent bg-fd-background p-3 shadow-ring transition-shadow duration-150 hover:shadow-ring-hover">
       <StepPicture
         media={chore.media}
         n={chore.result.n}
@@ -550,19 +614,24 @@ function ChoreCard({ chore, done }: { chore: ChoreLink; done?: boolean }) {
       <p className={cn(titleClass, "font-serif font-medium text-balance")}>
         {m.docs_learn_chore_quote({ chore: chore.chore })}
       </p>
-      <h4 className="text-meta leading-meta font-semibold text-pretty">
+      <h4 className={cn(metaClass, "font-semibold text-pretty")}>
         <Link
           to="/learn/$lesson"
           params={{ lesson: chore.slug }}
           className={cn(
-            "rounded-sm after:absolute after:inset-0 after:rounded-xl after:content-['']",
+            "rounded-sm after:absolute after:inset-0 after:rounded-[12px] after:content-['']",
             focusClass,
           )}
         >
           {chore.title}
         </Link>
       </h4>
-      <p className="flex flex-wrap items-center gap-x-2 text-meta leading-meta text-fd-muted-foreground">
+      <p
+        className={cn(
+          metaClass,
+          "flex flex-wrap items-center gap-x-2 text-fd-muted-foreground",
+        )}
+      >
         {m.docs_learn_minutes({ minutes: chore.minutes })}
         {done && <DoneBadge />}
       </p>
@@ -570,6 +639,7 @@ function ChoreCard({ chore, done }: { chore: ChoreLink; done?: boolean }) {
   );
 }
 
+/** After the checklist: the guides for the other ways to do the task. */
 function GoFurther({ further }: { further: FurtherLink[] }) {
   if (further.length === 0) return null;
   return (
@@ -583,9 +653,12 @@ function GoFurther({ further }: { further: FurtherLink[] }) {
       <ul className="grid gap-2.5">
         {further.map(({ title, href, when }) => (
           <li key={href} className={cn(bodyClass, "text-pretty")}>
-            <TextLink href={localizeHref(href)} className="font-semibold">
+            <a
+              href={localizeHref(href)}
+              className={cn(textLinkClass, "font-semibold", focusClass)}
+            >
               {title}
-            </TextLink>
+            </a>
             <span className="text-fd-muted-foreground">: {when}</span>
           </li>
         ))}
@@ -594,6 +667,7 @@ function GoFurther({ further }: { further: FurtherLink[] }) {
   );
 }
 
+/** A check and "Done" in the check green. */
 export function DoneBadge() {
   return (
     <span className="inline-flex items-center gap-1 font-semibold text-check-label">

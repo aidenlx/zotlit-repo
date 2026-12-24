@@ -1,3 +1,4 @@
+// Writes zotero-key to one note.
 import { Effect } from "effect";
 import type { TFile } from "obsidian";
 

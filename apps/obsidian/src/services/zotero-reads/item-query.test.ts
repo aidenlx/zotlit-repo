@@ -1,25 +1,24 @@
-import { it } from "@effect/vitest";
-import { Deferred, Effect, Fiber, Layer, Queue, Stream } from "effect";
-import { mkdir, writeFile } from "node:fs/promises";
+import { Effect, Fiber, Layer } from "effect";
+import { mkdir, readFile, readdir, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
-import { describe, expect, vi } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
 import type { Attachment } from "@zotlit/db";
 import { rowInstant } from "@zotlit/db-testing";
-import { openScenarioDatabase } from "@zotlit/db-testing/scenario";
+import {
+  BULK_LIBRARY,
+  openScenarioDatabase,
+  seedBulkLibrary,
+} from "@zotlit/db-testing/scenario";
 import type { ScenarioDatabase } from "@zotlit/db-testing/scenario";
 import { connectClient } from "@zotlit/db/client/node";
 import type { NodeDatabaseClient } from "@zotlit/db/client/node";
 import { layerNodeFileSystemWith } from "@zotlit/obsidian-desktop/__fixtures__/node-file-system.ts";
 import { workerQuery } from "@zotlit/query-views/__fixtures__/item-query/worker-query.ts";
+import { makeAttachmentFileResolver } from "@zotlit/query-views/core/item-query/attachment-files.ts";
 import { queryJobRunner } from "@zotlit/query-views/desktop/item-query/job.ts";
-import { makeAttachmentFileResolver } from "@zotlit/query-views/worker/item-query/attachment-files.ts";
-import type {
-  QueryJob,
-  QueryTypedJob,
-} from "@zotlit/query-views/worker/item-query/worker-protocol.ts";
+import type { QueryJob } from "@zotlit/query-views/desktop/item-query/worker-protocol.ts";
 import {
-  fileConfig,
   inProcessClient,
   sharedClientOpener,
 } from "@zotlit/zotero-reads/__fixtures__/in-process.ts";
@@ -31,11 +30,13 @@ import {
 
 const IDENTITY = {
   vault: { name: "Research", path: "/vaults/research" },
-  source: {
-    kind: "file" as const,
-    id: "source-1",
-    databasePath: "/zotero/zotero.sqlite",
-  },
+  source: { id: "source-1", databasePath: "/zotero/zotero.sqlite" },
+};
+
+const BULK = {
+  library: `group:${BULK_LIBRARY.groupID}`,
+  limit: "all",
+  fields: '["title","tags"]',
 };
 
 const ATTACHMENT_PATHS = {
@@ -43,19 +44,22 @@ const ATTACHMENT_PATHS = {
   baseAttachmentPath: null,
 };
 
+/** An Attachment file resolver over the Node file system, with `probe` spying on each probe. */
 function resolverWith(
   paths: Parameters<typeof makeAttachmentFileResolver>[0],
   probe: (path: string) => void,
 ) {
-  return makeAttachmentFileResolver(paths).pipe(
-    Effect.provide(
-      layerNodeFileSystemWith((fs) => ({
-        exists: (path) =>
-          Effect.andThen(
-            Effect.sync(() => probe(path)),
-            fs.exists(path),
-          ),
-      })),
+  return Effect.runPromise(
+    makeAttachmentFileResolver(paths).pipe(
+      Effect.provide(
+        layerNodeFileSystemWith((fs) => ({
+          exists: (path) =>
+            Effect.andThen(
+              Effect.sync(() => probe(path)),
+              fs.exists(path),
+            ),
+        })),
+      ),
     ),
   );
 }
@@ -77,237 +81,231 @@ function attachment(
   };
 }
 
-function jobOf(id: string, params: Record<string, string>): QueryJob {
+function jobOf(
+  id: string,
+  params: Record<string, string>,
+  stagePath?: string,
+): QueryJob {
   return {
     schema: false,
     dataset: "items",
     command: "zotlit:query",
     query: workerQuery(params),
     id,
-    vault: IDENTITY.vault,
+    ...IDENTITY,
     scope: MY_LIBRARY_SCOPE,
     attachmentPaths: ATTACHMENT_PATHS,
+    ...(stagePath === undefined ? {} : { stagePath }),
   };
 }
 
-function viewJobOf(id: string): QueryTypedJob {
-  return {
-    command: "zotlit:query",
-    schema: false,
-    view: { from: "items", fields: [], limit: 1 },
-    id,
-    vault: IDENTITY.vault,
-    scope: MY_LIBRARY_SCOPE,
-    attachmentPaths: ATTACHMENT_PATHS,
-  };
-}
-
-function clientOf(
+/** An export of the bulk Library to the directory of the scenario. */
+function bulkExport(
   scenario: ScenarioDatabase<NodeDatabaseClient>,
-  { hold }: { hold?: Deferred.Deferred<void> } = {},
-) {
+  id: string,
+): QueryJob {
+  const directory = dirname(scenario.path);
+  return jobOf(
+    id,
+    { ...BULK, output: join(directory, `${id}.json`) },
+    join(directory, `.zotlit-query-${id}.tmp`),
+  );
+}
+
+/**
+ * The in-process client over the scenario, with a count of the connection
+ * borrows that are open.
+ */
+function clientOf(scenario: ScenarioDatabase<NodeDatabaseClient>) {
   let borrows = 0;
-  const acquired = Effect.runSync(Queue.unbounded<void>());
-  const released = Effect.runSync(Queue.unbounded<void>());
   const counted = Layer.effect(Connection)(
     Effect.gen(function* () {
       const connection = yield* Connection;
       return Connection.of({
         ...connection,
-        borrow: Effect.gen(function* () {
-          let taken = false;
-          yield* Effect.addFinalizer(() =>
+        borrow: Effect.acquireRelease(
+          Effect.sync(() => {
+            borrows++;
+          }),
+          () =>
             Effect.sync(() => {
-              if (!taken) return;
               borrows--;
-              Queue.offerUnsafe(released, undefined);
             }),
-          );
-          const client = yield* connection.borrow;
-          taken = true;
-          borrows++;
-          Queue.offerUnsafe(acquired, undefined);
-          if (hold) yield* Deferred.await(hold);
-          return client;
-        }),
+        ).pipe(Effect.andThen(connection.borrow)),
       });
     }),
   ).pipe(Layer.provide(layerRcRef(sharedClientOpener(scenario.db))));
   return {
-    client: inProcessClient(
-      counted,
-      { queryJobs: queryJobRunner },
-      fileConfig(IDENTITY.source.databasePath, IDENTITY.source.id),
-    ),
+    client: inProcessClient(counted, { queryJobs: queryJobRunner }),
     borrows: () => borrows,
-    acquired: (count: number) =>
-      Effect.asVoid(Queue.takeBetween(acquired, count, count)),
-    released: (count: number) =>
-      Effect.asVoid(Queue.takeBetween(released, count, count)),
   };
 }
 
+/** The job writes its staging file. */
+const writing = (job: QueryJob) =>
+  Effect.promise(() =>
+    vi.waitFor(
+      async () => {
+        expect(
+          (await readFile(job.stagePath!, "utf8").catch(() => "")).length,
+        ).toBeGreaterThan(0);
+      },
+      { timeout: 15000, interval: 1 },
+    ),
+  );
+
 describe("ZoteroReads ItemQuery", () => {
-  it.effect("streams the envelope of a job", () =>
-    Effect.gen(function* () {
-      using scenario = openScenarioDatabase(connectClient);
-      const { client, borrows } = clientOf(scenario);
+  it("answers the envelope of a job with its receipt", async () => {
+    using scenario = openScenarioDatabase(connectClient);
+    const { client, borrows } = clientOf(scenario);
 
-      const parts = yield* Effect.scoped(
+    const answer = await Effect.runPromise(
+      Effect.scoped(
         Effect.flatMap(client, (reads) =>
-          Stream.runCollect(
-            reads.QueryAnswer({ job: jobOf("plain", { limit: "3" }) }),
-          ),
+          reads.ItemQuery({ job: jobOf("plain", { limit: "3" }) }),
         ),
-      );
+      ),
+    );
 
-      const envelope = {
-        ok: true,
-        identity: IDENTITY,
-        returnedCount: 3,
-      };
-      expect(parts[0]).toMatchObject({ _tag: "Head", summary: envelope });
-      expect(
-        JSON.parse(
-          new TextDecoder().decode(
-            Buffer.concat(
-              parts.flatMap((part) =>
-                part._tag === "Chunk" ? [part.bytes] : [],
-              ),
+    expect(answer).toMatchObject({ receipt: { kind: "inline" } });
+    expect(answer).not.toHaveProperty("cancelled");
+    expect(JSON.parse(answer.answer)).toMatchObject({
+      ok: true,
+      identity: IDENTITY,
+      returnedCount: 3,
+    });
+    expect(borrows()).toBe(0);
+  });
+
+  it("cancels a job while it waits for a slot, and then the running jobs", async () => {
+    using scenario = openScenarioDatabase(connectClient, {
+      storage: "temp-directory",
+    });
+    seedBulkLibrary(scenario.sqlite, 20000);
+    const { client, borrows } = clientOf(scenario);
+    const first = bulkExport(scenario, "first");
+
+    const answers = await Effect.runPromise(
+      Effect.scoped(
+        Effect.gen(function* () {
+          const reads = yield* client;
+          const running = yield* Effect.forkChild(
+            Effect.forEach(
+              [first, bulkExport(scenario, "second")],
+              (job) => reads.ItemQuery({ job }),
+              { concurrency: "unbounded" },
             ),
-          ),
-        ),
-      ).toMatchObject(envelope);
-      expect(borrows()).toBe(0);
-    }),
-  );
+          );
+          yield* writing(first);
+          const waiting = yield* Effect.forkChild(
+            reads.ItemQuery({ job: jobOf("waiting", { limit: "1" }) }),
+          );
+          yield* Effect.sleep("10 millis");
+          // Two jobs hold the two slots: the third waits for one.
+          expect(borrows()).toBe(2);
+          yield* reads.CancelItemQuery({ id: "waiting" });
+          const cancelled = yield* Fiber.join(waiting);
+          const stillRunning = running.pollUnsafe() === undefined;
+          yield* reads.CancelItemQuery({ id: "first" });
+          yield* reads.CancelItemQuery({ id: "second" });
+          return {
+            cancelled,
+            stillRunning,
+            running: yield* Fiber.join(running),
+          };
+        }),
+      ),
+    );
 
-  it.effect(
-    "cancels a job while it waits for a slot, and then the running jobs",
-    () =>
-      Effect.gen(function* () {
-        using scenario = openScenarioDatabase(connectClient);
-        const hold = yield* Deferred.make<void>();
-        const { client, borrows, acquired } = clientOf(scenario, { hold });
+    expect(answers.cancelled).toEqual({
+      command: "zotlit:query",
+      answer: "",
+      receipt: { kind: "inline" },
+      cancelled: true,
+    });
+    expect(answers.stillRunning).toBe(true);
+    for (const answer of answers.running)
+      expect(answer).toMatchObject({ cancelled: true });
+    expect(borrows()).toBe(0);
+  });
 
-        const answers = yield* Effect.scoped(
-          Effect.gen(function* () {
-            const reads = yield* client;
-            const running = yield* Effect.forkChild(
-              Effect.forEach(
-                [viewJobOf("first"), viewJobOf("second")],
-                (job) => reads.ItemQuery({ job }),
-                { concurrency: "unbounded" },
-              ),
-            );
-            yield* acquired(2);
-            const waiting = yield* Effect.forkChild(
-              reads.ItemQuery({ job: viewJobOf("waiting") }),
-              { startImmediately: true },
-            );
-            expect(borrows()).toBe(2);
-            yield* reads.CancelItemQuery({ id: "waiting" });
-            const cancelled = yield* Fiber.join(waiting);
-            const stillRunning = running.pollUnsafe() === undefined;
-            yield* reads.CancelItemQuery({ id: "first" });
-            yield* reads.CancelItemQuery({ id: "second" });
-            return {
-              cancelled,
-              stillRunning,
-              running: yield* Fiber.join(running),
-            };
-          }),
-        );
+  it("ends the job of a request that the client interrupts, and releases its borrow", async () => {
+    using scenario = openScenarioDatabase(connectClient, {
+      storage: "temp-directory",
+    });
+    seedBulkLibrary(scenario.sqlite, 20000);
+    const { client, borrows } = clientOf(scenario);
+    const job = bulkExport(scenario, "abandoned");
 
-        expect(answers.cancelled).toEqual({
-          command: "zotlit:query",
-          cancelled: true,
-        });
-        expect(answers.stillRunning).toBe(true);
-        for (const answer of answers.running)
-          expect(answer).toMatchObject({ cancelled: true });
-        expect(borrows()).toBe(0);
-      }),
-  );
+    const next = await Effect.runPromise(
+      Effect.scoped(
+        Effect.gen(function* () {
+          const reads = yield* client;
+          const request = yield* Effect.forkChild(reads.ItemQuery({ job }));
+          yield* writing(job);
+          // The client settles when it sends the interrupt.
+          yield* Fiber.interrupt(request);
+          yield* Effect.promise(() =>
+            vi.waitFor(() => expect(borrows()).toBe(0), {
+              timeout: 15000,
+              interval: 1,
+            }),
+          );
+          return yield* reads.ItemQuery({ job: jobOf("next", { limit: "1" }) });
+        }),
+      ),
+    );
 
-  it.effect(
-    "ends the job of a request that the client interrupts, and releases its borrow",
-    () =>
-      Effect.gen(function* () {
-        using scenario = openScenarioDatabase(connectClient);
-        const hold = yield* Deferred.make<void>();
-        const { client, borrows, acquired, released } = clientOf(scenario, {
-          hold,
-        });
-        const job = viewJobOf("abandoned");
-
-        const next = yield* Effect.scoped(
-          Effect.gen(function* () {
-            const reads = yield* client;
-            const request = yield* Effect.forkChild(reads.ItemQuery({ job }));
-            yield* acquired(1);
-            yield* Fiber.interrupt(request);
-            yield* released(1);
-            expect(borrows()).toBe(0);
-            yield* Deferred.succeed(hold, undefined);
-            return yield* reads.ItemQuery({ job: viewJobOf("next") });
-          }),
-        );
-
-        expect(next.view).toMatchObject({ kind: "result" });
-      }),
-  );
+    // The job stopped inside its rows: the staging file holds no envelope.
+    const staged = await readFile(job.stagePath!, "utf8");
+    expect(() => JSON.parse(staged) as unknown).toThrow();
+    expect(await readdir(dirname(job.stagePath!))).not.toContain(
+      "abandoned.json",
+    );
+    expect(JSON.parse(next.answer)).toMatchObject({ ok: true });
+  });
 });
 
 describe("ZoteroReads Attachment files", () => {
-  it.effect("resolves and probes each Attachment once within one query", () =>
-    Effect.gen(function* () {
-      using scenario = openScenarioDatabase(connectClient, {
-        storage: "temp-directory",
-      });
-      const dataDir = dirname(scenario.path);
-      const baseAttachmentPath = join(dataDir, "linked");
-      const importedPath = join(dataDir, "storage", "IMPRT223", "paper.pdf");
-      const linkedPath = join(baseAttachmentPath, "papers", "linked.pdf");
-      yield* Effect.promise(() =>
-        mkdir(dirname(importedPath), { recursive: true }),
-      );
-      yield* Effect.promise(() =>
-        mkdir(dirname(linkedPath), { recursive: true }),
-      );
-      yield* Effect.promise(() =>
-        Promise.all([
-          writeFile(importedPath, "imported"),
-          writeFile(linkedPath, "linked"),
-        ]),
-      );
-      const probe = vi.fn<(path: string) => void>();
-      const resolve = yield* resolverWith(
-        { dataDir, baseAttachmentPath },
-        probe,
-      );
-      const imported = attachment(10, {
-        key: "IMPRT223",
-        path: "storage:paper.pdf",
-        linkMode: 0,
-      });
-      const linked = attachment(11, {
-        key: "LINKD223",
-        path: "attachments:papers/linked.pdf",
-        linkMode: 2,
-      });
-      const missing = attachment(12, {
-        key: "MISSI223",
-        path: "storage:missing.pdf",
-        linkMode: 0,
-      });
-      const linkedUrl = attachment(13, {
-        key: "LINKU223",
-        path: "https://example.com/paper.pdf",
-        linkMode: 3,
-      });
+  it("resolves and probes each Attachment once within one query", async () => {
+    using scenario = openScenarioDatabase(connectClient, {
+      storage: "temp-directory",
+    });
+    const dataDir = dirname(scenario.path);
+    const baseAttachmentPath = join(dataDir, "linked");
+    const importedPath = join(dataDir, "storage", "IMPRT223", "paper.pdf");
+    const linkedPath = join(baseAttachmentPath, "papers", "linked.pdf");
+    await mkdir(dirname(importedPath), { recursive: true });
+    await mkdir(dirname(linkedPath), { recursive: true });
+    await Promise.all([
+      writeFile(importedPath, "imported"),
+      writeFile(linkedPath, "linked"),
+    ]);
+    const probe = vi.fn<(path: string) => void>();
+    const resolve = await resolverWith({ dataDir, baseAttachmentPath }, probe);
+    const imported = attachment(10, {
+      key: "IMPRT223",
+      path: "storage:paper.pdf",
+      linkMode: 0,
+    });
+    const linked = attachment(11, {
+      key: "LINKD223",
+      path: "attachments:papers/linked.pdf",
+      linkMode: 2,
+    });
+    const missing = attachment(12, {
+      key: "MISSI223",
+      path: "storage:missing.pdf",
+      linkMode: 0,
+    });
+    const linkedUrl = attachment(13, {
+      key: "LINKU223",
+      path: "https://example.com/paper.pdf",
+      linkMode: 3,
+    });
 
-      const resolved = yield* Effect.all(
+    const resolved = await Effect.runPromise(
+      Effect.all(
         [
           resolve(imported),
           resolve({ ...imported }),
@@ -316,45 +314,44 @@ describe("ZoteroReads Attachment files", () => {
           resolve(linkedUrl),
         ],
         { concurrency: "unbounded" },
-      );
+      ),
+    );
 
-      expect(resolved).toEqual([
-        { path: importedPath, exists: true },
-        { path: importedPath, exists: true },
-        { path: linkedPath, exists: true },
-        {
-          path: join(dataDir, "storage", "MISSI223", "missing.pdf"),
-          exists: false,
-        },
-        { path: null, exists: false },
-      ]);
-      expect(probe.mock.calls.map(([path]) => path)).toEqual([
-        importedPath,
-        linkedPath,
-        join(dataDir, "storage", "MISSI223", "missing.pdf"),
-      ]);
-    }),
-  );
+    expect(resolved).toEqual([
+      { path: importedPath, exists: true },
+      { path: importedPath, exists: true },
+      { path: linkedPath, exists: true },
+      {
+        path: join(dataDir, "storage", "MISSI223", "missing.pdf"),
+        exists: false,
+      },
+      { path: null, exists: false },
+    ]);
+    expect(probe.mock.calls.map(([path]) => path)).toEqual([
+      importedPath,
+      linkedPath,
+      join(dataDir, "storage", "MISSI223", "missing.pdf"),
+    ]);
+  });
 
-  it.effect(
-    "does not probe a linked file when its base directory is unset",
-    () =>
-      Effect.gen(function* () {
-        const probe = vi.fn<(path: string) => void>();
-        const resolve = yield* resolverWith(
-          { dataDir: "/zotero", baseAttachmentPath: null },
-          probe,
-        );
+  it("does not probe a linked file when its base directory is unset", async () => {
+    const probe = vi.fn<(path: string) => void>();
+    const resolve = await resolverWith(
+      { dataDir: "/zotero", baseAttachmentPath: null },
+      probe,
+    );
 
-        const resolveResult = yield* resolve(
+    await expect(
+      Effect.runPromise(
+        resolve(
           attachment(20, {
             key: "LINKD456",
             path: "attachments:papers/linked.pdf",
             linkMode: 2,
           }),
-        );
-        expect(resolveResult).toEqual({ path: null, exists: false });
-        expect(probe).not.toHaveBeenCalled();
-      }),
-  );
+        ),
+      ),
+    ).resolves.toEqual({ path: null, exists: false });
+    expect(probe).not.toHaveBeenCalled();
+  });
 });

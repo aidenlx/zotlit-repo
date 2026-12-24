@@ -1,4 +1,5 @@
 import { Effect } from "effect";
+import { TFile } from "obsidian";
 import type {
   App,
   Command,
@@ -9,7 +10,6 @@ import type {
   Workspace,
   WorkspaceLeaf,
 } from "obsidian";
-import { TFile } from "obsidian";
 import { afterAll, describe, expect, it, vi } from "vitest";
 
 // @vitest-environment happy-dom
@@ -19,32 +19,35 @@ import {
 } from "@zotlit/obsidian-kit/__mocks__/obsidian.ts";
 import { openTestBridge } from "@zotlit/plugin-kernel/__fixtures__/effect-bridge.ts";
 import { stubService } from "@zotlit/plugin-kernel/__fixtures__/service-stub.ts";
-import { anything } from "@zotlit/shared/__fixtures__/matchers";
 
-import type { GraphCitationsActionDeps } from "./actions.ts";
 import {
   addGraphCitationsActions,
   citationGraphReadiness,
   openLocalCitationGraph,
 } from "./actions.ts";
+import type { GraphCitationsActionDeps } from "./actions.ts";
 import { installDisplayRows } from "./display.ts";
 import { applyCitationGraphPreset } from "./preset.ts";
 
 import {
   FakeColorGroupSection,
   FakeControlSection,
-  isColorGroups,
 } from "#__fixtures__/graph-citations/test-double.ts";
 
+/** Every command id, in registration order. */
 const ALL_COMMAND_IDS = ["open-citation-graph", "open-local-citation-graph"];
 
+/** What the commands run Graph Citations' Effects through. */
 const bridge = openTestBridge();
 afterAll(() => bridge[Symbol.asyncDispose]());
 
+/** A note the local command can graph. */
 const DRAFT = new TFile();
 DRAFT.path = "Draft.md";
 
+/** What one opened leaf recorded: how it was asked for, and what it was told to show. */
 interface OpenedLeaf {
+  /** The `getLeaf` arguments the leaf came from. */
   asked: unknown[];
   state?: ViewState;
 }
@@ -52,11 +55,13 @@ interface OpenedLeaf {
 interface FixtureOptions {
   graphEnabled?: boolean;
   activeFile?: TFile | null;
+  /** The vault-wide "Show citations in graph view" setting. */
   featureEnabled?: boolean;
 }
 
 function setup(options: FixtureOptions = {}) {
   const opened: OpenedLeaf[] = [];
+  /** What each leaf showed by the time the preset reached it. */
   const preset: { leaf: WorkspaceLeaf; showing?: string }[] = [];
   const leafStates = new WeakMap<WorkspaceLeaf, OpenedLeaf>();
   const mostRecent = stubService<WorkspaceLeaf>("WorkspaceLeaf", {});
@@ -116,6 +121,7 @@ function setup(options: FixtureOptions = {}) {
     commandSettled: presetApplied.resolve,
     mostRecent,
     command,
+    /** Performs one command, then lets what it started settle. */
     async run(id: string): Promise<void> {
       const { callback, checkCallback } = command(id);
       if (callback) await callback();
@@ -138,7 +144,10 @@ describe("addGraphCitationsActions", () => {
     expect(fixture.opened).toEqual([
       { asked: ["tab"], state: { type: "graph", active: true, state: {} } },
     ]);
-    expect(fixture.preset).toEqual([{ leaf: anything(), showing: "graph" }]);
+    // The preset reaches the leaf it opened, and only once that leaf shows a graph.
+    expect(fixture.preset).toEqual([
+      { leaf: expect.anything(), showing: "graph" },
+    ]);
     isModEvent.mockRestore();
   });
 
@@ -159,7 +168,7 @@ describe("addGraphCitationsActions", () => {
       },
     ]);
     expect(fixture.preset).toEqual([
-      { leaf: anything(), showing: "localgraph" },
+      { leaf: expect.anything(), showing: "localgraph" },
     ]);
   });
 
@@ -181,7 +190,7 @@ describe("addGraphCitationsActions", () => {
         onOptionsChange: vi.fn(),
         setOptions: vi.fn((options: GraphOptions) => {
           displayOptions.setOptions(options);
-          if (isColorGroups(options.colorGroups))
+          if (Array.isArray(options.colorGroups))
             colorGroupOptions.setColorQueries(options.colorGroups);
         }),
       };
@@ -251,6 +260,8 @@ describe("addGraphCitationsActions", () => {
     await fixture.run("open-citation-graph");
     await openLocalCitationGraph(fixture.deps, DRAFT);
 
+    // A preset graph with no citations drawn is a graph with the reader's own
+    // options taken away for nothing, so neither command opens a leaf at all.
     expect(fixture.opened).toEqual([]);
     expect(fixture.preset).toEqual([]);
   });

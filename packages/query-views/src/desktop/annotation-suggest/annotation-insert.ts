@@ -1,3 +1,4 @@
+// The editor captures the suggestion destination before entering the shared Effect flow.
 import type { App, MarkdownFileInfo } from "obsidian";
 
 import { captureInsertion } from "@zotlit/annotations/obsidian/annot-view/async-insert.ts";
@@ -7,18 +8,25 @@ import type {
   InsertFiber,
   InsertRunner,
 } from "@zotlit/annotations/obsidian/annot-view/insert-run.ts";
-import type { NoticeMessage } from "@zotlit/obsidian-kit/notice.ts";
-import { observeExit } from "@zotlit/plugin-kernel/fiber-exit.ts";
+import { observeExit } from "@zotlit/workbench/ui";
 
 import type { AnnotationHit } from "./annotation-search.ts";
 
 export interface AnnotationInsertDeps {
   app: App;
-  watchChanges: (validate: () => void) => () => void;
+  workspace: Pick<App["workspace"], "on" | "offref">;
+  /** Forks each insert on the plugin's lifetime: unload interrupts it. */
   runner: InsertRunner<never>;
-  notify: (message: NoticeMessage) => void;
+  notify: (message: string | DocumentFragment) => void;
 }
 
+/**
+ * Starts the insert of `hit` into the editor of `info` and shows its outcome.
+ * Cancelling the destination or unloading the plugin interrupts the insert,
+ * which shows nothing.
+ *
+ * @returns the insert in flight, or `undefined` where `info` holds no note.
+ */
 export function insertAnnotation(
   deps: AnnotationInsertDeps,
   {
@@ -45,7 +53,7 @@ export function insertAnnotation(
         info,
         isCurrent,
         range,
-        watchChanges: deps.watchChanges,
+        workspace: deps.workspace,
       }),
   });
   observeExit(fiber, {

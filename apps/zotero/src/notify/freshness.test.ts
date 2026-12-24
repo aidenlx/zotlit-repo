@@ -1,5 +1,5 @@
-import type { LogRecord } from "@logtape/logtape";
 import { configure, reset } from "@logtape/logtape";
+import type { LogRecord } from "@logtape/logtape";
 import {
   afterAll,
   afterEach,
@@ -11,8 +11,8 @@ import {
   vi,
 } from "vitest";
 
-import { anyOf, objectContaining } from "@zotlit/shared/__fixtures__/matchers";
-
+// `@/prefs` pulls in `@/lib/l10n`, which constructs a `Localization` at module
+// scope. Hoisted so the stub exists before the import graph is evaluated.
 vi.hoisted(() => {
   (globalThis as { Localization?: unknown }).Localization = class {
     formatValue(): Promise<string | null> {
@@ -21,25 +21,28 @@ vi.hoisted(() => {
   };
 });
 
-import { registerFreshness } from "./freshness.ts";
-
-import { prefs } from "#prefs/index.ts";
-
-const applicationBlur = {
+const applicationBlur = vi.hoisted(() => ({
   callback: undefined as (() => void) | undefined,
   disposed: false,
   registered: false,
-};
+}));
 
-function registerBlur(callback: () => void): Disposable {
-  applicationBlur.callback = callback;
-  applicationBlur.registered = true;
-  return {
-    [Symbol.dispose]() {
-      applicationBlur.disposed = true;
-    },
-  };
-}
+vi.mock("@/lib/application-blur.ts", () => ({
+  registerApplicationBlur(callback: () => void): Disposable {
+    applicationBlur.callback = callback;
+    applicationBlur.registered = true;
+    return {
+      [Symbol.dispose]() {
+        applicationBlur.disposed = true;
+      },
+    };
+  },
+}));
+
+import { prefs } from "@/prefs/index.ts";
+
+import { registerFreshness } from "./freshness.ts";
+import type { NotifyEventInput } from "./send.ts";
 
 const PROBE_SQL = "PRAGMA journal_mode";
 const CHECKPOINT_SQL = "PRAGMA wal_checkpoint(PASSIVE)";
@@ -53,11 +56,19 @@ let registeredTypes: _ZoteroTypes.Notifier.Type[] | undefined;
 let unregistered: number[];
 let checkpointFails: boolean;
 let checkpointBusy: boolean;
+/** When set, the PASSIVE checkpoint query stays pending until it resolves. */
 let checkpointGate: PromiseWithResolvers<void> | undefined;
 let prefStore: Map<string, boolean | string | number>;
-const fetch = vi.fn(() => Promise.resolve(new Response(null, { status: 204 })));
+let sent: NotifyEventInput[];
 
 const OBSERVER_ID = 42;
+
+/** Records each dispatch into `statements` too, so ordering is observable. */
+function send(event: NotifyEventInput): Promise<void> {
+  sent.push(event);
+  statements.push(`send ${event.event}`);
+  return Promise.resolve();
+}
 
 function stubZotero(journalMode: string | undefined): void {
   statements = [];
@@ -68,8 +79,7 @@ function stubZotero(journalMode: string | undefined): void {
   checkpointBusy = false;
   checkpointGate = undefined;
   prefStore = new Map();
-  fetch.mockClear();
-  vi.stubGlobal("fetch", fetch);
+  sent = [];
 
   (globalThis as { Zotero?: unknown }).Zotero = {
     debug() {},
@@ -160,7 +170,6 @@ beforeEach(() => {
 
 afterEach(() => {
   vi.useRealTimers();
-  vi.unstubAllGlobals();
   delete (globalThis as { Zotero?: unknown }).Zotero;
 });
 
@@ -168,9 +177,9 @@ describe("registerFreshness", () => {
   describe("probe-gated checkpoint activation", () => {
     it("keeps checkpoints inactive on a rollback-journal database", async () => {
       stubZotero("delete");
-      using handle = await registerFreshness(registerBlur);
-      expect(observer).toBeUndefined();
-      expect(applicationBlur.registered).toBe(false);
+      using handle = await registerFreshness(send);
+      expect(observer).toBeDefined();
+      expect(applicationBlur.registered).toBe(true);
       expect(handle.status()).toEqual({
         active: false,
         reason: "not-wal",
@@ -180,15 +189,15 @@ describe("registerFreshness", () => {
       expect(checkpoints()).toHaveLength(0);
       expect(recordsAt("debug")).toContainEqual(
         expect.objectContaining({
-          properties: objectContaining({ journalMode: "delete" }),
+          properties: expect.objectContaining({ journalMode: "delete" }),
         }),
       );
     });
 
     it("keeps checkpoints inactive when the probe rejects", async () => {
       stubZotero(undefined);
-      using handle = await registerFreshness(registerBlur);
-      expect(observer).toBeUndefined();
+      using handle = await registerFreshness(send);
+      expect(observer).toBeDefined();
       expect(handle.status()).toEqual({
         active: false,
         reason: "probe-failed",
@@ -200,7 +209,7 @@ describe("registerFreshness", () => {
   });
 
   it("triggers on every write-bearing notifier type", async () => {
-    using _handle = await registerFreshness(registerBlur);
+    using _handle = await registerFreshness(send);
     expect(registeredTypes).toEqual([
       "item",
       "item-tag",
@@ -212,57 +221,76 @@ describe("registerFreshness", () => {
     ]);
   });
 
-  describe("notify", () => {
-    it("sends no request after a checkpoint", async () => {
-      using handle = await registerFreshness(registerBlur);
-      emitNotifierEvent();
-      await vi.advanceTimersByTimeAsync(500);
-      await handle.settled();
-
-      expect(checkpoints()).toHaveLength(1);
-      expect(fetch).not.toHaveBeenCalled();
-    });
-
-    it("sends no request after a manual checkpoint", async () => {
-      using handle = await registerFreshness(registerBlur);
-
-      await expect(handle.writeNow()).resolves.toBe("done");
-
-      expect(fetch).not.toHaveBeenCalled();
-    });
-  });
-
-  describe("settled", () => {
-    it("settles once the running checkpoint has finished", async () => {
-      using handle = await registerFreshness(registerBlur);
+  describe("freshness signal", () => {
+    it("holds the signal while the checkpoint is still running", async () => {
+      using _handle = await registerFreshness(send);
       checkpointGate = Promise.withResolvers<void>();
       emitNotifierEvent();
       await vi.advanceTimersByTimeAsync(500);
-      const settled = handle.settled().then(() => handle.status().lastRun);
+
+      expect(checkpoints()).toHaveLength(1);
+      expect(sent).toHaveLength(0);
 
       checkpointGate.resolve();
-
-      expect(await settled).toEqual({ at: anyOf(Date), result: "done" });
+      await vi.advanceTimersByTimeAsync(0);
+      expect(sent).toEqual([{ event: "db/updated" }]);
     });
 
-    it("settles at once when no pipeline run has started", async () => {
-      using handle = await registerFreshness(registerBlur);
+    it("suppresses the signal when disposed mid-checkpoint", async () => {
+      const handle = await registerFreshness(send);
+      checkpointGate = Promise.withResolvers<void>();
+      emitNotifierEvent();
+      await vi.advanceTimersByTimeAsync(500);
+      expect(checkpoints()).toHaveLength(1);
 
-      await handle.settled();
+      handle[Symbol.dispose]();
+      checkpointGate.resolve();
+      await vi.advanceTimersByTimeAsync(0);
+
+      expect(sent).toHaveLength(0);
+    });
+
+    it("sends db/updated when the preference skips the checkpoint", async () => {
+      using _handle = await registerFreshness(send);
+      prefs.set(WAL_CHECKPOINT_PREF, false);
+      emitNotifierEvent();
+      await vi.advanceTimersByTimeAsync(500);
 
       expect(checkpoints()).toHaveLength(0);
+      expect(sent).toEqual([{ event: "db/updated" }]);
+    });
+
+    it("sends db/updated after a failed checkpoint", async () => {
+      using _handle = await registerFreshness(send);
+      checkpointFails = true;
+      emitNotifierEvent();
+      await vi.advanceTimersByTimeAsync(500);
+
+      expect(checkpoints()).toHaveLength(1);
+      expect(sent).toEqual([{ event: "db/updated" }]);
+    });
+
+    it("sends db/updated on a rollback-journal database", async () => {
+      stubZotero("delete");
+      using _handle = await registerFreshness(send);
+      emitNotifierEvent();
+      await vi.advanceTimersByTimeAsync(500);
+
+      expect(checkpoints()).toHaveLength(0);
+      expect(sent).toEqual([{ event: "db/updated" }]);
     });
   });
 
   it("accelerates a pending pipeline run on Application Blur", async () => {
-    using handle = await registerFreshness(registerBlur);
+    using _handle = await registerFreshness(send);
     emitNotifierEvent();
     await vi.advanceTimersByTimeAsync(200);
 
     expect(applicationBlur.callback).toBeDefined();
     applicationBlur.callback?.();
-    await handle.settled();
+    await vi.advanceTimersByTimeAsync(0);
     expect(checkpoints()).toHaveLength(1);
+    expect(sent).toEqual([{ event: "db/updated" }]);
     expect(
       recordsAt("debug").some(
         (record) =>
@@ -273,42 +301,48 @@ describe("registerFreshness", () => {
 
     await vi.advanceTimersByTimeAsync(10_000);
     expect(checkpoints()).toHaveLength(1);
+    expect(sent).toHaveLength(1);
   });
 
   it("does nothing on Application Blur when no run is pending", async () => {
-    using _handle = await registerFreshness(registerBlur);
+    using _handle = await registerFreshness(send);
 
     applicationBlur.callback?.();
     await vi.runAllTimersAsync();
 
     expect(checkpoints()).toHaveLength(0);
+    expect(sent).toHaveLength(0);
   });
 
   it("honors the checkpoint preference during Application Blur", async () => {
-    using handle = await registerFreshness(registerBlur);
+    using _handle = await registerFreshness(send);
     prefs.set(WAL_CHECKPOINT_PREF, false);
     emitNotifierEvent();
 
     applicationBlur.callback?.();
-    await handle.settled();
+    await vi.advanceTimersByTimeAsync(0);
 
     expect(checkpoints()).toHaveLength(0);
+    expect(sent).toEqual([{ event: "db/updated" }]);
   });
 
   it("coalesces a burst into one run 500 ms after the last event", async () => {
     vi.setSystemTime("2026-08-20T08:00:00Z");
-    using handle = await registerFreshness(registerBlur);
+    using handle = await registerFreshness(send);
     for (let i = 0; i < 5; i++) {
       emitNotifierEvent();
       await vi.advanceTimersByTimeAsync(200);
     }
+    // 200 ms of the trailing delay already ran off after the last event.
     await vi.advanceTimersByTimeAsync(299);
     expect(checkpoints()).toHaveLength(0);
+    expect(sent).toHaveLength(0);
     await vi.advanceTimersByTimeAsync(1);
     expect(checkpoints()).toHaveLength(1);
+    expect(sent).toHaveLength(1);
     expect(recordsAt("debug")).toContainEqual(
       expect.objectContaining({
-        properties: objectContaining({
+        properties: expect.objectContaining({
           busy: 0,
           log: 12,
           checkpointed: 12,
@@ -326,7 +360,9 @@ describe("registerFreshness", () => {
   });
 
   it("runs at the ten second max wait during sustained write activity", async () => {
-    using _handle = await registerFreshness(registerBlur);
+    using _handle = await registerFreshness(send);
+    // A 250 ms cadence keeps resetting the 500 ms trailing timer, so only the max
+    // wait can fire.
     for (let elapsed = 0; elapsed < 9_750; elapsed += 250) {
       emitNotifierEvent();
       await vi.advanceTimersByTimeAsync(250);
@@ -336,7 +372,10 @@ describe("registerFreshness", () => {
     expect(checkpoints()).toHaveLength(0);
     await vi.advanceTimersByTimeAsync(1);
     expect(checkpoints()).toHaveLength(1);
+    expect(sent).toHaveLength(1);
 
+    // The burst runs on past the boundary, so the one run above is
+    // unambiguously the max wait rather than a trailing expiry.
     for (let i = 0; i < 4; i++) {
       emitNotifierEvent();
       await vi.advanceTimersByTimeAsync(250);
@@ -345,14 +384,14 @@ describe("registerFreshness", () => {
   });
 
   it("reads the pref at checkpoint time", async () => {
-    using _handle = await registerFreshness(registerBlur);
+    using _handle = await registerFreshness(send);
     prefs.set(WAL_CHECKPOINT_PREF, false);
     emitNotifierEvent();
     await vi.advanceTimersByTimeAsync(500);
     expect(checkpoints()).toHaveLength(0);
     expect(recordsAt("debug")).toContainEqual(
       expect.objectContaining({
-        properties: objectContaining({ pref: WAL_CHECKPOINT_PREF }),
+        properties: expect.objectContaining({ pref: WAL_CHECKPOINT_PREF }),
       }),
     );
 
@@ -365,12 +404,13 @@ describe("registerFreshness", () => {
   describe("writeNow", () => {
     it("truncates the wal when the automatic preference is off", async () => {
       vi.setSystemTime("2026-08-20T08:00:00Z");
-      using handle = await registerFreshness(registerBlur);
+      using handle = await registerFreshness(send);
       prefs.set(WAL_CHECKPOINT_PREF, false);
 
       await expect(handle.writeNow()).resolves.toBe("done");
 
       expect(manualCheckpoints()).toHaveLength(1);
+      expect(sent).toEqual([{ event: "db/updated" }]);
       expect(handle.status()).toEqual({
         active: true,
         automaticEnabled: false,
@@ -382,20 +422,23 @@ describe("registerFreshness", () => {
     });
 
     it("reports when another database user prevents truncation", async () => {
-      using handle = await registerFreshness(registerBlur);
+      using handle = await registerFreshness(send);
       checkpointBusy = true;
 
       await expect(handle.writeNow()).resolves.toBe("in-use");
       expect(manualCheckpoints()).toHaveLength(1);
+      // A partial truncation may still have moved frames, so signal anyway.
+      expect(sent).toEqual([{ event: "db/updated" }]);
+      // Nothing was written and nothing failed, so no run is recorded.
       expect(handle.status().lastRun).toBeNull();
     });
 
     it("leaves an earlier failure standing when the database is busy", async () => {
-      using handle = await registerFreshness(registerBlur);
+      using handle = await registerFreshness(send);
       checkpointFails = true;
       await handle.writeNow();
       expect(handle.status().lastRun).toEqual({
-        at: anyOf(Date),
+        at: expect.any(Date),
         result: "failed",
       });
 
@@ -404,42 +447,44 @@ describe("registerFreshness", () => {
       await expect(handle.writeNow()).resolves.toBe("in-use");
 
       expect(handle.status().lastRun).toEqual({
-        at: anyOf(Date),
+        at: expect.any(Date),
         result: "failed",
       });
     });
 
-    it("records and reports a failed manual write", async () => {
-      using handle = await registerFreshness(registerBlur);
+    it("records and reports a failed manual write without a signal", async () => {
+      using handle = await registerFreshness(send);
       checkpointFails = true;
 
       await expect(handle.writeNow()).resolves.toBe("failed");
 
+      expect(sent).toHaveLength(0);
       expect(handle.status()).toEqual({
         active: true,
         automaticEnabled: true,
-        lastRun: { at: anyOf(Date), result: "failed" },
+        lastRun: { at: expect.any(Date), result: "failed" },
       });
       expect(recordsAt("warning")).toContainEqual(
         expect.objectContaining({
           message: ["manual wal checkpoint failed"],
-          properties: objectContaining({ error: anyOf(Error) }),
+          properties: expect.objectContaining({ error: expect.any(Error) }),
         }),
       );
     });
 
     it("is unavailable when the database has no wal", async () => {
       stubZotero("delete");
-      using handle = await registerFreshness(registerBlur);
+      using handle = await registerFreshness(send);
 
       await expect(handle.writeNow()).resolves.toBe("unavailable");
       expect(manualCheckpoints()).toHaveLength(0);
+      expect(sent).toHaveLength(0);
     });
   });
 
   describe("onChange", () => {
     it("reports every checkpoint attempt, automatic and manual", async () => {
-      using handle = await registerFreshness(registerBlur);
+      using handle = await registerFreshness(send);
       const listener = vi.fn();
       handle.onChange(listener);
 
@@ -456,7 +501,7 @@ describe("registerFreshness", () => {
     });
 
     it("stays quiet when the preference skips the checkpoint", async () => {
-      using handle = await registerFreshness(registerBlur);
+      using handle = await registerFreshness(send);
       const listener = vi.fn();
       handle.onChange(listener);
       prefs.set(WAL_CHECKPOINT_PREF, false);
@@ -468,7 +513,7 @@ describe("registerFreshness", () => {
     });
 
     it("stops reporting once the subscription is torn down", async () => {
-      using handle = await registerFreshness(registerBlur);
+      using handle = await registerFreshness(send);
       const listener = vi.fn();
       handle.onChange(listener)();
 
@@ -478,14 +523,14 @@ describe("registerFreshness", () => {
     });
 
     it("keeps a throwing listener out of the checkpoint outcome", async () => {
-      using handle = await registerFreshness(registerBlur);
+      using handle = await registerFreshness(send);
       handle.onChange(() => {
         throw new Error("repaint failed");
       });
 
       await expect(handle.writeNow()).resolves.toBe("done");
       expect(handle.status().lastRun).toEqual({
-        at: anyOf(Date),
+        at: expect.any(Date),
         result: "done",
       });
       expect(recordsAt("warning")).toContainEqual(
@@ -497,7 +542,7 @@ describe("registerFreshness", () => {
 
     it("never reports on a database with no wal", async () => {
       stubZotero("delete");
-      using handle = await registerFreshness(registerBlur);
+      using handle = await registerFreshness(send);
       const listener = vi.fn();
       const unsubscribe = handle.onChange(listener);
 
@@ -510,7 +555,7 @@ describe("registerFreshness", () => {
 
   it("stays armed after a failed checkpoint", async () => {
     vi.setSystemTime("2026-08-20T08:00:00Z");
-    using handle = await registerFreshness(registerBlur);
+    using handle = await registerFreshness(send);
     checkpointFails = true;
     emitNotifierEvent();
     await vi.advanceTimersByTimeAsync(500);
@@ -537,12 +582,13 @@ describe("registerFreshness", () => {
   });
 
   it("unregisters and drops pending work on dispose", async () => {
-    const handle = await registerFreshness(registerBlur);
+    const handle = await registerFreshness(send);
     emitNotifierEvent();
     handle[Symbol.dispose]();
     expect(unregistered).toEqual([OBSERVER_ID]);
     expect(applicationBlur.disposed).toBe(true);
     await vi.advanceTimersByTimeAsync(60_000);
     expect(checkpoints()).toHaveLength(0);
+    expect(sent).toHaveLength(0);
   });
 });

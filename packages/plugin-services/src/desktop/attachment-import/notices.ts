@@ -1,20 +1,29 @@
+// UI seam for the attachment-import service: one persistent summary notice per
+// operation, naming the folders blocked from reads and explaining how approval
+// changes the next import.
 import { Effect, Layer } from "effect";
 
-import { noticeList } from "@zotlit/obsidian-kit/notice.ts";
-import type { NoticeContent } from "@zotlit/obsidian-kit/notice.ts";
+import { BaseNotice } from "@zotlit/obsidian-kit/notice.ts";
 import { Notifier } from "@zotlit/obsidian-kit/notifier.ts";
+import type { NoticeHandle } from "@zotlit/obsidian-kit/notifier.ts";
 import { forkEach } from "@zotlit/plugin-kernel/effect-stream.ts";
 import * as m from "@zotlit/plugin-messages/messages.ts";
 
-import type { AttachmentSkipSummary } from "./service.ts";
 import { AttachmentImport } from "./service.ts";
+import type { AttachmentSkipSummary } from "./service.ts";
 
 const ATTACHMENT_SKIP_NOTICE_DURATION_MS = 30_000;
 
 export interface AttachmentSkipNoticePorts {
+  /** Open the plugin's settings tab, which holds the approved folders list. */
   readonly openSettings: () => void;
 }
 
+/**
+ * Show one summary notice whenever an import operation settles having skipped
+ * sources — blocked by the decision or refused by the copy-time confirmation.
+ * The subscription ends when the layer's Scope closes.
+ */
 export const layerAttachmentSkipNotice = (
   ports: AttachmentSkipNoticePorts,
 ): Layer.Layer<never, never, AttachmentImport | Notifier> =>
@@ -22,9 +31,18 @@ export const layerAttachmentSkipNotice = (
     Effect.gen(function* () {
       const { skipped } = yield* AttachmentImport;
       const notifier = yield* Notifier;
+      // The notice's button is a DOM callback: it hides the notice in place.
+      const run = Effect.runSyncWith(yield* Effect.context<never>());
       yield* forkEach(skipped, (summary) =>
-        notifier.show(skipNoticeMessage(summary, ports.openSettings), {
-          duration: ATTACHMENT_SKIP_NOTICE_DURATION_MS,
+        Effect.gen(function* () {
+          let notice: NoticeHandle | null = null;
+          notice = yield* notifier.show(
+            skipNoticeMessage(summary, () => {
+              if (notice) run(notice.hide);
+              ports.openSettings();
+            }),
+            { duration: ATTACHMENT_SKIP_NOTICE_DURATION_MS },
+          );
         }),
       );
     }),
@@ -33,29 +51,28 @@ export const layerAttachmentSkipNotice = (
 function skipNoticeMessage(
   { blocked, refused, blockedFolders }: AttachmentSkipSummary,
   openSettings: () => void,
-): NoticeContent {
-  return {
-    title: m.notice_attachment_sources_skipped({ count: blocked + refused }),
-    ...(blockedFolders.length > 0
-      ? {
-          lines: [
-            ...noticeList(
-              m.notice_attachment_sources_skipped_folders({
-                count: blockedFolders.length,
-              }),
-              blockedFolders,
-            ),
-            m.notice_attachment_sources_skipped_next({
-              count: blockedFolders.length,
-            }),
-          ],
-        }
-      : {}),
-    actions: [
-      {
-        label: m.notice_attachment_sources_skipped_action(),
-        run: openSettings,
-      },
-    ],
-  };
+): DocumentFragment {
+  return BaseNotice.render((renderer) => {
+    renderer.setTitle(
+      m.notice_attachment_sources_skipped({ count: blocked + refused }),
+    );
+    if (blockedFolders.length > 0) {
+      renderer.addList(
+        m.notice_attachment_sources_skipped_folders({
+          count: blockedFolders.length,
+        }),
+        blockedFolders,
+      );
+      renderer.addText(
+        m.notice_attachment_sources_skipped_next({
+          count: blockedFolders.length,
+        }),
+      );
+    }
+    renderer.addAction((button) => {
+      button
+        .setButtonText(m.notice_attachment_sources_skipped_action())
+        .onClick(openSettings);
+    });
+  });
 }

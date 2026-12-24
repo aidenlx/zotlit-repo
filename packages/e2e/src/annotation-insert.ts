@@ -1,6 +1,9 @@
 import { mkdir } from "node:fs/promises";
 import { join } from "node:path";
+// Real Annotation View menu insertion in the main window and a pop-out editor.
 import { expect } from "vitest";
+
+import { getWorkspaceRoot } from "@zotlit/scripts/package-roots";
 
 import { annotationPreparationModule } from "./annotation-preparation.ts";
 import { obRun, obRunUntil } from "./obsidian-cli.ts";
@@ -10,7 +13,6 @@ import type {
   MarkdownLeaf,
   AnnotationLeaf,
 } from "./page-notes-types.ts";
-import { e2eResultsDir } from "./results-dir.ts";
 
 export async function verifyAnnotationInsert(
   vaultId: string,
@@ -43,7 +45,7 @@ export async function verifyAnnotationInsert(
             const [file] = args;
             if (
               file.name?.startsWith("zotlit-excerpt-") &&
-              app.vault.getFileByPath(file.path) == null
+              !app.vault.getFileByPath(file.path)!
             )
               throw new Error(
                 "Excerpt link rendered before vault registration",
@@ -57,8 +59,7 @@ export async function verifyAnnotationInsert(
         services.bridge.runSync(
           services.settings.update({ "attachment.import": true }),
         );
-        for (const leaf of app.workspace.getLeavesOfType(page.reader.viewType))
-          leaf.detach();
+        for (const leaf of app.workspace.getLeavesOfType("pdf")) leaf.detach();
         const file =
           app.vault.getFileByPath(hostNotePath)! ??
           (await app.vault.create(hostNotePath, "before TARGET after"));
@@ -135,6 +136,7 @@ export async function verifyAnnotationInsert(
         undefined,
       ),
     ).toBe(true);
+    // The cards render once the read lands, a frame after the snapshot.
     await obRunUntil(
       vaultId,
       async ({ page }) => {
@@ -220,7 +222,6 @@ export async function verifyAnnotationInsert(
           ).find((el) => el.textContent.trim() === "Insert into note");
           if (!menu || menu.classList.contains("is-disabled"))
             throw new Error("Insert menu unavailable");
-          if (host === "popout") await page.activateLeafWindow(s.viewLeaf);
           page.press(menu, "Insert into note");
         },
         { mode, host },
@@ -325,6 +326,7 @@ export async function verifyAnnotationInsert(
       if (mode === "escape" || mode === "switch" || mode === "close") {
         expect(text).toBe("before TARGET after");
       } else if (mode === "disabled") {
+        // The placeholder points back with the Durable Annotation Link.
         expect(text).toContain(
           "[Zotero](zotero://open/library/items/RGRPDF24?annotation=FDRFQ7C2&page=2)",
         );
@@ -333,6 +335,8 @@ export async function verifyAnnotationInsert(
       } else {
         expect(text).toContain("![[");
         expect(text).toContain("zotlit-excerpt-");
+        // The default template cites the Rougier paper, at the Annotation's
+        // page, after the embedded excerpt.
         expect(text).toMatch(
           /\]\] \[@rougierTenSimpleRules2014, \{p\. \d+\}\]/,
         );
@@ -360,7 +364,10 @@ export async function verifyAnnotationInsert(
           text.startsWith(mode === "edit" ? "user before " : "before "),
         ).toBe(true);
         if (mode === "success") {
-          const folder = join(e2eResultsDir(), "screenshots");
+          const folder = join(
+            await getWorkspaceRoot(import.meta.dirname),
+            ".scratch/e2e-screenshots",
+          );
           await mkdir(folder, { recursive: true });
           await cli([
             `vault=${vaultId}`,
@@ -401,10 +408,10 @@ export async function verifyAnnotationInsert(
       vaultId,
       async ({ app, page }) => {
         const s = page.scratch.__zotlitInsertTrial!;
-        if (s == null) return;
+        if (!s) return;
         try {
           page.restoreAnnotationPreparation(s);
-          if (s.link != null) app.fileManager.generateMarkdownLink = s.link;
+          if (s.link) app.fileManager.generateMarkdownLink = s.link;
           if (s.importEnabled !== undefined)
             s.services.bridge.runSync(
               s.services.settings.update({
@@ -413,7 +420,7 @@ export async function verifyAnnotationInsert(
             );
         } finally {
           try {
-            if (s.layout != null) await app.workspace.changeLayout(s.layout);
+            if (s.layout) await app.workspace.changeLayout(s.layout);
           } finally {
             delete page.scratch.__zotlitInsertTrial;
           }

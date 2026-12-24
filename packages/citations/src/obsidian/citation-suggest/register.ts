@@ -5,7 +5,6 @@ import type { App, Plugin } from "obsidian";
 import type { CitationVariant, CiteRef } from "@zotlit/db";
 
 import "./style.css";
-import type { WorkspaceShape } from "@zotlit/obsidian-kit/obsidian-workspace.ts";
 import type { EffectBridge } from "@zotlit/plugin-kernel/effect-bridge.ts";
 import * as m from "@zotlit/plugin-messages/messages.ts";
 import type { ItemLookupHandle } from "@zotlit/plugin-services/obsidian/item-lookup/handle.ts";
@@ -15,8 +14,14 @@ import type { UseLedger } from "@zotlit/plugin-services/obsidian/use-ledger/serv
 import { CitationEditorSuggest } from "./editor-suggest.ts";
 import { InsertCitationModal } from "./insert-modal.ts";
 
+/**
+ * What the Citation Template answers for one insert: the rendered Citation,
+ * the message of an inert Citation Template, or `null` while the templates
+ * load.
+ */
 export type CitationTemplateAnswer = string | { readonly inert: string } | null;
 
+/** The Citation Template, which the notes feature renders. */
 export interface CitationTemplate {
   renderCitation(
     citations: readonly CiteRef[],
@@ -26,13 +31,14 @@ export interface CitationTemplate {
 
 export interface CitationSuggestDeps {
   app: App;
-  workspace: Pick<WorkspaceShape, "onEditorChange">;
   lookup: ItemLookupHandle;
   citationTemplate: CitationTemplate;
   settings: Pick<PluginSettings["Service"], "current">;
   bridge: Pick<EffectBridge, "runSync" | "runPromise" | "runPromiseExit">;
+  /** Says whether the Citation Key of a chosen Item names several Items, and
+   *  whether the snapshot that answers that has resolved at all yet. */
   citationLookup: Pick<CitationLookup["Service"], "read" | "current">;
-  citationIndex: Pick<CitationIndex["Service"], "citedItems">;
+  citationIndex: Pick<CitationIndex["Service"], "getDocumentCitationSet">;
   useLedger: Pick<UseLedger["Service"], "record">;
 }
 
@@ -46,16 +52,6 @@ export function registerCitationSuggest(
     name: m.command_insert_citation_name(),
     editorCallback: (editor, ctx) => {
       new InsertCitationModal(deps, editor, ctx.file).open();
-    },
-  });
-  plugin.addCommand({
-    id: "start-citation",
-    name: m.command_start_citation_name(),
-    icon: "quote",
-    editorCallback: (editor) => {
-      editor.replaceSelection("[@]", "input.type");
-      const cursor = editor.getCursor();
-      editor.setCursor({ line: cursor.line, ch: cursor.ch - 1 });
     },
   });
 }

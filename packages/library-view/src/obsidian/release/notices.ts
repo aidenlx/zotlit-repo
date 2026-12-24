@@ -1,6 +1,10 @@
+// UI seam for the release check: the Notice that points a Zotero 10 upgrade
+// at the Release Note and the ZotLit Companion installation guide.
+
 import { Effect } from "effect";
 
 import { companionDocsUrl } from "@zotlit/obsidian-kit/docs-url.ts";
+import { BaseNotice } from "@zotlit/obsidian-kit/notice.ts";
 import { Notifier } from "@zotlit/obsidian-kit/notifier.ts";
 import * as m from "@zotlit/plugin-messages/messages.ts";
 
@@ -11,9 +15,11 @@ interface CompanionNoticeAction {
 
 interface CompanionNoticeCopy {
   title: string;
+  /** The notice's buttons, in display order. */
   actions: readonly CompanionNoticeAction[];
 }
 
+/** The copy of the Companion notice, with each action bound to what it opens. */
 export function companionNotice(options: {
   openReleaseNote: () => void;
 }): CompanionNoticeCopy {
@@ -31,17 +37,19 @@ export function companionNotice(options: {
   };
 }
 
+/** Show the Companion notice until the user closes it. */
 export const showCompanionNotice = Effect.fn("Release.showCompanionNotice")(
   function* (copy: CompanionNoticeCopy) {
     const notifier = yield* Notifier;
     return yield* notifier.show(
-      {
-        title: copy.title,
-        actions: copy.actions.map((action) => ({
-          label: action.label,
-          run: action.run,
-        })),
-      },
+      BaseNotice.render((renderer) => {
+        renderer.setTitle(copy.title);
+        for (const action of copy.actions) {
+          renderer.addAction((button) => {
+            button.setButtonText(action.label).onClick(action.run);
+          });
+        }
+      }),
       { duration: 0 },
     );
   },

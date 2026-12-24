@@ -1,10 +1,20 @@
+// The landing's first screen: the headline, the supporting line and actions
+// on a research desk (see ./desk). The text and the desk render as static
+// HTML in their final state; the objects drop onto the desk once on load
+// (CSS, motion on only), and from 1280px they drift with a fine pointer.
+//
+// The drift writes `translate` on each object's own layer in one animation
+// frame, and reads the hero's box in the pointer handler, so a frame lays out
+// once and no inherited property changes under the hero.
+// @see apps/docs/DESIGN.md → Landing (Hero)
+
 import { useEffect, useRef } from "react";
 
-import { Actions, Highlighter } from "./parts.tsx";
-import { Desk, DeskSpread, DeskStack } from "./replica/desk.tsx";
+import { Message } from "@/components/message.tsx";
+import { m } from "@/paraglide/messages.js";
 
-import { Message } from "#components/message.tsx";
-import { m } from "#paraglide/messages.js";
+import { Desk, DeskSpread, DeskStack } from "./desk.tsx";
+import { Actions, Highlighter } from "./parts.tsx";
 
 export function Hero() {
   const ref = useRef<HTMLElement>(null);
@@ -26,7 +36,7 @@ export function Hero() {
       }
     };
     const queue = () => {
-      if (raf === 0) raf = requestAnimationFrame(apply);
+      if (!raf) raf = requestAnimationFrame(apply);
     };
     const move = (e: PointerEvent) => {
       if (!fine.matches || still.matches) return;
@@ -53,14 +63,18 @@ export function Hero() {
     <section
       ref={ref}
       aria-labelledby="landing-title"
+      // The desk is designed at 1440 × 832 and scales in steps with the
+      // window; the text scales with it. The hero fills the viewport below
+      // the nav and the banner, between 720px and the desk's height, and
+      // grows with its text when a larger font needs the room.
       className="relative overflow-hidden [--desk-s:1] min-[1280px]:max-[1360px]:[--desk-s:0.88] min-[1360px]:max-[1440px]:[--desk-s:0.94] min-[1800px]:[--desk-s:1.08] xl:flex xl:min-h-[max(720px,min(calc(100svh-56px-var(--fd-banner-height,0px)),calc(832px*var(--desk-s))))] xl:flex-col"
     >
       <Desk />
-      <div className="relative z-20 mx-auto flex max-w-[640px] flex-col items-center px-4 pt-9 text-center sm:px-8 xl:w-full xl:max-w-none xl:flex-1 xl:justify-center xl:px-0 xl:pt-0 xl:pb-42.5">
+      <div className="relative z-20 mx-auto flex max-w-[640px] flex-col items-center px-4 pt-9 text-center sm:px-8 xl:w-full xl:max-w-none xl:flex-1 xl:justify-center xl:px-0 xl:pt-0 xl:pb-[170px]">
         <div className="flex w-full max-w-[640px] flex-col items-center xl:[zoom:var(--desk-s)]">
           <h1
             id="landing-title"
-            className="font-serif text-display leading-display font-medium tracking-display text-balance text-fd-foreground sm:text-6xl zh:leading-han-title zh:tracking-normal zh:wrap-anywhere zh:break-keep"
+            className="font-serif text-[2.6rem] leading-[1.12] font-medium tracking-[-0.02em] text-balance text-fd-foreground sm:text-6xl zh:leading-[1.3] zh:tracking-normal zh:wrap-anywhere zh:break-keep"
           >
             <Message
               text={m.docs_home_title({ mark: "{mark}" })}

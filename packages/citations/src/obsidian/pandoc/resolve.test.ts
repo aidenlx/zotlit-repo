@@ -3,8 +3,8 @@ import { Effect } from "effect";
 import type { LinkCache } from "obsidian";
 import { describe, expect, vi } from "vitest";
 
-import type { ResolvePorts, ResolveResponse, ResolvedItem } from "./resolve.ts";
 import { resolveCitations } from "./resolve.ts";
+import type { ResolvePorts, ResolveResponse, ResolvedItem } from "./resolve.ts";
 
 const FILE = "/vault/Notes/Paper.md";
 const SOURCE = "Notes/Paper.md";
@@ -22,8 +22,11 @@ function link(target: string, line = 0): LinkCache {
 
 interface Fixture {
   links?: readonly LinkCache[];
+  /** Linkpath → Indexed Key of the Literature Note it names. */
   notes?: Record<string, string>;
+  /** Indexed Key → what the database holds for that Item. */
   items?: Record<string, ResolvedItem>;
+  /** Deny the read lease, as a degraded database does. */
   databaseUnavailable?: boolean;
   missingFile?: boolean;
 }
@@ -49,13 +52,10 @@ function ports(
   return {
     read,
     readDocument: (absolutePath) =>
-      Effect.succeed(
-        fixture.missingFile || absolutePath !== FILE
-          ? null
-          : { sourcePath: SOURCE, links: fixture.links ?? [] },
-      ),
-    resolveIndexedKey: (linkpath) =>
-      Effect.succeed(fixture.notes?.[linkpath] ?? null),
+      fixture.missingFile || absolutePath !== FILE
+        ? null
+        : { sourcePath: SOURCE, links: fixture.links ?? [] },
+    resolveIndexedKey: (linkpath) => fixture.notes?.[linkpath] ?? null,
     database: {
       describe: () =>
         Effect.succeed({ dataDir: "/Zotero", readMode: "immutable" }),

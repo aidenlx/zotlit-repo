@@ -1,24 +1,28 @@
-import type { RenderCallerSource } from "#core/render/index.ts";
 import type { ProfileCheck } from "#obsidian/cli/check-profile.ts";
+// The check's plain-document branch: a Citation Template, a Shared Partial, or a
+// plain draft, rendered against one caller root. The entry module keeps request
+// parsing, the flag guards, Check Attempt retention, and answer assembly, and
+// hands this branch every input it reads.
 import { Effect, Schema } from "effect";
 
 import type { CitationTemplateData } from "@zotlit/db";
-import { serializeTemplateData } from "@zotlit/db/template-data";
 import { plainTemplateError } from "@zotlit/notes/core/template/errors.ts";
 import {
   readCitationData,
-  TemplateDataError,
+  readTemplateData,
   withSettings,
 } from "@zotlit/notes/desktop/template/data.ts";
 import {
   Profile,
   ProfileOperationError,
 } from "@zotlit/notes/obsidian/profile/service.ts";
-import type { TemplateFailure } from "@zotlit/notes/obsidian/template/service.ts";
 import { Template } from "@zotlit/notes/obsidian/template/service.ts";
+import { templateCall } from "@zotlit/notes/obsidian/template/sync-template.ts";
 import { parseProfileSelector } from "@zotlit/obsidian-kit/profile-stamp.ts";
-import { decodeJson } from "@zotlit/shared/json";
 import { parsePlainTemplateDocument } from "@zotlit/templates/facade";
+import { serializeTemplateData } from "@zotlit/workbench/explorer";
+import { isCitationExampleId } from "@zotlit/workbench/render";
+import type { RenderCallerSource } from "@zotlit/workbench/render";
 
 import type {
   CheckContext,
@@ -27,49 +31,40 @@ import type {
   InspectedSource,
   PlainCheckBranch,
 } from "./check.ts";
-import type { InspectDiagnosticCode } from "./inspect-contract.ts";
 import { INSPECT_DIAGNOSTICS } from "./inspect-contract.ts";
+import type { InspectDiagnosticCode } from "./inspect-contract.ts";
 import { createInspectHandler, sourceRevision } from "./inspect.ts";
-import { TemplateDataRead } from "./template-data.ts";
 
-import { isCitationExampleId } from "#core/render/index.ts";
 import { checkDiagnostic } from "#obsidian/cli/check-profile.ts";
 
+/** The refusal a Reserved Partial Name carries, as the inspection registry names it. */
 export const RESERVED_PARTIAL_NAME =
   "RESERVED_PARTIAL_NAME" satisfies InspectDiagnosticCode;
 
+/**
+ * The checked source, or a Template it runs, threw `cause`, or the check
+ * refused the source with the Error in `cause`. The check's answer reads
+ * `cause`, as {@link thrown} gives it.
+ */
 export class CheckSourceThrew extends Schema.TaggedError<
   CheckSourceThrew,
   { readonly brand: unique symbol }
 >()("CheckSourceThrew", { cause: Schema.Defect() }) {}
 
-export const parseInspected = (text: string) =>
-  decodeJson(text).pipe(
-    Effect.mapBoth({
-      onSuccess: (value) => value as InspectedSource,
-      onFailure: (cause) => CheckSourceThrew.make({ cause }),
-    }),
-  );
-
+/** Runs `evaluate`, failing with what it threw as a {@link CheckSourceThrew}. */
 export const attempt = <A>(evaluate: () => A) =>
   Effect.try({
     try: evaluate,
-    catch: (cause) => CheckSourceThrew.make({ cause }),
+    catch: (cause) => new CheckSourceThrew({ cause }),
   });
 
-export type CheckFailure =
-  | CheckSourceThrew
-  | ProfileOperationError
-  | TemplateDataError
-  | TemplateFailure;
-
+/** What a failed check reports: what was thrown, or the failure itself. */
 export const thrown = (error: unknown): unknown =>
-  Schema.is(CheckSourceThrew)(error) ||
-  Schema.is(ProfileOperationError)(error) ||
-  Schema.is(TemplateDataError)(error)
+  error instanceof CheckSourceThrew || error instanceof ProfileOperationError
     ? error.cause
     : plainTemplateError(error);
 
+/** Checks a document the Profile branch does not own, and returns the answer. */
 export const checkPlainDocument = Effect.fn(
   "TemplateWorkbenchCli.checkPlainDocument",
 )(function* ({
@@ -103,9 +98,11 @@ export const checkPlainDocument = Effect.fn(
     [document.kind]: { status: "not-checked", diagnostics: [] },
   };
   let caller: RenderCallerSource = { source, language: "liquid" };
+  // A failure anywhere below is the check's answer, as the source or a
+  // Template it runs reported it.
   return yield* Effect.gen(function* (): Effect.fn.Return<
     CheckOutcome,
-    CheckFailure,
+    unknown,
     CheckServices
   > {
     const parsed = yield* attempt(() => parsePlainTemplateDocument(source));
@@ -147,11 +144,12 @@ export const checkPlainDocument = Effect.fn(
       undefined,
       draft ? document.id : undefined,
     );
-    const inspectBindingsResult = yield* inspectBindings({
-      profile: params.profile ?? "default",
-      source: "full",
-    });
-    const profileInspection = yield* parseInspected(inspectBindingsResult);
+    const profileInspection = JSON.parse(
+      yield* inspectBindings({
+        profile: params.profile ?? "default",
+        source: "full",
+      }),
+    ) as InspectedSource;
     if (!profileInspection.ok)
       return {
         context: documentContext,
@@ -176,7 +174,7 @@ export const checkPlainDocument = Effect.fn(
         ? undefined
         : yield* (yield* Profile).resolveProfile(selector);
     if (!profile)
-      return yield* CheckSourceThrew.make({
+      return yield* new CheckSourceThrew({
         cause: new Error("The selected Profile does not resolve."),
       });
     documentContext = {
@@ -205,18 +203,20 @@ export const checkPlainDocument = Effect.fn(
           reason: "Provide key or a Citation example to check rendering.",
         },
       };
-    const read = yield* TemplateDataRead;
-    const loaded = yield* root === "citation"
-      ? readCitationData(
-          typeof params.example === "string" &&
-            isCitationExampleId(params.example)
-            ? { example: params.example }
-            : { key: params.key as string },
-          params.variant ?? "main",
-        )
-      : read(params.key as string, root as "note" | "annotation").pipe(
-          withSettings(profile.settings),
-        );
+    const loaded = yield* (
+      root === "citation"
+        ? readCitationData(
+            typeof params.example === "string" &&
+              isCitationExampleId(params.example)
+              ? { example: params.example }
+              : { key: params.key as string },
+            params.variant ?? "main",
+          )
+        : readTemplateData(
+            params.key as string,
+            root as "note" | "annotation",
+          ).pipe(withSettings(profile.settings))
+    ).pipe(Effect.mapError(({ cause }) => cause));
     if (loaded.kind !== "data")
       return {
         context: documentContext,
@@ -248,7 +248,7 @@ export const checkPlainDocument = Effect.fn(
       ),
     );
     documentContext = { ...documentContext, dataRevision };
-    checks[document.kind] = yield* (
+    checks[document.kind] = yield* templateCall(
       document.kind === "citation"
         ? template.renderCitationSource(
             source,
@@ -256,7 +256,7 @@ export const checkPlainDocument = Effect.fn(
           )
         : template.renderPartialSource(source, loaded.data, {
             name: document.label,
-          })
+          }),
     ).pipe(
       Effect.match({
         onSuccess: (rendered): ProfileCheck => ({
@@ -266,17 +266,17 @@ export const checkPlainDocument = Effect.fn(
         }),
         onFailure: (error): ProfileCheck => ({
           status: "failed",
-          diagnostics: [checkDiagnostic(plainTemplateError(error), caller)],
+          diagnostics: [checkDiagnostic(error, caller)],
         }),
       }),
     );
-    const inspectResult = yield* inspect(inspectRequest);
-    const after = yield* parseInspected(inspectResult);
-    const rawProfileAfter = yield* inspectBindings({
-      profile: params.profile ?? "default",
-      source: "full",
-    });
-    const profileAfter = yield* parseInspected(rawProfileAfter);
+    const after = JSON.parse(yield* inspect(inspectRequest)) as InspectedSource;
+    const profileAfter = JSON.parse(
+      yield* inspectBindings({
+        profile: params.profile ?? "default",
+        source: "full",
+      }),
+    ) as InspectedSource;
     if (
       !after.ok ||
       after.input?.revision !== inspected.input?.revision ||

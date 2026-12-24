@@ -1,5 +1,6 @@
-import type { Scope } from "effect";
+// Resolve saved authoring inputs and prove which exact bytes reconciliation observed.
 import { Clock, Deferred, Duration, Effect, Schema, Stream } from "effect";
+import type { Scope } from "effect";
 import { createHash } from "node:crypto";
 import { basename, join } from "node:path/posix";
 import type { CliData } from "obsidian";
@@ -41,7 +42,6 @@ import type {
 } from "@zotlit/obsidian-kit/cli-params.ts";
 import type { ObsidianEnv } from "@zotlit/obsidian-kit/obsidian-env.ts";
 import { MetadataCache } from "@zotlit/obsidian-kit/obsidian-metadata-cache.ts";
-import type { VaultDisk } from "@zotlit/obsidian-kit/obsidian-vault-disk.ts";
 import { Vault } from "@zotlit/obsidian-kit/obsidian-vault.ts";
 import { Workspace } from "@zotlit/obsidian-kit/obsidian-workspace.ts";
 import { parseProfileSelector } from "@zotlit/obsidian-kit/profile-stamp.ts";
@@ -51,10 +51,10 @@ import type {
   FileNotFound,
   VaultError,
 } from "@zotlit/plugin-kernel/vault-errors.ts";
+import type { ZoteroPref } from "@zotlit/plugin-services/core/zotero-pref/service.ts";
 import { itemKeyFromFrontmatter } from "@zotlit/plugin-services/obsidian/note-index/service.ts";
 import { PluginSettings } from "@zotlit/plugin-services/obsidian/settings/service.ts";
 import { formatPlainTemplateDocument } from "@zotlit/templates/facade";
-import type { ZoteroReads } from "@zotlit/zotero-reads/client/service.ts";
 
 import { CONTRACT_VERSION, rejectionDiagnostic } from "./envelope.ts";
 import { readWorkbenchIdentity } from "./identity.ts";
@@ -82,12 +82,21 @@ export interface SourceVersion {
 }
 
 export interface FreshnessDeps {
+  /** The text on disk at `path`; `FileNotFound` when no file is there. */
   read: (path: string) => Effect.Effect<string, FileNotFound | VaultError>;
+  /** The text reconciliation loaded from `path`, when it holds one. */
   loaded: (path: string) => Effect.Effect<string | undefined, TemplateFailure>;
+  /** Each completed reconciliation. */
   changes: Stream.Stream<void>;
+  /** Canonical customization paths whose confirmed absence selects built-in source. */
   absent?: ReadonlySet<string>;
 }
 
+/**
+ * Compare adapter reads with exact reconciliation bytes, with a bounded event
+ * wait. The initial disk snapshot remains the requested version throughout the
+ * attempt; the wait ends `timeoutMs` after it began, by the Effect Clock.
+ */
 export const verifySavedSources = Effect.fn(
   "TemplateWorkbenchCli.verifySavedSources",
 )(
@@ -115,28 +124,22 @@ export const verifySavedSources = Effect.fn(
     const finish = (state: FreshnessState, versions: SourceVersion[]) =>
       Effect.logDebug("Saved source verification completed").pipe(
         Effect.annotateLogs({ state, paths, versions, errors }),
-        Effect.as({
-          state,
-          versions,
-          ...(errors.length > 0 ? { errors } : {}),
-        }),
+        Effect.as({ state, versions, ...(errors.length ? { errors } : {}) }),
       );
     const read = (path: string) =>
       deps.read(path).pipe(
-        Effect.catchTags({
-          FileNotFound: () => Effect.void,
-          VaultError: ({ message, cause }) => {
-            errors.push({
-              path,
-              message,
-              ...(cause instanceof Error &&
-              "code" in cause &&
-              typeof cause.code === "string"
-                ? { code: cause.code }
-                : {}),
-            });
-            return Effect.void;
-          },
+        Effect.catchTag("FileNotFound", () => Effect.void),
+        Effect.catchTag("VaultError", ({ message, cause }) => {
+          errors.push({
+            path,
+            message,
+            ...(cause instanceof Error &&
+            "code" in cause &&
+            typeof cause.code === "string"
+              ? { code: cause.code }
+              : {}),
+          });
+          return Effect.void;
         }),
       );
     const readAll = Effect.forEach(paths, (path) => read(path), {
@@ -145,11 +148,9 @@ export const verifySavedSources = Effect.fn(
     const requested = yield* readAll;
     while (true) {
       const changed = wake;
-      const disk = errors.length > 0 ? requested : yield* readAll;
-      const loadedSources = yield* Effect.forEach(
-        paths,
-        (path) => deps.loaded(path),
-        { concurrency: 1 },
+      const disk = errors.length ? requested : yield* readAll;
+      const loadedSources = yield* Effect.forEach(paths, (path) =>
+        deps.loaded(path),
       );
       const versions = paths.map((path, index) => {
         const loaded = loadedSources[index];
@@ -163,7 +164,7 @@ export const verifySavedSources = Effect.fn(
           loaded: loaded === undefined ? null : sourceRevision(loaded),
         };
       });
-      if (errors.length > 0) return yield* finish("read-failed", versions);
+      if (errors.length) return yield* finish("read-failed", versions);
       if (versions.some((entry) => entry.disk !== entry.requested))
         return yield* finish("superseded", versions);
       if (
@@ -190,6 +191,7 @@ export const verifySavedSources = Effect.fn(
   withLogCategory("template-workbench"),
 );
 
+/** What an inspection reads. */
 export type InspectServices =
   | Profile
   | Template
@@ -198,20 +200,24 @@ export type InspectServices =
   | MetadataCache
   | Workspace
   | ObsidianEnv
-  | VaultDisk
-  | ZoteroReads;
+  | ZoteroPref;
 
+/** One problem drawn from the inspection diagnostics registry. */
 export interface InspectDiagnostic {
   code: InspectDiagnosticCode;
   message: string;
   hint: string;
 }
 
+/** The manifest error an invalid Profile document reports. */
 type InvalidProfileDocumentError = Extract<
   LiteratureNoteTemplateStatus["validation"],
   { state: "invalid" }
 >["error"];
 
+/** What an inspected document reports. Four producers contribute: the inspection
+ *  diagnostics registry, the Profile scan, an invalid Profile document manifest,
+ *  and a template compile error, which carries no code. */
 export type InspectProblem =
   | InspectDiagnostic
   | ProfileDiagnostic
@@ -240,6 +246,7 @@ function profileRow(profile: ResolvedProfile) {
   };
 }
 
+/** The folder Template Documents are saved in. */
 export const templateFolder = PluginSettings.use((settings) =>
   Effect.map(settings.current, (current) => current["template.folder"]),
 );
@@ -250,13 +257,11 @@ export const inspectInventory = Effect.fnUntraced(function* () {
   const resolve = (selector: ProfileSelector) =>
     profileStore.resolveProfile(selector);
   const diagnostics = yield* profileStore.diagnostics;
-  const resolveResult = yield* resolve("default");
-  const profilesResult = yield* profileStore.profiles;
   const profiles = [
-    resolveResult,
-    ...(yield* Effect.forEach(profilesResult, (entry) => resolve(entry.id), {
-      concurrency: 1,
-    })),
+    yield* resolve("default"),
+    ...(yield* Effect.forEach(yield* profileStore.profiles, (entry) =>
+      resolve(entry.id),
+    )),
   ].filter((entry) => entry !== undefined);
   const documents: InspectDocument[] =
     (yield* template.getLiteratureNoteTemplateStatuses).map((entry) => {
@@ -294,15 +299,13 @@ export const inspectInventory = Effect.fnUntraced(function* () {
   for (const profile of profiles) {
     if (documents.some((entry) => entry.profile?.id === profile.selector))
       continue;
-    const folder = profile.document ? yield* templateFolder : null;
     documents.push({
       kind: "profile",
       id: profile.document ?? "default",
       label: profile.label ?? "Default",
-      path:
-        profile.document && folder !== null
-          ? join(folder, profile.document)
-          : null,
+      path: profile.document
+        ? join(yield* templateFolder, profile.document)
+        : null,
       profile: profileRow(profile),
       problems: profile.document
         ? [
@@ -351,8 +354,10 @@ export const inspectInventory = Effect.fnUntraced(function* () {
   return documents;
 });
 
+/** The one target an inspection names. */
 type InspectSelection = Pick<InspectRequest, "profile" | "document">;
 
+/** Resolve one explicit target. Ambiguity is retained for the caller to report. */
 export function selectInspectDocument(
   inventory: InspectDocument[],
   params: InspectSelection,
@@ -363,7 +368,7 @@ export function selectInspectDocument(
       (entry) =>
         (entry.profile?.id ?? entry.profileIdentity?.id) === params.profile,
     );
-    if (exact.length > 0 || options.profileIdentityOnly) return exact;
+    if (exact.length || options.profileIdentityOnly) return exact;
     return inventory.filter(
       (entry) =>
         (entry.profile?.label ?? entry.profileIdentity?.label) ===
@@ -374,9 +379,7 @@ export function selectInspectDocument(
     (entry) =>
       entry.id === params.document ||
       entry.path === params.document ||
-      (entry.path != null &&
-        entry.path !== "" &&
-        basename(entry.path) === params.document),
+      (entry.path && basename(entry.path) === params.document),
   );
 }
 
@@ -384,6 +387,7 @@ const INVALID_TARGET = INSPECT_DIAGNOSTICS.INVALID_SELECTOR.message;
 
 const target = Schema.optionalKey(cliText(INVALID_TARGET));
 
+/** The selectors and the editor switch, as the rules between them read them. */
 type InspectTarget = {
   note?: string;
   profile?: string;
@@ -402,6 +406,7 @@ const inspectParams = cliParams({
   "expect-source": expectSourceParam,
 }).check(
   cliOneOf<InspectTarget>(INSPECT_SELECTORS, { many: INVALID_TARGET }),
+  // Editor source belongs to one selected document.
   cliRule(
     "editor",
     (input: InspectTarget) =>
@@ -414,6 +419,7 @@ const inspectParams = cliParams({
 export type InspectRequest = CliOutput<typeof inspectParams>;
 export type InspectParam = CliParamName<typeof inspectParams>;
 
+/** The note an inspection or a field discovery selected, or why none is. */
 export type InspectionNote =
   | {
       error: "AMBIGUOUS_TARGET" | "TARGET_NOT_FOUND";
@@ -426,6 +432,7 @@ export type InspectionNote =
       profile: string;
     };
 
+/** The same Literature Note selector for document inspection and field discovery. */
 export const selectInspectionNote = Effect.fnUntraced(function* (
   name: string,
 ): Effect.fn.Return<
@@ -435,16 +442,18 @@ export const selectInspectionNote = Effect.fnUntraced(function* (
 > {
   const files = yield* (yield* Vault).getMarkdownFiles;
   const exact = files.filter((file) => file.path === name);
-  const candidates =
-    exact.length > 0 ? exact : files.filter((file) => file.basename === name);
+  const candidates = exact.length
+    ? exact
+    : files.filter((file) => file.basename === name);
   if (candidates.length !== 1)
     return {
-      error: candidates.length > 0 ? "AMBIGUOUS_TARGET" : "TARGET_NOT_FOUND",
+      error: candidates.length ? "AMBIGUOUS_TARGET" : "TARGET_NOT_FOUND",
       matches: candidates.map((file) => file.path),
     };
   const file = candidates[0]!;
-  const fileCache = yield* (yield* MetadataCache).fileCache(file);
-  const key = itemKeyFromFrontmatter(fileCache);
+  const key = itemKeyFromFrontmatter(
+    yield* (yield* MetadataCache).fileCache(file),
+  );
   if (!key) return { error: "NOT_LITERATURE_NOTE" };
   const owner = yield* (yield* Profile).profileOf(file);
   const profile = owner.ok
@@ -457,13 +466,7 @@ export const selectInspectionNote = Effect.fnUntraced(function* (
 export function createInspectHandler(
   draft?: { source: string; path: string },
   replacedDependency?: string,
-): (
-  params: CliData,
-) => Effect.Effect<
-  string,
-  ProfileOperationError | TemplateFailure,
-  InspectServices
-> {
+): (params: CliData) => Effect.Effect<string, unknown, InspectServices> {
   return Effect.fn("TemplateWorkbenchCli.inspect")(function* (params: CliData) {
     const identity = yield* readWorkbenchIdentity;
     const profileStore = yield* Profile;
@@ -501,7 +504,7 @@ export function createInspectHandler(
       });
       if (
         query["expect-source"] !== undefined &&
-        query["expect-source"] !== identity.source?.id
+        query["expect-source"] !== identity.source.id
       )
         return yield* fail("TARGET_MISMATCH");
       const draftDocument: InspectDocument | undefined =
@@ -556,10 +559,12 @@ export function createInspectHandler(
       );
       if (matches.length !== 1)
         return yield* fail(
-          matches.length > 0 ? "AMBIGUOUS_TARGET" : "TARGET_NOT_FOUND",
+          matches.length ? "AMBIGUOUS_TARGET" : "TARGET_NOT_FOUND",
           { matches },
         );
       let document = matches[0]!;
+      // Eta includes can be dynamic. Verify the complete installed partial registry
+      // and the Citation Template so a selected Profile cannot hide an old dependency.
       const isDependency = (entry: InspectDocument) =>
         entry.id !== document.id &&
         entry.id !== replacedDependency &&
@@ -660,15 +665,17 @@ export function createInspectHandler(
         problems: document.problems,
       });
     }).pipe(
-      Effect.catchIf(Schema.is(CliRejection), (error) =>
-        answer({
-          ok: false,
-          diagnostic: rejectionDiagnostic(
-            amendRejection(error, {
-              hint: error.hint ?? INSPECT_DIAGNOSTICS.INVALID_SELECTOR.hint,
-            }),
-          ),
-        }),
+      Effect.catchIf(
+        (error): error is CliRejection => error instanceof CliRejection,
+        (error) =>
+          answer({
+            ok: false,
+            diagnostic: rejectionDiagnostic(
+              amendRejection(error, {
+                hint: error.hint ?? INSPECT_DIAGNOSTICS.INVALID_SELECTOR.hint,
+              }),
+            ),
+          }),
       ),
     );
   });

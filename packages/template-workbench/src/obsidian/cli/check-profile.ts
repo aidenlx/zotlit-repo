@@ -1,7 +1,4 @@
-import type {
-  RenderCallerSource,
-  RenderDiagnostic,
-} from "#core/render/index.ts";
+// Complete, write-free Profile checking through the native preview's composition boundary.
 import { stringifyYaml } from "obsidian";
 
 import type { NoteTemplateContext } from "@zotlit/db";
@@ -13,13 +10,16 @@ import { replaceSuffixMarkers } from "@zotlit/templates";
 import { stringifyFrontmatterInOrder } from "@zotlit/templates/frontmatter";
 import { FRONTMATTER_ABSENT } from "@zotlit/templates/frontmatter-merge";
 import type { EvaluatedFrontmatterField } from "@zotlit/templates/frontmatter-merge";
-
-import { previewBaseline } from "./preview-baseline.ts";
-
 import {
   engineEvidence,
-  renderFailureDiagnosticWithCallSite,
-} from "#core/render/index.ts";
+  renderFailureDiagnostic,
+} from "@zotlit/workbench/render";
+import type {
+  RenderCallerSource,
+  RenderDiagnostic,
+} from "@zotlit/workbench/render";
+
+import { previewBaseline } from "./preview-baseline.ts";
 
 export const PROFILE_OUTPUTS = [
   "filename",
@@ -47,7 +47,8 @@ export interface ProfileCheck {
   }[];
 }
 
-export function previewPropertyRows(
+/** One native preview/check row per independent Managed Frontmatter contribution. */
+export function nativePropertyRows(
   fields: readonly EvaluatedFrontmatterField[],
 ) {
   return fields.map((field) => {
@@ -62,15 +63,17 @@ export function previewPropertyRows(
   });
 }
 
+/** Keep the original engine report and only source locations verified by shared diagnosis. */
 export function checkDiagnostic(error: unknown, caller: RenderCallerSource) {
   return {
-    ...renderFailureDiagnosticWithCallSite(error, caller),
+    ...renderFailureDiagnostic(error, caller),
     evidence: engineEvidence(error),
     hint: "Repair the reported source, then run template-check again. Use attempt=<id> evidence=full to read this attempt's original engine report.",
   };
 }
 
-export function checkComposedProfile(
+/** Each component executes independently; disclosure is applied after all checks finish. */
+export function checkNativeProfile(
   templates: Pick<TemplateOperations, "render" | "frontmatterFields">,
   input: {
     document: ReturnType<
@@ -80,6 +83,7 @@ export function checkComposedProfile(
     source: string;
     note: NoteTemplateContext;
     filename: object;
+    /** Undefined selects create; null selects a synthetic update baseline. */
     existing?: string | null;
     annotations: readonly {
       key: string;
@@ -216,7 +220,7 @@ export function checkComposedProfile(
       result: ReturnType<typeof prepareManagedFrontmatter>;
       fields: readonly EvaluatedFrontmatterField[];
     };
-    checks.properties.output = previewPropertyRows(fields).map((row, index) =>
+    checks.properties.output = nativePropertyRows(fields).map((row, index) =>
       updating
         ? {
             ...row,

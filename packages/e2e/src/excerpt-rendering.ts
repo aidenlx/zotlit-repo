@@ -10,6 +10,7 @@ import {
   EXCERPT_RENDERING_PDFS,
   EXCERPT_RENDERING_VAULT_DIR,
 } from "@zotlit/scripts/fixture";
+// Real Obsidian acceptance for generated excerpt-rendering PDFs.
 
 import { obRun, obRunUntil } from "./obsidian-cli.ts";
 import { cli } from "./obsidian-cli.ts";
@@ -42,7 +43,6 @@ export interface RenderingResult {
   minimized: PixelResult[];
   failures: { name: string; kind: string }[];
   pdfLeaves: { before: number; after: number };
-  engine: string | null;
   electron: {
     before: { minimized: boolean; visible: boolean };
     during: { minimized: boolean; visible: boolean };
@@ -64,6 +64,7 @@ interface ProbeResult {
     renderTaskActive: boolean;
     canvas: { width: number; height: number } | null;
     lastCanvas: { width: number; height: number } | null;
+    worker: string | null;
   };
   toBlobRestored: boolean;
 }
@@ -79,7 +80,7 @@ async function waitForPlugin(vaultId: string): Promise<void> {
   await obRunUntil(
     vaultId,
     async ({ zotlit }) => {
-      return zotlit.services.excerptImage != null;
+      return !!zotlit.services.excerptImage;
     },
     undefined,
     {
@@ -95,7 +96,7 @@ async function resolveDigest(
 ): Promise<PixelResult> {
   return await obRun(
     vaultId,
-    async ({ app, zotlit, require }, { entry, relative, caseIndex }) => {
+    async ({ app, zotlit }, { entry, relative, caseIndex }) => {
       const outcome = await zotlit.services.bridge.runPromise(
         zotlit.services.excerptImage.resolve(
           (() => {
@@ -177,7 +178,7 @@ async function disposeRenderProbe(vaultId: string): Promise<void> {
     vaultId,
     async ({ page: helpers }) => {
       const state = helpers.scratch.__zotlitExcerptProbe!;
-      if (state == null) return "absent";
+      if (!state) return "absent";
       state.controller.abort();
       state.diagnostics.release();
       void state.completion!.catch(() => {
@@ -206,7 +207,7 @@ async function disposeRenderProbe(vaultId: string): Promise<void> {
     vaultId,
     async ({ page: helpers }) => {
       const state = helpers.scratch.__zotlitExcerptProbe!;
-      if (state == null)
+      if (!state)
         return {
           snapshot: {
             phase: "idle",
@@ -266,6 +267,11 @@ async function startRenderProbe(
     )
   )
     await disposeRenderProbe(vaultId);
+  // The resolution ends by destroying its PDF.js document, which terminates
+  // that document's Web Worker. A memory dump requested while the worker exits
+  // waits out Chromium's 15 s dump timeout and rejects, and the next request
+  // answers at once; no event says when the worker is gone. So the `after`
+  // sample asks once more after a rejection, well inside `result()`'s wait.
   await obRun(
     vaultId,
     async (
@@ -350,16 +356,8 @@ async function startRenderProbe(
           (value) => {
             state.outcome = { kind: value.kind };
           },
-          (error: unknown) => {
-            state.outcome = {
-              name:
-                typeof error === "object" &&
-                error !== null &&
-                "name" in error &&
-                typeof error.name === "string"
-                  ? error.name
-                  : String(error),
-            };
+          (error) => {
+            state.outcome = { name: error?.name ?? String(error) };
           },
         )
         .then(async () => {
@@ -423,7 +421,7 @@ async function startRenderProbe(
     retry: () =>
       obRun(
         vaultId,
-        async ({ page: helpers, require }) => {
+        async ({ page: helpers }) => {
           const state = helpers.scratch.__zotlitExcerptProbe!;
           state.diagnostics.release();
           const outcome = await state.bridge.runPromise(
@@ -479,9 +477,7 @@ async function startRenderProbe(
   };
 }
 
-export async function verifyExcerptRendering(
-  vaultId: string,
-): Promise<{ engine: string | null }> {
+export async function verifyExcerptRendering(vaultId: string): Promise<void> {
   const owner = randomUUID();
   await using cleanup = new AsyncDisposableStack();
   cleanup.defer(async () => {
@@ -533,7 +529,7 @@ export async function verifyExcerptRendering(
     await obRun(
       vaultId,
       async (
-        { app, zotlit, page: helpers, require },
+        { app, zotlit, page: helpers },
         { failuresToCheck, relative, EXCERPT_RENDERING_VAULT_DIR },
       ) => {
         const acceptance = helpers.scratch.__zotlitExcerptAcceptance;
@@ -566,12 +562,7 @@ export async function verifyExcerptRendering(
               assertActive();
               return outcome;
             };
-            const pdfLeaves = () =>
-              app.workspace.getLeavesOfType("pdf").length +
-              (app.plugins.plugins["zotlit-reader"]
-                ? app.workspace.getLeavesOfType(helpers.reader.viewType).length
-                : 0);
-            const pdfLeavesBefore = pdfLeaves();
+            const pdfLeavesBefore = app.workspace.getLeavesOfType("pdf").length;
             const cases = acceptance.cases;
             const file = app.vault.getAbstractFileByPath(relative);
             if (!file)
@@ -758,15 +749,15 @@ export async function verifyExcerptRendering(
               rerender,
               minimized,
               failures,
-              pdfLeaves: { before: pdfLeavesBefore, after: pdfLeaves() },
-              engine: service.rendererDiagnostics?.snapshot().engine ?? null,
+              pdfLeaves: {
+                before: pdfLeavesBefore,
+                after: app.workspace.getLeavesOfType("pdf").length,
+              },
               electron: { before, during, after },
             };
           })()
-            .catch((error: unknown) => {
-              acceptance.error =
-                (error instanceof Error ? error.stack : undefined) ??
-                String(error);
+            .catch((error) => {
+              acceptance.error = error?.stack ?? String(error);
             })
             .finally(() => {
               acceptance.settled = true;
@@ -807,14 +798,14 @@ export async function verifyExcerptRendering(
     undefined,
   );
 
+  // The batch's own numbers, emitted as soon as they exist: the probes below
+  // read host capabilities this environment does not always answer, and a
+  // failed probe must not cost the record the batch it measured.
   console.info("Excerpt rendering evidence", result);
 
   expect(result.cold).toHaveLength(EXCERPT_RENDERING_CASES.length);
   expect(
-    result.cold.every(
-      ({ kind, bytes }) =>
-        kind === "available" && bytes !== undefined && bytes !== 0,
-    ),
+    result.cold.every(({ kind, bytes }) => kind === "available" && !!bytes),
   ).toBe(true);
   expect(result.cold.every(({ sha256 }) => typeof sha256 === "string")).toBe(
     true,
@@ -935,8 +926,30 @@ export async function verifyExcerptRendering(
 
   for (const phase of ["document-loading", "page-rendering"] as const) {
     await using probe = await startRenderProbe(vaultId, 0, phase);
+    let workerTimeout: unknown;
+    if (phase === "document-loading") {
+      try {
+        await obRunUntil(
+          vaultId,
+          async ({ page: helpers }) => {
+            return helpers.scratch.__zotlitExcerptProbe!.diagnostics.snapshot()
+              .worker;
+          },
+          undefined,
+          {
+            ready: (value) => value === "web-worker",
+            tries: 80,
+            what: "the excerpt renderer to run on a web worker",
+          },
+        );
+      } catch (error) {
+        workerTimeout = error;
+      }
+    }
     const active = await probe.snapshot();
     expect(active.jobActive).toBe(true);
+    expect(workerTimeout, JSON.stringify(active)).toBeUndefined();
+    if (phase === "document-loading") expect(active.worker).toBe("web-worker");
     if (phase === "page-rendering") {
       expect(active.renderTaskActive).toBe(true);
       expect(active.canvas).not.toBeNull();
@@ -1000,21 +1013,18 @@ export async function verifyExcerptRendering(
     kind: "available",
     provenance: "cache",
   });
-  return { engine: result.engine };
 }
 
+/** Compare PDF.js output with independent PNGs produced by Zotero's worker. */
 export async function verifyZoteroExcerptParity(
   vaultId: string,
 ): Promise<void> {
   const keys = ["FDRFQ7C2", "TYY6Z6ZF", "4PE492KU"];
   const result = await obRun(
     vaultId,
-    async ({ app, zotlit, require }, { keys }) => {
+    async ({ app, zotlit }, { keys }) => {
       const services = zotlit.services;
       await services.bridge.runPromise(services.zoteroReads.refresh);
-      using _held = await services.bridge.runPromise(
-        services.annotationRepository.hold(["RGRPDF24"]),
-      );
       const list = await services.bridge.runPromise(
         services.annotationRepository.read("RGRPDF24"),
       );
@@ -1136,7 +1146,7 @@ export async function verifyZoteroExcerptParity(
             height: bitmap.height,
             foreground: foreground / (bitmap.width * bitmap.height),
             quadrants: counts.map((value) =>
-              foreground !== 0 ? value / foreground : 0,
+              foreground ? value / foreground : 0,
             ),
             annotationColor: rgb
               ? annotationColor / (bitmap.width * bitmap.height)

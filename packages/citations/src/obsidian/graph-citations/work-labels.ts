@@ -1,4 +1,5 @@
-import { Effect } from "effect";
+// Owns per-node Work Label graphics across Obsidian's lazy graphics lifecycle.
+
 import { around } from "monkey-around";
 import type {
   GraphDrawnNode,
@@ -7,16 +8,14 @@ import type {
   GraphTextStyle,
 } from "obsidian";
 
-import {
-  logServices,
-  withLogCategory,
-} from "@zotlit/plugin-kernel/effect-log.ts";
 import type { WorkLabel } from "@zotlit/plugin-kernel/item-summary.ts";
+import { getLogger } from "@zotlit/plugin-kernel/log.ts";
 
 import type { GraphLeafMembers } from "./install.ts";
 
 import { workLabelTitleAlpha } from "#core/graph-citations/work-label-zoom.ts";
 
+const logger = getLogger("graph-citations");
 const LABEL_WIDTH = 240;
 
 interface TextSprite extends GraphTextDisplay {
@@ -46,24 +45,18 @@ export class WorkLabelGraphics implements Disposable {
     this.#members = members;
   }
 
+  /** Receives resident text only; node builders perform no metadata reads. */
   update(labels: ReadonlyMap<string, WorkLabel>): void {
     const { renderer } = this.#members;
     if (
       !Array.isArray(renderer.nodes) ||
       typeof renderer.changed !== "function"
     ) {
-      if (labels.size > 0)
-        Effect.runSyncWith(logServices)(
-          Effect.logWarning(
-            "Graph Work Label members unavailable; left native",
-          ).pipe(
-            Effect.annotateLogs({
-              nodes: Array.isArray(renderer.nodes),
-              changed: typeof renderer.changed,
-            }),
-            withLogCategory("graph-citations"),
-          ),
-        );
+      if (labels.size)
+        logger.warn("Graph Work Label members unavailable; left native", {
+          nodes: Array.isArray(renderer.nodes),
+          changed: typeof renderer.changed,
+        });
       return;
     }
     const live = new Set(renderer.nodes);
@@ -86,16 +79,9 @@ export class WorkLabelGraphics implements Disposable {
         typeof node.clearGraphics !== "function" ||
         typeof node.getTextStyle !== "function"
       ) {
-        Effect.runSyncWith(logServices)(
-          Effect.logWarning(
-            "Graph node graphics members unavailable; left native",
-          ).pipe(
-            Effect.annotateLogs({
-              nodeId: node.id,
-            }),
-            withLogCategory("graph-citations"),
-          ),
-        );
+        logger.warn("Graph node graphics members unavailable; left native", {
+          nodeId: node.id,
+        });
         continue;
       }
       const held: HeldNode = { label, restore: () => {}, container: null };
@@ -126,7 +112,7 @@ export class WorkLabelGraphics implements Disposable {
       )
         throw new Error("Work Label zoom members unavailable");
       const win = renderer.containerEl.ownerDocument.defaultView;
-      const pixi = (win as { PIXI?: GraphPixi } | null)?.PIXI;
+      const pixi = (win as unknown as { PIXI?: GraphPixi } | null)?.PIXI;
       if (
         !pixi ||
         typeof pixi.Container !== "function" ||
@@ -135,7 +121,7 @@ export class WorkLabelGraphics implements Disposable {
         typeof native.parent.addChild !== "function" ||
         typeof native.parent.removeChild !== "function" ||
         typeof native.destroy !== "function" ||
-        native.scale == null ||
+        !native.scale ||
         typeof native.scale.set !== "function"
       ) {
         throw new Error("Work Label PIXI or native text members unavailable");
@@ -147,17 +133,10 @@ export class WorkLabelGraphics implements Disposable {
           const fade = renderer.fTextShowMult;
           if (!Number.isFinite(fade) && !this.#warnedFade) {
             this.#warnedFade = true;
-            Effect.runSyncWith(logServices)(
-              Effect.logWarning(
-                "Graph text fade term unavailable; using zero",
-              ).pipe(
-                Effect.annotateLogs({
-                  member: "fTextShowMult",
-                  value: fade,
-                }),
-                withLogCategory("graph-citations"),
-              ),
-            );
+            logger.warn("Graph text fade term unavailable; using zero", {
+              member: "fTextShowMult",
+              value: fade,
+            });
           }
           return workLabelTitleAlpha(
             renderer.scale,
@@ -166,14 +145,11 @@ export class WorkLabelGraphics implements Disposable {
           );
         },
         failedStyle: (error) => {
-          Effect.runSyncWith(logServices)(
-            Effect.logWarning(
-              "Graph Work Label style refresh failed; restoring native text",
-            ).pipe(
-              Effect.annotateLogs({ nodeId: node.id, error }),
-              withLogCategory("graph-citations"),
-            ),
+          logger.warn(
+            "Graph Work Label style refresh failed; restoring native text",
+            { nodeId: node.id, error },
           );
+          // Native render still holds this text object until it returns.
           queueMicrotask(() => {
             if (this.#held.get(node) !== held || node.text !== held.container)
               return;
@@ -197,15 +173,10 @@ export class WorkLabelGraphics implements Disposable {
       native.destroy();
     } catch (error) {
       if (container && node.text !== container) container.destroy();
-      Effect.runSyncWith(logServices)(
-        Effect.logWarning("Graph Work Label graphics failed; left native").pipe(
-          Effect.annotateLogs({
-            nodeId: node.id,
-            error,
-          }),
-          withLogCategory("graph-citations"),
-        ),
-      );
+      logger.warn("Graph Work Label graphics failed; left native", {
+        nodeId: node.id,
+        error,
+      });
     }
   }
 
@@ -217,15 +188,10 @@ export class WorkLabelGraphics implements Disposable {
         node.clearGraphics!();
         node.initGraphics!();
       } catch (error) {
-        Effect.runSyncWith(logServices)(
-          Effect.logWarning("Graph native text restoration failed").pipe(
-            Effect.annotateLogs({
-              nodeId: node.id,
-              error,
-            }),
-            withLogCategory("graph-citations"),
-          ),
-        );
+        logger.warn("Graph native text restoration failed", {
+          nodeId: node.id,
+          error,
+        });
       }
     }
   }
@@ -235,6 +201,7 @@ export class WorkLabelGraphics implements Disposable {
   }
 }
 
+/** PIXI measures each candidate in the actual font, including CJK glyph widths. */
 function fitLine(sprite: TextSprite, value: string): void {
   sprite.text = value;
   if (sprite.width <= LABEL_WIDTH) return;
@@ -293,13 +260,14 @@ function makeLabel(
   second.alpha = titleAlpha();
   const updateTransform = container.updateTransform.bind(container);
   container.updateTransform = () => {
+    // PIXI visits visible children only; update alpha before child transforms.
     second.alpha = titleAlpha();
     updateTransform();
   };
   const applyStyle = (next: GraphTextStyle): void => {
     if (
       !Number.isFinite(next.fontSize) ||
-      next.fontFamily === "" ||
+      !next.fontFamily ||
       next.fill === undefined
     )
       throw new Error("Work Label text style unavailable");
@@ -322,6 +290,7 @@ function makeLabel(
     second.y = first.height + 2;
   };
   applyStyle(style);
+  // Native render assigns `text.style` on theme/font changes.
   Object.defineProperty(container, "style", {
     configurable: true,
     set: (next: GraphTextStyle) => {

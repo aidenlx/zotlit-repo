@@ -1,180 +1,142 @@
 import type { AnnotationPositionRaw } from "#drizzle/schema.ts";
-import { Option, Schema, SchemaGetter } from "effect";
+import * as v from "valibot";
 
-const RectSchema = Schema.mutable(
-  Schema.Tuple([Schema.Finite, Schema.Finite, Schema.Finite, Schema.Finite]),
+const RectSchema = v.tuple([v.number(), v.number(), v.number(), v.number()]);
+
+/**
+ * PDF ink annotation position. The reader has no TS type for this shape; the
+ * JSON is built inline at the ink-tool `pointerdown` handler, then `paths` is
+ * extended on each `pointermove`.
+ *
+ * @see https://github.com/zotero/reader/blob/9375b4f2bb89b4187adcb6eca209119a1dedf81a/src/pdf/pdf-view.js#L2541-L2545
+ */
+const PdfInkSchema = v.pipe(
+  v.object({
+    pageIndex: v.number(),
+    width: v.number(),
+    paths: v.array(v.array(v.number())),
+  }),
+  v.transform((o) => ({ kind: "pdf-ink" as const, ...o })),
 );
-const RectsSchema = Schema.mutable(Schema.Array(RectSchema));
+export type PdfInkPosition = v.InferOutput<typeof PdfInkSchema>;
 
-const pdfInkFields = {
-  pageIndex: Schema.Finite,
-  width: Schema.Finite,
-  paths: Schema.mutable(
-    Schema.Array(Schema.mutable(Schema.Array(Schema.Finite))),
-  ),
-};
-const PdfInkSchema = Schema.Struct(pdfInkFields).pipe(
-  Schema.decodeTo(
-    Schema.Struct({ kind: Schema.Literal("pdf-ink"), ...pdfInkFields }),
-    {
-      decode: SchemaGetter.transform((o) => ({
-        kind: "pdf-ink" as const,
-        ...o,
-      })),
-      encode: SchemaGetter.transform(({ pageIndex, width, paths }) => ({
-        pageIndex,
-        width,
-        paths,
-      })),
-    },
-  ),
+/**
+ * PDF free-text annotation position. The reader has no TS type for this shape;
+ * the JSON is built inline at the text-tool `pointerdown` handler, padding the
+ * caret rect by half the font size.
+ *
+ * @see https://github.com/zotero/reader/blob/9375b4f2bb89b4187adcb6eca209119a1dedf81a/src/pdf/pdf-view.js#L2516-L2526
+ */
+const PdfTextSchema = v.pipe(
+  v.object({
+    pageIndex: v.number(),
+    rects: v.array(RectSchema),
+    fontSize: v.number(),
+    rotation: v.number(),
+  }),
+  v.transform((o) => ({ kind: "pdf-text" as const, ...o })),
 );
-export type PdfInkPosition = typeof PdfInkSchema.Type;
+export type PdfTextPosition = v.InferOutput<typeof PdfTextSchema>;
 
-const pdfTextFields = {
-  pageIndex: Schema.Finite,
-  rects: RectsSchema,
-  fontSize: Schema.Finite,
-  rotation: Schema.Finite,
-};
-const PdfTextSchema = Schema.Struct(pdfTextFields).pipe(
-  Schema.decodeTo(
-    Schema.Struct({ kind: Schema.Literal("pdf-text"), ...pdfTextFields }),
-    {
-      decode: SchemaGetter.transform((o) => ({
-        kind: "pdf-text" as const,
-        ...o,
-      })),
-      encode: SchemaGetter.transform(
-        ({ pageIndex, rects, fontSize, rotation }) => ({
-          pageIndex,
-          rects,
-          fontSize,
-          rotation,
-        }),
-      ),
-    },
-  ),
+/**
+ * PDF rect-based annotation position (highlight / underline / note / image).
+ * The reader's only PDF-position type — `PDFPosition` in `src/common/types.ts`
+ * — has optional `rects`, `paths`, and `nextPageRects` fields. Continuation
+ * rectangles belong to the page after `pageIndex`.
+ *
+ * @see https://github.com/zotero/reader/blob/132bb787937a540a09513415fd507654eb0e88f9/src/common/types.ts#L68-L79
+ * @see https://github.com/zotero/reader/blob/132bb787937a540a09513415fd507654eb0e88f9/src/pdf/selection.js#L757-L782
+ */
+const PdfRectsSchema = v.pipe(
+  v.object({
+    pageIndex: v.number(),
+    rects: v.array(RectSchema),
+    nextPageRects: v.optional(v.array(RectSchema)),
+  }),
+  v.transform((o) => ({ kind: "pdf-rects" as const, ...o })),
 );
-export type PdfTextPosition = typeof PdfTextSchema.Type;
+export type PdfRectsPosition = v.InferOutput<typeof PdfRectsSchema>;
 
-const pdfRectsFields = {
-  pageIndex: Schema.Finite,
-  rects: RectsSchema,
-  nextPageRects: Schema.optional(RectsSchema),
-};
-const PdfRectsSchema = Schema.Struct(pdfRectsFields).pipe(
-  Schema.decodeTo(
-    Schema.Struct({ kind: Schema.Literal("pdf-rects"), ...pdfRectsFields }),
-    {
-      decode: SchemaGetter.transform((o) => ({
-        kind: "pdf-rects" as const,
-        ...o,
-      })),
-      encode: SchemaGetter.transform(({ pageIndex, rects, nextPageRects }) => ({
-        pageIndex,
-        rects,
-        nextPageRects,
-      })),
-    },
-  ),
+/**
+ * EPUB annotation position. The reader models WADM selectors as TS types in
+ * `src/dom/common/lib/selector.ts`; this is the `FragmentSelector` variant,
+ * carrying an EPUB CFI string. Constructed in the EPUB view's
+ * `toSelector(range)` from the resolved CFI.
+ *
+ * @see https://github.com/zotero/reader/blob/9375b4f2bb89b4187adcb6eca209119a1dedf81a/src/dom/common/lib/selector.ts#L10-L20
+ * @see https://github.com/zotero/reader/blob/9375b4f2bb89b4187adcb6eca209119a1dedf81a/src/dom/epub/epub-view.ts#L441-L445
+ */
+const EpubCfiSchema = v.pipe(
+  v.object({
+    type: v.literal("FragmentSelector"),
+    value: v.string(),
+  }),
+  v.transform(({ value }) => ({ kind: "epub-cfi" as const, value })),
 );
-export type PdfRectsPosition = typeof PdfRectsSchema.Type;
+export type EpubCfiPosition = v.InferOutput<typeof EpubCfiSchema>;
 
-const EpubCfiSchema = Schema.Struct({
-  type: Schema.Literal("FragmentSelector"),
-  value: Schema.String,
-}).pipe(
-  Schema.decodeTo(
-    Schema.Struct({ kind: Schema.Literal("epub-cfi"), value: Schema.String }),
-    {
-      decode: SchemaGetter.transform(({ value }) => ({
-        kind: "epub-cfi" as const,
-        value,
-      })),
-      encode: SchemaGetter.transform(({ value }) => ({
-        type: "FragmentSelector" as const,
-        value,
-      })),
-    },
-  ),
+/**
+ * Snapshot annotation position — `CssSelector` (TS type in
+ * `src/dom/common/lib/selector.ts`), optionally refined by a
+ * `TextPositionSelector` when the highlight is narrower than the matched
+ * element. Built in the snapshot view's `toSelector(range)`.
+ *
+ * @see https://github.com/zotero/reader/blob/9375b4f2bb89b4187adcb6eca209119a1dedf81a/src/dom/common/lib/selector.ts#L22-L27
+ * @see https://github.com/zotero/reader/blob/9375b4f2bb89b4187adcb6eca209119a1dedf81a/src/dom/snapshot/snapshot-view.ts#L353-L362
+ */
+const SnapshotCssSchema = v.pipe(
+  v.object({
+    type: v.literal("CssSelector"),
+    value: v.string(),
+    refinedBy: v.optional(v.object({ start: v.number(), end: v.number() })),
+  }),
+  v.transform(({ value, refinedBy }) => ({
+    kind: "snapshot-css" as const,
+    value,
+    ...(refinedBy && { refinedBy }),
+  })),
 );
-export type EpubCfiPosition = typeof EpubCfiSchema.Type;
+export type SnapshotCssPosition = v.InferOutput<typeof SnapshotCssSchema>;
 
-const TextRangeSchema = Schema.Struct({
-  start: Schema.Finite,
-  end: Schema.Finite,
-});
-
-const SnapshotCssSchema = Schema.Struct({
-  type: Schema.Literal("CssSelector"),
-  value: Schema.String,
-  refinedBy: Schema.optional(TextRangeSchema),
-}).pipe(
-  Schema.decodeTo(
-    Schema.Struct({
-      kind: Schema.Literal("snapshot-css"),
-      value: Schema.String,
-      refinedBy: Schema.optionalKey(TextRangeSchema),
-    }),
-    {
-      decode: SchemaGetter.transform(({ value, refinedBy }) => ({
-        kind: "snapshot-css" as const,
-        value,
-        ...(refinedBy && { refinedBy }),
-      })),
-      encode: SchemaGetter.transform(({ value, refinedBy }) => ({
-        type: "CssSelector" as const,
-        value,
-        ...(refinedBy && { refinedBy }),
-      })),
-    },
-  ),
+/**
+ * Snapshot annotation position — `TextPositionSelector` (TS type in
+ * `src/dom/common/lib/selector.ts`). Carries character offsets into the
+ * document's text; produced by `textPositionFromRange` and used either
+ * standalone or as the `refinedBy` of a `CssSelector`.
+ *
+ * @see https://github.com/zotero/reader/blob/9375b4f2bb89b4187adcb6eca209119a1dedf81a/src/dom/common/lib/selector.ts#L40-L46
+ */
+const SnapshotTextSchema = v.pipe(
+  v.object({
+    type: v.literal("TextPositionSelector"),
+    start: v.number(),
+    end: v.number(),
+  }),
+  v.transform(({ start, end }) => ({
+    kind: "snapshot-text" as const,
+    start,
+    end,
+  })),
 );
-export type SnapshotCssPosition = typeof SnapshotCssSchema.Type;
-
-const SnapshotTextSchema = Schema.Struct({
-  type: Schema.Literal("TextPositionSelector"),
-  start: Schema.Finite,
-  end: Schema.Finite,
-}).pipe(
-  Schema.decodeTo(
-    Schema.Struct({
-      kind: Schema.Literal("snapshot-text"),
-      start: Schema.Finite,
-      end: Schema.Finite,
-    }),
-    {
-      decode: SchemaGetter.transform(({ start, end }) => ({
-        kind: "snapshot-text" as const,
-        start,
-        end,
-      })),
-      encode: SchemaGetter.transform(({ start, end }) => ({
-        type: "TextPositionSelector" as const,
-        start,
-        end,
-      })),
-    },
-  ),
-);
-export type SnapshotTextPosition = typeof SnapshotTextSchema.Type;
+export type SnapshotTextPosition = v.InferOutput<typeof SnapshotTextSchema>;
 
 export interface UnknownPosition {
   kind: "unknown";
   raw: unknown;
 }
 
-const PdfPositionSchema = Schema.Union([
+/**
+ * `PdfTextSchema` is listed before `PdfRectsSchema` because a text position
+ * structurally satisfies the rects schema — unknown keys (`fontSize`,
+ * `rotation`) get stripped by `v.object`, so order disambiguates.
+ */
+const PdfPositionSchema = v.union([
   PdfTextSchema,
   PdfInkSchema,
   PdfRectsSchema,
 ]);
 
-const SnapshotPositionSchema = Schema.Union([
-  SnapshotCssSchema,
-  SnapshotTextSchema,
-]);
+const SnapshotPositionSchema = v.union([SnapshotCssSchema, SnapshotTextSchema]);
 
 export type AnnotationPosition =
   | PdfRectsPosition
@@ -192,12 +154,8 @@ export function parseAnnotationPosition(
   const schema = schemaForContentType(contentType);
   if (!schema) return { kind: "unknown", raw: rawPos };
 
-  return Option.getOrElse(
-    Schema.decodeUnknownOption<Schema.Decoder<AnnotationPosition>>(schema)(
-      rawPos,
-    ),
-    (): AnnotationPosition => ({ kind: "unknown", raw: rawPos }),
-  );
+  const result = v.safeParse(schema, rawPos);
+  return result.success ? result.output : { kind: "unknown", raw: rawPos };
 }
 
 function schemaForContentType(contentType: string) {

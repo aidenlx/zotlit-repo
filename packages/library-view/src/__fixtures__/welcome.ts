@@ -1,15 +1,15 @@
+// A Welcome test host over in-memory Obsidian sources and controllable Effect services.
 import { Effect, Layer, Stream } from "effect";
-import type * as Atom from "effect/reactivity/Atom";
 
 import { TemplateMigration } from "@zotlit/notes/desktop/template/migration.ts";
 import { testNotifier } from "@zotlit/obsidian-kit/__fixtures__/notifier.ts";
 import { layerHost } from "@zotlit/obsidian-kit/__fixtures__/obsidian-host-app.ts";
 import type { HostSources } from "@zotlit/obsidian-kit/__fixtures__/obsidian-host-app.ts";
 import { makeViewRegistry } from "@zotlit/obsidian-kit/view-atoms.ts";
-import type { ViewRegistryHandle } from "@zotlit/obsidian-kit/view-atoms.ts";
 import { testEvent } from "@zotlit/plugin-kernel/__fixtures__/event-stream.ts";
 import { stubService } from "@zotlit/plugin-kernel/__fixtures__/service-stub.ts";
 import { buildRuntime } from "@zotlit/plugin-kernel/effect-layer.ts";
+import { yieldToMain } from "@zotlit/plugin-kernel/yield-to-main.ts";
 import { layerQueryClients } from "@zotlit/plugin-services/core/query-client/service.ts";
 import type { ZoteroPrefSnapshot } from "@zotlit/plugin-services/core/zotero-pref/service.ts";
 import { ZoteroPref } from "@zotlit/plugin-services/core/zotero-pref/service.ts";
@@ -26,34 +26,24 @@ import { layerSettings } from "#__fixtures__/settings.ts";
 import { connectionLifecycleAtom } from "#desktop/welcome/connection.ts";
 import { holdWelcomeModel, makeWelcomeModel } from "#desktop/welcome/model.ts";
 
-export const whenAtom = <A>(
-  registry: ViewRegistryHandle,
-  atom: Atom.Atom<A>,
-  holds: (value: A) => boolean,
-) =>
-  Effect.callback<void>((resume) => {
-    let off = () => {};
-    const check = (value: A) => {
-      if (!holds(value)) return;
-      off();
-      resume(Effect.void);
-    };
-    off = registry.subscribe(atom, check);
-    check(registry.get(atom));
-    return Effect.sync(() => off());
-  });
-
-export const untilAtom = <A>(
-  registry: ViewRegistryHandle,
-  atom: Atom.Atom<A>,
-  holds: (value: A) => boolean,
-): Promise<void> => Effect.runPromise(whenAtom(registry, atom, holds));
+export async function waitFor(assertion: () => void): Promise<void> {
+  for (let attempt = 0; ; attempt += 1) {
+    try {
+      assertion();
+      return;
+    } catch (error) {
+      if (attempt === 999) throw error;
+      await yieldToMain();
+    }
+  }
+}
 
 export interface WelcomeHostOptions<R = never> {
   readonly sources?: HostSources;
   readonly services?: Layer.Layer<R>;
   readonly dataDir?: string;
   readonly count?: (signal: AbortSignal) => Promise<{ itemCount: number }>;
+  /** What the Zotero add-on list says each time it is read. */
   readonly companionInstalled?: () => boolean;
 }
 
@@ -138,6 +128,7 @@ export async function makeWelcomeHost<R = never>(
   const context = await runtime.context();
   const registry = makeViewRegistry(context, { idleTTL: 0 });
   stack.defer(() => registry.dispose());
+  // The plugin holds invalidation even while every Library leaf is closed.
   stack.defer(registry.mount(connectionLifecycleAtom));
   const lifetime = stack.move();
   return {

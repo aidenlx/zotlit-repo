@@ -1,8 +1,8 @@
 // @vitest-environment happy-dom
 import { it } from "@effect/vitest";
 import { Deferred, Effect, Layer } from "effect";
-import type { App } from "obsidian";
 import { SuggestModal } from "obsidian";
+import type { App } from "obsidian";
 import { expect, vi } from "vitest";
 
 import { testNotifier } from "@zotlit/obsidian-kit/__fixtures__/notifier.ts";
@@ -16,6 +16,7 @@ import { chooseBatchProfile } from "./batch-profile-choice.ts";
 import { interruptedWithin } from "#__fixtures__/note-feature/interrupt.ts";
 import { unimplementedProfileDialogServices } from "#__fixtures__/profile/dialogs.ts";
 
+/** The batch choice's services: no Zotero data folder. */
 function services() {
   return {
     layer: Layer.mergeAll(
@@ -39,6 +40,7 @@ const app = stubService<App>("App", {
   }),
 });
 
+/** Answer the open picker with its New profile row or its Import button. */
 const answerPicker = Effect.fnUntraced(function* (
   modal: SuggestModal<unknown>,
   action: "new" | "import",
@@ -58,16 +60,10 @@ it.effect.each(["new", "import"] as const)(
   "closes the %s Profile dialog the batch picker opened when the choice is interrupted",
   (action) =>
     Effect.gen(function* () {
-      const pickerOpened = yield* Deferred.make<void>();
-      const open = Reflect.get(SuggestModal.prototype, "open");
-      using opened = vi
-        .spyOn(SuggestModal.prototype, "open")
-        .mockImplementation(function (this: SuggestModal<unknown>) {
-          open.call(this);
-          Deferred.doneUnsafe(pickerOpened, Effect.void);
-        });
+      using opened = vi.spyOn(SuggestModal.prototype, "open");
       const dialogOpened = yield* Deferred.make<void>();
       const close = vi.fn();
+      // The dialog stays open until something closes it.
       const dialog = awaitModal<undefined>(() => {
         Deferred.doneUnsafe(dialogOpened, Effect.void);
         return { close };
@@ -83,14 +79,13 @@ it.effect.each(["new", "import"] as const)(
         Effect.provide(harness.layer),
         Effect.forkDetach({ startImmediately: true }),
       );
-      yield* Deferred.await(pickerOpened);
+      yield* Effect.yieldNow;
       const picker = opened.mock.instances[0];
-      expect(picker).toBeInstanceOf(SuggestModal);
-      if (!(picker instanceof SuggestModal)) return;
+      if (!(picker instanceof SuggestModal))
+        return yield* Effect.die("the picker did not open");
       yield* answerPicker(picker, action);
       yield* Deferred.await(dialogOpened);
-      const interruptedWithinResult = yield* interruptedWithin(choice);
-      expect(interruptedWithinResult).toBe(true);
+      expect(yield* interruptedWithin(choice)).toBe(true);
       expect(close).toHaveBeenCalledOnce();
     }),
 );

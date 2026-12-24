@@ -4,8 +4,8 @@ description: "专为 Obsidian 打造的 Zotero 集成迎来彻底重写：文献
 date: 2026-08-05
 ---
 
-import { ActionLink } from "#components/action-link.tsx";
-import { Callout } from "#components/callout.tsx";
+import { ActionLink } from "@/components/action-link";
+import { Callout } from "@/components/callout";
 
 ZotLit 是一款连接本地 Zotero 数据库的 Obsidian 插件。无需离开 Obsidian，即可创建文献笔记、审阅 PDF 标注并插入引用。v2 是一次从零开始的彻底重写，今天正式发布稳定版。
 
@@ -41,6 +41,8 @@ _关于完整的背景故事，请参阅[重构 ZotLit：v2 公开测试版](/bl
 对于少数条目，逐个创建文献笔记十分顺手。但当你需要导入现有文库，或者刚检索出一大批文献参考时，这种方式便难以应对。v2 引入了批量操作来解决这一问题，支持一次性为多个条目创建或更新笔记。
 
 稳定版中的新增功能：你可以针对整个 Zotero 文库或特定分类（包含其所有子分类）执行操作。在 Zotero 侧边栏中右键点击文库或分类，即可创建或更新其下所有文献笔记，或者导入其下的所有笔记。相同的操作也可通过 Obsidian 的命令面板（Command palette）或协议链接调用。
+
+{/* TODO: replace with a new screenshot showing collection-scope batch operations */}
 
 <ActionLink href="/docs/how-to/create-and-open-notes#bulk" kind="external">
   批量操作

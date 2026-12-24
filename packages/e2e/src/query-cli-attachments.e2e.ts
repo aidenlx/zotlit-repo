@@ -15,7 +15,6 @@ import { attachmentAnnotations, workspaceRoot } from "./e2e-run-fixture.ts";
 import { registerEndToEndRunHooks } from "./e2e-run-lifecycle.ts";
 import type { ItemQueryReport } from "./e2e-run-query-types.ts";
 import { cliCommand } from "./obsidian-cli.ts";
-import { parseJson } from "./parse-json.ts";
 import { clearVault, e2eVaultDir, vaultScript } from "./vault-script.ts";
 
 describe.skipIf(!reachable)("End-to-end Run", () => {
@@ -56,7 +55,7 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
         });
         expect(answer).toMatchObject({
           ok: true,
-          contractVersion: 4,
+          contractVersion: 3,
           truncated: false,
         });
         expect(answer.returnedCount).toBeGreaterThan(0);
@@ -75,7 +74,7 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
       });
       expect(files).toMatchObject({ ok: true, truncated: false });
       expect(files.groups!.map(({ value, count }) => [value, count])).toEqual([
-        ["pdf", 12],
+        ["pdf", 11],
         ["web", 3],
       ]);
       for (const group of files.groups!)
@@ -121,6 +120,8 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
     });
 
     it("finds broken linked files", async () => {
+      // Demo paper files are copied only to the demo Vault Case. Their linked
+      // rows remain in the configured Fixture and are also missing here.
       const answer = await query({
         filter: 'linkMode == "linked_file" && !exists',
         fields: "title,path,exists,tags",
@@ -198,10 +199,7 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
         rows: answer.rows,
         warnings: [{ code: "key-outside-target-libraries", found: outsideKey }],
       });
-      const schema = parseJson<{
-        datasets: Record<string, unknown>;
-        defaults: { attachments: { fields: string[] } };
-      }>(
+      const schema = JSON.parse(
         await cliCommand(queryVaultId, "zotlit:query-schema", {
           args: { from: "attachments" },
         }),
@@ -225,10 +223,11 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
       });
       expect(answer).toMatchObject({
         ok: true,
-        returnedCount: 15,
+        returnedCount: 14,
         truncated: false,
       });
       expect(answer.libraries).toHaveLength(LIBRARIES.length);
+      // The three image Attachments of a Note are outside the Query Dataset.
       const attachedToItems = ATTACHMENTS.filter((attachment) =>
         ITEMS.some((item) => item.itemID === attachment.parentItemID),
       );

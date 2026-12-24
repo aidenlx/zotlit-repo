@@ -5,8 +5,8 @@ import { describe, expect, it } from "vitest";
 
 import * as m from "@zotlit/plugin-messages/messages.ts";
 
-import type { MarkPopupRow } from "./mark-popup.tsx";
 import { markPopupRow } from "./mark-popup.tsx";
+import type { MarkPopupRow } from "./mark-popup.tsx";
 
 import { annotation } from "#__fixtures__/pdf-annotation-editor.ts";
 import { capabilityBlocks } from "#obsidian/annot-view/card-controls.ts";
@@ -41,6 +41,7 @@ function row(
   });
 }
 
+/** Each verb, as its id beside whether it runs and what its tooltip says. */
 function verbs(
   built: MarkPopupRow,
 ): Partial<Record<string, [boolean, string]>> {
@@ -101,6 +102,8 @@ describe("markPopupRow", () => {
       delete: [true, reason],
       reveal: [false, "Reveal in the annotation view"],
     });
+    // The comment field keeps its press and rests as text, as on the card:
+    // its press states the reason.
     expect(built.comment).toMatchObject({
       disabled: false,
       blocked: { reason },

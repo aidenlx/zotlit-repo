@@ -1,12 +1,15 @@
 import { Effect, Layer, Stream } from "effect";
 import { expect, it } from "vitest";
 
-import {
-  noticeContentOf,
-  testNotifier,
-} from "@zotlit/obsidian-kit/__fixtures__/notifier.ts";
+import { testNotifier } from "@zotlit/obsidian-kit/__fixtures__/notifier.ts";
 import type { RecordedNotice } from "@zotlit/obsidian-kit/__fixtures__/notifier.ts";
 // @vitest-environment happy-dom
+// The handle is a Promise edge for code outside Effect, so its cases run on
+// plain Vitest over a real runtime and bridge.
+import {
+  ButtonComponent,
+  controlsOf,
+} from "@zotlit/obsidian-kit/__mocks__/obsidian.ts";
 import { effectBridge } from "@zotlit/plugin-kernel/effect-bridge.ts";
 import { buildRuntime } from "@zotlit/plugin-kernel/effect-layer.ts";
 import { ZoteroLocalApi } from "@zotlit/plugin-services/obsidian/zotero-local-api/service.ts";
@@ -15,12 +18,20 @@ import { bindCapabilityNotices } from "./notices-handle.ts";
 import { layerCapabilityNotices, CapabilityNotices } from "./notices.ts";
 import { AnnotationRepository } from "./service.ts";
 
+/** Presses the one action of a recorded notice. */
 function press(notice: RecordedNotice): void {
-  const [action] = noticeContentOf(notice.messages[0]).actions ?? [];
-  if (!action) throw new Error("no action");
-  action.run();
+  const actions = (
+    notice.messages[0] as DocumentFragment
+  ).querySelector<HTMLElement>(".zt-notice-actions")!;
+  const [button] = controlsOf(actions);
+  if (!(button instanceof ButtonComponent)) throw new Error("no action");
+  button.click();
 }
 
+/**
+ * The handle over a runtime of the notices layer, against a Zotero that
+ * answers every Allow editing with an Allow it does not remember.
+ */
 async function open() {
   const stack = new AsyncDisposableStack();
   const ran: string[] = [];
@@ -99,10 +110,13 @@ it("settles as the bridge does after the runtime is disposed, and a notice's but
 
   await dispose();
 
+  // The button's FiberSet closed with the layer: it neither hides the notice
+  // nor asks Zotero again.
   press(notice);
-  expect(notice.hidden).toBe(true);
+  expect(notice.hidden).toBe(false);
   expect(asked.count).toBe(1);
 
+  // The bridge still runs over the released services, so the handle resolves.
   await expect(handle.allowEditing()).resolves.toBeUndefined();
   await expect(handle.showEditingCapability()).resolves.toBeUndefined();
   expect(handle.reportBlockedGesture("ABCD2345")).toBeUndefined();

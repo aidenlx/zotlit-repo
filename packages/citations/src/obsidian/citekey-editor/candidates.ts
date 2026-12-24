@@ -1,13 +1,14 @@
+// UI seam for an Ambiguous Citation Key: the picker that opens one candidate exactly.
+
 import type {
   AmbiguousCandidate,
   CandidateRow,
 } from "#obsidian/citation-index/ambiguity.ts";
 import { Effect, Layer } from "effect";
-import type { App } from "obsidian";
 import { SuggestModal } from "obsidian";
+import type { App } from "obsidian";
 
 import { PluginHost } from "@zotlit/obsidian-kit/plugin-host.ts";
-import { cn } from "@zotlit/obsidian-kit/utils.ts";
 import { scopedBridge } from "@zotlit/plugin-kernel/effect-bridge.ts";
 import { filterTag, forkEach } from "@zotlit/plugin-kernel/effect-stream.ts";
 import * as m from "@zotlit/plugin-messages/messages.ts";
@@ -17,11 +18,12 @@ import {
   appendTrailingFlair,
 } from "@zotlit/plugin-services/obsidian/item-lookup/render-hit.ts";
 
-import type { AmbiguousCitekey } from "./service.ts";
 import { CitekeyEditor } from "./service.ts";
+import type { AmbiguousCitekey } from "./service.ts";
 
 import { candidateRow } from "#obsidian/citation-index/ambiguity.ts";
 
+/** Whether a candidate row answers a typed filter, over the text it shows. */
 export function candidateMatches(row: CandidateRow, query: string): boolean {
   const trimmed = query.trim().toLowerCase();
   if (trimmed.length === 0) return true;
@@ -64,14 +66,11 @@ class AmbiguousCitekeyModal extends SuggestModal<AmbiguousCandidate> {
   ): void {
     const row = candidateRow(candidate);
     el.classList.add("zt-citations", "mod-complex", FLAIR_ROW_CLASS);
-    const contentEl = el.createDiv({
-      cls: cn("suggestion-content zt:min-w-0"),
-    });
+    const contentEl = el.createDiv({ cls: "suggestion-content zt:min-w-0" });
     contentEl.createDiv({ cls: "suggestion-title", text: row.summary });
-    contentEl.createDiv({
-      cls: cn("suggestion-note zt:font-mono"),
-      text: row.key,
-    });
+    contentEl.createDiv({ cls: "suggestion-note zt:font-mono", text: row.key });
+    // The Library is a second fact, so it takes the trailing slot an item row
+    // gives it, or a badge under the key on a narrow row.
     if (row.library) {
       appendInlineFlair(
         contentEl.createDiv({ cls: "suggestion-note" }),
@@ -86,6 +85,10 @@ class AmbiguousCitekeyModal extends SuggestModal<AmbiguousCandidate> {
   }
 }
 
+/**
+ * Asks which Item an Ambiguous Citation Key should open, then opens that one
+ * by its exact Indexed Key.
+ */
 export const layerCitekeyCandidatePicker = Layer.effectDiscard(
   Effect.gen(function* () {
     const host = yield* PluginHost;
@@ -95,6 +98,7 @@ export const layerCitekeyCandidatePicker = Layer.effectDiscard(
       filterTag(editor.events, "citekey-ambiguous"),
       ({ ambiguous }) => {
         new AmbiguousCitekeyModal(host.app, ambiguous, (candidate) => {
+          // Unload interrupts a pending open.
           bridge.runAndForget(editor.openCandidate(candidate, ambiguous.pane));
         }).open();
       },

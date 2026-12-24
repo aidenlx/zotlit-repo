@@ -1,34 +1,32 @@
-import type { LessonViewData } from "#components/learn/lesson-view.tsx";
 import { createFileRoute, notFound } from "@tanstack/react-router";
 import { createServerFn } from "@tanstack/react-start";
 import { use } from "react";
 
-import { LessonView } from "#components/learn/lesson-view.tsx";
-import { getMDXComponents } from "#components/mdx.tsx";
-import {
-  WithReleaseSnapshot,
-  releaseSnapshotQuery,
-} from "#components/release-snapshot.tsx";
-import { lessons } from "#lib/collections.ts";
-import { installLessonSlugs } from "#lib/github-releases.ts";
-import { localeInput } from "#lib/i18n.ts";
-import { lessonOpeningView } from "#lib/lesson-opening.ts";
-import { getPageLocaleState } from "#lib/locale-state.ts";
-import { pageHead } from "#lib/seo.ts";
-import { appName, learnRoute, ogImageUrl } from "#lib/shared.ts";
-import { getLessonPages, learn, lessonFurther } from "#lib/source.ts";
+import { LessonView } from "@/components/learn/lesson-view.tsx";
+import type { LessonViewData } from "@/components/learn/lesson-view.tsx";
+import { getMDXComponents } from "@/components/mdx.tsx";
+import { ReleaseSnapshotProvider } from "@/components/release-snapshot.tsx";
+import { lessons } from "@/lib/collections.ts";
+import { installLessonSlugs } from "@/lib/github-releases.ts";
+import { localeInput } from "@/lib/i18n.ts";
+import { getPageLocaleState } from "@/lib/locale-state.ts";
+import { getReleaseSnapshot } from "@/lib/release-data.ts";
+import { pageHead } from "@/lib/seo.ts";
+import { appName, learnRoute, ogImageUrl } from "@/lib/shared.ts";
+import { getLessonPages, learn, lessonFurther } from "@/lib/source.ts";
 import {
   breadcrumbListSchema,
   lessonArticleSchema,
-} from "#lib/structured-data.ts";
-import * as m from "#paraglide/messages.js";
-import { getLocale } from "#paraglide/runtime.js";
+} from "@/lib/structured-data.ts";
+import * as m from "@/paraglide/messages.js";
+import { getLocale } from "@/paraglide/runtime.js";
 
 const getLesson = createServerFn({ method: "GET" })
   .validator(localeInput<{ slug: string }>())
   .handler(async ({ data: { slug, locale } }) => {
     const page = learn.getPage([slug], locale);
     if (!page) throw notFound();
+    // The git date rides with the compiled body, not the frontmatter head.
     const modified = (await page.data.load()).lastModified
       ?.toISOString()
       .slice(0, 10);
@@ -42,6 +40,9 @@ const getLesson = createServerFn({ method: "GET" })
       description: data.description,
       published: __FIRST_COMMIT_DAYS__[`learn/${page.path}`],
       modified,
+      snapshot: installLessonSlugs.includes(slug)
+        ? await getReleaseSnapshot()
+        : null,
       view: {
         slug,
         title: data.title,
@@ -54,15 +55,6 @@ const getLesson = createServerFn({ method: "GET" })
         steps: data.steps,
         end: { title: data.end.title, caption: data.end.caption },
         further: lessonFurther(data.further, locale),
-        opening: lessonOpeningView(
-          {
-            opening: data.opening,
-            media: data.media,
-            steps: data.steps,
-            further: data.further,
-          },
-          locale,
-        ),
         others: pages
           .filter((entry) => entry.url !== page.url)
           .map((entry) => ({
@@ -91,20 +83,12 @@ function LessonBody({ path }: { path: string }) {
 
 export const Route = createFileRoute("/learn/$lesson")({
   component: Lesson,
-  loader: async ({ params, context }) => {
+  loader: async ({ params }) => {
     const lesson = await getLesson({
       data: { slug: params.lesson, locale: getLocale() },
     });
-    const needsReleaseSnapshot = installLessonSlugs.includes(params.lesson);
-    await Promise.all([
-      lessons.get(lesson.path)?.preload(),
-      needsReleaseSnapshot &&
-        context.queryClient.query({
-          ...releaseSnapshotQuery,
-          staleTime: "static",
-        }),
-    ]);
-    return { ...lesson, needsReleaseSnapshot };
+    await lessons.get(lesson.path)?.preload();
+    return lesson;
   },
   head: ({ loaderData: lesson }) => {
     if (lesson === undefined) return {};
@@ -144,9 +128,9 @@ function Lesson() {
   const lesson = Route.useLoaderData();
   return (
     <LessonView key={lesson.url} lesson={lesson.view}>
-      <WithReleaseSnapshot needsReleaseSnapshot={lesson.needsReleaseSnapshot}>
+      <ReleaseSnapshotProvider snapshot={lesson.snapshot}>
         <LessonBody path={lesson.path} />
-      </WithReleaseSnapshot>
+      </ReleaseSnapshotProvider>
     </LessonView>
   );
 }

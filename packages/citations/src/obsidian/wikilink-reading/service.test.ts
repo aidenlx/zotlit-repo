@@ -8,13 +8,13 @@ import type {
 import type { ProfilePresentationFailure } from "#obsidian/pandoc/document-presentation.ts";
 import { it } from "@effect/vitest";
 import { Effect, Exit, Layer, Scope } from "effect";
+import { Keymap, MarkdownView } from "obsidian";
 import type {
   MarkdownPostProcessor,
   MarkdownPostProcessorContext,
   MarkdownRenderChild,
   WorkspaceLeaf,
 } from "obsidian";
-import { Keymap, MarkdownView } from "obsidian";
 import { describe, expect, vi } from "vitest";
 
 import { MemoryMetadataCache } from "@zotlit/obsidian-kit/__fixtures__/obsidian-metadata-cache.ts";
@@ -27,7 +27,6 @@ import { layerWorkspaceFrom } from "@zotlit/obsidian-kit/obsidian-workspace.ts";
 import { unknownProfileDiagnostic } from "@zotlit/obsidian-kit/profile-stamp.ts";
 import { testEvent } from "@zotlit/plugin-kernel/__fixtures__/event-stream.ts";
 import { stubService } from "@zotlit/plugin-kernel/__fixtures__/service-stub.ts";
-import { themeHook } from "@zotlit/plugin-kernel/theme-hooks.ts";
 import * as m from "@zotlit/plugin-messages/messages.ts";
 import type { Held } from "@zotlit/plugin-services/core/query-client/service.ts";
 import type { Settings } from "@zotlit/plugin-services/core/settings/schema.ts";
@@ -48,13 +47,22 @@ import { citationKey } from "#obsidian/citation-text/present.ts";
 import { CitationText } from "#obsidian/citation-text/service.ts";
 import { CitekeyEditor } from "#obsidian/citekey-editor/service.ts";
 
+/** The one Literature Note the metadata cache knows. */
 const WANG = "literatures/wangMutationalClinicalSpectrum2020a";
+/** The Indexed Key that note carries, which the shared text holds its Citations under. */
 const WANG_KEY = "ABCD2345";
 
+/** One Citation as the shared text holds it: its Pandoc source, and the works it names. */
 function held(source: string, works: string[] = [WANG_KEY]): string {
   return citationKey({ source, works });
 }
 
+/**
+ * The Wikilink Reading Rendering over settings seeded with `overrides`, a
+ * vault whose one Literature Note is {@link WANG}, and one reading view that
+ * every rendered section sits in. `unload` closes the layer, which is the
+ * plugin's unload.
+ */
 const harness = Effect.fnUntraced(function* ({
   formatted,
   citekeys,
@@ -62,9 +70,13 @@ const harness = Effect.fnUntraced(function* ({
   presentationFailure,
   ...overrides
 }: Partial<Settings> & {
+  /** The formatted citation the shared text holds, by its {@link held} identity. */
   formatted?: Record<string, string>;
+  /** Keep the citation-text read pending. */
   pending?: boolean;
+  /** An unavailable Imported Note Profile held with the document text. */
   presentationFailure?: ProfilePresentationFailure;
+  /** The citekey resolution snapshot's answer for each Indexed Key. */
   citekeys?: Record<string, string>;
 } = {}) {
   const settings = settingsFeed(overrides);
@@ -93,6 +105,8 @@ const harness = Effect.fnUntraced(function* ({
   metadata.setCache(wangFile.path, {
     frontmatter: { "zotero-key": WANG_KEY },
   });
+  // The reading view a rendered section sits in, which Obsidian hangs both the
+  // popover and its own delegated hover and click off.
   const containerEl = document.createElement("div");
   containerEl.addEventListener("mouseover", (event) => native.push(event));
   containerEl.addEventListener("click", (event) => native.push(event));
@@ -114,6 +128,8 @@ const harness = Effect.fnUntraced(function* ({
   workspace.on("zotlit:switch-profile", (request) => {
     switchRequests.push((request as { path: string }).path);
   });
+  // Obsidian places a section of this stubbed document nowhere, which is the
+  // degraded tier: every Citation shows its source's first-occurrence text.
   const ctx = stubService<MarkdownPostProcessorContext>(
     "MarkdownPostProcessorContext",
     {
@@ -131,8 +147,7 @@ const harness = Effect.fnUntraced(function* ({
       return postProcessor;
     },
   });
-  const scopeResult = yield* Scope.Scope;
-  const scope = yield* Scope.fork(scopeResult);
+  const scope = yield* Scope.fork(yield* Scope.Scope);
   yield* Layer.buildWithScope(
     layerWikilinkReading.pipe(
       Layer.provide(
@@ -164,14 +179,14 @@ const harness = Effect.fnUntraced(function* ({
     ),
     scope,
   );
-  const processSection = (root: HTMLElement) =>
-    process!(containerEl.appendChild(root), ctx);
+  /** Runs the registered post-processor over one rendered section. */
   const processHtml = (html: string) => {
-    const root = section(html);
-    return { root, result: processSection(root) };
+    const root = containerEl.appendChild(section(html));
+    return { root, result: process!(root, ctx) };
   };
   return {
     settings,
+    /** Gives the vault's one Literature Note another Item key, and reports the change. */
     writeNote: (itemKey: string) => {
       metadata.setCache(wangFile.path, {
         frontmatter: { "zotero-key": itemKey },
@@ -180,18 +195,25 @@ const harness = Effect.fnUntraced(function* ({
     },
     citationText,
     citationIndex,
+    /** Every Citation Popover the surface asked for. */
     requests,
     switchRequests,
+    /** Every Literature Note the popover's own open action reached for. */
     opened,
+    /** Every gesture Obsidian's own delegated listeners would have answered. */
     native,
+    /** Runs the registered post-processor over one link and reads its display. */
     render: (linktext: string) =>
       processHtml(`<p>${internalLink(linktext)}</p>`).root.textContent ?? "",
+    /** Runs the registered post-processor and returns the rendered section. */
     renderSection: (linktext: string, alias?: string) =>
       processHtml(`<p>${internalLink(linktext, alias)}</p>`).root,
+    /** Runs the registered post-processor over an arbitrary rendered section. */
     renderHtml: (html: string) => processHtml(html).root,
+    /** Runs the registered post-processor, and answers with what it returned. */
     processHtml,
-    processSection,
     rerenders: () => rerenders,
+    /** Tears every rendered section down, the way Obsidian does on a re-render. */
     unloadSections: () => {
       for (const child of children.splice(0)) child.unload();
     },
@@ -245,9 +267,7 @@ describe("WikilinkReading rendering", () => {
         const root = h.renderSection(`${WANG}#cite:locator=7`);
 
         expect(root.textContent).toBe(`${WANG} > cite:locator=7`);
-        expect(
-          root.querySelector(`.${themeHook.literatureNoteLink}`),
-        ).toBeNull();
+        expect(root.querySelector(".zt-literature-note-link")).toBeNull();
       }),
   );
 
@@ -306,9 +326,7 @@ describe("WikilinkReading rendering", () => {
         const root = h.renderSection(`${WANG}#cite:locator=7`);
 
         expect(root.textContent).toBe(`${WANG} > cite:locator=7`);
-        expect(
-          root.querySelector(`.${themeHook.literatureNoteLink}`),
-        ).toBeNull();
+        expect(root.querySelector(".zt-literature-note-link")).toBeNull();
       }),
   );
 
@@ -325,11 +343,10 @@ describe("WikilinkReading rendering", () => {
           `<p>${internalLink(`${WANG}#cite:locator=7`)}</p>`,
         );
 
+        // The post-processor returns without waiting for the text.
         expect(result).toBeUndefined();
         expect(root.textContent).toBe(`${WANG} > cite:locator=7`);
-        expect(
-          root.querySelector(`.${themeHook.literatureNoteLink}`),
-        ).toBeNull();
+        expect(root.querySelector(".zt-literature-note-link")).toBeNull();
       }),
   );
 
@@ -356,6 +373,7 @@ describe("WikilinkReading rendering", () => {
 });
 
 describe("WikilinkReading hover", () => {
+  /** One rendered Citation of a document whose text the style formatted. */
   const rendering = (overrides: Parameters<typeof harness>[0] = {}) =>
     harness({
       "citation.wikilink-citations": true,
@@ -365,6 +383,7 @@ describe("WikilinkReading hover", () => {
       ...overrides,
     });
 
+  /** Hovers the rendered Citation, as the pointer entering it does. */
   const hover = (root: HTMLElement) => {
     root
       .querySelector("a")
@@ -445,6 +464,8 @@ describe("WikilinkReading hover", () => {
     "keeps Obsidian's own hover out while Require Mod holds the popover back",
     () =>
       Effect.gen(function* () {
+        // Popover mode owns the gesture whole, so a bare hover it answers with
+        // nothing shows nothing — never the page preview instead.
         const h = yield* rendering({
           "citation.hover-require-mod-reading": true,
         });
@@ -473,6 +494,7 @@ describe("WikilinkReading hover", () => {
 });
 
 describe("WikilinkReading click", () => {
+  /** One rendered Citation of a document whose text the style formatted. */
   const rendering = (overrides: Parameters<typeof harness>[0] = {}) =>
     harness({
       "citation.wikilink-citations": true,
@@ -482,6 +504,7 @@ describe("WikilinkReading click", () => {
       ...overrides,
     });
 
+  /** Clicks the rendered Citation, and answers with the event it sent. */
   const click = (root: HTMLElement, init: MouseEventInit = {}) => {
     const event = new MouseEvent("click", {
       bubbles: true,
@@ -503,6 +526,8 @@ describe("WikilinkReading click", () => {
       expect(h.opened).toEqual([]);
       expect(event.defaultPrevented).toBe(true);
       expect(h.native).toEqual([]);
+      // The anchor says as much, which is what neutralizes Obsidian's own link
+      // cursor and hover colour on it.
       expect(root.querySelector("a")?.dataset.ztClick).toBe("none");
     }),
   );
@@ -558,6 +583,7 @@ describe("WikilinkReading click", () => {
         expect(h.requests).toEqual([]);
         expect(event.defaultPrevented).toBe(false);
         expect(h.native).toHaveLength(1);
+        // Obsidian's own link styling stands untouched.
         expect(root.querySelector("a")?.dataset.ztClick).toBeUndefined();
       }),
   );
@@ -614,6 +640,8 @@ describe("WikilinkReading rerender", () => {
       h.settings.update({ "citation.open-as-links": false });
       expect(h.rerenders()).toBe(3);
 
+      // Which mode holds a hover back for a modifier is read at hover time, so
+      // nothing rendered depends on it.
       h.settings.update({ "citation.hover-require-mod-reading": true });
       expect(h.rerenders()).toBe(3);
     }),
@@ -661,93 +689,6 @@ describe("WikilinkReading refresh", () => {
   const after = { [held("[@wang2020, {p. 7}]")]: "(Wang 2020, 7)" };
 
   it.effect(
-    "restores a wikilink after its Imported Note Profile is repaired",
-    () =>
-      Effect.gen(function* () {
-        const h = yield* harness({
-          "citation.wikilink-citations": true,
-          presentationFailure: {
-            kind: "unusable",
-            property: "profile",
-            diagnostic: unknownProfileDiagnostic("missing-a"),
-            target: "note.md",
-          },
-        });
-        const root = h.renderSection(CITE);
-        const anchor = root.querySelector("a")!;
-        expect(anchor.getAttribute("aria-label")).toContain("missing-a");
-
-        h.citationText.repairProfile();
-        h.citationText.hold(before);
-        h.citationText.emit("changed", "note.md");
-
-        expect(root.querySelector("a")).toBe(anchor);
-        expect.soft(anchor.hasAttribute("aria-label")).toBe(false);
-        expect
-          .soft(anchor.hasAttribute("data-citation-presentation-error"))
-          .toBe(false);
-        expect(anchor.textContent).toBe("(Wang et al. 2020, p. 7)");
-      }),
-  );
-
-  it.effect(
-    "preserves a native alias through a Profile failure and repair",
-    () =>
-      Effect.gen(function* () {
-        const h = yield* harness({ "citation.wikilink-citations": true });
-        h.citationText.failProfile("missing-a");
-        const breadcrumb = `${WANG} > cite:locator=7`;
-        const root = h.renderHtml(
-          `<p>${internalLink(CITE)} and ${internalLink(CITE, breadcrumb)}</p>`,
-        );
-        const [citation, alias] = root.querySelectorAll("a");
-        expect(citation?.getAttribute("aria-label")).toContain("missing-a");
-        expect(alias?.getAttribute("aria-label")).toBe(breadcrumb);
-
-        h.citationText.repairProfile();
-        h.citationText.hold(before);
-        h.citationText.emit("changed", "note.md");
-
-        expect(citation?.textContent).toBe("(Wang et al. 2020, p. 7)");
-        expect(root.querySelectorAll("a")[1]).toBe(alias);
-        expect(alias?.textContent).toBe(breadcrumb);
-        expect(alias?.getAttribute("aria-label")).toBe(breadcrumb);
-        expect(alias?.getAttribute("data-tooltip-position")).toBe("top");
-      }),
-  );
-
-  it.effect(
-    "updates a changed Profile stamp on the same formatted wikilink",
-    () =>
-      Effect.gen(function* () {
-        const h = yield* harness({
-          "citation.wikilink-citations": true,
-          formatted: before,
-        });
-        const root = h.renderSection(CITE);
-        const anchor = root.querySelector("a")!;
-        expect(anchor.textContent).toBe("(Wang et al. 2020, p. 7)");
-
-        h.citationText.hold({});
-        h.citationText.failProfile("missing-a");
-        h.citationText.emit("changed", "note.md");
-        expect(anchor.getAttribute("aria-label")).toContain("missing-a");
-
-        h.citationText.failProfile("missing-b");
-        h.citationText.emit("changed", "note.md");
-
-        expect(root.querySelector("a")).toBe(anchor);
-        expect(anchor.textContent).toBe(`${WANG} > cite:locator=7`);
-        expect(anchor.getAttribute("aria-label")).toBe(
-          m.notice_imported_note_profile_unknown({
-            stamp: "missing-b",
-            target: "note.md",
-          }),
-        );
-      }),
-  );
-
-  it.effect(
     "refreshes a rendered Citation in place when its document's text changes",
     () =>
       Effect.gen(function* () {
@@ -763,6 +704,7 @@ describe("WikilinkReading refresh", () => {
         h.citationText.emit("changed", "note.md");
 
         expect(root.textContent).toBe("(Wang 2020, 7)");
+        // The anchor stays the one Obsidian rendered, target and all.
         expect(root.querySelector("a")).toBe(anchor);
         expect(anchor?.dataset["href"]).toBe(CITE);
         expect(h.rerenders()).toBe(0);
@@ -804,7 +746,7 @@ describe("WikilinkReading refresh", () => {
   );
 
   it.effect(
-    "keeps the formatted Citation when a read with no matching text is pending or failed",
+    "keeps the current text when the fresh text holds nothing for a rendered Citation",
     () =>
       Effect.gen(function* () {
         const h = yield* harness({
@@ -813,46 +755,12 @@ describe("WikilinkReading refresh", () => {
         });
         const root = h.renderSection(CITE);
 
-        for (const status of ["revalidating", "failed"] as const) {
-          h.citationText.hold({}, status);
-          h.citationText.emit("changed", "note.md");
-
-          expect(root.textContent).toBe("(Wang et al. 2020, p. 7)");
-        }
-        expect(h.rerenders()).toBe(0);
-      }),
-  );
-
-  it.effect(
-    "restores the native link and hover when fresh citation text is missing",
-    () =>
-      Effect.gen(function* () {
-        const h = yield* harness({
-          "citation.wikilink-citations": true,
-          "citation.hover-action": "popover",
-          formatted: before,
-        });
-        const root = section(`<p>${internalLink(CITE)}</p>`);
-        const native = root.cloneNode(true);
-        const anchor = root.querySelector("a")!;
-        void h.processSection(root);
-        expect(anchor.textContent).toBe("(Wang et al. 2020, p. 7)");
-
         h.citationText.hold({});
         h.citationText.emit("changed", "note.md");
 
-        expect.soft(root.isEqualNode(native)).toBe(true);
-        expect(root.querySelector("a")).toBe(anchor);
-        expect(anchor.dataset["href"]).toBe(CITE);
-        const hover = new MouseEvent("mouseover", { bubbles: true });
-        anchor.dispatchEvent(hover);
-        expect.soft(h.native).toEqual([hover]);
-        expect.soft(h.requests).toHaveLength(0);
-
-        h.citationText.hold(after);
-        h.citationText.emit("changed", "note.md");
-
-        expect(anchor.textContent).toBe("(Wang 2020, 7)");
+        expect(root.textContent).toBe("(Wang et al. 2020, p. 7)");
+        expect(root.querySelector(".zt-citation")).not.toBeNull();
+        expect(h.rerenders()).toBe(0);
       }),
   );
 
@@ -883,39 +791,6 @@ describe("WikilinkReading refresh", () => {
   );
 
   it.effect(
-    "restores every native link and separator when fresh text for a Citation Run is missing",
-    () =>
-      Effect.gen(function* () {
-        const source = held("[@wang2020, {p. 7}; @wang2020, {p. 9}]", [
-          WANG_KEY,
-          WANG_KEY,
-        ]);
-        const h = yield* harness({
-          "citation.wikilink-citations": true,
-          formatted: { [source]: "(Wang et al. 2020, pp. 7, 9)" },
-        });
-        const root = section(
-          `<p>See ${internalLink(CITE)}; ${internalLink(`${WANG}#cite:locator=9`)} here.</p>`,
-        );
-        const native = root.cloneNode(true);
-        const [first, second] = root.querySelectorAll("a");
-        const separator = first!.nextSibling;
-        void h.processSection(root);
-        expect(root.textContent).toBe("See (Wang et al. 2020, pp. 7, 9) here.");
-        expect(root.querySelectorAll("a")).toHaveLength(1);
-
-        h.citationText.hold({});
-        h.citationText.emit("changed", "note.md");
-
-        expect.soft(root.isEqualNode(native)).toBe(true);
-        const [restoredFirst, restoredSecond] = root.querySelectorAll("a");
-        expect(restoredFirst).toBe(first);
-        expect.soft(restoredSecond).toBe(second);
-        expect(restoredFirst!.nextSibling).toBe(separator);
-      }),
-  );
-
-  it.effect(
     "shows a Citation that rendered before its text was held once the text arrives",
     () =>
       Effect.gen(function* () {
@@ -924,13 +799,13 @@ describe("WikilinkReading refresh", () => {
           formatted: {},
         });
         const root = h.renderSection(CITE);
-        expect(root.querySelector(`.${themeHook.citation}`)).toBeNull();
+        expect(root.querySelector(".zt-citation")).toBeNull();
 
         h.citationText.hold(before);
         h.citationText.emit("changed", "note.md");
 
         expect(root.textContent).toBe("(Wang et al. 2020, p. 7)");
-        expect(root.querySelector(`.${themeHook.citation}`)).not.toBeNull();
+        expect(root.querySelector(".zt-citation")).not.toBeNull();
         expect(h.rerenders()).toBe(0);
       }),
   );
@@ -1010,33 +885,6 @@ describe("WikilinkReading refresh", () => {
     }),
   );
 
-  it.effect(
-    "answers each hover once when the citation text matches the native link",
-    () =>
-      Effect.gen(function* () {
-        const h = yield* harness({
-          "citation.wikilink-citations": true,
-          "citation.hover-action": "popover",
-          formatted: { [held("[@wang2020]")]: WANG },
-        });
-        const root = h.renderSection(WANG);
-        const anchor = root.querySelector("a")!;
-        expect(anchor.textContent).toBe(WANG);
-
-        const requestsPerHover: number[] = [];
-        for (const refresh of [false, true, true]) {
-          if (refresh) h.citationText.emit("changed", "note.md");
-          const previous = h.requests.length;
-          anchor.dispatchEvent(new MouseEvent("mouseover", { bubbles: true }));
-          requestsPerHover.push(h.requests.length - previous);
-          expect(root.querySelectorAll("a")).toHaveLength(1);
-          expect(root.querySelector("a")).toBe(anchor);
-        }
-
-        expect(requestsPerHover).toEqual([1, 1, 1]);
-      }),
-  );
-
   it.effect("leaves a section Obsidian tore down alone", () =>
     Effect.gen(function* () {
       const h = yield* harness({
@@ -1054,6 +902,7 @@ describe("WikilinkReading refresh", () => {
   );
 });
 
+/** What the stub holds for one document, as a surface reads it. */
 interface HeldText {
   formatted: Map<string, FormattedOccurrence[]>;
   entrySerials: boolean;
@@ -1068,8 +917,7 @@ class CitationTextStub {
   #citekeys: Record<string, string>;
   #formatted: Record<string, string>;
   #pending: boolean;
-  #status: Held<HeldText>["status"] = "fresh";
-  #presentationFailure: ProfilePresentationFailure | undefined;
+  readonly #presentationFailure: ProfilePresentationFailure | undefined;
 
   constructor(
     formatted: Record<string, string>,
@@ -1093,32 +941,16 @@ class CitationTextStub {
     this.emit();
   }
 
-  repairProfile(): void {
-    this.#presentationFailure = undefined;
-  }
-
-  failProfile(stamp: string): void {
-    this.#presentationFailure = {
-      kind: "unusable",
-      property: "profile",
-      diagnostic: unknownProfileDiagnostic(stamp),
-      target: "note.md",
-    };
-  }
-
-  hold(
-    formatted: Record<string, string>,
-    status: Held<HeldText>["status"] = "fresh",
-  ): void {
+  /** Replaces what the stub holds, the way a settled replacement read does. */
+  hold(formatted: Record<string, string>): void {
     this.#formatted = formatted;
     this.#pending = false;
-    this.#status = status;
   }
 
   peek(): Held<HeldText> | null {
     if (this.#pending) return null;
     const value = this.#text();
-    return { value, status: this.#status, settled: Promise.resolve(value) };
+    return { value, status: "fresh", settled: Promise.resolve(value) };
   }
 
   #text(): HeldText {
@@ -1160,6 +992,7 @@ class CitationIndexStub {
     this.#citekeys = citekeys;
   }
 
+  /** Replaces the snapshot's answers, the way a rebuild does. */
   resolve(citekeys: Record<string, string>): void {
     this.#citekeys = citekeys;
   }

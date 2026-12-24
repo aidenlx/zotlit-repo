@@ -1,3 +1,4 @@
+// The services creation planning reads, over a Note Feature test's plain deps.
 import { Context, Effect } from "effect";
 import type {
   MetadataCache as ObsidianMetadataCache,
@@ -9,7 +10,6 @@ import { MetadataCache } from "@zotlit/obsidian-kit/obsidian-metadata-cache.ts";
 import { Vault } from "@zotlit/obsidian-kit/obsidian-vault.ts";
 import type { TFile } from "obsidian";
 import { NoteIndex } from "@zotlit/plugin-services/obsidian/note-index/service.ts";
-import { cannotFail } from "@zotlit/shared/cannot-fail";
 import { ItemMatchQuery } from "#core/profile-selection/item-matches.ts";
 import type { ProfileReader } from "#obsidian/profile/service.ts";
 import { Profile } from "#obsidian/profile/service.ts";
@@ -19,6 +19,7 @@ import { ZoteroReads } from "@zotlit/zotero-reads/client/service.ts";
 
 import type { CreationPlanningServices } from "#desktop/note-feature/creation-planning.ts";
 
+/** The plain deps the planning services read, as a Note Feature test holds them. */
 export interface PlanningSources {
   profile: Pick<ProfileReader, "profiles" | "resolveProfile" | "profileOf">;
   noteIndex: {
@@ -37,6 +38,11 @@ export interface PlanningSources {
   };
 }
 
+/**
+ * The planning services over `sources`. Each member reads `sources` when it
+ * runs, so a test may replace a dep after it builds the context. `query`
+ * stands for ZotLit Query; without one, a query fails the test.
+ */
 export function planningContext(
   sources: PlanningSources,
   itemMatches?: ItemMatchQuery["Service"],
@@ -53,7 +59,9 @@ export function planningContext(
     Context.add(
       NoteIndex,
       stubService<NoteIndex["Service"]>("NoteIndex", {
-        whenIndexed: Effect.promise(() => sources.noteIndex.whenIndexed()),
+        whenIndexed: Effect.tryPromise(() =>
+          sources.noteIndex.whenIndexed(),
+        ).pipe(Effect.orDie),
         getNotesByItemKey: (key) =>
           Effect.sync(() => sources.noteIndex.getNotesByItemKey(key)),
         getImportedNoteByNoteKey: (key) =>
@@ -69,6 +77,7 @@ export function planningContext(
     ),
     Context.add(
       Template,
+      // A throwing plain dep fails typed, as the real tag's members do.
       stubService<Template["Service"]>("Template", {
         renderFilename: (data) =>
           Effect.try({
@@ -104,8 +113,7 @@ export function planningContext(
       ItemMatchQuery,
       itemMatches ??
         stubService<ItemMatchQuery["Service"]>("ItemMatchQuery", {
-          matches: () =>
-            cannotFail("This test runs no query", "matches was called"),
+          matches: () => Effect.die(new Error("This test runs no query.")),
         }),
     ),
   );

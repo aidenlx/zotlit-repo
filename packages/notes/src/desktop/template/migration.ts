@@ -1,5 +1,5 @@
 import type { TemplateFailure } from "#obsidian/template/service.ts";
-import { Context, Deferred, Effect, Fiber, Layer, Schema, Scope } from "effect";
+import { Context, Deferred, Effect, Fiber, Layer, Scope } from "effect";
 
 import { obsidianEvents } from "@zotlit/obsidian-kit/effect-obsidian-events.ts";
 import { FileManager } from "@zotlit/obsidian-kit/obsidian-file-manager.ts";
@@ -22,11 +22,7 @@ import {
   LegacyTemplateConversionError,
 } from "@zotlit/templates/facade";
 
-import { TemplateDataError } from "./data.ts";
-import type {
-  MigrationVerificationData,
-  MigrationVerificationError,
-} from "./migration-data.ts";
+import type { MigrationVerificationData } from "./migration-data.ts";
 
 import { templateFileFromPath } from "#core/template/defaults.ts";
 import { Template, templateFailure } from "#obsidian/template/service.ts";
@@ -37,6 +33,7 @@ export type LiteratureNoteTemplateMigrationDiagnostic =
       message: string;
       difference: string;
       hint: string;
+      /** Legacy template files the user must edit before retrying. */
       files: readonly string[];
     }
   | {
@@ -60,10 +57,17 @@ export type LiteratureNoteTemplateMigrationDiagnostic =
 export type LiteratureNoteTemplateMigrationResult =
   | {
       outcome: "converted";
+      /** The converted Profile document, `null` when the vault held no
+       *  Literature Note slots to fold into one. */
       document: string | null;
       trashed: readonly string[];
+      /** Legacy files a failed trash left behind; retry from the Welcome view. */
       pendingCleanup: readonly string[];
+      /** Legacy files left in place and reported: the Eta side of a
+       *  mixed-language `cite` / `cite2` pair. */
       kept: readonly string[];
+      /** Managed Frontmatter fields carried over verbatim that failed the dry
+       *  run; the Profile editor repairs them. */
       frontmatterFailures: readonly string[];
     }
   | {
@@ -71,6 +75,7 @@ export type LiteratureNoteTemplateMigrationResult =
       diagnostic: LiteratureNoteTemplateMigrationDiagnostic;
     };
 
+/** Owns the user-consented, one-shot transition from slot files to documents. */
 const makeMigrationEngine = Effect.fnUntraced(function* (options: {
   loadVerificationData: TemplateMigrationOptions["loadVerificationData"];
   openPrompt: TemplateMigrationOptions["openPrompt"];
@@ -169,13 +174,7 @@ const makeMigrationEngine = Effect.fnUntraced(function* (options: {
     );
     const data = yield* options
       .loadVerificationData({ annotation: foldsAnnotation })
-      .pipe(
-        Effect.mapError((error) =>
-          templateFailure(
-            Schema.is(TemplateDataError)(error) ? error.cause : error,
-          ),
-        ),
-      );
+      .pipe(Effect.mapError((error) => templateFailure(error)));
     if (!data || (legacy.citation.length > 0 && data.citation.length === 0)) {
       return refused(
         "no-verification-item",
@@ -190,6 +189,7 @@ const makeMigrationEngine = Effect.fnUntraced(function* (options: {
         "Add an annotation to a Zotero item, then retry conversion.",
       );
     }
+    // Verify every fold before writing, so a refusal leaves the vault as it was.
     const converted = yield* template
       .convertLegacyTemplateDocuments(data.citation)
       .pipe(
@@ -268,6 +268,7 @@ const makeMigrationEngine = Effect.fnUntraced(function* (options: {
       frontmatterFailures,
     };
   }).pipe(
+    // Every failure the user can act on reaches the banner as a refusal.
     Effect.catchIf(isConversionFailure, (error) =>
       log("warn", "Template conversion failed", { error }).pipe(
         Effect.as(
@@ -284,7 +285,7 @@ const makeMigrationEngine = Effect.fnUntraced(function* (options: {
   const retryCleanup = Effect.gen(function* () {
     const snapshot = yield* settings.current;
     const accepted = snapshot["note.template-conversion-result"];
-    if (accepted == null)
+    if (!accepted)
       return yield* Effect.fail(
         templateFailure(
           new Error("Cleanup retry needs a completed conversion"),
@@ -330,7 +331,7 @@ const makeMigrationEngine = Effect.fnUntraced(function* (options: {
           ? "deferred"
           : converted || !hasLegacyFiles
             ? "converted-or-none"
-            : snapshot["note.template-conversion-pending"] === true
+            : snapshot["note.template-conversion-pending"]
               ? "already-answered"
               : "newly-armed";
       yield* log("debug", "Template conversion detection", {
@@ -344,7 +345,7 @@ const makeMigrationEngine = Effect.fnUntraced(function* (options: {
         return;
       }
       if (branch === "converted-or-none") {
-        if (snapshot["note.template-conversion-pending"] === true) {
+        if (snapshot["note.template-conversion-pending"]) {
           yield* settings.update({ "note.template-conversion-pending": false });
           yield* settings.flush;
         }
@@ -395,23 +396,26 @@ function refused(
   return { outcome: "refused", diagnostic: { code, message, hint } };
 }
 
+/** A failure of the vault or the settings, which no template edit repairs. */
 function isConversionFailure(
   error: TemplateFailure | SettingsMutationError | SettingsPersistenceError,
 ): error is TemplateFailure {
   return !(
-    Schema.is(SettingsMutationError)(error) ||
-    Schema.is(SettingsPersistenceError)(error)
+    error instanceof SettingsMutationError ||
+    error instanceof SettingsPersistenceError
   );
 }
 
+/** A failure the legacy files caused, so a change to them repairs it. */
 function isTemplateProblem(error: TemplateFailure): boolean {
   return !(
-    Schema.is(VaultError)(error) ||
-    Schema.is(FileExists)(error) ||
-    Schema.is(VaultFolderBlockedError)(error)
+    error instanceof VaultError ||
+    error instanceof FileExists ||
+    error instanceof VaultFolderBlockedError
   );
 }
 
+/** Carry a failed verification out as the refusal the prompt reports. */
 function refusedByConversion(
   error: TemplateFailure,
   files: readonly string[],
@@ -446,16 +450,17 @@ function refusedByConversion(
 }
 
 export interface TemplateMigrationOptions<R = never> {
+  /** The real Zotero item a conversion verifies against, run by the layer. */
   loadVerificationData: (options: {
     annotation: boolean;
-  }) => Effect.Effect<
-    MigrationVerificationData | null,
-    MigrationVerificationError,
-    R
-  >;
+  }) => Effect.Effect<MigrationVerificationData | null, unknown, R>;
   openPrompt: () => void | Promise<void>;
 }
 
+/**
+ * Where the template conversion prompts the user: the host's onboarding
+ * surface (`@zotlit/library-view` opens the Welcome View) fills it.
+ */
 export class TemplateMigrationPrompt extends Context.Service<
   TemplateMigrationPrompt,
   Pick<TemplateMigrationOptions, "openPrompt">
@@ -484,8 +489,7 @@ export function layerTemplateMigration<R = never>(
     Effect.gen(function* () {
       const workspace = yield* Workspace;
       const context = yield* Effect.context<R>();
-      const scopeResult = yield* Scope.Scope;
-      const scope = yield* Scope.fork(scopeResult);
+      const scope = yield* Scope.fork(yield* Scope.Scope);
       const intake = yield* obsidianEvents<{
         detect: [];
         prompt: [];

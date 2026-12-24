@@ -1,8 +1,13 @@
+// The renderer owns persisted note scans and citation membership; the parse client owns Markdown.
+
+import type {
+  ParseFailed,
+  ParseWorkerDied,
+} from "#core/citation-parse/client.ts";
 import {
   Cause,
   Clock,
   Context,
-  Deferred,
   Effect,
   Exit,
   Fiber,
@@ -10,14 +15,12 @@ import {
   Option,
   PubSub,
   Queue,
-  Schema,
   Scope,
-  Semaphore,
   Stream,
   SubscriptionRef,
 } from "effect";
-import type { TAbstractFile } from "obsidian";
 import { TFile } from "obsidian";
+import type { TAbstractFile } from "obsidian";
 
 import { obsidianEvents } from "@zotlit/obsidian-kit/effect-obsidian-events.ts";
 import { ObsidianEnv } from "@zotlit/obsidian-kit/obsidian-env.ts";
@@ -28,6 +31,7 @@ import type { VaultEvent } from "@zotlit/obsidian-kit/obsidian-vault.ts";
 import { Workspace } from "@zotlit/obsidian-kit/obsidian-workspace.ts";
 import { scopedBridge } from "@zotlit/plugin-kernel/effect-bridge.ts";
 import { withLogCategory } from "@zotlit/plugin-kernel/effect-log.ts";
+import { startupBarrier } from "@zotlit/plugin-kernel/effect-startup.ts";
 import { filterTag, forkEach } from "@zotlit/plugin-kernel/effect-stream.ts";
 import type { VaultError } from "@zotlit/plugin-kernel/vault-errors.ts";
 import type { Settings } from "@zotlit/plugin-services/core/settings/schema.ts";
@@ -44,55 +48,37 @@ import type {
 } from "@zotlit/zotero-reads/contract/citation-lookup.ts";
 import { heldResolution } from "@zotlit/zotero-reads/contract/citation-lookup.ts";
 
+import { CitationLookup } from "./lookup-service.ts";
 import type { CitationLookupStatus } from "./lookup-service.ts";
-import { CitationLookup, lookupAnswerKey } from "./lookup-service.ts";
 
 import { CitationParse } from "#obsidian/citation-parse/service.ts";
 export type { CitationLookupObservation } from "./lookup-service.ts";
 
-const OCCURRENCES_PER_TURN = 2000;
-
-import type { ParseError } from "#core/citation-parse/client.ts";
+import type { AnnotationOccurrence } from "#core/citation-index/scan-note.ts";
 import type {
-  CitationShifts,
-  ShiftRun,
-} from "#worker/citation-index/citation-anchors.ts";
-import type {
-  IndexedKeys,
-  KeyKind,
-} from "#worker/citation-index/index-keys.ts";
-import type { IndexAnswer } from "#worker/citation-index/index-store.ts";
-import type { AnnotationOccurrence } from "#worker/citation-index/scan-note.ts";
-import type {
-  AnchoredRecord,
-  CitationDocumentRecord,
-} from "#worker/citation-index/store.ts";
+  CitekeyRecord,
+  CitekeyStore,
+  FileScan,
+} from "#core/citation-index/store.ts";
 
 import type { CitekeyResolution } from "@zotlit/zotero-reads/contract/citation-lookup.ts";
 
 import { describeJoinedCandidates } from "./ambiguity.ts";
-import type { CitationOutcome } from "./outcome.ts";
 import { citationOutcome } from "./outcome.ts";
+import type { CitationOutcome } from "./outcome.ts";
 import { annotationCitations, readParsedNote } from "./parsed-note.ts";
-import type { Citation, ResolvedNote } from "./query.ts";
+import type { ParsedNote } from "./parsed-note.ts";
 import { groupCitations } from "./query.ts";
-import type { CitationOccurrence, CitationSyntax } from "./scan.ts";
+import type { Citation, ResolvedNote } from "./query.ts";
 import { occurrencesEqual } from "./scan.ts";
-import type { ReferenceSourceJoin } from "./sources.ts";
+import type { CitationOccurrence, CitationSyntax } from "./scan.ts";
 import { readReferenceSources } from "./sources.ts";
+import type { ReferenceSourceJoin } from "./sources.ts";
 
 import {
-  beginMeasuredScan,
-  observedScan,
-  observeScanTimings,
-  scanMeasurementClock,
-} from "#core/citation-parse/scan-timings.ts";
-import {
-  recordAnchorDigest,
-  shiftedPosition,
-} from "#worker/citation-index/citation-anchors.ts";
-import { KEY_KINDS, KeyDigest } from "#worker/citation-index/index-keys.ts";
-import { SCANNER_REVISION } from "#worker/citation-index/store.ts";
+  openCitekeyStore,
+  SCANNER_REVISION,
+} from "#core/citation-index/store.ts";
 
 export {
   citationsEqual,
@@ -116,11 +102,11 @@ export {
   type CitekeyRecord,
   type CitekeyStore,
   type FileScan,
-} from "#worker/citation-index/store.ts";
-export type { AnnotationOccurrence } from "#worker/citation-index/scan-note.ts";
+} from "#core/citation-index/store.ts";
+export type { AnnotationOccurrence } from "#core/citation-index/scan-note.ts";
 
 type CitationRecord = Pick<
-  AnchoredRecord,
+  FileScan,
   | "citekeys"
   | "wikilinks"
   | "malformedWikilinks"
@@ -133,18 +119,7 @@ export interface AnnotationUse {
   readonly occurrence: AnnotationOccurrence;
 }
 
-export type CitationKeyRef = Pick<CitationOccurrence, "kind" | "raw">;
-
-interface IndexEntry {
-  path: string;
-  mtime: number;
-  size: number;
-  scannerRevision: number;
-  empty: boolean;
-  readonly keys: { readonly [kind in KeyKind]: Set<string> };
-  readonly digest: KeyDigest;
-}
-
+/** The Citation Occurrences in one citing Markdown note. */
 export interface CitedByGroup {
   readonly path: string;
   readonly occurrences: readonly CitationOccurrence[];
@@ -156,19 +131,18 @@ export type CitationKeyResolution = Exclude<
   "pending"
 > | null;
 
+/** Whether a Citation Syntax's occurrences reach a citation-command answer. */
 export type CitationSyntaxAdmission = "included" | "excluded";
 
+/** The admission of each Citation Syntax, as a citation command reports it. */
 export type CitationSyntaxes = Readonly<
   Record<CitationSyntax, CitationSyntaxAdmission>
 >;
 
+/** Outcome of {@link CitationIndex.waitUntilSettled}. */
 export type CitationSettleOutcome = "settled" | "timeout";
 
-export interface FollowedDocument {
-  readonly set: DocumentCitationSet;
-  readonly shifts: readonly (readonly ShiftRun[])[];
-}
-
+/** The reverse observation for one Literature Note's Item. */
 export interface CitedBySnapshot {
   groups: readonly CitedByGroup[];
   coverage: CitationCoverage;
@@ -195,22 +169,29 @@ export function citedBySnapshotsEqual(
   });
 }
 
+/** One document's active Citation Occurrences and its distinct cited works. */
 export interface DocumentCitationSet extends ReferenceSourceJoin {
   syntaxes: CitationSyntaxes;
   omittedSyntaxes: CitationSyntax[];
   coverage: CitationCoverage;
+  /** Eligible occurrences in document order, including repeated works. */
   occurrences: CitationOccurrence[];
+  /** The same occurrences grouped for reference-list consumers. */
   citations: Citation[];
+  /** Invalid explicit citation intent, excluded from CSL membership. */
   errors: DocumentCitationError[];
+  /** The citation lookup used to compose this document, at one revision. */
   lookup: CitationLookupAnswer;
 }
 
+/** One citation source error a document-aware surface can help correct. */
 export interface DocumentCitationError {
   outcome?: CitationOutcome;
   kind: "malformed-wikilink" | "malformed-annotation";
   occurrence: CitationOccurrence;
 }
 
+/** Structural equality for document citation errors and their exact ranges. */
 export function documentCitationErrorsEqual(
   prev: readonly DocumentCitationError[],
   next: readonly DocumentCitationError[],
@@ -226,19 +207,6 @@ export function documentCitationErrorsEqual(
 }
 
 const BACKFILL_CONCURRENCY = 4;
-
-const NO_KEYS: IndexedKeys = {
-  citekeys: [],
-  wikilinks: [],
-  annotations: [],
-  annotationCitations: [],
-};
-
-class CitedByObserverError extends Schema.TaggedError<
-  CitedByObserverError,
-  { readonly brand: unique symbol }
->()("CitedByObserverError", { cause: Schema.Defect() }) {}
-
 export interface CitationIndexState {
   readonly backfilled: boolean;
   readonly backfillFailed: boolean;
@@ -247,11 +215,7 @@ export interface CitationIndexState {
   readonly syntaxes: CitationSyntaxes;
 }
 export type CitationIndexEvent =
-  | {
-      readonly type: "changed";
-      readonly path: string;
-      readonly shifts?: CitationShifts;
-    }
+  | { readonly type: "changed"; readonly path: string }
   | { readonly type: "membership-changed" | "cited-by-invalidated" };
 
 export class CitationIndex extends Context.Service<
@@ -265,12 +229,12 @@ declare module "@zotlit/obsidian-kit/view-atoms.ts" {
   }
 }
 
-export const layerCitationIndex = Layer.effect(
-  CitationIndex,
-  makeCitationIndex(),
-);
+export const layerCitationIndex = (openStore = openCitekeyStore) =>
+  Layer.effect(CitationIndex, makeCitationIndex(openStore));
 
-function makeCitationIndex() {
+function makeCitationIndex(
+  openStore: (appId: string) => Promise<CitekeyStore>,
+) {
   return Effect.gen(function* () {
     const { appId } = yield* ObsidianEnv;
     const metadata = yield* MetadataCache;
@@ -282,8 +246,7 @@ function makeCitationIndex() {
     const settings = yield* PluginSettings;
     const lookupService = yield* CitationLookup;
     const parser = yield* CitationParse;
-    const scopeResult = yield* Scope.Scope;
-    const scope = yield* Scope.fork(scopeResult);
+    const scope = yield* Scope.fork(yield* Scope.Scope);
     const bridge = yield* scopedBridge;
     const indexedKeyOf = Effect.fnUntraced(function* (
       linkpath: string,
@@ -322,35 +285,26 @@ function makeCitationIndex() {
     const joinSources = (
       citations: Parameters<typeof readReferenceSources>[1],
     ) => readReferenceSources(db, citations);
-    const entries = new Map<string, IndexEntry>();
-    const pathsByKey: { readonly [kind in KeyKind]: Map<string, Set<string>> } =
-      {
-        citekeys: new Map(),
-        wikilinks: new Map(),
-        annotations: new Map(),
-        annotationCitations: new Map(),
-      };
+    const scans = new Map<string, FileScan>();
+    const filesByCitekey = new Map<string, Set<string>>();
+    const annotationsByKey = new Map<
+      string,
+      Map<string, AnnotationOccurrence[]>
+    >();
     const failedPaths = new Set<string>();
     const generations = new Map<string, number>();
-    const droppedAt = new Map<string, number>();
-    const adoptedAt = new Map<string, number>();
-    interface PendingScan {
-      path: string;
-      readonly generation: number;
-      readonly detached: Deferred.Deferred<void>;
-      readonly fiber: Fiber.Fiber<IndexEntry | null, ParseError>;
-    }
-    const pendingScans = new Map<string, PendingScan>();
-    const joinPending = (pending: PendingScan) =>
-      Effect.raceFirst(
-        Fiber.join(pending.fiber),
-        Effect.as(Deferred.await(pending.detached), null),
-      );
+    let restoreInvalidated: Set<string> | null = new Set();
+    const pendingScans = new Map<
+      string,
+      {
+        path: string;
+        generation: number;
+        fiber: Fiber.Fiber<FileScan | null, ParseFailed | ParseWorkerDied>;
+      }
+    >();
     let nextGeneration = 0;
+    let store: CitekeyStore | undefined;
     let activeBuildNumber = 0;
-    let resetting: Deferred.Deferred<void> | null = null;
-    const storeOps = new Set<Fiber.Fiber<void>>();
-    const restored = yield* Deferred.make<void>();
     const initial = yield* settings.current;
     let includePandocCitations = initial["citation.pandoc-citations"];
     let includeWikilinkCitations = initial["citation.wikilink-citations"];
@@ -382,138 +336,55 @@ function makeCitationIndex() {
         syntaxes: syntaxes(),
       });
     }
+    // Runs per scanned file on the metadata intake and backfill hot path.
     const emit = Effect.fnUntraced(function* (
       type: CitationIndexEvent["type"] | "backfilled",
       path?: string,
-      shifts?: CitationShifts,
     ) {
       if (type !== "changed") yield* publishState();
       if (type === "backfilled") return;
       PubSub.publishUnsafe(
         bus,
-        type === "changed"
-          ? { type, path: path!, ...(shifts ? { shifts } : {}) }
-          : { type },
+        type === "changed" ? { type, path: path! } : { type },
       );
     });
-    const recordsOf = Effect.fnUntraced(function* (
-      paths: readonly string[],
-    ): Effect.fn.Return<
-      ReadonlyMap<string, Omit<AnchoredRecord, "path">>,
-      ParseError
-    > {
-      if (paths.length === 0) return new Map();
-      yield* Fiber.awaitAll([...storeOps]);
-      const records = yield* parser.records(appId, paths);
-      return new Map(records.map(({ path, ...scan }) => [path, scan] as const));
-    });
-
-    const storedScan = Effect.fnUntraced(function* (file: TFile) {
-      const entry = yield* coverFile(file);
-      if (!entry) return null;
-      yield* Fiber.awaitAll([...storeOps]);
-      return yield* parser.document(appId, file.path);
-    });
-
+    /** Wait for the file's pending parse; stale retained scans cannot validate navigation. */
     const getFileScan = Effect.fn("CitationIndex.getFileScan")(function* (
       file: TFile,
     ) {
-      const entry = yield* coverFile(file);
-      if (
-        !entry ||
-        entry.mtime !== file.stat.mtime ||
-        entry.size !== file.stat.size
-      )
-        return null;
-      return (yield* recordsOf([file.path])).get(file.path) ?? null;
+      const scan = yield* coverFile(file);
+      return scan &&
+        scan.mtime === file.stat.mtime &&
+        scan.size === file.stat.size
+        ? scan
+        : null;
     });
 
-    const readDocument = Effect.fnUntraced(function* (
-      file: TFile,
-      include?: CitationLookupRequest,
-    ) {
-      const scan = yield* storedScan(file);
-      const set = yield* composeDocument(file, scan, {
-        include,
-        syntaxes: syntaxes(),
-        coverage: getCoverage(),
-      });
-      return { set, anchors: scan?.anchors ?? null };
-    });
-
+    /**
+     * The active document's shared citation membership and source order.
+     *
+     * A document the backfill has not reached is scanned on demand, so the
+     * active document is answered without waiting for the vault-wide pass.
+     */
     const getDocumentCitationSet = Effect.fn(
       "CitationIndex.getDocumentCitationSet",
     )(function* (
       file: TFile,
       {
         include,
+        parsed,
       }: {
         include?: CitationLookupRequest;
+        parsed?: ParsedNote;
       } = {},
     ) {
-      return (yield* readDocument(file, include)).set;
+      const scan = parsed?.record ?? (yield* coverFile(file));
+      return yield* composeDocument(file, scan, {
+        include,
+        syntaxes: syntaxes(),
+        coverage: getCoverage(),
+      });
     });
-
-    const followDocument = (file: TFile) =>
-      Stream.unwrap(
-        Effect.gen(function* () {
-          const changes = yield* PubSub.subscribe(bus);
-          let anchors: string | null = null;
-          let followed: FollowedDocument | null = null;
-          const read = Effect.map(readDocument(file), (document) => {
-            anchors = document.anchors;
-            followed = { set: document.set, shifts: [] };
-            return followed;
-          });
-          const cites = (items: readonly string[]) => {
-            if (!followed || followed.set.database !== "ready") return true;
-            const { citations, sources } = followed.set;
-            const cited = new Set(
-              citations.map(({ indexedKey }) => indexedKey),
-            );
-            return items.some((key) => cited.has(key) || sources.has(key));
-          };
-          const next = (
-            event: CitationIndexEvent | "read",
-          ): Effect.Effect<
-            FollowedDocument | null,
-            Effect.Error<typeof read>
-          > => {
-            if (event === "read" || event.type !== "changed") return read;
-            if (event.path !== file.path) return Effect.succeed(null);
-            const { shifts } = event;
-            if (shifts?.to === anchors) return Effect.succeed(null);
-            if (!shifts || shifts.from !== anchors || !followed) return read;
-            anchors = shifts.to;
-            followed = {
-              set: followed.set,
-              shifts: [...followed.shifts, shifts.runs],
-            };
-            return Effect.succeed(followed);
-          };
-          return Stream.mergeAll(
-            [
-              Stream.make<[CitationIndexEvent | "read"]>("read"),
-              Stream.fromSubscription(changes),
-              noteIndex.changes.pipe(
-                Stream.filter(
-                  (change) =>
-                    change.type === "changed" || change.type === "indexed",
-                ),
-                Stream.map(() => "read" as const),
-              ),
-              filterTag(db.events, "changed").pipe(
-                Stream.filter(({ items }) => !items || cites(items)),
-                Stream.map(() => "read" as const),
-              ),
-            ],
-            { concurrency: "unbounded" },
-          ).pipe(
-            Stream.mapEffect((event) => next(event)),
-            Stream.filter((value) => value !== null),
-          );
-        }),
-      );
 
     const composeDocument = Effect.fn("CitationIndex.composeDocument")(
       function* (
@@ -540,24 +411,11 @@ function makeCitationIndex() {
           syntaxes,
         );
         const local = new Map<CitationOccurrence, ResolvedNote | null>();
-        const resolved = new Map<string, ResolvedNote | null>();
-        const resolveEach = function* (
-          occurrences: readonly CitationOccurrence[],
-          lookup?: CitationLookupAnswer,
-        ) {
-          for (const [index, occurrence] of occurrences.entries()) {
-            if (index % OCCURRENCES_PER_TURN === OCCURRENCES_PER_TURN - 1)
-              yield* Effect.yieldNow;
-            const key = `${occurrence.kind}\0${occurrence.raw}`;
-            if (!resolved.has(key))
-              resolved.set(key, yield* resolve(occurrence, file.path, lookup));
-            local.set(occurrence, resolved.get(key)!);
-          }
-        };
-        yield* resolveEach([
+        for (const occurrence of [
           ...wikilinks.occurrences,
           ...wikilinks.malformed.map(({ occurrence }) => occurrence),
-        ]);
+        ])
+          local.set(occurrence, yield* resolve(occurrence, file.path));
         const lookup = yield* lookupService.read({
           citekeys: [
             ...citekeys.map((occurrence) => occurrence.raw),
@@ -580,7 +438,8 @@ function makeCitationIndex() {
           ...wikilinks.occurrences,
           ...annotations,
         ].sort((a, b) => a.position.start.offset - b.position.start.offset);
-        yield* resolveEach([...citekeys, ...annotations], lookup);
+        for (const occurrence of [...citekeys, ...annotations])
+          local.set(occurrence, yield* resolve(occurrence, file.path, lookup));
         const citations = groupCitations(
           ordered,
           (occurrence) => local.get(occurrence) ?? null,
@@ -661,135 +520,68 @@ function makeCitationIndex() {
     );
 
     const parsedNote = (file: TFile) =>
-      readParsedNote(file, (path) => generations.get(path) ?? 0).pipe(
+      readParsedNote(file).pipe(
         Effect.provideService(Vault, vault),
         Effect.provideService(CitationParse, parser),
       );
 
-    const getCitationDocument = Effect.fn("CitationIndex.getCitationDocument")(
+    const getParsedDocument = Effect.fn("CitationIndex.getParsedDocument")(
       function* (file: TFile) {
-        const unchangedSince = (mtime: number, size: number) =>
-          file.stat.mtime === mtime && file.stat.size === size;
         for (;;) {
+          const generation = generations.get(file.path);
           const { mtime, size } = file.stat;
-          const entry = yield* coverFile(file);
-          if (!unchangedSince(mtime, size)) continue;
-          if (entry?.mtime === mtime && entry.size === size) {
-            yield* Fiber.awaitAll([...storeOps]);
-            const record = yield* parser.document(appId, file.path);
-            const source = yield* vault.cachedRead(file);
-            if (!unchangedSince(mtime, size)) continue;
-            if (record?.mtime === mtime && record.size === size)
-              return yield* citationDocument(file, source, record);
-          }
-          const { source, record } = yield* parsedNote(file);
-          if (unchangedSince(mtime, size))
-            return yield* citationDocument(file, source, {
-              ...record,
-              anchors: recordAnchorDigest(record),
-            });
+          const facts = yield* parsedNote(file);
+          const set = yield* getDocumentCitationSet(file, {
+            parsed: facts,
+          });
+          if (
+            generation === generations.get(file.path) &&
+            mtime === file.stat.mtime &&
+            size === file.stat.size
+          )
+            return { facts, set };
         }
       },
     );
-
-    const citationDocument = Effect.fnUntraced(function* (
-      file: TFile,
-      source: string,
-      record: CitationRecord &
-        Pick<CitationDocumentRecord, "citations" | "anchors">,
-    ) {
-      const set = yield* composeDocument(file, record, {
-        syntaxes: syntaxes(),
-        coverage: getCoverage(),
-      });
-      return {
-        source,
-        citations: record.citations,
-        anchors: record.anchors,
-        set,
-      };
-    });
-
-    const citedItems = Effect.fn("CitationIndex.citedItems")(function* (
-      file: TFile,
-    ): Effect.fn.Return<
-      readonly string[],
-      Effect.Error<ReturnType<typeof lookupService.citedItems>>
-    > {
-      const keys = admittedKeys(entries.get(file.path));
-      const wikilinkKeys = new Set<string>();
-      for (const linkpath of keys.wikilinks) {
-        const indexedKey = yield* indexedKeyOf(linkpath, file.path);
-        if (indexedKey) wikilinkKeys.add(indexedKey);
-      }
-      const items = yield* lookupService.citedItems({
-        citekeys: [...keys.citekeys],
-        annotationKeys: [...keys.annotationCitations],
-      });
-      return [...new Set([...items, ...wikilinkKeys])];
-    });
 
     const whenIndexed = Stream.runHead(
       changes.pipe(Stream.filter((value) => value.backfilled || value.stopped)),
     ).pipe(Effect.asVoid, Effect.withSpan("CitationIndex.whenIndexed"));
 
+    /**
+     * Observe the citations in the vault that resolve to an Item, under the same
+     * source choices as the Document Citation Set.
+     * The first snapshot waits for listener registration; later snapshots follow
+     * progressive scans, citation-key resolution changes, and source choices.
+     */
     const observeCitedBy = Effect.fn("CitationIndex.observeCitedBy")(function* (
       indexedKey: string,
       callback: (snapshot: CitedBySnapshot) => void,
-      {
-        includeNote = () => true,
-        onRound = () => {},
-      }: {
-        readonly includeNote?: (file: TFile) => boolean;
-        readonly onRound?: () => void;
-      } = {},
+      includeNote: (file: TFile) => boolean = () => true,
     ): Effect.fn.Return<() => void> {
       if (stopped) return () => {};
       const observationScope = yield* Scope.fork(scope);
       let disposed = false;
       let queued = false;
       let previous: CitedBySnapshot | null = null;
-      const anchors = new Map<string, string>();
-      const turn = Semaphore.makeUnsafe(1);
       const onChange = () => {
         if (disposed || queued) return;
         queued = true;
         queueMicrotask(() => {
           queued = false;
-          bridge.runAndForget(
-            turn
-              .withPermits(1)(publish())
-              .pipe(recover, Effect.ensuring(Effect.sync(onRound))),
-          );
+          bridge.runAndForget(publish().pipe(recover));
         });
       };
-      let answered: CitationLookupAnswer | undefined;
       const held = yield* Scope.provide(
-        Effect.acquireDisposable(
-          lookupService.observe(() => {
-            if (held.current?.value === answered) return;
-            answered = held.current?.value;
-            onChange();
-          }),
-        ),
+        Effect.acquireDisposable(lookupService.observe(onChange)),
         observationScope,
       );
-      const deliver = (next: CitedBySnapshot) =>
-        Effect.try({
-          try: () => callback(next),
-          catch: (cause) => CitedByObserverError.make({ cause }),
-        }).pipe(
-          Effect.catch((error) =>
-            log("warn", "Cited-by observer failed", { error }),
-          ),
-        );
       const publish = Effect.fnUntraced(function* () {
         if (disposed || stopped) return;
         held.set({
           citekeys: citationKeys(),
           annotationKeys: annotationCitationKeys(),
         });
-        anchors.clear();
         const next = yield* citedBy(
           indexedKey,
           {
@@ -809,70 +601,27 @@ function makeCitationIndex() {
               "wikilink",
               "annotation",
             ]),
-            anchors,
           },
         );
         if (previous && citedBySnapshotsEqual(previous, next)) return;
         previous = next;
-        yield* deliver(next);
-      });
-      const shift = (path: string, shifts: CitationShifts) =>
-        turn.withPermits(1)(
-          Effect.gen(function* () {
-            if (disposed || stopped || !previous) return;
-            const group = previous.groups.find((group) => group.path === path);
-            if (!group || anchors.get(path) === shifts.to) return;
-            const occurrences =
-              anchors.get(path) === shifts.from
-                ? group.occurrences.map((occurrence) => {
-                    const position = shiftedPosition(
-                      shifts.runs,
-                      occurrence.position,
-                    );
-                    return position && { ...occurrence, position };
-                  })
-                : [undefined];
-            if (occurrences.some((occurrence) => occurrence === undefined))
-              return onChange();
-            anchors.set(path, shifts.to);
-            previous = {
-              ...previous,
-              groups: previous.groups.map((other) =>
-                other === group
-                  ? { path, occurrences: occurrences as CitationOccurrence[] }
-                  : other,
-              ),
-            };
-            yield* deliver(previous);
-          }),
+        yield* Effect.try(() => callback(next)).pipe(
+          Effect.catch((error) =>
+            log("warn", "Cited-by observer failed", { error }),
+          ),
         );
-      yield* Effect.all(
-        [
-          forkEach(events, (event) =>
-            event.type === "changed" && event.shifts
-              ? shift(event.path, event.shifts)
-              : Effect.sync(onChange),
+      });
+      yield* Effect.all([
+        forkEach(events, () => Effect.sync(onChange)),
+        forkEach(changes, () => Effect.sync(onChange)),
+        forkEach(
+          lookupService.changes.pipe(
+            Stream.map((value) => value.status),
+            Stream.changes,
           ),
-          forkEach(changes, () => Effect.sync(onChange)),
-          forkEach(
-            noteIndex.changes.pipe(
-              Stream.filter(
-                (change) =>
-                  change.type === "changed" || change.type === "indexed",
-              ),
-            ),
-            () => Effect.sync(onChange),
-          ),
-          forkEach(
-            lookupService.changes.pipe(
-              Stream.map((state) => lookupAnswerKey(state)),
-              Stream.changes,
-            ),
-            () => Effect.sync(onChange),
-          ),
-        ],
-        { concurrency: 1 },
-      ).pipe(Scope.provide(observationScope));
+          () => Effect.sync(onChange),
+        ),
+      ]).pipe(Scope.provide(observationScope));
       yield* Scope.provide(
         Effect.addFinalizer(() =>
           Effect.sync(() => {
@@ -888,6 +637,12 @@ function makeCitationIndex() {
       };
     });
 
+    /**
+     * The reverse observation as one read, for a caller that answers a single
+     * question instead of following the index — the agent-facing CLI. It reports
+     * whatever the index holds now, so {@link waitUntilSettled} is what a caller
+     * that wants a complete answer runs first.
+     */
     const getCitedBy = Effect.fn("CitationIndex.getCitedBy")(function* (
       indexedKey: string,
       answer?: CitationLookupAnswer,
@@ -914,9 +669,20 @@ function makeCitationIndex() {
           parentOfAnnotation: (key) =>
             lookup.parentOfAnnotation(key)?.indexedKey ?? null,
         },
-        { includeNote: () => true, byPath: occurrences },
+        {
+          includeNote: () => true,
+          byPath: occurrences,
+        },
       );
     });
+
+    /**
+     * Wait until coverage and citation-key resolution both have settled once. A
+     * failed resolution read counts as settled data rather than a stage that
+     * resolves on its own.
+     *
+     * @returns `"timeout"` when the bounded wait expires, `"settled"` otherwise.
+     */
 
     const settle = Effect.fn("CitationIndex.settle")(
       function* (timeoutMs: number) {
@@ -924,11 +690,10 @@ function makeCitationIndex() {
         yield* Effect.all([whenIndexed, lookupService.whenResolved], {
           concurrency: "unbounded",
         });
-        while (pendingScans.size > 0 || storeOps.size > 0) {
-          yield* Fiber.awaitAll([
-            ...[...pendingScans.values()].map((pending) => pending.fiber),
-            ...storeOps,
-          ]);
+        while (pendingScans.size > 0) {
+          yield* Fiber.awaitAll(
+            [...pendingScans.values()].map((pending) => pending.fiber),
+          );
         }
         return "settled" as const;
       },
@@ -954,16 +719,10 @@ function makeCitationIndex() {
         );
         if (stale.length === 0) {
           return {
-            entries: new Map(
+            scans: new Map(
               files.flatMap((file) => {
-                const entry = covered(file);
-                if (!entry) return [];
-                const keys = {
-                  citekeys: new Set(entry.keys.citekeys),
-                  wikilinks: new Set(entry.keys.wikilinks),
-                  annotationCitations: new Set(entry.keys.annotationCitations),
-                };
-                return [[file.path, { keys }] as const];
+                const scan = covered(file);
+                return scan ? [[file.path, scan] as const] : [];
               }),
             ),
             syntaxes: syntaxes(),
@@ -986,14 +745,9 @@ function makeCitationIndex() {
         const captured = yield* capture(timeoutMs);
         if (!captured)
           return { kind: "timeout", coverage: "indexing" } as const;
-        const scans = yield* recordsOf(
-          [...(pathsByKey.annotations.get(key) ?? [])].filter((path) =>
-            captured.entries.has(path),
-          ),
-        );
         return {
           kind: "ready",
-          uses: [...scans]
+          uses: [...captured.scans]
             .sort(([left], [right]) => comparePaths(left, right))
             .flatMap(([path, scan]) =>
               scan.annotations
@@ -1012,9 +766,7 @@ function makeCitationIndex() {
       const captured = yield* capture(timeoutMs);
       if (!captured) return { kind: "timeout", coverage: "indexing" } as const;
       const file = yield* vault.getFileByPath(path);
-      const scan = captured.entries.has(path)
-        ? ((yield* recordsOf([path])).get(path) ?? null)
-        : null;
+      const scan = captured.scans.get(path) ?? null;
       const document =
         file?.extension === "md"
           ? yield* composeDocument(file, scan, captured)
@@ -1029,24 +781,34 @@ function makeCitationIndex() {
       const snapshot = yield* capture(timeoutMs);
       if (!snapshot) return { kind: "timeout", coverage: "indexing" } as const;
       const { syntaxes, coverage } = snapshot;
-      const paths = [...snapshot.entries.keys()].sort(comparePaths);
-      const keysOf = (path: string) => snapshot.entries.get(path)!.keys;
-      const linkTargets = new Map<string, string | null>();
-      for (const path of paths)
-        for (const raw of keysOf(path).wikilinks) {
-          const target = yield* indexedKeyOf(raw, path);
-          linkTargets.set(`${path}\0${raw}`, target);
-        }
+      const captured = [...snapshot.scans]
+        .sort(([left], [right]) => comparePaths(left, right))
+        .map(([path, scan]) => ({
+          path,
+          occurrences: [
+            ...scan.citekeys,
+            ...scan.wikilinks,
+            ...annotationCitations(scan),
+          ].sort(compareOccurrences),
+        }));
+      const local = new Map<CitationOccurrence, string | null>();
+      for (const { path, occurrences } of captured)
+        for (const occurrence of occurrences)
+          if (occurrence.kind === "wikilink")
+            local.set(
+              occurrence,
+              (yield* resolve(occurrence, path))?.indexedKey ?? null,
+            );
       const lookup = yield* lookupService.read({
         citekeys: [
-          ...new Set(paths.flatMap((path) => [...keysOf(path).citekeys])),
+          ...captured.flatMap(({ occurrences }) =>
+            occurrences.filter((o) => o.kind === "citekey").map((o) => o.raw),
+          ),
           ...("citekey" in selector ? [selector.citekey] : []),
         ],
-        annotationKeys: [
-          ...new Set(
-            paths.flatMap((path) => [...keysOf(path).annotationCitations]),
-          ),
-        ],
+        annotationKeys: captured.flatMap(({ occurrences }) =>
+          occurrences.filter((o) => o.kind === "annotation").map((o) => o.raw),
+        ),
         indexedKeys: "key" in selector ? [selector.key] : [],
       });
       let key: string;
@@ -1070,38 +832,6 @@ function makeCitationIndex() {
       const joined = yield* joinSources([{ indexedKey: key, linkpath: null }]);
       if (joined.database === "ready" && !joined.presentKeys.has(key))
         return { kind: "missing", key } as const;
-      const scans = yield* recordsOf(
-        paths.filter((path) => {
-          const keys = keysOf(path);
-          return (
-            [...keys.citekeys].some((raw) =>
-              citekeyOccurrenceCites(lookup.resolve(raw), key),
-            ) ||
-            [...keys.annotationCitations].some(
-              (raw) => lookup.parentOfAnnotation(raw)?.indexedKey === key,
-            ) ||
-            [...keys.wikilinks].some(
-              (raw) => linkTargets.get(`${path}\0${raw}`) === key,
-            )
-          );
-        }),
-      );
-      const captured = [...scans]
-        .sort(([left], [right]) => comparePaths(left, right))
-        .map(([path, scan]) => ({
-          path,
-          occurrences: [
-            ...scan.citekeys.filter(({ raw }) =>
-              keysOf(path).citekeys.has(raw),
-            ),
-            ...scan.wikilinks.filter(({ raw }) =>
-              keysOf(path).wikilinks.has(raw),
-            ),
-            ...annotationCitations(scan).filter(({ raw }) =>
-              keysOf(path).annotationCitations.has(raw),
-            ),
-          ].sort(compareOccurrences),
-        }));
       const groups: CitedByGroup[] = [];
       const omitted = new Set<CitationSyntax>();
       for (const { path, occurrences } of captured) {
@@ -1112,13 +842,13 @@ function makeCitationIndex() {
               ? citekeyOccurrenceCites(lookup.resolve(occurrence.raw), key)
               : occurrence.kind === "annotation"
                 ? lookup.parentOfAnnotation(occurrence.raw)?.indexedKey === key
-                : linkTargets.get(`${path}\0${occurrence.raw}`) === key;
+                : local.get(occurrence) === key;
           if (!cites) continue;
           if (syntaxes[occurrence.kind] === "included")
             included.push(occurrence);
           else omitted.add(occurrence.kind);
         }
-        if (included.length > 0) groups.push({ path, occurrences: included });
+        if (included.length) groups.push({ path, occurrences: included });
       }
       return {
         kind: "ready",
@@ -1137,6 +867,12 @@ function makeCitationIndex() {
       } as const;
     });
 
+    /**
+     * Which Citation Syntaxes admit their occurrences into an answer, for a
+     * caller that declares the constraint beside its facts — the agent-facing
+     * CLI. Follows the same source choices {@link admitted} applies to the
+     * document set and Cited By.
+     */
     function syntaxes(): CitationSyntaxes {
       return {
         citekey: includePandocCitations ? "included" : "excluded",
@@ -1145,10 +881,30 @@ function makeCitationIndex() {
       };
     }
 
+    /**
+     * The excluded Citation Syntaxes that hold an occurrence in `file` — the
+     * fact every `references` answer carries, so a short entry list still
+     * names what a setting left out.
+     *
+     * An occurrence counts only if admitting its syntax would have put it in
+     * the Document Citation Set: a citekey scan need only be non-empty, since
+     * {@link groupCitations} keeps an unresolvable citekey as an `unresolved`
+     * entry; a wikilink must resolve to an Item, and a malformed one counts
+     * too when it resolves, because it would produce a `malformed` entry.
+     *
+     * @see referenceEntries in `cli/commands.ts`
+     */
+    const documentOmittedSyntaxes = Effect.fn(
+      "CitationIndex.documentOmittedSyntaxes",
+    )(function* (file: TFile) {
+      const scan = yield* coverFile(file);
+      return yield* omittedDocument(scan, file.path, syntaxes());
+    });
+
     const omittedDocument = Effect.fn("CitationIndex.omittedDocument")(
       function* (
         scan: Pick<
-          AnchoredRecord,
+          FileScan,
           | "citekeys"
           | "wikilinks"
           | "malformedWikilinks"
@@ -1159,7 +915,7 @@ function makeCitationIndex() {
         syntaxes: CitationSyntaxes,
       ) {
         const omitted: CitationSyntax[] = [];
-        if (syntaxes.citekey === "excluded" && (scan?.citekeys.length ?? 0) > 0)
+        if (syntaxes.citekey === "excluded" && scan?.citekeys.length)
           omitted.push("citekey");
         if (
           syntaxes.wikilink === "excluded" &&
@@ -1171,78 +927,89 @@ function makeCitationIndex() {
               ) ?? []),
             ],
             (occurrence) => resolve(occurrence, path),
-            { concurrency: 1 },
           )).some((note) => note !== null)
         )
           omitted.push("wikilink");
         if (
           syntaxes.annotation === "excluded" &&
           (scan?.annotations.some(({ form }) => form === "citation") ||
-            (scan?.malformedAnnotationCitations.length ?? 0) > 0)
+            scan?.malformedAnnotationCitations.length)
         )
           omitted.push("annotation");
         return omitted;
       },
     );
 
+    /**
+     * The admitted Citation Occurrences of every covered document, by path —
+     * the Document Citation Set membership {@link admitted} gates, read
+     * synchronously for a caller that redraws the whole vault in one pass: the
+     * Graph Citations render facade.
+     *
+     * Reads what the backfill and the metadata events have covered so far, so
+     * a document the backfill has not reached is absent until it is; the
+     * `backfilled` event marks the pass complete. Occurrences are raw: what
+     * each cites is the caller's question.
+     *
+     * @param syntaxes the Citation Syntaxes to answer with.
+     * @returns paths holding at least one admitted occurrence, in vault order.
+     */
     const citationsByPath = Effect.fn("CitationIndex.citationsByPath")(
       function* (
         syntaxes: readonly CitationSyntax[],
-      ): Effect.fn.Return<ReadonlyMap<string, readonly CitationKeyRef[]>> {
-        const byPath = new Map<string, readonly CitationKeyRef[]>();
+      ): Effect.fn.Return<ReadonlyMap<string, readonly CitationOccurrence[]>> {
+        const wantCitekeys = syntaxes.includes("citekey");
+        const wantWikilinks = syntaxes.includes("wikilink");
+        const wantAnnotations = syntaxes.includes("annotation");
+        const byPath = new Map<string, readonly CitationOccurrence[]>();
         for (const file of yield* vault.getMarkdownFiles) {
-          const keys = admittedKeys(covered(file));
-          const refs: CitationKeyRef[] = [
-            ...(syntaxes.includes("citekey") ? keys.citekeys : []).map(
-              (raw) => ({ kind: "citekey" as const, raw }),
-            ),
-            ...(syntaxes.includes("wikilink") ? keys.wikilinks : []).map(
-              (raw) => ({ kind: "wikilink" as const, raw }),
-            ),
-            ...(syntaxes.includes("annotation")
-              ? keys.annotationCitations
-              : []
-            ).map((raw) => ({ kind: "annotation" as const, raw })),
+          const selected = admitted(covered(file));
+          const citekeys = wantCitekeys ? selected.citekeys : [];
+          const occurrences = [
+            ...citekeys,
+            ...(wantWikilinks ? selected.wikilinks.occurrences : []),
+            ...(wantAnnotations ? selected.annotations : []),
           ];
-          if (refs.length > 0) byPath.set(file.path, refs);
+          if (occurrences.length > 0) byPath.set(file.path, occurrences);
         }
         return byPath;
       },
     );
 
+    /**
+     * Discards every stored scan and rebuilds from the vault — the recovery hatch
+     * for an index that disagrees with the vault, over data the vault can always
+     * produce again. Returns once the store is empty; the rebuild runs on from
+     * there, and {@link whenIndexed} is what waits for it.
+     */
     const reset = Effect.fn("CitationIndex.reset")(function* () {
       if (stopped) return;
       activeBuildNumber += 1;
-      const gate = yield* Deferred.make<void>();
-      resetting = gate;
-      yield* Fiber.awaitAll(
+      const covered = [...scans.keys()];
+      yield* log("debug", "Citation index reset", { covered: covered.length });
+      scans.clear();
+      filesByCitekey.clear();
+      annotationsByKey.clear();
+      yield* Fiber.interruptAll(
         [...pendingScans.values()].map((pending) => pending.fiber),
       );
-      const covered = [...entries.keys()];
-      yield* log("debug", "Citation index reset", { covered: covered.length });
-      entries.clear();
-      for (const kind of KEY_KINDS) pathsByKey[kind].clear();
       pendingScans.clear();
       generations.clear();
-      droppedAt.clear();
-      adoptedAt.clear();
       failedPaths.clear();
       backfilled = false;
       backfillFailed = false;
       yield* emit("cited-by-invalidated");
-      yield* parser
-        .clear(appId)
-        .pipe(
+      if (store)
+        yield* Effect.tryPromise(() => store!.clear()).pipe(
           Effect.catch((error) =>
             log("warn", "Failed to clear citation scans", { error }),
           ),
         );
-      resetting = null;
-      yield* Deferred.succeed(gate, undefined);
       for (const path of covered) yield* emit("changed", path);
       yield* startBackfill();
     });
 
+    /** Readiness settles even on a failed pass, so no consumer waits forever. */
     const runBackfill = Effect.fn("CitationIndex.runBackfill")(function* () {
       const activeBuild = activeBuildNumber;
       if (backfillBuild === activeBuild) return;
@@ -1262,9 +1029,7 @@ function makeCitationIndex() {
         }),
       );
       if (stopped || activeBuild !== activeBuildNumber) return;
-      yield* log("debug", "Citation index backfilled", {
-        count: entries.size,
-      });
+      yield* log("debug", "Citation index backfilled", { count: scans.size });
       backfilled = true;
       yield* emit("backfilled");
     });
@@ -1272,9 +1037,8 @@ function makeCitationIndex() {
     const backfill = Effect.fn("CitationIndex.backfill")(function* (
       build: number,
     ) {
-      const markdownFiles = yield* vault.getMarkdownFiles;
       yield* Effect.forEach(
-        markdownFiles,
+        yield* vault.getMarkdownFiles,
         (file) =>
           Effect.gen(function* () {
             if (stale(build)) return;
@@ -1297,87 +1061,88 @@ function makeCitationIndex() {
       const present = new Set(
         (yield* vault.getMarkdownFiles).map((file) => file.path),
       );
-      for (const path of entries.keys().toArray()) {
+      for (const path of scans.keys().toArray()) {
         if (!present.has(path)) yield* drop(path);
       }
     });
 
+    /** Whether a build other than `build` has taken over. */
     function stale(build: number): boolean {
       return stopped || build !== activeBuildNumber;
     }
 
-    const scan = Effect.fnUntraced(function* (
-      file: TFile,
-      body: string,
-      measure = false,
-    ) {
+    // Runs per scanned file on the metadata intake and backfill hot path.
+    const scan = Effect.fnUntraced(function* (file: TFile, body: string) {
       const { path } = file;
       const { mtime, size } = file.stat;
       const generation = ++nextGeneration;
-      const measurement =
-        __DEV__ && measure ? beginMeasuredScan(path, generation) : undefined;
       const activeBuild = activeBuildNumber;
       const previous = pendingScans.get(path);
       generations.set(path, generation);
-      const superseded = () =>
-        stale(activeBuild) || (droppedAt.get(pending.path) ?? -1) > generation;
-      const pending: PendingScan = {
+      if (previous) yield* Fiber.interrupt(previous.fiber);
+      const pending: {
+        path: string;
+        generation: number;
+        fiber: Fiber.Fiber<FileScan | null, ParseFailed | ParseWorkerDied>;
+      } = {
         path,
         generation,
-        detached: yield* Deferred.make<void>(),
         fiber: yield* Effect.forkIn(
           Effect.gen(function* () {
-            if (previous) yield* Fiber.await(previous.fiber);
-            if (!stale(activeBuild) && resetting)
-              yield* Deferred.await(resetting);
+            const {
+              record,
+              path: replyPath,
+              generation: replyGeneration,
+            } = yield* parser.parse({ path, generation, text: body });
+            const currentPath = pending.path;
             if (
               stale(activeBuild) ||
-              generations.get(pending.path) !== generation
+              generations.get(currentPath) !== generation ||
+              replyPath !== path ||
+              replyGeneration !== generation
             )
               return null;
-            if (measurement) measurement.requestAt = measurement.now();
-            const request = { path, generation, text: body, mtime, size };
-            const answer = yield* parser.index(appId, request);
-            if (superseded()) return null;
-            const applyAt = measurement?.now() ?? 0;
-            let entry = applyAnswer(pending.path, answer);
-            if (!entry) {
-              yield* log("debug", "Citation index keys drifted", {
-                path: pending.path,
-              });
-              const full = yield* parser.index(appId, {
-                ...request,
-                fullKeys: true,
-              });
-              if (superseded()) return null;
-              entry = replaceEntry(pending.path, full, full.keys ?? NO_KEYS);
+            const scan: FileScan = {
+              mtime,
+              size,
+              scannerRevision: SCANNER_REVISION,
+              citekeys: record.citekeys,
+              wikilinks: record.wikilinks,
+              malformedWikilinks: record.malformedWikilinks,
+              annotations: record.annotations,
+              malformedAnnotationCitations: record.malformedAnnotationCitations,
+            };
+            const prev = scans.get(currentPath);
+            const same = scanContentEqual(prev, scan);
+            if (
+              same &&
+              prev?.mtime === mtime &&
+              prev.size === size &&
+              prev.scannerRevision === SCANNER_REVISION
+            ) {
+              yield* setFailed(currentPath, false);
+              return prev;
             }
-            if (measurement)
-              measurement.timings.updateMs = measurement.now() - applyAt;
-            if (!answer.persisted)
-              yield* log("error", "Failed to persist a citation scan", {
-                path: pending.path,
-                error: answer.error,
-              });
-            yield* setFailed(pending.path, false);
-            if (answer.changed)
-              yield* emit("changed", pending.path, answer.shifts);
-            measurement?.finish();
-            return entry;
+            setScan(currentPath, scan);
+            yield* persist({ path: currentPath, ...scan });
+            yield* setFailed(currentPath, false);
+            if (!same) yield* emit("changed", currentPath);
+            return scan;
           }).pipe(
             Effect.catch((error) =>
-              setFailed(pending.path, true).pipe(
-                Effect.andThen(() => {
-                  const retained = entries.get(pending.path);
-                  return retained
-                    ? log(
-                        "warn",
-                        "Citation parse failed; retaining saved scan",
-                        { path: pending.path, error },
-                      ).pipe(Effect.as(retained))
-                    : Effect.fail(error);
-                }),
-              ),
+              Effect.gen(function* () {
+                yield* setFailed(pending.path, true);
+                const retained = scans.get(pending.path);
+                if (retained) {
+                  yield* log(
+                    "warn",
+                    "Citation parse failed; retaining saved scan",
+                    { path: pending.path, error },
+                  );
+                  return retained;
+                }
+                return yield* error;
+              }),
             ),
             Effect.ensuring(
               Effect.sync(() => {
@@ -1390,7 +1155,7 @@ function makeCitationIndex() {
         ),
       };
       pendingScans.set(path, pending);
-      return yield* joinPending(pending).pipe(
+      return yield* Fiber.join(pending.fiber).pipe(
         Effect.catchCauseIf(
           (cause) => Cause.hasInterruptsOnly(cause),
           () => Effect.succeed(null),
@@ -1403,6 +1168,7 @@ function makeCitationIndex() {
       return backfillFailed || failedPaths.size > 0 ? "degraded" : "complete";
     }
 
+    // Runs per scanned file on the metadata intake and backfill hot path.
     const setFailed = Effect.fnUntraced(function* (
       path: string,
       failed: boolean,
@@ -1413,30 +1179,35 @@ function makeCitationIndex() {
       if (getCoverage() !== coverage) yield* emit("cited-by-invalidated");
     });
 
-    function covered(file: TFile): IndexEntry | null {
-      const entry = entries.get(file.path);
-      if (!entry) return null;
+    function covered(file: TFile): FileScan | null {
+      const scan = scans.get(file.path);
+      if (!scan) return null;
       const { mtime, size } = file.stat;
-      return (entry.mtime === mtime && entry.size === size) ||
+      return (scan.mtime === mtime && scan.size === size) ||
         pendingScans.has(file.path) ||
         failedPaths.has(file.path)
-        ? entry
+        ? scan
         : null;
     }
 
+    // Runs per scanned file on the metadata intake and backfill hot path.
     const coverFile = Effect.fnUntraced(function* (
       file: TFile,
-      fresh: boolean = false,
-      build: number = activeBuildNumber,
-    ): Effect.fn.Return<IndexEntry | null, VaultError | ParseError> {
+      fresh = false,
+      build = activeBuildNumber,
+    ): Effect.fn.Return<
+      FileScan | null,
+      VaultError | ParseFailed | ParseWorkerDied
+    > {
       while (!stale(build)) {
         if (!(yield* vault.getFileByPath(file.path))) return null;
         const known = covered(file);
+        // A grammar update keeps the last scan available while its replacement runs.
         if (!fresh && known && known.scannerRevision !== SCANNER_REVISION)
           return known;
         const pending = pendingScans.get(file.path);
         if (pending) {
-          yield* joinPending(pending).pipe(
+          yield* Fiber.join(pending.fiber).pipe(
             Effect.catchCauseIf(
               (cause) => Cause.hasInterruptsOnly(cause),
               () => Effect.void,
@@ -1466,36 +1237,18 @@ function makeCitationIndex() {
       return null;
     });
 
-    const background = Effect.fnUntraced(function* (
-      effect: Effect.Effect<void, ParseError>,
-      message: string,
-      path: string,
-    ) {
-      const fiber = yield* effect.pipe(
-        Effect.catch((error) => log("error", message, { path, error })),
-        Effect.forkIn(scope, { startImmediately: true }),
-      );
-      storeOps.add(fiber);
-      fiber.addObserver(() => storeOps.delete(fiber));
-    });
-
     const drop = Effect.fn("CitationIndex.drop")(function* (path: string) {
+      restoreInvalidated?.add(path);
       yield* setFailed(path, false);
-      const generation = ++nextGeneration;
-      generations.set(path, generation);
-      droppedAt.set(path, generation);
-      const pending = pendingScans.get(path);
-      if (pending) {
-        pendingScans.delete(path);
-        yield* Deferred.succeed(pending.detached, undefined);
-      }
-      const entry = removeEntry(path);
-      yield* background(
-        parser.drop(appId, path),
-        "Failed to drop a citation scan",
-        path,
-      );
-      if (entry && !entry.empty) yield* emit("changed", path);
+      generations.set(path, ++nextGeneration);
+      const replaced = pendingScans.get(path);
+      if (replaced) yield* Fiber.interrupt(replaced.fiber);
+      pendingScans.delete(path);
+      const scan = scans.get(path);
+      if (!scan) return;
+      removeScan(path);
+      yield* forget(path);
+      if (!scanContentEqual(undefined, scan)) yield* emit("changed", path);
     });
 
     const move = Effect.fn("CitationIndex.move")(function* (
@@ -1503,25 +1256,55 @@ function makeCitationIndex() {
       path: string,
     ) {
       if (failedPaths.delete(oldPath)) failedPaths.add(path);
-      const generation = ++nextGeneration;
-      generations.set(oldPath, generation);
-      droppedAt.set(oldPath, generation);
-      adoptedAt.set(path, generation);
+      restoreInvalidated?.add(oldPath);
+      restoreInvalidated?.add(path);
+      generations.set(oldPath, ++nextGeneration);
       const pending = pendingScans.get(oldPath);
       if (pending) {
         pendingScans.delete(oldPath);
+        const replaced = pendingScans.get(path);
+        if (replaced) yield* Fiber.interrupt(replaced.fiber);
         pending.path = path;
         pendingScans.set(path, pending);
         generations.set(path, pending.generation);
       }
-      const entry = removeEntry(oldPath);
-      if (entry) adoptEntry(path, entry);
-      yield* background(
-        parser.move(appId, oldPath, path),
-        "Failed to move a citation scan",
-        path,
+      const scan = scans.get(oldPath);
+      if (!scan) return;
+      removeScan(oldPath);
+      setScan(path, scan);
+      yield* forget(oldPath);
+      yield* persist({ path, ...scan });
+      if (!scanContentEqual(undefined, scan)) yield* emit("changed", path);
+    });
+
+    /**
+     * Writes are per file and never awaited: the store is derived data, so a
+     * failed write costs one rescan on the next launch. Every caller runs on the
+     * current build, which is what keeps a superseded one out of the store.
+     */
+    const persist = Effect.fnUntraced(function* (record: CitekeyRecord) {
+      if (stopped || !store) return;
+      const target = store;
+      yield* Effect.tryPromise(() => target.put(record)).pipe(
+        Effect.catch((error) =>
+          log("error", "Failed to persist a citation scan", {
+            path: record.path,
+            error,
+          }),
+        ),
+        Effect.forkIn(scope, { startImmediately: true }),
       );
-      if (entry && !entry.empty) yield* emit("changed", path);
+    });
+
+    const forget = Effect.fnUntraced(function* (path: string) {
+      if (stopped || !store) return;
+      const target = store;
+      yield* Effect.tryPromise(() => target.drop(path)).pipe(
+        Effect.catch((error) =>
+          log("error", "Failed to drop a citation scan", { path, error }),
+        ),
+        Effect.forkIn(scope, { startImmediately: true }),
+      );
     });
 
     function admitted(scan: CitationRecord | null, choices = syntaxes()) {
@@ -1544,144 +1327,64 @@ function makeCitationIndex() {
       };
     }
 
-    function admittedKeys(
-      entry: IndexEntry | null | undefined,
-      choices = syntaxes(),
-    ) {
-      return {
-        citekeys:
-          choices.citekey === "included"
-            ? [...(entry?.keys.citekeys ?? [])]
-            : [],
-        wikilinks:
-          choices.wikilink === "included"
-            ? [...(entry?.keys.wikilinks ?? [])]
-            : [],
-        annotationCitations:
-          choices.annotation === "included"
-            ? [...(entry?.keys.annotationCitations ?? [])]
-            : [],
-      };
-    }
-
     function citationKeys(): string[] {
-      return [...pathsByKey.citekeys.keys()];
+      return [...filesByCitekey.keys()];
     }
 
     function annotationCitationKeys(): string[] {
-      return [...pathsByKey.annotationCitations.keys()];
+      return [...annotationsByKey].flatMap(([key, paths]) =>
+        [...paths.values()].some((occurrences) =>
+          occurrences.some(({ form }) => form === "citation"),
+        )
+          ? [key]
+          : [],
+      );
     }
 
-    const getAnnotationUses = Effect.fn("CitationIndex.getAnnotationUses")(
-      function* (
-        indexedKey: string,
-      ): Effect.fn.Return<readonly AnnotationUse[], ParseError> {
-        const paths = [...(pathsByKey.annotations.get(indexedKey) ?? [])].sort(
-          (left, right) => left.localeCompare(right),
+    /** Synchronous stored facts, in path order and then document order. */
+    function getAnnotationUses(indexedKey: string): readonly AnnotationUse[] {
+      const paths = annotationsByKey.get(indexedKey);
+      if (!paths) return [];
+      return [...paths]
+        .sort(([left], [right]) => left.localeCompare(right))
+        .flatMap(([path, occurrences]) =>
+          occurrences.map((occurrence) => ({ path, occurrence })),
         );
-        const scans = yield* recordsOf(paths);
-        return paths.flatMap((path) =>
-          (scans.get(path)?.annotations ?? [])
-            .filter((occurrence) => occurrence.indexedKey === indexedKey)
-            .map((occurrence) => ({ path, occurrence })),
-        );
-      },
-    );
-
-    function entryAt(path: string): IndexEntry {
-      const known = entries.get(path);
-      if (known) return known;
-      const entry: IndexEntry = {
-        path,
-        mtime: 0,
-        size: 0,
-        scannerRevision: 0,
-        empty: true,
-        keys: {
-          citekeys: new Set(),
-          wikilinks: new Set(),
-          annotations: new Set(),
-          annotationCitations: new Set(),
-        },
-        digest: new KeyDigest(),
-      };
-      entries.set(path, entry);
-      return entry;
     }
 
-    function addKey(entry: IndexEntry, kind: KeyKind, key: string) {
-      if (entry.keys[kind].has(key)) return;
-      entry.keys[kind].add(key);
-      entry.digest.add(kind, key);
-      link(entry.path, kind, key);
-    }
-
-    function removeKey(entry: IndexEntry, kind: KeyKind, key: string) {
-      if (!entry.keys[kind].delete(key)) return;
-      entry.digest.remove(kind, key);
-      unlink(entry.path, kind, key);
-    }
-
-    function link(path: string, kind: KeyKind, key: string) {
-      const paths = pathsByKey[kind].get(key) ?? new Set<string>();
-      paths.add(path);
-      pathsByKey[kind].set(key, paths);
-    }
-
-    function unlink(path: string, kind: KeyKind, key: string) {
-      const paths = pathsByKey[kind].get(key);
-      paths?.delete(path);
-      if (paths?.size === 0) pathsByKey[kind].delete(key);
-    }
-
-    function setMeta(
-      entry: IndexEntry,
-      meta: Pick<IndexEntry, "mtime" | "size" | "scannerRevision" | "empty">,
-    ) {
-      entry.mtime = meta.mtime;
-      entry.size = meta.size;
-      entry.scannerRevision = meta.scannerRevision;
-      entry.empty = meta.empty;
-    }
-
-    function applyAnswer(path: string, answer: IndexAnswer): IndexEntry | null {
-      const entry = entryAt(path);
-      setMeta(entry, answer);
-      for (const kind of KEY_KINDS) {
-        for (const key of answer[kind].removed) removeKey(entry, kind, key);
-        for (const key of answer[kind].added) addKey(entry, kind, key);
+    function setScan(path: string, scan: FileScan): void {
+      removeScan(path);
+      scans.set(path, scan);
+      for (const { raw } of scan.citekeys) {
+        const paths = filesByCitekey.get(raw) ?? new Set<string>();
+        paths.add(path);
+        filesByCitekey.set(raw, paths);
       }
-      return entry.digest.value === answer.digest ? entry : null;
+      for (const occurrence of scan.annotations) {
+        const paths =
+          annotationsByKey.get(occurrence.indexedKey) ??
+          new Map<string, AnnotationOccurrence[]>();
+        const occurrences = paths.get(path) ?? [];
+        occurrences.push(occurrence);
+        paths.set(path, occurrences);
+        annotationsByKey.set(occurrence.indexedKey, paths);
+      }
     }
 
-    function replaceEntry(
-      path: string,
-      meta: Pick<IndexEntry, "mtime" | "size" | "scannerRevision" | "empty">,
-      keys: IndexedKeys,
-    ): IndexEntry {
-      removeEntry(path);
-      const entry = entryAt(path);
-      setMeta(entry, meta);
-      for (const kind of KEY_KINDS)
-        for (const key of keys[kind]) addKey(entry, kind, key);
-      return entry;
-    }
-
-    function adoptEntry(path: string, entry: IndexEntry) {
-      removeEntry(path);
-      entry.path = path;
-      entries.set(path, entry);
-      for (const kind of KEY_KINDS)
-        for (const key of entry.keys[kind]) link(path, kind, key);
-    }
-
-    function removeEntry(path: string): IndexEntry | undefined {
-      const entry = entries.get(path);
-      if (!entry) return undefined;
-      entries.delete(path);
-      for (const kind of KEY_KINDS)
-        for (const key of entry.keys[kind]) unlink(path, kind, key);
-      return entry;
+    function removeScan(path: string): void {
+      const scan = scans.get(path);
+      if (!scan) return;
+      scans.delete(path);
+      for (const { raw } of scan.citekeys) {
+        const paths = filesByCitekey.get(raw);
+        paths?.delete(path);
+        if (paths?.size === 0) filesByCitekey.delete(raw);
+      }
+      for (const { indexedKey } of scan.annotations) {
+        const paths = annotationsByKey.get(indexedKey);
+        paths?.delete(path);
+        if (paths?.size === 0) annotationsByKey.delete(indexedKey);
+      }
     }
 
     const citedBy = Effect.fn("CitationIndex.citedBy")(function* (
@@ -1696,44 +1399,30 @@ function makeCitationIndex() {
       {
         includeNote,
         byPath,
-        anchors,
       }: {
         includeNote: (file: TFile) => boolean;
-        byPath: ReadonlyMap<string, readonly CitationKeyRef[]>;
-        anchors?: Map<string, string>;
+        byPath: ReadonlyMap<string, readonly CitationOccurrence[]>;
       },
     ) {
+      const groups: CitedByGroup[] = [];
       const files = (yield* vault.getMarkdownFiles)
         .filter(includeNote)
         .sort((a, b) => comparePaths(a.path, b.path));
-      const cited = new Map<string, Set<string>>();
       for (const file of files) {
-        const refs = new Set<string>();
-        for (const { kind, raw } of byPath.get(file.path) ?? []) {
+        const occurrences: CitationOccurrence[] = [];
+        for (const occurrence of byPath.get(file.path) ?? []) {
           const cites =
-            kind === "citekey"
-              ? citekeyOccurrenceCites(resolve(raw), indexedKey)
-              : kind === "annotation"
-                ? parentOfAnnotation(raw) === indexedKey
-                : (yield* indexedKeyOf(raw, file.path)) === indexedKey;
-          if (cites) refs.add(`${kind}\0${raw}`);
+            occurrence.kind === "citekey"
+              ? citekeyOccurrenceCites(resolve(occurrence.raw), indexedKey)
+              : occurrence.kind === "annotation"
+                ? parentOfAnnotation(occurrence.raw) === indexedKey
+                : (yield* indexedKeyOf(occurrence.raw, file.path)) ===
+                  indexedKey;
+          if (cites) occurrences.push(occurrence);
         }
-        if (refs.size > 0) cited.set(file.path, refs);
-      }
-      const scans = yield* recordsOf([...cited.keys()]);
-      const groups: CitedByGroup[] = [];
-      for (const [path, refs] of cited) {
-        const selected = admitted(scans.get(path) ?? null);
-        const occurrences = [
-          ...selected.citekeys,
-          ...selected.wikilinks.occurrences,
-          ...selected.annotations,
-        ].filter(({ kind, raw }) => refs.has(`${kind}\0${raw}`));
         occurrences.sort(compareOccurrences);
         if (occurrences.length > 0) {
-          groups.push({ path, occurrences });
-          const anchored = scans.get(path)?.anchors;
-          if (anchored !== undefined) anchors?.set(path, anchored);
+          groups.push({ path: file.path, occurrences });
         }
       }
       const status = (yield* lookupService.current).status;
@@ -1744,6 +1433,65 @@ function makeCitationIndex() {
       };
     });
 
+    /**
+     * The excluded Citation Syntaxes that hold an occurrence of `indexedKey`,
+     * for a caller that answers one question and reports the fact beside it —
+     * the agent-facing CLI. `observeCitedBy`'s snapshot carries no such field:
+     * every publish would otherwise pay this walk, for a fact only the CLI
+     * reads.
+     *
+     * Wikilink occurrences count only when eligible: `getCitedBy` puts only
+     * eligible occurrences in groups, so a malformed one — unlike
+     * {@link documentOmittedSyntaxes}'s references answer — never would have
+     * joined this answer either.
+     */
+    const citedByOmittedSyntaxes = Effect.fn(
+      "CitationIndex.citedByOmittedSyntaxes",
+    )(function* (indexedKey: string, answer?: CitationLookupAnswer) {
+      const files = yield* vault.getMarkdownFiles;
+      const omitted: CitationSyntax[] = [];
+      const citekeys = files.flatMap((file) => covered(file)?.citekeys ?? []);
+      const lookup =
+        answer ??
+        (yield* lookupService.read({
+          citekeys: citekeys.map((occurrence) => occurrence.raw),
+          annotationKeys: annotationCitationKeys(),
+        }));
+      if (!includePandocCitations) {
+        const held = citekeys.some((occurrence) =>
+          citekeyOccurrenceCites(lookup.resolve(occurrence.raw), indexedKey),
+        );
+        if (held) omitted.push("citekey");
+      }
+      if (!includeWikilinkCitations) {
+        let held = false;
+        for (const file of files) {
+          for (const occurrence of covered(file)?.wikilinks ?? []) {
+            if ((yield* indexedKeyOf(occurrence.raw, file.path)) === indexedKey)
+              held = true;
+          }
+        }
+        if (held) omitted.push("wikilink");
+      }
+      if (
+        !includeAnnotationCitations &&
+        annotationCitationKeys().some(
+          (key) => lookup.parentOfAnnotation(key)?.indexedKey === indexedKey,
+        )
+      )
+        omitted.push("annotation");
+      return omitted;
+    });
+
+    /**
+     * Whether a literal-citekey Citation Occurrence cites `indexedKey`.
+     *
+     * An Ambiguous Citation Key names every one of its candidates here, so one
+     * occurrence answers for each of them: the reverse observation reports a
+     * possible citation relationship rather than omitting it. The forward
+     * direction stays untouched — the occurrence is still one Citation of the
+     * key itself, so no candidate gains a Citation record of its own.
+     */
     function citekeyOccurrenceCites(
       resolved: CitekeyResolution | null,
       indexedKey: string,
@@ -1776,6 +1524,9 @@ function makeCitationIndex() {
         const [note] = yield* noteIndex.getNotesByItemKey(parent.indexedKey);
         return { indexedKey: parent.indexedKey, linkpath: note?.path ?? null };
       }
+      // An Ambiguous Citation Key keeps its own identity here: it adopts no
+      // candidate's Indexed Key, so it stays a Citation of the key itself and
+      // contributes no CSL work.
       const resolved = lookup!.resolve(occurrence.raw);
       const item = resolved.kind === "unique" ? resolved.item : null;
       if (!item) return null;
@@ -1783,6 +1534,7 @@ function makeCitationIndex() {
       return { indexedKey: item.indexedKey, linkpath: note?.path ?? null };
     });
 
+    /** Apply citation settings without stopping the internal scan or resolution. */
     const applySettings = Effect.fn("CitationIndex.applySettings")(function* (
       settings: Readonly<Settings>,
     ) {
@@ -1807,12 +1559,12 @@ function makeCitationIndex() {
 
     const startBackfill = Effect.fnUntraced(function* () {
       if (!stopped)
-        yield* Deferred.await(restored).pipe(
-          Effect.andThen(runBackfill()),
+        yield* runBackfill().pipe(
           recover,
           Effect.forkIn(scope, { startImmediately: true }),
         );
     });
+    // Stop before the child scope closes its store, listeners, and scan fibers.
     yield* Effect.addFinalizer(() =>
       Effect.gen(function* () {
         stopped = true;
@@ -1831,21 +1583,15 @@ function makeCitationIndex() {
           switch (event.type) {
             case "metadata": {
               const [change] = event.args;
-              let start: number | undefined;
               if (change._tag === "changed") {
                 if (!isMarkdownFile(change.file)) return;
-                if (__DEV__) start = scanMeasurementClock(change.file.path)?.();
-                yield* scan(change.file, change.data, start !== undefined).pipe(
+                yield* scan(change.file, change.data).pipe(
                   recover,
                   Effect.forkIn(scope, { startImmediately: true }),
                 );
               } else if (change._tag === "deleted")
                 yield* drop(change.file.path);
-              if (start !== undefined && change._tag === "changed") {
-                const measurement = observedScan(change.file.path);
-                if (measurement)
-                  measurement.timings.intakeMs = measurement.now() - start;
-              }
+              yield* emit("cited-by-invalidated");
               break;
             }
             case "rename": {
@@ -1861,6 +1607,8 @@ function makeCitationIndex() {
         }),
       )
       .pipe(Effect.forkIn(scope, { startImmediately: true }));
+    // The metadata cache's events join the vault's in one ordered intake:
+    // forkEach hands each over inside Obsidian's callback.
     yield* forkEach(metadata.changes, intake.callback("metadata")).pipe(
       Scope.provide(scope),
     );
@@ -1869,36 +1617,56 @@ function makeCitationIndex() {
       intake.callback("rename"),
     ).pipe(Scope.provide(scope));
     yield* forkEach(settings.changes, applySettings).pipe(Scope.provide(scope));
+    // IndexedDB can stall; startup waits the shared bound and the open goes on.
+    // Scans and drops made before a late open never reached the store, so the
+    // restore writes them through.
     const restore = Effect.gen(function* () {
-      const since = nextGeneration;
-      const loaded = yield* parser.restore(appId);
-      const touched = (path: string) =>
-        (droppedAt.get(path) ?? -1) > since ||
-        (adoptedAt.get(path) ?? -1) > since;
-      for (const path of entries.keys().toArray())
-        if (!touched(path)) removeEntry(path);
-      for (const restoredPath of loaded)
-        if (!touched(restoredPath.path))
-          replaceEntry(restoredPath.path, restoredPath, restoredPath);
+      const opened = yield* Effect.acquireRelease(
+        Effect.tryPromise(() => openStore(appId)),
+        (opened) => Effect.try(() => opened[Symbol.dispose]()).pipe(recover),
+      ).pipe(Scope.provide(scope));
+      store = opened;
+      const loaded = yield* Effect.tryPromise(() => opened.load());
+      const restoredPaths = new Set<string>();
+      for (const { path, ...scan } of loaded) {
+        if (!scans.has(path) && !restoreInvalidated?.has(path)) {
+          setScan(path, scan);
+          restoredPaths.add(path);
+        }
+      }
+      for (const [path, scan] of scans)
+        if (!restoredPaths.has(path)) yield* persist({ path, ...scan });
+      for (const path of restoreInvalidated ?? [])
+        if (!scans.has(path)) yield* forget(path);
       yield* log("debug", "Citation index store loaded", {
         count: loaded.length,
+        restored: restoredPaths.size,
       });
-      yield* emit("cited-by-invalidated");
-    }).pipe(recover, Effect.ensuring(Deferred.succeed(restored, undefined)));
-    yield* forkEach(
-      parser.connections.pipe(Stream.filter((count) => count > 0)),
-      () => restore,
+    }).pipe(
+      recover,
+      Effect.ensuring(
+        Effect.sync(() => {
+          restoreInvalidated = null;
+        }),
+      ),
+    );
+    yield* startupBarrier(
+      restore,
+      log("warn", "Citation index store is still opening", {}),
     ).pipe(Scope.provide(scope));
     yield* workspace.layoutReady.pipe(
       Effect.andThen(Effect.sync(() => intake.callback("layoutReady")())),
       Effect.forkIn(scope, { startImmediately: true }),
     );
     return {
-      ...(__DEV__ ? { observeScanTimings } : {}),
       current,
       changes,
       events,
       observeCitedBy,
+      /**
+       * The Cited By of the Item `indexedKey` as `observeCitedBy` publishes
+       * it; interrupting the Stream stops the observer.
+       */
       citedBy: (indexedKey: string): Stream.Stream<CitedBySnapshot> =>
         Stream.callback<CitedBySnapshot>((queue) =>
           Effect.gen(function* () {
@@ -1927,19 +1695,21 @@ function makeCitationIndex() {
           return yield* Effect.sync(() => annotationCitationKeys(...args));
         },
       ),
-      getAnnotationUses,
+      getAnnotationUses: Effect.fn("CitationIndex.getAnnotationUses")(
+        function* (...args: Parameters<typeof getAnnotationUses>) {
+          return yield* Effect.sync(() => getAnnotationUses(...args));
+        },
+      ),
       citationsByPath,
       getFileScan,
       getDocumentCitationSet,
-      followDocument,
-      citedItems,
       getParsedNote: Effect.fn("CitationIndex.getParsedNote")(parsedNote),
-      getCitationDocument,
+      getParsedDocument,
       whenIndexed,
-      whenRestored: Deferred.await(restored).pipe(
-        Effect.withSpan("CitationIndex.whenRestored"),
-      ),
       getCitedBy,
+      documentOmittedSyntaxes,
+      citedByOmittedSyntaxes,
+      // The caller can leave; the layer waits for the reset transaction to finish.
       reset: Effect.gen(function* () {
         const write = yield* reset().pipe(
           Effect.uninterruptible,
@@ -1963,9 +1733,27 @@ function compareOccurrences(
   a: CitationOccurrence,
   b: CitationOccurrence,
 ): number {
-  return a.position.start.offset - b.position.start.offset !== 0
-    ? a.position.start.offset - b.position.start.offset
-    : a.position.end.offset - b.position.end.offset !== 0
-      ? a.position.end.offset - b.position.end.offset
-      : comparePaths(a.raw, b.raw);
+  return (
+    a.position.start.offset - b.position.start.offset ||
+    a.position.end.offset - b.position.end.offset ||
+    comparePaths(a.raw, b.raw)
+  );
+}
+
+function scanContentEqual(
+  previous: FileScan | undefined,
+  next: FileScan,
+): boolean {
+  return (
+    occurrencesEqual(previous?.citekeys ?? [], next.citekeys) &&
+    occurrencesEqual(previous?.wikilinks ?? [], next.wikilinks) &&
+    occurrencesEqual(
+      (previous?.malformedWikilinks ?? []).map(({ occurrence }) => occurrence),
+      next.malformedWikilinks.map(({ occurrence }) => occurrence),
+    ) &&
+    JSON.stringify(previous?.annotations ?? []) ===
+      JSON.stringify(next.annotations) &&
+    JSON.stringify(previous?.malformedAnnotationCitations ?? []) ===
+      JSON.stringify(next.malformedAnnotationCitations)
+  );
 }

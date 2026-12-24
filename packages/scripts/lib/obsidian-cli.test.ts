@@ -12,8 +12,6 @@ import {
   ObsidianUnreachableError,
 } from "./obsidian-cli.ts";
 
-import { isErrnoException } from "#errno";
-
 describe("bounded Obsidian CLI call", () => {
   afterEach(() => vi.useRealTimers());
 
@@ -119,6 +117,7 @@ describe("bounded Obsidian CLI call", () => {
 });
 
 describe("Obsidian CLI socket call", () => {
+  /** A stand-in for Obsidian's CLI server; `reply` answers each request line. */
   async function fakeObsidian(
     reply: (request: string, socket: Socket) => void,
   ) {
@@ -160,6 +159,7 @@ describe("Obsidian CLI socket call", () => {
     ).resolves.toBe("Received CLI command\n=> 中文");
 
     const [request] = obsidian.requests;
+    // ASCII only: Obsidian decodes each chunk on its own.
     expect(request).toMatch(/^[ -~]*\n$/);
     expect(JSON.parse(request!)).toMatchObject({
       argv: ["vault=research-id", "eval", "code='中文'"],
@@ -167,6 +167,8 @@ describe("Obsidian CLI socket call", () => {
     });
   });
 
+  // A window that never finishes its reply must neither hold the caller nor
+  // leave the connection open once the deadline has passed.
   it("names the vault unreachable and closes a connection that never ends", async () => {
     await using obsidian = await fakeObsidian((_request, socket) => {
       socket.write("=> partial");
@@ -193,6 +195,6 @@ describe("Obsidian CLI socket call", () => {
       (reason: unknown) => reason,
     );
     expect(isObsidianUnreachable(error)).toBe(false);
-    expect(isErrnoException(error, "ENOENT")).toBe(true);
+    expect((error as NodeJS.ErrnoException).code).toBe("ENOENT");
   });
 });

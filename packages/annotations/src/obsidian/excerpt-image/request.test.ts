@@ -1,10 +1,12 @@
+// One Annotation reached through the Local API and the database must reuse pixels.
+
 import type {
   AnnotationRecord,
   AnnotationSource,
 } from "#obsidian/annotation-repository/service.ts";
 import { it } from "@effect/vitest";
 import { Deferred, Effect, Exit } from "effect";
-import { posix } from "node:path";
+import { join } from "node:path";
 import { describe, expect, vi } from "vitest";
 
 import { createFixtureSchema } from "@zotlit/db-testing";
@@ -14,7 +16,6 @@ import { openTestBridge } from "@zotlit/plugin-kernel/__fixtures__/effect-bridge
 import { stubService } from "@zotlit/plugin-kernel/__fixtures__/service-stub.ts";
 import { ZoteroPref } from "@zotlit/plugin-services/core/zotero-pref/service.ts";
 import type { ZoteroPrefSnapshot } from "@zotlit/plugin-services/core/zotero-pref/service.ts";
-import { stringContaining } from "@zotlit/shared/__fixtures__/matchers";
 import {
   inProcessReadsService,
   sharedClientOpener,
@@ -32,17 +33,16 @@ import {
   savedExcerptRequestFor,
   savedExcerptRequestOver,
 } from "./request.ts";
-import type { ExcerptEntry } from "./service.ts";
 import { excerptRequest } from "./service.ts";
+import type { ExcerptEntry } from "./service.ts";
 
 import { NodeExcerptImageFixture as ExcerptImageService } from "#__fixtures__/excerpt-image/node-service.ts";
-import { fakeReaderEngine } from "#__fixtures__/pdf-engine.ts";
 import { PNG_FORMAT } from "#core/excerpt-image/format.ts";
 import { excerptKey } from "#desktop/excerpt-image/key.ts";
 
-const SERVER_ID = "XmplSrv00Id1";
-const LOCAL_USER_KEY = "XmplKey8";
-const USER_ID = 654321;
+const SERVER_ID = "A8sf5Zsz8ySw";
+const LOCAL_USER_KEY = "v3aG8nQf";
+const USER_ID = 475425;
 const GROUP_ID = 99;
 const ATTACHMENT = "ATCH2345";
 const ANNOTATION = "ANNT2345";
@@ -83,6 +83,7 @@ const groupRecord: AnnotationRecord = {
   parentKey: `${ATTACHMENT}g${GROUP_ID}`,
 };
 
+/** One Attachment, in each of the user Library and a group Library. */
 async function fixture(serverID: string | null = SERVER_ID): Promise<
   AsyncDisposableStack & {
     reads: ZoteroReadsApi;
@@ -94,6 +95,7 @@ async function fixture(serverID: string | null = SERVER_ID): Promise<
     db.$client.close(),
   );
   createFixtureSchema(client.$client);
+  // An empty Server ID is what Zotero holds before Local API initialization.
   client.$client.exec(`
     insert into libraries (libraryID, type) values (1, 'user'), (2, 'group');
     insert into groups (groupID, libraryID, name) values (${GROUP_ID}, 2, 'Shared');
@@ -115,13 +117,17 @@ async function fixture(serverID: string | null = SERVER_ID): Promise<
   return Object.assign(stack, { reads, zoteroReads });
 }
 
+/** {@link fixture}, held for the case's scope. */
 const fixtureDb = (serverID?: string | null) =>
-  Effect.acquireDisposable(Effect.promise(() => fixture(serverID)));
+  Effect.acquireDisposable(Effect.tryPromise(() => fixture(serverID)));
 
+/** An Excerpt Image service over `render` and an in-memory cache. */
 const serviceOf = (
   options: ConstructorParameters<typeof ExcerptImageService>[0],
 ) =>
-  Effect.acquireDisposable(Effect.sync(() => new ExcerptImageService(options)));
+  Effect.acquireDisposable(
+    Effect.tryPromise(() => Promise.resolve(new ExcerptImageService(options))),
+  );
 
 describe("Saved excerpt request", () => {
   it.effect(
@@ -147,15 +153,13 @@ describe("Saved excerpt request", () => {
             ),
           );
 
-        const apiRequest = yield* read(apiSource);
-        expect(apiRequest).toMatchObject({
+        expect(yield* read(apiSource)).toMatchObject({
           annotation: { key: ANNOTATION },
           source: apiSource,
           attachmentKey: ATTACHMENT,
           sourceScope: paths.dataDir,
         });
-        const noSourceRequest = yield* read(null);
-        expect(noSourceRequest).toBeNull();
+        expect(yield* read(null)).toBeNull();
       }),
   );
 
@@ -163,7 +167,7 @@ describe("Saved excerpt request", () => {
     Effect.gen(function* () {
       const db = yield* fixtureDb();
       const bridge = yield* Effect.acquireDisposable(
-        Effect.sync(() => openTestBridge()),
+        Effect.tryPromise(() => Promise.resolve(openTestBridge())),
       );
       const reads = stubService<ZoteroReads["Service"]>("ZoteroReads", {
         snapshot: Effect.succeed(db.reads),
@@ -212,7 +216,7 @@ describe("Saved excerpt request", () => {
       Effect.gen(function* () {
         const db = yield* fixtureDb();
         const bridge = yield* Effect.acquireDisposable(
-          Effect.sync(() => openTestBridge()),
+          Effect.tryPromise(() => Promise.resolve(openTestBridge())),
         );
         let started = false;
         const requestOver = savedExcerptRequestOver({
@@ -234,10 +238,11 @@ describe("Saved excerpt request", () => {
           bridge,
         });
 
-        const over = yield* Effect.promise(() =>
-          requestOver({ annotation, source: apiSource }),
-        );
-        expect(over).toBeNull();
+        expect(
+          yield* Effect.promise(() =>
+            requestOver({ annotation, source: apiSource }),
+          ),
+        ).toBeNull();
       }),
   );
 
@@ -262,8 +267,7 @@ describe("Saved excerpt request", () => {
         const pending = requestOver({ annotation, source: apiSource });
         yield* Effect.promise(() => bridge[Symbol.asyncDispose]());
 
-        const pendingResult = yield* Effect.promise(() => pending);
-        expect(pendingResult).toBeNull();
+        expect(yield* Effect.promise(() => pending)).toBeNull();
       }),
   );
 
@@ -276,8 +280,9 @@ describe("Saved excerpt request", () => {
         const started = yield* Deferred.make<void>();
         let interrupted = false;
         let released = false;
+        // The Snapshot is taken; its identity read starts and never answers.
         const reads = new Proxy(db.reads, {
-          get(target, key, receiver): unknown {
+          get(target, key, receiver) {
             return key === "DatabaseIdentity"
               ? () =>
                   Deferred.succeed(started, undefined).pipe(
@@ -312,8 +317,7 @@ describe("Saved excerpt request", () => {
         yield* Deferred.await(started);
         yield* Effect.promise(() => bridge[Symbol.asyncDispose]());
 
-        const pendingResult = yield* Effect.promise(() => pending);
-        expect(pendingResult).toBeNull();
+        expect(yield* Effect.promise(() => pending)).toBeNull();
         expect(interrupted).toBe(true);
         expect(released).toBe(true);
       }),
@@ -339,9 +343,7 @@ describe("Excerpt request verification", () => {
           paths,
         });
         expect(fromApi).not.toBeNull();
-        expect(excerptKey(fromApi!, fakeReaderEngine)).toBe(
-          excerptKey(fromDatabase!, fakeReaderEngine),
-        );
+        expect(excerptKey(fromApi!)).toBe(excerptKey(fromDatabase!));
         expect(fromApi!.pdfPath).toBe(fromDatabase!.pdfPath);
         expect(fromApi!.attachmentKey).toBe(ATTACHMENT);
       }),
@@ -367,6 +369,9 @@ describe("Excerpt request verification", () => {
         const bytes = new Uint8Array([1, 2, 3]);
         const entries = new Map<string, ExcerptEntry>();
         const render = vi.fn(async () => ({ bytes, format: PNG_FORMAT }));
+        // The cache evidence the record in docs/excerpt-image-reuse-measurements.md
+        // states: reads, the reads that answered an entry, and writes, counted on
+        // the double the production preflight and the render path actually drive.
         const cache = { reads: 0, hits: 0, writes: 0 };
         const service = yield* serviceOf({
           stamp: async () => ({ size: 100, mtimeMs: 10 }),
@@ -385,23 +390,24 @@ describe("Excerpt request verification", () => {
               }),
           },
         });
-        const rendered = yield* Effect.promise(() => service.resolve(fromApi));
-        expect(rendered).toMatchObject({
+        expect(
+          yield* Effect.promise(() => service.resolve(fromApi)),
+        ).toMatchObject({
           provenance: "rendered",
           bytes,
         });
-        const cached = yield* Effect.promise(() =>
-          service.resolve(fromDatabase),
-        );
-        expect(cached).toMatchObject({
+        expect(
+          yield* Effect.promise(() => service.resolve(fromDatabase)),
+        ).toMatchObject({
           provenance: "cache",
           bytes,
           identity: {
-            key: excerptKey(fromApi, fakeReaderEngine),
+            key: excerptKey(fromApi),
             pdf: { size: 100, mtimeMs: 10 },
           },
         });
         expect(render).toHaveBeenCalledTimes(1);
+        // One read misses and stores the bytes; the second reads them and hits.
         expect(cache).toEqual({ reads: 2, hits: 1, writes: 1 });
       }),
   );
@@ -436,10 +442,11 @@ describe("Excerpt request verification", () => {
         },
       });
       yield* Effect.promise(() => service.resolve(user));
-      const rendered = yield* Effect.promise(() => service.resolve(group));
-      expect(rendered).toMatchObject({
-        provenance: "rendered",
-      });
+      expect(yield* Effect.promise(() => service.resolve(group))).toMatchObject(
+        {
+          provenance: "rendered",
+        },
+      );
       expect(render).toHaveBeenCalledTimes(2);
     }),
   );
@@ -458,18 +465,18 @@ describe("Excerpt request verification", () => {
       };
       const request = yield* excerptRequest(standalone);
       expect(request).not.toBeNull();
-      const otherServerRequest = yield* excerptRequest({
-        ...standalone,
-        source: apiSource,
-      });
-      expect(otherServerRequest).toBeNull();
-      expect(excerptKey(request!, fakeReaderEngine)).not.toBe(
+      // No Local API session can be verified against this database, so no API
+      // source may claim its pixels.
+      expect(
+        yield* excerptRequest({ ...standalone, source: apiSource }),
+      ).toBeNull();
+      // A copy of the database keeps its own identity through its source scope.
+      expect(excerptKey(request!)).not.toBe(
         excerptKey(
           (yield* excerptRequest({
             ...standalone,
             paths: { ...paths, dataDir: "/copied-zotero" },
           }))!,
-          fakeReaderEngine,
         ),
       );
     }),
@@ -484,33 +491,36 @@ describe("Excerpt request verification", () => {
         reads: db.reads,
         paths,
       };
-      const otherServerRequest = yield* excerptRequest({
-        ...options,
-        source: { ...apiSource, serverID: "OTHER1234567" },
-      });
-      expect(otherServerRequest).toBeNull();
+      expect(
+        yield* excerptRequest({
+          ...options,
+          source: { ...apiSource, serverID: "OTHER1234567" },
+        }),
+      ).toBeNull();
       for (const database of [
         { ...databaseSource.database, serverID: "OTHER1234567" },
         { ...databaseSource.database, serverID: null },
         { ...databaseSource.database, localUserKey: "OTHER" },
         { ...databaseSource.database, userID: null },
-      ]) {
-        const otherDatabaseRequest = yield* excerptRequest({
+      ])
+        expect(
+          yield* excerptRequest({
+            ...options,
+            source: { ...databaseSource, database },
+          }),
+        ).toBeNull();
+      expect(
+        yield* excerptRequest({
           ...options,
-          source: { ...databaseSource, database },
-        });
-        expect(otherDatabaseRequest).toBeNull();
-      }
-      const otherLibraryRequest = yield* excerptRequest({
-        ...options,
-        source: { ...databaseSource, libraryID: 2 },
-      });
-      expect(otherLibraryRequest).toBeNull();
-      const otherAnnotationRequest = yield* excerptRequest({
-        ...options,
-        annotation: { ...annotation, key: "ANNOT001" },
-      });
-      expect(otherAnnotationRequest).toBeNull();
+          source: { ...databaseSource, libraryID: 2 },
+        }),
+      ).toBeNull();
+      expect(
+        yield* excerptRequest({
+          ...options,
+          annotation: { ...annotation, key: "ANNOT001" },
+        }),
+      ).toBeNull();
     }),
   );
 });
@@ -519,9 +529,10 @@ describe("Excerpt request for an Indexed Key", () => {
   const dataDir = "/zotero";
   const keyPaths = { dataDir, baseAttachmentPath: "/linked" };
 
+  /** Snapshot-bound reads of the scenario database, held for the case's scope. */
   const scenarioReads = (wrap?: InProcessReadsOptions["wrap"]) =>
     Effect.acquireDisposable(
-      Effect.promise(async () => {
+      Effect.tryPromise(async () => {
         await using stack = new AsyncDisposableStack();
         const scenario = stack.use(
           openScenarioDatabase(connectClient, { annotations: true }),
@@ -533,45 +544,6 @@ describe("Excerpt request for an Indexed Key", () => {
         return Object.assign(stack.move(), { reads: lease.reads });
       }),
     );
-
-  it.effect.each([
-    ["ANN2IMAG", "file-unavailable"],
-    ["ANN2HGHT", "not-an-image-annotation"],
-    ["ZZZZZZZZ", "annotation-not-found"],
-  ] as const)(
-    "names the true cause when no local Zotero data directory holds the files (%s)",
-    ([key, code]) =>
-      Effect.gen(function* () {
-        const db = yield* scenarioReads();
-        const noFiles = { dataDir: null, baseAttachmentPath: null };
-        const answerAnnotationImageResult = yield* answerAnnotationImage(
-          { key },
-          {
-            read: (key) =>
-              excerptRequestForKey({ reads: db.reads, key, paths: noFiles }),
-            resolve: () => {
-              throw new Error("No file source, so nothing is resolved");
-            },
-            publish: () => {
-              throw new Error("No file source, so nothing is published");
-            },
-            exists: () => {
-              throw new Error("No file source, so no file is read");
-            },
-          },
-        );
-        const answer: unknown = JSON.parse(answerAnnotationImageResult);
-        expect(answer).toMatchObject({ ok: false, diagnostic: { code } });
-        if (code === "file-unavailable")
-          expect(answer).toMatchObject({
-            diagnostic: {
-              hint: stringContaining(
-                "select Zotero on this computer as the library source",
-              ),
-            },
-          });
-      }),
-  );
 
   it.effect(
     "builds the request of an image Annotation from its row and Attachment",
@@ -599,13 +571,8 @@ describe("Excerpt request for an Indexed Key", () => {
           sourceScope: dataDir,
           attachmentKey: "PDF2LIVE",
           libraryID: 1,
-          pdfPath: posix.join(dataDir, "storage", "PDF2LIVE", "exact.pdf"),
-          zoteroPngPath: posix.join(
-            dataDir,
-            "cache",
-            "library",
-            "ANN2IMAG.png",
-          ),
+          pdfPath: join(dataDir, "storage", "PDF2LIVE", "exact.pdf"),
+          zoteroPngPath: join(dataDir, "cache", "library", "ANN2IMAG.png"),
         });
       }),
   );
@@ -626,21 +593,22 @@ describe("Excerpt request for an Indexed Key", () => {
           annotation: { key: "ANN2HGHT", type: "highlight" },
           zoteroPngPath: null,
         });
-        const answerAnnotationImageResult = yield* answerAnnotationImage(
-          { key: "ANN2HGHT" },
-          {
-            read: (key) =>
-              excerptRequestForKey({ reads: db.reads, key, paths: keyPaths }),
-            resolve: () => {
-              throw new Error("A non-image Annotation is never resolved");
+        const answer = JSON.parse(
+          yield* answerAnnotationImage(
+            { key: "ANN2HGHT" },
+            {
+              read: (key) =>
+                excerptRequestForKey({ reads: db.reads, key, paths: keyPaths }),
+              resolve: () => {
+                throw new Error("A non-image Annotation is never resolved");
+              },
+              publish: () => {
+                throw new Error("A non-image Annotation is never published");
+              },
+              exists: () => Effect.succeed(false),
             },
-            publish: () => {
-              throw new Error("A non-image Annotation is never published");
-            },
-            exists: () => Effect.succeed(false),
-          },
+          ),
         );
-        const answer: unknown = JSON.parse(answerAnnotationImageResult);
         expect(answer).toMatchObject({
           ok: false,
           diagnostic: { code: "not-an-image-annotation" },
@@ -655,12 +623,9 @@ describe("Excerpt request for an Indexed Key", () => {
     Effect.gen(function* () {
       const db = yield* scenarioReads();
 
-      const excerptRequestForKeyResult = yield* excerptRequestForKey({
-        reads: db.reads,
-        key,
-        paths: keyPaths,
-      });
-      expect(excerptRequestForKeyResult).toBeNull();
+      expect(
+        yield* excerptRequestForKey({ reads: db.reads, key, paths: keyPaths }),
+      ).toBeNull();
     }),
   );
 
@@ -670,7 +635,7 @@ describe("Excerpt request for an Indexed Key", () => {
         ...client,
         AnnotationSources: (() =>
           Effect.fail(
-            DbUnavailable.make({ message: "database disk is locked" }),
+            new DbUnavailable({ message: "database disk is locked" }),
           )) as typeof client.AnnotationSources,
       }));
 
@@ -707,10 +672,13 @@ describe("savedExcerptRequestFor", () => {
 
   it.effect("answers null where the database cannot answer", () =>
     Effect.gen(function* () {
-      const rendered = yield* resolve(
-        Effect.fail(DbUnavailable.make({ message: "database disk is locked" })),
-      );
-      expect(rendered).toBeNull();
+      expect(
+        yield* resolve(
+          Effect.fail(
+            new DbUnavailable({ message: "database disk is locked" }),
+          ),
+        ),
+      ).toBeNull();
     }),
   );
 

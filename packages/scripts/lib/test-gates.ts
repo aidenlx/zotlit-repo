@@ -4,6 +4,7 @@ import { isAbsolute, relative, resolve, sep } from "node:path";
 const require = createRequire(import.meta.url);
 const vitestRequire = createRequire(require.resolve("vitest/package.json"));
 const globRequire = createRequire(vitestRequire.resolve("tinyglobby"));
+// Use the glob engine installed with Vitest, including its dotfile semantics.
 const picomatch = globRequire("picomatch") as (
   patterns: string[],
   options: { dot: boolean },
@@ -21,14 +22,13 @@ export interface CollectionConfig {
   extends?: boolean | string;
   test?: {
     dir?: string;
-    name?: string;
-    environment?: string;
     include?: string[];
     exclude?: string[];
     projects?: (string | CollectionConfig)[];
   };
 }
 
+/** Match a tracked path with the same include/exclude engine as Vitest. */
 export function matchesCollection(
   file: string,
   collection: Collection,
@@ -37,13 +37,12 @@ export function matchesCollection(
   if (path === ".." || path.startsWith("../") || isAbsolute(path)) return false;
   if (
     !picomatch(collection.include, { dot: true })(path) ||
-    (collection.exclude.length > 0 &&
+    (collection.exclude.length &&
       picomatch(collection.exclude, { dot: true })(path))
   )
     return false;
   return (
-    collection.filters === undefined ||
-    collection.filters.length === 0 ||
+    !collection.filters?.length ||
     collection.filters.some((filter) =>
       isAbsolute(filter)
         ? resolve(file).startsWith(filter)
@@ -52,6 +51,7 @@ export function matchesCollection(
   );
 }
 
+/** Resolve one inline project after Vite has applied its extends merge. */
 export function projectCollection(
   config: CollectionConfig,
   cwd: string,
@@ -65,6 +65,7 @@ export function projectCollection(
   };
 }
 
+/** Node's recursive discovery, or the explicit globs in a node --test task. */
 export function matchesNodeTest(
   file: string,
   cwd: string,
@@ -72,8 +73,7 @@ export function matchesNodeTest(
 ): boolean {
   return matchesCollection(file, {
     root: cwd,
-    include:
-      patterns.length > 0 ? patterns : ["**/*.test.{js,cjs,mjs,ts,cts,mts}"],
+    include: patterns.length ? patterns : ["**/*.test.{js,cjs,mjs,ts,cts,mts}"],
     exclude: ["**/node_modules/**", "**/.git/**"],
   });
 }

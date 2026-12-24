@@ -2,17 +2,16 @@ import { history, undo } from "@codemirror/commands";
 // @vitest-environment happy-dom
 import { it } from "@effect/vitest";
 import { Cause, Effect, Exit, Fiber, FiberSet, Scope } from "effect";
+import { MarkdownView } from "obsidian";
+import { TFile } from "obsidian";
 import type {
   App,
   Editor,
   EventRef,
   MarkdownFileInfo,
   Workspace,
-  WorkspaceContainer,
   WorkspaceLeaf,
 } from "obsidian";
-import { MarkdownView } from "obsidian";
-import { TFile } from "obsidian";
 import { expect, vi } from "vitest";
 
 import { stateEditor } from "@zotlit/annotations/__fixtures__/annot-view/editor.ts";
@@ -27,7 +26,6 @@ import type { AnnotationRecord } from "@zotlit/annotations/obsidian/annotation-r
 import { stubService } from "@zotlit/plugin-kernel/__fixtures__/service-stub.ts";
 import { openScope } from "@zotlit/plugin-kernel/effect-scope.ts";
 import * as m from "@zotlit/plugin-messages/messages.ts";
-import { cannotFail } from "@zotlit/shared/cannot-fail";
 
 import type { AnnotationInsert } from "./insert-annotation.ts";
 
@@ -53,6 +51,11 @@ const card: AnnotationRecord = {
 };
 type Result = AnnotationInsert;
 
+/**
+ * A runner over a Scope the test closes, as the view's runner is over the
+ * view's lifetime, and the inserts it ran: each one's controlled render and
+ * whether it was interrupted.
+ */
 function insertRunner() {
   const resource = openScope();
   const run = Effect.runSync(
@@ -85,6 +88,7 @@ function insertRunner() {
   return { run, execute, pending, interrupted, close: resource.close };
 }
 
+/** The outcome an insert answered, or `"interrupted"` when it was stopped. */
 async function outcomeOf(
   fiber: Fiber.Fiber<AnnotationInsertOutcome> | null,
 ): Promise<AnnotationInsertOutcome | "interrupted"> {
@@ -114,10 +118,7 @@ function fixture() {
     EventRef,
     { name: string; callback: (...args: never[]) => unknown }
   >();
-  const leaf = stubService<WorkspaceLeaf>("WorkspaceLeaf", {
-    getContainer: () =>
-      stubService<WorkspaceContainer>("WorkspaceContainer", {}),
-  });
+  const leaf = stubService<WorkspaceLeaf>("WorkspaceLeaf", {});
   const view = new MarkdownView(leaf);
   Object.assign(view, info, { getMode: () => "source" });
   leaf.view = view;
@@ -250,28 +251,26 @@ it.effect(
     }),
 );
 
-it.effect("keeps the established text fallback for a Profile error", () =>
+it.effect("inserts the highlight text as Markdown for a Profile error", () =>
   Effect.promise(async () => {
     await using f = fixture();
     const operation = f.insert({
       ...card,
       type: "highlight",
-      text: "Original highlight",
+      text: "Original <b>List<String></b>",
     });
     f.pending[0]!.reject(
-      ProfileAnnotationError.make({
-        diagnostic: {
-          code: "missing-literature-note-template",
-          document: "missing.md",
-          hint: "Restore the document",
-        },
+      new ProfileAnnotationError({
+        code: "missing-literature-note-template",
+        document: "missing.md",
+        hint: "Restore the document",
       }),
     );
     expect(await outcomeOf(operation)).toMatchObject({
       kind: "profile-error",
       landed: true,
     });
-    expect(f.cm.state.doc.toString()).toBe("one Original highlight ");
+    expect(f.cm.state.doc.toString()).toBe("one Original **List&lt;String>** ");
   }),
 );
 
@@ -296,10 +295,7 @@ it.effect(
     Effect.promise(async () => {
       await using f = fixture();
       f.prepare.mockImplementationOnce(() =>
-        cannotFail(
-          "The test fails the insert outside its outcome",
-          new Error("database closed"),
-        ),
+        Effect.die(new Error("database closed")),
       );
       expect(await outcomeOf(f.insert(card))).toEqual({ kind: "failed" });
       expect(f.notify).toHaveBeenCalledExactlyOnceWith(
@@ -405,6 +401,7 @@ it.each([
     { kind: "inserted", summary: { zotero: 0, unchecked: 0, unavailable: 0 } },
     null,
   ],
+  // The error's own detail stays in the log.
   [{ kind: "failed" }, m.annot_view_insert_failed()],
   [{ kind: "cancelled" }, null],
 ] satisfies [AnnotationInsertOutcome, string | null][])(
@@ -463,12 +460,6 @@ function dragFixture() {
     }
   };
   const { pending, interrupted } = runner;
-  const fibers: Fiber.Fiber<AnnotationInsertOutcome>[] = [];
-  const run = ((...args: Parameters<typeof runner.run>) => {
-    const fiber = runner.run(...args);
-    fibers.push(fiber as Fiber.Fiber<AnnotationInsertOutcome>);
-    return fiber;
-  }) as typeof runner.run;
   const dragNotify = vi.fn();
   const prepare = vi.fn((input: AnnotationInsertRequest) => {
     preparing = true;
@@ -477,7 +468,7 @@ function dragFixture() {
   const handler = createDragInsertHandler({
     app: stubService<App>("App", { workspace }),
     execute: prepare,
-    run,
+    run: runner.run,
     notify: dragNotify,
     snapshot: () => ({
       source: { kind: "zotero-local-api", serverID: "SERVER000001" },
@@ -508,7 +499,7 @@ function dragFixture() {
       preventDefault() {
         defaultPrevented = true;
       },
-    } satisfies Partial<DragEvent> as DragEvent;
+    } as unknown as DragEvent;
     emit("editor-drop", event, editor, info);
     return event;
   };
@@ -519,7 +510,6 @@ function dragFixture() {
     prepare,
     pending,
     interrupted,
-    settled: (index: number) => outcomeOf(fibers[index] ?? null),
     notify: dragNotify,
     unload: runner.close,
     cleaned: cleaned.promise,
@@ -555,8 +545,9 @@ it.effect(
       f.cm.dispatch({ changes: { from: 0, insert: "user " } });
       f.cm.dispatch({ selection: { anchor: f.cm.state.doc.length } });
       f.pending[0]!.resolve(result("EXCERPT"));
-      await f.settled(0);
-      expect(f.cm.state.doc.toString()).toBe("user one EXCERPT two");
+      await vi.waitFor(() =>
+        expect(f.cm.state.doc.toString()).toBe("user one EXCERPT two"),
+      );
       expect(undo(f.cm)).toBe(true);
       expect(f.cm.state.doc.toString()).toBe("user one two");
     }),
@@ -567,6 +558,8 @@ it.effect(
   () =>
     Effect.promise(async () => {
       await using f = dragFixture();
+      // An empty active last line has no exact position under the pointer; the
+      // nearest one still exists.
       vi.spyOn(f.cm, "posAtCoords").mockImplementation((_, precise = true) =>
         precise ? null : 4,
       );
@@ -574,8 +567,9 @@ it.effect(
       f.drop(drag.dataTransfer);
       expect(f.prepare).toHaveBeenCalledOnce();
       f.pending[0]!.resolve(result("EXCERPT"));
-      await f.settled(0);
-      expect(f.cm.state.doc.toString()).toBe("one EXCERPT two");
+      await vi.waitFor(() =>
+        expect(f.cm.state.doc.toString()).toBe("one EXCERPT two"),
+      );
     }),
 );
 
@@ -622,8 +616,7 @@ it.effect.each(["escape", "overlap", "close", "new-drag"])(
         f.emit("layout-change");
       }
       if (mode === "new-drag") f.start();
-      await f.settled(0);
-      expect(f.interrupted[0]).toBe(true);
+      await vi.waitFor(() => expect(f.interrupted[0]).toBe(true));
       f.pending[0]!.resolve(result("LATE"));
       if (mode === "new-drag") window.dispatchEvent(new DragEvent("dragend"));
       await f.cleaned;

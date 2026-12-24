@@ -5,17 +5,20 @@ import { join } from "node:path";
 import { promisify } from "node:util";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
-import type { PublishRepoOptions } from "./publish-repo.ts";
 import { prepareShellCommit, pushShellCommit } from "./publish-repo.ts";
+import type { PublishRepoOptions } from "./publish-repo.ts";
 
 import { git, makeGitRepos } from "#git-repos";
 
+// The publish repository is a bare repository in a temporary folder whose
+// main holds an old history, as aidenlx/zotlit does; each test writes a shell
+// tree and commits it the way a release does.
 const SLOW = 30_000;
-const WORKFLOW = ".github/workflows/plugin-release.yml";
 const run = promisify(execFile);
 
 let repos: GitRepos;
 let publish: PublishRepoOptions;
+/** A clone of the publish repository, for commits that are not releases. */
 let maintainer: string;
 
 beforeEach(async () => {
@@ -34,14 +37,14 @@ beforeEach(async () => {
 });
 afterEach(() => repos.dispose());
 
+/** A shell tree for `version` in its own folder. */
 async function shellTree(version: string): Promise<string> {
   const dir = join(repos.root, `shell-${version}-${Math.random()}`);
   await mkdir(join(dir, "src"), { recursive: true });
-  await mkdir(join(dir, ".github/workflows"), { recursive: true });
-  await writeFile(join(dir, WORKFLOW), "on: push\n");
   await writeFile(join(dir, "manifest.json"), `{"version":"${version}"}\n`);
   await writeFile(join(dir, "src/main.ts"), "export {};\n");
   await writeFile(join(dir, ".gitignore"), "node_modules/\nmain.js\n");
+  // The build output stays out of the commit.
   await writeFile(join(dir, "main.js"), "built\n");
   return dir;
 }
@@ -62,7 +65,7 @@ const remoteRev = (rev: string) => git(publish.remote, "rev-parse", rev);
 
 describe("the shell commit", () => {
   it(
-    "puts the first beta on a beta branch on top of main, with its tag, and leaves a main with files and no shell workflow as it was",
+    "puts the first beta on a beta branch on top of main, with its tag, and leaves main as it was",
     async () => {
       const main = await remoteRev("main");
 
@@ -72,7 +75,6 @@ describe("the shell commit", () => {
         state: "ready",
         branch: "beta",
         parents: [main],
-        movesMain: false,
       });
       expect(await remoteRev("beta")).toBe(shell.commit);
       expect(await remoteRev("2.3.0-beta.0^{commit}")).toBe(shell.commit);
@@ -81,45 +83,7 @@ describe("the shell commit", () => {
         (
           await git(publish.remote, "ls-tree", "-r", "--name-only", "beta")
         ).split("\n"),
-      ).toEqual([WORKFLOW, ".gitignore", "manifest.json", "src/main.ts"]);
-    },
-    SLOW,
-  );
-
-  it(
-    "also moves the main of a new publish repository, which has no files, to the first beta, so the tag starts the shell workflow",
-    async () => {
-      const empty = join(repos.root, "empty.git");
-      await run("git", ["init", "-q", "--bare", "-b", "main", empty]);
-      const owner = join(repos.root, "owner");
-      await run("git", ["clone", "-q", empty, owner]);
-      await git(owner, "commit", "-q", "--allow-empty", "-m", "Initial commit");
-      await git(owner, "push", "-q", "origin", "HEAD:refs/heads/main");
-      publish = { gitDir: join(repos.root, "empty-work.git"), remote: empty };
-      const main = await remoteRev("main");
-
-      const shell = await prepareShellCommit({
-        ...publish,
-        shellDir: await shellTree("1.0.0-beta.0"),
-        version: "1.0.0-beta.0",
-        line: "beta",
-        message: "release: 1.0.0-beta.0\n",
-      });
-
-      expect(shell).toMatchObject({
-        state: "ready",
-        branch: "beta",
-        parents: [main],
-        movesMain: true,
-      });
-      await pushShellCommit(publish, shell, { tag: false });
-
-      expect(await remoteRev("beta")).toBe(shell.commit);
-      expect(await remoteRev("main")).toBe(shell.commit);
-      expect(await git(empty, "tag", "--list")).toBe("");
-      const next = await release("1.0.0-beta.1", "beta");
-      expect(next.movesMain).toBe(false);
-      expect(await remoteRev("main")).toBe(shell.commit);
+      ).toEqual([".gitignore", "manifest.json", "src/main.ts"]);
     },
     SLOW,
   );
@@ -210,6 +174,7 @@ describe("the shell commit", () => {
       expect(stable).toMatchObject({ branch: "main", parents: [mainBefore] });
       expect(await remoteRev("main")).toBe(stable.commit);
       expect(next.parents).toEqual([beta.commit, stable.commit]);
+      // beta still moves as a fast-forward, and it now has main's history.
       await git(
         publish.remote,
         "merge-base",
@@ -231,6 +196,7 @@ describe("the shell commit", () => {
         line: "stable",
         message: "release\n",
       });
+      // main moves after the commit was made, so the push is no fast-forward.
       await repos.commit(maintainer, "later.txt", { text: "later\n" });
       await git(maintainer, "push", "-q", "origin", "main");
 

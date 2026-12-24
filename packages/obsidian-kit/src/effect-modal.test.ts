@@ -4,6 +4,7 @@ import { expect } from "vitest";
 
 import { awaitModal } from "#effect-modal.ts";
 
+/** A modal that, as Obsidian's, calls its close callback once it closes. */
 function fakeModal<A>(dismissed: A) {
   let settle: (value: A) => void = () => undefined;
   let open = false;
@@ -13,6 +14,7 @@ function fakeModal<A>(dismissed: A) {
       return open;
     },
     choose(value: A) {
+      // A choice settles first, then the modal closes itself.
       settle(value);
       modal.close();
     },
@@ -39,8 +41,7 @@ it.effect("awaitModal opens the modal and completes with the choice", () =>
     );
     expect(modal.isOpen).toBe(true);
     modal.choose("picked");
-    const fiberResult = yield* Fiber.join(fiber);
-    expect(fiberResult).toBe("picked");
+    expect(yield* Fiber.join(fiber)).toBe("picked");
     expect(modal.closes).toBe(1);
   }),
 );
@@ -52,8 +53,7 @@ it.effect("awaitModal completes with the dismiss value on close", () =>
       Effect.forkChild({ startImmediately: true }),
     );
     modal.close();
-    const fiberResult = yield* Fiber.join(fiber);
-    expect(fiberResult).toBeNull();
+    expect(yield* Fiber.join(fiber)).toBeNull();
   }),
 );
 
@@ -71,6 +71,8 @@ it.effect("awaitModal closes the modal once on interrupt", () =>
 
 it.effect("awaitModal keeps a choice that settles after the modal closed", () =>
   Effect.gen(function* () {
+    // A SuggestModal closes before it reports the choice, so the modal
+    // guards its dismiss value and settles the choice after close.
     let settle: (value: string | null) => void = () => undefined;
     let closes = 0;
     const fiber = yield* awaitModal<string | null>((next) => {
@@ -79,8 +81,7 @@ it.effect("awaitModal keeps a choice that settles after the modal closed", () =>
     }).pipe(Effect.forkChild({ startImmediately: true }));
     closes++;
     settle("picked");
-    const fiberResult = yield* Fiber.join(fiber);
-    expect(fiberResult).toBe("picked");
+    expect(yield* Fiber.join(fiber)).toBe("picked");
     expect(closes).toBe(1);
   }),
 );

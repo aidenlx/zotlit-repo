@@ -1,34 +1,13 @@
-import type { Nodes } from "mdast";
-import remarkParse from "remark-parse";
-import { unified } from "unified";
-
-const markdownParser = unified().use(remarkParse);
-
-export function inlineCodeSpans(text: string) {
-  const spans: { start: number; end: number; value: string }[] = [];
-  function collect(node: Nodes) {
-    if (node.type === "inlineCode") {
-      const start = node.position?.start.offset;
-      const end = node.position?.end.offset;
-      if (start !== undefined && end !== undefined) {
-        spans.push({ start, end, value: node.value });
-      }
-    }
-    if ("children" in node) node.children.forEach(collect);
-  }
-  collect(markdownParser.parse(text));
-  return spans;
-}
-
+/**
+ * Checks that generated prose reads as text in MDX, which parses `{` and `<`
+ * as expression and element openers outside code spans.
+ * @param text The prose, which may hold Markdown code spans.
+ * @param source What the prose is, for the error message.
+ * @returns `text` unchanged.
+ * @throws When `text` carries `{`, `}`, or `<` outside a code span.
+ */
 export function plainMdxText(text: string, source: string): string {
-  const prose: string[] = [];
-  let cursor = 0;
-  for (const { start, end } of inlineCodeSpans(text)) {
-    prose.push(text.slice(cursor, start));
-    cursor = end;
-  }
-  prose.push(text.slice(cursor));
-  const opener = /[{}<]/.exec(prose.join(" "));
+  const opener = /[{}<]/.exec(text.replaceAll(/`[^`]*`/g, ""));
   if (opener) {
     throw new Error(
       `${source} carries the MDX opener ${opener[0]} outside a code span: ${text}`,

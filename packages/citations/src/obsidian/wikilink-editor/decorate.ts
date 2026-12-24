@@ -1,5 +1,6 @@
-import { RangeSet } from "@codemirror/state";
-import type { DecorationSet, EditorView } from "@codemirror/view";
+// Pure decoration-range computation for the Wikilink Editor Treatment: which
+// scanned links form a Citation, over which range, and with which reconstructed
+// token classes.
 
 import { overlapsSelection } from "@zotlit/obsidian-kit/editor-decoration.ts";
 import type { DocRange } from "@zotlit/obsidian-kit/editor-decoration.ts";
@@ -15,40 +16,53 @@ import type {
 
 import type { WikilinkSpan } from "./scan.ts";
 
-const SEARCH_MATCH_HIGHLIGHT = "obsidian-search-match-highlight";
-
 export interface WikilinkDisplayContext extends WikilinkCitationContext {
+  /**
+   * The selection ranges that reveal raw text, which a blurred editor reports
+   * as none — blur conceals everything, the way Obsidian's own live preview
+   * reads it.
+   *
+   * Known gap: Obsidian's own reveal predicate is selection overlap OR
+   * highlight overlap, and the highlight half — `Editor.addHighlights` ranges
+   * and the search-match set — lives in Obsidian internals with no public
+   * handle. So while a search match highlights a decorated link, Obsidian
+   * reveals its brackets but the widget stays, and the link shows as
+   * `[[@wang2020, p. 7]]` until the highlight clears.
+   *
+   * @see docs/research/wikilink-display-decoration-interaction.md — section 4.1
+   */
   selection: readonly DocRange[];
-  searchHighlights: readonly DocRange[];
+  /**
+   * The document text of one range, which is what decides whether two links
+   * are joined by a `;` into one Citation Run.
+   */
   textBetween: (from: number, to: number) => string;
 }
 
-export function searchMatchHighlights(
-  sources: readonly (DecorationSet | ((view: EditorView) => DecorationSet))[],
-): DocRange[] {
-  const sets = sources.filter((source) => typeof source !== "function");
-  const matches: DocRange[] = [];
-  for (const range = RangeSet.iter(sets); range.value !== null; range.next()) {
-    const spec: unknown = range.value.spec;
-    if (
-      !range.value.point &&
-      typeof spec === "object" &&
-      spec !== null &&
-      "class" in spec &&
-      spec.class === SEARCH_MATCH_HIGHLIGHT
-    ) {
-      matches.push({ from: range.from, to: range.to });
-    }
-  }
-  return matches;
-}
-
+/** One Citation to replace, with everything its widget needs. */
 export interface WikilinkDecoration extends DocRange {
+  /** The Pandoc source of the Citation and the works it names, which a formatted render is keyed by. */
   citation: RunCitationSource;
+  /**
+   * Document offset the Citation starts at — its first `[[`, the offset
+   * Obsidian's own link cache reports — which picks out its occurrence.
+   * {@link DocRange.from} is the narrower inner range the widget replaces.
+   */
   start: number;
+  /** {@link WikilinkSpan.tokenClasses} */
   tokenClasses: readonly string[];
 }
 
+/**
+ * The Citations to replace, in document order — one decoration per Citation
+ * Run, so a run reads as the single grouped Citation export writes.
+ *
+ * Beyond what the shared derivation leaves alone, two exclusions are this
+ * surface's own: an embed, because Obsidian replaces the whole construct and
+ * the Citation Index omits it; and an aliased link, because the alias is the
+ * display the author already chose. Either one also ends a run, since a link
+ * that shows its own text cannot be folded into a neighbour's Citation.
+ */
 export function wikilinkDecorations(
   spans: readonly WikilinkSpan[],
   context: WikilinkDisplayContext,
@@ -66,12 +80,9 @@ export function wikilinkDecorations(
   for (const run of runs) {
     const first = run[0]!.source;
     const last = run.at(-1)!.source;
-    const { from } = first.group;
-    const { to } = last.group;
-    if (
-      overlapsSelection(context.selection, from, to) ||
-      overlapsSelection(context.searchHighlights, from, to)
-    ) {
+    // A run reveals as one unit: any contact with the conceal group of any of
+    // its members brings the whole run's raw text back.
+    if (overlapsSelection(context.selection, first.group.from, last.group.to)) {
       continue;
     }
     const citation = citationOfRun(run);

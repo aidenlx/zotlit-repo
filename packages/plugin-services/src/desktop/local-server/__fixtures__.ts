@@ -1,8 +1,9 @@
+// A Local Server built from its layer over empty settings and dependency stubs.
+
 import type { Settings, SettingsDefinition } from "#core/settings/schema.ts";
 import type { ZoteroPrefSnapshot } from "#core/zotero-pref/service.ts";
 import { Effect, Layer } from "effect";
 
-import { testNotifier } from "@zotlit/obsidian-kit/__fixtures__/notifier.ts";
 import { stubService } from "@zotlit/plugin-kernel/__fixtures__/service-stub.ts";
 import { buildRuntime } from "@zotlit/plugin-kernel/effect-layer.ts";
 
@@ -17,11 +18,14 @@ import {
   PluginSettings,
 } from "#obsidian/settings/service.ts";
 
+/** Settings of a host's `definition`, seeded with `overrides`. */
 interface SeededSettings {
+  /** The host's own; this package's tests pass its platform slices. */
   readonly definition: SettingsDefinition;
   readonly overrides: Partial<Settings>;
 }
 
+/** The real Local Server over empty settings seeded with `settings`. */
 export async function buildLocalServer(
   { definition, overrides }: SeededSettings,
   stack: AsyncDisposableStack,
@@ -39,19 +43,10 @@ export async function buildLocalServer(
   const prefLayer = Layer.succeed(
     ZoteroPref,
     stubService<ZoteroPref["Service"]>("ZoteroPref", {
-      current: Effect.succeed<ZoteroPrefSnapshot>({
-        state: "ready",
-        prefs: new Map(),
-        resolvedProfileDir: null,
-        profileDirOverride: null,
-        dataDirOverride: null,
-        dataDir: "/zotero",
-        databasePath: "/zotero/zotero.sqlite",
-        sourceId: null,
-        acceptedSourceIds: ["a1b2c3d4"],
-        baseAttachmentPath: null,
-        httpPort: null,
-      }),
+      // The Local Server reads only the source id from this snapshot.
+      current: Effect.succeed({
+        sourceId: "a1b2c3d4",
+      } as ZoteroPrefSnapshot),
     }),
   );
   const noteIndexLayer = Layer.succeed(
@@ -67,7 +62,6 @@ export async function buildLocalServer(
       Layer.provideMerge(settingsLayer),
       Layer.provide(prefLayer),
       Layer.provide(noteIndexLayer),
-      Layer.provide(testNotifier().layer),
     ),
     stack,
   );

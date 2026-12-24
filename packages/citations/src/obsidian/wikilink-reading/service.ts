@@ -1,11 +1,15 @@
+// The Wikilink Reading Rendering: it registers the Markdown post-processor,
+// answers which Literature Note a linkpath names, rewrites the Citations it
+// placed when their text changes, and asks the open reading views to render
+// again when something outside their documents changed which links it touches.
 import type {
   DocumentCitations,
   ShownCitation,
 } from "#obsidian/citation-text/present.ts";
 import type { CitationHover } from "#obsidian/citekey-navigation/index.ts";
-import { Effect, Exit, Layer, Scope } from "effect";
-import type { MarkdownPostProcessorContext } from "obsidian";
+import { Effect, Layer } from "effect";
 import { setTooltip } from "obsidian";
+import type { MarkdownPostProcessorContext } from "obsidian";
 
 import { MetadataCache } from "@zotlit/obsidian-kit/obsidian-metadata-cache.ts";
 import { Vault } from "@zotlit/obsidian-kit/obsidian-vault.ts";
@@ -46,13 +50,13 @@ import {
 import { PluginSettings } from "@zotlit/plugin-services/obsidian/settings/service.ts";
 import type { CitationLookupAnswer } from "@zotlit/zotero-reads/contract/citation-lookup.ts";
 
-import type { RenderedRuns, SectionRuns } from "./render.ts";
 import {
   hasInternalLink,
   renderCitationRuns,
   sectionCitationRuns,
   sectionLinktexts,
 } from "./render.ts";
+import type { SectionRuns } from "./render.ts";
 
 import { CitationPopover } from "#obsidian/citation-popover/service.ts";
 import {
@@ -70,6 +74,32 @@ import {
 import { WikilinkDisplaySettings } from "#obsidian/citekey-navigation/wikilink-display-settings.ts";
 import "./style.css";
 
+/**
+ * The Wikilink Reading Rendering: in reading mode a Literature Note wikilink —
+ * and a whole Citation Run of them — shows the citation a style formatted.
+ * Native link presentation stays in place until that render lands, while the
+ * target stays Obsidian's. Hover follows the Hover Action: the Citation Popover
+ * replaces Obsidian's own hover under the popover, and every other action
+ * leaves the link hovering as the link it is. The click follows the
+ * open-as-links choice: a plain click does nothing wherever Citations stay
+ * closed as links — the Citation reads as the static text it is — and every
+ * other click stays Obsidian's.
+ *
+ * A post-processor stays registered for the plugin's lifetime, so source and
+ * display choices are read per render rather than by adding and removing it.
+ *
+ * A section this surface rendered into stays held while Obsidian shows it, and
+ * its Citations are rewritten in place — the same Held Read text, or the fresh
+ * text that replaced it — so a change to what a Citation says moves nothing
+ * else in the view. A change to which links are Citations at all still renders
+ * the views again.
+ *
+ * Two behavior changes come with replacing an anchor's text, both intended and
+ * documented for the user: dragging such a link out of reading mode and the
+ * context menu's Copy carry the rendered citation rather than the raw path.
+ *
+ * @see docs/research/wikilink-display-decoration-interaction.md — section 6
+ */
 export const layerWikilinkReading = Layer.effectDiscard(
   Effect.gen(function* () {
     const host = yield* PluginHost;
@@ -82,61 +112,72 @@ export const layerWikilinkReading = Layer.effectDiscard(
     const citationPopover = yield* CitationPopover;
     const citekeyEditor = yield* CitekeyEditor;
     const bridge = yield* scopedBridge;
-    const context = yield* Effect.context<never>();
-    const run = Effect.runSyncWith(context);
+    const run = Effect.runSyncWith(yield* Effect.context<never>());
 
+    /** The source and display settings that decide what a link displays. */
     const display = new WikilinkDisplaySettings();
+    /** The sections this surface rendered into and Obsidian still shows. */
     const sections = new LiveSections();
+    /** Set when the layer closes, which retires the treatment the post-processor applies. */
     let retired = false;
+    /** What a hover raises its `hover-link` on, and a recovery button its Profile switch. */
     const hoverWorkspace = workspaceTrigger(workspace, run);
 
     const rerender = rerenderReadingViewsIn(workspace);
 
+    /**
+     * The Literature Note each linkpath of a section's native links names, or
+     * null for one that names an ordinary note or nothing. Read before the
+     * scan, which asks it per link.
+     */
     const literatureNoteTargets = Effect.fnUntraced(function* (
       el: HTMLElement,
-      {
-        sourcePath,
-        lookup,
-        renderedAnchors,
-      }: {
-        sourcePath: string;
-        lookup: CitationLookupAnswer | null;
-        renderedAnchors: ReadonlySet<HTMLAnchorElement>;
-      },
+      ctx: MarkdownPostProcessorContext,
+      lookup: CitationLookupAnswer | null,
     ) {
       const targets = new Map<string, LiteratureNoteTarget | null>();
       if (!display.enabled) return targets;
-      for (const linktext of sectionLinktexts(el, renderedAnchors)) {
+      for (const linktext of sectionLinktexts(el)) {
         const target = citationTarget(linktext);
         if (target === null || targets.has(target.linkpath)) continue;
-        const literatureNoteTargetInResult = yield* literatureNoteTargetIn(
-          metadata,
+        targets.set(
           target.linkpath,
-          {
-            sourcePath,
+          yield* literatureNoteTargetIn(metadata, target.linkpath, {
+            sourcePath: ctx.sourcePath,
             lookup,
-          },
+          }),
         );
-        targets.set(target.linkpath, literatureNoteTargetInResult);
       }
       return targets;
     });
 
+    /**
+     * The Citation Runs of a section's native links, which is every run that
+     * has not rendered yet: a rendered run's anchor shows formatted text, so
+     * the scan passes it by.
+     */
     const sectionRuns = (
       el: HTMLElement,
       targets: ReadonlyMap<string, LiteratureNoteTarget | null>,
-      renderedAnchors: ReadonlySet<HTMLAnchorElement>,
     ): SectionRuns =>
-      sectionCitationRuns(
-        el,
-        (linktext) =>
-          wikilinkCitation(linktext, {
-            literatureNote: (linkpath) => targets.get(linkpath) ?? null,
-            enabled: display.enabled,
-          }),
-        renderedAnchors,
+      sectionCitationRuns(el, (linktext) =>
+        wikilinkCitation(linktext, {
+          literatureNote: (linkpath) => targets.get(linkpath) ?? null,
+          enabled: display.enabled,
+        }),
       );
 
+    /**
+     * Gives one rendered Citation what this surface answers for it: the
+     * Citation Popover on hover, in place of the page preview Obsidian answers
+     * a Literature Note link with, and nothing at all on a plain click, in
+     * place of opening that note.
+     *
+     * The listeners sit on the anchor the run rendered into, which is where
+     * the post-processor left the Citation and where Obsidian's own delegated
+     * handlers would have read the link from. They last until `signal` aborts,
+     * which is when the section rewrites and attaches the next ones.
+     */
     const attachPopover = (
       members: readonly RunMember<HTMLAnchorElement>[],
       shown: ShownCitation,
@@ -148,8 +189,12 @@ export const layerWikilinkReading = Layer.effectDiscard(
           citekey: citation.item.citekey,
           indexedKey: citation.indexedKey,
         })),
+        // The occurrence this section shows in the Citation's place, which is
+        // where a note-class style's own note text is read from, however often
+        // the popover reads it again.
         shown,
         where: { surface: "reading" },
+        // Unload interrupts a pending open.
         open: (citekey, pane) => {
           bridge.runAndForget(citekeyEditor.openCitekey(citekey, pane));
         },
@@ -175,6 +220,8 @@ export const layerWikilinkReading = Layer.effectDiscard(
         );
       }
       if (display.clickIntercepted) {
+        // The anchor states what its plain click does, which is what
+        // neutralizes Obsidian's own link cursor and hover colour on it.
         markCitationClick(element, "none", { cursor: false });
         element.addEventListener(
           "click",
@@ -186,26 +233,41 @@ export const layerWikilinkReading = Layer.effectDiscard(
       }
     };
 
+    /**
+     * Shows every Citation Run of a section what the document's Held Read
+     * holds for it. A run that has not rendered collapses into its first
+     * anchor once text is held for it; a run that has keeps that anchor and
+     * its current text until fresh text differs. Native links stay in place
+     * while the read settles.
+     *
+     * @param rendered the runs that already show formatted text, in the order
+     *   they rendered; a run this call renders is appended.
+     * @param signal retires the gesture listeners this call attaches.
+     * @param text the document's Held Read.
+     * @param targets the Literature Note each linkpath of the section names.
+     * @returns how many Citations show their formatted text.
+     */
     const show = (
       el: HTMLElement,
       ctx: MarkdownPostProcessorContext,
       {
-        candidates,
-        diagnosedAnchors,
         rendered,
         signal,
         text,
+        targets,
       }: {
-        candidates: SectionRuns;
-        diagnosedAnchors: Set<HTMLAnchorElement>;
-        rendered: RenderedRuns;
+        rendered: SectionRuns;
         signal: AbortSignal;
         text: Held<DocumentCitations>;
+        targets: ReadonlyMap<string, LiteratureNoteTarget | null>;
       },
     ): number => {
-      const runs = [...rendered.keys(), ...candidates].sort((a, b) =>
+      const runs = [...rendered, ...sectionRuns(el, targets)].sort((a, b) =>
         documentOrder(a[0]!.source, b[0]!.source),
       );
+      // Which occurrence each Citation of the section is, so a
+      // position-dependent style shows every one of them the text rendered
+      // for its own place.
       const citations = runs.map((members) => citationOfRun(members));
       const failure = text.value.presentationFailure;
       renderProfileRecovery(
@@ -221,32 +283,32 @@ export const layerWikilinkReading = Layer.effectDiscard(
         for (const { source } of runs.flat()) {
           source.dataset["citationPresentationError"] = "profile";
           setTooltip(source, diagnostic);
-          diagnosedAnchors.add(source);
         }
       }
       const coordinates = sectionCoordinates(citations, sectionRange(ctx, el));
       const contents = citations.map((citation, index) =>
         citationContent(citation, text.value, coordinates[index]),
       );
-      const shown = renderCitationRuns(
-        runs,
-        (members, index) => {
-          const content = contents[index] ?? null;
-          const restore = rendered.get(members);
-          if (restore === undefined) return content;
-          if (content !== null) {
-            showCitation(members[0]!.source, content, "suppress");
-          } else if (text.status === "fresh") {
-            restore();
-            rendered.delete(members);
-          }
-          return null;
-        },
-        rendered,
-      );
+      // A run that rendered before keeps its one anchor: the collapse never
+      // runs on it again, and its text follows the fresh content where there
+      // is one.
+      const collapsed = new Set(rendered);
+      const shown = renderCitationRuns(runs, (members, index) => {
+        const content = contents[index] ?? null;
+        if (!collapsed.has(members)) {
+          if (content !== null) rendered.push(members);
+          return content;
+        }
+        if (content !== null)
+          showCitation(members[0]!.source, content, "suppress");
+        return null;
+      });
       if (!display.popoverHover && !display.clickIntercepted) return shown;
       for (const [index, members] of runs.entries()) {
-        if (!rendered.has(members)) continue;
+        // A run the style formatted no text for keeps Obsidian's own link,
+        // hover and click and all; only the Citation this surface rendered
+        // carries the popover.
+        if (!rendered.includes(members)) continue;
         attachPopover(
           members,
           { citation: citations[index]!, at: coordinates[index] },
@@ -256,47 +318,39 @@ export const layerWikilinkReading = Layer.effectDiscard(
       return shown;
     };
 
+    /**
+     * Holds one rendered section and shows its Citations, which are rewritten
+     * in place for as long as Obsidian shows the section.
+     */
     const process = (
       el: HTMLElement,
       ctx: MarkdownPostProcessorContext,
     ): void => {
       if (isDraftMarkdown(el)) return;
       if (retired) return;
+      // Any internal link, Citation or not: a link whose Item gains a native
+      // citation key at the next snapshot rebuild becomes a Citation in place.
       if (!hasInternalLink(el)) return;
-      const rendered: RenderedRuns = new Map();
-      const diagnosedAnchors = new Set<HTMLAnchorElement>();
-      let gestures: Scope.Closeable | undefined;
+      /** The runs that show formatted text, each collapsed into its first anchor. */
+      const rendered: SectionRuns = [];
+      /** Retires the gesture listeners the previous rewrite attached. */
+      let gestures = new AbortController();
       const rewrite = Effect.gen(function* () {
         if (retired) return;
-        if (gestures !== undefined) yield* Scope.close(gestures, Exit.void);
-        gestures = yield* Scope.make();
-        const signal = yield* Effect.abortSignal.pipe(Scope.provide(gestures));
+        gestures.abort();
+        gestures = new AbortController();
+        const signal = gestures.signal;
+        // Read only once a Citation is on screen, so a section that writes none
+        // waits for nothing.
         const file = yield* vault.getFileByPath(ctx.sourcePath);
         const text = file === null ? null : yield* citationText.peek(file.path);
         if (text === null) return;
-        for (const anchor of diagnosedAnchors) {
-          anchor.removeAttribute("aria-label");
-          delete anchor.dataset["citationPresentationError"];
-        }
-        diagnosedAnchors.clear();
-        const renderedAnchors = new Set(
-          [...rendered.keys()].flatMap((members) =>
-            members.map(({ source }) => source),
-          ),
+        const targets = yield* literatureNoteTargets(
+          el,
+          ctx,
+          text.value.lookup,
         );
-        const targets = yield* literatureNoteTargets(el, {
-          sourcePath: ctx.sourcePath,
-          lookup: text.value.lookup,
-          renderedAnchors,
-        });
-        const candidates = sectionRuns(el, targets, renderedAnchors);
-        const shown = show(el, ctx, {
-          candidates,
-          diagnosedAnchors,
-          rendered,
-          signal,
-          text,
-        });
+        const shown = show(el, ctx, { rendered, signal, text, targets });
         if (shown > 0) {
           yield* Effect.logTrace("Rendered wikilink citations").pipe(
             Effect.annotateLogs({ path: ctx.sourcePath, count: shown }),
@@ -309,9 +363,16 @@ export const layerWikilinkReading = Layer.effectDiscard(
 
     host.registerMarkdownPostProcessor((el, ctx) => process(el, ctx));
     yield* forkEach(display.redraws(settings.changes), () => rerender);
+    // Creating, deleting, or renaming a Literature Note changes which links
+    // are Citations without changing any document, so every open reading view
+    // renders again. The Note Index reports every moved mapping as `changed`,
+    // and its one Full Scan per session as `indexed`.
     yield* forkEach(notes.changes, (change) =>
       change.type === "frontmatter-changed" ? undefined : rerender,
     );
+    // What a placed Citation says follows its document's Held Read: the live
+    // sections of that document rewrite on its change, and every live section
+    // rewrites when all text goes stale.
     yield* forkEach(citationText.events, (event) =>
       event.type === "changed"
         ? sections.refresh(event.path)
@@ -319,15 +380,18 @@ export const layerWikilinkReading = Layer.effectDiscard(
           ? sections.refresh()
           : undefined,
     );
+    // A reading view holds the text this layer wrote, so the views render
+    // again without it once it is gone.
     yield* retireReadingSurface(workspace, () => {
       retired = true;
     });
   }).pipe(withLogCategory("wikilink-reading")),
 );
 
+/** Sorts two nodes into document order. */
 function documentOrder(a: Node, b: Node): number {
   if (a === b) return 0;
-  return (a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0
+  return a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING
     ? -1
     : 1;
 }

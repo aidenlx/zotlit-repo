@@ -1,3 +1,4 @@
+// Real insertion flow over an in-memory Zotero database and a controllable Template.
 import { Effect, Layer } from "effect";
 import { stubService } from "@zotlit/plugin-kernel/__fixtures__/service-stub.ts";
 import { AnnotationRepository } from "@zotlit/annotations/obsidian/annotation-repository/service.ts";
@@ -7,8 +8,7 @@ import { profileReader } from "#__fixtures__/profile/reader.ts";
 import { Profile } from "#obsidian/profile/service.ts";
 import { defaults } from "#__fixtures__/settings.ts";
 import { PluginSettings } from "@zotlit/plugin-services/obsidian/settings/service.ts";
-import { Template } from "#obsidian/template/service.ts";
-import type { TemplateFailure } from "#obsidian/template/service.ts";
+import { Template, templateFailure } from "#obsidian/template/service.ts";
 import { UseLedger } from "@zotlit/plugin-services/obsidian/use-ledger/service.ts";
 import { ZoteroPref } from "@zotlit/plugin-services/core/zotero-pref/service.ts";
 import type { ZoteroPrefSnapshot } from "@zotlit/plugin-services/core/zotero-pref/service.ts";
@@ -33,7 +33,7 @@ values (2,1,0,'application/pdf','storage:paper.pdf');
 
 export function annotationAction(
   request: AnnotationInsertRequest,
-  render: Effect.Effect<AnnotationInsert, TemplateFailure>,
+  render: Effect.Effect<AnnotationInsert, unknown>,
   services: {
     repository?: AnnotationRepository["Service"];
     ledger?: UseLedger["Service"];
@@ -49,7 +49,7 @@ export function annotationAction(
     Layer.mock(Profile, { profileOf: (file) => Effect.sync(() => profileReader().profileOf(file)) }),
     Layer.mock(ExcerptPreparation, { forCard: () => Effect.succeed({ helper: null, summary: () => summary }) }),
     Layer.mock(Template, {
-      renderProfileAnnotation: () => render.pipe(Effect.map((result) => { summary = result.summary; return result.text; })),
+      renderProfileAnnotation: () => render.pipe(Effect.map((result) => { summary = result.summary; return result.text; }), Effect.mapError((error) => templateFailure(error))),
       renderCitation: () => Effect.succeed(""),
     }),
     services.repository ? Layer.succeed(AnnotationRepository, services.repository) : Layer.mock(AnnotationRepository, {}),

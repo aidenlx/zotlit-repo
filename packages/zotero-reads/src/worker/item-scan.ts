@@ -1,5 +1,6 @@
+// Bounded enumeration shared by Item Index builds and whole-Library batch selection.
 import { Effect, Stream } from "effect";
-// oxlint-disable-next-line no-restricted-imports -- ItemQueryScheduler preserves MessageChannel scheduling and bounds the work of a scan or a search per turn.
+// oxlint-disable-next-line no-restricted-imports -- ItemQueryScheduler preserves MessageChannel scheduling and bounds the batch merge's work per turn.
 import { Scheduler } from "effect";
 
 import { getIndexedItemRowsRange, getItemIDBounds } from "@zotlit/db";
@@ -9,63 +10,57 @@ import { makeSortedRuns } from "@zotlit/shared/sorted-runs";
 
 import { read } from "./connection.ts";
 
+/** Item IDs one scan read spans; a sparse range reads fewer rows. */
 const SCAN_ID_SPAN = 500;
 
+/** Rows one merge step of the newest-first sort orders. */
 const MERGE_STEP_ROWS = 500;
 
-export const withItemQueryScheduler = <A, E, R>(
-  effect: Effect.Effect<A, E, R>,
-): Effect.Effect<A, E, R> =>
-  Effect.provideService(effect, Scheduler.Scheduler, new ItemQueryScheduler());
-
-export type ReadWith<E> = <A>(
-  f: (client: ZoteroDatabase) => A,
-) => Effect.Effect<A, E>;
-
-export const scanIndexedItemPages = <A, E>(
-  readWith: ReadWith<E>,
-  libraryID: number,
-  page: (client: ZoteroDatabase, rows: IndexedItemScanRow[]) => A,
-): Stream.Stream<A, E> =>
+/** The caller keeps `client` borrowed until the stream finishes or is interrupted. */
+export const scanIndexedItems = (client: ZoteroDatabase, libraryID: number) =>
   Stream.unwrap(
     Effect.map(
-      readWith((c) => getItemIDBounds(c, libraryID)),
+      read(client, (c) => getItemIDBounds(c, libraryID)),
       (bounds) =>
         bounds === null
           ? Stream.empty
           : Stream.unfold(
               bounds.min,
+              // Untraced: runs once per Item ID span of the scan.
               Effect.fnUntraced(function* (from: number) {
                 if (from > bounds.max) return undefined;
                 yield* Effect.yieldNow;
                 const to = from + SCAN_ID_SPAN;
-                const result = yield* readWith((c) =>
-                  page(c, getIndexedItemRowsRange(c, libraryID, { from, to })),
+                const rows = yield* read(client, (c) =>
+                  getIndexedItemRowsRange(c, libraryID, { from, to }),
                 );
-                return [result, to] as const;
+                return [rows, to] as const;
               }),
             ),
     ),
   );
 
-export const scanIndexedItems = (client: ZoteroDatabase, libraryID: number) =>
-  scanIndexedItemPages(
-    (f) => read(client, f),
-    libraryID,
-    (_client, rows) => rows,
-  );
-
-export const readIndexedItemIDs = Effect.fn("readIndexedItemIDs")(function* (
-  client: ZoteroDatabase,
-  libraryID: number,
-) {
-  const sorted = makeSortedRuns<IndexedItemScanRow>((a, b) => {
-    if (a.dateModified !== b.dateModified)
-      return a.dateModified < b.dateModified ? 1 : -1;
-    return a.key < b.key ? -1 : a.key > b.key ? 1 : 0;
-  }, MERGE_STEP_ROWS);
-  yield* Stream.runForEach(scanIndexedItems(client, libraryID), (rows) =>
-    Effect.sync(() => sorted.add(rows)),
-  );
-  return (yield* sorted.ordered).map((row) => row.itemID);
-}, withItemQueryScheduler);
+/** Preserve newest-first batch order while the scan and merge share the worker. */
+export const readIndexedItemIDs = Effect.fn("readIndexedItemIDs")(
+  function* (client: ZoteroDatabase, libraryID: number) {
+    const sorted = makeSortedRuns<IndexedItemScanRow>(
+      (a, b) =>
+        (a.dateModified < b.dateModified
+          ? 1
+          : a.dateModified > b.dateModified
+            ? -1
+            : 0) || (a.key < b.key ? -1 : a.key > b.key ? 1 : 0),
+      MERGE_STEP_ROWS,
+    );
+    yield* Stream.runForEach(scanIndexedItems(client, libraryID), (rows) =>
+      Effect.sync(() => sorted.add(rows)),
+    );
+    return (yield* sorted.ordered()).map((row) => row.itemID);
+  },
+  (effect) =>
+    Effect.provideService(
+      effect,
+      Scheduler.Scheduler,
+      new ItemQueryScheduler(),
+    ),
+);

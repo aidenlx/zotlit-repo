@@ -2,8 +2,8 @@ import type {
   AnnotationRecord,
   AnnotationSource,
 } from "#obsidian/annotation-repository/service.ts";
+import { Cause, Data, Effect } from "effect";
 import type { Scope } from "effect";
-import { Cause, Effect, Schema } from "effect";
 
 import {
   annotationTypeToName,
@@ -24,18 +24,23 @@ import type { EffectBridge } from "@zotlit/plugin-kernel/effect-bridge.ts";
 import { recover } from "@zotlit/plugin-kernel/effect-cause.ts";
 import { withLogCategory } from "@zotlit/plugin-kernel/effect-log.ts";
 import { ZoteroPref } from "@zotlit/plugin-services/core/zotero-pref/service.ts";
-import { libraryFilePaths } from "@zotlit/plugin-services/obsidian/library-source/paths.ts";
 import { ZoteroReads } from "@zotlit/zotero-reads/client/service.ts";
 import type { ZoteroReadsApi } from "@zotlit/zotero-reads/client/service.ts";
 import { parseIndexedKey } from "@zotlit/zotero-types/keys";
 
 import type { ExcerptRequest } from "./contract.ts";
 
+/** The reads one excerpt request resolves through. */
 export type ExcerptRequestReads = Pick<
   ZoteroReadsApi,
   "AttachmentSources" | "DatabaseIdentity"
 >;
 
+/**
+ * The file inputs one saved Annotation resolves through, under the paths of
+ * the active source, or `null` where nothing can: no Annotation Source, a data
+ * directory that moves during the read, or a database that cannot answer.
+ */
 export function savedExcerptRequestFor(input: {
   annotation: AnnotationRecord;
   source: AnnotationSource | null;
@@ -44,20 +49,23 @@ export function savedExcerptRequestFor(input: {
   return Effect.gen(function* () {
     if (!source) return null;
     const reads = yield* ZoteroReads;
-    const paths = yield* libraryFilePaths;
-    const zoteroPref = yield* ZoteroPref;
+    const pref = yield* ZoteroPref;
+    const { dataDir, baseAttachmentPath } = yield* pref.current;
     return yield* readSavedExcerptRequest({
       annotation,
       source,
-      paths,
+      paths: { dataDir, baseAttachmentPath },
       snapshot: reads.snapshot,
-      dataDir: Effect.map(libraryFilePaths, (current) => current.dataDir).pipe(
-        Effect.provideService(ZoteroPref, zoteroPref),
-      ),
+      dataDir: Effect.map(pref.current, (current) => current.dataDir),
     });
   });
 }
 
+/**
+ * {@link savedExcerptRequestFor} for Promise callers: the Annotation
+ * Popover core. Unload
+ * interrupts a pending read, which then resolves to `null`.
+ */
 export function savedExcerptRequestOver(services: {
   readonly reads: ZoteroReads["Service"];
   readonly pref: ZoteroPref["Service"];
@@ -78,12 +86,18 @@ export function savedExcerptRequestOver(services: {
     );
 }
 
+/**
+ * The request of a saved Annotation under `paths`, read from one Snapshot so
+ * the identity and the attachment come from one database; `null` where the
+ * data directory moves away from `paths` during the read, or the read fails.
+ */
 function readSavedExcerptRequest<E>(options: {
   annotation: AnnotationRecord;
   source: AnnotationSource;
   paths: AttachmentPathContext;
   snapshot: Effect.Effect<ExcerptRequestReads, E, Scope.Scope>;
-  dataDir: Effect.Effect<string | null>;
+  /** The data directory as it stands now. */
+  dataDir: Effect.Effect<string>;
 }): Effect.Effect<ExcerptRequest | null> {
   const { annotation, source, paths } = options;
   return Effect.gen(function* () {
@@ -92,6 +106,8 @@ function readSavedExcerptRequest<E>(options: {
     return (yield* options.dataDir) === paths.dataDir ? request : null;
   }).pipe(
     Effect.scoped,
+    // A failed read, as a throw from a reader, resolves to nothing; an
+    // interrupt passes through.
     recover(
       (cause) =>
         Effect.logDebug("No excerpt request: the database did not answer").pipe(
@@ -106,6 +122,10 @@ function readSavedExcerptRequest<E>(options: {
   );
 }
 
+/**
+ * Resolves file inputs only when the selected source identifies this database.
+ * Fails where the database cannot answer.
+ */
 export function excerptRequest(options: {
   annotation: AnnotationRecord;
   source: AnnotationSource;
@@ -119,6 +139,12 @@ export function excerptRequest(options: {
   );
 }
 
+/**
+ * The database facts an excerpt request is verified and resolved against: the
+ * database's identity, and the parent context of the attachment `parentKey`
+ * names, with that attachment, `null` where the database holds none. Pass
+ * Snapshot-bound reads, so both facts come from one database.
+ */
 export function excerptInputs(reads: ExcerptRequestReads, parentKey: string) {
   return Effect.all(
     [
@@ -144,26 +170,11 @@ export function excerptInputs(reads: ExcerptRequestReads, parentKey: string) {
   );
 }
 
-export function annotationAttachmentFrom(options: {
-  annotation: AnnotationRecord;
-  source: AnnotationSource;
-  identity: ZoteroDatabaseIdentity;
-  attachment: Attachment | null;
-}): Attachment | null {
-  const { annotation, source, identity, attachment } = options;
-  const compatible =
-    source.kind === "zotero-local-api"
-      ? identity.serverID === source.serverID
-      : identity.serverID === source.database.serverID &&
-        identity.userID === source.database.userID &&
-        identity.localUserKey === source.database.localUserKey;
-  if (!compatible || !attachment || !parseIndexedKey(annotation.key))
-    return null;
-  if (source.kind === "zotero-db" && source.libraryID !== attachment.libraryID)
-    return null;
-  return attachment;
-}
-
+/**
+ * {@link excerptRequest} over database facts already read: the database's
+ * identity and the Annotation's parent attachment, `null` where the database
+ * holds none.
+ */
 export function excerptRequestFrom(options: {
   annotation: AnnotationRecord;
   source: AnnotationSource;
@@ -171,10 +182,18 @@ export function excerptRequestFrom(options: {
   attachment: Attachment | null;
   paths: AttachmentPathContext;
 }): ExcerptRequest | null {
-  const { annotation, source, paths } = options;
-  const attachment = annotationAttachmentFrom(options);
+  const { annotation, source, identity, attachment, paths } = options;
+  const compatible =
+    source.kind === "zotero-local-api"
+      ? identity.serverID === source.serverID
+      : identity.serverID === source.database.serverID &&
+        identity.userID === source.database.userID &&
+        identity.localUserKey === source.database.localUserKey;
+  if (!compatible) return null;
   const key = parseIndexedKey(annotation.key);
-  if (paths.dataDir === null || !attachment || !key) return null;
+  if (!attachment || !key) return null;
+  if (source.kind === "zotero-db" && source.libraryID !== attachment.libraryID)
+    return null;
   return {
     annotation,
     source,
@@ -189,29 +208,30 @@ export function excerptRequestFrom(options: {
   };
 }
 
+/** The reads {@link excerptRequestForKey} resolves one Indexed Key through. */
 export type ExcerptKeyReads = Pick<
   ZoteroReadsApi,
   "AnnotationSources" | "DatabaseIdentity" | "Libraries"
 >;
 
-export interface ExcerptFilesUnavailable {
-  readonly kind: "files-unavailable";
-  readonly annotation: AnnotationRecord;
-}
+/** A read of the database failed; `message` is the reader's own. */
+export class ExcerptSourceUnavailable extends Data.TaggedError(
+  "ExcerptSourceUnavailable",
+)<{ readonly message: string }> {}
 
-export class ExcerptSourceUnavailable extends Schema.TaggedError<
-  ExcerptSourceUnavailable,
-  { readonly brand: unique symbol }
->()("ExcerptSourceUnavailable", { message: Schema.String }) {}
-
+/**
+ * The excerpt request of the Annotation with Indexed Key `key`, read from the
+ * database, or `null` where the source holds no Library of the key, no
+ * Annotation has the key, or its Attachment is gone. Any Annotation type
+ * yields a request; the caller decides whether it has an Excerpt Image. Pass
+ * Snapshot-bound reads, so every fact comes from one database. Fails with
+ * {@link ExcerptSourceUnavailable} where a read fails.
+ */
 export function excerptRequestForKey(options: {
   reads: ExcerptKeyReads;
   key: string;
   paths: AttachmentPathContext;
-}): Effect.Effect<
-  ExcerptRequest | ExcerptFilesUnavailable | null,
-  ExcerptSourceUnavailable
-> {
+}): Effect.Effect<ExcerptRequest | null, ExcerptSourceUnavailable> {
   const { reads, key, paths } = options;
   return Effect.gen(function* () {
     const [libraries, identity] = yield* Effect.all(
@@ -232,7 +252,7 @@ export function excerptRequestForKey(options: {
       (entry) => entry.itemID === annotation.parentItemID,
     );
     if (!attachment) return null;
-    const input = {
+    return excerptRequestFrom({
       annotation: annotationRecordOf(annotation, attachment),
       source: {
         kind: "zotero-db",
@@ -244,27 +264,26 @@ export function excerptRequestForKey(options: {
       },
       identity,
       attachment,
-    } as const;
-    if (paths.dataDir === null)
-      return annotationAttachmentFrom(input)
-        ? ({
-            kind: "files-unavailable",
-            annotation: input.annotation,
-          } satisfies ExcerptFilesUnavailable)
-        : null;
-    return excerptRequestFrom({ ...input, paths });
+      paths,
+    });
   }).pipe(
-    Effect.mapError((error) =>
-      ExcerptSourceUnavailable.make({
-        message:
-          error instanceof Error && error.message
-            ? error.message
-            : String(error),
-      }),
+    Effect.mapError(
+      (error) =>
+        new ExcerptSourceUnavailable({
+          message:
+            error instanceof Error && error.message
+              ? error.message
+              : String(error),
+        }),
     ),
   );
 }
 
+/**
+ * The Annotation record an excerpt request carries, from the Annotation's row
+ * and its parent `attachment`. `position` defaults to the row's position read
+ * by the attachment's content type.
+ */
 export function annotationRecordOf(
   annotation: Annotation,
   attachment: Attachment,

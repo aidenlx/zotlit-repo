@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
+import { formatItemDate, parseItemDate, parseOriginalDate } from "./zt-date.ts";
 import type { ItemDate } from "./zt-date.ts";
-import { formatItemDate, parseItemDate } from "./zt-date.ts";
 
 describe("parseItemDate", () => {
   it("returns null for null/undefined/empty input", () => {
@@ -42,6 +42,9 @@ describe("parseItemDate", () => {
   });
 
   it("drops the spurious day in Zotero's Y-00-D misparse to year", () => {
+    // Zotero parses '01 2003' as day=01, no month — the day is meaningless;
+    // surfacing it as `year` preserves the sortable year and avoids inventing
+    // an unsupported Temporal type for "year + day without month".
     const parsed = parseItemDate("2003-00-01 01 2003");
     expect(parsed).toEqual<ItemDate>({
       kind: "year",
@@ -80,6 +83,8 @@ describe("parseItemDate", () => {
   });
 
   it("treats a non-multipart raw value as text verbatim", () => {
+    // Zotero's storage layer always writes multipart, but a hand-edited DB
+    // (or pre-Zotero-4 leftover) could carry a raw string.
     const parsed = parseItemDate("in press");
     expect(parsed).toEqual<ItemDate>({
       kind: "text",
@@ -93,6 +98,9 @@ describe("parseItemDate", () => {
   });
 
   it("degrades an impossible full date to yearMonth (Feb 30)", () => {
+    // The multipart regex accepts day 00-31 without per-month validation;
+    // Temporal rejects Feb 30 with overflow:'reject'. Falling through to
+    // yearMonth keeps a sortable signal instead of throwing on a dirty row.
     const parsed = parseItemDate("2015-02-30 February 30, 2015");
     expect(parsed?.kind).toBe("yearMonth");
     if (parsed?.kind !== "yearMonth") throw new Error("expected yearMonth");
@@ -113,6 +121,20 @@ describe("parseItemDate", () => {
     expect(parsed.value.equals(Temporal.PlainDate.from("2024-02-29"))).toBe(
       true,
     );
+  });
+});
+
+describe("parseOriginalDate", () => {
+  it.each([
+    ["1850-03-00 March 1850", "1850-03"],
+    ["March 1850", "1850-03"],
+    ["1850-03-02", "1850-03-02"],
+    ["c. 350 BCE", "c. 350 BCE"],
+  ])("reads %j as Zotero 11 stores it", (raw, text) => {
+    const parsed = parseOriginalDate(raw);
+
+    expect(String(parsed)).toBe(text);
+    expect(parsed?.raw).toBe(raw);
   });
 });
 

@@ -1,7 +1,0 @@
-.zt-root [data-query-vault-cell] :is(input:not([type="checkbox"]), textarea) {
-  all: revert-layer;
-}
-
-.zt-root input[data-query-vault-checkbox] {
-  margin: 0;
-}

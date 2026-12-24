@@ -1,21 +1,19 @@
 // @vitest-environment happy-dom
-import { forceParsing } from "@codemirror/language";
-import type { Extension } from "@codemirror/state";
 import { EditorState } from "@codemirror/state";
+import type { Extension } from "@codemirror/state";
 import { EditorView } from "@codemirror/view";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { windowMigration } from "@zotlit/obsidian-kit/__fixtures__/window-migration.ts";
 import { themeHook } from "@zotlit/plugin-kernel/theme-hooks.ts";
-
-import { codePane } from "./editor-extension.ts";
-
 import {
   eta,
   jsonRule,
   liquidTemplate,
   templateHighlighting,
-} from "#core/language/index.ts";
+} from "@zotlit/workbench/language";
+
+import { codePane } from "./editor-extension.ts";
 
 let view: EditorView | null = null;
 afterEach(() => {
@@ -32,10 +30,10 @@ function mount(doc: string, language: Extension) {
     }),
     parent: document.body,
   });
-  forceParsing(view, view.state.doc.length, Infinity);
   return view;
 }
 
+/** The text under each element of one hook class, in document order. */
 function texts(editor: EditorView, hook: string): string[] {
   return [...editor.contentDOM.querySelectorAll(`.${hook}`)].map(
     (element) => element.textContent,
@@ -129,6 +127,10 @@ describe("template token hooks", () => {
   });
 });
 
+/**
+ * A code pane in `document.body`, closed when its scope ends. Declared after
+ * the window-migration stub, it closes before the stub is restored.
+ */
 function codePaneEditor(doc: string) {
   const editor = new EditorView({
     state: EditorState.create({ doc, extensions: [codePane] }),
@@ -160,6 +162,8 @@ describe("code panes", () => {
   });
 
   it("takes the document it stands in as its root when it takes focus, though no move was told", () => {
+    // Obsidian tells of a move when the element shows, which an editor in a
+    // closed popover does not.
     using _host = windowMigration();
     using pane = codePaneEditor("{{ zt.title }}");
     const { editor } = pane;

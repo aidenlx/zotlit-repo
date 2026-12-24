@@ -1,23 +1,9 @@
+// The platform file boundary for renderer ownership tests.
 import { DateTime, Effect, FileSystem, Layer, Option } from "effect";
+import type { open } from "node:fs/promises";
 import { stubService } from "@zotlit/plugin-kernel/__fixtures__/service-stub.ts";
 
-export interface ExcerptFileHandle {
-  stat(): Promise<{ size: number; mtimeMs: number }>;
-  read(
-    buffer: Uint8Array,
-    offset: number,
-    length: number,
-    position: number,
-  ): Promise<{ bytesRead: number }>;
-  close(): Promise<void>;
-}
-
-export type OpenExcerptFile = (
-  path: string,
-  flags: "r",
-) => Promise<ExcerptFileHandle>;
-
-export function layerExcerptFiles(openFile: OpenExcerptFile) {
+export function layerExcerptFiles(openFile: typeof open) {
   return Layer.succeed(
     FileSystem.FileSystem,
     FileSystem.makeNoop({

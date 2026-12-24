@@ -3,6 +3,7 @@ import { onTestFinished } from "vitest";
 import { Layer } from "effect";
 import { buildRuntime } from "#effect-layer.ts";
 
+/** A test-owned runtime for a legacy consumer of fixture Streams. */
 export function testRuntime() {
   const stack = new AsyncDisposableStack();
   onTestFinished(() => stack.disposeAsync());

@@ -11,20 +11,19 @@
         "name": "@effect/language-service",
         "effectFn": ["inferred-span"],
         "allowedUnstableApis": [
-          "effect/crypto/SecureRandom#uuidV4Unsafe",
           "@effect/platform-browser",
           "@effect/platform-node",
           "@effect/vitest",
           "effect/FileSystem",
           "effect/http",
           "effect/PlatformError",
-          "effect/reactivity",
           "effect/rpc",
           "effect/testing",
           "effect/workers"
         ]
       }
     ],
+    // The desktop host reads Node; lint keeps Node out of the other layers.
     "types": ["node-24"]
   },
   "include": [

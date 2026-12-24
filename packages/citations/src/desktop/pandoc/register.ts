@@ -1,3 +1,8 @@
+// Registers the Native Pandoc Workflow CLI surface.
+//
+// Command, flag, and response text is all hardcoded English: an agent-facing
+// contract surface, not localized UI. See apps/obsidian/policies/cli-text.md.
+
 import type { ProfileStyleReader } from "#obsidian/pandoc/profile-styles.ts";
 import type {
   ResolveDocument,
@@ -6,8 +11,8 @@ import type {
 } from "#obsidian/pandoc/resolve.ts";
 import { Effect, FileSystem, Layer } from "effect";
 import { isAbsolute, relative } from "node:path";
-import type { CliData, CliFlag, CliFlags, TFile } from "obsidian";
 import { normalizePath } from "obsidian";
+import type { App, CliData, CliFlag, CliFlags, TFile } from "obsidian";
 
 import type { VersionedCliHost } from "@zotlit/obsidian-kit/cli-command.ts";
 import {
@@ -21,20 +26,15 @@ import {
   rejectionText,
 } from "@zotlit/obsidian-kit/cli-params.ts";
 import type { CliParamName } from "@zotlit/obsidian-kit/cli-params.ts";
-import { MetadataCache } from "@zotlit/obsidian-kit/obsidian-metadata-cache.ts";
-import { VaultDisk } from "@zotlit/obsidian-kit/obsidian-vault-disk.ts";
-import { Vault } from "@zotlit/obsidian-kit/obsidian-vault.ts";
+import { ObsidianEnv } from "@zotlit/obsidian-kit/obsidian-env.ts";
 import { PluginHost } from "@zotlit/obsidian-kit/plugin-host.ts";
 import { withLogCategory } from "@zotlit/plugin-kernel/effect-log.ts";
 import type { Settings } from "@zotlit/plugin-services/core/settings/schema.ts";
 import { ZoteroPref } from "@zotlit/plugin-services/core/zotero-pref/service.ts";
-import { resolveLiteratureNoteIn } from "@zotlit/plugin-services/obsidian/note-index/service.ts";
+import { resolveIndexedKey } from "@zotlit/plugin-services/obsidian/note-index/service.ts";
 import { PluginSettings } from "@zotlit/plugin-services/obsidian/settings/service.ts";
-import { cannotFail } from "@zotlit/shared/cannot-fail";
-import { encodePrettyJson } from "@zotlit/shared/json";
 import { ZoteroReads } from "@zotlit/zotero-reads/client/service.ts";
 
-import type { CslResponse, DocumentStyleRead } from "./csl.ts";
 import {
   CSL_COMMAND,
   CSL_SELECTOR_MESSAGE,
@@ -43,6 +43,7 @@ import {
   resolveCslStyle,
   resolveDocumentCslStyle,
 } from "./csl.ts";
+import type { CslResponse, DocumentStyleRead } from "./csl.ts";
 import {
   createPandocIntegrationHandlers,
   PANDOC_FILES_COMMAND,
@@ -66,8 +67,8 @@ export { CSL_COMMAND };
 
 export interface PandocResolveDeps {
   fileSystem: FileSystem.FileSystem;
-  vault: Pick<Vault["Service"], "getFileByPath">;
-  metadata: Pick<MetadataCache["Service"], "fileCache" | "firstLinkpathDest">;
+  app: App;
+  /** The vault's folder on disk, which the CLI's absolute paths start with. */
   basePath: string;
   reads: Pick<ZoteroReads["Service"], "current" | "reads">;
   zoteroPref: Pick<ZoteroPref["Service"], "current">;
@@ -78,13 +79,17 @@ export interface PandocResolveDeps {
   >;
 }
 
+/**
+ * The `zotlit:resolve`, `zotlit:csl` and Pandoc integration commands. The CSL
+ * store they materialize styles into ages out on its own clock: building the
+ * layer starts evicting the entries that ran out, on the layer's Scope, so the
+ * launch never waits on the sweep and unload interrupts it.
+ */
 export const layerPandocResolve: Layer.Layer<
   never,
   never,
   | PluginHost
-  | VaultDisk
-  | MetadataCache
-  | Vault
+  | ObsidianEnv
   | ZoteroReads
   | ZoteroPref
   | PluginSettings
@@ -95,9 +100,8 @@ export const layerPandocResolve: Layer.Layer<
     yield* reapCslStore().pipe(Effect.forkScoped);
     const host = yield* PluginHost;
     registerPandocResolve(host, {
-      vault: yield* Vault,
-      metadata: yield* MetadataCache,
-      basePath: (yield* VaultDisk).basePath,
+      app: host.app,
+      basePath: (yield* ObsidianEnv).basePath,
       fileSystem: yield* FileSystem.FileSystem,
       reads: yield* ZoteroReads,
       zoteroPref: yield* ZoteroPref,
@@ -173,10 +177,7 @@ export function registerPandocResolve(
         const response = yield* resolveCitations(file, {
           readDocument: (absolutePath) => readDocument(deps, absolutePath),
           resolveIndexedKey: (linkpath, sourcePath) =>
-            Effect.map(
-              resolveLiteratureNoteIn(deps.metadata, linkpath, sourcePath),
-              (note) => note?.indexedKey ?? null,
-            ),
+            resolveIndexedKey(linkpath, sourcePath, deps.app),
           database: {
             describe: () =>
               Effect.zipWith(
@@ -201,9 +202,7 @@ export function registerPandocResolve(
             },
           },
         });
-        return yield* encodePrettyJson(response).pipe(
-          cannotFail("the Pandoc resolve answer is plain data"),
-        );
+        return JSON.stringify(response, null, 2);
       },
       catchRejection((rejection) =>
         JSON.stringify(
@@ -229,9 +228,10 @@ export function registerPandocResolve(
         });
         const { dataDir } = yield* deps.zoteroPref.current;
         const settings = yield* deps.settings.current;
-        const context = yield* Effect.context<never>();
-        const run = Effect.runSyncWith(context);
+        const run = Effect.runSyncWith(yield* Effect.context<never>());
         const profile = profileReaderOf(deps.profile, run);
+        // A native run carries no vault Citation Locale: the installed style
+        // keeps the locale behavior Zotero installed it with.
         const ports = {
           resolve: (styleId: string) =>
             resolveInstalledStyle(dataDir, { styleId }),
@@ -243,8 +243,7 @@ export function registerPandocResolve(
               readStyle: (absolutePath) =>
                 readDocumentStyle(
                   {
-                    vault: deps.vault,
-                    metadata: deps.metadata,
+                    app: deps.app,
                     basePath: deps.basePath,
                     settings,
                     profile,
@@ -253,9 +252,7 @@ export function registerPandocResolve(
                   absolutePath,
                 ),
             });
-        return yield* encodePrettyJson(response).pipe(
-          cannotFail("the Pandoc CSL answer is plain data"),
-        );
+        return JSON.stringify(response, null, 2);
       },
       catchRejection((rejection) =>
         JSON.stringify(flagsInvalidResponse(rejectionText(rejection)), null, 2),
@@ -274,65 +271,63 @@ export function registerPandocResolve(
   });
 }
 
-const readDocumentStyle = Effect.fn("PandocCli.readDocumentStyle")(function* (
+/**
+ * The style one note renders with in Obsidian, read through the boundary every
+ * in-app surface and the built-in export read it through.
+ */
+function readDocumentStyle(
   {
-    vault,
-    metadata,
+    app,
     basePath,
     settings,
     profile,
     profiles,
   }: {
-    metadata: Pick<MetadataCache["Service"], "fileCache">;
-    vault: Pick<Vault["Service"], "getFileByPath">;
+    app: App;
     basePath: string;
     settings: Readonly<Settings>;
     profile: ProfileStyleReader;
     profiles: Pick<ProfileStyles["Service"], "vaultStyleId">;
   },
   absolutePath: string,
-): Effect.fn.Return<DocumentStyleRead> {
-  const file = yield* vaultFile(vault, basePath, absolutePath);
+): DocumentStyleRead {
+  const file = vaultFile(app, basePath, absolutePath);
   if (!file) return { kind: "file-not-found" };
-  const cache = yield* metadata.fileCache(file);
-  const declared = documentPresentation(
-    { getFileCache: () => cache },
-    file,
-    profile,
-  );
+  const declared = documentPresentation(app.metadataCache, file, profile);
   if (declared.kind === "unusable") return declared;
   const { styleId } = effectivePresentation(
     declared.presentation,
     vaultPresentation(settings, profiles),
   );
   return { kind: "read", styleId, source: styleSourceOf(declared) };
-});
+}
 
-const readDocument = Effect.fn("PandocCli.readDocument")(function* (
-  {
-    vault,
-    basePath,
-    metadata,
-  }: Pick<PandocResolveDeps, "vault" | "basePath" | "metadata">,
+/** The note at an absolute path, with the links Obsidian's cache holds for it. */
+function readDocument(
+  { app, basePath }: Pick<PandocResolveDeps, "app" | "basePath">,
   absolutePath: string,
-): Effect.fn.Return<ResolveDocument | null> {
-  const file = yield* vaultFile(vault, basePath, absolutePath);
+): ResolveDocument | null {
+  const file = vaultFile(app, basePath, absolutePath);
   if (!file) return null;
   return {
     sourcePath: file.path,
-    links: (yield* metadata.fileCache(file))?.links ?? [],
+    links: app.metadataCache.getFileCache(file)?.links ?? [],
   };
-});
-
-function vaultFile(
-  vault: PandocResolveDeps["vault"],
-  basePath: string,
-  absolutePath: string,
-): Effect.Effect<TFile | null> {
-  if (!isAbsolute(absolutePath)) return Effect.succeed(null);
-  return vault.getFileByPath(normalizePath(relative(basePath, absolutePath)));
 }
 
+/** The vault file at an absolute path under `basePath`. */
+function vaultFile(
+  app: App,
+  basePath: string,
+  absolutePath: string,
+): TFile | null {
+  if (!isAbsolute(absolutePath)) return null;
+  return app.vault.getFileByPath(
+    normalizePath(relative(basePath, absolutePath)),
+  );
+}
+
+/** One database read per invocation, however many links the document carries. */
 const readItems = Effect.fn("PandocCli.readItems")(function* (
   reads: PandocResolveDeps["reads"],
   indexedKeys: readonly string[],
@@ -347,6 +342,8 @@ const readItems = Effect.fn("PandocCli.readItems")(function* (
     items.set(indexedKey, {
       citationKey:
         ("citationKey" in item.fields ? item.fields.citationKey : null) ?? null,
+      // Every item type `ItemsByIndexedKeys` can return carries `title`; the
+      // check is what narrows Zotero's field union, which includes child items.
       title: ("title" in item.fields ? item.fields.title : null) ?? item.key,
     });
   }

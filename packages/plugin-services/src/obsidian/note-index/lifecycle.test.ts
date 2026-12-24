@@ -21,9 +21,10 @@ import {
   noteIndexOver,
   startup,
 } from "./__fixtures__.ts";
-import type { NoteIndexChange } from "./service.ts";
 import { NoteIndex } from "./service.ts";
+import type { NoteIndexChange } from "./service.ts";
 
+// Recursive YAML aliases fail serialization at the real host boundary.
 it.effect(
   "a failed metadata update leaves the next valid update consumable",
   () =>
@@ -42,8 +43,7 @@ it.effect(
       );
       host.metadataCache.change(file, cache({ itemKey: "ZZZ99999" }));
       yield* index.whenSettled;
-      const indexedItemKeys = yield* index.getIndexedItemKeys;
-      expect(indexedItemKeys).toEqual(["ZZZ99999"]);
+      expect(yield* index.getIndexedItemKeys).toEqual(["ZZZ99999"]);
     }),
 );
 
@@ -62,12 +62,10 @@ it.effect("a failed rename settles whenSettled before scope close", () =>
     );
     const file = host.vault.renameFile("paper.txt", "paper.md");
     yield* index.whenSettled;
-    const indexedItemKeys = yield* index.getIndexedItemKeys;
-    expect(indexedItemKeys).toEqual([]);
+    expect(yield* index.getIndexedItemKeys).toEqual([]);
     host.metadataCache.change(file, cache({ itemKey: "ZZZ99999" }));
     yield* index.whenSettled;
-    const afterChange = yield* index.getIndexedItemKeys;
-    expect(afterChange).toEqual(["ZZZ99999"]);
+    expect(yield* index.getIndexedItemKeys).toEqual(["ZZZ99999"]);
   }),
 );
 
@@ -88,11 +86,11 @@ it.effect(
         cache({ itemKey: "ZZZ99999" }),
       );
       yield* index.whenSettled;
-      const indexedItemKeys = yield* index.getIndexedItemKeys;
-      expect(indexedItemKeys).toEqual(["ZZZ99999"]);
+      expect(yield* index.getIndexedItemKeys).toEqual(["ZZZ99999"]);
     }),
 );
 
+// Host callbacks publish; one consumer applies the ordered input.
 it.effect(
   "applies a burst of published metadata and vault events in arrival order",
   () =>
@@ -112,13 +110,9 @@ it.effect(
       host.vault.deleteFile("paper.md");
       host.metadataCache.change(file, cache({ itemKey: "ZZZ99999" }));
       yield* index.whenSettled;
-      const indexedItemKeys = yield* index.getIndexedItemKeys;
-      expect(indexedItemKeys).toEqual(["ZZZ99999"]);
+      expect(yield* index.getIndexedItemKeys).toEqual(["ZZZ99999"]);
       const received: NoteIndexChange[] = [];
-      for (let i = 0; i < 5; i++) {
-        const item = yield* Queue.take(changes);
-        received.push(item);
-      }
+      for (let i = 0; i < 5; i++) received.push(yield* Queue.take(changes));
       expect(received.map((change) => change.type)).toEqual([
         "changed",
         "frontmatter-changed",
@@ -129,6 +123,7 @@ it.effect(
     }),
 );
 
+// Use the same graph barrier as plugin startup before reading the index.
 it.effect(
   "the built runtime exposes the first scan when layout and cache are ready",
   () =>
@@ -138,16 +133,18 @@ it.effect(
         { enabledAtRuntime: true },
       );
       const stack = yield* Effect.acquireDisposable(
-        Effect.promise(async () => new AsyncDisposableStack()),
+        Effect.tryPromise(async () => new AsyncDisposableStack()),
       );
       const runtime = buildRuntime(noteIndexOver(host), stack);
       yield* Effect.promise(() => runtime.context());
       const index = runtime.runSync(NoteIndex);
-      const notesByItemKey = yield* index.getNotesByItemKey("ABCD2345");
-      expect(notesByItemKey).toEqual([host.vault.files.get("paper.md")!]);
+      expect(yield* index.getNotesByItemKey("ABCD2345")).toEqual([
+        host.vault.files.get("paper.md")!,
+      ]);
     }),
 );
 
+// Legacy ready completed listener registration; whenIndexed was the Full Scan barrier.
 it.effect(
   "cold acquisition registers listeners before layout and whenIndexed waits for the clean cache",
   () =>
@@ -164,11 +161,13 @@ it.effect(
       expect(pending.pollUnsafe()).toBeUndefined();
       host.metadataCache.resolve();
       yield* Fiber.join(pending);
-      const notesByItemKey = yield* index.getNotesByItemKey("ABCD2345");
-      expect(notesByItemKey).toEqual([host.vault.files.get("paper.md")!]);
+      expect(yield* index.getNotesByItemKey("ABCD2345")).toEqual([
+        host.vault.files.get("paper.md")!,
+      ]);
     }),
 );
 
+// Completion covers every queued rename read, including key restoration.
 it.effect("whenSettled waits for queued renames to restore their keys", () =>
   Effect.gen(function* () {
     const host = createNoteHost(
@@ -182,13 +181,11 @@ it.effect("whenSettled waits for queued renames to restore their keys", () =>
     yield* index.whenSettled;
     host.vault.renameFile("first.md", "first.txt");
     host.vault.renameFile("second.md", "second.txt");
-    const indexedItemKeys = yield* index.getIndexedItemKeys;
-    expect(indexedItemKeys).toEqual([]);
+    expect(yield* index.getIndexedItemKeys).toEqual([]);
     host.vault.renameFile("first.txt", "first.md");
     host.vault.renameFile("second.txt", "second.md");
     yield* index.whenSettled;
-    const afterRestore = yield* index.getIndexedItemKeys;
-    expect(afterRestore).toEqual(["ABCD2345", "ZZZ99999"]);
+    expect(yield* index.getIndexedItemKeys).toEqual(["ABCD2345", "ZZZ99999"]);
   }),
 );
 
@@ -213,11 +210,12 @@ it.effect(
       yield* Scope.close(scope, Exit.void);
       yield* Fiber.join(pending);
       yield* index.whenSettled;
-      const indexedItemKeys = yield* index.getIndexedItemKeys;
-      expect(indexedItemKeys).toEqual([]);
+      expect(yield* index.getIndexedItemKeys).toEqual([]);
     }),
 );
 
+// Failure modes: close leaves listeners active, or a pending Full Scan runs
+// after close and changes the index.
 it.effect("scope close stops metadata and vault updates", () =>
   Effect.gen(function* () {
     const host = createNoteHost(
@@ -231,15 +229,12 @@ it.effect("scope close stops metadata and vault updates", () =>
     const index = Context.get(context, NoteIndex);
     yield* index.whenIndexed;
     const file = host.vault.files.get("paper.md")!;
-    const notesByItemKey = yield* index.getNotesByItemKey("ABCD2345");
-    expect(notesByItemKey).toEqual([file]);
+    expect(yield* index.getNotesByItemKey("ABCD2345")).toEqual([file]);
     yield* Scope.close(scope, Exit.void);
     host.metadataCache.change(file, cache({ itemKey: "ZZZ99999" }));
     host.vault.deleteFile("paper.md");
-    const keptNotes = yield* index.getNotesByItemKey("ABCD2345");
-    expect(keptNotes).toEqual([file]);
-    const ignoredNotes = yield* index.getNotesByItemKey("ZZZ99999");
-    expect(ignoredNotes).toEqual([]);
+    expect(yield* index.getNotesByItemKey("ABCD2345")).toEqual([file]);
+    expect(yield* index.getNotesByItemKey("ZZZ99999")).toEqual([]);
   }),
 );
 
@@ -259,18 +254,14 @@ it.effect(
       ).pipe(Effect.forkScoped({ startImmediately: true }));
       const file = host.vault.files.get("paper.md")!;
       host.metadataCache.change(file, cache({ itemKey: "ABCD2345" }));
-      const item = yield* Queue.take(changes);
-      expect(item).toEqual({ type: "changed", file });
-      const frontmatterChange = yield* Queue.take(changes);
-      expect(frontmatterChange).toEqual({
+      expect(yield* Queue.take(changes)).toEqual({ type: "changed", file });
+      expect(yield* Queue.take(changes)).toEqual({
         type: "frontmatter-changed",
         file,
       });
       host.vault.deleteFile("paper.md");
-      const deleteChange = yield* Queue.take(changes);
-      expect(deleteChange).toEqual({ type: "changed", file });
-      const indexedItemKeys = yield* index.getIndexedItemKeys;
-      expect(indexedItemKeys).toEqual([]);
+      expect(yield* Queue.take(changes)).toEqual({ type: "changed", file });
+      expect(yield* index.getIndexedItemKeys).toEqual([]);
     }),
 );
 
@@ -291,11 +282,13 @@ it.effect.each(["layout", "clean-cache"] as const)(
       yield* Scope.close(scope, Exit.void);
       yield* Fiber.join(pending);
       startup(host);
-      const indexedItemKeys = yield* index.getIndexedItemKeys;
-      expect(indexedItemKeys).toEqual([]);
+      expect(yield* index.getIndexedItemKeys).toEqual([]);
     }),
 );
 
+// Failure mode: unload closes the Note Index under a plugin edge whose own
+// teardown still reads it, as a view saving its document on close does, or
+// leaves its listeners behind once that edge has finished.
 it.effect(
   "serves an edge above it on the startup stack until that edge's teardown ends",
   () =>
@@ -319,15 +312,12 @@ it.effect(
       yield* Effect.promise(() => started.promise);
       host.metadataCache.change(file, cache({ itemKey: "ZZZ99999" }));
       yield* index.whenSettled;
-      const notesByItemKey = yield* index.getNotesByItemKey("ZZZ99999");
-      expect(notesByItemKey).toEqual([file]);
+      expect(yield* index.getNotesByItemKey("ZZZ99999")).toEqual([file]);
 
       finish.resolve();
       yield* Effect.promise(() => disposed);
       host.metadataCache.change(file, cache({ itemKey: "QQQ77777" }));
-      const ignoredNotes = yield* index.getNotesByItemKey("QQQ77777");
-      expect(ignoredNotes).toEqual([]);
-      const keptNotes = yield* index.getNotesByItemKey("ZZZ99999");
-      expect(keptNotes).toEqual([file]);
+      expect(yield* index.getNotesByItemKey("QQQ77777")).toEqual([]);
+      expect(yield* index.getNotesByItemKey("ZZZ99999")).toEqual([file]);
     }),
 );

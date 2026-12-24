@@ -1,12 +1,10 @@
-import type { AddressInfo, Socket } from "node:net";
 import { createServer } from "node:net";
+import type { AddressInfo, Socket } from "node:net";
 import { createContext, runInContext } from "node:vm";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import { stringContaining } from "@zotlit/shared/__fixtures__/matchers";
-
-import type { Packet } from "./zotero-rdp.ts";
 import { evalAsync, openRdpSession } from "./zotero-rdp.ts";
+import type { Packet } from "./zotero-rdp.ts";
 
 function createEvaluator(): (source: string) => Promise<Packet> {
   const context = createContext({ setTimeout });
@@ -55,12 +53,16 @@ describe("evalAsync", () => {
     };
 
     await expect(evalAsync(evaluate, ")", { pause })).resolves.toMatchObject({
-      exceptionMessage: stringContaining("SyntaxError"),
+      exceptionMessage: expect.stringContaining("SyntaxError"),
     });
   });
 });
 
 describe("openRdpSession", () => {
+  /**
+   * A stand-in Zotero that greets and hands out its console actor, and then
+   * answers evaluations only as `onEvaluate` decides.
+   */
   async function fakeZotero(onEvaluate: (socket: Socket) => void) {
     const server = createServer((socket) => {
       const send = (packet: object): void => {

@@ -1,4 +1,6 @@
 import type { Creator, Item } from "#queries/items.ts";
+// ZotLit-specific mapper behavior. Agreement with Zotero across the whole
+// regular-item schema lives in the golden corpus, `zt-csl-item.corpus.test.ts`.
 import { describe, expect, it } from "vitest";
 
 import type { ItemFields } from "@zotlit/zotero-types";
@@ -8,13 +10,15 @@ import { itemToCsl } from "./zt-csl-item.ts";
 import { USER_LIBRARY_ID } from "#lib/constants.ts";
 import { itemBaseFields, resolveVenue } from "#lib/zt-venue.ts";
 
+/** A synced personal account; every fixture item belongs to its library. */
 const USER = {
-  userID: 654321,
-  localUserKey: "XmplKey8",
-  username: "sample-reader",
+  userID: 475425,
+  localUserKey: "v3aG8nQf",
+  username: "aidenlx",
 };
 
-const URI = "http://zotero.org/users/654321/items/ABC12345";
+/** The Item URI `makeItem`'s default key resolves to under {@link USER}. */
+const URI = "http://zotero.org/users/475425/items/ABC12345";
 
 function makeItem(
   fields: { itemType: string } & Record<string, string | null>,
@@ -60,10 +64,10 @@ describe("itemToCsl: identity and type", () => {
   it("keys a group item by the group Item URI", () => {
     const item = makeItem(
       { itemType: "book" },
-      { key: "XMPLITM3", indexedKey: "XMPLITM3g12345", groupID: 12345 },
+      { key: "KX67D9YM", indexedKey: "KX67D9YMg12345", groupID: 12345 },
     );
     expect(itemToCsl(item, USER).id).toBe(
-      "http://zotero.org/groups/12345/items/XMPLITM3",
+      "http://zotero.org/groups/12345/items/KX67D9YM",
     );
   });
 
@@ -72,9 +76,9 @@ describe("itemToCsl: identity and type", () => {
     expect(
       itemToCsl(item, {
         userID: null,
-        localUserKey: "XmplKey8",
+        localUserKey: "v3aG8nQf",
       }).id,
-    ).toBe("http://zotero.org/users/local/XmplKey8/items/ABC12345");
+    ).toBe("http://zotero.org/users/local/v3aG8nQf/items/ABC12345");
   });
 
   it("falls back to the Indexed Key when the account carries no id", () => {

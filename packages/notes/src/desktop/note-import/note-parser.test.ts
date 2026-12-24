@@ -4,10 +4,21 @@ import { join } from "node:path";
 import TurndownService from "turndown";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-import { citekeysToCiteTemplateData } from "@zotlit/db";
-import type { Attachment, CiteRef, CitationVariant, Item } from "@zotlit/db";
+import {
+  buildAnnotationsTemplateData,
+  citekeysToCiteTemplateData,
+} from "@zotlit/db";
+import type {
+  Annotation,
+  AnnotationSources,
+  Attachment,
+  CiteRef,
+  CitationVariant,
+  Item,
+  TemplateAnnotation,
+  TemplateParentItemData,
+} from "@zotlit/db";
 import { makeItem } from "@zotlit/db/item-fixture";
-import { captureLogRecords } from "@zotlit/plugin-kernel/__fixtures__/log-capture.ts";
 import { stubService } from "@zotlit/plugin-kernel/__fixtures__/service-stub.ts";
 import type {
   AttachmentSource,
@@ -20,17 +31,32 @@ import defaultCitation from "@zotlit/templates/defaults/citation.liquid?raw";
 import { TemplateFacade } from "@zotlit/templates/facade";
 import { formatIndexedKey } from "@zotlit/zotero-types/keys";
 
-import type { ParseNoteDeps } from "./note-parser.ts";
 import { noteReferences, parseNote } from "./note-parser.ts";
+import type { ParseNoteDeps } from "./note-parser.ts";
 
-import { annotationSources } from "#__fixtures__/note-import/annotation-sources.ts";
 import { renderAnnotationSources } from "#desktop/template/annotation-render.ts";
 
 const packageRoot = getPackageRoot(import.meta.filename);
 
+// Keep the real DOM-free parsers; only the template-data leg is stubbed.
+vi.mock("@zotlit/db", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@zotlit/db")>();
+  return {
+    ...actual,
+    buildAnnotationsTemplateData: vi.fn(),
+  };
+});
+
+/** The already-read cited Items the parser looks up, by Indexed Key. */
 const citedItem = vi.fn<(indexedKey: string) => Item | undefined>();
+/** The already-read embedded image attachments the parser looks up, by key. */
 const embeddedAttachment = vi.fn<(key: string) => Attachment | undefined>();
 
+/**
+ * Serve a live DB row for each `key -> citationKey` entry in the library of
+ * `groupID` (`null`: the personal library), mirroring how `resolveCitekey`
+ * reads the citekey off the already-read item.
+ */
 function mockDbCitekeys(
   entries: Record<string, string | null>,
   groupID: number | null = null,
@@ -48,9 +74,16 @@ function mockDbCitekeys(
   });
 }
 
-const ITEMS = "http://zotero.org/users/local/XmplLib8/items";
-const ATTACHMENT = `${ITEMS}/XMPLATC4`;
+const ITEMS = "http://zotero.org/users/local/BOtEiq6p/items";
+const ATTACHMENT = `${ITEMS}/T2P8T29G`;
 
+/**
+ * Render cited items as `[@key; @key]`, dropping the unresolved ones. Mirrors
+ * the built-in Citation Template's citation-prop rendering (9.2-CSL #02):
+ * `-@key` when suppressed, `, <labelShort> <locator>` when a locator is
+ * present. Locator/labelShort/suppressAuthor are optional so this stub still
+ * matches every citekey-only test unchanged.
+ */
 const renderCite = (
   items: readonly {
     citationKey: string | null;
@@ -67,6 +100,7 @@ const renderCite = (
     })
     .join("; ")}]`;
 
+/** Stand-in decision port: every source blocks, so no test copies a file. */
 const blockedDecide = vi.fn(
   (path: string, origin: SourceOrigin): AttachmentSource => ({
     approved: false,
@@ -76,18 +110,16 @@ const blockedDecide = vi.fn(
   }),
 );
 
+/** A resolveLink stub echoing the requested vault name as a wikilink embed body. */
 const echoResolveLink = vi.fn(
   (opts: ResolveLinkOptions) => () => `[[${opts.vaultName}]]`,
 );
 
+/** Full {@link ParseNoteDeps} for the resolving path, over the lookup stubs. */
 const deps: ParseNoteDeps = {
-  citedItems: {
-    get: (key: string) => citedItem(key),
-  } satisfies Partial<ReadonlyMap<string, Item>> as ReadonlyMap<string, Item>,
+  citedItems: { get: citedItem } as unknown as ReadonlyMap<string, Item>,
   groupID: null,
-  attachments: {
-    get: (key: string) => embeddedAttachment(key),
-  } satisfies Partial<ReadonlyMap<string, Attachment>> as ReadonlyMap<
+  attachments: { get: embeddedAttachment } as unknown as ReadonlyMap<
     string,
     Attachment
   >,
@@ -97,6 +129,7 @@ const deps: ParseNoteDeps = {
   attachmentImport: { decide: blockedDecide, resolveLink: echoResolveLink },
 };
 
+/** A storage-mode (linkMode 4) attachment row; the common case for note images. */
 function storageAttachment(key: string, filename = "img.png") {
   return { key, path: `storage:${filename}`, linkMode: 4 };
 }
@@ -105,6 +138,11 @@ beforeEach(() => {
   vi.resetAllMocks();
 });
 
+/**
+ * Mirror the real batch renderer: map each key to its render, omitting only
+ * unresolved keys (`null`). Blank callouts stay in the map — the prepass drops
+ * them — so a `() => "  "` stub exercises that guard.
+ */
 const batchRender = (fn: (key: string) => string | null) =>
   vi.fn((keys: readonly string[]) => {
     const out = new Map<string, string>();
@@ -115,6 +153,10 @@ const batchRender = (fn: (key: string) => string | null) =>
     return out;
   });
 
+/**
+ * Wrap body HTML in the schema container `parseNote` gates on, optionally
+ * hoisting `citationItems` onto the container's `data-citation-items`.
+ */
 function note(body: string, version = 10, citationItems?: unknown): string {
   const attr =
     citationItems === undefined
@@ -123,11 +165,13 @@ function note(body: string, version = 10, citationItems?: unknown): string {
   return `<div data-schema-version="${version}"${attr}>${body}</div>`;
 }
 
+/** A `span.citation` mark carrying the URL-encoded `data-citation` payload. */
 function cite(payload: Record<string, unknown>, text = "(citation)"): string {
   const attr = encodeURIComponent(JSON.stringify(payload));
   return `<span class="citation" data-citation="${attr}">${text}</span>`;
 }
 
+/** A `data-annotation` excerpt span carrying the URL-encoded payload. */
 function annot(
   className: string,
   payload: Record<string, unknown>,
@@ -200,10 +244,14 @@ describe("blank lines", () => {
       note("<p>a</p><hr><hr><p>b</p>"),
       deps,
     );
+    // Two horizontal rules between paragraphs survive as raw Turndown output.
     expect(md).toBe("a\n\n---\n\n---\n\nb");
   });
 
   it("keeps a fenced code block's internal blank lines in the note body", () => {
+    // The callout-scoped blank-run collapse (subsumeAnnotationParagraphs)
+    // must not leak into the note body: a fenced block's textContent is
+    // copied verbatim by the fence rule, untouched by this parser.
     const md = parseNote(
       TurndownService,
       note("<pre><code>line1\n\n\n\nline2</code></pre>"),
@@ -221,7 +269,7 @@ describe("highlight annotation", () => {
         "highlight",
         {
           attachmentURI: ATTACHMENT,
-          annotationKey: "XMPLANN6",
+          annotationKey: "C2DF35H3",
           color: "#e56eee",
           pageLabel: "62",
         },
@@ -236,7 +284,7 @@ describe("highlight annotation", () => {
       '[<mark class="zotlit-hl" data-color="magenta" ' +
         'style="background-color: var(--zotlit-hl-magenta, #e56eee);">' +
         "might aid in our understanding</mark>]" +
-        "(zotero://open/library/items/XMPLATC4?annotation=XMPLANN6&page=62)",
+        "(zotero://open/library/items/T2P8T29G?annotation=C2DF35H3&page=62)",
     );
   });
 
@@ -248,7 +296,7 @@ describe("highlight annotation", () => {
           "highlight",
           {
             attachmentURI: ATTACHMENT,
-            annotationKey: "XMPLANN6",
+            annotationKey: "C2DF35H3",
             color: "#2ea8e5",
             pageLabel: "62",
           },
@@ -260,7 +308,7 @@ describe("highlight annotation", () => {
 
     expect(md).toBe(
       "[==🔵might aid in our understanding==]" +
-        "(zotero://open/library/items/XMPLATC4?annotation=XMPLANN6&page=62)",
+        "(zotero://open/library/items/T2P8T29G?annotation=C2DF35H3&page=62)",
     );
   });
 
@@ -274,7 +322,7 @@ describe("highlight annotation", () => {
             "highlight",
             {
               attachmentURI: ATTACHMENT,
-              annotationKey: "XMPLANN6",
+              annotationKey: "C2DF35H3",
               color,
               pageLabel: "62",
             },
@@ -293,7 +341,7 @@ describe("highlight annotation", () => {
       );
 
       expect(md).toBe(
-        "[==👩‍🔬Highlighted text==](zotero://open/library/items/XMPLATC4?annotation=XMPLANN6&page=62)",
+        "[==👩‍🔬Highlighted text==](zotero://open/library/items/T2P8T29G?annotation=C2DF35H3&page=62)",
       );
     },
   );
@@ -308,7 +356,7 @@ describe("highlight annotation", () => {
             "highlight",
             {
               attachmentURI: ATTACHMENT,
-              annotationKey: "XMPLANN6",
+              annotationKey: "C2DF35H3",
               color: "#2ea8e5",
             },
             "Highlighted text",
@@ -323,7 +371,7 @@ describe("highlight annotation", () => {
 
       expect(md).toContain('[<mark class="zotlit-hl" data-color="blue"');
       expect(md).toContain(
-        "](zotero://open/library/items/XMPLATC4?annotation=XMPLANN6)",
+        "](zotero://open/library/items/T2P8T29G?annotation=C2DF35H3)",
       );
     },
   );
@@ -336,7 +384,7 @@ describe("highlight annotation", () => {
           "highlight",
           {
             attachmentURI: ATTACHMENT,
-            annotationKey: "XMPLANN6",
+            annotationKey: "C2DF35H3",
             color: "#e56eee",
           },
           "might aid in our understanding",
@@ -347,7 +395,7 @@ describe("highlight annotation", () => {
 
     expect(md).toContain('[<mark class="zotlit-hl" data-color="magenta"');
     expect(md).toContain(
-      "](zotero://open/library/items/XMPLATC4?annotation=XMPLANN6)",
+      "](zotero://open/library/items/T2P8T29G?annotation=C2DF35H3)",
     );
   });
 });
@@ -361,7 +409,7 @@ describe("underline annotation", () => {
           "underline",
           {
             attachmentURI: ATTACHMENT,
-            annotationKey: "XMPLANN4",
+            annotationKey: "7SUQ86WL",
             color: "#ffd400",
             pageLabel: "62",
           },
@@ -374,7 +422,7 @@ describe("underline annotation", () => {
       '[<u class="zotlit-ul" data-color="yellow" ' +
         'style="text-decoration-color: var(--zotlit-ul-yellow, #ffd400);">' +
         "reference alternative as valu</u>]" +
-        "(zotero://open/library/items/XMPLATC4?annotation=XMPLANN4&page=62)",
+        "(zotero://open/library/items/T2P8T29G?annotation=7SUQ86WL&page=62)",
     );
   });
 });
@@ -443,7 +491,7 @@ describe("annotation edge cases", () => {
         annot(
           "highlight",
           {
-            attachmentURI: "http://zotero.org/groups/9/items/XMPLATC4",
+            attachmentURI: "http://zotero.org/groups/9/items/T2P8T29G",
             annotationKey: "K",
             color: "#ffd400",
           },
@@ -453,7 +501,7 @@ describe("annotation edge cases", () => {
       deps,
     );
     expect(md).toContain(
-      "(zotero://open/groups/9/items/XMPLATC4?annotation=K)",
+      "(zotero://open/groups/9/items/T2P8T29G?annotation=K)",
     );
   });
 
@@ -469,7 +517,7 @@ describe("annotation edge cases", () => {
       ),
       deps,
     );
-    expect(md).toContain("items/XMPLATC4?annotation=K)");
+    expect(md).toContain("items/T2P8T29G?annotation=K)");
     expect(md).not.toContain("page=");
   });
 });
@@ -478,51 +526,26 @@ describe("embedded image resolution", () => {
   const img = (key: string) =>
     `<p><img data-attachment-key="${key}" alt=""></p>`;
 
-  it("omits embedded images whose files the online library does not hold, keeps their alt text, and logs once for the note", () => {
-    embeddedAttachment.mockReturnValue(
-      storageAttachment("XMPLATC5", "diagram.png") as never,
-    );
-    using logs = captureLogRecords();
-    const md = parseNote(
-      TurndownService,
-      note(
-        `<p>Before</p><img data-attachment-key="XMPLATC5" alt="Figure 1"><img data-attachment-key="XMPLATC5"><p>After</p>`,
-      ),
-      {
-        ...deps,
-        pathContext: { dataDir: null, baseAttachmentPath: null },
-      },
-    );
-    expect(md).not.toContain("<img");
-    expect(md).not.toContain("![[");
-    expect(md).toContain("Figure 1");
-    expect(md).toContain("Before");
-    expect(md).toContain("After");
-    expect(
-      logs.records.filter((record) => /image/iu.test(record.rawMessage)),
-    ).toHaveLength(1);
-    expect(blockedDecide).not.toHaveBeenCalled();
-    expect(echoResolveLink).not.toHaveBeenCalled();
-  });
-
   it("resolves a storage image to a vault embed via resolveLink", () => {
     embeddedAttachment.mockReturnValue(
-      storageAttachment("XMPLATC5", "diagram.png") as never,
+      storageAttachment("U5WTYIJK", "diagram.png") as never,
     );
-    const md = parseNote(TurndownService, note(img("XMPLATC5")), deps);
-    expect(md).toBe("![[XMPLATC5-diagram.png]]");
+    const md = parseNote(TurndownService, note(img("U5WTYIJK")), deps);
+    expect(md).toBe("![[U5WTYIJK-diagram.png]]");
+    // The parser classifies the origin and hands the location to the decision
+    // port; approving it is the import service's job, not the parser's.
     expect(blockedDecide).toHaveBeenCalledWith(
-      "/data/storage/XMPLATC5/diagram.png",
+      "/data/storage/U5WTYIJK/diagram.png",
       "storage",
     );
     expect(echoResolveLink).toHaveBeenCalledWith({
       source: {
         approved: false,
-        path: "/data/storage/XMPLATC5/diagram.png",
+        path: "/data/storage/U5WTYIJK/diagram.png",
         origin: "storage",
         reason: "no-trusted-root",
       },
-      vaultName: "XMPLATC5-diagram.png",
+      vaultName: "U5WTYIJK-diagram.png",
     });
   });
 
@@ -535,6 +558,7 @@ describe("embedded image resolution", () => {
   });
 
   it("passes a path-unresolved attachment through as raw HTML", () => {
+    // linkMode 3 (linked_url) has no filesystem path, so attachmentAbsPath is null.
     embeddedAttachment.mockReturnValue(
       stubService<Attachment>("Attachment", {
         key: "URL12345",
@@ -549,6 +573,7 @@ describe("embedded image resolution", () => {
 });
 
 describe("annotation template mode", () => {
+  /** Declines for the `GONE` key (DB miss); otherwise renders a callout. */
   const render = batchRender((key) =>
     key === "GONE" ? null : `> [!note]\n>\n> callout ${key}`,
   );
@@ -558,10 +583,11 @@ describe("annotation template mode", () => {
   });
 
   const citation = cite({
-    citationItems: [{ uris: [`${ITEMS}/XMPLITM3`] }],
+    citationItems: [{ uris: [`${ITEMS}/KX67D9YM`] }],
     properties: {},
   });
 
+  /** A clean highlight/underline insertion `<p>`: excerpt, citation, comment. */
   const spanPara = (className: string, key: string) =>
     `<p>${annot(
       className,
@@ -575,6 +601,7 @@ describe("annotation template mode", () => {
       note(spanPara("highlight", "K1")),
       withRender(),
     );
+    // The multi-line callout survives the sentinel round-trip intact.
     expect(md).toBe("> [!note]\n>\n> callout K1");
     expect(render).toHaveBeenCalledExactlyOnceWith(["K1"]);
   });
@@ -608,14 +635,14 @@ describe("annotation template mode", () => {
   });
 
   it("bails to inline when prose precedes the excerpt", () => {
-    const body = `<p>an invented lead-in before ${annot(
+    const body = `<p>this is the one to exclude ${annot(
       "highlight",
       { attachmentURI: ATTACHMENT, annotationKey: "K5", color: "#ffd400" },
       "excerpt",
     )} ${citation}</p>`;
     const md = parseNote(TurndownService, note(body), withRender());
     expect(render).not.toHaveBeenCalled();
-    expect(md).toContain("an invented lead-in before");
+    expect(md).toContain("this is the one to exclude");
     expect(md).toContain("<mark");
   });
 
@@ -632,6 +659,9 @@ describe("annotation template mode", () => {
   });
 
   it("leaves an annotation paragraph nested in a list inline, preserving structure", () => {
+    // Only "Add to note" top-level paragraphs are subsumed; a `<p>` a user
+    // moved into a list is restructured prose, so the block callout would
+    // detach and break the list. It falls through to the inline excerpt rule.
     const body = `<ul><li>${spanPara("highlight", "K7")}</li></ul>`;
     const md = parseNote(TurndownService, note(body), withRender());
     expect(render).not.toHaveBeenCalled();
@@ -641,7 +671,7 @@ describe("annotation template mode", () => {
   });
 
   it("ignores a citation-only paragraph", () => {
-    mockDbCitekeys({ XMPLITM3: "Hensher2011" });
+    mockDbCitekeys({ KX67D9YM: "Hensher2011" });
     const md = parseNote(
       TurndownService,
       note(`<p>${citation} plain note text</p>`),
@@ -653,6 +683,11 @@ describe("annotation template mode", () => {
   });
 
   it("collapses a blank-line run inside a custom template's callout and trims its edges", () => {
+    // A custom `annotation` template that doesn't wrap its output in bq()
+    // (autoTrim is [false, false]) can emit internal or trailing blank runs;
+    // subsumeAnnotationParagraphs normalizes those before they're sealed into
+    // the sentinel attribute, since Turndown only caps newlines *between*
+    // blocks, never inside one rule's returned string.
     const md = parseNote(TurndownService, note(spanPara("highlight", "K8")), {
       ...deps,
       renderAnnotationParagraph: batchRender((key) =>
@@ -666,19 +701,48 @@ describe("annotation template mode", () => {
   });
 
   it("carries zt.citation onto a subsumed annotation paragraph via the real render path (9.2-CSL #05)", () => {
+    // The import leg wires `renderAnnotationParagraph` to `renderAnnotationSources`,
+    // whose annotation-template data must expose `zt.citation` — the parent
+    // item rendered through the Citation Template with the annotation's page
+    // label as locator. A custom template referencing it should surface the
+    // same `[@citekey, p. N]` the annot-view drag-insert produces.
     const facade = new TemplateFacade();
     facade.define("citation", defaultCitation, "liquid");
     facade.define("annotation", "> [!note]\n>\n> <%= zt.citation %>", "eta");
+    vi.mocked(buildAnnotationsTemplateData).mockReturnValue(
+      new Map([
+        [
+          "K1",
+          stubService<TemplateAnnotation>("TemplateAnnotation", {
+            key: "K1",
+            pageLabel: "62",
+            parentItem: stubService<TemplateParentItemData>("ParentItem", {
+              key: "HENSHER1",
+              groupID: null,
+              libraryID: 1,
+              indexedKey: "HENSHER1",
+              dateAdded: Temporal.Instant.fromEpochMilliseconds(0),
+              dateModified: Temporal.Instant.fromEpochMilliseconds(0),
+              tags: [],
+              notePath: null,
+              noteLink: () => null,
+              citationKey: "Hensher2011",
+              citekey: "Hensher2011",
+            }),
+          }),
+        ],
+      ]),
+    );
     const renderAnnotationParagraph = (keys: readonly string[]) =>
       renderAnnotationSources(
-        annotationSources(
-          makeItem(
-            { itemType: "journalArticle", citationKey: "Hensher2011" },
-            { itemID: 1, key: "HENSHER2", indexedKey: "HENSHER2" },
+        stubService<AnnotationSources>("AnnotationSources", {
+          annotations: keys.map((key) =>
+            stubService<Annotation>("Annotation", { key }),
           ),
-          keys.map((key) => ({ key, pageLabel: "62" })),
-        ),
+        }),
         {
+          // The two template seams `renderAnnotationSources` reaches for, wired to
+          // one facade the way TemplateService wires them to its own.
           template: stubService<
             Parameters<typeof renderAnnotationSources>[1]["template"]
           >("Template", {
@@ -710,15 +774,17 @@ describe("annotation template mode", () => {
 });
 
 describe("citation resolution", () => {
+  /** A single-item citation mark referencing `KX67D9YM`. */
   const oneCite = cite({
-    citationItems: [{ uris: [`${ITEMS}/XMPLITM3`] }],
+    citationItems: [{ uris: [`${ITEMS}/KX67D9YM`] }],
     properties: {},
   });
 
   it("resolves a cited item to its live DB citation key, emitted verbatim", () => {
-    mockDbCitekeys({ XMPLITM3: "Hensher2011" });
+    mockDbCitekeys({ KX67D9YM: "Hensher2011" });
     const md = parseNote(TurndownService, note(oneCite), deps);
     expect(md).toContain("[@Hensher2011]");
+    // The cite syntax is emitted unescaped — no `\[` from Turndown.
     expect(md).not.toContain("\\[");
   });
 
@@ -727,8 +793,8 @@ describe("citation resolution", () => {
       TurndownService,
       note(oneCite, 10, [
         {
-          uris: [`${ITEMS}/XMPLITM3`],
-          itemData: { id: `${ITEMS}/XMPLITM3`, "citation-key": "Embedded2020" },
+          uris: [`${ITEMS}/KX67D9YM`],
+          itemData: { id: `${ITEMS}/KX67D9YM`, "citation-key": "Embedded2020" },
         },
       ]),
       deps,
@@ -738,7 +804,7 @@ describe("citation resolution", () => {
 
   it("emits a visible sentinel when the DB and embedded map both miss", () => {
     const md = parseNote(TurndownService, note(oneCite), deps);
-    expect(md).toContain("[@XMPLITM3?]");
+    expect(md).toContain("[@KX67D9YM?]");
   });
 
   it("leaves an unresolvable (no-ref) citation as raw-HTML passthrough", () => {
@@ -752,22 +818,22 @@ describe("citation resolution", () => {
   });
 
   it("renders a multi-item mark through one joined cite render", () => {
-    mockDbCitekeys({ XMPLITM3: "Hensher2011" });
+    mockDbCitekeys({ KX67D9YM: "Hensher2011" });
     const md = parseNote(
       TurndownService,
       note(
         cite({
           citationItems: [
-            { uris: [`${ITEMS}/XMPLITM3`] },
-            { uris: [`${ITEMS}/XMPLITM2`] },
+            { uris: [`${ITEMS}/KX67D9YM`] },
+            { uris: [`${ITEMS}/4FQVQ6ZQ`] },
           ],
           properties: {},
         }),
         10,
         [
           {
-            uris: [`${ITEMS}/XMPLITM2`],
-            itemData: { id: `${ITEMS}/XMPLITM2`, "citation-key": "Kang2013" },
+            uris: [`${ITEMS}/4FQVQ6ZQ`],
+            itemData: { id: `${ITEMS}/4FQVQ6ZQ`, "citation-key": "Kang2013" },
           },
         ],
       ),
@@ -777,12 +843,13 @@ describe("citation resolution", () => {
   });
 
   it("still resolves via embedded and sentinel when the DB is degraded", () => {
+    // A degraded DB makes the DB leg miss uniformly; embedded + sentinel run.
     const md = parseNote(
       TurndownService,
       note(
         cite({
           citationItems: [
-            { uris: [`${ITEMS}/XMPLITM3`] },
+            { uris: [`${ITEMS}/KX67D9YM`] },
             { uris: [`${ITEMS}/NOEMBED0`] },
           ],
           properties: {},
@@ -790,9 +857,9 @@ describe("citation resolution", () => {
         10,
         [
           {
-            uris: [`${ITEMS}/XMPLITM3`],
+            uris: [`${ITEMS}/KX67D9YM`],
             itemData: {
-              id: `${ITEMS}/XMPLITM3`,
+              id: `${ITEMS}/KX67D9YM`,
               "citation-key": "Embedded2020",
             },
           },
@@ -804,6 +871,7 @@ describe("citation resolution", () => {
   });
 
   it("resolves a group-library citation in the group's own library, not the note's", () => {
+    // The note lives in the personal library; the ref points at group 9.
     mockDbCitekeys({ GRP1TEM: "GroupCite2020" }, 9);
     const md = parseNote(
       TurndownService,
@@ -822,16 +890,18 @@ describe("citation resolution", () => {
   });
 
   it("resolves a personal-library ref of a group note in the note's group", () => {
-    mockDbCitekeys({ XMPLITM3: "GroupNote2020" }, 5);
+    mockDbCitekeys({ KX67D9YM: "GroupNote2020" }, 5);
     const md = parseNote(TurndownService, note(oneCite), {
       ...deps,
       groupID: 5,
     });
-    expect(citedItem).toHaveBeenCalledWith("XMPLITM3g5");
+    expect(citedItem).toHaveBeenCalledWith("KX67D9YMg5");
     expect(md).toContain("[@GroupNote2020]");
   });
 
   it("leaves a citation of a group the database does not hold to the sentinel", () => {
+    // The note's own library has an item under the same key; the ref still
+    // names group 9, so the note's library does not answer it.
     mockDbCitekeys({ GRP1TEM: "PersonalCite2020" });
     const md = parseNote(
       TurndownService,
@@ -850,7 +920,7 @@ describe("citation resolution", () => {
   });
 
   it("trims the rendered citation so it stays inline (the document's trailing \\n)", () => {
-    mockDbCitekeys({ XMPLITM3: "Hensher2011" });
+    mockDbCitekeys({ KX67D9YM: "Hensher2011" });
     const md = parseNote(TurndownService, note(`x ${oneCite} y`), {
       ...deps,
       renderCite: (items) => `${renderCite(items)}\n`,
@@ -859,12 +929,12 @@ describe("citation resolution", () => {
   });
 
   it("threads a page locator through to the rendered citation (9.2-CSL #02)", () => {
-    mockDbCitekeys({ XMPLITM3: "Hensher2011" });
+    mockDbCitekeys({ KX67D9YM: "Hensher2011" });
     const md = parseNote(
       TurndownService,
       note(
         cite({
-          citationItems: [{ uris: [`${ITEMS}/XMPLITM3`], locator: "62" }],
+          citationItems: [{ uris: [`${ITEMS}/KX67D9YM`], locator: "62" }],
           properties: {},
         }),
       ),
@@ -874,14 +944,14 @@ describe("citation resolution", () => {
   });
 
   it("renders a non-page label with its Pandoc abbreviation", () => {
-    mockDbCitekeys({ XMPLITM3: "Hensher2011" });
+    mockDbCitekeys({ KX67D9YM: "Hensher2011" });
     const md = parseNote(
       TurndownService,
       note(
         cite({
           citationItems: [
             {
-              uris: [`${ITEMS}/XMPLITM3`],
+              uris: [`${ITEMS}/KX67D9YM`],
               locator: "3",
               label: "chapter",
             },
@@ -895,16 +965,19 @@ describe("citation resolution", () => {
   });
 
   it("threads locator/label/suppress-author through the production renderCite glue (citekeysToCiteTemplateData + the built-in Citation Template)", () => {
+    // Exercises the actual service.ts wiring (renderCite →
+    // template.renderCitation → the Citation Template), not the hand-written
+    // `renderCite` stub used by every other test in this file.
     const facade = new TemplateFacade();
     facade.define("citation", defaultCitation, "liquid");
-    mockDbCitekeys({ XMPLITM3: "Hensher2011" });
+    mockDbCitekeys({ KX67D9YM: "Hensher2011" });
     const md = parseNote(
       TurndownService,
       note(
         cite({
           citationItems: [
             {
-              uris: [`${ITEMS}/XMPLITM3`],
+              uris: [`${ITEMS}/KX67D9YM`],
               locator: "62",
               "suppress-author": true,
             },
@@ -922,13 +995,13 @@ describe("citation resolution", () => {
   });
 
   it("renders suppress-author as a Pandoc -@key prefix", () => {
-    mockDbCitekeys({ XMPLITM3: "Hensher2011" });
+    mockDbCitekeys({ KX67D9YM: "Hensher2011" });
     const md = parseNote(
       TurndownService,
       note(
         cite({
           citationItems: [
-            { uris: [`${ITEMS}/XMPLITM3`], "suppress-author": true },
+            { uris: [`${ITEMS}/KX67D9YM`], "suppress-author": true },
           ],
           properties: {},
         }),
@@ -944,14 +1017,14 @@ describe("citation resolution", () => {
       note(
         cite({
           citationItems: [
-            { uris: [`${ITEMS}/XMPLITM3`], "suppress-author": true },
+            { uris: [`${ITEMS}/KX67D9YM`], "suppress-author": true },
           ],
           properties: {},
         }),
       ),
       deps,
     );
-    expect(md).toContain("[-@XMPLITM3?]");
+    expect(md).toContain("[-@KX67D9YM?]");
   });
 
   it("falls back to raw-HTML passthrough when a citation prop has the wrong type", () => {
@@ -960,7 +1033,7 @@ describe("citation resolution", () => {
       note(
         cite({
           citationItems: [
-            { uris: [`${ITEMS}/XMPLITM3`], "suppress-author": "yes" },
+            { uris: [`${ITEMS}/KX67D9YM`], "suppress-author": "yes" },
           ],
           properties: {},
         }),
@@ -974,31 +1047,31 @@ describe("citation resolution", () => {
 
 describe("noteReferences", () => {
   const personal = cite({
-    citationItems: [{ uris: [`${ITEMS}/XMPLITM3`] }],
+    citationItems: [{ uris: [`${ITEMS}/KX67D9YM`] }],
     properties: {},
   });
   const grouped = cite({
     citationItems: [
       { uris: ["http://zotero.org/groups/9/items/GRP1TEM"] },
-      { uris: [`${ITEMS}/XMPLITM3`] },
+      { uris: [`${ITEMS}/KX67D9YM`] },
     ],
     properties: {},
   });
-  const image = '<img data-attachment-key="XMPLATC5" alt="">';
+  const image = '<img data-attachment-key="U5WTYIJK" alt="">';
 
   it("names each cited Item's Indexed Key and each embedded image's key once", () => {
     const html = note(
       `<p>${personal} ${grouped}</p><p>${image}</p><p>${image}</p>`,
     );
     expect(noteReferences(html, null)).toEqual({
-      citedIndexedKeys: ["XMPLITM3", "GRP1TEMg9"],
-      attachmentKeys: ["XMPLATC5"],
+      citedIndexedKeys: ["KX67D9YM", "GRP1TEMg9"],
+      attachmentKeys: ["U5WTYIJK"],
     });
   });
 
   it("names a personal-library ref of a group note in the note's group", () => {
     expect(noteReferences(note(`<p>${personal}</p>`), 5)).toEqual({
-      citedIndexedKeys: ["XMPLITM3g5"],
+      citedIndexedKeys: ["KX67D9YMg5"],
       attachmentKeys: [],
     });
   });
@@ -1012,8 +1085,9 @@ describe("noteReferences", () => {
 });
 
 describe("citation resolution — DB item data (9.2-CSL #03)", () => {
+  /** A single-item citation mark referencing `KX67D9YM`. */
   const oneCite = cite({
-    citationItems: [{ uris: [`${ITEMS}/XMPLITM3`] }],
+    citationItems: [{ uris: [`${ITEMS}/KX67D9YM`] }],
     properties: {},
   });
 
@@ -1056,8 +1130,8 @@ describe("citation resolution — DB item data (9.2-CSL #03)", () => {
       TurndownService,
       note(oneCite, 10, [
         {
-          uris: [`${ITEMS}/XMPLITM3`],
-          itemData: { id: `${ITEMS}/XMPLITM3`, "citation-key": "Embedded2020" },
+          uris: [`${ITEMS}/KX67D9YM`],
+          itemData: { id: `${ITEMS}/KX67D9YM`, "citation-key": "Embedded2020" },
         },
       ]),
       {
@@ -1071,10 +1145,12 @@ describe("citation resolution — DB item data (9.2-CSL #03)", () => {
 });
 
 describe("citation resolution — embedded item data (9.2-CSL #04)", () => {
+  /** A data-driven cite template reading item data the snapshot must supply. */
   const dataDrivenCite =
     "<%= zt.citations.map(c => `${c.item.citekey}: ${c.item.title} " +
     "(${c.item.date?.year ?? 'n.d.'}) — ${c.item.containerTitle}`).join('; ') %>";
 
+  /** Full CSL-JSON `itemData` for a cited item, as Zotero embeds it. */
   const embedded = (uri: string, over: Record<string, unknown> = {}) => ({
     uris: [uri],
     itemData: {
@@ -1099,6 +1175,8 @@ describe("citation resolution — embedded item data (9.2-CSL #04)", () => {
   }
 
   it("renders full item data from the embedded snapshot for a cross-library cite the DB can't resolve", () => {
+    // group 9 is not synced locally, so no live item answers; item data
+    // must come from the embedded snapshot.
     const uri = "http://zotero.org/groups/9/items/GRP1TEM";
     const md = parseNote(
       TurndownService,
@@ -1113,7 +1191,9 @@ describe("citation resolution — embedded item data (9.2-CSL #04)", () => {
   });
 
   it("resolves full embedded item data when the DB is degraded (client not ready)", () => {
-    const uri = `${ITEMS}/XMPLITM3`;
+    // No live item answers (the degraded-DB path);
+    // the embedded snapshot alone must carry item data plus the citekey.
+    const uri = `${ITEMS}/KX67D9YM`;
     const md = parseNote(
       TurndownService,
       note(cite({ citationItems: [{ uris: [uri] }], properties: {} }), 10, [
@@ -1135,7 +1215,7 @@ describe("citation resolution — embedded item data (9.2-CSL #04)", () => {
         citationKey: "Hensher2011",
       }),
     );
-    const uri = `${ITEMS}/XMPLITM3`;
+    const uri = `${ITEMS}/KX67D9YM`;
     const md = parseNote(
       TurndownService,
       note(cite({ citationItems: [{ uris: [uri] }], properties: {} }), 10, [
@@ -1152,6 +1232,10 @@ describe("citation resolution — embedded item data (9.2-CSL #04)", () => {
   });
 });
 
+/**
+ * End-to-end conversion of the real Zotero note fixtures with every resolver
+ * wired, exercising image rendering and annotation extraction together.
+ */
 describe("fixtures (resolving)", () => {
   function fixture(name: string): string {
     return readFileSync(
@@ -1170,10 +1254,13 @@ describe("fixtures (resolving)", () => {
       deps,
     );
 
-    expect(md).toContain("![[XMPLATC5-img.png]]");
+    // The plain embedded image resolves to a vault embed.
+    expect(md).toContain("![[U5WTYIJK-img.png]]");
     expect(md).not.toContain("<img");
+    // The multi-item citation resolves through the embedded snapshot map.
     expect(md).toContain("[@Kang2013; @Hensher2011]");
     expect(md).not.toContain("data-citation");
+    // Non-DB formatting is untouched by the resolving path.
     expect(md).toContain("$e^{i\\pi}+1=0$");
     expect(md).toContain("$$\\frac{a_1}{b_2}$$");
   });
@@ -1182,19 +1269,25 @@ describe("fixtures (resolving)", () => {
     embeddedAttachment.mockImplementation(
       (key) => storageAttachment(key) as never,
     );
+    // No annotation-template renderer → inline marks / bare embed (default).
     const md = parseNote(
       TurndownService,
       fixture("zt-excerpt-note.html"),
       deps,
     );
 
+    // Highlight excerpts → linked, colored <mark>.
     expect(md).toContain('<mark class="zotlit-hl" data-color="red"');
-    expect(md).toContain("annotation=XMPLANN9&page=62)");
-    expect(md).toContain("annotation=XMPLANNA&page=62)");
+    expect(md).toContain("annotation=JDJKX3N6&page=62)");
+    expect(md).toContain("annotation=KMV38EI6&page=62)");
+    // Underline excerpt → linked, colored <u>.
     expect(md).toContain('<u class="zotlit-ul" data-color="yellow"');
-    expect(md).toContain("annotation=XMPLANNC&page=62)");
-    expect(md).toContain("![[XMPLATC2-img.png]]");
+    expect(md).toContain("annotation=V78IHLM9&page=62)");
+    // Image-excerpt embed → bare vault embed (no template renderer supplied).
+    expect(md).toContain("![[7TTPMKWK-img.png]]");
     expect(md).not.toContain("<img");
+    // Citations resolve via the embedded snapshot map, threading the
+    // fixture's page-62 locator (9.2-CSL #02).
     expect(md).toContain("[@Hensher2011, p. 62]");
     expect(md).not.toContain("data-citation");
   });
@@ -1211,24 +1304,33 @@ describe("fixtures (resolving)", () => {
       renderAnnotationParagraph,
     });
 
+    // Every clean insertion paragraph is subsumed, keyed by its annotation key
+    // and in document order: highlight, underline, highlight, image, then the
+    // two trailing-comment underlines. `AFUVIG9Z` is absent — its leading prose
+    // ("this is the one to exclude") makes it user-edited, so the gate bails.
     const subsumed = [
-      "XMPLANN9",
-      "XMPLANNC",
-      "XMPLANNA",
-      "XMPLANN7",
-      "XMPLANND",
-      "XMPLANNB",
+      "JDJKX3N6",
+      "V78IHLM9",
+      "KMV38EI6",
+      "DBKE89L9",
+      "XRZMBHKK",
+      "NPUZ9NKS",
     ];
+    // One batched call carrying every found key in document order; the gated
+    // `AFUVIG9Z` (user-edited prose) is excluded from the batch.
     expect(renderAnnotationParagraph).toHaveBeenCalledExactlyOnceWith(subsumed);
     expect(renderAnnotationParagraph.mock.calls[0]![0]).not.toContain(
-      "XMPLANN5",
+      "AFUVIG9Z",
     );
     for (const key of subsumed) {
       expect(md).toContain(`> [!note] Page 62\n>\n> excerpt ${key}`);
     }
-    expect(md).toContain("an invented lead-in before");
-    expect(md).toContain("annotation=XMPLANN5&page=62)");
-    expect(md).not.toContain("![[XMPLATC2");
+    // The excluded paragraph keeps its prose and falls back to an inline mark.
+    expect(md).toContain("this is the one to exclude");
+    expect(md).toContain("annotation=AFUVIG9Z&page=62)");
+    // The image excerpt's storage attachment is never resolved — its <img> is
+    // removed before the embed rule runs (no orphan copy).
+    expect(md).not.toContain("![[7TTPMKWK");
     expect(embeddedAttachment).not.toHaveBeenCalled();
   });
 });

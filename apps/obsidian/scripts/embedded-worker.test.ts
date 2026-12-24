@@ -1,57 +1,31 @@
 import { regex } from "arkregex";
-import { mkdtemp, writeFile } from "node:fs/promises";
-import { tmpdir } from "node:os";
-import { join, resolve } from "node:path";
+import { resolve } from "node:path";
 import { createContext, runInContext } from "node:vm";
-import { inflateRawSync } from "node:zlib";
 import { describe, expect, it, vi } from "vitest";
 
-import { RUNTIMES } from "@zotlit/scripts/runtime-table";
-import type { Runtime } from "@zotlit/scripts/runtime-table";
-
-import type { EmbeddedWorkerOptions } from "./embedded-worker.ts";
 import { embeddedWorker } from "./embedded-worker.ts";
 
 const ID = "virtual:scheduler-worker";
 
-async function emptyManifest(): Promise<string> {
-  const dir = await mkdtemp(join(tmpdir(), "zt-licences-"));
-  const file = join(dir, "manifest.json");
-  await writeFile(file, "[]");
-  return file;
-}
-
+/** A name a top-level `var` or function declaration can take. */
 const DECLARED_NAME = regex("^[\\p{ID_Start}$_][\\p{ID_Continue}$]*$", "u");
 
-async function workerModule(
-  minify: boolean,
-  form?: "string" | "deflated",
-  {
-    fixture = "scheduler-worker.ts",
-    runtime = RUNTIMES.desktopWorker,
-    notices,
-  }: {
-    fixture?: string;
-    runtime?: Runtime;
-    notices?: EmbeddedWorkerOptions["notices"];
-  } = {},
-): Promise<string> {
+/** The worker source the plugin bundle embeds for `entry`. */
+async function workerSource(minify: boolean): Promise<string> {
   const plugin = embeddedWorker({
     id: ID,
-    entry: resolve(import.meta.dirname, "__fixtures__", fixture),
-    runtime,
-    form,
-    notices,
+    entry: resolve(import.meta.dirname, "__fixtures__/scheduler-worker.ts"),
     config: {
       mode: "production",
       define: {},
+      external: [],
       minify,
       sourcemap: false,
       target: "es2025",
     },
   });
   const load = plugin.load as (this: unknown, id: string) => Promise<string>;
-  return load.call(
+  const module = await load.call(
     {
       addWatchFile: () => {},
       error: (message: string) => {
@@ -60,16 +34,16 @@ async function workerModule(
     },
     `\0${ID}`,
   );
-}
-
-async function workerSource(minify: boolean): Promise<string> {
-  const module = await workerModule(minify);
   return JSON.parse(
     module.replace(/^export default /, "").replace(/;$/, ""),
   ) as string;
 }
 
 describe("embeddedWorker", () => {
+  // A worker runs its source as a classic script: a top-level declaration
+  // there becomes a property of the worker's global object. Effect declares
+  // its own `setImmediate`, which then replaces the host's and calls itself
+  // until the stack overflows.
   it.each([false, true])(
     "keeps the bundle's declarations off the worker global (minify: %s)",
     async (minify) => {
@@ -90,68 +64,11 @@ describe("embeddedWorker", () => {
 
       expect(scope.setImmediate).toBe(hostSetImmediate);
       expect(hostSetImmediate).toHaveBeenCalled();
+      // Effect keeps its own registry on the global under `~effect/` keys.
       const added = Object.keys(scope).filter(
         (key) => !globalsBefore.includes(key),
       );
       expect(added.filter((key) => DECLARED_NAME.test(key))).toEqual([]);
     },
   );
-
-  it("keeps the deflated text in a function body until it is called", async () => {
-    const module = await workerModule(true, "deflated");
-    const thunk = runInContext(
-      module.replace(/^export default /, "").replace(/;$/, ""),
-      createContext({}),
-    ) as () => string;
-    expect(typeof thunk).toBe("function");
-    expect(thunk()).toMatch(/^[A-Za-z0-9+/]+=*$/);
-    expect(inflateRawSync(Buffer.from(thunk(), "base64")).toString()).toBe(
-      await workerSource(true),
-    );
-  });
-
-  it("stops the build of a Web Worker root that requires a Node built-in", async () => {
-    await expect(
-      workerModule(false, "deflated", {
-        fixture: "requires-node-worker.ts",
-        runtime: RUNTIMES.webWorker,
-      }),
-    ).rejects.toThrow(
-      'worker.js requires "node:path", which a Web Worker does not give',
-    );
-  });
-
-  it("stops the build of a Web Worker root that imports a Node built-in at run time", async () => {
-    await expect(
-      workerModule(false, "deflated", {
-        fixture: "imports-node-worker.ts",
-        runtime: RUNTIMES.webWorker,
-      }),
-    ).rejects.toThrow(
-      'worker.js imports "node:path", which a Web Worker does not give',
-    );
-  });
-
-  it("stops the build of a Web Worker root that requires a computed name", async () => {
-    await expect(
-      workerModule(false, "deflated", {
-        fixture: "computed-require-worker.ts",
-        runtime: RUNTIMES.webWorker,
-      }),
-    ).rejects.toThrow(
-      "worker.js refers to require, which a Web Worker does not give",
-    );
-  });
-
-  it("stops the build of a root that bundles a package with no licence file", async () => {
-    await expect(
-      workerModule(false, "deflated", {
-        fixture: "unlicensed-package-worker.ts",
-        runtime: RUNTIMES.webWorker,
-        notices: { fallbacks: await emptyManifest() },
-      }),
-    ).rejects.toThrow(
-      /worker\.js bundles @sqlite\.org\/sqlite-wasm \S+, which ships no licence file/,
-    );
-  });
 });

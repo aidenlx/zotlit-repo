@@ -1,10 +1,5 @@
 import { describe, expect, it } from "vitest";
 
-import {
-  objectContaining,
-  stringContaining,
-} from "@zotlit/shared/__fixtures__/matchers";
-
 import { TemplateFacade } from "./facade.ts";
 
 const citation = {
@@ -75,26 +70,28 @@ describe.each([
     language: "liquid",
     invalidSource: '{{ zt.citations | pandoc_cite: "unknown" }}',
     validSource: "{{ zt.citations | pandoc_cite }}",
-    unknownForm: stringContaining("Unknown Pandoc Citation form"),
-    invalidShape: stringContaining("requires a Citation Item array"),
-    unrepresentable: stringContaining("citation key Pandoc cannot represent"),
+    unknownForm: expect.stringContaining("Unknown Pandoc Citation form"),
+    invalidShape: expect.stringContaining("requires a Citation Item array"),
+    unrepresentable: expect.stringContaining(
+      "citation key Pandoc cannot represent",
+    ),
   },
   {
     name: "Eta",
     language: "eta",
     invalidSource: '<%= pandocCite(zt.citations, "unknown") %>',
     validSource: "<%= pandocCite(zt.citations) %>",
-    unknownForm: objectContaining({
+    unknownForm: expect.objectContaining({
       name: "PandocCitationError",
       code: "invalid-input",
       property: "form",
     }),
-    invalidShape: objectContaining({
+    invalidShape: expect.objectContaining({
       name: "PandocCitationError",
       code: "invalid-input",
       property: "items",
     }),
-    unrepresentable: objectContaining({
+    unrepresentable: expect.objectContaining({
       name: "PandocCitationError",
       code: "unrepresentable-value",
       property: "citationKey",

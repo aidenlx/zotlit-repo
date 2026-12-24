@@ -1,89 +1,76 @@
-import { sep } from "node:path";
+// zotlit-logging: keeps Effect-native code on Effect's logging API
+// (policies/logging.md). Rule tests: apps/obsidian/src/lint/logging.test.ts.
+import { dirname, resolve, sep } from "node:path";
 
-import type { AstNode, ModuleStatement, Rule } from "./oxlint-ast.ts";
-import { hasSource } from "./oxlint-ast.ts";
+import { hasSource, importsEffect } from "./oxlint-ast.ts";
+import type { ModuleProgram, ModuleStatement, Rule } from "./oxlint-ast.ts";
 
 const LOGTAPE_MODULE = "@logtape/logtape";
-const KERNEL_PACKAGE = "@zotlit/plugin-kernel/";
+const OBSIDIAN_LOG_MODULE = "@zotlit/plugin-kernel/log.ts";
+/** The kernel's own subpath import of the module. */
+const KERNEL_LOG_IMPORT = "#log.ts";
 const KERNEL_SOURCE = `${sep}plugin-kernel${sep}src${sep}`;
-
-const TEST_FILE =
-  /\.(?:test|browser-test|bench)\.tsx?$|[\\/]__fixtures__[\\/]/u;
-
-const CONSOLE_SINKS = [
-  `${KERNEL_SOURCE}log-console.ts`,
-  `${KERNEL_SOURCE}worker${sep}effect-log-port.ts`,
+const LOG_MODULE_PATH = `${KERNEL_SOURCE}log`;
+const LOG_FILE_SUFFIXES = [
+  ".ts",
+  ".tsx",
+  ".mts",
+  ".cts",
+  ".js",
+  ".jsx",
+  ".mjs",
+  ".cjs",
 ];
 
-interface ImportNode extends ModuleStatement {
-  readonly specifiers?: readonly (AstNode & {
-    readonly imported?: AstNode;
-    readonly local?: AstNode;
-  })[];
+function isLogModule(source: string, filename: string): boolean {
+  if (source === LOGTAPE_MODULE || source === OBSIDIAN_LOG_MODULE) return true;
+  if (source === KERNEL_LOG_IMPORT) return filename.includes(KERNEL_SOURCE);
+  if (!source.startsWith(".")) return false;
+  const target = resolve(dirname(filename), source);
+  return (
+    target.endsWith(LOG_MODULE_PATH) ||
+    LOG_FILE_SUFFIXES.some((suffix) =>
+      target.endsWith(`${LOG_MODULE_PATH}${suffix}`),
+    )
+  );
 }
 
-const isKernelSource = (source: string, filename: string) =>
-  source.startsWith(KERNEL_PACKAGE) ||
-  (filename.includes(KERNEL_SOURCE) &&
-    (source.startsWith("#") || source.startsWith(".")));
-
-const namesGetLogger = (statement: ImportNode) =>
-  (statement.specifiers ?? []).some(
-    (specifier) =>
-      (specifier.imported ?? specifier.local)?.name === "getLogger",
-  );
-
-export const effectLoggingOnly: Rule = {
+/**
+ * Rejects a LogTape logger import in a module that imports Effect, including
+ * a type-only import or a re-export, but not a type-only import of the
+ * bridge. Effect's logger carries the category, annotations and spans through
+ * the host's configured sinks; a direct LogTape import bypasses that contract
+ * (policies/logging.md).
+ */
+export const noLogTapeInEffectFile: Rule = {
   meta: {
     type: "problem",
     docs: {
-      description: "Log through Effect's logging API only.",
+      description: "Log through Effect in a file that imports Effect.",
     },
     messages: {
       logtape:
-        "log through Effect (`Effect.log*`, `withLogCategory`); the Obsidian plugins import no LogTape",
-      getLogger:
-        "log through Effect (`Effect.log*`, `withLogCategory`) run on a bridge or `Effect.runSyncWith(logServices)`; the kernel has no getLogger",
-      console:
-        "log through Effect (`Effect.log*`); only the plugin logger's console sink writes the console",
+        "log through Effect (`Effect.log*`, `withLogCategory`); a file that imports Effect imports no LogTape logger",
     },
     schema: [],
   },
   create(context) {
-    const consoleAllowed =
-      TEST_FILE.test(context.filename) ||
-      CONSOLE_SINKS.some((sink) => context.filename.endsWith(sink));
-    const checkSource = (node: ImportNode) => {
-      const source = node.source?.value;
-      if (typeof source !== "string") return;
-      if (source === LOGTAPE_MODULE)
-        context.report({ node: node as never, messageId: "logtape" });
-      else if (isKernelSource(source, context.filename) && namesGetLogger(node))
-        context.report({ node: node as never, messageId: "getLogger" });
-    };
     return {
-      ImportDeclaration(node) {
-        checkSource(node);
-      },
-      ExportNamedDeclaration(node) {
-        if (hasSource(node as ImportNode)) checkSource(node as ImportNode);
-      },
-      ExportAllDeclaration(node) {
-        checkSource(node);
-      },
-      ImportExpression(node) {
-        const source = (node as AstNode & { source?: AstNode }).source;
-        if (source?.type === "Literal" && source.value === LOGTAPE_MODULE)
-          context.report({ node, messageId: "logtape" });
-      },
-      MemberExpression(node) {
-        const member = node as AstNode;
-        if (
-          !consoleAllowed &&
-          member.object?.type === "Identifier" &&
-          member.object.name === "console"
-        )
-          context.report({ node, messageId: "console" });
+      Program(program) {
+        const statements = (program as ModuleProgram).body ?? [];
+        if (!importsEffect(statements)) return;
+        const logImports: ModuleStatement[] = [];
+        for (const statement of statements) {
+          if (!hasSource(statement)) continue;
+          const source = statement.source?.value;
+          if (
+            typeof source === "string" &&
+            isLogModule(source, context.filename)
+          )
+            logImports.push(statement);
+        }
+        for (const node of logImports)
+          context.report({ node: node as never, messageId: "logtape" });
       },
     };
   },
@@ -91,5 +78,5 @@ export const effectLoggingOnly: Rule = {
 
 export default {
   meta: { name: "zotlit-logging" },
-  rules: { "effect-logging-only": effectLoggingOnly },
+  rules: { "no-logtape-in-effect-file": noLogTapeInEffectFile },
 };

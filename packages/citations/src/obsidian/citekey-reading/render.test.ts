@@ -1,18 +1,18 @@
 // @vitest-environment happy-dom
 import { describe, expect, it } from "vitest";
 
-import { themeHook } from "@zotlit/plugin-kernel/theme-hooks.ts";
-
 import { replaceCitations, sectionCitations } from "./render.ts";
 
 import { citationElement } from "#obsidian/citation-text/present.ts";
 
+/** One rendered section, as a Markdown post-processor receives it. */
 function section(html: string): HTMLElement {
   const root = document.createElement("div");
   root.innerHTML = html;
   return root;
 }
 
+/** Puts the citekeys of every citation in its place, so the swap is readable. */
 function keysInPlace(root: HTMLElement): string {
   replaceCitations(sectionCitations(root), (citation) =>
     citationElement(
@@ -69,9 +69,7 @@ describe("replaceCitations", () => {
   it("keeps the text that surrounds a citation", () => {
     const root = section("<p>before @a after</p>");
     keysInPlace(root);
-    expect(root.querySelector(`span.${themeHook.citation}`)?.textContent).toBe(
-      "a",
-    );
+    expect(root.querySelector("span.zt-citation")?.textContent).toBe("a");
     expect(root.innerHTML).toBe(
       '<p>before <span class="zt-citation">a</span> after</p>',
     );

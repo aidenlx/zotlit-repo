@@ -1,24 +1,22 @@
+// The lint rules of the ZotLit Obsidian plugin's code: the app
+// (apps/obsidian) and the plugin packages it bundles (plugin-kernel,
+// obsidian-kit, obsidian-desktop, zotero-reads, plugin-services, annotations,
+// citations, notes, template-workbench, query-views, library-view).
+// Each of those lint configs spreads these and adds the overrides that name its
+// own files.
 import { join } from "node:path";
-import { fileURLToPath } from "node:url";
 import type { DummyRuleMap, OxlintOverride } from "oxlint";
 
-import { obsidianHostClasses } from "./oxlint-host-classes.ts";
-import type { RestrictedModule } from "./oxlint-plugin-imports.ts";
 import {
   datePattern,
-  fileSystemAdapterPath,
   itemQuerySchemaPaths,
   parentImportPattern,
   uniqueIdPaths,
-  withoutFileSystemAdapter,
 } from "./oxlint.base.ts";
 
 const plugin = (name: string) => join(import.meta.dirname, name);
 
-export const shadcnLintPlugin = fileURLToPath(
-  import.meta.resolve("@shadcn/lint"),
-);
-
+/** The custom plugins plugin code loads. */
 export const pluginCodeJsPlugins: string[] = [
   plugin("oxlint-plugin-design.ts"),
   plugin("oxlint-plugin-popout-windows.ts"),
@@ -28,19 +26,11 @@ export const pluginCodeJsPlugins: string[] = [
   plugin("oxlint-plugin-services.ts"),
   plugin("oxlint-plugin-effect-tests.ts"),
   plugin("oxlint-plugin-logging.ts"),
+  plugin("oxlint-plugin-errors.ts"),
   plugin("oxlint-plugin-effect-style.ts"),
   plugin("oxlint-plugin-keyboard.ts"),
   plugin("oxlint-plugin-obsidian.ts"),
-  plugin("oxlint-plugin-imports.ts"),
-  shadcnLintPlugin,
 ];
-
-export const pluginCodeSettings = {
-  shadcn: {
-    ignoreImports: ["^@zotlit/obsidian-kit/components/obsidian/icon"],
-    note: "The rules are in packages/obsidian-kit/DESIGN.md; the components are in packages/obsidian-kit/registry.json.",
-  },
-};
 
 type ImportPath = {
   name: string;
@@ -50,8 +40,7 @@ type ImportPath = {
   message?: string;
 };
 type ImportPattern = {
-  group?: string[];
-  regex?: string;
+  group: string[];
   importNames?: string[];
   allowTypeImports?: boolean;
   message?: string;
@@ -78,32 +67,25 @@ export const obsidianImportPaths: ImportPath[] = [
   ...uniqueIdPaths,
 ];
 
-export const effectWrapperModules: RestrictedModule[] = [
-  {
-    files: ["**/packages/plugin-kernel/src/effect.ts"],
+// The wrappers are applied by the effectEntry Vite plugin
+// (packages/plugin-kernel/scripts/effect-entry.ts); code imports the package
+// names.
+export const effectWrapperPaths: ImportPath[] = [
+  ...["@zotlit/plugin-kernel/effect.ts", "#effect.ts"].map((name) => ({
+    name,
     message:
       'Import from "effect": the effectEntry Vite plugin (packages/plugin-kernel/scripts/effect-entry.ts) resolves "effect" to this wrapper.',
-  },
-  {
-    files: ["**/packages/plugin-kernel/src/effect-worker.ts"],
-    message:
-      'Import from "effect": the effectEntry Vite plugin (packages/plugin-kernel/scripts/effect-entry.ts) resolves "effect" to this wrapper in a Worker.',
-  },
-  {
-    files: [
-      "**/packages/plugin-kernel/src/effect-runtime.ts",
-      "**/packages/plugin-kernel/src/effect-worker-runtime.ts",
-    ],
-    message:
-      'Import Effect from "effect": the effectEntry Vite plugin (packages/plugin-kernel/scripts/effect-entry.ts) resolves the run functions of Effect to this wrapper.',
-  },
-  {
-    files: ["**/packages/plugin-kernel/src/effect-vitest.ts"],
-    message:
-      'Import from "@effect/vitest": the effectEntry Vite plugin (packages/plugin-kernel/scripts/effect-entry.ts) resolves "@effect/vitest" to this wrapper in tests.',
-  },
+  })),
+  ...["@zotlit/plugin-kernel/effect-vitest.ts", "#effect-vitest.ts"].map(
+    (name) => ({
+      name,
+      message:
+        'Import from "@effect/vitest": the effectEntry Vite plugin (packages/plugin-kernel/scripts/effect-entry.ts) resolves "@effect/vitest" to this wrapper in tests.',
+    }),
+  ),
 ];
 
+/** The CLI-guarded citation scan, which plugin code reads through the worker. */
 const scanPattern: ImportPattern = {
   group: ["**/citation-index/scan.ts", "./scan.ts"],
   importNames: [
@@ -118,11 +100,17 @@ const scanPattern: ImportPattern = {
 
 export const commonImports: RestrictedImports = {
   patterns: [parentImportPattern, datePattern, scanPattern],
-  paths: [
-    ...obsidianImportPaths,
-    ...itemQuerySchemaPaths,
-    fileSystemAdapterPath,
-  ],
+  paths: [...obsidianImportPaths, ...itemQuerySchemaPaths],
+};
+
+// LogTape's own configure and reset leave a host-process listener and a
+// window-wide root logger that hold a disabled plugin in memory;
+// packages/plugin-kernel/src/log.ts releases both.
+export const logTapeConfigurePath: ImportPath = {
+  name: "@logtape/logtape",
+  importNames: ["configure", "configureSync", "reset"],
+  message:
+    "Configure and reset LogTape through configureLogTape, configureLogTapeSync, and resetLogTape from @zotlit/plugin-kernel/log.ts.",
 };
 
 export const runtimeImports: RestrictedImports = {
@@ -152,10 +140,13 @@ export const runtimeImports: RestrictedImports = {
       message:
         "Obsidian scheduling is owned by @zotlit/plugin-kernel/effect-runtime.ts and @zotlit/plugin-kernel/browser-scheduler.ts.",
     },
+    ...effectWrapperPaths,
+    logTapeConfigurePath,
     ...commonImports.paths,
   ],
 };
 
+/** Adds patterns (a package's layer boundary) to every restatement of the rule. */
 export function withPatterns(
   options: RestrictedImports,
   patterns: ImportPattern[],
@@ -163,38 +154,7 @@ export function withPatterns(
   return { ...options, patterns: [...options.patterns, ...patterns] };
 }
 
-export const readerImports: RestrictedImports = withPatterns(runtimeImports, [
-  {
-    group: [
-      "@zotlit/annotations",
-      "@zotlit/annotations/**",
-      "@zotlit/citations",
-      "@zotlit/citations/**",
-      "@zotlit/db",
-      "@zotlit/db/**",
-      "@zotlit/item-query",
-      "@zotlit/item-query/**",
-      "@zotlit/library-view",
-      "@zotlit/library-view/**",
-      "@zotlit/notes",
-      "@zotlit/notes/**",
-      "@zotlit/protocol",
-      "@zotlit/protocol/**",
-      "@zotlit/query-views",
-      "@zotlit/query-views/**",
-      "@zotlit/template-workbench",
-      "@zotlit/template-workbench/**",
-      "@zotlit/zotero-reads",
-      "@zotlit/zotero-reads/**",
-      "@zotlit/zotero-types",
-      "@zotlit/zotero-types/**",
-      "@zotlit/plugin-shell/obsidian/platform.ts",
-    ],
-    message:
-      "ZotLit Reader works without Zotero: it composes platformBase, and ZotLit adds its Zotero features through the reader's extensions.",
-  },
-]);
-
+/** The top-level rules of plugin code; `imports` is its `no-restricted-imports`. */
 export function pluginCodeRules(imports: RestrictedImports): DummyRuleMap {
   return {
     "effecttsgo/global-console": "error",
@@ -207,27 +167,8 @@ export function pluginCodeRules(imports: RestrictedImports): DummyRuleMap {
     "zotlit-services/no-plain-service-adapters": "error",
     "zotlit-services/cli-command-registration": "error",
     "zotlit-effect-style/no-tacit": "error",
-    "shadcn/no-restyle": ["error", { allow: ["layout"] }],
-    "shadcn/no-raw-colors": "error",
-    "shadcn/no-arbitrary-values": [
-      "error",
-      {
-        allow: ["layout", "transition-*", "*-[calc(*", "[--*"],
-      },
-    ],
-    "shadcn/no-inline-styles": "error",
-    "shadcn/no-unknown-classes": [
-      "error",
-      {
-        allow: ["zt-*", ...obsidianHostClasses],
-      },
-    ],
-    "shadcn/require-static-classes": "error",
+    // Repeats the base pattern: a rule set here replaces the base entry.
     "no-restricted-imports": ["error", imports],
-    "zotlit-imports/no-restricted-module": [
-      "error",
-      { modules: effectWrapperModules },
-    ],
   };
 }
 
@@ -239,25 +180,24 @@ const TESTS = [
   "**/__fixtures__.ts",
 ];
 
+/**
+ * The overrides every plugin code config shares, with globs relative to its
+ * directory (`src/**`). `imports` is the config's `no-restricted-imports`;
+ * the test override relaxes it to `testImports`. `services` names the files
+ * that hold Effect services: the app's `src/services/**`, or the whole
+ * source of a package of services.
+ */
 export function pluginCodeOverrides({
   testImports,
   services = ["src/services/**"],
-  imports = runtimeImports,
 }: {
   testImports: RestrictedImports;
   services?: string[];
-  imports?: RestrictedImports;
 }): OxlintOverride[] {
   return [
     {
-      // Desktop files run where the vault has a folder on disk.
-      files: ["src/desktop/**"],
-      rules: {
-        "no-restricted-imports": ["error", withoutFileSystemAdapter(imports)],
-      },
-    },
-    {
-      // Obsidian's guideline rules check the code that ships, not tests.
+      // Obsidian's guideline rules, on the code that ships. `pnpm review` runs
+      // the type-aware rest.
       files: ["src/**"],
       excludeFiles: [
         "src/**/*.test.{ts,tsx}",
@@ -268,7 +208,6 @@ export function pluginCodeOverrides({
         "src/**/__mocks__/**",
       ],
       rules: {
-        // zotlit-runtime/no-node-builtin checks Node imports by runtime zone.
         "obsidianmd/no-nodejs-modules": "off",
         "obsidianmd/rule-custom-message": [
           "error",
@@ -315,7 +254,7 @@ export function pluginCodeOverrides({
         "obsidianmd/prefer-abstract-input-suggest": "error",
         "obsidianmd/prefer-window-timers": "error",
         "obsidianmd/prefer-active-doc": "off",
-        "obsidianmd/regex-lookbehind": ["error", { isDesktopOnly: false }],
+        "obsidianmd/regex-lookbehind": "error",
         "obsidianmd/sample-names": "error",
       },
     },
@@ -325,7 +264,7 @@ export function pluginCodeOverrides({
     },
     {
       files: ["src/**"],
-      rules: { "zotlit-logging/effect-logging-only": "error" },
+      rules: { "zotlit-logging/no-logtape-in-effect-file": "error" },
     },
     {
       files: ["src/**"],
@@ -333,8 +272,21 @@ export function pluginCodeOverrides({
       rules: { "zotlit-errors/no-message-match": "error" },
     },
     {
+      // Tests may use LogTape directly.
       files: ["src/**/*.test.{ts,tsx}"],
-      rules: { "zotlit-effect-tests/no-notice-mock": "error" },
+      rules: { "zotlit-logging/no-logtape-in-effect-file": "off" },
+    },
+    {
+      files: ["src/**/*.test.{ts,tsx}"],
+      rules: {
+        "zotlit-effect-tests/no-effect-run-in-test": "error",
+        "zotlit-effect-tests/no-notice-mock": "error",
+        "zotlit-effect-tests/no-real-timer-in-effect-test": "error",
+      },
+    },
+    {
+      files: ["src/**"],
+      rules: { "zotlit-effect-tests/service-stub": "error" },
     },
     {
       files: [
@@ -342,16 +294,16 @@ export function pluginCodeOverrides({
         "src/**/__fixtures__.ts",
         "src/**/__fixtures__/**",
       ],
-      rules: {
-        "zotlit-effect-tests/typed-fake": ["error", { stubService: true }],
-      },
+      rules: { "zotlit-effect-tests/typed-fake": "error" },
     },
     {
       files: ["src/**"],
       excludeFiles: ["**/*.test.{ts,tsx}"],
       rules: {
+        "zotlit-services/effect-native-resources": "error",
         "zotlit-services/interrupt-predicate": "error",
         "zotlit-services/layer-stream-consumer": "error",
+        "zotlit-services/no-legacy-service": "error",
         "zotlit-services/scope-closed": "error",
       },
     },
@@ -365,8 +317,9 @@ export function pluginCodeOverrides({
       ],
       rules: { "zotlit-services/obsidian-capabilities": "error" },
     },
+    // A test double needs no span: service methods are Effect.fn in the plugin
+    // code only.
     {
-      // A test double needs no span; Effect.fn spans matter in plugin code.
       files: TESTS,
       rules: { "effecttsgo/effect-fn-opportunity": "off" },
     },
@@ -376,7 +329,6 @@ export function pluginCodeOverrides({
     },
     {
       files: ["src/**/*.{ts,tsx}"],
-      // Tests, test support and benchmarks hold no plugin runtime.
       excludeFiles: [
         "**/*.test.ts",
         "**/*.test.tsx",
@@ -384,6 +336,8 @@ export function pluginCodeOverrides({
         "**/__fixtures__/**",
         "**/__fixtures__.ts",
         "**/__mocks__/**",
+        // Test support and benchmarks, not plugin code: no plugin runtime exists there.
+        "**/test-harness.ts",
         "**/*.bench.ts",
       ],
       rules: { "zotlit-services/no-default-runtime": "error" },
@@ -395,6 +349,7 @@ export function pluginCodeOverrides({
         "**/*.browser-test.ts",
         "**/__fixtures__/**",
         "**/__fixtures__.ts",
+        "**/test-harness.ts",
       ],
       rules: { "zotlit-services/scoped-runner": "error" },
     },
@@ -417,12 +372,14 @@ export function pluginCodeOverrides({
       rules: { "zotlit-services/temporal-in-effect": "error" },
     },
     {
+      // UI code runs in the window it stands in, a pop-out included.
       files: ["src/views/**", "src/components/**", "src/**/*.tsx"],
       rules: { "zotlit-obsidian/no-global-timer": "error" },
     },
     {
+      // So does UI that services draw, such as a picker; tests keep the
+      // timers their fakes replace.
       files: ["src/**"],
-      // Tests keep the timers that their fakes replace.
       excludeFiles: [
         "**/*.test.{ts,tsx}",
         "**/*.browser-test.ts",
@@ -433,6 +390,7 @@ export function pluginCodeOverrides({
       rules: { "zotlit-obsidian/no-global-timer": "error" },
     },
     {
+      // React draws its controls from JSX; imperative DOM builds on Obsidian's.
       files: ["src/**/*.tsx"],
       rules: {
         "zotlit-css/no-obsidian-class": "error",
@@ -440,21 +398,7 @@ export function pluginCodeOverrides({
       },
     },
     {
-      files: ["src/**/*.{ts,tsx}"],
-      excludeFiles: [
-        "**/*.test.{ts,tsx}",
-        "**/*.browser-test.ts",
-        "**/__fixtures__/**",
-        "**/__fixtures__.{ts,tsx}",
-        "**/__mocks__/**",
-      ],
-      rules: {
-        "zotlit-css/class-in-cn": "error",
-        "zotlit-css/no-ancestor-has-variant": "error",
-      },
-    },
-    {
-      // Tests and configs can import the schema; the other import rules stay.
+      // Tests can inspect the schema; the plugin's other import rules remain.
       files: [
         "src/**/*.{test,spec}.{ts,tsx,js,jsx}",
         "*.{config,setup}.{ts,js,mjs,cjs}",
@@ -464,7 +408,8 @@ export function pluginCodeOverrides({
   ];
 }
 
+/** The test override's `no-restricted-imports`: the wrappers and the Obsidian paths. */
 export const pluginTestImports: RestrictedImports = {
   patterns: [parentImportPattern, datePattern],
-  paths: obsidianImportPaths,
+  paths: [...effectWrapperPaths, ...obsidianImportPaths],
 };

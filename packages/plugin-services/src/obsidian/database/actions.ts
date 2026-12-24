@@ -1,4 +1,4 @@
-import { Cause, Effect, Exit, Layer, Schema } from "effect";
+import { Cause, Effect, Exit, Layer } from "effect";
 
 import type { Notifier } from "@zotlit/obsidian-kit/notifier.ts";
 import { withProgress } from "@zotlit/obsidian-kit/notifier.ts";
@@ -8,6 +8,14 @@ import * as m from "@zotlit/plugin-messages/messages.ts";
 import { ZoteroReads } from "@zotlit/zotero-reads/client/service.ts";
 import { DbUnavailable } from "@zotlit/zotero-reads/contract/rpc.ts";
 
+/**
+ * Register the manual `zotlit:refresh-zotero-data` command: the escape hatch for
+ * silent watcher staleness (system sleep, network-mounted data dirs, etc).
+ *
+ * A failed refresh rejects with {@link DbUnavailable}, also when the previous
+ * database state keeps serving; the toast reports it. A refresh that was
+ * interrupted (the plugin unloading mid-run) ends quietly, with no notice.
+ */
 export const layerDatabaseActions: Layer.Layer<
   never,
   never,
@@ -16,9 +24,12 @@ export const layerDatabaseActions: Layer.Layer<
   Effect.gen(function* () {
     const host = yield* PluginHost;
     const reads = yield* ZoteroReads;
-    const scopedBridgeResult = yield* scopedBridge;
-    const context = yield* Effect.context<Notifier>();
-    const run = exitOver(scopedBridgeResult, context);
+    const run = exitOver(
+      yield* scopedBridge,
+      yield* Effect.context<Notifier>(),
+    );
+    // The toast outlives the command, as `toast.promise` did, until the
+    // Notifier's layer closes.
     const refresh = withProgress(reads.refresh, {
       loading: m.notice_db_refreshing(),
       success: m.notice_db_refreshed(),
@@ -31,7 +42,7 @@ export const layerDatabaseActions: Layer.Layer<
         const exit = await run(refresh);
         if (Exit.isSuccess(exit) || Cause.hasInterruptsOnly(exit.cause)) return;
         const error = Cause.squash(exit.cause);
-        if (Schema.is(DbUnavailable)(error)) return;
+        if (error instanceof DbUnavailable) return;
         throw error;
       },
     });

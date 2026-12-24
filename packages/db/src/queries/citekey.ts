@@ -3,8 +3,8 @@ import { eq, sql } from "drizzle-orm";
 
 import { formatIndexedKey } from "@zotlit/zotero-types/keys";
 
-import type { QueryRow } from "./_shared.ts";
 import { defineQuery } from "./_shared.ts";
+import type { QueryRow } from "./_shared.ts";
 import { groupIDForLibrary } from "./libraries.ts";
 
 import {
@@ -15,6 +15,7 @@ import {
   deletedItems,
 } from "#drizzle/schema.ts";
 
+/** Zotero's native citation-key field name in Zotero's `fieldsCombined`. */
 const CITEKEY_FIELD = "citationKey";
 
 const itemIDByCitekeyQuery = defineQuery<{
@@ -35,6 +36,10 @@ const itemIDByCitekeyQuery = defineQuery<{
   }),
 );
 
+/**
+ * Resolve the Zotero `itemID` whose native citation key equals `citekey`
+ * within `libraryID`, or `null` when no live item matches.
+ */
 export function getItemIDByCitekey(
   db: ZoteroDatabase,
   libraryID: number,
@@ -65,6 +70,11 @@ const citekeyByItemKeyQuery = defineQuery<{
   }),
 );
 
+/**
+ * Resolve the native citation key of the live item with `key` within
+ * `libraryID`, or `null` when no live item matches or it has no citation key.
+ * The forward mirror of {@link getItemIDByCitekey}.
+ */
 export function getCitekeyByItemKey(
   db: ZoteroDatabase,
   libraryID: number,
@@ -76,11 +86,16 @@ export function getCitekeyByItemKey(
   );
 }
 
+/** One live item of the citation library that carries a native citation key. */
 export interface LibraryCitekey {
   itemID: number;
+  /** Local id of the library holding the item, which names that library. */
   libraryID: number;
+  /** Bare Zotero item key. */
   key: string;
+  /** `key`, or `key` + `g` + groupID for a group library. */
   indexedKey: string;
+  /** Its native Zotero citation key. */
   citekey: string;
 }
 
@@ -99,6 +114,9 @@ const citekeysByLibraryQuery = defineQuery<{ libraryID: number }>()(
         item: { columns: { key: true } },
         itemDataValue: { columns: { value: true } },
       },
+      // Deterministic row order, so "first row wins" for a duplicated
+      // citekey does not depend on SQLite's plan and cannot flip between
+      // rebuilds.
       orderBy: { itemID: "asc" },
     }),
 );
@@ -109,16 +127,15 @@ const citekeyWindowQuery = defineQuery<{
 }>()((db, { placeholder }) =>
   db
     .select({
-      itemID: sql<number>`${itemData.itemID}`.mapWith(Number),
+      itemID: sql<number>`${itemData.itemID}`,
       libraryID: items.libraryID,
       key: items.key,
-      citekey: sql<string>`${itemDataValues.value}`.mapWith(
-        itemDataValues.value,
-      ),
+      citekey: sql<string>`${itemDataValues.value}`,
     })
     .from(itemData)
     .innerJoin(items, eq(items.itemID, itemData.itemID))
     .innerJoin(itemDataValues, eq(itemDataValues.valueID, itemData.valueID))
+    // Unary + keeps SQLite on the itemID range index and avoids a page sort.
     .where(sql`
       ${itemData.itemID} > ${placeholder("afterItemID")}
       and ${itemData.itemID} <= ${placeholder("throughItemID")}
@@ -131,6 +148,7 @@ const citekeyWindowQuery = defineQuery<{
 
 export type CitekeyRow = QueryRow<typeof citekeyWindowQuery>;
 
+/** Every live Item with a native citation key, `afterItemID < itemID <= throughItemID`, in itemID order. */
 export function getCitekeyWindow(
   db: ZoteroDatabase,
   window: { afterItemID: number; throughItemID: number },
@@ -138,6 +156,10 @@ export function getCitekeyWindow(
   return citekeyWindowQuery.prepared(db).all(window);
 }
 
+/**
+ * Bulk-read every live item of `libraryID` that carries a native citation
+ * key — the one read the Citation Index's resolution snapshot rebuilds from.
+ */
 export function getCitekeysByLibrary(
   db: ZoteroDatabase,
   libraryID: number,
@@ -174,12 +196,11 @@ function toLibraryCitekeys(
 
 const lastItemIDQuery = defineQuery<void>()((db) =>
   db
-    .select({
-      itemID: sql<number>`coalesce(max(${items.itemID}), 0)`.mapWith(Number),
-    })
+    .select({ itemID: sql<number>`coalesce(max(${items.itemID}), 0)` })
     .from(items),
 );
 
+/** The largest itemID in the database, or 0 when it has no Items. */
 export function getLastItemID(db: ZoteroDatabase): number {
   return lastItemIDQuery.prepared(db).all()[0]!.itemID;
 }

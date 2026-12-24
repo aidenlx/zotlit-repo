@@ -5,20 +5,19 @@ import type { AnnotViewAttachment } from "@zotlit/db";
 import type { ItemSummary } from "@zotlit/plugin-kernel/item-summary.ts";
 import * as m from "@zotlit/plugin-messages/messages.ts";
 
-import type {
-  FollowMenuAction,
-  FollowMenuEntry,
-  HeaderMenuEntry,
-} from "./presentation.ts";
 import {
   annotViewBody,
-  closesTextEditor,
   attachmentLine,
   followModeIcon,
   followModeMenu,
   headerIndicators,
   headerMenu,
   headerShape,
+} from "./presentation.ts";
+import type {
+  FollowMenuAction,
+  FollowMenuEntry,
+  HeaderMenuEntry,
 } from "./presentation.ts";
 import { initialAnnotState } from "./state.ts";
 import type { AnnotState } from "./store.ts";
@@ -41,17 +40,20 @@ const ATTACHMENTS: AnnotViewAttachment[] = [
   },
 ];
 
+/** An Item the header can name: its own title over its creators and year. */
 const PAPER: ItemSummary = {
   title: "A paper",
   subtitle: "Author (2024)",
   formatted: "Author (2024): A paper",
 };
 
+/** Editing is on, so no capability reaches the header or its menu. */
 const WRITABLE: EditingCapability = { kind: "writable" };
 
 const NOW = Temporal.Instant.from("2026-09-22T10:00:00Z");
 const RETRY_AFTER = deadlineAfter(NOW, 30);
 
+/** A view showing a Literature Note's Item with two attachments. */
 function state(overrides: Partial<AnnotState> = {}): AnnotState {
   return {
     ...initialAnnotState(),
@@ -79,6 +81,7 @@ function state(overrides: Partial<AnnotState> = {}): AnnotState {
   };
 }
 
+/** What the menu runs, in the order it offers it. */
 function entryActions(entries: FollowMenuEntry[]): FollowMenuAction[] {
   return entries.map((entry) => entry.action);
 }
@@ -102,6 +105,7 @@ describe("the Follow Mode menu", () => {
   });
 
   it("leaves out the pin while no Item stands to be pinned", () => {
+    // A standalone Attachment: an Attachment stands, but no Item owns it.
     const standalone = state({ itemKey: null, pinnable: null });
 
     expect(entryActions(followModeMenu(standalone))).toStrictEqual([
@@ -248,6 +252,8 @@ describe("what stands where the card list would", () => {
   });
 
   it("does not deny a pin it is still holding", () => {
+    // A pin whose library the database cannot name resolves to nothing, but
+    // the pin stands — telling the user to pin something would be a lie.
     expect(
       annotViewBody(
         state({
@@ -290,7 +296,7 @@ describe("the header's indicators", () => {
   it("reports every capability that cannot write", () => {
     for (const capability of [
       { kind: "authorization-required" },
-      { kind: "authorizing", awaiting: "zotero" },
+      { kind: "authorizing" },
       { kind: "cooldown", retryAfter: RETRY_AFTER },
       { kind: "read-only", reason: "zotero-unavailable" },
       { kind: "read-only", reason: "library-read-only" },
@@ -450,6 +456,7 @@ describe("the header's shape", () => {
   });
 });
 
+/** The rows one group offers, each as its text and what pressing it runs. */
 function rows(group: HeaderMenuEntry[]): (string | undefined)[][] {
   return group.map((entry) => [
     entry.label,
@@ -519,7 +526,7 @@ describe("the header's menu", () => {
     expect(rows(groups[2]!)).toStrictEqual([["Open PDF", "open-pdf"]]);
   });
 
-  it("offers no PDF to open while a ZotLit PDF Reader shows it", () => {
+  it("offers no PDF to open while an Obsidian PDF view shows it", () => {
     const groups = headerMenu(
       state({ attachmentLock: "obsidian-pdf", capability: WRITABLE }),
       NOW,
@@ -606,7 +613,7 @@ describe("the header's menu", () => {
 
   it("reports a capability with no action, and offers none", () => {
     for (const capability of [
-      { kind: "authorizing", awaiting: "zotero" },
+      { kind: "authorizing" },
       { kind: "cooldown", retryAfter: RETRY_AFTER },
       { kind: "read-only", reason: "library-read-only" },
     ] as const) {
@@ -649,15 +656,3 @@ describe("the header's menu", () => {
     );
   });
 });
-it.each([
-  { editing: true, started: false, target: "elsewhere", closes: true },
-  { editing: true, started: true, target: "elsewhere", closes: false },
-  { editing: true, started: false, target: "field", closes: false },
-  { editing: true, started: false, target: "background", closes: false },
-  { editing: false, started: false, target: "elsewhere", closes: false },
-] as const)(
-  "closes an editor for a completed press ($editing, $started, $target)",
-  ({ editing, started, target, closes }) => {
-    expect(closesTextEditor(editing, started, target)).toBe(closes);
-  },
-);

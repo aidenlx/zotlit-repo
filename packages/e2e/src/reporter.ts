@@ -1,5 +1,14 @@
-import { appendFileSync, mkdirSync, writeFileSync } from "node:fs";
-import { resolve } from "node:path";
+import {
+  appendFileSync,
+  mkdirSync,
+  readdirSync,
+  renameSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs";
+import { basename, resolve } from "node:path";
+import { DefaultReporter } from "vitest/node";
 import type {
   ReportedHookContext,
   TestCase,
@@ -7,33 +16,58 @@ import type {
   TestModuleState,
   TestRunEndReason,
 } from "vitest/node";
-import { DefaultReporter } from "vitest/node";
 
 import {
   paintAfterFailure,
   reportDesktopProgress,
 } from "@zotlit/scripts/desktop-slot";
 
-import { captureContainerWindows } from "./container-screenshot.ts";
-import { dedicatedDesktop } from "./dedicated-desktop.ts";
-import { e2eResultsDir, publishE2eResultsDir } from "./results-dir.ts";
-import type { HookSpan, ModuleTiming } from "./run-timings.ts";
-import { EACH_TEST, moduleTiming, runTimings } from "./run-timings.ts";
+import { E2E_RESULTS_ROOT, e2eResultsDir } from "./results-dir.ts";
 
+/** Run folders kept under the results root, this run's included. */
+const KEPT_RUNS = 10;
+
+/**
+ * Keep console evidence on disk while terminal output follows suite progress.
+ * Each test file, test case, and hook that starts or ends renews the Lease of
+ * the run's Desktop Slot. A failed run whose desktop cannot paint at its end
+ * says so after the summary.
+ */
 export default class E2eReporter extends DefaultReporter {
   readonly #directory = e2eResultsDir();
   readonly #log = resolve(this.#directory, "console.log");
-  readonly #captures: Promise<void>[] = [];
-  readonly #hookStarts = new Map<string, number>();
-  readonly #hookSpans = new Map<string, HookSpan[]>();
-  readonly #timings: ModuleTiming[] = [];
 
   override onInit(...args: Parameters<DefaultReporter["onInit"]>): void {
     super.onInit(...args);
     mkdirSync(this.#directory, { recursive: true });
     writeFileSync(this.#log, "");
-    if (!dedicatedDesktop()) publishE2eResultsDir(this.#directory);
+    this.#pointLatest();
+    this.#pruneRuns();
     this.log(`E2E evidence: ${this.#directory}`);
+  }
+
+  /** `latest` names the run that started last. */
+  #pointLatest(): void {
+    const draft = resolve(E2E_RESULTS_ROOT, `latest.${process.pid}`);
+    rmSync(draft, { force: true });
+    symlinkSync(basename(this.#directory), draft, "junction");
+    renameSync(draft, resolve(E2E_RESULTS_ROOT, "latest"));
+  }
+
+  /** Remove the oldest run folders. A run folder name starts with its time. */
+  #pruneRuns(): void {
+    // Results of the runs from before the run folders.
+    for (const file of ["results.json", "console.log", "paired-startup.log"]) {
+      rmSync(resolve(E2E_RESULTS_ROOT, file), { force: true });
+    }
+    const runs = readdirSync(E2E_RESULTS_ROOT, { withFileTypes: true })
+      .filter((entry) => entry.isDirectory() && /^\d{4}-/.test(entry.name))
+      .map((entry) => entry.name)
+      .toSorted();
+    for (const run of runs.slice(0, -KEPT_RUNS)) {
+      if (run === basename(this.#directory)) continue;
+      rmSync(resolve(E2E_RESULTS_ROOT, run), { recursive: true, force: true });
+    }
   }
 
   override onUserConsoleLog(
@@ -56,25 +90,6 @@ export default class E2eReporter extends DefaultReporter {
 
   override onTestModuleEnd(module: TestModule): void {
     super.onTestModuleEnd(module);
-    const diagnostic = module.diagnostic();
-    this.#timings.push(
-      moduleTiming(
-        {
-          file: this.relative(module.moduleId),
-          project: module.project.name,
-          ms: Math.round(diagnostic.duration),
-          collectMs: Math.round(diagnostic.collectDuration),
-          setupMs: Math.round(diagnostic.setupDuration),
-          prepareMs: Math.round(diagnostic.prepareDuration),
-        },
-        this.#hookSpans.get(module.moduleId) ?? [],
-        Array.from(module.children.allTests(), (test) => ({
-          name: test.fullName,
-          state: test.result().state,
-          ms: Math.round(test.diagnostic()?.duration ?? 0),
-        })),
-      ),
-    );
     reportDesktopProgress(`finished ${this.relative(module.moduleId)}`);
   }
 
@@ -86,40 +101,15 @@ export default class E2eReporter extends DefaultReporter {
   override onTestCaseResult(test: TestCase): void {
     super.onTestCaseResult(test);
     reportDesktopProgress(`finished test "${test.fullName}"`);
-    if (dedicatedDesktop() && test.result().state === "failed") {
-      this.#captures.push(
-        captureContainerWindows(this.#directory, test.id).catch(
-          (error: unknown) => {
-            this.log(
-              `Could not capture a Run Container window: ${String(error)}`,
-            );
-          },
-        ),
-      );
-    }
   }
 
   override onHookStart(hook: ReportedHookContext): void {
     super.onHookStart(hook);
-    this.#hookStarts.set(hookKey(hook), performance.now());
     reportDesktopProgress(`started ${hook.name} of ${describeEntity(hook)}`);
   }
 
   override onHookEnd(hook: ReportedHookContext): void {
     super.onHookEnd(hook);
-    const key = hookKey(hook);
-    const start = this.#hookStarts.get(key);
-    this.#hookStarts.delete(key);
-    if (start !== undefined) {
-      const moduleId = hookModuleId(hook);
-      const spans = this.#hookSpans.get(moduleId) ?? [];
-      spans.push({
-        scope: hookScope(hook),
-        name: hook.name,
-        ms: Math.round(performance.now() - start),
-      });
-      this.#hookSpans.set(moduleId, spans);
-    }
     reportDesktopProgress(`finished ${hook.name} of ${describeEntity(hook)}`);
   }
 
@@ -129,13 +119,10 @@ export default class E2eReporter extends DefaultReporter {
     unhandledErrors: Parameters<DefaultReporter["onTestRunEnd"]>[1],
     reason: TestRunEndReason,
   ) {
-    await Promise.all(this.#captures);
-    writeFileSync(
-      resolve(this.#directory, "timings.json"),
-      `${JSON.stringify(runTimings(this.#timings), null, 2)}\n`,
-    );
     super.onTestRunEnd(testModules, unhandledErrors, reason);
-    if (reason !== "failed" || dedicatedDesktop()) return;
+    if (reason !== "failed") return;
+    // A display that slept or a screen that locked during the run fails the
+    // cases that read a painted window.
     const line = await paintAfterFailure();
     if (line) this.error(line);
   }
@@ -146,21 +133,6 @@ export default class E2eReporter extends DefaultReporter {
   ): void {
     if (test.result().state === "failed") super.printTestCase(state, test);
   }
-}
-
-function hookKey(hook: ReportedHookContext): string {
-  return `${hook.name} ${hook.entity.id}`;
-}
-
-function hookModuleId(hook: ReportedHookContext): string {
-  const { entity } = hook;
-  return entity.type === "module" ? entity.moduleId : entity.module.moduleId;
-}
-
-function hookScope(hook: ReportedHookContext): string {
-  const { entity } = hook;
-  if (entity.type === "test") return EACH_TEST;
-  return entity.type === "module" ? "(file)" : entity.fullName;
 }
 
 function describeEntity(hook: ReportedHookContext): string {

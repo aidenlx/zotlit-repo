@@ -1,6 +1,6 @@
 import { it } from "@effect/vitest";
-import { Effect, Fiber, Queue } from "effect";
-import { describe, expect, vi } from "vitest";
+import { Effect, Fiber } from "effect";
+import { describe, expect } from "vitest";
 
 import { forkEach } from "@zotlit/plugin-kernel/effect-stream.ts";
 import type { Settings } from "@zotlit/plugin-services/core/settings/schema.ts";
@@ -9,6 +9,15 @@ import { WikilinkDisplaySettings } from "./wikilink-display-settings.ts";
 
 import { settingsOf } from "#__fixtures__/settings.ts";
 
+/** Lets a Stream consumer take what was just published. */
+const settle = Effect.gen(function* () {
+  for (let turn = 0; turn < 5; turn++) yield* Effect.yieldNow;
+});
+
+/**
+ * A display that follows the real settings, seeded with `overrides` before it
+ * starts, and counts the redraws it asks for until the test Scope closes.
+ */
 const following = Effect.fnUntraced(function* (
   overrides: Partial<Settings> = {},
 ) {
@@ -20,28 +29,17 @@ const following = Effect.fnUntraced(function* (
   });
   yield* settings.update(overrides);
   const display = new WikilinkDisplaySettings();
-  const handled = yield* Queue.unbounded<void>();
-  const apply = display.apply.bind(display);
-  let seeded = false;
-  vi.spyOn(display, "apply").mockImplementation((next) => {
-    const changed = apply(next);
-    if (!seeded || !changed) Queue.offerUnsafe(handled, undefined);
-    seeded = true;
-    return changed;
-  });
   let redraws = 0;
   const fiber = yield* forkEach(display.redraws(settings.changes), () => {
     redraws++;
-    Queue.offerUnsafe(handled, undefined);
   });
-  yield* Queue.take(handled);
+  yield* settle;
   return {
     display,
     redraws: () => redraws,
     stop: Fiber.interrupt(fiber),
-    set: (next: Partial<Settings>) => settings.update(next),
     update: (next: Partial<Settings>) =>
-      Effect.andThen(settings.update(next), Queue.take(handled)),
+      Effect.andThen(settings.update(next), settle),
   };
 });
 
@@ -129,10 +127,10 @@ describe("WikilinkDisplaySettings", () => {
 
   it.effect("stops following once its consumer is interrupted", () =>
     Effect.gen(function* () {
-      const { display, redraws, stop, set } = yield* following();
+      const { display, redraws, stop, update } = yield* following();
 
       yield* stop;
-      yield* set({ "citation.wikilink-citations": true });
+      yield* update({ "citation.wikilink-citations": true });
 
       expect(display.enabled).toBe(false);
       expect(redraws()).toBe(0);

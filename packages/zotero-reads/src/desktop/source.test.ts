@@ -1,96 +1,52 @@
 import type { ZoteroReadsClient } from "#contract/rpc.ts";
-import type { ChangeEvent, FileReadsConfig } from "#contract/rpc.ts";
-import { it } from "@effect/vitest";
+import type { ChangeEvent, ReadsConfig } from "#contract/rpc.ts";
 import type { FileSystem } from "effect";
 import {
-  Clock,
   Deferred,
   Effect,
   Exit,
-  Fiber,
   Layer,
-  Logger,
   Option,
   PlatformError,
   Queue,
   Ref,
-  References,
   Scope,
   Stream,
-  SubscriptionRef,
 } from "effect";
-import { SecureRandom } from "effect/crypto";
 import { TestClock } from "effect/testing";
-import {
-  closeSync,
-  existsSync,
-  openSync,
-  readFileSync,
-  statSync,
-  writeSync,
-} from "node:fs";
+// Database ownership behind the ZoteroReads interface: Read Mode, refresh lane, watcher gate, lifetimes.
 import { mkdir, readdir, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
-import { afterEach, beforeEach, describe, expect, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { SUPPORTED_SCHEMA_VERSIONS } from "@zotlit/db";
 import { createFixtureSchema } from "@zotlit/db-testing";
 import { layerNodeFileSystemWith } from "@zotlit/obsidian-desktop/__fixtures__/node-file-system.ts";
 import { ZOTERO_DB_READ_PARENT_DIRNAME } from "@zotlit/plugin-kernel/constants.ts";
-import { cannotFail } from "@zotlit/shared/cannot-fail";
 
-import type { PreparedRead, SourceFingerprint } from "./read-source.ts";
 import { prepareRead, snapshotSource } from "./read-source.ts";
-import type { SnapshotCheck } from "./snapshot-integrity-check.ts";
-import { verifySnapshotInProcess } from "./snapshot-integrity-check.ts";
-import type { VerifySnapshot } from "./snapshot-integrity.ts";
-import { snapshotRevision } from "./snapshot-revision.ts";
-import type { SourceOptions, SourcePorts } from "./source.ts";
+import type { PreparedRead, SourceFingerprint } from "./read-source.ts";
 import { layerSource } from "./source.ts";
+import type { SourceOptions, SourcePorts } from "./source.ts";
 
-import { layerFixtureItemSearch } from "#__fixtures__/full-text-search.ts";
 import { DbUnavailable } from "#contract/rpc.ts";
 import { Connection } from "#worker/connection.ts";
 import { makeInProcessClient } from "#worker/in-process.ts";
 
-const fileReads = vi.hoisted(() => new Map<string, number>());
-vi.mock("node:fs/promises", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("node:fs/promises")>();
-  return {
-    ...actual,
-    async open(...args: Parameters<typeof actual.open>) {
-      const handle = await actual.open(...args);
-      const path = String(args[0]);
-      const read = handle.read.bind(handle) as (
-        ...readArgs: unknown[]
-      ) => Promise<{ bytesRead: number }>;
-      Object.assign(handle, {
-        read: async (...readArgs: unknown[]) => {
-          const result = await read(...readArgs);
-          fileReads.set(path, (fileReads.get(path) ?? 0) + result.bytesRead);
-          return result;
-        },
-      });
-      return handle;
-    },
-  };
-});
-
-const sourceBytesRead = () => fileReads.get(dbPath) ?? 0;
-
-const eventually = (holds: () => boolean) =>
-  Effect.sleep("10 millis").pipe(
-    Effect.repeat({ times: 200, until: holds }),
-    Effect.andThen(Effect.sync(() => expect(holds()).toBe(true))),
-  );
-
+/** The watches the source holds, newest last; reset for each case. */
 let watchers: FakeWatcher[] = [];
+/**
+ * Paths whose watch cannot start, and how: `fail` as a path that is gone
+ * does, `die` as `fs.watch` throwing inside `NodeFileSystem` does (inotify
+ * out of watches, too many open files), `hang` as a watch that opens and is
+ * still starting until the case opens `hungStarts`.
+ */
 let unwatchable = new Map<string, "fail" | "die" | "hang">();
+/** Opens to let every `hang` watch finish starting; reset for each case. */
 let hungStarts = Deferred.makeUnsafe<void>();
-let hangEntered = Deferred.makeUnsafe<void>();
 
+/** A watch that records its listener for the case to call instead of watching. */
 const fakeWatch = (
   path: string,
   options?: FileSystem.WatchOptions,
@@ -106,63 +62,50 @@ const fakeWatch = (
       )
     : unwatchable.get(path) === "die"
       ? Stream.callback<FileSystem.WatchEvent>(() =>
-          cannotFail(
-            "The test's watch dies as fs.watch does at the limit of file watchers",
-            Object.assign(
+          Effect.sync(() => {
+            throw Object.assign(
               new Error(
                 "ENOSPC: System limit for number of file watchers reached",
               ),
               { code: "ENOSPC" },
-            ),
-          ),
+            );
+          }),
         )
-      : Stream.suspend(() => {
-          const deliveries: Deferred.Deferred<void>[] = [];
-          return Stream.callback<FileSystem.WatchEvent>((queue) =>
-            Effect.acquireRelease(
+      : Stream.callback<FileSystem.WatchEvent>((queue) =>
+          Effect.acquireRelease(
+            Effect.sync(() => {
+              const watcher: FakeWatcher = {
+                path,
+                listener: (_event, filename) =>
+                  Queue.offerUnsafe(queue, { _tag: "Update", path: filename }),
+                pending: () => Queue.sizeUnsafe(queue),
+                closed: false,
+              };
+              watchers.push(watcher);
+              return watcher;
+            }),
+            (watcher) =>
               Effect.sync(() => {
-                const watcher: FakeWatcher = {
-                  path,
-                  listener: (_event, filename) => {
-                    const delivered = Deferred.makeUnsafe<void>();
-                    deliveries.push(delivered);
-                    Queue.offerUnsafe(queue, {
-                      _tag: "Update",
-                      path: filename,
-                    });
-                    return delivered;
-                  },
-                  closed: false,
-                };
-                watchers.push(watcher);
-                return watcher;
+                watcher.closed = true;
               }),
-              (watcher) =>
-                Effect.sync(() => {
-                  watcher.closed = true;
-                }),
-            ).pipe(
-              Effect.tap(() =>
-                Effect.andThen(
-                  unwatchable.get(path) === "hang"
-                    ? Effect.andThen(
-                        Deferred.succeed(hangEntered, undefined),
-                        Deferred.await(hungStarts),
-                      )
-                    : Effect.void,
-                  Effect.sync(() => options?.onReady?.()),
-                ),
+          ).pipe(
+            Effect.tap(() =>
+              Effect.andThen(
+                unwatchable.get(path) === "hang"
+                  ? Deferred.await(hungStarts)
+                  : Effect.void,
+                Effect.sync(() => options?.onReady?.()),
               ),
             ),
-          ).pipe(
-            Stream.tap(() => Deferred.succeed(deliveries.shift()!, undefined)),
-          );
-        });
+          ),
+        );
 
+/** The Node file system, with watches the case drives. */
 const testFileSystem = layerNodeFileSystemWith(() => ({ watch: fakeWatch }));
 
-const testSource = (options?: SourceOptions, fileSystem = testFileSystem) =>
-  layerSource(options).pipe(Layer.provideMerge(fileSystem));
+/** The source over the test file system, which it also provides. */
+const testSource = (options?: SourceOptions) =>
+  layerSource(options).pipe(Layer.provideMerge(testFileSystem));
 
 let dir: string;
 let dbPath: string;
@@ -171,11 +114,7 @@ beforeEach(async () => {
   watchers = [];
   unwatchable = new Map();
   hungStarts = Deferred.makeUnsafe<void>();
-  hangEntered = Deferred.makeUnsafe<void>();
-  dir = join(
-    tmpdir(),
-    `zotlit-reads-source-test-${SecureRandom.uuidV4Unsafe()}`,
-  );
+  dir = join(tmpdir(), `zotlit-reads-source-test-${crypto.randomUUID()}`);
   await mkdir(dir, { recursive: true });
   dbPath = join(dir, "zotero.sqlite");
   writeLibrary(dbPath, 1);
@@ -185,6 +124,10 @@ afterEach(async () => {
   await rm(dir, { recursive: true, force: true });
 });
 
+/**
+ * A Zotero database file on the fixture schema whose user library reports
+ * `version`, so a read shows which state of the file it saw.
+ */
 function writeLibrary(path: string, version: number): void {
   using sqlite = new DatabaseSync(path);
   seedLibrary(sqlite);
@@ -202,67 +145,13 @@ function seedLibrary(sqlite: DatabaseSync): void {
   );
 }
 
-function breakNotNull(path: string): void {
-  using sqlite = new DatabaseSync(path, { defensive: false });
-  sqlite.exec(`
-    CREATE TABLE checked (value INTEGER);
-    INSERT INTO checked VALUES (NULL);
-    PRAGMA writable_schema = ON;
-    UPDATE sqlite_schema
-      SET sql = 'CREATE TABLE checked (value INTEGER NOT NULL)'
-      WHERE name = 'checked';
-  `);
-}
-
-function breakIndexKeepQuick(path: string): void {
-  const index = (() => {
-    using sqlite = new DatabaseSync(path, { defensive: false });
-    sqlite.exec(`
-      insert into groups (groupID, libraryID, name) values (5, 1, 'g'), (7, 3, 'h');
-      create index groupsByLibrary on groups (libraryID);
-    `);
-    const entry = sqlite
-      .prepare(
-        "select rootpage, sql from sqlite_schema where name = 'groupsByLibrary'",
-      )
-      .get() as { rootpage: number; sql: string };
-    sqlite.exec(`
-      pragma writable_schema = on;
-      delete from sqlite_schema where name = 'groupsByLibrary';
-    `);
-    return entry;
-  })();
-  using sqlite = new DatabaseSync(path, { defensive: false });
-  sqlite.exec(`
-    delete from groups where groupID = 5;
-    insert into groups (groupID, libraryID, name) values (6, 99, 'x');
-    pragma writable_schema = on;
-  `);
-  sqlite
-    .prepare(
-      "insert into sqlite_schema values ('index', 'groupsByLibrary', 'groups', ?, ?)",
-    )
-    .run(index.rootpage, index.sql);
-}
-
-function damage(path: string): void {
-  const size = statSync(path).size;
-  const header = readFileSync(path).subarray(0, 100);
-  header.writeUInt32BE(header.readUInt32BE(24) + 1, 24);
-  const fd = openSync(path, "r+");
-  try {
-    writeSync(fd, Buffer.alloc(size - 4096, 0xab), 0, size - 4096, 4096);
-    writeSync(fd, header, 0, header.byteLength, 0);
-  } finally {
-    closeSync(fd);
-  }
-}
-
-function config(patch: Partial<FileReadsConfig> = {}): FileReadsConfig {
+function config(patch: Partial<ReadsConfig> = {}): ReadsConfig {
   return {
     databasePath: dbPath,
     readMode: "copy",
     autoRefresh: true,
+    locale: null,
+    chineseSegmenter: null,
     logLevel: null,
     ...patch,
   };
@@ -270,257 +159,168 @@ function config(patch: Partial<FileReadsConfig> = {}): FileReadsConfig {
 
 interface FakeWatcher {
   readonly path: string;
-  readonly listener: (
-    event: string,
-    filename: string,
-  ) => Deferred.Deferred<void>;
+  readonly listener: (event: string, filename: string) => void;
+  /** The events the source has not taken yet. */
+  readonly pending: () => number;
   closed: boolean;
 }
 
+/**
+ * Ports over the real file system and SQLite, with spies a test can steer:
+ * `prepareRead` and `snapshotSource` call through to the real functions until
+ * a test overrides a call. `watchers` holds the watches of the case.
+ */
 function testPorts() {
   const reads: PreparedRead[] = [];
   const releases: PreparedRead[] = [];
-  const checks: SnapshotCheck[] = [];
-  const verdicts: { path: string; check: SnapshotCheck; passed: boolean }[] =
-    [];
-  const checkGate: { latch: Deferred.Deferred<void> | null } = { latch: null };
-  const holdCheck = () => {
-    const latch = Deferred.makeUnsafe<void>();
-    checkGate.latch = latch;
-    return { release: Deferred.succeed(latch, undefined) };
-  };
-  const checksDone = Effect.runSync(SubscriptionRef.make(0));
-  const verifySnapshot = vi.fn<VerifySnapshot>((path, check) =>
-    Effect.andThen(
-      Effect.sync(() => checks.push(check)),
-      Effect.sync(() => {
-        const { latch } = checkGate;
-        checkGate.latch = null;
-        return latch;
-      }),
-    ).pipe(
-      Effect.flatMap((latch) => (latch ? Deferred.await(latch) : Effect.void)),
-      Effect.andThen(verifySnapshotInProcess(path, check)),
-      Effect.onExit((exit) =>
-        Exit.hasInterrupts(exit)
-          ? Effect.void
-          : Effect.andThen(
-              Effect.sync(() =>
-                verdicts.push({ path, check, passed: Exit.isSuccess(exit) }),
-              ),
-              bump(checksDone),
-            ),
-      ),
-    ),
-  );
-  const checked = (n: number) => reach(checksDone, n);
   const releaseGate = Ref.makeUnsafe<{
     entered: Deferred.Deferred<void>;
     release: Deferred.Deferred<void>;
   } | null>(null);
-  const trackRead = (
-    mode: FileReadsConfig["readMode"],
-    path: string,
-    {
-      fingerprint,
-      landing = () => Effect.void,
-    }: {
-      readonly fingerprint: SourceFingerprint | null;
-      readonly landing?: (read: PreparedRead) => Effect.Effect<void>;
-    },
-  ) =>
-    prepareRead(mode, path, { fingerprint }).pipe(
-      Effect.tap((read) => Effect.sync(() => reads.push(read))),
-      Effect.flatMap((read) =>
-        Effect.acquireRelease(Effect.succeed(read), () =>
-          Ref.getAndSet(releaseGate, null).pipe(
-            Effect.flatMap((gate) =>
-              gate
-                ? Effect.andThen(
-                    Deferred.succeed(gate.entered, undefined),
-                    Deferred.await(gate.release),
-                  )
-                : Effect.void,
+  const ports = {
+    prepareRead: vi.fn<SourcePorts["prepareRead"]>(
+      (mode: ReadsConfig["readMode"], path: string) =>
+        prepareRead(mode, path).pipe(
+          Effect.tap((read) => Effect.sync(() => reads.push(read))),
+          Effect.flatMap((read) =>
+            Effect.acquireRelease(Effect.succeed(read), () =>
+              Ref.getAndSet(releaseGate, null).pipe(
+                Effect.flatMap((gate) =>
+                  gate
+                    ? Effect.andThen(
+                        Deferred.succeed(gate.entered, undefined),
+                        Deferred.await(gate.release),
+                      )
+                    : Effect.void,
+                ),
+                Effect.andThen(Effect.sync(() => releases.push(read))),
+              ),
             ),
-            Effect.andThen(Effect.sync(() => releases.push(read))),
           ),
         ),
-      ),
-      Effect.tap(landing),
-    );
-  const ports = {
-    prepareRead: vi.fn<SourcePorts["prepareRead"]>((mode, path, fingerprint) =>
-      trackRead(mode, path, { fingerprint }),
     ),
     snapshotSource: vi.fn<SourcePorts["snapshotSource"]>(snapshotSource),
     reapReadClones: vi.fn<SourcePorts["reapReadClones"]>(() => Effect.void),
-    verifySnapshot,
   } satisfies Partial<SourcePorts>;
-  return {
-    ports,
-    watchers,
-    reads,
-    releases,
-    releaseGate,
-    checks,
-    verdicts,
-    holdCheck,
-    checked,
-    trackRead,
-  };
+  return { ports, watchers, reads, releases, releaseGate };
 }
 
-const reach = (count: SubscriptionRef.SubscriptionRef<number>, n: number) =>
-  SubscriptionRef.changes(count).pipe(
-    Stream.filter((value) => value >= n),
-    Stream.take(1),
-    Stream.runDrain,
-  );
-
-const bump = (count: SubscriptionRef.SubscriptionRef<number>) =>
-  SubscriptionRef.update(count, (value) => value + 1);
-
-const startSource = Effect.fnUntraced(function* (
-  initial: FileReadsConfig | null,
+/**
+ * The source layer behind an in-process client, on a test clock. Changes are
+ * recorded from before the first open: the layer starts unconfigured and
+ * `initial` arrives through `Configure` once the recorder listens. `close`
+ * tears the layer down as plugin unload does.
+ */
+async function startSource(
+  initial: ReadsConfig | null,
   ports: Partial<SourcePorts>,
-  fileSystem: Layer.Layer<FileSystem.FileSystem> = testFileSystem,
 ) {
-  const outerScope = yield* Effect.scope;
-  const scope = yield* Scope.fork(outerScope, "sequential");
-  const calls = {
-    prepareRead: yield* SubscriptionRef.make(0),
-    snapshotSource: yield* SubscriptionRef.make(0),
-    verifySnapshot: yield* SubscriptionRef.make(0),
-    damageChecked: yield* SubscriptionRef.make(0),
-  };
-  const counted: Partial<SourcePorts> = {
-    ...ports,
-    ...(ports.prepareRead && {
-      prepareRead: (mode, path, fingerprint) =>
-        Effect.andThen(
-          bump(calls.prepareRead),
-          ports.prepareRead!(mode, path, fingerprint),
-        ),
-    }),
-    ...(ports.snapshotSource && {
-      snapshotSource: (path) =>
-        Effect.andThen(bump(calls.snapshotSource), ports.snapshotSource!(path)),
-    }),
-    ...(ports.verifySnapshot && {
-      verifySnapshot: (path, check) =>
-        Effect.andThen(
-          bump(calls.verifySnapshot),
-          ports.verifySnapshot!(path, check),
-        ),
-    }),
-  };
-  const clock = yield* Clock.Clock;
-  const sleep = clock.sleep.bind(clock);
-  const sleeps = yield* SubscriptionRef.make(0);
-  const sleepSpy = vi
-    .spyOn(clock, "sleep")
-    .mockImplementation((duration) =>
-      Effect.andThen(bump(sleeps), sleep(duration)),
-    );
-  yield* Effect.addFinalizer(() => Effect.sync(() => sleepSpy.mockRestore()));
-  const context = yield* Layer.buildWithScope(
-    testSource(
-      {
-        ports: counted,
-        onDamageChecked: () => bump(calls.damageChecked),
-      },
-      fileSystem,
+  const scope = Scope.makeUnsafe();
+  const context = await Effect.runPromise(
+    Layer.buildWithScope(
+      Layer.provideMerge(testSource({ ports }), TestClock.layer()),
+      scope,
     ),
-    scope,
   );
-  const reads: ZoteroReadsClient = yield* makeInProcessClient({
-    snapshotRevision,
-    itemSearch: layerFixtureItemSearch,
-  }).pipe(Effect.provideContext(context), Scope.provide(scope));
-  const events: ChangeEvent[] = [];
-  const seen = yield* SubscriptionRef.make(0);
-  yield* Stream.runForEach(reads.Changes(), (event) =>
-    Effect.andThen(
-      Effect.sync(() => events.push(event)),
-      bump(seen),
+  const run = <A, E>(
+    effect: Effect.Effect<
+      A,
+      E,
+      Layer.Success<ReturnType<typeof layerSource>> | TestClock.TestClock
+    >,
+  ) => Effect.runPromise(Effect.provideContext(effect, context));
+  const reads: ZoteroReadsClient = await Effect.runPromise(
+    makeInProcessClient().pipe(
+      Effect.provideContext(context),
+      Scope.provide(scope),
     ),
-  ).pipe(Effect.ignore, Effect.forkIn(scope));
-  const until = (holds: () => boolean) =>
-    SubscriptionRef.changes(seen).pipe(
-      Stream.filter(() => holds()),
-      Stream.take(1),
-      Stream.runDrain,
-    );
-  yield* until(() => events.length >= 1);
-  if (initial) yield* reads.Configure(initial);
+  );
+  const events: ChangeEvent[] = [];
+  Effect.runFork(
+    Stream.runForEach(reads.Changes(), (event) =>
+      Effect.sync(() => events.push(event)),
+    ).pipe(Effect.ignore, Effect.forkIn(scope)),
+  );
+  await vi.waitFor(() => expect(events).toHaveLength(1));
+  if (initial) await run(reads.Configure(initial));
+  let closing: Promise<void> | undefined;
+  const close = () =>
+    (closing ??= Effect.runPromise(Scope.close(scope, Exit.void)));
   const tags = () => events.slice(1).map((event) => event._tag);
-  const debounced = () => reach(sleeps, SubscriptionRef.getUnsafe(sleeps) + 1);
-  const deliverDirEvent = (filename: string) =>
-    Effect.suspend(() => {
-      const bound = watchers.filter((w) => w.path === dir && !w.closed).at(-1);
-      expect(bound, "a bound directory watcher").toBeDefined();
-      return Deferred.await(bound!.listener("change", filename));
-    });
   return {
     reads,
     events,
+    /** Event tags after the first `state` seed. */
     tags,
-    until,
-    called: (port: keyof typeof calls, n: number) =>
-      Effect.andThen(
-        reach(calls[port], n),
-        Effect.sync(() =>
-          expect(SubscriptionRef.getUnsafe(calls[port]), port).toBe(n),
-        ),
-      ),
-    count: (port: keyof typeof calls) => SubscriptionRef.getUnsafe(calls[port]),
-    debounced,
-    deliverDirEvent,
-    emitDirEvent: (filename: string) =>
-      Effect.suspend(() => {
-        const armed = debounced();
-        return Effect.andThen(deliverDirEvent(filename), armed);
-      }),
-    startRefresh: Effect.forkChild(Effect.ignore(reads.Refresh()), {
-      startImmediately: true,
-    }),
+    /** Wait until the events recorded so far include `expected`, in order. */
     sawTags: (expected: ChangeEvent["_tag"][], start = 1) =>
-      Effect.andThen(
-        until(() => events.length - start >= expected.length),
-        Effect.sync(() =>
-          expect(events.slice(start).map((event) => event._tag)).toEqual(
-            expected,
-          ),
+      vi.waitFor(() =>
+        expect(events.slice(start).map((event) => event._tag)).toEqual(
+          expected,
         ),
       ),
+    /** Wait until the refresh lane has run and gone quiet. */
     idle: () =>
-      until(() => {
+      vi.waitFor(() => {
         const lane = events.filter((event) => event._tag === "refreshing");
-        const last = lane.at(-1);
-        return last?._tag === "refreshing" && !last.active;
+        expect(lane.at(-1)).toEqual({ _tag: "refreshing", active: false });
       }),
+    /** Run a request whose fiber teardown may interrupt. */
+    detach: <A, E>(
+      effect: Effect.Effect<
+        A,
+        E,
+        Layer.Success<ReturnType<typeof layerSource>>
+      >,
+    ) => {
+      void run(effect).catch(() => undefined);
+    },
+    /** Advance the test clock past every debounce. */
+    elapse: () => run(TestClock.adjust("2 seconds")),
+    /** The library-1 version a read sees now. */
     version: () =>
-      Effect.map(
-        reads.Libraries({}),
-        (libraries) => libraries.find((l) => l.libraryID === 1)!.version,
+      run(
+        Effect.map(
+          reads.Libraries({}),
+          (libraries) => libraries.find((l) => l.libraryID === 1)!.version,
+        ),
       ),
-    generation: Effect.scoped(
-      Effect.gen(function* () {
-        const connection = yield* Connection;
-        const borrowResult = yield* connection.borrow;
-        return connection.databaseGeneration(borrowResult);
-      }),
-    ).pipe(Effect.provideContext(context)),
-    close: () => Scope.close(scope, Exit.void),
+    run,
+    close,
+    [Symbol.asyncDispose]: close,
   };
-});
+}
 
+/**
+ * Completion of every watcher tick's gate: each fingerprint read has settled,
+ * and a read queued after that has answered. The tick resumed when its read
+ * settled, so it was scheduled ahead of that request and has decided by then.
+ */
+async function gatesDecided(
+  _ports: ReturnType<typeof testPorts>["ports"],
+  source: { version: () => Promise<number> },
+): Promise<void> {
+  await source.version();
+}
+
+/** Emit a directory event and wait until the source has taken it. */
+async function emitDirEvent(
+  watchers: FakeWatcher[],
+  filename: string,
+): Promise<void> {
+  const bound = watchers.filter((w) => w.path === dir && !w.closed).at(-1);
+  expect(bound, "a bound directory watcher").toBeDefined();
+  bound!.listener("change", filename);
+  await vi.waitFor(() => expect(bound!.pending()).toBe(0));
+}
+
+/** A held `prepareRead`: it waits for `release`, then reads for real. */
 function holdRead(ports: ReturnType<typeof testPorts>["ports"]) {
   const held = Deferred.makeUnsafe<void>();
   ports.prepareRead.mockImplementationOnce((mode, path) =>
     Effect.andThen(Deferred.await(held), prepareRead(mode, path)),
   );
-  return { release: () => Deferred.succeed(held, undefined) };
+  return { release: () => Effect.runSync(Deferred.succeed(held, undefined)) };
 }
 
 const tagsSince = (events: ChangeEvent[], start: number) =>
@@ -531,330 +331,271 @@ const awaitFingerprint = (
 ): Effect.Effect<SourceFingerprint, DbUnavailable> => Deferred.await(gate);
 
 describe("ZoteroReads source", () => {
-  it.effect("opens the configured read source at startup", () =>
-    Effect.gen(function* () {
-      const { ports } = testPorts();
-      const source = yield* startSource(config(), ports);
-      const version = yield* source.version();
-      expect(version).toBe(1);
-      yield* source.sawTags(["refreshing", "changed", "refreshing"]);
-      expect(ports.prepareRead).toHaveBeenCalledOnce();
-      expect(ports.prepareRead.mock.calls[0]!.slice(0, 2)).toEqual([
-        "copy",
-        dbPath,
-      ]);
-    }),
-  );
+  it("opens the configured read source at startup", async () => {
+    const { ports } = testPorts();
+    await using source = await startSource(config(), ports);
+    await expect(source.version()).resolves.toBe(1);
+    await source.sawTags(["refreshing", "changed", "refreshing"]);
+    expect(ports.prepareRead).toHaveBeenCalledExactlyOnceWith("copy", dbPath);
+  });
 
-  it.effect("opens the settings it starts with, before any Configure", () =>
-    Effect.gen(function* () {
-      const { ports } = testPorts();
-      const version = yield* Effect.gen(function* () {
-        const reads = yield* makeInProcessClient({
-          snapshotRevision,
-          itemSearch: layerFixtureItemSearch,
-        });
+  it("opens the settings it starts with, before any Configure", async () => {
+    const { ports } = testPorts();
+    const version = await Effect.runPromise(
+      Effect.gen(function* () {
+        const reads = yield* makeInProcessClient();
         return yield* reads.Libraries({});
       }).pipe(
         Effect.scoped,
         Effect.provide(testSource({ ports, initial: config() })),
-      );
-      expect(version.find((l) => l.libraryID === 1)?.version).toBe(1);
-    }),
-  );
+      ),
+    );
+    expect(version.find((l) => l.libraryID === 1)?.version).toBe(1);
+  });
 
-  it.effect("waits for Configure before it opens anything", () =>
-    Effect.gen(function* () {
-      const { ports } = testPorts();
-      const source = yield* startSource(null, ports);
-      expect(ports.prepareRead).not.toHaveBeenCalled();
-      expect(source.events).toEqual([
-        { _tag: "state", state: "loading", error: null },
-      ]);
-      yield* source.reads.Configure(config());
-      const version = yield* source.version();
-      expect(version).toBe(1);
-    }),
-  );
+  it("waits for Configure before it opens anything", async () => {
+    const { ports } = testPorts();
+    await using source = await startSource(null, ports);
+    expect(ports.prepareRead).not.toHaveBeenCalled();
+    expect(source.events).toEqual([
+      { _tag: "state", state: "loading", error: null },
+    ]);
+    await source.run(source.reads.Configure(config()));
+    await expect(source.version()).resolves.toBe(1);
+  });
 
-  it.effect(
-    "reads committed WAL rows in a copy and skips them in an immutable read",
-    () =>
-      Effect.gen(function* () {
-        using live = new DatabaseSync(dbPath);
-        live.exec(`
+  it("reads committed WAL rows in a copy and skips them in an immutable read", async () => {
+    using live = new DatabaseSync(dbPath);
+    live.exec(`
       PRAGMA journal_mode = WAL;
       PRAGMA wal_autocheckpoint = 0;
       update libraries set version = 2 where libraryID = 1;
     `);
-        const { ports } = testPorts();
-        const source = yield* startSource(config(), ports);
-        const version = yield* source.version();
-        expect(version).toBe(2);
+    const { ports } = testPorts();
+    await using source = await startSource(config(), ports);
+    await expect(source.version()).resolves.toBe(2);
 
-        yield* source.reads.Configure(config({ readMode: "immutable" }));
-        yield* source.reads.Refresh();
-        const immutableVersion = yield* source.version();
-        expect(immutableVersion).toBe(1);
+    await source.run(source.reads.Configure(config({ readMode: "immutable" })));
+    await source.run(source.reads.Refresh());
+    await expect(source.version()).resolves.toBe(1);
+  });
+
+  it("names the effective Read Mode of each new connection on Changes", async () => {
+    const { ports } = testPorts();
+    await using source = await startSource(config(), ports);
+    await source.idle();
+    expect(source.events.filter((event) => event._tag === "changed")).toEqual([
+      { _tag: "changed", readMode: "copy" },
+    ]);
+
+    await source.run(source.reads.Configure(config({ readMode: "immutable" })));
+    await source.run(source.reads.Refresh());
+    await vi.waitFor(() =>
+      expect(
+        source.events.filter((event) => event._tag === "changed").at(-1),
+      ).toEqual({ _tag: "changed", readMode: "immutable" }),
+    );
+    const seed = await source.run(
+      Stream.runHead(source.reads.Changes()).pipe(
+        Effect.map((option) => Option.getOrThrow(option)),
+      ),
+    );
+    expect(seed).toEqual({
+      _tag: "state",
+      state: "ready",
+      error: null,
+      readMode: "immutable",
+    });
+  });
+
+  it("settles degraded when the startup open fails, and Refresh fails while degraded", async () => {
+    const { ports } = testPorts();
+    await using source = await startSource(
+      config({ databasePath: join(dir, "absent", "zotero.sqlite") }),
+      ports,
+    );
+    const error = await source.run(Effect.flip(source.reads.Libraries({})));
+    expect(error).toMatchObject({ _tag: "DbUnavailable" });
+    await source.sawTags([
+      "refreshing",
+      "refresh-failed",
+      "db-file-missing",
+      "degraded",
+      "refreshing",
+    ]);
+    await expect(
+      source.run(Effect.flip(source.reads.Refresh())),
+    ).resolves.toMatchObject({ _tag: "DbUnavailable" });
+  });
+
+  it("leaves degraded once a refresh opens the source", async () => {
+    const { ports } = testPorts();
+    ports.prepareRead.mockImplementationOnce(() =>
+      Effect.fail(new DbUnavailable({ message: "busy" })),
+    );
+    await using source = await startSource(config(), ports);
+    await source.run(Effect.ignore(source.reads.Libraries({})));
+    await source.sawTags([
+      "refreshing",
+      "refresh-failed",
+      "degraded",
+      "refreshing",
+    ]);
+
+    await source.run(source.reads.NotifyExternalChange());
+    await source.elapse();
+    await vi.waitFor(async () => expect(await source.version()).toBe(1));
+  });
+
+  it("keeps the active client when a refresh fails, and Refresh reports the failure", async () => {
+    const { ports } = testPorts();
+    await using source = await startSource(config(), ports);
+    await expect(source.version()).resolves.toBe(1);
+    await source.idle();
+    const before = source.events.length;
+
+    writeLibrary(dbPath, 2);
+    ports.prepareRead.mockImplementationOnce(() =>
+      Effect.fail(new DbUnavailable({ message: "busy" })),
+    );
+    await expect(
+      source.run(Effect.flip(source.reads.Refresh())),
+    ).resolves.toMatchObject({ _tag: "DbUnavailable", message: "busy" });
+
+    await expect(source.version()).resolves.toBe(1);
+    await source.sawTags(
+      ["refreshing", "refresh-failed", "refreshing"],
+      before,
+    );
+    // The same database failed to refresh: the one serving is still the one
+    // the settings name.
+    expect(
+      source.events.find((e) => e._tag === "refresh-failed"),
+    ).toMatchObject({ moved: false });
+  });
+
+  it("keeps the active client when the new source is not a Zotero database", async () => {
+    const { ports } = testPorts();
+    await using source = await startSource(config(), ports);
+    await expect(source.version()).resolves.toBe(1);
+
+    await mkdir(join(dir, "other"));
+    const other = join(dir, "other", "zotero.sqlite");
+    new DatabaseSync(other).close();
+    await source.run(source.reads.Configure(config({ databasePath: other })));
+    await source.run(Effect.ignore(source.reads.Refresh()));
+
+    await expect(source.version()).resolves.toBe(1);
+    await vi.waitFor(() =>
+      expect(
+        source.events.find((e) => e._tag === "refresh-failed"),
+      ).toHaveProperty(
+        "error.message",
+        expect.stringContaining("This file is not a Zotero database."),
+      ),
+    );
+    // The client still serving reads another database than the settings
+    // name, which a subscriber that comes later learns from the seed too.
+    expect(
+      source.events.find((e) => e._tag === "refresh-failed"),
+    ).toMatchObject({ moved: true });
+  });
+
+  it("refreshes when the read mode or database path changes, not on an auto-refresh change", async () => {
+    const { ports } = testPorts();
+    await mkdir(join(dir, "next"));
+    const next = join(dir, "next", "zotero.sqlite");
+    writeLibrary(next, 3);
+    await using source = await startSource(config(), ports);
+    await source.version();
+
+    // Each change waits for the read it started: Configures that arrive
+    // together share one run on the newest settings.
+    const immutable = config({ readMode: "immutable" });
+    await source.run(source.reads.Configure(immutable));
+    await vi.waitFor(() => expect(ports.prepareRead).toHaveBeenCalledTimes(2));
+    await source.run(
+      source.reads.Configure({ ...immutable, databasePath: next }),
+    );
+    await vi.waitFor(() => expect(ports.prepareRead).toHaveBeenCalledTimes(3));
+    await source.run(
+      source.reads.Configure({
+        ...immutable,
+        databasePath: next,
+        autoRefresh: false,
       }),
-  );
+    );
+    // Joins whatever the lane still runs, then reads once more.
+    await source.run(source.reads.Refresh());
 
-  it.effect(
-    "names the effective Read Mode of each new connection on Changes",
-    () =>
-      Effect.gen(function* () {
-        const { ports } = testPorts();
-        const source = yield* startSource(config(), ports);
-        yield* source.idle();
-        expect(
-          source.events.filter((event) => event._tag === "changed"),
-        ).toEqual([{ _tag: "changed", readMode: "copy" }]);
+    expect(ports.prepareRead.mock.calls.slice(0, 3)).toEqual([
+      ["copy", dbPath],
+      ["immutable", dbPath],
+      ["immutable", next],
+    ]);
+    await expect(source.version()).resolves.toBe(3);
+  });
 
-        yield* source.reads.Configure(config({ readMode: "immutable" }));
-        yield* source.reads.Refresh();
-        yield* source.until(
-          () =>
-            source.events.filter((event) => event._tag === "changed").length >=
-            2,
-        );
-        expect(
-          source.events.filter((event) => event._tag === "changed").at(-1),
-        ).toEqual({ _tag: "changed", readMode: "immutable", items: [] });
-        const seed = yield* Stream.runHead(source.reads.Changes()).pipe(
-          Effect.map((option) => Option.getOrThrow(option)),
-        );
-        expect(seed).toEqual({
-          _tag: "state",
-          state: "ready",
-          error: null,
-          readMode: "immutable",
-        });
-      }),
-  );
+  it("sweeps read snapshots beside each database path it binds, once each", async () => {
+    const { ports } = testPorts();
+    await mkdir(join(dir, "next"));
+    const next = join(dir, "next", "zotero.sqlite");
+    writeLibrary(next, 3);
+    await using source = await startSource(config(), ports);
+    await source.version();
+    await source.run(source.reads.Refresh());
+    expect(ports.reapReadClones).toHaveBeenCalledExactlyOnceWith({
+      parent: join(dir, ZOTERO_DB_READ_PARENT_DIRNAME),
+    });
 
-  it.effect(
-    "settles degraded when the startup open fails, and Refresh fails while degraded",
-    () =>
-      Effect.gen(function* () {
-        const { ports } = testPorts();
-        const source = yield* startSource(
-          config({ databasePath: join(dir, "absent", "zotero.sqlite") }),
-          ports,
-        );
-        const error = yield* Effect.flip(source.reads.Libraries({}));
-        expect(error).toMatchObject({ _tag: "DbUnavailable" });
-        yield* source.sawTags([
-          "refreshing",
-          "refresh-failed",
-          "db-file-missing",
-          "degraded",
-          "refreshing",
-        ]);
-        const errorResult = yield* Effect.flip(source.reads.Refresh());
-        expect(errorResult).toMatchObject({
-          _tag: "DbUnavailable",
-        });
-      }),
-  );
+    await source.run(source.reads.Configure(config({ databasePath: next })));
+    await source.run(source.reads.Refresh());
+    expect(ports.reapReadClones).toHaveBeenCalledTimes(2);
+    expect(ports.reapReadClones).toHaveBeenLastCalledWith({
+      parent: join(dir, "next", ZOTERO_DB_READ_PARENT_DIRNAME),
+    });
+  });
 
-  it.effect("leaves degraded once a refresh opens the source", () =>
-    Effect.gen(function* () {
-      const { ports } = testPorts();
-      ports.prepareRead.mockImplementationOnce(() =>
-        Effect.fail(DbUnavailable.make({ message: "busy" })),
-      );
-      const source = yield* startSource(config(), ports);
-      yield* Effect.ignore(source.reads.Libraries({}));
-      yield* source.sawTags([
-        "refreshing",
-        "refresh-failed",
-        "degraded",
-        "refreshing",
-      ]);
+  it("keeps refreshing active across coalesced trailing reruns", async () => {
+    const { ports } = testPorts();
+    await using source = await startSource(config(), ports);
+    await source.idle();
+    const held = holdRead(ports);
 
-      yield* source.startRefresh;
-      yield* source.until(() => source.tags().includes("changed"));
-      expect(source.tags().filter((tag) => tag === "changed")).toHaveLength(1);
-      const version = yield* source.version();
-      expect(version).toBe(1);
-    }),
-  );
+    const before = source.events.length;
+    const first = source.run(source.reads.Refresh());
+    await vi.waitFor(() => expect(ports.prepareRead).toHaveBeenCalledTimes(2));
+    const second = source.run(source.reads.Refresh());
+    held.release();
+    await Promise.all([first, second]);
 
-  it.effect(
-    "keeps the active client when a refresh fails, and Refresh reports the failure",
-    () =>
-      Effect.gen(function* () {
-        const { ports } = testPorts();
-        const source = yield* startSource(config(), ports);
-        const version = yield* source.version();
-        expect(version).toBe(1);
-        yield* source.idle();
-        const before = source.events.length;
+    expect(ports.prepareRead).toHaveBeenCalledTimes(3);
+    await source.sawTags(
+      ["refreshing", "changed", "changed", "refreshing"],
+      before,
+    );
+  });
 
-        writeLibrary(dbPath, 2);
-        ports.prepareRead.mockImplementationOnce(() =>
-          Effect.fail(DbUnavailable.make({ message: "busy" })),
-        );
-        const error = yield* Effect.flip(source.reads.Refresh());
-        expect(error).toMatchObject({
-          _tag: "DbUnavailable",
-          message: "busy",
-        });
+  it("coalesces an external change during the initial open into the same lane", async () => {
+    const { ports } = testPorts();
+    const startup = holdRead(ports);
+    await using source = await startSource(config(), ports);
+    await vi.waitFor(() => expect(ports.prepareRead).toHaveBeenCalledOnce());
 
-        const keptVersion = yield* source.version();
-        expect(keptVersion).toBe(1);
-        yield* source.sawTags(
-          ["refreshing", "refresh-failed", "refreshing"],
-          before,
-        );
-        expect(
-          source.events.find((e) => e._tag === "refresh-failed"),
-        ).toMatchObject({ moved: false });
-      }),
-  );
+    // A Zotero push lands while the first read is still preparing, and its
+    // debounce elapses inside that window: it becomes the trailing rerun of
+    // the same lane, never a second lane opening beside the first.
+    await source.run(source.reads.NotifyExternalChange());
+    await source.elapse();
 
-  it.effect(
-    "keeps the active client and reports a failed move to new subscribers",
-    () =>
-      Effect.gen(function* () {
-        const { ports } = testPorts();
-        const source = yield* startSource(config(), ports);
-        const version = yield* source.version();
-        expect(version).toBe(1);
-
-        yield* Effect.promise(() => mkdir(join(dir, "other")));
-        const other = join(dir, "other", "zotero.sqlite");
-        new DatabaseSync(other).close();
-        yield* source.reads.Configure(config({ databasePath: other }));
-        const failure = yield* Effect.flip(source.reads.Refresh());
-
-        const keptVersion = yield* source.version();
-        expect(keptVersion).toBe(1);
-        yield* source.until(() =>
-          source.events.some((e) => e._tag === "refresh-failed"),
-        );
-        expect(
-          source.events.find((e) => e._tag === "refresh-failed"),
-        ).toHaveProperty(
-          "error.message",
-          expect.stringContaining("This file is not a Zotero database."),
-        );
-        expect(
-          source.events.find((e) => e._tag === "refresh-failed"),
-        ).toMatchObject({ moved: true });
-
-        const seed = Stream.runHead(source.reads.Changes());
-        const seedResult = yield* seed;
-        expect(Option.getOrThrow(seedResult)).toMatchObject({
-          _tag: "state",
-          state: "ready",
-          error: { message: failure.message },
-          moved: true,
-        });
-
-        writeLibrary(other, 2);
-        yield* source.reads.Refresh();
-        const movedVersion = yield* source.version();
-        expect(movedVersion).toBe(2);
-        const readySeed = yield* seed;
-        expect(Option.getOrThrow(readySeed)).toEqual({
-          _tag: "state",
-          state: "ready",
-          error: null,
-          readMode: "copy",
-        });
-      }),
-  );
-
-  it.effect(
-    "refreshes when the read mode or database path changes, not on an auto-refresh change",
-    () =>
-      Effect.gen(function* () {
-        const { ports } = testPorts();
-        yield* Effect.promise(() => mkdir(join(dir, "next")));
-        const next = join(dir, "next", "zotero.sqlite");
-        writeLibrary(next, 3);
-        const source = yield* startSource(config(), ports);
-        yield* source.version();
-
-        const immutable = config({ readMode: "immutable" });
-        yield* source.reads.Configure(immutable);
-        yield* source.called("prepareRead", 2);
-        yield* source.reads.Configure({ ...immutable, databasePath: next });
-        yield* source.called("prepareRead", 3);
-        yield* source.reads.Configure({
-          ...immutable,
-          databasePath: next,
-          autoRefresh: false,
-        });
-        yield* source.reads.Refresh();
-
-        expect(
-          ports.prepareRead.mock.calls
-            .slice(0, 3)
-            .map(([mode, path]) => [mode, path]),
-        ).toEqual([
-          ["copy", dbPath],
-          ["immutable", dbPath],
-          ["immutable", next],
-        ]);
-        const version = yield* source.version();
-        expect(version).toBe(3);
-      }),
-  );
-
-  it.effect(
-    "sweeps read snapshots beside each database path it binds, once each",
-    () =>
-      Effect.gen(function* () {
-        const { ports } = testPorts();
-        yield* Effect.promise(() => mkdir(join(dir, "next")));
-        const next = join(dir, "next", "zotero.sqlite");
-        writeLibrary(next, 3);
-        const source = yield* startSource(config(), ports);
-        yield* source.version();
-        yield* source.reads.Refresh();
-        expect(ports.reapReadClones).toHaveBeenCalledExactlyOnceWith({
-          parent: join(dir, ZOTERO_DB_READ_PARENT_DIRNAME),
-        });
-
-        yield* source.reads.Configure(config({ databasePath: next }));
-        yield* source.reads.Refresh();
-        expect(ports.reapReadClones).toHaveBeenCalledTimes(2);
-        expect(ports.reapReadClones).toHaveBeenLastCalledWith({
-          parent: join(dir, "next", ZOTERO_DB_READ_PARENT_DIRNAME),
-        });
-      }),
-  );
-
-  it.effect("keeps refreshing active across coalesced trailing reruns", () =>
-    Effect.gen(function* () {
-      const { ports } = testPorts();
-      const source = yield* startSource(config(), ports);
-      yield* source.idle();
-      const held = holdRead(ports);
-
-      const before = source.events.length;
-      const first = yield* Effect.forkChild(source.reads.Refresh(), {
-        startImmediately: true,
-      });
-      yield* source.called("prepareRead", 2);
-      const second = yield* Effect.forkChild(source.reads.Refresh(), {
-        startImmediately: true,
-      });
-      yield* held.release();
-      yield* Fiber.join(first);
-      yield* Fiber.join(second);
-
-      expect(ports.prepareRead).toHaveBeenCalledTimes(3);
-      yield* source.sawTags(
-        ["refreshing", "changed", "changed", "refreshing"],
-        before,
-      );
-    }),
-  );
+    startup.release();
+    await source.sawTags(["refreshing", "changed", "changed", "refreshing"]);
+    expect(ports.prepareRead).toHaveBeenCalledTimes(2);
+    await expect(source.version()).resolves.toBe(1);
+  });
 
   describe("refresh lane coalescing", () => {
+    /** A held `prepareRead` that fails with `message` once released. */
     function holdFailure(
       ports: ReturnType<typeof testPorts>["ports"],
       message: string,
@@ -863,1496 +604,828 @@ describe("ZoteroReads source", () => {
       ports.prepareRead.mockImplementationOnce(() =>
         Effect.andThen(
           Deferred.await(held),
-          Effect.fail(DbUnavailable.make({ message })),
+          Effect.fail(new DbUnavailable({ message })),
         ),
       );
       return {
-        release: () => Deferred.succeed(held, undefined),
+        release: () => Effect.runSync(Deferred.succeed(held, undefined)),
       };
     }
 
-    it.effect(
-      "runs one trailing rerun for every request made during a refresh",
-      () =>
-        Effect.gen(function* () {
-          const { ports } = testPorts();
-          const source = yield* startSource(config(), ports);
-          yield* source.idle();
-          const held = holdRead(ports);
-          const before = source.events.length;
+    /** Tracks whether a request's promise has settled, without awaiting it. */
+    function watchSettled<T>(promise: Promise<T>) {
+      let settled = false;
+      const outcome = promise.then(
+        (value) => ({ ok: true as const, value }),
+        (error: unknown) => ({ ok: false as const, error }),
+      );
+      void outcome.then(() => {
+        settled = true;
+      });
+      return { outcome, isSettled: () => settled };
+    }
 
-          const first = yield* Effect.forkChild(source.reads.Refresh(), {
-            startImmediately: true,
-          });
-          yield* source.called("prepareRead", 2);
-          const during = [
-            yield* Effect.forkChild(source.reads.Refresh(), {
-              startImmediately: true,
-            }),
-            yield* Effect.forkChild(source.reads.Refresh(), {
-              startImmediately: true,
-            }),
-            yield* Effect.forkChild(source.reads.Refresh(), {
-              startImmediately: true,
-            }),
-          ];
-          yield* source.version();
-          yield* held.release();
-          yield* Effect.forEach(
-            [first, ...during],
-            (fiber) => Fiber.join(fiber),
-            { concurrency: 1 },
-          );
-          yield* source.idle();
+    it("runs one trailing rerun for every request made during a refresh", async () => {
+      const { ports } = testPorts();
+      await using source = await startSource(config(), ports);
+      await source.idle();
+      const held = holdRead(ports);
+      const before = source.events.length;
 
-          expect(ports.prepareRead).toHaveBeenCalledTimes(3);
-          yield* source.sawTags(
-            ["refreshing", "changed", "changed", "refreshing"],
-            before,
-          );
-        }),
-    );
+      const first = source.run(source.reads.Refresh());
+      await vi.waitFor(() =>
+        expect(ports.prepareRead).toHaveBeenCalledTimes(2),
+      );
+      const during = [
+        source.run(source.reads.Refresh()),
+        source.run(source.reads.Refresh()),
+        source.run(source.reads.Refresh()),
+      ];
+      // The requests must join the active lane before its read settles.
+      await source.version();
+      held.release();
+      await Promise.all([first, ...during]);
+      await source.idle();
 
-    it.effect("keeps the first caller waiting for the trailing rerun", () =>
-      Effect.gen(function* () {
-        const { ports } = testPorts();
-        const source = yield* startSource(config(), ports);
-        yield* source.idle();
-        const heldFirst = holdRead(ports);
-        const heldTrailing = holdRead(ports);
+      // The startup open, the held run, and a single rerun for all three.
+      expect(ports.prepareRead).toHaveBeenCalledTimes(3);
+      await source.sawTags(
+        ["refreshing", "changed", "changed", "refreshing"],
+        before,
+      );
+    });
 
-        const first = yield* Effect.forkChild(source.reads.Refresh(), {
-          startImmediately: true,
-        });
-        yield* source.called("prepareRead", 2);
-        const second = yield* Effect.forkChild(source.reads.Refresh(), {
-          startImmediately: true,
-        });
-        yield* source.version();
-        yield* heldFirst.release();
-        yield* source.called("prepareRead", 3);
+    it("keeps the first caller waiting for the trailing rerun", async () => {
+      const { ports } = testPorts();
+      await using source = await startSource(config(), ports);
+      await source.idle();
+      const heldFirst = holdRead(ports);
+      const heldTrailing = holdRead(ports);
 
-        expect(first.pollUnsafe() !== undefined).toBe(false);
-        expect(second.pollUnsafe() !== undefined).toBe(false);
-        yield* heldTrailing.release();
-        yield* Fiber.join(first);
-        yield* Fiber.join(second);
-      }),
-    );
+      const first = watchSettled(source.run(source.reads.Refresh()));
+      await vi.waitFor(() =>
+        expect(ports.prepareRead).toHaveBeenCalledTimes(2),
+      );
+      const second = watchSettled(source.run(source.reads.Refresh()));
+      await source.version();
+      heldFirst.release();
+      await vi.waitFor(() =>
+        expect(ports.prepareRead).toHaveBeenCalledTimes(3),
+      );
 
-    it.effect(
-      "settles every caller with the failure of the lane's last refresh",
-      () =>
-        Effect.gen(function* () {
-          const { ports } = testPorts();
-          const source = yield* startSource(config(), ports);
-          yield* source.idle();
-          const held = holdFailure(ports, "first");
-          ports.prepareRead.mockImplementationOnce(() =>
-            Effect.fail(DbUnavailable.make({ message: "trailing" })),
-          );
+      // The first read is done and the trailing one is held.
+      expect(first.isSettled()).toBe(false);
+      expect(second.isSettled()).toBe(false);
+      heldTrailing.release();
+      await Promise.all([first.outcome, second.outcome]);
+    });
 
-          const first = yield* Effect.forkChild(
-            Effect.flip(source.reads.Refresh()),
-            { startImmediately: true },
-          );
-          yield* source.called("prepareRead", 2);
-          const second = yield* Effect.forkChild(
-            Effect.flip(source.reads.Refresh()),
-            { startImmediately: true },
-          );
-          yield* source.version();
-          yield* held.release();
+    it("settles every caller with the failure of the lane's last refresh", async () => {
+      const { ports } = testPorts();
+      await using source = await startSource(config(), ports);
+      await source.idle();
+      const held = holdFailure(ports, "first");
+      ports.prepareRead.mockImplementationOnce(() =>
+        Effect.fail(new DbUnavailable({ message: "trailing" })),
+      );
 
-          const results = yield* Effect.forEach(
-            [first, second],
-            (fiber) => Fiber.join(fiber),
-            { concurrency: 1 },
-          );
-          expect(results).toMatchObject([
-            { _tag: "DbUnavailable", message: "trailing" },
-            { _tag: "DbUnavailable", message: "trailing" },
-          ]);
-          expect(ports.prepareRead).toHaveBeenCalledTimes(3);
-        }),
-    );
+      const first = source.run(Effect.flip(source.reads.Refresh()));
+      await vi.waitFor(() =>
+        expect(ports.prepareRead).toHaveBeenCalledTimes(2),
+      );
+      const second = source.run(Effect.flip(source.reads.Refresh()));
+      await source.version();
+      held.release();
 
-    it.effect(
-      "settles every caller successfully when the trailing rerun recovers",
-      () =>
-        Effect.gen(function* () {
-          const { ports } = testPorts();
-          const source = yield* startSource(config(), ports);
-          yield* source.idle();
-          const held = holdFailure(ports, "first");
+      await expect(Promise.all([first, second])).resolves.toMatchObject([
+        { _tag: "DbUnavailable", message: "trailing" },
+        { _tag: "DbUnavailable", message: "trailing" },
+      ]);
+      expect(ports.prepareRead).toHaveBeenCalledTimes(3);
+    });
 
-          const first = yield* Effect.forkChild(source.reads.Refresh(), {
-            startImmediately: true,
-          });
-          yield* source.called("prepareRead", 2);
-          const second = yield* Effect.forkChild(source.reads.Refresh(), {
-            startImmediately: true,
-          });
-          yield* source.version();
-          yield* held.release();
+    it("settles every caller successfully when the trailing rerun recovers", async () => {
+      const { ports } = testPorts();
+      await using source = await startSource(config(), ports);
+      await source.idle();
+      const held = holdFailure(ports, "first");
 
-          yield* Fiber.join(first);
-          yield* Fiber.join(second);
-          expect(ports.prepareRead).toHaveBeenCalledTimes(3);
-        }),
-    );
+      const first = watchSettled(source.run(source.reads.Refresh()));
+      await vi.waitFor(() =>
+        expect(ports.prepareRead).toHaveBeenCalledTimes(2),
+      );
+      const second = watchSettled(source.run(source.reads.Refresh()));
+      await source.version();
+      held.release();
 
-    it.effect(
-      "ends a watcher tick that arrives during a refresh at the fingerprint check when the source is unchanged",
-      () =>
-        Effect.gen(function* () {
-          const { ports } = testPorts();
-          const source = yield* startSource(config(), ports);
-          yield* source.idle();
-          const held = holdRead(ports);
+      await expect(
+        Promise.all([first.outcome, second.outcome]),
+      ).resolves.toMatchObject([{ ok: true }, { ok: true }]);
+      expect(ports.prepareRead).toHaveBeenCalledTimes(3);
+    });
 
-          const refresh = yield* Effect.forkChild(source.reads.Refresh(), {
-            startImmediately: true,
-          });
-          yield* source.called("prepareRead", 2);
+    it("gives a push that arrives during a refresh its trailing read even when the source is unchanged", async () => {
+      const { ports } = testPorts();
+      await using source = await startSource(config(), ports);
+      await source.idle();
+      const held = holdRead(ports);
 
-          yield* source.emitDirEvent("zotero.sqlite");
-          yield* TestClock.adjust("2 seconds");
-          yield* source.version();
-          yield* held.release();
-          yield* Fiber.join(refresh);
-          yield* source.idle();
+      const refresh = source.run(source.reads.Refresh());
+      await vi.waitFor(() =>
+        expect(ports.prepareRead).toHaveBeenCalledTimes(2),
+      );
+      await source.run(source.reads.NotifyExternalChange());
+      await source.elapse();
+      await gatesDecided(ports, source);
+      held.release();
+      await refresh;
+      await source.idle();
 
-          expect(ports.prepareRead).toHaveBeenCalledTimes(2);
-        }),
-    );
-
-    it.effect(
-      "gives a watcher tick that arrives during a refresh a trailing read when the source changed after the read began",
-      () =>
-        Effect.gen(function* () {
-          const { ports } = testPorts();
-          const source = yield* startSource(config(), ports);
-          yield* source.idle();
-          const held = holdRead(ports);
-
-          const refresh = yield* Effect.forkChild(source.reads.Refresh(), {
-            startImmediately: true,
-          });
-          yield* source.called("prepareRead", 2);
-          writeLibrary(dbPath, 2);
-          yield* source.emitDirEvent("zotero.sqlite");
-          yield* TestClock.adjust("2 seconds");
-          yield* source.version();
-          yield* held.release();
-          yield* Fiber.join(refresh);
-          yield* source.idle();
-
-          const version = yield* source.version();
-          expect(version).toBe(2);
-        }),
-    );
+      // An idle push over an unchanged source reads nothing (see the
+      // self-echo gate); one that joined a running refresh still reads.
+      expect(ports.prepareRead).toHaveBeenCalledTimes(3);
+    });
   });
 
-  it.effect(
-    "hands a borrower the newest client while an unread one is released",
-    () =>
-      Effect.gen(function* () {
-        const { ports, releaseGate } = testPorts();
-        const source = yield* startSource(config(), ports);
-        yield* source.version();
-        yield* source.reads.Refresh();
+  it("hands a borrower the newest client while an unread one is released", async () => {
+    const { ports, releaseGate } = testPorts();
+    await using source = await startSource(config(), ports);
+    await source.version();
+    // Read #2 is swapped in and never borrowed before the next refresh.
+    await source.run(source.reads.Refresh());
 
-        const gate = {
-          entered: Deferred.makeUnsafe<void>(),
-          release: Deferred.makeUnsafe<void>(),
-        };
-        yield* Ref.set(releaseGate, gate);
-        writeLibrary(dbPath, 3);
-        const refresh = yield* Effect.forkChild(source.reads.Refresh(), {
-          startImmediately: true,
-        });
-        yield* Deferred.await(gate.entered);
-        const version = yield* source.version();
-        expect(version).toBe(3);
-        yield* Deferred.succeed(gate.release, undefined);
-        yield* Fiber.join(refresh);
+    // Releasing read #2 is slow; a read arriving meanwhile must get read #3
+    // and keep it after the release completes.
+    const gate = {
+      entered: Deferred.makeUnsafe<void>(),
+      release: Deferred.makeUnsafe<void>(),
+    };
+    Effect.runSync(Ref.set(releaseGate, gate));
+    writeLibrary(dbPath, 3);
+    const refresh = source.run(source.reads.Refresh());
+    await Effect.runPromise(Deferred.await(gate.entered));
+    await expect(source.version()).resolves.toBe(3);
+    Effect.runSync(Deferred.succeed(gate.release, undefined));
+    await refresh;
 
-        const releasedVersion = yield* source.version();
-        expect(releasedVersion).toBe(3);
-      }),
-  );
+    await expect(source.version()).resolves.toBe(3);
+  });
 
   describe("databaseGeneration", () => {
-    it.effect(
-      "keeps the generation when a refresh reopens the same database",
-      () =>
-        Effect.gen(function* () {
-          const { ports } = testPorts();
-          const source = yield* startSource(config(), ports);
-          const generation = yield* source.generation;
-          expect(generation).toBe(1);
-          writeLibrary(dbPath, 2);
-          yield* source.reads.Refresh();
-          const version = yield* source.version();
-          expect(version).toBe(2);
-          const keptGeneration = yield* source.generation;
-          expect(keptGeneration).toBe(1);
-        }),
+    /** The generation of the client a borrow gets now. */
+    const generationNow = Effect.scoped(
+      Effect.gen(function* () {
+        const connection = yield* Connection;
+        return connection.databaseGeneration(yield* connection.borrow);
+      }),
     );
 
-    it.effect(
-      "gives a higher generation after a Configure to another database file",
-      () =>
-        Effect.gen(function* () {
-          const { ports } = testPorts();
-          yield* Effect.promise(() => mkdir(join(dir, "next")));
-          const next = join(dir, "next", "zotero.sqlite");
-          writeLibrary(next, 3);
-          const source = yield* startSource(config(), ports);
-          const before = yield* source.generation;
-          yield* source.reads.Configure(config({ databasePath: next }));
-          yield* source.reads.Refresh();
-          const version = yield* source.version();
-          expect(version).toBe(3);
-          const generation = yield* source.generation;
-          expect(generation).toBeGreaterThan(before);
-        }),
-    );
+    it("keeps the generation when a refresh reopens the same database", async () => {
+      const { ports } = testPorts();
+      await using source = await startSource(config(), ports);
+      await expect(source.run(generationNow)).resolves.toBe(1);
+      writeLibrary(dbPath, 2);
+      await source.run(source.reads.Refresh());
+      await expect(source.version()).resolves.toBe(2);
+      await expect(source.run(generationNow)).resolves.toBe(1);
+    });
 
-    it.effect(
-      "gives a higher generation to another database at the same path",
-      () =>
-        Effect.gen(function* () {
-          const { ports } = testPorts();
-          const source = yield* startSource(config(), ports);
-          const before = yield* source.generation;
-          {
-            using sqlite = new DatabaseSync(dbPath);
-            sqlite.exec(
-              "insert into settings (setting, key, value) values ('account', 'localUserKey', 'OTHERDB');",
-            );
-          }
-          writeLibrary(dbPath, 2);
-          yield* source.reads.Refresh();
-          const version = yield* source.version();
-          expect(version).toBe(2);
-          const generation = yield* source.generation;
-          expect(generation).toBeGreaterThan(before);
-        }),
-    );
+    it("gives a higher generation after a Configure to another database file", async () => {
+      const { ports } = testPorts();
+      await mkdir(join(dir, "next"));
+      const next = join(dir, "next", "zotero.sqlite");
+      writeLibrary(next, 3);
+      await using source = await startSource(config(), ports);
+      const before = await source.run(generationNow);
+      await source.run(source.reads.Configure(config({ databasePath: next })));
+      await source.run(source.reads.Refresh());
+      await expect(source.version()).resolves.toBe(3);
+      expect(await source.run(generationNow)).toBeGreaterThan(before);
+    });
+
+    it("gives a higher generation to another database at the same path", async () => {
+      const { ports } = testPorts();
+      await using source = await startSource(config(), ports);
+      const before = await source.run(generationNow);
+      {
+        using sqlite = new DatabaseSync(dbPath);
+        sqlite.exec(
+          "insert into settings (setting, key, value) values ('account', 'localUserKey', 'OTHERDB');",
+        );
+      }
+      writeLibrary(dbPath, 2);
+      await source.run(source.reads.Refresh());
+      await expect(source.version()).resolves.toBe(2);
+      expect(await source.run(generationNow)).toBeGreaterThan(before);
+    });
   });
 
   describe("watch start", () => {
-    it.effect.each(["fail", "die"] as const)(
+    it.each(["fail", "die"] as const)(
       "serves and closes the watches it bound when the database watch cannot start: %s",
-      (how) =>
-        Effect.gen(function* () {
-          unwatchable.set(dbPath, how);
-          const { ports } = testPorts();
-          const source = yield* startSource(config(), ports);
+      async (how) => {
+        unwatchable.set(dbPath, how);
+        const { ports } = testPorts();
+        await using source = await startSource(config(), ports);
 
-          const version = yield* source.version();
-          expect(version).toBe(1);
-          expect(watchers.map((w) => [w.path, w.closed])).toEqual([
-            [dir, true],
-          ]);
-          writeLibrary(dbPath, 2);
-          yield* source.reads.Refresh();
-          const refreshedVersion = yield* source.version();
-          expect(refreshedVersion).toBe(2);
-        }),
+        await expect(source.version()).resolves.toBe(1);
+        expect(watchers.map((w) => [w.path, w.closed])).toEqual([[dir, true]]);
+        writeLibrary(dbPath, 2);
+        await source.run(source.reads.Refresh());
+        await expect(source.version()).resolves.toBe(2);
+      },
     );
   });
 
   describe("watch start interrupted", () => {
-    it.effect.each(["zotero.sqlite", "zotero.sqlite-wal"])(
+    // The source made the watch's scope and stored it only after the
+    // watch was ready, so a close while it waited left the watch open.
+    it.each(["zotero.sqlite", "zotero.sqlite-wal"])(
       "closes a %s watch still starting when the source closes",
-      (filename) =>
-        Effect.gen(function* () {
-          const path = join(dir, filename);
-          if (filename === "zotero.sqlite-wal")
-            yield* Effect.promise(() => writeFile(path, ""));
-          unwatchable.set(path, "hang");
-          const { ports } = testPorts();
-          const source = yield* startSource(config(), ports);
-          yield* Deferred.await(hangEntered);
-          expect(watchers.map((w) => w.path)).toContain(path);
+      async (filename) => {
+        const path = join(dir, filename);
+        if (filename === "zotero.sqlite-wal") await writeFile(path, "");
+        unwatchable.set(path, "hang");
+        const { ports } = testPorts();
+        const source = await startSource(config(), ports);
+        await vi.waitFor(() =>
+          expect(watchers.map((w) => w.path)).toContain(path),
+        );
 
-          yield* source.close();
+        await source.close();
 
-          expect(watchers.map((w) => [w.path, w.closed])).toEqual(
-            watchers.map((w) => [w.path, true]),
-          );
-        }),
+        expect(watchers.map((w) => [w.path, w.closed])).toEqual(
+          watchers.map((w) => [w.path, true]),
+        );
+      },
     );
   });
 
   describe("WAL watch start overlapping", () => {
-    it.effect(
-      "keeps one WAL watch when a WAL event arrives while the lane starts it",
-      () =>
-        Effect.gen(function* () {
-          const walPath = join(dir, "zotero.sqlite-wal");
-          yield* Effect.promise(() => writeFile(walPath, ""));
-          unwatchable.set(walPath, "hang");
-          const { ports } = testPorts();
-          const source = yield* startSource(config(), ports);
-          yield* Deferred.await(hangEntered);
-          expect(watchers.map((w) => w.path)).toContain(walPath);
+    // The refresh lane and a WAL event each found no WAL watch, both
+    // started one, and the second stored scope dropped the first, which
+    // nothing closed.
+    it("keeps one WAL watch when a WAL event arrives while the lane starts it", async () => {
+      const walPath = join(dir, "zotero.sqlite-wal");
+      await writeFile(walPath, "");
+      unwatchable.set(walPath, "hang");
+      const { ports } = testPorts();
+      const source = await startSource(config(), ports);
+      await vi.waitFor(() =>
+        expect(watchers.map((w) => w.path)).toContain(walPath),
+      );
 
-          const debounce = source.debounced();
-          yield* source.deliverDirEvent("zotero.sqlite-wal");
-          yield* Deferred.succeed(hungStarts, undefined);
-          yield* source.version();
-          yield* debounce;
-          yield* TestClock.adjust("2 seconds");
-          yield* source.called("snapshotSource", 2);
+      // On the parent code, red needs the stream to reach the hung WAL start
+      // within the poll interval of this wait; on the fixed code the case is
+      // deterministic.
+      await emitDirEvent(watchers, "zotero.sqlite-wal");
+      Effect.runSync(Deferred.succeed(hungStarts, undefined));
+      await source.version();
+      // The debounce timer starts once the event's WAL sync has returned.
+      await vi.waitFor(async () => {
+        await source.elapse();
+        expect(ports.snapshotSource).toHaveBeenCalledTimes(2);
+      });
 
-          expect(
-            watchers.filter((w) => w.path === walPath && !w.closed),
-          ).toHaveLength(1);
-          yield* source.close();
-          expect(watchers.map((w) => [w.path, w.closed])).toEqual(
-            watchers.map((w) => [w.path, true]),
-          );
-        }),
-    );
+      expect(
+        watchers.filter((w) => w.path === walPath && !w.closed),
+      ).toHaveLength(1);
+      await source.close();
+      expect(watchers.map((w) => [w.path, w.closed])).toEqual(
+        watchers.map((w) => [w.path, true]),
+      );
+    });
   });
 
   describe("watcher self-echo gate", () => {
-    it.effect(
-      "ignores a watcher tick when the source is unchanged since the last read",
-      () =>
-        Effect.gen(function* () {
-          const { ports } = testPorts();
-          const source = yield* startSource(config(), ports);
-          yield* source.version();
+    /**
+     * Regression: every refresh re-armed the watchers that started the next
+     * one, so the plugin refreshed forever on a database nobody had touched.
+     */
+    it("ignores a watcher tick when the source is unchanged since the last read", async () => {
+      const { ports, watchers } = testPorts();
+      await using source = await startSource(config(), ports);
+      await source.version();
 
-          yield* source.emitDirEvent("zotero.sqlite");
-          yield* source.emitDirEvent("zotero.sqlite-wal");
-          yield* TestClock.adjust("2 seconds");
-          yield* source.called("snapshotSource", 2);
-          yield* source.version();
-
-          expect(ports.prepareRead).toHaveBeenCalledOnce();
-        }),
-    );
-
-    it.effect(
-      "refreshes when the watcher tick follows a real Zotero write",
-      () =>
-        Effect.gen(function* () {
-          const { ports } = testPorts();
-          const source = yield* startSource(config(), ports);
-          yield* source.version();
-
-          writeLibrary(dbPath, 2);
-          yield* source.emitDirEvent("zotero.sqlite");
-          yield* TestClock.adjust("2 seconds");
-
-          yield* source.until(
-            () => source.tags().filter((tag) => tag === "changed").length >= 2,
-          );
-          expect(source.tags().filter((tag) => tag === "changed")).toHaveLength(
-            2,
-          );
-          const version = yield* source.version();
-          expect(version).toBe(2);
-        }),
-    );
-
-    it.effect(
-      "refreshes an immutable read when the source fingerprint is unchanged",
-      () =>
-        Effect.gen(function* () {
-          const { ports } = testPorts();
-          const source = yield* startSource(
-            config({ readMode: "immutable" }),
-            ports,
-          );
-          yield* source.version();
-
-          yield* source.emitDirEvent("zotero.sqlite");
-          yield* TestClock.adjust("2 seconds");
-
-          yield* source.called("prepareRead", 2);
-        }),
-    );
-
-    it.effect(
-      "keeps an immutable watcher tick cancelled when auto-refresh is off",
-      () =>
-        Effect.gen(function* () {
-          const { ports } = testPorts();
-          const immutable = config({ readMode: "immutable" });
-          const source = yield* startSource(immutable, ports);
-          yield* source.version();
-
-          yield* source.emitDirEvent("zotero.sqlite");
-          yield* source.reads.Configure({ ...immutable, autoRefresh: false });
-          yield* TestClock.adjust("2 seconds");
-          yield* source.version();
-
-          expect(ports.prepareRead).toHaveBeenCalledOnce();
-        }),
-    );
-
-    it.effect(
-      "refreshes a changed source on a watcher tick using one pre-read source fingerprint",
-      () =>
-        Effect.gen(function* () {
-          const { ports } = testPorts();
-          const source = yield* startSource(config(), ports);
-          yield* source.idle();
-          writeLibrary(dbPath, 2);
-          const before = source.events.length;
-
-          yield* source.emitDirEvent("zotero.sqlite");
-          yield* TestClock.adjust("2 seconds");
-          yield* source.sawTags(
-            ["refreshing", "changed", "refreshing"],
-            before,
-          );
-
-          const version = yield* source.version();
-          expect(version).toBe(2);
-          expect(ports.snapshotSource).toHaveBeenCalledTimes(2);
-          expect(ports.prepareRead).toHaveBeenCalledTimes(2);
-        }),
-    );
-
-    it.effect.each(["unreadable", "unstable"] as const)(
-      "refreshes a watcher tick when its fingerprint is %s",
-      (observation) =>
-        Effect.gen(function* () {
-          const { ports } = testPorts();
-          const source = yield* startSource(config(), ports);
-          yield* source.idle();
-          const before = source.events.length;
-          if (observation === "unreadable") {
-            ports.snapshotSource.mockImplementationOnce(() =>
-              Effect.fail(DbUnavailable.make({ message: "EIO" })),
-            );
-          } else {
-            ports.snapshotSource.mockImplementationOnce((path) =>
-              Effect.map(snapshotSource(path), (fingerprint) => ({
-                ...fingerprint,
-                wal: { state: "unstable" },
-              })),
-            );
-          }
-
-          yield* source.emitDirEvent("zotero.sqlite");
-          yield* TestClock.adjust("2 seconds");
-          yield* source.sawTags(
-            ["refreshing", "changed", "refreshing"],
-            before,
-          );
-
-          expect(ports.prepareRead).toHaveBeenCalledTimes(2);
-          const version = yield* source.version();
-          expect(version).toBe(1);
-        }),
-    );
-
-    it.effect("refreshes when the source fingerprint cannot be read", () =>
-      Effect.gen(function* () {
-        const { ports } = testPorts();
-        const source = yield* startSource(config(), ports);
-        yield* source.version();
-
-        ports.snapshotSource.mockImplementationOnce(() =>
-          Effect.fail(DbUnavailable.make({ message: "EIO" })),
-        );
-        yield* source.emitDirEvent("zotero.sqlite");
-        yield* TestClock.adjust("2 seconds");
-
-        yield* source.called("prepareRead", 2);
-      }),
-    );
-
-    it.effect(
-      "keeps a watcher tick armed across the rebind that follows a refresh",
-      () =>
-        Effect.gen(function* () {
-          const { ports } = testPorts();
-          const source = yield* startSource(config(), ports);
-          yield* source.version();
-
-          const held = holdRead(ports);
-          const refresh = yield* Effect.forkChild(source.reads.Refresh(), {
-            startImmediately: true,
-          });
-          yield* source.called("prepareRead", 2);
-
-          yield* source.emitDirEvent("zotero.sqlite");
-          yield* held.release();
-          yield* Fiber.join(refresh);
-          writeLibrary(dbPath, 2);
-
-          yield* TestClock.adjust("2 seconds");
-          yield* source.until(
-            () => source.tags().filter((tag) => tag === "changed").length >= 3,
-          );
-          expect(source.tags().filter((tag) => tag === "changed")).toHaveLength(
-            3,
-          );
-          const version = yield* source.version();
-          expect(version).toBe(2);
-        }),
-    );
-
-    it.effect(
-      "cancels an untrusted tick when auto-refresh is switched off",
-      () =>
-        Effect.gen(function* () {
-          const { ports, watchers } = testPorts();
-          const source = yield* startSource(config(), ports);
-          yield* source.version();
-
-          writeLibrary(dbPath, 2);
-          yield* source.emitDirEvent("zotero.sqlite");
-          yield* source.reads.Configure(config({ autoRefresh: false }));
-          yield* TestClock.adjust("2 seconds");
-          yield* source.version();
-
-          expect(ports.prepareRead).toHaveBeenCalledOnce();
-          expect(watchers.every((w) => w.closed)).toBe(true);
-        }),
-    );
-
-    it.effect(
-      "drops a tick that outlives the auto-refresh switch inside the gate",
-      () =>
-        Effect.gen(function* () {
-          const { ports } = testPorts();
-          const source = yield* startSource(config(), ports);
-          yield* source.version();
-
-          const gate = Deferred.makeUnsafe<SourceFingerprint, never>();
-          ports.snapshotSource.mockImplementationOnce(() =>
-            awaitFingerprint(gate),
-          );
-          writeLibrary(dbPath, 2);
-          yield* source.emitDirEvent("zotero.sqlite");
-          yield* TestClock.adjust("2 seconds");
-          yield* source.called("snapshotSource", 2);
-
-          yield* source.reads.Configure(config({ autoRefresh: false }));
-          const snapshotSourceResult = yield* snapshotSource(dbPath);
-          yield* Deferred.succeed(gate, snapshotSourceResult);
-          yield* source.version();
-
-          expect(ports.prepareRead).toHaveBeenCalledOnce();
-        }),
-    );
-  });
-
-  describe("clone checks", () => {
-    const growLibrary = (rows: number) => {
-      using sqlite = new DatabaseSync(dbPath);
-      sqlite.exec(
-        `create table if not exists padding (value blob);
-         with recursive n(i) as (select 1 union all select i + 1 from n where i < ${rows})
-         insert into padding select randomblob(1024) from n;`,
+      await emitDirEvent(watchers, "zotero.sqlite");
+      await emitDirEvent(watchers, "zotero.sqlite-wal");
+      await source.elapse();
+      await vi.waitFor(() =>
+        expect(ports.snapshotSource).toHaveBeenCalledTimes(2),
       );
-    };
+      await gatesDecided(ports, source);
 
-    for (const readMode of ["copy", "auto"] as const)
-      it.effect(
-        `reads only the header of the database file for a refresh (${readMode})`,
-        () =>
-          Effect.gen(function* () {
-            let copies = 0;
-            const fileSystem = layerNodeFileSystemWith((fs) => ({
-              watch: fakeWatch,
-              copyFile: (from, to) =>
-                Effect.andThen(
-                  Effect.sync(() => {
-                    if (from === dbPath) copies += 1;
-                  }),
-                  fs.copyFile(from, to),
-                ),
-            }));
-            const { ports, reads, holdCheck, checked } = testPorts();
-            const source = yield* startSource(
-              config({ readMode }),
-              ports,
-              fileSystem,
-            );
-            yield* source.idle();
-            yield* checked(1);
-            const measured: number[] = [];
-            for (const rows of [256, 4096]) {
-              growLibrary(rows);
-              fileReads.clear();
-              copies = 0;
-              const hold = holdCheck();
-              const before = source.events.length;
+      expect(ports.prepareRead).toHaveBeenCalledOnce();
+    });
 
-              yield* source.startRefresh;
-              yield* source.until(() =>
-                tagsSince(source.events, before).includes("changed"),
-              );
+    it("refreshes when the watcher tick follows a real Zotero write", async () => {
+      const { ports, watchers } = testPorts();
+      await using source = await startSource(config(), ports);
+      await source.version();
 
-              measured.push(sourceBytesRead());
-              expect(copies).toBe(reads.at(-1)!.reflinked ? 0 : 1);
-              yield* hold.release;
-              yield* source.idle();
-            }
-            expect(measured[0]).toBeLessThan(4096);
-            expect(measured[1]).toBe(measured[0]);
-          }),
+      writeLibrary(dbPath, 2);
+      await emitDirEvent(watchers, "zotero.sqlite");
+      await source.elapse();
+
+      await vi.waitFor(async () => expect(await source.version()).toBe(2));
+    });
+
+    it("refreshes an immutable read when the source fingerprint is unchanged", async () => {
+      const { ports, watchers } = testPorts();
+      await using source = await startSource(
+        config({ readMode: "immutable" }),
+        ports,
+      );
+      await source.version();
+
+      await emitDirEvent(watchers, "zotero.sqlite");
+      await source.elapse();
+
+      await vi.waitFor(() =>
+        expect(ports.prepareRead).toHaveBeenCalledTimes(2),
+      );
+    });
+
+    it("keeps an immutable watcher tick cancelled when auto-refresh is off", async () => {
+      const { ports, watchers } = testPorts();
+      const immutable = config({ readMode: "immutable" });
+      await using source = await startSource(immutable, ports);
+      await source.version();
+
+      await emitDirEvent(watchers, "zotero.sqlite");
+      await source.run(
+        source.reads.Configure({ ...immutable, autoRefresh: false }),
+      );
+      await source.elapse();
+      await gatesDecided(ports, source);
+
+      expect(ports.prepareRead).toHaveBeenCalledOnce();
+    });
+
+    it("retains the snapshot on an unchanged push, while manual refresh still reopens it", async () => {
+      const { ports } = testPorts();
+      await using source = await startSource(config(), ports);
+      await source.idle();
+      const before = source.events.length;
+
+      await source.run(source.reads.NotifyExternalChange());
+      await source.elapse();
+      await source.sawTags(["refreshing", "refreshing"], before);
+
+      expect(ports.prepareRead).toHaveBeenCalledOnce();
+      expect(ports.snapshotSource).toHaveBeenCalledTimes(2);
+      await expect(source.version()).resolves.toBe(1);
+
+      await source.run(source.reads.Refresh());
+      expect(ports.prepareRead).toHaveBeenCalledTimes(2);
+    });
+
+    it("refreshes a changed push using one pre-read source fingerprint", async () => {
+      const { ports } = testPorts();
+      await using source = await startSource(config(), ports);
+      await source.idle();
+      writeLibrary(dbPath, 2);
+      const before = source.events.length;
+
+      await source.run(source.reads.NotifyExternalChange());
+      await source.elapse();
+      await source.sawTags(["refreshing", "changed", "refreshing"], before);
+
+      await expect(source.version()).resolves.toBe(2);
+      expect(ports.snapshotSource).toHaveBeenCalledTimes(2);
+      expect(ports.prepareRead).toHaveBeenCalledTimes(2);
+    });
+
+    it("retries an unchanged push after a failed refresh with held reads", async () => {
+      const { ports } = testPorts();
+      await using source = await startSource(config(), ports);
+      await source.idle();
+      ports.prepareRead.mockImplementationOnce(() =>
+        Effect.fail(new DbUnavailable({ message: "busy" })),
+      );
+      await source.run(Effect.flip(source.reads.Refresh()));
+      await source.idle();
+      const before = source.events.length;
+
+      await source.run(source.reads.NotifyExternalChange());
+      await source.elapse();
+      await source.sawTags(["refreshing", "changed", "refreshing"], before);
+
+      expect(ports.prepareRead).toHaveBeenCalledTimes(3);
+      await expect(source.version()).resolves.toBe(1);
+    });
+
+    it.each(["unreadable", "unstable"] as const)(
+      "refreshes a push when its fingerprint is %s",
+      async (observation) => {
+        const { ports } = testPorts();
+        await using source = await startSource(config(), ports);
+        await source.idle();
+        const before = source.events.length;
+        if (observation === "unreadable") {
+          ports.snapshotSource.mockImplementationOnce(() =>
+            Effect.fail(new DbUnavailable({ message: "EIO" })),
+          );
+        } else {
+          ports.snapshotSource.mockImplementationOnce((path) =>
+            Effect.map(snapshotSource(path), (fingerprint) => ({
+              ...fingerprint,
+              wal: { state: "unstable" },
+            })),
+          );
+        }
+
+        await source.run(source.reads.NotifyExternalChange());
+        await source.elapse();
+        await source.sawTags(["refreshing", "changed", "refreshing"], before);
+
+        expect(ports.prepareRead).toHaveBeenCalledTimes(2);
+        await expect(source.version()).resolves.toBe(1);
+      },
+    );
+
+    it("keeps an unchanged trusted signal in Immutable Source mode", async () => {
+      const { ports } = testPorts();
+      await using source = await startSource(
+        config({ readMode: "immutable" }),
+        ports,
+      );
+      await source.idle();
+      const before = source.events.length;
+
+      await source.run(source.reads.NotifyExternalChange());
+      await source.elapse();
+      await source.sawTags(["refreshing", "changed", "refreshing"], before);
+
+      expect(ports.prepareRead).toHaveBeenCalledTimes(2);
+    });
+
+    it("preserves manual force queued during a trusted fingerprint read", async () => {
+      const { ports } = testPorts();
+      await using source = await startSource(config(), ports);
+      await source.idle();
+      const fingerprint = await Effect.runPromise(snapshotSource(dbPath));
+      const gate = Deferred.makeUnsafe<SourceFingerprint, never>();
+      using cleanup = new DisposableStack();
+      cleanup.defer(() => Effect.runSync(Deferred.succeed(gate, fingerprint)));
+      ports.snapshotSource.mockImplementationOnce(() => awaitFingerprint(gate));
+      const before = source.events.length;
+
+      await source.run(source.reads.NotifyExternalChange());
+      await source.elapse();
+      await vi.waitFor(() =>
+        expect(ports.snapshotSource).toHaveBeenCalledTimes(2),
+      );
+      const forced = source.run(source.reads.Refresh());
+      // The request must join the active lane before its fingerprint settles.
+      await source.version();
+      Effect.runSync(Deferred.succeed(gate, fingerprint));
+      await forced;
+
+      await source.sawTags(
+        ["refreshing", "changed", "changed", "refreshing"],
+        before,
+      );
+      expect(ports.prepareRead).toHaveBeenCalledTimes(3);
+    });
+
+    it("refreshes the new configuration when it changes during a trusted fingerprint read", async () => {
+      const { ports } = testPorts();
+      await using source = await startSource(config(), ports);
+      await source.idle();
+      const next = join(dir, "next.sqlite");
+      writeLibrary(next, 3);
+      const fingerprint = await Effect.runPromise(snapshotSource(dbPath));
+      const gate = Deferred.makeUnsafe<SourceFingerprint, never>();
+      using cleanup = new DisposableStack();
+      cleanup.defer(() => Effect.runSync(Deferred.succeed(gate, fingerprint)));
+      ports.snapshotSource.mockImplementationOnce(() => awaitFingerprint(gate));
+      const before = source.events.length;
+
+      await source.run(source.reads.NotifyExternalChange());
+      await source.elapse();
+      await vi.waitFor(() =>
+        expect(ports.snapshotSource).toHaveBeenCalledTimes(2),
+      );
+      await source.run(source.reads.Configure(config({ databasePath: next })));
+      Effect.runSync(Deferred.succeed(gate, fingerprint));
+
+      await source.sawTags(
+        ["refreshing", "changed", "changed", "refreshing"],
+        before,
+      );
+      await expect(source.version()).resolves.toBe(3);
+    });
+
+    it("refreshes when the source fingerprint cannot be read", async () => {
+      const { ports, watchers } = testPorts();
+      await using source = await startSource(config(), ports);
+      await source.version();
+
+      ports.snapshotSource.mockImplementationOnce(() =>
+        Effect.fail(new DbUnavailable({ message: "EIO" })),
+      );
+      await emitDirEvent(watchers, "zotero.sqlite");
+      await source.elapse();
+
+      await vi.waitFor(() =>
+        expect(ports.prepareRead).toHaveBeenCalledTimes(2),
+      );
+    });
+
+    it("keeps a watcher tick armed across the rebind that follows a refresh", async () => {
+      const { ports, watchers } = testPorts();
+      await using source = await startSource(config(), ports);
+      await source.version();
+
+      // Hold a refresh open past the point where it fingerprints the source,
+      // so the write below is later than the state this refresh reads.
+      const held = holdRead(ports);
+      const refresh = source.run(source.reads.Refresh());
+      await vi.waitFor(() =>
+        expect(ports.prepareRead).toHaveBeenCalledTimes(2),
       );
 
-    it.effect("serves a clone before its quick check", () =>
-      Effect.gen(function* () {
-        const { ports, checks, reads, verdicts, holdCheck, checked } =
-          testPorts();
-        const source = yield* startSource(config({ readMode: "auto" }), ports);
-        yield* source.idle();
-        yield* checked(1);
-        writeLibrary(dbPath, 2);
-        checks.length = 0;
-        fileReads.clear();
-        const hold = holdCheck();
-        const before = source.events.length;
+      // Zotero writes, and its tick arms the debounce mid-refresh. The rebind
+      // after the swap must keep that tick, or the write stays unseen.
+      await emitDirEvent(watchers, "zotero.sqlite");
+      held.release();
+      await refresh;
+      writeLibrary(dbPath, 2);
 
-        yield* source.startRefresh;
-        yield* source.until(() =>
-          tagsSince(source.events, before).includes("changed"),
-        );
+      await source.elapse();
+      await vi.waitFor(async () => expect(await source.version()).toBe(2));
+    });
 
-        const version = yield* source.version();
-        expect(version).toBe(2);
-        expect(verdicts).toHaveLength(1);
-        const clone = reads.at(-1)!;
-        yield* hold.release;
-        yield* checked(2);
-        expect(checks).toEqual(["quick"]);
-        expect(verdicts.at(-1)).toMatchObject({
-          path: clone.path,
-          passed: true,
-        });
-        expect(fileReads.get(clone.path) ?? 0).toBe(
-          clone.reflinked ? statSync(clone.path).size : 0,
-        );
-      }),
-    );
+    it("gates the next tick again once a trusted burst has fired", async () => {
+      const { ports, watchers } = testPorts();
+      await using source = await startSource(config(), ports);
+      await source.idle();
 
-    it.effect(
-      "runs a checked refresh when the quick check of a served clone fails",
-      () =>
-        Effect.gen(function* () {
-          const { ports, checks, checked } = testPorts();
-          const source = yield* startSource(config(), ports);
-          yield* source.idle();
-          yield* checked(1);
-          breakNotNull(dbPath);
-          checks.length = 0;
-          const before = source.events.length;
+      // The push applies to its own burst; later watcher echoes are gated.
+      writeLibrary(dbPath, 2);
+      const before = source.events.length;
+      await source.run(source.reads.NotifyExternalChange());
+      await source.elapse();
+      await source.sawTags(["refreshing", "changed", "refreshing"], before);
 
-          yield* source.startRefresh;
-          yield* source.until(() =>
-            tagsSince(source.events, before).includes("degraded"),
-          );
-          yield* source.idle();
+      await emitDirEvent(watchers, "zotero.sqlite");
+      await source.elapse();
+      await vi.waitFor(() =>
+        expect(ports.snapshotSource).toHaveBeenCalledTimes(3),
+      );
+      await gatesDecided(ports, source);
 
-          expect(
-            tagsSince(source.events, before).filter(
-              (tag) => tag !== "refreshing",
-            ),
-          ).toEqual(["changed", "refresh-failed", "degraded"]);
-          expect(
-            source.events.find((event) => event._tag === "refresh-failed"),
-          ).toHaveProperty(
-            "error.message",
-            "SQLite rejected the database read snapshot",
-          );
-          expect(
-            source.events.find((event) => event._tag === "degraded"),
-          ).toHaveProperty("served", true);
-          expect(checks).toEqual(["quick", "quick"]);
-          expect(ports.prepareRead).toHaveBeenCalledTimes(3);
-        }),
-    );
+      expect(ports.prepareRead).toHaveBeenCalledTimes(2);
+    });
 
-    it.effect(
-      "serves the first clone at start-up, then degrades when it fails its check",
-      () =>
-        Effect.gen(function* () {
-          breakNotNull(dbPath);
-          const { ports, checks } = testPorts();
-          const source = yield* startSource(config(), ports);
-          yield* source.until(() => source.tags().includes("degraded"));
-          yield* source.idle();
+    it("keeps a pending push when auto-refresh is switched off", async () => {
+      const { ports } = testPorts();
+      await using source = await startSource(config(), ports);
+      await source.version();
 
-          expect(source.tags().filter((tag) => tag !== "refreshing")).toEqual([
-            "changed",
-            "refresh-failed",
-            "degraded",
-          ]);
-          expect(checks).toEqual(["quick", "quick"]);
-          const version = yield* source.version();
-          expect(version).toBe(1);
-        }),
-    );
+      // A push is its own change source, so the flag must not silence it.
+      writeLibrary(dbPath, 2);
+      await source.run(source.reads.NotifyExternalChange());
+      await source.run(source.reads.Configure(config({ autoRefresh: false })));
+      await source.elapse();
 
-    it.effect(
-      "serves a second clone when only the first copy fails its check",
-      () =>
-        Effect.gen(function* () {
-          const { ports, checks, checked } = testPorts();
-          const source = yield* startSource(config(), ports);
-          yield* source.idle();
-          yield* checked(1);
-          writeLibrary(dbPath, 2);
-          checks.length = 0;
-          ports.verifySnapshot.mockImplementationOnce(() =>
-            Effect.fail(DbUnavailable.make({ message: "torn copy" })),
-          );
-          const before = source.events.length;
+      await vi.waitFor(() =>
+        expect(ports.prepareRead).toHaveBeenCalledTimes(2),
+      );
+    });
 
-          yield* source.startRefresh;
-          yield* source.until(
-            () =>
-              tagsSince(source.events, before).filter(
-                (tag) => tag === "changed",
-              ).length === 2,
-          );
-          yield* source.idle();
-          yield* checked(2);
+    it("cancels an untrusted tick when auto-refresh is switched off", async () => {
+      const { ports, watchers } = testPorts();
+      await using source = await startSource(config(), ports);
+      await source.version();
 
-          expect(tagsSince(source.events, before)).not.toContain(
-            "refresh-failed",
-          );
-          expect(checks).toEqual(["quick"]);
-          const version = yield* source.version();
-          expect(version).toBe(2);
-        }),
-    );
+      writeLibrary(dbPath, 2);
+      await emitDirEvent(watchers, "zotero.sqlite");
+      await source.run(source.reads.Configure(config({ autoRefresh: false })));
+      await source.elapse();
+      await gatesDecided(ports, source);
 
-    it.effect("checks before it serves after a failed refresh", () =>
-      Effect.gen(function* () {
-        const { ports, checks, checked } = testPorts();
-        const source = yield* startSource(config(), ports);
-        yield* source.idle();
-        yield* checked(1);
-        breakNotNull(dbPath);
-        yield* source.startRefresh;
-        yield* source.until(() => source.tags().includes("degraded"));
-        yield* source.idle();
-        checks.length = 0;
-        const before = source.events.length;
+      expect(ports.prepareRead).toHaveBeenCalledOnce();
+      expect(watchers.every((w) => w.closed)).toBe(true);
+    });
 
-        yield* source.startRefresh;
-        yield* source.until(() =>
-          tagsSince(source.events, before).includes("refresh-failed"),
-        );
-        yield* source.idle();
+    it("drops a tick that outlives the auto-refresh switch inside the gate", async () => {
+      const { ports, watchers } = testPorts();
+      await using source = await startSource(config(), ports);
+      await source.version();
 
-        expect(tagsSince(source.events, before)).not.toContain("changed");
-        expect(checks).toEqual(["quick"]);
-      }),
-    );
+      // Inside the gate the timer has already cleared itself, so switching
+      // auto-refresh off cannot cancel the tick; it must refuse on its own.
+      const gate = Deferred.makeUnsafe<SourceFingerprint, never>();
+      ports.snapshotSource.mockImplementationOnce(() => awaitFingerprint(gate));
+      writeLibrary(dbPath, 2);
+      await emitDirEvent(watchers, "zotero.sqlite");
+      await source.elapse();
+      await vi.waitFor(() =>
+        expect(ports.snapshotSource).toHaveBeenCalledTimes(2),
+      );
 
-    it.live(
-      "stops the check of a clone that a newer clone replaces, and removes its directory",
-      () =>
-        Effect.gen(function* () {
-          const { ports, reads, verdicts, holdCheck, checked } = testPorts();
-          const source = yield* startSource(config(), ports);
-          yield* source.idle();
-          yield* checked(1);
-          writeLibrary(dbPath, 2);
-          holdCheck();
-          const before = source.events.length;
-          yield* source.startRefresh;
-          yield* source.until(() =>
-            tagsSince(source.events, before).includes("changed"),
-          );
-          yield* source.idle();
-          const replaced = reads.at(-1)!;
+      await source.run(source.reads.Configure(config({ autoRefresh: false })));
+      Effect.runSync(
+        Deferred.succeed(gate, await Effect.runPromise(snapshotSource(dbPath))),
+      );
+      await gatesDecided(ports, source);
 
-          writeLibrary(dbPath, 3);
-          yield* source.startRefresh;
-          yield* checked(2);
-          yield* source.idle();
-
-          yield* eventually(() => !existsSync(dirname(replaced.path)));
-          expect(verdicts.map(({ path }) => path)).not.toContain(replaced.path);
-          const version = yield* source.version();
-          expect(version).toBe(3);
-        }),
-    );
-  });
-
-  describe("damage found by a read", () => {
-    it.effect(
-      "runs the full check on a clone that reports damage and refreshes from the source",
-      () =>
-        Effect.gen(function* () {
-          const { ports, reads, checks, checked } = testPorts();
-          const source = yield* startSource(config(), ports);
-          const version = yield* source.version();
-          expect(version).toBe(1);
-          yield* source.idle();
-          yield* checked(1);
-          damage(reads.at(-1)!.path);
-          const before = source.events.length;
-
-          const error = yield* Effect.flip(source.reads.Libraries({}));
-
-          expect(error).toMatchObject({ _tag: "DbUnavailable" });
-          yield* source.sawTags(
-            ["refreshing", "changed", "refreshing"],
-            before,
-          );
-          expect(checks).toEqual(["quick", "full", "full"]);
-          const keptVersion = yield* source.version();
-          expect(keptVersion).toBe(1);
-        }),
-    );
-
-    it.effect(
-      "rejects the next clone of a source that passes the quick check and fails the full check",
-      () =>
-        Effect.gen(function* () {
-          breakIndexKeepQuick(dbPath);
-          const { ports, checks, checked } = testPorts();
-          const source = yield* startSource(config(), ports);
-          yield* source.sawTags(["refreshing", "changed", "refreshing"]);
-          yield* checked(1);
-          const before = source.events.length;
-
-          const error = yield* Effect.flip(source.reads.Libraries({}));
-
-          expect(error).toMatchObject({ _tag: "DbUnavailable" });
-          yield* source.sawTags(
-            ["refreshing", "refresh-failed", "refreshing"],
-            before,
-          );
-          expect(checks).toEqual(["quick", "full", "full"]);
-          expect(ports.prepareRead).toHaveBeenCalledTimes(2);
-        }),
-    );
-
-    it.effect(
-      "keeps the clone when the full check passes after a read error",
-      () =>
-        Effect.gen(function* () {
-          const { ports, reads, releases, checked } = testPorts();
-          const source = yield* startSource(config(), ports);
-          const version = yield* source.version();
-          expect(version).toBe(1);
-          yield* source.idle();
-          yield* checked(1);
-          damage(reads.at(-1)!.path);
-          ports.verifySnapshot.mockImplementationOnce(() => Effect.void);
-
-          yield* Effect.flip(source.reads.Libraries({}));
-          yield* source.called("damageChecked", 1);
-          expect(ports.verifySnapshot).toHaveBeenCalledTimes(2);
-          const again = yield* Effect.flip(source.reads.Libraries({}));
-          yield* source.called("damageChecked", 2);
-
-          expect(again).toMatchObject({ _tag: "DbUnavailable" });
-          expect(reads).toHaveLength(1);
-          expect(releases).toEqual([]);
-        }),
-    );
-  });
-
-  describe("clone taken during a write", () => {
-    it.effect(
-      "rejects a clone of a source that changes during the copy, serves the next one and keeps the fingerprint of that one",
-      () =>
-        Effect.gen(function* () {
-          let writeDuringCopy = false;
-          const written = Deferred.makeUnsafe<void>();
-          const fileSystem = layerNodeFileSystemWith((fs) => ({
-            watch: fakeWatch,
-            copyFile: (from, to) =>
-              Effect.andThen(
-                fs.copyFile(from, to),
-                Effect.sync(() => {
-                  if (writeDuringCopy && from === dbPath) {
-                    writeDuringCopy = false;
-                    writeLibrary(dbPath, 3);
-                    Deferred.doneUnsafe(written, Exit.void);
-                  }
-                }),
-              ),
-          }));
-          const { ports } = testPorts();
-          const source = yield* startSource(config(), ports, fileSystem);
-          yield* source.idle();
-          writeLibrary(dbPath, 2);
-          writeDuringCopy = true;
-          const before = source.events.length;
-          const retry = source.debounced();
-
-          yield* source.startRefresh;
-          yield* Deferred.await(written);
-          yield* retry;
-          yield* TestClock.adjust("25 millis");
-          yield* source.sawTags(
-            ["refreshing", "changed", "refreshing"],
-            before,
-          );
-
-          const version = yield* source.version();
-          expect(version).toBe(3);
-          yield* source.emitDirEvent("zotero.sqlite");
-          yield* TestClock.adjust("2 seconds");
-          yield* source.version();
-          expect(ports.prepareRead).toHaveBeenCalledTimes(2);
-        }),
-    );
-  });
-
-  describe("refresh wait", () => {
-    it.effect(
-      "gives one clone for a write whose clone echoes on the watcher during the refresh",
-      () =>
-        Effect.gen(function* () {
-          const { ports } = testPorts();
-          const source = yield* startSource(config(), ports);
-          yield* source.idle();
-          writeLibrary(dbPath, 2);
-          const held = holdRead(ports);
-          const before = source.events.length;
-
-          yield* source.emitDirEvent("zotero.sqlite");
-          yield* TestClock.adjust("300 millis");
-          yield* source.called("prepareRead", 2);
-          yield* source.emitDirEvent("zotero.sqlite");
-          yield* TestClock.adjust("300 millis");
-          yield* source.called("snapshotSource", 3);
-          yield* source.version();
-          yield* held.release();
-          yield* source.sawTags(
-            ["refreshing", "changed", "refreshing"],
-            before,
-          );
-
-          const version = yield* source.version();
-          expect(version).toBe(2);
-          expect(ports.prepareRead).toHaveBeenCalledTimes(2);
-        }),
-    );
-
-    it.effect(
-      "gives one refresh for a burst of watcher events after 300 ms",
-      () =>
-        Effect.gen(function* () {
-          const { ports } = testPorts();
-          const source = yield* startSource(config(), ports);
-          yield* source.idle();
-          writeLibrary(dbPath, 2);
-          fileReads.clear();
-          const before = source.events.length;
-
-          yield* source.emitDirEvent("zotero.sqlite");
-          yield* source.emitDirEvent("zotero.sqlite");
-          yield* source.emitDirEvent("zotero.sqlite");
-          yield* TestClock.adjust("299 millis");
-          yield* source.version();
-          expect(ports.prepareRead).toHaveBeenCalledOnce();
-
-          yield* TestClock.adjust("1 millis");
-          yield* source.called("prepareRead", 2);
-          yield* source.sawTags(
-            ["refreshing", "changed", "refreshing"],
-            before,
-          );
-          const version = yield* source.version();
-          expect(version).toBe(2);
-          yield* TestClock.adjust("2 seconds");
-          yield* source.idle();
-          expect(ports.prepareRead).toHaveBeenCalledTimes(2);
-          expect(sourceBytesRead()).toBeLessThan(4096);
-        }),
-    );
-
-    it.effect("checks the source 300 ms after one WAL event", () =>
-      Effect.gen(function* () {
-        const { ports } = testPorts();
-        const source = yield* startSource(config(), ports);
-        yield* source.idle();
-        const before = source.count("snapshotSource");
-
-        yield* source.emitDirEvent("zotero.sqlite-wal");
-        yield* TestClock.adjust("299 millis");
-        yield* source.version();
-        expect(source.count("snapshotSource")).toBe(before);
-
-        yield* TestClock.adjust("1 millis");
-        yield* source.called("snapshotSource", before + 1);
-      }),
-    );
-
-    it.effect(
-      "checks the source each 10 seconds while WAL events continue",
-      () =>
-        Effect.gen(function* () {
-          const { ports } = testPorts();
-          const source = yield* startSource(config(), ports);
-          yield* source.idle();
-          const before = source.count("snapshotSource");
-
-          for (let event = 1; event <= 250; event++) {
-            yield* source.emitDirEvent("zotero.sqlite-wal");
-            yield* TestClock.adjust("100 millis");
-            if (event === 100) {
-              yield* source.called("snapshotSource", before + 1);
-            }
-            if (event === 200) {
-              yield* source.called("snapshotSource", before + 2);
-            }
-          }
-          yield* TestClock.adjust("199 millis");
-          yield* source.version();
-          expect(source.count("snapshotSource")).toBe(before + 2);
-
-          yield* TestClock.adjust("1 millis");
-          yield* source.called("snapshotSource", before + 3);
-        }),
-    );
-
-    it.effect(
-      "refreshes after a 10 second check that a later WAL event overlaps",
-      () =>
-        Effect.gen(function* () {
-          const { ports } = testPorts();
-          const source = yield* startSource(config(), ports);
-          yield* source.idle();
-          writeLibrary(dbPath, 2);
-          const gate = Deferred.makeUnsafe<SourceFingerprint, never>();
-          ports.snapshotSource.mockImplementationOnce(() =>
-            awaitFingerprint(gate),
-          );
-          const before = source.count("snapshotSource");
-
-          for (let event = 1; event <= 100; event++) {
-            yield* source.emitDirEvent("zotero.sqlite-wal");
-            yield* TestClock.adjust("100 millis");
-          }
-          yield* source.called("snapshotSource", before + 1);
-          yield* source.emitDirEvent("zotero.sqlite-wal");
-          const fingerprint = yield* snapshotSource(dbPath);
-          yield* Deferred.succeed(gate, fingerprint);
-
-          yield* source.called("prepareRead", 2);
-          yield* source.until(
-            () => source.tags().filter((tag) => tag === "changed").length >= 2,
-          );
-          const version = yield* source.version();
-          expect(version).toBe(2);
-        }),
-    );
+      expect(ports.prepareRead).toHaveBeenCalledOnce();
+    });
   });
 
   describe("lifetime guards", () => {
-    it.effect("drops a tick whose gate check outlives teardown", () =>
-      Effect.gen(function* () {
-        const { ports } = testPorts();
-        const source = yield* startSource(config(), ports);
-        yield* source.version();
+    it("drops a tick whose gate check outlives teardown", async () => {
+      const { ports, watchers } = testPorts();
+      const source = await startSource(config(), ports);
+      await source.version();
 
-        const gate = Deferred.makeUnsafe<SourceFingerprint, never>();
-        ports.snapshotSource.mockImplementationOnce(() =>
-          awaitFingerprint(gate),
-        );
-        writeLibrary(dbPath, 2);
-        yield* source.emitDirEvent("zotero.sqlite");
-        yield* TestClock.adjust("2 seconds");
-        yield* source.called("snapshotSource", 2);
+      const gate = Deferred.makeUnsafe<SourceFingerprint, never>();
+      ports.snapshotSource.mockImplementationOnce(() => awaitFingerprint(gate));
+      writeLibrary(dbPath, 2);
+      await emitDirEvent(watchers, "zotero.sqlite");
+      await source.elapse();
+      await vi.waitFor(() =>
+        expect(ports.snapshotSource).toHaveBeenCalledTimes(2),
+      );
 
-        yield* source.close();
-        const snapshotSourceResult = yield* snapshotSource(dbPath);
-        yield* Deferred.succeed(gate, snapshotSourceResult);
+      // Teardown completes with the tick interrupted inside its gate.
+      await source.close();
+      Effect.runSync(
+        Deferred.succeed(gate, await Effect.runPromise(snapshotSource(dbPath))),
+      );
 
-        expect(ports.prepareRead).toHaveBeenCalledOnce();
-      }),
-    );
+      expect(ports.prepareRead).toHaveBeenCalledOnce();
+    });
 
-    it.effect(
-      "releases a read that lands after teardown and opens nothing on it",
-      () =>
+    it("releases a read that lands after teardown and opens nothing on it", async () => {
+      const { ports, watchers } = testPorts();
+      const source = await startSource(config(), ports);
+      await source.version();
+      const boundAtStartup = watchers.length;
+
+      const acquired = Deferred.makeUnsafe<PreparedRead>();
+      const late = Deferred.makeUnsafe<void>();
+      ports.prepareRead.mockImplementationOnce((mode, path) =>
         Effect.gen(function* () {
-          const { ports, watchers, releases, trackRead } = testPorts();
-          const source = yield* startSource(config(), ports);
-          yield* source.version();
-          const boundAtStartup = watchers.length;
-
-          const acquired = Deferred.makeUnsafe<PreparedRead>();
-          const late = Deferred.makeUnsafe<void>();
-          ports.prepareRead.mockImplementationOnce((mode, path, fingerprint) =>
-            trackRead(mode, path, {
-              fingerprint,
-              landing: (read) =>
-                Effect.uninterruptible(
-                  Effect.andThen(
-                    Deferred.succeed(acquired, read),
-                    Deferred.await(late),
-                  ),
-                ),
-            }),
-          );
-          yield* source.idle();
-          const before = source.events.length;
-          yield* Effect.forkScoped(source.reads.Refresh());
-          const read = yield* Deferred.await(acquired);
-          const closing = yield* Effect.forkChild(source.close(), {
-            startImmediately: true,
-          });
-          yield* Deferred.succeed(late, undefined);
-          yield* Fiber.join(closing);
-
-          expect(releases).toContain(read);
-          yield* Effect.promise(() =>
-            expect(readdir(dirname(read.path))).rejects.toMatchObject({
-              code: "ENOENT",
-            }),
-          );
-
-          expect(watchers).toHaveLength(boundAtStartup);
-          expect(watchers.every((w) => w.closed)).toBe(true);
-          expect(tagsSince(source.events, before)).not.toContain("changed");
+          const read = yield* prepareRead(mode, path);
+          yield* Deferred.succeed(acquired, read);
+          yield* Deferred.await(late);
+          return read;
         }),
-    );
+      );
+      await source.idle();
+      const before = source.events.length;
+      source.detach(source.reads.Refresh());
+      await vi.waitFor(() =>
+        expect(ports.prepareRead).toHaveBeenCalledTimes(2),
+      );
+      const read = await Effect.runPromise(Deferred.await(acquired));
+      await source.close();
 
-    it.effect("reports nothing when a read fails after teardown", () =>
-      Effect.gen(function* () {
-        const { ports } = testPorts();
-        const source = yield* startSource(config(), ports);
-        yield* source.version();
+      Effect.runSync(Deferred.succeed(late, undefined));
+      await expect(readdir(dirname(read.path))).rejects.toMatchObject({
+        code: "ENOENT",
+      });
 
-        const late = Deferred.makeUnsafe<PreparedRead, DbUnavailable>();
-        ports.prepareRead.mockImplementationOnce(() => Deferred.await(late));
-        yield* source.idle();
-        const before = source.events.length;
-        yield* Effect.forkScoped(source.reads.Refresh());
-        yield* source.called("prepareRead", 2);
-        yield* source.close();
-        yield* Deferred.fail(late, DbUnavailable.make({ message: "gone" }));
+      expect(watchers).toHaveLength(boundAtStartup);
+      expect(watchers.every((w) => w.closed)).toBe(true);
+      expect(tagsSince(source.events, before)).not.toContain("changed");
+    });
 
-        const tags = tagsSince(source.events, before);
-        expect(tags).not.toContain("refresh-failed");
-        expect(tags).not.toContain("degraded");
-      }),
-    );
+    it("reports nothing when a read fails after teardown", async () => {
+      const { ports } = testPorts();
+      const source = await startSource(config(), ports);
+      await source.version();
 
-    it.effect(
-      "leaves nothing open when teardown lands while the old read is released",
-      () =>
-        Effect.gen(function* () {
-          const { ports, watchers, reads, releases, releaseGate } = testPorts();
-          const source = yield* startSource(config(), ports);
-          yield* source.version();
+      const late = Deferred.makeUnsafe<PreparedRead, DbUnavailable>();
+      ports.prepareRead.mockImplementationOnce(() => Deferred.await(late));
+      await source.idle();
+      const before = source.events.length;
+      source.detach(source.reads.Refresh());
+      await vi.waitFor(() =>
+        expect(ports.prepareRead).toHaveBeenCalledTimes(2),
+      );
+      // Teardown completes with the refresh interrupted inside its read.
+      await source.close();
+      Effect.runSync(
+        Deferred.fail(late, new DbUnavailable({ message: "gone" })),
+      );
 
-          const gate = {
-            entered: Deferred.makeUnsafe<void>(),
-            release: Deferred.makeUnsafe<void>(),
-          };
-          yield* Ref.set(releaseGate, gate);
-          yield* Effect.forkScoped(source.reads.Refresh());
-          yield* Deferred.await(gate.entered);
-          const closing = yield* Effect.forkChild(source.close(), {
-            startImmediately: true,
-          });
-          yield* Deferred.succeed(gate.release, undefined);
-          yield* Fiber.join(closing);
+      const tags = tagsSince(source.events, before);
+      expect(tags).not.toContain("refresh-failed");
+      expect(tags).not.toContain("degraded");
+    });
 
-          expect(releases).toHaveLength(2);
-          expect(releases).toEqual(expect.arrayContaining(reads));
-          expect(watchers.every((w) => w.closed)).toBe(true);
-        }),
-    );
+    it("leaves nothing open when teardown lands while the old read is released", async () => {
+      const { ports, watchers, reads, releases, releaseGate } = testPorts();
+      const source = await startSource(config(), ports);
+      await source.version();
 
-    it.effect("closes every client and releases every read on teardown", () =>
-      Effect.gen(function* () {
-        const { ports, reads, releases } = testPorts();
-        const source = yield* startSource(config(), ports);
-        yield* source.version();
-        yield* source.reads.Refresh();
-        expect(reads).toHaveLength(2);
-        yield* source.close();
-        expect(releases).toEqual(reads);
-      }),
-    );
+      // Releasing the previous read removes its clone: a real await, and a
+      // window for teardown while the new client is being handed over.
+      const gate = {
+        entered: Deferred.makeUnsafe<void>(),
+        release: Deferred.makeUnsafe<void>(),
+      };
+      Effect.runSync(Ref.set(releaseGate, gate));
+      source.detach(source.reads.Refresh());
+      await Effect.runPromise(Deferred.await(gate.entered));
+      const closing = source.close();
+      Effect.runSync(Deferred.succeed(gate.release, undefined));
+      await closing;
+
+      expect(releases).toHaveLength(2);
+      expect(releases).toEqual(expect.arrayContaining(reads));
+      expect(watchers.every((w) => w.closed)).toBe(true);
+    });
+
+    it("closes every client and releases every read on teardown", async () => {
+      const { ports, reads, releases } = testPorts();
+      const source = await startSource(config(), ports);
+      await source.version();
+      await source.run(source.reads.Refresh());
+      expect(reads).toHaveLength(2);
+      await source.close();
+      expect(releases).toEqual(reads);
+    });
   });
 
   describe("db-file-missing signal", () => {
     const missing = () => join(dir, "absent", "zotero.sqlite");
 
-    it.effect("emits once when the database file is absent", () =>
-      Effect.gen(function* () {
-        const { ports } = testPorts();
-        const source = yield* startSource(
-          config({ databasePath: missing() }),
-          ports,
-        );
-        yield* source.sawTags([
-          "refreshing",
-          "refresh-failed",
-          "db-file-missing",
-          "degraded",
-          "refreshing",
-        ]);
-      }),
-    );
-
-    it.effect(
-      "reaches a subscriber that arrives after the first open failed",
-      () =>
-        Effect.gen(function* () {
-          const { ports } = testPorts();
-          const seed = yield* Effect.gen(function* () {
-            const reads = yield* makeInProcessClient({
-              snapshotRevision,
-              itemSearch: layerFixtureItemSearch,
-            });
-            yield* Effect.flip(reads.Libraries({}));
-            const pull = yield* Stream.toPull(reads.Changes());
-            return yield* pull;
-          }).pipe(
-            Effect.scoped,
-            Effect.provide(
-              testSource({
-                ports,
-                initial: config({ databasePath: missing() }),
-              }),
-            ),
-          );
-          expect(seed.map((event) => event._tag)).toEqual([
-            "state",
-            "db-file-missing",
-          ]);
-        }),
-    );
-
-    it.effect(
-      "does not emit a second time on a later failure in the same lifetime",
-      () =>
-        Effect.gen(function* () {
-          const { ports } = testPorts();
-          const source = yield* startSource(
-            config({ databasePath: missing() }),
-            ports,
-          );
-          yield* source.idle();
-          const before = source.events.length;
-          yield* Effect.ignore(source.reads.Refresh());
-          yield* source.sawTags(
-            ["refreshing", "refresh-failed", "degraded", "refreshing"],
-            before,
-          );
-        }),
-    );
-
-    it.effect("emits again when the database goes missing after recovery", () =>
-      Effect.gen(function* () {
-        const { ports } = testPorts();
-        const source = yield* startSource(
-          config({ databasePath: missing() }),
-          ports,
-        );
-        yield* source.sawTags([
-          "refreshing",
-          "refresh-failed",
-          "db-file-missing",
-          "degraded",
-          "refreshing",
-        ]);
-
-        const beforeRecovery = source.events.length;
-        yield* source.reads.Configure(config());
-        yield* source.sawTags(
-          ["refreshing", "changed", "refreshing"],
-          beforeRecovery,
-        );
-        const version = yield* source.version();
-        expect(version).toBe(1);
-
-        const before = source.events.length;
-        yield* source.reads.Configure(config({ databasePath: missing() }));
-        yield* source.until(() => {
-          const last = source.events.slice(before).at(-1);
-          return last?._tag === "refreshing" && !last.active;
-        });
-        expect(tagsSince(source.events, before)).toEqual([
-          "refreshing",
-          "refresh-failed",
-          "db-file-missing",
-          "refreshing",
-        ]);
-      }),
-    );
-
-    it.effect("does not emit when the file exists but cannot be read", () =>
-      Effect.gen(function* () {
-        yield* Effect.promise(() => writeFile(dbPath, "not a database"));
-        const { ports } = testPorts();
-        const source = yield* startSource(config(), ports);
-        yield* source.sawTags([
-          "refreshing",
-          "refresh-failed",
-          "degraded",
-          "refreshing",
-        ]);
-      }),
-    );
-
-    it.effect("reports access denial as a source error", () =>
-      Effect.gen(function* () {
-        const denied = PlatformError.systemError({
-          _tag: "PermissionDenied",
-          module: "FileSystem",
-          method: "access",
-          pathOrDescriptor: dbPath,
-        });
-        const fileSystem = layerNodeFileSystemWith((fs) => ({
-          watch: fakeWatch,
-          exists: (path) =>
-            path === dbPath ? Effect.fail(denied) : fs.exists(path),
-        }));
-        const source = yield* startSource(
-          config(),
-          {
-            prepareRead: () =>
-              Effect.fail(DbUnavailable.make({ message: "Permission denied" })),
-          },
-          fileSystem,
-        );
-        yield* source.idle();
-        const late = yield* Stream.toPull(source.reads.Changes());
-
-        expect(
-          source.events.find((event) => event._tag === "refresh-failed"),
-        ).toMatchObject({ error: { message: "Permission denied" } });
-        expect({ live: source.tags(), seed: yield* late }).toMatchObject({
-          live: ["refreshing", "refresh-failed", "degraded", "refreshing"],
-          seed: [
-            {
-              _tag: "state",
-              state: "degraded",
-              error: { message: "Permission denied" },
-            },
-          ],
-        });
-      }),
-    );
-
-    it.effect("emits nothing on a healthy open", () =>
-      Effect.gen(function* () {
-        const { ports } = testPorts();
-        const source = yield* startSource(config(), ports);
-        yield* source.sawTags(["refreshing", "changed", "refreshing"]);
-      }),
-    );
-  });
-
-  describe("the schema version log", () => {
-    const stampVersions = (versions: {
-      userdata: number;
-      compatibility: number;
-    }) => {
-      using sqlite = new DatabaseSync(dbPath);
-      sqlite.exec("delete from version");
-      const insert = sqlite.prepare(
-        "insert into version (schema, version) values (?, ?)",
+    it("emits once when the database file is absent", async () => {
+      const { ports } = testPorts();
+      await using source = await startSource(
+        config({ databasePath: missing() }),
+        ports,
       );
-      insert.run("userdata", versions.userdata);
-      insert.run("compatibility", versions.compatibility);
-    };
+      await source.sawTags([
+        "refreshing",
+        "refresh-failed",
+        "db-file-missing",
+        "degraded",
+        "refreshing",
+      ]);
+    });
 
-    const schemaLog = () => {
-      const records: {
-        level: string;
-        message: string;
-        userdata: unknown;
-        compatibility: unknown;
-      }[] = [];
-      const logger = Logger.make(({ message, logLevel, fiber }) => {
-        const text = [message].flat().map(String).join(" ");
-        if (!text.startsWith("Zotero schema version")) return;
-        const annotations = fiber.getRef(References.CurrentLogAnnotations);
-        records.push({
-          level: logLevel,
-          message: text,
-          userdata: annotations.userdata,
-          compatibility: annotations.compatibility,
-        });
-      });
-      return { records, layer: Logger.layer([logger]) };
-    };
+    it("reaches a subscriber that arrives after the first open failed", async () => {
+      const { ports } = testPorts();
+      const seed = await Effect.runPromise(
+        Effect.gen(function* () {
+          const reads = yield* makeInProcessClient();
+          yield* Effect.flip(reads.Libraries({}));
+          const pull = yield* Stream.toPull(reads.Changes());
+          return yield* pull;
+        }).pipe(
+          Effect.scoped,
+          Effect.provide(
+            testSource({
+              ports,
+              initial: config({ databasePath: missing() }),
+            }),
+          ),
+        ),
+      );
+      expect(seed.map((event) => event._tag)).toEqual([
+        "state",
+        "db-file-missing",
+      ]);
+    });
 
-    it.effect(
-      "logs a Zotero 10.0.9 database at info once, and a warning when its versions leave the range, while reads go on",
-      () => {
-        const log = schemaLog();
-        return Effect.gen(function* () {
-          stampVersions({ userdata: 131, compatibility: 9 });
-          const { ports } = testPorts();
-          const source = yield* startSource(config(), ports);
-          const version = yield* source.version();
-          expect(version).toBe(1);
+    it("does not emit a second time on a later failure in the same lifetime", async () => {
+      const { ports } = testPorts();
+      await using source = await startSource(
+        config({ databasePath: missing() }),
+        ports,
+      );
+      await source.idle();
+      const before = source.events.length;
+      await source.run(Effect.ignore(source.reads.Refresh()));
+      await source.sawTags(
+        ["refreshing", "refresh-failed", "degraded", "refreshing"],
+        before,
+      );
+    });
 
-          writeLibrary(dbPath, 2);
-          yield* source.reads.Refresh();
-          const refreshedVersion = yield* source.version();
-          expect(refreshedVersion).toBe(2);
+    it("does not emit when the file exists but cannot be read", async () => {
+      await writeFile(dbPath, "not a database");
+      const { ports } = testPorts();
+      await using source = await startSource(config(), ports);
+      await source.sawTags([
+        "refreshing",
+        "refresh-failed",
+        "degraded",
+        "refreshing",
+      ]);
+    });
 
-          const newer = SUPPORTED_SCHEMA_VERSIONS.userdata.max + 1;
-          stampVersions({ userdata: newer, compatibility: 9 });
-          writeLibrary(dbPath, 3);
-          yield* source.reads.Refresh();
-          const stampedVersion = yield* source.version();
-          expect(stampedVersion).toBe(3);
-
-          expect(log.records).toEqual([
-            {
-              level: "Info",
-              message: "Zotero schema version is within the supported range",
-              userdata: 131,
-              compatibility: 9,
-            },
-            {
-              level: "Warn",
-              message:
-                "Zotero schema version is outside the range ZotLit is verified against",
-              userdata: newer,
-              compatibility: 9,
-            },
-          ]);
-        }).pipe(Effect.provide(log.layer));
-      },
-    );
-
-    it.effect(
-      "logs a database without version rows as outside the range and reads it",
-      () => {
-        const log = schemaLog();
-        return Effect.gen(function* () {
-          const { ports } = testPorts();
-          const source = yield* startSource(config(), ports);
-          const version = yield* source.version();
-          expect(version).toBe(1);
-
-          expect(log.records).toEqual([
-            {
-              level: "Warn",
-              message:
-                "Zotero schema version is outside the range ZotLit is verified against",
-              userdata: null,
-              compatibility: null,
-            },
-          ]);
-        }).pipe(Effect.provide(log.layer));
-      },
-    );
+    it("emits nothing on a healthy open", async () => {
+      const { ports } = testPorts();
+      await using source = await startSource(config(), ports);
+      await source.sawTags(["refreshing", "changed", "refreshing"]);
+    });
   });
 });

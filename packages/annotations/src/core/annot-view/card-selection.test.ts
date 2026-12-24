@@ -1,15 +1,16 @@
 import { describe, expect, it } from "vitest";
 
-import type { CardPlace, CardSelection } from "./card-selection.ts";
 import {
   NO_SELECTION,
   cardPlace,
-  cardTabStop,
   nextCardSelection,
 } from "./card-selection.ts";
+import type { CardPlace, CardSelection } from "./card-selection.ts";
 
+/** The place of a card in a list with no groups. */
 const p = (key: string) => cardPlace(key, null);
 
+/** Five cards, in the order the list shows them. */
 const KEYS = ["AAAA1111", "BBBB2222", "CCCC3333", "DDDD4444", "EEEE5555"];
 const LIST = KEYS.map(p);
 
@@ -152,6 +153,7 @@ describe("replace", () => {
 
 describe("replace, of the cards already selected", () => {
   it("puts the anchor on the first pushed card in list order", () => {
+    // A Zotero push of the group the view already holds, in another order.
     expect(
       nextCardSelection(group, LIST, {
         kind: "replace",
@@ -228,6 +230,7 @@ describe("move", () => {
   });
 
   it("steps from the first Selected Card where a filter hides the anchor", () => {
+    // A prune keeps the anchor on a card the list no longer shows.
     const pruned: CardSelection = {
       selected: ["DDDD4444"],
       anchor: p("BBBB2222"),
@@ -334,6 +337,7 @@ describe("range", () => {
       anchor: p("BBBB2222"),
       focus: p("BBBB2222"),
     });
+    // The range reaches no card between the hidden anchor and the click.
     expect(
       nextCardSelection(
         pruned,
@@ -456,6 +460,7 @@ describe("extend", () => {
 });
 
 describe("a card shown under two group headings", () => {
+  // AAAA1111 has two tags, so it shows under both: one record at two places.
   const A1 = cardPlace("AAAA1111", "figure");
   const B = cardPlace("BBBB2222", "figure");
   const A2 = cardPlace("AAAA1111", "method");
@@ -583,21 +588,4 @@ describe("a card shown under two group headings", () => {
       at(B, "BBBB2222"),
     );
   });
-});
-
-it("keeps one tab stop on the visible selection or the first remaining row", () => {
-  const [a, b, c] = [p("AAAA1111"), p("BBBB2222"), p("CCCC3333")] as const;
-  expect(cardTabStop(NO_SELECTION, [a, b, c])).toBe(a);
-  expect(cardTabStop(NO_SELECTION, [])).toBeNull();
-  expect(
-    cardTabStop({ selected: ["AAAA1111", "CCCC3333"], anchor: c, focus: c }, [
-      a,
-      b,
-      c,
-    ]),
-  ).toBe(c);
-  expect(
-    cardTabStop({ selected: ["CCCC3333"], anchor: a, focus: a }, [b, c]),
-  ).toBe(c);
-  expect(cardTabStop({ selected: [], anchor: a, focus: a }, [b, c])).toBe(b);
 });

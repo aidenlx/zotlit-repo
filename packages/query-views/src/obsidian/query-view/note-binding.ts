@@ -1,3 +1,4 @@
+// The Item bound to a note host, refreshed when that note's metadata changes.
 import { Effect, Stream } from "effect";
 
 import { MetadataCache } from "@zotlit/obsidian-kit/obsidian-metadata-cache.ts";
@@ -16,9 +17,9 @@ export const makeNoteBindingAtom = (
         const vault = yield* Vault;
         const read = Effect.gen(function* () {
           const file = yield* vault.getFileByPath(sourcePath());
-          if (!file) return null;
-          const fileCache = yield* metadata.fileCache(file);
-          return itemKeyFromFrontmatter(fileCache);
+          return file
+            ? itemKeyFromFrontmatter(yield* metadata.fileCache(file))
+            : null;
         });
         return Stream.concat(
           Stream.fromEffect(read),

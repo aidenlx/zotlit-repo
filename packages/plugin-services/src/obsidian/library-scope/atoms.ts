@@ -1,11 +1,12 @@
+// Shared view atoms for the resolved Library Scope and all available Libraries.
 import { Effect, Stream } from "effect";
 import * as Atom from "effect/reactivity/Atom";
 
 import { held } from "@zotlit/obsidian-kit/view-atoms.ts";
 import { DEFAULT_LIBRARY_SCOPE } from "@zotlit/zotero-reads/contract/library-scope.ts";
 
-import type { LibraryScopeState } from "./service.ts";
 import { LibraryScope } from "./service.ts";
+import type { LibraryScopeState } from "./service.ts";
 
 export const libraryScopeStateAtom = held<LibraryScopeState>(
   Stream.unwrap(Effect.map(LibraryScope, (scope) => scope.changes)),
@@ -26,6 +27,7 @@ export const availableLibrariesAtom = Atom.map(
   (state) => state.all?.available ?? [],
 );
 
+/** Available Libraries changed after the initial scope resolution. */
 export const libraryAvailabilityRevisionAtom = held(
   Stream.unwrap(
     Effect.map(LibraryScope, (scope) =>
@@ -43,6 +45,7 @@ export const libraryAvailabilityRevisionAtom = held(
   0,
 );
 
+/** Raw Libraries, independent of the scope selected for library searches. */
 export const libraryRowsAtom = Atom.map(
   libraryScopeStateAtom,
   (state) => state.libraryRows,

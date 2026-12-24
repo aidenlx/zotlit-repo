@@ -1,12 +1,12 @@
-import { Decoration } from "@codemirror/view";
 import { describe, expect, it } from "vitest";
 
 import type { LiteratureNoteTarget } from "@zotlit/plugin-kernel/wikilink-citation.ts";
 
+import { wikilinkDecorations } from "./decorate.ts";
 import type { WikilinkDisplayContext } from "./decorate.ts";
-import { searchMatchHighlights, wikilinkDecorations } from "./decorate.ts";
 import type { WikilinkSpan } from "./scan.ts";
 
+/** A scanned link at fixed offsets: `[[` at 0, the interior from 2. */
 function span(
   linktext: string,
   overrides: Partial<WikilinkSpan> = {},
@@ -25,6 +25,10 @@ function span(
   };
 }
 
+/**
+ * The scanned links of one line, laid out as the document writes them: each
+ * `[[…]]` follows the last with `separator` between them.
+ */
 function line(
   linktexts: readonly string[],
   separator = "; ",
@@ -63,7 +67,6 @@ function context(
       linkpath.startsWith("literatures/wang") ? WANG : null,
     enabled: true,
     selection: [],
-    searchHighlights: [],
     textBetween: () => "",
     ...overrides,
   };
@@ -84,6 +87,8 @@ describe("wikilinkDecorations", () => {
           keys: [{ citekey: "wang2020", start: 1, end: 10 }],
           works: [WANG.indexedKey],
         },
+        // The `[[` the document writes the Citation at, which the shared text
+        // keys its occurrence by.
         start: 0,
         tokenClasses: ["hmd-internal-link"],
       },
@@ -136,31 +141,6 @@ describe("wikilinkDecorations", () => {
     }
   });
 
-  it("reveals the whole Citation Run when a search match touches its boundary", () => {
-    const { spans, textBetween } = line([WANG_LINK, WANG_LINK]);
-    const { to } = spans[1]!.group;
-    const searchHighlights = [{ from: to, to: to + 1 }];
-
-    expect(
-      wikilinkDecorations(spans, context({ textBetween, searchHighlights })),
-    ).toEqual([]);
-  });
-
-  it("keeps the formatted Citation when a flashing mark touches the group", () => {
-    const link = span(WANG_LINK);
-    const { to } = link.group;
-    const flash = Decoration.set(
-      Decoration.mark({ class: "is-flashing" }).range(to, to + 1),
-    );
-
-    expect(
-      wikilinkDecorations(
-        [link],
-        context({ searchHighlights: searchMatchHighlights([flash]) }),
-      ),
-    ).toHaveLength(1);
-  });
-
   it("keeps the display when the selection stops short of the group", () => {
     const link = span(`${WANG_LINK}#cite:locator=7`);
     const past = link.group.to + 1;
@@ -173,6 +153,8 @@ describe("wikilinkDecorations", () => {
   });
 
   it("reveals a link its group covers but its own range does not", () => {
+    // Two links written back to back share one group, so a caret between them
+    // reveals both — the grouping Obsidian's own conceal pass applies.
     const link = span(`${WANG_LINK}#cite:locator=7`, {
       group: { from: 0, to: 80 },
     });

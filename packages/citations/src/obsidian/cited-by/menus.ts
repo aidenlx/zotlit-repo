@@ -1,10 +1,11 @@
+// The Cited By Sidebar's sort menu.
 import { Menu } from "obsidian";
 
 import { showMenuAtButton } from "@zotlit/obsidian-kit/menu.ts";
 import * as m from "@zotlit/plugin-messages/messages.ts";
 
-import type { CitedBySortMode } from "./store.ts";
 import { CITED_BY_SORT_GROUPS } from "./store.ts";
+import type { CitedBySortMode } from "./store.ts";
 
 const SORT_LABELS: Record<CitedBySortMode, () => string> = {
   alphabetical: m.cited_by_sort_alphabetical,
@@ -15,6 +16,10 @@ const SORT_LABELS: Record<CitedBySortMode, () => string> = {
   byCreatedTimeReverse: m.cited_by_sort_created_time_reverse,
 };
 
+/**
+ * The sort menu, one section per Backlinks mode pair, anchored under the button
+ * that opened it.
+ */
 export function showSortMenu(
   button: HTMLElement,
   options: {

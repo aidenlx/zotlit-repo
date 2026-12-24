@@ -1,3 +1,5 @@
+// The fixture contract behind the page-model and GFM tests.
+
 import type { ContractIR } from "@zotlit/db/contract/ir";
 
 import type { SectionSpec } from "./sections.ts";
@@ -91,8 +93,7 @@ export const IR: ContractIR = {
         },
         {
           name: "link",
-          description:
-            "See {@link Leaf} for ``a `{b}` c`` and {@link Root.name}.",
+          description: "Wiki-link to the leaf.",
           optional: false,
           examples: [{ lang: "liquid", code: "{{ zt.link }}" }],
           type: {

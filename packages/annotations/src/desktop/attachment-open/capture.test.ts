@@ -1,5 +1,4 @@
 import { Effect } from "effect";
-import { pathToFileURL } from "node:url";
 import { describe, expect, it, vi } from "vitest";
 
 import type { Settings } from "@zotlit/plugin-services/core/settings/schema.ts";
@@ -13,6 +12,10 @@ import {
 import { FILES, openerHarness } from "#__fixtures__/attachment-open.ts";
 
 describe("paneFromTarget", () => {
+  // The pane names pass through, which `registerFileLinkCapture` proves with
+  // `split`. What is not obvious is that every other target Obsidian sends —
+  // reading view's `""`, Live Preview's absent one, Properties' `_blank` — all
+  // mean the current pane.
   it.each([[""], [undefined], ["_blank"]])(
     "reads %s as the current pane",
     (target) => {
@@ -21,10 +24,18 @@ describe("paneFromTarget", () => {
   );
 });
 
-const PDF_LINK = `${pathToFileURL(FILES.rougier).href}#page=7`;
+const PDF_LINK = `file://${FILES.rougier}#page=7`;
 const DURABLE =
   "zotero://open/library/items/RGRPDF24?annotation=FDRFQ7C2&page=2";
 
+/**
+ * Capture installed over a window stand-in whose original `open` records
+ * every call, with the real opener behind it: the opener reaches Zotero
+ * through the patched `open` with {@link EXTERNAL_TARGET}, as
+ * `openWithSystem` does. `open` reads `target.open` at each call, so a
+ * disposed registration is observed rather than the wrapper the install
+ * returned.
+ */
 async function host(
   stack: AsyncDisposableStack,
   {
@@ -33,8 +44,7 @@ async function host(
   }: { enabled?: boolean; missing?: readonly string[] } = {},
 ) {
   const native = vi.fn((..._args: Parameters<Window["open"]>) => null);
-  const members: Pick<Window, "open"> = { open: native };
-  const target = members as Window;
+  const target = { open: native } as unknown as Window;
   const { opener, service, opened, bridge } = await openerHarness(stack, {
     missing,
     native: (url) => void target.open(url, EXTERNAL_TARGET),
@@ -66,7 +76,7 @@ async function host(
 }
 
 describe("registerFileLinkCapture", () => {
-  it("sends a link the opener takes to the ZotLit PDF Reader, in the pane the click asked for", async () => {
+  it("sends a link the opener takes to Obsidian's reader, in the pane the click asked for", async () => {
     await using stack = new AsyncDisposableStack();
     const capture = await host(stack);
 
@@ -119,6 +129,9 @@ describe("registerFileLinkCapture", () => {
     expect(capture.opened).toEqual([]);
   });
 
+  // The opener hands Zotero a link through the system handler, which is
+  // `window.open` again: the link must pass this patch once, not loop. A
+  // Durable Annotation Link whose PDF this computer lacks takes that path.
   it("lets a link the opener hands to Zotero pass the patch once", async () => {
     await using stack = new AsyncDisposableStack();
     const capture = await host(stack, { missing: [FILES.rougier] });

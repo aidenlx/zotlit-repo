@@ -1,7 +1,6 @@
 import type { AnnotationRecord } from "#obsidian/annotation-repository/service.ts";
 import { describe, expect, it } from "vitest";
 
-import type { AnnotFilter } from "./filter.ts";
 import {
   cappedSelection,
   deriveSwatchColors,
@@ -10,7 +9,7 @@ import {
   isFilterActive,
   sanitizeSavedFilter,
 } from "./filter.ts";
-import { tagChooserGroups } from "./FilterBar.tsx";
+import type { AnnotFilter } from "./filter.ts";
 
 function makeAnnot(
   overrides: Partial<AnnotationRecord> = {},
@@ -65,17 +64,20 @@ describe("filterAnnotations", () => {
     expect(result).toEqual([a]);
   });
 
-  it("matches query against HTML-stripped comment", () => {
-    const a = makeAnnot({
-      key: "AAAAAAAA",
-      comment: "<p>See <b>methodology</b> section</p>",
-    });
-    const b = makeAnnot({ key: "BBBBBBBB", comment: "<p>unrelated</p>" });
-    const result = filterAnnotations([a, b], {
-      ...NO_FILTER,
-      query: "methodology",
-    });
-    expect(result).toEqual([a]);
+  it("matches a query with an angle bracket in either field", () => {
+    const text = makeAnnot({ key: "AAAAAAAA", text: "if x<y and k>3" });
+    const comment = makeAnnot({ key: "BBBBBBBB", comment: "if x<y and k>3" });
+    expect(
+      filterAnnotations([text, comment], { ...NO_FILTER, query: "x<y" }),
+    ).toEqual([text, comment]);
+  });
+
+  it("matches a query across a formatted part in either field", () => {
+    const text = makeAnnot({ key: "AAAAAAAA", text: "H<sub>2</sub>O" });
+    const comment = makeAnnot({ key: "BBBBBBBB", comment: "H<sub>2</sub>O" });
+    expect(
+      filterAnnotations([text, comment], { ...NO_FILTER, query: "h2o" }),
+    ).toEqual([text, comment]);
   });
 
   it("matches query against a tag name", () => {
@@ -435,26 +437,4 @@ describe("cappedSelection", () => {
       hiddenCount: 1,
     });
   });
-});
-
-it("keeps the literal tag zt:clear-tags separate from the Clear action", () => {
-  const tag = "zt:clear-tags";
-  let cleared = false;
-  const groups = tagChooserGroups(
-    [{ name: tag, available: true, selected: false, hitCount: 1 }],
-    true,
-    () => {
-      cleared = true;
-    },
-  );
-  expect(groups[0]?.items[0]).toMatchObject({
-    value: tag,
-    label: tag,
-    disabled: false,
-  });
-  expect(groups[0]?.items[0]?.action).toBeUndefined();
-  const action = groups[1]?.items[0];
-  expect(action && "id" in action && action.id).toBe("clear");
-  action?.action?.(() => {});
-  expect(cleared).toBe(true);
 });

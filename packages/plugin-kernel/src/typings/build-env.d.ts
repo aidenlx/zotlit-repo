@@ -1,16 +1,6 @@
-declare global {
-  let __ANNOTATION_SUGGESTER_ENABLED__: boolean;
-  let __DOCS_SITE_URL__: string;
-  let __ACCEPTED_BINARIES__: Readonly<
-    Record<
-      string,
-      {
-        readonly version: string;
-        readonly sha256: string;
-        readonly tokenizerVersion?: number;
-      }
-    >
-  >;
-}
+// The build constants the kernel reads. Every bundler config of a plugin
+// host replaces them with `define` (apps/obsidian/vite.config.ts).
 
-export {};
+let __WEB_WORKBENCH_ENABLED__: boolean;
+let __ANNOTATION_SUGGESTER_ENABLED__: boolean;
+let __DOCS_SITE_URL__: string;

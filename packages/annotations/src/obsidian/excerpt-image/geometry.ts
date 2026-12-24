@@ -19,6 +19,7 @@ export function clipExcerptBounds(
   return crop;
 }
 
+/** Zotero's padded small-ink crop includes round-cap spill in PDF units. */
 export function excerptBounds(annotation: AnnotationRecord): number[] {
   const position = annotation.position;
   if (annotation.type === "image" && position.kind === "pdf-rects") {
@@ -31,7 +32,7 @@ export function excerptBounds(annotation: AnnotationRecord): number[] {
       throw new Error("Invalid ink width");
     const bounds = [Infinity, Infinity, -Infinity, -Infinity];
     for (const path of position.paths) {
-      if (path.length % 2 !== 0 || !path.every(Number.isFinite))
+      if (path.length % 2 || !path.every(Number.isFinite))
         throw new Error("Invalid ink path");
       for (let i = 0; i < path.length; i += 2) {
         bounds[0] = Math.min(bounds[0]!, path[i]!);
@@ -56,6 +57,7 @@ export function excerptBounds(annotation: AnnotationRecord): number[] {
   throw new Error("Unsupported excerpt bounds");
 }
 
+/** Apply the same rotated, crop-box-aware viewport to the crop and strokes. */
 export function viewportBounds(
   crop: number[],
   viewport: ExcerptViewport,
@@ -70,6 +72,7 @@ export function viewportBounds(
   ];
 }
 
+/** Paint stored paths after the PDF background; isolated points are round marks. */
 export function paintInk(options: {
   annotation: AnnotationRecord;
   viewport: ExcerptViewport;
@@ -86,7 +89,7 @@ export function paintInk(options: {
   context.lineWidth = width;
   context.lineCap = context.lineJoin = "round";
   for (const path of position.paths) {
-    if (path.length === 0) continue;
+    if (!path.length) continue;
     const first = viewport.convertToViewportPoint(path[0]!, path[1]!);
     context.beginPath();
     context.moveTo(...first);

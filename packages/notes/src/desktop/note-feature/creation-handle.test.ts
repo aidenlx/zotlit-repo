@@ -1,6 +1,8 @@
+// The edge handle is a Promise API on purpose: these cases call it as the
+// Quick Switch, the Library View and the Query View do.
 import { Effect, Layer, ManagedRuntime } from "effect";
-import type { App } from "obsidian";
 import { TFile } from "obsidian";
+import type { App } from "obsidian";
 import { expect, it, vi } from "vitest";
 
 import type { Item } from "@zotlit/db";
@@ -11,8 +13,8 @@ import { ZoteroPref } from "@zotlit/plugin-services/core/zotero-pref/service.ts"
 import type { ZoteroPrefSnapshot } from "@zotlit/plugin-services/core/zotero-pref/service.ts";
 import { DbUnavailable } from "@zotlit/zotero-reads/contract/rpc.ts";
 
-import type { NoteCreationServices } from "./creation-handle.ts";
 import { bindNoteCreation } from "./creation-handle.ts";
+import type { NoteCreationServices } from "./creation-handle.ts";
 import { NoteFeature } from "./service.ts";
 
 import { unimplementedProfileDialogServices } from "#__fixtures__/profile/dialogs.ts";
@@ -20,6 +22,7 @@ import { unimplementedProfileDialogServices } from "#__fixtures__/profile/dialog
 const ITEM = { indexedKey: "ABCD2345" } as Item;
 const FILE = Object.assign(new TFile(), { path: "Literature/Paper.md" });
 
+/** The handle over a Note Feature whose plan is `plan`, bound as `plugin-runtime.ts` binds it. */
 function handleOver(planCreations: NoteFeature["Service"]["planCreations"]) {
   const runtime = ManagedRuntime.make(
     Layer.mergeAll(
@@ -50,6 +53,7 @@ function handleOver(planCreations: NoteFeature["Service"]["planCreations"]) {
   return { runtime, handle };
 }
 
+/** A plan that creates under the bound Profile with no question. */
 const bound: NoteFeature["Service"]["planCreations"] = (keys) =>
   Effect.succeed(
     new Map(
@@ -64,6 +68,7 @@ const bound: NoteFeature["Service"]["planCreations"] = (keys) =>
     ),
   );
 
+/** How a Promise settled, so two settlements compare. */
 function settled(promise: Promise<unknown>) {
   return promise.then(
     (value) => ({ status: "fulfilled", value }),
@@ -79,7 +84,7 @@ it("resolves with the created note", async () => {
 });
 
 it("rejects with what the plan failed with", async () => {
-  const failure = DbUnavailable.make({ message: "the read failed" });
+  const failure = new DbUnavailable({ message: "the read failed" });
   const { runtime, handle } = handleOver(() => Effect.fail(failure));
 
   await expect(handle.createNoteInteractively(ITEM)).rejects.toBe(failure);

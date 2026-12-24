@@ -2,7 +2,7 @@ import { expect, it } from "vitest";
 
 import { maskWikilinks } from "./scan.ts";
 
-import { scanNote } from "#worker/citation-index/scan-note.ts";
+import { scanNote } from "#core/citation-index/scan-note.ts";
 
 it("groups an Author-in-text Citation with its trailing items", () => {
   const source = "Before @a [{p. 3}; @b] after";
@@ -22,6 +22,8 @@ it("groups an Author-in-text Citation with its trailing items", () => {
   ]);
 });
 
+// Pandoc reads `[[@a]]` as a wikilink, so its inner `[@a]` is no citation; only
+// the Wikilink Citations path may count such a link.
 it("reads no citation inside a wikilink or an embed", () => {
   const source = "See [[@a]] and ![[@b|B]], then [@c] and [[Note]] @d.";
   expect(

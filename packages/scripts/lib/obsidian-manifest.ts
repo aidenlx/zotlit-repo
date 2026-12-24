@@ -1,68 +1,57 @@
-import { Schema } from "effect";
 import { valid } from "semver";
+import * as v from "valibot";
 
-const semverSchema = Schema.String.check(
-  Schema.makeFilter(
-    (s: string) => valid(s) !== null || "must be a valid semver version",
-  ),
+const semverSchema = v.pipe(
+  v.string(),
+  v.check((s) => valid(s) !== null, "must be a valid semver version"),
 );
 
-export const PluginManifestSchema = Schema.Struct({
-  id: Schema.String,
-  name: Schema.String,
-  version: Schema.mutableKey(semverSchema),
+/**
+ * Obsidian plugin manifest
+ * @see https://docs.obsidian.md/Reference/Manifest
+ */
+export const PluginManifestSchema = v.object({
+  id: v.string(),
+  name: v.string(),
+  version: semverSchema,
   minAppVersion: semverSchema,
-  description: Schema.String,
-  author: Schema.String,
-  authorUrl: Schema.optional(Schema.String),
-  fundingUrl: Schema.optional(
-    Schema.Union([Schema.String, Schema.Record(Schema.String, Schema.String)]),
+  description: v.string(),
+  author: v.string(),
+  authorUrl: v.optional(v.string()),
+  fundingUrl: v.optional(
+    v.union([v.string(), v.record(v.string(), v.string())]),
   ),
-  isDesktopOnly: Schema.Boolean,
+  isDesktopOnly: v.boolean(),
 });
 
-function field(data: unknown, name: string): unknown {
-  return typeof data === "object" && data !== null
-    ? Reflect.get(data, name)
-    : undefined;
+/**
+ * Minimum Electron version ZotLit's runtime requires. Lives under the
+ * `obsidian` block in package.json; not part of the Obsidian manifest, so it is
+ * validated separately and injected at build time rather than emitted to
+ * manifest.json.
+ */
+export function parseMinElectronVersion(data: any): string {
+  return v.parse(semverSchema, data?.obsidian?.minElectronVersion);
 }
 
-export function parseMinElectronVersion(data: unknown): string {
-  return Schema.decodeUnknownSync(semverSchema)(
-    field(field(data, "obsidian"), "minElectronVersion"),
-  );
-}
+export function parseManifest(data: any) {
+  const {
+    obsidian: { id, name, minAppVersion, fundingUrl, isDesktopOnly } = {},
+    version,
+    description,
+    author,
+    authorUrl,
+  } = data;
 
-const MobileFloorSchema = Schema.Struct({
-  androidWebView: Schema.String.check(Schema.isPattern(/^\d+$/)),
-  ios: Schema.String.check(Schema.isPattern(/^\d+\.\d+$/)),
-});
-
-export type MobileFloor = typeof MobileFloorSchema.Type;
-
-export function parseMobileFloor(data: unknown): MobileFloor {
-  return Schema.decodeUnknownSync(MobileFloorSchema)(
-    field(field(data, "obsidian"), "mobileFloor"),
-  );
-}
-
-export function mobileFloorTargets(floor: MobileFloor): string[] {
-  return [`chrome${floor.androidWebView}`, `safari${floor.ios}`];
-}
-
-export function parseManifest(data: unknown) {
-  const obsidian = field(data, "obsidian");
-
-  return Schema.decodeUnknownSync(PluginManifestSchema)({
-    id: field(obsidian, "id"),
-    name: field(obsidian, "name"),
-    version: field(data, "version"),
-    minAppVersion:
-      process.env.MIN_APP_VERSION ?? field(obsidian, "minAppVersion"),
-    description: field(data, "description"),
-    author: field(data, "author"),
-    authorUrl: field(data, "authorUrl"),
-    fundingUrl: field(obsidian, "fundingUrl"),
-    isDesktopOnly: field(obsidian, "isDesktopOnly"),
+  return v.parse(PluginManifestSchema, {
+    id,
+    name,
+    version,
+    minAppVersion: process.env.MIN_APP_VERSION ?? minAppVersion,
+    description,
+    author,
+    authorUrl,
+    fundingUrl,
+    isDesktopOnly,
   });
 }

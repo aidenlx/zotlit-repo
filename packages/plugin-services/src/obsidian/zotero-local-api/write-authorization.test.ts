@@ -1,12 +1,20 @@
 import { expect, it } from "vitest";
 
-import type { SecretStore } from "./write-authorization.ts";
 import { SecretWriteAuthorizationStore } from "./write-authorization.ts";
+import type { SecretStore } from "./write-authorization.ts";
 
-const SERVER_ID = "XmplSrv00Id1";
+/** The Zotero database that granted the key in these records. */
+const SERVER_ID = "A8sf5Zsz8ySw";
+/** Another database, to check what a server change leaves alone. */
 const OTHER_SERVER_ID = "Zzzz11119999";
-const KEY = "XmplApiKey0000000000000000000001";
+/** A 32-character key, as `Zotero.Utilities.randomString(32)` writes one. */
+const KEY = "5ixBzUhQfLu8i8RIhU6OEzENW4pAITLf";
 
+/**
+ * The one id ADR 0037 names. Written out here rather than imported, so a rename
+ * of the constant shows up as a failing test rather than as a key the user's
+ * Keychain has silently lost.
+ */
 const RECORD_ID = "zotlit-zotero-write-authorization";
 
 it("keeps one record under the id ADR 0037 names, bound to the granting server", async () => {
@@ -19,52 +27,9 @@ it("keeps one record under the id ADR 0037 names, bound to the granting server",
     version: 1,
     serverID: SERVER_ID,
     key: KEY,
-    confirmed: true,
   });
   expect(await store.read(SERVER_ID)).toBe(KEY);
   expect(await store.has()).toBe(true);
-});
-
-it("holds a key saved without confirmation unused until it is confirmed", async () => {
-  const { store, secrets } = setup({
-    version: 1,
-    serverID: SERVER_ID,
-    key: KEY,
-  });
-
-  expect(await store.read(SERVER_ID)).toBeNull();
-  expect(await store.has()).toBe(true);
-  expect(await store.holdsUnconfirmed(SERVER_ID)).toBe(true);
-  expect(await store.holdsUnconfirmed(OTHER_SERVER_ID)).toBe(false);
-
-  await store.confirm(SERVER_ID);
-
-  expect(JSON.parse(secrets.get(RECORD_ID)!)).toEqual({
-    version: 1,
-    serverID: SERVER_ID,
-    key: KEY,
-    confirmed: true,
-  });
-  expect(await store.read(SERVER_ID)).toBe(KEY);
-  expect(await store.holdsUnconfirmed(SERVER_ID)).toBe(false);
-});
-
-it("confirms nothing for another Zotero database or a keyless record", async () => {
-  const other = setup({ version: 1, serverID: SERVER_ID, key: KEY });
-  const keyless = setup({ version: 1, serverID: SERVER_ID });
-
-  await other.store.confirm(OTHER_SERVER_ID);
-  await keyless.store.confirm(SERVER_ID);
-
-  expect(JSON.parse(other.secrets.get(RECORD_ID)!)).toEqual({
-    version: 1,
-    serverID: SERVER_ID,
-    key: KEY,
-  });
-  expect(JSON.parse(keyless.secrets.get(RECORD_ID)!)).toEqual({
-    version: 1,
-    serverID: SERVER_ID,
-  });
 });
 
 it("reads the record fresh, so one deleted in the Keychain is gone at once", async () => {
@@ -72,7 +37,6 @@ it("reads the record fresh, so one deleted in the Keychain is gone at once", asy
     version: 1,
     serverID: SERVER_ID,
     key: KEY,
-    confirmed: true,
   });
 
   expect(await store.read(SERVER_ID)).toBe(KEY);
@@ -87,12 +51,13 @@ it("answers no key for another Zotero database, and leaves the record alone", as
     version: 1,
     serverID: SERVER_ID,
     key: KEY,
-    confirmed: true,
   });
 
   expect(await store.read(OTHER_SERVER_ID)).toBeNull();
 
-  expect(JSON.parse(secrets.get(RECORD_ID)!)).toMatchObject({ key: KEY });
+  // Switching back to the first database must keep editing without a dialog,
+  // so the record the other database did not match is still there.
+  expect(JSON.parse(secrets.get(RECORD_ID)!).key).toBe(KEY);
   expect(await store.read(SERVER_ID)).toBe(KEY);
 });
 
@@ -101,11 +66,11 @@ it("invalidates by overwriting the record without a key", async () => {
     version: 1,
     serverID: SERVER_ID,
     key: KEY,
-    confirmed: true,
   });
 
   await store.forget();
 
+  // The typed API has no delete, so the record stays and reads as no record.
   expect(JSON.parse(secrets.get(RECORD_ID)!)).toEqual({
     version: 1,
     serverID: SERVER_ID,
@@ -145,6 +110,7 @@ it("reads a keystore that throws as no record", async () => {
   expect(await store.read(SERVER_ID)).toBeNull();
 });
 
+/** SecretStorage as a map, which is what the two calls this store makes need. */
 function setup(record?: unknown) {
   const secrets = new Map<string, string>();
   if (record !== undefined) secrets.set(RECORD_ID, JSON.stringify(record));

@@ -19,6 +19,8 @@ export {
   type ParameterText,
   type SignatureShape,
 } from "./signature-text.ts";
+// The function registry of the Filter Expression language, for in-process
+// editors. The Query Schema stays the agent contract.
 export {
   GLOBAL_FUNCTIONS,
   IF_FUNCTION,
@@ -48,15 +50,17 @@ export {
 export {
   queryItemFrom,
   queryItemSeedSchema,
+  readQueryItemSeed,
   type QueryItemSeed,
 } from "./item-seed.ts";
-export { readQueryItemSeed } from "./read-item-seed.ts";
 export { ANNOTATIONS } from "./query-annotations.ts";
 export {
   ItemQueryError,
   type ItemQueryErrorCode,
   type ItemQueryErrorLocation,
 } from "./error.ts";
+// The typed database failures of `collectQuery`, `consumeQuery`, and
+// `describeQueryCustomFields`, from the readers of `@zotlit/db/item-query`.
 export {
   ItemQueryDatabaseError,
   ItemQueryLayoutError,
@@ -66,8 +70,6 @@ export {
   collectQuery,
   consumeQuery,
   type QueryConsumer,
-  admitCollectedQuery,
-  ItemQueryResultTooLarge,
   type QuerySummary,
 } from "./query.ts";
 export { COUNT_FIELDS, UNLIMITED_LIMIT } from "./request.ts";
@@ -123,7 +125,6 @@ export {
 export {
   diagnoseDecode,
   renderDiagnostic,
-  type DecodeFault,
   type Diagnostic,
   type DiagnosticLocation,
 } from "./diagnose.ts";

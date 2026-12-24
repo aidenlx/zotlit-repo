@@ -1,24 +1,21 @@
-import { useAtomValue } from "@effect/atom-react";
-import { Effect } from "effect";
+// The search box of the Library View, its front door: the words go to the
+// worker search, ranked as the quick switcher ranks, over the Library of the
+// tree node or over every Library in the Library Scope; the host lists the
+// Indexed Keys it found in that order. Escape clears the search, and the
+// view lists the tree node again.
+//
+// @see apps/obsidian/docs/adr/0073-search-enters-the-library-view-as-an-ordered-key-set.md
 import { Component } from "obsidian";
-import type { KeyboardEvent, ReactNode } from "react";
 import { useSyncExternalStore } from "react";
-import type { Root } from "react-dom/client";
+import type { KeyboardEvent, ReactNode } from "react";
 import { createRoot } from "react-dom/client";
+import type { Root } from "react-dom/client";
 
 import { SearchInput } from "@zotlit/obsidian-kit/components/obsidian/search-input.tsx";
 import { ViewRegistryProvider } from "@zotlit/obsidian-kit/view-atoms.ts";
 import type { ViewRegistryHandle } from "@zotlit/obsidian-kit/view-atoms.ts";
-import { answerOf } from "@zotlit/obsidian-kit/view-runner.ts";
-import type { ViewRun } from "@zotlit/obsidian-kit/view-runner.ts";
 import * as m from "@zotlit/plugin-messages/messages.ts";
-import {
-  openSearchTargetCommand,
-  searchStateAtom,
-} from "@zotlit/plugin-services/obsidian/item-lookup/atoms.ts";
-import { searchGuidance } from "@zotlit/plugin-services/obsidian/item-lookup/guidance.ts";
-import type { SearchTarget } from "@zotlit/plugin-services/obsidian/item-lookup/guidance.ts";
-import type { QueryView } from "@zotlit/query-views/obsidian/query-view/view.tsx";
+import type { QueryView } from "@zotlit/query-views/desktop/query-view/view.tsx";
 import { useUniqueId } from "@zotlit/ui";
 import type {
   LibraryScope,
@@ -27,52 +24,58 @@ import type {
 
 import type { LibraryNode } from "./document.ts";
 import type { HeaderSearch } from "./heading.tsx";
-import type { SearchSession } from "./search-model.ts";
 import {
   makeSearchModel,
   patchSearch,
   SearchModelProvider,
   useSearchState,
 } from "./search-model.ts";
-import type { TreeModel } from "./tree-model.ts";
+import type { SearchSession } from "./search-model.ts";
 import { TreeModelProvider, useTreeState } from "./tree-model.ts";
+import type { TreeModel } from "./tree-model.ts";
 
-import { waitForReads } from "#obsidian/library/model.ts";
+import { waitForRead } from "#obsidian/library/model.ts";
 import { TextAction } from "#obsidian/library/text-action.tsx";
 
 export interface LibrarySearchDeps {
   registry: ViewRegistryHandle;
-  run: ViewRun;
 }
 
+/** What a search found, as the derivation reads it. */
 export interface SearchFound {
+  /** The text searched for. */
   readonly text: string;
+  /** The ranked Indexed Keys of the words; absent while there are none. */
   readonly keys?: readonly string[];
+  /** The Libraries a search of all libraries reads; absent while it keeps to the node. */
   readonly everywhere?: readonly LibrarySelector[];
 }
 
 export interface LibrarySearchHost {
+  /** The tree node the search keeps to. */
   node: () => LibraryNode;
+  /** The Library Scope in force, which Recent reads. */
   scope: () => LibraryScope;
+  /** List what the search found. */
   found: (found: SearchFound) => void;
+  /** The researcher changed the text: keep it. */
   keep: (text: string) => void;
 }
 
 export class LibrarySearch extends Component {
   readonly model = makeSearchModel();
   readonly registry;
-  readonly #run;
   readonly #host;
   #release: (() => void) | null;
   #active = false;
   #lastFound: SearchFound | null = null;
+  readonly #waiting = new Set<() => void>();
   #input: HTMLInputElement | null = null;
   #roots: Root[] = [];
 
   constructor(deps: LibrarySearchDeps, host: LibrarySearchHost) {
     super();
     this.registry = deps.registry;
-    this.#run = deps.run;
     this.#host = host;
     this.#release = this.registry.mount(this.model.session);
   }
@@ -83,18 +86,16 @@ export class LibrarySearch extends Component {
     this.registry.update(this.model.session, patchSearch(patch));
   }
 
-  get whenSettled(): Effect.Effect<void> {
-    return Effect.suspend(() =>
-      this.#active
-        ? Effect.map(waitForReads(this.registry, this.model.loaded), () => {
+  /** Settles once the newest search listed its hits. Never rejects. */
+  get settled(): Promise<void> {
+    return this.#active
+      ? waitForRead(this.registry, this.model.loaded, this.#waiting).then(
+          () => {
             if (this.#active)
               this.#publish(this.registry.get(this.model.found));
-          })
-        : Effect.void,
-    );
-  }
-  get settled(): Promise<void> {
-    return answerOf(this.#run(this.whenSettled), undefined);
+          },
+        )
+      : Promise.resolve();
   }
 
   #publish(found: SearchFound | null): void {
@@ -120,50 +121,56 @@ export class LibrarySearch extends Component {
 
   override onunload(): void {
     this.#active = false;
+    for (const finish of this.#waiting) finish();
     for (const root of this.#roots) root.unmount();
     this.#roots = [];
   }
 
+  /** Show `text` as the search, and list what it finds. */
   open(text: string): Promise<void> {
     this.#patch({ text });
     return this.run();
   }
 
+  /** The researcher typed `text`. */
   type(text: string): void {
     this.#patch({ text, everywhere: this.#everywhere(text) });
     this.#host.keep(text);
     void this.run();
   }
 
+  /** Clear the search, and list the tree node again. */
   clear(): void {
     this.type("");
   }
 
+  /** Search every Library in the Library Scope, past the tree node. */
   widen(): void {
     this.#patch({ everywhere: true });
     void this.run();
   }
 
-  openTarget(target: SearchTarget): void {
-    this.registry.set(openSearchTargetCommand, target);
-  }
-
+  /** Keep the search to the tree node again, as after a tree selection. */
   narrow(): void {
     this.#patch({ everywhere: false });
   }
 
+  /** Put the cursor in the search box. */
   focus(): void {
     this.#input?.focus();
   }
 
+  /** Whether the tree node is Recent, which reads the Library Scope already. */
   get onRecent(): boolean {
     return this.#host.node().kind === "recent";
   }
 
+  /** Whether the search reads every Library; an empty search reads none. */
   #everywhere(text: string): boolean {
     return text.trim() !== "" && this.state.everywhere;
   }
 
+  /** Search again, and list the hits once no newer search started. */
   run(): Promise<void> {
     this.#patch({
       request: { node: this.#host.node(), scope: this.#host.scope() },
@@ -171,6 +178,7 @@ export class LibrarySearch extends Component {
     return this.settled;
   }
 
+  /** Draw the search box into `el`. */
   render(el: HTMLElement): void {
     const root = createRoot(el);
     root.render(
@@ -183,6 +191,10 @@ export class LibrarySearch extends Component {
     this.#roots.push(root);
   }
 
+  /**
+   * What the search puts in the heading: its title and its status, where it
+   * searches, and the offer to search all libraries while some match.
+   */
   header(query: QueryView["state"]): HeaderSearch {
     const subscribe = (listener: () => void) => {
       const offText = this.registry.subscribe(this.model.session, listener);
@@ -237,6 +249,10 @@ export class LibrarySearch extends Component {
     return header;
   }
 
+  /**
+   * The search on screen and the count it matched, `null` while unknown;
+   * `null` itself while the box is empty.
+   */
   #shown(
     query: QueryView["state"],
   ): { everywhere: boolean; matched: number | null } | null {
@@ -248,6 +264,12 @@ export class LibrarySearch extends Component {
     };
   }
 
+  /**
+   * What an empty list says left it empty: the search, with the offer to
+   * search all libraries or to clear it, else the facets that are on or the
+   * tags selected, else
+   * `fallback`, the Query View's own sentence.
+   */
   empty(tree: TreeModel, fallback: string): ReactNode {
     return (
       <ViewRegistryProvider registry={this.registry}>
@@ -261,7 +283,7 @@ export class LibrarySearch extends Component {
   }
 
   /** @internal The box's input, for {@link focus}. */
-  attachInput(input: HTMLInputElement | null): void {
+  set input(input: HTMLInputElement | null) {
     this.#input = input;
   }
 }
@@ -275,7 +297,11 @@ function SearchBox({ search }: { search: LibrarySearch }) {
         {m.library_view_search_label()}
       </span>
       <SearchInput
-        ref={(input) => search.attachInput(input)}
+        ref={(input) => {
+          search.input = input;
+        }}
+        // Escape clears the box here, not the browser's own clear, so the
+        // view lists the tree node again at once.
         type="text"
         aria-labelledby={label}
         className="zt:w-full"
@@ -304,9 +330,6 @@ function EmptyList({
   const text = useSearchState((s) => s.text.trim());
   const everywhere = useSearchState((s) => s.everywhere);
   const filters = useTreeState((s) => s.facets.length + s.tags.length);
-  const guidance = useAtomValue(searchStateAtom, (state) =>
-    searchGuidance(state),
-  );
   if (text === "")
     return filters === 0 ? (
       fallback
@@ -315,30 +338,10 @@ function EmptyList({
         {m.library_view_empty_facets()}
       </p>
     );
-  if (guidance) {
-    const { action } = guidance;
-    return (
-      <div className="zt:flex zt:flex-col zt:items-center zt:gap-(--size-4-2) zt:text-muted-foreground">
-        <p
-          className="zt:m-0 zt:text-balance"
-          role="status"
-          data-library-empty=""
-          {...{ [guidance.marker[0]]: guidance.marker[1] }}
-        >
-          {guidance.text}
-        </p>
-        {action && (
-          <TextAction
-            data-library-empty-action={actionName(action.target)}
-            onActivate={() => search.openTarget(action.target)}
-          >
-            {action.label}
-          </TextAction>
-        )}
-      </div>
-    );
-  }
+  // Recent reads every Library of the Library Scope already.
   const widen = !everywhere && !search.onRecent;
+  // The heading says nothing matched; the list says how to recover. Muted,
+  // not the faint of an empty pane, so the hint reads at 4.5:1.
   return (
     <div className="zt:flex zt:flex-col zt:items-center zt:gap-(--size-4-2) zt:text-muted-foreground">
       <p className="zt:m-0 zt:text-balance" data-library-empty="">
@@ -358,13 +361,12 @@ function EmptyList({
   );
 }
 
-const actionName = (target: SearchTarget): string =>
-  target.kind === "setting"
-    ? "open-settings"
-    : target.kind === "pack-page"
-      ? "open-pack"
-      : "open-plugin";
-
+/**
+ * The offer to search all libraries, beside the header, while a search
+ * keeps to a Library or a Collection and finds something there: an empty
+ * list makes the same offer itself. Recent reads every Library of the
+ * Library Scope already.
+ */
 function SearchAllButton({
   search,
   subscribe,
@@ -372,6 +374,7 @@ function SearchAllButton({
 }: {
   search: LibrarySearch;
   subscribe: HeaderSearch["subscribe"];
+  /** Whether the search on screen keeps to the node and finds something there. */
   offered: () => boolean;
 }) {
   if (!useSyncExternalStore(subscribe, offered)) return null;

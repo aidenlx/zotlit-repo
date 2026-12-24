@@ -6,8 +6,8 @@ import { Effect } from "effect";
 import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import type { MetadataCache } from "obsidian";
 import { TFile } from "obsidian";
+import type { App, FileSystemAdapter, MetadataCache, Vault } from "obsidian";
 import { describe, expect, vi } from "vitest";
 
 import { runFileEffect } from "@zotlit/citations/__fixtures__/pandoc/file-effects.ts";
@@ -25,12 +25,12 @@ import type { ProfileReader } from "@zotlit/notes/obsidian/profile/service.ts";
 import { fakeCliHost } from "@zotlit/obsidian-kit/__fixtures__/cli-host.ts";
 import { stubService } from "@zotlit/plugin-kernel/__fixtures__/service-stub.ts";
 import type { ZoteroPrefSnapshot } from "@zotlit/plugin-services/core/zotero-pref/service.ts";
-import { stringContaining } from "@zotlit/shared/__fixtures__/matchers";
 
-import { defaults } from "#obsidian/settings/schema.ts";
+import { defaults } from "@/services/settings/schema.ts";
 
 const APA = "http://www.zotero.org/styles/apa";
 
+/** The Profile service, answering from a fixture reader. */
 const effectProfile = (reader: ProfileReader) => ({
   ...stubService<PandocResolveDeps["profile"]>("Profile", {
     loaded: Effect.sync(() => reader.loaded),
@@ -42,6 +42,7 @@ const effectProfile = (reader: ProfileReader) => ({
 const UNINSTALLED = "http://www.zotero.org/styles/uninstalled";
 const NOTE_PATH = "/vault/draft.md";
 
+/** One vault whose `zotlit:csl` handler answers for one note, over real style files. */
 async function cslVault({
   note,
   vaultStyle,
@@ -68,6 +69,7 @@ async function cslVault({
       "</style>",
     ].join("\n"),
   );
+  // The materialized style lands under the temporary root, not the device store.
   vi.stubEnv("TMPDIR", root);
   stack.defer(() => {
     vi.unstubAllEnvs();
@@ -104,13 +106,15 @@ async function cslVault({
             ),
         })
       : fs,
-    vault: {
-      getFileByPath: (path) => Effect.succeed(path === file.path ? file : null),
-    },
-    metadata: {
-      fileCache: (file) => Effect.sync(() => metadataCache.getFileCache(file)),
-      firstLinkpathDest: () => Effect.succeed(null),
-    },
+    app: stubService<App>("App", {
+      vault: stubService<Vault>("Vault", {
+        adapter: stubService<FileSystemAdapter>("FileSystemAdapter", {
+          getBasePath: () => "/vault",
+        }),
+        getFileByPath: (path: string) => (path === file.path ? file : null),
+      }),
+      metadataCache,
+    }),
     basePath: "/vault",
     reads: stubService<PandocResolveDeps["reads"]>("ZoteroReads", {}),
     zoteroPref: stubService<PandocResolveDeps["zoteroPref"]>("ZoteroPref", {
@@ -140,8 +144,9 @@ async function cslVault({
   };
 }
 
+/** {@link cslVault}, removed when the test's scope closes. */
 const scopedCslVault = (options: Parameters<typeof cslVault>[0]) =>
-  Effect.acquireDisposable(Effect.promise(() => cslVault(options)));
+  Effect.acquireDisposable(Effect.tryPromise(() => cslVault(options)));
 
 describe("zotlit:csl for one note", () => {
   it.effect(
@@ -153,8 +158,7 @@ describe("zotlit:csl for one note", () => {
           vaultStyle: APA,
           refuseWrites: true,
         });
-        const csl = yield* vault.csl({ style: APA });
-        expect(csl).toMatchObject({
+        expect(yield* vault.csl({ style: APA })).toMatchObject({
           command: CSL_COMMAND,
           errors: [{ code: "csl-write-failed", styleId: APA }],
         });
@@ -187,8 +191,7 @@ describe("zotlit:csl for one note", () => {
         vaultStyle: null,
       });
 
-      const csl = yield* vault.csl({ file: NOTE_PATH });
-      expect(csl).toMatchObject({
+      expect(yield* vault.csl({ file: NOTE_PATH })).toMatchObject({
         styleId: APA,
         source: { kind: "note" },
       });
@@ -218,13 +221,12 @@ describe("zotlit:csl for one note", () => {
           vaultStyle: UNINSTALLED,
         });
 
-        const csl = yield* vault.csl({ file: NOTE_PATH });
-        expect(csl).toMatchObject({
+        expect(yield* vault.csl({ file: NOTE_PATH })).toMatchObject({
           errors: [
             {
               code: "style-missing",
               styleId: UNINSTALLED,
-              message: stringContaining("ZotLit settings"),
+              message: expect.stringContaining("ZotLit settings"),
             },
           ],
         });
@@ -235,8 +237,7 @@ describe("zotlit:csl for one note", () => {
     Effect.gen(function* () {
       const vault = yield* scopedCslVault({ note: {}, vaultStyle: APA });
 
-      const csl = yield* vault.csl({ file: "/elsewhere/draft.md" });
-      expect(csl).toMatchObject({
+      expect(yield* vault.csl({ file: "/elsewhere/draft.md" })).toMatchObject({
         errors: [{ code: "file-not-found" }],
       });
     }),
@@ -246,8 +247,7 @@ describe("zotlit:csl for one note", () => {
     Effect.gen(function* () {
       const vault = yield* scopedCslVault({ note: {}, vaultStyle: APA });
 
-      const csl = yield* vault.csl({ style: APA, file: NOTE_PATH });
-      expect(csl).toMatchObject({
+      expect(yield* vault.csl({ style: APA, file: NOTE_PATH })).toMatchObject({
         errors: [{ code: "flags-invalid" }],
       });
     }),
@@ -261,9 +261,10 @@ describe("zotlit:csl for one note", () => {
     Effect.gen(function* () {
       const vault = yield* scopedCslVault({ note: {}, vaultStyle: APA });
 
-      const csl = yield* vault.csl(params);
-      expect(csl).toMatchObject({
-        errors: [{ code: "flags-invalid", message: stringContaining(message) }],
+      expect(yield* vault.csl(params)).toMatchObject({
+        errors: [
+          { code: "flags-invalid", message: expect.stringContaining(message) },
+        ],
       });
     }),
   );
@@ -274,16 +275,14 @@ describe("zotlit:resolve parameters", () => {
     Effect.gen(function* () {
       const vault = yield* scopedCslVault({ note: {}, vaultStyle: APA });
 
-      const resolveResult = yield* vault.resolve({ file: "true" });
-      expect(resolveResult).toMatchObject({
+      expect(yield* vault.resolve({ file: "true" })).toMatchObject({
         errors: [{ code: "flags-invalid", message: "file requires a value." }],
       });
-      const dashedFlag = yield* vault.resolve({ "--verbose": "true" });
-      expect(dashedFlag).toMatchObject({
+      expect(yield* vault.resolve({ "--verbose": "true" })).toMatchObject({
         errors: [
           {
             code: "flags-invalid",
-            message: stringContaining(
+            message: expect.stringContaining(
               "Use a supported parameter as name=value, without --",
             ),
           },
@@ -296,15 +295,13 @@ describe("zotlit:resolve parameters", () => {
     Effect.gen(function* () {
       const vault = yield* scopedCslVault({ note: {}, vaultStyle: APA });
 
-      const resolveResult = yield* vault.resolve({
-        file: NOTE_PATH,
-        style: APA,
-      });
-      expect(resolveResult).toMatchObject({
+      expect(
+        yield* vault.resolve({ file: NOTE_PATH, style: APA }),
+      ).toMatchObject({
         errors: [
           {
             code: "flags-invalid",
-            message: stringContaining("Unknown parameter 'style'"),
+            message: expect.stringContaining("Unknown parameter 'style'"),
           },
         ],
       });

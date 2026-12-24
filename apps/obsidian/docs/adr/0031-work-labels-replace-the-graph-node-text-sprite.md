@@ -1,3 +1,7 @@
+---
+status: accepted
+---
+
 # Work Labels replace the graph node's text sprite
 
 A node in Obsidian's graph is labelled by `GraphNode.getDisplayText()`, which returns the last segment of the node's id with a `.md` extension removed. For a Literature Note that is the file name, chosen for file identity rather than for reading at a glance, and for a Cited Work Node it is the Citation Key. Neither tells a researcher what the work is, so the graph is read by hovering rather than by looking.
@@ -12,8 +16,6 @@ The container owns its own `updateTransform`, which PIXI calls each frame on vis
 
 Label text is resident before render, not read during it. The render path is synchronous inside `requestAnimationFrame`, the Note Index holds paths and Zotero keys with no metadata, and reading an Item costs one prepared statement per Item. A cache inside the Graph Citations service holds the drawn works only — the Literature Note paths and Cited Work Nodes the adapter already computes — and fills during the existing render debounce.
 
-Measure each candidate line with PIXI in the active font so truncation follows the rendered glyph widths, including CJK text. Apply the title alpha before PIXI visits the children. Follow native assignments to `text.style` when the font or theme changes. If a style refresh fails during a native render, defer restoration until the render returns because it still holds the replacement text object. [Work Label graphics](../../../../packages/citations/src/obsidian/graph-citations/work-labels.ts)
-
 ## Considered options
 
 - **One sprite carrying both lines through `getDisplayText()`.** A newline inside the returned string is free and reaches the stable prototype seam. It gives two lines of one style, where both lines compete for the eye and neither reads as the subject of the other. The hierarchy is the reason to draw a second line at all.
@@ -25,6 +27,6 @@ Measure each candidate line with PIXI in the active font so truncation follows t
 ## Consequences
 
 - A node's label and Obsidian's graph search no longer agree. The search box matches the file; the label is canvas text. ZotLit writes no creator name into a Literature Note, so a name read off a node finds nothing when typed into the search box. The how-to page states this.
-- Work Labels default to off for older bookmarks. Each view owns its options, so a saved view keeps the options it saved. Running a Citation Graph command again applies them. An older bookmark restored into an existing global view takes the Work Labels default for the key it omits ([PR 234](https://github.com/aidenlx/zotlit-repo/pull/234)). [Issue 169](https://github.com/aidenlx/zotlit-repo/issues/169)
+- Work Labels stay off in a graph saved or bookmarked before they shipped. Each view owns its options, so a saved view keeps the options it saved. Running a Citation Graph command again applies them.
 - A work ZotLit cannot read keeps Obsidian's own file name. A missing or ambiguous Citation Key keeps its Citation Key, which is the string the reader has to correct.
 - Two more internal members join ADR 0029's re-verification list for each minimum-version bump: the node text sprite lifecycle, where `initGraphics` builds the sprite, `clearGraphics` destroys it, and `setData` reuses it; and the renderer's text-fade term, read with a guard and treated as zero when absent.

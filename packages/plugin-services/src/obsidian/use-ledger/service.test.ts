@@ -29,12 +29,14 @@ const itemKey = (n: number) =>
     .join("")
     .padStart(8, "A");
 
+/** Device storage whose read throws, as a corrupt saved ledger would. */
 class UnreadableStorage extends MemoryDeviceStorage {
   override loadLocalStorage(): unknown {
     throw new SyntaxError("Unexpected token");
   }
 }
 
+/** Device storage whose write throws, as a full quota would. */
 class FullStorage extends MemoryDeviceStorage {
   override saveLocalStorage(): void {
     throw new DOMException(
@@ -44,6 +46,8 @@ class FullStorage extends MemoryDeviceStorage {
   }
 }
 
+// Failure modes: the cap drops a recently used Item, an update consumes a
+// second slot, or reloading restores entries already dropped by the cap.
 it.effect("keeps the 300 most recently used Items across reloads", () =>
   Effect.gen(function* () {
     const host = ledgerHost();
@@ -58,10 +62,8 @@ it.effect("keeps the 300 most recently used Items across reloads", () =>
         yield* ledger.record("AAAAAAAA", "opened");
         yield* TestClock.adjust(1);
         yield* ledger.record("NEWKEYZZ", "opened");
-        const current = yield* ledger.current;
-        expect(Object.keys(current)).toHaveLength(300);
-        const getResult = yield* ledger.get("AAAAAAAB");
-        expect(getResult).toBeUndefined();
+        expect(Object.keys(yield* ledger.current)).toHaveLength(300);
+        expect(yield* ledger.get("AAAAAAAB")).toBeUndefined();
         expect((yield* ledger.get("AAAAAAAA"))?.instant.epochMilliseconds).toBe(
           301,
         );
@@ -72,16 +74,16 @@ it.effect("keeps the 300 most recently used Items across reloads", () =>
     );
 
     const reloaded = yield* useLedgerOf(host);
-    const current = yield* reloaded.current;
-    expect(Object.keys(current)).toHaveLength(300);
-    const getResult = yield* reloaded.get("AAAAAAAB");
-    expect(getResult).toBeUndefined();
+    expect(Object.keys(yield* reloaded.current)).toHaveLength(300);
+    expect(yield* reloaded.get("AAAAAAAB")).toBeUndefined();
     expect((yield* reloaded.get("AAAAAAAA"))?.instant.epochMilliseconds).toBe(
       301,
     );
   }),
 );
 
+// Failure mode: the saved instants change form, so a stored ledger differs
+// from the one earlier versions wrote.
 it.effect("saves each instant in the ISO form it has always had", () =>
   Effect.gen(function* () {
     const host = ledgerHost();
@@ -95,6 +97,7 @@ it.effect("saves each instant in the ISO form it has always had", () =>
         yield* ledger.record("AAAAAAAB", "cited");
       }),
     );
+    // Earlier versions saved under this key; a renamed key loses every Use.
     expect([...storage.values.keys()]).toEqual(["zotlit-use-ledger"]);
     expect(storage.loadLocalStorage("zotlit-use-ledger")).toEqual({
       AAAAAAAA: { instant: "1970-01-01T00:00:01Z", kind: "opened" },
@@ -108,6 +111,8 @@ it.effect("saves each instant in the ISO form it has always had", () =>
   }),
 );
 
+// Failure modes: an Item note opened after unload still records a Use, or
+// the ledger leaves its workspace listeners behind.
 it.effect(
   "stops recording and releases its listeners when its scope closes",
   () =>
@@ -119,14 +124,17 @@ it.effect(
       const ledger = yield* Effect.scoped(useLedgerOf(host));
       yield* ledger.record("AAAAAAAA", "opened");
 
+      // The workspace and metadata cache listeners close with the ledger and
+      // with the tags it reads, which close with it here.
       expect(workspace.listenerCount("file-open")).toBe(0);
       expect(metadataCache.listenerCount("changed")).toBe(0);
-      const current = yield* ledger.current;
-      expect(current).toEqual({});
+      expect(yield* ledger.current).toEqual({});
       expect(host.deviceStorage.values.size).toBe(0);
     }),
 );
 
+// Failure modes: a corrupt saved ledger stops plugin load, or the fallback
+// to an empty ledger leaves no trace in the log.
 it.effect(
   "starts empty and logs a warning when the saved Uses cannot be read",
   () =>
@@ -141,12 +149,13 @@ it.effect(
         Effect.provide(Logger.layer([capture])),
       );
 
-      const current = yield* ledger.current;
-      expect(current).toEqual({});
+      expect(yield* ledger.current).toEqual({});
       expect(logged).toEqual([{ level: "Warn", category: ["use-ledger"] }]);
     }),
 );
 
+// Failure modes: a failed save kills the caller as a defect, so no caller
+// can recover from it, or the failed Use stays in the ledger.
 it.effect(
   "fails a record whose save throws with the storage failure and keeps the ledger",
   () =>
@@ -160,11 +169,12 @@ it.effect(
         _tag: "DeviceStorageError",
         operation: "saveLocalStorage",
       });
-      const current = yield* ledger.current;
-      expect(current).toEqual({});
+      expect(yield* ledger.current).toEqual({});
     }),
 );
 
+// Failure modes: a note Obsidian restores at startup counts as opened, or a
+// note opened once the layout is ready records no Use.
 it.effect("records an opened Item note only once the layout is ready", () =>
   Effect.gen(function* () {
     const metadataCache = new MemoryMetadataCache();
@@ -178,8 +188,7 @@ it.effect("records an opened Item note only once the layout is ready", () =>
     const ledger = yield* useLedgerOf(ledgerHost({ workspace, metadataCache }));
 
     workspace.open(note);
-    const getResult = yield* ledger.get("AAAAAAAA");
-    expect(getResult).toBeUndefined();
+    expect(yield* ledger.get("AAAAAAAA")).toBeUndefined();
 
     workspace.layoutReady();
     workspace.open(note);
@@ -187,6 +196,8 @@ it.effect("records an opened Item note only once the layout is ready", () =>
   }),
 );
 
+// Failure modes: an open Obsidian deferred from before a Companion update is
+// dropped as the update's own, or the update's own navigation counts as a Use.
 it.effect(
   "counts a deferred open before an update and not the update's own",
   () =>
@@ -219,6 +230,8 @@ it.effect(
     }),
 );
 
+// A state subscriber sees the current value, then each update, and its
+// stream ends when the service stops.
 it.effect(
   "changes replays the current Uses, delivers updates and ends when the scope closes",
   () =>
@@ -232,17 +245,13 @@ it.effect(
       ).pipe(Effect.forkScoped({ startImmediately: true }));
       yield* ledger.record("AAAAAAAA", "opened");
       yield* ledger.record("BBBBBBBB", "opened");
-      const item = yield* Queue.take(delivered);
-      expect(item).toBe(0);
-      const secondCount = yield* Queue.take(delivered);
-      expect(secondCount).toBe(1);
-      const thirdCount = yield* Queue.take(delivered);
-      expect(thirdCount).toBe(2);
+      expect(yield* Queue.take(delivered)).toBe(0);
+      expect(yield* Queue.take(delivered)).toBe(1);
+      expect(yield* Queue.take(delivered)).toBe(2);
       const late = yield* Stream.runCollect(Stream.take(ledger.changes, 1));
       expect(Object.keys(late[0]!)).toHaveLength(2);
       yield* Scope.close(scope, Exit.void);
       yield* Fiber.join(listening);
-      const size = yield* Queue.size(delivered);
-      expect(size).toBe(0);
+      expect(yield* Queue.size(delivered)).toBe(0);
     }),
 );

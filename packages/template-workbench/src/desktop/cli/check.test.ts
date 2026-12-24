@@ -2,8 +2,8 @@ import { it } from "@effect/vitest";
 import { Context, Deferred, Effect, Exit, Fiber } from "effect";
 import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { resolve } from "node:path";
-import type { CliData } from "obsidian";
 import { apiVersion } from "obsidian";
+import type { CliData } from "obsidian";
 import { beforeEach, describe, expect, vi } from "vitest";
 import { parse } from "yaml";
 
@@ -25,7 +25,6 @@ import type { ZoteroPrefSnapshot } from "@zotlit/plugin-services/core/zotero-pre
 import { NoteIndex } from "@zotlit/plugin-services/obsidian/note-index/service.ts";
 import { PluginSettings } from "@zotlit/plugin-services/obsidian/settings/service.ts";
 import { getWorkspaceRoot } from "@zotlit/scripts/package-roots";
-import { cannotFail } from "@zotlit/shared/cannot-fail";
 import { TemplateError } from "@zotlit/templates/facade";
 import {
   inProcessReadsService,
@@ -35,20 +34,23 @@ import { ZoteroReads } from "@zotlit/zotero-reads/client/service.ts";
 
 import { TEMPLATE_CHECK_COMMAND } from "./check.ts";
 import { registerTemplateWorkbench } from "./register.ts";
-import { TemplateDataRead } from "./template-data.ts";
 
 import {
   fixtureServices,
   workbenchContext,
   workbenchIdentity,
 } from "#__fixtures__/cli.ts";
-import { parseJsonObject } from "#__fixtures__/json-object.ts";
-import { matching } from "#__fixtures__/matching.ts";
 
-const templateData = vi.fn<typeof readTemplateData>();
+vi.mock("@zotlit/notes/desktop/template/data.ts", async (original) => ({
+  ...(await original<
+    typeof import("@zotlit/notes/desktop/template/data.ts")
+  >()),
+  readTemplateData: vi.fn(),
+}));
 
 const PATH = "templates/zotlit-profile.books.md";
 
+/** The settings each mocked data load read, in order. */
 const loadedSettings: Readonly<Settings>[] = [];
 function annotationOf(
   members: Partial<TemplateAnnotation>,
@@ -57,6 +59,7 @@ function annotationOf(
     "TemplateAnnotation",
     members,
   );
+  // A template root must read as non-iterable while the rest stays strict.
   Object.defineProperty(annotation, "next", { value: undefined });
   Object.defineProperty(annotation, "toLiquid", { value: undefined });
   return annotation;
@@ -115,6 +118,7 @@ async function fixture(
       Effect.succeed(key === "ABCD2345" ? noteFiles : []),
     getImportedNoteByNoteKey: () => Effect.succeed([]),
   });
+  // A test changes the source this reports between reads.
   const zoteroPref: {
     sourceId: string | null;
     databasePath: string;
@@ -139,17 +143,8 @@ async function fixture(
         basePath: "/fixture",
         apiVersion,
         ...zoteroPref,
-        source: () => ({
-          kind: "file",
-          id: zoteroPref.sourceId,
-          databasePath: zoteroPref.databasePath,
-        }),
-        ...(zoteroReads === undefined
-          ? {}
-          : { reads: zoteroReads.runtime.runSync(ZoteroReads) }),
       }),
       Context.make(NoteIndex, noteIndex),
-      Context.make(TemplateDataRead, (key, root) => templateData(key, root)),
       Context.make(
         ZoteroPref,
         stubService<ZoteroPref["Service"]>("ZoteroPref", {
@@ -158,11 +153,15 @@ async function fixture(
           ),
         }),
       ),
+      zoteroReads === undefined
+        ? Context.empty()
+        : Context.make(ZoteroReads, zoteroReads.runtime.runSync(ZoteroReads)),
     ),
   );
   const cleanup = stack.move();
   return {
     ...f,
+    /** The Template service the commands read. */
     templates: Context.get(services, Template),
     zoteroPref,
     draft: (text: string) =>
@@ -174,75 +173,28 @@ async function fixture(
     check: (params: CliData = {}) =>
       command(TEMPLATE_CHECK_COMMAND)
         .handler({ ...params })
-        .pipe(
-          cannotFail("The check command answers each refusal as output text"),
-          Effect.map((output) => assertRefusalsHint(output)),
-        ),
+        .pipe(Effect.map((output) => assertRefusalsHint(output))),
     [Symbol.asyncDispose]: () => cleanup.disposeAsync(),
   };
 }
 
+/** {@link fixture}, closed when the test's scope closes. */
 const scopedFixture = (...args: Parameters<typeof fixture>) =>
-  Effect.acquireDisposable(Effect.promise(() => fixture(...args)));
+  Effect.acquireDisposable(Effect.tryPromise(() => fixture(...args)));
 
-interface CheckDiagnostic {
-  evidence: unknown;
-  report: { identity: { annotationRevision: string } };
-}
-
-interface CheckEntry {
-  status: string;
-  diagnostics: [CheckDiagnostic, CheckDiagnostic];
-}
-
-interface CheckAnswer {
-  ok: boolean;
-  attempt: string;
-  identity: unknown;
-  input: { revision: string; origin: string };
-  freshness: { state: string };
-  diagnostic: { hint: string; message: string; evidence: unknown };
-  attemptContext: { sourceRevision: string; dataRevision: string };
-  bindingContext: { freshness: { versions: { path: string }[] } };
-  checks: {
-    partial: CheckEntry;
-    citation: CheckEntry;
-    annotations: CheckEntry;
-  };
-  outputs: {
-    body: string;
-    filename: string;
-    frontmatter: string;
-    managed: string;
-    partial: string;
-    citation: string;
-    fold: Record<string, unknown>;
-    properties: unknown;
-    annotations: unknown;
-  };
-}
-
-function frontmatterKeys(text: string): string[] {
-  const parsed: unknown = parse(text);
-  return typeof parsed === "object" && parsed !== null
-    ? Object.keys(parsed)
-    : [];
-}
-
+/** The parsed answer, once it holds that every refusal carries a hint. */
 function assertRefusalsHint(output: string) {
-  const answer = parseJsonObject<CheckAnswer>(output);
+  const answer = JSON.parse(output);
+  // The Workbench Guide tells a caller that a failed check answers with
+  // `diagnostic.hint`, so every refusal this suite reaches carries one.
   const refusals = [answer].filter(
-    (entry) => entry.ok === false && Boolean(entry.diagnostic),
+    (entry) => entry.ok === false && entry.diagnostic,
   );
   expect(refusals).toEqual(
     refusals.map(() =>
-      matching(
-        expect.objectContaining({
-          diagnostic: matching(
-            expect.objectContaining({ hint: matching(expect.any(String)) }),
-          ),
-        }),
-      ),
+      expect.objectContaining({
+        diagnostic: expect.objectContaining({ hint: expect.any(String) }),
+      }),
     ),
   );
   return answer;
@@ -290,18 +242,19 @@ describe("plain document checks", () => {
           },
         });
         expect(refused.diagnostic.hint).toContain("omit expect-source");
-        const checkResult = yield* f.check({
-          attempt: checked.attempt,
-          profile: "Books",
-          output: "bogus",
-        });
-        expect(checkResult).toMatchObject({
+        expect(
+          yield* f.check({
+            attempt: checked.attempt,
+            profile: "Books",
+            output: "bogus",
+          }),
+        ).toMatchObject({
           ok: false,
           diagnostic: {
             code: "INVALID_SELECTOR",
             message:
               "An attempt lookup takes only attempt, output, and evidence.",
-            hint: matching(expect.stringContaining("omit expect-source")),
+            hint: expect.stringContaining("omit expect-source"),
             details: { parameter: "profile" },
           },
         });
@@ -434,7 +387,7 @@ describe("plain document checks", () => {
         const citation = vi.fn(() => {
           throw new Error("Broken derived citation");
         });
-        templateData.mockReturnValue(
+        vi.mocked(readTemplateData).mockReturnValue(
           Effect.succeed({
             kind: "data",
             data: Object.defineProperty(
@@ -445,14 +398,15 @@ describe("plain document checks", () => {
           }),
         );
         const draft = yield* f.draft("{{ zt.comment }}");
-        const checkResult = yield* f.check({
-          document: "partial:lazy",
-          draft,
-          root: "annotation",
-          key: "ANNQ2345",
-          output: "all",
-        });
-        expect(checkResult).toMatchObject({
+        expect(
+          yield* f.check({
+            document: "partial:lazy",
+            draft,
+            root: "annotation",
+            key: "ANNQ2345",
+            output: "all",
+          }),
+        ).toMatchObject({
           ok: true,
           outputs: { partial: "Selected annotation" },
         });
@@ -480,11 +434,9 @@ describe("plain document checks", () => {
     () =>
       Effect.gen(function* () {
         const f = yield* scopedFixture();
-        const checkResult = yield* f.check({
-          document: PATH,
-          profile: "default",
-        });
-        expect(checkResult).toMatchObject({
+        expect(
+          yield* f.check({ document: PATH, profile: "default" }),
+        ).toMatchObject({
           ok: false,
           diagnostic: { code: "INVALID_SELECTOR" },
         });
@@ -499,7 +451,7 @@ describe("plain document checks", () => {
           evidence: "full",
         });
         expect(result.diagnostic).toMatchObject({
-          hint: matching(expect.any(String)),
+          hint: expect.any(String),
           evidence: { kind: "javascript-gate" },
           report: {
             identity: { citationVariant: "alt", citationExample: "two-items" },
@@ -560,37 +512,21 @@ describe("plain document checks", () => {
       const draft = yield* f.draft(
         "---\nlanguage: eta\n---\n<%= zt.variant %>",
       );
-      const etaDraft = yield* f.check({
-        document: "citation",
-        draft,
-        example: "one-item",
-      });
-      expect(etaDraft).toMatchObject({
+      expect(
+        yield* f.check({ document: "citation", draft, example: "one-item" }),
+      ).toMatchObject({
         ok: false,
         diagnostic: { code: "ETA_OPT_IN_REQUIRED" },
       });
-      const badExample = yield* f.check({
-        document: "citation",
-        example: "bad",
-      });
-      expect(badExample).toMatchObject({
-        ok: false,
-        diagnostic: { code: "INVALID_SELECTOR" },
-      });
-      const citationWithRoot = yield* f.check({
-        document: "citation",
-        root: "note",
-        key: "ABCD2345",
-      });
-      expect(citationWithRoot).toMatchObject({
-        ok: false,
-        diagnostic: { code: "INVALID_SELECTOR" },
-      });
-      const badKey = yield* f.check({
-        profile: "Books",
-        key: "not-a-key",
-      });
-      expect(badKey).toMatchObject({
+      expect(
+        yield* f.check({ document: "citation", example: "bad" }),
+      ).toMatchObject({ ok: false, diagnostic: { code: "INVALID_SELECTOR" } });
+      expect(
+        yield* f.check({ document: "citation", root: "note", key: "ABCD2345" }),
+      ).toMatchObject({ ok: false, diagnostic: { code: "INVALID_SELECTOR" } });
+      expect(
+        yield* f.check({ profile: "Books", key: "not-a-key" }),
+      ).toMatchObject({
         ok: false,
         diagnostic: { code: "INVALID_SELECTOR", details: { parameter: "key" } },
       });
@@ -602,39 +538,36 @@ describe("plain document checks", () => {
     () =>
       Effect.gen(function* () {
         const f = yield* scopedFixture();
-        const noteWithoutMode = yield* f.check({
-          profile: "Books",
-          key: "ABCD2345",
-          note: "Notes/Paper.md",
-        });
-        expect(noteWithoutMode).toMatchObject({
+        expect(
+          yield* f.check({
+            profile: "Books",
+            key: "ABCD2345",
+            note: "Notes/Paper.md",
+          }),
+        ).toMatchObject({
           ok: false,
           diagnostic: {
             code: "INVALID_SELECTOR",
             details: { parameter: "mode" },
           },
         });
-        const updateWithoutKey = yield* f.check({
-          profile: "Books",
-          mode: "update",
-        });
-        expect(updateWithoutKey).toMatchObject({
+        expect(
+          yield* f.check({ profile: "Books", mode: "update" }),
+        ).toMatchObject({
           ok: false,
           diagnostic: {
             code: "INVALID_SELECTOR",
             details: { parameter: "key" },
           },
         });
-        const suppliedBaseline = yield* f.check({
-          profile: "Books",
-          mode: "update",
-          key: "ABCD2345",
-          existing: "",
-        });
-        expect(suppliedBaseline).toMatchObject({
-          ok: true,
-          baseline: { kind: "supplied" },
-        });
+        expect(
+          yield* f.check({
+            profile: "Books",
+            mode: "update",
+            key: "ABCD2345",
+            existing: "",
+          }),
+        ).toMatchObject({ ok: true, baseline: { kind: "supplied" } });
       }),
   );
 
@@ -730,10 +663,11 @@ describe("plain document checks", () => {
 
 beforeEach(() => {
   loadedSettings.length = 0;
-  templateData.mockImplementation((_key, root) =>
+  vi.mocked(readTemplateData).mockImplementation((_key, root) =>
     Effect.gen(function* () {
-      const current = yield* PluginSettings.use((settings) => settings.current);
-      loadedSettings.push(current);
+      loadedSettings.push(
+        yield* PluginSettings.use((settings) => settings.current),
+      );
       return {
         kind: "data" as const,
         data:
@@ -765,8 +699,9 @@ describe("registered template-check", () => {
         const f = yield* scopedFixture();
         f.vault.addFile("notes/existing.md", "Existing note");
         const before = [...f.vault.contents];
-        const current = yield* Effect.sync(() => f.settings.current);
-        const settings = JSON.stringify(current);
+        const settings = JSON.stringify(
+          yield* Effect.sync(() => f.settings.current),
+        );
         const draft = yield* f.draft(
           SOURCE.replace("# {{ zt.title }}", "# Draft {{ zt.title }}"),
         );
@@ -780,15 +715,16 @@ describe("registered template-check", () => {
           ok: true,
           input: { origin: "draft", path: draft },
           document: { profile: { id: "Bk3Qn7XvT2Lp" } },
-          outputs: { body: matching(expect.stringContaining("# Draft Paper")) },
+          outputs: { body: expect.stringContaining("# Draft Paper") },
         });
         expect(result.input.revision).toHaveLength(64);
         expect(result.attemptContext.sourceRevision).toBe(
           result.input.revision,
         );
         expect([...f.vault.contents]).toEqual(before);
-        const currentAfter = yield* Effect.sync(() => f.settings.current);
-        expect(JSON.stringify(currentAfter)).toBe(settings);
+        expect(
+          JSON.stringify(yield* Effect.sync(() => f.settings.current)),
+        ).toBe(settings);
         expect(f.profile.bridge.runSync(f.profile.profiles)).toHaveLength(1);
         expect(
           f.template.bridge.runSync(f.template.getLoadedDocumentSource(PATH)),
@@ -822,21 +758,14 @@ describe("registered template-check", () => {
           input: { origin: "draft", path: draft },
           diagnostic: { code: "PROFILE_ID_MISMATCH" },
         });
-        expect(templateData).not.toHaveBeenCalled();
-        const checkResult = yield* f.check({
-          draft,
-          key: "ABCD2345",
-          output: "fold",
-        });
-        expect(checkResult).toMatchObject({
+        expect(readTemplateData).not.toHaveBeenCalled();
+        expect(
+          yield* f.check({ draft, key: "ABCD2345", output: "fold" }),
+        ).toMatchObject({
           ok: true,
           document: { profile: { id: "Nx4Qn7XvT2Lp", label: "New draft" } },
           outputs: {
-            fold: {
-              "zotlit-profile": matching(
-                expect.stringContaining("Nx4Qn7XvT2Lp"),
-              ),
-            },
+            fold: { "zotlit-profile": expect.stringContaining("Nx4Qn7XvT2Lp") },
           },
         });
         expect(
@@ -852,14 +781,13 @@ describe("registered template-check", () => {
       const f = yield* scopedFixture();
       const draft = yield* f.draft(SOURCE.replace("Bk3Qn7XvT2Lp", "x"));
 
-      const checkResult = yield* f.check({ draft, key: "ABCD2345" });
-      expect(checkResult).toMatchObject({
+      expect(yield* f.check({ draft, key: "ABCD2345" })).toMatchObject({
         ok: false,
         input: { origin: "draft", path: draft },
         checks: { structure: { status: "failed" } },
         diagnostic: { code: "INVALID_PROFILE_ID" },
       });
-      expect(templateData).not.toHaveBeenCalled();
+      expect(readTemplateData).not.toHaveBeenCalled();
     }),
   );
 
@@ -869,7 +797,8 @@ describe("registered template-check", () => {
       const draft = yield* f.draft(SOURCE);
       const entered = yield* Deferred.make<void>();
       const released = yield* Deferred.make<void>();
-      templateData.mockImplementation(() =>
+      // The load never answers, so the check is still waiting on it.
+      vi.mocked(readTemplateData).mockImplementation(() =>
         Deferred.succeed(entered, undefined).pipe(
           Effect.andThen(Effect.never),
           Effect.onInterrupt(() => Deferred.succeed(released, undefined)),
@@ -882,8 +811,7 @@ describe("registered template-check", () => {
 
       yield* Fiber.interrupt(attempt);
 
-      const attemptResult = yield* Fiber.await(attempt);
-      expect(Exit.hasInterrupts(attemptResult)).toBe(true);
+      expect(Exit.hasInterrupts(yield* Fiber.await(attempt))).toBe(true);
       yield* Deferred.await(released);
     }),
   );
@@ -939,13 +867,14 @@ describe("registered template-check", () => {
             "contract: 5\nfolder: Draft\ncitationStyle: draft-style",
           ),
         );
-        const checkResult = yield* f.check({
-          profile: "Books",
-          draft,
-          key: "ABCD2345",
-          output: "fold",
-        });
-        expect(checkResult).toMatchObject({
+        expect(
+          yield* f.check({
+            profile: "Books",
+            draft,
+            key: "ABCD2345",
+            output: "fold",
+          }),
+        ).toMatchObject({
           ok: true,
           document: {
             profile: {
@@ -996,8 +925,7 @@ describe("registered template-check", () => {
       Effect.gen(function* () {
         const f = yield* scopedFixture();
         const draft = yield* f.draft(SOURCE.replace("Bk3Qn7XvT2Lp", "default"));
-        const checkResult = yield* f.check({ profile: "default", draft });
-        expect(checkResult).toMatchObject({
+        expect(yield* f.check({ profile: "default", draft })).toMatchObject({
           ok: true,
           document: { profile: { id: "default" } },
         });
@@ -1025,25 +953,23 @@ describe("registered template-check", () => {
       Effect.gen(function* () {
         const f = yield* scopedFixture();
         const path = yield* f.draft("not a Profile document");
-        const malformedDraft = yield* f.check({ draft: path });
-        expect(malformedDraft).toMatchObject({
+        expect(yield* f.check({ draft: path })).toMatchObject({
           ok: false,
           input: { origin: "draft", path },
           checks: { structure: { status: "failed" } },
         });
         const missing = `${path}.missing`;
-        const missingDraft = yield* f.check({ draft: missing });
-        expect(missingDraft).toMatchObject({
+        expect(yield* f.check({ draft: missing })).toMatchObject({
           ok: false,
           input: { origin: "draft", path: missing, revision: null },
           diagnostic: {
             code: "DRAFT_READ_FAILED",
+            // Node's own message for the failed read.
             message: `ENOENT: no such file or directory, open '${missing}'`,
-            hint: matching(expect.any(String)),
+            hint: expect.any(String),
           },
         });
-        const relativeDraft = yield* f.check({ draft: "draft.md" });
-        expect(relativeDraft).toMatchObject({
+        expect(yield* f.check({ draft: "draft.md" })).toMatchObject({
           ok: false,
           diagnostic: {
             code: "DRAFT_READ_FAILED",
@@ -1068,8 +994,8 @@ describe("registered template-check", () => {
             return read(path);
           },
         );
-        const load = templateData.getMockImplementation()!;
-        templateData.mockImplementation((...args) => {
+        const load = vi.mocked(readTemplateData).getMockImplementation()!;
+        vi.mocked(readTemplateData).mockImplementation((...args) => {
           changed = true;
           return load(...args);
         });
@@ -1085,8 +1011,7 @@ describe("registered template-check", () => {
         });
         expect(result.outputs).toBeUndefined();
         expect(result.checks).toBeUndefined();
-        const checkResult = yield* f.check({ draft });
-        expect(checkResult).toMatchObject({
+        expect(yield* f.check({ draft })).toMatchObject({
           ok: false,
           input: { origin: "draft" },
           diagnostic: { code: "SOURCE_READ_FAILED" },
@@ -1218,9 +1143,9 @@ My conclusion.
           title: "Paper",
           tags: ["first", "second"],
         });
-        expect(frontmatterKeys(result.outputs.frontmatter).slice(0, 4)).toEqual(
-          ["personal", "title", "zotlit-profile", "tags"],
-        );
+        expect(
+          Object.keys(parse(result.outputs.frontmatter)).slice(0, 4),
+        ).toEqual(["personal", "title", "zotlit-profile", "tags"]);
         expect(f.vault.contents).toEqual(before);
         const retained = yield* f.check({
           attempt: result.attempt,
@@ -1286,7 +1211,12 @@ My conclusion.
       insert into itemNotes (itemID, parentItemID, note, title) values (3, 1, '<p>Child</p>', 'Child');
       PRAGMA query_only = ON;
     `);
-        templateData.mockImplementation(readTemplateData);
+        const actual = yield* Effect.promise(() =>
+          vi.importActual<
+            typeof import("@zotlit/notes/desktop/template/data.ts")
+          >("@zotlit/notes/desktop/template/data.ts"),
+        );
+        vi.mocked(readTemplateData).mockImplementation(actual.readTemplateData);
         const f = yield* scopedFixture(
           SOURCE.replace("%}Managed{%", "%}{{ zt.notePath }}{%"),
           {
@@ -1347,7 +1277,12 @@ My conclusion.
       update items set dateAdded = '2024-01-01 00:00:00', dateModified = '2024-01-01 00:00:00';
       PRAGMA query_only = ON;
     `);
-        templateData.mockImplementation(readTemplateData);
+        const actual = yield* Effect.promise(() =>
+          vi.importActual<
+            typeof import("@zotlit/notes/desktop/template/data.ts")
+          >("@zotlit/notes/desktop/template/data.ts"),
+        );
+        vi.mocked(readTemplateData).mockImplementation(actual.readTemplateData);
         const f = yield* scopedFixture(
           SOURCE.replace(
             "%}Managed{%",
@@ -1422,7 +1357,7 @@ My conclusion.
           baseline: {
             kind,
             path: kind === "real" ? "Notes/Broken.md" : null,
-            revision: matching(expect.any(String)),
+            revision: expect.any(String),
           },
           diagnostic: {
             code: "BASELINE_READ_FAILED",
@@ -1623,7 +1558,7 @@ Annotation`;
             },
           });
         }
-        expect(templateData).not.toHaveBeenCalled();
+        expect(readTemplateData).not.toHaveBeenCalled();
       }),
   );
 
@@ -1666,12 +1601,13 @@ Annotation`;
         ).toBeDefined();
         const rerun = yield* f.check({ profile: "Books", key: "ABCD2345" });
         expect(rerun.attempt).not.toBe(failed.attempt);
-        const checkResult = yield* f.check({
-          attempt: failed.attempt,
-          evidence: "full",
-          output: "all",
-        });
-        expect(checkResult).toEqual(evidence);
+        expect(
+          yield* f.check({
+            attempt: failed.attempt,
+            evidence: "full",
+            output: "all",
+          }),
+        ).toEqual(evidence);
       }),
   );
 
@@ -1683,8 +1619,9 @@ Annotation`;
           '{% render "absent" with zt as zt %}',
         ),
       );
-      const checkResult = yield* f.check({ profile: "Books", key: "ABCD2345" });
-      expect(checkResult).toMatchObject({
+      expect(
+        yield* f.check({ profile: "Books", key: "ABCD2345" }),
+      ).toMatchObject({
         ok: false,
         checks: {
           body: { status: "failed" },
@@ -1766,9 +1703,9 @@ Annotation`;
         const f = yield* scopedFixture(
           SOURCE.replace("{{ zt.comment }}", "{{ zt.citation }}"),
         );
-        const load = templateData.getMockImplementation()!;
+        const load = vi.mocked(readTemplateData).getMockImplementation()!;
         let broken = false;
-        templateData.mockImplementation((key, root) =>
+        vi.mocked(readTemplateData).mockImplementation((key, root) =>
           root === "annotation"
             ? Effect.succeed({
                 kind: "data",
@@ -1783,12 +1720,13 @@ Annotation`;
               })
             : load(key, root),
         );
-        const checkResult = yield* f.check({
-          profile: "Books",
-          key: "ABCD2345",
-          output: "annotations",
-        });
-        expect(checkResult).toMatchObject({
+        expect(
+          yield* f.check({
+            profile: "Books",
+            key: "ABCD2345",
+            output: "annotations",
+          }),
+        ).toMatchObject({
           ok: true,
           outputs: {
             annotations: [{ check: { output: "(Citation present)" } }],
@@ -1833,9 +1771,9 @@ Annotation`;
     () =>
       Effect.gen(function* () {
         const f = yield* scopedFixture();
-        const load = templateData.getMockImplementation()!;
+        const load = vi.mocked(readTemplateData).getMockImplementation()!;
         let firstComment = "First revision";
-        templateData.mockImplementation((key, root) =>
+        vi.mocked(readTemplateData).mockImplementation((key, root) =>
           Effect.gen(function* () {
             if (root === "annotation")
               return {
@@ -1912,11 +1850,9 @@ Annotation`;
           rerun.checks.annotations.diagnostics[1].report.identity
             .annotationRevision,
         ).toBe(secondRevision);
-        const checkResult = yield* f.check({
-          attempt: failed.attempt,
-          evidence: "full",
-        });
-        expect(checkResult).toEqual(failed);
+        expect(
+          yield* f.check({ attempt: failed.attempt, evidence: "full" }),
+        ).toEqual(failed);
       }),
   );
 
@@ -1939,11 +1875,9 @@ Annotation`;
           evidence: "authored",
           nested: { evidence: "retained" },
         });
-        const checkResult = yield* f.check({
-          attempt: result.attempt,
-          output: "all",
-        });
-        expect(checkResult).toMatchObject({
+        expect(
+          yield* f.check({ attempt: result.attempt, output: "all" }),
+        ).toMatchObject({
           outputs: { fold: { title: { evidence: "authored" } } },
         });
       }),

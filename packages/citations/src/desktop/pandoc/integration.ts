@@ -1,3 +1,5 @@
+// Installed Native Pandoc Workflow files and its focused CLI reference.
+
 import { Effect, Schema } from "effect";
 import type { CliData } from "obsidian";
 
@@ -7,8 +9,6 @@ import {
   noCliParams,
   rejectionText,
 } from "@zotlit/obsidian-kit/cli-params.ts";
-import { cannotFail } from "@zotlit/shared/cannot-fail";
-import { encodePrettyJson } from "@zotlit/shared/json";
 
 import { CONTRACT_VERSION } from "#core/pandoc/contract.ts";
 import {
@@ -22,15 +22,20 @@ export const PANDOC_FILES_COMMAND = "zotlit:pandoc-files";
 export const PANDOC_GUIDE_COMMAND = "zotlit:pandoc-guide";
 
 export { savePandocIntegrationFiles } from "./integration-save.ts";
+export type {
+  SavePandocIntegrationOptions,
+  SavePandocIntegrationResult,
+} from "./integration-save.ts";
 
 export type PandocIntegrationHandlers = Record<
   typeof PANDOC_FILES_COMMAND | typeof PANDOC_GUIDE_COMMAND,
   CliCommandHandler
 >;
 
+/** The version-matched pair distributed by one installed ZotLit build. */
 export function pandocIntegrationFiles(): Record<string, string> {
   return {
-    [PANDOC_FILTER_FILENAME]: pandocCliFilter(),
+    [PANDOC_FILTER_FILENAME]: pandocCliFilter,
     [PANDOC_DEFAULTS_FILENAME]: pandocDefaults,
   };
 }
@@ -43,12 +48,17 @@ export function createPandocIntegrationHandlers(
       params: CliData,
     ) {
       yield* assertNoParameters(PANDOC_FILES_COMMAND, params);
-      return yield* encodePrettyJson({
-        contractVersion: CONTRACT_VERSION,
-        command: PANDOC_FILES_COMMAND,
-        pluginVersion,
-        files: pandocIntegrationFiles(),
-      }).pipe(cannotFail("the Pandoc files answer is plain data"));
+      return JSON.stringify(
+        {
+          contractVersion: CONTRACT_VERSION,
+          // The namespace `contractVersion` belongs to (ADR 0026).
+          command: PANDOC_FILES_COMMAND,
+          pluginVersion,
+          files: pandocIntegrationFiles(),
+        },
+        null,
+        2,
+      );
     }),
     [PANDOC_GUIDE_COMMAND]: Effect.fn("PandocCli.guide")(function* (
       params: CliData,
@@ -59,6 +69,10 @@ export function createPandocIntegrationHandlers(
   };
 }
 
+/**
+ * A parameter-free command got a parameter. `message` is the rejection's text,
+ * hint included, which the CLI prints; `cause` holds the rejection.
+ */
 export class PandocParamsRejected extends Schema.TaggedError<
   PandocParamsRejected,
   { readonly brand: unique symbol }
@@ -67,21 +81,24 @@ export class PandocParamsRejected extends Schema.TaggedError<
   cause: Schema.Defect(),
 }) {}
 
+/** Fails with the rejection's text, hint included, which the CLI prints. */
 function assertNoParameters(
   command: string,
   params: CliData,
 ): Effect.Effect<void, PandocParamsRejected> {
   return decodeCliParams(params, noCliParams, { command }).pipe(
     Effect.asVoid,
-    Effect.mapError((rejection) =>
-      PandocParamsRejected.make({
-        message: rejectionText(rejection),
-        cause: rejection,
-      }),
+    Effect.mapError(
+      (rejection) =>
+        new PandocParamsRejected({
+          message: rejectionText(rejection),
+          cause: rejection,
+        }),
     ),
   );
 }
 
+/** Man-style reference for ZotLit's part of the Native Pandoc Workflow. */
 export function renderPandocGuide(pluginVersion: string): string {
   return `ZOTLIT-PANDOC(1)
 

@@ -1,3 +1,4 @@
+// Profile state and note resolutions shared by Template Document views.
 import { Effect, Stream } from "effect";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
 import * as Atom from "effect/reactivity/Atom";
@@ -8,8 +9,8 @@ import { viewRuntime, held } from "@zotlit/obsidian-kit/view-atoms.ts";
 import { filterTag } from "@zotlit/plugin-kernel/effect-stream.ts";
 import { PluginSettings } from "@zotlit/plugin-services/obsidian/settings/service.ts";
 
-import type { ProfileState, LiteratureNoteProfile } from "./service.ts";
 import { Profile } from "./service.ts";
+import type { ProfileState, LiteratureNoteProfile } from "./service.ts";
 import { profileSettings } from "./settings.ts";
 
 export const profileStateAtom = held(
@@ -26,6 +27,11 @@ export const defaultProfilePathAtom = Atom.map(
   (state) => state?.defaultDocumentPath ?? "",
 );
 
+/**
+ * A note's stamp can change independently of the installed Profiles. Keyed by
+ * path: a family hashes an object key by structure, and a TFile links back to
+ * itself.
+ */
 export const fileProfileAtom = Atom.family((path: string) =>
   viewRuntime.atom((get) => {
     get(profileStateAtom);
@@ -73,6 +79,7 @@ export const profileRevisionAtom = held(
   0,
 );
 
+/** Only the default bindings invalidate Workbench renders. */
 export const defaultBindingsAtom = held(
   Stream.unwrap(
     Effect.map(PluginSettings, (service) =>

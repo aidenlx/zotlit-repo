@@ -1,3 +1,12 @@
+// The LiquidJS date seam: LiquidJS's builtin `date` filter takes a JS `Date`,
+// so the template's Temporal and ItemDate values convert here.
+
+/**
+ * Minimal structural view of a Zotero multipart date, duck-typed so this
+ * package doesn't depend on `@zotlit/db`.
+ *
+ * @see `packages/db/src/lib/zt-date.ts` `ItemDate` for the full shape
+ */
 interface ItemDateLike {
   kind: "date" | "yearMonth" | "year" | "text";
   year: number | null;
@@ -21,33 +30,31 @@ export function isItemDateLike(value: unknown): value is ItemDateLike {
   );
 }
 
+/**
+ * Normalizes Temporal / ItemDate-shaped values into a local-time JS `Date`
+ * before delegating to the builtin `date` filter, which throws on Temporal
+ * objects and would otherwise parse a stringified `PlainDate` as UTC via
+ * `new Date(string)`.
+ */
 export function toLiquidDate(v: unknown): unknown {
   if (v instanceof Temporal.Instant) {
     return new Date(v.epochMilliseconds);
   }
   if (v instanceof Temporal.PlainDate) {
-    return localDate(v.year, v.month, v.day);
+    return new Date(v.year, v.month - 1, v.day);
   }
   if (v instanceof Temporal.PlainYearMonth) {
-    return localDate(v.year, v.month, 1);
+    return new Date(v.year, v.month - 1, 1);
   }
   if (isItemDateLike(v)) {
     switch (v.kind) {
       case "date":
-        return localDate(v.year!, v.month!, v.day!);
+        return new Date(v.year!, v.month! - 1, v.day!);
       case "yearMonth":
-        return localDate(v.year!, v.month!, 1);
+        return new Date(v.year!, v.month! - 1, 1);
       case "year":
-        return localDate(v.year!, 1, 1);
-      case "text":
-        break;
+        return new Date(v.year!, 0, 1);
     }
   }
   return v;
-}
-
-function localDate(year: number, month: number, day: number): Date {
-  const date = new Date(2000, 0, 1);
-  date.setFullYear(year, month - 1, day);
-  return date;
 }

@@ -1,5 +1,8 @@
-import { currentYear, sourceBlobUrl } from "#lib/shared.ts";
-import * as m from "#paraglide/messages.js";
+// Shared copyright footer for the (home) index surfaces (landing, blog, changelog).
+
+import { currentYear, sourceBlobUrl } from "@/lib/shared.ts";
+import * as m from "@/paraglide/messages.js";
+import { localizeHref } from "@/paraglide/runtime.js";
 
 export function SiteFooter() {
   return (
@@ -17,13 +20,13 @@ export function SiteFooter() {
       </span>
       <div className="flex flex-wrap gap-x-4 gap-y-2">
         <a
-          href="/privacy"
+          href={localizeHref("/privacy")}
           className="underline underline-offset-4 hover:text-fd-primary"
         >
           {m.docs_privacy_policy()}
         </a>
         <a
-          href="/terms"
+          href={localizeHref("/terms")}
           className="underline underline-offset-4 hover:text-fd-primary"
         >
           {m.docs_terms_of_service()}

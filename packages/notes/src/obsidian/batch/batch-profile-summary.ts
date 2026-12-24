@@ -1,3 +1,4 @@
+// Shared summary text for Profile-aware literature-note and Imported Note runs.
 import * as m from "@zotlit/plugin-messages/messages.ts";
 
 import type { BatchRunResult } from "./batch-run.ts";

@@ -1,6 +1,16 @@
 #!/usr/bin/env node
 
 import type { PushRef } from "#push-refs";
+// The pre-push hook, run by Lefthook as `pre-push.ts <remote>` with the ref
+// lines on stdin. Lefthook hands stdin to one command at most, so this one
+// command makes both checks:
+//   - the push rules of `#push-refs`: `main` takes pushes only from
+//     `pnpm land`, and an agent session pushes nothing itself. A push from
+//     `land` carries the token of its Land Turn, checked against the live
+//     holder.
+//   - the AI-attribution rules of `#ai-attribution`: no pushed commit credits
+//     an agent, and no ref sits in claude/*, codex/* or cursor/*. Deleting a
+//     ref is allowed.
 import { text } from "node:stream/consumers";
 import { $ } from "zx";
 
@@ -49,7 +59,7 @@ async function attributionProblems(
       }
     }
   }
-  if (problems.length > 0) {
+  if (problems.length) {
     problems.push(
       "Rewrite those commits without the attribution, and keep agent branches local.",
     );
@@ -63,11 +73,11 @@ const problems = pushProblems(refs, {
   agent: isAgentEnvironment(process.env),
   land: await isLandTurn(process.env[LAND_TURN_ENV]),
 });
-if (problems.length === 0) {
+if (!problems.length) {
   problems.push(...(await attributionProblems(remote, refs)));
 }
 
-if (problems.length > 0) {
+if (problems.length) {
   console.error(`\n${problems.join("\n")}\n`);
   process.exitCode = 1;
 }

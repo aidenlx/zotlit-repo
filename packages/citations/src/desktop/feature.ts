@@ -1,11 +1,13 @@
+// Citations on the desktop: the Obsidian feature (`#obsidian/feature.ts`)
+// with the bibliography render, which reads the Zotero data folder, the
+// Citation and Annotation Popovers, the References and Cited By views, Pandoc
+// export and resolve, the Citation Presentation, and the native Pandoc rows.
 import { Effect, FileSystem } from "effect";
 
+import { ExcerptDisplays } from "@zotlit/annotations/desktop/excerpt-image/display.ts";
 import { AnnotationRepository } from "@zotlit/annotations/obsidian/annotation-repository/service.ts";
-import { ExcerptDisplays } from "@zotlit/annotations/obsidian/excerpt-image/display.ts";
 import { Notifier } from "@zotlit/obsidian-kit/notifier.ts";
-import { ObsidianEnv } from "@zotlit/obsidian-kit/obsidian-env.ts";
 import { MetadataCache } from "@zotlit/obsidian-kit/obsidian-metadata-cache.ts";
-import { VaultDisk } from "@zotlit/obsidian-kit/obsidian-vault-disk.ts";
 import { Workspace } from "@zotlit/obsidian-kit/obsidian-workspace.ts";
 import { ShowInLibrary } from "@zotlit/obsidian-kit/show-in-library.ts";
 import { ViewRegistry } from "@zotlit/obsidian-kit/view-atoms.ts";
@@ -26,9 +28,8 @@ import {
   citationPresentationFileMenu,
   registerCitationPresentation,
 } from "./citation-presentation/register.ts";
-import { openPandocExportModal } from "./pandoc-export/modal.ts";
-import type { PandocExportServices } from "./pandoc-export/register.ts";
 import { registerPandocExport } from "./pandoc-export/register.ts";
+import type { PandocExportServices } from "./pandoc-export/register.ts";
 import { pandocIntegrationDefinition } from "./pandoc/integration-settings-row.ts";
 import { layerPandocResolve } from "./pandoc/register.ts";
 import { layerBibliographyRender } from "./pandoc/render-cache-layer.ts";
@@ -80,6 +81,7 @@ export const citations = extendFeature(obsidianCitations, {
       },
       layerCitationPopover,
     ),
+    // An Annotation Citation's hover opens the Citation Popover.
     serviceGroup(
       "AnnotationPopover",
       {
@@ -108,24 +110,23 @@ export const citations = extendFeature(obsidianCitations, {
     citationPopover: read(CitationPopover),
     annotationPopover: read(AnnotationPopover),
   }),
-  onload: ({ plugin, app, bridge, read }) => {
+  // The Cited By view registers after the References view, as it did before
+  // the Obsidian feature took the citekey and Graph Citations actions.
+  onload: ({ plugin, app, manifest, bridge, read }) => {
     const registry = read(ViewRegistry);
     registerReferencesView(plugin, { app, registry });
     registerCitedByView(plugin, { app, registry });
-    const workspace = read(Workspace);
     registerPandocExport(plugin, {
       app,
-      vault: {
-        basePath: read(VaultDisk).basePath,
-        vaultName: read(ObsidianEnv).vaultName,
-      },
-      workspace,
       context: read(Effect.context<PandocExportServices>()),
       bridge,
-      openModal: openPandocExportModal,
+      openSettings: () => {
+        app.setting.open();
+        app.setting.openTabById(manifest.id);
+      },
     });
     const presentation = {
-      workspace,
+      workspace: read(Workspace),
       metadataCache: read(MetadataCache),
       fileSystem: read(FileSystem.FileSystem),
       app,

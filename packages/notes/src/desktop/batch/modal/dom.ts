@@ -1,7 +1,7 @@
 import type { BatchFailure } from "#obsidian/batch/batch-run.ts";
-import { SecureRandom } from "effect/crypto";
-import type { App } from "obsidian";
+// Shared DOM primitives for the batch-modal shell and its manifest bodies.
 import { setIcon, setTooltip } from "obsidian";
+import type { App } from "obsidian";
 
 import { renderProfileRecovery } from "@zotlit/obsidian-kit/profile-recovery.ts";
 import { cn } from "@zotlit/obsidian-kit/utils.ts";
@@ -25,50 +25,44 @@ export function profileChoiceControl(
   controls?: BatchListControls,
 ): void {
   const container = parent.createDiv({
-    cls: cn(
-      "zt:flex zt:flex-wrap zt:items-start zt:gap-x-4 zt:gap-y-2 zt:normal-case zt:tracking-normal zt:font-normal",
-    ),
+    cls: "zt:flex zt:flex-wrap zt:items-start zt:gap-x-4 zt:gap-y-2 zt:normal-case zt:tracking-normal zt:font-normal",
     attr: choice.scope ? { "data-profile-choice-scope": choice.scope } : {},
   });
   const text = profileChoiceText(choice);
   const description = container.createDiv({
-    cls: cn("zt:min-w-0 zt:flex-1 zt:basis-56 zt:space-y-1"),
+    cls: "zt:min-w-0 zt:flex-1 zt:basis-56 zt:space-y-1",
   });
   if (choice.scope) {
     description.createDiv({
       text: profileChoiceLabel(choice),
-      cls: cn("zt:text-sm zt:font-medium zt:text-(--text-normal)"),
+      cls: "zt:text-sm zt:font-medium zt:text-(--text-normal)",
     });
   }
   const help = profileChoiceHelp(choice.scope);
   const helpEl = help
     ? description.createDiv({
         text: help,
-        cls: cn(
-          "zt:text-xs zt:leading-normal zt:text-pretty zt:text-(--text-muted)",
-        ),
-        attr: { id: `zt-profile-choice-${SecureRandom.uuidV4Unsafe()}` },
+        cls: "zt:text-xs zt:leading-normal zt:text-pretty zt:text-(--text-muted)",
+        attr: { id: `zt-profile-choice-${crypto.randomUUID()}` },
       })
     : undefined;
   const picker = container.createDiv({
-    cls: cn(
-      "zt:flex zt:min-w-0 zt:max-w-full zt:flex-col zt:items-start zt:gap-1",
-    ),
+    cls: "zt:flex zt:min-w-0 zt:max-w-full zt:flex-col zt:items-start zt:gap-1",
   });
   if (controls) {
     const button = picker.createEl("button", {
-      cls: cn("zt:max-w-full zt:gap-2"),
+      cls: "zt:max-w-full zt:gap-2",
       attr: { type: "button", "data-profile-choice": "" },
     });
     button.createSpan({
       text: choice.scope
         ? (choice.label ?? m.modal_profile_choose_placeholder())
         : text,
-      cls: cn("zt:truncate"),
+      cls: "zt:truncate",
     });
     setIcon(
       button.createSpan({
-        cls: cn("zt:flex zt:shrink-0"),
+        cls: "zt:flex zt:shrink-0",
         attr: { "aria-hidden": "true" },
       }),
       "chevron-down",
@@ -86,7 +80,7 @@ export function profileChoiceControl(
       void controls.chooseProfile(choice);
     });
   } else {
-    picker.createSpan({ text, cls: cn("zt:text-sm zt:break-words") });
+    picker.createSpan({ text, cls: "zt:text-sm zt:break-words" });
   }
   if (!choice.scope) description.remove();
   const source =
@@ -96,7 +90,7 @@ export function profileChoiceControl(
   if (source)
     picker.createSpan({
       text: source,
-      cls: cn("zt:text-xs zt:text-(--text-muted)"),
+      cls: "zt:text-xs zt:text-(--text-muted)",
     });
 }
 
@@ -108,11 +102,10 @@ function profileChoiceLabel({ count = 0, scope }: BatchProfileChoice) {
       return m.batch_profile_affected_label({ count });
     case "all-new":
       return m.batch_profile_override_all_label();
-    case undefined:
-      return undefined;
   }
 }
 
+/** The control's own words: which rows it governs and where they go. */
 function profileChoiceText({ label, count = 0, scope }: BatchProfileChoice) {
   switch (scope) {
     case "unresolved":
@@ -133,6 +126,7 @@ function profileChoiceText({ label, count = 0, scope }: BatchProfileChoice) {
   }
 }
 
+/** One line telling a fallback apart from an override. */
 function profileChoiceHelp(
   scope: BatchProfileChoice["scope"],
 ): string | undefined {
@@ -158,38 +152,57 @@ export const ROW_ICON: Record<RowStatus, string> = {
 };
 
 export const ROW_ICON_CLASS: Record<RowStatus, string> = {
-  pending: cn("zt:text-(--text-faint)"),
-  done: cn("zt:text-(--text-success)"),
-  skipped: cn("zt:text-(--text-muted)"),
-  failed: cn("zt:text-(--text-error)"),
+  pending: "zt:text-(--text-faint)",
+  done: "zt:text-(--text-success)",
+  skipped: "zt:text-(--text-muted)",
+  failed: "zt:text-(--text-error)",
 };
 
-export const ICON_CLS = cn("zt:flex zt:shrink-0");
+export const ICON_CLS = "zt:flex zt:shrink-0";
 
-export const GROUP_SUMMARY_CLS = cn(
-  "zt:sticky zt:top-0 zt:z-10 zt:mb-1 zt:cursor-pointer zt:select-none zt:bg-(--modal-background) zt:py-1",
-);
+/**
+ * Sticky group summary: it pins to the top of the scroll region so the current
+ * group stays labeled while its rows scroll, over a modal-surface background
+ * that hides them underneath.
+ */
+export const GROUP_SUMMARY_CLS =
+  "zt:sticky zt:top-0 zt:z-10 zt:mb-1 zt:cursor-pointer zt:select-none zt:bg-(--modal-background) zt:py-1";
 
-export const SECTION_SUMMARY_CLS = cn(
-  GROUP_SUMMARY_CLS,
-  "zt:text-xs zt:font-semibold zt:uppercase zt:tracking-wide zt:text-(--text-muted)",
-);
+/** Category label on a {@link GROUP_SUMMARY_CLS} summary (Obsidian UI-smaller
+ * scale, not an editor heading). */
+export const SECTION_SUMMARY_CLS = `${GROUP_SUMMARY_CLS} zt:text-xs zt:font-semibold zt:uppercase zt:tracking-wide zt:text-(--text-muted)`;
 
+/** Groups larger than this start collapsed, so the modal opens on a compact
+ * overview of group headers and the user can collapse past a group of thousands
+ * to reach the next one instead of scrolling through it. */
 const SECTION_OPEN_MAX = 50;
 
+/** Rows one task mounts when a collapsed group opens. */
 const MOUNT_CHUNK = 200;
 
-const ROW_CLS = cn(
-  "zt:flex zt:items-center zt:gap-2 zt:py-0.5 zt:min-w-0 zt:[content-visibility:auto] zt:[contain-intrinsic-size:auto_1.5rem]",
-);
-const ROW_LABEL_CLS = cn("zt:truncate zt:text-sm zt:text-(--text-normal)");
+// `content-visibility: auto` lets the browser skip layout/paint for off-screen
+// rows in an expanded group while keeping every mounted <li> (and its updatable
+// status icon) live in the DOM; the intrinsic-size estimate keeps the scrollbar
+// steady.
+const ROW_CLS =
+  "zt:flex zt:items-center zt:gap-2 zt:py-0.5 zt:min-w-0 zt:[content-visibility:auto] zt:[contain-intrinsic-size:auto_1.5rem]";
+const ROW_LABEL_CLS = "zt:truncate zt:text-sm zt:text-(--text-normal)";
 
 export interface RowGroupContent<T> {
   items: readonly T[];
   renderRow: (ul: HTMLElement, item: T) => void;
+  /** @default groups of at most {@link SECTION_OPEN_MAX} start open */
   open?: boolean;
 }
 
+/**
+ * A collapsible group of `items`: a `<details>` whose `<ul>` holds one row per
+ * item. A group mounts its rows when it first opens, {@link MOUNT_CHUNK} per
+ * task, so the window keeps painting through a group of thousands; a group
+ * that starts open mounts its first chunk at once.
+ *
+ * @returns the group's `<summary>`, for the caller to fill
+ */
 export function rowGroup<T>(
   parent: HTMLElement,
   summaryCls: string,
@@ -200,15 +213,16 @@ export function rowGroup<T>(
   }: RowGroupContent<T>,
 ): HTMLElement {
   const details = parent.createEl("details", {
-    cls: cn("zt:mb-4 zt:last:mb-0"),
+    cls: "zt:mb-4 zt:last:mb-0",
     attr: open ? { open: "" } : {},
   });
   const summary = details.createEl("summary", { cls: summaryCls });
-  const ul = details.createEl("ul", { cls: cn("zt:m-0 zt:list-none zt:p-0") });
+  const ul = details.createEl("ul", { cls: "zt:m-0 zt:list-none zt:p-0" });
   const mount = async () => {
     for (let start = 0; start < items.length; start += MOUNT_CHUNK) {
       if (start > 0) {
         await yieldToMain();
+        // A phase change discards the group; its remaining rows go with it.
         if (!ul.isConnected) return;
       }
       for (const item of items.slice(start, start + MOUNT_CHUNK))
@@ -228,6 +242,11 @@ export function rowGroup<T>(
   return summary;
 }
 
+/**
+ * {@link rowGroup} under a sticky category label.
+ *
+ * @returns the group's `<summary>`
+ */
 export function section<T>(
   parent: HTMLElement,
   header: string,
@@ -238,6 +257,9 @@ export function section<T>(
   return summary;
 }
 
+/** One checklist row: a leading icon span (returned for status styling) and a
+ * truncated label whose full text shows as a hover tooltip. `indent` nests the
+ * row under a parent header (the hierarchy tree). */
 export function row(
   ul: HTMLElement,
   label: string,
@@ -248,13 +270,9 @@ export function row(
   });
   const icon = li.createSpan({ cls: ICON_CLS });
   const detailed = opts?.profile || opts?.path || opts?.reason;
-  const content = detailed
-    ? li.createDiv({ cls: cn("zt:flex-1 zt:min-w-0") })
-    : li;
+  const content = detailed ? li.createDiv({ cls: "zt:flex-1 zt:min-w-0" }) : li;
   const title = detailed
-    ? content.createDiv({
-        cls: cn("zt:flex zt:items-center zt:gap-2 zt:min-w-0"),
-      })
+    ? content.createDiv({ cls: "zt:flex zt:items-center zt:gap-2 zt:min-w-0" })
     : li;
   title.createSpan({
     text: label,
@@ -264,31 +282,37 @@ export function row(
   if (opts?.profile)
     title.createSpan({
       text: opts.profile,
-      cls: cn(
-        "zt:shrink-0 zt:rounded-sm zt:bg-(--background-modifier-hover) zt:px-1 zt:text-xs zt:text-(--text-muted)",
-      ),
+      cls: "zt:shrink-0 zt:rounded-sm zt:bg-(--background-modifier-hover) zt:px-1 zt:text-xs zt:text-(--text-muted)",
       attr: { "data-profile-stamp": "" },
     });
   for (const text of [opts?.path, opts?.reason]) {
     if (text)
       content.createDiv({
         text,
-        cls: cn("zt:text-xs zt:text-(--text-muted) zt:break-all"),
+        cls: "zt:text-xs zt:text-(--text-muted) zt:break-all",
       });
   }
   return icon;
 }
 
+/** Paint a status icon into a row's leading span. */
 function setRowIcon(icon: HTMLElement, status: RowStatus): void {
   icon.className = `${ICON_CLS} ${ROW_ICON_CLASS[status]}`;
   icon.dataset["rowStatus"] = status;
   setIcon(icon, ROW_ICON[status]);
 }
 
+/**
+ * Each task row's status and, while the row is mounted, its icon. A run
+ * records a status for any row; a row shows its status whenever it mounts.
+ */
 export class RowStatusBoard {
+  /** Terminal status per task id; absent ids are pending. */
   readonly #status = new Map<number, RowStatus>();
+  /** Status icon of each mounted row, keyed by task id. */
   readonly #icons = new Map<number, HTMLElement>();
 
+  /** Mount one task row, painted with its recorded status. */
   mount(
     ul: HTMLElement,
     task: BatchRow & { id: number; indent?: boolean },
@@ -298,12 +322,14 @@ export class RowStatusBoard {
     this.#icons.set(task.id, icon);
   }
 
+  /** Record a row's status; a mounted row flips in place. */
   set(id: number, status: RowStatus): void {
     this.#status.set(id, status);
     const icon = this.#icons.get(id);
     if (icon) setRowIcon(icon, status);
   }
 
+  /** Forget the mounted icons once a phase discards their DOM. */
   unmount(): void {
     this.#icons.clear();
   }
@@ -316,6 +342,7 @@ export interface StaticGroup {
   colorCls: string;
 }
 
+/** A static (non-updating) section of icon + label rows, skipped when empty. */
 export function listGroup(parent: HTMLElement, group: StaticGroup): void {
   if (group.items.length === 0) return;
   section(parent, group.header, {
@@ -328,6 +355,7 @@ export function listGroup(parent: HTMLElement, group: StaticGroup): void {
   });
 }
 
+/** Completed rows retain their confirmed Profile in each summary group. */
 export function profileListGroup(
   parent: HTMLElement,
   group: StaticGroup & { profileHeader: (args: { count: number }) => string },
@@ -353,28 +381,29 @@ export function profileListGroup(
   }
 }
 
+/** A failed-item row: an x-icon + truncated label, with the error message on a
+ * second muted line indented under the label. Shared by the live run-phase
+ * panel and the summary's Failed group. */
 export function failureRow(
   ul: HTMLElement,
   failure: BatchFailure,
   app: App,
 ): void {
   const li = ul.createEl("li", {
-    cls: cn(
-      "zt:py-0.5 zt:min-w-0 zt:[content-visibility:auto] zt:[contain-intrinsic-size:auto_2.5rem]",
-    ),
+    cls: "zt:py-0.5 zt:min-w-0 zt:[content-visibility:auto] zt:[contain-intrinsic-size:auto_2.5rem]",
   });
   const r = li.createDiv({
-    cls: cn("zt:flex zt:items-center zt:gap-2 zt:min-w-0"),
+    cls: "zt:flex zt:items-center zt:gap-2 zt:min-w-0",
   });
-  setIcon(r.createSpan({ cls: cn(ICON_CLS, "zt:text-(--text-error)") }), "x");
+  setIcon(r.createSpan({ cls: `${ICON_CLS} zt:text-(--text-error)` }), "x");
   r.createSpan({
     text: failure.label,
-    cls: cn("zt:truncate zt:text-sm"),
+    cls: "zt:truncate zt:text-sm",
     attr: { "aria-label": failure.label },
   });
   li.createDiv({
     text: failure.message,
-    cls: cn("zt:text-xs zt:text-(--text-muted) zt:pl-6"),
+    cls: "zt:text-xs zt:text-(--text-muted) zt:pl-6",
   });
   if (failure.recovery) renderProfileRecovery(li, app, failure.recovery);
 }

@@ -1,18 +1,28 @@
 import { defineConfig } from "oxlint";
 
-import { nodeGlobals, nonEffectConfig } from "@zotlit/config/oxlint";
+import {
+  engineBoundaryRules,
+  engineNodeOnlyOverride,
+  testBaselineOverrides,
+} from "@zotlit/config/oxlint";
+import baseConfig from "@zotlit/config/oxlint";
 
 export default defineConfig({
+  rules: engineBoundaryRules(),
   overrides: [
+    engineNodeOnlyOverride(),
+    ...testBaselineOverrides("packages/templates"),
     {
-      // Date adapters: LiquidJS's `date` filter and template output can hold a Date.
+      // Date adapters: LiquidJS's builtin `date` filter takes a Date
+      // (liquid-date.ts), and a template's output can be a JS Date from its
+      // own code or its data (coerce.ts and its test).
       files: ["src/liquid-date.ts", "src/coerce.ts", "src/coerce.test.ts"],
       rules: {
         "effecttsgo/global-date": "off",
-        "no-restricted-globals": ["error", nodeGlobals],
+        "no-restricted-globals": "off",
         "typescript/no-restricted-types": "off",
       },
     },
   ],
-  extends: [nonEffectConfig],
+  extends: [baseConfig],
 });

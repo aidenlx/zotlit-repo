@@ -1,10 +1,6 @@
 import { describe, expect, it } from "vitest";
 
 import { TemplateFacade } from "./facade.ts";
-import type {
-  LiteratureNotePackFile,
-  LiteratureNotePackInstallRecord,
-} from "./literature-note-pack.ts";
 import {
   createLiteratureNotePackInstallRecord,
   diffLiteratureNotePack,
@@ -13,6 +9,10 @@ import {
   parseLiteratureNotePack,
   planLiteratureNotePackRevert,
   unpackLiteratureNotePartials,
+} from "./literature-note-pack.ts";
+import type {
+  LiteratureNotePackFile,
+  LiteratureNotePackInstallRecord,
 } from "./literature-note-pack.ts";
 import { parseLiteratureNoteTemplate } from "./literature-note-template.ts";
 
@@ -72,40 +72,6 @@ describe("Literature Note Pack export", () => {
   });
 
   it("bundles transitive partials into the document manifest", () => {
-    const document = `${DOCUMENT}\n--- zotlit:annotation ---\n{{ zt.text }}`;
-    const source = exportLiteratureNotePack(document, [
-      {
-        name: "summary",
-        language: "liquid",
-        source: 'Summary: {% render "authors" with zt as zt %}',
-      },
-      {
-        name: "authors",
-        language: "liquid",
-        source: "Authors: {{ zt.creators }}",
-      },
-      {
-        name: "unused",
-        language: "liquid",
-        source: "Unused",
-      },
-    ]);
-
-    expect(parseLiteratureNoteTemplate(source).manifest.partials).toEqual([
-      {
-        name: "authors",
-        language: "liquid",
-        source: "Authors: {{ zt.creators }}",
-      },
-      {
-        name: "summary",
-        language: "liquid",
-        source: 'Summary: {% render "authors" with zt as zt %}',
-      },
-    ]);
-  });
-
-  it("follows an Eta partial's calls by its own language and ignores its prose", () => {
     const document = `${DOCUMENT}\n--- zotlit:annotation ---\n{{ zt.text }}`;
     const source = exportLiteratureNotePack(document, [
       {

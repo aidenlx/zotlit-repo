@@ -14,6 +14,7 @@ import type {
   CitationLookupState,
 } from "#obsidian/citation-index/lookup-service.ts";
 
+/** The consumer seam: async delivery, strict requested answers, and a held placeholder. */
 type LookupService = CitationLookup["Service"];
 
 export class CitationLookupStub implements LookupService {
@@ -58,23 +59,8 @@ export class CitationLookupStub implements LookupService {
         if (!answer) throw new Error("Citation Lookup is unavailable");
         return answer;
       },
-      catch: (cause) => DbUnavailable.make({ message: cause instanceof Error ? cause.message : String(cause) }),
+      catch: (cause) => new DbUnavailable({ message: cause instanceof Error ? cause.message : String(cause) }),
     });
-  }
-
-  citedItems(request: Omit<CitationLookupRequest, "indexedKeys">) {
-    return Effect.map(this.read(request), (answer) => [
-      ...new Set([
-        ...(request.citekeys ?? []).flatMap((citekey) => {
-          const resolved = answer.resolve(citekey);
-          return resolved.kind === "unique" ? [resolved.item.indexedKey] : [];
-        }),
-        ...(request.annotationKeys ?? []).flatMap((key) => {
-          const parent = answer.parentOfAnnotation(key);
-          return parent ? [parent.indexedKey] : [];
-        }),
-      ]),
-    ]);
   }
 
   refresh(): void {
@@ -105,6 +91,7 @@ export class CitationLookupStub implements LookupService {
         ? { value: previous, status: "revalidating", settled: pending.promise }
         : null;
       changed();
+      // The gap is part of the seam, even when the fixture knows the answer now.
       const delivery = Promise.resolve()
         .then(() => this.#answer(request!))
         .then(
@@ -163,20 +150,13 @@ export class CitationLookupStub implements LookupService {
   }
 }
 
-const observedStubs = new Set<CitationLookupStub>();
-
-export async function lookupObservationsDelivered(): Promise<void> {
-  await Promise.all([...observedStubs].map((stub) => stub.settle()));
-}
-
+/** One observation for extension fixtures that receive a factory instead of a service. */
 export function lookupObservation(
   answer: ConstructorParameters<typeof CitationLookupStub>[0],
   changed: () => void,
   released: () => void = () => undefined,
 ): CitationLookupObservation {
-  const stub = new CitationLookupStub(answer);
-  observedStubs.add(stub);
-  const observation = Effect.runSync(stub.observe(changed));
+  const observation = Effect.runSync(new CitationLookupStub(answer).observe(changed));
   return {
     get current() {
       return observation.current;
@@ -184,7 +164,6 @@ export function lookupObservation(
     set: (request) => observation.set(request),
     [Symbol.dispose]() {
       observation[Symbol.dispose]();
-      observedStubs.delete(stub);
       released();
     },
   };

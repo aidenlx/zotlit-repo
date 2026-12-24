@@ -1,14 +1,21 @@
-import { Effect, Schema } from "effect";
+// Every OG card the build renders, keyed by the `/og/…/image.webp` URL it
+// answers at.
+//
+// Node-only: the inventory comes from the content scan rather than the
+// collections, for the reason `src/lib/content-scan.ts` explains. The card
+// bodies below mirror what each page's own head advertises, so a page and its
+// card always describe the same thing.
+
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
+import * as v from "valibot";
 
 type Messages = typeof import("#paraglide/messages.js");
-import type { ContentEntry } from "./content-scan.ts";
 import { scanContent } from "./content-scan.ts";
-import type { SiteLocale } from "./i18n.ts";
+import type { ContentEntry } from "./content-scan.ts";
 import { chineseCatalogPages } from "./i18n.ts";
+import type { SiteLocale } from "./i18n.ts";
 import type { CardProps } from "./og-card.tsx";
-import type { OgType } from "./shared.ts";
 import {
   baseURL,
   docsPageTitle,
@@ -16,41 +23,42 @@ import {
   ogImageUrl,
   publishedOn,
 } from "./shared.ts";
+import type { OgType } from "./shared.ts";
 
-const docsCard = Schema.Struct({
-  title: Schema.String,
-  searchTitle: Schema.optional(Schema.String),
-  description: Schema.optional(Schema.String),
+const docsCard = v.object({
+  title: v.string(),
+  searchTitle: v.optional(v.string()),
+  description: v.optional(v.string()),
 });
 
-const blogCard = Schema.Struct({
-  title: Schema.String,
-  description: Schema.optional(Schema.String),
-  author: Schema.String.pipe(
-    Schema.withDecodingDefault(Effect.succeed("aidenlx")),
-  ),
+const blogCard = v.object({
+  title: v.string(),
+  description: v.optional(v.string()),
+  author: v.optional(v.string(), "aidenlx"),
   date: publishedOn,
 });
 
-const changelogCard = Schema.Struct({
-  title: Schema.optional(Schema.String),
-  description: Schema.optional(Schema.String),
-  version: Schema.String,
+const changelogCard = v.object({
+  title: v.optional(v.string()),
+  description: v.optional(v.string()),
+  version: v.string(),
   date: publishedOn,
 });
 
-const lessonCard = Schema.Struct({
-  title: Schema.String,
-  description: Schema.String,
-  lesson: Schema.Finite,
-  minutes: Schema.Finite,
-  steps: Schema.Array(Schema.Unknown),
+const lessonCard = v.object({
+  title: v.string(),
+  description: v.string(),
+  lesson: v.number(),
+  minutes: v.number(),
+  steps: v.array(v.unknown()),
 });
 
+/** The site address a card of this edition prints in its footer. */
 function editionSite(locale: SiteLocale): string {
   return locale === "zh-CN" ? `${baseURL}/zh-CN` : baseURL;
 }
 
+/** The landing cards, which carry hand-written copy instead of frontmatter. */
 function landingCards(m: Messages, locale: SiteLocale): [OgType, CardProps][] {
   const o = { locale };
   const site = editionSite(locale);
@@ -72,6 +80,15 @@ function landingCards(m: Messages, locale: SiteLocale): [OgType, CardProps][] {
         title: m.docs_og_community_title({}, o),
         description: m.docs_og_community_description({}, o),
         meta: `${site}/community`,
+      },
+    ],
+    [
+      "workbench",
+      {
+        kind: m.docs_og_workbench_kind({}, o),
+        title: m.workbench_title({}, o),
+        description: m.workbench_description({}, o),
+        meta: `${site}/workbench`,
       },
     ],
     [
@@ -104,27 +121,34 @@ function landingCards(m: Messages, locale: SiteLocale): [OgType, CardProps][] {
   ];
 }
 
+/** The landing card types whose page has a native Chinese edition. */
 const chineseLandingTypes = new Set<OgType>(
   chineseCatalogPages.map(
     (path) => (path === "/" ? "home" : path.slice(1)) as OgType,
   ),
 );
 
-function cardsOf<S extends Schema.Decoder<unknown>>(
+/** One card per content file of a section, read through that section's schema. */
+function cardsOf<Schema extends v.GenericSchema>(
   type: OgType,
   entries: ContentEntry[],
   read: {
     locale: SiteLocale;
-    schema: S;
-    toCard: (data: S["Type"]) => CardProps;
+    schema: Schema;
+    toCard: (data: v.InferOutput<Schema>) => CardProps;
   },
 ): [string, CardProps][] {
   return entries.map((entry) => [
     ogImageUrl(type, { slugs: entry.slugs, locale: read.locale }),
-    read.toCard(Schema.decodeUnknownSync(read.schema)(entry.frontmatter)),
+    read.toCard(v.parse(read.schema, entry.frontmatter)),
   ]);
 }
 
+/**
+ * One edition's cards: the English edition covers every page; the Chinese
+ * edition covers the native Chinese files and catalog pages, since a fallback
+ * page advertises the English card.
+ */
 function editionCards(
   m: Messages,
   packageRoot: string,
@@ -186,20 +210,18 @@ function editionCards(
   ];
 }
 
-function isMessages(value: unknown): value is Messages {
-  return (
-    typeof value === "object" && value !== null && "docs_learn_title" in value
-  );
-}
-
+/**
+ * @param packageRoot the app's own root, which `vite.config.ts` owns.
+ * @returns every card URL and the card it renders.
+ */
 export async function ogCards(
   packageRoot: string,
 ): Promise<Map<string, CardProps>> {
+  // Asset hooks run after Paraglide generates the facade; config loading runs before it.
   const messagesUrl = pathToFileURL(
     join(packageRoot, "src/paraglide/messages.js"),
   );
-  const m: unknown = await import(messagesUrl.href);
-  if (!isMessages(m)) throw new Error(`No messages in ${messagesUrl.href}`);
+  const m: Messages = await import(messagesUrl.href);
   return new Map<string, CardProps>([
     ...editionCards(m, packageRoot, "en"),
     ...editionCards(m, packageRoot, "zh-CN"),

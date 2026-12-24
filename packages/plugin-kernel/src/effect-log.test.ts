@@ -1,17 +1,33 @@
-import type { LogMessagePort, LogPortRecord } from "#worker/effect-log-port.ts";
 import { it } from "@effect/vitest";
-import { Clock, DateTime, Effect, Layer, Logger, Queue } from "effect";
+import { configureSync, resetSync } from "@logtape/logtape";
+import type { LogRecord } from "@logtape/logtape";
+import { DateTime, Effect, Layer, Logger, Queue } from "effect";
 import { describe, expect } from "vitest";
 
 import { logLibrary } from "@zotlit/shared/logging";
 
-import { capturedLogQueue } from "./__fixtures__/log-capture.ts";
-import { pluginLogger, withLogCategory } from "./effect-log.ts";
+import { layerHostLogPort } from "./effect-log-port.ts";
+import type { LogMessagePort, LogPortRecord } from "./effect-log-port.ts";
+import { logTapeLogger, withLogCategory } from "./effect-log.ts";
 
-import { layerHostLogPort } from "#worker/effect-log-port.ts";
-
+/** A time no wall clock reads, so only the worker's stamp can produce it. */
 const WORKER_LOG_TIME = DateTime.toEpochMillis(
   DateTime.makeUnsafe("2001-02-03T04:05:06Z"),
+);
+
+const captureLogTape = Effect.acquireRelease(
+  Effect.gen(function* () {
+    const captured = yield* Queue.unbounded<LogRecord>();
+    configureSync({
+      reset: true,
+      sinks: { capture: (record) => Queue.offerUnsafe(captured, record) },
+      loggers: [
+        { category: ["zotlit"], sinks: ["capture"], lowestLevel: "trace" },
+      ],
+    });
+    return captured;
+  }),
+  () => Effect.sync(() => resetSync()),
 );
 
 const hostPort = (): LogMessagePort => ({
@@ -33,10 +49,10 @@ const workerRecord = (
   ...overrides,
 });
 
-describe("pluginLogger", () => {
+describe("logTapeLogger", () => {
   it.effect("keeps the worker's timestamp on a record the host re-emits", () =>
     Effect.gen(function* () {
-      const captured = yield* capturedLogQueue;
+      const captured = yield* captureLogTape;
       const port = hostPort();
       yield* Layer.build(
         layerHostLogPort(port, {
@@ -53,14 +69,14 @@ describe("pluginLogger", () => {
       expect(record.category).toEqual(["zotlit", "db", "tags"]);
       expect(record.message).toEqual(["Unknown tag type ", 99, ""]);
       expect(record.properties).toEqual({ type: 99 });
-    }).pipe(Effect.scoped, Effect.provide(Logger.layer([pluginLogger]))),
+    }).pipe(Effect.scoped, Effect.provide(Logger.layer([logTapeLogger]))),
   );
 
   it.effect(
-    "renders the template of a record without a LogTimestamp at the Effect clock's time",
+    "leaves a record without a LogTimestamp to LogTape's template parsing and clock",
     () =>
       Effect.gen(function* () {
-        const captured = yield* capturedLogQueue;
+        const captured = yield* captureLogTape;
 
         yield* Effect.logInfo("Opened {library.name}").pipe(
           Effect.annotateLogs({ library: { name: "ABCD" } }),
@@ -69,30 +85,27 @@ describe("pluginLogger", () => {
         const record = yield* Queue.take(captured);
 
         expect(record.message).toEqual(["Opened ", "ABCD", ""]);
-        const currentTimeMillis = yield* Clock.currentTimeMillis;
-        expect(record.timestamp).toBe(currentTimeMillis);
-      }).pipe(Effect.scoped, Effect.provide(Logger.layer([pluginLogger]))),
+        expect(record.timestamp).toBeGreaterThan(WORKER_LOG_TIME);
+      }).pipe(Effect.scoped, Effect.provide(Logger.layer([logTapeLogger]))),
   );
 });
 
 describe("library log sink in the renderer", () => {
-  it.effect(
-    "reaches the plugin logger through the sink the bridge installs",
-    () =>
-      Effect.gen(function* () {
-        const captured = yield* capturedLogQueue;
+  it.effect("reaches LogTape through the sink the bridge installs", () =>
+    Effect.gen(function* () {
+      const captured = yield* captureLogTape;
 
-        logLibrary({
-          level: "warn",
-          category: ["zotlit", "db", "tags"],
-          message: "Unknown tag type {type}",
-          properties: { type: 99 },
-        });
-        const record = yield* Queue.take(captured);
+      logLibrary({
+        level: "warn",
+        category: ["zotlit", "db", "tags"],
+        message: "Unknown tag type {type}",
+        properties: { type: 99 },
+      });
+      const record = yield* Queue.take(captured);
 
-        expect(record.level).toBe("warning");
-        expect(record.category).toEqual(["zotlit", "db", "tags"]);
-        expect(record.message).toEqual(["Unknown tag type ", 99, ""]);
-      }).pipe(Effect.scoped),
+      expect(record.level).toBe("warning");
+      expect(record.category).toEqual(["zotlit", "db", "tags"]);
+      expect(record.message).toEqual(["Unknown tag type ", 99, ""]);
+    }).pipe(Effect.scoped),
   );
 });

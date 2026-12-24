@@ -1,15 +1,13 @@
 import { describe, expect, it } from "vitest";
 
-import { anything } from "@zotlit/shared/__fixtures__/matchers";
-
-import type {
-  LiteratureNoteTarget,
-  WikilinkCitationContext,
-} from "./wikilink-citation.ts";
 import {
   citationOfRun,
   citationRuns,
   wikilinkCitation,
+} from "./wikilink-citation.ts";
+import type {
+  LiteratureNoteTarget,
+  WikilinkCitationContext,
 } from "./wikilink-citation.ts";
 
 const WANG: LiteratureNoteTarget = {
@@ -116,10 +114,12 @@ describe("wikilinkCitation", () => {
 });
 
 describe("citationRuns", () => {
+  /** One link of a stand-in surface: its name, and the text before it. */
   const link = (name: string, separatorBefore: string | null) => ({
     name,
     separatorBefore,
   });
+  /** Every named link writes a Citation; a link named "plain" writes none. */
   const runs = (links: { name: string; separatorBefore: string | null }[]) =>
     citationRuns(
       links,
@@ -161,6 +161,7 @@ describe("citationRuns", () => {
 });
 
 describe("citationOfRun", () => {
+  /** One run member; the surface it came from is nothing this reads. */
   const member = (linktext: string) => ({
     source: linktext,
     citation: wikilinkCitation(linktext, context())!,
@@ -169,7 +170,7 @@ describe("citationOfRun", () => {
   it("derives a lone fragment-less link as a parenthetical Citation", () => {
     expect(citationOfRun([member(WANG_LINK)])).toEqual({
       source: "[@wang2020]",
-      keys: anything(),
+      keys: expect.anything(),
       works: [WANG.indexedKey],
     });
   });

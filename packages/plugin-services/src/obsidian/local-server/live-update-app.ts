@@ -1,6 +1,11 @@
-import { Effect, Result, Schema } from "effect";
+// The Live Update service's routes on the Local Server: gates + routes, no
+// server lifecycle. The gates are scoped to the three Companion paths so a
+// service mounted beside these routes keeps its own gates.
+import { vValidator } from "@hono/valibot-validator";
+import type { Context, Next } from "hono";
+import { Hono } from "hono/tiny";
 
-import { withLogCategory } from "@zotlit/plugin-kernel/effect-log.ts";
+import { getLogger } from "@zotlit/plugin-kernel/log.ts";
 import { yieldToMain } from "@zotlit/plugin-kernel/yield-to-main.ts";
 import {
   batchUpdateRequestSchema,
@@ -8,113 +13,19 @@ import {
   notifyEventSchema,
   PROTOCOL_VERSION_HEADER,
   SOURCE_ID_HEADER,
-  SOURCE_MISMATCH_STATUS,
 } from "@zotlit/protocol";
 import type {
-  DbUpdated,
   ImportMode,
   NotifyEvent,
   NoteStatusResponse,
-  SourceMismatchResponse,
   UpdateScope,
 } from "@zotlit/protocol";
-import { decodeJson } from "@zotlit/shared/json";
 
-import * as HttpRouter from "./http-router.ts";
-import type { HttpServerRequest } from "./http-server-request.ts";
-import { pathname, RequestError } from "./http-server-request.ts";
-import * as Response from "./http-server-response.ts";
-import { checkProtocol } from "./protocol-compat.ts";
+import { rejectIncompatibleProtocol } from "./protocol-compat.ts";
 
-const JSON_CONTENT_TYPE =
-  /^application\/(?:[a-z.-]+\+)?json(?:;\s*[a-z0-9-]+=[^;]+)*$/i;
+const logger = getLogger("live-update");
 
-class BrowserRequestRefused extends Schema.TaggedError<
-  BrowserRequestRefused,
-  { readonly brand: unique symbol }
->()("BrowserRequestRefused", {}) {}
-class RouteUnavailable extends Schema.TaggedError<
-  RouteUnavailable,
-  { readonly brand: unique symbol }
->()("RouteUnavailable", {}) {}
-class ProtocolMismatch extends Schema.TaggedError<
-  ProtocolMismatch,
-  { readonly brand: unique symbol }
->()("ProtocolMismatch", {}) {}
-class SourceRefused extends Schema.TaggedError<
-  SourceRefused,
-  { readonly brand: unique symbol }
->()("SourceRefused", {
-  reason: Schema.Literals(["other-database", "online-library"]),
-}) {}
-class InvalidPayload extends Schema.TaggedError<
-  InvalidPayload,
-  { readonly brand: unique symbol }
->()("InvalidPayload", { issues: Schema.String }) {}
-
-type Failure =
-  | BrowserRequestRefused
-  | HttpRouter.RouteNotFound
-  | RouteUnavailable
-  | ProtocolMismatch
-  | SourceRefused
-  | RequestError
-  | InvalidPayload;
-
-function errorResponse(
-  error: Failure,
-  method: string,
-): Response.HttpServerResponse {
-  switch (error._tag) {
-    case "BrowserRequestRefused":
-      return Response.empty({ status: 403 });
-    case "RouteNotFound":
-      return Response.text("404 Not Found", { status: 404 });
-    case "RouteUnavailable":
-      return Response.empty({ status: 404 });
-    case "ProtocolMismatch":
-      return Response.empty({ status: 426 });
-    case "SourceRefused":
-      return method === "PUT"
-        ? Response.jsonUnsafe(
-            { reason: error.reason } satisfies SourceMismatchResponse,
-            { status: SOURCE_MISMATCH_STATUS },
-          )
-        : Response.empty();
-    case "RequestError":
-      return Response.text("Malformed JSON in request body", {
-        status: 400,
-        contentType: "text/plain;charset=UTF-8",
-      });
-    case "InvalidPayload":
-      return Response.jsonUnsafe({ issues: error.issues }, { status: 400 });
-  }
-}
-
-function jsonBody<S extends Schema.Decoder<unknown>>(
-  schema: S,
-  refusal: string,
-) {
-  const decode = Schema.decodeUnknownResult(schema);
-  return Effect.fnUntraced(function* (request: HttpServerRequest) {
-    let value: unknown = {};
-    if (JSON_CONTENT_TYPE.test(request.headers["content-type"] ?? "")) {
-      const text = yield* request.text;
-      value = yield* decodeJson(text).pipe(
-        Effect.mapError((cause) => RequestError.make({ cause })),
-      );
-    }
-    const result = decode(value);
-    if (Result.isSuccess(result)) return result.success;
-    const issues = result.failure.message;
-    yield* Effect.logWarning(refusal).pipe(
-      Effect.annotateLogs({ issues }),
-      withLogCategory("live-update"),
-    );
-    return yield* InvalidPayload.make({ issues });
-  });
-}
-
+/** Sender's raw profile/data dirs, present only when its debug logging is on. */
 function senderDirs(event: NotifyEvent): Record<string, string> {
   const out: Record<string, string> = {};
   if (event.profilePath !== undefined) out.profilePath = event.profilePath;
@@ -122,21 +33,19 @@ function senderDirs(event: NotifyEvent): Record<string, string> {
   return out;
 }
 
-export type DispatchedNotifyEvent = Exclude<NotifyEvent, DbUpdated>;
-
+/** The slice of {@link NoteIndex} the note-status query route reads. */
 export interface NoteStatusSource {
+  /** Resolves `true` once the first full scan ends, `false` when the server stops first. */
   whenIndexed(): Promise<boolean>;
   getIndexedItemKeys(): string[];
 }
 
 export interface LiveUpdateAppDeps {
-  hostname(): string;
+  /** `false` while the Live updates toggle is off — every route answers 404. */
   enabled(): boolean;
-  acceptedSourceIds(): readonly string[];
-  localItemIds(): boolean;
-  refusedForSource(): void;
+  sourceId(): string | null;
   noteIndex: NoteStatusSource;
-  onNotify(event: DispatchedNotifyEvent): void;
+  onNotify(event: NotifyEvent): void;
   onUpdateMany(event: {
     items: number[];
     scope: UpdateScope;
@@ -145,101 +54,101 @@ export interface LiveUpdateAppDeps {
   onImportNotes(event: { items: number[]; mode: ImportMode }): void;
 }
 
-function dnsName(name: string): string {
-  return name.toLowerCase().replace(/\.$/, "");
-}
+/** The paths the Companion talks to — the gates below cover exactly these. */
+const LIVE_UPDATE_PATHS = [
+  "/notify",
+  "/literature-notes",
+  "/zotero-notes",
+] as const;
 
-function acceptsHost(host: string | undefined, hostname: string): boolean {
-  if (host === undefined) return true;
-  const name = host.replace(/:\d+$/, "");
-  if (/^\d{1,3}(?:\.\d{1,3}){3}$/.test(name)) return true;
-  if (/^\[[a-f\d:.]+\]$/i.test(name)) return URL.canParse(`http://${name}`);
-  const dns = dnsName(name);
-  return dns === "localhost" || dns === dnsName(hostname);
-}
+export function createLiveUpdateApp(deps: LiveUpdateAppDeps): Hono {
+  const app = new Hono();
 
-export function liveUpdateApp(
-  deps: LiveUpdateAppDeps,
-): HttpRouter.Handler<never> {
-  const readNotify = jsonBody(
-    notifyEventSchema,
-    "Received notify event failed validation",
-  );
-  const readUpdate = jsonBody(
-    batchUpdateRequestSchema,
-    "Received literature-notes update failed validation",
-  );
-  const readImport = jsonBody(
-    importNotesRequestSchema,
-    "Received zotero-notes import failed validation",
-  );
-
-  const guard = Effect.fnUntraced(function* (request: HttpServerRequest) {
-    if (!deps.enabled()) return yield* RouteUnavailable.make({});
+  /** Answer 404 while the Live updates toggle is off, whatever else the server hosts. */
+  const gateEnabled = async (
+    c: Context,
+    next: Next,
+  ): Promise<Response | void> => {
+    if (!deps.enabled()) return c.body(null, 404);
+    await next();
+  };
+  /** Reject a request whose `X-Zotlit-Protocol-Version` header is incompatible. */
+  const gateProtocol = async (
+    c: Context,
+    next: Next,
+  ): Promise<Response | void> => {
     if (
-      yield* checkProtocol(
-        request.headers[PROTOCOL_VERSION_HEADER.toLowerCase()],
-        "live-update",
-        { transport: "http" },
+      rejectIncompatibleProtocol(
+        c.req.header(PROTOCOL_VERSION_HEADER),
+        logger,
+        {
+          transport: "http",
+        },
       )
     ) {
-      return yield* ProtocolMismatch.make({});
+      return c.body(null, 426);
     }
-    const expected = deps.acceptedSourceIds();
-    const received = request.headers[SOURCE_ID_HEADER.toLowerCase()];
-    if (received === undefined || !expected.includes(received)) {
-      yield* Effect.logWarning("Discarded request: source id mismatch").pipe(
-        Effect.annotateLogs({
-          expected,
-          received,
-        }),
-        withLogCategory("live-update"),
-      );
-      return yield* SourceRefused.make({
-        reason: deps.localItemIds() ? "other-database" : "online-library",
+    await next();
+  };
+  /** Discard a request whose `X-Zotlit-Source-Id` isn't the configured install. */
+  const gateSourceId = async (
+    c: Context,
+    next: Next,
+  ): Promise<Response | void> => {
+    const expected = deps.sourceId();
+    const received = c.req.header(SOURCE_ID_HEADER);
+    if (expected === null || received !== expected) {
+      logger.warn("Discarded request: source id mismatch", {
+        expected,
+        received,
       });
+      return c.body(null, 204);
     }
-    if (request.method !== "GET" && !deps.localItemIds()) {
-      yield* Effect.logWarning(
-        "Discarded request: it names items of Zotero on this computer, and the online library is the source",
-      ).pipe(
-        Effect.annotateLogs({ path: pathname(request) }),
-        withLogCategory("live-update"),
-      );
-      if (request.method === "PUT") deps.refusedForSource();
-      return yield* SourceRefused.make({ reason: "online-library" });
-    }
-  });
+    await next();
+  };
+  for (const path of LIVE_UPDATE_PATHS) {
+    app.use(path, gateEnabled, gateProtocol, gateSourceId);
+  }
 
-  const routes: HttpRouter.Route<Failure>[] = [
-    HttpRouter.route(
-      "POST",
+  app
+    .post(
       "/notify",
-      Effect.fnUntraced(function* (request: HttpServerRequest) {
-        const event = yield* readNotify(request);
-        yield* Effect.logDebug("Received notify event").pipe(
-          Effect.annotateLogs({
-            event: event.event,
-            ...senderDirs(event),
-          }),
-          withLogCategory("live-update"),
-        );
-        if (event.event !== "db/updated") deps.onNotify(event);
-        return Response.empty();
+      vValidator("json", notifyEventSchema, (result, c) => {
+        if (result.success) return;
+        logger.warn("Received notify event failed validation", {
+          issues: result.issues,
+        });
+        return c.json(result, 400);
       }),
-    ),
-    HttpRouter.route(
-      "PUT",
+      (c) => {
+        const event = c.req.valid("json");
+        logger.debug("Received notify event", {
+          event: event.event,
+          ...senderDirs(event),
+        });
+        deps.onNotify(event);
+        return c.body(null, 204);
+      },
+    )
+    // Fire-and-forget: the batch modal is interactive and long-running, so ack
+    // 204 immediately and let the subscriber drive it; never await the batch.
+    .put(
       "/literature-notes",
-      Effect.fnUntraced(function* (request: HttpServerRequest) {
-        const body = yield* readUpdate(request);
-        yield* Effect.logDebug("Received literature-notes update").pipe(
-          Effect.annotateLogs({
-            items: body.items.length,
-            scope: body.scope,
-          }),
-          withLogCategory("live-update"),
-        );
+      vValidator("json", batchUpdateRequestSchema, (result, c) => {
+        if (result.success) return;
+        logger.warn("Received literature-notes update failed validation", {
+          issues: result.issues,
+        });
+        return c.json(result, 400);
+      }),
+      (c) => {
+        const body = c.req.valid("json");
+        logger.debug("Received literature-notes update", {
+          items: body.items.length,
+          scope: body.scope,
+        });
+        // Decouple from the event loop to avoid the handler from blocking
+        // the main thread and let the response finish first.
         void yieldToMain().then(() => {
           deps.onUpdateMany({
             items: body.items,
@@ -249,55 +158,45 @@ export function liveUpdateApp(
               : { profileId: body.profileId }),
           });
         });
-        return Response.empty();
-      }),
-    ),
-    HttpRouter.route(
-      "PUT",
+        return c.body(null, 204);
+      },
+    )
+    .put(
       "/zotero-notes",
-      Effect.fnUntraced(function* (request: HttpServerRequest) {
-        const body = yield* readImport(request);
-        yield* Effect.logDebug("Received zotero-notes import").pipe(
-          Effect.annotateLogs({
-            items: body.items.length,
-            mode: body.mode,
-          }),
-          withLogCategory("live-update"),
-        );
+      vValidator("json", importNotesRequestSchema, (result, c) => {
+        if (result.success) return;
+        logger.warn("Received zotero-notes import failed validation", {
+          issues: result.issues,
+        });
+        return c.json(result, 400);
+      }),
+      (c) => {
+        const body = c.req.valid("json");
+        logger.debug("Received zotero-notes import", {
+          items: body.items.length,
+          mode: body.mode,
+        });
         void yieldToMain().then(() => {
           deps.onImportNotes({ items: body.items, mode: body.mode });
         });
-        return Response.empty();
-      }),
-    ),
-    HttpRouter.route(
-      "GET",
-      "/literature-notes",
-      Effect.fnUntraced(function* () {
-        if (!(yield* Effect.promise(() => deps.noteIndex.whenIndexed())))
-          return yield* RouteUnavailable.make({});
-        const keys = deps.noteIndex.getIndexedItemKeys();
-        yield* Effect.logDebug("Answered literature-notes status query").pipe(
-          Effect.annotateLogs({
-            keys: keys.length,
-          }),
-          withLogCategory("live-update"),
-        );
-        return Response.jsonUnsafe({ keys } satisfies NoteStatusResponse);
-      }),
-    ),
-  ];
-  const dispatch = HttpRouter.toHttpEffect(routes, { guard });
-  const handle: HttpRouter.Handler<Failure> = (request) =>
-    Object.hasOwn(request.headers, "origin") ||
-    Object.hasOwn(request.headers, "sec-fetch-site") ||
-    !acceptsHost(request.headers.host, deps.hostname())
-      ? Effect.fail(BrowserRequestRefused.make({}))
-      : dispatch(request);
-  return (request) =>
-    handle(request).pipe(
-      Effect.catch((error) =>
-        Effect.succeed(errorResponse(error, request.method)),
-      ),
-    );
+        return c.body(null, 204);
+      },
+    )
+    /**
+     * Answers the companion's note-status query from the live Note Index's
+     * Literature-Note key set. Awaits the index's first full scan so a
+     * startup-time query never reports an empty vault. A server that stops
+     * before the scan ends answers 404, as with Live updates off, so the
+     * Companion keeps the status it has instead of a part of the vault.
+     */
+    .get("/literature-notes", async (c) => {
+      if (!(await deps.noteIndex.whenIndexed())) return c.body(null, 404);
+      const keys = deps.noteIndex.getIndexedItemKeys();
+      logger.debug("Answered literature-notes status query", {
+        keys: keys.length,
+      });
+      return c.json({ keys } satisfies NoteStatusResponse);
+    });
+
+  return app;
 }

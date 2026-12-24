@@ -1,5 +1,6 @@
 import { runInNewContext } from "node:vm";
 
+/** Contains syntax that transforms have historically rewritten with captured helpers. */
 export async function serializationProbe() {
   const callback = async ({ value }: { value: number }) => {
     function increment(input: number): number { return input + 1; }
@@ -18,6 +19,5 @@ export async function serializationProbe() {
     }
     return { value: counter?.read(), disposed };
   };
-  const returned: unknown = await runInNewContext(`(${callback.toString()})(context)`, { context: { value: 41 } });
-  return returned;
+  return await runInNewContext(`(${callback.toString()})(context)`, { context: { value: 41 } });
 }

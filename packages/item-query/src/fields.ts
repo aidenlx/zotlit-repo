@@ -1,17 +1,20 @@
+// The field registry of Item Query: each built-in field with its shape, its
+// hydration needs, and its projection, sort, and filter readers.
 import {
   creatorFieldModeToName,
   creatorTypePriority,
   parseItemDate,
+  parseOriginalDate,
   tagTypeToName,
 } from "@zotlit/db";
+import type { ItemDate } from "@zotlit/db";
 import type {
-  ActivitySignals,
   HydratedCreator,
   HydratedItem,
   HydrateRelation,
   ScanRow,
 } from "@zotlit/db/item-query";
-import { ZOTERO_DATE_FIELDS } from "@zotlit/zotero-types";
+import { FIELD_ALIASES, ZOTERO_DATE_FIELDS } from "@zotlit/zotero-types";
 import { FIELD_LABELS } from "@zotlit/zotero-types/field-labels";
 
 import type { QueryAnnotation } from "./annotation-fields.ts";
@@ -27,8 +30,8 @@ import {
   timestamp,
 } from "./filter-dates.ts";
 import type { FilterRegistry } from "./filter-plan.ts";
-import type { FilterValue, FilterValueType } from "./filter-values.ts";
 import { isQueryRecord } from "./filter-values.ts";
+import type { FilterValue, FilterValueType } from "./filter-values.ts";
 import { keyField, indexedKeyField } from "./key-fields.ts";
 import { libraryField } from "./library-field.ts";
 import type { QueryNote } from "./note-fields.ts";
@@ -44,24 +47,34 @@ import { noteVocabulary } from "./record-vocabularies.ts";
 import type { ProjectionValue } from "./request.ts";
 import type { ProjectionJson } from "./value-text.ts";
 
+/**
+ * One Item while the engine reads it: its scan row and the values hydration
+ * loaded for it.
+ */
 export interface QueryItem {
   readonly scan: ScanRow;
   readonly lastUse?: number;
   readonly groupID: number | null;
   readonly hydrated: HydratedItem;
-  readonly activity?: ActivitySignals;
+  /** The custom fields of the source, for the complete `custom` object. */
   readonly customFieldNames: readonly string[];
   readonly attachments?: readonly QueryAttachment[];
   readonly annotations?: readonly QueryAnnotation[];
   readonly notes?: readonly QueryNote[];
 }
 
+/** The JSON type of a scalar value in a Query Row. */
 export type ScalarType = "string" | "number" | "boolean";
 
+/**
+ * The structure of a value, which decides the Projection Paths below a field
+ * and the JSON types of the Item Query Schema. `custom-fields` is an object
+ * whose keys are the custom fields of the source, each one a `value`.
+ */
 export type ValueShape =
   | {
       readonly kind: "record";
-      readonly vocabulary: () => RecordVocabulary<never, unknown>;
+      readonly vocabulary: () => RecordVocabulary<any, any>;
     }
   | { readonly kind: "scalar"; readonly type: ScalarType }
   | { readonly kind: "json" }
@@ -72,21 +85,32 @@ export type ValueShape =
   | { readonly kind: "list"; readonly element: ValueShape }
   | { readonly kind: "custom-fields"; readonly value: ValueShape };
 
+/**
+ * What hydration loads for a field. `custom: "all"` loads every custom field
+ * of the source.
+ */
 export interface FieldNeeds {
   readonly builtIn?: readonly string[];
   readonly custom?: readonly string[] | "all";
   readonly relations?: readonly HydrateRelation[];
-  readonly activity?: true;
   readonly attachments?: readonly AttachmentNeeds[];
   readonly annotations?: readonly AnnotationNeeds[];
   readonly notes?: readonly NoteNeeds[];
 }
 
+/**
+ * The value of a Sortable Field for one Item. One field gives one type; `null`
+ * is a missing value. Strings compare in the Item Query string order.
+ */
 export type SortKey = string | number | boolean | null;
 
+/**
+ * One entry of the field registry. Validation, execution, and the Item Query
+ * Schema read the same entries, so a field exists only here.
+ */
 export interface FieldDefinition<Item = QueryItem, Needs = FieldNeeds> {
   readonly description?: string;
-  readonly relation?: () => RecordVocabulary<never, unknown>;
+  readonly relation?: () => RecordVocabulary<any, any>;
   readonly project?: (
     item: Item,
     rest: readonly PathSegment[],
@@ -94,15 +118,37 @@ export interface FieldDefinition<Item = QueryItem, Needs = FieldNeeds> {
   readonly filterNeeds?: Needs;
   readonly navigation?: FilterNavigation<Needs>;
   readonly shape: ValueShape;
+  /** Documented forms of a text value, with placeholders for variable parts. */
   readonly valueForms?: readonly string[];
+  /** What hydration loads for a path that starts at this field. */
   readonly needs: (rest: readonly PathSegment[]) => Needs;
+  /** Reads the complete value of the field. */
   readonly read: (item: Item) => ProjectionValue;
+  /**
+   * Present on a Sortable Field: the value that orders the Item. Hydration
+   * loads `needs([])` before it runs. The Query Clock places a calendar-day
+   * `accessDate` at its start in the query time zone.
+   */
   readonly sortKey?: (item: Item, clock: QueryClock) => SortKey;
+  /**
+   * Present on a Sortable Field whose sort key is another value than the one
+   * it projects: the key, from the projected value. {@link sortKey} reads
+   * the key through it, so the two cannot differ.
+   */
   readonly valueSortKey?: (value: ProjectionJson) => SortKey;
+  /**
+   * Present on a field that a Filter Expression can read. Hydration loads
+   * `needs([])` before it runs.
+   */
   readonly filter?: FilterValueDefinition<Item>;
 }
 
+/**
+ * The value of a field in a Filter Expression. Creator, Tag, and Collection
+ * lists hold text; cross-dataset Relation Lists hold records.
+ */
 export interface FilterValueDefinition<Item = QueryItem> {
+  /** The type of the value when the Item has one. */
   readonly type: Exclude<FilterValueType, "null">;
   readonly read: (item: Item) => FilterValue;
 }
@@ -110,10 +156,12 @@ export interface FilterValueDefinition<Item = QueryItem> {
 const STRING: ValueShape = { kind: "scalar", type: "string" };
 const NUMBER: ValueShape = { kind: "scalar", type: "number" };
 
+/** The structured value of a Zotero date field, from the template vocabulary. */
 const DATE_SHAPE: ValueShape = {
   kind: "object",
   keys: {
     kind: STRING,
+    // The ISO date or year-month; null for a year-only or text date.
     value: STRING,
     year: NUMBER,
     month: NUMBER,
@@ -125,6 +173,7 @@ const DATE_SHAPE: ValueShape = {
 
 const NO_NEEDS = (): FieldNeeds => ({});
 
+/** A field that the scan row holds: hydration loads nothing for it. */
 function fromScan(readers: {
   read: (row: ScanRow) => ProjectionValue;
   sortKey: (row: ScanRow) => SortKey;
@@ -132,6 +181,7 @@ function fromScan(readers: {
 }): FieldDefinition {
   const { read, sortKey, filter } = readers;
   return {
+    // The item type name, or a timestamp as an ISO string on the wire.
     shape: STRING,
     needs: NO_NEEDS,
     read: (item) => read(item.scan),
@@ -140,6 +190,10 @@ function fromScan(readers: {
   };
 }
 
+/**
+ * A timestamp of the scan row. A stored value that SQLite cannot parse is
+ * null in projection, filter, and sort.
+ */
 function scanTimestamp(column: "dateAdded" | "dateModified"): FieldDefinition {
   const instant = (row: ScanRow) => {
     const milliseconds = row[column];
@@ -160,6 +214,7 @@ function scanTimestamp(column: "dateAdded" | "dateModified"): FieldDefinition {
   });
 }
 
+/** A built-in Zotero field; a base field resolves through its aliases. */
 function zoteroField(name: string): FieldDefinition {
   const builtIn = [name];
   const read = (item: QueryItem) => item.hydrated.fields.get(name) ?? null;
@@ -173,19 +228,29 @@ function zoteroField(name: string): FieldDefinition {
       filter: { type: "string", read },
     };
   }
+  const parse =
+    (FIELD_ALIASES[name] ?? name) === "originalDate"
+      ? parseOriginalDate
+      : parseItemDate;
   return {
     shape: DATE_SHAPE,
     needs: () => ({ builtIn }),
-    read: (item) => dateValue(read(item)),
-    sortKey: (item) => firstDay(dateValue(read(item)) as ProjectionJson),
+    read: (item) => dateValue(parse(read(item))),
+    sortKey: (item) => firstDay(dateValue(parse(read(item))) as ProjectionJson),
     valueSortKey: firstDay,
+    // A calendar date at the precision the Item gives.
     filter: {
       type: "date",
-      read: (item) => fromItemDate(parseItemDate(read(item))),
+      read: (item) => fromItemDate(parse(read(item))),
     },
   };
 }
 
+/**
+ * Zotero's `accessDate`: one date in projection, sort, and filter, a timestamp
+ * or a calendar day. A calendar day sorts from its start in the query time
+ * zone. A stored value that does not parse is null in all three.
+ */
 function accessDateField(
   builtIn: readonly string[],
   read: (item: QueryItem) => string | null,
@@ -209,11 +274,13 @@ function accessDateField(
 
 function isDateField(name: string): boolean {
   const dateFields: readonly string[] = ZOTERO_DATE_FIELDS;
-  return dateFields.includes(name);
+  return (
+    dateFields.includes(name) || dateFields.includes(FIELD_ALIASES[name] ?? "")
+  );
 }
 
-function dateValue(raw: string | null): ProjectionValue {
-  const date = parseItemDate(raw);
+/** A Zotero multipart date as a structured value; `null` without a date. */
+function dateValue(date: ItemDate | null): ProjectionValue {
   if (!date) return null;
   return {
     kind: date.kind,
@@ -226,6 +293,11 @@ function dateValue(raw: string | null): ProjectionValue {
   };
 }
 
+/**
+ * The first day a Zotero date, as {@link dateValue} gives it, can mean, as
+ * the number `yyyymmdd`: a year sorts as its 1 January. `null` for a date
+ * without a year and for no date.
+ */
 function firstDay(date: ProjectionJson): SortKey {
   if (!isJsonRecord(date) || typeof date.year !== "number") return null;
   return dayKey({
@@ -241,6 +313,13 @@ function isJsonRecord(
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
+/**
+ * The key the engine sorts the Sortable Field `name` by, from the value it
+ * projects for a record: two records tie on the field where their keys are
+ * equal, though their values may show differently, as the dates `2024` and
+ * `2024-01-01` do. A key the Query Clock places, as a calendar-day
+ * `accessDate`'s, is the projected value itself.
+ */
 export function projectedSortKey(name: string, value: ProjectionJson): SortKey {
   const definition = FIELDS.get(name);
   if (definition?.valueSortKey) return definition.valueSortKey(value);
@@ -248,6 +327,7 @@ export function projectedSortKey(name: string, value: ProjectionJson): SortKey {
   return JSON.stringify(value);
 }
 
+/** The shape of the value of one custom field. */
 export const CUSTOM_FIELD_VALUE_SHAPE: ValueShape = STRING;
 
 const customField: FieldDefinition = {
@@ -263,6 +343,7 @@ const customField: FieldDefinition = {
     ),
 };
 
+/** One Creator in the template vocabulary. */
 const CREATOR_SHAPE: ValueShape = {
   kind: "object",
   keys: {
@@ -284,16 +365,22 @@ const creatorsField: FieldDefinition = {
   },
 };
 
+/** The Creator has a one-field (institutional) name, held in `lastName`. */
 function isOneFieldName(creator: HydratedCreator): boolean {
   return creatorFieldModeToName(creator.fieldMode) === "nameOnly";
 }
 
+/** The display name of a Creator: the one-field name, or given then family. */
 function fullName(creator: HydratedCreator): string {
   return isOneFieldName(creator)
     ? creator.lastName
     : `${creator.firstName} ${creator.lastName}`.trim();
 }
 
+/**
+ * A Creator as the template vocabulary gives it: a one-field name is
+ * `literal`, a two-field name is `given` and `family`.
+ */
 function templateCreator(creator: HydratedCreator): ProjectionValue {
   if (isOneFieldName(creator)) {
     return {
@@ -313,6 +400,12 @@ function templateCreator(creator: HydratedCreator): ProjectionValue {
   };
 }
 
+/**
+ * The first author of an Item: the first of its Primary Creators, the creators
+ * of the first role in the priority chain that the Item has. The chain starts
+ * at the primary creator type of the item type, then `editor`, `director`, and
+ * `contributor`, as the template `authors` (ADR 0074).
+ */
 function firstAuthor(item: QueryItem): HydratedCreator | undefined {
   const creators = item.hydrated.creators ?? [];
   const primaryType =
@@ -324,6 +417,10 @@ function firstAuthor(item: QueryItem): HydratedCreator | undefined {
   return undefined;
 }
 
+/**
+ * A Creator, as {@link templateCreator} gives it, as it sorts: the family
+ * name then the given name; a one-field name sorts as a family.
+ */
 function creatorSortKey(creator: ProjectionJson): SortKey {
   if (!isJsonRecord(creator)) return null;
   const { family, given, literal } = creator;
@@ -379,6 +476,7 @@ const firstAuthorField: FieldDefinition = {
   },
 };
 
+/** One Tag in the template vocabulary. */
 const TAG_SHAPE: ValueShape = {
   kind: "object",
   keys: { name: STRING, type: STRING },
@@ -400,6 +498,11 @@ const tagsField: FieldDefinition = {
   },
 };
 
+/**
+ * Each live Collection an Item is filed in directly, as its root-first path:
+ * the names from the top-level Collection down, joined by `/` without escaping
+ * (ADR 0040).
+ */
 const collectionPaths = (item: QueryItem): string[] =>
   (item.hydrated.collections ?? [])
     .map((path) => path.join("/"))
@@ -419,6 +522,7 @@ const attachmentsField: FieldDefinition = recordField({
   needs: (attachments) => ({ attachments }),
 });
 
+/** The newest read of a live child Attachment, in milliseconds. */
 function lastRead(item: QueryItem): number | null {
   let latest: number | null = null;
   for (const attachment of item.attachments ?? []) {
@@ -457,18 +561,23 @@ const LAST_ACTIVITY_SOURCES = [
   "use",
 ] as const;
 
+/** The kind of signal that set Last Activity. */
 export type LastActivitySource = (typeof LAST_ACTIVITY_SOURCES)[number];
 
+/** The newest work on the paper and its signal; `null` without one. */
 function lastActivity(
   item: QueryItem,
 ): { readonly at: number; readonly source: LastActivitySource } | null {
-  const { read, note, annotation, added } = item.activity ?? NO_ACTIVITY;
+  // A Zotero tie keeps the read, then the note edit, then the addition. A Use
+  // wins a tie: it names the action in Obsidian.
   const signals: [number | null, LastActivitySource][] = [
-    [read, "read"],
-    [note, "note"],
-    [annotation, "annotation"],
-    [added, "added"],
+    [lastRead(item), "read"],
   ];
+  for (const note of item.notes ?? [])
+    signals.push([note.scan.dateModified, "note"]);
+  for (const annotation of item.annotations ?? [])
+    signals.push([annotation.scan.dateModified, "annotation"]);
+  signals.push([item.scan.dateAdded, "added"]);
   let latest: { at: number; source: LastActivitySource } | null = null;
   for (const [at, source] of signals)
     if (at !== null && (latest === null || at > latest.at))
@@ -482,14 +591,11 @@ function lastActivity(
 const lastActivityAt = (item: QueryItem): number | null =>
   lastActivity(item)?.at ?? null;
 
-const NO_ACTIVITY: ActivitySignals = {
-  added: null,
-  read: null,
-  note: null,
-  annotation: null,
-};
-
-const LAST_ACTIVITY_NEEDS = (): FieldNeeds => ({ activity: true });
+const LAST_ACTIVITY_NEEDS = (): FieldNeeds => ({
+  attachments: [{}],
+  notes: [{}],
+  annotations: [{}],
+});
 
 const lastActivityField: FieldDefinition = {
   description:
@@ -527,6 +633,7 @@ const lastActivitySourceField: FieldDefinition = {
   },
 };
 
+/** Fields that read the request's Uses, so only Item Query offers them. */
 export const ACTIVITY_FIELDS: ReadonlySet<string> = new Set([
   "lastActivity",
   "lastActivitySource",
@@ -536,6 +643,7 @@ const FIELDS: ReadonlyMap<string, FieldDefinition> = new Map<
   string,
   FieldDefinition
 >([
+  // Every built-in Zotero field of the bundled schema, with its aliases.
   ...Object.keys(FIELD_LABELS["en-US"]).map(
     (name) => [name, zoteroField(name)] as const,
   ),
@@ -581,6 +689,7 @@ const FIELDS: ReadonlyMap<string, FieldDefinition> = new Map<
   ],
 ]);
 
+/** The projection of a request that names no fields. */
 export const DEFAULT_FIELDS: readonly string[] = [
   "itemType",
   "title",
@@ -593,6 +702,7 @@ export function fieldDefinition(name: string): FieldDefinition | undefined {
   return FIELDS.get(name);
 }
 
+/** A built-in name as a Filter Expression reads it. */
 export type FilterField<Item = QueryItem, Needs = FieldNeeds> =
   | {
       readonly filterable: true;
@@ -603,12 +713,18 @@ export type FilterField<Item = QueryItem, Needs = FieldNeeds> =
     }
   | { readonly filterable: false };
 
+/**
+ * The built-in meaning of a bare name in a Filter Expression: a field with a
+ * filter value, or a field that a filter cannot read. `undefined` for a name
+ * that is not built in.
+ */
 export function filterField(name: string): FilterField | undefined {
   const definition = FIELDS.get(name);
   if (!definition) return undefined;
   return definitionFilter(definition);
 }
 
+/** The value of one custom field in a Filter Expression, by exact source name. */
 export function customFilterValue(name: string): {
   value: FilterValueDefinition;
   needs: FieldNeeds;
@@ -627,8 +743,15 @@ export const itemFilterRegistry: FilterRegistry<QueryItem, FieldNeeds> = {
   custom: customFilterValue,
 };
 
+/** Every built-in field name. */
 export const BUILT_IN_NAMES: readonly string[] = [...FIELDS.keys()];
 
+/**
+ * The bare name reads the stored value of one built-in Zotero field as a
+ * string, resolved through the field's aliases: its filter value is a string
+ * and hydration loads that one field. The field-value candidate leaf reads
+ * these fields.
+ */
 export function isStoredStringField(name: string): boolean {
   const definition = FIELDS.get(name);
   if (definition?.filter?.type !== "string") return false;
@@ -636,7 +759,7 @@ export function isStoredStringField(name: string): boolean {
   return (
     needs.builtIn?.length === 1 &&
     needs.builtIn[0] === name &&
-    needs.custom === undefined &&
+    !needs.custom &&
     !needs.relations
   );
 }

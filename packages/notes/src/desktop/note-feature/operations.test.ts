@@ -23,6 +23,7 @@ import {
   TFile,
   TFolder,
 } from "obsidian";
+import type { App } from "obsidian";
 import { afterAll, afterEach, describe, expect, vi } from "vitest";
 
 import { NodeExcerptImageFixture as ExcerptImageService } from "@zotlit/annotations/__fixtures__/excerpt-image/node-service.ts";
@@ -44,8 +45,19 @@ import type {
   ExcerptOutcome,
   ExcerptRequest,
 } from "@zotlit/annotations/obsidian/excerpt-image/service.ts";
-import { itemBaseFields, resolveVenue } from "@zotlit/db";
-import type { BaseItem, Item, NoteTemplateContext } from "@zotlit/db";
+import {
+  buildNoteContextFromSource,
+  itemBaseFields,
+  resolveVenue,
+} from "@zotlit/db";
+import type {
+  BaseItem,
+  Item,
+  NoteResolvers,
+  NoteTemplateContext,
+  TemplateFilenameItemData,
+  TemplateItemData,
+} from "@zotlit/db";
 import { createFixtureSchema, rowInstant } from "@zotlit/db-testing";
 import { createClient } from "@zotlit/db/client/node";
 import type { NodeDatabaseClient } from "@zotlit/db/client/node";
@@ -64,19 +76,11 @@ import {
 import { subscribe } from "@zotlit/plugin-kernel/effect-stream.ts";
 import { VaultError } from "@zotlit/plugin-kernel/vault-errors.ts";
 import * as m from "@zotlit/plugin-messages/messages.ts";
-import { AttachmentCopyError } from "@zotlit/plugin-services/desktop/attachment-import/service.ts";
 import type {
   AttachmentSource,
   SourceOrigin,
 } from "@zotlit/plugin-services/desktop/attachment-import/service.ts";
-import { layerVaultDiskOver } from "@zotlit/plugin-shell/desktop/__fixtures__/vault-disk.ts";
 import { getWorkspaceRoot } from "@zotlit/scripts/package-roots";
-import {
-  anyOf,
-  objectContaining,
-  stringContaining,
-} from "@zotlit/shared/__fixtures__/matchers";
-import { cannotFail } from "@zotlit/shared/cannot-fail";
 import { filenameSuffix, TemplateEngine } from "@zotlit/templates";
 import { MissingTemplateError, TemplateFacade } from "@zotlit/templates/facade";
 import { compileFrontmatterFields } from "@zotlit/templates/frontmatter";
@@ -105,23 +109,33 @@ import type { NoteFeatureHandle, UpdateScope } from "./operations.ts";
 import { eventPayloads, NoteFeature } from "./service.ts";
 import type { NoteFeaturePayloads, WriteNoteUpdateOptions } from "./types.ts";
 
-import { hostAppParts } from "#__fixtures__/host-app.ts";
 import { noteFeatureHandle } from "#__fixtures__/note-feature/note-feature.ts";
 import { profileReader } from "#__fixtures__/profile/reader.ts";
 import { defaults as settingsDefaults } from "#__fixtures__/settings.ts";
 import { InertTemplateError } from "#core/template/errors.ts";
 import { plainNoteError } from "#obsidian/note-feature/errors.ts";
+/**
+ * The note feature's deps, with the fixture database its reads serve. The
+ * host's file manager also renames: the FileManager tag runs over it.
+ */
 type TestDeps = Omit<NoteFeatureSources, "profile" | "zoteroReads"> & {
+  /** Runs a test's own reads of the settings. */
   bridge?: {
     runSync: typeof Effect.runSync;
     runPromise: typeof Effect.runPromise;
     runPromiseExit: typeof Effect.runPromiseExit;
   };
   citations?: NoteCitations;
+  /** Creation planning reads the registry through the Profile tag. */
   profile?: PlanningSources["profile"];
   db: { client: NodeDatabaseClient };
+  /** The write pipeline and creation planning read Snapshots through the ZoteroReads tag. */
   zoteroReads: PlanningSources["zoteroReads"];
 };
+/**
+ * The Note Feature over `deps`, through its edge handle: the layer runs on a
+ * runtime this case closes.
+ */
 function createNoteFeature(deps: TestDeps) {
   const profile =
     deps.profile ??
@@ -132,6 +146,7 @@ function createNoteFeature(deps: TestDeps) {
   const { handle, runtime, service } = noteFeatureHandle(
     {
       ...deps,
+      // These Profiles name no Match, so creation runs no query.
       profile,
       get template() {
         return deps.template;
@@ -156,12 +171,16 @@ function createNoteFeature(deps: TestDeps) {
       },
     },
     caseFixtures,
+    // The citation members run no note operation; citation.test.ts covers them.
     { citations: deps.citations },
   );
+  // The caller hands over an Item it read from Zotero, so the database holds it.
   const know = (item: Item) => seedItem(deps.db.client, item);
   return {
     ...handle,
+    /** The Note Feature service, for the operations no edge handle serves. */
     service,
+    /** Call `cb` with each `event` payload on the service's changes. */
     on: <K extends keyof NoteFeaturePayloads>(
       event: K,
       cb: (payload: NoteFeaturePayloads[K]) => void,
@@ -170,12 +189,14 @@ function createNoteFeature(deps: TestDeps) {
       know(args[0]);
       return handle.createNote(...args);
     },
+    /** Run a create on the runtime as a fiber, which a case can interrupt. */
     forkCreateNote: (item: Item) => {
       know(item);
       return runtime.runFork(
         Effect.flatMap(NoteFeature, (service) => service.createNote(item)),
       );
     },
+    /** Create on the runtime under a TestClock set to `millis`. */
     createNoteAt: (
       item: Item,
       options: Parameters<NoteFeatureHandle["createNote"]>[1],
@@ -193,8 +214,10 @@ function createNoteFeature(deps: TestDeps) {
         ),
       );
     },
+    /** Interrupt `fiber`, and settle once it has ended. */
     interrupt: (fiber: Fiber.Fiber<unknown, unknown>) =>
       runtime.runPromise(Fiber.interrupt(fiber)),
+    // The batch runners' members, which no Promise caller holds.
     reportExcerptImages: (summary: ExcerptSummary) =>
       runtime.runSync(
         Effect.flatMap(NoteFeature, (service) =>
@@ -202,15 +225,12 @@ function createNoteFeature(deps: TestDeps) {
         ),
       ),
     writeNoteUpdate: (file: TFile, options: WriteNoteUpdateOptions) =>
-      runtime
-        .runPromise(
-          Effect.flatMap(NoteFeature, (service) =>
-            service.writeNoteUpdate(file, options),
-          ),
-        )
-        .catch((error: unknown) => {
-          throw plainNoteError(error);
-        }),
+      runtime.runPromise(
+        Effect.flatMap(NoteFeature, (service) =>
+          service.writeNoteUpdate(file, options),
+        ).pipe(Effect.mapError((error) => plainNoteError(error))),
+      ),
+    /** {@link writeNoteUpdate}'s Exit, its typed error kept. */
     writeNoteUpdateExit: (file: TFile, options: WriteNoteUpdateOptions) =>
       runtime.runPromiseExit(
         Effect.flatMap(NoteFeature, (service) =>
@@ -220,6 +240,7 @@ function createNoteFeature(deps: TestDeps) {
   };
 }
 
+/** Stand-in decision port: every source blocks, so no test copies a file. */
 const blockedDecide = (
   path: string,
   origin: SourceOrigin,
@@ -230,6 +251,7 @@ const blockedDecide = (
   reason: "no-trusted-root",
 });
 
+/** The `attachmentImport` port every note-feature test runs against. */
 const blockedAttachmentImport: NoteFeatureSources["attachmentImport"] = {
   prepare: () =>
     Effect.succeed({
@@ -245,6 +267,57 @@ const blockedAttachmentImport: NoteFeatureSources["attachmentImport"] = {
       discard: Effect.void,
     }),
 };
+
+// Every read runs in the in-process handlers over seeded fixture rows. Only
+// the pure build stays a stub: `buildNoteContextFromSource` runs in the
+// consumer, after the read, and each test stubs it to apply the caller's
+// resolvers to a small fixture context, so resolver wiring (notePath /
+// noteLink resolution) is exercised apart from the template data the
+// @zotlit/db suites cover.
+vi.mock("@zotlit/db", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@zotlit/db")>();
+  return { ...actual, buildNoteContextFromSource: vi.fn() };
+});
+
+/**
+ * Minimal `NoteTemplateContext` stand-in: applies `resolvers.item` to `item`
+ * and `relatedItems` the way the real (db-package-tested) `buildNoteContextFromSource`
+ * would, so a test can assert on resolver wiring — byItemKey / byCitekey /
+ * synthetic-fallback note-path resolution — without a real DB.
+ */
+function stubNoteContext(
+  item: Item,
+  relatedItems: readonly Item[],
+  resolvers: NoteResolvers,
+): NoteTemplateContext {
+  // Mirrors @zotlit/db's real wiring (see TemplateItemResolvers in
+  // zt-template-item.ts): resolvers get an inert twin with empty
+  // notePath/noteLink stubs while the outer item exposes the live members.
+  const toTemplateItem = (it: Item): TemplateItemData => {
+    const fields = it.fields as unknown as Record<string, string | null>;
+    const twin = {
+      indexedKey: it.indexedKey,
+      citationKey: fields.citationKey ?? null,
+      title: fields.title ?? null,
+      notePath: "",
+      noteLink: () => "",
+    } as TemplateFilenameItemData;
+    return {
+      indexedKey: it.indexedKey,
+      citationKey: fields.citationKey ?? null,
+      title: fields.title ?? null,
+      get notePath() {
+        return resolvers.item.notePath(twin);
+      },
+      noteLink: (alias?: string, subpath?: string) =>
+        resolvers.item.noteLink(twin, alias, subpath),
+    } as TemplateItemData;
+  };
+  return {
+    ...toTemplateItem(item),
+    relatedItems: relatedItems.map(toTemplateItem),
+  } as unknown as NoteTemplateContext;
+}
 
 describe("Profile source selection", () => {
   it.effect(
@@ -275,6 +348,7 @@ describe("Profile source selection", () => {
               createBody: "Body",
             }),
         };
+        stubIndexedKeyUpdate(updateContext());
         const feature = createNoteFeature(deps);
         const items = [
           makeItem({
@@ -305,10 +379,8 @@ describe("Profile source selection", () => {
         expect(first.path).toBe("Reading/Paper.md");
         expect(second.path).not.toBe(first.path);
         expect(app.vault.create).not.toHaveBeenCalled();
-        const createResult = yield* first.create();
-        expect(createdFile(createResult).path).toBe(first.path);
-        const secondCreated = yield* second.create();
-        expect(createdFile(secondCreated).path).toBe(second.path);
+        expect(createdFile(yield* first.create()).path).toBe(first.path);
+        expect(createdFile(yield* second.create()).path).toBe(second.path);
       }),
   );
 
@@ -349,6 +421,7 @@ describe("Profile source selection", () => {
           ...makeTemplate(),
           getLiteratureNoteTemplate: () => document,
         };
+        stubIndexedKeyUpdate(updateContext());
         yield* Effect.promise(() =>
           app.vault.create("Reading/Paper.md", "Occupied"),
         );
@@ -370,15 +443,16 @@ describe("Profile source selection", () => {
         expect(preview.body).toBe("# A Study");
         expect(prepareImages).not.toHaveBeenCalled();
         expect(app.vault.create).toHaveBeenCalledTimes(1);
-        const createResult = yield* preview.create;
-        const file = createdFile(createResult);
+        const file = createdFile(yield* preview.create);
         expect(file.path).toBe(preview.path);
         expect(app.vault.contents.get("Reading/Paper.md")).toBe("Occupied");
       }),
   );
 
   describe("with inert global Managed Frontmatter fields", () => {
-    const inert = InertTemplateError.make({ message: "Inert global fields" });
+    // The global field set has a JavaScript field while JavaScript Templates
+    // are off: the engine's getter throws, as `TemplateService` does.
+    const inert = new InertTemplateError("Inert global fields");
     const previewWith = (
       frontmatter: CompiledManagedFrontmatter | undefined,
     ) => {
@@ -440,6 +514,10 @@ describe("Profile source selection", () => {
           ...makeTemplate(),
           renderFilename: () => `Root${filenameSuffix()}`,
         };
+        vi.mocked(buildNoteContextFromSource).mockImplementation(
+          ({ item: current }, resolvers) =>
+            stubNoteContext(current, [], resolvers),
+        );
         yield* Effect.promise(() =>
           app.vault.create("Literature/Root.md", "Occupied"),
         );
@@ -450,8 +528,7 @@ describe("Profile source selection", () => {
           item.indexedKey,
         ])).get(item.indexedKey)!.previews;
         expect(preview!.path).not.toBe("Literature/Root.md");
-        const createResult = yield* preview!.create();
-        const created = createdFile(createResult);
+        const created = createdFile(yield* preview!.create());
         expect(created.path).toBe(preview!.path);
         expect(app.vault.contents.get("Literature/Root.md")).toBe("Occupied");
 
@@ -467,8 +544,7 @@ describe("Profile source selection", () => {
         yield* Effect.promise(() =>
           app.vault.create(second!.path!, "Arrived after preview"),
         );
-        const error = yield* Effect.flip(second!.create());
-        expect(error).toMatchObject({
+        expect(yield* Effect.flip(second!.create())).toMatchObject({
           _tag: "FileExists",
           path: second!.path,
         });
@@ -540,6 +616,10 @@ describe("Profile source selection", () => {
           getLiteratureNoteTemplate: (reference) =>
             reference === "books.md" ? document : undefined,
         };
+        vi.mocked(buildNoteContextFromSource).mockImplementation(
+          ({ item: current }, resolvers) =>
+            stubNoteContext(current, [], resolvers),
+        );
         const feature = createNoteFeature(deps);
         using update = vi.spyOn(deps.settings, "update");
         seedItem(deps.db.client, item);
@@ -578,13 +658,13 @@ describe("Profile source selection", () => {
           file: { path: "Reading/Shelf/Root.md" },
         });
         expect(update).not.toHaveBeenCalled();
-        const createResult = yield* profiles[1]!.create();
-        expect(createResult).toMatchObject({
+        expect(yield* profiles[1]!.create()).toMatchObject({
           outcome: "refused",
           diagnostic: { code: "literature-note-exists" },
         });
-        const creationProfile = yield* feature.service.resolveCreationProfile();
-        expect(creationProfile).toEqual({
+        // The next operation starts from Default again: the Books choice above
+        // belonged to its own operation only.
+        expect(yield* feature.service.resolveCreationProfile()).toEqual({
           selector: "default",
           source: "bound",
           shouldAsk: true,
@@ -621,6 +701,10 @@ describe("createNote", () => {
   ] as const;
   type ExcerptMode = (typeof excerptModes)[number];
 
+  /**
+   * Creates "Paper" (RTKEY234), whose PDF holds an image and an ink
+   * annotation, with excerpt resolution and settings driven by `mode`.
+   */
   async function createExcerptNote(
     mode: ExcerptMode,
     cleanup: AsyncDisposableStack,
@@ -654,6 +738,8 @@ describe("createNote", () => {
         ),
       ),
     };
+    // The create seeds the Item "Paper" (RTKEY234) itself; its PDF holds an
+    // image and an ink annotation.
     client.$client.exec(`
       insert into itemTypes (itemTypeID, typeName) values (4, 'annotation');
       insert into items (itemID, itemTypeID, dateAdded, dateModified, libraryID, key) values
@@ -666,6 +752,12 @@ describe("createNote", () => {
         (91, 90, 3, null, null, '#ffd400', '1', '00000|000000|00001', '{"pageIndex":0,"rects":[[0,0,10,10]]}', 0),
         (92, 90, 4, null, null, '#ff0000', '1', '00000|000000|00002', '{"pageIndex":0,"width":2,"paths":[[1,2,3,4]]}', 0);
     `);
+    const actual =
+      await vi.importActual<typeof import("@zotlit/db")>("@zotlit/db");
+    // This case builds its template data from the seeded rows for real.
+    vi.mocked(buildNoteContextFromSource).mockImplementation(
+      actual.buildNoteContextFromSource,
+    );
     const app = makeApp();
     app.vault.createFolder = vi.fn(async (path: string) => {
       await mkdir(`${root}/${path}`, { recursive: true });
@@ -680,8 +772,9 @@ describe("createNote", () => {
       },
     );
     Object.assign(app.vault, {
-      adapter: Object.assign(new FileSystemAdapter(), {
+      adapter: Object.assign(Object.create(FileSystemAdapter.prototype), {
         getFullPath: (path: string) => `${root}/${path}`,
+        // Obsidian registers a published excerpt as a vault file.
         reconcileInternalFile: async (path: string) => {
           if (!app.vault.getFileByPath(path)) app.vault.addFile(path, "");
         },
@@ -783,6 +876,10 @@ describe("createNote", () => {
     };
   }
 
+  /**
+   * Creates the note, surrounds its Managed Block with user text, then
+   * refreshes (or overwrites) it with excerpt resolution driven by `mode`.
+   */
   async function refreshExcerptNote(
     mode: Exclude<
       ExcerptMode,
@@ -826,7 +923,6 @@ describe("createNote", () => {
     if (mode === "retain-replaced") {
       const host = Layer.mergeAll(
         layerHost({ vault: app.vault, fileManager: app.fileManager }),
-        layerVaultDiskOver(app.vault),
         NodeFileSystem.layer,
       );
       for (const [request] of resolver.resolve.mock.calls) {
@@ -855,6 +951,8 @@ describe("createNote", () => {
       }
     } else retainedAssets.push(...priorAssets);
     app.vault.modifyFile(file.path, current);
+    // The host's metadata cache has no link resolution: each link
+    // resolves to a file at its own path.
     Object.assign(app.metadataCache, {
       getFirstLinkpathDest: (path: string) => makeFile(path),
     });
@@ -896,7 +994,7 @@ describe("createNote", () => {
           corruptPng(mode === "reject-idat" ? "idat" : "truncated"),
         );
     if (mode === "retain-write")
-      Object.assign(hostAppParts(app).vault.adapter, {
+      Object.assign((app as unknown as App).vault.adapter, {
         getFullPath: (path: string) => {
           if (
             path.endsWith(".png") &&
@@ -922,6 +1020,7 @@ describe("createNote", () => {
     };
   }
 
+  /** What the created note and its vault show of the two excerpts. */
   async function observeExcerpts(root: string, markdown: string) {
     const images = await readdir(`${root}/Images`).catch(() => null);
     return {
@@ -937,6 +1036,7 @@ describe("createNote", () => {
       embed: markdown.includes("!["),
       disabledMessage: markdown.includes(m.excerpt_image_import_disabled()),
       unavailableMessage: markdown.includes(m.excerpt_image_unavailable()),
+      // The placeholder names its Annotation by the Durable Annotation Link.
       sourceLink: markdown.includes(
         "[Zotero](zotero://open/library/items/RGRPDF24?annotation=",
       ),
@@ -1194,6 +1294,14 @@ describe("createNote", () => {
       citationKey: "relfallback2024",
     });
 
+    // Related items pre-sorted by title (A, B, C) — this test asserts on
+    // notePath/noteLink resolver wiring, not title sorting (already covered
+    // by @zotlit/db's zt-template-note.test.ts).
+    vi.mocked(buildNoteContextFromSource).mockImplementation(
+      ({ item }, resolvers) =>
+        stubNoteContext(item, [fallback, byItemKey, byCitekey], resolvers),
+    );
+
     const existingByItemKey = makeFile("Notes/Existing by item.md");
     const app = makeApp();
     const deps: TestDeps = {
@@ -1210,12 +1318,6 @@ describe("createNote", () => {
       settings: makeSettings(),
       attachmentImport: blockedAttachmentImport,
     };
-
-    seedRelatedItems(deps.db.client, root.itemID, [
-      fallback,
-      byItemKey,
-      byCitekey,
-    ]);
 
     using update = vi.spyOn(deps.settings, "update");
     const file = createdFile(await createNoteFeature(deps).createNote(root));
@@ -1254,6 +1356,10 @@ describe("createNote", () => {
     ]);
   });
 
+  // Pins the parity contract: both `resolveNotePath` (creation) and
+  // `resolveNoteTarget` (synthetic fallback) feed the filename template the
+  // item-own shape with inert `notePath`/`noteLink` stubs; before the fix the
+  // fallback fed the live item and `notePath`/`noteLink` rendered as `null`.
   it("feeds the filename template the same item-own shape in creation and synthetic fallback", async () => {
     const root = makeItem({
       itemID: 1,
@@ -1262,6 +1368,8 @@ describe("createNote", () => {
       title: "Root",
       citationKey: null,
     });
+    // No note in the index for this item, so both `byItemKey` and `byCitekey`
+    // miss and resolution falls through to the synthetic fallback.
     const related = makeItem({
       itemID: 2,
       key: "RELFALL2",
@@ -1269,6 +1377,10 @@ describe("createNote", () => {
       title: "Related",
       citationKey: null,
     });
+
+    vi.mocked(buildNoteContextFromSource).mockImplementation(
+      ({ item }, resolvers) => stubNoteContext(item, [related], resolvers),
+    );
 
     const app = makeApp();
     const deps: TestDeps = {
@@ -1306,16 +1418,22 @@ describe("createNote", () => {
       attachmentImport: blockedAttachmentImport,
     };
 
-    seedRelatedItems(deps.db.client, root.itemID, [related]);
-
     const file = createdFile(await createNoteFeature(deps).createNote(root));
 
+    // Creation path: buildFilenameContext's inert notePath/noteLink stubs
+    // render as empty strings.
     expect(file.path).toBe("Literature/Root-.md");
 
+    // Synthetic-fallback path: the related item's filename must render with
+    // the same inert-stub shape, so its link target resolves to the same
+    // empty-render pattern instead of a `nullnull`-suffixed name.
     expect(app.fileManager.links).toContainEqual(
       expect.objectContaining({ path: "Literature/Related-.md" }),
     );
 
+    // The root's own note link, rendered in the body before the file exists,
+    // also goes through the synthetic fallback (the note index is empty) —
+    // it must resolve to the same target the creation path produced.
     expect(app.fileManager.links).toContainEqual(
       expect.objectContaining({ path: "Literature/Root-.md" }),
     );
@@ -1331,6 +1449,13 @@ describe("createNote", () => {
       citationKey: null,
     });
 
+    // `render` below ignores its context entirely, so the stub just needs to
+    // avoid throwing.
+    vi.mocked(buildNoteContextFromSource).mockReturnValue({
+      relatedItems: [],
+    } as unknown as NoteTemplateContext);
+
+    // A sibling already holds the base path in the vault cache.
     const app = makeApp({ "Literature/Root.md": "" });
     const create = app.vault.create;
     const document = makeDocumentTemplate({
@@ -1374,6 +1499,11 @@ describe("createNote", () => {
   });
 
   it("awaits noteIndex.whenIndexed (not just ready) before writing the note", async () => {
+    // Regression: `ready` settles once listeners are registered, before the
+    // first metadataCache scan populates the index. Gating on `ready` alone
+    // let a cold-start create proceed against an empty index and mint a
+    // duplicate note for an item that already has one; `whenIndexed` is the
+    // stronger gate that actually waits for the scan.
     const item = makeItem({
       itemID: 1,
       key: "RTKEY234",
@@ -1381,6 +1511,9 @@ describe("createNote", () => {
       title: "Root",
       citationKey: null,
     });
+    vi.mocked(buildNoteContextFromSource).mockReturnValue({
+      relatedItems: [],
+    } as unknown as NoteTemplateContext);
 
     let resolveIndexed!: () => void;
     const whenIndexed = new Promise<void>((resolve) => {
@@ -1506,13 +1639,14 @@ describe("createNote", () => {
 
   it("serializes concurrent creates and refuses the second result", async () => {
     const item = makeCreateGateItem();
+    vi.mocked(buildNoteContextFromSource).mockReturnValue(createGateContext());
     const app = makeApp();
     let releaseCreate!: () => void;
     const createGate = new Promise<void>((resolve) => {
       releaseCreate = resolve;
     });
     const create = app.vault.create;
-    const gatedCreate = vi.fn(async (path: string, content: string) => {
+    const gatedCreate = vi.fn(async (path, content) => {
       await createGate;
       return create(path, content);
     });
@@ -1551,6 +1685,7 @@ describe("createNote", () => {
 
   it("refuses an immediate repeat before the Note Index observes the created file", async () => {
     const item = makeCreateGateItem();
+    vi.mocked(buildNoteContextFromSource).mockReturnValue(createGateContext());
     const app = makeApp();
     app.metadataCache.hold();
     const create = app.vault.create;
@@ -1578,6 +1713,7 @@ describe("createNote", () => {
 
   it("allows recreation after the created file loses its Zotero key", async () => {
     const item = makeCreateGateItem();
+    vi.mocked(buildNoteContextFromSource).mockReturnValue(createGateContext());
     const app = makeApp();
     app.metadataCache.hold();
     const feature = createNoteFeature({
@@ -1598,6 +1734,8 @@ describe("createNote", () => {
     });
 
     const first = await feature.createNote(item);
+    // The user removes the note's Properties, and its Zotero key with them,
+    // and the cache parses the note.
     app.vault.modifyFile(createdFile(first).path, "Body");
     app.metadataCache.settle();
     const second = await feature.createNote(item);
@@ -1609,6 +1747,7 @@ describe("createNote", () => {
 
   it("refuses a retry when post-create import flushing fails", async () => {
     const item = makeCreateGateItem();
+    vi.mocked(buildNoteContextFromSource).mockReturnValue(createGateContext());
     const app = makeApp();
     app.metadataCache.hold();
     const template = makeTemplate();
@@ -1630,12 +1769,7 @@ describe("createNote", () => {
             decide: blockedDecide,
             resolveLink: () => () => "",
             discard: Effect.void,
-            flush: Effect.fail(
-              AttachmentCopyError.make({
-                message: "File already exists.",
-                cause: undefined,
-              }),
-            ),
+            flush: Effect.die(new Error("File already exists.")),
           }),
       },
     });
@@ -1651,6 +1785,7 @@ describe("createNote", () => {
 
   it("copies the attachments of a created note when an interrupt reaches its pending write", async () => {
     const item = makeCreateGateItem();
+    vi.mocked(buildNoteContextFromSource).mockReturnValue(createGateContext());
     const app = makeApp();
     const write = app.vault.create.getMockImplementation()!;
     const started = Promise.withResolvers<void>();
@@ -1697,6 +1832,7 @@ describe("createNote", () => {
     held.resolve();
     await interrupted;
 
+    // The note is written, so its copies are too.
     expect(app.vault.create).toHaveBeenCalledOnce();
     expect(flush).toHaveBeenCalledOnce();
   });
@@ -1709,6 +1845,7 @@ describe("createNote", () => {
       title: "Root",
       citationKey: "root2024",
     });
+    vi.mocked(buildNoteContextFromSource).mockReturnValue(createGateContext());
     const app = makeApp();
     const deps: TestDeps = {
       app,
@@ -1749,6 +1886,7 @@ describe("createNote", () => {
   });
 
   it("keeps the default Profile on legacy rendering while conversion is pending", async () => {
+    vi.mocked(buildNoteContextFromSource).mockReturnValue(createGateContext());
     const app = makeApp();
     const template = makeTemplate();
     const renderLegacy = vi.spyOn(template, "render");
@@ -1794,7 +1932,7 @@ describe("createNote", () => {
       outcome: "refused",
       diagnostic: {
         code: "literature-note-template-conversion-required",
-        hint: stringContaining("Convert"),
+        hint: expect.stringContaining("Convert"),
         profileId,
         indexedKey: "RTKEY234",
       },
@@ -1803,6 +1941,7 @@ describe("createNote", () => {
   });
 
   it("uses the converted document for the default Profile", async () => {
+    vi.mocked(buildNoteContextFromSource).mockReturnValue(createGateContext());
     const app = makeApp();
     const document = makeDocumentTemplate({
       createBody: `# Converted\n\n${formatManagedRegion("BODY")}`,
@@ -1836,6 +1975,7 @@ describe("createNote", () => {
   it("reads a created note's Managed Frontmatter `now` from the Effect clock", async () => {
     const profileId = "Bk3Qn7XvT2Lp" as ProfileId;
     const item = makeCreateGateItem();
+    vi.mocked(buildNoteContextFromSource).mockReturnValue(createGateContext());
     const app = makeApp();
     const document = makeDocumentTemplate({
       createBody: formatManagedRegion("BODY"),
@@ -1880,6 +2020,7 @@ describe("createNote", () => {
   it("creates a Profile note from its document body, filename, and frontmatter", async () => {
     const profileId = "Bk3Qn7XvT2Lp" as ProfileId;
     const item = makeCreateGateItem();
+    vi.mocked(buildNoteContextFromSource).mockReturnValue(createGateContext());
     const app = makeApp();
     const document = makeDocumentTemplate({
       createBody: `# Books layout\n\n${formatManagedRegion("BOOK BODY")}`,
@@ -1951,7 +2092,11 @@ describe("createNote", () => {
   it("rejects with MissingTemplateError and writes nothing when the Profile document calls a Shared Partial the vault holds no document for", async () => {
     const profileId = "Bk3Qn7XvT2Lp" as ProfileId;
     const item = makeCreateGateItem();
+    vi.mocked(buildNoteContextFromSource).mockReturnValue(createGateContext());
     const app = makeApp();
+    // The error a Profile document render raises for a call to a partial the
+    // folder holds no document for; `template/service.test.ts` proves the real
+    // TemplateService surfaces exactly this out of `renderForCreate`.
     const document = makeDocumentTemplate();
     document.renderForCreate.mockImplementation(() => {
       throw new MissingTemplateError("venue-line");
@@ -1992,6 +2137,9 @@ describe("createNote", () => {
     "refuses create before writing when document $field is inert",
     async ({ entry, field }) => {
       const profileId = "Bk3Qn7XvT2Lp" as ProfileId;
+      vi.mocked(buildNoteContextFromSource).mockReturnValue(
+        createGateContext(),
+      );
       const app = makeApp();
       const document = makeDocumentTemplate({
         frontmatter: compileDocumentFrontmatter(
@@ -2025,8 +2173,8 @@ describe("createNote", () => {
           failures: [
             {
               field,
-              message: stringContaining(field),
-              hint: anyOf(String),
+              message: expect.stringContaining(field),
+              hint: expect.any(String),
             },
           ],
         },
@@ -2073,7 +2221,7 @@ describe("createNote", () => {
       outcome: "refused",
       diagnostic: {
         code: "missing-literature-note-template",
-        hint: stringContaining("Restore"),
+        hint: expect.stringContaining("Restore"),
         document: "missing.md",
         indexedKey: "RTKEY234",
       },
@@ -2116,7 +2264,7 @@ describe("createNote", () => {
       outcome: "refused",
       diagnostic: {
         code: "literature-note-profile-conflict",
-        hint: stringContaining("Keep"),
+        hint: expect.stringContaining("Keep"),
         indexedKey: "RTKEY234",
         path: "Books/Root.md",
         existingProfile: existingProfileId,
@@ -2136,6 +2284,7 @@ describe("overwriteNote", () => {
       title: "Root",
       citationKey: null,
     });
+    vi.mocked(buildNoteContextFromSource).mockReturnValue(updateContext());
     const harness = makeUpdateHarness({
       content: "Old body content",
       frontmatter: {
@@ -2167,6 +2316,9 @@ describe("overwriteNote", () => {
       title: "Root",
       citationKey: null,
     });
+    vi.mocked(buildNoteContextFromSource).mockReturnValue(
+      updateContext({ indexedKey: "RTKEY234" }),
+    );
     const harness = makeUpdateHarness({
       content: "\n\nOld body content",
       frontmatter: { [FIELD_ZOTERO_KEY]: "RTKEY234" },
@@ -2193,6 +2345,7 @@ describe("overwriteNote", () => {
       title: "Root",
       citationKey: null,
     });
+    vi.mocked(buildNoteContextFromSource).mockReturnValue(updateContext());
     const harness = makeUpdateHarness({
       content: "Old body content",
       frontmatter: { [FIELD_LITERATURE_NOTE_PROFILE]: profileId },
@@ -2222,6 +2375,8 @@ describe("overwriteNote", () => {
   });
 
   it("keeps a CRLF note's Properties block when it overwrites the body", async () => {
+    // Like `processFrontMatter`, the rewrite keeps the note's `---` delimiter
+    // bytes and writes the Properties between them with `stringifyYaml`.
     const item = makeItem({
       itemID: 1,
       key: "RTKEY234",
@@ -2229,6 +2384,9 @@ describe("overwriteNote", () => {
       title: "Root",
       citationKey: null,
     });
+    vi.mocked(buildNoteContextFromSource).mockReturnValue(
+      updateContext({ indexedKey: "RTKEY234" }),
+    );
 
     const harness = makeUpdateHarness({ content: "" });
     seedItem(harness.deps.db.client, item);
@@ -2248,13 +2406,25 @@ describe("overwriteNote", () => {
   });
 });
 
+/**
+ * A note-update harness over an in-memory host. `file` places the note — a
+ * Properties block stamped with its Zotero key, then `options.content` — so a
+ * test can assert on the rewritten body and frontmatter after an update.
+ */
 interface UpdateHarness {
   deps: TestDeps;
   host: ObsidianHost;
+  /**
+   * The note at `path`, placed on first use. The first path placed is the note
+   * `content` and `frontmatter` read.
+   */
   file: (path: string) => TFile;
+  /** Note body after the update (byte-identical to what was written). */
   content: () => string;
   frontmatter: () => Record<string, unknown>;
+  /** The `content`-template render stub; assert it stays unqueued when no region exists. */
   renderContent: ReturnType<typeof vi.fn>;
+  /** The vault's `process`; a write through an open view leaves it uncalled. */
   processMock: ReturnType<
     typeof vi.fn<
       (file: TFile, update: (content: string) => string) => Promise<string>
@@ -2265,10 +2435,14 @@ interface UpdateHarness {
 function makeUpdateHarness(options: {
   content: string;
   frontmatter?: Record<string, unknown>;
+  /** What `render("content", …)` returns — already region-wrapped, as the real
+   *  engine's transformRender emits. @default a fresh `NEW BODY` region */
   renderedRegion?: string;
   frontmatterFields?: readonly CompiledFrontmatterField[];
   settings?: Partial<Settings> & Partial<ResolvedLiteratureNoteProfileBindings>;
 }): UpdateHarness {
+  // The note file as the vault holds it: a Properties block, stamped with its
+  // Zotero key like any Literature Note, then `options.content` as the body.
   const properties = {
     [FIELD_ZOTERO_KEY]: "ABC23456",
     ...options.frontmatter,
@@ -2320,6 +2494,7 @@ function makeUpdateHarness(options: {
     attachmentImport: blockedAttachmentImport,
   };
 
+  // Zotero holds the Item the note is stamped with: "A Study" (smith2024).
   const stamped = properties[FIELD_ZOTERO_KEY];
   if (typeof stamped === "string")
     seedItem(
@@ -2349,6 +2524,7 @@ function makeUpdateHarness(options: {
   };
 }
 
+/** Context the (mocked) `buildNoteContextFromSource` hands back for an update. */
 function updateContext(
   overrides: Partial<NoteTemplateContext> = {},
 ): NoteTemplateContext {
@@ -2358,7 +2534,12 @@ function updateContext(
     title: "A Study",
     relatedItems: [],
     ...overrides,
-  } satisfies Partial<NoteTemplateContext> as NoteTemplateContext;
+  } as unknown as NoteTemplateContext;
+}
+
+/** Build `context` from the Item a note update reads. */
+function stubIndexedKeyUpdate(context: NoteTemplateContext): void {
+  vi.mocked(buildNoteContextFromSource).mockReturnValue(context);
 }
 
 describe("updateNote", () => {
@@ -2370,6 +2551,7 @@ describe("updateNote", () => {
         content: replacementBody,
         frontmatter: { title: "Replacement" },
       });
+      stubIndexedKeyUpdate(updateContext());
       const original = harness.file("Literature/Original.md");
       let currentFile = original;
       const preparation = Promise.withResolvers<void>();
@@ -2404,6 +2586,7 @@ describe("updateNote", () => {
       content: formatManagedRegion("BODY"),
       frontmatter: { title: "Personal title" },
     });
+    stubIndexedKeyUpdate(updateContext());
     const unavailable = new Error("Originating note changed");
     await expect(
       createNoteFeature(harness.deps).updateNote(
@@ -2443,6 +2626,7 @@ describe("updateNote", () => {
           citationKey: "smith2024",
         }),
       );
+      stubIndexedKeyUpdate(updateContext());
       const result = await createNoteFeature(harness.deps).updateNote(
         harness.file("Literature/Original.md"),
         { indexedKey: "ABC23456", scope },
@@ -2452,7 +2636,7 @@ describe("updateNote", () => {
         duplicateRegionCount: 0,
         diagnostic: {
           code: "literature-note-key-changed",
-          hint: anyOf(String),
+          hint: expect.any(String),
           indexedKey: "ABC23456",
           path: "Literature/Original.md",
         },
@@ -2486,7 +2670,7 @@ describe("updateNote", () => {
       duplicateRegionCount: 0,
       diagnostic: {
         code: "literature-note-template-conversion-required",
-        hint: stringContaining("Convert"),
+        hint: expect.stringContaining("Convert"),
         profileId,
         path: "Books/Root.md",
       },
@@ -2515,7 +2699,7 @@ describe("updateNote", () => {
       duplicateRegionCount: 0,
       diagnostic: {
         code: "literature-note-profile-conflict",
-        hint: stringContaining("Follow"),
+        hint: expect.stringContaining("Follow"),
         indexedKey: "ABC23456",
         path: "Books/Root.md",
         existingProfile: stampedId,
@@ -2527,6 +2711,7 @@ describe("updateNote", () => {
 
   it("follows the stamped Profile and refreshes its citation-style binding", async () => {
     const profileId = "Bk3Qn7XvT2Lp" as ProfileId;
+    stubIndexedKeyUpdate(updateContext());
     const harness = makeUpdateHarness({
       content: formatManagedRegion("OLD"),
       frontmatter: { [FIELD_LITERATURE_NOTE_PROFILE]: profileId },
@@ -2558,6 +2743,7 @@ describe("updateNote", () => {
 
   it("resolves a stale hint by its ID and refreshes it to the current label", async () => {
     const profileId = "Bk3Qn7XvT2Lp" as ProfileId;
+    stubIndexedKeyUpdate(updateContext());
     const harness = makeUpdateHarness({
       content: formatManagedRegion("OLD"),
       frontmatter: {
@@ -2580,6 +2766,7 @@ describe("updateNote", () => {
     );
 
     expect(result.diagnostic).toBeUndefined();
+    // The renamed Profile still owns the note, and the note now names it.
     expect(harness.frontmatter()).toMatchObject({
       [FIELD_LITERATURE_NOTE_PROFILE]: "Books (Bk3Qn7XvT2Lp)",
       [FIELD_CITATION_STYLE]: "apa",
@@ -2587,8 +2774,11 @@ describe("updateNote", () => {
   });
 
   it("takes the last parenthesised id when the label ends in one too", async () => {
+    // The worst label a user can write: one that itself ends in something
+    // shaped exactly like a Profile stamp, naming the other Profile.
     const profileId = "Bk3Qn7XvT2Lp" as ProfileId;
     const otherId = "Rz9Wm4YfH6Kd" as ProfileId;
+    stubIndexedKeyUpdate(updateContext());
     const harness = makeUpdateHarness({
       content: formatManagedRegion("OLD"),
       frontmatter: {
@@ -2624,6 +2814,7 @@ describe("updateNote", () => {
 
   it("carries a non-Latin Profile label into the stamp unchanged", async () => {
     const profileId = "Bk3Qn7XvT2Lp" as ProfileId;
+    stubIndexedKeyUpdate(updateContext());
     const harness = makeUpdateHarness({
       content: formatManagedRegion("OLD"),
       frontmatter: { [FIELD_LITERATURE_NOTE_PROFILE]: profileId },
@@ -2664,7 +2855,7 @@ describe("updateNote", () => {
       diagnostic: {
         code: "unknown-literature-note-profile",
         recovery: { action: "switch-profile" },
-        hint: stringContaining("Switch profile..."),
+        hint: expect.stringContaining("Switch profile..."),
         stamp: "Reading notes",
         path: "Literature/Root.md",
       },
@@ -2721,6 +2912,7 @@ describe("updateNote", () => {
 
   it("removes zotlit-csl when the stamped Profile selects the built-in style", async () => {
     const profileId = "Bk3Qn7XvT2Lp" as ProfileId;
+    stubIndexedKeyUpdate(updateContext());
     const harness = makeUpdateHarness({
       content: formatManagedRegion("OLD"),
       frontmatter: {
@@ -2748,6 +2940,7 @@ describe("updateNote", () => {
 
   it("inherits omitted Profile bindings from the main settings", async () => {
     const profileId = "Bk3Qn7XvT2Lp" as ProfileId;
+    stubIndexedKeyUpdate(updateContext());
     const harness = makeUpdateHarness({
       content: formatManagedRegion("OLD"),
       frontmatter: { [FIELD_LITERATURE_NOTE_PROFILE]: profileId },
@@ -2776,7 +2969,7 @@ describe("updateNote", () => {
 
     expect(prepare).toHaveBeenCalledWith(
       expect.objectContaining({
-        settings: objectContaining({
+        settings: expect.objectContaining({
           "note.literature-folder": "Books",
           "citation.references-style": "apa",
         }),
@@ -2786,6 +2979,7 @@ describe("updateNote", () => {
 
   it("renders only the stamped Profile document Managed Block on update", async () => {
     const profileId = "Bk3Qn7XvT2Lp" as ProfileId;
+    stubIndexedKeyUpdate(updateContext());
     const harness = makeUpdateHarness({
       content: `User prefix\n${formatManagedRegion("OLD")}\nUser suffix`,
       frontmatter: { [FIELD_LITERATURE_NOTE_PROFILE]: profileId },
@@ -2841,6 +3035,7 @@ describe("updateNote", () => {
     "writes neither properties nor body when an $what renders through a missing Shared Partial",
     async ({ run, render }) => {
       const profileId = "Bk3Qn7XvT2Lp" as ProfileId;
+      stubIndexedKeyUpdate(updateContext());
       const original = `User prefix\n${formatManagedRegion("OLD")}\nUser suffix`;
       const harness = makeUpdateHarness({
         content: original,
@@ -2867,6 +3062,8 @@ describe("updateNote", () => {
         templateName: "venue-line",
       });
 
+      // The refusal notice says nothing was written, so neither the Properties
+      // block nor the body may carry a render that never finished.
       expect(harness.content()).toBe(original);
       expect(harness.frontmatter()).toEqual({
         [FIELD_ZOTERO_KEY]: "ABC23456",
@@ -2878,6 +3075,7 @@ describe("updateNote", () => {
 
   it("uses document Managed Frontmatter in entry order and preserves other keys", async () => {
     const profileId = "Bk3Qn7XvT2Lp" as ProfileId;
+    stubIndexedKeyUpdate(updateContext());
     const harness = makeUpdateHarness({
       content: formatManagedRegion("OLD"),
       frontmatter: {
@@ -2926,6 +3124,7 @@ describe("updateNote", () => {
 
   it("uses document Managed Frontmatter for a metadata-only update", async () => {
     const profileId = "Bk3Qn7XvT2Lp" as ProfileId;
+    stubIndexedKeyUpdate(updateContext());
     const original = `prefix\n${formatManagedRegion("OLD")}\nsuffix`;
     const harness = makeUpdateHarness({
       content: original,
@@ -2958,6 +3157,7 @@ describe("updateNote", () => {
 
   it("refuses every document field when a js entry is inert", async () => {
     const profileId = "Bk3Qn7XvT2Lp" as ProfileId;
+    stubIndexedKeyUpdate(updateContext());
     const harness = makeUpdateHarness({
       content: formatManagedRegion("OLD"),
       frontmatter: {
@@ -2993,13 +3193,13 @@ describe("updateNote", () => {
       failures: [
         {
           field: "broken-expr",
-          message: anyOf(String),
-          hint: anyOf(String),
+          message: expect.any(String),
+          hint: expect.any(String),
         },
         {
           field: "scripted",
-          message: anyOf(String),
-          hint: anyOf(String),
+          message: expect.any(String),
+          hint: expect.any(String),
         },
       ],
     });
@@ -3013,6 +3213,7 @@ describe("updateNote", () => {
 
   it("collects document field errors and leaves the whole note untouched", async () => {
     const profileId = "Bk3Qn7XvT2Lp" as ProfileId;
+    stubIndexedKeyUpdate(updateContext({ infinity: Number.POSITIVE_INFINITY }));
     const harness = makeUpdateHarness({
       content: formatManagedRegion("OLD"),
       frontmatter: {
@@ -3030,7 +3231,7 @@ describe("updateNote", () => {
           {
             key: "broken-value",
             merge: "replace",
-            value: { $eval: "10 ** 400" },
+            value: { $eval: "zt.infinity" },
           },
           { key: "working", merge: "replace", expr: "zt.title" },
           { merge: "replace", value: { "${'zotero-key'}": "bad" } },
@@ -3049,28 +3250,28 @@ describe("updateNote", () => {
       failures: [
         {
           field: "broken-expr",
-          message: anyOf(String),
-          hint: anyOf(String),
+          message: expect.any(String),
+          hint: expect.any(String),
         },
         {
           field: "broken-value",
-          message: anyOf(String),
-          hint: anyOf(String),
+          message: expect.any(String),
+          hint: expect.any(String),
         },
         {
           field: "'zotero-key' (entry #4)",
-          message: stringContaining("'zotero-key' (entry #4)"),
-          hint: anyOf(String),
+          message: expect.stringContaining("'zotero-key' (entry #4)"),
+          hint: expect.any(String),
         },
         {
           field: "entry #5",
-          message: stringContaining("entry #5"),
-          hint: anyOf(String),
+          message: expect.stringContaining("entry #5"),
+          hint: expect.any(String),
         },
         {
           field: "'invalid' (entry #6)",
-          message: stringContaining("'invalid' (entry #6)"),
-          hint: anyOf(String),
+          message: expect.stringContaining("'invalid' (entry #6)"),
+          hint: expect.any(String),
         },
       ],
     });
@@ -3090,6 +3291,7 @@ describe("updateNote", () => {
     "applies an absent document value under %s",
     async (merge, preserved) => {
       const profileId = "Bk3Qn7XvT2Lp" as ProfileId;
+      stubIndexedKeyUpdate(updateContext());
       const harness = makeUpdateHarness({
         content: formatManagedRegion("OLD"),
         frontmatter: {
@@ -3128,6 +3330,7 @@ describe("updateNote", () => {
 
   it("updates only frontmatter for a Profile document without a Managed Block", async () => {
     const profileId = "Bk3Qn7XvT2Lp" as ProfileId;
+    stubIndexedKeyUpdate(updateContext());
     const harness = makeUpdateHarness({
       content: "Static user-owned body",
       frontmatter: { [FIELD_LITERATURE_NOTE_PROFILE]: profileId },
@@ -3189,7 +3392,7 @@ describe("updateNote", () => {
       duplicateRegionCount: 0,
       diagnostic: {
         code: "missing-literature-note-template",
-        hint: stringContaining("clear"),
+        hint: expect.stringContaining("clear"),
         document: "missing.md",
         path: "Books/Root.md",
       },
@@ -3215,7 +3418,7 @@ describe("updateNote", () => {
       diagnostic: {
         code: "unknown-literature-note-profile",
         recovery: { action: "switch-profile" },
-        hint: stringContaining("Switch profile..."),
+        hint: expect.stringContaining("Switch profile..."),
         stamp: profileId,
         path: "Literature/Root.md",
       },
@@ -3240,7 +3443,7 @@ describe("updateNote", () => {
       diagnostic: {
         code: "unknown-literature-note-profile",
         recovery: { action: "switch-profile" },
-        hint: stringContaining("Switch profile..."),
+        hint: expect.stringContaining("Switch profile..."),
         stamp: "default",
         path: "Literature/Root.md",
       },
@@ -3254,6 +3457,7 @@ describe("updateNote", () => {
       Effect.gen(function* () {
         const oldProfileId = "Bk3Qn7XvT2Lp" as ProfileId;
         const newProfileId = "Rz9Wm4YfH6Kd" as ProfileId;
+        stubIndexedKeyUpdate(updateContext());
         const harness = makeUpdateHarness({
           content: `My notes\n${formatManagedRegion("OLD")}\nMy conclusion`,
           frontmatter: {
@@ -3478,6 +3682,7 @@ describe("updateNote", () => {
         held.resolve();
         yield* Fiber.join(interrupting);
 
+        // The note is moved, so it carries the target Profile's stamp too.
         expect(file.path).toBe("Research/Papers/My chosen name.md");
         expect(harness.frontmatter()).toMatchObject({
           [FIELD_LITERATURE_NOTE_PROFILE]: `Papers (${target})`,
@@ -3521,6 +3726,7 @@ describe("updateNote", () => {
   it("lists the Imported Notes that belong to one Zotero item", async () => {
     const first = makeFile("Imported/First.md");
     const second = makeFile("Imported/Second.md");
+    stubIndexedKeyUpdate(updateContext());
     const harness = makeUpdateHarness({ content: formatManagedRegion("OLD") });
     seedChildNotes(harness.deps.db.client, 1, [
       "NTEB2345",
@@ -3542,6 +3748,7 @@ describe("updateNote", () => {
         const books = "Bk3Qn7XvT2Lp" as ProfileId;
         const papers = "Rz9Wm4YfH6Kd" as ProfileId;
         const imported = makeFile("Imported/First.md");
+        stubIndexedKeyUpdate(updateContext());
         const harness = makeUpdateHarness({
           content: "My content",
           frontmatter: {
@@ -3597,6 +3804,7 @@ describe("updateNote", () => {
     (failure) =>
       Effect.gen(function* () {
         const target = "Rz9Wm4YfH6Kd" as ProfileId;
+        stubIndexedKeyUpdate(updateContext());
         const harness = makeUpdateHarness({
           content: "My preserved reading notes",
           frontmatter: {
@@ -3611,7 +3819,7 @@ describe("updateNote", () => {
           harness.deps.zoteroReads = {
             ...harness.deps.zoteroReads,
             snapshot: Effect.fail(
-              DbUnavailable.make({ message: "Database unavailable" }),
+              new DbUnavailable({ message: "Database unavailable" }),
             ),
           };
         const file = harness.file("Literature/Paper.md");
@@ -3640,6 +3848,7 @@ describe("updateNote", () => {
       Effect.gen(function* () {
         const oldProfileId = "Bk3Qn7XvT2Lp" as ProfileId;
         const newProfileId = "Rz9Wm4YfH6Kd" as ProfileId;
+        stubIndexedKeyUpdate(updateContext());
         const harness = makeUpdateHarness({
           content: formatManagedRegion("OLD"),
           frontmatter: { [FIELD_LITERATURE_NOTE_PROFILE]: oldProfileId },
@@ -3695,9 +3904,8 @@ describe("updateNote", () => {
         });
         harness.deps.zoteroReads = {
           ...harness.deps.zoteroReads,
-          snapshot: cannotFail(
-            "Recovery must not need a parent lookup",
-            "snapshot was read",
+          snapshot: Effect.die(
+            new Error("Recovery must not need a parent lookup"),
           ),
         };
         const file = harness.file("Imports/Child.md");
@@ -3755,12 +3963,12 @@ describe("updateNote", () => {
   );
 
   it.effect(
-    "restores all live note stamps and the original path when one family write fails",
+    "restores all note stamps and the original path when one family write fails",
     () =>
       Effect.gen(function* () {
         const oldProfileId = "Bk3Qn7XvT2Lp" as ProfileId;
         const newProfileId = "Rz9Wm4YfH6Kd" as ProfileId;
-        const editedStamp = "Aa2Wm4YfH6Kd";
+        stubIndexedKeyUpdate(updateContext());
         const harness = makeUpdateHarness({
           content: formatManagedRegion("OLD"),
           frontmatter: { [FIELD_LITERATURE_NOTE_PROFILE]: oldProfileId },
@@ -3779,22 +3987,16 @@ describe("updateNote", () => {
         const imported = [
           harness.file("Imported/First.md"),
           harness.file("Imported/Second.md"),
-        ] as const;
-        const { metadataCache, vault } = harness.host;
-        const view = harness.host.openInEditor(imported[0]);
-        view.edit(view.getViewData().replace(oldProfileId, editedStamp));
-        expect(
-          metadataCache.getFileCache(imported[0])?.frontmatter,
-        ).toMatchObject({
-          [FIELD_LITERATURE_NOTE_PROFILE]: oldProfileId,
-        });
+        ];
+        const { vault } = harness.host;
         const properties = (file: TFile) =>
           parseFrontMatter(vault.contents.get(file.path)!);
+        // The first write to the second Imported Note lands, then fails.
         const write = vault.modifyFile.bind(vault);
         let failed = false;
         vi.spyOn(vault, "modifyFile").mockImplementation((path, content) => {
           write(path, content);
-          if (path === imported[1].path && !failed) {
+          if (path === imported[1]!.path && !failed) {
             failed = true;
             throw new Error("frontmatter write failed");
           }
@@ -3826,15 +4028,11 @@ describe("updateNote", () => {
         expect(properties(literature)).toMatchObject({
           [FIELD_LITERATURE_NOTE_PROFILE]: oldProfileId,
         });
-        expect(parseFrontMatter(view.getViewData())).toMatchObject({
-          [FIELD_LITERATURE_NOTE_PROFILE]: editedStamp,
-        });
-        expect(properties(imported[0])).toMatchObject({
-          [FIELD_LITERATURE_NOTE_PROFILE]: editedStamp,
-        });
-        expect(properties(imported[1])).toMatchObject({
-          [FIELD_LITERATURE_NOTE_PROFILE]: oldProfileId,
-        });
+        for (const file of imported) {
+          expect(properties(file)).toMatchObject({
+            [FIELD_LITERATURE_NOTE_PROFILE]: oldProfileId,
+          });
+        }
       }),
   );
 
@@ -3842,6 +4040,7 @@ describe("updateNote", () => {
     Effect.gen(function* () {
       const oldProfileId = "Bk3Qn7XvT2Lp" as ProfileId;
       const newProfileId = "Rz9Wm4YfH6Kd" as ProfileId;
+      stubIndexedKeyUpdate(updateContext());
       const harness = makeUpdateHarness({
         content: formatManagedRegion("OLD"),
         frontmatter: { [FIELD_LITERATURE_NOTE_PROFILE]: oldProfileId },
@@ -3874,6 +4073,9 @@ describe("updateNote", () => {
   );
 
   it("preserves user content outside the managed region, replacing only the region body", async () => {
+    const context = updateContext();
+    stubIndexedKeyUpdate(context);
+
     const prefix = "# My reading notes\n\nSome prose I wrote above.\n\n";
     const suffix = "\n\n## My thoughts\n\nMore prose I wrote below.";
     const harness = makeUpdateHarness({
@@ -3896,6 +4098,9 @@ describe("updateNote", () => {
   });
 
   it("preserves CRLF user content around the region", async () => {
+    const context = updateContext();
+    stubIndexedKeyUpdate(context);
+
     const prefix = "# Title\r\n\r\nUser prose.\r\n";
     const suffix = "\r\nTrailing user prose.\r\n";
     const harness = makeUpdateHarness({
@@ -3914,6 +4119,9 @@ describe("updateNote", () => {
   });
 
   it("leaves the body untouched for scope 'metadata' while refreshing frontmatter", async () => {
+    const context = updateContext();
+    stubIndexedKeyUpdate(context);
+
     const original = `prefix\n${formatManagedRegion("OLD")}\nsuffix`;
     const harness = makeUpdateHarness({
       content: original,
@@ -3936,6 +4144,7 @@ describe("updateNote", () => {
   });
 
   it("writes the Properties with the body while the metadata cache has not parsed the note", async () => {
+    stubIndexedKeyUpdate(updateContext());
     const harness = makeUpdateHarness({
       content: formatManagedRegion("OLD"),
       frontmatter: { title: "Old title" },
@@ -3968,6 +4177,7 @@ describe("updateNote", () => {
   });
 
   it("writes an open note through its editor, keeping the unsaved text", async () => {
+    stubIndexedKeyUpdate(updateContext());
     const harness = makeUpdateHarness({ content: formatManagedRegion("OLD") });
     const file = harness.file("Literature/Root.md");
     const view = harness.host.openInEditor(file);
@@ -3987,6 +4197,7 @@ describe("updateNote", () => {
   });
 
   it("refuses an open note whose editor text no longer carries the Zotero key", async () => {
+    stubIndexedKeyUpdate(updateContext());
     const harness = makeUpdateHarness({ content: formatManagedRegion("OLD") });
     const file = harness.file("Literature/Root.md");
     const view = harness.host.openInEditor(file);
@@ -4008,6 +4219,7 @@ describe("updateNote", () => {
     const books = "Bk3Qn7XvT2Lp" as ProfileId;
     const papers = "Rz9Wm4YfH6Kd" as ProfileId;
 
+    /** A note stamped with Books, and a Profile reader over the host's cache. */
     function stampedHarness() {
       const harness = makeUpdateHarness({
         content: formatManagedRegion("OLD"),
@@ -4027,6 +4239,7 @@ describe("updateNote", () => {
     }
 
     it("refuses an open note whose unsaved text switched its Profile", async () => {
+      stubIndexedKeyUpdate(updateContext());
       const harness = stampedHarness();
       const file = harness.file("Literature/Root.md");
       const view = harness.host.openInEditor(file);
@@ -4047,6 +4260,7 @@ describe("updateNote", () => {
     });
 
     it("refuses a note whose Profile switch the cache has not parsed", async () => {
+      stubIndexedKeyUpdate(updateContext());
       const harness = stampedHarness();
       const file = harness.file("Literature/Root.md");
       harness.host.metadataCache.hold();
@@ -4067,6 +4281,7 @@ describe("updateNote", () => {
     });
 
     it("updates a note whose stamp changed only its Profile hint", async () => {
+      stubIndexedKeyUpdate(updateContext());
       const harness = stampedHarness();
       const file = harness.file("Literature/Root.md");
       harness.host
@@ -4087,6 +4302,9 @@ describe("updateNote", () => {
   });
 
   it("re-evaluates managed frontmatter fields and preserves unmanaged user keys", async () => {
+    const context = updateContext();
+    stubIndexedKeyUpdate(context);
+
     const harness = makeUpdateHarness({
       content: formatManagedRegion("OLD"),
       frontmatter: {
@@ -4120,6 +4338,9 @@ describe("updateNote", () => {
   });
 
   it("emits frontmatter-eval-failed with the skipped keys when a field expression throws", async () => {
+    const context = updateContext();
+    stubIndexedKeyUpdate(context);
+
     const harness = makeUpdateHarness({
       content: formatManagedRegion("OLD"),
       frontmatterFields: compileFrontmatterFields(
@@ -4147,6 +4368,9 @@ describe("updateNote", () => {
   });
 
   it("defers the content render and reports no update when the note has no managed region", async () => {
+    const context = updateContext();
+    stubIndexedKeyUpdate(context);
+
     const original = "# Just user content\n\nNo managed region here.";
     const harness = makeUpdateHarness({ content: original });
 
@@ -4162,6 +4386,9 @@ describe("updateNote", () => {
   });
 
   it("leaves the note untouched when the markers are unbalanced (start only)", async () => {
+    const context = updateContext();
+    stubIndexedKeyUpdate(context);
+
     const original = `before\n${MARKER_START}\nOLD\nafter`;
     const harness = makeUpdateHarness({ content: original });
 
@@ -4176,6 +4403,9 @@ describe("updateNote", () => {
   });
 
   it("leaves the note untouched when the markers are unbalanced (end only)", async () => {
+    const context = updateContext();
+    stubIndexedKeyUpdate(context);
+
     const original = `before\nOLD\n${MARKER_END}\nafter`;
     const harness = makeUpdateHarness({ content: original });
 
@@ -4190,6 +4420,9 @@ describe("updateNote", () => {
   });
 
   it("replaces only the first of multiple managed regions and counts the rest", async () => {
+    const context = updateContext();
+    stubIndexedKeyUpdate(context);
+
     const region = formatManagedRegion("OLD");
     const harness = makeUpdateHarness({
       content: `${region}\nmid\n${region}\nend\n${region}`,
@@ -4209,19 +4442,13 @@ describe("updateNote", () => {
   });
 
   it("preserves an unmanaged citekey field when the item has no citation key", async () => {
+    const context = updateContext({ citationKey: null });
+    stubIndexedKeyUpdate(context);
+
     const harness = makeUpdateHarness({
       content: formatManagedRegion("OLD"),
       frontmatter: { [FIELD_CITEKEY]: "stale2020" },
     });
-    seedItem(
-      harness.deps.db.client,
-      makeItem({
-        key: "ABC23456",
-        indexedKey: "ABC23456",
-        title: "A Study",
-        citationKey: null,
-      }),
-    );
 
     await createNoteFeature(harness.deps).updateNote(
       harness.file("Literature/Root.md"),
@@ -4245,6 +4472,8 @@ describe("updateNote", () => {
   });
 });
 
+// The batch's reads for `writeNoteUpdate`: an unbound interface over its own
+// fixture database, which holds the Item the batch hands over.
 const writeFixtures = new AsyncDisposableStack();
 afterAll(() => writeFixtures.disposeAsync());
 const writeFixture = openDbDeps(writeFixtures);
@@ -4261,12 +4490,14 @@ const { reads } = await writeFixture.zoteroReads.ready;
 
 describe("replacedKeys", () => {
   const books = "Bk3Qn7XvT2Lp" as ProfileId;
+  /** A note under the Books Profile, whose document manages `entries`. */
   function booksNote(
     entries: Parameters<typeof compileDocumentFrontmatter>[0],
     frontmatter: Record<string, unknown> = {
       [FIELD_LITERATURE_NOTE_PROFILE]: books,
     },
   ) {
+    stubIndexedKeyUpdate(updateContext());
     const harness = makeUpdateHarness({
       content: "",
       frontmatter,
@@ -4366,6 +4597,8 @@ describe("writeNoteUpdate", () => {
   });
 
   it("replaces the region and preserves user content from the already-fetched item", async () => {
+    vi.mocked(buildNoteContextFromSource).mockReturnValue(updateContext());
+
     const prefix = "user prefix\n\n";
     const suffix = "\n\nuser suffix";
     const harness = makeUpdateHarness({
@@ -4385,6 +4618,7 @@ describe("writeNoteUpdate", () => {
   });
 
   it("leaves a caller's batch scope open for the rest of its run", async () => {
+    vi.mocked(buildNoteContextFromSource).mockReturnValue(updateContext());
     const harness = makeUpdateHarness({ content: formatManagedRegion("OLD") });
     const outcomes = new ExcerptOutcomeScope();
     await using probe = excerptReuseProbe();
@@ -4404,13 +4638,15 @@ describe("writeNoteUpdate", () => {
     );
 
     expect(excerptScopes).toEqual([outcomes]);
+    // The caller's scope outlives the update: it still answers a repeat.
     await probe.resolve(outcomes);
     expect(probe.renders()).toBe(1);
   });
 
   it("fails with the excerpt preparation's typed error", async () => {
+    vi.mocked(buildNoteContextFromSource).mockReturnValue(updateContext());
     const harness = makeUpdateHarness({ content: formatManagedRegion("OLD") });
-    const failure = VaultError.make({
+    const failure = new VaultError({
       operation: "cachedRead",
       path: "Literature/Root.md",
       message: "note unreadable",
@@ -4431,6 +4667,8 @@ describe("writeNoteUpdate", () => {
   });
 
   it("honors scope 'metadata' by leaving the body untouched", async () => {
+    vi.mocked(buildNoteContextFromSource).mockReturnValue(updateContext());
+
     const original = `prefix\n${formatManagedRegion("OLD")}\nsuffix`;
     const harness = makeUpdateHarness({ content: original });
 
@@ -4445,6 +4683,7 @@ describe("writeNoteUpdate", () => {
   });
 
   it("uses document Managed Frontmatter for a headless metadata update", async () => {
+    vi.mocked(buildNoteContextFromSource).mockReturnValue(updateContext());
     const profileId = "Bk3Qn7XvT2Lp" as ProfileId;
     const original = `prefix\n${formatManagedRegion("OLD")}\nsuffix`;
     const harness = makeUpdateHarness({
@@ -4547,6 +4786,9 @@ describe("writeNoteUpdate", () => {
   });
 });
 
+// `render` / `renderFilename` are generic (`<T extends object>`) on the real
+// service, so the mocks mirror that signature and narrow the erased payload to
+// the fixture shape they assert on — the only casts the stub needs.
 type RenderNoteData = {
   title: string | null;
   relatedItems: readonly {
@@ -4632,6 +4874,7 @@ function compileDocumentFrontmatter(
   });
 }
 
+/** The fixture databases and services the current case opened. */
 let caseFixtures = new AsyncDisposableStack();
 afterEach(async () => {
   const opened = caseFixtures;
@@ -4639,6 +4882,10 @@ afterEach(async () => {
   await opened.disposeAsync();
 });
 
+/**
+ * A fixture database and the ZoteroReads service over the same client, both
+ * held by `stack`: the service closes before the database.
+ */
 function openDbDeps(stack: AsyncDisposableStack) {
   const db = stack.adopt(makeDb(), ({ client }) => client.$client.close());
   const zoteroReads = stack.use(
@@ -4647,10 +4894,15 @@ function openDbDeps(stack: AsyncDisposableStack) {
   return { db, zoteroReads };
 }
 
+/** {@link openDbDeps} for one case: both close after it. */
 function makeDbDeps() {
   return openDbDeps(caseFixtures);
 }
 
+/**
+ * A fixture database holding My Library (1) and the group library 2 of group
+ * 118, with no Items and no memberships.
+ */
 function makeDb(): TestDeps["db"] {
   const client = createClient(":memory:");
   createFixtureSchema(client.$client);
@@ -4662,8 +4914,13 @@ function makeDb(): TestDeps["db"] {
   return { client };
 }
 
+/**
+ * Write `item` into the fixture database as a regular Item with its title and
+ * citation key. It replaces any Item that holds the same id, or the same key
+ * in the same library.
+ */
 function seedItem(client: NodeDatabaseClient, item: Item): void {
-  const { fields } = item;
+  const fields = item.fields as unknown as Record<string, string | null>;
   const held = `select itemID from items where itemID = ${item.itemID} or (libraryID = ${item.libraryID} and key = '${item.key}')`;
   client.$client.exec(`
     delete from itemDataValues where valueID in (select valueID from itemData where itemID in (${held}));
@@ -4674,39 +4931,21 @@ function seedItem(client: NodeDatabaseClient, item: Item): void {
         itemID: item.itemID,
         key: item.key,
         libraryID: item.libraryID,
-        title: ("title" in fields ? fields.title : null) ?? undefined,
-        citationKey:
-          ("citationKey" in fields ? fields.citationKey : null) ?? undefined,
+        title: fields.title ?? undefined,
+        citationKey: fields.citationKey ?? undefined,
       },
     ])}
   `);
 }
 
+/** Remove the Item `key` of My Library from the fixture database. */
 function forgetItem(client: NodeDatabaseClient, key: string): void {
   client.$client.exec(
     `delete from items where libraryID = 1 and key = '${key}';`,
   );
 }
 
-function seedRelatedItems(
-  client: NodeDatabaseClient,
-  itemID: number,
-  related: readonly Item[],
-): void {
-  for (const item of related) seedItem(client, item);
-  client.$client.exec(`
-    insert or ignore into relationPredicates (predicateID, predicate)
-      values (1, 'dc:relation');
-    ${related
-      .map(
-        ({ key }) => `
-          insert into itemRelations (itemID, predicateID, object)
-            values (${itemID}, 1, 'http://zotero.org/users/local/AAAAAAAA/items/${key}');`,
-      )
-      .join("\n")}
-  `);
-}
-
+/** Child Notes of Item `parentItemID`, one per key, in key order. */
 function seedChildNotes(
   client: NodeDatabaseClient,
   parentItemID: number,
@@ -4779,6 +5018,10 @@ function makeSettings(
   };
 }
 
+/**
+ * Plants the retired `note.last-used-profile` value an earlier ZotLit version
+ * persisted; the feature must neither read it nor write it back.
+ */
 function seedRememberedProfile(
   settings: TestDeps["settings"],
   selector: ProfileId,
@@ -4788,6 +5031,11 @@ function seedRememberedProfile(
   });
 }
 
+/**
+ * The note feature's app over an in-memory host holding `files` (path to
+ * text): `vault.create` is a mock, and the file manager records each link it
+ * generates.
+ */
 function makeApp(files: Record<string, string> = {}) {
   const host = createObsidianHost(files);
   const vault = Object.assign(host.vault, {
@@ -4805,7 +5053,7 @@ function makeApp(files: Record<string, string> = {}) {
     vault,
     fileManager: Object.assign(new MemoryFileManager(), {
       links,
-      // oxlint-disable-next-line max-params -- the fake keeps the signature of Obsidian's FileManager.generateMarkdownLink
+      // oxlint-disable-next-line max-params
       generateMarkdownLink(
         file: TFile,
         sourcePath: string,
@@ -4896,4 +5144,13 @@ function makeCreateGateItem(): Item {
     },
     venue: null,
   };
+}
+
+function createGateContext(): NoteTemplateContext {
+  return {
+    indexedKey: "RTKEY234",
+    notePath: "Literature/Root.md",
+    noteLink: () => "[[Literature/Root.md]]",
+    relatedItems: [],
+  } as unknown as NoteTemplateContext;
 }

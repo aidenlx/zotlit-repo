@@ -13,19 +13,7 @@ import type { ScenarioDatabase } from "@zotlit/db-testing/scenario";
 import { connectClient } from "@zotlit/db/client/node";
 import type { NodeDatabaseClient } from "@zotlit/db/client/node";
 import { ItemQueryLayoutError } from "@zotlit/db/item-query";
-import { stringContaining } from "@zotlit/shared/__fixtures__/matchers";
 
-import { faultCode, runEffect } from "./__fixtures__/test-helpers.ts";
-import type {
-  FilterValueType,
-  FunctionDefinition,
-  FunctionParameter,
-  PropertyDefinition,
-  ItemQueryRequest,
-  ItemQuerySchema,
-  SchemaFunction,
-  SchemaParameter,
-} from "./index.ts";
 import {
   ANNOTATIONS,
   ATTACHMENTS,
@@ -37,6 +25,16 @@ import {
   parameterAt,
   PROPERTY_ENTRIES,
 } from "./index.ts";
+import type {
+  FilterValueType,
+  FunctionDefinition,
+  FunctionParameter,
+  PropertyDefinition,
+  ItemQueryRequest,
+  ItemQuerySchema,
+  SchemaFunction,
+  SchemaParameter,
+} from "./index.ts";
 import {
   describeAnnotationQuery,
   describeAttachmentQuery,
@@ -45,6 +43,7 @@ import {
   describeQuery,
   describeQueryVocabulary,
 } from "./schema.ts";
+import { faultCode, runEffect } from "./test-helpers.ts";
 
 it("generates field capabilities from the supplied Query Dataset descriptor", async () => {
   using scenario = openScenarioDatabase(connectClient);
@@ -86,7 +85,7 @@ it("generates field capabilities from the supplied Query Dataset descriptor", as
 async function schema(
   scenario: ScenarioDatabase<NodeDatabaseClient>,
 ): Promise<ItemQuerySchema> {
-  const { exit } = await runEffect(describeItemQuery, {
+  const { exit } = await runEffect(describeItemQuery(), {
     client: scenario.db,
   });
   if (!Exit.isSuccess(exit)) throw new Error(String(exit.cause));
@@ -178,6 +177,7 @@ describe("the static Item Query vocabulary", () => {
       group: true,
       sort: false,
     });
+    // A Tag element has fields, so only a field of each element can group.
     expect(vocabulary.fields).toContainEqual(
       expect.objectContaining({ path: "tags[]", group: false }),
     );
@@ -221,7 +221,7 @@ describe("describeItemQuery fields", () => {
       filter: "date",
       projection: true,
       sort: true,
-      description: stringContaining("this device's Uses"),
+      description: expect.stringContaining("this device's Uses"),
     });
     expect(entry("lastActivitySource")).toMatchObject({
       type: "string",
@@ -269,6 +269,8 @@ describe("describeItemQuery fields", () => {
       group: false,
       sort: false,
     });
+    // A filter has no property `kind` on a date and reads a list element by
+    // its index; the type of the element depends on the Item.
     expect(entry("date.kind")?.filter).toBeNull();
     expect(entry("creators[0]")?.filter).toBe("any");
     expect(entry("tags[0].name")).toMatchObject({
@@ -310,7 +312,7 @@ describe("describeItemQuery on the layout of the Zotero database", () => {
     using scenario = openScenarioDatabase(connectClient);
     scenario.sqlite.exec('alter table "fieldsCombined" drop column "custom"');
 
-    const { exit } = await runEffect(describeItemQuery, {
+    const { exit } = await runEffect(describeItemQuery(), {
       client: scenario.db,
     });
 
@@ -322,6 +324,7 @@ describe("describeItemQuery on the layout of the Zotero database", () => {
   });
 });
 
+/** A literal of each parameter type, for a call that validation accepts. */
 const ARGUMENT: Record<Extract<SchemaParameter["type"], string>, string> = {
   string: '"2024-01-02"',
   number: "1",
@@ -331,6 +334,7 @@ const ARGUMENT: Record<Extract<SchemaParameter["type"], string>, string> = {
   any: '"a"',
 };
 
+/** A filter value of each type that a method or a property is called on. */
 const SUBJECT: Record<string, string> = {
   any: "title",
   null: "null",
@@ -349,6 +353,7 @@ function argumentsOf(entry: Omit<SchemaFunction, "name">): string[] {
     ...entry.optional,
     ...(entry.rest ? [entry.rest] : []),
   ].map((parameter) =>
+    // A parameter with a closed set of values takes one of them.
     parameter.values
       ? JSON.stringify(parameter.values[0])
       : ARGUMENT[
@@ -364,6 +369,7 @@ function call(name: string, entry: Omit<SchemaFunction, "name">): string {
 }
 
 describe("the Item Query Schema and collectQuery", () => {
+  // Every test here only reads the scenario.
   let scenario: ScenarioDatabase<NodeDatabaseClient>;
 
   beforeAll(() => {
@@ -493,15 +499,16 @@ it("publishes one catalog of the executed dataset schemas and the shared languag
   using scenario = openScenarioDatabase(connectClient);
   const catalog = describeQueryVocabulary();
   const described = {
-    items: describeItemQuery,
-    attachments: describeAttachmentQuery,
-    annotations: describeAnnotationQuery,
+    items: describeItemQuery(),
+    attachments: describeAttachmentQuery(),
+    annotations: describeAnnotationQuery(),
   };
   const items = await schema(scenario);
 
   expect(Object.keys(catalog.datasets)).toEqual(
     [ITEMS, ATTACHMENTS, ANNOTATIONS].map((dataset) => dataset.id),
   );
+  // The functions, methods, and properties that the call test runs.
   expect(catalog).toMatchObject({
     functions: items.functions,
     methods: items.methods,
@@ -517,6 +524,7 @@ it("publishes one catalog of the executed dataset schemas and the shared languag
     const byPath = new Map(dataset.fields.map((field) => [field.path, field]));
     paths[id] = new Set(byPath.keys());
 
+    // The fields that the capability tests of each dataset run.
     expect(dataset.fields, id).toEqual(exit.value.fields);
     for (const path of dataset.summary)
       expect(byPath.get(path), `${id} summary ${path}`).toMatchObject({
@@ -534,6 +542,7 @@ it("describes every function, method, and property in one sentence the registry 
   const { functions, methods, properties } = describeQueryVocabulary();
   for (const entry of [...functions, ...methods, ...properties]) {
     const label = "on" in entry ? `${entry.on}.${entry.name}` : entry.name;
+    // One line that ends in one period, with no sentence end before it.
     expect(entry.description, label).toMatch(
       /^[A-Z`](?:[^.!?\n]|[.!?](?=\S))*[^.!?\s]\.$/u,
     );

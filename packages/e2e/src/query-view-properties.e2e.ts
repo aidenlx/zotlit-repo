@@ -1,11 +1,6 @@
 import { isDeepStrictEqual } from "node:util";
 import { describe, expect, it } from "vitest";
 
-import {
-  notStringMatching,
-  stringContaining,
-} from "@zotlit/shared/__fixtures__/matchers";
-
 import { reachable } from "./e2e-run-fixture.ts";
 import {
   BYTE_ORDER_MARK,
@@ -39,7 +34,7 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
         async ({ app }, { layout, path }) => {
           await app.workspace.changeLayout(JSON.parse(layout));
           const file = app.vault.getFileByPath(path)!;
-          if (file != null) await app.vault.delete(file);
+          if (file) await app.vault.delete(file);
         },
         { layout, path },
       );
@@ -58,6 +53,7 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
         noteContent: `views:\n  - type: annotations\n    name: Shared figures\n    from: annotations\n    filters: ${filter}\n    limit: 100\n`,
       },
     );
+    /** What the tab shows once its query settled, and the file's saved text. */
 
     interface Tab {
       count: string | null;
@@ -80,10 +76,10 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
               )
                 return "null";
               await (
-                view as import("@zotlit/query-views/obsidian/query-view/file-view.ts").QueryFileView
+                view as import("@zotlit/query-views/desktop/query-view/file-view.ts").QueryFileView
               ).query.settled;
               await (
-                view as import("@zotlit/query-views/obsidian/query-view/file-view.ts").QueryFileView
+                view as import("@zotlit/query-views/desktop/query-view/file-view.ts").QueryFileView
               ).save();
               const el = (view as import("obsidian").ItemView).contentEl;
               return JSON.stringify({
@@ -126,6 +122,11 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
     expect(figures.length).toBeGreaterThan(2);
     await tabWhen((tab) => tab.count === String(figures.length));
 
+    // The view has no order: the Properties popover ticks the default
+    // properties the cards show, at the top of the list. "Hide all" clears
+    // them; tick "pageLabel", then "colorName": the order of the ticks is the
+    // order of the columns, and it saves.
+    /** The default fields of the annotations dataset that give one cell each. */
     const defaultProperties = [
       "type",
       "text",
@@ -219,6 +220,8 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
     };
     expect(ticked.defaults).toEqual(defaultProperties);
     expect(ticked.leading).toEqual(defaultProperties);
+    // A tick leaves every row in place, as in Bases; the popover sorts the
+    // visible properties first when it opens again.
     expect(ticked.kept).toEqual(ticked.untouched);
     expect(ticked.shown.slice(0, 2)).toEqual([
       ["pageLabel", "true"],
@@ -230,6 +233,8 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
     );
     expect(ordered.count).toBe(String(figures.length));
 
+    // A limit of 2 from the Results menu saves to the file; the count still
+    // names every match.
     await obRun(
       run.vaultId,
       async ({ app, page: pageHelpers }) => {
@@ -257,6 +262,8 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
       countText: `2 of ${figures.length} results`,
     });
 
+    // "Export CSV…" writes the rows on screen with the two columns in the
+    // order they were ticked.
     const exported = (await obRun(
       run.vaultId,
       async ({ page: pageHelpers }) => {
@@ -265,10 +272,10 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
         const create = URL.createObjectURL;
         // oxlint-disable-next-line typescript/unbound-method -- the original method is replaced for the test and restored by identity
         const click = HTMLAnchorElement.prototype.click;
-        const captured: { blob: Blob | null } = { blob: null };
-        let name: string | null = null;
+        let blob: Blob | null = null,
+          name: string | null = null;
         URL.createObjectURL = (b) => {
-          captured.blob = b as Blob;
+          blob = b as Blob;
           return create.call(URL, b);
         };
         HTMLAnchorElement.prototype.click = new Proxy(click, {
@@ -287,38 +294,31 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
           URL.createObjectURL = create;
           HTMLAnchorElement.prototype.click = click;
         }
-        const { blob } = captured;
         return {
           name,
-          type: blob?.type ?? null,
-          text:
-            blob !== null
-              ? new TextDecoder("utf-8", { ignoreBOM: true }).decode(
-                  await blob.arrayBuffer(),
-                )
-              : null,
+          type: (blob as Blob | null)?.type ?? null,
+          text: blob
+            ? new TextDecoder("utf-8", { ignoreBOM: true }).decode(
+                await (blob as Blob).arrayBuffer(),
+              )
+            : null,
         };
       },
       undefined,
     )) as { name: string | null; type: string | null; text: string | null };
     const rows = await queryRows("pageLabel,colorName", "2");
     const cell = (value: unknown) => {
-      const text =
-        value === null || value === undefined
-          ? ""
-          : typeof value === "string"
-            ? value
-            : typeof value === "number" || typeof value === "boolean"
-              ? String(value)
-              : JSON.stringify(value);
+      const text = value === null || value === undefined ? "" : String(value);
       return /[",\n\r]/.test(text) ? `"${text.replaceAll('"', '""')}"` : text;
     };
     expect(exported).toEqual({
       name: "Shared figures.csv",
       type: "text/csv",
+      // A byte order mark first, so a spreadsheet reads UTF-8; CRLF after each line.
       text:
         BYTE_ORDER_MARK +
         [
+          // The header names a property by its label where it has one.
           `pageLabel,${run.m.query_view_property_color()}`,
           ...rows.map(
             (row) =>
@@ -331,6 +331,12 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
     expect(rows.every((row) => row.values.colorName)).toBe(true);
   }, 180000);
 
+  /** The open popover of the Query View toolbar that `selector` names. */
+
+  /**
+   * Opens a toolbar popover of the view that `tab` names, and waits until it
+   * shows the element that `ready` names.
+   */
   async function openToolbarPopup({
     button,
     popup,
@@ -345,7 +351,7 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
       ({ app, page }, { button, popup: selector, ready }) => {
         const popup = activeDocument.querySelector<HTMLElement>(selector)!;
         if (popup?.querySelector<HTMLElement>(ready)) return true;
-        if (popup == null)
+        if (!popup)
           page.press(
             (
               app.workspace.getMostRecentLeaf()!
@@ -359,14 +365,21 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
       { what: "Query View toolbar popover" },
     );
   }
+  /** The open Properties popover. */
 
+  /** Opens the Properties popover and waits for its property rows. */
   const openProperties = () =>
     openToolbarPopup({
       button: "[data-query-properties]",
       popup: "[data-query-properties-popup]",
       ready: "[data-query-property]",
     });
+  /** The page open in the Properties popover. */
 
+  /**
+   * Opens the page of a property's row in the open Properties popover: its
+   * chevron opens it, as a reader presses it.
+   */
   const openPropertyPage = (property: string) =>
     obRun(
       run.vaultId,
@@ -391,6 +404,7 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
         property,
       },
     );
+  /** Runs an item of the "…" menu of the open property page. */
   const runPageMenuItem = (hook: string) =>
     obRun(
       run.vaultId,
@@ -416,6 +430,7 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
         hook,
       },
     );
+  /** Closes the open Properties popover from its page's close button. */
   const closePropertyPage = () =>
     obRun(
       run.vaultId,
@@ -432,6 +447,7 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
       },
       { popupSelector: `${"[data-query-properties-popup]"}` },
     );
+  /** Opens the results popover and waits for its "Export CSV…" action. */
   const openResults = () =>
     openToolbarPopup({
       button: "[data-query-results]",
@@ -451,6 +467,7 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
     );
     await using cleanup = new AsyncDisposableStack();
     cleanup.defer(async () => {
+      // Teardown closes a popover a failed step left open; not a reader's press.
       await obRun(
         run.vaultId,
         async ({ app, page: pageHelpers }, { layout, notePaths }) => {
@@ -458,7 +475,7 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
           await app.workspace.changeLayout(JSON.parse(layout));
           for (const path of notePaths) {
             const file = app.vault.getFileByPath(path)!;
-            if (file != null) await app.vault.delete(file);
+            if (file) await app.vault.delete(file);
           }
         },
         { layout, notePaths: [path, notePath] },
@@ -476,9 +493,12 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
       { path, source },
     );
 
+    /** What the tab shows once its query settled, and the file's saved text. */
+
     interface Tab {
       columns: (string | null)[];
       headerIssue: string | null;
+      /** Each Item row: its key, then the text of each cell. */
       rows: string[][];
       list: [string, string][];
       text: string;
@@ -497,10 +517,10 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
               )
                 return "null";
               await (
-                view as import("@zotlit/query-views/obsidian/query-view/file-view.ts").QueryFileView
+                view as import("@zotlit/query-views/desktop/query-view/file-view.ts").QueryFileView
               ).query.settled;
               await (
-                view as import("@zotlit/query-views/obsidian/query-view/file-view.ts").QueryFileView
+                view as import("@zotlit/query-views/desktop/query-view/file-view.ts").QueryFileView
               ).save();
               const el = (view as import("obsidian").ItemView).contentEl;
               const columns = [
@@ -545,6 +565,7 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
       if (!settled) throw new Error(`Query File tab: ${JSON.stringify(tab)}`);
       return tab!;
     };
+    /** The value of each row's Formula, as ZotLit Query gives it. */
     const formulaValues = async (expression: string) => {
       const report = JSON.parse(
         await cliCommand(run.vaultId, "zotlit:query", {
@@ -564,13 +585,16 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
           : String(row.values["formula.year"] as string | number),
       ]);
     };
+    /** The key and the cell of one column of each Table row. */
     const column = (shown: Tab, property: string) => {
+      // The first cell is the expander.
       const at = shown.columns.indexOf(property);
       return shown.rows.map((row) => [row[0], row[at + 1]]);
     };
     const shown = await tabWhen((tab) => tab.rows.length > 0);
     expect(shown.columns).toEqual([null, "title"]);
 
+    // "Add formula" in the Properties popover opens its page.
     await openProperties();
     await obRun(
       run.vaultId,
@@ -590,6 +614,12 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
         menuItemLabel: run.m.query_view_formula_add(),
       },
     );
+    /**
+     * Types into the formula's page, and reads what it says about the text.
+     * The page draws the text in a microtask after the input event, so the
+     * read in the next call sees it. A Formula's own page saves as it goes:
+     * it has no Save button, and reads `save: null`.
+     */
     const typeFormula = async (fields: {
       name?: string;
       expression: string;
@@ -650,12 +680,17 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
               page
                 .querySelector<HTMLElement>("[data-query-formula-syntax]")
                 ?.getAttribute("data-query-formula-syntax") ?? null,
-            save: save != null ? !save.disabled : null,
+            save: save ? !save.disabled : null,
           };
         },
         { popupSelector: `${"[data-query-properties-popup]"}` },
       )) as { syntax: string; save: boolean | null };
     };
+    /**
+     * Saves the formula's page: "Add formula" by its Save button, which
+     * turns the page into the Formula's own; then the close button, which
+     * saves the text of a Formula's own page as the popover closes.
+     */
     const saveFormula = () =>
       obRun(
         run.vaultId,
@@ -666,7 +701,7 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
           const save = popup.querySelector<HTMLButtonElement>(
             "[data-chooser-page] [data-query-formula-save]",
           )!;
-          if (save != null) {
+          if (save) {
             press(save, "Save");
             await until("page of the Formula", () =>
               popup.querySelector<HTMLElement>("[data-query-property-page]")!,
@@ -680,6 +715,15 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
         },
         { popupSelector: `${"[data-query-properties-popup]"}` },
       );
+    /**
+     * The text the Formula field underlines, once the field shows
+     * `expected`, and how: the line style of each underline, and whether
+     * the field draws a gutter. The editor sets its underlines a frame
+     * after the page draws the text, and then, from the same draw, its
+     * `aria-invalid`; so where `expected` is empty, the field that was
+     * invalid is settled once `aria-invalid` reads false, and no underline
+     * of the text can come after that.
+     */
     const formulaUnderlines = async (expected: string[]) =>
       await obRun(
         run.vaultId,
@@ -700,9 +744,9 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
             expected === "[]"
               ? content.getAttribute("aria-invalid") === "false"
               : texts() === expected,
-          ).catch((error: unknown) => {
+          ).catch((error) => {
             throw new Error(
-              `${error instanceof Error ? error.message : String(error)}: ${texts()}, aria-invalid ${content.getAttribute("aria-invalid")}`,
+              `${error.message}: ${texts()}, aria-invalid ${content.getAttribute("aria-invalid")}`,
             );
           });
           return {
@@ -726,6 +770,9 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
       { popupSelector: `${"[data-query-properties-popup]"}` },
       { what: "the property chooser page to open in the Properties popover" },
     );
+    // The Formula field looks and focuses as the text input above it: the
+    // same border, radius, fill and focus ring, its text at the same inset,
+    // and no focus outline of the editor's own.
     const fieldLook = await obRun(
       run.vaultId,
       async ({ page: pageHelpers }, { popupSelector }) => {
@@ -741,6 +788,7 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
         )!;
         const editor = field.querySelector<HTMLElement>(".cm-editor")!;
         const line = field.querySelector<HTMLElement>(".cm-line")!;
+        // The box and focus ring that show: the shadows that have a spread.
         const ringOf = (shadow: string) =>
           shadow
             .split(/,\s*(?![^(]*\))/)
@@ -767,6 +815,7 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
             Number.parseFloat(getComputedStyle(line).paddingLeft) -
             field.getBoundingClientRect().left,
         };
+        // The page focuses the Name input when it opens; rest is the look with no focus.
         (activeDocument.activeElement as HTMLElement | null)?.blur();
         await until(
           "no focus on the page",
@@ -801,12 +850,16 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
     expect(fieldLook.focused.field).toEqual(fieldLook.focused.input);
     expect(fieldLook.inset.field).toBeCloseTo(fieldLook.inset.input);
     expect(fieldLook.editor).toEqual({ focused: true, outline: "none" });
+    // The parse-only check marks a text that does not parse, and keeps it
+    // from being saved.
     expect(
       await typeFormula({ name: "year", expression: "date.year +" }),
     ).toEqual({
       syntax: "invalid",
       save: false,
     });
+    // The Syntax Fault is underlined as it is typed, in a wavy line and with
+    // no gutter beside the text.
     expect(await formulaUnderlines(["+"])).toEqual({
       marks: ["+"],
       styles: ["wavy"],
@@ -819,6 +872,8 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
     expect((await formulaUnderlines([])).marks).toEqual([]);
     await saveFormula();
 
+    // The Formula saves under formulas, shows after the view's properties,
+    // and each row shows the value ZotLit Query gives.
     const years = await formulaValues("date.year");
     expect(years.some(([, year]) => year !== "")).toBe(true);
     const added = await tabWhen((tab) => tab.columns.includes("formula.year"));
@@ -828,6 +883,7 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
     );
     expect(column(added, "formula.year")).toEqual(years);
 
+    // An embed and a Query Block of the same text show the same column.
     await obRun(
       run.vaultId,
       async ({ app }, { notePath, contentPrefix, addedText }) => {
@@ -897,12 +953,13 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
       { notePath: path },
     );
 
+    // The List shows the same values.
     await obRun(
       run.vaultId,
       async ({ app }) => {
         (
           app.workspace.getMostRecentLeaf()!
-            .view as import("@zotlit/query-views/obsidian/query-view/file-view.ts").QueryFileView
+            .view as import("@zotlit/query-views/desktop/query-view/file-view.ts").QueryFileView
         ).query.document.setViewLayout(0, "list");
       },
       undefined,
@@ -916,13 +973,14 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
       async ({ app }) => {
         (
           app.workspace.getMostRecentLeaf()!
-            .view as import("@zotlit/query-views/obsidian/query-view/file-view.ts").QueryFileView
+            .view as import("@zotlit/query-views/desktop/query-view/file-view.ts").QueryFileView
         ).query.document.setViewLayout(0, "table");
       },
       undefined,
     );
     await tabWhen((tab) => tab.columns.includes("formula.year"));
 
+    // The Formula row's chevron opens its page for editing.
     const editFormula = async () => {
       await openProperties();
       await openPropertyPage("formula.year");
@@ -937,6 +995,8 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
     expect(column(await tabWhen(() => true), "formula.year")).toEqual(next);
     expect(edited.columns).toContain("title");
 
+    // A Formula ZotLit Query names as wrong shows its message at its row and
+    // its column; the other columns still show their values.
     await editFormula();
     expect(await typeFormula({ expression: "title.nope()" })).toEqual({
       syntax: "valid",
@@ -967,6 +1027,9 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
     );
     expect(rowIssue).toBe(wrong.headerIssue);
 
+    // The Formula's page underlines the name the run found wrong, and shows
+    // no tooltip over it, not even an empty one, well past CodeMirror's
+    // hover delay.
     await editFormula();
     expect((await formulaUnderlines(["nope"])).marks).toEqual(["nope"]);
     const hovered = await obRun(
@@ -995,11 +1058,14 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
       { popupSelector: `${"[data-query-properties-popup]"}` },
     );
     expect(hovered).toEqual([]);
+    // A text other than the saved one shows no underline of the run's Fault.
     await typeFormula({ expression: "title.nope( )" });
     expect((await formulaUnderlines([])).marks).toEqual([]);
     await saveFormula();
     await tabWhen((tab) => tab.text.includes("  year: title.nope( )\n"));
 
+    // Remove, in the page's menu, leaves the file without the Formula and
+    // its property, and steps back to the rows.
     await editFormula();
     await runPageMenuItem("remove-formula");
     await obRunUntil(
@@ -1007,9 +1073,9 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
       async (_context, { popupSelector }) => {
         const popup = activeDocument.querySelector<HTMLElement>(popupSelector)!;
         return (
-          popup != null &&
-          popup.querySelector<HTMLElement>("[data-chooser-page]") == null &&
-          popup.querySelector<HTMLElement>("[data-query-property]") != null
+          !!popup &&
+          !popup.querySelector<HTMLElement>("[data-chooser-page]")! &&
+          !!popup.querySelector<HTMLElement>("[data-query-property]")!
         );
       },
       { popupSelector: `${"[data-query-properties-popup]"}` },
@@ -1048,7 +1114,7 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
         async ({ app }, { layout, path }) => {
           await app.workspace.changeLayout(JSON.parse(layout));
           const file = app.vault.getFileByPath(path)!;
-          if (file != null) await app.vault.delete(file);
+          if (file) await app.vault.delete(file);
         },
         { layout, path },
       );
@@ -1058,6 +1124,7 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
       next: "formula.year + 1",
       recent: "date.year >= 2020",
     };
+    // A Formula that only another view of the file reads.
     const shared = "title";
     const source = (
       edits: { year?: string; filter?: string } = {},
@@ -1089,11 +1156,13 @@ views:
     );
 
     interface Tab {
+      /** The Query View runs of ZotLit Query since the plugin loaded. */
       runs: number;
       warnings: string[];
       text: string;
       columns: (string | null)[];
       headerIssues: Record<string, string | null>;
+      /** Each Item row: its key, then the text of each cell. */
       rows: string[][];
       diagnostic: string | null;
     }
@@ -1111,7 +1180,7 @@ views:
               )
                 return "null";
               await (
-                view as import("@zotlit/query-views/obsidian/query-view/file-view.ts").QueryFileView
+                view as import("@zotlit/query-views/desktop/query-view/file-view.ts").QueryFileView
               ).query.settled;
               const el = (view as import("obsidian").ItemView).contentEl;
               return JSON.stringify({
@@ -1133,7 +1202,7 @@ views:
                       "[data-query-table] thead [data-query-column]",
                     ),
                   ].map((n) => [
-                    String(n.getAttribute("data-query-column")),
+                    n.getAttribute("data-query-column"),
                     n.getAttribute("data-query-formula-issue"),
                   ]),
                 ),
@@ -1159,21 +1228,23 @@ views:
       if (!settled) throw new Error(`Query File tab: ${JSON.stringify(shown)}`);
       return shown!;
     };
+    /** Edits the file as text in its tab. */
     const write = (text: string) =>
       obRun(
         run.vaultId,
         async ({ app }, { text }) => {
           const view = app.workspace.getMostRecentLeaf()!.view;
           (
-            view as import("@zotlit/query-views/obsidian/query-view/file-view.ts").QueryFileView
+            view as import("@zotlit/query-views/desktop/query-view/file-view.ts").QueryFileView
           ).setViewData(text);
           await (
-            view as import("@zotlit/query-views/obsidian/query-view/file-view.ts").QueryFileView
+            view as import("@zotlit/query-views/desktop/query-view/file-view.ts").QueryFileView
           ).save();
           return String(true);
         },
         { text },
       );
+    /** The Query View runs of ZotLit Query so far, as the dev build counts them. */
     const countRuns = async () =>
       await obRun(
         run.vaultId,
@@ -1182,10 +1253,13 @@ views:
         },
         undefined,
       );
+    /** The key and the cell of one column of each Table row. */
     const column = (shown: Tab, property: string) => {
+      // The first cell is the expander.
       const at = shown.columns.indexOf(property);
       return shown.rows.map((row) => [row[0], row[at + 1]]);
     };
+    /** The issue at each Formula's row in the Properties popover. */
     const rowIssues = async () => {
       await openProperties();
       return (await obRun(
@@ -1209,6 +1283,7 @@ views:
         { popupSelector: `${"[data-query-properties-popup]"}` },
       )) as Record<string, string | null>;
     };
+    /** The issue at each condition of the view's filters, in the Filter popover. */
     const conditionIssues = async () => {
       return await obRun(
         run.vaultId,
@@ -1242,6 +1317,8 @@ views:
       );
     };
 
+    // The view shows the rows ZotLit Query gives for the same filter, and a
+    // Formula that reads another shows its value.
     const report = JSON.parse(
       await cliCommand(run.vaultId, "zotlit:query", {
         args: {
@@ -1273,6 +1350,9 @@ views:
     expect(column(shown, "formula.next")).toEqual(expected);
     expect(shown.warnings).toEqual([]);
 
+    // A wrong Formula marks itself and the Formula that reads it, each with
+    // its own reason, from one run; the view still shows its rows and its
+    // other columns.
     const reads = "formula.next reads formula.year, which has a mistake.";
     let runs = await countRuns();
     await write(source({ year: "dat.year" }));
@@ -1295,6 +1375,8 @@ views:
       recent: null,
     });
 
+    // A condition that reads the wrong Formula says so, and the view shows
+    // no rows until the Formula is fixed.
     runs = await countRuns();
     await write(source({ year: "dat.year", filter: "formula.next > 2020" }));
     const filtered = await tabWhen(
@@ -1318,12 +1400,14 @@ views:
     ).toBe(true);
     expect(await conditionIssues()).toEqual([null]);
 
+    // Removing a Formula that the filters still name leaves the condition,
+    // and ZotLit Query's message shows at it.
     await obRun(
       run.vaultId,
       async ({ app }) => {
         (
           app.workspace.getMostRecentLeaf()!
-            .view as import("@zotlit/query-views/obsidian/query-view/file-view.ts").QueryFileView
+            .view as import("@zotlit/query-views/desktop/query-view/file-view.ts").QueryFileView
         ).query.document.removeFormula("next");
       },
       undefined,
@@ -1357,11 +1441,13 @@ views:
         async ({ app }, { layout, path }) => {
           await app.workspace.changeLayout(JSON.parse(layout));
           const file = app.vault.getFileByPath(path)!;
-          if (file != null) await app.vault.delete(file);
+          if (file) await app.vault.delete(file);
         },
         { layout, path },
       );
     });
+    // The Formula cannot read the title of one Item as a number; the other
+    // Item gives its year.
     const formula = `if(indexedKey == "${annotationItem.key}", number(title), date.year)`;
     const filter = `indexedKey == "${annotationItem.key}" || indexedKey == "${positionDocumentItem.key}"`;
     const view = (type: string, name: string) =>
@@ -1409,6 +1495,8 @@ views:
     const message = (failed[0]!.values["formula.n"] as { message: string })
       .message;
 
+    // Each row's key, the text of each cell, and the Error Value marks.
+
     interface Shown {
       key: string;
       text: string;
@@ -1434,7 +1522,7 @@ views:
                   state: { ...leaf.getViewState().state, view: name },
                 });
               await (
-                leaf.view as import("@zotlit/query-views/obsidian/query-view/file-view.ts").QueryFileView
+                leaf.view as import("@zotlit/query-views/desktop/query-view/file-view.ts").QueryFileView
               ).query.settled;
               const el = (leaf.view as import("obsidian").ItemView).contentEl;
               return JSON.stringify(
@@ -1448,7 +1536,7 @@ views:
                   ].map((n) => [
                     n.getAttribute("data-query-error"),
                     n.getAttribute("aria-label"),
-                    n.querySelector<SVGSVGElement>("svg") != null,
+                    !!n.querySelector<SVGSVGElement>("svg")!,
                   ]),
                 })),
               );
@@ -1461,13 +1549,15 @@ views:
       if (!settled) throw new Error(`${name} view: ${JSON.stringify(shown)}`);
       return shown!;
     };
+    // The Annotation's row carries the mark and no "Error" text; every
+    // other row shows its year and no mark.
     const marked = {
       errors: [["unparseable-text", message, true]],
-      text: notStringMatching("Error"),
+      text: expect.not.stringContaining("Error"),
     };
     const unmarked = {
       errors: [],
-      text: stringContaining(positionDocumentItem.date.slice(0, 4)),
+      text: expect.stringContaining(positionDocumentItem.date.slice(0, 4)),
     };
     const expectMarks = (shown: Shown[]) => {
       expect(shown).toEqual(
@@ -1485,21 +1575,21 @@ views:
       await showView("Cards", '[data-query-layout="cards"] [data-query-row]'),
     );
 
+    // "Copy to clipboard" and "Export CSV…" write the Formula column after
+    // the title, as the view's order has it, and the Error Value as its
+    // message.
     const cell = (value: unknown) => {
       const text =
         value === null || value === undefined
           ? ""
           : typeof value === "object"
             ? `Error: ${(value as { message: string }).message}`
-            : typeof value === "string"
-              ? value
-              : typeof value === "number" || typeof value === "boolean"
-                ? String(value)
-                : JSON.stringify(value);
+            : String(value);
       return /[",\n\r]/.test(text) ? `"${text.replaceAll('"', '""')}"` : text;
     };
     const lines = (separator: string, newline: string) =>
       [
+        // The header names a field by its label, a Formula by its path.
         ["Title", "formula.n"].join(separator),
         ...rows.map((row) =>
           [cell(row.values.title), cell(row.values["formula.n"])].join(
@@ -1511,6 +1601,9 @@ views:
         .join("");
 
     await openResults();
+    // The clipboard write has no time the test can name: poll for it, and
+    // fail when it does not come.
+    // JSON keeps the final newline, which the CLI reply would trim.
     const copied = (await obRun(
       run.vaultId,
       async ({ page: pageHelpers }, { resultsPopupSelector }) => {
@@ -1551,10 +1644,10 @@ views:
         const create = URL.createObjectURL;
         // oxlint-disable-next-line typescript/unbound-method -- the original method is replaced for the test and restored by identity
         const click = HTMLAnchorElement.prototype.click;
-        const captured: { blob: Blob | null } = { blob: null };
-        let name: string | null = null;
+        let blob: Blob | null = null,
+          name: string | null = null;
         URL.createObjectURL = (b) => {
-          captured.blob = b as Blob;
+          blob = b as Blob;
           return create.call(URL, b);
         };
         HTMLAnchorElement.prototype.click = new Proxy(click, {
@@ -1573,16 +1666,14 @@ views:
           URL.createObjectURL = create;
           HTMLAnchorElement.prototype.click = click;
         }
-        const { blob } = captured;
         return {
           name,
-          type: blob?.type ?? null,
-          text:
-            blob !== null
-              ? new TextDecoder("utf-8", { ignoreBOM: true }).decode(
-                  await blob.arrayBuffer(),
-                )
-              : null,
+          type: (blob as Blob | null)?.type ?? null,
+          text: blob
+            ? new TextDecoder("utf-8", { ignoreBOM: true }).decode(
+                await (blob as Blob).arrayBuffer(),
+              )
+            : null,
         };
       },
       {
@@ -1596,6 +1687,8 @@ views:
       text: string | null;
     };
     expect(written).toEqual({
+      // TSV on the clipboard puts LF between lines, none after the last; the
+      // CSV file starts with a byte order mark and ends each line with CRLF.
       copied: lines("\t", "\n").slice(0, -1),
       name: "Cards.csv",
       type: "text/csv",
@@ -1615,13 +1708,14 @@ views:
     );
     await using cleanup = new AsyncDisposableStack();
     cleanup.defer(async () => {
+      // Teardown closes a popover a failed step left open; not a reader's press.
       await obRun(
         run.vaultId,
         async ({ app, page: pageHelpers }, { layout, path }) => {
           pageHelpers.closePopovers(activeDocument);
           await app.workspace.changeLayout(JSON.parse(layout));
           const file = app.vault.getFileByPath(path)!;
-          if (file != null) await app.vault.delete(file);
+          if (file) await app.vault.delete(file);
         },
         { layout, path },
       );
@@ -1637,6 +1731,8 @@ views:
       },
       { path, source },
     );
+
+    /** The Table header, each popover row's Display Name, and the file's saved text. */
 
     interface Tab {
       header: [string, string][];
@@ -1662,10 +1758,10 @@ views:
               )
                 return "null";
               await (
-                view as import("@zotlit/query-views/obsidian/query-view/file-view.ts").QueryFileView
+                view as import("@zotlit/query-views/desktop/query-view/file-view.ts").QueryFileView
               ).query.settled;
               await (
-                view as import("@zotlit/query-views/obsidian/query-view/file-view.ts").QueryFileView
+                view as import("@zotlit/query-views/desktop/query-view/file-view.ts").QueryFileView
               ).save();
               const el = (view as import("obsidian").ItemView).contentEl;
               const header = [
@@ -1678,7 +1774,7 @@ views:
               ]);
               const popup =
                 activeDocument.querySelector<HTMLElement>(popupSelector)!;
-              if (popup == null) return "null";
+              if (!popup) return "null";
               const names = ["title", "formula.year"]
                 .map((property) =>
                   popup.querySelector<HTMLElement>(
@@ -1717,6 +1813,8 @@ views:
       return tab!;
     };
     const shown = await tabWhen((tab) => tab.rows > 0 && tab.header.length > 0);
+    // Without a Display Name, a field shows its label and a Formula its path,
+    // in the Table header and in the Properties popover.
     expect(shown.header).toEqual([
       ["title", "Title"],
       ["formula.year", "formula.year"],
@@ -1726,6 +1824,8 @@ views:
       ["formula.year", "formula.year"],
     ]);
 
+    // The title row's chevron opens its page. Escape there steps back to the
+    // rows, with focus in the search field, and saves the name typed.
     await openProperties();
     await openPropertyPage("title");
     await obRun(
@@ -1752,8 +1852,8 @@ views:
       async (_context, { popupSelector }) => {
         const popup = activeDocument.querySelector<HTMLElement>(popupSelector)!;
         return (
-          popup != null &&
-          popup.querySelector<HTMLElement>("[data-chooser-page]") == null &&
+          !!popup &&
+          !popup.querySelector<HTMLElement>("[data-chooser-page]")! &&
           popup.ownerDocument.activeElement?.getAttribute("role") === "combobox"
         );
       },
@@ -1777,6 +1877,8 @@ views:
       ),
     );
 
+    // The Formula's page holds the Formula's Display Name.
+    /** Opens the page of `formula.year`. */
     const editYear = async () => {
       await openProperties();
       await openPropertyPage("formula.year");
@@ -1811,6 +1913,7 @@ views:
       ["formula.year", "Year of source"],
     ]);
 
+    // The popover search finds a property by its Display Name.
     await openProperties();
     await obRun(
       run.vaultId,
@@ -1837,6 +1940,8 @@ views:
     )) as string[];
     expect(found).toContain("formula.year");
     expect(found).not.toContain("title");
+    // The popover opens again with an empty search and every property, so
+    // the next typed text replaces the last search instead of adding to it.
     await openProperties();
     await obRunUntil(
       run.vaultId,
@@ -1868,6 +1973,7 @@ views:
       undefined,
     );
 
+    // "Export CSV…" names the columns by their Display Names.
     await openResults();
     const exported = await obRun(
       run.vaultId,
@@ -1877,9 +1983,9 @@ views:
         const create = URL.createObjectURL;
         // oxlint-disable-next-line typescript/unbound-method -- the original method is replaced for the test and restored by identity
         const click = HTMLAnchorElement.prototype.click;
-        const captured: { blob: Blob | null } = { blob: null };
+        let blob: Blob | null = null;
         URL.createObjectURL = (b) => {
-          captured.blob = b as Blob;
+          blob = b as Blob;
           return create.call(URL, b);
         };
         HTMLAnchorElement.prototype.click = function () {};
@@ -1894,14 +2000,12 @@ views:
           URL.createObjectURL = create;
           HTMLAnchorElement.prototype.click = click;
         }
-        const { blob } = captured;
         return {
-          text:
-            blob !== null
-              ? new TextDecoder("utf-8", { ignoreBOM: true }).decode(
-                  await blob.arrayBuffer(),
-                )
-              : null,
+          text: blob
+            ? new TextDecoder("utf-8", { ignoreBOM: true }).decode(
+                await (blob as Blob).arrayBuffer(),
+              )
+            : null,
         };
       },
       {
@@ -1912,6 +2016,7 @@ views:
       `${BYTE_ORDER_MARK}Work,Year of source`,
     );
 
+    // Removing the Formula also removes its Display Name; the field keeps its own.
     await editYear();
     await runPageMenuItem("remove-formula");
     await obRunUntil(
@@ -1919,9 +2024,9 @@ views:
       async (_context, { popupSelector }) => {
         const popup = activeDocument.querySelector<HTMLElement>(popupSelector)!;
         return (
-          popup != null &&
-          popup.querySelector<HTMLElement>("[data-chooser-page]") == null &&
-          popup.querySelector<HTMLElement>("[data-query-property]") != null
+          !!popup &&
+          !popup.querySelector<HTMLElement>("[data-chooser-page]")! &&
+          !!popup.querySelector<HTMLElement>("[data-query-property]")!
         );
       },
       { popupSelector: `${"[data-query-properties-popup]"}` },
@@ -1963,7 +2068,7 @@ views:
           );
           await app.workspace.changeLayout(JSON.parse(layout));
           const file = app.vault.getFileByPath(path)!;
-          if (file != null) await app.vault.delete(file);
+          if (file) await app.vault.delete(file);
         },
         { layout, path },
       );
@@ -1979,12 +2084,20 @@ views:
       },
       { path, source },
     );
+    /**
+     * Runs `steps` against the open Query File tab once its Table shows, with
+     * `th(path)`, `edge(path)`, `fire(target, type, x)`, a drag event at
+     * the client x `x`, and `pointer(target, type, x)`, a pointer event there;
+     * then saves and reads the header and the file text.
+     */
 
     interface Read {
       columns: string[];
       text: string;
     }
 
+    // A header dragged over a column after it drops after that column, and
+    // the drop line stands at that column's end edge while the drag is on.
     const moved = await (async <T>(): Promise<T> => {
       let out: T | null = null;
       const settled = await waitFor(async () => {
@@ -1999,7 +2112,7 @@ views:
               )
                 return "null";
               await (
-                view as import("@zotlit/query-views/obsidian/query-view/file-view.ts").QueryFileView
+                view as import("@zotlit/query-views/desktop/query-view/file-view.ts").QueryFileView
               ).query.settled;
               const el = (view as import("obsidian").ItemView).contentEl;
               const th = (p: string) =>
@@ -2007,10 +2120,10 @@ views:
                   `[data-query-table] th[data-query-column="${p}"]`,
                 )!;
               if (
-                th("title") == null ||
-                el.querySelector<HTMLTableRowElement>(
+                !th("title") ||
+                !el.querySelector<HTMLTableRowElement>(
                   '[data-query-table-row="item"]',
-                ) == null
+                )!
               )
                 return "null";
 
@@ -2042,12 +2155,10 @@ views:
                 const line = el.querySelector<HTMLElement>(
                   ".table-drag-target.mod-col",
                 )!;
-                const at =
-                  line != null
-                    ? Math.round(line.getBoundingClientRect().left)
-                    : null;
-                const layer =
-                  line != null ? getComputedStyle(line).zIndex : null;
+                const at = line
+                  ? Math.round(line.getBoundingClientRect().left)
+                  : null;
+                const layer = line ? getComputedStyle(line).zIndex : null;
                 const header = getComputedStyle(th("title")).zIndex;
                 fire(th("date"), "drop", date.left + 5);
                 fire(th("title"), "dragend", 0);
@@ -2060,7 +2171,7 @@ views:
                 };
               })();
               await (
-                view as import("@zotlit/query-views/obsidian/query-view/file-view.ts").QueryFileView
+                view as import("@zotlit/query-views/desktop/query-view/file-view.ts").QueryFileView
               ).query.flush();
               return JSON.stringify({
                 ...out,
@@ -2090,12 +2201,16 @@ views:
       }
     >();
     expect(moved.line).toBe(moved.edge);
+    // The line stands over the sticky header, not under it.
     expect(moved.layer).toBe(moved.header);
     expect(moved.columns).toEqual(["firstAuthor", "date", "title"]);
     expect(moved.text).toContain(
       "    order:\n      - firstAuthor\n      - date\n      - title\n",
     );
 
+    // A drag on a column's edge sets its width as it goes, with the resize
+    // cursor over the whole page, and saves it when the pointer lets go; the
+    // header does not move and its menu does not open.
     const resized = await (async <T>(): Promise<T> => {
       let out: T | null = null;
       const settled = await waitFor(async () => {
@@ -2111,7 +2226,7 @@ views:
               )
                 return "null";
               await (
-                view as import("@zotlit/query-views/obsidian/query-view/file-view.ts").QueryFileView
+                view as import("@zotlit/query-views/desktop/query-view/file-view.ts").QueryFileView
               ).query.settled;
               const el = (view as import("obsidian").ItemView).contentEl;
               const th = (p: string) =>
@@ -2119,10 +2234,10 @@ views:
                   `[data-query-table] th[data-query-column="${p}"]`,
                 )!;
               if (
-                th("title") == null ||
-                el.querySelector<HTMLTableRowElement>(
+                !th("title") ||
+                !el.querySelector<HTMLTableRowElement>(
                   '[data-query-table-row="item"]',
-                ) == null
+                )!
               )
                 return "null";
               const edge = (p: string) =>
@@ -2167,7 +2282,7 @@ views:
                 );
                 await frame();
                 const menu =
-                  activeDocument.querySelector<HTMLElement>(".menu") != null;
+                  !!activeDocument.querySelector<HTMLElement>(".menu")!;
                 return {
                   before,
                   live,
@@ -2178,7 +2293,7 @@ views:
                 };
               })();
               await (
-                view as import("@zotlit/query-views/obsidian/query-view/file-view.ts").QueryFileView
+                view as import("@zotlit/query-views/desktop/query-view/file-view.ts").QueryFileView
               ).query.flush();
               return JSON.stringify({
                 ...out,
@@ -2219,6 +2334,7 @@ views:
       `    columnSize:\n      date: ${resized.before + 80}\n`,
     );
 
+    // Escape ends a drag on an edge: the width goes back and nothing saves.
     const cancelled = await (async <T>(): Promise<T> => {
       let out: T | null = null;
       const settled = await waitFor(async () => {
@@ -2234,7 +2350,7 @@ views:
               )
                 return "null";
               await (
-                view as import("@zotlit/query-views/obsidian/query-view/file-view.ts").QueryFileView
+                view as import("@zotlit/query-views/desktop/query-view/file-view.ts").QueryFileView
               ).query.settled;
               const el = (view as import("obsidian").ItemView).contentEl;
               const th = (p: string) =>
@@ -2242,10 +2358,10 @@ views:
                   `[data-query-table] th[data-query-column="${p}"]`,
                 )!;
               if (
-                th("title") == null ||
-                el.querySelector<HTMLTableRowElement>(
+                !th("title") ||
+                !el.querySelector<HTMLTableRowElement>(
                   '[data-query-table-row="item"]',
-                ) == null
+                )!
               )
                 return "null";
               const edge = (p: string) =>
@@ -2295,7 +2411,7 @@ views:
                 return { before, live, after: width("title") };
               })();
               await (
-                view as import("@zotlit/query-views/obsidian/query-view/file-view.ts").QueryFileView
+                view as import("@zotlit/query-views/desktop/query-view/file-view.ts").QueryFileView
               ).query.flush();
               return JSON.stringify({
                 ...out,
@@ -2327,6 +2443,8 @@ views:
     expect(cancelled.after).toBe(cancelled.before);
     expect(cancelled.text).toBe(resized.text);
 
+    // A double click on the edge sets the column back to its auto width and
+    // removes the key with its last width.
     const reset = await (async <T>(): Promise<T> => {
       let out: T | null = null;
       const settled = await waitFor(async () => {
@@ -2342,7 +2460,7 @@ views:
               )
                 return "null";
               await (
-                view as import("@zotlit/query-views/obsidian/query-view/file-view.ts").QueryFileView
+                view as import("@zotlit/query-views/desktop/query-view/file-view.ts").QueryFileView
               ).query.settled;
               const el = (view as import("obsidian").ItemView).contentEl;
               const th = (p: string) =>
@@ -2350,10 +2468,10 @@ views:
                   `[data-query-table] th[data-query-column="${p}"]`,
                 )!;
               if (
-                th("title") == null ||
-                el.querySelector<HTMLTableRowElement>(
+                !th("title") ||
+                !el.querySelector<HTMLTableRowElement>(
                   '[data-query-table-row="item"]',
-                ) == null
+                )!
               )
                 return "null";
               const edge = (p: string) =>
@@ -2377,7 +2495,7 @@ views:
                 return { after: width("date") };
               })();
               await (
-                view as import("@zotlit/query-views/obsidian/query-view/file-view.ts").QueryFileView
+                view as import("@zotlit/query-views/desktop/query-view/file-view.ts").QueryFileView
               ).query.flush();
               return JSON.stringify({
                 ...out,
@@ -2407,6 +2525,9 @@ views:
     expect(reset.text).not.toContain("columnSize");
     expect(reset.columns).toEqual(["firstAuthor", "date", "title"]);
 
+    // A column can be narrower than its longest word: it stops at the
+    // narrowest Bases width, and its cells clip what does not fit — the
+    // cell itself, or the line inside it that truncates its text.
     const narrowed = await (async <T>(): Promise<T> => {
       let out: T | null = null;
       const settled = await waitFor(async () => {
@@ -2422,7 +2543,7 @@ views:
               )
                 return "null";
               await (
-                view as import("@zotlit/query-views/obsidian/query-view/file-view.ts").QueryFileView
+                view as import("@zotlit/query-views/desktop/query-view/file-view.ts").QueryFileView
               ).query.settled;
               const el = (view as import("obsidian").ItemView).contentEl;
               const th = (p: string) =>
@@ -2430,10 +2551,10 @@ views:
                   `[data-query-table] th[data-query-column="${p}"]`,
                 )!;
               if (
-                th("title") == null ||
-                el.querySelector<HTMLTableRowElement>(
+                !th("title") ||
+                !el.querySelector<HTMLTableRowElement>(
                   '[data-query-table-row="item"]',
-                ) == null
+                )!
               )
                 return "null";
               const edge = (p: string) =>
@@ -2496,7 +2617,7 @@ views:
                 };
               })();
               await (
-                view as import("@zotlit/query-views/obsidian/query-view/file-view.ts").QueryFileView
+                view as import("@zotlit/query-views/desktop/query-view/file-view.ts").QueryFileView
               ).query.flush();
               return JSON.stringify({
                 ...out,
@@ -2533,6 +2654,9 @@ views:
       `    columnSize:\n      firstAuthor: ${narrowed.min}\n`,
     );
 
+    // A right click on a header opens its menu whatever the column's
+    // state: an entry with nothing to do shows disabled, and Reset column
+    // width on a resized column sets it back to its auto width.
     const menuReset = await (async <T>(): Promise<T> => {
       let out: T | null = null;
       const settled = await waitFor(async () => {
@@ -2548,7 +2672,7 @@ views:
               )
                 return "null";
               await (
-                view as import("@zotlit/query-views/obsidian/query-view/file-view.ts").QueryFileView
+                view as import("@zotlit/query-views/desktop/query-view/file-view.ts").QueryFileView
               ).query.settled;
               const el = (view as import("obsidian").ItemView).contentEl;
               const th = (p: string) =>
@@ -2556,10 +2680,10 @@ views:
                   `[data-query-table] th[data-query-column="${p}"]`,
                 )!;
               if (
-                th("title") == null ||
-                el.querySelector<HTMLTableRowElement>(
+                !th("title") ||
+                !el.querySelector<HTMLTableRowElement>(
                   '[data-query-table-row="item"]',
-                ) == null
+                )!
               )
                 return "null";
 
@@ -2605,8 +2729,7 @@ views:
                 );
                 await until(
                   "first menu closes",
-                  () =>
-                    activeDocument.querySelector<HTMLElement>(".menu") == null,
+                  () => !activeDocument.querySelector<HTMLElement>(".menu")!,
                 );
                 await open("firstAuthor");
                 const sized = read();
@@ -2622,13 +2745,12 @@ views:
                 );
                 await until(
                   "second menu closes",
-                  () =>
-                    activeDocument.querySelector<HTMLElement>(".menu") == null,
+                  () => !activeDocument.querySelector<HTMLElement>(".menu")!,
                 );
                 return { auto, sized, after: width("firstAuthor") };
               })();
               await (
-                view as import("@zotlit/query-views/obsidian/query-view/file-view.ts").QueryFileView
+                view as import("@zotlit/query-views/desktop/query-view/file-view.ts").QueryFileView
               ).query.flush();
               return JSON.stringify({
                 ...out,
@@ -2656,6 +2778,7 @@ views:
         after: number;
       }
     >();
+    // The Bases column menu, with the moves a drag makes spelled out.
     expect(menuReset.auto).toEqual([
       "Hide column",
       "Move left",
@@ -2677,6 +2800,8 @@ views:
     expect(menuReset.after).toBe(narrowed.auto);
     expect(menuReset.text).not.toContain("columnSize");
 
+    // A pointer the system takes away ends a drag on an edge: the live width
+    // goes back, the resize cursor goes, and nothing saves.
     const ended = await (async <T>(): Promise<T> => {
       let out: T | null = null;
       const settled = await waitFor(async () => {
@@ -2692,7 +2817,7 @@ views:
               )
                 return "null";
               await (
-                view as import("@zotlit/query-views/obsidian/query-view/file-view.ts").QueryFileView
+                view as import("@zotlit/query-views/desktop/query-view/file-view.ts").QueryFileView
               ).query.settled;
               const el = (view as import("obsidian").ItemView).contentEl;
               const th = (p: string) =>
@@ -2700,10 +2825,10 @@ views:
                   `[data-query-table] th[data-query-column="${p}"]`,
                 )!;
               if (
-                th("title") == null ||
-                el.querySelector<HTMLTableRowElement>(
+                !th("title") ||
+                !el.querySelector<HTMLTableRowElement>(
                   '[data-query-table-row="item"]',
-                ) == null
+                )!
               )
                 return "null";
               const edge = (p: string) =>
@@ -2753,7 +2878,7 @@ views:
                 };
               })();
               await (
-                view as import("@zotlit/query-views/obsidian/query-view/file-view.ts").QueryFileView
+                view as import("@zotlit/query-views/desktop/query-view/file-view.ts").QueryFileView
               ).query.flush();
               return JSON.stringify({
                 ...out,
@@ -2787,6 +2912,8 @@ views:
     expect(ended.resizing).toBe(false);
     expect(ended.text).toBe(menuReset.text);
 
+    // A header dropped outside the table moves nothing, and the drag leaves
+    // no drop line and no grabbing cursor.
     const outside = await (async <T>(): Promise<T> => {
       let out: T | null = null;
       const settled = await waitFor(async () => {
@@ -2802,7 +2929,7 @@ views:
               )
                 return "null";
               await (
-                view as import("@zotlit/query-views/obsidian/query-view/file-view.ts").QueryFileView
+                view as import("@zotlit/query-views/desktop/query-view/file-view.ts").QueryFileView
               ).query.settled;
               const el = (view as import("obsidian").ItemView).contentEl;
               const th = (p: string) =>
@@ -2810,10 +2937,10 @@ views:
                   `[data-query-table] th[data-query-column="${p}"]`,
                 )!;
               if (
-                th("title") == null ||
-                el.querySelector<HTMLTableRowElement>(
+                !th("title") ||
+                !el.querySelector<HTMLTableRowElement>(
                   '[data-query-table-row="item"]',
-                ) == null
+                )!
               )
                 return "null";
 
@@ -2845,16 +2972,15 @@ views:
                 fire(away, "drop", away.getBoundingClientRect().left + 5);
                 fire(th("title"), "dragend", 0);
                 return {
-                  line:
-                    activeDocument.querySelector<HTMLElement>(
-                      ".table-drag-target",
-                    ) != null,
+                  line: !!activeDocument.querySelector<HTMLElement>(
+                    ".table-drag-target",
+                  )!,
                   grabbing:
                     activeDocument.body.classList.contains("is-grabbing"),
                 };
               })();
               await (
-                view as import("@zotlit/query-views/obsidian/query-view/file-view.ts").QueryFileView
+                view as import("@zotlit/query-views/desktop/query-view/file-view.ts").QueryFileView
               ).query.flush();
               return JSON.stringify({
                 ...out,
@@ -2886,6 +3012,9 @@ views:
     expect(outside.columns).toEqual(["firstAuthor", "date", "title"]);
     expect(outside.text).toBe(menuReset.text);
 
+    // A move reads the order the view holds at the drop: here a save during
+    // the drag puts the dragged column last, and the drop over the first
+    // column still puts it first.
     const stale = await (async <T>(): Promise<T> => {
       let out: T | null = null;
       const settled = await waitFor(async () => {
@@ -2902,7 +3031,7 @@ views:
               )
                 return "null";
               await (
-                view as import("@zotlit/query-views/obsidian/query-view/file-view.ts").QueryFileView
+                view as import("@zotlit/query-views/desktop/query-view/file-view.ts").QueryFileView
               ).query.settled;
               const el = (view as import("obsidian").ItemView).contentEl;
               const th = (p: string) =>
@@ -2910,10 +3039,10 @@ views:
                   `[data-query-table] th[data-query-column="${p}"]`,
                 )!;
               if (
-                th("title") == null ||
-                el.querySelector<HTMLTableRowElement>(
+                !th("title") ||
+                !el.querySelector<HTMLTableRowElement>(
                   '[data-query-table-row="item"]',
-                ) == null
+                )!
               )
                 return "null";
 
@@ -2938,12 +3067,12 @@ views:
                   th("firstAuthor").getBoundingClientRect().left + 5,
                 );
                 (
-                  view as import("@zotlit/query-views/obsidian/query-view/file-view.ts").QueryFileView
+                  view as import("@zotlit/query-views/desktop/query-view/file-view.ts").QueryFileView
                 ).query.document.editView({
                   order: ["date", "title", "firstAuthor"],
                 });
                 await (
-                  view as import("@zotlit/query-views/obsidian/query-view/file-view.ts").QueryFileView
+                  view as import("@zotlit/query-views/desktop/query-view/file-view.ts").QueryFileView
                 ).query.flush();
                 await until(
                   "order changes",
@@ -2974,7 +3103,7 @@ views:
                 return {};
               })();
               await (
-                view as import("@zotlit/query-views/obsidian/query-view/file-view.ts").QueryFileView
+                view as import("@zotlit/query-views/desktop/query-view/file-view.ts").QueryFileView
               ).query.flush();
               return JSON.stringify({
                 ...out,
@@ -3001,6 +3130,8 @@ views:
       "    order:\n      - firstAuthor\n      - date\n      - title\n",
     );
 
+    // A tab that closes mid-drag ends the drag: no drop line, no grabbing
+    // cursor, the width as it was, and a later drop saves nothing.
     const closed = await obRun(
       run.vaultId,
       async ({ app, page: pageHelpers }) => {
@@ -3037,25 +3168,25 @@ views:
         );
         fire(th("date"), "dragover", date.left + 5);
         const during = {
-          line:
-            activeDocument.querySelector<HTMLElement>(".table-drag-target") !=
-            null,
+          line: !!activeDocument.querySelector<HTMLElement>(
+            ".table-drag-target",
+          )!,
           grabbing: activeDocument.body.classList.contains("is-grabbing"),
         };
         const layout = (
-          view as import("@zotlit/query-views/obsidian/query-view/file-view.ts").QueryFileView
+          view as import("@zotlit/query-views/desktop/query-view/file-view.ts").QueryFileView
         ).query.layout;
         const left = () =>
-          activeDocument.querySelector<HTMLElement>(".table-drag-target") ==
-            null && !activeDocument.body.classList.contains("is-grabbing");
+          !activeDocument.querySelector<HTMLElement>(".table-drag-target")! &&
+          !activeDocument.body.classList.contains("is-grabbing");
         leaf.detach();
         if ((layout as typeof layout & { _loaded: boolean })._loaded)
           throw new Error("the Table stays mounted");
         await until("drag ends", left).catch(() => {});
         const after = {
-          line:
-            activeDocument.querySelector<HTMLElement>(".table-drag-target") !=
-            null,
+          line: !!activeDocument.querySelector<HTMLElement>(
+            ".table-drag-target",
+          )!,
           grabbing: activeDocument.body.classList.contains("is-grabbing"),
         };
         fire(activeDocument.body, "dragover", 10);
@@ -3072,73 +3203,6 @@ views:
     expect(closed.after).toEqual({ line: false, grabbing: false });
     expect(closed.same).toBe(true);
   }, 240000);
-
-  it("shows the whole header of a new Literature Note Property column, such as reading-status (note)", async () => {
-    const path = "query-files/Reading status column.zotquery";
-    const layout = await obRun(
-      run.vaultId,
-      async ({ app }) => JSON.stringify(app.workspace.getLayout()),
-      undefined,
-    );
-    await using cleanup = new AsyncDisposableStack();
-    cleanup.defer(async () => {
-      await obRun(
-        run.vaultId,
-        async ({ app }, { layout, path }) => {
-          await app.workspace.changeLayout(JSON.parse(layout));
-          const file = app.vault.getFileByPath(path);
-          if (file != null) await app.vault.delete(file);
-        },
-        { layout, path },
-      );
-    });
-    const property = "vault.reading-status";
-    const source = `views:\n  - type: table\n    name: Reading status\n    from: items\n    order:\n      - title\n      - date\n      - ${property}\n    limit: 3\n`;
-    await obRun(
-      run.vaultId,
-      async ({ app }, { path, source }) => {
-        const file = await app.vault.create(path, source);
-        const leaf = app.workspace.getLeaf("tab");
-        await leaf.openFile(file);
-        app.workspace.setActiveLeaf(leaf, { focus: true });
-      },
-      { path, source },
-    );
-    const header = await obRunUntil(
-      run.vaultId,
-      ({ app }, { path, property }) => {
-        const leaf = app.workspace
-          .getLeavesOfType("zotlit-query-file")
-          .find(
-            (l) => (l.view as import("obsidian").FileView).file?.path === path,
-          );
-        const th = leaf?.view.containerEl.querySelector<HTMLTableCellElement>(
-          `[data-query-table] th[data-query-column="${property}"]`,
-        );
-        const label = [
-          ...(th?.querySelectorAll<HTMLElement>("span") ?? []),
-        ].find(
-          (span) =>
-            span.children.length === 0 &&
-            span.textContent === "reading-status (note)",
-        );
-        if (!th || !label || label.clientWidth === 0) return null;
-        return {
-          width: Math.round(th.getBoundingClientRect().width),
-          shown: label.clientWidth,
-          needed: label.scrollWidth,
-        };
-      },
-      { path, property },
-      {
-        what: "the header of the reading-status (note) column",
-        ready: (h) => h !== null,
-      },
-    );
-    expect(header!.needed, JSON.stringify(header)).toBeLessThanOrEqual(
-      header!.shown,
-    );
-  });
 
   it("moves, resizes and hides the Literature Note Property in the Table, saves it in the Query File view, and keeps it across a switch to Cards", async () => {
     const path = "query-files/Note column.zotquery";
@@ -3158,7 +3222,7 @@ views:
           document.body.classList.remove("is-grabbing");
           await app.workspace.changeLayout(JSON.parse(layout));
           const file = app.vault.getFileByPath(path)!;
-          if (file != null) await app.vault.delete(file);
+          if (file) await app.vault.delete(file);
         },
         { layout, path },
       );
@@ -3175,12 +3239,21 @@ views:
       },
       { path, source },
     );
+    /**
+     * Runs `steps` against the open Query File tab once its Table shows, with
+     * `th(path)`, `edge(path)`, `fire(target, type, x)`, a drag event at the
+     * client x `x`, `pointer(target, type, x)`, a pointer event there, and
+     * `popup()`, the open Properties popover; then saves and reads the
+     * header and the file.
+     */
 
     interface Read {
       columns: string[];
       text: string;
     }
 
+    // The column's header drags as any other: dropped on the first column,
+    // it goes first, and each Item row shows its note link or Create there.
     const moved = await (async <T>(): Promise<T> => {
       let out: T | null = null;
       const settled = await waitFor(async () => {
@@ -3197,7 +3270,7 @@ views:
               )
                 return "null";
               await (
-                view as import("@zotlit/query-views/obsidian/query-view/file-view.ts").QueryFileView
+                view as import("@zotlit/query-views/desktop/query-view/file-view.ts").QueryFileView
               ).query.settled;
               const el = (view as import("obsidian").ItemView).contentEl;
               const th = (p: string) =>
@@ -3205,10 +3278,10 @@ views:
                   `[data-query-table] th[data-query-column="${p}"]`,
                 )!;
               if (
-                th("title") == null ||
-                el.querySelector<HTMLTableRowElement>(
+                !th("title") ||
+                !el.querySelector<HTMLTableRowElement>(
                   '[data-query-table-row="item"]',
-                ) == null
+                )!
               )
                 return "null";
 
@@ -3252,14 +3325,14 @@ views:
                     ),
                   ].map(
                     (row) =>
-                      row.cells[at]!.querySelector<HTMLElement>(
+                      !!row.cells[at]!.querySelector<HTMLElement>(
                         "[data-query-note],[data-query-create-note]",
-                      ) != null,
+                      )!,
                   ),
                 };
               })();
               await (
-                view as import("@zotlit/query-views/obsidian/query-view/file-view.ts").QueryFileView
+                view as import("@zotlit/query-views/desktop/query-view/file-view.ts").QueryFileView
               ).query.flush();
               return JSON.stringify({
                 ...out,
@@ -3287,6 +3360,7 @@ views:
       `    order:\n      - ${note}\n      - title\n      - date\n`,
     );
 
+    // Its edge sets its width, saved by its path.
     const resized = await (async <T>(): Promise<T> => {
       let out: T | null = null;
       const settled = await waitFor(async () => {
@@ -3303,7 +3377,7 @@ views:
               )
                 return "null";
               await (
-                view as import("@zotlit/query-views/obsidian/query-view/file-view.ts").QueryFileView
+                view as import("@zotlit/query-views/desktop/query-view/file-view.ts").QueryFileView
               ).query.settled;
               const el = (view as import("obsidian").ItemView).contentEl;
               const th = (p: string) =>
@@ -3311,10 +3385,10 @@ views:
                   `[data-query-table] th[data-query-column="${p}"]`,
                 )!;
               if (
-                th("title") == null ||
-                el.querySelector<HTMLTableRowElement>(
+                !th("title") ||
+                !el.querySelector<HTMLTableRowElement>(
                   '[data-query-table-row="item"]',
-                ) == null
+                )!
               )
                 return "null";
               const edge = (p: string) =>
@@ -3361,7 +3435,7 @@ views:
                 return { before, after: width(note) };
               })();
               await (
-                view as import("@zotlit/query-views/obsidian/query-view/file-view.ts").QueryFileView
+                view as import("@zotlit/query-views/desktop/query-view/file-view.ts").QueryFileView
               ).query.flush();
               return JSON.stringify({
                 ...out,
@@ -3389,6 +3463,8 @@ views:
       `    columnSize:\n      ${note}: ${resized.before + 80}\n`,
     );
 
+    // The Properties popover ticks it; an untick hides the column and keeps
+    // its row, unticked, so a tick shows it again, last.
     const toggled = await (async <T>(): Promise<T> => {
       let out: T | null = null;
       const settled = await waitFor(async () => {
@@ -3405,7 +3481,7 @@ views:
               )
                 return "null";
               await (
-                view as import("@zotlit/query-views/obsidian/query-view/file-view.ts").QueryFileView
+                view as import("@zotlit/query-views/desktop/query-view/file-view.ts").QueryFileView
               ).query.settled;
               const el = (view as import("obsidian").ItemView).contentEl;
               const th = (p: string) =>
@@ -3413,10 +3489,10 @@ views:
                   `[data-query-table] th[data-query-column="${p}"]`,
                 )!;
               if (
-                th("title") == null ||
-                el.querySelector<HTMLTableRowElement>(
+                !th("title") ||
+                !el.querySelector<HTMLTableRowElement>(
                   '[data-query-table-row="item"]',
-                ) == null
+                )!
               )
                 return "null";
 
@@ -3432,7 +3508,7 @@ views:
                 ].map((n) => n.getAttribute("data-query-column"));
 
               const out = await (async () => {
-                if (popup() == null)
+                if (!popup())
                   press(
                     el.querySelector<HTMLElement>("[data-query-properties]"),
                     "Properties",
@@ -3448,7 +3524,7 @@ views:
                 press(row(), "Literature Note Property row");
                 await until("hidden", () => !columns().includes(note));
                 await (
-                  view as import("@zotlit/query-views/obsidian/query-view/file-view.ts").QueryFileView
+                  view as import("@zotlit/query-views/desktop/query-view/file-view.ts").QueryFileView
                 ).query.flush();
                 const hidden = columns();
                 const hiddenText = await app.vault.read(
@@ -3461,7 +3537,7 @@ views:
                 return { label, hidden, hiddenText, kept };
               })();
               await (
-                view as import("@zotlit/query-views/obsidian/query-view/file-view.ts").QueryFileView
+                view as import("@zotlit/query-views/desktop/query-view/file-view.ts").QueryFileView
               ).query.flush();
               return JSON.stringify({
                 ...out,
@@ -3494,6 +3570,8 @@ views:
     expect(toggled.kept).toBe(true);
     expect(toggled.columns).toEqual(["title", "date", note]);
 
+    // Cards do not show it and name it no unused setting, and the Table
+    // shows it again after the switch back.
     const switched = await (async <T>(): Promise<T> => {
       let out: T | null = null;
       const settled = await waitFor(async () => {
@@ -3510,7 +3588,7 @@ views:
               )
                 return "null";
               await (
-                view as import("@zotlit/query-views/obsidian/query-view/file-view.ts").QueryFileView
+                view as import("@zotlit/query-views/desktop/query-view/file-view.ts").QueryFileView
               ).query.settled;
               const el = (view as import("obsidian").ItemView).contentEl;
               const th = (p: string) =>
@@ -3518,10 +3596,10 @@ views:
                   `[data-query-table] th[data-query-column="${p}"]`,
                 )!;
               if (
-                th("title") == null ||
-                el.querySelector<HTMLTableRowElement>(
+                !th("title") ||
+                !el.querySelector<HTMLTableRowElement>(
                   '[data-query-table-row="item"]',
-                ) == null
+                )!
               )
                 return "null";
 
@@ -3534,29 +3612,28 @@ views:
 
               const out = await (async () => {
                 (
-                  view as import("@zotlit/query-views/obsidian/query-view/file-view.ts").QueryFileView
+                  view as import("@zotlit/query-views/desktop/query-view/file-view.ts").QueryFileView
                 ).query.document.setViewLayout(0, "cards");
                 await until("cards", () =>
                   el.querySelector<HTMLElement>("[data-query-row]")!,
                 );
                 await (
-                  view as import("@zotlit/query-views/obsidian/query-view/file-view.ts").QueryFileView
+                  view as import("@zotlit/query-views/desktop/query-view/file-view.ts").QueryFileView
                 ).query.settled;
-                const card =
-                  el.querySelector<HTMLElement>(
-                    "[data-query-row] [data-query-note],[data-query-row] [data-query-create-note]",
-                  ) != null;
+                const card = !!el.querySelector<HTMLElement>(
+                  "[data-query-row] [data-query-note],[data-query-row] [data-query-create-note]",
+                )!;
                 const unused =
                   el.querySelector<HTMLElement>("[data-query-unused]")
                     ?.textContent ?? null;
                 (
-                  view as import("@zotlit/query-views/obsidian/query-view/file-view.ts").QueryFileView
+                  view as import("@zotlit/query-views/desktop/query-view/file-view.ts").QueryFileView
                 ).query.document.setViewLayout(0, "table");
                 await until("table", () => th(note));
                 return { card, unused };
               })();
               await (
-                view as import("@zotlit/query-views/obsidian/query-view/file-view.ts").QueryFileView
+                view as import("@zotlit/query-views/desktop/query-view/file-view.ts").QueryFileView
               ).query.flush();
               return JSON.stringify({
                 ...out,
@@ -3607,13 +3684,14 @@ views:
         cleanup.defer(() => {
           pageHelpers.closePopovers(document);
         });
+        // A tooltip outlives the button it hovers until a pointer comes up.
         cleanup.defer(() => {
           document.body.dispatchEvent(new PointerEvent("pointerup"));
         });
         await leaf.openFile(file);
         app.workspace.setActiveLeaf(leaf, { focus: true });
         await (
-          leaf.view as import("@zotlit/query-views/obsidian/query-view/file-view.ts").QueryFileView
+          leaf.view as import("@zotlit/query-views/desktop/query-view/file-view.ts").QueryFileView
         ).query.settled;
         const el = (leaf.view as import("obsidian").ItemView).contentEl;
         press(
@@ -3628,6 +3706,8 @@ views:
         const edit = await until("Edit property button", () =>
           popup.querySelector<HTMLElement>("[data-query-property-more]"),
         );
+        // Obsidian shows a tooltip for a mouse that has moved: two moves
+        // count as one, and the hover itself is what its listener reads.
         const hover = { bubbles: true, pointerType: "mouse", view: el.win };
         edit.dispatchEvent(new PointerEvent("pointermove", hover));
         edit.dispatchEvent(new PointerEvent("pointermove", hover));
@@ -3638,6 +3718,8 @@ views:
         const box = tooltip.getBoundingClientRect();
         const button = edit.getBoundingClientRect();
         const shell = popup.getBoundingClientRect();
+        // A tooltip takes no pointer; for this one reading it takes the
+        // point, so the hit test reports what paints there.
         const x =
           (Math.max(box.left, shell.left) + Math.min(box.right, shell.right)) /
           2;

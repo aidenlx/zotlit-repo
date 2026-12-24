@@ -1,14 +1,14 @@
 import { it } from "@effect/vitest";
 import { Deferred, Effect, Exit, Fiber } from "effect";
-import type { App } from "obsidian";
 import { ButtonComponent, ConfirmationModal, TFile } from "obsidian";
+import type { App } from "obsidian";
 import { afterEach, expect, vi } from "vitest";
 
 import { stubService } from "@zotlit/plugin-kernel/__fixtures__/service-stub.ts";
 import * as m from "@zotlit/plugin-messages/messages.ts";
 
-import type { ActiveNote } from "./update-notes-view.ts";
 import { awaitUpdateNotesChoice } from "./update-notes-view.ts";
+import type { ActiveNote } from "./update-notes-view.ts";
 
 const activeNote = (): ActiveNote => ({
   file: new TFile(),
@@ -19,6 +19,7 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
+/** The open dialog: its buttons by label, and its checkbox's change handler. */
 const openDialog = Effect.fnUntraced(function* (note?: ActiveNote) {
   const shown = Deferred.makeUnsafe<void>();
   const labels = vi.spyOn(ButtonComponent.prototype, "setButtonText");
@@ -40,9 +41,7 @@ const openDialog = Effect.fnUntraced(function* (note?: ActiveNote) {
       const index = labels.mock.calls.findIndex(([text]) => text === label);
       clicks.mock.calls[index]![0]({} as MouseEvent);
     },
-    tick: (checked: boolean): void => {
-      checkbox.mock.calls[0]![1](checked);
-    },
+    tick: (checked: boolean) => checkbox.mock.calls[0]![1](checked),
     close: () => (opened.mock.instances[0] as ConfirmationModal).close(),
   };
 });
@@ -52,8 +51,7 @@ it.effect("updates the active note from its own button", () =>
     const note = activeNote();
     const dialog = yield* openDialog(note);
     dialog.press(m.modal_update_notes_active());
-    const fiberResult = yield* Fiber.join(dialog.fiber);
-    expect(fiberResult).toEqual({ target: "note", note });
+    expect(yield* Fiber.join(dialog.fiber)).toEqual({ target: "note", note });
   }),
 );
 
@@ -61,8 +59,7 @@ it.effect("leaves note creation off until the user asks for it", () =>
   Effect.gen(function* () {
     const dialog = yield* openDialog(activeNote());
     dialog.press(m.modal_update_notes_all());
-    const fiberResult = yield* Fiber.join(dialog.fiber);
-    expect(fiberResult).toEqual({
+    expect(yield* Fiber.join(dialog.fiber)).toEqual({
       target: "all",
       create: false,
     });
@@ -74,8 +71,7 @@ it.effect("creates missing notes when the user asks for it", () =>
     const dialog = yield* openDialog(activeNote());
     dialog.tick(true);
     dialog.press(m.modal_update_notes_all());
-    const fiberResult = yield* Fiber.join(dialog.fiber);
-    expect(fiberResult).toEqual({
+    expect(yield* Fiber.join(dialog.fiber)).toEqual({
       target: "all",
       create: true,
     });
@@ -95,7 +91,6 @@ it.effect("answers null when the dialog closes", () =>
   Effect.gen(function* () {
     const dialog = yield* openDialog(activeNote());
     dialog.close();
-    const fiberResult = yield* Fiber.join(dialog.fiber);
-    expect(fiberResult).toBeNull();
+    expect(yield* Fiber.join(dialog.fiber)).toBeNull();
   }),
 );

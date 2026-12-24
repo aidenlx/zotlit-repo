@@ -2,39 +2,42 @@ import { createFileRoute, notFound } from "@tanstack/react-router";
 import { createServerFn } from "@tanstack/react-start";
 import { use } from "react";
 
-import { BackCrumb } from "#components/back-crumb.tsx";
-import { Comments } from "#components/comments.tsx";
-import { DocsLastUpdated } from "#components/docs-last-updated.tsx";
-import { getMDXComponents } from "#components/mdx.tsx";
-import { FooterCards } from "#layouts/docs/page/slots/footer.tsx";
-import { cn } from "#lib/cn.ts";
-import { blogs } from "#lib/collections.ts";
-import { localeInput, unlocalizedPath } from "#lib/i18n.ts";
-import { getPageLocaleState } from "#lib/locale-state.ts";
-import { ztProse } from "#lib/prose.ts";
-import { pageHead } from "#lib/seo.ts";
+import { BackCrumb } from "@/components/back-crumb.tsx";
+import { Comments } from "@/components/comments.tsx";
+import { DocsLastUpdated } from "@/components/docs-last-updated.tsx";
+import { getMDXComponents } from "@/components/mdx.tsx";
+import { FooterCards } from "@/layouts/docs/page/slots/footer.tsx";
+import { cn } from "@/lib/cn.ts";
+import { blogs } from "@/lib/collections.ts";
+import { localeInput, unlocalizedPath } from "@/lib/i18n.ts";
+import { getPageLocaleState } from "@/lib/locale-state.ts";
+import { ztProse } from "@/lib/prose.ts";
+import { pageHead } from "@/lib/seo.ts";
 import {
   appName,
   blogRoute,
   formatReleaseDate,
   ogImageUrl,
-} from "#lib/shared.ts";
-import { blog, getBlogPages } from "#lib/source.ts";
+} from "@/lib/shared.ts";
+import { blog, getBlogPages } from "@/lib/source.ts";
 import {
   blogPostingSchema,
   breadcrumbListSchema,
-} from "#lib/structured-data.ts";
-import { m } from "#paraglide/messages.js";
-import { getLocale } from "#paraglide/runtime.js";
+} from "@/lib/structured-data.ts";
+import { m } from "@/paraglide/messages.js";
+import { getLocale } from "@/paraglide/runtime.js";
 
 const getPost = createServerFn({ method: "GET" })
   .validator(localeInput<{ slug: string }>())
   .handler(async ({ data: { slug, locale } }) => {
     const page = blog.getPage([slug], locale);
     if (!page) throw notFound();
+    // The git date rides with the compiled body, not the frontmatter head.
     const modified = (await page.data.load()).lastModified
       ?.toISOString()
       .slice(0, 10);
+    // getBlogPages() runs newest-first, so the neighbour after this post in
+    // the list is the older one and the neighbour before it is the newer one.
     const pages = getBlogPages({ locale });
     const index = pages.findIndex((entry) => entry.url === page.url);
     const neighbour = (entry: (typeof pages)[number] | undefined) =>
@@ -48,6 +51,7 @@ const getPost = createServerFn({ method: "GET" })
       description: page.data.description,
       author: page.data.author,
       date: page.data.date,
+      // Only a revision after publication is worth telling readers and crawlers.
       modified:
         modified !== undefined && modified > page.data.date
           ? modified
@@ -85,6 +89,7 @@ export const Route = createFileRoute("/_home/blog/$slug")({
     if (post === undefined) return {};
     const localeState = getPageLocaleState(post.url, getLocale());
     return pageHead({
+      // A title that names the site needs no " | ZotLit" after it.
       ...(post.title.includes(appName)
         ? { fullTitle: post.title }
         : { title: post.title }),
@@ -132,7 +137,7 @@ function BlogPost() {
       <article className="pb-14">
         <BackCrumb to="/blog" label={m.docs_nav_blog()} />
         <header className="pt-4.5 pb-2">
-          <h1 className="mb-2.5 text-4xl leading-display font-medium text-balance zh:leading-han-title zh:tracking-normal zh:wrap-anywhere zh:break-keep">
+          <h1 className="mb-2.5 text-4xl leading-[1.16] font-medium text-balance zh:leading-[1.3] zh:tracking-normal zh:wrap-anywhere zh:break-keep">
             {post.title}
           </h1>
           {post.description && (
@@ -140,7 +145,7 @@ function BlogPost() {
               {post.description}
             </p>
           )}
-          <p className="mb-1.5 label-voice text-xs font-medium text-fd-muted-foreground">
+          <p className="mb-1.5 font-mono text-xs font-medium tracking-widest text-fd-muted-foreground uppercase zh:tracking-normal">
             {m.docs_blog_post_byline({
               date: formatReleaseDate(post.date, { locale: getLocale() }),
               author: post.author,
@@ -161,6 +166,7 @@ function BlogPost() {
               next={post.newer}
             />
           )}
+          {/* `mapping="specific"` keyed on the path, so a thread stays with its post. */}
           <Comments
             term={unlocalizedPath(post.url).replace("/", "")}
             className="mt-10"

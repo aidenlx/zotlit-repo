@@ -44,121 +44,21 @@ Print the three main runtime paths at any time:
 pnpm fixture paths
 ```
 
-## Mobile Fixture
-
-The Mobile Fixture uses the same generated library and Fixture Vault pages as the desktop Fixture. The Fixture Web API exports the built Zotero database, with its Items, group Libraries, Collections, Notes, Annotations, Attachment records, Citation Keys, and stable dates. It serves these records in place of zotero.org, with Fixture accounts and keys. Attachment files in Zotero storage stay on desktop.
-
-The tests, the replica benchmark, the workload server, and the online-library journeys use the same fake Zotero Web API. Its behavior tests in `packages/web-library/src/__fixtures__/fake-zotero-api.test.ts` cite the Zotero data server, with reference commit `f1df956a7abf48fd6447ad3814a5249b8376afe7`, and state the differences from the real server.
-
-### Start and connect
-
-From the repository root, run:
-
-```sh
-pnpm fixture mobile
-```
-
-Before copying a phone vault from an existing Fixture, run `pnpm fixture` once to refresh its vault pages, then start the Mobile Fixture. The command builds the Fixture if its database is absent, copies the Fixture Vault to `.scratch/acceptance-fixture/zt-mobile-fixture-vault`, and installs the development builds of ZotLit and the ZotLit Resource Pack in that copy. It starts the Fixture Web API and prints a JSON line with `address`, `key`, and `account`. It also prints the short server address, the absolute phone vault path, and the transfer steps. The primary account is `fixture-reader` (user ID `7700001`), with a fixed Fixture key and access to all four Libraries. Both the account and key stay the same across server restarts.
-
-Keep the command running. The default bind is `0.0.0.0`, with a free port and the first non-loopback IPv4 address in the device URL. Use `--port 8765` for a fixed port and `--advertise` to choose the address in the device URL. If the computer has no LAN address, give an explicit advertised address or select loopback.
-
-| Target                                         | Command and connection                                                                                                                             |
-| ---------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Real iPhone or Android phone on the same Wi-Fi | `pnpm fixture mobile`                                                                                                                              |
-| Specific Wi-Fi address                         | `pnpm fixture mobile --host 0.0.0.0 --port 8765 --advertise 192.168.1.20` (use the computer's Wi-Fi address)                                       |
-| Desktop Obsidian with the Mobile engine        | `pnpm fixture mobile --host 127.0.0.1`                                                                                                             |
-| Android emulator                               | `pnpm fixture mobile` for the LAN address, or `pnpm fixture mobile --advertise 10.0.2.2` for the host's loopback address                           |
-| External HTTPS tunnel                          | `pnpm fixture mobile --port 8765 --tunnel https://fixture.example.org` (use the HTTPS origin of a tunnel that forwards to `http://127.0.0.1:8765`) |
-
-With `--advertise 10.0.2.2`, the printed device address works only inside the Android emulator. On the desktop, use `http://127.0.0.1:<port>` for the control page and the `pnpm fixture change` and `pnpm fixture api` commands.
-
-The tunnel is a separate service that you start. The command accepts an HTTPS origin and prints the local forwarding target. Use either `--advertise` or `--tunnel`. On a phone, open `/itemTypes` at the printed device address to check the connection: expect `[]`.
-
-Copy the complete phone vault, including `.obsidian`, to a fresh destination and open it in Obsidian. Use a separate copy on desktop, a shared folder or device storage on iPhone, or `adb push` into an Obsidian vault on Android. Follow the printed transfer steps and the [Android](../.agents/skills/obsidian-debug/android.md) and [iOS](../.agents/skills/obsidian-debug/ios.md) device guides. Enable community plugins. Each start of `pnpm fixture mobile` replaces the generated phone vault, so keep a separate copy for changes that must persist.
-
-On first start, the development build reads `.obsidian/plugins/zotlit/mobile-fixture-setup.json`, selects **Zotero online library**, sets the device's address override, stores the Fixture key in Obsidian's keychain as the `zotlit-mobile-fixture` secret, selects that secret, and removes the setup file. In **Settings → ZotLit → Zotero**, the first build completes with "Up to date" for `fixture-reader`. Later starts keep your manual device settings. A release build uses zotero.org and leaves the setup file untouched.
-
-The phone checks completed a first build over plain HTTP on the LAN on a Pixel 7a (Android 16, WebView 158), an Android 16 emulator, and an iPhone SE (iOS 18.6), all with Obsidian 1.15.1. This is the evidence for the default LAN bind ([phone results](https://github.com/aidenlx/zotlit-repo/issues/532)).
-
-### Change the library and sync state
-
-Open the printed desktop control page in a desktop browser. Use its origin as `<address>` for the commands below. Select a user or group Library and the object key. The control page adds, edits, trashes, restores, and deletes Items, adds, edits, and deletes child Notes and Annotations, and adds, edits, and deletes Collections. Each successful library operation increases that library's version once. Select **Sync now** on the phone to see the change. The controls change the served library; the original Fixture database stays intact.
-
-The command uses the same controls:
-
-```sh
-pnpm fixture change <address> <library-type> <library-id> <operation> <key> [fields]
-pnpm fixture api <address> <operation>
-pnpm fixture change <address> user 7700001 add-item NEWBK222 '{"itemType":"book","title":"New research book"}'
-```
-
-For `change`, select `user` or `group` and its ID; `fields` is a JSON object for an add or edit. For `api`, `state` lists accounts and active keys. The other operations are `backoff`, `rate-limit` (429 for one key), `unavailable` (503 for the address), `hold`, `release`, `revoke-key`, and `add-key`. Use `--seconds` for a pause, `--key` to select a key, and `--user-id` for `add-key`. The first three pauses apply to the next matching answer; held answers wait for release. The second fixed account, `fixture-other-reader`, has only its personal library and can show the **Replace data** workflow. Both commands and the control page use the same HTTP control routes under `/__fixture`; the Web API for the phone is read-only.
-
-The [online-library Fixture Vault page](../packages/scripts/lib/fixture/vault-pages/online-library.md) has the exact change commands, fields, pause and key cases, and expected sync results. Use the page for a manual check or a recording with the Fixture's generated library.
-
-### Reset and stop
-
-From a second terminal in the same worktree, run:
-
-```sh
-pnpm fixture mobile reset
-```
-
-Reset reloads both accounts' original libraries and keys, restores the library versions, clears pauses and releases held answers. It keeps the server address and writes a new `.obsidian/plugins/zotlit/mobile-fixture-setup.json` with the reset flag in the generated phone vault. Close Obsidian in the target vault, copy that file to the same path in the target vault, and open the vault again. The development build removes this vault's online library data and account consent, selects the Fixture settings, and starts a first build. Other vaults keep their data.
-
-To end the running server and free its port, run:
-
-```sh
-pnpm fixture mobile stop
-```
-
-Select **Sync now** on the phone to check the connection failure notice. The last good library remains readable. To start a new session, run `pnpm fixture mobile` again.
-
 ## Use the Fixture Vault
 
 The Fixture Vault contains generated Literature Notes, imported-note mirrors, committed test pages, and Profile import examples. Its Literature Notes reference only Items in the generated Zotero data.
 
-`pandoc-export.md` checks **Export note with citations**. Rebuild with `pnpm fixture`, open the page in the Fixture Vault, and follow **Check the export**. The Pandoc engine comes from the ZotLit Resource Pack: open the vault with `--install zotlit-resources` after `pnpm --filter @zotlit/resources build:dev`. Export as HTML with the default citation style: the progress notice ends with the file and style, and the file preserves bold text and the callout body while removing the Obsidian callout marker. The page's separator lines stay separators: the text between them, including text that looks like a Property, stays in the body, and only the opening block is read as Properties. Run the command again and dismiss its dialog: no new output is written. The focused desktop check is `pnpm e2e --project=desktop src/walkthrough.e2e.ts -t 'exports a draft as HTML'`; it stages this committed page in the demo vault and reads the HTML after the completion notice.
+`pandoc-export.md` checks **Export note with citations**. Rebuild with `pnpm fixture`, open the page in the Fixture Vault, and follow **Check the export**. Install the Pandoc engine first if the command asks for it. Export as HTML with the default citation style: the progress notice ends with the file and style, and the file preserves bold text and the callout body while removing the Obsidian callout marker. The page's separator lines stay separators: the text between them, including text that looks like a Property, stays in the body, and only the opening block is read as Properties. Run the command again and dismiss its dialog: no new output is written. The focused desktop check is `pnpm e2e --project=desktop src/walkthrough.e2e.ts -t 'exports a draft as HTML'`; it stages this committed page in the demo vault and reads the HTML after the completion notice.
 
 `help-links.md` checks three documentation links in the default `configured` Fixture Vault, with no Zotero data needed: the Welcome banner's **Getting started** tile (opened with **ZotLit: Open welcome view**, because a configured vault hides the banner) opening `/learn`, Settings → ZotLit → **Documentation** → **Browse docs** opening `/docs`, and Settings → ZotLit → Citations → **Native Pandoc workflow** → **Pandoc citation workflow** → **Open guide** opening `/docs/how-to/pandoc-citation-workflow`. Follow the page's steps and expected outcomes.
 
-`online-library.md` also contains the Mobile Fixture checks: **Sync the Fixture with the Mobile engine on desktop**, **Sync the Fixture on phones and the Android emulator** (including the manual phone checklist), **Change the served library while it runs**, **Pause the Fixture Web API and change keys**, and **Reset and stop the Mobile Fixture**. Start the [Mobile Fixture](#mobile-fixture), open a copy of the phone vault on the target device, and follow the steps and expected outcomes on the page. The cases check the automatic first build, group Libraries, Items, Citation Keys, Annotations, library changes, pauses, keys, account replacement, reset, stop, and the development-only setup.
-
-`online-library.md` checks the **Library source** group of Settings → ZotLit → Zotero: the source as a setting of this device with **Reload Obsidian**, the API key as a secret of Obsidian's keychain (the link to create a read-only key, the progress of the first build, the account that Zotero accepted, a rejected key with the last good data), **Sync now**, **ZotLit: Sync Zotero online library** and the sync each 5 minutes while Obsidian has the focus, an export of `zotlit:query` with `output` (the receipt, the same CSV bytes as Zotero on this computer, an existing file kept, a missing folder against an invalid field, and the Mobile engine on desktop), the notice of a sync longer than 2 seconds with its progress, its wait for a running task and **Stop sync**, search and the **Search index** row during the first download and after a stop, a sync with no network, **Zotero language** (Automatic with the system language, and `01/02/2020` read again after a change), the missing ZotLit Resource Pack (search shows the install sentence in the item search dialogs, after `[@` and in the Library View, names the plugin to update for a pack that does not fit, opens the **Search component** row for a search component that did not start, and starts again when the pack is installed, with no reload; the web engine that a development setting starts on desktop needs the pack to start), search on desktop (names, years, title words with highlights, CJK title parts, citation and Zotero keys, a slip, one or two letters, a title changed by a sync, a start with no index build), the replica file in Obsidian's user-data folder with its lock while Obsidian runs, **Remove online library data** that keeps the secret in the keychain, the **Online library data** group of **Advanced** (the data of this vault, the folders of vaults that `obsidian.json` no longer lists with their size and date, folders that are not a vault's replica, a vault that `obsidian.json` lists again before **Remove**, an unreadable `obsidian.json`, and the warning of the Mobile engine for each other folder, all in a disposable Obsidian profile that the page names), and a key of another account with **Replace data**. Use the default `configured` Scope Case with ZotLit Resource Pack installed and your own read-only key, or a local fake Zotero API through the device record that the page names.
-
-`startup-restored-views.md` checks the start-up of ZotLit with its views restored: a Library View, a Query File, References and Cited by restore while the Zotero database is still unread, show their loading state, then their content, with no "may be unavailable" message and no start-up warning in the console, and an `obsidian://zotlit/open` link that starts Obsidian opens its literature note. Use the `all` Scope Case, set up the layout the page describes, run **Reload app without saving**, and compare each view with its expected-outcome table.
-
-`excerpt-display.md` checks live excerpt display, refresh, reopening, saved-edit replacement, cache clear, unload, and excerpts with ZotLit Reader off and on again. Use the `all` Scope Case and follow its action and expected-result table; the saved-edit cases require a Paired Run.
+`excerpt-display.md` checks live excerpt display, refresh, reopening, saved-edit replacement, cache clear, and unload. Use the `all` Scope Case and follow its action and expected-result table; the saved-edit cases require a Paired Run.
 
 `citekey-smoke-test.md` checks both citation pickers in its **Citation search and insertion** section: cited-item priority, main and alternate insertion, a changed destination, unload, the 150 ms index wait, and closing a pending picker. Use the `all` Scope Case and follow the action and expected-outcome table.
 
 `template-workbench-panels.md` checks the Fields popover and the Preview of the Template Workbench View and the standalone Template Data Explorer: the view opening with the editor only, **Show preview** and its pane-menu settings, the **Fields** action opening one non-modal Fields popover at the right edge at 1200, 960, 760, 560 and 320 pixels, the popover closing from a second select, **Close fields**, Escape and a click outside it with the focus back on **Fields**, the editor and the Preview staying usable while it is open, **Show problem** closing it with the focus on the problem, one Item across the editor tabs, the popover and the Preview from the item row's **Choose item**, **Help** in the view header, the button in the panel header that collapses every section of the popover and the docked panel, the sticky section headers with their icon, count and chevron, a section collapsing and expanding with its count unchanged as a field opens, a search opening every section with a match, a search by template path (`zt.title`, `zt.authors`, `authors.family`) and the "No matching fields" sentence read aloud, field names starting at the section icon with one-line rows, the guide line behind nested rows, and one-line rows at the narrowest docked width, item properties named by their field labels ("Your comment", "Page"), the popover following the editor's root, **Insert field** closing the popover and leaving the cursor after the field, Shift-select and Shift+Enter keeping it open with the focus on the row's **Insert field**, the copy actions, a list field's item count and one-line preview, the chevron after every list of records (Tags opening to name and type) and none after a list of plain values, its property sub-rows with every item's value and no row for one item, the details' numbered values, the list property's path as the list then each item's property, and their **In one line** / **Each item** choice driving the snippet, its result, **Insert** and **Copy**, **Each item** alone for the Citation Template's citations, one Preview list item per item after an **Each item** insert, **Explore as annotation template data** on the **Annotations** row, the joined and loop snippets in the standalone explorer, no **Insert field** without a cursor in Basic or Source, with the footer and the details saying "Select a place in the template to insert a field." and Ctrl+Enter answering with it, one text in the details, **Copy**, **Insert** and Ctrl+Enter for an Eta Profile and a Properties value, a keyboard insertion in a narrow tab after a search, a field's details opening only on a select of its row, as a popover beside the Fields popover in a wide tab and as a bar of fixed height in a narrow one, with no row moving on hover, **Insert** and **Copy** in the details closing them with their notices, a field chosen with the arrow keys and Enter and inserted with Ctrl+Enter, the selected row's focus ring apart from hover, its name read as its label and value, the selected row never under a section header, Enter moving the focus into the details and Escape bringing it back, the details bar at most half of a short or 200% zoomed panel, the details closing on a select outside them and Escape closing the details, then the search, then the popover, and a field with no value, a resize never opening or closing the popover and the popover following the view's size, the popover closed after a reload, pinning the Fields Panel as a docked column at the left edge of a wide tab with the editor narrower and the focus in its search, inserting and typing beside the docked panel, its resize edge within 240 to 480 pixels and its **Resize fields** pane-menu group, **Fields** hiding and showing it without unpinning it, unpinning it into the popover, the pin disabled with "Widen the view to pin" in a narrow tab and the "Pinned · opens over the editor in narrow views" note, docking again as the tab widens with no popover as it narrows, the pin, hidden state and width after a reload, a field's details beside the docked panel on its right side, the details inside the Template Workbench leaf in the right leaf of a split, the pressed pin's look, Enter on the selected row opening them, Ctrl+Enter inserting with the panel staying docked and no hotkey taking the key, Escape closing the details, then clearing the search, then changing nothing, the export of the root the popover shows, the Preview's resize edge by pointer and keyboard, the Preview after a reload, the Preview under the editor in a narrow tab and back at the right in a wide one with its focus and scroll kept, the Preview's header row and file name staying in view while the preview scrolls beside and under the editor with the tab row over the source only, a tab moved to a window of its own, **Show fields** in the pane menu and the web View menu, the Preview's height handle and the editor's 320-pixel floor with five source lines and nothing cut off, sizing and resetting the Preview from the pane menu's **Resize preview** with each new size read aloud, and the size after a reload, the room the editor keeps however wide the menu, a key or a drag makes the Preview, the reset on a double-click of a handle, the Preview height after a reload, the right-to-left sides with the popover still at the right edge, a preview problem in the editor's Problems area, **Show problem** revealing the call in view in a narrow and a wide tab with the Preview kept in place and the reason read aloud, **Edit format** in the annotation box and the Annotation tab's description, the Citation Template and Shared Partial previews, **Open template workbench** showing the Preview with the popover closed, the standalone explorer keeping its own Item beside an editor, and a saved Fields pane restoring as that standalone explorer. Use the `all` Scope Case and follow each case's steps and expected outcome. The focused desktop check is `pnpm e2e --project=desktop src/template-workbench.e2e.ts`.
 
 `pdf-literature-note.md` checks the literature note controls of a PDF view: the header action, the command and the **More options** entry on a PDF in Zotero's storage folder, the note opening beside the PDF, the same tab coming forward on each later gesture and after a restart, **Write literature note** once the note is gone, and no control on a PDF that no Zotero Attachment keeps. Use the `all` Scope Case and follow its action and expected-result table. The focused desktop check is `pnpm e2e --project=desktop src/library-view-reading.e2e.ts -t 'offers a PDF view'`.
-
-`pdf-reader.md` checks the ZotLit PDF reader on the test PDFs that each build copies to `attachments/pdf-reader/` (`PDF_READER_PDFS` in `packages/scripts/lib/fixture/spec.ts`): the **Open all PDFs** setting on and off, the toolbar (page labels, zoom limits, the display menu), the sidebar (thumbnails, the outline, their copied links, the resize limits), find (its keys, options, "No matches" and the 1000 cap), the text and PDF annotation context menus, links, the annotation popup, a form field and an auto-linked URL, links with each subpath key, the reading position, spread, back and forward, wheel and arrow-key input, the 14 standard fonts, JBIG2 and JPX images, the password prompt, the dark theme, and Obsidian's own PDF view beside the reader. Turn the setting on first, as the page says. The desktop check is `pnpm e2e --project=desktop src/reader.e2e.ts` in ZotLit Reader alone, the password prompt included (`-t E-14`).
-
-`pdf-reader-annotations.md` checks ZotLit's annotation tools in the ZotLit PDF reader on `attachments/rougier-2014.pdf`: PDFs that ZotLit opens from the Library View, the **Open PDF** command and the Annotation View, which reach the ZotLit PDF reader with **Open all PDFs** off and on, while the file explorer opens Obsidian's own PDF view with the setting off, with the keyboard focus in the reader after a Library View open unless you moved it while the PDF loaded, and a tab that opens behind the Library View while **Always focus new tabs** is off; a highlight on `attachments/form-xobject.pdf`, whose text sits inside a Form XObject and whose Attachment, **Form XObject PDF** (`FRMXPDF2` in `packages/scripts/lib/fixture/spec.ts`), belongs to the preprint Item; links with an Annotation Anchor that land on the Annotation's own page in a new tab, a plain page link after them, the Creation Toolbar and the highlight popup, no tools on a PDF that no Zotero Attachment keeps, the password prompt, the marks in a pop-out window, the tab after ZotLit is turned off and on, and, with **Open all PDFs** turned off, links with an Annotation or Attachment Anchor that open the ZotLit PDF reader beside a plain page link that opens Obsidian's own PDF view. Start with the setting off; the first section turns it on part-way, and the last section turns it off again. `pnpm e2e --project=desktop src/zotlit-pdf-reader.e2e.ts -t E-18` checks the ZotLit opens, the case "opens a PDF from the Library View card" in the same file checks the focus and the background tab, "keeps the focus" in `src/reader.e2e.ts` checks the focus that moves away while a PDF loads, and `pnpm e2e --project=paired src/paired-mark-handles.e2e.ts -t E-1` checks that the Form XObject highlight gets the Page Label and Sort Index of Zotero's own reader. The desktop check is `pnpm e2e --project=desktop src/zotlit-pdf-editor.e2e.ts`; it also covers the links in the tab that already shows the file and in a background tab, a background tab after ZotLit is turned off and on, the Creation Toolbar on a narrow tab, a reload after the file changes on disk, links to a second Attachment of one file, which need edits outside the vault, and an annotation link from a tab of Obsidian's own PDF view while the setting is off. The highlight popup and the popup of a selected Annotation stay manual.
-
-`pdf-reader-embeds.md` and `pdf-reader-embeds.canvas` check the PDF reader's embeds while **Open all PDFs** is on: an embed one page tall with **More options**, an embed at `#page=2`, an embed of `#height=300`, text selection in Live Preview, the **More options** menu, a hover preview at page 3 with no toolbar, the embeds after the note moves to a new window, a canvas card whose text drag does not move the card, a static page image in an export to PDF, and Obsidian's own embed and view after the setting turns off. `pnpm e2e --project=desktop src/reader.e2e.ts -t R-3` covers the page in Reading view and Live Preview, the hover preview, the canvas cards and the move to a new window in ZotLit Reader alone, and `pnpm e2e --project=desktop src/reader.e2e.ts -t E-15` covers the Live Preview selection, the hover preview and a real text drag on the canvas card there too; the export to PDF stays manual.
-
-`pdf-reader-theme.md` and `pdf-reader-theme.pdf` check the PDF reader's **Adapt to theme**: the page off and on in the light theme, the page after a change to the dark theme with no reload (a dark page, white text, a light blue rectangle, the picture in its own colours and a dark text field), the thumbnail in the dark theme, the change back to the light theme, a theme change while the PDF is in a background tab, the option turned off in the dark theme, the option kept after a reopen, and a `--pdf-page-background` snippet. Like `pdf-reader-embeds.md`, it needs **Open all PDFs** on. `pnpm e2e --project=desktop src/reader.e2e.ts -t R-4` covers the first three rows, the change back and the background tab in ZotLit Reader alone, and `pnpm e2e --project=desktop src/reader.e2e.ts -t 'E-13'` covers the option kept for the next reader and the `--pdf-page-background` variable.
-
-`pdf-reader-selection-links.md` checks `#selection=` links in the PDF reader when a reader has taken over PDFs: five links that Obsidian's own PDF view reads as the stated text, on `attachments/selection-links/sakimas-song.pdf` page 5, `attachments/rougier-2014.pdf` page 1 and `attachments/selection-links/mock-form.pdf` page 1 (which needs Obsidian's character maps), each with the text it highlights; a link past the end of `sakimas-song.pdf` page 5 that opens page 5 with no highlight; a page whose texts differ between the two views (no Fixture PDF has one, so the Electron renderer test covers it), where links open the page with no highlight and the reader copies page links only; and **Copy link to selection** and **Copy as quote** from the reader, whose links highlight the same text in Obsidian's own PDF view. The Fixture build copies `sakimas-song.pdf` and `mock-form.pdf` into `attachments/selection-links/` for this page. Turn on **Open all PDFs** first. The desktop check, `pnpm e2e --project=desktop src/reader.e2e.ts -t R-2`, opens each link of the first table in both views and copies a link to a selection on two PDFs from the reader into Obsidian's own view; **Copy as quote** stays a manual check.
-
-ZotLit Reader alone runs these PDF reader pages in a vault of its own, with no ZotLit and no Zotero. Open it on a Fixture root of its own with `node packages/scripts/scripts/obsidian-vault.ts --fixture-root <root> open <vault> --plugins zotlit-reader`, after `pnpm --filter @zotlit/reader build:dev`. **Open all PDFs** (Settings → ZotLit Reader → **Reader**) is on after install, so `pdf-reader-embeds.md`, `pdf-reader-theme.md` and `pdf-reader-selection-links.md` need no setup there: PDFs, embeds, hover previews and canvas cards open in ZotLit Reader. Turn the row off, and a PDF from the file explorer opens in Obsidian's own PDF view; turn it on, and it opens in ZotLit Reader again. Turn ZotLit Reader off in Settings → Community plugins with the row on, and PDFs, embeds and hover previews go back to Obsidian; turn it on again, and ZotLit Reader takes them again. `pnpm e2e --project=desktop src/reader.e2e.ts` opens this vault itself and runs R-1 to R-5 there; `-t R-5` checks the row and the plugin turned off and on. `zotlit-reader-open-all-pdfs.md` lists these cases with their expected results; it reads `attachments/pdf-reader/chrome.pdf` and `pdf-reader-embeds.md`.
-
-`zotlit-reader-interop.md` checks ZotLit and ZotLit Reader in the Fixture Vault, which installs ZotLit Reader first and then ZotLit: an Annotation from the Annotation View opens in ZotLit Reader on its page with its mark, the Creation Toolbar and the Annotation View beside the tab, and the tab keeps ZotLit's layer after a window reload with no error. `pnpm e2e --project=desktop src/reader-interop.e2e.ts` runs these cases (I-1, I-2), the order and runtime cases (I-3 to I-7, and ZotLit turned off during its start-up), and ZotLit alone (Z-1, Z-2).
-
-`reader-absent.md` checks ZotLit without ZotLit Reader: the **ZotLit Reader** row on **Settings → ZotLit → Reader** for each state (connected, turned off, not installed, versions that do not work together), Attachments and Annotation links that open in Obsidian's own PDF view, the notice that shows once per vault for each state, and the ZotLit Reader step of the Welcome View. The `describe` "ZotLit alone" of `src/reader-interop.e2e.ts` turns ZotLit Reader off and runs Z-1 and Z-2; I-5 turns it off under an open tab.
-
-`resource-pack-pandoc-engine.md` checks the Pandoc Engine of the ZotLit Resource Pack. Open the vault with `--install zotlit-resources` after `pnpm --filter @zotlit/resources build:dev`. The page lists the **Pandoc engine** row on **Settings → ZotLit → Citations** for each state (ready with the pack's version, pack not installed, pack too old, pack without the entry, pack too new, pack file damaged, and an entry with other bytes than the binary ZotLit accepts at the accepted and a newer version), the row's statement of Pandoc's licence with the link to its source, its **Open in Community plugins** button, an HTML export of the page with the network off, the export notice with no pack and with a pack that gives no engine, the **References** Sidebar banners (the hint with no pack, which stays closed after its close button, and the warning for a pack that gives no engine), and the Template Workbench preview hint. `pnpm e2e --project=desktop src/walkthrough.e2e.ts -t 'exports a draft as HTML'` exports from the installed pack; `pnpm e2e --project=desktop src/walkthrough.e2e.ts -t 'Resource Pack'` runs the preview hint, the row and its button with no pack, and the preview after the pack comes back.
-
-`resource-pack-search-tokenizer.md` checks the Search Tokenizer of the ZotLit Resource Pack on desktop. Open the vault with `--install zotlit-resources` after `pnpm --filter @zotlit/resources build:dev`. The page lists the **Search component** row on **Settings → ZotLit → Zotero** for each state (ready, with the file that ZotLit writes once to Obsidian's application data folder; a changed file written again; pack not installed and installed again with no restart, which also starts online library search; an entry with other bytes; a pack without the entry; ready on Windows x64 and Windows arm64; a folder that ZotLit cannot write to; and a file that macOS refuses, with the system's own text). With **Zotero database file** as the library source, the page lists the build of the search index, the search for a part of the Chinese title of the Fixture Item `CHNSEG5A` (`长江流域的城市化研究`), and the sentence that search shows in place of results for each state where it cannot answer: pack not installed, pack too old, too new or damaged, a load that the system refuses, a pack with no entry for this computer, a platform that ZotLit has no search component for, and a search index that is not complete, with the button of each sentence. It also lists the **Search index** row and each search showing the same progress line during a build, the guidance row of **Choose item** in the Template Workbench View, the dialog that closes before its button opens a page, and the Library View that shows an item after a background update with no keystroke. It also gives the commands that write a pack with other bytes for one entry and a pack with no entry. `pnpm --filter @zotlit/plugin-services exec vitest run src/desktop/search-tokenizer` runs the row states and the sentence of each state below the UI. `pnpm e2e --project=desktop src/query-cli.e2e.ts -t Chinese` runs the search for a word inside the Chinese title with the pack.
-
-`resource-pack-session.md` checks the ZotLit Resource Pack that Obsidian installs, updates or uninstalls while it runs. Open the vault with `--install zotlit-resources` after `pnpm --filter @zotlit/resources build:dev`. The page lists how the **Search component** and **Pandoc engine** rows, the **References** Sidebar, the search and the export follow an uninstall, an install, and an update to a pack that is too new, too old or damaged, with no restart; that another plugin turned off and on reads no pack; that a file edit with no report is seen when the row is shown again; and the notice: once per vault for each state of the pack (not installed, too old, too new, damaged), shown when a render or a search needs a binary, with the button that opens the page of the plugin to install or update. `pnpm e2e --project=desktop src/query-cli.e2e.ts -t 'during the session'` runs the update, the uninstall and the install with the row open, and the notice once for each state.
-
-`resource-pack-update.md` checks the first start after the update from a version that downloaded the Pandoc engine and the Chinese segmenter. The page gives two console blocks: one makes the device and the vault look as such a version left them (the `zotlit` folder of the origin's private file system and the dismissed install offers), one reads what they hold. It lists that the first start removes the folder and the records and records the cleanup in the vault; that a researcher with no ZotLit Resource Pack then gets the "not installed" rows, banner and notice until the pack is installed; that a later start leaves the device alone; and that the folder stays when it holds an entry ZotLit did not put there. `pnpm e2e --project=desktop src/query-cli.e2e.ts -t 'first start after the update'` runs the cleanup, the "not installed" state and the later start.
 
 `tools-for-thought.md` checks Template Data Explorer permissions in its **Template Data Explorer permissions** section: Liquid-only actions, enabling and removing JavaScript permission with an open Explorer, separate searches in two leaves, and cleanup after both leaves close.
 
@@ -196,7 +96,7 @@ minimized state, cold and warm times, and the final test result. A completed
 check has explicit test output. A missing host or application version is an
 unrun baseline, not a pass.
 
-`mark-landing-test.md` is generated rather than committed, because it holds real `file://` links and the Fixture learns its own absolute paths only at build time. It walks Mark Landing: an Attachment File Link carrying an Annotation Anchor, the wikilink spelling of the same Anchor, the degradation cases, and the Durable Annotation Link.
+`mark-landing-test.md` is generated rather than committed, because it holds real `file://` links and the Fixture learns its own absolute paths only at build time. It walks Mark Landing: an Attachment File Link carrying an Annotation Anchor, the wikilink spelling of the same Anchor, the degradation cases, and the Zotero deep link ZotLit leaves to Zotero.
 
 `note-path-collisions.md` walks what ZotLit does when a path it creates is taken: an import that skips an existing note, a new Literature Note that takes a random suffix, a new Profile that takes a second name, and a Profile import that keeps a partial or refuses its own file. Each comes with a variant beside a file whose name differs only in case, which fails on macOS and Windows. Each case lists its steps and its expected outcome.
 
@@ -632,6 +532,44 @@ pnpm fixture && pnpm exec turbo run test --filter=@zotlit/scripts
 
 Commit the regenerated template and style archive with all related version changes.
 
+## Run the mock Local Bridge
+
+The mock Local Bridge connects the web Template Workbench to Fixture data without a running Obsidian. It uses bridge contract version 2 and requires a Connection code before it creates a Workbench Connection.
+
+Run these commands from the workspace root in separate terminals:
+
+```sh
+pnpm --filter @zotlit/docs dev
+```
+
+```sh
+pnpm fixture bridge
+```
+
+The bridge command builds the Fixture and plugin bundles, then listens on `127.0.0.1:23120`. It prints a one-use Connection code. Open this URL, replacing `<code>` with the printed value:
+
+```text
+http://localhost:3000/workbench#zotlit-connect=<code>&port=23120
+```
+
+The default allowed origin is `http://localhost:3000`, the docs development server's origin. The hostname is part of the origin: use `localhost` for the page. The page exchanges the code, removes the fragment, and loads the Fixture's Books Profile and selected Item. Save writes to the Fixture Vault. Restart the bridge to rebuild the Fixture and receive a fresh code.
+
+| Flag                   | Default                 | Effect                                                                                |
+| ---------------------- | ----------------------- | ------------------------------------------------------------------------------------- |
+| `--port <number>`      | `23120`                 | Sets the bridge's loopback port. Use the same value in the launch URL's `port` field. |
+| `--origin <origin>`    | `http://localhost:3000` | Sets the one allowed Workbench origin, including its scheme, hostname, and port.      |
+| `--conflict-next-save` | `false`                 | Makes the next Save encounter an external revision, for conflict handling checks.     |
+
+For example, start a bridge on another port and make its next Save conflict:
+
+```sh
+pnpm fixture bridge --port 23121 --conflict-next-save
+```
+
+Open `http://localhost:3000/workbench#zotlit-connect=<code>&port=23121` with this process's printed code. The refused Save keeps the draft available for editing.
+
+Press `Ctrl-C` to stop the bridge. These flags belong to the Fixture mock; the plugin's allowed docs origins are fixed in code.
+
 ## Run the End-to-end Run suite
 
 An End-to-end Run starts the plugin in a real desktop Obsidian window. The plugin reads the Fixture Zotero data directory from disk.
@@ -642,9 +580,26 @@ Run the suite from the workspace root:
 pnpm e2e
 ```
 
-Start Docker before running the suite. The Run Container builds the development plugin and disposable Fixture vaults from the current worktree. Desktop journeys read the database from disk. Paired journeys also start Zotero with its Local API open. Each container owns its app instances and registry.
+Requirements:
 
-For a focused run and its evidence, see [Edit a journey](../packages/e2e/AGENTS.md#edit-a-journey). The nightly workflow and local release gate run both projects. The package’s unit tests run separately through `pnpm test`.
+- Obsidian 1.13.4 or later is running on the desktop.
+- **Settings → General → Advanced → Command line interface** is enabled.
+- The development plugin bundle can be built. The suite uses its development-only `zotlit:library-scope` command.
+
+Each suite file builds its own Fixture and vaults under `.scratch/`. `.scratch/acceptance-fixture`, the Development Vault, and a Paired Run that you started stay as they are, so you can keep them open during a run.
+
+| Suite                                                                                                                        | Fixture                       | Vault                                                                                                                                                       | Zotero                                          |
+| ---------------------------------------------------------------------------------------------------------------------------- | ----------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------- |
+| End-to-end Run area files (`packages/e2e/src/*.e2e.ts` except `paired-run`, `citation-index`, `query-cancel`, `walkthrough`) | `.scratch/e2e-fixture`        | `.scratch/e2e-fixture-vault-<worktree-folder-name>`, and one `.scratch/e2e-<name>-<worktree-folder-name>` vault for each test that needs a vault of its own | None. The suite reads the database from disk.   |
+| `paired-run.e2e.ts`                                                                                                          | `.scratch/e2e-paired-fixture` | `.scratch/e2e-paired-vault-<worktree-folder-name>`                                                                                                          | Its own Paired Zotero, with the Local API open. |
+
+Each vault starts new, with no stored state. The folder name includes the worktree, so runs in two worktrees use different vaults. At the end, it stops its Paired Zotero, removes its vault and the vault's local storage, and deletes its Fixture. If a run stops before this cleanup, the next run removes what it left first. The two files run one after the other, because both use the one desktop Obsidian.
+
+The End-to-end Run suite covers a Literature Note render through the update-all-notes batch operation. It also changes to the `available` Scope Case and verifies the reported Library Scope.
+
+If desktop Obsidian is not reachable, all tests skip and the command exits successfully.
+
+The `@zotlit/e2e` package has an `e2e` script and no `test` script. Therefore, the suite stays outside `pnpm test` and CI. See the [End-to-end Run maintainer instructions](../packages/e2e/AGENTS.md) for the suite contract.
 
 ## Create a Stress Build
 
@@ -723,20 +678,20 @@ For a check that needs database writes, use a named copy of the built Zotero dat
 
    The command prints the absolute `.scratch/acceptance-fixture/forks/scan-check` path. An existing name fails and keeps its contents. `pnpm fixture fork scan-check` runs the same command through Turbo.
 
-2. Hold a Desktop Slot for the app check as `/obsidian-debug` describes. `zoteroPref` is an Effect service, so read it through the plugin's bridge. Read and save the current Device Override (`packages/scripts/scripts/obsidian-vault.ts check` reports whether ZotLit reads the Fixture):
+2. Hold a Desktop Slot for the app check as `/obsidian-debug` describes. Read and save the current Device Override:
 
    ```sh
-   packages/scripts/scripts/obsidian-cli.ts --code '{const s=app.plugins.plugins.zotlit.services;s.bridge.runSync(s.zoteroPref.current).dataDirOverride}' vault=<id>
+   packages/scripts/scripts/obsidian-cli.ts --code 'app.plugins.plugins.zotlit.services.zoteroPref.dataDirOverride' vault=<id>
    ```
 
 3. Point the plugin at the printed fork path:
 
    ```sh
-   packages/scripts/scripts/obsidian-cli.ts --code '{const s=app.plugins.plugins.zotlit.services;s.bridge.runSync(s.zoteroPref.setDataDir("<absolute fork path>"));"set"}' vault=<id>
+   packages/scripts/scripts/obsidian-cli.ts --code 'app.plugins.plugins.zotlit.services.zoteroPref.setDataDir("<absolute fork path>")' vault=<id>
    ```
 
 4. Write to `<absolute fork path>/zotero.sqlite` and run the app check. Keep the database handle closed between writes and plugin reads.
-5. Restore the saved override with `s.bridge.runSync(s.zoteroPref.setDataDir(<previous value>))`, using `null` if that was the saved value. Restore it in the cleanup path even when the check fails.
+5. Restore the saved override with `zoteroPref.setDataDir(<previous value>)`, using `null` if that was the saved value. Restore it in the cleanup path even when the check fails.
 6. Close any database handle on the fork and remove it:
 
    ```sh

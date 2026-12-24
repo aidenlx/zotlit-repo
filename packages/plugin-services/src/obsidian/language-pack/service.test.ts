@@ -1,17 +1,17 @@
 import { it } from "@effect/vitest";
-import { Cause, Effect, Exit, Fiber, Option, Stream } from "effect";
+import { Cause, Effect, Exit, Fiber, Stream } from "effect";
 import { describe, expect } from "vitest";
 
-import { createLanguagePackRuntime } from "@zotlit/obsidian-i18n";
 import * as m from "@zotlit/plugin-messages/messages.ts";
 
-import { CHINESE_PACK, fakeDevice, startOn } from "./__fixtures__.ts";
+import { fakeDevice, startOn } from "./__fixtures__.ts";
 import type { LanguagePack } from "./service.ts";
 import { languagePackSettingCopy } from "./setting-copy.ts";
 
 const PACK_URL =
   "https://github.com/aidenlx/zotlit/releases/download/res-2.0.0/zh-CN.json";
 
+/** The kinds the pack moves through after the current one. */
 const watchKinds = Effect.fn("test.watchKinds")(function* (
   pack: LanguagePack["Service"],
 ) {
@@ -29,12 +29,12 @@ const watchKinds = Effect.fn("test.watchKinds")(function* (
 const kindOf = (pack: LanguagePack["Service"]) =>
   Effect.map(pack.situation, (situation) => situation.kind);
 
+/** The setting row for `pack` as it stands now. */
 const settingCopy = Effect.fn("test.settingCopy")(function* (
   pack: LanguagePack["Service"],
 ) {
   const situation = yield* pack.situation;
   return languagePackSettingCopy({
-    plugin: pack.plugin,
     endonym: pack.endonym,
     situation,
     install: () => {},
@@ -50,8 +50,7 @@ describe("Language Pack startup", () => {
       expect(m.hello()).toBe("world");
       expect(device.requests).toEqual([]);
       expect(pack.locale).toBe("zh-CN");
-      const situation = yield* pack.situation;
-      expect(situation).toEqual({
+      expect(yield* pack.situation).toEqual({
         kind: "offered",
         pack: { fileName: "zh-CN.json", origin: "github.com/aidenlx/zotlit" },
       });
@@ -65,17 +64,14 @@ describe("Language Pack startup", () => {
         const pack = yield* startOn(fakeDevice(), { language: "zh" });
 
         expect(pack.endonym).toBe("简体中文");
-        expect(
-          m.notice_language_pack_install({
-            plugin: "ZotLit",
-            language: pack.endonym,
-          }),
-        ).toBe("ZotLit 简体中文 语言包可用。");
+        expect(m.notice_language_pack_install({ language: pack.endonym })).toBe(
+          "ZotLit 简体中文 语言包可用。",
+        );
         expect(m.notice_language_pack_decline_action()).toBe("不再询问");
-        expect(m.notice_language_pack_downloading({ plugin: "ZotLit" })).toBe(
+        expect(m.notice_language_pack_downloading()).toBe(
           "正在下载 ZotLit 语言包…",
         );
-        expect(m.notice_language_pack_restart({ plugin: "ZotLit" })).toBe(
+        expect(m.notice_language_pack_restart()).toBe(
           "重启 Obsidian 以应用 ZotLit 语言包。",
         );
         const offered = yield* settingCopy(pack);
@@ -87,6 +83,7 @@ describe("Language Pack startup", () => {
           label: "安装",
           disabled: false,
         });
+        // Every other Message reads the bundled base pack until a pack applies.
         expect(m.hello()).toBe("world");
         expect(m.workbench_tab_match()).toBe("Match");
       }),
@@ -122,10 +119,8 @@ describe("Language Pack startup", () => {
         const pack = yield* startOn(fakeDevice(), { language });
 
         expect(pack.locale).toBe("en");
-        const situation = yield* pack.situation;
-        expect(situation).toEqual({ kind: "unavailable" });
-        const settingCopyResult = yield* settingCopy(pack);
-        expect(settingCopyResult).toBeUndefined();
+        expect(yield* pack.situation).toEqual({ kind: "unavailable" });
+        expect(yield* settingCopy(pack)).toBeUndefined();
         expect(m.settings_language_pack_name()).toBe("Language pack");
         expect(m.workbench_tab_match()).toBe("Match");
         const failed = yield* Effect.flip(pack.install);
@@ -183,16 +178,15 @@ describe("Language Pack install", () => {
       const pack = yield* startOn(device, { language: "zh" });
       const kinds = yield* watchKinds(pack);
 
-      const installResult = yield* pack.install;
-      expect(installResult).toEqual({ fileName: "zh-CN.json" });
+      expect(yield* pack.install).toEqual({ fileName: "zh-CN.json" });
 
+      // Downloaded from the Resource Release of the running plugin version.
       expect(device.requests).toEqual([PACK_URL]);
       expect(kinds).toEqual(["downloading", "restart-pending"]);
       const downloaded = yield* settingCopy(pack);
-      expect(downloaded?.desc).toBe(
-        m.notice_language_pack_restart({ plugin: "ZotLit" }),
-      );
+      expect(downloaded?.desc).toBe(m.notice_language_pack_restart());
       expect(downloaded?.install).toBeUndefined();
+      // Cached, not applied: the facade still reads the bundled base pack.
       expect(m.hello()).toBe("world");
       expect([...device.storage.keys()].toSorted()).toEqual([
         "zotlit:i18n:consent:zh-CN",
@@ -201,10 +195,9 @@ describe("Language Pack install", () => {
 
       const restarted = yield* startOn(device, { language: "zh" });
       expect(restarted.locale).toBe("zh-CN");
-      const kind = yield* kindOf(restarted);
-      expect(kind).toBe("active");
-      const settingCopyResult = yield* settingCopy(restarted);
-      expect(settingCopyResult).toBeUndefined();
+      expect(yield* kindOf(restarted)).toBe("active");
+      expect(yield* settingCopy(restarted)).toBeUndefined();
+      // The pack applied to the very runtime the facade reads.
       expect(m.hello()).toBe("世界（测试）");
       expect(m.workbench_tab_match()).toBe("匹配（测试包）");
       expect(m.workbench_explorer_section_common()).toBe("Common fields");
@@ -243,21 +236,18 @@ describe("Language Pack install", () => {
           language: "zh",
           pluginVersion: "3.0.0",
         });
-        const kind = yield* kindOf(restarted);
-        expect(kind).toBe("installable");
+        // Consent was answered, so this is `installable`, not the initial `offered`.
+        expect(yield* kindOf(restarted)).toBe("installable");
         expect(device.requests).toEqual([]);
 
-        const installResult = yield* restarted.install;
-        expect(installResult).toEqual({ fileName: "zh-CN.json" });
-        const pendingKind = yield* kindOf(restarted);
-        expect(pendingKind).toBe("restart-pending");
+        expect(yield* restarted.install).toEqual({ fileName: "zh-CN.json" });
+        expect(yield* kindOf(restarted)).toBe("restart-pending");
 
         const afterInstall = yield* startOn(device, {
           language: "zh",
           pluginVersion: "3.0.0",
         });
-        const afterInstallKind = yield* kindOf(afterInstall);
-        expect(afterInstallKind).toBe("active");
+        expect(yield* kindOf(afterInstall)).toBe("active");
         expect(m.hello()).toBe("世界（测试）");
       }),
   );
@@ -279,20 +269,18 @@ describe("Language Pack install", () => {
         const first = yield* watchKinds(updated);
         const second = yield* watchKinds(updated);
 
-        const kind = yield* kindOf(updated);
-        expect(kind).toBe("downloading");
+        expect(yield* kindOf(updated)).toBe("downloading");
         expect(m.hello()).toBe("world");
+        // Labelled but inert: dropping the button collapses the row's control slot.
         expect((yield* settingCopy(updated))?.install).toMatchObject({
           label: m.notice_language_pack_install_action(),
           disabled: true,
         });
-        const results = yield* Effect.all([updated.install, updated.install], {
-          concurrency: "unbounded",
-        });
-        expect(results).toEqual([
-          { fileName: "zh-CN.json" },
-          { fileName: "zh-CN.json" },
-        ]);
+        expect(
+          yield* Effect.all([updated.install, updated.install], {
+            concurrency: "unbounded",
+          }),
+        ).toEqual([{ fileName: "zh-CN.json" }, { fileName: "zh-CN.json" }]);
 
         expect(first).toEqual(["restart-pending"]);
         expect(second).toEqual(["restart-pending"]);
@@ -313,22 +301,19 @@ describe("Language Pack install", () => {
       const first = yield* Effect.forkChild(pack.install, {
         startImmediately: true,
       });
-      const kind = yield* kindOf(pack);
-      expect(kind).toBe("downloading");
+      expect(yield* kindOf(pack)).toBe("downloading");
       expect((yield* settingCopy(pack))?.install).toMatchObject({
         disabled: true,
       });
       expect((yield* settingCopy(pack))?.desc).toBe(
-        m.notice_language_pack_downloading({ plugin: "ZotLit" }),
+        m.notice_language_pack_downloading(),
       );
       const second = yield* Effect.forkChild(pack.install, {
         startImmediately: true,
       });
 
-      const firstResult = yield* Fiber.join(first);
-      expect(firstResult).toEqual({ fileName: "zh-CN.json" });
-      const secondResult = yield* Fiber.join(second);
-      expect(secondResult).toEqual({ fileName: "zh-CN.json" });
+      expect(yield* Fiber.join(first)).toEqual({ fileName: "zh-CN.json" });
+      expect(yield* Fiber.join(second)).toEqual({ fileName: "zh-CN.json" });
       expect(device.requests).toHaveLength(1);
     }),
   );
@@ -355,8 +340,8 @@ describe("Language Pack install", () => {
 
         expect(failed._tag).toBe("LanguagePackDownloadFailed");
         expect(failed.message).not.toBe("");
-        const kind = yield* kindOf(pack);
-        expect(kind).toBe("installable");
+        // Consent was answered by the failed attempt, so this is `installable`.
+        expect(yield* kindOf(pack)).toBe("installable");
         expect(m.hello()).toBe("world");
       }),
   );
@@ -438,8 +423,7 @@ describe("Language Pack install", () => {
         expect((yield* Effect.flip(pack.install)).message).toBe(
           "storage unavailable",
         );
-        const kind = yield* kindOf(pack);
-        expect(kind).toBe("installable");
+        expect(yield* kindOf(pack)).toBe("installable");
         expect(m.hello()).toBe("world");
 
         const declining = fakeDevice();
@@ -468,11 +452,11 @@ describe("Language Pack reset", () => {
         yield* pack.reset;
 
         expect([...device.storage.keys()]).toEqual([]);
+        // Nothing was applied this session, so the pending restart is gone too.
         expect(kinds).toEqual(["installable"]);
 
         const restarted = yield* startOn(device, { language: "zh" });
-        const kind = yield* kindOf(restarted);
-        expect(kind).toBe("offered");
+        expect(yield* kindOf(restarted)).toBe("offered");
         expect(m.hello()).toBe("world");
       }),
   );
@@ -484,56 +468,19 @@ describe("Language Pack reset", () => {
         const device = fakeDevice();
         yield* (yield* startOn(device, { language: "zh" })).install;
         const restarted = yield* startOn(device, { language: "zh" });
-        const kind = yield* kindOf(restarted);
-        expect(kind).toBe("active");
+        expect(yield* kindOf(restarted)).toBe("active");
 
         yield* restarted.reset;
 
         expect([...device.storage.keys()]).toEqual([]);
-        const resetKind = yield* kindOf(restarted);
-        expect(resetKind).toBe("active");
+        // The applied pack keeps running until the app restarts.
+        expect(yield* kindOf(restarted)).toBe("active");
         expect(m.workbench_tab_match()).toBe("匹配（测试包）");
 
         const afterReset = yield* startOn(device, { language: "zh" });
-        const afterResetKind = yield* kindOf(afterReset);
-        expect(afterResetKind).toBe("offered");
+        expect(yield* kindOf(afterReset)).toBe("offered");
         expect(m.workbench_tab_match()).toBe("Match");
         expect(m.workbench_explorer_section_common()).toBe("Common fields");
-      }),
-  );
-
-  it.effect(
-    "offers the pack again in both builds after a reset and downgrade",
-    () =>
-      Effect.gen(function* () {
-        const device = fakeDevice();
-        const older = { language: "zh-CN", pluginVersion: "2.0.0" };
-        const newer = { language: "zh-CN", pluginVersion: "2.0.1" };
-
-        yield* (yield* startOn(device, older)).install;
-        const on = yield* startOn(device, older);
-        const kind = yield* kindOf(on);
-        expect(kind).toBe("active");
-
-        const updated = yield* startOn(device, newer);
-        const refreshExit = yield* Option.getOrThrow(updated.refresh);
-        expect(refreshExit).toEqual(Exit.succeed({ fileName: "zh-CN.json" }));
-        const restarted = yield* startOn(device, newer);
-        const restartedKind = yield* kindOf(restarted);
-        expect(restartedKind).toBe("active");
-        expect(m.hello()).toBe("世界（测试）");
-
-        yield* restarted.reset;
-        const resetKind = yield* kindOf(restarted);
-        expect(resetKind).toBe("active");
-        expect(m.hello()).toBe("世界（测试）");
-
-        const downgraded = yield* startOn(device, older);
-        const downgradedKind = yield* kindOf(downgraded);
-        expect(downgradedKind).toBe("offered");
-        const upgraded = yield* startOn(device, newer);
-        const upgradedKind = yield* kindOf(upgraded);
-        expect(upgradedKind).toBe("offered");
       }),
   );
 
@@ -554,8 +501,7 @@ describe("Language Pack reset", () => {
           Exit.isFailure(exit) && Cause.hasInterruptsOnly(exit.cause),
         ).toBe(true);
         expect([...device.storage.keys()]).toEqual([]);
-        const kind = yield* kindOf(pack);
-        expect(kind).toBe("installable");
+        expect(yield* kindOf(pack)).toBe("installable");
       }),
   );
 
@@ -563,115 +509,11 @@ describe("Language Pack reset", () => {
     Effect.gen(function* () {
       const device = fakeDevice();
       yield* (yield* startOn(device, { language: "zh" })).install;
-      device.storage.set("zotlit:i18n:pack:1.0.0:es", "old pack");
-      device.storage.set("zotlit:i18n:consent:es", "declined");
 
       const english = yield* startOn(device, { language: "en" });
       yield* english.reset;
 
       expect([...device.storage.keys()]).toEqual([]);
     }),
-  );
-});
-
-describe("Language Packs of two plugins on one device", () => {
-  const reader = {
-    catalog: {
-      baseLocale: "en",
-      packs: { "zh-CN": { fileName: "zh-CN.json" } },
-    },
-    runtime: createLanguagePackRuntime({
-      schemaVersion: 1,
-      locale: "en",
-      messages: { hello: "reader world" },
-    }),
-    namespace: "zotlit-reader",
-    repository: "aidenlx/zotlit-reader",
-  } as const;
-
-  it.effect(
-    "clears every version for either plugin and preserves the other plugin's data",
-    () =>
-      Effect.gen(function* () {
-        const zotlitData = {
-          "zotlit:i18n:pack:2.0.0:zh-CN": CHINESE_PACK,
-          "zotlit:i18n:pack:2.0.1:zh-CN": CHINESE_PACK,
-          "zotlit:i18n:consent:zh-CN": "accepted",
-        };
-        const readerData = {
-          "zotlit-reader:i18n:pack:2.0.0:zh-CN": CHINESE_PACK,
-          "zotlit-reader:i18n:pack:2.0.1:zh-CN": CHINESE_PACK,
-          "zotlit-reader:i18n:consent:zh-CN": "accepted",
-        };
-        const otherData = { "zotlit:i18n:preferences": "other data" };
-        const startingData = { ...zotlitData, ...readerData, ...otherData };
-        const device = fakeDevice();
-        for (const [key, value] of Object.entries(startingData)) {
-          device.storage.set(key, value);
-        }
-
-        const zotlit = yield* startOn(device, { language: "zh-CN" });
-        yield* zotlit.reset;
-        expect(Object.fromEntries(device.storage)).toEqual({
-          ...readerData,
-          ...otherData,
-        });
-
-        for (const [key, value] of Object.entries(zotlitData)) {
-          device.storage.set(key, value);
-        }
-        const readerPack = yield* startOn(device, {
-          language: "zh-CN",
-          identity: reader,
-        });
-        yield* readerPack.reset;
-        expect(Object.fromEntries(device.storage)).toEqual({
-          ...zotlitData,
-          ...otherData,
-        });
-      }),
-  );
-
-  it.effect(
-    "keeps each plugin's pack cache and consent under its own namespace at one version",
-    () =>
-      Effect.gen(function* () {
-        const device = fakeDevice();
-        const zotlit = yield* startOn(device, { language: "zh" });
-        const readerPack = yield* startOn(device, {
-          language: "zh",
-          identity: reader,
-        });
-
-        yield* readerPack.install;
-        yield* zotlit.decline;
-
-        expect(device.requests).toEqual([
-          "https://github.com/aidenlx/zotlit-reader/releases/download/res-2.0.0/zh-CN.json",
-        ]);
-        expect(Object.fromEntries(device.storage)).toEqual({
-          "zotlit-reader:i18n:pack:2.0.0:zh-CN": CHINESE_PACK,
-          "zotlit-reader:i18n:consent:zh-CN": "accepted",
-          "zotlit:i18n:consent:zh-CN": "declined",
-        });
-
-        const restartedZotlit = yield* startOn(device, { language: "zh" });
-        const restartedReader = yield* startOn(device, {
-          language: "zh",
-          identity: reader,
-        });
-        const kind = yield* kindOf(restartedReader);
-        expect(kind).toBe("active");
-        const zotlitKind = yield* kindOf(restartedZotlit);
-        expect(zotlitKind).toBe("installable");
-        expect(reader.runtime.translate("hello")).toBe("世界（测试）");
-        expect(m.hello()).toBe("world");
-
-        yield* restartedReader.reset;
-
-        expect(Object.fromEntries(device.storage)).toEqual({
-          "zotlit:i18n:consent:zh-CN": "declined",
-        });
-      }),
   );
 });

@@ -1,3 +1,5 @@
+// What a Citation Popover entry can do: reach its Literature Note, its Zotero Item, its row in the Library View, and its Attachments.
+
 import type { CitationEntryBlock } from "#obsidian/citation-popover/blocks.ts";
 import type { NavigationPane } from "#obsidian/citekey-navigation/index.ts";
 import { Keymap } from "obsidian";
@@ -6,35 +8,42 @@ import type { MouseEvent } from "react";
 import {
   openAttachments,
   zoteroAttachmentReader,
-} from "@zotlit/annotations/obsidian/attachment-open/open-attachments.ts";
+} from "@zotlit/annotations/desktop/attachment-open/open-attachments.ts";
 import type { MenuAnchor } from "@zotlit/obsidian-kit/menu.ts";
 import type { WorkspaceEventHost } from "@zotlit/obsidian-kit/obsidian-workspace.ts";
-import * as m from "@zotlit/plugin-messages/messages.ts";
 import { formatIndexedKey } from "@zotlit/zotero-types/keys";
 import { itemSelectUri } from "@zotlit/zotero-types/uri";
 
 export interface CitationPopoverActions {
+  /**
+   * Open the work's Literature Note, creating it first when it has none. A
+   * Mod-click and a middle-click open a new pane, as they do on every citation.
+   */
   onOpenNote: (block: CitationEntryBlock, event: MouseEvent) => void;
   onOpenInZotero: (block: CitationEntryBlock) => void;
   onShowInLibrary: (block: CitationEntryBlock) => void;
+  /**
+   * Open the work's Attachment in Zotero's reader: one opens straight away,
+   * several offer a menu.
+   */
   onOpenAttachment: (block: CitationEntryBlock, event: MouseEvent) => void;
+  /** Every action leaves the popover closed over what it just opened. */
   onDone: () => void;
   onSwitchProfile: (path: string) => void;
 }
 
 export interface CitationPopoverActionDeps {
+  /** Raises the Attachment menu on its workspace. */
   host: WorkspaceEventHost;
+  /** The open-or-create flow the hovering surface carries. */
   open: (block: CitationEntryBlock, pane: NavigationPane) => void;
+  /** Hide the popover the entries are shown in. */
   hide: () => void;
+  /** Open the Library View on the Item `indexedKey`. */
   showInLibrary: (indexedKey: string) => void;
-  showNotice: (message: string) => void;
   switchProfile: (path: string) => void;
+  /** Refresh source-less Item availability before any action. */
   prepare?: (block: CitationEntryBlock) => Promise<CitationEntryBlock | null>;
-  onAttachmentsEmpty?: (
-    displayed: CitationEntryBlock,
-    current: CitationEntryBlock,
-  ) => void;
-  onDoneSettled?: (hidden: boolean) => void;
   log: (
     level: "debug",
     message: string,
@@ -47,25 +56,29 @@ export function createCitationPopoverActions({
   open,
   hide,
   showInLibrary,
-  showNotice,
   switchProfile,
   prepare,
-  onAttachmentsEmpty,
-  onDoneSettled,
   log,
 }: CitationPopoverActionDeps): CitationPopoverActions {
+  /** Whether the last action ran; `onDone` hides only after one that did. */
   let completed: boolean | Promise<boolean> = true;
+  /**
+   * Run `action` on the block as it stands now. Without `prepare` the action
+   * runs at once; with it, once the fresh read settles.
+   */
   const act = (
     block: CitationEntryBlock,
-    action: (current: CitationEntryBlock) => boolean | void,
+    action: (current: CitationEntryBlock) => void,
   ): void => {
     if (!prepare) {
-      completed = action(block) !== false;
+      action(block);
+      completed = true;
       return;
     }
-    completed = prepare(block).then(
-      (current) => current !== null && action(current) !== false,
-    );
+    completed = prepare(block).then((current) => {
+      if (current) action(current);
+      return current !== null;
+    });
   };
   return {
     onOpenNote(block, event) {
@@ -95,22 +108,17 @@ export function createCitationPopoverActions({
       });
     },
     onOpenAttachment(block, event) {
+      // With `prepare` the picker opens after the fresh read, when the button
+      // is no longer the event's target, so its box is read while dispatch is
+      // live. Without it the picker opens at once, on the button itself.
       const button = event.currentTarget as HTMLElement;
       const anchor: MenuAnchor | undefined = prepare
         ? { rect: button.getBoundingClientRect(), doc: button.ownerDocument }
         : undefined;
       act(block, (current) => {
-        if (current.attachments === "unreadable") {
-          showNotice(m.notice_attachment_read_failed());
-          return false;
-        }
-        if (current.attachments.length === 0) {
-          onAttachmentsEmpty?.(block, current);
-          return false;
-        }
         log("debug", "Citation popover opens an attachment", {
           itemKey: block.itemKey,
-          attachments: current.attachments.length,
+          attachments: block.attachments.length,
         });
         openAttachments(current.attachments, {
           reader: zoteroAttachmentReader,
@@ -123,18 +131,20 @@ export function createCitationPopoverActions({
     onDone: () => {
       if (typeof completed === "boolean") {
         if (completed) hide();
-        onDoneSettled?.(completed);
         return;
       }
       void completed.then((done) => {
         if (done) hide();
-        onDoneSettled?.(done);
       });
     },
     onSwitchProfile: switchProfile,
   };
 }
 
+/**
+ * Obsidian owns the modifier-to-pane mapping, except for the middle click it
+ * reads off `mousedown` and answers nothing for.
+ */
 function navigationPaneOf(event: MouseEvent): NavigationPane {
   return event.button === 1 ? "tab" : Keymap.isModEvent(event.nativeEvent);
 }

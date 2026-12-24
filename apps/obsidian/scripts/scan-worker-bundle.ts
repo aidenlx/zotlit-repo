@@ -1,19 +1,31 @@
+// Loads the guarded production parse worker and its RPC client for Node tests.
+
 import { resolve } from "node:path";
 import type { MessagePort } from "node:worker_threads";
 import { build } from "vite";
 
-import type { ParseRequest } from "@zotlit/citations/core/citation-parse/client.ts";
 import { packageSource } from "@zotlit/obsidian-kit/vitest";
-import { effectEntry, effectEntryCheck } from "@zotlit/plugin-kernel/vite";
-import { RUNTIMES } from "@zotlit/scripts/runtime-table";
+import { effectEntry } from "@zotlit/plugin-kernel/vite";
 
-import packageJson from "../package.json" with { type: "json" };
 import { embeddedWorker } from "./embedded-worker.ts";
 
-export interface BenchmarkParseClient<Reply> extends AsyncDisposable {
-  parse(this: void, request: ParseRequest, signal: AbortSignal): Promise<Reply>;
+export interface BenchmarkParseRequest {
+  path: string;
+  generation: number;
+  text: string;
 }
 
+export interface BenchmarkParseClient<Reply> extends AsyncDisposable {
+  parse(
+    this: void,
+    request: BenchmarkParseRequest,
+    signal: AbortSignal,
+  ): Promise<Reply>;
+}
+
+// Both imports of renderer code stay inside Vite: the Node script loads only
+// the guarded bundle, with the same RPC codecs and scheduler as production.
+// A path under scripts/, so effectEntry applies to the entry's imports.
 const CLIENT_ENTRY_ID = resolve(import.meta.dirname, "scan-benchmark-entry.js");
 const CLIENT_ENTRY = `
 export { default } from "virtual:scan-worker";
@@ -40,7 +52,7 @@ export async function connect(spawn, onEncode) {
 }
 `;
 
-interface ScanWorkerBundle<Reply> {
+export async function scanWorkerBundle<Reply>(): Promise<{
   default: string;
   connect(
     spawn: () => Pick<
@@ -49,27 +61,9 @@ interface ScanWorkerBundle<Reply> {
     >,
     onEncode?: (milliseconds: number) => void,
   ): Promise<BenchmarkParseClient<Reply>>;
-}
-
-function isScanWorkerBundle<Reply>(
-  value: unknown,
-): value is ScanWorkerBundle<Reply> {
-  return (
-    typeof value === "object" &&
-    value !== null &&
-    "default" in value &&
-    typeof value.default === "string" &&
-    "connect" in value &&
-    typeof value.connect === "function"
-  );
-}
-
-export async function scanWorkerBundle<Reply>(): Promise<
-  ScanWorkerBundle<Reply>
-> {
+}> {
   const packageRoot = resolve(import.meta.dirname, "..");
   const resolveConfig = { alias: { "@": resolve(packageRoot, "src") } };
-  const define = { __PLUGIN_ID__: JSON.stringify(packageJson.obsidian.id) };
   const scopes = [
     resolve(packageRoot, "src"),
     resolve(packageRoot, "scripts"),
@@ -83,7 +77,6 @@ export async function scanWorkerBundle<Reply>(): Promise<
   const result = await build({
     configFile: false,
     logLevel: "silent",
-    define,
     resolve: resolveConfig,
     plugins: [
       {
@@ -92,18 +85,14 @@ export async function scanWorkerBundle<Reply>(): Promise<
         load: (id) => (id === CLIENT_ENTRY_ID ? CLIENT_ENTRY : null),
       },
       effectEntry("renderer", { scopes }),
-      effectEntryCheck("renderer"),
       embeddedWorker({
         id: "virtual:scan-worker",
-        entry: resolve(packageRoot, "src/worker/citation-parse-root.ts"),
-        runtime: RUNTIMES.desktopWorker,
+        entry: resolve(packageRoot, "src/services/citation-parse/worker.ts"),
         config: {
-          define,
           resolve: resolveConfig,
-          plugins: [
-            effectEntry("worker", { scopes }),
-            effectEntryCheck("worker"),
-          ],
+          // The renderer entry, as the `@` alias gave this worker before.
+          plugins: [effectEntry("renderer", { scopes })],
+          external: [],
           minify: false,
           sourcemap: false,
           target: "es2025",
@@ -121,10 +110,7 @@ export async function scanWorkerBundle<Reply>(): Promise<
     .flatMap((output) => ("output" in output ? output.output : []))
     .find((output) => output.type === "chunk");
   if (!chunk) throw new Error("Scanner worker bundle emitted no JavaScript");
-  const loaded: unknown = await import(
+  return import(
     `data:text/javascript;base64,${Buffer.from(chunk.code).toString("base64")}`
   );
-  if (!isScanWorkerBundle<Reply>(loaded))
-    throw new Error("Scanner worker bundle exports no connect function");
-  return loaded;
 }

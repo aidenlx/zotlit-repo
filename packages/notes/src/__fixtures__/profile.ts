@@ -13,6 +13,10 @@ import { layerTemplate, Template } from "#obsidian/template/service.ts";
 import { profileRevision } from "@zotlit/obsidian-desktop/profile-revision.ts";
 import { layerProfile, Profile } from "#obsidian/profile/service.ts";
 
+/**
+ * The real Profile dependency graph over the fake Obsidian host, with the
+ * capability tags it reads.
+ */
 export function profileOver(host: ReturnType<typeof createTemplateHost>) {
   return layerProfile(profileRevision).pipe(
     Layer.provideMerge(Layer.mergeAll(layerTemplate, layerNoteIndex)),
@@ -25,7 +29,7 @@ export const profileRuntimeOf = Effect.fnUntraced(function* (
   host: ReturnType<typeof createTemplateHost>,
 ) {
   const stack = yield* Effect.acquireDisposable(
-    Effect.promise(async () => new AsyncDisposableStack()),
+    Effect.tryPromise(async () => new AsyncDisposableStack()),
   );
   const context = yield* Effect.context<never>();
   const runtime = buildRuntime(

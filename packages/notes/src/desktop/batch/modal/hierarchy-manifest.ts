@@ -1,6 +1,6 @@
+// Parent → child-note tree body for the batch modal (import child notes).
 import { cn } from "@zotlit/obsidian-kit/utils.ts";
 
-import type { BatchRow } from "./dom.ts";
 import {
   GROUP_SUMMARY_CLS,
   listGroup,
@@ -11,6 +11,7 @@ import {
   profileChoiceControl,
   profileListGroup,
 } from "./dom.ts";
+import type { BatchRow } from "./dom.ts";
 import type { FlatTask } from "./flat-manifest.ts";
 import type {
   BatchCounts,
@@ -27,20 +28,31 @@ export interface HierarchyParent {
 
 export interface HierarchyManifestOptions {
   parents: readonly HierarchyParent[];
+  /** Items classified as up-to-date; shown as a static informational group. */
   upToDate?: readonly BatchRow[];
   upToDateHeader?: (args: { count: number }) => string;
   doneHeader: (args: { count: number }) => string;
+  /** Header for items that ran but had nothing to write (e.g. vanished note). */
   skippedHeader?: (args: { count: number }) => string;
+  /** Header for items that never ran (cancelled before executing). */
   abortedHeader: (args: { count: number }) => string;
 }
 
+/**
+ * Parent → child-note tree: each parent is a collapsible section labeled with
+ * its display title; its child notes are indented status rows keyed by child
+ * item id. The confirm and progress phases show the tree; the summary regroups
+ * children flat by terminal status (the shell already lists failures), matching
+ * the {@link FlatManifest} recap.
+ */
 export class HierarchyManifest implements BatchManifest {
-  readonly options: HierarchyManifestOptions;
+  readonly #options: HierarchyManifestOptions;
   readonly #rows = new RowStatusBoard();
+  /** Flattened child tasks across all parents, for counts and summary grouping. */
   readonly #children: readonly FlatTask[];
 
   constructor(options: HierarchyManifestOptions) {
-    this.options = options;
+    this.#options = options;
     this.#children = options.parents.flatMap((parent) => parent.children);
   }
 
@@ -50,7 +62,7 @@ export class HierarchyManifest implements BatchManifest {
 
   renderList(parent: HTMLElement, controls?: BatchListControls): void {
     this.#rows.unmount();
-    for (const node of this.options.parents) {
+    for (const node of this.#options.parents) {
       if (node.children.length === 0) continue;
       const summary = rowGroup(
         parent,
@@ -63,36 +75,27 @@ export class HierarchyManifest implements BatchManifest {
       );
       summary.createSpan({
         text: node.label,
-        cls: cn(
-          "zt:truncate zt:text-sm zt:font-medium zt:text-(--text-normal)",
-        ),
+        cls: "zt:truncate zt:text-sm zt:font-medium zt:text-(--text-normal)",
         attr: { "aria-label": node.label },
       });
       if (node.profileChoice)
         profileChoiceControl(summary, node.profileChoice, controls);
       summary.createSpan({
         text: `(${node.children.length})`,
-        cls: cn(
-          "zt:shrink-0 zt:text-xs zt:tabular-nums zt:text-(--text-muted)",
-        ),
+        cls: "zt:shrink-0 zt:text-xs zt:tabular-nums zt:text-(--text-muted)",
       });
     }
     this.#renderUpToDate(parent);
   }
 
   #renderUpToDate(parent: HTMLElement): void {
-    const items = this.options.upToDate;
-    if (
-      items === undefined ||
-      items.length === 0 ||
-      !this.options.upToDateHeader
-    )
-      return;
+    const items = this.#options.upToDate;
+    if (!items?.length || !this.#options.upToDateHeader) return;
     listGroup(parent, {
-      header: this.options.upToDateHeader({ count: items.length }),
+      header: this.#options.upToDateHeader({ count: items.length }),
       items,
       icon: "check",
-      colorCls: cn("zt:text-(--text-muted)"),
+      colorCls: "zt:text-(--text-muted)",
     });
   }
 
@@ -109,19 +112,19 @@ export class HierarchyManifest implements BatchManifest {
       (child) => finalStatus.get(child.id) === "done",
     );
     profileListGroup(parent, {
-      header: this.options.doneHeader({ count: done.length }),
-      profileHeader: this.options.doneHeader,
+      header: this.#options.doneHeader({ count: done.length }),
+      profileHeader: this.#options.doneHeader,
       items: done,
       icon: ROW_ICON.done,
       colorCls: ROW_ICON_CLASS.done,
     });
     this.#renderUpToDate(parent);
-    if (this.options.skippedHeader) {
+    if (this.#options.skippedHeader) {
       const skipped = this.#children.filter(
         (child) => finalStatus.get(child.id) === "skipped",
       );
       listGroup(parent, {
-        header: this.options.skippedHeader({ count: skipped.length }),
+        header: this.#options.skippedHeader({ count: skipped.length }),
         items: skipped,
         icon: ROW_ICON.skipped,
         colorCls: ROW_ICON_CLASS.skipped,
@@ -131,7 +134,7 @@ export class HierarchyManifest implements BatchManifest {
       (child) => !finalStatus.has(child.id),
     );
     listGroup(parent, {
-      header: this.options.abortedHeader({ count: aborted.length }),
+      header: this.#options.abortedHeader({ count: aborted.length }),
       items: aborted,
       icon: ROW_ICON.pending,
       colorCls: ROW_ICON_CLASS.pending,

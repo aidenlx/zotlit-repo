@@ -1,5 +1,6 @@
 import type { CitationLookupState } from "#obsidian/citation-index/lookup-service.ts";
 import type { CitationTextEvent } from "#obsidian/citation-text/service.ts";
+import type { Extension } from "@codemirror/state";
 import { it } from "@effect/vitest";
 import { Effect, Exit, Layer, Scope, Stream } from "effect";
 import type { HoverLinkSource } from "obsidian";
@@ -21,11 +22,15 @@ import { CitationPopover } from "#obsidian/citation-popover/service.ts";
 import { CitationText } from "#obsidian/citation-text/service.ts";
 import { CITEKEY_HOVER_SOURCE } from "#obsidian/citekey-navigation/index.ts";
 
+/**
+ * The extension registration over settings seeded with `overrides`, and a
+ * workspace with editors open on `note.md` and `other.md`. `unload` closes it.
+ */
 const openExtension = Effect.fnUntraced(function* (
   overrides: Partial<Settings> = {},
 ) {
   const settings = settingsFeed(overrides);
-  const extensions: unknown[][] = [];
+  const extensions: Extension[][] = [];
   const sources: Record<string, HoverLinkSource> = {};
   const host = testPluginHost({
     registerEditorExtension: (extension) => {
@@ -40,8 +45,7 @@ const openExtension = Effect.fnUntraced(function* (
   workspace.openMarkdownEditor("other.md");
   const text = testEvent<CitationTextEvent>();
   const lookup = testEvent<CitationLookupState>();
-  const scopeResult = yield* Scope.Scope;
-  const scope = yield* Scope.fork(scopeResult);
+  const scope = yield* Scope.fork(yield* Scope.Scope);
   yield* Layer.buildWithScope(
     layerCitekeyEditorExtension.pipe(
       Layer.provide(
@@ -64,6 +68,7 @@ const openExtension = Effect.fnUntraced(function* (
   );
   return {
     settings,
+    /** The switchable extension array: the last registration. */
     registered: () => extensions.at(-1)!,
     sources,
     workspace,
@@ -130,6 +135,8 @@ describe("CitekeyEditor hover source", () => {
         const { sources } = yield* openExtension();
 
         expect(Object.keys(sources)).toEqual([CITEKEY_HOVER_SOURCE]);
+        // Mod is the platform convention, and this row is the Page preview
+        // plugin's own gate on the Page preview Hover action.
         expect(sources[CITEKEY_HOVER_SOURCE]?.defaultMod).toBe(true);
         expect(sources[CITEKEY_HOVER_SOURCE]?.display).toBeTruthy();
       }),

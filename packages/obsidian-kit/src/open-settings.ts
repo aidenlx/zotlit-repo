@@ -1,4 +1,5 @@
-import { Effect } from "effect";
+// Deep links into the settings modal: select a tab, descend its sub-pages, and reveal one row.
+
 import type {
   App,
   SettingDefinition,
@@ -6,11 +7,16 @@ import type {
   SettingDefinitionPage,
 } from "obsidian";
 
-import {
-  logServices,
-  withLogCategory,
-} from "@zotlit/plugin-kernel/effect-log.ts";
+import { getLogger } from "@zotlit/plugin-kernel/log.ts";
 
+const logger = getLogger("open-settings");
+
+/**
+ * A sub-page path: {@link SettingDefinitionPage#id} values, outermost first.
+ *
+ * Obsidian resolves each segment against a page's `id`, so a link survives a
+ * reworded title and reads the same in every locale.
+ */
 export type SettingPagePath = readonly SettingDefinitionPage["id"][];
 
 export function openSettingsTab(
@@ -24,6 +30,13 @@ export function openSettingsTab(
   app.setting.navigateToSearchResult({ tab, pagePath: [...pagePath] });
 }
 
+/**
+ * Open the settings modal on `tabId`, descend to the row `settingId` names, and
+ * flash it the way a settings search hit does.
+ *
+ * A row is addressed by its definition object, so the definition is resolved
+ * from the rendered tab on each call: every render hands out fresh objects.
+ */
 export function revealSetting(
   app: App,
   tabId: string,
@@ -33,21 +46,21 @@ export function revealSetting(
   const tab = app.setting.openTabById(tabId);
   const hit = tab && locateSetting(tab.settingItems, settingId);
   if (!tab || !hit) {
-    Effect.runSyncWith(logServices)(
-      Effect.logDebug("A deep link named no row this tab renders").pipe(
-        Effect.annotateLogs({
-          tabId,
-          settingId,
-        }),
-        withLogCategory("open-settings"),
-      ),
-    );
+    logger.debug("A deep link named no row this tab renders", {
+      tabId,
+      settingId,
+    });
     return;
   }
+  // The scroll reaches only the rendered page, so the sub-page opens first.
   app.setting.navigateToSearchResult({ tab, pagePath: hit.pagePath });
   app.setting.scrollToDefinition(tab, hit.definition);
 }
 
+/**
+ * The first definition carrying `settingId`, with the sub-page path that
+ * reaches it. Only a page names a step of the path; a group is stepped through.
+ */
 function locateSetting(
   items: SettingDefinitionItem[],
   settingId: SettingDefinition["id"],

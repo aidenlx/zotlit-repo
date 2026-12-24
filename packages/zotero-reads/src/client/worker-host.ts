@@ -1,8 +1,8 @@
 import type { EffectiveReadMode } from "#contract/rpc.ts";
 import type { ZoteroReadsClient } from "#contract/rpc.ts";
-import type { ChangeEvent, FileReadsConfig } from "#contract/rpc.ts";
+import type { ChangeEvent, ReadsConfig } from "#contract/rpc.ts";
+// Web Worker adapter, renderer side: spawns the ZoteroReads worker and keeps one client across worker deaths.
 import * as BrowserWorker from "@effect/platform-browser/BrowserWorker";
-import type { FileSystem } from "effect";
 import {
   Cause,
   Deferred,
@@ -17,79 +17,56 @@ import {
   Semaphore,
   Stream,
 } from "effect";
-import { SecureRandom } from "effect/crypto";
-import { RpcClient, RpcWorker } from "effect/rpc";
+import type { FileSystem } from "effect";
+import { RpcClient, RpcClientError, RpcSchema, RpcWorker } from "effect/rpc";
 
+import { layerHostLogPort } from "@zotlit/plugin-kernel/effect-log-port.ts";
 import { withLogCategory } from "@zotlit/plugin-kernel/effect-log.ts";
 import { isScopeClosed } from "@zotlit/plugin-kernel/effect-scope.ts";
-import { layerHostLogPort } from "@zotlit/plugin-kernel/worker/effect-log-port.ts";
-
-import type { StreamOptions } from "./settle-on-stop.ts";
-import {
-  settledRequests,
-  stoppedErrors,
-  streamOrQueue,
-  untilStopped,
-} from "./settle-on-stop.ts";
 
 import { makeStateFeed } from "#contract/change-feed.ts";
 import { DbUnavailable, WorkerInitSchema, ZoteroReads } from "#contract/rpc.ts";
-import {
-  WORKER_CLOSED,
-  WORKER_REQUEST_CONCURRENCY,
-} from "#contract/worker-signal.ts";
+import { WORKER_CLOSED } from "#contract/worker-signal.ts";
 
+/**
+ * Requests one worker serves at once. A request holds its slot until it
+ * ends, so `Changes`, every held Snapshot, and every open stream each keep
+ * one for their whole life. The bound sits far above what the plugin holds
+ * at once, so neither a read nor the liveness ping waits behind them.
+ */
+const WORKER_CONCURRENCY = 1024;
+
+/** How long unload waits for a worker to remove its snapshots. */
 const WORKER_CLOSE_TIMEOUT = Duration.seconds(5);
 
+/** Bound the initial handshake and each later recovery attempt. */
 const WORKER_START_TIMEOUT = Duration.seconds(15);
 
+/** How often the renderer asks a live worker to answer. */
 const HEARTBEAT_INTERVAL = Duration.seconds(10);
 
+/**
+ * How long a worker may take to answer before it counts as hung. Every read
+ * runs in slices of well under a second, so only a stuck worker misses it.
+ */
 const HEARTBEAT_TIMEOUT = Duration.seconds(15);
 
+/**
+ * How long a second ping may take after the first went unanswered. A timer
+ * that ran on through system sleep fires at wake before the answer lands;
+ * the second ping tells that from a stuck worker.
+ */
 const HEARTBEAT_RETRY_TIMEOUT = Duration.seconds(5);
 
-export type ClosingWorkers = Map<Worker, Deferred.Deferred<void>>;
-
-export function watchWorkerClose(
-  workers: ClosingWorkers,
-  worker: Worker,
-): Worker {
-  const closed = Deferred.makeUnsafe<void>();
-  worker.addEventListener("message", (event: MessageEvent<unknown>) => {
-    if (event.data === WORKER_CLOSED) Deferred.doneUnsafe(closed, Exit.void);
-  });
-  worker.addEventListener("error", () =>
-    Deferred.doneUnsafe(closed, Exit.void),
-  );
-  workers.set(worker, closed);
-  return worker;
-}
-
-export const terminateWhenClosed = Effect.fn("ZoteroReads.terminateWhenClosed")(
-  function* (workers: ClosingWorkers) {
-    const answered = yield* Effect.forEach(
-      workers.values(),
-      (closed) => Deferred.await(closed),
-      { concurrency: "unbounded" },
-    ).pipe(Effect.timeoutOption(WORKER_CLOSE_TIMEOUT));
-    if (Option.isNone(answered))
-      yield* Effect.logWarning(
-        "Database worker did not confirm its close in time; terminating it",
-      ).pipe(
-        Effect.annotateLogs({
-          timeout: Duration.format(WORKER_CLOSE_TIMEOUT),
-        }),
-        withLogCategory("zotero-reads"),
-      );
-    for (const worker of workers.keys()) worker.terminate();
-    workers.clear();
-  },
-);
-
+/** One live worker: its client, and a signal that completes if it dies. */
 export interface WorkerConnection {
   readonly client: ZoteroReadsClient;
+  /** Completes with the reason when the worker reports an error. */
   readonly died: Effect.Effect<DbUnavailable>;
+  /**
+   * Terminates the worker at once, for a transport that is already gone: the
+   * scope's end then skips the wait for a close the worker cannot confirm.
+   */
   readonly abandon: Effect.Effect<void>;
 }
 
@@ -97,7 +74,6 @@ interface LiveConnection {
   readonly client: ZoteroReadsClient;
   readonly scope: Scope.Closeable;
   readonly abandon: Effect.Effect<void>;
-  readonly stopped: Deferred.Deferred<DbUnavailable>;
 }
 
 interface ReadsRuntimeState {
@@ -109,23 +85,40 @@ interface ReadsRuntimeState {
   readonly readMode: EffectiveReadMode | undefined;
 }
 
+type ForwardedRead = (payload: unknown, options?: unknown) => unknown;
+
+/**
+ * Removes the read snapshots that the workers of one connection left: the
+ * host's sweep. `owner` is the tag the workers named their snapshots with,
+ * and `databasePaths` every database path a worker of the connection was
+ * given.
+ */
 export type ReapWorkerSnapshots = (gone: {
   readonly owner: string;
   readonly databasePaths: readonly string[];
-}) => Effect.Effect<unknown, never, FileSystem.FileSystem>;
+}) => Effect.Effect<unknown, unknown, FileSystem.FileSystem>;
 
 export interface ConnectWorkerOptions {
+  /**
+   * Runs once the connection's scope ends and every worker is terminated.
+   * Without it the connection removes no snapshot.
+   */
   readonly reapSnapshots?: ReapWorkerSnapshots;
-  readonly deferOpen?: Effect.Effect<boolean>;
 }
 
+/**
+ * Spawn one worker from the embedded bundle and connect a client to it. The
+ * worker gets `config` with its spawn and lives for the caller's scope; the
+ * scope's end terminates it, since the platform layer only sends the close
+ * message. Its log records reach the plugin's logger under their own
+ * categories. Its read snapshots carry an owner tag of this connection's own,
+ * so the scope's end also starts removing the ones a crashed worker left
+ * behind, through `reapSnapshots`.
+ */
 export const connectWorker = Effect.fnUntraced(function* (
   source: string,
-  config: Effect.Effect<FileReadsConfig>,
-  {
-    reapSnapshots,
-    deferOpen = Effect.succeed(false),
-  }: ConnectWorkerOptions = {},
+  config: Effect.Effect<ReadsConfig>,
+  { reapSnapshots }: ConnectWorkerOptions = {},
 ): Effect.fn.Return<
   WorkerConnection,
   DbUnavailable,
@@ -135,13 +128,17 @@ export const connectWorker = Effect.fnUntraced(function* (
   const url = URL.createObjectURL(
     new Blob([source], { type: "text/javascript" }),
   );
-  const workers: ClosingWorkers = new Map();
+  /** Live workers, each with a Deferred that settles once it shut down. */
+  const workers = new Map<Worker, Deferred.Deferred<void>>();
+  /** The Scope that owns the live worker's log port and consumer. */
   const logScope = yield* Ref.make<Scope.Closeable | null>(null);
   const died = yield* Deferred.make<DbUnavailable>();
-  const snapshotOwner = SecureRandom.uuidV4Unsafe()
-    .replaceAll("-", "")
-    .slice(0, 12);
+  const snapshotOwner = crypto.randomUUID().replaceAll("-", "").slice(0, 12);
+  /** Every database path a worker of this connection was given. */
   const databasePaths = yield* Ref.make<ReadonlySet<string>>(new Set());
+  // Added first, so it runs last: once every worker here is terminated, no
+  // snapshot with this tag has a reader left. The detached sweep neither
+  // holds a respawn nor unload open; the next launch reaps what it cannot.
   yield* Effect.addFinalizer(() =>
     Effect.gen(function* () {
       const { databasePath } = yield* config;
@@ -157,39 +154,70 @@ export const connectWorker = Effect.fnUntraced(function* (
       }).pipe(Effect.ignore, Effect.forkDetach);
     }),
   );
+  // Added before the protocol, so it runs after the protocol's close message:
+  // each worker gets to remove its snapshots before it is terminated.
+  // A worker that never answers is terminated after a bounded wait.
   yield* Effect.addFinalizer(() =>
-    Effect.andThen(
-      terminateWhenClosed(workers),
-      Effect.sync(() => URL.revokeObjectURL(url)),
-    ),
+    Effect.gen(function* () {
+      const answered = yield* Effect.forEach(
+        workers.values(),
+        (deferred) => Deferred.await(deferred),
+        {
+          concurrency: "unbounded",
+        },
+      ).pipe(Effect.timeoutOption(WORKER_CLOSE_TIMEOUT));
+      if (Option.isNone(answered))
+        yield* Effect.logWarning(
+          "Database worker did not confirm its close in time; terminating it",
+        ).pipe(
+          Effect.annotateLogs({
+            timeout: Duration.format(WORKER_CLOSE_TIMEOUT),
+          }),
+          withLogCategory("zotero-reads"),
+        );
+      for (const worker of workers.keys()) worker.terminate();
+      workers.clear();
+      URL.revokeObjectURL(url);
+    }),
   );
 
   const spawn = () => {
+    // The protocol respawns a failed worker on its own; the one it replaces
+    // is still running, so end it here.
     for (const worker of workers.keys()) worker.terminate();
     workers.clear();
-    const worker = watchWorkerClose(
-      workers,
-      new Worker(url, {
-        name: "zotlit-zotero-reads",
-      }),
-    );
+    // boundary: BrowserWorker.layer requires a synchronous Worker spawn.
+    const worker = new Worker(url, {
+      name: "zotlit-zotero-reads",
+    });
+    const shutDown = Deferred.makeUnsafe<void>();
+    // boundary: the DOM Worker message event has no Effect listener API.
+    worker.addEventListener("message", (event: MessageEvent<unknown>) => {
+      if (event.data === WORKER_CLOSED)
+        Deferred.doneUnsafe(shutDown, Exit.void);
+    });
+    // boundary: the DOM Worker error event has no Effect listener API.
     worker.addEventListener("error", (event) => {
+      // A failed worker has nothing left to shut down.
+      Deferred.doneUnsafe(shutDown, Exit.void);
+      // boundary: the DOM Worker error event delivers its reason synchronously.
       Deferred.doneUnsafe(
         died,
         Exit.succeed(
-          DbUnavailable.make({
+          new DbUnavailable({
             message: `The database worker failed: ${event.message || "unknown error"}`,
           }),
         ),
       );
     });
+    workers.set(worker, shutDown);
     return worker;
   };
 
   const protocol = yield* Layer.build(
     RpcClient.layerProtocolWorker({
       size: 1,
-      concurrency: WORKER_REQUEST_CONCURRENCY,
+      concurrency: WORKER_CONCURRENCY,
     }).pipe(
       Layer.provide(BrowserWorker.layer(spawn)),
       Layer.provide(
@@ -202,6 +230,8 @@ export const connectWorker = Effect.fnUntraced(function* (
               next.add(current.databasePath);
               return next;
             });
+            // Each worker gets its own channel; the one it replaces is
+            // terminated already.
             const { port1, port2 } = new MessageChannel();
             const nextScope = yield* Scope.fork(hostScope);
             yield* Scope.provide(
@@ -219,7 +249,6 @@ export const connectWorker = Effect.fnUntraced(function* (
             return {
               ...current,
               snapshotOwner,
-              deferOpen: yield* deferOpen,
               logs: port2,
             };
           }),
@@ -227,15 +256,17 @@ export const connectWorker = Effect.fnUntraced(function* (
       ),
     ),
   ).pipe(
-    Effect.mapError((error) =>
-      DbUnavailable.make({
-        message: `The database worker did not start: ${error.message}`,
-      }),
+    Effect.mapError(
+      (error) =>
+        new DbUnavailable({
+          message: `The database worker did not start: ${error.message}`,
+        }),
     ),
   );
   const client = yield* RpcClient.make(ZoteroReads).pipe(
     Effect.provideContext(protocol),
   );
+  // With no live workers left, the finalizer has nothing to wait for.
   const abandon = Effect.sync(() => {
     for (const worker of workers.keys()) worker.terminate();
     workers.clear();
@@ -243,6 +274,23 @@ export const connectWorker = Effect.fnUntraced(function* (
   return { client, died: Deferred.await(died), abandon };
 });
 
+/** The answer while no worker serves: the caller sees a client error. */
+function noWorker(reason: DbUnavailable) {
+  return new RpcClientError.RpcClientError({
+    reason: new RpcClientError.RpcClientDefect({
+      message: reason.message,
+      cause: reason,
+    }),
+  });
+}
+
+/**
+ * One {@link ZoteroReadsClient} across worker lifetimes. It connects on
+ * creation. When the worker dies, the client reports `degraded` on `Changes`
+ * with a {@link DbUnavailable}, calls fail with a client error, and the next
+ * `Refresh` connects a new worker before it refreshes.
+ * The last worker ends with the caller's scope.
+ */
 export const makeWorkerReads = Effect.fnUntraced(function* (
   connect: Effect.Effect<WorkerConnection, DbUnavailable, Scope.Scope>,
 ): Effect.fn.Return<ZoteroReadsClient, never, Scope.Scope> {
@@ -267,6 +315,11 @@ export const makeWorkerReads = Effect.fnUntraced(function* (
   });
   const connecting = yield* Semaphore.make(1);
 
+  /**
+   * End `connection` and report why; a no-op once it was replaced. Holds the
+   * connect permit, so no new worker reports before this one's `degraded`.
+   * With `transportGone`, the worker is abandoned instead of closed.
+   */
   const die = (
     connection: LiveConnection,
     error: DbUnavailable,
@@ -288,7 +341,6 @@ export const makeWorkerReads = Effect.fnUntraced(function* (
               ],
         );
         if (!current) return;
-        yield* Deferred.succeed(connection.stopped, error);
         yield* Effect.logError("Database worker stopped").pipe(
           Effect.annotateLogs({ error }),
           withLogCategory("zotero-reads"),
@@ -299,18 +351,18 @@ export const makeWorkerReads = Effect.fnUntraced(function* (
       }),
     );
 
-  const relay = (event: ChangeEvent): Effect.Effect<void> =>
-    Effect.gen(function* () {
+  /** Track the worker's state from its own feed and pass the feed on. */
+  const relay = (event: ChangeEvent): Effect.Effect<void> => {
+    return Effect.gen(function* () {
       switch (event._tag) {
         case "state": {
+          // The seed of a new worker's feed: a new client serves or fails.
           yield* Ref.update(runtime, (before) => ({
             ...before,
             state: event.state,
             lastError: event.error,
             readMode: event.readMode,
             moved: event.moved ?? false,
-            missingSignalled:
-              event.state === "ready" ? false : before.missingSignalled,
           }));
           if (event.state === "ready")
             return yield* publish({
@@ -318,11 +370,7 @@ export const makeWorkerReads = Effect.fnUntraced(function* (
               ...(event.readMode && { readMode: event.readMode }),
             });
           if (event.state === "degraded" && event.error)
-            return yield* publish({
-              _tag: "degraded",
-              error: event.error,
-              ...(event.served && { served: true }),
-            });
+            return yield* publish({ _tag: "degraded", error: event.error });
           return;
         }
         case "changed":
@@ -331,7 +379,6 @@ export const makeWorkerReads = Effect.fnUntraced(function* (
             state: "ready" as const,
             lastError: null,
             moved: false,
-            missingSignalled: false,
             readMode: event.readMode,
           }));
           break;
@@ -359,21 +406,21 @@ export const makeWorkerReads = Effect.fnUntraced(function* (
           if (!first) return;
           break;
         }
-        case "refreshing":
-        case "search-index":
-          break;
       }
       return yield* publish(event);
     });
+  };
 
   const connectNew = Effect.gen(function* () {
+    // A child of the host's scope: whatever happens to this connect, the
+    // worker it spawned ends with the host at the latest.
     const scope = yield* Scope.fork(hostScope);
     const result = yield* Scope.provide(connect, scope).pipe(
       Effect.timeoutOrElse({
         duration: WORKER_START_TIMEOUT,
         orElse: () =>
           Effect.fail(
-            DbUnavailable.make({
+            new DbUnavailable({
               message: "The database worker did not start in time",
             }),
           ),
@@ -387,7 +434,7 @@ export const makeWorkerReads = Effect.fnUntraced(function* (
       const reason =
         error._tag === "Some"
           ? error.value
-          : DbUnavailable.make({ message: Cause.pretty(result.cause) });
+          : new DbUnavailable({ message: Cause.pretty(result.cause) });
       yield* Ref.update(runtime, (before) => ({
         ...before,
         state: "degraded" as const,
@@ -400,19 +447,20 @@ export const makeWorkerReads = Effect.fnUntraced(function* (
       yield* publish({ _tag: "degraded", error: reason });
       return yield* reason;
     }
-    const connection: LiveConnection = {
+    const connection = {
       client: result.value.client,
       scope,
       abandon: result.value.abandon,
-      stopped: yield* Deferred.make<DbUnavailable>(),
     };
     yield* Ref.update(runtime, (before) => ({
       ...before,
       current: connection,
     }));
+    // Either signal ends the connection: the worker's error event, or its
+    // feed ending, which only happens when the transport broke.
     const lost = (message: string, transportGone = false) =>
       Effect.forkIn(
-        die(connection, DbUnavailable.make({ message }), transportGone),
+        die(connection, new DbUnavailable({ message }), transportGone),
         hostScope,
       );
     yield* Effect.forkIn(
@@ -421,10 +469,14 @@ export const makeWorkerReads = Effect.fnUntraced(function* (
       ),
       scope,
     );
+    // A worker stuck in a loop sends no error event and keeps its transport
+    // open; only a request it fails to answer shows it.
     yield* Effect.forkIn(
       Effect.gen(function* () {
         for (;;) {
           yield* Effect.sleep(HEARTBEAT_INTERVAL);
+          // `true` when the worker answered, `false` when the wait ran out;
+          // a transport failure is the `Changes` watcher's to report.
           const answered = (timeout: Duration.Duration) =>
             connection.client.Ping().pipe(
               Effect.timeoutOption(timeout),
@@ -458,18 +510,19 @@ export const makeWorkerReads = Effect.fnUntraced(function* (
       ),
       scope,
     );
-    return connection;
+    return connection.client;
   });
 
+  /** The live worker's client, connecting a new worker when none serves. */
   const ensureConnected = connecting
     .withPermits(1)(
       Effect.gen(function* () {
         if (isScopeClosed(hostScope))
-          return yield* DbUnavailable.make({
+          return yield* new DbUnavailable({
             message: "The database worker stopped",
           });
         const current = yield* Ref.get(runtime);
-        return current.current ?? (yield* connectNew);
+        return current.current ? current.current.client : yield* connectNew;
       }),
     )
     .pipe(
@@ -483,59 +536,70 @@ export const makeWorkerReads = Effect.fnUntraced(function* (
 
   yield* Effect.ignore(ensureConnected);
 
-  const stoppedError = stoppedErrors(ZoteroReads);
+  /** The live client, or a client error while no worker serves. */
+  const live = Effect.gen(function* () {
+    const current = yield* Ref.get(runtime);
+    if (current.current) return current.current.client;
+    return yield* noWorker(
+      current.lastError ?? new DbUnavailable({ message: "No database worker" }),
+    );
+  });
 
-  const live = (tag: string) =>
-    Effect.gen(function* () {
-      const current = yield* Ref.get(runtime);
-      if (current.current) return current.current;
-      return yield* stoppedError(
-        tag,
-        current.lastError ??
-          DbUnavailable.make({ message: "No database worker" }),
-      );
-    });
+  const forwarded = {} as Record<keyof ZoteroReadsClient, ForwardedRead>;
+  for (const [tag, rpc] of ZoteroReads.requests) {
+    const call = (
+      client: ZoteroReadsClient,
+      payload: unknown,
+      options: unknown,
+    ) =>
+      (
+        client as unknown as Record<
+          string,
+          (payload: unknown, options: unknown) => unknown
+        >
+      )[tag]!(payload, options);
+    forwarded[tag as keyof ZoteroReadsClient] = RpcSchema.isStreamSchema(
+      rpc.successSchema,
+    )
+      ? (payload: unknown, options?: unknown) => {
+          const streamOptions = options as
+            | { readonly asQueue?: boolean }
+            | undefined;
+          return streamOptions?.asQueue
+            ? Effect.flatMap(
+                live,
+                (client) =>
+                  call(client, payload, options) as Effect.Effect<unknown>,
+              )
+            : Stream.unwrap(
+                Effect.map(
+                  live,
+                  (client) =>
+                    call(client, payload, options) as Stream.Stream<unknown>,
+                ),
+              );
+        }
+      : (payload: unknown, options: unknown) =>
+          Effect.flatMap(
+            live,
+            (client) =>
+              call(client, payload, options) as Effect.Effect<unknown>,
+          );
+  }
 
-  const onConnection = <A, E>(
-    tag: string,
-    connection: LiveConnection,
-    request: Effect.Effect<A, E>,
-  ) =>
-    untilStopped(request, {
-      stopped: connection.stopped,
-      onStop: (reason) => stoppedError(tag, reason),
-      scope: hostScope,
-    });
-
-  const reads = settledRequests(ZoteroReads, (tag) =>
-    Effect.map(live(tag), (connection) => ({
-      client: connection.client,
-      stop: {
-        stopped: connection.stopped,
-        onStop: (reason: DbUnavailable) => stoppedError(tag, reason),
-        scope: hostScope,
-      },
-    })),
-  );
+  const reads = forwarded as unknown as ZoteroReadsClient;
   return {
     ...reads,
-    Changes: (_payload: unknown, options?: StreamOptions) =>
-      streamOrQueue(changes, options),
+    // The feed outlives each worker: subscribers keep one stream across a
+    // death and a respawn.
+    Changes: () => changes,
     Configure: (payload, options) =>
-      Effect.flatMap(ensureConnected, (connection) =>
-        onConnection(
-          "Configure",
-          connection,
-          connection.client.Configure(payload, options),
-        ),
+      Effect.flatMap(ensureConnected, (client) =>
+        client.Configure(payload, options),
       ),
     Refresh: (payload, options) =>
-      Effect.flatMap(ensureConnected, (connection) =>
-        onConnection(
-          "Refresh",
-          connection,
-          connection.client.Refresh(payload, options),
-        ),
+      Effect.flatMap(ensureConnected, (client) =>
+        client.Refresh(payload, options),
       ),
   } as ZoteroReadsClient;
 });

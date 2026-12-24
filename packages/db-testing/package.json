@@ -9,15 +9,14 @@
     ".": "./src/fixtures.ts",
     "./conformance": "./src/conformance.ts",
     "./scenario": "./src/scenario/index.ts",
-    "./package.json": "./package.json",
-    "./web-api": "./src/web-api.ts"
+    "./package.json": "./package.json"
   },
   "scripts": {
+    "typecheck": "tsc --noEmit -p tsconfig.lib.json",
     "lint": "oxlint"
   },
   "dependencies": {
     "@zotlit/zotero-types": "workspace:*",
-    "arkregex": "catalog:",
     "drizzle-orm": "catalog:",
     "vitest": "catalog:"
   },
@@ -26,8 +25,5 @@
     "@zotlit/config": "workspace:*",
     "oxlint": "catalog:",
     "typescript": "catalog:"
-  },
-  "zotlit": {
-    "layer": "test-support"
   }
 }

@@ -1,4 +1,7 @@
 import { Effect } from "effect";
+// The one encoder for generated Excerpt Images. The renderer draws a PDF crop
+// onto a canvas and hands it here; the encoded bytes are then reused unchanged by
+// the cache entry, the outcome, and the durable note asset.
 
 import { withLogCategory } from "@zotlit/plugin-kernel/effect-log.ts";
 
@@ -8,11 +11,18 @@ import { usableExcerptWebp } from "./webp.ts";
 
 const logged = withLogCategory("excerpt-image");
 
+/**
+ * Encodes the crop as lossless WebP. A literal quality of `1` makes Blink select
+ * its lossless VP8L encoder, and the returned bytes are checked for that instead
+ * of trusting the request: the payload, not the call, decides the format. A host
+ * without a canvas WebP encoder hands back the PNG the canvas spec substitutes,
+ * which stays PNG everywhere it is stored or displayed.
+ */
 export const encodeExcerptImage = Effect.fn("ExcerptImage.encode")(function* (
   canvas: HTMLCanvasElement,
 ) {
-  const arrayBuffer = yield* Effect.tryPromise({
-    try: () =>
+  const blob = yield* Effect.tryPromise(
+    () =>
       new Promise<Blob>((resolve, reject) =>
         canvas.toBlob(
           (encoded) =>
@@ -23,21 +33,10 @@ export const encodeExcerptImage = Effect.fn("ExcerptImage.encode")(function* (
           1,
         ),
       ),
-    catch: (cause) =>
-      ExcerptImageError.make({ message: "Excerpt encoding failed", cause }),
-  }).pipe(
-    Effect.flatMap((blob) =>
-      Effect.tryPromise({
-        try: () => blob.arrayBuffer(),
-        catch: (cause) =>
-          ExcerptImageError.make({
-            message: "Excerpt bytes unreadable",
-            cause,
-          }),
-      }),
-    ),
   );
-  const bytes = new Uint8Array(arrayBuffer);
+  const bytes = new Uint8Array(
+    yield* Effect.tryPromise(() => blob.arrayBuffer()),
+  );
   if (usableExcerptWebp(bytes, { width: canvas.width, height: canvas.height }))
     return { bytes, format: WEBP_FORMAT };
   if (detectExcerptImageFormat(bytes) === PNG_FORMAT) {
@@ -52,7 +51,7 @@ export const encodeExcerptImage = Effect.fn("ExcerptImage.encode")(function* (
     );
     return { bytes, format: PNG_FORMAT };
   }
-  return yield* ExcerptImageError.make({
+  return yield* new ExcerptImageError({
     message: "Canvas produced an unsupported image payload",
   });
 }, logged);

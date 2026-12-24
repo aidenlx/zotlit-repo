@@ -2,7 +2,6 @@ import { it } from "@effect/vitest";
 import { Cause, Effect, Exit, Schema } from "effect";
 import { describe, expect } from "vitest";
 
-import type { CliParamName } from "./cli-params.ts";
 import {
   cliDefault,
   cliIndexedKey,
@@ -20,6 +19,7 @@ import {
   cliVariants,
   decodeCliParams,
 } from "./cli-params.ts";
+import type { CliParamName } from "./cli-params.ts";
 
 const pick = cliParams({
   key: Schema.optionalKey(
@@ -52,20 +52,17 @@ const reject = (params: Record<string, string>) => Effect.flip(decode(params));
 describe("decodeCliParams", () => {
   it.effect("decodes the declared parameters through the schema", () =>
     Effect.gen(function* () {
-      const decodeResult = yield* decode({ key: "AB", count: "3" });
-      expect(decodeResult).toStrictEqual({
+      expect(yield* decode({ key: "AB", count: "3" })).toStrictEqual({
         key: "AB",
         count: 3,
       });
-      const defaulted = yield* decode({});
-      expect(defaulted).toStrictEqual({ count: 1 });
+      expect(yield* decode({})).toStrictEqual({ count: 1 });
     }),
   );
 
   it.effect.each(["true", ""])("decodes the switch given as %j", (full) =>
     Effect.gen(function* () {
-      const decodeResult = yield* decode({ full });
-      expect(decodeResult).toMatchObject({ full: true });
+      expect(yield* decode({ full })).toMatchObject({ full: true });
     }),
   );
 
@@ -73,14 +70,12 @@ describe("decodeCliParams", () => {
     "answers the first schema issue in field order, with its message",
     () =>
       Effect.gen(function* () {
-        const rejectResult = yield* reject({ count: "x", key: "ab" });
-        expect(rejectResult).toMatchObject({
+        expect(yield* reject({ count: "x", key: "ab" })).toMatchObject({
           parameter: "key",
           message: "key is upper.",
           issue: { path: "key", received: '"ab"' },
         });
-        const countRejection = yield* reject({ count: "x" });
-        expect(countRejection).toMatchObject({
+        expect(yield* reject({ count: "x" })).toMatchObject({
           parameter: "count",
           message: "count 'x' is no number.",
           issue: {
@@ -105,12 +100,13 @@ describe("decodeCliParams", () => {
           ),
         });
 
-        const error = yield* Effect.flip(
-          decodeCliParams({ options: '{"direction":"ascending"}' }, nested, {
-            command: "nested",
-          }),
-        );
-        expect(error).toMatchObject({
+        expect(
+          yield* Effect.flip(
+            decodeCliParams({ options: '{"direction":"ascending"}' }, nested, {
+              command: "nested",
+            }),
+          ),
+        ).toMatchObject({
           parameter: "options",
           message: "Use asc or desc.",
           issue: {
@@ -120,10 +116,11 @@ describe("decodeCliParams", () => {
             allowed: ["asc", "desc"],
           },
         });
-        const jsonError = yield* Effect.flip(
-          decodeCliParams({ options: "{" }, nested, { command: "nested" }),
-        );
-        expect(jsonError).toMatchObject({
+        expect(
+          yield* Effect.flip(
+            decodeCliParams({ options: "{" }, nested, { command: "nested" }),
+          ),
+        ).toMatchObject({
           parameter: "options",
           message: "options is not valid JSON.",
           issue: { path: "options", expected: "JSON", received: '"{"' },
@@ -133,8 +130,7 @@ describe("decodeCliParams", () => {
 
   it.effect("answers a rule between parameters at the parameter it names", () =>
     Effect.gen(function* () {
-      const rejectResult = yield* reject({ key: "AB", full: "true" });
-      expect(rejectResult).toMatchObject({
+      expect(yield* reject({ key: "AB", full: "true" })).toMatchObject({
         parameter: "full",
         message: "Use key or full, not both.",
         issue: {
@@ -148,13 +144,11 @@ describe("decodeCliParams", () => {
 
   it.effect("rejects an empty value, and a switch with a value", () =>
     Effect.gen(function* () {
-      const rejectResult = yield* reject({ count: "" });
-      expect(rejectResult).toMatchObject({
+      expect(yield* reject({ count: "" })).toMatchObject({
         parameter: "count",
         message: "count requires a value.",
       });
-      const fullRejection = yield* reject({ full: "no" });
-      expect(fullRejection).toMatchObject({
+      expect(yield* reject({ full: "no" })).toMatchObject({
         parameter: "full",
         message: "Use the full flag.",
       });
@@ -177,12 +171,9 @@ describe("decodeCliParams", () => {
     "explains an unknown %s parameter as a shell-split value",
     (split) =>
       Effect.gen(function* () {
-        const rejectResult = yield* reject({
-          key: "AB",
-          [split]: "true",
-          count: "3",
-        });
-        expect(rejectResult).toMatchObject({
+        expect(
+          yield* reject({ key: "AB", [split]: "true", count: "3" }),
+        ).toMatchObject({
           parameter: split,
           message: `Unknown parameter '${split}': Obsidian received these parameters in order: key, ${split}, count.`,
           hint: "Quote the whole value as one shell argument.",
@@ -194,13 +185,14 @@ describe("decodeCliParams", () => {
     "answers the misplaced message of a parameter of another command",
     () =>
       Effect.gen(function* () {
-        const error = yield* Effect.flip(
-          decodeCliParams({ root: "item" }, pick, {
-            command: "pick",
-            misplaced: { root: "root belongs to pick-root." },
-          }),
-        );
-        expect(error).toMatchObject({
+        expect(
+          yield* Effect.flip(
+            decodeCliParams({ root: "item" }, pick, {
+              command: "pick",
+              misplaced: { root: "root belongs to pick-root." },
+            }),
+          ),
+        ).toMatchObject({
           parameter: "root",
           message: "root belongs to pick-root.",
         });
@@ -209,9 +201,10 @@ describe("decodeCliParams", () => {
 
   it.effect("explains a vault after the command name", () =>
     Effect.gen(function* () {
-      const rejection = yield* reject({ vault: "Research" });
-      expect(rejection).toMatchObject({ parameter: "vault" });
-      expect(rejection.message).toContain("before the command name");
+      expect(yield* reject({ vault: "Research" })).toMatchObject({
+        parameter: "vault",
+        message: expect.stringContaining("before the command name"),
+      });
     }),
   );
 
@@ -220,8 +213,7 @@ describe("decodeCliParams", () => {
     ["--full", "full"],
   ])("rejects %s and gives the accepted form", ([token, form]) =>
     Effect.gen(function* () {
-      const rejectResult = yield* reject({ [token!]: "true" });
-      expect(rejectResult).toMatchObject({
+      expect(yield* reject({ [token!]: "true" })).toMatchObject({
         parameter: token,
         message: `Parameter '${token}' is not valid: use ${form}.`,
         hint: `Run the command with ${form}, without --.`,
@@ -231,9 +223,10 @@ describe("decodeCliParams", () => {
 
   it.effect("rejects an unsupported -- token", () =>
     Effect.gen(function* () {
-      const rejection = yield* reject({ "--verbose": "true" });
-      expect(rejection).toMatchObject({ parameter: "--verbose" });
-      expect(rejection.hint).toContain("name=value");
+      expect(yield* reject({ "--verbose": "true" })).toMatchObject({
+        parameter: "--verbose",
+        hint: expect.stringContaining("name=value"),
+      });
     }),
   );
 
@@ -242,17 +235,14 @@ describe("decodeCliParams", () => {
       const none = cliParams({});
       const decodeNone = (params: Record<string, string>) =>
         decodeCliParams(params, none, { command: "none" });
-      const error = yield* Effect.flip(decodeNone({ a: "1" }));
-      expect(error).toMatchObject({
+      expect(yield* Effect.flip(decodeNone({ a: "1" }))).toMatchObject({
         parameter: "a",
         message: "Unknown parameter 'a': none takes no parameters.",
       });
-      const dashedError = yield* Effect.flip(decodeNone({ "--a": "true" }));
-      expect(dashedError).toMatchObject({
+      expect(yield* Effect.flip(decodeNone({ "--a": "true" }))).toMatchObject({
         hint: "Remove '--a'; none takes no parameters.",
       });
-      const noneResult = yield* decodeNone({});
-      expect(noneResult).toStrictEqual({});
+      expect(yield* decodeNone({})).toStrictEqual({});
     }),
   );
 
@@ -264,21 +254,9 @@ describe("decodeCliParams", () => {
       const exit = yield* Effect.exit(
         decodeCliParams({ a: "1" }, unnamed, { command: "bad" }),
       );
-      const failure = Exit.isFailure(exit)
-        ? Cause.squash(exit.cause)
-        : undefined;
-      expect(failure).toMatchObject({
-        message: "A CLI parameter schema reports each issue at a parameter",
+      expect(Exit.isFailure(exit) && Cause.squash(exit.cause)).toMatchObject({
+        message: expect.stringContaining("without a parameter"),
       });
-      const cause: unknown =
-        failure instanceof Error ? failure.cause : undefined;
-      const causeMessage: unknown =
-        typeof cause === "object" && cause !== null && "message" in cause
-          ? cause.message
-          : undefined;
-      expect(causeMessage).toEqual(
-        expect.stringContaining("without a parameter"),
-      );
     }),
   );
 });
@@ -299,13 +277,11 @@ describe("cliParams", () => {
     "answers the message of a required parameter the caller omits",
     () =>
       Effect.gen(function* () {
-        const required = yield* decodeRequired({ name: "a" });
-        expect(required).toMatchObject({
+        expect(yield* decodeRequired({ name: "a" })).toMatchObject({
           parameter: "id",
           message: "id names the query to cancel.",
         });
-        const missingName = yield* decodeRequired({ id: "a" });
-        expect(missingName).toMatchObject({
+        expect(yield* decodeRequired({ id: "a" })).toMatchObject({
           parameter: "name",
           message: "name is required.",
         });
@@ -318,17 +294,16 @@ describe("cliValue", () => {
 
   it.effect("answers a bare parameter as one that needs a value", () =>
     Effect.gen(function* () {
-      const error = yield* Effect.flip(
-        decodeCliParams({ key: "true" }, keyed, { command: "keyed" }),
-      );
-      expect(error).toMatchObject({
-        parameter: "key",
-        message: "key requires a value.",
-      });
-      const cliParams = yield* decodeCliParams({ key: "ABCD2345" }, keyed, {
-        command: "keyed",
-      });
-      expect(cliParams).toStrictEqual({ key: "ABCD2345" });
+      expect(
+        yield* Effect.flip(
+          decodeCliParams({ key: "true" }, keyed, { command: "keyed" }),
+        ),
+      ).toMatchObject({ parameter: "key", message: "key requires a value." });
+      expect(
+        yield* decodeCliParams({ key: "ABCD2345" }, keyed, {
+          command: "keyed",
+        }),
+      ).toStrictEqual({ key: "ABCD2345" });
     }),
   );
 });
@@ -343,8 +318,7 @@ describe("cliMaybeEmpty and cliText", () => {
 
   it.effect("decodes an empty value where the parameter takes one", () =>
     Effect.gen(function* () {
-      const texts = yield* decodeTexts({ existing: "" });
-      expect(texts).toStrictEqual({
+      expect(yield* decodeTexts({ existing: "" })).toStrictEqual({
         existing: "",
       });
     }),
@@ -352,8 +326,7 @@ describe("cliMaybeEmpty and cliText", () => {
 
   it.effect("rejects blank text with the parameter's message", () =>
     Effect.gen(function* () {
-      const error = yield* Effect.flip(decodeTexts({ note: "  " }));
-      expect(error).toMatchObject({
+      expect(yield* Effect.flip(decodeTexts({ note: "  " }))).toMatchObject({
         parameter: "note",
         message: "note must contain text.",
       });
@@ -385,21 +358,20 @@ describe("cliVariants", () => {
         CliParamName<typeof render>,
         true
       >;
-      const error = yield* Effect.flip(decodeRender({ colour: "red" }));
-      expect(error).toMatchObject({
-        message: `Unknown parameter 'colour' for render. Accepted parameters: ${Object.keys(names).join(", ")}.`,
-      });
+      expect(yield* Effect.flip(decodeRender({ colour: "red" }))).toMatchObject(
+        {
+          message: `Unknown parameter 'colour' for render. Accepted parameters: ${Object.keys(names).join(", ")}.`,
+        },
+      );
     }),
   );
 
   it.effect("decodes each variant into its branch of the request", () =>
     Effect.gen(function* () {
-      const render = yield* decodeRender({ template: "note" });
-      expect(render).toStrictEqual({
+      expect(yield* decodeRender({ template: "note" })).toStrictEqual({
         template: "note",
       });
-      const partialRender = yield* decodeRender({ template: "partial:a" });
-      expect(partialRender).toStrictEqual({
+      expect(yield* decodeRender({ template: "partial:a" })).toStrictEqual({
         template: "partial:a",
         root: "item",
       });
@@ -410,18 +382,16 @@ describe("cliVariants", () => {
     "answers a parameter of another variant once the variant's own are valid",
     () =>
       Effect.gen(function* () {
-        const error = yield* Effect.flip(
-          decodeRender({ template: "note", root: "nope" }),
-        );
-        expect(error).toMatchObject({
+        expect(
+          yield* Effect.flip(decodeRender({ template: "note", root: "nope" })),
+        ).toMatchObject({
           parameter: "root",
           message: NOT_PARTIAL,
           issue: { path: "root", expected: "never", received: '"nope"' },
         });
-        const templateError = yield* Effect.flip(
-          decodeRender({ template: "bogus", root: "item" }),
-        );
-        expect(templateError).toMatchObject({
+        expect(
+          yield* Effect.flip(decodeRender({ template: "bogus", root: "item" })),
+        ).toMatchObject({
           parameter: "template",
           message: "template must be 'note'.",
         });
@@ -437,12 +407,13 @@ describe("cliVariants", () => {
           one: cliParams({ key: Schema.String }),
         },
       );
-      const error = yield* Effect.flip(
-        decodeCliParams({ key: "A", full: "true" }, pickOne, {
-          command: "pick",
-        }),
-      );
-      expect(error).toMatchObject({
+      expect(
+        yield* Effect.flip(
+          decodeCliParams({ key: "A", full: "true" }, pickOne, {
+            command: "pick",
+          }),
+        ),
+      ).toMatchObject({
         parameter: "full",
         message: "full does not apply with the other parameters given.",
         issue: { path: "full", expected: "never", received: '"true"' },
@@ -452,13 +423,11 @@ describe("cliVariants", () => {
 
   it.effect("checks a parameter's value in the variant it applies to", () =>
     Effect.gen(function* () {
-      const error = yield* Effect.flip(
-        decodeRender({ template: "partial:a", root: "nope" }),
-      );
-      expect(error).toMatchObject({
-        parameter: "root",
-        message: "root must be 'item'.",
-      });
+      expect(
+        yield* Effect.flip(
+          decodeRender({ template: "partial:a", root: "nope" }),
+        ),
+      ).toMatchObject({ parameter: "root", message: "root must be 'item'." });
     }),
   );
 });
@@ -479,10 +448,9 @@ describe("cliOneOf", () => {
 
   it.effect("names the second selector given", () =>
     Effect.gen(function* () {
-      const error = yield* Effect.flip(
-        decodeSelect({ note: "a", profile: "b" }),
-      );
-      expect(error).toMatchObject({
+      expect(
+        yield* Effect.flip(decodeSelect({ note: "a", profile: "b" })),
+      ).toMatchObject({
         parameter: "profile",
         message: "Select one target.",
         issue: {
@@ -491,17 +459,15 @@ describe("cliOneOf", () => {
           received: "Object",
         },
       });
-      const documentError = yield* Effect.flip(
-        decodeSelect({ profile: "b", document: "c" }),
-      );
-      expect(documentError).toMatchObject({ parameter: "document" });
+      expect(
+        yield* Effect.flip(decodeSelect({ profile: "b", document: "c" })),
+      ).toMatchObject({ parameter: "document" });
     }),
   );
 
   it.effect("names the first selector when the caller gives none", () =>
     Effect.gen(function* () {
-      const error = yield* Effect.flip(decodeSelect({}));
-      expect(error).toMatchObject({
+      expect(yield* Effect.flip(decodeSelect({}))).toMatchObject({
         parameter: "note",
         message: "Select a target.",
       });
@@ -510,8 +476,7 @@ describe("cliOneOf", () => {
 
   it.effect("accepts one selector", () =>
     Effect.gen(function* () {
-      const select = yield* decodeSelect({ document: "c" });
-      expect(select).toStrictEqual({
+      expect(yield* decodeSelect({ document: "c" })).toStrictEqual({
         document: "c",
       });
     }),
@@ -537,12 +502,12 @@ describe("cliNotApplicable", () => {
         const decodeCheck = (params: Record<string, string>) =>
           decodeCliParams(params, check, { command: "check" });
 
-        const checkResult = yield* decodeCheck({ existing: "" });
-        expect(checkResult).toStrictEqual({
+        expect(yield* decodeCheck({ existing: "" })).toStrictEqual({
           existing: "",
         });
-        const error = yield* Effect.flip(decodeCheck({ "--full": "true" }));
-        expect(error).toMatchObject({
+        expect(
+          yield* Effect.flip(decodeCheck({ "--full": "true" })),
+        ).toMatchObject({
           message: "Parameter '--full' is not valid: use full.",
         });
       }),
@@ -558,14 +523,12 @@ describe("cliNotApplicable", () => {
 
   it.effect("answers in the order of the fields", () =>
     Effect.gen(function* () {
-      const error = yield* Effect.flip(
-        decodeRender({ template: "bogus", root: "item" }),
-      );
-      expect(error).toMatchObject({ parameter: "template" });
-      const rootError = yield* Effect.flip(
-        decodeRender({ template: "note", root: "item" }),
-      );
-      expect(rootError).toMatchObject({
+      expect(
+        yield* Effect.flip(decodeRender({ template: "bogus", root: "item" })),
+      ).toMatchObject({ parameter: "template" });
+      expect(
+        yield* Effect.flip(decodeRender({ template: "note", root: "item" })),
+      ).toMatchObject({
         parameter: "root",
         message: "root applies to partials only.",
         issue: { path: "root", expected: "never", received: '"item"' },
@@ -575,8 +538,9 @@ describe("cliNotApplicable", () => {
 
   it.effect("accepts the request without the parameter", () =>
     Effect.gen(function* () {
-      const render = yield* decodeRender({ template: "note", key: "K" });
-      expect(render).toStrictEqual({ template: "note", key: "K" });
+      expect(yield* decodeRender({ template: "note", key: "K" })).toStrictEqual(
+        { template: "note", key: "K" },
+      );
     }),
   );
 
@@ -590,10 +554,8 @@ describe("cliNotApplicable", () => {
       const decode = (key: string) =>
         decodeCliParams({ key }, keyed, { command: "keyed" });
 
-      const decodeResult = yield* decode("ABCD2345g4815");
-      expect(decodeResult).toEqual({ key: "ABCD2345g4815" });
-      const error = yield* Effect.flip(decode("ABCD2345g0"));
-      expect(error).toMatchObject({
+      expect(yield* decode("ABCD2345g4815")).toEqual({ key: "ABCD2345g4815" });
+      expect(yield* Effect.flip(decode("ABCD2345g0"))).toMatchObject({
         parameter: "key",
         message: "ABCD2345g0 is not an Indexed Key.",
       });

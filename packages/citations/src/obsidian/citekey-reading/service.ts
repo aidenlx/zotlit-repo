@@ -1,3 +1,6 @@
+// The reading-mode surface of the Citekey Editor Treatment: literal citekey
+// citations show formatted in the reading view, navigate like links, and are
+// rewritten in place while Obsidian shows their section.
 import type { CitationLookupObservation } from "#obsidian/citation-index/service.ts";
 import type {
   CitationKeyState,
@@ -8,9 +11,10 @@ import type {
   CitationNavigation,
   HoverPreferences,
 } from "#obsidian/citekey-navigation/index.ts";
+import type { ProfilePresentationFailure } from "#obsidian/pandoc/document-presentation.ts";
 import { Effect, Layer } from "effect";
-import type { MarkdownPostProcessorContext } from "obsidian";
 import { MarkdownRenderChild, setTooltip } from "obsidian";
+import type { MarkdownPostProcessorContext } from "obsidian";
 
 import { Vault } from "@zotlit/obsidian-kit/obsidian-vault.ts";
 import {
@@ -40,8 +44,8 @@ import { PluginSettings } from "@zotlit/plugin-services/obsidian/settings/servic
 import { heldResolution } from "@zotlit/zotero-reads/contract/citation-lookup.ts";
 import type { CitationLookupAnswer } from "@zotlit/zotero-reads/contract/citation-lookup.ts";
 
-import type { SectionCitation } from "./render.ts";
 import { replaceCitations, sectionCitations } from "./render.ts";
+import type { SectionCitation } from "./render.ts";
 
 import { citationSettings } from "#core/citation-index/settings.ts";
 import { CitationLookup } from "#obsidian/citation-index/lookup-service.ts";
@@ -69,20 +73,29 @@ import {
 } from "#obsidian/citekey-navigation/index.ts";
 import "./style.css";
 
+/** One element standing in a citation's place, and what it was built from. */
 interface PlacedCitation {
   element: HTMLElement;
+  /** The content shown — the source where none was formatted for it. */
   shown: PresentedCitation | string;
+  /** The key states the element's theme hooks and handlers were chosen by. */
   states: readonly CitationKeyState[];
+  /** The navigation the element's handlers read, refreshed while it stays. */
   navigation: CitationNavigation;
-  diagnostic: string | undefined;
 }
 
+/** One held section: its citations, and the elements standing in their place. */
 interface HeldSection {
   citations: readonly SectionCitation[];
   lookup: CitationLookupObservation;
+  /**
+   * The element standing in each citation's place. Empty until the first show
+   * puts elements in place.
+   */
   placed: PlacedCitation[];
 }
 
+/** Whether two placed answers show the same content. */
 function shownEqual(
   left: PresentedCitation | string,
   right: PresentedCitation | string,
@@ -93,19 +106,32 @@ function shownEqual(
   return presentedCitationEqual(left, right);
 }
 
-function setProfileDiagnostic(
-  element: HTMLElement,
-  diagnostic: string | undefined,
-): void {
-  if (diagnostic === undefined) {
-    element.removeAttribute("aria-label");
-    delete element.dataset["citationPresentationError"];
-    return;
-  }
-  element.dataset["citationPresentationError"] = "profile";
-  setTooltip(element, diagnostic);
-}
-
+/**
+ * Renders literal citekey citations in reading mode, so a shared or published
+ * view of a note shows formatted citations.
+ *
+ * A citation is formatted from the shared citation text of its document, so
+ * this surface, the editor's cluster widgets, and the References Sidebar agree
+ * on the References Style and go stale together. With no engine installed the
+ * citation keeps its native source text.
+ *
+ * Navigation is independent: when enabled, one work opens on click and several
+ * works open a menu at the cursor. Wherever Citations stay closed as links, a
+ * plain click on a rendered citation does nothing — it reads as the static text
+ * it is — and Mod-click keeps opening the work. Hover belongs to the Hover
+ * Action alone, so every citation this surface renders carries it. A citation
+ * none of whose keys reaches a Zotero Item stays raw source text, inert but for
+ * that hover.
+ *
+ * A post-processor stays registered for the plugin's lifetime, so the toggles
+ * are read per render rather than by adding and removing it.
+ *
+ * A section this surface rendered into stays held while Obsidian shows it, and
+ * its citations are rewritten in place — the same Held Read text, or the fresh
+ * text that replaced it — so a change to what a citation says moves nothing
+ * else in the view. A toggle that changes whether the surface touches a
+ * citation at all still renders the views again.
+ */
 export const layerCitekeyReading = Layer.effectDiscard(
   Effect.gen(function* () {
     const host = yield* PluginHost;
@@ -117,20 +143,25 @@ export const layerCitekeyReading = Layer.effectDiscard(
     const citationPopover = yield* CitationPopover;
     const citekeyEditor = yield* CitekeyEditor;
     const bridge = yield* scopedBridge;
-    const context = yield* Effect.context<never>();
-    const run = Effect.runSyncWith(context);
+    const run = Effect.runSyncWith(yield* Effect.context<never>());
 
+    /** `undefined` until the first settings snapshot decides the treatment. */
     let active: boolean | undefined;
     let showFormatted = false;
     let navigationEnabled = false;
     let hover: HoverPreferences = hoverPreferences(citationSettings.defaults);
+    /** The sections this surface rendered into and Obsidian still shows. */
     const sections = new LiveSections();
+    /** What a hover raises its `hover-link` on, and a recovery button its Profile switch. */
     const hoverWorkspace = workspaceTrigger(workspace, run);
+    /** A reading view holds what a post-processor produced until it renders again. */
     const rerender = rerenderReadingViewsIn(workspace);
 
     const applySettings = Effect.fnUntraced(function* (
       next: Readonly<Settings>,
     ) {
+      // Read straight through: hover answers from the newest snapshot, and
+      // nothing rendered depends on it.
       hover = hoverPreferences(next);
       const pandocCitations = next["citation.pandoc-citations"];
       const formatted = pandocCitations && next["citation.show-formatted"];
@@ -164,6 +195,10 @@ export const layerCitekeyReading = Layer.effectDiscard(
       yield* rerender;
     });
 
+    /**
+     * Builds the element one citation shows as, with its handlers attached,
+     * and the navigation those handlers read.
+     */
     const buildCitationElement = (
       doc: Document,
       sourcePath: string,
@@ -172,12 +207,17 @@ export const layerCitekeyReading = Layer.effectDiscard(
         states,
         works,
         at,
+        failure,
         lookup,
       }: {
         content: PresentedCitation | string;
         states: readonly CitationKeyState[];
         works: CitationNavigation["works"];
+        /** The occurrence shown in the citation's place, where formatted text is. */
         at: CitationNavigation["shown"];
+        /** The Profile failure the document's presentation reports, if any. */
+        failure: ProfilePresentationFailure | undefined;
+        /** The section-owned lookup used by hover while this element stays live. */
         lookup: CitationLookupAnswer | null;
       },
     ): { element: HTMLElement; navigation: CitationNavigation } => {
@@ -186,10 +226,25 @@ export const layerCitekeyReading = Layer.effectDiscard(
         ...citationStateHooks(citationState(states)),
       ];
       const element = citationElement(doc, content, themeClasses);
+      if (failure) {
+        element.dataset["citationPresentationError"] = "profile";
+        setTooltip(
+          element,
+          m.notice_imported_note_profile_unknown({
+            stamp: failure.diagnostic.stamp,
+            target: failure.target,
+          }),
+        );
+      }
       const navigation: CitationNavigation = {
         works,
+        // The occurrence this section shows in the citation's place, which is
+        // where a note-class style's own note text is read from, however often
+        // the popover reads it again. A citation left as source text shows
+        // none.
         shown: at,
         where: { surface: "reading" },
+        // Unload interrupts a pending open.
         open: (citekey, pane) => {
           bridge.runAndForget(citekeyEditor.openCitekey(citekey, pane));
         },
@@ -199,6 +254,10 @@ export const layerCitekeyReading = Layer.effectDiscard(
           run(citekeyEditor.hoverNotePath(citekey, lookup)),
         workspace: hoverWorkspace,
         hoverTarget: () => {
+          // The Markdown view a rendered citation sits in, which Obsidian
+          // hangs the popover off. Markdown rendered outside such a view — an
+          // export, a popover of its own — belongs to none, and hover stays
+          // silent there.
           const hoverParent = markdownViewOf(
             run(workspace.markdownViews),
             element,
@@ -208,6 +267,14 @@ export const layerCitekeyReading = Layer.effectDiscard(
             : { workspace: hoverWorkspace, hoverParent, sourcePath };
         },
       };
+      // Hover belongs to the Hover Action, so every rendered citation carries
+      // it. Click is Citekey Navigation's alone: it opens the work the
+      // citation names, and wherever Citations stay closed as links a plain
+      // click does nothing, the way it does on any other rendered text. A
+      // citation none of whose keys reaches a Zotero Item has nothing to open
+      // anyway; it stays wrapped so themes can style its error state, and its
+      // entries say as much. An Ambiguous Citation Key names no one Item
+      // either, so a citation resting on those alone opens nothing.
       if (navigationEnabled && states.includes("resolved")) {
         markCitationClick(element, "open");
         attachCitationNavigation(element, navigation);
@@ -222,6 +289,18 @@ export const layerCitekeyReading = Layer.effectDiscard(
       return { element, navigation };
     };
 
+    /**
+     * Shows every citation of a section what the document's Held Read holds
+     * for it. The first show splits the source text and puts an element in
+     * each citation's place. Every later one keeps an element whose content
+     * and key states the fresh answer equals, refreshing only the navigation
+     * its handlers read — so a hover or popover anchored on it stays anchored
+     * — and swaps a rebuilt element for one they differ from, so its theme
+     * hooks and handlers follow the current answer. A citation the fresh text
+     * holds nothing for keeps what it shows.
+     *
+     * `text` is the document's Held Read, as `CitationText.peek` reads it.
+     */
     const show = (
       el: HTMLElement,
       ctx: MarkdownPostProcessorContext,
@@ -234,26 +313,29 @@ export const layerCitekeyReading = Layer.effectDiscard(
     ): void => {
       const answer = text?.value.lookup ?? lookup.current?.value ?? null;
       const resolutionPending = answer === null;
+      // Source stays until a first answer: native text while the read
+      // settles, and what a placed element shows until fresh text replaces it.
       if (text === null && !resolutionPending) return;
-      const failure = text?.value.presentationFailure;
-      const diagnostic =
-        failure &&
-        m.notice_imported_note_profile_unknown({
-          stamp: failure.diagnostic.stamp,
-          target: failure.target,
-        });
       renderProfileRecovery(
         el,
         { workspace: hoverWorkspace },
         {
-          path: failure?.target,
+          path: text?.value.presentationFailure?.target,
         },
       );
       const snapshotState = (citekey: string) =>
         citekeyState(heldResolution(answer, citekey));
       const stateOf =
         text === null ? snapshotState : literalKeyStateOf(text.value);
+      // Which occurrence each citation of the section is, so a
+      // position-dependent style shows every one of them the text rendered
+      // for its own place.
       const coordinates = sectionCoordinates(citations, sectionRange(ctx, el));
+      /**
+       * The element citation `index` shows as: the one placed, where the
+       * fresh answer equals what it was built from, or a rebuilt one recorded
+       * in its place.
+       */
       const place = (citation: SectionCitation, index: number): HTMLElement => {
         const content = showFormatted
           ? text === null
@@ -261,12 +343,7 @@ export const layerCitekeyReading = Layer.effectDiscard(
             : citationContent(citation, text.value, coordinates[index])
           : null;
         const previous = placed[index];
-        const shown =
-          content ??
-          (text?.status === "fresh" ? citation.source : previous?.shown) ??
-          citation.source;
-        const nextDiagnostic =
-          text === null ? previous?.diagnostic : diagnostic;
+        const shown = content ?? previous?.shown ?? citation.source;
         const states = citationKeyStates(citation, stateOf);
         const works = text === null ? [] : citedWorks(citation, text.value);
         const at =
@@ -277,10 +354,6 @@ export const layerCitekeyReading = Layer.effectDiscard(
           previous.states.length === states.length &&
           previous.states.every((state, i) => state === states[i])
         ) {
-          if (nextDiagnostic !== previous.diagnostic) {
-            setProfileDiagnostic(previous.element, nextDiagnostic);
-            previous.diagnostic = nextDiagnostic;
-          }
           Object.assign(previous.navigation, {
             works,
             shown: at,
@@ -294,11 +367,10 @@ export const layerCitekeyReading = Layer.effectDiscard(
           states,
           works,
           at,
+          failure: text?.value.presentationFailure,
           lookup: answer,
         });
-        if (nextDiagnostic !== undefined)
-          setProfileDiagnostic(built.element, nextDiagnostic);
-        placed[index] = { ...built, shown, states, diagnostic: nextDiagnostic };
+        placed[index] = { ...built, shown, states };
         return built.element;
       };
       if (placed.length === 0) {
@@ -312,6 +384,10 @@ export const layerCitekeyReading = Layer.effectDiscard(
       }
     };
 
+    /**
+     * Holds one rendered section and shows its citations, which are rewritten
+     * in place for as long as Obsidian shows the section.
+     */
     const process = (
       el: HTMLElement,
       ctx: MarkdownPostProcessorContext,
@@ -349,6 +425,10 @@ export const layerCitekeyReading = Layer.effectDiscard(
 
     host.registerMarkdownPostProcessor((el, ctx) => process(el, ctx));
     yield* forkEach(settings.changes, applySettings);
+    // What a placed citation says follows its document's Held Read: the live
+    // sections of that document rewrite on its change, and every live section
+    // rewrites when all text goes stale — which a citekey resolution snapshot
+    // rebuild counts as.
     yield* forkEach(citationText.events, (event) =>
       event.type === "changed"
         ? sections.refresh(event.path)
@@ -356,6 +436,8 @@ export const layerCitekeyReading = Layer.effectDiscard(
           ? sections.refresh()
           : undefined,
     );
+    // A rendered citation carries this layer's own click and hover handlers,
+    // so the reading views render again without it once it is gone.
     yield* retireReadingSurface(workspace, () => {
       active = false;
     });

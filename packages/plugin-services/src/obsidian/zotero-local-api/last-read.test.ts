@@ -3,12 +3,8 @@ import { DateTime, Effect, Exit, Layer } from "effect";
 import { TestClock } from "effect/testing";
 import { expect, vi } from "vitest";
 
-import { getZoteroDatabaseIdentity } from "@zotlit/db";
-import { createReplica } from "@zotlit/db/replica";
-import { openNodeReplica } from "@zotlit/db/replica/parity-pair";
 import { stubService } from "@zotlit/plugin-kernel/__fixtures__/service-stub.ts";
 import { AbortError } from "@zotlit/plugin-kernel/abort-error.ts";
-import { cannotFail } from "@zotlit/shared/cannot-fail";
 import { ZoteroReads } from "@zotlit/zotero-reads/client/service.ts";
 import type { ZoteroReadsApi } from "@zotlit/zotero-reads/client/service.ts";
 
@@ -24,9 +20,14 @@ import {
   writeAccepted,
   serverChanged,
 } from "./__fixtures__.ts";
+// Failure modes: wrong source or group; revoked authorization; stale object;
+// out-of-order reads; closed Zotero; rejected writes; notices from a reprobe.
 import { writeReadUse } from "./last-read.ts";
 import { ZoteroLocalApi } from "./service.ts";
 
+// RECORDED shape: Paired Zotero on 2026-10-19 omitted lastRead before the
+// first read, then returned numeric Unix seconds. Object version is set to 7
+// here to keep it distinct from the response's library version.
 function attachment(lastRead?: number) {
   return new Response(
     JSON.stringify({
@@ -260,6 +261,7 @@ it("keeps the newest read when two writes overlap at the same object version", a
       DateTime.add(NOW, { seconds: 30 }),
     ),
   );
+  await new Promise<void>((resolve) => setImmediate(resolve));
   firstWrite.resolve();
   await Promise.all([older, newer]);
   expect(stored).toBe(1789573971);
@@ -280,16 +282,15 @@ it("does not send a read after the client is disposed", async () => {
 
 it("interrupts a read write-back in flight when the client is disposed", async () => {
   const read = Promise.withResolvers<Response>();
-  const { service, bridge, requests, requested, disposable } =
-    await localApiClient(
-      { item: () => read.promise },
-      { key: "remembered-key" },
-    );
+  const { service, bridge, requests, disposable } = await localApiClient(
+    { item: () => read.promise },
+    { key: "remembered-key" },
+  );
   await bridge.runPromise(service.probe);
   const writing = bridge.runPromise(
     service.writeLastRead(ATTACHMENT_KEY, SERVER_ID, NOW),
   );
-  await requested((all) => all.length === 2);
+  await vi.waitFor(() => expect(requests).toHaveLength(2));
 
   await disposable[Symbol.asyncDispose]();
   await expect(writing).rejects.toBeInstanceOf(AbortError);
@@ -300,7 +301,7 @@ it("interrupts a read write-back in flight when the client is disposed", async (
 
 it("gives up a read write-back that outlasts the probe deadline", async () => {
   const read = Promise.withResolvers<Response>();
-  const { service, bridge, requests, requested, runtime, disposable } =
+  const { service, bridge, requests, runtime, disposable } =
     await localApiClient(
       { item: () => read.promise },
       { key: "remembered-key" },
@@ -310,7 +311,7 @@ it("gives up a read write-back that outlasts the probe deadline", async () => {
   const writing = bridge.runPromise(
     service.writeLastRead(ATTACHMENT_KEY, SERVER_ID, NOW),
   );
-  await requested((all) => all.length === 2);
+  await vi.waitFor(() => expect(requests).toHaveLength(2));
 
   await runtime.runPromise(TestClock.adjust("5 seconds"));
   await writing;
@@ -330,11 +331,7 @@ it("lets the caller see a defect of the write-back", async () => {
 
   await expect(
     bridge.runPromise(service.writeLastRead(ATTACHMENT_KEY, SERVER_ID, NOW)),
-  ).rejects.toMatchObject({
-    message:
-      "The write authorization store answers a keychain refusal as no key",
-    cause: { cause: new Error("keychain locked") },
-  });
+  ).rejects.toMatchObject({ cause: new Error("keychain locked") });
 });
 
 const AVAILABLE = {
@@ -343,6 +340,10 @@ const AVAILABLE = {
   authorized: true,
 } as const;
 
+/**
+ * Runs a read write-back over the two services it reads, with the calls it
+ * makes counted.
+ */
 function readUseServices({
   state = AVAILABLE,
   databaseServerID = SERVER_ID,
@@ -361,6 +362,8 @@ function readUseServices({
       snapshot ??
       Effect.sync(() => {
         snapshots();
+        // The RPC client's members are generic over queue options; the
+        // read answers the one call the code makes.
         return Object.assign(
           stubService<Effect.Success<ZoteroReads["Service"]["snapshot"]>>(
             "ZoteroReadsSnapshot",
@@ -378,7 +381,7 @@ function readUseServices({
     writeLastRead,
   });
   const run = (target: Parameters<typeof writeReadUse>[0]) =>
-    writeReadUse(target).pipe(Effect.provide([reads, api]));
+    writeReadUse(target).pipe(Effect.provide(Layer.mergeAll(reads, api)));
   return { run, snapshots, writeLastRead };
 }
 
@@ -441,10 +444,7 @@ it.effect.each([null, "BBBBBBBBBBBB"])(
 it.effect("contains a database failure without delaying local reading", () =>
   Effect.gen(function* () {
     const { run, writeLastRead } = readUseServices({
-      snapshot: cannotFail(
-        "The test closes the database",
-        new Error("closed database"),
-      ),
+      snapshot: Effect.die(new Error("closed database")),
     });
     yield* run({
       attachmentKey: ATTACHMENT_KEY,
@@ -458,11 +458,7 @@ it.effect("contains a database failure without delaying local reading", () =>
 it.effect("contains a write-back that fails", () =>
   Effect.gen(function* () {
     const { run } = readUseServices({
-      writeLastRead: () =>
-        cannotFail(
-          "The test makes the write-back crash",
-          new Error("keychain locked"),
-        ),
+      writeLastRead: () => Effect.die(new Error("keychain locked")),
     });
     const exit = yield* Effect.exit(
       run({ attachmentKey: ATTACHMENT_KEY, instant: NOW, serverID: SERVER_ID }),
@@ -481,28 +477,4 @@ it.effect("lets an interrupt of the write-back through", () =>
     );
     expect(Exit.hasInterrupts(exit)).toBe(true);
   }),
-);
-
-it.effect(
-  "sends no Local API write for a read of the online library, because its replica names no Local API server",
-  () =>
-    Effect.gen(function* () {
-      const replica = yield* Effect.acquireRelease(
-        Effect.sync(() => openNodeReplica()),
-        (client) => Effect.sync(() => client.close()),
-      );
-      createReplica(replica.db);
-      const { serverID } = getZoteroDatabaseIdentity(replica.db);
-      expect(serverID).toBeNull();
-      const { run, writeLastRead } = readUseServices({
-        databaseServerID: serverID,
-      });
-      yield* run({ attachmentKey: ATTACHMENT_KEY, instant: NOW, serverID });
-      yield* run({
-        attachmentKey: ATTACHMENT_KEY,
-        instant: NOW,
-        serverID: SERVER_ID,
-      });
-      expect(writeLastRead).not.toHaveBeenCalled();
-    }).pipe(Effect.scoped),
 );

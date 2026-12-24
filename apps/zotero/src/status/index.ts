@@ -1,28 +1,41 @@
-import type { WalCheckpoint } from "#notify/freshness.ts";
-import type { FluentMessageId } from "#types/fluent.ts";
+// Per-window Database Status control in the library sidenav.
+
 import { getLogger } from "@logtape/logtape";
 
+import { requireMessage } from "@/lib/l10n.ts";
+import type { WalCheckpoint } from "@/notify/freshness.ts";
+import { prefs } from "@/prefs/index.ts";
+import type { FluentMessageId } from "@/types/fluent.ts";
+
 import databaseIcon from "./database.svg?inline";
-import type { DatabaseIconState } from "./model.ts";
 import {
   databaseIconState,
   databaseStatusMenuModel,
   manualOutcomeMessages,
 } from "./model.ts";
-
-import { requireMessage } from "#lib/l10n.ts";
-import { prefs } from "#prefs/index.ts";
+import type { DatabaseIconState } from "./model.ts";
 
 const logger = getLogger(["zotlit", "zotero", "database-status"]);
 
 const CONTROL_ID = "zotlit-database-status";
 const SIDENAV_ID = "zotero-view-item-sidenav";
 
+/**
+ * A docs page in Zotero's language: the Chinese edition under `/zh-CN` while
+ * Zotero runs in Simplified Chinese, the English page otherwise.
+ */
 function docsUrl(path: string): string {
   const prefix = Zotero.locale === "zh-CN" ? "/zh-CN" : "";
-  return `https://zotlit.com${prefix}${path}`;
+  return `https://zotlit.aidenlx.site${prefix}${path}`;
 }
 
+/**
+ * How each state appears. The tooltip carries the state too, so the tint is
+ * never the only channel. Zotero defines both accent tokens per color scheme,
+ * so neither needs light/dark handling here; an empty `stroke` drops the
+ * inline declaration and lets Zotero's own `--fill-secondary` show through
+ * (its `.btn[custom]` rule sets `fill` and `stroke` from that one token).
+ */
 const ICON_APPEARANCE = {
   neutral: { stroke: "", tooltip: "zotlit-database-status" },
   off: {
@@ -37,6 +50,13 @@ const ICON_APPEARANCE = {
   DatabaseIconState,
   { stroke: string; tooltip: FluentMessageId }
 >;
+
+interface LibraryWindow extends Window {
+  ZoteroPane?: {
+    /** Absent before Zotero 11. */
+    libraryViews?: Iterable<{ getElement(id: string): Element | null }>;
+  };
+}
 
 export interface DatabaseStatus extends Disposable {
   attachWindow(window: Window): void;
@@ -125,30 +145,50 @@ function paintIcon(button: Element, state: DatabaseIconState): void {
   button.setAttribute("data-l10n-id", tooltip);
 }
 
-function paintControl(checkpoint: WalCheckpoint, window: Window): void {
-  const document = window.document;
-  const wrapper = document.getElementById(CONTROL_ID);
+// Zotero 11 gives each library tab its own sidenav, all with the same element
+// id, so a document lookup finds only the first.
+function librarySidenavs(window: Window): Element[] {
+  const views = (window as LibraryWindow).ZoteroPane?.libraryViews;
+  const sidenavs = views
+    ? Array.from(views, (view) => view.getElement(SIDENAV_ID))
+    : [window.document.getElementById(SIDENAV_ID)];
+  return sidenavs.filter((sidenav) => sidenav !== null);
+}
+
+function controlOf(sidenav: Element): Element | null {
+  return sidenav.querySelector(`:scope > .${CONTROL_ID}`);
+}
+
+function paintControl(checkpoint: WalCheckpoint, sidenav: Element): void {
+  const wrapper = controlOf(sidenav);
   const button = wrapper?.firstElementChild;
   if (!wrapper || !button) return;
+  // Visibility follows the Checkpoint itself, not the notify switch: the
+  // Checkpoint serves every companion user — the default install has no live
+  // updates and leans on it hardest. Only the expected no-WAL state hides
+  // the control (nothing to report or write); a failed probe is an error the
+  // model paints red, so it must stay visible.
   const status = checkpoint.status();
   const hidden = !status.active && status.reason === "not-wal";
   wrapper.toggleAttribute("hidden", hidden);
   const state = databaseIconState(status);
   paintIcon(button, state);
-  void document.l10n?.translateFragment(wrapper);
+  void sidenav.ownerDocument.l10n?.translateFragment(wrapper);
   logger.trace("painted database status control", {
     state,
     hidden,
-    href: window.location.href,
   });
 }
 
-function injectControl(checkpoint: WalCheckpoint, window: Window): void {
+function injectControl(
+  checkpoint: WalCheckpoint,
+  window: Window,
+  sidenav: Element,
+): void {
+  if (controlOf(sidenav)) return;
   const document = window.document;
-  if (document.getElementById(CONTROL_ID)) return;
-  const sidenav = document.getElementById(SIDENAV_ID);
-  const popupset = sidenav?.querySelector(":scope > popupset");
-  if (!sidenav || !popupset) {
+  const popupset = sidenav.querySelector(":scope > popupset");
+  if (!popupset) {
     logger.warning("library sidenav unavailable for database status", {
       href: window.location.href,
     });
@@ -156,8 +196,7 @@ function injectControl(checkpoint: WalCheckpoint, window: Window): void {
   }
 
   const wrapper = document.createElement("div");
-  wrapper.id = CONTROL_ID;
-  wrapper.className = "pin-wrapper";
+  wrapper.className = `pin-wrapper ${CONTROL_ID}`;
   const button = document.createXULElement("toolbarbutton") as Element & {
     open: boolean;
   };
@@ -174,7 +213,7 @@ function injectControl(checkpoint: WalCheckpoint, window: Window): void {
   button.append(popup);
   wrapper.append(button);
   sidenav.insertBefore(wrapper, popupset);
-  paintControl(checkpoint, window);
+  paintControl(checkpoint, sidenav);
 
   button.addEventListener(
     "mousedown",
@@ -197,16 +236,18 @@ export function registerDatabaseStatus(
   checkpoint: WalCheckpoint,
 ): DatabaseStatus {
   function attachWindow(window: Window): void {
-    injectControl(checkpoint, window);
+    for (const sidenav of librarySidenavs(window))
+      injectControl(checkpoint, window, sidenav);
   }
 
   function detachWindow(window: Window): void {
-    window.document.getElementById(CONTROL_ID)?.remove();
+    for (const sidenav of librarySidenavs(window)) controlOf(sidenav)?.remove();
   }
 
   function repaintAll(): void {
     for (const window of Zotero.getMainWindows()) {
-      paintControl(checkpoint, window);
+      for (const sidenav of librarySidenavs(window))
+        paintControl(checkpoint, sidenav);
     }
   }
 
@@ -215,6 +256,7 @@ export function registerDatabaseStatus(
     for (const window of Zotero.getMainWindows()) detachWindow(window);
   });
   for (const window of Zotero.getMainWindows()) attachWindow(window);
+  // Checkpoint runs move the state; the automatic-writes pref moves the tint.
   stack.defer(checkpoint.onChange(repaintAll));
   stack.defer(prefs.onChange("extensions.zotlit.wal-checkpoint", repaintAll));
   const disposable = stack.move();

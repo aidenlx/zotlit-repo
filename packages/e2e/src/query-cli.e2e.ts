@@ -1,14 +1,8 @@
 import { copyFile, mkdir, readFile, rm } from "node:fs/promises";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
-import type { WorkspaceLeaf } from "obsidian";
 import { describe, expect, it } from "vitest";
 
-import type { LibraryView } from "@zotlit/library-view/desktop/library/view.ts";
-import {
-  PACK_NOTICE_KEY,
-  RESOURCE_PACK_ID,
-} from "@zotlit/plugin-services/core/managed-binary/resource-pack.ts";
 import {
   ANNOTATIONS,
   ATTACHMENTS,
@@ -19,12 +13,6 @@ import {
   getFixtureLayout,
 } from "@zotlit/scripts/fixture";
 import type { FixtureItem } from "@zotlit/scripts/fixture";
-import {
-  anyNumber,
-  anyString,
-  arrayContaining,
-  stringContaining,
-} from "@zotlit/shared/__fixtures__/matchers";
 
 import { prepareRunWindow } from "./background-throttling.ts";
 import { reachable } from "./e2e-run-fixture.ts";
@@ -32,54 +20,36 @@ import {
   BYTE_ORDER_MARK,
   annotationItem,
   attachmentAnnotations,
-  booksProfile,
   e2eFixture,
   positionDocumentItem,
   targetItem,
   workspaceRoot,
 } from "./e2e-run-fixture.ts";
-import { openProfilesSettings } from "./e2e-run-helpers.ts";
 import { registerEndToEndRunHooks, run } from "./e2e-run-lifecycle.ts";
 import {
-  addMyLibraryItems,
+  SEGMENTER_CACHE_DIR,
   SYNTHETIC_CORPUS_SIZE,
   SYNTHETIC_MARKER,
+  addMyLibraryItems,
   clickModalButton,
-  pressPromptKey,
   recordFrames,
   rendererHeap,
-  startDatabaseRefresh,
+  signalDatabaseUpdated,
   syntheticTitles,
 } from "./e2e-run-note-helpers.ts";
+import {
+  expectQueryDiagnostic,
+  itemsByModified,
+} from "./e2e-run-query-types.ts";
 import type {
   ItemQueryReport,
   ItemQuerySchemaReport,
   LibraryScopeReport,
 } from "./e2e-run-query-types.ts";
-import {
-  expectQueryDiagnostic,
-  itemsByModified,
-} from "./e2e-run-query-types.ts";
-import { wideWindow } from "./e2e-run-suite-helpers.ts";
 import { obRun } from "./obsidian-cli.ts";
 import { obRunUntil } from "./obsidian-cli.ts";
 import { cli, cliCommand, waitFor } from "./obsidian-cli.ts";
-import { checkPerformanceBudgets } from "./performance-mode.ts";
-import {
-  downloadedBinaries,
-  keepRunPack,
-  pressSettingRowAction,
-  removeDownloadedBinaries,
-  restartZotlit,
-  restoreRunPack,
-  seedDownloadedBinaries,
-  settingRowShows,
-} from "./resource-pack.ts";
 import { clearVault, e2eVaultDir, vaultScript } from "./vault-script.ts";
-import type { SavedTitle } from "./zotero-save-form.ts";
-import { writeTitleAsZoteroSaves } from "./zotero-save-form.ts";
-
-const CHINESE_TITLE_ITEM = ITEMS.find(({ key }) => key === "CHNSEG5A")!;
 
 describe.skipIf(!reachable)("End-to-end Run", () => {
   registerEndToEndRunHooks();
@@ -173,7 +143,7 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
         report: string[];
       };
     };
-    expect(answer.contractVersion).toBe(9);
+    expect(answer.contractVersion).toBe(8);
     expect(answer.ok).toBe(false);
     expect(answer.diagnostic.code).toBe("INVALID_SELECTOR");
     expect(answer.diagnostic.report[0]).toBe(answer.diagnostic.message);
@@ -189,6 +159,9 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
     const selectorOf = (library: (typeof LIBRARIES)[number]) =>
       library.groupID === null ? "personal" : `group:${library.groupID}`;
 
+    // Dispatched as a registered CLI command with arguments, the way an agent
+    // calls it. Without a Library argument, the query reads the available
+    // Libraries of the Library Scope, which `zotlit:library-scope` reports.
     const scope = JSON.parse(
       await cliCommand(run.vaultId, "zotlit:library-scope"),
     ) as LibraryScopeReport;
@@ -207,7 +180,7 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
     ) as ItemQueryReport;
 
     expect(limited).toMatchObject({
-      contractVersion: 4,
+      contractVersion: 3,
       command: "zotlit:query",
       ok: true,
       libraries: inScope.map(wireOf),
@@ -224,6 +197,7 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
       itemsByModified(inScope).slice(0, 3),
     );
 
+    // A named range, in another order than the canonical one.
     const range = JSON.parse(
       await cliCommand(run.vaultId, "zotlit:query", {
         args: {
@@ -269,6 +243,8 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
       itemsByModified([sharedReading!]),
     );
 
+    // The Bases helpers through the shipped plugin: a regular expression and
+    // an element expression over the Creators, each against My Library.
     const personalKeys = (
       predicate: (item: (typeof ITEMS)[number]) => boolean,
     ) => {
@@ -316,6 +292,7 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
       expect(helpers.rows!.map((row) => row.indexedKey)).toEqual(expected);
     }
 
+    // The production command exports the same response and keeps an existing file.
     const exportPath = join(e2eFixture.root, "query-export.json");
     await using exportCleanup = new AsyncDisposableStack();
     exportCleanup.defer(() => rm(exportPath, { force: true }));
@@ -325,7 +302,7 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
       limit: "all",
       output: exportPath,
     };
-    const receipt: unknown = JSON.parse(
+    const receipt = JSON.parse(
       await cliCommand(run.vaultId, "zotlit:query", { args: exportArgs }),
     );
     const exportedText = await readFile(exportPath, "utf8");
@@ -340,7 +317,7 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
     });
     expect(receipt).not.toHaveProperty("rows");
     expect(JSON.parse(exportedText)).toEqual(group);
-    const repeated: unknown = JSON.parse(
+    const repeated = JSON.parse(
       await cliCommand(run.vaultId, "zotlit:query", { args: exportArgs }),
     );
     expect(repeated).toMatchObject({
@@ -349,6 +326,8 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
     });
     expect(await readFile(exportPath, "utf8")).toBe(exportedText);
 
+    // A held Snapshot leaves new queries free to read a changed source. The
+    // new copy carries a numeric field beyond JavaScript's exact integer range.
     const otherDir = join(e2eFixture.root, "query-other-source");
     await using cleanup = new AsyncDisposableStack();
     cleanup.defer(() => rm(otherDir, { recursive: true, force: true }));
@@ -528,12 +507,11 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
     expect(report).not.toHaveProperty("rows");
     expect(report.groups![0]!.rows.map((row) => row.indexedKey)).toEqual(
       marks
-        .toSorted((a, b) =>
-          b.dateModified.localeCompare(a.dateModified) !== 0
-            ? b.dateModified.localeCompare(a.dateModified)
-            : a.sortIndex.localeCompare(b.sortIndex) !== 0
-              ? a.sortIndex.localeCompare(b.sortIndex)
-              : a.key.localeCompare(b.key),
+        .toSorted(
+          (a, b) =>
+            b.dateModified.localeCompare(a.dateModified) ||
+            a.sortIndex.localeCompare(b.sortIndex) ||
+            a.key.localeCompare(b.key),
         )
         .slice(0, 3)
         .map((mark) => mark.key),
@@ -603,6 +581,7 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
       text.includes(separator) || /["\n]/.test(text)
         ? `"${text.replaceAll('"', '""')}"`
         : text;
+    // Each cell here is a scalar: a title, a year, or an Indexed Key.
     const line = (cells: unknown[], separator: string) =>
       cells
         .map((value) =>
@@ -622,7 +601,8 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
     cleanup.defer(() => rm(csvPath, { force: true }));
     cleanup.defer(() => rm(tsvPath, { force: true }));
 
-    const receipt: unknown = JSON.parse(
+    // A grouped CSV export: the group value first, a byte order mark, CRLF.
+    const receipt = JSON.parse(
       await cliCommand(run.vaultId, "zotlit:query", {
         args: { ...args, format: "csv", output: csvPath },
       }),
@@ -656,6 +636,7 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
           .join(""),
     );
 
+    // A TSV export of every paper: no byte order mark, LF.
     const papers = JSON.parse(
       await cliCommand(run.vaultId, "zotlit:query", {
         args: { library: "personal", fields: "title", limit: "all" },
@@ -681,6 +662,7 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
         .join(""),
     );
 
+    // The answer itself is JSON: CSV without a file is refused.
     expect(
       JSON.parse(
         await cliCommand(run.vaultId, "zotlit:query", {
@@ -742,6 +724,8 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
       ],
     });
 
+    // A value that the Item cannot compute is an Error Value cell; a filter
+    // that meets one excludes the Item.
     const failed = await query({
       filter: `indexedKey == "${annotationItem.key}"`,
       formulas: JSON.stringify({ volumes: "number(title)" }),
@@ -853,11 +837,12 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
 
   it("groups papers per tag and per Collection through zotlit:query", async () => {
     const papers = ITEMS.filter((item) => item.libraryID === 1);
+    /** Each group value with the keys of its papers, from the Fixture Spec. */
     const expectedGroups = (values: (paper: FixtureItem) => string[]) => {
       const groups = new Map<string | null, string[]>();
       for (const paper of papers) {
         const distinct = [...new Set(values(paper))];
-        for (const value of distinct.length > 0 ? distinct : [null])
+        for (const value of distinct.length ? distinct : [null])
           groups.set(value, [...(groups.get(value) ?? []), paper.key]);
       }
       return groups;
@@ -896,6 +881,7 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
       ),
     );
     expect(byTag.groups!.at(-1)!.value).toBeNull();
+    // A paper with two Tags is in two groups, so the counts add up to more.
     expect(byTag.returnedCount).toBe(
       [...tags.values()].reduce((sum, keys) => sum + keys.length, 0),
     );
@@ -938,6 +924,8 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
   });
 
   it("queries an Item's reading record through zotlit:query from=annotations", async () => {
+    // Own the Fixture and vault so earlier cases cannot leave this query's
+    // linked Attachment paths pointing at a vault they have removed.
     const queryFixture = getFixtureLayout(
       join(workspaceRoot, ".scratch", "e2e-annotation-query-fixture"),
     );
@@ -962,7 +950,7 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
       }),
     ) as ItemQueryReport;
     expect(report).toMatchObject({
-      contractVersion: 4,
+      contractVersion: 3,
       command: "zotlit:query",
       request: { from: "annotations" },
       ok: true,
@@ -980,13 +968,13 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
     );
     expect(report.rows![0]).toMatchObject({
       itemIndexedKey: annotationItem.key,
-      attachmentIndexedKey: anyString,
+      attachmentIndexedKey: expect.any(String),
       values: {
-        type: anyString,
-        colorName: anyString,
-        pageIndex: anyNumber,
+        type: expect.any(String),
+        colorName: expect.any(String),
+        pageIndex: expect.any(Number),
         "item.title": annotationItem.title,
-        attachment: { path: anyString, exists: true },
+        attachment: { path: expect.any(String), exists: true },
       },
     });
     expect(report.rows![0]!.values).not.toHaveProperty("position");
@@ -1017,13 +1005,13 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
       }),
     ) as ItemQuerySchemaReport;
     expect(schema).toMatchObject({
-      contractVersion: 4,
+      contractVersion: 3,
       command: "zotlit:query-schema",
       ok: true,
-      schema: { url: stringContaining("/query.schema.json") },
+      schema: { url: expect.stringContaining("/query.schema.json") },
       defaults: {
         annotations: {
-          fields: arrayContaining(["type", "item.title"]),
+          fields: expect.arrayContaining(["type", "item.title"]),
           limit: 100,
         },
       },
@@ -1048,7 +1036,7 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
       }),
     ) as ItemQueryReport;
     expect(invalid).toMatchObject({
-      contractVersion: 4,
+      contractVersion: 3,
       command: "zotlit:query",
       ok: false,
       diagnostic: {
@@ -1090,6 +1078,8 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
       );
     expect(examples.length).toBeGreaterThan(10);
     for (const line of examples) {
+      // Guide examples quote whole values with single quotes; the unit test
+      // verifies that their values contain no single quote themselves.
       const tokens: string[] = [];
       let token = "";
       let quoted = false;
@@ -1105,7 +1095,7 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
         await cli([`vault=${run.vaultId}`, "zotlit:query", ...tokens]),
       ) as ItemQueryReport;
       expect(result, line).toMatchObject({
-        contractVersion: 4,
+        contractVersion: 3,
         command: "zotlit:query",
         ok: true,
         warnings: [],
@@ -1142,7 +1132,7 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
     ) as ItemQuerySchemaReport;
 
     expect(answer).toMatchObject({
-      contractVersion: 4,
+      contractVersion: 3,
       command: "zotlit:query-schema",
       ok: true,
       schema: {
@@ -1160,6 +1150,8 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
     });
     expect(answer.customFields).toEqual(expect.any(Array));
     expect(Object.keys(answer.schema!)).toEqual(["url", "fileName"]);
+    // Dev versions have no Resource Release; inspect the same build artifact
+    // that release CI stages and verifies at the reported version-pinned URL.
     const catalog = JSON.parse(
       await readFile(
         join(workspaceRoot, "packages/item-query/generated/query.schema.json"),
@@ -1206,7 +1198,7 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
   });
 
   it("rejects unavailable datasets and the removed libraries parameter through zotlit:query", async () => {
-    const unsupported: unknown = JSON.parse(
+    const unsupported = JSON.parse(
       await cliCommand(run.vaultId, "zotlit:query", {
         args: { from: "unknown" },
       }),
@@ -1218,14 +1210,14 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
         expected: ["items", "attachments", "annotations"],
       },
     });
-    const removed: unknown = JSON.parse(
+    const removed = JSON.parse(
       await cliCommand(run.vaultId, "zotlit:query", {
         args: { libraries: "all" },
       }),
     );
     expect(removed).toMatchObject({
       ok: false,
-      diagnostic: { hint: stringContaining("Use library=") },
+      diagnostic: { hint: expect.stringContaining("Use library=") },
     });
   });
 
@@ -1256,7 +1248,7 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
     ) as ItemQueryReport;
 
     expect(answer).toMatchObject({
-      contractVersion: 4,
+      contractVersion: 3,
       command: "zotlit:query",
       ok: false,
       diagnostic: {
@@ -1268,6 +1260,8 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
     });
   });
 
+  // Failure modes: CLI serialization must preserve syntax corrections, ranked
+  // names, and successful warnings; report boundaries must match legacy fields.
   it("reports zotlit:query syntax, unknown names, and never-true warnings", async () => {
     const query = async (filter: string) =>
       JSON.parse(
@@ -1291,7 +1285,7 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
     ]) {
       const answer = await query(probe.filter);
       expect(answer).toMatchObject({
-        contractVersion: 4,
+        contractVersion: 3,
         command: "zotlit:query",
         ok: false,
       });
@@ -1306,7 +1300,7 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
     };
     const answer = await query(probe.filter);
     expect(answer).toMatchObject({
-      contractVersion: 4,
+      contractVersion: 3,
       command: "zotlit:query",
       ok: true,
       returnedCount: 0,
@@ -1346,7 +1340,7 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
     ]) {
       const answer = await query(probe.filter);
       expect(answer).toMatchObject({
-        contractVersion: 4,
+        contractVersion: 3,
         command: "zotlit:query",
         ok: false,
       });
@@ -1361,7 +1355,7 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
     };
     const answer = await query(probe.filter);
     expect(answer).toMatchObject({
-      contractVersion: 4,
+      contractVersion: 3,
       command: "zotlit:query",
       ok: true,
       returnedCount: 0,
@@ -1413,7 +1407,7 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
     };
     expect(listing).toMatchObject({
       ok: true,
-      contractVersion: 4,
+      contractVersion: 3,
       values: [{ library: "personal", truncated: false }],
     });
     const collection = COLLECTIONS.find(({ key }) => key === "PERSCHLD")!;
@@ -1496,6 +1490,8 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
   });
 
   it("answers a -- token on a required or format parameter with the zotlit decoder's diagnostic", async () => {
+    // Obsidian itself checks a required flag and turns a format alias into
+    // format=<value>; each token here must still reach the zotlit decoder.
     const resolved = JSON.parse(
       await cliCommand(run.vaultId, "zotlit:resolve", {
         args: { "--file": "/tmp/a.md" },
@@ -1504,7 +1500,7 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
     expect(resolved.errors).toEqual([
       {
         code: "flags-invalid",
-        message: stringContaining("use file=<value>"),
+        message: expect.stringContaining("use file=<value>"),
       },
     ]);
 
@@ -1527,6 +1523,8 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
   });
 
   it("sorts titles in the pinned ZotLit Query string order", async () => {
+    // The order Node gives in the package tests; this run proves that the
+    // collator of Obsidian's Electron gives the same.
     const answer = JSON.parse(
       await cliCommand(run.vaultId, "zotlit:query", {
         args: {
@@ -1549,7 +1547,7 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
       "Zebra",
     ]);
   });
-  it("keeps the annotation cards while a refresh reloads the database", async () => {
+  it("refreshes the database from a Freshness Signal", async () => {
     const autoRefresh = await obRun(
       run.vaultId,
       async ({ zotlit }) => {
@@ -1562,6 +1560,7 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
       undefined,
     );
     await using cleanup = new AsyncDisposableStack();
+    // Only the signal may refresh: the file watchers stay unbound.
     await obRun(
       run.vaultId,
       async ({ zotlit }) => {
@@ -1610,6 +1609,7 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
         undefined,
       );
     });
+    // The annotation sidebar keeps its cards while the refresh reads again.
     cleanup.defer(async () => {
       await obRun(
         run.vaultId,
@@ -1662,13 +1662,25 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
         { annotationItemKey: annotationItem.key },
       ),
     ).toBe(attachmentAnnotations.length);
-    const refresh = () => startDatabaseRefresh(run.vaultId);
-    const save = (saved: SavedTitle) =>
-      writeTitleAsZoteroSaves(
-        e2eFixture.databasePath,
-        { libraryID: targetItem.libraryID, key: targetItem.key },
-        saved,
-      );
+    const signal = () => signalDatabaseUpdated(run.vaultId);
+    // A Zotero edit moves the Item's title and its modification time.
+    const edit = (title: string, dateModified: string) => {
+      using database = new DatabaseSync(e2eFixture.databasePath);
+      database
+        .prepare(
+          "update itemDataValues set value = ? where valueID = (select itemData.valueID from itemData join fieldsCombined using (fieldID) where itemData.itemID = ? and fieldsCombined.fieldName = 'title')",
+        )
+        .run(title, targetItem.itemID);
+      database
+        .prepare("update items set dateModified = ? where itemID = ?")
+        .run(dateModified, targetItem.itemID);
+    };
+    const original = (() => {
+      using database = new DatabaseSync(e2eFixture.databasePath);
+      return database
+        .prepare("select dateModified from items where itemID = ?")
+        .get(targetItem.itemID) as { dateModified: string };
+    })();
     const finds = (query: string) =>
       obRunUntil(
         run.vaultId,
@@ -1684,24 +1696,20 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
         },
       );
 
-    const original = save({
-      title: "Refresh probe zqxv",
-      dateModified: "2031-01-01 00:00:00",
-      clientDateModified: null,
-    });
+    edit("Freshness signal probe zqxv", "2031-01-01 00:00:00");
     cleanup.defer(async () => {
-      save(original);
-      await refresh();
+      edit(targetItem.title, original.dateModified);
+      await signal();
       await finds(targetItem.title);
     });
-    await refresh();
+    await signal();
     await obRunUntil(
       run.vaultId,
       async ({ page: pageHelpers }) => {
         return pageHelpers.scratch.zotlitE2EChanged! >= 1;
       },
       undefined,
-      { what: "the refresh to be counted in the page scratch" },
+      { what: "the Freshness Signal to be counted in the page scratch" },
     );
     await finds("zqxv");
     expect(
@@ -1711,7 +1719,7 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
           return JSON.stringify({
             least: pageHelpers.scratch.zotlitE2ESidebar!.least,
             now:
-              pageHelpers.scratch.zotlitE2ESidebar!.observer != null &&
+              pageHelpers.scratch.zotlitE2ESidebar!.observer &&
               document.querySelectorAll<HTMLElement>(
                 ".workspace-leaf .zt-annot-card",
               ).length > 0,
@@ -1722,7 +1730,8 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
     ).toBe(JSON.stringify({ least: attachmentAnnotations.length, now: true }));
   });
 
-  it("updates the search index with 10,000 new items in batches while search answers, then inserts a citation from it", async () => {
+  it("rebuilds the worker's Item Index off the renderer, then inserts a citation from it", async () => {
+    // An empty index answers fast; it fails the run here, before any timing.
     expect(
       await obRun(
         run.vaultId,
@@ -1740,6 +1749,8 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
     ).toBe(true);
     await using cleanup = new AsyncDisposableStack();
 
+    // A sync lands a large Library: the worker builds its index while the
+    // renderer keeps painting.
     const corpus = syntheticTitles(SYNTHETIC_CORPUS_SIZE);
     const lastTitleQuery = `${SYNTHETIC_MARKER} ${corpus.at(-1)!.split(" ").at(-1)!}`;
     const heapBefore = await rendererHeap(run.vaultId);
@@ -1748,7 +1759,7 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
     const lastItemID = added.firstItemID + corpus.length - 1;
     cleanup.defer(async () => {
       added[Symbol.dispose]();
-      await startDatabaseRefresh(run.vaultId);
+      await signalDatabaseUpdated(run.vaultId);
       await obRunUntil(
         run.vaultId,
         async ({ zotlit }, { lastTitleQuery, lastItemID }) => {
@@ -1764,7 +1775,10 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
         },
       );
     });
-    await startDatabaseRefresh(run.vaultId);
+    await signalDatabaseUpdated(run.vaultId);
+    // Until the build completes, the held index answers: a known Item stays
+    // found. The new Items show once it completes. The 10 ms pause is the
+    // sampling cadence of the measurement, not a wait for a state.
     const rebuild = (await obRun(
       run.vaultId,
       async ({ zotlit }, { lastTitleQuery, lastItemID, annotationItemId }) => {
@@ -1812,20 +1826,26 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
     };
     const painted = await frames.read();
     const heapGrowth = (await rendererHeap(run.vaultId)) - heapBefore;
-    console.info("Search index update, 10,000 new Items", {
+    console.info("Item Index rebuild, 10,000 Items", {
       ...rebuild,
       ...painted,
       rendererHeapGrowthMB: Math.round(heapGrowth / 1e5) / 10,
     });
     expect(rebuild.builtMs).not.toBeNull();
+    // A search that misses the new Items answered before the build ended, so
+    // the held index answered at least once.
     expect(rebuild.polls).toBeGreaterThan(0);
     expect(rebuild.staleMisses).toBe(0);
     expect(painted.frames).toBeGreaterThan(1);
-    checkPerformanceBudgets(() => {
-      expect(painted.longestTaskMs).toBeLessThanOrEqual(100);
-    });
+    // The renderer may take a short long task of its own; none blocks it
+    // for more than 100 ms while the worker builds.
+    expect(painted.longestTaskMs).toBeLessThanOrEqual(100);
+    // ADR 0069 measured about 1 MB of index per 1,000 Items; the renderer
+    // keeps less than a quarter of that.
     expect(heapGrowth).toBeLessThan((corpus.length * 1000) / 4);
 
+    // Query cost through the shipped adapter, for ADR 0069's Measurements.
+    // Each query must find Items, so its time includes the hydration.
     const words = corpus[123]!.split(" ");
     const queries = [
       "k",
@@ -1864,29 +1884,21 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
       { queries },
       { timeoutMs: 90000 },
     )) as Record<string, { hits: number; medianMs: number; p95Ms: number }>;
-    console.info("Search index queries, 10,000 new Items", timings);
+    console.info("Item Index queries, 10,000 Items", timings);
     for (const query of queries)
       expect(timings[query]!.hits).toBeGreaterThan(0);
 
+    // A large classification bounds renderer request encoding as well as
+    // worker replies, while every request uses the same Snapshot.
     await obRun(
       run.vaultId,
       async ({ page: pageHelpers }) => {
         // oxlint-disable-next-line typescript/unbound-method -- the original method is wrapped in a Proxy and restored by identity
         const original = Worker.prototype.postMessage;
         const requests: { count: number; snapshot: string }[] = [];
-        interface DisplayRefsRequest {
-          tag?: unknown;
-          payload: { itemIDs: number[]; snapshot: string };
-        }
         Worker.prototype.postMessage = new Proxy(original, {
-          apply(
-            target,
-            receiver,
-            args: [unknown, StructuredSerializeOptions?],
-          ) {
-            const request = (
-              args[0] as [unknown, DisplayRefsRequest?] | undefined
-            )?.[1];
+          apply(target, receiver, args) {
+            const request = args[0]?.[1];
             if (request?.tag === "DisplayRefs")
               requests.push({
                 count: request.payload.itemIDs.length,
@@ -1949,6 +1961,9 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
       );
     }
 
+    // The Citation Suggester over that Library. It comes after the
+    // measurement: a rendered citation can start the Pandoc engine, and that
+    // start is renderer work of its own.
     const source = "Citation suggester source.md";
     await obRun(
       run.vaultId,
@@ -1974,6 +1989,9 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
       );
     });
 
+    // One key every 70 ms, past Obsidian's 50 ms suggester delay, so each
+    // keystroke sends its own search. The popup opens at `[@` and stays
+    // open through every answer after it.
     expect(
       await obRun(
         run.vaultId,
@@ -2006,7 +2024,7 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
                 !watch.opened &&
                 activeDocument.querySelector<HTMLElement>(
                   ".suggestion-container",
-                ) != null
+                )!
               ) {
                 watch.opened = true;
                 observer.observe(activeDocument.body, {
@@ -2024,6 +2042,8 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
       ),
     ).toBe(JSON.stringify({ opened: true, closed: false }));
 
+    // The list matches the final query: its Item comes first. The popup is
+    // `aria-busy` while its rows answer an earlier query.
     await obRunUntil(
       run.vaultId,
       async (_context, { annotationItemTitle }) => {
@@ -2096,25 +2116,85 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
     );
   }, 180_000);
 
-  it("finds a word inside a Chinese title with the search index of the installed Resource Pack, with the pack turned off", async () => {
-    const pack = await obRun(
+  it("finds a word inside a Chinese title once the Chinese Segmenter is installed, with no reload", async () => {
+    await using cleanup = new AsyncDisposableStack();
+    // The binary cache is device-wide: copy it now and put the copy back at
+    // the end, whatever happens between.
+    await obRun(
       run.vaultId,
-      async ({ app }, { RESOURCE_PACK_ID }) => {
-        return {
-          version: app.plugins.manifests[RESOURCE_PACK_ID]?.version ?? null,
-          loaded: RESOURCE_PACK_ID in app.plugins.plugins,
-          enabledList: JSON.parse(
-            await app.vault.adapter.read(
-              `${app.vault.configDir}/community-plugins.json`,
-            ),
-          ) as string[],
-        };
+      async ({ page: pageHelpers }, { SEGMENTER_CACHE_DIR }) => {
+        const saved = [];
+        try {
+          const dir = await (
+            await (
+              await navigator.storage.getDirectory()
+            ).getDirectoryHandle("zotlit")
+          ).getDirectoryHandle(SEGMENTER_CACHE_DIR);
+          for await (let [name, handle] of dir.entries())
+            if (handle.kind === "file")
+              saved.push({
+                name: name,
+                bytes: new Uint8Array(
+                  await (await handle.getFile()).arrayBuffer(),
+                ),
+              });
+        } catch (error) {
+          if ((error as Error).name !== "NotFoundError") throw error;
+        }
+        pageHelpers.scratch.zotlitE2ESegmenterCache = saved;
       },
-      { RESOURCE_PACK_ID },
+      { SEGMENTER_CACHE_DIR },
     );
-    expect(pack.version).not.toBeNull();
-    expect(pack.loaded).toBe(false);
-    expect(pack.enabledList).not.toContain(RESOURCE_PACK_ID);
+    cleanup.defer(async () => {
+      await obRun(
+        run.vaultId,
+        async ({ page: pageHelpers }, { SEGMENTER_CACHE_DIR }) => {
+          const root = await (
+            await navigator.storage.getDirectory()
+          ).getDirectoryHandle("zotlit", { create: true });
+          await root
+            .removeEntry(SEGMENTER_CACHE_DIR, { recursive: true })
+            .catch(function (error) {
+              if ((error as Error).name !== "NotFoundError") throw error;
+            });
+          const saved = pageHelpers.scratch.zotlitE2ESegmenterCache;
+          if (saved!.length > 0) {
+            const dir = await root.getDirectoryHandle(SEGMENTER_CACHE_DIR, {
+              create: true,
+            });
+            for (let entry of saved!) {
+              const writable = await (
+                await dir.getFileHandle(entry.name, { create: true })
+              ).createWritable();
+              await writable.write(entry.bytes);
+              await writable.close();
+            }
+          }
+          delete pageHelpers.scratch.zotlitE2ESegmenterCache;
+        },
+        { SEGMENTER_CACHE_DIR },
+      );
+    });
+    // Start from no binary, as a user who has not installed it yet.
+    await obRun(
+      run.vaultId,
+      async ({ zotlit }) => {
+        return await zotlit.services.chineseSegmenter
+          .runPromise(zotlit.services.chineseSegmenter.binary.uninstall)
+          .then(function () {
+            return true;
+          });
+      },
+      undefined,
+    );
+    const added = addMyLibraryItems(e2eFixture.databasePath, [
+      "长江流域的城市化研究",
+    ]);
+    cleanup.defer(async () => {
+      added[Symbol.dispose]();
+      await signalDatabaseUpdated(run.vaultId);
+    });
+    await signalDatabaseUpdated(run.vaultId);
 
     await obRunUntil(
       run.vaultId,
@@ -2124,628 +2204,131 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
           return hit.item.itemID === firstItemID;
         });
       },
-      { searchTerm: "流域", firstItemID: CHINESE_TITLE_ITEM.itemID },
+      { searchTerm: "长江流域", firstItemID: added.firstItemID },
       {
-        what: "the first item to appear in lookup results for a word inside its Chinese title",
+        what: "the first item to appear in lookup results for the Chinese search term",
       },
     );
-    await obRunUntil(
-      run.vaultId,
-      ({ zotlit }) => zotlit.services.itemLookup.state()._tag,
-      undefined,
-      {
-        ready: (tag) => tag === "Ready",
-        what: "the state of search to be Ready once the search finds the item",
-      },
-    );
-  }, 180_000);
-
-  it("follows the Resource Pack that Obsidian updates, uninstalls, installs damaged and repairs during the session, names the plugin to install or update once per state, and lists the paper in the open Library View and Workbench item chooser once the pack is back", async () => {
-    await using cleanup = new AsyncDisposableStack();
-    const componentRow = run.m.settings_search_tokenizer_name();
-    const packVersion = await obRun(
-      run.vaultId,
-      ({ app }, { RESOURCE_PACK_ID }) =>
-        app.plugins.manifests[RESOURCE_PACK_ID]!.version,
-      { RESOURCE_PACK_ID },
-    );
-    const rowShows = (expected: string, what: string) =>
-      settingRowShows(run.vaultId, { rowName: componentRow, expected, what });
-    const searchShows = async (
-      searchTerm: string,
-      expected: { found: boolean; notice: string | null },
-      what: string,
-    ) => {
-      await obRunUntil(
+    // `Intl.Segmenter` keeps `长江流域` one word, so the word inside misses.
+    expect(
+      await obRun(
         run.vaultId,
         async ({ zotlit }, { searchTerm, firstItemID }) => {
-          using session = zotlit.services.itemLookup.openSession();
-          const hits = await session.search(searchTerm);
-          const state = session.state();
-          return {
-            found: hits.some(function (hit) {
-              return hit.item.itemID === firstItemID;
-            }),
-            notice:
-              state._tag === "Idle" || state._tag === "Ready"
-                ? null
-                : state._tag === "ComponentMissing"
-                  ? state.cause.kind
-                  : state._tag,
-          };
+          const hits = await zotlit.services.itemLookup.search(searchTerm);
+          return hits.some(function (hit) {
+            return hit.item.itemID === firstItemID;
+          });
         },
-        { searchTerm, firstItemID: CHINESE_TITLE_ITEM.itemID },
-        {
-          ready: (value) =>
-            value.found === expected.found && value.notice === expected.notice,
-          what,
-        },
-      );
-    };
-    const wordInsideHits = (expected: boolean, what: string) =>
-      searchShows("流域", { found: expected, notice: null }, what);
-    const noticeOf = (sentence: string) =>
-      sentence + run.m.settings_resource_pack_open();
-    const packNotices = async (count: number, what: string) =>
-      await obRunUntil(
-        run.vaultId,
-        async (_, { title }) => {
-          return [...document.querySelectorAll<HTMLElement>(".notice")]
-            .map((notice) => notice.textContent)
-            .filter((text) => text.includes(title))
-            .map((text) =>
-              text.slice(text.indexOf(title) + title.length).trimStart(),
-            );
-        },
-        { title: run.m.notice_resource_pack() },
-        { ready: (value) => value.length === count, what },
-      );
-    const installPack = async (change: "none" | "compat" | "tokenizer") => {
-      await obRun(
-        run.vaultId,
-        async ({ app, page: pageHelpers }, { change }) => {
-          const dir = pageHelpers.scratch.zotlitE2EPackManifest!.dir!;
-          const file = new Uint8Array(
-            pageHelpers.scratch.zotlitE2EPackFile!.slice(0),
-          );
-          const head = new TextDecoder().decode(file.subarray(0, 4096));
-          if (change === "compat") {
-            const field = '"compat":';
-            file[head.indexOf(field) + field.length]! += 1;
-          } else if (change === "tokenizer") {
-            const index = JSON.parse(
-              head.slice(head.indexOf("{"), head.lastIndexOf("}") + 1),
-            ) as { entries: { name: string; offset: number }[] };
-            const at = index.entries.find(
-              (entry) =>
-                entry.name ===
-                `search-tokenizer-${process.platform}-${process.arch}`,
-            )!.offset;
-            file[at] = file[at] === 0x41 ? 0x42 : 0x41;
-          }
-          await app.vault.adapter.writeBinary(`${dir}/main.js`, file.buffer);
-          await app.plugins.loadManifest(dir);
-          app.plugins.didChange();
-        },
-        { change },
-        { timeoutMs: 60_000 },
-      );
-    };
-
-    await keepRunPack(run.vaultId, { file: true });
-    cleanup.defer(() =>
-      restoreRunPack(run.vaultId, run.m.notice_resource_pack()),
-    );
-
-    await openProfilesSettings(run.vaultId, "settings_page_zotero");
-    await rowShows(
-      run.m.settings_resource_pack_status_ready({ version: packVersion }),
-      "the Search component row to show the installed pack as ready",
-    );
-    await wordInsideHits(
-      true,
-      "a word inside the Chinese title to find its item with the installed pack",
-    );
-
-    await installPack("compat");
-    await rowShows(
-      run.m.settings_resource_pack_status_plugin_outdated(),
-      "the open Search component row to name ZotLit as the plugin to update, with no restart",
-    );
-    await settingRowShows(run.vaultId, {
-      rowName: run.m.settings_search_index_name(),
-      expected: run.m.settings_resource_pack_status_plugin_outdated(),
-      what: "the open Search index row to state the same as the Search component row",
-    });
-    expect(
-      await obRunUntil(
-        run.vaultId,
-        async ({ zotlit }) => {
-          const status = await zotlit.services.pandocEngine.runPromise(
-            zotlit.services.pandocEngine.binary.current,
-          );
-          return status?.kind ?? null;
-        },
-        undefined,
-        {
-          ready: (value) => value === "plugin-outdated",
-          what: "the Pandoc engine to state the pack as too new",
-        },
+        { searchTerm: "流域", firstItemID: added.firstItemID },
       ),
-    ).toBe("plugin-outdated");
-    expect(
-      (
-        await pressSettingRowAction(run.vaultId, {
-          rowName: componentRow,
-          actionLabel: run.m.settings_resource_pack_open(),
-        })
-      ).opened,
-    ).toEqual(["obsidian://show-plugin?id=zotlit"]);
-    await searchShows(
-      "流域",
-      { found: false, notice: "plugin-outdated" },
-      "the search to list no item and to name ZotLit as the plugin to update while the pack is too new",
-    );
-    await searchShows(
-      "长江流域",
-      { found: false, notice: "plugin-outdated" },
-      "a second search to show the same guidance with no second notice",
-    );
-    expect(
-      await packNotices(1, "one notice for the pack that is too new"),
-    ).toEqual([
-      noticeOf(run.m.settings_resource_pack_status_plugin_outdated()),
-    ]);
+    ).toBe(false);
 
     await obRun(
       run.vaultId,
-      async ({ app }, { RESOURCE_PACK_ID }) => {
-        delete app.plugins.manifests[RESOURCE_PACK_ID];
-        app.plugins.didChange();
+      async ({ app, page: pageHelpers }) => {
+        pageHelpers.scratch.zotlitE2EPlugin = app.plugins.plugins.zotlit;
       },
-      { RESOURCE_PACK_ID },
-    );
-    await rowShows(
-      run.m.settings_resource_pack_status_absent(),
-      "the open Search component row to show that no pack is installed, with no restart",
-    );
-    await settingRowShows(run.vaultId, {
-      rowName: run.m.settings_search_index_name(),
-      expected: run.m.item_search_component_missing(),
-      what: "the open Search index row to show that no pack is installed, with no restart",
-    });
-    await searchShows(
-      "流域",
-      { found: false, notice: "pack-absent" },
-      "the search to list no item and to name the Resource Pack to install once the pack is gone",
-    );
-    await searchShows(
-      "长江流域",
-      { found: false, notice: "pack-absent" },
-      "the whole Chinese title to list no item either once the pack is gone",
-    );
-    expect(
-      await packNotices(2, "a second notice, for the missing pack"),
-    ).toEqual([
-      noticeOf(run.m.settings_resource_pack_status_plugin_outdated()),
-      noticeOf(run.m.settings_resource_pack_status_absent()),
-    ]);
-
-    await installPack("tokenizer");
-    await rowShows(
-      run.m.settings_resource_pack_status_damaged(),
-      "the open Search component row to show the damaged pack, with no restart",
-    );
-    await searchShows(
-      "流域",
-      { found: false, notice: "pack-damaged" },
-      "the search to list no item and to ask for a new install with the damaged pack",
-    );
-    expect(
-      await packNotices(3, "a third notice, for the damaged pack"),
-    ).toHaveLength(3);
-
-    await installPack("none");
-    await rowShows(
-      run.m.settings_resource_pack_status_ready({ version: packVersion }),
-      "the open Search component row to show the repaired pack as ready, with no restart",
-    );
-    await wordInsideHits(
-      true,
-      "a word inside the Chinese title to find its item again with the repaired pack",
-    );
-    expect(
-      await obRun(
-        run.vaultId,
-        ({ app }, { noticeKey }) =>
-          app.loadLocalStorage(noticeKey) as string[] | null,
-        { noticeKey: PACK_NOTICE_KEY },
-      ),
-    ).toEqual(["plugin-outdated", "pack-absent", "pack-damaged"]);
-    expect(await packNotices(3, "no further notice")).toHaveLength(3);
-
-    const query = "流域";
-    const searchNote = "Search while the pack is away.md";
-    const template = `templates/${booksProfile.document}`;
-    const guidanceText = run.m.item_search_component_missing();
-    const libraryWasOpen = await obRun(
-      run.vaultId,
-      ({ app }) => app.workspace.getLeavesOfType("zotlit-library").length > 0,
-    );
-    cleanup.defer(() =>
-      obRun(
-        run.vaultId,
-        async ({ app, page }, { path, libraryWasOpen }) => {
-          const prompt =
-            activeDocument.querySelector<HTMLElement>(".prompt-input");
-          if (prompt !== null) page.input.legacyKeydown(prompt, "Escape");
-          for (const leaf of app.workspace.getLeavesOfType("zotlit-library"))
-            if (libraryWasOpen) {
-              const input =
-                leaf.view.containerEl.querySelector<HTMLInputElement>(
-                  "[data-library-search] input",
-                );
-              if (input) {
-                input.value = "";
-                input.dispatchEvent(new Event("input", { bubbles: true }));
-              }
-            } else leaf.detach();
-          for (const type of [
-            "zotlit-template-workbench",
-            "zotlit-template-data-explorer",
-          ])
-            app.workspace.detachLeavesOfType(type);
-          for (const leaf of app.workspace.getLeavesOfType("markdown"))
-            if (
-              (leaf.view as import("obsidian").MarkdownView).file?.path === path
-            )
-              leaf.detach();
-          const file = app.vault.getFileByPath(path);
-          if (file) await app.vault.delete(file);
-        },
-        { path: searchNote, libraryWasOpen },
-      ),
-    );
-    await wideWindow(cleanup);
-    await obRun(
-      run.vaultId,
-      ({ app }, { RESOURCE_PACK_ID }) => {
-        app.setting.close();
-        delete app.plugins.manifests[RESOURCE_PACK_ID];
-        app.plugins.didChange();
-      },
-      { RESOURCE_PACK_ID },
-    );
-    await searchShows(
-      query,
-      { found: false, notice: "pack-absent" },
-      "the search to name the missing pack once the pack is gone a second time",
-    );
-
-    expect(
-      await obRun(
-        run.vaultId,
-        async ({ app, page }, { path, query }) => {
-          const file =
-            app.vault.getFileByPath(path) ?? (await app.vault.create(path, ""));
-          const leaf = app.workspace.getLeaf("tab");
-          await leaf.openFile(file);
-          app.workspace.setActiveLeaf(leaf, { focus: true });
-          (leaf.view as import("obsidian").MarkdownView).editor.focus();
-          app.commands.executeCommandById("zotlit:insert-citation");
-          const input = await page.until("the insert citation dialog", () =>
-            activeDocument.querySelector<HTMLInputElement>(".prompt-input"),
-          );
-          input.value = query;
-          input.dispatchEvent(new Event("input", { bubbles: true }));
-          const row = await page.until(
-            "the guidance where the results would be",
-            () =>
-              activeDocument.querySelector<HTMLElement>(
-                ".prompt-results .suggestion-empty:has(button)",
-              ),
-            15_000,
-          );
-          const text = row.textContent;
-          const native = window.open;
-          const opened: string[] = [];
-          window.open = (url) => {
-            opened.push(String(url));
-            return null;
-          };
-          try {
-            page.press(row.querySelector("button"), "the guidance action");
-          } finally {
-            window.open = native;
-          }
-          return { text, opened };
-        },
-        { path: searchNote, query },
-      ),
-    ).toEqual({
-      text: `${guidanceText}${run.m.settings_resource_pack_open()}`,
-      opened: [`obsidian://show-plugin?id=${RESOURCE_PACK_ID}`],
-    });
-    await obRunUntil(
-      run.vaultId,
-      () => activeDocument.querySelector(".prompt-input") === null,
       undefined,
-      {
-        what: "the insert citation dialog to close when its guidance opens the Resource Pack page",
-      },
     );
-
-    const libraryShows = (
-      what: string,
-      ready: (shown: {
-        prompt: string | null;
-        text: string | null;
-        rows: string[];
-      }) => boolean,
-    ) =>
-      obRunUntil(
+    cleanup.defer(async () => {
+      await obRun(
         run.vaultId,
-        ({ app }) => {
-          const el =
-            app.workspace.getLeavesOfType("zotlit-library")[0]?.view
-              .containerEl;
-          const prompt = el?.querySelector<HTMLElement>(
-            "[data-library-empty][data-search-component]",
-          );
-          return {
-            prompt: prompt?.getAttribute("data-search-component") ?? null,
-            text: prompt?.textContent ?? null,
-            rows: [
-              ...(el?.querySelectorAll<HTMLElement>("[data-query-item-row]") ??
-                []),
-            ].map((row) => row.getAttribute("data-query-item-row")!),
-          };
+        async ({ page: pageHelpers }) => {
+          delete pageHelpers.scratch.zotlitE2EPlugin;
         },
         undefined,
-        { ready, what },
       );
-    await obRun(
-      run.vaultId,
-      async ({ app, page }, { query }) => {
-        app.commands.executeCommandById("zotlit:open-library-view");
-        const leaf = await page.until(
-          "the Library View",
-          () =>
-            (
-              app.workspace.getLeavesOfType(
-                "zotlit-library",
-              ) as (WorkspaceLeaf & {
-                view: LibraryView;
-              })[]
-            )[0],
-          30_000,
-        );
-        await leaf.view.query.settled;
-        const input = leaf.view.contentEl.querySelector<HTMLInputElement>(
-          "[data-library-search] input",
-        )!;
-        input.focus();
-        input.value = query;
-        input.dispatchEvent(new Event("input", { bubbles: true }));
-        await leaf.view.searched;
-      },
-      { query },
-    );
-    expect(
-      await libraryShows(
-        "the Library View to show the missing search component where the results would be",
-        (shown) => shown.prompt !== null,
-      ),
-    ).toEqual({ prompt: "pack-absent", text: guidanceText, rows: [] });
+    });
     expect(
       await obRun(
         run.vaultId,
-        async ({ app, page }) => {
-          const el =
-            app.workspace.getLeavesOfType("zotlit-library")[0]!.view
-              .containerEl;
-          const native = window.open;
-          const opened: string[] = [];
-          window.open = (url) => {
-            opened.push(String(url));
-            return null;
-          };
-          try {
-            page.press(
-              el.querySelector<HTMLElement>(
-                '[data-library-empty-action="open-pack"]',
-              ),
-              "Open the Resource Pack from the Library search guidance",
-            );
-          } finally {
-            window.open = native;
-          }
-          return opened;
-        },
-        undefined,
-      ),
-    ).toEqual([`obsidian://show-plugin?id=${RESOURCE_PACK_ID}`]);
-
-    await obRun(
-      run.vaultId,
-      async ({ app }, { path, showPreview }) => {
-        const leaf = app.workspace.getLeaf("tab");
-        await leaf.setViewState({
-          type: "zotlit-template-workbench",
-          state: { file: path },
-          active: true,
-        });
-        await app.workspace.revealLeaf(leaf);
-        leaf.view.containerEl
-          .querySelector<HTMLElement>(
-            `.view-action[aria-label="${showPreview}"]`,
-          )
-          ?.click();
-      },
-      { path: template, showPreview: run.m.workbench_show_preview() },
-    );
-    await obRunUntil(
-      run.vaultId,
-      ({ page }, { path, label }) => {
-        const trigger = Array.from(
-          page.itemRow(page.workbench({ path }))?.querySelectorAll("button") ??
-            [],
-        ).find((button) => button.textContent.trim() === label);
-        if (!trigger) return false;
-        page.press(trigger, "Choose item in the item row");
-        return true;
-      },
-      { path: template, label: run.m.workbench_choose_item() },
-      { what: "the item row's Choose item" },
-    );
-    const chooserRows = (what: string, ready: (rows: string[]) => boolean) =>
-      obRunUntil(
-        run.vaultId,
-        (_, { query }) => {
-          const input =
-            activeDocument.querySelector<HTMLInputElement>(".prompt input");
-          if (!input) return null;
-          if (input.value !== query) {
-            input.value = query;
-            input.dispatchEvent(new Event("input", { bubbles: true }));
-            return null;
-          }
-          const rows = [
-            ...activeDocument.querySelectorAll<HTMLElement>(
-              ".prompt .suggestion-item",
-            ),
-          ];
-          if (rows.some((row) => row.closest("[aria-busy]"))) return null;
-          return rows.map((row) => row.textContent);
-        },
-        { query },
-        { ready: (rows) => rows !== null && ready(rows), what },
-      );
-    await chooserRows(
-      "the Workbench item chooser to show the missing search component in place of results",
-      (rows) => rows.some((text) => text.includes(guidanceText)),
-    );
-
-    await installPack("none");
-    await chooserRows(
-      "the open Workbench item chooser to list the paper once the pack is back, with no keystroke",
-      (rows) =>
-        rows.some((text) => text.includes(CHINESE_TITLE_ITEM.title)) &&
-        !rows.some((text) => text.includes(guidanceText)),
-    );
-    await libraryShows(
-      "the open Library View to leave the missing search component once the pack is back, with no keystroke",
-      (shown) => shown.prompt === null,
-    );
-    await pressPromptKey(run.vaultId, "Escape");
-    await obRun(run.vaultId, async ({ app }) => {
-      const leaf = app.workspace.getLeavesOfType("zotlit-library")[0]!;
-      app.workspace.setActiveLeaf(leaf, { focus: true });
-      await app.workspace.revealLeaf(leaf);
-    });
-    const { groupID } = LIBRARIES.find(
-      ({ libraryID }) => libraryID === CHINESE_TITLE_ITEM.libraryID,
-    )!;
-    const paperRow =
-      groupID === null
-        ? CHINESE_TITLE_ITEM.key
-        : `${CHINESE_TITLE_ITEM.key}g${groupID}`;
-    expect(
-      await libraryShows(
-        "the Library View to list the paper that the search found with no keystroke",
-        (shown) => shown.rows.includes(paperRow),
-      ),
-    ).toMatchObject({ prompt: null, text: null });
-  }, 420_000);
-
-  it("removes the downloaded Managed Binaries and the dismissed install offers on the first start after the update, one time, and leaves the researcher with the Resource Pack to install", async () => {
-    await using cleanup = new AsyncDisposableStack();
-    await keepRunPack(run.vaultId, { file: false });
-    cleanup.defer(() =>
-      restoreRunPack(run.vaultId, run.m.notice_resource_pack()),
-    );
-    cleanup.defer(() => removeDownloadedBinaries(run.vaultId));
-    await obRun(
-      run.vaultId,
-      async ({ app }, { RESOURCE_PACK_ID }) => {
-        delete app.plugins.manifests[RESOURCE_PACK_ID];
-      },
-      { RESOURCE_PACK_ID },
-    );
-    await seedDownloadedBinaries(run.vaultId);
-    expect(await downloadedBinaries(run.vaultId)).toMatchObject({
-      folders: ["chinese-segmenter", "pandoc-engine"],
-      dismissed: [
-        "zotlit-chinese-segmenter-declined",
-        "zotlit-pandoc-engine-declined",
-      ],
-    });
-
-    expect(await restartZotlit(run.vaultId, { asUpdated: true })).toBe(
-      "removed",
-    );
-
-    expect(await downloadedBinaries(run.vaultId)).toEqual({
-      folders: null,
-      dismissed: [],
-      cleaned: true,
-    });
-    expect(
-      await obRunUntil(
-        run.vaultId,
         async ({ zotlit }) => {
-          const { itemLookup, pandocEngine } = zotlit.services;
-          const state = itemLookup.state();
-          return [
-            state._tag === "ComponentMissing" ? state.cause.kind : state._tag,
-            (await pandocEngine.runPromise(pandocEngine.binary.check)).kind,
-          ];
+          return await zotlit.services.chineseSegmenter
+            .runPromise(zotlit.services.chineseSegmenter.binary.install)
+            .then(function () {
+              return zotlit.services.chineseSegmenter.runSync(
+                zotlit.services.chineseSegmenter.binary.getStatus,
+              ).kind;
+            });
         },
         undefined,
-        {
-          ready: ([search]) => search === "pack-absent",
-          what: "the state of search to name the missing pack after the restart",
-        },
+        { timeoutMs: 120000 },
       ),
-    ).toEqual(["pack-absent", "pack-absent"]);
+    ).toBe("installed");
     await obRunUntil(
       run.vaultId,
-      async ({ zotlit }, { searchTerm, title }) => {
-        await zotlit.services.itemLookup.search(searchTerm);
-        return [...document.querySelectorAll<HTMLElement>(".notice")]
-          .map((notice) => notice.textContent)
-          .filter((text) => text.includes(title))
-          .map((text) =>
-            text.slice(text.indexOf(title) + title.length).trimStart(),
-          );
+      async ({ zotlit }, { searchTerm, firstItemID }) => {
+        const hits = await zotlit.services.itemLookup.search(searchTerm);
+        return hits.some(function (hit) {
+          return hit.item.itemID === firstItemID;
+        });
       },
-      { searchTerm: "流域", title: run.m.notice_resource_pack() },
+      { searchTerm: "流域", firstItemID: added.firstItemID },
       {
-        ready: (value) =>
-          value.length === 1 &&
-          value[0] ===
-            run.m.settings_resource_pack_status_absent() +
-              run.m.settings_resource_pack_open(),
-        what: "a search to show the one notice that names the Resource Pack to install",
+        what: "the first item to appear in lookup results for the Chinese search term after the segmenter install",
       },
     );
 
-    await seedDownloadedBinaries(run.vaultId);
-    expect(await restartZotlit(run.vaultId, { asUpdated: false })).toBe(
-      "skipped",
+    await obRun(
+      run.vaultId,
+      async ({ zotlit }) => {
+        return await zotlit.services.chineseSegmenter
+          .runPromise(zotlit.services.chineseSegmenter.binary.uninstall)
+          .then(function () {
+            return true;
+          });
+      },
+      undefined,
     );
-
-    expect(await downloadedBinaries(run.vaultId)).toEqual({
-      folders: ["chinese-segmenter", "pandoc-engine"],
-      dismissed: [
-        "zotlit-chinese-segmenter-declined",
-        "zotlit-pandoc-engine-declined",
-      ],
-      cleaned: true,
-    });
-  }, 300_000);
+    await obRunUntil(
+      run.vaultId,
+      async ({ zotlit }, { searchTerm, firstItemID }) => {
+        const hits = await zotlit.services.itemLookup.search(searchTerm);
+        return hits.some(function (hit) {
+          return hit.item.itemID === firstItemID;
+        });
+      },
+      { searchTerm: "流域", firstItemID: added.firstItemID },
+      {
+        ready: (value) => value === false,
+        what: "the Chinese search term to stop matching the first item in lookup results",
+      },
+    );
+    expect(
+      await obRun(
+        run.vaultId,
+        async ({ zotlit }, { searchTerm, firstItemID }) => {
+          const hits = await zotlit.services.itemLookup.search(searchTerm);
+          return hits.some(function (hit) {
+            return hit.item.itemID === firstItemID;
+          });
+        },
+        { searchTerm: "长江流域", firstItemID: added.firstItemID },
+      ),
+    ).toBe(true);
+    expect(
+      await obRun(
+        run.vaultId,
+        async ({ app, page: pageHelpers }) => {
+          return (
+            pageHelpers.scratch.zotlitE2EPlugin === app.plugins.plugins.zotlit
+          );
+        },
+        undefined,
+      ),
+    ).toBe(true);
+  }, 180_000);
 
   it("writes the database worker's log records to the plugin's log file at the configured level", async () => {
+    /** Note where the log file ends, then refresh the database. */
+
+    /**
+     * Once the refresh's `Opened Zotero database` record is in the file, the
+     * count of `DEBUG` records the refresh added under categories only the
+     * database worker logs to; `pending` before.
+     */
+
+    /** Refresh, and count its worker `DEBUG` records once they are written. */
     const workerDebugRecordsOfARefresh = async () => {
       await obRun(
         run.vaultId,
@@ -2775,11 +2358,7 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
               .split("\n")
               .filter(Boolean)
               .map(function (line) {
-                return pageHelpers.json<{
-                  message: string;
-                  level: string;
-                  logger: string;
-                }>(line);
+                return JSON.parse(line);
               });
             if (
               !added.some(function (record) {
@@ -2843,12 +2422,16 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
           what: "the zotlit.log.jsonl log file to exist in the plugin folder",
         },
       );
+      // At `debug`, the worker's read snapshot and Item Index records reach the file.
       expect(
         await waitFor(
           async () => Number(await workerDebugRecordsOfARefresh()) > 0,
           10,
         ),
       ).toBe(true);
+      // At `info`, the worker forwards its `Opened Zotero database` record and
+      // none of them. The level reaches the worker after the settings change,
+      // so a refresh repeats until it does.
       await obRun(
         run.vaultId,
         async ({ zotlit }) => {
@@ -2878,6 +2461,8 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
   }, 180_000);
 
   it("removes every ZotLit vault and metadata cache handler as ZotLit is disabled, while its database worker still closes", async () => {
+    // ZotLit's handlers are the entries its enable adds to the listener
+    // lists. The worker may take seconds to close; the handlers go at once.
     const survivors = await obRun(
       run.vaultId,
       async ({ app }) => {

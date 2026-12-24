@@ -1,17 +1,17 @@
+// Real PDF navigation, with the ledger and rendered Recent order as observers.
 import { DatabaseSync } from "node:sqlite";
 import { expect } from "vitest";
 
 import { obRun, obRunUntil } from "./obsidian-cli.ts";
 import { cli } from "./obsidian-cli.ts";
-import type {
-  PagePdfReaderView,
-  FileExplorerView,
-} from "./page-notes-types.ts";
+import type { PagePdfView, FileExplorerView } from "./page-notes-types.ts";
 
 const path = "attachments/rougier-2014.pdf";
 const itemKey = "RUGIER24";
 const attachmentKey = "RGRPDF24";
 
+// Failure modes: an open route misses its parent; restoration counts as a read;
+// page renders count as turns; close is missed; a standalone PDF records a Use.
 export async function verifyPdfReads(
   vaultId: string,
   databasePath: string,
@@ -19,18 +19,14 @@ export async function verifyPdfReads(
 ) {
   const saved = await obRun(
     vaultId,
-    async ({ app, zotlit, page }) => {
-      return {
-        layout: JSON.stringify(app.workspace.getLayout()),
-        document:
-          zotlit.services.bridge.runSync(zotlit.services.settings.current)[
-            "library.document"
-          ] ?? null,
-        takeover: page.reader.takeover(),
-        ledger: JSON.stringify(
-          app.loadLocalStorage("zotlit-use-ledger") ?? null,
+    async ({ app, zotlit }) => {
+      return JSON.stringify({
+        layout: app.workspace.getLayout(),
+        settings: zotlit.services.bridge.runSync(
+          zotlit.services.settings.current,
         ),
-      };
+        ledger: app.loadLocalStorage("zotlit-use-ledger") ?? null,
+      });
     },
     undefined,
   );
@@ -55,7 +51,7 @@ export async function verifyPdfReads(
         for (let i = 0; i < 200 && stillOpen(); i++)
           await new Promise((r) => setTimeout(r, 25));
         if (stillOpen()) throw new Error("The ZotLit services did not close");
-        app.saveLocalStorage("zotlit-use-ledger", JSON.parse(saved.ledger));
+        app.saveLocalStorage("zotlit-use-ledger", JSON.parse(saved).ledger);
         await app.plugins.enablePlugin("zotlit");
         return JSON.stringify(
           Object.fromEntries(
@@ -75,7 +71,7 @@ export async function verifyPdfReads(
       },
       { saved },
     );
-    expect(JSON.parse(restored)).toEqual(JSON.parse(saved.ledger) ?? {});
+    expect(JSON.parse(restored)).toEqual(JSON.parse(saved).ledger ?? {});
   });
   cleanup.defer(async () => {
     db.prepare("UPDATE itemAttachments SET parentItemID=? WHERE itemID=?").run(
@@ -84,26 +80,26 @@ export async function verifyPdfReads(
     );
     await obRun(
       vaultId,
-      async ({ app, zotlit, page }, { saved }) => {
+      async ({ app, zotlit }, { savedJson }) => {
         const s = zotlit.services;
         (
           app.workspace.getLeavesOfType(
-            page.reader.viewType,
+            "pdf",
           ) as (import("obsidian").WorkspaceLeaf & {
-            view: PagePdfReaderView;
+            view: PagePdfView;
           })[]
         ).forEach((l) => l.detach());
+        const saved = JSON.parse(savedJson);
         s.bridge.runSync(
           s.settings.update({
-            "library.document": saved.document,
+            "library.document": saved.settings["library.document"] ?? null,
           }),
         );
-        await page.reader.setTakeover(saved.takeover);
         await s.bridge.runPromise(s.settings.flush);
-        await app.workspace.changeLayout(JSON.parse(saved.layout));
+        await app.workspace.changeLayout(saved.layout);
         await s.bridge.runPromise(s.zoteroReads.refresh);
       },
-      { saved },
+      { savedJson: saved },
     );
   });
   await obRun(
@@ -113,9 +109,9 @@ export async function verifyPdfReads(
       const s = zotlit.services;
       (
         app.workspace.getLeavesOfType(
-          page.reader.viewType,
+          "pdf",
         ) as (import("obsidian").WorkspaceLeaf & {
-          view: PagePdfReaderView;
+          view: PagePdfView;
         })[]
       ).forEach((l) => l.detach());
       (
@@ -165,14 +161,15 @@ export async function verifyPdfReads(
         () => {
           const leaf = (
             app.workspace.getLeavesOfType(
-              page.reader.viewType,
+              "pdf",
             ) as (import("obsidian").WorkspaceLeaf & {
-              view: PagePdfReaderView;
+              view: PagePdfView;
             })[]
           ).find((l) => l.view.file?.path === notePath);
           return (
-            (leaf?.view.reader?.state.get().pageCount ?? 0) > 0 &&
-            leaf!.view.reader!.state.get().status === "ready" &&
+            (leaf?.view.viewer?.child?.pdfViewer?.pdfViewer?.pagesCount ?? 0) >
+              0 &&
+            leaf!.view.viewer.child.getPage(1)?.pdfPage &&
             s.bridge
               .runSync(s.pdfAnnotationEditor.bindings)
               .find((b) => b.filePath === notePath)?.session?.target
@@ -264,9 +261,14 @@ export async function verifyPdfReads(
           .querySelector<HTMLElement>(".prompt .suggestion-item")
           ?.textContent.includes("Ten Simple Rules for Better Figures"),
       );
-      page.input.legacyKeydown(
-        activeDocument.querySelector<HTMLElement>(".prompt input")!,
-        "Escape",
+      activeDocument.querySelector<HTMLElement>(".prompt input")!.dispatchEvent(
+        new KeyboardEvent("keydown", {
+          key: "Escape",
+          code: "Escape",
+          keyCode: 27,
+          which: 27,
+          bubbles: true,
+        }),
       );
     },
     undefined,
@@ -295,6 +297,10 @@ export async function verifyPdfReads(
       undefined,
     )
   )[itemKey]!;
+  // A real page transition reaches PDF.js's pagechanging event; rendering and
+  // immediate turns stay inside the five-minute limit established by open.
+  // PDF.js reopens a document at its last position, which every vault of the
+  // app shares through localStorage, so the target is a page the reader is not on.
   await obRun(
     vaultId,
     async ({ app, page }) => {
@@ -302,26 +308,28 @@ export async function verifyPdfReads(
 
       const view = (
         app.workspace.getLeavesOfType(
-          page.reader.viewType,
+          "pdf",
         ) as (import("obsidian").WorkspaceLeaf & {
-          view: PagePdfReaderView;
+          view: PagePdfView;
         })[]
       )[0]!.view;
-      const reader = view.reader!;
-      await reader.whenReady();
+      const reader = view.viewer.child;
+      // PDF.js's own move to the reopen position belongs to its initial view.
+      await until(
+        "PDF initial view",
+        () => reader.pdfViewer.isInitialViewSet === true,
+      );
       page.scratch.pageChanges = 0;
-      reader.on("page-change", ({ cause }) => {
-        if (cause !== "restore") page.scratch.pageChanges!++;
-      });
-      const from = reader.state.get().pageIndex + 1;
-      const pageOtherThanRestored = from === 1 ? 2 : 1;
-      await reader.navigate(`#page=${pageOtherThanRestored}`);
+      reader.on("pagechanging", () => page.scratch.pageChanges!++);
+      const from = reader.pdfViewer.pdfViewer.currentPageNumber;
+      const target = from === 1 ? 2 : 1;
+      reader.applySubpath(`#page=${target}`);
       try {
         await until("real page change", () => page.scratch.pageChanges! > 0);
       } catch (error) {
-        const now = reader.state.get().pageIndex + 1;
+        const now = reader.pdfViewer.pdfViewer.currentPageNumber;
         throw new Error(
-          `No page change from page ${from} to ${pageOtherThanRestored}: now on page ${now} (rendered ${reader.pageAt(now - 1)?.rendered}), ${page.scratch.pageChanges} events`,
+          `No pagechanging from page ${from} to ${target}: now on page ${now} (renderingState ${reader.getPage(now)?.renderingState}), isInitialViewSet ${reader.pdfViewer.isInitialViewSet}, ${page.scratch.pageChanges} events`,
           { cause: error },
         );
       }
@@ -365,14 +373,15 @@ export async function verifyPdfReads(
         () => {
           const leaf = (
             app.workspace.getLeavesOfType(
-              page.reader.viewType,
+              "pdf",
             ) as (import("obsidian").WorkspaceLeaf & {
-              view: PagePdfReaderView;
+              view: PagePdfView;
             })[]
           ).find((l) => l.view.file?.path === notePath);
           return (
-            (leaf?.view.reader?.state.get().pageCount ?? 0) > 0 &&
-            leaf!.view.reader!.state.get().status === "ready" &&
+            (leaf?.view.viewer?.child?.pdfViewer?.pdfViewer?.pagesCount ?? 0) >
+              0 &&
+            leaf!.view.viewer.child.getPage(1)?.pdfPage &&
             s.bridge
               .runSync(s.pdfAnnotationEditor.bindings)
               .find((b) => b.filePath === notePath)?.session?.target
@@ -421,14 +430,15 @@ export async function verifyPdfReads(
         () => {
           const leaf = (
             app.workspace.getLeavesOfType(
-              page.reader.viewType,
+              "pdf",
             ) as (import("obsidian").WorkspaceLeaf & {
-              view: PagePdfReaderView;
+              view: PagePdfView;
             })[]
           ).find((l) => l.view.file?.path === notePath);
           return (
-            (leaf?.view.reader?.state.get().pageCount ?? 0) > 0 &&
-            leaf!.view.reader!.state.get().status === "ready" &&
+            (leaf?.view.viewer?.child?.pdfViewer?.pdfViewer?.pagesCount ?? 0) >
+              0 &&
+            leaf!.view.viewer.child.getPage(1)?.pdfPage &&
             s.bridge
               .runSync(s.pdfAnnotationEditor.bindings)
               .find((b) => b.filePath === notePath)?.session?.target
@@ -437,17 +447,23 @@ export async function verifyPdfReads(
         },
         20000,
       );
+      // The restored reader settles: PDF.js moves it to the position the
+      // document reopens at, then paints that page.
       const reader = (
         app.workspace.getLeavesOfType(
-          page.reader.viewType,
+          "pdf",
         ) as (import("obsidian").WorkspaceLeaf & {
-          view: PagePdfReaderView;
+          view: PagePdfView;
         })[]
-      ).find((l) => l.view.file?.path === notePath)!.view.reader!;
-      await reader.whenReady();
+      ).find((l) => l.view.file?.path === notePath)!.view.viewer.child;
+      // PDF.js `RenderingStates.FINISHED`.
+      const RENDERING_FINISHED = 3;
       await until(
         "restored PDF settled",
-        () => reader.pageAt(reader.state.get().pageIndex)?.rendered,
+        () =>
+          reader.pdfViewer.isInitialViewSet === true &&
+          reader.getPage(reader.pdfViewer.pdfViewer.currentPageNumber)
+            ?.renderingState === RENDERING_FINISHED,
         20000,
       );
     },
@@ -481,15 +497,19 @@ export async function verifyPdfReads(
   ).toEqual(firstRead);
   await obRun(
     vaultId,
-    async ({ app, page }) => {
+    async ({ app }) => {
       const reader = (
         app.workspace.getLeavesOfType(
-          page.reader.viewType,
+          "pdf",
         ) as (import("obsidian").WorkspaceLeaf & {
-          view: PagePdfReaderView;
+          view: PagePdfView;
         })[]
-      )[0]!.view.reader!;
-      await reader.redraw(reader.state.get().pageIndex);
+      )[0]!.view.viewer.child;
+      const pdfPage = reader.getPage(
+        reader.pdfViewer.pdfViewer.currentPageNumber,
+      );
+      pdfPage!.reset();
+      await pdfPage!.draw();
     },
     undefined,
   );
@@ -519,6 +539,8 @@ export async function verifyPdfReads(
       )
     )[itemKey],
   ).toEqual(firstRead);
+  // The restored reader may turn pages later. A fresh plugin has no page
+  // throttle history, so this real transition proves the subscription records.
   await obRun(
     vaultId,
     async ({ app, zotlit, page }, { itemKey, firstInstant }) => {
@@ -526,13 +548,15 @@ export async function verifyPdfReads(
       const s = zotlit.services;
       const reader = (
         app.workspace.getLeavesOfType(
-          page.reader.viewType,
+          "pdf",
         ) as (import("obsidian").WorkspaceLeaf & {
-          view: PagePdfReaderView;
+          view: PagePdfView;
         })[]
-      )[0]!.view.reader!;
-      await reader.navigate(
-        reader.state.get().pageIndex === 0 ? "#page=2" : "#page=1",
+      )[0]!.view.viewer.child;
+      reader.applySubpath(
+        reader.pdfViewer.pdfViewer.currentPageNumber === 1
+          ? "#page=2"
+          : "#page=1",
       );
       await until(
         "page read",
@@ -570,12 +594,12 @@ export async function verifyPdfReads(
   )[itemKey]!;
   await obRun(
     vaultId,
-    async ({ app, page }) => {
+    async ({ app }) => {
       (
         app.workspace.getLeavesOfType(
-          page.reader.viewType,
+          "pdf",
         ) as (import("obsidian").WorkspaceLeaf & {
-          view: PagePdfReaderView;
+          view: PagePdfView;
         })[]
       ).forEach((l) => l.detach());
       app.workspace.requestActiveLeafEvents.run();
@@ -636,7 +660,6 @@ export async function verifyPdfReads(
     vaultId,
     async ({ app, page }, { path }) => {
       const { until } = page;
-      await page.reader.setTakeover(true);
 
       const leaf = (
         app.workspace.getLeavesOfType(
@@ -666,14 +689,15 @@ export async function verifyPdfReads(
         () => {
           const leaf = (
             app.workspace.getLeavesOfType(
-              page.reader.viewType,
+              "pdf",
             ) as (import("obsidian").WorkspaceLeaf & {
-              view: PagePdfReaderView;
+              view: PagePdfView;
             })[]
           ).find((l) => l.view.file?.path === notePath);
           return (
-            (leaf?.view.reader?.state.get().pageCount ?? 0) > 0 &&
-            leaf!.view.reader!.state.get().status === "ready" &&
+            (leaf?.view.viewer?.child?.pdfViewer?.pdfViewer?.pagesCount ?? 0) >
+              0 &&
+            leaf!.view.viewer.child.getPage(1)?.pdfPage &&
             s.bridge
               .runSync(s.pdfAnnotationEditor.bindings)
               .find((b) => b.filePath === notePath)?.session?.target
@@ -713,18 +737,20 @@ export async function verifyPdfReads(
   ).not.toBe(closed.instant);
   await obRun(
     vaultId,
-    async ({ app, page }) => {
+    async ({ app }) => {
       (
         app.workspace.getLeavesOfType(
-          page.reader.viewType,
+          "pdf",
         ) as (import("obsidian").WorkspaceLeaf & {
-          view: PagePdfReaderView;
+          view: PagePdfView;
         })[]
       ).forEach((l) => l.detach());
       app.workspace.requestActiveLeafEvents.run();
     },
     undefined,
   );
+  // Turn the Fixture Attachment into a standalone one, then reload the plugin
+  // to resolve it from the actual database rather than an old held path index.
   db.prepare("UPDATE itemAttachments SET parentItemID=NULL WHERE itemID=?").run(
     attachment.itemID,
   );
@@ -768,14 +794,15 @@ export async function verifyPdfReads(
         () => {
           const leaf = (
             app.workspace.getLeavesOfType(
-              page.reader.viewType,
+              "pdf",
             ) as (import("obsidian").WorkspaceLeaf & {
-              view: PagePdfReaderView;
+              view: PagePdfView;
             })[]
           ).find((l) => l.view.file?.path === notePath);
           return (
-            (leaf?.view.reader?.state.get().pageCount ?? 0) > 0 &&
-            leaf!.view.reader!.state.get().status === "ready" &&
+            (leaf?.view.viewer?.child?.pdfViewer?.pdfViewer?.pagesCount ?? 0) >
+              0 &&
+            leaf!.view.viewer.child.getPage(1)?.pdfPage &&
             s.bridge
               .runSync(s.pdfAnnotationEditor.bindings)
               .find((b) => b.filePath === notePath)?.session?.target
@@ -800,30 +827,25 @@ export async function verifyPdfReads(
   ).toMatchObject({ attachmentKey, itemKey: null });
   await obRun(
     vaultId,
-    async ({ app, page }) => {
-      const reader = (
+    async ({ app }) => {
+      (
         app.workspace.getLeavesOfType(
-          page.reader.viewType,
+          "pdf",
         ) as (import("obsidian").WorkspaceLeaf & {
-          view: PagePdfReaderView;
+          view: PagePdfView;
         })[]
-      )[0]!.view.reader!;
-      await reader.navigate("#page=2");
-      await page.until(
-        "the standalone Attachment on page 2",
-        () => reader.state.get().pageIndex === 1,
-      );
+      )[0]!.view.viewer.child.applySubpath("#page=2");
     },
     undefined,
   );
   await obRun(
     vaultId,
-    async ({ app, page }) => {
+    async ({ app }) => {
       (
         app.workspace.getLeavesOfType(
-          page.reader.viewType,
+          "pdf",
         ) as (import("obsidian").WorkspaceLeaf & {
-          view: PagePdfReaderView;
+          view: PagePdfView;
         })[]
       ).forEach((l) => l.detach());
       app.workspace.requestActiveLeafEvents.run();

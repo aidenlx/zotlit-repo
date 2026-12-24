@@ -1,16 +1,16 @@
-import type {
-  WorkbenchHost,
-  WorkbenchLibrary,
-  WorkbenchMatchResult,
-} from "#obsidian/workbench-ui/index.tsx";
+// Match vocabulary spans every Library in the pinned live database.
 import { Effect } from "effect";
 
 import { planItemFilter, testItemSeed } from "@zotlit/item-query";
-import type { ItemMatchError } from "@zotlit/notes/core/profile-selection/item-matches.ts";
 import { ItemMatchQuery } from "@zotlit/notes/core/profile-selection/item-matches.ts";
 import { readerText } from "@zotlit/obsidian-kit/reader-diagnostic.ts";
 import type { ReaderDiagnosticSource } from "@zotlit/obsidian-kit/reader-diagnostic.ts";
 import type { ViewRunner } from "@zotlit/obsidian-kit/view-runner.ts";
+import type {
+  WorkbenchHost,
+  WorkbenchLibrary,
+  WorkbenchMatchResult,
+} from "@zotlit/workbench/ui";
 import { ZoteroReads } from "@zotlit/zotero-reads/client/service.ts";
 import {
   resolveLibraryScope,
@@ -21,6 +21,11 @@ import { formatIndexedKey, parseIndexedKey } from "@zotlit/zotero-types/keys";
 import { getSampleItem } from "#core/editor/selection-data.ts";
 import { hostEffect } from "#obsidian/editor/host.tsx";
 
+/**
+ * The Match vocabulary and test, each forked on the runner of the mount that
+ * reads it: its interrupt stops the read under it. The Workbench shows the
+ * Match pane twice, and each copy reads at once.
+ */
 export function createMatchData(
   provide: ViewRunner["provide"],
 ): WorkbenchHost["matchData"] {
@@ -40,8 +45,7 @@ export function createMatchData(
         Effect.scoped(
           Effect.gen(function* () {
             const reads = yield* (yield* ZoteroReads).snapshot;
-            const librariesResult = yield* reads.Libraries({});
-            const libraries = resolveLibraryScope(librariesResult, {
+            const libraries = resolveLibraryScope(yield* reads.Libraries({}), {
               mode: "all",
             }).available;
             const paths = yield* reads.CollectionPaths({
@@ -57,8 +61,7 @@ export function createMatchData(
         Effect.scoped(
           Effect.gen(function* () {
             const reads = yield* (yield* ZoteroReads).snapshot;
-            const libraries = yield* reads.Libraries({});
-            return resolveLibraryScope(libraries, {
+            return resolveLibraryScope(yield* reads.Libraries({}), {
               mode: "all",
             }).available.map((library) => ({
               id: selectorKey(library.selector) as WorkbenchLibrary["id"],
@@ -80,10 +83,14 @@ export function createMatchData(
   };
 }
 
+/**
+ * Whether the Item matches `filter`, as Profile selection tests it: a sample
+ * Item in memory, from its seed, and a real Item through ZotLit Query.
+ */
 const testMatch = Effect.fn("TemplateWorkbench.testMatch")(function* (
   indexedKey: string,
   filter: string,
-): Effect.fn.Return<WorkbenchMatchResult, ItemMatchError, ItemMatchQuery> {
+): Effect.fn.Return<WorkbenchMatchResult, unknown, ItemMatchQuery> {
   const planned = planItemFilter(filter);
   if (!("matches" in planned)) return problem(planned);
   const sample = getSampleItem(indexedKey);
@@ -105,6 +112,7 @@ const testMatch = Effect.fn("TemplateWorkbench.testMatch")(function* (
     : { kind: "result", matched: row.matched[0] === true };
 });
 
+/** A Diagnostic as the Match tab shows it, on its condition where it has one. */
 function problem(
   diagnostic: ReaderDiagnosticSource & {
     location?: { span?: { from: number; to: number } };

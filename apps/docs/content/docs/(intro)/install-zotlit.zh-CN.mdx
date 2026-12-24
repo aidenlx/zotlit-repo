@@ -4,10 +4,10 @@ searchTitle: "安装 ZotLit：面向 Obsidian 的 Zotero 插件"
 description: "从 Obsidian 第三方插件市场安装 ZotLit，在 Obsidian 中读取 Zotero 文库。仅支持桌面端；需要 Obsidian 1.15.1 及安装程序 1.13.4 或更高版本。"
 ---
 
-import { Callout } from "#components/callout.tsx";
-import { Tabs, Tab } from "#components/tabs.tsx";
-import { VersionLedger } from "#components/version-ledger.tsx";
-import { ActionLink } from "#components/action-link.tsx";
+import { Callout } from "@/components/callout";
+import { Tabs, Tab } from "@/components/tabs";
+import { VersionLedger } from "@/components/version-ledger";
+import { ActionLink } from "@/components/action-link";
 import { Steps, Step } from "fumadocs-ui/components/steps";
 
 ZotLit 是一款仅支持桌面端的 Obsidian 插件。它可在 Windows、macOS 和 Linux 上运行；不支持移动端。
@@ -19,7 +19,7 @@ ZotLit 是一款仅支持桌面端的 Obsidian 插件。它可在 Windows、macO
 ## 安装插件 [#install-the-plugin]
 
 <Tabs items={["稳定版", "预发布版"]} updateAnchor>
-  <Tab id="stable" value="稳定版" keepMounted>
+  <Tab id="stable" value="稳定版">
     <VersionLedger app="obsidian" channel="stable" />
 
     你可以在 Obsidian 第三方插件市场中找到 ZotLit：[查看 ZotLit](https://community.obsidian.md/plugins/zotlit)。
@@ -40,7 +40,7 @@ ZotLit 是一款仅支持桌面端的 Obsidian 插件。它可在 Windows、macO
     </Steps>
 
   </Tab>
-  <Tab id="pre-release" value="预发布版" keepMounted>
+  <Tab id="pre-release" value="预发布版">
     <VersionLedger app="obsidian" channel="pre-release" />
 
     BRAT（Beta Reviewers Auto-update Tester）是一款 Obsidian 插件，用于安装并自动更新来自 GitHub 的预发布版本。如果你想在更新进入第三方插件市场前先行测试，可以使用 BRAT。

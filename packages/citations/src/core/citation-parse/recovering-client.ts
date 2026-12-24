@@ -1,23 +1,14 @@
-import {
-  Deferred,
-  Effect,
-  Exit,
-  Fiber,
-  Ref,
-  Schedule,
-  Schema,
-  Scope,
-  SubscriptionRef,
-} from "effect";
+// Owns scoped worker recovery and bounded requests across connection lifetimes.
+import { Deferred, Effect, Exit, Fiber, Ref, Schedule, Scope } from "effect";
 
 import { withLogCategory } from "@zotlit/plugin-kernel/effect-log.ts";
 import { isScopeClosed } from "@zotlit/plugin-kernel/effect-scope.ts";
 
-import type { CitationParseClient, ParseError } from "./client.ts";
-import { ParseFailed, ParseSuperseded, ParseWorkerDied } from "./client.ts";
+import { ParseFailed, ParseWorkerDied } from "./client.ts";
+import type { ParseClient, ParseRequest } from "./client.ts";
 import type { ParseConnection } from "./worker-host.ts";
 
-export interface RecoveringParseClient extends CitationParseClient {
+export interface RecoveringParseClient extends ParseClient {
   readonly start: Effect.Effect<void>;
 }
 
@@ -32,21 +23,19 @@ export const makeRecoveringParseClient = Effect.fnUntraced(function* (
   };
   const available = yield* Ref.make(Deferred.makeUnsafe<Live>());
   const started = yield* Ref.make(false);
-  const connected = yield* SubscriptionRef.make(0);
 
   const serve = Effect.gen(function* () {
     const attemptScope = yield* Scope.Scope;
     const connectionScope = yield* Scope.fork(attemptScope);
     const connection = yield* Scope.provide(connect, connectionScope);
     const replaced = yield* Deferred.make<void>();
-    const availableValue = yield* Ref.get(available);
-    yield* Deferred.succeed(availableValue, {
+    yield* Deferred.succeed(yield* Ref.get(available), {
       connection,
       replaced,
       scope: connectionScope,
     });
-    yield* SubscriptionRef.update(connected, (count) => count + 1);
     const death = yield* connection.died;
+    // Publish the new wait before releasing requests from the dead connection.
     yield* Ref.set(available, Deferred.makeUnsafe<Live>());
     yield* Deferred.succeed(replaced, undefined);
     yield* Scope.close(connectionScope, Exit.void);
@@ -61,26 +50,23 @@ export const makeRecoveringParseClient = Effect.fnUntraced(function* (
     ),
   );
 
-  const run = Effect.fnUntraced(
-    function* <A>(
-      call: (connection: ParseConnection) => Effect.Effect<A, ParseError>,
-    ) {
+  const parse = Effect.fnUntraced(
+    function* (request: ParseRequest) {
       if (isScopeClosed(lifetimeScope)) {
-        return yield* ParseFailed.make({
+        return yield* new ParseFailed({
           message: "Parse worker unavailable",
         });
       }
-      const availableValue = yield* Ref.get(available);
-      const live = yield* Deferred.await(availableValue).pipe(
+      const live = yield* Deferred.await(yield* Ref.get(available)).pipe(
         Effect.timeoutOrElse({
           duration: "15 seconds",
           orElse: () =>
             Effect.fail(
-              ParseFailed.make({ message: "Parse worker unavailable" }),
+              new ParseFailed({ message: "Parse worker unavailable" }),
             ),
         }),
       );
-      const attempt = call(live.connection).pipe(
+      const attempt = live.connection.parse(request).pipe(
         Effect.timeoutOrElse({
           duration: "15 seconds",
           orElse: () =>
@@ -88,7 +74,7 @@ export const makeRecoveringParseClient = Effect.fnUntraced(function* (
               Effect.andThen(Deferred.await(live.replaced)),
               Effect.andThen(
                 Effect.fail(
-                  ParseFailed.make({ message: "Citation parse timed out" }),
+                  new ParseFailed({ message: "Citation parse timed out" }),
                 ),
               ),
             ),
@@ -97,6 +83,7 @@ export const makeRecoveringParseClient = Effect.fnUntraced(function* (
           Effect.andThen(Deferred.await(live.replaced), Effect.fail(error)),
         ),
       );
+      // The connection deadline belongs to its scope, not a caller that abandons the note.
       const fiber = yield* attempt.pipe(
         Effect.forkIn(lifetimeScope, { startImmediately: true }),
       );
@@ -104,7 +91,7 @@ export const makeRecoveringParseClient = Effect.fnUntraced(function* (
     },
     Effect.retry({
       times: 2,
-      while: (error) => Schema.is(ParseWorkerDied)(error),
+      while: (error) => error instanceof ParseWorkerDied,
     }),
   );
 
@@ -122,27 +109,13 @@ export const makeRecoveringParseClient = Effect.fnUntraced(function* (
         Effect.forkIn(lifetimeScope, { startImmediately: true }),
       );
     }).pipe(Effect.withSpan("RecoveringParseClient.start")),
-    connections: SubscriptionRef.changes(connected),
-    index: (appId, request) =>
-      run((connection) => connection.index(appId, request)),
-    restore: (appId) => run((connection) => connection.restore(appId)),
-    records: (appId, paths) =>
-      run((connection) => connection.records(appId, paths)),
-    document: (appId, path) =>
-      run((connection) => connection.document(appId, path)),
-    move: (appId, oldPath, path) =>
-      run((connection) => connection.move(appId, oldPath, path)),
-    drop: (appId, path) => run((connection) => connection.drop(appId, path)),
-    clear: (appId) => run((connection) => connection.clear(appId)),
-    parse: (request, isCurrent) =>
-      run((connection) => connection.parse(request, isCurrent)).pipe(
+    parse: (request) =>
+      parse(request).pipe(
         Effect.tapError((error) =>
-          Schema.is(ParseSuperseded)(error)
-            ? Effect.void
-            : Effect.logWarning("Citation parse abandoned").pipe(
-                Effect.annotateLogs({ path: request.path, error }),
-                withLogCategory("citation-parse"),
-              ),
+          Effect.logWarning("Citation parse abandoned").pipe(
+            Effect.annotateLogs({ path: request.path, error }),
+            withLogCategory("citation-parse"),
+          ),
         ),
       ),
   };

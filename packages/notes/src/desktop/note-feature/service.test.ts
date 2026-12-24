@@ -36,6 +36,7 @@ function noteAt(path: string): TFile {
   return file;
 }
 
+/** What the gate reads to refuse a note created before the Note Index saw it. */
 const gateServices = Layer.mergeAll(
   Layer.mock(NoteIndex, { getNotesByItemKey: () => Effect.succeed([]) }),
   Layer.mock(Vault, { getAbstractFileByPath: () => Effect.succeed(null) }),
@@ -64,10 +65,8 @@ describe("the create gate", () => {
         );
         yield* Deferred.succeed(release, undefined);
 
-        const firstResult = yield* Fiber.join(first);
-        expect(firstResult).toEqual({ outcome: "created", file });
-        const secondResult = yield* Fiber.join(second);
-        expect(secondResult).toMatchObject({
+        expect(yield* Fiber.join(first)).toEqual({ outcome: "created", file });
+        expect(yield* Fiber.join(second)).toMatchObject({
           outcome: "refused",
         });
       }).pipe(Effect.provide(gateServices)),
@@ -78,7 +77,7 @@ describe("the create gate", () => {
     () =>
       Effect.gen(function* () {
         const release = yield* Deferred.make<void>();
-        const failure = NoteWriteAborted.make({
+        const failure = new NoteWriteAborted({
           path: "Paper.md",
           cause: new Error("Render failed"),
         });
@@ -93,10 +92,8 @@ describe("the create gate", () => {
         );
         yield* Deferred.succeed(release, undefined);
 
-        const firstResult = yield* Fiber.await(first);
-        expect(firstResult).toStrictEqual(Exit.fail(failure));
-        const secondResult = yield* Fiber.await(second);
-        expect(secondResult).toStrictEqual(Exit.fail(failure));
+        expect(yield* Fiber.await(first)).toStrictEqual(Exit.fail(failure));
+        expect(yield* Fiber.await(second)).toStrictEqual(Exit.fail(failure));
       }).pipe(Effect.provide(gateServices)),
   );
 
@@ -124,8 +121,8 @@ describe("the create gate", () => {
         );
         yield* Fiber.interrupt(first);
 
-        const waitingResult = yield* Fiber.join(waiting);
-        expect(waitingResult).toEqual({
+        // The waiter did not ask to stop: it enters the gate again.
+        expect(yield* Fiber.join(waiting)).toEqual({
           outcome: "created",
           file,
         });
@@ -155,12 +152,12 @@ describe("NoteFeature.changes", () => {
       const heard = yield* Stream.runCollect(feature.changes).pipe(
         Effect.forkChild({ startImmediately: true }),
       );
+      yield* Effect.yieldNow;
       const summary = { zotero: 1, unchecked: 0, unavailable: 0 };
       yield* feature.reportExcerptImages(summary);
       yield* Scope.close(scope, Exit.void);
 
-      const heardResult = yield* Fiber.join(heard);
-      expect(heardResult).toEqual([
+      expect(yield* Fiber.join(heard)).toEqual([
         { _tag: "excerpt-images-reported", payload: summary },
       ]);
     }),

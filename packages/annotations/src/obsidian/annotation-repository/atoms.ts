@@ -1,16 +1,18 @@
+// Shared repository observations for view models and card layouts.
 import { Effect, Stream } from "effect";
 import * as Atom from "effect/reactivity/Atom";
 
 import { held, viewRuntime } from "@zotlit/obsidian-kit/view-atoms.ts";
 import type { Held } from "@zotlit/plugin-services/core/query-client/service.ts";
 
+import { AnnotationRepository } from "./service.ts";
 import type {
   AnnotationList,
   AnnotationState,
   EditingCapability,
 } from "./service.ts";
-import { AnnotationRepository } from "./service.ts";
 
+/** A batch can change several cards before the registry publishes one update. */
 export const annotationChangeAtom = held<ReadonlyMap<string, AnnotationState>>(
   Stream.unwrap(
     Effect.map(AnnotationRepository, (repository) =>

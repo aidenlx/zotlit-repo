@@ -1,7 +1,9 @@
-import { Cause, Effect, Schema } from "effect";
+// Welcome gestures run on the plugin's view registry; conversions belong to one banner.
+import { Cause, Effect } from "effect";
 import * as Atom from "effect/reactivity/Atom";
 
 import { TemplateMigration } from "@zotlit/notes/desktop/template/migration.ts";
+import type { LiteratureNoteTemplateMigrationResult } from "@zotlit/notes/desktop/template/migration.ts";
 import { updateDefaultLiteratureNoteProfileBindings } from "@zotlit/notes/obsidian/profile/settings.ts";
 import { requireDialog } from "@zotlit/obsidian-desktop/require.ts";
 import { Notifier } from "@zotlit/obsidian-kit/notifier.ts";
@@ -16,13 +18,7 @@ import { templateMigrationNotice } from "./migration-notice.ts";
 
 import { Release } from "#obsidian/release/service.ts";
 
-class DataDirDialogFailed extends Schema.TaggedError<
-  DataDirDialogFailed,
-  { readonly brand: unique symbol }
->()("DataDirDialogFailed", {
-  cause: Schema.Defect(),
-}) {}
-
+/** A settings write also flushes, so an immediate reload keeps the gesture. */
 export const keepWelcomeCommand = viewRuntime.fn(
   (patch: SettingsPatch) =>
     Effect.gen(function* () {
@@ -94,6 +90,11 @@ export const openReleaseNoteCommand = viewRuntime.fn(() =>
   }),
 );
 
+/**
+ * One banner's template conversion. Its result is the atom's value, which
+ * the banner reads; closing the banner interrupts the conversion before its
+ * notice.
+ */
 export const makeConversionCommand = () =>
   Atom.setIdleTTL(
     viewRuntime.fn((request: { readonly retry: boolean }) =>
@@ -118,8 +119,16 @@ export const makeConversionCommand = () =>
         withLogCategory("welcome", "banner"),
       ),
     ),
+    // A closed banner stops the conversion at once, not after the registry's
+    // idle delay; the conversion's own writes still finish.
     0,
   );
+
+/** What one run of the conversion command answered. */
+export interface ConversionRun {
+  readonly retry: boolean;
+  readonly result: LiteratureNoteTemplateMigrationResult;
+}
 
 export const setFolderCommand = viewRuntime.fn((path: string) =>
   PluginSettings.use((settings) =>
@@ -133,17 +142,15 @@ export const locateZoteroCommand = viewRuntime.fn(() =>
   Effect.gen(function* () {
     const pref = yield* ZoteroPref;
     const current = yield* pref.current;
-    const dialogChoice = yield* Effect.tryPromise({
-      try: () =>
-        requireDialog().showOpenDialog({
-          title: m.settings_db_data_dir_dialog_title(),
-          defaultPath: current.dataDir,
-          properties: ["openDirectory"],
-        }),
-      catch: (cause) => DataDirDialogFailed.make({ cause }),
-    });
-    if (!dialogChoice.canceled && dialogChoice.filePaths.length > 0)
-      yield* pref.setDataDir(dialogChoice.filePaths[0]!);
+    const result = yield* Effect.tryPromise(() =>
+      requireDialog().showOpenDialog({
+        title: m.settings_db_data_dir_dialog_title(),
+        defaultPath: current.dataDir,
+        properties: ["openDirectory"],
+      }),
+    );
+    if (!result.canceled && result.filePaths.length > 0)
+      yield* pref.setDataDir(result.filePaths[0]!);
   }).pipe(
     Effect.catchCauseIf(
       (cause) => !Cause.hasInterruptsOnly(cause),

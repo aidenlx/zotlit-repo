@@ -1,20 +1,25 @@
+// Choosing an Annotation Suggester result whose insert does not land: the
+// Annotation is gone, or an edit took the trigger text while it rendered.
+// Where the text goes and how it is spaced is `captureInsertion`'s, tested in
+// `views/annot-view/async-insert.test.ts`; a landed insert and its Use are
+// proven in the running app by `packages/e2e/src/annotation-links.e2e.ts`.
+// The insert is one fiber on the plugin's runner: a cancelled destination or
+// an unload interrupts it.
 import type { EditorView } from "@codemirror/view";
 // @vitest-environment happy-dom
 import { it } from "@effect/vitest";
 import { Effect, FiberSet, Scope } from "effect";
-import type { App, Editor, MarkdownFileInfo } from "obsidian";
 import { TFile } from "obsidian";
+import type { App, Editor, MarkdownFileInfo } from "obsidian";
 import { describe, expect, vi } from "vitest";
 
 import { stateEditor } from "@zotlit/annotations/__fixtures__/annot-view/editor.ts";
 import { setup as repositorySetup } from "@zotlit/annotations/__fixtures__/annotation-repository.ts";
-import { watchInsertionWorkspace } from "@zotlit/annotations/obsidian/annot-view/async-insert.ts";
 import type { InsertRunner } from "@zotlit/annotations/obsidian/annot-view/insert-run.ts";
 import { annotationAction } from "@zotlit/notes/__fixtures__/note-feature/annotation-actions.ts";
 import type { AnnotationInsert } from "@zotlit/notes/desktop/note-feature/insert-annotation.ts";
 import type { HostSources } from "@zotlit/obsidian-kit/__fixtures__/obsidian-host-app.ts";
 import { MemoryWorkspace } from "@zotlit/obsidian-kit/__fixtures__/obsidian-workspace.ts";
-import type { NoticeMessage } from "@zotlit/obsidian-kit/notice.ts";
 import { answerOf } from "@zotlit/obsidian-kit/view-runner.ts";
 import { stubService } from "@zotlit/plugin-kernel/__fixtures__/service-stub.ts";
 import { openScope } from "@zotlit/plugin-kernel/effect-scope.ts";
@@ -27,6 +32,7 @@ import { UseLedger } from "@zotlit/plugin-services/obsidian/use-ledger/service.t
 import { insertAnnotation } from "./annotation-insert.ts";
 import type { AnnotationHit } from "./annotation-search.ts";
 
+/** The Fixture's highlight on the Rougier PDF, as the search finds it. */
 const hit: AnnotationHit = {
   key: "PUPR5FG5",
   attachmentKey: "RGRPDF24",
@@ -40,6 +46,10 @@ const hit: AnnotationHit = {
   citationKey: "rougier2014",
 };
 
+/**
+ * Obsidian's workspace and per-vault storage, the host the insert runs in: the
+ * Use Ledger reads the sources, the insert the app's workspace events.
+ */
 function host(): { sources: HostSources; app: App } {
   const workspace = new MemoryWorkspace();
   const sources = ledgerHost({ workspace });
@@ -55,6 +65,12 @@ function host(): { sources: HostSources; app: App } {
   return { sources, app };
 }
 
+/**
+ * The insert over the real Annotation repository of the Fixture's Rougier
+ * Annotations and a real Use Ledger. The template render stands in for the
+ * Literature Note Profile's: `whileRendering` is an edit the researcher makes
+ * while it runs.
+ */
 async function harness(
   stack: AsyncDisposableStack,
   doc: string,
@@ -88,19 +104,20 @@ async function harness(
       };
     },
   );
+  // The plugin's runner: its fibers sit on a Scope that unload closes.
   const { scope, close } = openScope();
   stack.defer(close);
   const runner: InsertRunner<never> = {
     execute: (request) =>
       annotationAction(
         request,
-        Effect.promise((signal) => {
+        Effect.tryPromise((signal) => {
           signal.throwIfAborted();
           return prepare(signal);
         }),
         {
           repository,
-          serverID: "XmplSrv00Id1",
+          serverID: "A8sf5Zsz8ySw",
           ledger: useLedger.runtime.runSync(UseLedger),
         },
       ),
@@ -111,20 +128,16 @@ async function harness(
       ),
     ),
   };
-  const notify = vi.fn<(message: NoticeMessage) => void>();
+  const notify = vi.fn<(message: string | DocumentFragment) => void>();
   const start = (target: AnnotationHit, from: number, to: number) => {
     const fiber = insertAnnotation(
-      {
-        app,
-        watchChanges: watchInsertionWorkspace(app.workspace),
-        runner,
-        notify,
-      },
+      { app, workspace: app.workspace, runner, notify },
       { hit: target, info, isCurrent: () => true, range: { from, to } },
     );
     if (!fiber) throw new Error("The insert did not start.");
     return fiber;
   };
+  /** The outcome of the insert, or `undefined` where it was interrupted. */
   const insert = (target: AnnotationHit, from: number, to: number) =>
     answerOf(start(target, from, to), undefined);
   return {

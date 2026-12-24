@@ -1,12 +1,13 @@
-import type { TypedMenuOptions } from "#lib/l10n.ts";
-import type { FluentMessageId } from "#types/fluent.ts";
+// Collections-pane context menu for batch operations. Shown on library, group,
+// and collection rows.
+import { registerMenu } from "@/lib/l10n.ts";
+import type { TypedMenuOptions } from "@/lib/l10n.ts";
+import { logger as appLogger } from "@/lib/logger.ts";
+import type { FluentMessageId } from "@/types/fluent.ts";
 
-import type { RowScope } from "./collection-scope.ts";
 import { contextScope } from "./collection-scope.ts";
+import type { RowScope } from "./collection-scope.ts";
 import { importAllNotesInObsidian, updateAllInObsidian } from "./obsidian.ts";
-
-import { registerMenu } from "#lib/l10n.ts";
-import { logger as appLogger } from "#lib/logger.ts";
 
 const logger = appLogger.getChild(["menus", "collection"]);
 
@@ -18,6 +19,7 @@ type LibraryMenuContext = _ZoteroTypes.MenuManager.LibraryMenuContext;
 
 type CollectionMenuData = TypedMenuOptions<typeof MENU_TARGET>["menus"][number];
 
+/** One submenu entry, bound to the action it runs on the clicked row's scope. */
 function scopedMenuItem(
   l10nID: FluentMessageId,
   run: (scope: RowScope) => void,

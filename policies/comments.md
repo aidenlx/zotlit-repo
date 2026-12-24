@@ -1,23 +1,17 @@
 # Comments
 
-A change adds no comment. Put implementation intent in names, types, and tests. Put non-obvious design rationale in an architecture decision record (ADR) or the commit body. Put confirmed implementation defects in [GitHub Issues](../docs/agents/issue-tracker.md).
+Prefer code over comments: use clear logic and naming to express intent, so the implementation reads as documentation.
 
-Name a new DOM test `*.dom.test.ts(x)`: the name gives it the `dom` project of the package's Vitest config, as in [`packages/obsidian-kit/vitest.config.ts`](../packages/obsidian-kit/vitest.config.ts).
+## JSDoc
 
-## Required comments
+- Use JSDoc on functions, methods, and key variables when additional detail (contracts, units, invariants, non-obvious rationale) actually helps a reader.
+- When documenting a function, prefer structured JSDoc tags (`@param`, `@returns`, `@throws`) over prose descriptions.
+- In JSDoc comment, prefer using `@see` to point at external files, URLs, or sibling symbols rather than inlining the URL in prose. Pin URLs to a specific commit/tag when citing upstream source so the link doesn't drift.
+- Give the reason in the comment itself. `@see` points at upstream source, an ADR, or a sibling symbol; the project's issues, pull requests, and discussions stay in the tracker (`zotlit-comments/no-tracker-reference` checks comments and test names).
+- In JSDoc comments, prefer using `@default` (e.g. `/** @default "text" */`) instead of prose like "Defaults to …".
+- Drop comments that only restate what the name, type signature, or implementation already conveys (e.g. `/** Build a fresh shallow clone of X */` above a one-line spread, or `/** Throw if X */` above a method named `requireX`). Keep only the non-obvious parts: invariants, edge cases, design rationale, and "why" over "what".
+- Trim mixed JSDoc to the non-obvious parts rather than dropping the whole block. If the first sentence restates the name and the rest explains an invariant, delete the first sentence.
 
-A tool, a generator, or an obligation reads these comments. Keep each one with its whole text and its placement.
+## Module-level
 
-- **Tool directives.** `@vitest-environment`, `@internal`, Vite import directives, editor folding markers, and comments that make an intentionally empty block valid under `eslint/no-empty` (such as an empty catch, conditional, or callback body). Lint and TypeScript suppressions (`@ts-expect-error`, `@ts-ignore`, `oxlint-disable`, `eslint-disable`) survive only with their reason when the rule is faulty, pedantic, or style-only, or forced by an external dependency or platform we cannot reshape; never use them to silence correctness or safety checks.
-- **JSDoc that feeds generators.** The [template contract extractor](../packages/db/scripts/contract/extract.ts) reads the descriptions, including untagged descriptions and descriptions on literal union members, and the `@example`, `@ztFilter`, and `@ztInert` tags of the `zt` declarations in `packages/db/src/lib/context/`. It also follows reachable types, such as Annotation kinds, collections, dates, Extra, and tags. Their JSDoc supplies the generated reference, contract, and JSON Schemas. When a change touches these sources, run `pnpm --filter @zotlit/db generate:contract`, then `pnpm --filter @zotlit/docs generate:template-data`, and verify that the output matches its earlier version. See [ADR 0015](../docs/adr/0015-template-contract-artifacts-generate-from-ts-types.md).
-- **Generated comment strings.** The Zotero Types and Companion generators emit declaration descriptions and provenance headers. The Resource Pack container stores its index, Pack Entries, and licence notices in generated comments. A comment in a generator string is part of its output: compare the generated files byte for byte and keep the output expectations in tests.
-- **Fixtures.** Comments that a test fixture requires.
-- **Lint config reasons.** A lint config that turns a rule off or excludes a path says why in a comment beside it.
-- **Licence notices and upstream copies.** Licence headers and the comments of an exact upstream copy. Change a generated file or a pinned upstream copy through its source.
-- **Walkthrough markers.** The docs walkthroughs' `OUTLINE-MISMATCH` markers stay with their assertions or capture steps, as the walkthrough authoring contract requires.
-
-## Run the pass
-
-Run [`/no-comments`](../.agents/skills/no-comments/SKILL.md) to remove the comments in a diff or a set of files. Its scope defaults to the diff against `main`. The pass spawns the [`comment-sicko`](../.claude/agents/comment-sicko.md) agent, which deletes comments and flags the code to reshape, and the lead fixes the accepted findings.
-
-To locate comments, run `pnpm comments inventory`. It prints one JSON line per comment, with its file, line range, and text, for JavaScript, TypeScript, CSS, YAML, JSON, JSONC, and JSONL. The parser tells comments apart from strings and YAML block scalars. `pnpm comments count` prints the totals of comments, comment-only lines, and mixed code and comment lines. The [locator source](../packages/config/no-comments.ts) lists the generated and upstream paths it skips. Read embedded scripts and other formats with the syntax rules of their language.
+New module files get a brief `//` comment on the first line describing what the file owns or does in one sentence. Skip barrel/index files and files whose filename already names the sole concern unambiguously. Example: `// Per-batch collection-path resolution for Eta template items.`

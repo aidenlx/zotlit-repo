@@ -1,3 +1,4 @@
+// The Annotation Repository's writes: commands, Pending Proposals, Write Conflicts, creates and Geometry Edits.
 import { it } from "@effect/vitest";
 import { Effect, Fiber } from "effect";
 import { expect, vi } from "vitest";
@@ -10,6 +11,7 @@ import {
   annotationPage,
   createAccepted,
   createRefused,
+  freshnessSignal,
   notFound,
   rootOk,
   ROUGIER_ANNOTATIONS,
@@ -19,7 +21,6 @@ import {
   unreachable,
   writeAccepted,
 } from "@zotlit/plugin-services/obsidian/zotero-local-api/__fixtures__.ts";
-import { objectContaining } from "@zotlit/shared/__fixtures__/matchers";
 import type { ZoteroReadLease } from "@zotlit/zotero-reads/client/service.ts";
 
 import {
@@ -64,8 +65,6 @@ it.effect(
           { key: REMEMBERED_KEY },
         ),
       );
-      const holdResult = yield* service.hold(["RGRPDF24"]);
-      stack.use(holdResult);
       yield* service.read("RGRPDF24");
       yield* service.probe;
       const reading = yield* Effect.forkChild(service.read("RGRPDF24"), {
@@ -78,16 +77,16 @@ it.effect(
       );
       children.resolve(annotationPage(ROUGIER_ANNOTATIONS));
       yield* Fiber.join(reading);
-      const runningResult = yield* Fiber.join(running);
-      expect(runningResult).toEqual({ kind: "idle" });
+      expect(yield* Fiber.join(running)).toEqual({ kind: "idle" });
     }),
 );
 
+// A PATCH needs its record readback; a DELETE is confirmed by its acknowledgement.
 const settledDelete = { settled: { kind: "idle" }, record: undefined };
 
 const settledColour = {
   settled: { kind: "failed", failure: { kind: "unreachable" } },
-  record: objectContaining({ color: "#2ea8e5", version: 11 }),
+  record: expect.objectContaining({ color: "#2ea8e5", version: 11 }),
 };
 
 it.effect.each([
@@ -133,8 +132,6 @@ it.effect.each([
         );
         await repository.read("RGRPDF24");
       };
-      const holdResult = yield* service.hold(["RGRPDF24"]);
-      stack.use(holdResult);
       yield* service.read("RGRPDF24");
       yield* service.probe;
       const reading = yield* Effect.forkChild(service.read("RGRPDF24"), {
@@ -153,8 +150,7 @@ it.effect.each([
       );
       children.resolve(annotationPage(ROUGIER_ANNOTATIONS));
       yield* Fiber.join(reading);
-      const runningResult = yield* Fiber.join(running);
-      expect(runningResult).toEqual(settled);
+      expect(yield* Fiber.join(running)).toEqual(settled);
       const record = (yield* service.peek("RGRPDF24"))?.value.annotations.find(
         ({ key }) => key === "PUPR5FG5",
       );
@@ -169,15 +165,11 @@ it.effect(
       const stack = yield* scopedStack;
       let serverID = SERVER_ID;
       const first = Promise.withResolvers<Response>();
-      const sending = Promise.withResolvers<void>();
       const { service, prefEvents, requests } = yield* Effect.promise(() =>
         writable(stack, {
           root: () => rootOk({ "Zotero-Server-ID": serverID }),
           children: () => annotationPage(ROUGIER_ANNOTATIONS, { serverID }),
-          write: () => {
-            sending.resolve();
-            return first.promise;
-          },
+          write: () => first.promise,
         }),
       );
       const sent = requests.length;
@@ -190,19 +182,16 @@ it.effect(
         service.patchComment("PUPR5FG5", "wrong database"),
         { startImmediately: true },
       );
-      yield* Effect.promise(() => sending.promise);
       serverID = "Zzzz11119999";
       prefEvents.emit("resolved-changed");
       yield* service.probe;
       first.resolve(writeAccepted());
 
-      const runningResult = yield* Fiber.join(running);
-      expect(runningResult).toEqual({
+      expect(yield* Fiber.join(running)).toEqual({
         kind: "failed",
         failure: { kind: "server-changed" },
       });
-      const queuedResult = yield* Fiber.join(queued);
-      expect(queuedResult).toEqual({
+      expect(yield* Fiber.join(queued)).toEqual({
         kind: "failed",
         failure: { kind: "server-changed" },
       });
@@ -239,6 +228,7 @@ it.effect(
         colorOf((yield* service.peek("RGRPDF24"))?.value ?? null, "PUPR5FG5"),
       ).toBe("#ff6666");
       yield* Effect.promise(() => sending.promise);
+      // Zotero now runs on another database, which the Local API serves too.
       serverID = "Zzzz11119999";
       client.$client.exec(
         `update settings set value = '${serverID}' where setting = 'localAPI' and key = 'serverID'`,
@@ -281,6 +271,8 @@ it.effect(
         "zotero-allowed-request": "1",
         "content-type": "application/json",
       });
+      // The Fixture's highlight is at version 11, and a colour edit names the
+      // colour and the precondition alone — never a Sort Index.
       expect(JSON.parse(patch!.body ?? "")).toEqual({
         version: 11,
         annotationColor: "#ff6666",
@@ -319,6 +311,8 @@ it.effect("says nothing for a saved write that left the pixels alone", () =>
       writable(stack, {
         item: ({ url }) =>
           annotationItem(
+            // A comment on an ink stroke, and a colour on a highlight: neither is a
+            // pixel of the image ZotLit renders for this Annotation.
             url.pathname.endsWith("TYY6Z6ZF")
               ? afterWrite("TYY6Z6ZF", { comment: "Saved" })
               : afterWrite("PUPR5FG5", { color: "#5fb236" }),
@@ -360,6 +354,8 @@ it.effect("announces nothing while a write is still in flight", () =>
       service.patchColor("TYY6Z6ZF", "#2EA8E5"),
       { startImmediately: true },
     );
+    // Zotero has taken the write; the record it answers with has not landed, so
+    // the pixels a card paints are still the saved ones it was showing.
     yield* Effect.promise(() => reread.promise);
     expect(announced).toEqual([]);
 
@@ -402,6 +398,8 @@ it.effect(
       expect(
         list?.annotations.find(({ key }) => key === "PUPR5FG5"),
       ).toMatchObject({ color: "#ff6666", version: 20 });
+      // 5 is the library version the `204` carried; 20 is the object's, which only
+      // the re-read could answer.
       expect(JSON.parse(requests[reread]!.body ?? "")).toMatchObject({
         version: 20,
       });
@@ -423,8 +421,7 @@ it.effect(
       const list = yield* service.read("RGRPDF24");
 
       expect(outcome).toEqual({ kind: "idle" });
-      const announcedResult = yield* Effect.promise(() => announced);
-      expect(announcedResult).toEqual(["RGRPDF24"]);
+      expect(yield* Effect.promise(() => announced)).toEqual(["RGRPDF24"]);
       const [erase] = requests.slice(sent);
       expect([erase?.method, erase?.url.pathname]).toEqual([
         "DELETE",
@@ -443,16 +440,14 @@ it.effect("refuses a write under the Zotero DB source before any request", () =>
       setup(stack),
     );
     const rows = annotationRows(client);
-    const holdResult = yield* service.hold(["RGRPDF24"]);
-    stack.use(holdResult);
     const list = yield* service.read("RGRPDF24");
 
     const outcome = yield* service.patchColor("PUPR5FG5", "#ff6666");
 
     expect(list?.source).toEqual(DATABASE_SOURCE);
     expect(outcome).toEqual({ kind: "failed", failure: { kind: "db-source" } });
-    const mutation = yield* service.mutationFor("PUPR5FG5");
-    expect(mutation).toEqual(outcome);
+    expect(yield* service.mutationFor("PUPR5FG5")).toEqual(outcome);
+    // Nothing but reads left ZotLit, and the database is as it was.
     expect(requests.filter(({ method }) => method !== "GET")).toEqual([]);
     expect(annotationRows(client)).toEqual(rows);
   }),
@@ -492,14 +487,13 @@ it.effect("classifies each 412 body by what it says, not by its status", () =>
     const other = yield* Effect.promise(() =>
       writable(swapped, { write: () => serverChanged() }),
     );
-    const patchColorResult = yield* other.service.patchColor(
-      "PUPR5FG5",
-      "#ff6666",
-    );
-    expect(patchColorResult).toEqual({
+    expect(yield* other.service.patchColor("PUPR5FG5", "#ff6666")).toEqual({
       kind: "failed",
       failure: { kind: "server-changed" },
     });
+    // The third body, `Write token already used`, is a create's answer alone: a
+    // patch carries a version and no write token. It is replayed on the retry
+    // path below.
   }),
 );
 
@@ -530,8 +524,7 @@ it.effect(
         kind: "conflict",
         conflict: { write: "color", attempted: "#ff6666", fresh: "#5fb236" },
       });
-      const mutation = yield* service.mutationFor("PUPR5FG5");
-      expect(mutation).toEqual(outcome);
+      expect(yield* service.mutationFor("PUPR5FG5")).toEqual(outcome);
       expect(conflicted).toEqual(["PUPR5FG5 on RGRPDF24"]);
     }),
 );
@@ -544,6 +537,8 @@ it.effect(
       const { service } = yield* Effect.promise(() =>
         writable(stack, {
           write: () => staleVersion(),
+          // The Annotation moved to the very colour this write asks for — another
+          // client, or the same user in Zotero.
           item: () =>
             annotationItem(afterWrite("PUPR5FG5", { color: "#ff6666" })),
         }),
@@ -556,8 +551,7 @@ it.effect(
       const outcome = yield* service.patchColor("PUPR5FG5", "#FF6666");
 
       expect(outcome).toEqual({ kind: "idle" });
-      const mutation = yield* service.mutationFor("PUPR5FG5");
-      expect(mutation).toEqual({ kind: "idle" });
+      expect(yield* service.mutationFor("PUPR5FG5")).toEqual({ kind: "idle" });
       expect(conflicted).toEqual([]);
     }),
 );
@@ -572,6 +566,7 @@ it.effect(
           write: () => staleVersion(),
           item: () =>
             annotationItem(afterWrite("PUPR5FG5", { color: "#5fb236" })),
+          // What Zotero holds now, which the drop is what makes the view read.
           children: () =>
             annotationPage([
               afterWrite("PUPR5FG5", { color: "#5fb236", version: 30 }),
@@ -582,10 +577,10 @@ it.effect(
       const announced = nextChange(repository);
       yield* service.patchColor("PUPR5FG5", "#ff6666");
 
-      const announcedResult = yield* Effect.promise(() => announced);
-      expect(announcedResult).toEqual(["RGRPDF24"]);
-      const readResult = yield* service.read("RGRPDF24");
-      expect(colorOf(readResult, "PUPR5FG5")).toBe("#5fb236");
+      expect(yield* Effect.promise(() => announced)).toEqual(["RGRPDF24"]);
+      expect(colorOf(yield* service.read("RGRPDF24"), "PUPR5FG5")).toBe(
+        "#5fb236",
+      );
     }),
 );
 
@@ -612,6 +607,8 @@ it.effect.each([false, true])(
       const outcome = yield* service.retryWrite("PUPR5FG5");
 
       expect(outcome).toEqual({ kind: "idle" });
+      // 11 was the version the first write sent and 30 is the one the conflict
+      // read back: a retry that repeated 11 would conflict for ever.
       expect(
         JSON.parse(
           requests.slice(sent).find(({ method }) => method === "PATCH")!.body ??
@@ -677,8 +674,7 @@ it.effect("leaves Zotero's copy standing when the conflict is discarded", () =>
 
     yield* service.discardConflict("PUPR5FG5");
 
-    const mutation = yield* service.mutationFor("PUPR5FG5");
-    expect(mutation).toEqual({ kind: "idle" });
+    expect(yield* service.mutationFor("PUPR5FG5")).toEqual({ kind: "idle" });
     expect(requests.slice(sent)).toEqual([]);
   }),
 );
@@ -692,6 +688,8 @@ it.effect(
       const { repository, service } = yield* Effect.promise(() =>
         writable(stack, {
           write: () => notFound(),
+          // Zotero stopped holding it between the read the card was drawn from and
+          // the write, which is exactly what the `404` reports.
           children: () =>
             annotationPage(
               deletedInZotero
@@ -709,8 +707,7 @@ it.effect(
         kind: "failed",
         failure: { kind: "not-found" },
       });
-      const announcedResult = yield* Effect.promise(() => announced);
-      expect(announcedResult).toEqual(["RGRPDF24"]);
+      expect(yield* Effect.promise(() => announced)).toEqual(["RGRPDF24"]);
       const list = yield* service.read("RGRPDF24");
       expect(list?.annotations.map(({ key }) => key)).not.toContain("PUPR5FG5");
     }),
@@ -817,6 +814,7 @@ it.effect(
           .mutationFor(key)
           .pipe(Effect.map(({ kind }) => states.push(kind))),
       );
+      // What a surface redrawing on the announcement reads, in the same task.
       const announced: (string | null)[] = [];
       yield* collect(service.annotationsChanged, (key) =>
         service
@@ -828,28 +826,31 @@ it.effect(
           ),
       );
 
+      // Zotero stores lower case, so the proposal is drawn as Zotero will answer.
       const running = yield* Effect.forkChild(
         service.patchColor("PUPR5FG5", "#5FB236"),
         { startImmediately: true },
       );
 
+      // The write and its proposal both stand in the task that asked for it.
       expect(announced).toEqual(["#5fb236"]);
       expect(states).toEqual(["pending"]);
-      const mutation = yield* service.mutationFor("PUPR5FG5");
-      expect(mutation).toEqual({
+      expect(yield* service.mutationFor("PUPR5FG5")).toEqual({
         kind: "pending",
         write: "color",
       });
       expect(
         colorOf((yield* service.peek("RGRPDF24"))?.value ?? null, "PUPR5FG5"),
       ).toBe("#5fb236");
-      const readResult = yield* service.read("RGRPDF24");
-      expect(colorOf(readResult, "PUPR5FG5")).toBe("#5fb236");
+      expect(colorOf(yield* service.read("RGRPDF24"), "PUPR5FG5")).toBe(
+        "#5fb236",
+      );
       answer(writeAccepted());
       yield* Fiber.join(running);
       expect(states).toEqual(["pending", "idle"]);
-      const acceptedRead = yield* service.read("RGRPDF24");
-      expect(colorOf(acceptedRead, "PUPR5FG5")).toBe("#5fb236");
+      expect(colorOf(yield* service.read("RGRPDF24"), "PUPR5FG5")).toBe(
+        "#5fb236",
+      );
     }),
 );
 
@@ -882,6 +883,7 @@ it.effect(
       yield* Fiber.join(first);
       yield* Fiber.join(second);
 
+      // The verbs never come back between the two writes.
       expect(states.at(-1)).toBe("idle");
       expect(states.slice(0, -1).every((kind) => kind === "pending")).toBe(
         true,
@@ -904,6 +906,7 @@ it.effect.each([
       const { service } = yield* Effect.promise(() =>
         writable(stack, {
           write,
+          // Zotero's own copy, which a conflict re-reads.
           item: () =>
             annotationItem(afterWrite("PUPR5FG5", { color: "#5fb236" })),
         }),
@@ -924,8 +927,10 @@ it.effect.each([
       expect(outcome.kind).not.toBe("idle");
       expect(drawn[0]).toBe("#ff6666");
       expect(drawn.at(-1)).not.toBe("#ff6666");
-      const readResult = yield* service.read("RGRPDF24");
-      expect(colorOf(readResult, "PUPR5FG5")).toBe("#2ea8e5");
+      // The list Zotero answers still holds the Fixture's colour.
+      expect(colorOf(yield* service.read("RGRPDF24"), "PUPR5FG5")).toBe(
+        "#2ea8e5",
+      );
     }),
 );
 
@@ -1084,19 +1089,11 @@ it.effect("runs a color and delete on one Annotation one at a time", () =>
     const stack = yield* scopedStack;
     const colorAnswer = Promise.withResolvers<Response>();
     const deleteAnswer = Promise.withResolvers<Response>();
-    const colorSent = Promise.withResolvers<void>();
-    const deleteSent = Promise.withResolvers<void>();
     let writes = 0;
     const { service, requests } = yield* Effect.promise(() =>
       writable(stack, {
-        write: () => {
-          if (writes++ === 0) {
-            colorSent.resolve();
-            return colorAnswer.promise;
-          }
-          deleteSent.resolve();
-          return deleteAnswer.promise;
-        },
+        write: () =>
+          writes++ === 0 ? colorAnswer.promise : deleteAnswer.promise,
         item: () =>
           annotationItem(
             afterWrite("PUPR5FG5", { color: "#ff6666", version: 20 }),
@@ -1113,24 +1110,28 @@ it.effect("runs a color and delete on one Annotation one at a time", () =>
       service.deleteAnnotation("PUPR5FG5"),
       { startImmediately: true },
     );
-    yield* Effect.promise(() => colorSent.promise);
-    expect(
-      requests
-        .slice(sent)
-        .filter(({ method }) => method === "PATCH" || method === "DELETE"),
-    ).toMatchObject([{ method: "PATCH" }]);
+    yield* Effect.promise(() =>
+      vi.waitFor(() =>
+        expect(
+          requests
+            .slice(sent)
+            .filter(({ method }) => method === "PATCH" || method === "DELETE"),
+        ).toMatchObject([{ method: "PATCH" }]),
+      ),
+    );
 
     colorAnswer.resolve(writeAccepted());
-    yield* Effect.promise(() => deleteSent.promise);
-    expect(
-      requests.slice(sent).filter(({ method }) => method === "DELETE"),
-    ).toHaveLength(1);
+    yield* Effect.promise(() =>
+      vi.waitFor(() =>
+        expect(
+          requests.slice(sent).filter(({ method }) => method === "DELETE"),
+        ).toHaveLength(1),
+      ),
+    );
     deleteAnswer.resolve(writeAccepted());
 
-    const colorResult = yield* Fiber.join(color);
-    expect(colorResult).toEqual({ kind: "idle" });
-    const deletionResult = yield* Fiber.join(deletion);
-    expect(deletionResult).toEqual({ kind: "idle" });
+    expect(yield* Fiber.join(color)).toEqual({ kind: "idle" });
+    expect(yield* Fiber.join(deletion)).toEqual({ kind: "idle" });
   }),
 );
 
@@ -1140,13 +1141,9 @@ it.effect(
     Effect.gen(function* () {
       const stack = yield* scopedStack;
       const first = Promise.withResolvers<Response>();
-      const sending = Promise.withResolvers<void>();
       const { repository, service, requests } = yield* Effect.promise(() =>
         writable(stack, {
-          write: () => {
-            sending.resolve();
-            return first.promise;
-          },
+          write: () => first.promise,
           item: () =>
             annotationItem(
               afterWrite("PUPR5FG5", { color: "#ff6666", version: 20 }),
@@ -1163,20 +1160,23 @@ it.effect(
         service.patchComment("PUPR5FG5", "do not send"),
         { startImmediately: true },
       );
-      yield* Effect.promise(() => sending.promise);
-      expect(
-        requests.slice(sent).filter(({ method }) => method === "PATCH"),
-      ).toHaveLength(1);
+      yield* Effect.promise(() =>
+        vi.waitFor(() =>
+          expect(
+            requests.slice(sent).filter(({ method }) => method === "PATCH"),
+          ).toHaveLength(1),
+        ),
+      );
       yield* Effect.promise(() => repository[Symbol.asyncDispose]());
       first.resolve(writeAccepted());
 
-      const colorResult = yield* Fiber.join(color);
-      expect(colorResult).toEqual({
+      // The unload interrupts the send, so ZotLit cannot say whether Zotero
+      // saved it.
+      expect(yield* Fiber.join(color)).toEqual({
         kind: "failed",
         failure: { kind: "unknown-outcome" },
       });
-      const queuedResult = yield* Fiber.join(queued);
-      expect(queuedResult).toEqual({
+      expect(yield* Fiber.join(queued)).toEqual({
         kind: "failed",
         failure: { kind: "unknown-outcome" },
       });
@@ -1224,8 +1224,9 @@ it.effect(
         ),
       );
 
-      const colorResult = yield* Fiber.join(color);
-      expect(colorResult).toEqual({ kind: "idle" });
+      // Zotero took the write before the unload; only the read-back after it
+      // stops, so the write keeps its answer.
+      expect(yield* Fiber.join(color)).toEqual({ kind: "idle" });
     }),
 );
 
@@ -1265,8 +1266,9 @@ it.effect(
         annotationItem(afterWrite("PUPR5FG5", { color: "#5fb236" })),
       );
 
-      const colorResult = yield* Fiber.join(color);
-      expect(colorResult).toEqual({
+      // Zotero refused the write before the unload and saved nothing; only the
+      // read of its fresh record stops, so the write keeps the refusal.
+      expect(yield* Fiber.join(color)).toEqual({
         kind: "failed",
         failure: { kind: "conflict" },
       });
@@ -1301,6 +1303,8 @@ it.effect(
         { startImmediately: true },
       );
       yield* Effect.promise(() => sent.promise);
+      // The database changes under the send, so the write checks its binding
+      // against a new read of the Zotero database once Zotero answers.
       dbEvents.emit("changed");
       acquireRead.mockImplementationOnce(() => {
         verifying.resolve();
@@ -1308,18 +1312,16 @@ it.effect(
       });
       reply.resolve(writeAccepted(20));
       yield* Effect.promise(() => verifying.promise);
+      // The close interrupts the started database check and waits for its
+      // Snapshot to be acquired and let go.
       const unload = yield* Effect.forkChild(
         Effect.promise(() => repository[Symbol.asyncDispose]()),
         { startImmediately: true },
       );
-      const leaseOverResult = yield* Effect.promise(() =>
-        leaseOver(stack, client),
-      );
-      lease.resolve(leaseOverResult);
+      lease.resolve(yield* Effect.promise(() => leaseOver(stack, client)));
       yield* Fiber.join(unload);
 
-      const colorResult = yield* Fiber.join(color);
-      expect(colorResult).toEqual({ kind: "idle" });
+      expect(yield* Fiber.join(color)).toEqual({ kind: "idle" });
     }),
 );
 
@@ -1347,6 +1349,8 @@ it.effect(
         { startImmediately: true },
       );
       yield* Effect.promise(() => sent.promise);
+      // The database changes under the send, so the create checks its binding
+      // against a new read of the Zotero database once Zotero answers.
       dbEvents.emit("changed");
       acquireRead.mockImplementationOnce(() => {
         verifying.resolve();
@@ -1354,18 +1358,18 @@ it.effect(
       });
       reply.resolve(createAccepted(MADE));
       yield* Effect.promise(() => verifying.promise);
+      // The close interrupts the started database check and waits for its
+      // Snapshot to be acquired and let go.
       const unload = yield* Effect.forkChild(
         Effect.promise(() => repository[Symbol.asyncDispose]()),
         { startImmediately: true },
       );
-      const leaseOverResult = yield* Effect.promise(() =>
-        leaseOver(stack, client),
-      );
-      lease.resolve(leaseOverResult);
+      lease.resolve(yield* Effect.promise(() => leaseOver(stack, client)));
       yield* Fiber.join(unload);
 
-      const creatingResult = yield* Fiber.join(creating);
-      expect(creatingResult).toEqual({
+      // Zotero created the Annotation before the unload, so the create keeps
+      // the key Zotero answered.
+      expect(yield* Fiber.join(creating)).toEqual({
         kind: "created",
         annotationKey: "MADE2345",
       });
@@ -1396,8 +1400,7 @@ it.effect(
       yield* Effect.promise(() => repository[Symbol.asyncDispose]());
       reply.resolve(createAccepted(MADE));
 
-      const creatingResult = yield* Fiber.join(creating);
-      expect(creatingResult).toEqual({
+      expect(yield* Fiber.join(creating)).toEqual({
         kind: "failed",
         failure: { kind: "unknown-outcome" },
       });
@@ -1425,6 +1428,7 @@ it.effect(
         { startImmediately: true },
       );
       yield* Effect.promise(() => sent.promise);
+      // The database changes under the send, and its new read fails.
       dbEvents.emit("changed");
       acquireRead.mockRejectedValueOnce(new Error("database gone"));
       reply.resolve(writeAccepted(20));
@@ -1456,6 +1460,7 @@ it.effect(
         { startImmediately: true },
       );
       yield* Effect.promise(() => sent.promise);
+      // The database changes under the send, and its new read fails.
       dbEvents.emit("changed");
       acquireRead.mockRejectedValueOnce(new Error("database gone"));
       reply.resolve(createAccepted(MADE));
@@ -1490,10 +1495,10 @@ it.effect("accepts a write completion after the same database refreshes", () =>
     dbEvents.emit("changed");
     reply.resolve(writeAccepted(20));
 
-    const runningResult = yield* Fiber.join(running);
-    expect(runningResult).toEqual({ kind: "idle" });
-    const readResult = yield* service.read("RGRPDF24");
-    expect(colorOf(readResult, "PUPR5FG5")).toBe("#5fb236");
+    expect(yield* Fiber.join(running)).toEqual({ kind: "idle" });
+    expect(colorOf(yield* service.read("RGRPDF24"), "PUPR5FG5")).toBe(
+      "#5fb236",
+    );
   }),
 );
 
@@ -1538,13 +1543,9 @@ it.effect.each(["patch", "create"] as const)(
       yield* Effect.promise(() => verifying.promise);
       dbEvents.emit("changed");
       yield* service.read("RGRPDF24");
-      const leaseOverResult = yield* Effect.promise(() =>
-        leaseOver(stack, client),
-      );
-      lease.resolve(leaseOverResult);
+      lease.resolve(yield* Effect.promise(() => leaseOver(stack, client)));
 
-      const runningResult = yield* Fiber.join(running);
-      expect(runningResult).toEqual(
+      expect(yield* Fiber.join(running)).toEqual(
         operation === "patch"
           ? { kind: "idle" }
           : { kind: "created", annotationKey: "MADE2345" },
@@ -1603,8 +1604,7 @@ it.effect.each([
       } finally {
         resume.resolve();
       }
-      const runningResult = yield* Fiber.join(running);
-      expect(runningResult).toEqual(
+      expect(yield* Fiber.join(running)).toEqual(
         switched
           ? { kind: "failed", failure: { kind: "server-changed" } }
           : operation === "patch"
@@ -1659,13 +1659,9 @@ it.effect("rejects verification from an old database generation", () =>
     );
     dbEvents.emit("changed");
     const current = yield* service.read("RGRPDF24");
-    const leaseOverResult = yield* Effect.promise(() =>
-      leaseOver(stack, oldClient),
-    );
-    oldLease.resolve(leaseOverResult);
+    oldLease.resolve(yield* Effect.promise(() => leaseOver(stack, oldClient)));
 
-    const runningResult = yield* Fiber.join(running);
-    expect(runningResult).toEqual({
+    expect(yield* Fiber.join(running)).toEqual({
       kind: "failed",
       failure: { kind: "server-changed" },
     });
@@ -1673,8 +1669,7 @@ it.effect("rejects verification from an old database generation", () =>
       kind: "zotero-db",
       database: { serverID: "Zzzz11119999" },
     });
-    const mutation = yield* service.mutationFor("PUPR5FG5");
-    expect(mutation).toEqual({ kind: "idle" });
+    expect(yield* service.mutationFor("PUPR5FG5")).toEqual({ kind: "idle" });
   }),
 );
 
@@ -1707,13 +1702,11 @@ it.effect(
       yield* service.probe;
       reply.resolve(writeAccepted(20));
 
-      const runningResult = yield* Fiber.join(running);
-      expect(runningResult).toEqual({
+      expect(yield* Fiber.join(running)).toEqual({
         kind: "failed",
         failure: { kind: "server-changed" },
       });
-      const mutation = yield* service.mutationFor("PUPR5FG5");
-      expect(mutation).toEqual({
+      expect(yield* service.mutationFor("PUPR5FG5")).toEqual({
         kind: "failed",
         failure: { kind: "server-changed" },
       });
@@ -1724,6 +1717,7 @@ it.effect(
 
 // #region the create path
 
+/** A stand-in token, so a request's own shape is what an assertion reads. */
 const TOKEN = "0123456789abcdef0123456789abcdef";
 
 it.effect(
@@ -1751,8 +1745,7 @@ it.effect(
         );
         await repository.read("RGRPDF24");
       };
-      const annotation = yield* service.createAnnotation("RGRPDF24", DRAFT);
-      expect(annotation).toEqual({
+      expect(yield* service.createAnnotation("RGRPDF24", DRAFT)).toEqual({
         kind: "created",
         annotationKey: MADE.key,
       });
@@ -1805,7 +1798,7 @@ it.effect.each([false, true])(
     Effect.gen(function* () {
       const stack = yield* scopedStack;
       let apiLost = false;
-      const { repository, service, client, dbEvents, prefEvents } =
+      const { repository, service, client, dbEvents, serverEvents } =
         yield* Effect.promise(() =>
           writable(stack, {
             root: () => (apiLost ? unreachable() : rootOk()),
@@ -1815,8 +1808,7 @@ it.effect.each([false, true])(
             },
           }),
         );
-      const annotation = yield* service.createAnnotation("RGRPDF24", DRAFT);
-      expect(annotation).toEqual({
+      expect(yield* service.createAnnotation("RGRPDF24", DRAFT)).toEqual({
         kind: "created",
         annotationKey: MADE.key,
       });
@@ -1829,7 +1821,7 @@ it.effect.each([false, true])(
       );
       apiLost = false;
       const restored = nextChange(repository);
-      prefEvents.emit("resolved-changed");
+      freshnessSignal(serverEvents);
       yield* Effect.promise(() => restored);
       expect((yield* service.read("RGRPDF24"))?.source.kind).toBe(
         "zotero-local-api",
@@ -1895,6 +1887,8 @@ it.effect(
     Effect.gen(function* () {
       const stack = yield* scopedStack;
       const { service, requests } = yield* Effect.promise(() => setup(stack));
+      // The Capability Probe runs on the first ask, so it is behind us before the
+      // create is measured against "nothing was sent".
       yield* service.read("RGRPDF24");
       const sent = requests.length;
 
@@ -1908,6 +1902,10 @@ it.effect(
     }),
 );
 
+/**
+ * The Fixture's image, 40 points wider on the right, and the Sort Index its
+ * new top-left gives. The seed rect is `[48.75, 395.509, 570, 743.723]`.
+ */
 const WIDER_IMAGE = {
   position: { pageIndex: 1, rects: [[48.75, 395.509, 610, 743.723]] },
   sortIndex: "00001|001860|00048",
@@ -1987,6 +1985,7 @@ it.effect(
         Effect.sync(() => pixels.push(record.key)),
       );
 
+      // The reader's own edge, before Zotero's three decimals.
       const saving = yield* Effect.forkChild(
         service.patchGeometry(
           "FDRFQ7C2",
@@ -2002,15 +2001,13 @@ it.effect(
         { startImmediately: true },
       );
 
-      const drawnResult = yield* drawn;
-      expect(drawnResult).toMatchObject({
+      expect(yield* drawn).toMatchObject({
         position: { kind: "pdf-rects", ...WIDER_IMAGE.position },
         sortIndex: WIDER_IMAGE.sortIndex,
       });
       expect(pixels).toEqual([]);
       answer.resolve(writeAccepted());
-      const savingResult = yield* Fiber.join(saving);
-      expect(savingResult).toEqual({ kind: "idle" });
+      expect(yield* Fiber.join(saving)).toEqual({ kind: "idle" });
       expect(pixels).toEqual(["FDRFQ7C2"]);
     }),
 );
@@ -2104,6 +2101,7 @@ it.effect(
         "FDRFQ7C2",
         {
           ...WIDER_IMAGE,
+          // Unrounded, as the reader computes it; Zotero stores three decimals.
           position: {
             pageIndex: 1,
             rects: [[48.750_2, 395.509, 610.000_4, 743.723]],
@@ -2177,6 +2175,12 @@ it.effect(
     }),
 );
 
+/**
+ * A clock the test moves itself, so the `dateAdded` window a reconciliation
+ * matches inside is a value rather than the wall clock.
+ *
+ * @see policies/test-timing.md
+ */
 it.effect(
   "reports a lost create response and refreshes without replaying it",
   () =>

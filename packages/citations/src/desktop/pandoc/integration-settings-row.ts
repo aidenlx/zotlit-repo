@@ -1,18 +1,18 @@
 import { Effect } from "effect";
+// Tutorial, integration-pair save action, and local CLI Guide for native Pandoc settings.
 import type { Setting, SettingDefinitionGroup } from "obsidian";
 
 import { requireDialog } from "@zotlit/obsidian-desktop/require.ts";
 import { awaitConfirm } from "@zotlit/obsidian-kit/confirm.ts";
 import { docsUrl } from "@zotlit/obsidian-kit/docs-url.ts";
 import { BaseNotice } from "@zotlit/obsidian-kit/notice.ts";
-import { withLogCategory } from "@zotlit/plugin-kernel/worker/effect-log-category.ts";
+import { withLogCategory } from "@zotlit/plugin-kernel/effect-log-category.ts";
 import * as m from "@zotlit/plugin-messages/messages.ts";
 import type {
   SettingsKey,
   SettingTabContext,
 } from "@zotlit/plugin-services/obsidian/setting-tab/context.ts";
 
-import { showPandocIntegrationBackupNotice } from "./integration-backup-notice.ts";
 import {
   pandocIntegrationFiles,
   renderPandocGuide,
@@ -115,18 +115,13 @@ async function selectAndSave(ctx: SettingTabContext): Promise<void> {
               folder: selected.filePaths[0]!,
               error: result.error,
               restored: result.restored,
-              backups: result.backups,
             }),
           );
-          if (result.backups.length > 0) {
-            showPandocIntegrationBackupNotice(result.backups);
-          } else {
-            new BaseNotice(
-              result.restored
-                ? m.notice_pandoc_integration_save_failed()
-                : m.notice_pandoc_integration_restore_failed(),
-            );
-          }
+          new BaseNotice(
+            result.restored
+              ? m.notice_pandoc_integration_save_failed()
+              : m.notice_pandoc_integration_restore_failed(),
+          );
         }
       }).pipe(withLogCategory("setting-tab", "pandoc-integration")),
     );

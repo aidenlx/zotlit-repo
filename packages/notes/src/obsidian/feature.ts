@@ -1,17 +1,16 @@
+// The notes, as far as they load on every Obsidian: the Templates, the
+// Profiles' citation styles, the notes' settings, and their setting rows —
+// the main page's Literature note rows, the Imported notes page, the Template
+// engine group and the Citation text row. The desktop feature
+// (`#desktop/feature.ts`) extends it with the Profiles, note creation and
+// import, the template conversion and the note links.
 import { Effect, Stream } from "effect";
 
-import { CitationLookup } from "@zotlit/citations/obsidian/citation-index/lookup-service.ts";
-import { CitationIndex } from "@zotlit/citations/obsidian/citation-index/service.ts";
 import { citationsPageSlots } from "@zotlit/citations/obsidian/citation-index/settings-page.ts";
-import { registerCitationSuggest } from "@zotlit/citations/obsidian/citation-suggest/register.ts";
 import { ProfileStyles } from "@zotlit/citations/obsidian/pandoc/profile-styles.ts";
-import { Workspace } from "@zotlit/obsidian-kit/obsidian-workspace.ts";
 import * as m from "@zotlit/plugin-messages/messages.ts";
-import { bindItemLookup } from "@zotlit/plugin-services/obsidian/item-lookup/handle.ts";
-import { ItemLookup } from "@zotlit/plugin-services/obsidian/item-lookup/service.ts";
 import type { SettingsKey } from "@zotlit/plugin-services/obsidian/setting-tab/context.ts";
 import { PluginSettings } from "@zotlit/plugin-services/obsidian/settings/service.ts";
-import { UseLedger } from "@zotlit/plugin-services/obsidian/use-ledger/service.ts";
 import {
   defineFeature,
   registration,
@@ -20,7 +19,6 @@ import {
 import { advancedPageSlots } from "@zotlit/plugin-shell/obsidian/setting-pages/advanced.ts";
 import { settingCodec } from "@zotlit/plugin-shell/obsidian/setting-tab/controls.ts";
 
-import { citationTemplateOf } from "./note-feature/citation-template.ts";
 import { noteImportPageItems } from "./note-import/settings-page.ts";
 import { literatureNoteItems } from "./profile/main-page-rows.ts";
 import { layerProfileStyles } from "./profile/profile-styles.ts";
@@ -53,6 +51,7 @@ export const notes = defineFeature({
       { provides: [Template], requires: [] },
       layerTemplate,
     ),
+    // The citations read the Profiles through their port.
     serviceGroup(
       "ProfileStyles",
       { provides: [ProfileStyles], requires: [Profile] },
@@ -64,6 +63,8 @@ export const notes = defineFeature({
   ],
   settingTab: {
     entries: {
+      // The main page is the default Profile: its Literature Note rows
+      // inline, no top-level heading (per Obsidian style) — see ADR 0036.
       "literature-notes": (ctx) => literatureNoteItems(ctx),
       "note-import": (ctx) => [
         {
@@ -85,6 +86,7 @@ export const notes = defineFeature({
         read: (key) => profileControlValue(key as never),
         write: (key, value) => setProfileControlValue(key as never, value),
       },
+      // Auto-trim stores `false | "nl" | "slurp"`; its dropdown reads a string.
       settingCodec(
         (key) => AUTO_TRIM_KEYS.has(key as SettingsKey),
         encodeAutoTrim,
@@ -108,27 +110,12 @@ export const notes = defineFeature({
     return {
       template: read(Template),
       profile,
+      // The Default Profile, as the Template Workbench opens it from a note.
       defaultProfile: {
         get defaultDocumentPath() {
           return bridge.runSync(profile.defaultDocumentPath);
         },
       },
     };
-  },
-  onload: ({ plugin, app, bridge, read }) => {
-    registerCitationSuggest(plugin, {
-      app,
-      workspace: read(Workspace),
-      lookup: bindItemLookup(bridge, read(ItemLookup)),
-      citationTemplate: citationTemplateOf(
-        bridge,
-        read(Effect.context<Template | Profile>()),
-      ),
-      settings: read(PluginSettings),
-      bridge,
-      citationLookup: read(CitationLookup),
-      citationIndex: read(CitationIndex),
-      useLedger: read(UseLedger),
-    });
   },
 });

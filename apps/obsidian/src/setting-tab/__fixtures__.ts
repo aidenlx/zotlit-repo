@@ -1,12 +1,12 @@
-import { Context, Effect, FileSystem, Layer, Stream } from "effect";
+// The tab service over the host's services, for the rows the host keeps and
+// the tab class.
 
-import { Account } from "@zotlit/account/core/account.ts";
-import { AccountState } from "@zotlit/account/core/state.ts";
+import { Context, Effect, FileSystem, Layer } from "effect";
+
+import { ExcerptDisplays } from "@zotlit/annotations/desktop/excerpt-image/display.ts";
 import { CapabilityNotices } from "@zotlit/annotations/obsidian/annotation-repository/notices.ts";
 import { AnnotationRepository } from "@zotlit/annotations/obsidian/annotation-repository/service.ts";
-import { ExcerptDisplays } from "@zotlit/annotations/obsidian/excerpt-image/display.ts";
 import { ExcerptImageService } from "@zotlit/annotations/obsidian/excerpt-image/service.ts";
-import { ReaderConnection } from "@zotlit/annotations/obsidian/reader-connection/service.ts";
 import { CitationIndex } from "@zotlit/citations/obsidian/citation-index/service.ts";
 import { PandocEngine } from "@zotlit/citations/obsidian/pandoc/service.ts";
 import { Release } from "@zotlit/library-view/obsidian/release/service.ts";
@@ -15,10 +15,7 @@ import { NoteFeature } from "@zotlit/notes/desktop/note-feature/service.ts";
 import { Profile } from "@zotlit/notes/obsidian/profile/service.ts";
 import { Template } from "@zotlit/notes/obsidian/template/service.ts";
 import { TemplateWorkbenchLauncher } from "@zotlit/notes/obsidian/template/workbench-launcher.ts";
-import { ObsidianApp } from "@zotlit/obsidian-kit/obsidian-app.ts";
-import { ObsidianEnv } from "@zotlit/obsidian-kit/obsidian-env.ts";
 import { FileManager } from "@zotlit/obsidian-kit/obsidian-file-manager.ts";
-import { VaultDisk } from "@zotlit/obsidian-kit/obsidian-vault-disk.ts";
 import { Vault } from "@zotlit/obsidian-kit/obsidian-vault.ts";
 import { Workspace } from "@zotlit/obsidian-kit/obsidian-workspace.ts";
 import { PluginHost } from "@zotlit/obsidian-kit/plugin-host.ts";
@@ -27,26 +24,22 @@ import { settingTabHarness } from "@zotlit/plugin-services/__fixtures__/setting-
 import { LocalServer } from "@zotlit/plugin-services/core/local-server/service.ts";
 import { ZoteroPref } from "@zotlit/plugin-services/core/zotero-pref/service.ts";
 import { AttachmentImport } from "@zotlit/plugin-services/desktop/attachment-import/service.ts";
-import { SearchTokenizer } from "@zotlit/plugin-services/desktop/search-tokenizer/service.ts";
-import { ItemLookup } from "@zotlit/plugin-services/obsidian/item-lookup/service.ts";
+import { ChineseSegmenter } from "@zotlit/plugin-services/obsidian/chinese-segmenter/service.ts";
 import { LanguagePack } from "@zotlit/plugin-services/obsidian/language-pack/service.ts";
 import { LibraryScope } from "@zotlit/plugin-services/obsidian/library-scope/service.ts";
-import { LibrarySource } from "@zotlit/plugin-services/obsidian/library-source/service.ts";
-import type { LibrarySourceView } from "@zotlit/plugin-services/obsidian/library-source/service.ts";
 import { NoteIndex } from "@zotlit/plugin-services/obsidian/note-index/service.ts";
 import { PluginSettings } from "@zotlit/plugin-services/obsidian/settings/service.ts";
 import { ZoteroLocalApi } from "@zotlit/plugin-services/obsidian/zotero-local-api/service.ts";
-import { Customize } from "@zotlit/template-workbench/desktop/view/customize.ts";
+import { Customize } from "@zotlit/template-workbench/desktop/local-bridge/customize.ts";
+import { LocalBridge } from "@zotlit/template-workbench/desktop/local-bridge/service.ts";
 import { ZoteroReads } from "@zotlit/zotero-reads/client/service.ts";
 import type { ZoteroReadsApi } from "@zotlit/zotero-reads/client/service.ts";
-import type { ZoteroReadsClient } from "@zotlit/zotero-reads/contract/rpc.ts";
 
-const FILE_SOURCE_VIEW: LibrarySourceView = {
-  selected: "file",
-  status: { kind: "file-source" },
-  actions: { syncNow: false, replace: null, remove: true },
-};
-
+/**
+ * Every service the tab reads, with no member implemented: a test's own
+ * services replace these, and a member no test gave fails that Effect with an
+ * unimplemented defect.
+ */
 export const unimplementedTabServices = Layer.mergeAll(
   Layer.mock(PluginSettings)({}),
   Layer.mock(Profile)({}),
@@ -56,43 +49,19 @@ export const unimplementedTabServices = Layer.mergeAll(
     reads: stubService<ZoteroReadsApi>("ZoteroReads.reads", {}),
   }),
   Layer.mock(LibraryScope)({}),
-  Layer.mock(LibrarySource)({
-    active: "file",
-    kinds: ["file", "web-api"],
-    reads: stubService<ZoteroReadsClient>("LibrarySource.reads", {}),
-    view: Effect.succeed(FILE_SOURCE_VIEW),
-    viewChanges: Stream.make(FILE_SOURCE_VIEW),
-    otherData: Effect.succeed({ kind: "unread" }),
-    otherDataChanges: Stream.make({ kind: "unread" }),
-    language: Effect.succeed({
-      setting: "auto",
-      automatic: "en-US",
-      effective: "en-US",
-    }),
-  }),
-  Layer.succeed(
-    ObsidianEnv,
-    stubService<ObsidianEnv["Service"]>("ObsidianEnv", { language: "en" }),
-  ),
   Layer.mock(LocalServer)({}),
-  Layer.mock(Account)({
-    state: Effect.succeed(AccountState.SignedOut({ notice: "none" })),
-    changes: Stream.empty,
-    api: stubService<Account["Service"]["api"]>("Account.api", {}),
-  }),
   Layer.mock(Release)({ version: "0.0.0" }),
   Layer.mock(AnnotationRepository)({}),
   Layer.mock(ZoteroLocalApi)({}),
   Layer.mock(CapabilityNotices)({}),
-  Layer.mock(ReaderConnection)({}),
-  Layer.succeed(ObsidianApp, stubService<ObsidianApp["Service"]>("App", {})),
   Layer.mock(CitationIndex)({}),
   Layer.mock(PandocEngine)({}),
-  Layer.mock(ItemLookup)({}),
-  Layer.mock(SearchTokenizer)({}),
+  Layer.mock(ChineseSegmenter)({}),
   Layer.mock(AttachmentImport)({}),
+  Layer.mock(LocalBridge)({}),
   Layer.mock(Customize)({}),
   Layer.mock(TemplateWorkbenchLauncher)({}),
+  // Services with plain members: a read of a member no test gave throws.
   Layer.succeed(
     LanguagePack,
     stubService<LanguagePack["Service"]>("LanguagePack", {}),
@@ -105,11 +74,10 @@ export const unimplementedTabServices = Layer.mergeAll(
     ExcerptDisplays,
     stubService<ExcerptDisplays["Service"]>("ExcerptDisplays", {}),
   ),
-  Layer.mock(NoteFeature)({}),
   Layer.mock(LinkNotes)({}),
+  Layer.mock(NoteFeature)({}),
   Layer.mock(NoteIndex)({}),
   Layer.mock(Vault)({}),
-  Layer.mock(VaultDisk)({ basePath: "/vault" }),
   Layer.mock(Workspace)({}),
   Layer.mock(FileManager)({}),
   Layer.succeed(
@@ -125,6 +93,11 @@ export const unimplementedTabServices = Layer.mergeAll(
 export const { scopedSettingTab, rebuildingSettingTab, testSettingTab } =
   settingTabHarness(unimplementedTabServices);
 
+/**
+ * The Profile, Template and Vault reads of the Profile and Template rows:
+ * a loaded registry with no Profile, no excluded document, no partial and no
+ * saved Default document, unless a test overrides a member.
+ */
 export function profileRowServices(
   overrides: {
     profile?: Partial<Profile["Service"]>;

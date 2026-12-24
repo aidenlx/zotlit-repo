@@ -1,20 +1,23 @@
 // @vitest-environment happy-dom
+// The skipped-sources notice: one notice for each pooled skip summary.
 import { it } from "@effect/vitest";
 import { Effect, Exit, Layer, PubSub, Queue, Scope, Stream } from "effect";
 import { expect, vi } from "vitest";
 
 import {
   layerSignalling,
-  noticeContentOf,
   testNotifier,
 } from "@zotlit/obsidian-kit/__fixtures__/notifier.ts";
 import type { RecordedNotice } from "@zotlit/obsidian-kit/__fixtures__/notifier.ts";
-import { noticeText } from "@zotlit/obsidian-kit/notice.ts";
+import {
+  ButtonComponent,
+  controlsOf,
+} from "@zotlit/obsidian-kit/__mocks__/obsidian.ts";
 import * as m from "@zotlit/plugin-messages/messages.ts";
 
 import { layerAttachmentSkipNotice } from "./notices.ts";
-import type { AttachmentSkipSummary } from "./service.ts";
 import { AttachmentImport } from "./service.ts";
+import type { AttachmentSkipSummary } from "./service.ts";
 
 const SUMMARY: AttachmentSkipSummary = {
   blocked: 2,
@@ -22,6 +25,10 @@ const SUMMARY: AttachmentSkipSummary = {
   blockedFolders: ["/outside"],
 };
 
+/**
+ * The notice layer over a skip stream the case publishes to, built in
+ * `scope`. `shown` takes one element for each notice shown.
+ */
 const register = Effect.fn("test.register")(function* (scope: Scope.Scope) {
   const skipped = yield* PubSub.unbounded<AttachmentSkipSummary>();
   const shown = yield* Queue.unbounded<void>();
@@ -39,15 +46,22 @@ const register = Effect.fn("test.register")(function* (scope: Scope.Scope) {
   return { skipped, shown, notices: notifier.notices, openSettings };
 });
 
+/** The notice's message, and its one action button. */
 function partsOf(notice: RecordedNotice | undefined) {
-  const content = noticeContentOf(notice?.messages[0]);
-  return { text: noticeText(content), action: content.actions![0]! };
+  const message = notice?.messages[0];
+  if (message === undefined || typeof message === "string")
+    throw new Error("Expected a rendered notice");
+  const [button] = controlsOf(
+    message.querySelector<HTMLElement>(".zt-notice-actions")!,
+  ).filter(
+    (control): control is ButtonComponent => control instanceof ButtonComponent,
+  );
+  return { text: message.textContent, button: button! };
 }
 
 it.effect("shows one notice for each skip summary, naming the folders", () =>
   Effect.gen(function* () {
-    const scope = yield* Effect.scope;
-    const { skipped, shown, notices } = yield* register(scope);
+    const { skipped, shown, notices } = yield* register(yield* Effect.scope);
 
     yield* PubSub.publish(skipped, SUMMARY);
     yield* Queue.take(shown);
@@ -62,12 +76,13 @@ it.effect("shows one notice for each skip summary, naming the folders", () =>
 
 it.effect("opens the settings and hides the notice from its action", () =>
   Effect.gen(function* () {
-    const scope = yield* Effect.scope;
-    const { skipped, shown, notices, openSettings } = yield* register(scope);
+    const { skipped, shown, notices, openSettings } = yield* register(
+      yield* Effect.scope,
+    );
     yield* PubSub.publish(skipped, SUMMARY);
     yield* Queue.take(shown);
 
-    partsOf(notices[0]).action.run();
+    partsOf(notices[0]).button.click();
 
     expect(openSettings).toHaveBeenCalledOnce();
     expect(notices[0]?.hidden).toBe(true);
@@ -79,6 +94,7 @@ it.effect("shows nothing for a summary published after the Scope closes", () =>
     const scope = yield* Scope.make();
     const { skipped, notices } = yield* register(scope);
 
+    // Closing the Scope ends the subscription, so the summary reaches no one.
     yield* Scope.close(scope, Exit.void);
     yield* PubSub.publish(skipped, SUMMARY);
 

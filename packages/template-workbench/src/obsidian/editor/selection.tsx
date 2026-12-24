@@ -1,6 +1,5 @@
+// Shared selection UI: Item and annotation lists, search, and labels.
 import "./selection.css";
-import type { AnnotationExample } from "#core/render/index.ts";
-import type { WorkbenchItemChoice } from "#obsidian/workbench-ui/index.tsx";
 import type { ItemView } from "obsidian";
 
 import { isPageNumber } from "@zotlit/db";
@@ -8,16 +7,14 @@ import { Icon } from "@zotlit/obsidian-kit/components/obsidian/icon.tsx";
 import { selectionControl } from "@zotlit/obsidian-kit/components/obsidian/selection-control.ts";
 import { docsUrl } from "@zotlit/obsidian-kit/docs-url.ts";
 import * as m from "@zotlit/plugin-messages/messages.ts";
+import * as workbenchM from "@zotlit/plugin-messages/workbench-messages.ts";
 import { useUniqueId } from "@zotlit/ui";
+import { SAMPLE_ANNOTATIONS } from "@zotlit/workbench/render";
+import type { AnnotationExample } from "@zotlit/workbench/render";
+import { annotationOption } from "@zotlit/workbench/ui";
+import type { WorkbenchItemChoice } from "@zotlit/workbench/ui";
 
 import { sampleTypeLabel, useRecentItems } from "./item-choice.ts";
-
-import {
-  getSampleItem,
-  SAMPLE_ITEM_CHOICES,
-} from "#core/editor/selection-data.ts";
-import { SAMPLE_ANNOTATIONS } from "#core/render/index.ts";
-import { annotationOption } from "#obsidian/workbench-ui/index.tsx";
 import {
   selectionGroup,
   selectionGroupHeading,
@@ -27,12 +24,18 @@ import {
   selectionOptionLabel,
   selectionSearch,
   selectionSearchContent,
-} from "#obsidian/workbench-ui/look.ts";
+} from "./theme.tsx";
+
+import {
+  getSampleItem,
+  SAMPLE_ITEM_CHOICES,
+} from "#core/editor/selection-data.ts";
 
 type AnnotationChoice = Pick<AnnotationExample, "id" | "root">;
 
 const selectionOption = selectionControl({ kind: "option" });
 
+/** The selected data's own name, which a pane shows wherever its header cannot. */
 export function selectionName(input: {
   item: WorkbenchItemChoice | null;
   annotation?: AnnotationChoice | null;
@@ -96,6 +99,7 @@ export function updateSelectionTitle(view: ItemView): void {
   view.leaf.updateHeader();
 }
 
+/** A named set of choices; the heading labels the group for assistive technology. */
 function SelectionGroup({
   label,
   children,
@@ -114,6 +118,7 @@ function SelectionGroup({
   );
 }
 
+/** The one control that leaves the examples behind for the user's own library. */
 function SelectionSearch({
   label,
   onSearch,
@@ -131,6 +136,7 @@ function SelectionSearch({
   );
 }
 
+/** A choice in a boxed list; its content owns the box the row hands over. */
 function SelectionOption({
   onSelect,
   children,
@@ -231,7 +237,7 @@ export function AnnotationSelectionList({
                 onSelect={() => onSelect(example.id)}
               >
                 <span className={selectionOptionLabel}>
-                  {annotationOption(example).label}
+                  {annotationOption(workbenchM, example).label}
                 </span>
               </SelectionOption>
             ))}

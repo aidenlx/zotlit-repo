@@ -1,9 +1,8 @@
-// @vitest-environment happy-dom
 import { it } from "@effect/vitest";
 import { Deferred, Effect, Exit, Fiber, Layer } from "effect";
-import type { App } from "obsidian";
 import { ButtonComponent, ConfirmationModal } from "obsidian";
 import { TFile } from "obsidian";
+import type { App } from "obsidian";
 import { expect, vi } from "vitest";
 
 import { testNotifier } from "@zotlit/obsidian-kit/__fixtures__/notifier.ts";
@@ -24,10 +23,16 @@ import { NoteFeature } from "./service.ts";
 
 import { interruptedWithin } from "#__fixtures__/note-feature/interrupt.ts";
 import { unimplementedProfileDialogServices } from "#__fixtures__/profile/dialogs.ts";
-import { profilePicker } from "#__fixtures__/profile/picker.ts";
+import { openLiteratureNoteProfile } from "#desktop/profile/profile-picker.ts";
 
-const picker = profilePicker();
+vi.mock("#desktop/profile/profile-picker.ts", () => ({
+  openLiteratureNoteProfile: vi.fn(),
+}));
 
+/**
+ * Record the consent dialog's calls. `shown` completes when the dialog
+ * opens.
+ */
 function observeDialog() {
   using stack = new DisposableStack();
   const shown = Deferred.makeUnsafe<void>();
@@ -54,6 +59,10 @@ function observeDialog() {
   };
 }
 
+/**
+ * Open the consent dialog for `options` on a detached fiber of its own, for
+ * {@link interruptedWithin}.
+ */
 const consentFor = (options: Parameters<typeof awaitProfileSwitchConsent>[1]) =>
   awaitProfileSwitchConsent(stubService<App>("App", {}), options).pipe(
     Effect.forkDetach({ startImmediately: true }),
@@ -81,8 +90,7 @@ it.effect(
         m.modal_profile_switch_confirm({ label: "Papers" }),
       );
       dialog.click.mock.calls[0]![0]({} as MouseEvent);
-      const decisionResult = yield* Fiber.join(decision);
-      expect(decisionResult).toEqual({
+      expect(yield* Fiber.join(decision)).toEqual({
         confirmed: true,
         move: false,
         importedNotes: false,
@@ -104,8 +112,7 @@ it.effect(
         m.modal_profile_switch_imported_notes({ count: 0 }),
       ]);
       (dialog.opened.mock.instances[0] as ConfirmationModal).close();
-      const decisionResult = yield* Fiber.join(decision);
-      expect(decisionResult).toEqual({
+      expect(yield* Fiber.join(decision)).toEqual({
         confirmed: false,
         move: false,
         importedNotes: false,
@@ -129,8 +136,7 @@ it.effect(
       );
       expect(dialog.checkbox).not.toHaveBeenCalled();
       (dialog.opened.mock.instances[0] as ConfirmationModal).close();
-      const decisionResult = yield* Fiber.join(decision);
-      expect(decisionResult).toMatchObject({ confirmed: false });
+      expect(yield* Fiber.join(decision)).toMatchObject({ confirmed: false });
     }),
 );
 
@@ -149,8 +155,7 @@ it.effect(
       );
       expect(dialog.checkbox).not.toHaveBeenCalled();
       dialog.click.mock.calls[0]![0]({} as MouseEvent);
-      const decisionResult = yield* Fiber.join(decision);
-      expect(decisionResult).toEqual({
+      expect(yield* Fiber.join(decision)).toEqual({
         confirmed: true,
         move: false,
         importedNotes: false,
@@ -166,8 +171,7 @@ it.effect("closes the consent dialog when the switch is interrupted", () =>
       requested: "Papers",
       importedCount: 0,
     });
-    const interruptedWithinResult = yield* interruptedWithin(decision);
-    expect(interruptedWithinResult).toBe(true);
+    expect(yield* interruptedWithin(decision)).toBe(true);
     expect(dialog.closed).toHaveBeenCalledOnce();
   }),
 );
@@ -175,14 +179,6 @@ it.effect("closes the consent dialog when the switch is interrupted", () =>
 const CURRENT = "Bk3Qn7XvT2Lp" as ProfileId;
 const REQUESTED = "Rz9Wm4YfH6Kd" as ProfileId;
 const PROFILES = [
-  {
-    selector: CURRENT,
-    label: "Books",
-    folder: "Books",
-    citationStyle: null,
-    document: undefined,
-    path: "Books/2024/My title.md",
-  },
   {
     selector: REQUESTED,
     label: "Papers",
@@ -194,6 +190,7 @@ const PROFILES = [
 ];
 const SWITCHED: UpdateResult = { bodyUpdated: false, duplicateRegionCount: 0 };
 
+/** The switch's services over a note that holds `imported`. */
 function switching(
   imported: TFile,
   switchNoteProfile: NoteFeature["Service"]["switchNoteProfile"],
@@ -228,15 +225,20 @@ function switching(
 }
 
 const PORTS = {
-  app: stubService<App>("App", {
-    keymap: stubService<App["keymap"]>("Keymap", {
-      pushScope: vi.fn(),
-      popScope: vi.fn(),
-    }),
-  }),
+  app: stubService<App>("App", {}),
   createProfile: () => Effect.undefined,
   importProfile: () => Effect.undefined,
 };
+
+/** The picker answers the requested Profile, as the user would. */
+function pickRequested() {
+  vi.mocked(openLiteratureNoteProfile).mockImplementation(
+    (_app, _options, resolve) => {
+      resolve({ id: REQUESTED, label: "Papers" });
+      return { close: () => {} };
+    },
+  );
+}
 
 it.effect(
   "marks the current Profile, names the destination folder, and applies the single dialog's move and Imported Note consent",
@@ -249,26 +251,23 @@ it.effect(
         () => Effect.succeed(SWITCHED),
       );
       const harness = switching(imported, switchProfile);
-      picker.answers({ id: REQUESTED });
+      pickRequested();
       const task = yield* switchNoteProfileInteractively(PORTS, file).pipe(
         Effect.provide(harness.layer),
         Effect.forkChild({ startImmediately: true }),
       );
       yield* Deferred.await(dialog.shown);
       expect(dialog.opened).toHaveBeenCalledOnce();
-      expect(picker.shown).toMatchObject([
-        [
-          { id: CURRENT, label: "Books", current: true, preselected: true },
-          {
-            id: REQUESTED,
-            label: "Papers",
-            path: "Papers/2024/My title.md",
-            current: false,
-            preselected: false,
-          },
-          { action: "new" },
-        ],
-      ]);
+      expect(openLiteratureNoteProfile).toHaveBeenCalledWith(
+        PORTS.app,
+        {
+          previews: PROFILES,
+          current: CURRENT,
+          preselected: CURRENT,
+          styles: [],
+        },
+        expect.any(Function),
+      );
       expect(dialog.checkbox.mock.calls[0]![0]).toBe(
         m.modal_profile_switch_move({ folder: "Papers/2024/" }),
       );
@@ -305,7 +304,7 @@ it.effect(
           ),
         ),
       );
-      picker.answers({ id: REQUESTED });
+      pickRequested();
       const task = yield* switchNoteProfileInteractively(
         PORTS,
         noteAt("Books/2024/My title.md"),
@@ -321,6 +320,7 @@ it.effect(
       const interrupting = yield* Fiber.interrupt(task).pipe(
         Effect.forkChild({ startImmediately: true }),
       );
+      yield* Effect.yieldNow;
       expect(finished).toBe(false);
       yield* Deferred.succeed(gate, undefined);
       yield* Fiber.join(interrupting);
@@ -334,6 +334,7 @@ it.effect.each(["new", "import"] as const)(
     Effect.gen(function* () {
       const opened = yield* Deferred.make<void>();
       const close = vi.fn();
+      // The dialog stays open until something closes it.
       const dialog = awaitModal<undefined>(() => {
         Deferred.doneUnsafe(opened, Effect.void);
         return { close };
@@ -342,7 +343,12 @@ it.effect.each(["new", "import"] as const)(
         NoteFeature["Service"]["switchNoteProfile"]
       >(() => Effect.succeed(SWITCHED));
       const harness = switching(noteAt("Imported/Child.md"), switchNoteProfile);
-      picker.answers({ action });
+      vi.mocked(openLiteratureNoteProfile).mockImplementation(
+        (_app, _options, resolve) => {
+          resolve({ action });
+          return { close: () => {} };
+        },
+      );
       const task = yield* switchNoteProfileInteractively(
         { ...PORTS, createProfile: () => dialog, importProfile: () => dialog },
         noteAt("Books/2024/My title.md"),
@@ -351,8 +357,7 @@ it.effect.each(["new", "import"] as const)(
         Effect.forkDetach({ startImmediately: true }),
       );
       yield* Deferred.await(opened);
-      const interruptedWithinResult = yield* interruptedWithin(task);
-      expect(interruptedWithinResult).toBe(true);
+      expect(yield* interruptedWithin(task)).toBe(true);
       expect(close).toHaveBeenCalledOnce();
       expect(switchNoteProfile).not.toHaveBeenCalled();
     }),

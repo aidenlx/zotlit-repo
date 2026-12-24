@@ -10,23 +10,21 @@ import {
 
 describe("bundled Pandoc integration files", () => {
   it("gives each filter variant only its own resolution path", () => {
-    const cli = pandocCliFilter();
-    const sandbox = pandocSandboxFilter();
-    expect(cli).toContain('pandoc.pipe("obsidian"');
-    expect(cli).not.toContain(PANDOC_RESOLVE_MAP_FILENAME);
+    expect(pandocCliFilter).toContain('pandoc.pipe("obsidian"');
+    expect(pandocCliFilter).not.toContain(PANDOC_RESOLVE_MAP_FILENAME);
 
-    expect(sandbox).toContain(PANDOC_RESOLVE_MAP_FILENAME);
-    expect(sandbox).not.toContain("pandoc.pipe");
+    expect(pandocSandboxFilter).toContain(PANDOC_RESOLVE_MAP_FILENAME);
+    expect(pandocSandboxFilter).not.toContain("pandoc.pipe");
   });
 
   it("resolves an installed CSL style from the CLI variant alone", () => {
-    const cli = pandocCliFilter();
-    const sandbox = pandocSandboxFilter();
-    expect(cli).toContain('"zotlit:csl"');
-    expect(cli).toContain('meta["zotlit-csl"]');
+    expect(pandocCliFilter).toContain('"zotlit:csl"');
+    expect(pandocCliFilter).toContain('meta["zotlit-csl"]');
 
-    expect(sandbox).not.toContain('"zotlit:csl"');
-    expect(sandbox).not.toContain('meta["zotlit-csl"]');
+    // The sandbox host hands its engine the style it renders with, so that
+    // variant reads no style property of its own.
+    expect(pandocSandboxFilter).not.toContain('"zotlit:csl"');
+    expect(pandocSandboxFilter).not.toContain('meta["zotlit-csl"]');
   });
 
   it("locates the filter by co-location, ahead of citeproc", () => {

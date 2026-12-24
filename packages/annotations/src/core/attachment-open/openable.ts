@@ -1,46 +1,34 @@
+// Narrows Attachments read from the database to the Obsidian-Openable ones, under the active source's paths.
+
 import type { Attachment } from "@zotlit/db";
-import type { AttachmentPathContext } from "@zotlit/db/path";
-import { isPdfAttachment } from "@zotlit/plugin-services/core/attachment-resolver/pdf-attachment.ts";
-import type { OperatingSystem } from "@zotlit/shared/platform";
+import type { ZoteroPrefSnapshot } from "@zotlit/plugin-services/core/zotero-pref/service.ts";
 
 import type { ObsidianOpenableAttachment } from "./resolve.ts";
 import { toObsidianOpenableAttachments } from "./resolve.ts";
 
-export interface OpenablePdfs {
-  readonly attachments: ObsidianOpenableAttachment[];
-  readonly filesUnavailable: boolean;
-}
-
-export const NO_OPENABLE_PDFS: OpenablePdfs = {
-  attachments: [],
-  filesUnavailable: false,
-};
-
+/**
+ * Attachments already fetched from the database, narrowed to the
+ * Obsidian-Openable ones — the path-context setup
+ * `literatureNoteAttachments` and the `open-attachment` protocol
+ * handler both need, written once here.
+ */
 export function toObsidianOpenable(
   attachments: readonly Attachment[],
   {
     vaultBasePath,
     zoteroPref,
-    platform,
   }: {
+    /** The vault's folder on disk. */
     vaultBasePath: string;
-    zoteroPref: AttachmentPathContext;
-    platform: OperatingSystem;
+    zoteroPref: Pick<ZoteroPrefSnapshot, "dataDir" | "baseAttachmentPath">;
   },
-): OpenablePdfs {
-  return {
-    attachments: toObsidianOpenableAttachments(attachments, {
-      pathContext: {
-        dataDir: zoteroPref.dataDir,
-        baseAttachmentPath: zoteroPref.baseAttachmentPath,
-      },
-      vaultBasePath,
-      platform,
-    }),
-    filesUnavailable:
-      zoteroPref.dataDir === null &&
-      attachments.some((attachment) =>
-        isPdfAttachment(attachment.contentType, attachment.path ?? ""),
-      ),
-  };
+): ObsidianOpenableAttachment[] {
+  return toObsidianOpenableAttachments(attachments, {
+    pathContext: {
+      dataDir: zoteroPref.dataDir,
+      baseAttachmentPath: zoteroPref.baseAttachmentPath,
+    },
+    vaultBasePath,
+    platform: process.platform,
+  });
 }

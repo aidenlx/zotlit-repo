@@ -4,12 +4,11 @@ import {
   DocsPageView,
   docsPageHead,
   loadDocsPage,
-} from "#components/docs-page.tsx";
+} from "@/components/docs-page.tsx";
 
 export const Route = createFileRoute("/docs/$")({
   component: DocsCatchAll,
-  loader: ({ params, context }) =>
-    loadDocsPage(params._splat ?? "", context.queryClient),
+  loader: ({ params }) => loadDocsPage(params._splat ?? ""),
   head: ({ loaderData }) => docsPageHead(loaderData),
 });
 
@@ -18,7 +17,7 @@ function DocsCatchAll() {
   return (
     <DocsPageView
       path={page.path}
-      needsReleaseSnapshot={page.needsReleaseSnapshot}
+      snapshot={page.snapshot}
       githubUrl={page.githubUrl}
       markdownUrl={page.markdownUrl}
     />

@@ -1,3 +1,8 @@
+// Registers the Workbench commands with Obsidian's CLI.
+//
+// Command, flag, guide, and diagnostic text is all hardcoded English: an
+// agent-facing contract surface, not localized UI. See
+// apps/obsidian/policies/cli-text.md.
 import { Context, Effect, Layer } from "effect";
 import type { CliData, CliFlag, CliFlags } from "obsidian";
 
@@ -8,17 +13,18 @@ import {
 } from "@zotlit/notes/desktop/template/data.ts";
 import { Profile } from "@zotlit/notes/obsidian/profile/service.ts";
 import { Template } from "@zotlit/notes/obsidian/template/service.ts";
+import { templateCall } from "@zotlit/notes/obsidian/template/sync-template.ts";
 import type { VersionedCliHost } from "@zotlit/obsidian-kit/cli-command.ts";
 import { ObsidianEnv } from "@zotlit/obsidian-kit/obsidian-env.ts";
 import { PluginHost } from "@zotlit/obsidian-kit/plugin-host.ts";
 import type { ProfileSelector } from "@zotlit/obsidian-kit/profile-stamp.ts";
 
-import type { CheckServices } from "./check.ts";
 import {
   createCheckHandler,
   checkFlags,
   TEMPLATE_CHECK_COMMAND,
 } from "./check.ts";
+import type { CheckServices } from "./check.ts";
 import {
   createTemplateWorkbenchHandlers,
   FRONTMATTER_EVAL_COMMAND,
@@ -34,8 +40,8 @@ import {
   TEMPLATE_SOURCE_COMMAND,
   TEMPLATE_STATUS_COMMAND,
 } from "./cli.ts";
-import type { WorkbenchCommand } from "./envelope.ts";
 import { diagnostic, envelope } from "./envelope.ts";
+import type { WorkbenchCommand } from "./envelope.ts";
 import { GUIDE_TOPIC_NAMES } from "./guide.ts";
 import { readWorkbenchIdentity } from "./identity.ts";
 import {
@@ -44,6 +50,15 @@ import {
   inspectFlags,
   TEMPLATE_INSPECT_COMMAND,
 } from "./inspect.ts";
+import {
+  CITATION_EXAMPLE_NAMES,
+  CITATION_VARIANT_NAMES,
+  FRONTMATTER_LANGUAGE_NAMES,
+  FRONTMATTER_MERGE_NAMES,
+  PARTIAL_CONTEXT_NAMES,
+  RENDER_TEMPLATE_NAMES,
+  TEMPLATE_SLOT_NAMES,
+} from "./request.ts";
 import type {
   DataParam,
   DocumentRenderParam,
@@ -55,33 +70,29 @@ import type {
   RenderParam,
   SourceParam,
 } from "./request.ts";
-import {
-  CITATION_EXAMPLE_NAMES,
-  CITATION_VARIANT_NAMES,
-  FRONTMATTER_LANGUAGE_NAMES,
-  FRONTMATTER_MERGE_NAMES,
-  PARTIAL_CONTEXT_NAMES,
-  RENDER_TEMPLATE_NAMES,
-  TEMPLATE_SLOT_NAMES,
-} from "./request.ts";
 
 import { CONTRACT_ROOT_NAMES } from "#core/cli/schema.ts";
 import { choices } from "#core/cli/vocabulary.ts";
 
+/** What the Workbench commands read: the Template, Profile, Note Index,
+ *  Zotero Pref and Zotero Reads services, and Obsidian's capabilities. */
 export type WorkbenchServices = CheckServices;
 
+/** Registers the Workbench commands over the plugin's services. */
 export const layerTemplateWorkbenchCli: Layer.Layer<
   never,
   never,
   PluginHost | WorkbenchServices
 > = Layer.effectDiscard(
   Effect.gen(function* () {
-    const pluginHost = yield* PluginHost;
-    const context = yield* Effect.context<WorkbenchServices>();
-    registerTemplateWorkbench(pluginHost, context);
+    registerTemplateWorkbench(
+      yield* PluginHost,
+      yield* Effect.context<WorkbenchServices>(),
+    );
   }),
 );
 
+/** The Indexed Key selector a command with no other way to name an object takes. */
 function keyFlag(): CliFlag {
   return {
     value: "<indexed-key>",
@@ -90,6 +101,11 @@ function keyFlag(): CliFlag {
   };
 }
 
+/**
+ * The Indexed Key selector on a command an `example=` set can select instead.
+ * Neither of the two is required alone: the parser reports which of the two
+ * a call must name.
+ */
 function selectorKeyFlag(): CliFlag {
   return {
     value: "<indexed-key>",
@@ -98,6 +114,7 @@ function selectorKeyFlag(): CliFlag {
   };
 }
 
+/** The built-in Citation set the citation root reads in place of a key. */
 function exampleFlag(): CliFlag {
   return {
     value: choices(CITATION_EXAMPLE_NAMES),
@@ -105,6 +122,7 @@ function exampleFlag(): CliFlag {
   };
 }
 
+/** The identity assertion both item-backed commands take, listed last. */
 function expectationFlags(): Record<"expect-source", CliFlag> {
   return {
     "expect-source": {
@@ -122,6 +140,9 @@ function rootFlag(): CliFlag {
   };
 }
 
+/** `format`'s `value` keeps `choices()`'s bracketed form: Obsidian turns a
+ *  `json` or `--json` token into `format=json` before the handler when the
+ *  value is a bare `|`-separated list, so `--json` would pass the decoder. */
 function formatFlag(values: readonly string[]): CliFlag {
   return {
     value: choices(values),
@@ -330,18 +351,13 @@ export function registerTemplateWorkbench(
       readProfiles: Effect.gen(function* () {
         const resolve = (selector: ProfileSelector) =>
           profile.resolveProfile(selector);
-        const resolveResult = yield* resolve("default");
-        const profiles = yield* profile.profiles;
         return {
-          defaultProfile: resolveResult,
-          profiles: yield* Effect.forEach(
-            profiles,
-            (entry) =>
-              Effect.map(resolve(entry.id), (resolved) => ({
-                ...entry,
-                bindings: resolved!.bindings,
-              })),
-            { concurrency: 1 },
+          defaultProfile: yield* resolve("default"),
+          profiles: yield* Effect.forEach(yield* profile.profiles, (entry) =>
+            Effect.map(resolve(entry.id), (resolved) => ({
+              ...entry,
+              bindings: resolved!.bindings,
+            })),
           ),
           diagnostics: yield* profile.diagnostics,
         };
@@ -349,9 +365,10 @@ export function registerTemplateWorkbench(
       getDocumentStatuses: Effect.suspend(
         () => template.getLiteratureNoteTemplateStatuses,
       ),
-      getDocument: (reference) => template.getLiteratureNoteTemplate(reference),
+      getDocument: (reference) =>
+        templateCall(template.getLiteratureNoteTemplate(reference)),
       renderSource: (source, data) =>
-        template.renderLiteratureNoteTemplateSource(source, data),
+        templateCall(template.renderLiteratureNoteTemplateSource(source, data)),
     },
   });
 

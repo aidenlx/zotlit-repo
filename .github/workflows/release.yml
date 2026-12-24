@@ -1,8 +1,21 @@
 name: Release
 
+# Publishes each product whose version on `stable` has no release tag yet, to
+# the publish repository aidenlx/zotlit (RELEASE_REPOSITORY in
+# packages/config/repositories.ts), after the maintainer approves the
+# environment `release`:
+#
+#   obsidian  the bundle package in packages.zotlit.com, then the shell commit
+#             and the version tag in aidenlx/zotlit, whose own workflow builds
+#             and releases the plugin; then the same tag here
+#   zotero    the zt-<version> release and the rolling update channel in
+#             aidenlx/zotlit; then the same tag here
+#
+# Each step of packages/scripts/lib/release/ skips what an earlier run did, so
+# a run that failed half way is run again as it is.
 on:
   push:
-    branches: [main]
+    branches: [stable]
   workflow_dispatch:
 
 permissions:
@@ -13,36 +26,14 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  tokenizer:
-    name: Tokenizer Build
-    if: github.ref == 'refs/heads/main'
-    uses: ./.github/workflows/tokenizer-build.yml
-    with:
-      ref: ${{ github.sha }}
-    permissions:
-      contents: read
-
-  tokenizer-store:
-    name: Store the Tokenizer Build
-    needs: tokenizer
-    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request' && needs.tokenizer.outputs.stored == 'false'
-    uses: ./.github/workflows/tokenizer-store.yml
-    with:
-      digest: ${{ needs.tokenizer.outputs.digest }}
-    permissions:
-      contents: write
-      id-token: write
-      attestations: write
-      artifact-metadata: write
-
+  # The release tags of this repository are the gate: a push whose versions
+  # are tagged stops here, before any dependency is installed.
   plan:
-    if: github.ref == 'refs/heads/main'
+    if: github.ref == 'refs/heads/stable'
     runs-on: ubuntu-latest
     outputs:
       obsidian: ${{ steps.plan.outputs.obsidian }}
       zotero: ${{ steps.plan.outputs.zotero }}
-      reader: ${{ steps.plan.outputs.reader }}
-      resources: ${{ steps.plan.outputs.resources }}
     steps:
       - uses: actions/checkout@v7
 
@@ -54,13 +45,12 @@ jobs:
         id: plan
         run: node packages/scripts/scripts/release-plan.ts >> "$GITHUB_OUTPUT"
 
+  # The release gate on the tree that ships. Its desktop checks skip here;
+  # `pnpm release` ran them in its Land Turn.
   verify:
-    needs: [plan, tokenizer, tokenizer-store]
-    if: ${{ !cancelled() && needs.tokenizer.result == 'success' && (needs.tokenizer.outputs.stored == 'true' || needs.tokenizer-store.result == 'success') && needs.plan.result == 'success' && (needs.plan.outputs.obsidian == 'true' || needs.plan.outputs.zotero == 'true' || needs.plan.outputs.reader == 'true' || needs.plan.outputs.resources == 'true') }}
+    needs: plan
+    if: needs.plan.outputs.obsidian == 'true' || needs.plan.outputs.zotero == 'true'
     runs-on: ubuntu-latest
-    permissions:
-      contents: read
-      attestations: read
     steps:
       - uses: actions/checkout@v7
         with:
@@ -70,18 +60,20 @@ jobs:
       - uses: ./.github/actions/setup-workspace
 
       - name: Release gate
-        env:
-          GH_TOKEN: ${{ github.token }}
         run: pnpm verify --release
 
   obsidian:
     needs: [plan, verify]
-    if: ${{ !cancelled() && needs.verify.result == 'success' && needs.plan.outputs.obsidian == 'true' }}
+    if: needs.plan.outputs.obsidian == 'true'
     runs-on: ubuntu-latest
+    environment: release
     permissions:
+      # The release tag of this repository.
       contents: write
+      # The OIDC token of the job, which the package store checks.
       id-token: write
     steps:
+      # The full history: the run checks that it builds a commit of stable.
       - uses: actions/checkout@v7
         with:
           lfs: true
@@ -96,8 +88,9 @@ jobs:
 
   zotero:
     needs: [plan, verify]
-    if: ${{ !cancelled() && needs.verify.result == 'success' && needs.plan.outputs.zotero == 'true' }}
+    if: needs.plan.outputs.zotero == 'true'
     runs-on: ubuntu-latest
+    environment: release
     permissions:
       contents: write
       id-token: write
@@ -117,47 +110,9 @@ jobs:
         env:
           RELEASE_REPO_TOKEN: ${{ secrets.RELEASE_REPO_TOKEN }}
 
+      # The XPI and the channel manifests this run wrote
+      # (apps/zotero/scripts/build-update-json.ts).
       - name: Attest provenance
         uses: actions/attest@v4
         with:
           subject-path: ${{ steps.publish.outputs.attest }}
-
-  reader:
-    needs: [plan, verify]
-    if: ${{ !cancelled() && needs.verify.result == 'success' && needs.plan.outputs.reader == 'true' }}
-    runs-on: ubuntu-latest
-    permissions:
-      contents: write
-      id-token: write
-    steps:
-      - uses: actions/checkout@v7
-        with:
-          lfs: true
-          fetch-depth: 0
-
-      - uses: ./.github/actions/setup-workspace
-
-      - name: Publish
-        run: pnpm release:publish reader
-        env:
-          RELEASE_REPO_TOKEN: ${{ secrets.RELEASE_REPO_TOKEN }}
-
-  resources:
-    needs: [plan, verify]
-    if: ${{ !cancelled() && needs.verify.result == 'success' && needs.plan.outputs.resources == 'true' }}
-    runs-on: ubuntu-latest
-    permissions:
-      contents: write
-      id-token: write
-    steps:
-      - uses: actions/checkout@v7
-        with:
-          lfs: true
-          fetch-depth: 0
-
-      - uses: ./.github/actions/setup-workspace
-
-      - name: Publish
-        run: pnpm release:publish resources
-        env:
-          RELEASE_REPO_TOKEN: ${{ secrets.RELEASE_REPO_TOKEN }}

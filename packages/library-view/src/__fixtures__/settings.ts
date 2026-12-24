@@ -1,6 +1,12 @@
+// The settings the Library View reads, for its tests: the platform slices,
+// the reader and citation slices, the notes' Profile, template and note import
+// slices, and the Library View's own library, Welcome View and release slices. A host's program registers more keys, which these tests never
+// read, so this definition stands in for its whole map. It carries no
+// migration of a host's `data.json` history: a test names the migrations it
+// runs.
 import type { Layer } from "effect";
-import { Schema } from "effect";
 import type { Plugin } from "obsidian";
+import * as v from "valibot";
 
 import { readerSettings } from "@zotlit/annotations/obsidian/pdf-annotation-editor/settings.ts";
 import { citationSettings } from "@zotlit/citations/core/citation-index/settings.ts";
@@ -30,6 +36,8 @@ import { librarySettings } from "#core/library/settings.ts";
 import { releaseSettings } from "#core/release/settings.ts";
 import { welcomeSettings } from "#core/welcome/settings.ts";
 
+export type { SettingsFixture } from "@zotlit/plugin-services/__fixtures__/settings.ts";
+
 export const defaults = Object.freeze({
   ...logSettings.defaults,
   ...citationSettings.defaults,
@@ -47,14 +55,9 @@ export const defaults = Object.freeze({
   ...releaseSettings.defaults,
 }) as Readonly<Settings>;
 
-function schemaOf(
-  entries: Schema.Struct.Fields,
-): SettingsDefinition["schema"];
-function schemaOf(entries: Schema.Struct.Fields): unknown {
-  return Schema.Struct(entries);
-}
-
-const schema = schemaOf({
+// A host's program registers more keys than these slices hold, so the schema
+// stands in for the whole registry, as `defaults` does.
+const schema = v.object({
   ...logSettings.entries,
   ...citationSettings.entries,
   ...itemLookupSettings.entries,
@@ -69,10 +72,11 @@ const schema = schemaOf({
   ...librarySettings.entries,
   ...welcomeSettings.entries,
   ...releaseSettings.entries,
-});
+}) as unknown as SettingsDefinition["schema"];
 
 export const settingsDefinition: SettingsDefinition = { schema, defaults };
 
+/** The settings store under this package's definition. */
 export function layerSettings(
   plugin: Pick<Plugin, "loadData" | "saveData">,
   options: Partial<PluginSettingsOptions> = {},
@@ -83,6 +87,7 @@ export function layerSettings(
   });
 }
 
+/** The real store over `options.plugin`, under this package's definition. */
 export const buildSettings = (
   options: Omit<DefinedSettingsOptions, "definition">,
 ) => buildDefinedSettings({ definition: settingsDefinition, ...options });

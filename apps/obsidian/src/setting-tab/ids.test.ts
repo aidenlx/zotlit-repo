@@ -13,7 +13,7 @@ import { revealSetting } from "@zotlit/obsidian-kit/open-settings.ts";
 import { stubService } from "@zotlit/plugin-kernel/__fixtures__/service-stub.ts";
 import { LocalServer } from "@zotlit/plugin-services/core/local-server/service.ts";
 import { AttachmentImport } from "@zotlit/plugin-services/desktop/attachment-import/service.ts";
-import { ItemLookup } from "@zotlit/plugin-services/obsidian/item-lookup/service.ts";
+import { ChineseSegmenter } from "@zotlit/plugin-services/obsidian/chinese-segmenter/service.ts";
 import { LanguagePack } from "@zotlit/plugin-services/obsidian/language-pack/service.ts";
 import { LibraryScope } from "@zotlit/plugin-services/obsidian/library-scope/service.ts";
 import type { SettingTabContext } from "@zotlit/plugin-services/obsidian/setting-tab/context.ts";
@@ -22,15 +22,23 @@ import {
   settingDefinitions,
   settingTabContext,
 } from "@zotlit/plugin-shell/obsidian/setting-tab/tab.ts";
-import { cannotFail } from "@zotlit/shared/cannot-fail";
+import { LocalBridge } from "@zotlit/template-workbench/desktop/local-bridge/service.ts";
+
+import { features } from "@/features.ts";
+import { host } from "@/host.ts";
+import { defaults } from "@/services/settings/schema.ts";
 
 import { profileRowServices, testSettingTab } from "./__fixtures__.ts";
 
-import { features } from "#features.ts";
-import { host } from "#host.ts";
-import { mobileFeatures } from "#obsidian/mobile/features.ts";
-import { mobileHost } from "#obsidian/mobile/host.ts";
-import { defaults } from "#obsidian/settings/schema.ts";
+vi.mock(
+  "@zotlit/template-workbench/desktop/view/open.ts",
+  async (importOriginal) => ({
+    ...(await importOriginal<
+      typeof import("@zotlit/template-workbench/desktop/view/open.ts")
+    >()),
+    openTemplateWorkbench: vi.fn(() => Effect.void),
+  }),
+);
 
 function ctx(): SettingTabContext {
   return stubService<SettingTabContext>("SettingTabContext", {
@@ -39,28 +47,20 @@ function ctx(): SettingTabContext {
         Context.add(
           LibraryScope,
           LibraryScope.of({
-            state: cannotFail(
-              "The id test reads no Library Scope",
-              "state was read",
-            ),
+            state: Effect.die("unread"),
             changes: Stream.empty,
             current: Effect.succeed(null),
-            settled: Effect.void,
             effective: Effect.succeed({ mode: "all" }),
             invalid: Effect.succeed(false),
             libraries: Effect.succeed([]),
             libraryRows: Effect.succeed(null),
-            resolveLibraries: () =>
-              cannotFail(
-                "The id test resolves no Library Scope",
-                "resolveLibraries was called",
-              ),
+            resolveLibraries: () => Effect.die("unread"),
           }),
         ),
         Context.add(
           PandocEngine,
           stubService<PandocEngine["Service"]>("PandocEngine", {
-            current: Effect.succeed({ kind: "pack-absent" }),
+            getStatus: Effect.succeed({ kind: "absent" }),
             changes: Stream.empty,
           }),
         ),
@@ -68,7 +68,6 @@ function ctx(): SettingTabContext {
           LanguagePack,
           stubService<LanguagePack["Service"]>("LanguagePack", {
             situation: Effect.succeed({ kind: "unavailable" }),
-            plugin: "ZotLit",
             endonym: "English",
           }),
         ),
@@ -87,19 +86,27 @@ function ctx(): SettingTabContext {
           }),
         ),
         Context.add(
+          LocalBridge,
+          stubService<LocalBridge["Service"]>("LocalBridge", {
+            connection: Effect.succeed(null),
+          }),
+        ),
+        Context.add(
           AttachmentImport,
           stubService<AttachmentImport["Service"]>("AttachmentImport", {
             approvedFolders: Effect.succeed([]),
           }),
         ),
         Context.add(
-          ItemLookup,
-          stubService<ItemLookup["Service"]>("ItemLookup", {
-            stateChanges: Stream.empty,
+          ChineseSegmenter,
+          stubService<ChineseSegmenter["Service"]>("ChineseSegmenter", {
+            getStatus: Effect.succeed({ kind: "absent" }),
+            changes: Stream.empty,
           }),
         ),
       ),
     ).tab,
+    webWorkbenchEnabled: true,
     app: stubService<SettingTabContext["app"]>("App", {
       vault: stubService<SettingTabContext["app"]["vault"]>("Vault", {
         getFileByPath: () => null,
@@ -122,6 +129,7 @@ function ctx(): SettingTabContext {
   });
 }
 
+/** Walk the definition tree, asserting ids unique among each sibling array. */
 function check(label: string, items: readonly SettingDefinitionItem[]): void {
   const seen = new Map<string, number>();
   items.forEach((item, index) => {
@@ -145,6 +153,7 @@ function check(label: string, items: readonly SettingDefinitionItem[]): void {
   }
 }
 
+/** The tab's definitions, as `getSettingDefinitions()` hands them out. */
 function realTree(c: SettingTabContext): SettingDefinitionItem[] {
   return settingDefinitions(
     settingTabContext(c, c, features),
@@ -157,9 +166,11 @@ let visited = 0;
 
 it("every setting definition carries an id unique among its siblings", () => {
   check("root", realTree(ctx()));
+  // Guard against a vacuous pass: the walk must reach the real tree.
   expect(visited).toBeGreaterThan(100);
 });
 
+/** Each item's id, indented under the page or group that holds it. */
 function outline(items: readonly SettingDefinitionItem[], depth = 0): string[] {
   return items.flatMap((item) => [
     `${"  ".repeat(depth)}${(item as { id?: string }).id}`,
@@ -167,32 +178,19 @@ function outline(items: readonly SettingDefinitionItem[], depth = 0): string[] {
   ]);
 }
 
+// The slots of each page take rows from several features: the outline holds
+// the order the tab shows them in, page by page.
 it("places every page and row of the composed tab in its order", () => {
   expect(outline(realTree(ctx())).join("\n")).toMatchSnapshot();
 });
 
-function mobileTree(c: SettingTabContext): SettingDefinitionItem[] {
-  return settingDefinitions(
-    settingTabContext(c, c, mobileFeatures),
-    mobileFeatures,
-    mobileHost.settingTab,
-  );
-}
-
-it("places every page and row of the Mobile tab in its order", () => {
-  expect(outline(mobileTree(ctx())).join("\n")).toMatchSnapshot();
-});
-
-it("shows the local server rows on desktop only, where a local server runs", () => {
-  const group = "settings_advanced_local_server";
-  expect(outline(realTree(ctx())).map((id) => id.trim())).toContain(group);
-  expect(outline(mobileTree(ctx())).map((id) => id.trim())).not.toContain(
-    group,
-  );
-});
-
 const TAB_ID = "zotlit";
 
+/**
+ * Every row a `revealSetting` call names, with the call site that names it.
+ * A renamed definition id breaks the link in silence, so the ids meet the real
+ * tree here.
+ */
 const DEEP_LINKED_ROWS = [
   ["settings_zotero_editing", "services/plugin-runtime.ts"],
   ["settings_citation_references_style", "zt-main.ts, views/references"],

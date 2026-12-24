@@ -1,7 +1,7 @@
 import type { EffectiveReadMode } from "#contract/rpc.ts";
 import type { ZoteroReadsClient } from "#contract/rpc.ts";
 import type { ChangeEvent, SnapshotId } from "#contract/rpc.ts";
-import type { Scope } from "effect";
+/** The renderer's scoped database capability over the ZoteroReads RPC client. */
 import {
   Cause,
   Context,
@@ -11,23 +11,22 @@ import {
   Layer,
   PubSub,
   Pull,
-  Schema,
   Stream,
   SubscriptionRef,
 } from "effect";
-import type { RpcClientError } from "effect/rpc";
+import type { Scope } from "effect";
 import { RpcSchema } from "effect/rpc";
+import type { RpcClientError } from "effect/rpc";
 
 import { withLogCategory } from "@zotlit/plugin-kernel/effect-log.ts";
 
 import { DbUnavailable, ZoteroReads as ZoteroReadsRpc } from "#contract/rpc.ts";
 
-const isDbUnavailable = Schema.is(DbUnavailable);
-
 const LIFECYCLE_OPERATIONS = new Set([
   "Changes",
   "Snapshot",
   "Refresh",
+  "NotifyExternalChange",
   "Configure",
   "Ping",
 ] as const satisfies readonly (keyof ZoteroReadsClient)[]);
@@ -54,18 +53,7 @@ export interface ZoteroReadsState {
   readonly moved: boolean;
   readonly dbFileMissing: boolean;
   readonly activeReadMode: EffectiveReadMode | null;
-  readonly served?: boolean | undefined;
 }
-
-export const readsUnavailable = (
-  reads: Pick<ZoteroReadsState, "state" | "served">,
-): boolean => reads.state === "degraded" && reads.served !== true;
-
-export const readsReadable = (
-  reads: Pick<ZoteroReadsState, "state" | "served">,
-): boolean =>
-  reads.state === "ready" ||
-  (reads.state === "degraded" && reads.served === true);
 
 export type ZoteroReadsEvent =
   | Exclude<ChangeEvent, { readonly _tag: "state" }>
@@ -87,6 +75,7 @@ export class ZoteroReads extends Context.Service<
       void,
       DbUnavailable | RpcClientError.RpcClientError
     >;
+    readonly notifyExternalChange: Effect.Effect<void>;
   }
 >()("zotlit/zotero-reads/ZoteroReads") {}
 
@@ -105,9 +94,10 @@ function bindReads(client: ZoteroReadsClient, snapshot?: SnapshotId) {
         stream ? { streamBufferSize: 0, ...options } : options,
       );
   }
-  return reads as ZoteroReadsApi;
+  return reads as unknown as ZoteroReadsApi;
 }
 
+/** The transport owns its workers and connections on this layer's Scope. */
 export function layerZoteroReads<R>(
   makeClient: Effect.Effect<ZoteroReadsClient, never, R | Scope.Scope>,
 ) {
@@ -138,10 +128,6 @@ export function layerZoteroReads<R>(
               activeReadMode: event.readMode ?? null,
               dbFileMissing:
                 event.state === "ready" ? false : before.dbFileMissing,
-              served:
-                event.state === "degraded" && event.served === true
-                  ? true
-                  : undefined,
             }));
             break;
           case "changed":
@@ -165,7 +151,6 @@ export function layerZoteroReads<R>(
               state: "degraded" as const,
               error: event.error,
               activeReadMode: null,
-              served: event.served === true ? true : undefined,
             }));
             break;
           case "refresh-failed":
@@ -174,9 +159,6 @@ export function layerZoteroReads<R>(
               error: event.error,
               moved: event.moved,
             }));
-            break;
-          case "refreshing":
-          case "search-index":
             break;
         }
         if (event._tag !== "state") yield* PubSub.publish(events, event);
@@ -195,7 +177,7 @@ export function layerZoteroReads<R>(
             );
             yield* apply({
               _tag: "degraded",
-              error: DbUnavailable.make({
+              error: new DbUnavailable({
                 message: "The connection to the Zotero database was lost",
               }),
             });
@@ -212,14 +194,12 @@ export function layerZoteroReads<R>(
       );
       const snapshot = Effect.gen(function* () {
         if (closed)
-          return yield* DbUnavailable.make({
-            message: "ZoteroReads is closed",
-          });
+          return yield* new DbUnavailable({ message: "ZoteroReads is closed" });
         const pull = yield* Stream.toPull(client.Snapshot());
         const [id] = yield* pull.pipe(
           Pull.catchDone(() =>
             Effect.fail(
-              DbUnavailable.make({ message: "The Snapshot ended unopened" }),
+              new DbUnavailable({ message: "The Snapshot ended unopened" }),
             ),
           ),
         );
@@ -227,6 +207,8 @@ export function layerZoteroReads<R>(
       });
       yield* Deferred.await(seeded);
       if ((yield* current).state === "loading") {
+        // Legacy ready waited for the feed seed, including loading. The first
+        // database read belongs to the Scope; consumers follow its state.
         yield* client.Libraries({}).pipe(
           Effect.catchCause((cause) =>
             Effect.gen(function* () {
@@ -236,9 +218,10 @@ export function layerZoteroReads<R>(
               const error = Cause.squash(cause);
               yield* apply({
                 _tag: "degraded",
-                error: isDbUnavailable(error)
-                  ? error
-                  : DbUnavailable.make({ message: String(error) }),
+                error:
+                  error instanceof DbUnavailable
+                    ? error
+                    : new DbUnavailable({ message: String(error) }),
               });
             }),
           ),
@@ -259,6 +242,22 @@ export function layerZoteroReads<R>(
           yield* PubSub.publish(events, { _tag: "refresh-requested" });
           yield* client.Refresh();
         }).pipe(Effect.withSpan("ZoteroReads.refresh")),
+        notifyExternalChange: Effect.gen(function* () {
+          if (closed) return;
+          yield* PubSub.publish(events, { _tag: "refresh-requested" });
+          yield* client
+            .NotifyExternalChange()
+            .pipe(
+              Effect.catchCause((error) =>
+                Effect.logWarning("External change signal not delivered").pipe(
+                  Effect.annotateLogs({ error }),
+                ),
+              ),
+            );
+        }).pipe(
+          withLogCategory("zotero-reads"),
+          Effect.withSpan("ZoteroReads.notifyExternalChange"),
+        ),
       });
     }).pipe(withLogCategory("zotero-reads")),
   );

@@ -1,26 +1,30 @@
 // @vitest-environment happy-dom
 import type { Attr, Inline, Inlines } from "#core/pandoc/ast.ts";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { act } from "preact/test-utils";
+import { createElement } from "react";
+import { createRoot } from "react-dom/client";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const logRecords: { level: string; message: string; fields: unknown }[] = [];
-const keepRecord = (record: LogRecord) =>
-  logRecords.push({
-    level: record.level === "warning" ? "warn" : record.level,
-    message: record.rawMessage,
-    fields: record.properties,
-  });
-
-let forwarding: Disposable;
-beforeEach(() => {
-  forwarding = forwardLogRecords(keepRecord);
-});
-afterEach(() => forwarding[Symbol.dispose]());
-
-import { forwardLogRecords } from "@zotlit/plugin-kernel/__fixtures__/log-capture.ts";
-import type { LogRecord } from "@zotlit/plugin-kernel/effect-log.ts";
+vi.mock("@zotlit/plugin-kernel/log.ts", () => ({
+  getLogger: () => ({
+    debug: (message: string, fields: unknown) =>
+      logRecords.push({ level: "debug", message, fields }),
+    info: (message: string, fields: unknown) =>
+      logRecords.push({ level: "info", message, fields }),
+    warn: (message: string, fields: unknown) =>
+      logRecords.push({ level: "warn", message, fields }),
+    error: (message: string, fields: unknown) =>
+      logRecords.push({ level: "error", message, fields }),
+  }),
+}));
 
 import type { InlineContentProps } from "./inline-content.tsx";
-import { noteContent, renderInlineContent } from "./inline-content.tsx";
+import {
+  InlineContent,
+  noteContent,
+  renderInlineContent,
+} from "./inline-content.tsx";
 
 const NO_ATTR: Attr = ["", [], []];
 
@@ -36,10 +40,14 @@ function span(classes: readonly string[], content: Inlines): Inline {
   return { t: "Span", c: [["", classes, []], content] };
 }
 
+/** Renders through a React tree the surface owns, as the sidebar does. */
 function attached(props: InlineContentProps): HTMLElement {
   const container = document.createElement("div");
   document.body.append(container);
-  renderInlineContent(container, props);
+  // Awaiting would hide the point: the component renders synchronously.
+  void act(() => {
+    createRoot(container).render(createElement(InlineContent, props));
+  });
   return container;
 }
 
@@ -64,13 +72,14 @@ describe("InlineContent element vocabulary", () => {
     expect(container.innerHTML).toBe(`<${tag}>title</${tag}>`);
   });
 
-  it("preserves the text of a small-caps inline", () => {
+  it("renders small caps as a span that asks for them", () => {
     const container = attached({
       nodes: [{ t: "SmallCaps", c: [str("ii")] }],
     });
 
     const rendered = container.querySelector("span")!;
     expect(rendered.textContent).toBe("ii");
+    expect(rendered.classList).toContain("zt:[font-variant:small-caps]");
   });
 
   it("renders a quotation as its quote characters, in no element", () => {
@@ -112,15 +121,10 @@ describe("InlineContent element vocabulary", () => {
       ],
     });
 
-    expect(
-      [...container.querySelectorAll("*")].map((element) => [
-        element.localName,
-        element.getAttributeNames(),
-      ]),
-    ).toEqual([
-      ["code", []],
-      ["a", ["href"]],
-    ]);
+    expect(container.querySelector("[id]")).toBeNull();
+    expect(container.querySelector("[data-x]")).toBeNull();
+    expect(container.querySelector(".nocase")).toBeNull();
+    expect(container.querySelector("code")!.className).toBe("");
   });
 
   it("renders a citation's own content transparently", () => {
@@ -260,10 +264,8 @@ describe("InlineContent links", () => {
       const anchor = container.querySelector("a")!;
       expect(anchor.getAttribute("href")).toBe(url);
       expect(anchor.getAttribute("aria-label")).toBe("Open it");
-      expect(anchor.getAttributeNames().toSorted()).toEqual([
-        "aria-label",
-        "href",
-      ]);
+      expect(anchor.className).toBe("");
+      expect(anchor.getAttribute("target")).toBeNull();
       expect(anchor.textContent).toBe("source");
     },
   );
@@ -361,6 +363,9 @@ describe("InlineContent entry serials", () => {
     expect(container.textContent).not.toContain("A study of nothing");
   });
 
+  // An accepted limitation: a note a reader wrote themselves, in a citation
+  // prefix, is a note like any other here, so it shows the cluster's serials
+  // rather than its own text.
   it("shows the cluster's serials for a note the reader wrote in a prefix", () => {
     const container = attached({
       nodes: [
@@ -378,6 +383,8 @@ describe("InlineContent entry serials", () => {
   });
 });
 
+// The text of a note the surfaces stand a serial in place of, which the
+// Citation Popover shows whole.
 describe("noteContent", () => {
   it("reads a note's paragraph as the flow it holds", () => {
     expect(
@@ -472,9 +479,6 @@ describe("renderInlineContent", () => {
     }));
     try {
       const deferred = await import("./inline-content.tsx");
-      const freshLogs =
-        await import("@zotlit/plugin-kernel/__fixtures__/log-capture.ts");
-      using _forwarding = freshLogs.forwardLogRecords(keepRecord);
       const container = document.createElement("div");
 
       deferred.renderInlineContent(container, { nodes });

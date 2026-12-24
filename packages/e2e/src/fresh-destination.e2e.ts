@@ -2,7 +2,6 @@ import { cp, mkdir, readFile, readdir } from "node:fs/promises";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
-import { RESOURCE_PACK_ID } from "@zotlit/plugin-services/core/managed-binary/resource-pack.ts";
 import { ITEMS } from "@zotlit/scripts/fixture";
 
 import { prepareRunWindow } from "./background-throttling.ts";
@@ -21,18 +20,12 @@ import {
 } from "./e2e-run-note-helpers.ts";
 import { obRun, obRunUntil } from "./obsidian-cli.ts";
 import { waitFor } from "./obsidian-cli.ts";
-import { registerRunVaultGuard } from "./run-vault-guard.ts";
-import {
-  clearVault,
-  e2eVaultDir,
-  installWithoutEnabling,
-} from "./vault-script.ts";
+import { clearVault, e2eVaultDir } from "./vault-script.ts";
 import { reloadWindow } from "./window-reload.ts";
 
 describe.skipIf(!reachable)("Fresh destination flow", () => {
   const vaultPath = e2eVaultDir(workspaceRoot, "destination-vault");
   let vaultId = "";
-  registerRunVaultGuard(() => vaultId, { leftovers: false });
   let m: typeof import("@zotlit/plugin-messages/messages.ts");
 
   beforeAll(async () => {
@@ -48,16 +41,18 @@ describe.skipIf(!reachable)("Fresh destination flow", () => {
       vaultPath,
       "--vault-case",
       "fresh",
-      await installWithoutEnabling(workspaceRoot, vaultPath, RESOURCE_PACK_ID),
     ]);
     vaultId = created.stdout.trim().split("\n")[0]!.trim();
     await prepareRunWindow(vaultId);
     await obRun(
       vaultId,
-      async ({ zotlit }) => {
+      async ({ app, zotlit }) => {
         zotlit.services.bridge.runSync(
           zotlit.services.settings.update({ "server.live-update": false }),
         );
+        // Customize opens the Template Workbench in Obsidian, also in a build
+        // with the web Workbench, which otherwise asks for the destination.
+        app.saveLocalStorage("zotlit-profile-customization", "native");
       },
       undefined,
     );
@@ -107,10 +102,10 @@ describe.skipIf(!reachable)("Fresh destination flow", () => {
     });
     expect(await readFile(join(vaultPath, first.path), "utf-8")).toBe(original);
 
-    const returnToFirstNote = async () => {
-      const main = await obRun(
+    const openAdd = async () => {
+      await obRun(
         vaultId,
-        async ({ app, page }, { firstPath }) => {
+        async ({ app }, { firstPath }) => {
           const leaf = app.workspace
             .getLeavesOfType("markdown")
             .find(
@@ -119,61 +114,45 @@ describe.skipIf(!reachable)("Fresh destination flow", () => {
                 firstPath,
             );
           await app.workspace.revealLeaf(leaf!);
-          await page.activateLeafWindow(leaf!);
-          return activeWindow === window;
+          leaf!.getContainer().focus();
         },
         { firstPath: first.path },
       );
-      expect(main).toBe(true);
-    };
-    await returnToFirstNote();
-    await openProfilesSettings(vaultId, "settings_page_profiles");
-    const openAdd = async () => {
-      await obRun(
+      await openProfilesSettings(vaultId, "settings_page_profiles");
+      await obRunUntil(
         vaultId,
-        async ({ app, page }, { listHeading, addLabel }) => {
+        async ({ app, page }, { addButtonLabel }) => {
+          const { press } = page;
           const settings = app.setting.containerEl;
-          await page.until("the Profiles list to be visible", () =>
-            settings.innerText.includes(listHeading),
+          const button = Array.from(
+            settings.querySelectorAll<HTMLButtonElement>("[aria-label],button"),
+          ).find(
+            (el) =>
+              el.getAttribute("aria-label") === addButtonLabel ||
+              el.textContent.trim() === addButtonLabel,
           );
-          const findAdd = () =>
-            Array.from(
-              settings.querySelectorAll<HTMLElement>("[aria-label],button"),
-            ).find(
-              (el) =>
-                el.checkVisibility() &&
-                (el.getAttribute("aria-label") === addLabel ||
-                  (el.matches("button") && el.textContent.trim() === addLabel)),
-            );
-          await page.until("Add profile to appear in Profiles", findAdd);
-          const button = await page.until("Add profile to be enabled", () => {
-            const el = findAdd();
-            return el && !el.matches(':disabled,[aria-disabled="true"]') && el;
-          });
-          page.press(button, addLabel);
-          await page.until("the Add profile dialog to open", () =>
-            Array.from(activeDocument.querySelectorAll(".modal-title")).some(
-              (el) => el.checkVisibility() && el.textContent === addLabel,
-            ),
-          );
+          if (!button || button.disabled) return false;
+          press(button, "Add profile");
+          return true;
         },
+        { addButtonLabel: m.settings_profile_add() },
         {
-          listHeading: m.settings_profile_other_heading(),
-          addLabel: m.settings_profile_add(),
+          what: "the Add profile button in the settings tab to become enabled",
         },
+      );
+      await obRunUntil(
+        vaultId,
+        async (_context, { addButtonText }) => {
+          return Array.from(document.querySelectorAll(".modal-title")).some(
+            (el) => el.textContent === addButtonText,
+          );
+        },
+        { addButtonText: m.settings_profile_add() },
+        { what: "the Add profile modal to open with its title" },
       );
     };
     await openAdd();
     await clickModalButton(vaultId, m.modal_cancel());
-    await obRunUntil(
-      vaultId,
-      (_context, { addLabel }) =>
-        !Array.from(activeDocument.querySelectorAll(".modal-title")).some(
-          (el) => el.checkVisibility() && el.textContent === addLabel,
-        ),
-      { addLabel: m.settings_profile_add() },
-      { what: "Cancel to dismiss the Add profile dialog" },
-    );
     expect(
       await obRun(
         vaultId,
@@ -303,7 +282,29 @@ describe.skipIf(!reachable)("Fresh destination flow", () => {
       },
     );
 
-    await returnToFirstNote();
+    await obRun(
+      vaultId,
+      async ({ app }, { firstPath }) => {
+        const leaf = app.workspace
+          .getLeavesOfType("markdown")
+          .find(
+            (leaf) =>
+              (leaf.view as import("obsidian").FileView).file?.path ===
+              firstPath,
+          );
+        await app.workspace.revealLeaf(leaf!);
+        leaf!.getContainer().focus();
+      },
+      { firstPath: first.path },
+    );
+    await obRunUntil(
+      vaultId,
+      async (_context) => {
+        return activeWindow === window;
+      },
+      undefined,
+      { what: "the main Obsidian window to regain focus" },
+    );
     await obRun(
       vaultId,
       async ({ app }) => {
@@ -348,6 +349,8 @@ describe.skipIf(!reachable)("Fresh destination flow", () => {
     });
   }, 180000);
 
+  // The folder renames under a disabled plugin, so the startup scan of the
+  // reload is what meets the saved setting in the other case.
   it("creates the Default document in a template folder held under another case", async () => {
     const note = await createFixtureNote(vaultId, 2, "default");
     if (note.outcome !== "created")

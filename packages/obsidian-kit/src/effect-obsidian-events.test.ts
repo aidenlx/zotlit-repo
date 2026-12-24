@@ -13,10 +13,10 @@ import type { Events } from "obsidian";
 import { expect } from "vitest";
 
 import { LogCategory } from "@zotlit/plugin-kernel/effect-log.ts";
-import { cannotFail } from "@zotlit/shared/cannot-fail";
 
 import { obsidianEvents } from "#effect-obsidian-events.ts";
 
+// Each host event owns its failure; the next event still reaches the handler.
 it.effect.each(["failure", "defect", "throw"] as const)(
   "logs a handler %s and consumes the next event",
   (mode) =>
@@ -32,9 +32,7 @@ it.effect.each(["failure", "defect", "throw"] as const)(
         .consume((event) => {
           if (event.args[0] === 1) {
             if (mode === "throw") throw error;
-            return mode === "failure"
-              ? Effect.fail(error)
-              : cannotFail("The test handler dies on purpose", error);
+            return mode === "failure" ? Effect.fail(error) : Effect.die(error);
           }
           return Queue.offer(received, event.args[0]);
         })
@@ -50,11 +48,9 @@ it.effect.each(["failure", "defect", "throw"] as const)(
         );
       events.callback("changed")(1);
       events.callback("changed")(2);
-      const item = yield* Queue.take(received);
-      expect(item).toBe(2);
+      expect(yield* Queue.take(received)).toBe(2);
       expect(logs).toHaveLength(1);
-      const logged = Cause.squash(logs[0]!.cause);
-      expect(mode === "defect" ? (logged as Error).cause : logged).toBe(error);
+      expect(Cause.squash(logs[0]!.cause)).toBe(error);
       expect(logs[0]!.category).toEqual(["obsidian-events"]);
     }),
 );
@@ -77,6 +73,7 @@ it.effect("interruption stops the consumer before the next event", () =>
   }),
 );
 
+// Host boundary: each registration has the same lifetime as its owning Scope.
 it.effect("unregisters the Obsidian event when its scope closes", () =>
   Effect.gen(function* () {
     const listeners = new Set<(...args: unknown[]) => void>();
@@ -88,7 +85,8 @@ it.effect("unregisters the Obsidian event when its scope closes", () =>
       },
       offref: (ref) => {
         listeners.delete(
-          (ref as { callback: (...args: unknown[]) => void }).callback,
+          (ref as unknown as { callback: (...args: unknown[]) => void })
+            .callback,
         );
       },
     };

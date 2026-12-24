@@ -1,6 +1,5 @@
 import { it } from "@effect/vitest";
 import { Effect, Scheduler } from "effect";
-import { isAbsolute } from "node:path";
 import type { CliData } from "obsidian";
 import { describe, expect } from "vitest";
 
@@ -16,27 +15,23 @@ import {
   ANNOTATION_GUIDE_EXAMPLES,
   ANNOTATION_GUIDE_FILTERS,
 } from "./annotation-guide.ts";
-
-import { answerText } from "#__fixtures__/item-query/answer-text.ts";
-import { queryDecoder } from "#obsidian/item-query/decode.ts";
-import { QUERY_COMMAND } from "#worker/item-query/contract.ts";
+import { answer } from "./answer.ts";
+import { QUERY_COMMAND } from "./contract.ts";
+import { decodeQuery } from "./decode.ts";
 
 const IDENTITY = {
   vault: { name: "Research", path: "/vaults/research" },
-  source: {
-    kind: "file" as const,
-    id: "source-1",
-    databasePath: "/zotero/zotero.sqlite",
-  },
+  source: { id: "source-1", databasePath: "/zotero/zotero.sqlite" },
 };
 
+/** The parsed answer of an Annotation query; a malformed one fails with its rejection. */
 function runAnnotationQuery(
   scenario: ScenarioDatabase<NodeDatabaseClient>,
   params: CliData,
 ) {
-  return queryDecoder(isAbsolute)({ ...params, from: "annotations" }).pipe(
+  return decodeQuery({ ...params, from: "annotations" }).pipe(
     Effect.flatMap((decoded) =>
-      answerText(
+      answer(
         {
           schema: false,
           dataset: "annotations",
@@ -44,13 +39,13 @@ function runAnnotationQuery(
           query: decoded,
           scope: MY_LIBRARY_SCOPE,
         },
-        { identity: Effect.succeed(IDENTITY) },
+        { identity: IDENTITY },
       ),
     ),
     Effect.scoped,
     Effect.provideService(ItemQueryDatabase, { client: scenario.db }),
     Effect.provideService(Scheduler.Scheduler, new ItemQueryScheduler()),
-    Effect.map((text) => JSON.parse(text) as Record<string, unknown>),
+    Effect.map((reply) => JSON.parse(reply.answer) as Record<string, unknown>),
   );
 }
 

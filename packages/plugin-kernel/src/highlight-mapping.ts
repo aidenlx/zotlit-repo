@@ -1,8 +1,7 @@
-import { Schema } from "effect";
+// Per-color highlight output choices shared by settings and Note Import.
+import * as v from "valibot";
 
 import type { AnnotationColorName } from "@zotlit/db";
-
-import { partialRecord } from "./partial-record.ts";
 
 export const HIGHLIGHT_EMOJI = ["🔴", "🟠", "🟡", "🟢", "🔵", "🟣"] as const;
 
@@ -21,27 +20,25 @@ const defaultOutput = {
 export const HIGHLIGHT_COLORS = Object.keys(
   defaultOutput,
 ) as AnnotationColorName[];
-const highlightColor = Schema.Literals(HIGHLIGHT_COLORS);
+const highlightColor = v.picklist(HIGHLIGHT_COLORS);
 
-const highlightMapping = Schema.Struct({
-  output: Schema.Literals(["mark", ...HIGHLIGHT_EMOJI, "custom"]),
-  customEmoji: Schema.String,
+const highlightMapping = v.object({
+  output: v.picklist(["mark", ...HIGHLIGHT_EMOJI, "custom"]),
+  // Keep draft input so incomplete custom mappings use HTML until corrected.
+  customEmoji: v.string(),
 });
-export type HighlightMapping = typeof highlightMapping.Type;
+export type HighlightMapping = v.InferOutput<typeof highlightMapping>;
 
-export const highlightMappingsSchema = partialRecord(
+export const highlightMappingsSchema = v.record(
   highlightColor,
   highlightMapping,
 );
-export type HighlightMappings = typeof highlightMappingsSchema.Type;
+export type HighlightMappings = v.InferOutput<typeof highlightMappingsSchema>;
 
-const EMOJI =
-  /^(?:[\u{1F1E6}-\u{1F1FF}]{2}|\u{1F3F4}[\u{E0061}-\u{E007A}]{2}[\u{E0030}-\u{E0039}\u{E0061}-\u{E007A}]{1,3}\u{E007F}|(?:\p{Emoji}\u{FE0F}\u{20E3}?|\p{Emoji_Modifier_Base}\p{Emoji_Modifier}?|(?![\p{Emoji_Modifier_Base}\u{1F1E6}-\u{1F1FF}])\p{Emoji_Presentation})(?:\u{200D}(?:\p{Emoji}\u{FE0F}\u{20E3}?|\p{Emoji_Modifier_Base}\p{Emoji_Modifier}?|(?![\p{Emoji_Modifier_Base}\u{1F1E6}-\u{1F1FF}])\p{Emoji_Presentation}))*)+$/u;
-
-const graphemes = new Intl.Segmenter();
+const singleEmoji = v.pipe(v.string(), v.emoji(), v.graphemes(1));
 
 export function isHighlightEmoji(value: string): boolean {
-  return EMOJI.test(value) && [...graphemes.segment(value)].length === 1;
+  return v.is(singleEmoji, value);
 }
 
 export function getHighlightMapping(
@@ -55,7 +52,7 @@ export function highlightEmoji(
   color: string | null | undefined,
   mappings: HighlightMappings = {},
 ): string | null {
-  if (!Schema.is(highlightColor)(color)) return null;
+  if (!v.is(highlightColor, color)) return null;
   const { output, customEmoji } = getHighlightMapping(mappings, color);
   if (output === "mark") return null;
   if (output === "custom")

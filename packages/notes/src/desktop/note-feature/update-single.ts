@@ -1,4 +1,4 @@
-import { Effect, Schema } from "effect";
+import { Effect } from "effect";
 import type { App, TFile } from "obsidian";
 
 import { BaseNotice } from "@zotlit/obsidian-kit/notice.ts";
@@ -26,12 +26,17 @@ import { isInertTemplateError } from "#core/template/errors.ts";
 import { plainNoteError } from "#obsidian/note-feature/errors.ts";
 import { missingPartialNotice } from "#obsidian/template/workbench-recovery.ts";
 
+/** The progress notice of a single-note update, with its messages as functions. */
 export interface UpdateNoteCopy extends ProgressCopy<UpdateResult> {
   readonly loading: string;
   readonly success: (result: UpdateResult) => NoticeMessage;
+  /** The message for what the update failed with; a Note Feature failure shows what its render or rewrite threw. */
   readonly error: (error: unknown) => NoticeMessage;
 }
 
+/** Toast copy for a single-note update, framed by `scope`. A `metadata` update
+ *  never touches the body, so it reports as "metadata updated" rather than the
+ *  full update's region-aware messages. */
 export function updateNoteToast(
   scope: UpdateScope,
   options: { app?: App } = {},
@@ -73,17 +78,27 @@ export function updateNoteToast(
   };
 }
 
+/**
+ * The notices a note update shows. The caller builds them over the `App` that
+ * their recovery actions open, so the update itself holds no `App`.
+ */
 export interface BatchUpdateNotices {
+  /** The single update's toast copy for `scope`. */
   readonly updateToast: (scope: UpdateScope) => UpdateNoteCopy;
+  /** The standard create notice of one note create. */
   readonly createToast: ProgressCopy<CreateNoteResult>;
-  readonly runFailed: (error: unknown) => NoticeMessage;
+  /** The batch modal's notice when its run fails. */
+  readonly runFailed: (error: unknown) => string | DocumentFragment;
 }
 
+/** The note update's notices, with recovery actions that open in `app`. */
 export function batchUpdateNotices(app: App): BatchUpdateNotices {
   return {
     updateToast: (scope) => updateNoteToast(scope, { app }),
     createToast: createNoteToast({ app }, plainNoteError),
     runFailed: (error) => {
+      // The modal hands back what the run failed with; a Note Feature
+      // failure carries what the render or the rewrite threw.
       const cause = plainNoteError(error);
       return (
         missingPartialNotice(cause, { app }) ??
@@ -95,6 +110,10 @@ export function batchUpdateNotices(app: App): BatchUpdateNotices {
   };
 }
 
+/**
+ * Update `file` behind its progress notice. The notice tells the user how the
+ * update went, so a typed failure ends here; a defect or an interrupt passes.
+ */
 export const updateWithNotice = Effect.fnUntraced(function* (
   file: TFile,
   options: UpdateNoteOptions,
@@ -103,9 +122,16 @@ export const updateWithNotice = Effect.fnUntraced(function* (
   yield* withProgress(
     (yield* NoteFeature).updateNote(file, options),
     copy,
-  ).pipe(recover(() => Effect.void, Effect.void));
+  ).pipe(Effect.ignore);
 });
 
+/**
+ * Run `create` behind the create notice, started only after the user's Profile
+ * decision has settled. `created` replaces the plain success notice, e.g. to
+ * name the Profile and path a resolved selection wrote to. Returns the created
+ * file, or `null` when the create wrote nothing or failed: the notice already
+ * told the user. An interrupt passes.
+ */
 export const createWithNotice = Effect.fnUntraced(function* <E, R>(
   create: Effect.Effect<CreateNoteResult, E, R>,
   options: { app?: App; created?: (file: TFile) => string } = {},
@@ -117,12 +143,16 @@ export const createWithNotice = Effect.fnUntraced(function* <E, R>(
   return result?.outcome === "created" ? result.file : null;
 });
 
+/**
+ * The create notice's messages. `plainError` gives what a failure threw, for
+ * a caller that holds the failure around it.
+ */
 export function createNoteToast(
   options: { app?: App; created?: (file: TFile) => string },
   plainError: (error: unknown) => unknown = (error) => error,
 ): ProgressCopy<CreateNoteResult> & {
-  success: (result: CreateNoteResult) => NoticeMessage;
-  error: (error: unknown) => NoticeMessage;
+  success: (result: CreateNoteResult) => string | DocumentFragment;
+  error: (error: unknown) => string | DocumentFragment;
 } {
   return {
     loading: m.notice_creating_note(),
@@ -131,9 +161,9 @@ export function createNoteToast(
       const e = plainError(error);
       return (
         missingPartialNotice(e, options) ??
-        (Schema.is(FileExists)(e)
+        (e instanceof FileExists
           ? m.notice_create_note_name_taken({ path: e.path })
-          : Schema.is(EmptyFilenameError)(e) || isInertTemplateError(e)
+          : e instanceof EmptyFilenameError || isInertTemplateError(e)
             ? e.message
             : m.notice_create_note_failed())
       );
@@ -141,10 +171,11 @@ export function createNoteToast(
   };
 }
 
+/** The caller's words for a created note, a Profile recovery when the app can offer one, else the plain outcome. */
 function createNoteSuccessNotice(
   result: CreateNoteResult,
   options: { app?: App; created?: (file: TFile) => string },
-): NoticeMessage {
+): string | DocumentFragment {
   if (result.outcome === "created" && options.created)
     return options.created(result.file);
   if (
@@ -206,10 +237,11 @@ export function noteOperationDiagnosticNotice(
   }
 }
 
+/** Actionable rendering stays at the UI seam; core errors keep plain text. */
 export function noteOperationDiagnosticContent(
   app: App,
   diagnostic: NoteOperationDiagnostic,
-): NoticeMessage {
+): string | DocumentFragment {
   return diagnostic.code === "unknown-literature-note-profile"
     ? profileRecoveryNotice(app, diagnostic)
     : noteOperationDiagnosticNotice(diagnostic);

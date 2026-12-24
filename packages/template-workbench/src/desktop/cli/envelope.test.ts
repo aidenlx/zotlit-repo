@@ -20,6 +20,7 @@ describe("DIAGNOSTIC_HINTS", () => {
   );
 });
 
+// Golden Diagnostic Reports, rendered from fixed fault values with no engine.
 describe("Diagnostic Report", () => {
   const noCompileErrors = new Map();
 
@@ -113,7 +114,7 @@ describe("Diagnostic Report", () => {
   it("keeps the issue path and received value of a rejected parameter", () => {
     expect(
       rejectionDiagnostic(
-        CliRejection.make({
+        new CliRejection({
           parameter: "root",
           message: "root must be 'note' or 'annotation'.",
           issue: {

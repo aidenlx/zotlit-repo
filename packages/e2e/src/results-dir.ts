@@ -1,12 +1,9 @@
-import { regex } from "arkregex";
-import {
-  mkdirSync,
-  readdirSync,
-  renameSync,
-  rmSync,
-  symlinkSync,
-} from "node:fs";
-import { basename, relative, resolve } from "node:path";
+// Each run writes its evidence to its own folder under `.scratch/e2e-results`,
+// so two runs from one worktree keep their results apart.
+
+import { resolve } from "node:path";
+
+/** The run's results folder; a caller sets it to read the results of a run it starts. */
 export const E2E_RESULTS_ENV = "ZOTLIT_E2E_RESULTS";
 
 export const E2E_RESULTS_ROOT = resolve(
@@ -14,6 +11,7 @@ export const E2E_RESULTS_ROOT = resolve(
   "../../../.scratch/e2e-results",
 );
 
+/** A new folder name per run: start time, then pid. */
 export function newE2eResultsDir(): string {
   const time = Temporal.Now.instant()
     .toString()
@@ -22,32 +20,7 @@ export function newE2eResultsDir(): string {
   return resolve(E2E_RESULTS_ROOT, `${time}-${process.pid}`);
 }
 
+/** This run's results folder. The first call in the Vitest process chooses it. */
 export function e2eResultsDir(): string {
   return (process.env[E2E_RESULTS_ENV] ||= newE2eResultsDir());
-}
-
-const KEPT_RUNS = 10;
-const RUN_DIRECTORY = regex("^\\d{4}-");
-
-export function publishE2eResultsDir(directory: string): void {
-  mkdirSync(E2E_RESULTS_ROOT, { recursive: true });
-  const draft = resolve(E2E_RESULTS_ROOT, `latest.${process.pid}`);
-  rmSync(draft, { force: true });
-  if (process.platform === "win32") {
-    symlinkSync(resolve(directory), draft, "junction");
-  } else {
-    symlinkSync(relative(E2E_RESULTS_ROOT, directory), draft, "dir");
-  }
-  renameSync(draft, resolve(E2E_RESULTS_ROOT, "latest"));
-  for (const file of ["results.json", "console.log", "paired-startup.log"]) {
-    rmSync(resolve(E2E_RESULTS_ROOT, file), { force: true });
-  }
-  const runs = readdirSync(E2E_RESULTS_ROOT, { withFileTypes: true })
-    .filter((entry) => entry.isDirectory() && RUN_DIRECTORY.test(entry.name))
-    .map((entry) => entry.name)
-    .toSorted();
-  for (const run of runs.slice(0, -KEPT_RUNS)) {
-    if (run === basename(directory)) continue;
-    rmSync(resolve(E2E_RESULTS_ROOT, run), { recursive: true, force: true });
-  }
 }

@@ -15,7 +15,9 @@ import type {
   BatchRunControls,
   RunOutcome,
 } from "#obsidian/batch/batch-run.ts";
-import { Array as Arr, Cause, Effect, Stream } from "effect";
+// Batch import runner for Zotero notes into standalone Markdown mirrors.
+import { distinct } from "@std/collections";
+import { Cause, Effect, Stream } from "effect";
 import type { TFile } from "obsidian";
 
 import { ExcerptOutcomeScope } from "@zotlit/annotations/obsidian/excerpt-image/outcome-scope.ts";
@@ -31,7 +33,6 @@ import type { ZoteroPref } from "@zotlit/plugin-services/core/zotero-pref/servic
 import type { LibraryScope } from "@zotlit/plugin-services/obsidian/library-scope/service.ts";
 import { lastmodFromFrontmatter } from "@zotlit/plugin-services/obsidian/note-index/parse.ts";
 import { NoteIndex } from "@zotlit/plugin-services/obsidian/note-index/service.ts";
-import { databaseReady as sharedDatabaseReady } from "@zotlit/plugin-services/obsidian/protocol/link.ts";
 import { PluginSettings } from "@zotlit/plugin-services/obsidian/settings/service.ts";
 import type { ImportMode } from "@zotlit/protocol";
 import { readDisplayRef } from "@zotlit/zotero-reads/client/display-ref.ts";
@@ -40,8 +41,8 @@ import type { ZoteroReadsApi } from "@zotlit/zotero-reads/client/service.ts";
 import { parseIndexedKey } from "@zotlit/zotero-types/keys";
 
 import { importRunSummary } from "./batch-import-notices.ts";
-import type { PreparedExplicitImport, WriteOutcome } from "./service.ts";
 import { NoteImporter } from "./service.ts";
+import type { PreparedExplicitImport, WriteOutcome } from "./service.ts";
 import type { NoteImportView } from "./view.ts";
 
 import {
@@ -66,8 +67,14 @@ import { Profile } from "#obsidian/profile/service.ts";
 
 const logged = withLogCategory("batch-import");
 
+/** Bounds concurrent per-note loads + writes during a modal run, so Cancel can
+ * stop the queued remainder between items. */
 const IMPORT_CONCURRENCY = 16;
 
+/**
+ * The services a batch import reads through their tags, the Profile dialogs
+ * its Profile choice opens included.
+ */
 export type BatchImportServices =
   | LibraryScope
   | MetadataCache
@@ -80,16 +87,30 @@ export type BatchImportServices =
   | ZoteroPref
   | ZoteroReads;
 
+/**
+ * The legacy values a batch import calls: the UI port for the classify,
+ * confirm and Profile modals, and the bridge the modal's callbacks enter
+ * Effect through.
+ */
 export interface BatchImportPorts {
+  /** UI port for the classify/confirm modals; keeps `App` out of the runners. */
   readonly view: NoteImportView;
+  /** Runs the modal's callbacks; unload interrupts a run still going. */
   readonly bridge: Pick<EffectBridge, "runSync" | "runPromiseExit">;
 }
 
+/**
+ * The note-import command surface for callers outside Effect: the
+ * interactive batch/single/child import routing. `plugin-runtime.ts` binds it over the
+ * plugin's services (`batch-import-handle.ts`).
+ */
 export interface BatchImport {
+  /** @see {@link runBatchImport} */
   runBatchImport(
     mode: ImportMode,
     itemIDs: readonly number[],
   ): Promise<BatchImportResult>;
+  /** @see {@link reimportNoteByKey} */
   reimportNoteByKey(
     noteKey: string,
     targetFile: TFile,
@@ -111,6 +132,13 @@ interface NotFoundEntry {
   label: string;
 }
 
+/**
+ * Preflight outcomes the caller maps to a notice; the interactive paths own
+ * their own feedback. `batch-modal` means a confirm/progress modal is now
+ * driving the work (it surfaces its own summary). `single` carries the lone
+ * note's write outcome + title for the toast; `cancelled` is the declined
+ * single-note overwrite confirm.
+ */
 export type BatchImportResult =
   | { outcome: "db-unavailable" }
   | { outcome: "empty-selection" }
@@ -122,10 +150,30 @@ export type BatchImportResult =
   | { outcome: "single"; write: WriteOutcome; title: string }
   | { outcome: "cancelled" };
 
-const databaseReady = Effect.flatMap(ZoteroReads, (zoteroReads) =>
-  sharedDatabaseReady(zoteroReads, "batch-import"),
-);
+/** Whether the database answers reads now. */
+const databaseReady = Effect.gen(function* () {
+  return (yield* (yield* ZoteroReads).current).state === "ready";
+});
 
+/**
+ * Explicitly import notes by `itemIDs`, routing on mode + count (mirrors
+ * {@link runBatchUpdate}):
+ *
+ * - `mode="child"` — always open the {@link HierarchyManifest} modal; its
+ *   loading phase expands each lit item's child notes.
+ * - `mode="note"`, 1 id — no modal: create imports + toasts, overwrite confirms
+ *   first (an unattended single-key trigger shouldn't silently clobber).
+ * - `mode="note"`, ≥2 ids — open the {@link FlatManifest} modal.
+ *
+ * The count is the flattened total, so a Library Scope expansion reaching one
+ * note takes the same single-note path an explicit single id does.
+ *
+ * Returns a preflight {@link BatchImportResult}; modal/single paths surface their
+ * own feedback, so the caller only notices the early-exit outcomes.
+ *
+ * @param request.unavailableLibraries selected Libraries this database holds no
+ *   Library for; stated in the confirmation introduction.
+ */
 export const runBatchImport = Effect.fn("runBatchImport")(function* (
   ports: BatchImportPorts,
   request: {
@@ -155,8 +203,25 @@ export const runBatchImport = Effect.fn("runBatchImport")(function* (
   return result({ outcome: "batch-modal" });
 });
 
+/** `value` as a {@link BatchImportResult}, so each branch returns one type. */
 const result = (value: BatchImportResult): BatchImportResult => value;
 
+/**
+ * Import every Zotero note a target covers. An exact `target` names one Library,
+ * optionally narrowed to one collection; no target expands every available
+ * Library of the current Library Scope, in canonical order, under this one
+ * planning lease. Both note kinds are gathered: the child notes of the regular
+ * items in scope and the standalone notes filed there. The resolved notes then
+ * run through the same flow as an explicit `mode="note"` import, so the user
+ * still confirms in the batch modal before anything writes.
+ *
+ * @param target.groupID names the exact Library the run covers — `0` for
+ *   My Library, a positive integer for a group. A group this database doesn't
+ *   hold returns `unavailable-target` without scanning.
+ * @param target.collectionKey narrows the run to that collection of the named
+ *   Library and every collection nested under it. A key that Library doesn't
+ *   hold returns `collection-not-found`.
+ */
 export const runBatchImportAll = Effect.fn("runBatchImportAll")(function* (
   ports: BatchImportPorts,
   target: BatchTarget = {},
@@ -187,10 +252,12 @@ export const runBatchImportAll = Effect.fn("runBatchImportAll")(function* (
   });
 });
 
+/** Light row label for a note ref: its title, else a key fallback. */
 function noteLabel(note: ChildNote): string {
   return note.title?.trim() || m.batch_update_untitled({ id: note.itemID });
 }
 
+/** Existing file with matching `zotero-lastmod` → up-to-date; missing field → overwrite. */
 const toAction = Effect.fnUntraced(function* (note: ChildNote) {
   const label = noteLabel(note);
   const existing = (yield* (yield* NoteIndex).getImportedNoteByNoteKey(
@@ -201,8 +268,9 @@ const toAction = Effect.fnUntraced(function* (note: ChildNote) {
     return action;
   }
 
-  const fileCache = yield* (yield* MetadataCache).fileCache(existing);
-  const stored = lastmodFromFrontmatter(fileCache);
+  const stored = lastmodFromFrontmatter(
+    yield* (yield* MetadataCache).fileCache(existing),
+  );
   const storedSec = stored && Math.trunc(stored.epochMilliseconds / 1000);
   const liveSec = Math.trunc(note.dateModified.epochMilliseconds / 1000);
   const action: ImportAction =
@@ -264,6 +332,11 @@ interface ImportProfileChoice extends BatchProfileChoice {
   readonly selector: ProfileSelector;
 }
 
+/**
+ * Preview each action's Profile and path, and the orphan Profile choice the
+ * confirmation offers. The choice is the modal's edge: its getters and
+ * `choose` run on the services this Effect runs with.
+ */
 const prepareImportProfiles = Effect.fnUntraced(function* (
   ports: BatchImportPorts,
   actions: readonly ImportAction[],
@@ -336,14 +409,13 @@ const prepareImportProfiles = Effect.fnUntraced(function* (
       Effect.gen(function* () {
         const reads = yield* zoteroReads.snapshot;
         for (const action of orphans) {
-          const explicitImport = yield* importer.prepareExplicitImport(
-            action.note,
-            {
+          plans.set(
+            action.note.itemID,
+            yield* importer.prepareExplicitImport(action.note, {
               reads,
               orphanProfile: selector,
-            },
+            }),
           );
-          plans.set(action.note.itemID, explicitImport);
         }
       }),
     );
@@ -412,6 +484,10 @@ const prepareImportProfiles = Effect.fnUntraced(function* (
   return choice;
 });
 
+// ---------------------------------------------------------------------------
+// Modal: note mode (≥2)
+// ---------------------------------------------------------------------------
+
 const openNoteImportModal = Effect.fnUntraced(function* (
   ports: BatchImportPorts,
   itemIDs: readonly number[],
@@ -419,7 +495,7 @@ const openNoteImportModal = Effect.fnUntraced(function* (
 ) {
   const { run } = yield* modalRunner<BatchImportServices>(ports.bridge);
   const profiles = yield* Profile;
-  const ids = Arr.dedupe(itemIDs);
+  const ids = distinct(itemIDs);
   let runnableActions: ImportAction[] = [];
   let notFoundCount = 0;
   let profileChoice: ImportProfileChoice | undefined;
@@ -484,6 +560,7 @@ const openNoteImportModal = Effect.fnUntraced(function* (
             : importRunSummary(() => notFoundCount)(result, state),
       },
       total: ids.length,
+      // The modal's cancel interrupts the classification.
       onClassify: (controls) => run(classify(controls), controls.signal),
       onRun: (controls) =>
         run(
@@ -496,10 +573,17 @@ const openNoteImportModal = Effect.fnUntraced(function* (
   );
 });
 
+/**
+ * Resolve note `itemIDs` into create/overwrite actions from the `NoteRefs`
+ * stream, matched against the Note Index here. Each streamed slice advances
+ * the loading bar; an interrupt stops the stream. Ids that don't resolve to a
+ * note land in `notFound`.
+ */
 const classifyNoteImport = Effect.fnUntraced(function* (
   itemIDs: readonly number[],
   controls: Pick<BatchClassifyControls, "onProgress">,
 ) {
+  // One Snapshot for the refs and the Libraries they are grouped by.
   return yield* Effect.scoped(
     Effect.gen(function* () {
       const reads = yield* (yield* ZoteroReads).snapshot;
@@ -521,12 +605,9 @@ const classifyNoteImport = Effect.fnUntraced(function* (
           }
         },
       );
-      const actions = yield* Effect.forEach(notes, (note) => toAction(note), {
-        concurrency: 1,
-      });
-      const librariesResult = yield* reads.Libraries({});
+      const actions = yield* Effect.forEach(notes, (note) => toAction(note));
       const libraries = batchLibraries(
-        librariesResult,
+        yield* reads.Libraries({}),
         new Set(
           actions.filter(needsImport).map((action) => action.note.libraryID),
         ),
@@ -544,13 +625,17 @@ const classifyNoteImport = Effect.fnUntraced(function* (
   );
 });
 
+// ---------------------------------------------------------------------------
+// Modal: child mode (always)
+// ---------------------------------------------------------------------------
+
 const openChildImportModal = Effect.fnUntraced(function* (
   ports: BatchImportPorts,
   parentItemIDs: readonly number[],
 ) {
   const { run } = yield* modalRunner<BatchImportServices>(ports.bridge);
   const profiles = yield* Profile;
-  const ids = Arr.dedupe(parentItemIDs);
+  const ids = distinct(parentItemIDs);
   let runnableActions: ImportAction[] = [];
   let profileChoice: ImportProfileChoice | undefined;
   let profilesEnabled = false;
@@ -621,6 +706,12 @@ interface ChildGroup {
   actions: ImportAction[];
 }
 
+/**
+ * Expand each lit item into its child notes from the `ChildNoteRefs` stream.
+ * Each streamed slice advances the loading bar; an interrupt stops the stream.
+ * Parents with no child notes are dropped; the modal's empty confirm state
+ * then reports "no child notes to import".
+ */
 const classifyChildImport = Effect.fnUntraced(function* (
   parentItemIDs: readonly number[],
   controls: Pick<BatchClassifyControls, "onProgress">,
@@ -644,16 +735,11 @@ const classifyChildImport = Effect.fnUntraced(function* (
           }
         },
       );
-      const parents: ChildGroup[] = yield* Effect.forEach(
-        groups,
-        (group) =>
-          Effect.map(
-            Effect.forEach(group.notes, (child) => toAction(child), {
-              concurrency: 1,
-            }),
-            (actions) => ({ label: group.label, actions }),
-          ),
-        { concurrency: 1 },
+      const parents: ChildGroup[] = yield* Effect.forEach(groups, (group) =>
+        Effect.map(
+          Effect.forEach(group.notes, (child) => toAction(child)),
+          (actions) => ({ label: group.label, actions }),
+        ),
       );
       const childActions = parents.flatMap((parent) => parent.actions);
       yield* logClassified("child", childActions, {
@@ -664,6 +750,10 @@ const classifyChildImport = Effect.fnUntraced(function* (
     }),
   );
 });
+
+// ---------------------------------------------------------------------------
+// Single note (mode=note, 1 id)
+// ---------------------------------------------------------------------------
 
 const importSingleNote = Effect.fnUntraced(function* (
   ports: BatchImportPorts,
@@ -698,6 +788,7 @@ const importSingleNote = Effect.fnUntraced(function* (
   return result({ outcome: "single", write, title });
 });
 
+/** Load a note's full body under a fresh Snapshot and write its mirror. */
 const importOne = Effect.fnUntraced(function* (
   ports: BatchImportPorts,
   ref: ChildNote,
@@ -705,6 +796,7 @@ const importOne = Effect.fnUntraced(function* (
 ) {
   const settings = yield* (yield* PluginSettings).current;
   const importer = yield* NoteImporter;
+  // One Snapshot for the read and the write it feeds.
   return yield* Effect.scoped(
     Effect.gen(function* () {
       const reads = yield* (yield* ZoteroReads).snapshot;
@@ -727,6 +819,17 @@ const importOne = Effect.fnUntraced(function* (
   );
 });
 
+// ---------------------------------------------------------------------------
+// Shared run executor (modal onRun)
+// ---------------------------------------------------------------------------
+
+/**
+ * Execute classified import actions, reporting per-item settle events for the
+ * modal's progress bar. Each task loads its own full note (deferred from
+ * classification) then writes; a note deleted between classify and its write
+ * settles as skipped. Cancel stops the queued remainder while in-flight writes
+ * finish.
+ */
 const executeImportRun = Effect.fnUntraced(function* (
   ports: BatchImportPorts,
   actions: readonly ImportAction[],
@@ -746,9 +849,14 @@ const executeImportRun = Effect.fnUntraced(function* (
   const result = yield* Effect.scoped(
     Effect.gen(function* () {
       const excerpts = yield* collectExcerptReports;
+      // One run is one initiating batch: every note it writes reuses one
+      // retention, released as soon as the run's last admitted consumer
+      // settles.
       const outcomes = yield* Effect.acquireDisposable(
         Effect.sync(() => new ExcerptOutcomeScope()),
       );
+      // The run's note loads and writes read one Snapshot, held until the run
+      // settles.
       const reads = yield* zoteroReads.snapshot;
       const tasks = actions.map((a) => ({ ...a, id: a.note.itemID }));
       return yield* executeBatchRun({
@@ -837,6 +945,11 @@ const logClassified = (
     logged,
   );
 
+/**
+ * Resolve an `indexedKey` (from frontmatter) to a parent item's `itemID`, then
+ * run a `"child"` batch import. Returns a database-unavailable outcome when
+ * the database is closed, or `null` when the key doesn't resolve to a live item.
+ */
 export const runChildImportByKey = Effect.fn("runChildImportByKey")(function* (
   ports: BatchImportPorts,
   indexedKey: string,
@@ -866,6 +979,10 @@ export type ReimportResult =
   | { outcome: "not-found" }
   | { outcome: WriteOutcome };
 
+/**
+ * Re-import a single note identified by its `indexedKey`. Resolves the note
+ * from the database, then writes/overwrites the imported mirror file.
+ */
 export const reimportNoteByKey = Effect.fn("reimportNoteByKey")(function* (
   ports: BatchImportPorts,
   noteKey: string,
@@ -883,6 +1000,7 @@ export const reimportNoteByKey = Effect.fn("reimportNoteByKey")(function* (
   yield* (yield* NoteIndex).whenIndexed;
 
   const importer = yield* NoteImporter;
+  // One Snapshot for the read and the write it feeds.
   return yield* Effect.scoped(
     Effect.gen(function* () {
       const reads = yield* (yield* ZoteroReads).snapshot;
@@ -906,6 +1024,7 @@ export const reimportNoteByKey = Effect.fn("reimportNoteByKey")(function* (
   );
 });
 
+/** The live note an Indexed Key names, with its body; `undefined` when none does. */
 const readNoteByIndexedKey = Effect.fnUntraced(function* (
   reads: ZoteroReadsApi,
   indexedKey: string,

@@ -1,4 +1,9 @@
-import type { OptionHTMLAttributes, Ref, SelectHTMLAttributes } from "react";
+import type {
+  OptgroupHTMLAttributes,
+  OptionHTMLAttributes,
+  Ref,
+  SelectHTMLAttributes,
+} from "react";
 
 import { cn } from "#utils.ts";
 
@@ -11,6 +16,20 @@ export interface DropdownProps extends Omit<
   ref?: Ref<HTMLSelectElement>;
 }
 
+/**
+ * @see {@link tooltipAttrs} for opting into Obsidian's hover tooltip.
+ *
+ * @example
+ * ```tsx
+ * <Dropdown value={mode} onChange={setMode}>
+ *   <DropdownItem value="light">Light</DropdownItem>
+ *   <DropdownItem value="dark">Dark</DropdownItem>
+ *   <DropdownGroup label="Auto">
+ *     <DropdownItem value="system">Match system</DropdownItem>
+ *   </DropdownGroup>
+ * </Dropdown>
+ * ```
+ */
 export function Dropdown({
   value,
   onChange,
@@ -47,5 +66,23 @@ export function DropdownItem({
     <option ref={ref} value={value} {...rest}>
       {children}
     </option>
+  );
+}
+
+export interface DropdownGroupProps extends OptgroupHTMLAttributes<HTMLOptGroupElement> {
+  label: string;
+  ref?: Ref<HTMLOptGroupElement>;
+}
+
+export function DropdownGroup({
+  label,
+  children,
+  ref,
+  ...rest
+}: DropdownGroupProps) {
+  return (
+    <optgroup ref={ref} label={label} {...rest}>
+      {children}
+    </optgroup>
   );
 }

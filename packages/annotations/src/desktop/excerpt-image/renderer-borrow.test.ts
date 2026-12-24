@@ -9,37 +9,29 @@ import type {
 } from "#obsidian/excerpt-image/service.ts";
 import { Effect } from "effect";
 import { mkdtemp, rm, stat, writeFile } from "node:fs/promises";
+// The render seam: a crop drawn from the reader's own document once that
+// document proves it holds the file's bytes, and from the file otherwise.
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import type { Mock } from "vitest";
+import { loadPdfJs } from "obsidian";
 import { afterEach, expect, it, vi } from "vitest";
+import type { Mock } from "vitest";
 
 import { excerptKey } from "./key.ts";
 
-import { fakeCanvas } from "#__fixtures__/excerpt-image/canvas.ts";
 import { NodeExcerptImageFixture as ExcerptImageService } from "#__fixtures__/excerpt-image/node-service.ts";
 import { sizedWebp } from "#__fixtures__/excerpt-image/webp.ts";
-import {
-  fakePdfEngine,
-  fakeReaderApi,
-  fakeReaderEngine,
-  headlessDocument,
-  layerReaderLoading,
-} from "#__fixtures__/pdf-engine.ts";
-import { OBSIDIAN_PDFJS_ENGINE } from "#obsidian/excerpt-image/obsidian-pdfjs.ts";
-import { layerReaderConnection } from "#obsidian/reader-connection/service.ts";
 
-const obsidian = vi.hoisted(() => ({ loadPdfJs: vi.fn() }));
-
-vi.mock("obsidian", async (importOriginal) => ({
-  ...(await importOriginal<object>()),
-  loadPdfJs: obsidian.loadPdfJs,
+vi.mock("obsidian", async (original) => ({
+  ...(await original<typeof import("obsidian")>()),
+  loadPdfJs: vi.fn(),
 }));
 
 const folders: string[] = [];
 
 afterEach(async () => {
   vi.unstubAllGlobals();
+  vi.mocked(loadPdfJs).mockReset();
   await Promise.all(
     folders
       .splice(0)
@@ -47,6 +39,7 @@ afterEach(async () => {
   );
 });
 
+/** The file the reader shows, and the bytes a matching document answers. */
 const PDF_BYTES = new Uint8Array([1, 2, 3, 4]);
 const OTHER_BYTES = new Uint8Array([9, 9, 9, 9]);
 
@@ -73,12 +66,15 @@ const request: ExcerptRequest = {
   zoteroPngPath: null,
 };
 
+/** A PDF.js page proxy whose render task the test holds open or fails. */
 function cropPage(
   options: {
+    /** What a render task started on this page answers with. */
     task?: () => { promise: Promise<void>; cancel: () => void };
   } = {},
 ) {
   const tasks: { promise: Promise<void>; cancel: Mock }[] = [];
+  // The reader's own render task for this page: excerpt work never touches it.
   const readerTask = { cancel: vi.fn(), promise: Promise.resolve() };
   const renderTasks = new Set<unknown>([
     { task: readerTask, _useRequestAnimationFrame: true },
@@ -108,6 +104,8 @@ function cropPage(
       };
       const task = { ...started, cancel: vi.fn(started.cancel) };
       tasks.push(task);
+      // The crop's own task is the one scheduling is adjusted on; the reader's
+      // task keeps its own flag.
       renderTasks.add({ task, _useRequestAnimationFrame: true });
       return task;
     },
@@ -115,13 +113,14 @@ function cropPage(
   return {
     page: Object.assign(page, {
       _intentStates: new Map([[1, { renderTasks }]]),
-    }) satisfies LoadedCropPage,
+    }) as unknown as ExcerptCropPage & { cleanup: Mock },
     tasks,
     readerTask,
     cleanup,
   };
 }
 
+/** A canvas that encodes whatever size it is given, as the WebP fixture. */
 function canvasFixture() {
   const canvases: {
     width: number;
@@ -135,27 +134,35 @@ function canvasFixture() {
       height: 0,
       getContext: () => ({}),
       toBlob(callback: (blob: Blob) => void) {
-        callback(new Blob([sizedWebp(this.width, this.height) as BlobPart]));
+        callback(
+          new Blob([sizedWebp(this.width, this.height) as unknown as BlobPart]),
+        );
       },
     };
     canvases.push(created);
-    return fakeCanvas(created);
+    return created as unknown as HTMLCanvasElement;
   };
   return { canvas, canvases };
 }
 
+/** A page the detached path renders: the loader's own, cleanup and all. */
 type LoadedCropPage = ExcerptCropPage & { cleanup: Mock };
 
+/** The renderer's own path: a PDF.js library that counts its document loads. */
 function detachedLibrary(options: { page?: () => LoadedCropPage } = {}) {
-  const pages = vi.fn(async (_pageIndex: number) =>
+  const pages = vi.fn(async (_pageNumber: number) =>
     options.page ? options.page() : cropPage().page,
   );
   const destroy = vi.fn(async () => undefined);
-  const load = vi.fn(async () => headlessDocument(pages, destroy));
-  const engine = fakePdfEngine(load);
-  return { load, engine, pages, destroy };
+  const getDocument = vi.fn(() => ({
+    promise: Promise.resolve({ getPage: pages }),
+    destroy,
+  }));
+  const load = vi.fn(async () => ({ getDocument }));
+  return { load, getDocument, pages, destroy };
 }
 
+/** The reader's document for the file, with the bytes it answers for itself. */
 function readerDocument(options: {
   bytes: Uint8Array | null;
   page?: (pageIndex: number) => Promise<ExcerptCropPage | null>;
@@ -163,6 +170,7 @@ function readerDocument(options: {
   const bytes = vi.fn(async () => options.bytes);
   const answered = cropPage();
   const page = vi.fn(options.page ?? (async () => answered.page));
+  // Whether the reader still holds the document, until a test withdraws it.
   const current = vi.fn(() => true);
   const borrowed: Omit<BorrowedExcerptDocument, "path"> & { path: string } = {
     path: "",
@@ -176,6 +184,7 @@ function readerDocument(options: {
   return { readers, borrow, borrowed, bytes, page, answered, current };
 }
 
+/** A file two harnesses can share, so both resolutions read one revision. */
 async function sharedPdf(): Promise<string> {
   const folder = await mkdtemp(join(tmpdir(), "zotlit-borrow-shared-"));
   folders.push(folder);
@@ -184,12 +193,20 @@ async function sharedPdf(): Promise<string> {
   return path;
 }
 
+/**
+ * One service over a real file, a cache in memory, and a fake canvas. The
+ * renderer the service builds is the real one; only PDF.js and the canvas are
+ * doubles, so a detached resolution is a genuine document load and a borrowed
+ * one genuinely draws from the page the reader answers. The fixture disposes
+ * the service it owns.
+ */
 async function harness(options: {
   reader?: (path: string) => ExcerptReaderDocuments;
   cache?: Map<string, ExcerptEntry>;
+  /** The file to render, so two harnesses can share one revision. */
   path?: string;
+  /** The page the detached path renders, when a test holds its crops open. */
   detachedPage?: () => LoadedCropPage;
-  pdfjsBuild?: string;
 }) {
   const cleanup = new AsyncDisposableStack();
   const folder = await mkdtemp(join(tmpdir(), "zotlit-borrow-crop-"));
@@ -200,32 +217,23 @@ async function harness(options: {
   const { canvas, canvases } = canvasFixture();
   const detached = detachedLibrary({ page: options.detachedPage });
   vi.stubGlobal("document", { createElement: canvas });
+  vi.mocked(loadPdfJs).mockImplementation(detached.load);
   const service = cleanup.use(
-    new ExcerptImageService(
-      {
-        cache: {
-          get: async (key) => entries.get(key),
-          put: (key, entry) =>
-            Effect.sync(() => {
-              entries.set(key, entry);
-            }),
-        },
-        stamp: async (path) => {
-          const info = await stat(path);
-          return { size: info.size, mtimeMs: info.mtimeMs };
-        },
-        readers: options.reader?.(pdfPath),
-      },
-      undefined,
-      options.pdfjsBuild === undefined
-        ? layerReaderLoading(detached.engine)
-        : layerReaderConnection((handlers) => {
-            handlers.onAccept(
-              fakeReaderApi(detached.engine, options.pdfjsBuild),
-            );
-            return () => {};
+    new ExcerptImageService({
+      cache: {
+        get: async (key) => entries.get(key),
+        put: (key, entry) =>
+          Effect.sync(() => {
+            entries.set(key, entry);
           }),
-    ),
+      },
+      // Every request's own file, so a harness can carry more than one PDF.
+      stamp: async (path) => {
+        const info = await stat(path);
+        return { size: info.size, mtimeMs: info.mtimeMs };
+      },
+      readers: options.reader?.(pdfPath),
+    }),
   );
   return {
     service,
@@ -238,6 +246,7 @@ async function harness(options: {
   };
 }
 
+/** A reader that holds the file, with the bytes its document answers with. */
 function holdingReader(
   reader: ReturnType<typeof readerDocument>,
 ): (path: string) => ExcerptReaderDocuments {
@@ -268,19 +277,25 @@ it("selects the reader's document and publishes under the detached identity", as
 
   if (fromReader.kind !== "available" || fromFile.kind !== "available")
     throw new Error("both sources answer an available image");
+  // Route selection, which is what this file's seams can answer: the reader's
+  // own document renders the crop and no PDF is loaded for it, while the same
+  // request without a reader loads the file once. Both publish under one
+  // identity, so a later resolution finds either route's entry.
+  //
+  // The canvases here encode a fixed fixture and ignore every drawing call, so
+  // the two routes' bytes compare equal whatever either route drew. Pixel
+  // parity between the routes is established where a crop is really drawn and
+  // decoded: `verifyReaderBackedExcerpts` in packages/e2e compares the decoded
+  // borrowed and detached crops of one Fixture Annotation in the running app.
   expect(borrowed.detached.load).not.toHaveBeenCalled();
   expect(detached.detached.load).toHaveBeenCalledTimes(1);
   expect(fromReader.format).toEqual(fromFile.format);
   expect(fromReader.identity).toMatchObject({
-    key: excerptKey(borrowed.request, fakeReaderEngine),
+    key: excerptKey(borrowed.request),
     fingerprint: fromFile.identity.fingerprint,
   });
-  expect([...borrowed.entries.keys()]).toEqual([
-    excerptKey(borrowed.request, fakeReaderEngine),
-  ]);
-  expect([...detached.entries.keys()]).toEqual([
-    excerptKey(detached.request, fakeReaderEngine),
-  ]);
+  expect([...borrowed.entries.keys()]).toEqual([excerptKey(borrowed.request)]);
+  expect([...detached.entries.keys()]).toEqual([excerptKey(detached.request)]);
 });
 
 it("serves a later resolution from the entry reader-backed work published", async () => {
@@ -295,20 +310,18 @@ it("serves a later resolution from the entry reader-backed work published", asyn
 
   const fromReader = await borrowed.service.resolve(borrowed.request);
 
+  // The import that follows finds the reader's crop already published: no
+  // document load, and the identical entry.
   await using later = await harness({ cache: shared, path });
   const fromCache = await later.service.resolve(later.request);
 
   expect(fromCache).toMatchObject({ kind: "available", provenance: "cache" });
   expect(later.detached.load).not.toHaveBeenCalled();
-  expect([...shared.keys()]).toEqual([
-    excerptKey(borrowed.request, fakeReaderEngine),
-  ]);
-  expect(shared.get(excerptKey(later.request, fakeReaderEngine))).toMatchObject(
-    {
-      bytes: fromReader.kind === "available" ? fromReader.bytes : undefined,
-      format: fromReader.kind === "available" ? fromReader.format : undefined,
-    },
-  );
+  expect([...shared.keys()]).toEqual([excerptKey(borrowed.request)]);
+  expect(shared.get(excerptKey(later.request))).toMatchObject({
+    bytes: fromReader.kind === "available" ? fromReader.bytes : undefined,
+    format: fromReader.kind === "available" ? fromReader.format : undefined,
+  });
 });
 
 it.each([
@@ -338,13 +351,14 @@ it.each([
     provenance: "rendered",
   });
   expect(f.detached.load).toHaveBeenCalledTimes(1);
-  expect([...f.entries.keys()]).toEqual([
-    excerptKey(f.request, fakeReaderEngine),
-  ]);
+  expect([...f.entries.keys()]).toEqual([excerptKey(f.request)]);
 });
 
 it("renders from the file when a reader open before startup holds bytes the file no longer has", async () => {
   const path = await sharedPdf();
+  // The reader's document was loaded before the plugin started, from the
+  // revision the file held then. The file has since been rewritten at the same
+  // length, so only the content proof can tell the two apart.
   const reader = readerDocument({ bytes: PDF_BYTES });
   await using f = await harness({ path, reader: holdingReader(reader) });
   await writeFile(path, OTHER_BYTES);
@@ -355,9 +369,7 @@ it("renders from the file when a reader open before startup holds bytes the file
   });
   expect(reader.page).not.toHaveBeenCalled();
   expect(f.detached.load).toHaveBeenCalledTimes(1);
-  expect([...f.entries.keys()]).toEqual([
-    excerptKey(f.request, fakeReaderEngine),
-  ]);
+  expect([...f.entries.keys()]).toEqual([excerptKey(f.request)]);
 });
 
 it("watches a full batch of excerpts borrow the one proven document", async () => {
@@ -408,10 +420,9 @@ it("renders from the file when the reader's page fails under the crop", async ()
     kind: "available",
     provenance: "rendered",
   });
+  // One publication, from the file the borrow fell back to.
   expect(f.detached.load).toHaveBeenCalledTimes(1);
-  expect([...f.entries.keys()]).toEqual([
-    excerptKey(f.request, fakeReaderEngine),
-  ]);
+  expect([...f.entries.keys()]).toEqual([excerptKey(f.request)]);
 });
 
 it("stops waiting on a borrowed byte read that never settles", async () => {
@@ -429,34 +440,18 @@ it("stops waiting on a borrowed byte read that never settles", async () => {
   caller.abort();
 
   await rejected;
-  await f.service.queueIdle();
-  expect(f.service.queueDiagnostics).toMatchObject({
-    rendering: 0,
-    queued: 0,
-  });
+  // The reader's own read is not cancelled or cleaned up to end the wait, and
+  // the render slot comes back at once instead of after a teardown that has to
+  // give up on the unresolved render.
+  await vi.waitFor(() =>
+    expect(f.service.queueDiagnostics).toMatchObject({
+      rendering: 0,
+      queued: 0,
+    }),
+  );
   expect(reader.page).not.toHaveBeenCalled();
   expect(f.detached.load).not.toHaveBeenCalled();
   expect(f.entries.size).toBe(0);
-});
-
-it("reports the queue idle once an abandoned resolution has left it", async () => {
-  const reader = readerDocument({ bytes: PDF_BYTES });
-  const reading = Promise.withResolvers<Uint8Array | null>();
-  reader.bytes.mockImplementation(() => reading.promise);
-  await using f = await harness({ reader: holdingReader(reader) });
-  await f.service.queueIdle();
-  const caller = new AbortController();
-  const pending = f.service.resolve(f.request, caller.signal);
-  const rejected = expect(pending).rejects.toMatchObject({
-    name: "AbortError",
-  });
-  await vi.waitFor(() => expect(reader.bytes).toHaveBeenCalledTimes(1));
-  expect(f.service.queueDiagnostics.admitted).toBe(1);
-  const settled = f.service.queueIdle();
-  caller.abort();
-  await rejected;
-  await settled;
-  expect(f.service.queueDiagnostics).toMatchObject({ rendering: 0, queued: 0 });
 });
 
 it("reads the file when the reader replaces its document while the page is resolving", async () => {
@@ -470,6 +465,7 @@ it("reads the file when the reader replaces its document while the page is resol
 
   const pending = f.service.resolve(f.request);
   await vi.waitFor(() => expect(reader.page).toHaveBeenCalledTimes(1));
+  // The reader swaps its document while that page read is in flight.
   reader.current.mockReturnValue(false);
   reading.resolve(withdrawn.page);
 
@@ -477,12 +473,12 @@ it("reads the file when the reader replaces its document while the page is resol
     kind: "available",
     provenance: "rendered",
   });
+  // The withdrawn page was never drawn from, and the file supplied the one
+  // publication.
   expect(withdrawn.tasks).toHaveLength(0);
   expect(withdrawn.cleanup).not.toHaveBeenCalled();
   expect(f.detached.load).toHaveBeenCalledTimes(1);
-  expect([...f.entries.keys()]).toEqual([
-    excerptKey(f.request, fakeReaderEngine),
-  ]);
+  expect([...f.entries.keys()]).toEqual([excerptKey(f.request)]);
 });
 
 it("reads the file when the reader replaces its document while the crop draws", async () => {
@@ -498,6 +494,7 @@ it("reads the file when the reader replaces its document while the crop draws", 
 
   const pending = f.service.resolve(f.request);
   await vi.waitFor(() => expect(held.tasks).toHaveLength(1));
+  // The reader swaps its document under the crop, which goes on to finish.
   reader.current.mockReturnValue(false);
   gate.resolve();
 
@@ -505,11 +502,11 @@ it("reads the file when the reader replaces its document while the crop draws", 
     kind: "available",
     provenance: "rendered",
   });
+  // One publication, from the file: the withdrawn page's finished image was
+  // not it, and nothing of the reader's own task was cancelled for it.
   expect(held.readerTask.cancel).not.toHaveBeenCalled();
   expect(f.detached.load).toHaveBeenCalledTimes(1);
-  expect([...f.entries.keys()]).toEqual([
-    excerptKey(f.request, fakeReaderEngine),
-  ]);
+  expect([...f.entries.keys()]).toEqual([excerptKey(f.request)]);
 });
 
 it("cancels a borrowed crop when its caller aborts, and publishes nothing", async () => {
@@ -540,6 +537,7 @@ it("cancels a borrowed crop when its caller aborts, and publishes nothing", asyn
   expect(f.detached.load).not.toHaveBeenCalled();
 });
 
+// Unload interrupts the layer's in-flight crop and releases its resources.
 it("unload cancels a borrowed crop and releases the reader page without publishing", async () => {
   const held = cropPage({
     task: () => ({
@@ -605,9 +603,6 @@ it("admits borrowed crops through the shared queue, one at a time", async () => 
     },
   });
 
-  await vi.waitFor(() =>
-    expect(f.service.queueDiagnostics).toMatchObject({ queued: 1 }),
-  );
   expect(renders).toEqual(["first"]);
   gate.resolve();
   expect(await held).toMatchObject({ kind: "available" });
@@ -621,6 +616,8 @@ it("gives a waiting PDF its turn after four borrowed crops of another", async ()
   const pathB = await sharedPdf();
   const started: string[] = [];
   const gates: (() => void)[] = [];
+  // Every crop holds the one render slot until the test hands it back, so the
+  // queue's own order — not the speed of a crop — decides what starts next.
   const heldCrop = (label: string) =>
     cropPage({
       task: () => {
@@ -656,12 +653,16 @@ it("gives a waiting PDF its turn after four borrowed crops of another", async ()
   ];
 
   const jobs = requests.map((request) => f.service.resolve(request));
+  // Every crop is waiting in the one shared render queue before any settles.
   await vi.waitFor(() =>
     expect(f.service.queueDiagnostics).toMatchObject({
       rendering: 1,
       queued: 5,
     }),
   );
+  // The doc the reader holds supplies four crops, then the PDF waiting behind
+  // it — the one with no reader, rendering detached — takes the slot, and the
+  // borrowed PDF finishes last.
   const order = [
     "borrowed",
     "borrowed",
@@ -678,38 +679,5 @@ it("gives a waiting PDF its turn after four borrowed crops of another", async ()
 
   expect(await Promise.all(jobs)).toHaveLength(requests.length);
   expect(f.detached.load).toHaveBeenCalledTimes(1);
-  expect([...f.entries.keys()].sort()).toEqual(
-    requests.map((request) => excerptKey(request, fakeReaderEngine)).sort(),
-  );
-});
-
-it("draws through Obsidian's pdf.js and leaves the Reader's page alone when the Reader's build is untested", async () => {
-  const reader = readerDocument({ bytes: PDF_BYTES });
-  await using f = await harness({
-    reader: holdingReader(reader),
-    pdfjsBuild: "untested-build",
-  });
-  const obsidianPage = cropPage();
-  const getDocument = vi.fn(() => ({
-    promise: Promise.resolve({ getPage: async () => obsidianPage.page }),
-    destroy: async () => undefined,
-  }));
-  obsidian.loadPdfJs.mockResolvedValue({ getDocument });
-
-  const outcome = await f.service.resolve(f.request);
-
-  expect(outcome).toMatchObject({
-    kind: "available",
-    provenance: "rendered",
-    identity: { key: excerptKey(f.request, OBSIDIAN_PDFJS_ENGINE) },
-  });
-  expect(reader.borrow).not.toHaveBeenCalled();
-  expect(reader.answered.tasks).toHaveLength(0);
-  expect(f.detached.load).not.toHaveBeenCalled();
-  expect(getDocument).toHaveBeenCalledTimes(1);
-  expect(obsidianPage.tasks).toHaveLength(1);
-  expect(f.service.rendererDiagnostics?.snapshot()).toMatchObject({
-    engine: OBSIDIAN_PDFJS_ENGINE,
-    loads: { borrowed: 0, detached: 1 },
-  });
+  expect([...f.entries.keys()].sort()).toEqual(requests.map(excerptKey).sort());
 });

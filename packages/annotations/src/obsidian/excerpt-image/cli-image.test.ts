@@ -1,9 +1,6 @@
 import { it } from "@effect/vitest";
-import { Cause, Deferred, Effect, Fiber, PlatformError, Schema } from "effect";
+import { Cause, Deferred, Effect, Fiber, PlatformError } from "effect";
 import { expect } from "vitest";
-
-import { anyOf, stringMatching } from "@zotlit/shared/__fixtures__/matchers";
-import { cannotFail } from "@zotlit/shared/cannot-fail";
 
 import { answerAnnotationImage } from "./cli-image.ts";
 import type { ExcerptRequest } from "./contract.ts";
@@ -44,32 +41,30 @@ it.effect(
   "returns the Zotero cache path unchanged in the Annotation Image envelope",
   () =>
     Effect.gen(function* () {
-      const answerAnnotationImageResult = yield* answerAnnotationImage(
-        { key: "ABCDEFGH" },
-        {
-          read: () => Effect.succeed(request),
-          resolve: () =>
-            Effect.succeed({
-              kind: "available",
-              provenance: "zotero",
-              freshness: "uncertain",
-              bytes: redPng,
-              format: PNG_FORMAT,
-              identity: {
-                key: "a".repeat(64),
-                fingerprint: "image",
-                pdf: null,
-              },
-            }),
-          publish: () =>
-            cannotFail(
-              "A Zotero image keeps its original path",
-              new Error("Zotero image must keep its original path"),
-            ),
-          exists: () => Effect.succeed(false),
-        },
+      const answer = JSON.parse(
+        yield* answerAnnotationImage(
+          { key: "ABCDEFGH" },
+          {
+            read: () => Effect.succeed(request),
+            resolve: () =>
+              Effect.succeed({
+                kind: "available",
+                provenance: "zotero",
+                freshness: "uncertain",
+                bytes: redPng,
+                format: PNG_FORMAT,
+                identity: {
+                  key: "a".repeat(64),
+                  fingerprint: "image",
+                  pdf: null,
+                },
+              }),
+            publish: () =>
+              Effect.die(new Error("Zotero image must keep its original path")),
+            exists: () => Effect.succeed(false),
+          },
+        ),
       );
-      const answer: unknown = JSON.parse(answerAnnotationImageResult);
       expect(answer).toEqual({
         contractVersion: 2,
         command: "zotlit:annotation-image",
@@ -86,33 +81,34 @@ it.effect.each(["rendered", "cache"] as const)(
   "publishes %s bytes into the PNG store",
   (provenance) =>
     Effect.gen(function* () {
-      const answerAnnotationImageResult = yield* answerAnnotationImage(
-        { key: "ABCDEFGH" },
-        {
-          read: () => Effect.succeed(request),
-          resolve: () =>
-            Effect.succeed({
-              kind: "available",
-              provenance,
-              freshness: "checked",
-              bytes: redPng,
-              format: PNG_FORMAT,
-              identity: {
-                key: "a".repeat(64),
-                fingerprint: "image",
-                pdf: null,
-              },
-            }),
-          publish: (fingerprint, bytes) =>
-            Effect.sync(() => {
-              expect(fingerprint).toBe("a".repeat(64));
-              expect(bytes).toEqual(redPng);
-              return "/temp/zotlit-excerpts/image.png";
-            }),
-          exists: () => Effect.succeed(true),
-        },
+      const answer = JSON.parse(
+        yield* answerAnnotationImage(
+          { key: "ABCDEFGH" },
+          {
+            read: () => Effect.succeed(request),
+            resolve: () =>
+              Effect.succeed({
+                kind: "available",
+                provenance,
+                freshness: "checked",
+                bytes: redPng,
+                format: PNG_FORMAT,
+                identity: {
+                  key: "a".repeat(64),
+                  fingerprint: "image",
+                  pdf: null,
+                },
+              }),
+            publish: (fingerprint, bytes) =>
+              Effect.sync(() => {
+                expect(fingerprint).toBe("a".repeat(64));
+                expect(bytes).toEqual(redPng);
+                return "/temp/zotlit-excerpts/image.png";
+              }),
+            exists: () => Effect.succeed(true),
+          },
+        ),
       );
-      const answer: unknown = JSON.parse(answerAnnotationImageResult);
       expect(answer).toMatchObject({
         ok: true,
         path: "/temp/zotlit-excerpts/image.png",
@@ -142,49 +138,46 @@ it.effect.each(
   ).map(([code, found, exists, timeout]) => ({ code, found, exists, timeout })),
 )("gives a recovery hint for $code", ({ code, found, exists, timeout }) =>
   Effect.gen(function* () {
-    const answerAnnotationImageResult = yield* answerAnnotationImage(
-      { key: "ABCDEFGH" },
-      {
-        read: () => Effect.succeed(found),
-        resolve: () =>
-          timeout
-            ? Effect.fail(new Cause.TimeoutError())
-            : Effect.succeed({ kind: "unavailable" as const }),
-        publish: () =>
-          cannotFail("This answer publishes no bytes", new Error("No bytes")),
-        exists: () => Effect.succeed(exists),
-      },
+    const answer = JSON.parse(
+      yield* answerAnnotationImage(
+        { key: "ABCDEFGH" },
+        {
+          read: () => Effect.succeed(found),
+          resolve: () =>
+            timeout
+              ? Effect.fail(new Cause.TimeoutError())
+              : Effect.succeed({ kind: "unavailable" as const }),
+          publish: () => Effect.die(new Error("No bytes")),
+          exists: () => Effect.succeed(exists),
+        },
+      ),
     );
-    const answer: unknown = JSON.parse(answerAnnotationImageResult);
     expect(answer).toMatchObject({
       ok: false,
-      diagnostic: { code, hint: anyOf(String) },
+      diagnostic: { code, hint: expect.any(String) },
     });
-    const { diagnostic } = yield* Schema.decodeUnknownEffect(
-      Schema.Struct({ diagnostic: Schema.Struct({ hint: Schema.String }) }),
-    )(answer);
-    expect(diagnostic.hint.length).toBeGreaterThan(10);
+    expect(answer.diagnostic.hint.length).toBeGreaterThan(10);
   }),
 );
 
 it.effect("reports a failed read with the reader's own message", () =>
   Effect.gen(function* () {
-    const answerAnnotationImageResult = yield* answerAnnotationImage(
-      { key: "ABCDEFGH" },
-      {
-        read: () =>
-          Effect.fail(
-            ExcerptSourceUnavailable.make({
-              message: "database disk is locked",
-            }),
-          ),
-        resolve: () => Effect.succeed({ kind: "unavailable" }),
-        publish: () =>
-          cannotFail("This answer publishes no bytes", new Error("No bytes")),
-        exists: () => Effect.succeed(false),
-      },
+    const answer = JSON.parse(
+      yield* answerAnnotationImage(
+        { key: "ABCDEFGH" },
+        {
+          read: () =>
+            Effect.fail(
+              new ExcerptSourceUnavailable({
+                message: "database disk is locked",
+              }),
+            ),
+          resolve: () => Effect.succeed({ kind: "unavailable" }),
+          publish: () => Effect.die(new Error("No bytes")),
+          exists: () => Effect.succeed(false),
+        },
+      ),
     );
-    const answer: unknown = JSON.parse(answerAnnotationImageResult);
     expect(answer).toMatchObject({
       ok: false,
       diagnostic: {
@@ -204,12 +197,11 @@ it.effect("aborts the render when the answer is interrupted", () =>
         {
           read: () => Effect.succeed(request),
           resolve: () =>
-            Effect.promise((signal) => {
+            Effect.tryPromise((signal) => {
               Deferred.doneUnsafe(rendering, Effect.succeed(signal));
               return new Promise<never>(() => {});
             }),
-          publish: () =>
-            cannotFail("This answer publishes no bytes", new Error("No bytes")),
+          publish: () => Effect.die(new Error("No bytes")),
           exists: () => Effect.succeed(false),
         },
       ),
@@ -225,41 +217,42 @@ it.effect("aborts the render when the answer is interrupted", () =>
 
 it.effect("reports a PNG the store cannot publish as a failed render", () =>
   Effect.gen(function* () {
-    const answerAnnotationImageResult = yield* answerAnnotationImage(
-      { key: "ABCDEFGH" },
-      {
-        read: () => Effect.succeed(request),
-        resolve: () =>
-          Effect.succeed({
-            kind: "available",
-            provenance: "rendered",
-            freshness: "checked",
-            bytes: redPng,
-            format: PNG_FORMAT,
-            identity: {
-              key: "a".repeat(64),
-              fingerprint: "image",
-              pdf: null,
-            },
-          }),
-        publish: () =>
-          Effect.fail(
-            PlatformError.systemError({
-              _tag: "PermissionDenied",
-              module: "FileSystem",
-              method: "writeFile",
-              description: "permission denied",
+    const answer = JSON.parse(
+      yield* answerAnnotationImage(
+        { key: "ABCDEFGH" },
+        {
+          read: () => Effect.succeed(request),
+          resolve: () =>
+            Effect.succeed({
+              kind: "available",
+              provenance: "rendered",
+              freshness: "checked",
+              bytes: redPng,
+              format: PNG_FORMAT,
+              identity: {
+                key: "a".repeat(64),
+                fingerprint: "image",
+                pdf: null,
+              },
             }),
-          ),
-        exists: () => Effect.succeed(true),
-      },
+          publish: () =>
+            Effect.fail(
+              PlatformError.systemError({
+                _tag: "PermissionDenied",
+                module: "FileSystem",
+                method: "writeFile",
+                description: "permission denied",
+              }),
+            ),
+          exists: () => Effect.succeed(true),
+        },
+      ),
     );
-    const answer: unknown = JSON.parse(answerAnnotationImageResult);
     expect(answer).toMatchObject({
       ok: false,
       diagnostic: {
         code: "render-failed",
-        message: stringMatching(
+        message: expect.stringMatching(
           /^The Excerpt Image could not be prepared: .*permission denied/i,
         ),
       },

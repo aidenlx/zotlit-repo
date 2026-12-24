@@ -12,13 +12,18 @@ import { TEMPLATE_DATA_COMMAND } from "./cli.ts";
 import { registerTemplateWorkbench } from "./register.ts";
 
 import { workbenchContext } from "#__fixtures__/cli.ts";
-import { parseJsonObject } from "#__fixtures__/json-object.ts";
 
+/** The host version the check command reports. */
 const env = Context.make(
   ObsidianEnv,
   stubService<ObsidianEnv["Service"]>("ObsidianEnv", { apiVersion: "1.0.0" }),
 );
 
+/**
+ * The flags each command declares. Obsidian checks its own `required` list
+ * before it calls the handler, so a parser test cannot see what a real call
+ * would be rejected for; this reads the registration itself.
+ */
 function declaredFlags(): Map<string, CliFlags | null> {
   const { host, commands } = fakeCliHost();
   registerTemplateWorkbench(
@@ -77,14 +82,12 @@ describe("Template Workbench CLI registration", () => {
       expect(
         Object.values(retired.flags ?? {}).every((flag) => !flag.required),
       ).toBe(true);
-      const output = yield* retired.handler({
-        field: "title",
-        expr: "zt.title",
-      });
-      const result = parseJsonObject<{ diagnostic: { hint: string } }>(output);
+      const result = JSON.parse(
+        yield* retired.handler({ field: "title", expr: "zt.title" }),
+      );
       expect(result).toMatchObject({
         ok: false,
-        contractVersion: 9,
+        contractVersion: 8,
         diagnostic: { code: "COMMAND_RETIRED" },
       });
       expect(result.diagnostic.hint).toContain(

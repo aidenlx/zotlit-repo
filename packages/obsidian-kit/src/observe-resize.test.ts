@@ -5,6 +5,7 @@ import { observeResize } from "./observe-resize.ts";
 
 import { windowMigration } from "#__fixtures__/window-migration.ts";
 
+/** A window whose `ResizeObserver` records what each observer watches. */
 function windowWithObservers() {
   const observed: Element[][] = [];
   const disconnected = vi.fn();
@@ -21,9 +22,7 @@ function windowWithObservers() {
     }
   }
   return {
-    win: Object.assign({} satisfies Partial<Window> as Window, {
-      ResizeObserver,
-    }),
+    win: { ResizeObserver } as unknown as Window,
     observed,
     disconnected,
   };

@@ -7,8 +7,8 @@ import type {
   WriteAuthorizationState,
 } from "@zotlit/plugin-services/obsidian/zotero-local-api/service.ts";
 
+import { editingCapabilityOf } from "./capability.ts";
 import type { EditingCapability } from "./capability.ts";
-import { capabilityReason, editingCapabilityOf } from "./capability.ts";
 
 import { cooldownFailureOf } from "#__fixtures__/annotation-repository/capability.ts";
 
@@ -16,7 +16,7 @@ const NOW = DateTime.makeUnsafe("2026-09-16T15:52:21Z");
 
 const SOURCE = {
   kind: "zotero-local-api",
-  serverID: "XmplSrv00Id1",
+  serverID: "A8sf5Zsz8ySw",
 } as const;
 
 it("lets a session with a remembered authorization write, and asks otherwise", () => {
@@ -35,6 +35,10 @@ it("says it is checking while no probe has answered", () => {
   });
 });
 
+/**
+ * The reasons the spec's degraded-states section names, against the failure
+ * each one is reached by.
+ */
 it.each<[LocalApiFailure, string]>([
   [{ kind: "unreachable" }, "zotero-unavailable"],
   [{ kind: "unknown-outcome" }, "zotero-unavailable"],
@@ -43,6 +47,8 @@ it.each<[LocalApiFailure, string]>([
   [{ kind: "server-changed" }, "server-changed"],
   [{ kind: "library-read-only" }, "library-read-only"],
   [{ kind: "invalid-response", issue: "server id absent" }, "invalid-response"],
+  // A read sends no version and no write token, so neither 412 answers a
+  // question this client asked; the write path owns them as mutation state.
   [{ kind: "conflict" }, "invalid-response"],
   [{ kind: "write-token-used" }, "invalid-response"],
 ])("reads %o as read-only with its own reason", (failure, reason) => {
@@ -52,15 +58,14 @@ it.each<[LocalApiFailure, string]>([
   });
 });
 
-it.each<LocalApiFailure>([
-  { kind: "unauthorized" },
-  { kind: "denied" },
-  { kind: "not-confirmed" },
-])("keeps authorization available after %o", (failure) => {
-  expect(capabilityOf({ kind: "unavailable", failure })).toEqual({
-    kind: "authorization-required",
-  });
-});
+it.each<LocalApiFailure>([{ kind: "unauthorized" }, { kind: "denied" }])(
+  "keeps the controls live when Zotero refused the key, not the read",
+  (failure) => {
+    expect(capabilityOf({ kind: "unavailable", failure })).toEqual({
+      kind: "authorization-required",
+    });
+  },
+);
 
 it("turns Zotero's cooldown into the instant it ends", () => {
   const failure: LocalApiFailure = cooldownFailureOf(97);
@@ -71,9 +76,9 @@ it("turns Zotero's cooldown into the instant it ends", () => {
   });
 });
 
+/** A session the write path has learned nothing about yet. */
 const NO_WRITES: WriteAuthorizationState = {
   authorizing: false,
-  confirming: false,
   libraryReadOnly: false,
   cooldownUntil: null,
 };
@@ -91,30 +96,14 @@ it("says it is asking while a gesture stands at Zotero's dialog", () => {
       { kind: "available", source: SOURCE, authorized: false },
       { ...NO_WRITES, authorizing: true },
     ),
-  ).toEqual({ kind: "authorizing", awaiting: "zotero" });
-});
-
-it("says it waits in Obsidian while the researcher confirms the grant", () => {
-  expect(
-    capabilityOf(
-      { kind: "available", source: SOURCE, authorized: false },
-      { ...NO_WRITES, authorizing: true, confirming: true },
-    ),
-  ).toEqual({ kind: "authorizing", awaiting: "obsidian" });
-});
-
-it("gives each wait of an authorization its own reason", () => {
-  expect(capabilityReason({ kind: "authorizing", awaiting: "zotero" })).toBe(
-    "authorizing:zotero",
-  );
-  expect(capabilityReason({ kind: "authorizing", awaiting: "obsidian" })).toBe(
-    "authorizing:obsidian",
-  );
+  ).toEqual({ kind: "authorizing" });
 });
 
 it("reads a library Zotero refuses writes to as read-only, whatever else holds", () => {
   const libraryReadOnly = { ...NO_WRITES, libraryReadOnly: true };
 
+  // It outranks the gesture and the grant alike: no key makes this library
+  // writable, so no surface should offer one.
   expect(
     capabilityOf(
       { kind: "available", source: SOURCE, authorized: true },
@@ -133,12 +122,15 @@ it("counts down Zotero's dialog cooldown only while it blocks the asking", () =>
       cooling,
     ),
   ).toEqual({ kind: "cooldown", retryAfter: cooldownUntil });
+  // A remembered authorization needs no dialog, so the rate limit is not in
+  // its way.
   expect(
     capabilityOf(
       { kind: "available", source: SOURCE, authorized: true },
       cooling,
     ),
   ).toEqual({ kind: "writable" });
+  // A deadline already past is not a cooldown.
   expect(
     capabilityOf(
       { kind: "available", source: SOURCE, authorized: false },

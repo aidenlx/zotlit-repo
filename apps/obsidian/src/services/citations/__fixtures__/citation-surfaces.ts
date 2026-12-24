@@ -1,31 +1,40 @@
-import "@zotlit/citations/__fixtures__/dom-parser.ts";
-import { testPluginHost } from "@zotlit/obsidian-kit/__fixtures__/plugin-host.ts";
-import { PluginHost } from "@zotlit/obsidian-kit/plugin-host.ts";
-import { missingStyleChanges, renderInvalidated } from "@zotlit/citations/obsidian/pandoc/render-cache.ts";
+import { missingStyleChanges } from "@zotlit/citations/obsidian/pandoc/render-cache.ts";
 import { testNotifier } from "@zotlit/obsidian-kit/__fixtures__/notifier.ts";
 import { Notifier } from "@zotlit/obsidian-kit/notifier.ts";
 import { ZoteroPref } from "@zotlit/plugin-services/core/zotero-pref/service.ts";
 import type { ZoteroPrefSnapshot } from "@zotlit/plugin-services/core/zotero-pref/service.ts";
 import * as NodeFileSystem from "@effect/platform-node/NodeFileSystem";
-import { Context, Effect, FileSystem, Layer, Stream } from "effect";
+import { delay } from "@std/async";
+import { Context, DateTime, Effect, FileSystem, Layer, Stream } from "effect";
 import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import type {
   App,
+  EventRef,
+  FileSystemAdapter,
+  HoverParent,
   LinkCache,
+  MetadataCache,
+  TFile,
+  Vault,
+  Workspace,
+  WorkspaceLeaf,
 } from "obsidian";
-import { expect } from "vitest";
+import { act } from "preact/test-utils";
+import { vi } from "vitest";
 
 import { testEvent } from "@zotlit/plugin-kernel/__fixtures__/event-stream.ts";
 import { createObsidianHost } from "@zotlit/obsidian-kit/__fixtures__/obsidian-host.ts";
 import { layerHost } from "@zotlit/obsidian-kit/__fixtures__/obsidian-host-app.ts";
-import { MetadataCache } from "@zotlit/obsidian-kit/obsidian-metadata-cache.ts";
-import { Vault } from "@zotlit/obsidian-kit/obsidian-vault.ts";
+import { MemoryVault } from "@zotlit/obsidian-kit/__fixtures__/obsidian-vault.ts";
 import { stubService } from "@zotlit/plugin-kernel/__fixtures__/service-stub.ts";
-import { layerUnreadViewServices } from "#services/__fixtures__/view-atoms.ts";
+import { layerUnreadViewServices } from "@/services/__fixtures__/view-atoms.ts";
 import { buildRuntime } from "@zotlit/plugin-kernel/effect-layer.ts";
+// One vault, read at once through every Citation Presentation surface: the
+// Document Citation Text, the References Sidebar, the Citation Popover, the
+// Copied Bibliography, and the built-in export.
 import { subscribe } from "@zotlit/plugin-kernel/effect-stream.ts";
 import { spliceFrontMatter } from "@zotlit/obsidian-kit/live-text.ts";
 import { makeViewRegistry } from "@zotlit/obsidian-kit/view-atoms.ts";
@@ -35,6 +44,7 @@ import {
   createCitationIndexHarness,
   GROUP_LIBRARY_ID,
   groupLibrary,
+  harnessApp,
   KEY_A,
   KEY_B,
   LibraryScopeStub,
@@ -43,16 +53,11 @@ import {
 import type { CitationIndexHarness } from "@zotlit/citations/__fixtures__/citation-index/test-harness.ts";
 import { inProcessParseClient } from "@zotlit/citations/core/citation-parse/in-process.ts";
 import { CitationParse } from "@zotlit/citations/obsidian/citation-parse/service.ts";
-import { LibraryScope } from "@zotlit/plugin-services/obsidian/library-scope/service.ts";
-import { readCitationPopover, citationPopoverNoteChanges } from "@zotlit/citations/desktop/citation-popover/layer.tsx";
-import { inlineText } from "@zotlit/citations/obsidian/pandoc/inline-content.tsx";
-import { copiedBibliographyText } from "@zotlit/citations/obsidian/references/copied-bibliography.ts";
-import { holdReferencesModel, makeReferencesModel } from "@zotlit/citations/desktop/references/model.ts";
-import { documentPresentationTitle, documentPresentationBody, documentProfileRecovery } from "@zotlit/citations/desktop/references/References.tsx";
+import { citationPopoverFixture } from "@zotlit/citations/__fixtures__/citation-popover.ts";
 import { firstText } from "@zotlit/citations/__fixtures__/citation-text.ts";
 import { citationTextFixture } from "@zotlit/citations/__fixtures__/citation-text.ts";
 import { CitationText } from "@zotlit/citations/obsidian/citation-text/service.ts";
-import type { PackBinaryApi } from "@zotlit/plugin-services/obsidian/managed-binary/pack-binary.ts";
+import type { ManagedBinaryApi } from "@zotlit/plugin-services/obsidian/managed-binary/service.ts";
 import { createCitationEngine } from "@zotlit/citations/obsidian/pandoc/engine.ts";
 import type { CitationEngine } from "@zotlit/citations/obsidian/pandoc/engine.ts";
 import { BibliographyRender } from "@zotlit/citations/obsidian/pandoc/render-cache.ts";
@@ -66,8 +71,8 @@ import { ProfileStyles } from "@zotlit/citations/obsidian/pandoc/profile-styles.
 import {
   applySettings,
   buildSeededSettings,
-} from "#obsidian/settings/__fixtures__.ts";
-import type { SettingsFixture } from "#obsidian/settings/__fixtures__.ts";
+} from "@/services/settings/__fixtures__.ts";
+import type { SettingsFixture } from "@/services/settings/__fixtures__.ts";
 import { PluginSettings } from "@zotlit/plugin-services/obsidian/settings/service.ts";
 import { ZoteroReads } from "@zotlit/zotero-reads/client/service.ts";
 
@@ -80,31 +85,71 @@ import { applyCitationPresentation } from "@zotlit/citations/obsidian/citation-p
 import type { CitationPresentationChoice } from "@zotlit/citations/obsidian/citation-presentation/presentation.ts";
 import { runPandocExport } from "@zotlit/citations/desktop/pandoc-export/register.ts";
 import type { PandocExportDeps } from "@zotlit/citations/desktop/pandoc-export/register.ts";
-import { cannotFail } from "@zotlit/shared/cannot-fail";
+import { ReferencesView } from "@zotlit/citations/desktop/references/view.tsx";
 
-
-import { settleOn } from "./settle.ts";
 import {
-  answerExportModal,
-  answerZotero,
   citedWorks,
+  clipboardWrites,
   exportRun,
   resetCitationSurfaceMocks,
 } from "./citation-surface-mocks.ts";
 import type { CitedWork } from "./citation-surface-mocks.ts";
 
+// Every module this vault stands in for, registered once here so each suite
+// that opens one takes the same doubles. The registrations hoist above the
+// imports, so this fixture's own graph loads with them already in place.
+vi.mock("@zotlit/citations/desktop/pandoc-export/modal.ts", async () => ({
+  openPandocExportModal: (await import("./citation-surface-mocks.ts"))
+    .answerExportModal,
+}));
+
+/** Zotero itself, answering for the Items this vault cites. */
+vi.mock("@zotlit/citations/desktop/pandoc/bibliography.ts", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@zotlit/citations/desktop/pandoc/bibliography.ts")>()),
+  fetchBibliography: (await import("./citation-surface-mocks.ts"))
+    .fetchCitedBibliography,
+}));
+
+vi.mock("@zotlit/plugin-kernel/clipboard.ts", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@zotlit/plugin-kernel/clipboard.ts")>()),
+  writeClipboardRichText: (await import("./citation-surface-mocks.ts"))
+    .collectClipboardWrite,
+}));
+
+
+vi.mock("@zotlit/obsidian-kit/components/obsidian/icon-button.tsx", async () => {
+  const { createElement } = await import("react");
+  return {
+    IconButton: ({ icon, ...props }: { icon: string }) =>
+      createElement("button", { ...props, "data-icon": icon }),
+  };
+});
+
+/** Instantiating the Haskell runtime dominates every timing here. */
 export const TIMEOUT = 60_000;
 
+/** The citation key the draft cites first, which the harness resolves to {@link KEY_A}. */
 const CITATION_KEY = "doe2024";
+/** The citation key the draft cites second, which the harness resolves to {@link KEY_B}. */
 export const SECOND_CITATION_KEY = "roe2025";
 
+/**
+ * The note whose citations every in-app surface below reads. It cites two works
+ * in this order, so a numbering style has an ordered citation set to count and
+ * each surface can be read for the work it stands beside.
+ */
 const DRAFT = "draft.md";
 const DRAFT_BODY = `Cited @${CITATION_KEY}. Then @${SECOND_CITATION_KEY}.`;
 
+/** The note the built-in export runs over, which cites the first of those works. */
 export const EXPORT_NOTE = "export.md";
 const LINKPATH = "Doe 2024";
 export const EXPORT_BODY = `Cited [[${LINKPATH}]].\n`;
 
+/**
+ * SQL for the Zotero database: My Library of account user 1, the library of
+ * group 7, and `works`.
+ */
 function zoteroRows(works: readonly CitedWork[]): string {
   return `
     ${seedWorksSql(works.map(({ work }) => work))}
@@ -114,6 +159,7 @@ function zoteroRows(works: readonly CitedWork[]): string {
   `;
 }
 
+/** The work both notes cite first, as the database and Zotero itself answer it. */
 const CITED_WORK: CitedWork = {
   work: {
     itemID: 1,
@@ -132,6 +178,7 @@ const CITED_WORK: CitedWork = {
   },
 };
 
+/** The work the draft cites second, which every surface numbers after the first. */
 const SECOND_CITED_WORK: CitedWork = {
   work: {
     itemID: 2,
@@ -158,10 +205,15 @@ const WASM_PATH = join(
 
 function pandocEngineHandle(engine: CitationEngine) {
   return {
-    binary: stubService<PackBinaryApi<CitationEngine>>("PandocEngine", {
-      current: Effect.succeed({ kind: "ready", version: "test" }),
+    binary: stubService<ManagedBinaryApi<CitationEngine>>("PandocEngine", {
+      getStatus: Effect.succeed({
+        kind: "installed",
+        version: "test",
+        binary: { directory: "pandoc-engine", name: "pandoc.wasm" },
+      }),
       changes: Stream.empty,
       getEngine: Effect.succeed(engine),
+      decline: Effect.void,
     }),
     runSync: Effect.runSync,
     runPromise: Effect.runPromise,
@@ -169,39 +221,84 @@ function pandocEngineHandle(engine: CitationEngine) {
 }
 
 export interface CitationVaultOptions {
+  /** Every style Zotero has installed here, by the file name it carries. */
   styles: Record<string, string>;
+  /** The vault settings every surface renders under. */
   settings: Partial<Settings> & Partial<ResolvedLiteratureNoteProfileBindings>;
+  /** The `zotlit-csl` property both notes carry; `undefined` writes none. */
   documentStyle?: unknown;
+  /** The `lang` property both notes carry; `undefined` writes none. */
   documentLanguage?: unknown;
+  /** Other frontmatter properties both notes carry. */
   documentProperties?: Record<string, unknown>;
+  /**
+   * Whether Zotero holds the works these notes cite; `false` leaves every
+   * citation unresolved, so nothing reaches the bibliography.
+   *
+   * @default true
+   */
   zoteroHoldsWork?: boolean;
 }
 
+/** One vault whose notes declare the Citation Presentation its surfaces render. */
 export interface CitationVault extends AsyncDisposable {
+  /**
+   * The Document Citation Text of one citation the draft writes.
+   *
+   * @param citekey which citation to read; the first one by default.
+   */
   citationText(citekey?: string): Promise<string | undefined>;
+  /** The References Sidebar entry, once its own render settles. */
   sidebarText(): Promise<string>;
+  /** The References Sidebar once it settles on its minimal, note-scoped error. */
   minimalSidebarText(): Promise<string>;
+  /** The Citation Popover of one citation, as it fills, and then closed. */
   popoverText(citekey?: string): Promise<string>;
+  /** That same popover, left on screen while the vault changes under it. */
   showPopover(citekey?: string): OpenPopover;
+  /** What the sidebar's copy action puts on the clipboard, as plain text. */
   copiedBibliography(): Promise<string>;
+  /** Whether the sidebar offers a Copied Bibliography right now. */
   copyOffered(): boolean;
+  /** The built-in export of the cited note, and the style its dialog opened on. */
   exportNote(override?: { styleId: string | null }): Promise<ExportedDocument>;
+  /** The style ID the vault-level notice named, when it fired at all. */
   vaultStyleMissing(): string | null;
+  /** The style property one note carries right now. */
   noteStyle(path: string): unknown;
   noteBody(path: string): string | undefined;
+  /** Rewrite the `zotlit-csl` both notes carry; `undefined` removes it. */
   setNoteStyle(declared: unknown): Promise<void>;
+  /** Rewrite the `lang` both notes carry; `undefined` removes it. */
   setNoteLanguage(declared: unknown): Promise<void>;
+  /** Rewrite both properties the way the confirmed action writes them. */
   setPresentation(choice: CitationPresentationChoice): Promise<void>;
+  /** Drop new vault settings on every surface at once. */
   setSettings(next: Partial<Settings>): Promise<void>;
 }
 
 export interface ExportedDocument {
+  /** Where the dialog's style picker started, which the note decides. */
   openedOn: string | null;
+  /** The document the run wrote; `null` where the run stopped before writing. */
   html: string | null;
 }
 
+/** One Citation Popover on screen, read as often as the vault moves under it. */
 export interface OpenPopover extends Disposable {
+  /** What the popover shows once it fills, or once it leaves `after` behind. */
   text(after?: string): Promise<string>;
+}
+
+/** The References Sidebar, opened over the real pane so its own state drives it. */
+class TestReferencesView extends ReferencesView {
+  open(): Promise<void> {
+    return this.onOpen();
+  }
+
+  close(): Promise<void> {
+    return this.onClose();
+  }
 }
 
 export async function openCitationVault({
@@ -228,6 +325,8 @@ export async function openCitationVault({
     await writeFile(join(dataDir, "styles", name), xml);
   }
 
+  // The Profile registry this fixture reads lives beside the settings store,
+  // which holds no Profile list of its own.
   const { profiles, defaultDocument, ...persisted } = overrides;
   let profileFixture: ProfileFixture = { profiles, defaultDocument };
   const profileChanged = testEvent<void>();
@@ -246,13 +345,16 @@ export async function openCitationVault({
       },
     ),
   );
+  // The wikilink Obsidian's own cache reports for the exported note.
   harness.metadataCache.fileCache.set(EXPORT_NOTE, {
     links: [link(LINKPATH)],
   });
+  /** The presentation properties both notes carry right now. */
   const declared: { style: unknown; language: unknown } = {
     style: documentStyle,
     language: documentLanguage,
   };
+  /** Those same properties as one record, the way a note carries them. */
   const properties = (): Record<string, unknown> => {
     const record: Record<string, unknown> = { ...documentProperties };
     if (declared.style !== undefined) record["zotlit-csl"] = declared.style;
@@ -262,6 +364,10 @@ export async function openCitationVault({
   const writeProperties = (): void => {
     const written = properties();
     const frontmatter = Object.keys(written).length > 0 ? written : undefined;
+    // Pandoc reads the Document Language out of the exported note's own source,
+    // which is what makes it the exported document's language, so that one
+    // property is written into the body the export reads as well. Every other
+    // property reaches ZotLit through Obsidian's metadata cache alone.
     harness.vault.write(
       harness.metadataCache.files.get(EXPORT_NOTE)!,
       typeof declared.language === "string"
@@ -323,7 +429,6 @@ export async function openCitationVault({
     Layer.mergeAll(
       layerUnreadViewServices,
       layerHost(harness.host),
-      Layer.mock(LibraryScope, {current: Effect.sync(() => harness.libraryScope.current)}),
       Layer.succeed(CitationIndex, harness.runtime.runSync(CitationIndex)),
       Layer.succeed(
         CitationLookup,
@@ -335,8 +440,11 @@ export async function openCitationVault({
         cache.runtime.runSync(BibliographyRender),
       ),
       Layer.mock(PandocEngine, {
-        current: pandocEngine.binary.current,
-        changes: pandocEngine.binary.changes,
+        changes: Stream.concat(
+          Stream.fromEffect(pandocEngine.binary.getStatus),
+          pandocEngine.binary.changes,
+        ),
+        decline: pandocEngine.binary.decline,
       }),
       Layer.mock(ProfileStyles, {
         loaded: Effect.sync(() => profile.loaded),
@@ -384,54 +492,83 @@ export async function openCitationVault({
     (registry) => registry.dispose(),
   );
 
-  const waiters: (() => void)[] = [];
-  const notify = (): void => {
-    for (const resolve of waiters.splice(0)) resolve();
-  };
-  const changed = (): Promise<void> =>
-    new Promise((resolve) => waiters.push(resolve));
-  const model = makeReferencesModel();
-  stack.defer(holdReferencesModel(registry, model));
-  stack.defer(registry.subscribe(model.state, notify));
-  stack.defer(
-    subscribe(
-      citationText.runtime,
-      citationText.runtime.runSync(CitationText).events,
-      notify,
+  const view = new TestReferencesView(
+    // The view's leaf carries no App, as before the stub.
+    Object.assign(
+      stubService<WorkspaceLeaf>("WorkspaceLeaf", { updateHeader: () => {} }),
+      { app: undefined },
     ),
+    {
+      registry,
+      app: sidebarApp(harness),
+      openSettings: () => undefined,
+      openStyleSettings: () => undefined,
+    },
   );
-  const settle = (check: () => void): Promise<void> =>
-    settleOn(changed, check, TIMEOUT / 2);
+  document.body.append(view.contentEl);
+  await act(() => view.open());
+  stack.defer(async () => {
+    await act(() => view.close());
+    document.body.replaceChildren();
+  });
 
-  const state = () => registry.get(model.state);
-  const copyOffered = () => state().copy.kind === "ready";
+  const popover = stack.use(
+    citationPopoverFixture({
+      profile: profileReader(profileSettings, harness.metadataCache),
+      host: {
+        metadataCache: harness.metadataCache,
+        vault: MemoryVault.with({
+          getFileByPath: (path: string) =>
+            harness.metadataCache.files.get(path) ?? null,
+        }),
+      },
+      db: harness.db,
+      services: { citationIndex: harness.index, citationLookup: harness.lookup, citationText, bibliographyRender: cache },
+      libraryScope: harness.libraryScope,
+    }),
+  );
 
+  const copyAction = (): HTMLElement =>
+    view.contentEl.querySelector<HTMLElement>(
+      "[data-references-copy-bibliography]",
+    )!;
+  /** The sidebar offers copy exactly when its own completed render is on screen. */
+  const copyOffered = (): boolean => !copyAction().hasAttribute("disabled");
+
+  /** One Citation Popover over one draft citation, shown until it is disposed. */
   const showPopover = (citekey: string = CITATION_KEY): OpenPopover => {
-    const request = {
-      sourcePath: DRAFT,
-      works: [{citekey, indexedKey: citekey === CITATION_KEY ? KEY_A : KEY_B}],
-      shown: {citation: {source: `@${citekey}`, keys: []}},
-    };
-    let shown = "";
-    const subscriptions = new DisposableStack();
-    let stopRead: (() => void) | undefined;
-    const refresh = () => {
-      stopRead?.();
-      stopRead = subscribe(viewRuntime, Stream.fromEffect(readCitationPopover(request).pipe(cannotFail("The fixture reads each popover from seeded data"))), ({note, blocks}) => {
-        shown = [inlineText(note ?? []), ...blocks.flatMap(block => block.kind === "entry" ? [inlineText(block.marker ?? []), block.content ? inlineText(block.content) : block.summary] : [])].join(" ").trim();
-        notify();
-      });
-    };
-    subscriptions.defer(subscribe(viewRuntime, citationPopoverNoteChanges(viewRuntime.runSync(MetadataCache), DRAFT), refresh));
-    subscriptions.defer(subscribe(viewRuntime, renderInvalidated(cache.runtime.runSync(BibliographyRender)), refresh));
-    subscriptions.defer(() => stopRead?.());
-    refresh();
+    const parent: HoverParent = { hoverPopover: null };
+    const targetEl = document.body.appendChild(document.createElement("span"));
+    popover.runtime.runSync(
+      popover.service.show({
+        event: new MouseEvent("mouseover"),
+        hoverParent: parent,
+        sourcePath: DRAFT,
+        targetEl,
+        works: [
+          {
+            citekey,
+            indexedKey: citekey === CITATION_KEY ? KEY_A : KEY_B,
+          },
+        ],
+        // The occurrence the pointer is on, as a rendered surface names it.
+        shown: { citation: { source: `@${citekey}`, keys: [] } },
+        open: () => undefined,
+      }),
+    );
     return {
       async text(after) {
-        await settle(() => {expect(shown).not.toBe(""); expect(shown).not.toBe(after);});
+        let shown = "";
+        await settle(() => {
+          shown = parent.hoverPopover?.hoverEl.textContent ?? "";
+          return shown.length > 0 && shown !== after;
+        });
         return shown;
       },
-      [Symbol.dispose]: () => subscriptions.dispose(),
+      [Symbol.dispose]() {
+        parent.hoverPopover?.hide();
+        targetEl.remove();
+      },
     };
   };
 
@@ -444,33 +581,42 @@ export async function openCitationVault({
     notifier: await buildRuntime(testNotifier().layer, stack).runPromise(Notifier),
   });
 
+  /** Wait until References acknowledges the change by withdrawing copy. */
   const changeSidebar = async (change: () => void): Promise<void> => {
     const changed = Promise.withResolvers<void>();
     using cleanup = new DisposableStack();
     cleanup.defer(
-      registry.subscribe(model.state, (state) => {
+      registry.subscribe(view.model.state, (state) => {
         if (state.copy.kind === "blocked") changed.resolve();
       }),
     );
-    change();
-    await changed.promise;
+    await act(async () => {
+      change();
+      await changed.promise;
+    });
   };
 
-  let exportAttempts = 0;
   const held = stack.move();
   return {
     async citationText(citekey = CITATION_KEY) {
-      const text = await citationText.bridge.runPromise(citationText.read(harness.draft.path));
-      return firstText(text?.formatted.get(`@${citekey}`));
+      let held = citationText.bridge.runSync(citationText.peek(harness.draft.path));
+      await settle(() => {
+        held = citationText.bridge.runSync(citationText.peek(harness.draft.path));
+        return held !== null && held.status !== "revalidating";
+      });
+      const { formatted } = held!.value;
+      return firstText(formatted.get(`@${citekey}`));
     },
     async sidebarText() {
-      await settle(() => expect(copyOffered()).toBe(true));
-      return state().entries.flatMap(entry => entry.kind === "rendered" ? [inlineText(entry.marker ?? []), inlineText(entry.content)] : []).join(" ");
+      await settle(copyOffered);
+      return view.contentEl.textContent ?? "";
     },
     async minimalSidebarText() {
-      await settle(() => expect(state().documentPresentationError).not.toBeNull());
-      const failure = state().documentPresentationError!;
-      return [documentPresentationTitle(failure), documentPresentationBody(failure), documentProfileRecovery(failure)?.label].join(" ");
+      const banner = (): string =>
+        view.contentEl.querySelector("[data-references-banner]")?.textContent ??
+        "";
+      await settle(() => banner().length > 0);
+      return view.contentEl.textContent ?? "";
     },
     async popoverText(citekey) {
       using shown = showPopover(citekey);
@@ -478,14 +624,17 @@ export async function openCitationVault({
     },
     showPopover,
     async copiedBibliography() {
-      await settle(() => expect(copyOffered()).toBe(true));
-      const snapshot = registry.get(model.snapshot);
-      if (!snapshot) throw new Error("No bibliography to copy");
-      return copiedBibliographyText(snapshot.entries);
+      await settle(copyOffered);
+      const taken = clipboardWrites.length;
+      await act(() => {
+        copyAction().click();
+      });
+      await settle(() => clipboardWrites.length > taken);
+      return clipboardWrites.at(-1)!.text;
     },
     copyOffered,
     async exportNote(override) {
-      const destination = join(dataDir, `exported-${++exportAttempts}.html`);
+      const destination = join(dataDir, "exported.html");
       exportRun.destination = destination;
       exportRun.referencesStyleId = null;
       exportRun.override = override?.styleId;
@@ -499,7 +648,7 @@ export async function openCitationVault({
       };
     },
     vaultStyleMissing: () => vaultStyleMissing,
-    noteStyle: (path): unknown =>
+    noteStyle: (path) =>
       harness.metadataCache.fileCache.get(path)?.frontmatter?.["zotlit-csl"],
     noteBody: (path) => harness.vault.bodies.get(path),
     async setNoteStyle(style) {
@@ -515,6 +664,9 @@ export async function openCitationVault({
       });
     },
     async setPresentation(choice) {
+      // The action's own update, over the draft as text: its Properties block
+      // over an empty body. Both notes then carry the properties it wrote, so
+      // the surfaces follow the one metadata change a confirmed dialog makes.
       const host = createObsidianHost({
         [DRAFT]: spliceFrontMatter("", properties()),
       });
@@ -541,6 +693,44 @@ export async function openCitationVault({
   };
 }
 
+/**
+ * The workspace the sidebar follows: one active note, and no leaf ever moving
+ * away from it.
+ */
+function sidebarApp({ host, draft }: CitationIndexHarness): App {
+  return harnessApp(
+    host,
+    stubService<Workspace>("Workspace", {
+      getActiveFile: () => draft,
+      on: () => stubService<EventRef>("EventRef", {}),
+    }),
+  );
+}
+
+/**
+ * Let every surface's own asynchronous work land, re-rendering the pane between
+ * polls, until `settled` holds.
+ */
+async function settle(settled: () => boolean): Promise<void> {
+  const deadline = DateTime.add(DateTime.nowUnsafe(), {
+    milliseconds: TIMEOUT / 2,
+  });
+  while (!settled()) {
+    if (DateTime.isGreaterThan(DateTime.nowUnsafe(), deadline)) {
+      throw new Error("a surface never settled");
+    }
+    await act(async () => {
+      await delay(25);
+    });
+  }
+}
+
+/**
+ * What the built-in export command runs against: this vault's own notes and
+ * settings, one read lease over the stubbed database, and the engine every
+ * other surface renders through. The command reads the Citation Locale itself,
+ * so the export takes the same one the in-app surfaces do.
+ */
 function exportAdapter({
   dataDir,
   engine,
@@ -557,9 +747,17 @@ function exportAdapter({
   profileSettings: () => Settings;
 }): PandocExportDeps {
   return {
-    app: stubService<App>("App", {}),
-    vault: { basePath: dataDir, vaultName: "Test Vault" },
+    app: stubService<App>("App", {
+      metadataCache: harness.metadataCache as unknown as MetadataCache,
+      vault: stubService<Vault>("Vault", {
+        adapter: stubService<FileSystemAdapter>("FileSystemAdapter", {
+          getBasePath: () => dataDir,
+        }),
+        cachedRead: (file: TFile) => harness.vault.cachedRead(file),
+      }),
+    }),
     bridge: settings.bridge,
+    openSettings: () => undefined,
     context: Context.make(
       ZoteroPref,
       stubService<ZoteroPref["Service"]>("ZoteroPref", {
@@ -577,37 +775,22 @@ function exportAdapter({
           vaultStyleId: defaultProfileStyle,
         }),
       ),
-      Context.add(
-        CitationParse,
-        stubService<CitationParse["Service"]>("CitationParse", {
-          parse: (request, isCurrent) => inProcessParseClient.parse(request, isCurrent),
-        }),
-      ),
-      Context.add(PluginHost, testPluginHost({ manifest: { id: "zotlit" } }).host),
+      Context.add(CitationParse, inProcessParseClient),
       Context.add(
         FileSystem.FileSystem,
         Effect.runSync(FileSystem.FileSystem.pipe(Effect.provide(NodeFileSystem.layer))),
       ),
       Context.add(Notifier, notifier),
-      Context.add(
-        Vault,
-        stubService<Vault["Service"]>("Vault", {
-          cachedRead: (file) => Effect.promise(() => harness.vault.cachedRead(file)),
-        }),
-      ),
-      Context.add(
-        MetadataCache,
-        stubService<MetadataCache["Service"]>("MetadataCache", {
-          fileCache: (file) => Effect.sync(() => harness.metadataCache.getFileCache(file)),
-          firstLinkpathDest: (linkpath, sourcePath) =>
-            Effect.sync(() => harness.metadataCache.getFirstLinkpathDest(linkpath, sourcePath)),
-        }),
-      ),
       Context.add(PandocEngine, pandocEngineHandle(engine).binary),
       Context.add(PluginSettings, settings),
-      Context.add(ZoteroHttp, fakeFetchClient(answerZotero)),
+      // The bibliography fetch is mocked, so nothing reaches Zotero.
+      Context.add(
+        ZoteroHttp,
+        fakeFetchClient(() => {
+          throw new Error("No Zotero in this fixture");
+        }),
+      ),
     ),
-    openModal: answerExportModal,
   };
 }
 

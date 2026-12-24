@@ -1,15 +1,16 @@
-import type {
-  SettingDefinitionItem,
-  SettingDefinitionPage,
-  SettingGroupItem,
-} from "obsidian";
+// The "Zotero" page: how ZotLit talks to Zotero, in the order a researcher
+// meets it — the database, the libraries it reads, keeping it current, editing
+// back, and search. Where Zotero lives on this device sits one page deeper.
+// The database and the sync rows read the Zotero data folder, so a desktop
+// host gives them; the Zotero editing row comes from the annotations.
+import type { SettingDefinitionItem, SettingDefinitionPage } from "obsidian";
 
 import * as m from "@zotlit/plugin-messages/messages.ts";
+import { chineseSegmenterDefinition } from "@zotlit/plugin-services/obsidian/chinese-segmenter/settings-row.ts";
 import {
   libraryScopeRow,
   selectedLibrariesList,
 } from "@zotlit/plugin-services/obsidian/library-scope/settings-rows.ts";
-import { searchIndexDefinition } from "@zotlit/plugin-services/obsidian/search-index/settings-row.ts";
 import type {
   SettingsKey,
   SettingTabContext,
@@ -17,20 +18,20 @@ import type {
 
 declare module "@zotlit/plugin-services/obsidian/setting-tab/context.ts" {
   interface SettingTabSlots {
-    "zotero.source": unknown;
+    /** The Zotero page's lead: the database ZotLit reads and its location. */
     "zotero.database": unknown;
+    /** The Zotero page, after the Libraries: keeping the database current. */
     "zotero.sync": unknown;
+    /** The Zotero page, after the sync rows: editing Zotero back. */
     "zotero.editing": unknown;
-    "zotero.search": unknown;
   }
 }
 
+/** The slots the Zotero page holds. */
 export const zoteroPageSlots = {
-  source: "zotero.source",
   database: "zotero.database",
   sync: "zotero.sync",
   editing: "zotero.editing",
-  search: "zotero.search",
 } as const;
 
 export function zoteroPage(
@@ -49,7 +50,8 @@ function zoteroPageItems(
   ctx: SettingTabContext,
 ): SettingDefinitionItem<SettingsKey>[] {
   return [
-    ...ctx.slot(zoteroPageSlots.source),
+    // The general section leads without a heading: the database ZotLit reads,
+    // and the way into its location when auto-detect gets it wrong.
     ...ctx.slot(zoteroPageSlots.database),
     {
       type: "group",
@@ -57,6 +59,8 @@ function zoteroPageItems(
       heading: m.settings_zotero_libraries_heading(),
       items: [libraryScopeRow(ctx)],
     },
+    // A list cannot sit inside a group, so the selected Libraries follow the
+    // Libraries group as their own compact section.
     selectedLibrariesList(ctx),
     ...ctx.slot(zoteroPageSlots.sync),
     ...ctx.slot(zoteroPageSlots.editing),
@@ -64,12 +68,7 @@ function zoteroPageItems(
       type: "group",
       id: "settings_zotero_search",
       heading: m.settings_zotero_search_heading(),
-      items: [
-        searchIndexDefinition(ctx),
-        ...(ctx.slot(
-          zoteroPageSlots.search,
-        ) as SettingGroupItem<SettingsKey>[]),
-      ],
+      items: [chineseSegmenterDefinition(ctx)],
     },
   ];
 }

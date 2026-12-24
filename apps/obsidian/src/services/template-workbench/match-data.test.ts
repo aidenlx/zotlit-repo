@@ -1,4 +1,6 @@
 import { expect, it } from "@effect/vitest";
+// Vault-wide suggestions and the Match test of a real Item read one database,
+// through the host's ZotLit Query service.
 import { Effect, Layer } from "effect";
 import { vi } from "vitest";
 
@@ -8,9 +10,9 @@ import { ItemMatchQuery } from "@zotlit/notes/core/profile-selection/item-matche
 import { makeViewRunner } from "@zotlit/obsidian-kit/view-runner.ts";
 import { stubService } from "@zotlit/plugin-kernel/__fixtures__/service-stub.ts";
 import { buildQueryService } from "@zotlit/query-views/__fixtures__/item-query.ts";
+import { layerItemMatchQuery } from "@zotlit/query-views/desktop/item-query/item-matches.ts";
 import { queryJobRunner } from "@zotlit/query-views/desktop/item-query/job.ts";
-import { layerItemMatchQuery } from "@zotlit/query-views/obsidian/item-query/item-matches.ts";
-import { QueryService } from "@zotlit/query-views/obsidian/item-query/service.ts";
+import { QueryService } from "@zotlit/query-views/desktop/item-query/service.ts";
 import { makeWorkbenchHost } from "@zotlit/template-workbench/__fixtures__/view.ts";
 import type { WorkbenchHostDeps } from "@zotlit/template-workbench/__fixtures__/view.ts";
 import { createMatchData } from "@zotlit/template-workbench/obsidian/view/match-data.ts";
@@ -19,13 +21,16 @@ import {
   sharedClientOpener,
 } from "@zotlit/zotero-reads/__fixtures__/in-process.ts";
 
-import { layerUnreadViewServices } from "#services/__fixtures__/view-atoms.ts";
+import { layerUnreadViewServices } from "@/services/__fixtures__/view-atoms.ts";
 
+/** The Item Match port over the host's query service, as the plugin fills it. */
 function itemMatchesOf(
   service: QueryService["Service"],
 ): NonNullable<WorkbenchHostDeps["query"]> {
   const port = Effect.runSync(
-    Effect.service(ItemMatchQuery).pipe(
+    Effect.gen(function* () {
+      return yield* ItemMatchQuery;
+    }).pipe(
       Effect.provide(
         layerItemMatchQuery.pipe(
           Layer.provide(Layer.succeed(QueryService, service)),
@@ -41,6 +46,7 @@ function itemMatchesOf(
   };
 }
 
+/** Match data over one fixture database, with the lease releases counted. */
 async function openMatchData(stack: AsyncDisposableStack) {
   const client = createClient(":memory:");
   stack.defer(() => client.$client.close());
@@ -115,20 +121,19 @@ it.effect(
       const { data, dispose } = yield* Effect.promise(() =>
         openMatchData(stack),
       );
-      const tags = yield* data.tags;
-      expect(tags).toEqual(["Automatic", "Manual", "Other paper"]);
-      const collections = yield* data.collections;
-      expect(collections).toEqual([
+      expect(yield* data.tags).toEqual(["Automatic", "Manual", "Other paper"]);
+      // ADR 0040 accepts slash ambiguity in expressions; provider facts retain real segments.
+      expect(yield* data.collections).toEqual([
         ["A/B"],
         ["Project"],
         ["Project", "Drafts"],
         ["Team only"],
       ]);
-      const libraries = yield* data.libraries;
-      expect(libraries).toEqual([
+      expect(yield* data.libraries).toEqual([
         { id: "personal" },
         { id: "group:118", name: "Team" },
       ]);
+      // Automatic Tags and direct Collection paths count, as in selection.
       for (const [filter, matched] of [
         ['itemType == "book" && library == "personal"', true],
         ['tags.containsAll("Automatic", "Manual")', true],
@@ -136,27 +141,25 @@ it.effect(
         ['collections.contains("Project")', false],
         ['collections.within("Project")', true],
         ['tags.contains("Other paper")', false],
-      ] as const) {
-        const matches = yield* data.matches("BKKKK222", filter);
-        expect(matches, filter).toEqual({
+      ] as const)
+        expect(yield* data.matches("BKKKK222", filter), filter).toEqual({
           kind: "result",
           matched,
         });
-      }
-      const results = yield* Effect.all(
-        [data.matches("BKKKK222", "true"), data.matches("BKKKK222", "false")],
-        { concurrency: "unbounded" },
-      );
-      expect(results).toEqual([
+      // The Workbench shows the Match pane twice; overlapping tests both answer.
+      expect(
+        yield* Effect.all(
+          [data.matches("BKKKK222", "true"), data.matches("BKKKK222", "false")],
+          { concurrency: "unbounded" },
+        ),
+      ).toEqual([
         { kind: "result", matched: true },
         { kind: "result", matched: false },
       ]);
-      const missingMatch = yield* data.matches("ABSENT22", "true");
-      expect(missingMatch).toEqual({
+      expect(yield* data.matches("ABSENT22", "true")).toEqual({
         kind: "missing",
       });
-      const problemMatch = yield* data.matches("BKKKK222", "tags.contain(1)");
-      expect(problemMatch).toMatchObject({
+      expect(yield* data.matches("BKKKK222", "tags.contain(1)")).toMatchObject({
         kind: "problem",
         span: { from: 5, to: 12 },
       });

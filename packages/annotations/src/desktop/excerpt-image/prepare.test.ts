@@ -1,3 +1,5 @@
+// Excerpt preparation reads the database before the vault, through ZoteroReads.
+
 import type { ExcerptImageFixture } from "#__fixtures__/excerpt-image/service.ts";
 import type { ExcerptRequest } from "#obsidian/excerpt-image/contract.ts";
 import * as NodeFileSystem from "@effect/platform-node/NodeFileSystem";
@@ -13,7 +15,6 @@ import { MemoryVault } from "@zotlit/obsidian-kit/__fixtures__/obsidian-vault.ts
 import { stubService } from "@zotlit/plugin-kernel/__fixtures__/service-stub.ts";
 import { ZoteroPref } from "@zotlit/plugin-services/core/zotero-pref/service.ts";
 import type { ZoteroPrefSnapshot } from "@zotlit/plugin-services/core/zotero-pref/service.ts";
-import { layerVaultDiskOver } from "@zotlit/plugin-shell/desktop/__fixtures__/vault-disk.ts";
 import {
   inProcessReadsService,
   sharedClientOpener,
@@ -53,6 +54,7 @@ const settings = { ...defaults, "attachment.import": true };
 
 type Images = Partial<Pick<ExcerptImageFixture, "operation" | "resolve">>;
 
+/** The seeded database's reads and its image annotation, closed with the case's Scope. */
 const seeded = Effect.gen(function* () {
   const client = yield* Effect.acquireRelease(
     Effect.sync(() => createClient(":memory:")),
@@ -68,6 +70,10 @@ const seeded = Effect.gen(function* () {
   return { reads, annotation: annotation! };
 });
 
+/**
+ * The real preparation over `vault` and a stub of `images`, at the Zotero data
+ * directory `/zotero`, built in the case's Scope.
+ */
 const preparationOver = (vault: MemoryVault, images: Images) =>
   Effect.map(
     Layer.build(
@@ -75,7 +81,6 @@ const preparationOver = (vault: MemoryVault, images: Images) =>
         Layer.provide(
           Layer.mergeAll(
             layerHost({ vault }),
-            layerVaultDiskOver(vault),
             NodeFileSystem.layer,
             Layer.mock(ZoteroPref, {
               current: Effect.succeed(
@@ -99,6 +104,7 @@ const preparationOver = (vault: MemoryVault, images: Images) =>
     (context) => Context.get(context, ExcerptPreparation),
   );
 
+/** A resolve that settles only when its signal aborts, and gives that signal. */
 function pendingResolve() {
   const started = Promise.withResolvers<AbortSignal | undefined>();
   const resolve = (_request: ExcerptRequest, signal?: AbortSignal) => {
@@ -123,14 +129,14 @@ it.effect("reads every database input before it reads the previous note", () =>
     const logged: ZoteroReadsApi = new Proxy(
       stubService<ZoteroReadsApi>("ZoteroReadsApi", {}),
       {
-        get(_target, key): unknown {
-          const value: unknown = Reflect.get(reads, key, reads);
+        get(_target, key) {
+          const value = Reflect.get(reads, key, reads);
           if (
             typeof value !== "function" ||
             !READ_OPERATIONS.includes(key as (typeof READ_OPERATIONS)[number])
           )
             return typeof value === "function" ? value.bind(reads) : value;
-          return (...args: unknown[]): unknown => {
+          return (...args: unknown[]) => {
             log.push(String(key));
             return Reflect.apply(value, reads, args);
           };

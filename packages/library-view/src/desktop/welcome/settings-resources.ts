@@ -1,4 +1,5 @@
-import { Effect } from "effect";
+// Headerless resources strip and migration reminder for the declarative (>=1.13) setting tab.
+
 import type {
   Setting,
   SettingDefinition,
@@ -25,6 +26,13 @@ import {
   migrationGuideUrl,
 } from "#obsidian/welcome/links.ts";
 
+/**
+ * "Finish migrating from v1" reminder row. Callers include this item only
+ * while migration is pending — never via `visible` — because a group's row
+ * divider is a `::before` suppressed only on the group's `:first-child`, and
+ * a `visible:false` row still renders `display:none` in place, so it still
+ * counts as `:first-child` and the next row draws a stray top border.
+ */
 export function migrationReminderItem(
   ctx: SettingTabContext,
 ): SettingDefinition<SettingsKey> {
@@ -38,6 +46,7 @@ export function migrationReminderItem(
   };
 }
 
+/** Durable reminder for the user-consented legacy template conversion. */
 export function templateConversionReminderItem(
   ctx: SettingTabContext,
 ): SettingDefinition<SettingsKey> {
@@ -68,37 +77,22 @@ function renderMigrationReminderButtons(
   );
   setting.addButton((btn) =>
     btn.setButtonText(m.settings_migration_reminder_mark_done()).onClick(() => {
+      // See the blur comment in the notes' renderJsTemplatesButton: the
+      // reconciler skips re-rendering the row containing document.activeElement.
+      btn.buttonEl.blur();
       void ctx.tab.run(
-        Release.use((release) => release.acknowledgeMigration).pipe(
-          Effect.tap(() =>
-            Effect.sync(() =>
-              focusNextResource(setting.settingEl, btn.buttonEl),
-            ),
-          ),
-        ),
+        Release.use((release) => release.acknowledgeMigration),
         m.settings_failed_migration_done(),
       );
     }),
   );
 }
 
-function focusNextResource(row: HTMLElement, action: HTMLElement): void {
-  if (action.doc.activeElement !== action) return;
-  for (
-    let next = row.nextElementSibling;
-    next;
-    next = next.nextElementSibling
-  ) {
-    const button = next.querySelector<HTMLButtonElement>(
-      "button:not(:disabled)",
-    );
-    if (button?.isShown()) {
-      button.focus();
-      return;
-    }
-  }
-}
-
+/**
+ * Headerless group at the top of the tab: the migration reminder (only
+ * while pending, included structurally — see {@link migrationReminderItem})
+ * followed by the resources strip — what's new, docs, and community links.
+ */
 export function resourcesGroup(
   ctx: SettingTabContext,
 ): SettingDefinitionGroup<SettingsKey> {
@@ -110,7 +104,6 @@ export function resourcesGroup(
     current["note.template-conversion-pending"] === true;
   const pack = ctx.tab.sync(LanguagePack);
   const languagePack = languagePackSettingCopy({
-    plugin: pack.plugin,
     endonym: pack.endonym,
     situation: ctx.tab.sync(pack.situation),
     install: () =>

@@ -8,10 +8,21 @@ import {
   lookupForWorks,
 } from "@zotlit/zotero-reads/__fixtures__/citation-lookup.ts";
 
-const { editorMode, hoverLinks } = vi.hoisted(() => ({
-  editorMode: { livePreview: false },
+const { livePreview, hoverLinks } = vi.hoisted(() => ({
+  livePreview: vi.fn(() => false),
+  /** Every `hover-link` the editor's own workspace was asked to answer. */
   hoverLinks: [] as [event: string, link: Record<string, unknown>][],
 }));
+
+vi.mock(
+  "@zotlit/obsidian-kit/editor-decoration.ts",
+  async (importOriginal) => ({
+    ...(await importOriginal<
+      typeof import("@zotlit/obsidian-kit/editor-decoration.ts")
+    >()),
+    livePreviewOf: livePreview,
+  }),
+);
 
 vi.mock("obsidian", async (importOriginal) => {
   const actual = await importOriginal<typeof import("obsidian")>();
@@ -30,10 +41,6 @@ vi.mock("obsidian", async (importOriginal) => {
       }),
       update: (value) => value,
     }),
-    editorLivePreviewField: StateField.define({
-      create: () => editorMode.livePreview,
-      update: (value) => value,
-    }),
   };
 });
 
@@ -45,26 +52,23 @@ import type {
   CitationHoverRequest,
   HoverPreferences,
 } from "#obsidian/citekey-navigation/index.ts";
-import { editorInfoField, editorLivePreviewField, Keymap } from "obsidian";
+import { editorInfoField, Keymap } from "obsidian";
 
-import { themeHook } from "@zotlit/plugin-kernel/theme-hooks.ts";
+import { yieldToMain } from "@zotlit/plugin-kernel/yield-to-main.ts";
 import type { Held } from "@zotlit/plugin-services/core/query-client/service.ts";
 import type {
   CitekeyResolution,
   SnapshotItem,
 } from "@zotlit/zotero-reads/contract/citation-lookup.ts";
 
-import type { CitekeyEditorHandlers, ResolveCitekey } from "./extension.ts";
 import {
   citekeyAtPos,
   citekeyDecorationsChanged,
   citekeyEditorExtension,
 } from "./extension.ts";
+import type { CitekeyEditorHandlers, ResolveCitekey } from "./extension.ts";
 
-import {
-  lookupObservation,
-  lookupObservationsDelivered,
-} from "#__fixtures__/citation-index/citation-lookup.ts";
+import { lookupObservation } from "#__fixtures__/citation-index/citation-lookup.ts";
 import { occurrences, rendered } from "#__fixtures__/citation-text.ts";
 import { defaults } from "#__fixtures__/settings.ts";
 import {
@@ -72,10 +76,13 @@ import {
   hoverPreferences,
 } from "#obsidian/citekey-navigation/index.ts";
 
+/** The Indexed Key `@doe2024` reaches, which is what a summary is held under. */
 const DOE_KEY = "DOE22345";
 
+/** The one Literature Note the page preview branch reads for `@doe2024`. */
 const NOTE_PATH = "lit/doe2024.md";
 
+/** One Item of the resolution snapshot, as the handler carries it. */
 const item = (indexedKey: string, itemID = 1): SnapshotItem => ({
   itemID,
   libraryID: 1,
@@ -83,11 +90,13 @@ const item = (indexedKey: string, itemID = 1): SnapshotItem => ({
   indexedKey,
 });
 
+/** The snapshot's answer for a key naming exactly one Item. */
 const unique = (indexedKey: string): CitekeyResolution => ({
   kind: "unique",
   item: item(indexedKey),
 });
 
+/** The snapshot's answer for an Ambiguous Citation Key. */
 const ambiguous: CitekeyResolution = {
   kind: "ambiguous",
   candidates: [item("DOE22345"), item("DOE22346", 2)],
@@ -136,11 +145,13 @@ async function editorView(
   options: ConstructorParameters<typeof EditorView>[0],
 ) {
   const view = new EditorView(options);
+  // The empty test syntax tree must cover the viewport for lookup updates to draw.
   vi.spyOn(view, "viewport", "get").mockReturnValue({ from: 0, to: 0 });
-  await lookupObservationsDelivered();
+  await yieldToMain();
   return Object.assign(view, { [Symbol.dispose]: () => view.destroy() });
 }
 
+/** `See @doe2024 here.` — the key spans `[4, 12)`. */
 const LINE = stateOf("See @doe2024 here.");
 
 describe("citekeyAtPos", () => {
@@ -174,7 +185,7 @@ describe("citekeyEditorExtension theme hooks", () => {
     const requests: string[][] = [];
     let disposed = 0;
     const next = Promise.withResolvers<ReturnType<typeof lookupAnswer>>();
-    editorMode.livePreview = false;
+    livePreview.mockReturnValue(false);
     using view = await editorView({
       parent: document.body,
       state: EditorState.create({
@@ -205,25 +216,22 @@ describe("citekeyEditorExtension theme hooks", () => {
       }),
     });
     await vi.waitFor(() => expect(requests).toEqual([["first"]]));
-    expect(
-      view.dom.querySelector(`.${themeHook.citationKey}`)?.textContent,
-    ).toBe("@first");
-    expect(
-      view.dom.querySelector(`.${themeHook.citationKeyPending}`),
-    ).toBeNull();
+    expect(view.dom.querySelector(".zt-citation-key")?.textContent).toBe(
+      "@first",
+    );
+    expect(view.dom.querySelector(".zt-citation-key-pending")).toBeNull();
 
     vi.spyOn(view, "viewport", "get").mockReturnValue({ from: 0, to: 0 });
     view.dispatch({ changes: { from: 1, to: 6, insert: "second" } });
     expect(requests).toEqual([["first"]]);
     expect(
-      view.dom.querySelector(`.${themeHook.citationKeyPending}`)?.textContent,
+      view.dom.querySelector(".zt-citation-key-pending")?.textContent,
     ).toBe("@second");
     await vi.waitFor(() => expect(requests).toEqual([["first"], ["second"]]));
     next.resolve(lookupAnswer({ second: missing }));
     await vi.waitFor(() =>
       expect(
-        view.dom.querySelector(`.${themeHook.citationKeyUnresolved}`)
-          ?.textContent,
+        view.dom.querySelector(".zt-citation-key-unresolved")?.textContent,
       ).toBe("@second"),
     );
 
@@ -232,7 +240,7 @@ describe("citekeyEditorExtension theme hooks", () => {
   });
 
   it("adds literal resolved and unresolved citation-key hooks in Source mode", async () => {
-    editorMode.livePreview = false;
+    livePreview.mockReturnValue(false);
     using view = await editorView({
       parent: document.body,
       state: EditorState.create({
@@ -254,17 +262,17 @@ describe("citekeyEditorExtension theme hooks", () => {
       }),
     });
 
+    expect(view.dom.querySelector(".zt-citation-key")?.textContent).toBe(
+      "@resolved",
+    );
     expect(
-      view.dom.querySelector(`.${themeHook.citationKey}`)?.textContent,
-    ).toBe("@resolved");
-    expect(
-      view.dom.querySelectorAll(`.${themeHook.citationKeyUnresolved}`).item(0)
+      view.dom.querySelectorAll(".zt-citation-key-unresolved").item(0)
         .textContent,
     ).toBe("@unresolved");
   });
 
   it("keeps a pending citation key neutral in Source mode", async () => {
-    editorMode.livePreview = false;
+    livePreview.mockReturnValue(false);
     using view = await editorView({
       parent: document.body,
       state: EditorState.create({
@@ -285,16 +293,18 @@ describe("citekeyEditorExtension theme hooks", () => {
       }),
     });
 
-    const marked = view.dom.querySelector(`.${themeHook.citationKeyPending}`);
+    const marked = view.dom.querySelector(".zt-citation-key-pending");
     expect(marked?.textContent).toBe("@pending");
-    expect(marked?.classList.contains(themeHook.citationKeyUnresolved)).toBe(
+    expect(marked?.classList.contains("zt-citation-key-unresolved")).toBe(
       false,
     );
   });
 
+  // An Ambiguous Citation Key reads apart from a key that reaches nothing, in
+  // both editor modes, and the document keeps the source the author wrote.
   it("adds the literal ambiguous citation-key hook in both editor modes", async () => {
     for (const livePreviewMode of [false, true]) {
-      editorMode.livePreview = livePreviewMode;
+      livePreview.mockReturnValue(livePreviewMode);
       const doc = "@ambiguous and @unresolved";
       using view = await editorView({
         parent: document.body,
@@ -317,24 +327,21 @@ describe("citekeyEditorExtension theme hooks", () => {
         }),
       });
 
-      const marked = view.dom.querySelector(
-        `.${themeHook.citationKeyAmbiguous}`,
-      );
+      const marked = view.dom.querySelector(".zt-citation-key-ambiguous");
       expect(marked?.textContent).toBe("@ambiguous");
-      expect(marked?.classList.contains(themeHook.citationKey)).toBe(true);
-      expect(marked?.classList.contains(themeHook.citationKeyUnresolved)).toBe(
+      expect(marked?.classList.contains("zt-citation-key")).toBe(true);
+      expect(marked?.classList.contains("zt-citation-key-unresolved")).toBe(
         false,
       );
       expect(
-        view.dom.querySelector(`.${themeHook.citationKeyUnresolved}`)
-          ?.textContent,
+        view.dom.querySelector(".zt-citation-key-unresolved")?.textContent,
       ).toBe("@unresolved");
       expect(view.state.doc.toString()).toBe(doc);
     }
   });
 
   it("states the marked key's click when the setting turns off", async () => {
-    editorMode.livePreview = true;
+    livePreview.mockReturnValue(true);
     let navigationEnabled = true;
     using view = await editorView({
       parent: document.body,
@@ -357,21 +364,25 @@ describe("citekeyEditorExtension theme hooks", () => {
       }),
     });
     const marks = (): (string | undefined)[] =>
-      [
-        ...view.dom.querySelectorAll<HTMLElement>(`.${themeHook.citationKey}`),
-      ].map((element) => element.dataset.ztClick);
+      [...view.dom.querySelectorAll<HTMLElement>(".zt-citation-key")].map(
+        (element) => element.dataset.ztClick,
+      );
 
+    // A key that opens on click reads as the link it is, stating nothing.
     expect(marks()).toEqual([undefined, undefined]);
 
     navigationEnabled = false;
+    // This harness uses an empty syntax tree. A zero-width viewport marks that
+    // tree complete, which lets the external invalidation rebuild.
     vi.spyOn(view, "viewport", "get").mockReturnValue({ from: 0, to: 0 });
     view.dispatch({ effects: citekeyDecorationsChanged.of(undefined) });
 
+    // The caret the editor places is what the mark's own source is edited by.
     expect(marks()).toEqual(["edit", "edit"]);
   });
 
   it("leaves a formatted citation's click alone when the setting turns off", async () => {
-    editorMode.livePreview = true;
+    livePreview.mockReturnValue(true);
     let navigationEnabled = true;
     const opened: string[] = [];
     const requests: CitationHoverRequest[] = [];
@@ -382,7 +393,6 @@ describe("citekeyEditorExtension theme hooks", () => {
         doc: "[@doe2024]",
         extensions: [
           editorInfoField,
-          editorLivePreviewField,
           citekeyEditorExtension(
             lookupHandlers({
               open: (citekey) => opened.push(citekey),
@@ -407,28 +417,32 @@ describe("citekeyEditorExtension theme hooks", () => {
       }),
     });
 
-    const drawn = view.dom.querySelector<HTMLElement>(
-      `.${themeHook.citation}`,
-    )!;
+    const drawn = view.dom.querySelector<HTMLElement>(".zt-citation")!;
     drawn.dispatchEvent(new MouseEvent("click", { bubbles: true }));
     expect(opened).toEqual(["doe2024"]);
     expect(drawn.dataset.ztClick).toBe("open");
 
     navigationEnabled = false;
+    // This harness uses an empty syntax tree. A zero-width viewport marks that
+    // tree complete, which lets the external invalidation rebuild.
     vi.spyOn(view, "viewport", "get").mockReturnValue({ from: 0, to: 0 });
     view.dispatch({ effects: citekeyDecorationsChanged.of(undefined) });
-    const closed = view.dom.querySelector<HTMLElement>(
-      `.${themeHook.citation}`,
-    )!;
+    const closed = view.dom.querySelector<HTMLElement>(".zt-citation")!;
     closed.dispatchEvent(new MouseEvent("click", { bubbles: true }));
 
     expect(opened).toEqual(["doe2024"]);
     expect(requests).toEqual([]);
+    // The caret the browser places is what reveals the Citation's source.
     expect(closed.dataset.ztClick).toBe("edit");
   });
 });
 
 describe("citekeyEditorExtension delegated hover", () => {
+  /**
+   * One Source-mode editor over `See @doe2024 here.`, with the pointer answered
+   * from inside the marked key — happy-dom lays nothing out, so the coordinate
+   * lookup the delegated handler runs is the one thing stood in for.
+   */
   async function sourceView(
     requests: CitationHoverRequest[],
     {
@@ -438,17 +452,17 @@ describe("citekeyEditorExtension delegated hover", () => {
     }: {
       preferences?: HoverPreferences;
       notePath?: string | null;
+      /** Citekey Navigation, which the hover result is independent of. */
       navigationEnabled?: boolean;
     } = {},
   ) {
-    editorMode.livePreview = false;
+    livePreview.mockReturnValue(false);
     const view = await editorView({
       parent: document.body,
       state: EditorState.create({
         doc: "See @doe2024 here.",
         extensions: [
           editorInfoField,
-          editorLivePreviewField,
           citekeyEditorExtension(
             lookupHandlers({
               open: () => undefined,
@@ -470,7 +484,7 @@ describe("citekeyEditorExtension delegated hover", () => {
   }
 
   const mark = (view: EditorView): HTMLElement =>
-    view.dom.querySelector<HTMLElement>(`.${themeHook.citationKey}`)!;
+    view.dom.querySelector<HTMLElement>(".zt-citation-key")!;
 
   beforeEach(() => {
     hoverLinks.length = 0;
@@ -575,7 +589,9 @@ describe("citekeyEditorExtension delegated hover", () => {
 });
 
 describe("citekeyEditorExtension citation widgets", () => {
+  /** Every popover the drawn citations of these views asked for. */
   const requests: CitationHoverRequest[] = [];
+  /** Every note the drawn citations of these views asked to open. */
   const opened: [citekey: string, pane: unknown][] = [];
 
   beforeEach(() => {
@@ -588,13 +604,18 @@ describe("citekeyEditorExtension citation widgets", () => {
     vi.restoreAllMocks();
   });
 
+  /**
+   * One view over `doc`, with `formatted` held as its citation text — by
+   * default one occurrence of `[@doe2024]`. Citekey Navigation is off, so what
+   * these views draw carries the Hover Action's result alone.
+   */
   function viewOf(
     doc: string,
     formatted: Map<string, FormattedOccurrence[]> = new Map([
       ["[@doe2024]", occurrences(rendered("Doe (2024)"))],
     ]),
   ) {
-    editorMode.livePreview = true;
+    livePreview.mockReturnValue(true);
     const held = heldRead({
       formatted,
       entrySerials: false,
@@ -609,14 +630,13 @@ describe("citekeyEditorExtension citation widgets", () => {
     doc: string,
     citationText: () => Held<DocumentCitations>,
   ) {
-    editorMode.livePreview = true;
+    livePreview.mockReturnValue(true);
     return editorView({
       parent: document.body,
       state: EditorState.create({
         doc,
         extensions: [
           editorInfoField,
-          editorLivePreviewField,
           citekeyEditorExtension(
             lookupHandlers({
               open: (citekey, pane) => opened.push([citekey, pane]),
@@ -636,7 +656,7 @@ describe("citekeyEditorExtension citation widgets", () => {
   }
 
   it("keeps a failed held citation's native hover on the Item its text describes", async () => {
-    editorMode.livePreview = true;
+    livePreview.mockReturnValue(true);
     const document: DocumentCitations = {
       formatted: new Map([["[@doe2024]", occurrences(rendered("Doe (2024)"))]]),
       entrySerials: false,
@@ -650,7 +670,6 @@ describe("citekeyEditorExtension citation widgets", () => {
         doc: "[@doe2024]",
         extensions: [
           editorInfoField,
-          editorLivePreviewField,
           citekeyEditorExtension(
             lookupHandlers({
               open: () => undefined,
@@ -672,9 +691,7 @@ describe("citekeyEditorExtension citation widgets", () => {
         ],
       }),
     });
-    const drawn = view.dom.querySelector<HTMLElement>(
-      `.${themeHook.citation}`,
-    )!;
+    const drawn = view.dom.querySelector<HTMLElement>(".zt-citation")!;
 
     drawn.dispatchEvent(new MouseEvent("mouseover", { bubbles: true }));
 
@@ -688,12 +705,14 @@ describe("citekeyEditorExtension citation widgets", () => {
   it("shows the formatted citation the shared renderer draws", async () => {
     using view = await viewOf("[@doe2024]");
 
-    expect(view.dom.querySelector(`.${themeHook.citation}`)?.textContent).toBe(
+    expect(view.dom.querySelector(".zt-citation")?.textContent).toBe(
       "Doe (2024)",
     );
   });
 
   it("shows each occurrence the text held for its own document offset", async () => {
+    // A position-dependent style renders the second occurrence of one source
+    // as the subsequent form; each widget matches its own editor offset.
     using view = await viewOf(
       "One [@doe2024] and [@doe2024].",
       new Map([
@@ -708,7 +727,7 @@ describe("citekeyEditorExtension citation widgets", () => {
     );
 
     expect(
-      [...view.dom.querySelectorAll(`.${themeHook.citation}`)].map(
+      [...view.dom.querySelectorAll(".zt-citation")].map(
         (element) => element.textContent,
       ),
     ).toEqual(["Doe (2024)", "ibid"]);
@@ -716,16 +735,16 @@ describe("citekeyEditorExtension citation widgets", () => {
 
   it("keeps the drawn citation while an edit lands away from it", async () => {
     using view = await viewOf("[@doe2024] tail");
-    const drawn = view.dom.querySelector<HTMLElement>(
-      `.${themeHook.citation}`,
-    )!;
+    const drawn = view.dom.querySelector<HTMLElement>(".zt-citation")!;
     expect(drawn?.textContent).toBe("Doe (2024)");
 
     view.dispatch({
       changes: { from: view.state.doc.length, insert: " more" },
     });
 
-    expect(view.dom.querySelector(`.${themeHook.citation}`)).toBe(drawn);
+    // The held text is unchanged, so CodeMirror keeps the element it already
+    // drew.
+    expect(view.dom.querySelector(".zt-citation")).toBe(drawn);
   });
 
   it("keeps the drawn citation only while a moved occurrence reads the same", async () => {
@@ -739,12 +758,12 @@ describe("citekeyEditorExtension citation widgets", () => {
       literalWorks: new Map([["doe2024", DOE_KEY]]),
     });
     using view = await viewWithCitationText("Hi [@doe2024]", () => held);
-    const drawn = view.dom.querySelector<HTMLElement>(
-      `.${themeHook.citation}`,
-    )!;
+    const drawn = view.dom.querySelector<HTMLElement>(".zt-citation")!;
 
+    // CodeMirror redraws a widget whose start an insert touches, so the edit
+    // lands ahead of the text before the Citation.
     view.dispatch({ changes: { from: 0, insert: "Before " } });
-    expect(view.dom.querySelector(`.${themeHook.citation}`)).toBe(drawn);
+    expect(view.dom.querySelector(".zt-citation")).toBe(drawn);
 
     held = heldRead({
       formatted: new Map([
@@ -758,7 +777,7 @@ describe("citekeyEditorExtension citation widgets", () => {
     vi.spyOn(view, "viewport", "get").mockReturnValue({ from: 0, to: 0 });
     view.dispatch({ effects: citekeyDecorationsChanged.of(undefined) });
 
-    expect(view.dom.querySelector(`.${themeHook.citation}`)).toBe(drawn);
+    expect(view.dom.querySelector(".zt-citation")).toBe(drawn);
     drawn.dispatchEvent(new MouseEvent("mouseover", { bubbles: true }));
     expect(requests[0]?.shown?.at).toEqual({ kind: "offset", start: 10 });
 
@@ -773,11 +792,15 @@ describe("citekeyEditorExtension citation widgets", () => {
     });
     view.dispatch({ effects: citekeyDecorationsChanged.of(undefined) });
 
-    expect(view.dom.querySelector(`.${themeHook.citation}`)).not.toBe(drawn);
+    expect(view.dom.querySelector(".zt-citation")).not.toBe(drawn);
   });
 
   it("keeps the citation drawn over a bracket Obsidian hides when a new read redraws it", async () => {
-    editorMode.livePreview = true;
+    // Live Preview reads `[@doe2024] [@roe2025]` as link syntax and hides the
+    // opening bracket with a widget-less replace of its own, listed ahead of
+    // every plugin's decorations. A redraw of the widget alone must still show
+    // the citation, not that empty replace stretched over its whole range.
+    livePreview.mockReturnValue(true);
     const read = () =>
       heldRead({
         formatted: new Map([
@@ -798,7 +821,6 @@ describe("citekeyEditorExtension citation widgets", () => {
             Decoration.set(Decoration.replace({}).range(0, 1)),
           ),
           editorInfoField,
-          editorLivePreviewField,
           citekeyEditorExtension(
             lookupHandlers({
               open: () => undefined,
@@ -826,9 +848,7 @@ describe("citekeyEditorExtension citation widgets", () => {
 
   it("shows the drawn citation's popover while Citekey Navigation is off", async () => {
     using view = await viewOf("[@doe2024]");
-    const drawn = view.dom.querySelector<HTMLElement>(
-      `.${themeHook.citation}`,
-    )!;
+    const drawn = view.dom.querySelector<HTMLElement>(".zt-citation")!;
 
     drawn.dispatchEvent(new MouseEvent("mouseover", { bubbles: true }));
 
@@ -841,9 +861,7 @@ describe("citekeyEditorExtension citation widgets", () => {
 
   it("leaves the drawn citation's plain click to the caret while Citekey Navigation is off", async () => {
     using view = await viewOf("[@doe2024]");
-    const drawn = view.dom.querySelector<HTMLElement>(
-      `.${themeHook.citation}`,
-    )!;
+    const drawn = view.dom.querySelector<HTMLElement>(".zt-citation")!;
     const down = new MouseEvent("mousedown", {
       bubbles: true,
       cancelable: true,
@@ -856,6 +874,8 @@ describe("citekeyEditorExtension citation widgets", () => {
     drawn.dispatchEvent(down);
     drawn.dispatchEvent(event);
 
+    // The editor's own mouse selection takes the mousedown and places the
+    // caret, which is what brings the Citation's source back.
     expect(opened).toEqual([]);
     expect(requests).toEqual([]);
     expect(down.defaultPrevented).toBe(true);
@@ -867,9 +887,7 @@ describe("citekeyEditorExtension citation widgets", () => {
     vi.spyOn(Keymap, "isModifier").mockReturnValue(true);
     vi.spyOn(Keymap, "isModEvent").mockReturnValue("tab");
     using view = await viewOf("[@doe2024] tail");
-    const drawn = view.dom.querySelector<HTMLElement>(
-      `.${themeHook.citation}`,
-    )!;
+    const drawn = view.dom.querySelector<HTMLElement>(".zt-citation")!;
     const down = new MouseEvent("mousedown", {
       bubbles: true,
       cancelable: true,
@@ -880,6 +898,7 @@ describe("citekeyEditorExtension citation widgets", () => {
 
     drawn.dispatchEvent(down);
 
+    // Mod-mousedown would add a selection range; the click opens the work.
     expect(down.defaultPrevented).toBe(false);
   });
 
@@ -887,9 +906,7 @@ describe("citekeyEditorExtension citation widgets", () => {
     vi.spyOn(Keymap, "isModifier").mockReturnValue(true);
     vi.spyOn(Keymap, "isModEvent").mockReturnValue("tab");
     using view = await viewOf("[@doe2024]");
-    const drawn = view.dom.querySelector<HTMLElement>(
-      `.${themeHook.citation}`,
-    )!;
+    const drawn = view.dom.querySelector<HTMLElement>(".zt-citation")!;
 
     drawn.dispatchEvent(
       new MouseEvent("click", { bubbles: true, cancelable: true }),
@@ -901,9 +918,7 @@ describe("citekeyEditorExtension citation widgets", () => {
 
   it("leaves a middle click on the drawn citation inert", async () => {
     using view = await viewOf("[@doe2024]");
-    const drawn = view.dom.querySelector<HTMLElement>(
-      `.${themeHook.citation}`,
-    )!;
+    const drawn = view.dom.querySelector<HTMLElement>(".zt-citation")!;
 
     drawn.dispatchEvent(
       new MouseEvent("mousedown", { bubbles: true, button: 1 }),
@@ -913,87 +928,4 @@ describe("citekeyEditorExtension citation widgets", () => {
     expect(requests).toEqual([]);
     expect(opened).toEqual([]);
   });
-});
-
-describe("citekeyEditorExtension work for each key", () => {
-  function countedView(lines: number) {
-    const counts = { rebuilds: 0, requested: [] as number[] };
-    const extension = citekeyEditorExtension({
-      open: () => undefined,
-      showPopover: () => undefined,
-      hoverPreferences: () => hover(),
-      hoverNotePath: () => null,
-      workspace: { trigger: () => {} },
-      observeLookup: (changed) =>
-        lookupObservation(
-          async ({ citekeys = [] }) => {
-            counts.requested.push(citekeys.length);
-            return lookupAnswer({});
-          },
-          changed,
-          () => undefined,
-        ),
-      navigationEnabled: () => true,
-      showFormatted: () => {
-        counts.rebuilds += 1;
-        return false;
-      },
-      citationText: () => null,
-    });
-    const view = new EditorView({
-      parent: document.body,
-      state: EditorState.create({
-        doc: Array.from(
-          { length: lines },
-          (_, line) => `Line ${line} cites @key${line} here.`,
-        ).join("\n"),
-        extensions: extension,
-      }),
-    });
-    vi.spyOn(view, "viewport", "get").mockReturnValue({ from: 0, to: 0 });
-    vi.spyOn(view, "visibleRanges", "get").mockReturnValue([
-      { from: 0, to: view.state.doc.line(40).to },
-    ]);
-    const marks = () =>
-      (view.plugin(extension as never) as { decorations: { size: number } })
-        .decorations.size;
-    return Object.assign(view, {
-      counts,
-      marks,
-      [Symbol.dispose]: () => view.destroy(),
-    });
-  }
-
-  const type = (view: EditorView, keys: number) => {
-    for (let key = 0; key < keys; key++)
-      view.dispatch({
-        changes: { from: 0, insert: "x" },
-        userEvent: "input.type",
-      });
-  };
-
-  it.each([100, 10_000])(
-    "rebuilds once for each key from the visible lines of a %i-line note",
-    async (lines) => {
-      using view = countedView(lines);
-      await lookupObservationsDelivered();
-      view.counts.rebuilds = 0;
-      type(view, 10);
-      expect(view.counts.rebuilds).toBe(10);
-      expect(view.marks()).toBe(40);
-      await vi.waitFor(() => expect(view.counts.requested.at(-1)).toBe(40));
-    },
-  );
-
-  it.each([100, 10_000])(
-    "makes no rebuild while an input method composes in a %i-line note",
-    async (lines) => {
-      using view = countedView(lines);
-      await lookupObservationsDelivered();
-      vi.spyOn(view, "composing", "get").mockReturnValue(true);
-      view.counts.rebuilds = 0;
-      type(view, 10);
-      expect(view.counts.rebuilds).toBe(0);
-    },
-  );
 });

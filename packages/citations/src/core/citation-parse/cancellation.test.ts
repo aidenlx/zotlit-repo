@@ -15,10 +15,11 @@ it.effect(
     Effect.gen(function* () {
       const { runtime, parser } = yield* makeParseHarness();
       yield* runtime.disposeEffect;
-      const error = yield* Effect.flip(
-        parser.parse({ path: "draft.md", generation: 1, text: "" }),
-      );
-      expect(error).toBeInstanceOf(ParseFailed);
+      expect(
+        yield* Effect.flip(
+          parser.parse({ path: "draft.md", generation: 1, text: "" }),
+        ),
+      ).toBeInstanceOf(ParseFailed);
     }),
 );
 

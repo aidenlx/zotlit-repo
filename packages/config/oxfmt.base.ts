@@ -1,3 +1,6 @@
+// oxfmt picks the *nearest* config per subtree — no merge with parent configs.
+// Nested configs that declare their own ignorePatterns MUST spread this list
+// first; omitting the spread silently drops all entries defined here.
 import { defineConfig } from "oxfmt";
 
 export default defineConfig({
@@ -14,24 +17,23 @@ export default defineConfig({
   bracketSpacing: true,
   bracketSameLine: false,
   ignorePatterns: [
-    // Build output, caches and installed packages are not source.
     "**/dist/**",
     "**/build/**",
     "**/.turbo/**",
     "**/node_modules/**",
     "**/coverage/**",
     "**/*.min.js",
-    // Test input and snapshots stay as written.
     "**/__fixtures__/**",
     "**/__snapshots__/**",
-    // pnpm writes the lockfile.
     "pnpm-lock.yaml",
-    // Agent skills, most of them upstream copies (skills-lock.json).
+    // Agent skills, most of them synced from upstream sources whose hashes
+    // skills-lock.json records.
     ".agents/**",
   ],
   overrides: [
     {
-      // Code blocks in Markdown quote source and output as written.
+      // Code blocks in Markdown docs quote source and output as written,
+      // often with aligned comments.
       files: ["**/*.md"],
       options: { embeddedLanguageFormatting: "off" },
     },
@@ -43,10 +45,15 @@ export default defineConfig({
         groupName: "zotlit-packages",
         elementNamePattern: ["@zotlit/**"],
       },
+      {
+        groupName: "path-aliases",
+        elementNamePattern: ["@/**"],
+      },
     ],
     groups: [
       ["type-import", "value-builtin", "value-external"],
       "zotlit-packages",
+      "path-aliases",
       [
         "type-parent",
         "type-sibling",

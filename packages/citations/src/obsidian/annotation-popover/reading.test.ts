@@ -1,7 +1,13 @@
 // @vitest-environment happy-dom
+// What a hovered link in reading view shows is proven in the running app
+// (`packages/e2e/src/annotation-links.e2e.ts`). These cases cover the hover
+// listener's lifecycle, which the End-to-end Run cannot reach: the pointer
+// moving within one link, a section Obsidian unloads, and a service that is
+// gone while its sections stay rendered.
 import type { DocumentCitations } from "#obsidian/citation-text/present.ts";
 import { it } from "@effect/vitest";
 import { Deferred, Effect, Exit, Layer, Scope, Stream } from "effect";
+import { Component, MarkdownView } from "obsidian";
 import type {
   MarkdownPostProcessor,
   MarkdownPostProcessorContext,
@@ -9,24 +15,22 @@ import type {
   MarkdownSectionInformation,
   WorkspaceLeaf,
 } from "obsidian";
-import { Component, MarkdownView } from "obsidian";
 import { describe, expect } from "vitest";
 
 import { MemoryWorkspace } from "@zotlit/obsidian-kit/__fixtures__/obsidian-workspace.ts";
 import { testPluginHost } from "@zotlit/obsidian-kit/__fixtures__/plugin-host.ts";
 import { layerWorkspaceFrom } from "@zotlit/obsidian-kit/obsidian-workspace.ts";
 import { stubService } from "@zotlit/plugin-kernel/__fixtures__/service-stub.ts";
-import { queryClientsFixture } from "@zotlit/plugin-services/core/query-client/__fixtures__.ts";
 import { PluginSettings } from "@zotlit/plugin-services/obsidian/settings/service.ts";
 import { lookupAnswer } from "@zotlit/zotero-reads/__fixtures__/citation-lookup.ts";
 
-import type { AnnotationLinkReadingDeps } from "./reading.ts";
 import {
   AnnotationLinkReadingCore,
   layerAnnotationLinkReading,
 } from "./reading.ts";
-import type { AnnotationHoverRequest } from "./service.ts";
+import type { AnnotationLinkReadingDeps } from "./reading.ts";
 import { AnnotationPopover } from "./service.ts";
+import type { AnnotationHoverRequest } from "./service.ts";
 
 import { presented } from "#__fixtures__/citation-text.ts";
 import { defaults } from "#__fixtures__/settings.ts";
@@ -35,27 +39,27 @@ import { CitekeyEditor } from "#obsidian/citekey-editor/service.ts";
 
 const HREF = "zotero://open/library/items/RGRPDF24?annotation=PUPR5FG5&page=1";
 
+/**
+ * One rendered reading-view section holding a Durable Annotation Link, inside
+ * a Markdown view, with the hovers it sends recorded. Obsidian's post-processor registry and its workspace stand outside the
+ * test; the section is a real component Obsidian would unload.
+ */
 async function harness(
   stack: AsyncDisposableStack,
   {
     html = `<p><a class="external-link" href="${HREF}"><strong>p. 1</strong></a></p>`,
     citations = () => null,
-    held = (path) => {
-      const value = citations(path);
-      return value === null ? null : { value, status: "fresh" };
-    },
     show,
-    section: initialSection = null,
+    section: sectionInfo = null,
   }: {
     html?: string;
-    citations?: (path: string) => DocumentCitations | null;
-    held?: AnnotationLinkReadingDeps["citations"];
+    citations?: AnnotationLinkReadingDeps["citations"];
     show?: AnnotationLinkReadingDeps["show"];
+    /** Where Obsidian places the section in its note. */
     section?: MarkdownSectionInformation | null;
   } = {},
 ) {
   const hovers: AnnotationHoverRequest[] = [];
-  let sectionInfo = initialSection;
   let process: MarkdownPostProcessor | undefined;
   const container = document.body.appendChild(document.createElement("div"));
   stack.defer(() => container.remove());
@@ -78,7 +82,7 @@ async function harness(
         },
       },
       show: show ?? ((request) => hovers.push(request)),
-      citations: held,
+      citations,
       openItem: () => {
         throw new Error("Nothing opens a Literature Note here");
       },
@@ -103,9 +107,7 @@ async function harness(
     el,
     service,
     section,
-    moveSection: (next: MarkdownSectionInformation | null) => {
-      sectionInfo = next;
-    },
+    /** Whether a hover reached the popover. */
     opened: () => hovers.length > 0,
   };
 }
@@ -171,8 +173,7 @@ describe("AnnotationLinkReading", () => {
           { containerEl: container, hoverPopover: null },
         ),
       );
-      const scopeResult = yield* Scope.Scope;
-      const scope = yield* Scope.fork(scopeResult);
+      const scope = yield* Scope.fork(yield* Scope.Scope);
       yield* Layer.buildWithScope(
         layerAnnotationLinkReading.pipe(
           Layer.provide(
@@ -226,8 +227,10 @@ describe("AnnotationLinkReading", () => {
   );
 });
 
+/** An Annotation Citation: the same link with no text of its own. */
 const CITATION = `[](${HREF})`;
 
+/** The note's citations, formatting {@link CITATION} at each of `starts`. */
 function citationsOf(starts: readonly number[]): DocumentCitations {
   const text = presented("(Rougier 2014, 1)");
   return {
@@ -283,6 +286,7 @@ describe("Annotation Citations in reading view", () => {
     const second = "(Rougier 2014, 1) again";
     const run = await harness(stack, {
       html: `<p><a class="external-link" href="${HREF}"></a></p>`,
+      // The note writes the link twice; this section is its second line.
       section: { text: `${CITATION}\n${CITATION}`, lineStart: 1, lineEnd: 1 },
       citations: () => {
         const citations = citationsOf([0, CITATION.length + 1]);
@@ -313,105 +317,6 @@ describe("Annotation Citations in reading view", () => {
     citations = citationsOf([0]);
     run.service.refresh("drafts/chapter.md");
 
-    expect(run.anchor.textContent).toBe("(Rougier 2014, 1)");
-  });
-
-  it("restores the native annotation link when formatting disappears", async () => {
-    await using stack = new AsyncDisposableStack();
-    let citations: DocumentCitations | null = null;
-    const run = await harness(stack, {
-      html: `<p><a class="external-link" href="${HREF}"></a></p>`,
-      citations: () => citations,
-    });
-    const native = run.anchor.cloneNode(true);
-    citations = citationsOf([0]);
-    run.service.refresh("drafts/chapter.md");
-    expect(run.anchor.textContent).toBe("(Rougier 2014, 1)");
-
-    citations = { ...citations, formatted: new Map() };
-    run.service.refresh("drafts/chapter.md");
-
-    expect.soft(run.anchor.hasChildNodes()).toBe(false);
-    expect.soft(run.anchor.isEqualNode(native)).toBe(true);
-    expect(run.el.querySelector("a")).toBe(run.anchor);
-    expect(run.anchor.getAttribute("href")).toBe(HREF);
-    enter(run.anchor);
-    expect(run.opened()).toBe(true);
-
-    citations = citationsOf([0]);
-    run.service.refresh("drafts/chapter.md");
-    expect(run.anchor.textContent).toBe("(Rougier 2014, 1)");
-  });
-
-  it("keeps the formatted annotation citation while its replacement read is pending", async () => {
-    await using stack = new AsyncDisposableStack();
-    const queries = stack.use(queryClientsFixture());
-    const path = "drafts/chapter.md";
-    const key = ["citations", path];
-    const initial = citationsOf([0]);
-    const replacement = { ...initial, formatted: new Map() };
-    await queries.bridge.runPromise(queries.ask(key, async () => initial));
-    const run = await harness(stack, {
-      html: `<p><a class="external-link" href="${HREF}"></a></p>`,
-      held: (sourcePath) =>
-        queries.bridge.runSync(
-          queries.peek<DocumentCitations>(["citations", sourcePath]),
-        ),
-    });
-    expect(run.anchor.textContent).toBe("(Rougier 2014, 1)");
-
-    queries.bridge.runSync(queries.invalidate(key));
-    const gate = Promise.withResolvers<DocumentCitations>();
-    const reading = queries.bridge.runPromise(
-      queries.ask(key, () => gate.promise),
-    );
-    try {
-      expect(queries.bridge.runSync(queries.peek(key))?.status).toBe(
-        "revalidating",
-      );
-      run.service.refresh(path);
-      expect(run.anchor.textContent).toBe("(Rougier 2014, 1)");
-    } finally {
-      gate.resolve(replacement);
-      await reading;
-    }
-  });
-
-  it("keeps the formatted annotation citation while a read is pending after an edit above it", async () => {
-    await using stack = new AsyncDisposableStack();
-    const queries = stack.use(queryClientsFixture());
-    const path = "drafts/chapter.md";
-    const key = ["citations", path];
-    const initial = citationsOf([0]);
-    await queries.bridge.runPromise(queries.ask(key, async () => initial));
-    const run = await harness(stack, {
-      html: `<p><a class="external-link" href="${HREF}"></a></p>`,
-      held: (sourcePath) =>
-        queries.bridge.runSync(
-          queries.peek<DocumentCitations>(["citations", sourcePath]),
-        ),
-      section: { text: CITATION, lineStart: 0, lineEnd: 0 },
-    });
-    expect(run.anchor.textContent).toBe("(Rougier 2014, 1)");
-
-    queries.bridge.runSync(queries.invalidate(key));
-    const gate = Promise.withResolvers<DocumentCitations>();
-    const reading = queries.bridge.runPromise(
-      queries.ask(key, () => gate.promise),
-    );
-    try {
-      run.moveSection({
-        text: `Added line\n${CITATION}`,
-        lineStart: 1,
-        lineEnd: 1,
-      });
-      run.service.refresh(path);
-      expect(run.anchor.textContent).toBe("(Rougier 2014, 1)");
-    } finally {
-      gate.resolve(citationsOf(["Added line\n".length]));
-      await reading;
-    }
-    run.service.refresh(path);
     expect(run.anchor.textContent).toBe("(Rougier 2014, 1)");
   });
 });

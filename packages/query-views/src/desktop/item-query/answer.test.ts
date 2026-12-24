@@ -1,8 +1,6 @@
-import type { AnswerEnv } from "#worker/item-query/answer.ts";
-import type { Diagnostic } from "#worker/item-query/contract.ts";
 import { it } from "@effect/vitest";
-import type { Scope } from "effect";
 import { Cause, Effect, Exit, Fiber, Scheduler } from "effect";
+import type { Scope } from "effect";
 import { StatementSync } from "node:sqlite";
 import type { CliData } from "obsidian";
 import { afterEach, describe, expect, vi } from "vitest";
@@ -18,24 +16,20 @@ import { connectClient } from "@zotlit/db/client/node";
 import { ItemQueryDatabase } from "@zotlit/db/item-query";
 import { ItemQueryScheduler } from "@zotlit/item-query";
 import {
-  anyOf,
-  arrayContaining,
-  stringContaining,
-} from "@zotlit/shared/__fixtures__/matchers";
-import { cannotFail } from "@zotlit/shared/cannot-fail";
-import {
   DEFAULT_LIBRARY_SCOPE,
   MY_LIBRARY_SCOPE,
 } from "@zotlit/zotero-reads/contract/library-scope.ts";
 import type { LibraryScope } from "@zotlit/zotero-reads/contract/library-scope.ts";
 
-import { answerText } from "#__fixtures__/item-query/answer-text.ts";
-import { workerQuery } from "#__fixtures__/item-query/worker-query.ts";
-import {
-  QUERY_COMMAND,
-  QUERY_SCHEMA_COMMAND,
-} from "#worker/item-query/contract.ts";
+import { answer, QueryOutputError } from "./answer.ts";
+import type { AnswerEnv, QueryWriter } from "./answer.ts";
+import { diagnostic, QUERY_COMMAND, QUERY_SCHEMA_COMMAND } from "./contract.ts";
+import type { Diagnostic } from "./contract.ts";
+import type { QueryReply } from "./worker-protocol.ts";
 
+import { workerQuery } from "#__fixtures__/item-query/worker-query.ts";
+
+/** The driver call under every statement of the borrowed client. */
 // oxlint-disable-next-line typescript/unbound-method -- applied to its statement in the test.
 const readRows = StatementSync.prototype.all;
 
@@ -45,13 +39,10 @@ afterEach(() => {
 
 const IDENTITY = {
   vault: { name: "Research", path: "/vaults/research" },
-  source: {
-    kind: "file" as const,
-    id: "source-1",
-    databasePath: "/zotero/zotero.sqlite",
-  },
+  source: { id: "source-1", databasePath: "/zotero/zotero.sqlite" },
 };
 
+/** The personal Library, most recently modified first, ties in key order. */
 const PERSONAL_BY_MODIFIED = [
   "ART2FULL",
   "UNI2CDE2",
@@ -65,11 +56,19 @@ const PERSONAL_BY_MODIFIED = [
   "CNF2TEXT",
 ];
 
+/**
+ * The environment of an answer, the Library Scope of its job, and the client
+ * of the database it reads.
+ */
 type TestDeps = Partial<AnswerEnv> & {
   client?: NodeDatabaseClient;
   scope?: LibraryScope;
 };
 
+/**
+ * An answer as a Query Job runs it: on the database of `client`, in the scope
+ * of the job, on the time-budget scheduler.
+ */
 function onJob<A>(
   client: NodeDatabaseClient,
   answer: Effect.Effect<A, never, ItemQueryDatabase | Scope.Scope>,
@@ -81,6 +80,7 @@ function onJob<A>(
   );
 }
 
+/** The query answer on `scenario`, as an Effect of the envelope text. */
 function queryOf(
   scenario: ScenarioDatabase<NodeDatabaseClient>,
   {
@@ -89,11 +89,11 @@ function queryOf(
     ...overrides
   }: TestDeps = {},
 ) {
-  const env: AnswerEnv = { identity: Effect.succeed(IDENTITY), ...overrides };
+  const env: AnswerEnv = { identity: IDENTITY, ...overrides };
   return (params: CliData = {}): Effect.Effect<string> =>
     onJob(
       client,
-      answerText(
+      answer(
         {
           schema: false,
           dataset: workerQuery(params).from,
@@ -103,7 +103,7 @@ function queryOf(
         },
         env,
       ),
-    );
+    ).pipe(Effect.map((reply: QueryReply) => reply.answer));
 }
 
 function setup(
@@ -122,6 +122,10 @@ function setup(
   };
 }
 
+/**
+ * Interrupts the run {@link exitOf} binds it to, as a cancel does, wherever
+ * that run is. A call before the run is bound interrupts it before it starts.
+ */
 interface Interrupt {
   (): void;
   bind(run: Fiber.Fiber<unknown>): void;
@@ -144,22 +148,26 @@ function interruptHandle(): Interrupt {
   );
 }
 
+/** Run `effect` to its exit; `interrupt` interrupts it wherever it is. */
 function exitOf<A>(
   effect: Effect.Effect<A>,
   interrupt: Interrupt,
 ): Effect.Effect<Exit.Exit<A>> {
   return Effect.gen(function* () {
+    // Scheduled, not started: the handle is bound before the run's first step.
     const run = yield* Effect.forkChild(effect, { startImmediately: false });
     interrupt.bind(run);
     return yield* Fiber.await(run);
   });
 }
 
+/** The scenario database, held for the case's scope. */
 const scenarioOf = (options?: Parameters<typeof openScenarioDatabase>[1]) =>
   Effect.acquireDisposable(
     Effect.sync(() => openScenarioDatabase(connectClient, options)),
   );
 
+/** The run ended by interruption alone. */
 function expectInterrupted<A, E>(exit: Exit.Exit<A, E>): void {
   expect(Exit.isFailure(exit) && Cause.hasInterruptsOnly(exit.cause)).toBe(
     true,
@@ -180,7 +188,7 @@ describe("zotlit:query without arguments", () => {
         const answer = yield* run();
 
         expect(answer).toMatchObject({
-          contractVersion: 4,
+          contractVersion: 3,
           command: QUERY_COMMAND,
           ok: true,
           identity: IDENTITY,
@@ -202,11 +210,16 @@ describe("zotlit:query without arguments", () => {
 });
 
 describe("zotlit:query answer", () => {
+  /**
+   * One tick per read leaves room for a resumed effect to make progress
+   * within the production slice budget.
+   */
   function fastClock() {
     let now = 0;
     vi.spyOn(performance, "now").mockImplementation(() => (now += 1));
   }
 
+  /** The bulk Library: more rows than the first chunk of an answer. */
   const BULK = { library: `group:${BULK_LIBRARY.groupID}`, limit: "all" };
 
   it.effect.each<CliData>([
@@ -247,6 +260,7 @@ describe("zotlit:query answer", () => {
           onAnswerStep: (ms) => steps.push(ms),
         })({ ...BULK, fields: '["title"]' });
 
+        // Each projection batch is encoded before the next batch is read.
         expect(JSON.parse(answer)).toMatchObject({ returnedCount: 600 });
         expect(steps.length).toBeGreaterThan(1);
       }),
@@ -311,6 +325,7 @@ describe("zotlit:query limit", () => {
   );
 });
 
+/** Both Libraries of the scenario, most recently modified first. */
 const BOTH_BY_MODIFIED = [
   "ART2FULLg4815",
   "ART2FULL",
@@ -373,7 +388,7 @@ describe("zotlit:query library", () => {
           ok: false,
           diagnostic: {
             code: "library-not-found",
-            report: { 0: stringContaining("999") },
+            report: { 0: expect.stringContaining("999") },
             details: { parameter: "library" },
           },
         });
@@ -429,6 +444,7 @@ describe("zotlit:query libraries", () => {
           fields: "[]",
         });
 
+        // My Library first, then the groups by ascending group ID.
         expect(answer.libraries).toEqual([
           PERSONAL_WIRE,
           BULK_GROUP_WIRE,
@@ -519,7 +535,7 @@ describe("zotlit:query libraries", () => {
           ok: false,
           diagnostic: {
             code: "library-not-found",
-            report: { 0: stringContaining("999") },
+            report: { 0: expect.stringContaining("999") },
             details: { parameter: "library" },
           },
         });
@@ -607,12 +623,12 @@ describe("zotlit:query default Libraries", () => {
         const answer = yield* run();
 
         expect(answer).toMatchObject({
-          contractVersion: 4,
+          contractVersion: 3,
           command: QUERY_COMMAND,
           ok: false,
           diagnostic: {
             code: "no-library-available",
-            hint: stringContaining("library="),
+            hint: expect.stringContaining("library="),
           },
         });
       }),
@@ -622,6 +638,7 @@ describe("zotlit:query default Libraries", () => {
     Effect.gen(function* () {
       const scenario = yield* scenarioOf();
       const { run } = setup(scenario, scoped(DEFAULT_LIBRARY_SCOPE));
+      // The group leaves the source: the borrowed copy decides.
       scenario.sqlite.exec("delete from groups where groupID = 4815");
 
       const answer = yield* run();
@@ -689,7 +706,7 @@ describe("zotlit:query fields", () => {
           code: "unknown-field",
           location: { argument: "fields", index: 1 },
           found: "nope",
-          hint: anyOf(String),
+          hint: expect.any(String),
         },
       });
     }),
@@ -774,7 +791,7 @@ describe("zotlit:query filter and sort", () => {
           diagnostic: {
             code: "wrong-argument-type",
             location: { argument: "filter", span: { from: 17, to: 18 } },
-            hint: anyOf(String),
+            hint: expect.any(String),
           },
         });
       }),
@@ -816,12 +833,11 @@ describe("zotlit:query borrowed source", () => {
     Effect.gen(function* () {
       const scenario = yield* scenarioOf();
       const source = {
-        kind: "file" as const,
         id: "leased-source",
         databasePath: "/leased/zotero.sqlite",
       };
       const { run } = setup(scenario, {
-        identity: Effect.succeed({ ...IDENTITY, source }),
+        identity: { ...IDENTITY, source },
       });
 
       const answer = yield* run();
@@ -852,7 +868,7 @@ describe("zotlit:query borrowed source", () => {
           diagnostic: {
             code: "database-error",
             severity: "error",
-            hint: anyOf(String),
+            hint: expect.any(String),
           },
         });
       }),
@@ -871,13 +887,13 @@ describe("zotlit:query borrowed source", () => {
         const answer = yield* run();
 
         expect(answer).toMatchObject({
-          contractVersion: 4,
+          contractVersion: 3,
           command: QUERY_COMMAND,
           ok: false,
           diagnostic: {
             code: "unsupported-database-layout",
-            report: { 0: stringContaining("fieldsCombined.custom") },
-            hint: anyOf(String),
+            report: { 0: expect.stringContaining("fieldsCombined.custom") },
+            hint: expect.any(String),
           },
         });
         expect((answer.diagnostic as Diagnostic).report[0]).toContain(
@@ -893,11 +909,10 @@ describe("zotlit:query borrowed source", () => {
         const scenario = yield* scenarioOf();
         const defect = new TypeError("boom");
         const { run } = setup(scenario, {
-          instrument: () =>
-            cannotFail("The test provokes a defect in the query", defect),
+          openOutput: () => Effect.die(defect),
         });
 
-        const exit = yield* Effect.exit(run());
+        const exit = yield* Effect.exit(run({ output: "/exports/items.json" }));
 
         expect(Exit.isFailure(exit)).toBe(true);
         const error = Exit.isFailure(exit)
@@ -906,7 +921,7 @@ describe("zotlit:query borrowed source", () => {
         expect(() => {
           throw error;
         }).toThrow("ZotLit Query failed with an internal error.");
-        expect(error).toMatchObject({ cause: { cause: defect } });
+        expect(error).toMatchObject({ cause: defect });
         expect(error).not.toMatchObject({ name: "AbortError" });
       }),
   );
@@ -958,10 +973,12 @@ describe("zotlit:query cancellation", () => {
       const interrupt = interruptHandle();
       const { query } = setup(scenario);
 
+      // A named Library starts execution without awaiting the default scope.
       interrupt();
 
-      const exit = yield* exitOf(query({ library: "personal" }), interrupt);
-      expectInterrupted(exit);
+      expectInterrupted(
+        yield* exitOf(query({ library: "personal" }), interrupt),
+      );
     }),
   );
 
@@ -970,14 +987,17 @@ describe("zotlit:query cancellation", () => {
       const scenario = yield* scenarioOf();
       const interrupt = interruptHandle();
       const { run, query } = setup(scenario);
+      // Warm the copy, then count the reads of one complete run.
       yield* run({ fields: '["title"]' });
       const read = vi.spyOn(StatementSync.prototype, "all");
       yield* run({ fields: '["title"]' });
       const complete = read.mock.calls.length;
       expect(complete).toBeGreaterThan(3);
 
+      // One tick per clock read exercises cancellation across scheduler pauses.
       let now = 0;
       vi.spyOn(performance, "now").mockImplementation(() => (now += 1));
+      // Interrupt inside the third database read of the query.
       const events: string[] = [];
       read.mockImplementation(function (this: StatementSync, ...values) {
         if (events.push("read") === 3) interrupt();
@@ -999,7 +1019,7 @@ function setupSchema(
 ) {
   const text = onJob(
     scenario.db,
-    answerText(
+    answer(
       {
         schema: true,
         dataset,
@@ -1007,8 +1027,8 @@ function setupSchema(
         pluginVersion: "2.2.0-beta.2",
         scope: MY_LIBRARY_SCOPE,
       },
-      { identity: Effect.succeed(IDENTITY) },
-    ),
+      { identity: IDENTITY },
+    ).pipe(Effect.map((reply: QueryReply) => reply.answer)),
   );
   return {
     text,
@@ -1042,8 +1062,8 @@ describe("zotlit:query-schema", () => {
         ];
         expect(schema).toMatchObject({
           ok: true,
-          contractVersion: 4,
-          datasets: { [dataset]: { fields: arrayContaining(fields) } },
+          contractVersion: 3,
+          datasets: { [dataset]: { fields: expect.arrayContaining(fields) } },
         });
       }),
   );
@@ -1065,7 +1085,7 @@ describe("zotlit:query-schema", () => {
           ok: false,
           diagnostic: {
             code: "unsupported-database-layout",
-            report: { 0: stringContaining("fieldsCombined.custom") },
+            report: { 0: expect.stringContaining("fieldsCombined.custom") },
           },
         });
       }),
@@ -1079,7 +1099,7 @@ it.effect(
       const scenario = yield* scenarioOf();
       const run = setup(scenario).run;
       const failed = yield* run({ filter: 'creators.lastName == "Smith"' });
-      expect(failed.contractVersion).toBe(4);
+      expect(failed.contractVersion).toBe(3);
       const diagnostic = failed.diagnostic as Diagnostic;
       expect(diagnostic.report[0]).toBe(diagnostic.message);
       expect(diagnostic.report.at(-1)).toBe(diagnostic.hint);
@@ -1119,7 +1139,7 @@ it.effect(
       const scenario = yield* scenarioOf();
       const { run, query } = setup(scenario);
       const text = yield* query({ filter: 'tags == "bulk"' });
-      const answer: unknown = JSON.parse(text);
+      const answer = JSON.parse(text);
       expect(answer).toMatchObject({
         ok: true,
         rows: [],
@@ -1145,29 +1165,166 @@ it.effect(
     }),
 );
 
-it.effect("answers grouped envelopes with exact counts", () =>
-  Effect.gen(function* () {
-    const scenario = yield* scenarioOf();
-    const { run } = setup(scenario);
-    const params = {
-      group: "library",
-      library: "all",
-      limit: "1",
-      fields: "[]",
-    };
-    const found = yield* run(params);
-    expect(found).toMatchObject({
-      request: { group: "library" },
-      totalCount: 12,
-      returnedCount: 2,
-      truncated: true,
-      groups: [
-        { value: "group:4815", count: 2 },
-        { value: "personal", count: 10 },
-      ],
-    });
-    expect(found).not.toHaveProperty("rows");
-  }),
+describe("zotlit:query export writer", () => {
+  /** The bulk Library: more rows than the first chunk of an answer. */
+  const BULK = {
+    library: `group:${BULK_LIBRARY.groupID}`,
+    limit: "all",
+    fields: '["title","tags"]',
+  };
+
+  /**
+   * The export of the bulk Library in the scope of a job, on its scheduler, to
+   * an in-memory writer. `events` records the life of the writer and the end of
+   * the scope.
+   */
+  function memoryExport(
+    scenario: ScenarioDatabase<NodeDatabaseClient>,
+    write: (count: number) => Effect.Effect<void, QueryOutputError>,
+  ) {
+    const events: string[] = [];
+    let writes = 0;
+    const openOutput = (): Effect.Effect<QueryWriter, never, Scope.Scope> =>
+      Effect.acquireRelease(
+        Effect.sync(() => events.push("open")),
+        () => Effect.sync(() => events.push("close")),
+      ).pipe(
+        Effect.as({
+          write: () =>
+            Effect.suspend(() => {
+              events.push("write");
+              return write(++writes);
+            }),
+        }),
+      );
+    const run = answer(
+      {
+        schema: false,
+        dataset: "items",
+        command: QUERY_COMMAND,
+        query: workerQuery({ ...BULK, output: "/exports/items.json" }),
+        scope: MY_LIBRARY_SCOPE,
+      },
+      { identity: IDENTITY, openOutput },
+    ).pipe(
+      Effect.scoped,
+      Effect.onExit(() => Effect.sync(() => events.push("scope-ended"))),
+      Effect.provideService(ItemQueryDatabase, { client: scenario.db }),
+      Effect.provideService(Scheduler.Scheduler, new ItemQueryScheduler()),
+    );
+    return { events, run };
+  }
+
+  it.effect(
+    "ends interrupted between two chunks and closes the writer before the scope ends",
+    () =>
+      Effect.gen(function* () {
+        const scenario = yield* scenarioOf();
+        seedBulkLibrary(scenario.sqlite, 600);
+        const interrupt = interruptHandle();
+        // The head, then the first chunk of rows: the interrupt comes there.
+        const { events, run } = memoryExport(scenario, (count) =>
+          Effect.sync(() => {
+            if (count === 2) interrupt();
+          }),
+        );
+
+        const exit = yield* exitOf(run, interrupt);
+
+        expect(
+          Exit.isFailure(exit) && Cause.hasInterruptsOnly(exit.cause),
+        ).toBe(true);
+        expect(events).toEqual([
+          "open",
+          "write",
+          "write",
+          "close",
+          "scope-ended",
+        ]);
+      }),
+  );
+
+  it.effect(
+    "answers output-error for a failed write and closes the writer before the scope ends",
+    () =>
+      Effect.gen(function* () {
+        const scenario = yield* scenarioOf();
+        seedBulkLibrary(scenario.sqlite, 600);
+        const { events, run } = memoryExport(scenario, (count) =>
+          count === 2
+            ? Effect.fail(
+                new QueryOutputError({
+                  diagnostic: diagnostic("output-error", "The disk is full."),
+                }),
+              )
+            : Effect.void,
+        );
+
+        const reply = yield* run;
+
+        expect(reply.receipt).toEqual({ kind: "inline" });
+        expect(JSON.parse(reply.answer)).toMatchObject({
+          ok: false,
+          diagnostic: {
+            code: "output-error",
+            report: { 0: "The disk is full." },
+          },
+        });
+        expect(events).toEqual([
+          "open",
+          "write",
+          "write",
+          "close",
+          "scope-ended",
+        ]);
+      }),
+  );
+});
+
+it.effect(
+  "answers and exports byte-identical grouped envelopes with exact counts",
+  () =>
+    Effect.gen(function* () {
+      const scenario = yield* scenarioOf();
+      let output = "";
+      const { run } = setup(scenario, {
+        openOutput: () =>
+          Effect.succeed({
+            write: (text) =>
+              Effect.sync(() => {
+                output += text;
+              }),
+          }),
+      });
+      const params = {
+        group: "library",
+        library: "all",
+        limit: "1",
+        fields: "[]",
+      };
+      const found = yield* run(params);
+      expect(found).toMatchObject({
+        request: { group: "library" },
+        totalCount: 12,
+        returnedCount: 2,
+        truncated: true,
+        groups: [
+          { value: "group:4815", count: 2 },
+          { value: "personal", count: 10 },
+        ],
+      });
+      expect(found).not.toHaveProperty("rows");
+      const receipt = yield* run({ ...params, output: "/exports/groups.json" });
+      expect(output).toBe(JSON.stringify(found, null, 2));
+      expect(receipt).toMatchObject({
+        request: { group: "library" },
+        totalCount: 12,
+        returnedCount: 2,
+        file: { bytes: Buffer.byteLength(output), format: "json" },
+      });
+      expect(receipt).not.toHaveProperty("rows");
+      expect(receipt).not.toHaveProperty("groups");
+    }),
 );
 
 it.effect(
@@ -1196,33 +1353,48 @@ it.effect(
     }),
 );
 
-it.effect("answers overlapping element groups with records counted once", () =>
-  Effect.gen(function* () {
-    const scenario = yield* scenarioOf();
-    const { run } = setup(scenario);
-    const params = {
-      group: "tags[].name",
-      filter: 'tags.contains("methods")',
-      library: "personal",
-      limit: "all",
-      fields: "[]",
-      sort: "key",
-    };
-    const found = yield* run(params);
-    expect(found).toMatchObject({
-      request: { group: "tags[].name" },
-      totalCount: 2,
-      returnedCount: 4,
-      truncated: false,
-      groups: [
-        {
-          value: "methods",
-          count: 2,
-          rows: [{ indexedKey: "ALS2CNFL" }, { indexedKey: "ART2FULL" }],
-        },
-        { value: "to-read", count: 1, rows: [{ indexedKey: "ART2FULL" }] },
-        { value: "To-Read", count: 1, rows: [{ indexedKey: "ART2FULL" }] },
-      ],
-    });
-  }),
+it.effect(
+  "answers and exports overlapping element groups with records counted once",
+  () =>
+    Effect.gen(function* () {
+      const scenario = yield* scenarioOf();
+      let output = "";
+      const { run } = setup(scenario, {
+        openOutput: () =>
+          Effect.succeed({
+            write: (text) =>
+              Effect.sync(() => {
+                output += text;
+              }),
+          }),
+      });
+      const params = {
+        group: "tags[].name",
+        filter: 'tags.contains("methods")',
+        library: "personal",
+        limit: "all",
+        fields: "[]",
+        sort: "key",
+      };
+      const found = yield* run(params);
+      // ART2FULL has the Tags methods, to-read, and To-Read; ALS2CNFL has methods.
+      expect(found).toMatchObject({
+        request: { group: "tags[].name" },
+        totalCount: 2,
+        returnedCount: 4,
+        truncated: false,
+        groups: [
+          {
+            value: "methods",
+            count: 2,
+            rows: [{ indexedKey: "ALS2CNFL" }, { indexedKey: "ART2FULL" }],
+          },
+          { value: "to-read", count: 1, rows: [{ indexedKey: "ART2FULL" }] },
+          { value: "To-Read", count: 1, rows: [{ indexedKey: "ART2FULL" }] },
+        ],
+      });
+      const receipt = yield* run({ ...params, output: "/exports/tags.json" });
+      expect(output).toBe(JSON.stringify(found, null, 2));
+      expect(receipt).toMatchObject({ totalCount: 2, returnedCount: 4 });
+    }),
 );

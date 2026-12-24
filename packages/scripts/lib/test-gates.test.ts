@@ -6,13 +6,14 @@ import {
   matchesNodeTest,
   projectCollection,
 } from "./test-gates.ts";
-import { domTestErrors } from "./test-policy.ts";
 
 const cwd = resolve("fixture/package");
 const defaults = {
   include: ["**/*.{test,spec}.?(c|m)[jt]s?(x)"],
   exclude: ["**/node_modules/**"],
 };
+// Failure modes: excludes and package boundaries narrow collection; defaults,
+// TSX/MTS, dotfiles, test.dir and project roots widen it only as configured.
 describe("gate collection matcher", () => {
   it.each([
     ["src/value.test.ts", true],
@@ -96,75 +97,4 @@ describe("gate collection matcher", () => {
       );
     },
   );
-});
-
-describe("DOM test placement", () => {
-  const empty = { projects: [], directives: [], files: [] };
-
-  it("accepts a node Vitest project and directive in a non-UI workspace", () => {
-    const file = "apps/docs/src/lib/menu.test.ts";
-    expect(
-      domTestErrors({
-        projects: [
-          {
-            config: "apps/docs/vitest.config.ts",
-            name: "unit",
-            environment: "node",
-          },
-        ],
-        directives: [{ file, line: 1, environment: "node" }],
-        files: [file],
-      }),
-    ).toEqual([]);
-  });
-
-  it.each(["happy-dom", "./vitest.env.custom.ts"])(
-    "rejects a %s Vitest project in the docs site",
-    (environment) => {
-      const projects = [
-        {
-          config: "apps/docs/vitest.config.ts",
-          name: "dom",
-          environment,
-        },
-      ];
-      expect(domTestErrors({ ...empty, projects })).toEqual([
-        expect.stringMatching(
-          /apps\/docs\/vitest\.config\.ts: Vitest project dom.*policies\/ui-testing\.md/,
-        ),
-      ]);
-    },
-  );
-
-  it.each(["happy-dom", "./vitest.env.happy-dom-native-response.ts"])(
-    "accepts a %s Vitest project in a UI workspace",
-    (environment) => {
-      const projects = [
-        { config: "packages/ui/vitest.config.ts", environment },
-      ];
-      expect(domTestErrors({ ...empty, projects })).toEqual([]);
-    },
-  );
-
-  it.each(["jsdom", "./vitest.env.custom.ts"])(
-    "rejects a %s environment directive in a non-UI workspace",
-    (environment) => {
-      const file = "apps/docs/src/lib/menu.test.ts";
-      const tree = {
-        projects: [],
-        directives: [{ file, line: 1, environment }],
-        files: [file],
-      };
-      expect(domTestErrors(tree)).toEqual([
-        expect.stringContaining(`${file}:1: ${environment} environment`),
-      ]);
-    },
-  );
-
-  it("rejects a component test file in the docs site", () => {
-    const file = "apps/docs/src/components/sidebar.test.tsx";
-    expect(domTestErrors({ ...empty, files: [file] })).toEqual([
-      expect.stringContaining(`${file}: docs component test`),
-    ]);
-  });
 });

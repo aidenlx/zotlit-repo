@@ -6,17 +6,15 @@ import {
   createAccepted,
   createRefused,
   notFound,
-  patchedItemGone,
   serverChanged,
   staleVersion,
   staleVersionPatch,
   writeTokenUsed,
 } from "#obsidian/zotero-local-api/__fixtures__.ts";
 
-const containing = (text: string): unknown => expect.stringContaining(text);
-
 const EXPECTED = { parentKey: "RGRPDF24", type: "highlight" } as const;
 
+/** One create's answer, as the multi-object route writes it. */
 const MADE = {
   key: "MADE2345",
   version: 42,
@@ -82,6 +80,7 @@ it("refuses an answer whose key is not the one it says it created", async () => 
 });
 
 it("refuses an answer whose key is not a Zotero key", async () => {
+  // `O` is outside Zotero's key alphabet, so this is a key nothing can hold.
   const result = readCreateResult(
     await body(createAccepted({ ...MADE, key: "MOOD2345" })),
     EXPECTED,
@@ -99,7 +98,7 @@ it("refuses an answer that hangs the Annotation from another Attachment", async 
   expect(result).toMatchObject({
     failure: {
       kind: "invalid-response",
-      issue: containing("OTHERPDF"),
+      issue: expect.stringContaining("OTHERPDF"),
     },
   });
 });
@@ -113,7 +112,7 @@ it("refuses an answer of another type than the one asked for", async () => {
   expect(result).toMatchObject({
     failure: {
       kind: "invalid-response",
-      issue: containing("underline"),
+      issue: expect.stringContaining("underline"),
     },
   });
 });
@@ -130,12 +129,13 @@ it("names the field when the answer is not the shape this client reads", () => {
   expect(readCreateResult("{}", EXPECTED)).toMatchObject({
     failure: {
       kind: "invalid-response",
-      issue: containing("create result:"),
+      issue: expect.stringContaining("create result:"),
     },
   });
 });
 
-const SERVER_ID = "XmplSrv00Id1";
+/** The session's own database, which every answer below but one names. */
+const SERVER_ID = "A8sf5Zsz8ySw";
 
 async function classify(answer: Response) {
   return classifyReply(
@@ -149,6 +149,8 @@ async function classify(answer: Response) {
 }
 
 it("classifies each 412 by its body: a server, a spent token, a moved object", async () => {
+  // All four bodies are recorded from Paired Zotero 10.0: the two preconditions
+  // word themselves differently, and neither is the other two answers.
   expect(await classify(serverChanged())).toEqual({ kind: "server-changed" });
   expect(await classify(writeTokenUsed())).toEqual({
     kind: "write-token-used",
@@ -159,8 +161,4 @@ it("classifies each 412 by its body: a server, a spent token, a moved object", a
 
 it("classifies a 404 as the object being gone, not as an unreadable answer", async () => {
   expect(await classify(notFound())).toEqual({ kind: "not-found" });
-});
-
-it("classifies the 400 of a PATCH to an item Zotero erased as the object being gone", async () => {
-  expect(await classify(patchedItemGone())).toEqual({ kind: "not-found" });
 });

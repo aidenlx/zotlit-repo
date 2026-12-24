@@ -1,9 +1,10 @@
 import type { ZoteroDatabase } from "#client/database.ts";
-import type { SQLWrapper } from "drizzle-orm";
 import { and, eq, sql } from "drizzle-orm";
+import type { SQLWrapper } from "drizzle-orm";
 
 import { unindexed } from "./database.ts";
 
+// Leaf predicates shared by Item, Attachment, and Annotation candidate readers.
 import { items, itemTags, tags } from "#drizzle/schema.ts";
 
 export function candidateTag(

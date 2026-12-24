@@ -1,30 +1,36 @@
+// Fumadocs' framework and i18n providers, wired to TanStack Router and Paraglide.
+
 import {
   Link,
   useParams,
   useRouter,
   useRouterState,
 } from "@tanstack/react-router";
-import type { Framework } from "fumadocs-core/framework";
 import { FrameworkProvider } from "fumadocs-core/framework";
+import type { Framework } from "fumadocs-core/framework";
 import { i18nProvider, uiTranslations } from "fumadocs-ui/i18n";
 import { RootProvider } from "fumadocs-ui/provider/base";
-import type { ReactNode } from "react";
 import { useMemo, useRef } from "react";
+import type { ReactNode } from "react";
 
-import { DocsImage } from "#components/docs-image.tsx";
-import { fumadocsTranslations } from "#lib/fumadocs-translations.ts";
-import { i18n } from "#lib/i18n.ts";
-import { rememberLanguageChoice } from "#lib/language-choice.ts";
+import { DocsImage } from "@/components/docs-image.tsx";
+import { fumadocsTranslations } from "@/lib/fumadocs-translations.ts";
+import { i18n } from "@/lib/i18n.ts";
+import { rememberLanguageChoice } from "@/lib/language-choice.ts";
 import {
   deLocalizeHref,
   getLocale,
   isLocale,
   setLocale,
-} from "#paraglide/runtime.js";
+} from "@/paraglide/runtime.js";
 
+/**
+ * Fumadocs' TanStack adapter with the public pathname. Router rewrites keep
+ * route matching unprefixed, while Fumadocs' locale trees use public URLs.
+ * Keep the package adapter's stable pathname during pending navigation.
+ */
 const framework: Framework = {
   Link({ href = "#", prefetch = true, ...props }) {
-    if (href.startsWith("#")) return <a href={href} {...props} />;
     return (
       <Link
         to={
@@ -72,6 +78,7 @@ const framework: Framework = {
   },
 };
 
+/** Native language controls and search, with Paraglide owning locale changes. */
 export function LocaleProvider({ children }: { children: ReactNode }) {
   const translations = i18n
     .translations()
@@ -87,6 +94,7 @@ export function LocaleProvider({ children }: { children: ReactNode }) {
           ...i18nProvider(translations, getLocale()),
           onLocaleChange(locale) {
             if (!isLocale(locale)) return;
+            // Choosing English here also stops the Chinese-edition suggestion.
             rememberLanguageChoice(locale);
             void setLocale(locale);
           },

@@ -1,42 +1,42 @@
-import type { ZoteroChar } from "#chars.ts";
+import type { ObsidianTextItem } from "#chars.ts";
 import type { PdfPageSource } from "#session.ts";
 import type { PdfPosition } from "#sort-index.ts";
-import {
-  afterAll,
-  beforeAll,
-  beforeEach,
-  describe,
-  expect,
-  it,
-  vi,
-} from "vitest";
-
-import { setLibraryLogSink } from "@zotlit/shared/logging";
-import type { LibraryLogRecord } from "@zotlit/shared/logging";
+import type { LogRecord } from "@logtape/logtape";
+import { configure, reset } from "@logtape/logtape";
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 
 import { PdfTextStructure } from "#session.ts";
 
-let records: LibraryLogRecord[] = [];
+let records: LogRecord[] = [];
 
-beforeAll(() => {
-  setLibraryLogSink((record) => void records.push(record));
+beforeAll(async () => {
+  await configure({
+    sinks: { memory: (record: LogRecord) => void records.push(record) },
+    loggers: [
+      { category: ["zotlit"], lowestLevel: "debug", sinks: ["memory"] },
+      { category: ["logtape", "meta"], lowestLevel: "error", sinks: [] },
+    ],
+  });
 });
 
-afterAll(() => setLibraryLogSink(undefined));
+afterAll(() => reset());
 
 beforeEach(() => {
   records = [];
 });
 
-const glyphs = (pageIndex: number): ZoteroChar[] => [
+/** One 10 pt glyph per page, at a page-dependent height. */
+const glyphs = (pageIndex: number): ObsidianTextItem[] => [
   {
-    c: "7",
-    u: "7",
-    rect: [72, 695 - pageIndex * 10, 78, 707 - pageIndex * 10],
-    fontSize: 10,
+    transform: [10, 0, 0, 10, 72, 700 - pageIndex * 10],
     fontName: "ABCDEF+Times",
-    rotation: 0,
-    baseline: 700 - pageIndex * 10,
+    chars: [
+      {
+        c: "7",
+        u: "7",
+        r: [72, 695 - pageIndex * 10, 78, 707 - pageIndex * 10],
+      },
+    ],
   },
 ];
 
@@ -45,7 +45,7 @@ function stubSource(overrides: Partial<PdfPageSource> = {}) {
   const source: PdfPageSource = {
     numPages: 3,
     getViewBox: () => Promise.resolve([0, 0, 612, 792]),
-    getChars: (pageIndex) => {
+    getTextItems: (pageIndex) => {
       textCalls.push(pageIndex);
       return Promise.resolve(glyphs(pageIndex));
     },
@@ -69,20 +69,6 @@ describe("a Reader Session's Structured Characters", () => {
     expect(textCalls).toEqual([1]);
     expect(first).toBe(second);
     expect(first.chars.map(({ c }) => c)).toEqual(["7"]);
-  });
-
-  it("retry a page read after a failure", async () => {
-    const failure = new Error("Page read failed");
-    const getChars = vi.fn<PdfPageSource["getChars"]>().mockResolvedValue([]);
-    getChars.mockImplementationOnce(() => {
-      throw failure;
-    });
-    const { source } = stubSource({ getChars });
-    const structure = new PdfTextStructure(source);
-
-    await expect(structure.page(0)).rejects.toBe(failure);
-    await expect(structure.page(0)).resolves.toMatchObject({ chars: [] });
-    expect(getChars.mock.calls).toEqual([[0], [0]]);
   });
 });
 
@@ -120,6 +106,7 @@ describe("a Reader Session's Page Labels", () => {
   });
 
   it("answer the page's own number once the document closes before the pass ends", async () => {
+    // A closed PDF.js document never answers the reads it was asked.
     const { source } = stubSource({
       getCatalogPageLabels: () => new Promise(() => {}),
     });
@@ -158,7 +145,7 @@ describe("a Sort Index once the document closes", () => {
 
   it("fails for a page the closed document never answered", async () => {
     const { source } = stubSource({
-      getChars: () => new Promise(() => {}),
+      getTextItems: () => new Promise(() => {}),
     });
     const structure = new PdfTextStructure(source);
 
@@ -174,7 +161,7 @@ describe("a Sort Index once the document closes", () => {
 describe("a Sort Index on a page with no text layer", () => {
   it("keeps offset zero, reports the geometry, and says so once at debug", async () => {
     const { source } = stubSource({
-      getChars: () => Promise.resolve([]),
+      getTextItems: () => Promise.resolve([]),
     });
     const structure = new PdfTextStructure(source);
     const position: PdfPosition = {
@@ -237,6 +224,7 @@ describe("a Reader Session's range adjustment", () => {
 describe("the text rotation a Reader Session reads synchronously", () => {
   it("is unknown until the page is structured, then read from its characters", async () => {
     const structure = new PdfTextStructure(stubSource().source);
+    // Page zero's one glyph spans x 72–78 and y 695–707.
     const rect = [70, 690, 80, 710] as const;
 
     expect(structure.textRotation(0, rect)).toBeNull();

@@ -34,16 +34,16 @@ layer(NodeFileSystem.layer)("copyAttachments", (it) => {
       const mtime = 1_704_067_200;
       yield* Effect.promise(() => utimes(source, mtime, mtime));
 
-      const copyAttachmentsResult = yield* copyAttachments([
-        { source: { kind: "path", path: source }, dest },
-      ]);
-      expect(copyAttachmentsResult).toEqual({
+      expect(
+        yield* copyAttachments([
+          { source: { kind: "path", path: source }, dest },
+        ]),
+      ).toEqual({
         copied: 1,
         skipped: 0,
         missing: 0,
       });
-      const file = yield* Effect.promise(() => readFile(dest, "utf8"));
-      expect(file).toBe("image");
+      expect(yield* Effect.promise(() => readFile(dest, "utf8"))).toBe("image");
 
       const [sourceStat, destStat] = yield* Effect.promise(() =>
         Promise.all([stat(source), stat(dest)]),
@@ -51,10 +51,11 @@ layer(NodeFileSystem.layer)("copyAttachments", (it) => {
       expect(destStat.size).toBe(sourceStat.size);
       expect(destStat.mtimeMs).toBe(sourceStat.mtimeMs);
 
-      const secondCopy = yield* copyAttachments([
-        { source: { kind: "path", path: source }, dest },
-      ]);
-      expect(secondCopy).toEqual({
+      expect(
+        yield* copyAttachments([
+          { source: { kind: "path", path: source }, dest },
+        ]),
+      ).toEqual({
         copied: 0,
         skipped: 1,
         missing: 0,
@@ -69,13 +70,14 @@ layer(NodeFileSystem.layer)("copyAttachments", (it) => {
         const source = join(dir, "source.png");
         const dest = join(dir, "dest.png");
         yield* Effect.promise(() => writeFile(source, "image"));
+        // Half a millisecond past 2024-01-01T00:00:00Z: a file the system
+        // stamps, not one Zotero sync stamped to whole milliseconds.
         const mtime = 1_704_067_200.0005;
         yield* Effect.promise(() => utimes(source, mtime, mtime));
         const item = { source: { kind: "path", path: source }, dest } as const;
 
         yield* copyAttachments([item]);
-        const copyAttachmentsResult = yield* copyAttachments([item]);
-        expect(copyAttachmentsResult).toEqual({
+        expect(yield* copyAttachments([item])).toEqual({
           copied: 0,
           skipped: 1,
           missing: 0,
@@ -91,20 +93,18 @@ layer(NodeFileSystem.layer)("copyAttachments", (it) => {
         const presentDest = join(dir, "present-dest.png");
         yield* Effect.promise(() => writeFile(present, "image"));
 
-        const copyAttachmentsResult = yield* copyAttachments([
-          {
-            source: { kind: "path", path: join(dir, "missing.png") },
-            dest: join(dir, "missing-dest.png"),
-          },
-          { source: { kind: "path", path: present }, dest: presentDest },
-        ]);
-        expect(copyAttachmentsResult).toEqual({
-          copied: 1,
-          skipped: 0,
-          missing: 1,
-        });
-        const file = yield* Effect.promise(() => readFile(presentDest, "utf8"));
-        expect(file).toBe("image");
+        expect(
+          yield* copyAttachments([
+            {
+              source: { kind: "path", path: join(dir, "missing.png") },
+              dest: join(dir, "missing-dest.png"),
+            },
+            { source: { kind: "path", path: present }, dest: presentDest },
+          ]),
+        ).toEqual({ copied: 1, skipped: 0, missing: 1 });
+        expect(yield* Effect.promise(() => readFile(presentDest, "utf8"))).toBe(
+          "image",
+        );
       }),
   );
 
@@ -115,20 +115,20 @@ layer(NodeFileSystem.layer)("copyAttachments", (it) => {
         const source = join(dir, "source.png");
         const dest = join(dir, "dest.png");
         yield* Effect.promise(() => writeFile(source, "image"));
+        // Seconds since the epoch (2024-01-01T00:00:00Z), the form `utimes`
+        // takes alongside a `Date`.
         const mtimeSeconds = 1_704_067_200;
         yield* Effect.promise(() => utimes(source, mtimeSeconds, mtimeSeconds));
         const handle = yield* (yield* FileSystem.FileSystem).open(source);
 
-        const copyAttachmentsResult = yield* copyAttachments([
-          { source: { kind: "handle", handle }, dest },
-        ]);
-        expect(copyAttachmentsResult).toEqual({
-          copied: 1,
-          skipped: 0,
-          missing: 0,
-        });
-        const file = yield* Effect.promise(() => readFile(dest, "utf8"));
-        expect(file).toBe("image");
+        expect(
+          yield* copyAttachments([
+            { source: { kind: "handle", handle }, dest },
+          ]),
+        ).toEqual({ copied: 1, skipped: 0, missing: 0 });
+        expect(yield* Effect.promise(() => readFile(dest, "utf8"))).toBe(
+          "image",
+        );
         expect((yield* Effect.promise(() => stat(dest))).mtimeMs).toBe(
           mtimeSeconds * 1000,
         );

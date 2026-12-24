@@ -1,8 +1,13 @@
+// The dedicated workbench window, as Effects over the Workspace tag: "Open
+// template workbench" and Customize show the editor with both side panels, in
+// a window of its own. A leaf stays outside the tag: its view state is set
+// through the leaf itself.
 import { Deferred, Effect } from "effect";
+import type { Cause } from "effect";
 import type { ViewState, WorkspaceLeaf } from "obsidian";
 
-import type { RevealLeafFailed } from "@zotlit/obsidian-kit/obsidian-workspace.ts";
 import { Workspace } from "@zotlit/obsidian-kit/obsidian-workspace.ts";
+import { showPreview } from "@zotlit/workbench/ui";
 
 import {
   TEMPLATE_WORKBENCH_VIEW_TYPE,
@@ -10,29 +15,27 @@ import {
 } from "./view.tsx";
 
 import { inLayoutTurn } from "#core/editor/layout-turn.ts";
-import { ObsidianViewFailed } from "#obsidian/view/errors.ts";
-import { showPreview } from "#obsidian/workbench-ui/index.tsx";
 
 type ProfileSource = { file: string | null; defaultProfile: boolean };
 
-type WorkbenchLayoutError = ObsidianViewFailed | RevealLeafFailed;
-
+/** The layout open in progress for each editor, which a second open joins. */
 const editorOpenings = new WeakMap<
   TemplateWorkbenchView,
-  Deferred.Deferred<void, WorkbenchLayoutError>
+  Deferred.Deferred<void, Cause.UnknownError>
 >();
 
-export const viewCall = <A>(call: () => Promise<A>) =>
-  Effect.tryPromise({
-    try: call,
-    catch: (cause) => ObsidianViewFailed.make({ cause }),
-  });
-
+/** Sets `leaf`'s view state through the leaf, which the Workspace tag does not wrap. */
 export const setLeafState = (leaf: WorkspaceLeaf, state: ViewState) =>
-  viewCall(() => leaf.setViewState(state));
+  Effect.tryPromise(() => leaf.setViewState(state));
 
+/** The size of the window a workbench opens in or moves into. */
 export const WORKBENCH_WINDOW = { width: 1440, height: 900 } as const;
 
+/**
+ * The editor of this Profile in a window of its own, which is where a saved
+ * dedicated workbench window restores. Restored leaves load first, so a
+ * deferred one is read before it is passed over.
+ */
 export const findWorkbenchLayout = Effect.fn(
   "TemplateWorkbench.findWorkbenchLayout",
 )(function* (source: ProfileSource, requesting?: TemplateWorkbenchView) {
@@ -49,7 +52,7 @@ export const findWorkbenchLayout = Effect.fn(
         !(source.defaultProfile && (state.defaultDraft || state.file))
       )
         continue;
-      yield* viewCall(() => leaf.loadIfDeferred());
+      yield* Effect.tryPromise(() => leaf.loadIfDeferred());
     }
     const candidate = leaf.view;
     if (!(candidate instanceof TemplateWorkbenchView)) continue;
@@ -63,13 +66,20 @@ export const findWorkbenchLayout = Effect.fn(
   return null;
 });
 
+/**
+ * Reveal the Profile's workbench window, or move this editor into one, and
+ * show both side panels there. A second open of the same editor joins the one
+ * in progress.
+ */
 export const openWorkbenchLayout = (
   editor: TemplateWorkbenchView,
-): Effect.Effect<void, WorkbenchLayoutError, Workspace> =>
+): Effect.Effect<void, Cause.UnknownError, Workspace> =>
+  // The entry and its release are set up before an interrupt can land, so an
+  // open interrupted as it starts still frees the editor for the next open.
   Effect.uninterruptibleMask((restore) => {
     const pending = editorOpenings.get(editor);
     if (pending) return restore(Deferred.await(pending));
-    const opening = Deferred.makeUnsafe<void, WorkbenchLayoutError>();
+    const opening = Deferred.makeUnsafe<void, Cause.UnknownError>();
     editorOpenings.set(editor, opening);
     return restore(inLayoutTurn(arrangeWorkbench(editor))).pipe(
       Effect.onExit((exit) =>
@@ -121,6 +131,7 @@ const arrangeWorkbench = Effect.fn("TemplateWorkbench.arrangeWorkbench")(
   },
 );
 
+/** Show the Preview of `editor`, reveal its leaf and give it the focus. */
 const showWorkbench = Effect.fn("TemplateWorkbench.showWorkbench")(function* (
   editor: TemplateWorkbenchView,
 ) {

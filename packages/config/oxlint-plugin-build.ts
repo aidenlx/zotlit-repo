@@ -1,11 +1,14 @@
-import { regex } from "arkregex";
+// zotlit-build: keeps the Obsidian plugin's build honest about its inputs.
+// no-undeclared-env follows the modules vite.config.ts loads and requires
+// every process.env it reads to be declared for Turbo. no-app-path keeps a
+// package's modules and stylesheets from naming a path inside `apps/`. Rule
+// tests: oxlint-plugin-build.test.ts.
 import { existsSync, readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { dirname, join, matchesGlob, resolve, sep } from "node:path";
+import { parseSync } from "oxc-parser";
 import type { Expression } from "oxc-parser";
-import { parseSync, Visitor as ProgramVisitor } from "oxc-parser";
 import type { RuleTester } from "oxlint/plugins-dev";
-import postcss from "postcss";
 
 type Rule = Parameters<RuleTester["run"]>[1];
 type Visitor = ReturnType<NonNullable<Rule["create"]>>;
@@ -41,6 +44,7 @@ function staticString(
   return undefined;
 }
 
+/** Imported constant keys use the exporting module's literal declaration. */
 function importedString(
   specifier: string,
   importer: string,
@@ -65,13 +69,14 @@ function importedString(
   return undefined;
 }
 
+/** Follow workspace build imports, including re-exports, without executing them. */
 export function buildModules(entry: string): Set<string> {
   const files = new Set<string>();
   const visit = (file: string) => {
     if (files.has(file)) return;
     files.add(file);
     const parsed = parseSync(file, readFileSync(file, "utf8"));
-    if (parsed.errors.length > 0)
+    if (parsed.errors.length)
       throw new Error(`Cannot parse build module ${file}`);
     const imports = parsed.program.body.flatMap((node) =>
       node.type === "ImportDeclaration" ||
@@ -84,12 +89,6 @@ export function buildModules(entry: string): Set<string> {
           : []
         : [],
     );
-    new ProgramVisitor({
-      ImportExpression(node) {
-        const specifier = staticString(node.source);
-        if (specifier !== undefined) imports.push(specifier);
-      },
-    }).visit(parsed.program);
     for (const specifier of imports) {
       if (
         !(
@@ -125,6 +124,14 @@ function propertyName(node: Member): string | undefined {
   return undefined;
 }
 
+/**
+ * A `process.env` read in a module the Obsidian build loads must appear in the
+ * env list of each Turbo task that builds the plugin (`build:dev`, `dev`).
+ * Turbo hashes only declared variables, so an undeclared one lets a cached
+ * build replay with the wrong value. Writes, and the GitHub token variables,
+ * are exempt. The factory lets RuleTester supply a small build graph and task
+ * declarations.
+ */
 export function undeclaredEnvRule(policy: BuildPolicy): Rule {
   return {
     meta: {
@@ -151,6 +158,7 @@ export function undeclaredEnvRule(policy: BuildPolicy): Rule {
             env.object.name !== "process"
           )
             return;
+          // Assignment targets write an environment value rather than read it.
           if (
             node.parent.type === "AssignmentExpression" &&
             node.parent.left === node &&
@@ -161,7 +169,7 @@ export function undeclaredEnvRule(policy: BuildPolicy): Rule {
           if (!name && node.computed && node.property.type === "Identifier") {
             for (
               let scope = context.sourceCode.getScope(node);
-              scope != null;
+              scope;
               scope = scope.upper!
             ) {
               const variable = scope.set.get(node.property.name);
@@ -204,7 +212,7 @@ export function undeclaredEnvRule(policy: BuildPolicy): Rule {
                 ),
             )
             .map(([task]) => task);
-          if (missing.length > 0)
+          if (missing.length)
             context.report({
               node,
               messageId: "undeclared",
@@ -216,31 +224,19 @@ export function undeclaredEnvRule(policy: BuildPolicy): Rule {
   };
 }
 
-const STYLESHEET_AT_RULES = new Set([
-  "import",
-  "reference",
-  "source",
-  "plugin",
-  "config",
-]);
-const stylesheetParam = regex(
-  "^(?:not\\s+)?(?:url\\(\\s*)?([\"']?)(?<path>[^\"'()\\s]+)\\1",
-);
-
-function stylesheetPaths(css: string): string[] {
-  const paths: string[] = [];
-  postcss.parse(css).walkAtRules((rule) => {
-    if (!STYLESHEET_AT_RULES.has(rule.name)) return;
-    const path = stylesheetParam.exec(rule.params)?.groups.path;
-    if (path) paths.push(path);
-  });
-  return paths;
-}
-
+/**
+ * A file of a package names no path inside `apps/`: a package builds and tests
+ * from its own source and its dependencies, and a host composes it. The rule
+ * resolves each relative module specifier of a file under `<root>/packages/`,
+ * and the `@import`, `@reference` and `@source` paths of each stylesheet that
+ * file imports, and reports one that lands under `<root>/apps/`.
+ */
 export function appPathRule({ root }: { root: string }): Rule {
   const packages = join(root, "packages") + sep;
   const apps = join(root, "apps") + sep;
   const inApps = (path: string) => path.startsWith(apps);
+  const STYLESHEET_PATH =
+    /@(?:import|reference|source)\s+(?:url\()?["']([^"']+)["']/g;
   return {
     meta: {
       type: "problem",
@@ -271,12 +267,14 @@ export function appPathRule({ root }: { root: string }): Rule {
           return;
         }
         if (!target.endsWith(".css") || !existsSync(target)) return;
-        for (const path of stylesheetPaths(readFileSync(target, "utf8"))) {
-          if (path.startsWith(".") && inApps(resolve(dirname(target), path)))
+        for (const [, path] of readFileSync(target, "utf8").matchAll(
+          STYLESHEET_PATH,
+        )) {
+          if (path!.startsWith(".") && inApps(resolve(dirname(target), path!)))
             context.report({
               node: node as never,
               messageId: "stylesheet",
-              data: { path },
+              data: { path: path! },
             });
         }
       };

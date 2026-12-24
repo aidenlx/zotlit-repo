@@ -1,5 +1,8 @@
+// Outcome notices of the note links: what each refused link, early exit or
+// failure of a link-started run tells the user.
+
 import type { BatchUpdateResult } from "#desktop/note-feature/update-batch.ts";
-import { Effect, Schema } from "effect";
+import { Effect } from "effect";
 import type { App } from "obsidian";
 
 import { Notifier, reportOutcome } from "@zotlit/obsidian-kit/notifier.ts";
@@ -13,7 +16,6 @@ import { linkOutcomeNotices } from "@zotlit/plugin-services/obsidian/protocol/no
 
 import { NoteLinkOutcome } from "./outcome.ts";
 
-import { BatchUpdateRefusedError } from "#desktop/note-feature/update-batch.ts";
 import { noteOperationDiagnosticNotice } from "#desktop/note-feature/update-single.ts";
 import {
   batchImportAllToast,
@@ -21,6 +23,11 @@ import {
   importNotices,
 } from "#desktop/note-import/batch-import-notices.ts";
 
+/**
+ * Show the notice of a note link's outcome: a refusal shows its message; a
+ * run reports its result for 2 s or its failure for 4 s, as
+ * {@link reportOutcome} does. An ignored link and an open show none.
+ */
 export const showNoteLinkOutcome = Effect.fn("protocol.showNoteLinkOutcome")(
   function* (outcome: NoteLinkOutcome, options: { readonly app?: App }) {
     const notifier = yield* Notifier;
@@ -40,16 +47,11 @@ export const showNoteLinkOutcome = Effect.fn("protocol.showNoteLinkOutcome")(
   },
 );
 
+/** A batch update's notices: the early-exit outcomes; a failure shows none. */
 const batchUpdateToast: OutcomeCopy<BatchUpdateResult> = {
   success: batchUpdateNotice,
-  error: batchUpdateErrorNotice,
+  error: () => undefined,
 };
-
-function batchUpdateErrorNotice(error: unknown): string {
-  return Schema.is(BatchUpdateRefusedError)(error)
-    ? error.message
-    : m.batch_update_run_failed();
-}
 
 function batchUpdateNotice(result: BatchUpdateResult): string | undefined {
   switch (result.outcome) {
@@ -80,7 +82,8 @@ function updateAllNotice(result: BatchUpdateResult): string | undefined {
   }
 }
 
+/** An update-all link's notices: the early-exit outcomes; a failure shows none. */
 const updateAllToast: OutcomeCopy<BatchUpdateResult> = {
   success: updateAllNotice,
-  error: batchUpdateErrorNotice,
+  error: () => undefined,
 };

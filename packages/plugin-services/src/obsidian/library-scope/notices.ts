@@ -1,6 +1,8 @@
-import type { Scope } from "effect";
+// UI seam for Library Scope: the warn-once notice for a broken saved value.
 import { Effect, Layer } from "effect";
+import type { Scope } from "effect";
 
+import { BaseNotice } from "@zotlit/obsidian-kit/notice.ts";
 import { Notifier } from "@zotlit/obsidian-kit/notifier.ts";
 import type { NoticeHandle } from "@zotlit/obsidian-kit/notifier.ts";
 import { revealSetting } from "@zotlit/obsidian-kit/open-settings.ts";
@@ -17,6 +19,12 @@ interface LibraryScopeNoticeCopy {
   openSettings: () => void;
 }
 
+/**
+ * Show one notice while the saved Library Scope is broken, and arm it again
+ * once the value is repaired. The Settings warning is the persistent half of
+ * the pair; this is the one-off half. The notice's action reveals the Library
+ * scope row so the user can repair it.
+ */
 export const layerLibraryScopeNotices = Layer.effectDiscard(
   Effect.gen(function* () {
     const host = yield* PluginHost;
@@ -32,6 +40,12 @@ export const layerLibraryScopeNotices = Layer.effectDiscard(
   }),
 );
 
+/**
+ * Watch the notice lifecycle without coupling its trigger to rendering. One
+ * notice per broken spell: a repair hides it and re-arms the next one, so a
+ * user who breaks the value again is told again. The open notice hides when
+ * the Scope closes.
+ */
 export function watchLibraryScopeInvalid<R>(
   scope: Pick<LibraryScope["Service"], "invalid" | "changes">,
   showNotice: Effect.Effect<NoticeHandle, never, R>,
@@ -69,12 +83,23 @@ export const showLibraryScopeInvalid = Effect.fn(
   "LibraryScopeNotices.showLibraryScopeInvalid",
 )(function* (copy: LibraryScopeNoticeCopy) {
   const notifier = yield* Notifier;
-  return yield* notifier.show(
-    {
-      title: copy.title,
-      lines: [copy.explanation],
-      actions: [{ label: copy.action, run: copy.openSettings }],
-    },
+  const run = Effect.runSyncWith(yield* Effect.context<never>());
+  let notice: NoticeHandle | null = null;
+  notice = yield* notifier.show(
+    BaseNotice.render((renderer) => {
+      renderer.setTitle(copy.title);
+      renderer.addText(copy.explanation);
+      renderer.addAction((button) => {
+        button
+          .setButtonText(copy.action)
+          .setCta()
+          .onClick(() => {
+            if (notice) run(notice.hide);
+            copy.openSettings();
+          });
+      });
+    }),
     { duration: 0 },
   );
+  return notice;
 });

@@ -1,3 +1,4 @@
+// The Library View's Collection lookup, read from the plugin's Effect services.
 import { Effect } from "effect";
 import * as Atom from "effect/reactivity/Atom";
 
@@ -5,13 +6,17 @@ import { viewRuntime } from "@zotlit/obsidian-kit/view-atoms.ts";
 import { recover } from "@zotlit/plugin-kernel/effect-cause.ts";
 import { withLogCategory } from "@zotlit/plugin-kernel/effect-log.ts";
 import { LibraryScope } from "@zotlit/plugin-services/obsidian/library-scope/service.ts";
-import { QueryService } from "@zotlit/query-views/obsidian/item-query/service.ts";
-import { isValueList } from "@zotlit/query-views/obsidian/query-view/value-text.ts";
+import { QueryService } from "@zotlit/query-views/desktop/item-query/service.ts";
 import { ZoteroReads } from "@zotlit/zotero-reads/client/service.ts";
 
 import type { LibraryNode } from "./document.ts";
 import { libraryOf, sameLibrary } from "./tree.ts";
 
+/**
+ * The node of an Item's first Collection, or of its Library, by the Item's
+ * Indexed Key; `null` where its Library is not read. A leaf that reveals the
+ * Item holds the member while it waits; the read stops once no leaf holds it.
+ */
 export const itemNodeAtom = Atom.family((indexedKey: string) =>
   viewRuntime.atom(
     Effect.gen(function* () {
@@ -29,13 +34,14 @@ export const itemNodeAtom = Atom.family((indexedKey: string) =>
         limit: 1,
         libraries: { mode: "selected", libraries: [library] },
       });
+      // The Library holds no such Item: it was deleted, or the key is wrong.
       if (outcome.kind === "result" && outcome.result.rows?.length === 0)
         return null;
       const filed =
         outcome.kind === "result"
           ? outcome.result.rows?.[0]?.values.collections
           : undefined;
-      const first = isValueList(filed) ? filed[0] : undefined;
+      const first = Array.isArray(filed) ? filed[0] : undefined;
       if (typeof first !== "string")
         return { kind: "library", library } satisfies LibraryNode;
       const snapshot = yield* (yield* ZoteroReads).snapshot;

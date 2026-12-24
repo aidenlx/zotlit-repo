@@ -8,6 +8,7 @@ import {
   PubSub,
   Stream,
 } from "effect";
+import { TestClock } from "effect/testing";
 import { expect } from "vitest";
 
 import {
@@ -26,7 +27,7 @@ import { platformSettings } from "#__fixtures__/platform-settings.ts";
 import { layerQueryClients } from "#core/query-client/service.ts";
 import { layerPluginSettings } from "#obsidian/settings/service.ts";
 
-it.effect("holds the first Libraries answer after the layer builds", () =>
+it.effect("holds the first Libraries answer when the layer builds", () =>
   Effect.gen(function* () {
     const reads = layerZoteroReads(
       inProcessClient(
@@ -55,16 +56,14 @@ it.effect("holds the first Libraries answer after the layer builds", () =>
       ),
     );
     const service = Context.get(services, LibraryScope);
-    const resolved = yield* Stream.runHead(
-      service.changes.pipe(Stream.filter((state) => state.current !== null)),
-    );
-    expect(resolved).toMatchObject({ value: { current: { mode: "all" } } });
     expect((yield* service.current)?.available).toHaveLength(1);
+    const replay = yield* Stream.runHead(service.changes);
+    expect(replay).toMatchObject({ value: { current: { mode: "all" } } });
   }),
 );
 
 it.effect(
-  "builds before the first read answers and accepts its late answer",
+  "bounds the first read without waiting for database readiness and accepts its late answer",
   () =>
     Effect.gen(function* () {
       const started = yield* Deferred.make<void>();
@@ -93,6 +92,7 @@ it.effect(
         client,
       ).pipe(Effect.forkChild);
       yield* Deferred.await(started);
+      yield* TestClock.adjust("5 seconds");
       const f = yield* Fiber.join(building);
       expect(f.bridge.runSync(f.service.current)).toBeNull();
       yield* Deferred.succeed(release, undefined);
@@ -102,57 +102,6 @@ it.effect(
         ),
       );
       expect(f.bridge.runSync(f.service.current)?.available).toHaveLength(1);
-    }),
-);
-
-it.effect(
-  "keeps held Libraries when the read feed degrades with a served client",
-  () =>
-    Effect.gen(function* () {
-      const events = yield* PubSub.unbounded<ChangeEvent>();
-      const rereading = yield* Deferred.make<void>();
-      const release = yield* Deferred.make<void>();
-      let marked: Effect.Effect<boolean> = Effect.succeed(false);
-      const database = memoryOpener(
-        () => "insert into libraries (libraryID, type) values (1, 'user');",
-      );
-      const client = Effect.map(
-        inProcessClient(layerRcRef(database.open)),
-        (client) => ({
-          ...client,
-          Changes: (() =>
-            Stream.merge(
-              client.Changes(),
-              Stream.fromPubSub(events),
-            )) as typeof client.Changes,
-          Libraries: ((...args: Parameters<typeof client.Libraries>) =>
-            Effect.gen(function* () {
-              if (yield* marked) {
-                yield* Deferred.succeed(rereading, undefined);
-                yield* Deferred.await(release);
-              }
-              return yield* client.Libraries(...args);
-            })) as typeof client.Libraries,
-        }),
-      );
-      const f = yield* libraryScopeFixture(platformSettings, client);
-      yield* Stream.runHead(
-        f.reads.changes.pipe(Stream.filter((reads) => reads.state === "ready")),
-      );
-      expect(f.bridge.runSync(f.service.current)?.available).toHaveLength(1);
-      marked = Effect.map(
-        f.reads.current,
-        (reads) => reads.activeReadMode === "immutable",
-      );
-      yield* PubSub.publish(events, {
-        _tag: "degraded",
-        error: DbUnavailable.make({ message: "check failed" }),
-        served: true,
-      });
-      yield* PubSub.publish(events, { _tag: "changed", readMode: "immutable" });
-      yield* Deferred.await(rereading);
-      expect((yield* f.service.state).current?.available).toHaveLength(1);
-      yield* Deferred.succeed(release, undefined);
     }),
 );
 
@@ -176,13 +125,15 @@ it.effect(
         }),
       );
       const f = yield* libraryScopeFixture(platformSettings, client);
-      yield* Stream.runHead(
-        f.reads.changes.pipe(Stream.filter((reads) => reads.state === "ready")),
+      yield* Effect.promise(() =>
+        expect
+          .poll(() => f.bridge.runSync(f.reads.current).state)
+          .toBe("ready"),
       );
       expect(f.bridge.runSync(f.service.current)?.available).toHaveLength(1);
       yield* PubSub.publish(events, {
         _tag: "degraded",
-        error: DbUnavailable.make({ message: "feed lost" }),
+        error: new DbUnavailable({ message: "feed lost" }),
       });
       yield* Stream.runHead(
         f.service.changes.pipe(
@@ -225,6 +176,7 @@ it.effect(
         client,
       ).pipe(Effect.forkChild);
       yield* Deferred.await(started);
+      yield* TestClock.adjust("5 seconds");
       const f = yield* Fiber.join(building);
       const ended = yield* Stream.runDrain(f.service.changes).pipe(
         Effect.forkChild,

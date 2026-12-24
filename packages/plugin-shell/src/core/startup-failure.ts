@@ -1,7 +1,10 @@
+// Names the plugin-graph Layer whose acquisition died, so plugin load fails loud.
 import { Cause, Effect, Layer } from "effect";
 
-import { cannotFail } from "@zotlit/shared/cannot-fail";
-
+/**
+ * A defect during one service's acquisition. Plugin load stops on it:
+ * `buildRuntime` admits no typed failure, so only a bug reaches here.
+ */
 export class ServiceStartupFailed extends Error {
   override readonly name = "ServiceStartupFailed";
 
@@ -15,27 +18,19 @@ export class ServiceStartupFailed extends Error {
   }
 }
 
-export function startupFailureOf(
-  error: unknown,
-): ServiceStartupFailed | undefined {
-  if (error instanceof ServiceStartupFailed) return error;
-  return error instanceof Error && error.cause instanceof ServiceStartupFailed
-    ? error.cause
-    : undefined;
-}
-
+/**
+ * Tag `layer`'s acquisition defect with `service`. An interrupt passes through
+ * as unload, and a failure an inner layer already named keeps its name.
+ */
 export function startingAs(service: string) {
   return <A, R>(layer: Layer.Layer<A, never, R>): Layer.Layer<A, never, R> =>
     layer.pipe(
       Layer.catchCause((cause) =>
         Layer.effectContext<A, never, never>(
           Cause.hasInterruptsOnly(cause) ||
-            startupFailureOf(Cause.squash(cause))
+            Cause.squash(cause) instanceof ServiceStartupFailed
             ? Effect.failCause(cause)
-            : cannotFail(
-                "A service layer has no typed startup failure: a defect while it starts is named by its service",
-                new ServiceStartupFailed(service, cause),
-              ),
+            : Effect.die(new ServiceStartupFailed(service, cause)),
         ),
       ),
     );

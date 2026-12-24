@@ -4,9 +4,9 @@ import { dirname, join, resolve } from "node:path";
 import { promisify } from "node:util";
 import { describe, expect, test } from "vitest";
 
-import type { CliIo } from "./cli.ts";
 import { runCli } from "./cli.ts";
-import { addLocale, createFixtureProject, readPack } from "./test-fixtures.ts";
+import type { CliIo } from "./cli.ts";
+import { addLocale, createFixtureProject } from "./test-fixtures.ts";
 
 const packageRoot = resolve(import.meta.dirname, "..");
 const cliMainPath = resolve(packageRoot, "src", "cli-main.ts");
@@ -43,41 +43,6 @@ describe("runCli", () => {
     expect(facade).not.toContain("docs_message");
   });
 
-  test("compiles only the bundles under an included prefix, with Included Messages", async () => {
-    const projectPath = await createFixtureProject(
-      {
-        reader_message: "Reader",
-        plugin_message: "Plugin",
-        shell_notice: "Notice",
-      },
-      { prefix: "obsidian-i18n-cli-" },
-    );
-    const root = dirname(projectPath);
-    const { io, stdout } = createIo(root);
-
-    await runCli(
-      [
-        "compile",
-        "--project",
-        "project.inlang",
-        "--output",
-        "generated",
-        "--include-prefix",
-        "reader_",
-        "--include-message",
-        "shell_notice",
-      ],
-      io,
-    );
-
-    expect(stdout()).toBe("Generated 2 Message wrappers\n");
-    const pack = await readPack(join(root, "generated", "en.json"));
-    expect(Object.keys(pack.messages).sort()).toEqual([
-      "reader_message",
-      "shell_notice",
-    ]);
-  });
-
   test("routes target-locale prefixes into the generated wrappers", async () => {
     const projectPath = await createFixtureProject(
       { notice_pack_offer: "A pack is available.", plugin_message: "Plugin" },
@@ -103,12 +68,8 @@ describe("runCli", () => {
       join(root, "generated", "messages.ts"),
       "utf8",
     );
-    expect(facade).toContain(
-      "export const notice_pack_offer = (): string => translateTarget(0);",
-    );
-    expect(facade).toContain(
-      "export const plugin_message = (): string => translate(1);",
-    );
+    expect(facade).toContain('translateTarget("notice_pack_offer")');
+    expect(facade).toContain('translate("plugin_message")');
   });
 
   test("rejects on an unknown option without compiling", async () => {

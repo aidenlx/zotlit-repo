@@ -7,6 +7,7 @@ import { stubService } from "@zotlit/plugin-kernel/__fixtures__/service-stub.ts"
 
 import { openExcerptFile } from "./file.ts";
 
+// The platform keeps late file handles, while crop teardown stays bounded.
 it.effect(
   "bounds a cancelled open and closes the handle when it arrives later",
   () =>
@@ -32,13 +33,10 @@ it.effect(
         Effect.forkChild,
       );
       yield* Deferred.await(started);
-      const interrupted = yield* Fiber.interrupt(fiber).pipe(
-        Effect.forkChild({ startImmediately: true }),
-      );
+      const interrupted = yield* Fiber.interrupt(fiber).pipe(Effect.forkChild);
       yield* TestClock.adjust(5_000);
       yield* Fiber.join(interrupted);
-      const fiberResult = yield* Fiber.await(fiber);
-      expect(Exit.isFailure(fiberResult)).toBe(true);
+      expect(Exit.isFailure(yield* Fiber.await(fiber))).toBe(true);
       yield* Deferred.succeed(
         opening,
         stubService<FileSystem.File>("Late PDF", {}),
@@ -74,8 +72,7 @@ it.effect("bounds a file close while its cleanup keeps ownership", () =>
     yield* Deferred.await(closing);
     yield* TestClock.adjust(5_000);
     yield* Fiber.join(fiber);
-    const isDone = yield* Deferred.isDone(closed);
-    expect(isDone).toBe(false);
+    expect(yield* Deferred.isDone(closed)).toBe(false);
     yield* Deferred.succeed(release, undefined);
     yield* Deferred.await(closed);
   }),

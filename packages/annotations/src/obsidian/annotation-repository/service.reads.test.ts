@@ -1,12 +1,14 @@
+// The Annotation Repository's reads and holds: both Annotation Sources, the database partition, source moves, and the Editing Capability.
 import { it } from "@effect/vitest";
 import { Deferred, Effect, Fiber } from "effect";
-import { expect } from "vitest";
+import { expect, vi } from "vitest";
 
 import { createFixtureSchema } from "@zotlit/db-testing";
 import { createClient } from "@zotlit/db/client/node";
 import {
   annotationItem,
   annotationPage,
+  freshnessSignal,
   localApiDisabled,
   rootOk,
   ROUGIER_ANNOTATIONS,
@@ -40,6 +42,7 @@ import {
 } from "#__fixtures__/annotation-repository.ts";
 import { excerptFingerprint } from "#obsidian/excerpt-image/contract.ts";
 
+/** Each Annotation's lock, by key. */
 function locksOf(list: AnnotationList | null) {
   return Object.fromEntries(
     list?.annotations.map(({ key, lock }) => [key, lock]) ?? [],
@@ -119,6 +122,8 @@ it.effect(
         C94NJNYG: "pdf-rects",
         FDRFQ7C2: "pdf-rects",
       });
+      // The Annotation row carries no content type of its own, so a repository that
+      // skipped the join back to the attachment would read this as an unknown shape.
       expect(epub?.annotations.map(({ position }) => position)).toEqual([
         { kind: "epub-cfi", value: "epubcfi(/6/4!/4/2)" },
       ]);
@@ -175,8 +180,6 @@ it.effect("carries each tag's type from both Annotation Sources", () =>
       { name: "translator", type: 1 },
     ];
 
-    const holdResult = yield* service.hold(["RGRPDF24"]);
-    stack.use(holdResult);
     const announced = yield* nextChangeOf(service);
     const fromDatabase = yield* service.read("RGRPDF24");
     yield* announced;
@@ -201,8 +204,6 @@ it.effect(
       const reads = yield* Effect.promise(() => setup(stack));
       const { service } = reads;
 
-      const holdResult = yield* service.hold(["RGRPDF24"]);
-      stack.use(holdResult);
       const [overlay, view] = yield* Effect.all(
         [service.read("RGRPDF24"), service.read("RGRPDF24")],
         { concurrency: "unbounded" },
@@ -219,8 +220,6 @@ it.effect("shares one refresh and publishes the canonical held result", () =>
     const stack = yield* scopedStack;
     const reads = yield* Effect.promise(() => setup(stack));
     const { service, acquireRead } = reads;
-    const holdResult = yield* service.hold(["RGRPDF24"]);
-    stack.use(holdResult);
     const first = yield* service.read("RGRPDF24");
     const gate = Promise.withResolvers<void>();
     const readSnapshot = acquireRead.getMockImplementation()!;
@@ -240,8 +239,8 @@ it.effect("shares one refresh and publishes the canonical held result", () =>
     gate.resolve();
 
     const refreshed = yield* Fiber.join(overlay);
-    const viewResult = yield* Fiber.join(view);
-    expect(viewResult).toBe(refreshed);
+    expect(yield* Fiber.join(view)).toBe(refreshed);
+    // One revalidation for both: it refreshes the Zotero database once.
     expect(reads.db.refresh).toHaveBeenCalledTimes(1);
     expect(batchReads(reads)).toBe(2);
     expect(refreshed).toBe(first);
@@ -253,15 +252,11 @@ it.effect("keeps the published collection when a refresh fails", () =>
   Effect.gen(function* () {
     const stack = yield* scopedStack;
     const { service, acquireRead } = yield* Effect.promise(() => setup(stack));
-    const holdResult = yield* service.hold(["RGRPDF24"]);
-    stack.use(holdResult);
     const first = yield* service.read("RGRPDF24");
     acquireRead.mockRejectedValueOnce(new Error("snapshot unavailable"));
 
-    const refreshResult = yield* service.refresh("RGRPDF24");
-    expect(refreshResult).toBe(first);
-    const peek = yield* service.peek("RGRPDF24");
-    expect(peek).toMatchObject({
+    expect(yield* service.refresh("RGRPDF24")).toBe(first);
+    expect(yield* service.peek("RGRPDF24")).toMatchObject({
       value: first,
       status: "failed",
     });
@@ -281,25 +276,23 @@ it.effect(
         Effect.sync(() => changed.push(key)),
       );
 
-      const holdResult = yield* service.hold(["RGRPDF24", "EPUBBKS2"]);
-      stack.use(holdResult);
       yield* service.read("RGRPDF24");
       yield* service.read("EPUBBKS2");
       client.$client.exec(
         "update itemAnnotations set color = '#5fb236' where itemID = 48;",
       );
 
+      // A stale list stands until the database says it moved.
       const held = yield* service.peek("RGRPDF24");
       expect(held?.status).toBe("fresh");
       expect(colorOf(held?.value ?? null, "PUPR5FG5")).toBe("#2ea8e5");
 
-      const both = yield* nextChangeOf(service, 2);
       dbEvents.emit("changed");
-      yield* both;
 
       expect(changed.toSorted()).toEqual(["EPUBBKS2", "RGRPDF24"]);
-      const readResult = yield* service.read("RGRPDF24");
-      expect(colorOf(readResult, "PUPR5FG5")).toBe("#5fb236");
+      expect(colorOf(yield* service.read("RGRPDF24"), "PUPR5FG5")).toBe(
+        "#5fb236",
+      );
     }),
 );
 
@@ -308,8 +301,7 @@ it.effect("answers an empty list for a key the database does not hold", () =>
     const stack = yield* scopedStack;
     const { service } = yield* Effect.promise(() => setup(stack));
 
-    const readResult = yield* service.read("N2SUCH24");
-    expect(readResult).toEqual({
+    expect(yield* service.read("N2SUCH24")).toEqual({
       source: DATABASE_SOURCE,
       annotations: [],
     });
@@ -344,15 +336,16 @@ it.effect(
         }),
       );
 
-      const holdResult = yield* service.hold(["RGRPDF24"]);
-      stack.use(holdResult);
       const announced = yield* nextChangeOf(service);
+      // The first ask arms the Capability Probe and is answered meanwhile by the
+      // source that is known to stand.
       const first = yield* service.read("RGRPDF24");
-      const switched = yield* announced;
+      // The keys the switch's step announced, before the next read adds its own.
+      const switched = new Set(yield* announced);
       const second = yield* service.read("RGRPDF24");
 
       expect(first?.source).toEqual(DATABASE_SOURCE);
-      expect(new Set(switched)).toEqual(new Set(["RGRPDF24"]));
+      expect(switched).toEqual(new Set(["RGRPDF24"]));
       expect(second?.source).toEqual({
         kind: "zotero-local-api",
         serverID: SERVER_ID,
@@ -374,13 +367,13 @@ it.effect(
         }),
       );
 
-      const holdResult = yield* service.hold(["RGRPDF24"]);
-      stack.use(holdResult);
       const announced = yield* nextChangeOf(service);
       const fromDatabase = yield* service.read("RGRPDF24");
       yield* announced;
       const fromLocalApi = yield* service.read("RGRPDF24");
 
+      // Each source carries its own committed revision, so compare the visible
+      // Annotation data independently from that handoff metadata.
       expect(
         fromLocalApi?.annotations.map(
           ({ templateMetadata: _metadata, ...record }) => ({
@@ -405,31 +398,33 @@ it.effect(
     }),
 );
 
-it.effect("drops the server partition when the resolved paths move", () =>
-  Effect.gen(function* () {
-    const stack = yield* scopedStack;
-    const { service, requests, prefEvents } = yield* Effect.promise(() =>
-      setup(stack, {
-        children: () => annotationPage(ROUGIER_ANNOTATIONS),
-      }),
-    );
-    const holdResult = yield* service.hold(["RGRPDF24"]);
-    stack.use(holdResult);
-    yield* switchServiceToLocalApi(service);
-    yield* service.read("RGRPDF24");
-    const sent = requests.length;
+it.effect(
+  "drops the server partition on the Companion's Freshness Signal",
+  () =>
+    Effect.gen(function* () {
+      const stack = yield* scopedStack;
+      const { service, requests, serverEvents } = yield* Effect.promise(() =>
+        setup(stack, {
+          children: () => annotationPage(ROUGIER_ANNOTATIONS),
+        }),
+      );
+      yield* switchServiceToLocalApi(service);
+      yield* service.read("RGRPDF24");
+      const sent = requests.length;
 
-    const announced = yield* nextChangeOf(service);
-    prefEvents.emit("resolved-changed");
-    const refreshed = yield* announced;
-    yield* service.read("RGRPDF24");
+      const announced = yield* nextChangeOf(service);
+      freshnessSignal(serverEvents);
+      const refreshed = yield* announced;
+      yield* service.read("RGRPDF24");
 
-    expect(refreshed).toEqual(["RGRPDF24"]);
-    expect(requests.slice(sent).map(({ url }) => url.pathname)).toEqual([
-      "/api/",
-      "/api/users/0/items/RGRPDF24/children",
-    ]);
-  }),
+      expect(refreshed).toEqual(["RGRPDF24"]);
+      // One Capability Probe, then one list read: the held answer was dropped
+      // rather than served again.
+      expect(requests.slice(sent).map(({ url }) => url.pathname)).toEqual([
+        "/api/",
+        "/api/users/0/items/RGRPDF24/children",
+      ]);
+    }),
 );
 
 it.effect(
@@ -438,7 +433,7 @@ it.effect(
     Effect.gen(function* () {
       const stack = yield* scopedStack;
       let answering = true;
-      const { service, prefEvents } = yield* Effect.promise(() =>
+      const { service, serverEvents } = yield* Effect.promise(() =>
         setup(
           stack,
           {
@@ -448,8 +443,6 @@ it.effect(
           { key: REMEMBERED_KEY },
         ),
       );
-      const holdResult = yield* service.hold(["RGRPDF24"]);
-      stack.use(holdResult);
       yield* switchServiceToLocalApi(service);
       const live = yield* service.read("RGRPDF24");
       yield* service.editTextField(
@@ -460,7 +453,7 @@ it.effect(
 
       answering = false;
       const announced = yield* nextChangeOf(service);
-      prefEvents.emit("resolved-changed");
+      freshnessSignal(serverEvents);
       const gone = yield* announced;
       const fallback = yield* service.read("RGRPDF24");
 
@@ -469,6 +462,7 @@ it.effect(
         serverID: SERVER_ID,
       });
       expect(gone).toEqual(["RGRPDF24"]);
+      // The same marks are still on screen, from the source that can still answer.
       expect(fallback?.source).toEqual(DATABASE_SOURCE);
       expect(fallback?.annotations.map(({ key, type }) => [key, type])).toEqual(
         READING_ORDER,
@@ -493,7 +487,7 @@ it.effect(
     Effect.gen(function* () {
       const stack = yield* scopedStack;
       let answering = true;
-      const { service, client, prefEvents, dbEvents } = yield* Effect.promise(
+      const { service, client, serverEvents, dbEvents } = yield* Effect.promise(
         () =>
           writable(stack, {
             root: () => (answering ? rootOk() : unreachable()),
@@ -506,7 +500,7 @@ it.effect(
       yield* service.patchColor("PUPR5FG5", "#ff6666");
       answering = false;
       const lost = yield* nextChangeOf(service);
-      prefEvents.emit("resolved-changed");
+      freshnessSignal(serverEvents);
       yield* lost;
       const held = yield* service.read("RGRPDF24");
 
@@ -532,7 +526,7 @@ it.effect(
     Effect.gen(function* () {
       const stack = yield* scopedStack;
       let answering = true;
-      const { service, client, prefEvents, dbEvents, requests } =
+      const { service, client, serverEvents, dbEvents, requests } =
         yield* Effect.promise(() =>
           writable(stack, {
             root: () => (answering ? rootOk() : unreachable()),
@@ -545,7 +539,7 @@ it.effect(
       yield* service.patchColor("PUPR5FG5", "#ff6666");
       answering = false;
       const lost = yield* nextChangeOf(service);
-      prefEvents.emit("resolved-changed");
+      freshnessSignal(serverEvents);
       yield* lost;
       yield* service.read("RGRPDF24");
       client.$client.exec(`
@@ -558,7 +552,7 @@ it.effect(
 
       answering = true;
       const restored = yield* nextChangeOf(service);
-      prefEvents.emit("resolved-changed");
+      freshnessSignal(serverEvents);
       yield* restored;
       expect((yield* service.read("RGRPDF24"))?.source.kind).toBe("zotero-db");
       const sent = requests.length;
@@ -581,7 +575,7 @@ it.effect(
     Effect.gen(function* () {
       const stack = yield* scopedStack;
       let answering = true;
-      const { service, client, prefEvents, dbEvents } = yield* Effect.promise(
+      const { service, client, serverEvents, dbEvents } = yield* Effect.promise(
         () =>
           writable(stack, {
             root: () => (answering ? rootOk() : unreachable()),
@@ -592,7 +586,7 @@ it.effect(
       yield* service.deleteAnnotation("C94NJNYG");
       answering = false;
       const lost = yield* nextChangeOf(service);
-      prefEvents.emit("resolved-changed");
+      freshnessSignal(serverEvents);
       yield* lost;
       const held = yield* service.read("RGRPDF24");
 
@@ -623,7 +617,7 @@ it.effect.each([null, "", "1e2"])(
       const accepted = writeAccepted(5);
       if (header === null) accepted.headers.delete("Last-Modified-Version");
       else accepted.headers.set("Last-Modified-Version", header);
-      const { service, prefEvents } = yield* Effect.promise(() =>
+      const { service, serverEvents } = yield* Effect.promise(() =>
         writable(stack, {
           root: () => (answering ? rootOk() : unreachable()),
           write: () => accepted,
@@ -635,7 +629,7 @@ it.effect.each([null, "", "1e2"])(
       yield* service.patchColor("PUPR5FG5", "#ff6666");
       answering = false;
       const lost = yield* nextChangeOf(service);
-      prefEvents.emit("resolved-changed");
+      freshnessSignal(serverEvents);
       yield* lost;
 
       const held = yield* service.read("RGRPDF24");
@@ -652,17 +646,15 @@ it.effect(
       const { service } = yield* Effect.promise(() =>
         setup(stack, { children: () => unreachable() }),
       );
-      const holdResult = yield* service.hold(["EPUBBKS2"]);
-      stack.use(holdResult);
       yield* switchServiceToLocalApi(service);
 
       const announced = yield* nextChangeOf(service);
       const failed = yield* service.read("EPUBBKS2");
       const fallback = yield* service.read("EPUBBKS2");
 
+      // The failed API candidate never publishes; the verified database answers.
       expect(failed?.source).toEqual(DATABASE_SOURCE);
-      const announcedResult = yield* announced;
-      expect(announcedResult).toContain("EPUBBKS2");
+      expect(yield* announced).toContain("EPUBBKS2");
       expect(fallback?.source).toEqual(DATABASE_SOURCE);
       expect(fallback?.annotations.map(({ key }) => key)).toEqual(["EPUBMRK2"]);
     }),
@@ -686,8 +678,6 @@ it.effect(
             ),
         }),
       );
-      const holdResult = yield* service.hold(["RGRPDF24"]);
-      stack.use(holdResult);
       yield* switchServiceToLocalApi(service);
       const first = yield* service.read("RGRPDF24");
 
@@ -700,8 +690,7 @@ it.effect(
       expect(first?.annotations).toHaveLength(7);
       expect(second?.source).toEqual(DATABASE_SOURCE);
       expect(second?.annotations).toHaveLength(7);
-      const capability = yield* service.capabilityFor("RGRPDF24");
-      expect(capability).toEqual({
+      expect(yield* service.capabilityFor("RGRPDF24")).toEqual({
         kind: "read-only",
         reason: "server-changed",
       });
@@ -762,15 +751,12 @@ it.effect(
       client.$client.exec(
         "delete from settings where setting = 'localAPI' and key = 'serverID'",
       );
-      const holdResult = yield* service.hold(["RGRPDF24"]);
-      stack.use(holdResult);
       const standalone = yield* service.read("RGRPDF24");
       expect(standalone?.source).toMatchObject({
         kind: "zotero-db",
         database: { serverID: null },
       });
-      const capability = yield* service.capabilityFor("RGRPDF24");
-      expect(capability).toEqual({
+      expect(yield* service.capabilityFor("RGRPDF24")).toEqual({
         kind: "read-only",
         reason: "server-changed",
       });
@@ -798,7 +784,7 @@ it.effect(
       const held = Promise.withResolvers<Response>();
       const inFlight = Promise.withResolvers<void>();
       let reads = 0;
-      const { service, prefEvents, requests } = yield* Effect.promise(() =>
+      const { service, serverEvents, requests } = yield* Effect.promise(() =>
         setup(stack, {
           children: () => {
             if (reads++ > 0) return annotationPage(ROUGIER_ANNOTATIONS);
@@ -807,17 +793,20 @@ it.effect(
           },
         }),
       );
-      const holdResult = yield* service.hold(["RGRPDF24"]);
-      stack.use(holdResult);
       yield* switchServiceToLocalApi(service);
 
       const reading = yield* Effect.forkChild(service.read("RGRPDF24"), {
         startImmediately: true,
       });
+      // The read is in flight when the transport has been handed the request it
+      // will not answer.
       yield* Effect.promise(() => inFlight.promise);
-      prefEvents.emit("resolved-changed");
+      freshnessSignal(serverEvents);
       const list = yield* Fiber.join(reading);
 
+      // The superseded read never publishes: the ask that joined it is answered by
+      // the read the invalidation asked for, and the cancel leaves the Local API
+      // session standing.
       expect(list?.annotations).toHaveLength(7);
       expect(list?.source.kind).toBe("zotero-local-api");
       expect(
@@ -829,13 +818,14 @@ it.effect(
 it.effect("keeps the locks a cancelled Local API read would have read", () =>
   Effect.gen(function* () {
     const stack = yield* scopedStack;
-    const { service, client, prefEvents, acquireRead } = yield* Effect.promise(
-      () => writable(stack),
-    );
+    const { service, client, serverEvents, acquireRead } =
+      yield* Effect.promise(() => writable(stack));
     const readSnapshot = acquireRead.getMockImplementation()!;
     const gate = Promise.withResolvers<void>();
     const entered = Promise.withResolvers<void>();
     const released = Promise.withResolvers<void>();
+    // The lock read of the next Local API list waits on its lease, and
+    // reads the database as it stands once the gate opens.
     acquireRead.mockImplementationOnce(async () => {
       entered.resolve();
       await gate.promise;
@@ -849,14 +839,20 @@ it.effect("keeps the locks a cancelled Local API read would have read", () =>
       };
     });
 
-    prefEvents.emit("resolved-changed");
+    freshnessSignal(serverEvents);
     yield* Effect.promise(() => entered.promise);
-    prefEvents.emit("resolved-changed");
+    // The partition is dropped again under the read: its query is
+    // cancelled, and the read asked after it finds no lock.
+    freshnessSignal(serverEvents);
     const reread = yield* service.read("RGRPDF24");
     expect(locksOf(reread).PUPR5FG5).toBeNull();
 
+    // Zotero imports the Annotation from the PDF file, and only then does
+    // the cancelled read's lease open.
     markExternal(client, "PUPR5FG5");
     gate.resolve();
+    // The batch answers its callers before it lets the lease go, so a lock
+    // read that outlived its query has kept its locks by now.
     yield* Effect.promise(() => released.promise);
 
     const held = yield* service.peek("RGRPDF24");
@@ -871,7 +867,7 @@ it.effect(
       const stack = yield* scopedStack;
       const inFlight = Promise.withResolvers<void>();
       let answering = true;
-      const { repository, service, prefEvents, localApiService } =
+      const { repository, service, serverEvents, localApiService } =
         yield* Effect.promise(() =>
           setup(stack, {
             children: () => {
@@ -881,12 +877,10 @@ it.effect(
             },
           }),
         );
-      const holdResult = yield* service.hold(["RGRPDF24", "EPUBBKS2"]);
-      stack.use(holdResult);
       yield* switchServiceToLocalApi(service);
 
       answering = false;
-      prefEvents.emit("resolved-changed");
+      freshnessSignal(serverEvents);
       const reading = yield* Effect.forkChild(service.read("RGRPDF24"), {
         startImmediately: true,
       });
@@ -894,14 +888,15 @@ it.effect(
       yield* Effect.promise(() => repository[Symbol.asyncDispose]());
       const list = yield* Fiber.join(reading);
 
+      // The close ends the Local API read with an unknown outcome, so the
+      // read answers from the Zotero DB; the session it read through stands.
       expect(list?.source).toEqual(DATABASE_SOURCE);
       expect(list?.annotations.map(({ key, type }) => [key, type])).toEqual(
         READING_ORDER,
       );
-      const demandSource = yield* localApiService.demandSource;
-      expect(demandSource).not.toBeNull();
-      const readResult = yield* service.read("EPUBBKS2");
-      expect(readResult).toBeNull();
+      expect(yield* localApiService.demandSource).not.toBeNull();
+      // A read asked after the close finds no list to hold.
+      expect(yield* service.read("EPUBBKS2")).toBeNull();
     }),
 );
 
@@ -916,11 +911,12 @@ it.effect(
       const readSnapshot = acquireRead.getMockImplementation()!;
       const started = yield* Deferred.make<void>();
       let released = false;
+      // The batch's query starts under its Snapshot and never answers.
       acquireRead.mockImplementation(async () => {
         const lease = await readSnapshot();
         return {
           reads: new Proxy(lease.reads, {
-            get(target, key, receiver): unknown {
+            get(target, key, receiver) {
               return key === "AnnotationsOfAttachments"
                 ? () =>
                     Deferred.succeed(started, undefined).pipe(
@@ -942,9 +938,10 @@ it.effect(
       yield* Deferred.await(started);
       yield* Effect.promise(() => repository[Symbol.asyncDispose]());
 
+      // The close ends the batch on the repository's Scope: its Snapshot is
+      // let go, and the read it served answers no list.
       expect(released).toBe(true);
-      const readingResult = yield* Fiber.join(reading);
-      expect(readingResult).toBeNull();
+      expect(yield* Fiber.join(reading)).toBeNull();
     }),
 );
 
@@ -957,9 +954,10 @@ it.effect("lets a hold go after the repository closes", () =>
 
     yield* Effect.promise(() => repository[Symbol.asyncDispose]());
 
+    // A surface disposes its hold after the plugin unloaded: the release
+    // runs on the closed repository and asks nothing of it.
     expect(() => held[Symbol.dispose]()).not.toThrow();
-    const peek = yield* service.peek("RGRPDF24");
-    expect(peek).toBeNull();
+    expect(yield* service.peek("RGRPDF24")).toBeNull();
   }),
 );
 
@@ -973,8 +971,6 @@ it.effect(
         yield* Effect.promise(() =>
           setup(stack, { root: () => (answering ? rootOk() : unreachable()) }),
         );
-      const holdResult = yield* service.hold(["RGRPDF24"]);
-      stack.use(holdResult);
       yield* service.read("RGRPDF24");
 
       const oldClient = createClient(":memory:");
@@ -991,26 +987,20 @@ it.effect(
         `insert into settings (setting, key, value) values ('localAPI', 'serverID', '${SERVER_ID}')`,
       );
       const oldLease = Promise.withResolvers<ZoteroReadLease>();
-      const entered = Promise.withResolvers<void>();
-      acquireRead.mockImplementationOnce(() => {
-        entered.resolve();
-        return oldLease.promise;
-      });
+      acquireRead.mockImplementationOnce(() => oldLease.promise);
       dbEvents.emit("changed");
       const late = yield* Effect.forkChild(service.read("RGRPDF24"), {
         startImmediately: true,
       });
-      yield* Effect.promise(() => entered.promise);
 
       client.$client.exec(
         "update settings set value = 'Zzzz11119999' where setting = 'localAPI' and key = 'serverID'",
       );
       dbEvents.emit("changed");
       const current = yield* service.read("RGRPDF24");
-      const leaseOverResult = yield* Effect.promise(() =>
-        leaseOver(stack, oldClient),
+      oldLease.resolve(
+        yield* Effect.promise(() => leaseOver(stack, oldClient)),
       );
-      oldLease.resolve(leaseOverResult);
       yield* Fiber.join(late);
 
       answering = true;
@@ -1020,8 +1010,7 @@ it.effect(
         kind: "zotero-db",
         database: { serverID: "Zzzz11119999" },
       });
-      const capability = yield* service.capabilityFor("RGRPDF24");
-      expect(capability).toEqual({
+      expect(yield* service.capabilityFor("RGRPDF24")).toEqual({
         kind: "read-only",
         reason: "server-changed",
       });
@@ -1042,6 +1031,7 @@ it.effect("answers the Editing Capability the Annotation Source leaves", () =>
     const disabled = yield* service.capabilityFor("RGRPDF24");
 
     expect(beforeProbe).toEqual({ kind: "read-only", reason: "probing" });
+    // Reads need no key, so a session that stands asks for one only to write.
     expect(disabled).toEqual({
       kind: "read-only",
       reason: "local-api-disabled",
@@ -1060,13 +1050,10 @@ it.effect(
         }),
       );
 
-      const holdResult = yield* service.hold(["RGRPDF24"]);
-      stack.use(holdResult);
       yield* switchServiceToLocalApi(service);
       const list = yield* service.read("RGRPDF24");
 
-      const capability = yield* service.capabilityFor("RGRPDF24");
-      expect(capability).toEqual({
+      expect(yield* service.capabilityFor("RGRPDF24")).toEqual({
         kind: "authorization-required",
       });
       expect(list?.annotations).toHaveLength(7);
@@ -1090,15 +1077,15 @@ it.effect(
         }),
       );
 
-      const capability = yield* service.capability;
-      expect(capability).toEqual({
+      expect(yield* service.capability).toEqual({
         kind: "read-only",
         reason: "probing",
       });
       yield* localApiService.probe;
 
-      const probedCapability = yield* service.capability;
-      expect(probedCapability).toEqual({
+      // The settings row reads this one: it names no Attachment, so no library
+      // Zotero refused a write to is part of it.
+      expect(yield* service.capability).toEqual({
         kind: "authorization-required",
       });
       expect(announced).toBeGreaterThan(0);
@@ -1111,7 +1098,7 @@ it.effect(
     Effect.gen(function* () {
       const stack = yield* scopedStack;
       let answering: readonly WireAnnotation[] = ROUGIER_ANNOTATIONS;
-      const { service, prefEvents } = yield* Effect.promise(() =>
+      const { service, serverEvents } = yield* Effect.promise(() =>
         setup(stack, {
           children: () => annotationPage(answering),
         }),
@@ -1122,13 +1109,17 @@ it.effect(
           announced.push([record.key, record.color, source.kind]),
         ),
       );
-      const holdResult = yield* service.hold(["RGRPDF24"]);
-      stack.use(holdResult);
       yield* switchServiceToLocalApi(service);
       yield* service.read("RGRPDF24");
 
+      // The switch to the Local API answered the same pixels as the database did,
+      // so the read that published them said nothing.
       expect(announced).toEqual([]);
 
+      // Zotero saved an ink recolour and a crop resize of its own: both reach this
+      // repository through the Freshness Signal and the read after it, and neither
+      // is a write this repository made. A comment that moved with them is not a
+      // pixel input and says nothing.
       answering = ROUGIER_ANNOTATIONS.map((record) =>
         record.key === "TYY6Z6ZF"
           ? { ...record, color: "#2ea8e5" }
@@ -1142,7 +1133,7 @@ it.effect(
               : record,
       );
       const changed = yield* nextChangeOf(service);
-      prefEvents.emit("resolved-changed");
+      freshnessSignal(serverEvents);
       yield* changed;
       const refreshed = yield* service.read("RGRPDF24");
 
@@ -1150,11 +1141,15 @@ it.effect(
       expect(
         refreshed?.annotations.find(({ key }) => key === "FDRFQ7C2")?.position,
       ).toEqual({ kind: "pdf-rects", pageIndex: 1, rects: [[10, 20, 30, 40]] });
+      // The two Annotations whose pixels moved, in the Attachment's reading order,
+      // and only those: the five the read answered unchanged said nothing.
       expect(announced).toEqual([
         ["TYY6Z6ZF", "#2ea8e5", "zotero-local-api"],
         ["FDRFQ7C2", "#ffd400", "zotero-local-api"],
       ]);
 
+      // What stands now is the baseline the next read is compared against, so a
+      // surface re-reading the Attachment is not asked to replace anything again.
       yield* service.read("RGRPDF24");
       expect(announced).toEqual([
         ["TYY6Z6ZF", "#2ea8e5", "zotero-local-api"],
@@ -1169,37 +1164,40 @@ it.effect(
     Effect.gen(function* () {
       const stack = yield* scopedStack;
       let answering: readonly WireAnnotation[] = ROUGIER_ANNOTATIONS;
-      const { service, prefEvents } = yield* Effect.promise(() =>
+      const { service, serverEvents } = yield* Effect.promise(() =>
         setup(stack, {
           children: () => annotationPage(answering),
         }),
       );
       const announced: Array<[string, string | null]> = [];
-      const firstPixels = yield* Deferred.make<void>();
       yield* collect(service.excerptPixelsChanged, ({ record }) =>
-        Effect.sync(() => announced.push([record.key, record.color])).pipe(
-          Effect.andThen(Deferred.succeed(firstPixels, undefined)),
-        ),
+        Effect.sync(() => announced.push([record.key, record.color])),
       );
-      const holdResult = yield* service.hold(["RGRPDF24"]);
-      stack.use(holdResult);
       yield* switchServiceToLocalApi(service);
       yield* service.read("RGRPDF24");
 
+      // A source change that answers the same pixels says nothing: what is announced
+      // is movement, not the change itself.
       const unchanged = yield* nextChangeOf(service);
-      prefEvents.emit("resolved-changed");
+      freshnessSignal(serverEvents);
       yield* unchanged;
       yield* service.read("RGRPDF24");
       expect(announced).toEqual([]);
 
+      // Zotero saved an ink recolour while nothing showed the Attachment at all: no
+      // Annotation View, reader, or binding asks again, so the read the repository
+      // runs itself after the change is the one that finds the pixels that moved.
+      // The consumer's stored-outcome gate is what decides which of them this device
+      // actually holds an image for.
       answering = ROUGIER_ANNOTATIONS.map((record) =>
         record.key === "TYY6Z6ZF" ? { ...record, color: "#2ea8e5" } : record,
       );
       const moved = yield* nextChangeOf(service);
-      prefEvents.emit("resolved-changed");
+      freshnessSignal(serverEvents);
       yield* moved;
-      yield* Deferred.await(firstPixels);
-      expect(announced).toEqual([["TYY6Z6ZF", "#2ea8e5"]]);
+      yield* Effect.promise(() =>
+        vi.waitFor(() => expect(announced).toEqual([["TYY6Z6ZF", "#2ea8e5"]])),
+      );
     }),
 );
 
@@ -1210,12 +1208,20 @@ it.effect(
       const stack = yield* scopedStack;
       const { service, client } = yield* Effect.promise(() =>
         setup(stack, undefined, {
+          /**
+           * The pixels this device's persisted Excerpt Images were made from. The two
+           * ink strokes and the text Annotation are the ones it holds an image for.
+           */
           persistedExcerpt: async (annotation) => {
             switch (annotation.key) {
+              // The image this device last displayed, from the colour this ink stroke
+              // held before the edit Zotero saved while ZotLit was not running.
               case "TYY6Z6ZF":
                 return excerptFingerprint({ ...annotation, color: "#5fb236" });
+              // An image made from the pixels this read answers: nothing moved.
               case "HRK7BG32":
                 return excerptFingerprint(annotation);
+              // Every other Annotation this device never cached stays on demand.
               default:
                 return null;
             }
@@ -1230,13 +1236,15 @@ it.effect(
         "update itemAnnotations set color = '#2ea8e5' where itemID = 55",
       );
 
-      const holdResult = yield* service.hold(["RGRPDF24"]);
-      stack.use(holdResult);
+      // The first read of the session: no list stood before it, so the image this
+      // device persists for the Annotation is the baseline it is compared against.
       const list = yield* service.read("RGRPDF24");
 
       expect(colorOf(list, "TYY6Z6ZF")).toBe("#2ea8e5");
       expect(announced).toEqual(["TYY6Z6ZF"]);
 
+      // The list that read published is the baseline from here on, so a second read
+      // of a record already announced says nothing again.
       yield* service.read("RGRPDF24");
       expect(announced).toEqual(["TYY6Z6ZF"]);
     }),
@@ -1251,6 +1259,7 @@ it.effect(
         setup(stack, undefined, {
           persistedExcerpt: async (annotation) => {
             switch (annotation.key) {
+              // The store cannot open this image: the stroke stays on demand.
               case "TYY6Z6ZF":
                 throw new Error("excerpt store unreadable");
               case "HRK7BG32":

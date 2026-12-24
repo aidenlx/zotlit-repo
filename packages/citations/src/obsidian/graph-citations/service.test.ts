@@ -15,6 +15,7 @@ import {
 } from "effect";
 import { TestClock } from "effect/testing";
 import { around } from "monkey-around";
+import { PopoverState, TFile, debounce } from "obsidian";
 import type {
   App,
   EventRef,
@@ -30,9 +31,8 @@ import type {
   Plugin,
   WorkspaceLeaf,
 } from "obsidian";
-import { PopoverState, TFile, debounce } from "obsidian";
+import { afterEach, describe, expect, vi } from "vitest";
 import type { Mock } from "vitest";
-import { afterEach, beforeEach, describe, expect, vi } from "vitest";
 
 import { layerTestObsidianEnv } from "@zotlit/obsidian-kit/__fixtures__/obsidian-env.ts";
 import { settingsOf } from "@zotlit/obsidian-kit/__mocks__/obsidian.ts";
@@ -48,7 +48,6 @@ import {
 } from "@zotlit/obsidian-kit/plugin-host.ts";
 import { ShowInLibrary } from "@zotlit/obsidian-kit/show-in-library.ts";
 import { testEvent } from "@zotlit/plugin-kernel/__fixtures__/event-stream.ts";
-import { forwardLogRecords } from "@zotlit/plugin-kernel/__fixtures__/log-capture.ts";
 import { stubService } from "@zotlit/plugin-kernel/__fixtures__/service-stub.ts";
 import { themeProperty } from "@zotlit/plugin-kernel/theme-hooks.ts";
 import * as m from "@zotlit/plugin-messages/messages.ts";
@@ -60,10 +59,6 @@ import {
   noteIndexOver,
 } from "@zotlit/plugin-services/obsidian/note-index/__fixtures__.ts";
 import { NoteIndex } from "@zotlit/plugin-services/obsidian/note-index/service.ts";
-import {
-  anything,
-  objectContaining,
-} from "@zotlit/shared/__fixtures__/matchers";
 import { lookupAnswerFor } from "@zotlit/zotero-reads/__fixtures__/citation-lookup.ts";
 import { ZoteroReads } from "@zotlit/zotero-reads/client/service.ts";
 import type { ZoteroReadsEvent } from "@zotlit/zotero-reads/client/service.ts";
@@ -73,16 +68,13 @@ import { DbUnavailable } from "@zotlit/zotero-reads/contract/rpc.ts";
 import type { WorkLabelSource } from "@zotlit/zotero-reads/contract/rpc.ts";
 
 import type { LinkMap } from "./adapter.ts";
-import { citedWorkNodeId } from "./adapter.ts";
 import { GRAPH_CORE_PLUGIN_ID } from "./install.ts";
 import { GraphCitations, layerGraphCitations } from "./service.ts";
 
-import { changeSignal } from "#__fixtures__/change-signal.ts";
 import { CitationLookupStub } from "#__fixtures__/citation-index/citation-lookup.ts";
 import {
   FakeColorGroupSection,
   FakeControlSection,
-  isColorGroups,
 } from "#__fixtures__/graph-citations/test-double.ts";
 import {
   graphNode,
@@ -99,16 +91,16 @@ import { CITEKEY_HOVER_SOURCE } from "#obsidian/citekey-navigation/index.ts";
 const DEFAULT_COLOR = { a: 1, rgb: 0xe8622c };
 
 const warn = vi.hoisted(() => vi.fn());
-let forwarding: Disposable;
-beforeEach(() => {
-  forwarding = forwardLogRecords((record) => {
-    if (record.level === "warning") warn(record.rawMessage, record.properties);
-  });
-});
-afterEach(() => forwarding[Symbol.dispose]());
+// The real Note Index logs through the root logger; keep it.
+vi.mock("@zotlit/plugin-kernel/log.ts", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@zotlit/plugin-kernel/log.ts")>()),
+  getLogger: () => ({ trace: vi.fn(), debug: vi.fn(), info: vi.fn(), warn }),
+}));
 
+/** The keys of each `WorkLabels` read, answered with the rows it returns. */
 const labelReads = vi.fn();
 
+/** A row `labelReads` answers: one work's label inputs. */
 interface LabelRow {
   key: string;
   primaryCreatorType: string | null;
@@ -134,12 +126,14 @@ const ROE_GROUP = {
   key: "REE34567",
   indexedKey: "4_REE34567",
 };
+/** One Item, in a group library, that has no Literature Note yet. */
 const PINE = {
   itemID: 4,
   libraryID: 4,
   key: "PINE2345",
   indexedKey: "PINE2345g4",
 };
+/** Two more Items with a Literature Note each: Lee is cited, Kay is not. */
 const LEE = {
   itemID: 5,
   libraryID: 1,
@@ -161,6 +155,7 @@ const RESOLUTIONS: Record<string, CitekeyResolution> = {
   kay2020: { kind: "unique", item: KAY },
 };
 
+/** Draft cites Doe (with a Literature Note), a noteless key, an ambiguous key, and a missing key. */
 const OCCURRENCES = new Map<string, readonly CitationOccurrence[]>([
   [
     "Draft.md",
@@ -173,6 +168,7 @@ const OCCURRENCES = new Map<string, readonly CitationOccurrence[]>([
   ],
 ]);
 
+/** What each linkpath in the fixture's vault resolves to, as Obsidian answers it. */
 const LINK_TARGETS: Record<string, string> = {
   "Doe 2024": "Literature/Doe 2024.md",
   "Roe 2025": "Literature/Roe 2025.md",
@@ -180,23 +176,22 @@ const LINK_TARGETS: Record<string, string> = {
   Other: "Other.md",
 };
 
+/** The metadata each node id answers, which a Literature Note is told by. */
 const CACHES: Record<string, { frontmatter: Record<string, string> }> = {
   "Literature/Doe 2024.md": { frontmatter: { "zotero-key": "DEE23456" } },
   "Literature/Lee 2019.md": { frontmatter: { "zotero-key": "LEE56789" } },
   "Literature/Kay 2020.md": { frontmatter: { "zotero-key": "KAY23456" } },
 };
 
+/** The link maps one facaded render of the fixture is expected to see. */
 const EXPECTED_RESOLVED = {
   "Draft.md": { "Other.md": 1, "Literature/Doe 2024.md": 1 },
 };
 const EXPECTED_UNRESOLVED = {
-  "Draft.md": {
-    [citedWorkNodeId("pine2023")]: 1,
-    [citedWorkNodeId("roe2025")]: 1,
-    [citedWorkNodeId("typo2024")]: 1,
-  },
+  "Draft.md": { "@pine2023": 1, "@roe2025": 1, "@typo2024": 1 },
 };
 
+/** Right-clicks a node; answers the menu ZotLit built for it, or `null` when it built none. */
 function rightClick(
   engine: FakeEngine,
   id: string,
@@ -227,12 +222,15 @@ interface RenderRecord {
   unresolved: Record<string, Record<string, number>>;
 }
 
+/** The vault's own files, and the link map every fixture starts from. */
 const CACHED_FILES = ["Draft.md", "Other.md", "Literature/Doe 2024.md"];
 const VAULT_LINKS: LinkMap = { "Draft.md": { "Other.md": 1 } };
 
+/** Stands in for Obsidian's engine: `render` is inherited, reads `app` once, hands off to the renderer. */
 class FakeEngine {
   readonly renders: RenderRecord[] = [];
   rendered = Promise.withResolvers<void>();
+  /** What each render saw as the vault's file list, for the narrowing rows. */
   readonly cachedFiles: string[][] = [];
   readonly renderer: FakeRenderer;
   readonly filterOptions = new FakeControlSection();
@@ -242,8 +240,11 @@ class FakeEngine {
   options: GraphOptions = {};
   app: App;
   throwNext = false;
+  /** The engine is the `HoverParent` of the hover its own nodes answer. */
   hoverPopover: HoverPopover | null = null;
+  /** The node set one render builds; the native engine builds a fresh one per render. */
   nodes: () => GraphData["nodes"] = () => ({});
+  /** The node set of the last hand-off, as the renderer received it. */
   handedOff: GraphData["nodes"] = {};
 
   constructor(app: App, realApp: App) {
@@ -253,6 +254,7 @@ class FakeEngine {
     this.renderer.onNodeRightClick = this.onNodeRightClick.bind(this);
     this.renderer.onNodeHover = this.onNodeHover.bind(this);
     this.renderer.onNodeUnhover = this.onNodeUnhover.bind(this);
+    // The native Groups section builds its body in its own constructor.
     this.colorGroupOptions.setColorQueries([]);
     this.#realApp = realApp;
   }
@@ -270,7 +272,10 @@ class FakeEngine {
     this.filterOptions.setOptions(options);
     this.displayOptions.setOptions(options);
     const colorGroups = options.colorGroups;
-    if (isColorGroups(colorGroups)) {
+    if (Array.isArray(colorGroups)) {
+      // What the Groups section's own option listener does: rebuild the rows,
+      // then ask the engine to run the search again, which saves the options.
+      // Obsidian debounces that ask; the fake answers it straight away.
       this.colorGroupOptions.setColorQueries(colorGroups);
       this.onOptionsChange();
     }
@@ -321,13 +326,18 @@ class FakeEngine {
   }
 }
 
+/** World coordinates the fake renderer holds each node at. */
 const NODE_POSITIONS: Record<string, { x: number; y: number }> = {
-  [citedWorkNodeId("typo2024")]: { x: 10, y: 20 },
+  "@typo2024": { x: 10, y: 20 },
   "Literature/Doe 2024.md": { x: -5, y: 5 },
   "Literature/Lee 2019.md": { x: 0, y: 0 },
   "Literature/Kay 2020.md": { x: 1, y: 1 },
 };
 
+/**
+ * The interval timers of the window a graph's container answers, which a case
+ * advances by hand: the hover hold beats on them, outside Effect's clock.
+ */
 class FakeWindowTimers {
   readonly devicePixelRatio = window.devicePixelRatio;
   #now = 0;
@@ -347,6 +357,7 @@ class FakeWindowTimers {
     if (id !== undefined) this.#intervals.delete(id);
   }
 
+  /** Runs each interval due within the next `millis`, in time order. */
   advance(millis: number): void {
     const end = this.#now + millis;
     for (;;) {
@@ -362,6 +373,7 @@ class FakeWindowTimers {
   }
 }
 
+/** A container whose `win` is `timers`, as Obsidian's `Node.win` answers its window. */
 function containerOn(timers: FakeWindowTimers): HTMLElement {
   const containerEl = document.createElement("div");
   Object.defineProperty(containerEl, "win", {
@@ -371,15 +383,15 @@ function containerOn(timers: FakeWindowTimers): HTMLElement {
   return containerEl;
 }
 
-const rendererChanged = changeSignal();
-
 class FakeRenderer {
   onNodeClick!: (evt: MouseEvent, id: string, type: string) => void;
   onNodeRightClick!: (evt: MouseEvent, id: string, type: string) => void;
   onNodeHover!: (evt: MouseEvent, id: string, type: string) => void;
   onNodeUnhover!: () => void;
+  /** The timers of the window the container answers. */
   readonly timers = new FakeWindowTimers();
   containerEl = containerOn(this.timers);
+  /** Copied, so a test that takes a node out leaves the fixture as it found it. */
   nodeLookup: Record<string, { x: number; y: number } | undefined> = {
     ...NODE_POSITIONS,
   };
@@ -395,7 +407,9 @@ class FakeRenderer {
     );
   });
   links: FakeLink[] = [];
+  /** The node the pointer rests on, which the renderer answers by identity. */
   highlightNode: GraphDrawnNode | null = null;
+  /** Whether a frame has been asked for and not yet drawn. */
   pending = false;
   readonly #nodes = new Map<string, GraphDrawnNode>();
 
@@ -403,11 +417,19 @@ class FakeRenderer {
     return this.highlightNode;
   }
 
+  /** Asks for the frame that draws the graph again. */
   changed(): void {
     this.pending = true;
-    rendererChanged.notify();
   }
 
+  /**
+   * Gives the renderer one edge per pair, in the direction the link maps
+   * state it.
+   *
+   * @param built whether each edge already owns its line sprite. An edge owns
+   *   none until the first frame that draws both its nodes, which is many
+   *   frames after the hand-off that named it.
+   */
   drawEdges(pairs: readonly (readonly [string, string])[], built = true): void {
     this.links = pairs.map(
       ([source, target]) => new FakeLink(this.node(source), this.node(target)),
@@ -415,6 +437,7 @@ class FakeRenderer {
     if (built) for (const link of this.links) link.initGraphics();
   }
 
+  /** The one drawn node this id stands for, which a highlight is compared against. */
   node(id: string): GraphDrawnNode {
     const held = this.#nodes.get(id) ?? { id };
     this.#nodes.set(id, held);
@@ -422,6 +445,12 @@ class FakeRenderer {
   }
 }
 
+/**
+ * One line sprite. `tint` is declared on the class, where the real sprite
+ * declares it too — Obsidian 1.14.1 draws its edges as PIXI sprites, whose
+ * `tint` is an accessor on the sprite's prototype and whose setter is what
+ * colours the line.
+ */
 class FakeSprite implements GraphLinkSprite {
   #tint = 0;
 
@@ -434,7 +463,9 @@ class FakeSprite implements GraphLinkSprite {
   }
 }
 
+/** One drawn edge, whose line sprite the frames build, clear, and tint. */
 class FakeLink {
+  /** The sprite behind whatever `line` answers, which a test reads the drawn tint off. */
   readonly sprite: GraphLinkSprite = new FakeSprite();
   line: GraphLinkSprite | null = null;
 
@@ -455,10 +486,22 @@ class FakeLink {
   }
 }
 
+/** The tints Obsidian's own frame writes, and the one ZotLit substitutes. */
 const NATIVE_LINE = 0x999999;
 const NATIVE_HIGHLIGHT = 0xffffff;
 const CITATION_LINK = 0x0000ff;
 
+/**
+ * Draws the frame the renderer was asked for, if it was asked for one, as
+ * Obsidian's own frame draws the edges: each built edge's line takes the link
+ * colour, or the highlight colour where the pointer's node is one of its ends.
+ * A renderer that was asked for no frame draws nothing and leaves every edge
+ * standing in the colour it was last drawn in, which is what an idle graph
+ * does.
+ *
+ * @returns the tint each edge stands drawn in, read off the sprite itself
+ *   rather than through whatever stands in front of it.
+ */
 function paint(renderer: FakeRenderer): Record<string, number> {
   if (renderer.pending) {
     renderer.pending = false;
@@ -476,6 +519,7 @@ function paint(renderer: FakeRenderer): Record<string, number> {
   );
 }
 
+/** A fake leaf; `deferred` starts it as Obsidian's placeholder view, with no members until `load()`. */
 function fakeLeaf(
   viewType: "graph" | "localgraph",
   app: App,
@@ -484,10 +528,13 @@ function fakeLeaf(
   leaf: WorkspaceLeaf;
   engine: FakeEngine;
   load: () => void;
+  /** Closes the view, which is what unloads it and runs what it registered. */
   close: () => void;
+  /** What the view still holds for its own unload, in registration order. */
   registered: readonly (() => unknown)[];
 } {
   const engine = new FakeEngine(app, realApp);
+  /** What the view registered for its own unload, as a `Component` holds it. */
   const registered: (() => unknown)[] = [];
   const shared = {
     app: realApp,
@@ -511,6 +558,8 @@ function fakeLeaf(
       : {
           ...shared,
           engine,
+          // `LocalGraphView.getState` reports the engine's options, which is
+          // how a local graph's rows reach the workspace file.
           getState: () => ({ options: engine.getOptions() }),
         },
   );
@@ -535,6 +584,7 @@ function fakeLeaf(
   };
 }
 
+/** The Citation Index events the stub publishes; any other name it emits only to the lookup. */
 const INDEX_EVENTS = new Set<string>([
   "changed",
   "membership-changed",
@@ -543,7 +593,9 @@ const INDEX_EVENTS = new Set<string>([
 
 class CitationIndexStub {
   readonly #events = testEvent<CitationIndexEvent>();
+  /** The index's events: `changed`, `membership-changed` and `cited-by-invalidated`. */
   readonly events = this.#events.stream;
+  /** What the wikilink syntax adds to {@link OCCURRENCES}, per path. */
   wikilinks = new Map<string, readonly CitationOccurrence[]>();
   citationsByPath = vi.fn((syntaxes: readonly string[]) => {
     if (!syntaxes.includes("wikilink")) return OCCURRENCES;
@@ -553,6 +605,7 @@ class CitationIndexStub {
     }
     return byPath;
   });
+  /** Answers every key `null`, as the index does until its snapshot is warm. */
   cold = false;
   readonly lookupRequests: string[][] = [];
   #revision = 0;
@@ -589,30 +642,47 @@ interface FixtureOptions {
   labelDatabase?: boolean;
   labelLibraryScope?: number[];
   graphEnabled?: boolean;
+  /** What the Graph core plugin saved, which the global graph starts from. */
   savedGlobal?: GraphOptions;
+  /** Whether the vault-wide Wikilink Citations setting admits the syntax. */
   wikilinkCitations?: boolean;
+  /** The vault's own resolved links. */
   links?: LinkMap;
+  /** The vault's own unresolved links: the `[[wikilink]]`s that reach no file. */
   unresolved?: LinkMap;
-  cachedFiles?: string[];
+  /** Each Literature Note's path and the Item key it carries; Doe's one note by default. */
   notes?: Record<string, string>;
+  /** The serialized layout Obsidian restored this session's leaves from. */
   savedLayout?: unknown;
+  /** The workspace file read rejects with this error instead. */
   workspaceFileError?: Error;
+  /** What the vault-wide settings say beyond the Wikilink Citations choice. */
   settings?: Partial<Settings>;
+  /** What the lookup's `observe` waits for before it answers; nothing by default. */
   observeGate?: Effect.Effect<void>;
 }
 
+/** How long the service lets a burst of events settle before it draws again. */
 const SETTLE = "150 millis";
 
+/** What a FixtureOptions-built fixture logs at warning level, into `warn`. */
 const warnings = Logger.make(({ logLevel, message, fiber }) => {
   if (logLevel !== "Warn") return;
-  const text: unknown = Array.isArray(message) ? message[0] : message;
+  const [text] = Array.isArray(message) ? message : [message];
   warn(String(text), fiber.getRef(References.CurrentLogAnnotations));
 });
 
+/**
+ * Graph Citations over fakes of everything it reads, built as the plugin
+ * layer builds it on a Scope of the case's own: `unload` closes it, which is
+ * the plugin's unload.
+ */
 const makeFixture = Effect.fnUntraced(function* (options: FixtureOptions = {}) {
   const listeners = new Map<string, Set<(...data: unknown[]) => unknown>>();
   const leaves: WorkspaceLeaf[] = [];
+  /** What unloads each leaf's view, which is what closing the leaf runs. */
   const closers = new Map<WorkspaceLeaf, () => void>();
+  /** What each leaf's view holds for that unload, as a `Component` holds it. */
   const registrations = new Map<WorkspaceLeaf, readonly (() => unknown)[]>();
   let layoutReady: (() => void) | undefined;
   const trigger = vi.fn();
@@ -626,7 +696,7 @@ const makeFixture = Effect.fnUntraced(function* (options: FixtureOptions = {}) {
       return stubService<EventRef>("EventRef", { e: workspace, name, cb });
     }) as App["workspace"]["on"],
     offref(ref: EventRef) {
-      const { name, cb } = ref as {
+      const { name, cb } = ref as unknown as {
         name: string;
         cb: (...data: unknown[]) => unknown;
       };
@@ -641,6 +711,7 @@ const makeFixture = Effect.fnUntraced(function* (options: FixtureOptions = {}) {
     trigger,
     requestSaveLayout: debounce(() => Promise.resolve()),
   });
+  /** The metadata cache's listeners; the tag registers its own, which the graph never fires. */
   const metadataListeners = new Set<EventRef>();
   const graphPlugin = { options: options.savedGlobal ?? {} };
   const app = stubService<App>("App", {
@@ -660,7 +731,7 @@ const makeFixture = Effect.fnUntraced(function* (options: FixtureOptions = {}) {
     metadataCache: stubService<App["metadataCache"]>("MetadataCache", {
       resolvedLinks: options.links ?? VAULT_LINKS,
       unresolvedLinks: options.unresolved ?? {},
-      getCachedFiles: () => [...(options.cachedFiles ?? CACHED_FILES)],
+      getCachedFiles: () => [...CACHED_FILES],
       getFirstLinkpathDest: (linkpath: string, _sourcePath: string) => {
         const path = LINK_TARGETS[linkpath];
         if (!path) return null;
@@ -706,13 +777,14 @@ const makeFixture = Effect.fnUntraced(function* (options: FixtureOptions = {}) {
   );
   const citationPopover = stubService<
     import("#obsidian/citation-popover/service.ts").CitationPopover["Service"] & {
-      showWork: Mock<CitationPopover["Service"]["showWork"]>;
+      showWork: ReturnType<typeof vi.fn>;
     }
   >("CitationPopover", {
-    showWork: vi.fn<CitationPopover["Service"]["showWork"]>(() => Effect.void),
+    showWork: vi.fn(() => Effect.void),
     hide: vi.fn(() => Effect.void),
   });
   const readsEvents = testEvent<ZoteroReadsEvent>();
+  /** One work's label inputs, as the database answers them for a row. */
   const labelSource = (row: LabelRow): [string, WorkLabelSource] => [
     row.key,
     {
@@ -724,6 +796,7 @@ const makeFixture = Effect.fnUntraced(function* (options: FixtureOptions = {}) {
       date: row.fields.date ?? null,
     },
   ];
+  /** The rows `labelReads` answers: at once, or when the promise a case hands it settles. */
   const labelRows = (keys: readonly string[]) =>
     Effect.suspend(() => {
       const rows = labelReads([...keys]) as LabelRow[] | Promise<LabelRow[]>;
@@ -740,11 +813,10 @@ const makeFixture = Effect.fnUntraced(function* (options: FixtureOptions = {}) {
       options.labelDatabase
         ? labelRows(indexedKeys)
         : Effect.fail(
-            DbUnavailable.make({ message: "disconnected" }),
+            new DbUnavailable({ message: "disconnected" }),
           )) as ZoteroReads["Service"]["reads"]["WorkLabels"],
   });
-  const scopeResult = yield* Effect.scope;
-  const scope = yield* Scope.fork(scopeResult);
+  const scope = yield* Scope.fork(yield* Effect.scope);
   const context = yield* Layer.buildWithScope(
     layerGraphCitations.pipe(
       Layer.provideMerge(noteIndexOver(notes)),
@@ -802,16 +874,20 @@ const makeFixture = Effect.fnUntraced(function* (options: FixtureOptions = {}) {
   const noteIndex = Context.get(context, NoteIndex);
   yield* noteIndex.whenIndexed;
   const engines: FakeEngine[] = [];
+  /** Lets every runnable fiber the case started go on, then lets a burst of events settle. */
   const advance = (millis: number) =>
     Effect.gen(function* () {
       yield* TestClock.adjust(millis);
       for (const engine of engines) engine.renderer.timers.advance(millis);
     });
+  /** The first answered frame: the lookup delivers, and the render it asks for draws. */
   const settleLookup = Effect.gen(function* () {
     if (!citationIndex.lookup.pending) return;
     const installed = engines.filter((engine) =>
       Object.hasOwn(engine, "render"),
     );
+    // General graph tests start from its first answered frame. The lookup
+    // suite tests the pending frame and request-change placeholder directly.
     for (const engine of installed) {
       engine.renders.length = 0;
       engine.cachedFiles.length = 0;
@@ -822,11 +898,16 @@ const makeFixture = Effect.fnUntraced(function* (options: FixtureOptions = {}) {
   return {
     app,
     service,
+    /** Closes the layer, which is the plugin's unload. */
     unload: Scope.close(scope, Exit.void),
     advance,
     settleLookup,
     citationIndex,
     citationLookup: citationIndex.lookup,
+    /**
+     * The note at `path`, created when the vault holds none, now carries
+     * `itemKey`, or no key; completes once the Note Index has read the edit.
+     */
     writeNote: (path: string, itemKey: string | undefined) =>
       Effect.gen(function* () {
         const file = notes.vault.files.get(path) ?? notes.vault.addFile(path);
@@ -834,6 +915,7 @@ const makeFixture = Effect.fnUntraced(function* (options: FixtureOptions = {}) {
         yield* noteIndex.whenSettled;
       }),
     settings,
+    /** The database's events: `emit("changed")` is a database change. */
     reads: {
       emit: (tag: "changed") => readsEvents.emit({ _tag: tag }),
     },
@@ -841,6 +923,7 @@ const makeFixture = Effect.fnUntraced(function* (options: FixtureOptions = {}) {
     openIndexedKey,
     showInLibrary,
     citationPopover,
+    /** What a page preview goes out through: `workspace.trigger("hover-link", …)`. */
     trigger,
     addLeaf(viewType: "graph" | "localgraph", id = `leaf-${leaves.length}`) {
       const made = fakeLeaf(viewType, app, app);
@@ -856,16 +939,26 @@ const makeFixture = Effect.fnUntraced(function* (options: FixtureOptions = {}) {
       registrations.set(made.leaf, made.registered);
       return made.engine;
     },
+    /** What this leaf's view still holds for its own unload. */
     viewCallbacks(id: string) {
       const leaf = leaves.find((candidate) => candidate.id === id)!;
       return registrations.get(leaf)!;
     },
+    /** The leaf `addLeaf` gave this id, which is what a command hands the preset. */
     leaf: (id: string) => leaves.find((candidate) => candidate.id === id)!,
+    /**
+     * Closes a leaf as Obsidian closes one: the leaf leaves the workspace, so
+     * no walk of the live leaves reaches it again, and its view unloads.
+     */
     closeLeaf(id: string) {
       const leaf = leaves.find((candidate) => candidate.id === id)!;
       leaves.splice(leaves.indexOf(leaf), 1);
       closers.get(leaf)!();
     },
+    /**
+     * A leaf in a background tab: its view is Obsidian's placeholder, which
+     * carries the state the leaf saved until the leaf loads.
+     */
     addDeferredLeaf(viewType: "graph" | "localgraph", saved?: GraphOptions) {
       const made = fakeLeaf(viewType, app, app);
       engines.push(made.engine);
@@ -885,10 +978,12 @@ const makeFixture = Effect.fnUntraced(function* (options: FixtureOptions = {}) {
       leaves.push(made.leaf);
       return { engine: made.engine, load: made.load };
     },
+    /** What Obsidian would serialize for a leaf, as its view reports it. */
     leafState(id: string) {
       const leaf = leaves.find((candidate) => candidate.id === id);
       return leaf!.view.getState();
     },
+    /** The layout is ready, and the first answered frame drawn. */
     layoutReady: Effect.gen(function* () {
       layoutReady?.();
       yield* settleLookup;
@@ -911,6 +1006,8 @@ afterEach(() => {
 });
 
 describe("GraphCitations installation", () => {
+  // Failure mode: the unload interrupts the first install while it waits for
+  // the lookup, and the wrapped render outlives the plugin.
   it.effect(
     "restores the render of a leaf whose first install the unload interrupts",
     () =>
@@ -1045,91 +1142,6 @@ describe("GraphCitations installation", () => {
   );
 
   it.effect(
-    "uses Display defaults omitted from an older global graph bookmark",
-    () =>
-      Effect.gen(function* () {
-        const fixture = yield* makeFixture();
-        const graph = fixture.addLeaf("graph", "bookmark");
-        yield* fixture.layoutReady;
-        graph.setOptions({
-          "zotlit-author-title-labels": true,
-          "zotlit-color-citation-links": true,
-          "zotlit-citation-popover": true,
-        });
-
-        yield* Effect.promise(() =>
-          fixture
-            .leaf("bookmark")
-            .view.setState(
-              { options: { showArrow: true } },
-              { history: false },
-            ),
-        );
-
-        expect(graph.getOptions()).toMatchObject({
-          "zotlit-author-title-labels": false,
-          "zotlit-color-citation-links": false,
-          "zotlit-citation-popover": false,
-        });
-      }),
-  );
-
-  it.effect(
-    "uses Filter defaults omitted from an older global graph bookmark",
-    () =>
-      Effect.gen(function* () {
-        const fixture = yield* makeFixture({ wikilinkCitations: true });
-        const graph = fixture.addLeaf("graph", "bookmark");
-        yield* fixture.layoutReady;
-        graph.setOptions({
-          "zotlit-pandoc-citations": false,
-          "zotlit-wikilink-citations": false,
-          "zotlit-citation-connected-only": true,
-        });
-
-        yield* Effect.promise(() =>
-          fixture
-            .leaf("bookmark")
-            .view.setState(
-              { options: { showArrow: true } },
-              { history: false },
-            ),
-        );
-
-        expect(graph.getOptions()).toMatchObject({
-          "zotlit-pandoc-citations": true,
-          "zotlit-wikilink-citations": true,
-          "zotlit-citation-connected-only": false,
-        });
-      }),
-  );
-
-  it.effect(
-    "restores both saved Work Labels values from global graph bookmarks",
-    () =>
-      Effect.gen(function* () {
-        const fixture = yield* makeFixture();
-        const graph = fixture.addLeaf("graph", "bookmark");
-        yield* fixture.layoutReady;
-        graph.setOptions({ "zotlit-author-title-labels": false });
-
-        for (const enabled of [true, false]) {
-          yield* Effect.promise(() =>
-            fixture
-              .leaf("bookmark")
-              .view.setState(
-                { options: { "zotlit-author-title-labels": enabled } },
-                { history: false },
-              ),
-          );
-          expect(graph.getOptions()["zotlit-author-title-labels"]).toBe(
-            enabled,
-          );
-        }
-      }),
-  );
-
-  it.effect(
     "keeps ordinary graphs native until presentation controls are enabled",
     () =>
       Effect.gen(function* () {
@@ -1181,6 +1193,8 @@ describe("GraphCitations installation", () => {
         }
         global.renderer.onNodeClick(new MouseEvent("click"), "Other.md", "");
         expect(global.nativeClicks).toEqual([["Other.md", ""]]);
+        // Wikilink occurrences cost a link-cache pass, so a graph that cannot
+        // take those edges away does not ask for them.
         expect(fixture.citationIndex.citationsByPath).toHaveBeenCalledWith([
           "citekey",
         ]);
@@ -1301,7 +1315,7 @@ describe("GraphCitations clicks", () => {
 
       engine.renderer.onNodeClick(
         new MouseEvent("click"),
-        citedWorkNodeId("typo2024"),
+        "@typo2024",
         "unresolved",
       );
       expect(fixture.openCitekey).toHaveBeenCalledOnce();
@@ -1321,7 +1335,7 @@ describe("GraphCitations clicks", () => {
 
         engine.renderer.onNodeClick(
           new MouseEvent("click"),
-          citedWorkNodeId("typo2024"),
+          "@typo2024",
           "unresolved",
         );
 
@@ -1343,7 +1357,7 @@ describe("GraphCitations clicks", () => {
 
         engine.renderer.onNodeClick(
           new MouseEvent("click"),
-          citedWorkNodeId("roe2025"),
+          "@roe2025",
           "unresolved",
         );
 
@@ -1363,10 +1377,10 @@ describe("GraphCitations clicks", () => {
         const engine = fixture.addLeaf("graph");
         yield* fixture.layoutReady;
         const { renderer } = engine;
-        renderer.nodeLookup[citedWorkNodeId("doe2024")] = { x: 2, y: 3 };
+        renderer.nodeLookup["@doe2024"] = { x: 2, y: 3 };
         renderer.onNodeHover(
           new MouseEvent("mouseover"),
-          citedWorkNodeId("doe2024"),
+          "@doe2024",
           "unresolved",
         );
         const initial = fixture.citationPopover.showWork.mock.lastCall![0];
@@ -1378,7 +1392,7 @@ describe("GraphCitations clicks", () => {
         if (inPopover) renderer.onNodeUnhover();
         engine.renderer.onNodeClick(
           new MouseEvent("click"),
-          citedWorkNodeId("doe2024"),
+          "@doe2024",
           "unresolved",
         );
         expect(fixture.openCitekey).toHaveBeenCalledExactlyOnceWith(
@@ -1386,7 +1400,7 @@ describe("GraphCitations clicks", () => {
           false,
         );
 
-        delete renderer.nodeLookup[citedWorkNodeId("doe2024")];
+        delete renderer.nodeLookup["@doe2024"];
         yield* fixture.writeNote("Literature/Doe 2024.md", "DEE23456");
         yield* fixture.advance(400);
         expect(hide).toHaveBeenCalledOnce();
@@ -1409,13 +1423,13 @@ describe("GraphCitations clicks", () => {
         if (inPopover) renderer.onNodeUnhover();
 
         delete renderer.nodeLookup["Literature/Doe 2024.md"];
-        renderer.nodeLookup[citedWorkNodeId("doe2024")] = { x: 2, y: 3 };
+        renderer.nodeLookup["@doe2024"] = { x: 2, y: 3 };
         yield* fixture.writeNote("Literature/Doe 2024.md", undefined);
         yield* fixture.advance(400);
         expect(hideNote).toHaveBeenCalledOnce();
         renderer.onNodeHover(
           new MouseEvent("mouseover"),
-          citedWorkNodeId("doe2024"),
+          "@doe2024",
           "unresolved",
         );
         expect(fixture.citationPopover.showWork.mock.lastCall![0].work).toEqual(
@@ -1453,88 +1467,6 @@ describe("GraphCitations clicks", () => {
   );
 });
 
-describe("GraphCitations node identity", () => {
-  it.effect(
-    "keeps native actions and color on an unresolved Wikilink that shares a work's label",
-    () =>
-      Effect.gen(function* () {
-        const nativeId = "@doe2024";
-        const workId = citedWorkNodeId("doe2024");
-        themeStates("rgb(120, 82, 238)", "rgb(136, 136, 136)");
-        const fixture = yield* makePresentationFixture({
-          notes: {},
-          cachedFiles: ["Draft.md", "Todo.md"],
-          links: {},
-          unresolved: { "Todo.md": { [nativeId]: 1 } },
-        });
-        fixture.citationIndex.citationsByPath.mockReturnValue(
-          new Map([["Draft.md", [occurrence("doe2024")]]]),
-        );
-        const engine = fixture.addLeaf("graph");
-        engine.nodes = () => ({
-          [nativeId]: graphNode("unresolved"),
-          [workId]: graphNode("unresolved"),
-        });
-        const { renderer } = engine;
-        renderer.nodeLookup[nativeId] = { x: 1, y: 2 };
-        renderer.nodeLookup[workId] = { x: 2, y: 3 };
-        yield* fixture.layoutReady;
-
-        renderer.onNodeHover(
-          new MouseEvent("mouseover"),
-          nativeId,
-          "unresolved",
-        );
-        renderer.onNodeClick(new MouseEvent("click"), nativeId, "unresolved");
-        const nativeMenu = rightClick(engine, nativeId);
-
-        expect({
-          hovers: engine.nativeHovers,
-          clicks: engine.nativeClicks,
-          rightClicks: engine.nativeRightClicks,
-          openedWork: fixture.openCitekey.mock.calls.length,
-          showedWork: fixture.citationPopover.showWork.mock.calls.length,
-          hasCitedWorkMenu: nativeMenu !== null,
-          color: engine.handedOff[nativeId]!.color,
-        }).toEqual({
-          hovers: [[nativeId, "unresolved"]],
-          clicks: [[nativeId, "unresolved"]],
-          rightClicks: [[nativeId, "unresolved"]],
-          openedWork: 0,
-          showedWork: 0,
-          hasCitedWorkMenu: false,
-          color: undefined,
-        });
-
-        renderer.onNodeHover(new MouseEvent("mouseover"), workId, "unresolved");
-        renderer.onNodeClick(new MouseEvent("click"), workId, "unresolved");
-        const workMenu = rightClick(engine, workId);
-
-        expect(
-          fixture.citationPopover.showWork,
-        ).toHaveBeenCalledExactlyOnceWith(
-          expect.objectContaining({
-            work: { kind: "citekey", citekey: "doe2024" },
-          }),
-        );
-        expect(fixture.openCitekey).toHaveBeenCalledExactlyOnceWith(
-          "doe2024",
-          false,
-        );
-        expect(workMenu?.items.map((item) => item.title)).toEqual([
-          m.graph_citations_menu_create_note(),
-          m.references_open_in_zotero(),
-          m.library_view_show_in_library(),
-          m.graph_citations_menu_copy_citekey(),
-        ]);
-        expect(engine.handedOff[workId]!.color).toEqual({
-          a: 1,
-          rgb: 0x888888,
-        });
-      }),
-  );
-});
-
 describe("GraphCitations right-clicks", () => {
   it.effect(
     "offers every action for a Cited Work Node whose key names one item",
@@ -1544,7 +1476,7 @@ describe("GraphCitations right-clicks", () => {
         const engine = fixture.addLeaf("graph");
         yield* fixture.layoutReady;
 
-        const menu = rightClick(engine, citedWorkNodeId("pine2023"));
+        const menu = rightClick(engine, "@pine2023");
 
         expect(menu?.items.map((item) => item.title)).toEqual([
           m.graph_citations_menu_create_note(),
@@ -1587,7 +1519,7 @@ describe("GraphCitations right-clicks", () => {
         const engine = fixture.addLeaf("localgraph");
         yield* fixture.layoutReady;
 
-        const menu = rightClick(engine, citedWorkNodeId("roe2025"));
+        const menu = rightClick(engine, "@roe2025");
 
         expect(menu?.items.map((item) => item.title)).toEqual([
           m.graph_citations_menu_create_note(),
@@ -1607,7 +1539,7 @@ describe("GraphCitations right-clicks", () => {
       const engine = fixture.addLeaf("graph");
       yield* fixture.layoutReady;
 
-      const menu = rightClick(engine, citedWorkNodeId("typo2024"));
+      const menu = rightClick(engine, "@typo2024");
 
       expect(menu?.items.map((item) => item.title)).toEqual([
         m.graph_citations_menu_copy_citekey(),
@@ -1631,7 +1563,9 @@ describe("GraphCitations right-clicks", () => {
         const engine = fixture.addLeaf("graph");
         yield* fixture.layoutReady;
 
-        const menu = rightClick(engine, citedWorkNodeId("doe2024"));
+        // The key names one Item once the snapshot warms, and the menu cannot read
+        // that yet: create shows, and Open in Zotero waits for a named Item.
+        const menu = rightClick(engine, "@doe2024");
 
         expect(menu?.items.map((item) => item.title)).toEqual([
           m.graph_citations_menu_create_note(),
@@ -1658,17 +1592,13 @@ describe("GraphCitations right-clicks", () => {
 
         engine.renderer.onNodeClick(
           new MouseEvent("click"),
-          citedWorkNodeId("pine2023"),
+          "@pine2023",
           "unresolved",
         );
 
-        expect(rightClick(engine, citedWorkNodeId("pine2023"))).toBeNull();
-        expect(engine.nativeClicks).toEqual([
-          [citedWorkNodeId("pine2023"), "unresolved"],
-        ]);
-        expect(engine.nativeRightClicks).toEqual([
-          [citedWorkNodeId("pine2023"), "unresolved"],
-        ]);
+        expect(rightClick(engine, "@pine2023")).toBeNull();
+        expect(engine.nativeClicks).toEqual([["@pine2023", "unresolved"]]);
+        expect(engine.nativeRightClicks).toEqual([["@pine2023", "unresolved"]]);
         expect(fixture.openCitekey).not.toHaveBeenCalled();
       }),
   );
@@ -1731,9 +1661,7 @@ describe("GraphCitations hovers", () => {
         expect(fixture.citationPopover.showWork).not.toHaveBeenCalled();
         expect(engine.nativeHovers).toEqual([]);
         expect(
-          engine.renderer.containerEl.querySelector(
-            "[data-graph-hover-anchor]",
-          ),
+          engine.renderer.containerEl.querySelector(".zt-graph-hover-anchor"),
         ).toBeNull();
 
         engine.renderer.onNodeHover(
@@ -1750,7 +1678,7 @@ describe("GraphCitations hovers", () => {
         );
         engine.renderer.onNodeHover(
           new MouseEvent("mouseover", { metaKey: true }),
-          citedWorkNodeId("typo2024"),
+          "@typo2024",
           "unresolved",
         );
         expect(fixture.citationPopover.showWork).toHaveBeenCalledTimes(2);
@@ -1772,7 +1700,7 @@ describe("GraphCitations hovers", () => {
 
         engine.renderer.onNodeHover(
           new MouseEvent("mouseover"),
-          citedWorkNodeId("typo2024"),
+          "@typo2024",
           "unresolved",
         );
 
@@ -1783,13 +1711,9 @@ describe("GraphCitations hovers", () => {
           work: { kind: "citekey", citekey: "typo2024" },
         });
         expect(request).not.toHaveProperty("sourcePath");
-        const anchor = request.targetEl;
+        // The node sits at world (10, 20), drawn at scale 2 with pan (4, 6).
+        const anchor = request.targetEl as HTMLElement;
         expect(anchor.parentElement).toBe(engine.renderer.containerEl);
-        expect(
-          engine.renderer.containerEl.querySelector(
-            "[data-graph-hover-anchor]",
-          ),
-        ).toBe(anchor);
         expect([anchor.style.left, anchor.style.top]).toEqual(["24px", "46px"]);
         expect(engine.nativeHovers).toEqual([]);
       }),
@@ -1813,7 +1737,7 @@ describe("GraphCitations hovers", () => {
 
       engine.renderer.onNodeHover(
         new MouseEvent("mouseover"),
-        citedWorkNodeId("typo2024"),
+        "@typo2024",
         "unresolved",
       );
       expect(fixture.citationPopover.showWork).toHaveBeenCalledOnce();
@@ -1842,7 +1766,8 @@ describe("GraphCitations hovers", () => {
         expect(request).toMatchObject({
           work: { kind: "item", indexedKey: "DEE23456" },
         });
-        const anchor = request.targetEl;
+        // The node sits at world (-5, 5), drawn at scale 2 with pan (4, 6).
+        const anchor = request.targetEl as HTMLElement;
         expect([anchor.style.left, anchor.style.top]).toEqual(["-6px", "16px"]);
         expect(engine.nativeHovers).toEqual([]);
       }),
@@ -1865,7 +1790,7 @@ describe("GraphCitations hovers", () => {
 
         expect(fixture.citationPopover.showWork).not.toHaveBeenCalled();
         expect(engine.nativeHovers).toEqual([
-          [citedWorkNodeId("typo2024"), "unresolved"],
+          ["@typo2024", "unresolved"],
           ["Literature/Doe 2024.md", ""],
         ]);
       }),
@@ -1887,6 +1812,8 @@ describe("GraphCitations hovers", () => {
         hoverEach(engine);
 
         expect(fixture.citationPopover.showWork).not.toHaveBeenCalled();
+        // Both node kinds are answered here, so neither reaches the graph's own
+        // hover — and with it the graph's row of Obsidian's Page preview settings.
         expect(engine.nativeHovers).toEqual([]);
         expect(fixture.trigger).toHaveBeenCalledExactlyOnceWith(
           "hover-link",
@@ -1897,6 +1824,7 @@ describe("GraphCitations hovers", () => {
             sourcePath: "",
           }),
         );
+        // The node sits at world (-5, 5), drawn at scale 2 with pan (4, 6).
         const link = fixture.trigger.mock.calls[0]![1] as {
           targetEl: HTMLElement;
         };
@@ -1919,6 +1847,7 @@ describe("GraphCitations hovers", () => {
             "Literature/Lee 2019.md": "LEE56789",
           },
         });
+        // Wiki cites Lee by wikilink alone, which adds no edge of its own.
         fixture.citationIndex.wikilinks.set("Notes/Wiki.md", [
           occurrence("Literature/Lee 2019", "wikilink"),
         ]);
@@ -1998,7 +1927,7 @@ describe("GraphCitations hovers", () => {
 
         engine.renderer.onNodeHover(
           new MouseEvent("mouseover"),
-          citedWorkNodeId("typo2024"),
+          "@typo2024",
           "unresolved",
         );
         expect(containerEl.children).toHaveLength(1);
@@ -2027,10 +1956,11 @@ describe("GraphCitations hovers", () => {
         yield* fixture.layoutReady;
         engine.renderer.onNodeHover(
           new MouseEvent("mouseover"),
-          citedWorkNodeId("typo2024"),
+          "@typo2024",
           "unresolved",
         );
         const first = containerEl.children[0] as HTMLElement;
+        // The first popover is still on its way out, so its anchor stays.
         engine.hoverPopover = fakePopover(first);
         engine.renderer.onNodeUnhover();
 
@@ -2046,44 +1976,6 @@ describe("GraphCitations hovers", () => {
       }),
   );
 
-  it.effect(
-    "holds a Citation Popover only after it moves to the new node's anchor",
-    () =>
-      Effect.gen(function* () {
-        const fixture = yield* makePresentationFixture();
-        const engine = fixture.addLeaf("graph");
-        yield* fixture.layoutReady;
-        engine.renderer.onNodeHover(
-          new MouseEvent("mouseover"),
-          citedWorkNodeId("typo2024"),
-          "unresolved",
-        );
-        const first = fixture.citationPopover.showWork.mock.lastCall![0];
-        const popover = fakePopover(first.targetEl);
-        engine.hoverPopover = popover;
-        engine.renderer.onNodeUnhover();
-        popover.onTarget = false;
-
-        engine.renderer.onNodeHover(
-          new MouseEvent("mouseover"),
-          "Literature/Doe 2024.md",
-          "",
-        );
-        const next = fixture.citationPopover.showWork.mock.lastCall![0];
-        expect(next.targetEl).not.toBe(first.targetEl);
-        yield* fixture.advance(200);
-
-        expect(popover.onTarget).toBe(false);
-        expect(popover.transition).not.toHaveBeenCalled();
-
-        popover.targetEl = next.targetEl;
-        yield* fixture.advance(200);
-
-        expect(popover.onTarget).toBe(true);
-        expect(popover.transition).toHaveBeenCalledOnce();
-      }),
-  );
-
   it.effect("lets go of a hold when the hovered graph closes", () =>
     Effect.gen(function* () {
       const fixture = yield* makePresentationFixture();
@@ -2093,14 +1985,16 @@ describe("GraphCitations hovers", () => {
       yield* fixture.layoutReady;
       engine.renderer.onNodeHover(
         new MouseEvent("mouseover"),
-        citedWorkNodeId("typo2024"),
+        "@typo2024",
         "unresolved",
       );
-      const popover = fakePopover(containerEl.children[0] as HTMLElement);
+      const popover = fakePopover();
       engine.hoverPopover = popover;
       yield* fixture.advance(200);
       expect(popover.transition).toHaveBeenCalledOnce();
 
+      // Closing by keyboard leaves the pointer where it was, so nothing
+      // unhovers the node on the way out.
       fixture.closeLeaf("hovered");
       expect(fixture.citationIndex.lookupCount).toBe(1);
       expect(rowNames(other).length).toBeGreaterThan(0);
@@ -2126,14 +2020,16 @@ describe("GraphCitations hovers", () => {
         yield* fixture.layoutReady;
         engine.renderer.onNodeHover(
           new MouseEvent("mouseover"),
-          citedWorkNodeId("typo2024"),
+          "@typo2024",
           "unresolved",
         );
-        const popover = fakePopover(containerEl.children[0] as HTMLElement);
+        const popover = fakePopover();
         engine.hoverPopover = popover;
         yield* fixture.advance(200);
         expect(popover.transition).toHaveBeenCalledOnce();
 
+        // The reader moves the graph to a pop-out window: its container answers
+        // that window now, and the hold is the main window's still.
         const popout = { clearInterval: vi.fn() };
         Object.defineProperty(containerEl, "win", {
           configurable: true,
@@ -2159,13 +2055,12 @@ describe("GraphCitations hovers", () => {
 
         engine.renderer.onNodeHover(
           new MouseEvent("mouseover"),
-          citedWorkNodeId("typo2024"),
+          "@typo2024",
           "unresolved",
         );
-        const target =
-          fixture.citationPopover.showWork.mock.lastCall![0].targetEl;
-        const popover = fakePopover(target);
+        const popover = fakePopover();
         engine.hoverPopover = popover;
+        // What Obsidian's own sweep does to a popover it finds no pointer on.
         popover.onTarget = false;
         yield* fixture.advance(200);
 
@@ -2191,19 +2086,19 @@ describe("GraphCitations hovers", () => {
 
         engine.renderer.onNodeHover(
           new MouseEvent("mouseover"),
-          citedWorkNodeId("typo2024"),
+          "@typo2024",
           "unresolved",
         );
-        const target =
-          fixture.citationPopover.showWork.mock.lastCall![0].targetEl;
-        const popover = fakePopover(target);
+        const popover = fakePopover();
         engine.hoverPopover = popover;
         yield* fixture.advance(200);
         expect(popover.transition).toHaveBeenCalledOnce();
 
+        // What Obsidian's own transition leaves behind once the popover is gone.
         Object.assign(popover, { state: PopoverState.Hidden });
         yield* fixture.advance(200);
 
+        // The hold released itself, so a popover shown again is no longer held.
         Object.assign(popover, { state: PopoverState.Shown, onTarget: false });
         yield* fixture.advance(600);
 
@@ -2213,7 +2108,7 @@ describe("GraphCitations hovers", () => {
   );
 
   it.effect(
-    "waits for the new node's page preview through Obsidian's opening delay",
+    "waits for a page preview that opens on Obsidian's own delay, then holds it",
     () =>
       Effect.gen(function* () {
         const fixture = yield* makePresentationFixture({
@@ -2227,32 +2122,13 @@ describe("GraphCitations hovers", () => {
 
         engine.renderer.onNodeHover(
           new MouseEvent("mouseover"),
-          "Literature/Lee 2019.md",
-          "",
-        );
-        const first = fixture.trigger.mock.lastCall![1] as {
-          targetEl: HTMLElement;
-        };
-        const previous = fakePopover(first.targetEl);
-        engine.hoverPopover = previous;
-        engine.renderer.onNodeUnhover();
-        previous.onTarget = false;
-
-        engine.renderer.onNodeHover(
-          new MouseEvent("mouseover"),
           "Literature/Doe 2024.md",
           "",
         );
-        const next = fixture.trigger.mock.lastCall![1] as {
-          targetEl: HTMLElement;
-        };
-        expect(next.targetEl).not.toBe(first.targetEl);
+        // Obsidian's page preview opens well after the hover that asked for it,
+        // so the engine carries no popover for the first few beats of the hold.
         yield* fixture.advance(400);
-
-        expect(previous.onTarget).toBe(false);
-        expect(previous.transition).not.toHaveBeenCalled();
-
-        const popover = fakePopover(next.targetEl);
+        const popover = fakePopover();
         popover.onTarget = false;
         engine.hoverPopover = popover;
         yield* fixture.advance(200);
@@ -2278,11 +2154,10 @@ describe("GraphCitations hovers", () => {
         "Literature/Doe 2024.md",
         "",
       );
+      // Page preview waits for a held Mod, so a hover without one is answered
+      // by nothing at all and the hold has no popover to wait for.
       yield* fixture.advance(2200);
-      const preview = fixture.trigger.mock.lastCall![1] as {
-        targetEl: HTMLElement;
-      };
-      const popover = fakePopover(preview.targetEl);
+      const popover = fakePopover();
       popover.onTarget = false;
       engine.hoverPopover = popover;
       yield* fixture.advance(600);
@@ -2323,7 +2198,7 @@ describe("GraphCitations hovers", () => {
         yield* fixture.layoutReady;
         engine.renderer.onNodeHover(
           new MouseEvent("mouseover"),
-          citedWorkNodeId("typo2024"),
+          "@typo2024",
           "unresolved",
         );
 
@@ -2336,7 +2211,8 @@ describe("GraphCitations hovers", () => {
   );
 });
 
-function fakePopover(targetEl: HTMLElement): HoverPopover & {
+/** A popover already shown, as the engine holds the one its nodes stand on. */
+function fakePopover(targetEl: HTMLElement | null = null): HoverPopover & {
   onTarget: boolean;
   transition: Mock<(...args: unknown[]) => void>;
 } {
@@ -2357,10 +2233,11 @@ function fakePopover(targetEl: HTMLElement): HoverPopover & {
   });
 }
 
+/** One hover over a Cited Work Node and one over a Literature Note. */
 function hoverEach(engine: FakeEngine): void {
   engine.renderer.onNodeHover(
     new MouseEvent("mouseover"),
-    citedWorkNodeId("typo2024"),
+    "@typo2024",
     "unresolved",
   );
   engine.renderer.onNodeHover(
@@ -2417,12 +2294,18 @@ describe("GraphCitations re-rendering", () => {
 });
 
 describe("GraphCitations node colours", () => {
+  /** Doe's note, two Cited Work Nodes, and a plain note. */
   const nodes = () => ({
     "Literature/Doe 2024.md": graphNode(""),
-    [citedWorkNodeId("typo2024")]: graphNode("unresolved"),
-    [citedWorkNodeId("roe2025")]: graphNode("unresolved"),
+    "@typo2024": graphNode("unresolved"),
+    "@roe2025": graphNode("unresolved"),
     "Draft.md": graphNode(""),
   });
+  /**
+   * The same set with Doe's note in a user colour group. A colour group can
+   * only ever match a node with a file behind it, so the group sits on the
+   * Literature Note, never on a Cited Work Node.
+   */
   const GROUP = { a: 1, rgb: 0x00ff00 };
   const grouped = () => ({
     ...nodes(),
@@ -2440,8 +2323,8 @@ describe("GraphCitations node colours", () => {
 
       expect(colorsOf(engine.handedOff)).toEqual({
         "Literature/Doe 2024.md": undefined,
-        [citedWorkNodeId("typo2024")]: { a: 1, rgb: 0x888888 },
-        [citedWorkNodeId("roe2025")]: { a: 1, rgb: 0x888888 },
+        "@typo2024": { a: 1, rgb: 0x888888 },
+        "@roe2025": { a: 1, rgb: 0x888888 },
         "Draft.md": undefined,
       });
     }),
@@ -2459,10 +2342,12 @@ describe("GraphCitations node colours", () => {
 
         rowToggle(engine, m.graph_option_pandoc_citations_name()).toggle(false);
 
+        // The row takes every citekey edge away, and with it every Cited Work
+        // Node; a Literature Note is one whatever the rows say.
         expect(colorsOf(engine.handedOff)).toEqual({
           "Literature/Doe 2024.md": undefined,
-          [citedWorkNodeId("typo2024")]: undefined,
-          [citedWorkNodeId("roe2025")]: undefined,
+          "@typo2024": undefined,
+          "@roe2025": undefined,
           "Draft.md": undefined,
         });
       }),
@@ -2475,6 +2360,8 @@ describe("GraphCitations node colours", () => {
         themeStates("rgb(120, 82, 238)", "rgb(136, 136, 136)");
         const fixture = yield* makeFixture({
           wikilinkCitations: true,
+          // Reading cites Roe's note by `[[Roe 2025]]` and no citekey reaches it:
+          // `roe2025` is ambiguous, so it draws a Cited Work Node of its own.
           notes: {
             "Literature/Doe 2024.md": "DEE23456",
             "Literature/Roe 2025.md": "REE34567",
@@ -2498,8 +2385,8 @@ describe("GraphCitations node colours", () => {
         expect(colorsOf(engine.handedOff)).toEqual({
           "Literature/Doe 2024.md": undefined,
           "Literature/Roe 2025.md": undefined,
-          [citedWorkNodeId("typo2024")]: { a: 1, rgb: 0x888888 },
-          [citedWorkNodeId("roe2025")]: { a: 1, rgb: 0x888888 },
+          "@typo2024": { a: 1, rgb: 0x888888 },
+          "@roe2025": { a: 1, rgb: 0x888888 },
           "Draft.md": undefined,
         });
       }),
@@ -2525,8 +2412,8 @@ describe("GraphCitations node colours", () => {
         expect(engine.renders).toHaveLength(2);
         expect(colorsOf(engine.handedOff)).toEqual({
           "Literature/Doe 2024.md": undefined,
-          [citedWorkNodeId("typo2024")]: { a: 1, rgb: 0x888888 },
-          [citedWorkNodeId("roe2025")]: { a: 1, rgb: 0x888888 },
+          "@typo2024": { a: 1, rgb: 0x888888 },
+          "@roe2025": { a: 1, rgb: 0x888888 },
           "Draft.md": undefined,
         });
       }),
@@ -2544,8 +2431,8 @@ describe("GraphCitations node colours", () => {
 
       expect(colorsOf(engine.handedOff)).toEqual({
         "Literature/Doe 2024.md": GROUP,
-        [citedWorkNodeId("typo2024")]: undefined,
-        [citedWorkNodeId("roe2025")]: undefined,
+        "@typo2024": undefined,
+        "@roe2025": undefined,
         "Draft.md": undefined,
       });
     }),
@@ -2653,12 +2540,16 @@ describe("GraphCitations teardown", () => {
         const fixture = yield* makeFixture();
         const engine = fixture.addLeaf("graph", "hovered");
         yield* fixture.layoutReady;
+        // What the view would run on its own unload, from the installation the
+        // feature going off is about to end.
         const [stale] = fixture.viewCallbacks("hovered");
         fixture.settings.update({ "citation.graph-citations": false });
         fixture.settings.update({ "citation.graph-citations": true });
 
         stale!();
 
+        // The installation the re-enable made is the service's still, so the next
+        // feature-off restores its leaf.
         fixture.settings.update({ "citation.graph-citations": false });
         expect(rowNames(engine)).toEqual([]);
         expect(Object.hasOwn(engine, "render")).toBe(false);
@@ -2690,6 +2581,7 @@ describe("GraphCitations teardown", () => {
   );
 });
 
+/** The rows one section of the panel shows, in the order the user reads them. */
 function rowNames(
   engine: FakeEngine,
   section: FakeControlSection = engine.filterOptions,
@@ -2833,17 +2725,16 @@ describe("GraphCitations Filters rows", () => {
 
         expect(warn).toHaveBeenCalledWith(
           "Workspace file unreadable; local graph rows start fresh",
-          objectContaining({ cause: anything() }),
+          expect.objectContaining({ cause: expect.anything() }),
         );
         expect(
           rowToggle(engine, m.graph_option_pandoc_citations_name()).getValue(),
         ).toBe(true);
+        // The fresh Pandoc row is on, so the citations are drawn.
         expect(engine.renders.at(-1)).toMatchObject({
           facaded: true,
           unresolved: {
-            "Draft.md": objectContaining({
-              [citedWorkNodeId("pine2023")]: 1,
-            }),
+            "Draft.md": expect.objectContaining({ "@pine2023": 1 }),
           },
         });
       }),
@@ -2910,6 +2801,8 @@ describe("GraphCitations Filters rows", () => {
           true,
         );
 
+        // Draft cites, so it survives; Other and todo have no citation of their
+        // own, and each would draw a node where Draft's link stands.
         expect(engine.renders.at(-1)!.resolved).toEqual({
           "Draft.md": { "Literature/Doe 2024.md": 1 },
         });
@@ -2927,6 +2820,9 @@ describe("GraphCitations Filters rows", () => {
           wikilinkCitations: true,
           links: {
             "Draft.md": { "Other.md": 1 },
+            // Reading writes `[[Doe 2024]]`, a Citation; Alias writes
+            // `[[Doe 2024|that paper]]` and Heading writes `[[Doe 2024#Notes]]`,
+            // which ADR 0022 leaves as ordinary Obsidian links.
             "Reading.md": { "Literature/Doe 2024.md": 1 },
             "Alias.md": { "Literature/Doe 2024.md": 1 },
             "Heading.md": { "Literature/Doe 2024.md": 1 },
@@ -3018,12 +2914,14 @@ describe("GraphCitations Filters rows", () => {
   );
 });
 
+/** Every button the Groups section carries, in the order the panel shows them. */
 function groupsButtons(engine: FakeEngine): string[] {
   return [
     ...engine.colorGroupOptions.childrenEl.querySelectorAll("button"),
   ].map((button) => button.textContent ?? "");
 }
 
+/** ZotLit's own Groups button. */
 function groupsButton(engine: FakeEngine): HTMLButtonElement {
   const buttons = [
     ...engine.colorGroupOptions.childrenEl.querySelectorAll("button"),
@@ -3165,13 +3063,14 @@ describe("GraphCitations Display row", () => {
 });
 
 describe("GraphCitations citation edge colour", () => {
-  const CITED_WORK_EDGE = `Draft.md -> ${citedWorkNodeId("typo2024")}`;
+  /** Draft's own link to Other, and two of the edges its citations draw. */
   const EDGES = [
     ["Draft.md", "Other.md"],
     ["Draft.md", "Literature/Doe 2024.md"],
-    ["Draft.md", citedWorkNodeId("typo2024")],
+    ["Draft.md", "@typo2024"],
   ] as const;
 
+  /** A graph whose edges are drawn and whose theme states a citation colour. */
   const drawn = Effect.fnUntraced(function* (options: FixtureOptions = {}) {
     themeStates("rgb(120, 82, 238)", "rgb(136, 136, 136)", "rgb(0, 0, 255)");
     const fixture = yield* makePresentationFixture(options);
@@ -3190,7 +3089,7 @@ describe("GraphCitations citation edge colour", () => {
         expect(paint(engine.renderer)).toEqual({
           "Draft.md -> Other.md": NATIVE_LINE,
           "Draft.md -> Literature/Doe 2024.md": CITATION_LINK,
-          [CITED_WORK_EDGE]: CITATION_LINK,
+          "Draft.md -> @typo2024": CITATION_LINK,
         });
       }),
   );
@@ -3206,6 +3105,9 @@ describe("GraphCitations citation edge colour", () => {
         );
         const fixture = yield* makePresentationFixture();
         const engine = fixture.addLeaf("graph");
+        // Doe links back to Draft, so Obsidian keeps both edges and draws one:
+        // the citation Draft → Doe is the line it hides, and Doe → Draft is the
+        // one the reader sees.
         engine.renderer.drawEdges([
           ["Draft.md", "Literature/Doe 2024.md"],
           ["Literature/Doe 2024.md", "Draft.md"],
@@ -3230,6 +3132,9 @@ describe("GraphCitations citation edge colour", () => {
         );
         const fixture = yield* makePresentationFixture();
         const engine = fixture.addLeaf("localgraph");
+        // Doe's local graph, showing outgoing links alone: Draft's citation of
+        // Doe is no edge of this render, and the link Doe carries back to Draft
+        // is the one line there is — an ordinary one.
         engine.renderer.drawEdges([["Literature/Doe 2024.md", "Draft.md"]]);
         yield* fixture.layoutReady;
 
@@ -3249,11 +3154,14 @@ describe("GraphCitations citation edge colour", () => {
           "rgb(0, 0, 255)",
         );
         const fixture = yield* makePresentationFixture({
+          // Draft links Doe the ordinary way too, so the edge outlives the
+          // citation the row takes away.
           links: { "Draft.md": { "Literature/Doe 2024.md": 1 } },
         });
         const engine = fixture.addLeaf("graph");
         engine.renderer.drawEdges([["Draft.md", "Literature/Doe 2024.md"]]);
         yield* fixture.layoutReady;
+        // The frame the install asked for, so what follows stands on an idle graph.
         expect(paint(engine.renderer)).toEqual({
           "Draft.md -> Literature/Doe 2024.md": CITATION_LINK,
         });
@@ -3286,6 +3194,8 @@ describe("GraphCitations citation edge colour", () => {
           "Reading.md -> Literature/Doe 2024.md": NATIVE_LINE,
         });
 
+        // The reader writes the link Reading already carried as a Citation: the
+        // edge is the one that was there, drawn in another colour.
         fixture.citationIndex.wikilinks.set("Reading.md", [
           occurrence("Doe 2024", "wikilink"),
         ]);
@@ -3322,7 +3232,7 @@ describe("GraphCitations citation edge colour", () => {
         expect(paint(engine.renderer)).toEqual({
           "Draft.md -> Other.md": NATIVE_LINE,
           "Draft.md -> Literature/Doe 2024.md": NATIVE_HIGHLIGHT,
-          [CITED_WORK_EDGE]: CITATION_LINK,
+          "Draft.md -> @typo2024": CITATION_LINK,
         });
       }),
   );
@@ -3371,7 +3281,7 @@ describe("GraphCitations citation edge colour", () => {
       expect(paint(engine.renderer)).toEqual({
         "Draft.md -> Other.md": NATIVE_LINE,
         "Draft.md -> Literature/Doe 2024.md": NATIVE_LINE,
-        [CITED_WORK_EDGE]: NATIVE_LINE,
+        "Draft.md -> @typo2024": NATIVE_LINE,
       });
     }),
   );
@@ -3385,7 +3295,7 @@ describe("GraphCitations citation edge colour", () => {
       expect(paint(engine.renderer)).toEqual({
         "Draft.md -> Other.md": NATIVE_LINE,
         "Draft.md -> Literature/Doe 2024.md": NATIVE_LINE,
-        [CITED_WORK_EDGE]: NATIVE_LINE,
+        "Draft.md -> @typo2024": NATIVE_LINE,
       });
     }),
   );
@@ -3442,7 +3352,7 @@ describe("GraphCitations citation edge colour", () => {
       expect(paint(engine.renderer)).toEqual({
         "Draft.md -> Other.md": NATIVE_LINE,
         "Draft.md -> Literature/Doe 2024.md": NATIVE_LINE,
-        [CITED_WORK_EDGE]: NATIVE_LINE,
+        "Draft.md -> @typo2024": NATIVE_LINE,
       });
     }),
   );
@@ -3459,6 +3369,8 @@ describe("GraphCitations citation edge colour", () => {
         const fixture = yield* makePresentationFixture();
         const engine = fixture.addLeaf("graph");
         engine.renderer.drawEdges(EDGES);
+        // The member is inherited, as the renderer's own is; the build this
+        // stands for declares none at all.
         Object.defineProperty(engine.renderer, "getHighlightNode", {
           value: undefined,
           configurable: true,
@@ -3478,10 +3390,23 @@ describe("GraphCitations citation edge colour", () => {
   );
 });
 
+/**
+ * Seeds the engine's native options and registers the native rows the preset
+ * names, the way Obsidian registers them: one option listener per key,
+ * reading and writing the engine's options. The row's own re-render and save
+ * hang off the toggle's change callback, which the values these tests read do
+ * not rest on.
+ *
+ * The orphans row is the global graph's alone — Obsidian's local Filters
+ * section builds none, while its engine defaults still carry `showOrphans`
+ * (`app.js` 1.14.1) — so a local graph answers no listener for the key and
+ * keeps whatever it started at.
+ */
 function addNativeRows(
   engine: FakeEngine,
   viewType: "graph" | "localgraph",
 ): void {
+  // Obsidian's own engine defaults, which every graph starts from.
   Object.assign(engine.options, {
     showTags: false,
     showAttachments: false,
@@ -3497,13 +3422,14 @@ function addNativeRows(
   ];
   if (viewType === "graph") rows.push([engine.filterOptions, "showOrphans"]);
   for (const [section, key] of rows) {
-    section.optionListeners[key] = (value?: unknown) => {
+    section.optionListeners[key] = (value?: boolean) => {
       if (value !== undefined) engine.options[key] = value;
       return engine.options[key];
     };
   }
 }
 
+/** A graph leaf carrying the native rows, ready for the preset. */
 const presetFixture = Effect.fnUntraced(function* (
   options: FixtureOptions & { viewType?: "graph" | "localgraph" } = {},
 ) {
@@ -3519,6 +3445,7 @@ const presetFixture = Effect.fnUntraced(function* (
   };
 });
 
+/** What the preset leaves a graph's options at, beside the native keys. */
 const PRESET_ROWS = {
   "zotlit-author-title-labels": true,
   "zotlit-pandoc-citations": true,
@@ -3606,6 +3533,7 @@ describe("GraphCitations Citation Graph preset", () => {
           ...PRESET_ROWS,
           showTags: false,
           showArrow: true,
+          // No row answers the key, so the graph keeps Obsidian's own default.
           showOrphans: true,
         });
       }),
@@ -3616,6 +3544,8 @@ describe("GraphCitations Citation Graph preset", () => {
     () =>
       Effect.gen(function* () {
         const fixture = yield* presetFixture();
+        // No layout event has reached the service, which is where a command that
+        // just opened a leaf stands: Obsidian fires `layout-change` a frame later.
         expect(rowNames(fixture.engine)).toEqual([]);
 
         yield* fixture.apply();
@@ -3669,6 +3599,7 @@ describe("GraphCitations Citation Graph preset", () => {
   );
 });
 
+/** Native text/container lifecycle sufficient to exercise lazy node graphics. */
 class FakeLabelContainer implements GraphTextContainer {
   updateTransform(): void {}
   x = 0;
@@ -3792,9 +3723,9 @@ describe("Graph Work Labels", () => {
       const engine = fixture.addLeaf("graph");
       engine.nodes = () => ({
         "Literature/Doe 2024.md": graphNode(""),
-        [citedWorkNodeId("pine2023")]: graphNode("unresolved"),
-        [citedWorkNodeId("roe2025")]: graphNode("unresolved"),
-        [citedWorkNodeId("typo2024")]: graphNode("unresolved"),
+        "@pine2023": graphNode("unresolved"),
+        "@roe2025": graphNode("unresolved"),
+        "@typo2024": graphNode("unresolved"),
         "Other.md": graphNode(""),
       });
       yield* fixture.layoutReady;
@@ -3818,23 +3749,23 @@ describe("Graph Work Labels", () => {
         const engine = fixture.addLeaf("graph");
         engine.nodes = () => ({
           "Literature/Doe 2024.md": graphNode(""),
-          [citedWorkNodeId("pine2023")]: graphNode("unresolved"),
-          [citedWorkNodeId("roe2025")]: graphNode("unresolved"),
-          [citedWorkNodeId("typo2024")]: graphNode("unresolved"),
+          "@pine2023": graphNode("unresolved"),
+          "@roe2025": graphNode("unresolved"),
+          "@typo2024": graphNode("unresolved"),
           "Other.md": graphNode(""),
         });
         yield* fixture.layoutReady;
         engine.setOptions({ "zotlit-author-title-labels": true });
         expect(labelReads).not.toHaveBeenCalled();
         yield* fixture.advance(150);
-        expect(labelReads.mock.calls.map(([keys]): unknown => keys)).toEqual([
+        expect(labelReads.mock.calls.map(([keys]) => keys)).toEqual([
           ["DEE23456", "PINE2345g4"],
         ]);
         const doe = engine.renderer.nodes.find(
           (node) => node.id === "Literature/Doe 2024.md",
         )!;
         const pine = engine.renderer.nodes.find(
-          (node) => node.id === citedWorkNodeId("pine2023"),
+          (node) => node.id === "@pine2023",
         )!;
         const init = Reflect.get(doe, "initGraphics");
         doe.initGraphics();
@@ -3876,11 +3807,7 @@ describe("Graph Work Labels", () => {
         expect(oldLines.every((line) => line.destroyed)).toBe(true);
         doe.initGraphics();
         expect(labelLines(doe)[0]!.text).toBe("Doe 2024");
-        for (const id of [
-          citedWorkNodeId("roe2025"),
-          citedWorkNodeId("typo2024"),
-          "Other.md",
-        ]) {
+        for (const id of ["@roe2025", "@typo2024", "Other.md"]) {
           const node = engine.renderer.nodes.find(
             (candidate) => candidate.id === id,
           )!;
@@ -3959,9 +3886,7 @@ describe("Graph Work Labels", () => {
             fields: { title: "Graph study", date: "2025" },
           },
         ]);
-        yield* Effect.promise(() =>
-          rendererChanged.until(() => labelLines(doe)[0]?.text === "Lee 2025"),
-        );
+        yield* fixture.advance(0);
         expect(labelLines(doe)[0]!.text).toBe("Lee 2025");
       }),
   );
@@ -3973,9 +3898,9 @@ describe("Graph Work Labels", () => {
       const engine = fixture.addLeaf("graph");
       engine.nodes = () => ({
         "Literature/Doe 2024.md": graphNode(""),
-        [citedWorkNodeId("pine2023")]: graphNode("unresolved"),
-        [citedWorkNodeId("roe2025")]: graphNode("unresolved"),
-        [citedWorkNodeId("typo2024")]: graphNode("unresolved"),
+        "@pine2023": graphNode("unresolved"),
+        "@roe2025": graphNode("unresolved"),
+        "@typo2024": graphNode("unresolved"),
         "Other.md": graphNode(""),
       });
       yield* fixture.layoutReady;

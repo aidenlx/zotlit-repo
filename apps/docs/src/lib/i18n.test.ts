@@ -7,6 +7,9 @@ import { describe, expect, it } from "vitest";
 
 import { getPackageRoot } from "@zotlit/scripts/package-roots";
 
+import { deLocalizeUrl, localizeUrl } from "@/paraglide/runtime.js";
+import { paraglideMiddleware } from "@/paraglide/server.js";
+
 import { blogs, changelogs, docs } from "./collections.ts";
 import { fumadocsTranslations } from "./fumadocs-translations.ts";
 import { i18n, isSiteLocale, unlocalizedPath } from "./i18n.ts";
@@ -18,9 +21,6 @@ import { nativeChinese } from "./sitemap.ts";
 import { blog, changelog, source } from "./source.ts";
 import { breadcrumbListSchema } from "./structured-data.ts";
 
-import { deLocalizeUrl, localizeUrl } from "#paraglide/runtime.js";
-import { paraglideMiddleware } from "#paraglide/server.js";
-
 describe("native locale infrastructure", () => {
   it("uses exactly the V1 language URLs", () => {
     expect(i18n.languages).toEqual(["en", "zh-CN"]);
@@ -30,7 +30,7 @@ describe("native locale infrastructure", () => {
     expect(unlocalizedPath("/zh-CN/docs")).toBe("/docs");
   });
   it.each([
-    "https://zotlit.com",
+    "https://zotlit.aidenlx.site",
     "http://localhost:4173",
     "http://127.0.0.1:4173",
   ])("round-trips URL context on %s", (origin) => {
@@ -76,6 +76,7 @@ describe("native locale infrastructure", () => {
   );
 });
 
+// Fumadocs uses the page-tree root name as the first search breadcrumb.
 describe("localized search breadcrumb roots", () => {
   it.each(["en", "zh-CN"])("uses available root metadata in %s", (locale) => {
     const contentRoot = join(
@@ -115,6 +116,7 @@ describe("localized search breadcrumb roots", () => {
   });
 });
 
+// Search seam: `/api/search` builds its index with the default options, as here.
 describe("locale search", () => {
   const fixture = loader({
     i18n,
@@ -173,6 +175,7 @@ it("dates a sitemap's Chinese entry only from a native Chinese file", () => {
   expect(nativeChinese(fixture, englishOnly!)).toBeUndefined();
 });
 
+// Published-route seam: each locale edition needs its own outage-safe asset.
 describe("prerendered locale editions", () => {
   it("prerenders native editions and leaves missing-file fallback to the Worker", () => {
     const packageRoot = getPackageRoot(import.meta.filename);
@@ -197,6 +200,8 @@ describe("prerendered locale editions", () => {
           ).toBe(native);
         }
       }
+      expect(paths.has(`${prefix}/workbench`)).toBe(true);
+      // The catalog pages have Chinese editions.
       for (const path of ["", "/community", "/learn", "/changelog", "/blog"]) {
         expect(paths.has(prefix + path || "/"), `HTML: ${prefix}${path}`).toBe(
           true,
@@ -210,6 +215,7 @@ describe("prerendered locale editions", () => {
     }
     for (const path of [
       "/api/search",
+      "/api/release-snapshot",
       "/zh-CN/sitemap.xml",
       "/zh-CN/llms.txt",
     ]) {
@@ -218,6 +224,8 @@ describe("prerendered locale editions", () => {
   });
 });
 
+// Translation can change an automatic heading slug while incoming links keep
+// their original fragment. The compiled table of contents is the reader seam.
 describe("translated documentation links", () => {
   for (const { page, anchor } of [
     {
@@ -280,6 +288,8 @@ describe("translator-facing UI and formatting", () => {
   );
 });
 
+// Failure modes: a missing locale file must not hide a new English page from
+// Chinese navigation/search or mistake its fallback body for a native Chinese edition.
 describe("English-only documentation", () => {
   const path = "/docs/how-to/new-feature";
   const fallback = loader({
@@ -367,6 +377,8 @@ describe("English-only documentation", () => {
   });
 });
 
+// SEO consumer seam: native editions and missing-file fallback publish the same
+// canonical policy in head metadata and breadcrumbs under a real locale request.
 describe("locale page metadata", () => {
   const hasChineseHowTo = Boolean(docs.getPage("how-to/index.zh-CN.mdx"));
   const hasChineseRoot = Boolean(docs.getPage("(intro)/index.zh-CN.mdx"));
@@ -393,7 +405,7 @@ describe("locale page metadata", () => {
     "publishes the edition selected by $path",
     async ({ path, canonical, robots, hasChinese }) => {
       await paraglideMiddleware(
-        new Request(`https://zotlit.com${path}`),
+        new Request(`https://zotlit.aidenlx.site${path}`),
         () => {
           const head = pageHead({
             path,
@@ -401,7 +413,7 @@ describe("locale page metadata", () => {
           });
           expect(head.links).toContainEqual({
             rel: "canonical",
-            href: `https://zotlit.com${canonical}`,
+            href: `https://zotlit.aidenlx.site${canonical}`,
           });
           expect(head.meta).toContainEqual({ name: "robots", content: robots });
           expect(
@@ -419,13 +431,13 @@ describe("locale page metadata", () => {
               "@type": "ListItem",
               position: 1,
               name: "Documentation",
-              item: `https://zotlit.com${path.startsWith("/zh-CN/") && hasChineseRoot ? "/zh-CN" : ""}/docs`,
+              item: `https://zotlit.aidenlx.site${path.startsWith("/zh-CN/") && hasChineseRoot ? "/zh-CN" : ""}/docs`,
             },
             {
               "@type": "ListItem",
               position: 2,
               name: "Page",
-              item: `https://zotlit.com${canonical}`,
+              item: `https://zotlit.aidenlx.site${canonical}`,
             },
           ]);
           return new Response("ok");

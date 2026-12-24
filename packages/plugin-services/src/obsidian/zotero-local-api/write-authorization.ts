@@ -1,40 +1,95 @@
-import { Effect, Result, Schema } from "effect";
-import type { SecretStorage } from "obsidian";
+// The Remembered Write Authorization: one SecretStorage record, read fresh at
+// every write and invalidated by overwriting it without a key.
 
-import {
-  logServices,
-  withLogCategory,
-} from "@zotlit/plugin-kernel/effect-log.ts";
+import type { SecretStorage } from "obsidian";
+import * as v from "valibot";
+
+import { getLogger } from "@zotlit/plugin-kernel/log.ts";
 import { parseJson } from "@zotlit/plugin-kernel/zotero-http.ts";
 
+const logger = getLogger(["zotero-local-api", "write-authorization"]);
+
+/**
+ * Where the record lives in Obsidian's Keychain: per vault, per device,
+ * encrypted through the OS keystore where one exists, and listed for the user
+ * with a delete button beside it. One id for the whole plugin, so the user sees
+ * one entry rather than one per Zotero database.
+ *
+ * SecretStorage accepts a lower-case alphanumeric id with dashes, and throws on
+ * anything else.
+ *
+ * @see apps/obsidian/docs/adr/0037-a-remembered-authorization-is-a-per-device-secret-bound-to-the-zotero-server-id.md
+ */
 const RECORD_ID = "zotlit-zotero-write-authorization";
 
+/**
+ * The record shape this reader understands. A record written by a later ZotLit
+ * reads as no record rather than as a key this version cannot interpret, so a
+ * downgrade asks for a fresh authorization instead of sending something wrong.
+ */
+// Persisted version: packages/scripts/lib/format-versions.ts.
 const RECORD_VERSION = 1;
 
-const recordSchema = Schema.Struct({
-  version: Schema.Int,
-  serverID: Schema.String,
-  key: Schema.optional(Schema.String),
-  confirmed: Schema.optional(Schema.Literal(true)),
+const recordSchema = v.object({
+  version: v.pipe(v.number(), v.safeInteger()),
+  /** The Zotero database that granted the key; a Zotero Server ID. */
+  serverID: v.string(),
+  /** Absent in an invalidated record, which is how invalidation is written. */
+  key: v.optional(v.string()),
 });
 
-type StoredRecord = typeof recordSchema.Type;
+type StoredRecord = v.InferOutput<typeof recordSchema>;
 
+/**
+ * The Remembered Write Authorization, read fresh on every write rather than
+ * held, so a grant the user deleted in Obsidian's Keychain or cleared in Zotero
+ * is simply gone by the next attempt.
+ *
+ * @see apps/obsidian/docs/adr/0037-a-remembered-authorization-is-a-per-device-secret-bound-to-the-zotero-server-id.md
+ */
 export interface WriteAuthorizationStore {
+  /**
+   * @param serverID the Zotero database the key must be bound to.
+   * @returns the remembered key, or null where none is remembered for it.
+   */
   read(serverID: string): Promise<string | null>;
-  holdsUnconfirmed(serverID: string): Promise<boolean>;
+  /**
+   * Whether a key is remembered at all, whichever database granted it — what
+   * the settings row offers "Forget authorization" for, with Zotero closed and
+   * no Zotero Server ID in hand.
+   */
   has(): Promise<boolean>;
+  /**
+   * Keep `key` as the authorization for `serverID`, replacing whatever the one
+   * record held.
+   *
+   * @throws where the keystore refused the write; the caller keeps the key for
+   *   the attempt in hand rather than losing the grant.
+   */
   remember(serverID: string, key: string): Promise<void>;
-  confirm(serverID: string): Promise<void>;
+  /**
+   * Invalidate what is remembered. The typed API has no delete, so this
+   * overwrites the record with a keyless one, which the reader answers "no
+   * record" for.
+   */
   forget(): Promise<void>;
 }
 
+/** The Obsidian surface the store reaches, which is two synchronous calls. */
 export type SecretStore = Pick<SecretStorage, "getSecret" | "setSecret">;
 
 export interface SecretWriteAuthorizationStoreDeps {
   secrets: SecretStore;
 }
 
+/**
+ * The Remembered Write Authorization in Obsidian's SecretStorage.
+ *
+ * Nothing is cached: every read goes to the keystore, so the record the user
+ * can see and delete in Obsidian's Keychain settings is the one that answers.
+ * A record naming another Zotero database is left alone rather than cleared —
+ * switching back to the first database keeps editing without a dialog.
+ */
 export class SecretWriteAuthorizationStore implements WriteAuthorizationStore {
   readonly #secrets: SecretStore;
 
@@ -48,31 +103,16 @@ export class SecretWriteAuthorizationStore implements WriteAuthorizationStore {
       return Promise.resolve(null);
     }
     if (record.serverID !== serverID) {
-      Effect.runSyncWith(logServices)(
-        Effect.logDebug(
-          "The remembered authorization names another Zotero database",
-        ).pipe(
-          Effect.annotateLogs({
-            remembered: record.serverID,
-            asked: serverID,
-          }),
-          withLogCategory("zotero-local-api", "write-authorization"),
-        ),
+      logger.debug(
+        "The remembered authorization names another Zotero database",
+        {
+          remembered: record.serverID,
+          asked: serverID,
+        },
       );
       return Promise.resolve(null);
     }
-    if (record.confirmed !== true) return Promise.resolve(null);
     return Promise.resolve(record.key);
-  }
-
-  holdsUnconfirmed(serverID: string): Promise<boolean> {
-    const record = this.#record();
-    return Promise.resolve(
-      record !== null &&
-        record.key !== undefined &&
-        record.serverID === serverID &&
-        record.confirmed !== true,
-    );
   }
 
   has(): Promise<boolean> {
@@ -82,99 +122,47 @@ export class SecretWriteAuthorizationStore implements WriteAuthorizationStore {
   remember(serverID: string, key: string): Promise<void> {
     this.#secrets.setSecret(
       RECORD_ID,
-      JSON.stringify({
-        version: RECORD_VERSION,
-        serverID,
-        key,
-        confirmed: true,
-      }),
+      JSON.stringify({ version: RECORD_VERSION, serverID, key }),
     );
-    Effect.runSyncWith(logServices)(
-      Effect.logDebug("Remembered a Zotero write authorization").pipe(
-        Effect.annotateLogs({ serverID }),
-        withLogCategory("zotero-local-api", "write-authorization"),
-      ),
-    );
-    return Promise.resolve();
-  }
-
-  confirm(serverID: string): Promise<void> {
-    const record = this.#record();
-    if (record?.key === undefined || record.serverID !== serverID) {
-      return Promise.resolve();
-    }
-    this.#secrets.setSecret(
-      RECORD_ID,
-      JSON.stringify({
-        version: RECORD_VERSION,
-        serverID,
-        key: record.key,
-        confirmed: true,
-      }),
-    );
-    Effect.runSyncWith(logServices)(
-      Effect.logDebug(
-        "Confirmed the remembered Zotero write authorization",
-      ).pipe(
-        Effect.annotateLogs({ serverID }),
-        withLogCategory("zotero-local-api", "write-authorization"),
-      ),
-    );
+    logger.debug("Remembered a Zotero write authorization", { serverID });
     return Promise.resolve();
   }
 
   forget(): Promise<void> {
     const record = this.#record();
+    // Nothing stored is already nothing to invalidate; writing a keyless record
+    // then would only add a Keychain entry the user never granted.
     if (record === null) return Promise.resolve();
     this.#secrets.setSecret(
       RECORD_ID,
       JSON.stringify({ version: RECORD_VERSION, serverID: record.serverID }),
     );
-    Effect.runSyncWith(logServices)(
-      Effect.logDebug(
-        "Invalidated the remembered Zotero write authorization",
-      ).pipe(withLogCategory("zotero-local-api", "write-authorization")),
-    );
+    logger.debug("Invalidated the remembered Zotero write authorization");
     return Promise.resolve();
   }
 
+  /** What the keystore holds, or null for anything this version cannot read. */
   #record(): StoredRecord | null {
     let stored: string | null;
     try {
       stored = this.#secrets.getSecret(RECORD_ID);
     } catch (error) {
-      Effect.runSyncWith(logServices)(
-        Effect.logWarning("Obsidian's keychain refused to answer").pipe(
-          Effect.annotateLogs({ error }),
-          withLogCategory("zotero-local-api", "write-authorization"),
-        ),
-      );
+      logger.warn("Obsidian's keychain refused to answer", { error });
       return null;
     }
     if (stored === null) return null;
 
-    const parsed = Schema.decodeUnknownResult(recordSchema)(parseJson(stored));
-    if (Result.isFailure(parsed)) {
-      Effect.runSyncWith(logServices)(
-        Effect.logWarning("The stored write authorization cannot be read").pipe(
-          withLogCategory("zotero-local-api", "write-authorization"),
-        ),
-      );
+    const parsed = v.safeParse(recordSchema, parseJson(stored));
+    if (!parsed.success) {
+      logger.warn("The stored write authorization cannot be read");
       return null;
     }
-    if (parsed.success.version !== RECORD_VERSION) {
-      Effect.runSyncWith(logServices)(
-        Effect.logDebug(
-          "The stored write authorization is another record version",
-        ).pipe(
-          Effect.annotateLogs({
-            version: parsed.success.version,
-          }),
-          withLogCategory("zotero-local-api", "write-authorization"),
-        ),
-      );
+    if (parsed.output.version !== RECORD_VERSION) {
+      logger.debug("The stored write authorization is another record version", {
+        version: parsed.output.version,
+      });
       return null;
     }
-    return parsed.success;
+    return parsed.output;
   }
 }

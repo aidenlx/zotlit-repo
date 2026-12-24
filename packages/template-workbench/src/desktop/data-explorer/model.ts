@@ -1,10 +1,7 @@
-import type { DisplayNode, TreeState } from "#core/data-tree/index.ts";
-import type { AnnotationExample } from "#core/render/index.ts";
-import type {
-  ExplorerPresentation,
-  TemplateRoot,
-  WorkbenchItemChoice,
-} from "#obsidian/workbench-ui/index.tsx";
+// Per-leaf state for one Template Data Explorer, as atoms in the plugin's view
+// registry: its target and reading state, the pure transitions that change
+// them, and its data load. A new target reads its data again and interrupts a
+// read in progress.
 import { Cause, Effect, Option, Schema, Stream } from "effect";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
 import * as Atom from "effect/reactivity/Atom";
@@ -13,38 +10,40 @@ import { createContext, useContext } from "react";
 
 import { DEFAULT_CITATION_VARIANT } from "@zotlit/db";
 import { TemplateDataReads } from "@zotlit/notes/desktop/template/data-reads.ts";
-import type {
-  TemplateDataError,
-  TemplateDataLoadResult,
-} from "@zotlit/notes/desktop/template/data.ts";
+import type { TemplateDataLoadResult } from "@zotlit/notes/desktop/template/data.ts";
 import { javascriptTemplatesEnabledAtom } from "@zotlit/notes/obsidian/template/atoms.ts";
 import { viewRuntime } from "@zotlit/obsidian-kit/view-atoms.ts";
 import { withLogCategory } from "@zotlit/plugin-kernel/effect-log.ts";
 import { indexedKeyForClipboard } from "@zotlit/plugin-services/obsidian/indexed-key/actions.ts";
-import { zoteroRevisionAtom } from "@zotlit/zotero-reads/client/atoms.ts";
-import { parseIndexedKey } from "@zotlit/zotero-types/keys";
-
 import {
   initialTreeState,
   setAnchor,
   setFilter as filterTree,
   toggleNode as toggleTreeNode,
-} from "#core/data-tree/index.ts";
-import { getSampleItem } from "#core/editor/selection-data.ts";
+} from "@zotlit/workbench/explorer";
+import type { DisplayNode, TreeState } from "@zotlit/workbench/explorer";
 import {
   citationExampleData,
   DEFAULT_CITATION_EXAMPLE,
   restoreTemplateData,
   SAMPLE_ANNOTATIONS,
   sampleItemCitation,
-} from "#core/render/index.ts";
-import {
-  annotationSamples,
-  explorerSectionIds,
-} from "#obsidian/workbench-ui/index.tsx";
+} from "@zotlit/workbench/render";
+import type { AnnotationExample } from "@zotlit/workbench/render";
+import type {
+  ExplorerPresentation,
+  TemplateRoot,
+  WorkbenchItemChoice,
+} from "@zotlit/workbench/ui";
+import { annotationSamples, explorerSectionIds } from "@zotlit/workbench/ui";
+import { zoteroRevisionAtom } from "@zotlit/zotero-reads/client/atoms.ts";
+import { parseIndexedKey } from "@zotlit/zotero-types/keys";
+
+import { getSampleItem } from "#core/editor/selection-data.ts";
 
 type AnnotationChoices = readonly Pick<AnnotationExample, "id" | "root">[];
 
+/** What the Explorer shows and where its reader is in it. */
 export interface ExplorerSession {
   readonly presentation: ExplorerPresentation;
   readonly restore: ExplorerPresentation | null;
@@ -52,11 +51,15 @@ export interface ExplorerSession {
   readonly root: TemplateRoot;
   readonly annotationId: string | null;
   readonly navigation: TreeState;
+  /** Section ids the reader closed; saved with the workspace. */
   readonly collapsedSections: ReadonlySet<string>;
+  /** Raised by each change that reads the data again. */
   readonly revision: number;
 }
 
+/** The data one target read. */
 export interface ExplorerLoad {
+  /** The Item the read was for; its annotation choices stay while it does. */
   readonly itemId: string | null;
   readonly annotations: AnnotationChoices | null;
   readonly data: Record<string, unknown> | null;
@@ -64,6 +67,7 @@ export interface ExplorerLoad {
   readonly error: string | null;
 }
 
+/** What the Explorer renders: its session and the data its target read. */
 export type ExplorerState = Omit<ExplorerSession, "revision"> &
   Omit<ExplorerLoad, "itemId"> & {
     readonly engines: readonly ("liquid" | "eta")[];
@@ -71,10 +75,12 @@ export type ExplorerState = Omit<ExplorerSession, "revision"> &
 
 export interface ExplorerModel {
   readonly session: Atom.Writable<ExplorerSession>;
+  /** The target's data load: `waiting` until its last read lands. */
   readonly loaded: Atom.Atom<AsyncResult.AsyncResult<ExplorerLoad, unknown>>;
   readonly state: Atom.Atom<ExplorerState>;
 }
 
+/** What the Explorer's tree reads and writes: a standalone Explorer's model, or a panel's. */
 export type ExplorerSurface = Pick<ExplorerModel, "session" | "state">;
 
 export const NO_PRESENTATION: ExplorerPresentation = {
@@ -127,6 +133,8 @@ export function makeExplorerModel(): ExplorerModel {
         error: errorMessage(Cause.squash(result.cause)),
       };
     }
+    // Each load emits its first state at once, so the latest value is this
+    // target's.
     const { itemId: _item, ...load } = Option.getOrElse(
       AsyncResult.value(result),
       (): ExplorerLoad => ({
@@ -142,6 +150,11 @@ export function makeExplorerModel(): ExplorerModel {
   return { session, loaded, state };
 }
 
+/**
+ * Holds every atom of `model` in `registry` until the returned release runs.
+ * A leaf holds its model from construction to close: Obsidian sets its state
+ * before it opens.
+ */
 export function holdExplorerModel(
   registry: AtomRegistry.AtomRegistry,
   model: ExplorerModel,
@@ -165,11 +178,19 @@ const sameItemAnnotations = (
 const errorMessage = (cause: unknown): string =>
   cause instanceof Error ? cause.message : String(cause);
 
+// Transitions: each takes the session it changes and returns the next one.
+
+/** Read the target's data again. */
 export const refresh = (session: ExplorerSession): ExplorerSession => ({
   ...session,
   revision: session.revision + 1,
 });
 
+/**
+ * Show `root` of `item`, anchored at `annotationId`. A new Item starts its
+ * navigation over; a new root or annotation moves its anchor. Either resets
+ * the scroll position.
+ */
 export const setTarget =
   (
     item: WorkbenchItemChoice | null,
@@ -220,12 +241,17 @@ export const setCollapsedSections =
     collapsedSections,
   });
 
+/** Whether every section the reader can see, `shown`, is closed. */
 export const allSectionsCollapsed = (
   shown: readonly string[],
   collapsedSections: ReadonlySet<string>,
 ): boolean =>
   shown.length > 0 && shown.every((id) => collapsedSections.has(id));
 
+/**
+ * Closes every section, or opens every section once all the reader can see,
+ * `shown`, are closed.
+ */
 export const toggleSections =
   (shown: readonly string[]) =>
   (session: ExplorerSession): ExplorerSession =>
@@ -235,6 +261,10 @@ export const toggleSections =
         : new Set<string>(explorerSectionIds(session.root)),
     )(session);
 
+/**
+ * Whether `node` stands in the note root's `annotations`: the list's own row
+ * at `depth` 1, or one annotation's row at `depth` 2.
+ */
 export function inNoteAnnotations(
   root: TemplateRoot,
   node: DisplayNode,
@@ -248,6 +278,10 @@ export function inNoteAnnotations(
   );
 }
 
+/**
+ * The annotation key a row of the note root's `annotations` list names, or
+ * null for any other row.
+ */
 export function annotationKeyOfNode(
   root: TemplateRoot,
   node: DisplayNode,
@@ -274,6 +308,8 @@ export const clearRestore = (session: ExplorerSession): ExplorerSession => ({
   restore: null,
 });
 
+// Saved state: each field decoded on its own, so one bad field leaves the others.
+
 const decode =
   <A>(schema: Schema.Codec<A>) =>
   (value: unknown): A | null =>
@@ -289,6 +325,7 @@ const strings = (value: unknown): ReadonlySet<string> =>
       : [],
   );
 
+/** What the workspace layout holds for one Explorer. */
 export interface SavedExplorer {
   readonly itemIndexedKey: string | null;
   readonly anchorAnnotationKey: string | null;
@@ -296,38 +333,7 @@ export interface SavedExplorer {
   readonly collapsedSections: ReadonlySet<string>;
 }
 
-export function savedExplorerState(
-  state: Pick<
-    ExplorerState,
-    "item" | "annotationId" | "root" | "collapsedSections"
-  >,
-): Record<string, unknown> {
-  return {
-    itemIndexedKey: state.item?.id ?? null,
-    anchorAnnotationKey: state.annotationId,
-    root: state.root,
-    collapsedSections: [...state.collapsedSections],
-  };
-}
-
-export function explorerWorkspaceStateChanged(
-  previous: Pick<
-    ExplorerState,
-    "item" | "annotationId" | "root" | "collapsedSections"
-  >,
-  next: Pick<
-    ExplorerState,
-    "item" | "annotationId" | "root" | "collapsedSections"
-  >,
-): boolean {
-  return (
-    next.item?.id !== previous.item?.id ||
-    next.root !== previous.root ||
-    next.annotationId !== previous.annotationId ||
-    next.collapsedSections !== previous.collapsedSections
-  );
-}
-
+/** The saved Explorer in `state`; `null` when it names no target at all. */
 export function readSavedExplorer(state: unknown): SavedExplorer | null {
   if (!state || typeof state !== "object") return null;
   const value = state as Record<string, unknown>;
@@ -342,12 +348,15 @@ export function readSavedExplorer(state: unknown): SavedExplorer | null {
   };
 }
 
+/** What a workspace history entry holds for one Explorer: where its reader was. */
 export interface EphemeralExplorer {
+  /** The target the entry was taken on; another target ignores it. */
   readonly context: string;
   readonly navigation: TreeState;
   readonly presentation: ExplorerPresentation;
 }
 
+/** The Explorer's part of an ephemeral state; `null` when it holds none. */
 export function readEphemeralExplorer(
   input: unknown,
 ): EphemeralExplorer | null {
@@ -387,26 +396,9 @@ export function readEphemeralExplorer(
   };
 }
 
-export function restoreEphemeralExplorer(
-  session: ExplorerSession,
-  input: unknown,
-  focus = false,
-): ExplorerSession {
-  const saved = readEphemeralExplorer(input);
-  const context = JSON.stringify([
-    session.item?.id ?? null,
-    session.root,
-    session.annotationId,
-  ]);
-  if (!saved || saved.context !== context) return session;
-  return {
-    ...session,
-    navigation: saved.navigation,
-    presentation: saved.presentation,
-    restore: { ...saved.presentation, focus },
-  };
-}
+// The data load.
 
+/** The annotation choices a note root's data lists. */
 const annotationChoices = (
   itemId: string,
   data: unknown,
@@ -427,6 +419,11 @@ const annotationChoices = (
     : [];
 };
 
+/**
+ * The data of `session`'s target, with the annotation choices it lists: what
+ * shows at once — the loading state, or a sample's own data — then what the
+ * reads give. A failed read gives the `error` status; it never fails.
+ */
 const loadExplorerData = (
   session: ExplorerSession,
   previousAnnotations: AnnotationChoices | null,
@@ -450,6 +447,8 @@ const loadExplorerData = (
         ? SAMPLE_ANNOTATIONS.find(({ id }) => id === annotationId)
         : undefined;
     const snapshot = item ? getSampleItem(item.id) : null;
+    // A chosen Item supplies the Citation set; the built-in default stands
+    // in for none.
     const citation =
       root === "citation"
         ? {
@@ -458,6 +457,8 @@ const loadExplorerData = (
           }
         : null;
     const variant = citation?.variant ?? DEFAULT_CITATION_VARIANT;
+    // A built-in example set carries its own citations, so it needs no Item —
+    // and it outranks the one chosen, exactly as the preview reads it.
     if (citation?.example) {
       return Stream.make(
         load("ready", {
@@ -465,6 +466,8 @@ const loadExplorerData = (
         }),
       );
     }
+    // A sample annotation shows its own data at once; a real Item's choices
+    // arrive beside it.
     const shown = sample
       ? load("ready", {
           data: restoreTemplateData(sample.root, sample.descriptors),
@@ -480,11 +483,14 @@ const loadExplorerData = (
       reads: TemplateDataReads["Service"],
       key: string,
       target: TemplateRoot,
-    ): Effect.Effect<TemplateDataLoadResult, TemplateDataError> => {
+    ): Effect.Effect<TemplateDataLoadResult, unknown> => {
       if (!item.id.startsWith("sample:"))
-        return target === "citation"
-          ? reads.readCitation({ key }, variant)
-          : reads.read(key, target);
+        return Effect.mapError(
+          target === "citation"
+            ? reads.readCitation({ key }, variant)
+            : reads.read(key, target),
+          ({ cause }) => cause,
+        );
       if (!snapshot) return Effect.succeed({ kind: "not-found" });
       if (target === "citation")
         return Effect.succeed({
@@ -522,13 +528,15 @@ const loadExplorerData = (
             indexedKey: itemId,
             root,
           }),
+          // A sample annotation already shows its data; a failed read of the
+          // Item's choices leaves it in place.
           shown
             ? { ...shown, annotations }
             : load("error", { annotations, error: errorMessage(cause) }),
         );
       if (root === "annotation") {
         const note = yield* Effect.result(loadRoot(reads, item.id, "note"));
-        if (note._tag === "Failure") return yield* failed(note.failure.cause);
+        if (note._tag === "Failure") return yield* failed(note.failure);
         if (note.success.kind === "data") {
           annotations = snapshot
             ? annotationSamples(snapshot, annotationId).current
@@ -542,7 +550,7 @@ const loadExplorerData = (
           ? (annotationIndexedKey(item.id, annotationId) ?? item.id)
           : item.id;
       const result = yield* Effect.result(loadRoot(reads, key, root));
-      if (result._tag === "Failure") return yield* failed(result.failure.cause);
+      if (result._tag === "Failure") return yield* failed(result.failure);
       if (result.success.kind !== "data") {
         yield* Effect.logDebug("Explorer data unavailable", {
           indexedKey: key,
@@ -555,7 +563,7 @@ const loadExplorerData = (
         );
       }
       const data = result.success.data as Record<string, unknown>;
-      return load(Object.keys(data).length > 0 ? "ready" : "empty", {
+      return load(Object.keys(data).length ? "ready" : "empty", {
         annotations,
         data,
       });
@@ -563,6 +571,7 @@ const loadExplorerData = (
     return Stream.concat(Stream.make(first), Stream.fromEffect(read));
   });
 
+/** Restored anchors use bare keys; copied authoring selections carry Indexed Keys. */
 export function annotationIndexedKey(
   itemId: string,
   selectionId: string | null,
@@ -572,7 +581,7 @@ export function annotationIndexedKey(
   const selection: unknown = selectionId.startsWith("[")
     ? JSON.parse(selectionId)
     : selectionId;
-  const key: unknown = Array.isArray(selection) ? selection[1] : selection;
+  const key = Array.isArray(selection) ? selection[1] : selection;
   if (typeof key !== "string") return null;
   const annotation = parseIndexedKey(key);
   const item = parseIndexedKey(

@@ -1,55 +1,19 @@
 // @vitest-environment happy-dom
 import { Deferred } from "effect";
-import type { App } from "obsidian";
 import { ButtonComponent } from "obsidian";
-import { expect, it, onTestFinished, vi } from "vitest";
+import type { App } from "obsidian";
+import { expect, it, vi } from "vitest";
 
 import { stubService } from "@zotlit/plugin-kernel/__fixtures__/service-stub.ts";
 import { yieldToMain } from "@zotlit/plugin-kernel/yield-to-main.ts";
 import * as m from "@zotlit/plugin-messages/messages.ts";
 
 import { section } from "./dom.ts";
+import { BatchModal, FlatManifest, HierarchyManifest } from "./index.ts";
 import type { BatchProfileChoice } from "./index.ts";
 import type { BatchRunControls, BatchRunResult } from "./index.ts";
-import { BatchModal, FlatManifest, HierarchyManifest } from "./index.ts";
 
 import { batchGroups } from "#desktop/batch/batch-scope.ts";
-
-function fakeMainThread() {
-  const queue: (() => void)[] = [];
-  class TurnChannel {
-    readonly port1 = {
-      onmessage: null as (() => void) | null,
-      close: () => {},
-    };
-    readonly port2 = {
-      postMessage: () => queue.push(() => this.port1.onmessage?.()),
-      close: () => {},
-    };
-  }
-  vi.stubGlobal("MessageChannel", TurnChannel);
-  onTestFinished(() => {
-    vi.unstubAllGlobals();
-  });
-  return {
-    async runTurns(): Promise<void> {
-      while (queue.length > 0) {
-        const mine = yieldToMain();
-        for (const deliver of queue.splice(0)) deliver();
-        await mine;
-      }
-    },
-  };
-}
-
-const classifying: Promise<unknown>[] = [];
-function classify<R>(run: () => Promise<R>): () => Promise<R> {
-  return () => {
-    const result = run();
-    classifying.push(result);
-    return result;
-  };
-}
 
 function observeButtons() {
   using stack = new DisposableStack();
@@ -222,6 +186,7 @@ it("tells the unmatched fallback, the affected recovery, and the all-new overrid
   controls[2]!.click();
   expect(chooseProfile).toHaveBeenLastCalledWith(override);
 
+  // Once chosen, the override names the shared destination and its source.
   Object.assign(override, { label: "Articles", source: "asked" });
   container.replaceChildren();
   manifest.renderList(container, { chooseProfile });
@@ -377,27 +342,24 @@ it("refreshes the chip and every path after choosing, and blocks Run while previ
       confirmButton: m.batch_update_confirm_button(),
       runSummary: m.batch_update_summary,
     },
-    onClassify: classify(
-      async () =>
-        new FlatManifest({
-          tasks: [task],
-          groups: [
-            {
-              kind: "create",
-              header: m.batch_update_group_create,
-              profileChoice: choice,
-            },
-          ],
-          notFound: [],
-          notFoundHeader: m.batch_update_group_not_found,
-          abortedHeader: m.batch_update_group_aborted,
-        }),
-    ),
+    onClassify: async () =>
+      new FlatManifest({
+        tasks: [task],
+        groups: [
+          {
+            kind: "create",
+            header: m.batch_update_group_create,
+            profileChoice: choice,
+          },
+        ],
+        notFound: [],
+        notFoundHeader: m.batch_update_group_not_found,
+        abortedHeader: m.batch_update_group_aborted,
+      }),
     onRun,
   });
   modal.contentEl = document.createElement("div");
   modal.onOpen();
-  await classifying.at(-1);
   await vi.waitFor(() =>
     expect(
       modal.contentEl.querySelector("[data-profile-choice]"),
@@ -409,7 +371,6 @@ it("refreshes the chip and every path after choosing, and blocks Run while previ
   buttons.click(m.batch_update_confirm_button());
   expect(onRun).not.toHaveBeenCalled();
   pending.resolve();
-  await pending.promise;
   await vi.waitFor(() =>
     expect(modal.contentEl.textContent).toContain("Books/Paper.md"),
   );
@@ -441,12 +402,12 @@ it("offers note recovery in both the live failure panel and the completed summar
         confirmButton: m.batch_update_confirm_button(),
         runSummary: m.batch_update_summary,
       },
-      onClassify: classify(async () => ({
+      onClassify: async () => ({
         counts: { actionable: 1, notFound: 0 },
         renderList: () => {},
         setRowStatus: () => {},
         renderSummary: () => {},
-      })),
+      }),
       onRun: async (controls) => {
         controls.onItemSettled({
           id: 1,
@@ -465,7 +426,6 @@ it("offers note recovery in both the live failure panel and the completed summar
   );
   modal.contentEl = document.createElement("div");
   modal.onOpen();
-  await classifying.at(-1);
   await vi.waitFor(() =>
     expect(buttons.has(m.batch_update_confirm_button())).toBe(true),
   );
@@ -485,7 +445,6 @@ it("offers note recovery in both the live failure panel and the completed summar
     failed: 1,
     cancelled: false,
   });
-  await finished.promise;
   await vi.waitFor(() =>
     expect(modal.contentEl.querySelector("[data-profile-recovery]")).not.toBe(
       liveButton,
@@ -519,12 +478,12 @@ it.each(["cancel", "dismiss"] as const)(
         confirmButton: m.batch_update_confirm_button(),
         runSummary,
       },
-      onClassify: classify(async () => ({
+      onClassify: async () => ({
         counts: { actionable: 2, notFound: 0 },
         renderList: () => {},
         setRowStatus: () => {},
         renderSummary: () => {},
-      })),
+      }),
       onRun: async (given) => {
         controls = given;
         return finished.promise;
@@ -532,7 +491,6 @@ it.each(["cancel", "dismiss"] as const)(
     });
     modal.contentEl = document.createElement("div");
     modal.onOpen();
-    await classifying.at(-1);
     await vi.waitFor(() =>
       expect(buttons.has(m.batch_update_confirm_button())).toBe(true),
     );
@@ -551,7 +509,6 @@ it.each(["cancel", "dismiss"] as const)(
       cancelled: true,
     };
     finished.resolve(result);
-    await finished.promise;
     await vi.waitFor(() =>
       expect(runSummary).toHaveBeenCalledWith(result, {
         cancelled: true,
@@ -568,6 +525,7 @@ const papers = (count: number) =>
     kind: "update",
   }));
 
+/** The status each mounted row shows, by label. */
 const rowStatuses = (container: HTMLElement) =>
   Array.from(container.querySelectorAll("li"), (li) => [
     li.textContent,
@@ -598,7 +556,6 @@ it.each([
 ])(
   "mounts a collapsed %s group's rows when it opens, with the statuses recorded before",
   async (_, manifestOf) => {
-    const main = fakeMainThread();
     const count = 1000;
     const manifest = manifestOf(papers(count));
     const container = document.body.createDiv();
@@ -609,8 +566,9 @@ it.each([
 
     manifest.setRowStatus(count, "done");
     group.open = true;
-    await main.runTurns();
-    expect(container.querySelectorAll("li")).toHaveLength(count);
+    await vi.waitFor(() =>
+      expect(container.querySelectorAll("li")).toHaveLength(count),
+    );
     manifest.setRowStatus(1, "failed");
     const statuses = rowStatuses(container);
     expect(statuses[0]).toEqual(["Paper 1", "failed"]);
@@ -621,7 +579,6 @@ it.each([
 );
 
 it("mounts every row of a large group that starts open, across tasks", async () => {
-  const main = fakeMainThread();
   const container = document.body.createDiv();
   section(container, "Failed", {
     items: papers(1000),
@@ -631,8 +588,9 @@ it("mounts every row of a large group that starts open, across tasks", async () 
   const mounted = container.querySelectorAll("li").length;
   expect(mounted).toBeGreaterThan(0);
   expect(mounted).toBeLessThan(1000);
-  await main.runTurns();
-  expect(container.querySelectorAll("li")).toHaveLength(1000);
+  await vi.waitFor(() =>
+    expect(container.querySelectorAll("li")).toHaveLength(1000),
+  );
   expect(container.querySelector("li:last-child")?.textContent).toBe(
     "Paper 1000",
   );
@@ -640,7 +598,6 @@ it("mounts every row of a large group that starts open, across tasks", async () 
 });
 
 it("stops mounting a group's rows once a phase change discards it", async () => {
-  const main = fakeMainThread();
   const container = document.body.createDiv();
   const renderRow = vi.fn((ul: HTMLElement, paper: { label: string }) =>
     ul.createEl("li", { text: paper.label }),
@@ -648,6 +605,7 @@ it("stops mounting a group's rows once a phase change discards it", async () => 
   section(container, "Failed", { items: papers(1000), renderRow, open: true });
   const mounted = renderRow.mock.calls.length;
   container.remove();
-  await main.runTurns();
+  await yieldToMain();
+  await yieldToMain();
   expect(renderRow).toHaveBeenCalledTimes(mounted);
 });

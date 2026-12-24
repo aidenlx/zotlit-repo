@@ -8,10 +8,7 @@ import type { FixtureItem } from "@zotlit/scripts/fixture";
 import { readingState } from "./e2e-run-fixture.ts";
 import { obRun, obRunUntil } from "./obsidian-cli.ts";
 import { waitFor } from "./obsidian-cli.ts";
-import type {
-  CodeMirrorElement,
-  PagePdfReaderView,
-} from "./page-notes-types.ts";
+import type { CodeMirrorElement, PagePdfView } from "./page-notes-types.ts";
 import { withWorkbenchSurfaces } from "./workbench-surfaces.ts";
 
 export async function availableLoopbackPort(): Promise<number> {
@@ -39,19 +36,32 @@ export function unreadOf(
 export async function openProfilesSettings(
   vaultId: string,
   pageId:
-    | "settings_page_account"
-    | "settings_page_citations"
     | "settings_page_profiles"
     | "settings_page_advanced"
     | "settings_page_zotero",
 ) {
   await obRun(
     vaultId,
-    async ({ app }, { pageId }) => {
+    async ({ app }) => {
       app.vault.setConfig("settingsPopoutWindow", false);
       app.setting.open();
-      const tab = app.setting.openTabById("zotlit")!;
-      app.setting.navigateToSearchResult({ tab, pagePath: [pageId] });
+    },
+    undefined,
+  );
+  await obRun(
+    vaultId,
+    async ({ app }) => {
+      app.setting.openTabById("zotlit");
+    },
+    undefined,
+  );
+  await obRun(
+    vaultId,
+    async ({ app }, { pageId }) => {
+      app.setting.navigateToSearchResult({
+        tab: app.setting.activeTab!,
+        pagePath: [pageId],
+      });
     },
     { pageId },
   );
@@ -149,9 +159,9 @@ export async function activeTab(vaultId: string): Promise<ActiveTab> {
         type: view?.getViewType() ?? null,
         path: file?.path ?? null,
         key: file
-          ? ((app.metadataCache.getFileCache(file)?.frontmatter?.[
+          ? (app.metadataCache.getFileCache(file)?.frontmatter?.[
               "zotero-key"
-            ] as string | undefined) ?? null)
+            ] ?? null)
           : null,
         opening: !!(app.workspace.activeLeaf as { working?: boolean } | null)
           ?.working,
@@ -164,14 +174,12 @@ export async function activeTab(vaultId: string): Promise<ActiveTab> {
 export function pdfOpened(vaultId: string, path: string): Promise<boolean> {
   return obRunUntil(
     vaultId,
-    async ({ app, page }, { expectedPath }) => {
-      const view = app.workspace.activeLeaf?.view as
-        | PagePdfReaderView
-        | undefined;
+    async ({ app }, { expectedPath }) => {
+      const view = app.workspace.activeLeaf?.view as PagePdfView | undefined;
       return (
-        view?.getViewType() === page.reader.viewType &&
+        view?.getViewType() === "pdf" &&
         view.file?.path === expectedPath &&
-        (view.reader?.state.get().pageCount ?? 0) > 0
+        (view.viewer?.child?.pdfViewer?.pdfViewer?.pagesCount ?? 0) > 0
       );
     },
     { expectedPath: path },

@@ -1,18 +1,17 @@
 import type { ZoteroDatabase } from "#client/database.ts";
 import type { CreatorFieldMode } from "#lib/zt-creator.ts";
 import type { ItemBaseFieldName, ItemBaseFields } from "#lib/zt-venue.ts";
-import { sql } from "drizzle-orm";
 
 import type { ItemFields } from "@zotlit/zotero-types";
 import { formatIndexedKey } from "@zotlit/zotero-types/keys";
 
-import type { BaseFieldTable } from "./_base-fields.ts";
 import { getBaseFieldTable } from "./_base-fields.ts";
-import type { FindManyOptions, QueryRow } from "./_shared.ts";
+import type { BaseFieldTable } from "./_base-fields.ts";
 import { CHILD_ITEM_TYPES, defineQuery, defineKeyedQuery } from "./_shared.ts";
-import { libraryGroupID } from "./libraries.ts";
+import type { ChildItemType, FindManyOptions, QueryRow } from "./_shared.ts";
+import { groupIDForLibrary, resolveGroupID } from "./libraries.ts";
+import type { GroupIDMemo } from "./libraries.ts";
 
-import { items } from "#drizzle/schema.ts";
 import {
   EMPTY_ITEM_BASE_FIELDS,
   ITEM_BASE_FIELDS,
@@ -30,20 +29,55 @@ export interface BaseItem {
   itemID: number;
   libraryID: number;
   key: string;
+  /** `key` or `key + 'g' + groupID`, precomputed for NoteIndex lookup. */
   indexedKey: string;
+  /** UTC instant from Zotero's `dateAdded` text column. */
   dateAdded: Temporal.Instant;
+  /** UTC instant from Zotero's `dateModified` text column. */
   dateModified: Temporal.Instant;
   creators: Creator[];
+  /**
+   * Creator-type name that Zotero treats as primary for this item type
+   * (e.g. `author` for journalArticle/book, `interviewer` for interview,
+   * `podcaster` for podcast).
+   */
   primaryCreatorType: string | null;
+  /**
+   * User-defined custom fields (`fieldsCombined.custom = 1`). Built-in fields
+   * are assigned as direct item properties, including built-ins newer than the
+   * generated schema snapshot.
+   */
   customFields: ReadonlyMap<string, string | null>;
 }
 
 export type Item = BaseItem & {
   fields: ItemFields;
+  /**
+   * The same stored values as {@link Item.fields}, read under their canonical
+   * Zotero base-field names, so a caller asks one question of every item type
+   * (`bookSection.bookTitle` and `preprint.repository` both answer here).
+   * `fields` stays raw, which leaves the template data contract untouched.
+   */
   baseFields: ItemBaseFields;
+  /**
+   * The **Venue** derived from {@link Item.baseFields} — the journal, book,
+   * website, repository, university, or publisher the item appeared under.
+   */
   venue: string | null;
+  /** `groups.groupID` for a group library, `null` for the user library. */
   groupID: number | null;
 };
+
+export type ChildItemFields = Extract<
+  ItemFields,
+  { readonly itemType: ChildItemType }
+>;
+
+export function isChildItemFields(
+  fields: ItemFields,
+): fields is ChildItemFields {
+  return CHILD_ITEM_TYPES.some((itemType) => itemType === fields.itemType);
+}
 
 const itemFindOptions = {
   columns: {
@@ -54,7 +88,6 @@ const itemFindOptions = {
     dateModified: true,
     itemTypeID: true,
   },
-  extras: { groupID: (item) => libraryGroupID(item.libraryID) },
   with: {
     itemType: {
       columns: { typeName: true },
@@ -175,6 +208,8 @@ function toFields(
       row.itemTypeID,
       d.fieldsCombined.fieldID,
     );
+    // A null reads the same as an absent field here, so it never displaces a
+    // populated one where two stored fields resolve to the same base field.
     if (baseName && value !== null) baseFields[baseName] = value;
   }
   return { namedProps, customFields, baseFields };
@@ -182,9 +217,9 @@ function toFields(
 
 function toItem(
   row: ItemRow,
+  groupID: number | null,
   baseFieldTable: BaseFieldTable<ItemBaseFieldName>,
 ): Item {
-  const { groupID } = row;
   const { namedProps, customFields, baseFields } = toFields(
     row,
     baseFieldTable,
@@ -218,21 +253,37 @@ export function getItemsByLibrary(
   db: ZoteroDatabase,
   libraryID: number,
 ): Item[] {
+  const groupId = groupIDForLibrary(db, libraryID);
   const baseFieldTable = getBaseFieldTable(db, ITEM_BASE_FIELDS);
   return itemsByLibraryQuery
     .prepared(db)
     .all({ libraryID })
-    .map((r) => toItem(r, baseFieldTable));
+    .map((r) => toItem(r, groupId, baseFieldTable));
 }
 
+/**
+ * Fetch items by global item id, in `itemIDs` order, through one cached keyed
+ * read. An id that names no live regular item has no entry; a repeated id
+ * repeats its item. Item ids
+ * are unique across libraries, so the batch may span libraries; each row's
+ * `groupID`/`indexedKey` resolves from its own `libraryID`.
+ *
+ * @param opts.memo caller-owned `libraryID → groupID` cache. Pass a shared memo
+ *   to resolve each library once across many calls; omit to scope the cache
+ *   to this call.
+ */
 export function getItemsByID(
   db: ZoteroDatabase,
   itemIDs: readonly number[],
+  opts?: { memo?: GroupIDMemo },
 ): Item[] {
   if (itemIDs.length === 0) return [];
 
+  const memo = opts?.memo ?? new Map();
   const baseFieldTable = getBaseFieldTable(db, ITEM_BASE_FIELDS);
-  return itemsByIdsQuery(db, itemIDs).map((row) => toItem(row, baseFieldTable));
+  return itemsByIdsQuery(db, itemIDs).map((row) =>
+    toItem(row, resolveGroupID(db, row.libraryID, memo), baseFieldTable),
+  );
 }
 
 export function getItemTypeByKey(
@@ -246,48 +297,27 @@ export function getItemTypeByKey(
   );
 }
 
-const hydrationSize = defineQuery<{ libraryID: number; keys: string }>()(
-  (db, { placeholder }) =>
-    db
-      .select({
-        key: items.key,
-        bytes: sql<number>`4096 +
-      (select coalesce(sum(512 + 16 * (length(cast(v.value as blob)) + length(cast(f.fieldName as blob)))), 0)
-       from itemData d join itemDataValues v on v.valueID=d.valueID
-       join fieldsCombined f on f.fieldID=d.fieldID where d.itemID="items"."itemID") +
-      (select coalesce(sum(512 + 16 * (coalesce(length(cast(c.firstName as blob)),0) + coalesce(length(cast(c.lastName as blob)),0))), 0)
-       from itemCreators ic join creators c on c.creatorID=ic.creatorID where ic.itemID="items"."itemID")
-    `,
-      })
-      .from(items)
-      .where(
-        sql`${items.libraryID}=${placeholder("libraryID")} and ${items.key} in (select value from json_each(${placeholder("keys")}))
-          and not exists (select 1 from deletedItems d where d.itemID="items"."itemID")
-          and exists (select 1 from itemTypesCombined t where t.itemTypeID=${items.itemTypeID}
-            and t.typeName not in (select value from json_each(${JSON.stringify(CHILD_ITEM_TYPES)})))`,
-      ),
-);
-
-export function itemHydrationSizes(
-  db: ZoteroDatabase,
-  libraryID: number,
-  keys: readonly string[],
-) {
-  return hydrationSize
-    .prepared(db)
-    .all({ libraryID, keys: JSON.stringify(keys) });
-}
-
+/**
+ * Fetch regular items of one library by key, in `keys` order, through
+ * one cached keyed read.
+ * A key that names no live regular item has no entry; a repeated key repeats
+ * its item.
+ *
+ * @param opts.memo caller-owned `libraryID → groupID` cache, as in
+ *   {@link getItemsByID}. A caller that already knows the library's group
+ *   seeds it and saves the group read.
+ */
 export function getItemsByKey(
   db: ZoteroDatabase,
   keys: readonly string[],
-  opts: { libraryID: number },
+  opts: { libraryID: number; memo?: GroupIDMemo },
 ): Item[] {
   if (keys.length === 0) return [];
 
   const { libraryID } = opts;
   const rows = itemsByKeysQuery(db, keys, { params: { libraryID } });
   if (rows.length === 0) return [];
+  const groupId = resolveGroupID(db, libraryID, opts.memo ?? new Map());
   const baseFieldTable = getBaseFieldTable(db, ITEM_BASE_FIELDS);
-  return rows.map((row) => toItem(row, baseFieldTable));
+  return rows.map((row) => toItem(row, groupId, baseFieldTable));
 }

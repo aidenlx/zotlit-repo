@@ -1,13 +1,16 @@
-import { Schema } from "effect";
+import * as v from "valibot";
 import { describe, expect, it } from "vitest";
 
 import { notifyEventSchema } from "./notify.ts";
 
+/**
+ * The reader events the Obsidian listener validates bodies against. The
+ * variant discriminates on `event`, so a body is accepted only when its own
+ * option accepts it.
+ */
 describe("reader/inactive", () => {
   it("accepts a body carrying only the event name", () => {
-    expect(
-      Schema.decodeSync(notifyEventSchema)({ event: "reader/inactive" }),
-    ).toEqual({
+    expect(v.parse(notifyEventSchema, { event: "reader/inactive" })).toEqual({
       event: "reader/inactive",
     });
   });
@@ -18,12 +21,12 @@ describe("reader/inactive", () => {
       profilePath: "/home/reader/Zotero/profile",
       dataPath: "/home/reader/Zotero",
     };
-    expect(Schema.decodeUnknownSync(notifyEventSchema)(event)).toEqual(event);
+    expect(v.parse(notifyEventSchema, event)).toEqual(event);
   });
 
   it("carries no reader identity, so a sender's extra field never lands", () => {
     expect(
-      Schema.decodeUnknownSync(notifyEventSchema)({
+      v.parse(notifyEventSchema, {
         event: "reader/inactive",
         attachmentID: 42,
       }),
@@ -32,10 +35,10 @@ describe("reader/inactive", () => {
 
   it("stays distinct from reader/active, which still names its item", () => {
     expect(() =>
-      Schema.decodeUnknownSync(notifyEventSchema)({ event: "reader/active" }),
+      v.parse(notifyEventSchema, { event: "reader/active" }),
     ).toThrow();
     expect(
-      Schema.decodeSync(notifyEventSchema)({
+      v.parse(notifyEventSchema, {
         event: "reader/active",
         itemID: 1,
         attachmentID: 2,

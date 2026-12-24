@@ -1,24 +1,23 @@
-import type { LocalizedString } from "#paraglide/runtime.js";
 import { asMarkdown, md } from "fumadocs-core/server";
 
-import * as m from "#paraglide/messages.js";
+// The Settings Path — the navigation route from Obsidian Settings through the
+// ZotLit tab, optionally to a settings page and one setting on it, rendered
+// as one bold unit. The `Settings` and `ZotLit` segments are fixed literal
+// prose owned by Obsidian and the plugin tab.
+import * as m from "@/paraglide/messages.js";
+import type { LocalizedString } from "@/paraglide/runtime.js";
 
-type SettingsPathPlugin = "ZotLit" | "ZotLit Reader";
-
-export type SettingsPathProps = { plugin?: SettingsPathPlugin } & (
+export type SettingsPathProps =
   | { page?: never; setting?: never }
   | {
+      /** ZotLit settings page name rendered from the product Message catalog. */
       page: LocalizedString;
+      /** A setting on that page, rendered from the product Message catalog. */
       setting?: LocalizedString;
-    }
-);
+    };
 
-export function SettingsPath({
-  plugin = "ZotLit",
-  page,
-  setting,
-}: SettingsPathProps) {
-  const segments = [m.docs_settings(), plugin, page, setting].filter(
+export function SettingsPath({ page, setting }: SettingsPathProps) {
+  const segments = [m.docs_settings(), "ZotLit", page, setting].filter(
     (segment) => segment !== undefined,
   );
   const path = segments.join(" > ");

@@ -1,7 +1,10 @@
-import { Schema } from "effect";
+import * as v from "valibot";
 import { describe, expect, it } from "vitest";
 
-import {} from "./url.ts";
+import {
+  buildImportProfileProtocolUrl,
+  parseImportProfileProtocolQuery,
+} from "./url.ts";
 import {
   batchUpdateRequestSchema,
   buildBatchProtocolUrl,
@@ -12,7 +15,6 @@ import {
   buildOpenAttachmentProtocolUrl,
   buildProtocolUrl,
   buildUpdateAllProtocolUrl,
-  importNotesRequestSchema,
   libraryViewUri,
   parseExploreProtocolQuery,
   parseImportAllNotesProtocolQuery,
@@ -29,6 +31,7 @@ import {
 const SOURCE = "a1b2c3d4";
 const PROFILE = "V1StGXR8Z5jd";
 
+/** Reconstruct the flat record Obsidian decodes from an `obsidian://zotlit/<action>` link. */
 function decode(url: string): Record<string, string> {
   const parsed = new URL(url);
   return {
@@ -190,46 +193,6 @@ describe("zotlit import protocol", () => {
       sourceId: SOURCE,
     });
   });
-
-  it.each([
-    { item: "42", mode: "copy", "source-id": SOURCE },
-    { item: "42", "source-id": SOURCE },
-    { item: "4x", mode: "note", "source-id": SOURCE },
-  ])("rejects a malformed single-note link %o", (query) => {
-    expect(() => parseImportProtocolQuery(query)).toThrow();
-  });
-
-  it("rejects a multi-note link with an unknown mode", () => {
-    expect(() =>
-      parseImportManyProtocolQuery({
-        items: "1,2",
-        mode: "copy",
-        "source-id": SOURCE,
-      }),
-    ).toThrow();
-  });
-});
-
-describe("importNotesRequestSchema (HTTP body)", () => {
-  it("dedupes ids", () => {
-    expect(
-      Schema.decodeSync(importNotesRequestSchema)({
-        items: [3, 3, 1],
-        mode: "child",
-      }),
-    ).toEqual({ items: [3, 1], mode: "child" });
-  });
-
-  it.each([
-    { items: [], mode: "note" },
-    { items: [1.5], mode: "note" },
-    { items: [1], mode: "copy" },
-    { items: [1] },
-  ])("rejects %o", (body) => {
-    expect(() =>
-      Schema.decodeUnknownSync(importNotesRequestSchema)(body),
-    ).toThrow();
-  });
 });
 
 describe("zotlit update-many protocol", () => {
@@ -304,9 +267,7 @@ describe("zotlit update-many protocol", () => {
 
 describe("batchUpdateRequestSchema (HTTP body)", () => {
   it("dedupes ids, matching the URL path", () => {
-    expect(
-      Schema.decodeSync(batchUpdateRequestSchema)({ items: [1, 2, 2, 3] }),
-    ).toEqual({
+    expect(v.parse(batchUpdateRequestSchema, { items: [1, 2, 2, 3] })).toEqual({
       items: [1, 2, 3],
       scope: "full",
     });
@@ -314,32 +275,22 @@ describe("batchUpdateRequestSchema (HTTP body)", () => {
 
   it("parses an explicit metadata scope", () => {
     expect(
-      Schema.decodeSync(batchUpdateRequestSchema)({
-        items: [1],
-        scope: "metadata",
-      }),
+      v.parse(batchUpdateRequestSchema, { items: [1], scope: "metadata" }),
     ).toEqual({ items: [1], scope: "metadata" });
   });
 
   it("parses an explicit Literature Note Profile", () => {
     expect(
-      Schema.decodeSync(batchUpdateRequestSchema)({
-        items: [1],
-        profile: PROFILE,
-      }),
+      v.parse(batchUpdateRequestSchema, { items: [1], profile: PROFILE }),
     ).toMatchObject({ profileId: PROFILE });
   });
 
   it("rejects an empty item list", () => {
-    expect(() =>
-      Schema.decodeSync(batchUpdateRequestSchema)({ items: [] }),
-    ).toThrow();
+    expect(() => v.parse(batchUpdateRequestSchema, { items: [] })).toThrow();
   });
 
   it("rejects non-integer ids", () => {
-    expect(() =>
-      Schema.decodeSync(batchUpdateRequestSchema)({ items: [1.5] }),
-    ).toThrow();
+    expect(() => v.parse(batchUpdateRequestSchema, { items: [1.5] })).toThrow();
   });
 });
 
@@ -592,16 +543,38 @@ describe.each([
 describe("protocolSourceMatches", () => {
   const query = { item: 1, sourceId: SOURCE };
 
-  it("accepts when an accepted id matches", () => {
-    expect(protocolSourceMatches(query, ["00000000", SOURCE])).toBe(true);
+  it("accepts when ids match", () => {
+    expect(protocolSourceMatches(query, SOURCE)).toBe(true);
   });
 
-  it("rejects when no accepted id matches", () => {
-    expect(protocolSourceMatches(query, ["00000000"])).toBe(false);
+  it("rejects when ids differ", () => {
+    expect(protocolSourceMatches(query, "00000000")).toBe(false);
   });
 
-  it("rejects when the install accepts no id", () => {
-    expect(protocolSourceMatches(query, [])).toBe(false);
+  it("rejects when expected is null", () => {
+    expect(protocolSourceMatches(query, null)).toBe(false);
+  });
+});
+
+describe("clipboard Profile handoff", () => {
+  it("carries only the clipboard flag and accepts Obsidian's action metadata", () => {
+    expect(buildImportProfileProtocolUrl()).toBe(
+      "obsidian://zotlit/import-profile?clipboard=true",
+    );
+    expect(
+      parseImportProfileProtocolQuery({
+        action: "zotlit/import-profile",
+        clipboard: "true",
+      }),
+    ).toEqual({ clipboard: "true" });
+  });
+  it.each([
+    {},
+    { clipboard: "false" },
+    { source: "document" },
+    { clipboard: true },
+  ])("refuses a handoff without the explicit clipboard flag: %o", (query) => {
+    expect(() => parseImportProfileProtocolQuery(query)).toThrow();
   });
 });
 

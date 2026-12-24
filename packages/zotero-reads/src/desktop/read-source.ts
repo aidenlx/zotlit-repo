@@ -1,5 +1,33 @@
+/**
+ * WAL-fresh read sources for the live Zotero SQLite database.
+ *
+ * Zotero keeps `zotero.sqlite` open with exclusive locking while it runs. From
+ * Zotero 10 it also runs the database in WAL mode, so recent writes live in
+ * `zotero.sqlite-wal` until a checkpoint; Zotero 9 and earlier use a rollback
+ * journal and write no `-wal` file at all. Every path below keys off the
+ * presence of that file rather than off a version number, so both hold. To read
+ * a fresh view without disturbing Zotero:
+ *
+ * - Clone modes (`reflink`/`copy`) copy the main DB plus its WAL into a fresh,
+ *   writable snapshot dir and open the clone with `mode=ro`. The dir stays
+ *   writable so SQLite can create the `-shm` sidecar and replay the cloned WAL,
+ *   exposing committed *and* not-yet-checkpointed rows without writing the
+ *   cloned main DB. {@link planReadParents} picks which volume holds that dir.
+ * - `immutable` clones and verifies the main database only, then opens that
+ *   owned snapshot with `immutable=1`. It does not replay the live WAL. On
+ *   Zotero 10 that costs freshness, so a non-empty WAL records
+ *   {@link ReadFallbackReason} `wal-not-replayed`.
+ *
+ * A Zotero 10 data dir holds no `-shm` file to clone: Zotero sets
+ * `locking_mode=EXCLUSIVE` before `journal_mode=WAL`, which keeps the WAL index
+ * in heap memory. Verified against a live Zotero 10.0 data directory.
+ *
+ * Fact: `node:sqlite` `DatabaseSync` does honor `file:` URI query params.
+ *
+ * @see https://github.com/zotero/zotero/blob/10.0.0/chrome/content/zotero/xpcom/db.js#L1551
+ */
+
 import type { ConfiguredReadMode, EffectiveReadMode } from "#contract/rpc.ts";
-import type { Scope, PlatformError } from "effect";
 import {
   Cause,
   Deferred,
@@ -10,9 +38,10 @@ import {
   Schedule,
   Schema,
 } from "effect";
+import type { Scope, PlatformError } from "effect";
 import { createHash } from "node:crypto";
-import type { FileHandle } from "node:fs/promises";
 import { open, stat } from "node:fs/promises";
+import type { FileHandle } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { basename, dirname, join } from "node:path";
 import { pathToFileURL } from "node:url";
@@ -22,26 +51,22 @@ import {
   ReflinkUnsupportedError,
 } from "@zotlit/obsidian-desktop/reflink.ts";
 import { ZOTERO_DB_READ_TEMP_PREFIX } from "@zotlit/plugin-kernel/constants.ts";
+import { withLogCategory } from "@zotlit/plugin-kernel/effect-log-category.ts";
 import {
   isNotFound,
   isPlatformErrno,
   nodeFileSystemCall,
 } from "@zotlit/plugin-kernel/errno.ts";
-import { withLogCategory } from "@zotlit/plugin-kernel/worker/effect-log-category.ts";
 
 import { planReadParents } from "./read-parent.ts";
-import type { VerifySnapshot } from "./snapshot-integrity.ts";
+import { verifySnapshot } from "./snapshot-integrity.ts";
 
 import { DbUnavailable } from "#contract/rpc.ts";
-
-const isReflinkUnsupported = Schema.is(ReflinkUnsupportedError);
 
 const CLONE_ATTEMPTS = 3;
 const RETRY_BACKOFF_MS = 25;
 const WAL_HEADER_BYTES = 32;
-const MAIN_HEADER_BYTES = 100;
 const JOURNAL_HEADER_BYTES = 8;
-const JOURNAL_PREFIX_BYTES = 128 * 1024;
 const HOT_JOURNAL_MIN_BYTES = 512n;
 const JOURNAL_MAGIC = Buffer.from([
   0xd9, 0xd5, 0x05, 0xf9, 0x20, 0xa1, 0x63, 0xd7,
@@ -59,12 +84,10 @@ export interface PreparedRead {
   path: string;
   uriOptions: SqliteUriOptions;
   effectiveMode: EffectiveReadMode;
-  fingerprint: SourceFingerprint;
-  reflinked: boolean;
   fallbackReason?: ReadFallbackReason;
 }
 
-type MainState =
+export type MainIdentity =
   | { exists: false }
   | {
       exists: true;
@@ -73,11 +96,8 @@ type MainState =
       size: bigint;
       mtimeNs: bigint;
       ctimeNs: bigint;
+      digest: string;
     };
-
-export type MainIdentity =
-  | { exists: false }
-  | (Extract<MainState, { exists: true }> & { header: Buffer });
 
 export type WalGeneration =
   | { state: "absent" }
@@ -98,11 +118,11 @@ interface JournalIdentity {
   mtimeNs: bigint;
   ctimeNs: bigint;
   header: Buffer;
-  prefixDigest: string;
 }
 
-interface SourcePair<Main extends MainState = MainIdentity> {
-  main: Main;
+/** Identity of the live source pair at one instant. See {@link snapshotSource}. */
+interface SourcePair {
+  main: MainIdentity;
   wal: WalGeneration;
   journal: JournalGeneration;
 }
@@ -134,6 +154,7 @@ const logWarning = (
     withLogCategory("database", "read-source"),
   );
 
+/** A failed read attempt whose destination is clean and safe to retry. */
 class UnstableSnapshotError extends Schema.TaggedError<
   UnstableSnapshotError,
   { readonly brand: unique symbol }
@@ -143,23 +164,27 @@ class UnstableSnapshotError extends Schema.TaggedError<
   }
 }
 
-const isUnstableSnapshotError = Schema.is(UnstableSnapshotError);
-
+/**
+ * A read snapshot could not be prepared: no parent was left, the source kept
+ * changing, or it changed while it was fingerprinted.
+ */
 class ReadSnapshotError extends Schema.TaggedError<
   ReadSnapshotError,
   { readonly brand: unique symbol }
 >()("ReadSnapshotError", { message: Schema.String }) {}
 
+/** The message callers see for a failed read-source operation. */
 function toDbUnavailable(cause: unknown): DbUnavailable {
   let error = cause;
   while (error instanceof Error && error.cause instanceof Error) {
     error = error.cause;
   }
-  return DbUnavailable.make({
+  return new DbUnavailable({
     message: error instanceof Error ? error.message : String(error),
   });
 }
 
+/** A bigint `stat`, for the nanosecond times `FileSystem` does not give. */
 function bigintStat(path: string) {
   return nodeFileSystemCall("stat", path, () => stat(path, { bigint: true }));
 }
@@ -174,16 +199,23 @@ export function buildSqliteUri(
   return url.href;
 }
 
+/**
+ * `auto` and `reflink` attempt the native reflink clone. On a clone capability
+ * failure, they acquire a verified owned main-file + WAL copy. This preserves
+ * standalone startup and committed WAL rows where reflinks are unavailable,
+ * without reopening the mutable source in place.
+ *
+ * Capability failures drive the fallback; source-access and transient I/O errors
+ * propagate so the caller can report a refresh failure.
+ *
+ * @param owner Names the snapshot dir after the reader that holds it, so its
+ *   residue can be reaped once that reader is gone while this process lives.
+ * @see `reapWorkerClones` in `reap-temps.ts` for that reap.
+ */
 export const prepareRead = Effect.fnUntraced(function* (
   configuredMode: ConfiguredReadMode,
   sourcePath: string,
-  {
-    owner,
-    fingerprint = null,
-  }: {
-    owner?: string;
-    fingerprint?: SourceFingerprint | null;
-  } = {},
+  owner?: string,
 ): Effect.fn.Return<
   PreparedRead,
   DbUnavailable,
@@ -192,10 +224,7 @@ export const prepareRead = Effect.fnUntraced(function* (
   const pending = yield* makePendingRead();
   yield* Effect.addFinalizer(() => pending.cancel);
   yield* Effect.forkDetach(
-    acquireRead(configuredMode, sourcePath, {
-      owner,
-      fingerprint,
-    }).pipe(
+    acquireRead(configuredMode, sourcePath, owner).pipe(
       Effect.matchEffect({
         onFailure: (error) => pending.fail(error),
         onSuccess: (acquired) => pending.complete(acquired),
@@ -205,6 +234,11 @@ export const prepareRead = Effect.fnUntraced(function* (
   return yield* pending.result;
 });
 
+/**
+ * Owns the gap between starting a snapshot and its caller receiving it. An
+ * interrupted waiter marks the acquisition abandoned at once. A clone that
+ * lands later releases its directory without bringing the wait back.
+ */
 const makePendingRead = Effect.fnUntraced(function* () {
   const deferred = yield* Deferred.make<PreparedRead, DbUnavailable>();
   const state = yield* Ref.make({
@@ -240,20 +274,15 @@ const makePendingRead = Effect.fnUntraced(function* () {
   };
 });
 
-interface SnapshotOptions {
-  readonly owner: string | undefined;
-  readonly fingerprint: SourceFingerprint | null;
-}
-
 function acquireRead(
   configuredMode: ConfiguredReadMode,
   sourcePath: string,
-  snapshot: SnapshotOptions,
+  owner?: string,
 ): Effect.Effect<AcquiredRead, PrepareReadError, FileSystem.FileSystem> {
   return Effect.gen(function* () {
     if (configuredMode === "immutable") {
       const fallbackReason = yield* staleWalReason(sourcePath);
-      const acquired = yield* prepareImmutableRead(sourcePath, snapshot);
+      const acquired = yield* prepareImmutableRead(sourcePath, owner);
       return fallbackReason
         ? {
             ...acquired,
@@ -262,21 +291,13 @@ function acquireRead(
         : acquired;
     }
     if (configuredMode === "copy")
-      return yield* prepareTempRead("copy", sourcePath, snapshot);
+      return yield* prepareTempRead("copy", sourcePath, { owner });
 
-    const cloneFallback =
-      configuredMode === "auto"
-        ? Effect.gen(function* () {
-            const fallbackReason: ReadFallbackReason =
-              (yield* staleWalReason(sourcePath)) ?? "reflink-unsupported";
-            const acquired = yield* prepareTempRead("copy", sourcePath, {
-              ...snapshot,
-              includeWal: false,
-              immutable: true,
-            });
-            return { ...acquired, read: { ...acquired.read, fallbackReason } };
-          })
-        : prepareTempRead("copy", sourcePath, snapshot).pipe(
+    return yield* prepareTempRead("reflink", sourcePath, { owner }).pipe(
+      Effect.catchIf(
+        (error) => error instanceof ReflinkUnsupportedError,
+        () =>
+          prepareTempRead("copy", sourcePath, { owner }).pipe(
             Effect.map((acquired) => ({
               ...acquired,
               read: {
@@ -284,16 +305,23 @@ function acquireRead(
                 fallbackReason: "reflink-unsupported" as const,
               },
             })),
-          );
-    return yield* prepareTempRead("reflink", sourcePath, snapshot).pipe(
-      Effect.catchIf(
-        (error) => isReflinkUnsupported(error),
-        () => cloneFallback,
+          ),
       ),
     );
   });
 }
 
+/**
+ * `wal-not-replayed` when reading the source in place would skip rows Zotero has
+ * already committed — an `immutable` read never replays the live WAL, so on
+ * Zotero 10 it hides every transaction since the last checkpoint. A non-empty
+ * `zotero.sqlite-wal` is exactly that condition; Zotero truncates the file on
+ * idle and on clean close, so a cleanly closed Zotero raises nothing.
+ *
+ * Measured against a live Zotero 10.0 data directory: five items created through
+ * Zotero read back as five rows from a main+WAL clone and as zero rows from an
+ * `immutable` read of the same source.
+ */
 export const staleWalReason = Effect.fnUntraced(
   function* (sourcePath: string) {
     const wal = yield* walGeneration(`${sourcePath}-wal`);
@@ -306,29 +334,38 @@ export const staleWalReason = Effect.fnUntraced(
 
 const prepareImmutableRead = Effect.fnUntraced(function* (
   sourcePath: string,
-  snapshot: SnapshotOptions,
+  owner: string | undefined,
 ) {
   return yield* prepareTempRead("reflink", sourcePath, {
-    ...snapshot,
     includeWal: false,
     immutable: true,
+    owner,
   }).pipe(
     Effect.catchIf(
-      (error) => isReflinkUnsupported(error),
+      (error) => error instanceof ReflinkUnsupportedError,
       () =>
         prepareTempRead("copy", sourcePath, {
-          ...snapshot,
           includeWal: false,
           immutable: true,
+          owner,
         }),
     ),
   );
 });
 
+/**
+ * Place the snapshot on the volume {@link planReadParents} prefers, and where
+ * that parent will not take one, fall back to the next candidate. Diversion is
+ * an optimization, never a correctness dependency: a read that falls all the way
+ * back to the system temp folder is exactly the read this did before placement
+ * existed, and the choice is remade from scratch on every read.
+ *
+ * @see {@link SnapshotParentError} for which failures the fallback answers.
+ */
 const prepareTempRead = Effect.fnUntraced(function* (
   mode: TempReadMode,
   sourcePath: string,
-  options: SnapshotOptions & { includeWal?: boolean; immutable?: boolean },
+  options: { includeWal?: boolean; immutable?: boolean; owner?: string } = {},
 ) {
   const plan = yield* planParents(sourcePath);
   const tryParent = (
@@ -337,7 +374,7 @@ const prepareTempRead = Effect.fnUntraced(function* (
     const parent = plan.parents[index];
     if (parent === undefined)
       return Effect.fail(
-        ReadSnapshotError.make({
+        new ReadSnapshotError({
           message: "No database read snapshot parent was available",
         }),
       );
@@ -352,7 +389,8 @@ const prepareTempRead = Effect.fnUntraced(function* (
       ),
       Effect.catchIf(
         (error) =>
-          index < plan.parents.length - 1 && isSnapshotParentError(error),
+          index < plan.parents.length - 1 &&
+          error instanceof SnapshotParentError,
         (error) =>
           logDebug("Database read snapshot parent unusable, falling back", {
             error,
@@ -365,6 +403,14 @@ const prepareTempRead = Effect.fnUntraced(function* (
   return yield* tryParent(0);
 });
 
+/**
+ * The parent would not take the snapshot — a read-only or full volume, a
+ * directory the process may not create. Those are the failures a later
+ * candidate can still answer, so they are the ones the fallback acts on. Every
+ * other failure — a clone the volume cannot make, a source that moved mid-copy,
+ * an unreadable source — reaches every candidate alike and propagates from the
+ * first.
+ */
 class SnapshotParentError extends Schema.TaggedError<
   SnapshotParentError,
   { readonly brand: unique symbol }
@@ -374,8 +420,11 @@ class SnapshotParentError extends Schema.TaggedError<
   }
 }
 
-const isSnapshotParentError = Schema.is(SnapshotParentError);
-
+/**
+ * Every failure of preparing one read snapshot: the source pair could not be
+ * fingerprinted, no parent or stable copy was left, the volume cannot clone,
+ * the parent refused the snapshot, or a system call on the source failed.
+ */
 type PrepareReadError =
   | DbUnavailable
   | ReadSnapshotError
@@ -384,10 +433,10 @@ type PrepareReadError =
   | PlatformError.PlatformError;
 
 const planParents = Effect.fnUntraced(function* (sourcePath: string) {
-  const [tempDevice, databaseDevice] = yield* Effect.all(
-    [deviceId(tmpdir()), deviceId(dirname(sourcePath))],
-    { concurrency: 1 },
-  );
+  const [tempDevice, databaseDevice] = yield* Effect.all([
+    deviceId(tmpdir()),
+    deviceId(dirname(sourcePath)),
+  ]);
   return planReadParents({
     databasePath: sourcePath,
     tempDevice,
@@ -395,6 +444,7 @@ const planParents = Effect.fnUntraced(function* (sourcePath: string) {
   });
 });
 
+/** `0n` — the plan's "unknown" — where the volume cannot be identified. */
 const deviceId = Effect.fnUntraced(function* (path: string) {
   return yield* bigintStat(path).pipe(
     Effect.map((stats) => stats.dev),
@@ -406,6 +456,16 @@ const deviceId = Effect.fnUntraced(function* (path: string) {
   );
 });
 
+/**
+ * Clone the source DB + WAL into a fresh dir under `parent`, guarding against a
+ * torn snapshot: fingerprint the source pair before and after copying and accept
+ * the clone only when both files are unchanged across the copy. A concurrent
+ * Zotero write invalidates the attempt; retry up to {@link CLONE_ATTEMPTS} times
+ * with a short backoff, then throw so the service keeps its previous client.
+ *
+ * The clone opens with `mode=ro` (not `immutable`) so SQLite may build sidecar
+ * files in the writable snapshot dir and replay the cloned WAL.
+ */
 const cloneInto = Effect.fnUntraced(function* (
   sourcePath: string,
   {
@@ -414,70 +474,56 @@ const cloneInto = Effect.fnUntraced(function* (
     includeWal = true,
     immutable = false,
     owner,
-    fingerprint,
-  }: SnapshotOptions & {
+  }: {
     parent: string;
     mode: TempReadMode;
     includeWal?: boolean;
     immutable?: boolean;
+    owner?: string;
   },
 ) {
-  const usable =
-    fingerprint?.path === sourcePath &&
-    journalIsSafe(fingerprint.journal) &&
-    (!includeWal || fingerprint.wal.state !== "unstable")
-      ? fingerprint
-      : null;
-  const isUnstable = (error: unknown) => isUnstableSnapshotError(error);
-  const attempt = (known: SourceFingerprint | null) =>
-    Effect.gen(function* () {
-      const dir = yield* createSnapshotDir(parent, owner);
-      return yield* cloneAttempt(sourcePath, {
-        dir,
-        mode,
-        includeWal,
-        immutable,
-        known,
-      }).pipe(
-        Effect.onError(() => removeAttemptDir(dir)),
-        Effect.catch((error) =>
-          Effect.gen(function* () {
-            const cloneUnsupported =
-              mode === "reflink" && isNativeCloneCapabilityError(error);
-            yield* logDebug("Database read snapshot attempt failed", {
-              error,
-              mode,
-              parent,
-              cloneUnsupported,
-            });
-            if (cloneUnsupported)
-              return yield* ReflinkUnsupportedError.make({ cause: error });
-            if (isParentWriteFailure(error))
-              return yield* SnapshotParentError.make({ parent, cause: error });
-            return yield* error;
-          }),
-        ),
-      );
-    });
-  return yield* attempt(usable).pipe(
-    Effect.catchIf(isUnstable, () =>
-      Effect.andThen(
-        Effect.sleep(Duration.millis(RETRY_BACKOFF_MS)),
-        attempt(null).pipe(
-          Effect.retry({
-            schedule: Schedule.spaced(Duration.millis(RETRY_BACKOFF_MS)),
-            times: CLONE_ATTEMPTS - 2,
-            while: isUnstable,
-          }),
-        ),
-      ),
-    ),
-    Effect.catchIf(isUnstable, () =>
-      Effect.fail(
-        ReadSnapshotError.make({
-          message: "Zotero database changed while preparing a read snapshot",
+  const attempt = Effect.gen(function* () {
+    const dir = yield* createSnapshotDir(parent, owner);
+    return yield* cloneAttempt(sourcePath, {
+      dir,
+      mode,
+      includeWal,
+      immutable,
+    }).pipe(
+      Effect.onError(() => removeAttemptDir(dir)),
+      Effect.catch((error) =>
+        Effect.gen(function* () {
+          const cloneUnsupported =
+            mode === "reflink" && isNativeCloneCapabilityError(error);
+          yield* logDebug("Database read snapshot attempt failed", {
+            error,
+            mode,
+            parent,
+            cloneUnsupported,
+          });
+          if (cloneUnsupported)
+            return yield* new ReflinkUnsupportedError({ cause: error });
+          if (isParentWriteFailure(error))
+            return yield* new SnapshotParentError({ parent, cause: error });
+          return yield* error;
         }),
       ),
+    );
+  });
+  return yield* attempt.pipe(
+    Effect.retry({
+      schedule: Schedule.spaced(Duration.millis(RETRY_BACKOFF_MS)),
+      times: CLONE_ATTEMPTS - 1,
+      while: (error) => error instanceof UnstableSnapshotError,
+    }),
+    Effect.catchIf(
+      (error) => error instanceof UnstableSnapshotError,
+      () =>
+        Effect.fail(
+          new ReadSnapshotError({
+            message: "Zotero database changed while preparing a read snapshot",
+          }),
+        ),
     ),
   );
 });
@@ -489,31 +535,23 @@ const cloneAttempt = Effect.fnUntraced(function* (
     mode,
     includeWal,
     immutable,
-    known,
   }: {
     dir: string;
     mode: TempReadMode;
     includeWal: boolean;
     immutable: boolean;
-    known: SourceFingerprint | null;
   },
 ) {
   const fs = yield* FileSystem.FileSystem;
   const path = join(dir, basename(sourcePath));
   const walPath = `${sourcePath}-wal`;
   const journalPath = `${sourcePath}-journal`;
-  const before: SourcePair = known
-    ? {
-        main: known.main,
-        wal: includeWal ? known.wal : { state: "absent" },
-        journal: known.journal,
-      }
-    : yield* snapshotPair(sourcePath, {
-        walPath,
-        journalPath,
-        includeWal,
-      });
-  const observedEffect = Effect.gen(function* () {
+  const before = yield* snapshotPair(sourcePath, {
+    walPath,
+    journalPath,
+    includeWal,
+  });
+  const observed = yield* Effect.gen(function* () {
     if (!journalIsSafe(before.journal)) return {};
     yield* Effect.all(
       [
@@ -524,7 +562,7 @@ const cloneAttempt = Effect.fnUntraced(function* (
       ],
       { concurrency: "unbounded" },
     );
-    const acquired = yield* snapshotStates(path, {
+    const acquired = yield* snapshotPair(path, {
       walPath: `${path}-wal`,
       journalPath: `${path}-journal`,
       includeWal,
@@ -533,14 +571,13 @@ const cloneAttempt = Effect.fnUntraced(function* (
       walPath,
       journalPath,
       includeWal,
-    }).pipe(Effect.catchTag("ReadSnapshotError", () => Effect.undefined));
+    });
     return { acquired, after };
   });
-  const observed = yield* observedEffect;
   const matches =
     observed.after !== undefined &&
     observed.acquired !== undefined &&
-    sourcePairsEqual(before, observed.after, mainIdentitiesEqual) &&
+    sourcePairsEqual(before, observed.after) &&
     sourcePairContentsEqual(before, observed.acquired);
   yield* logDebug("Database read snapshot fingerprint checked", {
     verdict: matches ? "unchanged" : "changed",
@@ -553,7 +590,8 @@ const cloneAttempt = Effect.fnUntraced(function* (
     afterWalState: observed.after?.wal.state,
     afterWalSize: walGenerationSize(observed.after?.wal),
   });
-  if (!matches) return yield* UnstableSnapshotError.make();
+  if (!matches) return yield* new UnstableSnapshotError();
+  yield* verifySnapshot(path);
   const uriOptions: SqliteUriOptions = immutable
     ? { mode: "ro", immutable: true }
     : { mode: "ro" };
@@ -563,8 +601,6 @@ const cloneAttempt = Effect.fnUntraced(function* (
       path,
       uriOptions,
       effectiveMode,
-      fingerprint: known ?? { path: sourcePath, ...before },
-      reflinked: mode === "reflink",
     },
     release: removeReadDir(dir).pipe(
       Effect.provideService(FileSystem.FileSystem, fs),
@@ -572,6 +608,14 @@ const cloneAttempt = Effect.fnUntraced(function* (
   };
 });
 
+/**
+ * Both steps are destination-only, so a failure here is the parent's and no
+ * other candidate's. `mkdir` alone would miss a volume that went read-only
+ * after the parent was first created, since a recursive `mkdir` over an
+ * existing directory succeeds.
+ *
+ * @throws {@link SnapshotParentError} always, wrapping the underlying errno.
+ */
 const createSnapshotDir = Effect.fnUntraced(function* (
   parent: string,
   owner: string | undefined,
@@ -584,10 +628,17 @@ const createSnapshotDir = Effect.fnUntraced(function* (
         prefix: `${ZOTERO_DB_READ_TEMP_PREFIX}${process.pid}-${owner ? `${owner}-` : ""}`,
       }),
     ),
-    Effect.mapError((cause) => SnapshotParentError.make({ parent, cause })),
+    Effect.mapError((cause) => new SnapshotParentError({ parent, cause })),
   );
 });
 
+/**
+ * Codes only a destination raises: reading a source never runs out of space,
+ * exceeds a quota, or lands on a read-only filesystem. They mark a copy that
+ * failed on the way in as the parent's failure, so a volume that fills between
+ * creating the snapshot dir and writing the database falls back like one that
+ * refused the dir outright.
+ */
 const PARENT_WRITE_ERRNOS: readonly string[] = ["ENOSPC", "EDQUOT", "EROFS"];
 
 function isParentWriteFailure(error: unknown): boolean {
@@ -603,28 +654,24 @@ const copySource = Effect.fnUntraced(function* (
     const fs = yield* FileSystem.FileSystem;
     return yield* fs.copyFile(sourcePath, targetPath);
   }
+  // `reflink` rejects with its own `ReflinkUnsupportedError`, which the
+  // fallback reads by class; anything else is the system call's failure.
   return yield* nodeFileSystemCall("reflink", targetPath, () =>
     reflink(sourcePath, targetPath),
   ).pipe(
     Effect.mapError((error) =>
-      isReflinkUnsupported(error.cause) ? error.cause : error,
+      error.cause instanceof ReflinkUnsupportedError ? error.cause : error,
     ),
   );
 });
 
-export const checkClone = (
-  read: PreparedRead,
-  verifySnapshot: VerifySnapshot,
-): Effect.Effect<void, DbUnavailable> =>
-  Effect.andThen(
-    read.reflinked
-      ? readThrough(read.path).pipe(
-          Effect.mapError((cause) => toDbUnavailable(cause)),
-        )
-      : Effect.void,
-    verifySnapshot(read.path, "quick"),
-  );
-
+/**
+ * Fingerprint the complete live source pair. Equal fingerprints identify the
+ * same main-file and WAL bytes, including a reused WAL tail whose header and
+ * size did not change.
+ *
+ * @see `sourceMoved` in `layerSource` (zotero-reads/source.ts) for the gate this feeds.
+ */
 export const snapshotSource = Effect.fnUntraced(
   function* (sourcePath: string) {
     const pair = yield* snapshotPair(sourcePath, {
@@ -640,44 +687,28 @@ export function sourceFingerprintsEqual(
   a: SourceFingerprint,
   b: SourceFingerprint,
 ): boolean {
-  return a.path === b.path && sourcePairsEqual(a, b, mainIdentitiesEqual);
+  return a.path === b.path && sourcePairsEqual(a, b);
 }
 
-function observePair<Main extends MainState, E>(
+const snapshotPair = Effect.fnUntraced(function* (
   sourcePath: string,
   {
     walPath,
     journalPath,
     includeWal = true,
   }: { walPath: string; journalPath: string; includeWal?: boolean },
-  observeMain: (path: string) => Effect.Effect<Main, E>,
 ) {
-  return Effect.gen(function* () {
-    const journalBefore = yield* journalGeneration(journalPath);
-    const [main, wal] = yield* Effect.all(
-      [
-        observeMain(sourcePath),
-        includeWal
-          ? walGeneration(walPath)
-          : Effect.succeed({ state: "absent" } as const),
-      ],
-      { concurrency: 1 },
-    );
-    const journalAfter = yield* journalGeneration(journalPath);
-    const journal = bracketedJournal(journalBefore, journalAfter);
-    return { main, wal, journal };
-  });
-}
-
-const snapshotPair = (
-  sourcePath: string,
-  options: { walPath: string; journalPath: string; includeWal?: boolean },
-) => observePair(sourcePath, options, mainIdentity);
-
-const snapshotStates = (
-  sourcePath: string,
-  options: { walPath: string; journalPath: string; includeWal?: boolean },
-) => observePair(sourcePath, options, mainState);
+  const journalBefore = yield* journalGeneration(journalPath);
+  const [main, wal] = yield* Effect.all([
+    mainIdentity(sourcePath),
+    includeWal
+      ? walGeneration(walPath)
+      : Effect.succeed({ state: "absent" } as const),
+  ]);
+  const journalAfter = yield* journalGeneration(journalPath);
+  const journal = bracketedJournal(journalBefore, journalAfter);
+  return { main, wal, journal };
+});
 
 function bracketedJournal(
   before: JournalGeneration,
@@ -688,13 +719,9 @@ function bracketedJournal(
     : { state: "unstable" };
 }
 
-function sourcePairsEqual<Main extends MainState = MainIdentity>(
-  a: SourcePair<Main>,
-  b: SourcePair<Main>,
-  mainsEqual: (a: Main, b: Main) => boolean,
-): boolean {
+function sourcePairsEqual(a: SourcePair, b: SourcePair): boolean {
   return (
-    mainsEqual(a.main, b.main) &&
+    mainIdentitiesEqual(a.main, b.main) &&
     walGenerationsEqual(a.wal, b.wal) &&
     journalIsSafe(a.journal) &&
     journalIsSafe(b.journal) &&
@@ -702,10 +729,8 @@ function sourcePairsEqual<Main extends MainState = MainIdentity>(
   );
 }
 
-function sourcePairContentsEqual(
-  a: SourcePair<MainState>,
-  b: SourcePair<MainState>,
-): boolean {
+/** Equal SQLite bytes, independent of the destination files' own identities. */
+function sourcePairContentsEqual(a: SourcePair, b: SourcePair): boolean {
   return (
     mainContentsEqual(a.main, b.main) &&
     walGenerationsEqual(a.wal, b.wal) &&
@@ -714,37 +739,15 @@ function sourcePairContentsEqual(
   );
 }
 
-const mainState = Effect.fnUntraced(function* (path: string) {
-  return yield* Effect.scoped(
-    Effect.gen(function* () {
-      const file = yield* openFile(path);
-      const stats = yield* fileStat(file);
-      return {
-        exists: true as const,
-        dev: stats.dev,
-        ino: stats.ino,
-        size: stats.size,
-        mtimeNs: stats.mtimeNs,
-        ctimeNs: stats.ctimeNs,
-      };
-    }),
-  ).pipe(
-    Effect.catchReason("PlatformError", "NotFound", () =>
-      Effect.succeed({ exists: false as const }),
-    ),
-  );
-});
-
 const mainIdentity = Effect.fnUntraced(function* (path: string) {
   return yield* Effect.scoped(
     Effect.gen(function* () {
       const file = yield* openFile(path);
       const before = yield* fileStat(file);
-      const header = Buffer.alloc(MAIN_HEADER_BYTES);
-      const { bytesRead } = yield* fileRead(file, header, 0);
+      const digest = yield* fileDigest(file);
       const stats = yield* fileStat(file);
       if (!sameFileState(before, stats))
-        return yield* ReadSnapshotError.make({
+        return yield* new ReadSnapshotError({
           message: "SQLite database changed while it was fingerprinted",
         });
       return {
@@ -754,7 +757,7 @@ const mainIdentity = Effect.fnUntraced(function* (path: string) {
         size: stats.size,
         mtimeNs: stats.mtimeNs,
         ctimeNs: stats.ctimeNs,
-        header: header.subarray(0, bytesRead),
+        digest,
       };
     }),
   ).pipe(
@@ -765,28 +768,31 @@ const mainIdentity = Effect.fnUntraced(function* (path: string) {
 });
 
 function mainIdentitiesEqual(a: MainIdentity, b: MainIdentity): boolean {
-  return (
-    mainStatesEqual(a, b) &&
-    (!a.exists || !b.exists || a.header.equals(b.header))
-  );
-}
-
-function mainStatesEqual(a: MainState, b: MainState): boolean {
   if (!a.exists || !b.exists) return a.exists === b.exists;
   return (
     a.dev === b.dev &&
     a.ino === b.ino &&
     a.size === b.size &&
     a.mtimeNs === b.mtimeNs &&
-    a.ctimeNs === b.ctimeNs
+    a.ctimeNs === b.ctimeNs &&
+    a.digest === b.digest
   );
 }
 
-function mainContentsEqual(a: MainState, b: MainState): boolean {
+function mainContentsEqual(a: MainIdentity, b: MainIdentity): boolean {
   if (!a.exists || !b.exists) return a.exists === b.exists;
-  return a.size === b.size;
+  return a.size === b.size && a.digest === b.digest;
 }
 
+/**
+ * SQLite's checkpoint sequence, salts, and checksums occupy the 32-byte WAL
+ * header. SQLite can reuse rolled-back tail frames without changing that header
+ * or the file size, so the full digest identifies the bytes. Any in-motion or
+ * unreadable observation is unstable and therefore fails closed at the
+ * caller's comparison.
+ *
+ * @see https://github.com/sqlite/sqlite/blob/version-3.50.4/src/wal.c#L34-L45
+ */
 const walGeneration = Effect.fnUntraced(function* (path: string) {
   return yield* Effect.scoped(
     Effect.gen(function* () {
@@ -848,7 +854,6 @@ const journalGeneration = Effect.fnUntraced(function* (path: string) {
       const header = Buffer.alloc(JOURNAL_HEADER_BYTES);
       const verification = Buffer.alloc(JOURNAL_HEADER_BYTES);
       const firstRead = yield* fileRead(file, header, 0);
-      const prefixDigest = yield* fileDigest(file, JOURNAL_PREFIX_BYTES);
       const secondRead = yield* fileRead(file, verification, 0);
       const after = yield* fileStat(file);
       const pathAfter = yield* bigintStat(path);
@@ -874,7 +879,6 @@ const journalGeneration = Effect.fnUntraced(function* (path: string) {
         mtimeNs: after.mtimeNs,
         ctimeNs: after.ctimeNs,
         header: observedHeader,
-        prefixDigest,
       };
     }),
   ).pipe(
@@ -905,8 +909,7 @@ function journalGenerationsEqual(
     a.size === b.size &&
     a.mtimeNs === b.mtimeNs &&
     a.ctimeNs === b.ctimeNs &&
-    a.header.equals(b.header) &&
-    a.prefixDigest === b.prefixDigest
+    a.header.equals(b.header)
   );
 }
 
@@ -947,6 +950,7 @@ function openFile(path: string) {
   );
 }
 
+/** The bigint `stat` of an open file, for its nanosecond times. */
 function fileStat(file: FileHandle) {
   return nodeFileSystemCall("stat", String(file.fd), () =>
     file.stat({ bigint: true }),
@@ -959,34 +963,12 @@ function fileRead(file: FileHandle, buffer: Buffer, position: number) {
   );
 }
 
-const readThrough = Effect.fnUntraced(function* (path: string) {
-  yield* Effect.scoped(
-    Effect.gen(function* () {
-      const file = yield* openFile(path);
-      const buffer = Buffer.allocUnsafe(HASH_BUFFER_BYTES);
-      let position = 0;
-      while (true) {
-        const { bytesRead } = yield* fileRead(file, buffer, position);
-        if (bytesRead === 0) break;
-        position += bytesRead;
-      }
-    }),
-  );
-});
-
-const fileDigest = Effect.fnUntraced(function* (
-  file: FileHandle,
-  limit = Number.POSITIVE_INFINITY,
-) {
+const fileDigest = Effect.fnUntraced(function* (file: FileHandle) {
   const hash = createHash("sha256");
   const buffer = Buffer.allocUnsafe(HASH_BUFFER_BYTES);
   let position = 0;
-  while (position < limit) {
-    const { bytesRead } = yield* fileRead(
-      file,
-      buffer.subarray(0, Math.min(HASH_BUFFER_BYTES, limit - position)),
-      position,
-    );
+  while (true) {
+    const { bytesRead } = yield* fileRead(file, buffer, position);
     if (bytesRead === 0) break;
     hash.update(buffer.subarray(0, bytesRead));
     position += bytesRead;
@@ -1000,8 +982,14 @@ export function walGenerationSize(
   return wal?.state === "present" ? wal.size.toString() : undefined;
 }
 
+/**
+ * Distinguishes "this volume/platform cannot reflink" (drives mode fallback)
+ * from genuine I/O failures (which propagate as refresh failures). Cross-device
+ * (`EXDEV`) and filesystem-unsupported (`ENOTSUP`/`EOPNOTSUPP`) clone attempts,
+ * plus any non-macOS/Linux platform, count as capability failures.
+ */
 function isNativeCloneCapabilityError(error: unknown): boolean {
-  if (isReflinkUnsupported(error)) return true;
+  if (error instanceof ReflinkUnsupportedError) return true;
   if (process.platform !== "darwin" && process.platform !== "linux") {
     return true;
   }

@@ -1,12 +1,18 @@
+---
+status: accepted
+---
+
 # The Citation Index reads in the ZoteroReads worker
 
-The Citation Index shares the ZoteroReads worker ([ADR 0068](0068-the-zotero-database-runs-in-a-web-worker-behind-zoteroreads.md)) with item search ([ADR 0124](0124-item-search-runs-in-the-zoteroreads-worker-through-search-items.md)). Complete citation maps stay in the worker, the renderer holds requested answers, views own query-core observations, and Document Citation Text retains its captured answer while its document is open in a workspace leaf ([ADR 0125](0125-citation-index-maps-stay-in-the-worker-and-publish-requested-answers.md)).
+Supersedes the dedicated-worker part of [ADR 0072](0072-the-citation-index-reads-in-a-dedicated-worker.md) and amends [ADR 0068](0068-the-zotero-database-runs-in-a-web-worker-behind-zoteroreads.md). The Citation Index shares the ZoteroReads worker with the Item Index from [ADR 0069](0069-the-item-search-index-runs-in-the-zoteroreads-worker.md).
+
+ADR 0072's renderer publication decision remains: complete citation maps stay in the worker, the renderer holds requested answers, views own query-core observations, and Document Citation Text retains its captured answer while its document is open in a workspace leaf.
 
 ## Why
 
 Each worker prepared its own read copy at every refresh. Every Read Mode makes an owned copy, including Immutable Source. Without reflink support, two workers write two full byte copies. One source needs one copy per refresh.
 
-The earlier two-worker isolation experiment removed the production page bound. The production query plan itself caused the long sparse-Library page: it scanned every `itemData` row between two itemIDs across all Libraries and fields, then filtered the rows. A small Library with Items at both ends of the range could block one statement for 64 ms.
+ADR 0072's isolation experiment removed the production page bound. The production query plan itself caused the long sparse-Library page: it scanned every `itemData` row between two itemIDs across all Libraries and fields, then filtered the rows. A small Library with Items at both ends of the range could block one statement for 64 ms.
 
 The [#1439 probe](https://github.com/aidenlx/zotlit/issues/1439) used 100,000 Items:
 
@@ -102,16 +108,6 @@ The table records that second query. Times are milliseconds from each refresh st
 | 9   |      912.40 | 912.40–1240.10    | 913.50–1164.90 |     251.40 |     55 |         5.60 |             5.60 |
 | 10  |      897.40 | 897.40–1212.30    | 898.20–1138.30 |     240.10 |     53 |         5.50 |             5.50 |
 
-The pooled 539 engine slices had p99 **5.50 ms** and maximum **5.70 ms**, within the 16/32 ms limits. The historical two-worker Query result was 10.1 / 15.1 ms, but its unbounded-page isolation workload differs from this bounded sparse-Library workload. The [#1441](https://github.com/aidenlx/zotlit/issues/1441) baseline measured Item search and citation lookup, not ZotLit Query.
+The pooled 539 engine slices had p99 **5.50 ms** and maximum **5.70 ms**, within the 16/32 ms limits. The historical two-worker Query result in ADR 0072 was 10.1 / 15.1 ms, but its unbounded-page isolation workload differs from this bounded sparse-Library workload. The [#1441](https://github.com/aidenlx/zotlit/issues/1441) baseline measured Item search and citation lookup, not ZotLit Query.
 
 The raw slice arrays, epoch timestamps, command logs, and test reports are under `.scratch/acceptance-1443/`; the measurement summary is posted on [#1443](https://github.com/aidenlx/zotlit/issues/1443). The temporary merge branch was deleted and was never pushed.
-
-## Snapshot ownership and resolution
-
-The worker scope owns the shared citation build and its connection borrow. A lookup caller owns only its wait, so interrupting the first caller does not discard a build other callers still need. Publish complete snapshots without mutating them after publication. Forward resolution follows Library Scope and orders candidates by canonical Library order then item id. Narrowing the scope can make an ambiguous key unique. Reverse resolution takes an exact Indexed Key and covers all local Libraries.
-
-Construction and comparison share a 4 ms cooperative work budget. The loops check the deadline every 128 steps so they can yield without creating an Effect per row. A rebuild on the same database that answers both lookup directions identically retains the previous snapshot and revision.
-
-The interruption test advances the budget clock by more than one slice on each clock read, so it can interrupt during construction and comparison independently of machine speed. It uses a seeded connection sequence to distinguish a first open from later refreshes.
-
-Read native citation keys in ascending Item ID order so duplicate keys resolve consistently across rebuilds. For a bounded read, apply the citation-key field predicate outside the indexes with unary plus so SQLite uses the Item ID range and avoids a page sort.

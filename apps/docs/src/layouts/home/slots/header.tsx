@@ -1,3 +1,13 @@
+// Owned home-layout header slot: the site nav in the apparatus-label voice —
+// IBM Plex Mono uppercase links under the double-hairline signature.
+// Vendored from @fumadocs/base-ui `layouts/home/slots/header`; everything it
+// imports stays on package entry points. Re-diff on bumps.
+//
+// `MobileSearchTrigger` below is a local addition, not part of the vendored
+// original: it reproduces `fumadocs-ui`'s icon-variant `SearchTrigger`
+// because that component drops every prop but `className`, so it can't take
+// the `suppressHydrationWarning` this nav needs (see the note beside it).
+
 import { Dialog } from "@base-ui/react/dialog";
 import { NavigationMenu as Primitive } from "@base-ui/react/navigation-menu";
 import { cva } from "class-variance-authority";
@@ -10,11 +20,10 @@ import {
 } from "fumadocs-ui/components/ui/collapsible";
 import { useSearchContext } from "fumadocs-ui/contexts/search";
 import { useHomeLayout } from "fumadocs-ui/layouts/home";
-import type { LinkItemType } from "fumadocs-ui/layouts/shared";
 import { LinkItem } from "fumadocs-ui/layouts/shared";
+import type { LinkItemType } from "fumadocs-ui/layouts/shared";
 import { useIsScrollTop } from "fumadocs-ui/utils/use-is-scroll-top";
 import { ChevronDown, Languages, Search } from "lucide-react";
-import type { ComponentProps } from "react";
 import {
   createContext,
   Fragment,
@@ -25,15 +34,17 @@ import {
   useRef,
   useState,
 } from "react";
+import type { ComponentProps } from "react";
 
-import { cn } from "#lib/cn.ts";
-import { mergeRefs } from "#lib/merge-refs.ts";
-import * as m from "#paraglide/messages.js";
+import { cn } from "@/lib/cn.ts";
+import { mergeRefs } from "@/lib/merge-refs.ts";
+import * as m from "@/paraglide/messages.js";
 
 export const navItemVariants = cva("[&_svg]:size-4", {
   variants: {
     variant: {
-      main: "inline-flex items-center gap-1 p-2 label-voice text-label-lg font-medium text-fd-muted-foreground transition-colors hover:text-fd-accent-foreground data-[active=true]:text-fd-primary",
+      // Apparatus-label voice: IBM Plex Mono uppercase (the "Machine" register).
+      main: "inline-flex items-center gap-1 p-2 font-mono text-[0.8125rem] font-medium uppercase tracking-[0.11em] zh:tracking-normal text-fd-muted-foreground transition-colors hover:text-fd-accent-foreground data-[active=true]:text-fd-primary",
       button: buttonVariants({
         color: "secondary",
         className: "gap-1.5",
@@ -53,7 +64,7 @@ const MobileNavigationMenuContext = createContext<{
   setOpen: (v: boolean) => void;
 } | null>(null);
 
-export function Header({ ref, ...props }: ComponentProps<"header">) {
+export function Header(props: ComponentProps<"header">) {
   const {
     navItems,
     menuItems,
@@ -89,7 +100,7 @@ export function Header({ ref, ...props }: ComponentProps<"header">) {
       ref={listRef}
       className="mx-auto flex h-14 w-full max-w-(--fd-layout-width) items-center px-4"
     >
-      {slots.navTitle != null && (
+      {slots.navTitle && (
         <slots.navTitle className="inline-flex items-center gap-2.5 font-semibold" />
       )}
       {nav?.children}
@@ -101,15 +112,23 @@ export function Header({ ref, ...props }: ComponentProps<"header">) {
           ))}
       </ul>
       <div className="flex flex-1 flex-row items-center justify-end gap-1.5 max-lg:hidden">
-        {slots.searchTrigger !== false && (
+        {slots.searchTrigger && (
           <slots.searchTrigger.full
             hideIfDisabled
+            // Chrome control, so it stays on the sans stack even though the
+            // (home) container voice is serif — matches the /docs sidebar trigger.
             className="w-full max-w-[240px] rounded-full ps-2.5 font-sans"
+            // Base UI's NavigationMenu.List wraps every descendant in a
+            // Composite roving-tabindex domain, even non-item children like
+            // this trigger. Its tabIndex/aria-disabled only settle once the
+            // Composite registers this button post-mount, so the very first
+            // client render disagrees with the SSR markup — self-corrects
+            // before paint, so this is a false-positive hydration warning.
             suppressHydrationWarning
           />
         )}
-        {slots.themeSwitch !== false && <slots.themeSwitch />}
-        {slots.languageSelect !== false && (
+        {slots.themeSwitch && <slots.themeSwitch />}
+        {slots.languageSelect && (
           <slots.languageSelect.root>
             <Languages className="size-5" />
           </slots.languageSelect.root>
@@ -127,7 +146,7 @@ export function Header({ ref, ...props }: ComponentProps<"header">) {
         </ul>
       </div>
       <div className="ms-auto -me-1.5 flex flex-row items-center lg:hidden">
-        {slots.searchTrigger !== false && <MobileSearchTrigger />}
+        {slots.searchTrigger && <MobileSearchTrigger />}
         <CollapsibleTrigger
           aria-label={m.docs_toggle_menu()}
           className={cn(
@@ -143,6 +162,8 @@ export function Header({ ref, ...props }: ComponentProps<"header">) {
                 }
               : undefined
           }
+          // See the suppressHydrationWarning note on the full search
+          // trigger above — same Composite roving-tabindex false positive.
           suppressHydrationWarning
         >
           <ChevronDown
@@ -161,11 +182,14 @@ export function Header({ ref, ...props }: ComponentProps<"header">) {
         <header
           id="nd-nav"
           {...props}
-          ref={mergeRefs(headerRef, ref)}
+          ref={mergeRefs(headerRef, props.ref)}
           className={cn(
             "sticky top-0 z-40 h-14",
+            // Double-hairline signature: the nav's own border-b plus this offset
+            // 3px rule. Hidden while the mobile drawer is open — the drawer's
+            // rounded, shadowed edge closes the header instead.
             !open &&
-              "after:absolute after:inset-x-0 after:-bottom-1 after:border-b-3 after:border-fd-border after:content-['']",
+              "after:absolute after:inset-x-0 after:-bottom-1 after:border-b-[3px] after:border-fd-border after:content-['']",
             props.className,
           )}
         >
@@ -204,16 +228,16 @@ export function Header({ ref, ...props }: ComponentProps<"header">) {
                       />
                     ))}
                     <div role="separator" className="flex-1" />
-                    {slots.languageSelect !== false && (
+                    {slots.languageSelect && (
                       <slots.languageSelect.root>
                         <Languages className="size-5" />
-                        {slots.languageSelect.text != null && (
+                        {slots.languageSelect.text && (
                           <slots.languageSelect.text />
                         )}
                         <ChevronDown className="size-3 text-fd-muted-foreground" />
                       </slots.languageSelect.root>
                     )}
-                    {slots.themeSwitch !== false && <slots.themeSwitch />}
+                    {slots.themeSwitch && <slots.themeSwitch />}
                   </div>
                 </MobileNavigationMenuContext>
               </div>
@@ -241,6 +265,11 @@ export function Header({ ref, ...props }: ComponentProps<"header">) {
   );
 }
 
+// Vendored equivalent of fumadocs-ui's `SearchTrigger` (icon variant): its
+// packaged component only forwards `className`, dropping every other prop
+// before it reaches the rendered `<button>`. We need `suppressHydrationWarning`
+// to land there (see the note on the full search trigger above), so this
+// stays a thin, exact reproduction of the packaged markup.
 function MobileSearchTrigger() {
   const { enabled, dialogHandle } = useSearchContext();
   if (!enabled) return null;
@@ -282,9 +311,7 @@ function NavigationMenuLinkItem({
       }
 
       const {
-        banner = child.icon != null &&
-        child.icon !== false &&
-        child.icon !== "" ? (
+        banner = child.icon ? (
           <div className="w-fit rounded-md border bg-fd-muted p-1 [&_svg]:size-4">
             {child.icon}
           </div>

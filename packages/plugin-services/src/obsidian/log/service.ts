@@ -1,59 +1,67 @@
+// LogTape's sinks and levels for the plugin, following the log settings.
+
 import type { Settings } from "#obsidian/settings/service.ts";
-import type { Logger } from "effect";
-import { Context, Effect, Exit, Layer, Scope, Stream } from "effect";
-import type { DataAdapter } from "obsidian";
+import { getConsoleSink } from "@logtape/logtape";
+import type { Config, LogLevel, Sink } from "@logtape/logtape";
+import {
+  Cause,
+  Console,
+  Context,
+  Effect,
+  Exit,
+  Layer,
+  Scope,
+  Stream,
+} from "effect";
+import type { Plugin } from "obsidian";
 
 import {
-  releaseLogOutputs,
-  setLogOutputs,
-  withLogCategory,
-} from "@zotlit/plugin-kernel/effect-log.ts";
-import type {
-  LogLevel,
-  LogOutputs,
-  LogRecord,
-} from "@zotlit/plugin-kernel/effect-log.ts";
-import { consoleLogSink } from "@zotlit/plugin-kernel/log-console.ts";
+  configureLogTape,
+  configureLogTapeSync,
+  resetLogTape,
+} from "@zotlit/plugin-kernel/log.ts";
+import { devToolsFormatter } from "@zotlit/shared/log-formatter";
 
-import type { LogFileError } from "./vault-sink.ts";
-import { openVaultFileSink } from "./vault-sink.ts";
+import { createVaultFileSink } from "./vault-sink.ts";
 
 import { PluginSettings } from "#obsidian/settings/service.ts";
 
 export const LOG_FILENAME = "zotlit.log.jsonl";
 
-type LogConfig = LogOutputs;
+type LogConfig = Config<string, string>;
 
+/** What {@link layerLogging} drives: LogTape's configuration and the log file. */
 export class LogOutput extends Context.Service<
   LogOutput,
   {
+    /** Fails while an earlier configuration still holds an async sink. */
     configureSync(config: LogConfig): Effect.Effect<void, unknown>;
     configure(config: LogConfig): Effect.Effect<void, unknown>;
     readonly reset: Effect.Effect<void, unknown>;
-    readonly openFile: Effect.Effect<
-      Logger.Logger<LogRecord, void>,
-      LogFileError,
-      Scope.Scope
-    >;
+    /** The plugin's log file, truncated; closing the scope drains it. */
+    readonly openFile: Effect.Effect<Sink, unknown, Scope.Scope>;
   }
 >()("zotlit/log/LogOutput") {}
 
+/** LogTape itself, and the log file in the plugin's folder. */
 export function layerLogOutput(
-  directory: string | undefined,
-  adapter: Pick<DataAdapter, "write" | "append">,
+  plugin: Pick<Plugin, "app" | "manifest">,
 ): Layer.Layer<LogOutput> {
-  const path = `${directory}/${LOG_FILENAME}`;
+  const path = `${plugin.manifest.dir}/${LOG_FILENAME}`;
+  const { adapter } = plugin.app.vault;
   return Layer.succeed(
     LogOutput,
     LogOutput.of({
       configureSync: Effect.fn("LogOutput.configureSync")((config) =>
-        Effect.sync(() => setLogOutputs(config)),
+        Effect.try(() => configureLogTapeSync(config)),
       ),
       configure: Effect.fn("LogOutput.configure")((config) =>
-        Effect.sync(() => setLogOutputs(config)),
+        Effect.tryPromise(() => configureLogTape(config)),
       ),
-      reset: Effect.sync(releaseLogOutputs),
-      openFile: openVaultFileSink(adapter, path),
+      reset: Effect.tryPromise(() => resetLogTape()),
+      openFile: Effect.acquireDisposable(
+        Effect.tryPromise(() => createVaultFileSink(adapter, path)),
+      ),
     }),
   );
 }
@@ -63,11 +71,23 @@ interface LogSettings {
   readonly toFile: boolean;
 }
 
+/** Until the log settings load, records go to the console. */
 export const STARTUP_LOG_SETTINGS: LogSettings = {
   level: __DEV__ ? "debug" : "info",
   toFile: false,
 };
 
+/**
+ * Configures LogTape when it builds, so every service built after it logs
+ * from its first line, then applies each change to the log settings. While a
+ * change applies, later changes wait and only the newest is applied; a change
+ * that fails is applied again on the next settings change. A `null`
+ * `log.level` routes `["zotlit"]` to no sinks and opens no file.
+ *
+ * Closing the layer waits for an applying change, drains the log file, and
+ * resets LogTape. A failure is reported to the console through Effect's
+ * `Console`, which does not depend on the LogTape configuration that failed.
+ */
 export const layerLogging: Layer.Layer<
   never,
   never,
@@ -78,12 +98,14 @@ export const layerLogging: Layer.Layer<
     const output = yield* LogOutput;
 
     yield* Effect.addFinalizer(() =>
-      output.reset.pipe(reportFailure("Could not reset logging")),
+      output.reset.pipe(reportFailure("Could not reset LogTape")),
     );
     yield* output
       .configureSync(logConfig(STARTUP_LOG_SETTINGS))
       .pipe(reportFailure("Could not configure startup logging"));
 
+    // The open log file's scope, closed before the next file opens: a new
+    // file truncates the same path.
     let fileScope = yield* Scope.make();
     yield* Effect.addFinalizer(() => Scope.close(fileScope, Exit.void));
 
@@ -111,13 +133,18 @@ export const layerLogging: Layer.Layer<
   }),
 );
 
+/** Report a failure of `effect` to the console and carry on. */
 const reportFailure =
   (message: string) =>
   <E, R>(effect: Effect.Effect<void, E, R>): Effect.Effect<void, never, R> =>
     Effect.catchCause(effect, (cause) =>
-      Effect.logError(message, cause).pipe(withLogCategory("log")),
+      Console.error(message, Cause.squash(cause)),
     );
 
+/**
+ * The log settings once loaded, then on each settings change; a slow reader
+ * sees only the newest.
+ */
 function logSettingsChanges(
   settings: PluginSettings["Service"],
 ): Stream.Stream<LogSettings> {
@@ -136,13 +163,21 @@ function sameLogSettings(a: LogSettings, b: LogSettings): boolean {
   return a.level === b.level && a.toFile === b.toFile;
 }
 
-function logConfig(
-  settings: LogSettings,
-  file?: Logger.Logger<LogRecord, void>,
-): LogConfig {
-  if (settings.level === null) return { level: null, sinks: [] };
+function logConfig(settings: LogSettings, file?: Sink): LogConfig {
+  const sinks = file ? ["console", "file"] : ["console"];
   return {
-    level: settings.level,
-    sinks: file ? [consoleLogSink, file] : [consoleLogSink],
+    reset: true,
+    sinks: {
+      console: getConsoleSink({ formatter: devToolsFormatter }),
+      ...(file && { file }),
+    },
+    loggers: [
+      {
+        category: ["zotlit"],
+        sinks: settings.level === null ? [] : sinks,
+        lowestLevel: settings.level ?? "fatal",
+      },
+      { category: ["logtape", "meta"], sinks, lowestLevel: "warning" },
+    ],
   };
 }

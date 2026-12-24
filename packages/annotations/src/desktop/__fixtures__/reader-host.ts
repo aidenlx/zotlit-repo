@@ -1,24 +1,16 @@
+// A second host for the shell: the platform and the annotations only, as a
+// PDF reader app would compose them, with a stub for each port the
+// annotations read and no other feature fills. The host type-checks only
+// while that stub list is complete, so a new port the annotations start to
+// read shows here first.
 import { Effect, FileSystem, Layer, Stream } from "effect";
 import type { Context } from "effect";
 
-import { RELEASE_REPOSITORY } from "@zotlit/config/repositories";
-import { layerTestVaultDisk } from "@zotlit/obsidian-kit/__fixtures__/obsidian-vault-disk.ts";
-import {
-  VaultDisk,
-  VaultDiskOption,
-} from "@zotlit/obsidian-kit/obsidian-vault-disk.ts";
 import { ShowInLibrary } from "@zotlit/obsidian-kit/show-in-library.ts";
 import { stubService } from "@zotlit/plugin-kernel/__fixtures__/service-stub.ts";
-import { catalog } from "@zotlit/plugin-messages/catalog.ts";
-import { runtime } from "@zotlit/plugin-messages/runtime.ts";
 import { ZoteroHttp } from "@zotlit/plugin-kernel/zotero-http.ts";
 import { LocalServer } from "@zotlit/plugin-services/core/local-server/service.ts";
 import { ZoteroPref } from "@zotlit/plugin-services/core/zotero-pref/service.ts";
-import { LibrarySource } from "@zotlit/plugin-services/obsidian/library-source/service.ts";
-import {
-  layerSearchComponentInEngine,
-  SearchComponent,
-} from "@zotlit/plugin-services/obsidian/item-lookup/search-component.ts";
 import type { ZoteroPrefSnapshot } from "@zotlit/plugin-services/core/zotero-pref/service.ts";
 import {
   defineHost,
@@ -30,10 +22,11 @@ import { ZoteroReads } from "@zotlit/zotero-reads/client/service.ts";
 
 import { annotations } from "#desktop/feature.ts";
 
-import { PdfTargetReader } from "#obsidian/attachment-open/open-target.ts";
+import { PdfTargetReader } from "#desktop/attachment-open/open-target.ts";
 import { AnnotationNoteActions } from "#obsidian/annot-view/note-actions.ts";
 import { AnnotationViewReveal } from "#obsidian/annot-view/view-reveal.ts";
 
+/** A Zotero data directory that is still loading. */
 const LOADING: ZoteroPrefSnapshot = {
   state: "loading",
   prefs: new Map(),
@@ -43,11 +36,11 @@ const LOADING: ZoteroPrefSnapshot = {
   dataDir: "/fixture/zotero",
   databasePath: "/fixture/zotero/zotero.sqlite",
   sourceId: null,
-  acceptedSourceIds: [],
   baseAttachmentPath: null,
   httpPort: null,
 };
 
+/** A group that fills `tag` with a stub holding only `members`. */
 const stub = <I, S extends object>(
   tag: Context.Key<I, S>,
   members: Partial<S> = {},
@@ -58,6 +51,12 @@ const stub = <I, S extends object>(
     Layer.succeed(tag, stubService<S>(tag.key, members)),
   );
 
+/**
+ * What a reader host supplies itself. The Zotero reads stand for the
+ * ZoteroReads client contract; the desktop platform's Zotero and file
+ * capabilities and the ports of the notes, the query views and the Library
+ * View stand for what such a host would build in their place.
+ */
 export const readerCapabilities = defineFeature({
   name: "reader capabilities",
   services: [
@@ -67,22 +66,12 @@ export const readerCapabilities = defineFeature({
       reads: stubService("ZoteroReadsApi", {}),
     }),
     stub(FileSystem.FileSystem),
-    serviceGroup(
-      "stub VaultDisk",
-      { provides: [VaultDisk, VaultDiskOption] },
-      layerTestVaultDisk({ basePath: "/vault" }),
-    ),
     stub(ZoteroPref, {
       current: Effect.succeed(LOADING),
       changes: Stream.never,
     }),
     stub(ZoteroHttp),
-    stub(LibrarySource, { active: "file", viewChanges: Stream.never }),
-    serviceGroup(
-      "stub SearchComponent",
-      { provides: [SearchComponent] },
-      layerSearchComponentInEngine,
-    ),
+    // A port that is never open: no reader, no Zotero pushes.
     stub(LocalServer, {
       available: Effect.succeed(false),
       availableChanges: Stream.never,
@@ -92,10 +81,12 @@ export const readerCapabilities = defineFeature({
       readerTargetChanges: Stream.never,
       readerClosed: Effect.succeed(true),
       readerClosedChanges: Stream.never,
+      dbUpdated: Stream.never,
       updateManyRequests: Stream.never,
       importNotesRequests: Stream.never,
     }),
     stub(AnnotationNoteActions),
+    // No Annotation View: a card is never shown, and a reveal does nothing.
     stub(AnnotationViewReveal, {
       cardShown: () => false,
       revealAnnotation: () => {},
@@ -114,12 +105,6 @@ export const readerFeatures = [
 export const readerHost = defineHost({
   features: readerFeatures,
   settings: { definition: settingsDefinitionOf(readerFeatures) },
-  languagePack: {
-    catalog,
-    runtime,
-    namespace: "zotlit",
-    repository: RELEASE_REPOSITORY,
-  },
   settingTab: { top: [], pages: ["reader"] },
   fileMenu: ["attachment-open", "annotation-history"],
   folderMenu: [],

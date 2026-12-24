@@ -1,4 +1,4 @@
-import type { NodeDatabaseClient } from "#desktop/node-client.ts";
+import type { NodeDatabaseClient } from "#client/node.ts";
 import { drizzle } from "drizzle-orm/node-sqlite";
 import { DatabaseSync } from "node:sqlite";
 import { afterEach, describe, expect, it } from "vitest";
@@ -9,19 +9,19 @@ import type {
   ScenarioDatabaseOptions,
 } from "@zotlit/db-testing/scenario";
 import { openScenarioDatabase } from "@zotlit/db-testing/scenario";
-import { objectContaining } from "@zotlit/shared/__fixtures__/matchers";
 import { setLibraryLogSink } from "@zotlit/shared/logging";
 import type { LibraryLogRecord } from "@zotlit/shared/logging";
 
 import { readDatabaseLayout } from "./index.ts";
 
-import { connectClient } from "#desktop/node-client.ts";
+import { connectClient } from "#client/node.ts";
 import { relations } from "#drizzle/relations.ts";
 
 afterEach(() => {
   setLibraryLogSink(undefined);
 });
 
+/** A scenario copy, changed by `alter` before the first read. */
 function openCopy(
   alter: (sqlite: DatabaseSync) => void = () => {},
   options: ScenarioDatabaseOptions = {},
@@ -49,8 +49,7 @@ describe("readDatabaseLayout", () => {
     const layout = readDatabaseLayout(copy.db);
 
     expect(layout.missing).toEqual([]);
-    expect(layout.versions).toEqual({ userdata: 131, compatibility: 9 });
-    expect(layout.has("items", "clientVersion")).toBe(true);
+    expect(layout.versions).toEqual({ userdata: 129, compatibility: 9 });
     expect(layout.has("libraries", "clientVersion")).toBe(true);
   });
 
@@ -61,7 +60,6 @@ describe("readDatabaseLayout", () => {
 
     expect(layout.missing).toEqual([]);
     expect(layout.versions).toEqual({ userdata: 125, compatibility: 7 });
-    expect(layout.has("items", "clientVersion")).toBe(false);
     expect(layout.has("libraries", "clientVersion")).toBe(false);
     expect(layout.has("libraries", "libraryID")).toBe(true);
   });
@@ -167,7 +165,7 @@ describe("readDatabaseLayout", () => {
 
     expect(records).toEqual([
       expect.objectContaining({
-        properties: objectContaining({
+        properties: expect.objectContaining({
           userdata: 140,
           compatibility: 12,
         }),

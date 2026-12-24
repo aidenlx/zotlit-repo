@@ -1,8 +1,17 @@
+// Citations, as far as they load on every Obsidian: citation parsing and the
+// Citation Index, the Document Citation Text, citekey reading and editing,
+// Graph Citations, the Pandoc Engine, and the Citations settings page. The
+// desktop feature (`#desktop/feature.ts`) extends it with the bibliography
+// render, the popovers, the References view, Pandoc export and the Citation
+// Presentation.
+import { Effect, Stream } from "effect";
+import { Layer } from "effect";
+
 import { ShowInLibrary } from "@zotlit/obsidian-kit/show-in-library.ts";
 import { QueryClients } from "@zotlit/plugin-services/core/query-client/service.ts";
 import { LibraryScope } from "@zotlit/plugin-services/obsidian/library-scope/service.ts";
 import { bindManagedBinary } from "@zotlit/plugin-services/obsidian/managed-binary/handle.ts";
-import { ResourcePackPlatform } from "@zotlit/plugin-services/obsidian/managed-binary/pack-platform.ts";
+import { layerManagedBinaryPlatform } from "@zotlit/plugin-services/obsidian/managed-binary/service.ts";
 import { NoteIndex } from "@zotlit/plugin-services/obsidian/note-index/service.ts";
 import { UseLedger } from "@zotlit/plugin-services/obsidian/use-ledger/service.ts";
 import {
@@ -52,8 +61,8 @@ export const citations = defineFeature({
   services: [
     serviceGroup(
       "PandocEngine",
-      { provides: [PandocEngine], requires: [ResourcePackPlatform] },
-      layerPandocEngine,
+      { provides: [PandocEngine] },
+      layerPandocEngine.pipe(Layer.provide(layerManagedBinaryPlatform)),
     ),
     serviceGroup(
       "CitationLookup",
@@ -75,7 +84,7 @@ export const citations = defineFeature({
           ZoteroReads,
         ],
       },
-      layerCitationIndex,
+      layerCitationIndex(),
     ),
     serviceGroup(
       "CitationText",
@@ -92,6 +101,7 @@ export const citations = defineFeature({
       },
       layerCitationText(),
     ),
+    // The citekey editor creates notes through the notes feature's port.
     serviceGroup(
       "CitekeyEditor",
       {
@@ -140,6 +150,9 @@ export const citations = defineFeature({
     slots: {
       [advancedPageSlots.recovery]: (ctx) => [citationIndexResetItem(ctx)],
     },
+    rebuild: [
+      Effect.map(PandocEngine, (engine) => Stream.drop(engine.changes, 1)),
+    ],
   },
   handles: ({ bridge, read }) => {
     const citationLookup = read(CitationLookup);

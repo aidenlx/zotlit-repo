@@ -2,7 +2,11 @@ import type {
   SettingsKey,
   SettingTabContext,
 } from "#obsidian/setting-tab/context.ts";
-import { cx } from "class-variance-authority";
+// The Advanced page's Local server group: the one loopback listener, the
+// toggle of each service it hosts, and the port it actually bound. The live
+// update switch sits on the Zotero page beside the Companion it answers.
+// The owner of each service the listener hosts beside the live updates gives
+// its rows through the `local-server.services` slot.
 import { Effect, Stream } from "effect";
 import type { SettingGroupItem } from "obsidian";
 
@@ -15,12 +19,31 @@ import { serverSettings } from "#core/local-server/settings.ts";
 import { paintEach } from "#obsidian/setting-tab/effect-tab.ts";
 import { PluginSettings } from "#obsidian/settings/service.ts";
 
+declare module "#obsidian/setting-tab/context.ts" {
+  interface SettingTabSlots {
+    /**
+     * The Local server group, under the listener toggle: the rows of each
+     * service the listener hosts beside the live updates.
+     */
+    "local-server.services": unknown;
+  }
+}
+
 const currentSettings = PluginSettings.use((settings) => settings.current);
 
+/** Whether the listener is on, for a hosted service row's `visible` predicate. */
+export function serverEnabled(ctx: SettingTabContext): () => boolean {
+  return () => ctx.tab.sync(currentSettings)["server.enabled"];
+}
+
+/**
+ * The Local server rows: the listener toggle, one toggle per hosted service,
+ * the configured address, and the port in use.
+ */
 export function localServerItems(
   ctx: SettingTabContext,
 ): SettingGroupItem<SettingsKey>[] {
-  const enabled = () => ctx.tab.sync(currentSettings)["server.enabled"];
+  const enabled = serverEnabled(ctx);
   const port = ctx.tab.sync(LocalServer.use((server) => server.effectivePort));
   return [
     {
@@ -29,6 +52,7 @@ export function localServerItems(
       desc: m.settings_local_server_enabled_desc(),
       control: { type: "toggle", key: "server.enabled" },
     },
+    ...(ctx.slot("local-server.services") as SettingGroupItem<SettingsKey>[]),
     {
       id: "settings_live_updates_port",
       name: m.settings_live_updates_port_name(),
@@ -67,6 +91,12 @@ export function localServerItems(
   ];
 }
 
+/**
+ * The Zotero page's Companion rows: the switch that answers the Companion, and
+ * the local server it rides on. The server hosts more than live updates, so
+ * its controls stay on the Advanced page; this row reports its state and links
+ * there. Turning the server off keeps the live update choice as it is.
+ */
 export function liveUpdatesItems(
   ctx: SettingTabContext,
 ): SettingGroupItem<SettingsKey>[] {
@@ -92,20 +122,20 @@ export function liveUpdatesItems(
               ),
             ),
         );
+        // The server also turns on from the annotation view and Customize, and
+        // a bind can fail while it stays on, so the state line follows both
+        // the setting and the listener while the row is on screen.
         return ctx.tab.mount(
           Effect.gen(function* () {
             const server = yield* LocalServer;
             const settings = yield* PluginSettings;
-            const state = Effect.all(
-              {
-                port: server.effectivePort,
-                enabled: Effect.map(
-                  settings.current,
-                  (current) => current["server.enabled"],
-                ),
-              },
-              { concurrency: 1 },
-            );
+            const state = Effect.all({
+              port: server.effectivePort,
+              enabled: Effect.map(
+                settings.current,
+                (current) => current["server.enabled"],
+              ),
+            });
             yield* paintEach(
               Stream.merge(
                 settings.changes,
@@ -134,7 +164,7 @@ function liveUpdateDescription(): DocumentFragment {
   const frag = createFragment();
   frag.append(m.settings_live_updates_enabled_desc());
 
-  const hint = createDiv({ cls: cx("zt:mt-2 zt:text-(--text-warning)") });
+  const hint = createDiv({ cls: "zt:mt-2 zt:text-(--text-warning)" });
   hint.append(
     m.settings_live_updates_companion_desc({
       section: m["zotero.prefs_notify_section"](),

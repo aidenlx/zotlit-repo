@@ -4,25 +4,25 @@ import { afterAll, describe, expect, it, vi } from "vitest";
 
 import { createMockPlugin } from "@zotlit/obsidian-kit/__mocks__/obsidian.ts";
 import { openTestBridge } from "@zotlit/plugin-kernel/__fixtures__/effect-bridge.ts";
-import { toInstant } from "@zotlit/plugin-kernel/worker/effect-clock.ts";
+import { toInstant } from "@zotlit/plugin-kernel/effect-clock.ts";
 import * as m from "@zotlit/plugin-messages/messages.ts";
 
-import type { HistorySurface } from "./actions.ts";
 import {
   addAnnotationHistoryActions,
-  HISTORY_DIRECTIONS,
   historyOutcomeNotice,
 } from "./actions.ts";
+import type { HistorySurface } from "./actions.ts";
 import type { HistoryDirection } from "./history.ts";
-import { writeFailureMessage } from "./write.ts";
 
 const bridge = openTestBridge();
 afterAll(() => bridge[Symbol.asyncDispose]());
 
 interface Surface extends HistorySurface {
+  /** Every step this surface was asked to take, in the order asked. */
   readonly stepped: readonly HistoryDirection[];
 }
 
+/** A view that names one Attachment and records what it was asked to step. */
 function surface(historyAttachment: string | null): Surface {
   const stepped: HistoryDirection[] = [];
   return {
@@ -32,6 +32,7 @@ function surface(historyAttachment: string | null): Surface {
   };
 }
 
+/** The two commands, registered against one active surface and one history. */
 function setup({
   active = surface("RGRPDF24"),
   undo = true,
@@ -119,6 +120,10 @@ describe("the Annotation History commands", () => {
   });
 });
 
+// What can go wrong with the notice of one undo or redo press:
+// - a step a lock refused gives the capability copy, or no notice at all;
+// - a block of the Editing Capability gets a second notice beside the one its
+//   own seam raises.
 describe("the notice of one undo or redo press", () => {
   const NOW = DateTime.makeUnsafe("2026-09-26T12:00:00Z");
 
@@ -148,44 +153,6 @@ describe("the notice of one undo or redo press", () => {
         toInstant(NOW),
       ),
     ).toBe(m.annot_history_restored_new_creator({ count: 2 }));
-  });
-
-  it("counts the Annotations Zotero changed before a grouped step failed", () => {
-    const failure = { kind: "not-found" } as const;
-    const reason = writeFailureMessage(failure, toInstant(NOW));
-    for (const direction of HISTORY_DIRECTIONS) {
-      const notice = historyOutcomeNotice(
-        {
-          kind: "failed",
-          failure,
-          partial: { direction, annotationKeys: ["PUPR5FG5"], total: 3 },
-        },
-        toInstant(NOW),
-      );
-      const counts = { done: 1, total: 3, failure: reason };
-      expect(notice).toBe(
-        direction === "undo"
-          ? m.annot_history_partial_undo(counts)
-          : m.annot_history_partial_redo(counts),
-      );
-    }
-    expect(
-      historyOutcomeNotice(
-        {
-          kind: "failed",
-          failure,
-          partial: {
-            direction: "redo",
-            annotationKeys: ["PUPR5FG5"],
-            total: 3,
-          },
-        },
-        toInstant(NOW),
-      ),
-    ).toBe(`Redid 1 of 3 annotations. ${reason}`);
-    expect(
-      historyOutcomeNotice({ kind: "failed", failure }, toInstant(NOW)),
-    ).toBe(reason);
   });
 
   it("gives no notice for a step it took", () => {

@@ -1,7 +1,10 @@
 // @vitest-environment happy-dom
+// Insert citation from a Library View row goes to the note the researcher was
+// in last, which Obsidian no longer names once the Library View tab is active.
 import { it as effectIt } from "@effect/vitest";
-import { Cause, Deferred, Effect, Layer, DateTime } from "effect";
-import * as AsyncResult from "effect/reactivity/AsyncResult";
+import { Effect, Layer, DateTime } from "effect";
+import { MarkdownView } from "obsidian";
+import { TFile } from "obsidian";
 import type {
   App,
   Editor,
@@ -9,15 +12,12 @@ import type {
   Workspace,
   WorkspaceLeaf,
 } from "obsidian";
-import { MarkdownView } from "obsidian";
-import { TFile } from "obsidian";
 import { afterEach, expect, it, vi } from "vitest";
 
 import { stateEditor } from "@zotlit/annotations/__fixtures__/annot-view/editor.ts";
 import { CitationLookup } from "@zotlit/citations/obsidian/citation-index/lookup-service.ts";
 import { testNotifier } from "@zotlit/obsidian-kit/__fixtures__/notifier.ts";
 import type { ViewRegistryHandle } from "@zotlit/obsidian-kit/view-atoms.ts";
-import { captureLogRecords } from "@zotlit/plugin-kernel/__fixtures__/log-capture.ts";
 import { stubService } from "@zotlit/plugin-kernel/__fixtures__/service-stub.ts";
 import * as m from "@zotlit/plugin-messages/messages.ts";
 import { UseLedger } from "@zotlit/plugin-services/obsidian/use-ledger/service.ts";
@@ -29,11 +29,11 @@ import {
 import { ZoteroReads } from "@zotlit/zotero-reads/client/service.ts";
 import { CitationLookupAnswer } from "@zotlit/zotero-reads/contract/citation-lookup.ts";
 
-import type { CitationTarget, ItemActionsDeps } from "./item-actions.ts";
 import { libraryItemCommand, itemActions } from "./item-actions.ts";
+import type { CitationTarget, ItemActionsDeps } from "./item-actions.ts";
 
 import { makeLibraryHost } from "#__fixtures__/library.ts";
-import { whenAtom } from "#__fixtures__/welcome.ts";
+import { waitFor } from "#__fixtures__/welcome.ts";
 
 const KEY = "ABCD2345";
 
@@ -43,6 +43,7 @@ afterEach(async () => {
   cleanup = new AsyncDisposableStack();
 });
 
+/** A tab of the workspace: a note, in `mode`, or the Library View. */
 interface Tab {
   leaf: WorkspaceLeaf;
   text: () => string;
@@ -51,9 +52,13 @@ interface Tab {
 function workspaceFixture() {
   const open: WorkspaceLeaf[] = [];
   let active: WorkspaceLeaf | null = null;
-  let recentEditor: WorkspaceLeaf | null = null;
+  /**
+   * As Obsidian keeps them, across plugin reloads: the file of the last
+   * active tab that showed one, and the files left before it, newest first.
+   */
   let activeFile: string | null = null;
   const lastOpen: string[] = [];
+  /** Obsidian's file-open: the file `leaf` shows, if any, is the active file. */
   const fileOpen = (leaf: WorkspaceLeaf) => {
     const path = (leaf.view as Partial<MarkdownView>).file?.path;
     if (!path || path === activeFile) return;
@@ -74,25 +79,29 @@ function workspaceFixture() {
       return file;
     },
     getLastOpenFiles: () => [...lastOpen],
-    getLeavesOfType: (type) =>
-      open.filter(({ view }) => view.getViewType() === type),
     get activeEditor() {
       return active?.view instanceof MarkdownView ? active.view : null;
     },
-    getMostRecentLeaf: () => recentEditor ?? active,
+    getMostRecentLeaf: () => active,
+    // As Obsidian's, the iteration stops at a callback that returns a truthy
+    // value.
     iterateAllLeaves: (callback: (leaf: WorkspaceLeaf) => unknown) =>
       open.some((leaf) => callback(leaf)),
+    // The row actions here change no tab while an insert is held.
     on: () => ({}),
     offref: () => {},
   });
+  /** The researcher makes `tab` the active tab. */
   const activate = (tab: Tab) => {
     active = tab.leaf;
     fileOpen(tab.leaf);
   };
+  /** `tab` shows `view`, as a tab does that opens a note. */
   const show = (tab: Tab, view: WorkspaceLeaf["view"]) => {
     Object.assign(tab.leaf, { view });
     if (active === tab.leaf) fileOpen(tab.leaf);
   };
+  /** A note at `path`, in Source mode or Reading view. */
   const note = (path: string, mode: "source" | "preview" = "source"): Tab => {
     const cm = stateEditor({ doc: "LEFT RIGHT" });
     const leaf = stubService<WorkspaceLeaf>("WorkspaceLeaf", {});
@@ -119,19 +128,19 @@ function workspaceFixture() {
     text: () => "",
   };
   open.push(library.leaf);
+  /** The researcher closes `tab`. */
   const close = (tab: Tab) => {
     open.splice(open.indexOf(tab.leaf), 1);
   };
-  const remember = (tab: Tab) => {
-    recentEditor = tab.leaf;
-  };
-  return { workspace, activate, show, note, library, close, remember };
+  return { workspace, activate, show, note, library, close };
 }
 
+/**
+ * The row actions, made once `before` has set up the workspace, as a plugin
+ * that loads into tabs the researcher already had open.
+ */
 async function setup(
   before: (fixture: ReturnType<typeof workspaceFixture>) => void = () => {},
-  renderCitation: ItemActionsDeps["noteFeature"]["renderCitation"] = (cites) =>
-    cites.map(({ citationKey }) => `[@${citationKey}]`).join(""),
 ) {
   const fixture = workspaceFixture();
   before(fixture);
@@ -167,7 +176,6 @@ async function setup(
 
   const host = cleanup.use(
     await makeLibraryHost({
-      sources: { workspace: fixture.workspace },
       services: Layer.mergeAll(
         notifier.layer,
         Layer.mock(ZoteroReads, {
@@ -199,10 +207,14 @@ async function setup(
       registry: host.registry,
       noteFeature: stubService<ItemActionsDeps["noteFeature"]>(
         "NoteFeatureHandle",
-        { renderCitation },
+        {
+          renderCitation: (cites: { citationKey: string }[]) =>
+            cites.map(({ citationKey }) => `[@${citationKey}]`).join(""),
+        },
       ),
     }),
   );
+  // Each gesture runs on the registry; the test waits for the commands to finish.
   const settle =
     <A extends unknown[]>(gesture: (...args: A) => void) =>
     async (...args: A) => {
@@ -218,10 +230,9 @@ async function setup(
   return { ...fixture, raw, actions, record, notifier, host };
 }
 
+/** Settles once no Item action runs on `registry`. */
 const idle = (registry: ViewRegistryHandle) =>
-  Effect.runPromise(
-    whenAtom(registry, libraryItemCommand, (run) => !run.waiting),
-  );
+  waitFor(() => expect(registry.get(libraryItemCommand).waiting).toBe(false));
 
 it("inserts a row's citation into the note active last before the Library View, and into the one before once that closes", async () => {
   const env = await setup();
@@ -242,19 +253,6 @@ it("inserts a row's citation into the note active last before the Library View, 
   expect(env.record).toHaveBeenCalledTimes(2);
 });
 
-it("prefers the most recent editing tab when there is no active editor", async () => {
-  const env = await setup();
-  const recent = env.note("Recent.md");
-  const activeFile = env.note("Active file.md");
-  env.activate(activeFile);
-  env.activate(env.library);
-  env.remember(recent);
-
-  await env.actions.insertCitation(KEY);
-  expect(recent.text()).toBe("[@vaswani2017]LEFT RIGHT");
-  expect(activeFile.text()).toBe("LEFT RIGHT");
-});
-
 it("inserts into the note that was active last before the plugin loaded", async () => {
   let draft!: Tab;
   const env = await setup((fixture) => {
@@ -273,6 +271,7 @@ it("inserts into a new tab that became active before it opened its note", async 
   const env = await setup();
   const earlier = env.note("Earlier.md");
   env.activate(earlier);
+  // A new tab is active while it is empty, then opens the note.
   const fresh = env.note("Fresh.md");
   const view = fresh.leaf.view;
   env.show(
@@ -289,36 +288,6 @@ it("inserts into a new tab that became active before it opened its note", async 
   await env.actions.insertCitation(KEY);
   expect(fresh.text()).toBe("[@vaswani2017]LEFT RIGHT");
   expect(earlier.text()).toBe("LEFT RIGHT");
-});
-
-it("logs a Citation Template failure as a failed Item action and inserts nothing", async () => {
-  const broken = new Error("The template engine failed");
-  const env = await setup(undefined, () => {
-    throw broken;
-  });
-  const draft = env.note("Draft.md");
-  env.activate(draft);
-  env.activate(env.library);
-  const logs = captureLogRecords();
-  cleanup.defer(logs.release);
-
-  await env.actions.insertCitation(KEY);
-
-  expect(draft.text()).toBe("LEFT RIGHT");
-  expect(env.record).not.toHaveBeenCalled();
-  const warnings = logs.records.filter(
-    (record) =>
-      record.rawMessage === "The Library View could not run an Item action",
-  );
-  expect(warnings).toHaveLength(1);
-  const [{ error }] = warnings[0]!.properties["details"] as [
-    { error: Cause.Cause<unknown> },
-  ];
-  expect(Cause.hasFails(error)).toBe(true);
-  expect(Cause.squash(error)).toMatchObject({
-    _tag: "CitationRenderFailed",
-    cause: broken,
-  });
 });
 
 it("passes over a note in Reading view, which shows no editor, and inserts nowhere where it finds no note", async () => {
@@ -350,10 +319,13 @@ it("parts a dropped or inserted citation from the word before it with a space, a
     at,
   });
 
+  // Dropped right after LEFT.
   await env.actions.insertCitation(KEY, target(4));
   expect(draft.text()).toBe("LEFT [@vaswani2017] RIGHT");
+  // Dropped at the start of the line.
   await env.actions.insertCitation(KEY, target(0));
   expect(draft.text()).toBe("[@vaswani2017]LEFT [@vaswani2017] RIGHT");
+  // Inserted at the cursor, at the end of the line.
   const { cm } = view.editor;
   cm.dispatch({ selection: { anchor: cm.state.doc.length } });
   await env.actions.insertCitation(KEY);
@@ -414,11 +386,7 @@ effectIt.effect(
         libraryItemCommand,
         Effect.acquireRelease(Effect.void, () => Effect.sync(released)),
       );
-      yield* whenAtom(
-        host.registry,
-        libraryItemCommand,
-        (run) => !AsyncResult.isInitial(run) && !run.waiting,
-      );
+      yield* Effect.promise(() => idle(host.registry));
       expect(released).toHaveBeenCalledTimes(1);
     }),
 );
@@ -436,7 +404,6 @@ effectIt.effect(
       const finish = Promise.withResolvers<void>();
       const released = vi.fn();
       const second = vi.fn();
-      const secondRan = yield* Deferred.make<void>();
       host.registry.set(
         libraryItemCommand,
         Effect.gen(function* () {
@@ -448,21 +415,13 @@ effectIt.effect(
         }),
       );
       yield* Effect.promise(() => started.promise);
-      host.registry.set(
-        libraryItemCommand,
-        Effect.sync(second).pipe(
-          Effect.andThen(Deferred.succeed(secondRan, undefined)),
-        ),
+      host.registry.set(libraryItemCommand, Effect.sync(second));
+      yield* Effect.promise(() =>
+        waitFor(() => expect(second).toHaveBeenCalledOnce()),
       );
-      yield* Deferred.await(secondRan);
-      expect(second).toHaveBeenCalledOnce();
       expect(released).not.toHaveBeenCalled();
       finish.resolve();
-      yield* whenAtom(
-        host.registry,
-        libraryItemCommand,
-        (run) => !AsyncResult.isInitial(run) && !run.waiting,
-      );
+      yield* Effect.promise(() => idle(host.registry));
       expect(released).toHaveBeenCalledTimes(1);
     }),
 );

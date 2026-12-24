@@ -1,5 +1,5 @@
-import type { MetadataCache } from "obsidian";
 import { TFile } from "obsidian";
+import type { MetadataCache } from "obsidian";
 import { describe, expect, it } from "vitest";
 
 import {
@@ -11,13 +11,14 @@ import { profileReader } from "@zotlit/notes/__fixtures__/profile/reader.ts";
 import type { ProfileFixtureSettings as Settings } from "@zotlit/notes/__fixtures__/profile/reader.ts";
 import type { ProfileId } from "@zotlit/obsidian-kit/profile-stamp.ts";
 
-import { defaults } from "#obsidian/settings/schema.ts";
+import { defaults } from "@/services/settings/schema.ts";
 
 const FILE = new TFile();
 FILE.path = "draft.md";
 
 const STYLE_ID = "http://www.zotero.org/styles/nature";
 
+/** The presentation a note renders under, which is what most assertions read. */
 function read(frontmatter: Record<string, unknown> | null) {
   return documentPresentation(cacheOf(frontmatter), FILE);
 }
@@ -324,6 +325,7 @@ describe("documentCitationPresentation", () => {
     ).toEqual({
       kind: "read",
       presentation: { styleId: VAULT.styleId, locale: "de-DE" },
+      // Document order, and no slot for a Citation naming no readable work.
       items: [ALPHA, BETA],
     });
   });

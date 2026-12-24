@@ -1,46 +1,25 @@
+// An in-memory Notifier: records each notice in place of drawing it.
 import { Effect, Layer, Queue } from "effect";
-
-import { cannotFail } from "@zotlit/shared/cannot-fail";
-
 import { noticeFibers, Notifier } from "#notifier.ts";
-import type { NoticeContent, NoticeMessage } from "#notice.ts";
+import type { NoticeMessage } from "#notifier.ts";
 
 export interface RecordedNotice {
+  /** Every message the notice showed, the first one first. */
   readonly messages: NoticeMessage[];
+  /** `0` for a progress notice, which stays until its Scope closes. */
   readonly duration: number | undefined;
   hidden: boolean;
 }
 
-export function noticeContentOf(
-  message: NoticeMessage | undefined,
-): NoticeContent {
-  if (message === undefined || typeof message === "string")
-    throw new Error("Expected a notice with parts");
-  return message;
-}
-
-function hidingOnPress(
-  notice: RecordedNotice,
-  message: NoticeMessage,
-): NoticeMessage {
-  if (typeof message === "string" || !message.actions) return message;
-  return {
-    ...message,
-    actions: message.actions.map((action) => ({
-      label: action.label,
-      run: () => {
-        notice.hidden = true;
-        action.run();
-      },
-    })),
-  };
-}
-
+/** A Notifier that records its notices, with the layer that provides it. */
 export function testNotifier() {
   const notices: RecordedNotice[] = [];
   const record = (message: NoticeMessage, duration: number | undefined) => {
-    const notice: RecordedNotice = { messages: [], duration, hidden: false };
-    notice.messages.push(hidingOnPress(notice, message));
+    const notice: RecordedNotice = {
+      messages: [message],
+      duration,
+      hidden: false,
+    };
     notices.push(notice);
     return notice;
   };
@@ -52,8 +31,7 @@ export function testNotifier() {
           hide: Effect.sync(() => {
             notice.hidden = true;
           }),
-          setMessage: (next) =>
-            Effect.sync(() => notice.messages.push(hidingOnPress(notice, next))),
+          setMessage: (next) => Effect.sync(() => notice.messages.push(next)),
         };
       }),
     progress: Effect.acquireRelease(
@@ -65,7 +43,7 @@ export function testNotifier() {
           },
           setMessage: (message: NoticeMessage) =>
             Effect.sync(() => {
-              if (notice) notice.messages.push(hidingOnPress(notice, message));
+              if (notice) notice.messages.push(message);
               else notice = record(message, 0);
             }),
         };
@@ -75,18 +53,21 @@ export function testNotifier() {
   };
   return {
     notices: notices as readonly RecordedNotice[],
+    /** The notices without a layer Scope: a tracked notice needs `layer`. */
     service: Notifier.of({
       ...base,
       track: () =>
-        cannotFail(
-          "A test that tracks a notice uses testNotifier().layer",
-          new Error("A tracked notice needs testNotifier().layer"),
-        ),
+        Effect.die(new Error("A tracked notice needs testNotifier().layer")),
     }),
+    /** The notices, with tracked notices on a FiberSet of the layer's Scope. */
     layer: Layer.effect(Notifier, noticeFibers(base)),
   };
 }
 
+/**
+ * The Notifier `service` as a layer that offers to `shown` after each notice
+ * it shows: the completion signal of a case that waits for a notice.
+ */
 export function layerSignalling(
   service: Notifier["Service"],
   shown: Queue.Queue<void>,

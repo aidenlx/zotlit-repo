@@ -1,27 +1,20 @@
 import type { ZoteroDatabase } from "#client/database.ts";
-import { and, count, or, asc, eq, gt, inArray, lte, sql } from "drizzle-orm";
+import { and, count, or, asc, eq, gt, inArray, sql } from "drizzle-orm";
 import { alias } from "drizzle-orm/sqlite-core";
 import { Effect } from "effect";
 
-import { cannotFail } from "@zotlit/shared/cannot-fail";
-
 import type { TagCandidateLeaf, KeysCandidateLeaf } from "./candidate-leaf.ts";
 import { candidateTag, candidateKeys } from "./candidate-predicates.ts";
-import { countInWindows } from "./candidate-set.ts";
+import { defineStatement, idSlots, unindexed } from "./database.ts";
 import type {
   IdSlot,
   ItemQueryDatabase,
   ItemQueryReaderError,
 } from "./database.ts";
-import { defineStatement, idSlots, unindexed } from "./database.ts";
 import { HYDRATE_CHUNK_SIZE } from "./hydrate-chunk.ts";
 import { recordUniverse } from "./record-universe.ts";
+import { SCAN_PAGE_SIZE } from "./scan-page.ts";
 import type { ScanRow } from "./scan-page.ts";
-import {
-  epochMilliseconds,
-  itemIdWindow,
-  SCAN_PAGE_SIZE,
-} from "./scan-page.ts";
 
 import {
   itemData,
@@ -40,6 +33,7 @@ import { annotationColorsForName } from "#lib/zt-color.ts";
 const attachment = alias(items, "annotationAttachment");
 const parent = alias(items, "annotationParent");
 
+/** An Annotation identity and the parent values needed for reading order. */
 export interface AnnotationScanRow extends ScanRow {
   libraryID: number;
   attachmentID: number;
@@ -51,33 +45,37 @@ export interface AnnotationScanRow extends ScanRow {
   sortIndex: string;
 }
 
-const annotationFields = {
-  itemID: items.itemID,
-  key: items.key,
-  itemType: sql<string>`'annotation'`,
-  dateAdded: epochMilliseconds(items.dateAdded),
-  dateModified: epochMilliseconds(items.dateModified),
-  libraryID: items.libraryID,
-  attachmentID: attachment.itemID,
-  attachmentKey: attachment.key,
-  attachmentLastRead: sql<
-    number | null
-  >`${itemAttachments.lastRead} * 1000`.mapWith(Number),
-  attachmentDateAdded: epochMilliseconds(attachment.dateAdded),
-  attachmentDateModified: epochMilliseconds(attachment.dateModified),
-  parent: {
-    itemID: parent.itemID,
-    key: parent.key,
-    itemType: itemTypesCombined.typeName,
-    dateAdded: epochMilliseconds(parent.dateAdded),
-    dateModified: epochMilliseconds(parent.dateModified),
-  },
-  sortIndex: itemAnnotations.sortIndex,
-};
-
 function selectAnnotations(db: ZoteroDatabase) {
   return db
-    .select(annotationFields)
+    .select({
+      itemID: items.itemID,
+      key: items.key,
+      itemType: sql<string>`'annotation'`,
+      dateAdded: sql<number | null>`unixepoch(${items.dateAdded}) * 1000`,
+      dateModified: sql<number | null>`unixepoch(${items.dateModified}) * 1000`,
+      libraryID: items.libraryID,
+      attachmentID: attachment.itemID,
+      attachmentKey: attachment.key,
+      attachmentLastRead: sql<
+        number | null
+      >`${itemAttachments.lastRead} * 1000`,
+      attachmentDateAdded: sql<
+        number | null
+      >`unixepoch(${attachment.dateAdded}) * 1000`,
+      attachmentDateModified: sql<
+        number | null
+      >`unixepoch(${attachment.dateModified}) * 1000`,
+      parent: {
+        itemID: parent.itemID,
+        key: parent.key,
+        itemType: itemTypesCombined.typeName,
+        dateAdded: sql<number | null>`unixepoch(${parent.dateAdded}) * 1000`,
+        dateModified: sql<
+          number | null
+        >`unixepoch(${parent.dateModified}) * 1000`,
+      },
+      sortIndex: itemAnnotations.sortIndex,
+    })
     .from(items)
     .innerJoin(itemAnnotations, eq(itemAnnotations.itemID, items.itemID))
     .innerJoin(
@@ -99,7 +97,6 @@ function universe(db: ZoteroDatabase) {
 const scan = defineStatement<{
   libraryID: number;
   afterItemID: number;
-  throughItemID: number;
   limit: number;
 }>("annotation-scan-page")((db, { placeholder }) =>
   selectAnnotations(db)
@@ -107,7 +104,6 @@ const scan = defineStatement<{
       and(
         eq(unindexed(items.libraryID), placeholder("libraryID")),
         gt(items.itemID, placeholder("afterItemID")),
-        lte(items.itemID, placeholder("throughItemID")),
         ...universe(db),
       ),
     )
@@ -122,7 +118,7 @@ export function readAnnotationScanPage(page: {
 }) {
   return scan.all({
     libraryID: page.libraryID,
-    ...itemIdWindow(page.afterItemID ?? 0),
+    afterItemID: page.afterItemID ?? 0,
     limit: Math.min(page.size ?? SCAN_PAGE_SIZE, SCAN_PAGE_SIZE),
   });
 }
@@ -150,12 +146,10 @@ export function readAnnotationUniverseRows(chunk: {
   itemIDs: readonly number[];
 }) {
   if (chunk.itemIDs.length > SCAN_PAGE_SIZE)
-    return cannotFail(
-      `Item Query reads an Annotation universe in chunks of at most ${SCAN_PAGE_SIZE} IDs`,
+    return Effect.die(
       new RangeError("An Annotation universe chunk holds at most 500 IDs."),
     );
-  if (chunk.itemIDs.length === 0)
-    return Effect.succeed([] as AnnotationScanRow[]);
+  if (!chunk.itemIDs.length) return Effect.succeed([] as AnnotationScanRow[]);
   return universeRows.all({
     libraryID: chunk.libraryID,
     ...universeSlots.bind(chunk.itemIDs),
@@ -164,78 +158,57 @@ export function readAnnotationUniverseRows(chunk: {
 
 const slots = idSlots(HYDRATE_CHUNK_SIZE);
 type RelationPageParams = Record<IdSlot, number | null> & {
-  afterOuterID: number;
   afterAttachmentKey: string;
   afterSortIndex: string;
   afterKey: string;
   afterItemID: number;
 };
+/** A Relation List uses the same universe as Annotation Query. */
 const relationStatement = (level: "item" | "attachment") =>
   defineStatement<RelationPageParams>(
     level === "item" ? "item-annotations" : "attachment-annotations",
-  )((db, { placeholder }) => {
-    const outer = level === "item" ? parent : attachment;
-    const head =
-      level === "item"
-        ? db
-            .select(annotationFields)
-            .from(parent)
-            .crossJoin(itemTypesCombined)
-            .crossJoin(itemAttachments)
-            .crossJoin(attachment)
-        : db
-            .select(annotationFields)
-            .from(attachment)
-            .crossJoin(itemAttachments)
-            .crossJoin(parent)
-            .crossJoin(itemTypesCombined);
-    return head
-      .crossJoin(itemAnnotations)
-      .crossJoin(items)
+  )((db, { placeholder }) =>
+    selectAnnotations(db)
       .where(
         and(
           inArray(
-            outer.itemID,
+            level === "item" ? parent.itemID : attachment.itemID,
             slots.names.map((name) => placeholder(name)),
           ),
-          eq(itemTypesCombined.itemTypeID, parent.itemTypeID),
-          eq(itemAttachments.parentItemID, parent.itemID),
-          eq(attachment.itemID, itemAttachments.itemID),
-          eq(itemAnnotations.parentItemID, attachment.itemID),
-          eq(items.itemID, itemAnnotations.itemID),
-          sql`(${outer.itemID}, ${attachment.key}, ${itemAnnotations.sortIndex}, ${items.key}, ${items.itemID}) > (${placeholder("afterOuterID")}, ${placeholder("afterAttachmentKey")}, ${placeholder("afterSortIndex")}, ${placeholder("afterKey")}, ${placeholder("afterItemID")})`,
+          sql`(${attachment.key}, ${itemAnnotations.sortIndex}, ${items.key}, ${items.itemID}) > (${placeholder("afterAttachmentKey")}, ${placeholder("afterSortIndex")}, ${placeholder("afterKey")}, ${placeholder("afterItemID")})`,
           ...universe(db),
         ),
       )
       .orderBy(
-        asc(outer.itemID),
         asc(attachment.key),
         asc(itemAnnotations.sortIndex),
         asc(items.key),
         asc(items.itemID),
       )
-      .limit(SCAN_PAGE_SIZE);
-  });
+      .limit(SCAN_PAGE_SIZE),
+  );
 const relationStatements = {
   item: relationStatement("item"),
   attachment: relationStatement("attachment"),
 };
 
+/**
+ * One page of the Annotations of at most {@link HYDRATE_CHUNK_SIZE} parents,
+ * in reading order: at most {@link SCAN_PAGE_SIZE} rows after `after` (absent
+ * for the first page). A shorter page is the last one.
+ */
 function readRelationAnnotations(
   level: "item" | "attachment",
   itemIDs: readonly number[],
   after: AnnotationScanRow | undefined,
 ) {
   if (itemIDs.length > HYDRATE_CHUNK_SIZE)
-    return cannotFail(
-      `Item Query reads Annotations in relation chunks of at most ${HYDRATE_CHUNK_SIZE} parent IDs`,
+    return Effect.die(
       new RangeError("A relation chunk holds at most 250 parent IDs."),
     );
-  if (itemIDs.length === 0) return Effect.succeed([] as AnnotationScanRow[]);
+  if (!itemIDs.length) return Effect.succeed([] as AnnotationScanRow[]);
   return relationStatements[level].all({
     ...slots.bind(itemIDs),
-    afterOuterID:
-      (level === "item" ? after?.parent.itemID : after?.attachmentID) ?? 0,
     afterAttachmentKey: after?.attachmentKey ?? "",
     afterSortIndex: after?.sortIndex ?? "",
     afterKey: after?.key ?? "",
@@ -265,6 +238,7 @@ const details = defineStatement<Record<IdSlot, number | null>>(
       color: itemAnnotations.color,
       pageLabel: itemAnnotations.pageLabel,
       authorName: itemAnnotations.authorName,
+      // Read as text: a corrupt position must not make the whole query fail.
       position: sql<string>`${itemAnnotations.position}`,
       attachment: {
         itemID: attachment.itemID,
@@ -311,7 +285,7 @@ const attachmentTitles = defineStatement<Record<IdSlot, number | null>>(
   db
     .select({
       itemID: itemData.itemID,
-      title: itemDataValues.value,
+      title: sql<string | number | null>`${itemDataValues.value}`,
     })
     .from(itemData)
     .innerJoin(itemDataValues, eq(itemDataValues.valueID, itemData.valueID))
@@ -328,22 +302,37 @@ const attachmentTitles = defineStatement<Record<IdSlot, number | null>>(
     ),
 );
 
+/** The values of one Annotation row and its Attachment. */
 export type AnnotationDetails = Effect.Success<
   ReturnType<typeof details.all>
 >[number] & {
   readonly attachment: { readonly parentItemID: number };
 };
 
+/**
+ * The loaded values of one Annotation. A load is present when the request
+ * named it.
+ */
 export interface HydratedAnnotation {
   readonly details?: AnnotationDetails;
+  /** The Tag names of the Annotation, in no defined order. */
   readonly tags?: readonly string[];
+  /** The title of the Annotation's Attachment. */
   readonly attachmentTitle?: string | null;
 }
 
+/**
+ * Load the values of at most {@link HYDRATE_CHUNK_SIZE} Annotation rows that
+ * the query needs. Every row has an entry. Each named load runs one statement
+ * for the chunk; the parent Item loads through the Item hydrate reader.
+ */
 export function readAnnotationHydrateChunk(chunk: {
   rows: readonly AnnotationScanRow[];
+  /** The Annotation values and the Attachment metadata. */
   details?: boolean;
+  /** The Tag names of each Annotation. */
   tags?: boolean;
+  /** The title of each Annotation's Attachment. */
   attachmentTitle?: boolean;
 }): Effect.Effect<
   ReadonlyMap<number, HydratedAnnotation>,
@@ -352,8 +341,7 @@ export function readAnnotationHydrateChunk(chunk: {
 > {
   const { rows } = chunk;
   if (rows.length > HYDRATE_CHUNK_SIZE)
-    return cannotFail(
-      `Item Query hydrates Annotations in chunks of at most ${HYDRATE_CHUNK_SIZE} rows`,
+    return Effect.die(
       new RangeError(
         `An Annotation hydrate chunk holds at most ${HYDRATE_CHUNK_SIZE} rows.`,
       ),
@@ -373,7 +361,7 @@ export function readAnnotationHydrateChunk(chunk: {
         ...(chunk.attachmentTitle ? { attachmentTitle: null } : {}),
       });
     }
-    if (rows.length === 0) return result;
+    if (!rows.length) return result;
     const bound = slots.bind(rows.map((row) => row.itemID));
     if (chunk.details) {
       const found = yield* details.all(bound);
@@ -397,7 +385,10 @@ export function readAnnotationHydrateChunk(chunk: {
       const titles = new Map(
         (yield* attachmentTitles.all(
           slots.bind([...new Set(rows.map((row) => row.attachmentID))]),
-        )).map((row) => [row.itemID, row.title]),
+        )).map((row) => [
+          row.itemID,
+          row.title === null ? null : String(row.title),
+        ]),
       );
       for (const row of rows) {
         result.get(row.itemID)!.attachmentTitle =
@@ -414,31 +405,19 @@ export type AnnotationCandidateLeaf =
   | TagCandidateLeaf
   | KeysCandidateLeaf;
 
-const annotationCount = defineStatement<{
-  libraryID: number;
-  afterItemID: number;
-  throughItemID: number;
-}>("annotation-row-count")((db, { placeholder }) =>
+const annotationCount = defineStatement<{ libraryID: number }>(
+  "annotation-row-count",
+)((db, { placeholder }) =>
   db.select({ rows: count() }).from(
     selectAnnotations(db)
       .where(
-        and(
-          gt(items.itemID, placeholder("afterItemID")),
-          lte(items.itemID, placeholder("throughItemID")),
-          eq(unindexed(items.libraryID), placeholder("libraryID")),
-          ...universe(db),
-        ),
+        and(eq(items.libraryID, placeholder("libraryID")), ...universe(db)),
       )
       .as("annotationUniverse"),
   ),
 );
-export const readAnnotationRowCount = countInWindows(
-  ({ libraryID, afterItemID }) =>
-    Effect.map(
-      annotationCount.all({ libraryID, ...itemIdWindow(afterItemID) }),
-      (rows) => rows[0]?.rows ?? 0,
-    ),
-);
+export const readAnnotationRowCount = (libraryID: number) =>
+  Effect.map(annotationCount.all({ libraryID }), (rows) => rows[0]?.rows ?? 0);
 
 interface AnnotationCandidateParams extends Record<string, unknown> {
   libraryID: number;
@@ -512,6 +491,7 @@ const annotationCandidateStatements = {
 
 const tagProbe = annotationCandidates("tag", true);
 
+/** Read one page of Annotation candidates in ascending Item ID order. */
 export const readAnnotationCandidateSet = Effect.fnUntraced(function* ({
   libraryID,
   leaf,

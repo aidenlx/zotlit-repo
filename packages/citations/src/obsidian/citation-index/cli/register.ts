@@ -1,14 +1,16 @@
-import { Effect, Layer, Option } from "effect";
-import type { CliFlag, CliFlags } from "obsidian";
+// Registers the citation commands with Obsidian's CLI.
+//
+// Command, flag, and diagnostic text is all hardcoded English: an
+// agent-facing contract surface, not localized UI. See
+// apps/obsidian/policies/cli-text.md.
+import { Effect, Layer } from "effect";
+import type { App, CliFlag, CliFlags } from "obsidian";
 
 import type { CliHost } from "@zotlit/obsidian-kit/cli-command.ts";
 import { ObsidianEnv } from "@zotlit/obsidian-kit/obsidian-env.ts";
-import type { VaultDisk } from "@zotlit/obsidian-kit/obsidian-vault-disk.ts";
-import { VaultDiskOption } from "@zotlit/obsidian-kit/obsidian-vault-disk.ts";
 import { PluginHost } from "@zotlit/obsidian-kit/plugin-host.ts";
-import { readSourceIdentity } from "@zotlit/plugin-services/obsidian/library-source/identity.ts";
-import type { ZoteroReads } from "@zotlit/zotero-reads/client/service.ts";
-import type { SourceIdentity } from "@zotlit/zotero-reads/contract/source-identity.ts";
+import { ZoteroPref } from "@zotlit/plugin-services/core/zotero-pref/service.ts";
+import type { ZoteroPrefSnapshot } from "@zotlit/plugin-services/core/zotero-pref/service.ts";
 
 import {
   ANNOTATION_USES_COMMAND,
@@ -26,36 +28,38 @@ import type {
 import { CitationIndex } from "#obsidian/citation-index/service.ts";
 
 interface CitationsCliRegistrationDeps {
-  vaultName: string;
-  vaultDisk: Pick<VaultDisk["Service"], "basePath">;
+  app: App;
+  /** The vault's folder on disk. */
+  basePath: string;
   citationIndex: Pick<
     CitationIndex["Service"],
     "readCitedBy" | "readReferences" | "readAnnotationUses"
   >;
-  readSource: Effect.Effect<SourceIdentity | null>;
+  zoteroPref: {
+    readonly current: Effect.Effect<
+      Pick<ZoteroPrefSnapshot, "sourceId" | "databasePath">
+    >;
+  };
 }
 
+/** The `zotlit:cited-by`, `zotlit:references` and `zotlit:annotation-uses` commands. */
 export const layerCitationsCli: Layer.Layer<
   never,
   never,
-  PluginHost | ObsidianEnv | VaultDiskOption | CitationIndex | ZoteroReads
+  PluginHost | ObsidianEnv | CitationIndex | ZoteroPref
 > = Layer.effectDiscard(
   Effect.gen(function* () {
-    const vaultDisk = yield* VaultDiskOption;
-    if (Option.isNone(vaultDisk)) return;
     const host = yield* PluginHost;
-    const vaultName = (yield* ObsidianEnv).vaultName;
-    const citationIndex = yield* CitationIndex;
-    const context = yield* Effect.context<ZoteroReads>();
     registerCitationsCli(host, {
-      vaultName,
-      vaultDisk: vaultDisk.value,
-      citationIndex,
-      readSource: Effect.provideContext(readSourceIdentity, context),
+      app: host.app,
+      basePath: (yield* ObsidianEnv).basePath,
+      citationIndex: yield* CitationIndex,
+      zoteroPref: yield* ZoteroPref,
     });
   }),
 );
 
+/** Neither selector is `required`: the command takes exactly one. */
 function citedByFlags(): CliFlags {
   return {
     key: {
@@ -93,12 +97,12 @@ export function registerCitationsCli(
 ): void {
   const handlers = createCitationsCliHandlers({
     getIdentity: () =>
-      Effect.map(deps.readSource, (source) => ({
+      Effect.map(deps.zoteroPref.current, ({ sourceId, databasePath }) => ({
         vault: {
-          name: deps.vaultName,
-          path: deps.vaultDisk.basePath,
+          name: deps.app.vault.getName(),
+          path: deps.basePath,
         },
-        source,
+        source: { id: sourceId, databasePath },
       })),
     index: deps.citationIndex,
   });

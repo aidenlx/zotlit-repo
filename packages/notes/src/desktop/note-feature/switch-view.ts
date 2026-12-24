@@ -1,8 +1,9 @@
 import type { ProfilePick } from "#desktop/profile/profile-picker.ts";
 import { Cause, Effect } from "effect";
+// The single consent surface for changing a Literature Note's Profile.
 import { dirname } from "node:path/posix";
-import type { App, TFile } from "obsidian";
 import { ConfirmationModal } from "obsidian";
+import type { App, TFile } from "obsidian";
 
 import { awaitModal } from "@zotlit/obsidian-kit/effect-modal.ts";
 import { normalizeFolderPath } from "@zotlit/obsidian-kit/ensure-folder.ts";
@@ -16,8 +17,8 @@ import {
   noteKeyFromFrontmatter,
 } from "@zotlit/plugin-services/obsidian/note-index/service.ts";
 
-import type { InteractiveCreationPorts } from "./creation-view.ts";
 import { installedStyles, settleProfilePick } from "./creation-view.ts";
+import type { InteractiveCreationPorts } from "./creation-view.ts";
 import { NoteFeature } from "./service.ts";
 import { noteOperationDiagnosticContent } from "./update-single.ts";
 
@@ -25,12 +26,18 @@ import { openLiteratureNoteProfile } from "#desktop/profile/profile-picker.ts";
 
 const logged = withLogCategory("note-feature");
 
-interface ProfileSwitchConsent {
+export interface ProfileSwitchConsent {
   confirmed: boolean;
   move: boolean;
   importedNotes: boolean;
 }
 
+/**
+ * Change `file`'s Profile after the user picks one and consents to what the
+ * change does. The switch reports its outcome on a progress notice; a failure
+ * before it is logged and shows the failure notice. An interrupt closes the
+ * open dialog.
+ */
 export const switchNoteProfileInteractively = Effect.fn(
   "switchNoteProfileInteractively",
 )(function* (ports: InteractiveCreationPorts, file: TFile) {
@@ -69,6 +76,7 @@ export const switchNoteProfileInteractively = Effect.fn(
       );
       return;
     }
+    // A Profile made in the picker joins the plan's targets.
     if (created) plan = yield* noteFeature.prepareProfileSwitch(file);
     const target = plan.profiles.find(
       ({ selector }) => selector === choice.id,
@@ -92,6 +100,7 @@ export const switchNoteProfileInteractively = Effect.fn(
       );
       return;
     }
+    // The notice tells the user how the switch went.
     yield* withProgress(
       noteFeature.switchNoteProfile(file, {
         profile: choice.id,
@@ -121,6 +130,11 @@ export const switchNoteProfileInteractively = Effect.fn(
   );
 });
 
+/**
+ * All consequences and opt-ins are visible before any note is changed.
+ *
+ * @returns The user's consent; an interrupt closes the dialog.
+ */
 export function awaitProfileSwitchConsent(
   app: App,
   options: {

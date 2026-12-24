@@ -8,6 +8,7 @@ import { stubService } from "@zotlit/plugin-kernel/__fixtures__/service-stub.ts"
 import { resetLanguagePacks } from "./reset.ts";
 import { LanguagePack, LanguagePackStorageFailed } from "./service.ts";
 
+/** The user's confirmation, as `awaitConfirm` gives it. */
 const confirmed = Effect.succeed(true);
 
 describe("resetLanguagePacks", () => {
@@ -42,7 +43,7 @@ describe("resetLanguagePacks", () => {
 
   it.effect("fails with the storage failure, for the tab to report", () =>
     Effect.gen(function* () {
-      const failure = LanguagePackStorageFailed.make({
+      const failure = new LanguagePackStorageFailed({
         message: "Storage is full",
         cause: null,
       });

@@ -1,3 +1,5 @@
+// Keeps one guarded binding per open Obsidian PDF view on the layer's Scope.
+
 import type { ReaderSession } from "#core/reader-session/session.ts";
 import type {
   BorrowedExcerptDocument,
@@ -10,27 +12,23 @@ import {
   Exit,
   FiberSet,
   Layer,
-  Option,
   PubSub,
   Scope,
   Stream,
   SubscriptionRef,
 } from "effect";
-import type { TFile, View } from "obsidian";
+import type { PDFFileView, View, WorkspaceLeaf } from "obsidian";
 
-import type { ParsedAnnotationSubpath } from "@zotlit/db";
-import { attachmentPathKey } from "@zotlit/db/path";
 import { Notifier } from "@zotlit/obsidian-kit/notifier.ts";
-import { ObsidianEnv } from "@zotlit/obsidian-kit/obsidian-env.ts";
-import { VaultDiskOption } from "@zotlit/obsidian-kit/obsidian-vault-disk.ts";
+import { Vault } from "@zotlit/obsidian-kit/obsidian-vault.ts";
 import { Workspace } from "@zotlit/obsidian-kit/obsidian-workspace.ts";
 import { scopedBridge, valueOr } from "@zotlit/plugin-kernel/effect-bridge.ts";
-import { withLogCategory } from "@zotlit/plugin-kernel/effect-log.ts";
-import { forkEach } from "@zotlit/plugin-kernel/effect-stream.ts";
 import {
   fromInstant,
   instantClock,
-} from "@zotlit/plugin-kernel/worker/effect-clock.ts";
+} from "@zotlit/plugin-kernel/effect-clock.ts";
+import { withLogCategory } from "@zotlit/plugin-kernel/effect-log.ts";
+import { forkEach } from "@zotlit/plugin-kernel/effect-stream.ts";
 import { ZoteroPref } from "@zotlit/plugin-services/core/zotero-pref/service.ts";
 import { AttachmentResolver } from "@zotlit/plugin-services/obsidian/attachment-resolver/service.ts";
 import { libraryTagNames } from "@zotlit/plugin-services/obsidian/database/library-tag-names.ts";
@@ -39,16 +37,12 @@ import { PluginSettings } from "@zotlit/plugin-services/obsidian/settings/servic
 import { UseLedger } from "@zotlit/plugin-services/obsidian/use-ledger/service.ts";
 import { writeReadUse } from "@zotlit/plugin-services/obsidian/zotero-local-api/last-read.ts";
 import { ZoteroLocalApi } from "@zotlit/plugin-services/obsidian/zotero-local-api/service.ts";
-import type {
-  KeptValues,
-  ReaderExtension,
-  ReaderHostContext,
-} from "@zotlit/reader-api";
 import { ZoteroReads } from "@zotlit/zotero-reads/client/service.ts";
 
+import { registerAnnotationAnchorCapture } from "./anchor-capture.ts";
 import { PdfViewBinding } from "./binding.ts";
-import type { HostedReader } from "./hosted-reader.ts";
 import { bindingResources } from "./operations.ts";
+import { openFileOf, PDF_VIEW_TYPE } from "./seam.ts";
 import type { MarkGestures } from "./selection.ts";
 import { toolColorStore } from "./tools.ts";
 
@@ -56,14 +50,12 @@ import { PdfReads } from "#core/pdf-annotation-editor/reads.ts";
 import { AnnotationNoteActions } from "#obsidian/annot-view/note-actions.ts";
 import { CapabilityNotices } from "#obsidian/annotation-repository/notices.ts";
 import { AnnotationRepository } from "#obsidian/annotation-repository/service.ts";
-import { anchorIn } from "#obsidian/pdf-reader/viewer.ts";
-import {
-  ReaderConnection,
-  whileConnected,
-} from "#obsidian/reader-connection/service.ts";
 
 export type { AttachmentResolution } from "@zotlit/plugin-services/obsidian/attachment-resolver/service.ts";
-export type { ReaderSession } from "#core/reader-session/session.ts";
+export type {
+  ReaderSession,
+  ReaderSessionTarget,
+} from "#core/reader-session/session.ts";
 export type {
   AnnotationReads,
   AttachmentReads,
@@ -71,7 +63,9 @@ export type {
   PdfViewBinding,
 } from "./binding.ts";
 export type { MarkGestures } from "./selection.ts";
+export type { PdfSeamProbeId, PdfSeamProbeResult } from "./seam.ts";
 
+/** UI gestures and the late-bound reader port that breaks the Excerpt dependency cycle. */
 export interface PdfAnnotationEditorPorts {
   revealAnnotation: MarkGestures["revealAnnotation"];
   blockedPress: (
@@ -81,10 +75,10 @@ export interface PdfAnnotationEditorPorts {
   readers: ExcerptReaderDocuments;
 }
 
+/** The live reader bindings and sessions owned by this plugin lifetime. */
 export class PdfAnnotationEditor extends Context.Service<
   PdfAnnotationEditor,
   {
-    readonly extension: ReaderExtension<ReaderHostContext>;
     readonly bindings: Effect.Effect<readonly PdfViewBinding[]>;
     readonly sessions: Stream.Stream<ReadonlyMap<View, ReaderSession>>;
     bindingFor(
@@ -100,12 +94,13 @@ export class PdfAnnotationEditor extends Context.Service<
   }
 >()("zotlit/pdf-annotation-editor/PdfAnnotationEditor") {}
 
+/** Acquires listeners before starting layout work; closing the Scope withdraws every binding. */
 export const layerPdfAnnotationEditor = (ports: PdfAnnotationEditorPorts) =>
   Layer.effect(
     PdfAnnotationEditor,
     Effect.gen(function* () {
       const workspace = yield* Workspace;
-      const disk = yield* VaultDiskOption;
+      const vault = yield* Vault;
       const attachments = yield* AttachmentResolver;
       const annotations = yield* AnnotationRepository;
       const noteIndex = yield* NoteIndex;
@@ -117,23 +112,23 @@ export const layerPdfAnnotationEditor = (ports: PdfAnnotationEditorPorts) =>
       const notifier = yield* Notifier;
       const annotationNotes = yield* AnnotationNoteActions;
       const zoteroPref = yield* ZoteroPref;
-      const { os } = yield* ObsidianEnv;
-      const connection = yield* ReaderConnection;
       const bridge = yield* scopedBridge;
       const layerScope = yield* Effect.scope;
-      const clock = yield* Clock.Clock;
-      const now = instantClock(clock);
+      const now = instantClock(yield* Clock.Clock);
       const events = yield* PubSub.unbounded<string>();
       const sessions = yield* SubscriptionRef.make<
         ReadonlyMap<View, ReaderSession>
       >(new Map());
       yield* Effect.addFinalizer(() => PubSub.shutdown(sessions.pubsub));
       yield* Effect.addFinalizer(() => PubSub.shutdown(events));
-      const bindings = new Map<View, PdfViewBinding>();
+      const bindings = new Map<PDFFileView, PdfViewBinding>();
+      /** Each binding's own Scope, which its writes run on. */
       const scopes = new Map<PdfViewBinding, Scope.Closeable>();
+      const restoredViews = new WeakSet<PDFFileView>();
       let trackOpens = false;
       let retired = false;
       const colors = toolColorStore(settings, bridge);
+      // PdfReads and the PDF.js bindings are callback edges that reach Effect through the bridge.
       const reads = new PdfReads({
         now,
         record: ({ attachmentKey, itemKey, serverID, instant }) => {
@@ -152,30 +147,19 @@ export const layerPdfAnnotationEditor = (ports: PdfAnnotationEditorPorts) =>
       });
       const showCapability = () =>
         bridge.runAndForget(notices.showEditingCapability);
-      const publishSessions = Effect.suspend(() =>
-        SubscriptionRef.set(
-          sessions,
-          new Map(
-            [...bindings].map(([view, binding]) => [view, binding.session]),
-          ),
-        ),
-      );
-      const bindingScopes = yield* Scope.fork(layerScope);
-      const connectionScopes = yield* Scope.fork(layerScope);
-      yield* Effect.addFinalizer(() =>
-        Effect.sync(() => {
-          retired = true;
-          bindings.clear();
-          scopes.clear();
-        }),
-      );
+      /**
+       * Closes a binding's Scope, which withdraws its surfaces and then ends
+       * its writes. The close waits on an uninterruptible write, so it runs on
+       * the layer's Scope rather than in the caller.
+       */
       const unbind = Effect.fnUntraced(function* (
-        view: View,
+        view: PDFFileView,
         binding: PdfViewBinding,
-        { unloading }: { unloading: boolean },
+        { open }: { open: boolean },
       ) {
-        if (trackOpens && !unloading) binding.close();
-        if (bindings.get(view) === binding) bindings.delete(view);
+        if (trackOpens) binding.close();
+        if (!open || binding.filePath !== null) restoredViews.delete(view);
+        bindings.delete(view);
         const scope = scopes.get(binding);
         scopes.delete(binding);
         if (scope)
@@ -183,170 +167,147 @@ export const layerPdfAnnotationEditor = (ports: PdfAnnotationEditorPorts) =>
             Effect.forkIn(layerScope, { startImmediately: true }),
           );
       });
-      const bind = Effect.fnUntraced(function* (
-        view: View,
-        reader: HostedReader,
-        {
-          file,
-          restored,
-          anchor,
-          kept,
-        }: {
-          file: TFile;
-          restored: boolean;
-          anchor: ParsedAnnotationSubpath | null;
-          kept: KeptValues;
-        },
-      ) {
-        const scope = yield* Scope.fork(bindingScopes);
-        const { registry, writes } = yield* bindingResources.pipe(
-          Scope.provide(scope),
+      const reconcile = Effect.gen(function* () {
+        if (retired) return;
+        const views = (yield* workspace.leavesOfType(PDF_VIEW_TYPE)).map(
+          (leaf) => leaf.view as PDFFileView,
         );
-        const runInsert = yield* FiberSet.make().pipe(
-          Effect.flatMap((fibers) => FiberSet.runtime(fibers)<never>()),
-          Scope.provide(scope),
-        );
-        const binding = new PdfViewBinding({
-          view,
-          file,
-          reader,
-          fullPath: (path) =>
-            Option.isSome(disk)
-              ? bridge.runSync(disk.value.fullPath(path))
-              : null,
-          attachments,
-          annotations,
-          bridge,
-          writes,
-          notifier,
-          capabilityGestures: {
-            reportBlockedGesture: (key) =>
-              bridge.runAndForget(notices.reportBlockedGesture(key)),
-            allowEditing: showCapability,
-          },
-          markGestures: {
-            revealAnnotation: ports.revealAnnotation,
-            blockedPress: (block) => ports.blockedPress(block, showCapability),
-          },
-          toolColors: colors,
-          noteIndex,
-          libraryTagNames: async (key) =>
-            valueOr(
-              await bridge.runPromiseExit(libraryTagNames(zoteroReads, key)),
-              [],
-            ),
-          now,
-          reads,
-          openedAt: restored ? null : now(),
-          anchor,
-          kept,
-          registry,
-          inserts: {
-            execute: (request) => annotationNotes.insert(request),
-            run: runInsert,
-          },
-          sourceScope: () => bridge.runSync(zoteroPref.current).dataDir,
-        });
-        yield* Scope.addFinalizer(
-          scope,
-          Effect.sync(() => binding[Symbol.dispose]()),
-        );
-        bindings.set(view, binding);
-        scopes.set(binding, scope);
-        binding.load();
-        if (binding.filePath) yield* PubSub.publish(events, binding.filePath);
-        yield* publishSessions;
-        return binding;
-      });
-      const context = yield* Effect.context<never>();
-      const run = Effect.runSyncWith(context);
-      const extension: ReaderExtension<ReaderHostContext> = {
-        id: "zotlit-annotation-editor",
-        kinds: ["view"],
-        attach: ({ reader, host, subpath: mounted }) => {
-          const { view, file } = host;
-          if (retired || view === null) return;
-          let binding = run(
-            bind(view, reader, {
-              file,
-              restored: host.restored,
-              anchor: mounted ? anchorIn(mounted.raw) : null,
-              kept: host.kept,
-            }),
+        const open = new Set(views);
+        let changed = false;
+        for (const [view, binding] of bindings) {
+          if (
+            open.has(view) &&
+            binding.filePath === (openFileOf(view)?.path ?? null)
+          )
+            continue;
+          yield* unbind(view, binding, { open: open.has(view) });
+          changed = true;
+        }
+        for (const view of views) {
+          if (bindings.has(view)) continue;
+          if (!trackOpens) restoredViews.add(view);
+          const scope = yield* Scope.fork(bindingScopes);
+          const { registry, writes } = yield* bindingResources.pipe(
+            Scope.provide(scope),
           );
-          let attached = false;
-          const offReady = reader.on("ready", () => {
-            if (attached || retired) return;
-            attached = true;
-            binding.attachDocument();
-          });
-          if (reader.document.get() !== null) {
-            attached = true;
-            binding.attachDocument();
-          }
-          const offSubpath = reader.on("subpath", ({ subpath }) => {
-            if (retired) return;
-            const anchor = anchorIn(subpath.raw);
-            binding.aim(anchor);
-            if (anchor === null) return;
-            if (!binding.renamed) {
-              binding.land();
-              return;
-            }
-            run(
-              Effect.logDebug(
-                "An open named another Attachment of the bound file",
-              ).pipe(
-                withLogCategory("pdf-annotation-editor"),
-                Effect.annotateLogs({
-                  path: binding.filePath,
-                  bound: binding.historyAttachment,
-                }),
-              ),
-            );
-            run(unbind(view, binding, { unloading: false }));
-            binding = run(
-              bind(view, reader, {
-                file,
-                restored: false,
-                anchor,
-                kept: host.kept,
-              }),
-            );
-            if (attached) binding.attachDocument();
-          });
-          return {
-            [Symbol.dispose]: () => {
-              offReady();
-              offSubpath();
-              if (!retired)
-                run(
-                  unbind(view, binding, { unloading: host.unloading() }).pipe(
-                    Effect.andThen(publishSessions),
-                  ),
-                );
+          const runInsert = yield* FiberSet.make().pipe(
+            Effect.flatMap((fibers) => FiberSet.runtime(fibers)<never>()),
+            Scope.provide(scope),
+          );
+          const binding = new PdfViewBinding({
+            view,
+            adapter: {
+              getFullPath: (path) => bridge.runSync(vault.fullPath(path))!,
             },
-          };
-        },
-      };
+            attachments,
+            annotations,
+            bridge,
+            writes,
+            notifier,
+            capabilityGestures: {
+              reportBlockedGesture: (key) =>
+                bridge.runAndForget(notices.reportBlockedGesture(key)),
+              allowEditing: showCapability,
+            },
+            markGestures: {
+              revealAnnotation: ports.revealAnnotation,
+              blockedPress: (block) =>
+                ports.blockedPress(block, showCapability),
+            },
+            toolColors: colors,
+            noteIndex,
+            libraryTagNames: async (key) =>
+              valueOr(
+                await bridge.runPromiseExit(libraryTagNames(zoteroReads, key)),
+                [],
+              ),
+            now,
+            reads,
+            openedAt: restoredViews.has(view) ? null : now(),
+            registry,
+            inserts: {
+              execute: (request) => annotationNotes.insert(request),
+              run: runInsert,
+            },
+            sourceScope: () => bridge.runSync(zoteroPref.current).dataDir,
+          });
+          // The surfaces go before the writes end, so the writes a disposal
+          // starts, a typed Text Draft's create among them, run on an open
+          // Scope.
+          yield* Scope.addFinalizer(
+            scope,
+            Effect.sync(() => binding[Symbol.dispose]()),
+          );
+          bindings.set(view, binding);
+          scopes.set(binding, scope);
+          changed = true;
+          binding.load();
+          if (binding.filePath) yield* PubSub.publish(events, binding.filePath);
+        }
+        if (changed)
+          yield* SubscriptionRef.set(
+            sessions,
+            new Map(
+              [...bindings].map(([view, binding]) => [view, binding.session]),
+            ),
+          );
+      });
+      const landAnchor = Effect.fnUntraced(function* (leaf: WorkspaceLeaf) {
+        if (retired) return;
+        const view = leaf.view as PDFFileView;
+        const binding = bindings.get(view);
+        if (!binding?.renamed) {
+          binding?.land();
+          return;
+        }
+        yield* Effect.logDebug(
+          "An open named another Attachment of the bound file",
+        ).pipe(
+          withLogCategory("pdf-annotation-editor"),
+          Effect.annotateLogs({
+            path: binding.filePath,
+            bound: binding.historyAttachment,
+          }),
+        );
+        yield* unbind(view, binding, { open: true });
+        yield* reconcile;
+      });
+      const run = Effect.runSyncWith(yield* Effect.context<never>());
+      yield* Effect.acquireDisposable(
+        Effect.sync(() =>
+          registerAnnotationAnchorCapture({
+            onAnchor: (leaf) => run(landAnchor(leaf)),
+          }),
+        ),
+      );
+      // Every binding's Scope is a child of this one, which closes right after
+      // the finalizer below retires the layer.
+      const bindingScopes = yield* Scope.fork(layerScope);
+      yield* Effect.addFinalizer(() =>
+        Effect.sync(() => {
+          retired = true;
+          bindings.clear();
+          scopes.clear();
+        }),
+      );
       const bindingFor = Effect.fn("PdfAnnotationEditor.bindingFor")(
         (view: View | null | undefined) =>
-          Effect.sync(() => (view ? (bindings.get(view) ?? null) : null)),
+          Effect.sync(() =>
+            view ? (bindings.get(view as PDFFileView) ?? null) : null,
+          ),
       );
       const borrowDocument = Effect.fn("PdfAnnotationEditor.borrowDocument")(
         (absolutePath: string) =>
           Effect.sync(() => {
-            const key = attachmentPathKey(absolutePath, os);
             for (const binding of bindings.values()) {
-              if (
-                binding.absolutePath !== null &&
-                attachmentPathKey(binding.absolutePath, os) === key
-              )
+              if (binding.absolutePath === absolutePath)
                 return binding.borrow();
             }
             return null;
           }),
       );
+      // Excerpts start below this layer. Their callback answers detached until
+      // this layer acquires, and again once its bindings have been withdrawn.
       yield* Effect.acquireRelease(
         Effect.sync(() => {
           ports.readers.borrow = (path) => run(borrowDocument(path));
@@ -356,19 +317,17 @@ export const layerPdfAnnotationEditor = (ports: PdfAnnotationEditorPorts) =>
             ports.readers.borrow = () => null;
           }),
       );
-      yield* whileConnected(connection, connectionScopes, (api) =>
-        Effect.acquireRelease(
-          Effect.sync(() => api.addExtension(extension)),
-          (remove) => Effect.sync(remove),
-        ),
-      );
       yield* forkEach(workspace.changes, (event) => {
+        if (event._tag === "file-open" || event._tag === "layout-change")
+          return reconcile;
         if (event._tag === "active-leaf-change") {
           for (const binding of bindings.values()) binding.placePopup();
-          if (event.leaf) bindings.get(event.leaf.view)?.activate();
+          if (event.leaf)
+            bindings.get(event.leaf.view as PDFFileView)?.activate();
         }
       });
       yield* workspace.layoutReady.pipe(
+        Effect.andThen(reconcile),
         Effect.andThen(
           Effect.sync(() => {
             trackOpens = true;
@@ -377,7 +336,6 @@ export const layerPdfAnnotationEditor = (ports: PdfAnnotationEditorPorts) =>
         Effect.forkScoped({ startImmediately: true }),
       );
       return PdfAnnotationEditor.of({
-        extension,
         bindings: Effect.sync(() => [...bindings.values()]).pipe(
           Effect.withSpan("PdfAnnotationEditor.bindings"),
         ),

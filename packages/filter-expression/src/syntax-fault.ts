@@ -4,6 +4,8 @@ import type { Stack } from "@lezer/lr";
 import { parser } from "./generated/parser.ts";
 import type { ExpressionSyntaxError } from "./index.ts";
 
+// Lezer's public partial parse omits its live stacks and term count. Keep that
+// version-specific surface here; no grammar terms leave the package.
 type LiveParse = PartialParse & { stacks: Stack[] };
 const strict = parser.configure({ strict: true });
 const terms = parser as typeof parser & { maxTerm: number };
@@ -20,6 +22,7 @@ export function syntaxFault(input: string, tree: Tree): ExpressionSyntaxError {
   let stacks = parse.stacks;
   try {
     while (true) {
+      // advance replaces the array before processing it, and may append splits.
       stacks = parse.stacks;
       if (parse.advance()) throw new Error("Expected a syntax fault");
     }
@@ -35,8 +38,7 @@ export function syntaxFault(input: string, tree: Tree): ExpressionSyntaxError {
     const mapped = DISPLAY[name];
     if (mapped) for (const value of mapped) expected.add(value);
     else if (name.startsWith('"') || name.startsWith('identifier/"')) {
-      const literal: unknown = JSON.parse(name.slice(name.indexOf('"')));
-      if (typeof literal !== "string") continue;
+      const literal: string = JSON.parse(name.slice(name.indexOf('"')));
       expected.add(
         (literal === '"' || literal === "'") && opened?.closer !== literal
           ? "a string"
@@ -44,6 +46,7 @@ export function syntaxFault(input: string, tree: Tree): ExpressionSyntaxError {
       );
     }
   }
+  // EOF accepts through reductions and an accepting-state flag, not a shift.
   try {
     strict.parse(input.slice(0, from));
     expected.add("end of filter");
@@ -59,18 +62,13 @@ export function syntaxFault(input: string, tree: Tree): ExpressionSyntaxError {
     expected: [...expected].sort((a, b) => {
       const word = (value: string) =>
         value.charCodeAt(0) >= 97 && value.charCodeAt(0) <= 122;
-      return Number(word(a)) - Number(word(b)) !== 0
-        ? Number(word(a)) - Number(word(b))
-        : a < b
-          ? -1
-          : a > b
-            ? 1
-            : 0;
+      return Number(word(a)) - Number(word(b)) || (a < b ? -1 : a > b ? 1 : 0);
     }),
     opened,
   };
 }
 
+/** @see ExpressionSyntaxError.span */
 function underlined(
   tree: Tree,
   { from, to, opened }: Pick<ExpressionSyntaxError, "from" | "to" | "opened">,
@@ -78,6 +76,8 @@ function underlined(
   if (from < to) return { from, to };
   if (opened) return { from: opened.from, to: Math.max(from, opened.to) };
   let last: ExpressionSyntaxError["span"] = null;
+  // Nodes come in order of where they start, so none after this one starts
+  // before the fault.
   const cursor = tree.cursor();
   do {
     if (cursor.from >= from) break;
@@ -106,7 +106,7 @@ function tokenEnd(input: string, from: number): number {
         end = Math.max(end, node.to);
     },
   });
-  return from + (end !== 0 ? end : input.codePointAt(from)! > 0xffff ? 2 : 1);
+  return from + (end || (input.codePointAt(from)! > 0xffff ? 2 : 1));
 }
 
 function findOpened(

@@ -1,4 +1,6 @@
 import type { ProfileFixture } from "#__fixtures__/profile/reader.ts";
+// Companion targets and the creation Profile, read through the Profile and
+// Note Index tags.
 import { describe, expect, it } from "@effect/vitest";
 import { Effect, Layer } from "effect";
 import { TFile } from "obsidian";
@@ -26,6 +28,10 @@ function noteAt(path: string): TFile {
   return file;
 }
 
+/**
+ * The Profile registry `profiles` and the Note Index, whose notes for every
+ * key are `notes`, each stamped as `stamps` says.
+ */
 function services(
   options: {
     profiles?: readonly ProfileFixture[];
@@ -107,10 +113,7 @@ describe("Companion note target", () => {
       const duplicate = noteAt("Other/Paper.md");
       return Effect.gen(function* () {
         for (const profile of [undefined, BOOKS]) {
-          const companionNote = yield* resolveCompanionNote("ABC23456", {
-            profile,
-          });
-          expect(companionNote).toEqual({
+          expect(yield* resolveCompanionNote("ABC23456", { profile })).toEqual({
             outcome: "existing",
             files: [file, duplicate],
             keptProfile: undefined,
@@ -195,29 +198,19 @@ describe("creation Profile", () => {
     "preselects headless over Default, lets an asked choice override it, and ignores a remembered Profile",
     () =>
       Effect.gen(function* () {
-        const creationProfile = yield* resolveCreationProfile();
-        expect(creationProfile).toEqual({
+        expect(yield* resolveCreationProfile()).toEqual({
           selector: "default",
           source: "bound",
           shouldAsk: true,
         });
-        const headlessProfile = yield* resolveCreationProfile({
-          headless: PAPERS,
-        });
-        expect(headlessProfile).toEqual({
+        expect(yield* resolveCreationProfile({ headless: PAPERS })).toEqual({
           selector: PAPERS,
           source: "headless",
           shouldAsk: true,
         });
-        const askedProfile = yield* resolveCreationProfile({
-          headless: PAPERS,
-          asked: "default",
-        });
-        expect(askedProfile).toEqual({
-          selector: "default",
-          source: "asked",
-          shouldAsk: true,
-        });
+        expect(
+          yield* resolveCreationProfile({ headless: PAPERS, asked: "default" }),
+        ).toEqual({ selector: "default", source: "asked", shouldAsk: true });
       }).pipe(
         Effect.provide(
           services({
@@ -236,14 +229,13 @@ describe("creation Profile", () => {
     () => {
       const missing = "Missing12345" as ProfileId;
       return Effect.gen(function* () {
-        const creationProfile = yield* resolveCreationProfile({
-          headless: missing,
-        }).pipe(
-          Effect.provide(
-            services({ profiles: [{ id: BOOKS, label: "Books" }] }).layer,
+        expect(
+          yield* resolveCreationProfile({ headless: missing }).pipe(
+            Effect.provide(
+              services({ profiles: [{ id: BOOKS, label: "Books" }] }).layer,
+            ),
           ),
-        );
-        expect(creationProfile).toEqual({
+        ).toEqual({
           selector: "default",
           source: "bound",
           shouldAsk: true,
@@ -254,18 +246,14 @@ describe("creation Profile", () => {
           },
         });
         const alone = services().layer;
-        const withoutProfiles = yield* resolveCreationProfile().pipe(
-          Effect.provide(alone),
-        );
-        expect(withoutProfiles).toEqual({
-          selector: "default",
-          source: "bound",
-          shouldAsk: false,
-        });
-        const askedMissing = yield* resolveCreationProfile({
-          asked: missing,
-        }).pipe(Effect.provide(alone));
-        expect(askedMissing).toEqual({
+        expect(
+          yield* resolveCreationProfile().pipe(Effect.provide(alone)),
+        ).toEqual({ selector: "default", source: "bound", shouldAsk: false });
+        expect(
+          yield* resolveCreationProfile({ asked: missing }).pipe(
+            Effect.provide(alone),
+          ),
+        ).toEqual({
           selector: "default",
           source: "bound",
           shouldAsk: true,
@@ -281,7 +269,7 @@ describe("creation Profile", () => {
 });
 
 it("a refused profile note names the properties to fix", () => {
-  const refusal = ManagedFrontmatterRefused.make({
+  const refusal = new ManagedFrontmatterRefused({
     fields: ["Date Added", "Authors"],
   });
 

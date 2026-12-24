@@ -1,15 +1,7 @@
-import type {
-  IndexAnswer,
-  IndexRequest,
-  RestoredPath,
-} from "#worker/citation-index/index-store.ts";
-import type { NoteScanRecord } from "#worker/citation-index/scan-note.ts";
-import type {
-  AnchoredRecord,
-  CitationDocumentRecord,
-} from "#worker/citation-index/store.ts";
-import type { Effect, Stream } from "effect";
+// The stateless parse boundary shared by the worker and its in-process twin.
+import type { NoteScanRecord } from "#core/citation-index/scan-note.ts";
 import { Schema } from "effect";
+import type { Effect } from "effect";
 
 export class ParseWorkerDied extends Schema.TaggedError<
   ParseWorkerDied,
@@ -24,16 +16,6 @@ export class ParseFailed extends Schema.TaggedError<
 >()("ParseFailed", {
   message: Schema.String,
 }) {}
-
-export class ParseSuperseded extends Schema.TaggedError<
-  ParseSuperseded,
-  { readonly brand: unique symbol }
->()("ParseSuperseded", {
-  path: Schema.String,
-  generation: Schema.Int,
-}) {}
-
-export type ParseError = ParseWorkerDied | ParseFailed | ParseSuperseded;
 
 export interface ParseRequest {
   path: string;
@@ -50,35 +32,9 @@ export interface ParseReply {
 export interface ParseClient {
   parse(
     request: ParseRequest,
-    isCurrent?: () => boolean,
-  ): Effect.Effect<ParseReply, ParseError>;
+  ): Effect.Effect<ParseReply, ParseWorkerDied | ParseFailed>;
 }
 
-export interface IndexClient {
-  readonly connections: Stream.Stream<number>;
-  index(
-    appId: string,
-    request: IndexRequest,
-  ): Effect.Effect<IndexAnswer, ParseError>;
-  restore(appId: string): Effect.Effect<RestoredPath[], ParseError>;
-  records(
-    appId: string,
-    paths: readonly string[],
-  ): Effect.Effect<AnchoredRecord[], ParseError>;
-  document(
-    appId: string,
-    path: string,
-  ): Effect.Effect<CitationDocumentRecord | null, ParseError>;
-  move(
-    appId: string,
-    oldPath: string,
-    path: string,
-  ): Effect.Effect<void, ParseError>;
-  drop(appId: string, path: string): Effect.Effect<void, ParseError>;
-  clear(appId: string): Effect.Effect<void, ParseError>;
-}
-
-export interface CitationParseClient extends ParseClient, IndexClient {}
-
+/** Decode the scanner-owned JSON once, after the RPC success envelope. */
 export const decodeParseReply = (json: string): ParseReply =>
   JSON.parse(json) as ParseReply;

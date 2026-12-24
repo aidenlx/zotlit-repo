@@ -1,3 +1,5 @@
+// The parity suite: every plan and every chunk size gives the complete Query
+// Result of the forced scan. The queries come from `scenario-queries.ts`.
 import { Cause, Effect, Exit } from "effect";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
@@ -9,32 +11,34 @@ import type { ScenarioDatabase } from "@zotlit/db-testing/scenario";
 import { connectClient } from "@zotlit/db/client/node";
 import type { NodeDatabaseClient } from "@zotlit/db/client/node";
 
-import { ATTACHMENT_SCENARIO_QUERIES } from "./__fixtures__/attachment-scenario-queries.ts";
-import {
-  PAGED_MARK_QUERIES,
-  seedPagedMarks,
-} from "./__fixtures__/paged-marks.ts";
-import { RELATION_SCENARIO_QUERIES } from "./__fixtures__/relation-scenario-queries.ts";
-import type { ScenarioQuery } from "./__fixtures__/scenario-queries.ts";
-import {
-  PINNED_FILTERS,
-  SCENARIO_QUERIES,
-} from "./__fixtures__/scenario-queries.ts";
-import type { RunOptions } from "./__fixtures__/test-helpers.ts";
-import { runEffect } from "./__fixtures__/test-helpers.ts";
-import type { ItemQueryRequest } from "./index.ts";
+import { ATTACHMENT_SCENARIO_QUERIES } from "./attachment-scenario-queries.ts";
 import {
   ATTACHMENTS,
   AttachmentFileResolver,
   collectQuery,
   ITEMS,
 } from "./index.ts";
+import type { ItemQueryRequest } from "./index.ts";
+import { RELATION_SCENARIO_QUERIES } from "./relation-scenario-queries.ts";
+import { PINNED_FILTERS, SCENARIO_QUERIES } from "./scenario-queries.ts";
+import type { ScenarioQuery } from "./scenario-queries.ts";
 import { ItemQueryScheduler } from "./scheduler.ts";
+import { runEffect } from "./test-helpers.ts";
+import type { RunOptions } from "./test-helpers.ts";
 
 type Tuning = NonNullable<RunOptions["tuning"]>;
 
+/** The oracle: the Library scan at the production chunk sizes. */
 const FORCED_SCAN: Tuning = { forceScan: true };
 
+/**
+ * The plans and chunk sizes under test. The personal Library of the scenario
+ * has 15 `items` rows and the group Library has 3, so the cap ratios give
+ * caps of 3 and 0 Items (default), 15 and 3 (every set), 1 and 0, and 5 and 1.
+ * Each Library has its own cap: a query of both Libraries reads a candidate
+ * set in one Library and scans the other when a set is within one cap only,
+ * as the Tag `to-read` is at the default ratio.
+ */
 const PLANS: readonly { name: string; tuning: Tuning }[] = [
   { name: "the default plan", tuning: {} },
   { name: "every candidate set within the cap", tuning: { capRatio: 1 } },
@@ -68,6 +72,10 @@ const PLANS: readonly { name: string; tuning: Tuning }[] = [
   },
 ];
 
+/**
+ * The pause methods under test, each with small chunks so that a run has many
+ * operations. Semantic parity runs use a scheduler with no pauses.
+ */
 const PAUSE_METHODS: readonly {
   name: string;
   scheduler: () => ItemQueryScheduler;
@@ -75,6 +83,7 @@ const PAUSE_METHODS: readonly {
   {
     name: "a MessageChannel pause after several operations",
     scheduler: () => {
+      // A counter in place of the clock, as in the test scheduler.
       let ticks = 0;
       return new ItemQueryScheduler({ budgetMs: 10, now: () => ticks++ });
     },
@@ -86,6 +95,7 @@ const PAUSE_METHODS: readonly {
   {
     name: "a setImmediate pause after every operation",
     scheduler: () => {
+      // A counter in place of the clock, as in the test scheduler.
       let ticks = 0;
       return new ItemQueryScheduler({
         budgetMs: 3,
@@ -118,11 +128,16 @@ afterAll(() => {
 
 let annotated: ScenarioDatabase<NodeDatabaseClient> | undefined;
 
+/** The scenario with Annotations, opened on first use. No test writes to it. */
 const annotatedScenario = (): ScenarioDatabase<NodeDatabaseClient> =>
   (annotated ??= databases.use(
     openScenarioDatabase(connectClient, { annotations: true }),
   ));
 
+/**
+ * The complete outcome of one run in its wire form: the Query Result, or the
+ * typed failure. A defect or an interruption fails the test.
+ */
 async function outcome(
   query: ScenarioQuery,
   tuning: Tuning,
@@ -157,6 +172,7 @@ async function outcome(
   });
 }
 
+/** A value as JSON gives it back: a Temporal value becomes its ISO string. */
 const wire = (value: unknown): unknown => JSON.parse(JSON.stringify(value));
 
 async function expectParity(query: ScenarioQuery): Promise<unknown> {
@@ -216,6 +232,7 @@ describe("parity of every plan with the forced scan", () => {
     });
 
     it.runIf(highest)("pins the matches of filters of the list only", () => {
+      // One key-order query of each pinned filter carries its matches.
       expect(SCENARIO_QUERIES.filter((query) => query.matches)).toHaveLength(
         PINNED_FILTERS.length,
       );
@@ -229,6 +246,7 @@ describe("parity of every plan with the forced scan", () => {
     },
   );
 
+  // A query with pinned matches also checks the forced scan against the seed.
   it.each(
     scenarioQueries.flatMap(({ matches, ...query }) =>
       matches ? [{ ...query, matches }] : [],
@@ -241,6 +259,7 @@ describe("parity of every plan with the forced scan", () => {
   });
 });
 
+/** The Indexed Keys of a Query Result, sorted. */
 function indexedKeys(outcome: unknown): string[] {
   const { result } = outcome as { result: { rows: { indexedKey: string }[] } };
   return result.rows.map((row) => row.indexedKey).sort();
@@ -275,6 +294,10 @@ function indexedKeys(outcome: unknown): string[] {
   );
 }
 
+/**
+ * The indexes of the pristine Zotero database that the Tag and field-value
+ * candidate statements use. An index affects speed only.
+ */
 const LEAF_INDEXES = ["itemTags_tagID", "itemData_fieldID", "itemData_valueID"];
 
 {
@@ -285,6 +308,7 @@ const LEAF_INDEXES = ["itemTags_tagID", "itemData_fieldID", "itemData_valueID"];
 
       beforeAll(() => {
         unindexed = openScenarioDatabase(connectClient);
+        // `drop index` fails for a name the database does not have.
         for (const index of LEAF_INDEXES)
           unindexed.sqlite.exec(`drop index "${index}"`);
       });
@@ -364,6 +388,8 @@ const LEAF_INDEXES = ["itemTags_tagID", "itemData_fieldID", "itemData_valueID"];
   });
 }
 
+// Failure modes: a property suffix can hide a dotted source name; an existing
+// prefix keeps its property meaning even when the dotted name also exists.
 it.each(["review.length", "custom.review.length"])(
   "preserves source-dependent property resolution for %s in every plan",
   async (access) => {
@@ -437,42 +463,6 @@ it.each(["review.length", "custom.review.length"])(
 }
 
 {
-  it.each(PAGED_MARK_QUERIES)(
-    "keeps scan parity for $name",
-    async ({ dataset, request, lengths }) => {
-      using source = openScenarioDatabase(connectClient, { annotations: true });
-      seedPagedMarks(source.sqlite);
-      const query = collectQuery(dataset, {
-        ...request,
-        libraries: [SCENARIO_LIBRARIES.personal],
-      });
-      const oracle = await runEffect(query, {
-        client: source.db,
-        tuning: FORCED_SCAN,
-        scheduler: new ItemQueryScheduler({ budgetMs: Infinity }),
-      });
-      if (oracle.exit._tag === "Failure") throw Cause.squash(oracle.exit.cause);
-      expect(
-        Object.fromEntries(
-          oracle.exit.value.rows!.map((row) => [
-            row.values.key,
-            row.values["annotations.length"],
-          ]),
-        ),
-      ).toMatchObject(lengths);
-      for (const { name, tuning } of PLANS) {
-        const actual = await runEffect(query, {
-          client: source.db,
-          tuning,
-          scheduler: new ItemQueryScheduler({ budgetMs: Infinity }),
-        });
-        if (actual.exit._tag === "Failure")
-          throw Cause.squash(actual.exit.cause);
-        expect(actual.exit.value, name).toEqual(oracle.exit.value);
-      }
-    },
-  );
-
   it.runIf(highest).each(RELATION_SCENARIO_QUERIES)(
     "keeps scan parity for $name",
     async ({ dataset, request }) => {

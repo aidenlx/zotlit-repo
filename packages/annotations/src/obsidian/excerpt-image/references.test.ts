@@ -9,6 +9,7 @@ import { referencedExcerptPaths } from "./references.ts";
 
 const PATH = "Notes/Paper.md";
 
+/** A vault holding one note as `content`, whose metadata cache is stale. */
 function vaultWith(content: string) {
   const host = createObsidianHost({ [PATH]: content });
   const resolve = vi.fn((path: string, _source: string) => ({ path }));
@@ -21,6 +22,7 @@ function vaultWith(content: string) {
   return { host, resolve };
 }
 
+/** The referenced paths of the note at {@link PATH}, read through the host's tags. */
 const referenced = (host: ReturnType<typeof vaultWith>["host"]) =>
   referencedExcerptPaths(host.file(PATH)).pipe(
     Effect.provide(
@@ -43,8 +45,7 @@ it.effect("reads the links of an open note's unsaved text", () =>
     const { host } = vaultWith("![[Images/saved.png]]");
     host.openInEditor(host.file(PATH)).edit("![[Images/typed.png]]");
 
-    const referencedResult = yield* referenced(host);
-    expect(referencedResult).toEqual(["Images/typed.png"]);
+    expect(yield* referenced(host)).toEqual(["Images/typed.png"]);
   }),
 );
 

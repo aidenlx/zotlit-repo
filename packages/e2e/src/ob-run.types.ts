@@ -2,6 +2,7 @@ import type { readQueryViewUntil } from "./note-query-view.ts";
 import type * as Cli from "./obsidian-cli.ts";
 import { obRun } from "./obsidian-cli.ts";
 
+// Typecheck is the seam: these calls are compiled, never executed.
 function proofs() {
   // @ts-expect-error Query View reads take typed callbacks.
   const queryViewReader: Parameters<typeof readQueryViewUntil>[1] =
@@ -12,20 +13,8 @@ function proofs() {
   );
   void obRun("vault", ({ zotlit }) => {
     // @ts-expect-error Removed service members must fail before a desktop run.
-    void zotlit.services.noSuchService;
+    return zotlit.services.noSuchService;
   });
-  void obRun(
-    "vault",
-    ({ reader }) =>
-      reader.services.bridge.runSync(reader.services.settings.current)[
-        "log.to-file"
-      ],
-  );
-  void obRun("vault", ({ reader }) => {
-    // @ts-expect-error ZotLit's services are absent from ZotLit Reader's.
-    void reader.services.zoteroPref;
-  });
-  void obRun("vault", ({ page }) => page.reader.viewType);
   // @ts-expect-error Args follow the callback's declared input.
   void obRun("vault", (_, args: { path: string }) => args.path, { path: 1 });
   // @ts-expect-error A Map cannot cross the JSON transport.
@@ -35,6 +24,7 @@ function proofs() {
 }
 void proofs;
 
+// Only typed callbacks cross the public eval boundary.
 type LegacyEvalExports = Extract<
   keyof typeof Cli,
   | "obEval"

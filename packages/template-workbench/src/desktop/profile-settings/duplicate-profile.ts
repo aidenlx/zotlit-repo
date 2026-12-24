@@ -1,3 +1,4 @@
+// Duplicate a Profile and open the copy through the shared workbench flow.
 import { Effect } from "effect";
 
 import {
@@ -9,7 +10,7 @@ import { PluginHost } from "@zotlit/obsidian-kit/plugin-host.ts";
 import type { ProfileSelector } from "@zotlit/obsidian-kit/profile-stamp.ts";
 import * as m from "@zotlit/plugin-messages/messages.ts";
 
-import { Customize } from "#desktop/view/customize.ts";
+import { Customize } from "#desktop/local-bridge/customize.ts";
 
 export const duplicateProfileToWorkbench = Effect.fn(
   "duplicateProfileToWorkbench",
@@ -17,7 +18,7 @@ export const duplicateProfileToWorkbench = Effect.fn(
   const profile = yield* Profile;
   const source = yield* profile.resolveProfile(selector);
   if (!source)
-    return yield* ProfileOperationError.make({
+    return yield* new ProfileOperationError({
       message: `Unknown Profile: ${selector}`,
       cause: undefined,
     });

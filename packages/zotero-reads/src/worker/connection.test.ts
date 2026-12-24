@@ -1,25 +1,24 @@
-import { it } from "@effect/vitest";
-import { Effect, Schema } from "effect";
+import { Effect, Exit } from "effect";
 import type { DatabaseSync } from "node:sqlite";
-import { describe, expect } from "vitest";
+import { describe, expect, it } from "vitest";
 
 import { getLibraries, getSchemaVersions } from "@zotlit/db";
-import { countStatements, createFixtureSchema } from "@zotlit/db-testing";
+import { countStatements } from "@zotlit/db-testing";
 import { openScenarioDatabase } from "@zotlit/db-testing/scenario";
 import type { ScenarioDatabaseOptions } from "@zotlit/db-testing/scenario";
 import { createClient, connectClient } from "@zotlit/db/client/node";
 import { ItemQueryDatabase, readLibraries } from "@zotlit/db/item-query";
 import { collectQuery, ITEMS } from "@zotlit/item-query";
 
-import { validateClient, webApiSourceIdentity } from "./connection.ts";
+import { validateClient } from "./connection.ts";
 
-import { SourceIdentitySchema } from "#contract/source-identity.ts";
 import { nodeClient } from "#desktop/node-client.ts";
 
 interface Copy {
   readonly name: string;
   readonly options?: ScenarioDatabaseOptions;
   readonly alter?: (sqlite: DatabaseSync) => void;
+  /** The schema of a plain SQLite database, in place of the scenario copy. */
   readonly ddl?: string;
 }
 
@@ -31,6 +30,7 @@ function stampUserdata(version: number) {
   };
 }
 
+/** Copies that both ZoteroReads and Item Query read. */
 const READABLE: readonly Copy[] = [
   { name: "the Zotero 10 layout" },
   { name: "the lowest layout", options: { layout: "lowest" } },
@@ -51,6 +51,7 @@ const READABLE: readonly Copy[] = [
   },
 ];
 
+/** Copies that neither ZoteroReads nor Item Query reads. */
 const UNREADABLE: readonly Copy[] = [
   {
     name: "a copy without fieldsCombined.custom",
@@ -67,6 +68,7 @@ const UNREADABLE: readonly Copy[] = [
   },
 ];
 
+/** Files that are no Zotero database: both refuse them. */
 const NOT_ZOTERO: readonly Copy[] = [
   { name: "an empty database", ddl: "" },
   { name: "a database with only a foo table", ddl: "create table foo (id)" },
@@ -86,17 +88,21 @@ function open({ options, alter, ddl }: Copy) {
   return copy;
 }
 
-const zoteroReadsValidates = Effect.fnUntraced(function* (copy: Copy) {
+/** Whether ZoteroReads validates a fresh client of `copy`. */
+function zoteroReadsValidates(copy: Copy): boolean {
   using scenario = open(copy);
-  return yield* Effect.isSuccess(validateClient(nodeClient(scenario.db)));
-});
+  return Exit.isSuccess(
+    Effect.runSyncExit(validateClient(nodeClient(scenario.db))),
+  );
+}
 
-const itemQueryReads = Effect.fnUntraced(function* (copy: Copy) {
+/** Whether Item Query reads every Library of a fresh client of `copy`. */
+async function itemQueryReads(copy: Copy): Promise<boolean> {
   using scenario = open(copy);
-  return yield* Effect.isSuccess(
+  const exit = await Effect.runPromiseExit(
     Effect.provideService(
       Effect.gen(function* () {
-        const libraries = yield* readLibraries;
+        const libraries = yield* readLibraries();
         return yield* collectQuery(ITEMS, {
           libraries: libraries.map(({ libraryID, groupID }) => ({
             libraryID,
@@ -110,112 +116,62 @@ const itemQueryReads = Effect.fnUntraced(function* (copy: Copy) {
       { client: scenario.db },
     ),
   );
-});
+  return Exit.isSuccess(exit);
+}
 
 describe("validateClient and Item Query", () => {
-  it.effect.each(READABLE)("both read $name", (copy) =>
-    Effect.gen(function* () {
-      const zoteroReadsValidatesResult = yield* zoteroReadsValidates(copy);
-      expect(zoteroReadsValidatesResult).toBe(true);
-      const itemQueryReadsResult = yield* itemQueryReads(copy);
-      expect(itemQueryReadsResult).toBe(true);
-    }),
-  );
+  it.each(READABLE)("both read $name", async (copy) => {
+    expect(zoteroReadsValidates(copy)).toBe(true);
+    expect(await itemQueryReads(copy)).toBe(true);
+  });
 
-  it.effect.each(UNREADABLE)("both refuse $name", (copy) =>
-    Effect.gen(function* () {
-      const zoteroReadsValidatesResult = yield* zoteroReadsValidates(copy);
-      expect(zoteroReadsValidatesResult).toBe(false);
-      const itemQueryReadsResult = yield* itemQueryReads(copy);
-      expect(itemQueryReadsResult).toBe(false);
-    }),
-  );
+  it.each(UNREADABLE)("both refuse $name", async (copy) => {
+    expect(zoteroReadsValidates(copy)).toBe(false);
+    expect(await itemQueryReads(copy)).toBe(false);
+  });
 
-  it.effect.each(NOT_ZOTERO)("both refuse $name", (copy) =>
-    Effect.gen(function* () {
-      const zoteroReadsValidatesResult = yield* zoteroReadsValidates(copy);
-      expect(zoteroReadsValidatesResult).toBe(false);
-      const itemQueryReadsResult = yield* itemQueryReads(copy);
-      expect(itemQueryReadsResult).toBe(false);
-    }),
-  );
+  it.each(NOT_ZOTERO)("both refuse $name", async (copy) => {
+    expect(zoteroReadsValidates(copy)).toBe(false);
+    expect(await itemQueryReads(copy)).toBe(false);
+  });
 
-  it.effect.each(NOT_ZOTERO)("refuses $name as not a Zotero database", (copy) =>
-    Effect.gen(function* () {
-      using plain = open(copy);
+  it.each(NOT_ZOTERO)("refuses $name as not a Zotero database", (copy) => {
+    using plain = open(copy);
 
-      expect(
-        (yield* Effect.flip(validateClient(nodeClient(plain.db)))).message,
-      ).toBe(
-        "This file is not a Zotero database. Check the Zotero data directory in ZotLit settings.",
-      );
-    }),
-  );
+    expect(() => Effect.runSync(validateClient(nodeClient(plain.db)))).toThrow(
+      "This file is not a Zotero database. Check the Zotero data directory in ZotLit settings.",
+    );
+  });
 
-  it.effect(
-    "refuses a copy the readers cannot read with the layout error",
-    () =>
-      Effect.gen(function* () {
-        using scenario = open(UNREADABLE[0]!);
+  it("refuses a copy the readers cannot read with the layout error", () => {
+    using scenario = open(UNREADABLE[0]!);
 
-        const error = yield* Effect.flip(
-          validateClient(nodeClient(scenario.db)),
-        );
-        expect(error).toMatchObject({
-          _tag: "ItemQueryLayoutError",
-          missing: [{ table: "fieldsCombined", column: "custom" }],
-        });
-      }),
-  );
-
-  it.effect(
-    "reads the layout of a copy once for validation, the stamps, and the Library readers",
-    () =>
-      Effect.gen(function* () {
-        using scenario = openScenarioDatabase(connectClient);
-        const statements = countStatements(scenario.sqlite);
-
-        yield* validateClient(nodeClient(scenario.db));
-        const validated = statements();
-        getSchemaVersions(scenario.db);
-        getLibraries(scenario.db);
-        yield* Effect.provideService(readLibraries, ItemQueryDatabase, {
-          client: scenario.db,
-        });
-
-        expect(validated).toBe(2);
-        expect(statements()).toBe(validated + 2);
-      }),
-  );
-});
-
-describe("the source identity of the Web API source", () => {
-  it.effect("names a replica with no account rows web-api:unsynced", () =>
-    Effect.gen(function* () {
-      const client = createClient(":memory:");
-      createFixtureSchema(client.$client);
-      const identity = yield* webApiSourceIdentity(nodeClient(client).client);
-      client.$client.close();
-      expect(identity).toEqual({
-        kind: "web-api",
-        id: "web-api:unsynced",
-        userID: null,
-        username: null,
-      });
-      const decoded =
-        yield* Schema.decodeEffect(SourceIdentitySchema)(identity);
-      expect(decoded).toEqual(identity);
-    }),
-  );
-
-  it("refuses an id that its account does not give", () => {
     expect(() =>
-      Schema.decodeSync(SourceIdentitySchema)({
-        kind: "web-api",
-        id: "web-api:marker",
-        userID: 1,
-        username: "marker",
+      Effect.runSync(validateClient(nodeClient(scenario.db))),
+    ).toThrow(
+      expect.objectContaining({
+        _tag: "ItemQueryLayoutError",
+        missing: [{ table: "fieldsCombined", column: "custom" }],
       }),
-    ).toThrow("web-api:1");
+    );
+  });
+
+  it("reads the layout of a copy once for validation, the stamps, and the Library readers", () => {
+    using scenario = openScenarioDatabase(connectClient);
+    const statements = countStatements(scenario.sqlite);
+
+    Effect.runSync(validateClient(nodeClient(scenario.db)));
+    const validated = statements();
+    getSchemaVersions(scenario.db);
+    getLibraries(scenario.db);
+    Effect.runSync(
+      Effect.provideService(readLibraries(), ItemQueryDatabase, {
+        client: scenario.db,
+      }),
+    );
+
+    // Two layout statements, then one Library statement for each reader.
+    expect(validated).toBe(2);
+    expect(statements()).toBe(validated + 2);
   });
 });

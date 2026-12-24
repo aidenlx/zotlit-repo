@@ -1,6 +1,5 @@
 import type { DefaultLiteratureNoteProfile } from "#obsidian/profile/settings.ts";
-
-import "@zotlit/citations/__fixtures__/dom-parser.ts";
+// @vitest-environment happy-dom
 import * as NodeFileSystem from "@effect/platform-node/NodeFileSystem";
 import { it } from "@effect/vitest";
 import {
@@ -15,9 +14,15 @@ import {
 import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { describe, expect, vi } from "vitest";
+import { beforeAll, describe, expect, vi } from "vitest";
 
 import { STYLE_DEFAULT } from "@zotlit/citations/core/pandoc/citation-style.ts";
+import {
+  DropdownComponent,
+  ExtraButtonComponent,
+  renderRow,
+} from "@zotlit/obsidian-kit/__mocks__/obsidian.ts";
+import { stubService } from "@zotlit/plugin-kernel/__fixtures__/service-stub.ts";
 import * as m from "@zotlit/plugin-messages/messages.ts";
 import {
   failureOf,
@@ -26,6 +31,7 @@ import {
 import type { Settings } from "@zotlit/plugin-services/core/settings/schema.ts";
 import { ZoteroPref } from "@zotlit/plugin-services/core/zotero-pref/service.ts";
 import type { ZoteroPrefSnapshot } from "@zotlit/plugin-services/core/zotero-pref/service.ts";
+import type { SettingTabContext } from "@zotlit/plugin-services/obsidian/setting-tab/context.ts";
 import {
   PluginSettings,
   RESET_SETTING,
@@ -33,24 +39,33 @@ import {
 } from "@zotlit/plugin-services/obsidian/settings/service.ts";
 
 import {
-  referencesStyleRow,
+  referencesStyleDefinition,
   referencesStyleDescription,
 } from "./references-style-row.ts";
 
 import { scopedSettingTab } from "#__fixtures__/setting-tab.ts";
 import { defaults } from "#__fixtures__/settings.ts";
 
+/**
+ * Style folder reads a case holds in flight, the folders it refuses to list,
+ * the folders read so far, and the reads whose end a case awaits, by folder
+ * path.
+ */
 interface StyleReads {
   readonly held: Map<string, Deferred.Deferred<void>>;
   readonly denied: Set<string>;
   readonly started: Set<string>;
-  readonly notify: () => void;
   readonly ended: Map<
     string,
     Deferred.Deferred<Exit.Exit<string[], PlatformError.PlatformError>>
   >;
 }
 
+/**
+ * The Node file system, with each styles folder read going through `reads`: a
+ * held read waits for its release, a denied folder refuses to be listed, and
+ * an awaited read reports how it ended.
+ */
 const styleFileSystem = (reads: StyleReads) =>
   Layer.effect(
     FileSystem.FileSystem,
@@ -60,7 +75,6 @@ const styleFileSystem = (reads: StyleReads) =>
         readDirectory: (path, options) =>
           Effect.gen(function* () {
             reads.started.add(path);
-            reads.notify();
             const held = reads.held.get(path);
             if (held) yield* Deferred.await(held);
             if (reads.denied.has(path))
@@ -88,6 +102,12 @@ const CHICAGO = {
   title: "Chicago",
 };
 
+beforeAll(() => {
+  globalThis.createEl = ((tag: string) =>
+    document.createElement(tag)) as typeof createEl;
+});
+
+/** Settings whose default Profile binds `style` as its References style. */
 const withStyle = (style: string | null): Settings => ({
   ...defaults,
   "note.default-profile": {
@@ -99,6 +119,7 @@ const withStyle = (style: string | null): Settings => ({
   },
 });
 
+/** A CSL file shaped like the ones Zotero installs. */
 const cslXml = ({ id, title }: { id: string; title: string }) =>
   [
     '<?xml version="1.0" encoding="utf-8"?>',
@@ -107,18 +128,28 @@ const cslXml = ({ id, title }: { id: string; title: string }) =>
     "</style>",
   ].join("\n");
 
+/** A Zotero data folder of its own, removed when the case ends. */
 const dataFolder = Effect.acquireRelease(
   Effect.promise(() => mkdtemp(join(tmpdir(), "zotlit-styles-row-"))),
   (dir) => Effect.promise(() => rm(dir, { recursive: true, force: true })),
 );
 
+/** Install `style` into the data folder `dir`, as Zotero does. */
 const install = (dir: string, style: { id: string; title: string }) =>
   Effect.promise(async () => {
     await mkdir(join(dir, "styles"), { recursive: true });
     await writeFile(join(dir, "styles", `${style.title}.csl`), cslXml(style));
   });
 
+/** Wait until `assert` passes: the row reads the folder on real time. */
+const eventually = (assert: () => void) =>
+  Effect.promise(() => vi.waitFor(assert, { timeout: 2000, interval: 5 }));
+
 describe("References style row", () => {
+  /**
+   * The rendered row over a Zotero data folder at `dataDir` and settings that
+   * start as `settings`; `write` answers a choice.
+   */
   const setup = Effect.fn("setup")(function* (
     dataDir: string,
     {
@@ -126,41 +157,16 @@ describe("References style row", () => {
       write = () => Effect.void,
     }: {
       settings?: Settings;
+      /** Answers the default Profile bindings a choice writes. */
       write?: (
         bindings: DefaultLiteratureNoteProfile["bindings"],
       ) => Effect.Effect<void, SettingsMutationError>;
     } = {},
   ) {
-    const waiters = new Set<() => void>();
-    const notify = () => {
-      for (const check of waiters) check();
-    };
-    const passes = (assert: () => void) => {
-      try {
-        assert();
-        return true;
-      } catch {
-        return false;
-      }
-    };
-    const eventually = (assert: () => void) =>
-      Effect.callback<void>((resume) => {
-        const check = () => {
-          if (!passes(assert)) return;
-          waiters.delete(check);
-          resume(Effect.void);
-        };
-        waiters.add(check);
-        check();
-        return Effect.sync(() => {
-          waiters.delete(check);
-        });
-      });
     const reads: StyleReads = {
       held: new Map(),
       denied: new Set(),
       started: new Set(),
-      notify,
       ended: new Map(),
     };
     const snapshot: ZoteroPrefSnapshot = {
@@ -172,7 +178,6 @@ describe("References style row", () => {
       dataDir,
       databasePath: join(dataDir, "zotero.sqlite"),
       sourceId: null,
-      acceptedSourceIds: [],
       baseAttachmentPath: null,
       httpPort: null,
     };
@@ -190,9 +195,7 @@ describe("References style row", () => {
               const next = typeof patch === "function" ? patch(current) : patch;
               const profile = next["note.default-profile"];
               if (profile !== undefined && profile !== RESET_SETTING)
-                yield* write(profile.bindings).pipe(
-                  Effect.ensuring(Effect.sync(notify)),
-                );
+                yield* write(profile.bindings);
               return current;
             }),
         }),
@@ -202,38 +205,40 @@ describe("References style row", () => {
         }),
       ),
     );
-    const scoped = (yield* scopedSettingTab(services)).tab;
-    const { tab, runs } = recordingRuns({
-      ...scoped,
-      run: (effect, label) =>
-        scoped.run(effect.pipe(Effect.ensuring(Effect.sync(notify))), label),
-    });
-    let selection = "";
-    let titles: string[] = [];
-    let updates = 0;
-    const row = referencesStyleRow(tab, (state) => {
-      selection = state.selected;
-      titles = state.options.slice(1).map((option) => option.label);
-      updates++;
-      notify();
-    });
-    yield* Effect.addFinalizer(() => Effect.sync(row.close));
+    const { tab, runs } = recordingRuns(
+      (yield* scopedSettingTab(services)).tab,
+    );
+    const ctx = stubService<SettingTabContext>("SettingTabContext", { tab });
+    const setting = renderRow(referencesStyleDefinition(ctx));
+    yield* Effect.addFinalizer(() => Effect.sync(() => setting.cleanup?.()));
+    const dropdown = setting.components.find(
+      (control) => control instanceof DropdownComponent,
+    );
+    const refresh = setting.components.find(
+      (control) => control instanceof ExtraButtonComponent,
+    );
+    if (!dropdown || !refresh) throw new Error("Expected the style controls");
+    const paint = vi.spyOn(dropdown.selectEl, "replaceChildren");
     return {
-      eventually,
-      select: row.select,
-      selection: () => selection,
-      refresh: row.refresh,
+      dropdown,
+      refresh,
+      /** The handler Effects the row started, with how each ended. */
       runs,
+      /** The styles folder reads, which a case holds or refuses. */
       reads,
+      /** The data folder the Zotero preferences resolve to. */
       moveDataFolder: (dir: string) =>
         SubscriptionRef.update(pref, (current) => ({
           ...current,
           prefs: new Map(),
           dataDir: dir,
         })),
+      /** Settings as vault sync rewrites them while the tab stays open. */
       store: (next: Settings) => SubscriptionRef.set(stored, next),
-      updates: () => updates,
-      titles: () => titles,
+      /** How many times the row has filled the dropdown so far. */
+      paints: () => paint.mock.calls.length,
+      /** The titles the dropdown offers after the embedded default. */
+      titles: () => dropdown.options.slice(1).map(({ label }) => label),
     };
   });
 
@@ -244,10 +249,8 @@ describe("References style row", () => {
       yield* install(dir, NATURE);
       const row = yield* setup(dir, { settings: withStyle(NATURE.id) });
 
-      yield* row.eventually(() =>
-        expect(row.titles()).toEqual(["APA", "Nature"]),
-      );
-      expect(row.selection()).toBe(NATURE.id);
+      yield* eventually(() => expect(row.titles()).toEqual(["APA", "Nature"]));
+      expect(row.dropdown.getValue()).toBe(NATURE.id);
     }),
   );
 
@@ -256,14 +259,12 @@ describe("References style row", () => {
       const dir = yield* dataFolder;
       yield* install(dir, APA);
       const row = yield* setup(dir);
-      yield* row.eventually(() => expect(row.titles()).toEqual(["APA"]));
+      yield* eventually(() => expect(row.titles()).toEqual(["APA"]));
 
       yield* install(dir, NATURE);
-      row.refresh();
+      row.refresh.click();
 
-      yield* row.eventually(() =>
-        expect(row.titles()).toEqual(["APA", "Nature"]),
-      );
+      yield* eventually(() => expect(row.titles()).toEqual(["APA", "Nature"]));
     }),
   );
 
@@ -272,13 +273,14 @@ describe("References style row", () => {
       const dir = yield* dataFolder;
       yield* install(dir, APA);
       const row = yield* setup(dir);
-      yield* row.eventually(() => expect(row.titles()).toEqual(["APA"]));
+      yield* eventually(() => expect(row.titles()).toEqual(["APA"]));
 
       row.reads.denied.add(join(dir, "styles"));
-      const before = row.updates();
-      row.refresh();
+      const painted = row.paints();
+      row.refresh.click();
 
-      yield* row.eventually(() => expect(row.updates()).toBe(before + 1));
+      // The row paints once the failed read has settled to a list.
+      yield* eventually(() => expect(row.paints()).toBe(painted + 1));
       expect(row.titles()).toEqual(["APA"]);
     }),
   );
@@ -294,8 +296,9 @@ describe("References style row", () => {
         yield* install(second, NATURE);
         yield* install(third, CHICAGO);
         const row = yield* setup(first);
-        yield* row.eventually(() => expect(row.titles()).toEqual(["APA"]));
+        yield* eventually(() => expect(row.titles()).toEqual(["APA"]));
 
+        // The read of the folder in between stays in flight until released.
         const held = yield* Deferred.make<void>();
         const ended =
           yield* Deferred.make<
@@ -305,15 +308,15 @@ describe("References style row", () => {
         row.reads.held.set(secondStyles, held);
         row.reads.ended.set(secondStyles, ended);
         yield* row.moveDataFolder(second);
-        yield* row.eventually(() =>
+        yield* eventually(() =>
           expect(row.reads.started.has(secondStyles)).toBe(true),
         );
         yield* row.moveDataFolder(third);
-        yield* row.eventually(() => expect(row.titles()).toEqual(["Chicago"]));
+        yield* eventually(() => expect(row.titles()).toEqual(["Chicago"]));
 
         yield* Deferred.succeed(held, undefined);
-        const value = yield* Deferred.await(ended);
-        expect(Exit.hasInterrupts(value)).toBe(true);
+        // The newer read ended the stale one, so its list never reaches the row.
+        expect(Exit.hasInterrupts(yield* Deferred.await(ended))).toBe(true);
         expect(row.titles()).toEqual(["Chicago"]);
       }),
   );
@@ -323,11 +326,11 @@ describe("References style row", () => {
       const dir = yield* dataFolder;
       yield* install(dir, APA);
       const row = yield* setup(dir);
-      yield* row.eventually(() => expect(row.titles()).toEqual(["APA"]));
+      yield* eventually(() => expect(row.titles()).toEqual(["APA"]));
 
       yield* row.store(withStyle(APA.id));
 
-      yield* row.eventually(() => expect(row.selection()).toBe(APA.id));
+      yield* eventually(() => expect(row.dropdown.getValue()).toBe(APA.id));
     }),
   );
 
@@ -339,12 +342,12 @@ describe("References style row", () => {
         (_bindings: DefaultLiteratureNoteProfile["bindings"]) => Effect.void,
       );
       const row = yield* setup(dir, { write });
-      yield* row.eventually(() => expect(row.titles()).toEqual(["APA"]));
+      yield* eventually(() => expect(row.titles()).toEqual(["APA"]));
 
-      row.select(APA.id);
-      row.select(STYLE_DEFAULT);
+      row.dropdown.choose(APA.id);
+      row.dropdown.choose(STYLE_DEFAULT);
 
-      yield* row.eventually(() =>
+      yield* eventually(() =>
         expect(
           write.mock.calls.map(
             ([bindings]) => bindings["citation.references-style"],
@@ -357,7 +360,7 @@ describe("References style row", () => {
   it.live("fails the style save under its label when the save fails", () =>
     Effect.gen(function* () {
       const dir = yield* dataFolder;
-      const failure = SettingsMutationError.make({
+      const failure = new SettingsMutationError({
         message: "disk full",
         cause: null,
       });
@@ -367,9 +370,9 @@ describe("References style row", () => {
       );
       const row = yield* setup(dir, { write });
 
-      row.select(STYLE_DEFAULT);
+      row.dropdown.choose(STYLE_DEFAULT);
 
-      yield* row.eventually(() => expect(row.runs).toHaveLength(1));
+      yield* eventually(() => expect(row.runs).toHaveLength(1));
       expect(
         write.mock.calls.map(
           ([bindings]) => bindings["citation.references-style"],
@@ -383,10 +386,10 @@ describe("References style row", () => {
 
 describe("referencesStyleDescription", () => {
   it("names the recovery step only when Zotero lacks the selection", () => {
-    expect(referencesStyleDescription(false)).toBe(
+    expect(referencesStyleDescription(false).textContent).toBe(
       m.settings_citation_references_style_desc(),
     );
-    expect(referencesStyleDescription(true)).toBe(
+    expect(referencesStyleDescription(true).textContent).toBe(
       m.settings_citation_references_style_warning(),
     );
   });

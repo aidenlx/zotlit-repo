@@ -3,8 +3,8 @@ import { describe, expect, it } from "vitest";
 
 import type { ItemFields } from "@zotlit/zotero-types";
 
-import type { TemplateCreator } from "./zt-template-item.ts";
 import { itemToTemplateBaseData, resolveItemCore } from "./zt-template-item.ts";
+import type { TemplateCreator } from "./zt-template-item.ts";
 
 import { USER_LIBRARY_ID } from "#lib/constants.ts";
 import { itemBaseFields, resolveVenue } from "#lib/zt-venue.ts";
@@ -78,6 +78,22 @@ describe("itemToTemplateBaseData", () => {
 
     expect(result.containerTitle).toBe("Tech Blog");
     expect(result.publicationTitle).toBe("Tech Blog");
+  });
+
+  it.each([
+    ["the multipart form of Zotero 11", "1850-03-00 March 1850"],
+    ["the text of an older Zotero", "March 1850"],
+  ])("parses the date fields of a patent from %s", (_, priorityDate) => {
+    const item = makeItem({
+      itemType: "patent",
+      priorityDate,
+      filingDate: "1851-02-03 1851-02-03",
+    });
+
+    const result = itemToTemplateBaseData({ item, tags: [] });
+
+    expect(String(result.originalDate)).toBe("1850-03");
+    expect(String(result.filingDate)).toBe("1851-02-03");
   });
 
   it("normalizes publisher aliases", () => {
@@ -228,6 +244,7 @@ describe("itemToTemplateBaseData", () => {
     expect(result.abstract).toBeNull();
     expect(result.abstractNote).toBeUndefined();
     expect("abstractNote" in result).toBe(false);
+    // Unaffected fields still come through.
     expect(result.title).toBe("A Study");
   });
 

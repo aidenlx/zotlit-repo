@@ -1,7 +1,9 @@
+// Generates src/field-labels.ts: Zotero's own field labels for the bundled locales.
 import { writeFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
 
-import schema from "@zotlit/zotero-types/schema.json" with { type: "json" };
+// oxlint-disable-next-line no-restricted-imports
+import schema from "../zotero-schema/schema.json" with { type: "json" };
 
 interface ZoteroSchema {
   readonly version: number;
@@ -12,6 +14,7 @@ interface ZoteroSchemaLocale {
   readonly fields: Readonly<Record<string, string>>;
 }
 
+/** Locales whose field labels are bundled with the plugin. */
 const LOCALES = ["en-US", "zh-CN"] as const;
 
 const packageRoot = resolve(import.meta.dirname, "..");

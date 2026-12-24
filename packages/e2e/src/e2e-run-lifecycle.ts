@@ -1,69 +1,46 @@
-import { afterAll, beforeAll, beforeEach } from "vitest";
-
-import { RESOURCE_PACK_ID } from "@zotlit/plugin-services/core/managed-binary/resource-pack.ts";
-import { pluginsOption } from "@zotlit/scripts/vault-plugins";
+import { cp, mkdir } from "node:fs/promises";
+import { join } from "node:path";
+import { afterAll, afterEach, beforeAll, expect } from "vitest";
 
 import { prepareRunWindow } from "./background-throttling.ts";
+import { assertDevBundleFresh } from "./bundle-freshness.ts";
 import {
   e2eVaultPath,
   runVaultScript,
   workspaceRoot,
 } from "./e2e-run-fixture.ts";
 import { availableLoopbackPort } from "./e2e-run-helpers.ts";
-import { cli, obRun, obRunUntil } from "./obsidian-cli.ts";
-import { registerRunVaultGuard } from "./run-vault-guard.ts";
-import { pluginStartupMs } from "./startup-record.ts";
-import {
-  clearVault,
-  installPlugins,
-  installWithoutEnabling,
-} from "./vault-script.ts";
+import { obRun, obRunUntil } from "./obsidian-cli.ts";
+import { clearVault } from "./vault-script.ts";
 
-let messages: typeof import("@zotlit/plugin-messages/messages.ts") | undefined;
-
+/** Shared End-to-end Run vault state for every area file. */
 export const run = {
   vaultId: "",
-  get m(): typeof import("@zotlit/plugin-messages/messages.ts") {
-    if (!messages) throw new Error("The e2e run has not started");
-    return messages;
-  },
+  m: undefined as unknown as typeof import("@zotlit/plugin-messages/messages.ts"),
   booksNotePath: "",
 };
-
-declare module "vitest" {
-  interface TaskMeta {
-    startupMs?: Record<string, number>;
-  }
-}
-
-const RUN_PLUGINS = pluginsOption.default.split(",");
-
-let firstLoadStartupMs: Record<string, number> | undefined;
 
 let initPromise: Promise<void> | null = null;
 let refCount = 0;
 
 async function bootstrap(): Promise<void> {
-  messages = await import("@zotlit/plugin-messages/messages.ts");
+  run.m = await import("@zotlit/plugin-messages/messages.ts");
+  await assertDevBundleFresh(workspaceRoot);
   await clearVault(runVaultScript, e2eVaultPath);
-  const plugins = await installPlugins(
-    workspaceRoot,
-    e2eVaultPath,
-    RUN_PLUGINS.join(","),
-  );
-  const pack = await installWithoutEnabling(
-    workspaceRoot,
-    e2eVaultPath,
-    RESOURCE_PACK_ID,
-  );
-  const created = await runVaultScript(["open", e2eVaultPath, plugins, pack]);
+  const pluginBundleDir = join(workspaceRoot, "apps", "obsidian", "dist-dev");
+  const e2ePluginDir = join(e2eVaultPath, ".obsidian", "plugins", "zotlit");
+  await mkdir(e2ePluginDir, { recursive: true });
+  await cp(pluginBundleDir, e2ePluginDir, { recursive: true });
+  const created = await runVaultScript(["open", e2eVaultPath]);
   run.vaultId = created.stdout.trim().split("\n")[0]!.trim();
-  await recordFirstLoad();
   await obRun(
     run.vaultId,
-    async ({ app, page }) => {
+    async ({ app }) => {
       app.vault.setConfig("nativeMenus", false);
-      await page.reader.setTakeover(false);
+      // Customize opens the Template Workbench in Obsidian, as on a device
+      // that remembered "Edit here in Obsidian". A build with the web
+      // Workbench asks for the destination first; its cases choose one.
+      app.saveLocalStorage("zotlit-profile-customization", "native");
     },
     undefined,
   );
@@ -124,13 +101,6 @@ async function bootstrap(): Promise<void> {
   );
 }
 
-async function recordFirstLoad(): Promise<void> {
-  firstLoadStartupMs = pluginStartupMs(
-    await cli([`vault=${run.vaultId}`, "dev:startup", "format=json"]),
-    RUN_PLUGINS,
-  );
-}
-
 async function teardown(): Promise<void> {
   try {
     await runVaultScript(["remove", e2eVaultPath, "--purge"]);
@@ -141,6 +111,7 @@ async function teardown(): Promise<void> {
   }
 }
 
+/** One vault per run: area files share bootstrap and teardown. */
 export function registerEndToEndRunHooks(): void {
   beforeAll(async () => {
     refCount++;
@@ -156,11 +127,61 @@ export function registerEndToEndRunHooks(): void {
     }
   }, 120000);
 
-  beforeEach(({ task }) => {
-    if (!firstLoadStartupMs) return;
-    task.meta.startupMs = firstLoadStartupMs;
-    firstLoadStartupMs = undefined;
+  // A case leaves no menu, dialog or popover open, and its notices go with
+  // it: a notice stays 4 s at the top right, over the toolbar the next case
+  // presses ("PDF Saved" after an export).
+  afterEach(async () => {
+    const left = await obRun(
+      run.vaultId,
+      async ({ app, page }) => {
+        const { until } = page;
+        const docs = () => [
+          document,
+          ...(
+            app.workspace as import("obsidian").Workspace & {
+              floatingSplit: { children: { win: Window }[] };
+            }
+          ).floatingSplit.children.map((split) => split.win.document),
+        ];
+        const notices = () =>
+          docs().flatMap((doc) => [
+            ...doc.querySelectorAll<HTMLElement>(".notice"),
+          ]);
+        for (const notice of notices()) notice.click();
+        await until("notices hide", () => notices().length === 0, 2000);
+        const open = () =>
+          docs().flatMap((doc) => [
+            ...doc.querySelectorAll<HTMLElement>(
+              ".menu, .modal-container, .zt-pinned-popover",
+            ),
+          ]);
+        const left = open().map(
+          (el) =>
+            `${
+              el.matches(".zt-pinned-popover")
+                ? "popover"
+                : el.classList.contains("menu")
+                  ? "menu"
+                  : "dialog"
+            }: ${el.textContent.trim().slice(0, 60)}`,
+        );
+        for (const doc of docs()) page.closePopovers(doc);
+        await until(
+          "menus and dialogs close",
+          async () => {
+            if (open().length === 0) return true;
+            await page.menuReady();
+            activeDocument.body.dispatchEvent(
+              new KeyboardEvent("keydown", { key: "Escape", bubbles: true }),
+            );
+            return false;
+          },
+          5000,
+        );
+        return left;
+      },
+      undefined,
+    );
+    expect(left, "menus, dialogs and popovers the case left open").toEqual([]);
   });
-
-  registerRunVaultGuard(() => run.vaultId);
 }

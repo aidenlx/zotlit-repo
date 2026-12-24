@@ -1,12 +1,17 @@
 import type { WorkbenchHostDeps } from "#__fixtures__/view.ts";
-import { Exit, Stream } from "effect";
+import { Effect, Exit, Stream } from "effect";
+import type { TFile } from "obsidian";
 import type { App, WorkspaceLeaf } from "obsidian";
-import { TFile } from "obsidian";
 import { beforeEach, expect, it, vi } from "vitest";
 
 import { exitOf } from "@zotlit/obsidian-kit/__fixtures__/view-runner.ts";
 // @vitest-environment happy-dom
-import { Modal } from "@zotlit/obsidian-kit/__mocks__/obsidian.ts";
+import {
+  ButtonComponent,
+  Modal,
+  TextComponent,
+  controlsOf,
+} from "@zotlit/obsidian-kit/__mocks__/obsidian.ts";
 import { makeViewRunner } from "@zotlit/obsidian-kit/view-runner.ts";
 import { stubService } from "@zotlit/plugin-kernel/__fixtures__/service-stub.ts";
 import { valueOr } from "@zotlit/plugin-kernel/effect-bridge.ts";
@@ -15,19 +20,17 @@ import * as m from "@zotlit/plugin-messages/messages.ts";
 import type { CreateSharedPartialOptions } from "./new-partial.ts";
 import type { SharedPartialActions } from "./new-partial.ts";
 
-import {
-  partialNameField as nameField,
-  partialPromptButton as button,
-} from "#__fixtures__/partial-prompt.ts";
 import { makeWorkbenchHost } from "#__fixtures__/view.ts";
-import { workbenchOpens } from "#__fixtures__/workbench-opens.ts";
+import { openTemplateWorkbench } from "#desktop/view/open.ts";
 import { createSharedPartialEffect } from "#desktop/view/partial-command.ts";
-import { TEMPLATE_WORKBENCH_VIEW_TYPE } from "#desktop/view/view.tsx";
 
-let opens = workbenchOpens();
+vi.mock("#desktop/view/open.ts", () => ({
+  openTemplateWorkbench: vi.fn(() => Effect.void),
+}));
+
+/** The Workbench leaf a create starts from. */
 const origin = stubService<WorkspaceLeaf>("WorkspaceLeaf", {
   updateHeader: vi.fn(),
-  getContainer: () => opens.container,
 });
 const app = stubService<App>("App", {
   workspace: stubService<App["workspace"]>("Workspace", {}),
@@ -37,7 +40,7 @@ function actions(taken: readonly string[] = []) {
   return {
     getPartialNames: () => taken,
     createPartial: vi.fn(async (name: string) =>
-      Object.assign(new TFile(), {
+      stubService<TFile>("TFile", {
         path: `templates/zotlit-partial.${name}.md`,
       }),
     ),
@@ -49,18 +52,15 @@ function partialFlow(
   template: SharedPartialActions,
   options: CreateSharedPartialOptions = {},
 ) {
-  const host = makeWorkbenchHost(
-    {
-      app,
-      templates: stubService<WorkbenchHostDeps["templates"]>("Template", {
-        ...template,
-        loaded: true,
-        getPartialDocuments: () => [],
-        "compile-status-changed": Stream.empty,
-      }),
-    },
-    { workspace: opens.workspace },
-  );
+  const host = makeWorkbenchHost({
+    app,
+    templates: stubService<WorkbenchHostDeps["templates"]>("Template", {
+      ...template,
+      loaded: true,
+      getPartialDocuments: () => [],
+      "compile-status-changed": Stream.empty,
+    }),
+  });
   const runner = makeViewRunner(host.registry);
   host.own(async () => await runner[Symbol.asyncDispose]());
   const exit = exitOf(runner.run(createSharedPartialEffect(app, options)));
@@ -76,25 +76,31 @@ const createSharedPartial = (
   options: CreateSharedPartialOptions = {},
 ) => partialFlow(app, template, options).result;
 
-let opened = Promise.withResolvers<Modal>();
-const openModal = Object.getOwnPropertyDescriptor(Modal.prototype, "open")!
-  .value as (this: Modal) => void;
-vi.spyOn(Modal.prototype, "open").mockImplementation(function (this: Modal) {
-  openModal.call(this);
-  opened.resolve(this);
-});
-
+/** The prompt the flow opened, with its body built. */
 async function prompt(): Promise<Modal> {
-  const modal = await opened.promise;
-  expect(Modal.instances).toEqual([modal]);
+  await vi.waitFor(() => expect(Modal.instances).toHaveLength(1));
+  const modal = Modal.instances[0]!;
   modal.onOpen();
   return modal;
 }
 
+function nameField(modal: Modal): TextComponent {
+  return [...modal.contentEl.querySelectorAll<HTMLElement>("label")]
+    .flatMap((label) => controlsOf(label.lastElementChild as HTMLElement))
+    .find((control) => control instanceof TextComponent)!;
+}
+
+function button(modal: Modal, text: string): ButtonComponent {
+  return controlsOf(
+    modal.modalEl.querySelector<HTMLElement>(".modal-button-container")!,
+  ).find(
+    (control) => control instanceof ButtonComponent && control.text === text,
+  ) as ButtonComponent;
+}
+
 beforeEach(() => {
   Modal.instances.length = 0;
-  opened = Promise.withResolvers<Modal>();
-  opens = workbenchOpens();
+  vi.mocked(openTemplateWorkbench).mockClear();
 });
 
 it("folds the typed name, names the file, and opens the partial in a split", async () => {
@@ -105,6 +111,7 @@ it("folds the typed name, names the file, and opens the partial in a split", asy
   });
   const modal = await prompt();
 
+  // The completion's query arrives folded, and the row names the file it makes.
   expect(nameField(modal).getValue()).toBe("Venue line");
   expect(modal.contentEl.textContent).toContain(
     m.partial_new_file({ file: "zotlit-partial.venue-line.md" }),
@@ -115,14 +122,10 @@ it("folds the typed name, names the file, and opens the partial in a split", asy
 
   await expect(flow).resolves.toBe("venue-line");
   expect(template.createPartial).toHaveBeenCalledWith("venue-line", {});
-  expect(opens.opened).toHaveLength(1);
-  const [{ from, ...open }] = opens.opened as [(typeof opens.opened)[number]];
-  expect(from).toBe(origin);
-  expect(open).toEqual({
-    place: "split",
-    type: TEMPLATE_WORKBENCH_VIEW_TYPE,
-    state: { file: "templates/zotlit-partial.venue-line.md" },
-  });
+  expect(openTemplateWorkbench).toHaveBeenCalledWith(
+    { path: "templates/zotlit-partial.venue-line.md" },
+    { explainUnsupported: false, from: { leaf: origin, place: "split" } },
+  );
 });
 
 it.each([
@@ -138,13 +141,13 @@ it.each([
   nameField(modal).type(typed);
   expect(modal.contentEl.textContent).toContain(message(typed));
 
+  // Create is refused, so the prompt stays up for a correction.
   button(modal, m.partial_new_action()).click();
   expect(template.createPartial).not.toHaveBeenCalled();
   expect(modal.isOpen).toBe(true);
 
   modal.onClose();
   await expect(flow).resolves.toBeNull();
-  expect(template.createPartial).not.toHaveBeenCalled();
 });
 
 it("leaves the workspace alone when the caller opens nothing", async () => {
@@ -164,7 +167,7 @@ it("leaves the workspace alone when the caller opens nothing", async () => {
     source: "{{ zt.authors }}",
     language: "eta",
   });
-  expect(opens.opened).toEqual([]);
+  expect(openTemplateWorkbench).not.toHaveBeenCalled();
 });
 
 it("answers null when the reader dismisses the prompt", async () => {
@@ -182,7 +185,7 @@ it("closes the name prompt when its Workbench closes", async () => {
   const flow = partialFlow(app, template);
   const modal = await prompt();
   await flow.close();
-  expect(modal.isOpen).toBe(false);
+  await vi.waitFor(() => expect(modal.isOpen).toBe(false));
   expect(template.createPartial).not.toHaveBeenCalled();
   expect(Exit.hasInterrupts(await flow.exit)).toBe(true);
 });

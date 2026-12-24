@@ -1,3 +1,4 @@
+// Per-leaf Library Tree controls and interruptible reads over the view services.
 import { useAtomValue } from "@effect/atom-react";
 import { Effect, Option } from "effect";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
@@ -14,7 +15,7 @@ import {
 } from "@zotlit/plugin-services/obsidian/library-scope/atoms.ts";
 import type { LibraryScopeState } from "@zotlit/plugin-services/obsidian/library-scope/service.ts";
 import { notedItemKeysAtom } from "@zotlit/plugin-services/obsidian/note-index/atoms.ts";
-import { QueryService } from "@zotlit/query-views/obsidian/item-query/service.ts";
+import { QueryService } from "@zotlit/query-views/desktop/item-query/service.ts";
 import {
   zoteroRevisionAtom,
   zoteroTreeUnavailableAtom,
@@ -25,7 +26,6 @@ import type {
   LibraryScope,
 } from "@zotlit/zotero-reads/contract/library-scope.ts";
 
-import type { LibraryNode, ReadingStateFacet } from "./document.ts";
 import {
   nodeCount,
   nodeKey,
@@ -34,8 +34,9 @@ import {
   tagNames,
   unreadCount,
 } from "./document.ts";
-import type { LibraryCounts, TreeLibrary } from "./tree.ts";
+import type { LibraryNode, ReadingStateFacet } from "./document.ts";
 import { collectionTree, sameLibrary } from "./tree.ts";
+import type { LibraryCounts, TreeLibrary } from "./tree.ts";
 
 export interface TreeSession {
   readonly node: LibraryNode;
@@ -43,6 +44,7 @@ export interface TreeSession {
   readonly all: boolean;
   readonly expanded: ReadonlySet<string>;
   readonly open: boolean;
+  /** Whether the researcher collapsed the tree beside a wide list. */
   readonly collapsed: boolean;
   readonly facets: readonly ReadingStateFacet[];
   readonly tags: readonly string[];
@@ -154,6 +156,7 @@ export function makeTreeModel() {
         )
       : Effect.succeed(null);
   });
+  // Read only while the item details show no paper and subscribe to it.
   const stats = viewRuntime.atom((get) => {
     get(revision);
     get(zoteroRevisionAtom);
@@ -168,6 +171,7 @@ export function makeTreeModel() {
       find: (key: string) =>
         noted.has(key) ? { path: key, basename: key } : null,
     };
+    // Has note is a vault condition over the same rows as every paper.
     const hasNote = nodeCount(node, ["has-note"], { scope, notes });
     return Effect.gen(function* () {
       const query = yield* QueryService;
@@ -248,6 +252,10 @@ export function makeTreeModel() {
 }
 export type TreeModel = ReturnType<typeof makeTreeModel>;
 
+/**
+ * What the item details count while no paper is selected: the papers of
+ * the tree node that pass each Reading State facet.
+ */
 export type LibraryStats = Readonly<Record<ReadingStateFacet, number>>;
 
 const readTree = (shown: readonly AvailableLibrary[]) =>
@@ -256,11 +264,8 @@ const readTree = (shown: readonly AvailableLibrary[]) =>
     const query = yield* QueryService;
     const paths = yield* Effect.gen(function* () {
       const snapshot = yield* reads.snapshot;
-      return yield* Effect.forEach(
-        shown,
-        ({ libraryID }) =>
-          snapshot.CollectionPaths({ libraryIDs: [libraryID] }),
-        { concurrency: 1 },
+      return yield* Effect.forEach(shown, ({ libraryID }) =>
+        snapshot.CollectionPaths({ libraryIDs: [libraryID] }),
       );
     }).pipe(
       Effect.scoped,

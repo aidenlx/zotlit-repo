@@ -1,10 +1,10 @@
 import { it } from "@effect/vitest";
-import { Effect, Option, Schema } from "effect";
+import { Effect, Schema } from "effect";
+import * as v from "valibot";
 import { describe, expect } from "vitest";
 
 import type { Library } from "@zotlit/db";
 
-import type { LibraryScope, ResolvedLibraryScope } from "./library-scope.ts";
 import {
   DEFAULT_LIBRARY_SCOPE,
   libraryScopeSchema,
@@ -12,7 +12,13 @@ import {
   sameResolution,
   selectorKeySchema,
 } from "./library-scope.ts";
+import type { LibraryScope, ResolvedLibraryScope } from "./library-scope.ts";
 
+/**
+ * Local library ids deliberately run against group-id order: group 200 sits at
+ * libraryID 3 and group 100 at libraryID 7, so a canonical-order assertion
+ * cannot pass by accident on database row order.
+ */
 const MY_LIBRARY: Library = {
   libraryID: 1,
   version: 0,
@@ -40,9 +46,8 @@ const GROUP_100: Library = {
 const ALL_LIBRARIES = [GROUP_200, MY_LIBRARY, GROUP_100];
 
 function parse(value: unknown): LibraryScope | null {
-  return Option.getOrNull(
-    Schema.decodeUnknownOption(libraryScopeSchema)(value),
-  );
+  const result = v.safeParse(libraryScopeSchema, value);
+  return result.success ? result.output : null;
 }
 
 describe("library scope validity", () => {
@@ -263,8 +268,7 @@ describe("selectorKeySchema", () => {
     ["group:4815", { type: "group", groupID: 4815 }],
   ] as const)("decodes %s to its selector", ([text, selector]) =>
     Effect.gen(function* () {
-      const decodeResult = yield* decode(text);
-      expect(decodeResult).toEqual(selector);
+      expect(yield* decode(text)).toEqual(selector);
     }),
   );
 

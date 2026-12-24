@@ -1,4 +1,6 @@
-import { Effect, Schema } from "effect";
+// The default Profile key of the plugin settings, and its write.
+import { Effect } from "effect";
+import * as v from "valibot";
 
 import { settingsSlice } from "@zotlit/plugin-services/core/settings/slice.ts";
 import type { SliceSettings } from "@zotlit/plugin-services/core/settings/slice.ts";
@@ -9,19 +11,27 @@ import type {
 
 import type { ResolvedLiteratureNoteProfileBindings } from "./bindings.ts";
 
-const defaultLiteratureNoteProfileSchema = Schema.Struct({
-  bindings: Schema.Struct({
-    "note.literature-folder": Schema.String,
-    "citation.references-style": Schema.NullOr(Schema.String),
-    "note.import-folder": Schema.String,
-    "note.import-colored-highlights": Schema.Boolean,
-    "note.import-annotations-as-template": Schema.Boolean,
+const defaultLiteratureNoteProfileSchema = v.pipe(
+  v.object({
+    bindings: v.pipe(
+      v.object({
+        "note.literature-folder": v.string(),
+        "citation.references-style": v.nullable(v.string()),
+        "note.import-folder": v.string(),
+        "note.import-colored-highlights": v.boolean(),
+        "note.import-annotations-as-template": v.boolean(),
+      }),
+      v.readonly(),
+    ),
   }),
-});
+  v.readonly(),
+);
 
-export type DefaultLiteratureNoteProfile =
-  typeof defaultLiteratureNoteProfileSchema.Type;
+export type DefaultLiteratureNoteProfile = v.InferOutput<
+  typeof defaultLiteratureNoteProfileSchema
+>;
 
+/** The built-in Profile is the total inheritance root for vault-local bindings. */
 export const DEFAULT_LITERATURE_NOTE_PROFILE = Object.freeze({
   bindings: Object.freeze({
     "note.literature-folder": "literatures",
@@ -42,6 +52,7 @@ declare module "@zotlit/plugin-services/core/settings/schema.ts" {
   interface SettingsRegistry extends SliceSettings<typeof profileSettings> {}
 }
 
+/** Merge `patch` into the default Profile's bindings. */
 export const updateDefaultLiteratureNoteProfileBindings = Effect.fn(
   "PluginSettings.updateDefaultLiteratureNoteProfileBindings",
 )(function* (

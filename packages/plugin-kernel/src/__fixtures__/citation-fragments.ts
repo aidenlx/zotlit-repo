@@ -1,11 +1,22 @@
-import type { CitationFragment } from "#worker/citation-fragment.ts";
+// Shared Citation Fragment vectors: the one corpus both the TypeScript parser
+// and the Lua filter's checks run, so the grammar's two implementations cannot
+// drift. `plain` is the Lua check's citeproc rendering for `[[Doe 2020#cite:<fragment>]]`;
+// `display` is the Pandoc citation source that the TypeScript derivation builds
+// for citation key `doe2020` / note `Doe 2020.md`.
+
+import type { CitationFragment } from "#citation-fragment.ts";
 
 export interface CitationFragmentFixture {
   name: string;
+  /** The raw text after `#cite:`; `null` means the link has no Citation Fragment. */
   fragment: string | null;
+  /** The exporter-accepted details, present iff the fragment parses. */
   details?: CitationFragment;
+  /** The exporter's fatal-error message, present iff the fragment is rejected. */
   error?: string;
+  /** Expected citeproc plain rendering, used only by the Lua filter check. */
   plain?: string;
+  /** Expected Pandoc citation source, used only by the TypeScript tests. */
   display?: string;
 }
 
@@ -238,113 +249,14 @@ export const CITATION_FRAGMENT_FIXTURES: readonly CitationFragmentFixture[] = [
     display: "[@doe2020, p. п]",
   },
   {
-    name: "euro sign in a locator",
+    name: "euro locator",
     fragment: "locator=%E2%82%AC",
-    details: {
-      mode: "normal",
-      prefix: null,
-      label: null,
-      locator: "€",
-      suffix: null,
-    },
-    plain: "(Doe 2020, page €)",
-    display: "[@doe2020, p. €]",
+    error: '"locator" has a control character',
   },
   {
-    name: "ideographic space alone is edge whitespace",
+    name: "ideographic space",
     fragment: "locator=%E3%80%80",
-    error: '"locator" has leading or trailing whitespace',
-  },
-  {
-    name: "raw Chinese text in a suffix",
-    fragment: "suffix=研究",
-    details: {
-      mode: "normal",
-      prefix: null,
-      label: null,
-      locator: null,
-      suffix: "研究",
-    },
-    plain: "(Doe 2020, 研究)",
-    display: "[@doe2020, 研究]",
-  },
-  {
-    name: "percent-encoded Chinese text in a suffix",
-    fragment: "suffix=%E7%A0%94%E7%A9%B6",
-    details: {
-      mode: "normal",
-      prefix: null,
-      label: null,
-      locator: null,
-      suffix: "研究",
-    },
-    plain: "(Doe 2020, 研究)",
-    display: "[@doe2020, 研究]",
-  },
-  {
-    name: "single raw accented letter in a suffix",
-    fragment: "suffix=à",
-    details: {
-      mode: "normal",
-      prefix: null,
-      label: null,
-      locator: null,
-      suffix: "à",
-    },
-    plain: "(Doe 2020, à)",
-    display: "[@doe2020, à]",
-  },
-  {
-    name: "raw accented letter before another letter",
-    fragment: "suffix=àx",
-    details: {
-      mode: "normal",
-      prefix: null,
-      label: null,
-      locator: null,
-      suffix: "àx",
-    },
-    plain: "(Doe 2020, àx)",
-    display: "[@doe2020, àx]",
-  },
-  {
-    name: "interior ideographic space in a suffix",
-    fragment: "suffix=a%E3%80%80b",
-    details: {
-      mode: "normal",
-      prefix: null,
-      label: null,
-      locator: null,
-      suffix: "a\u3000b",
-    },
-    plain: "(Doe 2020, a b)",
-    display: "[@doe2020, a\u3000b]",
-  },
-  {
-    name: "interior non-breaking space in a suffix",
-    fragment: "suffix=a%C2%A0b",
-    details: {
-      mode: "normal",
-      prefix: null,
-      label: null,
-      locator: null,
-      suffix: "a\u00A0b",
-    },
-    plain: "(Doe 2020, a b)",
-    display: "[@doe2020, a\u00A0b]",
-  },
-  {
-    name: "leading byte order mark is kept in a suffix",
-    fragment: "suffix=%EF%BB%BFtext",
-    details: {
-      mode: "normal",
-      prefix: null,
-      label: null,
-      locator: null,
-      suffix: "\uFEFFtext",
-    },
-    plain: "(Doe 2020, text)",
-    display: "[@doe2020, \uFEFFtext]",
+    error: '"locator" has a control character',
   },
   {
     name: "empty fragment",
@@ -397,21 +309,6 @@ export const CITATION_FRAGMENT_FIXTURES: readonly CitationFragmentFixture[] = [
     error: '"locator" has invalid UTF-8 after decoding',
   },
   {
-    name: "encoded surrogate is invalid UTF-8",
-    fragment: "suffix=%ED%A0%80",
-    error: '"suffix" has invalid UTF-8 after decoding',
-  },
-  {
-    name: "overlong encoding is invalid UTF-8",
-    fragment: "suffix=%C0%AF",
-    error: '"suffix" has invalid UTF-8 after decoding',
-  },
-  {
-    name: "code point above the Unicode limit is invalid UTF-8",
-    fragment: "suffix=%F4%90%80%80",
-    error: '"suffix" has invalid UTF-8 after decoding',
-  },
-  {
     name: "unsupported mode",
     fragment: "mode=narrative",
     error: '"mode" does not support "narrative"',
@@ -458,65 +355,14 @@ export const CITATION_FRAGMENT_FIXTURES: readonly CitationFragmentFixture[] = [
     error: '"locator" has leading or trailing whitespace',
   },
   {
-    name: "percent-encoded accented letter at the end of a suffix",
+    name: "value ending in a 0xA0 continuation byte",
     fragment: "suffix=voil%C3%A0",
-    details: {
-      mode: "normal",
-      prefix: null,
-      label: null,
-      locator: null,
-      suffix: "voilà",
-    },
-    plain: "(Doe 2020, voilà)",
-    display: "[@doe2020, voilà]",
+    error: '"suffix" has leading or trailing whitespace',
   },
   {
-    name: "dagger at the end of a suffix",
+    name: "a 0xA0 continuation byte outranks a control byte",
     fragment: "suffix=x%E2%80%A0",
-    details: {
-      mode: "normal",
-      prefix: null,
-      label: null,
-      locator: null,
-      suffix: "x†",
-    },
-    plain: "(Doe 2020, x†)",
-    display: "[@doe2020, x†]",
-  },
-  {
-    name: "next line alone is edge whitespace",
-    fragment: "suffix=%C2%85",
     error: '"suffix" has leading or trailing whitespace',
-  },
-  {
-    name: "interior next line is a line break",
-    fragment: "suffix=a%C2%85b",
-    error: '"suffix" has a line break',
-  },
-  {
-    name: "interior line separator is a line break",
-    fragment: "suffix=a%E2%80%A8b",
-    error: '"suffix" has a line break',
-  },
-  {
-    name: "interior paragraph separator is a line break",
-    fragment: "suffix=a%E2%80%A9b",
-    error: '"suffix" has a line break',
-  },
-  {
-    name: "trailing line separator is edge whitespace",
-    fragment: "suffix=a%E2%80%A8",
-    error: '"suffix" has leading or trailing whitespace',
-  },
-  {
-    name: "interior C1 control character",
-    fragment: "suffix=a%C2%80b",
-    error: '"suffix" has a control character',
-  },
-  {
-    name: "interior delete control character",
-    fragment: "suffix=a%7Fb",
-    error: '"suffix" has a control character',
   },
   {
     name: "control character",

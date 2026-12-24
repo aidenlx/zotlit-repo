@@ -1,5 +1,6 @@
-import type { Plugin } from "obsidian";
+// Shared copy-key action used by Literature Notes, Annotation View, and Template Data Explorer.
 import { TFile } from "obsidian";
+import type { Plugin } from "obsidian";
 
 import * as toast from "@zotlit/obsidian-kit/toast.ts";
 import * as m from "@zotlit/plugin-messages/messages.ts";
@@ -10,6 +11,7 @@ import { itemKeyFromFrontmatter } from "#obsidian/note-index/service.ts";
 
 export type IndexedKeyKind = "item" | "annotation";
 
+/** The Indexed Key to copy, plus the kind that names it in the UI. */
 export interface IndexedKeyCopyTarget {
   indexedKey: string;
   kind: IndexedKeyKind;

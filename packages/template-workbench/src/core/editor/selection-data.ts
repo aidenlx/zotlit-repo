@@ -1,11 +1,7 @@
-import type { ItemSnapshot } from "@zotlit/zotero-reads/contract/snapshot/types.ts";
-
-import { SAMPLE_ITEMS } from "#core/render/index.ts";
-
-export interface WorkbenchItemChoice {
-  readonly id: string;
-  readonly title: string | null;
-}
+// Canonical native selections for the Workbench's built-in Item snapshots.
+import { SAMPLE_ITEMS } from "@zotlit/workbench/render";
+import type { ItemSnapshot } from "@zotlit/workbench/snapshot";
+import type { WorkbenchItemChoice } from "@zotlit/workbench/ui";
 
 const samples = new Map<string, ItemSnapshot>(
   SAMPLE_ITEMS.flatMap((snapshot) =>

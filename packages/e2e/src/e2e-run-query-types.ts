@@ -18,14 +18,14 @@ function itemsByModified(
         }),
       ),
     )
-    .toSorted((a, b) =>
-      b.dateModified.localeCompare(a.dateModified) !== 0
-        ? b.dateModified.localeCompare(a.dateModified)
-        : a.indexedKey < b.indexedKey
+    .toSorted(
+      (a, b) =>
+        b.dateModified.localeCompare(a.dateModified) ||
+        (a.indexedKey < b.indexedKey
           ? -1
           : a.indexedKey > b.indexedKey
             ? 1
-            : 0,
+            : 0),
     )
     .map((item) => item.indexedKey);
 }
@@ -37,10 +37,10 @@ function byItem(rows: NonNullable<ItemQueryReport["rows"]>): {
   const groups = Map.groupBy(rows, (row) => row.itemIndexedKey);
   const title = (key: string | undefined) =>
     String(groups.get(key)![0]!.values["item.title"]);
-  const order = [...groups.keys()].toSorted((a, b) =>
-    title(a).localeCompare(title(b), "en") !== 0
-      ? title(a).localeCompare(title(b), "en")
-      : String(a).localeCompare(String(b), "en"),
+  const order = [...groups.keys()].toSorted(
+    (a, b) =>
+      title(a).localeCompare(title(b), "en") ||
+      String(a).localeCompare(String(b), "en"),
   );
   return {
     cards: order.flatMap((key) =>
@@ -82,6 +82,7 @@ interface ItemQueryReport {
   warnings?: ItemQueryDiagnostic[];
 }
 
+/** Asserts one `zotlit:query` diagnostic of a syntax or name probe. */
 function expectQueryDiagnostic(
   diagnostic: ItemQueryDiagnostic | undefined,
   probe: {
@@ -114,6 +115,8 @@ interface ItemQueryDiagnostic {
   location?: { argument: string; span?: { from: number; to: number } };
 }
 
+/** The `zotlit:query-schema` reply shape this suite reads (see
+ *  packages/query-views/src/desktop/item-query/contract.ts and answer.ts). */
 interface ItemQuerySchemaReport {
   contractVersion: number;
   command: string;
@@ -123,6 +126,8 @@ interface ItemQuerySchemaReport {
   defaults?: object;
 }
 
+/** The `zotlit:library-scope` reply shape this suite reads (see
+ *  packages/plugin-services/src/obsidian/library-scope/cli.ts). */
 interface LibraryScopeReport {
   contractVersion: number;
   ok: boolean;

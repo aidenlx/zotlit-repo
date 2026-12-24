@@ -1,5 +1,4 @@
 import { regex } from "arkregex";
-import { Schema } from "effect";
 import { frontmatter } from "fumadocs-core/content/md/frontmatter";
 import {
   globSync,
@@ -10,6 +9,7 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
+import * as v from "valibot";
 import { describe, expect, it } from "vitest";
 
 import { chineseFile } from "./content-scan.ts";
@@ -26,16 +26,14 @@ const learnDir = resolve(import.meta.dirname, "../../content/learn");
 const readLesson = (file: string) => {
   const source = readFileSync(join(learnDir, file), "utf8");
   const { data, content } = frontmatter(source);
-  return {
-    file,
-    data: Schema.decodeUnknownSync(learnSchema)(data),
-    body: content,
-  };
+  return { file, data: v.parse(learnSchema, data), body: content };
 };
 const lessonFiles = globSync("*.mdx", { cwd: learnDir });
+/** The course itself: the English lessons. */
 const lessons = lessonFiles
   .filter((file) => !chineseFile.test(file))
   .map(readLesson);
+/** Each Chinese edition beside the English lesson it translates. */
 const chineseLessons = lessonFiles
   .filter((file) => chineseFile.test(file))
   .map((file) => ({
@@ -48,8 +46,10 @@ const STEP_BLOCK = regex(
   "g",
 );
 
+/** The body between `<Step n={k}>` and its `</Step>`, for each step in order. */
 function stepBlocks(body: string) {
   const blocks: { n: number; inner: string }[] = [];
+  // `exec` carries the typed groups; the global pattern walks the body and resets at its end.
   for (let match = STEP_BLOCK.exec(body); match; match = STEP_BLOCK.exec(body))
     blocks.push({ n: Number(match.groups.n), inner: match.groups.inner });
   return blocks;
@@ -77,6 +77,7 @@ describe("the lessons", () => {
     }
   });
 
+  // A moved docs page shows up here rather than as a failed build.
   it.each(lessons)(
     "$file names a docs page in each Go further slug",
     ({ data }) => {
@@ -92,6 +93,8 @@ describe("the lessons", () => {
   });
 });
 
+// A Chinese edition is the same lesson: same place in the course, same
+// recordings, the same steps with one check line each.
 describe.skipIf(chineseLessons.length === 0)("the Chinese lessons", () => {
   it.each(chineseLessons)(
     "$file keeps its English lesson's number, length, media and Go further slugs",
@@ -126,6 +129,9 @@ describe.skipIf(chineseLessons.length === 0)("the Chinese lessons", () => {
   );
 });
 
+// A guide a lesson sends its reader on to sends a new reader back to that
+// lesson, above its first section, with the lesson's length. The answer pages
+// a lesson lists are for readers of other plugins, so only guides pair up.
 const guideReturns = lessons.flatMap(({ file, data }) =>
   data.further
     .filter(({ slug }) => slug.startsWith("how-to/"))
@@ -170,6 +176,8 @@ describe("the media scan", () => {
   });
 
   it("reads the video track's size from an MP4 track header", () => {
+    // A version 0 `tkhd` box: 4 bytes of version and flags, 72 bytes of
+    // times, ids, volume and matrix, then width and height in 16.16.
     const box = new Uint8Array(8 + 4 + 76 + 8);
     box.set(ascii("tkhd"), 4);
     const view = new DataView(box.buffer);
@@ -179,6 +187,7 @@ describe("the media scan", () => {
   });
 
   describe("of a folder", () => {
+    /** A lossy WebP header of the given size. */
     const webp = (width: number, height: number) => {
       const header = new Uint8Array(30);
       header.set(ascii("RIFF"), 0);
@@ -188,6 +197,7 @@ describe("the media scan", () => {
       view.setUint16(28, height, true);
       return header;
     };
+    /** A package root whose one lesson folder holds step 1's still; removed when the test's scope ends. */
     const packageWithStill = () => {
       using stack = new DisposableStack();
       const root = stack.use(

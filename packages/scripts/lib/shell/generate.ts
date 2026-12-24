@@ -1,3 +1,6 @@
+// The publish repository's tree for one plugin version: a thin shell that
+// builds the plugin from its bundle package. Files that carry a version or a
+// name are written here; the rest are copied from `templates/`.
 import { copyFile, mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { createRequire } from "node:module";
 import { dirname, join } from "node:path";
@@ -6,31 +9,58 @@ import { $ } from "zx";
 
 import { SOURCE_REPOSITORY } from "@zotlit/config/repositories";
 
-import { workspaceLicense, writeShellEntry } from "./bundle-package.ts";
-import { LEGAL_FILES } from "./legal-files.ts";
-import type { PublishedPlugin, PublishedPluginName } from "./plugins.ts";
+import {
+  LEGAL_FILES,
+  workspaceLicense,
+  writeShellEntry,
+} from "./bundle-package.ts";
 import { PUBLISHED_PLUGINS } from "./plugins.ts";
-import { SHELL_BUILD_SCRIPT, SHELL_RELEASE_WORKFLOW } from "./profiles.ts";
+import type { PublishedPlugin, PublishedPluginName } from "./plugins.ts";
 
 import { parseManifest } from "#obsidian-manifest";
 
 const TEMPLATES = join(import.meta.dirname, "templates");
+/** The template files the shell carries as they are. */
+const STATIC_FILES = [
+  "scripts/build.mjs",
+  ".github/workflows/plugin-release.yml",
+];
+/**
+ * The files of this workspace that GitHub reads from the default branch of
+ * the publish repository, where people open issues and discussions.
+ */
+const COMMUNITY_FILES = [
+  ".github/DISCUSSION_TEMPLATE/bug-reports.yml",
+  ".github/DISCUSSION_TEMPLATE/ideas.yml",
+  ".github/ISSUE_TEMPLATE/config.yml",
+  ".github/workflows/issue-triage-gate.yml",
+];
 
 export interface ShellOptions {
   readonly plugin: PublishedPluginName;
+  /** The plugin version, and so the bundle package version. */
   readonly version: string;
+  /** Where the shell takes the bundle package from: its address, or `file:<tarball>`. */
+  readonly bundle: string;
+  /** The folder to write the tree into; its old content is removed. */
   readonly outDir: string;
   readonly workspaceRoot: string;
 }
 
+/** The exact version of a package as the build script resolves it. */
 function installedVersion(name: string, from: string): string {
   const require = createRequire(from);
   const { version } = require(`${name}/package.json`) as { version: string };
   return version;
 }
 
+/**
+ * The bundler the build script runs: Vite at the version this workspace
+ * resolves for `scripts/build.mjs`, and the Rolldown that Vite runs. Both
+ * decide the bytes of `main.js`, so the shell pins both.
+ */
 export function shellToolchain(): { vite: string; rolldown: string } {
-  const buildScript = join(TEMPLATES, SHELL_BUILD_SCRIPT);
+  const buildScript = join(TEMPLATES, "scripts/build.mjs");
   const vite = installedVersion("vite", buildScript);
   const vitePackage = createRequire(buildScript).resolve("vite/package.json");
   return { vite, rolldown: installedVersion("rolldown", vitePackage) };
@@ -42,23 +72,30 @@ async function readJson<T>(path: string): Promise<T> {
 
 const json = (value: unknown) => `${JSON.stringify(value, null, 2)}\n`;
 
+/**
+ * The README of the publish repository: the workspace README, with its
+ * relative image paths resolved on the release tag of the source repository,
+ * and a section that names where the source lives.
+ */
 export function shellReadme(
   readme: string,
   plugin: PublishedPlugin,
-  name: string,
+  { name, version }: { name: string; version: string },
 ): string {
-  const assets = `https://raw.githubusercontent.com/${SOURCE_REPOSITORY}/main/assets/`;
+  const assets = `https://raw.githubusercontent.com/${SOURCE_REPOSITORY}/${version}/assets/`;
   const resolved = readme.replaceAll(
     /(src|srcset)="assets\//g,
     `$1="${assets}`,
   );
-  const source = `The source code, the
-issue tracker and the development history are in
-[${SOURCE_REPOSITORY}](https://github.com/${SOURCE_REPOSITORY}). This tree is
-generated at each release: send changes to the source repository.`;
   const section = `## About this repository
 
-${plugin.profile.aboutRepository({ name, bundlePackage: plugin.bundlePackage })} ${source}
+This repository publishes ${name}: its releases, and the Resource Releases
+(\`res-<version>\`) that the plugin downloads at runtime. Its tree builds the
+plugin from the bundle package \`${plugin.bundlePackage}\`
+at the address that \`package.json\` names: \`pnpm install\`, then
+\`pnpm run build\` writes \`main.js\` and \`styles.css\`. The source code, the
+issue tracker and the development history are in
+[${SOURCE_REPOSITORY}](https://github.com/${SOURCE_REPOSITORY}).
 
 `;
   const footer = resolved.lastIndexOf("\n---\n");
@@ -67,6 +104,11 @@ ${plugin.profile.aboutRepository({ name, bundlePackage: plugin.bundlePackage })}
     : `${resolved.slice(0, footer + 1)}${section}${resolved.slice(footer + 1)}`;
 }
 
+/**
+ * The `versions.json` of the shell: the plugin's own, with this version's
+ * minimum Obsidian version when it is a stable release. Obsidian reads it
+ * from the default branch, which carries stable releases only.
+ */
 function shellVersions(
   versions: Record<string, string>,
   manifest: { version: string; minAppVersion: string },
@@ -76,25 +118,13 @@ function shellVersions(
     : versions;
 }
 
-function releaseWorkflow(template: string, plugin: PublishedPlugin): string {
-  const title =
-    '"${{ steps.meta.outputs.name }} v${{ steps.meta.outputs.version }}"';
-  const notes = plugin.changelog
-    ? `notes=$(printf '%s\\n\\n%s' \\
-            ${title} \\
-            "Release notes: ${plugin.changelog}\${{ steps.meta.outputs.version }}")`
-    : `notes=${title}`;
-  return Object.entries(plugin.profile.workflowValues).reduce(
-    (workflow, [name, value]) => workflow.replace(`@@${name}@@`, value),
-    template.replace("@@RELEASE_NOTES@@", notes),
-  );
-}
-
-const gitignore = (plugin: PublishedPlugin) => `node_modules/
+const GITIGNORE = `node_modules/
 # Written by \`pnpm run build\`, and uploaded to each release.
-${plugin.profile.builtFiles.join("\n")}
+main.js
+styles.css
 `;
 
+/** Writes the shell tree for one plugin version into `outDir`. */
 export async function generateShell(options: ShellOptions): Promise<void> {
   const { version, outDir, workspaceRoot } = options;
   const plugin: PublishedPlugin = PUBLISHED_PLUGINS[options.plugin];
@@ -105,8 +135,7 @@ export async function generateShell(options: ShellOptions): Promise<void> {
   const rootPackage = await readJson<{ packageManager: string }>(
     join(workspaceRoot, "package.json"),
   );
-  const { profile } = plugin;
-  const toolchain = profile.entryModule ? shellToolchain() : undefined;
+  const toolchain = shellToolchain();
 
   await rm(outDir, { recursive: true, force: true });
   const write = async (path: string, content: string) => {
@@ -129,7 +158,7 @@ export async function generateShell(options: ShellOptions): Promise<void> {
     shellReadme(
       await readFile(join(workspaceRoot, plugin.readme), "utf8"),
       plugin,
-      manifest.name,
+      manifest,
     ),
   );
   await write(
@@ -146,99 +175,41 @@ export async function generateShell(options: ShellOptions): Promise<void> {
       },
       type: "module",
       scripts: { build: "node scripts/build.mjs" },
-      dependencies: { [plugin.bundlePackage]: version },
-      ...(toolchain ? { devDependencies: { vite: toolchain.vite } } : {}),
+      dependencies: { [plugin.bundlePackage]: options.bundle },
+      devDependencies: { vite: toolchain.vite },
       packageManager: rootPackage.packageManager,
     }),
   );
   await write(
     "pnpm-workspace.yaml",
-    `# The bundle package is published moments before this repository builds
-# it, so the release-age delay leaves it out.
-minimumReleaseAgeExclude:
-  - "${plugin.bundlePackage}"
-${
-  toolchain
-    ? `
+    `packages: []
+
 # Vite and the Rolldown it runs decide the bytes of main.js. These are the
 # versions ZotLit's own release build runs.
 overrides:
   rolldown: ${toolchain.rolldown}
-`
-    : ""
-}`,
+`,
   );
-  if (profile.entryModule) await writeShellEntry(outDir, plugin);
-  await write(".gitignore", gitignore(plugin));
+  await writeShellEntry(outDir, plugin);
+  await write(".gitignore", GITIGNORE);
 
   for (const file of LEGAL_FILES) {
     await copyFile(join(workspaceRoot, file), join(outDir, file));
   }
-  await mkdir(dirname(join(outDir, SHELL_BUILD_SCRIPT)), { recursive: true });
-  await copyFile(
-    join(TEMPLATES, profile.templates.buildScript),
-    join(outDir, SHELL_BUILD_SCRIPT),
-  );
-  if (plugin.giscus) {
-    await copyFile(join(TEMPLATES, "giscus.json"), join(outDir, "giscus.json"));
+  for (const file of COMMUNITY_FILES) {
+    await mkdir(dirname(join(outDir, file)), { recursive: true });
+    await copyFile(join(workspaceRoot, file), join(outDir, file));
   }
-  await write(
-    SHELL_RELEASE_WORKFLOW,
-    releaseWorkflow(
-      await readFile(
-        join(TEMPLATES, profile.templates.releaseWorkflow),
-        "utf8",
-      ),
-      plugin,
-    ),
-  );
+  const templates = plugin.giscus
+    ? [...STATIC_FILES, "giscus.json"]
+    : STATIC_FILES;
+  for (const file of templates) {
+    await mkdir(dirname(join(outDir, file)), { recursive: true });
+    await copyFile(join(TEMPLATES, file), join(outDir, file));
+  }
 }
 
-export function scopeRegistryNpmrc(
-  plugin: PublishedPluginName,
-  registry: string,
-): string {
-  const scope = PUBLISHED_PLUGINS[plugin].bundlePackage.split("/")[0];
-  return `${scope}:registry=${registry}\n`;
-}
-
-export async function lockShell(
-  outDir: string,
-  options: {
-    plugin: PublishedPluginName;
-    bundleTarball?: string;
-    registry?: string;
-  },
-): Promise<void> {
-  if (options.bundleTarball) {
-    const { bundlePackage } = PUBLISHED_PLUGINS[options.plugin];
-    const workspace = join(outDir, "pnpm-workspace.yaml");
-    const text = await readFile(workspace, "utf8");
-    const block = text.includes("\noverrides:\n") ? "" : "\noverrides:\n";
-    await writeFile(
-      workspace,
-      `${text}${block}  "${bundlePackage}": "file:${options.bundleTarball}"\n`,
-    );
-  }
-  const { registry } = options;
-  if (!registry) {
-    await $({ cwd: outDir, stdio: "inherit" })`pnpm install --lockfile-only`;
-    return;
-  }
-  const npmrc = join(outDir, ".npmrc");
-  await writeFile(npmrc, scopeRegistryNpmrc(options.plugin, registry));
-  try {
-    await $({ cwd: outDir, stdio: "inherit" })`pnpm install --lockfile-only`;
-  } finally {
-    await rm(npmrc, { force: true });
-  }
-  const lockfile = join(outDir, "pnpm-lock.yaml");
-  const marker = `, tarball: ${registry}`;
-  const lines = (await readFile(lockfile, "utf8")).split("\n").map((line) => {
-    const at = line.indexOf(marker);
-    return at === -1
-      ? line
-      : line.slice(0, at) + line.slice(line.indexOf("}", at));
-  });
-  await writeFile(lockfile, lines.join("\n"));
+/** Writes the shell's `pnpm-lock.yaml`. */
+export async function lockShell(outDir: string): Promise<void> {
+  await $({ cwd: outDir, stdio: "inherit" })`pnpm install --lockfile-only`;
 }

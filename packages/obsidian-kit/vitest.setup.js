@@ -1,48 +1,27 @@
-/**
- * @typedef {{
- *   cls?: string | string[];
- *   text?: string | Node;
- *   attr?: Record<string, string | number | boolean | null>;
- *   title?: string;
- *   value?: string;
- *   type?: string;
- *   placeholder?: string;
- *   href?: string;
- *   parent?: Node;
- *   prepend?: boolean;
- * }} ElementInfo
- * @typedef {<K extends keyof HTMLElementTagNameMap>(
- *   tag: K,
- *   o?: ElementInfo | string,
- *   callback?: (el: HTMLElementTagNameMap[K]) => void,
- * ) => HTMLElementTagNameMap[K]} CreateEl
- * @typedef {(
- *   o?: ElementInfo | string,
- *   callback?: (el: HTMLDivElement) => void,
- * ) => HTMLDivElement} CreateDiv
- * @typedef {(
- *   o?: ElementInfo | string,
- *   callback?: (el: HTMLSpanElement) => void,
- * ) => HTMLSpanElement} CreateSpan
- * @typedef {(callback?: (el: DocumentFragment) => void) => DocumentFragment} CreateFragment
- * @typedef {{
- *   createEl?: CreateEl;
- *   createDiv?: CreateDiv;
- *   createSpan?: CreateSpan;
- *   createFragment?: CreateFragment;
- * }} ElementFactories
- */
-
-/** @type {typeof globalThis & ElementFactories} */
-const g = globalThis;
-
+// Obsidian's renderer runs in a real browser window where `window` and
+// `globalThis` are the same object; the `node` test environment has no
+// `window` global, so source code that calls `window.setTimeout()` /
+// `window.clearInterval()` etc. (for popout-window compatibility, see
+// AGENTS.md → Obsidian guideline review) throws `ReferenceError: window is
+// not defined` under Vitest without this stub.
 globalThis.window ??= globalThis;
+// Obsidian's `activeWindow` names the window that last held focus and starts
+// out as the main window itself.
 globalThis.activeWindow ??= globalThis;
 globalThis.activeDocument ??= globalThis.document;
 
-g.createEl ??= (tag, o, callback) => {
+// Obsidian patches every window (main and popout alike, each patched by its
+// own copy of this same runtime script) with a `createEl()`/`createDiv()`/
+// `createSpan()`/`createFragment()` global family and a `Node.prototype`
+// `createEl()`/`createDiv()`/`createSpan()` + `.doc`/`.win` pair — used over
+// `document.createElement()`/`ownerDocument` per AGENTS.md → Obsidian
+// guideline review. Ported from Obsidian 1.13.4's `enhance.js` (see
+// `/obsidian-asar-extract`), trimmed to the option keys this plugin passes.
+// `Node`/`Window` are undefined in the plain `node` test environment; each
+// guard below skips the patch there, since no DOM exists for it to attach to.
+
+globalThis.createEl ??= (tag, o, callback) => {
   const el = document.createElement(tag);
-  /** @type {ElementInfo} */
   const info = typeof o === "string" ? { cls: o } : (o ?? {});
   if (info.cls !== undefined) {
     el.className = Array.isArray(info.cls) ? info.cls.join(" ") : info.cls;
@@ -85,35 +64,25 @@ g.createEl ??= (tag, o, callback) => {
   }
   return el;
 };
-g.createDiv ??= (o, callback) => g.createEl("div", o, callback);
-g.createSpan ??= (o, callback) => g.createEl("span", o, callback);
-g.createFragment ??= (callback) => {
+globalThis.createDiv ??= (o, callback) =>
+  globalThis.createEl("div", o, callback);
+globalThis.createSpan ??= (o, callback) =>
+  globalThis.createEl("span", o, callback);
+globalThis.createFragment ??= (callback) => {
   const fragment = document.createDocumentFragment();
   callback?.(fragment);
   return fragment;
 };
 
 if (typeof Window !== "undefined") {
-  /** @type {Window & ElementFactories} */
   const winProto = Window.prototype;
-  winProto.createEl ??= g.createEl;
-  winProto.createDiv ??= g.createDiv;
-  winProto.createSpan ??= g.createSpan;
-  winProto.createFragment ??= g.createFragment;
+  winProto.createEl ??= globalThis.createEl;
+  winProto.createDiv ??= globalThis.createDiv;
+  winProto.createSpan ??= globalThis.createSpan;
+  winProto.createFragment ??= globalThis.createFragment;
 }
 
 if (typeof Node !== "undefined") {
-  /**
-   * @type {Node & {
-   *   win: Window & Record<string, unknown>;
-   *   doc: Document;
-   *   instanceOf?: (this: Node, type: new (...args: never[]) => unknown) => boolean;
-   *   createEl?: (this: Node, tag: keyof HTMLElementTagNameMap, o?: ElementInfo | string, callback?: (el: HTMLElement) => void) => HTMLElement;
-   *   createDiv?: (this: Node, o?: ElementInfo | string, callback?: (el: HTMLDivElement) => void) => HTMLDivElement;
-   *   createSpan?: (this: Node, o?: ElementInfo | string, callback?: (el: HTMLSpanElement) => void) => HTMLSpanElement;
-   *   setText?: (this: Node, val: string | Node) => void;
-   * }}
-   */
   const proto = Node.prototype;
   proto.instanceOf ??= function (type) {
     const localType = this.win?.[type.name];
@@ -125,7 +94,6 @@ if (typeof Node !== "undefined") {
   if (!Object.getOwnPropertyDescriptor(proto, "doc")) {
     Object.defineProperty(proto, "doc", {
       configurable: true,
-      /** @this {Node} */
       get() {
         return this.ownerDocument ?? document;
       },
@@ -134,16 +102,14 @@ if (typeof Node !== "undefined") {
   if (!Object.getOwnPropertyDescriptor(proto, "win")) {
     Object.defineProperty(proto, "win", {
       configurable: true,
-      /** @this {Node & { doc: Document }} */
       get() {
         return this.doc.defaultView ?? window;
       },
     });
   }
   proto.createEl ??= function (tag, o, callback) {
-    /** @type {ElementInfo} */
     const info = typeof o === "string" ? { cls: o } : (o ?? {});
-    return g.createEl(tag, { ...info, parent: this }, callback);
+    return globalThis.createEl(tag, { ...info, parent: this }, callback);
   };
   proto.createDiv ??= function (o, callback) {
     return proto.createEl.call(this, "div", o, callback);
@@ -160,18 +126,10 @@ if (typeof Node !== "undefined") {
   };
 }
 
+// The same runtime script patches every element with the `addClass()` family
+// the plugin styles its own notices and views with, and with `empty()`, which
+// a suggestion renderer calls to clear a reused row before drawing it.
 if (typeof Element !== "undefined") {
-  /**
-   * @type {Element & {
-   *   addClass?: (this: Element, ...classes: string[]) => void;
-   *   addClasses?: (this: Element, classes: string[]) => void;
-   *   removeClass?: (this: Element, ...classes: string[]) => void;
-   *   toggleClass?: (this: Element, classes: string | string[], value?: boolean) => void;
-   *   hasClass?: (this: Element, cls: string) => boolean;
-   *   empty?: (this: Element) => void;
-   *   setAttr?: (this: Element, name: string, value: string | number | boolean | null) => void;
-   * }}
-   */
   const proto = Element.prototype;
   proto.addClass ??= function (...classes) {
     this.classList.add(...classes);
@@ -199,37 +157,35 @@ if (typeof Element !== "undefined") {
 }
 
 if (typeof HTMLElement !== "undefined") {
-  /**
-   * @type {HTMLElement & {
-   *   onWindowMigrated?: () => () => void;
-   *   toggle?: (this: HTMLElement, visible: boolean) => void;
-   *   isShown?: (this: HTMLElement) => boolean;
-   *   setCssProps?: (this: HTMLElement, props: Record<string, string>) => void;
-   * }}
-   */
-  const proto = HTMLElement.prototype;
-  proto.onWindowMigrated ??= () => () => {};
-  proto.toggle ??= function (visible) {
+  // Test windows stay in one realm; migration tests supply their own event source.
+  HTMLElement.prototype.onWindowMigrated ??= () => () => {};
+  HTMLElement.prototype.toggle ??= function (visible) {
     this.style.display = visible ? "" : "none";
   };
-  proto.isShown ??= function () {
-    /** @type {HTMLElement | null} */
-    let el = this;
-    for (; el != null; el = el.parentElement)
+  // Obsidian answers whether the element lays out; happy-dom lays nothing
+  // out, so an element shows unless it or an ancestor is `display: none`.
+  HTMLElement.prototype.isShown ??= function () {
+    for (let el = this; el; el = el.parentElement)
       if (el.style.display === "none") return false;
     return true;
   };
-  proto.setCssProps ??= function (props) {
+  HTMLElement.prototype.setCssProps ??= function (props) {
     for (const [name, value] of Object.entries(props))
       this.style.setProperty(name, value);
   };
 }
 
+// Electron's renderer carries `requestIdleCallback`/`cancelIdleCallback`;
+// neither the `node` environment nor happy-dom does. The PDF reader runs its
+// Page Label pass on one, so the stub puts the callback on the macrotask
+// queue — as close to "after the work in hand" as a test environment gets.
 globalThis.requestIdleCallback ??= (callback) =>
   setTimeout(() => callback({ didTimeout: false, timeRemaining: () => 0 }), 0);
 globalThis.cancelIdleCallback ??= (handle) => clearTimeout(handle);
 
-if (globalThis.document != null && globalThis.document.fonts == null)
+// Obsidian's renderer is Chromium, whose `document.fonts` tells the List
+// when a font loads; the test DOM has none.
+if (globalThis.document && !globalThis.document.fonts)
   Object.defineProperty(globalThis.document, "fonts", {
     value: new EventTarget(),
     configurable: true,

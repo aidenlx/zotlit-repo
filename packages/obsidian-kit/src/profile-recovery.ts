@@ -1,26 +1,21 @@
-import { Effect } from "effect";
+// UI recovery for an unavailable Profile, shared by notes and citation surfaces.
 import type { App, EventRef } from "obsidian";
 
-import {
-  logServices,
-  withLogCategory,
-} from "@zotlit/plugin-kernel/effect-log.ts";
+import { getLogger } from "@zotlit/plugin-kernel/log.ts";
 import * as m from "@zotlit/plugin-messages/messages.ts";
 
-import type { NoticeMessage } from "./notice.ts";
+import { BaseNotice } from "./notice.ts";
 import type { WorkspaceEventHost } from "./obsidian-workspace.ts";
 import type { UnknownProfileDiagnostic } from "./profile-stamp.ts";
 
+const logger = getLogger("profile-recovery");
+
+/** Ask for a Profile switch on the host's workspace: the app, or the Workspace tag's trigger. */
 export function requestProfileSwitch(
   host: WorkspaceEventHost,
   path: string,
 ): void {
-  Effect.runSyncWith(logServices)(
-    Effect.logDebug("Requested Profile recovery for {path}").pipe(
-      Effect.annotateLogs({ path }),
-      withLogCategory("profile-recovery"),
-    ),
-  );
+  logger.debug("Requested Profile recovery for {path}", { path });
   host.workspace.trigger("zotlit:switch-profile", { path });
 }
 
@@ -28,7 +23,7 @@ export function profileRecoveryNotice(
   app: App,
   diagnostic: UnknownProfileDiagnostic,
   options: { path?: string; imported?: boolean } = {},
-): NoticeMessage {
+): string | DocumentFragment {
   const path = options.path ?? diagnostic.path;
   const message =
     options.imported && path
@@ -38,19 +33,16 @@ export function profileRecoveryNotice(
         })
       : m.notice_literature_note_profile_unknown({ stamp: diagnostic.stamp });
   if (!path) return message;
-  return {
-    title: message,
-    actions: [
-      {
-        label: m.profile_switch_recovery(),
-        run: () => {
-          requestProfileSwitch(app, path);
-        },
-      },
-    ],
-  };
+  return BaseNotice.render((renderer) => {
+    renderer.setTitle(message).addAction((button) => {
+      button.setButtonText(m.profile_switch_recovery()).onClick(() => {
+        requestProfileSwitch(app, path);
+      });
+    });
+  });
 }
 
+/** One recovery control per reading section, cleared when its failure clears. */
 export function renderProfileRecovery(
   container: HTMLElement,
   host: WorkspaceEventHost,
@@ -73,6 +65,7 @@ export function renderProfileRecovery(
 
 declare module "obsidian" {
   interface Workspace {
+    /** A request to switch the Profile of the note at `request.path`. */
     on(
       name: "zotlit:switch-profile",
       callback: (request: { path: string }) => void,

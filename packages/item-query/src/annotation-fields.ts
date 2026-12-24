@@ -19,13 +19,13 @@ import type { QueryAttachment } from "./attachment-fields.ts";
 import type { AttachmentNeeds } from "./attachment-hydration.ts";
 import { compareStrings } from "./collation.ts";
 import type { SortableField } from "./dataset.ts";
+import { ACTIVITY_FIELDS, BUILT_IN_NAMES } from "./fields.ts";
 import type {
   FieldDefinition as ItemFieldDefinition,
   QueryItem,
   FieldNeeds,
   ValueShape,
 } from "./fields.ts";
-import { ACTIVITY_FIELDS, BUILT_IN_NAMES } from "./fields.ts";
 import { timestamp } from "./filter-dates.ts";
 import type { FilterRegistry } from "./filter-plan.ts";
 import type { FilterValue } from "./filter-values.ts";
@@ -198,6 +198,7 @@ const attachmentParent = liftParentRecord({
     "fileType",
     "linkMode",
   ],
+  // `item`, `library`, and `annotations` repeat paths of the Annotation itself.
   listed: [
     "indexedKey",
     "title",
@@ -249,6 +250,10 @@ for (const name of ["type", "color", "pageIndex", "sortIndex"]) {
   });
 }
 
+/**
+ * The Sortable Fields of Annotation Query. `attachment.indexedKey` orders by
+ * the Attachment's Indexed Key across the Target Libraries.
+ */
 export const ANNOTATION_SORT_FIELDS = parentSortFields(
   [
     "indexedKey",
@@ -282,7 +287,7 @@ export const annotationFilterRegistry: FilterRegistry<
 > = {
   prefix: itemParent.name,
   equalityField: (name, value) =>
-    name === "color" && annotationColorsForName(value).length > 0
+    name === "color" && annotationColorsForName(value).length
       ? "colorName"
       : name,
   field(name) {

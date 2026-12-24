@@ -1,32 +1,31 @@
+// The Item search for views and legacy code: the ItemLookup tag behind Promises.
+import { Scope } from "effect";
 import type { Exit } from "effect";
-import { Effect, Scope, Stream } from "effect";
 
-import type { Item } from "@zotlit/db";
 import { valueOr } from "@zotlit/plugin-kernel/effect-bridge.ts";
 import type { EffectBridge } from "@zotlit/plugin-kernel/effect-bridge.ts";
 import { openScope } from "@zotlit/plugin-kernel/effect-scope.ts";
 
-import type { SearchTarget } from "./guidance.ts";
-import { openRerunSession } from "./rerun-session.ts";
-import type { SearchState } from "./search-state.ts";
 import type { ItemLookup, SearchHit, SearchOptions } from "./service.ts";
 
+/**
+ * The searches of one search surface, such as a picker or the Citation
+ * Suggester. A later `search` interrupts the one before; `close` (or dispose)
+ * interrupts the pending search, and every later `search` answers empty.
+ */
 export interface SearchSession extends Disposable {
   search(query: string, opts?: SearchOptions): Promise<SearchHit[]>;
-  state(): SearchState;
   close(): void;
 }
 
-export interface SearchSessionOptions {
-  readonly onStateChange?: () => void;
-}
-
+/**
+ * {@link ItemLookup} for callers outside Effect: an edge handle
+ * (`policies/services.md` → Edge handle). A search the unload interrupts
+ * answers empty.
+ */
 export interface ItemLookupHandle {
   search(query: string, opts?: SearchOptions): Promise<SearchHit[]>;
-  item(indexedKey: string): Promise<Item | null>;
-  openSession(options?: SearchSessionOptions): SearchSession;
-  state(): SearchState;
-  open(target: SearchTarget): void;
+  openSession(): SearchSession;
 }
 
 const released = (exit: Exit.Exit<SearchHit[]>) => valueOr(exit, []);
@@ -36,34 +35,15 @@ export function bindItemLookup(
   lookup: ItemLookup["Service"],
 ): ItemLookupHandle {
   return {
-    state: () => bridge.runSync(lookup.state),
-    open: (target) => {
-      bridge.runSync(lookup.open(target));
-    },
     search: (query, opts) =>
       bridge.runPromiseExit(lookup.search(query, opts)).then(released),
-    item: (indexedKey) =>
-      bridge
-        .runPromiseExit(lookup.item(indexedKey))
-        .then((exit) => valueOr(exit, null)),
-    openSession: (options) => {
+    openSession: () => {
       const { scope, close } = openScope();
-      const session = bridge.runSync(
-        Scope.provide(openRerunSession(lookup), scope),
-      );
+      const session = bridge.runSync(Scope.provide(lookup.openSession, scope));
       const end = () => void close();
-      const changed = options?.onStateChange;
-      if (changed)
-        bridge.runSync(
-          Effect.forkIn(
-            Stream.runForEach(session.reruns, () => Effect.sync(changed)),
-            scope,
-          ),
-        );
       return {
         search: (query, opts) =>
           bridge.runPromiseExit(session.search(query, opts)).then(released),
-        state: () => bridge.runSync(lookup.state),
         close: end,
         [Symbol.dispose]: end,
       };

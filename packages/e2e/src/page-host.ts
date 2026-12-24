@@ -1,10 +1,10 @@
 import type { App, ExtendedHotkey, TFile, View } from "obsidian";
 
+/** Host APIs used only by the End-to-end Run, outside the plugin's surface. */
 export interface RenameListener {
   fn: (file: TFile, oldPath: string) => unknown;
 }
-export type PageApp = Omit<App, "loadLocalStorage"> & {
-  loadLocalStorage(key: string): unknown;
+export type PageApp = App & {
   commands: App["commands"] & {
     commands: Record<string, import("obsidian").Command>;
   };
@@ -24,29 +24,15 @@ export type PageApp = Omit<App, "loadLocalStorage"> & {
     isAttached(leaf: import("obsidian").WorkspaceLeaf): boolean;
   };
   cli: { handlers: Map<string, unknown> };
-  changeTheme(theme: "obsidian" | "moonstone" | "system"): void;
-  viewRegistry: {
-    viewByType: Record<string, unknown>;
-    typeByExtension: Record<string, string>;
-  };
+  viewRegistry: { viewByType: Record<string, unknown> };
   plugins: App["plugins"] & {
-    enabledPlugins: Set<string>;
-    saveConfig(): Promise<void>;
     plugins: App["plugins"]["plugins"] & {
       zotlit?: import("obsidian").Plugin & {
         _loaded: boolean;
         services: unknown;
       };
-      "zotlit-reader"?: import("obsidian").Plugin & {
-        _loaded: boolean;
-        services: unknown;
-        api?: unknown;
-      };
     };
     manifests: Record<string, import("obsidian").PluginManifest>;
-    loadManifests(): Promise<void>;
-    loadManifest(dir: string): Promise<void>;
-    didChange(): void;
     disablePlugin(id: string): Promise<void>;
     enablePlugin(id: string): Promise<void>;
   };
@@ -57,14 +43,12 @@ export type PageApp = Omit<App, "loadLocalStorage"> & {
   };
   vault: App["vault"] & {
     _: { rename?: RenameListener[] };
+    /** What `Plugin.loadData` reads through. */
     readPluginData(dir: string): Promise<unknown>;
     setConfig(key: "trashOption", value: "local" | "system" | "none"): void;
-    getConfig(
-      key: "nativeMenus" | "settingsPopoutWindow" | "focusNewTab",
-    ): boolean;
-    getConfig(key: "theme"): "obsidian" | "moonstone" | "system";
+    getConfig(key: "nativeMenus" | "settingsPopoutWindow"): boolean;
     setConfig(
-      key: "nativeMenus" | "settingsPopoutWindow" | "focusNewTab",
+      key: "nativeMenus" | "settingsPopoutWindow",
       value: boolean,
     ): void;
   };
@@ -80,6 +64,7 @@ declare global {
   }
   namespace NodeJS {
     interface Process {
+      /** Node's open handles: sockets, servers, timers. Internal. */
       _getActiveHandles(): object[];
     }
   }

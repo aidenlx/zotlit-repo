@@ -17,7 +17,6 @@ import { EXPLORER_VIEW_TYPE, TemplateDataExplorerView } from "./view.tsx";
 
 import { inLayoutTurn } from "#core/editor/layout-turn.ts";
 import { startTemplateWorkbenchAction } from "#desktop/editor/actions.ts";
-import { ObsidianViewFailed } from "#obsidian/view/errors.ts";
 
 type ExplorerPlugin = Pick<Plugin, "registerView" | "addCommand" | "manifest">;
 
@@ -54,6 +53,15 @@ export function registerTemplateDataExplorer(
   });
 }
 
+/**
+ * Every in-vault entry point delegates to this function. Two opens at once
+ * open one pane. It opens the standalone Explorer, with its own Item, whether
+ * or not an editor is open.
+ *
+ * @param options.paneType a pane the caller asks for, in Obsidian's URI
+ *   vocabulary. Absent keeps the explorer's usual placement: the reusable
+ *   sidebar leaf.
+ */
 export const openTemplateDataExplorer = Effect.fn("TemplateDataExplorer.open")(
   function* (
     state?: { itemIndexedKey: string; anchorAnnotationKey?: string },
@@ -68,6 +76,8 @@ const openExplorerLeaf = Effect.fn("TemplateDataExplorer.openLeaf")(function* (
   paneType: PaneType | undefined,
 ) {
   const workspace = yield* Workspace;
+  // A named pane always gets a fresh leaf; without one the explorer reuses the
+  // free sidebar leaf it already has.
   const reused = paneType
     ? undefined
     : (yield* workspace.leavesOfType(EXPLORER_VIEW_TYPE)).find(
@@ -80,19 +90,18 @@ const openExplorerLeaf = Effect.fn("TemplateDataExplorer.openLeaf")(function* (
       : yield* workspace.getRightLeaf(true));
   if (!leaf) return;
   if (!reused || state) {
-    yield* Effect.tryPromise({
-      try: () =>
-        leaf.setViewState({
-          type: EXPLORER_VIEW_TYPE,
-          active: true,
-          state,
-        }),
-      catch: (cause) => ObsidianViewFailed.make({ cause }),
-    });
+    yield* Effect.tryPromise(() =>
+      leaf.setViewState({
+        type: EXPLORER_VIEW_TYPE,
+        active: true,
+        state,
+      }),
+    );
   }
   yield* workspace.revealLeaf(leaf);
 });
 
+/** "Explore template data" on a Literature Note's file menu. */
 export function explorerFileMenu(deps: WorkbenchActionDeps): FileMenuSegment {
   return (menu, { itemKey }) => {
     if (!itemKey) return;

@@ -6,8 +6,6 @@ import {
   chmod,
   mkdir,
   mkdtemp,
-  readdir,
-  readFile,
   realpath,
   rm,
   symlink,
@@ -15,16 +13,23 @@ import {
 } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { pathToFileURL } from "node:url";
-import { afterEach, beforeEach, describe, expect } from "vitest";
+import { afterEach, beforeEach, describe, expect, vi } from "vitest";
 
 import { MemoryDeviceStorage } from "@zotlit/obsidian-kit/__fixtures__/obsidian-device-storage.ts";
 
-import type { AttachmentImportFixtureOptions } from "./__fixtures__.ts";
 import { attachmentImportFixture } from "./__fixtures__.ts";
+import type { AttachmentImportFixtureOptions } from "./__fixtures__.ts";
+import { copyAttachments } from "./copy-attachments.ts";
 
 import { platformDefaults } from "#__fixtures__/platform-settings.ts";
 
+vi.mock("./copy-attachments.ts", () => ({
+  copyAttachments: vi.fn((items: readonly unknown[]) =>
+    Effect.succeed({ copied: items.length, skipped: 0, missing: 0 }),
+  ),
+}));
+
+/** Whether the temp file system finds a folder by a name in another letter case. */
 const TEMP_FOLDS_CASE = (() => {
   const probe = mkdtempSync(join(tmpdir(), "zotlit-case-probe-"));
   try {
@@ -35,46 +40,32 @@ const TEMP_FOLDS_CASE = (() => {
   }
 })();
 
+/** A Zotero data directory on disk; the canonical roots resolve against it. */
 let dataDir: string;
 let storageDir: string;
 let cacheDir: string;
 let baseDir: string;
 let outsideDir: string;
-let vaultDir: string;
-let attachmentsDir: string;
 
+/** Attachment Import over the temporary Zotero directory. */
 function makeService(options: Partial<AttachmentImportFixtureOptions> = {}) {
   return attachmentImportFixture({
     defaults: platformDefaults,
     dataDir,
     baseAttachmentPath: null,
-    basePath: vaultDir,
     ...options,
   });
 }
 
+/** An attachment file inside `dir`, returned as its absolute path. */
 function makeFile(dir: string, name: string) {
   return Effect.promise(async () => {
     const path = join(dir, name);
     await mkdir(join(path, ".."), { recursive: true });
-    await writeFile(path, name);
+    await writeFile(path, "bytes");
     return path;
   });
 }
-
-const imported = Effect.gen(function* () {
-  const names = yield* Effect.promise(() => readdir(attachmentsDir));
-  const entries = yield* Effect.forEach(
-    names,
-    (name) =>
-      Effect.promise(
-        async () =>
-          [name, await readFile(join(attachmentsDir, name), "utf8")] as const,
-      ),
-    { concurrency: "unbounded" },
-  );
-  return Object.fromEntries(entries);
-});
 
 const NOTHING = {
   copied: 0,
@@ -85,6 +76,9 @@ const NOTHING = {
 };
 
 beforeEach(async () => {
+  vi.clearAllMocks();
+  // Canonicalized up front (macOS hands out a symlinked temp dir), so a queued
+  // copy's declared path and its confirmed canonical path are the same string.
   dataDir = await realpath(
     await mkdtemp(join(tmpdir(), "zotlit-attachment-import-")),
   );
@@ -92,12 +86,8 @@ beforeEach(async () => {
   cacheDir = join(dataDir, "cache");
   baseDir = join(dataDir, "base");
   outsideDir = join(dataDir, "outside");
-  vaultDir = join(dataDir, "vault");
-  attachmentsDir = join(vaultDir, "Attachments");
   await Promise.all(
-    [storageDir, cacheDir, baseDir, outsideDir, attachmentsDir].map((dir) =>
-      mkdir(dir, { recursive: true }),
-    ),
+    [storageDir, cacheDir, baseDir, outsideDir].map((dir) => mkdir(dir)),
   );
 });
 
@@ -117,11 +107,11 @@ describe("AttachmentImport", () => {
           source: batch.decide(image, "annotation-cache"),
           vaultName: "ANNOT.png",
         })(),
-      ).toBe(`[ANNOT.png](${pathToFileURL(image).href})`);
-      const flushResult = yield* batch.flush;
-      expect(flushResult).toEqual(NOTHING);
-      const importedResult = yield* imported;
-      expect(importedResult).toEqual({});
+      ).toBe(`[ANNOT.png](file://${image})`);
+      // Nothing is written with import off, so nothing is judged and nothing
+      // is reported as skipped.
+      expect(yield* batch.flush).toEqual(NOTHING);
+      expect(copyAttachments).toHaveBeenCalledWith([]);
     }),
   );
 
@@ -138,11 +128,9 @@ describe("AttachmentImport", () => {
             source: batch.decide(outside, "linked-absolute"),
             vaultName: "elsewhere.pdf",
           })(),
-        ).toBe(`[elsewhere.pdf](${pathToFileURL(outside).href})`);
-        const flushResult = yield* batch.flush;
-        expect(flushResult).toEqual({ ...NOTHING, blocked: 1 });
-        const importedResult = yield* imported;
-        expect(importedResult).toEqual({});
+        ).toBe(`[elsewhere.pdf](file://${outside})`);
+        expect(yield* batch.flush).toEqual({ ...NOTHING, blocked: 1 });
+        expect(copyAttachments).toHaveBeenCalledWith([]);
       }),
   );
 
@@ -173,11 +161,14 @@ describe("AttachmentImport", () => {
         const blocked = records.filter((record) =>
           JSON.stringify(record.message).includes("Blocked attachment source"),
         );
-        const annotations: unknown = expect.objectContaining({
-          origin: "linked-absolute",
-          reason: "no-trusted-root",
-        });
-        expect(blocked).toEqual([expect.objectContaining({ annotations })]);
+        expect(blocked).toEqual([
+          expect.objectContaining({
+            annotations: expect.objectContaining({
+              origin: "linked-absolute",
+              reason: "no-trusted-root",
+            }),
+          }),
+        ]);
         expect(JSON.stringify(blocked)).not.toContain(outside);
       }),
   );
@@ -209,14 +200,24 @@ describe("AttachmentImport", () => {
           vaultName: "paper.pdf",
         })();
 
-        const flushResult = yield* batch.flush;
-        expect(flushResult).toEqual({ ...NOTHING, copied: 3 });
-        const importedResult = yield* imported;
-        expect(importedResult).toEqual({
-          "IMG-image.png": "IMG12345/image.png",
-          "ANNOT.png": "library/ANNOT.png",
-          "paper.pdf": "papers/paper.pdf",
-        });
+        expect(yield* batch.flush).toEqual({ ...NOTHING, copied: 3 });
+        // The origin picks the copy strategy: a Zotero-managed source keeps its
+        // reflink-able path, a linked file arrives as the descriptor confirmed
+        // for it.
+        expect(copyAttachments).toHaveBeenCalledWith([
+          {
+            source: { kind: "path", path: stored },
+            dest: "/vault/Attachments/IMG-image.png",
+          },
+          {
+            source: { kind: "path", path: cached },
+            dest: "/vault/Attachments/ANNOT.png",
+          },
+          {
+            source: { kind: "handle", handle: expect.anything() },
+            dest: "/vault/Attachments/paper.pdf",
+          },
+        ]);
       }),
   );
 
@@ -246,6 +247,7 @@ describe("AttachmentImport", () => {
           .approved,
       ).toBe(false);
 
+      // No change is announced: the next operation reads the new location.
       yield* moveZotero(
         { dataDir, baseAttachmentPath: movedBase },
         { announce: false },
@@ -271,6 +273,9 @@ describe("AttachmentImport", () => {
           movedDataDir,
           "storage/IMG12345/image.png",
         );
+        // The annot view holds one handle across every drag out of the active
+        // note, so the rebuild has to reach a batch prepared before the pref
+        // moved.
         const batch = yield* service.prepare("Notes/A.md");
 
         expect(batch.decide(stored, "storage").approved).toBe(false);
@@ -308,15 +313,13 @@ describe("AttachmentImport", () => {
           })();
         }
 
-        const flushResult = yield* batch.flush;
-        expect(flushResult).toEqual({
+        expect(yield* batch.flush).toEqual({
           ...NOTHING,
           copied: 1,
           blocked: 2,
         });
         yield* TestClock.adjust("1500 millis");
-        const skipsResult = yield* Fiber.join(skips);
-        expect(skipsResult).toEqual([
+        expect(yield* Fiber.join(skips)).toEqual([
           { blocked: 2, refused: 0, blockedFolders: [outsideDir] },
         ]);
       }),
@@ -342,14 +345,14 @@ describe("AttachmentImport", () => {
           });
 
         yield* blockOne("a.pdf");
+        // Each flush restarts the window, so nothing is announced yet.
         yield* TestClock.adjust("1000 millis");
         yield* blockOne("b.pdf");
         yield* TestClock.adjust("1000 millis");
         expect(summaries.pollUnsafe()).toBeUndefined();
 
         yield* TestClock.adjust("500 millis");
-        const summariesResult = yield* Fiber.join(summaries);
-        expect(summariesResult).toEqual([
+        expect(yield* Fiber.join(summaries)).toEqual([
           { blocked: 2, refused: 0, blockedFolders: [outsideDir] },
         ]);
       }),
@@ -374,12 +377,8 @@ describe("AttachmentImport", () => {
         })();
 
         yield* batch.flush;
-        const flushResult = yield* batch.flush;
-        expect(flushResult).toEqual(NOTHING);
-        const importedResult = yield* imported;
-        expect(importedResult).toEqual({
-          "IMG-image.png": "IMG12345/image.png",
-        });
+        expect(yield* batch.flush).toEqual(NOTHING);
+        expect(copyAttachments).toHaveBeenLastCalledWith([]);
       }),
   );
 
@@ -394,7 +393,7 @@ describe("AttachmentImport", () => {
           await mkdir(join(realDataDir, "storage", "IMG12345"), {
             recursive: true,
           });
-          await writeFile(stored, "through the link");
+          await writeFile(stored, "bytes");
           await symlink(realDataDir, linkedDataDir);
         });
 
@@ -412,12 +411,14 @@ describe("AttachmentImport", () => {
           vaultName: "IMG-image.png",
         })();
 
-        const flushResult = yield* batch.flush;
-        expect(flushResult).toMatchObject({ copied: 1 });
-        const importedResult = yield* imported;
-        expect(importedResult).toEqual({
-          "IMG-image.png": "through the link",
-        });
+        expect(yield* batch.flush).toMatchObject({ copied: 1 });
+        // The copy reads the confirmed canonical path, not the declared one.
+        expect(copyAttachments).toHaveBeenCalledWith([
+          {
+            source: { kind: "path", path: stored },
+            dest: "/vault/Attachments/IMG-image.png",
+          },
+        ]);
       }),
   );
 
@@ -427,14 +428,13 @@ describe("AttachmentImport", () => {
       const batch = yield* service.prepare("Notes/A.md");
       const stored = yield* makeFile(storageDir, "IMG12345/image.png");
 
+      // Resolve the link but never invoke it — the excerpt is never embedded.
       batch.resolveLink({
         source: batch.decide(stored, "storage"),
         vaultName: "IMG-image.png",
       });
-      const flushResult = yield* batch.flush;
-      expect(flushResult).toEqual(NOTHING);
-      const importedResult = yield* imported;
-      expect(importedResult).toEqual({});
+      expect(yield* batch.flush).toEqual(NOTHING);
+      expect(copyAttachments).toHaveBeenCalledWith([]);
     }),
   );
 
@@ -445,10 +445,11 @@ describe("AttachmentImport", () => {
         const { service, vault } = yield* makeService({
           folderPath: "NewFolder",
         });
-        yield* Effect.promise(() => mkdir(join(vaultDir, "NewFolder")));
         const batch = yield* service.prepare("Notes/A.md");
         const stored = yield* makeFile(storageDir, "IMG12345/image.png");
 
+        // Resolving a link or flushing with nothing embedded must not create a
+        // folder.
         const link = batch.resolveLink({
           source: batch.decide(stored, "storage"),
           vaultName: "IMG-image.png",
@@ -456,9 +457,9 @@ describe("AttachmentImport", () => {
         yield* batch.flush;
         expect(vault.folders.has("NewFolder")).toBe(false);
 
+        // Render the link, then flush: now the folder is created.
         link();
-        const flushResult = yield* batch.flush;
-        expect(flushResult).toMatchObject({ copied: 1 });
+        yield* batch.flush;
         expect(vault.folders.has("NewFolder")).toBe(true);
       }),
   );
@@ -484,10 +485,7 @@ describe("AttachmentImport", () => {
           _tag: "VaultFolderBlockedError",
           path: "Taken",
         });
-        const readdirResult = yield* Effect.promise(() => readdir(vaultDir));
-        expect(readdirResult).toEqual(["Attachments"]);
-        const importedResult = yield* imported;
-        expect(importedResult).toEqual({});
+        expect(copyAttachments).not.toHaveBeenCalled();
       }),
   );
 
@@ -503,13 +501,14 @@ describe("AttachmentImport", () => {
           source: batch.decide(stored, "storage"),
           vaultName: "../../../../etc/passwd",
         })();
-        const flushResult = yield* batch.flush;
-        expect(flushResult).toMatchObject({ copied: 1 });
+        yield* batch.flush;
 
-        const importedResult = yield* imported;
-        expect(Object.values(importedResult)).toEqual(["IMG12345/evil.png"]);
-        const readdirResult = yield* Effect.promise(() => readdir(vaultDir));
-        expect(readdirResult).toEqual(["Attachments"]);
+        expect(copyAttachments).toHaveBeenCalledTimes(1);
+        const [items] = vi.mocked(copyAttachments).mock.calls[0]!;
+        expect(items).toHaveLength(1);
+        const { dest } = items[0]!;
+        expect(dest.startsWith("/vault/Attachments/")).toBe(true);
+        expect(dest.slice("/vault/Attachments/".length)).not.toContain("/");
       }),
   );
 
@@ -525,12 +524,13 @@ describe("AttachmentImport", () => {
       });
       link();
       link();
-      const flushResult = yield* batch.flush;
-      expect(flushResult).toEqual({ ...NOTHING, copied: 1 });
-      const importedResult = yield* imported;
-      expect(importedResult).toEqual({
-        "IMG-image.png": "IMG12345/image.png",
-      });
+      expect(yield* batch.flush).toEqual({ ...NOTHING, copied: 1 });
+      expect(copyAttachments).toHaveBeenCalledWith([
+        {
+          source: { kind: "path", path: stored },
+          dest: "/vault/Attachments/IMG-image.png",
+        },
+      ]);
     }),
   );
 
@@ -546,10 +546,8 @@ describe("AttachmentImport", () => {
 
       yield* batch.discard;
 
-      const flushResult = yield* batch.flush;
-      expect(flushResult).toEqual(NOTHING);
-      const importedResult = yield* imported;
-      expect(importedResult).toEqual({});
+      expect(yield* batch.flush).toEqual(NOTHING);
+      expect(copyAttachments).toHaveBeenCalledWith([]);
     }),
   );
 });
@@ -571,8 +569,7 @@ describe("AttachmentImport approved folders", () => {
         source: batch.decide(linked, "linked-absolute"),
         vaultName: "scan.pdf",
       })();
-      const flushResult = yield* batch.flush;
-      expect(flushResult).toMatchObject({
+      expect(yield* batch.flush).toMatchObject({
         copied: 1,
         blocked: 0,
         refused: 0,
@@ -588,8 +585,7 @@ describe("AttachmentImport approved folders", () => {
 
       yield* service.revokeFolder((yield* service.approvedFolders)[0]!);
 
-      const approvedFolders = yield* service.approvedFolders;
-      expect(approvedFolders).toEqual([]);
+      expect(yield* service.approvedFolders).toEqual([]);
       expect(
         (yield* service.prepare("Notes/A.md")).decide(linked, "linked-absolute")
           .approved,
@@ -605,11 +601,11 @@ describe("AttachmentImport approved folders", () => {
       ).pipe(Effect.forkChild({ startImmediately: true }));
 
       yield* service.approveFolder(outsideDir);
+      // Approving a folder already approved changes nothing.
       yield* service.approveFolder(outsideDir);
       yield* service.revokeFolder(outsideDir);
 
-      const changesResult = yield* Fiber.join(changes);
-      expect(changesResult).toEqual([[], [outsideDir], []]);
+      expect(yield* Fiber.join(changes)).toEqual([[], [outsideDir], []]);
     }),
   );
 
@@ -628,10 +624,8 @@ describe("AttachmentImport approved folders", () => {
 
         yield* Scope.close(scope, Exit.void);
 
-        const changesResult = yield* Fiber.join(changes);
-        expect(changesResult).toEqual([[]]);
-        const skipsResult = yield* Fiber.join(skips);
-        expect(skipsResult).toEqual([]);
+        expect(yield* Fiber.join(changes)).toEqual([[]]);
+        expect(yield* Fiber.join(skips)).toEqual([]);
       }),
   );
 
@@ -644,9 +638,9 @@ describe("AttachmentImport approved folders", () => {
         yield* granted.service.approveFolder(outsideDir);
         const linked = yield* makeFile(outsideDir, "scan.pdf");
 
+        // The same vault on the same device, restarted: the grant is still there.
         const restarted = yield* makeService({ storage });
-        const approvedFolders = yield* restarted.service.approvedFolders;
-        expect(approvedFolders).toEqual([outsideDir]);
+        expect(yield* restarted.service.approvedFolders).toEqual([outsideDir]);
         expect(
           (yield* restarted.service.prepare("Notes/A.md")).decide(
             linked,
@@ -654,26 +648,11 @@ describe("AttachmentImport approved folders", () => {
           ).approved,
         ).toBe(true);
 
+        // Another vault reads its own store, so nothing was granted there.
         const otherVault = yield* makeService({
           storage: new MemoryDeviceStorage(),
         });
-        const otherVaultFolders = yield* otherVault.service.approvedFolders;
-        expect(otherVaultFolders).toEqual([]);
-      }),
-  );
-
-  it.effect(
-    "starts with no approved folder when the device storage refuses the read",
-    () =>
-      Effect.gen(function* () {
-        const storage = new MemoryDeviceStorage();
-        storage.loadLocalStorage = () => {
-          throw new Error("The storage is locked");
-        };
-        const { service } = yield* makeService({ storage });
-
-        const approvedFolders = yield* service.approvedFolders;
-        expect(approvedFolders).toEqual([]);
+        expect(yield* otherVault.service.approvedFolders).toEqual([]);
       }),
   );
 
@@ -698,6 +677,8 @@ describe("AttachmentImport approved folders", () => {
           await symlink(elsewhere, outsideDir);
         });
 
+        // The grant is gone rather than moved: neither the path the user
+        // approved nor the location the link now points at is a source.
         const batch = yield* service.prepare("Notes/A.md");
         expect(batch.decide(linked, "linked-absolute").approved).toBe(false);
         expect(batch.decide(inElsewhere, "linked-absolute").approved).toBe(
@@ -714,18 +695,15 @@ describe("AttachmentImport approved folders", () => {
         const folder = join(dataDir, "CaseDir");
         yield* Effect.promise(() => mkdir(folder));
 
-        const approveFolderResult = yield* service.approveFolder(folder);
-        expect(approveFolderResult).toBe(folder);
-        const caseVariantApproval = yield* service.approveFolder(
-          join(dataDir, "casedir"),
+        expect(yield* service.approveFolder(folder)).toBe(folder);
+        expect(yield* service.approveFolder(join(dataDir, "casedir"))).toBe(
+          folder,
         );
-        expect(caseVariantApproval).toBe(folder);
-        const approvedFolders = yield* service.approvedFolders;
-        expect(approvedFolders).toEqual([folder]);
+        expect(yield* service.approvedFolders).toEqual([folder]);
       }),
   );
 
-  it.effect.skipIf(process.platform === "win32" || process.getuid?.() === 0)(
+  it.effect.skipIf(process.getuid?.() === 0)(
     "drops a root it may not read, and logs why",
     () =>
       Effect.gen(function* () {
@@ -733,6 +711,7 @@ describe("AttachmentImport approved folders", () => {
         yield* Effect.promise(() =>
           mkdir(join(locked, "base"), { recursive: true }),
         );
+        // A folder whose parent the user may not search answers EACCES.
         yield* Effect.acquireRelease(
           Effect.promise(() => chmod(locked, 0o000)),
           () => Effect.promise(() => chmod(locked, 0o755)),
@@ -757,11 +736,12 @@ describe("AttachmentImport approved folders", () => {
           (yield* service.prepare("Notes/A.md")).decide(linked, "linked-base")
             .approved,
         ).toBe(false);
-        const annotations: unknown = expect.objectContaining({
-          reason: "PermissionDenied",
-        });
         expect(records).toContainEqual(
-          expect.objectContaining({ annotations }),
+          expect.objectContaining({
+            annotations: expect.objectContaining({
+              reason: "PermissionDenied",
+            }),
+          }),
         );
       }),
   );
@@ -770,12 +750,8 @@ describe("AttachmentImport approved folders", () => {
     Effect.gen(function* () {
       const { service } = yield* makeService();
 
-      const approveFolderResult = yield* service.approveFolder(
-        join(dataDir, "gone"),
-      );
-      expect(approveFolderResult).toBeNull();
-      const approvedFolders = yield* service.approvedFolders;
-      expect(approvedFolders).toEqual([]);
+      expect(yield* service.approveFolder(join(dataDir, "gone"))).toBeNull();
+      expect(yield* service.approvedFolders).toEqual([]);
     }),
   );
 });

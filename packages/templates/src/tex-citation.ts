@@ -1,9 +1,25 @@
-import type { CitationItemInput, CitationLocator } from "./citation-items.ts";
-import { assertCitationItems } from "./citation-items.ts";
+// Complete formatting for the LaTeX and BibLaTeX citation command source form.
 
+import { assertCitationItems } from "./citation-items.ts";
+import type { CitationItemInput, CitationLocator } from "./citation-items.ts";
+
+/** A TeX control word, optionally starred: `cite`, `autocite`, `autocite*`. */
 const CONTROL_WORD = /^[A-Za-z]+\*?$/u;
 
+/**
+ * Characters that end or re-scope `\command{...}` before the key list does.
+ * `_`, `:`, `-`, and `.` stay legal, since Better BibTeX's own key styles use
+ * them and LaTeX never typesets a key it only writes to the `.aux` file.
+ */
 const UNSAFE_KEY = /[\s,\\{}%#~$^&]/u;
+
+/**
+ * An unescaped `%` comments out the rest of the line, which would swallow the
+ * command's own closing brace without any error. Every other TeX special in an
+ * affix fails loudly at compile time, so this is the one that has to be caught
+ * here.
+ */
+const UNESCAPED_COMMENT = /(?<!\\)%/u;
 
 export type TexCitationErrorCode =
   | "invalid-input"
@@ -45,6 +61,7 @@ export class TexCitationError extends Error {
   }
 }
 
+/** The affix parts one optional argument carries, in postnote order. */
 const AFFIX_PARTS = [
   ["prefix", (item: CitationItemInput) => item.prefix],
   ["locator", (item: CitationItemInput) => locatorText(item.locator)],
@@ -54,6 +71,27 @@ const AFFIX_PARTS = [
   (item: CitationItemInput) => string | null,
 ])[];
 
+/**
+ * Format Citation Items as one LaTeX citation command. Every retained item
+ * joins a single key list, and the first retained item's Citation Prefix and
+ * Locator/Citation Suffix become the command's prenote and postnote — the only
+ * two slots the source form has, which is why a later item carrying either one
+ * is unrepresentable rather than silently dropped.
+ *
+ * An affix reaches LaTeX as source, so `\emph{see}` renders as emphasis. Only
+ * what would change the command's own structure is rejected or encoded.
+ *
+ * Note that the two-optional-argument form the prenote needs is BibLaTeX's and
+ * natbib's, not the LaTeX kernel's single-argument `\cite`.
+ *
+ * @param items Citation Items in source order. Items with a null key are omitted.
+ * @param command the control word to cite with, without its backslash, e.g.
+ *   `cite` for LaTeX or `autocite` for BibLaTeX.
+ * @returns one complete citation command, or an empty string when no keyed
+ *   item remains.
+ * @throws {TexCitationError} for invalid input, a value LaTeX cannot carry, or
+ *   an affix that would change the command's structure.
+ */
 export function formatTexCitation(
   items: readonly CitationItemInput[],
   command = "cite",
@@ -101,16 +139,12 @@ export function formatTexCitation(
   }
 
   const first = keyed[0]!;
-  const prenote = formatAffix(
-    (first.item.prefix ?? "").trim(),
-    () => "prefix",
-    first.itemIndex,
-  );
-  const locator = (locatorText(first.item.locator) ?? "").trimStart();
-  const postnote = formatAffix(
-    `${locator}${first.item.suffix ?? ""}`.trim(),
-    (index) => (index < locator.length ? "locator" : "suffix"),
-    first.itemIndex,
+  for (const [property, read] of AFFIX_PARTS) {
+    assertSafeAffix(read(first.item), property, first.itemIndex);
+  }
+  const prenote = protect((first.item.prefix ?? "").trim());
+  const postnote = protect(
+    `${locatorText(first.item.locator) ?? ""}${first.item.suffix ?? ""}`.trim(),
   );
   const keys = keyed.map(({ item }) => item.citationKey).join(",");
   const notes =
@@ -147,51 +181,47 @@ function unrepresentable(
   );
 }
 
-function formatAffix(
-  value: string,
-  propertyAt: (index: number) => TexCitationProperty,
+/**
+ * An optional argument ends at the first `]` outside a group, so an affix whose
+ * braces do not balance would move that boundary wherever {@link protect} hides
+ * a bracket. An unescaped `%` would hide the boundary outright.
+ */
+function assertSafeAffix(
+  value: string | null,
+  property: TexCitationProperty,
   itemIndex: number,
-): string {
-  const fail = (index: number, reason: string): never => {
-    const property = propertyAt(index);
-    throw new TexCitationError(
-      "unsafe-affix",
-      `Citation Item ${itemIndex + 1} has a ${property} with ${reason}`,
-      { itemIndex, property },
-    );
-  };
-  let protectedText = "";
-  let copiedUntil = 0;
-  let index = 0;
+): void {
+  if (value === null) return;
+  const reason = !balanced(value)
+    ? "braces that do not balance"
+    : UNESCAPED_COMMENT.test(value)
+      ? "an unescaped % that would comment out the citation"
+      : null;
+  if (reason === null) return;
+  throw new TexCitationError(
+    "unsafe-affix",
+    `Citation Item ${itemIndex + 1} has a ${property} with ${reason}`,
+    { itemIndex, property },
+  );
+}
+
+/** Whether every group in TeX source opens and closes; `\{` is a literal brace. */
+function balanced(value: string): boolean {
   let depth = 0;
-  let groupStart = 0;
-  let commentStart: number | undefined;
   let escaped = false;
   for (const char of value) {
-    if (escaped) {
-      escaped = false;
-    } else if (char === "\\") {
-      escaped = true;
-    } else if (char === "{") {
-      if (depth === 0) groupStart = index;
-      depth += 1;
-    } else if (char === "}") {
-      depth -= 1;
-      if (depth < 0) fail(index, "braces that do not balance");
-    } else if (char === "%") {
-      commentStart ??= index;
-    } else if (char === "]") {
-      protectedText += `${value.slice(copiedUntil, index)}{]}`;
-      copiedUntil = index + 1;
-    }
-    index += char.length;
+    if (escaped) escaped = false;
+    else if (char === "\\") escaped = true;
+    else if (char === "{") depth += 1;
+    else if (char === "}" && (depth -= 1) < 0) return false;
   }
-  if (depth !== 0) fail(groupStart, "braces that do not balance");
-  if (commentStart !== undefined) {
-    fail(commentStart, "an unescaped % that would comment out the citation");
-  }
-  if (escaped) {
-    fail(index - 1, "a trailing backslash that would escape the closing ]");
-  }
-  return protectedText + value.slice(copiedUntil);
+  return depth === 0;
+}
+
+/**
+ * Hide each `]` in a group so it cannot end the optional argument. An escaped
+ * `\]` is one control symbol the argument scanner already reads past.
+ */
+function protect(value: string): string {
+  return value.replaceAll(/(?<!\\)\]/gu, "{]}");
 }

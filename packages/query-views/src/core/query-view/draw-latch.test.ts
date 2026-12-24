@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import { DrawLatch } from "./draw-latch.ts";
 
+/** Whether `promise` has settled once the queued microtasks ran. */
 async function settled(promise: Promise<void>): Promise<boolean> {
   let done = false;
   void promise.then(() => {
@@ -39,21 +40,6 @@ describe("DrawLatch", () => {
     const wait = latch.drawn();
     latch.drew(earlier);
     expect(await settled(wait)).toBe(false);
-  });
-
-  it("waits for the rows still held after the current value is drawn", async () => {
-    const current = ["a"];
-    const latch = new DrawLatch(() => current);
-    const first = latch.hold();
-    const second = latch.hold();
-    latch.drew(current);
-    const wait = latch.drawn();
-    expect(await settled(wait)).toBe(false);
-    first();
-    expect(await settled(wait)).toBe(false);
-    second();
-    expect(await settled(wait)).toBe(true);
-    expect(await settled(latch.drawn())).toBe(true);
   });
 
   it("settles every wait on release, and again on a second release", async () => {

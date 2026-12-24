@@ -1,3 +1,4 @@
+// Real Annotation View drag insertion across main and pop-out windows.
 import { expect } from "vitest";
 
 import { annotationPreparationModule } from "./annotation-preparation.ts";
@@ -45,7 +46,7 @@ export async function verifyAnnotationDrag(
             const [file] = args;
             if (
               file.name?.startsWith("zotlit-excerpt-") &&
-              app.vault.getFileByPath(file.path) == null
+              !app.vault.getFileByPath(file.path)!
             )
               throw new Error(
                 "Excerpt link rendered before vault registration",
@@ -99,6 +100,9 @@ export async function verifyAnnotationDrag(
         what: "the draggable handle for annotation FDRFQ7C2 in the Annotation View",
       },
     );
+    // The unrelated drop enters through CodeMirror's DOM input handler. The
+    // tagged drop enters at Obsidian's editor-drop event, the plugin's public
+    // consumer boundary, so core focus handling cannot activate the target.
     const native = (await obRun(
       vaultId,
       async ({ app, page }) => {
@@ -118,7 +122,7 @@ export async function verifyAnnotationDrag(
         s.assetsBeforeStart = app.vault
           .getFiles()
           .filter((f) => f.name.startsWith("zotlit-excerpt-")).length;
-        await page.activateLeafWindow(s.viewLeaf);
+        s.sourceWin.focus();
         app.workspace.setActiveLeaf(s.viewLeaf, { focus: true });
         s.button.dispatchEvent(start);
         s.assetsAfterStart = app.vault
@@ -158,6 +162,8 @@ export async function verifyAnnotationDrag(
         };
         s.editor.undo();
         result.afterUndo = s.editor.getValue();
+        s.sourceWin.focus();
+        app.workspace.setActiveLeaf(s.viewLeaf, { focus: true });
         return result;
       },
       undefined,
@@ -180,7 +186,7 @@ export async function verifyAnnotationDrag(
       vaultId,
       async ({ app, page }) => {
         const s = page.scratch.__zotlitDragTrial!;
-        await page.activateLeafWindow(s.viewLeaf);
+        s.sourceWin.focus();
         app.workspace.setActiveLeaf(s.viewLeaf, { focus: true });
       },
       undefined,
@@ -349,11 +355,14 @@ export async function verifyAnnotationDrag(
     );
     expect(text).toContain("![[zotlit-excerpt-");
     expect(text.split("FDRFQ7C2")).toHaveLength(2);
+    // The one mention of the Annotation is its Durable Annotation Link.
     expect(text).toContain(
       "Page [2](zotero://open/library/items/RGRPDF24?annotation=FDRFQ7C2&page=2)",
     );
+    // The default template cites the Rougier paper, at the page, after the quote.
     expect(text).toContain(" [@rougierTenSimpleRules2014, {p. 2}]");
     expect(text).not.toContain("file://");
+    // The callout stands as its own block, even where the drop splits a line.
     const prefix = "LEFT RIGHT".slice(0, capture.directPosition);
     const suffix = "LEFT RIGHT".slice(capture.directPosition);
     expect(text.slice(0, text.indexOf("> [!note]"))).toBe(`user ${prefix}\n\n`);
@@ -396,11 +405,11 @@ export async function verifyAnnotationDrag(
       vaultId,
       async ({ app, page }) => {
         const s = page.scratch.__zotlitDragTrial!;
-        if (s == null) return;
+        if (!s) return;
         try {
           page.restoreAnnotationPreparation(s);
-          if (s.link != null) app.fileManager.generateMarkdownLink = s.link;
-          if (s.editor?.cm != null && s.posAtCoords != null)
+          if (s.link) app.fileManager.generateMarkdownLink = s.link;
+          if (s.editor?.cm && s.posAtCoords)
             s.editor.cm.posAtCoords = s.posAtCoords;
           if (s.importEnabled !== undefined)
             s.services.bridge.runSync(
@@ -410,7 +419,7 @@ export async function verifyAnnotationDrag(
             );
         } finally {
           try {
-            if (s.layout != null) await app.workspace.changeLayout(s.layout);
+            if (s.layout) await app.workspace.changeLayout(s.layout);
           } finally {
             delete page.scratch.__zotlitDragTrial;
           }

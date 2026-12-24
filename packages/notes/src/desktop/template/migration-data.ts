@@ -1,56 +1,56 @@
-import { Array as Arr, Effect, Stream } from "effect";
-import type { RpcClientError } from "effect/rpc";
+// The real Zotero item a Legacy Template conversion verifies against.
+import { Effect, Stream } from "effect";
 
 import type { CiteRef } from "@zotlit/db";
 import { LibraryScope } from "@zotlit/plugin-services/obsidian/library-scope/service.ts";
 import { ZoteroReads } from "@zotlit/zotero-reads/client/service.ts";
 import type { ZoteroReadsApi } from "@zotlit/zotero-reads/client/service.ts";
-import type {
-  DbUnavailable,
-  ReadTooLarge,
-  SnapshotExpired,
-} from "@zotlit/zotero-reads/contract/rpc.ts";
 
-import type { TemplateDataError, TemplateDataServices } from "./data.ts";
 import { readTemplateData } from "./data.ts";
+import type { TemplateDataServices } from "./data.ts";
 
+/** One real Zotero item, in every shape a conversion verifies against. */
 export interface MigrationVerificationData {
   readonly note: object;
   readonly filename: object;
   readonly annotation: object | null;
+  /** The one-item Citation both Citation Variants of the fold render. */
   readonly citation: readonly CiteRef[];
 }
 
-export type MigrationVerificationError =
-  | TemplateDataError
-  | DbUnavailable
-  | ReadTooLarge
-  | SnapshotExpired
-  | RpcClientError.RpcClientError;
-
+/** A candidate whose note and filename data build, and its data with an annotation when found. */
 interface Verified {
   readonly base: MigrationVerificationData;
   readonly complete: MigrationVerificationData | null;
 }
 
+/** One root's data, failing with what failed to read or build it. */
 const load = (indexedKey: string, root: "note" | "filename" | "annotation") =>
-  readTemplateData(indexedKey, root);
+  readTemplateData(indexedKey, root).pipe(
+    Effect.mapError(({ cause }) => cause),
+  );
 
+/**
+ * Load one real in-scope Zotero item through the Workbench's inert render
+ * seam: the first in-scope item whose note and filename data build, with an
+ * annotation's data when `annotation` asks for one.
+ */
 export const readMigrationVerificationData = Effect.fn(
   "TemplateMigration.readVerificationData",
 )(function* (options: {
   annotation: boolean;
 }): Effect.fn.Return<
   MigrationVerificationData | null,
-  MigrationVerificationError,
+  unknown,
   TemplateDataServices | LibraryScope
 > {
   const libraryScope = yield* LibraryScope;
   return yield* Effect.scoped(
     Effect.gen(function* () {
       const reads = yield* (yield* ZoteroReads).snapshot;
-      const libraries = yield* reads.Libraries({});
-      const scope = yield* libraryScope.resolveLibraries(libraries);
+      const scope = yield* libraryScope.resolveLibraries(
+        yield* reads.Libraries({}),
+      );
       const candidates = Stream.fromIterable(scope.available, {
         chunkSize: 1,
       }).pipe(
@@ -75,7 +75,9 @@ export const readMigrationVerificationData = Effect.fn(
 
       const verified = yield* candidates.pipe(
         Stream.mapEffect(
+          // Untraced: runs once per candidate item until one verifies.
           Effect.fnUntraced(function* (indexedKey) {
+            // The Citation is read under the lease before the render, not after.
             const citation = yield* citationVerificationRefs(reads, indexedKey);
             const [note, filename] = yield* Effect.all(
               [load(indexedKey, "note"), load(indexedKey, "filename")],
@@ -103,6 +105,7 @@ export const readMigrationVerificationData = Effect.fn(
         ),
         Stream.filter((candidate) => candidate !== null),
         Stream.takeUntil((candidate) => candidate.complete !== null),
+        // Keep the first base, as the fallback when no candidate completes.
         Stream.runFold(
           (): Verified | null => null,
           (first, candidate): Verified => ({
@@ -116,6 +119,11 @@ export const readMigrationVerificationData = Effect.fn(
   );
 });
 
+/**
+ * The one-item Citation the Citation Template fold verifies against: the same
+ * ref shape the citation suggester inserts, so the fold is checked through the
+ * data path a real insertion takes.
+ */
 const citationVerificationRefs = Effect.fnUntraced(function* (
   reads: ZoteroReadsApi,
   indexedKey: string,
@@ -129,7 +137,7 @@ const citationVerificationRefs = Effect.fnUntraced(function* (
 });
 
 function firstAnnotationIndexedKey(data: object): string | undefined {
-  if (!("annotations" in data) || !Arr.isArray(data.annotations)) {
+  if (!("annotations" in data) || !Array.isArray(data.annotations)) {
     return undefined;
   }
   for (const annotation of data.annotations) {

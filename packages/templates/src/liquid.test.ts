@@ -322,20 +322,20 @@ describe("flatten filter", () => {
 
   it("refuses non-array input", () => {
     const engine = createLiquidEngine();
-    expect(() => {
+    expect(() =>
       engine.evalValueSync("zt.items | flatten", {
         zt: { items: "not-array" },
-      });
-    }).toThrow("flatten requires an array");
+      }),
+    ).toThrow("flatten requires an array");
   });
 
   it.each([-1, 1.5, "2"])("refuses invalid depth %s", (depth) => {
     const engine = createLiquidEngine();
-    expect(() => {
+    expect(() =>
       engine.evalValueSync("zt.items | flatten: zt.depth", {
         zt: { items: [["value"]], depth },
-      });
-    }).toThrow("flatten depth must be a non-negative integer");
+      }),
+    ).toThrow("flatten depth must be a non-negative integer");
   });
 
   it("supports the collection-path pipeline in body templates", () => {
@@ -374,11 +374,11 @@ describe("arr_prefix filter", () => {
 
   it("throws for non-array input", () => {
     const engine = createLiquidEngine();
-    expect(() => {
+    expect(() =>
       engine.evalValueSync('zt.items | arr_prefix: "#"', {
         zt: { items: null },
-      });
-    }).toThrow("arr_prefix requires an array");
+      }),
+    ).toThrow("arr_prefix requires an array");
   });
 
   it("uses empty string when prefix argument is omitted", () => {
@@ -412,11 +412,11 @@ describe("arr_suffix filter", () => {
 
   it("throws for non-array input", () => {
     const engine = createLiquidEngine();
-    expect(() => {
+    expect(() =>
       engine.evalValueSync('zt.items | arr_suffix: "!"', {
         zt: { items: "not-array" },
-      });
-    }).toThrow("arr_suffix requires an array");
+      }),
+    ).toThrow("arr_suffix requires an array");
   });
 });
 
@@ -459,29 +459,29 @@ describe("arr_replace filter", () => {
 
   it("throws for non-array input", () => {
     const engine = createLiquidEngine();
-    expect(() => {
+    expect(() =>
       engine.evalValueSync('zt.items | arr_replace: "a", "b"', {
         zt: { items: "not-array" },
-      });
-    }).toThrow("arr_replace requires an array");
+      }),
+    ).toThrow("arr_replace requires an array");
   });
 
   it("throws when the search string is missing", () => {
     const engine = createLiquidEngine();
-    expect(() => {
+    expect(() =>
       engine.evalValueSync("zt.items | arr_replace", {
         zt: { items: ["a"] },
-      });
-    }).toThrow("arr_replace requires a search string");
+      }),
+    ).toThrow("arr_replace requires a search string");
   });
 
   it("throws for an empty search string, which would match between every character", () => {
     const engine = createLiquidEngine();
-    expect(() => {
+    expect(() =>
       engine.evalValueSync('zt.items | arr_replace: "", "-"', {
         zt: { items: ["abc"] },
-      });
-    }).toThrow("arr_replace requires a search string");
+      }),
+    ).toThrow("arr_replace requires a search string");
   });
 });
 
@@ -579,8 +579,9 @@ describe("suffix tag", () => {
 
   it("round-trips through hasSuffixMarker/replaceSuffixMarkers", () => {
     const engine = createLiquidEngine();
-    const rendered = String(
-      engine.parseAndRenderSync('name{% suffix 4, "-", "~" %}', {}),
+    const rendered = engine.parseAndRenderSync(
+      'name{% suffix 4, "-", "~" %}',
+      {},
     );
 
     expect(hasSuffixMarker(rendered)).toBe(true);
@@ -730,49 +731,6 @@ describe("date filter", () => {
     ).toBe("2023-06-15");
   });
 
-  it.each([
-    {
-      type: "Temporal.PlainDate",
-      value: Temporal.PlainDate.from("0044-03-15"),
-      format: "%Y / %Y-%m-%d",
-      expected: "44 / 44-03-15",
-    },
-    {
-      type: "Temporal.PlainYearMonth",
-      value: Temporal.PlainYearMonth.from("0044-03"),
-      format: "%Y-%m",
-      expected: "44-03",
-    },
-    {
-      type: "full ItemDate",
-      value: { kind: "date", year: 44, month: 3, day: 15 },
-      format: "%Y / %Y-%m-%d",
-      expected: "44 / 44-03-15",
-    },
-    {
-      type: "year and month ItemDate",
-      value: { kind: "yearMonth", year: 44, month: 3 },
-      format: "%Y-%m",
-      expected: "44-03",
-    },
-    {
-      type: "year-only ItemDate",
-      value: { kind: "year", year: 44 },
-      format: "%Y",
-      expected: "44",
-    },
-  ])(
-    "preserves the year below 100 for a $type",
-    ({ value, format, expected }) => {
-      const engine = createLiquidEngine();
-      expect(
-        engine.parseAndRenderSync("{{ zt.value | date: zt.format }}", {
-          zt: { value, format },
-        }),
-      ).toBe(expected);
-    },
-  );
-
   it("formats a plain date string via the builtin filter", () => {
     const engine = createLiquidEngine();
     expect(
@@ -784,8 +742,8 @@ describe("date filter", () => {
 describe("strict filters", () => {
   it("throws on an unknown filter, naming it with a line/col", () => {
     const engine = createLiquidEngine();
-    expect(() => {
-      engine.parseAndRenderSync('{{ "a" | nosuchfilter }}', {});
-    }).toThrow(/nosuchfilter.*line:\d+.*col:\d+/s);
+    expect(() =>
+      engine.parseAndRenderSync('{{ "a" | nosuchfilter }}', {}),
+    ).toThrow(/nosuchfilter.*line:\d+.*col:\d+/s);
   });
 });

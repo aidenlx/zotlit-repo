@@ -1,6 +1,8 @@
+// An in-memory `data.json`.
 import { Effect, Layer } from "effect";
 import { PluginData } from "#obsidian/settings/plugin-data.ts";
 
+/** Plugin data held in memory, with every value saved to it. */
 export function testPluginData(initial: unknown = null) {
   const store = { current: initial, saved: [] as unknown[] };
   const service = PluginData.of({

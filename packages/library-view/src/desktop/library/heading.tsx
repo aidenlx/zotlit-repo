@@ -1,32 +1,47 @@
+// The title block over the Library View's list: the selected node's icon, its
+// Collection path and name, the papers shown with the unread count, Sort and
+// "Save as query file", and the active facets and tags as chips that remove
+// themselves. During a search its title is the match count.
+//
+// @see apps/obsidian/docs/adr/0072-the-library-tree-writes-filters.md
 import type { IconName } from "obsidian";
-import type { KeyboardEvent, ReactNode } from "react";
 import { Fragment, useSyncExternalStore } from "react";
-import type { Root } from "react-dom/client";
+import type { KeyboardEvent, ReactNode } from "react";
 import { createRoot } from "react-dom/client";
+import type { Root } from "react-dom/client";
 
 import { Icon } from "@zotlit/obsidian-kit/components/obsidian/icon.tsx";
-import { cn, tooltipAttrs } from "@zotlit/obsidian-kit/utils.ts";
+import { tooltipAttrs } from "@zotlit/obsidian-kit/utils.ts";
 import { ViewRegistryProvider } from "@zotlit/obsidian-kit/view-atoms.ts";
 import * as m from "@zotlit/plugin-messages/messages.ts";
 import {
   SaveAsButton,
   SortButton,
-} from "@zotlit/query-views/obsidian/query-view/view.tsx";
-import type { QueryView } from "@zotlit/query-views/obsidian/query-view/view.tsx";
+} from "@zotlit/query-views/desktop/query-view/view.tsx";
+import type { QueryView } from "@zotlit/query-views/desktop/query-view/view.tsx";
 import { useUniqueId } from "@zotlit/ui";
 
 import type { LibraryNode, ReadingStateFacet } from "./document.ts";
-import type { LibraryTree } from "./library-tree.tsx";
 import { FACET_LABELS, nodeIcon, nodeLabel } from "./library-tree.tsx";
+import type { LibraryTree } from "./library-tree.tsx";
 import { TreeModelProvider, useTreeState } from "./tree-model.ts";
 
 import { TextAction } from "#obsidian/library/text-action.tsx";
 
+/** What a search on screen puts in the heading. */
 export interface HeaderSearch {
+  /** Calls `listener` whenever what the search puts may have changed. */
   subscribe: (listener: () => void) => () => void;
+  /**
+   * The status a screen reader hears for the selection named `selection`;
+   * `null` while no search is on screen or its count is unknown.
+   */
   summary: (selection: string) => string | null;
+  /** "N matches for “…”"; `null` while no search is on screen or its count is unknown. */
   title: () => string | null;
+  /** Whether the search on screen reads every Library. */
   everywhere: () => boolean;
+  /** The offer to search all libraries, beside the counts. */
   readonly action: ReactNode;
 }
 
@@ -34,11 +49,15 @@ export interface LibraryHeadingHost {
   tree: LibraryTree;
   query: QueryView;
   search: HeaderSearch;
+  /** Turn off every facet and let go of every selected tag, in one change. */
   clearFilters: () => void;
 }
 
+/** Draw the heading into `el`; unmount the root it returns as the view closes. */
 export function renderHeading(el: HTMLElement, host: LibraryHeadingHost): Root {
   const root = createRoot(el);
+  // Sort is the Query View's own control, drawn outside the Query View's
+  // root, so it gets the context that root gives its controls.
   root.render(
     <ViewRegistryProvider registry={host.tree.registry}>
       <TreeModelProvider value={host.tree.model}>
@@ -49,6 +68,7 @@ export function renderHeading(el: HTMLElement, host: LibraryHeadingHost): Root {
   return root;
 }
 
+/** The names above a node's own: its Library and the Collections over it. */
 function crumbsOf(
   libraries: Parameters<typeof nodeLabel>[0],
   node: LibraryNode,
@@ -60,6 +80,7 @@ function crumbsOf(
   ];
 }
 
+/** The node's own name: its last Collection, its Library, or Recent. */
 function nameOf(
   libraries: Parameters<typeof nodeLabel>[0],
   node: LibraryNode,
@@ -95,6 +116,8 @@ function LibraryHeading({ host }: { host: LibraryHeadingHost }) {
   );
   const toolsId = useUniqueId();
   const searching = searchTitle !== null;
+  // During a search the path names where it searches, the node's own name
+  // last.
   const crumbs = searching
     ? everywhere
       ? [m.library_view_heading_everywhere()]
@@ -110,9 +133,10 @@ function LibraryHeading({ host }: { host: LibraryHeadingHost }) {
     );
   if (results?.truncated)
     counts.push(m.library_view_heading_first_shown({ count: results.count }));
-  if (unread !== null && unread !== 0 && !searching)
+  if (unread && !searching)
     counts.push(m.library_view_heading_unread({ count: unread }));
   return (
+    // A size container: on a narrow list Sort and Save show their icons only.
     <div
       data-library-heading=""
       className="zt:@container zt:flex zt:flex-col zt:gap-(--size-4-2) zt:border-b-(length:--border-width) zt:border-(--table-border-color) zt:ps-(--zt-query-toolbar-inset-start) zt:pe-(--zt-query-toolbar-inset-end) zt:pt-(--size-4-3) zt:pb-(--size-4-3) zt:group-data-zotero-missing:hidden"
@@ -123,6 +147,7 @@ function LibraryHeading({ host }: { host: LibraryHeadingHost }) {
           data-library-heading-icon={searching ? "search" : nodeIcon(node)}
           className="zt:flex zt:size-7 zt:shrink-0 zt:items-center zt:justify-center zt:rounded-(--radius-m) zt:bg-(--interactive-accent)/12 zt:text-(--text-accent)"
         >
+          {/* A small tile beside a title one step above the body text. */}
           <Icon name={searching ? "search" : nodeIcon(node)} size="m" />
         </span>
         <div className="zt:flex zt:min-w-0 zt:flex-1 zt:flex-col">
@@ -139,6 +164,8 @@ function LibraryHeading({ host }: { host: LibraryHeadingHost }) {
               ))}
             </div>
           )}
+          {/* Obsidian styles a bare heading element; the title keeps its
+              own type. */}
           <div
             role="heading"
             aria-level={2}
@@ -180,6 +207,9 @@ function LibraryHeading({ host }: { host: LibraryHeadingHost }) {
           clear={host.clearFilters}
         />
       )}
+      {/* A screen reader hears the search summary as it changes, and not a
+          tree selection, which the tree announces itself. The status is on
+          the page from the start, so the first count is heard too. */}
       <div role="status" className="zt:sr-only" data-library-search-status="">
         {status ?? ""}
       </div>
@@ -187,6 +217,7 @@ function LibraryHeading({ host }: { host: LibraryHeadingHost }) {
   );
 }
 
+/** Act on Enter and Space, as a `role="button"` must. */
 function onActivate(act: () => void) {
   return (event: KeyboardEvent) => {
     if (event.key !== "Enter" && event.key !== " ") return;
@@ -195,10 +226,14 @@ function onActivate(act: () => void) {
   };
 }
 
-const CHIP = cn(
-  "zt:inline-flex zt:max-w-full zt:cursor-(--cursor) zt:items-center zt:gap-1 zt:rounded-(--radius-l) zt:border-(length:--border-width) zt:border-(--interactive-accent)/40 zt:bg-(--interactive-accent)/12 zt:py-(--size-2-1) zt:ps-(--size-4-2) zt:pe-(--size-2-2) zt:text-(length:--font-ui-smaller) zt:text-(--text-normal) zt:outline-hidden zt:hover:bg-(--interactive-accent)/22 zt:focus-visible:shadow-focus",
-);
+/**
+ * Obsidian's unlayered `button` rules outrank the chip's utilities, so a chip
+ * is drawn on an element of its own with `role="button"`.
+ */
+const CHIP =
+  "zt:inline-flex zt:max-w-full zt:cursor-(--cursor) zt:items-center zt:gap-1 zt:rounded-(--radius-l) zt:border-(length:--border-width) zt:border-(--interactive-accent)/40 zt:bg-(--interactive-accent)/12 zt:py-(--size-2-1) zt:ps-(--size-4-2) zt:pe-(--size-2-2) zt:text-(length:--font-ui-smaller) zt:text-(--text-normal) zt:outline-hidden zt:hover:bg-(--interactive-accent)/22 zt:focus-visible:shadow-[0_0_0_var(--input-border-width-focus)_var(--background-modifier-border-focus)]";
 
+/** An active filter, which removes itself on a click. */
 function FilterChip({
   hook,
   label,
@@ -252,6 +287,7 @@ function FilterChips({
 }) {
   const id = useUniqueId();
   return (
+    // Named by a hidden element: an `aria-label` would show a tooltip.
     <div
       role="group"
       aria-labelledby={id}

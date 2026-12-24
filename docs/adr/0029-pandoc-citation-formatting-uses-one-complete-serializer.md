@@ -14,7 +14,7 @@ Citation Prefix and Citation Suffix retain their source whitespace and punctuati
 
 Liquid exposes `pandoc_cite`; Eta exposes `pandocCite(zt.citations)`. Embedded defaults use these engine forms. User-owned copies of earlier templates keep their existing loops and remain supported.
 
-Citation formatting is a template-engine capability rather than a method on the `zt` data root. Both template engines delegate to one pure serializer in `@zotlit/templates`, giving Liquid and Eta byte-identical output; the Citation Template (which replaced the legacy `cite` and `cite2` templates) now also has its own generated `citation` contract root alongside `note`, `annotation`, and `filename`.
+Citation formatting is a template-engine capability. The generated Template Contract keeps its note, annotation, and filename roots, while the vault-global `cite` and `cite2` templates continue to receive their existing hand-built data shape. This boundary gives both template engines byte-identical output without expanding the contract work deferred for a future citation root.
 
 The Pandoc Citation Source Module lives under `@zotlit/templates` and exposes one formatter and one scanner. The formatter returns complete source text; the scanner returns the Citations and Citation Items found in source. Key encoding, source-form selection, parsing, and round-trip validation stay inside the Module.
 
@@ -24,11 +24,3 @@ All existing callers move directly to this Interface in the same change. The pre
 
 - **Reproduce the existing default loops**: preserves their output, but keeps Citation Prefix and Citation Suffix data-only and creates a weaker serializer beside ZotLit's complete Pandoc source builder.
 - **Add citation formatting to the Template Contract**: gives the operation one `zt` surface, but couples this focused template-ergonomics change to the larger citation-root design.
-
-The formatter omits items with null keys. Prefer author-in-text syntax only when it can preserve the first keyed item. The scanner returns source-ordered, half-open UTF-16 offsets for supported single-line citations. The scaling test batches scans, alternates size order, and compares minimum CPU times for inputs eight times apart. Its upper bound leaves room for overhead and distinguishes linear from quadratic growth.
-
-Set the WASM Content-Type explicitly for streaming instantiation from
-bytes or a Blob without a MIME type. Fetch bibliography data over the
-Zotero HTTP service. A note whose own presentation property is empty
-cannot export via a vault fallback. A refused first borrow of an unread
-pack explains which plugin to install or update.

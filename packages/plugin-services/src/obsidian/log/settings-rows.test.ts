@@ -9,6 +9,7 @@ import { saveLogArchive } from "./settings-rows.ts";
 
 const LOG = ".obsidian/plugins/zotlit/zotlit.log";
 
+/** The failure `effect` ends with over `vault`. */
 const failureOf = <E>(
   effect: Effect.Effect<void, E, Vault>,
   vault: Partial<Vault["Service"]>,
@@ -23,7 +24,7 @@ describe("log file actions", () => {
     Effect.gen(function* () {
       const failure = yield* failureOf(saveLogArchive(LOG), {
         readPath: (path) =>
-          Effect.fail(FileNotFound.make({ path, cause: null })),
+          Effect.fail(new FileNotFound({ path, cause: null })),
       });
       expect(failure).toBeInstanceOf(FileNotFound);
       expect(failure).toMatchObject({ path: LOG });

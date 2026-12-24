@@ -1,9 +1,9 @@
-import type {} from "#core/library-scope/settings.ts";
+/** The live Library Scope, resolved against the Libraries held by QueryClients. */
+
 import type { Settings } from "#core/settings/schema.ts";
 import {
   Cause,
   Context,
-  Deferred,
   Effect,
   Layer,
   PubSub,
@@ -15,6 +15,7 @@ import {
 import type { Library } from "@zotlit/db";
 import { scopedBridge } from "@zotlit/plugin-kernel/effect-bridge.ts";
 import { withLogCategory } from "@zotlit/plugin-kernel/effect-log.ts";
+import { startupBarrier } from "@zotlit/plugin-kernel/effect-startup.ts";
 import { ZoteroReads } from "@zotlit/zotero-reads/client/service.ts";
 import {
   DEFAULT_LIBRARY_SCOPE,
@@ -39,6 +40,7 @@ export interface LibraryScopeEvents {
   "libraries-changed": () => void;
 }
 
+/** A replayable snapshot, including an invalid saved value while the database is absent. */
 export interface LibraryScopeState {
   readonly current: ResolvedLibraryScope | null;
   readonly all: ResolvedLibraryScope | null;
@@ -53,7 +55,6 @@ export class LibraryScope extends Context.Service<
     readonly state: Effect.Effect<LibraryScopeState>;
     readonly changes: Stream.Stream<LibraryScopeState>;
     readonly current: Effect.Effect<ResolvedLibraryScope | null>;
-    readonly settled: Effect.Effect<void>;
     readonly effective: Effect.Effect<SavedLibraryScope>;
     readonly invalid: Effect.Effect<boolean>;
     readonly libraries: Effect.Effect<readonly AvailableLibrary[]>;
@@ -70,6 +71,10 @@ declare module "@zotlit/obsidian-kit/view-atoms.ts" {
   }
 }
 
+/**
+ * The states whose resolution or validity differs from the one before,
+ * after the replayed state a subscriber starts from.
+ */
 export function scopeChanges(
   changes: Stream.Stream<LibraryScopeState>,
 ): Stream.Stream<LibraryScopeState> {
@@ -184,6 +189,7 @@ export const layerLibraryScope = Layer.effect(
       return recover(
         Effect.gen(function* () {
           const held = yield* queries.peek<Library[]>(LIBRARIES_KEY);
+          // A queued settlement cannot restore rows that degradation removed.
           if (held?.value === change.held?.value)
             yield* recompute(held?.value ?? null);
         }),
@@ -197,7 +203,7 @@ export const layerLibraryScope = Layer.effect(
             yield* Effect.forkIn(readLibraries(), scope, {
               startImmediately: true,
             });
-          } else if (event._tag === "degraded" && !event.served) {
+          } else if (event._tag === "degraded") {
             queries.client.removeQueries({ queryKey: LIBRARIES_KEY });
             yield* recompute(null);
           }
@@ -207,8 +213,7 @@ export const layerLibraryScope = Layer.effect(
     yield* Stream.runForEach(settings.changes, (saved) =>
       recover(
         Effect.gen(function* () {
-          const heldLibrariesResult = yield* heldLibraries();
-          yield* recompute(heldLibrariesResult, saved);
+          yield* recompute(yield* heldLibraries(), saved);
         }),
       ),
     ).pipe(Effect.forkScoped({ startImmediately: true }));
@@ -220,15 +225,13 @@ export const layerLibraryScope = Layer.effect(
       }),
     );
 
-    const firstRead = yield* Deferred.make<void>();
-    yield* Effect.forkScoped(
-      readLibraries().pipe(
-        Effect.ensuring(Deferred.succeed(firstRead, undefined)),
-      ),
-      { startImmediately: true },
+    // Legacy ready awaited this query, not a database-ready signal. A late
+    // answer still updates the held value after the shared startup bound.
+    yield* startupBarrier(
+      readLibraries(),
+      Effect.logWarning("Library scope startup read is still pending"),
     );
-    const heldLibrariesResult = yield* heldLibraries();
-    yield* recompute(heldLibrariesResult);
+    yield* recompute(yield* heldLibraries());
     yield* Effect.logInfo("Library scope ready").pipe(
       Effect.annotateLogs({
         mode: (yield* SubscriptionRef.get(state)).current?.mode ?? null,
@@ -241,7 +244,6 @@ export const layerLibraryScope = Layer.effect(
         heldLibraries(),
         Effect.map(SubscriptionRef.get(state), (snapshot) => snapshot.current),
       ),
-      settled: Deferred.await(firstRead),
       effective: Effect.map(savedScope(), (saved) => saved ?? MY_LIBRARY_SCOPE),
       invalid,
       libraries: Effect.andThen(
@@ -255,8 +257,7 @@ export const layerLibraryScope = Layer.effect(
       resolveLibraries: Effect.fn("LibraryScope.resolveLibraries")(function* (
         libraries: readonly Library[],
       ) {
-        const savedScopeResult = yield* savedScope();
-        return resolveLibraryScope(libraries, savedScopeResult);
+        return resolveLibraryScope(libraries, yield* savedScope());
       }),
     });
   }).pipe(withLogCategory("library-scope")),

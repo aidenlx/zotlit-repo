@@ -1,5 +1,7 @@
-import type { CompilerOptions } from "@inlang/paraglide-js";
+// Paraglide compilation completes before Vite creates environments and scans dependencies.
+
 import { compile } from "@inlang/paraglide-js";
+import type { CompilerOptions } from "@inlang/paraglide-js";
 import { createHash } from "node:crypto";
 import fs from "node:fs";
 import { dirname, relative, resolve, sep } from "node:path";
@@ -10,6 +12,7 @@ export type { CompilerOptions } from "@inlang/paraglide-js";
 
 const defaultIsServer = "import.meta.env?.SSR ?? typeof window === 'undefined'";
 
+/** Compile a Paraglide facade without starting Vite. */
 export async function generateParaglide(
   options: CompilerOptions,
 ): Promise<void> {
@@ -19,9 +22,13 @@ export async function generateParaglide(
   });
 }
 
-export function paraglideVitePlugin(
-  options: Omit<CompilerOptions, "fs"> & { fs?: typeof fs },
-): Plugin {
+/**
+ * Uses Paraglide's compiler and incremental output cache with Vite-owned watching.
+ * Initial generation runs in `config`: framework plugins can scan dependencies
+ * before `buildStart`, including when their generated imports do not yet exist.
+ * @see https://github.com/opral/paraglide-js/blob/abeba5009e22761518964dcfc1ec8f49d4551f41/src/bundler-plugins/unplugin.ts
+ */
+export function paraglideVitePlugin(options: CompilerOptions): Plugin {
   let previous: Awaited<ReturnType<typeof compile>> | undefined;
   let compilation: Promise<void> = Promise.resolve();
   let inputs = new Set<string>();
@@ -94,6 +101,7 @@ export function paraglideVitePlugin(
       if (!entry.isFile()) continue;
       const path = resolve(entry.parentPath, entry.name);
       const content = await sourceFs.promises.readFile(path, "utf8");
+      // Paraglide's writer hashes content plus its absolute destination.
       hashes[relative(paths.outdir, path).split(sep).join("/")] = createHash(
         "sha256",
       )
@@ -142,6 +150,7 @@ export function paraglideVitePlugin(
       outputStructure =
         options.outputStructure ??
         (production ? "message-modules" : "locale-modules");
+      // Awaited config hooks precede every environment's dependency scanner.
       if (!options.cleanOutdir)
         previous = { outputHashes: await existingOutputHashes() };
       await generate();
@@ -159,6 +168,7 @@ export function paraglideVitePlugin(
         )
       )
         return;
+      // Vite can report several edits while the compiler is still writing.
       const next = compilation.then(() => generate());
       compilation = next.catch(() => {});
       try {

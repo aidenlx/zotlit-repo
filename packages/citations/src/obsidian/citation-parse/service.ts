@@ -1,4 +1,10 @@
-import type { CitationParseClient } from "#core/citation-parse/client.ts";
+// Owns the parse worker from layout-ready until the layer's Scope closes.
+import type {
+  ParseFailed,
+  ParseRequest,
+  ParseReply,
+  ParseWorkerDied,
+} from "#core/citation-parse/client.ts";
 import { Context, Effect, Layer } from "effect";
 
 import { obsidianEvents } from "@zotlit/obsidian-kit/effect-obsidian-events.ts";
@@ -9,7 +15,11 @@ import { connectParseWorker } from "#core/citation-parse/worker-host.ts";
 
 export class CitationParse extends Context.Service<
   CitationParse,
-  CitationParseClient
+  {
+    parse(
+      request: ParseRequest,
+    ): Effect.Effect<ParseReply, ParseWorkerDied | ParseFailed>;
+  }
 >()("zotlit/citation-parse/CitationParse") {}
 
 declare module "@zotlit/obsidian-kit/view-atoms.ts" {
@@ -18,6 +28,7 @@ declare module "@zotlit/obsidian-kit/view-atoms.ts" {
   }
 }
 
+/** @param workerSource the parse worker's bundle, which the host builds. */
 export const layerCitationParse = (workerSource: string) =>
   Layer.effect(
     CitationParse,
@@ -34,6 +45,11 @@ export const layerCitationParse = (workerSource: string) =>
       yield* events
         .consume(() => client.start)
         .pipe(Effect.forkScoped({ startImmediately: true }));
-      return CitationParse.of(client);
+      return CitationParse.of({
+        // Untraced: a citation scan sends one request per note.
+        parse: Effect.fnUntraced(function* (request) {
+          return yield* client.parse(request);
+        }),
+      });
     }),
   );

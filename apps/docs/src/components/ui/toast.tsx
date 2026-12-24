@@ -1,3 +1,5 @@
+// shadcn Base UI Toast, using the site tokens and shared notification manager.
+
 import { Toast as ToastPrimitive } from "@base-ui/react/toast";
 import {
   XIcon,
@@ -9,9 +11,9 @@ import {
 } from "lucide-react";
 import * as React from "react";
 
-import { Button } from "#components/ui/button.tsx";
-import { cn } from "#lib/cn.ts";
-import { m } from "#paraglide/messages.js";
+import { Button } from "@/components/ui/button.tsx";
+import { cn } from "@/lib/cn.ts";
+import { m } from "@/paraglide/messages.js";
 
 const toast = ToastPrimitive.createToastManager();
 
@@ -28,6 +30,8 @@ function ToastViewport({ className, ...props }: ToastPrimitive.Viewport.Props) {
     <ToastPrimitive.Viewport
       data-slot="toast-viewport"
       className={cn(
+        // A page can move the end edge with `--toast-end`, as the Workbench
+        // does to keep notices clear of its Fields popover.
         "pointer-events-none fixed start-4 end-[var(--toast-end,1rem)] bottom-4 z-50 ms-auto w-auto max-w-sm outline-none",
         className,
       )}

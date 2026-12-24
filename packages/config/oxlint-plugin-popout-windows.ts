@@ -1,8 +1,9 @@
+// zotlit-obsidian: UI code works in the window it stands in, a pop-out
+// included (policies/popout-windows.md). Rejects global DOM instanceof checks
+// and global timers in UI code. Rule tests: apps/obsidian/src/lint/popout-windows.test.ts.
 import type { RuleTester } from "oxlint/plugins-dev";
 
 type Rule = Parameters<RuleTester["run"]>[1];
-type Context = Parameters<NonNullable<Rule["create"]>>[0];
-type Node = Parameters<Context["sourceCode"]["getScope"]>[0];
 
 const domConstructors = new Set([
   "Node",
@@ -48,6 +49,12 @@ function isWindowLocalConstructor(name: string): boolean {
   );
 }
 
+/**
+ * Each pop-out window has its own DOM constructors, so `x instanceof
+ * HTMLElement` is false for an element from a pop-out. Obsidian's
+ * `instanceOf` checks against the element's own window; the message names the
+ * replacement for each constructor.
+ */
 export const noCrossWindowInstanceof: Rule = {
   meta: {
     type: "problem",
@@ -69,6 +76,8 @@ export const noCrossWindowInstanceof: Rule = {
           !isWindowLocalConstructor(node.right.name)
         )
           return;
+        // The replacement names the checked value itself, so the message
+        // reads as the fix for this line rather than a pattern to adapt.
         const left = context.sourceCode.getText(node.left);
         const receiver =
           node.left.type === "Identifier" ||
@@ -98,6 +107,10 @@ const timers = new Set([
   "cancelAnimationFrame",
 ]);
 
+/**
+ * A timer belongs to a window: one set on the main window keeps running, or
+ * stops, apart from the pop-out the UI stands in.
+ */
 export const noGlobalTimer: Rule = {
   meta: {
     type: "problem",
@@ -131,22 +144,11 @@ export const noGlobalTimer: Rule = {
   },
 };
 
-const sharedWindows = new Set(["window", "globalThis", "self", "activeWindow"]);
-const sharedDocuments = new Set(["document", "activeDocument"]);
-
-function unwrapped(node: Node): Node {
-  let value = node;
-  while (
-    value.type === "TSAsExpression" ||
-    value.type === "TSSatisfiesExpression" ||
-    value.type === "TSNonNullExpression" ||
-    value.type === "TSTypeAssertion" ||
-    value.type === "ParenthesizedExpression"
-  )
-    value = value.expression;
-  return value;
-}
-
+/**
+ * A `ResizeObserver` reports only elements in the window whose constructor
+ * made it: the main window's never reports an element in a pop-out. Verified
+ * against Obsidian 1.14.5.
+ */
 export const noGlobalResizeObserver: Rule = {
   meta: {
     type: "problem",
@@ -156,60 +158,37 @@ export const noGlobalResizeObserver: Rule = {
     },
     messages: {
       globalResizeObserver:
-        "Use observeResize from @zotlit/obsidian-kit/observe-resize.ts, or the ResizeObserver of the element's own window (el.win); the ResizeObserver of the main window or of the focused window never reports an element in another window (see policies/popout-windows.md).",
+        "Use observeResize from @zotlit/obsidian-kit/observe-resize.ts, or the ResizeObserver of the element's own window (el.win); the main window's ResizeObserver never reports an element in a pop-out (see policies/popout-windows.md).",
     },
     schema: [],
   },
   create(context) {
-    const definition = (node: Node, name: string) => {
+    /** Whether code around `node` declares its name, as `win`'s `ResizeObserver` taken apart. */
+    const declared = (
+      node: Parameters<typeof context.sourceCode.getScope>[0],
+      name: string,
+    ) => {
       for (
         let scope = context.sourceCode.getScope(node);
-        scope != null;
+        scope;
         scope = scope.upper!
-      ) {
-        const def = scope.set.get(name)?.defs[0];
-        if (def) return def;
-      }
-      return null;
-    };
-    const sharedDocument = (value: Node): boolean =>
-      value.type === "Identifier" &&
-      sharedDocuments.has(value.name) &&
-      !definition(value, value.name);
-    const sharedWindow = (node: Node): boolean => {
-      const value = unwrapped(node);
-      if (value.type === "Identifier")
-        return sharedWindows.has(value.name) && !definition(value, value.name);
-      return (
-        value.type === "MemberExpression" &&
-        value.property.type === "Identifier" &&
-        value.property.name === "defaultView" &&
-        sharedDocument(unwrapped(value.object))
-      );
-    };
-    const global = (callee: Node): boolean => {
-      if (callee.type === "MemberExpression")
-        return (
-          callee.property.type === "Identifier" &&
-          callee.property.name === "ResizeObserver" &&
-          sharedWindow(callee.object)
-        );
-      if (callee.type !== "Identifier" || callee.name !== "ResizeObserver")
-        return false;
-      const def = definition(callee, callee.name);
-      if (!def) return true;
-      const declarator = def.node;
-      return (
-        declarator.type === "VariableDeclarator" &&
-        declarator.id.type === "ObjectPattern" &&
-        declarator.init != null &&
-        sharedWindow(declarator.init)
-      );
+      )
+        if (scope.set.get(name)?.defs.length) return true;
+      return false;
     };
     return {
       NewExpression(node) {
-        if (global(unwrapped(node.callee)))
-          context.report({ node, messageId: "globalResizeObserver" });
+        const { callee } = node;
+        const global =
+          callee.type === "Identifier"
+            ? callee.name === "ResizeObserver" && !declared(callee, callee.name)
+            : callee.type === "MemberExpression" &&
+              callee.object.type === "Identifier" &&
+              (callee.object.name === "window" ||
+                callee.object.name === "globalThis") &&
+              callee.property.type === "Identifier" &&
+              callee.property.name === "ResizeObserver";
+        if (global) context.report({ node, messageId: "globalResizeObserver" });
       },
     };
   },

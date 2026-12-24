@@ -7,16 +7,18 @@ import {
   UsersIcon,
 } from "lucide-react";
 
+import { Logo } from "@/components/logo.tsx";
+import * as m from "@/paraglide/messages.js";
+import { localizeHref } from "@/paraglide/runtime.js";
+
 import { repoUrl } from "./shared.ts";
 
-import { Logo } from "#components/logo.tsx";
-import * as m from "#paraglide/messages.js";
-import { localizeHref } from "#paraglide/runtime.js";
-
+/** Nav title and links shared by the home and docs layouts. */
 export function baseOptions({
   includeDocsLink = true,
 }: { includeDocsLink?: boolean } = {}): BaseLayoutProps {
   return {
+    i18n: true,
     nav: { title: <Logo small className="ml-1 text-lg" /> },
     links: [
       {

@@ -1,12 +1,17 @@
 import { Outlet, createFileRoute } from "@tanstack/react-router";
 
-import { LearnHeader } from "#components/learn/learn-header.tsx";
-import { RedirectNotice } from "#components/redirect-notice.tsx";
+import { LearnHeader } from "@/components/learn/learn-header.tsx";
+import { RedirectNotice } from "@/components/redirect-notice.tsx";
 
 export const Route = createFileRoute("/learn")({
   component: LearnShell,
 });
 
+/**
+ * The course's own chrome, outside the docs and home layouts: a minimal top
+ * bar over one narrow column, so the page reads at half a screen beside
+ * Obsidian. A v1 permalink can land here, so the redirect notice rides along.
+ */
 function LearnShell() {
   return (
     <>

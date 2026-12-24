@@ -6,12 +6,10 @@ import { FRONTMATTER_ABSENT } from "./frontmatter-merge.ts";
 
 const ENVELOPE_KEY = "value";
 const MAX_OUTPUT_DEPTH = 32;
-function renderJsonE(
-  template: Record<string, unknown>,
+const renderJsonE = jsonE as unknown as (
+  template: unknown,
   context: Record<string, unknown>,
-): unknown {
-  return jsonE(template, context);
-}
+) => unknown;
 
 export type FrontmatterJsonValue =
   | null
@@ -33,6 +31,18 @@ export type RenderJsonEFrontmatterValueOptions = FrontmatterTarget & {
 export class ManagedFrontmatterError extends Error {
   readonly key: string | undefined;
   readonly recovery: string;
+  /**
+   * The place inside the authored value the engine stopped at, as the keys and
+   * indexes it walked to reach it. JSON-e reports that path on every error it
+   * raises itself, so an editor can mark the expression that failed rather
+   * than the whole entry. Absent where the failure named no place — a refused
+   * output value, or a crash inside the engine's own parser.
+   *
+   * A path is a claim about this attempt's own value and nothing more. JSON-e
+   * leaves its own operator keys out of it, so a path that walks past one
+   * names a place the author never wrote there; a reader of this decides what
+   * the path is worth against the value it came from.
+   */
   readonly path: readonly (string | number)[] | undefined;
 
   constructor(
@@ -52,6 +62,12 @@ export class ManagedFrontmatterError extends Error {
   }
 }
 
+/**
+ * The authored value's own path to `cause`, read from the location JSON-e
+ * attaches while it unwinds. The render wraps the value in an envelope, so the
+ * envelope's own key is dropped and what remains reads against the value the
+ * author wrote. Every other error reports no location and stays unplaced.
+ */
 function templatePath(
   cause: unknown,
 ): readonly (string | number)[] | undefined {
@@ -65,6 +81,7 @@ function templatePath(
     : undefined;
 }
 
+/** One JSON-e location segment — `.key`, `[0]`, or `["quoted key"]`. */
 function readSegment(segment: unknown): string | number | undefined {
   if (typeof segment !== "string") return undefined;
   if (segment.startsWith(".")) return segment.slice(1);
@@ -88,6 +105,7 @@ class FrontmatterOutputDomainError extends Error {
   }
 }
 
+/** Render one JSON-e value and distinguish generated null from field absence. */
 export function renderJsonEFrontmatterValue(
   template: unknown,
   options: RenderJsonEFrontmatterValueOptions & { key?: undefined },
@@ -178,6 +196,7 @@ export function assertFrontmatterSpreadOutput(
   }
 }
 
+/** Snapshot enumerable data without exposing methods or helper functions. */
 function projectJsonEData(
   value: unknown,
   projectedBySource = new WeakMap<object, object>(),
@@ -220,7 +239,7 @@ function projectJsonEData(
     if (typeof key !== "string") continue;
     const descriptor = Object.getOwnPropertyDescriptor(value, key)!;
     if (!descriptor.enumerable) continue;
-    const source: unknown =
+    const source =
       "value" in descriptor ? descriptor.value : descriptor.get?.call(value);
     const item = projectJsonEData(source, projectedBySource);
     if (item === undefined) continue;
@@ -392,7 +411,7 @@ function isPlainMapping(value: unknown): value is Record<string, unknown> {
   if (typeof value !== "object" || value === null || Array.isArray(value)) {
     return false;
   }
-  const prototype: unknown = Object.getPrototypeOf(value);
+  const prototype = Object.getPrototypeOf(value);
   return prototype === Object.prototype || prototype === null;
 }
 

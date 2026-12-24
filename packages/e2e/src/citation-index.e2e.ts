@@ -1,10 +1,11 @@
+// The Citation Index keeps requested answers available while the worker
+// rebuilds a large lookup index. The Stress Build is isolated from the Development Vault.
 import { cp, mkdir, rm } from "node:fs/promises";
 import { join } from "node:path";
 import { backup, DatabaseSync } from "node:sqlite";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import type { CitationLookupObservation } from "@zotlit/citations/obsidian/citation-index/lookup-service.ts";
-import { RESOURCE_PACK_ID } from "@zotlit/plugin-services/core/managed-binary/resource-pack.ts";
 import {
   buildFixture,
   discardFixture,
@@ -14,14 +15,11 @@ import {
 import { getWorkspaceRoot } from "@zotlit/scripts/package-roots";
 
 import { prepareRunWindow } from "./background-throttling.ts";
-import { obRun, obRunUntil } from "./obsidian-cli.ts";
+import { obRun } from "./obsidian-cli.ts";
 import { cli, waitFor } from "./obsidian-cli.ts";
-import { checkPerformanceBudgets } from "./performance-mode.ts";
-import { registerRunVaultGuard } from "./run-vault-guard.ts";
 import {
   clearVault,
   e2eVaultDir,
-  installWithoutEnabling,
   isObsidianReachable,
   vaultScript,
 } from "./vault-script.ts";
@@ -37,7 +35,10 @@ const pluginBundleDir = join(workspaceRoot, "apps", "obsidian", "dist-dev");
 const runVaultScript = vaultScript(workspaceRoot, fixture.root);
 const reachable = await isObsidianReachable(workspaceRoot);
 const item = ITEMS.find(({ itemID }) => itemID === 1)!;
+// Renderer limits from origin/feat/zotlit-query:packages/e2e/src/query-record.ts
+// (THRESHOLDS.slice).
 const RENDERER_BUDGET = { p99Ms: 16, maxMs: 32 };
+// Native edits measured 39–57 ms searches and 113–128 ms worker timer gaps.
 const INTERACTIVE_MAX_MS = 100;
 const WORKER_TIMER_MAX_MS = 250;
 
@@ -54,6 +55,7 @@ interface RefreshEvidence {
   unrequested: boolean;
 }
 
+/** Each mutation owns a backup and restores both source data and held reads. */
 async function preserveFixture(vaultId: string): Promise<AsyncDisposableStack> {
   await using cleanup = new AsyncDisposableStack();
   const path = `${fixture.databasePath}.before-test`;
@@ -103,7 +105,6 @@ async function preserveFixture(vaultId: string): Promise<AsyncDisposableStack> {
 
 describe.skipIf(!reachable)("Citation Index renderer responsiveness", () => {
   let vaultId = "";
-  registerRunVaultGuard(() => vaultId, { leftovers: false });
 
   beforeAll(async () => {
     await clearVault(runVaultScript, vaultPath);
@@ -117,19 +118,15 @@ describe.skipIf(!reachable)("Citation Index renderer responsiveness", () => {
         recursive: true,
       },
     );
-    const created = await runVaultScript([
-      "create",
-      vaultPath,
-      "--plugins=zotlit",
-      await installWithoutEnabling(workspaceRoot, vaultPath, RESOURCE_PACK_ID),
-    ]);
+    const created = await runVaultScript(["create", vaultPath]);
     vaultId = created.stdout.trim().split("\n")[0]!.trim();
     await prepareRunWindow(vaultId);
     await cli([`vault=${vaultId}`, "plugin:disable", "id=zotlit"]);
     await buildFixture(fixture, {
+      // Shared Reading keeps Stress Items at both ends of the 100,000-Item corpus.
       stressItemCount: 100_000 - ITEMS.length,
       stressSparseLibraryID: 2,
-      plugins: [{ id: "zotlit", bundleDir: pluginBundleDir }],
+      pluginBundleDir,
       linkedAttachmentVaultDir: vaultPath,
     });
     await cli([`vault=${vaultId}`, "plugin:enable", "id=zotlit"]);
@@ -165,6 +162,44 @@ describe.skipIf(!reachable)("Citation Index renderer responsiveness", () => {
   }, 120_000);
 
   it("keeps requested answers and interactive reads responsive while refreshing 100,000 Items", async () => {
+    // A delivered push over unchanged bytes must leave downstream indexes alone.
+    const unchanged = await obRun(
+      vaultId,
+      async ({ zotlit }, { itemKey }) => {
+        const s = zotlit.services;
+        const settled = Promise.withResolvers<void>();
+        let active = false,
+          publications = 0;
+        using cleanup = new DisposableStack();
+        cleanup.defer(
+          s.bridge.subscribe(s.zoteroReads.events, (event) => {
+            if (event._tag === "changed") publications++;
+          }),
+        );
+        cleanup.defer(
+          s.bridge.subscribe(s.zoteroReads.events, (event) => {
+            if (event._tag !== "refreshing") return;
+            if (event.active) active = true;
+            else if (active) settled.resolve();
+          }),
+        );
+        cleanup.adopt(
+          setTimeout(() => settled.reject(Error("Push did not settle")), 10000),
+          clearTimeout,
+        );
+        await s.bridge.runPromise(s.zoteroReads.notifyExternalChange);
+        await settled.promise;
+        const hits = await s.itemLookup.search(itemKey, { limit: 1 });
+        return {
+          publications,
+          itemID: hits[0]?.item.itemID,
+        };
+      },
+      { itemKey: item.key },
+      { timeoutMs: 30000 },
+    );
+    expect(unchanged).toEqual({ publications: 0, itemID: item.itemID });
+
     const { value: evidence, workerHeap } = await measureWorkerHeap(
       vaultId,
       async () => {
@@ -223,6 +258,7 @@ describe.skipIf(!reachable)("Citation Index renderer responsiveness", () => {
                 })().finally(() => {
                   refreshing = false;
                 });
+                // Every search crosses the interactive worker and hydrates its hit from SQLite.
                 const reads = (async () => {
                   do {
                     const started = performance.now();
@@ -244,6 +280,7 @@ describe.skipIf(!reachable)("Citation Index renderer responsiveness", () => {
                     const started = performance.now();
                     await s.bridge.runPromise(lookup.read(request));
                     citationReadMs.push(performance.now() - started);
+                    // A held answer can resolve immediately; yield so refresh and search can progress.
                     await new Promise((resolve) => setTimeout(resolve, 0));
                   } while (refreshing);
                 })();
@@ -327,6 +364,7 @@ describe.skipIf(!reachable)("Citation Index renderer responsiveness", () => {
     });
     expect(gaps.length).toBeGreaterThan(0);
     expect(readMs.length).toBeGreaterThan(0);
+    expect(readMaximum).toBeLessThanOrEqual(INTERACTIVE_MAX_MS);
     expect(evidence.every(({ readsCorrect }) => readsCorrect)).toBe(true);
     expect(
       evidence.every(({ readsDuringRefresh }) => readsDuringRefresh > 0),
@@ -341,11 +379,8 @@ describe.skipIf(!reachable)("Citation Index renderer responsiveness", () => {
       item.citationKey!,
       item.citationKey!,
     ]);
-    checkPerformanceBudgets(() => {
-      expect(readMaximum).toBeLessThanOrEqual(INTERACTIVE_MAX_MS);
-      expect(p99).toBeLessThanOrEqual(RENDERER_BUDGET.p99Ms);
-      expect(maximum).toBeLessThanOrEqual(RENDERER_BUDGET.maxMs);
-    });
+    expect(p99).toBeLessThanOrEqual(RENDERER_BUDGET.p99Ms);
+    expect(maximum).toBeLessThanOrEqual(RENDERER_BUDGET.maxMs);
   }, 120_000);
 
   it("serves searches and worker tasks while changed Items rebuild the 100,000-Item index", async () => {
@@ -361,6 +396,8 @@ describe.skipIf(!reachable)("Citation Index renderer responsiveness", () => {
         }[] = [];
         for (let round = 1; round <= 3; round++) {
           const title = `Updated Item search regression ${round}`;
+          // A real source change moves the signature and forces an Item Index rebuild.
+          // This Fixture has no running Zotero; only the test writes its source.
           {
             using sqlite = new DatabaseSync(fixture.databasePath);
             sqlite.exec("BEGIN IMMEDIATE");
@@ -405,7 +442,7 @@ describe.skipIf(!reachable)("Citation Index renderer responsiveness", () => {
                 const settled = changed.promise.then(() => {
                   refreshed = true;
                 });
-                s.bridge.runAndForget(s.zoteroReads.refresh);
+                await s.bridge.runPromise(s.zoteroReads.notifyExternalChange);
                 const deadline = performance.now() + 60000;
                 do {
                   const start = performance.now();
@@ -423,6 +460,7 @@ describe.skipIf(!reachable)("Citation Index renderer responsiveness", () => {
                         ? hits[0].item.fields.title
                         : undefined
                       : undefined) === expectedTitle;
+                  // Sampling cadence: each pass measures one search during the refresh.
                   await new Promise((resolve) => setTimeout(resolve, 50));
                 } while (
                   (!refreshed || !fresh) &&
@@ -452,13 +490,11 @@ describe.skipIf(!reachable)("Citation Index renderer responsiveness", () => {
         ({ correct, fresh, samples }) => correct && fresh && samples > 1,
       ),
     ).toBe(true);
+    expect(
+      Math.max(...rounds.map(({ maximum }) => maximum)),
+    ).toBeLessThanOrEqual(INTERACTIVE_MAX_MS);
     expect(gaps.length).toBeGreaterThan(0);
-    checkPerformanceBudgets(() => {
-      expect(
-        Math.max(...rounds.map(({ maximum }) => maximum)),
-      ).toBeLessThanOrEqual(INTERACTIVE_MAX_MS);
-      expect(Math.max(...gaps)).toBeLessThanOrEqual(WORKER_TIMER_MAX_MS);
-    });
+    expect(Math.max(...gaps)).toBeLessThanOrEqual(WORKER_TIMER_MAX_MS);
   }, 240_000);
 
   it("serves searches while counting and selecting all Items for batch actions", async () => {
@@ -555,16 +591,14 @@ describe.skipIf(!reachable)("Citation Index renderer responsiveness", () => {
     expect(value.map(({ count }) => count.itemCount)).toEqual([
       100000, 100000, 100000,
     ]);
+    expect(
+      Math.max(...value.map(({ maximum }) => maximum)),
+    ).toBeLessThanOrEqual(INTERACTIVE_MAX_MS);
+    expect(Math.max(...value.map(({ count }) => count.ms))).toBeLessThanOrEqual(
+      INTERACTIVE_MAX_MS,
+    );
     expect(gaps.length).toBeGreaterThan(0);
-    checkPerformanceBudgets(() => {
-      expect(
-        Math.max(...value.map(({ maximum }) => maximum)),
-      ).toBeLessThanOrEqual(INTERACTIVE_MAX_MS);
-      expect(
-        Math.max(...value.map(({ count }) => count.ms)),
-      ).toBeLessThanOrEqual(INTERACTIVE_MAX_MS);
-      expect(Math.max(...gaps)).toBeLessThanOrEqual(WORKER_TIMER_MAX_MS);
-    });
+    expect(Math.max(...gaps)).toBeLessThanOrEqual(WORKER_TIMER_MAX_MS);
   }, 120_000);
 
   it("keeps the held search index when snapshot integrity validation fails", async () => {
@@ -581,29 +615,22 @@ describe.skipIf(!reachable)("Citation Index renderer responsiveness", () => {
           WHERE name = 'integrity_probe';
       `);
     }
-    await obRun(
-      vaultId,
-      async ({ zotlit }) => {
-        const s = zotlit.services;
-        await s.bridge.runPromise(s.zoteroReads.refresh);
-      },
-      undefined,
-      { timeoutMs: 120000 },
-    );
-    const answer = await obRunUntil(
+    const answer = await obRun(
       vaultId,
       async ({ zotlit }, { itemKey }) => {
         const s = zotlit.services;
-        const { state } = s.bridge.runSync(s.zoteroReads.current);
+        let rejected = false;
+        try {
+          await s.bridge.runPromise(s.zoteroReads.refresh);
+        } catch {
+          rejected = true;
+        }
         const hits = await s.itemLookup.search(itemKey, { limit: 1 });
-        return { state, itemID: hits[0]?.item.itemID ?? null };
+        return { rejected, itemID: hits[0]?.item.itemID };
       },
       { itemKey: item.key },
-      {
-        ready: ({ state, itemID }) => state === "degraded" && itemID !== null,
-        what: "the reads to degrade after the served clone fails its check",
-      },
+      { timeoutMs: 120000 },
     );
-    expect(answer).toEqual({ state: "degraded", itemID: item.itemID });
+    expect(answer).toEqual({ rejected: true, itemID: item.itemID });
   }, 120_000);
 });

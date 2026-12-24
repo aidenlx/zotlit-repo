@@ -1,11 +1,8 @@
-import { Effect } from "effect";
-import type * as AsyncResult from "effect/reactivity/AsyncResult";
+// Per-leaf row selection and completion signals for the Library's atom reads.
+import * as AsyncResult from "effect/reactivity/AsyncResult";
 import * as Atom from "effect/reactivity/Atom";
-import * as AtomRegistry from "effect/reactivity/AtomRegistry";
 
 import type { ViewRegistryHandle } from "@zotlit/obsidian-kit/view-atoms.ts";
-import { answerOf } from "@zotlit/obsidian-kit/view-runner.ts";
-import type { ViewRun } from "@zotlit/obsidian-kit/view-runner.ts";
 
 export interface LibrarySelection {
   readonly key: string | null;
@@ -22,31 +19,23 @@ export const patchSelection =
       ? state
       : { ...state, ...patch };
 
-export const waitForRead = <A, E>(
+/** Resolves when this held read finishes; releasing its owner also resolves it. */
+export function waitForRead<A, E>(
   registry: ViewRegistryHandle,
   atom: Atom.Atom<AsyncResult.AsyncResult<A, E>>,
-): Effect.Effect<void> =>
-  AtomRegistry.getResult(registry, atom, { suspendOnWaiting: true }).pipe(
-    Effect.exit,
-    Effect.asVoid,
-  );
-
-export const waitForReads = (
-  registry: ViewRegistryHandle,
-  ...atoms: Atom.Atom<AsyncResult.AsyncResult<unknown, unknown>>[]
-): Effect.Effect<void> =>
-  Effect.forEach(atoms, (atom) => waitForRead(registry, atom), {
-    concurrency: "unbounded",
-    discard: true,
+  releases: Set<() => void>,
+): Promise<void> {
+  return new Promise((resolve) => {
+    const finish = () => {
+      off();
+      releases.delete(finish);
+      resolve();
+    };
+    const off = registry.subscribe(atom, (result) => {
+      if (!AsyncResult.isInitial(result) && !result.waiting) finish();
+    });
+    releases.add(finish);
+    const current = registry.get(atom);
+    if (!AsyncResult.isInitial(current) && !current.waiting) finish();
   });
-
-export function readOnView(
-  run: ViewRun,
-  registry: ViewRegistryHandle,
-  ...atoms: Atom.Atom<AsyncResult.AsyncResult<unknown, unknown>>[]
-): Promise<boolean> {
-  return answerOf(
-    run(Effect.as(waitForReads(registry, ...atoms), true)),
-    false,
-  );
 }

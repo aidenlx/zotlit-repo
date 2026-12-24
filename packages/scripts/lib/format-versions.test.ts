@@ -12,6 +12,8 @@ const entry = {
   constant: "SCHEMA_VERSION",
 };
 
+// Failure modes: repeated unreleased bumps, new formats starting above 1,
+// missing declarations, malformed literals, and resource tags as the baseline.
 describe("persisted format versions", () => {
   it.each([
     [1, 1, true],
@@ -57,33 +59,6 @@ describe("persisted format versions", () => {
         entry.constant,
       ),
     ).toBeNull();
-  });
-
-  it("reads the declaration and skips the text of comments and strings", () => {
-    expect(
-      readFormatVersion(
-        "/*\nconst SCHEMA_VERSION = 1;\n*/\nconst SCHEMA_VERSION = 2;",
-        entry.constant,
-      ),
-    ).toBe(2);
-    expect(
-      readFormatVersion(
-        "const doc = `\nconst SCHEMA_VERSION = 9;\n`;\nexport const SCHEMA_VERSION = 3;",
-        entry.constant,
-      ),
-    ).toBe(3);
-    expect(
-      readFormatVersion(
-        "export const OTHER = 1,\n  SCHEMA_VERSION = 5;",
-        entry.constant,
-      ),
-    ).toBe(5);
-    expect(
-      readFormatVersion(
-        "const version = 6;\nexport { version as SCHEMA_VERSION };",
-        entry.constant,
-      ),
-    ).toBe(6);
   });
 
   it.each(["1 + 1", "1.5", "Number('1')", "9007199254740992"])(

@@ -1,4 +1,5 @@
-import type { NodeDatabaseClient } from "#desktop/node-client.ts";
+import type { NodeDatabaseClient } from "#client/node.ts";
+import { drizzle } from "drizzle-orm/node-sqlite";
 import { DatabaseSync } from "node:sqlite";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
@@ -10,13 +11,14 @@ import {
 
 import {
   getAllTagNames,
-  getItemTags,
-  getItemTagsByIDs,
   getLibraryTagNames,
   getTagsByItemIDs,
+  resolveItemTags,
+  resolveItemTagsByIDs,
 } from "./tags.ts";
+import type { TagMemo } from "./tags.ts";
 
-import { connectClient } from "#desktop/node-client.ts";
+import { relations } from "#drizzle/relations.ts";
 import { tagTypeToName } from "#lib/zt-tag.ts";
 
 let sqlite: DatabaseSync;
@@ -25,7 +27,7 @@ let db: NodeDatabaseClient;
 beforeEach(() => {
   sqlite = new DatabaseSync(":memory:");
   seed(sqlite);
-  db = connectClient(sqlite);
+  db = drizzle({ client: sqlite, relations });
 });
 
 afterEach(() => {
@@ -116,6 +118,7 @@ describe("getTagsByItemIDs", () => {
       return statements() - before;
     };
     cost([4]);
+    // The many-id read holds more items and more distinct tags than item 4.
     expect(cost([1, 2, 3, 4, 999, 2])).toBe(cost([4]));
     const compiled = compiles();
     cost([1, 2, 3, 4, 999, 2]);
@@ -125,6 +128,7 @@ describe("getTagsByItemIDs", () => {
 
 describe("getLibraryTagNames", () => {
   it("names each tag used in one library once, in name order", () => {
+    // `delta` is only on a deleted item, so it is not in use.
     expect(getLibraryTagNames(db, 1)).toEqual(["alpha", "beta", "gamma"]);
   });
 
@@ -140,32 +144,39 @@ describe("getAllTagNames", () => {
   });
 });
 
-describe("getItemTags", () => {
-  it("resolves an item's tags via getItemTags and getItemTagsByIDs", () => {
-    expect(getItemTags(db, 1).map((t) => t.tag.name)).toEqual([
+describe("TagMemo", () => {
+  it("resolves an item's tags via resolveItemTags and resolveItemTagsByIDs", () => {
+    const memo: TagMemo = new Map();
+
+    expect(resolveItemTags(db, 1, memo).map((t) => t.tag.name)).toEqual([
       "alpha",
       "beta",
     ]);
     expect(
-      [...getItemTagsByIDs(db, [1, 2]).entries()].map(([itemID, tags]) => [
-        itemID,
-        tags.map((t) => t.tag.name),
-      ]),
+      [...resolveItemTagsByIDs(db, [1, 2], memo).entries()].map(
+        ([itemID, tags]) => [itemID, tags.map((t) => t.tag.name)],
+      ),
     ).toEqual([
       [1, ["alpha", "beta"]],
       [2, ["alpha", "gamma"]],
     ]);
   });
 
-  it("reads the tags again on each call", () => {
-    expect(getItemTags(db, 1).map((t) => t.tag.name)).toEqual([
+  it("memoizes per itemID: a repeat call skips the query", () => {
+    const memo: TagMemo = new Map();
+    expect(resolveItemTags(db, 1, memo).map((t) => t.tag.name)).toEqual([
       "alpha",
       "beta",
     ]);
 
+    // Mutating the underlying rows must not affect a repeat call for the same
+    // itemID — proof the second call reused the first's result.
     sqlite.exec("delete from itemTags where itemID = 1");
 
-    expect(getItemTags(db, 1)).toEqual([]);
+    expect(resolveItemTags(db, 1, memo).map((t) => t.tag.name)).toEqual([
+      "alpha",
+      "beta",
+    ]);
   });
 });
 

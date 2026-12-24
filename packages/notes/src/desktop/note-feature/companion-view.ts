@@ -1,8 +1,8 @@
+// Companion navigation decides whether to open, update, or ask before creation.
 import { Effect } from "effect";
 import type { App, PaneType } from "obsidian";
 
 import type { ItemRef } from "@zotlit/db";
-import type { NoticeMessage } from "@zotlit/obsidian-kit/notice.ts";
 import { Notifier } from "@zotlit/obsidian-kit/notifier.ts";
 import type { ProfileSelector } from "@zotlit/obsidian-kit/profile-stamp.ts";
 import * as m from "@zotlit/plugin-messages/messages.ts";
@@ -16,6 +16,7 @@ export type { LiteratureNoteOutcome as CompanionLinkOutcome } from "./navigation
 import type { LiteratureNoteOutcome as CompanionLinkOutcome } from "./navigation.ts";
 import { openLiteratureNote } from "./navigation.ts";
 
+/** Open or update the Companion link's note, and tell the outcome on a notice. */
 export const openCompanionNote = Effect.fn("openCompanionNote")(function* (
   deps: InteractiveCreationPorts,
   ref: ItemRef,
@@ -23,17 +24,22 @@ export const openCompanionNote = Effect.fn("openCompanionNote")(function* (
 ) {
   const outcome = yield* followCompanionLink(deps, ref, options);
   const notice = companionLinkNotice(deps.app, outcome);
-  if (notice !== undefined && notice !== "")
-    yield* (yield* Notifier).show(notice);
+  if (notice) yield* (yield* Notifier).show(notice);
 });
 
+/** What a Companion link asks for. */
 export interface CompanionLinkOptions {
   action: ProtocolAction;
   profile?: ProfileSelector;
   scope?: UpdateScope;
+  /** Absent replaces the last active tab, as an Obsidian URI without one does. */
   paneType?: PaneType;
 }
 
+/**
+ * Open the Companion link's existing note, updating it when the link asks, or
+ * create one through the Profile selection. Returns how it ended.
+ */
 export const followCompanionLink = Effect.fn("CompanionLink.follow")(
   (
     deps: InteractiveCreationPorts,
@@ -46,10 +52,11 @@ export const followCompanionLink = Effect.fn("CompanionLink.follow")(
     }),
 );
 
+/** The notice a Companion link's outcome shows, or none. */
 export function companionLinkNotice(
   app: App,
   outcome: CompanionLinkOutcome,
-): NoticeMessage | undefined {
+): string | DocumentFragment | undefined {
   switch (outcome.outcome) {
     case "refused":
     case "opened-as-is":
@@ -64,7 +71,7 @@ export function companionLinkNotice(
 export function companionNoteNotice(
   app: App,
   target: CompanionNoteTarget,
-): NoticeMessage | undefined {
+): string | DocumentFragment | undefined {
   if (target.outcome !== "create" && target.diagnostic)
     return noteOperationDiagnosticContent(app, target.diagnostic);
   if (target.outcome === "existing" && target.keptProfile)

@@ -1,82 +1,48 @@
 // @vitest-environment happy-dom
 import { it } from "@effect/vitest";
-import {
-  Deferred,
-  Effect,
-  Exit,
-  Layer,
-  Scope,
-  Stream,
-  SubscriptionRef,
-} from "effect";
+import { Deferred, Effect, Exit, Layer, Scope, Stream } from "effect";
 import { TestClock } from "effect/testing";
 import { describe, expect } from "vitest";
 
 import { testNotifier } from "@zotlit/obsidian-kit/__fixtures__/notifier.ts";
 import type { RecordedNotice } from "@zotlit/obsidian-kit/__fixtures__/notifier.ts";
-import { noticeText } from "@zotlit/obsidian-kit/notice.ts";
-import type { NoticeAction } from "@zotlit/obsidian-kit/notice.ts";
-import type { NoticeMessage } from "@zotlit/obsidian-kit/notifier.ts";
-import { noticeFibers, Notifier } from "@zotlit/obsidian-kit/notifier.ts";
+import {
+  ButtonComponent,
+  controlsOf,
+} from "@zotlit/obsidian-kit/__mocks__/obsidian.ts";
+import { eventually } from "@zotlit/plugin-kernel/__fixtures__/eventually.ts";
 import * as m from "@zotlit/plugin-messages/messages.ts";
 
-import type { FakeDevice } from "./__fixtures__.ts";
 import { CHINESE_PACK, fakeDevice, startOn } from "./__fixtures__.ts";
+import type { FakeDevice } from "./__fixtures__.ts";
 import { layerLanguagePackNotices } from "./notices.ts";
-import type { LanguagePackSituation } from "./service.ts";
 import { LanguagePack } from "./service.ts";
+import type { LanguagePackSituation } from "./service.ts";
 
+/** Start on `device` and register the startup notices, as plugin load does. */
 const loadOn = Effect.fn("test.loadOn")(function* (
   device: FakeDevice,
   options: { language: string; pluginVersion?: string },
 ) {
   const pack = yield* startOn(device, options);
-  return { pack, ...(yield* registerNotices(pack)) };
+  return { pack, notices: yield* registerNotices(pack) };
 });
 
+/** Register the startup notices over `pack`, as the service graph does. */
 const registerNotices = Effect.fn("test.registerNotices")(function* (
   pack: LanguagePack["Service"],
 ) {
   const notifier = testNotifier();
-  const { service } = notifier;
-  const updates = yield* SubscriptionRef.make(0);
-  const bump = SubscriptionRef.update(updates, (n) => n + 1);
   yield* Layer.build(
     layerLanguagePackNotices.pipe(
       Layer.provide(Layer.succeed(LanguagePack, pack)),
-      Layer.provide(
-        Layer.effect(
-          Notifier,
-          noticeFibers({
-            show: (message, options) =>
-              Effect.map(
-                Effect.tap(service.show(message, options), () => bump),
-                (handle) => ({
-                  hide: handle.hide,
-                  setMessage: (next: NoticeMessage) =>
-                    Effect.andThen(handle.setMessage(next), bump),
-                }),
-              ),
-            progress: Effect.map(service.progress, (notice) => ({
-              setMessage: (message: NoticeMessage) =>
-                Effect.andThen(notice.setMessage(message), bump),
-            })),
-          }),
-        ),
-      ),
+      Layer.provide(notifier.layer),
     ),
   );
-  return {
-    notices: notifier.notices,
-    until: (holds: () => boolean) =>
-      SubscriptionRef.changes(updates).pipe(
-        Stream.filter(() => holds()),
-        Stream.take(1),
-        Stream.runDrain,
-      ),
-  };
+  return notifier.notices;
 });
 
+/** The first situation that is not `kind`, once the pack reaches it. */
 const leaving = (
   pack: LanguagePack["Service"],
   kind: LanguagePackSituation["kind"],
@@ -86,16 +52,21 @@ const leaving = (
     Stream.runHead,
   );
 
-function textOf(message: RecordedNotice["messages"][number]): string {
-  return noticeText(message);
+function textOf(message: RecordedNotice["messages"][number]): string | null {
+  return typeof message === "string" ? message : message.textContent;
 }
 
-function buttonsOf(
-  notice: RecordedNotice | undefined,
-): readonly NoticeAction[] {
+/** The consent notice's buttons, by label. */
+function buttonsOf(notice: RecordedNotice | undefined): ButtonComponent[] {
   const message = notice?.messages[0];
   if (message === undefined || typeof message === "string") return [];
-  return message.actions ?? [];
+  const actions = message.querySelector<HTMLElement>(".zt-notice-actions");
+  return actions
+    ? controlsOf(actions).filter(
+        (control): control is ButtonComponent =>
+          control instanceof ButtonComponent,
+      )
+    : [];
 }
 
 describe("Language Pack startup notices", () => {
@@ -108,7 +79,7 @@ describe("Language Pack startup notices", () => {
       expect(textOf(notices[0]!.messages[0]!)).toContain(
         "ZotLit 简体中文 语言包可用。",
       );
-      expect(buttonsOf(notices[0]).map((action) => action.label)).toEqual([
+      expect(buttonsOf(notices[0]).map((button) => button.text)).toEqual([
         m.notice_language_pack_decline_action(),
         m.notice_language_pack_install_action(),
       ]);
@@ -128,7 +99,7 @@ describe("Language Pack startup notices", () => {
       const device = fakeDevice();
       const { pack, notices } = yield* loadOn(device, { language: "zh" });
 
-      buttonsOf(notices[0])[0]!.run();
+      buttonsOf(notices[0])[0]!.click();
       yield* leaving(pack, "offered");
 
       expect(notices[0]?.hidden).toBe(true);
@@ -142,8 +113,7 @@ describe("Language Pack startup notices", () => {
       const started = yield* Deferred.make<void>();
       let interrupted = false;
       const notifier = testNotifier();
-      const scopeResult = yield* Scope.Scope;
-      const scope = yield* Scope.fork(scopeResult);
+      const scope = yield* Scope.fork(yield* Scope.Scope);
       yield* Layer.buildWithScope(
         layerLanguagePackNotices.pipe(
           Layer.provide(
@@ -167,7 +137,7 @@ describe("Language Pack startup notices", () => {
         scope,
       );
 
-      buttonsOf(notifier.notices[0])[0]!.run();
+      buttonsOf(notifier.notices[0])[0]!.click();
       yield* Deferred.await(started);
       yield* Scope.close(scope, Exit.void);
 
@@ -180,19 +150,16 @@ describe("Language Pack startup notices", () => {
     () =>
       Effect.gen(function* () {
         const device = fakeDevice();
-        const { pack, notices, until } = yield* loadOn(device, {
-          language: "zh",
-        });
+        const { pack, notices } = yield* loadOn(device, { language: "zh" });
 
-        buttonsOf(notices[0])[1]!.run();
+        buttonsOf(notices[0])[1]!.click();
         yield* leaving(pack, "offered");
         expect(notices[0]?.hidden).toBe(true);
         yield* leaving(pack, "downloading");
-        yield* until(() => notices.length >= 2);
-        expect(notices).toHaveLength(2);
+        yield* eventually(() => expect(notices).toHaveLength(2));
 
         expect(notices[1]?.messages.map(textOf)).toEqual([
-          m.notice_language_pack_restart({ plugin: "ZotLit" }),
+          m.notice_language_pack_restart(),
         ]);
         yield* TestClock.adjust("9 seconds");
         expect(notices[1]?.hidden).toBe(false);
@@ -229,21 +196,18 @@ describe("Language Pack startup notices", () => {
           answer = resolve;
         });
 
-        const { pack, notices, until } = yield* loadOn(device, {
-          language: "zh",
-        });
+        const { pack, notices } = yield* loadOn(device, { language: "zh" });
         yield* TestClock.adjust("200 millis");
-        yield* until(() => notices.length >= 1);
         expect(notices.map((notice) => notice.messages.map(textOf))).toEqual([
-          [m.notice_language_pack_downloading({ plugin: "ZotLit" })],
+          [m.notice_language_pack_downloading()],
         ]);
 
         answer();
         yield* leaving(pack, "downloading");
-        yield* until(() => (notices[0]?.messages.length ?? 0) >= 2);
+        yield* eventually(() => expect(notices[0]?.messages).toHaveLength(2));
         expect(notices[0]?.messages.map(textOf)).toEqual([
-          m.notice_language_pack_downloading({ plugin: "ZotLit" }),
-          m.notice_language_pack_restart({ plugin: "ZotLit" }),
+          m.notice_language_pack_downloading(),
+          m.notice_language_pack_restart(),
         ]);
       }),
   );
@@ -252,14 +216,13 @@ describe("Language Pack startup notices", () => {
     [
       "the restart notice",
       CHINESE_PACK,
-      () => m.notice_language_pack_restart({ plugin: "ZotLit" }),
+      () => m.notice_language_pack_restart(),
     ],
     [
       "the failure",
       { status: 503, text: "unavailable" },
       () =>
         m.notice_language_pack_download_failed({
-          plugin: "ZotLit",
           message:
             "https://github.com/aidenlx/zotlit/releases/download/res-2.0.0/zh-CN.json responded 503",
         }),
@@ -277,9 +240,8 @@ describe("Language Pack startup notices", () => {
 
         const pack = yield* startOn(device, { language: "zh" });
         yield* leaving(pack, "downloading");
-        const { notices, until } = yield* registerNotices(pack);
-        yield* until(() => notices.length >= 1);
-        expect(notices).toHaveLength(1);
+        const notices = yield* registerNotices(pack);
+        yield* eventually(() => expect(notices).toHaveLength(1));
 
         expect(notices[0]?.messages.map(textOf)).toEqual([expected()]);
       }),
@@ -291,7 +253,6 @@ describe("Language Pack startup notices", () => {
       { status: 503, text: "unavailable" },
       () =>
         m.notice_language_pack_download_failed({
-          plugin: "ZotLit",
           message:
             "https://github.com/aidenlx/zotlit/releases/download/res-2.0.0/zh-CN.json responded 503",
         }),
@@ -299,20 +260,17 @@ describe("Language Pack startup notices", () => {
     [
       "asks for a plugin update for a pack from a newer lineage",
       JSON.stringify({ schemaVersion: 2, locale: "zh-CN", messages: {} }),
-      () => m.notice_language_pack_update_needed({ plugin: "ZotLit" }),
+      () => m.notice_language_pack_update_needed(),
     ],
   ] as const)("%s", ([, answer, expected]) =>
     Effect.gen(function* () {
       const device = fakeDevice(answer);
-      const { pack, notices, until } = yield* loadOn(device, {
-        language: "zh",
-      });
+      const { pack, notices } = yield* loadOn(device, { language: "zh" });
 
-      buttonsOf(notices[0])[1]!.run();
+      buttonsOf(notices[0])[1]!.click();
       yield* leaving(pack, "offered");
       yield* leaving(pack, "downloading");
-      yield* until(() => notices.length >= 2);
-      expect(notices).toHaveLength(2);
+      yield* eventually(() => expect(notices).toHaveLength(2));
 
       expect(notices[1]?.messages.map(textOf)).toEqual([expected()]);
     }),

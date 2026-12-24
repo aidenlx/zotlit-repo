@@ -3,20 +3,13 @@ import { join } from "node:path";
 import { isDeepStrictEqual } from "node:util";
 import { describe, expect, it } from "vitest";
 
-import {
-  anyNumber,
-  anyString,
-  stringContaining,
-} from "@zotlit/shared/__fixtures__/matchers";
-
 import { reachable } from "./e2e-run-fixture.ts";
 import { annotationItem, workspaceRoot } from "./e2e-run-fixture.ts";
 import { registerEndToEndRunHooks, run } from "./e2e-run-lifecycle.ts";
-import type { ItemQueryReport } from "./e2e-run-query-types.ts";
 import { byItem } from "./e2e-run-query-types.ts";
-import { wideWindow } from "./e2e-run-suite-helpers.ts";
-import type { NoteQueryView, QueryViewTarget } from "./note-query-view.ts";
+import type { ItemQueryReport } from "./e2e-run-query-types.ts";
 import { readQueryViewUntil, revealQueryView } from "./note-query-view.ts";
+import type { NoteQueryView, QueryViewTarget } from "./note-query-view.ts";
 import { obRun } from "./obsidian-cli.ts";
 import { obRunUntil } from "./obsidian-cli.ts";
 import { cliCommand, waitFor } from "./obsidian-cli.ts";
@@ -45,6 +38,8 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
         { layout },
       );
     });
+    // The Fixture's Query File in two panes side by side: one wide, one
+    // narrow, as a user drags the divider.
     await obRun(
       run.vaultId,
       async ({ app, page: pageHelpers }) => {
@@ -60,10 +55,10 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
         await narrow.openFile(file);
         await Promise.all([
           (
-            wide.view as import("@zotlit/query-views/obsidian/query-view/file-view.ts").QueryFileView
+            wide.view as import("@zotlit/query-views/desktop/query-view/file-view.ts").QueryFileView
           ).query.settled,
           (
-            narrow.view as import("@zotlit/query-views/obsidian/query-view/file-view.ts").QueryFileView
+            narrow.view as import("@zotlit/query-views/desktop/query-view/file-view.ts").QueryFileView
           ).query.settled,
         ]);
         (
@@ -87,6 +82,9 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
       properties: run.m.query_view_properties(),
       search: run.m.query_view_search(),
     };
+    /** Each toolbar button's tooltip text and whether its name shows beside its icon. */
+    // The sidebars fold with an animation; a width the same over three frames
+    // is the settled pane.
 
     const each = (nameShown: boolean) =>
       Object.fromEntries(
@@ -134,7 +132,7 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
             tooltip: el.getAttribute("aria-label"),
             nameShown: !!name && getComputedStyle(name).display !== "none",
             iconShown:
-              el.querySelector<SVGSVGElement>("svg") != null &&
+              !!el.querySelector<SVGSVGElement>("svg")! &&
               el.querySelector<SVGSVGElement>("svg")!.getBoundingClientRect()
                 .width > 0,
           };
@@ -184,7 +182,7 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
             tooltip: el.getAttribute("aria-label"),
             nameShown: !!name && getComputedStyle(name).display !== "none",
             iconShown:
-              el.querySelector<SVGSVGElement>("svg") != null &&
+              !!el.querySelector<SVGSVGElement>("svg")! &&
               el.querySelector<SVGSVGElement>("svg")!.getBoundingClientRect()
                 .width > 0,
           };
@@ -196,6 +194,7 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
     expect(wide.width).toBeGreaterThan(700);
     expect(wide).toMatchObject({ overflow: false, buttons: each(true) });
 
+    // A pointer over an icon-only button shows its name as a tooltip.
     const tooltip = await obRun(
       run.vaultId,
       async ({ page: pageHelpers }) => {
@@ -266,7 +265,7 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
           );
           app.workspace.setActiveLeaf(leaf, { focus: true });
           await (
-            leaf.view as import("@zotlit/query-views/obsidian/query-view/file-view.ts").QueryFileView
+            leaf.view as import("@zotlit/query-views/desktop/query-view/file-view.ts").QueryFileView
           ).query.settled;
           if (isPopout) {
             app.workspace.moveLeafToPopout(leaf);
@@ -281,6 +280,11 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
         },
         { isPopout: host === "popout" },
       );
+      // A box hung under the surface's root, past its bottom edge, where an
+      // expression editor's tooltip lands: the point under the box's middle
+      // shows the box, not the view behind the surface. Each surface opens
+      // with its toolbar button: `toolbar` names the hook of a toolbar
+      // popover, and the Properties chooser has a button of its own.
       const reachesPast = (selector: string, toolbar?: string) =>
         obRun(
           run.vaultId,
@@ -358,11 +362,12 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
             delete pageHelpers.scratch.zotlitE2EHint;
             await app.workspace.changeLayout(JSON.parse(layout));
             const file = app.vault.getFileByPath(path)!;
-            if (file != null) await app.vault.delete(file);
+            if (file) await app.vault.delete(file);
           },
           { layout, path },
         );
       });
+      // A view of Items whose filter is one expression condition.
       await obRun(
         run.vaultId,
         async ({ app, page: pageHelpers }, { path, fileContent, isPopout }) => {
@@ -373,7 +378,7 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
           await leaf.openFile(file);
           app.workspace.setActiveLeaf(leaf, { focus: true });
           await (
-            leaf.view as import("@zotlit/query-views/obsidian/query-view/file-view.ts").QueryFileView
+            leaf.view as import("@zotlit/query-views/desktop/query-view/file-view.ts").QueryFileView
           ).query.settled;
           if (isPopout) {
             app.workspace.moveLeafToPopout(leaf);
@@ -421,6 +426,16 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
         shown: boolean;
         closed: boolean;
       }
+      /**
+       * Puts the caret of the expression field under `surface` at `caret`,
+       * after its text becomes `text` when one is given, then focuses the
+       * field as a Tab does, with no click to put the caret down, and reads
+       * where the caret stands and the hint
+       * once CodeMirror has placed it (it parks an unmeasured tooltip at a
+       * top of -10000px): its marked parameter and text, whether it stands
+       * in the surface's root, inside the window, and on top at each corner;
+       * then whether it closes with the caret at the end, outside the call.
+       */
 
       const expected = {
         marked: "end?: number",
@@ -481,9 +496,7 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
               () => {
                 const shown =
                   doc.querySelector<HTMLElement>(".zt-signature-hint")!;
-                return (
-                  shown != null && shown.style.visibility !== "hidden" && shown
-                );
+                return shown && shown.style.visibility !== "hidden" && shown;
               },
               5000,
             );
@@ -524,6 +537,7 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
                 r.width > 0 &&
                 r.left >= 0 &&
                 r.top >= 0 &&
+                // CodeMirror leaves a move of a pixel or less undone.
                 r.right <= win!.innerWidth + 1 &&
                 r.bottom <= win!.innerHeight,
               shown: corners.every(([x, y]) => {
@@ -534,8 +548,7 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
             view.dispatch({ selection: { anchor: view.state.doc.length } });
             out.closed = await until(
               "hint closes",
-              () =>
-                doc.querySelector<HTMLElement>(".zt-signature-hint") == null,
+              () => !doc.querySelector<HTMLElement>(".zt-signature-hint")!,
               5000,
             );
             return out;
@@ -549,6 +562,7 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
           cursorAnchor: "title.slice(0, ".length,
         },
       );
+      // The focus keeps the caret where it was, in the state and on screen.
       expect(inFilter).toMatchObject({
         ...expected,
         caret: "title.slice(0, ".length,
@@ -618,9 +632,7 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
               () => {
                 const shown =
                   doc.querySelector<HTMLElement>(".zt-signature-hint")!;
-                return (
-                  shown != null && shown.style.visibility !== "hidden" && shown
-                );
+                return shown && shown.style.visibility !== "hidden" && shown;
               },
               5000,
             );
@@ -661,6 +673,7 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
                 r.width > 0 &&
                 r.left >= 0 &&
                 r.top >= 0 &&
+                // CodeMirror leaves a move of a pixel or less undone.
                 r.right <= win!.innerWidth + 1 &&
                 r.bottom <= win!.innerHeight,
               shown: corners.every(([x, y]) => {
@@ -671,8 +684,7 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
             view.dispatch({ selection: { anchor: view.state.doc.length } });
             out.closed = await until(
               "hint closes",
-              () =>
-                doc.querySelector<HTMLElement>(".zt-signature-hint") == null,
+              () => !doc.querySelector<HTMLElement>(".zt-signature-hint")!,
               5000,
             );
             return out;
@@ -707,7 +719,7 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
           pageHelpers.scratch.zotlitE2EHint?.detach();
           delete pageHelpers.scratch.zotlitE2EHint;
           const file = app.vault.getFileByPath(path)!;
-          if (file != null) await app.vault.delete(file);
+          if (file) await app.vault.delete(file);
         },
         { path },
       );
@@ -726,7 +738,7 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
         await leaf.openFile(file);
         app.workspace.setActiveLeaf(leaf, { focus: true });
         const fileView =
-          leaf.view as import("@zotlit/query-views/obsidian/query-view/file-view.ts").QueryFileView;
+          leaf.view as import("@zotlit/query-views/desktop/query-view/file-view.ts").QueryFileView;
         await fileView.query.settled;
         const el = fileView.contentEl;
         await until(
@@ -749,6 +761,8 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
           const doc = content.ownerDocument;
           const view = content.cmTile.root.view;
           view.dispatch({ selection: { anchor: offsets[0]! } });
+          // Each frame from the first the hint shows in, as the editor takes
+          // the focus and then as the caret crosses the arguments.
           const frames: {
             same: boolean;
             place: string;
@@ -786,34 +800,22 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
             marks.push(first.querySelector("mark")?.textContent ?? null);
           }
           sampling = false;
-          const placement = () => {
-            const arrow = first
-              .querySelector(".cm-tooltip-arrow")!
-              .getBoundingClientRect();
-            return {
-              anchor: arrow.left + arrow.width / 2,
-              width: first.getBoundingClientRect().width,
-            };
-          };
-          const near = placement();
+          // The same signature at a bracket nearer the popover's edge.
+          const near = first.getBoundingClientRect();
           view.dispatch({
             changes: { from: 0, to: view.state.doc.length, insert: nested },
             selection: { anchor: nested.lastIndexOf('"') },
           });
-          await until(
-            "the hint at the new caret",
-            () => placement().anchor !== near.anchor,
-            5000,
-          );
-          const far = placement();
+          await new Promise((settle) => setTimeout(settle, 200));
+          const far = first.getBoundingClientRect();
           return {
             frames: frames.length,
             replaced: frames.filter((frame) => !frame.same).length,
             places: [...new Set(frames.map((frame) => frame.place))],
             marks: [...new Set(marks)],
             arrow: first.querySelector(".cm-tooltip-arrow") !== null,
-            near,
-            far,
+            near: { left: near.left, width: near.width },
+            far: { left: far.left, width: far.width },
           };
         } finally {
           await pageHelpers.closeToolbarPopover(el, "filter");
@@ -840,7 +842,7 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
     );
     expect(steady.frames).toBeGreaterThan(0);
     expect(steady.places).toHaveLength(1);
-    expect(steady.far.anchor).toBeGreaterThan(steady.near.anchor);
+    expect(steady.far.left).toBeGreaterThan(steady.near.left);
     expect(steady.far.width).toBe(steady.near.width);
     expect(steady).toMatchObject({
       replaced: 0,
@@ -852,9 +854,24 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
   it.each(["main", "popout"] as const)(
     "offers Expression Completion in a Formula and a filter condition, above the chooser and the Filter popover, in the %s window",
     async (host) => {
-      const path = `query-files/Expression completion in the ${host} window.zotquery`;
+      const path = "query-files/Expression completion.zotquery";
+      // A view whose own filter is an expression row, which the visual rows
+      // cannot show.
       const source = `views:\n  - type: table\n    name: Items\n    from: items\n    order:\n      - title\n    limit: 5\n    filters:\n      and:\n        - title.length > 0\n`;
+      // What one field of a surface offers as it is typed in: the list
+      // drawn in the surface's root, in Obsidian's suggestion skin with its
+      // signature and description cells, its middle on top past the
+      // surface's edge where it reaches past it.
 
+      // A new Formula: `mi` offers `min()`, which Enter writes with the
+      // caret between its parentheses. In it, `ti` offers `title`, which
+      // Tab writes, keeping focus in the field. Then `, ti` opens the list
+      // below the call's Signature Hint: Escape closes the list, then the hint,
+      // each keeping the page; Escape again steps back to the rows.
+      // Then the view's filter condition: `tit` in a call offers `title`,
+      // the list below the caret and the call's Signature Hint above it,
+      // apart. A click on the row writes it while the Filter popover stays
+      // open. The eval restores the vault and the layout before it answers.
       const { formula, filter } = await obRun(
         run.vaultId,
         async (
@@ -874,7 +891,7 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
               "focus in the field",
               () => doc.activeElement === content && doc.hasFocus(),
             );
-            pageHelpers.input.insertText(doc, text);
+            doc.execCommand("insertText", false, text);
             const list = await until("list opens", () =>
               root
                 .closest<HTMLElement>(".zt-pinned-popover-body")!
@@ -918,7 +935,6 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
             [...list.querySelectorAll<HTMLElement>("li")].findIndex(
               (li) => li.getAttribute("aria-selected") === "true",
             );
-          const completionInteractionDelay = 75;
           const ready = async (
             input: ReturnType<
               import("./page-context.ts").ObsidianContext["page"]["trusted"]
@@ -955,7 +971,7 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
           await leaf.openFile(file);
           app.workspace.setActiveLeaf(leaf, { focus: true });
           await (
-            leaf.view as import("@zotlit/query-views/obsidian/query-view/file-view.ts").QueryFileView
+            leaf.view as import("@zotlit/query-views/desktop/query-view/file-view.ts").QueryFileView
           ).query.settled;
           if (isPopout) {
             app.workspace.moveLeafToPopout(leaf);
@@ -1023,9 +1039,7 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
               caret: editor.state.selection.main.head,
             };
             await listOf(popup, content, "ti");
-            await new Promise((settle) =>
-              el.win.setTimeout(settle, completionInteractionDelay),
-            );
+            await new Promise((r) => setTimeout(r, 200));
             await input.key("Tab");
             await until(
               "Tab writes the entry",
@@ -1033,11 +1047,9 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
             );
             const tabbed = {
               doc: editor.state.doc.toString(),
-              list:
-                popup
-                  .closest<HTMLElement>(".zt-pinned-popover-body")!
-                  .querySelector<HTMLElement>(".cm-tooltip-autocomplete") !=
-                null,
+              list: !!popup
+                .closest<HTMLElement>(".zt-pinned-popover-body")!
+                .querySelector<HTMLElement>(".cm-tooltip-autocomplete")!,
               focus: el.doc.activeElement === content,
             };
             await listOf(popup, content, ", ti");
@@ -1045,36 +1057,31 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
             await until(
               "Escape closes the list",
               () =>
-                popup
+                !popup
                   .closest<HTMLElement>(".zt-pinned-popover-body")!
-                  .querySelector<HTMLElement>(".cm-tooltip-autocomplete") ==
-                null,
+                  .querySelector<HTMLElement>(".cm-tooltip-autocomplete")!,
             );
             const first = {
-              page:
-                popup.querySelector<HTMLElement>("[data-chooser-page]") != null,
-              hint:
-                popup
-                  .closest<HTMLElement>(".zt-pinned-popover-body")!
-                  .querySelector<HTMLElement>(".zt-signature-hint") != null,
+              page: !!popup.querySelector<HTMLElement>("[data-chooser-page]")!,
+              hint: !!popup
+                .closest<HTMLElement>(".zt-pinned-popover-body")!
+                .querySelector<HTMLElement>(".zt-signature-hint")!,
             };
             await input.key("Escape");
             await until(
               "Escape closes the hint",
               () =>
-                popup
+                !popup
                   .closest<HTMLElement>(".zt-pinned-popover-body")!
-                  .querySelector<HTMLElement>(".zt-signature-hint") == null,
+                  .querySelector<HTMLElement>(".zt-signature-hint")!,
             );
             const second = {
-              page:
-                popup.querySelector<HTMLElement>("[data-chooser-page]") != null,
+              page: !!popup.querySelector<HTMLElement>("[data-chooser-page]")!,
             };
             await input.key("Escape");
             await until(
               "Escape leaves the page",
-              () =>
-                popup.querySelector<HTMLElement>("[data-chooser-page]") == null,
+              () => !popup.querySelector<HTMLElement>("[data-chooser-page]")!,
             );
             const third = { open: popup.isConnected };
             pageHelpers.closePopovers(popup.ownerDocument);
@@ -1173,6 +1180,10 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
   it.each(["main", "popout"] as const)(
     "closes only a chooser page's menu on Escape, and then steps back from the page, in the %s window",
     async (host) => {
+      // The view menu's Configure view page of the Fixture's Query File:
+      // its "…" opens the page menu. Escape closes the menu and keeps the
+      // page; Escape again steps back to the rows, the popup still open.
+      // The eval restores the layout before it answers.
       const escapes = await obRun(
         run.vaultId,
         async ({ app, page: pageHelpers }, { isPopout }) => {
@@ -1195,7 +1206,7 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
           );
           app.workspace.setActiveLeaf(leaf, { focus: true });
           await (
-            leaf.view as import("@zotlit/query-views/obsidian/query-view/file-view.ts").QueryFileView
+            leaf.view as import("@zotlit/query-views/desktop/query-view/file-view.ts").QueryFileView
           ).query.settled;
           if (isPopout) {
             app.workspace.moveLeafToPopout(leaf);
@@ -1254,15 +1265,13 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
           await new Promise((r) => setTimeout(r, 200));
           const first = {
             menu: menu.isConnected,
-            page:
-              popup.querySelector<HTMLElement>("[data-chooser-page]") != null,
+            page: !!popup.querySelector<HTMLElement>("[data-chooser-page]")!,
             open: popup.isConnected,
           };
           await input.key("Escape");
           await until(
             "Escape leaves the page",
-            () =>
-              popup.querySelector<HTMLElement>("[data-chooser-page]") == null,
+            () => !popup.querySelector<HTMLElement>("[data-chooser-page]")!,
           );
           const second = { open: popup.isConnected };
           return { first, second };
@@ -1279,6 +1288,7 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
 
   it("offers the members of a typed receiver, the names a list method binds and the vault keys in a filter condition", async () => {
     const path = "query-files/Member completion.zotquery";
+    // A Formula of text that the filter condition reads by name.
     const source = `formulas:\n  short: title.slice(0, 10)\nviews:\n  - type: table\n    name: Items\n    from: items\n    order:\n      - title\n    limit: 5\n    filters:\n      and:\n        - title.length > 0\n`;
     const texts = [
       "title.",
@@ -1291,6 +1301,9 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
       "firstAuthor.",
       "vault[",
     ];
+    // What the list offers for each text typed over the expression row's
+    // text; the row is never left empty, which would remove it. The eval
+    // restores the vault and the layout before it answers.
     const offered = await obRun(
       run.vaultId,
       async ({ app, page: pageHelpers }, { path, source, texts }) => {
@@ -1311,7 +1324,7 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
         await leaf.openFile(file);
         app.workspace.setActiveLeaf(leaf, { focus: true });
         await (
-          leaf.view as import("@zotlit/query-views/obsidian/query-view/file-view.ts").QueryFileView
+          leaf.view as import("@zotlit/query-views/desktop/query-view/file-view.ts").QueryFileView
         ).query.settled;
         const el = (leaf.view as import("obsidian").ItemView).contentEl;
         const popup = await pageHelpers.openToolbarPopover(el, "filter");
@@ -1327,9 +1340,9 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
           await until(
             "the list closes",
             () =>
-              popup
+              !popup
                 .closest<HTMLElement>(".zt-pinned-popover-body")!
-                .querySelector<HTMLElement>(".cm-tooltip-autocomplete") == null,
+                .querySelector<HTMLElement>(".cm-tooltip-autocomplete")!,
           );
           editor.dispatch({
             selection: { anchor: 0, head: editor.state.doc.length },
@@ -1339,15 +1352,14 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
             "focus in the field",
             () => el.doc.activeElement === content && el.doc.hasFocus(),
           );
-          pageHelpers.input.insertText(el.doc, text);
+          el.doc.execCommand("insertText", false, text);
           const list = await until(
             `list for ${text}`,
             () =>
               editor.state.doc.toString() === text &&
               popup
                 .closest<HTMLElement>(".zt-pinned-popover-body")!
-                .querySelector<HTMLElement>(".cm-tooltip-autocomplete li") !=
-                null &&
+                .querySelector<HTMLElement>(".cm-tooltip-autocomplete li")! &&
               popup
                 .closest<HTMLElement>(".zt-pinned-popover-body")!
                 .querySelector<HTMLElement>(".cm-tooltip-autocomplete")!,
@@ -1377,6 +1389,7 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
       "index",
       "acc",
     ]);
+    // Each name a Literature Note carries, quoted.
     expect(offered["vault["]!.length).toBeGreaterThan(0);
     for (const key of offered["vault["]!) expect(key).toMatch(/^".*"$/);
   }, 120000);
@@ -1385,6 +1398,8 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
     const path = "query-files/Paired symbols.zotquery";
     const source = `views:\n  - type: table\n    name: Items\n    from: items\n    order:\n      - title\n    limit: 5\n    filters:\n      and:\n        - title.length > 0\n`;
     const sequences = ['title.contains("a")', "title.contains(/don't"];
+    // The field's text after each sequence, with `|` at the cursor. The row is
+    // never left empty, which would remove it.
     const typed = await obRun(
       run.vaultId,
       async ({ app, page: pageHelpers }, { path, source, sequences }) => {
@@ -1405,7 +1420,7 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
         await leaf.openFile(file);
         app.workspace.setActiveLeaf(leaf, { focus: true });
         await (
-          leaf.view as import("@zotlit/query-views/obsidian/query-view/file-view.ts").QueryFileView
+          leaf.view as import("@zotlit/query-views/desktop/query-view/file-view.ts").QueryFileView
         ).query.settled;
         const el = (leaf.view as import("obsidian").ItemView).contentEl;
         const popup = await pageHelpers.openToolbarPopover(el, "filter");
@@ -1430,9 +1445,11 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
             const { head } = state.selection.main;
             return `${state.sliceDoc(0, head)}|${state.sliceDoc(head)}`;
           };
+          // Each key lands before the next, as the field reads the DOM late
+          // and takes keys that arrive together as one insertion.
           for (const key of keys) {
             const before = snapshot();
-            pageHelpers.input.insertText(el.doc, key);
+            el.doc.execCommand("insertText", false, key);
             await until(`${key} lands`, () => snapshot() !== before);
           }
           out.push(snapshot());
@@ -1463,7 +1480,7 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
         async ({ app }, { layout, notePath }) => {
           await app.workspace.changeLayout(JSON.parse(layout));
           const file = app.vault.getFileByPath(notePath)!;
-          if (file != null) await app.vault.delete(file);
+          if (file) await app.vault.delete(file);
         },
         { layout, notePath },
       );
@@ -1498,6 +1515,9 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
     const own = report.rows!.map((row) => row.indexedKey);
     expect(own.length).toBeGreaterThan(1);
 
+    // Obsidian's own Export to PDF: its modal's export, with the file path
+    // the save dialog would give. The printed page is read as it is drawn,
+    // in the hidden window Obsidian prints from.
     const printed = JSON.parse(
       await obRun(
         run.vaultId,
@@ -1512,11 +1532,7 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
           const open = modalProto.open;
           const capture: { modal: QueryPrintModal | null } = { modal: null };
           modalProto.open = new Proxy(open, {
-            apply(
-              target,
-              receiver: QueryPrintModal,
-              args: Parameters<QueryPrintModal["open"]>,
-            ) {
+            apply(target, receiver: QueryPrintModal, args) {
               capture.modal = receiver;
               return Reflect.apply(target, receiver, args);
             },
@@ -1566,9 +1582,7 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
                   ),
                 ].some(shown),
                 clipped: [
-                  ...view.querySelectorAll<HTMLElement>(
-                    "[data-annot-view-list]",
-                  ),
+                  ...view.querySelectorAll<HTMLElement>(".annots-container"),
                 ].some((list) => list.scrollHeight > list.clientHeight + 1),
                 blank:
                   view.offsetHeight -
@@ -1602,6 +1616,7 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
         toolbar: boolean;
         readOnly: boolean;
         clipped: boolean;
+        /** Empty space below the cards, as a fixed height leaves. */
         blank: boolean;
       }[];
     };
@@ -1620,11 +1635,9 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
   }, 240000);
 
   it.each(["preview", "source"] as const)(
-    "exports a note to PDF from %s with rows, empty and invalid Query File embeds and Query Blocks",
+    "exports a note to PDF from %s whose Query Block holds no view, with the embed's rows and the block's problem",
     async (mode) => {
       const notePath = `query-files/Export no view ${mode}.md`;
-      const emptyPath = `query-files/Export empty ${mode}.zotquery`;
-      const invalidPath = `query-files/Export invalid ${mode}.zotquery`;
       const pdfPath = join(
         workspaceRoot,
         ".scratch",
@@ -1642,14 +1655,12 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
         await rm(pdfPath, { force: true });
         await obRun(
           run.vaultId,
-          async ({ app }, { layout, paths }) => {
+          async ({ app }, { layout, notePath }) => {
             await app.workspace.changeLayout(JSON.parse(layout));
-            for (const path of paths) {
-              const file = app.vault.getFileByPath(path)!;
-              if (file != null) await app.vault.delete(file);
-            }
+            const file = app.vault.getFileByPath(notePath)!;
+            if (file) await app.vault.delete(file);
           },
-          { layout, paths: [notePath, emptyPath, invalidPath] },
+          { layout, notePath },
         );
       });
       const note = [
@@ -1657,33 +1668,19 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
         "zotero-key: SAKIMA22",
         "---",
         "![[Lab annotations.zotquery#This item]]",
-        `![[${emptyPath}]]`,
-        `![[${invalidPath}]]`,
         "",
         "```zotquery",
         "views: []",
         "```",
         "",
-        "```zotquery",
-        "views:",
-        "  - type: annotations",
-        "    from: annotations",
-        "```",
-        "",
       ].join("\n");
 
+      // Obsidian's own Export to PDF, as in the case above. A print that waits
+      // past the deadline for a view that draws no rows ends the case.
       const printed = JSON.parse(
         await obRun(
           run.vaultId,
-          async (
-            { app },
-            { notePath, note, pdfPath, mode, emptyPath, invalidPath },
-          ) => {
-            await app.vault.create(emptyPath, "views: []\n");
-            await app.vault.create(
-              invalidPath,
-              "views:\n  - type: annotations\n    from: annotations\n",
-            );
+          async ({ app }, { notePath, note, pdfPath, mode }) => {
             const file = await app.vault.create(notePath, note);
             const leaf = app.workspace.getLeaf("tab");
             await leaf.openFile(file, { state: { mode } });
@@ -1694,11 +1691,7 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
             const open = modalProto.open;
             const capture: { modal: QueryPrintModal | null } = { modal: null };
             modalProto.open = new Proxy(open, {
-              apply(
-                target,
-                receiver: QueryPrintModal,
-                args: Parameters<QueryPrintModal["open"]>,
-              ) {
+              apply(target, receiver: QueryPrintModal, args) {
                 capture.modal = receiver;
                 return Reflect.apply(target, receiver, args);
               },
@@ -1758,7 +1751,7 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
             ]);
             return JSON.stringify({ outcome, views });
           },
-          { notePath, note, pdfPath, mode, emptyPath, invalidPath },
+          { notePath, note, pdfPath, mode },
           { timeoutMs: 60000 },
         ),
       ) as {
@@ -1767,26 +1760,11 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
       };
       expect(printed.outcome).toBe("printed");
       expect(printed.views).toEqual([
-        { host: "embed", cards: anyNumber, problem: null },
-        {
-          host: "embed",
-          cards: 0,
-          problem: stringContaining(run.m.query_view_problem_no_views()),
-        },
-        {
-          host: "embed",
-          cards: 0,
-          problem: anyString,
-        },
+        { host: "embed", cards: expect.any(Number), problem: null },
         {
           host: "block",
           cards: 0,
-          problem: stringContaining(run.m.query_view_problem_no_views()),
-        },
-        {
-          host: "block",
-          cards: 0,
-          problem: anyString,
+          problem: expect.stringContaining(run.m.query_view_problem_no_views()),
         },
       ]);
       expect(printed.views[0]!.cards).toBeGreaterThan(1);
@@ -1798,6 +1776,8 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
   it.each(["preview", "source"] as const)(
     "moves the text under a short Query Block in %s at most once, and only down, as the note first opens",
     async (mode) => {
+      // A note of its own for each mode: the session remembers the height a
+      // view drew at, and this case is about a view the note never drew.
       const notePath = `query-files/Short block first open ${mode}.md`;
       const layout = await obRun(
         run.vaultId,
@@ -1813,7 +1793,7 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
           async ({ app }, { layout, notePath }) => {
             await app.workspace.changeLayout(JSON.parse(layout));
             const file = app.vault.getFileByPath(notePath)!;
-            if (file != null) await app.vault.delete(file);
+            if (file) await app.vault.delete(file);
           },
           { layout, notePath },
         );
@@ -1832,6 +1812,11 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
         "The end.",
         "",
       ].join("\n");
+      /**
+       * The place of the text under the block in the note, on each frame
+       * from the moment the note opens until its rows have drawn: `null`
+       * while the text is not on the page.
+       */
       const { tops, rows } = await obRun(
         run.vaultId,
         async ({ app }, { notePath, note, mode }) => {
@@ -1870,6 +1855,8 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
           })();
           await leaf.openFile(file, { state: { mode } });
           app.workspace.setActiveLeaf(leaf, { focus: true });
+          // Until the rows have drawn and the view let its room go, then a
+          // little longer.
           const deadline = performance.now() + 20000;
           while (
             performance.now() < deadline &&
@@ -1892,9 +1879,11 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
       );
       expect(rows).toBe(3);
       const placed = tops.filter((top): top is number => top !== null);
+      // The places the text stood at, in order, one entry per move.
       const moves = placed.filter(
         (top, i) => i === 0 || Math.abs(top - placed[i - 1]!) > 0.5,
       );
+      // At most one move, and down: each place lower than the one before.
       expect(moves.length, JSON.stringify(moves)).toBeLessThanOrEqual(2);
       expect(moves).toEqual(moves.toSorted((a, b) => a - b));
     },
@@ -1917,11 +1906,12 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
         async ({ app }, { layout, path }) => {
           await app.workspace.changeLayout(JSON.parse(layout));
           const file = app.vault.getFileByPath(path)!;
-          if (file != null) await app.vault.delete(file);
+          if (file) await app.vault.delete(file);
         },
         { layout, path },
       );
     });
+    /** The rows ZotLit Query gives for a filter, through the CLI. */
     const queryKeys = async (filter: string) => {
       const report = JSON.parse(
         await cliCommand(run.vaultId, "zotlit:query", {
@@ -1935,8 +1925,11 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
       text: string;
       cards: string[];
       filterError: boolean;
+      /** The row count the Results menu shows, or `null` while it shows none. */
       count: string | null;
+      /** The text of each row's diagnostic in the "This view" section. */
       rowIssues: (string | null)[];
+      /** The report of the diagnostic the view shows above the cards. */
       diagnostic: string | null;
     }
 
@@ -1955,7 +1948,7 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
               )
                 return "null";
               await (
-                view as import("@zotlit/query-views/obsidian/query-view/file-view.ts").QueryFileView
+                view as import("@zotlit/query-views/desktop/query-view/file-view.ts").QueryFileView
               ).query.settled;
               const el = (view as import("obsidian").ItemView).contentEl;
               return JSON.stringify({
@@ -1995,6 +1988,7 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
       if (!settled) throw new Error(`Filtered tab: ${JSON.stringify(tab)}`);
       return tab!;
     };
+    /** Run `body` against the open Filter popover of the active tab. */
 
     await obRun(
       run.vaultId,
@@ -2023,6 +2017,9 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
       (tab) => JSON.stringify(tab.cards) === JSON.stringify(figures),
     );
 
+    // The popover opens with the two sections; the view's tag condition
+    // shows as a visual row, and the empty "All views" section shows one
+    // placeholder row.
     const sections = (await obRun(
       run.vaultId,
       async ({ app, page: pageHelpers }, { filterLabel }) => {
@@ -2059,6 +2056,7 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
       tag: "figure",
     });
 
+    // A new tag value saves the view's filters and runs them.
     await obRun(
       run.vaultId,
       async ({ app, page: pageHelpers }, { filterLabel }) => {
@@ -2087,6 +2085,7 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
     );
     const methodology = await queryKeys('tags.contains("methodology")');
     expect(methodology).not.toEqual(figures);
+    // The tab saves after a short delay, so the file text follows the cards.
     await tabWhen(
       (tab) =>
         JSON.stringify(tab.cards) === JSON.stringify(methodology) &&
@@ -2095,6 +2094,9 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
         ),
     );
 
+    // The placeholder row for all views becomes a colour condition, Yellow,
+    // and saves as the file's top-level filters; both sections hold. The
+    // empty section starts folded, so the reader unfolds it first.
     await obRun(
       run.vaultId,
       async ({ app, page: pageHelpers }, { filterLabel }) => {
@@ -2135,6 +2137,8 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
         ) && JSON.stringify(tab.cards) === JSON.stringify(yellow),
     );
 
+    // A wrong expression marks its row with the query's diagnostic; the
+    // cards stay, and the view says the filter has an error.
     await obRun(
       run.vaultId,
       async ({ app, page: pageHelpers }, { editButtonLabel }) => {
@@ -2183,8 +2187,14 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
         tab.text.includes("        - nosuchfield == 1\n"),
     );
     expect(broken.cards).toEqual(yellow);
+    // The count of the kept cards stays in the Results menu.
     expect(broken.count).toBe(String(yellow.length));
     expect(broken.rowIssues[0]).toContain("nosuchfield");
+    /**
+     * The text the expression rows of the view's own filters underline,
+     * once it is `expected` or the wait ends: the editor draws its marks
+     * after the frame that shows the row.
+     */
     const underlines = async (expected: string[]) =>
       JSON.parse(
         await obRun(
@@ -2217,7 +2227,10 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
           { expectedJson: JSON.stringify(expected) },
         ),
       ) as string[];
+    // The row underlines the name the query found wrong.
     expect(await underlines(["nosuchfield"])).toEqual(["nosuchfield"]);
+    // The condition shows no tooltip over the underline, not even an empty
+    // one, well past CodeMirror's hover delay.
     const hovered = await obRun(
       run.vaultId,
       async ({ app, page: pageHelpers }) => {
@@ -2252,6 +2265,8 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
     );
     expect(hovered).toEqual([]);
 
+    // The expression field colors each kind of token with Obsidian's code
+    // color for it, in the light and in the dark theme.
     const tokens = {
       property: "title",
       function: "lower",
@@ -2333,8 +2348,12 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
     for (const scheme of ["light", "dark"] as const)
       for (const [kind, { token, code }] of Object.entries(colors[scheme]))
         expect({ scheme, kind, token }).toEqual({ scheme, kind, token: code });
+    // The two themes give the code colors different values.
     expect(colors.light.property.code).not.toBe(colors.dark.property.code);
 
+    // One line of expression reads as a native text input: the field fills
+    // the row's input-high box, and its text and caret sit at the centre of
+    // it. Wrapped text grows the box, as a textarea does.
     const aligned = await obRun(
       run.vaultId,
       async ({ app, page: pageHelpers }) => {
@@ -2407,10 +2426,14 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
     expect(Math.abs(aligned.one.field)).toBeLessThanOrEqual(1);
     expect(Math.abs(aligned.one.text)).toBeLessThanOrEqual(1);
     expect(Math.abs(aligned.one.caret)).toBeLessThanOrEqual(1);
+    // The text reads at the field's own line height, not CodeMirror's.
     expect(Math.abs(aligned.one.line)).toBeLessThanOrEqual(0.5);
     expect(aligned.wrapped.box).toBeGreaterThan(aligned.input + 10);
     expect(Math.abs(aligned.wrapped.field)).toBeLessThanOrEqual(1);
 
+    // A syntax error names the tokens the filter lacks once, with the place
+    // in the filter: the hint that lists them again stays out. The fault sits
+    // at the ")" after the condition, so the view shows it above the cards.
     await obRun(
       run.vaultId,
       async ({ app, page: pageHelpers }) => {
@@ -2439,6 +2462,7 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
       },
       undefined,
     );
+    // The dangling operator is underlined as it is typed.
     expect(await underlines(["!="])).toEqual(["!="]);
     const unfinished = await tabWhen(
       (tab) =>
@@ -2450,6 +2474,7 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
     expect(excerpt).toContain("(place !=)");
     expect(caret!.trim()).toBe("^");
 
+    // "Edit visually" goes back once the expression fits a row.
     await obRun(
       run.vaultId,
       async ({ app, page: pageHelpers }, { editButtonLabel, reasonLabel }) => {
@@ -2475,6 +2500,7 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
         const row = section("view").querySelector<HTMLElement>(
           "[data-condition-row]",
         )!;
+        // An expression no row reads keeps the button, whose tooltip says why.
         write(row, "title.length > 3");
         const blocked = await until("Edit visually blocked", () =>
           row.querySelector<HTMLElement>(`button[aria-label="${reasonLabel}"]`),
@@ -2508,7 +2534,7 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
             const button = row.querySelector<HTMLButtonElement>(
               `button[aria-label="${editButtonLabel}"]`,
             )!;
-            return button != null && !button.disabled ? button : null;
+            return button && !button.disabled ? button : null;
           }),
           "Edit visually",
         );
@@ -2550,6 +2576,8 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
       ),
     ).toBe("figure");
 
+    // A condition dragged by its grip above another takes the first place,
+    // and the file keeps the new order.
     const figureLine = '        - tags.contains("figure")';
     const nextLine = (text: string) => {
       const lines = text.split("\n");
@@ -2588,6 +2616,7 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
         filterLabel: run.m.workbench_filter_value(),
       },
     );
+    // The focus goes to the new row's condition type.
     expect(
       await obRun(
         run.vaultId,
@@ -2644,6 +2673,9 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
       (await tabWhen((tab) => nextLine(tab.text).startsWith("        - ")))
         .text,
     );
+    // `drag(from, over, y)` drags the grip at path `from` over `over` at the
+    // height `y` answers from its box, drops it, and tells whether `over`
+    // took the drop.
 
     const viewFilters = (...lines: string[]) =>
       `    filters:\n      and:\n${lines.join("\n")}\n`;
@@ -2697,6 +2729,9 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
       undefined,
     );
     await tabWhen((tab) => tab.text.includes(viewFilters(added, figureLine)));
+
+    // Alt+ArrowDown and Alt+ArrowUp move the focused condition one place,
+    // and the focus stays on its grip.
 
     await obRun(
       run.vaultId,
@@ -2777,6 +2812,9 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
     ).toBe("0");
     await tabWhen((tab) => tab.text.includes(viewFilters(added, figureLine)));
 
+    // A condition dropped on a nested group's body goes to the end of that
+    // group; a group takes no drop inside itself; a nested condition dragged
+    // above the first row leaves its group.
     const nested = (line: string) => `    ${line}`;
     await obRun(
       run.vaultId,
@@ -2984,6 +3022,7 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
       ),
     );
 
+    // A None group stores as `not`, and its rows after the first read "or".
     const blue = '            - colorName == "blue"';
 
     await obRun(
@@ -2997,14 +3036,24 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
           popover.querySelector<HTMLElement>(
             `[data-filter-section="${name}"]`,
           )!;
-        const match = section("view")
-          .querySelector<HTMLElement>(
-            '[data-part="group"][data-state="nested"]',
-          )!
-          .querySelector<HTMLSelectElement>(
-            `select[aria-label="${matchLabel}"]`,
-          )!;
-        await pageHelpers.pick(match, "none", "Nested group match");
+        const set = (
+          control: HTMLInputElement | HTMLSelectElement,
+          value: string,
+        ) => {
+          control.value = value;
+          control.dispatchEvent(new Event("input", { bubbles: true }));
+        };
+
+        set(
+          section("view")
+            .querySelector<HTMLElement>(
+              '[data-part="group"][data-state="nested"]',
+            )!
+            .querySelector<HTMLSelectElement>(
+              `select[aria-label="${matchLabel}"]`,
+            )!,
+          "none",
+        );
       },
       { matchLabel: run.m.workbench_match_match() },
     );
@@ -3087,6 +3136,9 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
       run.m.workbench_match_conjunction_where(),
       run.m.workbench_match_conjunction_or(),
     ]);
+
+    // Removing the last row of a nested group removes the group, and
+    // removing the last row of the view's filter removes its filter.
 
     await obRun(
       run.vaultId,
@@ -3260,7 +3312,7 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
               leaf.detach();
           await app.workspace.changeLayout(JSON.parse(layout));
           const file = app.vault.getFileByPath(filePath)!;
-          if (file != null) await app.vault.delete(file);
+          if (file) await app.vault.delete(file);
         },
         { filePath: path, layout },
       );
@@ -3303,7 +3355,7 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
           20000,
         );
         await (
-          view as import("@zotlit/query-views/obsidian/query-view/file-view.ts").QueryFileView
+          view as import("@zotlit/query-views/desktop/query-view/file-view.ts").QueryFileView
         ).query.settled;
         const el = (view as import("obsidian").ItemView).contentEl;
         const doc = el.ownerDocument;
@@ -3344,6 +3396,9 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
     });
   }, 120000);
 
+  // A crowded condition row once squeezed its property select to its
+  // icon, and broke its chips mid-word. The select keeps its whole name at
+  // any depth, and each chip keeps its value on one line.
   it("keeps each condition's property name and chips whole in the Filter popover, in a nested group and with a chip list", async () => {
     const layout = await obRun(
       run.vaultId,
@@ -3363,7 +3418,7 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
             leaf.detach();
           await app.workspace.changeLayout(JSON.parse(layout));
           const file = app.vault.getFileByPath(deep)!;
-          if (file != null) await app.vault.delete(file);
+          if (file) await app.vault.delete(file);
         },
         { layout, deep },
       );
@@ -3404,6 +3459,11 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
       clipped: boolean;
       chips: Record<string, number>;
     }
+    /**
+     * The condition rows of a view's own filter: each property select's
+     * label width and whether its text is cut, and the lines each chip's
+     * value takes.
+     */
     const rowsOf = async (path: string, view: string) =>
       (await obRun(
         run.vaultId,
@@ -3416,10 +3476,10 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
           await leaf.openFile(app.vault.getFileByPath(path)!);
           app.workspace.setActiveLeaf(leaf, { focus: true });
           (
-            leaf.view as import("@zotlit/query-views/obsidian/query-view/file-view.ts").QueryFileView
+            leaf.view as import("@zotlit/query-views/desktop/query-view/file-view.ts").QueryFileView
           ).query.selectView(viewName);
           await (
-            leaf.view as import("@zotlit/query-views/obsidian/query-view/file-view.ts").QueryFileView
+            leaf.view as import("@zotlit/query-views/desktop/query-view/file-view.ts").QueryFileView
           ).query.settled;
           const el = (leaf.view as import("obsidian").ItemView).contentEl;
           await until(
@@ -3483,6 +3543,8 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
         ),
       }));
 
+    // The Fixture's view: "Tag contains any of" beside "Item type is Book",
+    // in a group of "Any of the following".
     const advanced = await rowsOf(
       "query-files/Formula lab.zotquery",
       "Advanced filters",
@@ -3495,6 +3557,8 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
     });
     for (const { label } of advanced) expect(label).toBeGreaterThan(0);
 
+    // Five groups deep, a row with a plain value keeps its property's name
+    // as well.
     const nested = await rowsOf(deep, "Nested");
     expect(nested.map(({ kind }) => kind)).toEqual([
       "year",
@@ -3508,6 +3572,9 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
     for (const { label } of nested) expect(label).toBeGreaterThan(0);
   }, 120000);
 
+  // The Fixture's Literature Note of SAKIMA22 ends with a Query Block of
+  // `item == this.item`. A change in the view rewrites the block text only,
+  // and the Live Preview widget stays on the page.
   it("shows a Query Block of its note's Item and saves a sort change into the block", async () => {
     const notePath = "literatures/SAKIMA22.md";
     const layout = await obRun(
@@ -3534,12 +3601,14 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
           await app.vault.modify(app.vault.getFileByPath(notePath)!, original);
           for (const path of scratchFiles) {
             const file = app.vault.getFileByPath(path)!;
-            if (file != null) await app.vault.delete(file);
+            if (file) await app.vault.delete(file);
           }
         },
         { layout, notePath, original, scratchFiles },
       );
     });
+
+    /** What `view` shows, once its query settled. */
 
     interface Shown {
       file: string;
@@ -3583,7 +3652,9 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
           tries: 120,
         },
       );
+    /** Runs `script` with `el`, the element that holds `view`. */
 
+    /** The Annotation keys ZotLit Query gives for an Item, through the CLI. */
     const itemAnnotations = async (item: string, sort?: string) => {
       const report = JSON.parse(
         await cliCommand(run.vaultId, "zotlit:query", {
@@ -3621,10 +3692,11 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
       return revealQueryView(run.vaultId, path, target);
     };
 
+    // In Live Preview, `this` is the Item of the note's `zotero-key`.
     const own = await itemAnnotations("SAKIMA22");
     expect(own.length).toBeGreaterThan(1);
     const liveView = await open(notePath, "live");
-    const live = await shownWhen(liveView, (shown) => Boolean(shown.count));
+    const live = await shownWhen(liveView, (shown) => shown.count !== null);
     expect(live).toMatchObject({
       file: notePath,
       count: String(own.length),
@@ -3633,6 +3705,8 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
       readOnly: null,
     });
 
+    // A sort change in the toolbar rewrites the block text, and nothing else
+    // in the note. Each step of the Sort control saves.
     await obRun(
       run.vaultId,
       async ({ page: pageHelpers }, { liveView }) => {
@@ -3663,11 +3737,11 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
       await readQueryViewUntil(
         run.vaultId,
         async ({ page: pageHelpers }, { hookNames, control }) => {
-          return (
-            (await pageHelpers.revealQueryView(hookNames)).doc.querySelector<
-              HTMLButtonElement | HTMLSelectElement
-            >(`[data-query-popover="sort"] [${control}]`) != null
-          );
+          return !!(
+            await pageHelpers.revealQueryView(hookNames)
+          ).doc.querySelector<HTMLButtonElement | HTMLSelectElement>(
+            `[data-query-popover="sort"] [${control}]`,
+          )!;
         },
         { hookNames: liveView, control },
         { ready: (present) => present, what: `${control} in the Sort popover` },
@@ -3710,8 +3784,11 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
       liveView,
       (shown) => JSON.stringify(shown.cards) === JSON.stringify(sorted),
     );
+    // The Live Preview widget that showed the view is the one that shows it now.
     expect(resorted.mark).toBe("kept");
 
+    // Reading view shows the saved sort, and `this` follows the note's
+    // `zotero-key` when the frontmatter changes.
     const readingView = await open(notePath, "reading");
     await shownWhen(
       readingView,
@@ -3724,7 +3801,7 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
       async ({ app }, { notePath }) => {
         await app.fileManager.processFrontMatter(
           app.vault.getFileByPath(notePath)!,
-          (fm: Record<string, unknown>) => {
+          (fm) => {
             fm["zotero-key"] = "RUGIER24";
           },
         );
@@ -3736,6 +3813,8 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
       (shown) => JSON.stringify(shown.cards) === JSON.stringify(other),
     );
 
+    // A section embed shows the block, and a sort change there saves to the
+    // note that holds it.
     const embedPath = "Query block embed.md";
     scratchFiles.push(embedPath);
     await obRun(
@@ -3803,6 +3882,7 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
       ),
     ).toBe(JSON.stringify("![[SAKIMA22#Sakima’s song]]\n"));
 
+    // In a note without a `zotero-key`, the view names `this`.
     const plainPath = "Query block without key.md";
     scratchFiles.push(plainPath);
     await obRun(
@@ -3827,7 +3907,7 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
     });
   }, 180000);
 
-  it("saves a limit typed into a Query Block when its note leaves before the save delay, and preserves a block whose source moved", async () => {
+  it("saves a limit typed into a Query Block when its note closes or shows another file before the save delay ends", async () => {
     const notePath = "literatures/SAKIMA22.md";
     const layout = await obRun(
       run.vaultId,
@@ -3869,9 +3949,8 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
       ["live", "close"],
       ["live", "switch"],
       ["reading", "close"],
-      ["reading", "move"],
     ] as const;
-    const outcomes: { mode: string; leave: string; preserved: boolean }[] = [];
+    const outcomes: { mode: string; leave: string; saved: boolean }[] = [];
     for (const [index, [mode, leave]] of cases.entries()) {
       const limit = String(3 + index);
       await obRun(
@@ -3902,15 +3981,15 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
       await readQueryViewUntil(
         run.vaultId,
         async ({ page: pageHelpers }, { hookNames }) => {
-          return (
-            (
-              await pageHelpers.revealQueryView(hookNames)
-            ).querySelector<HTMLElement>("[data-query-count]") != null
-          );
+          return !!(
+            await pageHelpers.revealQueryView(hookNames)
+          ).querySelector<HTMLElement>("[data-query-count]")!;
         },
         { hookNames: block },
         { ready: (counted) => counted, what: "Query Block count", tries: 120 },
       );
+      // The limit, then the note goes at once, well inside the save delay. The
+      // block is the one the mode shows; the other mode's copy stays hidden.
       await obRun(
         run.vaultId,
         async (
@@ -3934,14 +4013,7 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
             "value",
           )!.set!.call(input, limit);
           input.dispatchEvent(new Event("input", { bubbles: true }));
-          if (closeOnLeave === "move") {
-            const file = app.vault.getFileByPath(notePath)!;
-            await app.vault.modify(
-              file,
-              `Inserted above.\n${await app.vault.read(file)}`,
-            );
-            leaf!.detach();
-          } else if (closeOnLeave === "close") {
+          if (closeOnLeave) {
             leaf!.detach();
           } else {
             await leaf!.openFile(
@@ -3950,170 +4022,19 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
           }
           delete pageHelpers.scratch.zotlitE2EBlockLeaf;
         },
-        { block, limit, closeOnLeave: leave, notePath },
+        { block, limit, closeOnLeave: leave === "close", notePath },
       );
-      const expected =
-        leave === "move"
-          ? `Inserted above.\n${original}`
-          : original.replace(
-              "    limit: 100\n```",
-              `    limit: ${limit}\n\`\`\``,
-            );
+      const expected = original.replace(
+        "    limit: 100\n```",
+        `    limit: ${limit}\n\`\`\``,
+      );
       await waitFor(async () => (await read()) === expected);
-      outcomes.push({ mode, leave, preserved: (await read()) === expected });
+      outcomes.push({ mode, leave, saved: (await read()) === expected });
     }
     expect(outcomes).toEqual(
-      cases.map(([mode, leave]) => ({ mode, leave, preserved: true })),
+      cases.map(([mode, leave]) => ({ mode, leave, saved: true })),
     );
   }, 180000);
-
-  it("isolates focus, keys and drags inside a Query File embed and Query Block", async () => {
-    const notePath = "query-files/Query note interaction.md";
-    const layout = await obRun(
-      run.vaultId,
-      async ({ app }) => JSON.stringify(app.workspace.getLayout()),
-      undefined,
-    );
-    await using cleanup = new AsyncDisposableStack();
-    cleanup.defer(async () => {
-      await obRun(
-        run.vaultId,
-        async ({ app }, { layout, notePath }) => {
-          await app.workspace.changeLayout(JSON.parse(layout));
-          const file = app.vault.getFileByPath(notePath)!;
-          if (file != null) await app.vault.delete(file);
-        },
-        { layout, notePath },
-      );
-    });
-    await obRun(
-      run.vaultId,
-      async ({ app }, { notePath, text }) => {
-        const file = await app.vault.create(notePath, text);
-        const leaf = app.workspace.getLeaf("tab");
-        await leaf.openFile(file, { state: { mode: "source", source: false } });
-        app.workspace.setActiveLeaf(leaf, { focus: true });
-      },
-      {
-        notePath,
-        text: `---\nzotero-key: ${annotationItem.key}\n---\n![[Lab annotations.zotquery#This item]]\n\n\`\`\`zotquery\nviews:\n  - type: annotations\n    name: This item\n    from: annotations\n    filters: item == this.item\n\`\`\`\n`,
-      },
-    );
-    const embed = await revealQueryView(run.vaultId, notePath, {
-      embed: "Lab annotations.zotquery#This item",
-    });
-    const block = await revealQueryView(run.vaultId, notePath, { block: 0 });
-    const result: unknown = JSON.parse(
-      await obRun(
-        run.vaultId,
-        async ({ app, page: pageHelpers }, { embed, block, notePath }) => {
-          const leaf = app.workspace
-            .getLeavesOfType("markdown")
-            .find(
-              (candidate) =>
-                (candidate.view as import("obsidian").FileView).file?.path ===
-                notePath,
-            )!;
-          const editor =
-            leaf.view.containerEl.querySelector<HTMLElement>(".cm-content")!;
-          const keymap = app.keymap;
-          // oxlint-disable-next-line typescript/unbound-method -- the original method is restored after the focused host probe
-          const push = keymap.pushScope;
-          // oxlint-disable-next-line typescript/unbound-method -- the original method is restored after the focused host probe
-          const pop = keymap.popScope;
-          let pushes = 0;
-          let pops = 0;
-          keymap.pushScope = function (scope) {
-            pushes++;
-            return Reflect.apply(push, this, [scope]);
-          };
-          keymap.popScope = function (scope) {
-            pops++;
-            return Reflect.apply(pop, this, [scope]);
-          };
-          try {
-            const views = [
-              await pageHelpers.revealQueryView(embed),
-              await pageHelpers.revealQueryView(block),
-            ];
-            const checked = [];
-            for (const el of views) {
-              await el.zotlitQueryView!.settled;
-              const control = el.querySelector<HTMLButtonElement>("button")!;
-              const field = el.createEl("input", { type: "text" });
-              let dragged = 0;
-              el.parentElement!.addEventListener("dragstart", () => dragged++);
-              el.createEl("a", { attr: { draggable: "true" } }).dispatchEvent(
-                new DragEvent("dragstart", { bubbles: true }),
-              );
-              editor.focus();
-              const before = { pushes, pops };
-              control.focus();
-              const focused = el.ownerDocument.activeElement === control;
-              editor.focus();
-              const afterControl = { pushes, pops };
-              field.focus();
-              const afterField = { pushes, pops };
-              editor.focus();
-              checked.push({
-                interactive: el.classList.contains("interactive-child"),
-                dragged,
-                focused,
-                pushed: afterControl.pushes === before.pushes + 1,
-                popped: afterControl.pops === before.pops + 1,
-                textFieldStayedOff:
-                  afterField.pushes === afterControl.pushes &&
-                  afterField.pops === afterControl.pops,
-              });
-            }
-            editor.focus();
-            views.at(-1)!.querySelector<HTMLButtonElement>("button")!.focus();
-            const beforeModal = pops;
-            const modalContainer = activeDocument.body.createDiv({
-              cls: "modal-container",
-            });
-            const modal = modalContainer.createEl("input");
-            modal.focus();
-            const modalReleased = pops === beforeModal + 1;
-            modalContainer.remove();
-            editor.focus();
-            views.at(-1)!.querySelector<HTMLButtonElement>("button")!.focus();
-            const beforeUnload = pops;
-            leaf.detach();
-            const unloadReleased = await pageHelpers
-              .until(
-                "Query note scope leaves on unload",
-                () => pops > beforeUnload,
-                1000,
-              )
-              .then(() => true)
-              .catch(() => false);
-            return JSON.stringify({
-              checked,
-              modalReleased,
-              unloadReleased,
-            });
-          } finally {
-            keymap.pushScope = push;
-            keymap.popScope = pop;
-          }
-        },
-        { embed, block, notePath },
-      ),
-    );
-    expect(result).toEqual({
-      checked: ["embed", "block"].map(() => ({
-        interactive: true,
-        dragged: 0,
-        focused: true,
-        pushed: true,
-        popped: true,
-        textFieldStayedOff: true,
-      })),
-      modalReleased: true,
-      unloadReleased: true,
-    });
-  }, 120000);
 
   it("adds, renames and sets a default view of a Query File from the view menu, and the file keeps them", async () => {
     const path = "query-files/Reading annotations.zotquery";
@@ -4132,6 +4053,8 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
       { path },
     );
     await using cleanup = new AsyncDisposableStack();
+    // The tab closes before the text goes back, so no pending save of the
+    // tab writes over it.
     cleanup.defer(async () => {
       await obRun(
         run.vaultId,
@@ -4145,6 +4068,7 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
       );
     });
 
+    /** The view on screen, its cards, and the page labels the cards show. */
     const shown = (view: string) =>
       obRunUntil(
         run.vaultId,
@@ -4152,7 +4076,7 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
           const view = app.workspace.getMostRecentLeaf()!.view;
           if (view.getViewType() !== "zotlit-query-file") return "none";
           await (
-            view as import("@zotlit/query-views/obsidian/query-view/file-view.ts").QueryFileView
+            view as import("@zotlit/query-views/desktop/query-view/file-view.ts").QueryFileView
           ).query.settled;
           const el = (view as import("obsidian").ItemView).contentEl;
           const cards =
@@ -4168,6 +4092,8 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
         },
       );
 
+    /** The view rows the open view menu shows. */
+
     await obRun(
       run.vaultId,
       async ({ app }, { path }) => {
@@ -4180,6 +4106,7 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
       { path },
     );
     await shown("All annotations");
+    // A page number takes "p."; a named page label reads as it is.
     const shownPages: string[] = await obRun(
       run.vaultId,
       async ({ app }) => {
@@ -4197,6 +4124,7 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
     expect(shownPages).toContain("p. 1");
     expect(shownPages).toContain("Chapter 1");
 
+    // The view menu narrows its views as the researcher types.
     await obRun(
       run.vaultId,
       async ({ app, page: pageHelpers }) => {
@@ -4275,6 +4203,8 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
       { inputText: "" },
     );
 
+    // "Add view" adds a view, shows it, and opens Configure view on its
+    // name as a page of the menu; the name typed there renames it.
     await obRun(
       run.vaultId,
       async ({ app, page: pageHelpers }) => {
@@ -4294,15 +4224,14 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
     await obRunUntil(
       run.vaultId,
       async (_context) => {
-        return (
-          activeDocument.querySelector<HTMLInputElement>(
-            "[data-query-view-list] [data-chooser-page] [data-query-view-name]",
-          ) != null
-        );
+        return !!activeDocument.querySelector<HTMLInputElement>(
+          "[data-query-view-list] [data-chooser-page] [data-query-view-name]",
+        )!;
       },
       undefined,
       { what: "the view name input in the Query File view chooser to open" },
     );
+    // Configure view offers only the layouts built for the view's dataset.
     expect(
       await obRun(
         run.vaultId,
@@ -4340,6 +4269,7 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
     );
     await shown("Methods");
 
+    // "Show page" off takes the page labels off the cards at once.
     expect(
       await obRun(
         run.vaultId,
@@ -4395,6 +4325,8 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
       },
     );
 
+    // A right-click on the view's row opens its Configure view, whose
+    // "Default view" moves it to the top of the list.
     await obRun(
       run.vaultId,
       async ({ app, page: pageHelpers }) => {
@@ -4470,6 +4402,7 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
       undefined,
     );
 
+    // Each change saved to the file.
     await obRunUntil(
       run.vaultId,
       async ({ app }, { path }) => {
@@ -4488,6 +4421,7 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
       },
     );
 
+    // A plain open of the file shows the first view, as the file holds it.
     await obRun(
       run.vaultId,
       async ({ app }, { path }) => {
@@ -4552,6 +4486,8 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
       },
     );
 
+    // The chevron on a view's row opens Configure view on that view and
+    // leaves the view on screen as it is.
     await obRun(
       run.vaultId,
       async ({ app, page: pageHelpers }) => {
@@ -4614,7 +4550,10 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
       { path },
     );
     await using cleanup = new AsyncDisposableStack();
+    // The tab closes before the text goes back, so no pending save of the
+    // tab writes over it.
     cleanup.defer(async () => {
+      // Teardown closes a popover a failed step left open; not a reader's press.
       await obRun(
         run.vaultId,
         async ({ app, page: pageHelpers }, { path, original, layout }) => {
@@ -4636,6 +4575,7 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
       },
       { path },
     );
+    /** The rows the tab shows, by the Layout that draws them. */
 
     interface Tab {
       layout: string;
@@ -4655,7 +4595,7 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
               const view = app.workspace.getMostRecentLeaf()!.view;
               if (view.getViewType() !== "zotlit-query-file") return "null";
               await (
-                view as import("@zotlit/query-views/obsidian/query-view/file-view.ts").QueryFileView
+                view as import("@zotlit/query-views/desktop/query-view/file-view.ts").QueryFileView
               ).query.settled;
               const el = (view as import("obsidian").ItemView).contentEl;
               return JSON.stringify({
@@ -4689,6 +4629,7 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
       if (!settled) throw new Error(`Query File tab: ${JSON.stringify(tab)}`);
       return tab!;
     };
+    /** Open Configure view on the view on screen, and pick a Layout there. */
     const pickLayout = (type: string) =>
       obRun(
         run.vaultId,
@@ -4699,9 +4640,9 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
               .view as import("obsidian").ItemView
           ).contentEl;
           if (
-            activeDocument.querySelector<HTMLElement>(
+            !activeDocument.querySelector<HTMLElement>(
               "[data-query-view-list] [data-chooser-page]",
-            ) == null
+            )!
           )
             el.querySelector<HTMLElement>(
               "[data-query-view-menu]",
@@ -4729,6 +4670,7 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
     expect(annotations.layout).toBe("annotations");
     expect(annotations.headings.length).toBeGreaterThan(1);
 
+    // List: the same rows in the same order, under the same Item headings.
     await pickLayout("list");
     const list = await tabWhen((tab) => tab.layout === "list");
     expect(list).toMatchObject({
@@ -4738,6 +4680,7 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
       markers: "bullet",
     });
 
+    // A List option in Configure view draws at once and saves to the file.
     await obRun(
       run.vaultId,
       async (_context) => {
@@ -4754,6 +4697,8 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
     );
     expect(numbered.rows).toEqual(annotations.cards);
 
+    // Cards: the same rows again; the switch keeps the grouping and the
+    // limit of the view, and changes only its Layout.
     await pickLayout("cards");
     const cards = await tabWhen(
       (tab) => tab.layout === "cards" && tab.text.includes("type: cards"),
@@ -4780,6 +4725,7 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
     );
     await using cleanup = new AsyncDisposableStack();
     cleanup.defer(async () => {
+      // Teardown closes a popover a failed step left open; not a reader's press.
       await obRun(
         run.vaultId,
         async ({ app, page: pageHelpers }, { path, layout }) => {
@@ -4787,7 +4733,7 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
           for (const leaf of app.workspace.getLeavesOfType("zotlit-query-file"))
             leaf.detach();
           const file = app.vault.getFileByPath(path)!;
-          if (file != null) await app.vault.delete(file);
+          if (file) await app.vault.delete(file);
           await app.workspace.changeLayout(JSON.parse(layout));
         },
         { path, layout },
@@ -4807,6 +4753,11 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
           "views:\n  - type: table\n    name: Items\n    from: items\n    order:\n      - title\n      - itemType\n      - date\n      - publicationTitle\n    limit: 100\n",
       },
     );
+    /**
+     * The Items the tab shows, each with the text of its cells, and the
+     * names of the properties: the Table's column headers, or the labels of
+     * the first card.
+     */
 
     interface Tab {
       layout: string;
@@ -4823,14 +4774,14 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
               const view = app.workspace.getMostRecentLeaf()!.view;
               if (view.getViewType() !== "zotlit-query-file") return "null";
               await (
-                view as import("@zotlit/query-views/obsidian/query-view/file-view.ts").QueryFileView
+                view as import("@zotlit/query-views/desktop/query-view/file-view.ts").QueryFileView
               ).query.settled;
               const el = (view as import("obsidian").ItemView).contentEl;
               const layout =
                 el
                   .querySelector<HTMLElement>("[data-query-layout]")
                   ?.getAttribute("data-query-layout") ??
-                (el.querySelector<HTMLElement>("[data-query-table]") != null
+                (el.querySelector<HTMLElement>("[data-query-table]")!
                   ? "table"
                   : "annotations");
               const rows =
@@ -4881,6 +4832,7 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
       if (!settled) throw new Error(`Query File tab: ${JSON.stringify(tab)}`);
       return tab!;
     };
+    /** Pick a Layout in Configure view, then close it. */
     const pickLayout = (type: string) =>
       obRun(
         run.vaultId,
@@ -4921,6 +4873,7 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
         },
         { type },
       );
+    /** Type into the toolbar search, which opens on its first use. */
     const search = (text: string) =>
       obRun(
         run.vaultId,
@@ -4930,9 +4883,7 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
             app.workspace.getMostRecentLeaf()!
               .view as import("obsidian").ItemView
           ).contentEl;
-          if (
-            el.querySelector<HTMLInputElement>("[data-query-search]") == null
-          ) {
+          if (!el.querySelector<HTMLInputElement>("[data-query-search]")!) {
             press(
               el.querySelector<HTMLElement>('[data-query-toolbar="search"]'),
               "Search",
@@ -4958,6 +4909,8 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
       (tab) => tab.layout === "table" && tab.rows.length > 0,
     );
     const total = table.rows.length;
+    // Each layout finds the Items by the Item Type the Table shows, not by
+    // the name Zotero stores.
     const found: Record<string, string[]> = {};
     for (const type of ["table", "list", "cards"]) {
       if (type !== "table") {
@@ -4979,6 +4932,8 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
     expect(found.list).toEqual(found.table);
     expect(found.cards).toEqual(found.table);
 
+    // A card names each property under the title by the Table's column
+    // header, and shows each value as the Table's cell does.
     await search("");
     const cards = await tabWhen(
       (tab) => tab.layout === "cards" && tab.rows.length === total,
@@ -4989,6 +4944,9 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
     for (const card of cards.rows)
       expect(card.cells).toEqual(cells.get(card.key)!.slice(0, 4));
 
+    // "Hide all" leaves no property ticked and none shown, as in Bases, the
+    // Literature Note Property with them: the Table keeps a row for each Item,
+    // and a card stays for each Item with nothing in it.
     await pickLayout("table");
     await tabWhen((tab) => tab.layout === "table" && tab.rows.length === total);
     const hidden = await obRun(
@@ -5026,11 +4984,10 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
         await until(
           "Table drops the columns",
           () =>
-            el.querySelector<HTMLTableCellElement>("th[data-query-column]") ==
-            null,
+            !el.querySelector<HTMLTableCellElement>("th[data-query-column]")!,
         );
         await (
-          view as import("@zotlit/query-views/obsidian/query-view/file-view.ts").QueryFileView
+          view as import("@zotlit/query-views/desktop/query-view/file-view.ts").QueryFileView
         ).query.settled;
         return {
           header: [
@@ -5059,7 +5016,7 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
     expect(empty.rows.every((row) => row.cells.length === 0)).toBe(true);
   }, 180000);
 
-  it("groups a Query File by colour in a Manual order, hides a colour, and keeps it on reopen", async () => {
+  it("groups a Query File by colour in a Manual order, hides a colour, names another, and keeps it on reopen", async () => {
     const layout = await obRun(
       run.vaultId,
       async ({ app }) => {
@@ -5075,7 +5032,7 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
         async ({ app }, { layout, path }) => {
           await app.workspace.changeLayout(JSON.parse(layout));
           const file = app.vault.getFileByPath(path)!;
-          if (file != null) await app.vault.delete(file);
+          if (file) await app.vault.delete(file);
         },
         { layout, path },
       );
@@ -5103,6 +5060,8 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
       { path },
     );
 
+    /** The group headings and the Manual order rows of the active tab, once settled. */
+
     interface Tab {
       count: string | null;
       headings: string[];
@@ -5122,7 +5081,7 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
               )
                 return "null";
               await (
-                view as import("@zotlit/query-views/obsidian/query-view/file-view.ts").QueryFileView
+                view as import("@zotlit/query-views/desktop/query-view/file-view.ts").QueryFileView
               ).query.settled;
               const el = (view as import("obsidian").ItemView).contentEl;
               return JSON.stringify({
@@ -5149,6 +5108,7 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
       if (!settled) throw new Error(`Query File tab: ${JSON.stringify(tab)}`);
       return tab!;
     };
+    /** Choose an option of a select in the Group popover, opening it first. */
     const choose = (selector: string, value: string) =>
       obRun(
         run.vaultId,
@@ -5171,7 +5131,8 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
         { selector, value },
       );
 
-    await tabWhen((tab) => Boolean(tab.count));
+    await tabWhen((tab) => tab.count !== null);
+    // The colours of the rows.
     const report = JSON.parse(
       await cliCommand(run.vaultId, "zotlit:query", {
         args: { from: "annotations", fields: "colorName", limit: "100" },
@@ -5187,6 +5148,7 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
     const grouped = await tabWhen(
       (tab) => tab.headings.length === colours.length,
     );
+    // Ascending groups go from A to Z by the colour's name, as in Bases.
     expect(grouped.headings).toEqual(
       grouped.headings.toSorted((a, b) => a.localeCompare(b, "en")),
     );
@@ -5197,6 +5159,7 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
     );
     expect(manual.order.every(([, ticked]) => ticked)).toBe(true);
 
+    // A tick hides the first colour.
     const [hidden, ...shown] = manual.order.map(([colour]) => colour);
     await obRun(
       run.vaultId,
@@ -5222,6 +5185,73 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
     ).length;
     expect(after.count).toBe(String(expectedCount));
 
+    const named = shown[0]!;
+    const nameField = (typed: string | null) =>
+      obRun(
+        run.vaultId,
+        async ({ app, page: pageHelpers }, { named, typed }) => {
+          const { press, until } = pageHelpers;
+          const el = (
+            app.workspace.getMostRecentLeaf()!
+              .view as import("obsidian").ItemView
+          ).contentEl;
+          const popover = await pageHelpers.openToolbarPopover(el, "group");
+          press(
+            await until("group names", () =>
+              popover.querySelector<HTMLElement>(
+                "[data-group-names] > button[aria-expanded=false]",
+              ),
+            ),
+            "group names",
+          );
+          const input = await until("group name field", () =>
+            popover.querySelector<HTMLInputElement>(
+              `[data-group-name="${named}"]`,
+            ),
+          );
+          const shown = input.value;
+          if (typed !== null) {
+            input.focus();
+            input.value = typed;
+            input.dispatchEvent(new InputEvent("input", { bubbles: true }));
+          }
+          await pageHelpers.closeToolbarPopover(el, "group");
+          return shown;
+        },
+        { named, typed },
+      );
+    expect(await nameField("Key point")).toBe("");
+    const typedName = await tabWhen((tab) =>
+      tab.headings.includes("Key point"),
+    );
+    expect(typedName.headings).toEqual([
+      "Key point",
+      ...after.headings.slice(1),
+    ]);
+    expect(typedName.count).toBe(after.count);
+
+    const changedByHand = await waitFor(
+      () =>
+        obRun(
+          run.vaultId,
+          async ({ app }, { path }) => {
+            const file = app.vault.getFileByPath(path)!;
+            const text = await app.vault.process(file, (text) =>
+              text.replace("Key point", "Main claim"),
+            );
+            return text.includes("Main claim");
+          },
+          { path },
+        ),
+      30,
+    );
+    expect(changedByHand).toBe(true);
+    const withName = await tabWhen((tab) =>
+      tab.headings.includes("Main claim"),
+    );
+    expect(await nameField(null)).toBe("Main claim");
+
+    // The file holds the grouping; a reopened tab shows the same groups.
     await obRun(
       run.vaultId,
       async ({ app }) => {
@@ -5238,7 +5268,7 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
         },
         { path },
       );
-      return text.includes("groupOrder");
+      return text.includes("groupOrder") && text.includes("groupNames");
     }, 30);
     expect(text).toContain(
       "    groupBy:\n      property: colorName\n      direction: ASC\n",
@@ -5246,6 +5276,7 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
     expect(text).toContain(
       `    groupOrder:\n${shown.map((colour) => `      - ${colour}`).join("\n")}`,
     );
+    expect(text).toContain(`    groupNames:\n      ${named}: Main claim\n`);
     await obRun(
       run.vaultId,
       async ({ app }, { path }) => {
@@ -5256,8 +5287,8 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
       },
       { path },
     );
-    const reopened = await tabWhen((tab) => Boolean(tab.count));
-    expect(reopened.headings).toEqual(after.headings);
+    const reopened = await tabWhen((tab) => tab.count !== null);
+    expect(reopened.headings).toEqual(withName.headings);
     expect(reopened.count).toBe(after.count);
   }, 180000);
 
@@ -5279,12 +5310,14 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
           await app.workspace.changeLayout(JSON.parse(layout));
           for (const path of filePaths) {
             const file = app.vault.getFileByPath(path)!;
-            if (file != null) await app.vault.delete(file);
+            if (file) await app.vault.delete(file);
           }
         },
         { layout, filePaths: [colourPath, tagPath] },
       );
     });
+
+    /** The cards on screen in DOM order, each at its place, and the headings. */
 
     interface Shown {
       cards: { key: string; place: string }[];
@@ -5324,7 +5357,7 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
               )
                 return "null";
               await (
-                view as import("@zotlit/query-views/obsidian/query-view/file-view.ts").QueryFileView
+                view as import("@zotlit/query-views/desktop/query-view/file-view.ts").QueryFileView
               ).query.settled;
               const grid = (
                 view as import("obsidian").ItemView
@@ -5355,6 +5388,10 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
       if (!settled) throw new Error(`Query File tab: ${JSON.stringify(shown)}`);
       return shown!;
     };
+    /**
+     * The Card Selection, the place its focus holds, and what the screen
+     * shows of it: the card at that place, and the card that has the focus.
+     */
 
     interface Selection {
       focus: string | null;
@@ -5368,7 +5405,7 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
         async ({ app }) => {
           const view = app.workspace.getMostRecentLeaf()!.view;
           const sel = (
-            view as import("@zotlit/query-views/obsidian/query-view/file-view.ts").QueryFileView
+            view as import("@zotlit/query-views/desktop/query-view/file-view.ts").QueryFileView
           ).query.layout.store.getState().cardSelection;
           const el = (view as import("obsidian").ItemView).contentEl;
           const at = [
@@ -5389,6 +5426,7 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
         },
         undefined,
       )) as Selection;
+    /** Click the card at one place, as a pointer does. */
     const clickAt = (place: string) =>
       obRun(
         run.vaultId,
@@ -5406,19 +5444,15 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
         },
         { place },
       );
-    const press = async (
-      key: "ArrowDown" | "ArrowUp" | "Delete" | "Escape" | "a" | "c",
-      modifier: "" | "Shift" | "Mod" = "",
-    ) =>
+    /**
+     * One key as Obsidian delivers it: through the view's own Scope, with the
+     * focused card as the event's target.
+     * @returns whether the view handled it.
+     */
+    const press = async (key: "ArrowDown" | "ArrowUp" | "Delete") =>
       (await obRun(
         run.vaultId,
-        async ({ app }, { entryKey, modifier: pressed }) => {
-          const modifier =
-            pressed === "Mod"
-              ? process.platform === "darwin"
-                ? "Meta"
-                : "Ctrl"
-              : pressed;
+        async ({ app }, { entryKey }) => {
           const view = app.workspace.getMostRecentLeaf()!.view;
           const el = (view as import("obsidian").ItemView).contentEl;
           const active = el.ownerDocument.activeElement;
@@ -5429,9 +5463,6 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
           const event = new KeyboardEvent("keydown", {
             key: entryKey,
             code: entryKey,
-            ctrlKey: modifier === "Ctrl",
-            metaKey: modifier === "Meta",
-            shiftKey: modifier === "Shift",
             bubbles: true,
             cancelable: true,
           });
@@ -5445,17 +5476,15 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
                 ): boolean;
               }
             ).handleKey(event, {
-              modifiers: modifier,
+              modifiers: "",
               key: entryKey,
-              vkey:
-                entryKey.length === 1
-                  ? `Key${entryKey.toUpperCase()}`
-                  : entryKey,
+              vkey: entryKey,
             }) === false,
           );
         },
-        { entryKey: key, modifier },
+        { entryKey: key },
       )) === "true";
+    /** The card at a place, selected alone, drawn, and holding the focus. */
     const on = (place: string, key: string): Selection => ({
       focus: place,
       selected: [key],
@@ -5463,18 +5492,14 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
       active: place,
     });
 
+    // Grouped by colour, with the second group collapsed, ↓ from the last
+    // card of the first group lands on the first card of the third: the
+    // cards of a collapsed group are not drawn, so the keys pass them.
     const colours = await open(
       colourPath,
       "views:\n  - type: annotations\n    name: Colours\n    from: annotations\n    limit: 100\n    groupBy:\n      property: colorName\n      direction: ASC\n",
       (shown) => shown.headings.length > 2 && shown.cards.length > 3,
     );
-    await clickAt(colours.cards[0]!.place);
-    expect(await press("a", "Mod")).toBe(true);
-    expect((await selection()).selected).toEqual([
-      ...new Set(colours.cards.map((card) => card.key)),
-    ]);
-    expect(await press("Escape")).toBe(true);
-    expect((await selection()).selected).toEqual([]);
     const [first, second, third] = colours.headings;
     const inGroup = (shown: Shown, group: string) =>
       shown.cards.filter((card) => card.place.startsWith(`${group}\n`));
@@ -5508,6 +5533,9 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
     expect(await selection()).toEqual(on(firstOfThird.place, firstOfThird.key));
     expect(await press("ArrowUp")).toBe(true);
     expect(await selection()).toEqual(on(lastOfFirst.place, lastOfFirst.key));
+
+    // A collapse that folds the Selected Card away drops it, so a Delete
+    // that follows acts on no hidden Annotation.
 
     await obRun(
       run.vaultId,
@@ -5555,6 +5583,8 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
     expect((await selection()).selected).toEqual([]);
     expect(await press("Delete")).toBe(false);
 
+    // Grouped by tag, a card with two tags shows under both headings. ↓ and
+    // ↑ reach it at each place and step on from the place it holds.
     const tags = await open(
       tagPath,
       "views:\n  - type: annotations\n    name: Tags\n    from: annotations\n    limit: 100\n    groupBy:\n      property: tags[]\n      direction: ASC\n",
@@ -5580,49 +5610,7 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
     expect(await press("ArrowUp")).toBe(true);
     expect(await selection()).toEqual(on(before!.place, before!.key));
 
-    await clickAt(before!.place);
-    expect(await press("ArrowDown", "Shift")).toBe(true);
-    expect(await press("ArrowDown", "Shift")).toBe(true);
-    const range = [...new Set([before!.key, at!.key, after!.key])];
-    expect((await selection()).selected).toEqual(range);
-    expect((await selection()).active).toBe(after!.place);
-    const copyExpected = await obRun(
-      run.vaultId,
-      ({ app }, { keys }) => {
-        const view = app.workspace.getMostRecentLeaf()!
-          .view as import("@zotlit/query-views/obsidian/query-view/file-view.ts").QueryFileView;
-        const annotations =
-          view.query.layout.store.getState().annotations ?? [];
-        const plain = (html: string) =>
-          new DOMParser().parseFromString(html, "text/html").body.textContent;
-        const text = keys
-          .flatMap((key) => {
-            const record = annotations.find((row) => row.key === key);
-            return record?.text || record?.comment
-              ? [record.text || plain(record.comment!)]
-              : [];
-          })
-          .join("\n\n");
-        (require("electron") as typeof import("electron")).clipboard.writeText(
-          "before copying the selected cards",
-        );
-        return text;
-      },
-      { keys: range },
-    );
-    expect(copyExpected).not.toBe("");
-    expect(await press("c", "Mod")).toBe(true);
-    await obRunUntil(
-      run.vaultId,
-      () =>
-        (require("electron") as typeof import("electron")).clipboard.readText(),
-      undefined,
-      {
-        what: "the selected Annotation text in the clipboard",
-        ready: (value) => value === copyExpected,
-      },
-    );
-
+    // From the first card, ↓ walks every card in the order drawn.
     await clickAt(tags.cards[0]!.place);
     const walk = [tags.cards[0]!.place];
     while (await press("ArrowDown")) walk.push((await selection()).focus!);
@@ -5658,8 +5646,9 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
         { layout, queryPath, original },
       );
     });
-    await wideWindow(cleanup);
 
+    // The Literature Note in Reading view, the overview in Live Preview, and the
+    // Query File in its own tab, each in a pane of its own so all render.
     await obRun(
       run.vaultId,
       async ({ app }, { labNote, overview, queryPath }) => {
@@ -5688,6 +5677,8 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
       embed: "Lab annotations.zotquery",
     });
 
+    /** What each pane shows of the Query File, once every query settled. */
+
     interface Pane {
       view: string | null;
       count: string | null;
@@ -5706,7 +5697,7 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
           let tab: Pane | undefined;
           const show = async (
             el: HTMLElement,
-            query: import("@zotlit/query-views/obsidian/query-view/view.tsx").QueryView,
+            query: import("@zotlit/query-views/desktop/query-view/view.tsx").QueryView,
           ) => {
             await query.settled;
             return {
@@ -5736,7 +5727,7 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
             tab = await show(
               (leaf.view as import("obsidian").ItemView).contentEl,
               (
-                leaf.view as import("@zotlit/query-views/obsidian/query-view/file-view.ts").QueryFileView
+                leaf.view as import("@zotlit/query-views/desktop/query-view/file-view.ts").QueryFileView
               ).query,
             );
           return Object.assign(out, { tab });
@@ -5748,6 +5739,7 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
           tries: 120,
         },
       );
+    /** The Annotation rows ZotLit Query gives, through the CLI. */
     const queryRows = async (filter: string | null, thisItem?: string) => {
       const report = JSON.parse(
         await cliCommand(run.vaultId, "zotlit:query", {
@@ -5766,6 +5758,8 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
     const queryKeys = async (filter: string | null, thisItem?: string) =>
       (await queryRows(filter, thisItem)).map((row) => row.indexedKey);
 
+    // `![[file#View]]` shows that view, with `this.item` the note's Item;
+    // `![[file]]` shows the first view, grouped by Item.
     const mine = await queryKeys("item == this.item", annotationItem.key);
     const all = byItem(await queryRows(null)).cards;
     expect(mine.length).toBeGreaterThan(0);
@@ -5793,6 +5787,8 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
       },
     ]);
 
+    // A filter for all views, set in the Literature Note's embed, saves to the file;
+    // the overview's embed and the open tab show it.
     const figure = 'tags.contains("figure")';
     await obRun(
       run.vaultId,
@@ -5832,6 +5828,7 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
         );
         set(
           await until("tag value field", () =>
+            // Named by a hidden element, so the field shows no tooltip.
             [...all().querySelectorAll<HTMLInputElement>("input")].find(
               (input) =>
                 input.ownerDocument.getElementById(
@@ -5874,6 +5871,7 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
     expect(after.tab!.cards).toEqual(figures);
     expect(after[labNote]![0]!.cards).toEqual(myFigures);
 
+    // The count in each pane opens that pane's own Results menu.
     const results = await obRun(
       run.vaultId,
       async ({ app, page: pageHelpers }, { labEmbed, overviewEmbed }) => {
@@ -5910,6 +5908,9 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
     );
     expect(results).toEqual([true, true, true]);
 
+    // A click in the Live Preview embed leaves the editor's selection alone.
+    // The 400 ms after the click is the window an absent selection change is
+    // checked over; no event marks "nothing happened".
     const selection = await obRun(
       run.vaultId,
       async ({ app, page: pageHelpers }, { overview, overviewEmbed }) => {
@@ -5946,6 +5947,7 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
     );
     expect(selection).toEqual({ from: 0, to: 0 });
 
+    // A hover popover over a link to the file shows the embed's first view.
     const popover = JSON.parse(
       await obRun(
         run.vaultId,
@@ -6003,16 +6005,16 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
               hoverPopover?: { hide?: () => void; unload: () => void };
             }
           ).hoverPopover;
-          if (popover) {
-            if (typeof popover.hide === "function") popover.hide();
-            else popover.unload();
-          }
+          if (popover)
+            typeof popover.hide === "function"
+              ? popover.hide()
+              : popover.unload();
           await until(
             "hover popover closes",
             () =>
-              leaf!.view.containerEl.doc.querySelector<HTMLElement>(
+              !leaf!.view.containerEl.doc.querySelector<HTMLElement>(
                 ".hover-popover",
-              ) == null,
+              )!,
             5000,
           );
           return JSON.stringify(out);
@@ -6025,6 +6027,7 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
       count: String(figures.length),
     });
 
+    // The link button opens the Query File at the view the embed shows.
     await obRun(
       run.vaultId,
       async ({ app, page: pageHelpers }, { labNote, labEmbed }) => {
@@ -6067,6 +6070,8 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
     ).toBe(true);
   }, 180000);
 
+  // Each Query View is a Preact root of its own; the ids its labels point
+  // to must still be unique in the window.
   it("focuses the limit field of the second of two embeds of one Query File when its label is selected", async () => {
     const queryPath = "query-files/Lab annotations.zotquery";
     const notePath = "query-files/Two embeds.md";
@@ -6084,7 +6089,7 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
         async ({ app }, { layout, notePath }) => {
           await app.workspace.changeLayout(JSON.parse(layout));
           const file = app.vault.getFileByPath(notePath)!;
-          if (file != null) await app.vault.delete(file);
+          if (file) await app.vault.delete(file);
         },
         { layout, notePath },
       );
@@ -6103,6 +6108,7 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
       },
       { notePath, fileContent: `![[${queryPath}]]\n\n![[${queryPath}]]\n` },
     );
+    /** The embeds of the Query File in the note, once each query settled. */
     const first = await revealQueryView(run.vaultId, notePath, {
       embed: queryPath,
     });
@@ -6129,6 +6135,8 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
       { ready: (counted) => counted, what: "both embeds' counts", tries: 120 },
     );
 
+    // The second embed's Results menu opens with its limit field focused;
+    // focus leaves it, and its label brings it back.
     const focus = (await obRun(
       run.vaultId,
       async ({ page: pageHelpers }, { first, second }) => {

@@ -1,32 +1,28 @@
-import { Effect } from "effect";
-
+// The notice that names the service whose start-up failed.
 import { BaseNotice } from "@zotlit/obsidian-kit/notice.ts";
-import {
-  logServices,
-  withLogCategory,
-} from "@zotlit/plugin-kernel/effect-log.ts";
 import * as m from "@zotlit/plugin-messages/messages.ts";
 
-import { startupFailureOf } from "#core/startup-failure.ts";
+import { ServiceStartupFailed } from "#core/startup-failure.ts";
 
-export function reportStartupFailure(error: unknown, plugin: string): never {
-  const failure = startupFailureOf(error);
-  if (failure) {
+/**
+ * Stop plugin load on a service whose acquisition died, naming it on screen
+ * and in the console. The onload stack releases what started as the error
+ * leaves onload.
+ *
+ * @throws the startup failure, aborting plugin load.
+ */
+export function reportStartupFailure(error: unknown): never {
+  if (error instanceof ServiceStartupFailed) {
     new BaseNotice(
-      {
-        title: m.notice_startup_failed({ plugin }),
-        lines: [
-          m.notice_startup_failed_detail({ plugin, service: failure.service }),
-        ],
-      },
+      BaseNotice.render((renderer) => {
+        renderer.setTitle(m.notice_startup_failed());
+        renderer.addText(
+          m.notice_startup_failed_detail({ service: error.service }),
+        );
+      }),
       0,
     );
-    Effect.runSyncWith(logServices)(
-      Effect.logError("A service failed to start: {reason}").pipe(
-        Effect.annotateLogs({ reason: failure.message, error: failure.cause }),
-        withLogCategory("plugin-lifecycle"),
-      ),
-    );
+    console.error(`ZotLit: ${error.message}`, error.cause);
   }
   throw error;
 }

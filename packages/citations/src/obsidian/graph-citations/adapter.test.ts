@@ -1,17 +1,14 @@
 import type { CitationOccurrence } from "#obsidian/citation-index/scan.ts";
-import type { App, MetadataCache } from "obsidian";
 import { describe, expect, it } from "vitest";
 
-import { stubService } from "@zotlit/plugin-kernel/__fixtures__/service-stub.ts";
 import type { CitekeyResolution } from "@zotlit/zotero-reads/contract/citation-lookup.ts";
 
+import { citedWorkNodeId, graphCitationAdditions } from "./adapter.ts";
 import type {
   GraphCitationFilters,
   GraphCitationInput,
   LinkMap,
 } from "./adapter.ts";
-import { citedWorkNodeId, graphCitationAdditions } from "./adapter.ts";
-import { facadeApp } from "./facade.ts";
 
 const DOE = {
   itemID: 1,
@@ -38,6 +35,7 @@ const POE = {
   indexedKey: "POE00005",
 };
 
+/** The fixture's Zotero: three Items, one of them also in a group Library. */
 const RESOLUTIONS: Record<string, CitekeyResolution> = {
   doe2024: { kind: "unique", item: DOE },
   roe2025: { kind: "ambiguous", candidates: [ROE, ROE_GROUP] },
@@ -46,17 +44,20 @@ const RESOLUTIONS: Record<string, CitekeyResolution> = {
   poe2021: { kind: "unique", item: POE },
 };
 
+/** Doe has one Literature Note, Poe two; Roe (unique under `lee/2023`) has none. */
 const NOTES: Record<string, string[]> = {
   DOE00001: ["Literature/Doe 2024.md"],
   POE00005: ["Literature/Poe 2021.md", "Literature/Poe 2021 reread.md"],
 };
 
+/** Every Literature Note in the fixture's vault, in the order the Note Index holds them. */
 const ALL_NOTES = [
   "Literature/Doe 2024.md",
   "Literature/Poe 2021.md",
   "Literature/Poe 2021 reread.md",
 ];
 
+/** What each linkpath in the fixture's vault resolves to, as Obsidian answers it. */
 const LINK_TARGETS: Record<string, string> = {
   "Doe 2024": "Literature/Doe 2024.md",
   "Poe 2021": "Literature/Poe 2021.md",
@@ -78,6 +79,7 @@ function occurrence(
   };
 }
 
+/** The rows a first-time reader finds: both syntaxes drawn, every node kept. */
 const ROWS_AS_DEFAULT: GraphCitationFilters = {
   pandocCitations: true,
   wikilinkCitations: true,
@@ -209,8 +211,8 @@ describe("graphCitationAdditions", () => {
 
     expect(summary(additions)).toEqual({
       resolved: {},
-      unresolved: { "Draft.md": { [citedWorkNodeId("roe2025")]: 1 } },
-      nodes: [[citedWorkNodeId("roe2025"), "roe2025"]],
+      unresolved: { "Draft.md": { "@roe2025": 1 } },
+      nodes: [["@roe2025", "roe2025"]],
       notes: ALL_NOTES,
     });
   });
@@ -227,15 +229,10 @@ describe("graphCitationAdditions", () => {
 
     expect(summary(additions)).toEqual({
       resolved: {},
-      unresolved: {
-        "Draft.md": {
-          [citedWorkNodeId("typo2024")]: 1,
-          [citedWorkNodeId("unknown2020")]: 1,
-        },
-      },
+      unresolved: { "Draft.md": { "@typo2024": 1, "@unknown2020": 1 } },
       nodes: [
-        [citedWorkNodeId("typo2024"), "typo2024"],
-        [citedWorkNodeId("unknown2020"), "unknown2020"],
+        ["@typo2024", "typo2024"],
+        ["@unknown2020", "unknown2020"],
       ],
       notes: ALL_NOTES,
     });
@@ -248,28 +245,15 @@ describe("graphCitationAdditions", () => {
 
     expect(summary(additions)).toEqual({
       resolved: {},
-      unresolved: { "Draft.md": { [citedWorkNodeId("lee/2023")]: 1 } },
-      nodes: [[citedWorkNodeId("lee/2023"), "lee/2023"]],
+      unresolved: { "Draft.md": { "@lee∕2023": 1 } },
+      nodes: [["@lee∕2023", "lee/2023"]],
       notes: ALL_NOTES,
     });
   });
 
-  it("gives a Cited Work Node its own namespace", () => {
-    expect(citedWorkNodeId("doe2024")).toBe("zotlit#cited-work/@doe2024");
-  });
-
-  it.each([
-    ["doe2024", "@doe2024"],
-    ["doe/2024", "@doe∕2024"],
-    ["smith/2020/a", "@smith∕2020∕a"],
-  ])("keeps the host's citekey label for %s", (citekey, label) => {
-    const id = citedWorkNodeId(citekey);
-    const basename = id.slice(id.lastIndexOf("/") + 1);
-    const displayText = basename.toLowerCase().endsWith(".md")
-      ? basename.slice(0, -3)
-      : basename;
-
-    expect(displayText).toBe(label);
+  it("gives a Cited Work Node an id with no slash", () => {
+    expect(citedWorkNodeId("smith/2020/a")).toBe("@smith∕2020∕a");
+    expect(citedWorkNodeId("smith2020")).toBe("@smith2020");
   });
 
   it("collapses repeated citations of one work into one edge per note", () => {
@@ -288,10 +272,10 @@ describe("graphCitationAdditions", () => {
     expect(summary(additions)).toEqual({
       resolved: { "Draft.md": { "Literature/Doe 2024.md": 1 } },
       unresolved: {
-        "Draft.md": { [citedWorkNodeId("typo2024")]: 1 },
-        "Other.md": { [citedWorkNodeId("typo2024")]: 1 },
+        "Draft.md": { "@typo2024": 1 },
+        "Other.md": { "@typo2024": 1 },
       },
-      nodes: [[citedWorkNodeId("typo2024"), "typo2024"]],
+      nodes: [["@typo2024", "typo2024"]],
       notes: ALL_NOTES,
     });
   });
@@ -318,52 +302,6 @@ describe("graphCitationAdditions", () => {
     });
     expect(resolvedLinks).toEqual({
       "Draft.md": { "Literature/Doe 2024.md": 2, "Other.md": 1 },
-    });
-  });
-});
-
-describe("Cited Work Nodes in the render facade", () => {
-  const workId = citedWorkNodeId("doe2024");
-  const app = stubService<App>("App", {
-    metadataCache: stubService<MetadataCache>("MetadataCache", {
-      resolvedLinks: {},
-      unresolvedLinks: { "Todo.md": { "@doe2024": 1 } },
-      getCachedFiles: () => ["Draft.md", "Todo.md"],
-    }),
-  });
-
-  function additions(citationConnectedOnly: boolean) {
-    return graphCitationAdditions(
-      input(
-        { "Draft.md": [occurrence("citekey", "doe2024")] },
-        {
-          notePathsOf: () => [],
-          literatureNotes: [],
-          filters: filters({ citationConnectedOnly }),
-        },
-      ),
-    );
-  }
-
-  it("gives an unresolved Wikilink and a Cited Work Node separate targets", () => {
-    const graph = additions(false);
-    const facade = facadeApp(app, graph);
-
-    expect(facade.metadataCache.unresolvedLinks).toEqual({
-      "Todo.md": { "@doe2024": 1 },
-      "Draft.md": { [workId]: 1 },
-    });
-    expect(graph.citedWorkNodes.has("@doe2024")).toBe(false);
-    expect(graph.citedWorkNodes.get(workId)).toBe("doe2024");
-  });
-
-  it("keeps the work and drops the unresolved Wikilink in Citation-connected only mode", () => {
-    const facade = facadeApp(app, additions(true));
-
-    expect(facade.metadataCache.getCachedFiles!()).toEqual(["Draft.md"]);
-    expect(facade.metadataCache.unresolvedLinks).toEqual({
-      "Todo.md": {},
-      "Draft.md": { [workId]: 1 },
     });
   });
 });
@@ -437,6 +375,8 @@ describe("graphCitationAdditions under the Filters rows", () => {
   it("leaves an aliased link, a heading link, and a block link to a Literature Note alone: no Citation Index occurrence names them", () => {
     const additions = graphCitationAdditions(
       input(
+        // `[[Doe 2024|alias]]`, `[[Doe 2024#Notes]]`, and `[[Poe 2021#^a1]]`
+        // are no Wikilink Citations, so the index reports none of them.
         { "Draft.md": [occurrence("citekey", "doe2024")] },
         {
           resolvedLinks: {
@@ -449,12 +389,15 @@ describe("graphCitationAdditions under the Filters rows", () => {
     );
 
     expect(additions.hiddenLinks).toEqual({});
+    // The vault still draws the edge, so the citekey adds none of its own.
     expect(summary(additions).resolved).toEqual({});
   });
 
   it("keeps the ordinary link while taking away the Wikilink Citation beside it", () => {
     const additions = graphCitationAdditions(
       input(
+        // The note writes `[[Doe 2024]]` once and `[[Doe 2024|alias]]` once,
+        // so the vault counts two links and one of them is a Citation.
         { "Draft.md": [occurrence("wikilink", "Doe 2024")] },
         {
           resolvedLinks: { "Draft.md": { "Literature/Doe 2024.md": 2 } },
@@ -537,6 +480,7 @@ describe("graphCitationAdditions under the Filters rows", () => {
   it("drops a note that only links a Literature Note without citing it", () => {
     const additions = graphCitationAdditions(
       input(
+        // `Alias.md` writes `[[Poe 2021|that paper]]`, which is no Citation.
         { "Draft.md": [occurrence("citekey", "doe2024")] },
         {
           resolvedLinks: { "Alias.md": { "Literature/Poe 2021.md": 1 } },
@@ -607,10 +551,7 @@ describe("graphCitationAdditions citation edges", () => {
     );
 
     expect(additions.citationLinks).toEqual({
-      "Draft.md": {
-        "Literature/Doe 2024.md": 1,
-        [citedWorkNodeId("typo2024")]: 1,
-      },
+      "Draft.md": { "Literature/Doe 2024.md": 1, "@typo2024": 1 },
     });
   });
 

@@ -1,13 +1,11 @@
 #!/usr/bin/env node
 import type { CollectionConfig } from "#test-gates";
-import type { VitestProject } from "#test-policy";
 import { regex } from "arkregex";
 import { execFileSync } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { dirname, join, relative, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
-import type { loadConfigFromFile as viteLoadConfigFromFile } from "vite";
 
 import {
   matchesCollection,
@@ -23,99 +21,30 @@ const gitFiles = execFileSync(
   { cwd: root, encoding: "utf8", maxBuffer: 1 << 26 },
 )
   .split("\0")
-  .filter((file) => file !== "" && existsSync(join(root, file)));
+  .filter((file) => file && existsSync(join(root, file)));
 const testFile = regex("\\.(?:test\\.[cm]?[jt]sx?|e2e\\.ts)$");
 const tests = [
   ...new Set(gitFiles.filter((file) => testFile.test(file))),
 ].sort();
 const collected = new Set<string>();
-const vitestProjects: VitestProject[] = [];
 const packageFiles = gitFiles.filter((file) =>
   regex("^(?:apps|packages)/[^/]+/package\\.json$").test(file),
 );
 const extensions = ["ts", "mts", "cts", "js", "mjs", "cjs"];
 
-interface ViteConfigApi {
-  loadConfigFromFile: (
-    ...args: Parameters<typeof viteLoadConfigFromFile>
-  ) => Promise<{ config: CollectionConfig } | null>;
-  mergeConfig: (
-    defaults: CollectionConfig,
-    overrides: CollectionConfig,
-  ) => CollectionConfig;
-}
-
-interface VitestConfigApi {
-  configDefaults: { include: string[]; exclude: string[] };
-}
-
-interface GlobApi {
-  glob: (
-    pattern: string,
-    options: {
-      cwd: string;
-      absolute: boolean;
-      expandDirectories: boolean;
-      onlyFiles: boolean;
-    },
-  ) => Promise<string[]>;
-}
-
-function isViteConfigApi(value: unknown): value is ViteConfigApi {
-  return (
-    typeof value === "object" &&
-    value !== null &&
-    "loadConfigFromFile" in value &&
-    typeof value.loadConfigFromFile === "function" &&
-    "mergeConfig" in value &&
-    typeof value.mergeConfig === "function"
-  );
-}
-
-function isVitestConfigApi(value: unknown): value is VitestConfigApi {
-  return (
-    typeof value === "object" &&
-    value !== null &&
-    "configDefaults" in value &&
-    typeof value.configDefaults === "object" &&
-    value.configDefaults !== null &&
-    "include" in value.configDefaults &&
-    Array.isArray(value.configDefaults.include) &&
-    "exclude" in value.configDefaults &&
-    Array.isArray(value.configDefaults.exclude)
-  );
-}
-
-function isGlobApi(value: unknown): value is GlobApi {
-  return (
-    typeof value === "object" &&
-    value !== null &&
-    "glob" in value &&
-    typeof value.glob === "function"
-  );
-}
-
+/** Load configuration only; this starts no Vitest server and collects no tests. */
 async function collectVitest(cwd: string, args: string[]) {
   const require = createRequire(join(cwd, "package.json"));
   const vitestRequire = createRequire(require.resolve("vitest/package.json"));
-  const vite: unknown = await import(
+  const { loadConfigFromFile, mergeConfig } = await import(
     pathToFileURL(vitestRequire.resolve("vite")).href
   );
-  const vitestConfig: unknown = await import(
+  const { configDefaults } = await import(
     pathToFileURL(require.resolve("vitest/config")).href
   );
-  const tinyglobby: unknown = await import(
+  const { glob } = await import(
     pathToFileURL(vitestRequire.resolve("tinyglobby")).href
   );
-  if (
-    !isViteConfigApi(vite) ||
-    !isVitestConfigApi(vitestConfig) ||
-    !isGlobApi(tinyglobby)
-  )
-    throw new Error(`Cannot load Vite, Vitest or tinyglobby for ${cwd}`);
-  const { loadConfigFromFile, mergeConfig } = vite;
-  const { configDefaults } = vitestConfig;
-  const { glob } = tinyglobby;
   const configIndex = args.findIndex(
     (arg) => arg === "--config" || arg === "-c",
   );
@@ -140,21 +69,21 @@ async function collectVitest(cwd: string, args: string[]) {
         extensions.map((extension) => `${name}.config.${extension}`),
       )
       .find((file) => existsSync(join(cwd, file)));
-  const configPath = relative(root, selected ? resolve(cwd, selected) : cwd);
   const previous = process.cwd();
   let config: CollectionConfig;
   try {
     process.chdir(cwd);
-    const loaded = selected
-      ? await loadConfigFromFile(
-          { command: "serve", mode: "test" },
-          resolve(cwd, selected),
-          cwd,
-          "silent",
-        )
-      : { config: {} };
-    if (loaded == null) throw new Error(`Cannot load Vitest config in ${cwd}`);
-    config = loaded.config;
+    config = selected
+      ? (
+          await loadConfigFromFile(
+            { command: "serve", mode: "test" },
+            resolve(cwd, selected),
+            cwd,
+            "silent",
+          )
+        )?.config
+      : {};
+    if (!config) throw new Error(`Cannot load Vitest config in ${cwd}`);
   } finally {
     process.chdir(previous);
   }
@@ -166,7 +95,7 @@ async function collectVitest(cwd: string, args: string[]) {
   }
   for (const project of projects) {
     if (typeof project === "string") {
-      const paths = await glob(project, {
+      const paths: string[] = await glob(project, {
         cwd: projectRoot,
         absolute: true,
         expandDirectories: false,
@@ -188,6 +117,8 @@ async function collectVitest(cwd: string, args: string[]) {
       continue;
     }
     if (typeof project.extends === "string") {
+      // Vite resolves imported configuration; a project-level extends file is
+      // a separate configuration entry, with its inline fields merged on top.
       const loaded = await loadConfigFromFile(
         { command: "serve", mode: "test" },
         resolve(projectRoot, project.extends),
@@ -196,22 +127,20 @@ async function collectVitest(cwd: string, args: string[]) {
       );
       if (!loaded)
         throw new Error(`Cannot load project extends ${project.extends}`);
-      const merged = mergeConfig(loaded.config, project);
+      const merged = mergeConfig(loaded.config, project) as CollectionConfig;
       collect(merged, projectRoot);
     } else
       collect(
         project.extends
-          ? mergeConfig({ ...config, root: projectRoot, test }, project)
+          ? (mergeConfig(
+              { ...config, root: projectRoot, test },
+              project,
+            ) as CollectionConfig)
           : project,
         projectRoot,
       );
   }
   function collect(project: CollectionConfig, cwd: string) {
-    vitestProjects.push({
-      config: configPath,
-      name: project.test?.name,
-      environment: project.test?.environment,
-    });
     const collection = {
       ...projectCollection(project, cwd, configDefaults),
       filters,
@@ -221,6 +150,7 @@ async function collectVitest(cwd: string, args: string[]) {
   }
 }
 
+// Package tests, the desktop e2e task and root eval-runtime are the test gates.
 for (const file of ["package.json", ...packageFiles]) {
   const manifest = JSON.parse(readFileSync(join(root, file), "utf8")) as {
     scripts?: Record<string, string>;
@@ -259,7 +189,7 @@ for (const file of ["package.json", ...packageFiles]) {
   }
 }
 const ungated = tests.filter((file) => !collected.has(file));
-if (ungated.length > 0) {
+if (ungated.length) {
   console.error(
     `${ungated.length} test file(s) run in no package test gate (policies/testing-strategy.md):\n${ungated.map((file) => `  ${file}`).join("\n")}`,
   );
@@ -269,8 +199,8 @@ if (ungated.length > 0) {
     `check-test-gates: ${tests.length} test files, all collected by a gate.`,
   );
 
-const policyErrors = await checkTestPolicy(root, gitFiles, vitestProjects);
-if (policyErrors.length > 0) {
+const policyErrors = await checkTestPolicy(root, gitFiles);
+if (policyErrors.length) {
   console.error(
     `Test policy violations (policies/testing-strategy.md):\n${policyErrors.map((error) => `  ${error}`).join("\n")}`,
   );

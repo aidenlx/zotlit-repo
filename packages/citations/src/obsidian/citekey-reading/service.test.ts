@@ -1,20 +1,17 @@
 // @vitest-environment happy-dom
-import type {
-  Citation,
-  CitationIndexEvent,
-} from "#obsidian/citation-index/service.ts";
+import type { Citation } from "#obsidian/citation-index/service.ts";
 import type { CitationTextEvent } from "#obsidian/citation-text/service.ts";
 import type { CitationHoverRequest } from "#obsidian/citekey-navigation/index.ts";
 import type { RenderedCitation } from "#obsidian/pandoc/engine.ts";
 import { it } from "@effect/vitest";
 import { Effect, Exit, Fiber, Layer, Scope, Stream } from "effect";
+import { Keymap, MarkdownView } from "obsidian";
 import type {
   MarkdownPostProcessor,
   MarkdownPostProcessorContext,
   MarkdownRenderChild,
   WorkspaceLeaf,
 } from "obsidian";
-import { Keymap, MarkdownView } from "obsidian";
 import { describe, expect, vi } from "vitest";
 
 import { MemoryMetadataCache } from "@zotlit/obsidian-kit/__fixtures__/obsidian-metadata-cache.ts";
@@ -23,7 +20,6 @@ import { MemoryWorkspace } from "@zotlit/obsidian-kit/__fixtures__/obsidian-work
 import { testPluginHost } from "@zotlit/obsidian-kit/__fixtures__/plugin-host.ts";
 import { layerVaultFrom } from "@zotlit/obsidian-kit/obsidian-vault.ts";
 import { layerWorkspaceFrom } from "@zotlit/obsidian-kit/obsidian-workspace.ts";
-import { testEvent } from "@zotlit/plugin-kernel/__fixtures__/event-stream.ts";
 import { stubService } from "@zotlit/plugin-kernel/__fixtures__/service-stub.ts";
 import { themeHook } from "@zotlit/plugin-kernel/theme-hooks.ts";
 import { vaultError } from "@zotlit/plugin-kernel/vault-errors.ts";
@@ -31,7 +27,6 @@ import * as m from "@zotlit/plugin-messages/messages.ts";
 import { queryClientsFixture } from "@zotlit/plugin-services/core/query-client/__fixtures__.ts";
 import type { Settings } from "@zotlit/plugin-services/core/settings/schema.ts";
 import type { PluginSettings } from "@zotlit/plugin-services/obsidian/settings/service.ts";
-import { cannotFail } from "@zotlit/shared/cannot-fail";
 import { lookupAnswerFor } from "@zotlit/zotero-reads/__fixtures__/citation-lookup.ts";
 import {
   citedWorkSeed,
@@ -56,13 +51,15 @@ import { renderFailure } from "#__fixtures__/pandoc/render-cache.ts";
 import { profileReader } from "#__fixtures__/profiles.ts";
 import { settingsFeed } from "#__fixtures__/settings.ts";
 import { defaults } from "#__fixtures__/settings.ts";
+import { inProcessParseClient } from "#core/citation-parse/in-process.ts";
 import { CitationLookup } from "#obsidian/citation-index/lookup-service.ts";
+import { ParsedNote } from "#obsidian/citation-index/parsed-note.ts";
 import { readReferenceSources } from "#obsidian/citation-index/sources.ts";
 import { CitationPopover } from "#obsidian/citation-popover/service.ts";
 import { CitationText } from "#obsidian/citation-text/service.ts";
 import { CitekeyEditor } from "#obsidian/citekey-editor/service.ts";
-import { scanNote } from "#worker/citation-index/scan-note.ts";
 
+/** The fakes Citekey Reading reads its tags from; a member a case leaves out fails when read. */
 interface ReadingFakes {
   workspace: MemoryWorkspace;
   vault?: MemoryVault;
@@ -73,6 +70,11 @@ interface ReadingFakes {
   settings: Layer.Layer<PluginSettings>;
 }
 
+/**
+ * Citekey Reading over `fakes`, built as the plugin layer builds it, and the
+ * post-processor it registers. `unload` closes the layer, which is the
+ * plugin's unload.
+ */
 const openReading = Effect.fnUntraced(function* ({
   workspace,
   vault = new MemoryVault(),
@@ -85,8 +87,7 @@ const openReading = Effect.fnUntraced(function* ({
       return postProcessor;
     },
   });
-  const scopeResult = yield* Scope.Scope;
-  const scope = yield* Scope.fork(scopeResult);
+  const scope = yield* Scope.fork(yield* Scope.Scope);
   yield* Layer.buildWithScope(
     layerCitekeyReading.pipe(
       Layer.provide(
@@ -106,7 +107,9 @@ const openReading = Effect.fnUntraced(function* ({
   );
   const postProcessor = process!;
   return {
+    /** The registered post-processor, and what it returns. */
     postProcessor,
+    /** The registered post-processor over one section. */
     process: (el: HTMLElement, ctx: MarkdownPostProcessorContext): void => {
       void postProcessor(el, ctx);
     },
@@ -114,12 +117,14 @@ const openReading = Effect.fnUntraced(function* ({
   };
 });
 
+/** One rendered section, as a Markdown post-processor receives it. */
 function section(html: string): HTMLElement {
   const root = document.createElement("div");
   root.innerHTML = html;
   return root;
 }
 
+/** A reading view showing `containerEl`; each render-again request calls `rerender`. */
 function readingView(
   containerEl: HTMLElement,
   rerender: (scroll: boolean) => void,
@@ -143,14 +148,20 @@ const makeHarness = Effect.fnUntraced(function* ({
   open = Effect.void,
 }: {
   body: string;
+  /** What an open runs after it records the call; it ends at once by default. */
   open?: Effect.Effect<void>;
   cited?: Citation[];
+  /** The citekeys the resolution snapshot answers with several candidates for. */
   ambiguousKeys?: readonly string[];
+  /** Whether the citation-key snapshot has no first answer yet. */
   resolutionPending?: boolean;
+  /** Whether an engine is installed, which is what the cache answers for. */
   formats?: boolean;
+  /** Custom render answer for pending-generation tests. */
   formatCitations?: (
     citations: readonly string[],
   ) => Promise<readonly RenderedCitation[] | null>;
+  /** The text the render answers for each source, by its place in the request. */
   renderText?: (source: string, index: number) => string;
   overrides?: Partial<Settings>;
   frontmatter?: Record<string, unknown>;
@@ -183,7 +194,6 @@ const makeHarness = Effect.fnUntraced(function* ({
   );
   const vault = new MemoryVault();
   const metadata = new MemoryMetadataCache();
-  const indexEvents = testEvent<CitationIndexEvent>();
   for (const path of ["note.md", "other.md"]) {
     vault.add(path, body);
     metadata.setCache(path, { frontmatter });
@@ -203,20 +213,32 @@ const makeHarness = Effect.fnUntraced(function* ({
   const queryClient = yield* Effect.acquireDisposable(
     Effect.sync(() => queryClientsFixture()),
   );
+  const runPromise = Effect.runPromiseWith(yield* Effect.context<never>());
   const fixture = yield* Effect.acquireDisposable(
     Effect.sync(() =>
       citationTextFixture({
         openDocuments: new OpenDocumentsStub(),
         citationLookup,
-        profile: profileReader(defaults, metadata),
+        profile: profileReader(defaults, {
+          getFileCache: () => ({ frontmatter }),
+        }),
         host: { vault, metadataCache: metadata },
         citationIndex: {
-          getCitationDocument: () =>
+          getParsedDocument: () =>
             Effect.tryPromise({
               try: async () => ({
-                source: body,
-                citations: scanNote(body).citations,
-                anchors: "",
+                facts: new ParsedNote(
+                  body,
+                  (
+                    await runPromise(
+                      inProcessParseClient.parse({
+                        path: "note.md",
+                        generation: 0,
+                        text: body,
+                      }),
+                    )
+                  ).record,
+                ),
                 set: {
                   occurrences,
                   citations: cited,
@@ -236,7 +258,7 @@ const makeHarness = Effect.fnUntraced(function* ({
               }),
               catch: vaultError("cachedRead", "note.md"),
             }),
-          events: indexEvents.stream,
+          events: Stream.empty,
         },
         noteIndex: {
           changes: Stream.empty,
@@ -276,10 +298,8 @@ const makeHarness = Effect.fnUntraced(function* ({
     ),
   );
   const text = fixture.runtime.runSync(CitationText);
-  if (!formatCitations)
-    yield* text
-      .read("note.md")
-      .pipe(cannotFail("The default citation formatting cannot fail"));
+  // A pending render settles only when the case lets it.
+  if (!formatCitations) yield* text.read("note.md").pipe(Effect.orDie);
 
   const reading = yield* openReading({
     workspace,
@@ -317,6 +337,12 @@ const makeHarness = Effect.fnUntraced(function* ({
     });
   const ctx = sectionCtx({ from: 0, to: body.split("\n").length - 1 });
 
+  /**
+   * Starts a wait for the next citation text event `matches` accepts, and
+   * answers the Effect that joins it: start it before the trigger and join it
+   * after. The layer subscribed to the events first, so it has handled every
+   * event up to that one when the join completes.
+   */
   const nextEvent = (matches: (event: CitationTextEvent) => boolean) =>
     Stream.runHead(Stream.filter(text.events, (event) => matches(event))).pipe(
       Effect.forkScoped({ startImmediately: true }),
@@ -326,8 +352,17 @@ const makeHarness = Effect.fnUntraced(function* ({
   return {
     postProcessor: reading.postProcessor,
     process: reading.process,
+    /**
+     * The context Obsidian hands a post-processor for the body lines `lines`
+     * covers, or for a section it places nowhere — an embed, a popover.
+     */
     sectionCtx,
+    /** {@link sectionCtx} over the whole body, which is one section for most suites. */
     ctx,
+    /**
+     * Places one rendered section in a reading view, which is what a popover
+     * hangs in, and answers with the context that section is processed under.
+     */
     viewedCtx: (el: HTMLElement): MarkdownPostProcessorContext => {
       workspace.openLeaf(
         "markdown",
@@ -338,50 +373,49 @@ const makeHarness = Effect.fnUntraced(function* ({
       return ctx;
     },
     citationRequests,
+    /** Every popover the rendered citations of this harness asked for. */
     popoverRequests,
+    /** Every note the rendered citations of this harness asked to open. */
     opened,
+    /** How often the reading views were asked to render again. */
     rerenders: () => rerenders,
+    /** Replaces what the render answers from here on. */
     renderAs: (renderText: (source: string, index: number) => string) => {
       render = renderText;
     },
+    /** From here on, the render formats nothing, the way it does with no engine. */
     stopFormatting: () => {
       formatting = false;
     },
-    startFormatting: () => {
-      formatting = true;
+    /** Reports one file changed, the way the metadata cache does after an edit. */
+    changeFile: (path: string) => {
+      metadata.change(vault.getFileByPath(path)!, { frontmatter });
     },
-    changeFile: (path: string, nextFrontmatter = frontmatter) => {
-      metadata.change(vault.getFileByPath(path)!, {
-        frontmatter: nextFrontmatter,
-      });
-      indexEvents.emit({ type: "changed", path });
-    },
+    /** Replaces the Ambiguous keys and reports a citekey resolution snapshot rebuild. */
     rebuildResolution: (keys: readonly string[]) => {
       ambiguous = keys;
       resolutionReady = true;
       citationLookup.refresh();
     },
+    /** Tears every rendered section down, the way Obsidian does on a re-render. */
     unloadSections: () => {
       for (const child of children.splice(0)) child.unload();
     },
     activeLookups: () => citationLookup.activeObservations,
     switchRequests,
-    read: (path: string) =>
-      text
-        .read(path)
-        .pipe(
-          cannotFail(
-            "Each test reads a note while its citation formatting succeeds",
-          ),
-        ),
+    /** Reads the text of `path` and waits until it stands. */
+    read: (path: string) => text.read(path).pipe(Effect.orDie),
+    /** Starts a wait for the next read of `path` to commit; see {@link nextEvent}. */
     settles: (path: string) =>
       nextEvent((event) => event.type === "settled" && event.path === path),
+    /** Starts a wait for the next change to `path`; see {@link nextEvent}. */
     changes: (path: string) =>
       nextEvent((event) => event.type === "changed" && event.path === path),
     unload: reading.unload,
   };
 });
 
+/** A render whose answer waits until the case settles it. */
 function pendingRender() {
   let settle: ((value: readonly RenderedCitation[]) => void) | undefined;
   const pending = new Promise<readonly RenderedCitation[]>((resolve) => {
@@ -416,7 +450,7 @@ describe("CitekeyReading", () => {
     }),
   );
 
-  it.effect(
+  it.live(
     "renders the reading views again on disposal, which drops its citations",
     () =>
       Effect.gen(function* () {
@@ -434,7 +468,7 @@ describe("CitekeyReading", () => {
       }),
   );
 
-  it.effect("puts the engine's formatted citation in the source's place", () =>
+  it.live("puts the engine's formatted citation in the source's place", () =>
     Effect.gen(function* () {
       const h = yield* makeHarness({
         body: "Blah [see @alpha, p. 3] blah.",
@@ -444,11 +478,11 @@ describe("CitekeyReading", () => {
       h.process(el, h.ctx);
 
       expect(el.textContent).toBe(`Blah «[see @${ALPHA_KEY}, p. 3]» blah.`);
-      expect(el.querySelector(`span.${themeHook.citation}`)).not.toBeNull();
+      expect(el.querySelector("span.zt-citation")).not.toBeNull();
     }),
   );
 
-  it.effect(
+  it.live(
     "names an unavailable Imported Note Profile on its raw citation",
     () =>
       Effect.gen(function* () {
@@ -486,76 +520,12 @@ describe("CitekeyReading", () => {
       }),
   );
 
-  it.effect(
-    "updates and clears the Profile diagnostic on the same citation",
-    () =>
-      Effect.gen(function* () {
-        const imported = { "zotero-note-key": "1/NOTE1234" };
-        const h = yield* makeHarness({
-          body: "Cited @alpha.",
-          formats: false,
-          frontmatter: { ...imported, "zotlit-profile": "missing-a" },
-        });
-        const el = section("<p>Cited @alpha.</p>");
-        h.process(el, h.ctx);
-        const citation = el.querySelector("p span")!;
-        expect(citation.getAttribute("aria-label")).toContain("missing-a");
-
-        const changed = yield* h.settles("note.md");
-        h.changeFile("note.md", { ...imported, "zotlit-profile": "missing-b" });
-        yield* changed;
-
-        expect(el.querySelector("p span")).toBe(citation);
-        expect.soft(citation.getAttribute("aria-label")).toContain("missing-b");
-
-        const repaired = yield* h.settles("note.md");
-        h.changeFile("note.md", imported);
-        yield* repaired;
-
-        expect(el.querySelector("p span")).toBe(citation);
-        expect.soft(citation.hasAttribute("aria-label")).toBe(false);
-        expect(citation.hasAttribute("data-citation-presentation-error")).toBe(
-          false,
-        );
-      }),
-  );
-
-  it.effect(
-    "adds a Profile diagnostic to a citation first rendered without one",
-    () =>
-      Effect.gen(function* () {
-        const imported = { "zotero-note-key": "1/NOTE1234" };
-        const h = yield* makeHarness({
-          body: "Cited @alpha.",
-          formats: false,
-          frontmatter: imported,
-        });
-        const el = section("<p>Cited @alpha.</p>");
-        h.process(el, h.ctx);
-        const citation = el.querySelector("p span")!;
-        expect(citation.hasAttribute("aria-label")).toBe(false);
-
-        const changed = yield* h.settles("note.md");
-        h.changeFile("note.md", { ...imported, "zotlit-profile": "missing-a" });
-        yield* changed;
-
-        expect(el.querySelector("p span")).toBe(citation);
-        expect.soft(citation.getAttribute("aria-label")).toBe(
-          m.notice_imported_note_profile_unknown({
-            stamp: "missing-a",
-            target: "note.md",
-          }),
-        );
-        expect(citation.getAttribute("data-citation-presentation-error")).toBe(
-          "profile",
-        );
-      }),
-  );
-
+  // Stands in for a position-dependent style, whose second occurrence of one
+  // source reads as the subsequent form.
   const IBID = (source: string, index: number): string =>
     index === 0 ? `«${source}»` : "ibid";
 
-  it.effect(
+  it.live(
     "shows each occurrence the text rendered for its own place in the document",
     () =>
       Effect.gen(function* () {
@@ -574,7 +544,7 @@ describe("CitekeyReading", () => {
       }),
   );
 
-  it.effect(
+  it.live(
     "shows first-occurrence text in a section Obsidian places nowhere",
     () =>
       Effect.gen(function* () {
@@ -590,7 +560,7 @@ describe("CitekeyReading", () => {
       }),
   );
 
-  it.effect("keeps source when no engine formats the citation", () =>
+  it.live("keeps source when no engine formats the citation", () =>
     Effect.gen(function* () {
       const h = yield* makeHarness({
         body: "Blah [see @alpha, p. 3] blah.",
@@ -604,7 +574,7 @@ describe("CitekeyReading", () => {
     }),
   );
 
-  it.effect("keeps source while formatted citation presentation is off", () =>
+  it.live("keeps source while formatted citation presentation is off", () =>
     Effect.gen(function* () {
       const h = yield* makeHarness({
         body: "Blah [see @alpha, p. 3] blah.",
@@ -618,7 +588,7 @@ describe("CitekeyReading", () => {
     }),
   );
 
-  it.effect("keeps source visible while citation text is pending", () =>
+  it.live("keeps source visible while citation text is pending", () =>
     Effect.gen(function* () {
       const render = pendingRender();
       const h = yield* makeHarness({
@@ -628,6 +598,7 @@ describe("CitekeyReading", () => {
       const el = section("<p>Blah [@alpha].</p>");
       const settled = yield* h.settles("note.md");
 
+      // The post-processor returns without waiting for the read it starts.
       expect(h.postProcessor(el, h.ctx)).toBeUndefined();
       expect(el.textContent).toBe("Blah [@alpha].");
 
@@ -636,7 +607,7 @@ describe("CitekeyReading", () => {
     }),
   );
 
-  it.effect(
+  it.live(
     "marks source as neutral while citation-key resolution is pending",
     () =>
       Effect.gen(function* () {
@@ -662,7 +633,7 @@ describe("CitekeyReading", () => {
       }),
   );
 
-  it.effect("leaves a citekey no Literature Note carries as written", () =>
+  it.live("leaves a citekey no Literature Note carries as written", () =>
     Effect.gen(function* () {
       const h = yield* makeHarness({
         body: "@ghost blah.",
@@ -676,7 +647,7 @@ describe("CitekeyReading", () => {
     }),
   );
 
-  it.effect(
+  it.live(
     "exposes the literal theme hooks for each literal Citation resolution state",
     () =>
       Effect.gen(function* () {
@@ -684,34 +655,52 @@ describe("CitekeyReading", () => {
           {
             body: "[@alpha]",
             cited: [citation("alpha", ALPHA_KEY)],
-            hooks: `.${themeHook.citation}.${themeHook.citationKey}`,
+            classes: ["zt-citation", "zt-citation-key"],
           },
           {
             body: "[@alpha; @ghost]",
             cited: [citation("alpha", ALPHA_KEY), citation("ghost", null)],
-            hooks: `.${themeHook.citation}.${themeHook.citationKey}.${themeHook.citationKeyPartiallyUnresolved}`,
+            classes: [
+              "zt-citation",
+              "zt-citation-key",
+              "zt-citation-key-partially-unresolved",
+            ],
           },
           {
             body: "[@ghost]",
             cited: [citation("ghost", null)],
-            hooks: `.${themeHook.citation}.${themeHook.citationKey}.${themeHook.citationKeyUnresolved}`,
+            classes: [
+              "zt-citation",
+              "zt-citation-key",
+              "zt-citation-key-unresolved",
+            ],
           },
+          // An Ambiguous Citation Key reads as its own state, and a missing key
+          // outranks it wherever a cluster writes both.
           {
             body: "[@twin]",
             cited: [citation("twin", null)],
             ambiguousKeys: ["twin"],
-            hooks: `.${themeHook.citation}.${themeHook.citationKey}.${themeHook.citationKeyAmbiguous}`,
-            absent: `.${themeHook.citationKeyUnresolved}`,
+            classes: [
+              "zt-citation",
+              "zt-citation-key",
+              "zt-citation-key-ambiguous",
+            ],
+            absent: ["zt-citation-key-unresolved"],
           },
           {
             body: "[@twin; @ghost]",
             cited: [citation("twin", null), citation("ghost", null)],
             ambiguousKeys: ["twin"],
-            hooks: `.${themeHook.citation}.${themeHook.citationKey}.${themeHook.citationKeyUnresolved}`,
-            absent: `.${themeHook.citationKeyAmbiguous}`,
+            classes: [
+              "zt-citation",
+              "zt-citation-key",
+              "zt-citation-key-unresolved",
+            ],
+            absent: ["zt-citation-key-ambiguous"],
           },
         ];
-        for (const { body, cited, hooks, ambiguousKeys, absent } of cases) {
+        for (const { body, cited, classes, ambiguousKeys, absent } of cases) {
           yield* Effect.scoped(
             Effect.gen(function* () {
               const h = yield* makeHarness({ body, cited, ambiguousKeys });
@@ -720,43 +709,42 @@ describe("CitekeyReading", () => {
               h.process(el, h.ctx);
 
               const rendered = el.querySelector("span");
-              expect(rendered?.matches(hooks)).toBe(true);
-              if (absent !== undefined)
-                expect(rendered?.matches(absent)).toBe(false);
+              for (const className of classes) {
+                expect(rendered?.classList.contains(className)).toBe(true);
+              }
+              for (const className of absent ?? []) {
+                expect(rendered?.classList.contains(className)).toBe(false);
+              }
             }),
           );
         }
       }),
   );
 
-  it.effect(
-    "shows the rendered citation's popover while navigation is off",
-    () =>
-      Effect.gen(function* () {
-        const h = yield* makeHarness({
-          body: "Blah [@alpha].",
-          overrides: { "citation.open-as-links": false },
-        });
-        const el = section("<p>Blah [@alpha].</p>");
+  it.live("shows the rendered citation's popover while navigation is off", () =>
+    Effect.gen(function* () {
+      // The Hover Action owns hover on its own, so a rendered citation answers
+      // with the popover while Citekey Navigation is off.
+      const h = yield* makeHarness({
+        body: "Blah [@alpha].",
+        overrides: { "citation.open-as-links": false },
+      });
+      const el = section("<p>Blah [@alpha].</p>");
 
-        h.process(el, h.viewedCtx(el));
-        const citationEl = el.querySelector<HTMLElement>(
-          `.${themeHook.citation}`,
-        )!;
-        citationEl.dispatchEvent(
-          new MouseEvent("mouseover", { bubbles: true }),
-        );
+      h.process(el, h.viewedCtx(el));
+      const citationEl = el.querySelector<HTMLElement>(".zt-citation")!;
+      citationEl.dispatchEvent(new MouseEvent("mouseover", { bubbles: true }));
 
-        expect(h.popoverRequests).toHaveLength(1);
-        expect(h.popoverRequests[0]).toMatchObject({
-          targetEl: citationEl,
-          works: [{ citekey: "alpha" }],
-          sourcePath: "note.md",
-        });
-      }),
+      expect(h.popoverRequests).toHaveLength(1);
+      expect(h.popoverRequests[0]).toMatchObject({
+        targetEl: citationEl,
+        works: [{ citekey: "alpha" }],
+        sourcePath: "note.md",
+      });
+    }),
   );
 
-  it.effect(
+  it.live(
     "leaves the rendered citation's plain click inert while navigation is off",
     () =>
       Effect.gen(function* () {
@@ -774,38 +762,34 @@ describe("CitekeyReading", () => {
         });
 
         h.process(el, h.viewedCtx(el));
-        const citationEl = el.querySelector<HTMLElement>(
-          `.${themeHook.citation}`,
-        )!;
+        const citationEl = el.querySelector<HTMLElement>(".zt-citation")!;
         citationEl.dispatchEvent(event);
 
         expect(h.opened).toEqual([]);
         expect(h.popoverRequests).toEqual([]);
         expect(event.defaultPrevented).toBe(false);
+        // The citation says as much: nothing to click, so it reads as static text.
         expect(citationEl.dataset.ztClick).toBe("none");
       }),
   );
 
-  it.effect(
-    "states that a rendered citation opens while navigation is on",
-    () =>
-      Effect.gen(function* () {
-        const h = yield* makeHarness({
-          body: "Blah [@alpha].",
-          overrides: { "citation.open-as-links": true },
-        });
-        const el = section("<p>Blah [@alpha].</p>");
+  it.live("states that a rendered citation opens while navigation is on", () =>
+    Effect.gen(function* () {
+      const h = yield* makeHarness({
+        body: "Blah [@alpha].",
+        overrides: { "citation.open-as-links": true },
+      });
+      const el = section("<p>Blah [@alpha].</p>");
 
-        h.process(el, h.viewedCtx(el));
+      h.process(el, h.viewedCtx(el));
 
-        expect(
-          el.querySelector<HTMLElement>(`.${themeHook.citation}`)!.dataset
-            .ztClick,
-        ).toBe("open");
-      }),
+      expect(
+        el.querySelector<HTMLElement>(".zt-citation")!.dataset.ztClick,
+      ).toBe("open");
+    }),
   );
 
-  it.effect("opens the work a Mod-click names while navigation is off", () =>
+  it.live("opens the work a Mod-click names while navigation is off", () =>
     Effect.gen(function* () {
       vi.spyOn(Keymap, "isModifier").mockReturnValue(true);
       vi.spyOn(Keymap, "isModEvent").mockReturnValue("tab");
@@ -817,7 +801,7 @@ describe("CitekeyReading", () => {
       const el = section("<p>Blah [@alpha].</p>");
 
       h.process(el, h.viewedCtx(el));
-      el.querySelector<HTMLElement>(`.${themeHook.citation}`)!.dispatchEvent(
+      el.querySelector<HTMLElement>(".zt-citation")!.dispatchEvent(
         new MouseEvent("click", { bubbles: true, cancelable: true }),
       );
 
@@ -826,7 +810,7 @@ describe("CitekeyReading", () => {
     }),
   );
 
-  it.effect("interrupts a pending open when the plugin unloads", () =>
+  it.live("interrupts a pending open when the plugin unloads", () =>
     Effect.gen(function* () {
       let interrupted = false;
       const h = yield* makeHarness({
@@ -843,7 +827,7 @@ describe("CitekeyReading", () => {
       const el = section("<p>Blah [@alpha].</p>");
 
       h.process(el, h.viewedCtx(el));
-      el.querySelector<HTMLElement>(`.${themeHook.citation}`)!.dispatchEvent(
+      el.querySelector<HTMLElement>(".zt-citation")!.dispatchEvent(
         new MouseEvent("click", { bubbles: true, cancelable: true }),
       );
       expect(h.opened).toEqual([["alpha", false]]);
@@ -853,7 +837,7 @@ describe("CitekeyReading", () => {
     }),
   );
 
-  it.effect(
+  it.live(
     "opens the work a plain click names while Citations open as links",
     () =>
       Effect.gen(function* () {
@@ -864,7 +848,7 @@ describe("CitekeyReading", () => {
         const el = section("<p>Blah [@alpha].</p>");
 
         h.process(el, h.viewedCtx(el));
-        el.querySelector<HTMLElement>(`.${themeHook.citation}`)!.dispatchEvent(
+        el.querySelector<HTMLElement>(".zt-citation")!.dispatchEvent(
           new MouseEvent("click", { bubbles: true, cancelable: true }),
         );
 
@@ -873,7 +857,7 @@ describe("CitekeyReading", () => {
       }),
   );
 
-  it.effect("keeps an unrendered citation opening as a link", () =>
+  it.live("keeps an unrendered citation opening as a link", () =>
     Effect.gen(function* () {
       const h = yield* makeHarness({
         body: "Blah [@alpha].",
@@ -884,8 +868,10 @@ describe("CitekeyReading", () => {
       });
       const el = section("<p>Blah [@alpha].</p>");
 
+      // Citations open as links here, so the rendering is off but the citation
+      // is still wrapped; turning navigation off as well retires the treatment.
       h.process(el, h.viewedCtx(el));
-      el.querySelector<HTMLElement>(`.${themeHook.citation}`)!.dispatchEvent(
+      el.querySelector<HTMLElement>(".zt-citation")!.dispatchEvent(
         new MouseEvent("click", { bubbles: true, cancelable: true }),
       );
 
@@ -894,7 +880,7 @@ describe("CitekeyReading", () => {
     }),
   );
 
-  it.effect("leaves the reading view alone while the treatment is off", () =>
+  it.live("leaves the reading view alone while the treatment is off", () =>
     Effect.gen(function* () {
       for (const overrides of [
         {
@@ -914,14 +900,16 @@ describe("CitekeyReading", () => {
             h.process(el, h.ctx);
 
             expect(el.textContent).toBe("Blah [@alpha].");
-            expect(el.querySelector(`.${themeHook.citationKey}`)).toBeNull();
+            expect(el.querySelector(".zt-citation-key")).toBeNull();
           }),
         );
       }
     }),
   );
 
-  it.effect("keeps the block element a reading-view flash targets", () =>
+  // Sidebar occurrence navigation flashes the block element the line sits in,
+  // so the swap has to stay inside that element and leave it in place.
+  it.live("keeps the block element a reading-view flash targets", () =>
     Effect.gen(function* () {
       const h = yield* makeHarness({
         body: "Blah [@alpha] blah.",
@@ -933,11 +921,11 @@ describe("CitekeyReading", () => {
 
       expect(el.children).toHaveLength(1);
       expect(el.firstElementChild).toBe(block);
-      expect(block.querySelector(`span.${themeHook.citation}`)).not.toBeNull();
+      expect(block.querySelector("span.zt-citation")).not.toBeNull();
     }),
   );
 
-  it.effect("formats a document once for every section that asks", () =>
+  it.live("formats a document once for every section that asks", () =>
     Effect.gen(function* () {
       const h = yield* makeHarness({
         body: "One [@alpha].\n\nTwo [@alpha].",
@@ -952,7 +940,7 @@ describe("CitekeyReading", () => {
 });
 
 describe("CitekeyReading refresh", () => {
-  it.effect(
+  it.live(
     "refreshes a rendered citation in place when its document's text changes",
     () =>
       Effect.gen(function* () {
@@ -965,19 +953,21 @@ describe("CitekeyReading refresh", () => {
         h.renderAs((source) => `‹${source}›`);
         const settled = yield* h.settles("note.md");
         h.changeFile("note.md");
+        // The stale text stays while the replacement read runs.
         expect(el.textContent).toBe(`Blah «[@${ALPHA_KEY}]».`);
         yield* settled;
 
         expect(el.textContent).toBe(`Blah ‹[@${ALPHA_KEY}]›.`);
         expect(el.firstElementChild).toBe(block);
-        expect(el.querySelectorAll(`.${themeHook.citation}`)).toHaveLength(1);
+        expect(el.querySelectorAll(".zt-citation")).toHaveLength(1);
         expect(h.rerenders()).toBe(0);
       }),
   );
 
-  it.effect("leaves another document's sections alone", () =>
+  it.live("leaves another document's sections alone", () =>
     Effect.gen(function* () {
       const h = yield* makeHarness({ body: "Blah [@alpha]." });
+      // A document nothing has read stays quiet, so the other one is read first.
       yield* h.read("other.md");
       const el = section("<p>Blah [@alpha].</p>");
       h.process(el, h.viewedCtx(el));
@@ -992,7 +982,7 @@ describe("CitekeyReading refresh", () => {
     }),
   );
 
-  it.effect("fills a section in that rendered while its text was pending", () =>
+  it.live("fills a section in that rendered while its text was pending", () =>
     Effect.gen(function* () {
       const render = pendingRender();
       const h = yield* makeHarness({
@@ -1008,124 +998,29 @@ describe("CitekeyReading refresh", () => {
       yield* settled;
 
       expect(el.textContent).toBe("Blah «[@alpha]».");
-      expect(el.querySelector(`.${themeHook.citation}`)).not.toBeNull();
+      expect(el.querySelector(".zt-citation")).not.toBeNull();
       expect(h.rerenders()).toBe(0);
     }),
   );
 
-  it.effect(
-    "restores the source when a fresh read has no formatted citation",
+  it.live(
+    "keeps the current text when the fresh text holds nothing for a citation",
     () =>
       Effect.gen(function* () {
         const h = yield* makeHarness({ body: "Blah [@alpha]." });
         const el = section("<p>Blah [@alpha].</p>");
         h.process(el, h.viewedCtx(el));
-        expect(el.textContent).toBe(`Blah «[@${ALPHA_KEY}]».`);
 
         h.stopFormatting();
         const settled = yield* h.settles("note.md");
         h.changeFile("note.md");
         yield* settled;
 
-        expect(el.textContent).toBe("Blah [@alpha].");
-        expect(el.querySelector("p span")?.textContent).toBe("[@alpha]");
-
-        h.startFormatting();
-        const formatted = yield* h.settles("note.md");
-        h.changeFile("note.md");
-        yield* formatted;
-
         expect(el.textContent).toBe(`Blah «[@${ALPHA_KEY}]».`);
       }),
   );
 
-  it.effect(
-    "restores the source and names the Profile when an Imported Note loses its Profile",
-    () =>
-      Effect.gen(function* () {
-        const imported = { "zotero-note-key": "1/NOTE1234" };
-        const h = yield* makeHarness({
-          body: "Cited @alpha.",
-          formats: true,
-          frontmatter: imported,
-        });
-        const el = section("<p>Cited @alpha.</p>");
-        h.process(el, h.ctx);
-        const formatted = el.querySelector("p span")!.textContent;
-        expect(formatted).toBe(`«@${ALPHA_KEY}»`);
-
-        const changed = yield* h.settles("note.md");
-        h.changeFile("note.md", {
-          ...imported,
-          "zotlit-profile": "deleted-profile",
-        });
-        yield* changed;
-
-        const raw = el.querySelector("p span")!;
-        expect(raw.textContent).toBe("@alpha");
-        expect(raw.getAttribute("data-citation-presentation-error")).toBe(
-          "profile",
-        );
-        expect(raw.getAttribute("aria-label")).toBe(
-          m.notice_imported_note_profile_unknown({
-            stamp: "deleted-profile",
-            target: "note.md",
-          }),
-        );
-
-        const firstRender = section("<p>Cited @alpha.</p>");
-        h.process(firstRender, h.ctx);
-        const firstRaw = firstRender.querySelector("p span")!;
-        expect(raw.textContent).toBe(firstRaw.textContent);
-        expect(raw.getAttribute("data-citation-presentation-error")).toBe(
-          firstRaw.getAttribute("data-citation-presentation-error"),
-        );
-        expect(raw.getAttribute("aria-label")).toBe(
-          firstRaw.getAttribute("aria-label"),
-        );
-
-        const repaired = yield* h.settles("note.md");
-        h.changeFile("note.md", imported);
-        yield* repaired;
-
-        const restored = el.querySelector("p span")!;
-        expect(restored.textContent).toBe(formatted);
-        expect(
-          restored.getAttribute("data-citation-presentation-error"),
-        ).toBeNull();
-        expect(restored.getAttribute("aria-label")).toBeNull();
-      }),
-  );
-
-  it.effect("keeps the formatted citation when a document read fails", () =>
-    Effect.gen(function* () {
-      let fail = false;
-      const h = yield* makeHarness({
-        body: "Blah [@alpha].",
-        formatCitations: (sources) =>
-          fail
-            ? Promise.reject(new Error("render failed"))
-            : Promise.resolve(sources.map((source) => rendered(`«${source}»`))),
-      });
-      yield* h.read("note.md");
-      const el = section("<p>Blah [@alpha].</p>");
-      h.process(el, h.viewedCtx(el));
-      expect(el.textContent).toBe(`Blah «[@${ALPHA_KEY}]».`);
-
-      fail = true;
-      const settled = yield* h.settles("note.md");
-      h.changeFile("note.md");
-
-      const settledResult = yield* settled;
-      expect(settledResult).toMatchObject({
-        _tag: "Some",
-        value: { held: { status: "failed" } },
-      });
-      expect(el.textContent).toBe(`Blah «[@${ALPHA_KEY}]».`);
-    }),
-  );
-
-  it.effect(
+  it.live(
     "keeps key state with the held document until its fresh read arrives",
     () =>
       Effect.gen(function* () {
@@ -1156,32 +1051,29 @@ describe("CitekeyReading refresh", () => {
       }),
   );
 
-  it.effect(
-    "keeps a placed element across a refresh whose answer is equal",
-    () =>
-      Effect.gen(function* () {
-        const h = yield* makeHarness({ body: "Blah [@alpha]." });
-        const el = section("<p>Blah [@alpha].</p>");
-        h.process(el, h.viewedCtx(el));
-        const element = el.querySelector<HTMLElement>(
-          `.${themeHook.citation}`,
-        )!;
+  it.live("keeps a placed element across a refresh whose answer is equal", () =>
+    Effect.gen(function* () {
+      const h = yield* makeHarness({ body: "Blah [@alpha]." });
+      const el = section("<p>Blah [@alpha].</p>");
+      h.process(el, h.viewedCtx(el));
+      const element = el.querySelector<HTMLElement>(".zt-citation")!;
 
-        const rebuilt = yield* h.settles("note.md");
-        h.rebuildResolution([]);
-        yield* rebuilt;
-        const changed = yield* h.settles("note.md");
-        h.changeFile("note.md");
-        yield* changed;
+      // Every text goes stale at once, and the rebuilt snapshot answers the same.
+      const rebuilt = yield* h.settles("note.md");
+      h.rebuildResolution([]);
+      yield* rebuilt;
+      const changed = yield* h.settles("note.md");
+      h.changeFile("note.md");
+      yield* changed;
 
-        expect(el.querySelector(`.${themeHook.citation}`)).toBe(element);
-        expect(el.textContent).toBe(`Blah «[@${ALPHA_KEY}]».`);
-        element.dispatchEvent(new MouseEvent("mouseover", { bubbles: true }));
-        expect(h.popoverRequests).toHaveLength(1);
-      }),
+      expect(el.querySelector(".zt-citation")).toBe(element);
+      expect(el.textContent).toBe(`Blah «[@${ALPHA_KEY}]».`);
+      element.dispatchEvent(new MouseEvent("mouseover", { bubbles: true }));
+      expect(h.popoverRequests).toHaveLength(1);
+    }),
   );
 
-  it.effect("answers one hover with one popover after a refresh", () =>
+  it.live("answers one hover with one popover after a refresh", () =>
     Effect.gen(function* () {
       const h = yield* makeHarness({ body: "Blah [@alpha]." });
       const el = section("<p>Blah [@alpha].</p>");
@@ -1192,7 +1084,7 @@ describe("CitekeyReading refresh", () => {
       h.changeFile("note.md");
       yield* settled;
       expect(el.textContent).toBe(`Blah ‹[@${ALPHA_KEY}]›.`);
-      el.querySelector<HTMLElement>(`.${themeHook.citation}`)!.dispatchEvent(
+      el.querySelector<HTMLElement>(".zt-citation")!.dispatchEvent(
         new MouseEvent("mouseover", { bubbles: true }),
       );
 
@@ -1200,7 +1092,7 @@ describe("CitekeyReading refresh", () => {
     }),
   );
 
-  it.effect("leaves a section Obsidian tore down alone", () =>
+  it.live("leaves a section Obsidian tore down alone", () =>
     Effect.gen(function* () {
       const h = yield* makeHarness({ body: "Blah [@alpha]." });
       const el = section("<p>Blah [@alpha].</p>");

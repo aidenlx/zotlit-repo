@@ -1,18 +1,19 @@
+// Per-view graph options: restore before rendering, serialize with the leaf, and keep global defaults independent.
+
 import { around } from "monkey-around";
 import type { GraphEngine, GraphOptions, GraphView, View } from "obsidian";
 
 import { disposable } from "@zotlit/obsidian-kit/disposables.ts";
 
+import { CITATION_POPOVER, COLOR_CITATION_LINKS } from "./display.ts";
 import {
-  CITATION_POPOVER,
-  COLOR_CITATION_LINKS,
-  DISPLAY_DEFAULTS,
-} from "./display.ts";
-import { FILTER_DEFAULTS } from "./filters.ts";
+  CITATION_CONNECTED_ONLY,
+  PANDOC_CITATIONS,
+  WIKILINK_CITATIONS,
+} from "./filters.ts";
 import { membersPresent } from "./install.ts";
 
-const VIEW_STATE_DEFAULTS = { ...DISPLAY_DEFAULTS, ...FILTER_DEFAULTS };
-
+/** Local graphs already persist options through their native view state. */
 export function installGraphViewState(
   view: View,
   engine: GraphEngine,
@@ -49,7 +50,8 @@ export function installGraphViewState(
           const options = (state as { options?: GraphOptions } | null)?.options;
           if (options)
             engine.setOptions!({
-              ...VIEW_STATE_DEFAULTS,
+              [COLOR_CITATION_LINKS]: false,
+              [CITATION_POPOVER]: false,
               ...options,
             });
           return native.call(this, state, result);
@@ -57,12 +59,17 @@ export function installGraphViewState(
       onload: (native) =>
         function (this: GraphView) {
           native.call(this);
+          // Old core-plugin data can contain ZotLit choices from earlier versions.
           engine.setOptions!({
-            [COLOR_CITATION_LINKS]: DISPLAY_DEFAULTS[COLOR_CITATION_LINKS],
-            [CITATION_POPOVER]: DISPLAY_DEFAULTS[CITATION_POPOVER],
-            ...FILTER_DEFAULTS,
+            [COLOR_CITATION_LINKS]: false,
+            [CITATION_POPOVER]: false,
+            [CITATION_CONNECTED_ONLY]: false,
+            [PANDOC_CITATIONS]: true,
+            [WIKILINK_CITATIONS]: true,
           });
         },
+      // Native persistence writes shared defaults, including the shortcut's groups
+      // and filters. Keep all choices with this view instead.
       onOptionsChange: () =>
         function (this: GraphView) {
           this.app.workspace.requestSaveLayout();

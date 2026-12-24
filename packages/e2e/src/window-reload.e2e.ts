@@ -4,40 +4,37 @@ import { releaseKeyDescription } from "@zotlit/plugin-shell/core/release-key.ts"
 
 import { prepareRunWindow } from "./background-throttling.ts";
 import { reachable, runVaultScript, workspaceRoot } from "./e2e-run-fixture.ts";
-import {
-  installLaunchLinkPlugin,
-  LAUNCH_LINK_ID,
-  LAUNCH_LINK_KEY,
-  removeLaunchLinkPlugin,
-} from "./launch-link.ts";
 import { obRun } from "./obsidian-cli.ts";
 import type { ObsidianContext } from "./page-context.ts";
 import type { RenameListener } from "./page-host.ts";
-import { registerRunVaultGuard } from "./run-vault-guard.ts";
 import { clearVault, e2eVaultDir } from "./vault-script.ts";
 import { reloadWindow } from "./window-reload.ts";
 
+/** Records the same rename listeners before and after a whole-window reload. */
 const recordRename = async (
   { app, page }: ObsidianContext,
-  {
-    from,
-    to,
-    plugins,
-    toggle,
-  }: {
-    from: string;
-    to: string;
-    plugins: { id: string; releaseKey: string }[];
-    toggle: boolean;
-  },
+  { listenerSources }: { listenerSources: string[] | null },
 ) => {
   const listed = () => [...(app.vault._.rename ?? [])];
-  if (toggle) {
-    await app.vault.create(from, "# Startup order\n");
-    for (const { id } of plugins) {
-      await app.plugins.disablePlugin(id);
-      await app.plugins.enablePlugin(id);
-    }
+  let selected: RenameListener[];
+  let from: string;
+  let to: string;
+  if (listenerSources === null) {
+    await app.vault.create("startup-order.md", "# Startup order\n");
+    await app.plugins.disablePlugin("zotlit");
+    const unloaded = new Set(listed());
+    await app.plugins.enablePlugin("zotlit");
+    selected = listed().filter((entry) => !unloaded.has(entry));
+    from = "startup-order.md";
+    to = "startup-order-moved.md";
+  } else {
+    const sources = new Set(listenerSources);
+    const before = page.scratch.listenersBeforeReload ?? new Set();
+    selected = listed().filter(
+      (entry) => !before.has(entry) && sources.has(String(entry.fn)),
+    );
+    from = "startup-order-moved.md";
+    to = "startup-order.md";
   }
   const file = app.vault.getFileByPath(from)!;
   await page.until(
@@ -66,23 +63,17 @@ const recordRename = async (
       entry.fn = fns[i]!;
     });
   }
-  const owned: Record<string, (boolean | undefined)[]> = {};
-  for (const { id, releaseKey } of plugins) {
-    await app.plugins.disablePlugin(id);
-    await Reflect.get(app, Symbol.for(releaseKey));
-    const kept = new Set(listed());
-    owned[id] = entries
-      .filter((entry) => !kept.has(entry))
-      .map((entry) => cached.get(entry));
-    await app.plugins.enablePlugin(id);
-  }
-  return owned;
+  if (listenerSources === null)
+    page.scratch.listenersBeforeReload = new Set(listed());
+  return {
+    sources: selected.map((entry) => String(entry.fn)),
+    cached: selected.map((entry) => cached.get(entry)),
+  };
 };
 
 describe.skipIf(!reachable)("Window reload", () => {
   const vaultPath = e2eVaultDir(workspaceRoot, "window-reload-vault");
   let vaultId = "";
-  registerRunVaultGuard(() => vaultId, { leftovers: false });
 
   beforeAll(async () => {
     await clearVault(runVaultScript, vaultPath);
@@ -109,7 +100,7 @@ describe.skipIf(!reachable)("Window reload", () => {
   it("releases each old plugin instance after a restart", async () => {
     const proof = await obRun(
       vaultId,
-      async ({ app, page, require }, { restarts }) => {
+      async ({ app, page }, { restarts }) => {
         require("v8").setFlagsFromString("--expose-gc");
         const gc = require("vm").runInNewContext("gc") as () => void;
         const exitListeners = process.listenerCount("exit");
@@ -119,6 +110,8 @@ describe.skipIf(!reachable)("Window reload", () => {
           await app.plugins.disablePlugin("zotlit");
           await app.plugins.enablePlugin("zotlit");
         }
+        // The console keeps each object it logged, and a dev build logs
+        // records that reach ZotLit's classes; this case looks past that.
         console.clear();
         const reachable = () => old.filter((ref) => ref.deref()).length;
         await page
@@ -165,132 +158,19 @@ describe.skipIf(!reachable)("Window reload", () => {
     ).toEqual({ loaded: true, reloaded: true });
   });
 
-  it("loads ZotLit in startup order, where ZotLit Reader hears a rename before the metadata cache moves the path and ZotLit after it", async () => {
-    const plugins = ["zotlit", "zotlit-reader"].map((id) => ({
-      id,
-      releaseKey: releaseKeyDescription(id),
-    }));
+  it("loads ZotLit in startup order, where its rename handlers run before the metadata cache moves the path", async () => {
     const toggled = await obRun(vaultId, recordRename, {
-      from: "startup-order.md",
-      to: "startup-order-moved.md",
-      plugins,
-      toggle: true,
+      listenerSources: null,
     });
-    for (const { id } of plugins) {
-      expect(toggled[id]!.length).toBeGreaterThan(0);
-      expect(toggled[id]).not.toContain(false);
-    }
+    expect(toggled.cached.length).toBeGreaterThan(0);
+    expect(toggled.cached).not.toContain(false);
 
     await reloadWindow(vaultId);
     const startup = await obRun(vaultId, recordRename, {
-      from: "startup-order-moved.md",
-      to: "startup-order.md",
-      plugins,
-      toggle: false,
+      listenerSources: toggled.sources,
     });
-    expect(startup.zotlit!.length).toBeGreaterThan(0);
-    expect(startup.zotlit).not.toContain(false);
-    expect(startup["zotlit-reader"]).toContain(false);
+    expect(startup.cached).toContain(false);
   }, 120000);
-
-  it("opens a zotlit/open link that arrives while the database is still opening", async () => {
-    const answer = await obRun(
-      vaultId,
-      async ({ app, zotlit, page }) => {
-        const leaf = app.workspace.getLeaf(false);
-        await leaf.setViewState({ type: "empty" });
-        await app.plugins.disablePlugin("zotlit");
-        await app.plugins.enablePlugin("zotlit");
-        const s = zotlit.services;
-        const atDispatch = s.bridge.runSync(s.zoteroReads.current).state;
-        app.workspace.protocolHandler.handlers.get("zotlit/open")!({
-          action: "zotlit/open",
-          item: "1",
-          "source-id": s.bridge.runSync(s.zoteroPref.current).sourceId!,
-        });
-        const opened = await page.until(
-          "the literature note of the link",
-          () => app.workspace.getActiveFile()?.path,
-          30000,
-        );
-        return { atDispatch, opened };
-      },
-      undefined,
-      { timeoutMs: 60000 },
-    );
-    expect(answer.atDispatch).toBe("loading");
-    expect(answer.opened).toMatch(/\.md$/);
-  }, 120000);
-
-  it("opens the literature note of a zotlit/open link that waits at launch, with no unrecognized action notice", async () => {
-    await installLaunchLinkPlugin(vaultPath);
-    const original = await obRun(
-      vaultId,
-      async ({ app, zotlit }, { key, id }) => {
-        const leaf = app.workspace.getLeaf(false);
-        await leaf.setViewState({ type: "empty" });
-        const s = zotlit.services;
-        window.localStorage.setItem(
-          key,
-          JSON.stringify({
-            action: "zotlit/open",
-            item: "1",
-            "source-id": s.bridge.runSync(s.zoteroPref.current).sourceId!,
-          }),
-        );
-        const path = `${app.vault.configDir}/community-plugins.json`;
-        const text = await app.vault.adapter.read(path);
-        await app.vault.adapter.write(
-          path,
-          JSON.stringify([id, ...(JSON.parse(text) as string[])]),
-        );
-        return text;
-      },
-      { key: LAUNCH_LINK_KEY, id: LAUNCH_LINK_ID },
-    );
-    try {
-      await reloadWindow(vaultId);
-      const answer = await obRun(
-        vaultId,
-        async ({ app, page }, { id }) => {
-          const opened = await page
-            .until(
-              "the literature note of the link",
-              () => app.workspace.getActiveFile()?.path,
-              30000,
-            )
-            .catch(() => null);
-          const plugin = app.plugins.plugins[id] as
-            | { notices: string[] }
-            | undefined;
-          return {
-            opened,
-            unrecognized: (plugin?.notices ?? []).filter((text) =>
-              text.includes("Unrecognized URI action"),
-            ),
-          };
-        },
-        { id: LAUNCH_LINK_ID },
-        { timeoutMs: 60000 },
-      );
-      expect(answer.unrecognized).toEqual([]);
-      expect(answer.opened).toMatch(/\.md$/);
-    } finally {
-      await obRun(
-        vaultId,
-        async ({ app }, { key, id, text }) => {
-          window.localStorage.removeItem(key);
-          if (app.plugins.plugins[id]) await app.plugins.disablePlugin(id);
-          await app.vault.adapter.write(
-            `${app.vault.configDir}/community-plugins.json`,
-            text,
-          );
-        },
-        { key: LAUNCH_LINK_KEY, id: LAUNCH_LINK_ID, text: original },
-      );
-      await removeLaunchLinkPlugin(vaultPath);
-    }
-  }, 180000);
 
   it("uses page helpers after reload and on popout elements without helper setup", async () => {
     await reloadWindow(vaultId);
@@ -308,6 +188,7 @@ describe.skipIf(!reachable)("Window reload", () => {
         },
         10000,
       );
+      // prepareRunWindow replaces focus with background focus emulation.
       popout.focus();
       await page.until(
         "popout focused",
@@ -329,6 +210,7 @@ describe.skipIf(!reachable)("Window reload", () => {
         reloaded: page.scratch.windowBeforeReload === undefined,
         popoutDocument: page.windowDocuments().includes(popout.document),
         clicked: clicks,
+        // CLI eval stays in the main window even with a popout active.
         evalInMainWindow: window !== popout,
         popoutActive: activeWindow === popout,
       };
@@ -346,15 +228,10 @@ describe.skipIf(!reachable)("Window reload", () => {
 describe.skipIf(!reachable)("Plugin start-up", () => {
   const vaultPath = e2eVaultDir(workspaceRoot, "plugin-startup-vault");
   let vaultId = "";
-  registerRunVaultGuard(() => vaultId, { leftovers: false });
 
   beforeAll(async () => {
     await clearVault(runVaultScript, vaultPath);
-    const created = await runVaultScript([
-      "create",
-      vaultPath,
-      "--plugins=zotlit",
-    ]);
+    const created = await runVaultScript(["create", vaultPath]);
     vaultId = created.stdout.trim().split("\n")[0]!.trim();
     await prepareRunWindow(vaultId);
   }, 180000);
@@ -375,7 +252,9 @@ describe.skipIf(!reachable)("Plugin start-up", () => {
       vaultId,
       async ({ app, zotlit, page }) => {
         const { bridge, localServer } = zotlit.services;
+        // The cancelled start-up binds the port the running instance frees.
         const port = bridge.runSync(localServer.effectivePort);
+        // The database workers made from here on that nothing has terminated.
         const NativeWorker = window.Worker;
         const databaseWorkers = new Set<Worker>();
         window.Worker = class extends NativeWorker {
@@ -403,6 +282,7 @@ describe.skipIf(!reachable)("Plugin start-up", () => {
             views: Object.keys(app.viewRegistry.viewByType).filter((type) =>
               type.startsWith("zotlit"),
             ).length,
+            // ZotLit's Live Updates listener: a Node server on its port.
             liveUpdates: process._getActiveHandles().filter((handle) => {
               const server = handle as {
                 listening?: boolean;
@@ -422,6 +302,7 @@ describe.skipIf(!reachable)("Plugin start-up", () => {
           };
           await app.plugins.disablePlugin("zotlit");
           const enabling = app.plugins.enablePlugin("zotlit");
+          // Loaded but not started: onload still waits for its services.
           await page.until(
             "onload in progress",
             () => app.plugins.plugins.zotlit?._loaded === true && !started(),
@@ -442,6 +323,7 @@ describe.skipIf(!reachable)("Plugin start-up", () => {
         }
       },
       undefined,
+      // Past the 10 s wait inside and the restarts around it.
       { timeoutMs: 60000 },
     );
     expect(proof).toMatchObject({
@@ -455,10 +337,14 @@ describe.skipIf(!reachable)("Plugin start-up", () => {
         databaseWorkers: 0,
       },
       restarted: true,
+      // The counts see what a start-up leaves when it runs.
       afterRestart: { liveUpdates: 1, databaseWorkers: 1 },
     });
   }, 120000);
 
+  // Off and on again while the old instance still builds: the old start-up is
+  // held at its settings read until the new instance exists, so the two
+  // runtimes overlap as far as the new instance lets them.
   it("starts a new instance only after the old one has released its commands, zotlit:* names and port", async () => {
     await using cleanup = new AsyncDisposableStack();
     cleanup.defer(async () => {
@@ -469,6 +355,7 @@ describe.skipIf(!reachable)("Plugin start-up", () => {
     });
     cleanup.defer(async () => {
       await obRun(vaultId, ({ app }) => {
+        // The case's override is an own property over Obsidian's method.
         Reflect.deleteProperty(app.vault, "readPluginData");
       });
     });
@@ -485,6 +372,7 @@ describe.skipIf(!reachable)("Plugin start-up", () => {
           [...app.cli.handlers.keys()].filter((name) =>
             name.startsWith("zotlit:"),
           );
+        // Node servers by port: ZotLit's Live Updates listener is one of them.
         const serverPorts = () =>
           process._getActiveHandles().flatMap((handle) => {
             const server = handle as {
@@ -516,6 +404,9 @@ describe.skipIf(!reachable)("Plugin start-up", () => {
         const readPluginData = app.vault.readPluginData.bind(app.vault);
         try {
           await app.plugins.disablePlugin("zotlit");
+          // What the App holds under the handoff key before the old start-up
+          // begins: the release of the instance just disabled, a stale one
+          // from an earlier build, or nothing.
           const releaseBefore: unknown = Reflect.get(
             app,
             Symbol.for(releaseKey),
@@ -524,6 +415,10 @@ describe.skipIf(!reachable)("Plugin start-up", () => {
           app.vault.readPluginData = async (dir) => {
             if (++reads === 1) {
               const oldInstance = app.plugins.plugins.zotlit;
+              // Hold the old start-up until the new instance exists. Then a
+              // build that does not wait for the old instance overtakes it and
+              // starts; a build that does waits for the release the old
+              // instance published on the App as it unloaded.
               await page.until(
                 "new instance started, or waiting for the old one",
                 () =>
@@ -545,6 +440,7 @@ describe.skipIf(!reachable)("Plugin start-up", () => {
           await app.plugins.disablePlugin("zotlit");
           await Promise.all([oldEnable, app.plugins.enablePlugin("zotlit")]);
           await page.until("new instance started", started, 30000);
+          // `zotlit.services` reads the instance running now.
           const now = zotlit.services;
           return {
             port: now.bridge.runSync(now.localServer.effectivePort) === port,
@@ -561,10 +457,12 @@ describe.skipIf(!reachable)("Plugin start-up", () => {
             ),
           };
         } finally {
+          // The override is an own property over Obsidian's method.
           Reflect.deleteProperty(app.vault, "readPluginData");
         }
       },
       { releaseKey: releaseKeyDescription("zotlit") },
+      // Past the waits chained inside: 10 s, 30 s and 30 s.
       { timeoutMs: 90000 },
     );
     expect(proof).toEqual({

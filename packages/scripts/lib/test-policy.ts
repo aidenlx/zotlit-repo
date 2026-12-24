@@ -1,14 +1,14 @@
-import type { Operand } from "#scope-walk";
 import { regex } from "arkregex";
 import { execFileSync } from "node:child_process";
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
-import { parseSync as parseProgram } from "vite";
+import { $ } from "zx";
 
-import { literalOf, walkScopes } from "#scope-walk";
+import { affectedBase } from "#affected-base";
 
+const baselineFile = "packages/config/oxlint-tests-baseline.json";
 const sourceFile = regex("\\.[cm]?[jt]sx?$");
 const configFile = regex(
   "(?:^|/)(?:oxlint\\.config\\.[cm]?[jt]s|\\.oxlintrc\\.json)$",
@@ -16,122 +16,107 @@ const configFile = regex(
 const directive = regex(
   "^\\s*(?:oxlint|eslint)-disable(?:-next-line|-line)?\\b",
 );
-const guardedTestRules = new Set([
-  "zotlit-tests/no-source-text",
-  "zotlit-tests/no-internal-mock",
-  "zotlit-tests/no-markup-assertion",
-  "zotlit-tests/no-mounted-view-test",
-  "zotlit-tests/no-mutation-observer",
-  "zotlit-effect-tests/typed-fake",
-]);
-const ruleMention = regex("\\bzotlit-(?:effect-)?tests/[a-z-]+\\b", "g");
-const testRule = regex("^zotlit-(?:effect-)?tests/");
-const enabledSeverities = new Set<unknown>(["warn", "error", "deny", 1, 2]);
-const environmentDirective = regex(
-  "^\\s*\\*?\\s*@vitest-environment\\s+(\\S+)",
+const rule = regex(
+  "\\bzotlit-tests/(?:no-source-text|no-internal-mock|no-markup-assertion)\\b",
 );
-const testSource = regex("\\.test\\.[cm]?[jt]sx?$");
+/** The fake rule, held like the three test rules (policies/testing-strategy.md → Baseline). */
+const fakeRule = regex("\\bzotlit-effect-tests/typed-fake\\b");
+const disabledRule = regex(
+  "['\"](zotlit-tests/(?:no-source-text|no-internal-mock|no-markup-assertion))['\"]\\s*\\]?\\s*:",
+  "g",
+);
+const disabledFakeRule = regex(
+  "['\"](zotlit-effect-tests/typed-fake)['\"]\\s*\\]?\\s*:",
+  "g",
+);
+const disabledSeverity = regex(
+  "^\\s*(?:\\[\\s*)?(?:['\"](?:off|allow)['\"]|0\\b)",
+);
 
-export interface VitestProject {
-  config: string;
-  name?: string;
-  environment?: string;
+/** Each baselined test file and the rules it is exempt from. */
+type Baseline = Record<string, string[]>;
+
+/** The rules every entry of the earlier flat list of paths was exempt from. */
+const flatBaselineRules = [
+  "zotlit-tests/no-internal-mock",
+  "zotlit-tests/no-source-text",
+];
+
+function parseBaseline(source: string): Baseline {
+  const parsed = JSON.parse(source) as Baseline | string[];
+  return Array.isArray(parsed)
+    ? Object.fromEntries(parsed.map((file) => [file, flatBaselineRules]))
+    : parsed;
 }
 
-export interface EnvironmentDirective {
-  file: string;
-  line: number;
-  environment: string;
+/** Each file the branch moved since `base`, mapped to the path it had there. */
+async function renamesSince(
+  root: string,
+  base: string,
+): Promise<Map<string, string>> {
+  const diff = await $({
+    cwd: root,
+    quiet: true,
+    nothrow: true,
+  })`git diff --name-status --find-renames --diff-filter=R ${base}`;
+  const moved = new Map<string, string>();
+  for (const line of diff.stdout.split("\n")) {
+    const [status, from, to] = line.split("\t");
+    if (status?.startsWith("R") && from && to) moved.set(to, from);
+  }
+  return moved;
 }
 
-const docsComponentTest = regex("^apps/docs/.*\\.test\\.tsx$");
-const domWorkspaces = new Set([
-  "apps/obsidian",
-  "apps/reader",
-  "packages/annotations",
-  "packages/citations",
-  "packages/library-view",
-  "packages/notes",
-  "packages/obsidian-kit",
-  "packages/plugin-kernel",
-  "packages/plugin-services",
-  "packages/plugin-shell",
-  "packages/query-views",
-  "packages/template-workbench",
-  "packages/ui",
-]);
-const domFix = `Prove UI behaviour with pure Node logic plus a running-app e2e journey or browser check (policies/ui-testing.md). Simulated DOM and custom Vitest environments run only in ${[...domWorkspaces].join(", ")}.`;
-
-function isNonNodeEnvironment(environment: string | undefined): boolean {
-  return environment !== undefined && environment !== "node";
-}
-
-function workspaceOf(file: string) {
-  return file.split("/").slice(0, 2).join("/");
-}
-
-export interface DomTestTree {
-  projects: VitestProject[];
-  directives: EnvironmentDirective[];
-  files: string[];
-}
-
-export function domTestErrors({
-  projects,
-  directives,
-  files,
-}: DomTestTree): string[] {
-  const errors: string[] = [];
-  const exempt = (file: string) => domWorkspaces.has(workspaceOf(file));
-  for (const { config, name, environment } of projects)
-    if (isNonNodeEnvironment(environment) && !exempt(config))
-      errors.push(
-        `${config}: Vitest project ${name ?? "(default)"} runs in ${environment}. ${domFix}`,
-      );
-  for (const { file, line, environment } of directives)
-    if (isNonNodeEnvironment(environment) && !exempt(file))
-      errors.push(`${file}:${line}: ${environment} environment. ${domFix}`);
-  for (const file of files)
-    if (docsComponentTest.test(file))
-      errors.push(`${file}: docs component test. ${domFix}`);
-  return errors;
-}
-
-export function disabledTestRuleErrors(file: string, source: string): string[] {
-  const disabled = new Set<string>();
-  walkScopes(parseProgram(file, source).program, ({ node, resolve }) => {
-    if (node.type !== "Property") return;
-    const follow = (start: Operand | null | undefined) => {
-      const seen = new Set<string>();
-      let operand = start;
-      while (operand?.type === "Identifier" && !seen.has(operand.name)) {
-        seen.add(operand.name);
-        operand = resolve(operand.name)?.init;
-      }
-      return operand ?? undefined;
-    };
-    const name = node.computed
-      ? literalOf(follow(node.key as Operand))
-      : node.key.type === "Identifier"
-        ? node.key.name
-        : literalOf(node.key as Operand);
-    if (name === undefined || !testRule.test(name)) return;
-    const value = follow(node.value as Operand);
-    const severity = follow(
-      value?.type === "ArrayExpression" ? value.elements[0] : value,
-    );
-    if (severity?.type !== "Literal" || !enabledSeverities.has(severity.value))
-      disabled.add(name);
-  });
-  return [...disabled].map((name) => `${file}: ${name} must stay enabled`);
-}
-
+/** Check the shrinking baseline and the places that can bypass the test rules. */
 export async function checkTestPolicy(
   root: string,
   files: string[],
-  projects: VitestProject[],
 ): Promise<string[]> {
   const errors: string[] = [];
+  const baseline = parseBaseline(
+    readFileSync(join(root, baselineFile), "utf8"),
+  );
+  const base = await affectedBase(root);
+  const previous = base
+    ? await $({
+        cwd: root,
+        quiet: true,
+        nothrow: true,
+      })`git show ${base}:${baselineFile}`
+    : undefined;
+  if (previous?.exitCode === 0) {
+    const allowed = parseBaseline(previous.stdout);
+    const movedFrom = await renamesSince(root, base!);
+    const knownRules = new Set(Object.values(allowed).flat());
+    const newRules = new Set<string>();
+    for (const [file, rules] of Object.entries(baseline))
+      for (const exempt of rules)
+        if (!knownRules.has(exempt)) newRules.add(exempt);
+        // A file that moved keeps the exemptions it had at the base.
+        else if (
+          !allowed[file]?.includes(exempt) &&
+          !allowed[movedFrom.get(file) ?? ""]?.includes(exempt)
+        )
+          errors.push(
+            `${baselineFile}: added baseline entry ${file} (${exempt})`,
+          );
+    // A rule's first entries are its adoption: the files that break it when
+    // it lands. From then on they may be deleted, never added.
+    for (const adopted of newRules)
+      console.log(
+        `check-test-gates: ${adopted} is new to the baseline; skipping its growth check.`,
+      );
+  } else {
+    // A shallow clone has no base; the branch that introduces the baseline
+    // has nothing to compare against.
+    console.log(
+      `check-test-gates: ${base ? "no baseline at the merge base" : "no merge base"}; skipping baseline growth check.`,
+    );
+  }
+  for (const file of Object.keys(baseline))
+    if (!existsSync(join(root, file)))
+      errors.push(`${baselineFile}: missing file ${file}`);
+
   const tracked = new Set(
     execFileSync("git", ["ls-files", "-z"], {
       cwd: root,
@@ -139,6 +124,7 @@ export async function checkTestPolicy(
       maxBuffer: 1 << 26,
     }).split("\0"),
   );
+  // Use the parser already installed for the config package's lint rules.
   const require = createRequire(import.meta.url);
   const configRequire = createRequire(require.resolve("@zotlit/config/oxlint"));
   const { parseSync } = (await import(
@@ -149,40 +135,39 @@ export async function checkTestPolicy(
       source: string,
     ) => { comments: { value: string; start: number; end: number }[] };
   };
-  const directives: EnvironmentDirective[] = [];
   for (const file of files) {
-    const config = configFile.test(file);
-    const test = testSource.test(file);
-    if (!config && !test && !(tracked.has(file) && sourceFile.test(file)))
-      continue;
+    const config = file !== "oxlint.config.ts" && configFile.test(file);
+    if (!config && !(tracked.has(file) && sourceFile.test(file))) continue;
     const source = readFileSync(join(root, file), "utf8");
     const comments = parseSync(file, source).comments;
-    if (test)
-      for (const comment of comments) {
-        const environment = environmentDirective.exec(comment.value)?.[1];
-        if (environment)
-          directives.push({
-            file,
-            line: source.slice(0, comment.start).split("\n").length,
-            environment,
-          });
-      }
     if (tracked.has(file)) {
       for (const comment of comments) {
+        // The optional -- suffix is a reason, not part of the rule list.
         const rules = comment.value.split("--")[0] ?? "";
         if (
           directive.test(rules) &&
-          [...rules.matchAll(ruleMention)].some(([name]) =>
-            guardedTestRules.has(name),
-          )
+          (rule.test(rules) || fakeRule.test(rules))
         ) {
           const line = source.slice(0, comment.start).split("\n").length;
           errors.push(`${file}:${line}: test-rule disable directive`);
         }
       }
     }
-    if (config) errors.push(...disabledTestRuleErrors(file, source));
+    if (config) {
+      // Keep whitespace in place so comments cannot join unrelated tokens.
+      let code = source;
+      for (const comment of comments.toReversed())
+        code =
+          code.slice(0, comment.start) +
+          " ".repeat(comment.end - comment.start) +
+          code.slice(comment.end);
+      for (const match of [
+        ...code.matchAll(disabledRule),
+        ...code.matchAll(disabledFakeRule),
+      ])
+        if (disabledSeverity.test(code.slice(match.index + match[0].length)))
+          errors.push(`${file}: ${match[1]} must stay enabled`);
+    }
   }
-  errors.push(...domTestErrors({ projects, directives, files }));
   return errors;
 }

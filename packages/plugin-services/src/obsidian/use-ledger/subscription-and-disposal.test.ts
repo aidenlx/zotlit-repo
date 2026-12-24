@@ -8,10 +8,11 @@ import { subscribe } from "@zotlit/plugin-kernel/effect-stream.ts";
 import { buildUseLedger, ledgerHost } from "./__fixtures__.ts";
 import type { Ledger } from "./service.ts";
 
+// A throwing subscriber stays registered and sees both immediate Uses.
 it.effect("keeps a throwing listener subscribed for later Uses", () =>
   Effect.gen(function* () {
     const stack = yield* Effect.acquireDisposable(
-      Effect.promise(async () => new AsyncDisposableStack()),
+      Effect.tryPromise(async () => new AsyncDisposableStack()),
     );
     const ledger = buildUseLedger(ledgerHost(), stack);
     const received: Ledger[] = [];
@@ -34,15 +35,14 @@ it.effect("keeps a throwing listener subscribed for later Uses", () =>
     ]);
     const last = yield* ledger.current;
     yield* Effect.promise(() => stack.disposeAsync());
-    const current = yield* ledger.current;
-    expect(current).toBe(last);
-    const getResult = yield* ledger.get("AAAAAAAB");
-    expect(getResult).toBe(last.AAAAAAAB);
-    const uses = yield* ledger.uses;
-    expect(Object.keys(uses).sort()).toEqual(["AAAAAAAB", "AAAAAAAC"]);
+    expect(yield* ledger.current).toBe(last);
+    expect(yield* ledger.get("AAAAAAAB")).toBe(last.AAAAAAAB);
+    expect(Object.keys(yield* ledger.uses).sort()).toEqual([
+      "AAAAAAAB",
+      "AAAAAAAC",
+    ]);
     yield* ledger.record("AAAAAAAD", "opened");
-    const afterRecord = yield* ledger.current;
-    expect(afterRecord).toBe(last);
+    expect(yield* ledger.current).toBe(last);
     expect(() =>
       subscribe(ledger.runtime, Stream.drop(ledger.changes, 1), () => {
         throw new Error("closed listener");

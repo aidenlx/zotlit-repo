@@ -9,11 +9,10 @@ import { MemoryMetadataCache } from "@zotlit/obsidian-kit/__fixtures__/obsidian-
 import { MemoryVault } from "@zotlit/obsidian-kit/__fixtures__/obsidian-vault.ts";
 import { MemoryWorkspace } from "@zotlit/obsidian-kit/__fixtures__/obsidian-workspace.ts";
 import { scopedViewRegistry } from "@zotlit/obsidian-kit/__fixtures__/view-atoms.ts";
-import { activeNoteAtom } from "@zotlit/plugin-services/obsidian/note-index/atoms.ts";
 
 import { activeCitedByAtom, citedByAtom } from "./atoms.ts";
-import type { CitedBySnapshot } from "./service.ts";
 import { CitationIndex } from "./service.ts";
+import type { CitedBySnapshot } from "./service.ts";
 
 import { layerUnreadViewServices } from "#__fixtures__/view-atoms.ts";
 
@@ -23,6 +22,7 @@ const snapshot = (coverage: CitedBySnapshot["coverage"]): CitedBySnapshot => ({
   resolution: null,
 });
 
+/** A host whose Citation Index records each observer it starts and stops. */
 const host = Effect.gen(function* () {
   const vault = new MemoryVault();
   const metadataCache = new MemoryMetadataCache();
@@ -57,6 +57,7 @@ const host = Effect.gen(function* () {
     ),
   );
   const registry = yield* scopedViewRegistry(context);
+  /** Opens `path` as a note of `key`. */
   const openNote = (path: string, key: string) => {
     const file = vault.add(path);
     file.extension = "md";
@@ -76,6 +77,7 @@ const host = Effect.gen(function* () {
   };
 });
 
+/** Waits until `atom` holds a value `accept` takes. */
 const until = <A>(
   registry: AtomRegistry.AtomRegistry,
   atom: Atom.Atom<A>,
@@ -115,32 +117,25 @@ it.effect(
       expect(registry.get(activeCitedByAtom)).toBeNull();
 
       const paper = openNote("paper.md", "ABCD2345");
-      const item = yield* Queue.take(starts);
-      expect(item).toBe("ABCD2345");
+      expect(yield* Queue.take(starts)).toBe("ABCD2345");
       const first = snapshot("complete");
       publish.get("ABCD2345")?.(first);
       yield* until(registry, activeCitedByAtom, (value) => value === first);
 
+      // A rename and a duplicate note of the same Item keep the observer.
       vault.rename(paper, "moved.md");
       openNote("duplicate.md", "ABCD2345");
-      yield* until(
-        registry,
-        activeNoteAtom,
-        (note) => note.path === "duplicate.md",
-      );
+      yield* Effect.yieldNow;
+      expect(started).toEqual(["ABCD2345"]);
 
       openNote("second.md", "ZZZ99999g7");
-      const startedKey = yield* Queue.take(starts);
-      expect(startedKey).toBe("ZZZ99999g7");
-      const firstStopped = yield* Queue.take(stopped);
-      expect(firstStopped).toBe("ABCD2345");
+      expect(yield* Queue.take(stopped)).toBe("ABCD2345");
       expect(started).toEqual(["ABCD2345", "ZZZ99999g7"]);
 
       const plain = vault.add("plain.md");
       plain.extension = "md";
       workspace.open(plain);
-      const secondStopped = yield* Queue.take(stopped);
-      expect(secondStopped).toBe("ZZZ99999g7");
+      expect(yield* Queue.take(stopped)).toBe("ZZZ99999g7");
       expect(registry.get(activeCitedByAtom)).toBeNull();
     }).pipe(Effect.scoped),
 );

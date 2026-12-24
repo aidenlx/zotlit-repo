@@ -1,16 +1,14 @@
+// Promise test hosts exercise the real scoped service through its bridge.
 import { Effect, FileSystem, Layer, Scope, Exit } from "effect";
 
 import { effectBridge } from "@zotlit/plugin-kernel/effect-bridge.ts";
 import { buildRuntime } from "@zotlit/plugin-kernel/effect-layer.ts";
 
-import { ExcerptQueueProbe, layerExcerptImage } from "#desktop/excerpt-image/layer.ts";
-import type { ExcerptPdfQueue } from "#core/excerpt-image/pdf-queue.ts";
+import { layerExcerptImage } from "#desktop/excerpt-image/layer.ts";
 import { ExcerptImageService } from "#obsidian/excerpt-image/service.ts";
 import type { ExcerptDeps } from "#desktop/excerpt-image/layer.ts";
 import type { ExcerptRequest, ExcerptImageOperation } from "#obsidian/excerpt-image/service.ts";
 import type { ExcerptOutcomeScope } from "#obsidian/excerpt-image/outcome-scope.ts";
-import { layerReaderRefusingLoads } from "#__fixtures__/pdf-engine.ts";
-import type { ReaderConnection } from "#obsidian/reader-connection/service.ts";
 
 export class ExcerptImageFixture implements AsyncDisposable {
   readonly #stack = new AsyncDisposableStack();
@@ -18,16 +16,10 @@ export class ExcerptImageFixture implements AsyncDisposable {
   readonly #bridge;
   #service?: ExcerptImageService["Service"];
   #closing?: Promise<void>;
-  #queue?: ExcerptPdfQueue;
   readonly ready;
 
-  constructor(
-    deps: ExcerptDeps = {},
-    fs = Layer.succeed(FileSystem.FileSystem, FileSystem.makeNoop({})),
-    engine: Layer.Layer<ReaderConnection> = layerReaderRefusingLoads,
-  ) {
-    const probe = Layer.succeed(ExcerptQueueProbe, { made: (queue) => { this.#queue = queue; } });
-    this.#runtime = buildRuntime(layerExcerptImage(deps).pipe(Layer.provide([fs, engine, probe])), this.#stack);
+  constructor(deps: ExcerptDeps = {}, fs = Layer.succeed(FileSystem.FileSystem, FileSystem.makeNoop({}))) {
+    this.#runtime = buildRuntime(layerExcerptImage(deps).pipe(Layer.provide(fs)), this.#stack);
     this.#bridge = this.#runtime.context().then(() => {
       this.#service = this.#runtime.runSync(ExcerptImageService);
       return effectBridge(this.#runtime);
@@ -40,10 +32,6 @@ export class ExcerptImageFixture implements AsyncDisposable {
   }
   get rendererDiagnostics() { return this.#service?.rendererDiagnostics; }
   get queueDiagnostics() { return this.tagged.queueDiagnostics; }
-  async queueIdle() {
-    await this.ready;
-    return (await this.#bridge).runPromise(this.#queue!.idle);
-  }
   async resolve(request: ExcerptRequest, signal?: AbortSignal) {
     const snapshot = structuredClone(request);
     await this.ready;
@@ -82,11 +70,12 @@ export class ExcerptImageFixture implements AsyncDisposable {
   }
 }
 
+/** A Promise fake at a test host's boundary, expressed as the real tag shape. */
 export function effectImageResolver(source: Partial<Pick<ExcerptImageFixture, "resolve" | "operation">>) {
   return {
-    resolve: (request: ExcerptRequest) => Effect.promise((signal) => source.resolve!(request, signal)),
+    resolve: (request: ExcerptRequest) => Effect.tryPromise((signal) => source.resolve!(request, signal)),
     operation: (options?: { outcomes?: ExcerptOutcomeScope }) => Effect.acquireDisposable(Effect.sync(() => source.operation!(options))).pipe(Effect.map((operation) => ({
-      resolve: (request: ExcerptRequest) => Effect.promise((signal) => operation.resolve(request, signal)),
+      resolve: (request: ExcerptRequest) => Effect.tryPromise((signal) => operation.resolve(request, signal)),
     }))),
   } satisfies Pick<ExcerptImageService["Service"], "resolve" | "operation">;
 }

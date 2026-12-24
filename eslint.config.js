@@ -1,21 +1,39 @@
 import json from "@eslint/json";
 import obsidianmd from "eslint-plugin-obsidianmd";
 import { globalIgnores } from "eslint/config";
-import { readFileSync } from "node:fs";
 import { join, relative } from "node:path";
 import tseslint from "typescript-eslint";
 
-import { reviewedPluginPackages } from "./packages/scripts/lib/plugin-packages.ts";
-import {
-  reviewedPlugin,
-  SCANNER_IGNORES,
-} from "./packages/scripts/lib/scanner-eslint.ts";
+import { pluginPackages } from "@zotlit/scripts/plugin-packages";
+import { SCANNER_IGNORES } from "@zotlit/scripts/scanner-eslint";
 
-const plugin = reviewedPlugin();
-const pkg = JSON.parse(
-  readFileSync(join(import.meta.dirname, plugin.app, "package.json"), "utf8"),
-);
+import pkg from "./apps/obsidian/package.json" with { type: "json" };
 
+/**
+ * The community directory scanner's ESLint run, for the plugin's source:
+ * `apps/obsidian/src` and the plugin packages it bundles (PLUGIN_SOURCES).
+ *
+ * Mirrors the type-aware branch of `buildScannerEslintConfig` in
+ * obsidianmd/obsidian-workflows `src/lint.ts` at
+ * 8167caed39664214d82c86fdfa32e06d8d55f61d. To resync, compare that function
+ * with this file: `toWarns` and the scanner rule blocks are copied from it,
+ * and `SCANNER_IGNORES` (packages/scripts/lib/scanner-eslint.ts) too.
+ *
+ * `pnpm review` runs ESLint with `--quiet`, so it reports the error-level
+ * findings that block a release. The scanner's warnings stay advisory.
+ * oxlint runs the type-free `obsidianmd/*` rules on every lint, through
+ * packages/config/oxlint-plugin-obsidian.ts.
+ *
+ * The scanner rejects any `eslint-disable` of an `obsidianmd/*` rule. Suppress
+ * those with `oxlint-disable-next-line`, which ESLint reads as a plain comment.
+ *
+ * Run it from the workspace root: the plugin reads `manifest.json` relative to
+ * `process.cwd()`.
+ *
+ * @see docs/adr/0020-obsidian-guideline-review-runs-on-eslint-at-release.md
+ */
+
+/** Every severity below `eslint-comments/*` drops to warn, as the scanner does. */
 function toWarns(config) {
   if (!config.rules) return config;
   const rules = Object.entries(config.rules).map(([key, value]) => {
@@ -28,23 +46,19 @@ function toWarns(config) {
   return { ...config, rules: Object.fromEntries(rules) };
 }
 
-const DEVELOPMENT_ONLY_SOURCES = [
-  "apps/obsidian/src/obsidian/replica-benchmark/**",
-];
-const CLIPBOARD_HTML_SOURCES = [
-  "packages/citations/src/obsidian/references/copied-bibliography.ts",
-];
-
+/** The source that ships in the plugin: the app and the plugin packages. */
 const PLUGIN_SOURCES = [
-  `${plugin.app}/src`,
-  ...reviewedPluginPackages(join(import.meta.dirname, plugin.app)).map(
+  "apps/obsidian/src",
+  ...pluginPackages(join(import.meta.dirname, "apps/obsidian")).map(
     ({ root }) => `${relative(import.meta.dirname, root)}/src`,
   ),
 ];
 
 export default [
+  // The plugin's recommended config globs every TypeScript file. Ignore the
+  // tree, then unignore the review targets: each ancestor directory has to be
+  // unignored for traversal to descend into it.
   {
-    // Review only the plugin sources: ignore all, then unignore each source and its parents.
     ignores: [
       "**/*",
       "!apps/",
@@ -62,7 +76,10 @@ export default [
     files: PLUGIN_SOURCES.map((source) => `${source}/**/*.{ts,tsx}`),
     languageOptions: {
       parserOptions: {
-        project: `./${plugin.app}/tsconfig.review.json`,
+        // One program for every review target, with the host app's compiler
+        // options. The project service would open each package's own
+        // tsconfig: about 25 programs, each holding its imports' source again.
+        project: "./apps/obsidian/tsconfig.review.json",
         tsconfigRootDir: import.meta.dirname,
       },
     },
@@ -71,7 +88,6 @@ export default [
   ...obsidianmd.configs.recommended.map(toWarns),
 
   {
-    // The same linter options as the scanner.
     linterOptions: {
       noInlineConfig: false,
       reportUnusedDisableDirectives: "off",
@@ -86,17 +102,12 @@ export default [
       "no-implied-eval": "error",
       "no-unsanitized/method": "error",
       "no-unsanitized/property": "error",
-      "obsidianmd/regex-lookbehind": [
-        "error",
-        { isDesktopOnly: pkg.obsidian.isDesktopOnly },
-      ],
+      "obsidianmd/regex-lookbehind": "error",
       "obsidianmd/no-forbidden-elements": "error",
 
-      // The scanner turns these rules off.
       "no-undef": "off",
       "import/no-unresolved": "off",
 
-      // The scanner turns these off; the manifest.json block runs validate-manifest.
       "obsidianmd/validate-manifest": "off",
       "obsidianmd/validate-license": "off",
     },
@@ -106,7 +117,6 @@ export default [
     files: ["**/*.{ts,tsx,js,jsx}"],
     plugins: { "@typescript-eslint": tseslint.plugin, obsidianmd },
     rules: {
-      // The scanner turns these rules off.
       "obsidianmd/ui/sentence-case": "off",
       "obsidianmd/ui/sentence-case-json": "off",
       "obsidianmd/ui/sentence-case-locale-module": "off",
@@ -114,10 +124,7 @@ export default [
       "eslint-comments/require-description": "error",
 
       "obsidianmd/settings-tab/no-manual-html-headings": "error",
-      "obsidianmd/settings-tab/no-problematic-settings-headings": [
-        "error",
-        { pluginName: pkg.obsidian.name },
-      ],
+      "obsidianmd/settings-tab/no-problematic-settings-headings": "error",
       "obsidianmd/sample-names": "error",
       "obsidianmd/no-sample-code": "error",
       "obsidianmd/platform": "error",
@@ -125,6 +132,10 @@ export default [
       "obsidianmd/detach-leaves": "error",
       "obsidianmd/no-static-styles-assignment": "error",
       "obsidianmd/no-view-references-in-plugin": "error",
+      // `getManifest()` reads the root manifest.json, which release.ts only
+      // refreshes on stable bumps. package.json is the version source
+      // release.ts derives the manifest from, so it is accurate on either
+      // release line.
       "obsidianmd/no-unsupported-api": [
         "error",
         { minAppVersion: pkg.obsidian.minAppVersion },
@@ -132,25 +143,10 @@ export default [
     },
   },
 
-  {
-    // Clipboard HTML carries no stylesheet, so the bibliography styles inline.
-    files: CLIPBOARD_HTML_SOURCES,
-    rules: { "obsidianmd/no-static-styles-assignment": "off" },
-  },
-
-  // The scanner skips these paths.
   globalIgnores(SCANNER_IGNORES),
-  // main.js never holds development-only code.
-  globalIgnores(DEVELOPMENT_ONLY_SOURCES),
 
-  // The publish step ships a generated shell, so test-only files never reach the scanner.
-  globalIgnores([
-    "**/__fixtures__/**",
-    "**/__fixtures__.ts",
-    "**/*.browser-test.*",
-    "**/*.bench.*",
-  ]),
-
+  // The recommended config wires the `json/json` language for package.json
+  // only, so manifest.json needs its own block for validate-manifest to see it.
   {
     files: ["manifest.json"],
     language: "json/json",

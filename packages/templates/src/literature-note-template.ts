@@ -1,16 +1,18 @@
-import { Effect, Result, Schema, SchemaIssue } from "effect";
+// In-memory parsing and validation for one Literature Note Template document.
+
+import * as v from "valibot";
 import { stringify as stringifyYaml } from "yaml";
 
 import { isFilterTree } from "@zotlit/filter-expression";
 import type { FilterTree } from "@zotlit/filter-expression";
 
-import type { FrontmatterField, TemplateLanguage } from "./constants.ts";
 import {
   ANNOTATION_HEADER,
   frontmatterMergeStrategySchema,
   MANAGED_BLOCK_TAG_NAMES,
   RESERVED_FRONTMATTER_KEYS,
 } from "./constants.ts";
+import type { FrontmatterField, TemplateLanguage } from "./constants.ts";
 import {
   DEFAULT_ANNOTATION_ETA,
   DEFAULT_ANNOTATION_LIQUID,
@@ -25,126 +27,112 @@ const [MANAGED_OPEN_TAG, MANAGED_CLOSE_TAG] = MANAGED_BLOCK_TAG_NAMES;
 const OPEN_MANAGED = `{% ${MANAGED_OPEN_TAG} %}`;
 const CLOSE_MANAGED = `{% ${MANAGED_CLOSE_TAG} %}`;
 
-const nonEmptyString = Schema.Trim.check(Schema.isNonEmpty());
-const nonEmptyTemplateSource = Schema.String.check(
-  Schema.makeFilter(
-    (source: string) => source.trim().length > 0 || "Empty template source",
-  ),
+const nonEmptyString = v.pipe(v.string(), v.trim(), v.nonEmpty());
+const nonEmptyTemplateSource = v.pipe(
+  v.string(),
+  v.check((source) => source.trim().length > 0, "Empty template source"),
 );
-const templateLanguageSchema = Schema.Literals(["liquid", "eta"]);
 
-const partialSchema = Schema.Struct({
+const partialSchema = v.strictObject({
   name: nonEmptyString,
-  language: templateLanguageSchema,
-  source: Schema.String,
+  language: v.picklist(["liquid", "eta"]),
+  source: v.string(),
 });
 
-const partialsSchema = Schema.Array(partialSchema).check(
-  Schema.makeFilter((partials) => {
-    const index = partials.findIndex(
-      (partial, index) =>
-        partials.findIndex(({ name }) => name === partial.name) !== index,
-    );
-    return index === -1
-      ? undefined
-      : { path: [index], issue: "Duplicate partial name" };
-  }),
+const partialsSchema = v.pipe(
+  v.array(partialSchema),
+  v.checkItems(
+    (partial, index, partials) =>
+      partials.findIndex(({ name }) => name === partial.name) === index,
+    "Duplicate partial name",
+  ),
+  v.readonly(),
 );
 
 const managedFrontmatterEntryBase = {
-  key: Schema.optionalKey(nonEmptyString),
-  merge: frontmatterMergeStrategySchema.pipe(
-    Schema.withDecodingDefaultKey(Effect.succeed("replace" as const)),
-  ),
+  key: v.optional(nonEmptyString),
+  merge: v.optional(frontmatterMergeStrategySchema, "replace"),
 };
 
-const managedFrontmatterEntrySchema = Schema.Union([
-  Schema.Struct({
-    ...managedFrontmatterEntryBase,
-    key: nonEmptyString,
-    expr: Schema.String,
-  }),
-  Schema.Struct({ ...managedFrontmatterEntryBase, value: Schema.Unknown }),
-  Schema.Struct({ ...managedFrontmatterEntryBase, js: Schema.String }),
-]).check(
-  Schema.makeFilter(
-    ({ key }) =>
-      key === undefined ||
-      !RESERVED_FRONTMATTER_KEYS.has(key) ||
-      `Managed Frontmatter key '${key}' is reserved`,
+const managedFrontmatterEntrySchema = v.pipe(
+  v.union([
+    v.strictObject({
+      ...managedFrontmatterEntryBase,
+      key: nonEmptyString,
+      expr: v.string(),
+    }),
+    v.strictObject({ ...managedFrontmatterEntryBase, value: v.unknown() }),
+    v.strictObject({ ...managedFrontmatterEntryBase, js: v.string() }),
+  ]),
+  v.check(
+    ({ key }) => key === undefined || !RESERVED_FRONTMATTER_KEYS.has(key),
+    ({ input }) => `Managed Frontmatter key '${input.key}' is reserved`,
   ),
 );
 
-const managedFrontmatterSchema = Schema.Array(
-  managedFrontmatterEntrySchema,
-).check(
-  Schema.makeFilter((entries) => {
-    const index = entries.findIndex(
-      (entry, index) =>
-        entry.key !== undefined &&
-        entries.findIndex(({ key }) => key === entry.key) !== index,
-    );
-    return index === -1
-      ? undefined
-      : {
-          path: [index],
-          issue: `Duplicate Managed Frontmatter key '${entries[index]?.key}'`,
-        };
-  }),
+const managedFrontmatterSchema = v.pipe(
+  v.array(managedFrontmatterEntrySchema),
+  v.checkItems(
+    (entry, index, entries) =>
+      entry.key === undefined ||
+      entries.findIndex(({ key }) => key === entry.key) === index,
+    ({ input }) => `Duplicate Managed Frontmatter key '${input.key}'`,
+  ),
+  v.readonly(),
 );
 
 const profileBindingEntries = {
-  folder: Schema.optionalKey(Schema.String),
-  citationStyle: Schema.optionalKey(Schema.NullOr(nonEmptyString)),
-  importFolder: Schema.optionalKey(Schema.String),
-  importColoredHighlights: Schema.optionalKey(Schema.Boolean),
-  importAnnotationsAsTemplate: Schema.optionalKey(Schema.Boolean),
+  folder: v.optional(v.string()),
+  citationStyle: v.optional(v.nullable(nonEmptyString)),
+  importFolder: v.optional(v.string()),
+  importColoredHighlights: v.optional(v.boolean()),
+  importAnnotationsAsTemplate: v.optional(v.boolean()),
 };
 
+/** A Profile Match: a Filter Tree over the Items it selects. */
 export type MatchTree = FilterTree;
 
-const matchTreeSchema = Schema.declare(isFilterTree, {
-  message:
-    "A match is a Filter Expression or one and, or, or not group of matches",
-});
+// The Filter Tree's own guard decides the shape, so it has one definition.
+const matchTreeSchema = v.custom<MatchTree>(
+  isFilterTree,
+  "A match is a Filter Expression or one and, or, or not group of matches",
+);
 
-const manifestSchema = Schema.Struct({
-  id: nonEmptyString,
-  name: nonEmptyString,
-  version: nonEmptyString,
-  author: Schema.optionalKey(nonEmptyString),
-  description: Schema.optionalKey(nonEmptyString),
-  contract: Schema.Int.check(Schema.isGreaterThanOrEqualTo(1)),
-  minAppVersion: Schema.optionalKey(nonEmptyString),
-  sampleItemType: Schema.optionalKey(nonEmptyString),
-  filename: nonEmptyTemplateSource,
-  match: Schema.optionalKey(matchTreeSchema),
-  ...profileBindingEntries,
-  language: templateLanguageSchema.pipe(
-    Schema.withDecodingDefaultKey(Effect.succeed("liquid" as const)),
-  ),
-  partials: Schema.optionalKey(partialsSchema),
-  frontmatter: Schema.optionalKey(managedFrontmatterSchema),
-}).check(
-  Schema.makeFilter(
+const manifestSchema = v.pipe(
+  v.strictObject({
+    id: nonEmptyString,
+    name: nonEmptyString,
+    version: nonEmptyString,
+    author: v.optional(nonEmptyString),
+    description: v.optional(nonEmptyString),
+    contract: v.pipe(v.number(), v.integer(), v.minValue(1)),
+    minAppVersion: v.optional(nonEmptyString),
+    sampleItemType: v.optional(nonEmptyString),
+    filename: nonEmptyTemplateSource,
+    match: v.optional(matchTreeSchema),
+    ...profileBindingEntries,
+    language: v.optional(v.picklist(["liquid", "eta"]), "liquid"),
+    partials: v.optional(partialsSchema),
+    frontmatter: v.optional(managedFrontmatterSchema),
+  }),
+  v.check(
     (manifest) =>
       manifest.id !== "default" ||
-      Object.keys(profileBindingEntries).every((key) => !(key in manifest)) ||
-      "Default Profile bindings belong in settings",
+      Object.keys(profileBindingEntries).every((key) => !(key in manifest)),
+    "Default Profile bindings belong in settings",
   ),
-  Schema.makeFilter((manifest) =>
-    manifest.id !== "default" || !("match" in manifest)
-      ? undefined
-      : { path: ["match"], issue: "Default Profile carries no match" },
+  v.forward(
+    v.check(
+      (manifest) => manifest.id !== "default" || !("match" in manifest),
+      "Default Profile carries no match",
+    ),
+    ["match"],
   ),
 );
 
-const decodeManifest = Schema.decodeUnknownResult(manifestSchema, {
-  onExcessProperty: "error",
-});
-const formatManifestIssues = SchemaIssue.makeFormatterStandardSchemaV1();
-
-export type ManagedFrontmatterEntry = typeof managedFrontmatterEntrySchema.Type;
+export type ManagedFrontmatterEntry = v.InferOutput<
+  typeof managedFrontmatterEntrySchema
+>;
 
 export interface LiteratureNoteTemplatePartial {
   readonly name: string;
@@ -177,11 +165,17 @@ export interface ManagedBlock {
   source: string;
   start: number;
   end: number;
+  /**
+   * The line break a line-owning close tag took with it, or the empty string.
+   * The Managed Block is replaced rather than removed, so the create path puts
+   * this back after the Managed Region to terminate the region's last line.
+   */
   trailingLineBreak: string;
 }
 
 export interface AnnotationSection {
   source: string;
+  /** UTF-16 offsets into the original document; end is exclusive. */
   start: number;
   end: number;
   headerStart: number;
@@ -190,6 +184,7 @@ export interface AnnotationSection {
 export interface LiteratureNoteTemplateDocument {
   manifest: LiteratureNoteTemplateManifest;
   body: string;
+  /** Offset of the implicit note source in the original document. */
   bodyStart: number;
   managedBlock: ManagedBlock | null;
   annotationSection: AnnotationSection;
@@ -252,9 +247,15 @@ export interface SynthesizedLiteratureNoteTemplateManifest {
   readonly name?: string;
   readonly description?: string;
   readonly frontmatter?: readonly FrontmatterField[];
+  /**
+   * Whether the content insertion becomes a Managed Block. `false` writes the
+   * content source in place, so the body renders once at creation.
+   * @default true
+   */
   readonly managed?: boolean;
 }
 
+/** Map legacy settings fields without parsing or rewriting their expressions. */
 export function convertLegacyFrontmatterFields(
   fields: readonly FrontmatterField[],
 ): ManagedFrontmatterEntry[] {
@@ -263,8 +264,16 @@ export function convertLegacyFrontmatterFields(
   );
 }
 
+/**
+ * The `zt` contract a synthesized manifest stamps. It is the same number as
+ * `CONTRACT_VERSION` in `@zotlit/db`, which the engine layer does not depend
+ * on; the web Workbench refuses a Profile whose stamp names another contract,
+ * so the two move together.
+ */
+// Persisted version: packages/scripts/lib/format-versions.ts.
 const SYNTHESIZED_CONTRACT_VERSION = 3;
 
+/** Synthesize one document from the three legacy Literature Note slots. */
 export function synthesizeLegacyLiteratureNoteTemplate(
   legacy: LegacyLiteratureNoteTemplates,
   manifestOverrides: SynthesizedLiteratureNoteTemplateManifest = {},
@@ -307,6 +316,8 @@ export function synthesizeLegacyLiteratureNoteTemplate(
     (language === "liquid"
       ? DEFAULT_ANNOTATION_LIQUID
       : DEFAULT_ANNOTATION_ETA);
+  // An indented insertion keeps the glued open tag: a line-owning open tag would
+  // take the author's indentation with it and lose those bytes.
   const insertionIndex = legacy.note.source.indexOf(insertion);
   const openManaged =
     insertionIndex === 0 || legacy.note.source[insertionIndex - 1] === "\n"
@@ -371,8 +382,14 @@ export class LiteratureNoteTemplateError extends Error {
   readonly _tag = "LiteratureNoteTemplateError";
   readonly code: LiteratureNoteTemplateErrorCode;
   readonly recovery: string;
+  /** Readable manifest identity for diagnostics, even when the document is invalid. */
   readonly manifestId?: string;
+  /** UTF-16 offset of the responsible text, so a host can point at it. */
   readonly offset?: number;
+  /**
+   * Path of the responsible manifest node, so a host that reads the manifest
+   * YAML can point at the field itself rather than the manifest's first line.
+   */
   readonly manifestPath?: readonly (string | number)[];
 
   constructor(
@@ -421,9 +438,9 @@ export function parseLiteratureNoteTemplate(
   );
 
   try {
-    const result = decodeManifest(rawManifest);
-    if (Result.isFailure(result)) {
-      const issue = formatManifestIssues(result.failure.issue).issues[0]!;
+    const result = v.safeParse(manifestSchema, rawManifest);
+    if (!result.success) {
+      const issue = result.issues[0];
       const frontmatter = frontmatterIssueContext(rawManifest, issue);
       throw new LiteratureNoteTemplateError(
         "invalid-manifest",
@@ -445,8 +462,7 @@ export function parseLiteratureNoteTemplate(
       );
     }
 
-    const manifest = result.success;
-    const reserved = manifest.partials?.findIndex(
+    const reserved = result.output.partials?.findIndex(
       ({ name }) => name === "annotation",
     );
     if (reserved !== undefined && reserved !== -1) {
@@ -465,10 +481,10 @@ export function parseLiteratureNoteTemplate(
     const body = source.slice(bodyStart, annotationSection.headerStart);
 
     return {
-      manifest,
+      manifest: result.output,
       body,
       bodyStart,
-      managedBlock: findManagedBlock(body, manifest.language, bodyStart),
+      managedBlock: findManagedBlock(body, result.output.language, bodyStart),
       annotationSection,
     };
   } catch (error) {
@@ -484,25 +500,14 @@ export function parseLiteratureNoteTemplate(
   }
 }
 
-type ManifestIssuePath = readonly (
-  | PropertyKey
-  | { readonly key: PropertyKey }
-)[];
-
-function issuePathKeys(path: ManifestIssuePath | undefined): PropertyKey[] {
-  return (path ?? []).map((segment) =>
-    typeof segment === "object" ? segment.key : segment,
-  );
-}
-
+/**
+ * The manifest node a validation issue is about, in the shape a YAML lookup
+ * takes. An issue that names no node keeps the whole manifest as its subject.
+ */
 function manifestNodePath(issue: {
-  path?: ManifestIssuePath;
+  path?: readonly { key: unknown }[];
 }): readonly (string | number)[] | undefined {
-  const keys = issuePathKeys(issue.path);
-  const path =
-    keys[0] === "frontmatter" && typeof keys[1] === "number"
-      ? keys.slice(0, 2)
-      : keys;
+  const path = issue.path?.map(({ key }) => key) ?? [];
   return path.length > 0 &&
     path.every((key) => typeof key === "string" || typeof key === "number")
     ? path
@@ -511,14 +516,15 @@ function manifestNodePath(issue: {
 
 function frontmatterIssueContext(
   rawManifest: unknown,
-  issue: { path?: ManifestIssuePath },
+  issue: { path?: readonly { key: unknown }[] },
 ): { entry?: string } | null {
-  const path = issuePathKeys(issue.path);
-  const frontmatterPath = path.indexOf("frontmatter");
-  if (frontmatterPath === -1) return null;
-  const index = path
-    .slice(frontmatterPath + 1)
-    .find((key) => typeof key === "number");
+  const frontmatterPath = issue.path?.findIndex(
+    ({ key }) => key === "frontmatter",
+  );
+  if (frontmatterPath === undefined || frontmatterPath === -1) return null;
+  const index = issue.path
+    ?.slice(frontmatterPath + 1)
+    .find(({ key }) => typeof key === "number")?.key;
   if (typeof index !== "number") return {};
 
   const entries = readOwn(rawManifest, "frontmatter");
@@ -562,6 +568,12 @@ function splitDocument(source: string): {
   return split;
 }
 
+/**
+ * UTF-16 offsets of the manifest YAML between the document's two fence lines,
+ * so a host can patch one manifest node in place instead of re-serializing the
+ * whole manifest.
+ * @throws LiteratureNoteTemplateError when the document carries no closed manifest.
+ */
 export function literatureNoteTemplateManifestRange(source: string): {
   from: number;
   to: number;
@@ -570,6 +582,7 @@ export function literatureNoteTemplateManifestRange(source: string): {
   return { from: manifestStart, to: manifestStart + manifestSource.length };
 }
 
+/** The document boundary is independent of Markdown and template syntax. */
 function findAnnotationSection(
   source: string,
   bodyStart: number,
@@ -706,15 +719,25 @@ function findManagedBlock(
   };
 }
 
+/** @returns the index just after the line break preceding `index`. */
 function lineStartIndex(body: string, index: number): number {
   return body.lastIndexOf("\n", index - 1) + 1;
 }
 
+/** @returns the length of the line break at `index`, or 0 when none starts there. */
 function lineBreakLength(body: string, index: number): number {
   if (body.startsWith("\r\n", index)) return 2;
   return body[index] === "\n" ? 1 : 0;
 }
 
+/**
+ * A Line-Owning Tag's indentation and trailing line break belong to the tag, so
+ * they leave the block source and travel with the block when it is removed.
+ *
+ * @returns true when only whitespace stands between the line start and the tag,
+ * and a line break (or the document end) follows it.
+ * @see docs/adr/0028-structural-block-tags-trim-by-line-ownership.md
+ */
 function tagOwnsLine(body: string, start: number, end: number): boolean {
   if (!/^[ \t]*$/.test(body.slice(lineStartIndex(body, start), start))) {
     return false;

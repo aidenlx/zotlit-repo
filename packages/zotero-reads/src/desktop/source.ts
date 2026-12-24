@@ -1,9 +1,9 @@
 import type { EffectiveReadMode } from "#contract/rpc.ts";
-import type { FileReadsConfig, ReadsConfig } from "#contract/rpc.ts";
-import type { OpenClient, ReadCopy } from "#worker/connection.ts";
+import type { ReadsConfig } from "#contract/rpc.ts";
+import type { OpenClient } from "#worker/connection.ts";
+// The production Connection: owns the Zotero database source — Read Mode, fingerprints, watchers, and the refresh lane.
 import {
   Cause,
-  Clock,
   Deferred,
   Duration,
   Effect,
@@ -13,47 +13,41 @@ import {
   Layer,
   Queue,
   Ref,
-  Schema,
   Scope,
   Semaphore,
   Stream,
 } from "effect";
 import { dirname, join } from "node:path";
-import { DatabaseSync } from "node:sqlite";
 
 import { getSchemaVersions, SUPPORTED_SCHEMA_VERSIONS } from "@zotlit/db";
 import type { ZoteroDatabase, ZoteroSchemaVersions } from "@zotlit/db";
-import { connectClient } from "@zotlit/db/client/node";
+import { createClient } from "@zotlit/db/client/node";
 import type { NodeDatabaseClient } from "@zotlit/db/client/node";
 import {
   ZOTERO_DB_FILENAME,
   ZOTERO_WAL_FILENAME,
 } from "@zotlit/plugin-kernel/constants.ts";
 import { recover } from "@zotlit/plugin-kernel/effect-cause.ts";
-import { withLogCategory } from "@zotlit/plugin-kernel/worker/effect-log-category.ts";
+import { withLogCategory } from "@zotlit/plugin-kernel/effect-log-category.ts";
 
-import { closeClient, nodeClient, watchCorruption } from "./node-client.ts";
+import { closeClient, nodeClient } from "./node-client.ts";
 import { readParentBeside } from "./read-parent.ts";
-import type {
-  PreparedRead,
-  ReadFallbackReason,
-  SourceFingerprint,
-} from "./read-source.ts";
 import {
   buildSqliteUri,
-  checkClone,
   prepareRead,
   snapshotSource,
   sourceFingerprintsEqual,
   walGenerationSize,
 } from "./read-source.ts";
+import type {
+  PreparedRead,
+  ReadFallbackReason,
+  SourceFingerprint,
+} from "./read-source.ts";
 import { reapReadClones } from "./reap-temps.ts";
-import type { SnapshotCheck } from "./snapshot-integrity-check.ts";
-import { verifySnapshotInProcess } from "./snapshot-integrity-check.ts";
-import type { VerifySnapshot } from "./snapshot-integrity.ts";
 
 import { makeStateFeed } from "#contract/change-feed.ts";
-import { DbUnavailable, fileConfigOf } from "#contract/rpc.ts";
+import { DbUnavailable } from "#contract/rpc.ts";
 import {
   Connection,
   makeClientRef,
@@ -61,15 +55,13 @@ import {
   toDbUnavailable,
   validateClient,
 } from "#worker/connection.ts";
-import { fileSourceIdentity } from "#worker/connection.ts";
 
-const WATCH_DEBOUNCE_MS = 300;
-const WATCH_MAX_WAIT_MS = 10_000;
-
-class WatchFailed extends Schema.TaggedError<
-  WatchFailed,
-  { readonly brand: unique symbol }
->()("WatchFailed", { path: Schema.String, cause: Schema.Defect() }) {}
+const WATCH_DEBOUNCE_MS = 1200;
+// Immutable mode never clones, so there is no self-echo to outwait: an fs
+// tick fires when the main file itself changed, and the companion sends its
+// Freshness Signal only after its Checkpoint attempt settles. Nothing here
+// waits on another application; the debounce only coalesces event bursts.
+const IMMUTABLE_WATCH_DEBOUNCE_MS = 300;
 
 const logDebug = (message: string, annotations: Record<string, unknown> = {}) =>
   Effect.logDebug(message).pipe(
@@ -102,11 +94,11 @@ const logWarningCause = (
     withLogCategory("zotero-reads"),
   );
 
+/** The file-system and SQLite operations the source runs; tests swap them. */
 export interface SourcePorts {
   prepareRead: (
-    mode: FileReadsConfig["readMode"],
+    mode: ReadsConfig["readMode"],
     path: string,
-    fingerprint: SourceFingerprint | null,
   ) => Effect.Effect<
     PreparedRead,
     DbUnavailable,
@@ -115,55 +107,51 @@ export interface SourcePorts {
   snapshotSource: (
     path: string,
   ) => Effect.Effect<SourceFingerprint, DbUnavailable>;
-  createClient: (uri: string, onCorruption: () => void) => NodeDatabaseClient;
-  verifySnapshot: VerifySnapshot;
+  createClient: (uri: string) => NodeDatabaseClient;
   reapReadClones: (options: {
     parent: string;
   }) => Effect.Effect<unknown, DbUnavailable, FileSystem.FileSystem>;
 }
 
 const defaultPorts: SourcePorts = {
-  prepareRead: (mode, path, fingerprint) =>
-    prepareRead(mode, path, { fingerprint }),
+  prepareRead,
   snapshotSource,
-  createClient: (uri, onCorruption) =>
-    connectClient(watchCorruption(new DatabaseSync(uri), onCorruption), {
-      jit: true,
-    }),
-  verifySnapshot: verifySnapshotInProcess,
+  createClient: (uri) => createClient(uri, { jit: true }),
   reapReadClones,
 };
 
 export interface SourceOptions {
+  /** @default the real file system and SQLite */
   ports?: Partial<SourcePorts>;
-  initial?: FileReadsConfig | null;
-  deferOpen?: boolean;
-  onDamageChecked?: () => Effect.Effect<void>;
+  /** The settings to open first; without them the source waits for `Configure`. */
+  initial?: ReadsConfig | null;
 }
 
+/** A change signal travelling from a watcher or a push to the refresh gate. */
 interface WatchSignal {
+  /**
+   * A Zotero push can refresh even with automatic file watching disabled.
+   * Its source fingerprint is checked inside the refresh lane.
+   */
+  trusted: boolean;
+  /** The file name a watch event reported. */
   filename?: string;
 }
 
-type RefreshCheck = "after" | SnapshotCheck;
-
+/** A request for a refresh, and the completion its caller awaits. */
 interface RefreshRequest {
+  /** Whether an unchanged source fingerprint may stand in for the read. */
   skipUnchanged: boolean;
-  fingerprint: SourceFingerprint | null;
-  check: RefreshCheck;
   done: Deferred.Deferred<void, DbUnavailable>;
 }
 
-const CHECK_ORDER: ReadonlyArray<RefreshCheck> = ["after", "quick", "full"];
-
-const strongestCheck = (checks: ReadonlyArray<RefreshCheck>): RefreshCheck =>
-  CHECK_ORDER[
-    Math.max(0, ...checks.map((check) => CHECK_ORDER.indexOf(check)))
-  ]!;
-
-const checkOf = (requests: ReadonlyArray<RefreshRequest>): RefreshCheck =>
-  strongestCheck(requests.map(({ check }) => check));
-
+/**
+ * A {@link Connection} that owns the Zotero database source: it selects the
+ * Read Mode, fingerprints the source, binds file watches with the self-echo
+ * gate, and runs every refresh through one debounced, single-flight lane. A
+ * refresh validates the new source before it swaps; a failed one keeps the
+ * previous client serving.
+ */
 export function layerSource(
   options?: SourceOptions,
 ): Layer.Layer<Connection, never, FileSystem.FileSystem> {
@@ -172,9 +160,11 @@ export function layerSource(
   return Layer.effect(Connection)(
     Effect.gen(function* () {
       const lifetime = yield* Scope.Scope;
+      // The refresh lane's Effects carry no requirement, so the snapshot sweep
+      // it starts takes the file system this layer was built with.
       const fs = yield* FileSystem.FileSystem;
       const state = yield* Ref.make<{
-        config: FileReadsConfig | null;
+        config: ReadsConfig | null;
         state: "loading" | "ready" | "degraded";
         lastError: DbUnavailable | null;
         hasClient: boolean;
@@ -185,36 +175,35 @@ export function layerSource(
         schemaVersions: ZoteroSchemaVersions | null;
         sweptReadParent: string | null;
         missingDbSignalled: boolean;
-        servedCloneFailed: boolean;
       }>({
         config: null,
         state: "loading",
         lastError: null,
         hasClient: false,
         sourcePath: null,
+        /** The last refresh failed for another database than `sourcePath`. */
         moved: false,
         readMode: null,
         fingerprint: null,
         schemaVersions: null,
         sweptReadParent: null,
         missingDbSignalled: false,
-        servedCloneFailed: false,
       });
       const loggedFallbacks = yield* Ref.make(new Set<ReadFallbackReason>());
       const mainWatcherScope = yield* Ref.make<Scope.Closeable | null>(null);
       const walWatcherScope = yield* Ref.make<Scope.Closeable | null>(null);
+      /**
+       * One WAL sync or rebind at a time. Each reads the stored scope
+       * before it binds a new one, so two at once both bound a WAL watch, and
+       * the second stored scope dropped the first.
+       */
       const watchBinds = yield* Semaphore.make(1);
       const watchSignals = yield* Queue.unbounded<WatchSignal>();
       const watchTimer = yield* Ref.make<Fiber.Fiber<void> | null>(null);
-      const watchDeadline = yield* Ref.make<number | null>(null);
+      const watchTrusted = yield* Ref.make(false);
       const refreshRequests = yield* Queue.unbounded<RefreshRequest>();
-      const damagedReads = yield* Queue.unbounded<string>();
-      const servedClone = yield* Ref.make<string | null>(null);
-      const checkedClone = yield* Ref.make<string | null>(null);
+      /** Completes once the first refresh settled, either way. */
       const firstSettled = yield* Deferred.make<void>();
-      const held = yield* Ref.make(
-        Boolean(options?.initial && options.deferOpen),
-      );
 
       const closeWatcherScopes = Effect.gen(function* () {
         const main = yield* Ref.getAndSet(mainWatcherScope, null);
@@ -229,6 +218,7 @@ export function layerSource(
       });
       const cancelWatchTimer = Effect.gen(function* () {
         const timer = yield* Ref.getAndSet(watchTimer, null);
+        yield* Ref.set(watchTrusted, false);
         if (timer) yield* Fiber.interrupt(timer);
       });
       yield* Effect.addFinalizer(() =>
@@ -241,21 +231,27 @@ export function layerSource(
           error: current.lastError,
           readMode: current.readMode,
           moved: current.moved,
-          served: current.hasClient,
           missing: current.missingDbSignalled,
         };
       });
       const databaseGenerations = makeDatabaseGenerations();
-      const readCopies = new WeakMap<ZoteroDatabase, ReadCopy>();
-      let copies = 0;
       const clients = yield* makeClientRef(
         Effect.failSync(
           () =>
             Ref.getUnsafe(state).lastError ??
-            DbUnavailable.make({ message: "No database source is open" }),
+            new DbUnavailable({ message: "No database source is open" }),
         ),
       );
 
+      // --- Opening ----------------------------------------------------------
+
+      /**
+       * A snapshot placed beside the database leaves its residue there, where
+       * the plugin-load sweep of the system temp folder never looks. Sweep
+       * that parent whenever the bound database path moves it.
+       *
+       * @see {@link reapReadClones} for what counts as residue.
+       */
       const reapReadParent = Effect.fnUntraced(function* (path: string) {
         const parent = readParentBeside(path);
         const fresh = yield* Ref.modify(state, (current) =>
@@ -276,6 +272,7 @@ export function layerSource(
         );
       });
 
+      /** Fail-soft {@link snapshotSource}: `null` where that function would throw. */
       const trySnapshotSource = (
         path: string,
       ): Effect.Effect<SourceFingerprint | null> =>
@@ -287,17 +284,22 @@ export function layerSource(
           ),
         );
 
+      /**
+       * Records the Zotero schema versions once per distinct pair. The stamps
+       * come from the layout that {@link validateClient} read for this client,
+       * so no statement runs here. A failed check never fails the refresh.
+       */
       const reportSchemaVersions = Effect.fnUntraced(function* (
         client: ZoteroDatabase,
       ) {
-        const versions = yield* Effect.try({
-          try: () => getSchemaVersions(client),
-          catch: toDbUnavailable,
-        }).pipe(
+        const versions = yield* Effect.try(
+          // boundary: @zotlit/db reads node:sqlite synchronously.
+          () => getSchemaVersions(client),
+        ).pipe(
           Effect.catch((error) =>
-            logDebug("Zotero schema version unreadable", { error }).pipe(
-              Effect.as(null),
-            ),
+            logDebug("Zotero schema version unreadable", {
+              error: error.cause,
+            }).pipe(Effect.as(null)),
           ),
         );
         if (versions === null) return;
@@ -343,30 +345,31 @@ export function layerSource(
           });
       });
 
+      /**
+       * Open and validate a client over a prepared read of `file`, recording
+       * the database it reads; on failure release both.
+       */
       const openClient = Effect.fnUntraced(function* (
         readScope: Scope.Closeable,
         prepared: PreparedRead,
         file: string,
       ): Effect.fn.Return<
-        OpenClient & {
-          readonly readMode: EffectiveReadMode;
-          readonly clonePath: string;
-          readonly uri: string;
-        },
+        OpenClient & { readonly readMode: EffectiveReadMode },
         DbUnavailable
       > {
         const clientScope = yield* Scope.make();
-        const uri = buildSqliteUri(prepared.path, prepared.uriOptions);
         return yield* Effect.onError(
           Effect.gen(function* () {
             const client = yield* Effect.acquireRelease(
               Effect.try({
+                // boundary: @zotlit/db creates a synchronous node:sqlite client.
                 try: () =>
-                  ports.createClient(uri, () =>
-                    Queue.offerUnsafe(damagedReads, prepared.path),
+                  ports.createClient(
+                    buildSqliteUri(prepared.path, prepared.uriOptions),
                   ),
                 catch: toDbUnavailable,
               }),
+              // validateClient closes a client that fails validation.
               (client) => closeClient(client),
             ).pipe(Scope.provide(clientScope));
             const { client: validated } = yield* validateClient(
@@ -378,8 +381,6 @@ export function layerSource(
             return {
               client: validated,
               readMode: prepared.effectiveMode,
-              clonePath: prepared.path,
-              uri,
               close: Scope.close(clientScope, Exit.void).pipe(
                 Effect.ensuring(Scope.close(readScope, Exit.void)),
               ),
@@ -392,14 +393,16 @@ export function layerSource(
         );
       });
 
+      /**
+       * Fresh-device handling: when a refresh fails because the database file
+       * is absent, emit `db-file-missing` at most once per source lifetime.
+       */
       const maybeSignalMissingDatabase = Effect.fnUntraced(function* (
         path: string,
       ) {
         const current = yield* Ref.get(state);
-        const exists = yield* fs
-          .exists(path)
-          .pipe(Effect.orElseSucceed(() => undefined));
-        if (current.missingDbSignalled || exists !== false) return;
+        const exists = yield* fileExists(path);
+        if (current.missingDbSignalled || exists) return;
         yield* Ref.update(state, (previous) => ({
           ...previous,
           missingDbSignalled: true,
@@ -410,24 +413,23 @@ export function layerSource(
         yield* publish({ _tag: "db-file-missing" });
       });
 
+      /** Resolves to the failure the refresh ended on, or `null` when it did not fail. */
       const refreshOnce = Effect.fnUntraced(
         function* (
           skipUnchanged: boolean,
-          observed: SourceFingerprint | null,
-          requested: RefreshCheck,
         ): Effect.fn.Return<DbUnavailable | null> {
           const before = yield* Ref.get(state);
-          const check = before.lastError
-            ? strongestCheck([requested, "quick"])
-            : requested;
           const current = before.config;
           if (!current) return null;
           const { databasePath, readMode: configuredMode } = current;
           yield* reapReadParent(databasePath);
-          const nextFingerprint =
-            observed?.path === databasePath
-              ? observed
-              : yield* trySnapshotSource(databasePath);
+          // Fingerprinted before the read, never after: a Zotero write that
+          // lands while we clone then still differs from what we record, so the
+          // next watcher tick refreshes instead of being gated away as our echo.
+          const nextFingerprint = yield* trySnapshotSource(databasePath);
+          // Reuse the refresh's pre-read fingerprint. Only a healthy clone can
+          // stay in place; failures, configuration changes and queued requests
+          // retain the full refresh path.
           if (
             skipUnchanged &&
             (yield* Queue.size(refreshRequests)) === 0 &&
@@ -453,54 +455,26 @@ export function layerSource(
                   Effect.gen(function* () {
                     const prepared = yield* restore(
                       ports
-                        .prepareRead(
-                          configuredMode,
-                          databasePath,
-                          nextFingerprint,
-                        )
+                        .prepareRead(configuredMode, databasePath)
                         .pipe(
                           Scope.provide(readScope),
                           Effect.provideService(FileSystem.FileSystem, fs),
                         ),
                     );
-                    if (check === "full")
-                      yield* restore(
-                        ports.verifySnapshot(prepared.path, "full"),
-                      );
-                    if (check === "quick")
-                      yield* restore(
-                        checkClone(prepared, ports.verifySnapshot),
-                      );
-                    return {
-                      ...(yield* openClient(readScope, prepared, databasePath)),
-                      fingerprint: prepared.fingerprint,
-                      prepared,
-                    };
+                    return yield* openClient(readScope, prepared, databasePath);
                   }),
                   () => Scope.close(readScope, Exit.void),
                 );
-                copies += 1;
-                readCopies.set(opened.client, {
-                  uri: opened.uri,
-                  sequence: copies,
-                });
                 yield* clients.swap(opened);
-                yield* Ref.set(servedClone, opened.clonePath);
-                if (check === "after")
-                  yield* checkServedClone(opened.prepared).pipe(
-                    Effect.forkIn(readScope),
-                  );
                 yield* Ref.update(state, (previous) => ({
                   ...previous,
                   hasClient: true,
                   sourcePath: databasePath,
                   readMode: opened.readMode,
-                  fingerprint: opened.fingerprint,
+                  fingerprint: nextFingerprint,
                   state: "ready" as const,
                   lastError: null,
                   moved: false,
-                  missingDbSignalled: false,
-                  servedCloneFailed: false,
                 }));
               }),
             ),
@@ -514,26 +488,22 @@ export function layerSource(
             yield* publish({ _tag: "refresh-failed", error, moved });
             yield* logWarningCause("Failed to refresh Zotero database", error);
             yield* maybeSignalMissingDatabase(databasePath);
-            const after = yield* Ref.modify(state, (previous) => {
-              const degraded =
-                !previous.hasClient || previous.servedCloneFailed;
-              return [
-                { hasClient: previous.hasClient, degraded },
-                {
-                  ...previous,
-                  lastError: error,
-                  moved,
-                  ...(degraded && { state: "degraded" as const }),
-                },
-              ];
-            });
-            if (!after.hasClient) yield* closeWatcherScopes;
-            if (after.degraded)
-              yield* publish({
-                _tag: "degraded",
-                error,
-                ...(after.hasClient && { served: true }),
-              });
+            // Keep serving the previous client on a failed refresh; only go
+            // degraded when there was never a working client to fall back to.
+            const after = yield* Ref.modify(state, (previous) => [
+              { hasClient: previous.hasClient },
+              {
+                ...previous,
+                lastError: error,
+                ...(!previous.hasClient && {
+                  state: "degraded" as const,
+                }),
+              },
+            ]);
+            if (!after.hasClient) {
+              yield* closeWatcherScopes;
+              yield* publish({ _tag: "degraded", error });
+            }
             return error;
           }
           yield* rebindWatchers();
@@ -553,36 +523,28 @@ export function layerSource(
         Effect.ensuring(Deferred.succeed(firstSettled, undefined)),
       );
 
+      /**
+       * Refreshes until no request is waiting. A request that arrives during a
+       * run waits in the queue, and everything that gathered there shares one
+       * trailing rerun, which always reads. Each caller of the busy period
+       * settles with the outcome of its last run.
+       */
       const runRefreshes = (
         callers: ReadonlyArray<RefreshRequest>,
-        {
-          skipUnchanged,
-          observed,
-          check,
-        }: {
-          skipUnchanged: boolean;
-          observed: SourceFingerprint | null;
-          check: RefreshCheck;
-        },
+        skipUnchanged: boolean,
       ): Effect.Effect<void> =>
         Effect.gen(function* () {
-          const failure = yield* refreshOnce(skipUnchanged, observed, check);
+          const failure = yield* refreshOnce(skipUnchanged);
           if ((yield* Queue.size(refreshRequests)) > 0) {
             yield* logDebug("Trailing request queued, rerunning refresh");
             const trailing = yield* Queue.takeAll(refreshRequests);
-            return yield* runRefreshes([...callers, ...trailing], {
-              skipUnchanged: trailing.every(
-                ({ skipUnchanged }) => skipUnchanged,
-              ),
-              observed: null,
-              check: checkOf(trailing),
-            });
+            return yield* runRefreshes([...callers, ...trailing], false);
           }
           const outcome = failure ? Exit.fail(failure) : Exit.void;
           yield* Effect.forEach(
             callers,
             ({ done }) => Deferred.done(done, outcome),
-            { concurrency: 1, discard: true },
+            { discard: true },
           );
         });
 
@@ -590,15 +552,10 @@ export function layerSource(
         Effect.flatMap((requests) =>
           Effect.andThen(
             publish({ _tag: "refreshing", active: true }),
-            runRefreshes(requests, {
-              skipUnchanged: requests.every(
-                ({ skipUnchanged }) => skipUnchanged,
-              ),
-              observed:
-                requests.findLast(({ fingerprint }) => fingerprint)
-                  ?.fingerprint ?? null,
-              check: checkOf(requests),
-            }),
+            runRefreshes(
+              requests,
+              requests.every(({ skipUnchanged }) => skipUnchanged),
+            ),
           ).pipe(
             Effect.ensuring(publish({ _tag: "refreshing", active: false })),
           ),
@@ -607,50 +564,32 @@ export function layerSource(
         Effect.forkIn(lifetime, { startImmediately: true }),
       );
 
+      /**
+       * Single-flight refresh lane with trailing-rerun coalescing. Returns the
+       * completion of the busy period that serves this request.
+       */
       const enqueueRefresh = ({
         skipUnchanged = false,
-        fingerprint = null,
-        check = "after",
-      }: {
-        skipUnchanged?: boolean;
-        fingerprint?: SourceFingerprint | null;
-        check?: RefreshCheck;
-      } = {}): Effect.Effect<Deferred.Deferred<void, DbUnavailable>> =>
+      }: { skipUnchanged?: boolean } = {}): Effect.Effect<
+        Deferred.Deferred<void, DbUnavailable>
+      > =>
         Effect.gen(function* () {
           const done = yield* Deferred.make<void, DbUnavailable>();
-          yield* Ref.set(held, false);
-          yield* Queue.offer(refreshRequests, {
-            skipUnchanged,
-            fingerprint,
-            check,
-            done,
-          });
+          yield* Queue.offer(refreshRequests, { skipUnchanged, done });
           return done;
         });
 
-      const checkServedClone = (prepared: PreparedRead) =>
-        checkClone(prepared, ports.verifySnapshot).pipe(
-          Effect.catch((error) =>
-            Effect.gen(function* () {
-              if ((yield* Ref.get(servedClone)) !== prepared.path) return;
-              yield* Ref.update(state, (previous) => ({
-                ...previous,
-                servedCloneFailed: true,
-              }));
-              yield* logWarningCause(
-                "A served database read snapshot failed the quick check",
-                error,
-              );
-              yield* enqueueRefresh({ check: "quick" });
-            }),
-          ),
-        );
+      // --- Watching ---------------------------------------------------------
 
       const closeWalWatcher = Effect.gen(function* () {
         const scope = yield* Ref.getAndSet(walWatcherScope, null);
         if (scope) yield* Scope.close(scope, Exit.void);
       });
 
+      /**
+       * Fails open: with no fingerprint to compare against, or when the
+       * source cannot be read, refresh anyway.
+       */
       const sourceMoved = Effect.gen(function* () {
         const before = yield* Ref.get(state);
         const previous = before.fingerprint;
@@ -666,78 +605,99 @@ export function layerSource(
           previousWalSize: walGenerationSize(previous?.wal),
           currentWalSize: walGenerationSize(currentFingerprint?.wal),
         });
-        return { moved, fingerprint: currentFingerprint };
+        return moved;
       });
 
-      const refreshIfSourceMoved = Effect.fnUntraced(function* () {
-        const { moved, fingerprint } = yield* sourceMoved;
-        const current = yield* Ref.get(state);
-        if (current.readMode !== "immutable" && !moved) {
-          yield* logDebug(
-            "Watcher tick ignored, database unchanged since last read",
-          );
-          return;
+      const refreshIfSourceMoved = Effect.fnUntraced(function* ({
+        trusted,
+      }: WatchSignal) {
+        if (!trusted) {
+          const moved = yield* sourceMoved;
+          const current = yield* Ref.get(state);
+          if (current.readMode !== "immutable" && !moved) {
+            yield* logDebug(
+              "Watcher tick ignored, database unchanged since last read",
+            );
+            return;
+          }
         }
-        if (!(yield* Ref.get(state)).config?.autoRefresh) {
+        // Rechecked after the gate's fingerprint read: the timer cleared before
+        // it, so switching auto-refresh off could no longer cancel it.
+        if (!trusted && !(yield* Ref.get(state)).config?.autoRefresh) {
           yield* logDebug("Watcher tick ignored, auto-refresh switched off");
           return;
         }
-        yield* enqueueRefresh({
-          fingerprint,
-          skipUnchanged: fingerprint !== null,
-        });
+        yield* enqueueRefresh({ skipUnchanged: trusted });
       });
 
+      /**
+       * Debounce a change signal, then refresh only if the source really
+       * moved. Reading the database clones it, and on APFS a clone raises a
+       * `change` event against the source, so a tick proves nothing on its
+       * own; the gate holds it against the last read. One trusted signal in a
+       * burst sends the whole burst through the refresh lane's comparison.
+       */
       const scheduleWatchedRefresh = Effect.fnUntraced(function* ({
+        trusted,
         filename,
       }: WatchSignal) {
         if (filename === ZOTERO_WAL_FILENAME) yield* syncWalWatcher();
-        const now = yield* Clock.currentTimeMillis;
-        const deadline = yield* Ref.modify(watchDeadline, (current) => {
-          const next = current ?? now + WATCH_MAX_WAIT_MS;
-          return [next, next];
-        });
-        const wait = Math.min(WATCH_DEBOUNCE_MS, deadline - now);
-        const timer = yield* Effect.sleep(Duration.millis(wait)).pipe(
-          Effect.andThen(Ref.set(watchDeadline, null)),
-          Effect.andThen(
-            Effect.asVoid(Effect.forkIn(refreshIfSourceMoved(), lifetime)),
+        if (trusted) yield* Ref.set(watchTrusted, true);
+        const readMode = (yield* Ref.get(state)).readMode;
+        const debounceMs =
+          readMode === "immutable"
+            ? IMMUTABLE_WATCH_DEBOUNCE_MS
+            : WATCH_DEBOUNCE_MS;
+        const timer = yield* Effect.andThen(
+          Effect.sleep(Duration.millis(debounceMs)),
+          Ref.getAndSet(watchTrusted, false).pipe(
+            Effect.flatMap((wasTrusted) =>
+              refreshIfSourceMoved({ trusted: wasTrusted }),
+            ),
           ),
-          Effect.forkIn(lifetime),
-        );
+        ).pipe(Effect.forkIn(lifetime));
         const previous = yield* Ref.getAndSet(watchTimer, timer);
         if (previous) yield* Fiber.interrupt(previous);
       });
 
       const watchedFilename = (name: string | undefined): boolean => {
         if (name === ZOTERO_DB_FILENAME) return true;
+        // Immutable reads ignore the live WAL, so WAL churn can't change what
+        // we'd read; only the main DB file is worth watching in that mode.
         return (
           Ref.getUnsafe(state).readMode !== "immutable" &&
           name === ZOTERO_WAL_FILENAME
         );
       };
 
+      /** Like `existsSync`: a path the process cannot reach reads as absent. */
       const fileExists = (path: string) =>
         fs.exists(path).pipe(Effect.orElseSucceed(() => false));
 
+      /**
+       * Watch `path` for the scope, calling `onEvent` for each event. Fails
+       * when the watch cannot start, with its failure or its defect: the Node
+       * file system starts `fs.watch` inside `Effect.sync`, so a throw there
+       * (no inotify watches left, too many open files) is a defect. A watch
+       * that stops later logs and ends.
+       */
       const watchPath = Effect.fnUntraced(function* (
         path: string,
         onEvent: (event: FileSystem.WatchEvent) => void,
       ) {
-        const ready = yield* Deferred.make<void, WatchFailed>();
+        const ready = yield* Deferred.make<void, unknown>();
         yield* fs
           .watch(path, {
             onReady: () => Deferred.doneUnsafe(ready, Exit.void),
           })
           .pipe(
             Stream.runForEach((event) => Effect.sync(() => onEvent(event))),
+            // A watch that never started fails `ready` for the caller to
+            // report; one that stops later reports here, with its whole cause.
             recover(
               (cause) =>
                 Effect.flatMap(
-                  Deferred.fail(
-                    ready,
-                    WatchFailed.make({ path, cause: Cause.squash(cause) }),
-                  ),
+                  Deferred.fail(ready, Cause.squash(cause)),
                   (starting) =>
                     starting
                       ? Effect.void
@@ -756,9 +716,17 @@ export function layerSource(
         yield* Deferred.await(ready);
       });
 
-      const bindWatches = <E>(
+      /**
+       * Start `watches` on a new scope and store the scope in `holder`, or log
+       * `failure` and close it when a watch cannot start.
+       *
+       * Nothing else holds the scope until `holder` does, so only the
+       * wait for the watches can be interrupted, and an interrupt there
+       * closes the scope.
+       */
+      const bindWatches = (
         holder: Ref.Ref<Scope.Closeable | null>,
-        watches: Effect.Effect<void, E, Scope.Scope>,
+        watches: Effect.Effect<void, unknown, Scope.Scope>,
         failure: { message: string; annotations?: Record<string, unknown> },
       ) =>
         Effect.uninterruptibleMask((restore) =>
@@ -782,6 +750,7 @@ export function layerSource(
           }),
         );
 
+      /** Runs under the `watchBinds` permit of its caller. */
       const syncWalWatcherHeld = Effect.fnUntraced(function* () {
         const current = yield* Ref.get(state);
         if (!current.sourcePath || current.readMode === "immutable") {
@@ -796,7 +765,7 @@ export function layerSource(
         if (yield* Ref.get(walWatcherScope)) return;
         yield* bindWatches(
           walWatcherScope,
-          watchPath(walPath, () => enqueueWatchSignal({})),
+          watchPath(walPath, () => enqueueWatchSignal({ trusted: false })),
           { message: "Failed to watch Zotero WAL", annotations: { walPath } },
         );
       });
@@ -804,6 +773,7 @@ export function layerSource(
         syncWalWatcherHeld().pipe(Semaphore.withPermit(watchBinds));
 
       const enqueueWatchSignal = (signal: WatchSignal): void => {
+        // boundary: a watch event calls back synchronously; bridge into Effect once.
         Queue.offerUnsafe(watchSignals, signal);
       };
 
@@ -818,10 +788,13 @@ export function layerSource(
               const name = event.path;
               if (!watchedFilename(name)) return;
               enqueueWatchSignal({
+                trusted: false,
                 ...(name === ZOTERO_WAL_FILENAME && { filename: name }),
               });
             });
-            yield* watchPath(current.sourcePath, () => enqueueWatchSignal({}));
+            yield* watchPath(current.sourcePath, () =>
+              enqueueWatchSignal({ trusted: false }),
+            );
           }),
           { message: "Failed to watch the Zotero database" },
         );
@@ -830,7 +803,7 @@ export function layerSource(
         yield* closeWatcherScopes;
         const current = yield* Ref.get(state);
         if (!current.config?.autoRefresh) {
-          yield* cancelWatchTimer;
+          if (!(yield* Ref.get(watchTrusted))) yield* cancelWatchTimer;
           return;
         }
         if (!current.sourcePath || !current.readMode) return;
@@ -841,41 +814,18 @@ export function layerSource(
         yield* syncWalWatcherHeld();
       }, Semaphore.withPermit(watchBinds));
 
-      const checkDamagedClone = Effect.fnUntraced(function* (path: string) {
-        if ((yield* Ref.get(servedClone)) !== path) return;
-        if ((yield* Ref.getAndSet(checkedClone, path)) === path) return;
-        const result = yield* Effect.result(ports.verifySnapshot(path, "full"));
-        if (result._tag === "Success") {
-          yield* logDebug("A database read snapshot passed the full check");
-          return;
-        }
-        yield* logWarningCause(
-          "A database read snapshot failed the full check",
-          result.failure,
-        );
-        yield* enqueueRefresh({ check: "full" });
-      });
-
-      yield* Stream.fromQueue(damagedReads).pipe(
-        Stream.runForEach((path) =>
-          checkDamagedClone(path).pipe(
-            Effect.ensuring(options?.onDamageChecked?.() ?? Effect.void),
-          ),
-        ),
-        Effect.forkIn(lifetime, { startImmediately: true }),
-      );
-
       yield* Stream.fromQueue(watchSignals).pipe(
         Stream.runForEach((signal) => scheduleWatchedRefresh(signal)),
         Effect.forkIn(lifetime, { startImmediately: true }),
       );
 
-      const configure = Effect.fnUntraced(function* (next: FileReadsConfig) {
+      // --- Configuration ----------------------------------------------------
+
+      const configure = Effect.fnUntraced(function* (next: ReadsConfig) {
         const previous = yield* Ref.modify(state, (current) => [
           current.config,
           { ...current, config: next },
         ]);
-        if (yield* Ref.get(held)) return;
         if (!previous) {
           yield* enqueueRefresh();
           return;
@@ -901,25 +851,22 @@ export function layerSource(
       if (options?.initial) yield* configure(options.initial);
 
       return Connection.of({
+        // A read before the first open waits for it, as callers once waited on
+        // the service's `ready`.
         borrow: Effect.andThen(Deferred.await(firstSettled), clients.borrow),
         changes,
+        // Fails when the lane's last refresh failed, also when the previous
+        // client keeps serving; `Changes` tells the two apart.
         refresh: Effect.flatMap(enqueueRefresh(), (deferred) =>
           Deferred.await(deferred),
         ),
-        configure: Effect.fn("Connection.configure")((next: ReadsConfig) => {
-          const file = fileConfigOf(next);
-          return file ? configure(file) : Effect.void;
+        notifyExternalChange: Effect.gen(function* () {
+          yield* logDebug("External change signalled, scheduling refresh");
+          yield* scheduleWatchedRefresh({ trusted: true });
         }),
+        configure,
         databaseGeneration: databaseGenerations.databaseGeneration,
-        readCopy: (client) => readCopies.get(client) ?? null,
-        identity: Effect.fn("Connection.identity")((client) =>
-          Effect.map(Ref.get(state), ({ config }) =>
-            fileSourceIdentity(
-              databaseGenerations.databaseFile(client),
-              config,
-            ),
-          ),
-        ),
+        databaseFile: databaseGenerations.databaseFile,
       });
     }),
   );

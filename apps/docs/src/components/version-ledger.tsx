@@ -1,12 +1,13 @@
-import type { ReleaseChannel } from "#lib/github-releases.ts";
 import type { ReactNode } from "react";
 
-import { useReleaseSnapshot } from "#components/release-snapshot.tsx";
-import { TextLink } from "#components/ui/link.tsx";
-import { formatReleaseInstant } from "#lib/shared.ts";
-import * as m from "#paraglide/messages.js";
-import { getLocale } from "#paraglide/runtime.js";
+import { useReleaseSnapshot } from "@/components/release-snapshot.tsx";
+import type { ReleaseChannel } from "@/lib/github-releases.ts";
+import { formatReleaseInstant } from "@/lib/shared.ts";
+// Current-version and compatibility ledger for the install pages.
+import * as m from "@/paraglide/messages.js";
+import { getLocale } from "@/paraglide/runtime.js";
 
+/** The channel label the ledger's first row carries. */
 const channelLabels: Record<ReleaseChannel, () => string> = {
   "pre-release": m.docs_release_channel_prerelease,
   stable: m.docs_release_channel_stable,
@@ -15,7 +16,7 @@ const channelLabels: Record<ReleaseChannel, () => string> = {
 function Row({ label, children }: { label: string; children: ReactNode }) {
   return (
     <div className="flex items-baseline gap-2.5">
-      <span className="shrink-0 label-voice text-xs font-medium text-fd-muted-foreground">
+      <span className="shrink-0 font-mono text-xs font-medium tracking-[0.08em] text-fd-muted-foreground uppercase">
         {label}
       </span>
       <span
@@ -32,6 +33,13 @@ export interface VersionLedgerProps {
   channel: ReleaseChannel;
 }
 
+/**
+ * Two-row leader-dots ledger showing the current release and its compatibility
+ * range, read from the release snapshot the route loaded. A channel with
+ * nothing to advertise — never released, or a dormant pre-release line —
+ * renders a single status row instead; when the release facts could not be
+ * fetched at all it renders nothing, so the page reads as its plain self.
+ */
 export function VersionLedger({ app, channel }: VersionLedgerProps) {
   const ledger = useReleaseSnapshot()?.[app][channel];
   if (!ledger) return null;
@@ -50,14 +58,13 @@ export function VersionLedger({ app, channel }: VersionLedgerProps) {
   return (
     <div className="not-prose mb-4 flex flex-col gap-1 text-sm text-fd-foreground tabular-nums">
       <Row label={label}>
-        <TextLink
-          variant="action"
+        <a
           href={ledger.notesUrl}
           rel="noreferrer noopener"
-          className="font-mono text-label-lg"
+          className="font-mono text-[0.8125rem] font-medium text-fd-primary hover:underline"
         >
           {ledger.version}
-        </TextLink>
+        </a>
         {ledger.publishedAt && (
           <span className="text-fd-muted-foreground">
             {" "}

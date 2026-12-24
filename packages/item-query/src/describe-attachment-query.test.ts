@@ -9,12 +9,13 @@ import type { ScenarioDatabase } from "@zotlit/db-testing/scenario";
 import { connectClient } from "@zotlit/db/client/node";
 import type { NodeDatabaseClient } from "@zotlit/db/client/node";
 
-import { faultCode, runEffect } from "./__fixtures__/test-helpers.ts";
 import { describeAttachmentQuery } from "./describe-attachment-query.ts";
-import type { ItemQueryRequest, ItemQuerySchema } from "./index.ts";
 import { ATTACHMENTS, collectQuery } from "./index.ts";
+import type { ItemQueryRequest, ItemQuerySchema } from "./index.ts";
 import { describeQueryVocabulary } from "./schema.ts";
+import { faultCode, runEffect } from "./test-helpers.ts";
 
+// Every test here only reads the scenario.
 let scenario: ScenarioDatabase<NodeDatabaseClient>;
 
 beforeAll(() => {
@@ -26,7 +27,7 @@ afterAll(() => {
 });
 
 async function schema(): Promise<ItemQuerySchema> {
-  const { exit } = await runEffect(describeAttachmentQuery, {
+  const { exit } = await runEffect(describeAttachmentQuery(), {
     client: scenario.db,
   });
   if (!Exit.isSuccess(exit)) throw new Error(String(exit.cause));
@@ -51,6 +52,7 @@ it("publishes Attachment fields and parent paths in the single catalog, and defa
     })),
     limit: null,
   });
+  // The guide sends a reader to the live response for defaults.
   expect(describeQueryVocabulary().datasets.attachments).not.toHaveProperty(
     "defaults",
   );
@@ -60,6 +62,7 @@ it("publishes Attachment fields and parent paths in the single catalog, and defa
     filter: "list",
   });
   expect(entry("annotations.length")).toMatchObject({ filter: "number" });
+  // A list element's type depends on the Attachment.
   expect(entry("annotations[0]")).toMatchObject({ filter: "any" });
   expect(entry("fileType")).toMatchObject({
     valueForms: ["pdf", "epub", "web", "other"],

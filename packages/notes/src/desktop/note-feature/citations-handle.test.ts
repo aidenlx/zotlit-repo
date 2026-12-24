@@ -1,5 +1,6 @@
+// The views' edge to citation renders.
 import { it } from "@effect/vitest";
-import { Effect, Layer, Schema, Stream } from "effect";
+import { Effect, Layer, Stream } from "effect";
 import { expect, vi } from "vitest";
 
 import { ExcerptPreparation } from "@zotlit/annotations/desktop/excerpt-image/prepare.ts";
@@ -11,7 +12,6 @@ import { ZoteroPref } from "@zotlit/plugin-services/core/zotero-pref/service.ts"
 import type { ZoteroPrefSnapshot } from "@zotlit/plugin-services/core/zotero-pref/service.ts";
 import { NoteIndex } from "@zotlit/plugin-services/obsidian/note-index/service.ts";
 import { PluginSettings } from "@zotlit/plugin-services/obsidian/settings/service.ts";
-import { cannotFail } from "@zotlit/shared/cannot-fail";
 import {
   inProcessClient,
   memoryOpener,
@@ -21,8 +21,8 @@ import type { ZoteroReads } from "@zotlit/zotero-reads/client/service.ts";
 import { DbUnavailable } from "@zotlit/zotero-reads/contract/rpc.ts";
 import { layerRcRef } from "@zotlit/zotero-reads/worker/connection.ts";
 
-import type { NoteCitationServices } from "./citations-handle.ts";
 import { bindNoteCitations } from "./citations-handle.ts";
+import type { NoteCitationServices } from "./citations-handle.ts";
 
 import { defaults } from "#__fixtures__/settings.ts";
 import {
@@ -32,6 +32,10 @@ import {
 import { Profile } from "#obsidian/profile/service.ts";
 import { Template } from "#obsidian/template/service.ts";
 
+/**
+ * A journal article with the citation key `Hensher2011` and an attachment
+ * that holds the highlight `ANNT2345` on page 62, in the personal library.
+ */
 const SEED = `
   insert into version (schema, version) values ('userdata', 129);
   insert into libraries (libraryID, type, version) values (1, 'user', 0);
@@ -61,6 +65,7 @@ const pref = stubService<ZoteroPrefSnapshot>("ZoteroPrefSnapshot", {
   baseAttachmentPath: null,
 });
 
+/** The handle on a plugin-like runtime, with a Citation Template that runs `render`. */
 async function openHandle(
   render: (refs: readonly CiteRef[]) => string,
   reads: Layer.Layer<ZoteroReads> = layerZoteroReads(
@@ -68,9 +73,7 @@ async function openHandle(
   ),
 ) {
   const stack = new AsyncDisposableStack();
-  const forCard = vi.fn(() =>
-    cannotFail("This test prepares no excerpt", "forCard was called"),
-  );
+  const forCard = vi.fn(() => Effect.die("This test prepares no excerpt."));
   const runtime = buildRuntime(
     Layer.mergeAll(
       reads,
@@ -81,9 +84,9 @@ async function openHandle(
           Effect.try({
             try: () => render(refs),
             catch: (cause) =>
-              Schema.is(InertTemplateError)(cause)
+              cause instanceof InertTemplateError
                 ? cause
-                : TemplateRenderError.make({ message: String(cause), cause }),
+                : new TemplateRenderError({ message: String(cause), cause }),
           }),
       }),
       Layer.mock(Profile, { loaded: Effect.succeed(true) }),
@@ -108,9 +111,7 @@ it.effect(
   "renders a citation synchronously and throws what the Template threw",
   () =>
     Effect.promise(async () => {
-      const inert = InertTemplateError.make({
-        message: "The Citation Template is inert",
-      });
+      const inert = new InertTemplateError("The Citation Template is inert");
       const broken = new Error("engine failed");
       let fault: Error | null = null;
       const handle = await openHandle((refs) => {
@@ -155,9 +156,8 @@ it.effect("resolves the annotation reads with their results", () =>
 
 it.effect("rejects Copy citation with what the Citation Template threw", () =>
   Effect.promise(async () => {
-    const inert = InertTemplateError.make({
-      message: "The Citation Template is inert",
-    });
+    // The annotation view shows an inert template's own message.
+    const inert = new InertTemplateError("The Citation Template is inert");
     const handle = await openHandle(() => {
       throw inert;
     });
@@ -176,6 +176,7 @@ it.effect("settles as the bridge does after the runtime is disposed", () =>
     const handle = await openHandle((refs) => `[@${refs[0]!.citationKey}]`);
     await handle.dispose();
     const { citations } = handle;
+    // The released Template still answers; the closed reads fail as closed.
     expect(
       citations.renderCitation([{ citationKey: "smith2024" }], "alt"),
     ).toBe("[@smith2024]");

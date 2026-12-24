@@ -1,7 +1,4 @@
-import type {
-  MetadataCacheSource,
-  MetadataEvent,
-} from "#obsidian-metadata-cache.ts";
+import type { MetadataEvent } from "#obsidian-metadata-cache.ts";
 import { it } from "@effect/vitest";
 import {
   Context,
@@ -16,11 +13,11 @@ import {
   Scope,
   Stream,
 } from "effect";
+import { TFile } from "obsidian";
 import type {
   CachedMetadata,
   MetadataCache as MetadataCacheApi,
 } from "obsidian";
-import { TFile } from "obsidian";
 import { expect } from "vitest";
 
 import { stubService } from "@zotlit/plugin-kernel/__fixtures__/service-stub.ts";
@@ -34,6 +31,8 @@ import {
   layerMetadataCacheFrom,
   MetadataCache,
 } from "#obsidian-metadata-cache.ts";
+
+/** The failure a test handler answers an event with. */
 class HandlerFailed extends Schema.TaggedError<
   HandlerFailed,
   { readonly brand: unique symbol }
@@ -41,23 +40,20 @@ class HandlerFailed extends Schema.TaggedError<
 
 const NAMES = ["changed", "deleted", "resolve", "resolved"] as const;
 
-function appMetadataCache(source: MetadataCacheSource): MetadataCacheApi {
-  return source as MetadataCacheApi;
-}
-
 function file(path: string): TFile {
   const file = new TFile();
   file.path = path;
   return file;
 }
 
+/** The layer built on a Scope of its own, closed with the case's Scope. */
 const open = Effect.fnUntraced(function* (layer: Layer.Layer<MetadataCache>) {
-  const scopeResult = yield* Effect.scope;
-  const scope = yield* Scope.fork(scopeResult);
+  const scope = yield* Scope.fork(yield* Effect.scope);
   const context = yield* Layer.buildWithScope(layer, scope);
   return { scope, metadata: Context.get(context, MetadataCache) };
 });
 
+/** Every `changed` the tag streams, by path, from now on. */
 const changedPaths = Effect.fnUntraced(function* (
   metadata: MetadataCache["Service"],
 ) {
@@ -93,16 +89,14 @@ it.effect("reads the live layer's cache from ObsidianApp", () =>
           Layer.succeed(
             ObsidianApp,
             stubService<ObsidianApp["Service"]>("ObsidianApp", {
-              metadataCache: appMetadataCache(cache),
+              metadataCache: cache as unknown as MetadataCacheApi,
             }),
           ),
         ),
       ),
     );
-    const fileCache = yield* metadata.fileCache(file("a.md"));
-    expect(fileCache).toBe(entry);
-    const missingCache = yield* metadata.fileCache(file("b.md"));
-    expect(missingCache).toBeNull();
+    expect(yield* metadata.fileCache(file("a.md"))).toBe(entry);
+    expect(yield* metadata.fileCache(file("b.md"))).toBeNull();
   }),
 );
 
@@ -121,10 +115,7 @@ it.effect("streams the events of every name in Obsidian's order", () =>
     cache.resolve();
     cache.change(note, {});
     const tags = [];
-    for (let i = 0; i < 5; i++) {
-      const item = yield* Queue.take(received);
-      tags.push(item);
-    }
+    for (let i = 0; i < 5; i++) tags.push(yield* Queue.take(received));
     expect(tags).toEqual([
       "changed",
       "resolve",
@@ -135,6 +126,8 @@ it.effect("streams the events of every name in Obsidian's order", () =>
   }),
 );
 
+// A consumer that joins these events with another source's relies on this:
+// the event reaches it before Obsidian's next callback runs.
 it.effect(
   "hands each event to an idle consumer inside Obsidian's callback",
   () =>
@@ -176,13 +169,10 @@ it.effect("reads a cache entry by path and the resolved links now", () =>
     const entry: CachedMetadata = { frontmatter: { title: "A" } };
     cache.setCache("a.md", entry);
     const { metadata } = yield* open(layerMetadataCacheFrom(cache));
-    const cacheResult = yield* metadata.cache("a.md");
-    expect(cacheResult).toBe(entry);
-    const missingCache = yield* metadata.cache("b.md");
-    expect(missingCache).toBeNull();
+    expect(yield* metadata.cache("a.md")).toBe(entry);
+    expect(yield* metadata.cache("b.md")).toBeNull();
     cache.resolvedLinks = { "a.md": { "b.md": 1 } };
-    const resolvedLinks = yield* metadata.resolvedLinks;
-    expect(resolvedLinks).toEqual({ "a.md": { "b.md": 1 } });
+    expect(yield* metadata.resolvedLinks).toEqual({ "a.md": { "b.md": 1 } });
   }),
 );
 
@@ -208,10 +198,8 @@ it.effect("completes whenResolved when the cache next resolves", () =>
       Effect.forkScoped({ startImmediately: true }),
     );
     cache.change(file("a.md"), {});
-    const item = yield* Queue.take(changed);
-    expect(item).toBe("a.md");
-    const isDone = yield* Deferred.isDone(done);
-    expect(isDone).toBe(false);
+    expect(yield* Queue.take(changed)).toBe("a.md");
+    expect(yield* Deferred.isDone(done)).toBe(false);
     cache.resolve();
     yield* Deferred.await(done);
   }),
@@ -225,7 +213,7 @@ it.effect("logs a failed handler and keeps the subscription", () =>
     const logs: unknown[] = [];
     yield* forkEach(filterTag(metadata.changes, "changed"), (event) =>
       event.file.path === "bad.md"
-        ? Effect.fail(HandlerFailed.make({ message: "handler failed" }))
+        ? Effect.fail(new HandlerFailed({ message: "handler failed" }))
         : Queue.offer(received, event.file.path),
     ).pipe(
       Effect.provide(
@@ -234,8 +222,7 @@ it.effect("logs a failed handler and keeps the subscription", () =>
     );
     cache.change(file("bad.md"), {});
     cache.change(file("good.md"), {});
-    const item = yield* Queue.take(received);
-    expect(item).toBe("good.md");
+    expect(yield* Queue.take(received)).toBe("good.md");
     expect(logs).toHaveLength(1);
   }),
 );

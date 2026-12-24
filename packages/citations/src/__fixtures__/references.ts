@@ -1,3 +1,4 @@
+// A References test host over controlled service reads and in-memory Obsidian sources.
 import { Effect, Layer, Stream } from "effect";
 import type { TFile } from "obsidian";
 
@@ -14,16 +15,11 @@ import { vaultError } from "@zotlit/plugin-kernel/vault-errors.ts";
 import { ZoteroReads } from "@zotlit/zotero-reads/client/service.ts";
 import type { ZoteroReadsEvent } from "@zotlit/zotero-reads/client/service.ts";
 
-import { changeSignal } from "./change-signal.ts";
 import { layerUnreadViewServices } from "./view-atoms.ts";
 import { CitationLookup } from "#obsidian/citation-index/lookup-service.ts";
 import type { CitationLookupState } from "#obsidian/citation-index/lookup-service.ts";
 import { CitationIndex } from "#obsidian/citation-index/service.ts";
-import type {
-  CitationIndexEvent,
-  DocumentCitationSet,
-  FollowedDocument,
-} from "#obsidian/citation-index/service.ts";
+import type { DocumentCitationSet } from "#obsidian/citation-index/service.ts";
 import type { DocumentCitations } from "#obsidian/citation-text/present.ts";
 import { CitationText } from "#obsidian/citation-text/service.ts";
 import { CitekeyEditor } from "#obsidian/citekey-editor/service.ts";
@@ -44,6 +40,7 @@ export interface ReferencesHostOptions {
   zoteroEvents?: Stream.Stream<ZoteroReadsEvent>;
   getDocumentCitationSet?: CitationIndex["Service"]["getDocumentCitationSet"];
   render?: BibliographyRender["Service"]["render"];
+  decline?: Effect.Effect<void>;
   openIndexedKey?: CitekeyEditor["Service"]["openIndexedKey"];
 }
 
@@ -64,31 +61,16 @@ export async function makeReferencesHost(options: ReferencesHostOptions = {}) {
     testEvent<
       import("#obsidian/citation-text/service.ts").CitationTextEvent
     >();
-  const index = testEvent<CitationIndexEvent>();
+  const index =
+    testEvent<
+      import("#obsidian/citation-index/service.ts").CitationIndexEvent
+    >();
   const scans: (PromiseWithResolvers<DocumentCitationSet> & { file: TFile })[] =
     [];
   const renders: PromiseWithResolvers<BibliographyRenderOutcome>[] = [];
   const cancelled: string[] = [];
   const cancelledRenders: number[] = [];
-  const changed = changeSignal();
   let heldCitations: DocumentCitations | null = null;
-  const scan = (file: TFile) =>
-    Effect.tryPromise({
-      try: (signal) => {
-        const read = {
-          ...Promise.withResolvers<DocumentCitationSet>(),
-          file,
-        };
-        scans.push(read);
-        changed.notify();
-        signal.addEventListener("abort", () => {
-          cancelled.push(file.path);
-          changed.notify();
-        });
-        return read.promise;
-      },
-      catch: vaultError("cachedRead", file.path),
-    });
   const stack = new AsyncDisposableStack();
   const runtime = buildRuntime(
     Layer.mergeAll(
@@ -108,12 +90,23 @@ export async function makeReferencesHost(options: ReferencesHostOptions = {}) {
       }),
       Layer.mock(CitationIndex, {
         events: index.stream,
-        followDocument: (file) =>
-          followDocument(
-            file,
-            options.getDocumentCitationSet ?? scan,
-            index.stream,
-          ),
+        getDocumentCitationSet:
+          options.getDocumentCitationSet ??
+          ((file) =>
+            Effect.tryPromise({
+              try: (signal) => {
+                const scan = {
+                  ...Promise.withResolvers<DocumentCitationSet>(),
+                  file,
+                };
+                scans.push(scan);
+                signal.addEventListener("abort", () =>
+                  cancelled.push(file.path),
+                );
+                return scan.promise;
+              },
+              catch: vaultError("cachedRead", file.path),
+            })),
       }),
       Layer.mock(CitationText, {
         events: text.stream,
@@ -129,7 +122,12 @@ export async function makeReferencesHost(options: ReferencesHostOptions = {}) {
           ),
       }),
       Layer.mock(PandocEngine, {
-        changes: Stream.make({ kind: "ready", version: "test" }),
+        changes: Stream.make({
+          kind: "installed",
+          version: "test",
+          binary: { directory: "pandoc-engine", name: "pandoc.wasm" },
+        }),
+        decline: options.decline ?? Effect.void,
       }),
       Layer.mock(BibliographyRender, {
         state: Effect.succeed({
@@ -140,14 +138,12 @@ export async function makeReferencesHost(options: ReferencesHostOptions = {}) {
         render:
           options.render ??
           (() =>
-            Effect.promise((signal) => {
+            Effect.tryPromise((signal) => {
               const render = Promise.withResolvers<BibliographyRenderOutcome>();
               const number = renders.push(render);
-              changed.notify();
-              signal.addEventListener("abort", () => {
-                cancelledRenders.push(number);
-                changed.notify();
-              });
+              signal.addEventListener("abort", () =>
+                cancelledRenders.push(number),
+              );
               return render.promise;
             })),
       }),
@@ -182,7 +178,6 @@ export async function makeReferencesHost(options: ReferencesHostOptions = {}) {
     renders,
     cancelled,
     cancelledRenders,
-    changed,
     index,
     text,
     bibliography,
@@ -221,34 +216,4 @@ export async function makeReferencesHost(options: ReferencesHostOptions = {}) {
     },
   };
 }
-function followDocument<E>(
-  file: TFile,
-  read: (file: TFile) => Effect.Effect<DocumentCitationSet, E>,
-  events: Stream.Stream<CitationIndexEvent>,
-): Stream.Stream<FollowedDocument, E> {
-  let followed: FollowedDocument | null = null;
-  const reread = Effect.map(read(file), (set) => {
-    followed = { set, shifts: [] };
-    return followed;
-  });
-  return Stream.merge(
-    Stream.make(null),
-    events.pipe(
-      Stream.filter(
-        (event) => event.type !== "changed" || event.path === file.path,
-      ),
-    ),
-  ).pipe(
-      Stream.mapEffect((event) => {
-        if (event?.type !== "changed" || !event.shifts || !followed)
-          return reread;
-        followed = {
-          set: followed.set,
-          shifts: [...followed.shifts, event.shifts.runs],
-        };
-        return Effect.succeed(followed);
-      }),
-  );
-}
-
 export type ReferencesHost = Awaited<ReturnType<typeof makeReferencesHost>>;

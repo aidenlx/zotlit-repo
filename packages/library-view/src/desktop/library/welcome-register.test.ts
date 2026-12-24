@@ -1,12 +1,11 @@
 import type { NotFoundSignal } from "#core/welcome/not-found-notice.ts";
 // @vitest-environment happy-dom
 import { it } from "@effect/vitest";
-import { Effect, FileSystem, Layer, Queue, Stream } from "effect";
+import { Effect, FileSystem, Layer, Stream } from "effect";
 import type { App } from "obsidian";
 import { expect } from "vitest";
 
 import { createObsidianHost } from "@zotlit/obsidian-kit/__fixtures__/obsidian-host.ts";
-import { stubService } from "@zotlit/plugin-kernel/__fixtures__/service-stub.ts";
 import { inProcessClient } from "@zotlit/zotero-reads/__fixtures__/in-process.ts";
 import { readsFixture } from "@zotlit/zotero-reads/__fixtures__/reads.ts";
 import { ZoteroReads } from "@zotlit/zotero-reads/client/service.ts";
@@ -15,15 +14,16 @@ import { layerSource } from "@zotlit/zotero-reads/desktop/source.ts";
 
 import { watchNotFound } from "./welcome-register.ts";
 
-import { makeWelcomeHost } from "#__fixtures__/welcome.ts";
+import { makeWelcomeHost, waitFor } from "#__fixtures__/welcome.ts";
 
+// The missing-file condition must survive layer acquisition.
 it.effect(
   "signals the missing database to a welcome view that subscribes late",
   () =>
     Effect.gen(function* () {
       const missing = () =>
         Effect.fail(
-          DbUnavailable.make({
+          new DbUnavailable({
             message: "ENOENT: database is absent",
           }),
         );
@@ -34,6 +34,8 @@ it.effect(
               databasePath: "/missing/zotero.sqlite",
               readMode: "copy",
               autoRefresh: false,
+              locale: null,
+              chineseSegmenter: null,
               logLevel: null,
             },
             ports: {
@@ -64,24 +66,23 @@ it.effect(
         ),
         (views) => Effect.promise(() => views.close()),
       );
-      const signals = yield* Queue.unbounded<NotFoundSignal>();
+      const signals: NotFoundSignal[] = [];
       watchNotFound(
         {
-          app: stubService<App>("App", {}),
+          app: host.app as unknown as App,
           register: (callback) => {
             callbacks.push(callback);
           },
         },
         { registry: views.registry },
-        (signal) => Queue.offerUnsafe(signals, signal),
+        (signal) => signals.push(signal),
       );
-      const item = yield* Queue.take(signals);
-      expect(item).toBe("db-file-missing");
+      yield* Effect.promise(() =>
+        waitFor(() => expect(signals).toEqual(["db-file-missing"])),
+      );
       expect((yield* service.current).dbFileMissing).toBe(true);
-      const head = yield* Stream.runHead(service.changes);
-      expect(head).toMatchObject({
+      expect(yield* Stream.runHead(service.changes)).toMatchObject({
         value: { dbFileMissing: true },
       });
-      expect(Queue.sizeUnsafe(signals)).toBe(0);
     }),
 );

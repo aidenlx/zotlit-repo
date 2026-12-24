@@ -5,6 +5,8 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 const socketBoundary = vi.hoisted(() => ({
   answer: async (_code: string): Promise<string> => "",
 }));
+// Node's promise timer retains its original timer even when globals are faked.
+// Keep this OS boundary on the test clock too.
 vi.mock("node:timers/promises", () => ({
   setTimeout: (milliseconds: number) =>
     new Promise<void>((resolve) => setTimeout(resolve, milliseconds)),
@@ -36,14 +38,9 @@ vi.mock("node:net", () => ({
 
 import { obRun, obRunUntil } from "./obsidian-cli.ts";
 
-function pageRequire(id: string): never {
-  throw new Error(`The test page loads no module (${id})`);
-}
-
 beforeEach(() => {
   const page = createContext({
     app: { plugins: { plugins: { zotlit: { services: {} } } } },
-    require: pageRequire,
   });
   socketBoundary.answer = async (code) =>
     `=> ${String(await runInContext(code, page))}`;
@@ -76,10 +73,7 @@ it("keeps scratch across calls and installs it again in a replacement window", a
   expect(
     await obRun("vault", ({ page }) => page.scratch.windowBeforeReload),
   ).toBe(true);
-  const replacement = createContext({
-    app: { plugins: { plugins: {} } },
-    require: pageRequire,
-  });
+  const replacement = createContext({ app: { plugins: { plugins: {} } } });
   socketBoundary.answer = async (code) =>
     `=> ${String(await runInContext(code, replacement))}`;
   expect(
@@ -100,7 +94,7 @@ it("polls past a throw and a missing reply, returning the value accepted by read
   const answer = socketBoundary.answer;
   const responses = ['=> __zotlitEvalError__{"message":"loading"}', ""];
   socketBoundary.answer = (code) =>
-    responses.length > 0 ? Promise.resolve(responses.shift()!) : answer(code);
+    responses.length ? Promise.resolve(responses.shift()!) : answer(code);
   const accepted = expect(
     obRunUntil("vault", () => ({ count: 2 }), undefined, {
       ready: (value) => value.count === 2,
@@ -127,6 +121,7 @@ it("defaults to true and names the last rejected value on exhaustion", async () 
   await rejected;
 });
 
+// Preserve wrapper behavior through the public typed transport.
 it("awaits a callback promise", async () => {
   expect(await obRun("vault", () => Promise.resolve(7))).toBe(7);
 });

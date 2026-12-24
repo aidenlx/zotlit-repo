@@ -1,30 +1,21 @@
-export { hydrationReadBytes } from "./queries/hydration-bytes.ts";
 export type { ZoteroDatabase } from "./client/database.ts";
 export {
   getLibraries,
   getLibraryByGroupID,
   type Library,
 } from "./queries/libraries.ts";
-export {
-  changedItemsSince,
-  type ChangedItem,
-  type ItemChangeMark,
-} from "./queries/item-changes.ts";
+export { type GroupIDMemo } from "./queries/libraries.ts";
 export {
   getItemsByID,
   getItemTypeByKey,
   getItemsByLibrary,
   getItemsByKey,
-  itemHydrationSizes,
+  isChildItemFields,
   type BaseItem,
+  type ChildItemFields,
   type Creator,
   type Item,
 } from "./queries/items.ts";
-export {
-  getSearchHitItems,
-  type SearchHitItem,
-} from "./queries/search-hit-items.ts";
-export { isChildItemFields, type ChildItemFields } from "./lib/item-types.ts";
 export {
   itemBaseFields,
   resolveVenue,
@@ -111,15 +102,17 @@ export {
 export {
   getAllTagNames,
   getLibraryTagNames,
-  getItemTags,
+  resolveItemTags,
+  type TagMemo,
 } from "./queries/tags.ts";
 export { getRelatedKeysByItemID } from "./queries/item-relations.ts";
 export {
-  getItemCollections,
+  CollectionCache,
   toTemplateCollection,
   type TemplateCollection,
 } from "./lib/zt-collection.ts";
 export {
+  getCollectionIDsByItem,
   getCollectionNodesByLibrary,
   type CollectionNode,
 } from "./queries/collections.ts";
@@ -150,20 +143,26 @@ export {
   getIndexedItemRowsRange,
   getIndexedItemsByID,
   getIndexedItemCount,
+  getIndexSignatureRange,
   getItemIDBounds,
-  INDEXED_FIELD_NAMES,
+  sumSignatureRanges,
   type IndexedCreator,
   type IndexedItem,
   type IndexedItemScanRow,
+  type IndexSignature,
 } from "./queries/index-items.ts";
-export { formatItemDate, parseItemDate, type ItemDate } from "./lib/zt-date.ts";
+export {
+  formatItemDate,
+  parseItemDate,
+  parseOriginalDate,
+  type ItemDate,
+} from "./lib/zt-date.ts";
 export {
   parseItemExtra,
   type ExtraLine,
   type ItemExtra,
 } from "./lib/zt-extra.ts";
 export { isPageNumber } from "./lib/zt-page-label.ts";
-export { itemWebUrl } from "./lib/zt-uri.ts";
 export {
   annotationHasCacheImage,
   annotationTypeToName,
@@ -180,6 +179,7 @@ export {
   type PdfTextPosition,
 } from "./lib/zt-annot-pos.ts";
 export {
+  annotationMarkupFields,
   withAnnotationCitation,
   type AnnotationTemplateContext,
   type TemplateAnnotation,
@@ -215,6 +215,12 @@ export {
   highlightColorToName,
   textColorToName,
 } from "./lib/zt-color.ts";
+export {
+  createLanguageLookup,
+  parseItemLanguage,
+  type ItemLanguage,
+  type LanguageNameLookup,
+} from "./lib/zt-lang.ts";
 export {
   parseAnnotationData,
   parseCitationData,

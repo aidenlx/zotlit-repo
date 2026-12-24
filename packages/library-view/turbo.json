@@ -2,20 +2,26 @@
   "$schema": "https://turborepo.dev/schema.json",
   "extends": ["//"],
   "tasks": {
-    "test": {
-      "tags": ["ci-shard-2"],
+    // The source reads the plugin's Message facade and the Workbench message
+    // contract, both generated.
+    "typecheck": {
       "dependsOn": [
         "$TURBO_EXTENDS$",
         "@zotlit/plugin-messages#generate:language-packs",
-        "@zotlit/pdf-reader#generate",
-        "@zotlit/search-tokenizer#libraries"
-      ],
-      "inputs": [
-        "$TURBO_DEFAULT$",
-        {
-          "mode": "jit",
-          "globs": ["$TURBO_ROOT$/packages/search-tokenizer/libraries/**"]
-        }
+        "@zotlit/workbench#generate:message-types"
+      ]
+    },
+    "typecheck:test": {
+      "dependsOn": [
+        "$TURBO_EXTENDS$",
+        "@zotlit/plugin-messages#generate:language-packs",
+        "@zotlit/workbench#generate:message-types"
+      ]
+    },
+    "test": {
+      "dependsOn": [
+        "$TURBO_EXTENDS$",
+        "@zotlit/plugin-messages#generate:language-packs"
       ]
     }
   }

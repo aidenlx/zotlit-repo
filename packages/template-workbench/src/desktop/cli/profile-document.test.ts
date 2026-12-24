@@ -2,10 +2,7 @@ import { it } from "@effect/vitest";
 import { Effect } from "effect";
 import { describe, expect, vi } from "vitest";
 
-import {
-  InertTemplateError,
-  TemplateOperationError,
-} from "@zotlit/notes/core/template/errors.ts";
+import { InertTemplateError } from "@zotlit/notes/core/template/errors.ts";
 import { LiteratureNoteTemplateError } from "@zotlit/templates/facade";
 
 import {
@@ -15,25 +12,16 @@ import {
 } from "./cli.ts";
 import { DIAGNOSTIC_HINTS } from "./envelope.ts";
 
-import { parseJsonObject } from "#__fixtures__/json-object.ts";
-
 const IDENTITY = {
   vault: { name: "Test Vault", path: "/vaults/test" },
-  source: {
-    kind: "file",
-    id: "a1b2c3d4",
-    databasePath: "/Zotero/zotero.sqlite",
-  },
+  source: { id: "a1b2c3d4", databasePath: "/Zotero/zotero.sqlite" },
 } as const;
 
 const BOOKS_ID = "Bk3Qn7XvT2Lp";
 
+/** `evaluate`'s answer, or a failure with what it threw. */
 const threw = <A>(evaluate: () => A) =>
-  Effect.try({
-    try: evaluate,
-    catch: (cause) =>
-      TemplateOperationError.make({ message: String(cause), cause }),
-  });
+  Effect.try(evaluate).pipe(Effect.mapError(({ cause }) => cause));
 
 function makeHandlers(options?: {
   renderSource?: (
@@ -108,6 +96,7 @@ function makeHandlers(options?: {
     literatureNotes: {
       readProfiles: Effect.sync(() => readProfiles()),
       getDocumentStatuses: Effect.sync(() => getDocumentStatuses()),
+      // A fake that throws fails the port with what it threw.
       getDocument: (reference) => threw(() => getDocument(reference)),
       renderSource: (source, data) => threw(() => renderSource(source, data)),
     },
@@ -177,11 +166,7 @@ describe("Template Workbench Profile documents", () => {
         profiles: [],
         diagnostics,
       });
-      const statusJson = yield* handlers[TEMPLATE_STATUS_COMMAND]({});
-      const output = parseJsonObject<{
-        profiles: unknown;
-        profileDiagnostics: unknown;
-      }>(statusJson);
+      const output = JSON.parse(yield* handlers[TEMPLATE_STATUS_COMMAND]({}));
       expect(output.profiles).toEqual([]);
       expect(output.profileDiagnostics).toEqual(diagnostics);
     }),
@@ -232,11 +217,7 @@ describe("Template Workbench Profile documents", () => {
       }),
   );
 
-  it.effect.each<{
-    name: string;
-    params: Record<string, string>;
-    code: string;
-  }>([
+  it.effect.each([
     {
       name: "missing document",
       params: { key: "ITEM2345", document: "missing.md" },
@@ -340,9 +321,7 @@ describe("Template Workbench Profile documents", () => {
     },
     {
       name: "inert Eta document",
-      error: InertTemplateError.make({
-        message: "JavaScript Templates are disabled",
-      }),
+      error: new InertTemplateError("JavaScript Templates are disabled"),
       code: "ETA_OPT_IN_REQUIRED",
     },
   ])("reports $name with its recovery hint", ({ error, code }) =>
@@ -359,6 +338,7 @@ describe("Template Workbench Profile documents", () => {
       });
       const registered =
         DIAGNOSTIC_HINTS[code as keyof typeof DIAGNOSTIC_HINTS];
+      // A document fault carries the parser's own recovery as its hint.
       const recovery =
         error instanceof LiteratureNoteTemplateError
           ? error.recovery

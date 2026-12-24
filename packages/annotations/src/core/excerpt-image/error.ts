@@ -1,13 +1,11 @@
-import { Schema } from "effect";
+import { Data, Schema } from "effect";
 
-export class ExcerptImageError extends Schema.TaggedError<
-  ExcerptImageError,
-  { readonly brand: unique symbol }
->()("ExcerptImageError", {
-  message: Schema.String,
-  cause: Schema.optionalKey(Schema.Defect()),
-}) {}
+/** A PDF crop or fallback image cannot be used. */
+export class ExcerptImageError extends Data.TaggedError("ExcerptImageError")<{
+  readonly message: string;
+}> {}
 
+/** Writing the device-local Excerpt cache failed. */
 export class ExcerptCacheWriteError extends Schema.TaggedError<
   ExcerptCacheWriteError,
   { readonly brand: unique symbol }

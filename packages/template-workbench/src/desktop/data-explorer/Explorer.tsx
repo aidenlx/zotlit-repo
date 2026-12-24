@@ -1,17 +1,21 @@
-import type {
-  DataExplorerProps,
-  WorkbenchItemChoice,
-} from "#obsidian/workbench-ui/index.tsx";
+// Presentational root for the Template Data Explorer: db-not-ready, no-item, and tree states.
 import { useAtomSet, useAtomValue } from "@effect/atom-react";
 import { useContext } from "react";
 
 import { IconButton } from "@zotlit/obsidian-kit/components/obsidian/icon-button.tsx";
 import { Icon } from "@zotlit/obsidian-kit/components/obsidian/icon.tsx";
 import { selectionControl } from "@zotlit/obsidian-kit/components/obsidian/selection-control.ts";
-import { PaneMessage } from "@zotlit/obsidian-kit/components/pane-state.tsx";
 import { cn, tooltipAttrs } from "@zotlit/obsidian-kit/utils.ts";
 import * as m from "@zotlit/plugin-messages/messages.ts";
-import { runtime } from "@zotlit/plugin-messages/runtime.ts";
+import {
+  DataExplorer,
+  useWorkbenchHost,
+  visibleSectionIds,
+} from "@zotlit/workbench/ui";
+import type {
+  DataExplorerProps,
+  WorkbenchItemChoice,
+} from "@zotlit/workbench/ui";
 
 import {
   clearRestore,
@@ -28,18 +32,12 @@ import {
   selectionName,
 } from "#obsidian/editor/selection.tsx";
 import {
-  DataExplorer,
-  visibleSectionIds,
-} from "#obsidian/workbench-ui/index.tsx";
-import {
   templateWorkbenchButton,
-  selectionBarCaption,
-  selectionBarRow,
-  selectionBarTrigger,
+  selectionBar,
   selectionHint,
-} from "#obsidian/workbench-ui/look.ts";
+} from "#obsidian/editor/theme.tsx";
 
-const sidebarBarRow = selectionBarRow({ placement: "sidebar" });
+const sidebarBar = selectionBar({ placement: "sidebar" });
 
 export function Explorer({
   explorer,
@@ -49,6 +47,7 @@ export function Explorer({
   onSearchItem,
   placement = "sidebar",
 }: {
+  /** A standalone Explorer's own leaf, or an editor's Fields panel. */
   placement?: "sidebar" | "panel";
   onSelectAnnotation: (id: string) => void;
   onChooseAnnotation: () => void;
@@ -69,9 +68,11 @@ export function Explorer({
   const update = useAtomSet(model.session);
   const state = useAtomValue(model.state);
   const { root, status, error, data, navigation, collapsedSections } = state;
+  const host = useWorkbenchHost();
   const shownSections = visibleSectionIds(data, {
+    m: host.messages,
     root,
-    locale: runtime.getLocale(),
+    locale: host.getLocale(),
   });
   const allCollapsed =
     shownSections.length > 0 &&
@@ -104,30 +105,28 @@ export function Explorer({
           {m.workbench_loading_item()}
         </p>
       ) : status === "error" && !showAnnotationSelector ? (
-        <PaneMessage
-          align="start"
+        <div
           role="alert"
-          actions={
-            <>
-              <button
-                className={templateWorkbenchButton}
-                onClick={() => actions.onRefresh()}
-              >
-                {m.workbench_example_retry()}
-              </button>
-              <button
-                className={templateWorkbenchButton}
-                onClick={() => actions.onChooseItem()}
-              >
-                {m.template_data_explorer_choose_item()}
-              </button>
-            </>
-          }
+          className="pane-empty zt:flex zt:min-w-0 zt:flex-col zt:items-start zt:gap-1.5 zt:p-3"
         >
           <p className={selectionHint}>
             {error ?? m.workbench_example_missing_item()}
           </p>
-        </PaneMessage>
+          <div className="zt:flex zt:min-w-0 zt:flex-wrap zt:items-center zt:gap-2">
+            <button
+              className={templateWorkbenchButton}
+              onClick={() => actions.onRefresh()}
+            >
+              {m.workbench_example_retry()}
+            </button>
+            <button
+              className={templateWorkbenchButton}
+              onClick={() => actions.onChooseItem()}
+            >
+              {m.template_data_explorer_choose_item()}
+            </button>
+          </div>
+        </div>
       ) : status === "no-item" ? (
         root === "annotation" ? (
           <AnnotationSelectionList
@@ -140,6 +139,10 @@ export function Explorer({
         )
       ) : (
         <>
+          {/* In a Workbench panel, the view's item row names the Item and
+              holds its chooser, and the sections button trails the search.
+              In a sidebar, the caption's own padding and the explorer's top
+              padding space the bar from the explorer. */}
           {(anchor || placement === "sidebar") && (
             <div
               className={
@@ -149,10 +152,10 @@ export function Explorer({
               }
             >
               {placement === "sidebar" && (
-                <div className={cn(sidebarBarRow, "zt:flex-1")}>
-                  {name && <p className={selectionBarCaption}>{name}</p>}
+                <div className={sidebarBar.row({ className: "zt:flex-1" })}>
+                  {name && <p className={sidebarBar.caption()}>{name}</p>}
                   <button
-                    className={selectionBarTrigger}
+                    className={sidebarBar.trigger()}
                     aria-label={
                       root === "annotation"
                         ? m.workbench_choose_annotation()
@@ -221,22 +224,20 @@ export function Explorer({
               {m.workbench_loading_item()}
             </p>
           ) : status === "error" ? (
-            <PaneMessage
-              align="start"
+            <div
               role="alert"
-              actions={
-                <button
-                  className={templateWorkbenchButton}
-                  onClick={() => actions.onRefresh()}
-                >
-                  {m.workbench_example_retry()}
-                </button>
-              }
+              className="pane-empty zt:flex zt:min-w-0 zt:flex-col zt:items-start zt:gap-1.5 zt:p-3"
             >
               <p className={selectionHint}>
                 {error ?? m.workbench_example_missing_item()}
               </p>
-            </PaneMessage>
+              <button
+                className={templateWorkbenchButton}
+                onClick={() => actions.onRefresh()}
+              >
+                {m.workbench_example_retry()}
+              </button>
+            </div>
           ) : (
             <DataExplorer
               {...explorer}

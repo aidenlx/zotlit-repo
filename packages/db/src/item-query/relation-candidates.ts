@@ -2,10 +2,8 @@ import { and, eq, inArray } from "drizzle-orm";
 import { alias } from "drizzle-orm/sqlite-core";
 import { Effect } from "effect";
 
-import { cannotFail } from "@zotlit/shared/cannot-fail";
-
-import type { IdSlot } from "./database.ts";
 import { defineStatement, idSlots, unindexed } from "./database.ts";
+import type { IdSlot } from "./database.ts";
 import { recordUniverse } from "./record-universe.ts";
 import { SCAN_PAGE_SIZE } from "./scan-page.ts";
 
@@ -73,17 +71,17 @@ const statements = {
   "attachment-annotations": statement("attachment-annotations"),
 };
 
+/** Map at most 500 element IDs to distinct parents in the Relation List universe. */
 export function readRelationCandidateSet(chunk: {
   relation: CandidateRelation;
   libraryID: number;
   itemIDs: readonly number[];
 }) {
   if (chunk.itemIDs.length > SCAN_PAGE_SIZE)
-    return cannotFail(
-      `Item Query reads relation candidates in chunks of at most ${SCAN_PAGE_SIZE} IDs`,
+    return Effect.die(
       new RangeError("A relation candidate chunk holds at most 500 IDs."),
     );
-  if (chunk.itemIDs.length === 0) return Effect.succeed([] as number[]);
+  if (!chunk.itemIDs.length) return Effect.succeed([] as number[]);
   return Effect.map(
     statements[chunk.relation].all({
       libraryID: chunk.libraryID,

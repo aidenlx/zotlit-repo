@@ -1,1 +1,0 @@
-@layer utilities{:where(.zt-annot-card):has(:focus-visible:not(.cm-content)) .zt\:\[\:where\(\.zt-annot-card\)\:has\(\:focus-visible\:not\(\.cm-content\)\)_\&\]\:opacity-100{opacity:1}}.cm-embed-block:has(>.zt-query-note){margin:0}.a:is(.b:has(.c)){margin:0}.a:is(:where(.zt\:peer):has(.c)~*){margin:0}

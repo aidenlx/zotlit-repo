@@ -1,15 +1,17 @@
-import { Context, Effect, Layer, Schema } from "effect";
-import { join, resolve } from "node:path";
+// The opener every ZotLit gesture opens through, over the real Attachment
+// resolver and a seeded Zotero database. Obsidian's PDF view and the system
+// handler are the host boundaries, so both are recorders.
+
+import { Context, Effect, Layer } from "effect";
 
 import { testNotifier } from "@zotlit/obsidian-kit/__fixtures__/notifier.ts";
 import { ObsidianEnv } from "@zotlit/obsidian-kit/obsidian-env.ts";
-import { layerTestVaultDisk } from "@zotlit/obsidian-kit/__fixtures__/obsidian-vault-disk.ts";
 import { stubService } from "@zotlit/plugin-kernel/__fixtures__/service-stub.ts";
 import { effectBridge } from "@zotlit/plugin-kernel/effect-bridge.ts";
 import { buildRuntime } from "@zotlit/plugin-kernel/effect-layer.ts";
 import type { Settings } from "@zotlit/plugin-services/core/settings/schema.ts";
 import {
-  DATA_DIR as RESOLVER_DATA_DIR,
+  DATA_DIR,
   openResolver,
 } from "@zotlit/plugin-services/obsidian/attachment-resolver/__fixtures__.ts";
 import type { ResolverHarnessOptions } from "@zotlit/plugin-services/obsidian/attachment-resolver/__fixtures__.ts";
@@ -18,26 +20,28 @@ import { PluginSettings } from "@zotlit/plugin-services/obsidian/settings/servic
 
 import { defaults } from "./settings.ts";
 
-import { layerTargetOpener } from "#desktop/attachment-open/open-target.ts";
-import type { NativeOpener } from "#desktop/attachment-open/open-target.ts";
-import { TargetOpener } from "#obsidian/attachment-open/open-target.ts";
-import type { ReaderOutcome } from "#obsidian/attachment-open/open-target.ts";
+import { layerTargetOpener, TargetOpener } from "#desktop/attachment-open/open-target.ts";
+import type { NativeOpener, ReaderOutcome } from "#desktop/attachment-open/open-target.ts";
 import type { ObsidianOpenableAttachment } from "#core/attachment-open/resolve.ts";
 
-export const VAULT = resolve("/fixture/vault");
-export const DATA_DIR = resolve(RESOLVER_DATA_DIR);
+export const VAULT = "/fixture/vault";
 
-class FixtureReaderFailed extends Schema.TaggedError<
-  FixtureReaderFailed,
-  { readonly brand: unique symbol }
->()("FixtureReaderFailed", { path: Schema.String }) {}
-
+/** Where the seeded Attachments keep their files. */
 export const FILES = {
-  rougier: join(VAULT, "attachments", "rougier-2014.pdf"),
-  stored: join(DATA_DIR, "storage", "PDFSTR22", "sakimas song.pdf"),
-  grouped: join(DATA_DIR, "storage", "RGRGRUP9", "shared.pdf"),
+  /** The Fixture's Rougier PDF: a linked file inside the vault. */
+  rougier: `${VAULT}/attachments/rougier-2014.pdf`,
+  /** A Zotero-managed PDF outside the vault. */
+  stored: `${DATA_DIR}/storage/PDFSTR22/sakimas song.pdf`,
+  /** A group Library's Zotero-managed PDF. */
+  grouped: `${DATA_DIR}/storage/RGRGRUP9/shared.pdf`,
 } as const;
 
+/**
+ * The Attachments an opener meets: the Rougier PDF, and a second Attachment
+ * of its file that its path does not choose (`RGRCPYB8`, the higher item ID);
+ * a stored PDF; an EPUB Obsidian cannot host; a web link that keeps no file;
+ * and a group Library's PDF.
+ */
 export const OPENER_ROWS = `
   insert into libraries (libraryID, type) values (1, 'user'), (2, 'group');
   insert into groups (groupID, libraryID, name)
@@ -68,12 +72,21 @@ export interface OpenerHarnessOptions extends Omit<
   ResolverHarnessOptions,
   "rows"
 > {
+  /** Files the reader finds missing at the open. */
   missing?: readonly string[];
+  /** Files whose open the reader fails. */
   broken?: readonly string[];
   native?: NativeOpener;
   settings?: Settings;
 }
 
+/**
+ * The opener over the real resolver of {@link OPENER_ROWS}, on a runtime that
+ * also carries `context` — a test's `TestClock`, for one. The reader records
+ * each open, finds no file at the paths in `missing` and fails at the paths
+ * in `broken`; the system handler records each link unless `native` takes
+ * it; the Notifier records each notice. `close` disposes it.
+ */
 export async function openOpener(
   {
     missing = [],
@@ -89,7 +102,7 @@ export async function openOpener(
     [];
   const handed: string[] = [];
   const harness = await openResolver(
-    { rows: OPENER_ROWS, dataDir: DATA_DIR, ...options },
+    { rows: OPENER_ROWS, ...options },
     context,
   );
   stack.defer(() => harness.close());
@@ -97,21 +110,17 @@ export async function openOpener(
   const runtime = buildRuntime(
     layerTargetOpener({
       reader: Effect.succeed({
-        open: (
-          attachment,
-          pane,
-        ): Effect.Effect<ReaderOutcome, FixtureReaderFailed> => {
+        open: (attachment, pane): Promise<ReaderOutcome> => {
           if (broken.includes(attachment.absolutePath))
-            return Effect.fail(
-              FixtureReaderFailed.make({ path: attachment.absolutePath }),
-            );
+            return Promise.reject(new Error("the reader failed"));
           if (missing.includes(attachment.absolutePath))
-            return Effect.succeed("file-missing");
+            return Promise.resolve("file-missing");
           opened.push({ attachment, pane });
-          return Effect.succeed("opened");
+          return Promise.resolve("opened");
         },
       }),
       native: native ?? ((url) => void handed.push(url)),
+      platform: "linux",
     }).pipe(
       Layer.provide(
         Layer.mergeAll(
@@ -119,9 +128,10 @@ export async function openOpener(
           Layer.mock(PluginSettings, { current: Effect.sync(() => settings) }),
           Layer.succeed(
             ObsidianEnv,
-            stubService<ObsidianEnv["Service"]>("ObsidianEnv", { os: "linux" }),
+            stubService<ObsidianEnv["Service"]>("ObsidianEnv", {
+              basePath: VAULT,
+            }),
           ),
-          layerTestVaultDisk({ basePath: VAULT }),
           notifier.layer,
         ),
       ),
@@ -135,6 +145,7 @@ export async function openOpener(
   return {
     ...harness,
     opener,
+    /** Runs on the opener's runtime, which unload closes. */
     bridge: effectBridge(runtime),
     opened,
     handed,
@@ -143,6 +154,7 @@ export async function openOpener(
   };
 }
 
+/** {@link openOpener} on the test's own context, closed with its Scope. */
 export const openerFixture = Effect.fnUntraced(function* (
   options: OpenerHarnessOptions = {},
 ) {
@@ -153,6 +165,7 @@ export const openerFixture = Effect.fnUntraced(function* (
   );
 });
 
+/** {@link openOpener} for a Promise suite, disposed with `stack`. */
 export async function openerHarness(
   stack: AsyncDisposableStack,
   options: OpenerHarnessOptions = {},

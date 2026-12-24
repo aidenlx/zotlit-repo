@@ -1,18 +1,17 @@
-import { Message } from "#components/message.tsx";
-import { SiteFooter } from "#components/site-footer.tsx";
-import { pageHead, HOME_OG_ALT } from "#lib/seo.ts";
-import policies from "#lib/service-policies.json";
-import { formatReleaseDate, forumUrl, sourceBlobUrl } from "#lib/shared.ts";
-import { m } from "#paraglide/messages.js";
-import { getLocale } from "#paraglide/runtime.js";
+import { SiteFooter } from "@/components/site-footer.tsx";
+import { pageHead, HOME_OG_ALT } from "@/lib/seo.ts";
+import policies from "@/lib/service-policies.json";
+import { formatReleaseDate, repoUrl } from "@/lib/shared.ts";
+import { m } from "@/paraglide/messages.js";
+import { getLocale } from "@/paraglide/runtime.js";
 
 type PolicyKind = "privacy" | "terms";
 
-const effectiveDate = "2026-11-26";
-const contact = "support@zotlit.com";
+const effectiveDate = "2026-11-17";
+const contact = "aiden.lx@outlook.com";
 
 function getPolicy(kind: PolicyKind) {
-  return policies[kind];
+  return policies[getLocale() === "zh-CN" ? "zh-CN" : "en"][kind];
 }
 
 export function servicePolicyHead(kind: PolicyKind) {
@@ -60,18 +59,6 @@ export function ServicePolicy({ kind }: { kind: PolicyKind }) {
             >
               {contact}
             </a>
-            <p className="mt-1 text-sm leading-relaxed text-fd-muted-foreground">
-              <Message
-                text={m.docs_policy_contact_scope({ forum: "{forum}" })}
-                slots={{
-                  forum: (
-                    <a href={forumUrl} className="underline underline-offset-4">
-                      {m.docs_community_forum()}
-                    </a>
-                  ),
-                }}
-              />
-            </p>
           </li>
           <li>
             {kind === "privacy" ? (
@@ -83,23 +70,13 @@ export function ServicePolicy({ kind }: { kind: PolicyKind }) {
               </a>
             ) : (
               <a
-                href={`${sourceBlobUrl}/LICENSE`}
+                href={`${repoUrl}/blob/main/LICENSE`}
                 className="underline underline-offset-4"
               >
                 {m.docs_license()}
               </a>
             )}
           </li>
-          {kind === "terms" && (
-            <li>
-              <a
-                href={`${sourceBlobUrl}/TRADEMARKS.md`}
-                className="underline underline-offset-4"
-              >
-                {m.docs_trademark_policy()}
-              </a>
-            </li>
-          )}
         </ul>
       </article>
       <SiteFooter />

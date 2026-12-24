@@ -1,6 +1,10 @@
+// Reading and annotating, as far as it loads on every Obsidian: the
+// Annotation Repository and its capability notices, the PDF reader's
+// annotation editor, the reader settings and the Zotero editing row. The
+// desktop feature (`#desktop/feature.ts`) extends it with the Excerpt Images,
+// the Target Opener and the commands that open Attachments.
 import { Effect, Layer } from "effect";
 
-import { VaultDiskOption } from "@zotlit/obsidian-kit/obsidian-vault-disk.ts";
 import { revealSetting } from "@zotlit/obsidian-kit/open-settings.ts";
 import { PluginHost } from "@zotlit/obsidian-kit/plugin-host.ts";
 import * as m from "@zotlit/plugin-messages/messages.ts";
@@ -8,7 +12,6 @@ import { QueryClients } from "@zotlit/plugin-services/core/query-client/service.
 import { ZoteroPref } from "@zotlit/plugin-services/core/zotero-pref/service.ts";
 import { AttachmentResolver } from "@zotlit/plugin-services/obsidian/attachment-resolver/service.ts";
 import { NoteIndex } from "@zotlit/plugin-services/obsidian/note-index/service.ts";
-import type { SettingTabContext } from "@zotlit/plugin-services/obsidian/setting-tab/context.ts";
 import { UseLedger } from "@zotlit/plugin-services/obsidian/use-ledger/service.ts";
 import { ZoteroLocalApi } from "@zotlit/plugin-services/obsidian/zotero-local-api/service.ts";
 import {
@@ -33,10 +36,6 @@ import {
   layerAnnotationRepository,
 } from "./annotation-repository/service.ts";
 import {
-  ExcerptDisplays,
-  layerExcerptDisplays,
-} from "./excerpt-image/display.ts";
-import {
   ExcerptReaders,
   layerExcerptReaders,
 } from "./excerpt-image/reader-borrow.ts";
@@ -47,49 +46,15 @@ import {
 } from "./pdf-annotation-editor/service.ts";
 import { readerPageItems } from "./pdf-annotation-editor/settings-page.ts";
 import { readerSettings } from "./pdf-annotation-editor/settings.ts";
-import { layerZotlitPdfReader, ZotlitPdfReader } from "./pdf-reader/service.ts";
-import { readerHandshake } from "./reader-connection/handshake.ts";
-import {
-  layerReaderConnection,
-  ReaderConnection,
-} from "./reader-connection/service.ts";
 
 export const annotations = defineFeature({
   name: "annotations",
   settings: [readerSettings],
   services: [
     serviceGroup(
-      "ReaderConnection",
-      { provides: [ReaderConnection] },
-      Layer.unwrap(
-        Effect.gen(function* () {
-          const host = yield* PluginHost;
-          return layerReaderConnection(
-            readerHandshake(host.app, host.manifest.id),
-          );
-        }),
-      ),
-    ),
-    serviceGroup(
-      "ZotlitPdfReader",
-      {
-        provides: [ZotlitPdfReader],
-        requires: [ReaderConnection, AttachmentResolver],
-      },
-      layerZotlitPdfReader,
-    ),
-    serviceGroup(
       "ExcerptReaders",
       { provides: [ExcerptReaders] },
       layerExcerptReaders,
-    ),
-    serviceGroup(
-      "ExcerptDisplays",
-      {
-        provides: [ExcerptDisplays],
-        requires: [ExcerptImageService, QueryClients],
-      },
-      layerExcerptDisplays,
     ),
     serviceGroup(
       "AnnotationRepository",
@@ -128,6 +93,9 @@ export const annotations = defineFeature({
         }),
       ),
     ),
+    // An Annotation inserts into a note alike from the Annotation View and
+    // from a mark dragged out of the PDF reader, so the reader builds above
+    // the note actions.
     serviceGroup(
       "PdfAnnotationEditor",
       {
@@ -140,9 +108,7 @@ export const annotations = defineFeature({
           AttachmentResolver,
           CapabilityNotices,
           NoteIndex,
-          ReaderConnection,
           UseLedger,
-          VaultDiskOption,
           ZoteroLocalApi,
           ZoteroPref,
           ZoteroReads,
@@ -162,7 +128,7 @@ export const annotations = defineFeature({
     ),
   ],
   settingTab: {
-    entries: { reader: (ctx) => [readerPage(ctx)] },
+    entries: { reader: () => [readerPage()] },
     slots: {
       [zoteroPageSlots.editing]: (ctx) => [
         {
@@ -178,7 +144,6 @@ export const annotations = defineFeature({
     annotationRepository: read(AnnotationRepository),
     capabilityNotices: bindCapabilityNotices(bridge, read(CapabilityNotices)),
     pdfAnnotationEditor: read(PdfAnnotationEditor),
-    pdfReader: read(ZotlitPdfReader),
   }),
   onload: ({ bridge, read }) => {
     const annotationRepository = read(AnnotationRepository);
@@ -196,12 +161,13 @@ export const annotations = defineFeature({
   },
 });
 
-function readerPage(ctx: SettingTabContext) {
+/** The Reader page. */
+function readerPage() {
   return {
     type: "page" as const,
     id: "settings_page_reader",
     name: m.settings_page_reader(),
     desc: m.settings_page_reader_desc(),
-    items: readerPageItems(ctx),
+    items: readerPageItems(),
   };
 }

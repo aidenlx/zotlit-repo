@@ -1,3 +1,5 @@
+// The main page's Citation and references style row: the default Profile's
+// style, picked from the CSL styles installed in the Zotero data directory.
 import { Effect, Queue, Stream } from "effect";
 import type {
   DropdownComponent,
@@ -31,6 +33,7 @@ import { updateDefaultLiteratureNoteProfileBindings } from "#obsidian/profile/se
 
 const currentSettings = PluginSettings.use((settings) => settings.current);
 
+/** The default Profile's Citation and References Style control. */
 export function referencesStyleDefinition(
   ctx: SettingTabContext,
 ): SettingDefinitionItem<SettingsKey> {
@@ -42,76 +45,85 @@ export function referencesStyleDefinition(
   };
 }
 
+/**
+ * Citation and References Style picker, listing the styles installed in the Zotero data
+ * directory. Zotero owns style installation, so the list is read-only, and the
+ * row follows both the Zotero data directory and the stored setting, which
+ * vault sync can rewrite while the tab is open.
+ */
 function renderReferencesStyleRow(
   setting: Setting,
   ctx: SettingTabContext,
 ): () => void {
   let dropdown: DropdownComponent | undefined;
+  let styles: readonly InstalledCslStyle[] = [];
+  let stylesLoaded = false;
+
+  const selectedValue = (current: Readonly<Settings>): string =>
+    current["note.default-profile"].bindings["citation.references-style"] ??
+    STYLE_DEFAULT;
+
+  const repopulate = (settings: Readonly<Settings>): void => {
+    if (!dropdown) return;
+    const current = selectedValue(settings);
+    setting.setDesc(
+      referencesStyleDescription(
+        stylesLoaded &&
+          current !== STYLE_DEFAULT &&
+          !styles.some((style) => style.id === current),
+      ),
+    );
+    dropdown.selectEl.replaceChildren();
+    for (const { value, label } of referencesStyleOptions(styles, current)) {
+      dropdown.addOption(value, label);
+    }
+    dropdown.setValue(current);
+  };
+
+  // Zotero installs styles while this tab stays open, so the list re-reads the
+  // data directory on demand instead of only on mount.
   let refresh: ExtraButtonComponent | undefined;
   setting.addExtraButton((button) => {
     refresh = button
       .setIcon("refresh-cw")
       .setTooltip(m.settings_citation_references_style_refresh());
   });
-  setting.addDropdown((control) => {
-    dropdown = control;
-  });
-  const row = referencesStyleRow(ctx.tab, (presentation) => {
-    setting.setDesc(presentation.description);
-    if (!dropdown) return;
-    dropdown.selectEl.replaceChildren();
-    for (const { value, label } of presentation.options)
-      dropdown.addOption(value, label);
-    dropdown.setValue(presentation.selected);
-  });
-  dropdown?.onChange(row.select);
-  refresh?.onClick(row.refresh);
-  return row.close;
-}
 
-export function referencesStyleRow(
-  tab: SettingTabContext["tab"],
-  present: (state: {
-    selected: string;
-    options: ReturnType<typeof referencesStyleOptions>;
-    description: string;
-  }) => void,
-) {
-  let styles: readonly InstalledCslStyle[] = [];
-  let stylesLoaded = false;
-  const valueOf = (settings: Readonly<Settings>) =>
-    settings["note.default-profile"].bindings["citation.references-style"] ??
-    STYLE_DEFAULT;
-  let selected = valueOf(tab.sync(currentSettings));
-  const publish = (value: string) => {
-    selected = value;
-    present({
-      selected,
-      options: referencesStyleOptions(styles, selected),
-      description: referencesStyleDescription(
-        stylesLoaded &&
-          selected !== STYLE_DEFAULT &&
-          !styles.some((style) => style.id === selected),
-      ),
+  setting.addDropdown((d) => {
+    dropdown = d;
+    d.onChange((value) => {
+      void ctx.tab.run(
+        PluginSettings.use((settings) =>
+          updateDefaultLiteratureNoteProfileBindings(settings, {
+            "citation.references-style": value === STYLE_DEFAULT ? null : value,
+          }),
+        ),
+        m.settings_failed_save(),
+      );
     });
-  };
-  publish(selected);
-  const reloads = tab.sync(Queue.unbounded<void>());
-  const close = tab.mount(
+    repopulate(ctx.tab.sync(currentSettings));
+  });
+
+  return ctx.tab.mount(
     Effect.gen(function* () {
       const settings = yield* PluginSettings;
       const pref = yield* ZoteroPref;
+      const reloads = yield* Queue.unbounded<void>();
+      refresh?.onClick(() => Queue.offerUnsafe(reloads, undefined));
 
       yield* Effect.forkScoped(
         paintEach(settings.changes, (current) => {
-          const value = valueOf(current);
-          if (selected !== value) publish(value);
+          if (dropdown && dropdown.getValue() !== selectedValue(current))
+            repopulate(current);
         }),
       );
+      // The list reads the data directory on mount, on Refresh, and when the
+      // directory moves; a newer read drops the one still in flight.
       yield* Stream.merge(
         Stream.make(undefined),
         Stream.merge(resolvedChanged(pref), Stream.fromQueue(reloads)),
       ).pipe(
+        // A failed read keeps the last list, so the row stays live.
         Stream.switchMap(() =>
           Stream.fromEffect(
             installedStyles.pipe(
@@ -130,37 +142,25 @@ export function referencesStyleRow(
           Effect.map(settings.current, (current) => {
             styles = installed;
             stylesLoaded = true;
-            publish(valueOf(current));
+            repopulate(current);
           }),
         ),
       );
     }),
   );
-  return {
-    close,
-    refresh: () => {
-      Queue.offerUnsafe(reloads, undefined);
-    },
-    select: (value: string) => {
-      selected = value;
-      void tab.run(
-        PluginSettings.use((settings) =>
-          updateDefaultLiteratureNoteProfileBindings(settings, {
-            "citation.references-style": value === STYLE_DEFAULT ? null : value,
-          }),
-        ),
-        m.settings_failed_save(),
-      );
-    },
-  };
 }
 
+/** The CSL styles installed in the current Zotero data directory. */
 const installedStyles = Effect.flatMap(zoteroDataDir, (dataDir) =>
   listInstalledStyles(dataDir),
 );
 
-export function referencesStyleDescription(missing: boolean): string {
-  return missing
-    ? m.settings_citation_references_style_warning()
-    : m.settings_citation_references_style_desc();
+export function referencesStyleDescription(missing: boolean): DocumentFragment {
+  const desc = createFragment();
+  desc.append(
+    missing
+      ? m.settings_citation_references_style_warning()
+      : m.settings_citation_references_style_desc(),
+  );
+  return desc;
 }

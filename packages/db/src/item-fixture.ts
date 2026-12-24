@@ -1,9 +1,12 @@
+// A full Item for the tests of @zotlit/db and its consumers, built through the
+// same base-field and Venue rules as a query result.
 import type { ItemFields } from "@zotlit/zotero-types";
 
 import { USER_LIBRARY_ID } from "./lib/constants.ts";
 import { itemBaseFields, resolveVenue } from "./lib/zt-venue.ts";
 import type { BaseItem, Item } from "./queries/items.ts";
 
+/** A minimal full DB item fixture (Hensher2011-shaped defaults), overridable via `fields`/`base`. */
 export function makeItem(
   fields: { itemType: string } & Record<string, string | null>,
   base?: Partial<BaseItem>,
@@ -12,8 +15,8 @@ export function makeItem(
   return {
     itemID: 1,
     libraryID: USER_LIBRARY_ID,
-    key: "XMPLITM3",
-    indexedKey: "XMPLITM3",
+    key: "KX67D9YM",
+    indexedKey: "KX67D9YM",
     dateAdded: Temporal.Instant.from("2024-01-15T10:00:00Z"),
     dateModified: Temporal.Instant.from("2024-01-15T10:00:00Z"),
     creators: [

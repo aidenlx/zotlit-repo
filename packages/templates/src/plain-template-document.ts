@@ -1,4 +1,6 @@
-import { Effect, Result, Schema, SchemaIssue } from "effect";
+// Parser for a plain Template Document: an optional manifest, then one template source.
+
+import * as v from "valibot";
 
 import type { TemplateLanguage } from "./constants.ts";
 import {
@@ -6,15 +8,9 @@ import {
   splitDocumentFrontmatter,
 } from "./document-frontmatter.ts";
 
-const manifestSchema = Schema.Struct({
-  language: Schema.Literals(["liquid", "eta"]).pipe(
-    Schema.withDecodingDefaultKey(Effect.succeed("liquid" as const)),
-  ),
+const manifestSchema = v.strictObject({
+  language: v.optional(v.picklist(["liquid", "eta"]), "liquid"),
 });
-const decodeManifest = Schema.decodeUnknownResult(manifestSchema, {
-  onExcessProperty: "error",
-});
-const formatManifestIssues = SchemaIssue.makeFormatterStandardSchemaV1();
 
 export interface PlainTemplateDocumentManifest {
   readonly language: TemplateLanguage;
@@ -22,7 +18,9 @@ export interface PlainTemplateDocumentManifest {
 
 export interface PlainTemplateDocument {
   readonly manifest: PlainTemplateDocumentManifest;
+  /** The template source below the manifest; the whole document when it carries none. */
   readonly source: string;
+  /** UTF-16 offset of {@link source} in the original document. */
   readonly sourceStart: number;
 }
 
@@ -34,6 +32,7 @@ export class PlainTemplateDocumentError extends Error {
   readonly _tag = "PlainTemplateDocumentError";
   readonly code: PlainTemplateDocumentErrorCode;
   readonly recovery: string;
+  /** UTF-16 offset of the responsible text, so a host can point at it. */
   readonly offset: number;
 
   constructor(
@@ -53,6 +52,11 @@ export class PlainTemplateDocumentError extends Error {
   }
 }
 
+/**
+ * Serialize a plain Template Document — the inverse of
+ * {@link parsePlainTemplateDocument}. The manifest is always written, so a
+ * `source` that opens with its own `---` line survives the round trip.
+ */
 export function formatPlainTemplateDocument(
   source: string,
   language: TemplateLanguage,
@@ -60,6 +64,14 @@ export function formatPlainTemplateDocument(
   return `---\nlanguage: ${language}\n---\n${source}`;
 }
 
+/**
+ * Read the Citation Template or a Shared Partial: a document that is one
+ * template source, optionally opened by a manifest naming its rendering
+ * language. A document with no manifest is Liquid.
+ *
+ * @throws {@link PlainTemplateDocumentError} when an opened manifest has no
+ *   closing fence, holds invalid YAML, or carries a key beyond `language`.
+ */
 export function parsePlainTemplateDocument(
   source: string,
 ): PlainTemplateDocument {
@@ -83,7 +95,9 @@ export function parsePlainTemplateDocument(
   }
 
   const { manifestSource, manifestStart, bodyStart } = split;
-  const result = decodeManifest(
+  const result = v.safeParse(
+    manifestSchema,
+    // An empty manifest names no language, which is the Liquid default.
     parseManifestYaml(
       manifestSource,
       manifestStart,
@@ -99,8 +113,8 @@ export function parsePlainTemplateDocument(
         ),
     ) ?? {},
   );
-  if (Result.isFailure(result)) {
-    const issue = formatManifestIssues(result.failure.issue).issues[0]!;
+  if (!result.success) {
+    const issue = result.issues[0];
     throw new PlainTemplateDocumentError(
       "invalid-manifest",
       `Invalid template document manifest: ${issue.message}`,
@@ -113,7 +127,7 @@ export function parsePlainTemplateDocument(
   }
 
   return {
-    manifest: result.success,
+    manifest: result.output,
     source: source.slice(bodyStart),
     sourceStart: bodyStart,
   };

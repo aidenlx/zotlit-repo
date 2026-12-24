@@ -1,143 +1,40 @@
-import type { Runtime } from "#runtime-table";
-
+// The Obsidian plugins ZotLit publishes, each from a host app of this
+// workspace to its own publish repository. Every fact that differs per plugin
+// lives in its entry here or in its host app's package.json.
 import { RELEASE_REPOSITORY } from "@zotlit/config/repositories";
-import type { ZoneName } from "@zotlit/config/runtime-zones";
 
-import type { PluginProfile } from "./profiles.ts";
-import { bundledPlugin, CONTAINER_PLUGIN } from "./profiles.ts";
-
-import { RUNTIMES } from "#runtime-table";
-
+/** One published plugin. */
 export interface PublishedPlugin {
-  readonly profile: PluginProfile;
+  /**
+   * The host app's folder, relative to the workspace root. Its package.json
+   * holds the version and the manifest fields, and its production build
+   * writes the bundle package into `dist/package/`.
+   */
   readonly app: string;
+  /** The package that carries the plugin's bundle, versioned as the plugin. */
   readonly bundlePackage: string;
+  /** The publish repository, `owner/name`: the plugin's releases and its directory entry. */
   readonly repository: string;
+  /** The plugin's `versions.json`, relative to the workspace root. */
   readonly versions: string;
+  /** The README the publish repository shows, relative to the workspace root. */
   readonly readme: string;
+  /** Whether the publish repository hosts the docs site's Giscus discussions. */
   readonly giscus: boolean;
-  readonly changelog?: string;
-  readonly budget: PluginBudget;
-  readonly runtime: Runtime;
-  readonly moduleLevelRuntime?: Runtime;
-  readonly developmentOnly?: readonly string[];
-}
-
-export const OBSIDIAN_MODULE_ONLY: Runtime = {
-  title: "the obsidian module alone",
-  modules: ["obsidian"],
-  conditions: RUNTIMES.mobileRenderer.conditions,
-};
-
-export interface PluginBudget {
-  readonly mainJsBytes: number;
-  readonly stylesCssBytes: number;
-  readonly startupDailyMs?: number;
-  readonly startupUpdateMs?: number;
 }
 
 export const PUBLISHED_PLUGINS = {
   desktop: {
-    profile: bundledPlugin({
-      resources:
-        "Language Packs, template data JSON Schemas, and the Item Query Schema",
-    }),
     app: "apps/obsidian",
     bundlePackage: "@zotlit/obsidian-plugin",
     repository: RELEASE_REPOSITORY,
     versions: "versions.json",
     readme: "README.md",
     giscus: true,
-    changelog: "https://zotlit.com/changelog/",
-    budget: {
-      mainJsBytes: 5_688_000,
-      stylesCssBytes: 146_143,
-      startupDailyMs: 100,
-      startupUpdateMs: 100,
-    },
-    runtime: RUNTIMES.desktopRenderer,
-    moduleLevelRuntime: RUNTIMES.mobileRenderer,
-    developmentOnly: [
-      "run-replica-benchmark",
-      "replicaBenchmark",
-      "zotlit-development-replica-",
-      "Run replica benchmark",
-      "ctl/manifest",
-      "mobile-fixture-setup.json",
-      "zotlit-zotero-web-api-url",
-      "zotlit-online-library-root",
-      "zotlit-cloud-origins",
-      "A development build sends the online library requests",
-    ],
-  },
-  reader: {
-    profile: bundledPlugin({ resources: "Language Packs" }),
-    app: "apps/reader",
-    bundlePackage: "@zotlit/reader-plugin",
-    repository: "aidenlx/zotlit-reader",
-    versions: "apps/reader/versions.json",
-    readme: "apps/reader/README.md",
-    giscus: false,
-    budget: {
-      mainJsBytes: 1_700_000,
-      stylesCssBytes: 291_892,
-      startupDailyMs: 30,
-      startupUpdateMs: 50,
-    },
-    runtime: OBSIDIAN_MODULE_ONLY,
-  },
-  resources: {
-    profile: CONTAINER_PLUGIN,
-    app: "apps/resources",
-    bundlePackage: "@zotlit/resources-plugin",
-    repository: "aidenlx/zotlit-resources",
-    versions: "apps/resources/versions.json",
-    readme: "apps/resources/README.md",
-    giscus: false,
-    budget: {
-      mainJsBytes: 23_150_000,
-      stylesCssBytes: 0,
-    },
-    runtime: OBSIDIAN_MODULE_ONLY,
   },
 } as const satisfies Record<string, PublishedPlugin>;
 
 export type PublishedPluginName = keyof typeof PUBLISHED_PLUGINS;
 
+/** Where a host app's production build writes the bundle package. */
 export const BUNDLE_PACKAGE_DIR = "dist/package";
-
-export interface BuiltRoot {
-  readonly title: string;
-  readonly app: string;
-  readonly entry: string;
-  readonly zone: ZoneName;
-  readonly runtime: Runtime;
-  readonly output?: string;
-  readonly stylesheet?: string;
-}
-
-export const BUILT_ROOTS = {
-  mobileHost: {
-    title: "mobile host",
-    app: "apps/obsidian",
-    entry: "src/obsidian/mobile/body.ts",
-    zone: "obsidian",
-    runtime: RUNTIMES.mobileRenderer,
-    output: "dist-mobile/main.js",
-    stylesheet: "dist-mobile/styles.css",
-  },
-  floor: {
-    title: "Mobile floor check",
-    app: "apps/obsidian",
-    entry: "src/obsidian/floor.ts",
-    zone: "obsidian",
-    runtime: RUNTIMES.mobileRenderer,
-  },
-  belowFloor: {
-    title: "below-floor notice",
-    app: "apps/obsidian",
-    entry: "src/obsidian/below-floor.ts",
-    zone: "obsidian",
-    runtime: RUNTIMES.mobileRenderer,
-  },
-} as const satisfies Record<string, BuiltRoot>;

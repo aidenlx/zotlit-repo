@@ -23,12 +23,17 @@ import { bindTemplateData } from "./data-handle.ts";
 import { serviceStubs } from "#__fixtures__/service-stubs.ts";
 import { defaults } from "#__fixtures__/settings.ts";
 
+/** My Library, which holds no item. */
 const SEED = `
   insert into version (schema, version) values ('userdata', 129);
   insert into libraries (libraryID, type, version, clientVersion)
     values (1, 'user', 1, 1);
 `;
 
+/**
+ * The handle over `reads`, with plugin settings that count their reads. It
+ * runs through `bridge`, or through a bridge that counts its runs.
+ */
 function handle(
   reads: Context.Context<ZoteroReads>,
   bridge?: Pick<EffectBridge, "runPromise">,
@@ -65,6 +70,7 @@ function handle(
   return { templateData, runs, settingsReads };
 }
 
+/** Zotero reads over a database that holds My Library alone. */
 const memoryReads = Layer.build(
   layerZoteroReads(inProcessClient(layerRcRef(memoryOpener(() => SEED).open))),
 );
@@ -73,18 +79,17 @@ it.effect(
   "loads through the bridge, reading the given settings in place of the plugin's",
   () =>
     Effect.gen(function* () {
-      const memoryReadsResult = yield* memoryReads;
-      const { templateData, runs, settingsReads } = handle(memoryReadsResult);
+      const { templateData, runs, settingsReads } = handle(yield* memoryReads);
 
-      const loadResult = yield* Effect.promise(() =>
-        templateData.load("ABCD2345", "note"),
-      );
-      expect(loadResult).toEqual({ kind: "not-found" });
+      expect(
+        yield* Effect.promise(() => templateData.load("ABCD2345", "note")),
+      ).toEqual({ kind: "not-found" });
       expect(settingsReads.count).toBe(1);
-      const explicitLoad = yield* Effect.promise(() =>
-        templateData.load("ABCD2345", "note", { settings: defaults }),
-      );
-      expect(explicitLoad).toEqual({ kind: "not-found" });
+      expect(
+        yield* Effect.promise(() =>
+          templateData.load("ABCD2345", "note", { settings: defaults }),
+        ),
+      ).toEqual({ kind: "not-found" });
       expect(settingsReads.count).toBe(1);
       expect(runs.count).toBe(2);
     }),
@@ -92,7 +97,7 @@ it.effect(
 
 it.effect("rejects with what failed to read the data", () =>
   Effect.gen(function* () {
-    const unavailable = DbUnavailable.make({ message: "Unavailable" });
+    const unavailable = new DbUnavailable({ message: "Unavailable" });
     const { templateData } = handle(
       Context.make(
         ZoteroReads,
@@ -106,24 +111,23 @@ it.effect("rejects with what failed to read the data", () =>
       Effect.promise(() =>
         load().then(
           () => undefined,
-          (error: unknown) => error,
+          (error) => error,
         ),
       );
-    const rejectedResult = yield* rejected(() =>
-      templateData.load("ABCD2345", "note"),
+    expect(yield* rejected(() => templateData.load("ABCD2345", "note"))).toBe(
+      unavailable,
     );
-    expect(rejectedResult).toBe(unavailable);
-    const citationRejection = yield* rejected(() =>
-      templateData.loadCitation({ key: "ABCD2345" }, "main"),
-    );
-    expect(citationRejection).toBe(unavailable);
+    expect(
+      yield* rejected(() =>
+        templateData.loadCitation({ key: "ABCD2345" }, "main"),
+      ),
+    ).toBe(unavailable);
   }),
 );
 
 it.effect("settles a load after disposal as the bridge does", () =>
   Effect.gen(function* () {
-    const scopeResult = yield* Scope.Scope;
-    const scope = yield* Scope.fork(scopeResult);
+    const scope = yield* Scope.fork(yield* Scope.Scope);
     const reads = yield* Layer.buildWithScope(
       layerZoteroReads(
         inProcessClient(layerRcRef(memoryOpener(() => SEED).open)),
@@ -139,17 +143,18 @@ it.effect("settles a load after disposal as the bridge does", () =>
           (error: unknown) => ({ error }),
         ),
       );
-    const settledResult = yield* settled(() =>
-      templateData.load("ABCD2345", "note"),
+    expect(yield* settled(() => templateData.load("ABCD2345", "note"))).toEqual(
+      { value: { kind: "not-found" } },
     );
-    expect(settledResult).toEqual({ value: { kind: "not-found" } });
 
+    // Unload: the runtime under the bridge, then the services it held.
     yield* Effect.promise(() => bridge[Symbol.asyncDispose]());
     yield* Scope.close(scope, Exit.void);
 
-    const afterDispose = yield* settled(() =>
-      templateData.load("ABCD2345", "note"),
-    );
-    expect(afterDispose).toMatchObject({ error: { _tag: "DbUnavailable" } });
+    // bridge.runPromise runs on the captured context, so the load rejects
+    // with the released reads' own answer.
+    expect(
+      yield* settled(() => templateData.load("ABCD2345", "note")),
+    ).toMatchObject({ error: { _tag: "DbUnavailable" } });
   }),
 );

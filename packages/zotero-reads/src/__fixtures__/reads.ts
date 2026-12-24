@@ -1,3 +1,4 @@
+/** The native service and lease edge over a test's scoped RPC transport. */
 import { Context, Effect, Layer, Stream } from "effect";
 import type { ManagedRuntime, Scope } from "effect";
 import { RpcSchema } from "effect/rpc";
@@ -47,6 +48,7 @@ async function openReads(
   return { runtime, service, close: () => owned.disposeAsync() };
 }
 
+/** Legacy consumer fixtures can construct synchronously; only the test owner awaits ready. */
 export type TestReads = ZoteroReads["Service"] &
   AsyncDisposable & {
     runtime: ManagedRuntime.ManagedRuntime<ZoteroReads, never>;
@@ -67,6 +69,7 @@ export function testReads(
     return (native = runtime.runSync(ZoteroReads));
   });
   const service = Effect.promise(() => loaded);
+  // Calls made by a consumer during fixture startup wait for the real layer.
   const reads: Record<string, unknown> = {};
   for (const [tag, rpc] of ZoteroReadsRpc.requests) {
     if (
@@ -74,6 +77,7 @@ export function testReads(
         "Changes",
         "Snapshot",
         "Refresh",
+        "NotifyExternalChange",
         "Configure",
         "Ping",
       ].includes(tag)
@@ -99,7 +103,7 @@ export function testReads(
             invoke(...args) as Effect.Effect<Effect.Effect<unknown>>,
           );
   }
-  const api = reads as ZoteroReadsApi;
+  const api = reads as unknown as ZoteroReadsApi;
   return {
     ready: loaded.then(() => ({ reads: api, client: api })),
     reads: api,
@@ -116,6 +120,10 @@ export function testReads(
     ),
     snapshot: Effect.flatMap(service, (reads) => reads.snapshot),
     refresh: Effect.flatMap(service, (reads) => reads.refresh),
+    notifyExternalChange: Effect.flatMap(
+      service,
+      (reads) => reads.notifyExternalChange,
+    ),
     changes: Stream.unwrap(Effect.map(service, (reads) => reads.changes)),
     events: Stream.unwrap(Effect.map(service, (reads) => reads.events)),
     acquireRead: async () => acquireReadLease(await loaded, bridge),
@@ -130,39 +138,21 @@ export function testReads(
   };
 }
 
+/** One answer per read a test calls: the read's input in, its result out. */
 export type ReadsAnswers = {
   readonly [K in keyof ZoteroReadsApi]?: (
     input: Parameters<ZoteroReadsApi[K]>[0],
   ) => ReturnType<ZoteroReadsApi[K]>;
 };
 
-export type ClientOverrides = {
-  readonly [K in keyof ZoteroReadsClient]?: (...args: never[]) => unknown;
-};
-
-export function clientOf(overrides: ClientOverrides): ZoteroReadsClient {
-  return overrides as ZoteroReadsClient;
-}
-
-export function overridingClient(
-  client: ZoteroReadsClient,
-  overrides: ClientOverrides,
-): ZoteroReadsClient {
-  return { ...client, ...overrides } as ZoteroReadsClient;
-}
-
-export type ApiOverrides = {
-  readonly [K in keyof ZoteroReadsApi]?: (...args: never[]) => unknown;
-};
-
-export function readsStub(overrides: ApiOverrides): ZoteroReadsApi {
-  return stubService<ZoteroReadsApi>(
-    "ZoteroReadsApi",
-    overrides as Partial<ZoteroReadsApi>,
-  );
-}
-
+/**
+ * A {@link ZoteroReadsApi} that answers the reads in `answers`; any other read
+ * throws.
+ */
 export function readsAnswering(answers: ReadsAnswers): ZoteroReadsApi {
+  // The one cast: the RPC client's methods are generic over their call
+  // options, which a plain function cannot state. ReadsAnswers checks each
+  // answer against its read's input and result.
   return stubService<ZoteroReadsApi>(
     "ZoteroReadsApi",
     answers as Partial<ZoteroReadsApi>,

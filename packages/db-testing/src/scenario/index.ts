@@ -7,6 +7,10 @@ import { gunzipSync } from "node:zlib";
 
 import { seedScenario } from "./seed.ts";
 
+// Test helper: the Item Query scenario on a copy of the Fixture's pristine
+// Zotero 10 database. Separate from `createFixtureSchema` in `../fixtures.ts`,
+// which hand-writes a table subset for the existing query tests.
+
 export {
   BULK_FIFTH_TAG,
   BULK_LIBRARY,
@@ -27,18 +31,42 @@ export {
 export type ScenarioLayout = "highest" | "lowest";
 
 export interface ScenarioDatabaseOptions {
+  /** Add the Annotation Query scenario to the Item scenario. */
   annotations?: boolean;
+  /**
+   * `"memory"` (default) holds the copy in memory. `"temp-directory"` writes it
+   * to `zotero.sqlite` in a new temporary directory that `close` removes.
+   */
   storage?: "memory" | "temp-directory";
+  /**
+   * `"highest"` keeps the pristine Zotero 10 layout. `"lowest"` gives the
+   * lowest supported layout: the columns Zotero added after `userdata` 125 are
+   * dropped and the versions read `userdata` 125 / `compatibility` 7. The
+   * default is the `ZOTLIT_SCENARIO_LAYOUT` environment variable, so a test
+   * project can run a whole scenario on the lowest layout; else `"highest"`.
+   */
   layout?: ScenarioLayout;
 }
 
+/**
+ * An open scenario copy. `db` is the client that the `connect` argument of
+ * {@link openScenarioDatabase} made on `sqlite`, so a test reads the copy
+ * through the driver it tests.
+ */
 export interface ScenarioDatabase<Client> extends Disposable {
   db: Client;
   sqlite: DatabaseSync;
+  /** `":memory:"`, or the file path of the copy. */
   path: string;
   close(): void;
 }
 
+/**
+ * Columns Zotero added after `userdata` 125: the normalized shadow columns of
+ * migration 126 and the `clientVersion` columns of migration 129.
+ *
+ * @see https://github.com/zotero/zotero/blob/10.0.0/chrome/content/zotero/xpcom/schema.js
+ */
 const COLUMNS_AFTER_USERDATA_125 = [
   ["items", "clientVersion"],
   ["itemDataValues", "valueNormalized"],
@@ -56,47 +84,58 @@ const LOWEST_VERSIONS = { userdata: 125, compatibility: 7 } as const;
 
 let pristineBytes: Buffer | undefined;
 
+/**
+ * Open a copy of the Fixture's pristine Zotero 10 database with the Item Query
+ * scenario inserted. Zotero's lookup tables, triggers, and foreign keys are the
+ * ones Zotero made; address scenario rows through `SCENARIO_ITEMS`. `connect`
+ * makes the client of the copy, such as `connectClient` from
+ * `@zotlit/db/client/node`.
+ */
 export function openScenarioDatabase<Client>(
   connect: (sqlite: DatabaseSync) => Client,
   options: ScenarioDatabaseOptions = {},
 ): ScenarioDatabase<Client> {
-  const pristine = readPristine();
+  const pristine = (pristineBytes ??= gunzipSync(
+    readFileSync(pristineTemplatePath()),
+  ));
 
-  using resources = new DisposableStack();
-  let path = ":memory:";
+  let sqlite: DatabaseSync;
+  let path: string;
+  let directory: string | null = null;
   if (options.storage === "temp-directory") {
-    const directory = mkdtempSync(join(tmpdir(), "zotlit-scenario-"));
-    resources.defer(() => rmSync(directory, { recursive: true, force: true }));
+    directory = mkdtempSync(join(tmpdir(), "zotlit-scenario-"));
     path = join(directory, "zotero.sqlite");
     writeFileSync(path, pristine);
+    sqlite = new DatabaseSync(path);
+  } else {
+    path = ":memory:";
+    sqlite = new DatabaseSync(path);
+    sqlite.deserialize(pristine);
   }
-  const sqlite = resources.use(new DatabaseSync(path));
-  if (path === ":memory:") sqlite.deserialize(pristine);
-  seedScenario(sqlite, options.annotations);
-  const layout =
-    options.layout ??
-    (process.env.ZOTLIT_SCENARIO_LAYOUT as ScenarioLayout | undefined);
-  if (layout === "lowest") toLowestLayout(sqlite);
-  const db = connect(sqlite);
-  const held = resources.move();
-  const close = () => held.dispose();
+
+  try {
+    seedScenario(sqlite, options.annotations);
+    const layout =
+      options.layout ??
+      (process.env.ZOTLIT_SCENARIO_LAYOUT as ScenarioLayout | undefined);
+    if (layout === "lowest") toLowestLayout(sqlite);
+  } catch (error) {
+    sqlite.close();
+    if (directory) rmSync(directory, { recursive: true, force: true });
+    throw error;
+  }
+
+  const close = () => {
+    if (sqlite.isOpen) sqlite.close();
+    if (directory) rmSync(directory, { recursive: true, force: true });
+  };
   return {
-    db,
+    db: connect(sqlite),
     sqlite,
     path,
     close,
     [Symbol.dispose]: close,
   };
-}
-
-export function openPristineDatabase(): DatabaseSync {
-  const sqlite = new DatabaseSync(":memory:");
-  sqlite.deserialize(readPristine());
-  return sqlite;
-}
-
-function readPristine(): Buffer {
-  return (pristineBytes ??= gunzipSync(readFileSync(pristineTemplatePath())));
 }
 
 function toLowestLayout(sqlite: DatabaseSync): void {
@@ -110,6 +149,11 @@ function toLowestLayout(sqlite: DatabaseSync): void {
   stamp.run(LOWEST_VERSIONS.compatibility, "compatibility");
 }
 
+/**
+ * The committed template the Fixture build copies (ADR 0022). It lives in
+ * `@zotlit/scripts`, which depends on `@zotlit/db`, so the path resolves from
+ * this package's root instead of through an import.
+ */
 function pristineTemplatePath(): string {
   const packageRoot = dirname(
     createRequire(import.meta.url).resolve("@zotlit/db-testing/package.json"),

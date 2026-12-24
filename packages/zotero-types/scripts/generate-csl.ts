@@ -1,7 +1,8 @@
 import { writeFile } from "node:fs/promises";
 import { join } from "node:path";
 
-import schema from "@zotlit/zotero-types/schema.json" with { type: "json" };
+// oxlint-disable-next-line no-restricted-imports
+import schema from "../zotero-schema/schema.json" with { type: "json" };
 
 interface ZoteroCslSchema {
   readonly version: number;
@@ -15,6 +16,10 @@ interface ZoteroCslSchema {
   };
 }
 
+/**
+ * Two Zotero schema field names are exposed to templates under a
+ * CSL-inspired zt vocabulary name instead of their raw schema name.
+ */
 const ZT_FIELD_RENAMES: Readonly<Record<string, string>> = {
   abstractNote: "abstract",
   publicationTitle: "containerTitle",
@@ -24,6 +29,7 @@ const outputFile = join("src", "csl.ts");
 
 await writeFile(outputFile, render(schema));
 
+/** Object-literal body, one `"key": value,` line per entry. */
 function renderEntries(entries: Iterable<readonly [string, unknown]>): string {
   return Array.from(
     entries,

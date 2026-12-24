@@ -1,25 +1,21 @@
-import type { ExcerptImageContext } from "#core/template/inert-resolvers.ts";
-import type { FileManager, TFile, Vault } from "obsidian";
+// Adapts Obsidian services to the shared side-effect-free resolver core.
+
 import { normalizePath } from "obsidian";
-import TurndownService from "turndown";
+import type { FileManager, TFile, Vault } from "obsidian";
 
 import type { NoteResolvers } from "@zotlit/db";
 import { attachmentAbsPath, resolveAnnotCachePath } from "@zotlit/db/path";
-import type { AttachmentPathContext } from "@zotlit/db/path";
 import { fileUrlLink } from "@zotlit/obsidian-desktop/markdown-link.ts";
 import { creatorSummary } from "@zotlit/plugin-kernel/item-summary.ts";
-import {
-  commentToMarkdown,
-  createCommentTurndown,
-} from "@zotlit/plugin-kernel/turndown/comment.ts";
 import * as m from "@zotlit/plugin-messages/messages.ts";
-
-import { attachmentFileLink } from "./annotation-render.ts";
-
+import type { ZoteroPrefSnapshot } from "@zotlit/plugin-services/core/zotero-pref/service.ts";
 import {
   buildInertNoteResolvers,
   findExistingLitNote,
-} from "#core/template/inert-resolvers.ts";
+} from "@zotlit/workbench/explorer";
+import type { ExcerptImageContext } from "@zotlit/workbench/explorer";
+
+import { attachmentFileLink } from "./annotation-render.ts";
 
 export { findExistingLitNote };
 export type { ExcerptImageContext };
@@ -31,7 +27,7 @@ export interface ObsidianInertNoteResolverDeps {
   };
   fileManager: Pick<FileManager, "generateMarkdownLink">;
   vault: Pick<Vault, "getFileByPath">;
-  zoteroPref: AttachmentPathContext;
+  zoteroPref: Pick<ZoteroPrefSnapshot, "dataDir" | "baseAttachmentPath">;
   sourcePath: string;
   excerptImages: ExcerptImageContext;
 }
@@ -40,7 +36,6 @@ export function buildObsidianInertNoteResolvers(
   deps: ObsidianInertNoteResolverDeps,
 ): NoteResolvers {
   const { dataDir, baseAttachmentPath } = deps.zoteroPref;
-  let turndown: ReturnType<typeof createCommentTurndown> | null = null;
 
   return buildInertNoteResolvers<TFile>({
     noteIndex: deps.noteIndex,
@@ -59,10 +54,6 @@ export function buildObsidianInertNoteResolvers(
         dataDir,
         groupID: annotation.groupID,
       }),
-    commentToMarkdown: (html) => {
-      turndown ??= createCommentTurndown(TurndownService);
-      return commentToMarkdown(turndown, html);
-    },
     authorsShort: creatorSummary,
     fileUrlLink,
     normalizeVaultPath: normalizePath,

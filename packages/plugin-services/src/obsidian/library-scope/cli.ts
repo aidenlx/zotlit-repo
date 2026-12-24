@@ -1,3 +1,9 @@
+// Registers the `zotlit:library-scope` commands with Obsidian's CLI.
+//
+// Command, guide, and diagnostic text is all hardcoded English: an
+// agent-facing contract surface, not localized UI. See
+// apps/obsidian/policies/cli-text.md.
+
 import { Effect, Layer } from "effect";
 import type { CliData } from "obsidian";
 
@@ -6,19 +12,24 @@ import type {
   CliHost,
 } from "@zotlit/obsidian-kit/cli-command.ts";
 import {
+  INVALID_ARGUMENT_HINT,
+  createCliDiagnostics,
+} from "@zotlit/obsidian-kit/cli-diagnostic.ts";
+import {
   catchRejection,
   decodeCliParams,
   noCliParams,
 } from "@zotlit/obsidian-kit/cli-params.ts";
 import type { CliRejection } from "@zotlit/obsidian-kit/cli-params.ts";
 import { PluginHost } from "@zotlit/obsidian-kit/plugin-host.ts";
-import {
-  INVALID_ARGUMENT_HINT,
-  createCliDiagnostics,
-} from "@zotlit/obsidian-kit/worker/cli-diagnostic.ts";
 
 import { LibraryScope } from "./service.ts";
 
+/**
+ * The wire format of the `zotlit:library-scope` commands, versioned on its
+ * own (ADR 0026): a change to this namespace leaves the citations and
+ * Template Workbench contracts untouched.
+ */
 export const CONTRACT_VERSION = 1;
 
 export const LIBRARY_SCOPE_COMMAND = "zotlit:library-scope" as const;
@@ -29,6 +40,10 @@ type LibraryScopeCommand =
   | typeof LIBRARY_SCOPE_COMMAND
   | typeof LIBRARY_SCOPE_GUIDE_COMMAND;
 
+/**
+ * The documented diagnostic codes of this CLI Contract, each defined with
+ * the recovery action its diagnostic carries.
+ */
 const DIAGNOSTIC_HINTS = {
   INVALID_SELECTOR: INVALID_ARGUMENT_HINT,
   DATABASE_UNREADABLE:
@@ -40,6 +55,7 @@ type DiagnosticCode = keyof typeof DIAGNOSTIC_HINTS;
 interface Diagnostic {
   code: DiagnosticCode;
   message: string;
+  /** The recovery action for `code`, taken from `DIAGNOSTIC_HINTS`. */
   hint: string;
   details?: { parameter: string };
 }
@@ -58,9 +74,15 @@ function envelope(command: LibraryScopeCommand, tail: object): string {
 }
 
 interface LibraryScopeCliDeps {
-  libraryScope: Pick<LibraryScope["Service"], "current" | "settled">;
+  libraryScope: Pick<LibraryScope["Service"], "current">;
 }
 
+/**
+ * The `zotlit:library-scope` commands, for e2e: they read the resolved
+ * Library Scope after a Scope Case switch through the plugin's own CLI
+ * Contract surface rather than an internal eval. A dev-build diagnostic port,
+ * never registered in a production build.
+ */
 export const layerLibraryScopeCli: Layer.Layer<
   never,
   never,
@@ -68,8 +90,7 @@ export const layerLibraryScopeCli: Layer.Layer<
 > = __DEV__
   ? Layer.effectDiscard(
       Effect.gen(function* () {
-        const pluginHost = yield* PluginHost;
-        registerLibraryScopeCli(pluginHost, {
+        registerLibraryScopeCli(yield* PluginHost, {
           libraryScope: yield* LibraryScope,
         });
       }),
@@ -101,7 +122,6 @@ function createLibraryScopeHandler(
       command: LIBRARY_SCOPE_COMMAND,
     });
 
-    yield* deps.libraryScope.settled;
     const current = yield* deps.libraryScope.current;
     if (current === null) {
       return envelope(LIBRARY_SCOPE_COMMAND, {
@@ -117,6 +137,7 @@ function createLibraryScopeHandler(
       ok: true,
       mode: current.mode,
       invalid: current.invalid,
+      // `AvailableLibrary` already reports exactly `selector`/`libraryID`/`name`.
       available: current.available,
       unavailable: current.unavailable,
     });
@@ -131,6 +152,7 @@ const guideHandler: CliCommandHandler = (params) =>
     answerRejection(LIBRARY_SCOPE_GUIDE_COMMAND),
   );
 
+/** A rejected request answers its diagnostic envelope. */
 const answerRejection = (command: LibraryScopeCommand) =>
   catchRejection((rejected) => invalidRequest(command, rejected));
 

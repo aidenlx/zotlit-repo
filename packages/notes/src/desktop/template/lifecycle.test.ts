@@ -9,7 +9,6 @@ import { buildRuntime } from "@zotlit/plugin-kernel/effect-layer.ts";
 import { subscribe } from "@zotlit/plugin-kernel/effect-stream.ts";
 import { PluginSettings } from "@zotlit/plugin-services/obsidian/settings/service.ts";
 
-import { TemplateDataError } from "./data.ts";
 import { layerTemplateMigration, TemplateMigration } from "./migration.ts";
 
 import {
@@ -25,8 +24,9 @@ it.effect("a built Template exposes its first loaded template", () =>
       "templates/zotlit-note.liquid.md": "Loaded {{ zt.title }}",
     });
     const template = yield* templateOf(host);
-    const renderResult = yield* template.render("note", { title: "Paper" });
-    expect(renderResult).toBe("Loaded Paper");
+    expect(yield* template.render("note", { title: "Paper" })).toBe(
+      "Loaded Paper",
+    );
   }),
 );
 
@@ -41,13 +41,11 @@ it.effect(
       yield* TestClock.adjust(500);
       const settings = yield* Context.get(context, PluginSettings).current;
       expect(settings["template.folder"]).toBe("Templates");
-      const renderResult = yield* Context.get(context, Template).render(
-        "note",
-        {
+      expect(
+        yield* Context.get(context, Template).render("note", {
           title: "Paper",
-        },
-      );
-      expect(renderResult).toBe("Loaded Paper");
+        }),
+      ).toBe("Loaded Paper");
     }),
 );
 
@@ -66,8 +64,7 @@ it.effect(
       yield* TestClock.adjust(500);
       const current = yield* settings.current;
       expect(current["template.folder"]).toBe("Archive");
-      const renderResult = yield* template.render("note", { title: "Paper" });
-      expect(renderResult).toBe("Second");
+      expect(yield* template.render("note", { title: "Paper" })).toBe("Second");
     }),
 );
 
@@ -88,7 +85,7 @@ it.effect(
         "templates/zotlit-note.liquid.md": "First",
       });
       const stack = yield* Effect.acquireDisposable(
-        Effect.promise(async () => new AsyncDisposableStack()),
+        Effect.tryPromise(async () => new AsyncDisposableStack()),
       );
       const context = yield* Effect.context<never>();
       const runtime = buildRuntime(
@@ -114,6 +111,8 @@ it.effect(
         if (++compilations === 1) throw new Error("compile listener failed");
       });
       yield* Queue.take(received);
+      // Concurrent folder rebuilds coalesce. Chain the second reconciliation
+      // as soon as the first completes so both actual changes are observable.
       const both = template.bridge
         .runPromise(template.refresh)
         .then(() => template.bridge.runPromise(template.refresh));
@@ -158,24 +157,21 @@ it.effect("published vault edits reconcile on the Effect Clock", () =>
       .waitUntilSettled(1000)
       .pipe(Effect.forkChild);
     yield* TestClock.adjust(500);
-    const settledResult = yield* Fiber.join(settled);
-    expect(settledResult).toBe("settled");
-    const renderResult = yield* template.render("note", {});
-    expect(renderResult).toBe("After");
+    expect(yield* Fiber.join(settled)).toBe("settled");
+    expect(yield* template.render("note", {})).toBe("After");
   }),
 );
 
 it.effect("startup failure settles into the init-failed state", () =>
   Effect.gen(function* () {
     const host = createTemplateHost();
+    // The first folder read of startup's template scan throws.
     vi.spyOn(host.vault, "getFolderByPath").mockImplementationOnce(() => {
       throw new Error("vault unavailable");
     });
     const template = yield* templateOf(host);
-    const loaded = yield* template.loaded;
-    expect(loaded).toBe(false);
-    const waitUntilSettledResult = yield* template.waitUntilSettled(500);
-    expect(waitUntilSettledResult).toBe("init-failed");
+    expect(yield* template.loaded).toBe(false);
+    expect(yield* template.waitUntilSettled(500)).toBe("init-failed");
   }),
 );
 
@@ -184,7 +180,7 @@ it.effect("runtime disposal waits for a document write that has started", () =>
     const host = createTemplateHost();
     const context = yield* Effect.context<never>();
     const stack = yield* Effect.acquireDisposable(
-      Effect.promise(async () => new AsyncDisposableStack()),
+      Effect.tryPromise(async () => new AsyncDisposableStack()),
     );
     const runtime = buildRuntime(
       templateOver(host).pipe(
@@ -204,6 +200,7 @@ it.effect("runtime disposal waits for a document write that has started", () =>
       await writing.promise;
       return create(path, source);
     });
+    // Unload stops the waiting caller; the write itself finishes.
     const created = expect(
       template.bridge.runPromise(
         template.createPartial("authors", { source: "Authors" }),
@@ -214,9 +211,10 @@ it.effect("runtime disposal waits for a document write that has started", () =>
     const closing = runtime.dispose().then(() => {
       disposed = true;
     });
-    yield* Effect.promise(() => created);
+    yield* TestClock.adjust(0);
     expect(disposed).toBe(false);
     writing.resolve();
+    yield* Effect.promise(() => created);
     yield* Effect.promise(() => closing);
     expect(disposed).toBe(true);
     expect(host.vault.contents.get("templates/zotlit-partial.authors.md")).toBe(
@@ -225,12 +223,14 @@ it.effect("runtime disposal waits for a document write that has started", () =>
   }),
 );
 
+// The unpack writes through the engine's own runner, which must stay open
+// until the write's Scope has closed.
 it.effect("runtime disposal waits for a partial unpack that has started", () =>
   Effect.gen(function* () {
     const host = createTemplateHost();
     const context = yield* Effect.context<never>();
     const stack = yield* Effect.acquireDisposable(
-      Effect.promise(async () => new AsyncDisposableStack()),
+      Effect.tryPromise(async () => new AsyncDisposableStack()),
     );
     const runtime = buildRuntime(
       templateOver(host).pipe(
@@ -263,9 +263,10 @@ it.effect("runtime disposal waits for a partial unpack that has started", () =>
     const closing = runtime.dispose().then(() => {
       disposed = true;
     });
-    yield* Effect.promise(() => unpacked);
+    yield* TestClock.adjust(0);
     expect(disposed).toBe(false);
     writing.resolve();
+    yield* Effect.promise(() => unpacked);
     yield* Effect.promise(() => closing);
     expect(
       host.vault.contents.has("templates/zotlit-partial.venue-line.md"),
@@ -285,7 +286,7 @@ it.effect(
       const openPrompt = vi.fn();
       const context = yield* Effect.context<never>();
       const stack = yield* Effect.acquireDisposable(
-        Effect.promise(async () => new AsyncDisposableStack()),
+        Effect.tryPromise(async () => new AsyncDisposableStack()),
       );
       const runtime = buildRuntime(
         layerTemplateMigration({
@@ -302,11 +303,13 @@ it.effect(
       const migration = Object.assign(runtime.runSync(TemplateMigration), {
         bridge: effectBridge(runtime),
       });
+      // The migration, and the template folder's case.
       expect(callbacks).toHaveLength(2);
       yield* Effect.promise(() => runtime.dispose());
       host.vault.addFile("templates/zotlit-note.liquid.md", "Late inventory");
       for (const callback of callbacks) callback();
       const aborted = { name: "AbortError" };
+      // A closed migration has nothing to settle: the answer is at once.
       yield* Effect.promise(() =>
         migration.bridge.runPromise(migration.whenSettled),
       );
@@ -350,13 +353,10 @@ it.effect("a later folder change supersedes a pending folder read", () =>
     yield* Queue.take(started);
     yield* settings.update({ "template.folder": "latest" });
     yield* Queue.take(changes);
-    const renderResult = yield* template.render("note", {});
-    expect(renderResult).toBe("Latest");
+    expect(yield* template.render("note", {})).toBe("Latest");
     slow.resolve("Slow");
-    const waitUntilSettledResult = yield* template.waitUntilSettled(500);
-    expect(waitUntilSettledResult).toBe("settled");
-    const afterSettle = yield* template.render("note", {});
-    expect(afterSettle).toBe("Latest");
+    expect(yield* template.waitUntilSettled(500)).toBe("settled");
+    expect(yield* template.render("note", {})).toBe("Latest");
   }),
 );
 
@@ -391,8 +391,7 @@ it.effect("settlement includes an edit queued during a slow flush", () =>
     yield* TestClock.adjust(500);
     yield* Queue.take(started);
     second.resolve("Second edit");
-    const settledRenderResult = yield* Fiber.join(settledRender);
-    expect(settledRenderResult).toBe("Second edit");
+    expect(yield* Fiber.join(settledRender)).toBe("Second edit");
   }),
 );
 
@@ -415,8 +414,9 @@ it.effect.each(["loaded", "init-failed"] as const)(
         Effect.forkChild,
       );
       yield* TestClock.adjust(10);
-      const firstResult = yield* Fiber.join(first);
-      const replay = Option.getOrThrow(Option.getOrThrow(firstResult));
+      const replay = Option.getOrThrow(
+        Option.getOrThrow(yield* Fiber.join(first)),
+      );
       expect(replay.state).toBe(state);
       if (state === "loaded")
         expect(replay.compileErrors.has("note")).toBe(true);
@@ -433,7 +433,7 @@ it.effect("a stalled source read does not block runtime disposal", () =>
     });
     const context = yield* Effect.context<never>();
     const stack = yield* Effect.acquireDisposable(
-      Effect.promise(async () => new AsyncDisposableStack()),
+      Effect.tryPromise(async () => new AsyncDisposableStack()),
     );
     const runtime = buildRuntime(
       templateOver(host).pipe(
@@ -478,27 +478,26 @@ it.effect("Template keeps tagged render, conversion, and vault failures", () =>
     expectTypeOf<Effect.Error<ReturnType<typeof template.render>>>().toExtend<{
       readonly _tag: string;
     }>();
-    const error = yield* Effect.flip(template.render("missing", {}));
-    expect(error).toMatchObject({
+    expect(yield* Effect.flip(template.render("missing", {}))).toMatchObject({
       _tag: "TemplateError",
       templateName: "missing",
     });
-    const conversionError = yield* Effect.flip(
-      template.convertLegacyLiteratureNoteTemplates({
-        note: {},
-        filename: {},
-      }),
-    );
-    expect(conversionError).toMatchObject({
+    expect(
+      yield* Effect.flip(
+        template.convertLegacyLiteratureNoteTemplates({
+          note: {},
+          filename: {},
+        }),
+      ),
+    ).toMatchObject({
       _tag: "LegacyTemplateConversionError",
       code: "unsupported-legacy-template",
     });
     const cause = new Error("vault read failed");
     host.vault.cachedRead.mockRejectedValueOnce(cause);
-    const vaultError = yield* Effect.flip(
-      template.getTemplateSource("filename"),
-    );
-    expect(vaultError).toMatchObject({
+    expect(
+      yield* Effect.flip(template.getTemplateSource("filename")),
+    ).toMatchObject({
       _tag: "VaultError",
       cause,
     });
@@ -515,8 +514,7 @@ it.effect(
       const cause = new Error("verification data unavailable");
       const services = yield* Layer.build(
         layerTemplateMigration({
-          loadVerificationData: () =>
-            Effect.fail(TemplateDataError.make({ cause })),
+          loadVerificationData: () => Effect.fail(cause),
           openPrompt: () => {},
         }).pipe(
           Layer.provideMerge(templateOver(host)),
@@ -527,8 +525,7 @@ it.effect(
       expectTypeOf<Effect.Error<typeof migration.convert>>().toExtend<{
         readonly _tag: string;
       }>();
-      const convertResult = yield* migration.convert;
-      expect(convertResult).toMatchObject({
+      expect(yield* migration.convert).toMatchObject({
         outcome: "refused",
         diagnostic: {
           code: "conversion-failed",
@@ -544,7 +541,7 @@ it.effect("unload interrupts a reconcile in flight", () =>
     const host = createTemplateHost({ [path]: "Loaded" });
     const context = yield* Effect.context<never>();
     const stack = yield* Effect.acquireDisposable(
-      Effect.promise(async () => new AsyncDisposableStack()),
+      Effect.tryPromise(async () => new AsyncDisposableStack()),
     );
     const runtime = buildRuntime(
       templateOver(host).pipe(
@@ -567,7 +564,7 @@ it.effect("unload interrupts a reconcile in flight", () =>
     yield* Queue.take(started);
     yield* Effect.promise(() => runtime.dispose());
     stalled.resolve("Late source");
-    yield* Effect.promise(() => stalled.promise);
+    yield* TestClock.adjust(0);
     expect(template.bridge.runSync(template.render("note", {}))).toBe("Loaded");
   }),
 );
@@ -584,8 +581,7 @@ it.effect.each(["citation", "partial"] as const)(
         kind === "citation"
           ? template.materializeCitationTemplate
           : template.createPartial("authors");
-      const error = yield* Effect.flip(writing);
-      expect(error).toMatchObject({
+      expect(yield* Effect.flip(writing)).toMatchObject({
         _tag: "VaultError",
         operation: "create",
         cause,

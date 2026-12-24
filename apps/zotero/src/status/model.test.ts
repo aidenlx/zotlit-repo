@@ -1,5 +1,6 @@
-import type { WalCheckpointStatus } from "#notify/freshness.ts";
 import { describe, expect, it } from "vitest";
+
+import type { WalCheckpointStatus } from "@/notify/freshness.ts";
 
 import { databaseStatusMenuModel } from "./model.ts";
 

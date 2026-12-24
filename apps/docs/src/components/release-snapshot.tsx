@@ -1,43 +1,33 @@
-import type { ReleaseSnapshot } from "#lib/release-data.ts";
-import { queryOptions, useSuspenseQuery } from "@tanstack/react-query";
-import { createServerFn } from "@tanstack/react-start";
-import type { ReactNode } from "react";
-import { createContext, use } from "react";
+// The release facts an install page's body reads.
+//
+// `<VersionLedger>` and `<XpiDownload>` are written into the MDX, far below the
+// route that loads their data, so the snapshot travels as context rather than
+// as props. A page that carries no snapshot — every docs page but the two
+// install pages — leaves the value null, and both components render their
+// documented degraded form. The provider refreshes the baked snapshot from
+// `/api/release-snapshot`; the behaviour lives in
+// `src/lib/use-baked-then-fresh.ts`.
 
-import { keepLastGood } from "#lib/keep-last-good.ts";
-import { getReleaseSnapshot } from "#lib/release-data.ts";
-import { hasReleaseFacts } from "#lib/release-facts.ts";
+import { createContext, use } from "react";
+import type { ReactNode } from "react";
+
+import type { ReleaseSnapshot } from "@/lib/release-data.ts";
+import { useBakedThenFresh } from "@/lib/use-baked-then-fresh.ts";
 
 const SnapshotContext = createContext<ReleaseSnapshot | null>(null);
 
-const loadReleaseSnapshot = createServerFn({ method: "GET" }).handler(() =>
-  getReleaseSnapshot(),
-);
-
-export const releaseSnapshotQuery = queryOptions({
-  queryKey: ["github", "release-snapshot"],
-  queryFn: keepLastGood(() => loadReleaseSnapshot(), hasReleaseFacts),
-});
-
-function ReleaseSnapshotProvider({ children }: { children: ReactNode }) {
-  const { data } = useSuspenseQuery(releaseSnapshotQuery);
-  return <SnapshotContext value={data}>{children}</SnapshotContext>;
-}
-
-export function WithReleaseSnapshot({
-  needsReleaseSnapshot,
+export function ReleaseSnapshotProvider({
+  snapshot,
   children,
 }: {
-  needsReleaseSnapshot: boolean;
+  snapshot: ReleaseSnapshot | null;
   children: ReactNode;
 }) {
-  return needsReleaseSnapshot ? (
-    <ReleaseSnapshotProvider>{children}</ReleaseSnapshotProvider>
-  ) : (
-    children
-  );
+  const value = useBakedThenFresh("/api/release-snapshot", snapshot);
+  return <SnapshotContext value={value}>{children}</SnapshotContext>;
 }
 
+/** The page's release facts, or null when the page carries none. */
 export function useReleaseSnapshot(): ReleaseSnapshot | null {
   return use(SnapshotContext);
 }

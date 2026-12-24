@@ -10,8 +10,8 @@ import {
   References,
   Stream,
 } from "effect";
+import { TFile } from "obsidian";
 import type { App } from "obsidian";
-import { SuggestModal, TFile } from "obsidian";
 import { describe, expect, vi } from "vitest";
 
 import { CitationLookup } from "@zotlit/citations/obsidian/citation-index/lookup-service.ts";
@@ -28,6 +28,7 @@ import type {
 } from "@zotlit/notes/desktop/note-feature/creation-planning.ts";
 import type { CreationProfileSelection } from "@zotlit/notes/desktop/note-feature/index.ts";
 import { NoteFeature } from "@zotlit/notes/desktop/note-feature/service.ts";
+import { openLiteratureNoteProfile } from "@zotlit/notes/desktop/profile/profile-picker.ts";
 import type { LiteratureNoteProfileChoice } from "@zotlit/notes/desktop/profile/profile-picker.ts";
 import { Profile } from "@zotlit/notes/obsidian/profile/service.ts";
 import { Template } from "@zotlit/notes/obsidian/template/service.ts";
@@ -43,8 +44,6 @@ import { LibraryScope } from "@zotlit/plugin-services/obsidian/library-scope/ser
 import { createNoteHost } from "@zotlit/plugin-services/obsidian/note-index/__fixtures__.ts";
 import { layerNoteIndex } from "@zotlit/plugin-services/obsidian/note-index/service.ts";
 import { PluginSettings } from "@zotlit/plugin-services/obsidian/settings/service.ts";
-import { objectContaining } from "@zotlit/shared/__fixtures__/matchers";
-import { cannotFail } from "@zotlit/shared/cannot-fail";
 import { lookupAnswerFor } from "@zotlit/zotero-reads/__fixtures__/citation-lookup.ts";
 import {
   inProcessClient,
@@ -64,8 +63,8 @@ import type { ResolvedLibraryScope } from "@zotlit/zotero-reads/contract/library
 import { DbUnavailable } from "@zotlit/zotero-reads/contract/rpc.ts";
 import { layerRcRef } from "@zotlit/zotero-reads/worker/connection.ts";
 
-import { layerSettings } from "#obsidian/settings/layer.ts";
-import { defaults } from "#obsidian/settings/schema.ts";
+import { layerSettings } from "@/services/settings/layer.ts";
+import { defaults } from "@/services/settings/schema.ts";
 
 const MY_LIBRARY: AvailableLibrary = {
   selector: { type: "personal" },
@@ -85,22 +84,30 @@ const BOTH_LIBRARIES: ResolvedLibraryScope = {
 };
 
 interface EditorOptions {
+  /** Each Literature Note's path and the Item key it carries. */
   notes?: Record<string, string>;
+  /** What each citekey resolves to; any other key is missing. */
   resolutions?: Record<string, CitekeyResolution>;
+  /** The Items the database holds. */
   works?: readonly SeededWork[];
+  /** How the Note Feature plans the creation of a note. */
   planCreations?: NoteFeature["Service"]["planCreations"];
+  /** The database state the editor reads. */
   readsState?: ZoteroReadsState["state"];
-  readsServed?: boolean;
 }
 
+/**
+ * The Citekey Editor over the real Note Index on an in-memory vault, the real
+ * settings and Zotero reads over a fixture database (My Library and the Shared
+ * group: group 7, Library 4), and a Citation Lookup that answers from
+ * `resolutions`.
+ */
 const openEditor = Effect.fnUntraced(function* ({
   notes = {},
   resolutions = {},
   works = [],
-  planCreations = () =>
-    cannotFail("No note is planned", "planCreations was called"),
+  planCreations = () => Effect.die(new Error("No note is planned")),
   readsState = "ready",
-  readsServed = false,
 }: EditorOptions = {}) {
   const host = createNoteHost(
     Object.fromEntries(
@@ -123,10 +130,15 @@ const openEditor = Effect.fnUntraced(function* ({
         return lookupAnswerFor(citekeys, resolutions, "test");
       }),
   });
-  const contextResult = yield* Layer.build(
-    layerZoteroReads(inProcessClient(layerRcRef(memoryOpener(() => sql).open))),
+  // The real reads over the fixture database, in the state the test names.
+  const { reads, snapshot } = Context.get(
+    yield* Layer.build(
+      layerZoteroReads(
+        inProcessClient(layerRcRef(memoryOpener(() => sql).open)),
+      ),
+    ),
+    ZoteroReads,
   );
-  const { reads, snapshot } = Context.get(contextResult, ZoteroReads);
   const context = yield* Layer.build(
     layerCitekeyEditor.pipe(
       Layer.provide(
@@ -138,6 +150,7 @@ const openEditor = Effect.fnUntraced(function* ({
       ),
       Layer.provide(
         Layer.mergeAll(
+          // The Profile dialogs' own services: no case opens a dialog.
           Layer.mock(Profile, {}),
           Layer.mock(Template, {}),
           Layer.succeed(
@@ -159,7 +172,6 @@ const openEditor = Effect.fnUntraced(function* ({
             snapshot,
             current: Effect.succeed({
               state: readsState,
-              ...(readsServed && { served: true }),
               error: null,
               moved: false,
               dbFileMissing: false,
@@ -193,6 +205,7 @@ const openEditor = Effect.fnUntraced(function* ({
     editor,
     settings,
     events,
+    /** Completes once `count` more events have reached `events`. */
     received: (count: number) => Queue.takeN(arrivals, count),
     workspace,
     citekeysRead,
@@ -213,8 +226,10 @@ function created(path: string): TFile {
 describe("CitekeyEditor note creation", () => {
   it.effect("opens the note the creation flow made in the requested pane", () =>
     Effect.gen(function* () {
-      const asked = Promise.withResolvers<ProfilePicker>();
-      using pickers = profilePickers((picker) => asked.resolve(picker));
+      const choice = Promise.withResolvers<
+        LiteratureNoteProfileChoice | undefined
+      >();
+      pickerAnswers(() => choice.promise);
       const { planCreations, create } = planning();
       const { editor, workspace } = yield* openEditor({
         resolutions: { paper2024: { kind: "unique", item: paper } },
@@ -225,20 +240,17 @@ describe("CitekeyEditor note creation", () => {
       const opening = yield* editor
         .openCitekey("paper2024", "tab")
         .pipe(Effect.forkScoped);
-      const picker = yield* Effect.promise(() => asked.promise);
-      expect(planCreations.mock.calls).toHaveLength(1);
-      expect(pickers).toHaveBeenCalledOnce();
+      yield* Effect.promise(async () => {
+        await expect.poll(() => planCreations.mock.calls).toHaveLength(1);
+        await expect
+          .poll(() => vi.mocked(openLiteratureNoteProfile).mock.calls)
+          .toHaveLength(1);
+      });
       expect(planCreations.mock.calls[0]?.[0]).toEqual(["PAPER234"]);
       expect(create).not.toHaveBeenCalled();
       expect(workspace.opened).toEqual([]);
 
-      const choices = yield* Effect.promise(async () =>
-        picker.getSuggestions(""),
-      );
-      picker.selectSuggestion(
-        choices.find(({ id }) => id === books)!,
-        stubService<MouseEvent>("MouseEvent", {}),
-      );
+      choice.resolve({ id: books, label: "Books" });
       yield* Fiber.join(opening);
       expect(create).toHaveBeenCalledOnce();
       expect(workspace.opened).toEqual([
@@ -254,7 +266,7 @@ describe("CitekeyEditor note creation", () => {
 
   it.effect("keeps hover read-only and a cancelled creation silent", () =>
     Effect.gen(function* () {
-      using _pickers = profilePickers((picker) => picker.close());
+      pickerAnswers(async () => undefined);
       const { planCreations, create } = planning();
       const { editor, workspace, events } = yield* openEditor({
         resolutions: { paper2024: { kind: "unique", item: paper } },
@@ -265,8 +277,7 @@ describe("CitekeyEditor note creation", () => {
         paper2024: { kind: "unique", item: paper },
       });
 
-      const hoverNotePath = yield* editor.hoverNotePath("paper2024", answer);
-      expect(hoverNotePath).toBeNull();
+      expect(yield* editor.hoverNotePath("paper2024", answer)).toBeNull();
       expect(planCreations).not.toHaveBeenCalled();
 
       yield* editor.openCitekey("paper2024", false);
@@ -281,7 +292,7 @@ describe("CitekeyEditor note creation", () => {
     "logs a failed creation and opens nothing, as a cancelled one",
     () =>
       Effect.gen(function* () {
-        const refused = DbUnavailable.make({ message: "the read failed" });
+        const refused = new DbUnavailable({ message: "the read failed" });
         const { editor, workspace, events } = yield* openEditor({
           resolutions: { paper2024: { kind: "unique", item: paper } },
           works: [{ itemID: paper.itemID, key: paper.key }],
@@ -310,7 +321,7 @@ describe("CitekeyEditor note creation", () => {
         expect(errors).toEqual([
           {
             message: "Cannot create the citekey note",
-            annotations: objectContaining({
+            annotations: expect.objectContaining({
               indexedKey: "PAPER234",
               error: refused,
             }),
@@ -323,7 +334,7 @@ describe("CitekeyEditor note creation", () => {
     "creates the note of an exact ambiguous-citekey candidate at once under a match-selected Profile, without resolving the key",
     () =>
       Effect.gen(function* () {
-        using pickers = profilePickers();
+        vi.mocked(openLiteratureNoteProfile).mockReset();
         const { planCreations, create } = planning({
           selector: books,
           source: "match",
@@ -341,7 +352,7 @@ describe("CitekeyEditor note creation", () => {
         );
 
         expect(citekeysRead).toEqual([]);
-        expect(pickers).not.toHaveBeenCalled();
+        expect(openLiteratureNoteProfile).not.toHaveBeenCalled();
         expect(create).toHaveBeenCalledOnce();
         expect(
           workspace.opened.map(({ linktext, newLeaf }) => [linktext, newLeaf]),
@@ -361,8 +372,7 @@ describe("CitekeyEditor navigation", () => {
         paper2024: { kind: "unique", item: paper },
       });
 
-      const hoverNotePath = yield* editor.hoverNotePath("paper2024", answer);
-      expect(hoverNotePath).toBe("Paper.md");
+      expect(yield* editor.hoverNotePath("paper2024", answer)).toBe("Paper.md");
       yield* editor.openCitekey("paper2024", "split");
       expect(
         workspace.opened.map(({ linktext, newLeaf }) => [linktext, newLeaf]),
@@ -403,26 +413,6 @@ describe("CitekeyEditor navigation", () => {
       }),
   );
 
-  it.effect(
-    "answers from the database while a degraded source still serves a client",
-    () =>
-      Effect.gen(function* () {
-        const { editor, events, received } = yield* openEditor({
-          readsState: "degraded",
-          readsServed: true,
-        });
-
-        yield* editor.openCitekey("nobody2024", false);
-        yield* editor.openIndexedKey("GONE2345", false);
-        yield* received(2);
-
-        expect(events).toEqual([
-          { _tag: "citekey-not-found", citekey: "nobody2024" },
-          { _tag: "item-unavailable", reason: "item" },
-        ]);
-      }),
-  );
-
   it.effect("reports an Indexed Key the database holds no Item for", () =>
     Effect.gen(function* () {
       const { editor, events, received } = yield* openEditor();
@@ -439,16 +429,13 @@ describe("CitekeyEditor navigation", () => {
     () =>
       Effect.gen(function* () {
         const { editor, settings } = yield* openEditor();
-        const navigationEnabled = yield* editor.navigationEnabled;
-        expect(navigationEnabled).toBe(false);
+        expect(yield* editor.navigationEnabled).toBe(false);
 
         yield* settings.update({ "citation.open-as-links": true });
-        const afterLinksOn = yield* editor.navigationEnabled;
-        expect(afterLinksOn).toBe(true);
+        expect(yield* editor.navigationEnabled).toBe(true);
 
         yield* settings.update({ "citation.pandoc-citations": false });
-        const afterPandocOff = yield* editor.navigationEnabled;
-        expect(afterPandocOff).toBe(false);
+        expect(yield* editor.navigationEnabled).toBe(false);
       }),
   );
 });
@@ -496,8 +483,8 @@ describe("CitekeyEditor ambiguous citation keys", () => {
         expect(workspace.opened).toEqual([]);
         expect(events).toHaveLength(1);
         const [event] = events;
-        expect(event?._tag).toBe("citekey-ambiguous");
-        if (event?._tag !== "citekey-ambiguous") return;
+        if (event?._tag !== "citekey-ambiguous")
+          throw new Error("Expected an ambiguous citekey report");
         expect(event.ambiguous).toMatchObject({
           citekey: "doe2024",
           pane: false,
@@ -523,6 +510,8 @@ describe("CitekeyEditor ambiguous citation keys", () => {
       }),
   );
 
+  // The page preview would have to pick one of the candidates to show, so it
+  // shows none of them: a hover implies no identity the key does not carry.
   it.effect("previews no note for a citekey that names several Items", () =>
     Effect.gen(function* () {
       const { editor } = yield* openEditor({
@@ -531,8 +520,7 @@ describe("CitekeyEditor ambiguous citation keys", () => {
       });
       const answer = lookupAnswerFor(["doe2024"], { doe2024: AMBIGUOUS });
 
-      const hoverNotePath = yield* editor.hoverNotePath("doe2024", answer);
-      expect(hoverNotePath).toBeNull();
+      expect(yield* editor.hoverNotePath("doe2024", answer)).toBeNull();
     }),
   );
 
@@ -549,8 +537,8 @@ describe("CitekeyEditor ambiguous citation keys", () => {
         yield* received(1);
         citekeysRead.length = 0;
         const [event] = events;
-        expect(event?._tag).toBe("citekey-ambiguous");
-        if (event?._tag !== "citekey-ambiguous") return;
+        if (event?._tag !== "citekey-ambiguous")
+          throw new Error("Expected an ambiguous citekey report");
 
         yield* editor.openCandidate(event.ambiguous.candidates[1]!, "tab");
 
@@ -562,23 +550,29 @@ describe("CitekeyEditor ambiguous citation keys", () => {
   );
 });
 
-type ProfilePicker = SuggestModal<LiteratureNoteProfileChoice>;
+vi.mock("@zotlit/notes/desktop/profile/profile-picker.ts", () => ({
+  openLiteratureNoteProfile: vi.fn(),
+}));
 
-function profilePickers(onOpen: (picker: ProfilePicker) => void = () => {}) {
-  const open = Reflect.get<ProfilePicker, "open">(
-    SuggestModal.prototype,
-    "open",
+/** The picker answers what `answer` gives, as the user would. */
+function pickerAnswers(
+  answer: () => Promise<LiteratureNoteProfileChoice | undefined>,
+) {
+  vi.mocked(openLiteratureNoteProfile).mockReset();
+  vi.mocked(openLiteratureNoteProfile).mockImplementation(
+    (_app, _options, resolve) => {
+      void answer().then(resolve);
+      return { close: () => {} };
+    },
   );
-  return vi.spyOn(SuggestModal.prototype, "open").mockImplementation(function (
-    this: ProfilePicker,
-  ) {
-    open.call(this);
-    onOpen(this);
-  });
 }
 
 const books = "Bk3Qn7XvT2Lp" as ProfileId;
 
+/**
+ * A Note Feature plan of `selection` for every Item: Default and Books, whose
+ * create writes Books/Paper.md.
+ */
 function planning(
   selection: CreationProfileSelection = {
     selector: "default",

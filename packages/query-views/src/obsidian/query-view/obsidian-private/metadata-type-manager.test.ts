@@ -1,25 +1,20 @@
 import type { App, EventRef, MetadataTypeManager } from "obsidian";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 
-import { forwardLogRecords } from "@zotlit/plugin-kernel/__fixtures__/log-capture.ts";
 import { stubService } from "@zotlit/plugin-kernel/__fixtures__/service-stub.ts";
 
 import { assignedWidget, onTypesChanged } from "./metadata-type-manager.ts";
 
 const warn = vi.hoisted(() => vi.fn());
-let forwarding: Disposable;
-beforeEach(() => {
-  forwarding = forwardLogRecords((record) => {
-    if (record.level === "warning") warn(record.rawMessage, record.properties);
-  });
-});
-afterEach(() => forwarding[Symbol.dispose]());
+vi.mock("@zotlit/plugin-kernel/log.ts", () => ({
+  getLogger: () => ({ trace: vi.fn(), debug: vi.fn(), info: vi.fn(), warn }),
+}));
 
 beforeEach(() => warn.mockClear());
 
+/** A type manager as Obsidian 1.14.4 keeps it, with `types.json` as given. */
 function manager(types: Record<string, string>) {
   const listeners = new Set<(name: string) => void>();
-  const callbacks = new WeakMap<EventRef, (name: string) => void>();
   return {
     getAssignedWidget: (name: string) => {
       const found = Object.entries(types).find(
@@ -29,14 +24,15 @@ function manager(types: Record<string, string>) {
     },
     on: vi.fn((_event: "changed", cb: (name: string) => void) => {
       listeners.add(cb);
-      const ref: EventRef = {};
-      callbacks.set(ref, cb);
+      const ref = { cb };
       return ref;
     }),
     offref: vi.fn((eventRef: EventRef) => {
-      const callback = callbacks.get(eventRef);
+      const callback = (eventRef as unknown as { cb?: (name: string) => void })
+        .cb;
       if (callback) listeners.delete(callback);
     }),
+    /** Assign a type, as `setType` does. */
     setType(name: string, widget: string) {
       types[name] = widget;
       for (const cb of listeners) cb(name.toLowerCase());

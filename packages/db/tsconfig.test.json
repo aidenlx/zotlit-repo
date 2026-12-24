@@ -1,13 +1,7 @@
 {
   "extends": "./tsconfig.lib.json",
   "compilerOptions": {
-    "noEmit": true,
-    "plugins": [
-      {
-        "name": "@effect/language-service",
-        "allowedUnstableApis": ["@effect/vitest"]
-      }
-    ]
+    "noEmit": true
   },
   "include": ["./src/**/*.ts", "./drizzle/**/*.ts"],
   "exclude": ["./node_modules"]

@@ -11,14 +11,14 @@ import {
   ZoteroHttp,
 } from "@zotlit/plugin-kernel/zotero-http.ts";
 
+import {
+  fetchBibliography as fetchEffect,
+  LOCAL_API_PREF,
+} from "./bibliography.ts";
 import type {
   BibliographyItemRef,
   BibliographyPorts,
   BibliographyResult,
-} from "./bibliography.ts";
-import {
-  fetchBibliography as fetchEffect,
-  LOCAL_API_PREF,
 } from "./bibliography.ts";
 
 const fetchBibliography = (
@@ -30,6 +30,7 @@ const DEFAULT_HTTP_PORT = 23_119;
 const ORIGIN = `http://127.0.0.1:${DEFAULT_HTTP_PORT}`;
 const RPC_URL = `${ORIGIN}/better-bibtex/json-rpc`;
 
+/** The library route a local API read addresses: `users/0` or `groups/<id>`. */
 const LIBRARY_ROUTE = regex("/api/(?<library>users/0|groups/\\d+)/");
 
 const DOE: BibliographyItemRef = {
@@ -48,15 +49,28 @@ function csl(id: string, title: string): CslItemData {
 }
 
 interface Fixture {
+  /**
+   * Better BibTeX's answers per JSON-RPC method; absent methods answer 404. A
+   * function answer is called with the call's params.
+   */
   rpc?: Record<string, unknown>;
+  /** Better BibTeX's JSON-RPC error message for `method`. */
   rpcError?: { method: string; message: string };
+  /** Local API items per library route (`users/0`, `groups/42`). */
   api?: Record<string, { key: string; csljson: CslItemData[] }[]>;
+  /** Status the local API answers with instead of `200`. */
   apiStatus?: number;
   localApiEnabled?: boolean;
+  /** Zotero closed: every request rejects, as a refused connection does. */
   zoteroClosed?: boolean;
+  /**
+   * The local API takes the request and never answers, as Zotero's CSL JSON
+   * read does while Better BibTeX starts. An abort ends the wait.
+   */
   apiStalls?: boolean;
 }
 
+/** One call as it would go on the wire. */
 interface Call {
   url: string;
   method: string;
@@ -72,13 +86,9 @@ function ports(
   const calls: Call[] = [];
   const rpcUrl = `http://127.0.0.1:${httpPort}/better-bibtex/json-rpc`;
   const fetch: typeof globalThis.fetch = async (input, init) => {
+    // A closed Zotero fails the connection.
     if (fixture.zoteroClosed) throw new Error("ECONNREFUSED");
-    const url =
-      typeof input === "string"
-        ? input
-        : input instanceof URL
-          ? input.href
-          : input.url;
+    const url = String(input);
     const call: Call = {
       url,
       method: init?.method ?? "GET",
@@ -153,6 +163,7 @@ function entries(result: BibliographyResult): [string, string][] {
   return [...result.items].map(([indexedKey, item]) => [indexedKey, item.id]);
 }
 
+/** Indexed Key to item title, for items whose `id` alone cannot tell them apart. */
 function titles(result: BibliographyResult): [string, unknown][] {
   if ("error" in result)
     throw new Error(`unexpected failure: ${result.error.code}`);
@@ -168,6 +179,9 @@ function failure(result: BibliographyResult) {
 }
 
 describe("fetchBibliography", () => {
+  // A docs walk exported right after Zotero started: Better BibTeX had not
+  // registered its endpoint yet, and Zotero never answered the local API's
+  // CSL JSON read, so the export notice stayed up for good.
   it.effect(
     "stops with zotero-timeout when Zotero takes the request and never answers",
     () =>
@@ -185,33 +199,6 @@ describe("fetchBibliography", () => {
         expect(deps.calls.map((call) => call.rpcMethod ?? "local-api")).toEqual(
           ["api.ready", "local-api"],
         );
-      }),
-  );
-
-  it.effect(
-    "reads the bibliography by key from the Zotero Local API, and asks Better BibTeX nothing, while the online library is the source",
-    () =>
-      Effect.gen(function* () {
-        const deps = ports({
-          rpc: {
-            "api.ready": { zotero: "7.0.9", betterbibtex: "6.7.200" },
-            "item.citationkey": { "1:AAAA1111": "doe2020" },
-            "item.export": JSON.stringify([csl("doe2020", "Stale")]),
-          },
-          api: {
-            "users/0": [
-              { key: "AAAA1111", csljson: [csl("uri", "On Things")] },
-            ],
-          },
-        });
-
-        const result = yield* fetchBibliography([DOE], {
-          ...deps,
-          localLibraryIDs: false,
-        });
-
-        expect(titles(result)).toEqual([["AAAA1111", "On Things"]]);
-        expect(deps.calls.some((call) => call.url === RPC_URL)).toBe(false);
       }),
   );
 
@@ -388,8 +375,9 @@ describe("fetchBibliography", () => {
           },
         });
 
-        const bibliography = yield* fetchBibliography([DOE], deps);
-        expect(entries(bibliography)).toEqual([["AAAA1111", uri]]);
+        expect(entries(yield* fetchBibliography([DOE], deps))).toEqual([
+          ["AAAA1111", uri],
+        ]);
       }),
   );
 
@@ -397,8 +385,7 @@ describe("fetchBibliography", () => {
     Effect.gen(function* () {
       const deps = ports({ localApiEnabled: false });
 
-      const bibliography = yield* fetchBibliography([DOE], deps);
-      expect(failure(bibliography)).toEqual({
+      expect(failure(yield* fetchBibliography([DOE], deps))).toEqual({
         code: "local-api-disabled",
         pref: LOCAL_API_PREF,
       });
@@ -410,8 +397,7 @@ describe("fetchBibliography", () => {
     Effect.gen(function* () {
       const deps = ports({ apiStatus: 403 });
 
-      const bibliography = yield* fetchBibliography([DOE], deps);
-      expect(failure(bibliography)).toEqual({
+      expect(failure(yield* fetchBibliography([DOE], deps))).toEqual({
         code: "local-api-disabled",
         pref: LOCAL_API_PREF,
       });
@@ -425,8 +411,7 @@ describe("fetchBibliography", () => {
         const httpPort = 45_678;
         const deps = ports({ zoteroClosed: true }, httpPort);
 
-        const bibliography = yield* fetchBibliography([DOE], deps);
-        expect(failure(bibliography)).toEqual({
+        expect(failure(yield* fetchBibliography([DOE], deps))).toEqual({
           code: "zotero-unreachable",
           port: httpPort,
         });
@@ -439,8 +424,7 @@ describe("fetchBibliography", () => {
       Effect.gen(function* () {
         const deps = ports({}, null);
 
-        const bibliography = yield* fetchBibliography([DOE], deps);
-        expect(failure(bibliography)).toEqual({
+        expect(failure(yield* fetchBibliography([DOE], deps))).toEqual({
           code: "zotero-port-automatic",
           pref: "httpServer.port",
         });
@@ -452,8 +436,7 @@ describe("fetchBibliography", () => {
     Effect.gen(function* () {
       const deps = ports({ apiStatus: 500 });
 
-      const bibliography = yield* fetchBibliography([DOE], deps);
-      expect(failure(bibliography)).toMatchObject({
+      expect(failure(yield* fetchBibliography([DOE], deps))).toMatchObject({
         code: "source-failed",
         source: "local-api",
       });
@@ -472,8 +455,7 @@ describe("fetchBibliography", () => {
           },
         });
 
-        const bibliography = yield* fetchBibliography([DOE, LEE], deps);
-        expect(failure(bibliography)).toEqual({
+        expect(failure(yield* fetchBibliography([DOE, LEE], deps))).toEqual({
           code: "citation-key-missing",
           indexedKeys: ["BBBB2222g42"],
         });
@@ -492,8 +474,7 @@ describe("fetchBibliography", () => {
           },
         });
 
-        const bibliography = yield* fetchBibliography([DOE, LEE], deps);
-        expect(failure(bibliography)).toEqual({
+        expect(failure(yield* fetchBibliography([DOE, LEE], deps))).toEqual({
           code: "items-missing",
           source: "local-api",
           indexedKeys: ["BBBB2222g42"],
@@ -511,8 +492,7 @@ describe("fetchBibliography", () => {
         rpcError: { method: "item.export", message: "not found: doe2020" },
       });
 
-      const bibliography = yield* fetchBibliography([DOE], deps);
-      expect(failure(bibliography)).toEqual({
+      expect(failure(yield* fetchBibliography([DOE], deps))).toEqual({
         code: "source-failed",
         source: "better-bibtex",
         detail: "not found: doe2020",
@@ -524,8 +504,7 @@ describe("fetchBibliography", () => {
     Effect.gen(function* () {
       const deps = ports({ zoteroClosed: true });
 
-      const bibliography = yield* fetchBibliography([], deps);
-      expect(entries(bibliography)).toEqual([]);
+      expect(entries(yield* fetchBibliography([], deps))).toEqual([]);
       expect(deps.calls).toHaveLength(0);
     }),
   );

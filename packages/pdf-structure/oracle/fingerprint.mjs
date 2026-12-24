@@ -1,27 +1,12 @@
-/** @param {number} value */
+// One line per Structured Character, naming every field the line grouping
+// decides. Both sides of the parity comparison print through this module, so a
+// field can never be compared under two different spellings.
+
+/** Six decimals, far below any geometry the line grouping reacts to. */
 function round(value) {
   return Math.round(value * 1e6) / 1e6;
 }
 
-/**
- * @param {{
- *   offset: number;
- *   c: string;
- *   u: string;
- *   rect: readonly number[];
- *   inlineRect: readonly number[];
- *   rotation: number;
- *   baseline: number;
- *   fontSize: number;
- *   fontName: string;
- *   spaceAfter?: boolean;
- *   wordBreakAfter?: boolean;
- *   lineBreakAfter?: boolean;
- *   paragraphBreakAfter?: boolean;
- *   ignorable?: boolean;
- * }} char
- * @returns {string}
- */
 export function fingerprint(char) {
   return [
     char.offset,

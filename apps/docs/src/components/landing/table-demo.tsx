@@ -1,3 +1,20 @@
+// "Compare your papers side by side.": the collection-to-table demo. In the
+// Library View, the Reproducibility collection is saved as a query file; it
+// opens as a table whose column tracks are reserved from the first frame and
+// fill in place, left to right; the rows sort by year; then the reader's
+// rating is typed for the two papers that have a literature note, while the
+// two without one show "No note" and offer Create. The window is drawn in
+// ./table-window.
+//
+// The page prerenders the finished frame, which is also what reduced motion
+// shows. After mount, with motion on, the demo rewinds to the collection and
+// plays while at least half of it is on screen, one cycle after another; it
+// rewinds again once it has left the screen. One loop plays at a time
+// (`recording-turn`), and a button beside the caption trail pauses it on the
+// finished frame. The 768px split (the tree, the tool labels, the three
+// columns phones leave out) is CSS, so the server and the client agree.
+// @see apps/docs/DESIGN.md → Landing (Compare your papers)
+
 import {
   useEffect,
   useEffectEvent,
@@ -6,13 +23,19 @@ import {
   useState,
 } from "react";
 
-import { demoMotion } from "./demo-motion.ts";
+import {
+  askTurn,
+  awaitTurn,
+  endTurn,
+  stopWaiting,
+  takeTurn,
+} from "@/components/recording-turn.ts";
+import { m } from "@/paraglide/messages.js";
+
 import { LessonLink, LoopToggle } from "./parts.tsx";
-import { DemoWindow, FINAL, Trail, makeFlip } from "./replica/table-window.tsx";
+import { DemoWindow, FINAL, Trail, makeFlip } from "./table-window.tsx";
 
-import { askTurn, endTurn, takeTurn } from "#components/recording-turn.ts";
-import { m } from "#paraglide/messages.js";
-
+/** The beats: [ms from the cycle start, step]. */
 const TIMELINE: readonly (readonly [number, number])[] = [
   [2000, 1],
   [2650, 2],
@@ -32,6 +55,7 @@ const TIMELINE: readonly (readonly [number, number])[] = [
   [14300, 16],
   [14950, FINAL],
 ];
+/** The cycle's length; the stage fades out over its last 650 ms. */
 const END = 19800;
 
 function Demo() {
@@ -42,73 +66,77 @@ function Demo() {
   const [paused, setPaused] = useState(false);
   const figure = useRef<HTMLElement>(null);
   const stage = useRef<HTMLDivElement>(null);
-  const visibleRatio = useRef<number | null>(null);
-  const reduced = useRef(false);
-  const eligible = useRef(false);
+  /** At least half the demo is on screen. */
+  const inView = useRef(false);
   const [flip] = useState(makeFlip);
   const [me] = useState(() => Symbol("table demo"));
 
+  /** Rests on the finished frame: paused, or another loop took the turn. */
   const rest = () => {
-    flip.stop(stage.current);
     setActive(false);
     setStep(FINAL);
     setFading(false);
   };
-  const showCollection = () => {
+  /**
+   * Starts a cycle from the collection: at once on the reader's press, and on
+   * its own unless a recording the reader paused holds the turn.
+   */
+  const play = (byReader = false) => {
+    if (byReader) takeTurn(me, rest);
+    else if (!askTurn(me, rest)) {
+      awaitTurn(me, () => play());
+      return;
+    }
     setStep(0);
     setFading(false);
-  };
-  const start = () => {
-    showCollection();
     setCycle((c) => c + 1);
     setActive(true);
-    return true;
-  };
-  const updateEligibility = (readerPaused: boolean, byReader = false) => {
-    const next = demoMotion({
-      wasEligible: eligible.current,
-      visibleRatio: visibleRatio.current,
-      reduced: reduced.current,
-      paused: readerPaused,
-      byReader,
-    });
-    eligible.current = next.eligible;
-    if (next.turn === "end") endTurn(me);
-    if (next.turn === "end" || next.frame === "finished") rest();
-    if (next.frame === "collection") showCollection();
-    if (next.turn === "ask") askTurn(me, { rest, start });
-    if (next.turn === "take") takeTurn(me, { rest, start });
   };
   const toggle = () => {
-    setPaused(!paused);
-    updateEligibility(!paused, true);
+    if (paused) {
+      setPaused(false);
+      if (inView.current) play(true);
+      else setStep(0);
+    } else {
+      setPaused(true);
+      stopWaiting(me);
+      endTurn(me);
+      rest();
+    }
   };
 
+  // Plays while at least half the demo is on screen; off screen it waits at
+  // the collection. A paused demo stays on the finished frame.
   const onView = useEffectEvent((entry: IntersectionObserverEntry) => {
-    visibleRatio.current = entry.intersectionRatio;
-    updateEligibility(paused);
-  });
-  const onMotion = useEffectEvent((matches: boolean) => {
-    reduced.current = matches;
-    updateEligibility(paused);
+    if (entry.intersectionRatio >= 0.5) {
+      if (inView.current) return;
+      inView.current = true;
+      if (!paused) play();
+    } else if (!entry.isIntersecting) {
+      if (inView.current) {
+        inView.current = false;
+        stopWaiting(me);
+        endTurn(me);
+        setActive(false);
+      }
+      if (!paused) {
+        setStep(0);
+        setFading(false);
+      }
+    }
   });
 
   useEffect(() => {
     const el = figure.current;
     if (!el) return;
-    const preference = window.matchMedia("(prefers-reduced-motion: reduce)");
-    const onChange = (event: MediaQueryListEvent) => onMotion(event.matches);
-    onMotion(preference.matches);
-    preference.addEventListener("change", onChange);
+    if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
     const io = new IntersectionObserver(([entry]) => entry && onView(entry), {
       threshold: [0, 0.5],
     });
     io.observe(el);
     return () => {
       io.disconnect();
-      preference.removeEventListener("change", onChange);
-      visibleRatio.current = null;
-      eligible.current = false;
+      stopWaiting(me);
       endTurn(me);
     };
   }, [me]);
@@ -177,7 +205,7 @@ export function TableDemo() {
         <div className="max-w-2xl">
           <h2
             id="landing-table-title"
-            className="font-serif text-3xl leading-title font-medium text-balance sm:text-5xl sm:leading-display zh:leading-han-title zh:tracking-normal zh:wrap-anywhere zh:break-keep"
+            className="font-serif text-3xl leading-[1.2] font-medium text-balance sm:text-5xl sm:leading-[1.15] zh:leading-[1.3] zh:tracking-normal zh:wrap-anywhere zh:break-keep"
           >
             {m.docs_home_table_title()}
           </h2>

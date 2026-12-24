@@ -5,7 +5,7 @@ import type {
 } from "#obsidian/excerpt-image/service.ts";
 import * as NodeFileSystem from "@effect/platform-node/NodeFileSystem";
 import { it } from "@effect/vitest";
-import { Cause, Context, Effect, Exit, Fiber, FileSystem, Layer } from "effect";
+import { Cause, Effect, Exit, Fiber, FileSystem, Layer } from "effect";
 import { createHash } from "node:crypto";
 import {
   mkdir,
@@ -18,7 +18,7 @@ import {
 } from "node:fs/promises";
 import { join } from "node:path";
 import { FileSystemAdapter } from "obsidian";
-import { assert, expect, vi } from "vitest";
+import { expect, vi } from "vitest";
 
 import { MemoryVault } from "@zotlit/obsidian-kit/__fixtures__/obsidian-vault.ts";
 import { layerFileManagerFrom } from "@zotlit/obsidian-kit/obsidian-file-manager.ts";
@@ -26,15 +26,11 @@ import type {
   FileManager,
   FileManagerSource,
 } from "@zotlit/obsidian-kit/obsidian-file-manager.ts";
-import type { VaultDisk } from "@zotlit/obsidian-kit/obsidian-vault-disk.ts";
 import { layerVaultFrom } from "@zotlit/obsidian-kit/obsidian-vault.ts";
 import type { Vault } from "@zotlit/obsidian-kit/obsidian-vault.ts";
 import { stubService } from "@zotlit/plugin-kernel/__fixtures__/service-stub.ts";
-import { layerVaultDiskOver } from "@zotlit/plugin-shell/desktop/__fixtures__/vault-disk.ts";
-import type { ConnectHandlers } from "@zotlit/reader-api";
 import { getWorkspaceRoot } from "@zotlit/scripts/package-roots";
 
-import type { MaterializedExcerpt } from "./materialize.ts";
 import {
   excerptAssetIdentities,
   isOwnedExcerptAssetPath,
@@ -42,6 +38,7 @@ import {
   materializeExcerpt,
   retainExcerpt,
 } from "./materialize.ts";
+import type { MaterializedExcerpt } from "./materialize.ts";
 
 import { availableOutcome } from "#__fixtures__/excerpt-image/outcome.ts";
 import {
@@ -53,13 +50,9 @@ import {
   chromiumLosslessWebp,
   sizedWebp,
 } from "#__fixtures__/excerpt-image/webp.ts";
-import { fakePdfEngine, fakeReaderApi } from "#__fixtures__/pdf-engine.ts";
 import { defaults } from "#__fixtures__/settings.ts";
 import { PNG_FORMAT, WEBP_FORMAT } from "#core/excerpt-image/format.ts";
 import { usableExcerptWebp } from "#core/excerpt-image/webp.ts";
-import { layerExcerptImage } from "#desktop/excerpt-image/layer.ts";
-import { ExcerptImageService } from "#obsidian/excerpt-image/service.ts";
-import { layerReaderConnection } from "#obsidian/reader-connection/service.ts";
 
 const pngImage: ExcerptImage = { bytes: png, format: PNG_FORMAT };
 const otherImage: ExcerptImage = { bytes: bluePng, format: PNG_FORMAT };
@@ -92,6 +85,13 @@ const request: ExcerptRequest = {
   zoteroPngPath: null,
 };
 
+/**
+ * The decoder the host supplies in production. A Node test process has none of
+ * its own, so a test that crosses a WebP boundary states which host it drives:
+ * one whose decoder reconstructs the pixels, one that cannot, or one with no
+ * decoder. The real decoder is `webp-pixels.test.ts`'s Electron trial. The
+ * stub ends with the case's Scope.
+ */
 const stubWebpDecoder = (host: "decodes" | "fails" | "none") =>
   Effect.acquireRelease(
     Effect.sync(() => {
@@ -111,8 +111,9 @@ const stubWebpDecoder = (host: "decodes" | "fails" | "none") =>
 const read = <A>(evaluate: () => Promise<A>) =>
   Effect.promise(() => evaluate());
 
-type Services = FileManager | FileSystem.FileSystem | Vault | VaultDisk;
+type Services = FileManager | FileSystem.FileSystem | Vault;
 
+/** The Node file system with the members `decorate` gives in place of its own. */
 const decoratedFileSystem = (
   decorate: (fs: FileSystem.FileSystem) => Partial<FileSystem.FileSystem>,
 ) =>
@@ -123,14 +124,18 @@ const decoratedFileSystem = (
     ),
   ).pipe(Layer.provide(NodeFileSystem.layer));
 
+/**
+ * A vault on disk under a temp folder, removed with the case's Scope, over
+ * `fileSystem`.
+ */
 const fixtureOver = (
   fileSystem: Layer.Layer<FileSystem.FileSystem> = NodeFileSystem.layer,
 ) =>
   Effect.gen(function* () {
-    const workspaceRoot = yield* read(() =>
-      getWorkspaceRoot(import.meta.dirname),
+    const parent = join(
+      yield* read(() => getWorkspaceRoot(import.meta.dirname)),
+      ".scratch/excerpt-tests",
     );
-    const parent = join(workspaceRoot, ".scratch/excerpt-tests");
     yield* read(() => mkdir(parent, { recursive: true }));
     const root = yield* read(() => mkdtemp(`${parent}/vault-`));
     yield* Effect.addFinalizer(() =>
@@ -143,7 +148,6 @@ const fixtureOver = (
     });
     Object.assign(source, {
       adapter: Object.assign(new FileSystemAdapter(), {
-        getBasePath: () => root,
         getFullPath: (path: string) => `${root}/${path}`,
         reconcileInternalFile,
       }),
@@ -157,7 +161,6 @@ const fixtureOver = (
           stubService<FileManagerSource>("FileManagerSource", {}),
         ).pipe(Layer.provide(vault)),
         fileSystem,
-        layerVaultDiskOver(source),
       ),
     );
     const gate = yield* makePublicationGate;
@@ -205,6 +208,7 @@ const fixtureOver = (
     };
   });
 
+/** A vault on disk under a temp folder, removed with the case's Scope. */
 const fixture = fixtureOver();
 
 const savedPath = (result: MaterializedExcerpt) => {
@@ -240,11 +244,11 @@ it.effect("leaves published bytes when vault registration fails", () =>
   Effect.gen(function* () {
     const f = yield* fixture;
     f.reconcileInternalFile.mockImplementation(async () => {});
-    const saveResult = yield* f.save();
-    expect(saveResult).toEqual({ kind: "unavailable", reason: "write" });
+    expect(yield* f.save()).toEqual({ kind: "unavailable", reason: "write" });
     const [name] = yield* read(() => readdir(join(f.root, "Images")));
-    const file = yield* read(() => readFile(join(f.root, "Images", name!)));
-    expect(file).toEqual(png);
+    expect(yield* read(() => readFile(join(f.root, "Images", name!)))).toEqual(
+      png,
+    );
   }).pipe(Effect.scoped),
 );
 
@@ -268,14 +272,12 @@ it.effect(
         .pipe(Effect.forkChild({ startImmediately: true }));
       yield* Fiber.interrupt(cancelled);
       release.resolve();
-      const cancelledResult = yield* Fiber.await(cancelled);
-      expect(Exit.hasInterrupts(cancelledResult)).toBe(true);
-      const consumerResult = yield* Fiber.join(consumer);
-      const path = savedPath(consumerResult);
-      const file = yield* read(() => readFile(join(f.root, path)));
-      expect(file).toEqual(png);
-      const readdirResult = yield* read(() => readdir(join(f.root, "Images")));
-      expect(readdirResult).toHaveLength(1);
+      expect(Exit.hasInterrupts(yield* Fiber.await(cancelled))).toBe(true);
+      const path = savedPath(yield* Fiber.join(consumer));
+      expect(yield* read(() => readFile(join(f.root, path)))).toEqual(png);
+      expect(yield* read(() => readdir(join(f.root, "Images")))).toHaveLength(
+        1,
+      );
       expect(f.source.getFileByPath(path)).not.toBeNull();
     }).pipe(Effect.scoped),
 );
@@ -288,6 +290,7 @@ it.effect(
       const release = Promise.withResolvers<void>();
       const f = yield* fixtureOver(
         decoratedFileSystem((fs) => ({
+          // The link is on disk; the save is interrupted before it goes on.
           link: (from, to) =>
             fs.link(from, to).pipe(
               Effect.andThen(
@@ -308,10 +311,8 @@ it.effect(
       );
       release.resolve();
       yield* Fiber.join(interrupting);
-      const saveResult = yield* Fiber.await(save);
-      expect(Exit.hasInterrupts(saveResult)).toBe(true);
-      const readdirResult = yield* read(() => readdir(join(f.root, "Images")));
-      expect(readdirResult).toEqual([]);
+      expect(Exit.hasInterrupts(yield* Fiber.await(save))).toBe(true);
+      expect(yield* read(() => readdir(join(f.root, "Images")))).toEqual([]);
     }).pipe(Effect.scoped),
 );
 
@@ -321,6 +322,7 @@ it.effect(
     Effect.gen(function* () {
       const f = yield* fixtureOver(
         decoratedFileSystem((fs) => ({
+          // The check of the published bytes ends in an interrupt and a defect.
           readFile: (path) =>
             path.endsWith(".png")
               ? Effect.failCause(
@@ -333,8 +335,7 @@ it.effect(
         })),
       );
       yield* Effect.exit(f.save());
-      const readdirResult = yield* read(() => readdir(join(f.root, "Images")));
-      expect(readdirResult).toEqual([]);
+      expect(yield* read(() => readdir(join(f.root, "Images")))).toEqual([]);
     }).pipe(Effect.scoped),
 );
 
@@ -356,29 +357,24 @@ it.effect(
       const paths = results.map(savedPath);
       expect(paths[0]).toBe(paths[1]);
       expect(new Set(paths).size).toBe(4);
-      const readdirResult = yield* read(() => readdir(`${f.root}/Images`));
-      expect(readdirResult).toHaveLength(4);
-      const file = yield* read(() => readFile(`${f.root}/${paths[0]}`));
-      expect(file).toEqual(png);
-      const otherImageFile = yield* read(() =>
-        readFile(`${f.root}/${paths[2]}`),
+      expect(yield* read(() => readdir(`${f.root}/Images`))).toHaveLength(4);
+      expect(yield* read(() => readFile(`${f.root}/${paths[0]}`))).toEqual(png);
+      expect(yield* read(() => readFile(`${f.root}/${paths[2]}`))).toEqual(
+        bluePng,
       );
-      expect(otherImageFile).toEqual(bluePng);
     }).pipe(Effect.scoped),
 );
 
 it.effect("refuses a corrupt occupied target without overwriting it", () =>
   Effect.gen(function* () {
     const f = yield* fixture;
-    const saveResult = yield* f.save();
-    const path = savedPath(saveResult);
+    const path = savedPath(yield* f.save());
     yield* read(() => writeFile(`${f.root}/${path}`, "existing-owner"));
-    const refusedSave = yield* f.save();
-    expect(refusedSave).toEqual({ kind: "unavailable", reason: "write" });
-    const file = yield* read(() => readFile(`${f.root}/${path}`, "utf8"));
-    expect(file).toBe("existing-owner");
-    const readdirResult = yield* read(() => readdir(`${f.root}/Images`));
-    expect(readdirResult).toHaveLength(1);
+    expect(yield* f.save()).toEqual({ kind: "unavailable", reason: "write" });
+    expect(yield* read(() => readFile(`${f.root}/${path}`, "utf8"))).toBe(
+      "existing-owner",
+    );
+    expect(yield* read(() => readdir(`${f.root}/Images`))).toHaveLength(1);
   }).pipe(Effect.scoped),
 );
 
@@ -396,8 +392,7 @@ it.effect("creates no folder or file with attachment import disabled", () =>
     );
     expect(result).toEqual({ kind: "unavailable", reason: "disabled" });
     expect(f.createFolder).not.toHaveBeenCalled();
-    const readdirResult = yield* read(() => readdir(f.root));
-    expect(readdirResult).toEqual([]);
+    expect(yield* read(() => readdir(f.root))).toEqual([]);
   }).pipe(Effect.scoped),
 );
 
@@ -405,10 +400,10 @@ it.effect("returns a destination failure before any embed can be emitted", () =>
   Effect.gen(function* () {
     const f = yield* fixture;
     yield* read(() => writeFile(`${f.root}/Images`, "occupied"));
-    const saveResult = yield* f.save();
-    expect(saveResult).toEqual({ kind: "unavailable", reason: "write" });
-    const file = yield* read(() => readFile(`${f.root}/Images`, "utf8"));
-    expect(file).toBe("occupied");
+    expect(yield* f.save()).toEqual({ kind: "unavailable", reason: "write" });
+    expect(yield* read(() => readFile(`${f.root}/Images`, "utf8"))).toBe(
+      "occupied",
+    );
   }).pipe(Effect.scoped),
 );
 
@@ -417,16 +412,18 @@ it.effect(
   () =>
     Effect.gen(function* () {
       const f = yield* fixture;
+      // The vault read decodes what it links, so this host's decoder must work.
       yield* stubWebpDecoder("decodes");
       const bytes = Buffer.from(chromiumLosslessWebp);
       const saved = yield* f.save(request, { bytes, format: WEBP_FORMAT });
-      assert(saved.kind === "saved", "Fixture image was not saved");
+      if (saved.kind !== "saved")
+        throw new Error("Fixture image was not saved");
       expect(saved.path.endsWith(".webp")).toBe(true);
       expect(saved.outcome.format).toBe(WEBP_FORMAT);
-      const file = yield* read(() => readFile(`${f.root}/${saved.path}`));
-      expect(file).toEqual(bytes);
-      const retainResult = yield* f.retain(request, [saved.path]);
-      expect(retainResult).toEqual({
+      expect(yield* read(() => readFile(`${f.root}/${saved.path}`))).toEqual(
+        bytes,
+      );
+      expect(yield* f.retain(request, [saved.path])).toEqual({
         kind: "retained",
         path: saved.path,
       });
@@ -437,23 +434,21 @@ it.effect(
 it.effect("keeps legacy PNG assets retainable beside a WebP asset", () =>
   Effect.gen(function* () {
     const f = yield* fixture;
+    // The vault read decodes what it links, so this host's decoder must work.
     yield* stubWebpDecoder("decodes");
-    const saveResult = yield* f.save(request, pngImage);
-    const legacy = savedPath(saveResult);
-    const webpSave = yield* f.save(request, {
-      bytes: Buffer.from(chromiumLosslessWebp),
-      format: WEBP_FORMAT,
-    });
-    const webp = savedPath(webpSave);
-    const readdirResult = yield* read(() => readdir(`${f.root}/Images`));
-    expect(readdirResult).toHaveLength(2);
-    for (const path of [legacy, webp]) {
-      const retainResult = yield* f.retain(request, [path]);
-      expect(retainResult).toEqual({
+    const legacy = savedPath(yield* f.save(request, pngImage));
+    const webp = savedPath(
+      yield* f.save(request, {
+        bytes: Buffer.from(chromiumLosslessWebp),
+        format: WEBP_FORMAT,
+      }),
+    );
+    expect(yield* read(() => readdir(`${f.root}/Images`))).toHaveLength(2);
+    for (const path of [legacy, webp])
+      expect(yield* f.retain(request, [path])).toEqual({
         kind: "retained",
         path,
       });
-    }
   }).pipe(Effect.scoped),
 );
 
@@ -468,15 +463,12 @@ it.effect("refuses bytes that disagree with their declared format", () =>
         format: WEBP_FORMAT,
       },
     ];
-    for (const image of malformed) {
-      const saveResult = yield* f.save(request, image);
-      expect(saveResult).toEqual({
+    for (const image of malformed)
+      expect(yield* f.save(request, image)).toEqual({
         kind: "unavailable",
         reason: "source",
       });
-    }
-    const readdirResult = yield* read(() => readdir(f.root));
-    expect(readdirResult).toEqual([]);
+    expect(yield* read(() => readdir(f.root))).toEqual([]);
   }).pipe(Effect.scoped),
 );
 
@@ -485,19 +477,17 @@ it.effect(
   () =>
     Effect.gen(function* () {
       const f = yield* fixture;
+      // 44 bytes that declare 16 383 × 16 383: 1 GiB of RGBA for whoever decodes them.
       const bytes = sizedWebp(16_383, 16_383);
-      const saveResult = yield* f.save(request, { bytes, format: WEBP_FORMAT });
-      expect(saveResult).toEqual({
+      expect(yield* f.save(request, { bytes, format: WEBP_FORMAT })).toEqual({
         kind: "unavailable",
         reason: "source",
       });
       yield* read(() => mkdir(`${f.root}/Images`));
       const path = `Images/zotlit-excerpt-${excerptAssetIdentities(request)[0]}-${"a".repeat(64)}.webp`;
       yield* read(() => writeFile(`${f.root}/${path}`, bytes));
-      const retainResult = yield* f.retain(request, [path]);
-      expect(retainResult).toBeUndefined();
-      const readdirResult = yield* read(() => readdir(f.root));
-      expect(readdirResult).toEqual(["Images"]);
+      expect(yield* f.retain(request, [path])).toBeUndefined();
+      expect(yield* read(() => readdir(f.root))).toEqual(["Images"]);
     }).pipe(Effect.scoped),
 );
 
@@ -507,26 +497,28 @@ it.effect(
     Effect.gen(function* () {
       const f = yield* fixture;
       const [identity] = excerptAssetIdentities(request);
+      // 44 bytes of complete container with no pixel data: the shared container
+      // walk accepts them, which is why the vault read decodes before it links one.
       const headerOnly = sizedWebp(8, 8);
       expect(usableExcerptWebp(headerOnly)).toBe(true);
       yield* read(() => mkdir(`${f.root}/Images`));
       const damaged = `Images/zotlit-excerpt-${identity}-${"a".repeat(64)}.webp`;
       yield* read(() => writeFile(`${f.root}/${damaged}`, headerOnly));
       yield* stubWebpDecoder("fails");
-      const retainResult = yield* f.retain(request, [damaged]);
-      expect(retainResult).toBeUndefined();
+      expect(yield* f.retain(request, [damaged])).toBeUndefined();
+      // Pixels the same host does reconstruct are still retained.
       const decodable = `Images/zotlit-excerpt-${identity}-${"b".repeat(64)}.webp`;
       yield* read(() =>
         writeFile(`${f.root}/${decodable}`, chromiumLosslessWebp),
       );
       yield* stubWebpDecoder("decodes");
-      const decodableRetain = yield* f.retain(request, [decodable]);
-      expect(decodableRetain).toEqual({
+      expect(yield* f.retain(request, [decodable])).toEqual({
         kind: "retained",
         path: decodable,
       });
-      const file = yield* read(() => readFile(`${f.root}/${decodable}`));
-      expect(file).toEqual(Buffer.from(chromiumLosslessWebp));
+      expect(yield* read(() => readFile(`${f.root}/${decodable}`))).toEqual(
+        Buffer.from(chromiumLosslessWebp),
+      );
     }).pipe(Effect.scoped),
 );
 
@@ -535,6 +527,9 @@ it.effect(
   () =>
     Effect.gen(function* () {
       const f = yield* fixture;
+      // A record `storedImage()` accepted: a complete container with no image data,
+      // which reaches publication as available cache bytes and only the decoder
+      // tells apart from the pixels its name and link claim.
       const headerOnly = sizedWebp(8, 8);
       expect(usableExcerptWebp(headerOnly)).toBe(true);
       const publish = (bytes: Uint8Array, provenance: "cache" | "rendered") =>
@@ -547,21 +542,22 @@ it.effect(
           }),
         );
       yield* stubWebpDecoder("fails");
-      const publishResult = yield* publish(headerOnly, "cache");
-      expect(publishResult).toEqual({
+      expect(yield* publish(headerOnly, "cache")).toEqual({
         kind: "unavailable",
         reason: "source",
       });
-      const readdirResult = yield* read(() => readdir(f.root));
-      expect(readdirResult).toEqual([]);
+      expect(yield* read(() => readdir(f.root))).toEqual([]);
+      // Bytes this process's own encoder produced are already decoded output.
       expect((yield* publish(headerOnly, "rendered")).kind).toBe("saved");
+      // Pixels the same host does reconstruct are still published.
       yield* stubWebpDecoder("decodes");
       expect((yield* publish(chromiumLosslessWebp, "cache")).kind).toBe(
         "saved",
       );
+      // A host with no decoder cannot draw these pixels either, so the bytes are
+      // refused rather than admitted uninspected.
       yield* stubWebpDecoder("none");
-      const noDecoderPublish = yield* publish(chromiumLosslessWebp, "cache");
-      expect(noDecoderPublish).toEqual({
+      expect(yield* publish(chromiumLosslessWebp, "cache")).toEqual({
         kind: "unavailable",
         reason: "source",
       });
@@ -591,6 +587,8 @@ it.effect(
     Effect.gen(function* () {
       const f = yield* fixture;
       const [current, previous] = excerptAssetIdentities(request);
+      // The name the previous release wrote, derived here from its own identity
+      // array rather than from the code under test.
       const released = createHash("sha256")
         .update(
           JSON.stringify([
@@ -607,15 +605,12 @@ it.effect(
       yield* read(() => mkdir(`${f.root}/Images`));
       const path = `Images/zotlit-excerpt-${released}-${"a".repeat(64)}.png`;
       yield* read(() => writeFile(`${f.root}/${path}`, png));
-      const retainResult = yield* f.retain(request, [path]);
-      expect(retainResult).toEqual({
+      expect(yield* f.retain(request, [path])).toEqual({
         kind: "retained",
         path,
       });
-      const file = yield* read(() => readFile(`${f.root}/${path}`));
-      expect(file).toEqual(png);
-      const saveResult = yield* f.save(request, pngImage);
-      const saved = savedPath(saveResult);
+      expect(yield* read(() => readFile(`${f.root}/${path}`))).toEqual(png);
+      const saved = savedPath(yield* f.save(request, pngImage));
       expect(saved).toContain(current);
       expect(saved).not.toContain(previous);
     }).pipe(Effect.scoped),
@@ -626,14 +621,12 @@ it.effect(
   () =>
     Effect.gen(function* () {
       const f = yield* fixture;
-      const saveResult = yield* f.save(request, pngImage);
-      const path = savedPath(saveResult);
+      const path = savedPath(yield* f.save(request, pngImage));
       const changed = {
         ...request,
         annotation: { ...request.annotation, color: "#ff0000", version: 2 },
       };
-      const retainResult = yield* f.retain(changed, [path]);
-      expect(retainResult).toEqual({
+      expect(yield* f.retain(changed, [path])).toEqual({
         kind: "retained",
         path,
       });
@@ -642,17 +635,12 @@ it.effect(
         { ...request, libraryID: 2 },
         { ...request, attachmentKey: "OTHERATT" },
         { ...request, annotation: { ...request.annotation, key: "OTHERANN" } },
-      ]) {
-        const foreignRetain = yield* f.retain(input, [path]);
-        expect(foreignRetain).toBeUndefined();
-      }
-      const unreferencedRetain = yield* f.retain(request, []);
-      expect(unreferencedRetain).toBeUndefined();
-      const file = yield* read(() => readFile(`${f.root}/${path}`));
-      expect(file).toEqual(png);
+      ])
+        expect(yield* f.retain(input, [path])).toBeUndefined();
+      expect(yield* f.retain(request, [])).toBeUndefined();
+      expect(yield* read(() => readFile(`${f.root}/${path}`))).toEqual(png);
       yield* read(() => writeFile(`${f.root}/${path}`, "corrupt"));
-      const corruptRetain = yield* f.retain(request, [path]);
-      expect(corruptRetain).toBeUndefined();
+      expect(yield* f.retain(request, [path])).toBeUndefined();
     }).pipe(Effect.scoped),
 );
 
@@ -670,21 +658,15 @@ it.effect(
       yield* read(() => writeFile(`${f.root}/${path}`, png));
       const source = `${f.root}/source.png`;
       yield* read(() => writeFile(source, png));
-      const retainResult = yield* f.retain(legacyRequest, [path]);
-      expect(retainResult).toBeUndefined();
-      const provenRetain = yield* f.retain(
-        { ...legacyRequest, zoteroPngPath: source },
-        [path],
-      );
-      expect(provenRetain).toEqual({ kind: "retained", path });
+      expect(yield* f.retain(legacyRequest, [path])).toBeUndefined();
+      expect(
+        yield* f.retain({ ...legacyRequest, zoteroPngPath: source }, [path]),
+      ).toEqual({ kind: "retained", path });
       yield* read(() => writeFile(source, "different-library"));
-      const changedSourceRetain = yield* f.retain(
-        { ...legacyRequest, zoteroPngPath: source },
-        [path],
-      );
-      expect(changedSourceRetain).toBeUndefined();
-      const file = yield* read(() => readFile(`${f.root}/${path}`));
-      expect(file).toEqual(png);
+      expect(
+        yield* f.retain({ ...legacyRequest, zoteroPngPath: source }, [path]),
+      ).toBeUndefined();
+      expect(yield* read(() => readFile(`${f.root}/${path}`))).toEqual(png);
     }).pipe(Effect.scoped),
 );
 
@@ -693,11 +675,9 @@ it.effect(
   () =>
     Effect.gen(function* () {
       const f = yield* fixture;
-      const saveResult = yield* f.save(request, pngImage);
-      const path = savedPath(saveResult);
+      const path = savedPath(yield* f.save(request, pngImage));
       yield* read(() => truncate(`${f.root}/${path}`, 32 * 1024 * 1024 + 1));
-      const retainResult = yield* f.retain(request, [path]);
-      expect(retainResult).toBeUndefined();
+      expect(yield* f.retain(request, [path])).toBeUndefined();
     }).pipe(Effect.scoped),
 );
 
@@ -706,61 +686,12 @@ it.effect.each(["truncated", "idat", "scanline"] as const)(
   (kind) =>
     Effect.gen(function* () {
       const f = yield* fixture;
-      const saveResult = yield* f.save(request, {
-        bytes: corruptPng(kind),
-        format: PNG_FORMAT,
-      });
-      const path = savedPath(saveResult);
-      const retainResult = yield* f.retain(request, [path]);
-      expect(retainResult).toBeUndefined();
-    }).pipe(Effect.scoped),
-);
-
-it.effect(
-  "keeps a durable excerpt's file name across a ZotLit Reader toggle",
-  () =>
-    Effect.gen(function* () {
-      const f = yield* fixture;
-      let connect: ConnectHandlers | undefined;
-      const context = yield* Layer.build(
-        layerExcerptImage({
-          render: async () => pngImage,
-          stamp: async () => ({ size: 1, mtimeMs: 1 }),
-        }).pipe(
-          Layer.provide([
-            NodeFileSystem.layer,
-            layerReaderConnection((handlers) => {
-              connect = handlers;
-              handlers.onAccept(
-                fakeReaderApi(
-                  fakePdfEngine(async () => {
-                    throw new Error("No PDF engine in this test");
-                  }),
-                ),
-              );
-              return () => {};
-            }),
-          ]),
-        ),
+      const path = savedPath(
+        yield* f.save(request, {
+          bytes: corruptPng(kind),
+          format: PNG_FORMAT,
+        }),
       );
-      const images = Context.get(context, ExcerptImageService);
-
-      const withReader = yield* images.resolve(request);
-      const publishResult = yield* f.publish(withReader);
-      const first = savedPath(publishResult);
-      connect!.onAbsent();
-      const withoutReader = yield* images.resolve(request);
-      const withoutReaderPublish = yield* f.publish(withoutReader);
-      const second = savedPath(withoutReaderPublish);
-
-      expect(withoutReader).toMatchObject({ provenance: "rendered" });
-      assert(
-        withReader.kind === "available" && withoutReader.kind === "available",
-        "both resolutions answer an available image",
-      );
-      expect(withoutReader.identity.key).not.toBe(withReader.identity.key);
-      expect(second).toBe(first);
-      const readdirResult = yield* read(() => readdir(join(f.root, "Images")));
-      expect(readdirResult).toEqual([first.split("/").at(-1)]);
+      expect(yield* f.retain(request, [path])).toBeUndefined();
     }).pipe(Effect.scoped),
 );

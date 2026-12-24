@@ -1,27 +1,44 @@
-import { mkdtemp, readdir, readFile, rm } from "node:fs/promises";
-import { tmpdir } from "node:os";
+// The publish of one ZotLit Companion version to the publish repository:
+//
+//   build ─▶ release zt-<v> ─▶ update manifests ─▶ update channel ─▶ source tag
+//
+//   build             the Companion's production build: the XPI
+//   release           the release zt-<v> with the XPI
+//   update manifests  update.json and update-beta.json from the rolling
+//                     release, with this version where it is newer
+//   update channel    the rolling release takes the new manifests
+//   source tag        zt-<v> in the source repository, on the source commit
+//
+// The release exists before a manifest names its XPI. A second run reuses
+// what the first one published: when zt-<v> has its XPI, that XPI, not the new
+// build, is what the manifests hash, so they match the file users download.
+import { readdir } from "node:fs/promises";
 import { join } from "node:path";
-import { gt } from "semver";
 
 import { releaseLine, releaseTag } from "./lines.ts";
-import type { SourceTags } from "./obsidian.ts";
 import { pushSourceTag } from "./obsidian.ts";
+import type { SourceTags } from "./obsidian.ts";
 
-import { isErrnoException } from "#errno";
-
+/** The rolling release whose assets are the Companion's update manifests. */
 export const UPDATE_HOST_TAG = "zotero-release";
 const UPDATE_MANIFESTS = "update*.json";
+/** The notes of the rolling release, which the manifest build writes. */
 const HOST_NOTES = "release-host-notes.md";
 
+/** The releases of the publish repository. */
 export interface ReleaseHost {
+  /** The asset names of the release `tag`, or undefined when it does not exist. */
   assets(tag: string): Promise<string[] | undefined>;
   create(
     tag: string,
     release: { title: string; notes: string; prerelease: boolean },
     files: readonly string[],
   ): Promise<void>;
+  /** Uploads `files`, replacing assets of the same name. */
   upload(tag: string, files: readonly string[]): Promise<void>;
+  /** Downloads the assets that match `pattern` into `dir`, replacing files there. */
   download(tag: string, pattern: string, dir: string): Promise<void>;
+  /** Sets the rolling release's title and notes; it stays a pre-release, never "Latest". */
   editHost(
     tag: string,
     host: { title: string; notesFile: string },
@@ -31,9 +48,11 @@ export interface ReleaseHost {
 export interface ZoteroPublish {
   workspaceRoot: string;
   version: string;
+  /** The plugin version, whose changelog entry the release notes link. */
   changelogVersion: string;
   sourceCommit: string;
   build: () => Promise<void>;
+  /** Writes the update manifests and the host notes into `dist/` from the XPI there. */
   buildUpdateManifests: () => Promise<void>;
   host: ReleaseHost;
   sourceTags: SourceTags;
@@ -78,44 +97,19 @@ export async function publishZotero(options: ZoteroPublish): Promise<void> {
   }
 
   step(`update manifests: from ${UPDATE_HOST_TAG}`);
+  // A missing rolling release fails here, before any channel changes.
   await host.download(UPDATE_HOST_TAG, UPDATE_MANIFESTS, dist);
-  const snapshot = new Map<string, Buffer>();
-  for (const file of await listUpdateManifests(dist)) {
-    snapshot.set(file, await readFile(join(dist, file)));
-  }
   await options.buildUpdateManifests();
-
-  const changedManifests: string[] = [];
-  for (const file of await listUpdateManifests(dist)) {
-    const before = snapshot.get(file);
-    if (!before || !before.equals(await readFile(join(dist, file)))) {
-      changedManifests.push(file);
-    }
-  }
 
   step(`update channel: ${UPDATE_HOST_TAG}`);
   await host.editHost(UPDATE_HOST_TAG, {
     title: "Release Manifest",
     notesFile: join(dist, HOST_NOTES),
   });
-  if (changedManifests.length === 0) say("No update manifests changed.");
-  for (const file of changedManifests) {
-    const remoteDir = await mkdtemp(join(tmpdir(), "zotlit-update-"));
-    try {
-      await host.download(UPDATE_HOST_TAG, UPDATE_MANIFESTS, remoteDir);
-      const hostVersion = await readUpdateVersion(join(remoteDir, file));
-      const localFile = join(dist, file);
-      const localVersion = await readUpdateVersion(localFile);
-      if (hostVersion && localVersion && gt(hostVersion, localVersion)) {
-        throw new Error(
-          `Another publish updated ${file} to ${hostVersion} after this run downloaded it. This run has ${localVersion}. Run the publish again.`,
-        );
-      }
-      await host.upload(UPDATE_HOST_TAG, [localFile]);
-    } finally {
-      await rm(remoteDir, { recursive: true, force: true });
-    }
-  }
+  const manifests = (await readdir(dist))
+    .filter((file) => file.startsWith("update") && file.endsWith(".json"))
+    .map((file) => join(dist, file));
+  await host.upload(UPDATE_HOST_TAG, manifests);
 
   step(`source tag: ${tag} on ${options.sourceCommit.slice(0, 12)}`);
   await pushSourceTag({
@@ -124,24 +118,4 @@ export async function publishZotero(options: ZoteroPublish): Promise<void> {
     commit: options.sourceCommit,
     say,
   });
-}
-
-async function listUpdateManifests(dir: string): Promise<string[]> {
-  return (await readdir(dir)).filter(
-    (file) => file.startsWith("update") && file.endsWith(".json"),
-  );
-}
-
-async function readUpdateVersion(file: string): Promise<string | undefined> {
-  let raw: string;
-  try {
-    raw = await readFile(file, "utf8");
-  } catch (error) {
-    if (isErrnoException(error, "ENOENT")) return;
-    throw error;
-  }
-  const manifest = JSON.parse(raw) as {
-    addons?: Record<string, { updates?: { version?: string }[] }>;
-  };
-  return Object.values(manifest.addons ?? {})[0]?.updates?.[0]?.version;
 }

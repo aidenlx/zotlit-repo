@@ -4,12 +4,12 @@ searchTitle: "Update Obsidian literature notes from Zotero"
 description: "Refresh one literature note or a batch when a paper's Zotero data or highlights change. ZotLit updates only its own parts, so your own writing stays."
 ---
 
-import { Accordion, Accordions } from "#components/accordion.tsx";
-import { Command } from "#components/command.tsx";
-import { LessonLink } from "#components/lesson-link.tsx";
-import { SettingsPath } from "#components/settings-path.tsx";
-import { UiLabel } from "#components/ui-label.tsx";
-import { m } from "#paraglide/messages.js";
+import { Accordion, Accordions } from "fumadocs-ui/components/accordion";
+import { Command } from "@/components/command";
+import { LessonLink } from "@/components/lesson-link";
+import { SettingsPath } from "@/components/settings-path";
+import { UiLabel } from "@/components/ui-label";
+import { m } from "@/paraglide/messages.js";
 
 To make your first connected note, try <LessonLink slug="connect-zotero-to-obsidian" />.
 
@@ -70,7 +70,7 @@ To update every paper in the library at once from Obsidian, run <Command inline 
 | Every existing note                           | Run <Command inline name={m.command_update_notes_name()} />, leave <UiLabel name={m.modal_update_notes_create()} /> off, choose <UiLabel name={m.modal_update_notes_all()} />.                                               |
 | Properties only, on papers selected in Zotero | <UiLabel name={m["zotero.menu_submenu.label"]()} /> → <UiLabel name={m["zotero.menu_item_update_metadata.label"]()} />. Creates no notes and leaves bodies as they are, so a change to a managed region does not reach them. |
 
-The confirmation reads <UiLabel name={m.batch_update_existing_confirm_intro({ count: "…" })} />; papers with no note appear under <UiLabel name={m.batch_update_group_no_note({ count: "…" })} /> and are left untouched. The Zotero collection menu item <UiLabel name={m["zotero.menu_collection_update_all.label"]()} /> creates notes for papers that lack them, so it is not an existing-only run.
+The confirmation reads <UiLabel name={m.batch_update_existing_confirm_intro({ count: "…" })} />; papers with no note appear under <UiLabel name={m.batch_update_group_no_note({ count: "…" })} /> and are left untouched. After saving a template in the web Template Workbench, clicking <UiLabel name={m.notice_workbench_profile_saved_action()} /> in the notice opens this same confirmation and creates no notes. The Zotero collection menu item <UiLabel name={m["zotero.menu_collection_update_all.label"]()} /> creates notes for papers that lack them, so it is not an existing-only run.
 
 </Accordion>
 </Accordions>

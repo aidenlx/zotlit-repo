@@ -1,3 +1,4 @@
+// Uses observed through real note navigation, Recent, empty search and Query CLI.
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import type { WorkspaceLeaf, MarkdownView } from "obsidian";
@@ -10,8 +11,6 @@ import { cli, cliCommand } from "./obsidian-cli.ts";
 import type { LinkMarkdownView } from "./page-library-types.ts";
 import type {} from "./page-library-types.ts";
 import type { FileExplorerView } from "./page-notes-types.ts";
-import { parseJson } from "./parse-json.ts";
-import { turnZotlitOff } from "./zotlit-restart.ts";
 
 const target = "AAAAAAAA";
 const targetPath = "literatures/AAAAAAAA.md";
@@ -20,6 +19,7 @@ const targetTitle = "Alpha of the personal library";
 const targetCitekey = "personalAlpha2024";
 const sourceText = "[[literatures/AAAAAAAA]]\n\n[@personalAlpha2024]\n";
 
+/** Failure modes: a route misses a Use, browsing records one, or restore reorders. */
 export async function verifyRecentUses(
   vaultId: string,
   vaultPath: string,
@@ -29,35 +29,32 @@ export async function verifyRecentUses(
   const saved = await obRun(
     vaultId,
     async ({ app, zotlit }) => {
-      const settings = zotlit.services.bridge.runSync(
-        zotlit.services.settings.current,
-      );
-      return {
-        layout: JSON.stringify(app.workspace.getLayout()),
-        document: settings["library.document"] ?? null,
-        pandocCitations: settings["citation.pandoc-citations"],
-        openAsLinks: settings["citation.open-as-links"],
-        ledger: JSON.stringify(
-          app.loadLocalStorage("zotlit-use-ledger") ?? null,
+      return JSON.stringify({
+        layout: app.workspace.getLayout(),
+        settings: zotlit.services.bridge.runSync(
+          zotlit.services.settings.current,
         ),
-      };
+        ledger: app.loadLocalStorage("zotlit-use-ledger") ?? null,
+      });
     },
     undefined,
   );
   await using cleanup = new AsyncDisposableStack();
   cleanup.defer(async () => {
-    await obRun(
-      vaultId,
-      ({ app }) => {
-        app.workspace.requestActiveLeafEvents.run();
-      },
-      undefined,
-    );
-    await turnZotlitOff(vaultId);
     const restored = await obRun(
       vaultId,
       async ({ app, zotlit }, { saved }) => {
-        app.saveLocalStorage("zotlit-use-ledger", JSON.parse(saved.ledger));
+        app.workspace.requestActiveLeafEvents.run();
+        const oldServices = zotlit.services;
+        await app.plugins.disablePlugin("zotlit");
+        const stillOpen = () =>
+          !oldServices.bridge.closed() ||
+          oldServices.bridge.runSync(oldServices.pdfAnnotationEditor.bindings)
+            .length > 0;
+        for (let i = 0; i < 200 && stillOpen(); i++)
+          await new Promise((r) => setTimeout(r, 25));
+        if (stillOpen()) throw new Error("The ZotLit services did not close");
+        app.saveLocalStorage("zotlit-use-ledger", JSON.parse(saved).ledger);
         await app.plugins.enablePlugin("zotlit");
         return JSON.stringify(
           Object.fromEntries(
@@ -77,36 +74,38 @@ export async function verifyRecentUses(
       },
       { saved: saved },
     );
-    expect(JSON.parse(restored)).toEqual(JSON.parse(saved.ledger) ?? {});
+    expect(JSON.parse(restored)).toEqual(JSON.parse(saved).ledger ?? {});
   });
   cleanup.defer(async () => {
     await obRun(
       vaultId,
       async (
         { app, zotlit },
-        { targetpath, originalnote, saved, sourcepath },
+        { targetpath, originalnote, savedInput, sourcepath },
       ) => {
         const s = zotlit.services;
         await app.vault.modify(
           app.vault.getFileByPath(`${targetpath}`)!,
           originalnote,
         );
+        const saved = JSON.parse(savedInput);
         s.bridge.runSync(
           s.settings.update({
-            "library.document": saved.document,
-            "citation.pandoc-citations": saved.pandocCitations,
-            "citation.open-as-links": saved.openAsLinks,
+            "library.document": saved.settings["library.document"] ?? null,
+            "citation.pandoc-citations":
+              saved.settings["citation.pandoc-citations"],
+            "citation.open-as-links": saved.settings["citation.open-as-links"],
           }),
         );
         await s.bridge.runPromise(s.settings.flush);
-        await app.workspace.changeLayout(JSON.parse(saved.layout));
+        await app.workspace.changeLayout(saved.layout);
         const file = app.vault.getFileByPath(sourcepath);
         if (file) await app.vault.delete(file);
       },
       {
         targetpath: targetPath,
         originalnote: originalNote,
-        saved,
+        savedInput: saved,
         sourcepath: sourcePath,
       },
     );
@@ -218,7 +217,7 @@ export async function verifyRecentUses(
   const quick = async (choose: boolean, alt = false) => {
     await obRun(
       vaultId,
-      async ({ app, page }, { choose, choice, alt }) => {
+      async ({ app, page }, { choose, choice, choiceInput, alt }) => {
         const { until } = page;
 
         app.commands.executeCommandById("zotlit:note-quick-switcher");
@@ -251,7 +250,16 @@ export async function verifyRecentUses(
           )
             throw Error("Empty quick switcher did not put Alpha first");
         }
-        page.input.legacyKeydown(input, choice, { altKey: alt });
+        input.dispatchEvent(
+          new KeyboardEvent("keydown", {
+            key: `${choice}`,
+            code: `${choice}`,
+            keyCode: choiceInput,
+            which: choiceInput,
+            altKey: alt,
+            bubbles: true,
+          }),
+        );
         await until(
           "switcher closes",
           () => !activeDocument.querySelector<HTMLElement>(".prompt"),
@@ -260,10 +268,12 @@ export async function verifyRecentUses(
       {
         choose: choose,
         choice: choose ? "Enter" : "Escape",
+        choiceInput: choose ? 13 : 27,
         alt: alt,
       },
     );
   };
+  /** Open an empty Citation Suggester and assert its first paper. */
 
   for (const route of [
     "quick switcher",
@@ -381,6 +391,7 @@ export async function verifyRecentUses(
     await quick(false);
   }
 
+  // The tab stays open while another note is used, then becomes active again.
   await obRun(
     vaultId,
     async ({ app }, { targetpath }) => {
@@ -424,25 +435,23 @@ export async function verifyRecentUses(
   const local = await obRun(
     vaultId,
     async ({ app }) => {
-      return JSON.stringify(app.loadLocalStorage("zotlit-use-ledger"));
+      return app.loadLocalStorage("zotlit-use-ledger");
     },
     undefined,
   );
-  expect(JSON.parse(local)).toMatchObject({ AAAAAAAA: { kind: "opened" } });
+  expect(local).toMatchObject({ AAAAAAAA: { kind: "opened" } });
   const pluginData = await readFile(
     join(vaultPath, ".obsidian/plugins/zotlit/data.json"),
     "utf8",
   );
   expect(pluginData).not.toContain("zotlit-use-ledger");
-  for (const use of Object.values(
-    parseJson<Record<string, { instant: string }>>(ledger),
-  ))
+  for (const use of Object.values<{ instant: string }>(JSON.parse(ledger)))
     expect(pluginData).not.toContain(use.instant);
   await cli([`vault=${vaultId}`, "plugin:reload", "id=zotlit"]);
   await obRunUntil(
     vaultId,
     async ({ zotlit }) => {
-      return zotlit.services != null;
+      return !!zotlit.services;
     },
     undefined,
     { what: "the zotlit plugin services to be available" },
@@ -511,6 +520,8 @@ export async function verifyRecentUses(
   );
   await first(target);
 
+  // Selecting a Citation Suggester result records the cited paper after the
+  // editor accepts its text. Recent and the next empty suggester both agree.
   await obRun(
     vaultId,
     async ({ app }) => {
@@ -584,6 +595,7 @@ export async function verifyRecentUses(
     undefined,
   );
   await first("CCCC3333");
+  // A paper the note cites leads the empty suggester over a newer paper.
   await obRun(
     vaultId,
     async ({ app }, { sourcepath, sourceInput, enabled }) => {
@@ -601,6 +613,8 @@ export async function verifyRecentUses(
     cited: true,
   });
 
+  // Dragging a Library row into the note runs the same successful insert
+  // decision. The Use is visible through Recent and an empty suggester.
   await obRun(
     vaultId,
     async ({ app }) => {
@@ -681,6 +695,7 @@ export async function verifyRecentUses(
     { sourcepath: sourcePath, sourcetext: sourceText },
   );
 
+  // Annotation follow, row selection and the Reading Card consume no Use.
   const beforeBrowse = await timeline();
   await obRun(
     vaultId,
@@ -753,7 +768,7 @@ export async function verifyRecentUses(
         10000,
       );
       const popover = (leaf!.view as LinkMarkdownView).hoverPopover;
-      if (popover != null)
+      if (popover)
         if (typeof popover.hide === "function") popover.hide();
         else popover.unload();
     },
@@ -763,6 +778,8 @@ export async function verifyRecentUses(
   await quick(true, true);
   expect(await timeline()).toEqual(beforeBrowse);
 
+  // Call the registered handlers that receive the Companion's URI, keeping
+  // its update navigation while excluding that operation's activation only.
   await obRun(
     vaultId,
     async ({ app }, { sourcepath, sourceInput, enabled }) => {
@@ -835,6 +852,15 @@ export async function verifyRecentUses(
   );
 }
 
+/**
+ * Checks that the empty Citation Suggester puts the target paper first, then
+ * closes it with Escape.
+ *
+ * @param vaultId - The vault window to drive.
+ * @param options.noteBody - The text the source note holds, saved before `[@` is typed after it.
+ * @param options.cited - Whether `noteBody` cites the target. A cited note waits for the Document
+ * Citation Set to hold the target and expects the "cited in note" label on the first suggestion.
+ */
 async function expectEmptyCitationFirst(
   vaultId: string,
   { noteBody, cited }: { noteBody: string; cited: boolean },
@@ -859,12 +885,12 @@ async function expectEmptyCitationFirst(
       editor.setValue(noteBody);
       await leaf!.view.save();
       if (cited) {
-        await until("cited Items", async () =>
+        await until("document citations", async () =>
           (
             await s.bridge.runPromise(
-              s.citationIndex.citedItems(leaf!.view.file!),
+              s.citationIndex.getDocumentCitationSet(leaf!.view.file!),
             )
-          ).includes(target),
+          ).citations.some((c) => c.indexedKey === target),
         );
       }
       editor.setCursor(editor.offsetToPos(editor.getValue().length));
@@ -878,26 +904,31 @@ async function expectEmptyCitationFirst(
           ),
         ].at(-1),
       );
-      await until(
-        cited
-          ? "Alpha first with its cited label"
-          : "Alpha first in the empty Citation Suggester",
-        () => {
-          const row = popup.querySelector<HTMLElement>(".suggestion-item");
-          return (
-            row?.textContent.includes(targetTitle) &&
-            (!cited ||
-              [
-                ...row.querySelectorAll<HTMLElement>(
-                  ".zt-suggestion-flair-inline,.zt-suggestion-flair-text",
-                ),
-              ].some(
-                (el) => el.checkVisibility() && el.textContent === citedLabel,
-              ))
-          );
-        },
+      const row = await until("first citation", () =>
+        popup.querySelector<HTMLElement>(".suggestion-item"),
       );
-      page.input.legacyKeydown(activeWindow, "Escape");
+      if (!row.textContent.includes(targetTitle))
+        throw Error(
+          `Empty Citation Suggester did not put Alpha first: ${row.textContent}`,
+        );
+      if (
+        cited &&
+        ![
+          ...row.querySelectorAll<HTMLElement>(
+            ".zt-suggestion-flair-inline,.zt-suggestion-flair-text",
+          ),
+        ].some((el) => el.checkVisibility() && el.textContent === citedLabel)
+      )
+        throw Error("Cited paper has no visible label");
+      activeWindow.dispatchEvent(
+        new KeyboardEvent("keydown", {
+          key: "Escape",
+          code: "Escape",
+          keyCode: 27,
+          which: 27,
+          bubbles: true,
+        }),
+      );
       await until("Citation Suggester closes", () => !popup.isConnected);
     },
     {

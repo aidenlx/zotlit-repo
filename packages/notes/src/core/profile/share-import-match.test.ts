@@ -46,7 +46,7 @@ it.effect.each([true, false, undefined])(
     Effect.gen(function* () {
       const context = yield* Effect.context<never>();
       const f = yield* Effect.acquireDisposable(
-        Effect.promise(() =>
+        Effect.tryPromise(() =>
           profileServiceFixture({ [path]: source }, undefined, context),
         ),
       );
@@ -73,18 +73,19 @@ it.effect.each([true, false])(
     Effect.gen(function* () {
       const context = yield* Effect.context<never>();
       const f = yield* Effect.acquireDisposable(
-        Effect.promise(() =>
+        Effect.tryPromise(() =>
           profileServiceFixture({ [path]: source }, undefined, context),
         ),
       );
       const plan = yield* f.profileService.prepareShare(id);
-      const renderResult = yield* plan.render({
-        version: "1.0.0",
-        author: "",
-        description: "",
-        includeMatch,
-      });
-      expect(renderResult).toBe(
+      expect(
+        yield* plan.render({
+          version: "1.0.0",
+          author: "",
+          description: "",
+          includeMatch,
+        }),
+      ).toBe(
         beforeMatch.replace("folder: Books\r\nimportFolder: Imported\r\n", "") +
           (includeMatch ? match : "") +
           afterMatch,
@@ -105,7 +106,7 @@ it.effect.each([
     Effect.gen(function* () {
       const context = yield* Effect.context<never>();
       const f = yield* Effect.acquireDisposable(
-        Effect.promise(() =>
+        Effect.tryPromise(() =>
           profileServiceFixture(
             held ? { [path]: source.replace("1.0.0", "0.9.0") } : {},
             undefined,
@@ -124,6 +125,7 @@ it.effect.each([
       expect(f.vault.contents).toEqual(before);
       const imported = yield* settled(plan.import());
       expect(f.vault.contents.get(imported.path)).toBe(expected);
+      // An unknown Library is an ordinary nonmatch.
       expect(imported.match.state).toBe(
         includeMatch === false ? "absent" : "evaluable",
       );
@@ -136,7 +138,7 @@ it.effect(
     Effect.gen(function* () {
       const context = yield* Effect.context<never>();
       const f = yield* Effect.acquireDisposable(
-        Effect.promise(() =>
+        Effect.tryPromise(() =>
           profileServiceFixture(undefined, undefined, context),
         ),
       );
@@ -171,7 +173,7 @@ it.effect(
     Effect.gen(function* () {
       const context = yield* Effect.context<never>();
       const f = yield* Effect.acquireDisposable(
-        Effect.promise(() =>
+        Effect.tryPromise(() =>
           profileServiceFixture(undefined, undefined, context),
         ),
       );
@@ -186,8 +188,7 @@ it.effect(
       const planned = planItemFilter(
         imported.match.state === "evaluable" ? imported.match.filter : "",
       );
-      expect(planned).toHaveProperty("matches");
-      if (!("matches" in planned)) return;
+      if (!("matches" in planned)) throw new Error(planned.message);
       expect(
         planned.matches(
           queryItemFrom({
@@ -218,7 +219,7 @@ it.effect(
       const context = yield* Effect.context<never>();
       const source = `${beforeMatch}author: &condition 'tags.contains("Reading")'\r\nmatch: *condition\r\n${afterMatch}`;
       const f = yield* Effect.acquireDisposable(
-        Effect.promise(() =>
+        Effect.tryPromise(() =>
           profileServiceFixture({ [path]: source }, undefined, context),
         ),
       );
@@ -232,11 +233,7 @@ it.effect(
       expect((yield* Effect.flip(plan.render(options))).message).toContain(
         m.profile_match_metadata_changed(),
       );
-      const renderResult = yield* plan.render({
-        ...options,
-        includeMatch: false,
-      });
-      expect(renderResult).toBe(
+      expect(yield* plan.render({ ...options, includeMatch: false })).toBe(
         `${beforeMatch}author: &condition "Another author"\r\n${afterMatch}`,
       );
       expect(f.vault.contents.get(path)).toBe(source);
@@ -256,7 +253,7 @@ it.effect.each([true, false])(
         match +
         afterMatch;
       const f = yield* Effect.acquireDisposable(
-        Effect.promise(() =>
+        Effect.tryPromise(() =>
           profileServiceFixture(undefined, undefined, context),
         ),
       );
@@ -286,7 +283,7 @@ it.effect(
       runtime.install(chinesePack as LanguagePack);
       const source = `${beforeMatch}author: &condition 'tags.contains("Reading")'\r\nmatch: *condition\r\n${afterMatch}`;
       const f = yield* Effect.acquireDisposable(
-        Effect.promise(() =>
+        Effect.tryPromise(() =>
           profileServiceFixture({ [path]: source }, undefined, context),
         ),
       );
@@ -324,19 +321,20 @@ it.effect(
       const context = yield* Effect.context<never>();
       const source = `${beforeMatch}match: &condition "true"\r\nauthor: *condition\r\n${afterMatch}`;
       const f = yield* Effect.acquireDisposable(
-        Effect.promise(() =>
+        Effect.tryPromise(() =>
           profileServiceFixture({ [path]: source }, undefined, context),
         ),
       );
       const plan = yield* f.profileService.prepareShare(id);
-      const renderResult = yield* plan.render({
-        version: "1.0.0",
-        author: "",
-        description: "",
-        includeFolders: true,
-        includeMatch: false,
-      });
-      expect(renderResult).toBe(beforeMatch + afterMatch);
+      expect(
+        yield* plan.render({
+          version: "1.0.0",
+          author: "",
+          description: "",
+          includeFolders: true,
+          includeMatch: false,
+        }),
+      ).toBe(beforeMatch + afterMatch);
       expect(f.vault.contents.get(path)).toBe(source);
     }),
 );

@@ -13,7 +13,8 @@ release: an installed build composes its download URL from its own
 `manifest.version`, so it reaches the packs compiled from its own message set
 and the schemas its own contract emitted. A single rolling release would hand an
 older installed build a newer message set — missing, renamed, or wrong strings —
-and the same drift for the contract.
+and the same drift for the contract. This supersedes ADR 0018 in full, including
+0018's own supersession of the versioning half of ADR 0012.
 
 The two release tags carry different guarantees, and the ordering is what makes
 that safe. The workflow creates and verifies the Resource Release **before** it
@@ -26,13 +27,13 @@ so a retry after a partial run may re-upload assets over it (`gh release upload
 
 - **One rolling resource release** — a single permanent tag, like the Zotero
   `zotero-release` host. Costs one tag instead of one per version, and
-  reintroduces version drift between installed builds and their assets.
+  reintroduces exactly the drift ADR 0018 was written to delete.
 - **Separate releases per asset kind** — isolates a pack-upload failure from a
   schema-upload failure, at two extra tags per version to create, verify, and
   attest, for a failure mode that has not occurred.
 - **Bundle everything in `main.js`** — removes the download and the second tag
   together, at a bundle size that grows with every locale for every user.
-  Rejected in [ADR 0012](0012-locales-ship-as-interpreted-data-packs-not-paraglide-code.md) for the same reason.
+  Rejected in ADR 0012 and again in 0018 for the same reason.
 - **Host the assets off GitHub** (docs site, CDN) — decouples them from the
   release entirely, and gives up build provenance, the byte-compare against the
   public URL, and the release commit as the single source of both artifacts.
@@ -44,9 +45,9 @@ so a retry after a partial run may re-upload assets over it (`gh release upload
   is never GitHub's "Latest", which stays reserved for the stable plugin release.
 - Pack content, schema content, and plugin message keys still cannot diverge:
   all three come from one commit, and the pair of releases is created in one job.
-- A verify failure happens before the plugin release exists, so it needs no
-  cleanup decision — the whole run is retried, whereas publishing assets on the
-  plugin release itself left the plugin release already live at that point.
+- A verify failure now happens before the plugin release exists, so it needs no
+  cleanup decision — the whole run is retried. Under ADR 0018 the release was
+  already published at that point.
 - A run that fails after the Resource Release is created, and whose fix needs a
   version bump, leaves an orphan `res-<version>` in the release list. Delete it
   by hand.
@@ -58,11 +59,3 @@ so a retry after a partial run may re-upload assets over it (`gh release upload
 - A source build at an untagged version cannot download a pack or a schema. The
   plugin surfaces the pack failure as a notice; the dev-server override covers
   Language Packs in development, and schemas have no such override.
-
-## Obsidian resource packaging
-
-Stage non-English Language Packs, the Template Data schemas, and the Item Query schema in the desktop bundle package's Resource Release directory. The base pack stays in the bundle. Development can serve generated Language Packs locally on port 9092 or on an explicitly selected port. The docs base is a build-time origin without a path so UI links can append their routes.
-
-## Managed Binary engine lifetime
-
-Complete a shared engine start even if that borrower is cancelled so a later borrower can reuse it. Keep the engine across borrows and invalidate it when the Resource Pack changes. Close the service to new calls before closing its work scope. [Managed Binary engine](../../packages/plugin-services/src/obsidian/managed-binary/pack-binary.ts)

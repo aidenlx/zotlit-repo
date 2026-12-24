@@ -1,3 +1,6 @@
+// A 50,000-event probe, through the real NoteIndex.
+// Run on an idle host: pnpm --filter @zotlit/plugin-services bench src/obsidian/note-index/obsidian-events.bench.ts
+// Three warm-ups, nine measured bursts; acquisition and assertions are untimed.
 import { it } from "@effect/vitest";
 import { Effect } from "effect";
 import { mkdir, writeFile } from "node:fs/promises";
@@ -28,12 +31,11 @@ it.live("measures metadata event dispatch", () =>
         for (let i = 0; i < 50_000; i++)
           host.metadataCache.change(
             type === "ignored" ? txt : file,
-            type === "changed" && i % 2 !== 0 ? b : a,
+            type === "changed" && i % 2 ? b : a,
           );
         yield* index.whenSettled;
         if (run >= 0) samples.push(performance.now() - start);
-        const indexedItemKeys = yield* index.getIndexedItemKeys;
-        expect(indexedItemKeys).toEqual([
+        expect(yield* index.getIndexedItemKeys).toEqual([
           type === "changed" ? "ZZZ99999" : "ABCD2345",
         ]);
       }
@@ -62,6 +64,7 @@ it.live("measures metadata event dispatch", () =>
         ),
       );
     });
+    // oxlint-disable-next-line effecttsgo/global-console -- report the benchmark's measured medians.
     console.table(cases.map(({ type, medianMs }) => ({ type, medianMs })));
   }).pipe(Effect.scoped),
 );

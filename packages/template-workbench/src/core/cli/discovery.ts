@@ -1,3 +1,4 @@
+// Focused field definitions, live values, and expressions from the Template contract.
 import type { ContractRoot } from "@zotlit/db";
 import type {
   ContractIR,
@@ -9,13 +10,14 @@ import {
   formatAccessorPath,
   isAccessorIdentifier,
   serializeTemplatePath,
-} from "@zotlit/db/template-data";
-import type { TemplatePathSegment } from "@zotlit/db/template-data";
+} from "@zotlit/workbench/explorer";
+import type { TemplatePathSegment } from "@zotlit/workbench/explorer";
 
 const ir = irJson as ContractIR;
 export const DISCOVERY_LIMIT = 8;
 export const DISCOVERY_HELP = `Field discovery is optional during authoring. Use query=<words> to get up to ${DISCOVERY_LIMIT} matching definitions, actual values, and Liquid/Eta expressions. Use path=zt.creators[0].family for an exact nested field. Use full for the complete zt object. Without a mode, the response lists root fields. Note, Annotation, and Citation roots describe different caller contexts; a Shared Partial reads the caller root you select. Values marked absent are unavailable on the selected object; empty strings and arrays remain present.`;
 
+/** Parse property access only; this never evaluates a caller's expression. */
 export function parseDiscoveryPath(text: string): TemplatePathSegment[] | null {
   let rest = text.startsWith("zt.")
     ? text.slice(3)
@@ -48,7 +50,7 @@ export function parseDiscoveryPath(text: string): TemplatePathSegment[] | null {
       const stops = [rest.indexOf("."), rest.indexOf("[")].filter(
         (index) => index >= 0,
       );
-      const end = stops.length > 0 ? Math.min(...stops) : -1;
+      const end = stops.length ? Math.min(...stops) : -1;
       const name = end < 0 ? rest : rest.slice(0, end);
       if (!isAccessorIdentifier(name)) return null;
       path.push(name);
@@ -59,7 +61,7 @@ export function parseDiscoveryPath(text: string): TemplatePathSegment[] | null {
       if (!rest || rest.startsWith("[")) return null;
     } else if (rest && !rest.startsWith("[")) return null;
   }
-  return path.length > 0 ? path : null;
+  return path.length ? path : null;
 }
 
 function resolve(type: ContractType): ContractType {
@@ -252,22 +254,19 @@ export function discoverTemplateData(
     }
   };
   visit(rootType, [], new Set());
-  candidates.sort((a, b) =>
-    Number(b.definition.name.toLowerCase() === query) -
-      Number(a.definition.name.toLowerCase() === query) !==
-    0
-      ? Number(b.definition.name.toLowerCase() === query) -
-        Number(a.definition.name.toLowerCase() === query)
-      : a.path.length - b.path.length,
+  candidates.sort(
+    (a, b) =>
+      Number(b.definition.name.toLowerCase() === query) -
+        Number(a.definition.name.toLowerCase() === query) ||
+      a.path.length - b.path.length,
   );
   return {
     matches: candidates
       .slice(0, DISCOVERY_LIMIT)
       .map((field) => row(data, root, field)),
     truncated: candidates.length > DISCOVERY_LIMIT,
-    hint:
-      candidates.length > 0
-        ? "Use path=<returned path> for one field. Array examples use index 0; select another index with path."
-        : "Try a field name such as title, creators, tags, or pageLabel, or select the appropriate caller root.",
+    hint: candidates.length
+      ? "Use path=<returned path> for one field. Array examples use index 0; select another index with path."
+      : "Try a field name such as title, creators, tags, or pageLabel, or select the appropriate caller root.",
   };
 }

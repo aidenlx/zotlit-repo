@@ -8,17 +8,21 @@ import type {
 
 import type { QueryDataset } from "./dataset.ts";
 import type { SchemaCustomField } from "./describe-item-query.ts";
-import type { ValueShape } from "./fields.ts";
 import {
   CUSTOM_FIELD_VALUE_SHAPE,
   customFilterValue,
   fieldDefinition,
 } from "./fields.ts";
+import type { ValueShape } from "./fields.ts";
 import { hasBareForm } from "./filter-plan.ts";
 import { openQuerySources } from "./query-sources.ts";
 
+/**
+ * The custom fields supplied by the active Zotero source, at the paths the
+ * Query Dataset reads them.
+ */
 export const describeQueryCustomFields = Effect.fnUntraced(function* (
-  dataset: QueryDataset,
+  dataset: QueryDataset<any>,
 ): Effect.fn.Return<
   readonly SchemaCustomField[],
   ItemQueryLayoutError | ItemQueryDatabaseError,

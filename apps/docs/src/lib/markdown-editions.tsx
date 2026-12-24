@@ -1,9 +1,29 @@
+// The authored Markdown editions of every page, and the two llms indexes.
+//
+// Server-only: the editions come from the native macro collections through
+// `src/lib/source.ts`. Each page compiles to a `_markdown` component — the
+// `output: "function"` step in `content.config.ts` — whose prose is already
+// stringified and whose JSX elements arrive with their evaluated props. This
+// module renders that component and owns `mdxComponents`, the map those
+// elements resolve against: a component there that calls `asMarkdown()` gives
+// its own Markdown form, and every other one is serialized as JSX.
+// `src/lib/markdown-routes.ts` owns the URLs these editions answer at.
+
 import { renderToMarkdown } from "fumadocs-core/server";
 import { llms } from "fumadocs-core/source";
 import type { ComponentType, ElementType } from "react";
 
+import { ActionLink } from "@/components/action-link.tsx";
+import { Callout } from "@/components/callout.tsx";
+import { Command } from "@/components/command.tsx";
+import { ContractTable } from "@/components/contract-table.tsx";
+import { lessonMarkdownComponents } from "@/components/learn/lesson-mdx.tsx";
+import { LessonLink } from "@/components/lesson-link.tsx";
+import { SettingsPath } from "@/components/settings-path.tsx";
+import { UiLabel } from "@/components/ui-label.tsx";
+import * as m from "@/paraglide/messages.js";
+
 import type { SiteLocale } from "./i18n.ts";
-import { lessonOpeningMarkdown, lessonOpeningView } from "./lesson-opening.ts";
 import { localizeMarkdownLinks } from "./markdown-locale-links.ts";
 import type { MarkdownPage } from "./markdown-routes.ts";
 import { docsPageTitle } from "./shared.ts";
@@ -18,24 +38,17 @@ import {
   source,
 } from "./source.ts";
 
-import { ActionLink } from "#components/action-link.tsx";
-import { Callout } from "#components/callout.tsx";
-import { Command } from "#components/command.tsx";
-import { ContractTable } from "#components/contract-table.tsx";
-import { lessonMarkdownComponents } from "#components/learn/lesson-mdx.tsx";
-import { LessonLink } from "#components/lesson-link.tsx";
-import { SettingsPath } from "#components/settings-path.tsx";
-import { UiLabel } from "#components/ui-label.tsx";
-import * as m from "#paraglide/messages.js";
-
+/** Every edition is authored Markdown, never HTML converted after the fact. */
 export const markdownHeaders = {
   "content-type": "text/markdown; charset=utf-8",
 };
 
+/** The `llms*.txt` indexes answer as plain text, the way a `.txt` asset does. */
 export const plainTextHeaders = {
   "content-type": "text/plain; charset=utf-8",
 };
 
+/** The components an edition's JSX elements resolve against. */
 const mdxComponents: Record<string, ElementType> = {
   ActionLink,
   Callout,
@@ -46,17 +59,25 @@ const mdxComponents: Record<string, ElementType> = {
   UiLabel,
 };
 
+/** The `_markdown` export every page carries under `output: "function"`. */
 type MarkdownBody = ComponentType<{
   components: Record<string, ElementType>;
 }>;
 
+/** A page of any of the three collections, seen through what an edition needs. */
 interface EditionPage {
   url: string;
   data: { load: () => Promise<{ _exports: Record<string, unknown> }> };
 }
 
+/**
+ * An empty `<span id>` keeps an old `#anchor` working on the HTML page (see
+ * `AGENTS.md`); the edition drops it, with the line break after it, so the
+ * text it stands before reads on.
+ */
 const anchorSpan = /<span id="[^"]+"(?: data-accordion-value="[^"]+")? \/>\s*/g;
 
+/** The page's body as Markdown, rendered through its `_markdown` component. */
 async function renderBody(
   page: EditionPage,
   locale: SiteLocale,
@@ -77,6 +98,10 @@ async function renderBody(
   );
 }
 
+/**
+ * A lesson's edition: the cover's facts, every step in order with its
+ * picture, and the end with the next lesson.
+ */
 async function renderLessonPage(
   page: (typeof learn)["$inferPage"],
   locale: SiteLocale,
@@ -87,18 +112,6 @@ async function renderLessonPage(
   const needs = data.needs
     .map(({ item, detail }) => `- **${item}:** ${detail}`)
     .join("\n");
-  const opening = lessonOpeningView(
-    {
-      opening: data.opening,
-      media: data.media,
-      steps: data.steps,
-      further: data.further,
-    },
-    locale,
-  );
-  const openingMarkdown = opening
-    ? `${lessonOpeningMarkdown(opening, data.media)}\n`
-    : "";
   const body = await renderBody(page, locale, {
     ...mdxComponents,
     ...lessonMarkdownComponents(data),
@@ -110,6 +123,7 @@ async function renderLessonPage(
     .map(({ title, href, when }) => `- [${title}](${href}.md): ${when}`)
     .join("\n");
 
+  // The links built here, beside the rendered body, follow the edition's locale too.
   return localizeMarkdownLinks(
     `# ${data.title} (${page.url})
 
@@ -121,7 +135,6 @@ ${m.docs_learn_lesson_meta({ number: data.lesson, total: pages.length, minutes: 
 
 ${needs}
 
-${openingMarkdown}
 ${body}
 
 ## ${m.docs_learn_md_end({}, { locale })}
@@ -138,6 +151,7 @@ ${further}
   );
 }
 
+/** Title line, page URL, then the rendered Markdown body. */
 async function renderPage(
   heading: string,
   page: EditionPage,
@@ -148,6 +162,7 @@ async function renderPage(
 ${await renderBody(page, locale)}`;
 }
 
+/** A docs page's edition. */
 function renderDocsPage(
   page: (typeof source)["$inferPage"],
   locale: SiteLocale,
@@ -155,6 +170,7 @@ function renderDocsPage(
   return renderPage(docsPageTitle(page.data), page, locale);
 }
 
+/** Markdown listing under `heading`, each page linked to its `.md` edition. */
 function renderIndex<
   Page extends { url: string; data: { description?: string } },
 >(heading: string, pages: Page[], label: (page: Page) => string) {
@@ -173,12 +189,18 @@ ${items}
 `;
 }
 
+/**
+ * The Markdown edition of one page, or undefined when no page owns that path.
+ * Empty `slugs` addresses the section's landing edition: the docs index page
+ * for `docs`, a generated listing of entries for `changelog` and `blog`.
+ */
 export async function getMarkdownEdition(
   { section, slugs }: MarkdownPage,
   { locale = "en" }: { locale?: SiteLocale } = {},
 ): Promise<string | undefined> {
   switch (section) {
     case "docs": {
+      // The docs index is a page of its own, so it needs no generated listing.
       const page = source.getPage(slugs, locale);
       return page && renderDocsPage(page, locale);
     }
@@ -191,6 +213,7 @@ export async function getMarkdownEdition(
         );
       }
       const page = changelog.getPage(slugs, locale);
+      // Changelog entries rarely set a `title`, so the version is the fallback.
       return (
         page &&
         renderPage(
@@ -226,6 +249,11 @@ export async function getMarkdownEdition(
   }
 }
 
+/**
+ * `llms.txt`: the docs page tree as a Markdown index, then the lessons. A page
+ * entry carries the page's own title, as its edition's heading does; folders
+ * keep their labels.
+ */
 export function getLlmsIndex() {
   const lessons = renderIndex(
     m.docs_learn_title({}, { locale: "en" }),
@@ -249,6 +277,7 @@ export function getLlmsIndex() {
 ${lessons}`;
 }
 
+/** `llms-full.txt`: every docs page's edition, then every lesson's, concatenated. */
 export async function getLlmsFullText() {
   const editions = await Promise.all([
     ...source.getPages("en").map((page) => renderDocsPage(page, "en")),

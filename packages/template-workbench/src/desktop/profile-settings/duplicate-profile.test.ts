@@ -1,4 +1,4 @@
-import type { CustomizeRequest } from "#desktop/view/customize.ts";
+import type { CustomizeRequest } from "#desktop/local-bridge/customize.ts";
 // @vitest-environment happy-dom
 import { it } from "@effect/vitest";
 import { Effect, Layer } from "effect";
@@ -18,7 +18,7 @@ import * as m from "@zotlit/plugin-messages/messages.ts";
 
 import { duplicateProfileToWorkbench } from "./duplicate-profile.ts";
 
-import { Customize } from "#desktop/view/customize.ts";
+import { Customize } from "#desktop/local-bridge/customize.ts";
 
 const COPY: LiteratureNoteProfile = {
   id: "Jk6Lm8Np2Qr4" as ProfileId,
@@ -41,23 +41,25 @@ describe("Duplicate Profile workbench handoff", () => {
         const duplicate = vi.fn(() => Effect.succeed(COPY));
 
         yield* duplicateProfileToWorkbench(id as ProfileSelector).pipe(
-          Effect.provide([
-            Layer.mock(Customize, {
-              open: (request) => Effect.sync(() => customize(request)),
-            }),
-            Layer.mock(Profile, {
-              resolveProfile: () =>
-                Effect.succeed(profileReader().resolveProfile("default")!),
-              duplicate,
-            }),
-            Layer.succeed(
-              PluginHost,
-              stubService<PluginHost["Service"]>("PluginHost", {
-                closeSettings: Effect.sync(close),
+          Effect.provide(
+            Layer.mergeAll(
+              Layer.mock(Customize, {
+                open: (request) => Effect.sync(() => customize(request)),
               }),
+              Layer.mock(Profile, {
+                resolveProfile: () =>
+                  Effect.succeed(profileReader().resolveProfile("default")!),
+                duplicate,
+              }),
+              Layer.succeed(
+                PluginHost,
+                stubService<PluginHost["Service"]>("PluginHost", {
+                  closeSettings: Effect.sync(close),
+                }),
+              ),
+              testNotifier().layer,
             ),
-            testNotifier().layer,
-          ]),
+          ),
         );
 
         expect(duplicate).toHaveBeenCalledWith(id, {});

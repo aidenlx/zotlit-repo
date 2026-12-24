@@ -1,5 +1,5 @@
 import { it } from "@effect/vitest";
-import { Context, Effect, Fiber, Layer, Queue, Stream } from "effect";
+import { Context, Effect, Fiber, Layer, Option, Queue, Stream } from "effect";
 import { TestClock } from "effect/testing";
 import { expect, vi } from "vitest";
 
@@ -27,12 +27,10 @@ Books
 --- zotlit:annotation ---
 Annotation`,
     });
-    const context = yield* Layer.build(profileOver(host));
-    const profile = Context.get(context, Profile);
-    const profileResult = yield* profile.resolveProfile(
-      "Bk3Qn7XvT2Lp" as ProfileId,
-    );
-    expect(profileResult).toMatchObject({ label: "Books" });
+    const profile = Context.get(yield* Layer.build(profileOver(host)), Profile);
+    expect(
+      yield* profile.resolveProfile("Bk3Qn7XvT2Lp" as ProfileId),
+    ).toMatchObject({ label: "Books" });
     const states = yield* Stream.runCollect(Stream.take(profile.changes, 1));
     expect(states[0]).toMatchObject({
       loaded: true,
@@ -53,12 +51,15 @@ it.effect(
       );
       bridge.runSync(settings.update({ "template.folder": "First" }));
       bridge.runSync(settings.update({ "template.folder": "Second" }));
-      const item = yield* Queue.take(received);
-      expect(item).toBe("templates/zotlit-profile.default.md");
-      const firstPath = yield* Queue.take(received);
-      expect(firstPath).toBe("First/zotlit-profile.default.md");
-      const secondPath = yield* Queue.take(received);
-      expect(secondPath).toBe("Second/zotlit-profile.default.md");
+      expect(yield* Queue.take(received)).toBe(
+        "templates/zotlit-profile.default.md",
+      );
+      expect(yield* Queue.take(received)).toBe(
+        "First/zotlit-profile.default.md",
+      );
+      expect(yield* Queue.take(received)).toBe(
+        "Second/zotlit-profile.default.md",
+      );
     }),
 );
 
@@ -72,8 +73,7 @@ it.effect("a late Profile subscriber sees Template startup failure", () =>
         }),
       ),
     );
-    const context = yield* Layer.build(profileOver(host));
-    const profile = Context.get(context, Profile);
+    const profile = Context.get(yield* Layer.build(profileOver(host)), Profile);
     const states = yield* Stream.runCollect(Stream.take(profile.changes, 1));
     expect(states[0]).toMatchObject({
       loaded: false,
@@ -81,8 +81,9 @@ it.effect("a late Profile subscriber sees Template startup failure", () =>
       templateStatus: { state: "init-failed" },
     });
     expect(states[0]?.failure).toBeDefined();
-    const error = yield* Effect.flip(profile.resolveProfile("default"));
-    expect(error).toMatchObject({ _tag: "ProfileOperationError" });
+    expect(yield* Effect.flip(profile.resolveProfile("default"))).toMatchObject(
+      { _tag: "ProfileOperationError" },
+    );
   }),
 );
 
@@ -101,8 +102,7 @@ it.effect(
         ),
       );
       const { profile } = yield* profileRuntimeOf(host);
-      const loaded = yield* profile.loaded;
-      expect(loaded).toBe(false);
+      expect(yield* profile.loaded).toBe(false);
       yield* Effect.promise(() =>
         expect(
           profile.bridge.runPromise(profile.restoreDefault),
@@ -130,8 +130,9 @@ it.effect(
           profile.bridge.runPromise(profile.materializeDefault),
         ).rejects.toThrow(),
       );
-      const error = yield* Effect.flip(profileService.ejectDefault);
-      expect(error).toBeInstanceOf(TemplateOperationError);
+      expect(yield* Effect.flip(profileService.ejectDefault)).toBeInstanceOf(
+        TemplateOperationError,
+      );
       expect([...host.vault.contents.keys()]).toEqual([]);
     }),
 );
@@ -200,6 +201,7 @@ it.effect(
         await release.promise;
         return create(...args);
       };
+      // Unload stops the waiting caller; the write itself finishes.
       const writing = expect(
         profile.bridge.runPromise(profile.materializeDefault),
       ).rejects.toMatchObject({ name: "AbortError" });
@@ -240,34 +242,32 @@ it.effect.each(["read", "create", "duplicate", "save"] as const)(
         const caught = pending.catch((error: unknown) => error);
         return Effect.promise(() => caught);
       };
-      let reading: Effect.Effect<unknown>;
-      if (operation === "read")
-        reading = settled(
-          profile.bridge.runPromise(profile.getSource("default")),
-        );
-      else if (operation === "save")
-        reading = settled(
-          profile.bridge.runPromise(
-            profile.saveSource("default", "Unwritten replacement", {
-              state: "absent",
-            }),
-          ),
-        );
-      else if (operation === "create")
-        reading = settled(
-          profile.bridge.runPromise(profile.create({ label: "Late creation" })),
-        );
-      else {
-        const duplicate = yield* Effect.forkChild(
-          Effect.exit(profileService.duplicate("default")),
-          { startImmediately: true },
-        );
-        reading = Fiber.join(duplicate);
-      }
+      const reading: Effect.Effect<unknown> =
+        operation === "read"
+          ? settled(profile.bridge.runPromise(profile.getSource("default")))
+          : operation === "save"
+            ? settled(
+                profile.bridge.runPromise(
+                  profile.saveSource("default", "Unwritten replacement", {
+                    state: "absent",
+                  }),
+                ),
+              )
+            : operation === "create"
+              ? settled(
+                  profile.bridge.runPromise(
+                    profile.create({ label: "Late creation" }),
+                  ),
+                )
+              : Fiber.join(
+                  yield* Effect.forkChild(
+                    Effect.exit(profileService.duplicate("default")),
+                    { startImmediately: true },
+                  ),
+                );
       yield* Effect.promise(() => started.promise);
       yield* Effect.promise(() => runtime.dispose());
-      const readingResult = yield* reading;
-      expect(String(readingResult)).not.toContain("ManagedRuntime disposed");
+      expect(String(yield* reading)).not.toContain("ManagedRuntime disposed");
       release.resolve(profile.bridge.runSync(profile.getBuiltInSource));
       yield* TestClock.adjust(500);
       expect([...host.vault.contents.keys()]).toEqual([
@@ -301,13 +301,20 @@ Annotation`,
         .runPromise(profile.delete("Bk3Qn7XvT2Lp" as ProfileId, "default"))
         .catch((error: unknown) => error);
       const closing = runtime.dispose();
-      yield* Effect.promise(() => closing);
+      const outcome = yield* Effect.promise(() => closing).pipe(
+        Effect.timeoutOption(1),
+        Effect.forkChild,
+      );
+      yield* TestClock.adjust(1);
+      const closedBeforeLayout = Option.isSome(yield* Fiber.join(outcome));
+      // Release the old implementation too, so a failing case can close cleanly.
       for (const callback of layouts) callback();
       yield* TestClock.adjust(500);
-      const deletingResult = yield* Effect.promise(() => deleting);
-      expect(deletingResult).toMatchObject({
+      expect(yield* Effect.promise(() => deleting)).toMatchObject({
         name: "AbortError",
       });
+      yield* Effect.promise(() => closing);
+      expect(closedBeforeLayout).toBe(true);
       expect(host.vault.contents.has("templates/zotlit-profile.books.md")).toBe(
         true,
       );

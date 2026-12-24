@@ -1,5 +1,11 @@
 import { DatabaseSync } from "node:sqlite";
+import { expect } from "vitest";
 
+import {
+  PROTOCOL_VERSION,
+  PROTOCOL_VERSION_HEADER,
+  SOURCE_ID_HEADER,
+} from "@zotlit/protocol";
 import { LIBRARIES } from "@zotlit/scripts/fixture";
 import type { LibrarySelector } from "@zotlit/scripts/fixture";
 
@@ -18,12 +24,9 @@ async function createFixtureNote(
       const hits = await zotlit.services.itemLookup.search("", { limit: 100 });
       const hit = hits.find((candidate) => candidate.item.itemID === itemID);
       if (!hit) throw new Error("Fixture Item not found");
-      const result = await zotlit.services.noteFeature.createNote(
-        (await zotlit.services.itemLookup.item(hit.item.indexedKey))!,
-        {
-          profile,
-        },
-      );
+      const result = await zotlit.services.noteFeature.createNote(hit.item, {
+        profile,
+      });
       return result.outcome === "created"
         ? {
             outcome: "created" as const,
@@ -36,6 +39,10 @@ async function createFixtureNote(
   );
 }
 
+/**
+ * Watch the window's frames from now on: the longest gap between two
+ * animation frames, and the long tasks the renderer reported.
+ */
 async function recordFrames(vaultId: string): Promise<
   AsyncDisposable & {
     read(): Promise<{
@@ -134,6 +141,7 @@ async function waitForIndexedNotes(
   );
 }
 
+/** A Fixture Item's Indexed Key and its current Literature Note, if any. */
 async function indexedNote(
   vaultId: string,
   itemID: number,
@@ -153,6 +161,7 @@ async function indexedNote(
   );
 }
 
+/** Maps the Scope Case's stable selectors to the Fixture's libraryIDs. */
 function expectedLibraryIDs(selectors: readonly LibrarySelector[]): number[] {
   return selectors
     .map((selector) => {
@@ -172,6 +181,7 @@ function expectedLibraryIDs(selectors: readonly LibrarySelector[]): number[] {
     .toSorted((a, b) => a - b);
 }
 
+/** Reads the user-visible Managed Region, including its boundary markers. */
 function managedRegion(source: string): string {
   const start = source.indexOf("%%zt-managed%%");
   const end = source.indexOf("%%/zt-managed%%", start);
@@ -186,6 +196,10 @@ function noteBody(source: string): string {
   return source.slice(end + 4);
 }
 
+/**
+ * The chooser selects on hover, and the physical cursor can reselect a row after
+ * a rerender. Repeat mousemove until the desired row stays selected.
+ */
 async function hoverSuggestion(
   vaultId: string,
   match: { text: string } | { key: string },
@@ -221,6 +235,18 @@ function selectSuggestion(vaultId: string, needle: string): Promise<string> {
   return hoverSuggestion(vaultId, { text: needle });
 }
 
+/**
+ * Types `query` into the last prompt, an Item search, and selects the row of
+ * the Item whose Indexed Key is `key`. The prompt marks its results
+ * `aria-busy` until the answer to the typed query shows; the rows before it
+ * answer an earlier query. Rows of Items that share a title read the same, so
+ * the row is found by its `data-indexed-key`.
+ *
+ * @param vaultId - The vault whose window holds the prompt.
+ * @param query - The text typed into the prompt.
+ * @param key - The Indexed Key of the Item to select.
+ * @returns The selected row's text.
+ */
 async function selectItemSuggestion(
   vaultId: string,
   query: string,
@@ -242,23 +268,42 @@ async function selectItemSuggestion(
   return hoverSuggestion(vaultId, { key });
 }
 
+/**
+ * Presses `key` in the last prompt's input.
+ *
+ * @param vaultId - The vault whose window holds the prompt.
+ * @param key - The key pressed.
+ * @param modifiers - The modifier keys held with it.
+ */
 async function pressPromptKey(
   vaultId: string,
   key: "Enter" | "Escape",
   modifiers: { altKey?: boolean } = {},
 ): Promise<void> {
+  const keyCode = key === "Enter" ? 13 : 27;
   await obRun(
     vaultId,
-    async ({ page }, { key, modifiers }) => {
-      page.input.legacyKeydown(
-        Array.from(activeDocument.querySelectorAll(".prompt"))
-          .at(-1)!
-          .querySelector("input")!,
-        key,
-        modifiers,
-      );
+    async (_context, { keyEventInit }) => {
+      Array.from(activeDocument.querySelectorAll(".prompt"))
+        .at(-1)!
+        .querySelector("input")!
+        .dispatchEvent(
+          new (activeWindow as Window & typeof globalThis).KeyboardEvent(
+            "keydown",
+            keyEventInit,
+          ),
+        );
     },
-    { key, modifiers },
+    {
+      keyEventInit: {
+        key,
+        code: key,
+        keyCode,
+        which: keyCode,
+        bubbles: true,
+        ...modifiers,
+      },
+    },
   );
 }
 
@@ -289,6 +334,8 @@ function clickModalButton(
   );
 }
 
+/** Captures notices across the vault's open documents, including a window
+ * whose closure moves the next notice to the main window. */
 async function observeNotices(vaultId: string) {
   await obRun(
     vaultId,
@@ -335,9 +382,19 @@ async function observeNotices(vaultId: string) {
   };
 }
 
+/** The Chinese Segmenter's device-wide cache directory under OPFS `zotlit/`. */
+
+const SEGMENTER_CACHE_DIR = "chinese-segmenter";
+
+/** Items a synthetic sync adds: the scale ADR 0069 measured at. */
 const SYNTHETIC_CORPUS_SIZE = 10_000;
+/** A word only synthetic Items carry. */
 const SYNTHETIC_MARKER = "zqsynth";
 
+/**
+ * Deterministic synthetic titles, each with {@link SYNTHETIC_MARKER} and a
+ * last word no other title has.
+ */
 function syntheticTitles(count: number): string[] {
   let seed = 42;
   const random = () => (seed = (seed * 1103515245 + 12345) % 2147483648);
@@ -362,6 +419,11 @@ function syntheticTitles(count: number): string[] {
   );
 }
 
+/**
+ * Writes journal articles into the Fixture's My Library the way Zotero stores
+ * them: a title, a journal, and one to three authors each. Disposing deletes
+ * every row it wrote.
+ */
 function addMyLibraryItems(
   databasePath: string,
   titles: readonly string[],
@@ -388,17 +450,14 @@ function addMyLibraryItems(
     ({ groupID }) => groupID === null,
   )!.libraryID;
 
+  // One transaction: a failed write leaves no row behind.
   database.exec("begin");
   using rollback = new DisposableStack();
   rollback.defer(() => database.exec("rollback"));
-  database
-    .prepare(
-      "update libraries set clientVersion = clientVersion + 1 where libraryID = ?",
-    )
-    .run(libraryID);
   const value = database.prepare(
     "insert into itemDataValues (valueID, value) values (?, ?)",
   );
+  // Names carry the first new itemID, so a second call writes new rows too.
   const journals = Array.from({ length: 40 }, (_, index) => {
     value.run(
       firstValueID + index,
@@ -418,7 +477,7 @@ function addMyLibraryItems(
     return firstCreatorID + index;
   });
   const item = database.prepare(
-    "insert into items (itemID, itemTypeID, libraryID, key, dateAdded, dateModified, clientDateModified, clientVersion) values (?, ?, ?, ?, '2030-01-01 00:00:00', '2030-01-01 00:00:00', datetime('now'), (select clientVersion from libraries where libraryID = ?))",
+    "insert into items (itemID, itemTypeID, libraryID, key, dateAdded, dateModified, clientDateModified) values (?, ?, ?, ?, '2030-01-01 00:00:00', '2030-01-01 00:00:00', '2030-01-01 00:00:00')",
   );
   const data = database.prepare(
     "insert into itemData (itemID, fieldID, valueID) values (?, ?, ?)",
@@ -429,7 +488,7 @@ function addMyLibraryItems(
   const titleValueID = firstValueID + journals.length;
   titles.forEach((title, index) => {
     const itemID = firstItemID + index;
-    item.run(itemID, itemTypeID, libraryID, zoteroKey(itemID), libraryID);
+    item.run(itemID, itemTypeID, libraryID, zoteroKey(itemID));
     value.run(titleValueID + index, title);
     data.run(itemID, titleField, titleValueID + index);
     data.run(itemID, journalField, journals[index % journals.length]!);
@@ -466,6 +525,7 @@ function addMyLibraryItems(
   };
 }
 
+/** A Zotero Item key, `ZQ` and six more of Zotero's key characters, one per `itemID`. */
 function zoteroKey(itemID: number): string {
   const alphabet = "23456789ABCDEFGHIJKLMNPQRSTUVWXYZ";
   let key = "";
@@ -476,23 +536,48 @@ function zoteroKey(itemID: number): string {
   return `ZQ${key}`;
 }
 
-async function startDatabaseRefresh(vaultId: string): Promise<void> {
-  await obRun(
+/** Tells the plugin the Zotero database changed, as the Companion's Freshness Signal does. */
+async function signalDatabaseUpdated(vaultId: string): Promise<void> {
+  const server = (await obRun(
     vaultId,
     async ({ zotlit }) => {
       const services = zotlit.services;
-      services.bridge.runAndForget(services.zoteroReads.refresh);
+      const settings = services.bridge.runSync(services.settings.current);
+      return {
+        hostname: settings["server.hostname"],
+        port: services.bridge.runSync(services.localServer.effectivePort),
+        sourceId: services.bridge.runSync(services.zoteroPref.current).sourceId,
+      };
     },
     undefined,
+  )) as { hostname: string; port: number; sourceId: string };
+  const response = await fetch(
+    `http://${server.hostname}:${server.port}/notify`,
+    {
+      method: "POST",
+      headers: {
+        "content-type": "application/json",
+        [PROTOCOL_VERSION_HEADER]: String(PROTOCOL_VERSION),
+        [SOURCE_ID_HEADER]: server.sourceId,
+      },
+      body: JSON.stringify({ event: "db/updated" }),
+    },
   );
+  expect(response.status).toBe(204);
 }
 
+/**
+ * The renderer's used JavaScript heap, in bytes, after a full garbage
+ * collection. A Web Worker's heap is its own and stays out of this figure.
+ */
 async function rendererHeap(vaultId: string): Promise<number> {
   return await obRun(
     vaultId,
-    async ({ require }) => {
+    async (_context) => {
       require("v8").setFlagsFromString("--expose-gc");
-      const gc = require("vm").runInNewContext("gc") as () => void;
+      const gc = (require("vm") as typeof import("node:vm")).runInNewContext(
+        "gc",
+      ) as () => void;
       gc();
       gc();
       return process.memoryUsage().heapUsed;
@@ -502,6 +587,7 @@ async function rendererHeap(vaultId: string): Promise<number> {
 }
 
 export {
+  SEGMENTER_CACHE_DIR,
   SYNTHETIC_CORPUS_SIZE,
   SYNTHETIC_MARKER,
   createFixtureNote,
@@ -520,6 +606,6 @@ export {
   syntheticTitles,
   addMyLibraryItems,
   zoteroKey,
-  startDatabaseRefresh,
+  signalDatabaseUpdated,
   rendererHeap,
 };

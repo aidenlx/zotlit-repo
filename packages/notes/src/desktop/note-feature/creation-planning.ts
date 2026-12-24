@@ -2,6 +2,7 @@ import type { ItemMatchQuery } from "#core/profile-selection/item-matches.ts";
 import type { ComposeNoteDeps } from "#obsidian/note-feature/compose.ts";
 import type { MatchSelection } from "#obsidian/profile-selection/index.ts";
 import type { ResolvedProfile } from "#obsidian/profile/bindings.ts";
+// Creation planning and Profile selection: which Profile a new or switched note gets, and its preview.
 import { DateTime, Effect, Schema } from "effect";
 import type { TFile } from "obsidian";
 
@@ -13,8 +14,8 @@ import {
   unknownProfileDiagnostic,
 } from "@zotlit/obsidian-kit/profile-stamp.ts";
 import type { ProfileSelector } from "@zotlit/obsidian-kit/profile-stamp.ts";
+import { toInstant } from "@zotlit/plugin-kernel/effect-clock.ts";
 import { withLogCategory } from "@zotlit/plugin-kernel/effect-log.ts";
-import { toInstant } from "@zotlit/plugin-kernel/worker/effect-clock.ts";
 import * as m from "@zotlit/plugin-messages/messages.ts";
 import {
   itemKeyFromFrontmatter,
@@ -64,6 +65,7 @@ import { Template, templateFailure } from "#obsidian/template/service.ts";
 
 const logged = withLogCategory("note-feature");
 
+/** The services creation planning and Profile selection read through their tags. */
 export type CreationPlanningServices =
   | MetadataCache
   | NoteIndex
@@ -73,21 +75,29 @@ export type CreationPlanningServices =
   | Vault
   | ZoteroReads;
 
+/**
+ * The create gate the Note Feature owns: it serializes creates by Indexed Key
+ * and refuses a note created before the Note Index saw it.
+ */
 export type CreateAtGate = (
   item: Item,
   options: CreateNoteInternalOptions,
 ) => Effect.Effect<CreateNoteResult, CreateNoteError>;
 
+/** {@link PreparedCreationProfile} whose create runs on the services. */
 export type PlannedCreationProfile = Omit<PreparedCreationProfile, "create"> & {
+  /** Re-enters the create gate; the preview holds no database lease. */
   readonly create: (
     options?: Pick<CreateNoteOptions, "reportExcerpts" | "outcomes" | "reads">,
   ) => Effect.Effect<CreateNoteResult, CreateNoteError>;
 };
 
+/** {@link CreationPlan} whose previews create on the services. */
 export type PlannedCreation = Omit<CreationPlan, "previews"> & {
   readonly previews: readonly PlannedCreationProfile[];
 };
 
+/** The file carries neither a Zotero key nor a Zotero note key. */
 export class NotLiteratureNote extends Schema.TaggedError<
   NotLiteratureNote,
   { readonly brand: unique symbol }
@@ -97,6 +107,7 @@ export class NotLiteratureNote extends Schema.TaggedError<
   }
 }
 
+/** A managed Property of the previewed document cannot be prepared. */
 export class ManagedFrontmatterRefused extends Schema.TaggedError<
   ManagedFrontmatterRefused,
   { readonly brand: unique symbol }
@@ -110,6 +121,7 @@ export class ManagedFrontmatterRefused extends Schema.TaggedError<
   }
 }
 
+/** {@link ProfileNotePreview} whose create runs on the services. */
 export type PreparedProfileNote = Omit<ProfileNotePreview, "create"> & {
   readonly create: Effect.Effect<
     CreateNoteResult,
@@ -121,6 +133,10 @@ export type PreparedProfileNote = Omit<ProfileNotePreview, "create"> & {
   >;
 };
 
+/**
+ * The note an existing Companion link opens, or creation when the Item has
+ * none. A requested Profile the registry lacks is refused first.
+ */
 const resolveCompanionNote = Effect.fnUntraced(function* (
   indexedKey: string,
   options: { profile?: ProfileSelector } = {},
@@ -191,6 +207,15 @@ const resolveCompanionNote = Effect.fnUntraced(function* (
   } satisfies CompanionNoteTarget;
 });
 
+/**
+ * How each Indexed Key's note would be created: its Item in one Snapshot, the
+ * Profile its sources or its Profile Match select, and each selectable
+ * Profile's preview. The facets the paths render from stream from the worker,
+ * and the Matches of every Item are tested in one query. A path one Item takes
+ * is reserved, so a later Item of the batch gets its own. A key the Snapshot
+ * lacks has no Item and no previews; its Profile is the given or the Default.
+ * Each preview's create enters `create`, the Note Feature's create gate.
+ */
 const planCreations = Effect.fnUntraced(function* (
   indexedKeys: readonly string[],
   options: CreationProfileSources & { create: CreateAtGate },
@@ -207,7 +232,9 @@ const planCreations = Effect.fnUntraced(function* (
       const [previews, matches] = yield* Effect.all(
         [
           prepareCreationPreviews(items, { reads, create: options.create }),
-          given ? Effect.undefined : selectProfilesByMatch(profiles, items),
+          given
+            ? Effect.succeed(undefined)
+            : selectProfilesByMatch(profiles, items),
         ],
         { concurrency: "unbounded" },
       );
@@ -233,20 +260,21 @@ const planCreations = Effect.fnUntraced(function* (
   );
 });
 
+/**
+ * Each selectable Profile's preview for each of `items`, by itemID. The
+ * Items' facets stream from the worker slice by slice; the paths then render
+ * in `items` order, so an earlier Item reserves its path first.
+ */
 const prepareCreationPreviews = Effect.fnUntraced(function* (
   items: readonly Item[],
   options: { reads: ZoteroReadsApi; create: CreateAtGate },
 ) {
-  const selectableProfilesResult = yield* selectableProfiles;
-  const profiles = yield* Effect.forEach(
-    selectableProfilesResult,
-    (profile) =>
-      Effect.map(resolveProfileDocument(profile), (document) => ({
-        profile,
-        document,
-        reserved: new Set<string>(),
-      })),
-    { concurrency: 1 },
+  const profiles = yield* Effect.forEach(yield* selectableProfiles, (profile) =>
+    Effect.map(resolveProfileDocument(profile), (document) => ({
+      profile,
+      document,
+      reserved: new Set<string>(),
+    })),
   );
   const itemsByID = new Map(items.map((item) => [item.itemID, item]));
   const facetsByID = new Map<number, ItemFacets>();
@@ -318,12 +346,12 @@ const prepareCreationPreviews = Effect.fnUntraced(function* (
   for (const item of items) {
     const facets = facetsByID.get(item.itemID);
     if (!facets) continue;
-    const results = yield* Effect.forEach(
-      profiles,
-      (entry) => previewOf(item, facets, entry),
-      { concurrency: 1 },
+    previews.set(
+      item.itemID,
+      yield* Effect.forEach(profiles, (entry) =>
+        previewOf(item, facets, entry),
+      ),
     );
-    previews.set(item.itemID, results);
   }
   yield* Effect.logDebug("Prepared creation previews for {count} Items").pipe(
     Effect.annotateLogs({ count: items.length }),
@@ -332,16 +360,15 @@ const prepareCreationPreviews = Effect.fnUntraced(function* (
   return previews;
 });
 
+/** The Default and each registered Profile that resolves now. */
 const selectableProfiles = Effect.gen(function* () {
   const profiles = yield* Profile;
   const selectors: ProfileSelector[] = [
     DEFAULT_PROFILE,
     ...(yield* profiles.profiles).map(({ id }) => id),
   ];
-  const resolved = yield* Effect.forEach(
-    selectors,
-    (selector) => profiles.resolveProfile(selector),
-    { concurrency: 1 },
+  const resolved = yield* Effect.forEach(selectors, (selector) =>
+    profiles.resolveProfile(selector),
   );
   return resolved.filter(
     (profile): profile is ResolvedProfile => profile !== undefined,
@@ -362,6 +389,11 @@ function profilePreview(
   };
 }
 
+/**
+ * The creation Profile when no Item decides: the asked or headless one, or
+ * the Default. The operation fixes this result; subsequent operations read the
+ * current registry.
+ */
 const resolveCreationProfile = Effect.fnUntraced(function* (
   sources: CreationProfileSources = {},
 ) {
@@ -387,6 +419,7 @@ const stoppedCreationProfile = (
     }),
   );
 
+/** The Profile the caller asked for, or the headless one, when given. */
 const givenCreationProfile = Effect.fnUntraced(function* (
   sources: CreationProfileSources,
   shouldAsk: boolean,
@@ -409,6 +442,7 @@ const givenCreationProfile = Effect.fnUntraced(function* (
   return undefined;
 });
 
+/** The Profile an Item's Match selects; with no Match known, the Default. */
 function matchedCreationProfile(
   item: Item | undefined,
   { result, shouldAsk }: { result?: MatchSelection; shouldAsk: boolean },
@@ -418,6 +452,7 @@ function matchedCreationProfile(
       { kind: "overlap", candidates: result.candidates },
       item,
     );
+  // With no Match known, the researcher chooses the Profile.
   if (result?.outcome === "failed")
     return Effect.succeed({
       selector: DEFAULT_PROFILE,
@@ -438,6 +473,11 @@ function matchedCreationProfile(
   });
 }
 
+/**
+ * The note a draft Profile would create for the previewed Item: its path,
+ * body and Properties, rendered now. Its create reads the Item in one
+ * Snapshot and writes at the previewed path through `create`.
+ */
 const prepareProfileNote = Effect.fnUntraced(function* (
   options: ProfileNotePreviewOptions,
   {
@@ -446,24 +486,21 @@ const prepareProfileNote = Effect.fnUntraced(function* (
   }: { create: CreateAtGate } & Pick<ComposeNoteDeps, "events">,
 ) {
   const { profile, document, note, filename } = options;
-  const renderDocumentFilenameResult = yield* renderDocumentFilename(
-    document,
-    filename,
-  );
   const preparedPath = yield* resolveRenderedNotePath(
     profile.bindings["note.literature-folder"],
-    renderDocumentFilenameResult,
+    yield* renderDocumentFilename(document, filename),
   );
-  const now = yield* DateTime.now;
   const prepared = prepareManagedFrontmatter(
     document.frontmatter,
     note,
-    toInstant(now),
+    toInstant(yield* DateTime.now),
   );
   if ("failures" in prepared)
-    return yield* ManagedFrontmatterRefused.make({
+    return yield* new ManagedFrontmatterRefused({
       fields: prepared.failures.map(({ key }) => key),
     });
+  // Only a legacy document composes the global field set; a document's own
+  // Managed Frontmatter replaces it.
   const frontmatterFields =
     prepared.prepared.kind === "legacy"
       ? yield* (yield* Template).frontmatterFields
@@ -487,15 +524,18 @@ const prepareProfileNote = Effect.fnUntraced(function* (
     path: preparedPath.path,
     body,
     properties,
+    // One Snapshot for the Item lookup and the body; the filename is the one
+    // the preview showed.
     create: Effect.scoped(
       Effect.gen(function* () {
         const reads = yield* (yield* ZoteroReads).snapshot;
         const item = yield* readItem(reads, note.indexedKey);
         if (!item)
-          return yield* ItemNotFound.make({
+          return yield* new ItemNotFound({
             indexedKey: note.indexedKey,
             message: m.notice_protocol_item_not_found(),
           });
+        // Run inside the Snapshot's scope, which the create reads through.
         return yield* create(item, {
           profile: profile.selector,
           preparedPath,
@@ -507,6 +547,7 @@ const prepareProfileNote = Effect.fnUntraced(function* (
   return preview;
 });
 
+/** Imported Notes currently materialized for one Zotero item. */
 const getImportedNotesForItem = Effect.fnUntraced(function* (
   indexedKey: string,
 ) {
@@ -517,28 +558,31 @@ const getImportedNotesForItem = Effect.fnUntraced(function* (
       const reads = yield* (yield* ZoteroReads).snapshot;
       const item = yield* readItem(reads, indexedKey);
       if (!item)
-        return yield* ItemNotFound.make({
+        return yield* new ItemNotFound({
           indexedKey,
           message: `Zotero item not found: ${indexedKey}`,
         });
       const { childNotes } = yield* reads.ItemFamily({ itemID: item.itemID });
-      const notes = yield* Effect.forEach(
-        childNotes,
-        (note) => noteIndex.getImportedNoteByNoteKey(note.indexedKey),
-        { concurrency: 1 },
+      const notes = yield* Effect.forEach(childNotes, (note) =>
+        noteIndex.getImportedNoteByNoteKey(note.indexedKey),
       );
       return notes.flat();
     }),
   );
 });
 
+/**
+ * What switching `file` to another Profile would do: its current Profile,
+ * each selectable Profile with the path the note would move to, and, for a
+ * Literature Note, its Imported Notes (`null` when they cannot be read).
+ */
 const prepareProfileSwitch = Effect.fnUntraced(function* (file: TFile) {
   const current = yield* (yield* Profile).profileOf(file);
   const cache = yield* (yield* MetadataCache).fileCache(file);
   const imported = noteKeyFromFrontmatter(cache) !== null;
   const indexedKey = itemKeyFromFrontmatter(cache);
   if (!imported && !indexedKey)
-    return yield* NotLiteratureNote.make({ path: file.path });
+    return yield* new NotLiteratureNote({ path: file.path });
   const source = relocationSource(current);
   const profiles = (yield* selectableProfiles).map((profile) => ({
     ...profilePreview(

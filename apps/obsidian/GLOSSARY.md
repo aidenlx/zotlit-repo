@@ -175,7 +175,7 @@ The vault path of a new Literature Note: the Literature note folder joined with 
 _Avoid_: filename (the last segment only), note folder (the folder part only)
 
 **Template Workbench**:
-The workflow for building and testing a Template Document: a Profile document, the Citation Template, or a Shared Partial. Two surfaces serve it: the Template Workbench CLI and the Template Workbench View. The term names the activity, not one surface.
+The workflow for building and testing a Template Document: a Profile document, the Citation Template, or a Shared Partial. Three surfaces serve it: the web Workbench (Profile documents only), the Template Workbench CLI, and the Template Workbench View. The term names the activity, not one surface.
 _Avoid_: workbench (bare, too vague)
 
 **Template Workbench CLI** _(Obsidian)_:
@@ -207,7 +207,7 @@ The installable Agent Skill (`zotlit-template`) that teaches an agent the workbe
 _Avoid_: template-workbench skill (the pre-rename install name), skill docs
 
 **Template Data Explorer** _(Obsidian)_:
-The standalone view that displays the exact template data (`zt`) a Template receives for a real library Item, as an explorable tree anchored at the Note Root or an Annotation Root. Nodes offer copy-path — one `zt.…` path shared by both Liquid and Eta, since both engines bind the data to `zt` — copy-value, and per-engine Template Snippets; one filter box matches key names and values, scoped to the current root — changing roots resets it. Everything displayed is true at display time, and browsing never writes to the vault — the excerpt-image link, which a real render queues as a vault write, shows an existing image or a labeled placeholder instead. It keeps its own Item and Annotation choice and has no link to any Template Workbench View: it follows no editor, shares no selection with one, and inserts into none, so its fields are copy-only. The Fields Panel is its counterpart inside the editor.
+The standalone view that displays the exact template data (`zt`) a Template receives for a real library Item, as an explorable tree anchored at the Note Root or an Annotation Root. Nodes offer copy-path — one `zt.…` path shared by both Liquid and Eta, since both engines bind the data to `zt` — copy-value, and per-engine Template Snippets; one filter box matches key names and values, scoped to the current root — changing roots resets it. Everything displayed is true at display time, and browsing never writes to the vault — link helpers that would queue imports show existing targets or labeled placeholders instead. It keeps its own Item and Annotation choice and has no link to any Template Workbench View: it follows no editor, shares no selection with one, and inserts into none, so its fields are copy-only. The Fields Panel is its counterpart inside the editor.
 _Avoid_: item details (v1's item-centric framing), template preview / data preview (preview implies rendered output, a non-goal)
 
 **Template Snippet** _(Obsidian)_:
@@ -225,7 +225,7 @@ The Template Data Explorer's current root, saved as a JSON file for a bug report
 _Avoid_: template export (suggests rendered note output), data dump (the file follows the published contract, it is not raw state)
 
 **Template Workbench View** _(Obsidian)_:
-The main-area view that edits one Template Document with the Workbench UI, over the vault file, saved the way Obsidian saves any note. For a Profile document it shows its tabs and panes with one undo history; for the Citation Template or a Shared Partial it shows one editor with no Basic and Source modes, and the preview follows the document's kind. The Fields Panel opens in the Fields popover at its right edge, or, pinned in a view with room, docks at its leading edge; it shows a list field by its shape and inserts it in one line or for each item. The Preview Panel sits at its trailing edge, or under the editor in a view narrower than 56rem (896 px). Both panels read the view's one chosen Item and Annotation, which one item row above the panels names beside its one "Choose item" control. The native Markdown view keeps working on the same file; the two are one click apart. Its tab title is the document's name and kind.
+The main-area view that edits one Template Document with the Workbench UI, over the vault file, saved the way Obsidian saves any note. For a Profile document it shows the same tabs, panes, and one undo history as the web Workbench; for the Citation Template or a Shared Partial it shows one editor with no Basic and Source modes, and the preview follows the document's kind. The Fields Panel opens in the Fields popover at its right edge, or, pinned in a view with room, docks at its leading edge; it shows a list field by its shape and inserts it in one line or for each item. The Preview Panel sits at its trailing edge, or under the editor in a view narrower than 56rem (896 px). Both panels read the view's one chosen Item and Annotation, which one item row above the panels names beside its one "Choose item" control. The native Markdown view keeps working on the same file; the two are one click apart. Its tab title is the document's name and kind.
 _Avoid_: Profile Editor (the retired name, from when the view opened Profile documents alone), native Workbench, template editor, profile view, Obsidian Workbench
 
 **Partial Placeholder**:
@@ -238,21 +238,21 @@ _Avoid_: hover card (the Citation Popover's retired alias), template-editor hove
 
 **Preview Panel** _(Obsidian)_:
 The side panel of the Template Workbench View, at the trailing edge of the editor in a view 56rem (896 px) wide or wider and under it in a narrower view, that shows what the view's document produces for the view's chosen Item: note name, Properties, note body with the Managed Region marked, and one annotation, displayed as Obsidian renders it. Its header row, with the heading and the note's file name, stays in view while the reader scrolls the preview. It is part of the view, never a leaf of its own; the reader shows, hides, and resizes it (its width at the side, its share of the height under the editor), and the view's saved state keeps all three. Its heading follows the document kind: "Note preview" for a Profile, "Citation preview" for the Citation Template, and "Partial preview" for a Shared Partial. While it shows, the view's pane menu carries its settings (ADR 0048 as amended by ADR 0081).
-_Avoid_: Note Preview (the retired companion view), template preview (retired for the Explorer, which shows data, not output), render pane, result view
+_Avoid_: Note Preview (the retired companion view), template preview (retired for the Explorer, which shows data, not output), render pane, result view (the web column's name)
 
 **Fields Panel**:
-The one surface of the Template Workbench View that shows the Template Data Explorer's tree for the view's chosen Item and Annotation and inserts its fields at the editor's cursor, the same at every width and for every Template Document kind. Unpinned, it opens in the **Fields popover** at the view's right edge, which is not modal and never saved; pinned in a view with room, it docks as a resizable column at the leading edge (ADR 0081).
+The one surface of the Template Workbench View and the web Workbench that shows the Template Data Explorer's tree for the view's chosen Item and Annotation and inserts its fields at the editor's cursor, the same at every width and for every Template Document kind. Unpinned, it opens in the **Fields popover** at the view's right edge, which is not modal and never saved; pinned in a view with room, it docks as a resizable column at the leading edge (ADR 0081).
 _Avoid_: Fields Picker (the retired list popover of narrow views), Fields column (the retired always-docked layout), Fields sheet (a working name during design), Fields pane, linked explorer, Data Explorer (the standalone view)
 
 **Workbench UI**:
-The component layer that the Template Workbench View mounts over the Workbench core: it carries its own look in Obsidian's styling and opens Obsidian's own menus, choosers, and notices, and its Obsidian host supplies rendering, Match data, the clipboard, and the editor popups.
-_Avoid_: headless UI (it carries its look), shared components (too vague), design system (its look serves the Workbench alone), Workbench shell (the host's layout)
+The shared, headless component layer that both the web Workbench and the Template Workbench View mount over the Workbench core: it renders structure and behavior and carries no styling, and each host supplies styling and the platform's own popups, menus, and dialogs.
+_Avoid_: shared components (too vague), design system (the hosts own their look), Workbench shell (the host's layout)
 
 **Render Scheduler**:
-The one rule of the Template Workbench View for when a Profile draft is rendered: live rendering starts after a short quiet time once typing stops, Run renders now, Stop pauses live rendering while a render already running finishes, and a result the author has already typed or selected past is dropped.
+The one rule, shared by the web Workbench and the Template Workbench View, for when a Profile draft is rendered: live rendering starts after a short quiet time once typing stops, Run renders now, Stop pauses live rendering while a render already running finishes, and a result the author has already typed or selected past is dropped.
 _Avoid_: render pipeline (bundles the scheduler with the composer and the transport), render worker (no Worker exists), preview debounce (names the mechanism, not the rule)
 
-**Item Snapshot** _(Template Workbench)_:
+**Item Snapshot** _(web Workbench)_:
 The fixed template data for one selected Item and its annotations, retained until an explicit refresh. It includes permitted local link targets and explicit unavailable values where private local data is omitted.
 _Avoid_: Template Data Export (the separate inspection artifact), live Item data (a snapshot remains fixed)
 
@@ -265,8 +265,20 @@ Built-in Annotation data representing an annotation type or combination of conte
 _Avoid_: placeholder annotation (the placeholder marks a call in the note)
 
 **Local Server**:
-The plugin's one loopback HTTP listener on the desktop, started on plugin load when enabled, hosting Live Update for the Companion. Live Update has its own toggle; the server toggle governs the listener.
+The plugin's one loopback HTTP listener on the desktop, started on plugin load when enabled, hosting Live Update for the Companion and the Local Bridge for the web Workbench. Each hosted service has its own toggle; the server toggle governs both.
 _Avoid_: Live Update server (one hosted service, not the listener), bridge server, local API, HTTP server (the implementation, not the concept)
+
+**Local Bridge** _(web Workbench)_:
+The service the Local Server hosts for the web Workbench, answering only the operations a Workbench Connection grants: Item Snapshots, Profile document read and Save, template dependencies, and citation styles. Its contract is separate from Live Update and the Agent CLI.
+_Avoid_: Companion server, Live Update server (the Companion-facing service), bridge server, local API
+
+**Workbench Connection** _(web Workbench)_:
+A temporary, explicitly approved session between one web Workbench page and one vault, naming the website, the vault, the selected Item, the selected Profile, and the granted operations. Disconnect or plugin shutdown ends it; standalone use continues without one.
+_Avoid_: pairing, link (the Obsidian URI verb), login, bridge session
+
+**Connection code** _(web Workbench)_:
+A single-use code the plugin mints for one launch of the web Workbench and places in the opened URL's fragment, which the page exchanges for a Workbench Connection. It expires after one use or two minutes.
+_Avoid_: token (the session credential the exchange returns), pairing code, login code, one-time password
 
 ### Agent CLI
 
@@ -305,7 +317,7 @@ One live Annotation presented as a card in the annotation-view sidebar — type 
 _Avoid_: annotation item, annotation row
 
 **Card Selection**:
-The Annotation Cards an Annotation View has selected — none, one, or several; each view holds its own, whatever its Follow Mode. It is kept in step with the ZotLit PDF Reader the Follow Mode follows, and each Zotero Reader selection replaces it. It holds only cards the list draws: a card the Annotation Filter hides, or one in a collapsed group, leaves it. ↑ and ↓ step through the cards in the order they are drawn, so a card shown under two group headings is reached at each.
+The Annotation Cards an Annotation View has selected — none, one, or several; each view holds its own, whatever its Follow Mode. It is kept in step with the Obsidian PDF view the Follow Mode follows, and each Zotero Reader selection replaces it. It holds only cards the list draws: a card the Annotation Filter hides, or one in a collapsed group, leaves it. ↑ and ↓ step through the cards in the order they are drawn, so a card shown under two group headings is reached at each.
 _Avoid_: selected annotations (the reader's are selected Annotation Marks), multi-selection (as a separate thing), primary card
 
 **Card Place**:
@@ -332,16 +344,12 @@ _Avoid_: excerpt edit, quote edit, highlight text edit
 The raster image representation of an image or ink Annotation's PDF region, including its ink strokes where applicable. A ZotLit Excerpt Image and a Zotero Excerpt Image have separate ownership; an image embedded in a Child Note belongs to that note's frozen snapshot.
 _Avoid_: cache image, cache PNG, annotation image (ambiguous with an image Annotation)
 
-**ZotLit PDF Reader**:
-The PDF reader that ZotLit Reader (`apps/reader/GLOSSARY.md`) adds to Obsidian, and the one reader that hosts ZotLit's annotation tools. While ZotLit Reader is installed, turned on and compatible, every Attachment that opens in an Obsidian tab, window, embed, hover preview or canvas card opens in it, whether ZotLit, a link or an Obsidian menu opens it and whatever the Reader's "Open all PDFs" setting is, and ZotLit adds its annotation tools to it through the Reader API; otherwise ZotLit opens the Attachment in Obsidian's own PDF view, with no ZotLit tools.
-_Avoid_: Obsidian's PDF view (Obsidian's own, which shows no ZotLit tools), PDF viewer, new reader, the overlay (the retired annotation layer on Obsidian's view), ZotLit Reader (that is the plugin)
-
 **Reader Session**:
-One open reading of an Attachment, whichever reader hosts it — the Zotero Reader or the ZotLit PDF Reader. Names its source, the Attachment's Indexed Key, the parent Item's Indexed Key, and the selected Annotations' Indexed Keys, and accepts navigation and selection.
+One open reading of an Attachment, whichever reader hosts it — the Zotero Reader or Obsidian's PDF view. Names its source, the Attachment's Indexed Key, the parent Item's Indexed Key, and the selected Annotations' Indexed Keys, and accepts navigation and selection.
 _Avoid_: reader target, PDF reader target, annotation target
 
 **Obsidian-Openable Attachment**:
-An Attachment whose file is a PDF on this device, so the ZotLit PDF Reader can host a Reader Session for it. The reader decides the rule rather than the concept: the ZotLit PDF Reader renders PDFs alone, which is what separates this from a Zotero-Openable Attachment, where any file the path names qualifies.
+An Attachment whose file is a PDF on this device, so Obsidian's PDF view can host a Reader Session for it. The reader decides the rule rather than the concept: Obsidian's view renders PDFs alone, which is what separates this from a Zotero-Openable Attachment, where any file the path names qualifies.
 _Avoid_: Openable Attachment (the Zotero-reader sense), Readable Attachment, reader target (see Reader Session)
 
 **Attachment File Link**:
@@ -353,7 +361,7 @@ Zotero's own open link to one Annotation, `zotero://open/library/items/<attachme
 _Avoid_: annotation backlink (in prose), zotero link, deep link
 
 **Open Target**:
-What one ZotLit gesture or followed link opens: an Attachment, or one Annotation in it, named by its Indexed Key. It opens in Obsidian when it names an Obsidian-Openable Attachment whose file is on this device (in the ZotLit PDF Reader, or in Obsidian's own PDF view while ZotLit Reader is not available), and in Zotero otherwise; every ZotLit surface that opens an Attachment decides by this one rule, and an explicit "Open in Zotero" bypasses it. An Annotation opens in Zotero while the user turns File Link Capture or annotation link opening off, as a Durable Annotation Link does.
+What one ZotLit gesture or followed link opens: an Attachment, or one Annotation in it, named by its Indexed Key. It opens in Obsidian's PDF view when it names an Obsidian-Openable Attachment whose file is on this device, and in Zotero otherwise; every ZotLit surface that opens an Attachment decides by this one rule, and an explicit "Open in Zotero" bypasses it. An Annotation opens in Zotero while the user turns File Link Capture or annotation link opening off, as a Durable Annotation Link does.
 _Avoid_: reader target (see Reader Session), table reader, PDF target
 
 **File Link Capture**:
@@ -387,11 +395,11 @@ Why an Annotation is locked. `external` — imported from the PDF file, so every
 An Annotation that Zotero imported from the PDF file itself rather than one made in Zotero. It is not synced, and a re-import from the file rebuilds it.
 
 **Follow Mode**:
-The one rule an Annotation View instance uses to choose the Attachment it shows: Active Tab (the Item of the active Literature Note, or the Attachment of the active ZotLit PDF Reader), Zotero Reader (the Attachment of the Reader Session the Zotero Reader has in front), or Pinned (one Item the user chose, with the attachment choice remembered). Chosen and changed by the user alone; a source that cannot answer shows its reason in place.
+The one rule an Annotation View instance uses to choose the Attachment it shows: Active Tab (the Item of the active Literature Note, or the Attachment of the active Obsidian PDF view), Zotero Reader (the Attachment of the Reader Session the Zotero Reader has in front), or Pinned (one Item the user chose, with the attachment choice remembered). Chosen and changed by the user alone; a source that cannot answer shows its reason in place.
 _Avoid_: follow target, link mode, linked item (the old name of Pinned), auto-follow
 
 **Annotation Mark**:
-The painted region of one Annotation on a page of the ZotLit PDF Reader. Paint, not a control: hit-tested by geometry, selected by class, rebuilt with the page.
+The painted region of one Annotation on a page of Obsidian's PDF reader. Paint, not a control: hit-tested by geometry, selected by class, rebuilt with the page.
 _Avoid_: overlay element, highlight box, mark widget
 
 **Mark Popup**:
@@ -408,7 +416,7 @@ _Avoid_: move, resize, drag (the gestures, not the edit), position edit
 
 **Creation Toolbar**:
 The controls ZotLit adds to the reader's own toolbar: the armed tool (highlight, underline, note, text, image, or ink), its colour and, for ink, its pen width and, for text, its font size, Annotation Mark visibility, and the Editing Capability affordance. Holds the defaults; the Mark Popup decides for one Annotation.
-_Avoid_: reader toolbar (that is the ZotLit PDF Reader's own), PDF toolbar, tool bar
+_Avoid_: reader toolbar (that is Obsidian's), PDF toolbar, tool bar
 
 **Ink Stroke**:
 One continuous pointer gesture with the ink tool armed, from press to release, stored as one path of an ink Annotation: its points smoothed as Zotero's reader smooths them, in PDF points on the page it was pressed on.
@@ -427,7 +435,7 @@ A text box the text tool opened on a page, typed into in Obsidian and created in
 _Avoid_: text box (Zotero's, which exists in Zotero while it is typed), text editor, Annotation Draft (that is a comment)
 
 **Reader Surface State**:
-What the surfaces of one Reader Session in the ZotLit PDF Reader draw from: the armed tool, each tool's colour, Annotation Mark visibility, the Editing Capability, the clock a cooldown is read against, the one floating surface (nothing, the selected Annotation Mark, a text selection about to become one, an image capture, or a Text Draft), the Live Stroke and the Pending Strokes, and the Attachment's Annotations with the write state and Annotation Draft of each. One per ZotLit PDF Reader bound to an Attachment; outside signals enter it through the binding alone, and each surface redraws only when its own part changed.
+What the surfaces of one Reader Session in Obsidian's PDF view draw from: the armed tool, each tool's colour, Annotation Mark visibility, the Editing Capability, the clock a cooldown is read against, the one floating surface (nothing, the selected Annotation Mark, a text selection about to become one, an image capture, or a Text Draft), the Live Stroke and the Pending Strokes, and the Attachment's Annotations with the write state and Annotation Draft of each. One per bound PDF view; outside signals enter it through the binding alone, and each surface redraws only when its own part changed.
 _Avoid_: reader store, toolbar state, view state (that is the Annotation View's)
 
 **Annotation Draft**:
@@ -443,7 +451,7 @@ A conflict between the user's intended Annotation change and a different change 
 _Avoid_: 412 (also a changed server or a reused write token), version mismatch, stale write, merge conflict
 
 **Annotation History**:
-The ephemeral, ordered record of ZotLit's own confirmed edits to one Attachment's Annotations that can be undone and redone. It lives while a ZotLit PDF Reader of that Attachment is open; Zotero keeps no such record.
+The ephemeral, ordered record of ZotLit's own confirmed edits to one Attachment's Annotations that can be undone and redone. It lives while a PDF view of that Attachment is open; Zotero keeps no such record.
 _Avoid_: undo stack, edit log, history (alone; Obsidian's workspace History is navigation)
 
 **History Step**:
@@ -456,7 +464,7 @@ _Avoid_: sort key, reading position, annotation order
 
 **Structured Characters**:
 One page's glyphs in the reading order Zotero's reader assigns, after its dedupe and line grouping. The single input for the Sort Index offset, the Page Label, and outline extraction.
-_Avoid_: char array, text layer (that is the reader's DOM), page text
+_Avoid_: char array, text layer (that is Obsidian's DOM), page text
 
 **Page Label**:
 The printed page number Zotero shows for a page, predicted from the document's characters and catalog, then aligned to the user's earlier Annotations on the Attachment.
@@ -642,7 +650,7 @@ A complete, error-free point-in-time rendering of the active Markdown file's cur
 _Avoid_: inserted bibliography, managed bibliography, bibliography export
 
 **Cited By Sidebar** _(Obsidian)_:
-The active-Literature-Note view of every Citation Occurrence in the vault that resolves to the same Item, grouped by citing note. Each citing note contributes the occurrences its own Document Citation Set holds, so the Pandoc Citations, Wikilink Citations, and Annotation Citations choices decide membership here as they do on every other citation-aware surface, and a source change refreshes the view immediately.
+The active-Literature-Note view of every Citation Occurrence in the vault that resolves to the same Item, grouped by citing note. Each citing note contributes the occurrences its own Document Citation Set holds, so the Pandoc Citations and Wikilink Citations choices decide membership here as they do on every other citation-aware surface, and a source change refreshes the view immediately.
 _Avoid_: backlinks (Obsidian's view omits literal Pandoc citations), reverse references, incoming citations
 
 **Citation Context** _(Obsidian)_:
@@ -689,20 +697,12 @@ The combination of Citation and References Style and Citation Locale shared by D
 _Avoid_: citation format (omits references and locale), render settings
 
 **Pandoc Engine**:
-The Managed Binary that formats references and runs the built-in export: the Pandoc WASM binary, pinned to one upstream version and its SHA-256. The engine's absence is a normal mode, and each state of the Resource Pack and a failed start name themselves so one fallback surface guides the user out.
-_Avoid_: Pandoc install (Pandoc CLI is a separate, user-owned install), bundled Pandoc (ZotLit's own bundle never holds the binary; the Resource Pack does)
+The Pandoc WASM binary that formats references and runs the built-in export, pinned per plugin release to one upstream release asset and its SHA-256. A user starts the download from settings; ZotLit verifies the bytes against the pin before they become the cache, stores them uncompressed and content-addressed, and shares them with every vault on the device. Uninstall reaches the whole device. The engine's absence is a normal mode, and its download, checksum, and startup failures each name themselves so one fallback surface guides the user out.
+_Avoid_: Pandoc install (Pandoc CLI is a separate, user-owned install), bundled Pandoc (the plugin never ships the binary)
 
 **Managed Binary**:
-A binary that ZotLit depends on and that ships in the Resource Pack, outside ZotLit's own bundle: a WebAssembly module or a native library, in one Pack Entry, pinned to one version and its SHA-256. Each ZotLit build states the one SHA-256 that it accepts for each Managed Binary, taken at build time from the pins of the pack, and uses only bytes with that hash: the Pandoc Engine is pinned to its upstream release, the Search Tokenizer and the SQLite engine to the Tokenizer Build of the tree. For other bytes, the version that the entry records selects the state: pack too old, pack too new, or pack damaged when the version is the accepted one. Its absence is a normal mode, and its states (pack absent, pack too old, pack too new, pack damaged, ready, failed to start) each name themselves. The Pandoc Engine, the Search Tokenizer and the SQLite engine of the online library Worker are its instances.
-_Avoid_: dependency download (ZotLit downloads no binary), plugin asset (Language Packs and schemas ship on the Resource Release instead)
-
-**Resource Pack**:
-The third published Obsidian plugin (ZotLit Resource Pack, plugin id `zotlit-resources`), which a user installs from Obsidian's community plugins and need not turn on: its file carries the Managed Binaries as Pack Entries, and ZotLit reads them from it. It has its own version line and one compatibility number that ZotLit checks.
-_Avoid_: resource plugin, companion pack, binary pack, Resource Release (the release that carries Language Packs and schemas), Language Pack (a translation), enhancement pack
-
-**Pack Entry**:
-One named Managed Binary inside the Resource Pack, with the SHA-256 that ZotLit checks before it uses the bytes.
-_Avoid_: pack asset, pack file (the Resource Pack is one file), resource, chunk
+A WASM binary ZotLit depends on but never ships: pinned per plugin release to one upstream asset and its SHA-256, downloaded once the user asks from settings, verified against the pin before it becomes the cache, stored content-addressed in one device-wide store shared by every vault, and removable from the same place. Its absence is a normal mode, and its download, checksum, and startup failures each name themselves. The Pandoc Engine and the Chinese Segmenter are its two instances.
+_Avoid_: bundled binary, dependency download, plugin asset (Language Packs and schemas ship on the Resource Release instead)
 
 **Embedded Item Data**:
 A CSL-JSON snapshot of each cited Item, stored on the Zotero note container's `data-citation-items` attribute at citation-insertion time. The only source for cross-library cites and the fallback when the DB cannot resolve a ref; mapped into the zt item vocabulary by a schema-driven CSL→zt reverse mapping.
@@ -814,20 +814,16 @@ The plugin-owned, internal vault-wide index of Citation Occurrences across every
 _Avoid_: citation cache (names the persistence, not the index), citation scanner (the per-file parse step, not the index)
 
 **Item Index** _(ZoteroReads)_:
-The full-text search index over the Items of a library source, kept on the device by the ZoteroReads worker and answered through one `SearchItems` operation for the Libraries in Library Scope. The Search Tokenizer splits its words. The worker keeps it current from its own change feed and hydrates the hits before it answers. An index that the worker could not complete answers that it is not complete, in place of hits. The renderer never holds the index; the **Search index** settings row shows its state.
-_Avoid_: search cache, item-lookup index (names the ItemLookup service that asks it, not the thing)
+The search index over the Items of the Libraries in Library Scope, held by the ZoteroReads worker and answered through one `SearchItems` operation. Its identity is the list of covered Libraries and the connection it was built on; the worker rebuilds it from its own change feed, serves the last complete index while a rebuild runs, and hydrates the hits before it answers. It keeps the index of the list the latest search asked for; the index of another list leaves at the next change when no search asked for it since the change before. The renderer never holds the index.
+_Avoid_: search cache, item-lookup index (names the package, not the thing), MiniSearch index (names the engine)
 
 **Search Session**:
 The searches one search surface — a picker or the Citation Suggester — asks of the Item Index while it is open: each new keystroke replaces the search before it, and a change of the Libraries in Library Scope drops the pending one. Other sessions and one-shot searches, such as the template workbench's recent Items, run beside it and keep their own answers.
 _Avoid_: search handle (names the mechanism), query session
 
-**Search Tokenizer**:
-The Managed Binary that decides what a word is for item search and citation search, the same on every device: one Rust source with a small C shim, in `packages/search-tokenizer`. On desktop it is a SQLite extension, one Pack Entry for each desktop platform (`search-tokenizer-<os>-<arch>`). ZotLit writes the entry of its platform to `<userData>/zotlit/bin/<SHA-256>.<suffix>`, which all vaults of the device share, checks the file's hash at each load, and loads it into the SQLite connection of the replica Worker at its start. On Mobile it is a part of the SQLite engine. ZotLit accepts the hashes of the Tokenizer Build of its tree, and the version that each of these Pack Entries records is the version of the Resource Pack that carries it. A platform with no entry, and a load that the system refuses, show the failed state with the platform's name or the system's error.
-_Avoid_: search engine (the whole search), segmenter
-
-**Tokenizer Build**:
-The seven binaries that one source digest of the Search Tokenizer builds (the six desktop libraries and the SQLite engine), with the SHA-256 of each and the CI run that built them. It is kept by its source digest outside git, runs on main are the only writers, and each tree uses the Tokenizer Build of its own source digest. A pull request whose digest the store lacks builds it in its own run and tests with it.
-_Avoid_: tokenizer artifact, committed libraries, tokenizer binaries (one binary of the build)
+**Chinese Segmenter**:
+The Managed Binary that cuts Chinese text into search words for the Item Index: the pinned `jieba-wasm` binary, loaded inside the ZoteroReads worker for indexing and for queries. Optional; without it, Chinese runs segment through the browser's own word segmentation.
+_Avoid_: jieba plugin, cm-chs-patch (a separate third-party plugin ZotLit no longer reads), tokenizer (the whole word-splitting step, of which the segmenter is one part)
 
 **Citekey Resolution Snapshot**:
 The point-in-time mapping of Citation Keys to Items that Citation Lookup answers from. Citation Key discovery covers the available Libraries in Library Scope; reverse lookup by exact Indexed Key covers every local Library.
@@ -930,7 +926,7 @@ One database state pinned for as long as its holder keeps it open. Every read th
 _Avoid_: lease, read lease, Item Snapshot (the Workbench's export of one Item)
 
 **Read Mode**:
-The strategy ZotLit uses to open `zotero.sqlite` while Zotero is running and holds the file exclusively. Configured per vault (synced) as one of four values: Auto, Reflink clone, Full copy, Immutable source. Auto resolves to Reflink clone or Immutable source at runtime.
+The strategy ZotLit uses to open `zotero.sqlite` while Zotero is running and holds the file exclusively. Configured per vault (synced) as one of four values: Auto, Reflink clone, Full copy, Immutable source. Auto resolves to one of the three concrete modes at runtime.
 
 **Main Identity**:
 The identity of one observed state of the main Zotero database file. It combines the file identity and size with the complete SQLite page-1 header, including the change counter that advances on rollback-journal commits.
@@ -949,38 +945,6 @@ _Avoid_: regular copy, normal copy
 **Immutable Source** _(Read Mode)_:
 Opens `zotero.sqlite` in place with SQLite's immutable flag. Skips locking and reads committed data only — recent edits not yet written to the main file are invisible until Zotero checkpoints. The fallback when cloning is unavailable; default on Windows and Linux.
 _Avoid_: direct read, read-only mode (all modes are read-only)
-
-**Library Source**:
-Where ZoteroReads gets the library on one device: the Zotero File Source or the Web API Source. It is a choice of the device, stored per vault × device and never synced, so one vault can read the Zotero database file on a desktop and the online library on another device.
-_Avoid_: data source, backend, mode (overloaded with Read Mode)
-
-**Zotero File Source** _(Library Source)_:
-The Library Source that reads the `zotero.sqlite` of the Zotero app on this computer, through a Read Mode. The default. User-facing copy calls it "Zotero on this computer".
-_Avoid_: local source, desktop source, file mode
-
-**Web API Source** _(Library Source)_:
-The Library Source that reads a Web Library Replica, kept current from the Zotero Web API with the user's API key. User-facing copy calls it the "Zotero online library". It holds metadata, notes and annotations and no attachment files, and it sends no action to Zotero.
-_Avoid_: cloud source, sync source, online mode, Zotero sync
-
-**Web Library Replica**:
-A read-only copy of a Zotero account's libraries for one vault on one device, in the layout of the Zotero database, built and kept current from the Zotero Web API. Its item IDs are its own; an item keeps its Zotero key. User-facing copy calls it "online library data".
-_Avoid_: snapshot (a Snapshot is a pinned database state), cache, mirror, local database
-
-**Replica Consent** _(Web Library Replica)_:
-The Zotero account whose libraries the device agreed to hold in its Web Library Replica. The first accepted key sets it; a key of another account leaves the replica as it is until the user chooses to replace the data, and removing the online library data clears it.
-_Avoid_: account binding, login, authorization (Write Authorization is a different grant)
-
-**Replica Store** _(Web Library Replica)_:
-The Worker module that keeps the storage rules of a Web Library Replica on its one connection: when a read may borrow the replica, the short staging writes of a download, the apply of a later sync as one transaction, the commit of each wave and each closing line of a first sync, and the last commit that the status reports.
-_Avoid_: replica cache, database manager
-
-**Replica Driver** _(Web Library Replica)_:
-The port under the Replica Store that opens, renews and removes the replica file on one platform's SQLite engine and sets that platform's pragmas: `node:sqlite` on desktop, `sqlite-wasm` on Mobile.
-_Avoid_: adapter (each platform's implementation is an adapter of the driver), backend
-
-**Replica Root** _(Web Library Replica)_:
-Where one platform keeps the Web Library Replica of this vault, and how it starts the Replica Store there: a folder in Obsidian's user data with `node:sqlite` on desktop, the origin private file system with `sqlite-wasm` on Mobile. It also lists and removes the replicas that other vaults left.
-_Avoid_: storage backend, replica location
 
 ### Releases and onboarding
 
@@ -1029,4 +993,4 @@ release locations, consent copy, notices, and settings UI.
 ### Protocol
 
 **Protocol Action**:
-A URL-scheme verb (`obsidian://zotlit/<action>`) sent by the Companion to trigger an operation in Obsidian. Single-item actions: `open` (open or create), `update` (update or create). Batch actions: `update-many`, `import-notes`. Note-import action: `import-note`. Explorer action: `explore` (open the Template Data Explorer at an Item or an Annotation). Attachment action: `open-attachment` (open an Obsidian-Openable Attachment in Obsidian, by the rule of its Open Target). Library action: `show-in-library` (Show in Library for the Item an Indexed Key names; the Library Link that `zt.librarylink` writes into a note, so it carries no `source-id`). Long URLs fall back to HTTP PUT on the plugin's local server, which also serves the Companion's `GET /literature-notes` note-status query from the Note Index.
+A URL-scheme verb (`obsidian://zotlit/<action>`) sent by the Companion to trigger an operation in Obsidian. Single-item actions: `open` (open or create), `update` (update or create). Batch actions: `update-many`, `import-notes`. Note-import action: `import-note`. Explorer action: `explore` (open the Template Data Explorer at an Item or an Annotation). Attachment action: `open-attachment` (open an Obsidian-Openable Attachment in Obsidian's PDF view). Library action: `show-in-library` (Show in Library for the Item an Indexed Key names; the Library Link that `zt.librarylink` writes into a note, so it carries no `source-id`). Long URLs fall back to HTTP PUT on the plugin's local server, which also serves the Companion's `GET /literature-notes` note-status query from the Note Index.

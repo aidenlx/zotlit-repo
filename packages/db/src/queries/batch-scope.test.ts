@@ -1,4 +1,4 @@
-import type { NodeDatabaseClient } from "#desktop/node-client.ts";
+import type { NodeDatabaseClient } from "#client/node.ts";
 import { drizzle } from "drizzle-orm/node-sqlite";
 import { DatabaseSync } from "node:sqlite";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
@@ -37,6 +37,7 @@ describe("getCollectionIDByKey", () => {
   });
 
   it("scopes the lookup to the library, not the key alone", () => {
+    // Library 2 owns its own collection under the same key.
     expect(
       getCollectionIDByKey(db, { libraryID: 2, collectionKey: ROOT }),
     ).toBe(200);
@@ -57,34 +58,27 @@ describe("getCollectionIDByKey", () => {
 
 describe("getIndexedItemIDsByCollection", () => {
   it("gathers regular items across the collection and its descendants", () => {
+    // 1 in the root, 2 one level down, 3 two levels down.
     expect(sorted(byCollection(ROOT))).toEqual([1, 2, 3]);
   });
 
   it("excludes trashed items, notes, and attachments", () => {
     const ids = byCollection(ROOT);
 
-    expect(ids).not.toContain(5);
-    expect(ids).not.toContain(6);
-    expect(ids).not.toContain(12);
+    expect(ids).not.toContain(5); // trashed regular item
+    expect(ids).not.toContain(6); // standalone note
+    expect(ids).not.toContain(12); // attachment
   });
 
   it("excludes items in unrelated and trashed collections", () => {
     const ids = byCollection(ROOT);
 
-    expect(ids).not.toContain(4);
-    expect(ids).not.toContain(10);
+    expect(ids).not.toContain(4); // sibling collection outside the subtree
+    expect(ids).not.toContain(10); // trashed subcollection
   });
 
   it("returns an empty list for an unknown key", () => {
     expect(byCollection("NOSUCH12")).toEqual([]);
-  });
-
-  it("lists an item once when two collections of the subtree hold it", () => {
-    sqlite.exec(
-      "insert into collectionItems (collectionID, itemID) values (101, 1), (102, 1)",
-    );
-
-    expect(sorted(byCollection(ROOT))).toEqual([1, 2, 3]);
   });
 
   it("scopes to the library of the requested collection", () => {
@@ -96,6 +90,7 @@ describe("getIndexedItemIDsByCollection", () => {
 
 describe("getNoteItemIDsByCollection", () => {
   it("gathers standalone notes and child notes of items in scope", () => {
+    // 6 is standalone in a subcollection; 7 hangs off item 2 in that same one.
     expect(sorted(notesByCollection(ROOT))).toEqual([6, 7]);
   });
 
@@ -107,19 +102,11 @@ describe("getNoteItemIDsByCollection", () => {
     expect(notesByCollection(ROOT)).not.toContain(9);
   });
 
-  it("lists a note once when two collections of the subtree hold it or its parent", () => {
-    sqlite.exec(
-      "insert into collectionItems (collectionID, itemID) values (102, 6), (100, 2), (102, 2)",
-    );
-
-    expect(sorted(notesByCollection(ROOT))).toEqual([6, 7]);
-  });
-
   it("excludes notes outside the subtree", () => {
     const ids = notesByCollection(ROOT);
 
-    expect(ids).not.toContain(13);
-    expect(ids).not.toContain(14);
+    expect(ids).not.toContain(13); // child of an item in a sibling collection
+    expect(ids).not.toContain(14); // standalone note filed nowhere
   });
 
   it("returns an empty list for an unknown key", () => {

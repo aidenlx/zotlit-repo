@@ -21,23 +21,23 @@ or a direct edit. State the expected behavior and what the reviewer must check.
 - [Logging](policies/logging.md)
 - [Observability](policies/observability.md)
 - [Package and workspace roots](policies/package-roots.md)
-- [Provided capabilities](policies/provided-capabilities.md)
 - [Deep modules](policies/pure-logic.md)
 - [Regex](policies/regex.md)
 - [Resource disposal](policies/resource-disposal.md)
 - [Root fixes](policies/root-fixes.md)
 - [Simplicity](policies/simplicity.md)
 - [Tautological tests](policies/tautological-tests.md)
+- Dates: lint holds the date rule (`dateGlobals` in `packages/config/oxlint.base.ts`, `zotlit-services/temporal-in-effect` in `apps/obsidian`).
 - [Test isolation](policies/test-isolation.md)
 - [Test timing](policies/test-timing.md)
 - [Testing strategy](policies/testing-strategy.md)
 - [UI testing](policies/ui-testing.md)
 - [Vocabulary](policies/vocabulary.md)
 
-## Obsidian integration
-
-For an Obsidian host or feature package that uses views, vault state, services, settings, or UI, apply the corresponding [Obsidian policies](apps/obsidian/CODING_STANDARDS.md). The host can compose code whose implementation lives under `packages/`.
-
 ## Shared desktop app
 
-- For changes to desktop admission, windows, clipboard, or vault ownership, check the [e2e standards](packages/e2e/CODING_STANDARDS.md). Verify that the guest uses isolated app state and that host tools preserve the developer’s desktop. Update the guide when the operating procedure changes and the relevant ADR when the decision changes.
+- A diff that changes how desktop runs share the Obsidian app — its windows, focus, the vault registry, the clipboard, or admission — updates `packages/e2e/AGENTS.md`, `packages/e2e/policies/os-focus.md`, and ADRs 0077 and 0078 (`docs/adr/`) in the same diff, so each still agrees with the code.
+
+## Internal state
+
+- ECMAScript private fields and methods (`#field`, `#method`) for internal state. Avoid TypeScript `private` for service internals.

@@ -15,7 +15,6 @@ import type {
 } from "./fault.ts";
 import type { ValueShape } from "./fields.ts";
 import { isError, operandMessage, typeNoun } from "./filter-error.ts";
-import type { FunctionDefinition } from "./filter-functions.ts";
 import {
   GLOBAL_FUNCTION_NAMES,
   GLOBAL_FUNCTIONS,
@@ -30,17 +29,19 @@ import {
   propertyOf,
   takesType,
 } from "./filter-functions.ts";
-import type { StaticType } from "./filter-plan.ts";
+import type { FunctionDefinition } from "./filter-functions.ts";
 import { hasBareForm } from "./filter-plan.ts";
+import type { StaticType } from "./filter-plan.ts";
 import type { FilterValue } from "./filter-values.ts";
 import { nearMatches } from "./near-match.ts";
 import { planPath } from "./projection.ts";
 import type { QueryClock } from "./query-clock.ts";
-import type { QueryContext } from "./request.ts";
 import { COUNT_FIELDS, UNLIMITED_LIMIT } from "./request.ts";
+import type { QueryContext } from "./request.ts";
 
 interface DiagnosisContext extends ItemQueryErrorLocation {
-  readonly dataset: QueryDataset;
+  readonly dataset: QueryDataset<any>;
+  /** The Query Context of the request: a correction is planned with it. */
   readonly context?: QueryContext | undefined;
 }
 import type { CollectionWarning } from "./collection-warnings.ts";
@@ -48,7 +49,7 @@ import type { KeyLibraryWarning } from "./indexed-key-selection.ts";
 
 interface WarningContext {
   readonly clock: QueryClock;
-  readonly dataset: QueryDataset;
+  readonly dataset: QueryDataset<any>;
   readonly context?: QueryContext | undefined;
 }
 
@@ -75,12 +76,14 @@ export interface Diagnostic<Code extends string = string> {
   readonly suggestions: readonly string[];
 }
 
+/** Render the faults produced by the engine during the v2 migration. */
 export function diagnose(
   fault: ItemQueryFault,
   text: string,
   context: DiagnosisContext,
 ): Diagnostic<ItemQueryErrorCode> {
   const diagnostic = diagnoseFault(fault, text, context);
+  // A fault inside the text of a Formula names the Formula.
   if (
     context.argument !== "formulas" ||
     context.path === undefined ||
@@ -227,6 +230,8 @@ function diagnoseFault(
       );
     }
     case "reads-faulted-formula": {
+      // The reader names the Formula it reads; the note states the mistake at
+      // the root of the reads.
       const root = diagnose(fault.root.fault, fault.root.argumentText, {
         ...fault.root.location,
         dataset,
@@ -314,7 +319,7 @@ function describeCount(
 
 export function codeOfFault(
   fault: ItemQueryFault,
-  dataset: QueryDataset,
+  dataset: QueryDataset<any>,
 ): PlainFault["code"] {
   if (fault.kind === "group") return "invalid-group";
   if (fault.kind === "plain") return fault.code;
@@ -455,6 +460,7 @@ function diagnoseUnknown(
   };
 }
 
+/** `formula.<name>` names no Formula of the request. */
 function diagnoseUnknownFormula(
   fault: Extract<Fault, { readonly kind: "unknown" }>,
   text: string,
@@ -521,6 +527,7 @@ function diagnoseUnknownFormula(
   };
 }
 
+/** A Formula that the request names and never reads: planned and run never. */
 export function diagnoseUnusedFormula(
   name: string,
 ): Diagnostic<"unused-formula"> {
@@ -539,7 +546,7 @@ export function diagnoseUnusedFormula(
   };
 }
 
-function projectionCandidates(dataset: QueryDataset): readonly string[] {
+function projectionCandidates(dataset: QueryDataset<any>): readonly string[] {
   const paths = (path: string, shape: ValueShape): string[] => [
     path,
     ...(shape.kind === "object"
@@ -558,6 +565,11 @@ function projectionCandidates(dataset: QueryDataset): readonly string[] {
   );
 }
 
+/**
+ * A group path that gives no scalar per record or per element. A list path
+ * and a path to a list element with fields get their element paths as the
+ * correction.
+ */
 function diagnoseGroup(
   fault: Extract<Fault, { readonly kind: "group" }>,
   text: string,
@@ -579,6 +591,7 @@ function diagnoseGroup(
   }
   const path = planPath(fault.name, dataset.resolvePath);
   const shape = "kind" in path ? undefined : path.shape;
+  // A list gets its first []; a path that already expands a list keeps it.
   const each =
     shape?.kind === "list" && !("kind" in path) && path.each === 0
       ? { prefix: `${fault.name}[]`, element: shape.element }
@@ -597,7 +610,7 @@ function diagnoseGroup(
   const hint =
     each?.element.kind === "scalar"
       ? `Try: ${suggestions[0]}`
-      : (fields?.length ?? 0) > 0
+      : fields?.length
         ? `Group by one field of each element, as in ${shellArgument("group", `${each!.prefix}.<field>`)}.`
         : "Use one scalar Projection Path, such as library, date.year, or item.citationKey, or a path with one [] whose element is scalar.";
   const diagnostic = renderDiagnostic(
@@ -613,18 +626,14 @@ function diagnoseGroup(
     text,
     {
       found: fault.name,
-      expected:
-        elementPaths.length > 0
-          ? elementPaths
-          : [
-              "one scalar Projection Path, or one [] path with a scalar element",
-            ],
+      expected: elementPaths.length
+        ? elementPaths
+        : ["one scalar Projection Path, or one [] path with a scalar element"],
     },
   );
-  const notes =
-    fields !== undefined && fields.length > 0
-      ? [`${each!.prefix} has these fields: ${fields.join(", ")}.`]
-      : [];
+  const notes = fields?.length
+    ? [`${each!.prefix} has these fields: ${fields.join(", ")}.`]
+    : [];
   return {
     ...diagnostic,
     report: [...diagnostic.report.slice(0, -1), ...notes, hint],
@@ -632,6 +641,7 @@ function diagnoseGroup(
   };
 }
 
+/** The scalar fields of a list element with fields, in schema order. */
 function scalarFields(shape: ValueShape): readonly string[] | undefined {
   if (shape.kind === "object")
     return Object.entries(shape.keys)
@@ -676,7 +686,7 @@ function diagnoseRequestName(
       ? [elementPath]
       : sort && root !== fault.name && candidates.includes(root)
         ? [root]
-        : exact.length > 0
+        : exact.length
           ? exact
           : nearMatches(fault.name, candidates);
   const keys =
@@ -710,7 +720,7 @@ function diagnoseRequestName(
   const hint =
     corrected !== undefined
       ? `Try: ${suggestions[0]}`
-      : nearby.length > 0
+      : nearby.length
         ? `Similar ${sort ? "Sortable Fields" : "Projection Paths"}: ${nearby.join(", ")}.`
         : recoveryAction(fault.role, candidates, { dataset });
   const diagnostic = renderDiagnostic(
@@ -770,9 +780,9 @@ function diagnoseRequestName(
 function projectionEntry(text: string, index?: number): string | undefined {
   try {
     const fields: unknown = JSON.parse(text);
-    if (!Array.isArray(fields)) return undefined;
-    const entry: unknown = fields[index ?? 0];
-    return typeof entry === "string" ? entry : undefined;
+    return Array.isArray(fields) && typeof fields[index ?? 0] === "string"
+      ? fields[index ?? 0]
+      : undefined;
   } catch {
     return undefined;
   }
@@ -801,7 +811,7 @@ function receiverSwapCorrection(
     return (
       owner === argumentPlan.root.valueType &&
       definition.parameters.length === 1 &&
-      (definition.optional?.length ?? 0) === 0 &&
+      !definition.optional?.length &&
       !definition.rest &&
       parameter !== undefined &&
       takesType(parameter, receiverType)
@@ -859,7 +869,7 @@ function findMethodCall(
 function candidatesFor(
   role: Role,
   receiverType: StaticType | undefined,
-  dataset: QueryDataset,
+  dataset: QueryDataset<any>,
 ): readonly string[] {
   switch (role) {
     case "field":
@@ -890,7 +900,7 @@ function candidatesFor(
   }
 }
 
-function fieldCandidates(dataset: QueryDataset): readonly string[] {
+function fieldCandidates(dataset: QueryDataset<any>): readonly string[] {
   return dataset.names.flatMap((name) => {
     const filter = dataset.filterField(name);
     if (!filter?.filterable) return [];
@@ -914,7 +924,7 @@ const unique = (names: readonly string[]): readonly string[] => [
 
 function unknownMessage(
   fault: Extract<Fault, { readonly kind: "unknown" }>,
-  dataset: QueryDataset,
+  dataset: QueryDataset<any>,
 ): string {
   const family = dataset.family;
   const { role, name, receiver } = fault;
@@ -956,7 +966,7 @@ function recoveryAction(
   {
     receiverType,
     dataset,
-  }: { receiverType?: StaticType; dataset: QueryDataset },
+  }: { receiverType?: StaticType; dataset: QueryDataset<any> },
 ): string {
   const family = dataset.family;
   const joined = candidates.join(", ");
@@ -1025,7 +1035,7 @@ function suggestionAction(
 
 function receiverNotes(
   receiver: Receiver | undefined,
-  dataset: QueryDataset,
+  dataset: QueryDataset<any>,
 ): readonly string[] {
   if (!receiver) return [];
   if (receiver.type === "unknown" && !receiver.field)
@@ -1162,6 +1172,8 @@ function signature(
   return `${name}(${parts.join(", ")})`;
 }
 
+/** Shared rendering for engine faults and adapter rejections or operational failures. */
+/** The operand types that each arithmetic operator takes. */
 const OPERAND_TYPES: Readonly<Record<string, string>> = {
   "+": "two numbers, two lists, a string and any value, or a date and a duration",
   "-": "two numbers, or a date and a duration",
@@ -1239,8 +1251,7 @@ function diagnoseSyntax(
     {
       code: "invalid-filter",
       message: `Found ${fault.found === null ? "end of filter" : JSON.stringify(fault.found)} where the filter takes ${expected}.`,
-      hint:
-        suggestions.length > 0 ? `Try: ${suggestions[0]}` : `Use ${expected}.`,
+      hint: suggestions.length ? `Try: ${suggestions[0]}` : `Use ${expected}.`,
       location: { ...location, span: { from: fault.from, to: fault.to } },
     },
     text,
@@ -1250,6 +1261,8 @@ function diagnoseSyntax(
   if (fault.opened) {
     const start = Math.max(0, fault.from - 40);
     const opener = fault.opened;
+    // A distant opener gets its own bounded excerpt. Nearby openers share the
+    // fault excerpt, with a second marker under the opening delimiter.
     const markerStart =
       opener.from < start ? Math.max(0, opener.from - 40) : start;
     const notes: string[] = [];
@@ -1265,6 +1278,7 @@ function diagnoseSyntax(
   return { ...diagnostic, suggestions, report };
 }
 
+/** A diagnostic of the text of the Formula `name`, which its message names. */
 function inFormula<D extends Diagnostic<string>>(
   diagnostic: D,
   name: string,
@@ -1277,11 +1291,19 @@ function inFormula<D extends Diagnostic<string>>(
   };
 }
 
+/**
+ * A Filter Expression of the request that a warning marks: the filter, or
+ * the text of the Formula `formula`.
+ */
 export interface WarningSource {
   readonly text: string;
   readonly formula?: string;
 }
 
+/**
+ * Warnings describe the marked comparison; they never replace its evaluation.
+ * A warning in the text of a Formula is located at the Formula and names it.
+ */
 export function diagnoseWarning(
   fault:
     | Extract<Fault, { kind: "constant" }>
@@ -1400,6 +1422,7 @@ function diagnoseExpressionWarning(
   };
 }
 
+/** Whether a conversion gave a value: neither null nor an Error Value. */
 function converts(value: FilterValue): boolean {
   return value !== null && !isError(value);
 }
@@ -1479,6 +1502,7 @@ function constantCorrection(
     : corrected;
 }
 
+/** Decoder facts are independent of the Obsidian adapter and validation library. */
 export interface DecodeFault {
   readonly parameter: string;
   readonly message: string;
@@ -1497,6 +1521,7 @@ export interface DecodeFault {
   readonly accepted?: readonly string[];
 }
 
+/** Render an argument decoder's structured rejection through the same report. */
 export function diagnoseDecode(
   fault: DecodeFault,
   action: string,
@@ -1509,8 +1534,9 @@ export function diagnoseDecode(
   if (issue?.allowed && typeof issue.input === "string") {
     const input = issue.input;
     const prefixes = issue.allowed.filter((value) => input.startsWith(value));
-    const matches =
-      prefixes.length > 0 ? prefixes : nearMatches(input, issue.allowed);
+    const matches = prefixes.length
+      ? prefixes
+      : nearMatches(input, issue.allowed);
     if (matches.length === 1) {
       const corrected = replaceJsonValue(raw, issue.keys ?? [], matches[0]!);
       if (corrected !== undefined)
@@ -1541,8 +1567,9 @@ export function diagnoseDecode(
     jsonIssue && !issue.span
       ? `${issue.path} received ${found}; expected ${expected.map((value) => (issue.allowed ? JSON.stringify(value) : value)).join(" or ")}.`
       : fault.message;
-  const hint =
-    suggestions.length > 0 ? `Try: ${suggestions[0]}` : (fault.hint ?? action);
+  const hint = suggestions.length
+    ? `Try: ${suggestions[0]}`
+    : (fault.hint ?? action);
   const entry = issue?.span
     ? raw
     : typeof issue?.input === "string"
@@ -1622,7 +1649,7 @@ function replaceJsonValue(
 ): string | undefined {
   try {
     const root: unknown = JSON.parse(text);
-    if (keys.length === 0) return JSON.stringify(value);
+    if (!keys.length) return JSON.stringify(value);
     let parent: unknown = root;
     for (const key of keys.slice(0, -1)) {
       if (!parent || typeof parent !== "object" || !Object.hasOwn(parent, key))

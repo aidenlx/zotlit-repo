@@ -1,17 +1,27 @@
-import {
-  REPLICA_WORKER,
-  SNAPSHOT_INTEGRITY_WORKER,
-} from "@zotlit/zotero-reads/contract/worker-signal.ts";
+// Web Worker entry of the desktop plugin: ZoteroReads over the Zotero
+// database clone that the desktop source opens. Obsidian runs workers with
+// Node integration, so `node:sqlite` and `node:fs` load here through the
+// worker's `require`.
 
-const entry =
-  self.name === SNAPSHOT_INTEGRITY_WORKER
-    ? import("./snapshot-integrity-worker.ts")
-    : self.name === REPLICA_WORKER
-      ? import("./replica-worker.ts")
-      : import("./interactive-worker.ts");
+import * as NodeFileSystem from "@effect/platform-node/NodeFileSystem";
 
-void entry.catch((error: unknown) =>
-  queueMicrotask(() => {
-    throw error;
-  }),
-);
+import { readSegmenterFromOpfs } from "@zotlit/plugin-services/core/chinese-segmenter/opfs-reader.ts";
+import { queryJobRunner } from "@zotlit/query-views/desktop/item-query/job.ts";
+import { prepareRead } from "@zotlit/zotero-reads/desktop/read-source.ts";
+import { layerSource } from "@zotlit/zotero-reads/desktop/source.ts";
+import { serveZoteroReads } from "@zotlit/zotero-reads/worker/serve.ts";
+
+// Every read snapshot carries the owner tag the renderer sent. The worker's
+// own runtime reaches the Node file system once, for the source's snapshot
+// sweeps.
+serveZoteroReads(self, {
+  connection: ({ config, snapshotOwner }) =>
+    layerSource({
+      initial: config,
+      ports: {
+        prepareRead: (mode, path) => prepareRead(mode, path, snapshotOwner),
+      },
+    }),
+  handlers: { readSegmenter: readSegmenterFromOpfs, queryJobs: queryJobRunner },
+  fileSystem: NodeFileSystem.layer,
+});

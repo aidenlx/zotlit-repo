@@ -10,7 +10,6 @@ import {
   Schema,
   Stream,
 } from "effect";
-import type { Mock } from "vitest";
 import { describe, expect, vi } from "vitest";
 
 import type { Library } from "@zotlit/db";
@@ -18,27 +17,23 @@ import { unknownProfileDiagnostic } from "@zotlit/obsidian-kit/profile-stamp.ts"
 import { stubService } from "@zotlit/plugin-kernel/__fixtures__/service-stub.ts";
 import { LogCategory } from "@zotlit/plugin-kernel/effect-log.ts";
 import { LibraryScope } from "@zotlit/plugin-services/obsidian/library-scope/service.ts";
-import { cannotFail } from "@zotlit/shared/cannot-fail";
-import {
-  clientOf,
-  readsAnswering,
-} from "@zotlit/zotero-reads/__fixtures__/reads.ts";
+import { readsAnswering } from "@zotlit/zotero-reads/__fixtures__/reads.ts";
 import { ZoteroReads } from "@zotlit/zotero-reads/client/service.ts";
 import type { ZoteroReadsApi } from "@zotlit/zotero-reads/client/service.ts";
 import { resolveLibraryScope } from "@zotlit/zotero-reads/contract/library-scope.ts";
 import { DbUnavailable } from "@zotlit/zotero-reads/contract/rpc.ts";
 
-import type {
-  BatchClassifyControls,
-  BatchRunControls,
-  BatchRunTask,
-  RunOutcome,
-} from "./batch-run.ts";
 import {
   classifyStream,
   executeBatchRun,
   makeStopRequest,
   runBatchWith,
+} from "./batch-run.ts";
+import type {
+  BatchClassifyControls,
+  BatchRunControls,
+  BatchRunTask,
+  RunOutcome,
 } from "./batch-run.ts";
 
 import {
@@ -48,16 +43,14 @@ import {
 import { BatchUpdateRefusedError } from "#desktop/note-feature/update-batch.ts";
 import { NoteImportProfileError } from "#desktop/note-import/service.ts";
 
+/** The failure a test task answers its write with. */
 class WriteFailed extends Schema.TaggedError<
   WriteFailed,
   { readonly brand: unique symbol }
 >()("WriteFailed", { message: Schema.String }) {}
 
-class ConfigError extends Schema.TaggedError<
-  ConfigError,
-  { readonly brand: unique symbol }
->()("ConfigError", { message: Schema.String }) {}
-
+/** Settle event recorder for a run's controls, plus `requestStop` so a test can
+ * stop the run mid-run from inside a settle callback. */
 function makeRunControls(onSettle?: () => void): {
   controls: BatchRunControls;
   requestStop: () => void;
@@ -79,11 +72,12 @@ function task(id: number): BatchRunTask {
   return { id, label: `Item ${id}` };
 }
 
+/** A ZoteroReads service whose Snapshot acquisition is observable. */
 function makeSnapshotReads(reads: ZoteroReadsApi): {
   zoteroReads: Pick<ZoteroReads["Service"], "snapshot">;
-  dispose: Mock<() => void>;
+  dispose: ReturnType<typeof vi.fn>;
 } {
-  const dispose = vi.fn<() => void>();
+  const dispose = vi.fn();
   return {
     zoteroReads: stubService<ZoteroReads["Service"]>("ZoteroReads", {
       snapshot: Effect.acquireRelease(Effect.succeed(reads), () =>
@@ -153,11 +147,11 @@ describe("executeBatchRun", () => {
           }),
         );
         yield* Effect.promise(() => started.promise);
+        // Task 2 settles on its own while task 1 stays admitted and unfinished.
         yield* Effect.promise(() => secondSettled.promise);
         expect(settled).toEqual([{ id: 2, status: "done" }]);
         release.resolve();
-        const pendingResult = yield* Fiber.join(pending);
-        expect(pendingResult).toMatchObject({
+        expect(yield* Fiber.join(pending)).toMatchObject({
           created: 1,
           updated: 1,
         });
@@ -200,8 +194,7 @@ describe("executeBatchRun", () => {
       expect(peak).toBe(3);
       expect(active).toBe(3);
       release.resolve();
-      const pendingResult = yield* Fiber.join(pending);
-      expect(pendingResult).toMatchObject({ created: 5 });
+      expect(yield* Fiber.join(pending)).toMatchObject({ created: 5 });
       expect(peak).toBe(3);
     }),
   );
@@ -214,7 +207,7 @@ describe("executeBatchRun", () => {
         const started = Promise.withResolvers<void>();
         const release = Promise.withResolvers<void>();
         const run = vi.fn((t: BatchRunTask) =>
-          Effect.promise(async () => {
+          Effect.tryPromise(async () => {
             if (t.id !== 1) return "created" as const;
             started.resolve();
             await release.promise;
@@ -253,7 +246,7 @@ describe("executeBatchRun", () => {
         concurrency: 4,
         run: (t) =>
           t.id === 2
-            ? Effect.fail(WriteFailed.make({ message: "write blew up" }))
+            ? Effect.fail(new WriteFailed({ message: "write blew up" }))
             : Effect.succeed("created" as const),
         onTaskFailed,
       });
@@ -274,7 +267,7 @@ describe("executeBatchRun", () => {
   );
 
   it.effect.each([
-    BatchUpdateRefusedError.make({
+    new BatchUpdateRefusedError({
       diagnostic: unknownProfileDiagnostic("Missing", {
         path: "Reading/Paper.md",
       }),
@@ -342,6 +335,7 @@ describe("executeBatchRun", () => {
         run,
       });
 
+      // Task 1 runs and settles; its settle requests the stop, so tasks 2 and 3 never run.
       expect(run).toHaveBeenCalledTimes(1);
       expect(settled).toHaveLength(1);
       expect(result).toMatchObject({ created: 1, failed: 0, cancelled: true });
@@ -355,13 +349,14 @@ describe("executeBatchRun", () => {
         const { controls, settled } = makeRunControls();
         const release = Promise.withResolvers<void>();
         const bothStarted = Promise.withResolvers<void>();
-        const firstError = ConfigError.make({ message: "bad config" });
+        class ConfigError extends Error {}
+        const firstError = new ConfigError("bad config");
         let starts = 0;
         const run = vi.fn((t: BatchRunTask) =>
           Effect.gen(function* () {
             starts += 1;
             if (starts === 2) bothStarted.resolve();
-            if (t.id === 2) return yield* firstError;
+            if (t.id === 2) return yield* Effect.fail(firstError);
             if (t.id === 1) yield* Effect.promise(() => release.promise);
             return "created" as const;
           }),
@@ -373,10 +368,11 @@ describe("executeBatchRun", () => {
             controls,
             concurrency: 2,
             run,
-            haltOn: Schema.is(ConfigError),
+            haltOn: (error) => error instanceof ConfigError,
           }),
         );
         yield* Effect.promise(() => bothStarted.promise);
+        yield* Effect.yieldNow;
         release.resolve();
         const exit = yield* Effect.exit(Fiber.join(pending));
 
@@ -392,13 +388,14 @@ describe("executeBatchRun", () => {
   it.effect("still reports a per-item failure for a non-matching error", () =>
     Effect.gen(function* () {
       const { controls, settled } = makeRunControls();
+      class ConfigError extends Error {}
 
       const result = yield* executeBatchRun({
         tasks: [task(1)],
         controls,
         concurrency: 1,
-        run: () => Effect.fail(WriteFailed.make({ message: "write blew up" })),
-        haltOn: Schema.is(ConfigError),
+        run: () => Effect.fail(new WriteFailed({ message: "write blew up" })),
+        haltOn: (error) => error instanceof ConfigError,
       });
 
       expect(result).toMatchObject({ failed: 1 });
@@ -482,10 +479,7 @@ describe("a task that dies with an abort-named error", () => {
         tasks: [task(1)],
         controls,
         concurrency: 1,
-        run: () =>
-          Effect.promise(() =>
-            Promise.reject(new DOMException("released", "AbortError")),
-          ),
+        run: () => Effect.die(new DOMException("released", "AbortError")),
         onTaskFailed,
       });
 
@@ -506,7 +500,7 @@ describe("a halted run", () => {
   it.effect("fails with the halting failure itself", () =>
     Effect.gen(function* () {
       const { controls } = makeRunControls();
-      const failure = WriteFailed.make({ message: "bad config" });
+      const failure = new WriteFailed({ message: "bad config" });
       const onTaskFailed = vi.fn();
 
       const error = yield* Effect.flip(
@@ -526,6 +520,7 @@ describe("a halted run", () => {
   );
 });
 
+/** The Promise edge a batch modal's runner uses, over the default runtime. */
 const runBatch = runBatchWith((effect, options) =>
   Effect.runPromiseExit(effect, options),
 );
@@ -533,7 +528,7 @@ const runBatch = runBatchWith((effect, options) =>
 describe("runBatchWith", () => {
   it("keeps a typed failure that lands after the signal aborts", async () => {
     const abort = new AbortController();
-    const error = DbUnavailable.make({ message: "database degraded" });
+    const error = new DbUnavailable({ message: "database degraded" });
     const effect = Effect.uninterruptible(
       Effect.gen(function* () {
         abort.abort();
@@ -546,6 +541,7 @@ describe("runBatchWith", () => {
 });
 
 describe("classifyStream", () => {
+  /** The controls a batch modal hands its classify step, and its cancel. */
   function classifyControls(): {
     controls: BatchClassifyControls;
     abort: AbortController;
@@ -563,6 +559,10 @@ describe("classifyStream", () => {
     };
   }
 
+  /**
+   * Runs `build`'s classification in its own fiber and returns how it ended.
+   * `interrupt` stops that fiber; `early` interrupts it before it starts.
+   */
   function exitOf<A, E>(
     build: (interrupt: () => void) => Effect.Effect<A, E>,
     { early = false }: { early?: boolean } = {},
@@ -822,19 +822,21 @@ describe("planBatchScope", () => {
             : [3];
       return Effect.succeed(itemIDs);
     });
-    const reads = clientOf({
+    const reads = {
       Libraries: libraries,
       ScopeItemIDs: scopeItemIDs,
-    });
+    } as unknown as ZoteroReadsApi;
     return { ...makeSnapshotReads(reads), libraries, scopeItemIDs };
   }
 
+  /** The tags planBatchScope reads: the Snapshot and Library Scope. */
   function planningServices(
     zoteroReads: Pick<ZoteroReads["Service"], "snapshot">,
     resolveLibraries: LibraryScope["Service"]["resolveLibraries"],
   ) {
     return Layer.mergeAll(
       Layer.mock(ZoteroReads, {
+        // The plan reads only through its Snapshot.
         reads: readsAnswering({}),
         snapshot: zoteroReads.snapshot,
       }),
@@ -846,10 +848,7 @@ describe("planBatchScope", () => {
     Effect.gen(function* () {
       const { zoteroReads, dispose, scopeItemIDs } = planningReads();
       const resolveLibraries = vi.fn(() =>
-        cannotFail(
-          "An exact target does not resolve Library Scope",
-          "resolveLibraries was called",
-        ),
+        Effect.die(new Error("Library Scope read")),
       );
 
       const plan = yield* planBatchScope("literature-items", {
@@ -917,16 +916,18 @@ describe("planBatchScope", () => {
         });
       });
       const logger = Logger.layer([capture]);
-      const missingTargetReads = clientOf({ ScopeItemIDs: vi.fn() });
+      const missingTargetReads = {
+        ScopeItemIDs: vi.fn(),
+      } as unknown as ZoteroReadsApi;
 
       yield* resolveBatchScope(missingTargetReads, "notes", {
         target: { groupID: 99 },
         libraries: [PERSONAL_LIBRARY, GROUP_LIBRARY],
       }).pipe(Effect.provide(logger));
 
-      const collectionReads = clientOf({
+      const collectionReads = {
         ScopeItemIDs: vi.fn(() => Effect.succeed(null)),
-      });
+      } as unknown as ZoteroReadsApi;
       yield* resolveBatchScope(collectionReads, "notes", {
         target: { groupID: 7, collectionKey: "MISSING" },
         libraries: [PERSONAL_LIBRARY, GROUP_LIBRARY],

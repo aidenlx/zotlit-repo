@@ -1,3 +1,5 @@
+// A saved pixel edit revalidates its Excerpt Image, the newest edit winning.
+
 import type {
   AnnotationRecord,
   AnnotationSource,
@@ -15,12 +17,12 @@ import { readsAnswering } from "@zotlit/zotero-reads/__fixtures__/reads.ts";
 import { ZoteroReads } from "@zotlit/zotero-reads/client/service.ts";
 import type { ZoteroReadsApi } from "@zotlit/zotero-reads/client/service.ts";
 
+import { ExcerptDisplays } from "./display.ts";
 import { layerExcerptRevalidation } from "./revalidation.ts";
 
 import { AnnotationRepository } from "#obsidian/annotation-repository/service.ts";
-import { ExcerptDisplays } from "#obsidian/excerpt-image/display.ts";
 
-const SERVER_ID = "XmplSrv00Id1";
+const SERVER_ID = "A8sf5Zsz8ySw";
 const source: AnnotationSource = {
   kind: "zotero-local-api",
   serverID: SERVER_ID,
@@ -37,6 +39,7 @@ const attachment = stubService<Attachment>("Attachment", {
   linkMode: 0,
   path: "storage:paper.pdf",
 });
+/** Reads of a database whose Server ID is `serverID`. */
 const readsOf = (serverID: string) =>
   readsAnswering({
     DatabaseIdentity: () =>
@@ -50,6 +53,11 @@ const readsOf = (serverID: string) =>
   });
 const reads = readsOf(SERVER_ID);
 
+/**
+ * The revalidation layer over a pixel-edit stream the case publishes to.
+ * `snapshot` is each read's Snapshot; `revalidated` takes each request the
+ * display revalidates.
+ */
 const register = Effect.fn("test.register")(function* (
   snapshot: Effect.Effect<ZoteroReadsApi>,
 ) {
@@ -97,8 +105,7 @@ it.effect("revalidates the edited Annotation's Excerpt Image", () =>
 
     yield* PubSub.publish(edits, { record, source });
 
-    const item = yield* Queue.take(revalidated);
-    expect(item).toMatchObject({
+    expect(yield* Queue.take(revalidated)).toMatchObject({
       annotation: { key: record.key },
       attachmentKey: attachment.indexedKey,
       sourceScope: "/zotero",
@@ -115,6 +122,7 @@ it.effect("interrupts an older read of the same Annotation", () =>
       Effect.gen(function* () {
         const older = ++count === 1;
         yield* Queue.offer(started, undefined);
+        // The older read holds its Snapshot until it is interrupted.
         if (older)
           return yield* Effect.never.pipe(
             Effect.onInterrupt(() => Deferred.succeed(olderStopped, undefined)),
@@ -128,8 +136,7 @@ it.effect("interrupts an older read of the same Annotation", () =>
     yield* PubSub.publish(edits, { record, source });
     yield* Deferred.await(olderStopped);
 
-    const item = yield* Queue.take(revalidated);
-    expect(item).toMatchObject({
+    expect(yield* Queue.take(revalidated)).toMatchObject({
       annotation: { key: record.key },
     });
     expect(count).toBe(2);

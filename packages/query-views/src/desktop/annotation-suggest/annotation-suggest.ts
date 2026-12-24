@@ -1,4 +1,7 @@
-import type { QueryHandle } from "#obsidian/item-query/handle.ts";
+import type { QueryHandle } from "#desktop/item-query/handle.ts";
+// The Annotation Suggester: a trigger in the editor opens a search over the
+// annotations in Library Scope, beside the Citation Suggester.
+import { Component, EditorSuggest } from "obsidian";
 import type {
   Editor,
   EditorPosition,
@@ -6,39 +9,47 @@ import type {
   EditorSuggestTriggerInfo,
   TFile,
 } from "obsidian";
-import { Component, EditorSuggest } from "obsidian";
 
-import type { CommentRenderer } from "@zotlit/annotations/obsidian/annot-view/comment-render.ts";
 import {
   appendExcerptText,
   pageLocator,
-} from "@zotlit/annotations/obsidian/annot-view/excerpt-parts.tsx";
-import { cn } from "@zotlit/obsidian-kit/utils.ts";
+} from "@zotlit/annotations/desktop/annot-view/excerpt-parts.tsx";
+import type { CommentRenderer } from "@zotlit/annotations/obsidian/annot-view/comment-render.ts";
 import type { EffectBridge } from "@zotlit/plugin-kernel/effect-bridge.ts";
 import * as m from "@zotlit/plugin-messages/messages.ts";
 import { CurrentAnswer } from "@zotlit/plugin-services/obsidian/item-lookup/current-answer.ts";
 import { DEFAULT_LIMIT } from "@zotlit/plugin-services/obsidian/item-lookup/service.ts";
 import type { PluginSettings } from "@zotlit/plugin-services/obsidian/settings/service.ts";
 
-import type { AnnotationInsertDeps } from "./annotation-insert.ts";
 import { insertAnnotation } from "./annotation-insert.ts";
-import type { AnnotationHit } from "./annotation-search.ts";
+import type { AnnotationInsertDeps } from "./annotation-insert.ts";
 import { searchAnnotations } from "./annotation-search.ts";
+import type { AnnotationHit } from "./annotation-search.ts";
 
 import { resolveAnnotationTrigger } from "#core/annotation-suggest/annotation-trigger.ts";
 
 export interface AnnotationSuggestDeps extends AnnotationInsertDeps {
   bridge: Pick<EffectBridge, "runSync">;
-  activeEditor: () => import("obsidian").MarkdownFileInfo | null;
   query: Pick<QueryHandle, "run">;
   settings: Pick<PluginSettings["Service"], "current">;
+  /**
+   * The comment renderer every annotation surface shares, which draws a
+   * comment as the Markdown the note will hold. `owner` holds the rendered
+   * comments; links in them resolve against `sourcePath`.
+   */
   commentRenderer: (owner: Component, sourcePath: string) => CommentRenderer;
 }
 
 export class AnnotationEditorSuggest extends EditorSuggest<AnnotationHit> {
   readonly #deps: AnnotationSuggestDeps;
   #searchController?: AbortController;
+  /** The hits the latest search returned, which the popup draws next. */
   #incoming: readonly AnnotationHit[] = [];
+  /**
+   * The rows the popup shows: the hits they draw and a stack that holds each
+   * row's drawn comment and the component that owns them. A new result set
+   * disposes it, and so does closing the popup.
+   */
   #rows: {
     hits: readonly AnnotationHit[];
     stack: DisposableStack;
@@ -50,6 +61,7 @@ export class AnnotationEditorSuggest extends EditorSuggest<AnnotationHit> {
     super(deps.app);
     this.#deps = deps;
     this.limit = DEFAULT_LIMIT;
+    // The popup is a plugin UI root: its rows draw with `zt:` utilities.
     this.suggestEl.addClass("zt-root");
     this.setInstructions([
       { command: "↑↓", purpose: m.instruction_navigate() },
@@ -84,11 +96,13 @@ export class AnnotationEditorSuggest extends EditorSuggest<AnnotationHit> {
   override getSuggestions(
     context: EditorSuggestContext,
   ): Promise<AnnotationHit[]> {
+    // Obsidian shows nothing for a `null` answer; `[]` would close the popup.
     return this.#answer.track(this.#search(context)) as Promise<
       AnnotationHit[]
     >;
   }
 
+  /** The hits for `context`, or `null` when a later keystroke superseded it. */
   async #search(
     context: EditorSuggestContext,
   ): Promise<AnnotationHit[] | null> {
@@ -115,6 +129,8 @@ export class AnnotationEditorSuggest extends EditorSuggest<AnnotationHit> {
   }
 
   override renderSuggestion(hit: AnnotationHit, el: HTMLElement): void {
+    // The first row of a new result set replaces every row of the last one,
+    // so the comments those rows drew go with them.
     if (
       this.#rows === null ||
       (this.#rows.hits !== this.#incoming && this.#incoming.includes(hit))
@@ -153,38 +169,44 @@ export class AnnotationEditorSuggest extends EditorSuggest<AnnotationHit> {
     const context = this.context;
     if (!context) return;
     const { editor, file, start, end } = context;
-    const info = this.#deps.activeEditor();
+    const info = this.#deps.app.workspace.activeEditor;
     if (!info || info.editor !== editor || info.file !== file) return;
     this.close();
     void insertAnnotation(this.#deps, {
       hit,
       info,
-      isCurrent: () => this.#deps.activeEditor()?.editor === editor,
+      isCurrent: () => this.#deps.app.workspace.activeEditor?.editor === editor,
       range: { from: editor.posToOffset(start), to: editor.posToOffset(end) },
     });
   }
 }
 
+/**
+ * One result: the quote with its color, the comment, the page and paper. The
+ * quote is Zotero's stored rich text, drawn as the Annotation View and the
+ * Annotation Popover draw an excerpt; the comment goes through the comment
+ * renderer they share, so it reads as the Markdown the note will hold.
+ *
+ * @returns the cleanup of the drawn comment, a no-op for a row without one.
+ */
 export function renderAnnotationHit(
   hit: AnnotationHit,
   el: HTMLElement,
   renderComment: CommentRenderer,
 ): () => void {
-  el.addClass(cn("zt:flex"), cn("zt:gap-2"));
+  el.addClass("zt:flex", "zt:gap-2");
   const swatch = el.createDiv({
-    cls: cn(
-      "zt:mt-1 zt:w-1 zt:shrink-0 zt:self-stretch zt:rounded-sm zt:bg-(--zt-annot-color)",
-    ),
+    cls: "zt:mt-1 zt:w-1 zt:shrink-0 zt:self-stretch zt:rounded-sm zt:bg-(--zt-annot-color)",
   });
   if (hit.color) swatch.style.setProperty("--zt-annot-color", hit.color);
-  const body = el.createDiv({ cls: cn("zt:min-w-0 zt:flex-1") });
-  if (hit.text) appendExcerptText(body, hit.text, cn("zt:m-0 zt:line-clamp-3"));
+  const body = el.createDiv({ cls: "zt:min-w-0 zt:flex-1" });
+  if (hit.text) appendExcerptText(body, hit.text, "zt:m-0 zt:line-clamp-3");
   const cleanup = hit.comment
     ? renderComment(
         body.createDiv({
           cls: hit.text
-            ? cn("zt:line-clamp-2 zt:text-sm zt:text-muted-foreground")
-            : cn("zt:line-clamp-3"),
+            ? "zt:line-clamp-2 zt:text-sm zt:text-muted-foreground"
+            : "zt:line-clamp-3",
         }),
         hit.comment,
       )
@@ -201,7 +223,7 @@ export function renderAnnotationHit(
   ].filter((part): part is string => !!part);
   if (meta.length > 0)
     body.createDiv({
-      cls: cn("zt:truncate zt:text-xs zt:text-faint"),
+      cls: "zt:truncate zt:text-xs zt:text-faint",
       text: meta.join(" · "),
     });
   return cleanup;

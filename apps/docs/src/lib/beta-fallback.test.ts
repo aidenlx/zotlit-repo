@@ -15,6 +15,9 @@ beforeEach(() => {
   env.DOCS_LINE = "production";
 });
 
+// The plugin's release-note links name every GitHub release tag, and the
+// 2.0.0 alphas shipped before the changelog began: those must land on the
+// changelog rather than a 404 or a beta page that never existed.
 describe("missingReleaseResponse", () => {
   it.each(["production", "beta"])(
     "moves a version older than the first release notes to the changelog on %s",
@@ -33,7 +36,7 @@ describe("missingReleaseResponse", () => {
     const response = missingReleaseResponse("9.9.9", paths("9.9.9"));
     expect(response.status).toBe(307);
     expect(response.headers.get("location")).toBe(
-      "https://beta.zotlit.com/changelog/9.9.9",
+      "https://zotlit-beta.aidenlx.site/changelog/9.9.9",
     );
   });
 

@@ -1,60 +1,56 @@
-import type {
-  ItemQueryError,
-  QueryCancelled,
-} from "#obsidian/item-query/service.ts";
-import type { QueryCliCommand } from "#worker/item-query/contract.ts";
-import { Effect, Layer, Schema } from "effect";
+// Registers the commands of each CLI dataset with Obsidian's CLI (ADR 0066):
+// the query and the schema command answer through the Query Jobs of the
+// service, and the guide command prints plain text. The cancel command stops
+// one running query that the caller named with `id`. The ZoteroReads worker
+// answers each job in `answer.ts`; nothing it runs imports this module.
+//
+// Command, flag, and diagnostic text is all hardcoded English: an
+// agent-facing contract surface, not localized UI. See
+// apps/obsidian/policies/cli-text.md.
+
+import { Effect, Layer } from "effect";
 import type { CliData } from "obsidian";
 
 import type {
   CliCommandHandler,
   CliHost,
 } from "@zotlit/obsidian-kit/cli-command.ts";
-import {
-  catchRejection,
-  cliLiterals,
-  cliMap,
-  cliParams,
-  decodeCliParams,
-} from "@zotlit/obsidian-kit/cli-params.ts";
-import type { CliRejection } from "@zotlit/obsidian-kit/cli-params.ts";
+import { catchRejection } from "@zotlit/obsidian-kit/cli-params.ts";
 import { PluginHost } from "@zotlit/obsidian-kit/plugin-host.ts";
 
-import type { GuideTopic } from "./guide.ts";
-import { GUIDE_TOPIC_NAMES, renderGuide } from "./guide.ts";
-
-import {
-  queryValuesFlags,
-  queryFlags,
-  queryCancelFlags,
-} from "#obsidian/item-query/contract.ts";
-import { decodeCancelArguments } from "#obsidian/item-query/decode.ts";
-import { QueryService } from "#obsidian/item-query/service.ts";
 import {
   envelope,
   failure,
   QUERY_COMMAND,
   QUERY_SCHEMA_COMMAND,
   QUERY_VALUES_COMMAND,
+  queryValuesFlags,
   QUERY_GUIDE_COMMAND,
   QUERY_CANCEL_COMMAND,
+  queryFlags,
+  queryCancelFlags,
   rejectionDiagnostic,
-} from "#worker/item-query/contract.ts";
+} from "./contract.ts";
+import type { QueryCliCommand } from "./contract.ts";
+import { decodeCancelArguments, decodeGuideArguments } from "./decode.ts";
+import { GUIDE_TOPIC_NAMES, renderGuide } from "./guide.ts";
+import { QueryService } from "./service.ts";
+import type { ItemQueryError, QueryCancelled } from "./service.ts";
 
+/** The runs of the service; interrupting a handler interrupts its run. */
 export type QueryRuns = Pick<
   QueryService["Service"],
   "query" | "values" | "schema" | "cancel"
 >;
 
+/** The `zotlit:query*` commands, over the plugin's ZotLit Query. */
 export const layerQueryCli: Layer.Layer<
   never,
   never,
   PluginHost | QueryService
 > = Layer.effectDiscard(
   Effect.gen(function* () {
-    const pluginHost = yield* PluginHost;
-    const queryService = yield* QueryService;
-    registerQueryCli(pluginHost, queryService);
+    registerQueryCli(yield* PluginHost, yield* QueryService);
   }),
 );
 
@@ -96,6 +92,11 @@ export function registerQueryCli(host: CliHost, runs: QueryRuns): void {
   });
 }
 
+/**
+ * A handler over one run of the service. A cancel by `zotlit:query-cancel` is
+ * the handler's failure, whose message Obsidian prints; interrupting the
+ * handler interrupts the run.
+ */
 function runHandler(
   name: string,
   run: (
@@ -105,33 +106,22 @@ function runHandler(
   return Effect.fn(name)((params: CliData) => run(params));
 }
 
+/** A rejected request answers the diagnostic envelope of `command`. */
 const answerRejection = (command: QueryCliCommand) =>
   catchRejection((rejected) => failure(command, rejectionDiagnostic(rejected)));
 
-const guideParams = cliParams({
-  topic: Schema.optionalKey(
-    cliLiterals(
-      GUIDE_TOPIC_NAMES,
-      (input) =>
-        `topic '${input}' is not a guide topic: use ${GUIDE_TOPIC_NAMES.join(", ")}.`,
-    ),
-  ),
-}).pipe(cliMap(({ topic }): GuideTopic | null => topic ?? null));
-
-export function decodeGuideArguments(
-  params: CliData,
-): Effect.Effect<GuideTopic | null, CliRejection> {
-  return decodeCliParams(params, guideParams, {
-    command: QUERY_GUIDE_COMMAND,
-  });
-}
-
+/** The guide is plain text; an unknown topic answers the diagnostic envelope. */
 export const guideHandler: CliCommandHandler = (params) =>
   decodeGuideArguments(params).pipe(
     Effect.map((topic) => renderGuide(topic)),
     answerRejection(QUERY_GUIDE_COMMAND),
   );
 
+/**
+ * The cancel handler answers whether it requested the cancel of a running
+ * query. An id with no running query, such as one that already finished,
+ * answers `cancelRequested: false`.
+ */
 export function createQueryCancelHandler(
   cancel: (id: string) => Effect.Effect<boolean>,
 ): CliCommandHandler {

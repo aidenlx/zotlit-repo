@@ -1,62 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { getPackageRoot } from "@zotlit/scripts/package-roots";
-
 import { buildHeaderRules, renderHeadersFile } from "./headers.ts";
-import { chinesePrefix, unlocalizedPath } from "./i18n.ts";
-import { prerenderPages } from "./prerender-pages.ts";
-
-import cloudflareConfig from "#cloudflare-config";
-
-function matchesPath(
-  pattern: string,
-  path: string,
-  minimumSplatLength: number,
-) {
-  const [prefix = "", suffix] = pattern.split("*");
-  if (suffix === undefined) return pattern === path;
-  return (
-    path.startsWith(prefix) &&
-    path.endsWith(suffix) &&
-    path.length >= prefix.length + suffix.length + minimumSplatLength
-  );
-}
-
-describe("prerendered Chinese assets", () => {
-  const packageRoot = getPackageRoot(import.meta.filename);
-  const pages = prerenderPages(packageRoot).map(({ path }) => path);
-
-  it.each(["production", "beta"] as const)(
-    "sets the content language on every Chinese asset on the %s line",
-    (docsLine) => {
-      const workerFirst = cloudflareConfig({ isPreview: false, mode: docsLine })
-        .worker.assets.runWorkerFirst;
-      const workerPatterns = workerFirst.filter(
-        (path) => !path.startsWith("!"),
-      );
-      const assetPatterns = workerFirst
-        .filter((path) => path.startsWith("!"))
-        .map((path) => path.slice(1));
-      const chineseAssets = pages.filter(
-        (path) =>
-          unlocalizedPath(path) !== path &&
-          (assetPatterns.some((pattern) => matchesPath(pattern, path, 0)) ||
-            !workerPatterns.some((pattern) => matchesPath(pattern, path, 0))),
-      );
-      const languageRules = buildHeaderRules(pages, { docsLine }).filter(
-        ({ headers }) => headers["Content-Language"] === "zh-CN",
-      );
-
-      expect(chineseAssets).toContain(chinesePrefix);
-      expect(
-        chineseAssets.filter(
-          (path) =>
-            !languageRules.some(({ source }) => matchesPath(source, path, 1)),
-        ),
-      ).toEqual([]);
-    },
-  );
-});
 
 describe("renderHeadersFile", () => {
   const file = renderHeadersFile();
@@ -86,6 +30,8 @@ describe("renderHeadersFile", () => {
   });
 });
 
+// Pre-release Docs repeats the production pages; search engines list the
+// production line alone.
 describe("beta line", () => {
   const file = renderHeadersFile(buildHeaderRules([], { docsLine: "beta" }));
 
@@ -105,6 +51,9 @@ describe("beta line", () => {
   });
 });
 
+// The asset layer answers these Markdown editions without the Worker, so the
+// `_headers` file alone can keep them out of the index and point a crawler at
+// the HTML page. A Cloudflare placeholder matches one path segment.
 describe("Markdown edition rules", () => {
   const rules = buildHeaderRules([
     "/llms.mdx/docs/content.md",
@@ -118,14 +67,17 @@ describe("Markdown edition rules", () => {
   const bySource = new Map(rules.map((rule) => [rule.source, rule.headers]));
 
   it.each([
-    ["/llms.mdx/:p1/content.md", "https://zotlit.com/:p1"],
-    ["/llms.mdx/:p1/:p2/:p3/content.md", "https://zotlit.com/:p1/:p2/:p3"],
-    ["/llms.mdx/:p1/:p2/content.md", "https://zotlit.com/:p1/:p2"],
+    ["/llms.mdx/:p1/content.md", "https://zotlit.aidenlx.site/:p1"],
+    [
+      "/llms.mdx/:p1/:p2/:p3/content.md",
+      "https://zotlit.aidenlx.site/:p1/:p2/:p3",
+    ],
+    ["/llms.mdx/:p1/:p2/content.md", "https://zotlit.aidenlx.site/:p1/:p2"],
     [
       "/zh-CN/llms.mdx/:p1/:p2/:p3/content.md",
-      "https://zotlit.com/zh-CN/:p1/:p2/:p3",
+      "https://zotlit.aidenlx.site/zh-CN/:p1/:p2/:p3",
     ],
-    ["/docs.md", "https://zotlit.com/docs"],
+    ["/docs.md", "https://zotlit.aidenlx.site/docs"],
   ])("keeps %s out of the index, canonical to %s", (source, page) => {
     expect(bySource.get(source)).toEqual({
       "X-Robots-Tag": "noindex",
@@ -141,7 +93,7 @@ describe("Markdown edition rules", () => {
       ]),
     );
     expect(beta.get("/docs.md")).toEqual({
-      Link: `<https://zotlit.com/docs>; rel="canonical"`,
+      Link: `<https://zotlit.aidenlx.site/docs>; rel="canonical"`,
     });
   });
 

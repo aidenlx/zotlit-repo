@@ -14,7 +14,7 @@ folder. Only `apps/zotero` reads these types.
 
   ```sh
   node packages/scripts/scripts/vendor-upstream.ts pdfjs-dist [ref]
-  pnpm lint:files apps/zotero
+  turbo run typecheck --filter=@zotlit/zotero
   ```
 
   `[ref]` is an upstream commit, branch or tag; the default is the upstream

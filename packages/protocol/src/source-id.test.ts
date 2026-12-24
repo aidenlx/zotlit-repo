@@ -1,13 +1,6 @@
-import { Exit, Schema } from "effect";
-import { pathToFileURL } from "node:url";
 import { describe, expect, it } from "vitest";
 
-import {
-  acceptedSourceIds,
-  normalizeFileUri,
-  sourceIdFromUris,
-  sourceMismatchResponseSchema,
-} from "./source-id.ts";
+import { normalizeFileUri, sourceIdFromUris } from "./source-id.ts";
 
 describe("normalizeFileUri", () => {
   it("strips a trailing slash (Gecko appends one to existing dirs)", () => {
@@ -23,7 +16,7 @@ describe("normalizeFileUri", () => {
   });
 
   it("applies Unicode NFC", () => {
-    const nfd = "file:///Users/café";
+    const nfd = "file:///Users/café"; // e + combining acute
     expect(normalizeFileUri(nfd)).toBe("file:///Users/café".normalize("NFC"));
   });
 });
@@ -33,6 +26,9 @@ describe("sourceIdFromUris", () => {
     expect(sourceIdFromUris("file:///p", "file:///d")).toMatch(/^[0-9a-f]{8}$/);
   });
 
+  // The make-or-break guarantee: the Zotero side (Gecko `newFileURI`, which
+  // appends a trailing slash to existing dirs) and the Obsidian side (Node
+  // `pathToFileURL`, which does not) must produce the SAME id for one install.
   it("matches across Gecko-style and Node-style URIs for the same dirs", () => {
     const gecko = sourceIdFromUris(
       "file:///Users/me/Library/Zotero/Profiles/abcd.default/",
@@ -52,80 +48,9 @@ describe("sourceIdFromUris", () => {
   });
 
   it("does not collide across the profile/data boundary", () => {
+    // Without a separator, ("ab","c") and ("a","bc") would hash equal.
     expect(sourceIdFromUris("file:///ab", "file:///c")).not.toBe(
       sourceIdFromUris("file:///a", "file:///bc"),
     );
   });
-});
-
-describe("acceptedSourceIds", () => {
-  const toFileUri = (path: string) =>
-    pathToFileURL(path, { windows: false }).href;
-  const profile =
-    "/Users/me/Library/Application Support/Zotero/Profiles/abcd.default";
-  const composed = "/Users/me/Caf\u00e9/Zotero";
-  const decomposed = "/Users/me/Cafe\u0301/Zotero";
-  const writer = (profilePath: string, dataPath: string) =>
-    sourceIdFromUris(toFileUri(profilePath), toFileUri(dataPath));
-
-  it("lists the writer's Source Id for the paths as given first", () => {
-    expect(acceptedSourceIds(profile, composed, toFileUri)[0]).toBe(
-      writer(profile, composed),
-    );
-  });
-
-  it("accepts an id written from the decomposed spelling of a composed path", () => {
-    expect(writer(profile, decomposed)).not.toBe(writer(profile, composed));
-    expect(acceptedSourceIds(profile, composed, toFileUri)).toContain(
-      writer(profile, decomposed),
-    );
-  });
-
-  it("accepts an id written from the composed spelling of a decomposed path", () => {
-    expect(acceptedSourceIds(profile, decomposed, toFileUri)).toContain(
-      writer(profile, composed),
-    );
-  });
-
-  it("rejects an id written from an unrelated data directory", () => {
-    expect(acceptedSourceIds(profile, composed, toFileUri)).not.toContain(
-      writer(profile, "/Users/me/Other/Zotero"),
-    );
-  });
-
-  it("keeps the Source Id of the default macOS profile path", () => {
-    expect(
-      sourceIdFromUris(
-        "file:///Users/me/Library/Application%20Support/Zotero/Profiles/abcd.default",
-        "file:///Users/me/Zotero",
-      ),
-    ).toBe("74b09171");
-    expect(acceptedSourceIds(profile, "/Users/me/Zotero", toFileUri)).toEqual([
-      "74b09171",
-    ]);
-  });
-});
-
-describe("sourceMismatchResponseSchema", () => {
-  it.each(["other-database", "online-library"] as const)(
-    "parses the reason %s",
-    (reason) => {
-      expect(
-        Schema.decodeSync(sourceMismatchResponseSchema)({ reason }),
-      ).toEqual({
-        reason,
-      });
-    },
-  );
-
-  it.each([null, {}, { reason: "unknown" }, { reason: 1 }])(
-    "rejects the body %j",
-    (body) => {
-      expect(
-        Exit.isSuccess(
-          Schema.decodeUnknownExit(sourceMismatchResponseSchema)(body),
-        ),
-      ).toBe(false);
-    },
-  );
 });

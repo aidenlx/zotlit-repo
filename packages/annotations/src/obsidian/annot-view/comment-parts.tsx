@@ -1,7 +1,15 @@
+// The comment controls as Preact components, for the Annotation Card and the
+// Mark Popup alike: the rendered comment, the resting comment field that opens
+// the editor, the editor sheet, the held-draft panel and the Write Conflict
+// panel. Each draws through the vanilla builder in
+// `editor-sheet.ts` and redraws only when what it shows changes, so a render
+// of the surface around it never drops a click between its press and its
+// release.
+
 import type { WriteConflict } from "#obsidian/annotation-repository/write.ts";
 import type { App } from "obsidian";
+import { useCallback, useLayoutEffect, useMemo, useRef } from "react";
 import type { HTMLAttributes, RefObject } from "react";
-import { useLayoutEffect, useMemo, useRef, useState } from "react";
 
 import { claimClick, cn } from "@zotlit/obsidian-kit/utils.ts";
 import { themeHook } from "@zotlit/plugin-kernel/theme-hooks.ts";
@@ -9,9 +17,16 @@ import * as m from "@zotlit/plugin-messages/messages.ts";
 import { useUniqueId } from "@zotlit/ui";
 
 import { conflictPanel } from "./card-conflict.ts";
-import type { CardBlock, CardControl, HeldDraft } from "./card-controls.ts";
 import { sameHeldDraft } from "./card-controls.ts";
+import type { CardBlock, CardControl, HeldDraft } from "./card-controls.ts";
 import type { CommentRenderer } from "./comment-render.ts";
+import {
+  clickEdits,
+  commentViewClass,
+  renderEditorSheet,
+  renderConflictPanel,
+  renderHeldDraftPanel,
+} from "./editor-sheet.ts";
 import type {
   CommentEntry,
   ConflictActions,
@@ -21,31 +36,16 @@ import type {
   EditorSheetStatus,
   EditorSurface,
 } from "./editor-sheet.ts";
-import {
-  clickEdits,
-  commentCaretPoint,
-  commentViewClass,
-  renderEditorSheet,
-  renderConflictPanel,
-  renderHeldDraftPanel,
-} from "./editor-sheet.ts";
 
 type DivProps = Omit<HTMLAttributes<HTMLDivElement>, "children">;
 
 export type { CommentEntry } from "./editor-sheet.ts";
 
-export function commentPresentation(html: string | null): {
-  empty: boolean;
-  label: string;
-  placeholder: string;
-} {
-  return {
-    empty: html === null,
-    label: m.annot_view_card_comment_label(),
-    placeholder: m.annot_view_card_comment_placeholder(),
-  };
-}
-
+/**
+ * The comment field's entry for one editing control: its refusal and its
+ * block come from the control, so a surface that decides its verbs through
+ * {@link CardControl} states nothing twice.
+ */
 export function controlEntry(
   control: CardControl,
   onPress: CommentEntry["onPress"],
@@ -57,6 +57,22 @@ export function controlEntry(
   };
 }
 
+/**
+ * The rendered comment, in the place the editor sheet's editor puts its text.
+ * With an `entry` — on a card selected alone, and in the Mark Popup — it is
+ * the comment field at rest: it shows "Add a comment…" where there is no
+ * comment, and a click, Enter, or reaching it with Tab opens the editor in
+ * its place. A click that selected text or followed a link stays a read
+ * (ADR 0066).
+ *
+ * One element with an entry or without it, so a text selection made on the
+ * comment survives the card becoming selected alone under it. The Markdown
+ * renders again only when the comment does. The field is named by a hidden
+ * label rather than `aria-label`, which Obsidian would show as a tooltip over
+ * the text.
+ *
+ * @see apps/obsidian/docs/adr/0066-the-comment-is-an-editable-field-on-a-card-selected-alone-and-in-the-mark-popup.md
+ */
 export function CommentView({
   surface,
   render,
@@ -65,6 +81,10 @@ export function CommentView({
 }: {
   surface: EditorSurface;
   render: CommentRenderer;
+  /**
+   * The stored comment, or `null` where there is none, which only a field
+   * shows, as its placeholder.
+   */
   html: string | null;
   entry?: CommentEntry;
 }) {
@@ -74,11 +94,11 @@ export function CommentView({
     if (!ref.current || html === null) return;
     return render(ref.current, html);
   }, [render, html]);
-  const presentation = commentPresentation(html);
-  const { empty } = presentation;
+  const empty = html === null;
+  // The label stands in every state, so the comment's element keeps its seat.
   const label = (
     <span key="label" id={labelId} hidden>
-      {presentation.label}
+      {m.annot_view_card_comment_label()}
     </span>
   );
   if (!entry) {
@@ -99,12 +119,14 @@ export function CommentView({
     <>
       {label}
       <div
+        // Keyed by what it draws, so the renderer's nodes and the placeholder
+        // never share one element.
         key={empty ? "empty" : "comment"}
         ref={ref}
         role="textbox"
         aria-multiline
         aria-labelledby={labelId}
-        aria-placeholder={presentation.placeholder}
+        aria-placeholder={m.annot_view_card_comment_placeholder()}
         aria-readonly={blocked || undefined}
         aria-disabled={disabled || undefined}
         tabIndex={0}
@@ -117,10 +139,15 @@ export function CommentView({
         data-blocked={blocked ? "" : undefined}
         onClick={(e) => {
           if (disabled || !clickEdits(e)) return;
+          // Placing the caret is not the surface's own click.
           claimClick(e);
-          onPress(commentCaretPoint(e));
+          // A click with no pointer behind it, from assistive technology or a
+          // script, has no point to put the caret at.
+          onPress(e.detail > 0 ? { x: e.clientX, y: e.clientY } : undefined);
         }}
         onFocus={(e) => {
+          // Reaching the field from the keyboard is reaching into it; a press
+          // focuses it too, and its click is what opens the editor then.
           if (editable && e.currentTarget.matches(":focus-visible")) onPress();
         }}
         onKeyDown={(e) => {
@@ -130,7 +157,7 @@ export function CommentView({
           if (!disabled) onPress();
         }}
       >
-        {empty ? presentation.placeholder : null}
+        {empty ? m.annot_view_card_comment_placeholder() : null}
       </div>
     </>
   );
@@ -142,11 +169,24 @@ export interface EditorSheetSlotProps
     Omit<DivProps, "onChange" | "onSubmit"> {
   app: App;
   surface: EditorSurface;
+  /**
+   * The field's text taken into the open editor as it changes, keeping the caret;
+   * `undefined` leaves the editor's text alone.
+   */
   text?: string;
   status: EditorSheetStatus;
+  /** Holds the sheet while it stands, for an owner that reads its text. */
   sheetRef?: RefObject<EditorSheet | null>;
 }
 
+/**
+ * The editor sheet, built once as the slot mounts and torn down as it
+ * unmounts, opening on `value` with the wording of `field`. Its callbacks read
+ * the latest render's values, and a change of text or status is taken into the
+ * sheet as it stands, so the caret stays.
+ *
+ * @see {@link renderEditorSheet}
+ */
 export function EditorSheetSlot({
   app,
   surface,
@@ -177,63 +217,60 @@ export function EditorSheetSlot({
     onLeave,
     caretAt,
   });
-  useLayoutEffect(() => {
-    latest.current = {
-      field,
-      value,
-      status,
-      onChange,
-      onSubmit,
-      onSave,
-      onCancel,
-      commit,
-      onLeave,
-      caretAt,
-    };
-  });
+  latest.current = {
+    field,
+    value,
+    status,
+    onChange,
+    onSubmit,
+    onSave,
+    onCancel,
+    commit,
+    onLeave,
+    caretAt,
+  };
   const sheet = useRef<EditorSheet | null>(null);
   const saves = onSave !== undefined;
   const leaves = onLeave !== undefined;
   const commitLabel = commit?.label;
 
-  const host = useRef<HTMLDivElement>(null);
-
-  useLayoutEffect(() => {
-    const el = host.current;
-    if (!el) return;
-    const at = latest.current;
-    const created = renderEditorSheet(
-      el,
-      {
-        app,
-        surface,
-        field: at.field,
-        value: at.value,
-        onChange: (value) => latest.current.onChange?.(value),
-        onSubmit: () => latest.current.onSubmit(),
-        onSave: saves ? () => latest.current.onSave?.() : undefined,
-        onCancel: () => latest.current.onCancel(),
-        commit:
-          commitLabel === undefined
-            ? undefined
-            : {
-                label: commitLabel,
-                run: () => latest.current.commit?.run(),
-              },
-        onLeave: leaves ? () => latest.current.onLeave?.() : undefined,
-        within,
-        caretAt: at.caretAt,
-      },
-      at.status,
-    );
-    sheet.current = created;
-    if (sheetRef) sheetRef.current = created;
-    return () => {
-      created[Symbol.dispose]();
+  const mount = useCallback(
+    (el: HTMLDivElement | null) => {
+      const gone = sheet.current;
+      gone?.[Symbol.dispose]();
       sheet.current = null;
-      if (sheetRef?.current === created) sheetRef.current = null;
-    };
-  }, [app, surface, saves, leaves, commitLabel, within, sheetRef]);
+      // An owner's handle may already hold the sheet that replaced this one.
+      if (sheetRef?.current === gone) sheetRef.current = null;
+      if (!el) return;
+      const at = latest.current;
+      sheet.current = renderEditorSheet(
+        el,
+        {
+          app,
+          surface,
+          field: at.field,
+          value: at.value,
+          onChange: (value) => latest.current.onChange?.(value),
+          onSubmit: () => latest.current.onSubmit(),
+          onSave: saves ? () => latest.current.onSave?.() : undefined,
+          onCancel: () => latest.current.onCancel(),
+          commit:
+            commitLabel === undefined
+              ? undefined
+              : {
+                  label: commitLabel,
+                  run: () => latest.current.commit?.run(),
+                },
+          onLeave: leaves ? () => latest.current.onLeave?.() : undefined,
+          within,
+          caretAt: at.caretAt,
+        },
+        at.status,
+      );
+      if (sheetRef) sheetRef.current = sheet.current;
+    },
+    [app, surface, saves, leaves, commitLabel, within, sheetRef],
+  );
 
   useLayoutEffect(() => {
     if (text !== undefined) sheet.current?.editor.setText(text);
@@ -244,9 +281,16 @@ export function EditorSheetSlot({
     sheet.current?.update({ readOnly, hint, manual, saveDisabled });
   }, [readOnly, hint, manual, saveDisabled]);
 
-  return <div ref={host} {...rest} />;
+  return <div ref={mount} {...rest} />;
 }
 
+/**
+ * The comment the user holds that Zotero has not taken, with the verbs that
+ * end it, compared by value: a surface may build a fresh `held` on every
+ * render.
+ *
+ * @see {@link renderHeldDraftPanel}
+ */
 export function HeldDraftSlot({
   held,
   surface,
@@ -257,20 +301,20 @@ export function HeldDraftSlot({
   held: HeldDraft;
   surface: EditorSurface;
   actions: HeldDraftActions;
+  /** What a click on the held text does; absent where a click only reads. */
   entry?: CommentEntry;
 } & DivProps) {
   const ref = useRef<HTMLDivElement>(null);
   const latest = useRef(actions);
+  latest.current = actions;
   const latestPress = useRef(entry?.onPress);
-  useLayoutEffect(() => {
-    latest.current = actions;
-    latestPress.current = entry?.onPress;
-  });
+  latestPress.current = entry?.onPress;
   const opens = entry !== undefined;
   const disabled = entry?.disabled ?? false;
   const blocked = entry?.blocked ?? false;
-  const [stable, setStable] = useState(held);
-  if (!sameHeldDraft(stable, held)) setStable(held);
+  const shown = useRef(held);
+  if (!sameHeldDraft(shown.current, held)) shown.current = held;
+  const stable = shown.current;
   useLayoutEffect(() => {
     if (!ref.current) return;
     renderHeldDraftPanel(ref.current, stable, {
@@ -284,6 +328,12 @@ export function HeldDraftSlot({
   return <div ref={ref} {...rest} />;
 }
 
+/**
+ * A Write Conflict on the comment: the fresh Zotero value beside what the user
+ * asked for, and the two verbs that end it.
+ *
+ * @see {@link renderConflictPanel}
+ */
 export function ConflictPanelSlot({
   conflict,
   block,
@@ -291,15 +341,14 @@ export function ConflictPanelSlot({
   actions,
 }: {
   conflict: WriteConflict;
+  /** What stands in the way of the conflict's verb, or `null` while it acts. */
   block: CardBlock | null;
   surface: EditorSurface;
   actions: ConflictActions;
 }) {
   const ref = useRef<HTMLDivElement>(null);
   const latest = useRef(actions);
-  useLayoutEffect(() => {
-    latest.current = actions;
-  });
+  latest.current = actions;
   const panel = useMemo(
     () => conflictPanel(conflict, block),
     [conflict, block],
@@ -316,6 +365,7 @@ export function ConflictPanelSlot({
   return <div ref={ref} />;
 }
 
+/** The held panel's verbs, each reading the latest render's actions. */
 function boundHeldActions(
   latest: RefObject<HeldDraftActions>,
 ): HeldDraftActions {
@@ -326,6 +376,7 @@ function boundHeldActions(
   };
 }
 
+/** The conflict panel's verbs, each reading the latest render's actions. */
 function boundConflictActions(
   latest: RefObject<ConflictActions>,
 ): ConflictActions {

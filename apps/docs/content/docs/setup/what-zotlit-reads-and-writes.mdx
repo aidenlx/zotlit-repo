@@ -3,8 +3,8 @@ title: "What ZotLit reads, writes, and never touches"
 description: "Does ZotLit change your Zotero library, need Zotero open, or send your data anywhere? What it reads and what it writes."
 ---
 
-import { Command } from "#components/command.tsx";
-import { m } from "#paraglide/messages.js";
+import { Command } from "@/components/command";
+import { m } from "@/paraglide/messages.js";
 
 ZotLit cannot break your Zotero library, leaves your own writing in a note alone, and never sends your papers to an outside server. It reads your local database directly and writes only when you deliberately edit an annotation or update a note.
 
@@ -22,6 +22,10 @@ ZotLit cannot break your Zotero library, leaves your own writing in a note alone
 ### Does Zotero need to be open?
 
 No, not for browsing, searching, or reading. The Library View, search, and opening a PDF in Obsidian work with Zotero closed. Zotero must be running only when you want to save annotation edits back to your library.
+
+### Is my data sent anywhere?
+
+No. ZotLit reads your library on your computer and communicates with Zotero only through a local connection on the same machine. The only files it fetches from the internet are optional parts you choose to install, such as the Pandoc export engine, language packs, or the Chinese word search component.
 
 ### Do I need ZotLit Companion?
 

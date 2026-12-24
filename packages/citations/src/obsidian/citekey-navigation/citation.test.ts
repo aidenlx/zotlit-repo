@@ -2,7 +2,6 @@
 import { Keymap, Menu } from "obsidian";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import type { CitationHoverRequest } from "./citation.ts";
 import {
   attachCitationHover,
   attachCitationNavigation,
@@ -10,8 +9,9 @@ import {
   clickWikilinkCitation,
   markCitationClick,
 } from "./citation.ts";
-import type { HoverPreferences } from "./hover.ts";
+import type { CitationHoverRequest } from "./citation.ts";
 import { CITEKEY_HOVER_SOURCE, hoverPreferences } from "./hover.ts";
+import type { HoverPreferences } from "./hover.ts";
 import type { CitedWork, NavigationPane } from "./intent.ts";
 import type { GestureSurface } from "./shell.ts";
 
@@ -29,6 +29,7 @@ const work = (citekey: string, label: string): CitedWork => ({
   label,
 });
 
+/** One `hover-link` the Page preview core plugin was asked to answer. */
 type HoverLink = Record<string, unknown>;
 
 function citation(
@@ -259,6 +260,8 @@ describe("attachClosedCitationGestures", () => {
   const click = (overrides: MouseEventInit = {}): MouseEvent =>
     new MouseEvent("click", { bubbles: true, cancelable: true, ...overrides });
 
+  // An earlier suite may have left a modifier held; every click here names its
+  // own modifiers.
   beforeEach(() => {
     vi.restoreAllMocks();
   });
@@ -295,6 +298,7 @@ describe("attachClosedCitationGestures", () => {
     element.dispatchEvent(down);
     element.dispatchEvent(event);
 
+    // The selection the caret places reveals the Citation's source text.
     expect(down.defaultPrevented).toBe(false);
     expect(event.defaultPrevented).toBe(false);
     expect(opened).toEqual([]);
@@ -336,12 +340,15 @@ describe("attachClosedCitationGestures", () => {
 });
 
 describe("markCitationClick", () => {
-  it("states what a plain click does", () => {
+  it("states what a plain click does, and takes the cursor from it", () => {
     const element = document.createElement("span");
 
     markCitationClick(element, "edit");
 
     expect(element.dataset.ztClick).toBe("edit");
+    expect(
+      element.classList.contains("zt:data-[zt-click=edit]:cursor-text"),
+    ).toBe(true);
   });
 
   it("leaves the cursor to a stylesheet where the caller asks", () => {
@@ -350,11 +357,13 @@ describe("markCitationClick", () => {
     markCitationClick(element, "none", { cursor: false });
 
     expect(element.dataset.ztClick).toBe("none");
-    expect(element.getAttributeNames()).toEqual(["data-zt-click"]);
+    expect(element.classList).toHaveLength(0);
   });
 });
 
 describe("clickWikilinkCitation", () => {
+  // An earlier suite may have left a modifier held; every click here names its
+  // own modifiers.
   beforeEach(() => {
     vi.restoreAllMocks();
   });
@@ -368,8 +377,12 @@ describe("clickWikilinkCitation", () => {
     where: GestureSurface = { surface: "reading" },
   ) {
     const parts = citation([work("doe2024", "Doe (2024)")], where);
+    /** Every click Obsidian's own delegated handler would have answered. */
     const native: MouseEvent[] = [];
+    /** Every click the surface answered with the caret. */
     const edited: MouseEvent[] = [];
+    // The container the delegated handler sits on, as Obsidian hangs it above
+    // the link rather than on it.
     const container = document.createElement("div");
     container.append(parts.element);
     container.addEventListener("click", (reached) =>

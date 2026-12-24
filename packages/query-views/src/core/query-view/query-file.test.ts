@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 
+import type { QueryFileViewEdit } from "./query-file.ts";
 import {
   editView,
   LITERATURE_NOTE,
@@ -10,6 +11,7 @@ import {
   withDisplayName,
   withFilters,
   withFormula,
+  withGroupName,
   parseQueryFile,
   serializeQueryFile,
 } from "./query-file.ts";
@@ -445,6 +447,116 @@ describe("groupOrder", () => {
   });
 });
 
+const NAMED = `views:
+  - type: annotations
+    name: Colours
+    from: annotations
+    groupBy:
+      property: colorName
+      direction: ASC
+    groupOrder:
+      - red
+      - yellow
+    groupNames:
+      yellow: Key point
+      red: Question
+      gray: null
+      blue: "  "
+      "": Uncolored
+    cardWidth: 300
+`;
+
+const naming = (names: string) => `views:
+  - type: annotations
+    name: Colours
+    from: annotations
+    groupNames:${names}
+`;
+
+describe("groupNames", () => {
+  it("reads the name of each group, and a blank name as no name, and keeps the text of the file", () => {
+    const file = parseQueryFile(NAMED);
+    expect(file.views[0]!.problems).toEqual([]);
+    expect(file.views[0]!.groupNames).toEqual({
+      yellow: "Key point",
+      red: "Question",
+      "": "Uncolored",
+    });
+    expect(serializeQueryFile(file)).toBe(NAMED);
+  });
+
+  it("reads the key null as the group of no value", () => {
+    const [view] = parseQueryFile(naming("\n      null: Uncolored")).views;
+    expect(view!.groupNames).toEqual({ "": "Uncolored" });
+  });
+
+  it.each([
+    ["a text", " yellow", "yellow"],
+    ["a list", "\n      - yellow", ["yellow"]],
+    ["a name that is not text", "\n      yellow: 2024", { yellow: 2024 }],
+  ])("names %s as a problem", (_shape, names, value) => {
+    expect(parseQueryFile(naming(names)).views[0]!.problems).toEqual([
+      { code: "invalid-value", key: "groupNames", value },
+    ]);
+  });
+
+  it("goes with the grouping whose groups it names, and stays when the direction or the order changes", () => {
+    const file = parseQueryFile(NAMED);
+    const edited = (edit: QueryFileViewEdit) =>
+      serializeQueryFile(editView(file, file.views[0]!, edit));
+    expect(
+      edited({ groupBy: { property: "tags[]", direction: "ASC" } }),
+    ).not.toContain("groupNames");
+    expect(edited({ groupBy: undefined })).not.toContain("groupNames");
+    const names = NAMED.slice(
+      NAMED.indexOf("    groupNames"),
+      NAMED.indexOf("    cardWidth"),
+    );
+    expect(
+      edited({
+        groupBy: { property: "colorName", direction: "DESC" },
+        groupOrder: undefined,
+      }),
+    ).toContain(names);
+  });
+});
+
+describe("withGroupName", () => {
+  it("writes one name in its place, and keeps the entries beside it", () => {
+    const next = withGroupName(parseQueryFile(NAMED), 0, {
+      group: "yellow",
+      name: " Claim ",
+    });
+    expect(next.views[0]!.groupNames).toMatchObject({
+      yellow: "Claim",
+      red: "Question",
+    });
+    expect(serializeQueryFile(next)).toBe(NAMED.replace("Key point", "Claim"));
+  });
+
+  it("removes a cleared name, and the key with the last one", () => {
+    const clear = (text: string, group: string) =>
+      serializeQueryFile(
+        withGroupName(parseQueryFile(text), 0, { group, name: " " }),
+      );
+    const one = clear(
+      naming("\n      yellow: Key point\n      red: Question"),
+      "yellow",
+    );
+    expect(one).toBe(naming("\n      red: Question"));
+    expect(clear(one, "red")).toBe(naming("").replace("    groupNames:\n", ""));
+  });
+
+  it("replaces a value that is not a map with the new name", () => {
+    const next = withGroupName(parseQueryFile(naming(" yellow")), 0, {
+      group: "red",
+      name: "Question",
+    });
+    expect(next.views[0]!.problems).toEqual([]);
+    expect(serializeQueryFile(next)).toBe(naming("\n      red: Question"));
+  });
+});
+
 describe("editView", () => {
   it("writes a new sort in the view, and keeps every other key in its place", () => {
     const file = parseQueryFile(GROUPED);
@@ -655,6 +767,7 @@ custom: kept
     expect(file.problems).toEqual([]);
     expect(displayName(file, "title")).toBe("Work");
     expect(displayName(file, "formula.year")).toBe("Year of source");
+    // A Bases-style note. prefix is not a Projection Path: it names no field.
     expect(displayName(file, "date")).toBeUndefined();
     expect(displayName(file, "item.title")).toBeUndefined();
   });

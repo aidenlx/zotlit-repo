@@ -1,6 +1,6 @@
 import { describe, expect, test } from "vitest";
 
-import { resolveLocale } from "./core/index.ts";
+import { resolveLocale } from "./index.ts";
 
 const CATALOG = {
   baseLocale: "en",
@@ -10,6 +10,7 @@ const CATALOG = {
 } as const;
 const ALIASES = { zh: "zh-CN" } as const;
 
+/** Never called — exists only so the `aliases` generic is type-checked. */
 function assertAliasesRejectUnknownTargets(): void {
   resolveLocale("zh", CATALOG, {
     // @ts-expect-error Locale Alias targets must exist in this catalog.

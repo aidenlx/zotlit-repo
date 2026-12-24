@@ -2,13 +2,13 @@ import type { AnnotationFileLinkAnchor } from "#lib/zt-annot-anchor.ts";
 import type { Annotation } from "#lib/zt-annot.ts";
 import { describe, expect, it, vi } from "vitest";
 
-import type {
-  AnnotationTemplateDataInput,
-  TemplateAnnotation,
-} from "./zt-template-annot.ts";
 import {
   annotationToTemplateData,
   withAnnotationCitation,
+} from "./zt-template-annot.ts";
+import type {
+  AnnotationTemplateDataInput,
+  TemplateAnnotation,
 } from "./zt-template-annot.ts";
 import type { TemplateAttachment } from "./zt-template-attach.ts";
 
@@ -61,12 +61,12 @@ function makeTemplateData(
     tags: [],
     getParentAttachment: () => parentAttachment,
     getParentItem: () => null,
-    commentToMarkdown: (html) => `md(${html})`,
     annotationImageLink: () => null,
     fileLink,
   });
 }
 
+/** The anchors the app-layer resolver was asked to build a link for. */
 function anchorsFor(
   overrides?: Partial<Annotation>,
 ): (AnnotationFileLinkAnchor | undefined)[] {
@@ -108,6 +108,8 @@ describe("indexedKey", () => {
 });
 
 describe("fileLink", () => {
+  // The page is what Obsidian jumps to; the Indexed Key is what ZotLit lands a
+  // Mark on. Both ride in the one subpath the app layer builds from this.
   it("anchors to the annotation's page and to the annotation itself", () => {
     expect(anchorsFor()).toEqual([{ page: 42, annotation: "ANNO0001" }]);
   });
@@ -118,10 +120,14 @@ describe("fileLink", () => {
     ]);
   });
 
+  // An EPUB or snapshot Annotation has no page, and no reader places a Mark in
+  // one, so the Anchor beside the page goes with it.
   it("anchors nothing for a position that carries no page", () => {
     expect(anchorsFor({ position: {} })).toEqual([undefined]);
   });
 
+  // A profile that tuned its own link keeps it: the template's arguments reach
+  // the helper untouched, so the default anchor is a default and nothing more.
   it("hands a template's own alias and subpath straight to the helper", () => {
     const data = makeTemplateData(
       undefined,
@@ -130,6 +136,30 @@ describe("fileLink", () => {
 
     expect(data.fileLink("Open the PDF", "#page=3")).toBe(
       "Open the PDF|#page=3",
+    );
+  });
+});
+
+describe("text and comment", () => {
+  it("are Markdown that keeps the text after an angle bracket", () => {
+    const typed = "a <i>List<String></i> type,\nx<y and p < 0.05";
+    const annotation = makeTemplateData({ text: typed, comment: typed });
+    const markdown = "a _List&lt;String>_ type,  \nx&lt;y and p < 0.05";
+    expect(annotation.text).toBe(markdown);
+    expect(annotation.comment).toBe(markdown);
+    expect(annotation.commentHtml).toBe(typed);
+    expect([annotation].map(String)).toEqual([markdown]);
+  });
+
+  it("show the dollar signs of a highlight as typed, while a comment can hold math", () => {
+    const typed =
+      "df$age and x<y$sex, `a$b`, <b>$5</b>, <https://a.b/$c>, https://a.b/?q=$c&r=$d www.a.b/$e";
+    const { text, comment } = makeTemplateData({ text: typed, comment: typed });
+    expect(text).toBe(
+      "df\\$age and x&lt;y\\$sex, `a$b`, **\\$5**, <https://a.b/$c>, https://a.b/?q=$c&r=$d www.a.b/$e",
+    );
+    expect(comment).toBe(
+      "df$age and x<y$sex, `a$b`, **$5**, <https://a.b/$c>, https://a.b/?q=$c&r=$d www.a.b/$e",
     );
   });
 });

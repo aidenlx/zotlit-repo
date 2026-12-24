@@ -26,6 +26,7 @@ import { resourcesGroup } from "./settings-resources.ts";
 import { scopedSettingTab } from "#__fixtures__/setting-tab.ts";
 import { defaults } from "#__fixtures__/settings.ts";
 
+/** The Language Pack row of the resources group, when it stands. */
 const languagePackRow = (ctx: SettingTabContext) =>
   resourcesGroup(ctx).items?.find(
     (item): item is SettingDefinition<SettingsKey> =>
@@ -56,14 +57,14 @@ it.effect(
         });
 
         const row = languagePackRow(ctx);
-        expect(row).toBeTruthy();
-        if (!row) return;
+        if (!row)
+          throw new Error("Expected the Language Pack row to offer an install");
         const setting = renderRow(row);
         const install = setting.components.find(
           (control) => control instanceof ButtonComponent,
         );
-        expect(install).toBeInstanceOf(ButtonComponent);
-        if (!(install instanceof ButtonComponent)) return;
+        if (!(install instanceof ButtonComponent))
+          throw new Error("No install button");
         install.click();
 
         yield* pack.changes.pipe(
@@ -71,7 +72,7 @@ it.effect(
           Stream.runHead,
         );
         expect(languagePackRow(ctx)?.desc).toBe(
-          m.notice_language_pack_restart({ plugin: "ZotLit" }),
+          m.notice_language_pack_restart(),
         );
       }),
     ),

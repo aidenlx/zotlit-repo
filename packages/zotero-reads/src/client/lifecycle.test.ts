@@ -1,5 +1,6 @@
 import { it } from "@effect/vitest";
 import { Context, Deferred, Effect, Fiber, Layer, Stream } from "effect";
+import { TestClock } from "effect/testing";
 import { expect } from "vitest";
 
 import { layerZoteroReads, ZoteroReads } from "./service.ts";
@@ -7,21 +8,21 @@ import { layerZoteroReads, ZoteroReads } from "./service.ts";
 import { inProcessClient, memoryOpener } from "#__fixtures__/in-process.ts";
 import { layerRcRef } from "#worker/connection.ts";
 
+// Startup waits for the feed seed; database progress remains state.
 it.effect("publishes the first database connection through state", () =>
   Effect.gen(function* () {
     const { open } = memoryOpener(
       () =>
         "insert into libraries (libraryID, type, version) values (1, 'user', 7);",
     );
-    const context = yield* Layer.build(
-      layerZoteroReads(inProcessClient(layerRcRef(open))),
+    const service = Context.get(
+      yield* Layer.build(layerZoteroReads(inProcessClient(layerRcRef(open)))),
+      ZoteroReads,
     );
-    const service = Context.get(context, ZoteroReads);
     yield* Stream.runHead(
       Stream.filter(service.changes, (state) => state.state === "ready"),
     );
-    const libraries = yield* service.reads.Libraries({});
-    expect(libraries).toMatchObject([{ version: 7 }]);
+    expect(yield* service.reads.Libraries({})).toMatchObject([{ version: 7 }]);
   }),
 );
 
@@ -43,21 +44,25 @@ it.effect(
             )) as typeof client.Libraries,
         }),
       );
+      let built = false;
       let initialState: string | undefined;
       const opening = yield* Layer.build(layerZoteroReads(client)).pipe(
         Effect.tap((context) =>
           Effect.gen(function* () {
             initialState = (yield* Context.get(context, ZoteroReads).current)
               .state;
+            built = true;
           }),
         ),
         Effect.forkChild,
       );
       yield* Deferred.await(started);
-      const openingResult = yield* Fiber.join(opening);
-      const service = Context.get(openingResult, ZoteroReads);
-      expect(initialState).toBe("loading");
+      yield* TestClock.adjust("5 minutes");
+      const builtWhileStalled = built;
       yield* Deferred.succeed(release, undefined);
+      const service = Context.get(yield* Fiber.join(opening), ZoteroReads);
+      expect(builtWhileStalled).toBe(true);
+      expect(initialState).toBe("loading");
       yield* Stream.runHead(
         Stream.filter(service.changes, (state) => state.state === "ready"),
       );

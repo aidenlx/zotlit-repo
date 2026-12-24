@@ -4,9 +4,11 @@ import type {
 } from "#obsidian/citation-text/present.ts";
 import type { NavigationPane } from "#obsidian/citekey-navigation/index.ts";
 import { Effect, Layer } from "effect";
-import type { MarkdownPostProcessorContext, MarkdownView } from "obsidian";
 import { MarkdownRenderChild } from "obsidian";
-import { createRoot } from "react-dom/client";
+// The reading-mode surface of annotation hover: a rendered Durable Annotation
+// Link shows the Annotation it names, and an Annotation Citation shows the
+// citation it is where the settings ask for it.
+import type { MarkdownPostProcessorContext, MarkdownView } from "obsidian";
 
 import { Workspace } from "@zotlit/obsidian-kit/obsidian-workspace.ts";
 import { PluginHost } from "@zotlit/obsidian-kit/plugin-host.ts";
@@ -24,13 +26,12 @@ import type { SectionRange } from "@zotlit/obsidian-kit/reading-view.ts";
 import { scopedBridge } from "@zotlit/plugin-kernel/effect-bridge.ts";
 import { forkEach } from "@zotlit/plugin-kernel/effect-stream.ts";
 import { themeHook } from "@zotlit/plugin-kernel/theme-hooks.ts";
-import type { Held } from "@zotlit/plugin-services/core/query-client/service.ts";
 import { PluginSettings } from "@zotlit/plugin-services/obsidian/settings/service.ts";
 import { parseAnnotationOpenUri } from "@zotlit/zotero-types/uri";
 import type { AnnotationOpenUriOptions } from "@zotlit/zotero-types/uri";
 
-import type { AnnotationHoverRequest } from "./service.ts";
 import { AnnotationPopover } from "./service.ts";
+import type { AnnotationHoverRequest } from "./service.ts";
 
 import { showCitation } from "#obsidian/citation-text/present.ts";
 import { CitationText } from "#obsidian/citation-text/service.ts";
@@ -40,34 +41,62 @@ import {
 } from "#obsidian/citekey-editor/service.ts";
 import "./style.css";
 
+/** Obsidian renders a link to another scheme as an external link. */
 const LINK_SELECTOR = 'a.external-link[href^="zotero://open/"]';
 
+/** The anchor an Annotation Citation shows its formatted text in. */
 const CITATION_CLASS = "zt-annotation-citation";
 
 export interface AnnotationLinkReadingDeps {
   host: Pick<PluginHostShape, "registerMarkdownPostProcessor">;
+  /** The open Markdown views, which a hovered link's popover hangs off. */
   markdownViews: () => readonly MarkdownView[];
+  /** What a hovered Durable Annotation Link shows. */
   show: (request: AnnotationHoverRequest) => void;
-  citations: (
-    path: string,
-  ) => Pick<Held<DocumentCitations>, "value" | "status"> | null;
+  /**
+   * The citations held for the note at `path` while its Annotation Citations
+   * show as citations, or null while they show as the links they are: the
+   * settings ask for no citation, or no text is held yet.
+   */
+  citations: (path: string) => DocumentCitations | null;
+  /** Opens the Literature Note of the Item `indexedKey`. */
   openItem: (indexedKey: string, pane: NavigationPane) => void;
 }
 
+/** One Durable Annotation Link a section renders. */
 interface RenderedLink {
   anchor: HTMLAnchorElement;
   link: AnnotationOpenUriOptions;
+  /** Whether the anchor shows the citation it is. */
   citation?: boolean;
 }
 
+/** One rendered section this surface holds, and how to rewrite it. */
 interface HeldSection {
   path: string;
   rewrite: () => void;
 }
 
+/**
+ * Gives every Durable Annotation Link a reading view renders the Annotation
+ * hover, and shows each Annotation Citation as the text a style formatted for
+ * it once that text is held.
+ *
+ * Obsidian raises no `hover-link` for an external link, so a post-processor
+ * puts the listener on the link itself. A render child of the section owns
+ * the listener: Obsidian unloads it with the section, and this service
+ * unloads every child it still holds when it goes, so a section that stays
+ * rendered no longer reaches the service.
+ *
+ * An Annotation Citation keeps Obsidian's anchor, and with it the click that
+ * follows the link; only its empty text gives way to the citation. A held
+ * section rewrites that text in place when its document's citations change.
+ */
 export class AnnotationLinkReadingCore implements Disposable {
   readonly #deps;
+  /** The render children holding a section's hover listeners. */
   readonly #sections = new Map<MarkdownRenderChild, HeldSection>();
+  /** Set once the service goes; the post-processor stays registered after. */
   #disposed = false;
 
   constructor(deps: AnnotationLinkReadingDeps) {
@@ -79,9 +108,10 @@ export class AnnotationLinkReadingCore implements Disposable {
 
   [Symbol.dispose](): void {
     this.#disposed = true;
-    for (const section of this.#sections.keys()) section.unload();
+    for (const section of [...this.#sections.keys()]) section.unload();
   }
 
+  /** Rewrites the held sections of one document, or of every document. */
   refresh(path?: string): void {
     for (const section of this.#sections.values()) {
       if (path === undefined || section.path === path) section.rewrite();
@@ -99,9 +129,9 @@ export class AnnotationLinkReadingCore implements Disposable {
     }
     if (links.length === 0) return;
     const rewrite = () => {
-      const held = this.#deps.citations(ctx.sourcePath);
-      if (held !== null)
-        this.#showCitations(links, held, sectionRange(ctx, el));
+      const citations = this.#deps.citations(ctx.sourcePath);
+      if (citations !== null)
+        this.#showCitations(links, citations, sectionRange(ctx, el));
     };
     const section = this.#hold(el, ctx, rewrite);
     for (const rendered of links) {
@@ -112,26 +142,28 @@ export class AnnotationLinkReadingCore implements Disposable {
     rewrite();
   }
 
+  /**
+   * Shows each Annotation Citation among `links` as its formatted text.
+   *
+   * The anchors carry no source position, so each one is matched to the next
+   * Annotation Citation of the section, in document order, that names the
+   * same Annotation. A section Obsidian places nowhere matches against the
+   * whole document.
+   */
   #showCitations(
     links: readonly RenderedLink[],
-    { value, status }: Pick<Held<DocumentCitations>, "value" | "status">,
+    citations: DocumentCitations,
     range: SectionRange | null,
   ): void {
-    const occurrences = annotationOccurrences(value, range);
+    const occurrences = annotationOccurrences(citations, range);
     let next = 0;
     for (const rendered of links) {
+      // A link with text of its own is no Annotation Citation.
       if (!rendered.citation && rendered.anchor.hasChildNodes()) continue;
       const index = occurrences.findIndex(
         ({ link }, at) => at >= next && sameAnnotation(link, rendered.link),
       );
-      if (index === -1) {
-        if (rendered.citation && status === "fresh") {
-          createRoot(rendered.anchor).unmount();
-          rendered.anchor.classList.remove(themeHook.citation, CITATION_CLASS);
-          rendered.citation = false;
-        }
-        continue;
-      }
+      if (index === -1) continue;
       next = index + 1;
       showCitation(rendered.anchor, occurrences[index]!.occurrence, "suppress");
       rendered.anchor.classList.add(themeHook.citation, CITATION_CLASS);
@@ -139,6 +171,7 @@ export class AnnotationLinkReadingCore implements Disposable {
     }
   }
 
+  /** A render child on the section, which its listeners go with. */
   #hold(
     el: HTMLElement,
     ctx: MarkdownPostProcessorContext,
@@ -156,6 +189,8 @@ export class AnnotationLinkReadingCore implements Disposable {
     { anchor, link }: RenderedLink,
     sourcePath: string,
   ): void {
+    // The re-entry guard Obsidian runs before its own `hover-link`: moving
+    // within one link hovers it once.
     const related = event.relatedTarget as Node | null;
     if (related?.instanceOf(Node) && anchor.contains(related)) return;
     const hoverParent = markdownViewOf(this.#deps.markdownViews(), anchor);
@@ -171,17 +206,23 @@ export class AnnotationLinkReadingCore implements Disposable {
   }
 }
 
+/** One Annotation Citation of a document, with the text formatted for it. */
 interface AnnotationOccurrence {
   link: AnnotationOpenUriOptions;
   occurrence: FormattedOccurrence;
 }
 
+/**
+ * The Annotation Citations `citations` formatted inside `range`, or anywhere
+ * in the document for no range, in document order.
+ */
 function annotationOccurrences(
   citations: DocumentCitations,
   range: SectionRange | null,
 ): AnnotationOccurrence[] {
   const found: AnnotationOccurrence[] = [];
   for (const [source, occurrences] of citations.formatted) {
+    // Every other Citation is held under a source that never opens on `[](`.
     if (!source.startsWith("[](") || !source.endsWith(")")) continue;
     const link = parseAnnotationOpenUri(source.slice(3, -1));
     if (link === null) continue;
@@ -207,6 +248,10 @@ function sameAnnotation(
   );
 }
 
+/**
+ * Annotation hover on every Durable Annotation Link a reading view renders,
+ * and the Annotation Citations those views show as citations.
+ */
 export const layerAnnotationLinkReading = Layer.effectDiscard(
   Effect.gen(function* () {
     const host = yield* PluginHost;
@@ -216,25 +261,31 @@ export const layerAnnotationLinkReading = Layer.effectDiscard(
     const citationText = yield* CitationText;
     const editor = yield* CitekeyEditor;
     const bridge = yield* scopedBridge;
-    const context = yield* Effect.context<never>();
-    const run = Effect.runSyncWith(context);
+    const run = Effect.runSyncWith(yield* Effect.context<never>());
 
-    const current = yield* settings.current;
-    let showCitations = citekeyTreatment(current).annotationCitations;
+    let showCitations = citekeyTreatment(
+      yield* settings.current,
+    ).annotationCitations;
     const core = yield* Effect.acquireDisposable(
       Effect.sync(
         () =>
           new AnnotationLinkReadingCore({
             host,
             markdownViews: () => bridge.runSync(workspace.markdownViews),
+            // Unload interrupts a pending popover.
             show: (request) => bridge.runAndForget(popover.show(request)),
             citations: (path) =>
-              showCitations ? run(citationText.peek(path)) : null,
+              showCitations
+                ? (run(citationText.peek(path))?.value ?? null)
+                : null,
+            // Unload interrupts a pending open.
             openItem: (indexedKey, pane) =>
               bridge.runAndForget(editor.openIndexedKey(indexedKey, pane)),
           }),
       ),
     );
+    // Turning the citations off has to bring Obsidian's own links back, which
+    // only a new render does.
     yield* forkEach(settings.changes, (next) => {
       const wanted = citekeyTreatment(next).annotationCitations;
       if (wanted === showCitations) return Effect.void;
@@ -247,6 +298,8 @@ export const layerAnnotationLinkReading = Layer.effectDiscard(
         else if (event.type === "invalidated") core.refresh();
       }),
     );
+    // A reading view holds the citations this layer wrote, so the views
+    // render again without them once it is gone.
     yield* retireReadingSurface(workspace, () => {
       showCitations = false;
     });

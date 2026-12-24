@@ -1,13 +1,7 @@
 // @vitest-environment happy-dom
-import type {
-  GraphColor,
-  GraphColorGroupSection,
-  GraphEngine,
-  GraphOptions,
-} from "obsidian";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { GraphColor, GraphEngine, GraphOptions } from "obsidian";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
-import { forwardLogRecords } from "@zotlit/plugin-kernel/__fixtures__/log-capture.ts";
 import { stubService } from "@zotlit/plugin-kernel/__fixtures__/service-stub.ts";
 import * as m from "@zotlit/plugin-messages/messages.ts";
 
@@ -18,10 +12,7 @@ import {
 } from "./groups.ts";
 import { GraphNodeColors } from "./node-color.ts";
 
-import {
-  FakeColorGroupSection,
-  isColorGroups,
-} from "#__fixtures__/graph-citations/test-double.ts";
+import { FakeColorGroupSection } from "#__fixtures__/graph-citations/test-double.ts";
 import {
   themeStates,
   themeStatesNothing,
@@ -30,14 +21,16 @@ import {
 const DEFAULT_COLOR = { a: 1, rgb: 0xe8622c };
 
 const warn = vi.hoisted(() => vi.fn());
-let forwarding: Disposable;
-beforeEach(() => {
-  forwarding = forwardLogRecords((record) => {
-    if (record.level === "warning") warn(record.rawMessage, record.properties);
-  });
-});
-afterEach(() => forwarding[Symbol.dispose]());
+vi.mock("@zotlit/plugin-kernel/log.ts", () => ({
+  getLogger: () => ({
+    trace: vi.fn(),
+    debug: vi.fn(),
+    info: vi.fn(),
+    warn,
+  }),
+}));
 
+/** A red the theme can be made to state, to tell a themed colour from the fallback. */
 const RED: GraphColor = { a: 1, rgb: 0xff0000 };
 
 const OTHER_GROUP = { query: "tag:#paper", color: { a: 1, rgb: 0x00ff00 } };
@@ -52,7 +45,7 @@ function fixture() {
   section.setColorQueries([]);
   const setOptions = vi.fn((options: GraphOptions) => {
     const groups = options.colorGroups;
-    if (isColorGroups(groups)) section.setColorQueries(groups);
+    if (Array.isArray(groups)) section.setColorQueries(groups);
   });
   const engine = stubService<GraphEngine>("GraphEngine", {
     colorGroupOptions: section,
@@ -62,6 +55,7 @@ function fixture() {
     engine,
     section,
     setOptions,
+    /** ZotLit's button: the one in the last container, below the native control. */
     button: () =>
       section.childrenEl.querySelector<HTMLButtonElement>(
         ".graph-color-button-container:last-child button",
@@ -75,10 +69,14 @@ describe("installGroupsButton", () => {
 
     using _button = installGroupsButton(engine, new GraphNodeColors());
 
-    const containers = [...section.childrenEl.children].map((el) =>
-      el.matches(".graph-color-button-container"),
+    const containers = [...section.childrenEl.children].map(
+      (el) => el.className,
     );
-    expect(containers).toEqual([false, true, true]);
+    expect(containers).toEqual([
+      "graph-color-groups-container",
+      "graph-color-button-container",
+      "graph-color-button-container",
+    ]);
     expect(section.childrenEl.lastElementChild!.textContent).toBe(
       m.graph_citations_add_literature_notes_group(),
     );
@@ -161,6 +159,8 @@ describe("installGroupsButton", () => {
     const { engine, section, button } = fixture();
     using _button = installGroupsButton(engine, new GraphNodeColors());
 
+    // What the option listener, a drag-reorder, and "Restore default settings"
+    // run through.
     section.setColorQueries([OTHER_GROUP]);
     section.setColorQueries([]);
 
@@ -183,6 +183,8 @@ describe("installGroupsButton", () => {
       ".graph-color-groups-container",
     )!;
 
+    // What the native "New group" and the per-row delete do: build a row into
+    // the rows container, and take one away again, with no rebuild.
     const row = rows.createDiv("graph-color-group");
     row.remove();
 
@@ -208,9 +210,8 @@ describe("installGroupsButton", () => {
   });
 
   it("builds no button and reports once when the build moved a member", () => {
-    const engine: GraphEngine = {};
-    const section: Partial<GraphColorGroupSection> = {};
-    engine.colorGroupOptions = section as GraphColorGroupSection;
+    const engine: GraphEngine = Object.create(null);
+    engine.colorGroupOptions = Object.create(null);
 
     using _first = installGroupsButton(engine, new GraphNodeColors());
     using _second = installGroupsButton(engine, new GraphNodeColors());

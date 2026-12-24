@@ -1,218 +1,108 @@
-import { join } from "node:path/posix";
+// The state and section decisions of the Welcome banner.
 
-import {
-  readerStatusCopy,
-  readerStatusDetail,
-} from "@zotlit/annotations/obsidian/reader-connection/status.ts";
-import type { ReaderStatus } from "@zotlit/annotations/obsidian/reader-connection/status.ts";
-import type { LiteratureNoteTemplateMigrationResult } from "@zotlit/notes/desktop/template/migration.ts";
-import { companionDocsUrl } from "@zotlit/obsidian-kit/docs-url.ts";
-import * as m from "@zotlit/plugin-messages/messages.ts";
 import type { Settings } from "@zotlit/plugin-services/core/settings/schema.ts";
-import { CONVERTED_DEFAULT_PROFILE_DOCUMENT } from "@zotlit/templates/facade";
 
 import type { ConnectionReadout } from "./connection.ts";
-import { templateMigrationNotice } from "./migration-notice.ts";
 
 export interface WelcomeState {
+  /**
+   * `release.migration-pending`: the upgraded state, whose Migration Prompt
+   * stays on screen until it is acknowledged. The fresh state shows the
+   * footer migration link instead.
+   */
   migrationPending: boolean;
+  /** `welcome.dismissed`: the researcher put the banner away. */
   dismissed: boolean;
+  /**
+   * `welcome.requested`: the researcher asked for the banner ("Open welcome
+   * view", "Welcome & help", "Review conversion"); a dismissal puts it away.
+   */
   requested: boolean;
+  /**
+   * `welcome.steps-shown`: "Show steps" opened the checklist under the
+   * folded "Setup done" line; a dismissal folds it again.
+   */
   stepsShown: boolean;
+  /**
+   * How many times the researcher asked for the banner in this session; each
+   * request moves focus to it.
+   */
   requests: number;
+  /**
+   * The researcher converted the templates in this session: the banner keeps
+   * the result they asked for until a dismissal.
+   */
   converted: boolean;
   connection: ConnectionReadout;
+  /**
+   * The Zotero profile lists ZotLit Companion as installed and enabled. The
+   * Companion is optional: its step never keeps setup from being done.
+   */
   companionInstalled: boolean;
-  readerStatus: ReaderStatus;
+  /** Current `note.literature-folder` binding in the default profile. */
   literatureFolder: string;
+  /** The literature-notes folder exists in the vault. */
   literatureFolderExists: boolean;
+  /** The legacy Literature Note Template slots await user-consented conversion. */
   templateConversionPending: boolean;
   templateFolder: string;
   templateConversionResult: Settings["note.template-conversion-result"];
   v1TemplatesPresent: boolean;
+  /**
+   * ZotLit cannot read the Zotero data folder the settings name, so the
+   * Library View under the banner shows its not-found card.
+   */
   notFound: boolean;
+  /** The running version of ZotLit, which the update section names. */
   version: string;
+  /** `release.update-pending`: the running version is an update not yet seen. */
   updatePending: boolean;
+  /** `release.notices-enabled`: the researcher wants to hear of updates. */
   noticesEnabled: boolean;
 }
 
+/** What the banner shows, section by section; each is absent while it does not apply. */
 export interface BannerSections {
+  /**
+   * The setup steps: the checklist, `"folded"` into one "Setup done" line
+   * while every step is done and the banner shows a notice, or absent.
+   */
   readonly steps: "open" | "folded" | false;
+  /**
+   * The Connect step, among the steps: left out while the Library View
+   * shows its not-found card, which says the same.
+   */
   readonly connect: boolean;
+  /** The template conversion: its offer while it is pending, else its result. */
   readonly conversion: "offer" | "result" | null;
+  /** The Migration Prompt: the guide to the v1 templates still in the vault. */
   readonly migration: boolean;
+  /** The Zotero 10 guidance for ZotLit Companion, for a v1 upgrade. */
   readonly companion: boolean;
+  /** "ZotLit updated to <version>", until "What's new" or a dismissal. */
   readonly update: boolean;
 }
 
-export type WelcomeStepState = "done" | "checking" | "warn" | "todo";
-
-export type WelcomeStepAction =
-  | { readonly kind: "open-settings"; readonly label: string }
-  | { readonly kind: "locate-zotero"; readonly label: string }
-  | { readonly kind: "pick-folder"; readonly label: string }
-  | { readonly kind: "search-library"; readonly label: string }
-  | {
-      readonly kind: "open-external";
-      readonly label: string;
-      readonly url: string;
-    };
-
-export interface WelcomeStep {
-  readonly id: "connect" | "folder" | "library" | "companion" | "reader";
-  readonly state: WelcomeStepState;
-  readonly title: string;
-  readonly summary?: string;
-  readonly path?: string;
-  readonly body: string;
-  readonly action?: WelcomeStepAction;
-  readonly open: boolean;
-}
-
-export interface ConversionOfferPresentation {
-  readonly title: string;
-  readonly lead: string;
-  readonly detail: string;
-  readonly action: string;
-  readonly refusal: string | null;
-}
-
-export function conversionOfferPresentation(
-  templateFolder: string,
-  last: LiteratureNoteTemplateMigrationResult | null,
-): ConversionOfferPresentation {
-  return {
-    title: m.welcome_template_conversion_title(),
-    lead: m.welcome_template_conversion_lead(),
-    detail: m.welcome_template_conversion_body({
-      path: join(templateFolder, CONVERTED_DEFAULT_PROFILE_DOCUMENT),
-    }),
-    action: m.welcome_template_conversion_action(),
-    refusal: last?.outcome === "refused" ? templateMigrationNotice(last) : null,
-  };
-}
-
-export interface ConversionResultPresentation {
-  readonly title: string;
-  readonly body: string;
-  readonly retained: readonly string[];
-  readonly retry: string | null;
-}
-
-export function conversionResultPresentation(
-  result: NonNullable<WelcomeState["templateConversionResult"]>,
-): ConversionResultPresentation {
-  return {
-    title: m.welcome_template_conversion_completed_title(),
-    body: result.document
-      ? m.welcome_template_conversion_completed_body({
-          path: result.document,
-          count: result.trashed,
-        })
-      : m.welcome_template_conversion_completed_files({
-          count: result.trashed,
-        }),
-    retained: result.pendingCleanup,
-    retry:
-      result.pendingCleanup.length > 0
-        ? m.welcome_template_cleanup_retry()
-        : null,
-  };
-}
-
-export function welcomeSteps(
-  state: WelcomeState,
-  connect: boolean,
-): readonly WelcomeStep[] {
-  const { connection } = state;
-  const connected = connection.status === "connected";
-  const readerConnected = state.readerStatus === "connected";
-  const readerCopy = readerStatusCopy(state.readerStatus);
-  const steps: Omit<WelcomeStep, "open">[] = [];
-  if (connect) {
-    steps.push({
-      id: "connect",
-      state:
-        connection.status === "connected"
-          ? "done"
-          : connection.status === "missing"
-            ? "warn"
-            : "checking",
-      title: m.welcome_step_connect_title(),
-      summary: connected
-        ? m.welcome_step_connect_connected({
-            count: connection.itemCount,
-          })
-        : undefined,
-      path: connected ? connection.path : undefined,
-      body:
-        connection.status === "checking"
-          ? m.welcome_step_connect_checking()
-          : m.welcome_step_connect_missing(),
-      action: connected
-        ? {
-            kind: "open-settings",
-            label: m.welcome_action_open_settings(),
-          }
-        : connection.status === "missing"
-          ? { kind: "locate-zotero", label: m.welcome_action_locate() }
-          : undefined,
-    });
-  }
-  steps.push({
-    id: "folder",
-    state: state.literatureFolderExists ? "done" : "todo",
-    title: m.welcome_step_folder_title(),
-    summary: state.literatureFolder,
-    body: m.welcome_step_folder_body({ folder: state.literatureFolder }),
-    action: { kind: "pick-folder", label: m.welcome_action_pick_folder() },
-  });
-  steps.push({
-    id: "library",
-    state: connected ? "done" : "todo",
-    title: m.welcome_step_library_title(),
-    summary: connected ? m.welcome_step_library_done() : undefined,
-    body: m.welcome_step_library_body(),
-    action: state.notFound
-      ? undefined
-      : { kind: "search-library", label: m.welcome_action_search() },
-  });
-  steps.push({
-    id: "companion",
-    state: state.companionInstalled ? "done" : "todo",
-    title: m.welcome_step_companion_title(),
-    summary: state.companionInstalled
-      ? m.welcome_step_companion_installed()
-      : m.welcome_step_companion_recommended(),
-    body: m.welcome_step_companion_body(),
-    action: state.companionInstalled
-      ? undefined
-      : {
-          kind: "open-external",
-          label: m.welcome_action_install_companion(),
-          url: companionDocsUrl(),
-        },
-  });
-  steps.push({
-    id: "reader",
-    state: readerConnected ? "done" : "todo",
-    title: m.welcome_step_reader_title(),
-    summary: readerConnected
-      ? m.welcome_step_reader_connected()
-      : m.welcome_step_reader_recommended(),
-    body: readerStatusDetail(state.readerStatus),
-    action: readerCopy.action
-      ? {
-          kind: "open-external",
-          label: readerCopy.action.label,
-          url: readerCopy.action.url,
-        }
-      : undefined,
-  });
-  const next = steps.findIndex((step) => step.state !== "done");
-  return steps.map((step, index) => ({ ...step, open: index === next }));
-}
-
+/**
+ * The one decision of what the banner shows. The Migration Prompt of a v1
+ * upgrade shows until a dismissal acknowledges it. Otherwise nothing shows
+ * once the researcher dismissed the banner, but an update that came after.
+ *
+ * The setup steps open while setup is incomplete (once the connection is
+ * known, so a complete setup never flashes), and whenever the researcher
+ * asked for the banner. When every step is done and the banner shows a
+ * notice besides the update (the template conversion, the Migration Prompt
+ * or the Companion guidance, which a v1 upgrade always shows), they fold into
+ * one "Setup done" line; an update alone shows no steps. The Connect step
+ * shows only while the Library View does not say Zotero is not found. The
+ * template conversion offer shows while it is pending, and its result while
+ * cleanup remains, after a conversion in this session, or while setup is
+ * under way (a v1 upgrade, a request, an incomplete setup). An update shows until "What's new" or a dismissal
+ * acknowledges it, beside whatever else shows, while release notices are on.
+ *
+ * @returns `null` where the banner shows nothing.
+ * @see apps/obsidian/docs/adr/0077-the-library-view-is-the-first-screen.md
+ */
 export function bannerSections(state: WelcomeState): BannerSections | null {
   const update = state.updatePending && state.noticesEnabled;
   if (state.dismissed && !state.migrationPending) {
@@ -235,7 +125,7 @@ export function bannerSections(state: WelcomeState): BannerSections | null {
   const result = state.templateConversionResult;
   const conversion = state.templateConversionPending
     ? "offer"
-    : result != null &&
+    : result &&
         (underway || state.converted || result.pendingCleanup.length > 0)
       ? "result"
       : null;
@@ -254,6 +144,11 @@ export function bannerSections(state: WelcomeState): BannerSections | null {
   return steps !== false || notice || update ? sections : null;
 }
 
+/**
+ * The badge names the strongest notice the banner shows: an upgrade from
+ * v1, else an update, also beside a template conversion, else a fresh
+ * setup.
+ */
 export function bannerBadge(
   state: WelcomeState,
 ): "upgraded" | "updated" | "get-started" {

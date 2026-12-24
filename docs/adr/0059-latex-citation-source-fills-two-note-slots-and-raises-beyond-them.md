@@ -12,14 +12,7 @@ A Locator and a Citation Suffix join one postnote with their source bytes betwee
 
 Suppress Author raises. LaTeX has no form for it that holds across bibliography packages, and emitting a citation that names the author when the source asked otherwise would change what the citation says.
 
-An affix reaches LaTeX as source, so a Citation Prefix of `\emph{see}` renders as emphasis. Only what would change the command's own structure is acted on: a `]` is encoded as `{]}`, the idiom that keeps it from ending the optional argument, in the same spirit as the Pandoc serializer's braced citation keys; unbalanced braces and an unescaped `%` raise instead, since neither has a lossless encoding and a `%` would silently comment out the command's closing brace. One scanner checks braces, `%`, and `]` on the text as emitted — with the locator and the suffix joined — using the rule "a backslash consumes the next character", so an escaped `\]`, `\{`, `\}`, and `\%` are read as literals while a pair of backslashes is itself a complete control symbol rather than escaping what follows. Each error names the field that gave the character. The scanner rejects an affix that ends in a backslash, because that backslash would escape the closing `]` of the optional argument. A brace group that spans the locator and the suffix is accepted, and so is a locator that ends in a backslash before a suffix that starts with `%`.
-
-Accepted limits:
-
-- The scanner reads a backslash and any one character as a control symbol. Control words do not change how `%`, `]` and braces are read.
-- No TeX engine runs in the tests. They check the emitted text against the rule.
-
-([Issue 83](https://github.com/aidenlx/zotlit-repo/issues/83) · [PR 249](https://github.com/aidenlx/zotlit-repo/pull/249))
+An affix reaches LaTeX as source, so a Citation Prefix of `\emph{see}` renders as emphasis. Only what would change the command's own structure is acted on: a `]` is encoded as `{]}`, the idiom that keeps it from ending the optional argument, in the same spirit as the Pandoc serializer's braced citation keys; unbalanced braces and an unescaped `%` raise instead, since neither has a lossless encoding and a `%` would silently comment out the command's closing brace. An escaped `\]`, `\{`, `\}`, and `\%` are read as the literals they are.
 
 A citation key that LaTeX cannot carry raises. Keys keep `_`, `:`, `-`, and `.`, which Better BibTeX's own key styles produce and which LaTeX never typesets, since it writes a key to the `.aux` file rather than setting it.
 

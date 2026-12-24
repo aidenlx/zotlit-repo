@@ -1,13 +1,13 @@
-import type { NodeDatabaseClient } from "#desktop/node-client.ts";
+import type { NodeDatabaseClient } from "#client/node.ts";
 import type { TemplateItemResolvers } from "#lib/context/zt-template-item.ts";
 import type { Annotation } from "#lib/zt-annot.ts";
+import type { TagMemo } from "#queries/tags.ts";
 import { drizzle } from "drizzle-orm/node-sqlite";
 import { DatabaseSync } from "node:sqlite";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import { createFixtureSchema } from "@zotlit/db-testing";
 
-import type { AnnotationResolvers, NoteResolvers } from "./note-context.ts";
 import {
   buildAnnotationParents,
   buildAnnotationsTemplateData,
@@ -18,12 +18,15 @@ import {
   fetchNoteContext,
   fetchNoteSource,
 } from "./note-context.ts";
+import type { AnnotationResolvers, NoteResolvers } from "./note-context.ts";
 
 import { relations } from "#drizzle/relations.ts";
 import { USER_LIBRARY_ID } from "#lib/constants.ts";
+import { CollectionCache } from "#lib/zt-collection.ts";
 import { getAnnotationsByParent } from "#queries/annotations.ts";
 import { getAttachmentByItemId } from "#queries/attachments.ts";
 import { getItemsByKey } from "#queries/items.ts";
+import { resolveItemTagsByIDs } from "#queries/tags.ts";
 
 let sqlite: DatabaseSync;
 let db: NodeDatabaseClient;
@@ -51,7 +54,6 @@ const annotationResolvers: AnnotationResolvers = {
       ? `[[${attachment.key}|${alias ?? attachment.key}]]`
       : `[[${attachment.key}#page=${anchor.page}|${alias ?? attachment.key}]]`,
   annotationImageLink: () => null,
-  commentToMarkdown: (html) => `md(${html})`,
   authorsShort: (item) => `short:${item.key}`,
 };
 
@@ -74,21 +76,21 @@ describe("fetchNoteContext", () => {
 
     const ctx = fetchNoteContext(db, main!, {
       resolvers: noteResolvers,
-      username: "sample-reader",
+      username: "aidenlx",
+      collectionCache: new CollectionCache(),
     });
 
     expect(ctx.tags.map((t) => t.name)).toEqual(["zt"]);
     expect(ctx.collections.map((c) => c.name)).toEqual(["Reading"]);
-    expect(ctx.weblink).toBe(
-      "https://www.zotero.org/sample-reader/items/MAIN0001",
-    );
+    // MAIN0001 is a personal-library item
+    expect(ctx.weblink).toBe("https://www.zotero.org/aidenlx/items/MAIN0001");
 
     expect(ctx.attachments).toHaveLength(1);
     expect(ctx.attachments[0]!.key).toBe("ATCH0001");
 
     expect(ctx.annotations.map((a) => a.key)).toEqual(["ANNO0001", "ANNO0002"]);
     expect(ctx.annotations[0]!.tags.map((t) => t.name)).toEqual(["claim"]);
-    expect(ctx.annotations[0]!.comment).toBe("md(<i>excerpt</i>)");
+    expect(ctx.annotations[0]!.comment).toBe("_excerpt_");
     expect(ctx.annotations[0]!.parentAttachment).toBe(ctx.attachments[0]);
 
     expect(ctx.relatedItems.map((r) => r.title)).toEqual([
@@ -105,20 +107,32 @@ describe("fetchNoteContext", () => {
     expect(ctx.notes[0]!.title).toBe("Methods");
   });
 
-  it("reads tags and collections from the database on each call", () => {
+  it("reuses a caller-supplied TagMemo/CollectionCache instead of re-querying", () => {
     const [main] = getItemsByKey(db, ["MAIN0001"], {
       libraryID: USER_LIBRARY_ID,
     });
-    const options = { resolvers: noteResolvers, username: "sample-reader" };
-    fetchNoteContext(db, main!, options);
 
+    const tagMemo: TagMemo = new Map();
+    const collectionCache = new CollectionCache();
+    // Pre-populate both caches for the main item, as an earlier filename-
+    // resolution call would (see note-feature's resolveNotePath).
+    resolveItemTagsByIDs(db, [main!.itemID], tagMemo);
+    collectionCache.byItemIDs(db, USER_LIBRARY_ID, [main!.itemID]);
+
+    // Mutate the underlying rows directly: if fetchNoteContext re-queried
+    // instead of reusing the cache, the result would reflect this change.
     sqlite.exec("delete from itemTags where itemID = 1");
     sqlite.exec("delete from collectionItems where itemID = 1");
 
-    const ctx = fetchNoteContext(db, main!, options);
+    const ctx = fetchNoteContext(db, main!, {
+      resolvers: noteResolvers,
+      username: "aidenlx",
+      tagMemo,
+      collectionCache,
+    });
 
-    expect(ctx.tags).toEqual([]);
-    expect(ctx.collections).toEqual([]);
+    expect(ctx.tags.map((t) => t.name)).toEqual(["zt"]);
+    expect(ctx.collections.map((c) => c.name)).toEqual(["Reading"]);
   });
 });
 
@@ -129,7 +143,8 @@ describe("fetchNoteSource + buildNoteContextFromSource", () => {
     });
 
     const source = fetchNoteSource(db, main!, {
-      username: "sample-reader",
+      username: "aidenlx",
+      collectionCache: new CollectionCache(),
     });
 
     expect(functionPaths(source)).toEqual([]);
@@ -141,20 +156,19 @@ describe("fetchNoteSource + buildNoteContextFromSource", () => {
     });
 
     const source = fetchNoteSource(db, main!, {
-      username: "sample-reader",
+      username: "aidenlx",
+      collectionCache: new CollectionCache(),
     });
     const ctx = buildNoteContextFromSource(overTheWire(source), noteResolvers);
 
     expect(ctx.tags.map(String)).toEqual(["zt"]);
     expect(ctx.collections.map(String)).toEqual(["Reading"]);
     expect(ctx.collections[0]!.path).toEqual(["Reading"]);
-    expect(ctx.weblink).toBe(
-      "https://www.zotero.org/sample-reader/items/MAIN0001",
-    );
+    expect(ctx.weblink).toBe("https://www.zotero.org/aidenlx/items/MAIN0001");
     expect(ctx.attachments.map((a) => a.key)).toEqual(["ATCH0001"]);
     expect(ctx.annotations.map((a) => a.key)).toEqual(["ANNO0001", "ANNO0002"]);
     expect(ctx.annotations[0]!.tags.map(String)).toEqual(["claim"]);
-    expect(ctx.annotations[0]!.comment).toBe("md(<i>excerpt</i>)");
+    expect(ctx.annotations[0]!.comment).toBe("_excerpt_");
     expect(ctx.annotations[0]!.parentAttachment).toBe(ctx.attachments[0]);
     expect(ctx.relatedItems.map((r) => r.title)).toEqual([
       "Alpha Paper",
@@ -174,7 +188,9 @@ describe("fetchNoteSource + buildNoteContextFromSource", () => {
       libraryID: USER_LIBRARY_ID,
     });
 
-    const source = fetchNoteSource(db, main!);
+    const source = fetchNoteSource(db, main!, {
+      collectionCache: new CollectionCache(),
+    });
 
     expect(source.username).toBe("fromdb");
   });
@@ -209,7 +225,7 @@ describe("fetchAnnotationSources + buildAnnotationsTemplateData", () => {
     expect([...result.keys()]).toEqual(["ANNO0001", "ANNO0003"]);
     const first = result.get("ANNO0001")!;
     expect(first.tags.map(String)).toEqual(["claim"]);
-    expect(first.comment).toBe("md(<i>excerpt</i>)");
+    expect(first.comment).toBe("_excerpt_");
     expect(first.parentAttachment.key).toBe("ATCH0001");
     expect(first.parentItem!.authorsShort).toBe("short:MAIN0001");
     expect(first.parentItem!.weblink).toBe(
@@ -285,13 +301,15 @@ describe("fetchAnnotationsTemplateData", () => {
       resolvers: annotationResolvers,
     });
 
+    // Attachment 10's parent is item MAIN0001; the annotation path must apply
+    // the author resolvers the note path already does.
     const [first] = [...result.values()];
     expect(first!.parentItem!.authorsShort).toBe("short:MAIN0001");
     expect(Array.isArray(first!.parentItem!.authors)).toBe(true);
     expect(first!.parentItem!.backlink).toBe(
       "zotero://select/library/items/MAIN0001",
     );
-    expect(first!.parentItem!.weblink).toBeNull();
+    expect(first!.parentItem!.weblink).toBeNull(); // personal library, no username in fixture
   });
 
   it("omits an annotation whose parent attachment can't be resolved", () => {
@@ -338,6 +356,7 @@ describe("fetchAnnotationsTemplateData", () => {
   });
 });
 
+/** Own-property paths (enumerable or not) that hold a function. */
 function functionPaths(value: unknown, path = "$"): string[] {
   if (typeof value === "function") return [path];
   if (value === null || typeof value !== "object") return [];
@@ -354,6 +373,11 @@ function functionPaths(value: unknown, path = "$"): string[] {
 
 const INSTANT = "$instant";
 
+/**
+ * Simulate a worker hop: each `Temporal.Instant` travels as its ISO string (the
+ * Schema codec's encoding), everything else through structured clone, which
+ * keeps only enumerable properties.
+ */
 function overTheWire<T>(value: T): T {
   const encode = (v: unknown): unknown => {
     if (v instanceof Temporal.Instant) return { [INSTANT]: v.toString() };
@@ -450,8 +474,8 @@ function seed(sqlite: DatabaseSync): void {
 
     insert into itemRelations (itemID, predicateID, object)
       values
-        (1, 1, 'http://zotero.org/users/local/XmplLib8/items/RELB0001'),
-        (1, 1, 'http://zotero.org/users/local/XmplLib8/items/RELA0001');
+        (1, 1, 'http://zotero.org/users/local/BOtEiq6p/items/RELB0001'),
+        (1, 1, 'http://zotero.org/users/local/BOtEiq6p/items/RELA0001');
 
     insert into collections (collectionID, collectionName, libraryID, key)
       values (500, 'Reading', 1, 'COLL0500');

@@ -1,10 +1,13 @@
-import type { RenderCallerSource } from "#core/render/index.ts";
 import type { ProfileCheck } from "#obsidian/cli/check-profile.ts";
+// The check's Profile document branch: a saved Profile or a Profile draft,
+// checked against real item data and the baseline the entry module selected. The
+// entry module keeps request parsing, the flag guards, Check Attempt retention,
+// and answer assembly, and hands this branch every input it reads.
 import { Effect } from "effect";
 
 import type { NoteTemplateContext } from "@zotlit/db";
-import { serializeTemplateData } from "@zotlit/db/template-data";
 import {
+  readTemplateData,
   withSelectedNote,
   withSettings,
 } from "@zotlit/notes/desktop/template/data.ts";
@@ -13,7 +16,11 @@ import {
   Profile,
 } from "@zotlit/notes/obsidian/profile/service.ts";
 import { Template } from "@zotlit/notes/obsidian/template/service.ts";
-import { syncTemplate } from "@zotlit/notes/obsidian/template/sync-template.ts";
+import {
+  profileCall,
+  syncTemplate,
+  templateCall,
+} from "@zotlit/notes/obsidian/template/sync-template.ts";
 import { Vault } from "@zotlit/obsidian-kit/obsidian-vault.ts";
 import {
   parseProfileSelector,
@@ -22,42 +29,38 @@ import {
 } from "@zotlit/obsidian-kit/profile-stamp.ts";
 import { PluginSettings } from "@zotlit/plugin-services/obsidian/settings/service.ts";
 import { parseLiteratureNoteTemplate } from "@zotlit/templates/facade";
+import { serializeTemplateData } from "@zotlit/workbench/explorer";
+import type { RenderCallerSource } from "@zotlit/workbench/render";
 
-import type { CheckFailure } from "./check-plain-document.ts";
-import {
-  attempt,
-  CheckSourceThrew,
-  parseInspected,
-  thrown,
-} from "./check-plain-document.ts";
+import { attempt, CheckSourceThrew, thrown } from "./check-plain-document.ts";
 import type {
   CheckOutcome,
   CheckServices,
+  InspectedSource,
   ProfileCheckBranch,
 } from "./check.ts";
 import { sourceRevision } from "./inspect.ts";
-import { TemplateDataRead } from "./template-data.ts";
 
 import {
   checkDiagnostic,
-  checkComposedProfile,
+  checkNativeProfile,
   PROFILE_OUTPUTS,
 } from "#obsidian/cli/check-profile.ts";
 
+/** The refusal a Template Draft identity that fails the Profile ID rule carries. */
 export const INVALID_PROFILE_ID = "INVALID_PROFILE_ID";
 
+/** The refusal a Template Draft whose manifest ID names another Profile carries. */
 export const PROFILE_ID_MISMATCH = "PROFILE_ID_MISMATCH";
 
-const loadRoot = Effect.fnUntraced(function* (
-  key: string,
-  root: "note" | "filename" | "annotation",
-) {
-  const read = yield* TemplateDataRead;
-  return yield* read(key, root);
-});
+/** The data of one root, failing with what failed to read or build it. */
+const loadRoot = (key: string, root: "note" | "filename" | "annotation") =>
+  readTemplateData(key, root).pipe(Effect.mapError(({ cause }) => cause));
 
-const threw = (cause: unknown) => CheckSourceThrew.make({ cause });
+/** A failure the check reports as what the source or a Template threw. */
+const threw = (cause: unknown) => new CheckSourceThrew({ cause });
 
+/** Checks a Profile document or Profile draft, and returns the answer. */
 export const checkProfileDocument = Effect.fn(
   "TemplateWorkbenchCli.checkProfileDocument",
 )(function* ({
@@ -79,9 +82,11 @@ export const checkProfileDocument = Effect.fn(
     ]),
   );
   let caller: RenderCallerSource = { source, language: "liquid" };
+  // A failure anywhere below is the check's answer, as the source or a
+  // Template it runs reported it.
   return yield* Effect.gen(function* (): Effect.fn.Return<
     CheckOutcome,
-    CheckFailure,
+    unknown,
     CheckServices
   > {
     const parsed = yield* attempt(() => parseLiteratureNoteTemplate(source));
@@ -134,7 +139,7 @@ export const checkProfileDocument = Effect.fn(
               ]
             : [],
         ) ?? [];
-      if (entries.length > 0)
+      if (entries.length)
         checks.properties = {
           status: "failed",
           entries: entries.map(({ position, key }) => ({
@@ -172,8 +177,9 @@ export const checkProfileDocument = Effect.fn(
         },
       };
     }
-    const document =
-      yield* template.prepareLiteratureNoteTemplateSource(source);
+    const document = yield* templateCall(
+      template.prepareLiteratureNoteTemplateSource(source),
+    ).pipe(Effect.mapError((cause) => threw(cause)));
     const selector = parseProfileSelector(document.manifest.id ?? "default");
     if (draft && selector === undefined)
       return {
@@ -201,9 +207,11 @@ export const checkProfileDocument = Effect.fn(
           ? yield* attempt(() =>
               bindDraftProfile(settings, selector, document.manifest),
             )
-          : yield* (yield* Profile).resolveProfile(selector);
+          : yield* profileCall((yield* Profile).resolveProfile(selector)).pipe(
+              Effect.mapError((cause) => threw(cause)),
+            );
     if (!profile)
-      return yield* CheckSourceThrew.make({
+      return yield* new CheckSourceThrew({
         cause: new Error("The saved Profile does not resolve."),
       });
     if (draft)
@@ -248,6 +256,7 @@ export const checkProfileDocument = Effect.fn(
     const selectedNote = baseline?.path
       ? withSelectedNote({ key: profileContext.itemKey, path: baseline.path })
       : <A, E, R>(effect: Effect.Effect<A, E, R>) => effect;
+    // Data reads the Profile's settings, and the baseline's note for its item.
     const load = (key: string, root: "note" | "filename" | "annotation") =>
       loadRoot(key, root).pipe(withSettings(profile.settings), selectedNote);
     const [note, filename] = yield* Effect.all(
@@ -255,7 +264,7 @@ export const checkProfileDocument = Effect.fn(
       { concurrency: "unbounded" },
     );
     if (note.kind !== "data" || filename.kind !== "data")
-      return yield* CheckSourceThrew.make({
+      return yield* new CheckSourceThrew({
         cause: new Error("The selected Zotero item is unavailable."),
       });
     const dataRevision = yield* attempt(() =>
@@ -278,6 +287,8 @@ export const checkProfileDocument = Effect.fn(
               key,
               error: new Error("The selected annotation is unavailable."),
             };
+          // Citation is derived from a separately verified Template source;
+          // fingerprint the loaded annotation data without invoking that getter.
           const { citation: _citation, ...descriptors } =
             Object.getOwnPropertyDescriptors(loaded.data);
           const revision = yield* attempt(() =>
@@ -291,30 +302,26 @@ export const checkProfileDocument = Effect.fn(
             ),
           );
           return { key, data: loaded.data, revision };
-        }).pipe(
-          Effect.catchTag("TemplateDataError", ({ cause }) =>
-            Effect.succeed({ key, error: cause }),
-          ),
-          Effect.catch((error) => Effect.succeed({ key, error })),
-        );
+        }).pipe(Effect.catch((error) => Effect.succeed({ key, error })));
       },
       { concurrency: "unbounded" },
     );
     const templates = yield* syncTemplate;
-    const attemptResult = yield* attempt(() =>
-      checkComposedProfile(templates, {
-        document,
-        profile,
-        source,
-        note: note.data as NoteTemplateContext,
-        filename: filename.data,
-        annotations,
-        ...(baseline ? { existing: baseline.source } : {}),
-      }),
+    Object.assign(
+      checks,
+      yield* attempt(() =>
+        checkNativeProfile(templates, {
+          document,
+          profile,
+          source,
+          note: note.data as NoteTemplateContext,
+          filename: filename.data,
+          annotations,
+          ...(baseline ? { existing: baseline.source } : {}),
+        }),
+      ),
     );
-    Object.assign(checks, attemptResult);
-    const inspectResult = yield* inspect(inspectRequest);
-    const after = yield* parseInspected(inspectResult);
+    const after = JSON.parse(yield* inspect(inspectRequest)) as InspectedSource;
     if (baseline?.kind === "real") {
       const vault = yield* Vault;
       const file = yield* vault.getFileByPath(baseline.path!);

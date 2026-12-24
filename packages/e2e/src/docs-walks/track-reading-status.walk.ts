@@ -1,33 +1,41 @@
+// The walk of /learn Lesson 5, "Track what you have read": a researcher with
+// the Lesson 1 literature note on Sandve et al. 2013 saves the library as the
+// query file Reading plan, shows it as a Table, adds a reading-status column
+// of their own, marks each paper to-read, reading, or done, and filters the
+// plan to the papers still to read. Each `it` is one step of the lesson, in
+// the lesson's order, named after it, and asserts what the lesson says the
+// reader sees. Run it with `pnpm --filter @zotlit/e2e docs-walk`; see
+// AGENTS.md.
+
+import { obRun, obRunUntil } from "@e2e/obsidian-cli.ts";
+import { isObsidianReachable } from "@e2e/vault-script.ts";
 import type { WorkspaceLeaf } from "obsidian";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import type { LibraryView } from "@zotlit/library-view/desktop/library/view.ts";
-import type { QueryFileView } from "@zotlit/query-views/obsidian/query-view/file-view.ts";
+import type { QueryFileView } from "@zotlit/query-views/desktop/query-view/file-view.ts";
 import { getWorkspaceRoot } from "@zotlit/scripts/package-roots";
 
-import type { DocsWalk } from "./docs-walk.ts";
 import {
   closeWelcome,
   openDocsWalk,
   readNotices,
   watchNotices,
 } from "./docs-walk.ts";
-
-import { obRun, obRunUntil } from "#obsidian-cli.ts";
-import { isObsidianReachable } from "#vault-script.ts";
+import type { DocsWalk } from "./docs-walk.ts";
 
 const root = await getWorkspaceRoot(import.meta.dirname);
 const reachable = await isObsidianReachable(root);
 const m = await import("@zotlit/plugin-messages/messages.ts");
 
 const SLUG = "track-reading-status";
+/** The five papers of the docs Vault Case, by Zotero key. */
 const PAPERS = {
   munafo: { key: "DCMNFART", citekey: "munafo2017" },
   wilson: { key: "DCWLSART", citekey: "wilson2014" },
   sandve: { key: "DCSNDART", citekey: "sandve2013" },
   rougier: { key: "DMRGRART", citekey: "rougier2014" },
   ioannidis: { key: "DMIANART", citekey: "ioannidis2005" },
-  tufte: { key: "DMTUFBKT", citekey: "tufte1983" },
 };
 const PLAN = "Reading plan";
 const PLAN_FILE = `${PLAN}.zotquery`;
@@ -37,6 +45,7 @@ const notePath = (paper: keyof typeof PAPERS) =>
 
 type LibraryLeaf = WorkspaceLeaf & { view: LibraryView };
 type PlanLeaf = WorkspaceLeaf & { view: QueryFileView };
+/** The text input of the window, as a reader types. */
 type Remote = {
   getCurrentWebContents(): { insertText(text: string): void };
 };
@@ -52,6 +61,7 @@ const STEP = { timeoutMs: 60000 };
 describe.skipIf(!reachable)("Lesson 5: Track what you have read", () => {
   let walk: DocsWalk;
 
+  /** The plan's Table once `ready` holds. */
   const tableWhen = (what: string, ready: (table: Table) => boolean) =>
     obRunUntil(
       walk.vaultId,
@@ -87,6 +97,11 @@ describe.skipIf(!reachable)("Lesson 5: Track what you have read", () => {
       { what, ready: (table) => table !== null && ready(table) },
     ) as Promise<Table>;
 
+  /**
+   * Mark `paper` with `value` in the plan's status cell, as a reader types
+   * it, and answer what the cell suggested before the typing. With `last`,
+   * the clip ends on the cell and the notice the mark shows.
+   */
   async function mark(
     paper: keyof typeof PAPERS,
     value: string,
@@ -111,6 +126,9 @@ describe.skipIf(!reachable)("Lesson 5: Track what you have read", () => {
             `[data-query-key="${key}"] [data-query-vault-cell][data-query-vault-name="${property}"]`,
           )!
           .closest("td")!;
+        // The table keeps its sideways scroll from step 3, so the Title
+        // column stays whole: the status field's focus would scroll the table
+        // a few pixels further, and the walk holds it where the reader left it.
         let scroller = cell.closest("table")!.parentElement;
         while (
           scroller &&
@@ -145,6 +163,7 @@ describe.skipIf(!reachable)("Lesson 5: Track what you have read", () => {
           require("@electron/remote") as Remote
         ).getCurrentWebContents();
         if (pointer) {
+          // The pointer moves off the cell, so the typing shows.
           const b = cell.getBoundingClientRect();
           await pointer.park(b.right + 30, b.bottom + 30);
           await pointer.keys(value, (ch) => contents.insertText(ch), {
@@ -154,14 +173,7 @@ describe.skipIf(!reachable)("Lesson 5: Track what you have read", () => {
         } else contents.insertText(value);
         await new Promise((r) => setTimeout(r, 300));
         await page.trusted(window).key("Enter");
-        await page.until(
-          "the status in the cell",
-          () =>
-            el.querySelector(
-              `[data-query-key="${key}"] [data-query-vault-cell][data-query-vault-name="${property}"]`,
-            )?.textContent === value,
-          5000,
-        );
+        await new Promise((r) => setTimeout(r, 300));
         hold();
         if (pointer && last) {
           const notice = await page
@@ -191,6 +203,7 @@ describe.skipIf(!reachable)("Lesson 5: Track what you have read", () => {
       collection: `learn/${SLUG}`,
       vaultCase: "docs",
     });
+    // The reader wrote the literature note on Sandve et al. 2013 in Lesson 1.
     await obRun(
       walk.vaultId,
       async ({ zotlit }, { key }) => {
@@ -199,7 +212,7 @@ describe.skipIf(!reachable)("Lesson 5: Track what you have read", () => {
         });
         const hit = hits.find((h) => h.item.key === key)!;
         const result = await zotlit.services.noteFeature.createNote(
-          (await zotlit.services.itemLookup.item(hit.item.indexedKey))!,
+          hit.item,
           {},
         );
         if (result.outcome !== "created") throw new Error("note refused");
@@ -208,6 +221,7 @@ describe.skipIf(!reachable)("Lesson 5: Track what you have read", () => {
       STEP,
     );
     await watchNotices(walk.vaultId);
+    // The reader closed the setup section in Lesson 1.
     await closeWelcome(walk.vaultId);
   });
 
@@ -256,6 +270,7 @@ describe.skipIf(!reachable)("Lesson 5: Track what you have read", () => {
             '[data-save-field="name"]',
           )!;
           const offered = name.value;
+          // The reader sees the offered name before typing over it.
           await new Promise((r) => setTimeout(r, pointer ? 700 : 0));
           const folder =
             modal.querySelector<HTMLInputElement>('[data-save-field="folder"]')
@@ -266,9 +281,9 @@ describe.skipIf(!reachable)("Lesson 5: Track what you have read", () => {
             const b = name.getBoundingClientRect();
             await pointer.park(b.right - 20, b.bottom + 24);
             await pointer.keys(plan, (ch) =>
-              page.input.insertText(document, ch),
+              document.execCommand("insertText", false, ch),
             );
-          } else page.input.insertText(document, plan);
+          } else document.execCommand("insertText", false, plan);
           const created = await page.until("file name", () => {
             const t = modal.querySelector("[role=status]")!.textContent;
             return t.includes(planFile) && t;
@@ -296,13 +311,13 @@ describe.skipIf(!reachable)("Lesson 5: Track what you have read", () => {
               const r = [
                 ...view.contentEl.querySelectorAll("[data-query-papers-row]"),
               ].map((n) => n.getAttribute("data-query-papers-row"));
-              return r.length >= 6 && r;
+              return r.length >= 5 && r;
             },
             10000,
           );
+          // The step ends on the new tab and its papers.
           await pointer?.look([
-            (view.leaf as typeof view.leaf & { tabHeaderEl: HTMLElement })
-              .tabHeaderEl,
+            (view.leaf as unknown as { tabHeaderEl: HTMLElement }).tabHeaderEl,
             ...view.contentEl.querySelectorAll("[data-query-papers-row]"),
           ]);
           return {
@@ -327,11 +342,7 @@ describe.skipIf(!reachable)("Lesson 5: Track what you have read", () => {
       created: m.annot_view_save_file({ file: PLAN_FILE }),
       active: PLAN_FILE,
     });
-    expect(
-      saved.rows.toSorted((a, b) =>
-        String(a) < String(b) ? -1 : String(a) > String(b) ? 1 : 0,
-      ),
-    ).toEqual(
+    expect(saved.rows.toSorted()).toEqual(
       Object.values(PAPERS)
         .map((p) => p.key)
         .toSorted(),
@@ -387,6 +398,7 @@ describe.skipIf(!reachable)("Lesson 5: Track what you have read", () => {
             () => !document.querySelector("[data-query-view-list]"),
           );
           await view.query.settled;
+          // The step ends on the table.
           const table = el.querySelector("table");
           if (table) await pointer?.look(table);
           return { options, name };
@@ -397,7 +409,7 @@ describe.skipIf(!reachable)("Lesson 5: Track what you have read", () => {
     );
     expect(layout.name).toBe(m.query_view_views());
     expect(layout.options).toContain(m.query_view_layout_table());
-    const table = await tableWhen("six rows", (t) => t.rows.length === 6);
+    const table = await tableWhen("five rows", (t) => t.rows.length === 5);
     expect(table.header).toContain(m.query_view_property_title());
     await walk.capture("step-2");
     await walk.compose("step-2");
@@ -436,12 +448,13 @@ describe.skipIf(!reachable)("Lesson 5: Track what you have read", () => {
           const input = popup.querySelector("input")!;
           input.focus();
           if (pointer) {
+            // The pointer moves beside the menu, off its list.
             const b = popup.getBoundingClientRect();
             await pointer.park(b.right + 30, b.top + 20);
             await pointer.keys(property, (ch) =>
-              page.input.insertText(document, ch),
+              document.execCommand("insertText", false, ch),
             );
-          } else page.input.insertText(document, property);
+          } else document.execCommand("insertText", false, property);
           await page.until("add entries", () =>
             popup.querySelector(
               '[data-query-properties-action="add-vault-property"]',
@@ -468,6 +481,7 @@ describe.skipIf(!reachable)("Lesson 5: Track what you have read", () => {
           const title = [
             ...el.querySelectorAll<HTMLTableCellElement>("th"),
           ].find((th) => th.textContent.trim() === titleLabel)!;
+          /** The box of the text in `cell`, without its padding and icon. */
           const text = (cell: Element) => {
             const range = document.createRange();
             const walker = document.createTreeWalker(
@@ -482,12 +496,16 @@ describe.skipIf(!reachable)("Lesson 5: Track what you have read", () => {
             range.setEnd(last, last.textContent!.length);
             return range.getBoundingClientRect();
           };
+          // The text of the Title column: its name and each paper's title.
           const titles = [title, ...el.querySelectorAll("tbody tr")].map(
             (row) =>
               row === title
                 ? title
                 : (row as HTMLTableRowElement).cells[title.cellIndex]!,
           );
+          // The new column joins just past the tab's right edge; the reader
+          // scrolls the table until its name shows, and the Title column
+          // stays in view: the scroll splits the room between the two.
           await new Promise((r) => setTimeout(r, pointer ? 500 : 0));
           const pane = el.getBoundingClientRect();
           let scroller = column.closest("table")!.parentElement;
@@ -505,7 +523,8 @@ describe.skipIf(!reachable)("Lesson 5: Track what you have read", () => {
             left: Math.max(0, Math.round((need + room) / 2)),
             behavior: pointer ? "smooth" : "instant",
           });
-          await new Promise((r) => setTimeout(r, pointer ? 800 : 0));
+          await new Promise((r) => setTimeout(r, pointer ? 800 : 100));
+          // The step ends on the titles and the new column's cells.
           await pointer?.look([
             column,
             ...titles,
@@ -513,18 +532,14 @@ describe.skipIf(!reachable)("Lesson 5: Track what you have read", () => {
               `[data-query-vault-cell][data-query-vault-name="${property}"]`,
             ),
           ]);
+          // The Title column's text and the new column's name show whole.
           const within = (r: DOMRect) =>
             r.left >= pane.left - 1 && r.right <= pane.right + 1;
           return {
             options,
             titleText: title.textContent,
             titleShown: titles.every((cell) => within(text(cell))),
-            columnShown: [
-              column,
-              ...el.querySelectorAll(
-                `[data-query-vault-cell][data-query-vault-name="${property}"]`,
-              ),
-            ].every((cell) => !cell.textContent?.trim() || within(text(cell))),
+            columnNameShown: within(text(column)),
           };
         },
         {
@@ -539,26 +554,23 @@ describe.skipIf(!reachable)("Lesson 5: Track what you have read", () => {
     console.log("[walk] columns", JSON.stringify(entries));
     expect(entries.titleText).toContain(m.query_view_property_title());
     expect(entries.titleShown).toBe(true);
-    expect(entries.columnShown).toBe(true);
+    expect(entries.columnNameShown).toBe(true);
+    // The first entry adds a Zotero field; the second, the reader's own property.
     expect(entries.options.slice(0, 2)).toEqual([
       m.query_view_properties_add({ name: PROPERTY }),
       m.query_view_properties_add_vault({ name: PROPERTY }),
     ]);
     const table = await tableWhen(
       "the status column",
-      (t) => Object.keys(t.cells).length === 6,
+      (t) => Object.keys(t.cells).length === 5,
     );
     console.log("[walk] status cells", JSON.stringify(table));
     expect(table.header).toContain(
       m.query_view_vault_property_label({ name: PROPERTY }),
     );
-    for (const paper of [
-      "munafo",
-      "wilson",
-      "rougier",
-      "ioannidis",
-      "tufte",
-    ] as const)
+    // Papers without a literature note read No note. Sandve et al. 2013 has
+    // the note from Lesson 1, so its cell is empty, ready for a value.
+    for (const paper of ["munafo", "wilson", "rougier", "ioannidis"] as const)
       expect(table.cells[PAPERS[paper].key]).toBe(m.query_view_vault_no_note());
     expect(table.cells[PAPERS.sandve.key]).toBe("");
     await walk.capture("step-3");
@@ -566,11 +578,10 @@ describe.skipIf(!reachable)("Lesson 5: Track what you have read", () => {
   });
 
   it("step 4: select a cell, type to-read, and press Enter; the notice Literature note created. and the cell shows to-read", async () => {
-    const notice = m.notice_created_note();
     const suggested = await walk.record(
       "step-4",
       () => mark("wilson", "to-read", true),
-      { notice },
+      { notices: true },
     );
     expect(suggested).toEqual([]);
     const note = await obRunUntil(
@@ -587,14 +598,15 @@ describe.skipIf(!reachable)("Lesson 5: Track what you have read", () => {
       "zotero-key": PAPERS.wilson.key,
       [PROPERTY]: "to-read",
     });
-    expect(await readNotices(walk.vaultId)).toContain(notice);
+    expect(await readNotices(walk.vaultId)).toContain(m.notice_created_note());
+    // The note is made in the background: the plan stays the active tab.
     expect(
       await obRun(
         walk.vaultId,
         ({ app }) => app.workspace.getActiveFile()?.path ?? null,
       ),
     ).toBe(PLAN_FILE);
-    await walk.capture("step-4", { notice });
+    await walk.capture("step-4", { notices: true });
     await walk.compose("step-4");
   });
 
@@ -602,6 +614,7 @@ describe.skipIf(!reachable)("Lesson 5: Track what you have read", () => {
     const { started, finished } = await walk.record("step-5", async () => {
       const started = await mark("sandve", "reading");
       const finished = await mark("ioannidis", "done");
+      // The clip ends on the suggestions in a fourth cell, as the image.
       await openSuggestions();
       return { started, finished };
     });
@@ -625,6 +638,7 @@ describe.skipIf(!reachable)("Lesson 5: Track what you have read", () => {
             )!
             .closest("td")!;
           const pointer = page.scratch.docsWalkPointer;
+          // As in `mark`, the table keeps its sideways scroll.
           let scroller = cell.closest("table")!.parentElement;
           while (
             scroller &&
@@ -647,6 +661,8 @@ describe.skipIf(!reachable)("Lesson 5: Track what you have read", () => {
             ),
           );
           if (pointer) {
+            // The pointer moves off the cell and its suggestions, and the
+            // step ends on them.
             const b = cell.getBoundingClientRect();
             await pointer.park(b.left - 30, b.bottom + 30);
             await pointer.look([
@@ -697,6 +713,7 @@ describe.skipIf(!reachable)("Lesson 5: Track what you have read", () => {
           const name = trigger.getAttribute("aria-label");
           await pointer?.point(trigger);
           const popup = await page.openToolbarPopover(el, "filter");
+          // This view holds one empty condition; the reader sets it, after the All views group.
           const row = await page.until("condition row", () =>
             [
               ...popup.querySelectorAll<HTMLElement>("[data-condition-row]"),
@@ -762,6 +779,7 @@ describe.skipIf(!reachable)("Lesson 5: Track what you have read", () => {
               el.querySelectorAll('[data-query-table-row="item"]').length === 1,
             10000,
           );
+          // The step ends on the condition and the one paper left.
           const table = el.querySelector("table");
           await pointer?.look(table ? [row, table] : row);
           return { name, operators, text: await app.vault.read(view.file!) };

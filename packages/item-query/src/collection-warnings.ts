@@ -17,6 +17,7 @@ export interface CollectionWarning {
   readonly suggestions: readonly string[];
 }
 
+/** Inspect every branch, including the predicates of Relation Lists. */
 export const collectionWarnings = Effect.fnUntraced(function* <Item>(
   root: FilterNode<Item> | undefined,
   libraries: readonly TargetLibrary[],
@@ -81,12 +82,6 @@ export const collectionWarnings = Effect.fnUntraced(function* <Item>(
         visit(node.subject);
         visit(node.index);
         break;
-      case "binding":
-      case "custom-field":
-      case "field":
-      case "formula":
-      case "literal":
-        break;
     }
   };
   if (root) visit(root);
@@ -106,7 +101,7 @@ export const collectionWarnings = Effect.fnUntraced(function* <Item>(
     }
   }
   if (warnings.size > 0) {
-    const others = (yield* readLibraries)
+    const others = (yield* readLibraries())
       .filter(
         (library) =>
           !libraries.some((target) => target.libraryID === library.libraryID),

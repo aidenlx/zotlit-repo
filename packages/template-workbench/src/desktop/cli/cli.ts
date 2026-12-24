@@ -1,12 +1,8 @@
-import type { WorkbenchIdentity } from "#worker/cli/workbench-identity.ts";
-import { Effect, Result, Schema } from "effect";
+// The Template Workbench commands and their response boundaries.
+import { Effect, Result } from "effect";
 import type { CliData } from "obsidian";
 
 import type { CitationVariant, ContractRoot } from "@zotlit/db";
-import {
-  ContractMetadataError,
-  serializeTemplateData,
-} from "@zotlit/db/template-data";
 import { InertTemplateError } from "@zotlit/notes/core/template/errors.ts";
 import type {
   CitationDataLoadResult,
@@ -35,18 +31,12 @@ import {
 } from "@zotlit/obsidian-kit/profile-stamp.ts";
 import type { ProfileId } from "@zotlit/obsidian-kit/profile-stamp.ts";
 import { withLogCategory } from "@zotlit/plugin-kernel/effect-log.ts";
-import { cannotFail } from "@zotlit/shared/cannot-fail";
 import { LiteratureNoteTemplateError } from "@zotlit/templates/facade";
+import {
+  ContractMetadataError,
+  serializeTemplateData,
+} from "@zotlit/workbench/explorer";
 
-import type { CheckSourceThrew } from "./check-plain-document.ts";
-import { attempt, thrown } from "./check-plain-document.ts";
-import type {
-  Diagnostic,
-  DiagnosticCode,
-  LiteratureNoteDocumentRow,
-  LiteratureNoteProfileRow,
-  WorkbenchCommand,
-} from "./envelope.ts";
 import {
   dataLoadDiagnostic,
   diagnostic,
@@ -56,6 +46,14 @@ import {
   notSettledDiagnostic,
   rejectionDiagnostic,
   templateFaultDiagnostic,
+} from "./envelope.ts";
+import type {
+  Diagnostic,
+  DiagnosticCode,
+  LiteratureNoteDocumentRow,
+  LiteratureNoteProfileRow,
+  WorkbenchCommand,
+  WorkbenchIdentity,
 } from "./envelope.ts";
 import { renderGuide } from "./guide.ts";
 import { INSPECT_DIAGNOSTICS } from "./inspect-contract.ts";
@@ -69,6 +67,8 @@ import {
 } from "./request.ts";
 
 import { discoverTemplateData } from "#core/cli/discovery.ts";
+
+export type { WorkbenchIdentity } from "./envelope.ts";
 
 export const TEMPLATE_STATUS_COMMAND =
   "zotlit:template-status" as const satisfies WorkbenchCommand;
@@ -98,6 +98,7 @@ export const FRONTMATTER_REORDER_COMMAND =
 const DEFAULT_SETTLE_TIMEOUT_MS = 5_000;
 
 interface TemplateWorkbenchDeps {
+  /** The installed ZotLit version, reported by the status command. */
   pluginVersion: string;
   getIdentity: Effect.Effect<WorkbenchIdentity>;
   selectNote: (
@@ -108,6 +109,7 @@ interface TemplateWorkbenchDeps {
     root: ContractRoot,
     options?: { note?: string },
   ) => Effect.Effect<TemplateDataLoadResult, TemplateDataError>;
+  /** Citation Template data for one example set or one chosen Item. */
   loadCitation: (
     selector: CitationSelector,
     variant: CitationVariant,
@@ -143,6 +145,7 @@ interface TemplateWorkbenchDeps {
       readonly LiteratureNoteTemplateStatus[],
       TemplateFailure
     >;
+    /** The installed document `reference` names; fails with what it threw. */
     getDocument: (
       reference: string,
     ) => Effect.Effect<
@@ -151,19 +154,27 @@ interface TemplateWorkbenchDeps {
           "renderForCreate" | "renderForUpdate"
         >
       | undefined,
-      TemplateFailure
+      unknown
     >;
+    /** The document `source` rendered over `data`; fails with what it threw. */
     renderSource: (
       source: string,
       data: object,
-    ) => Effect.Effect<
-      { create: string; update: string | null },
-      TemplateFailure
-    >;
+    ) => Effect.Effect<{ create: string; update: string | null }, unknown>;
   };
 }
 
-export function createTemplateWorkbenchHandlers(deps: TemplateWorkbenchDeps) {
+export type TemplateWorkbenchHandlers = Record<
+  | typeof TEMPLATE_STATUS_COMMAND
+  | typeof TEMPLATE_DATA_COMMAND
+  | typeof TEMPLATE_DOCUMENT_RENDER_COMMAND
+  | typeof TEMPLATE_GUIDE_COMMAND,
+  CliCommandHandler
+>;
+
+export function createTemplateWorkbenchHandlers(
+  deps: TemplateWorkbenchDeps,
+): TemplateWorkbenchHandlers {
   const settleTimeoutMs = deps.settleTimeoutMs ?? DEFAULT_SETTLE_TIMEOUT_MS;
 
   const settleDiagnostic = (
@@ -177,11 +188,21 @@ export function createTemplateWorkbenchHandlers(deps: TemplateWorkbenchDeps) {
   const waitUntilSettled = () =>
     deps.templates.waitUntilSettled(settleTimeoutMs);
 
-  const gated = <T extends object, E>(
+  /**
+   * The preamble both item-backed commands share: parse the selector, resolve
+   * the connected identity, assert the caller's target, and wait for observed
+   * Template edits to compile. `run` sees a valid request and a confirmed
+   * target, and owns the rest of its command's envelopes. `span` names the
+   * command's trace span.
+   */
+  const gated = <T extends object>(
     { command, span }: { command: WorkbenchCommand; span: string },
     parse: (params: CliData) => Effect.Effect<T, CliRejection>,
-    run: (request: T, identity: WorkbenchIdentity) => Effect.Effect<string, E>,
-  ) =>
+    run: (
+      request: T,
+      identity: WorkbenchIdentity,
+    ) => Effect.Effect<string, unknown>,
+  ): CliCommandHandler =>
     Effect.fn(span)(function* (params: CliData) {
       const request = yield* parse(params);
 
@@ -297,7 +318,7 @@ export function createTemplateWorkbenchHandlers(deps: TemplateWorkbenchDeps) {
           }
 
           const read = yield* Effect.result(
-            attempt(() =>
+            Effect.try(() =>
               request.full
                 ? {
                     full: true as const,
@@ -315,6 +336,9 @@ export function createTemplateWorkbenchHandlers(deps: TemplateWorkbenchDeps) {
           );
           if (Result.isFailure(read)) {
             const error = read.failure.cause;
+            // A missing contract entry means the committed IR no longer matches
+            // the data shapes this build shipped — a plugin defect, not a fault
+            // the caller can correct from a diagnostic.
             if (error instanceof ContractMetadataError) {
               yield* Effect.logError(
                 "Template data contract metadata is missing",
@@ -327,10 +351,7 @@ export function createTemplateWorkbenchHandlers(deps: TemplateWorkbenchDeps) {
                 }),
                 withLogCategory("template-workbench"),
               );
-              return yield* cannotFail(
-                "Template data holds only the fields that the generated contract describes",
-                error,
-              );
+              return yield* Effect.die(error);
             }
             return envelope(TEMPLATE_DATA_COMMAND, {
               ok: false,
@@ -392,7 +413,7 @@ export function createTemplateWorkbenchHandlers(deps: TemplateWorkbenchDeps) {
               create: string;
               update: string | null;
             },
-            TemplateFailure | CheckSourceThrew
+            unknown
           >;
           let document: { name: string; source?: string };
           if ("source" in request) {
@@ -423,7 +444,7 @@ export function createTemplateWorkbenchHandlers(deps: TemplateWorkbenchDeps) {
                 ok: false,
                 ...echoed,
                 diagnostic: literatureNoteDocumentDiagnostic(
-                  thrown(lookup.failure),
+                  lookup.failure,
                   document,
                 ),
               });
@@ -437,10 +458,10 @@ export function createTemplateWorkbenchHandlers(deps: TemplateWorkbenchDeps) {
               });
             }
             render = (data) =>
-              attempt(() => ({
+              Effect.try(() => ({
                 create: resolved.renderForCreate(data),
                 update: resolved.renderForUpdate(data),
-              }));
+              })).pipe(Effect.mapError(({ cause }) => cause));
           }
 
           const result = yield* loadFailure(deps.loadData(request.key, "note"));
@@ -457,7 +478,7 @@ export function createTemplateWorkbenchHandlers(deps: TemplateWorkbenchDeps) {
               ok: false,
               ...echoed,
               diagnostic: literatureNoteDocumentDiagnostic(
-                thrown(rendered.failure),
+                rendered.failure,
                 document,
               ),
             });
@@ -475,32 +496,17 @@ export function createTemplateWorkbenchHandlers(deps: TemplateWorkbenchDeps) {
         Effect.map((topic) => renderGuide(topic)),
         answerRejection(TEMPLATE_GUIDE_COMMAND),
       ),
-  } satisfies Record<
-    | typeof TEMPLATE_STATUS_COMMAND
-    | typeof TEMPLATE_DATA_COMMAND
-    | typeof TEMPLATE_DOCUMENT_RENDER_COMMAND
-    | typeof TEMPLATE_GUIDE_COMMAND,
-    CliCommandHandler
-  >;
+  };
 }
 
-class TemplateDataLoadError extends Schema.TaggedError<
-  TemplateDataLoadError,
-  { readonly brand: unique symbol }
->()("TemplateDataLoadError", {
-  message: Schema.String,
-  cause: Schema.Defect(),
-}) {}
-
+/**
+ * A load that failed fails the command with what failed, which Obsidian
+ * prints as the command's error.
+ */
 const loadFailure = <A>(load: Effect.Effect<A, TemplateDataError>) =>
-  Effect.mapError(load, ({ cause }) =>
-    TemplateDataLoadError.make({
-      message:
-        cause instanceof Error ? cause.message || cause.name : String(cause),
-      cause,
-    }),
-  );
+  Effect.mapError(load, ({ cause }) => cause);
 
+/** A rejected request answers its diagnostic envelope. */
 const answerRejection = (command: WorkbenchCommand) =>
   catchRejection((rejected) =>
     envelope(command, { ok: false, diagnostic: rejectionDiagnostic(rejected) }),
@@ -579,6 +585,7 @@ const literatureNoteAuthoringState = Effect.fnUntraced(function* (
   };
 });
 
+/** Parse a `--profile` argument's text, then resolve its document reference. */
 const profileDocumentReference = Effect.fnUntraced(function* (
   literatureNotes: NonNullable<TemplateWorkbenchDeps["literatureNotes"]>,
   text: string,
@@ -613,11 +620,16 @@ function documentNotFoundDiagnostic(reference: string): Diagnostic {
   );
 }
 
+/**
+ * A Template Document fault. `document` names the document and, when the
+ * caller holds it, its source, so the report excerpts the place the parser
+ * found the fault.
+ */
 function literatureNoteDocumentDiagnostic(
   error: unknown,
   document?: { name: string; source?: string },
 ): Diagnostic {
-  if (Schema.is(InertTemplateError)(error)) {
+  if (error instanceof InertTemplateError) {
     return diagnostic("ETA_OPT_IN_REQUIRED", error.message);
   }
   if (error instanceof LiteratureNoteTemplateError) {
@@ -655,18 +667,20 @@ function literatureNoteDocumentDiagnosticCode(
   const source = document?.source;
   const value = faultDiagnostic(code, fault.message, {
     ...(fault.recovery === undefined ? {} : { hint: fault.recovery }),
-    ...(fault.manifestPath !== undefined && fault.manifestPath.length > 0
+    ...(fault.manifestPath?.length
       ? { path: manifestPathText(fault.manifestPath) }
       : {}),
     ...(span !== undefined && source !== undefined
       ? { at: { source, span, name: document!.name } }
       : {}),
   });
+  // Without the source there is no excerpt, but the offset still locates it.
   return span === undefined || source !== undefined
     ? value
     : { ...value, location: { ...value.location, span } };
 }
 
+/** A manifest node path in accessor form, such as `frontmatter[2].key`. */
 function manifestPathText(path: readonly (string | number)[]): string {
   return path
     .map((key, index) =>
@@ -675,6 +689,12 @@ function manifestPathText(path: readonly (string | number)[]): string {
     .join("");
 }
 
+/**
+ * What a request selected, as a message names it: the Indexed Key, or the
+ * example set standing in for one. A Legacy Template File slot takes no
+ * example set, and a built-in example set is synthesized rather than looked
+ * up, so only the key half ever reaches a load failure.
+ */
 function selectedObject(
   request: { key: string } | { example: string },
 ): string {

@@ -1,8 +1,14 @@
+/**
+ * Zotero preferences and the per-vault, per-device directory overrides.
+ * Reads prefs.js at startup and when the profile override changes. There is
+ * no file watcher. Reads run on the layer Scope; failures publish degraded
+ * state with empty preferences. Unset overrides restore automatic detection.
+ */
+
 import type {
   ZoteroPrefSnapshot,
   ZoteroProfileInfo,
 } from "#core/zotero-pref/service.ts";
-import type { PlatformError } from "effect";
 import {
   Cause,
   Context,
@@ -13,6 +19,7 @@ import {
   Schema,
   SubscriptionRef,
 } from "effect";
+import type { PlatformError } from "effect";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
@@ -25,7 +32,7 @@ import {
 import { recover } from "@zotlit/plugin-kernel/effect-cause.ts";
 import { withLogCategory } from "@zotlit/plugin-kernel/effect-log.ts";
 import { startupBarrier } from "@zotlit/plugin-kernel/effect-startup.ts";
-import { acceptedSourceIds, sourceIdFromUris } from "@zotlit/protocol";
+import { sourceIdFromUris } from "@zotlit/protocol";
 
 import {
   EXTENSIONS_FILENAME,
@@ -48,6 +55,7 @@ import {
   saveZoteroPathOverrides,
 } from "#obsidian/zotero-pref/device-paths.ts";
 
+/** The file-system boundary, replaced by controlled reads in lifecycle tests. */
 export class ZoteroPrefFiles extends Context.Service<
   ZoteroPrefFiles,
   {
@@ -71,6 +79,7 @@ export const layerZoteroPrefFiles = Layer.effect(
   }),
 );
 
+/** `profiles.ini` names no default profile; the prefs load degrades. */
 class NoDefaultZoteroProfile extends Schema.TaggedError<
   NoDefaultZoteroProfile,
   { readonly brand: unique symbol }
@@ -98,8 +107,9 @@ export const layerZoteroPref = Layer.effect(
 
     const readProfiles = Effect.fn("ZoteroPref.readProfiles")(function* () {
       const root = yield* files.profilesRoot;
-      const readResult = yield* files.read(join(root, PROFILES_INI_FILENAME));
-      const profiles = parseZoteroProfiles(readResult);
+      const profiles = parseZoteroProfiles(
+        yield* files.read(join(root, PROFILES_INI_FILENAME)),
+      );
       return { root, profiles };
     });
 
@@ -113,13 +123,14 @@ export const layerZoteroPref = Layer.effect(
           const { root, profiles } = yield* readProfiles();
           const profile = selectDefaultProfile(profiles);
           if (!profile)
-            return yield* NoDefaultZoteroProfile.make({
+            return yield* new NoDefaultZoteroProfile({
               message: `No default Zotero profile found in ${join(root, PROFILES_INI_FILENAME)}`,
             });
           profileDir = resolveProfileDir(root, profile);
         }
-        const readResult = yield* files.read(join(profileDir, PREFS_FILENAME));
-        return parsePrefsJs(readResult);
+        return parsePrefsJs(
+          yield* files.read(join(profileDir, PREFS_FILENAME)),
+        );
       }).pipe(Effect.exit);
       if (closed || gen !== generation) return;
       if (loaded._tag === "Success") {
@@ -249,6 +260,7 @@ export const layerZoteroPref = Layer.effect(
             isDefault: p.isDefault,
           })),
         ),
+        // A setting row that closes mid-read interrupts the list: no failure.
         recover(
           (error) =>
             Effect.logWarning("Failed to list Zotero profiles").pipe(
@@ -263,6 +275,7 @@ export const layerZoteroPref = Layer.effect(
   }).pipe(withLogCategory("zotero-pref")),
 );
 
+/** The same path fallback Zotero uses, with Device Overrides taking priority. */
 function snapshot(
   input: Pick<
     ZoteroPrefSnapshot,
@@ -291,13 +304,6 @@ function snapshot(
           pathToFileURL(dataDir).href,
         )
       : null,
-    acceptedSourceIds: input.resolvedProfileDir
-      ? acceptedSourceIds(
-          input.resolvedProfileDir,
-          dataDir,
-          (path) => pathToFileURL(path).href,
-        )
-      : [],
     baseAttachmentPath: typeof base === "string" ? base : null,
     httpPort: resolveZoteroHttpPort(get(ZOTERO_HTTP_PORT_PREF)),
   };

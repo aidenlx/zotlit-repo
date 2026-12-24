@@ -1,5 +1,5 @@
-import type { DateTime } from "effect";
 import { Effect } from "effect";
+import type { DateTime } from "effect";
 
 import { recover } from "@zotlit/plugin-kernel/effect-cause.ts";
 import { withLogCategory } from "@zotlit/plugin-kernel/effect-log.ts";
@@ -13,6 +13,10 @@ const skipped = (attachmentKey: string, reason: string) =>
     Effect.annotateLogs({ attachmentKey, reason }),
   );
 
+/**
+ * Send only this live read, against the database that resolved its
+ * Attachment. A failed write-back is logged and leaves no failure.
+ */
 export const writeReadUse = Effect.fn("writeReadUse")(function* ({
   attachmentKey,
   instant,

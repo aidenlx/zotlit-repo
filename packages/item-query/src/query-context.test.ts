@@ -1,3 +1,5 @@
+// The Query Context: a caller binds `this` to one Item (and one Attachment),
+// and a Filter Expression reads it as `this.item` / `this.attachment`.
 import { Cause, Exit } from "effect";
 import { afterAll, beforeAll, beforeEach, expect, it } from "vitest";
 
@@ -9,11 +11,11 @@ import type { ScenarioDatabase } from "@zotlit/db-testing/scenario";
 import { connectClient } from "@zotlit/db/client/node";
 import type { NodeDatabaseClient } from "@zotlit/db/client/node";
 
-import type { CapturedLog } from "./__fixtures__/test-helpers.ts";
-import { runEffect } from "./__fixtures__/test-helpers.ts";
-import { isItemQueryError } from "./error.ts";
-import type { ItemQueryRequest, QueryDataset } from "./index.ts";
+import { ItemQueryError } from "./error.ts";
 import { ANNOTATIONS, ATTACHMENTS, collectQuery, ITEMS } from "./index.ts";
+import type { ItemQueryRequest, QueryDataset } from "./index.ts";
+import { runEffect } from "./test-helpers.ts";
+import type { CapturedLog } from "./test-helpers.ts";
 
 let scenario: ScenarioDatabase<NodeDatabaseClient>;
 beforeAll(() => {
@@ -27,7 +29,7 @@ beforeEach(() => {
 });
 
 async function run(
-  dataset: QueryDataset,
+  dataset: QueryDataset<any>,
   request: Omit<ItemQueryRequest, "libraries"> &
     Partial<Pick<ItemQueryRequest, "libraries">>,
 ) {
@@ -37,6 +39,7 @@ async function run(
       fields: [],
       ...request,
     }),
+    // A cap of the whole Library: a key selection plans a candidate set.
     { client: scenario.db, tuning: { capRatio: 1 }, logs },
   );
   return exit;
@@ -161,7 +164,7 @@ it("keeps the correction of an error in a filter that reads this", async () => {
 
 function failure(exit: Exit.Exit<unknown, unknown>) {
   const error = Exit.isFailure(exit) ? Cause.findErrorOption(exit.cause) : null;
-  if (error?._tag !== "Some" || !isItemQueryError(error.value))
+  if (error?._tag !== "Some" || !(error.value instanceof ItemQueryError))
     throw new Error("Expected an Item Query fault");
   return error.value.diagnostic;
 }

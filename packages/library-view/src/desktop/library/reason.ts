@@ -2,7 +2,7 @@ import type { LastActivitySource } from "@zotlit/item-query";
 import * as m from "@zotlit/plugin-messages/messages.ts";
 import { runtime } from "@zotlit/plugin-messages/runtime.ts";
 import type { UseKind } from "@zotlit/plugin-services/obsidian/use-ledger/service.ts";
-import type { QueryViewValue } from "@zotlit/query-views/worker/item-query/query-view.ts";
+import type { QueryViewValue } from "@zotlit/query-views/desktop/item-query/query-view.ts";
 
 interface Use {
   readonly kind: UseKind;
@@ -45,6 +45,11 @@ const USE_MESSAGES: Readonly<Record<UseKind, Message>> = {
   cited: m.library_recent_cited,
 };
 
+/**
+ * The Last Activity of a row, worded. Item Query picks the signal; the
+ * ledger only names the kind of a Use, and only when it is the one the query
+ * saw.
+ */
 export function recentReason(
   values: Readonly<Record<string, QueryViewValue>>,
   use: Use | undefined,
@@ -58,6 +63,8 @@ export function recentReason(
   } catch {
     return null;
   }
+  // A Use the ledger replaced since the query ran waits for the rerun the
+  // change starts.
   const message =
     source === "use"
       ? use?.instant.epochMilliseconds === instant

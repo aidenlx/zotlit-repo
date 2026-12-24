@@ -1,23 +1,24 @@
+// Request and Filter Expression validation that fails before any database read.
 import { Cause, Exit } from "effect";
-import { assert, describe, expect, it } from "vitest";
+import { describe, expect, it } from "vitest";
 
 import { SCENARIO_LIBRARIES } from "@zotlit/db-testing/scenario";
 
-import { runEffect } from "./__fixtures__/test-helpers.ts";
-import { isItemQueryError } from "./error.ts";
+import { ANNOTATIONS, collectQuery, ITEMS, ItemQueryError } from "./index.ts";
 import type {
   ItemQueryErrorCode,
   ItemQueryRequest,
   QueryDataset,
   SortSpec,
 } from "./index.ts";
-import { ANNOTATIONS, collectQuery, ITEMS, ItemQueryError } from "./index.ts";
+import { runEffect } from "./test-helpers.ts";
 
 const { personal, group } = SCENARIO_LIBRARIES;
 
+/** The typed failure of a run without a database: it reads nothing. */
 async function failure(
   request: ItemQueryRequest,
-  dataset: QueryDataset = ITEMS,
+  dataset: QueryDataset<ItemQueryRequest> = ITEMS,
 ) {
   const { exit, events } = await runEffect(collectQuery(dataset, request));
   if (!Exit.isFailure(exit)) throw new Error("the query did not fail.");
@@ -48,6 +49,7 @@ describe("collectQuery(ITEMS) with a filter", () => {
       ["title.lenght > 3", "unknown-property", [6, 12]],
       ['custom == "a"', "unfilterable-field", [0, 6]],
       ["dateAdded > date(2020)", "wrong-argument-type", [17, 21]],
+      // A branch that never runs.
       ["false && title.startsWith(1)", "wrong-argument-type", [26, 27]],
       ["true || noSuchFunction()", "unknown-function", [8, 22]],
       ["if(true, true, title.lower(1))", "wrong-argument-count", [15, 29]],
@@ -56,23 +58,27 @@ describe("collectQuery(ITEMS) with a filter", () => {
       async (filter, code, [from, to]) => {
         const error = await failure({ libraries: [personal], filter });
 
-        assert.instanceOf(error, ItemQueryError);
+        expect(error).toBeInstanceOf(ItemQueryError);
         expect(error).toMatchObject({
           code,
           location: { argument: "filter", span: { from, to } },
         });
         expect(error.message).not.toBe("");
-        expect(error.hint).not.toBe("");
+        expect((error as ItemQueryError).hint).not.toBe("");
       },
     );
   });
 });
 
+/** The invalid request entries of each Query Dataset. */
 interface ValidationCase {
-  readonly dataset: QueryDataset;
+  readonly dataset: QueryDataset<ItemQueryRequest>;
+  /** A valid Projection Path and a valid sort entry of the dataset. */
   readonly field: string;
   readonly sort: SortSpec;
+  /** Invalid Projection Paths and the code of each. */
   readonly paths: readonly (readonly [string, ItemQueryErrorCode])[];
+  /** Invalid Sortable Fields and the code of each. */
   readonly sortFields: readonly (readonly [string, ItemQueryErrorCode])[];
 }
 
@@ -96,6 +102,7 @@ const DATASETS: readonly ValidationCase[] = [
       ["custom[0]", "unknown-path"],
       ["creators[ ]", "invalid-path"],
       ["title[]", "unknown-path"],
+      // Array access does not vectorize.
       ["creators.fullName", "unknown-path"],
       ["tags.name", "unknown-path"],
       ["creators[0].name", "unknown-path"],
@@ -153,9 +160,9 @@ describe.each(DATASETS)(
 
     async function requestFailure(query: ItemQueryRequest) {
       const error = await failure(query, dataset);
-      assert.instanceOf(error, ItemQueryError);
+      expect(error).toBeInstanceOf(ItemQueryError);
       expect(error).toMatchObject({ dataset });
-      return error;
+      return error as ItemQueryError;
     }
 
     it("rejects library sorting with a Diagnostic Report that lists Sortable Fields", async () => {
@@ -181,6 +188,7 @@ describe.each(DATASETS)(
             code,
             location: { argument: "fields", index: 1 },
           });
+          // The report marks the whole entry the caller sent.
           expect(error.diagnostic.excerpt?.at).toBe(path);
         },
       );
@@ -232,7 +240,7 @@ describe("grouped Item Query", () => {
     async (group) => {
       const error = await failure({ libraries: [personal], group });
       expect(error).toBeInstanceOf(ItemQueryError);
-      if (!isItemQueryError(error)) throw error;
+      if (!(error instanceof ItemQueryError)) throw error;
       expect(error.diagnostic).toMatchObject({
         code: "invalid-group",
         location: { argument: "group" },

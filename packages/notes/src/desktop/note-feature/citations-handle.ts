@@ -1,7 +1,8 @@
 import type { Profile } from "#obsidian/profile/service.ts";
 import type { Template } from "#obsidian/template/service.ts";
-import type { Context } from "effect";
+// Citations for callers outside Effect: the Note Feature's views.
 import { Effect } from "effect";
+import type { Context } from "effect";
 
 import type { ExcerptPreparation } from "@zotlit/annotations/desktop/excerpt-image/prepare.ts";
 import type { AnnotationCitation } from "@zotlit/annotations/obsidian/annot-view/note-actions.ts";
@@ -16,6 +17,7 @@ import { renderAnnotationCitation } from "./annotation-citation.ts";
 import { plainTemplateError } from "#core/template/errors.ts";
 import { renderCitation } from "#obsidian/note-feature/citation.ts";
 
+/** The services the citations and the annotation insert read. */
 export type NoteCitationServices =
   | ExcerptPreparation
   | Template
@@ -26,29 +28,25 @@ export type NoteCitationServices =
   | NoteIndex;
 
 export interface NoteCitations {
+  /** @see renderCitation */
   renderCitation(...args: Parameters<typeof renderCitation>): string | null;
+  /** @see renderAnnotationCitation */
   renderAnnotationCitation(annotationKey: string): Promise<AnnotationCitation>;
 }
 
+/** Citation renders over `context`, preserving the Template's original failures. */
 export function bindNoteCitations(
   bridge: Pick<EffectBridge, "runSync" | "runPromise">,
   context: Context.Context<NoteCitationServices>,
 ): NoteCitations {
+  const plain = <A, E>(effect: Effect.Effect<A, E, NoteCitationServices>) =>
+    Effect.mapError(effect, (error) => plainTemplateError(error));
   const provide = <A, E>(effect: Effect.Effect<A, E, NoteCitationServices>) =>
-    Effect.provideContext(effect, context);
+    Effect.provideContext(plain(effect), context);
   return {
-    renderCitation: (items, variant) => {
-      try {
-        return bridge.runSync(provide(renderCitation(items, variant)));
-      } catch (error) {
-        throw plainTemplateError(error);
-      }
-    },
+    renderCitation: (items, variant) =>
+      bridge.runSync(provide(renderCitation(items, variant))),
     renderAnnotationCitation: (annotationKey) =>
-      bridge
-        .runPromise(provide(renderAnnotationCitation(annotationKey)))
-        .catch((error: unknown) => {
-          throw plainTemplateError(error);
-        }),
+      bridge.runPromise(provide(renderAnnotationCitation(annotationKey))),
   };
 }

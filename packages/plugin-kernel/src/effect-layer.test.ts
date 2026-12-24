@@ -1,10 +1,8 @@
 import { it } from "@effect/vitest";
-import { Cause, Context, Deferred, Effect, Exit, Fiber, Layer } from "effect";
+import { Context, Deferred, Effect, Fiber, Layer } from "effect";
 import { Scheduler } from "effect/Scheduler";
 import { TestClock } from "effect/testing";
 import { expect } from "vitest";
-
-import { cannotFail } from "@zotlit/shared/cannot-fail";
 
 import { browserScheduler } from "./browser-scheduler.ts";
 import { buildRuntime } from "./effect-layer.ts";
@@ -13,10 +11,12 @@ class Probe extends Context.Service<Probe, { value: number }>()(
   "zotlit/effect-layer/Probe",
 ) {}
 
+// Failure mode: work run through the plugin's runtime falls back to Effect's
+// default scheduler, which Obsidian throttles in a hidden window.
 it.effect("runs its fibers on the browser scheduler", () =>
   Effect.gen(function* () {
     const stack = yield* Effect.acquireDisposable(
-      Effect.promise(async () => new AsyncDisposableStack()),
+      Effect.tryPromise(async () => new AsyncDisposableStack()),
     );
     const runtime = buildRuntime(Layer.succeed(Probe, { value: 1 }), stack);
 
@@ -28,6 +28,7 @@ it.effect("runs its fibers on the browser scheduler", () =>
   }),
 );
 
+// Plugin startup must read settled state after async layer acquisition.
 it.effect("reads the loaded value synchronously after the graph builds", () =>
   Effect.gen(function* () {
     const context = yield* Effect.context<never>();
@@ -56,11 +57,12 @@ it.effect("reads the loaded value synchronously after the graph builds", () =>
     expect(probe.value).toBe(0);
     yield* TestClock.adjust("1 second");
 
-    const pendingResult = yield* Fiber.join(pending);
-    expect(pendingResult).toBe(42);
+    expect(yield* Fiber.join(pending)).toBe(42);
   }),
 );
 
+// `onload`'s await-using boundary must roll back a failed graph and
+// propagate its error to Obsidian before startup can commit.
 it.effect("unwinds the startup stack before rejecting a failed graph", () =>
   Effect.gen(function* () {
     const error = new Error("first load failed");
@@ -74,12 +76,12 @@ it.effect("unwinds the startup stack before rejecting a failed graph", () =>
           }),
         );
         yield* Effect.promise(() => Promise.resolve());
-        return yield* cannotFail("The test layer dies on purpose", error);
+        return yield* Effect.die(error);
       }),
     );
 
-    const exit = yield* Effect.exit(
-      Effect.promise(async () => {
+    const rejected = yield* Effect.flip(
+      Effect.tryPromise(async () => {
         await using stack = new AsyncDisposableStack();
         stack.defer(() => {
           released.push("startup");
@@ -89,9 +91,7 @@ it.effect("unwinds the startup stack before rejecting a failed graph", () =>
       }),
     );
 
-    expect(
-      Exit.isFailure(exit) && (Cause.squash(exit.cause) as Error).cause,
-    ).toBe(error);
+    expect(rejected.cause).toBe(error);
     expect(released).toEqual(["layer", "startup"]);
   }),
 );

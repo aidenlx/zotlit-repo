@@ -7,16 +7,15 @@ import {
   editorApp,
   pressSubmit,
 } from "@zotlit/obsidian-kit/__fixtures__/editor-app.ts";
-import { themeHook } from "@zotlit/plugin-kernel/theme-hooks.ts";
 import * as m from "@zotlit/plugin-messages/messages.ts";
 
 import { textFieldWording } from "./card-controls.ts";
+import { renderEditorSheet } from "./editor-sheet.ts";
 import type {
   EditorSheetProps,
   EditorSheetStatus,
   EditorSurface,
 } from "./editor-sheet.ts";
-import { renderEditorSheet } from "./editor-sheet.ts";
 
 import { TEXT_FIELDS } from "#obsidian/annotation-repository/write.ts";
 
@@ -27,6 +26,7 @@ const AUTOMATIC: EditorSheetStatus = {
   saveDisabled: false,
 };
 
+/** One mounted sheet, torn down with its node and the scope it pushed. */
 function sheet(
   props: Partial<Omit<EditorSheetProps, "app">> = {},
   status: EditorSheetStatus = AUTOMATIC,
@@ -68,6 +68,7 @@ it("submits on Mod+Enter through the scope it holds while focused, and lets it g
   expect(mounted.app.scopes).toEqual([]);
 });
 
+/** The sheet's button that reads `label`. */
 function button(el: HTMLElement, label: string): HTMLButtonElement {
   const found = [...el.querySelectorAll("button")].find(
     (b) => b.textContent === label,
@@ -79,6 +80,8 @@ function button(el: HTMLElement, label: string): HTMLButtonElement {
 it.each(TEXT_FIELDS)(
   "offers no button while the save is automatic and quiet, for the %s",
   (field: TextField) => {
+    // The field saves as the user types, and Escape or a click away ends
+    // it: a button would be one more way to say "stop" (ADR 0066).
     using mounted = sheet({ field: textFieldWording(field), onSave: vi.fn() });
 
     const shown = [...mounted.el.querySelectorAll("button")].filter(
@@ -101,7 +104,7 @@ it("hands a commit click to the commit alone, under the label it is given", () =
   const commit = button(mounted.el, m.pdf_toolbar_highlight());
   commit.click();
 
-  expect(commit.matches(".mod-cta")).toBe(true);
+  expect(commit.classList.contains("mod-cta")).toBe(true);
   expect(run).toHaveBeenCalledOnce();
   expect(onSubmit).not.toHaveBeenCalled();
   expect(onCancel).not.toHaveBeenCalled();
@@ -119,6 +122,7 @@ it("names the Quoted Text in its placeholder, its accessible name and its Save b
       contentDOM.getAttribute("aria-labelledby") ?? "",
     )?.textContent,
   ).toBe(m.annot_view_card_text_label());
+  // A label Obsidian would show as a tooltip over the text being written.
   expect(contentDOM.hasAttribute("aria-label")).toBe(false);
   expect(dom.querySelector(".cm-placeholder")?.textContent).toBe(
     m.annot_view_card_text_placeholder(),
@@ -168,12 +172,12 @@ it.each([
   ["popup", true],
   ["card", false],
 ] satisfies [EditorSurface, boolean][])(
-  "promises the comment sheet's theme hook on the %s",
+  "promises the comment sheet's theme hook by its literal name on the %s",
   (surface, hooked) => {
+    // The name itself is the public surface, so the literal is the test.
+    // @see apps/obsidian/policies/theme-hooks.md
     using mounted = sheet({ surface });
 
-    expect(mounted.el.classList.contains(themeHook.pdfCommentSheet)).toBe(
-      hooked,
-    );
+    expect(mounted.el.classList.contains("zt-pdf-comment-sheet")).toBe(hooked);
   },
 );

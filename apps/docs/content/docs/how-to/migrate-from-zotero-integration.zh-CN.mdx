@@ -1,22 +1,17 @@
 ---
 title: "从 Zotero Integration 迁移"
-searchTitle: "Obsidian Zotero Integration 插件替代：迁移到 ZotLit"
-description: "从 Zotero Integration 插件迁移到 ZotLit：保留你的文献笔记和文献引用标识，并让 AI 智能体帮你转换 Nunjucks 模板。"
+description: "从 mgmeyers 的 Zotero Integration 插件切换到 ZotLit，转换你的 Nunjucks 模板，并了解关键差异。"
 ---
 
 import { Steps, Step } from "fumadocs-ui/components/steps";
 import { Card, Cards } from "fumadocs-ui/components/card";
-import { Callout } from "#components/callout.tsx";
-import { Command } from "#components/command.tsx";
-import { SettingsPath } from "#components/settings-path.tsx";
-import { UiLabel } from "#components/ui-label.tsx";
-import { m } from "#paraglide/messages.js";
+import { Callout } from "@/components/callout";
+import { Command } from "@/components/command";
+import { SettingsPath } from "@/components/settings-path";
+import { UiLabel } from "@/components/ui-label";
+import { m } from "@/paraglide/messages.js";
 
-从 **Zotero Integration** 切换到 ZotLit 时，你的文献笔记、Zotero 文库和文献引用标识都会保持不变。切换步骤如下：
-
-1. [安装 ZotLit](#install)并连接本地 Zotero 文库。
-2. [转换你的模板](#translate-templates)（可以交由 [AI 智能体](#translate-with-agent)完成）。
-3. 打开一篇文献并检查渲染出的笔记。
+如果你当前正在使用 mgmeyers 的 **Zotero Integration** 插件并希望切换到 ZotLit，请参考本指南。
 
 <Callout type="info" title="主要变化">
 
@@ -66,14 +61,6 @@ ZotLit 不会读取 Zotero Integration 的 `%% begin notes %%` / `%% end notes %
 如果你从未自定义过 Zotero Integration 模板，可以跳过本节。ZotLit 的内置默认配置会生成结构相当的文献笔记。
 
 </Callout>
-
-### 使用 AI 智能体转换（推荐） [#translate-with-agent]
-
-如果你使用 Claude Code、Codex 或 pi，可以[安装 ZotLit skills](/docs/install-skill)，让智能体帮你转换 Nunjucks 模板。在仓库文件夹中启动智能体，将你的模板粘贴到以下请求中并发送：
-
-> 使用 ZotLit template skill。我正在从 Zotero Integration 迁移。请将这份 Nunjucks 模板转换为 ZotLit 配置方案：[粘贴你的模板]。请将我的个人笔记放在托管区域之外，确保更新时不会改动它们。在安装任何内容之前，先向我展示其中一篇文献的渲染结果。
-
-如果你更倾向于手动转换模板，请参考下方的对照表和示例。
 
 ### 语法差异 [#syntax]
 

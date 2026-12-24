@@ -1,3 +1,4 @@
+// Select one read-only update input before resolving the Profile to check.
 import { Effect, Result } from "effect";
 
 import { readLiveText } from "@zotlit/obsidian-kit/effect-live-text.ts";
@@ -5,11 +6,14 @@ import { parseProfileStamp } from "@zotlit/obsidian-kit/profile-stamp.ts";
 import { FIELD_LITERATURE_NOTE_PROFILE } from "@zotlit/plugin-kernel/constants.ts";
 import { NoteIndex } from "@zotlit/plugin-services/obsidian/note-index/service.ts";
 
-import { attempt } from "./check-plain-document.ts";
 import { sourceRevision } from "./inspect.ts";
 
 import { previewBaseline } from "#obsidian/cli/preview-baseline.ts";
 
+/**
+ * The update baseline of one item, or the refusal that names why there is
+ * none.
+ */
 export const selectCheckBaseline = Effect.fnUntraced(function* (input: {
   key: string;
   note?: string;
@@ -73,7 +77,7 @@ export const selectCheckBaseline = Effect.fnUntraced(function* (input: {
     }
   }
   const stamp = yield* Effect.result(
-    attempt(() =>
+    Effect.try(() =>
       parseProfileStamp(
         previewBaseline(source, "", null).frontmatter[
           FIELD_LITERATURE_NOTE_PROFILE

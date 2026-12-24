@@ -8,7 +8,6 @@ import { afterEach, beforeEach, describe, expect, vi } from "vitest";
 import { profileServiceFixture } from "@zotlit/notes/__fixtures__/profile/service.ts";
 import { Template } from "@zotlit/notes/obsidian/template/service.ts";
 import { fakeCliHost } from "@zotlit/obsidian-kit/__fixtures__/cli-host.ts";
-import type { SourceIdentity } from "@zotlit/zotero-reads/contract/source-identity.ts";
 
 import { INSPECT_DIAGNOSTICS, inspectFlags } from "./inspect-contract.ts";
 import { TEMPLATE_INSPECT_COMMAND } from "./inspect.ts";
@@ -19,8 +18,6 @@ import {
   workbenchContext,
   workbenchIdentity,
 } from "#__fixtures__/cli.ts";
-import { parseJsonObject } from "#__fixtures__/json-object.ts";
-import { matching } from "#__fixtures__/matching.ts";
 
 const BOOKS = "templates/zotlit-profile.books.md";
 const PARTIAL = "templates/zotlit-partial.summary.md";
@@ -41,7 +38,6 @@ async function fixture(
     [BOOKS]: source,
     [PARTIAL]: "Original partial",
   },
-  zoteroSource?: SourceIdentity,
 ) {
   await using stack = new AsyncDisposableStack();
   const f = stack.use(await profileServiceFixture(files));
@@ -69,7 +65,6 @@ async function fixture(
         apiVersion: "1.0.0",
         sourceId: "fixture-source",
         databasePath: "/fixture/db",
-        ...(zoteroSource === undefined ? {} : { source: zoteroSource }),
       }),
     ),
   );
@@ -82,10 +77,12 @@ async function fixture(
   const cleanup = stack.move();
   return {
     ...f,
+    /** The Template service the commands read. */
     templates: Context.get(services, Template),
     disk,
     read,
     readSignal,
+    /** Settles once the adapter is next read. */
     nextRead: () => {
       nextRead = Promise.withResolvers<void>();
       return nextRead.promise;
@@ -93,45 +90,31 @@ async function fixture(
     [Symbol.asyncDispose]: () => cleanup.disposeAsync(),
     inspect,
     guide,
+    // The cases that wait out TemplateService's reconciliation debounce stay
+    // Promise code: the debounce is a window timer that only Vitest's fake
+    // timers advance, which an it.effect case may not use. They run the
+    // command as Obsidian does, outside any test Effect.
     inspectNow: (params?: CliData) => Effect.runPromise(inspect(params)),
   };
 }
 
-const scopedFixture = (
-  files?: Record<string, string>,
-  zoteroSource?: SourceIdentity,
-) =>
-  Effect.acquireDisposable(Effect.promise(() => fixture(files, zoteroSource)));
+/** {@link fixture}, closed when the test's scope closes. */
+const scopedFixture = (files?: Record<string, string>) =>
+  Effect.acquireDisposable(Effect.tryPromise(() => fixture(files)));
 
-interface InspectAnswer {
-  ok: boolean;
-  diagnostic?: unknown;
-  source?: string;
-  problems: [{ message: string }];
-  document: { profileIdentity: unknown };
-  input: { origin: string };
-  freshness: {
-    versions: { path: string; disk: unknown; loaded: unknown }[];
-  };
-  documents: { kind: string }[];
-  dependencies: { path: string; problems: unknown }[];
-  profileDiagnostics: unknown[];
-}
-
+/** The parsed answer, once it holds that every refusal carries a hint. */
 function assertRefusalsHint(output: string) {
-  const answer = parseJsonObject<InspectAnswer>(output);
+  const answer = JSON.parse(output);
+  // The Workbench Guide tells a caller to follow `diagnostic.hint` on
+  // failure, so every refusal this suite reaches carries one.
   const refusals = [answer].filter(
     (entry) => entry.ok === false && entry.diagnostic,
   );
   expect(refusals).toEqual(
     refusals.map(() =>
-      matching(
-        expect.objectContaining({
-          diagnostic: matching(
-            expect.objectContaining({ hint: matching(expect.any(String)) }),
-          ),
-        }),
-      ),
+      expect.objectContaining({
+        diagnostic: expect.objectContaining({ hint: expect.any(String) }),
+      }),
     ),
   );
   return answer;
@@ -178,14 +161,12 @@ describe("registered template-inspect", () => {
           },
         };
         vi.spyOn(f.app.metadataCache, "getFileCache").mockReturnValue(cache);
-        const missingNote = yield* f.inspect({ note: "Reading/Book.md" });
-        expect(missingNote).toMatchObject({
+        expect(yield* f.inspect({ note: "Reading/Book.md" })).toMatchObject({
           ok: false,
           diagnostic: { code: "TARGET_NOT_FOUND" },
           matches: [],
         });
-        const missingProfile = yield* f.inspect({ profile: "MissingId123" });
-        expect(missingProfile).toMatchObject({
+        expect(yield* f.inspect({ profile: "MissingId123" })).toMatchObject({
           ok: true,
           document: { path: BOOKS },
         });
@@ -231,11 +212,12 @@ describe("registered template-inspect", () => {
     "resolves the note's stamped Profile through duplicate document inventory",
     () =>
       Effect.gen(function* () {
-        const inspectStampedNoteResult = yield* inspectStampedNote({
-          [BOOKS]: source,
-          "templates/zotlit-profile.duplicate.md": source,
-        });
-        expect(inspectStampedNoteResult).toMatchObject({
+        expect(
+          yield* inspectStampedNote({
+            [BOOKS]: source,
+            "templates/zotlit-profile.duplicate.md": source,
+          }),
+        ).toMatchObject({
           ok: false,
           diagnostic: { code: "AMBIGUOUS_TARGET" },
           matches: [
@@ -285,33 +267,27 @@ describe("registered template-inspect", () => {
           },
         };
         vi.spyOn(f.app.metadataCache, "getFileCache").mockReturnValue(cache);
-        const stampedNote = yield* f.inspect({ note: "Reading/Book.md" });
-        expect(stampedNote).toMatchObject({
+        expect(yield* f.inspect({ note: "Reading/Book.md" })).toMatchObject({
           ok: true,
           note: { path: "Reading/Book.md", key: "ABCD2345" },
           document: { path: BOOKS },
         });
-        const absentDocument = yield* f.inspect({ document: "absent.md" });
-        expect(absentDocument).toMatchObject({
+        expect(yield* f.inspect({ document: "absent.md" })).toMatchObject({
           ok: false,
           diagnostic: { code: "TARGET_NOT_FOUND" },
         });
-        const profileWithDocument = yield* f.inspect({
-          profile: "Books",
-          document: BOOKS,
-        });
-        expect(profileWithDocument).toMatchObject({
+        expect(
+          yield* f.inspect({ profile: "Books", document: BOOKS }),
+        ).toMatchObject({
           ok: false,
           diagnostic: {
             code: "INVALID_SELECTOR",
             details: { parameter: "document" },
           },
         });
-        const noteWithProfile = yield* f.inspect({
-          note: "Reading/Book.md",
-          profile: "Books",
-        });
-        expect(noteWithProfile).toMatchObject({
+        expect(
+          yield* f.inspect({ note: "Reading/Book.md", profile: "Books" }),
+        ).toMatchObject({
           ok: false,
           diagnostic: {
             code: "INVALID_SELECTOR",
@@ -330,6 +306,7 @@ describe("registered template-inspect", () => {
         const attempt = yield* Effect.forkChild(
           f.inspect({ document: BOOKS, source: "full" }),
         );
+        // The wait's deadline is set before the first read.
         yield* Effect.promise(() => f.readSignal.promise);
         yield* TestClock.adjust(1001);
         const response = yield* Fiber.join(attempt);
@@ -341,7 +318,7 @@ describe("registered template-inspect", () => {
         const partial = response.freshness.versions.find(
           (entry: { path: string }) => entry.path === PARTIAL,
         );
-        expect(partial?.disk).not.toBe(partial?.loaded);
+        expect(partial.disk).not.toBe(partial.loaded);
         expect(response.source).toBeUndefined();
       }),
   );
@@ -358,22 +335,17 @@ describe("registered template-inspect", () => {
       expect(
         (yield* f.inspect({ document: BOOKS, source: "full" })).source,
       ).toBe(source);
-      const editorBuffer = yield* f.inspect({
-        document: BOOKS,
-        source: "full",
-        editor: "true",
-      });
-      expect(editorBuffer).toMatchObject({
+      expect(
+        yield* f.inspect({ document: BOOKS, source: "full", editor: "true" }),
+      ).toMatchObject({
         source: "Unsaved marker",
         input: { origin: "editor" },
         contextOrigin: "saved",
         validation: { state: "not-checked" },
       });
-      const editorMismatch = yield* f.inspect({
-        document: PARTIAL,
-        editor: "true",
-      });
-      expect(editorMismatch).toMatchObject({
+      expect(
+        yield* f.inspect({ document: PARTIAL, editor: "true" }),
+      ).toMatchObject({
         ok: false,
         diagnostic: { code: "EDITOR_TARGET_MISMATCH" },
       });
@@ -385,8 +357,7 @@ describe("registered template-inspect", () => {
       const f = yield* scopedFixture();
       f.vault.addFile("Reading/Book.md", "First");
       f.vault.addFile("Archive/Book.md", "Second");
-      const inspectResult = yield* f.inspect({ note: "Book" });
-      expect(inspectResult).toMatchObject({
+      expect(yield* f.inspect({ note: "Book" })).toMatchObject({
         ok: false,
         diagnostic: { code: "AMBIGUOUS_TARGET" },
         matches: ["Reading/Book.md", "Archive/Book.md"],
@@ -412,10 +383,10 @@ describe("registered template-inspect", () => {
         f.disk.set(path, "External customization not observed");
         const read = f.nextRead();
         const attempt = yield* Effect.forkChild(f.inspect(selection));
+        // The wait's deadline is set before the first read.
         yield* Effect.promise(() => read);
         yield* TestClock.adjust(1001);
-        const attemptResult = yield* Fiber.join(attempt);
-        expect(attemptResult).toMatchObject({
+        expect(yield* Fiber.join(attempt)).toMatchObject({
           ok: false,
           diagnostic: { code: "SOURCE_NOT_LOADED" },
           freshness: { state: "timeout" },
@@ -452,8 +423,7 @@ describe("registered template-inspect", () => {
             ),
           },
         );
-        const inspectResult = yield* f.inspect({ document: BOOKS });
-        expect(inspectResult).toMatchObject({
+        expect(yield* f.inspect({ document: BOOKS })).toMatchObject({
           problems: [
             {
               message: "Invalid document envelope",
@@ -476,8 +446,7 @@ describe("registered template-inspect", () => {
           [BOOKS]: source,
           [duplicate]: source,
         });
-        const inspectResult = yield* f.inspect({ profile: "Bk3Qn7XvT2Lp" });
-        expect(inspectResult).toMatchObject({
+        expect(yield* f.inspect({ profile: "Bk3Qn7XvT2Lp" })).toMatchObject({
           ok: false,
           diagnostic: { code: "AMBIGUOUS_TARGET" },
           matches: [{ path: BOOKS }, { path: duplicate }],
@@ -503,11 +472,9 @@ describe("registered template-inspect", () => {
       Effect.gen(function* () {
         const path = "templates/zotlit-partial.citation.md";
         const f = yield* scopedFixture({ [path]: "Reserved source marker" });
-        const inspectResult = yield* f.inspect({
-          document: path,
-          source: "full",
-        });
-        expect(inspectResult).toMatchObject({
+        expect(
+          yield* f.inspect({ document: path, source: "full" }),
+        ).toMatchObject({
           ok: true,
           source: "Reserved source marker",
           problems: [{ code: "RESERVED_PARTIAL_NAME" }],
@@ -521,8 +488,7 @@ describe("registered template-inspect", () => {
     () =>
       Effect.gen(function* () {
         const f = yield* scopedFixture();
-        const guideResult = yield* f.guide();
-        const guide = String(guideResult);
+        const guide = String(yield* f.guide());
         const [, flagsText, diagnosticsText] = guide
           .split("\nFLAGS\n")
           .flatMap((section) => section.split("\nDIAGNOSTICS\n"));
@@ -555,51 +521,18 @@ describe("registered template-inspect", () => {
             ]),
           ),
         );
-        const wrongSource = yield* f.inspect({
-          profile: "Books",
-          "expect-source": "wrong-source",
-        });
-        expect(wrongSource).toMatchObject({
-          ok: false,
-          diagnostic: { code: "TARGET_MISMATCH" },
-        });
-        const matchingSource = yield* f.inspect({
-          profile: "Books",
-          "expect-source": "fixture-source",
-        });
-        expect(matchingSource).toMatchObject({ ok: true });
-      }),
-  );
-
-  it.effect(
-    "names the Zotero online library as the source and checks expect-source against its ID",
-    () =>
-      Effect.gen(function* () {
-        const online = {
-          kind: "web-api",
-          id: "web-api:42",
-          userID: 42,
-          username: "researcher",
-        } as const;
-        const f = yield* scopedFixture(undefined, online);
-        const accepted = yield* f.inspect({
-          profile: "Books",
-          "expect-source": "web-api:42",
-        });
-        expect(accepted).toMatchObject({
-          contractVersion: 9,
-          ok: true,
-          identity: { source: online },
-        });
-        const inspectResult = yield* f.inspect({
-          profile: "Books",
-          "expect-source": "web-api:7",
-        });
-        expect(inspectResult).toMatchObject({
-          ok: false,
-          identity: { source: online },
-          diagnostic: { code: "TARGET_MISMATCH" },
-        });
+        expect(
+          yield* f.inspect({
+            profile: "Books",
+            "expect-source": "wrong-source",
+          }),
+        ).toMatchObject({ ok: false, diagnostic: { code: "TARGET_MISMATCH" } });
+        expect(
+          yield* f.inspect({
+            profile: "Books",
+            "expect-source": "fixture-source",
+          }),
+        ).toMatchObject({ ok: true });
       }),
   );
 
@@ -608,7 +541,7 @@ describe("registered template-inspect", () => {
     () =>
       Effect.gen(function* () {
         const f = yield* scopedFixture();
-        const watching = vi.fn<(active: boolean) => void>();
+        const watching = vi.fn();
         const original = f.templates.compileEvents;
         Object.defineProperty(f.templates, "compileEvents", {
           value: Stream.unwrap(
@@ -621,6 +554,7 @@ describe("registered template-inspect", () => {
             ),
           ),
         });
+        // The first read never answers, so the inspection is still at work.
         f.read.mockImplementation(() => {
           f.readSignal.resolve();
           return new Promise<string>(() => {});
@@ -631,8 +565,7 @@ describe("registered template-inspect", () => {
 
         yield* Fiber.interrupt(attempt);
 
-        const attemptResult = yield* Fiber.await(attempt);
-        expect(Exit.hasInterrupts(attemptResult)).toBe(true);
+        expect(Exit.hasInterrupts(yield* Fiber.await(attempt))).toBe(true);
         expect(watching.mock.calls).toEqual([[true], [false]]);
         yield* TestClock.adjust(1001);
         expect(f.read).toHaveBeenCalledTimes(reads);
@@ -667,21 +600,15 @@ describe("registered template-inspect across a reconciliation", () => {
         ok: false,
         diagnostic: { code: "SOURCE_NOT_LOADED" },
         document: {
-          problems: matching(
-            expect.arrayContaining([
-              expect.objectContaining({
-                message: "Reconciliation read denied",
-              }),
-            ]),
-          ),
+          problems: expect.arrayContaining([
+            expect.objectContaining({ message: "Reconciliation read denied" }),
+          ]),
         },
         freshness: {
           state: "timeout",
-          versions: matching(
-            expect.arrayContaining([
-              expect.objectContaining({ path, loaded: null }),
-            ]),
-          ),
+          versions: expect.arrayContaining([
+            expect.objectContaining({ path, loaded: null }),
+          ]),
         },
       });
       expect(response.source).toBeUndefined();
@@ -757,15 +684,13 @@ describe("registered template-inspect across a reconciliation", () => {
       diagnostic: { code: "SOURCE_READ_FAILED" },
       freshness: {
         state: "read-failed",
-        errors: matching(
-          expect.arrayContaining([
-            {
-              path: BOOKS,
-              code: "EACCES",
-              message: "Permission denied by adapter",
-            },
-          ]),
-        ),
+        errors: expect.arrayContaining([
+          {
+            path: BOOKS,
+            code: "EACCES",
+            message: "Permission denied by adapter",
+          },
+        ]),
       },
     });
     expect(vi.getTimerCount()).toBe(timersBefore);
@@ -776,9 +701,7 @@ describe("registered template-inspect across a reconciliation", () => {
       state: "valid",
       initial: "Original partial",
       edited: "{% if %}",
-      problems: [
-        expect.objectContaining({ message: matching(expect.any(String)) }),
-      ],
+      problems: [expect.objectContaining({ message: expect.any(String) })],
     },
     {
       state: "invalid",
@@ -800,7 +723,7 @@ describe("registered template-inspect across a reconciliation", () => {
       const dependency = result.dependencies.find(
         (entry: { path: string }) => entry.path === PARTIAL,
       );
-      expect(dependency?.problems).toEqual(problems);
+      expect(dependency.problems).toEqual(problems);
     },
   );
 });

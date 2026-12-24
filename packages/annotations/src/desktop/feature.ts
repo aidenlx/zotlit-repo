@@ -1,9 +1,13 @@
 import type { LiteratureNoteServices } from "#obsidian/attachment-open/literature-note.ts";
+// Reading and annotating on the desktop: the Obsidian feature
+// (`#obsidian/feature.ts`) with the Excerpt Images, which read the file
+// system, the Target Opener and its commands, the `open-attachment` link,
+// and the excerpt cache's recovery row.
 import { Effect, FileSystem, Layer } from "effect";
 
-import { VaultDisk } from "@zotlit/obsidian-kit/obsidian-vault-disk.ts";
 import { PluginHost } from "@zotlit/obsidian-kit/plugin-host.ts";
 import { ViewRegistry } from "@zotlit/obsidian-kit/view-atoms.ts";
+import { QueryClients } from "@zotlit/plugin-services/core/query-client/service.ts";
 import { ZoteroPref } from "@zotlit/plugin-services/core/zotero-pref/service.ts";
 import { AttachmentResolver } from "@zotlit/plugin-services/obsidian/attachment-resolver/service.ts";
 import { PluginSettings } from "@zotlit/plugin-services/obsidian/settings/service.ts";
@@ -15,13 +19,24 @@ import {
 import type { FeatureContext } from "@zotlit/plugin-shell/obsidian/feature.ts";
 import { advancedPageSlots } from "@zotlit/plugin-shell/obsidian/setting-pages/advanced.ts";
 
+import { addAttachmentOpenActions } from "./attachment-open/actions.ts";
 import {
   openWithSystem,
   registerFileLinkCapture,
 } from "./attachment-open/capture.ts";
 import { attachmentLink } from "./attachment-open/link.ts";
-import { layerTargetOpener } from "./attachment-open/open-target.ts";
+import { attachmentOpenFileMenu } from "./attachment-open/menu.ts";
+import {
+  layerTargetOpener,
+  PdfTargetReader,
+  TargetOpener,
+} from "./attachment-open/open-target.ts";
+import { openTargetCommand } from "./attachment-open/view-opener.ts";
 import { excerptCacheClearItem } from "./excerpt-image/clear-cache.ts";
+import {
+  ExcerptDisplays,
+  layerExcerptDisplays,
+} from "./excerpt-image/display.ts";
 import { layerExcerptImages } from "./excerpt-image/layer.ts";
 import {
   ExcerptPreparation,
@@ -30,21 +45,13 @@ import {
 import { layerAnnotationImageCli } from "./excerpt-image/register-cli.ts";
 import { layerExcerptRevalidation } from "./excerpt-image/revalidation.ts";
 
-import { addAttachmentOpenActions } from "#obsidian/attachment-open/actions.ts";
 import { bindLiteratureNoteAttachments } from "#obsidian/attachment-open/handle.ts";
-import { attachmentOpenFileMenu } from "#obsidian/attachment-open/menu.ts";
-import {
-  PdfTargetReader,
-  TargetOpener,
-} from "#obsidian/attachment-open/open-target.ts";
-import { openTargetCommand } from "#obsidian/attachment-open/view-opener.ts";
-import { ExcerptDisplays } from "#obsidian/excerpt-image/display.ts";
 import { ExcerptReaders } from "#obsidian/excerpt-image/reader-borrow.ts";
 import { ExcerptImageService } from "#obsidian/excerpt-image/service.ts";
 import { openExcerptStore } from "#obsidian/excerpt-image/store.ts";
 import { annotations as obsidianAnnotations } from "#obsidian/feature.ts";
-import { ReaderConnection } from "#obsidian/reader-connection/service.ts";
 
+/** The Literature Note attachments a command or a view opens, over the built graph. */
 export const literatureNoteAttachmentsOf = ({
   bridge,
   read,
@@ -54,6 +61,7 @@ export const literatureNoteAttachmentsOf = ({
     read(Effect.context<LiteratureNoteServices>()),
   );
 
+/** What the attachment-open commands and their file menu entry read. */
 const attachmentOpenDeps = (ctx: FeatureContext) => ({
   app: ctx.app,
   attachments: literatureNoteAttachmentsOf(ctx),
@@ -63,11 +71,13 @@ const attachmentOpenDeps = (ctx: FeatureContext) => ({
 
 export const annotations = extendFeature(obsidianAnnotations, {
   services: [
+    // Every ZotLit gesture that opens an Attachment, and File Link Capture
+    // for a link Obsidian rendered, decides through this one opener.
     serviceGroup(
       "TargetOpener",
       {
         provides: [TargetOpener],
-        requires: [PdfTargetReader, AttachmentResolver, VaultDisk],
+        requires: [PdfTargetReader, AttachmentResolver],
       },
       layerTargetOpener({
         reader: PdfTargetReader,
@@ -78,7 +88,7 @@ export const annotations = extendFeature(obsidianAnnotations, {
       "ExcerptImages",
       {
         provides: [ExcerptImageService],
-        requires: [ExcerptReaders, FileSystem.FileSystem, ReaderConnection],
+        requires: [ExcerptReaders, FileSystem.FileSystem],
       },
       Layer.unwrap(
         Effect.gen(function* () {
@@ -95,14 +105,17 @@ export const annotations = extendFeature(obsidianAnnotations, {
       "ExcerptPreparation",
       {
         provides: [ExcerptPreparation],
-        requires: [
-          ExcerptImageService,
-          FileSystem.FileSystem,
-          VaultDisk,
-          ZoteroPref,
-        ],
+        requires: [ExcerptImageService, FileSystem.FileSystem, ZoteroPref],
       },
       layerExcerptPreparation,
+    ),
+    serviceGroup(
+      "ExcerptDisplays",
+      {
+        provides: [ExcerptDisplays],
+        requires: [ExcerptImageService, QueryClients],
+      },
+      layerExcerptDisplays,
     ),
   ],
   registrations: [
@@ -136,6 +149,8 @@ export const annotations = extendFeature(obsidianAnnotations, {
         bridge,
       }),
     );
+    // A view's open outlives the tab that started it: the reader may
+    // replace that tab.
     stack.defer(read(ViewRegistry).mount(openTargetCommand));
     return { fileMenu: { "attachment-open": attachmentOpenFileMenu(deps) } };
   },

@@ -1,21 +1,16 @@
-import type { AnnotationOccurrence } from "#worker/citation-index/scan-note.ts";
 import { Stream } from "effect";
-import { SecureRandom } from "effect/crypto";
-import "fake-indexeddb/auto";
 import { deleteDB, openDB } from "idb";
+import "fake-indexeddb/auto";
 import { expect, it } from "vitest";
 
 import { subscribe } from "@zotlit/plugin-kernel/effect-stream.ts";
+
+import { openCitekeyStore, SCANNER_REVISION } from "./store.ts";
 
 import {
   createCitationIndexHarness,
   makeFile,
 } from "#__fixtures__/citation-index/test-harness.ts";
-import { citationDigest } from "#worker/citation-index/citation-anchors.ts";
-import {
-  openCitekeyStore,
-  SCANNER_REVISION,
-} from "#worker/citation-index/store.ts";
 
 it("reads all Annotation Occurrence forms in document order", async () => {
   await using harness = await createCitationIndexHarness({
@@ -29,9 +24,7 @@ it("reads all Annotation Occurrence forms in document order", async () => {
   await harness.index.bridge.runPromise(harness.index.whenIndexed);
 
   expect(
-    await harness.index.bridge.runPromise(
-      harness.index.getAnnotationUses("EFGH6789"),
-    ),
+    harness.index.bridge.runSync(harness.index.getAnnotationUses("EFGH6789")),
   ).toEqual([
     {
       path: "draft.md",
@@ -77,35 +70,20 @@ it("reads all Annotation Occurrence forms in document order", async () => {
     },
   ]);
   expect(
-    await harness.index.bridge.runPromise(
-      harness.index.getAnnotationUses("MISSING1"),
-    ),
+    harness.index.bridge.runSync(harness.index.getAnnotationUses("MISSING1")),
   ).toEqual([]);
 });
 
-it("restores schema v3 Annotation Occurrences with link text without a read", async () => {
-  const appId = SecureRandom.uuidV4Unsafe();
+it("restores schema v2 Annotation Occurrences with link text without a read", async () => {
+  const appId = crypto.randomUUID();
   const name = `${appId}-zotlit-citation-index`;
   const body =
     "[label](zotero://open/library/items/ABCD2345?annotation=EFGH6789)";
-  const stored = await openDB(name, 3, {
+  const stored = await openDB(name, 2, {
     upgrade(db) {
       db.createObjectStore("scans", { keyPath: "path" });
     },
   });
-  const annotations: AnnotationOccurrence[] = [
-    {
-      indexedKey: "EFGH6789",
-      attachmentKey: "ABCD2345",
-      pageLabel: null,
-      form: "labelled",
-      text: "label",
-      position: {
-        start: { line: 0, col: 0, offset: 0 },
-        end: { line: 0, col: 65, offset: 65 },
-      },
-    },
-  ];
   await stored.put("scans", {
     path: "draft.md",
     ...makeFile("draft.md", body).stat,
@@ -114,15 +92,19 @@ it("restores schema v3 Annotation Occurrences with link text without a read", as
     wikilinks: [],
     malformedWikilinks: [],
     malformedAnnotationCitations: [],
-    annotations,
-    citations: [],
-    citationDigest: citationDigest(body, {
-      citations: [],
-      wikilinks: [],
-      malformedWikilinks: [],
-      annotations,
-      malformedAnnotationCitations: [],
-    }),
+    annotations: [
+      {
+        indexedKey: "EFGH6789",
+        attachmentKey: "ABCD2345",
+        pageLabel: null,
+        form: "labelled",
+        text: "label",
+        position: {
+          start: { line: 0, col: 0, offset: 0 },
+          end: { line: 0, col: 65, offset: 65 },
+        },
+      },
+    ],
   });
   stored.close();
   try {
@@ -134,9 +116,7 @@ it("restores schema v3 Annotation Occurrences with link text without a read", as
       },
     );
     expect(
-      await harness.index.bridge.runPromise(
-        harness.index.getAnnotationUses("EFGH6789"),
-      ),
+      harness.index.bridge.runSync(harness.index.getAnnotationUses("EFGH6789")),
     ).toMatchObject([
       { path: "draft.md", occurrence: { text: "label", form: "labelled" } },
     ]);
@@ -184,7 +164,7 @@ it("keeps uses current through edits, identical touches, renames and deletion", 
   await index.bridge.runPromise(index.getDocumentCitationSet(draft));
   expect(changes).toEqual(["draft.md"]);
   expect(
-    await index.bridge.runPromise(index.getAnnotationUses("EFGH6789")),
+    index.bridge.runSync(index.getAnnotationUses("EFGH6789")),
   ).toMatchObject([
     {
       path: "draft.md",
@@ -206,24 +186,22 @@ it("keeps uses current through edits, identical touches, renames and deletion", 
   );
   await index.bridge.runPromise(index.getDocumentCitationSet(draft));
   expect(
-    await index.bridge.runPromise(index.getAnnotationUses("EFGH6789")),
+    index.bridge.runSync(index.getAnnotationUses("EFGH6789")),
   ).toMatchObject([{ path: "other.md" }]);
   expect(
-    await index.bridge.runPromise(index.getAnnotationUses("NEXT2345")),
+    index.bridge.runSync(index.getAnnotationUses("NEXT2345")),
   ).toMatchObject([
     { path: "draft.md", occurrence: { text: "", form: "citation" } },
   ]);
 
   vault.rename(draft, "renamed.md");
   expect(
-    await index.bridge.runPromise(index.getAnnotationUses("NEXT2345")),
+    index.bridge.runSync(index.getAnnotationUses("NEXT2345")),
   ).toMatchObject([{ path: "renamed.md" }]);
   vault.deleteFile(draft);
+  expect(index.bridge.runSync(index.getAnnotationUses("NEXT2345"))).toEqual([]);
   expect(
-    await index.bridge.runPromise(index.getAnnotationUses("NEXT2345")),
-  ).toEqual([]);
-  expect(
-    await index.bridge.runPromise(index.getAnnotationUses("EFGH6789")),
+    index.bridge.runSync(index.getAnnotationUses("EFGH6789")),
   ).toMatchObject([{ path: "other.md" }]);
 });
 
@@ -266,14 +244,10 @@ it.each([
   harness.workspace.layoutReady();
   await harness.index.bridge.runPromise(harness.index.whenIndexed);
   expect(
-    await harness.index.bridge.runPromise(
-      harness.index.getAnnotationUses("EFGH6789"),
-    ),
+    harness.index.bridge.runSync(harness.index.getAnnotationUses("EFGH6789")),
   ).toEqual([]);
   expect(
-    await harness.index.bridge.runPromise(
-      harness.index.getAnnotationUses("NEXT2345"),
-    ),
+    harness.index.bridge.runSync(harness.index.getAnnotationUses("NEXT2345")),
   ).toMatchObject([
     { path: "draft.md", occurrence: { form: "labelled", text: "visible" } },
   ]);
@@ -294,12 +268,10 @@ it("separates personal and group Annotation keys and restores their uses before 
     store: first.store,
   });
   expect(
-    await restored.index.bridge.runPromise(
-      restored.index.getAnnotationUses("EFGH6789"),
-    ),
+    restored.index.bridge.runSync(restored.index.getAnnotationUses("EFGH6789")),
   ).toMatchObject([{ path: "z.md" }]);
   expect(
-    await restored.index.bridge.runPromise(
+    restored.index.bridge.runSync(
       restored.index.getAnnotationUses("EFGH6789g42"),
     ),
   ).toEqual([

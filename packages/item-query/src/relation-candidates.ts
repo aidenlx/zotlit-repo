@@ -6,15 +6,15 @@ import type {
 } from "@zotlit/db/item-query";
 import { readMaxItemID, SCAN_PAGE_SIZE } from "@zotlit/db/item-query";
 
-import type {
-  CandidateFallback,
-  CandidatePlan,
-  CandidateSources,
-} from "./candidate-plan.ts";
 import {
   hasSweep,
   planCandidates,
   readCandidatePlan,
+} from "./candidate-plan.ts";
+import type {
+  CandidateFallback,
+  CandidatePlan,
+  CandidateSources,
 } from "./candidate-plan.ts";
 import type {
   CandidatePageReader,
@@ -24,8 +24,8 @@ import type {
 import type { FilterNode } from "./filter-plan.ts";
 import type { QuerySources } from "./query-sources.ts";
 import type { TargetLibrary } from "./request.ts";
-import type { SweepScope } from "./text-sweep.ts";
 import { readTextSweep } from "./text-sweep.ts";
+import type { SweepScope } from "./text-sweep.ts";
 
 type CandidateSetReader = (
   page: Parameters<CandidatePageReader>[0] & { sweep?: SweepScope },
@@ -37,6 +37,7 @@ type CandidateSetReader = (
 
 type Node = FilterNode<never>;
 
+/** Plan with the sources shared by every loader of this query. */
 export function planDatasetCandidates(
   node: Node,
   sources: Pick<QuerySources, "candidateContext">,
@@ -57,6 +58,7 @@ export function planDatasetCandidates(
   });
 }
 
+/** Keep the dataset's leaf rules single, including inside a Relation List. */
 function planRelatedCandidates(
   node: Node,
   sources: CandidateSources,
@@ -104,14 +106,14 @@ function planRelatedCandidates(
                 libraryID,
                 leaf,
                 budget,
-                limit: parents.length > 0 ? budget + 1 : limit,
+                limit: parents.length ? budget + 1 : limit,
               });
               if (
                 result.exhausted &&
-                (parents.length > 0 || result.itemIDs.length < limit)
+                (parents.length || result.itemIDs.length < limit)
               )
                 return "parent-page-budget-exhausted";
-              if (parents.length === 0) return result.itemIDs;
+              if (!parents.length) return result.itemIDs;
               return yield* ancestorCandidates(result.itemIDs, parents, {
                 libraryID,
                 limit,
@@ -136,10 +138,9 @@ function planRelatedCandidates(
       return read
         ? {
             kind: "leaf",
-            leaf:
-              parents.length > 0
-                ? parentCandidates(read, parents, relationPageBudget)
-                : read,
+            leaf: parents.length
+              ? parentCandidates(read, parents, relationPageBudget)
+              : read,
           }
         : null;
     },
@@ -179,6 +180,11 @@ export const readDatasetCandidates = Effect.fnUntraced(function* (
   });
 });
 
+/**
+ * Page each leaf and retain only distinct ancestors up to the root's cap.
+ * Intersecting ancestor supersets can admit different matching children;
+ * the evaluator still checks the complete predicate on each parent.
+ */
 function parentCandidates(
   read: CandidatePageReader,
   parents: readonly CandidateRelation["readParents"][],
@@ -243,7 +249,7 @@ function relationSelection(node: Node, dataset: CandidateDataset) {
     node.operator === "!" &&
     node.operand.kind === "method" &&
     node.operand.name === "isEmpty" &&
-    node.operand.args.length === 0
+    !node.operand.args.length
   )
     filtered = node.operand.subject;
   if (
@@ -258,6 +264,7 @@ function relationSelection(node: Node, dataset: CandidateDataset) {
     : null;
 }
 
+/** Rebind this lambda's value paths for planning; keep nested bindings local. */
 function elementPredicate(node: Node, dataset: CandidateDataset): Node {
   const path = valuePath(node);
   const field = path === null ? undefined : dataset.filterField(path);
@@ -265,6 +272,8 @@ function elementPredicate(node: Node, dataset: CandidateDataset): Node {
     return { ...node, kind: "field", name: path!, value: field.value };
   const visit = (node: Node) => elementPredicate(node, dataset);
   switch (node.kind) {
+    // Bare fields and Formulas belong to the outer row, never to the element
+    // dataset.
     case "field":
     case "custom-field":
     case "formula":

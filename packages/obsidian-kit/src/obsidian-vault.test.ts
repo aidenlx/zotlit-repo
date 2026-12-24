@@ -1,4 +1,4 @@
-import type { VaultEvent, VaultSource } from "#obsidian-vault.ts";
+import type { VaultEvent } from "#obsidian-vault.ts";
 import { it } from "@effect/vitest";
 import {
   Context,
@@ -10,8 +10,8 @@ import {
   Scope,
   Stream,
 } from "effect";
+import { FileSystemAdapter, TFile } from "obsidian";
 import type { Vault as VaultApi } from "obsidian";
-import { TFile } from "obsidian";
 import { assert, expect, vi } from "vitest";
 
 import { stubService } from "@zotlit/plugin-kernel/__fixtures__/service-stub.ts";
@@ -25,13 +25,9 @@ import { ensureVaultFolder, ensureVaultParentFolder } from "#vault-folder.ts";
 
 const NAMES = ["create", "modify", "rename", "delete"] as const;
 
-function appVault(source: VaultSource): VaultApi {
-  return source as VaultApi;
-}
-
+/** The layer built on a Scope of its own, closed with the case's Scope. */
 const open = Effect.fnUntraced(function* (layer: Layer.Layer<Vault>) {
-  const scopeResult = yield* Effect.scope;
-  const scope = yield* Scope.fork(scopeResult);
+  const scope = yield* Scope.fork(yield* Effect.scope);
   const context = yield* Layer.buildWithScope(layer, scope);
   return { scope, vault: Context.get(context, Vault) };
 });
@@ -61,24 +57,18 @@ it.effect("reads the live layer's vault from ObsidianApp", () =>
           Layer.succeed(
             ObsidianApp,
             stubService<ObsidianApp["Service"]>("ObsidianApp", {
-              vault: appVault(source),
+              vault: source as unknown as VaultApi,
             }),
           ),
         ),
       ),
     );
-    const fileByPath = yield* vault.getFileByPath("a.md");
-    expect(fileByPath).toBe(note);
-    const missingFile = yield* vault.getFileByPath("b.md");
-    expect(missingFile).toBeNull();
-    const folderByPath = yield* vault.getFolderByPath("notes");
-    expect(folderByPath).toBe(folder);
-    const fileAsFolder = yield* vault.getFolderByPath("a.md");
-    expect(fileAsFolder).toBeNull();
-    const readResult = yield* vault.read(note);
-    expect(readResult).toBe("text");
-    const cachedRead = yield* vault.cachedRead(note);
-    expect(cachedRead).toBe("text");
+    expect(yield* vault.getFileByPath("a.md")).toBe(note);
+    expect(yield* vault.getFileByPath("b.md")).toBeNull();
+    expect(yield* vault.getFolderByPath("notes")).toBe(folder);
+    expect(yield* vault.getFolderByPath("a.md")).toBeNull();
+    expect(yield* vault.read(note)).toBe("text");
+    expect(yield* vault.cachedRead(note)).toBe("text");
   }),
 );
 
@@ -89,8 +79,7 @@ it.effect(
       const source = new MemoryVault();
       source.contents.set("raw.md", "on disk");
       const { vault } = yield* open(layerVaultFrom(source));
-      const path = yield* vault.readPath("raw.md");
-      expect(path).toBe("on disk");
+      expect(yield* vault.readPath("raw.md")).toBe("on disk");
       const error = yield* Effect.flip(vault.readPath("gone.md"));
       expect(error).toMatchObject({
         _tag: "FileNotFound",
@@ -119,14 +108,54 @@ it.effect("fails any other adapter rejection with VaultError", () =>
   }),
 );
 
+it.effect(
+  "gives a file-system vault's full paths and adds a file written to disk",
+  () =>
+    Effect.gen(function* () {
+      const source = new MemoryVault();
+      const reconcileInternalFile = vi.fn(async (_path: string) => {});
+      Object.assign(source, {
+        adapter: Object.assign(new FileSystemAdapter(), {
+          getFullPath: (path: string) => `/vault/${path}`,
+          reconcileInternalFile,
+        }),
+      });
+      const { vault } = yield* open(layerVaultFrom(source));
+      expect(yield* vault.fullPath("Images/a.png")).toBe("/vault/Images/a.png");
+      yield* vault.reconcileFile("Images/a.png");
+      expect(reconcileInternalFile).toHaveBeenCalledExactlyOnceWith(
+        "Images/a.png",
+      );
+      const rejected = new Error("not a file");
+      reconcileInternalFile.mockRejectedValueOnce(rejected);
+      expect(yield* Effect.flip(vault.reconcileFile("b.png"))).toMatchObject({
+        _tag: "VaultError",
+        operation: "reconcileFile",
+        path: "b.png",
+        cause: rejected,
+      });
+    }),
+);
+
+it.effect("gives no full path, and adds no file, off a file system", () =>
+  Effect.gen(function* () {
+    const { vault } = yield* open(layerVaultFrom(new MemoryVault()));
+    expect(yield* vault.fullPath("a.png")).toBeNull();
+    expect(yield* Effect.flip(vault.reconcileFile("a.png"))).toMatchObject({
+      _tag: "VaultError",
+      operation: "reconcileFile",
+      path: "a.png",
+    });
+  }),
+);
+
 it.effect("lists the vault's Markdown files", () =>
   Effect.gen(function* () {
     const source = new MemoryVault();
     const note = Object.assign(source.add("a.md"), { extension: "md" });
     Object.assign(source.add("b.pdf"), { extension: "pdf" });
     const { vault } = yield* open(layerVaultFrom(source));
-    const markdownFiles = yield* vault.getMarkdownFiles;
-    expect(markdownFiles).toEqual([note]);
+    expect(yield* vault.getMarkdownFiles).toEqual([note]);
   }),
 );
 
@@ -136,8 +165,7 @@ it.effect("writes through process, create and trash", () =>
     const { vault } = yield* open(layerVaultFrom(source));
     const note = yield* vault.create("a.md", "one");
     expect(source.getFileByPath("a.md")).toBe(note);
-    const processResult = yield* vault.process(note, (text) => `${text} two`);
-    expect(processResult).toBe("one two");
+    expect(yield* vault.process(note, (text) => `${text} two`)).toBe("one two");
     expect(source.contents.get("a.md")).toBe("one two");
     yield* vault.trash(note, false);
     expect(source.trashed).toEqual([note]);
@@ -236,6 +264,7 @@ it.effect(
   () =>
     Effect.gen(function* () {
       const source = new MemoryVault();
+      // The cache does not hold `A.md`; a case-insensitive disk still refuses it.
       const refused = new Error("File already exists.");
       vi.spyOn(source, "create").mockRejectedValueOnce(refused);
       const { vault } = yield* open(layerVaultFrom(source));
@@ -267,14 +296,13 @@ it.effect("streams the events of every name in Obsidian's order", () =>
     source.modify(note, "text");
     source.remove("b.md");
     const tags = [];
-    for (let i = 0; i < 4; i++) {
-      const item = yield* Queue.take(received);
-      tags.push(item);
-    }
+    for (let i = 0; i < 4; i++) tags.push(yield* Queue.take(received));
     expect(tags).toEqual(["create", "rename", "modify", "delete"]);
   }),
 );
 
+// A consumer that joins these events with another source's relies on this:
+// the event reaches it before Obsidian's next callback runs.
 it.effect(
   "hands each event to an idle consumer inside Obsidian's callback",
   () =>

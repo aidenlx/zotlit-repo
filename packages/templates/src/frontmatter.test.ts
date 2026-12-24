@@ -1,12 +1,12 @@
 import { describe, expect, it } from "vitest";
 
-import type { FrontmatterField } from "./frontmatter.ts";
 import {
   compileFrontmatterFields,
   compileManagedFrontmatterEntries,
   evalFrontmatterFields,
   evalManagedFrontmatterEntries,
 } from "./frontmatter.ts";
+import type { FrontmatterField } from "./frontmatter.ts";
 import { createLiquidEngine } from "./liquid.ts";
 import type { ManagedFrontmatterEntry } from "./literature-note-template.ts";
 
@@ -268,6 +268,8 @@ describe("document Managed Frontmatter entries", () => {
     expect(result.values).toEqual([
       { key: "working", merge: "replace", value: "A Study", position: 3 },
     ]);
+    // Each error carries the list position of the entry that raised it, which
+    // is how a host marks the row it belongs to.
     expect(
       result.errors.map(({ key, position }) => ({ key, position })),
     ).toEqual([

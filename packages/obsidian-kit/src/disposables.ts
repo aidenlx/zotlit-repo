@@ -1,4 +1,4 @@
-// oxlint-disable max-params -- the wrappers keep the parameter lists of Obsidian's register APIs
+// oxlint-disable max-params
 
 import type { KeymapEventListener, Modifier, Scope } from "obsidian";
 
@@ -16,38 +16,46 @@ export function registerKeymap(
   return disposable(() => scope.unregister(handler));
 }
 
+export function registerInterval(id: number): Disposable {
+  return disposable(() => window.clearInterval(id));
+}
+
 export function registerDomEvent<K extends keyof WindowEventMap>(
   el: Window,
   type: K,
-  callback: (this: HTMLElement, ev: WindowEventMap[K]) => unknown,
+  callback: (this: HTMLElement, ev: WindowEventMap[K]) => any,
   options?: boolean | AddEventListenerOptions,
 ): Disposable;
 export function registerDomEvent<K extends keyof DocumentEventMap>(
   el: Document,
   type: K,
-  callback: (this: HTMLElement, ev: DocumentEventMap[K]) => unknown,
+  callback: (this: HTMLElement, ev: DocumentEventMap[K]) => any,
   options?: boolean | AddEventListenerOptions,
 ): Disposable;
 export function registerDomEvent<K extends keyof HTMLElementEventMap>(
   el: HTMLElement,
   type: K,
-  callback: (this: HTMLElement, ev: HTMLElementEventMap[K]) => unknown,
+  callback: (this: HTMLElement, ev: HTMLElementEventMap[K]) => any,
   options?: boolean | AddEventListenerOptions,
 ): Disposable;
 export function registerDomEvent(
   el: Window | Document | HTMLElement,
   type: string,
-  callback: (this: HTMLElement, ev: Event) => unknown,
+  callback: (this: HTMLElement, ev: Event) => any,
   options?: boolean | AddEventListenerOptions,
 ): Disposable {
   el.addEventListener(type, callback, options);
   return disposable(() => el.removeEventListener(type, callback, options));
 }
 
+/**
+ * Register a window event for the window that owns `el`, and follow `el` when
+ * Obsidian moves its view into or out of a pop-out window.
+ */
 export function registerMigratingWindowEvent<K extends keyof WindowEventMap>(
   el: HTMLElement,
   type: K,
-  callback: (this: HTMLElement, ev: WindowEventMap[K]) => unknown,
+  callback: (this: HTMLElement, ev: WindowEventMap[K]) => any,
 ): Disposable {
   let event = registerDomEvent(el.win, type, callback);
   const stopMigration = el.onWindowMigrated((win) => {

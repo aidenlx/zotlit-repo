@@ -1,3 +1,4 @@
+import type { NoteScanRecord } from "#core/citation-index/scan-note.ts";
 import type { OpenDocuments } from "#core/citation-text/open-documents.ts";
 import type {
   Citation,
@@ -5,8 +6,6 @@ import type {
   DocumentCitationSet,
 } from "#obsidian/citation-index/service.ts";
 import type { RenderPresentation } from "#obsidian/pandoc/render-cache.ts";
-import type { CitationShifts } from "#worker/citation-index/citation-anchors.ts";
-import type { NoteScanRecord } from "#worker/citation-index/scan-note.ts";
 import { QueryObserver } from "@tanstack/query-core";
 import {
   Cause,
@@ -19,8 +18,9 @@ import {
   Stream,
   SubscriptionRef,
 } from "effect";
-import type { CachedMetadata, TFile } from "obsidian";
+import type { TFile } from "obsidian";
 
+// The formatted text of one document's Citations, held for every surface that shows them.
 import type { CslItemData } from "@zotlit/db";
 import { obsidianEvents } from "@zotlit/obsidian-kit/effect-obsidian-events.ts";
 import { MetadataCache } from "@zotlit/obsidian-kit/obsidian-metadata-cache.ts";
@@ -46,12 +46,12 @@ import {
 import type { ScannedPandocCitation } from "@zotlit/templates/pandoc-citation";
 import { DbUnavailable } from "@zotlit/zotero-reads/contract/rpc.ts";
 
+import { citationKey, presentedCitationEqual } from "./present.ts";
 import type {
   CitationSource,
   DocumentCitations,
   FormattedOccurrence,
 } from "./present.ts";
-import { citationKey, presentedCitationEqual } from "./present.ts";
 
 import { mapsEqual } from "#core/citation-text/maps-equal.ts";
 import { CitationLookup } from "#obsidian/citation-index/lookup-service.ts";
@@ -64,23 +64,38 @@ import {
 import { holdsNote } from "#obsidian/pandoc/inline-content.tsx";
 import { ProfileStyles } from "#obsidian/pandoc/profile-styles.ts";
 import { BibliographyRender } from "#obsidian/pandoc/render-cache.ts";
-import { shiftedStart } from "#worker/citation-index/citation-anchors.ts";
 
 export { type DocumentCitations } from "./present.ts";
 
+/**
+ * The key prefix every document's citation text is held under; the vault path
+ * of the document completes it.
+ *
+ * Text is retained while its document is open in a workspace leaf: a document
+ * the author keeps open answers from what it holds however long the pause.
+ * Any other document's text, an embed's included, expires {@link TEXT_GC_TIME}
+ * after its last read, and the key is dropped at once
+ * when the file it names is deleted. Each document's text carries its captured
+ * Citation Lookup answer, so no answer outlives the documents shown.
+ */
 const CITATION_TEXT = "citation-text";
 
+/** How long the text of a document no longer open stays held. */
 const TEXT_GC_TIME = Duration.toMillis(Duration.minutes(5));
 
+/** What a citation shows in place of a note where no serial stands for one. */
 const NO_SERIALS: readonly undefined[] = [];
 
 export type CitationTextEvent =
+  /** What is held for one document changed or went stale. */
   | { readonly type: "changed"; readonly path: string }
+  /** One document read committed, including an equal or failed read. */
   | {
       readonly type: "settled";
       readonly path: string;
       readonly held: Held<DocumentCitations> | null;
     }
+  /** Every document's citation text went stale; a surface showing it asks again. */
   | { readonly type: "invalidated" };
 
 export interface CitationTextState {
@@ -88,6 +103,29 @@ export interface CitationTextState {
   readonly stopped: boolean;
 }
 
+/**
+ * Formats literal and wikilink Citations in the context of the complete
+ * Document Citation Set, and hands the same answer to every surface that
+ * shows that document — the reading view's post-processors and the editor's widgets alike.
+ *
+ * Text is keyed by occurrence: under a position-dependent Citation and
+ * References Style two occurrences of one source read differently, each showing
+ * the text the engine produced for it. A surface holding no coordinate for the
+ * occurrence it shows reads the source's first-occurrence text.
+ *
+ * A wikilink Citation is formatted from the Pandoc source the exporter would
+ * write it as, which is the very source the equivalent Citation Cluster
+ * carries; the two syntaxes therefore share one render.
+ *
+ * Text comes from the plugin-wide bibliography render cache, which is also the
+ * References Sidebar's source, so all three surfaces agree on the References
+ * Style and go stale together. With no engine installed there is no formatted
+ * text, so every surface keeps native source presentation. Item summaries stay
+ * available for navigation labels.
+ *
+ * Nothing is read eagerly: a surface asks for a document, and asks again when
+ * {@link CitationTextEvent} says what it holds no longer stands.
+ */
 export class CitationText extends Context.Service<
   CitationText,
   {
@@ -118,8 +156,7 @@ export const layerCitationText = (open?: OpenDocuments) =>
       const renders = yield* BibliographyRender;
       const profiles = yield* ProfileStyles;
       const queries = yield* QueryClients;
-      const scopeResult = yield* Scope.Scope;
-      const scope = yield* Scope.fork(scopeResult);
+      const scope = yield* Scope.fork(yield* Scope.Scope);
       const bridge = yield* scopedBridge.pipe(Scope.provide(scope));
       const fileAt = (path: string) => vault.getFileByPath(path);
       const openPaths = Effect.suspend(() =>
@@ -131,9 +168,8 @@ export const layerCitationText = (open?: OpenDocuments) =>
                 new Set(views.flatMap(({ file }) => (file ? [file.path] : []))),
             ),
       );
+      /** Releases for the pins that keep each open document's text held. */
       const pins = new Map<string, () => void>();
-      const frontmatters = new Map<string, string>();
-      const anchorsOf = new Map<string, string>();
       let stopped = false;
       const state = yield* SubscriptionRef.make<CitationTextState>({
         startup: "ready",
@@ -155,6 +191,7 @@ export const layerCitationText = (open?: OpenDocuments) =>
           ? Effect.logDebug(message)
           : Effect.logWarning(message)
         ).pipe(Effect.annotateLogs(fields), withLogCategory("citation-text"));
+      // Stop work before the child scope removes subscriptions and releases pins.
       yield* Effect.addFinalizer(() =>
         Effect.sync(() => {
           stopped = true;
@@ -173,6 +210,15 @@ export const layerCitationText = (open?: OpenDocuments) =>
         ),
       );
 
+      /**
+       * The citations held for one document, for a caller that cannot wait — the
+       * editor builds its decorations synchronously.
+       *
+       * The peek resolves the file and starts the first or replacement read. A
+       * stale answer stays available while that read runs.
+       *
+       * @returns null while the first read is pending.
+       */
       const peek = Effect.fn("CitationText.peek")(function* (path: string) {
         if (stopped) return null;
         if ((yield* fileAt(path)) === null) {
@@ -189,23 +235,40 @@ export const layerCitationText = (open?: OpenDocuments) =>
         return yield* queries.peek<DocumentCitations>(documentKey(path));
       });
 
+      /**
+       * The citations of one document once the read behind them stands, for a
+       * caller that can wait — the Citation Popover fills asynchronously and shows
+       * the final answer rather than an intermediate one.
+       *
+       * @param signal ends the wait; the shared read runs on for every other
+       *   surface that joined it.
+       * @returns null where the document is gone or its read failed.
+       */
       const read = Effect.fn("CitationText.read")(function* (path: string) {
         if (stopped) return null;
         const text = yield* queries.read(documentKey(path), ({ signal }) =>
           bridge.runPromise(readPath(path), { signal }),
         );
+        // A file deleted while its read ran holds nothing: the path is resolved
+        // again here, because the read may have started before the file went.
         if (stopped) return null;
         if ((yield* fileAt(path)) !== null) return text;
         drop(path);
         return null;
       });
 
+      /**
+       * Marks one document's text stale, or every document's where no path names
+       * one, and announces the scope the drop reached.
+       */
       const invalidate = Effect.fn("CitationText.invalidate")(function* (
         path?: string,
       ) {
         if (stopped) return;
         const queryKey =
           path === undefined ? [CITATION_TEXT] : documentKey(path);
+        // A document nothing has read stays quiet: an edit anywhere else in the
+        // vault reaches no surface that shows citation text.
         if (
           path !== undefined &&
           queries.client.getQueryState(queryKey) === undefined
@@ -217,38 +280,20 @@ export const layerCitationText = (open?: OpenDocuments) =>
         else emit({ type: "changed", path });
       });
 
-      const shift = Effect.fn("CitationText.shift")(function* (
-        path: string,
-        shifts: CitationShifts,
-      ) {
-        if (stopped) return;
-        const queryKey = documentKey(path);
-        const state = queries.client.getQueryState<DocumentCitations>(queryKey);
-        if (state === undefined) return;
-        const moved =
-          state.fetchStatus === "idle" &&
-          state.data !== undefined &&
-          anchorsOf.get(path) === shifts.from
-            ? shiftedCitations(state.data, shifts.runs)
-            : null;
-        if (moved === null) return yield* invalidate(path);
-        anchorsOf.set(path, shifts.to);
-        queries.client.setQueryData(queryKey, moved);
-      });
-
-      function frontmatterChanged(path: string, cache: CachedMetadata) {
-        const held = frontmatters.get(path);
-        return held !== undefined && held !== frontmatterOf(cache);
-      }
-
+      /** Releases what one vault path holds, which a file no longer there must. */
       function drop(path: string): void {
-        frontmatters.delete(path);
-        anchorsOf.delete(path);
+        // The pin observes the query the removal discards; an open document pins
+        // its next query on the following workspace change.
         pins.get(path)?.();
         pins.delete(path);
         queries.client.removeQueries({ queryKey: documentKey(path) });
       }
 
+      /**
+       * Keeps each open document's text out of garbage collection and lets a
+       * closed one expire. A pin is a disabled observer: it holds the query
+       * without reading, and every read still starts from a surface's ask.
+       */
       const pinOpenDocuments = Effect.fn("CitationText.pinOpenDocuments")(
         function* () {
           if (stopped) return;
@@ -273,12 +318,17 @@ export const layerCitationText = (open?: OpenDocuments) =>
         },
       );
 
+      /**
+       * The document read, as the query behind one vault path runs it. The path is
+       * resolved on every run, so a read asked again after a cancellation reads the
+       * file the path names now — and reads nothing where it names none.
+       */
       const readPath = Effect.fn("CitationText.readPath")(function* (
         path: string,
       ) {
         const file = yield* fileAt(path);
         if (file === null)
-          return yield* FileNotFound.make({ path, cause: undefined });
+          return yield* new FileNotFound({ path, cause: undefined });
         return yield* readDocument(file).pipe(
           Effect.tapError((error) =>
             log("warn", "Cannot read the citations of a document", {
@@ -289,20 +339,29 @@ export const layerCitationText = (open?: OpenDocuments) =>
         );
       });
 
+      /**
+       * A style that numbers counts citations across the whole document, so every
+       * citation the document writes goes to the render — not only the ones one
+       * surface holds. A citation naming a key that reaches no Zotero Item stays
+       * out: citeproc has nothing to format it from, and it falls back to what the
+       * author wrote.
+       *
+       * The read waits for the Note Index to finish its first scan and for the
+       * citekey resolution snapshot to complete a successful rebuild. A document
+       * opened during startup is never answered against an index or snapshot that still
+       * resolves nothing. That wait is what lets the drops below listen for moved
+       * mappings alone rather than for every rescan.
+       */
       const readDocument = Effect.fn("CitationText.readDocument")(function* (
         file: TFile,
       ) {
         yield* notes.whenIndexed;
-        const {
-          source: body,
-          citations: scanned,
-          anchors,
-          set,
-        } = yield* index.getCitationDocument(file);
+        const { facts, set } = yield* index.getParsedDocument(file);
+        const { source: body, record } = facts;
         const wikilinks = yield* wikilinkCitations(file, body, set);
         const literal = worksByCitekey(set.citations);
         if (set.database === "unreadable")
-          return yield* DbUnavailable.make({
+          return yield* new DbUnavailable({
             message: "The Zotero database cannot be read",
           });
         const works = new Map(
@@ -320,10 +379,11 @@ export const layerCitationText = (open?: OpenDocuments) =>
           }),
         );
 
+        // Every admitted syntax contributes to the same document render context.
         const placed = [
           ...literalCitations({
             body,
-            scanned,
+            scanned: record.citations,
             occurrences: set.occurrences,
             works: literal,
           }),
@@ -355,19 +415,31 @@ export const layerCitationText = (open?: OpenDocuments) =>
                       : { label: "p.", value: occurrence.pageLabel },
                 },
               ]),
+              // Held under the link's own source, which is what a surface
+              // that shows the link as a citation reads it by.
               complete: true,
             });
           }
         }
         citations.sort((a, b) => a.start - b.start);
         const sources = citations.map(({ renderSource }) => renderSource);
+        // A citation source names each work by its Indexed Key, which is the one
+        // CSL id a Pandoc citekey can spell; the bibliography addresses the same
+        // work by the item identity its own render carries.
         const items = [...works].map(([indexedKey, { csl }]) => ({
           ...csl,
           id: indexedKey,
         }));
 
+        // What this document renders under, whole — the style, the Citation
+        // Locale, and the works it cites in the order it cites them — read through
+        // the one boundary the References Sidebar and the Citation Popover read it
+        // through, so the digits inline are the digits their lists show.
+        //
+        // A document whose own presentation property names nothing at all renders
+        // nothing: its citations keep the source the author wrote, rather than
+        // reading as though a vault selection were what the note declared.
         const cache = yield* metadata.fileCache(file);
-        frontmatters.set(file.path, frontmatterOf(cache));
         const loaded = yield* profiles.loaded;
         const resolved =
           loaded && cache?.frontmatter?.[FIELD_ZOTERO_NOTE_KEY] !== undefined
@@ -387,6 +459,9 @@ export const layerCitationText = (open?: OpenDocuments) =>
           presentation === null
             ? null
             : yield* renders.readCitations(sources, items, { presentation });
+        // A style whose citations are footnotes leaves a note in the rendered
+        // content, which no surface can show. That output — not the style — is
+        // what puts the whole document on Entry Serials.
         const entrySerials =
           rendered?.some(({ content }) => holdsNote(content)) ?? false;
         const serials =
@@ -396,11 +471,18 @@ export const layerCitationText = (open?: OpenDocuments) =>
               })
             : null;
 
+        // Each occurrence keeps the text rendered for its own place in the
+        // document, which is what a position-dependent style renders differently
+        // from one occurrence of a source to the next. The render answers in the
+        // document order the sources went out in, so every identity's occurrences
+        // are collected in that order too.
         const formatted = new Map<string, FormattedOccurrence[]>();
         if (rendered?.length === citations.length) {
           rendered.forEach((text, index) => {
             const { identity, start, complete } = citations[index]!;
             if (!complete) return;
+            // One slot per work the citation names, in the order it names them,
+            // whichever mode it names each of them in.
             const occurrence: FormattedOccurrence = {
               start,
               text,
@@ -415,7 +497,6 @@ export const layerCitationText = (open?: OpenDocuments) =>
             else occurrences.push(occurrence);
           });
         }
-        anchorsOf.set(file.path, anchors);
         yield* log("debug", "Document citations read", {
           path: file.path,
           citations: sources.length,
@@ -444,6 +525,22 @@ export const layerCitationText = (open?: OpenDocuments) =>
         };
       });
 
+      /**
+       * The Entry Serial of each cited work, by the Indexed Key its citations name
+       * it under.
+       *
+       * A serial is a work's place in the References Sidebar's list, so it is read
+       * off the very bibliography that sidebar shows: the same works in the same
+       * order, which the render cache answers for both surfaces from one render.
+       *
+       * @param items the document's ordered citation set, as the Citation
+       *   Presentation boundary computed it.
+       * @param works the cited works by Indexed Key, which is what each rendered
+       *   entry's own item identity is read back as.
+       * @returns the serials by Indexed Key; a work the bibliography rendered no
+       *   entry for is absent, and every work is absent when no bibliography could
+       *   be rendered at all, which shows the citation a ⚠ in each slot.
+       */
       const readSerials = Effect.fn("CitationText.readSerials")(function* (
         items: readonly CslItemData[],
         works: ReadonlyMap<string, CitedItem>,
@@ -467,6 +564,13 @@ export const layerCitationText = (open?: OpenDocuments) =>
         return serials;
       });
 
+      /**
+       * The Citations one document's Literature Note wikilinks write, each as the
+       * Pandoc source the exporter would write it as.
+       *
+       * Membership and resolved works come from the Document Citation Set;
+       * the body supplies the separators between admitted links.
+       */
       const wikilinkCitations = Effect.fn("CitationText.wikilinkCitations")(
         function* (
           file: TFile,
@@ -528,6 +632,8 @@ export const layerCitationText = (open?: OpenDocuments) =>
       yield* Effect.gen(function* () {
         queries.client.setQueryDefaults([CITATION_TEXT], {
           gcTime: TEXT_GC_TIME,
+          // An equal re-read keeps the identity the surfaces hold, so nothing
+          // repaints for text that reads the same.
           structuralSharing: (held, next) =>
             held !== undefined &&
             documentCitationsEqual(
@@ -547,11 +653,11 @@ export const layerCitationText = (open?: OpenDocuments) =>
         yield* intake
           .consume(() => pinOpenDocuments())
           .pipe(Effect.forkScoped({ startImmediately: true }));
+        // A locator or prefix can change without moving the indexed citekeys.
+        // Metadata changes therefore invalidate this document's render too.
         yield* forkEach(metadata.changes, (event) => {
-          if (event._tag === "changed") {
-            if (frontmatterChanged(event.file.path, event.cache))
-              return invalidate(event.file.path);
-          } else if (event._tag === "deleted") drop(event.file.path);
+          if (event._tag === "changed") return invalidate(event.file.path);
+          else if (event._tag === "deleted") drop(event.file.path);
         });
         const reopen = intake.callback("open");
         if (open) {
@@ -559,6 +665,8 @@ export const layerCitationText = (open?: OpenDocuments) =>
             Effect.sync(() => open.subscribe(reopen)),
           );
         } else {
+          // A leaf opening, closing or moving can change the open documents;
+          // a rename moves one to a new path without a layout change.
           yield* forkEach(
             filterTag(workspace.changes, "layout-change", "file-open"),
             () => reopen(),
@@ -577,15 +685,16 @@ export const layerCitationText = (open?: OpenDocuments) =>
         });
         yield* forkEach(index.events, (event) => {
           if (event.type === "membership-changed") return invalidate();
-          else if (event.type === "changed")
-            return event.shifts
-              ? shift(event.path, event.shifts)
-              : invalidate(event.path);
+          else if (event.type === "changed") return invalidate(event.path);
         });
+        // A moved Literature Note or the first Full Scan can change the Item
+        // a wikilink resolves to across every document.
         yield* forkEach(notes.changes, (event) => {
           if (event.type === "changed" || event.type === "indexed")
             return invalidate();
         });
+        // A rebuilt lookup snapshot can change literal keys and the native
+        // citation key carried by a wikilink's Literature Note.
         let revision = (yield* lookup.current).revision;
         yield* forkEach(lookup.changes, (next) => {
           if (revision === next.revision) return;
@@ -595,6 +704,8 @@ export const layerCitationText = (open?: OpenDocuments) =>
         yield* forkEach(renders.events, (event) => {
           if (event._tag === "invalidated") return invalidate();
         });
+        // Install every subscription before this fallible host read. A later
+        // workspace event can retry the pins if the initial read fails.
         yield* pinOpenDocuments();
       }).pipe(
         Scope.provide(scope),
@@ -625,54 +736,50 @@ export const layerCitationText = (open?: OpenDocuments) =>
     }),
   );
 
-function frontmatterOf(cache: CachedMetadata | null): string {
-  return JSON.stringify(cache?.frontmatter ?? null);
-}
-
-function shiftedCitations(
-  held: DocumentCitations,
-  runs: CitationShifts["runs"],
-): DocumentCitations | null {
-  const formatted = new Map<string, FormattedOccurrence[]>();
-  for (const [identity, occurrences] of held.formatted) {
-    const moved: FormattedOccurrence[] = [];
-    for (const occurrence of occurrences) {
-      const start = shiftedStart(runs, occurrence.start);
-      if (start === undefined) return null;
-      moved.push({ ...occurrence, start });
-    }
-    formatted.set(identity, moved);
-  }
-  return { ...held, formatted };
-}
-
+/** The key one document's citation text is held under. */
 function documentKey(path: string): [string, string] {
   return [CITATION_TEXT, path];
 }
 
+/** The vault path a {@link documentKey} names. */
 function pathOf(key: readonly unknown[]): string {
   return String(key[1]);
 }
 
+/** One cited work, as the render and the display surfaces read it. */
 interface CitedItem {
+  /** The work as the engine reads it, its `id` the item identity a bibliography entry carries. */
   csl: CslItemData;
+  /** `Creators (Year)`, the navigation label of every citekey naming this work. */
   summary: string;
 }
 
+/** One Citation of a document, at the offset the document writes it. */
 interface PlacedCitation extends CitationSource {
   parsed: ScannedPandocCitation;
   start: number;
+  /** The Indexed Key each of `keys` names, or `null` for one naming no Item. */
   works: (string | null)[];
+  /** {@link citationKey} of the Citation, as the surface showing it holds it. */
   identity: string;
 }
 
+/** One engine input and whether its output may replace the native source. */
 interface RenderContextCitation {
+  /** {@link PlacedCitation.identity} */
   identity: string;
+  /** {@link PlacedCitation.start} */
   start: number;
   renderSource: string;
   complete: boolean;
 }
 
+/**
+ * @param cited the document's Citations, across all admitted syntaxes.
+ * @returns the Item each literal citekey names. One spelling names one Item —
+ *   the citekey resolution snapshot decides which — so one entry answers for
+ *   every occurrence of it.
+ */
 function worksByCitekey(cited: readonly Citation[]): Map<string, string> {
   const works = new Map<string, string>();
   for (const { indexedKey, occurrences } of cited) {
@@ -684,6 +791,11 @@ function worksByCitekey(cited: readonly Citation[]): Map<string, string> {
   return works;
 }
 
+/**
+ * The literal Citation Clusters of a document body, in document order.
+ *
+ * The work map names the Item each literal citekey resolves to.
+ */
 function literalCitations({
   body,
   scanned,
@@ -709,6 +821,8 @@ function literalCitations({
         start,
         source,
         parsed,
+        // The works below say what this citation renders from; they stay out
+        // of its identity, because one literal spelling names one Item.
         identity: citationKey({ source }),
         keys: keys.map((key) => ({
           citekey: key.citekey,
@@ -720,6 +834,12 @@ function literalCitations({
     });
 }
 
+/**
+ * Keeps every resolved item in CSL's document context, naming each by the Item
+ * it cites rather than by the citekey the source spells it with. A partial
+ * Citation Cluster enters that context with only its resolved members, while
+ * its output is discarded so the author still sees the complete native source.
+ */
 function renderContextCitation(
   citation: PlacedCitation,
   works: ReadonlyMap<string, CitedItem>,

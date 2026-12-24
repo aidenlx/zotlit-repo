@@ -1,16 +1,11 @@
+import type { ItemQueryAnswer, ItemQueryJob } from "#contract/item-query.ts";
 import type {
-  ItemQueryAnswer,
-  ItemQueryJob,
-  ItemQueryTypedJob,
-} from "#contract/item-query.ts";
-import type {
-  QueryAnswerPart,
-  QueryFailed,
   ReadsConfig,
+  SegmenterBinary,
   WorkLabelSource,
 } from "#contract/rpc.ts";
-import type { DbUnavailable } from "#contract/rpc.ts";
-import type { SourceIdentity } from "#contract/source-identity.ts";
+// The ZoteroReads handler layer: each operation composes @zotlit/db query functions over a borrowed Connection.
+import { chunk } from "@std/collections/chunk";
 import {
   Cause,
   Effect,
@@ -19,21 +14,18 @@ import {
   FiberMap,
   FileSystem,
   Layer,
-  Option,
   Ref,
-  Schema,
   Scope,
   Semaphore,
   Stream,
 } from "effect";
-import { SecureRandom } from "effect/crypto";
 
 import {
+  CollectionCache,
   fetchAnnotationSources,
   fetchAttachmentSources,
   fetchItemFacets,
   fetchNoteSource,
-  hydrationReadBytes,
   getAccountUserID,
   getAnnotationsByKey,
   getAnnotationsByParent,
@@ -61,84 +53,120 @@ import {
   getNoteItemIDsByLibrary,
   getNoteRefsByItemIDs,
   getRelatedKeysByItemID,
+  getZoteroIdentity,
   getZoteroDatabaseIdentity,
   isChildItemFields,
   resolveIndexedKeyLibrary,
 } from "@zotlit/db";
-import type { Attachment, Item, ZoteroDatabase } from "@zotlit/db";
-import { cannotFail } from "@zotlit/shared/cannot-fail";
-import {
-  onlineReadLimits,
-  payloadMemoryBytes,
-} from "@zotlit/shared/worker-memory";
+import type {
+  Attachment,
+  GroupIDMemo,
+  Item,
+  TagMemo,
+  ZoteroDatabase,
+} from "@zotlit/db";
+import { ItemIndex, layerItemIndex } from "@zotlit/item-lookup";
+import { exportItemSnapshot } from "@zotlit/workbench/snapshot";
 
-import { withChangedItems } from "./changed-items.ts";
 import { CITEKEY_WINDOW, makeCitationLookup } from "./citation-lookup.ts";
-import { Connection, read, toDbUnavailable } from "./connection.ts";
+import { Connection, read } from "./connection.ts";
 import { readIndexedItemIDs } from "./item-scan.ts";
-import { ItemSearch } from "./item-search.ts";
-import {
-  hydrationPageCosts,
-  itemsByIndexedKeys,
-} from "./items-by-indexed-keys.ts";
+import { layerConnectionItemSource } from "./item-source.ts";
+import { itemsByIndexedKeys } from "./items-by-indexed-keys.ts";
 import { listCollectionChoices } from "./membership.ts";
-import type { SnapshotRevision } from "./snapshot/export.ts";
-import { exportItemSnapshot } from "./snapshot/export.ts";
+import { layerSegmenterBinaryReader } from "./segmenter.ts";
+import type { ReadSegmenter } from "./segmenter.ts";
 
 import {
-  ReadTooLarge,
+  DbUnavailable,
   SnapshotExpired,
   SnapshotId,
   ZoteroReads,
 } from "#contract/rpc.ts";
 
-const isReadTooLarge = Schema.is(ReadTooLarge);
-
+/** The collection queries `ScopeItemIDs` runs, per kind. */
 const COLLECTION_SCOPE_QUERIES = {
   "literature-items": getIndexedItemIDsByCollection,
   notes: getNoteItemIDsByCollection,
 } as const;
 
-interface QueryRead {
-  readonly budgetBytes?: number;
-  readonly client: ZoteroDatabase;
-  readonly libraryRevision?: (libraryID: number) => object;
-  readonly recentRows?: true;
-  readonly identity: Effect.Effect<SourceIdentity, DbUnavailable>;
-}
-
+/** The host's Item Query adapter: it answers the Query Jobs of `ItemQuery`. */
 export interface QueryJobRunner {
+  /**
+   * Run one job to its answer on the client it borrowed. `databaseFile` is
+   * the file the client opened from, or null. The job writes its export and
+   * probes Attachment files through the `FileSystem`, and closes its files in
+   * the given scope, before the borrow ends. Interruption cancels the job.
+   */
   readonly run: (
-    job: ItemQueryTypedJob,
-    read: QueryRead,
+    job: ItemQueryJob,
+    read: {
+      readonly client: ZoteroDatabase;
+      readonly databaseFile: string | null;
+    },
   ) => Effect.Effect<
     ItemQueryAnswer,
     never,
     FileSystem.FileSystem | Scope.Scope
   >;
-  readonly answer: (
-    job: ItemQueryJob,
-    read: QueryRead,
-  ) => Stream.Stream<QueryAnswerPart, QueryFailed, FileSystem.FileSystem>;
-  readonly cancelled: (job: ItemQueryTypedJob) => ItemQueryAnswer;
+  /** The answer of a job that `CancelItemQuery` or the client interrupted. */
+  readonly cancelled: (job: ItemQueryJob) => ItemQueryAnswer;
 }
 
+/** Items per stream slice: a cancel point about every 300 ms on a large library. */
 export const DEFAULT_SLICE_SIZE = 500;
 
 export interface HandlersOptions {
-  readonly budgetBytes?: number;
+  /**
+   * Items per stream slice; one slice is one emission and one cancel point.
+   * Tests shrink it to see several slices from a small fixture.
+   *
+   * @default {@link DEFAULT_SLICE_SIZE}
+   */
   sliceSize?: number;
+  /** ItemID span per citation read, across every Library. */
   citationWindowSize?: number;
+  /**
+   * The UI locale the Item Index formats creator names with, until
+   * `Configure` sends another.
+   *
+   * @default null
+   */
+  locale?: string | null;
+  /**
+   * The installed Chinese Segmenter binary at start, until `Configure` sends
+   * another.
+   *
+   * @default null
+   */
+  chineseSegmenter?: SegmenterBinary | null;
+  /**
+   * Reads an installed binary's bytes: the worker reads its OPFS store; tests
+   * pass the bytes of the `jieba-wasm` dev dependency. Without it every binary
+   * reads as unavailable.
+   */
+  readSegmenter?: ReadSegmenter;
+  /**
+   * Applies the log level `Configure` sends: the worker reconfigures the
+   * logger that forwards its records. Without it the level goes unused.
+   */
   applyLogLevel?: (level: ReadsConfig["logLevel"]) => Effect.Effect<void>;
+  /**
+   * Runs the Query Jobs of `ItemQuery`. Without it a Query Job dies: the host
+   * has no Item Query adapter.
+   */
   queryJobs?: QueryJobRunner;
-  snapshotRevision: SnapshotRevision;
-  itemSearch: Layer.Layer<ItemSearch, never, Connection>;
-  onSnapshotReleased?: (snapshot: SnapshotId) => Effect.Effect<void>;
 }
 
+/**
+ * One slice per element: each slice is its own query and its own message, and
+ * an interrupt lands between slices. The server reads the next slice only once
+ * the client acknowledged the last, so other requests interleave with a long
+ * stream.
+ */
 function sliced<I, O>(
   client: ZoteroDatabase,
-  slices: Iterable<I[]>,
+  slices: readonly I[][],
   query: (client: ZoteroDatabase, slice: I[]) => O,
 ): Stream.Stream<O, DbUnavailable> {
   return Stream.fromIterable(slices, { chunkSize: 1 }).pipe(
@@ -146,6 +174,7 @@ function sliced<I, O>(
   );
 }
 
+/** Live attachments for Indexed Keys, in request order; misses drop out. */
 function attachmentsByIndexedKeys(
   client: ZoteroDatabase,
   indexedKeys: readonly string[],
@@ -194,22 +223,38 @@ function workLabelSource(
   };
 }
 
-const noAdapter = (job: { readonly id: string }) =>
-  cannotFail(
-    "Each host that sends Query Jobs gives the Worker its Item Query adapter",
-    new Error(`No Item Query adapter runs the Query Job ${job.id}`),
-  );
-
+/** A host without an Item Query adapter: a Query Job is a defect. */
 const noQueryJobs: QueryJobRunner = {
-  run: noAdapter,
-  answer: (job) => Stream.fromEffect(noAdapter(job)),
+  run: (job) =>
+    Effect.die(new Error(`No Item Query adapter runs the Query Job ${job.id}`)),
   cancelled: (job) => {
     throw new Error(`No Item Query adapter ran the Query Job ${job.id}`);
   },
 };
 
+/** Lookup memos that stay valid for one database state. */
+interface NoteMemos {
+  readonly collectionCache: CollectionCache;
+  readonly tagMemo: TagMemo;
+  readonly groupIdMemo: GroupIDMemo;
+  /** The signed-in account username; `undefined` until first read. */
+  username?: string | null;
+}
+
+function noteMemos(): NoteMemos {
+  return {
+    collectionCache: new CollectionCache(),
+    tagMemo: new Map(),
+    groupIdMemo: new Map(),
+  };
+}
+
+/** A connection a Snapshot pinned, with the reads using it right now. */
 interface Pinned {
   readonly client: ZoteroDatabase;
+  /** Shared by the Snapshot's reads: a batch resolves each tag and collection once. */
+  readonly memos: NoteMemos;
+  /** Holds the borrow; closes after the Snapshot ends and its last read finishes. */
   readonly scope: Scope.Closeable;
   readonly counters: Ref.Ref<{
     readonly active: number;
@@ -217,98 +262,85 @@ interface Pinned {
   }>;
 }
 
-export function handlersLayer(options: HandlersOptions) {
-  const budget = options.budgetBytes;
-  const sliceSize = Math.max(
-    1,
-    Math.min(
-      options.sliceSize ?? DEFAULT_SLICE_SIZE,
-      budget === undefined ? Infinity : Math.floor(budget / 65536),
-    ),
-  );
-  function* slicesOf<I>(inputs: readonly I[]) {
-    for (let i = 0; i < inputs.length; i += sliceSize)
-      yield inputs.slice(i, i + sliceSize);
-  }
+export function handlersLayer(options?: HandlersOptions) {
+  const sliceSize = options?.sliceSize ?? DEFAULT_SLICE_SIZE;
+  /** Cut `inputs` into stream slices. */
+  const slicesOf = <I>(inputs: readonly I[]): I[][] => chunk(inputs, sliceSize);
 
-  const admitRead = (bytes: number) => {
-    if (budget !== undefined && bytes > onlineReadLimits.hydrationBytes)
-      throw ReadTooLarge.make({ reason: "request" });
-  };
-
+  /**
+   * One entry per requested id, in request order, sliced. `lookup` reads a
+   * whole slice through batched `@zotlit/db` queries (one statement each, never
+   * one per id); `entry` builds each id's entry from that result without the
+   * database. The stream's lookups share one group-id memo.
+   */
   const idEntries = <L, E>(
     client: ZoteroDatabase,
     itemIDs: readonly number[],
     {
       lookup,
       entry,
-      size,
     }: {
-      size?: "note-refs" | "child-notes";
-      lookup: (client: ZoteroDatabase, ids: readonly number[]) => L;
+      lookup: (
+        client: ZoteroDatabase,
+        ids: readonly number[],
+        opts: { memo: GroupIDMemo },
+      ) => L;
       entry: (itemID: number, found: L) => E;
     },
-  ): Stream.Stream<E[], DbUnavailable | ReadTooLarge> => {
-    const pages = Stream.fromIterable(slicesOf(itemIDs), { chunkSize: 1 });
-    const hydrate = (ids: number[]) =>
-      read(client, (c) => {
-        const found = lookup(c, ids);
-        return ids.map((id) => entry(id, found));
-      });
-    if (!size || budget === undefined)
-      return pages.pipe(Stream.mapEffect((ids) => hydrate(ids)));
-    const bounded = (
-      ids: number[],
-    ): Stream.Stream<E[], DbUnavailable | ReadTooLarge> =>
-      Stream.unwrap(
-        Effect.map(
-          read(client, (c) => hydrationReadBytes(c, { kind: size, ids })),
-          (bytes) => {
-            if (bytes <= onlineReadLimits.hydrationBytes)
-              return Stream.fromEffect(hydrate(ids));
-            if (ids.length === 1)
-              return Stream.fail(ReadTooLarge.make({ reason: "record" }));
-            const middle = Math.ceil(ids.length / 2);
-            return Stream.concat(
-              bounded(ids.slice(0, middle)),
-              bounded(ids.slice(middle)),
-            );
-          },
-        ),
-      );
-    return pages.pipe(Stream.flatMap((ids) => bounded(ids)));
+  ): Stream.Stream<E[], DbUnavailable> => {
+    const memo: GroupIDMemo = new Map();
+    return sliced(client, slicesOf(itemIDs), (c, ids) => {
+      const found = lookup(c, ids, { memo });
+      return ids.map((itemID) => entry(itemID, found));
+    });
   };
 
-  const itemSearchLayer = options.itemSearch;
+  /** The Item Index over the connection, with the start settings. */
+  const itemIndexLayer = layerItemIndex({
+    locale: options?.locale ?? null,
+    segmenterBinary: options?.chineseSegmenter ?? null,
+  }).pipe(
+    Layer.provide([
+      layerConnectionItemSource,
+      layerSegmenterBinaryReader(options?.readSegmenter),
+    ]),
+  );
 
   const handlers = ZoteroReads.toLayer(
     Effect.gen(function* () {
       const connection = yield* Connection;
+      // The Query Jobs write their exports and probe Attachment files here.
       const fs = yield* FileSystem.FileSystem;
-      const itemSearch = yield* Effect.flatMap(
-        Layer.build(itemSearchLayer),
-        (context) => Effect.provideContext(ItemSearch, context),
+      const itemIndex = yield* Effect.flatMap(
+        Layer.build(itemIndexLayer),
+        (context) => Effect.provideContext(ItemIndex, context),
       );
+      // One Configure at a time, in arrival order, so the connection rebinds in the order the settings arrived.
       const configuring = yield* Semaphore.make(1);
       const configure = (config: ReadsConfig) =>
-        itemSearch
-          .configure(config)
+        itemIndex
+          .configure({
+            locale: config.locale,
+            segmenterBinary: config.chineseSegmenter,
+          })
           .pipe(
             Effect.andThen(connection.configure(config)),
             Effect.andThen(
               Effect.suspend(
-                () => options.applyLogLevel?.(config.logLevel) ?? Effect.void,
+                () => options?.applyLogLevel?.(config.logLevel) ?? Effect.void,
               ),
             ),
             configuring.withPermits(1),
           );
       const citationLookup = yield* makeCitationLookup(
         connection,
-        options.citationWindowSize ?? CITEKEY_WINDOW,
+        options?.citationWindowSize ?? CITEKEY_WINDOW,
       );
       const pinned = new Map<SnapshotId, Pinned>();
+      // The running Query Jobs by job id, from the wait for a slot to the
+      // answer. Interruption of a fiber is the cancel of its job.
       const queryJobs = yield* FiberMap.make<string>();
-      const queryJobRunner = options.queryJobs ?? noQueryJobs;
+      const queryJobRunner = options?.queryJobs ?? noQueryJobs;
       const querySlots = yield* Semaphore.make(2);
 
       const releasePinned = (entry: Pinned) =>
@@ -321,6 +353,10 @@ export function handlersLayer(options: HandlersOptions) {
           ),
         );
 
+      /**
+       * Borrow for the caller's scope: the Snapshot's pinned connection when
+       * one is named, the current connection otherwise.
+       */
       const borrow = (
         snapshot: SnapshotId | undefined,
       ): Effect.Effect<
@@ -332,7 +368,7 @@ export function handlersLayer(options: HandlersOptions) {
         return Effect.acquireRelease(
           Effect.gen(function* () {
             const entry = pinned.get(snapshot);
-            if (!entry) return yield* SnapshotExpired.make({ snapshot });
+            if (!entry) return yield* new SnapshotExpired({ snapshot });
             yield* Ref.update(entry.counters, (before) => ({
               ...before,
               active: before.active + 1,
@@ -343,124 +379,27 @@ export function handlersLayer(options: HandlersOptions) {
         ).pipe(Effect.map((entry) => entry.client));
       };
 
-      const runQueryJob = (
-        job: ItemQueryTypedJob,
-        snapshot: SnapshotId | undefined,
-      ) => {
-        const { borrowYielding } = connection;
-        if (snapshot !== undefined || borrowYielding === undefined)
-          return Effect.scoped(
-            Effect.flatMap(borrow(snapshot), (client) =>
-              Effect.flatMap(queryRead(client), (read) =>
-                queryJobRunner.run(job, read),
-              ),
-            ),
-          );
-        const once = Effect.scoped(
-          Effect.flatMap(borrowYielding, ({ client, revoked }) =>
-            Effect.raceFirst(
-              Effect.asSome(
-                Effect.flatMap(queryRead(client), (read) =>
-                  queryJobRunner.run(job, read),
-                ),
-              ),
-              Effect.as(revoked, Option.none()),
-            ),
-          ),
-        );
-        return Effect.gen(function* () {
-          for (;;) {
-            const answer = yield* once;
-            if (Option.isSome(answer)) return answer.value;
-            yield* Effect.logDebug(
-              "Query Job started again after a sync commit",
-            ).pipe(Effect.annotateLogs({ job: job.id }));
-          }
-        });
-      };
-
+      /** Borrow for one request and run `f` on the client. */
       const withClient = <A>(
         snapshot: SnapshotId | undefined,
         f: (client: ZoteroDatabase) => A,
       ) =>
         Effect.scoped(
-          Effect.flatMap(borrow(snapshot), (client) =>
-            Effect.try({
-              try: () => {
-                const answer = f(client);
-                if (
-                  budget !== undefined &&
-                  payloadMemoryBytes(answer, onlineReadLimits.unaryReplyBytes) >
-                    onlineReadLimits.unaryReplyBytes
-                )
-                  throw ReadTooLarge.make({ reason: "request" });
-                return answer;
-              },
-              catch: (cause) =>
-                isReadTooLarge(cause) ? cause : toDbUnavailable(cause),
-            }),
-          ),
+          Effect.flatMap(borrow(snapshot), (client) => read(client, f)),
         );
 
+      /**
+       * The memos a note read shares: the Snapshot's, so a batch under one
+       * Snapshot reads each item once, or fresh ones for an unpinned read.
+       */
+      const memosOf = (snapshot: SnapshotId | undefined): NoteMemos =>
+        (snapshot !== undefined && pinned.get(snapshot)?.memos) || noteMemos();
+
+      /** Borrow for a stream's whole life and build the stream on the client. */
       const withClientStream = <A>(
         snapshot: SnapshotId | undefined,
-        f: (
-          client: ZoteroDatabase,
-        ) => Stream.Stream<A[], DbUnavailable | ReadTooLarge>,
-      ) =>
-        Stream.unwrap(
-          Effect.map(borrow(snapshot), (client) =>
-            budget === undefined
-              ? f(client)
-              : f(client).pipe(
-                  Stream.flatMap((rows) => {
-                    const pageBytes = onlineReadLimits.streamRowBytes;
-                    function* pages() {
-                      let start = 0;
-                      let bytes = 64;
-                      for (const [i, row] of rows.entries()) {
-                        const size = 16 + payloadMemoryBytes(row, pageBytes);
-                        if (size + 64 > pageBytes) {
-                          yield Effect.fail(
-                            ReadTooLarge.make({ reason: "record" }),
-                          );
-                          return;
-                        }
-                        if (bytes + size > pageBytes) {
-                          yield Effect.succeed(rows.slice(start, i));
-                          start = i;
-                          bytes = 64;
-                        }
-                        bytes += size;
-                      }
-                      yield Effect.succeed(
-                        start !== 0 ? rows.slice(start) : rows,
-                      );
-                    }
-                    return Stream.fromIterable(pages(), { chunkSize: 1 }).pipe(
-                      Stream.mapEffect((page) => page),
-                    );
-                  }),
-                ),
-          ),
-        );
-
-      const queryRead = (client: ZoteroDatabase) =>
-        Effect.gen(function* (): Effect.fn.Return<QueryRead> {
-          const revision = connection.libraryRevision;
-          const recentRows =
-            connection.recentRows !== undefined &&
-            (yield* connection.recentRows);
-          return {
-            client,
-            identity: connection.identity(client),
-            budgetBytes: options.budgetBytes,
-            ...(revision && {
-              libraryRevision: (id: number) => revision(client, id),
-            }),
-            ...(recentRows && { recentRows }),
-          };
-        });
+        f: (client: ZoteroDatabase) => Stream.Stream<A, DbUnavailable>,
+      ) => Stream.unwrap(Effect.map(borrow(snapshot), (client) => f(client)));
 
       return ZoteroReads.of({
         CancelItemQuery: ({ id }) => FiberMap.remove(queryJobs, id),
@@ -470,11 +409,19 @@ export function handlersLayer(options: HandlersOptions) {
               queryJobs,
               job.id,
               querySlots.withPermits(1)(
-                runQueryJob(job, snapshot).pipe(
-                  Effect.provideService(FileSystem.FileSystem, fs),
+                Effect.scoped(
+                  Effect.gen(function* () {
+                    const client = yield* borrow(snapshot);
+                    return yield* queryJobRunner.run(job, {
+                      client,
+                      databaseFile: connection.databaseFile(client),
+                    });
+                  }).pipe(Effect.provideService(FileSystem.FileSystem, fs)),
                 ),
               ),
             );
+            // An interrupted request, such as from a closed client, ends the
+            // job before the request settles.
             const exit = yield* Fiber.await(fiber).pipe(
               Effect.onInterrupt(() => Fiber.interrupt(fiber)),
             );
@@ -482,17 +429,7 @@ export function handlersLayer(options: HandlersOptions) {
               return queryJobRunner.cancelled(job);
             return yield* exit;
           }),
-        QueryAnswer: ({ job, snapshot }) =>
-          Stream.unwrap(
-            Effect.gen(function* () {
-              yield* querySlots.takeScoped(1);
-              const client = yield* borrow(snapshot);
-              const queryReadResult = yield* queryRead(client);
-              return queryJobRunner.answer(job, queryReadResult);
-            }),
-          ).pipe(Stream.provideService(FileSystem.FileSystem, fs)),
         CitationLookup: citationLookup.lookup,
-        CitedItems: citationLookup.citedItems,
         Libraries: ({ snapshot }) => withClient(snapshot, getLibraries),
 
         ConnectionReadout: ({ snapshot }) =>
@@ -500,14 +437,9 @@ export function handlersLayer(options: HandlersOptions) {
             itemCount: getIndexedItemCount(client),
           })),
 
-        ItemHydrationSizes: ({ indexedKeys, snapshot }) =>
-          withClient(snapshot, (client) =>
-            hydrationPageCosts(client, indexedKeys, budget),
-          ),
-
         ItemsByIndexedKeys: ({ indexedKeys, snapshot }) =>
           withClient(snapshot, (client) =>
-            itemsByIndexedKeys(client, indexedKeys, budget),
+            itemsByIndexedKeys(client, indexedKeys),
           ),
 
         ItemFamily: ({ itemID, snapshot }) =>
@@ -526,42 +458,45 @@ export function handlersLayer(options: HandlersOptions) {
 
         NoteSource: (payload) =>
           withClient(payload.snapshot, (client) => {
-            const item = getItemsByID(client, [payload.itemID])[0];
+            const memos = memosOf(payload.snapshot);
+            const item = getItemsByID(client, [payload.itemID], {
+              memo: memos.groupIdMemo,
+            })[0];
             if (!item) return null;
+            // A batch under one Snapshot reads the account once.
+            if (!("username" in payload) && memos.username === undefined)
+              memos.username = getZoteroIdentity(client).username;
             return fetchNoteSource(client, item, {
-              ...("username" in payload && {
-                username: payload.username ?? null,
-              }),
+              collectionCache: memos.collectionCache,
+              tagMemo: memos.tagMemo,
+              groupIdMemo: memos.groupIdMemo,
+              username:
+                "username" in payload
+                  ? (payload.username ?? null)
+                  : (memos.username ?? null),
             });
           }),
 
         ItemFacets: ({ items, snapshot }) =>
-          withClientStream(snapshot, (client) =>
-            sliced(client, slicesOf(items), (c, slice) => {
-              const facets = fetchItemFacets(c, slice);
+          withClientStream(snapshot, (client) => {
+            const memos = memosOf(snapshot);
+            return sliced(client, slicesOf(items), (c, slice) => {
+              const facets = fetchItemFacets(c, slice, memos);
               return slice.map(({ itemID }) => ({
                 itemID,
                 facets: facets.get(itemID)!,
               }));
-            }),
-          ),
+            });
+          }),
 
         AnnotationSources: (payload) =>
-          withClient(payload.snapshot, (client) => {
-            if (budget !== undefined)
-              admitRead(
-                hydrationReadBytes(client, {
-                  kind: "annotation-keys",
-                  libraryID: payload.libraryID,
-                  keys: payload.keys,
-                }),
-              );
-            return fetchAnnotationSources(
+          withClient(payload.snapshot, (client) =>
+            fetchAnnotationSources(
               client,
               getAnnotationsByKey(client, payload.keys, payload.libraryID),
               { ...("username" in payload && { username: payload.username }) },
-            );
-          }),
+            ),
+          ),
 
         AnnotationsOfAttachment: ({ attachmentKey, snapshot }) =>
           withClient(snapshot, (client) => {
@@ -569,13 +504,6 @@ export function handlersLayer(options: HandlersOptions) {
             const attachment = library
               ? getAttachmentByKey(client, library.key, library.libraryID)
               : null;
-            if (attachment && budget !== undefined)
-              admitRead(
-                hydrationReadBytes(client, {
-                  kind: "attachment-annotations",
-                  ids: [attachment.itemID],
-                }),
-              );
             return {
               attachment,
               annotations: attachment
@@ -588,40 +516,20 @@ export function handlersLayer(options: HandlersOptions) {
         AnnotationsOfAttachments: ({ attachmentKeys, snapshot }) =>
           withClient(snapshot, (client) => {
             const accountUserID = getAccountUserID(client);
-            const attachments = attachmentKeys.map((attachmentKey) => {
+            return attachmentKeys.map((attachmentKey) => {
               const library = resolveIndexedKeyLibrary(client, attachmentKey);
               const attachment = library
                 ? getAttachmentByKey(client, library.key, library.libraryID)
                 : null;
-              return { attachmentKey, attachment };
+              return {
+                attachmentKey,
+                attachment,
+                annotations: attachment
+                  ? getAnnotationsByParent(client, attachment.itemID)
+                  : [],
+                accountUserID,
+              };
             });
-            if (budget !== undefined) {
-              const unique = new Map<number, number>();
-              for (const { attachment } of attachments)
-                if (attachment)
-                  unique.set(
-                    attachment.itemID,
-                    (unique.get(attachment.itemID) ?? 0) + 1,
-                  );
-              let bytes = 0;
-              for (const [id, copies] of unique) {
-                bytes +=
-                  copies *
-                  hydrationReadBytes(client, {
-                    kind: "attachment-annotations",
-                    ids: [id],
-                  });
-                admitRead(bytes);
-              }
-            }
-            return attachments.map(({ attachmentKey, attachment }) => ({
-              attachmentKey,
-              attachment,
-              annotations: attachment
-                ? getAnnotationsByParent(client, attachment.itemID)
-                : [],
-              accountUserID,
-            }));
           }),
 
         AttachmentsOf: ({ itemIDs, snapshot }) =>
@@ -641,17 +549,9 @@ export function handlersLayer(options: HandlersOptions) {
           ),
 
         NoteBodies: ({ libraryID, keys, snapshot }) =>
-          withClient(snapshot, (client) => {
-            if (budget !== undefined)
-              admitRead(
-                hydrationReadBytes(client, {
-                  kind: "note-bodies",
-                  libraryID,
-                  keys,
-                }),
-              );
-            return getNotesByKey(client, libraryID, keys);
-          }),
+          withClient(snapshot, (client) =>
+            getNotesByKey(client, libraryID, keys),
+          ),
 
         WorkLabels: ({ indexedKeys, snapshot }) =>
           withClient(snapshot, (client) => {
@@ -667,41 +567,43 @@ export function handlersLayer(options: HandlersOptions) {
             return labels;
           }),
 
+        // Keyset pages in itemID order: one statement per slice.
         AttachmentPathIndex: ({ snapshot }) =>
-          withClientStream(snapshot, (client) =>
-            Stream.unfold(0, (afterItemID) =>
+          withClientStream(snapshot, (client) => {
+            const memo: GroupIDMemo = new Map();
+            return Stream.unfold(0, (afterItemID) =>
               Effect.map(
                 read(client, (c) =>
-                  getAttachmentPage(c, { afterItemID, limit: sliceSize }),
+                  getAttachmentPage(
+                    c,
+                    { afterItemID, limit: sliceSize },
+                    { memo },
+                  ),
                 ),
                 (page) =>
                   page.length === 0
                     ? undefined
                     : ([page, page.at(-1)!.itemID] as const),
               ),
-            ),
-          ),
+            );
+          }),
 
-        Changes: () => {
-          const changes = withChangedItems(connection, connection.changes);
-          return itemSearch.changes === undefined
-            ? changes
-            : Stream.merge(changes, itemSearch.changes, {
-                haltStrategy: "left",
-              });
-        },
+        Changes: () => connection.changes,
 
         Snapshot: () =>
           Stream.unwrap(
+            // Uninterruptible from the borrow to the finalizer, so an
+            // interrupt cannot strand the pinned borrow outside every scope.
             Effect.uninterruptibleMask((restore) =>
               Effect.gen(function* () {
                 const scope = yield* Scope.make();
                 const client = yield* restore(
                   Scope.provide(connection.borrow, scope),
                 ).pipe(Effect.onError(() => Scope.close(scope, Exit.void)));
-                const id = SnapshotId.make(SecureRandom.uuidV4Unsafe());
+                const id = SnapshotId.make(crypto.randomUUID());
                 const entry: Pinned = {
                   client,
+                  memos: noteMemos(),
                   scope,
                   counters: yield* Ref.make({
                     active: 0,
@@ -709,6 +611,9 @@ export function handlersLayer(options: HandlersOptions) {
                   }),
                 };
                 pinned.set(id, entry);
+                // The Snapshot lives as long as its stream: the stream's scope
+                // ends when the caller ends the stream or its client goes
+                // away. The pinned borrow ends after the Snapshot's last read.
                 yield* Effect.addFinalizer(() =>
                   Effect.gen(function* () {
                     pinned.delete(id);
@@ -720,7 +625,6 @@ export function handlersLayer(options: HandlersOptions) {
                       ],
                     );
                     if (shouldClose) yield* Scope.close(scope, Exit.void);
-                    yield* options.onSnapshotReleased?.(id) ?? Effect.void;
                   }),
                 );
                 return Stream.concat(Stream.make(id), Stream.never);
@@ -729,8 +633,8 @@ export function handlersLayer(options: HandlersOptions) {
           ),
 
         Refresh: () => connection.refresh,
+        NotifyExternalChange: () => connection.notifyExternalChange,
         Configure: configure,
-        SearchIndexStatus: () => itemSearch.status,
 
         Ping: () => Effect.void,
 
@@ -741,20 +645,6 @@ export function handlersLayer(options: HandlersOptions) {
 
         DatabaseIdentity: ({ snapshot }) =>
           withClient(snapshot, getZoteroDatabaseIdentity),
-
-        SourceIdentity: ({ snapshot }) =>
-          Effect.gen(function* () {
-            const pending =
-              snapshot === undefined && connection.pendingIdentity
-                ? yield* connection.pendingIdentity
-                : null;
-            if (pending) return pending;
-            return yield* Effect.scoped(
-              Effect.flatMap(borrow(snapshot), (client) =>
-                connection.identity(client),
-              ),
-            );
-          }),
 
         ItemType: ({ indexedKey, snapshot }) =>
           withClient(snapshot, (client) => {
@@ -773,7 +663,6 @@ export function handlersLayer(options: HandlersOptions) {
             exportItemSnapshot(client, selection, {
               provenance,
               ...(vaultTargets && { vaultTargets }),
-              revision: options.snapshotRevision,
             }),
           ),
         AnnotViewAttachments: ({ libraryID, key, standalone, snapshot }) =>
@@ -796,17 +685,17 @@ export function handlersLayer(options: HandlersOptions) {
               : [];
           }),
 
+        // The numeric ids a push carries stop here.
         ReaderTargetKeys: ({ attachmentID, selected, snapshot }) =>
           withClient(snapshot, (client) => {
             const attachment = getAttachmentByItemId(client, attachmentID);
             if (!attachment) return null;
             return {
               attachmentKey: attachment.indexedKey,
-              itemKey:
-                attachment.parentItemID !== 0
-                  ? (getItemRefByID(client, attachment.parentItemID)
-                      ?.indexedKey ?? null)
-                  : null,
+              itemKey: attachment.parentItemID
+                ? (getItemRefByID(client, attachment.parentItemID)
+                    ?.indexedKey ?? null)
+                : null,
               selected: getAnnotationsByParent(client, attachment.itemID)
                 .filter((annotation) => selected.includes(annotation.itemID))
                 .map((annotation) => annotation.indexedKey),
@@ -855,7 +744,6 @@ export function handlersLayer(options: HandlersOptions) {
         NoteRefs: ({ itemIDs, snapshot }) =>
           withClientStream(snapshot, (client) =>
             idEntries(client, itemIDs, {
-              size: "note-refs",
               lookup: getNoteRefsByItemIDs,
               entry: (itemID, refs) => {
                 const ref = refs.get(itemID);
@@ -871,11 +759,10 @@ export function handlersLayer(options: HandlersOptions) {
         ChildNoteRefs: ({ itemIDs, snapshot }) =>
           withClientStream(snapshot, (client) =>
             idEntries(client, itemIDs, {
-              size: "child-notes",
-              lookup: (c, ids) => ({
-                refs: getItemDisplayRefsByIDs(c, ids),
+              lookup: (c, ids, opts) => ({
+                refs: getItemDisplayRefsByIDs(c, ids, opts),
                 notes: Map.groupBy(
-                  getChildNotesByParentIDs(c, ids),
+                  getChildNotesByParentIDs(c, ids, opts),
                   (note) => note.parentItemID,
                 ),
               }),
@@ -902,7 +789,14 @@ export function handlersLayer(options: HandlersOptions) {
             ).map(({ path }) => path),
           ),
 
-        SearchItems: (request) => itemSearch.search(request),
+        SearchItems: ({ libraryIDs, query, limit, uses, cited }) =>
+          itemIndex
+            .search(libraryIDs, query, { limit, uses, cited })
+            .pipe(
+              Effect.mapError(
+                (error) => new DbUnavailable({ message: error.message }),
+              ),
+            ),
       });
     }),
   );

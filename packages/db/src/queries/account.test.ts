@@ -1,4 +1,4 @@
-import type { NodeDatabaseClient } from "#desktop/node-client.ts";
+import type { NodeDatabaseClient } from "#client/node.ts";
 import { drizzle } from "drizzle-orm/node-sqlite";
 import { DatabaseSync } from "node:sqlite";
 import { describe, expect, it } from "vitest";
@@ -26,10 +26,10 @@ describe("getZoteroIdentity: username", () => {
   it("reads the username from the settings row", () => {
     withFixture((sqlite, db) => {
       sqlite.exec(
-        "insert into settings (setting, key, value) values ('account', 'username', 'sample-reader');",
+        "insert into settings (setting, key, value) values ('account', 'username', 'aidenlx');",
       );
 
-      expect(getZoteroIdentity(db).username).toBe("sample-reader");
+      expect(getZoteroIdentity(db).username).toBe("aidenlx");
     });
   });
 
@@ -55,14 +55,14 @@ describe("getZoteroDatabaseIdentity", () => {
     withFixture((sqlite, db) => {
       sqlite.exec(`
         insert into settings (setting, key, value)
-        values ('account', 'localUserKey', 'XmplKey8'),
-               ('localAPI', 'serverID', 'XmplSrv00Id1');
+        values ('account', 'localUserKey', 'v3aG8nQf'),
+               ('localAPI', 'serverID', 'A8sf5Zsz8ySw');
       `);
 
       expect(getZoteroDatabaseIdentity(db)).toEqual({
         userID: null,
-        localUserKey: "XmplKey8",
-        serverID: "XmplSrv00Id1",
+        localUserKey: "v3aG8nQf",
+        serverID: "A8sf5Zsz8ySw",
       });
     });
   });
@@ -78,12 +78,12 @@ describe("getZoteroIdentity: account ids", () => {
   it("reads both account ids from the settings rows", () => {
     withFixture((sqlite, db) => {
       sqlite.exec(
-        "insert into settings (setting, key, value) values ('account', 'userID', 654321), ('account', 'localUserKey', 'XmplKey8');",
+        "insert into settings (setting, key, value) values ('account', 'userID', 475425), ('account', 'localUserKey', 'v3aG8nQf');",
       );
 
       expect(getZoteroIdentity(db)).toEqual({
-        userID: 654321,
-        localUserKey: "XmplKey8",
+        userID: 475425,
+        localUserKey: "v3aG8nQf",
         username: null,
       });
     });
@@ -92,12 +92,12 @@ describe("getZoteroIdentity: account ids", () => {
   it("leaves userID null for a never-synced account", () => {
     withFixture((sqlite, db) => {
       sqlite.exec(
-        "insert into settings (setting, key, value) values ('account', 'localUserKey', 'XmplKey8');",
+        "insert into settings (setting, key, value) values ('account', 'localUserKey', 'v3aG8nQf');",
       );
 
       expect(getZoteroIdentity(db)).toEqual({
         userID: null,
-        localUserKey: "XmplKey8",
+        localUserKey: "v3aG8nQf",
         username: null,
       });
     });
@@ -106,10 +106,10 @@ describe("getZoteroIdentity: account ids", () => {
   it("reads a userID stored as text", () => {
     withFixture((sqlite, db) => {
       sqlite.exec(
-        "insert into settings (setting, key, value) values ('account', 'userID', '654321');",
+        "insert into settings (setting, key, value) values ('account', 'userID', '475425');",
       );
 
-      expect(getZoteroIdentity(db).userID).toBe(654321);
+      expect(getZoteroIdentity(db).userID).toBe(475425);
     });
   });
 
@@ -139,9 +139,9 @@ describe("getAccountUserID", () => {
     withFixture((sqlite, db) => {
       expect(getAccountUserID(db)).toBeNull();
       sqlite.exec(
-        "insert into settings (setting, key, value) values ('account', 'userID', '654321');",
+        "insert into settings (setting, key, value) values ('account', 'userID', '475425');",
       );
-      expect(getAccountUserID(db)).toBe(654321);
+      expect(getAccountUserID(db)).toBe(475425);
     });
   });
 });

@@ -1,14 +1,17 @@
-import type { FilterValues } from "#obsidian/query-view/filter-popover.tsx";
-import type { QueryView } from "#obsidian/query-view/view.tsx";
+import type { FilterValues } from "#desktop/query-view/filter-popover.tsx";
+import type { QueryView } from "#desktop/query-view/view.tsx";
+// "Filter..." in the sidebar's More options menu: the Query View's Match
+// editor in a dialog, with the conditions of the sidebar's one view. The
+// filter that names the followed Attachment stays out of it.
 import { useAtomValue } from "@effect/atom-react";
 import { Effect } from "effect";
 import * as Atom from "effect/reactivity/Atom";
-import type { App } from "obsidian";
 import { Modal } from "obsidian";
-import type { Root } from "react-dom/client";
+import type { App } from "obsidian";
 import { createRoot } from "react-dom/client";
+import type { Root } from "react-dom/client";
 
-import { resultValue } from "@zotlit/annotations/obsidian/annot-view/atoms.ts";
+import { resultValue } from "@zotlit/annotations/desktop/annot-view/atoms.ts";
 import { AppContext } from "@zotlit/obsidian-kit/app-context.ts";
 import {
   viewRuntime,
@@ -17,10 +20,10 @@ import {
 import * as m from "@zotlit/plugin-messages/messages.ts";
 
 import { allViewsDataset } from "#core/query-view/query-file.ts";
-import { readFilterValues } from "#obsidian/query-view/atoms.ts";
-import { useFilterExpressions } from "#obsidian/query-view/expression-vocabulary.ts";
-import { FilterEditor } from "#obsidian/query-view/filter-popover.tsx";
-import { useViewProperties } from "#obsidian/query-view/view-properties.ts";
+import { readFilterValues } from "#desktop/query-view/atoms.ts";
+import { useFilterExpressions } from "#desktop/query-view/expression-vocabulary.ts";
+import { FilterEditor } from "#desktop/query-view/filter-popover.tsx";
+import { useViewProperties } from "#desktop/query-view/view-properties.ts";
 
 const NO_VALUES: FilterValues = { tags: [], collections: [], libraries: [] };
 
@@ -48,9 +51,11 @@ function SidebarFilter({
   const filterIssue = failure?.filterIssue ?? null;
   const values = resultValue(useAtomValue(model.values)) ?? NO_VALUES;
   const properties = useViewProperties(query);
+  // The dialog stands while it is mounted, so it reads the custom fields once.
   const expressions = useFilterExpressions(query, properties, {
     reading: true,
   });
+  // The followed Attachment can go while the dialog is open.
   if (!file || !shown) return null;
   return (
     <FilterEditor

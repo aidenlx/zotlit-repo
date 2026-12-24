@@ -1,7 +1,7 @@
 import { describe, it } from "node:test";
 import { RuleTester } from "oxlint/plugins-dev";
 
-import { noKeyEventProperty, noLayerCheck } from "./oxlint-plugin-keyboard.ts";
+import { noLayerCheck } from "./oxlint-plugin-keyboard.ts";
 
 RuleTester.describe = (name, fn) => {
   void describe(name, fn);
@@ -18,13 +18,16 @@ const layerCheck = [{ messageId: "layerCheck" }];
 
 tester.run("no-layer-check", noLayerCheck, {
   valid: [
+    // The target's own control, not another layer.
     '<div onKeyDown={(e) => { if (e.target.closest("input, textarea, [contenteditable], .cm-editor")) return; }} />',
     '<div onKeyDown={(e) => { if (e.target.closest(\'[role="listbox"], [role="combobox"]\')) return; }} />',
     "<div onKeyDown={(e) => { if (inTextEntry(e.target)) return; }} />",
+    // Outside a key handler.
     'const parent = dom.closest("[popover]") ?? dom.ownerDocument.body;',
     '<div onClick={(e) => e.target.closest(".menu")} />',
     'el.addEventListener("focusout", (e) => e.relatedTarget?.closest(".modal-container"));',
     "this.register(() => el.querySelector('.menu')?.remove());",
+    // A selector the rule cannot read.
     "<div onKeyDown={(e) => e.target.closest(selectorFor(e))} />",
   ],
   invalid: [
@@ -68,24 +71,5 @@ tester.run("no-layer-check", noLayerCheck, {
       code: "const MENU = 'menuitem';\nscope.register([], 'Enter', (e) => e.target.closest(`[role=\"${MENU}\"]`));",
       errors: layerCheck,
     },
-  ],
-});
-
-const keyEventProperty = [{ messageId: "keyEventProperty" }];
-
-tester.run("no-key-event-property", noKeyEventProperty, {
-  valid: [
-    "if (composing(event)) return;",
-    'const init = { key: "Escape", isComposing: true };',
-    "const code = event.code;",
-  ],
-  invalid: [
-    { code: "if (event.isComposing) return;", errors: keyEventProperty },
-    {
-      code: "if (event.nativeEvent.keyCode === 229) return;",
-      errors: keyEventProperty,
-    },
-    { code: "const key = event.which;", errors: keyEventProperty },
-    { code: "const { isComposing } = event;", errors: keyEventProperty },
   ],
 });

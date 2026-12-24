@@ -1,7 +1,5 @@
 import { regex } from "arkregex";
 import { rcompare, valid } from "semver";
-import type { ESTree } from "vite";
-import { parseSync } from "vite";
 
 export interface FormatVersion {
   name: string;
@@ -9,15 +7,16 @@ export interface FormatVersion {
   constant: string;
 }
 
+/** Persisted formats owned by ZotLit; register a new format at version 1. */
 export const formatVersions: readonly FormatVersion[] = [
   {
     name: "Citation store",
-    file: "packages/citations/src/worker/citation-index/store.ts",
+    file: "packages/citations/src/core/citation-index/store.ts",
     constant: "SCHEMA_VERSION",
   },
   {
     name: "Citation scanner",
-    file: "packages/citations/src/worker/citation-index/store.ts",
+    file: "packages/citations/src/core/citation-index/store.ts",
     constant: "SCANNER_REVISION",
   },
   {
@@ -41,13 +40,8 @@ export const formatVersions: readonly FormatVersion[] = [
     constant: "RECORD_VERSION",
   },
   {
-    name: "Account session record",
-    file: "packages/account/src/core/session-record.ts",
-    constant: "SESSION_RECORD_VERSION",
-  },
-  {
     name: "Language Pack",
-    file: "packages/obsidian-i18n/src/core/validation.ts",
+    file: "packages/obsidian-i18n/src/validation.ts",
     constant: "LANGUAGE_PACK_SCHEMA_VERSION",
   },
   {
@@ -62,6 +56,11 @@ export const formatVersions: readonly FormatVersion[] = [
   },
 ];
 
+// MIN_SCHEMA_VERSION in note-marks.ts is a minimum-compatible Zotero version,
+// not a format ZotLit writes. Upstream Zotero schema pins and Fixture settings
+// copies likewise follow their owners. CLI, bridge and wire protocol versions
+// describe exchanges rather than persisted formats.
+
 export function latestReleaseTag(tags: readonly string[]): string {
   const tag = tags.filter((tag) => valid(tag) !== null).sort(rcompare)[0];
   if (!tag)
@@ -71,63 +70,25 @@ export function latestReleaseTag(tags: readonly string[]): string {
   return tag;
 }
 
-export interface ModuleBinding {
-  readonly name: string;
-  readonly init: ESTree.Expression | null;
-}
-
-export function moduleBindings(
-  source: string,
-  file = "module.ts",
-): ModuleBinding[] {
-  const { program, errors } = parseSync(file, source);
-  if (errors.length > 0)
-    throw new Error(`${file} cannot be parsed: ${errors[0]!.message}`);
-  const bindings: ModuleBinding[] = [];
-  const locals = new Map<string, ESTree.Expression | null>();
-  for (const statement of program.body) {
-    const declaration =
-      statement.type === "ExportNamedDeclaration"
-        ? statement.declaration
-        : statement;
-    if (declaration?.type !== "VariableDeclaration") continue;
-    for (const { id, init } of declaration.declarations)
-      if (id.type === "Identifier") {
-        locals.set(id.name, init ?? null);
-        bindings.push({ name: id.name, init: init ?? null });
-      }
-  }
-  for (const statement of program.body)
-    if (statement.type === "ExportNamedDeclaration" && !statement.source)
-      for (const { local, exported } of statement.specifiers) {
-        const localName =
-          local.type === "Identifier" ? local.name : local.value;
-        const name =
-          exported.type === "Identifier" ? exported.name : exported.value;
-        const init = locals.get(localName);
-        if (init !== undefined && name !== localName)
-          bindings.push({ name, init });
-      }
-  return bindings;
-}
-
+/** Registered constants use a top-level decimal integer literal. */
 export function readFormatVersion(
   source: string,
   constant: string,
 ): number | null {
-  const binding = moduleBindings(source).find(({ name }) => name === constant);
-  if (!binding) return null;
-  const { init } = binding;
+  const declaration = regex(
+    `^(?:export\\s+)?const\\s+${RegExp.escape(constant)}(?:\\s*:\\s*number)?\\s*=\\s*([^;]+);`,
+    "m",
+  ).exec(source);
+  if (!declaration) return null;
+  const literal = declaration[1].trim();
   if (
-    init?.type !== "Literal" ||
-    typeof init.value !== "number" ||
-    !regex("^[0-9]+$").test(init.raw ?? "") ||
-    !Number.isSafeInteger(init.value)
+    !regex("^[0-9]+$").test(literal) ||
+    !Number.isSafeInteger(Number(literal))
   )
     throw new Error(
       `${constant}: use a decimal integer literal for a registered format version.`,
     );
-  return init.value;
+  return Number(literal);
 }
 
 export function compareFormatVersion(

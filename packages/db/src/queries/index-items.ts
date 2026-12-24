@@ -1,16 +1,25 @@
 import type { ZoteroDatabase } from "#client/database.ts";
 import type { CreatorFieldMode } from "#lib/zt-creator.ts";
-import type { SQL } from "drizzle-orm";
-import { and, count, eq, inArray, isNull, notInArray, sql } from "drizzle-orm";
-import type { AnySQLiteTable } from "drizzle-orm/sqlite-core";
+import {
+  and,
+  count,
+  eq,
+  gte,
+  inArray,
+  isNull,
+  lt,
+  notInArray,
+  sql,
+} from "drizzle-orm";
 
 import { formatIndexedKey } from "@zotlit/zotero-types/keys";
 
-import type { BaseFieldTable } from "./_base-fields.ts";
 import { getBaseFieldTable } from "./_base-fields.ts";
-import type { FindManyOptions, QueryRow } from "./_shared.ts";
+import type { BaseFieldTable } from "./_base-fields.ts";
 import { CHILD_ITEM_TYPES, defineQuery, defineKeyedQuery } from "./_shared.ts";
-import { libraryGroupID } from "./libraries.ts";
+import type { FindManyOptions, QueryRow } from "./_shared.ts";
+import { groupIDForLibrary, resolveGroupID } from "./libraries.ts";
+import type { GroupIDMemo } from "./libraries.ts";
 
 import { deletedItems, items, itemTypes, libraries } from "#drizzle/schema.ts";
 
@@ -26,6 +35,7 @@ export interface IndexedItem {
   key: string;
   indexedKey: string;
   dateModified: Temporal.Instant;
+  /** Zotero Last Activity as epoch milliseconds, before request Uses. */
   lastActivity: number | null;
   itemType: string;
   primaryCreator: IndexedCreator | null;
@@ -39,7 +49,7 @@ export interface IndexedItem {
   date: string | null;
 }
 
-export const INDEXED_FIELD_NAMES = [
+const INDEXED_FIELD_NAMES = [
   "title",
   "publicationTitle",
   "shortTitle",
@@ -51,6 +61,11 @@ export const INDEXED_FIELD_NAMES = [
 
 type IndexedFieldName = (typeof INDEXED_FIELD_NAMES)[number];
 
+/**
+ * Shared `columns` + `with` projection for the indexed-item queries (by library
+ * and by id). The `itemData` relation filters to `indexedFieldIDs`, so the
+ * projection is parameterized rather than a module-level constant.
+ */
 function indexedItemRelations(indexedFieldIDs: readonly number[]) {
   return {
     columns: {
@@ -60,7 +75,6 @@ function indexedItemRelations(indexedFieldIDs: readonly number[]) {
       dateModified: true,
       itemTypeID: true,
     },
-    extras: { groupID: (item) => libraryGroupID(item.libraryID) },
     with: {
       itemType: {
         columns: { typeName: true },
@@ -105,6 +119,7 @@ const indexedItemsQuery = defineQuery<{ libraryID: number }>()(
     }),
 );
 
+/** Lightweight id-only pass: ordered ids for a library's indexed items. */
 const indexedItemIDsByLibraryQuery = defineQuery<{ libraryID: number }>()(
   (db, { placeholder }) =>
     db.query.items.findMany({
@@ -118,6 +133,10 @@ const indexedItemIDsByLibraryQuery = defineQuery<{ libraryID: number }>()(
     }),
 );
 
+/**
+ * One bounded rowid window of a Library scan: the Item Index build and the
+ * whole-Library batch selection both read through it.
+ */
 const indexedItemRowsRangeQuery = defineQuery<{
   libraryID: number;
   from: number;
@@ -140,6 +159,13 @@ const indexedItemRowsRangeQuery = defineQuery<{
 
 export type IndexedItemScanRow = QueryRow<typeof indexedItemRowsRangeQuery>;
 
+/**
+ * Lightweight indexed Item rows in a half-open rowid range, in Item ID order. The unary
+ * plus on Library membership keeps the scan bounded by the range, including
+ * for sparse Libraries and random keys. Each caller orders the rows as it
+ * needs: the Item Index ranks them, and the batch selection sorts them
+ * newest first.
+ */
 export function getIndexedItemRowsRange(
   db: ZoteroDatabase,
   libraryID: number,
@@ -148,6 +174,7 @@ export function getIndexedItemRowsRange(
   return indexedItemRowsRangeQuery.prepared(db).all({ libraryID, from, to });
 }
 
+/** Hydration of a chunk of ids, matching {@link indexedItemsQuery}'s projection. */
 const indexedItemsByIdsQuery = defineKeyedQuery<number>()(
   (
     db,
@@ -167,68 +194,31 @@ const indexedItemsByIdsQuery = defineKeyedQuery<number>()(
   { keyOf: (row) => row.itemID },
 );
 
-const CHILD_ACTIVITY = {
-  read: {
-    parent: sql`a.parentItemID`,
-    value: sql`a.lastRead * 1000`,
-    from: sql`itemAttachments a
-    where a.linkMode in (0, 1, 2, 3)
-      and not exists (select 1 from deletedItems d where d.itemID = a.itemID)`,
-  },
-  note: {
-    parent: sql`r.parentItemID`,
-    value: sql`unixepoch(n.dateModified) * 1000`,
-    from: sql`itemNotes r join items n on n.itemID = r.itemID
-    where not exists (select 1 from deletedItems d where d.itemID = n.itemID)`,
-  },
-  annotation: {
-    parent: sql`a.parentItemID`,
-    value: sql`unixepoch(n.dateModified) * 1000`,
-    from: sql`itemAttachments a
+// Each subquery starts from a parent-indexed relation, keeping a build chunk bounded.
+// Match Item Query's live relations: readable Attachments, Child Notes, and
+// Annotations whose Attachment and Annotation are both outside the trash.
+const zoteroActivity = sql<number | null>`(select max(activity) from (
+  select unixepoch(${items}."dateAdded") * 1000 as activity
+  union all
+  select a.lastRead * 1000 from itemAttachments a
+    where a.parentItemID = ${items}."itemID" and a.linkMode in (0, 1, 2, 3)
+      and not exists (select 1 from deletedItems d where d.itemID = a.itemID)
+  union all
+  select unixepoch(n.dateModified) * 1000 from itemNotes r join items n on n.itemID = r.itemID
+    where r.parentItemID = ${items}."itemID"
+      and not exists (select 1 from deletedItems d where d.itemID = n.itemID)
+  union all
+  select unixepoch(n.dateModified) * 1000 from itemAttachments a
     join itemAnnotations r on r.parentItemID = a.itemID join items n on n.itemID = r.itemID
-    where not exists (select 1 from deletedItems d where d.itemID = a.itemID)
-      and not exists (select 1 from deletedItems d where d.itemID = n.itemID)`,
-  },
-} as const;
-
-type ChildActivity = (typeof CHILD_ACTIVITY)[keyof typeof CHILD_ACTIVITY];
-
-const ofItem = (
-  { parent, value, from }: ChildActivity,
-  item: SQL | AnySQLiteTable,
-) =>
-  sql`select ${value} as activity from ${from} and ${parent} = ${item}."itemID"`;
-
-export const zoteroActivity = (item: SQL | AnySQLiteTable) =>
-  sql<number | null>`(select max(activity) from (
-  select unixepoch(${item}."dateAdded") * 1000 as activity
-  ${sql.join(
-    Object.values(CHILD_ACTIVITY).map(
-      (branch) => sql`union all ${ofItem(branch, item)}`,
-    ),
-    sql`\n  `,
-  )}
-))`.mapWith(Number);
-
-export const activitySignals = (item: SQL | AnySQLiteTable) => {
-  const newest = (branch: ChildActivity) =>
-    sql<
-      number | null
-    >`(select max(activity) from (${ofItem(branch, item)}))`.mapWith(Number);
-  return {
-    added: sql<number | null>`unixepoch(${item}."dateAdded") * 1000`.mapWith(
-      Number,
-    ),
-    read: newest(CHILD_ACTIVITY.read),
-    note: newest(CHILD_ACTIVITY.note),
-    annotation: newest(CHILD_ACTIVITY.annotation),
-  };
-};
+    where a.parentItemID = ${items}."itemID"
+      and not exists (select 1 from deletedItems d where d.itemID = a.itemID)
+      and not exists (select 1 from deletedItems d where d.itemID = n.itemID)
+))`;
 
 const activityByIDs = defineKeyedQuery<number>()(
   (db, { contains }) =>
     db
-      .select({ itemID: items.itemID, lastActivity: zoteroActivity(items) })
+      .select({ itemID: items.itemID, lastActivity: zoteroActivity })
       .from(items)
       .where(contains(items.itemID)),
   { keyOf: (row) => row.itemID },
@@ -244,6 +234,7 @@ export function getIndexedItemsByLibrary(
   const rows = indexedItemsQuery
     .prepared(db, { indexedFieldIDs: table.fieldIDs })
     .all({ libraryID });
+  const groupID = groupIDForLibrary(db, libraryID);
   const activity = new Map(
     activityByIDs(
       db,
@@ -253,11 +244,17 @@ export function getIndexedItemsByLibrary(
   return rows.map((row) =>
     toIndexedItem(
       { ...row, lastActivity: activity.get(row.itemID) ?? null },
+      groupID,
       table,
     ),
   );
 }
 
+/**
+ * Ordered (dateModified desc) item ids for a library, in one statement. Tests
+ * read it as the reference list; the app scans through
+ * {@link getIndexedItemRowsRange}.
+ */
 export function getIndexedItemIDsByLibrary(
   db: ZoteroDatabase,
   libraryID: number,
@@ -268,12 +265,19 @@ export function getIndexedItemIDsByLibrary(
     .map((row) => row.itemID);
 }
 
+/**
+ * Hydrate {@link IndexedItem}s through one cached keyed read, in
+ * `itemIDs` order. Item ids are unique across libraries, so each row resolves
+ * its own `groupID`/`indexedKey`.
+ */
 export function getIndexedItemsByID(
   db: ZoteroDatabase,
   itemIDs: readonly number[],
+  opts?: { memo?: GroupIDMemo },
 ): IndexedItem[] {
   if (itemIDs.length === 0) return [];
   const table = getBaseFieldTable(db, INDEXED_FIELD_NAMES);
+  const memo = opts?.memo ?? new Map();
   const activity = new Map(
     activityByIDs(db, itemIDs).map((row) => [row.itemID, row.lastActivity]),
   );
@@ -282,11 +286,13 @@ export function getIndexedItemsByID(
   }).map((row) =>
     toIndexedItem(
       { ...row, lastActivity: activity.get(row.itemID) ?? null },
+      resolveGroupID(db, row.libraryID, memo),
       table,
     ),
   );
 }
 
+/** Count the live top-level Items in the user and group Libraries. */
 const indexedItemCountQuery = defineQuery<void>()((db) =>
   db
     .select({ count: count() })
@@ -307,17 +313,72 @@ export function getIndexedItemCount(db: ZoteroDatabase): number {
   return indexedItemCountQuery.prepared(db).get()?.count ?? 0;
 }
 
+/** Cheap change-detection signature for a library's indexed items. */
+export interface IndexSignature {
+  count: number;
+  /**
+   * Sum of parent modification seconds, Item IDs, and an ID-weighted activity
+   * hash. Weighting ties activity to its parent, so moving a child invalidates
+   * the index even when the sum of parent activities stays equal. The modulus
+   * bounds each contribution below 2^31 and the library sum stays a safe integer.
+   * Like any checksum, collisions and same-second edits remain possible.
+   */
+  checksum: number;
+}
+
+/** One indexed row's term of {@link IndexSignature.checksum}. */
+const checksumTerm = sql<number>`unixepoch(${items.dateModified}) + ${items.itemID} + (coalesce(${zoteroActivity} / 1000, 0) * ((${items.itemID} % 997) + 1) % 2147483647)`;
+
+/**
+ * Aggregate over the same row set as {@link indexedItemsQuery} (library, non-child
+ * type, not deleted) whose Item IDs fall in `[from, to)`, yielding the
+ * {@link IndexSignature} fields of that range. Both fields are sums over rows,
+ * so the parts of disjoint ranges add up to the Library's signature.
+ *
+ * @see unixepoch — https://www.sqlite.org/lang_datefunc.html
+ */
+const indexSignatureRangeQuery = defineQuery<{
+  libraryID: number;
+  from: number;
+  to: number;
+}>()((db, { placeholder }) =>
+  db
+    .select({
+      count: count(),
+      checksum: sql<number>`coalesce(sum(${checksumTerm}), 0)`,
+    })
+    .from(items)
+    .innerJoin(itemTypes, eq(itemTypes.itemTypeID, items.itemTypeID))
+    .leftJoin(deletedItems, eq(deletedItems.itemID, items.itemID))
+    .where(
+      and(
+        // The unary plus keeps the (libraryID, key) index out of the plan, so
+        // SQLite searches the itemID (rowid) range, and each range reads only
+        // its own rows instead of the whole Library's index entries.
+        sql`+${items.libraryID} = ${placeholder("libraryID")}`,
+        gte(items.itemID, placeholder("from")),
+        lt(items.itemID, placeholder("to")),
+        notInArray(itemTypes.typeName, [...CHILD_ITEM_TYPES]),
+        isNull(deletedItems.itemID),
+      ),
+    ),
+);
+
 const itemIDBoundsQuery = defineQuery<{ libraryID: number }>()(
   (db, { placeholder }) =>
     db
       .select({
-        min: sql<number | null>`min(${items.itemID})`.mapWith(Number),
-        max: sql<number | null>`max(${items.itemID})`.mapWith(Number),
+        min: sql<number | null>`min(${items.itemID})`,
+        max: sql<number | null>`max(${items.itemID})`,
       })
       .from(items)
       .where(eq(items.libraryID, placeholder("libraryID"))),
 );
 
+/**
+ * The lowest and highest Item ID in a Library, of any type, or null when it
+ * has no Items. The ranges of {@link getIndexSignatureRange} cover this span.
+ */
 export function getItemIDBounds(
   db: ZoteroDatabase,
   libraryID: number,
@@ -327,20 +388,108 @@ export function getItemIDBounds(
   return { min: row.min, max: row.max };
 }
 
+/**
+ * The part of a Library's {@link IndexSignature} from the Items whose IDs fall
+ * in `[from, to)`. The gate that lets the item-lookup service skip a rebuild
+ * when nothing indexed changed sums these parts over the Library's Item ID
+ * span, one range per task, so no single read holds the worker for long.
+ */
+export function getIndexSignatureRange(
+  db: ZoteroDatabase,
+  libraryID: number,
+  { from, to }: ItemIDRange,
+): IndexSignature {
+  const row = indexSignatureRangeQuery
+    .prepared(db)
+    .get({ libraryID, from, to });
+  return {
+    count: row?.count ?? 0,
+    checksum: Number(row?.checksum ?? 0),
+  };
+}
+
+/** A half-open range `[from, to)` of Item IDs. */
 export interface ItemIDRange {
   from: number;
   to: number;
 }
 
+/**
+ * The loop that sums a Library's {@link IndexSignature} over ranges of `size`
+ * Item IDs across `bounds`. It yields each range and takes back that range's
+ * part, read with {@link getIndexSignatureRange}; it returns the sum. The
+ * caller does each read, so it can give the event loop a turn between them.
+ *
+ * This departs from `policies/query-authoring.md`: the statement count grows
+ * with the Item ID span instead of staying fixed. Each statement is one task
+ * in the database worker, and a search waits for the task in progress, so no
+ * task may come near the 100 ms search limit; the whole Library in one
+ * statement took 60–96 ms on the Stress Build of 100,000 Items.
+ */
+export function* sumSignatureRanges(
+  bounds: { min: number; max: number } | null,
+  size: number,
+): Generator<ItemIDRange, IndexSignature, IndexSignature> {
+  const total: IndexSignature = { count: 0, checksum: 0 };
+  if (!bounds) return total;
+  for (let from = bounds.min; from <= bounds.max; from += size) {
+    const part = yield { from, to: from + size };
+    total.count += part.count;
+    total.checksum += part.checksum;
+  }
+  return total;
+}
+
+/**
+ * A Library's whole {@link IndexSignature} in one statement. It searches the
+ * (libraryID, key) index, so a small Library beside a large one reads only its
+ * own rows.
+ */
+const indexSignatureQuery = defineQuery<{ libraryID: number }>()(
+  (db, { placeholder }) =>
+    db
+      .select({
+        count: count(),
+        checksum: sql<number>`coalesce(sum(${checksumTerm}), 0)`,
+      })
+      .from(items)
+      .innerJoin(itemTypes, eq(itemTypes.itemTypeID, items.itemTypeID))
+      .leftJoin(deletedItems, eq(deletedItems.itemID, items.itemID))
+      .where(
+        and(
+          eq(items.libraryID, placeholder("libraryID")),
+          notInArray(itemTypes.typeName, [...CHILD_ITEM_TYPES]),
+          isNull(deletedItems.itemID),
+        ),
+      ),
+);
+
+/**
+ * A Library's whole {@link IndexSignature} in one statement, equal to the sum
+ * of {@link sumSignatureRanges}. The Item Index reads the ranges instead, so
+ * no read holds the database worker for long.
+ */
+export function getIndexSignature(
+  db: ZoteroDatabase,
+  libraryID: number,
+): IndexSignature {
+  const row = indexSignatureQuery.prepared(db).get({ libraryID });
+  return {
+    count: row?.count ?? 0,
+    checksum: Number(row?.checksum ?? 0),
+  };
+}
+
 function toIndexedItem(
   row: IndexedItemRow & { lastActivity: number | null },
+  groupID: number | null,
   table: BaseFieldTable<IndexedFieldName>,
 ): IndexedItem {
   const item: IndexedItem = {
     itemID: row.itemID,
     libraryID: row.libraryID,
     key: row.key,
-    indexedKey: formatIndexedKey(row.key, row.groupID),
+    indexedKey: formatIndexedKey(row.key, groupID),
     dateModified: row.dateModified,
     lastActivity: row.lastActivity,
     itemType: row.itemType.typeName ?? "",

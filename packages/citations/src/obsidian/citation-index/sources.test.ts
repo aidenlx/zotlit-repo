@@ -23,6 +23,7 @@ import {
 const KEY = "ABCD2345";
 const OTHER_KEY = "EFGH6789";
 
+/** The cited Item every case seeds, as Zotero holds it. */
 const CITED: SeededWork = {
   itemID: 1,
   key: KEY,
@@ -32,9 +33,12 @@ const CITED: SeededWork = {
   creators: [["Jane", "Doe"]],
 };
 
+/** ZoteroReads on the in-process adapter over the seeded rows. */
 let ready: TestReads;
+/** The `ItemsByIndexedKeys` calls the readers made. */
 let itemReads: ReturnType<typeof recordCalls>["calls"];
 
+/** Open ZoteroReads over `sql`, recording the item reads. */
 async function readsOver(sql: string): Promise<TestReads> {
   const recorded = recordCalls(["ItemsByIndexedKeys"]);
   itemReads = recorded.calls;
@@ -197,52 +201,30 @@ describe("readReferenceSources", () => {
   );
 
   it.effect(
-    "reports an empty list after a successful read with no Attachments",
-    () =>
-      Effect.gen(function* () {
-        yield* Effect.promise(() => readsOver(seedWorksSql([CITED])));
-
-        const { sources } = yield* readSources(ready, [citation(KEY, null)]);
-
-        expect(sources.get(KEY)?.attachments).toStrictEqual([]);
-      }),
-  );
-
-  it.effect(
-    "keeps every cited Item and marks its Attachments unreadable after the query fails",
+    "keeps the cited Items when the attachment table cannot be read",
     () =>
       Effect.gen(function* () {
         ready = inProcessReadsService(
-          memoryOpener(() =>
-            seedWorksSql([CITED, { itemID: 2, key: OTHER_KEY }]),
-          ).open,
+          memoryOpener(() => seedWorksSql([CITED])).open,
           {
             wrap: (client) => ({
               ...client,
               AttachmentsOf: (() =>
                 Effect.fail(
-                  DbUnavailable.make({ message: "Attachment read failed." }),
+                  new DbUnavailable({ message: "Attachment read failed." }),
                 )) as typeof client.AttachmentsOf,
             }),
           },
         );
         yield* Effect.promise(() => ready.ready);
 
-        const { sources, database } = yield* readSources(ready, [
-          citation(KEY, null),
-          citation(OTHER_KEY, null),
-        ]);
+        const { sources } = yield* readSources(ready, [citation(KEY, null)]);
 
-        expect(database).toBe("ready");
         expect(sources.get(KEY)).toMatchObject({
           itemKey: KEY,
           itemID: CITED.itemID,
-          attachments: "unreadable",
         });
-        expect(sources.get(OTHER_KEY)).toMatchObject({
-          itemKey: OTHER_KEY,
-          attachments: "unreadable",
-        });
+        expect(sources.get(KEY)?.attachments).toStrictEqual([]);
       }),
   );
 
@@ -283,29 +265,6 @@ describe("readReferenceSources", () => {
         expect(itemReads).toEqual([]);
       }),
   );
-
-  it.effect(
-    "reads the cited Items while a degraded source still serves a client",
-    () =>
-      Effect.gen(function* () {
-        yield* Effect.promise(() => readsOver(seedWorksSql([CITED])));
-
-        const { sources, database } = yield* readSources(
-          {
-            current: Effect.map(ready.current, (current) => ({
-              ...current,
-              state: "degraded" as const,
-              served: true,
-            })),
-            snapshot: ready.snapshot,
-          },
-          [citation(KEY, null)],
-        );
-
-        expect(sources.get(KEY)).toMatchObject({ itemKey: KEY });
-        expect(database).toBe("ready");
-      }),
-  );
 });
 
 describe("toZoteroOpenableAttachments", () => {
@@ -340,7 +299,9 @@ describe("toZoteroOpenableAttachments", () => {
   it("leaves out an attachment that names no file", () => {
     expect(
       toZoteroOpenableAttachments([
+        // A bare web link, which Zotero's reader cannot open.
         attachment({ path: "https://example.com/paper", linkMode: 3 }),
+        // A stored row whose path lost its `storage:` prefix.
         attachment({ path: "paper.pdf", linkMode: 0 }),
         attachment({ path: null, linkMode: 0 }),
       ]),

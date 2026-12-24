@@ -1,3 +1,9 @@
+// Emits the Functions and methods reference page from the published Query
+// Schema of @zotlit/item-query. The descriptions come from the function
+// registry; the page framing lives here.
+//
+// @see docs/adr/0015-template-contract-artifacts-generate-from-ts-types.md
+
 import { writeFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import { format } from "oxfmt";
@@ -5,8 +11,8 @@ import { format } from "oxfmt";
 import schema from "@zotlit/item-query/query.schema.json" with { type: "json" };
 
 import formatConfig from "../oxfmt.config.ts";
-import type { LanguageVocabulary } from "../src/lib/query-functions/reference.ts";
 import { renderFunctionsReference } from "../src/lib/query-functions/reference.ts";
+import type { LanguageVocabulary } from "../src/lib/query-functions/reference.ts";
 
 const packageRoot = resolve(import.meta.dirname, "..");
 
@@ -32,6 +38,7 @@ Each signature shows the parameters and the type of the result. A parameter mark
 
 const body = renderFunctionsReference(schema as LanguageVocabulary);
 
+// Formatted as the repo formatter would, so `pnpm format` passes on the page.
 const { code, errors } = await format(
   PAGE,
   `${[FRONTMATTER, BANNER, INTRO, body].join("\n\n")}\n`,

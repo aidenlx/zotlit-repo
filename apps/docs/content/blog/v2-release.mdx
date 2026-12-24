@@ -4,8 +4,8 @@ description: "A ground-up rewrite of the Zotero integration for Obsidian: litera
 date: 2026-08-05
 ---
 
-import { ActionLink } from "#components/action-link.tsx";
-import { Callout } from "#components/callout.tsx";
+import { ActionLink } from "@/components/action-link";
+import { Callout } from "@/components/callout";
 
 ZotLit is an Obsidian plugin that connects to your local Zotero database. Create literature notes, review PDF annotations, and insert citations without leaving Obsidian. v2 is a ground-up rewrite, and today it's stable.
 
@@ -41,6 +41,8 @@ If you annotate PDFs in Zotero, the annotation view gives you a workspace for re
 Creating Literature Notes one at a time is fine for a few items. It breaks down when you're onboarding an existing library or a batch of references just landed from a search. v2 handles this with batch operations that create or update notes for many items at once.
 
 New in the stable release: you can target an entire Zotero library or a specific collection, including all its subcollections. Right-click a library or collection in Zotero's sidebar to create or update all literature notes, or import all notes underneath it. The same actions are available from Obsidian's command palette and through protocol links.
+
+{/* TODO: replace with a new screenshot showing collection-scope batch operations */}
 
 <ActionLink href="/docs/how-to/create-and-open-notes#bulk" kind="external">
   Batch operations

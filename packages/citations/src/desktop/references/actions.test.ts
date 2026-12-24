@@ -12,18 +12,19 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { stubService } from "@zotlit/plugin-kernel/__fixtures__/service-stub.ts";
 import type { ClipboardRepresentation } from "@zotlit/plugin-kernel/clipboard.ts";
 
-import type {
-  CopyBibliographyOutcome,
-  CopyBibliographySnapshot,
-} from "./actions.ts";
 import {
   copyBibliography,
   copyBibliographyMessage,
   createReferenceActions,
 } from "./actions.ts";
+import type {
+  CopyBibliographyOutcome,
+  CopyBibliographySnapshot,
+} from "./actions.ts";
 
 import { ambiguousCandidates } from "#__fixtures__/citation-index/ambiguous-candidates.ts";
 
+/** What the toolbar offered when the copy action was clicked. */
 const offered: ReferencesCopyTarget = {
   path: "notes/tidal.md",
   generation: 7,
@@ -70,6 +71,7 @@ beforeEach(() => {
 });
 
 describe("onOpenNote", () => {
+  /** One occurrence of the citekey, which is what a row would open by. */
   const occurrence: CitationOccurrence = {
     kind: "citekey",
     raw: "doe2024",
@@ -81,13 +83,13 @@ describe("onOpenNote", () => {
 
   function openNote(entry: ReferenceEntry) {
     const openIndexedKey = vi.fn();
-    const openLinkText =
-      vi.fn<(linkpath: string, sourcePath: string) => void>();
+    const openLinkText = vi.fn();
     createReferenceActions({
       app: stubService<App>("App", {
         workspace: stubService<App["workspace"]>("Workspace", {
-          openLinkText: async (linktext: string, sourcePath: string) =>
-            openLinkText(linktext, sourcePath),
+          openLinkText: (
+            ...args: Parameters<App["workspace"]["openLinkText"]>
+          ) => openLinkText(...args),
         }),
       }),
       getSourcePath: () => "notes/tidal.md",
@@ -106,6 +108,8 @@ describe("onOpenNote", () => {
     return { openIndexedKey, openLinkText };
   }
 
+  // The key names several Items, so no one note is this row's to open — and
+  // creating one would put the wrong Item's note in the vault.
   it("reaches no note for an Ambiguous Citation Key", () => {
     const { openIndexedKey, openLinkText } = openNote({
       id: "@doe2024",

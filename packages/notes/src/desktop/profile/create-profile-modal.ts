@@ -6,9 +6,9 @@ import type {
   ProfileCreateOptions,
   PreparedProfileCreation,
 } from "#obsidian/profile/service.ts";
-import { Effect } from "effect";
-import type { App } from "obsidian";
+// One Profile creation dialog shared by settings and contextual Profile pickers.
 import { DropdownComponent, Modal, TextComponent } from "obsidian";
+import type { App } from "obsidian";
 
 import { citationStyleLabel } from "@zotlit/citations/core/pandoc/citation-style.ts";
 import type { InstalledCslStyle } from "@zotlit/citations/core/pandoc/csl-style.ts";
@@ -23,25 +23,22 @@ import {
   twoColumns,
 } from "@zotlit/obsidian-kit/dialog-frame.ts";
 import type { ProfileSelector } from "@zotlit/obsidian-kit/profile-stamp.ts";
-import { cn } from "@zotlit/obsidian-kit/utils.ts";
-import {
-  logServices,
-  withLogCategory,
-} from "@zotlit/plugin-kernel/effect-log.ts";
+import { getLogger } from "@zotlit/plugin-kernel/log.ts";
 import { isUserStop } from "@zotlit/plugin-kernel/user-cancel.ts";
 import * as m from "@zotlit/plugin-messages/messages.ts";
 
 import { previewPanel } from "./preview-panel.ts";
 
-import {
-  profileDraftStatus,
-  profileInheritance,
-} from "#obsidian/profile/draft-presentation.ts";
+const logger = getLogger(["setting-tab", "profiles"]);
 
 export interface ProfileCreationData {
   note: NoteTemplateContext;
   filename: object;
 }
+/**
+ * The Profile the dialog created, and the note it previewed: its `create`
+ * writes that note at the path the dialog showed.
+ */
 export interface CreatedProfile {
   profile: LiteratureNoteProfile;
   preview: ProfileNoteDraft;
@@ -51,13 +48,20 @@ export interface CreateProfileOptions {
   useForNote?: boolean;
 }
 
+/** What the creation dialog reads and runs while it is open. */
 export interface ProfileCreationDeps {
   app: App;
+  /** The default Profile, whose values the fields fall back to. */
   base: ResolvedProfile;
+  /** The Profiles whose look a new one can copy. */
   profiles: readonly LiteratureNoteProfile[];
   prepareCreate(
     options: ProfileCreateOptions,
   ): Promise<PreparedProfileCreation>;
+  /**
+   * The note `profile` would create from the document `source`; absent when
+   * no item supplies preview data.
+   */
   previewNote?(
     profile: ResolvedProfile,
     source: string,
@@ -105,7 +109,7 @@ export class CreateProfileModal extends Modal {
       },
     );
     const differences = controls.createDiv({
-      cls: cn("zt:flex zt:flex-col zt:gap-4 zt:pt-2"),
+      cls: "zt:flex zt:flex-col zt:gap-4 zt:pt-2",
     });
     heading(differences, m.settings_profile_create_differences());
     new TextComponent(field(differences, m.settings_profile_folder_name()))
@@ -178,25 +182,15 @@ export class CreateProfileModal extends Modal {
         const selectedPreview = preview;
         try {
           const profile = await selectedDraft.create();
-          Effect.runSyncWith(logServices)(
-            Effect.logDebug("Created Profile from dialog").pipe(
-              Effect.annotateLogs({
-                id: profile.id,
-                useForNote: this.#options.useForNote ?? false,
-              }),
-              withLogCategory("setting-tab", "profiles"),
-            ),
-          );
+          logger.debug("Created Profile from dialog", {
+            id: profile.id,
+            useForNote: this.#options.useForNote ?? false,
+          });
           this.#decision.resolve({ profile, preview: selectedPreview });
           this.close();
         } catch (error) {
           if (isUserStop(error)) return;
-          Effect.runSyncWith(logServices)(
-            Effect.logError("Failed to create Profile from dialog").pipe(
-              Effect.annotateLogs({ error }),
-              withLogCategory("setting-tab", "profiles"),
-            ),
-          );
+          logger.error("Failed to create Profile from dialog", { error });
           reason.set(
             Error.isError(error)
               ? error.message
@@ -230,28 +224,35 @@ export class CreateProfileModal extends Modal {
         );
         if (revision !== this.#revision || this.#closed) return;
         draft = prepared;
-        inheritance.set(profileInheritance(prepared.inherited));
+        const fields = {
+          folder: m.settings_profile_folder_name(),
+          citationStyle: m.settings_profile_citation_style_name(),
+          look: m.settings_profile_look_name(),
+        };
+        inheritance.set(
+          prepared.inherited.length
+            ? m.settings_profile_inheritance({
+                values: prepared.inherited.map((key) => fields[key]).join(", "),
+              })
+            : "",
+        );
         if (note) {
           preview = note;
           panel.set(note);
         }
-        const status = profileDraftStatus(prepared.constraint, {
-          nameEdited,
-          saving: this.#saving,
-          previewProblem: preview
-            ? undefined
-            : m.settings_profile_preview_unavailable(),
-        });
-        reason.set(status.message, status.tone);
-        button.setDisabled(status.disabled);
+        const problem =
+          prepared.constraint?.message ??
+          (!preview ? m.settings_profile_preview_unavailable() : undefined);
+        reason.set(
+          problem ?? "",
+          prepared.constraint?.kind === "invalid-name" && nameEdited
+            ? "error"
+            : "muted",
+        );
+        button.setDisabled(!!problem || this.#saving);
       } catch (error) {
         if (revision !== this.#revision || this.#closed) return;
-        Effect.runSyncWith(logServices)(
-          Effect.logDebug("Profile creation preview was refused").pipe(
-            Effect.annotateLogs({ label, error }),
-            withLogCategory("setting-tab", "profiles"),
-          ),
-        );
+        logger.debug("Profile creation preview was refused", { label, error });
         reason.set(
           Error.isError(error)
             ? error.message
@@ -265,12 +266,7 @@ export class CreateProfileModal extends Modal {
   }
 
   override onClose(): void {
-    if (!this.#saving)
-      Effect.runSyncWith(logServices)(
-        Effect.logDebug("Cancelled Profile creation").pipe(
-          withLogCategory("setting-tab", "profiles"),
-        ),
-      );
+    if (!this.#saving) logger.debug("Cancelled Profile creation");
     this.#closed = true;
     this.#decision.resolve(undefined);
     this.contentEl.empty();

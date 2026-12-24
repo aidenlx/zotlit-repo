@@ -1,115 +1,131 @@
-import * as BrowserWorker from "@effect/platform-browser/BrowserWorker";
-import { Effect, Layer, Schema } from "effect";
-import { RpcClient, RpcClientError } from "effect/rpc";
-import { WorkerError } from "effect/workers/WorkerError";
+import { Effect } from "effect";
+import { DatabaseSync } from "node:sqlite";
 
-import type { SnapshotCheck } from "./snapshot-integrity-check.ts";
-import {
-  SnapshotIntegrity,
-  snapshotFailure,
-  verifySnapshotInProcess,
-} from "./snapshot-integrity-check.ts";
+import { DbUnavailable } from "#contract/rpc.ts";
 
-import { DbUnavailable } from "#contract/db-unavailable.ts";
-import { SNAPSHOT_INTEGRITY_WORKER } from "#contract/worker-signal.ts";
-import { spawnWorker } from "#worker/worker-launch.ts";
+// A separate SQLite handle checks the owned clone before it can serve reads.
+// Node worker_threads are unavailable in Electron's Node-integrated workers.
+// boundary: generated Web Worker code owns its message loop and SQLite handle.
+const workerSource = `
+  const { DatabaseSync } = require("node:sqlite");
+  self.onmessage = ({ data: path }) => {
+    using sqlite = new DatabaseSync(path, { readOnly: true, timeout: 1000 });
+    const result = sqlite.prepare("PRAGMA integrity_check").get();
+    self.postMessage(result?.integrity_check);
+  };
+`;
 
-const isDbUnavailable = Schema.is(DbUnavailable);
-const isRpcClientError = Schema.is(RpcClientError.RpcClientError);
-const isWorkerError = Schema.is(WorkerError);
-
-const invalidReply = () =>
-  DbUnavailable.make({
-    message: "Invalid database snapshot verification reply",
+const timeoutFailure = () =>
+  new DbUnavailable({
+    message: "Database snapshot verification timed out",
   });
 
-export type VerifySnapshot = (
+/** Structural check only; source equality and SQLite's WAL commit markers prove state. */
+export const verifySnapshot = Effect.fnUntraced(function* (
   path: string,
-  check: SnapshotCheck,
-) => Effect.Effect<void, DbUnavailable>;
+): Effect.fn.Return<void, DbUnavailable> {
+  const result =
+    typeof Worker === "undefined"
+      ? yield* verifyInProcess(path)
+      : yield* verifyInWorker(path);
+  if (result !== "ok")
+    return yield* new DbUnavailable({
+      message: "SQLite rejected the database read snapshot",
+    });
+});
 
-export function snapshotVerifier(workerUrl: string): VerifySnapshot {
-  return typeof Worker === "undefined"
-    ? verifySnapshotInProcess
-    : (path, level) => verifySnapshotInWorker(path, level, workerUrl);
+function verifyInProcess(path: string) {
+  // boundary: node:sqlite is synchronous; run it once at the port.
+  return Effect.try({
+    try: () => {
+      using sqlite = new DatabaseSync(path, {
+        readOnly: true,
+        timeout: 1_000,
+      });
+      return sqlite.prepare("PRAGMA integrity_check").get()?.integrity_check;
+    },
+    catch: (error) =>
+      new DbUnavailable({
+        message: error instanceof Error ? error.message : String(error),
+      }),
+  });
 }
 
-const verifySnapshotInWorker = Effect.fnUntraced(
-  function* (
-    path: string,
-    level: SnapshotCheck,
-    url: string,
-  ): Effect.fn.Return<void, DbUnavailable> {
-    yield* Effect.scoped(
-      Effect.gen(function* () {
-        const worker = yield* Effect.acquireRelease(
-          Effect.try({
-            try: () => spawnWorker(url, SNAPSHOT_INTEGRITY_WORKER),
-            catch: snapshotFailure,
-          }),
-          (worker) => Effect.sync(() => worker.terminate()),
-        );
-        const check = Effect.gen(function* () {
-          const workerPlatform = yield* Layer.build(
-            BrowserWorker.layer(() => worker),
-          );
-          const protocol = yield* RpcClient.makeProtocolWorker({
-            size: 1,
-          }).pipe(Effect.provideContext(workerPlatform));
-          const client = yield* RpcClient.make(SnapshotIntegrity, {
-            disableTracing: true,
-          }).pipe(Effect.provideService(RpcClient.Protocol, protocol));
-          yield* client.Check({ path, check: level });
-        }).pipe(
-          Effect.mapError((error) => {
-            if (isDbUnavailable(error)) return error;
-            if (isRpcClientError(error) && "cause" in error.reason)
-              return snapshotFailure(error.reason.cause ?? error);
-            return snapshotFailure(error);
-          }),
-        );
-        yield* Effect.raceFirst(workerFailure(worker), check).pipe(
-          Effect.timeoutOrElse({
-            duration: "60 seconds",
-            orElse: () =>
-              Effect.fail(
-                DbUnavailable.make({
-                  message: "Database snapshot verification timed out",
-                }),
-              ),
-          }),
-        );
-      }),
-    );
-  },
-  Effect.catchDefect((error) =>
-    Effect.fail(
-      Schema.isSchemaError(error)
-        ? invalidReply()
-        : snapshotFailure(
-            isWorkerError(error) ? (error.reason.cause ?? error) : error,
+const verifyInWorker = Effect.fnUntraced(function* (
+  path: string,
+): Effect.fn.Return<unknown, DbUnavailable> {
+  return yield* Effect.scoped(
+    Effect.gen(function* () {
+      const url = yield* Effect.acquireRelease(
+        Effect.sync(() =>
+          URL.createObjectURL(
+            new Blob([workerSource], {
+              type: "text/javascript",
+            }),
           ),
-    ),
-  ),
-);
+        ),
+        (url) => Effect.sync(() => URL.revokeObjectURL(url)),
+      );
+      // boundary: Electron provides Worker as a browser-style event source.
+      const worker = yield* Effect.acquireRelease(
+        Effect.try({
+          try: () => new Worker(url, { name: "zotlit-snapshot-integrity" }),
+          catch: (error) =>
+            new DbUnavailable({
+              message: error instanceof Error ? error.message : String(error),
+            }),
+        }),
+        (worker) => Effect.sync(() => worker.terminate()),
+      );
+      return yield* receiveWorkerReply(worker, path).pipe(
+        Effect.timeoutOrElse({
+          duration: "60 seconds",
+          orElse: () => Effect.fail(timeoutFailure()),
+        }),
+      );
+    }),
+  );
+});
 
-function workerFailure(worker: Worker) {
-  return Effect.callback<never, DbUnavailable>((resume) => {
-    const onError = (event: ErrorEvent) => {
+function receiveWorkerReply(worker: Worker, path: string) {
+  const clearListeners = () => {
+    worker.onmessage = null;
+    worker.onerror = null;
+    worker.onmessageerror = null;
+  };
+  // boundary: Worker replies and failures arrive through DOM event callbacks.
+  return Effect.callback<unknown, DbUnavailable>((resume) => {
+    worker.onmessage = (event) => resume(Effect.succeed(event.data as unknown));
+    worker.onerror = (event) => {
       event.preventDefault();
-      fail(DbUnavailable.make({ message: event.message }));
+      resume(
+        Effect.fail(
+          new DbUnavailable({
+            message: event.message,
+          }),
+        ),
+      );
     };
-    const onMessageError = () => fail(invalidReply());
-    const clear = () => {
-      worker.removeEventListener("error", onError);
-      worker.removeEventListener("messageerror", onMessageError);
-    };
-    const fail = (error: DbUnavailable) => {
-      clear();
-      resume(Effect.fail(error));
-    };
-    worker.addEventListener("error", onError);
-    worker.addEventListener("messageerror", onMessageError);
-    return Effect.sync(clear);
-  });
+    worker.onmessageerror = () =>
+      resume(
+        Effect.fail(
+          new DbUnavailable({
+            message: "Invalid database snapshot verification reply",
+          }),
+        ),
+      );
+    // boundary: MessagePort.postMessage may throw synchronously.
+    try {
+      worker.postMessage(path);
+    } catch (error) {
+      resume(
+        Effect.fail(
+          new DbUnavailable({
+            message: error instanceof Error ? error.message : String(error),
+          }),
+        ),
+      );
+    }
+    return Effect.sync(clearListeners);
+  }).pipe(Effect.ensuring(Effect.sync(clearListeners)));
 }

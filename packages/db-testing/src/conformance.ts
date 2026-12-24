@@ -1,21 +1,41 @@
-import type { AnyRelations } from "drizzle-orm";
+// The driver conformance suite: what the read engine of @zotlit/db needs from
+// a synchronous SQLite driver behind its Drizzle client. An adapter test calls
+// `describeDriverConformance` with a factory for its own clients. The file
+// loads no Node module, so a test in a Web Worker can run it on SQLite-WASM.
 import { eq, sql } from "drizzle-orm";
-import type { SQLiteAsyncDatabase } from "drizzle-orm/sqlite-core";
 import { integer, real, sqliteTable, text } from "drizzle-orm/sqlite-core";
+import type { SQLiteAsyncDatabase } from "drizzle-orm/sqlite-core";
 import { describe, expect, it } from "vitest";
 
+/**
+ * The part of the engine's client that the suite calls: a Drizzle SQLite
+ * database in the synchronous result mode. `ZoteroDatabase` of `@zotlit/db`
+ * gives it.
+ */
 export type ConformanceClient = Pick<
-  SQLiteAsyncDatabase<"sync", unknown, AnyRelations>,
+  SQLiteAsyncDatabase<"sync", unknown, any>,
   "all" | "get" | "run" | "select"
 >;
 
+/** A client of the driver under test, with the resources it holds. */
 export interface ConformanceConnection extends Disposable {
   readonly db: ConformanceClient;
 }
 
+/**
+ * Makes the clients of the driver under test. Each database is new and holds
+ * the tables and rows that `setup`, a script of SQL statements, makes.
+ */
 export interface ConformanceDriver {
+  /** A writable client on a new database. */
   open(setup: string): ConformanceConnection;
+  /** A read-only client on a new database: the way a host reads Zotero's file. */
   openReadOnly(setup: string): ConformanceConnection;
+  /**
+   * Two clients on one new database file, each with its own connection and no
+   * busy timeout. Leave it out for a driver that opens one connection for
+   * each file; the busy case then does not run.
+   */
   openShared?(setup: string): [ConformanceConnection, ConformanceConnection];
 }
 
@@ -33,6 +53,10 @@ const SETUP = `
     (9007199254740991, null, -2.25);
 `;
 
+/**
+ * The value a driver threw, through the `cause` chain that Drizzle adds:
+ * the SQLite error that names the problem. ZoteroReads reports this message.
+ */
 function innermost(error: unknown): unknown {
   let current = error;
   while (current instanceof Error && current.cause instanceof Error) {
@@ -50,6 +74,7 @@ function thrownBy(run: () => unknown): unknown {
   throw new Error("the statement ran without an error");
 }
 
+/** Register the conformance cases for one driver. */
 export function describeDriverConformance(
   name: string,
   driver: ConformanceDriver,
@@ -70,21 +95,6 @@ export function describeDriverConformance(
         "number",
         "number",
       ]);
-    });
-
-    it("reads an integer of a query with a mapper as a bigint until a number mapper converts it, as the integer rule of the readers expects", () => {
-      using connection = driver.open(SETUP);
-      const row = connection.db
-        .select({
-          id: probe.id,
-          unmapped: sql<number>`${probe.id}`,
-          mapped: sql`${probe.id}`.mapWith(Number),
-          score: probe.score,
-        })
-        .from(probe)
-        .where(eq(probe.id, 1))
-        .get();
-      expect(row).toEqual({ id: 1, unmapped: 1n, mapped: 1, score: 0.5 });
     });
 
     it("binds number, string and null parameters", () => {
@@ -129,8 +139,7 @@ export function describeDriverConformance(
       const row = connection.db.get<{ rows: string }>(
         sql`select json_group_array(json_object('id', id, 'label', label)) as rows from (select id, label from probe where id < 3 order by id)`,
       );
-      expect(row).toBeDefined();
-      expect(JSON.parse(row!.rows)).toEqual([
+      expect(JSON.parse(row.rows)).toEqual([
         { id: 1, label: "Écrits" },
         { id: 2, label: "論文 📚" },
       ]);

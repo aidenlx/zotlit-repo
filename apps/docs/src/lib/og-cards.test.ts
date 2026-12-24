@@ -1,4 +1,4 @@
-import { Schema } from "effect";
+import * as v from "valibot";
 import { describe, expect, it } from "vitest";
 
 import { getPackageRoot } from "@zotlit/scripts/package-roots";
@@ -7,11 +7,10 @@ import { scanContent } from "./content-scan.ts";
 import { ogCards } from "./og-cards.ts";
 import { docsPageTitle, ogImageUrl } from "./shared.ts";
 
-const frontmatter = Schema.Struct({
-  title: Schema.String,
-  searchTitle: Schema.optional(Schema.String),
+const frontmatter = v.object({
+  title: v.string(),
+  searchTitle: v.optional(v.string()),
 });
-const decodeFrontmatter = Schema.decodeUnknownSync(frontmatter);
 
 describe("docs OG cards", () => {
   it("title each card with the page's own title", async () => {
@@ -19,7 +18,7 @@ describe("docs OG cards", () => {
     const cards = await ogCards(packageRoot);
     const pages = scanContent(packageRoot).docs.map((page) => ({
       url: ogImageUrl("docs", { slugs: page.slugs }),
-      data: decodeFrontmatter(page.frontmatter),
+      data: v.parse(frontmatter, page.frontmatter),
     }));
     expect(pages.some(({ data }) => data.searchTitle !== undefined)).toBe(true);
     for (const { url, data } of pages) {
@@ -27,6 +26,8 @@ describe("docs OG cards", () => {
     }
   });
 
+  // A native Chinese page advertises its own card; a page with no Chinese
+  // file falls back to the English card, so the build renders no zh one.
   it("give each Chinese edition a card with its own title", async () => {
     const packageRoot = getPackageRoot(import.meta.filename);
     const cards = await ogCards(packageRoot);
@@ -34,7 +35,7 @@ describe("docs OG cards", () => {
     expect(chinese.length).toBeGreaterThan(0);
     for (const page of chinese) {
       const url = ogImageUrl("docs", { slugs: page.slugs, locale: "zh-CN" });
-      const data = decodeFrontmatter(page.frontmatter);
+      const data = v.parse(frontmatter, page.frontmatter);
       expect(cards.get(url)?.title, url).toBe(docsPageTitle(data));
     }
     const native = new Set(chinese.map(({ slugs }) => slugs.join("/")));

@@ -1,5 +1,3 @@
-import { Effect } from "effect";
-
 import { ANNOTATION_POSITION_SHAPES } from "./annotation-position.ts";
 import {
   describeDatasetVocabulary,
@@ -7,6 +5,7 @@ import {
 } from "./describe-item-query.ts";
 import { ANNOTATIONS } from "./query-annotations.ts";
 
+/** Source-independent Annotation vocabulary; generated only at build time. */
 export function describeAnnotationQueryVocabulary() {
   return {
     ...describeDatasetVocabulary(ANNOTATIONS),
@@ -14,8 +13,7 @@ export function describeAnnotationQueryVocabulary() {
   };
 }
 
-export const describeAnnotationQuery = Effect.suspend(() =>
+export const describeAnnotationQuery = () =>
   describeQuery(ANNOTATIONS, {
     positionKinds: ANNOTATION_POSITION_SHAPES,
-  }),
-);
+  });

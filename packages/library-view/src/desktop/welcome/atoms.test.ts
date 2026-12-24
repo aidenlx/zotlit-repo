@@ -1,5 +1,6 @@
+// Welcome commands keep saved banner choices and give each leaf its own conversion.
 import { it } from "@effect/vitest";
-import { Effect, Layer, Queue } from "effect";
+import { Effect, Layer } from "effect";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
 import { expect } from "vitest";
 
@@ -14,7 +15,7 @@ import {
   makeConversionCommand,
 } from "./atoms.ts";
 
-import { makeWelcomeHost, whenAtom } from "#__fixtures__/welcome.ts";
+import { makeWelcomeHost, waitFor } from "#__fixtures__/welcome.ts";
 
 it.effect("saves a banner request and folds its saved steps on dismissal", () =>
   Effect.gen(function* () {
@@ -37,18 +38,18 @@ it.effect("saves a banner request and folds its saved steps on dismissal", () =>
       "welcome.requested": true,
       "welcome.steps-shown": true,
     });
-    yield* whenAtom(
-      registry,
-      keepWelcomeCommand,
-      (run) => !AsyncResult.isInitial(run) && !run.waiting,
+    yield* Effect.promise(() =>
+      waitFor(() =>
+        expect(registry.get(keepWelcomeCommand).waiting).toBe(false),
+      ),
     );
     expect((yield* settings.current)["welcome.requested"]).toBe(true);
     expect((yield* settings.current)["welcome.steps-shown"]).toBe(true);
     registry.set(dismissWelcomeCommand, undefined);
-    yield* whenAtom(
-      registry,
-      dismissWelcomeCommand,
-      (run) => !AsyncResult.isInitial(run) && !run.waiting,
+    yield* Effect.promise(() =>
+      waitFor(() =>
+        expect(registry.get(dismissWelcomeCommand).waiting).toBe(false),
+      ),
     );
     expect((yield* settings.current)["welcome.dismissed"]).toBe(true);
     expect((yield* settings.current)["welcome.requested"]).toBe(false);
@@ -60,8 +61,8 @@ it.effect(
   "one leaf's conversion leaves another running and closes with its leaf, with no notice",
   () =>
     Effect.gen(function* () {
-      const started = yield* Queue.unbounded<void>();
-      const cancelled = yield* Queue.unbounded<void>();
+      let started = 0;
+      let cancelled = 0;
       const notifier = testNotifier();
       const host = yield* Effect.acquireDisposable(
         Effect.promise(() =>
@@ -70,9 +71,15 @@ it.effect(
               notifier.layer,
               Layer.mock(TemplateMigration, {
                 convert: Effect.gen(function* () {
-                  yield* Queue.offer(started, undefined);
+                  started += 1;
                   return yield* Effect.never;
-                }).pipe(Effect.ensuring(Queue.offer(cancelled, undefined))),
+                }).pipe(
+                  Effect.ensuring(
+                    Effect.sync(() => {
+                      cancelled += 1;
+                    }),
+                  ),
+                ),
               }),
             ),
           }),
@@ -84,14 +91,12 @@ it.effect(
       const stopSecond = host.registry.mount(second);
       host.registry.set(first, { retry: false });
       host.registry.set(second, { retry: false });
-      yield* Queue.takeN(started, 2);
+      yield* Effect.promise(() => waitFor(() => expect(started).toBe(2)));
       stopFirst();
-      yield* Queue.take(cancelled);
+      yield* Effect.promise(() => waitFor(() => expect(cancelled).toBe(1)));
       expect(host.registry.get(second).waiting).toBe(true);
       stopSecond();
-      yield* Queue.take(cancelled);
-      expect(Queue.sizeUnsafe(started)).toBe(0);
-      expect(Queue.sizeUnsafe(cancelled)).toBe(0);
+      yield* Effect.promise(() => waitFor(() => expect(cancelled).toBe(2)));
       expect(notifier.notices).toEqual([]);
     }),
 );
@@ -126,10 +131,8 @@ it.effect.each([false, true])(
       const stop = host.registry.mount(command);
       yield* Effect.addFinalizer(() => Effect.sync(stop));
       host.registry.set(command, { retry });
-      yield* whenAtom(
-        host.registry,
-        command,
-        (run) => !AsyncResult.isInitial(run) && !run.waiting,
+      yield* Effect.promise(() =>
+        waitFor(() => expect(host.registry.get(command).waiting).toBe(false)),
       );
       const run = host.registry.get(command);
       expect(AsyncResult.isSuccess(run) && run.value).toEqual({

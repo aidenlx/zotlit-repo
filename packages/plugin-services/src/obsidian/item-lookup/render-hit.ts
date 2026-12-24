@@ -1,9 +1,9 @@
-import type {} from "#core/item-lookup/settings.ts";
 import type { PluginSettings } from "#obsidian/settings/service.ts";
-import { cx } from "class-variance-authority";
-import type { SearchMatches } from "obsidian";
 import { renderMatches } from "obsidian";
+import type { SearchMatches } from "obsidian";
 
+import { isChildItemFields } from "@zotlit/db";
+import type { Item } from "@zotlit/db";
 import type { EffectBridge } from "@zotlit/plugin-kernel/effect-bridge.ts";
 import { itemSummary } from "@zotlit/plugin-kernel/item-summary.ts";
 import * as m from "@zotlit/plugin-messages/messages.ts";
@@ -12,44 +12,54 @@ import type { SearchHit } from "./service.ts";
 
 import { libraryLabel } from "#core/library-scope/label.ts";
 
+/** CSS owns this value; JS reads it so the truncation window matches the
+ *  visible column width. Themes override by setting the same variable. */
 const TITLE_MAX_CHARS_VAR = "--zt-citation-title-max-chars";
 
+/** Must match the CSS default in `@zotlit/citations/obsidian/citation-suggest/style.css`; used
+ *  only when CSS hasn't loaded yet (Vitest, very early renders). */
 const TITLE_MAX_CHARS_FALLBACK = 60;
 
-const CITEKEY_CHIP_CLASS = cx(
-  "zt:max-w-full zt:truncate zt:rounded-sm zt:bg-muted zt:px-1.5 zt:py-0.5 zt:font-mono zt:text-xs zt:leading-tight zt:font-normal zt:text-muted-foreground",
-);
+/** Identifier chip: the same shape the Profile picker's badges take. It
+ *  wraps under the title once the row runs out of width. */
+const CITEKEY_CHIP_CLASS =
+  "citekey zt:max-w-full zt:truncate zt:rounded-sm zt:bg-muted zt:px-1.5 zt:py-0.5 zt:font-mono zt:text-xs zt:leading-tight zt:font-normal zt:text-muted-foreground";
 
-export const FLAIR_ROW_CLASS = cx("zt:@container");
-const OFFSCREEN_ROW_CLASSES = cx(
-  "zt:[content-visibility:auto] zt:[contain-intrinsic-size:auto_2.75rem]",
-).split(" ");
+/**
+ * A row is a size container so a flair, the label that names where a row
+ * comes from (its Library, its group), can change slot with the row's width:
+ * a trailing flair from `@lg` (the 700px prompt), an inline badge below it
+ * (the 500px editor popup), where a flair would squeeze the title to a few
+ * words. Callers put this class on the row.
+ */
+export const FLAIR_ROW_CLASS = "zt:@container";
 
+/**
+ * The flair for a narrow row: a compact faint badge, the same shape as the
+ * citekey chip, paired with {@link appendTrailingFlair}. It is a plain
+ * inline box, so its text shares the baseline of the text beside it; a box
+ * that clips its overflow would move its baseline to its bottom edge. A long
+ * name wraps whole to the next line.
+ */
 export function appendInlineFlair(
   parent: HTMLElement,
   label: string,
   cls = "",
 ): void {
   parent.createSpan({
-    cls: cx(
-      "zt-suggestion-flair-inline zt:@lg:hidden zt:inline zt:whitespace-nowrap zt:rounded-sm zt:bg-muted zt:px-1.5 zt:py-0.5 zt:text-xs zt:text-faint",
-      cls,
-    ),
-    attr: { "data-hit-flair": "inline" },
+    cls: `zt-suggestion-flair-inline zt:@lg:hidden zt:inline zt:whitespace-nowrap zt:rounded-sm zt:bg-muted zt:px-1.5 zt:py-0.5 zt:text-xs zt:text-faint ${cls}`,
     text: label,
   });
 }
 
+/** Trailing-edge flair, the same slot on every row. */
 export function appendTrailingFlair(el: HTMLElement, label: string): void {
+  // Obsidian's aux slot is an unlayered flex box that a utility cannot hide,
+  // so the flair is drawn with the same shape from utilities instead.
   el.createDiv({
-    cls: cx(
-      "zt-suggestion-flair zt:hidden zt:@lg:flex zt:shrink-0 zt:self-center zt:ps-3 zt:pe-1 zt:text-muted-foreground zt:opacity-(--icon-opacity)",
-    ),
+    cls: "zt-suggestion-flair zt:hidden zt:@lg:flex zt:shrink-0 zt:self-center zt:ps-3 zt:pe-1 zt:text-muted-foreground zt:opacity-(--icon-opacity)",
   }).createSpan({
-    cls: cx(
-      "zt-suggestion-flair-text zt:block zt:truncate zt:text-xs zt:leading-tight zt:max-w-[calc(var(--zt-citation-library-max-chars)*1ch)]",
-    ),
-    attr: { "data-hit-flair": "trailing" },
+    cls: "zt-suggestion-flair-text zt:block zt:truncate zt:text-xs zt:leading-tight zt:max-w-[calc(var(--zt-citation-library-max-chars)*1ch)]",
     text: label,
   });
 }
@@ -62,34 +72,38 @@ export function renderSuggestion(
   el: HTMLElement,
 ): void {
   el.empty();
+  if (isChildItemFields(hit.item.fields)) return;
 
-  el.classList.add("zt-citations", "mod-complex", ...OFFSCREEN_ROW_CLASSES);
+  el.classList.add("zt-citations", "mod-complex", FLAIR_ROW_CLASS);
 
   const contentEl = el.createDiv({
-    cls: cx("suggestion-content zt:min-w-0 zt:gap-0.5"),
+    cls: "suggestion-content zt:min-w-0 zt:gap-0.5",
   });
   const titleEl = contentEl.createDiv({
-    cls: cx(
-      "suggestion-title zt:flex zt:flex-wrap zt:items-baseline zt:gap-x-2 zt:gap-y-1 zt:text-sm zt:leading-tight zt:font-medium",
-    ),
+    cls: "suggestion-title zt:flex zt:flex-wrap zt:items-baseline zt:gap-x-2 zt:gap-y-1 zt:text-sm zt:leading-tight zt:font-medium",
   });
   const citationKey =
     "citationKey" in hit.item.fields ? hit.item.fields.citationKey : null;
   const summary = itemSummary(hit.item, hit.item.fields);
   const textEl = titleEl.createSpan({
-    cls: cx(
-      "zt:min-w-0 zt:truncate zt:max-w-[calc(var(--zt-citation-title-max-chars)*1ch)]",
-    ),
+    cls: "zt:min-w-0 zt:truncate zt:max-w-[calc(var(--zt-citation-title-max-chars)*1ch)]",
   });
   renderTruncatedHighlight(textEl, summary.title, hit.matches);
+  // `renderMatches` owns the highlight spans; Obsidian bolds them and the
+  // accent color makes the match findable at a glance.
   for (const match of textEl.querySelectorAll(".suggestion-highlight")) {
-    match.classList.add(cx("zt:text-accent-foreground"));
+    match.classList.add("zt:text-accent-foreground");
   }
 
-  if (showsCitekey(settings, bridge) && citationKey) {
+  if (
+    bridge.runSync(settings.current)["citation.show-citekey-in-suggester"] &&
+    citationKey
+  ) {
     titleEl.createSpan({ cls: CITEKEY_CHIP_CLASS, text: citationKey });
   }
 
+  // Present only while several Libraries can contribute; see ItemLookup.
+  // My Library is the implicit source, so only a group earns a label.
   const library =
     hit.library && hit.library.selector.type !== "personal"
       ? libraryLabel(hit.library)
@@ -106,13 +120,23 @@ export function renderSuggestion(
   for (const flair of flairs) appendTrailingFlair(el, flair);
 }
 
+/**
+ * The meta line belongs to every item type: the Author Summary and year, the
+ * Venue, and whichever locator fields the type records, as one comma-joined
+ * line. The Venue keeps the `publication` class the journal-article
+ * publication had, so theme CSS written against this row still matches.
+ * On a narrow row cited and Library badges end the line, set apart from
+ * the bibliographic text.
+ *
+ * @see docs/adr/0026-venue-resolves-the-container-role-before-the-publisher-role.md
+ */
 function appendMeta(
   contentEl: HTMLElement,
   {
     subtitle,
     item,
     flairs,
-  }: { subtitle: string; item: SearchHit["item"]; flairs: readonly string[] },
+  }: { subtitle: string; item: Item; flairs: readonly string[] },
 ): void {
   const { venue } = item;
   const { volume, issue, pages } = item.baseFields;
@@ -121,8 +145,7 @@ function appendMeta(
     return;
 
   const metaEl = contentEl.createDiv({
-    cls: cx("zt:text-xs zt:leading-tight zt:text-muted-foreground"),
-    attr: { "data-hit-meta": "" },
+    cls: "meta zt:text-xs zt:leading-tight zt:text-muted-foreground",
   });
   let parts = 0;
   const separate = () => {
@@ -131,40 +154,36 @@ function appendMeta(
   };
   if (subtitle) {
     separate();
-    metaEl.createSpan({
-      attr: { "data-hit-part": "author-year" },
-      text: subtitle,
-    });
+    metaEl.createSpan({ cls: "author-year", text: subtitle });
   }
   if (venue) {
     separate();
-    metaEl.createSpan({
-      cls: cx("zt:italic"),
-      attr: { "data-hit-part": "publication" },
-      text: venue,
-    });
+    metaEl.createSpan({ cls: "publication zt:italic", text: venue });
   }
   if (volume || issue) {
     separate();
-    const vi = metaEl.createSpan();
-    if (volume)
-      vi.createSpan({ attr: { "data-hit-part": "volume" }, text: volume });
+    const vi = metaEl.createSpan("vol-issue");
+    if (volume) vi.createSpan({ cls: "volume", text: volume });
     if (issue) {
       vi.append("(");
-      vi.createSpan({ attr: { "data-hit-part": "issue" }, text: issue });
+      vi.createSpan({ cls: "issue", text: issue });
       vi.append(")");
     }
   }
   if (pages) {
     separate();
-    metaEl.createSpan({ attr: { "data-hit-part": "pages" }, text: pages });
+    metaEl.createSpan({ cls: "pages", text: pages });
   }
   for (const flair of flairs) {
-    appendInlineFlair(metaEl, flair, parts > 0 ? cx("zt:ms-1.5") : "");
+    appendInlineFlair(metaEl, flair, parts > 0 ? "zt:ms-1.5" : "");
     parts += 1;
   }
 }
 
+/**
+ * Render `text` into `el` with highlights, scrolling the visible window to
+ * keep the first match in view when `text` exceeds the column budget.
+ */
 function renderTruncatedHighlight(
   el: HTMLElement,
   text: string,
@@ -177,6 +196,9 @@ function renderTruncatedHighlight(
     return;
   }
 
+  // Leave ~1/3 of the budget as context before the first match, the rest
+  // stretches past it. Shift left if the match would otherwise sit at the
+  // very edge.
   const firstMatch = matches[0]!;
   const matchLen = firstMatch[1] - firstMatch[0];
   const contextBefore = Math.floor((maxChars - matchLen) / 3);
@@ -196,40 +218,18 @@ function renderTruncatedHighlight(
   if (windowEnd < text.length) el.appendText("…");
 }
 
-function oncePerAnswer<K extends object, A extends unknown[], V>(
-  read: (key: K, ...rest: A) => V,
-) {
-  let held: { readonly key: K; readonly value: V } | null = null;
-  return (key: K, ...rest: A): V => {
-    if (held?.key === key) return held.value;
-    const now = { key, value: read(key, ...rest) };
-    held = now;
-    queueMicrotask(() => {
-      if (held === now) held = null;
-    });
-    return now.value;
-  };
-}
-
-const showsCitekey = oncePerAnswer(
-  (
-    settings: Pick<PluginSettings["Service"], "current">,
-    bridge: Pick<EffectBridge, "runSync">,
-  ) => bridge.runSync(settings.current)["citation.show-citekey-in-suggester"],
-);
-
-const titleMaxCharsIn = oncePerAnswer((_doc: Document, el: HTMLElement) => {
-  const raw = getComputedStyle(el).getPropertyValue(TITLE_MAX_CHARS_VAR).trim();
-  const parsed = Number.parseInt(raw, 10);
-  return Number.isFinite(parsed) && parsed > 0
-    ? parsed
-    : TITLE_MAX_CHARS_FALLBACK;
-});
-
-let lastTitleMaxChars = TITLE_MAX_CHARS_FALLBACK;
+// Cached after first successful read; the CSS value is plugin-session
+// stable, and `getComputedStyle` would otherwise fire per row per keystroke.
+let cachedTitleMaxChars: number | null = null;
 
 function readTitleMaxChars(el: HTMLElement): number {
+  if (cachedTitleMaxChars !== null) return cachedTitleMaxChars;
   if (typeof window === "undefined") return TITLE_MAX_CHARS_FALLBACK;
-  if (el.isConnected) lastTitleMaxChars = titleMaxCharsIn(el.ownerDocument, el);
-  return lastTitleMaxChars;
+  const raw = getComputedStyle(el).getPropertyValue(TITLE_MAX_CHARS_VAR).trim();
+  const parsed = Number.parseInt(raw, 10);
+  if (Number.isFinite(parsed) && parsed > 0) {
+    cachedTitleMaxChars = parsed;
+    return parsed;
+  }
+  return TITLE_MAX_CHARS_FALLBACK;
 }

@@ -10,10 +10,12 @@ import { createNoteTurndown } from "./index.ts";
 
 const packageRoot = getPackageRoot(import.meta.filename);
 
+/** Convert an HTML fragment and trim the surrounding block whitespace. */
 function convert(html: string): string {
   return createNoteTurndown(TurndownService).turndown(html).trim();
 }
 
+/** Convert with the opt-in Colored Highlight Syntax enabled. */
 function convertColoredHighlight(html: string): string {
   return createNoteTurndown(TurndownService, {
     useColoredHighlightSyntax: true,
@@ -22,6 +24,12 @@ function convertColoredHighlight(html: string): string {
     .trim();
 }
 
+/**
+ * Formats documented in Obsidian's "Editing and formatting" help pages
+ * (Basic / Advanced formatting syntax, Obsidian Flavored Markdown, HTML
+ * content). The HTML on the left is what each format renders to; the Markdown
+ * on the right is the syntax those pages prescribe.
+ */
 describe("Obsidian formatting syntax", () => {
   it("bold, italic, and their combination", () => {
     expect(convert("<strong>Bold text</strong>")).toBe("**Bold text**");
@@ -152,6 +160,12 @@ describe("Obsidian formatting syntax", () => {
   });
 });
 
+/**
+ * Zotero note HTML quirks the base Obsidian config does not handle. Shapes are
+ * taken from Zotero's note-editor serialization (math spans/pre, bare code
+ * `<pre>`, styled strikethrough, sub/sup, underline, colored spans, and
+ * attachment images without a `src`).
+ */
 describe("Zotero note formats", () => {
   it("inline math survives unescaped", () => {
     expect(
@@ -268,8 +282,8 @@ describe("Zotero note formats", () => {
   });
 
   it("embedded attachment image keeps its key for later import", () => {
-    const md = convert('<p><img data-attachment-key="XMPLATC5" alt=""></p>');
-    expect(md).toContain('data-attachment-key="XMPLATC5"');
+    const md = convert('<p><img data-attachment-key="U5WTYIJK" alt=""></p>');
+    expect(md).toContain('data-attachment-key="U5WTYIJK"');
     expect(md.startsWith("<img")).toBe(true);
   });
 
@@ -285,36 +299,36 @@ describe("Zotero note formats", () => {
 
   it("highlight annotation span passes through as HTML for later resolution", () => {
     const md = convert(
-      '<span class="highlight" data-annotation="%7B%22annotationKey%22%3A%22XMPLANN6%22%7D">' +
+      '<span class="highlight" data-annotation="%7B%22annotationKey%22%3A%22C2DF35H3%22%7D">' +
         "“might aid in our understanding”</span>",
     );
     expect(md.startsWith('<span class="highlight"')).toBe(true);
     expect(md).toContain(
-      'data-annotation="%7B%22annotationKey%22%3A%22XMPLANN6%22%7D"',
+      'data-annotation="%7B%22annotationKey%22%3A%22C2DF35H3%22%7D"',
     );
     expect(md).toContain("“might aid in our understanding”");
   });
 
   it("underline annotation span passes through as HTML for later resolution", () => {
     const md = convert(
-      '<span class="underline" data-annotation="%7B%22annotationKey%22%3A%22XMPLANN4%22%7D">' +
+      '<span class="underline" data-annotation="%7B%22annotationKey%22%3A%227SUQ86WL%22%7D">' +
         "reference alternative as valu</span>",
     );
     expect(md.startsWith('<span class="underline"')).toBe(true);
     expect(md).toContain(
-      'data-annotation="%7B%22annotationKey%22%3A%22XMPLANN4%22%7D"',
+      'data-annotation="%7B%22annotationKey%22%3A%227SUQ86WL%22%7D"',
     );
   });
 
   it("image annotation passes through as HTML for later resolution", () => {
     const md = convert(
-      '<img data-attachment-key="XMPLATC3" ' +
-        'data-annotation="%7B%22annotationKey%22%3A%22XMPLANN7%22%7D">',
+      '<img data-attachment-key="DUPB2GWX" ' +
+        'data-annotation="%7B%22annotationKey%22%3A%22DBKE89L9%22%7D">',
     );
     expect(md.startsWith("<img")).toBe(true);
-    expect(md).toContain('data-attachment-key="XMPLATC3"');
+    expect(md).toContain('data-attachment-key="DUPB2GWX"');
     expect(md).toContain(
-      'data-annotation="%7B%22annotationKey%22%3A%22XMPLANN7%22%7D"',
+      'data-annotation="%7B%22annotationKey%22%3A%22DBKE89L9%22%7D"',
     );
   });
 });
@@ -334,6 +348,13 @@ describe("ZT_NOTE_EXAMPLE.html", () => {
   });
 });
 
+/**
+ * Zotero's "annotation excerpt" note: each `<p>` pairs a `data-annotation`
+ * highlight/underline span (the `highlight` / `underline` class names match the
+ * annotation types in `@zotlit/db`'s `zt-annot`) with a `data-citation` span.
+ * Both pass through as raw HTML (like the embedded image) so a later stage can
+ * resolve their URL-encoded payloads — the snapshot documents that boundary.
+ */
 describe("ZT_EXCERPT_NOTE.html", () => {
   it("converts an annotation excerpt note", async () => {
     const html = readFileSync(

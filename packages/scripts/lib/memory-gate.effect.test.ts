@@ -1,3 +1,4 @@
+// Effect admission owns its clock, cancellation, and resource cleanup.
 import { it } from "@effect/vitest";
 import { Effect, Exit, Fiber, Queue } from "effect";
 import { TestClock } from "effect/testing";
@@ -38,6 +39,7 @@ beforeEach(() => {
   vi.stubEnv(MEMORY_GATE_ADMITTED_ENV, "");
   Object.defineProperty(process, "platform", { value: "darwin" });
   pressure(2);
+  // Another admitted run is still running, so pressure makes a run wait.
   recordAdmittedRun(dir, process.ppid);
 });
 afterEach(() => {
@@ -60,11 +62,11 @@ it.effect("expires at the Admission Deadline on the Effect clock", () =>
         }),
       ),
     );
-    const item = yield* Queue.take(logs);
-    expect(item).toContain("macOS memory pressure is warning");
+    expect(yield* Queue.take(logs)).toContain(
+      "macOS memory pressure is warning",
+    );
     yield* TestClock.adjust(1000);
-    const fiberResult = yield* Fiber.join(fiber);
-    expect(fiberResult).toEqual(
+    expect(yield* Fiber.join(fiber)).toEqual(
       Exit.fail(
         new MemoryGateClosedError(
           "macOS memory pressure is warning, and 1 admitted run is still running",
@@ -72,34 +74,8 @@ it.effect("expires at the Admission Deadline on the Effect clock", () =>
       ),
     );
     pressure(1);
-    const passMemoryGateResult = yield* passMemoryGate({ dir });
-    expect(passMemoryGateResult).toBe(true);
+    expect(yield* passMemoryGate({ dir })).toBe(true);
   }),
-);
-
-it.effect(
-  "ends its last sleep at the Admission Deadline, not a poll later",
-  () =>
-    Effect.gen(function* () {
-      const logs = yield* Queue.unbounded<string>();
-      const fiber = yield* Effect.forkChild(
-        Effect.exit(
-          passMemoryGate({
-            dir,
-            deadline: 100,
-            pollMs: 2000,
-            log: (message) => {
-              Queue.offerUnsafe(logs, message);
-            },
-          }),
-        ),
-      );
-      yield* Queue.take(logs);
-      yield* TestClock.adjust(100);
-      expect(fiber.pollUnsafe()).toBeDefined();
-      const fiberResult = yield* Fiber.join(fiber);
-      expect(Exit.isFailure(fiberResult)).toBe(true);
-    }),
 );
 
 it.effect(
@@ -137,11 +113,7 @@ it.effect(
       yield* Queue.take(logs);
       yield* Fiber.interrupt(fiber);
       pressure(1);
-      const passMemoryGateResult = yield* passMemoryGate({
-        dir,
-        deadline: 1000,
-      });
-      expect(passMemoryGateResult).toBe(true);
+      expect(yield* passMemoryGate({ dir, deadline: 1000 })).toBe(true);
     }),
 );
 
@@ -165,11 +137,7 @@ it.effect(
       yield* Fiber.interrupt(fiber);
       expect(aborted).toBe(true);
       pressure(1);
-      const passMemoryGateResult = yield* passMemoryGate({
-        dir,
-        deadline: 1000,
-      });
-      expect(passMemoryGateResult).toBe(true);
+      expect(yield* passMemoryGate({ dir, deadline: 1000 })).toBe(true);
     }),
 );
 
@@ -195,10 +163,6 @@ it.effect(
       );
       expect(operation).toBe("sysctl");
       pressure(1);
-      const passMemoryGateResult = yield* passMemoryGate({
-        dir,
-        deadline: 1000,
-      });
-      expect(passMemoryGateResult).toBe(true);
+      expect(yield* passMemoryGate({ dir, deadline: 1000 })).toBe(true);
     }),
 );

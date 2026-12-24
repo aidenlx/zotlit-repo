@@ -1,16 +1,17 @@
 import { describe, expect, it } from "vitest";
 
+import { paraglideMiddleware } from "@/paraglide/server.js";
+
 import { pageHead } from "./seo.ts";
 import { docsArticleSchema, faqPageSchema } from "./structured-data.ts";
 
-import { paraglideMiddleware } from "#paraglide/server.js";
-
+/** `pageHead` for an English page, as a request for it would build it. */
 async function headFor(
   seo: Omit<Parameters<typeof pageHead>[0], "path" | "card">,
 ) {
   let head: ReturnType<typeof pageHead> | undefined;
   await paraglideMiddleware(
-    new Request("https://zotlit.com/docs/fixture"),
+    new Request("https://zotlit.aidenlx.site/docs/fixture"),
     () => {
       head = pageHead({
         ...seo,
@@ -72,8 +73,9 @@ describe("pageHead", () => {
       "application/ld+json",
     ]);
     expect(scripts[0]!.children).not.toContain("</script>");
-    expect(
-      scripts.map((script): unknown => JSON.parse(script.children)),
-    ).toEqual([article, faq]);
+    expect(scripts.map((script) => JSON.parse(script.children))).toEqual([
+      article,
+      faq,
+    ]);
   });
 });

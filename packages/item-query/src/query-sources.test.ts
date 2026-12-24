@@ -7,7 +7,6 @@ import {
 } from "@zotlit/db-testing/scenario";
 import { connectClient } from "@zotlit/db/client/node";
 
-import { runEffect } from "./__fixtures__/test-helpers.ts";
 import { collectionWarnings } from "./collection-warnings.ts";
 import { ANNOTATIONS } from "./query-annotations.ts";
 import { ATTACHMENTS } from "./query-attachments.ts";
@@ -15,9 +14,12 @@ import { ITEMS } from "./query-items.ts";
 import { openQuerySources } from "./query-sources.ts";
 import { collectQuery } from "./query.ts";
 import { planRequest } from "./request.ts";
+import { runEffect } from "./test-helpers.ts";
 
 const { personal, group } = SCENARIO_LIBRARIES;
 
+// Failure modes: opening reads eagerly; repeated needs read again; equivalent
+// Target Library objects miss the cache; one query leaks sources into the next.
 it("reads Query Sources lazily and keeps completed reads for one query", async () => {
   using scenario = openScenarioDatabase(connectClient);
   const readers: string[] = [];
@@ -26,11 +28,9 @@ it("reads Query Sources lazily and keeps completed reads for one query", async (
       const sources = yield* openQuerySources;
       expect(readers).toEqual([]);
       const vocabulary = yield* sources.vocabulary();
-      const vocabularyResult = yield* sources.vocabulary();
-      expect(vocabularyResult).toBe(vocabulary);
+      expect(yield* sources.vocabulary()).toBe(vocabulary);
       const paths = yield* sources.collectionPaths(personal);
-      const collectionPaths = yield* sources.collectionPaths({ ...personal });
-      expect(collectionPaths).toBe(paths);
+      expect(yield* sources.collectionPaths({ ...personal })).toBe(paths);
       expect([...paths.values()]).toContainEqual(["Thesis", "Methods"]);
       const other = yield* openQuerySources;
       yield* other.vocabulary();
@@ -55,6 +55,11 @@ it("reads Query Sources lazily and keeps completed reads for one query", async (
   ]);
 });
 
+// Failure modes: nested routes lose Collection paths, read them more than once,
+// or report an existing Collection as unknown. Both passes share the same reads.
+// The live Items below Thesis are ART2FULL (Thesis/Methods) and CHP2YEAR; its
+// one live Attachment is PDF2LIVE of ART2FULL, with the Annotation ANN2HGHT.
+// The group Library has no Thesis Collection, so both passes match the same.
 it.each([
   {
     dataset: ITEMS,
@@ -118,6 +123,7 @@ it.each([
       );
       expect(exit.value.warnings).toEqual([]);
       expect(reads).toEqual(libraries.map((library) => library.libraryID));
+      // One vocabulary read consists of its field and base-field statements.
       expect(vocabularyReads).toBe(2);
     }
   },
@@ -147,6 +153,8 @@ it.each([ITEMS, ATTACHMENTS, ANNOTATIONS])(
   },
 );
 
+// Failure modes: a Collection warning depends on opening a loader, or warning
+// lookups read paths again after another consumer has already read them.
 it("checks Collection warnings directly through Query Sources", async () => {
   using scenario = openScenarioDatabase(connectClient);
   const { exit, events } = await runEffect(
@@ -158,19 +166,13 @@ it("checks Collection warnings directly through Query Sources", async () => {
         sort: [],
       });
       const sources = yield* openQuerySources;
-      const collectionWarningsResult = yield* collectionWarnings(
-        plan.filter!.root,
-        [personal],
-        sources,
-      );
-      expect(collectionWarningsResult).toEqual([]);
+      expect(
+        yield* collectionWarnings(plan.filter!.root, [personal], sources),
+      ).toEqual([]);
       yield* sources.collectionPaths(personal);
-      const cachedWarnings = yield* collectionWarnings(
-        plan.filter!.root,
-        [personal],
-        sources,
-      );
-      expect(cachedWarnings).toEqual([]);
+      expect(
+        yield* collectionWarnings(plan.filter!.root, [personal], sources),
+      ).toEqual([]);
     }),
     { client: scenario.db },
   );

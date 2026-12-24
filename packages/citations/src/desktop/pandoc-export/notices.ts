@@ -1,35 +1,36 @@
+// What the user reads when an export cannot start, or stops.
+
 import type {
   BibliographySource,
   ExportFailure,
 } from "#desktop/pandoc/export.ts";
 
-import { noticeList } from "@zotlit/obsidian-kit/notice.ts";
-import type { NoticeContent } from "@zotlit/obsidian-kit/notice.ts";
+import { BaseNotice } from "@zotlit/obsidian-kit/notice.ts";
 import * as m from "@zotlit/plugin-messages/messages.ts";
-import {
-  openPackStatusPage,
-  packStatusSentence,
-} from "@zotlit/plugin-services/obsidian/managed-binary/pack-row.ts";
-import type { PackBinaryStatus } from "@zotlit/resource-pack/status.ts";
 
+/** The engine is the one prerequisite the command cannot supply itself. */
 export function engineMissingMessage(
-  status: PackBinaryStatus,
-  readerId: string,
-): NoticeContent {
-  return {
-    title: m.notice_pandoc_export_engine_missing(),
-    lines: [packStatusSentence(status)],
-    actions: [
-      {
-        label: m.settings_resource_pack_open(),
-        run: () => {
-          openPackStatusPage(status, readerId);
-        },
-      },
-    ],
-  };
+  openSettings: () => void,
+): DocumentFragment {
+  return BaseNotice.render((renderer) => {
+    renderer.setTitle(m.notice_pandoc_export_engine_missing());
+    renderer.addAction((button) => {
+      button
+        .setButtonText(m.references_engine_open_settings())
+        .setCta()
+        .onClick(() => {
+          openSettings();
+        });
+    });
+  });
 }
 
+/**
+ * Everything that stops an export: the conversion's own failures, the note's
+ * own unusable Citation Presentation, which stops the run before the engine sees
+ * it, plus the destination write, which happens after the engine has already
+ * answered.
+ */
 export type ExportProblem =
   | ExportFailure
   | { kind: "document-style-invalid" }
@@ -41,138 +42,119 @@ export type ExportProblem =
       recover: () => void;
     }
   | { kind: "profile-style-invalid"; styleId: string }
+  /** A style the vault or the dialog selected, by its name. */
   | { kind: "style-invalid"; style: string }
   | { kind: "destination-unwritable"; detail: string };
 
-export function exportFailureMessage(failure: ExportProblem): NoticeContent {
-  const title = m.notice_pandoc_export_failed();
-  switch (failure.kind) {
-    case "citation-intent":
-      return {
-        title,
-        lines: noticeList(
+/** One message per failure arm, each naming the situation and its fix. */
+export function exportFailureMessage(failure: ExportProblem): DocumentFragment {
+  return BaseNotice.render((renderer) => {
+    renderer.setTitle(m.notice_pandoc_export_failed());
+    switch (failure.kind) {
+      case "citation-intent":
+        renderer.addList(
           m.pandoc_export_error_citation_intent(),
           failure.linkpaths,
-        ),
-      };
-    case "database-unavailable":
-      return {
-        title,
-        lines: [m.pandoc_export_error_database({ dataDir: failure.dataDir })],
-      };
-    case "items-missing":
-      return {
-        title,
-        lines: noticeList(
+        );
+        break;
+      case "database-unavailable":
+        renderer.addText(
+          m.pandoc_export_error_database({ dataDir: failure.dataDir }),
+        );
+        break;
+      case "items-missing":
+        renderer.addList(
           m.pandoc_export_error_items_missing(),
           failure.sources,
-        ),
-      };
-    case "citation-keys-missing":
-      return {
-        title,
-        lines: noticeList(
+        );
+        break;
+      case "citation-keys-missing":
+        renderer.addList(
           m.pandoc_export_error_citation_keys_missing(),
           failure.sources,
-        ),
-      };
-    case "citation-keys-unknown":
-      return {
-        title,
-        lines: noticeList(
+        );
+        break;
+      case "citation-keys-unknown":
+        renderer.addList(
           m.pandoc_export_error_citekeys_unknown(),
           failure.citekeys,
-        ),
-      };
-    case "citation-keys-ambiguous":
-      return {
-        title,
-        lines: noticeList(
+        );
+        break;
+      case "citation-keys-ambiguous":
+        renderer.addList(
           m.pandoc_export_error_citekeys_ambiguous(),
           failure.citekeys,
-        ),
-      };
-    case "zotero-unreachable":
-      return {
-        title,
-        lines: [
+        );
+        break;
+      case "zotero-unreachable":
+        renderer.addText(
           m.pandoc_export_error_zotero_unreachable({ port: failure.port }),
-        ],
-      };
-    case "zotero-timeout":
-      return {
-        title,
-        lines: [
+        );
+        break;
+      case "zotero-timeout":
+        renderer.addText(
           m.pandoc_export_error_zotero_timeout({ seconds: failure.seconds }),
-        ],
-      };
-    case "zotero-port-automatic":
-      return {
-        title,
-        lines: [
-          m.pandoc_export_error_zotero_port_automatic({ pref: failure.pref }),
-        ],
-      };
-    case "local-api-disabled":
-      return {
-        title,
-        lines: [m.pandoc_export_error_local_api({ pref: failure.pref })],
-      };
-    case "source-failed":
-      return {
-        title,
-        lines: [
+        );
+        break;
+      case "zotero-port-automatic":
+        renderer.addText(
+          m.pandoc_export_error_zotero_port_automatic({
+            pref: failure.pref,
+          }),
+        );
+        break;
+      case "local-api-disabled":
+        renderer.addText(
+          m.pandoc_export_error_local_api({ pref: failure.pref }),
+        );
+        break;
+      case "source-failed":
+        renderer.addText(
           m.pandoc_export_error_source({
             source: sourceName(failure.source),
             detail: failure.detail,
           }),
-        ],
-      };
-    case "engine":
-      return {
-        title,
-        lines: [m.pandoc_export_error_engine({ detail: failure.detail })],
-      };
-    case "document-style-invalid":
-      return { title, lines: [m.pandoc_export_error_document_style()] };
-    case "document-language-invalid":
-      return { title, lines: [m.pandoc_export_error_document_language()] };
-    case "document-profile-invalid":
-      return {
-        title,
-        lines: [
+        );
+        break;
+      case "engine":
+        renderer.addText(
+          m.pandoc_export_error_engine({ detail: failure.detail }),
+        );
+        break;
+      case "document-style-invalid":
+        renderer.addText(m.pandoc_export_error_document_style());
+        break;
+      case "document-language-invalid":
+        renderer.addText(m.pandoc_export_error_document_language());
+        break;
+      case "document-profile-invalid":
+        renderer.addText(
           m.notice_imported_note_profile_unknown({
             stamp: failure.stamp,
             target: failure.target,
           }),
-        ],
-        actions: [
-          {
-            label: m.profile_switch_recovery(),
-            run: () => {
-              failure.recover();
-            },
-          },
-        ],
-      };
-    case "profile-style-invalid":
-      return {
-        title,
-        lines: [
+        );
+        renderer.addAction((button) => {
+          button.setButtonText(m.profile_switch_recovery()).onClick(() => {
+            failure.recover();
+          });
+        });
+        break;
+      case "profile-style-invalid":
+        renderer.addText(
           m.pandoc_export_error_profile_style({ style: failure.styleId }),
-        ],
-      };
-    case "style-invalid":
-      return {
-        title,
-        lines: [m.pandoc_export_error_style({ style: failure.style })],
-      };
-    case "destination-unwritable":
-      return {
-        title,
-        lines: [m.pandoc_export_error_destination({ detail: failure.detail })],
-      };
-  }
+        );
+        break;
+      case "style-invalid":
+        renderer.addText(m.pandoc_export_error_style({ style: failure.style }));
+        break;
+      case "destination-unwritable":
+        renderer.addText(
+          m.pandoc_export_error_destination({ detail: failure.detail }),
+        );
+        break;
+    }
+  });
 }
 
 function sourceName(source: BibliographySource): string {

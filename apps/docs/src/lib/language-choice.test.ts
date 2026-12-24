@@ -1,45 +1,29 @@
-import { describe, expect, it } from "vitest";
+// @vitest-environment happy-dom
+import { afterEach, describe, expect, it, vi } from "vitest";
 
 import {
   CHINESE_READER_ATTR,
   LANGUAGE_CHOICE_KEY,
   chineseReaderScript,
-  rememberLanguageChoice,
 } from "./language-choice.ts";
 
-function pageRoot(...marks: string[]) {
-  const attributes = new Set(marks);
-  return {
-    setAttribute: (name: string) => void attributes.add(name),
-    removeAttribute: (name: string) => void attributes.delete(name),
-    hasAttribute: (name: string) => attributes.has(name),
-  };
-}
-
-const blocked = () => {
-  throw new DOMException("Storage blocked", "SecurityError");
-};
-
-function runHeadScript(
-  languages: string[],
-  getItem: (key: string) => string | null = () => null,
-) {
-  const root = pageRoot();
+/** Run the <head> script as the browser would, under the given browser languages. */
+function runHeadScript(languages: string[]) {
+  vi.spyOn(navigator, "languages", "get").mockReturnValue(languages);
   // oxlint-disable-next-line typescript/no-implied-eval -- the script ships as an inline <script> string; this runs that exact string.
-  const headScript = new Function(
-    "localStorage",
-    "navigator",
-    "document",
-    chineseReaderScript,
-  );
-  Reflect.apply(headScript, undefined, [
-    { getItem },
-    { languages },
-    { documentElement: root },
-  ]);
-  return root.hasAttribute(CHINESE_READER_ATTR);
+  new Function(chineseReaderScript)();
+  return document.documentElement.hasAttribute(CHINESE_READER_ATTR);
 }
 
+afterEach(() => {
+  vi.restoreAllMocks();
+  localStorage.clear();
+  document.documentElement.removeAttribute(CHINESE_READER_ATTR);
+});
+
+// Failure modes: a Chinese-first reader (Traditional included) gets no
+// suggestion; an English-first reader with Chinese second, or a language code
+// that only starts with "zh", gets one; the reader's English choice is ignored.
 describe("chineseReaderScript", () => {
   it.each([
     [["zh"], true],
@@ -51,25 +35,7 @@ describe("chineseReaderScript", () => {
   });
 
   it("respects a reader who chose English", () => {
-    expect(
-      runHeadScript(["zh-CN"], (key) =>
-        key === LANGUAGE_CHOICE_KEY ? "en" : null,
-      ),
-    ).toBe(false);
+    localStorage.setItem(LANGUAGE_CHOICE_KEY, "en");
+    expect(runHeadScript(["zh-CN"])).toBe(false);
   });
-
-  it("marks a Chinese reader when the storage read is blocked", () => {
-    expect(runHeadScript(["zh-TW"], blocked)).toBe(true);
-  });
-});
-
-it("dismisses the suggestion for this page when saving English is blocked", () => {
-  const root = pageRoot(CHINESE_READER_ATTR);
-
-  rememberLanguageChoice("en", {
-    localStorage: { setItem: blocked },
-    document: { documentElement: root },
-  });
-
-  expect(root.hasAttribute(CHINESE_READER_ATTR)).toBe(false);
 });

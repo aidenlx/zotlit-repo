@@ -1,6 +1,8 @@
 # Recent is a Library Tree node that writes a sort
 
-Recent, at the top of the Library Tree, writes a sort, not a filter: it selects every Item of the Libraries in the Library Scope, sorted by last activity, newest first, and gives each row a reason, such as "read 2 h ago in Obsidian". Last activity is defined once ([#1532](https://github.com/aidenlx/zotlit/issues/1532)): the newest of the Item's `lastRead` across its Attachments, its `dateAdded`, its newest child note, its newest Annotation and the Use Ledger, on one timeline (`dateModified` is excluded because bulk edits move it without the researcher working on the paper, and Uses do not rank above Zotero activity as a separate tier). Recent is the selection of a new Library View ([#1550](https://github.com/aidenlx/zotlit/issues/1550)).
+Recent, at the top of the Library Tree, writes a sort, not a filter: it selects every Item of the Libraries in the Library Scope, sorted by last activity, newest first, and gives each row a reason, such as "read 2 h ago in Obsidian". Last activity is defined once, by [#1532](https://github.com/aidenlx/zotlit/issues/1532): the newest of the Item's `lastRead` across its Attachments, its `dateAdded`, its newest child note, its newest Annotation and the Use Ledger, on one timeline (amended by the [#1532](https://github.com/aidenlx/zotlit/issues/1532) design: `dateModified` left the definition, since bulk edits move it without the researcher working on the paper, and Uses do not rank above Zotero activity as a tier of their own). Until that lands, Recent sorts by `dateModified` and gives no reason: every row would read "edited in Zotero", which the sort already says (amended after the interface review); the sort expression and the source of the reason are the only parts that change. Recent is the selection of a new Library View.
+
+Proposed on 2026-10-17 with [#1550](https://github.com/aidenlx/zotlit/issues/1550).
 
 ## Considered Options
 
@@ -13,25 +15,9 @@ Recent, at the top of the Library Tree, writes a sort, not a filter: it selects 
 - The Library View Document gains a `recent` node kind; its derivation sets the sort and adds no filter; the row limit is the Library View's (ADR 0071).
 - While Recent is selected, the sort control shows the last-activity sort, and changing it selects nothing else in the tree.
 - Recent shows no paper count.
-- The quick switcher's empty query and Recent share one last-activity sort ([#1532](https://github.com/aidenlx/zotlit/issues/1532)).
+- The quick switcher's empty query and Recent share one last-activity sort once [#1532](https://github.com/aidenlx/zotlit/issues/1532) lands.
 - The reason is text the host gives each row through `QueryViewHost.reason(row)`, not a filter, a sort, a Formula or a Visible Property: the [#1532](https://github.com/aidenlx/zotlit/issues/1532) ledger reason has no Formula form. The second line of a Papers row ends with it; the Table shows none.
 - Recent reads the Libraries of the Library Scope that the database holds; "Show all libraries" does not widen it.
-- Selecting Recent writes its sort (`RECENT_SORT`, `lastActivity DESC`). A later sort change is saved and Recent stays selected; selecting Recent again writes its sort again. Leaving Recent clears its own sort, so the next node opens unsorted; a sort the researcher changed while on Recent is theirs and stays.
+- Selecting Recent writes its sort (`RECENT_SORT`, `dateModified DESC` until [#1532](https://github.com/aidenlx/zotlit/issues/1532)). A later sort change is saved and Recent stays selected; selecting Recent again writes its sort again. Leaving Recent clears its own sort, so the next node opens unsorted; a sort the researcher changed while on Recent is theirs and stays (amended after review pass 4).
 - "Save as query file" on Recent writes no `library ==` filter, so the file reads the Library Scope as Recent does.
-- The Sort button marks a sort as set only when it differs from the sort the selected node writes, so Recent's own sort leaves the button plain; the result count follows the same rule for the Library View's row limit.
-
-Read the whole Library Scope for Recent and omit its header unread count. Leaving Recent clears the default Last Activity sort. A sort the researcher set remains. Use the signal chosen by Item Query when wording Last Activity. Read the ledger's Use kind only if it has the same instant as the query result. A replaced ledger entry is reflected after the query reruns.
-
-A Query File saved from Recent takes no name from that node. It represents the entire Library Scope.
-
-### Recent sort proof
-
-A new Library View starts on Recent with every Item in the Library
-Scope ordered by last activity. Clear prior Use evidence when a case
-shares a vault. A narrow pane places the tree toggle beside search.
-Changing Library Scope changes Recent's rows. Choosing a custom sort
-keeps Recent selected and carries the custom sort to the next
-Collection. Leaving the default Recent sort restores the normal
-Collection order. Selecting Recent again restores its activity sort.
-
-[Recent cases](../../../../packages/e2e/src/library-view.e2e.ts)
+- The Sort button marks a sort as set only when it differs from the sort the selected node writes, so Recent's own sort leaves the button plain; the result count follows the same rule for the Library View's row limit (amended after the interface review).

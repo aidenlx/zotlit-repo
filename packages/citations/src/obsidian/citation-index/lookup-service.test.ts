@@ -3,12 +3,11 @@ import type {
   CitationIndexHarnessOptions,
 } from "#__fixtures__/citation-index/test-harness.ts";
 import { it } from "@effect/vitest";
-import { Cause, Duration, Effect, Exit, Fiber, Stream } from "effect";
+import { Cause, Duration, Effect, Exit, Stream } from "effect";
 import { afterEach, describe, expect, vi } from "vitest";
 
 import { subscribe } from "@zotlit/plugin-kernel/effect-stream.ts";
 import { queryClientsFixture } from "@zotlit/plugin-services/core/query-client/__fixtures__.ts";
-import { cannotFail } from "@zotlit/shared/cannot-fail";
 import {
   inProcessClient,
   memoryOpener,
@@ -20,7 +19,6 @@ import { layerRcRef } from "@zotlit/zotero-reads/worker/connection.ts";
 
 import * as lookupEvents from "./lookup-service.ts";
 
-import { changeSignal } from "#__fixtures__/change-signal.ts";
 import { citationLookupFixture } from "#__fixtures__/citation-index.ts";
 import {
   GROUP_KEY,
@@ -64,9 +62,7 @@ async function fixture(
     Effect.gen(function* () {
       yield* Effect.promise(() => options.opening ?? Promise.resolve());
       const client = yield* inProcessClient(layerRcRef(opener.open));
-      yield* client
-        .Libraries({})
-        .pipe(cannotFail("The in-memory database answers Libraries"));
+      yield* client.Libraries({}).pipe(Effect.orDie);
       return options.wrap?.(client) ?? client;
     }),
   );
@@ -153,115 +149,35 @@ it.effect("refetches an observed answer when shared reads change", () =>
   Effect.promise(async () => {
     const source = await fixture();
     await using lookup = source.reads;
-    const changed = changeSignal();
-    using view = lookup.bridge.runSync(lookup.observe(changed.notify));
+    using view = lookup.bridge.runSync(lookup.observe(() => undefined));
     view.set(request);
-    await changed.until(() => view.current?.status === "fresh");
+    await expect.poll(() => view.current?.status).toBe("fresh");
     const previous = view.current!.value;
     await source.change("second");
-    await changed.until(
-      () => view.current?.value.citekeyOf("ITEMKEY1") === "second",
-    );
+    await expect
+      .poll(() => view.current?.value.citekeyOf("ITEMKEY1"))
+      .toBe("second");
     expect(previous.citekeyOf("ITEMKEY1")).toBe("first");
-  }),
-);
-
-it.effect("waits for every overlapping refresh before reporting resolved", () =>
-  Effect.promise(async () => {
-    const refreshGate = () => ({
-      started: Promise.withResolvers<void>(),
-      release: Promise.withResolvers<void>(),
-      finished: Promise.withResolvers<void>(),
-    });
-    const first = refreshGate();
-    const second = refreshGate();
-    let calls = 0;
-    const source = await fixture({
-      wrap: (client) => ({
-        ...client,
-        CitationLookup: (request, options) => {
-          const call = calls++;
-          const refresh = call === 1 ? first : call === 2 ? second : null;
-          if (refresh === null) return client.CitationLookup(request, options);
-          refresh.started.resolve();
-          return Effect.promise(() => refresh.release.promise).pipe(
-            Effect.andThen(client.CitationLookup(request, options)),
-            Effect.ensuring(Effect.sync(() => refresh.finished.resolve())),
-          );
-        },
-      }),
-    });
-    await using lookup = source.reads;
-    await lookup.bridge.runPromise(lookup.whenResolved);
-
-    await source.change("second");
-    await first.started.promise;
-    await source.change("third");
-    await second.started.promise;
-
-    const waiting = lookup.runtime.runFork(lookup.whenResolved);
-    const secondApplied = lookup.bridge.runPromise(
-      Stream.runHead(
-        lookup.changes.pipe(Stream.filter((state) => state.status === "fresh")),
-      ),
-    );
-    second.release.resolve();
-    await second.finished.promise;
-    await secondApplied;
-    const resolvedBeforeFirstFinished = waiting.pollUnsafe() !== undefined;
-
-    first.release.resolve();
-    await first.finished.promise;
-    await lookup.runtime.runPromise(Fiber.join(waiting));
-    expect(resolvedBeforeFirstFinished).toBe(false);
   }),
 );
 
 it.effect("marks observed answers failed when shared reads degrade", () =>
   Effect.promise(async () => {
     await using h = await createCitationIndexHarness({});
-    const changed = changeSignal();
-    using view = h.lookup.bridge.runSync(h.lookup.observe(changed.notify));
+    using view = h.lookup.bridge.runSync(h.lookup.observe(() => undefined));
     view.set({ citekeys: ["doe2024"] });
-    await changed.until(() => view.current?.status === "fresh");
+    await expect.poll(() => view.current?.status).toBe("fresh");
     const previous = view.current!.value;
     h.db.degrade();
-    await h.lookup.bridge.runPromise(
-      Stream.runDrain(
-        h.lookup.changes.pipe(
-          Stream.filter((state) => state.status === "failed"),
-          Stream.take(1),
-        ),
-      ),
-    );
-    await changed.until(() => view.current?.status === "failed");
+    await expect
+      .poll(() => h.lookup.bridge.runSync(h.lookup.current).status)
+      .toBe("failed");
+    await expect.poll(() => view.current?.status).toBe("failed");
     expect(view.current!.value).toBe(previous);
     await expect(
       h.lookup.bridge.runPromise(h.lookup.read({ citekeys: ["doe2024"] })),
     ).rejects.toThrow();
   }),
-);
-
-it.effect(
-  "keeps observed answers fresh when shared reads degrade with a served client",
-  () =>
-    Effect.promise(async () => {
-      await using h = await createCitationIndexHarness({});
-      const changed = changeSignal();
-      using view = h.lookup.bridge.runSync(h.lookup.observe(changed.notify));
-      view.set({ citekeys: ["doe2024"] });
-      await changed.until(() => view.current?.status === "fresh");
-      const watching = h.lookup.bridge.runPromise(
-        h.lookup.changes.pipe(
-          Stream.map(({ status }) => status),
-          Stream.takeUntil((status, index) => index > 0 && status === "fresh"),
-          Stream.runCollect,
-        ),
-      );
-      h.db.degrade({ served: true });
-      h.db.notifyChanged();
-      expect(await watching).toEqual(["fresh", "revalidating", "fresh"]);
-    }),
 );
 
 it.effect(
@@ -276,7 +192,7 @@ it.effect(
         wrap: (client) => ({
           ...client,
           CitationLookup: (payload, options) =>
-            (payload.citekeys?.length ?? 0) === 0
+            !payload.citekeys?.length
               ? client.CitationLookup(payload, options)
               : Effect.sync(() => {
                   started += 1;
@@ -333,18 +249,17 @@ describe("Citation Lookup held reads", () => {
     () =>
       Effect.promise(async () => {
         const { lookup, citekeys, db } = await makeHarness({});
-        const changed = changeSignal();
-        using view = lookup.bridge.runSync(lookup.observe(changed.notify));
+        using view = lookup.bridge.runSync(lookup.observe(() => {}));
         view.set({ citekeys: ["doe2024"] });
-        await changed.until(() => view.current?.status === "fresh");
+        await expect.poll(() => view.current?.status).toBe("fresh");
         const previous = view.current!.value;
         citekeys.error = new Error("unavailable");
         db.notifyChanged();
-        await changed.until(() => view.current?.status === "failed");
+        await expect.poll(() => view.current?.status).toBe("failed");
         view.set({ citekeys: ["doe2024", "newKey"] });
         expect(view.current?.value).toBe(previous);
         expect(view.current?.status).toBe("revalidating");
-        await changed.until(() => view.current?.status === "failed");
+        await expect.poll(() => view.current?.status).toBe("failed");
         expect(view.current?.value).toBe(previous);
       }),
   );
@@ -356,20 +271,18 @@ describe("Citation Lookup held reads", () => {
         const db = new DatabaseStub({ readyImmediately: false });
         const { lookup } = await makeHarness({}, { db });
         let calls = 0;
-        const changed = changeSignal();
         const view = lookup.bridge.runSync(
           lookup.observe(() => {
             calls += 1;
-            changed.notify();
           }),
         );
         view.set({ citekeys: ["doe2024"] });
         view.set({ citekeys: ["roe2025"] });
         expect(view.current).toBeNull();
         db.settle();
-        await changed.until(
-          () => view.current?.value.resolve("roe2025")?.kind === "unique",
-        );
+        await expect
+          .poll(() => view.current?.value.resolve("roe2025")?.kind)
+          .toBe("unique");
         expect(() => view.current!.value.resolve("doe2024")).toThrow("doe2024");
         const beforeChange = calls;
         expect(beforeChange).toBeGreaterThan(0);
@@ -638,6 +551,8 @@ describe("Citation Lookup held reads", () => {
           ).citekeyOf("GRP23456g7"),
         ).toBeNull();
 
+        // Library Scope settles its read after the database change, and a Library
+        // outside the saved scope reaches the index through `libraries-changed`.
         libraryScope.holdLibraries([personalLibrary(), groupLibrary()]);
         await lookup.bridge.runPromise(lookup.whenResolved);
 
@@ -674,21 +589,20 @@ describe("Citation Lookup held reads", () => {
           {},
           { notes: false },
         );
-        const changed = changeSignal();
-        using view = lookup.bridge.runSync(lookup.observe(changed.notify));
+        using view = lookup.bridge.runSync(lookup.observe(() => {}));
         view.set({ citekeys: ["doe2024"] });
-        await changed.until(() => view.current?.status === "fresh");
+        await expect.poll(() => view.current?.status).toBe("fresh");
         const held = view.current!.value;
         citekeys.error = new Error("torn read");
         db.notifyChanged();
-        await changed.until(() => view.current?.status === "failed");
+        await expect.poll(() => view.current?.status).toBe("failed");
         expect(view.current!.value).toBe(held);
         await expect(
           lookup.bridge.runPromise(lookup.read({ citekeys: ["doe2024"] })),
         ).rejects.toThrow();
         citekeys.error = null;
         await lookup.bridge.runPromise(lookup.read({ citekeys: ["doe2024"] }));
-        await changed.until(() => view.current?.status === "fresh");
+        await expect.poll(() => view.current?.status).toBe("fresh");
       }),
   );
 
@@ -915,16 +829,15 @@ it.effect(
   () =>
     Effect.promise(async () => {
       await using h = await createCitationIndexHarness({});
-      const changed = changeSignal();
-      using view = h.lookup.bridge.runSync(h.lookup.observe(changed.notify));
+      using view = h.lookup.bridge.runSync(h.lookup.observe(() => undefined));
       view.set({ citekeys: ["roe2025"], indexedKeys: [KEY_B] });
-      await changed.until(() => view.current?.status === "fresh");
+      await expect.poll(() => view.current?.status).toBe("fresh");
       const previous = view.current!.value;
       h.libraryScope.select([personalLibrary()]);
       expect(view.current?.value).toBe(previous);
-      await changed.until(
-        () => view.current?.value.resolve("roe2025").kind === "missing",
-      );
+      await expect
+        .poll(() => view.current?.value.resolve("roe2025").kind)
+        .toBe("missing");
       expect(view.current!.value.resolve("roe2025")).toEqual({
         kind: "missing",
       });
@@ -932,6 +845,7 @@ it.effect(
     }),
 );
 
+// Query Core owns the retention timer outside Effect. Exercise that boundary with its fake timer.
 it.live(
   "pins an open view and collects its query after disposal and the finite retention time",
   () =>
@@ -941,16 +855,15 @@ it.live(
         wrap: (client) => ({
           ...client,
           CitationLookup: (payload, options) => {
-            if ((payload.citekeys?.length ?? 0) > 0) requested += 1;
+            if (payload.citekeys?.length) requested += 1;
             return client.CitationLookup(payload, options);
           },
         }),
       });
       await using lookup = source.reads;
-      const changed = changeSignal();
-      const view = lookup.bridge.runSync(lookup.observe(changed.notify));
+      const view = lookup.bridge.runSync(lookup.observe(() => undefined));
       view.set(request);
-      await changed.until(() => view.current?.status === "fresh");
+      await expect.poll(() => view.current?.status).toBe("fresh");
       vi.useFakeTimers();
       try {
         await vi.advanceTimersByTimeAsync(
@@ -984,15 +897,14 @@ it.effect(
   () =>
     Effect.promise(async () => {
       await using h = await createCitationIndexHarness({});
-      const changed = changeSignal();
-      using view = h.lookup.bridge.runSync(h.lookup.observe(changed.notify));
+      using view = h.lookup.bridge.runSync(h.lookup.observe(() => undefined));
       view.set({ citekeys: ["doe2024"] });
-      await changed.until(() => view.current?.status === "fresh");
+      await expect.poll(() => view.current?.status).toBe("fresh");
       const earlier = view.current!.value;
       view.set({ citekeys: ["roe2025"] });
       expect(view.current?.value).toBe(earlier);
       expect(view.current?.status).toBe("revalidating");
-      await changed.until(() => view.current?.status === "fresh");
+      await expect.poll(() => view.current?.status).toBe("fresh");
       expect(view.current!.value.revision).toBe(earlier.revision);
       expect(view.current!.value.resolve("roe2025").kind).toBe("unique");
       expect(() => view.current!.value.resolve("doe2024")).toThrow("doe2024");

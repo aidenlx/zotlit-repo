@@ -4,8 +4,6 @@ import { describe, expect, it } from "vitest";
 import { stubService } from "@zotlit/plugin-kernel/__fixtures__/service-stub.ts";
 
 import type { GraphCitationAdditions } from "./adapter.ts";
-import { citedWorkNodeId } from "./adapter.ts";
-import type { FacadeEngine } from "./facade.ts";
 import {
   facadeApp,
   mergeLinkMaps,
@@ -13,6 +11,7 @@ import {
   renderWithFacade,
   withoutLinks,
 } from "./facade.ts";
+import type { FacadeEngine } from "./facade.ts";
 
 function additionsOf(
   overrides: Partial<GraphCitationAdditions>,
@@ -29,6 +28,7 @@ function additionsOf(
   };
 }
 
+/** The metadata of a file the reader tagged, which the tag scan draws a node from. */
 const TAGGED: CachedMetadata = {
   tags: [
     {
@@ -41,6 +41,7 @@ const TAGGED: CachedMetadata = {
   ],
 };
 
+/** A metadata cache whose one method reads its own state through `this`. */
 function cacheWith(links: {
   resolved: MetadataCache["resolvedLinks"];
   unresolved: MetadataCache["unresolvedLinks"];
@@ -71,7 +72,7 @@ describe("facadeApp", () => {
       app,
       additionsOf({
         resolvedLinks: { "Draft.md": { "Literature/Doe 2024.md": 1 } },
-        unresolvedLinks: { "Other.md": { [citedWorkNodeId("typo2024")]: 1 } },
+        unresolvedLinks: { "Other.md": { "@typo2024": 1 } },
       }),
     );
 
@@ -80,12 +81,13 @@ describe("facadeApp", () => {
     });
     expect(facade.metadataCache.unresolvedLinks).toEqual({
       "Draft.md": { missing: 1 },
-      "Other.md": { [citedWorkNodeId("typo2024")]: 1 },
+      "Other.md": { "@typo2024": 1 },
     });
-    expect(facade.metadataCache.getCachedFiles!()).toEqual([
-      "Draft.md",
-      "Other.md",
-    ]);
+    expect(
+      (
+        facade.metadataCache as unknown as { getCachedFiles(): string[] }
+      ).getCachedFiles(),
+    ).toEqual(["Draft.md", "Other.md"]);
     expect(facade.vault).toBe(app.vault);
     expect(cache.resolvedLinks).toEqual({ "Draft.md": { "Other.md": 1 } });
   });
@@ -106,15 +108,11 @@ describe("renderWithFacade", () => {
     const result = renderWithFacade(
       engine,
       render,
-      additionsOf({
-        unresolvedLinks: { "Draft.md": { [citedWorkNodeId("typo2024")]: 1 } },
-      }),
+      additionsOf({ unresolvedLinks: { "Draft.md": { "@typo2024": 1 } } }),
     );
 
     expect(result).toBe(7);
-    expect(seen).toEqual([
-      { "Draft.md": { [citedWorkNodeId("typo2024")]: 1 } },
-    ]);
+    expect(seen).toEqual([{ "Draft.md": { "@typo2024": 1 } }]);
     expect(engine.app).toBe(app);
   });
 
@@ -160,6 +158,7 @@ describe("facadeApp under the Filters rows", () => {
       resolved: {
         "Draft.md": { "Literature/Doe 2024.md": 1, "Other.md": 1 },
         "Other.md": { "Literature/Doe 2024.md": 1 },
+        // An aliased link no citation names, so the edge stays.
         "Alias.md": { "Literature/Doe 2024.md": 1 },
       },
       unresolved: {},
@@ -196,7 +195,11 @@ describe("facadeApp under the Filters rows", () => {
       additionsOf({ survivingPaths: new Set(["Draft.md"]) }),
     );
 
-    expect(facade.metadataCache.getCachedFiles!()).toEqual(["Draft.md"]);
+    expect(
+      (
+        facade.metadataCache as unknown as { getCachedFiles(): string[] }
+      ).getCachedFiles(),
+    ).toEqual(["Draft.md"]);
   });
 
   it("answers no metadata while Citation-connected only is on, so a surviving note's tags draw no node", () => {
@@ -231,17 +234,19 @@ describe("facadeApp under the Filters rows", () => {
       app,
       additionsOf({
         resolvedLinks: { "Draft.md": { "Literature/Doe 2024.md": 1 } },
-        unresolvedLinks: { "Draft.md": { [citedWorkNodeId("typo2024")]: 1 } },
-        citedWorkNodes: new Map([[citedWorkNodeId("typo2024"), "typo2024"]]),
+        unresolvedLinks: { "Draft.md": { "@typo2024": 1 } },
+        citedWorkNodes: new Map([["@typo2024", "typo2024"]]),
         survivingPaths: new Set(["Draft.md", "Literature/Doe 2024.md"]),
       }),
     );
 
+    // Other and todo both draw a node of their own where the link stands, so
+    // the row that took their nodes away takes the links with them.
     expect(facade.metadataCache.resolvedLinks).toEqual({
       "Draft.md": { "Literature/Doe 2024.md": 1 },
     });
     expect(facade.metadataCache.unresolvedLinks).toEqual({
-      "Draft.md": { [citedWorkNodeId("typo2024")]: 1 },
+      "Draft.md": { "@typo2024": 1 },
     });
   });
 });

@@ -3,4 +3,5 @@ export {
   compileProfileMatch,
   type ProfileMatch,
   describeMatch,
+  itemTypeLabel,
 } from "./describe.ts";

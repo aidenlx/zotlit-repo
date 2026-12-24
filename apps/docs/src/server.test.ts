@@ -5,15 +5,7 @@ const { assetsFetch, ssrFetch, workerEnv } = vi.hoisted(() => {
   return {
     assetsFetch,
     ssrFetch: vi.fn(),
-    workerEnv: {
-      ASSETS: { fetch: assetsFetch },
-      DOCS_LINE: "production",
-      CF_VERSION_METADATA: {
-        id: "v-1",
-        tag: "site-3",
-        timestamp: "2026-11-24T00:00:00Z",
-      },
-    },
+    workerEnv: { ASSETS: { fetch: assetsFetch }, DOCS_LINE: "production" },
   };
 });
 
@@ -45,7 +37,7 @@ describe("global machine endpoint locale aliases", () => {
     "renders unprefixed %s when prerender has not written its asset",
     async (path) => {
       const response = await server.fetch(
-        new Request(`https://zotlit.com${path}`),
+        new Request(`https://zotlit.aidenlx.site${path}`),
       );
 
       expect(response.status).toBe(200);
@@ -66,12 +58,12 @@ describe("global machine endpoint locale aliases", () => {
     "redirects the explicit locale alias %s with its query",
     async (path, target) => {
       const response = await server.fetch(
-        new Request(`https://zotlit.com${path}?keep=1&lang=fr`),
+        new Request(`https://zotlit.aidenlx.site${path}?keep=1&lang=fr`),
       );
 
       expect(response.status).toBe(308);
       expect(response.headers.get("location")).toBe(
-        `https://zotlit.com${target}?keep=1&lang=fr`,
+        `https://zotlit.aidenlx.site${target}?keep=1&lang=fr`,
       );
       expect(assetsFetch).not.toHaveBeenCalled();
       expect(ssrFetch).not.toHaveBeenCalled();
@@ -79,9 +71,13 @@ describe("global machine endpoint locale aliases", () => {
   );
 });
 
+// A Markdown answer repeats its HTML page, so search engines must neither
+// index it nor treat it as a page of its own; and a cache in front of a page
+// whose answer follows the Accept header must keep the two answers apart.
 describe("Markdown answers", () => {
+  // A generated reference page: it has no Chinese edition, so its /zh-CN copy is a fallback.
   const page = "/docs/reference/functions-and-methods";
-  const canonical = `<https://zotlit.com${page}>; rel="canonical"`;
+  const canonical = `<https://zotlit.aidenlx.site${page}>; rel="canonical"`;
 
   beforeEach(() => {
     assetsFetch.mockImplementation((request: Request) => {
@@ -102,7 +98,7 @@ describe("Markdown answers", () => {
 
   async function fetchPage(path: string, accept: string) {
     return server.fetch(
-      new Request(`https://zotlit.com${path}`, {
+      new Request(`https://zotlit.aidenlx.site${path}`, {
         headers: { accept },
       }),
     );
@@ -145,48 +141,17 @@ describe("Markdown answers", () => {
   );
 });
 
+// Pre-release Docs repeats the production pages; search engines list the
+// production line alone.
 describe("beta line", () => {
   it.each(["/docs/how-to/insert-citations", "/zh-CN/learn"])(
     "keeps the Worker's answer for %s out of the index",
     async (path) => {
       workerEnv.DOCS_LINE = "beta";
       const response = await server.fetch(
-        new Request(`https://beta.zotlit.com${path}`),
+        new Request(`https://zotlit-beta.aidenlx.site${path}`),
       );
       expect(response.headers.get("x-robots-tag")).toBe("noindex");
     },
   );
-});
-
-describe("version document", () => {
-  it("names the live site release without caching it", async () => {
-    const response = await server.fetch(
-      new Request("https://zotlit.com/version.json"),
-    );
-    expect(await response.json()).toEqual({
-      tag: "site-3",
-      versionId: "v-1",
-      uploadedAt: "2026-11-24T00:00:00Z",
-    });
-    expect(response.headers.get("cache-control")).toBe("no-store");
-    expect(assetsFetch).not.toHaveBeenCalled();
-  });
-});
-
-describe("version URLs", () => {
-  it("keeps a page served on a version URL out of the index", async () => {
-    const response = await server.fetch(
-      new Request(
-        "https://site-3-zotlit-docs.aidenlx.workers.dev/docs/how-to/insert-citations",
-      ),
-    );
-    expect(response.headers.get("x-robots-tag")).toBe("noindex");
-  });
-
-  it("lets the production host be indexed", async () => {
-    const response = await server.fetch(
-      new Request("https://zotlit.com/docs/how-to/insert-citations"),
-    );
-    expect(response.headers.get("x-robots-tag")).toBeNull();
-  });
 });

@@ -1,15 +1,16 @@
-import type { CustomizeRequest } from "#desktop/view/customize.ts";
+import type { CustomizeRequest } from "#desktop/local-bridge/customize.ts";
 // @vitest-environment happy-dom
 import { it } from "@effect/vitest";
 import { Effect, Layer, Queue } from "effect";
+import { SuggestModal, TFile } from "obsidian";
 import type {
   App,
+  Modal as ObsidianModal,
   ExtraButtonComponent as ObsidianExtraButton,
   SettingDefinitionItem,
   SettingDefinitionList,
   SettingDefinitionPage,
 } from "obsidian";
-import { SuggestModal, TFile } from "obsidian";
 import { describe, expect, vi } from "vitest";
 
 import { profileReader } from "@zotlit/notes/__fixtures__/profile/reader.ts";
@@ -35,8 +36,11 @@ import {
 import type { Setting } from "@zotlit/obsidian-kit/__mocks__/obsidian.ts";
 import { FileManager } from "@zotlit/obsidian-kit/obsidian-file-manager.ts";
 import { Vault } from "@zotlit/obsidian-kit/obsidian-vault.ts";
-import { Workspace } from "@zotlit/obsidian-kit/obsidian-workspace.ts";
 import type { ProfileId } from "@zotlit/obsidian-kit/profile-stamp.ts";
+import {
+  eventually,
+  until,
+} from "@zotlit/plugin-kernel/__fixtures__/eventually.ts";
 import { stubService } from "@zotlit/plugin-kernel/__fixtures__/service-stub.ts";
 import * as m from "@zotlit/plugin-messages/messages.ts";
 import type { Settings } from "@zotlit/plugin-services/core/settings/schema.ts";
@@ -52,11 +56,19 @@ import {
   profilesPage,
 } from "./profiles-page.ts";
 
-import { answerPartialPrompt } from "#__fixtures__/partial-prompt.ts";
 import { rebuildingSettingTab } from "#__fixtures__/setting-tab.ts";
-import { workbenchOpens } from "#__fixtures__/workbench-opens.ts";
-import { Customize } from "#desktop/view/customize.ts";
-import { TEMPLATE_WORKBENCH_VIEW_TYPE } from "#desktop/view/view.tsx";
+import { Customize } from "#desktop/local-bridge/customize.ts";
+import { openTemplateWorkbench } from "#desktop/view/open.ts";
+import { openNewPartialPrompt } from "#obsidian/view/new-partial.ts";
+
+vi.mock("#desktop/view/open.ts", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("#desktop/view/open.ts")>()),
+  openTemplateWorkbench: vi.fn(() => Effect.void),
+}));
+vi.mock("#obsidian/view/new-partial.ts", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("#obsidian/view/new-partial.ts")>()),
+  openNewPartialPrompt: vi.fn(),
+}));
 
 const books = "Bk3Qn7XvT2Lp" as ProfileId;
 const DEFAULT_DOCUMENT = "templates/zotlit-profile.default.md";
@@ -84,6 +96,12 @@ function fileAt(path: string): TFile {
   return file;
 }
 
+/**
+ * The tab context over typed fakes of the services the Profile rows read: a
+ * loaded registry with no Profile and no saved Default document, unless a
+ * case overrides a member. `rebuilt` takes one element per rebuild an action
+ * asks for, which a successful action asks for when it ends.
+ */
 const tabOver = Effect.fnUntraced(function* (
   fakes: {
     profile?: Partial<Profile["Service"]>;
@@ -100,7 +118,6 @@ const tabOver = Effect.fnUntraced(function* (
     ),
   };
   const customize = vi.fn((_request: CustomizeRequest) => {});
-  const opens = workbenchOpens();
   const { tab, rebuilt } = yield* rebuildingSettingTab(
     Layer.mergeAll(
       Layer.mock(Customize, {
@@ -124,9 +141,10 @@ const tabOver = Effect.fnUntraced(function* (
       }),
       Layer.mock(FileManager, fakes.fileManager ?? {}),
       Layer.mock(PluginSettings, settings),
-      Layer.mock(Workspace, opens.workspace),
     ),
   );
+  // The main page's document slot holds the row this package gives it; the
+  // host's tab binds the Profile control keys of every slot's rows.
   const ctx: SettingTabContext = stubService<SettingTabContext>(
     "SettingTabContext",
     {
@@ -138,25 +156,29 @@ const tabOver = Effect.fnUntraced(function* (
           : [],
     },
   );
-  return { ctx, rebuilt, customize, opens };
+  return { ctx, rebuilt, customize };
 });
 
+/** A vault that holds every path, the saved Default document included. */
 const everyFile = {
   getFileByPath: (path: string) => Effect.succeed(fileAt(path)),
 };
 
+/** What a `render` row's buttons are labelled by, icon tooltip included. */
 function buttonLabels(row: SettingDefinitionItem): string[] {
   return renderRow(row)
     .components.filter((control) => control instanceof ButtonComponent)
     .map((button) => button.text || button.tooltip);
 }
 
+/** The icons a `render` row's buttons carry, in order. */
 function buttonIcons(row: SettingDefinitionItem): string[] {
   return renderRow(row)
     .components.filter((control) => control instanceof ButtonComponent)
     .map((button) => button.icon);
 }
 
+/** The list a page carries under `heading`. */
 function list(
   page: SettingDefinitionPage,
   heading: string,
@@ -169,6 +191,7 @@ function list(
   return found;
 }
 
+/** The Template document row of the main page. */
 function documentRow(ctx: SettingTabContext): SettingDefinitionItem {
   const row = literatureNoteItems(ctx).find(
     (item) =>
@@ -178,12 +201,14 @@ function documentRow(ctx: SettingTabContext): SettingDefinitionItem {
   return row;
 }
 
+/** The tooltips a `render` row's icon buttons carry, in order. */
 function extraButtonTooltips(row: SettingDefinitionItem): string[] {
   return renderRow(row)
     .components.filter((control) => control instanceof ExtraButtonComponent)
     .map((button) => button.tooltip);
 }
 
+/** The Profiles page's Default row and the row of its one other Profile. */
 function pageRows(ctx: SettingTabContext): {
   defaultRow: SettingDefinitionItem;
   profileRow: SettingDefinitionItem;
@@ -195,6 +220,7 @@ function pageRows(ctx: SettingTabContext): {
   };
 }
 
+/** The titles of the menu a row's More actions button opens. */
 function moreActions(row: SettingDefinitionItem): string[] {
   const more = renderRow(row)
     .components.filter((control) => control instanceof ExtraButtonComponent)
@@ -274,7 +300,25 @@ describe("Profile settings", () => {
   );
 
   it.effect(
-    "keeps Default customization in the View and offers connected Profile customization",
+    "keeps native customization while the web Template Workbench is off",
+    () =>
+      Effect.gen(function* () {
+        const settings = { ...defaults, "server.workbench": false };
+        const builtIn = yield* tabOver({ settings });
+        expect(buttonLabels(documentRow(builtIn.ctx))).toEqual([
+          m.settings_profile_edit(),
+        ]);
+
+        const saved = yield* tabOver({ settings, vault: everyFile });
+        expect(buttonLabels(documentRow(saved.ctx))).toEqual([
+          m.settings_profile_document_restore(),
+          m.settings_profile_edit(),
+        ]);
+      }),
+  );
+
+  it.effect(
+    "keeps native Default customization and offers connected Profile customization",
     () =>
       Effect.gen(function* () {
         const { ctx, rebuilt, customize } = yield* tabOver({
@@ -290,10 +334,28 @@ describe("Profile settings", () => {
         ]);
         expect(buttonLabels(defaultRow)).toContain(m.settings_profile_edit());
 
+        // The row opens its own Profile through the configured workbench launcher.
         customizeButton(profileRow).click();
         yield* Queue.take(rebuilt);
         expect(customize).toHaveBeenCalledWith({ profileId: books });
       }),
+  );
+
+  it.effect("keeps More actions available while web access is off", () =>
+    Effect.gen(function* () {
+      const { ctx } = yield* tabOver({
+        profile: { profiles: Effect.succeed([BOOKS]) },
+        settings: { ...defaults, "server.workbench": false },
+      });
+      const { defaultRow, profileRow } = pageRows(ctx);
+
+      expect(extraButtonTooltips(defaultRow)).toEqual([
+        m.workbench_more_actions(),
+      ]);
+      expect(extraButtonTooltips(profileRow)).toEqual([
+        m.workbench_more_actions(),
+      ]);
+    }),
   );
 
   it.effect(
@@ -323,7 +385,7 @@ it.effect(
         "templates/zotlit-profile.two.md",
       ];
       const trashFile = vi.fn(() => Effect.void);
-      const { ctx, rebuilt, opens } = yield* tabOver({
+      const { ctx, rebuilt } = yield* tabOver({
         profile: {
           diagnostics: Effect.succeed(
             paths.map((path) => ({
@@ -344,11 +406,14 @@ it.effect(
       );
       expect(banners).toHaveLength(1);
       const banner = banners[0]!;
+      // The guidance reads as a warning, so the fix is not mistaken for a setting.
       const desc = (banner as { desc: DocumentFragment }).desc;
       expect(desc.textContent).toBe(m.settings_profile_duplicate_banner());
-      expect(desc.querySelector(".mod-warning")?.textContent).toBe(
-        m.settings_profile_duplicate_banner(),
-      );
+      expect(
+        (desc.firstElementChild as HTMLElement).classList.contains(
+          "mod-warning",
+        ),
+      ).toBe(true);
 
       const excluded = list(page, m.settings_profile_excluded_heading());
       renderRow(excluded.items![0]!)
@@ -356,15 +421,11 @@ it.effect(
         .find((button) => button.tooltip === m.settings_template_open())!
         .click();
       yield* Queue.take(rebuilt);
-      expect(opens.opened).toEqual([
-        {
-          place: "window",
-          from: null,
-          type: TEMPLATE_WORKBENCH_VIEW_TYPE,
-          state: { file: paths[0] },
-        },
-      ]);
+      expect(openTemplateWorkbench).toHaveBeenCalledWith(
+        expect.objectContaining({ path: paths[0] }),
+      );
 
+      // Deleting is the list's own affordance, addressed by row index.
       excluded.onDelete!(1);
       yield* Queue.take(rebuilt);
       expect(trashFile).toHaveBeenCalledWith(
@@ -373,21 +434,6 @@ it.effect(
       expect(confirmation.opened).toHaveBeenCalledOnce();
     }),
 );
-
-const opening = (prototype: { open: () => void }) =>
-  Effect.acquireDisposable(
-    Effect.sync(() => {
-      const opened = Effect.runSync(Queue.unbounded<void>());
-      const open = prototype.open;
-      const spy = vi.spyOn(prototype, "open").mockImplementation(function (
-        this: unknown,
-      ) {
-        open.call(this);
-        Queue.offerUnsafe(opened, undefined);
-      });
-      return Object.assign(spy, { opened: Queue.take(opened) });
-    }),
-  );
 
 it.effect(
   "collects a destination before creating a Profile and cancels without a write",
@@ -405,7 +451,7 @@ it.effect(
         },
         create,
       };
-      const { ctx, rebuilt, opens } = yield* tabOver({
+      const { ctx, rebuilt } = yield* tabOver({
         profile: {
           resolveProfile: () => Effect.succeed(resolved),
           prepareCreate: () => Effect.succeed(plan),
@@ -416,10 +462,8 @@ it.effect(
         m.settings_profile_other_heading(),
       );
       const before = Modal.instances.length;
-      const shown = yield* opening(Modal.prototype);
       profiles.addItem!.action(document.createElement("div"));
-      yield* shown.opened;
-      expect(Modal.instances).toHaveLength(before + 1);
+      yield* until(() => Modal.instances.length > before);
       const modal = Modal.instances.at(-1)!;
       modal.onOpen();
       expect(modal.title).toBe(m.settings_profile_add());
@@ -433,13 +477,13 @@ it.effect(
       modal.onClose();
       yield* Queue.take(rebuilt);
       expect(create).not.toHaveBeenCalled();
-      expect(opens.opened).toEqual([]);
+      expect(openTemplateWorkbench).not.toHaveBeenCalled();
     }),
 );
 
 it.effect("asks the import flow for its own source", () =>
   Effect.gen(function* () {
-    const opened = yield* opening(SuggestModal.prototype);
+    using opened = vi.spyOn(SuggestModal.prototype, "open");
     const { ctx } = yield* tabOver();
     const profiles = list(
       profilesPage(ctx),
@@ -447,15 +491,18 @@ it.effect("asks the import flow for its own source", () =>
     );
 
     const button = new ExtraButtonComponent(document.createElement("div"));
-    const control: object = button;
-    profiles.extraButtons![0]!(control as ObsidianExtraButton);
+    profiles.extraButtons![0]!(button as unknown as ObsidianExtraButton);
     expect(button.tooltip).toBe(m.command_import_profile_name());
     button.click();
-    yield* opened.opened;
-    expect(opened).toHaveBeenCalledOnce();
+    yield* eventually(() => expect(opened).toHaveBeenCalledOnce());
   }),
 );
 
+/**
+ * The tab context over `template` and `vault`, for the Partials list, with a
+ * settings window that closes through `close`. `rebuilt` takes one element
+ * per definition rebuild an action asks for.
+ */
 const partialsTabOver = Effect.fnUntraced(function* (
   template: Partial<Template["Service"]>,
   options: {
@@ -463,18 +510,16 @@ const partialsTabOver = Effect.fnUntraced(function* (
     close?: () => void;
   } = {},
 ) {
-  const opens = workbenchOpens();
   const { tab, rebuilt } = yield* rebuildingSettingTab(
-    Layer.mergeAll(
+    Layer.merge(
       Layer.mock(Template, template),
       Layer.mock(Vault, options.vault ?? {}),
-      Layer.mock(Workspace, opens.workspace),
     ),
     options,
   );
   const app = stubService<App>("App", {});
   const ctx = stubService<SettingTabContext>("SettingTabContext", { tab, app });
-  return { ctx, rebuilt, opens };
+  return { ctx, rebuilt };
 });
 
 function tooltips(setting: Setting): string[] {
@@ -494,6 +539,7 @@ const VENUE = {
   language: "liquid",
 } as const;
 
+/** The Partials list of the Profiles page. */
 function partialList(
   ctx: SettingTabContext,
 ): SettingDefinitionList<SettingsKey> {
@@ -559,7 +605,7 @@ it.effect("closes settings only once Add partial has created a document", () =>
     const createPartial = vi.fn(() => Effect.succeed(new TFile()));
     const partialFile = new TFile();
     partialFile.path = AUTHORS.path;
-    const { ctx, rebuilt, opens } = yield* partialsTabOver(
+    const { ctx, rebuilt } = yield* partialsTabOver(
       {
         loaded: Effect.succeed(true),
         getPartialDocuments: Effect.succeed([]),
@@ -572,25 +618,29 @@ it.effect("closes settings only once Add partial has created a document", () =>
         close,
       },
     );
-    const prompt = yield* opening(Modal.prototype);
-    const promptAnswers = Effect.fnUntraced(function* (name: string | null) {
-      list.addItem!.action(document.createElement("button"));
-      yield* prompt.opened;
-      answerPartialPrompt(Modal.instances.at(-1)!, name);
-      yield* Queue.take(rebuilt);
-    });
+    const promptAnswers = (name: string | null) =>
+      vi
+        .mocked(openNewPartialPrompt)
+        .mockImplementationOnce((_app, _prompt, settle) => {
+          settle(name);
+          return stubService<ObsidianModal>("Modal", { close: () => {} });
+        });
     const list = partialList(ctx);
 
-    yield* promptAnswers(null);
+    promptAnswers(null);
+    list.addItem!.action(document.createElement("button"));
+    yield* Queue.take(rebuilt);
     expect(createPartial).not.toHaveBeenCalled();
     expect(close).not.toHaveBeenCalled();
-    expect(opens.opened).toEqual([]);
+    expect(openTemplateWorkbench).not.toHaveBeenCalled();
 
-    yield* promptAnswers("authors");
+    promptAnswers("authors");
+    list.addItem!.action(document.createElement("button"));
+    yield* Queue.take(rebuilt);
     expect(createPartial).toHaveBeenCalledWith("authors", {});
     expect(close).toHaveBeenCalled();
-    expect(opens.opened.map(({ state }) => state)).toEqual([
-      { file: AUTHORS.path },
-    ]);
+    expect(openTemplateWorkbench).toHaveBeenCalledWith(partialFile, {
+      explainUnsupported: false,
+    });
   }),
 );

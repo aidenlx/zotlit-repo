@@ -1,8 +1,8 @@
 import { expect, it } from "@effect/vitest";
 // @vitest-environment happy-dom
-import { Deferred, Effect, Exit, Fiber, Layer } from "effect";
-import type { App, Command } from "obsidian";
+import { Effect, Exit, Fiber, Layer } from "effect";
 import { TFile } from "obsidian";
+import type { App, Command } from "obsidian";
 
 import { testNotifier } from "@zotlit/obsidian-kit/__fixtures__/notifier.ts";
 import { Notifier } from "@zotlit/obsidian-kit/notifier.ts";
@@ -16,15 +16,16 @@ import {
   openCitationTemplate,
   reportCitationTemplateOpen,
 } from "./actions.ts";
-import type { TemplateFailure } from "./service.ts";
 import { Template, templateFailure } from "./service.ts";
-import type { TemplateWorkbenchLaunch } from "./workbench-launcher.ts";
+import type { TemplateFailure } from "./service.ts";
 import { TemplateWorkbenchLauncher } from "./workbench-launcher.ts";
+import type { TemplateWorkbenchLaunch } from "./workbench-launcher.ts";
 
 const CITATION = Object.assign(new TFile(), {
   path: "Templates/zotlit-citation.md",
 });
 
+/** A Template Workbench whose launch port records each document it opens. */
 function workspaceApp() {
   const opened: {
     path: string;
@@ -42,6 +43,7 @@ function workspaceApp() {
   return { app: stubService<App>("App", {}), opened, workspace };
 }
 
+/** The Template, Notifier and Template Workbench the open reads. */
 const servicesOver = (
   materializeCitationTemplate: Effect.Effect<TFile, TemplateFailure>,
   notifier: Notifier["Service"] = testNotifier().service,
@@ -97,7 +99,9 @@ it.effect(
         ),
       );
 
-      expect(opened).toEqual([{ path: CITATION.path, options: {} }]);
+      expect(opened).toEqual([
+        { path: CITATION.path, options: { explainUnsupported: false } },
+      ]);
     }),
 );
 
@@ -118,19 +122,12 @@ it.effect("fails with the Template failure and opens nothing", () =>
 it.effect("opens nothing once interrupted", () =>
   Effect.gen(function* () {
     const { opened } = workspaceApp();
-    const entered = yield* Deferred.make<void>();
 
     const fiber = yield* openCitationTemplate().pipe(
-      Effect.provide(
-        servicesOver(
-          Deferred.succeed(entered, undefined).pipe(
-            Effect.andThen(Effect.never),
-          ),
-        ),
-      ),
+      Effect.provide(servicesOver(Effect.never)),
       Effect.forkChild,
     );
-    yield* Deferred.await(entered);
+    yield* Effect.yieldNow;
     yield* Fiber.interrupt(fiber);
     const exit = yield* Fiber.await(fiber);
 

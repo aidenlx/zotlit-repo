@@ -1,9 +1,7 @@
-import type { RenderedProperty, RenderedRange } from "#core/render/index.ts";
 import type { PreviewCitation } from "#obsidian/view/preview/citations.ts";
-import type { WorkbenchMarkdownProps } from "#obsidian/workbench-ui/index.tsx";
-import { Effect } from "effect";
-import type { App } from "obsidian";
+// Obsidian owns Markdown rendering; each output owns and unloads its render children.
 import { Component, MarkdownRenderer } from "obsidian";
+import type { App } from "obsidian";
 import { useEffect, useRef, useState } from "react";
 
 import { citationElement } from "@zotlit/citations/obsidian/citation-text/present.ts";
@@ -13,24 +11,17 @@ import {
 } from "@zotlit/citations/obsidian/citekey-reading/render.ts";
 import { renderCitationRuns } from "@zotlit/citations/obsidian/wikilink-reading/render.ts";
 import { Icon } from "@zotlit/obsidian-kit/components/obsidian/icon.tsx";
-import { PaneMessage } from "@zotlit/obsidian-kit/components/pane-state.tsx";
 import { cn } from "@zotlit/obsidian-kit/utils.ts";
-import {
-  logServices,
-  withLogCategory,
-} from "@zotlit/plugin-kernel/effect-log.ts";
+import { getLogger } from "@zotlit/plugin-kernel/log.ts";
 import * as m from "@zotlit/plugin-messages/messages.ts";
+import type { RenderedProperty, RenderedRange } from "@zotlit/workbench/render";
+import { PropertyList } from "@zotlit/workbench/ui";
+import type { WorkbenchMarkdownProps } from "@zotlit/workbench/ui";
 
-import {
-  previewSheet,
-  previewMarkdownContext,
-  previewMarkdownSource,
-} from "./presentation.ts";
-import type { PreviewRenderResult } from "./render.ts";
+import type { NativeRenderResult } from "./render.ts";
 
-import { PropertyList } from "#obsidian/workbench-ui/index.tsx";
-
-export function PreviewMarkdown({
+const logger = getLogger(["views", "template-workbench", "preview"]);
+export function NativeMarkdown({
   app,
   markdown,
   surface = "note",
@@ -44,46 +35,113 @@ export function PreviewMarkdown({
   app: App;
   markdown: string;
   surface?: WorkbenchMarkdownProps["surface"];
-  result: PreviewRenderResult | null;
+  result: NativeRenderResult | null;
+  /** Source provenance from the shared result; native Markdown keeps its reading-view styling. */
   marks?: readonly RenderedRange[];
   properties?: readonly RenderedProperty[];
+  /** The note's YAML block as the render wrote it; the Markdown view prints it above the body. */
   frontmatterBlock?: string | null;
   showMarkdown?: boolean;
+  /** Opens the Properties block when it turns true; the reader's toggle rules after that. */
   expandProperties?: boolean;
   onRendered?: () => void;
 }) {
   const container = useRef<HTMLDivElement>(null);
   const [collapsed, setCollapsed] = useState(false);
-  const [expandedBefore, setExpandedBefore] = useState(expandProperties);
-  if (expandedBefore !== expandProperties) {
-    setExpandedBefore(expandProperties);
+  useEffect(() => {
     if (expandProperties) setCollapsed(false);
-  }
+  }, [expandProperties]);
+  // Source that renders to nothing, such as an empty Managed Region between
+  // its markers, is known only once the app has rendered it.
   const [renderedEmpty, setRenderedEmpty] = useState(false);
   const toggleCollapsed = () => setCollapsed((value) => !value);
   useEffect(() => {
     const element = container.current;
     if (!element || showMarkdown) return;
-    return renderPreviewMarkdown(
-      element,
-      { app, markdown, ...previewMarkdownContext(surface, markdown, result) },
-      (empty) => {
-        setRenderedEmpty(empty);
+    element.dataset["zotlitPreviewPending"] = "";
+    // The pusher stands where the app's does, so its first-block rule applies.
+    const pusher = element.createDiv({ cls: "markdown-preview-pusher" });
+    const target = element.createDiv();
+    target.dataset["zotlitDraft"] = "";
+    // Keep the target away from Obsidian's last-section rule, as the native
+    // Reading view does with its footer after the rendered blocks.
+    const footer = element.createDiv({ cls: "mod-footer mod-ui" });
+    const lifecycle = new Component();
+    let disposed = false;
+    lifecycle.load();
+    const sourcePath =
+      (surface === "annotation"
+        ? (result?.annotationSourcePath ?? result?.sourcePath)
+        : result?.sourcePath) ?? "";
+    void (async () => {
+      await MarkdownRenderer.render(
+        app,
+        markdown,
+        target,
+        sourcePath,
+        lifecycle,
+      );
+      if (disposed) return;
+      let citations =
+        surface === "annotation"
+          ? (result?.annotationCitations ?? [])
+          : (result?.citations ?? []);
+      if (
+        result &&
+        surface !== "annotation" &&
+        markdown !== result.creationBody
+      ) {
+        const offset = result.creationBody?.indexOf(markdown) ?? -1;
+        citations =
+          offset < 0
+            ? []
+            : citations.filter(
+                ({ start }) =>
+                  start >= offset && start < offset + markdown.length,
+              );
+      }
+      presentCitations(target, citations);
+      setRenderedEmpty(
+        visibleText(target) === "" &&
+          target.querySelector("img, svg, video, audio, iframe, input") ===
+            null,
+      );
+      delete element.dataset["zotlitPreviewPending"];
+      onRendered?.();
+    })().catch((error: unknown) => {
+      logger.warn("Draft Markdown rendering failed", { error });
+      if (!disposed) {
+        target.textContent = markdown;
+        setRenderedEmpty(false);
+        delete element.dataset["zotlitPreviewPending"];
         onRendered?.();
-      },
-    );
+      }
+    });
+    return () => {
+      disposed = true;
+      lifecycle.unload();
+      pusher.remove();
+      target.remove();
+      footer.remove();
+    };
   }, [app, markdown, surface, result, showMarkdown, onRendered]);
-  const { present, blank, empty } = previewSheet(markdown, properties);
+  const present = properties.filter(({ missing }) => !missing);
+  const blank = markdown.trim() === "";
   if (showMarkdown) {
-    const source = previewMarkdownSource(markdown, frontmatterBlock);
-    if (source === null) return <EmptyNote />;
+    const frontmatter = frontmatterBlock ? `---\n${frontmatterBlock}---\n` : "";
+    if (blank && !frontmatter) return <EmptyNote />;
     return (
       <pre className="zt:overflow-x-auto zt:font-mono zt:text-sm zt:[overflow-wrap:anywhere] zt:whitespace-pre-wrap zt:select-text">
-        {source}
+        {frontmatter}
+        {markdown}
       </pre>
     );
   }
-  if (empty) return <EmptyNote />;
+  if (blank && present.length === 0) return <EmptyNote />;
+  // The sheet is a reading view: the app's own classes lay out the file margins,
+  // the readable line width, the Properties block, and the body spacing. The
+  // Properties always show here, whatever the vault's own document setting,
+  // under the app's own heading, which folds them the way the editor does.
   return (
     <div
       className={cn(
@@ -149,58 +207,15 @@ export function PreviewMarkdown({
     </div>
   );
 }
-export function renderPreviewMarkdown(
-  element: HTMLElement,
-  {
-    app,
-    markdown,
-    sourcePath,
-    citations,
-  }: ReturnType<typeof previewMarkdownContext> & { app: App; markdown: string },
-  onRendered: (empty: boolean) => void,
-) {
-  element.dataset["zotlitPreviewPending"] = "";
-  const pusher = element.createDiv({ cls: "markdown-preview-pusher" });
-  const target = element.createDiv();
-  target.dataset["zotlitDraft"] = "";
-  const footer = element.createDiv({ cls: "mod-footer mod-ui" });
-  const lifecycle = new Component();
-  let disposed = false;
-  lifecycle.load();
-  void (async () => {
-    await MarkdownRenderer.render(app, markdown, target, sourcePath, lifecycle);
-    if (disposed) return;
-    presentCitations(target, citations);
-    const empty =
-      visibleText(target) === "" &&
-      target.querySelector("img, svg, video, audio, iframe, input") === null;
-    delete element.dataset["zotlitPreviewPending"];
-    onRendered(empty);
-  })().catch((error: unknown) => {
-    Effect.runSyncWith(logServices)(
-      Effect.logWarning("Draft Markdown rendering failed").pipe(
-        Effect.annotateLogs({ error }),
-        withLogCategory("views", "template-workbench", "preview"),
-      ),
-    );
-    if (!disposed) {
-      target.textContent = markdown;
-      delete element.dataset["zotlitPreviewPending"];
-      onRendered(false);
-    }
-  });
-  return () => {
-    disposed = true;
-    lifecycle.unload();
-    pusher.remove();
-    target.remove();
-    footer.remove();
-  };
-}
-
+/** Stands where the note would, so a blank result reads as one rather than as a gap. */
 function EmptyNote() {
-  return <PaneMessage size="compact">{m.workbench_result_empty()}</PaneMessage>;
+  return (
+    <p className="zt:my-6 zt:text-center zt:text-sm zt:text-muted-foreground">
+      {m.workbench_result_empty()}
+    </p>
+  );
 }
+/** Whitespace carries layout, while these offsets locate the rendered characters. */
 function compact(value: string): string {
   let text = "";
   for (const character of value) if (character.trim() !== "") text += character;
@@ -209,6 +224,7 @@ function compact(value: string): string {
 function visibleText(element: HTMLElement): string {
   return compact(element.textContent ?? "");
 }
+/** Use the same replacements as saved notes, with this draft's formatted occurrences. */
 export function presentCitations(
   target: HTMLElement,
   formatted: readonly PreviewCitation[],

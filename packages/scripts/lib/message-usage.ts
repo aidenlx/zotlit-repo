@@ -1,21 +1,20 @@
-import type { Operand } from "#scope-walk";
-import { regex } from "arkregex";
-import { parseSync } from "vite";
+// Message keys that no source reads. The catalogs in `messages/` hold the
+// user-facing copy of every surface; a key that no source names is dead copy
+// that translators still maintain.
 
-import { literalOf, walkScopes } from "#scope-walk";
-
+/** One message key and the names a source reads it by. */
 export interface MessageKey {
+  /** The key as the catalog writes it: `query_view_filter` or `zotero.menu_item_open`. */
   readonly key: string;
-  readonly fluentId?: string;
+  /** A source that holds one of these as a whole word reads the key. */
+  readonly names: readonly string[];
 }
 
-export interface MessageSource {
-  readonly path: string;
-  readonly text: string;
-}
-
-const SCRIPT = regex("\\.[cm]?[jt]sx?$");
-
+/**
+ * The keys of the base catalog. A top-level key is read by its name. A key of
+ * the `zotero` object is Companion copy, read by its Fluent ID
+ * (`zotlit-menu-item-open`) or as `zotero.menu_item_open`.
+ */
 export function messageKeys(
   catalog: Readonly<Record<string, unknown>>,
 ): MessageKey[] {
@@ -23,69 +22,40 @@ export function messageKeys(
   for (const [key, value] of Object.entries(catalog)) {
     if (key.startsWith("$")) continue;
     if (key !== "zotero") {
-      keys.push({ key });
+      keys.push({ key, names: [key] });
       continue;
     }
     for (const name of Object.keys(value as Record<string, unknown>))
       keys.push({
         key: `zotero.${name}`,
-        fluentId: `zotlit-${name.replaceAll("_", "-")}`,
+        names: [`zotero.${name}`, `zotlit-${name.replaceAll("_", "-")}`],
       });
   }
   return keys;
 }
 
-function unwrapped(node: Operand): Operand {
-  let current = node;
-  while (
-    current.type === "TSAsExpression" ||
-    current.type === "TSSatisfiesExpression" ||
-    current.type === "TSNonNullExpression" ||
-    current.type === "ParenthesizedExpression"
-  )
-    current = current.expression;
-  return current;
-}
-
-function scriptNames({ path, text }: MessageSource, names: Set<string>) {
-  walkScopes(parseSync(path, text).program, ({ node }) => {
-    const name =
-      node.type === "MemberExpression"
-        ? node.computed
-          ? literalOf(unwrapped(node.property))
-          : node.property.type === "Identifier"
-            ? node.property.name
-            : undefined
-        : node.type === "Literal" || node.type === "TemplateLiteral"
-          ? literalOf(node)
-          : undefined;
-    if (name !== undefined) names.add(name);
-  });
-}
-
-function markupNames({ text }: MessageSource, names: Set<string>) {
-  for (const word of text.matchAll(/[\w.-]+/g)) {
-    names.add(word[0]);
-    for (const part of word[0].split(".")) names.add(part);
-  }
-}
-
+/** The keys that none of `sources` reads, in catalog order. */
 export function unusedMessageKeys(
   keys: readonly MessageKey[],
-  sources: Iterable<MessageSource>,
+  sources: Iterable<string>,
 ): string[] {
-  const names = new Set<string>();
+  const words = new Set<string>();
   for (const source of sources)
-    if (SCRIPT.test(source.path)) scriptNames(source, names);
-    else markupNames(source, names);
+    for (const word of source.matchAll(/[\w.-]+/g)) {
+      words.add(word[0]);
+      // `m.query_view_filter()` reads as one dotted word; so does a Fluent
+      // ID with an attribute, `zotlit-menu-item-open.label`.
+      for (const part of word[0].split(".")) words.add(part);
+    }
   return keys
-    .filter(
-      ({ key, fluentId }) =>
-        !names.has(key) && (fluentId === undefined || !names.has(fluentId)),
-    )
+    .filter(({ names }) => !names.some((name) => words.has(name)))
     .map(({ key }) => key);
 }
 
+/**
+ * What the check reports: keys newly unused, and baseline keys that a source
+ * reads again or the catalog no longer holds. Each list must be empty.
+ */
 export function compareWithBaseline(
   unused: readonly string[],
   baseline: readonly string[],

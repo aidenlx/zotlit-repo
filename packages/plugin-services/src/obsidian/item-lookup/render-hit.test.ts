@@ -2,13 +2,13 @@
 
 import type { PluginSettings } from "#obsidian/settings/service.ts";
 import { Effect } from "effect";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { describe, expect, it } from "vitest";
 
-import { makeCreator, makeItem } from "@zotlit/db/item-options-fixture";
+import { makeCreator, makeItem } from "@zotlit/item-lookup/fixtures";
 import type {
   ItemFixtureOptions,
   TypedItemFixtureOptions,
-} from "@zotlit/db/item-options-fixture";
+} from "@zotlit/item-lookup/fixtures";
 import * as m from "@zotlit/plugin-messages/messages.ts";
 import type { AvailableLibrary } from "@zotlit/zotero-reads/contract/library-scope.ts";
 import type { ItemFields } from "@zotlit/zotero-types";
@@ -23,102 +23,6 @@ const settings = {
 } satisfies Pick<PluginSettings["Service"], "current">;
 const bridge = { runSync: Effect.runSync };
 
-describe("renderSuggestion title", () => {
-  const title = "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789";
-  const result = {
-    ...hit(null),
-    item: makeItem({ key: "AAAAAAAA", title }),
-  };
-  let el: HTMLDivElement;
-  let style: HTMLStyleElement;
-
-  beforeEach(() => {
-    el = document.body.createDiv();
-    style = document.head.createEl("style");
-    HTMLElement.prototype.appendText = function (this: HTMLElement, text) {
-      this.append(text);
-    };
-    return () => {
-      el.remove();
-      style.remove();
-      Reflect.deleteProperty(HTMLElement.prototype, "appendText");
-    };
-  });
-
-  it("uses the new title budget for the next answer after the CSS property changes", async () => {
-    style.textContent = titleBudgetRule("30");
-    renderSuggestion(settings, bridge, result, el);
-    expect(el.querySelector(".suggestion-title > span")?.textContent).toBe(
-      "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123…",
-    );
-
-    await Promise.resolve();
-    style.textContent = titleBudgetRule("12");
-    renderSuggestion(settings, bridge, result, el);
-    expect(el.querySelector(".suggestion-title > span")?.textContent).toBe(
-      "ABCDEFGHIJKL…",
-    );
-  });
-
-  it("reads the title budget and the settings one time for the rows of one answer", () => {
-    style.textContent = titleBudgetRule("12");
-    const styles = vi.spyOn(window, "getComputedStyle");
-    let settingsReads = 0;
-    const counted = {
-      current: Effect.sync(() => {
-        settingsReads += 1;
-        return defaults;
-      }),
-    };
-    const rows = [0, 1, 2].map(() => el.createDiv());
-    for (const row of rows) renderSuggestion(counted, bridge, result, row);
-    expect(
-      rows.map(
-        (row) => row.querySelector(".suggestion-title > span")?.textContent,
-      ),
-    ).toEqual(["ABCDEFGHIJKL…", "ABCDEFGHIJKL…", "ABCDEFGHIJKL…"]);
-    expect(styles).toHaveBeenCalledTimes(1);
-    expect(settingsReads).toBe(1);
-    styles.mockRestore();
-  });
-
-  it("uses the last connected title budget for a detached row", () => {
-    style.textContent = titleBudgetRule("12");
-    renderSuggestion(settings, bridge, result, el);
-    const detached = createDiv();
-    renderSuggestion(settings, bridge, result, detached);
-    expect(
-      detached.querySelector(".suggestion-title > span")?.textContent,
-    ).toBe("ABCDEFGHIJKL…");
-  });
-
-  it.each(["", "invalid", "0"])(
-    "uses 60 characters for the CSS value %j",
-    (value) => {
-      if (value) style.textContent = titleBudgetRule(value);
-      const prefix = "A".repeat(60);
-      const item = makeItem({ key: "AAAAAAAA", title: `${prefix}B` });
-      renderSuggestion(settings, bridge, { ...result, item }, el);
-      expect(el.querySelector(".suggestion-title > span")?.textContent).toBe(
-        `${prefix}…`,
-      );
-    },
-  );
-
-  it("keeps the window and highlight around the first match", () => {
-    style.textContent = titleBudgetRule("12");
-    renderSuggestion(settings, bridge, { ...result, matches: [[17, 20]] }, el);
-    expect(el.querySelector(".suggestion-title > span")?.textContent).toBe(
-      "…OPQRSTUVWXYZ…",
-    );
-    expect(el.querySelector(".suggestion-highlight")?.textContent).toBe("RST");
-  });
-});
-
-function titleBudgetRule(value: string): string {
-  return `.suggestion-title > span { --zt-citation-title-max-chars: ${value}; }`;
-}
-
 describe("renderSuggestion library label", () => {
   it.each([null, group(100, "Shared A")])(
     "shows cited and Library flairs together for %j",
@@ -130,12 +34,12 @@ describe("renderSuggestion library label", () => {
         ...(library ? ["Shared A"] : []),
       ];
       expect(
-        [...el.querySelectorAll('[data-hit-flair="inline"]')].map(
+        [...el.querySelectorAll(".zt-suggestion-flair-inline")].map(
           (flair) => flair.textContent,
         ),
       ).toEqual(expected);
       expect(
-        [...el.querySelectorAll('[data-hit-flair="trailing"]')].map(
+        [...el.querySelectorAll(".zt-suggestion-flair-text")].map(
           (flair) => flair.textContent,
         ),
       ).toEqual(expected);
@@ -161,10 +65,14 @@ describe("renderSuggestion library label", () => {
   });
 });
 
+/** The trailing library label's text, or `null` when no label was rendered. */
 function libraryText(library: AvailableLibrary | null): string | null {
   const el = document.createElement("div");
   renderSuggestion(settings, bridge, hit(library), el);
-  return el.querySelector('[data-hit-flair="trailing"]')?.textContent ?? null;
+  return (
+    el.querySelector(".zt-suggestion-flair .zt-suggestion-flair-text")
+      ?.textContent ?? null
+  );
 }
 
 function hit(library: AvailableLibrary | null): SearchHit {
@@ -262,6 +170,7 @@ describe("renderSuggestion result meta line", () => {
   });
 });
 
+/** `null` where the row rendered no meta line at all. */
 function metaParts<TType extends ItemFields["itemType"]>(
   options: TypedItemFixtureOptions<TType>,
 ): Record<string, string> | null {
@@ -272,16 +181,16 @@ function metaParts<TType extends ItemFields["itemType"]>(
     { item: makeItem(options), matches: [], library: null, cited: false },
     el,
   );
-  const metaEl = el.querySelector("[data-hit-meta]");
+  const metaEl = el.querySelector(".meta");
   if (!metaEl) return null;
   return Object.fromEntries(
     (
       [
-        ["authorYear", '[data-hit-part="author-year"]'],
-        ["publication", '[data-hit-part="publication"]'],
-        ["volume", '[data-hit-part="volume"]'],
-        ["issue", '[data-hit-part="issue"]'],
-        ["pages", '[data-hit-part="pages"]'],
+        ["authorYear", ".author-year"],
+        ["publication", ".publication"],
+        ["volume", ".volume"],
+        ["issue", ".issue"],
+        ["pages", ".pages"],
       ] as const
     ).flatMap(([name, selector]) => {
       const text = metaEl.querySelector(selector)?.textContent;

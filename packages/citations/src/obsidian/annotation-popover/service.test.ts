@@ -1,4 +1,9 @@
 // @vitest-environment happy-dom
+// What a hovered link shows is proven in the running app
+// (`packages/e2e/src/annotation-links.e2e.ts`). These cases cover what the
+// End-to-end Run cannot time or observe: a popover held open across a change
+// in the repository, two reads that land out of order, the Excerpt Image read
+// a hidden popover lets go, and image bytes that fail to decode.
 import type { WorkHoverRequest } from "#obsidian/citation-popover/service.ts";
 import { it } from "@effect/vitest";
 import { Context, Deferred, Effect, Exit, Layer, Scope, Stream } from "effect";
@@ -9,15 +14,15 @@ import { setup } from "@zotlit/annotations/__fixtures__/annotation-repository.ts
 import { ExcerptDisplayFixture } from "@zotlit/annotations/__fixtures__/excerpt-image/display.ts";
 import { NodeExcerptImageFixture as ExcerptImageService } from "@zotlit/annotations/__fixtures__/excerpt-image/node-service.ts";
 import { redPng } from "@zotlit/annotations/__fixtures__/excerpt-image/png.ts";
+import {
+  EXCERPT_DISPLAY,
+  ExcerptDisplays,
+} from "@zotlit/annotations/desktop/excerpt-image/display.ts";
 import { AnnotationRepository } from "@zotlit/annotations/obsidian/annotation-repository/service.ts";
 import type {
   AnnotationRecord,
   AnnotationSource,
 } from "@zotlit/annotations/obsidian/annotation-repository/service.ts";
-import {
-  EXCERPT_DISPLAY,
-  ExcerptDisplays,
-} from "@zotlit/annotations/obsidian/excerpt-image/display.ts";
 import { savedExcerptRequestOver } from "@zotlit/annotations/obsidian/excerpt-image/request.ts";
 import { ObsidianApp } from "@zotlit/obsidian-kit/obsidian-app.ts";
 import { stubService } from "@zotlit/plugin-kernel/__fixtures__/service-stub.ts";
@@ -26,18 +31,21 @@ import { buildRuntime } from "@zotlit/plugin-kernel/effect-layer.ts";
 import * as m from "@zotlit/plugin-messages/messages.ts";
 import { ZoteroPref } from "@zotlit/plugin-services/core/zotero-pref/service.ts";
 import type { ZoteroPrefSnapshot } from "@zotlit/plugin-services/core/zotero-pref/service.ts";
-import { cannotFail } from "@zotlit/shared/cannot-fail";
 import { ZoteroReads } from "@zotlit/zotero-reads/client/service.ts";
 import { DbUnavailable } from "@zotlit/zotero-reads/contract/rpc.ts";
 
-import type { AnnotationHoverRequest } from "./service.ts";
 import { AnnotationPopover } from "./service.ts";
+import type { AnnotationHoverRequest } from "./service.ts";
 
 import { layerAnnotationPopover } from "#desktop/annotation-popover/layer.tsx";
 import { AnnotationPopoverCore } from "#desktop/annotation-popover/popover.tsx";
 import { CitationPopover } from "#obsidian/citation-popover/service.ts";
 import { HoverVisits } from "#obsidian/citation-popover/visits.ts";
 
+/**
+ * The Citation Popover's part of a hover: it opens the visit and starts the
+ * lead, and reads no entry.
+ */
 function leadOnlyPopover(): Partial<CitationPopover["Service"]> {
   const visits = new HoverVisits(() => ({}));
   return {
@@ -56,6 +64,10 @@ function leadOnlyPopover(): Partial<CitationPopover["Service"]> {
   };
 }
 
+/**
+ * Hovers `targetEl` as the Citation Popover does: a visit of its own, which the
+ * core draws into.
+ */
 function hover(
   core: AnnotationPopoverCore,
   visits: HoverVisits<object>,
@@ -76,11 +88,18 @@ function hover(
   );
 }
 
+/** The card a hover parent shows, once Obsidian's opening delay has passed. */
 async function shownUnder(parent: HoverParent): Promise<HTMLElement> {
   await vi.waitFor(() => expect(parent.hoverPopover).not.toBeNull());
   return parent.hoverPopover!.hoverEl;
 }
 
+/**
+ * The popover over the real Annotation repository, reading the Fixture's
+ * Annotations from an in-memory Zotero database. A comment renders through
+ * Obsidian's Markdown renderer, which stands outside the test: it is drawn as
+ * text. No case here hovers an Annotation with an Excerpt Image.
+ */
 async function harness(stack: AsyncDisposableStack) {
   const {
     repository,
@@ -94,9 +113,8 @@ async function harness(stack: AsyncDisposableStack) {
       read: (key) => bridge.runPromise(annotations.read(key)),
       bridge,
       excerptDisplay: {
-        open: cannotFail(
-          "No hovered Annotation here has an Excerpt Image",
-          "open was called",
+        open: Effect.die(
+          new Error("No hovered Annotation here has an Excerpt Image"),
         ),
       },
       excerptRequest: () =>
@@ -116,6 +134,7 @@ async function harness(stack: AsyncDisposableStack) {
     repository,
     client,
     hoverParent,
+    /** Hovers a link over a target of its own; settles once its read drew. */
     show(
       link: Partial<AnnotationHoverRequest["link"]> & { annotationKey: string },
     ): Promise<void> {
@@ -134,14 +153,20 @@ async function harness(stack: AsyncDisposableStack) {
         },
       });
     },
+    /** What the popover draws now. */
     shown: () => shownUnder(hoverParent),
   };
 }
 
+/** The note Annotation's comment, as the Fixture holds it. */
 const COMMENT = "Making figures is hard :(";
 const EDITED =
   "update itemAnnotations set comment = 'Figures are easier now' where itemID = 51";
 
+/**
+ * The popover's Effect layer over one stored Annotation, `LAYER001`, with the
+ * Citation Popover a hover opens.
+ */
 async function layerHarness(
   stack: AsyncDisposableStack,
   citationPopover: Partial<CitationPopover["Service"]> = leadOnlyPopover(),
@@ -175,7 +200,7 @@ async function layerHarness(
     },
   );
   const reads = stubService<ZoteroReads["Service"]>("ZoteroReads", {
-    snapshot: cannotFail("No Excerpt Image is asked for", "snapshot was read"),
+    snapshot: Effect.die(new Error("No Excerpt Image is asked for")),
   });
   const pref = stubService<ZoteroPref["Service"]>("ZoteroPref", {
     current: Effect.succeed({
@@ -191,9 +216,8 @@ async function layerHarness(
           Layer.succeed(
             ExcerptDisplays,
             stubService<ExcerptDisplays["Service"]>("ExcerptDisplays", {
-              open: cannotFail(
-                "No hovered Annotation here has an Excerpt Image",
-                "open was called",
+              open: Effect.die(
+                new Error("No hovered Annotation here has an Excerpt Image"),
               ),
             }),
           ),
@@ -281,8 +305,7 @@ describe("AnnotationPopover", () => {
     Effect.gen(function* () {
       let interrupted = false;
       const started = yield* Deferred.make<void>();
-      const scopeResult = yield* Scope.Scope;
-      const scope = yield* Scope.fork(scopeResult);
+      const scope = yield* Scope.fork(yield* Scope.Scope);
       const context = yield* Layer.buildWithScope(
         layerAnnotationPopover.pipe(
           Layer.provide(
@@ -369,23 +392,16 @@ describe("AnnotationPopover", () => {
       source: AnnotationSource;
       annotations: AnnotationRecord[];
     }>();
-    const readEnded = Promise.withResolvers<void>();
     const repository = stubService<AnnotationRepository["Service"]>(
       "AnnotationRepository",
       {
-        read: () =>
-          Effect.promise(() => held.promise).pipe(
-            Effect.onExit(() => Effect.sync(() => readEnded.resolve())),
-          ),
+        read: () => Effect.promise(() => held.promise),
         hold: () => Effect.succeed({ [Symbol.dispose]: () => {} }),
         annotationsChanged: Stream.never,
       },
     );
     const reads = stubService<ZoteroReads["Service"]>("ZoteroReads", {
-      snapshot: cannotFail(
-        "No Excerpt Image is asked for",
-        "snapshot was read",
-      ),
+      snapshot: Effect.die(new Error("No Excerpt Image is asked for")),
     });
     const pref = stubService<ZoteroPref["Service"]>("ZoteroPref", {
       current: Effect.succeed({
@@ -401,9 +417,8 @@ describe("AnnotationPopover", () => {
             Layer.succeed(
               ExcerptDisplays,
               stubService<ExcerptDisplays["Service"]>("ExcerptDisplays", {
-                open: cannotFail(
-                  "No hovered Annotation here has an Excerpt Image",
-                  "open was called",
+                open: Effect.die(
+                  new Error("No hovered Annotation here has an Excerpt Image"),
                 ),
               }),
             ),
@@ -448,7 +463,8 @@ describe("AnnotationPopover", () => {
       const shown = hoverParent.hoverPopover!;
       shown.hide();
       held.resolve({ source, annotations: [annotation] });
-      await readEnded.promise;
+      await held.promise;
+      await vi.advanceTimersByTimeAsync(0);
 
       expect(hoverParent.hoverPopover).toBeNull();
       expect(shown.hoverEl.textContent).toBe("");
@@ -487,6 +503,11 @@ describe("AnnotationPopover", () => {
     expect((await run.shown()).textContent).toContain("Figures are easier now");
   });
 
+  // The pointer moves on to a second link before the first link's read
+  // answers, and the first read lands last. Holding the first hover's
+  // database read under the real repository held the second hover's read
+  // too, so the order is not reversed there: the reads are held here, each
+  // answering with the list the repository read for its Attachment.
   it("keeps the newer link when the first hover's read lands after it", async () => {
     await using stack = new AsyncDisposableStack();
     const { repository, bridge } = await setup(stack);
@@ -509,9 +530,8 @@ describe("AnnotationPopover", () => {
         },
         bridge,
         excerptDisplay: {
-          open: cannotFail(
-            "No hovered Annotation here has an Excerpt Image",
-            "open was called",
+          open: Effect.die(
+            new Error("No hovered Annotation here has an Excerpt Image"),
           ),
         },
         excerptRequest: () =>
@@ -557,9 +577,18 @@ describe("AnnotationPopover", () => {
   });
 });
 
+// Whether a real Excerpt Image shows in the popover is proven in the running
+// app. These cases cover what it cannot observe: the display read a hidden
+// popover lets go, and bytes the browser fails to decode.
 describe("AnnotationPopover with an Excerpt Image", () => {
   const DATA_DIR = "/zotero";
 
+  /**
+   * The Fixture's image Annotation in a popover, over the real repository and
+   * the real Excerpt Image display. Every file the image service reads answers
+   * with one red pixel, which the browser never decodes here: a case fires
+   * the decode failure itself.
+   */
   async function harness(stack: AsyncDisposableStack) {
     const {
       service: annotations,
@@ -587,11 +616,12 @@ describe("AnnotationPopover with an Excerpt Image", () => {
           reads: stubService<ZoteroReads["Service"]>("ZoteroReads", {
             snapshot: Effect.map(
               Effect.acquireDisposable(
-                Effect.tryPromise({
-                  try: () => db.acquireRead(),
-                  catch: (cause) =>
-                    DbUnavailable.make({ message: String(cause) }),
-                }),
+                Effect.tryPromise(() => db.acquireRead()),
+              ).pipe(
+                Effect.mapError(
+                  (error) =>
+                    new DbUnavailable({ message: String(error.cause) }),
+                ),
               ),
               (lease) => lease.reads,
             ),
@@ -636,6 +666,7 @@ describe("AnnotationPopover with an Excerpt Image", () => {
       card,
       img,
       hoverParent,
+      /** The display reads the query client holds now. */
       displayReads: () =>
         queryClient.client
           .getQueryCache()

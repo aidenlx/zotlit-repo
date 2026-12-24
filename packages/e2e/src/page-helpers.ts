@@ -3,11 +3,10 @@ import type { MouseEvent as ReactMouseEvent } from "react";
 
 import type { E2eServices } from "@zotlit/obsidian/e2e";
 import type { Effect as PluginEffect } from "@zotlit/plugin-kernel/effect.ts";
-import type { QueryView } from "@zotlit/query-views/obsidian/query-view/view.tsx";
+import type { QueryView } from "@zotlit/query-views/desktop/query-view/view.tsx";
 import type { TemplateWorkbenchView } from "@zotlit/template-workbench/desktop/view/view.tsx";
 
-import type { PageApp } from "./page-host.ts";
-import type { createPageInput } from "./page-input.ts";
+import type { RenameListener, PageApp } from "./page-host.ts";
 import type {
   LinkMarkdownView,
   LinkSettings,
@@ -16,15 +15,15 @@ import type {
 import type {
   PreparationTrial,
   PreparationService,
-  PagePdfReaderView,
+  PagePdfView,
   BackgroundWindow,
 } from "./page-notes-types.ts";
 import type {
   WalkthroughLeaf,
   WalkthroughViews,
 } from "./page-walkthrough-types.ts";
-import type { createReaderHandle } from "./reader-handle.ts";
 
+/** JSON handle for a Query View embedded in a Markdown note. */
 export interface NoteQueryView {
   path: string;
   kind: {
@@ -40,17 +39,18 @@ export interface NoteQueryView {
 export type QueryViewElement = HTMLElement & {
   zotlitQueryView?: QueryView;
 };
+/** Page state between calls. Migration batches augment this interface with their slots. */
 export interface PageScratch {
   windowBeforeReload?: boolean;
+  listenersBeforeReload?: Set<RenameListener>;
 }
 
-export function createPageHelpers(
-  app: PageApp,
-  createReader: typeof createReaderHandle,
-  createInput: typeof createPageInput,
-) {
+/**
+ * Self-contained: serialized into each receiving window. Keep all runtime
+ * dependencies inside this function; type-only imports are erased.
+ */
+export function createPageHelpers(app: PageApp) {
   const scratch: PageScratch = {};
-  const input = createInput();
   function press<T extends HTMLElement>(
     el: T | null | undefined,
     what: string,
@@ -77,18 +77,6 @@ export function createPageHelpers(
     el.click();
     return el;
   }
-  function settingRow(name: string): HTMLElement | undefined {
-    return Array.from(
-      app.setting.containerEl.querySelectorAll<HTMLElement>(".setting-item"),
-    ).find(
-      (row) => row.querySelector(".setting-item-name")?.textContent === name,
-    );
-  }
-  function truthy<T>(
-    value: T,
-  ): value is NonNullable<Exclude<T, false | 0 | "">> {
-    return Boolean(value);
-  }
   async function until<T>(
     what: string,
     ok: () => T | Promise<T>,
@@ -97,22 +85,20 @@ export function createPageHelpers(
     const end = performance.now() + timeout;
     for (;;) {
       const value = await ok();
-      if (truthy(value)) return value;
+      if (value) return value as NonNullable<Exclude<T, false | 0 | "">>;
       if (performance.now() > end) throw new Error(`Timed out: ${what}`);
       await new Promise((resolve) => setTimeout(resolve, 20));
     }
   }
-  const readerHandle = createReader(app, until);
   function stands<T extends HTMLElement>(
-    target: T | null | undefined | (() => T | null | undefined),
+    el: T | null | undefined,
     what: string,
     timeout = 5000,
   ) {
     return until(
       `${what} stands`,
       () => {
-        const el = typeof target === "function" ? target() : target;
-        if (!el?.isConnected || !el.checkVisibility()) return false;
+        if (!el) return false;
         const split = el.closest(".workspace-split") ?? el;
         const r = el.getBoundingClientRect();
         const hit = el.ownerDocument.elementFromPoint(
@@ -142,6 +128,11 @@ export function createPageHelpers(
         : el.value
       : undefined;
   }
+  /**
+   * The input in `root` whose accessible name is `name`. A Workbench text
+   * field is named by a hidden element it points `aria-labelledby` at, so it
+   * shows no hover tooltip in Obsidian.
+   */
   function labelledInput(root: ParentNode | null | undefined, name: string) {
     return (
       [...(root?.querySelectorAll<HTMLInputElement>("input") ?? [])].find(
@@ -233,9 +224,14 @@ export function createPageHelpers(
     return {
       key: async (keyCode: string, modifiers: string[] = []) => {
         const up = delivered("keyup");
-        input.sendKey(keyCode, { modifiers, win });
+        contents.sendInputEvent({ type: "keyDown", keyCode, modifiers });
+        contents.sendInputEvent({ type: "keyUp", keyCode, modifiers });
         await up;
       },
+      /**
+       * Clicks the centre of `el`, or the point `offset` from its top-left
+       * corner, in CSS px.
+       */
       click: async (el: Element, offset?: { x: number; y: number }) => {
         const b = el.getBoundingClientRect();
         const at = {
@@ -249,31 +245,13 @@ export function createPageHelpers(
         contents.sendInputEvent({ type: "mouseUp", ...at });
         await up;
       },
-      drag: async (
-        from: { x: number; y: number },
-        to: { x: number; y: number },
-      ) => {
-        const point = ({ x, y }: { x: number; y: number }) => ({
-          x: Math.round(x * zoom),
-          y: Math.round(y * zoom),
-        });
-        const button = { button: "left", clickCount: 1 };
-        const up = delivered("mouseup");
-        contents.sendInputEvent({
-          type: "mouseDown",
-          ...point(from),
-          ...button,
-        });
-        contents.sendInputEvent({
-          type: "mouseMove",
-          ...point(to),
-          modifiers: ["leftbuttondown"],
-        });
-        contents.sendInputEvent({ type: "mouseUp", ...point(to), ...button });
-        await up;
-      },
     };
   }
+  /**
+   * Opens a Query View toolbar popover and returns it. The popover exists in
+   * the view's document body only while open, so a closed one is opened with
+   * its toolbar button and an open one is left as found.
+   */
   async function openToolbarPopover(contentEl: HTMLElement, hook: string) {
     const selector = `[data-query-popover="${hook}"]`;
     if (!contentEl.doc.querySelector(selector))
@@ -289,6 +267,7 @@ export function createPageHelpers(
       contentEl.doc.querySelector<HTMLElement>(selector),
     );
   }
+  /** Closes an open Query View toolbar popover with its toolbar button. */
   async function closeToolbarPopover(contentEl: HTMLElement, hook: string) {
     const selector = `[data-query-popover="${hook}"]`;
     if (!contentEl.doc.querySelector(selector)) return;
@@ -301,6 +280,9 @@ export function createPageHelpers(
       () => !contentEl.doc.querySelector(selector),
     );
   }
+  /**
+   * Shuts every open pinned popover of a document, as a press outside does.
+   */
   function closePopovers(doc: Document) {
     doc.body.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true }));
   }
@@ -316,6 +298,7 @@ export function createPageHelpers(
     });
     return [...docs];
   }
+  /** The Template Workbench leaves and their panels, the standalone explorers, and the focus they sit under. */
   function workbenchSurfaces() {
     const surfaces = (type: keyof WalkthroughViews) =>
       leavesOfType(type).map((leaf) => {
@@ -386,7 +369,6 @@ export function createPageHelpers(
   }
   function menuEvent(currentTarget: HTMLElement): ReactMouseEvent<HTMLElement> {
     const nativeEvent = new MouseEvent("click");
-    let stopped = false;
     return {
       currentTarget,
       target: currentTarget,
@@ -414,15 +396,13 @@ export function createPageHelpers(
       isTrusted: false,
       preventDefault: () => nativeEvent.preventDefault(),
       isDefaultPrevented: () => nativeEvent.defaultPrevented,
-      stopPropagation: () => {
-        stopped = true;
-        nativeEvent.stopPropagation();
-      },
-      isPropagationStopped: () => stopped,
+      stopPropagation: () => nativeEvent.stopPropagation(),
+      isPropagationStopped: () => nativeEvent.cancelBubble,
       persist: () => {},
       timeStamp: nativeEvent.timeStamp,
       type: "click",
       detail: 0,
+      // The menu action uses currentTarget; the remaining fields satisfy its synthetic event interface.
       view: {
         document,
         styleMedia: {
@@ -442,7 +422,7 @@ export function createPageHelpers(
     trial.preparation = context.mapUnsafe.get(
       "zotlit/excerpt-image/ExcerptPreparation",
     ) as PreparationService;
-    if (trial.preparation == null)
+    if (!trial.preparation)
       throw new Error("ExcerptPreparation service missing");
     // oxlint-disable-next-line typescript/unbound-method -- the original method is replaced for the test and restored by identity
     trial.originalPreparation = trial.preparation.forCard;
@@ -475,7 +455,7 @@ export function createPageHelpers(
   }
   function restoreAnnotationPreparation(trial: PreparationTrial) {
     trial.release?.();
-    if (trial.originalPreparation != null)
+    if (trial.originalPreparation)
       trial.preparation.forCard = trial.originalPreparation;
   }
   function leavesOfType<K extends keyof WalkthroughViews>(
@@ -483,6 +463,8 @@ export function createPageHelpers(
   ): WalkthroughLeaf<K>[] {
     return app.workspace.getLeavesOfType(type) as WalkthroughLeaf<K>[];
   }
+  // Walkthrough waits use native layout completion where available; waitFor
+  // compares arrivals at the existing 25 ms polling interval.
   function measure(
     cm: import("obsidian").MarkdownView["editor"]["cm"],
   ): Promise<void> {
@@ -510,6 +492,26 @@ export function createPageHelpers(
       );
     }
     throw lastError!;
+  }
+  async function pressKey(
+    debugger_: {
+      sendCommand(method: string, params: object): Promise<unknown>;
+    },
+    key: string,
+    code: number,
+  ) {
+    await debugger_.sendCommand("Input.dispatchKeyEvent", {
+      type: "keyDown",
+      key,
+      code: key,
+      windowsVirtualKeyCode: code,
+    });
+    await debugger_.sendCommand("Input.dispatchKeyEvent", {
+      type: "keyUp",
+      key,
+      code: key,
+      windowsVirtualKeyCode: code,
+    });
   }
   async function annotationOpenSubpath(
     gesture: () => void | Promise<void>,
@@ -568,6 +570,10 @@ export function createPageHelpers(
       ? (app.workspace.activeLeaf.view as TemplateWorkbenchView)
       : undefined;
   }
+  /**
+   * The Fields popover `view` shows, or null while it is closed. It stands on
+   * the document's body; the view's Fields action names it while it is open.
+   */
   function fieldsPopover(view: TemplateWorkbenchView | undefined) {
     const id = view?.containerEl
       .querySelector(
@@ -576,24 +582,32 @@ export function createPageHelpers(
       ?.getAttribute("aria-controls");
     return (id && view?.contentEl.doc.getElementById(id)) || null;
   }
+  /** The Fields Panel docked in `view`, or null while it is not docked. */
   function fieldsDock(view: TemplateWorkbenchView | undefined) {
     return (
       view?.contentEl.querySelector<HTMLElement>('[data-panel="fields"]') ??
       null
     );
   }
+  /** The Preview panel `view` shows, or null while it hides the panel. */
   function previewPanel(view: TemplateWorkbenchView | undefined) {
     return (
       view?.contentEl.querySelector<HTMLElement>('[data-panel="preview"]') ??
       null
     );
   }
+  /** The one row above `view`'s panels that names the item they all read. */
   function itemRow(view: TemplateWorkbenchView | undefined) {
     return (
       view?.contentEl.querySelector<HTMLElement>("[data-workbench-item-row]") ??
       null
     );
   }
+  /**
+   * The room, in pixels, between `view`'s item row and its first editor tab
+   * (`above`), and between that tab and the rule under the tab strip
+   * (`below`), with the tabs on one line.
+   */
   function tabStripInsets(view: TemplateWorkbenchView | undefined) {
     const row = itemRow(view);
     const strip = view?.contentEl.querySelector<HTMLElement>("[role=tablist]");
@@ -611,23 +625,19 @@ export function createPageHelpers(
       ),
     };
   }
-  function pdfView(path: string): PagePdfReaderView | undefined {
+  function pdfView(path: string): PagePdfView | undefined {
     return app.workspace
-      .getLeavesOfType(readerHandle.viewType)
-      .map(({ view }) => view as PagePdfReaderView)
+      .getLeavesOfType("pdf")
+      .map(({ view }) => view as PagePdfView)
       .find(
         (view) =>
           view.file?.path === path &&
           view.containerEl.getBoundingClientRect().width > 0,
       );
   }
-  function pdfReader(path: string) {
-    const view = pdfView(path);
-    return view?.reader ? { view, reader: view.reader } : undefined;
-  }
-  function clientOfFirstPage(view: PagePdfReaderView, x: number, y: number) {
-    const overlay = view
-      .reader!.pageAt(0)!
+  function clientOfFirstPage(view: PagePdfView, x: number, y: number) {
+    const overlay = view.viewer.child
+      .getPage(1)!
       .div.querySelector<SVGSVGElement>(".zt-pdf-annotation-overlay")!;
     const box = overlay.getBoundingClientRect();
     const frame = overlay.viewBox.baseVal;
@@ -636,51 +646,24 @@ export function createPageHelpers(
       y: box.top + ((frame.y + frame.height - y) * box.height) / frame.height,
     };
   }
-  function toolButton(view: PagePdfReaderView, tool: string) {
+  function toolButton(view: PagePdfView, tool: string) {
     return view.containerEl.querySelector<HTMLButtonElement>(
       `[data-zt-tool="${CSS.escape(tool)}"]`,
     );
   }
-  function pageContainer(view: PagePdfReaderView) {
-    return view.reader!.container;
+  function pageContainer(view: PagePdfView) {
+    return view.viewer.child.pdfViewer.pdfViewer.container;
   }
-  function x11WindowId(win: BackgroundWindow) {
-    return `0x${win.getNativeWindowHandle().readUInt32LE(0).toString(16)}`;
-  }
-  function herbstclient(...args: string[]) {
-    const { execFileSync } =
-      require("node:child_process") as typeof import("node:child_process");
-    execFileSync("herbstclient", args);
-  }
-  async function activateLeafWindow(leaf: WorkspaceLeaf) {
-    const owner = leaf.getContainer();
-    if (process.env.ZOTLIT_RUN_CONTAINER) {
-      const win = owner.win as Window & typeof globalThis;
-      const remote = win.require(
-        "@electron/remote",
-      ) as typeof import("@electron/remote");
-      herbstclient("jumpto", x11WindowId(remote.getCurrentWindow()));
-    } else {
-      owner.focus();
-    }
-    await until(
-      "the selected window to receive focus",
-      () => owner.doc.hasFocus() && activeWindow === owner.win,
-    );
-  }
+  /**
+   * Shows the Electron window and leaves the OS focus
+   * and the developer's windows alone. `showInactive` keeps the focus but puts the
+   * window in front of every other app's windows on macOS; `blur` there orders it
+   * behind them. A minimized window comes back from the Dock in front for the
+   * length of the animation, so it stays transparent until it is restored and
+   * ordered back. Restore a minimized window with this, not `restore()`.
+   * The run preparation keeps a covered window rendering.
+   */
   function showBehind(win: BackgroundWindow) {
-    if (process.env.ZOTLIT_RUN_CONTAINER) {
-      if (win.isMinimized()) {
-        herbstclient(
-          "set_attr",
-          `clients.${x11WindowId(win)}.minimized`,
-          "false",
-        );
-      } else {
-        win.show();
-      }
-      return;
-    }
     if (process.platform !== "darwin") {
       win.showInactive();
       return;
@@ -728,13 +711,10 @@ export function createPageHelpers(
         if (past(end)) throw new Error(what());
       }
     }
-    function restoreLedger(
-      cleanup: AsyncDisposableStack,
-      saved?: string,
-    ): void {
-      const savedLedger =
-        saved ??
-        JSON.stringify(app.loadLocalStorage("zotlit-use-ledger") ?? null);
+    function restoreLedger(cleanup: AsyncDisposableStack): void {
+      const savedLedger = JSON.stringify(
+        app.loadLocalStorage("zotlit-use-ledger") ?? null,
+      );
       cleanup.defer(async () => {
         if (
           JSON.stringify(app.loadLocalStorage("zotlit-use-ledger") ?? null) ===
@@ -935,55 +915,12 @@ export function createPageHelpers(
         );
       return { link, x, y };
     }
-    async function landedIn(
-      leaf: WorkspaceLeaf,
-      mark: string | null,
-      pageNumber: number,
-    ) {
-      const services = getServices();
-      const bindingOf = () =>
-        services.bridge.runSync(
-          services.pdfAnnotationEditor.bindingFor(leaf.view),
-        );
-      const reader = await until(
-        () => readerHandle.readerOf(leaf.view),
-        () => "The leaf has no reader",
-      );
-      await reader.whenReady();
-      await (
-        await until(bindingOf, () => "The leaf has no binding")
-      ).refreshed;
-      const selected = () => [
-        ...new Set(
-          [
-            ...reader.container.querySelectorAll<HTMLElement>(
-              "[data-zotero-annotation-key].is-selected",
-            ),
-          ].map((el) => el.dataset.zoteroAnnotationKey!),
-        ),
-      ];
-      await until(
-        () =>
-          (mark === null || selected().join() === mark) &&
-          reader.state.get().pageIndex + 1 === pageNumber,
-        () =>
-          `The leaf did not land on ${mark ?? "no Annotation"} at page ${pageNumber}`,
-      );
-      await reader.settled();
-      return {
-        viewType: leaf.view.getViewType(),
-        page: reader.state.get().pageIndex + 1,
-        selected: selected(),
-        attachment: bindingOf()!.historyAttachment,
-      };
-    }
     return {
       sleep,
       deadline,
       past,
       within,
       until,
-      landedIn,
       restoreLedger,
       draft,
       inlineProfile,
@@ -1042,7 +979,7 @@ export function createPageHelpers(
           (el) =>
             el.isShown() &&
             (kind.src === null || el.getAttribute("src") === kind.src) &&
-            viewOf(el)?.zotlitQueryView != null,
+            viewOf(el)?.zotlitQueryView,
         )
         .find((el) => {
           const line = lineOf(el);
@@ -1088,20 +1025,11 @@ export function createPageHelpers(
     }
   }
 
-  function json<T>(text: string): T {
-    const value: unknown = JSON.parse(text);
-    return value as T;
-  }
-
   return {
-    json,
-    reader: readerHandle,
     leavesOfType,
     measure,
     waitFor,
-    input,
-    pressKey: input.pressCdpKey,
-    settingRow,
+    pressKey,
     scratch,
     revealQueryView,
     annotationLinkTools,
@@ -1118,11 +1046,9 @@ export function createPageHelpers(
     tabStripInsets,
     workbenchSurfaces,
     pdfView,
-    pdfReader,
     clientOfFirstPage,
     toolButton,
     pageContainer,
-    activateLeafWindow,
     showBehind,
     press,
     until,

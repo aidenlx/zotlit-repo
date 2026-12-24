@@ -1,8 +1,9 @@
 import { defineConfig } from "oxlint";
 
 import baseConfig, {
-  jsonWireText,
   datePattern,
+  engineNodeOnlyOverride,
+  hostModulePattern,
   itemQuerySchemaPaths,
   parentImportPattern,
   uniqueIdPaths,
@@ -11,12 +12,15 @@ import baseConfig, {
 export default defineConfig({
   extends: [baseConfig],
   rules: {
+    "import/no-nodejs-modules": "error",
+    // This package's runtime entry may re-export schema types, but not values.
     "no-restricted-imports": [
       "error",
       {
         patterns: [
           parentImportPattern,
           datePattern,
+          hostModulePattern,
           {
             group: [
               "./schema",
@@ -27,8 +31,6 @@ export default defineConfig({
               "./describe-annotation-query.*",
               "./describe-item-query",
               "./describe-item-query.*",
-              "#schema*",
-              "#describe-*-query*",
             ],
             allowTypeImports: true,
             message:
@@ -40,15 +42,9 @@ export default defineConfig({
     ],
   },
   overrides: [
-    // diagnostics quote a key or argument as JSON text, and the text sweep keys its cache by a JSON array of strings and numbers
-    jsonWireText(["src/request.ts", "src/text-sweep.ts"]),
+    engineNodeOnlyOverride(),
     {
-      // thrown and caught inside this file, never an Effect failure
-      files: ["src/filter-plan.ts"],
-      rules: { "effecttsgo/extends-native-error": "off" },
-    },
-    {
-      // Static vocabulary generation owns these values.
+      // Static vocabulary generation and its direct tests own these values.
       files: [
         "src/schema.ts",
         "src/describe-item-query.ts",
@@ -59,13 +55,12 @@ export default defineConfig({
         "no-restricted-imports": [
           "error",
           {
-            patterns: [parentImportPattern, datePattern],
+            patterns: [parentImportPattern, datePattern, hostModulePattern],
           },
         ],
       },
     },
     {
-      // Tests, configs and scripts can import the build-only schema.
       files: [
         "src/**/*.{test,spec}.{ts,tsx,js,jsx}",
         "*.{config,setup}.{ts,js,mjs,cjs}",

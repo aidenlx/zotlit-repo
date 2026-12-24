@@ -1,10 +1,8 @@
-import type { NodeDatabaseClient } from "#desktop/node-client.ts";
+import type { NodeDatabaseClient } from "#client/node.ts";
 import { Cause, Effect, Exit } from "effect";
-import { existsSync, rmSync } from "node:fs";
-import { dirname } from "node:path";
-import type { DatabaseSync } from "node:sqlite";
 import { constants } from "node:sqlite";
-import { afterEach, assert, describe, expect, it } from "vitest";
+import type { DatabaseSync } from "node:sqlite";
+import { afterEach, describe, expect, it } from "vitest";
 
 import type {
   ScenarioDatabase,
@@ -14,11 +12,11 @@ import {
   openScenarioDatabase,
   SCENARIO_LIBRARIES,
 } from "@zotlit/db-testing/scenario";
-import { objectContaining } from "@zotlit/shared/__fixtures__/matchers";
 import { setLibraryLogSink } from "@zotlit/shared/logging";
 import type { LibraryLogRecord } from "@zotlit/shared/logging";
 
 import { checkLayout, readerStatementSQL } from "./database.ts";
+// The index loads every reader module, so every reader statement is defined.
 import {
   ItemQueryDatabase,
   ItemQueryDatabaseError,
@@ -26,39 +24,14 @@ import {
   readScanPage,
 } from "./index.ts";
 
-import { connectClient } from "#desktop/node-client.ts";
+import { connectClient } from "#client/node.ts";
 import { ITEM_QUERY_LAYOUT, OPTIONAL_LAYOUT_COLUMNS } from "#layout/index.ts";
 
 afterEach(() => {
   setLibraryLogSink(undefined);
 });
 
-it("releases the scenario connection and directory when the client factory fails", async ({
-  annotate,
-}) => {
-  await annotate("https://github.com/aidenlx/zotlit-repo/issues/71", "issue");
-  let connection: DatabaseSync | undefined;
-  let directory: string | undefined;
-  const failure = new Error("client setup failed");
-  try {
-    expect(() =>
-      openScenarioDatabase(
-        (sqlite) => {
-          connection = sqlite;
-          directory = dirname(sqlite.location()!);
-          throw failure;
-        },
-        { storage: "temp-directory" },
-      ),
-    ).toThrow(failure);
-    expect(connection?.isOpen).toBe(false);
-    expect(existsSync(directory!)).toBe(false);
-  } finally {
-    if (connection?.isOpen) connection.close();
-    if (directory) rmSync(directory, { recursive: true, force: true });
-  }
-});
-
+/** A scenario copy, changed by `alter` before the first reader runs. */
 function openCopy(
   alter: (sqlite: DatabaseSync) => void = () => {},
   options: ScenarioDatabaseOptions = {},
@@ -100,6 +73,11 @@ const firstPage = readScanPage({
   afterItemID: 0,
 });
 
+/**
+ * The tables and columns of the database that one statement reads, as SQLite's
+ * authorizer reports them when it compiles the statement. A table-valued
+ * function such as `json_each` is not a table of the database.
+ */
 function columnsRead(sqlite: DatabaseSync, sql: string): string[] {
   const tables = new Set(
     (
@@ -159,13 +137,15 @@ describe("the layout check", () => {
 
     const error = failureOf(run(copy, firstPage));
 
-    assert.instanceOf(error, ItemQueryLayoutError);
+    expect(error).toBeInstanceOf(ItemQueryLayoutError);
     expect(error).toMatchObject({
       missing: [{ table: "fieldsCombined", column: "custom" }],
       versions: { userdata: 129, compatibility: 9 },
     });
-    expect(error.message).toContain("fieldsCombined.custom");
-    expect(error.message).toContain("Update ZotLit");
+    expect((error as ItemQueryLayoutError).message).toContain(
+      "fieldsCombined.custom",
+    );
+    expect((error as ItemQueryLayoutError).message).toContain("Update ZotLit");
   });
 
   it("names a missing table once", () => {
@@ -173,7 +153,7 @@ describe("the layout check", () => {
       sqlite.exec('drop table "deletedItems"');
     });
 
-    expect(failureOf(run(copy, checkLayout))).toMatchObject({
+    expect(failureOf(run(copy, checkLayout()))).toMatchObject({
       _tag: "ItemQueryLayoutError",
       missing: [{ table: "deletedItems", column: null }],
     });
@@ -199,7 +179,9 @@ describe("the layout check", () => {
 
   it("keeps the check result for the life of the copy", () => {
     using passed = openCopy();
-    expect(Exit.isSuccess(run(passed, checkLayout))).toBe(true);
+    expect(Exit.isSuccess(run(passed, checkLayout()))).toBe(true);
+    // A column that goes away after the check is not checked again: the
+    // statement itself fails.
     passed.sqlite.exec('drop table "deletedItems"');
     expect(failureOf(run(passed, firstPage))).toBeInstanceOf(
       ItemQueryDatabaseError,
@@ -209,7 +191,7 @@ describe("the layout check", () => {
     using failed = openCopy((sqlite) => {
       sqlite.exec('drop table "deletedItems"');
     });
-    expect(failureOf(run(failed, checkLayout))).toBeInstanceOf(
+    expect(failureOf(run(failed, checkLayout()))).toBeInstanceOf(
       ItemQueryLayoutError,
     );
     failed.sqlite.exec(
@@ -231,7 +213,7 @@ describe("the layout check", () => {
 
     expect(records).toContainEqual(
       expect.objectContaining({
-        properties: objectContaining({
+        properties: expect.objectContaining({
           userdata: 140,
           compatibility: 12,
         }),

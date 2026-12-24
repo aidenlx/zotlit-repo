@@ -1,28 +1,15 @@
+// The Citation Popover: document citation entries and source-less works under the vault presentation.
 import type { Inlines } from "#core/pandoc/ast.ts";
 import type { CitationPopoverBlock } from "#obsidian/citation-popover/blocks.ts";
 import type { WorkHoverRequest } from "#obsidian/citation-popover/service.ts";
-import type {
-  HoverPopoverFactory,
-  HoverVisit,
-} from "#obsidian/citation-popover/visits.ts";
+import type { HoverVisit } from "#obsidian/citation-popover/visits.ts";
 import type { CitationHoverRequest } from "#obsidian/citekey-navigation/index.ts";
 import type { ProfilePresentationFailure } from "#obsidian/pandoc/document-presentation.ts";
 import type { BibliographyEntry } from "#obsidian/pandoc/engine.ts";
 import type { RenderedReference } from "#obsidian/references/entries.ts";
-import {
-  Cause,
-  Context,
-  Effect,
-  Exit,
-  Fiber,
-  FiberHandle,
-  Layer,
-  Scope,
-  Stream,
-} from "effect";
+import { Cause, Effect, Exit, Fiber, FiberHandle, Layer, Scope } from "effect";
 import type { ReactNode } from "react";
 
-import { Notifier } from "@zotlit/obsidian-kit/notifier.ts";
 import { MetadataCache } from "@zotlit/obsidian-kit/obsidian-metadata-cache.ts";
 import { Vault } from "@zotlit/obsidian-kit/obsidian-vault.ts";
 import {
@@ -41,10 +28,7 @@ import {
 import { filterTag } from "@zotlit/plugin-kernel/effect-stream.ts";
 import * as m from "@zotlit/plugin-messages/messages.ts";
 import { LibraryScope } from "@zotlit/plugin-services/obsidian/library-scope/service.ts";
-import {
-  ZoteroReads,
-  readsUnavailable,
-} from "@zotlit/zotero-reads/client/service.ts";
+import { ZoteroReads } from "@zotlit/zotero-reads/client/service.ts";
 import type { CitekeyResolution } from "@zotlit/zotero-reads/contract/citation-lookup.ts";
 
 import { createCitationPopoverActions } from "./actions.ts";
@@ -79,6 +63,7 @@ import {
 } from "#obsidian/pandoc/render-cache.ts";
 import { buildReferenceEntries } from "#obsidian/references/entries.ts";
 
+/** The services one popover read yields. */
 type PopoverServices =
   | Vault
   | MetadataCache
@@ -90,11 +75,17 @@ type PopoverServices =
   | BibliographyRender
   | ProfileStyles;
 
+/** What the plain code a read hands its entries to reaches outside the read. */
 interface PopoverEdges {
+  /** The workspace the popover raises its menu and Profile switch events on. */
   host: WorkspaceEventHost;
+  /**
+   * Runs an entry action's fresh Item read on the visit's Scope, so the read
+   * ends with the visit. Resolves `null` once the visit ended under it.
+   */
   runAction<A, E>(effect: Effect.Effect<A, E>): Promise<A | null>;
+  /** Open the Library View on the Item `indexedKey`. */
   showInLibrary: (indexedKey: string) => void;
-  showNotice: (message: string) => void;
   log: (
     level: "debug" | "warn",
     message: string,
@@ -104,28 +95,33 @@ interface PopoverEdges {
 
 type PopoverRequest = CitationHoverRequest | WorkHoverRequest;
 
+/** What one hovered target's popover reads and shows. */
 interface CitationVisitState {
   content: ReactNode;
+  /** The part a request's `lead` draws above the entries. */
   lead: ReactNode;
+  /** What the popover shows below the lead now. */
   painted: ReactNode;
 }
 
 type PopoverVisit = HoverVisit<CitationVisitState>;
 
-export interface PopoverRead {
+/** What one read of a hovered citation puts on screen. */
+interface PopoverRead {
+  /** One block per work the hover carries, in the order it names them. */
   blocks: CitationPopoverBlock[];
+  /** The note a note-class style wrote for the hovered occurrence. */
   note: Inlines | undefined;
   profileFailure: ProfilePresentationFailure | undefined;
+  /**
+   * The citekey resolution snapshot could not answer when this read ran, so
+   * an unresolved block is a lookup in progress rather than a missing Item.
+   */
   pending: boolean;
+  /** Exact identity of the single source-less entry. */
   indexedKey?: string;
   unavailable?: "database" | "item";
 }
-
-export const CitationPopoverFactory = Context.Reference<
-  HoverPopoverFactory | undefined
->("zotlit/citation-popover/CitationPopoverFactory", {
-  defaultValue: () => undefined,
-});
 
 export const layerCitationPopover: Layer.Layer<
   CitationPopover,
@@ -141,7 +137,6 @@ export const layerCitationPopover: Layer.Layer<
   | BibliographyRender
   | ProfileStyles
   | ShowInLibrary
-  | Notifier
 > = Layer.effect(
   CitationPopover,
   Effect.gen(function* () {
@@ -150,15 +145,14 @@ export const layerCitationPopover: Layer.Layer<
     const lookup = yield* CitationLookup;
     const render = yield* BibliographyRender;
     const showInLibrary = yield* ShowInLibrary;
-    const notifier = yield* Notifier;
     const bridge = yield* scopedBridge;
     const layerScope = yield* Effect.scope;
     const context = yield* Effect.context<PopoverServices>();
-    const openPopover = yield* CitationPopoverFactory;
-    const visits = new HoverVisits<CitationVisitState>(
-      () => ({ content: null, lead: null, painted: null }),
-      openPopover,
-    );
+    const visits = new HoverVisits<CitationVisitState>(() => ({
+      content: null,
+      lead: null,
+      painted: null,
+    }));
     yield* Effect.addFinalizer(() =>
       Effect.sync(() => {
         visits.hideAll();
@@ -172,6 +166,13 @@ export const layerCitationPopover: Layer.Layer<
     const log: PopoverEdges["log"] = (level, message, fields) =>
       logs[level](message, fields);
 
+    /**
+     * Opens the visit `request` hovers, with a Scope of its own that hiding or
+     * moving the popover closes. Each read of the visit is a fiber on that
+     * Scope, and the next read interrupts the one before it.
+     *
+     * @returns the fiber of the visit's first read; none after release.
+     */
     const showVisit = Effect.fn("CitationPopover.showVisit")(function* (
       request: PopoverRequest,
     ) {
@@ -200,7 +201,6 @@ export const layerCitationPopover: Layer.Layer<
         log,
         showInLibrary: (indexedKey) =>
           bridge.runAndForget(showInLibrary.show(indexedKey)),
-        showNotice: (message) => bridge.runAndForget(notifier.show(message)),
         runAction: (effect) =>
           bridge.runPromise(
             Effect.forkIn(effect, scope).pipe(
@@ -216,6 +216,8 @@ export const layerCitationPopover: Layer.Layer<
       const read = FiberHandle.run(
         reading,
         fill(edges, currentVisit, request).pipe(
+          // A read that fails after its entries were read, such as a draw
+          // that throws, still reaches the log.
           Effect.tapCause((cause) =>
             Cause.hasInterruptsOnly(cause)
               ? Effect.void
@@ -254,8 +256,10 @@ export const layerCitationPopover: Layer.Layer<
         );
         subscriptions.defer(
           bridge.subscribe(
-            citationPopoverNoteChanges(metadata, request.sourcePath),
-            draw,
+            filterTag(metadata.changes, "changed"),
+            ({ file }) => {
+              if (file.path === request.sourcePath) draw();
+            },
           ),
         );
       }
@@ -269,6 +273,8 @@ export const layerCitationPopover: Layer.Layer<
       showWork: Effect.fn("CitationPopover.showWork")(function* (request) {
         const first = yield* showVisit(request);
         if (!first) return;
+        // A later hover or hide dropping the first read completes the show; any
+        // other failure is the caller's.
         const exit = yield* Fiber.await(first);
         if (Exit.isFailure(exit) && !Cause.hasInterruptsOnly(exit.cause))
           return yield* Effect.failCause(exit.cause);
@@ -280,11 +286,17 @@ export const layerCitationPopover: Layer.Layer<
   }).pipe(withLogCategory("citation-popover")),
 );
 
+/** What a failed read carries, unwrapped from the `tryPromise` it came through. */
 function failureOf(cause: Cause.Cause<unknown>): unknown {
   const error = Cause.squash(cause);
   return Cause.isUnknownError(error) ? error.cause : error;
 }
 
+/**
+ * Reads the hover's entries and draws them. An interrupted read draws nothing
+ * and hides nothing: the next read of the visit, the hidden popover, or the
+ * released plugin ended it.
+ */
 const fill = Effect.fn("CitationPopover.fill")(function* (
   edges: PopoverEdges,
   visit: PopoverVisit,
@@ -293,7 +305,7 @@ const fill = Effect.fn("CitationPopover.fill")(function* (
   const { popover } = visit;
   const reads = yield* ZoteroReads;
   const read = yield* (
-    "work" in request ? readCitationPopoverWork(request) : readBlocks(request)
+    "work" in request ? readWork(request) : readBlocks(request)
   ).pipe(
     recover(
       (cause) =>
@@ -308,16 +320,14 @@ const fill = Effect.fn("CitationPopover.fill")(function* (
     ),
   );
   if (read === null) return;
-  if (
-    read.unavailable === "database" &&
-    visit.state.content != null &&
-    visit.state.content !== false &&
-    visit.state.content !== ""
-  ) {
+  if (read.unavailable === "database" && visit.state.content) {
     showFailure(visit);
     return;
   }
   const { blocks, note, profileFailure, pending, unavailable } = read;
+  // Every work the hover carries becomes a block, so an empty stack means
+  // the document itself could not be read — nothing the popover can say,
+  // beyond the lead it holds.
   if (blocks.length === 0 && !unavailable) {
     if ("work" in request && request.lead) paint(visit, null);
     else popover.hide();
@@ -340,6 +350,8 @@ const fill = Effect.fn("CitationPopover.fill")(function* (
                 { indexedKey: read.indexedKey!, linkpath: null },
               ]),
             );
+            // The popover moved on to another visit while the read ran: this
+            // action neither runs nor touches what the popover shows now.
             if (join === null) return null;
             const { sources, database } = join;
             const source = sources.get(read.indexedKey!);
@@ -362,31 +374,22 @@ const fill = Effect.fn("CitationPopover.fill")(function* (
             };
           }
         : undefined,
-    onAttachmentsEmpty: (displayed, current) => {
-      paintContent(
-        blocks.map((block) => (block === displayed ? current : block)),
-      );
-    },
     hide: () => popover.hide(),
     showInLibrary: edges.showInLibrary,
-    showNotice: edges.showNotice,
     switchProfile: (path) => requestProfileSwitch(edges.host, path),
     log: edges.log,
   });
-  const paintContent = (currentBlocks: readonly CitationPopoverBlock[]) => {
-    visit.state.content = (
-      <CitationPopoverContent
-        blocks={currentBlocks}
-        note={note}
-        profileFailure={profileFailure}
-        actions={actions}
-        pending={pending}
-        unavailable={unavailable}
-      />
-    );
-    return paint(visit, visit.state.content);
-  };
-  const shown = paintContent(blocks);
+  visit.state.content = (
+    <CitationPopoverContent
+      blocks={blocks}
+      note={note}
+      profileFailure={profileFailure}
+      actions={actions}
+      pending={pending}
+      unavailable={unavailable}
+    />
+  );
+  const shown = paint(visit, visit.state.content);
   yield* Effect.logDebug("Citation popover entries read").pipe(
     Effect.annotateLogs({
       path: "sourcePath" in request ? request.sourcePath : undefined,
@@ -399,7 +402,7 @@ const fill = Effect.fn("CitationPopover.fill")(function* (
 
 const readWork = Effect.fn("CitationPopover.readWork")(function* (
   request: WorkHoverRequest,
-): Effect.fn.Return<PopoverRead, never, PopoverServices> {
+): Effect.fn.Return<PopoverRead, unknown, PopoverServices> {
   const reads = yield* ZoteroReads;
   const lookup = yield* CitationLookup;
   const libraries = yield* LibraryScope;
@@ -411,8 +414,8 @@ const readWork = Effect.fn("CitationPopover.readWork")(function* (
     profileFailure: undefined,
     pending: false,
   };
-  const readsNow = yield* reads.current;
-  if (readsUnavailable(readsNow)) return { ...empty, unavailable: "database" };
+  if ((yield* reads.current).state === "degraded")
+    return { ...empty, unavailable: "database" };
   if (work.kind === "citekey" && (yield* lookup.current).status === "pending") {
     return {
       ...empty,
@@ -427,6 +430,7 @@ const readWork = Effect.fn("CitationPopover.readWork")(function* (
       .pipe(recover(() => Effect.void, Effect.succeed(null)));
     if (answer === null) return { ...empty, unavailable: "database" };
     const parent = answer.parentOfAnnotation(work.annotationKey);
+    // The library holds no such Annotation, which the lead says.
     if (parent === null) return empty;
     indexedKey = parent.indexedKey;
   } else if (work.kind === "citekey") {
@@ -466,8 +470,11 @@ const readWork = Effect.fn("CitationPopover.readWork")(function* (
   ]);
   if (database === "unreadable") return { ...empty, unavailable: "database" };
   const source = sources.get(indexedKey);
+  // An Annotation on a standalone PDF has no Item to reference.
   if (!source && work.kind === "annotation") return empty;
   if (!source) return { ...empty, unavailable: "item" };
+  // Read through to the render that stands: the popover shows one entry and
+  // has no stale list of its own to keep on screen meanwhile.
   const bibliography = yield* render
     .readBibliography([source.csl])
     .pipe(
@@ -491,10 +498,7 @@ const readWork = Effect.fn("CitationPopover.readWork")(function* (
         citekey: source.citekey,
         marker: undefined,
         serial: undefined,
-        content:
-          entry !== undefined && entry.content.length > 0
-            ? entry.content
-            : null,
+        content: entry?.content.length ? entry.content : null,
         summary: source.summary,
         itemKey: source.itemKey,
         groupID: source.groupID,
@@ -504,28 +508,9 @@ const readWork = Effect.fn("CitationPopover.readWork")(function* (
   };
 });
 
-export const readCitationPopoverWork = Effect.fn(
-  "CitationPopover.readWork.public",
-)((request: WorkHoverRequest) =>
-  readWork(request).pipe(withLogCategory("citation-popover")),
-);
-
-export function citationPopoverNoteChanges(
-  metadata: MetadataCache["Service"],
-  sourcePath: string,
-) {
-  return filterTag(metadata.changes, "changed").pipe(
-    Stream.filter(({ file }) => file.path === sourcePath),
-  );
-}
-
-type DocumentCitationSetError = Effect.Error<
-  ReturnType<CitationIndex["Service"]["getDocumentCitationSet"]>
->;
-
 const readBlocks = Effect.fn("CitationPopover.readBlocks")(function* (
-  request: Pick<CitationHoverRequest, "sourcePath" | "works" | "shown">,
-): Effect.fn.Return<PopoverRead, DocumentCitationSetError, PopoverServices> {
+  request: CitationHoverRequest,
+): Effect.fn.Return<PopoverRead, unknown, PopoverServices> {
   const vault = yield* Vault;
   const metadata = yield* MetadataCache;
   const index = yield* CitationIndex;
@@ -551,9 +536,15 @@ const readBlocks = Effect.fn("CitationPopover.readBlocks")(function* (
     file,
     { include: { citekeys } },
   );
+  // Read beside the citations it qualifies: this read resolved against the
+  // snapshot as it stood here, and the popover redraws on the next hover.
   const pending = (yield* lookupService.current).status === "pending";
-  const context = yield* Effect.context<never>();
-  const run = Effect.runSyncWith(context);
+  // The hovered note's own Citation Presentation, so the popover shows what the
+  // References Sidebar of that note shows — including nothing formatted at all
+  // where the note's declared style or language cannot be rendered with.
+  // `documentPresentation` is synchronous plain code: it reads the note's
+  // metadata and Profile through this read's own services.
+  const run = Effect.runSyncWith(yield* Effect.context<never>());
   const presented = documentCitationPresentation(
     documentPresentation(
       { getFileCache: (target) => run(metadata.fileCache(target)) },
@@ -576,6 +567,9 @@ const readBlocks = Effect.fn("CitationPopover.readBlocks")(function* (
           }
         : undefined,
   });
+  // The document's own citations as they stand now, rather than as the hover
+  // found them: a Citation Presentation change drops what was held for this
+  // note, and this read is what puts the note text and the serials back.
   const documentText = yield* text.read(file.path);
   const libraries = new Map(
     ((yield* libraryScope.current)?.available ?? []).map((library) => [
@@ -589,6 +583,10 @@ const readBlocks = Effect.fn("CitationPopover.readBlocks")(function* (
       ? describeJoinedCandidates(resolution.candidates, sources, libraries)
       : null;
   };
+  // A note-class style writes its citation as a note the surfaces stand serials
+  // in place of, so the popover is where that text is read — taken from the
+  // formatted text of the very occurrence the pointer is on, and from no other
+  // occurrence once an edit has moved the one the hover stands on.
   const formatted =
     request.shown && documentText
       ? shownCitationContent(request.shown, documentText)
@@ -607,8 +605,7 @@ const readBlocks = Effect.fn("CitationPopover.readBlocks")(function* (
   };
 });
 
-export { readBlocks as readCitationPopover };
-
+/** The formatted entries by CSL id, which is the item identity they are joined under. */
 function renderedEntries(
   entries: readonly BibliographyEntry[],
 ): Map<string, RenderedReference> {
@@ -617,6 +614,12 @@ function renderedEntries(
   );
 }
 
+/**
+ * Draws `reference` below the visit's lead, which is everything the popover
+ * shows of a citation that carries none.
+ *
+ * @returns whether the popover was still live to draw it.
+ */
 function paint(visit: PopoverVisit, reference: ReactNode): boolean {
   visit.state.painted = reference;
   const { lead } = visit.state;
@@ -632,6 +635,7 @@ function paint(visit: PopoverVisit, reference: ReactNode): boolean {
   );
 }
 
+/** Failed freshness keeps the content delivered for this visit. */
 function showFailure(visit: PopoverVisit): void {
   paint(
     visit,

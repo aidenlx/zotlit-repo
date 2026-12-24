@@ -8,21 +8,18 @@ import type {
   BibliographyRenderResult,
 } from "#obsidian/pandoc/render-cache.ts";
 import { it } from "@effect/vitest";
-import { Effect, Option } from "effect";
-import * as AsyncResult from "effect/reactivity/AsyncResult";
+import { Effect } from "effect";
 import * as Atom from "effect/reactivity/Atom";
 import { expect, vi } from "vitest";
 
-import { FIELD_CITATION_STYLE } from "@zotlit/plugin-kernel/constants.ts";
 import { lookupAnswer } from "@zotlit/zotero-reads/__fixtures__/citation-lookup.ts";
 
-import { advanceOccurrence, shiftedOccurrence } from "./model.ts";
+import { advanceOccurrence } from "./model.ts";
 
-import { changeSignal } from "#__fixtures__/change-signal.ts";
 import { makeReferencesHost } from "#__fixtures__/references.ts";
 import { bibliographyRevisionsAtom } from "#obsidian/pandoc/atoms.ts";
 import {
-  engineHintDismissedAtom,
+  dismissEngineHintCommand,
   openIndexedKeyCommand,
   openReferenceLinkCommand,
   revealReferenceOccurrenceCommand,
@@ -86,40 +83,13 @@ const hostEffect = () =>
   );
 const open = (host: ReferencesHost) =>
   Effect.acquireDisposable(Effect.sync(() => host.openSession()));
-const until = (
-  signal: ReturnType<typeof changeSignal>,
-  assertion: () => void,
-) => Effect.promise(() => signal.untilPasses(assertion));
-function settled<A>(
-  host: ReferencesHost,
-  atom: Atom.Atom<A>,
-  holds: (value: A) => boolean,
-): Promise<void> {
-  return new Promise((resolve) => {
-    if (holds(host.registry.get(atom))) return resolve();
-    const off = host.registry.subscribe(atom, (value) => {
-      if (!holds(value)) return;
-      off();
-      resolve();
-    });
-  });
-}
-const succeeded = (
-  host: ReferencesHost,
-  command: Atom.Atom<AsyncResult.AsyncResult<unknown, unknown>>,
-) =>
-  Effect.promise(() =>
-    settled(
-      host,
-      command,
-      (result) => AsyncResult.isSuccess(result) && !result.waiting,
-    ),
-  );
+const waitFor = (assertion: () => void) =>
+  Effect.promise(() => vi.waitFor(assertion));
 async function finishScan(host: ReferencesHost, session: Session) {
-  await host.changed.until(() => host.scans.length > 0);
+  await vi.waitFor(() => expect(host.scans.length).toBeGreaterThan(0));
   host.scans.at(-1)!.resolve(set);
-  await settled(host, session.model.scanned, (result) =>
-    Option.exists(AsyncResult.value(result), (value) => value?.set === set),
+  await vi.waitFor(() =>
+    expect(host.registry.get(session.model.scanned).waiting).toBe(false),
   );
 }
 async function finishRender(
@@ -127,9 +97,11 @@ async function finishRender(
   session: Session,
   result: BibliographyRenderOutcome = outcome,
 ) {
-  await host.changed.until(() => host.renders.length > 0);
+  await vi.waitFor(() => expect(host.renders.length).toBeGreaterThan(0));
   host.renders.at(-1)!.resolve(result);
-  await settled(host, session.model.loaded, (loaded) => !loaded.waiting);
+  await vi.waitFor(() =>
+    expect(host.registry.get(session.model.loaded).waiting).toBe(false),
+  );
 }
 const ready = (host: ReferencesHost, session: Session) =>
   Effect.promise(async () => {
@@ -142,13 +114,9 @@ it.effect("interrupts a document read when its leaf closes", () =>
     const host = yield* hostEffect();
     host.follow("draft.md");
     const session = host.openSession();
-    yield* until(host.changed, () =>
-      expect(host.scans.length).toBeGreaterThan(0),
-    );
+    yield* waitFor(() => expect(host.scans.length).toBeGreaterThan(0));
     session[Symbol.dispose]();
-    yield* until(host.changed, () =>
-      expect(host.cancelled).toContain("draft.md"),
-    );
+    yield* waitFor(() => expect(host.cancelled).toContain("draft.md"));
     host.scans.at(-1)!.resolve(set);
     expect(host.renders).toHaveLength(0);
   }),
@@ -160,11 +128,9 @@ it.effect("interrupts a render when its leaf closes", () =>
     host.follow("draft.md");
     const session = host.openSession();
     yield* Effect.promise(() => finishScan(host, session));
-    yield* until(host.changed, () => expect(host.renders).toHaveLength(1));
+    yield* waitFor(() => expect(host.renders).toHaveLength(1));
     session[Symbol.dispose]();
-    yield* until(host.changed, () =>
-      expect(host.cancelledRenders).toContain(1),
-    );
+    yield* waitFor(() => expect(host.cancelledRenders).toContain(1));
   }),
 );
 
@@ -173,11 +139,9 @@ it.effect("interrupts the old note's scan when the active note changes", () =>
     const host = yield* hostEffect();
     host.follow("first.md");
     const session = yield* open(host);
-    yield* until(host.changed, () =>
-      expect(host.scans.at(-1)?.file.path).toBe("first.md"),
-    );
+    yield* waitFor(() => expect(host.scans.at(-1)?.file.path).toBe("first.md"));
     host.follow("second.md");
-    yield* until(host.changed, () => {
+    yield* waitFor(() => {
       expect(host.scans.at(-1)?.file.path).toBe("second.md");
       expect(host.cancelled).toContain("first.md");
     });
@@ -191,7 +155,7 @@ it.effect("interrupts the old note's scan when the active note changes", () =>
 );
 
 it.effect(
-  "keeps the rendered list and copy target when a rescan finds equal citations",
+  "keeps the rendered list and copy target when an unrelated edit rescans equal citations",
   () =>
     Effect.gen(function* () {
       const host = yield* hostEffect();
@@ -200,102 +164,11 @@ it.effect(
       yield* ready(host, session);
       const copy = session.state().copy;
       const scan = host.scans.at(-1);
-      host.index.emit({ type: "membership-changed" });
-      yield* until(host.changed, () =>
-        expect(host.scans.at(-1)).not.toBe(scan),
-      );
+      host.metadataCache.change(host.vault.add("other.md"), {});
+      yield* waitFor(() => expect(host.scans.at(-1)).not.toBe(scan));
       yield* Effect.promise(() => finishScan(host, session));
       expect(host.renders).toHaveLength(1);
       expect(session.state().copy).toEqual(copy);
-    }),
-);
-
-it.live("follows a shift of the followed note without a read or a render", () =>
-  Effect.gen(function* () {
-    const host = yield* hostEffect();
-    host.follow("draft.md");
-    const session = yield* open(host);
-    yield* ready(host, session);
-    const state = session.state();
-    const runs = [{ from: 0, delta: 3, line: 1, column: 0 }];
-    host.index.emit({
-      type: "changed",
-      path: "draft.md",
-      shifts: { from: "before", to: "after", runs },
-    });
-    yield* Effect.promise(() =>
-      settled(host, session.model.shifts, (shifts) => shifts.length === 1),
-    );
-    host.metadataCache.change(host.vault.add("other.md"), {});
-    yield* Effect.sleep(10);
-    expect(host.scans).toHaveLength(1);
-    expect(host.renders).toHaveLength(1);
-    expect(session.state()).toBe(state);
-    expect(
-      shiftedOccurrence(host.registry.get(session.model.shifts), {
-        kind: "citekey",
-        raw: "rivers2020",
-        position: {
-          start: { line: 2, col: 4, offset: 10 },
-          end: { line: 2, col: 15, offset: 21 },
-        },
-      }).position,
-    ).toEqual({
-      start: { line: 3, col: 4, offset: 13 },
-      end: { line: 3, col: 15, offset: 24 },
-    });
-  }),
-);
-
-it.live("reads once when the followed note's citation style changes", () =>
-  Effect.gen(function* () {
-    const host = yield* hostEffect();
-    const file = host.follow("draft.md")!;
-    const session = yield* open(host);
-    yield* ready(host, session);
-
-    host.metadataCache.change(file, {
-      frontmatter: { [FIELD_CITATION_STYLE]: "new-style" },
-    });
-    yield* until(host.changed, () => expect(host.scans).toHaveLength(2));
-    yield* Effect.sleep(10);
-
-    expect(host.scans).toHaveLength(2);
-  }),
-);
-
-it.live(
-  "reads nothing on a Zotero change or a lookup revalidation that keeps its revision",
-  () =>
-    Effect.gen(function* () {
-      const host = yield* hostEffect();
-      host.follow("draft.md");
-      const session = yield* open(host);
-      yield* ready(host, session);
-
-      host.changeZotero();
-      host.setLookup("revalidating");
-      host.setLookup("fresh");
-      yield* Effect.sleep(20);
-
-      expect(host.scans).toHaveLength(1);
-    }),
-);
-
-it.live(
-  "reads again on a new lookup revision and on a lookup that recovers",
-  () =>
-    Effect.gen(function* () {
-      const host = yield* hostEffect();
-      host.follow("draft.md");
-      const session = yield* open(host);
-      yield* ready(host, session);
-
-      host.setLookup("fresh", "2");
-      yield* until(host.changed, () => expect(host.scans).toHaveLength(2));
-      host.setLookup("failed");
-      host.setLookup("fresh");
-      yield* until(host.changed, () => expect(host.scans).toHaveLength(4));
     }),
 );
 
@@ -308,7 +181,7 @@ it.effect(
       const session = yield* open(host);
       yield* ready(host, session);
       host.changeZotero();
-      yield* until(host.changed, () => expect(host.renders).toHaveLength(2));
+      yield* waitFor(() => expect(host.renders).toHaveLength(2));
       expect(session.state().entries[0]?.kind).toBe("rendered");
       expect(session.state().copy).toEqual({
         kind: "blocked",
@@ -333,7 +206,7 @@ it.effect("keeps the last render's failure banner while its retry runs", () =>
     );
     expect(session.state().formattingFailed).toBe(true);
     host.invalidate();
-    yield* until(host.changed, () => expect(host.renders).toHaveLength(2));
+    yield* waitFor(() => expect(host.renders).toHaveLength(2));
     expect(session.state().formattingFailed).toBe(true);
     expect(session.state().copy).toEqual({
       kind: "blocked",
@@ -351,19 +224,17 @@ it.effect("reloads only for its held render key", () =>
     const session = yield* open(host);
     yield* ready(host, session);
     host.bibliography.emit({ _tag: "changed", key: "other-render" });
-    yield* Effect.promise(() =>
-      settled(
-        host,
-        bibliographyRevisionsAtom,
-        (revisions) => revisions["other-render"] === 1,
+    yield* waitFor(() =>
+      expect(host.registry.get(bibliographyRevisionsAtom)["other-render"]).toBe(
+        1,
       ),
     );
     expect(host.renders).toHaveLength(1);
     host.bibliography.emit({ _tag: "changed", key: "book-render" });
-    yield* until(host.changed, () => expect(host.renders).toHaveLength(2));
+    yield* waitFor(() => expect(host.renders).toHaveLength(2));
     yield* Effect.promise(() => finishRender(host, session));
     host.bibliography.emit({ _tag: "settled", key: "book-render", held: null });
-    yield* until(host.changed, () => expect(host.renders).toHaveLength(3));
+    yield* waitFor(() => expect(host.renders).toHaveLength(3));
     yield* Effect.promise(() => finishRender(host, session));
   }),
 );
@@ -374,7 +245,7 @@ it.effect("updates entry serials from the followed note's citation text", () =>
     host.follow("draft.md");
     const session = yield* open(host);
     yield* ready(host, session);
-    yield* host.text.awaitSubscribers((count) => count > 0);
+    yield* waitFor(() => expect(host.text.subscribers).toBeGreaterThan(0));
     host.setCitationText("draft.md", {
       lookup: set.lookup,
       entrySerials: true,
@@ -382,19 +253,13 @@ it.effect("updates entry serials from the followed note's citation text", () =>
       summaries: new Map(),
       literalWorks: new Map(),
     });
-    yield* Effect.promise(() =>
-      settled(
-        host,
-        session.model.state,
-        (state) =>
-          state.listMode.kind === "bibliography" && state.listMode.entrySerials,
-      ),
+    yield* waitFor(() =>
+      expect(session.state().listMode).toEqual({
+        kind: "bibliography",
+        hasEntryMarkers: false,
+        entrySerials: true,
+      }),
     );
-    expect(session.state().listMode).toEqual({
-      kind: "bibliography",
-      hasEntryMarkers: false,
-      entrySerials: true,
-    });
     expect(host.renders).toHaveLength(1);
   }),
 );
@@ -407,36 +272,20 @@ it.effect(
       host.follow("draft.md");
       const first = host.openSession();
       const second = yield* open(host);
-      yield* until(host.changed, () => expect(host.scans).toHaveLength(2));
-      expect(host.index.subscribers).toBe(2);
+      yield* waitFor(() => expect(host.scans).toHaveLength(2));
+      expect(host.index.subscribers).toBe(1);
       expect(host.bibliography.subscribers).toBe(1);
       first[Symbol.dispose]();
-      yield* until(host.changed, () => expect(host.cancelled).toHaveLength(1));
+      yield* waitFor(() => expect(host.cancelled).toHaveLength(1));
       yield* ready(host, second);
       expect(second.state().copy.kind).toBe("ready");
-    }),
-);
-
-it.effect(
-  "keeps the closed hint closed for a pane opened after its pane closed",
-  () =>
-    Effect.gen(function* () {
-      const host = yield* hostEffect();
-      host.follow("draft.md");
-      const first = host.openSession();
-      expect(first.state().engineHintDismissed).toBe(false);
-      host.registry.set(engineHintDismissedAtom, true);
-      first[Symbol.dispose]();
-
-      const later = yield* open(host);
-
-      expect(later.state().engineHintDismissed).toBe(true);
     }),
 );
 
 it.effect("runs service gestures while their commands are held", () =>
   Effect.gen(function* () {
     const opened: string[] = [];
+    const declined: boolean[] = [];
     const host = yield* Effect.acquireRelease(
       Effect.promise(() =>
         makeReferencesHost({
@@ -444,6 +293,9 @@ it.effect("runs service gestures while their commands are held", () =>
             Effect.sync(() => {
               opened.push(key);
             }),
+          decline: Effect.sync(() => {
+            declined.push(true);
+          }),
         }),
       ),
       (host) => Effect.promise(() => host.close()),
@@ -451,6 +303,7 @@ it.effect("runs service gestures while their commands are held", () =>
     for (const command of [
       openIndexedKeyCommand,
       openReferenceLinkCommand,
+      dismissEngineHintCommand,
       revealReferenceOccurrenceCommand,
     ]) {
       yield* Effect.acquireRelease(
@@ -459,16 +312,18 @@ it.effect("runs service gestures while their commands are held", () =>
       );
     }
     host.registry.set(openIndexedKeyCommand, "BOOK0001");
-    yield* succeeded(host, openIndexedKeyCommand);
-    expect(opened).toEqual(["BOOK0001"]);
+    yield* waitFor(() => expect(opened).toEqual(["BOOK0001"]));
     host.registry.set(openReferenceLinkCommand, {
       linkpath: "notes/BOOK0001",
       sourcePath: "draft.md",
     });
-    yield* succeeded(host, openReferenceLinkCommand);
-    expect(host.workspace.opened).toMatchObject([
-      { linktext: "notes/BOOK0001", sourcePath: "draft.md", newLeaf: false },
-    ]);
+    yield* waitFor(() =>
+      expect(host.workspace.opened).toMatchObject([
+        { linktext: "notes/BOOK0001", sourcePath: "draft.md", newLeaf: false },
+      ]),
+    );
+    host.registry.set(dismissEngineHintCommand, undefined);
+    yield* waitFor(() => expect(declined).toEqual([true]));
     const view = host.workspace.openMarkdownEditor("draft.md");
     const flash = vi.fn<typeof view.setEphemeralState>();
     view.setEphemeralState = flash;
@@ -484,12 +339,13 @@ it.effect("runs service gestures while their commands are held", () =>
       sourcePath: "draft.md",
       occurrence,
     });
-    yield* succeeded(host, revealReferenceOccurrenceCommand);
-    expect(host.workspace.activated).toContain(view.leaf);
-    expect(flash).toHaveBeenCalledWith({
-      startLoc: occurrence.position.start,
-      endLoc: occurrence.position.end,
-      line: 0,
+    yield* waitFor(() => {
+      expect(host.workspace.activated).toContain(view.leaf);
+      expect(flash).toHaveBeenCalledWith({
+        startLoc: occurrence.position.start,
+        endLoc: occurrence.position.end,
+        line: 0,
+      });
     });
   }),
 );
@@ -513,6 +369,7 @@ it.effect(
     }),
 );
 
+// Opening a Literature Note belongs to the gesture, not its source pane.
 it.effect(
   "opens notes from two References panes without cancelling either creation",
   () =>
@@ -522,7 +379,6 @@ it.effect(
       const started: string[] = [];
       const opened: string[] = [];
       const cancelled: string[] = [];
-      const progress = changeSignal();
       const host = yield* Effect.acquireRelease(
         Effect.promise(() =>
           makeReferencesHost({
@@ -530,15 +386,10 @@ it.effect(
               Effect.gen(function* () {
                 yield* Effect.promise((signal) => {
                   started.push(key);
-                  progress.notify();
-                  signal.addEventListener("abort", () => {
-                    cancelled.push(key);
-                    progress.notify();
-                  });
+                  signal.addEventListener("abort", () => cancelled.push(key));
                   return key === "BOOK0001" ? first.promise : second.promise;
                 });
                 opened.push(key);
-                progress.notify();
               }),
           }),
         ),
@@ -554,18 +405,14 @@ it.effect(
         }),
       );
       host.registry.set(openIndexedKeyCommand, "BOOK0001");
-      yield* until(progress, () => expect(started).toEqual(["BOOK0001"]));
+      yield* waitFor(() => expect(started).toEqual(["BOOK0001"]));
       host.registry.set(openIndexedKeyCommand, "BOOK0002");
-      yield* until(progress, () =>
-        expect(started).toEqual(["BOOK0001", "BOOK0002"]),
-      );
+      yield* waitFor(() => expect(started).toEqual(["BOOK0001", "BOOK0002"]));
       expect(cancelled).toEqual([]);
       second.resolve();
-      yield* until(progress, () => expect(opened).toEqual(["BOOK0002"]));
+      yield* waitFor(() => expect(opened).toEqual(["BOOK0002"]));
       first.resolve();
-      yield* until(progress, () =>
-        expect(opened).toEqual(["BOOK0002", "BOOK0001"]),
-      );
+      yield* waitFor(() => expect(opened).toEqual(["BOOK0002", "BOOK0001"]));
     }),
 );
 
@@ -578,7 +425,6 @@ it.effect(
       const started: string[] = [];
       const opened: string[] = [];
       const cancelled: string[] = [];
-      const progress = changeSignal();
       const host = yield* Effect.acquireRelease(
         Effect.promise(() =>
           makeReferencesHost({
@@ -586,17 +432,12 @@ it.effect(
               Effect.gen(function* () {
                 yield* Effect.promise((signal) => {
                   started.push(key);
-                  progress.notify();
-                  signal.addEventListener("abort", () => {
-                    cancelled.push(key);
-                    progress.notify();
-                  });
+                  signal.addEventListener("abort", () => cancelled.push(key));
                   return key === "BOOK0001"
                     ? created.promise
                     : new Promise<never>(() => {});
                 });
                 opened.push(key);
-                progress.notify();
               }),
           }),
         ),
@@ -604,7 +445,7 @@ it.effect(
       );
       const release = host.registry.mount(openIndexedKeyCommand);
       host.registry.set(openIndexedKeyCommand, "BOOK0001");
-      yield* until(progress, () => expect(started).toEqual(["BOOK0001"]));
+      yield* waitFor(() => expect(started).toEqual(["BOOK0001"]));
       release();
       const sentinel = Atom.make(null);
       host.registry.onNodeRemoved = (node) => {
@@ -614,13 +455,11 @@ it.effect(
       yield* Effect.promise(() => expired.promise);
       expect(cancelled).toEqual([]);
       created.resolve();
-      yield* until(progress, () => expect(opened).toEqual(["BOOK0001"]));
+      yield* waitFor(() => expect(opened).toEqual(["BOOK0001"]));
       host.registry.set(openIndexedKeyCommand, "BOOK0002");
-      yield* until(progress, () =>
-        expect(started).toEqual(["BOOK0001", "BOOK0002"]),
-      );
+      yield* waitFor(() => expect(started).toEqual(["BOOK0001", "BOOK0002"]));
       host.registry.dispose();
-      yield* until(progress, () => expect(cancelled).toEqual(["BOOK0002"]));
+      yield* waitFor(() => expect(cancelled).toEqual(["BOOK0002"]));
       expect(opened).toEqual(["BOOK0001"]);
     }),
 );

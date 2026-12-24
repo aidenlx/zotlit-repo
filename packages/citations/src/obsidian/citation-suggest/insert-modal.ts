@@ -1,12 +1,12 @@
-import type { Editor, TFile } from "obsidian";
 import { Keymap } from "obsidian";
+import type { Editor, TFile } from "obsidian";
 
 import { BaseNotice } from "@zotlit/obsidian-kit/notice.ts";
 import * as m from "@zotlit/plugin-messages/messages.ts";
 import { ItemSearchModal } from "@zotlit/plugin-services/obsidian/item-lookup/search-modal.ts";
 import type { SearchHit } from "@zotlit/plugin-services/obsidian/item-lookup/service.ts";
 
-import { CitedItemsAnswer, markCited } from "./cited-items.ts";
+import { readDocumentCitedKeys } from "./document-citations.ts";
 import {
   commitCitationInsert,
   resolveCitationInsert,
@@ -14,11 +14,17 @@ import {
 } from "./editor-suggest.ts";
 import type { CitationSuggestDeps } from "./register.ts";
 
+/**
+ * Command-driven citation picker: search the library in a popup and insert the
+ * rendered citation at the editor cursor. The inline `[@` flow lives in
+ * {@link CitationEditorSuggest}; both render through `renderCitation`.
+ */
 export class InsertCitationModal extends ItemSearchModal {
   readonly #deps: CitationSuggestDeps;
   readonly #editor: Editor;
   readonly #file: TFile | null;
-  readonly #cited = new CitedItemsAnswer();
+  #documentController?: AbortController;
+  #cited: Promise<readonly string[]> = Promise.resolve([]);
 
   constructor(deps: CitationSuggestDeps, editor: Editor, file: TFile | null) {
     super(deps);
@@ -31,6 +37,9 @@ export class InsertCitationModal extends ItemSearchModal {
       { command: "⇧↵", purpose: m.instruction_insert_alternate_citation() },
       { command: "esc", purpose: m.instruction_dismiss() },
     ]);
+    // The suggestion popup registers `Enter` with no modifiers and matches
+    // them exactly, so Shift+Enter reaches no handler unless the modal claims
+    // the chord itself.
     this.scope.register(["Shift"], "Enter", (evt) => {
       this.selectActiveSuggestion(evt);
       return false;
@@ -38,38 +47,25 @@ export class InsertCitationModal extends ItemSearchModal {
   }
 
   override onOpen(): void {
-    void this.#cited.start(this.#deps, this.#file, (untouched) =>
-      this.#citedArrived(untouched),
+    this.#documentController = new AbortController();
+    this.#cited = readDocumentCitedKeys(
+      this.#deps,
+      this.#file,
+      this.#documentController.signal,
     );
     super.onOpen();
   }
 
   override onClose(): void {
-    this.#cited.stop();
+    this.#documentController?.abort();
     super.onClose();
   }
 
   override async getSuggestions(query: string): Promise<SearchHit[]> {
-    const hits = await super.getSuggestions(query, {
-      cited: this.#cited.cited,
-    });
-    return markCited(hits, this.#cited.cited);
-  }
-
-  #citedArrived(untouched: boolean): void {
-    if (untouched && this.inputEl.value === "") {
-      this.inputEl.dispatchEvent(new Event("input"));
-      return;
-    }
-    this.#cited.markShown(this.chooser);
-  }
-
-  override onSelectedChange(
-    hit: SearchHit,
-    evt: MouseEvent | KeyboardEvent | null,
-  ) {
-    super.onSelectedChange?.(hit, evt);
-    this.#cited.selectionChanged(evt);
+    const controller = this.#documentController;
+    const cited = await this.#cited;
+    if (!controller || controller.signal.aborted) return [];
+    return super.getSuggestions(query, { cited });
   }
 
   override async onChooseSuggestion(

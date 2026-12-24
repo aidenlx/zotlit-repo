@@ -1,13 +1,18 @@
+// The Reading Card: the pane on the right of the Library View that shows the
+// selected Item, laid out like the title page of a paper. Its header reads
+// the paths the Papers row reads, its Annotations preview reads the first two
+// Annotations alone, and "See all" opens the Annotation Cards of a second
+// Query View whose Query Context is the Item, so editing, locks and the
+// Editing Capability are the sidebar's. Its buttons run the operations of
+// the row menu.
+//
+// @see apps/obsidian/docs/adr/0069-the-annotation-view-is-the-annotations-layout-of-the-query-view.md
+// @see apps/obsidian/docs/adr/0074-library-view-rows-act-as-quick-switcher-results.md
 import { useAtomValue } from "@effect/atom-react";
-import { Effect, Option } from "effect";
+import { Option } from "effect";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
-import type { IconName } from "obsidian";
 import { Component, Scope } from "obsidian";
-import type {
-  CSSProperties,
-  MouseEvent as ReactMouseEvent,
-  ReactNode,
-} from "react";
+import type { IconName } from "obsidian";
 import {
   Fragment,
   useLayoutEffect,
@@ -15,26 +20,26 @@ import {
   useState,
   useSyncExternalStore,
 } from "react";
+import type {
+  CSSProperties,
+  MouseEvent as ReactMouseEvent,
+  ReactNode,
+} from "react";
 
-import { AnnotList } from "@zotlit/annotations/obsidian/annot-view/AnnotView.tsx";
-import type { TargetOpenGesture } from "@zotlit/annotations/obsidian/attachment-open/actions.ts";
-import { viewTargetOpener } from "@zotlit/annotations/obsidian/attachment-open/view-opener.ts";
-import { ColorDot } from "@zotlit/obsidian-kit/components/color-dot.tsx";
-import { Disclosure } from "@zotlit/obsidian-kit/components/disclosure.tsx";
+import { AnnotList } from "@zotlit/annotations/desktop/annot-view/AnnotView.tsx";
+import type { TargetOpenGesture } from "@zotlit/annotations/desktop/attachment-open/actions.ts";
+import { viewTargetOpener } from "@zotlit/annotations/desktop/attachment-open/view-opener.ts";
 import { Button } from "@zotlit/obsidian-kit/components/obsidian/button.tsx";
 import { IconButton } from "@zotlit/obsidian-kit/components/obsidian/icon-button.tsx";
 import {
   FirstLine,
   Icon,
 } from "@zotlit/obsidian-kit/components/obsidian/icon.tsx";
-import { PaneMessage } from "@zotlit/obsidian-kit/components/pane-state.tsx";
 import { itemTypeIcon } from "@zotlit/obsidian-kit/item-type-icon.ts";
 import { observeResize } from "@zotlit/obsidian-kit/observe-resize.ts";
 import { cn, tooltipAttrs } from "@zotlit/obsidian-kit/utils.ts";
 import { ViewRegistryProvider } from "@zotlit/obsidian-kit/view-atoms.ts";
 import type { ViewRegistryHandle } from "@zotlit/obsidian-kit/view-atoms.ts";
-import { answerOf } from "@zotlit/obsidian-kit/view-runner.ts";
-import type { ViewRun } from "@zotlit/obsidian-kit/view-runner.ts";
 import { annotationColorLabel } from "@zotlit/plugin-kernel/annotation-colors.ts";
 import * as m from "@zotlit/plugin-messages/messages.ts";
 import { serializeQueryFile } from "@zotlit/query-views/core/query-view/query-file.ts";
@@ -42,17 +47,16 @@ import {
   LOADING_TEXT,
   ReaderLink,
   ZoteroNoteLink,
-} from "@zotlit/query-views/obsidian/query-view/table-layout.tsx";
-import { QueryView } from "@zotlit/query-views/obsidian/query-view/view.tsx";
+} from "@zotlit/query-views/desktop/query-view/table-layout.tsx";
+import { QueryView } from "@zotlit/query-views/desktop/query-view/view.tsx";
 import type {
   QueryViewDeps,
   QueryViewHost,
-} from "@zotlit/query-views/obsidian/query-view/view.tsx";
+} from "@zotlit/query-views/desktop/query-view/view.tsx";
 import { useUniqueId } from "@zotlit/ui";
 
 import type { CardItem, Values } from "./card-data.ts";
 import type { CardField } from "./card-fields.ts";
-import type { CardSession } from "./card-model.ts";
 import {
   makeCardModel,
   patchCard,
@@ -60,16 +64,18 @@ import {
   CardModelProvider,
   useCardState,
 } from "./card-model.ts";
-import type { ReadingCardDisclosures } from "./document.ts";
+import type { CardSession } from "./card-model.ts";
 import { READING_STATE_FACETS } from "./document.ts";
+import type { ReadingCardDisclosures } from "./document.ts";
 import type { ItemActions } from "./item-actions.ts";
 import { FACET_LABELS } from "./library-tree.tsx";
 import type { MenuItem } from "./row-menu.ts";
 import type { TreeModel } from "./tree-model.ts";
 
 import { FILTER_CHIP_LINE_CLASS, TAG_CHIP_CLASS } from "#core/library/chip.ts";
-import { waitForReads } from "#obsidian/library/model.ts";
+import { waitForRead } from "#obsidian/library/model.ts";
 
+/** The Query File of the card: every Annotation of the Item `this` names. */
 function readingCardQueryText(): string {
   return serializeQueryFile({
     filters: "item == this.item",
@@ -89,17 +95,23 @@ function readingCardQueryText(): string {
 
 export interface ReadingCardDeps extends QueryViewDeps {
   registry: ViewRegistryHandle;
-  run: ViewRun;
   items: ItemActions;
 }
 
 export interface ReadingCardHost {
+  /** The row menu of the Item, under the button that asks for it. */
   menu: (item: MenuItem, button: HTMLElement) => void;
+  /** Show the Item's Annotations in the sidebar Annotation View. */
   openInSidebar: (indexedKey: string) => void;
+  /** Close the card, at any pane width, until a row asks for it again. */
   close: () => void;
+  /** Keep a disclosure open or closed for the Library View. */
   keepDisclosure: (name: keyof ReadingCardDisclosures, open: boolean) => void;
+  /** Select the tag `name` in the Tag Selector, beside any selected already. */
   selectTag: (name: string) => void;
+  /** The values of the list's row of the Item `key`, where the list shows it. */
   row: (key: string) => Values | null;
+  /** The counts of the tree node's papers, which the card shows with none selected. */
   stats: () => TreeModel["stats"];
   onEscape: NonNullable<QueryViewHost["layout"]>["onEscape"];
 }
@@ -112,6 +124,7 @@ export class ReadingCard extends Component {
   readonly #host;
   readonly #scope: Scope;
   #release: (() => void) | null;
+  readonly #waiting = new Set<() => void>();
   #annotationsOf: string | null = null;
   #shownKey: string | null = null;
 
@@ -130,7 +143,9 @@ export class ReadingCard extends Component {
         const { key } = this.state;
         return key === null ? undefined : { item: key };
       },
+      // The Item's own Library, which may lie outside the Library Scope.
       libraries: () => cardLibraries(this.state.key),
+      // The card's query is fixed: nothing in it changes the text.
       save: () => {},
       layout: { onEscape: host.onEscape },
     });
@@ -143,14 +158,11 @@ export class ReadingCard extends Component {
     this.registry.update(this.model.session, patchCard(patch));
   }
 
-  get whenSettled(): Effect.Effect<void> {
-    return Effect.andThen(
-      waitForReads(this.registry, this.model.loaded),
-      Effect.promise(() => this.query.settled),
-    );
-  }
+  /** Settles once the card and its open Annotations have landed. */
   get settled(): Promise<void> {
-    return answerOf(this.#deps.run(this.whenSettled), undefined);
+    return waitForRead(this.registry, this.model.loaded, this.#waiting).then(
+      () => this.query.settled,
+    );
   }
 
   override onload(): void {
@@ -170,6 +182,10 @@ export class ReadingCard extends Component {
       this.#release?.();
       this.#release = null;
     });
+  }
+
+  override onunload(): void {
+    for (const finish of this.#waiting) finish();
   }
 
   render(el: HTMLElement): void {
@@ -199,6 +215,7 @@ export class ReadingCard extends Component {
     this.#host.keepDisclosure(name, open);
   }
 
+  /** Read the shown Item's Annotations, once for each Item. */
   #readAnnotations(): void {
     const { key } = this.state;
     if (key === null || this.#annotationsOf === key) return;
@@ -220,6 +237,7 @@ export class ReadingCard extends Component {
   }
 }
 
+/** The icon of a file, by its kind. */
 const FILE_ICONS: Readonly<Record<string, string>> = {
   pdf: "file-text",
   epub: "book-open",
@@ -227,10 +245,11 @@ const FILE_ICONS: Readonly<Record<string, string>> = {
   image: "image",
 };
 
-const LABEL = cn(
-  "zt:m-0 zt:text-xs zt:font-(--font-medium) zt:text-muted-foreground",
-);
+/** A small label over a part of the card. */
+const LABEL =
+  "zt:m-0 zt:text-xs zt:font-(--font-medium) zt:text-muted-foreground";
 
+/** A part of the card under its small label, which names it. */
 function Part({
   name,
   label,
@@ -247,6 +266,7 @@ function Part({
       data-library-card-part={name}
       className="zt:flex zt:flex-col zt:gap-(--size-2-2)"
     >
+      {/* Obsidian's unlayered `h3` rule would outrank the label's size. */}
       <div role="heading" aria-level={3} id={id} className={LABEL}>
         {label}
       </div>
@@ -255,6 +275,7 @@ function Part({
   );
 }
 
+/** A list of fields: each label over its value. */
 function Fields({ fields, id }: { fields: readonly CardField[]; id?: string }) {
   return (
     <dl id={id} className="zt:m-0 zt:grid zt:grid-cols-1 zt:gap-y-(--size-4-2)">
@@ -281,15 +302,58 @@ function Fields({ fields, id }: { fields: readonly CardField[]; id?: string }) {
   );
 }
 
+/**
+ * A native button, drawn as a link, that opens and closes the body `controls`
+ * names. Its chevron points to the side while the body is shut and down while
+ * it is open, as the tree's do. `className` sets its size and its place.
+ */
+function Disclosure({
+  name,
+  open,
+  controls,
+  onToggle,
+  className,
+  children,
+}: {
+  name: string;
+  open: boolean;
+  controls: string;
+  onToggle: () => void;
+  className?: string;
+  children: ReactNode;
+}) {
+  return (
+    <button
+      type="button"
+      aria-expanded={open}
+      aria-controls={controls}
+      data-library-card-toggle={name}
+      onClick={onToggle}
+      className={cn(
+        "zt-library-card-toggle zt:inline-flex zt:cursor-(--cursor) zt:items-center zt:gap-0.5 zt:rounded-(--radius-s) zt:text-xs zt:text-(--text-accent) zt:hover:underline",
+        FOCUS_RING,
+        className,
+      )}
+    >
+      {children}
+      <Icon name={open ? "chevron-down" : "chevron-right"} size="xs" />
+    </button>
+  );
+}
+
+/** The abstract, cut to about four lines until the researcher asks for the rest. */
 function Abstract({ abstract }: { abstract: string }) {
   const [open, setOpen] = useState(false);
   const [long, setLong] = useState(false);
   const ref = useRef<HTMLParagraphElement>(null);
   const id = useUniqueId();
   useLayoutEffect(() => {
+    setOpen(false);
     const el = ref.current;
     if (!el) return;
     const measure = () => {
+      // Hidden, or with no layout: judge by length, about four lines of
+      // the card's width.
       setLong(
         el.clientHeight === 0
           ? abstract.length > ABSTRACT_LINES_LENGTH
@@ -314,31 +378,38 @@ function Abstract({ abstract }: { abstract: string }) {
         {abstract}
       </p>
       {(long || open) && (
-        <Disclosure
-          variant="link"
-          className="zt:self-start"
-          open={open}
-          onOpenChange={setOpen}
+        <button
+          type="button"
+          aria-expanded={open}
           aria-controls={id}
           data-library-card-toggle="abstract"
+          onClick={() => setOpen(!open)}
+          className="zt-library-card-toggle zt:cursor-(--cursor) zt:self-start zt:rounded-(--radius-s) zt:text-(length:--font-ui-small) zt:text-(--text-accent) zt:hover:underline zt:focus-visible:shadow-[0_0_0_var(--input-border-width-focus)_var(--background-modifier-border-focus)] zt:focus-visible:outline-none"
         >
           {open
             ? m.library_view_card_show_less()
             : m.library_view_card_show_more()}
-        </Disclosure>
+        </button>
       )}
     </Part>
   );
 }
 
+/** About four lines of the card's width, for an abstract with no layout to measure. */
 const ABSTRACT_LINES_LENGTH = 180;
 
-const CHIP = cn(
-  "zt:inline-flex zt:max-w-full zt:min-w-0 zt:items-center zt:gap-1 zt:rounded-(--radius-l) zt:bg-(--background-modifier-hover) zt:px-(--size-4-2) zt:py-0.5 zt:text-xs zt:text-(--text-normal)",
-);
+/** A quiet chip: a tag, the DOI, the citation key. */
+const CHIP =
+  "zt:inline-flex zt:max-w-full zt:min-w-0 zt:items-center zt:gap-1 zt:rounded-(--radius-l) zt:bg-(--background-modifier-hover) zt:px-(--size-4-2) zt:py-0.5 zt:text-xs zt:text-(--text-normal)";
 
-const FOCUS_RING = cn("zt:outline-hidden zt:focus-visible:shadow-focus");
+/** The focus ring of a control drawn on an element of its own. */
+const FOCUS_RING =
+  "zt:outline-hidden zt:focus-visible:shadow-[0_0_0_var(--input-border-width-focus)_var(--background-modifier-border-focus)]";
 
+/**
+ * One line of the card's info: a small icon, then what it holds, named for a
+ * screen reader by a heading only it reads.
+ */
 function InfoLine({
   name,
   label,
@@ -349,6 +420,7 @@ function InfoLine({
   name: string;
   label: string;
   icon: IconName;
+  /** The line holds chips, so its icon centres on a chip's height. */
   chips?: boolean;
   children: ReactNode;
 }) {
@@ -370,6 +442,7 @@ function InfoLine({
           className="zt:shrink-0 zt:text-muted-foreground"
         />
       </FirstLine>
+      {/* Obsidian's unlayered `h3` rule would outrank the heading's size. */}
       <div role="heading" aria-level={3} id={id} className="zt:sr-only">
         {label}
       </div>
@@ -388,19 +461,20 @@ function CardBody({ card }: { card: ReadingCard }) {
   const disclosures = useCardState((s) => s.disclosures);
   const titleId = useUniqueId();
   const fieldsId = useUniqueId();
+  // The height of what the last Item showed under its buttons, which the
+  // next one keeps while its fields are read.
   const bodyRef = useRef<HTMLDivElement>(null);
   const abstractRef = useRef<HTMLDivElement>(null);
-  const loadingRef = useRef<HTMLDivElement>(null);
   const bodyHeight = useRef(0);
   useLayoutEffect(() => {
     if (!loading && bodyRef.current)
       bodyHeight.current =
         bodyRef.current.offsetHeight + (abstractRef.current?.offsetHeight ?? 0);
-    loadingRef.current?.style.setProperty(
-      "--zt-card-body-height",
-      `${bodyHeight.current}px`,
-    );
   });
+  // The details turn off here at every pane width, as the Details button
+  // turns them off, and the list takes their room until the researcher
+  // turns them on again. The button sits in the card's corner, outside
+  // what scrolls, so it stays in reach down a long paper.
   const close = (
     <span className="zt:absolute zt:end-(--size-4-4) zt:top-(--size-4-4) zt:z-(--layer-cover) zt:flex zt:rounded-(--radius-s) zt:bg-(--background-primary)">
       <IconButton
@@ -411,6 +485,9 @@ function CardBody({ card }: { card: ReadingCard }) {
       />
     </span>
   );
+  // With no row selected the details keep their room, count the papers of
+  // the tree node and say what fills it, so the first click on a row moves
+  // nothing.
   if (key === null)
     return (
       <>
@@ -427,11 +504,17 @@ function CardBody({ card }: { card: ReadingCard }) {
       item.notes.length > 0 ||
       item.added !== null ||
       item.fields.length > 0);
+  // The card's 16 px inline padding keeps what ends a line, the close
+  // button and the colour counts, clear of an overlay scrollbar, so the card
+  // takes no `scroll-gutter`: on macOS that would cut its end padding to
+  // Obsidian's 12 px scrollbar width. A card 42rem wide or more, under a
+  // narrow list or dragged wide, sets the paper's title page beside its
+  // info and Annotations, so it reads in two short columns, not one long.
   return (
     <>
       {close}
       <section
-        className="zt:relative zt:flex zt:h-full zt:min-h-0 zt:flex-col zt:overflow-y-auto zt:[scrollbar-gutter:stable] zt:px-(--size-4-4) zt:pt-(--size-4-4) zt:pb-(--size-4-8) zt:@2xl/card:grid zt:@2xl/card:grid-cols-2 zt:@2xl/card:content-start zt:@2xl/card:items-start zt:@2xl/card:gap-x-(--size-4-8)"
+        className="zt:relative zt:flex zt:h-full zt:min-h-0 zt:flex-col zt:overflow-y-auto zt:px-(--size-4-4) zt:pt-(--size-4-4) zt:pb-(--size-4-8) zt:@2xl/card:grid zt:@2xl/card:grid-cols-2 zt:@2xl/card:content-start zt:@2xl/card:items-start zt:@2xl/card:gap-x-(--size-4-8)"
         aria-labelledby={titleId}
         data-library-card-columns=""
       >
@@ -439,9 +522,10 @@ function CardBody({ card }: { card: ReadingCard }) {
           <div className="zt:flex zt:min-h-(--icon-size) zt:items-center zt:gap-(--size-2-2) zt:pe-(--size-4-8)">
             {item?.type && (
               <div
-                className="zt:flex zt:min-w-0 zt:flex-1 zt:items-center zt:gap-1.5 zt:text-xs zt:font-(--font-medium) zt:tracking-label zt:text-muted-foreground zt:uppercase"
+                className="zt:flex zt:min-w-0 zt:flex-1 zt:items-center zt:gap-1.5 zt:text-xs zt:font-(--font-medium) zt:tracking-[0.06em] zt:text-muted-foreground zt:uppercase"
                 data-library-card-part="type"
               >
+                {/* The icon of the Item type, from the map the Papers rows use. */}
                 <Icon
                   name={itemTypeIcon(item.itemType)}
                   size="xs"
@@ -456,7 +540,7 @@ function CardBody({ card }: { card: ReadingCard }) {
             role="heading"
             aria-level={2}
             id={titleId}
-            className="zt:m-0 zt:mt-(--size-2-3) zt:font-(family-name:--zt-font-display) zt:text-base zt:leading-title zt:font-(--font-semibold) zt:text-balance zt:break-words zt:text-(--text-normal) zt:select-text"
+            className="zt:m-0 zt:mt-(--size-2-3) zt:font-(family-name:--zt-font-display) zt:text-base zt:leading-[1.3] zt:font-(--font-semibold) zt:text-balance zt:break-words zt:text-(--text-normal) zt:select-text"
             data-library-card-title=""
           >
             {item?.title}
@@ -521,6 +605,8 @@ function CardBody({ card }: { card: ReadingCard }) {
             </div>
           )}
           <div className="zt:mt-(--size-4-4) zt:flex zt:flex-wrap zt:items-center zt:gap-(--size-2-2)">
+            {/* Open PDF leads where there is a PDF; without one, the
+              Literature Note is the primary action. */}
             {item?.pdf && (
               <Button
                 variant="cta"
@@ -552,6 +638,8 @@ function CardBody({ card }: { card: ReadingCard }) {
                 )
               }
             />
+            {/* The annotation view's own icon, so the button names where it
+              leads. */}
             <IconButton
               icon="highlighter"
               data-library-card-action="sidebar"
@@ -564,19 +652,26 @@ function CardBody({ card }: { card: ReadingCard }) {
               ref={abstractRef}
               className="zt:mt-(--size-4-4) zt:border-t-(length:--border-width) zt:border-(--background-modifier-border) zt:pt-(--size-4-4)"
             >
-              <Abstract key={item.abstract} abstract={item.abstract} />
+              <Abstract abstract={item.abstract} />
             </div>
           )}
         </div>
         {loading ? (
           <div
-            ref={loadingRef}
             data-library-card-loading=""
+            style={
+              {
+                "--zt-card-body-height": `${bodyHeight.current}px`,
+              } as CSSProperties
+            }
             className="zt:mt-(--size-4-4) zt:min-h-(--zt-card-body-height) zt:border-t-(length:--border-width) zt:border-(--background-modifier-border) zt:pt-(--size-4-4) zt:text-(length:--font-ui-small) zt:text-muted-foreground zt:@2xl/card:mt-0 zt:@2xl/card:border-t-0 zt:@2xl/card:pt-(--size-4-8)"
           >
             <span className={LOADING_TEXT}>{m.query_view_table_loading()}</span>
           </div>
         ) : (
+          // Sections parted by thin rules: the info and the Annotations; a
+          // part with nothing in it is left out with its rule. Beside the
+          // title page they start below the close button.
           <div
             ref={bodyRef}
             className="zt:mt-(--size-4-4) zt:flex zt:min-w-0 zt:flex-col zt:divide-y-(length:--border-width) zt:divide-(--background-modifier-border) zt:border-t-(length:--border-width) zt:border-(--background-modifier-border) zt:empty:hidden zt:@2xl/card:mt-0 zt:@2xl/card:border-t-0 zt:@2xl/card:pt-(--size-4-4) zt:[&>*]:py-(--size-4-4) zt:[&>*:last-child]:pb-0"
@@ -626,6 +721,11 @@ function CardBody({ card }: { card: ReadingCard }) {
                     chips
                   >
                     <ul className="zt:m-0 zt:flex zt:list-none zt:flex-wrap zt:gap-(--size-2-2) zt:p-0">
+                      {/* A tag selects itself in the Tag Selector, which narrows
+                      the list to the papers that carry it, and is drawn as
+                      the Tag Selector draws it. Obsidian's unlayered
+                      `button` rules outrank the chip's utilities, so the
+                      chip is a `role="button"` of its own. */}
                       {item.tags.map((tag) => (
                         <li key={tag} className="zt:flex zt:max-w-full">
                           <span
@@ -709,13 +809,12 @@ function CardBody({ card }: { card: ReadingCard }) {
                       )}
                       {item.fields.length > 0 && (
                         <Disclosure
-                          variant="link"
+                          name="fields"
                           open={disclosures.allFields}
-                          onOpenChange={(next) =>
-                            card.disclose("allFields", next)
+                          controls={fieldsId}
+                          onToggle={() =>
+                            card.disclose("allFields", !disclosures.allFields)
                           }
-                          aria-controls={fieldsId}
-                          data-library-card-toggle="fields"
                         >
                           {m.library_view_card_all_fields()}
                         </Disclosure>
@@ -747,6 +846,13 @@ function CardBody({ card }: { card: ReadingCard }) {
   );
 }
 
+/**
+ * The item details with no paper selected: the line that asks for a paper,
+ * over one quiet line of the tree node's papers that pass each Reading
+ * State facet, as the tree's filters name them. The heading counts every
+ * paper already, and a facet no paper passes is left out. The counts wait
+ * out their read unseen.
+ */
 function NoPaper({ stats: atom }: { stats: TreeModel["stats"] }) {
   const result = useAtomValue(atom);
   const stats = Option.getOrNull(AsyncResult.value(result));
@@ -754,12 +860,13 @@ function NoPaper({ stats: atom }: { stats: TreeModel["stats"] }) {
     ? READING_STATE_FACETS.filter((name) => stats[name] > 0)
     : [];
   return (
-    <PaneMessage
-      size="compact"
-      className="zt:h-full zt:justify-center"
+    <div
+      className="zt:flex zt:h-full zt:flex-col zt:items-center zt:justify-center zt:gap-(--size-2-2) zt:p-(--size-4-4) zt:text-center"
       data-library-card-empty=""
-      title={m.library_view_card_empty()}
     >
+      <p className="zt:m-0 zt:text-(length:--font-ui-small) zt:text-(--text-muted)">
+        {m.library_view_card_empty()}
+      </p>
       {shown.length > 0 && (
         <p
           className="zt:m-0 zt:text-xs zt:text-(--text-faint) zt:tabular-nums"
@@ -775,10 +882,14 @@ function NoPaper({ stats: atom }: { stats: TreeModel["stats"] }) {
           ))}
         </p>
       )}
-    </PaneMessage>
+    </div>
   );
 }
 
+/**
+ * "Your annotations": the count of each colour, the first two Annotations
+ * as quotes, and "See all", which mounts the Annotation Cards.
+ */
 function Annotations({
   card,
   item,
@@ -822,7 +933,10 @@ function Annotations({
                   data-library-card-colour={color}
                   style={{ "--zt-annot-color": color } as CSSProperties}
                 >
-                  <ColorDot variant="swatch" aria-hidden="true" />
+                  <span
+                    aria-hidden="true"
+                    className="zt:size-2.5 zt:rounded-[2px] zt:bg-(--zt-annot-color)"
+                  />
                   <span className="zt:sr-only">{`${annotationColorLabel(color)}: `}</span>
                   {count}
                 </li>
@@ -843,9 +957,11 @@ function Annotations({
                     quote.color || "var(--background-modifier-border)",
                 } as CSSProperties
               }
-              className="zt:border-s-3 zt:border-(--zt-annot-color) zt:ps-(--size-4-2) zt:text-(length:--font-ui-small)"
+              className="zt:border-s-[3px] zt:border-(--zt-annot-color) zt:ps-(--size-4-2) zt:text-(length:--font-ui-small)"
             >
               {quote.kind === "image" ? (
+                // An area or a drawing has no text: its kind and its page
+                // share one line.
                 <p className="zt:m-0 zt:text-muted-foreground">
                   {[
                     quote.text,
@@ -885,18 +1001,18 @@ function Annotations({
         </ul>
       )}
       <Disclosure
-        variant="link"
-        className="zt:self-start"
+        name="annotations"
         open={open}
-        onOpenChange={() => card.disclose("annotations", !open)}
-        aria-controls={cardsId}
-        data-library-card-toggle="annotations"
+        controls={cardsId}
+        onToggle={() => card.disclose("annotations", !open)}
+        className="zt:self-start zt:text-(length:--font-ui-small)"
       >
         {open
           ? m.library_view_card_hide_annotations()
           : m.library_view_card_see_all({ count: item.annotations })}
       </Disclosure>
       <div id={cardsId} hidden={!open} className="zt:-mx-(--size-2-2)">
+        {/* The Annotation Cards mount once "See all" opens them. */}
         {open &&
           (failed ? (
             <div

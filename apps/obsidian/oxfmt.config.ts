@@ -4,9 +4,12 @@ import baseConfig from "@zotlit/config/oxfmt";
 
 export default defineConfig({
   ...baseConfig,
-  ignorePatterns: [...baseConfig.ignorePatterns],
+  ignorePatterns: [
+    ...baseConfig.ignorePatterns,
+    // add app/obsidian specific ignore patterns here
+  ],
   sortTailwindcss: {
     stylesheet: "./src/zt-main.css",
-    functions: ["cn", "cva", "cx"],
+    functions: ["cn", "tv"],
   },
 });

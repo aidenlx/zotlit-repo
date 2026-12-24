@@ -10,9 +10,9 @@ export default defineConfig({
   },
   ignorePatterns: [
     ...baseConfig.ignorePatterns,
-    // Build output and generated code.
-    "**/.cloudflare/**",
+    "**/dist/**",
     "**/.tanstack/**",
     "src/routeTree.gen.ts",
+    "worker-configuration.d.ts",
   ],
 });

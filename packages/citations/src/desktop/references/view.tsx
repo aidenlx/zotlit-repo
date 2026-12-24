@@ -1,12 +1,13 @@
-import type { App, WorkspaceLeaf } from "obsidian";
+// The Obsidian leaf adapter for the References model in the plugin's view registry.
 import { ItemView } from "obsidian";
+import type { App, WorkspaceLeaf } from "obsidian";
 import { createRoot } from "react-dom/client";
 
 import { BaseNotice } from "@zotlit/obsidian-kit/notice.ts";
 import { showInLibraryCommand } from "@zotlit/obsidian-kit/show-in-library.ts";
 import { ViewRegistryProvider } from "@zotlit/obsidian-kit/view-atoms.ts";
 import type { ViewRegistryHandle } from "@zotlit/obsidian-kit/view-atoms.ts";
-import type { writeClipboardRichText } from "@zotlit/plugin-kernel/clipboard.ts";
+import { writeClipboardRichText } from "@zotlit/plugin-kernel/clipboard.ts";
 import * as m from "@zotlit/plugin-messages/messages.ts";
 
 import {
@@ -19,12 +20,11 @@ import {
   holdReferencesModel,
   makeReferencesModel,
   ReferencesModelContext,
-  shiftedOccurrence,
 } from "./model.ts";
 import { References } from "./References.tsx";
 
 import {
-  engineHintDismissedAtom,
+  dismissEngineHintCommand,
   openIndexedKeyCommand,
   openReferenceLinkCommand,
   revealReferenceOccurrenceCommand,
@@ -36,9 +36,10 @@ export const REFERENCES_VIEW_TYPE = "zotlit-references";
 export interface ReferencesViewDeps {
   registry: ViewRegistryHandle;
   app: App;
+  /** Reveals the engine row in settings, where the install lives. */
   openSettings: () => void;
+  /** Reveals the Citation and References Style row in settings. */
   openStyleSettings: () => void;
-  writeClipboard: typeof writeClipboardRichText;
 }
 
 export class ReferencesView extends ItemView {
@@ -71,6 +72,7 @@ export class ReferencesView extends ItemView {
     this.#release ??= holdReferencesModel(registry, this.model);
     cleanup.defer(registry.mount(openIndexedKeyCommand));
     cleanup.defer(registry.mount(showInLibraryCommand));
+    cleanup.defer(registry.mount(dismissEngineHintCommand));
     cleanup.defer(registry.mount(openReferenceLinkCommand));
     cleanup.defer(registry.mount(revealReferenceOccurrenceCommand));
     const actions = createReferenceActions({
@@ -87,19 +89,19 @@ export class ReferencesView extends ItemView {
       revealOccurrence: (sourcePath, occurrence) =>
         registry.set(revealReferenceOccurrenceCommand, {
           sourcePath,
-          occurrence: shiftedOccurrence(
-            registry.get(this.model.shifts),
-            occurrence,
-          ),
+          occurrence,
         }),
       onOpenEngineSettings: this.#deps.openSettings,
       onChangeStyle: this.#deps.openStyleSettings,
-      onDismissEngineHint: () => registry.set(engineHintDismissedAtom, true),
+      onDismissEngineHint: () =>
+        registry.set(dismissEngineHintCommand, undefined),
       getCopySnapshot: () => registry.get(this.model.snapshot),
-      writeClipboard: this.#deps.writeClipboard,
+      writeClipboard: writeClipboardRichText,
       reportCopy: (outcome) =>
         void new BaseNotice(copyBibliographyMessage(outcome)),
     });
+    // References has no saved layout fields; its title is fixed and its actions
+    // read the current model. The registry owns their refresh with the leaf.
     cleanup.defer(
       registry.subscribe(this.model.state, () => this.leaf.updateHeader()),
     );

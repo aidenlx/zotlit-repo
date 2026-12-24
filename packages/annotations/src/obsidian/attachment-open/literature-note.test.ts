@@ -1,15 +1,12 @@
 import { it } from "@effect/vitest";
-import { Deferred, Effect, Exit, Layer, Option, Scope } from "effect";
+import { Deferred, Effect, Exit, Layer, Scope } from "effect";
 import { describe, expect } from "vitest";
 
 import { layerTestObsidianEnv } from "@zotlit/obsidian-kit/__fixtures__/obsidian-env.ts";
-import { layerTestVaultDisk } from "@zotlit/obsidian-kit/__fixtures__/obsidian-vault-disk.ts";
-import { VaultDiskOption } from "@zotlit/obsidian-kit/obsidian-vault-disk.ts";
 import { openTestBridge } from "@zotlit/plugin-kernel/__fixtures__/effect-bridge.ts";
 import { stubService } from "@zotlit/plugin-kernel/__fixtures__/service-stub.ts";
 import { ZoteroPref } from "@zotlit/plugin-services/core/zotero-pref/service.ts";
 import type { ZoteroPrefSnapshot } from "@zotlit/plugin-services/core/zotero-pref/service.ts";
-import { LibrarySource } from "@zotlit/plugin-services/obsidian/library-source/service.ts";
 import {
   inProcessClient,
   memoryOpener,
@@ -20,6 +17,7 @@ import { layerRcRef } from "@zotlit/zotero-reads/worker/connection.ts";
 import { bindLiteratureNoteAttachments } from "./handle.ts";
 import { literatureNoteAttachments } from "./literature-note.ts";
 
+/** Item ABCD2345 (itemID 7) with one stored PDF, ATCH2345. */
 const ITEM_WITH_PDF = `
   insert into libraries (libraryID, type) values (1, 'user');
   insert into itemTypes (itemTypeID, typeName)
@@ -30,6 +28,11 @@ const ITEM_WITH_PDF = `
     values (20, 7, 0, 'application/pdf', 'storage:Doe 2024.pdf');
 `;
 
+/**
+ * The services the lookup reads: the real ZoteroReads over `seed` (`null`
+ * gives a database that cannot open), Zotero's data directory at /data, and
+ * a vault at /vault.
+ */
 function services(
   seed: string | null = ITEM_WITH_PDF,
   zoteroPref: Effect.Effect<ZoteroPrefSnapshot> = Effect.succeed(
@@ -44,11 +47,15 @@ function services(
       inProcessClient(layerRcRef(memoryOpener(() => seed).open)),
     ),
     Layer.mock(ZoteroPref, { current: zoteroPref }),
-    layerTestObsidianEnv(),
-    layerTestVaultDisk({ basePath: "/vault" }),
+    layerTestObsidianEnv({ basePath: "/vault" }),
   );
 }
 
+/**
+ * {@link ITEM_WITH_PDF}'s Obsidian-Openable shape, hand-computed from the
+ * data directory ("/data") and the vault base ("/vault") — an independent
+ * oracle, not a call into the mapper under test.
+ */
 const OPENABLE_FIXTURE = [
   {
     indexedKey: "ATCH2345",
@@ -58,52 +65,13 @@ const OPENABLE_FIXTURE = [
   },
 ];
 
-const NO_PDFS = { attachments: [], filesUnavailable: false };
-
 describe("literatureNoteAttachments", () => {
-  it.effect(
-    "answers no Attachments while the online library is the source, and says that its PDF files are not on this computer",
-    () =>
-      Effect.gen(function* () {
-        const result = yield* literatureNoteAttachments("ABCD2345").pipe(
-          Effect.provide(services()),
-          Effect.provideService(
-            LibrarySource,
-            stubService<LibrarySource["Service"]>("LibrarySource", {
-              active: "web-api",
-            }),
-          ),
-        );
-        expect(result).toStrictEqual({
-          attachments: [],
-          filesUnavailable: true,
-        });
-      }),
-  );
-
-  it.effect(
-    "says nothing of files for an Item without a PDF under the online library",
-    () =>
-      Effect.gen(function* () {
-        const result = yield* literatureNoteAttachments("NOPDF234").pipe(
-          Effect.provide(services()),
-          Effect.provideService(
-            LibrarySource,
-            stubService<LibrarySource["Service"]>("LibrarySource", {
-              active: "web-api",
-            }),
-          ),
-        );
-        expect(result).toStrictEqual(NO_PDFS);
-      }),
-  );
-
   it.effect("answers no Attachments while the database cannot be read", () =>
     Effect.gen(function* () {
       const result = yield* literatureNoteAttachments("ABCD2345").pipe(
         Effect.provide(services(null)),
       );
-      expect(result).toStrictEqual(NO_PDFS);
+      expect(result).toStrictEqual([]);
     }),
   );
 
@@ -114,7 +82,7 @@ describe("literatureNoteAttachments", () => {
         const result = yield* literatureNoteAttachments("ABCD2345g999").pipe(
           Effect.provide(services()),
         );
-        expect(result).toStrictEqual(NO_PDFS);
+        expect(result).toStrictEqual([]);
       }),
   );
 
@@ -125,7 +93,7 @@ describe("literatureNoteAttachments", () => {
         const result = yield* literatureNoteAttachments("ZZZZ2345").pipe(
           Effect.provide(services()),
         );
-        expect(result).toStrictEqual(NO_PDFS);
+        expect(result).toStrictEqual([]);
       }),
   );
 
@@ -134,20 +102,8 @@ describe("literatureNoteAttachments", () => {
       const result = yield* literatureNoteAttachments("NOPDF234").pipe(
         Effect.provide(services()),
       );
-      expect(result).toStrictEqual(NO_PDFS);
+      expect(result).toStrictEqual([]);
     }),
-  );
-
-  it.effect(
-    "answers no Attachments where the vault has no folder on disk",
-    () =>
-      Effect.gen(function* () {
-        const result = yield* literatureNoteAttachments("ABCD2345").pipe(
-          Effect.provideService(VaultDiskOption, Option.none()),
-          Effect.provide(services()),
-        );
-        expect(result).toStrictEqual(NO_PDFS);
-      }),
   );
 
   it.effect("resolves the Item's Attachments through the database", () =>
@@ -155,23 +111,25 @@ describe("literatureNoteAttachments", () => {
       const result = yield* literatureNoteAttachments("ABCD2345").pipe(
         Effect.provide(services()),
       );
-      expect(result).toStrictEqual({
-        attachments: OPENABLE_FIXTURE,
-        filesUnavailable: false,
-      });
+      expect(result).toStrictEqual(OPENABLE_FIXTURE);
     }),
   );
 });
 
+// The handle is a Promise edge on purpose: its callers are Obsidian callbacks
+// and views.
 describe("bindLiteratureNoteAttachments", () => {
+  /**
+   * The handle over a test bridge and the services of {@link services};
+   * `unload` closes both, as unloading the plugin does.
+   */
   const handleOver = Effect.fnUntraced(function* (
     layer: ReturnType<typeof services> = services(),
   ) {
     const bridge = yield* Effect.acquireDisposable(
       Effect.sync(() => openTestBridge()),
     );
-    const scopeResult = yield* Scope.Scope;
-    const scope = yield* Scope.fork(scopeResult);
+    const scope = yield* Scope.fork(yield* Scope.Scope);
     const context = yield* Layer.buildWithScope(layer, scope);
     return {
       handle: bindLiteratureNoteAttachments(bridge, context),
@@ -185,13 +143,11 @@ describe("bindLiteratureNoteAttachments", () => {
   it.effect("resolves with the Item's Attachments", () =>
     Effect.gen(function* () {
       const { handle } = yield* handleOver();
-      const literatureNoteAttachments = yield* Effect.promise(() =>
-        handle.literatureNoteAttachments("ABCD2345"),
-      );
-      expect(literatureNoteAttachments).toStrictEqual({
-        attachments: OPENABLE_FIXTURE,
-        filesUnavailable: false,
-      });
+      expect(
+        yield* Effect.promise(() =>
+          handle.literatureNoteAttachments("ABCD2345"),
+        ),
+      ).toStrictEqual(OPENABLE_FIXTURE);
     }),
   );
 
@@ -213,8 +169,7 @@ describe("bindLiteratureNoteAttachments", () => {
         yield* Deferred.await(reading);
         yield* unload;
 
-        const lookupResult = yield* Effect.promise(() => lookup);
-        expect(lookupResult).toBeUndefined();
+        expect(yield* Effect.promise(() => lookup)).toBeUndefined();
       }),
   );
 
@@ -222,10 +177,11 @@ describe("bindLiteratureNoteAttachments", () => {
     Effect.gen(function* () {
       const { handle, unload } = yield* handleOver();
       yield* unload;
-      const literatureNoteAttachments = yield* Effect.promise(() =>
-        handle.literatureNoteAttachments("ABCD2345"),
-      );
-      expect(literatureNoteAttachments).toStrictEqual(NO_PDFS);
+      expect(
+        yield* Effect.promise(() =>
+          handle.literatureNoteAttachments("ABCD2345"),
+        ),
+      ).toStrictEqual([]);
     }),
   );
 });

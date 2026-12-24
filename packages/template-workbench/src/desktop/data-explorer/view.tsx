@@ -1,20 +1,13 @@
-import type { DisplayNode } from "#core/data-tree/index.ts";
-import type { WorkbenchRunner } from "#core/language/host-effects.ts";
 import type { ExplorerActions } from "#obsidian/data-explorer/actions.ts";
-import type {
-  TemplateRoot,
-  WorkbenchItemChoice,
-} from "#obsidian/workbench-ui/index.tsx";
-import type { ChooserScope } from "#obsidian/workbench-ui/suggester.ts";
+// A standalone Explorer owns its Item, its annotation, its data and its
+// navigation; it follows no editor.
 import { Effect } from "effect";
-import type { Menu, ViewStateResult, WorkspaceLeaf } from "obsidian";
+import type { Cause } from "effect";
 import { ItemView, setIcon } from "obsidian";
-import type { Root } from "react-dom/client";
+import type { Menu, ViewStateResult, WorkspaceLeaf } from "obsidian";
 import { createRoot } from "react-dom/client";
+import type { Root } from "react-dom/client";
 
-import { AppContext } from "@zotlit/obsidian-kit/app-context.ts";
-import { MetadataCache } from "@zotlit/obsidian-kit/obsidian-metadata-cache.ts";
-import { Workspace } from "@zotlit/obsidian-kit/obsidian-workspace.ts";
 import { ViewRegistryProvider } from "@zotlit/obsidian-kit/view-atoms.ts";
 import type {
   ViewRegistryHandle,
@@ -34,43 +27,49 @@ import type {
 import type { EffectBridge } from "@zotlit/plugin-kernel/effect-bridge.ts";
 import { MENU_SECTION } from "@zotlit/plugin-kernel/menu-section.ts";
 import * as m from "@zotlit/plugin-messages/messages.ts";
-import { runtime } from "@zotlit/plugin-messages/runtime.ts";
 import { indexedKeyForClipboard } from "@zotlit/plugin-services/obsidian/indexed-key/actions.ts";
 import type { ItemLookupHandle } from "@zotlit/plugin-services/obsidian/item-lookup/handle.ts";
 import { itemKeyFromFrontmatter } from "@zotlit/plugin-services/obsidian/note-index/parse.ts";
 import type { PluginSettings } from "@zotlit/plugin-services/obsidian/settings/service.ts";
+import type { DisplayNode } from "@zotlit/workbench/explorer";
+import {
+  failedRender,
+  renderIdentity,
+  SAMPLE_ANNOTATIONS,
+} from "@zotlit/workbench/render";
+import {
+  visibleSectionIds,
+  WorkbenchHostProvider,
+  WorkbenchThemeProvider,
+  NO_MATCH_DATA,
+} from "@zotlit/workbench/ui";
+import type { TemplateRoot, WorkbenchItemChoice } from "@zotlit/workbench/ui";
 import { parseIndexedKey } from "@zotlit/zotero-types/keys";
 
 import { makeExportTemplateDataCommand } from "./atoms.ts";
 import { Explorer } from "./Explorer.tsx";
 import { exportTarget } from "./export-file.ts";
-import type { ExplorerSession, ExplorerState } from "./model.ts";
 import {
   allSectionsCollapsed,
   annotationIndexedKey,
   annotationKeyOfNode,
   ExplorerModelContext,
-  explorerWorkspaceStateChanged,
   holdExplorerModel,
   makeExplorerModel,
+  readEphemeralExplorer,
   readSavedExplorer,
   refresh,
-  restoreEphemeralExplorer,
-  savedExplorerState,
   setTarget,
   toggleSections,
 } from "./model.ts";
+import type { ExplorerSession, ExplorerState } from "./model.ts";
 
 import { getSampleItem } from "#core/editor/selection-data.ts";
-import {
-  failedRender,
-  renderIdentity,
-  SAMPLE_ANNOTATIONS,
-} from "#core/render/index.ts";
 import {
   createExplorerActions,
   ExplorerActionsContext,
 } from "#obsidian/data-explorer/actions.ts";
+import { rememberTemplateItem } from "#obsidian/data-explorer/item-memory.ts";
 import {
   copyToClipboard,
   createTemplateWorkbenchHost,
@@ -84,17 +83,13 @@ import {
   selectionViewTitle,
   updateSelectionTitle,
 } from "#obsidian/editor/selection.tsx";
-import { ObsidianViewFailed } from "#obsidian/view/errors.ts";
-import {
-  visibleSectionIds,
-  WorkbenchHostProvider,
-  NO_MATCH_DATA,
-} from "#obsidian/workbench-ui/index.tsx";
+import { templateWorkbenchTheme } from "#obsidian/editor/theme.tsx";
 
 export const EXPLORER_VIEW_TYPE = "zotlit-template-data-explorer";
 export interface ExplorerViewDeps {
+  /** The plugin's view registry: this Explorer's model and its data load. */
   registry: ViewRegistryHandle;
-  itemLookup: Pick<ItemLookupHandle, "search" | "openSession" | "open">;
+  itemLookup: Pick<ItemLookupHandle, "search" | "openSession">;
   settings: Pick<PluginSettings["Service"], "current" | "changes">;
   bridge: Pick<EffectBridge, "runSync">;
   pluginVersion: string;
@@ -107,16 +102,21 @@ export class TemplateDataExplorerView extends ItemView {
   #root: Root | null = null;
   #cleanup: DisposableStack | null = null;
   #host: ReturnType<typeof createTemplateWorkbenchHost> | null = null;
+  /** Forks on this leaf's view services; the close interrupts it. */
   readonly #runner: ViewRunner;
+  /** The Item chooser; a second request while it is open joins it. */
   readonly #choosingItem: InFlightSlot<void, never>;
+  /** The annotation chooser; a second request while it is open joins it. */
   readonly #choosingAnnotation: InFlightSlot<void, never>;
   #actions: ExplorerActions | null = null;
   #closed = false;
+  /** The Item and annotation choices; a newer one stops the one before. */
   readonly #choices: LatestSlot<ViewServices>;
   constructor(leaf: WorkspaceLeaf, deps: ExplorerViewDeps) {
     super(leaf);
     this.contentEl.addClass("zt-root");
     this.#deps = deps;
+    // Obsidian sets the layout state before the view opens.
     this.#release = holdExplorerModel(deps.registry, this.#model);
     this.#runner = makeViewRunner(deps.registry);
     this.#choices = latestSlot(this.#runner.run);
@@ -206,24 +206,38 @@ export class TemplateDataExplorerView extends ItemView {
     this.#actions?.addExportMenuItem(menu);
   }
   override getState(): Record<string, unknown> {
-    return savedExplorerState(this.#state());
+    const { item, annotationId, root, collapsedSections } = this.#state();
+    return {
+      itemIndexedKey: item?.id ?? null,
+      anchorAnnotationKey: annotationId,
+      root,
+      collapsedSections: [...collapsedSections],
+    };
   }
+  /** Judged on the sections the reader can see, so the action's label matches the pane. */
   #allSectionsCollapsed(): boolean {
-    if (!this.#host) return false;
+    const host = this.#host;
+    if (!host) return false;
     return allSectionsCollapsed(
-      this.#shownSections(),
+      this.#shownSections(host),
       this.#state().collapsedSections,
     );
   }
-  #shownSections(): readonly string[] {
+  /** The sections the reader can see. */
+  #shownSections(
+    host: ReturnType<typeof createTemplateWorkbenchHost>,
+  ): readonly string[] {
     const { root, data } = this.#state();
     return visibleSectionIds(data, {
+      m: host.messages,
       root,
-      locale: runtime.getLocale(),
+      locale: host.getLocale(),
     });
   }
+  /** Closes every section, or opens every section once all are closed. */
   #toggleSections(): void {
-    if (this.#host) this.#update(toggleSections(this.#shownSections()));
+    const host = this.#host;
+    if (host) this.#update(toggleSections(this.#shownSections(host)));
   }
   override async setState(
     state: unknown,
@@ -242,11 +256,10 @@ export class TemplateDataExplorerView extends ItemView {
   #restoreState(
     state: unknown,
     result: ViewStateResult,
-  ): Effect.Effect<void, ObsidianViewFailed, ViewServices> {
-    return Effect.tryPromise({
-      try: () => super.setState(state, result),
-      catch: (cause) => ObsidianViewFailed.make({ cause }),
-    }).pipe(Effect.map(() => this.#applySaved(state)));
+  ): Effect.Effect<void, Cause.UnknownError, ViewServices> {
+    return Effect.tryPromise(() => super.setState(state, result)).pipe(
+      Effect.map(() => this.#applySaved(state)),
+    );
   }
   #applySaved(state: unknown): void {
     const saved = readSavedExplorer(state);
@@ -255,6 +268,8 @@ export class TemplateDataExplorerView extends ItemView {
     const item = saved.itemIndexedKey
       ? { id: saved.itemIndexedKey, title: saved.itemIndexedKey }
       : null;
+    // A leaf saved as an editor's Fields pane restores as this standalone
+    // Explorer: the file it named and its leaf group have no effect.
     this.#update((session) =>
       setTarget(
         item,
@@ -288,14 +303,25 @@ export class TemplateDataExplorerView extends ItemView {
     };
   }
   override setEphemeralState(input: unknown): void {
+    const saved = readEphemeralExplorer(input);
+    if (!saved || saved.context !== this.#presentationContext()) return;
+    const { navigation, presentation } = saved;
     const focus = (input as Record<string, unknown>).focus === true;
-    this.#update((session) => restoreEphemeralExplorer(session, input, focus));
+    this.#update((session) => ({
+      ...session,
+      navigation,
+      presentation,
+      restore: { ...presentation, focus },
+    }));
   }
   protected override async onOpen(): Promise<void> {
     using cleanup = new DisposableStack();
     const { registry } = this.#deps;
     this.#release ??= holdExplorerModel(registry, this.#model);
+    // A command runs while its atom is held; the view holds the export's.
     cleanup.defer(registry.mount(this.#exportCommand));
+    // Swaps icon and label like the file explorer's collapse action: each
+    // names what the next press does.
     const sectionsAction = this.addAction(
       "chevrons-down-up",
       m.workbench_explorer_collapse_all(),
@@ -340,12 +366,16 @@ export class TemplateDataExplorerView extends ItemView {
             ? m.workbench_choose_annotation()
             : m.workbench_choose_item(),
         );
-        if (explorerWorkspaceStateChanged(saved, state))
-          this.#runner.runSync(
-            Workspace.use((workspace) => workspace.requestSaveLayout),
-          );
+        if (
+          state.item?.id !== saved.item?.id ||
+          state.root !== saved.root ||
+          state.annotationId !== saved.annotationId ||
+          state.collapsedSections !== saved.collapsedSections
+        )
+          this.app.workspace.requestSaveLayout();
       }),
     );
+    // Closing the leaf interrupts every host Effect the Explorer still runs.
     const runner = this.#runner;
     this.#host = cleanup.use(
       createTemplateWorkbenchHost(this.app, {
@@ -354,8 +384,10 @@ export class TemplateDataExplorerView extends ItemView {
           Effect.succeed(
             failedRender(renderIdentity(request), { code: "render-error" }),
           ),
+        // This view shows no Match.
         matchData: NO_MATCH_DATA,
         insertTarget: () => null,
+        window: () => this.contentEl.win,
       }),
     );
     this.#actions = createExplorerActions({
@@ -390,29 +422,18 @@ export class TemplateDataExplorerView extends ItemView {
     updateSelectionTitle(this);
     if (this.#closed) return;
     if (!this.#state().item) {
-      const key = this.#runner.runSync(
-        Effect.gen(function* () {
-          const file = yield* Workspace.use(
-            (workspace) => workspace.getActiveFile,
-          );
-          if (!file) return null;
-          const fileCache = yield* MetadataCache.use((metadata) =>
-            metadata.fileCache(file),
-          );
-          return itemKeyFromFrontmatter(fileCache);
-        }),
-      );
+      const file = this.app.workspace.getActiveFile();
+      const key = file
+        ? itemKeyFromFrontmatter(this.app.metadataCache.getFileCache(file))
+        : null;
       if (key) this.#setTarget({ id: key, title: key }, "note");
     } else this.#update(refresh);
-  }
-  #chooserScope(host: { readonly run: WorkbenchRunner }): ChooserScope {
-    return { app: this.app, window: this.contentEl.win, run: host.run };
   }
   #mount(): void {
     if (!this.#host || !this.#actions) return;
     this.#root?.render(
-      <AppContext value={this.app}>
-        <WorkbenchHostProvider host={this.#host}>
+      <WorkbenchHostProvider host={this.#host}>
+        <WorkbenchThemeProvider theme={templateWorkbenchTheme}>
           <ViewRegistryProvider registry={this.#deps.registry}>
             <ExplorerModelContext value={this.#model}>
               <ExplorerActionsContext value={this.#actions}>
@@ -436,8 +457,8 @@ export class TemplateDataExplorerView extends ItemView {
               </ExplorerActionsContext>
             </ExplorerModelContext>
           </ViewRegistryProvider>
-        </WorkbenchHostProvider>
-      </AppContext>,
+        </WorkbenchThemeProvider>
+      </WorkbenchHostProvider>,
     );
   }
   #annotationKey(node: DisplayNode): string | null {
@@ -457,6 +478,7 @@ export class TemplateDataExplorerView extends ItemView {
       !annotationId || SAMPLE_ANNOTATIONS.some(({ id }) => id === annotationId);
     const annotation =
       item && !sample ? annotationIndexedKey(item.id, annotationId) : null;
+    // A library annotation whose key does not parse has nothing to export.
     if (root === "annotation" && !sample && !annotation) return null;
     return exportTarget(item, root, annotation);
   }
@@ -474,14 +496,11 @@ export class TemplateDataExplorerView extends ItemView {
       if (!host) return;
       const previous = this.#state().item;
       yield* this.#pickItem(
-        workbenchItemChoice(
-          this.#chooserScope(host),
-          this.#searchDeps(),
-          previous ?? undefined,
-        ),
+        workbenchItemChoice(host, this.#searchDeps(), previous ?? undefined),
       );
     });
   }
+  /** Search the Zotero library for an Item, past the chooser's short list. */
   #searchItem(): Effect.Effect<void, never, ViewServices> {
     return this.#pickItem(workbenchItemSearch(this.#searchDeps()));
   }
@@ -493,6 +512,7 @@ export class TemplateDataExplorerView extends ItemView {
       bridge: this.#deps.bridge,
     };
   }
+  /** Select the Item `choice` answers, unless a selection came first. */
   #pickItem<R>(
     choice: Effect.Effect<WorkbenchItemChoice | null, never, R>,
   ): Effect.Effect<void, never, R> {
@@ -507,6 +527,7 @@ export class TemplateDataExplorerView extends ItemView {
     const state = this.#state();
     if (this.#closed) return;
     this.#setTarget(item, state.root, state.annotationId);
+    if (!getSampleItem(item.id)) rememberTemplateItem(this.app, item.id);
   }
   #selectAnnotation(id: string): void {
     this.#setTarget(this.#state().item, "annotation", id);
@@ -517,7 +538,7 @@ export class TemplateDataExplorerView extends ItemView {
       if (!host) return;
       const state = this.#state();
       const id = yield* workbenchAnnotationChoice(
-        this.#chooserScope(host),
+        host,
         state.annotations ?? [],
         state.item
           ? (annotationIndexedKey(state.item.id, state.annotationId) ??
@@ -537,6 +558,7 @@ export class TemplateDataExplorerView extends ItemView {
     this.#actions = null;
     this.#release?.();
     this.#release = null;
+    // Interrupts what the Explorer still runs, such as a chooser.
     await this.#runner[Symbol.asyncDispose]();
   }
 }

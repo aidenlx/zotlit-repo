@@ -1,3 +1,4 @@
+// Runs use available memory and wait in arrival order while pressure is high.
 import { regex } from "arkregex";
 import { spawn } from "node:child_process";
 import { once } from "node:events";
@@ -17,7 +18,6 @@ import {
   DESKTOP_DIR_ENV,
   DESKTOP_WAIT_ENV,
   EXIT_ADMISSION_BLOCKED,
-  linuxCgroupVerdict,
   linuxVerdict,
   macosVerdict,
   MEMORY_GATE_ADMITTED_ENV,
@@ -26,7 +26,7 @@ import {
   windowsVerdict,
 } from "@zotlit/config/memory-gate";
 
-const SCRIPT = join(import.meta.dirname, "../scripts/memory-gate.ts");
+const SCRIPT = new URL("../scripts/memory-gate.ts", import.meta.url).pathname;
 const GiB = 1024 * 1024;
 
 const children: ReturnType<typeof spawn>[] = [];
@@ -56,11 +56,8 @@ afterEach(async () => {
   await rm(join(dir, ".."), { recursive: true, force: true });
 });
 
-function gated(
-  env: NodeJS.ProcessEnv = {},
-  body?: string,
-  fixture = "memory-pressure.ts",
-) {
+/** Start the gate around a command that appends `ran` to the journal. */
+function gated(env: NodeJS.ProcessEnv = {}, body?: string) {
   const command =
     body ??
     `require("node:fs").appendFileSync(${JSON.stringify(journal)}, "ran\\n")`;
@@ -68,7 +65,7 @@ function gated(
     process.execPath,
     [
       "--import",
-      new URL(`./__fixtures__/${fixture}`, import.meta.url).href,
+      new URL("./__fixtures__/memory-pressure.ts", import.meta.url).href,
       SCRIPT,
       "--",
       process.execPath,
@@ -91,6 +88,7 @@ function gated(
   children.push(child);
   let stderr = "";
   const exit = once(child, "exit").then(([code]) => code as number | null);
+  /** Resolve once stderr matches, or with all of it at exit. */
   const until = (pattern: RegExp) =>
     new Promise<string>((resolve) => {
       child.stderr.on("data", (chunk: Buffer) => {
@@ -108,6 +106,7 @@ async function ran(): Promise<string> {
 
 const now = () => Temporal.Now.instant().toString();
 
+/** Another admitted run, this test process, is still running. */
 const anotherRunIsRunning = () => recordAdmittedRun(dir, process.pid);
 
 it("starts consecutive runs while pressure is normal, even after a recent start", async () => {
@@ -225,6 +224,7 @@ it("opens on each OS's reading up to its limit", () => {
   expect(macosVerdict(2)).toBe("macOS memory pressure is warning");
   expect(macosVerdict(4)).toBe("macOS memory pressure is critical");
 
+  // 16 GiB physical; Windows reports KiB.
   const windows = (committedGiB: number) => ({
     TotalVisibleMemorySize: 16 * GiB,
     TotalVirtualMemorySize: 40 * GiB,
@@ -258,10 +258,8 @@ it("documents itself under --help and rejects a missing command with exit 2", as
     let output = "";
     child.stdout.on("data", (chunk: Buffer) => (output += String(chunk)));
     child.stderr.on("data", (chunk: Buffer) => (output += String(chunk)));
-    const code = await new Promise<number | null>((resolve) =>
-      child.once("exit", resolve),
-    );
-    return { code, output };
+    const [code] = await once(child, "exit");
+    return { code: code as number | null, output };
   };
   const help = await cli("--help");
   expect(help.code).toBe(0);
@@ -271,35 +269,3 @@ it("documents itself under --help and rejects a missing command with exit 2", as
   expect(missing.code).toBe(2);
   expect(missing.output).toContain("-- <command>");
 });
-
-it("reports pressure near the cgroup memory limit", () => {
-  expect(linuxCgroupVerdict("4294967296\n", "4026531840\n")).toEqual({
-    reason: "cgroup memory use is 94% of its limit",
-  });
-});
-
-it("accepts a limited cgroup with memory to spare", () => {
-  expect(linuxCgroupVerdict("4294967296", "2147483648")).toEqual({});
-});
-
-it.each(["unlimited", "missing"])(
-  "falls back to the host memory check when the cgroup limit is %s",
-  async (limit) => {
-    const root = join(dir, "..");
-    if (limit === "unlimited")
-      await writeFile(join(root, "memory.max"), "max\n");
-    await writeFile(join(root, "memory.current"), "0\n");
-    await writeFile(
-      join(root, "meminfo"),
-      "MemTotal: 16777216 kB\nMemAvailable: 0 kB\nSwapTotal: 8388608 kB\nSwapFree: 0 kB\n",
-    );
-    anotherRunIsRunning();
-    const blocked = gated(
-      { [DESKTOP_WAIT_ENV]: "1s", ZOTLIT_TEST_LINUX_MEMORY: root },
-      undefined,
-      "linux-memory.ts",
-    );
-    expect(await blocked.exit).toBe(EXIT_ADMISSION_BLOCKED);
-    expect(await ran()).toBe("");
-  },
-);

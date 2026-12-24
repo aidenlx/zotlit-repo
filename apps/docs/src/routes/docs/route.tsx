@@ -1,23 +1,27 @@
 import { Outlet, createFileRoute } from "@tanstack/react-router";
 import { createServerFn } from "@tanstack/react-start";
+import type { Root } from "fumadocs-core/page-tree";
 import { DocsLayout } from "fumadocs-ui/layouts/docs";
 
-import { DocsSubnav } from "#components/docs-subnav.tsx";
+import { DocsSubnav } from "@/components/docs-subnav.tsx";
 import {
   Sidebar,
   SidebarProvider,
   SidebarTrigger,
   useSidebar,
-} from "#layouts/docs/slots/sidebar.tsx";
-import { validateSiteLocale } from "#lib/i18n.ts";
-import { baseOptions } from "#lib/layout.shared.tsx";
-import { renderSidebarTree, sidebarTreeData } from "#lib/sidebar-tree.ts";
-import { source } from "#lib/source.ts";
-import { getLocale } from "#paraglide/runtime.js";
+} from "@/layouts/docs/slots/sidebar.tsx";
+import { validateSiteLocale } from "@/lib/i18n.ts";
+import { baseOptions } from "@/lib/layout.shared.tsx";
+import { source } from "@/lib/source.ts";
+import { getLocale } from "@/paraglide/runtime.js";
 
+// The sidebar tree crosses the server boundary as JSON. Its `name` and `icon`
+// fields are typed as React nodes, which the serializer rejects at the type
+// level, so the tree travels as a bare `object`: every name in this site's
+// content is a string and no entry declares an icon.
 const getPageTree = createServerFn({ method: "GET" })
   .validator(validateSiteLocale)
-  .handler(({ data: locale }) => sidebarTreeData(source.getPageTree(locale)));
+  .handler(({ data: locale }) => source.getPageTree(locale) as object);
 
 export const Route = createFileRoute("/docs")({
   component: DocsShell,
@@ -25,7 +29,8 @@ export const Route = createFileRoute("/docs")({
 });
 
 function DocsShell() {
-  const tree = renderSidebarTree(Route.useLoaderData());
+  // oxlint-disable-next-line typescript/no-unnecessary-type-assertion -- the loader type is `object` to tsc; the cast narrows it to the page tree
+  const tree = Route.useLoaderData() as Root;
 
   return (
     <DocsLayout

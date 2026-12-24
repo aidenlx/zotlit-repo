@@ -13,59 +13,47 @@ import { stubService } from "@zotlit/plugin-kernel/__fixtures__/service-stub.ts"
 import { LocalServer } from "@zotlit/plugin-services/core/local-server/service.ts";
 import type { Settings } from "@zotlit/plugin-services/core/settings/schema.ts";
 import { AttachmentImport } from "@zotlit/plugin-services/desktop/attachment-import/service.ts";
-import { ItemLookup } from "@zotlit/plugin-services/obsidian/item-lookup/service.ts";
+import { ChineseSegmenter } from "@zotlit/plugin-services/obsidian/chinese-segmenter/service.ts";
 import { LanguagePack } from "@zotlit/plugin-services/obsidian/language-pack/service.ts";
 import type { LanguagePackSituation } from "@zotlit/plugin-services/obsidian/language-pack/service.ts";
 import { LibraryScope } from "@zotlit/plugin-services/obsidian/library-scope/service.ts";
 import { PluginSettings } from "@zotlit/plugin-services/obsidian/settings/service.ts";
 import { layerSettingTab } from "@zotlit/plugin-shell/obsidian/setting-tab/layer.ts";
+import { LocalBridge } from "@zotlit/template-workbench/desktop/local-bridge/service.ts";
+import type { WorkbenchConnection } from "@zotlit/template-workbench/desktop/local-bridge/service.ts";
+
+import { features } from "@/features.ts";
+import { host } from "@/host.ts";
+import { defaults } from "@/services/settings/schema.ts";
 
 import { unimplementedTabServices } from "./__fixtures__.ts";
 
-import { countSleeps } from "#__fixtures__/sleeps.ts";
-import { features } from "#features.ts";
-import { host } from "#host.ts";
-import { defaults } from "#obsidian/settings/schema.ts";
+const CONNECTION: WorkbenchConnection = {
+  origin: "https://zotlit.com",
+  profileId: "books",
+  profileName: "Books",
+  item: null,
+};
 
 const OFFERED: LanguagePackSituation = {
   kind: "offered",
   pack: { fileName: "zh-CN.json", origin: "github.com/aidenlx/zotlit" },
 };
 
+/**
+ * The tab layer over services whose change streams stay quiet but for the
+ * Workbench Connection, the Language Pack and the settings, which the test
+ * moves. Counts each rebuild of the tab.
+ */
 const tabLayer = Effect.gen(function* () {
   const settings = yield* SubscriptionRef.make<Settings>(defaults);
+  const connection = yield* SubscriptionRef.make<WorkbenchConnection | null>(
+    null,
+  );
   const situation = yield* SubscriptionRef.make<LanguagePackSituation>({
     kind: "unavailable",
   });
   const rebuilds = { count: 0 };
-  const listening = yield* SubscriptionRef.make({ settings: 0, situation: 0 });
-  const listened = <A>(
-    ref: SubscriptionRef.SubscriptionRef<A>,
-    source: "settings" | "situation",
-  ) =>
-    Stream.suspend(() => {
-      let first = true;
-      return SubscriptionRef.changes(ref).pipe(
-        Stream.tap(() => {
-          if (!first) return Effect.void;
-          first = false;
-          return SubscriptionRef.update(listening, (count) => ({
-            ...count,
-            [source]: count[source] + 1,
-          }));
-        }),
-      );
-    });
-  const subscribed = (expected: { settings: number; situation: number }) =>
-    SubscriptionRef.changes(listening).pipe(
-      Stream.filter(
-        (count) =>
-          count.settings >= expected.settings &&
-          count.situation >= expected.situation,
-      ),
-      Stream.take(1),
-      Stream.runDrain,
-    );
   const plugin = stubService<Plugin>("Plugin", {
     app: stubService<App>("App", {}),
     manifest: stubService<PluginManifest>("PluginManifest", {}),
@@ -85,7 +73,7 @@ const tabLayer = Effect.gen(function* () {
     Context.add(
       PluginSettings,
       stubService<PluginSettings["Service"]>("PluginSettings", {
-        changes: listened(settings, "settings"),
+        changes: SubscriptionRef.changes(settings),
       }),
     ),
     Context.add(
@@ -106,10 +94,8 @@ const tabLayer = Effect.gen(function* () {
       stubService<PandocEngine["Service"]>("PandocEngine", quiet),
     ),
     Context.add(
-      ItemLookup,
-      stubService<ItemLookup["Service"]>("ItemLookup", {
-        stateChanges: Stream.empty,
-      }),
+      ChineseSegmenter,
+      stubService<ChineseSegmenter["Service"]>("ChineseSegmenter", quiet),
     ),
     Context.add(
       LibraryScope,
@@ -122,15 +108,25 @@ const tabLayer = Effect.gen(function* () {
       }),
     ),
     Context.add(
+      LocalBridge,
+      stubService<LocalBridge["Service"]>("LocalBridge", {
+        changes: SubscriptionRef.changes(connection),
+      }),
+    ),
+    Context.add(
       LanguagePack,
       stubService<LanguagePack["Service"]>("LanguagePack", {
-        changes: listened(situation, "situation"),
+        changes: SubscriptionRef.changes(situation),
       }),
     ),
   );
   yield* Layer.build(
-    layerSettingTab(features, host.settingTab).pipe(
+    layerSettingTab(features, host.settingTab, {
+      webWorkbenchEnabled: true,
+    }).pipe(
       Layer.provide(testNotifier().layer),
+      // The test gives the services the tab layer itself reads; the rest
+      // stay unimplemented.
       Layer.provide(
         Layer.mergeAll(
           unimplementedTabServices,
@@ -139,23 +135,17 @@ const tabLayer = Effect.gen(function* () {
       ),
     ),
   );
-  return { situation, settings, rebuilds, subscribed };
+  return { connection, situation, settings, rebuilds };
 });
 
 it.effect(
-  "rebuilds once for a reminder flag flip and a Language Pack change inside one settle window",
+  "rebuilds once for a connection change and a Language Pack change inside one settle window",
   () =>
     Effect.scoped(
       Effect.gen(function* () {
-        const armed = yield* countSleeps;
-        const { settings, situation, rebuilds, subscribed } = yield* tabLayer;
-        yield* subscribed({ settings: 2, situation: 1 });
+        const { connection, situation, rebuilds } = yield* tabLayer;
 
-        yield* SubscriptionRef.update(settings, (current) => ({
-          ...current,
-          "release.migration-pending": !current["release.migration-pending"],
-        }));
-        yield* armed(1);
+        yield* SubscriptionRef.set(connection, CONNECTION);
         yield* TestClock.adjust("20 millis");
         yield* SubscriptionRef.set(situation, OFFERED);
         yield* TestClock.adjust("49 millis");
@@ -174,17 +164,16 @@ it.effect(
   () =>
     Effect.scoped(
       Effect.gen(function* () {
-        const armed = yield* countSleeps;
-        const { settings, rebuilds, subscribed } = yield* tabLayer;
-        yield* subscribed({ settings: 2, situation: 1 });
+        const { settings, rebuilds } = yield* tabLayer;
         const flip = (
           key: "release.migration-pending" | "note.template-conversion-pending",
         ) =>
           SubscriptionRef.update(settings, (current) => ({
             ...current,
-            [key]: current[key] !== true,
+            [key]: !current[key],
           }));
 
+        // A setting no row's presence reads leaves the definitions alone.
         yield* SubscriptionRef.update(settings, (current) => ({
           ...current,
           "log.to-file": !current["log.to-file"],
@@ -193,7 +182,6 @@ it.effect(
         expect(rebuilds.count).toBe(0);
 
         yield* flip("release.migration-pending");
-        yield* armed(1);
         yield* TestClock.adjust("10 millis");
         yield* flip("note.template-conversion-pending");
         yield* TestClock.adjust("10 millis");

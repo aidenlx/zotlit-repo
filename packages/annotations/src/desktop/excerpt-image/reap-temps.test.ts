@@ -30,11 +30,13 @@ afterEach(async () => {
   await rm(parent, { recursive: true, force: true });
 });
 
+/** The test's now, in seconds since the epoch: every entry ages against it. */
 const NOW = 1_000_000_000;
 
 const HOUR = 60 * 60;
 const DAY = 24 * HOUR;
 
+/** An entry stamped `seconds` before {@link NOW}, with the Clock at NOW. */
 const entry = (name: string, seconds: number) =>
   Effect.gen(function* () {
     const path = join(directory, name);
@@ -52,8 +54,7 @@ layer(NodeFileSystem.layer)("reapExcerptTemps", (it) => {
       yield* entry("old.png", 8 * DAY);
       yield* entry("recent.png", 6 * DAY);
       yield* reapExcerptTemps({ parent });
-      const namesResult = yield* names;
-      expect(namesResult).toEqual(["recent.png"]);
+      expect(yield* names).toEqual(["recent.png"]);
     }),
   );
 
@@ -63,8 +64,7 @@ layer(NodeFileSystem.layer)("reapExcerptTemps", (it) => {
       yield* entry(".writing.part", 0);
       yield* entry("kept.png", 2 * HOUR);
       yield* reapExcerptTemps({ parent });
-      const namesResult = yield* names;
-      expect(namesResult).toEqual([".writing.part", "kept.png"]);
+      expect(yield* names).toEqual([".writing.part", "kept.png"]);
     }),
   );
 
@@ -72,12 +72,10 @@ layer(NodeFileSystem.layer)("reapExcerptTemps", (it) => {
     Effect.gen(function* () {
       yield* entry("image.png", 6 * DAY);
       yield* reapExcerptTemps({ parent });
-      const namesResult = yield* names;
-      expect(namesResult).toEqual(["image.png"]);
+      expect(yield* names).toEqual(["image.png"]);
       yield* TestClock.adjust("2 days");
       yield* reapExcerptTemps({ parent });
-      const agedNames = yield* names;
-      expect(agedNames).toEqual([]);
+      expect(yield* names).toEqual([]);
     }),
   );
 

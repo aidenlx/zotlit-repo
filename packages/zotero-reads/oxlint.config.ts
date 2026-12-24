@@ -1,28 +1,77 @@
-import type { DummyRuleMap } from "oxlint";
 import { defineConfig } from "oxlint";
 
-import baseConfig, { jsonWireText, promiseBridge } from "@zotlit/config/oxlint";
+import baseConfig, {
+  engineNodeOnlyOverride,
+  hostModulePattern,
+  testBaselineOverrides,
+} from "@zotlit/config/oxlint";
 import {
   pluginCodeJsPlugins,
   pluginCodeOverrides,
   pluginCodeRules,
-  pluginCodeSettings,
-  effectWrapperModules,
   pluginTestImports,
   runtimeImports,
+  withPatterns,
 } from "@zotlit/config/oxlint-plugin-code";
 
-const withoutWorkerLayer = (message: string): DummyRuleMap => ({
-  "zotlit-imports/no-restricted-module": [
-    "error",
-    {
-      modules: [
-        ...effectWrapperModules,
-        { files: ["**/packages/zotero-reads/src/worker/**"], message },
-      ],
-    },
+// Each layer of ZoteroReads has one home and one boundary. The contract and
+// the Worker's handlers are host-free: no Node built-in, `obsidian` or
+// `electron`, as in an engine package. The client loads on Obsidian Mobile:
+// the Obsidian kit, and no Node or Electron. The desktop host alone reads
+// Node and the desktop layer. A layer imports the layers below it only:
+// contract <- worker, client <- desktop.
+
+/** The plugin layers above the host-free base. */
+const pluginLayers = {
+  group: [
+    "@zotlit/obsidian-kit",
+    "@zotlit/obsidian-kit/**",
+    "@zotlit/obsidian-desktop",
+    "@zotlit/obsidian-desktop/**",
   ],
+  message:
+    "The contract and the Worker's handlers run on every host; take the host capability as a value or a service tag.",
+};
+const desktopModules = {
+  group: [
+    "electron",
+    "electron/**",
+    "@electron/remote",
+    "@electron/remote/**",
+    "@zotlit/db/client/node",
+    "@zotlit/obsidian-desktop",
+    "@zotlit/obsidian-desktop/**",
+  ],
+  message:
+    "The client loads on Obsidian Mobile, where Node and Electron are absent; desktop code belongs in src/desktop/.",
+};
+const layer = (names: string[], message: string) => ({
+  group: names.map((name) => `#${name}/**`),
+  message,
 });
+const aboveContract = layer(
+  ["worker", "client", "desktop", "__fixtures__"],
+  "The contract is the bottom layer of ZoteroReads; move the shared type here, or take the value as a parameter.",
+);
+const aboveWorker = layer(
+  ["client", "desktop", "__fixtures__"],
+  "The Worker's handlers import the contract only; the host passes its capabilities in.",
+);
+const aboveClient = layer(
+  ["worker", "desktop", "__fixtures__"],
+  "The client imports the contract only; the host passes its capabilities in.",
+);
+
+const hostFree = withPatterns(runtimeImports, [
+  hostModulePattern,
+  pluginLayers,
+]);
+const contractImports = withPatterns(hostFree, [aboveContract]);
+const workerImports = withPatterns(hostFree, [aboveWorker]);
+const clientImports = withPatterns(runtimeImports, [
+  desktopModules,
+  aboveClient,
+]);
 
 const NOT_TESTS = [
   "src/**/*.test.ts",
@@ -32,36 +81,34 @@ const NOT_TESTS = [
 
 export default defineConfig({
   extends: [baseConfig],
-  settings: pluginCodeSettings,
   jsPlugins: pluginCodeJsPlugins,
-  rules: pluginCodeRules(runtimeImports),
+  rules: {
+    ...pluginCodeRules(hostFree),
+    "import/no-nodejs-modules": "error",
+  },
   overrides: [
-    // the worker bootstrap embeds strings as JS literals, and the lookup scope and connection keys are JSON text of plain ids
-    jsonWireText([
-      "src/client/web-worker.ts",
-      "src/worker/citation-lookup.ts",
-      "src/worker/connection.ts",
-    ]),
-    // The Node scripts of this package run outside the Effect programs.
-    promiseBridge(["scripts/**"]),
-    {
-      // thrown inside worker reads and wrapped by toDbUnavailable, never an Effect failure
-      files: ["src/contract/snapshot/types.ts"],
-      rules: { "effecttsgo/extends-native-error": "off" },
-    },
     {
       files: ["src/contract/**"],
       excludeFiles: NOT_TESTS,
-      rules: withoutWorkerLayer(
-        "The contract is the bottom layer of ZoteroReads; move the shared type here, or take the value as a parameter.",
-      ),
+      rules: { "no-restricted-imports": ["error", contractImports] },
+    },
+    {
+      files: ["src/worker/**"],
+      excludeFiles: NOT_TESTS,
+      rules: { "no-restricted-imports": ["error", workerImports] },
     },
     {
       files: ["src/client/**"],
       excludeFiles: NOT_TESTS,
-      rules: withoutWorkerLayer(
-        "The client imports the contract only; the host passes its capabilities in.",
-      ),
+      rules: { "no-restricted-imports": ["error", clientImports] },
+    },
+    {
+      // The desktop host: Node, Electron and the desktop layer.
+      files: ["src/desktop/**"],
+      rules: {
+        "no-restricted-imports": ["error", runtimeImports],
+        "import/no-nodejs-modules": "off",
+      },
     },
     {
       // Test support serves the tests of every layer, over Node SQLite.
@@ -69,33 +116,44 @@ export default defineConfig({
       rules: { "no-restricted-imports": ["error", pluginTestImports] },
     },
     ...pluginCodeOverrides({ testImports: pluginTestImports }),
+    engineNodeOnlyOverride(["src/__fixtures__/**"]),
     {
-      // These adapters and tests create and stop their Workers themselves.
+      // These adapters own effect/rpc worker creation, shutdown and log
+      // transport.
       files: [
         "src/worker/serve.ts",
         "src/worker/worker-launch.ts",
         "src/client/worker-host.ts",
-        "src/client/web-worker.ts",
-        "src/desktop/replica-driver-node.test.ts",
-        "src/worker/replica-rebuild-opfs.browser-test.ts",
-        "src/__fixtures__/replica-rebuild-opfs.worker.ts",
       ],
       rules: { "zotlit-services/worker-rpc": "off" },
     },
     {
-      // A Worker has no Obsidian requestUrl, so the Web API source calls fetch.
-      files: ["src/worker/serve-web-api.ts"],
-      rules: { "obsidianmd/no-restricted-globals": "off" },
+      // Worker migration backlog: move snapshot integrity checks to effect/rpc,
+      // then remove this file from the list.
+      files: ["src/desktop/snapshot-integrity.ts"],
+      rules: { "zotlit-services/worker-rpc": "off" },
     },
     {
-      // The Item Query seed read runs synchronously inside the snapshot answer.
-      files: ["src/worker/snapshot/export.ts"],
-      rules: { "zotlit-services/no-default-runtime": "off" },
-    },
-    {
-      // @zotlit/db rows carry Temporal.Instant, and this codec codes it for the wire.
+      // @zotlit/db rows carry Temporal.Instant, the date type of the template
+      // contract, and instant-codec.ts codes it for the ZoteroReads wire.
       files: ["src/contract/instant-codec.ts"],
       rules: { "zotlit-services/temporal-in-effect": "off" },
     },
+    {
+      // Clock backlog: read time through Clock (`Clock.currentTimeMillis` or `DateTime.now` in Effect code; `instantClock(yield* Clock.Clock)` from `@zotlit/plugin-kernel/effect-clock.ts` for a non-Effect core), then remove the file from the list.
+      files: ["src/worker/citekey-snapshot.ts"],
+      rules: { "zotlit-services/clock-time": "off" },
+    },
+    {
+      // Effect tests written before the rule, in plain Vitest. A file moves
+      // off this list when its cases move to it.effect.
+      files: [
+        "src/worker/citation-lookup.test.ts",
+        "src/worker/connection.test.ts",
+        "src/desktop/source.test.ts",
+      ],
+      rules: { "zotlit-effect-tests/no-effect-run-in-test": "off" },
+    },
+    ...testBaselineOverrides("packages/zotero-reads"),
   ],
 });

@@ -1,3 +1,4 @@
+// The rendered Cited By Sidebar list.
 import type {
   CitationOccurrence,
   CitedByGroup,
@@ -5,14 +6,12 @@ import type {
 } from "#obsidian/citation-index/service.ts";
 import { useAtomSet, useAtomValue } from "@effect/atom-react";
 import { Keymap, prepareSimpleSearch } from "obsidian";
-import type { KeyboardEvent, ReactNode } from "react";
 import { useEffect, useMemo, useRef, useState } from "react";
+import type { KeyboardEvent, ReactNode } from "react";
 
-import { Notice } from "@zotlit/obsidian-kit/components/notice.tsx";
 import { IconButton } from "@zotlit/obsidian-kit/components/obsidian/icon-button.tsx";
 import { Icon } from "@zotlit/obsidian-kit/components/obsidian/icon.tsx";
 import { SearchInput } from "@zotlit/obsidian-kit/components/obsidian/search-input.tsx";
-import { PaneMessage } from "@zotlit/obsidian-kit/components/pane-state.tsx";
 import { SidebarToolbar } from "@zotlit/obsidian-kit/components/sidebar-toolbar.tsx";
 import { showInLibraryCommand } from "@zotlit/obsidian-kit/show-in-library.ts";
 import { cn, tooltipAttrs } from "@zotlit/obsidian-kit/utils.ts";
@@ -36,13 +35,6 @@ import {
   toggleSearch,
   useCitedByModel,
 } from "./model.ts";
-import type {
-  CitedByPreview,
-  ExpandDirection,
-  OccurrenceContext,
-  ReadyPreview,
-  SourceRange,
-} from "./store.ts";
 import {
   contextParts,
   EMPTY_CITED_BY_SNAPSHOT,
@@ -52,11 +44,20 @@ import {
   previewContexts,
   sortCitedByGroups,
 } from "./store.ts";
+import type {
+  CitedByPreview,
+  ExpandDirection,
+  OccurrenceContext,
+  ReadyPreview,
+  SourceRange,
+} from "./store.ts";
 
 import { activeCitedByAtom } from "#obsidian/citation-index/atoms.ts";
 
+/** Milliseconds between the last input change and the query it applies. */
 export const SEARCH_DEBOUNCE = 300;
 
+/** What an excerpt end that leaves out source text shows. */
 const ELLIPSIS = "…";
 
 export function CitedBy() {
@@ -106,6 +107,12 @@ export function CitedBy() {
   );
 }
 
+/**
+ * The results region: a Literature Note prompt, the final or in-progress
+ * empty state, or the source list, in that priority order. Keys on the raw
+ * `groups` emptiness (not `visibleGroups`) so a query that filters every
+ * group out still shows the (empty) results list rather than an empty state.
+ */
 function Results({
   activePath,
   coverage,
@@ -165,6 +172,11 @@ function Results({
   );
 }
 
+/**
+ * The native-looking nav header that carries the view-wide actions and the
+ * counts. Both counts describe the groups it receives, so a query narrows them
+ * with the list below.
+ */
 function Toolbar({
   occurrenceCount,
   paths,
@@ -192,11 +204,15 @@ function Toolbar({
     paths.length > 0 && paths.every((path) => collapsed.includes(path));
 
   return (
+    // Below the width where the icon row and both counts fit together, the
+    // counts take a row of their own at the end of it, under an icon row that
+    // centers itself the way the native header centers actions that stand
+    // alone.
     <SidebarToolbar className="zt:@container zt:flex-wrap zt:items-center">
       <SidebarToolbar.Actions className="zt:w-full zt:@3xs:w-auto zt:@3xs:flex-1 zt:@3xs:justify-start">
         <IconButton
           icon="list"
-          pressed={allCollapsed}
+          active={allCollapsed}
           data-cited-by-collapse-results
           {...tooltipAttrs(m.cited_by_collapse_results())}
           onClick={() =>
@@ -205,7 +221,7 @@ function Toolbar({
         />
         <IconButton
           icon="move-vertical"
-          pressed={moreContext}
+          active={moreContext}
           data-cited-by-show-more-context
           {...tooltipAttrs(m.cited_by_show_more_context())}
           onClick={() =>
@@ -229,7 +245,7 @@ function Toolbar({
         />
         <IconButton
           icon="search"
-          pressed={searchVisible}
+          active={searchVisible}
           data-cited-by-show-search
           {...tooltipAttrs(m.cited_by_show_search_filter())}
           onClick={() => setLayout(toggleSearch)}
@@ -257,6 +273,7 @@ function Toolbar({
   );
 }
 
+/** The hidden-by-default query field: focused on open, debounced on input. */
 function SearchFilter() {
   const setLayout = useAtomSet(useCitedByModel().layout);
   const search = useAtomValue(
@@ -265,6 +282,8 @@ function SearchFilter() {
   );
   const [text, setText] = useState(search);
   const field = useRef<HTMLDivElement>(null);
+  // The placeholder shows the name, so a hidden element carries it and the
+  // field takes no tooltip.
   const nameId = useUniqueId();
 
   useEffect(() => {
@@ -299,19 +318,22 @@ function SearchFilter() {
 
 function EmptyState({ children }: { children: ReactNode }) {
   return (
-    <PaneMessage size="compact" data-cited-by-empty>
+    <div
+      className="zt:mx-auto zt:my-2 zt:px-4 zt:py-6 zt:text-center zt:text-sm zt:text-faint"
+      data-cited-by-empty
+    >
       {children}
-    </PaneMessage>
+    </div>
   );
 }
 
-export interface CitedByStatus {
+interface CitedByStatus {
   key: string;
   message: string;
   warning: boolean;
 }
 
-export function citedByStatuses(
+function citedByStatuses(
   coverage: CitedBySnapshot["coverage"],
   resolution: CitedBySnapshot["resolution"],
 ): readonly CitedByStatus[] {
@@ -347,15 +369,16 @@ export function citedByStatuses(
 
 function StatusStrip({ statuses }: { statuses: readonly CitedByStatus[] }) {
   return (
-    <Notice variant="muted" className="zt:sticky zt:top-0 zt:z-1">
-      <div className="zt:flex zt:flex-col zt:gap-1">
-        {statuses.map(({ key, message, warning }) => (
-          <div className={cn(warning && "zt:text-(--text-warning)")} key={key}>
-            {message}
-          </div>
-        ))}
-      </div>
-    </Notice>
+    <div
+      className="zt:sticky zt:top-0 zt:z-1 zt:flex zt:flex-col zt:gap-1 zt:bg-muted zt:p-3 zt:ps-6 zt:text-sm zt:leading-snug"
+      role="status"
+    >
+      {statuses.map(({ key, message, warning }) => (
+        <div className={cn(warning && "zt:text-(--text-warning)")} key={key}>
+          {message}
+        </div>
+      ))}
+    </div>
   );
 }
 
@@ -449,7 +472,7 @@ function CitedBySource({
       </div>
       {!collapsed && (
         <ul
-          className="zt:mt-1 zt:mb-2 zt:overflow-hidden zt:rounded-(--radius-s) zt:bg-(--search-result-background) zt:text-xs zt:leading-(--line-height-tight) zt:text-(--text-muted) zt:shadow-outline zt:empty:hidden"
+          className="zt:mt-1 zt:mb-2 zt:overflow-hidden zt:rounded-(--radius-s) zt:bg-(--search-result-background) zt:text-xs zt:leading-(--line-height-tight) zt:text-(--text-muted) zt:shadow-[0_0_0_var(--border-width)_var(--background-modifier-border)] zt:empty:hidden"
           data-cited-by-cards
         >
           {preview.status === "unavailable" && (
@@ -478,6 +501,11 @@ function CitedBySource({
   );
 }
 
+/**
+ * One Citation Occurrence as a search-result card: the Citation Context with
+ * the citation highlighted inside it, selected on hover and on keyboard focus.
+ * A chevron on each clipped end reveals more of the citing note.
+ */
 function OccurrenceCard({
   context,
   group,
@@ -509,7 +537,7 @@ function OccurrenceCard({
       className={cn(
         "zt:group zt:relative zt:w-full zt:cursor-clickable zt:border-b-(length:--border-width) zt:border-(--background-modifier-border) zt:py-2 zt:ps-3 zt:pe-5 zt:whitespace-pre-wrap zt:[unicode-bidi:plaintext] zt:last:border-b-0",
         "zt:hover:bg-(--text-selection) zt:hover:text-(--text-normal)",
-        "zt:focus-visible:rounded-sm zt:focus-visible:bg-(--text-selection) zt:focus-visible:text-(--text-normal) zt:focus-visible:shadow-focus-inset",
+        "zt:focus-visible:rounded-sm zt:focus-visible:bg-(--text-selection) zt:focus-visible:text-(--text-normal) zt:focus-visible:shadow-[inset_0_0_0_var(--input-border-width-focus)_var(--background-modifier-border-focus)]",
         context.status === "unavailable" &&
           "zt:text-(--text-error) zt:hover:text-(--text-error) zt:focus-visible:text-(--text-error)",
       )}
@@ -563,6 +591,11 @@ function OccurrenceCard({
   );
 }
 
+/**
+ * The chevron that reveals the logical chunk next to one excerpt. It rides the
+ * end edge of its card, out of view until the pointer or keyboard focus
+ * reaches the card, the way Obsidian's own search results present it.
+ */
 function ExpandContext({
   direction,
   group,
@@ -585,7 +618,9 @@ function ExpandContext({
   return (
     <span
       className={cn(
-        "zt:absolute zt:end-0.5 zt:z-1 zt:flex zt:cursor-clickable zt:rounded-sm zt:px-0.75 zt:py-px zt:text-faint zt:opacity-0 zt:hover:bg-(--background-modifier-hover) zt:hover:text-(--text-normal)",
+        "zt:absolute zt:end-0.5 zt:z-1 zt:flex zt:cursor-clickable zt:rounded-sm zt:px-[3px] zt:py-px zt:text-faint zt:opacity-0 zt:hover:bg-(--background-modifier-hover) zt:hover:text-(--text-normal)",
+        // Out of reach as well as out of view, so a card click stays a card
+        // click until the chevron shows itself.
         "zt:pointer-events-none zt:group-focus-within:pointer-events-auto zt:group-focus-within:opacity-100 zt:group-hover:pointer-events-auto zt:group-hover:opacity-100",
         before ? "zt:top-0.5" : "zt:bottom-0.5",
       )}
@@ -617,13 +652,20 @@ function activateWithKeyboard(event: KeyboardEvent<HTMLElement>): void {
   event.currentTarget.click();
 }
 
+/** Activation that stays with the control, leaving its card's own alone. */
 function activateNestedWithKeyboard(event: KeyboardEvent<HTMLElement>): void {
   if (event.key !== "Enter" && event.key !== " ") return;
   event.stopPropagation();
   activateWithKeyboard(event);
 }
 
-export function filterGroups(
+/**
+ * The groups one query keeps: a matching note path keeps the group whole,
+ * otherwise the group keeps only occurrences whose Citation Context matches.
+ * Every group is tested, collapsed ones included, because their text is
+ * already loaded; filtering never reads a file itself.
+ */
+function filterGroups(
   groups: readonly CitedByGroup[],
   options: {
     search: string;
@@ -658,9 +700,7 @@ export function filterGroups(
   return kept;
 }
 
-export function duplicateNoteNames(
-  groups: readonly CitedByGroup[],
-): Set<string> {
+function duplicateNoteNames(groups: readonly CitedByGroup[]): Set<string> {
   const counts = new Map<string, number>();
   for (const { path } of groups) {
     const name = noteName(path);
@@ -671,7 +711,7 @@ export function duplicateNoteNames(
   );
 }
 
-export function sourceLabel(
+function sourceLabel(
   path: string,
   options: { activePath: string | null; duplicateNames: ReadonlySet<string> },
 ): string {

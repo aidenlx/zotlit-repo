@@ -1,4 +1,5 @@
-import type { Exit } from "effect";
+// The Language Pack Lifecycle for ZotLit: locale resolution, consent, device
+// cache, and download of the pack compiled from this release's Messages.
 import {
   Context,
   Effect,
@@ -13,6 +14,7 @@ import {
   Stream,
   SubscriptionRef,
 } from "effect";
+import type { Exit } from "effect";
 import { HttpClient, HttpClientError } from "effect/http";
 
 import {
@@ -22,53 +24,49 @@ import {
 } from "@zotlit/obsidian-i18n";
 import type {
   LanguagePackRestartNotice,
-  LanguagePackRuntime,
   LanguagePackSituation,
-  LocaleCatalog,
+  LocaleKeys,
   PackSource,
   RemotePackInfo,
 } from "@zotlit/obsidian-i18n";
 import { DeviceStorage } from "@zotlit/obsidian-kit/obsidian-device-storage.ts";
 import { ObsidianEnv } from "@zotlit/obsidian-kit/obsidian-env.ts";
 import {
+  RELEASE_ORIGIN,
+  resourceReleaseUrl,
+} from "@zotlit/plugin-kernel/constants.ts";
+import {
   bridgeLog,
   withLogCategory,
 } from "@zotlit/plugin-kernel/effect-log.ts";
 import { resolvePluginLocale } from "@zotlit/plugin-kernel/i18n/locale.ts";
-import {
-  releaseOrigin,
-  resourceReleaseUrl,
-} from "@zotlit/plugin-kernel/worker/release-url.ts";
+import { catalog } from "@zotlit/plugin-messages/catalog.ts";
+import { runtime } from "@zotlit/plugin-messages/runtime.ts";
 
 export type { LanguagePackRestartNotice, LanguagePackSituation };
 
-export interface LanguagePackIdentity {
-  readonly catalog: LocaleCatalog;
-  readonly runtime: LanguagePackRuntime;
-  readonly namespace: string;
-  readonly repository: string;
-}
+/** A locale ZotLit's Messages compile to. */
+export type Locale = LocaleKeys<
+  typeof catalog.baseLocale,
+  typeof catalog.packs
+>;
 
+const NAMESPACE = "zotlit";
 const CONSENT_ACCEPTED = "accepted";
 const CONSENT_DECLINED = "declined";
 
-const packCacheKeyPrefix = (namespace: string): string =>
-  `${namespace}:i18n:pack:`;
-const consentKeyPrefix = (namespace: string): string =>
-  `${namespace}:i18n:consent:`;
-const packCacheKey = (
-  namespace: string,
-  pluginVersion: string,
-  locale: string,
-): string => `${packCacheKeyPrefix(namespace)}${pluginVersion}:${locale}`;
-const consentKey = (namespace: string, locale: string): string =>
-  `${consentKeyPrefix(namespace)}${locale}`;
+const packCacheKey = (pluginVersion: string, locale: string): string =>
+  `${NAMESPACE}:i18n:pack:${pluginVersion}:${locale}`;
+const consentKey = (locale: string): string =>
+  `${NAMESPACE}:i18n:consent:${locale}`;
 
+/** No pack ships for the resolved locale, so there is nothing to install. */
 export class NoLanguagePack extends Schema.TaggedError<
   NoLanguagePack,
   { readonly brand: unique symbol }
 >()("NoLanguagePack", { message: Schema.String }) {}
 
+/** The device storage under Obsidian's `loadLocalStorage` threw. */
 export class LanguagePackStorageFailed extends Schema.TaggedError<
   LanguagePackStorageFailed,
   { readonly brand: unique symbol }
@@ -77,20 +75,18 @@ export class LanguagePackStorageFailed extends Schema.TaggedError<
   cause: Schema.Defect(),
 }) {}
 
+/**
+ * The download failed: no connection, a status outside 2xx, or a body that is
+ * not a valid pack for the locale.
+ */
 export class LanguagePackDownloadFailed extends Schema.TaggedError<
   LanguagePackDownloadFailed,
   { readonly brand: unique symbol }
 >()("LanguagePackDownloadFailed", {
   message: Schema.String,
+  /** The pack comes from a newer lineage than this build reads: update the plugin. */
   updateNeeded: Schema.Boolean,
   cause: Schema.optional(Schema.Defect()),
-}) {}
-
-class CachedPackRejected extends Schema.TaggedError<
-  CachedPackRejected,
-  { readonly brand: unique symbol }
->()("CachedPackRejected", {
-  cause: Schema.Defect(),
 }) {}
 
 export type LanguagePackInstallError =
@@ -98,20 +94,43 @@ export type LanguagePackInstallError =
   | LanguagePackStorageFailed
   | LanguagePackDownloadFailed;
 
+/** The Language Pack Lifecycle for the language Obsidian runs in. */
 export class LanguagePack extends Context.Service<
   LanguagePack,
   {
-    readonly locale: string;
-    readonly plugin: string;
+    readonly locale: Locale;
+    /**
+     * The resolved language's Endonym, for copy that names the Language
+     * Pack's language. Falls back to {@link locale} for a language outside
+     * Obsidian's display set.
+     */
     readonly endonym: string;
     readonly situation: Effect.Effect<LanguagePackSituation>;
+    /** The current situation, then each one after it. */
     readonly changes: Stream.Stream<LanguagePackSituation>;
+    /**
+     * The one door onto a download: records accepted consent, downloads, and
+     * caches. A call while a download is in flight joins it. A reset
+     * interrupts the download, and so every install joined to it.
+     */
     readonly install: Effect.Effect<
       LanguagePackRestartNotice,
       LanguagePackInstallError
     >;
+    /** Records declined consent, moving `offered` to `installable`. Does nothing without a remote pack. */
     readonly decline: Effect.Effect<void, LanguagePackStorageFailed>;
+    /**
+     * Drops every locale's device cache and consent record for this build, so
+     * the next start offers a fresh install. A pack applied at startup keeps
+     * running until the app restarts; an in-flight download is interrupted
+     * before it is cached.
+     */
     readonly reset: Effect.Effect<void, LanguagePackStorageFailed>;
+    /**
+     * The outcome of the consented refresh that startup began, awaited
+     * whenever it is read, also after the refresh ended. None when startup
+     * began no refresh.
+     */
     readonly refresh: Option.Option<
       Effect.Effect<
         Exit.Exit<LanguagePackRestartNotice, LanguagePackInstallError>
@@ -120,32 +139,44 @@ export class LanguagePack extends Context.Service<
   }
 >()("zotlit/language-pack/LanguagePack") {}
 
+/** What startup found on the device, before the plugin's services build. */
 export interface LanguagePackStartup {
-  readonly identity: LanguagePackIdentity;
   readonly pluginVersion: string;
-  readonly plugin: string;
-  readonly locale: string;
+  readonly locale: Locale;
   readonly endonym: string;
+  /** Absent when no pack ships for the locale. */
   readonly remote?: {
     readonly pack: RemotePackInfo;
     readonly url: string;
+    /**
+     * `installed`: the cached pack is running. `refresh`: consent stands but
+     * this release's pack is not cached yet. `declined` and `offered` follow
+     * the consent record.
+     */
     readonly found: "installed" | "refresh" | "declined" | "offered";
   };
 }
 
-const packSource = (repository: string, pluginVersion: string): PackSource =>
+/**
+ * ZotLit's release policy: Language Packs are assets of the Resource Release
+ * pinned to the running plugin version, so a build downloads the pack compiled
+ * from its own message set.
+ *
+ * @see docs/adr/0019-runtime-assets-ship-on-a-parallel-resource-release.md
+ */
+const packSource = (pluginVersion: string): PackSource =>
   typeof __LANGUAGE_PACK_DEV_SERVER__ === "string"
     ? {
         baseUrl: __LANGUAGE_PACK_DEV_SERVER__,
         origin: new URL(__LANGUAGE_PACK_DEV_SERVER__).host,
       }
     : {
-        baseUrl: resourceReleaseUrl(repository, pluginVersion),
-        origin: releaseOrigin(repository),
+        baseUrl: resourceReleaseUrl(pluginVersion),
+        origin: RELEASE_ORIGIN,
       };
 
+/** The device storage, failing as the Language Pack where Obsidian throws. */
 const deviceStorage = (storage: DeviceStorage["Service"]) => ({
-  keys: Effect.mapError(storage.keys, ({ cause }) => storageFailed(cause)),
   load: (key: string) =>
     Effect.mapError(storage.load(key), ({ cause }) => storageFailed(cause)),
   save: (key: string, value: unknown) =>
@@ -155,55 +186,47 @@ const deviceStorage = (storage: DeviceStorage["Service"]) => ({
 });
 
 const storageFailed = (cause: unknown) =>
-  LanguagePackStorageFailed.make({
+  new LanguagePackStorageFailed({
     message: Error.isError(cause) ? cause.message : String(cause),
     cause,
   });
 
+/**
+ * Point the message runtime at Obsidian's language and apply the pack cached
+ * for it, before any copy shows. Runs ahead of the service graph, since the
+ * plugin's first notices (an old installer, a service that failed to start)
+ * already read `m.*`. A storage read that throws fails startup.
+ */
 export const startLanguagePack = Effect.fn("LanguagePack.start")(function* (
-  identity: LanguagePackIdentity,
   pluginVersion: string,
-  plugin: string,
 ) {
-  const { catalog, runtime, namespace, repository } = identity;
-  const deviceStorageResult = yield* DeviceStorage;
-  const storage = deviceStorage(deviceStorageResult);
+  const storage = deviceStorage(yield* DeviceStorage);
   const { language } = yield* ObsidianEnv;
   runtime.reset();
-  const context = yield* Effect.context();
+  // The message runtime is synchronous: its diagnostics log through this
+  // context's loggers.
   runtime.setLogger(
-    bridgeLog({ runSync: Effect.runSyncWith(context) }, "i18n"),
+    bridgeLog({ runSync: Effect.runSyncWith(yield* Effect.context()) }, "i18n"),
   );
-  const locale = resolvePluginLocale(language, catalog);
+  const locale = resolvePluginLocale(language);
+  // Applied before any situation is observable, so the consent copy a
+  // first-run user reads is already in their language with no pack installed.
   runtime.setTargetLocale(locale);
   const endonym = languageEndonym(language) ?? locale;
-  const remote =
+  const remote: { fileName: string } | undefined =
     locale === catalog.baseLocale ? undefined : catalog.packs[locale];
   yield* Effect.logInfo(
     "Language Pack startup: Obsidian language resolved to a locale",
   ).pipe(
-    Effect.annotateLogs({
-      namespace,
-      language,
-      locale,
-      endonym,
-      pluginVersion,
-      remote,
-    }),
+    Effect.annotateLogs({ language, locale, endonym, pluginVersion, remote }),
   );
   if (remote === undefined) {
     yield* Effect.logInfo(
       "No Language Pack ships for the locale; using the bundled base pack",
     ).pipe(Effect.annotateLogs({ locale }));
-    return {
-      identity,
-      pluginVersion,
-      plugin,
-      locale,
-      endonym,
-    } satisfies LanguagePackStartup;
+    return { pluginVersion, locale, endonym } satisfies LanguagePackStartup;
   }
-  const source = packSource(repository, pluginVersion);
+  const source = packSource(pluginVersion);
   const pack: RemotePackInfo = {
     fileName: remote.fileName,
     origin: source.origin,
@@ -213,21 +236,18 @@ export const startLanguagePack = Effect.fn("LanguagePack.start")(function* (
     found: NonNullable<LanguagePackStartup["remote"]>["found"],
   ) =>
     ({
-      identity,
       pluginVersion,
-      plugin,
       locale,
       endonym,
       remote: { pack, url, found },
     }) satisfies LanguagePackStartup;
 
-  const cacheKey = packCacheKey(namespace, pluginVersion, locale);
+  const cacheKey = packCacheKey(pluginVersion, locale);
   const cached = yield* storage.load(cacheKey);
   if (typeof cached === "string") {
-    const applied = yield* Effect.try({
-      try: () => validateLanguagePack(cached, { expectedLocale: locale }),
-      catch: (cause) => CachedPackRejected.make({ cause }),
-    }).pipe(
+    const applied = yield* Effect.try(() =>
+      validateLanguagePack(cached, { expectedLocale: locale }),
+    ).pipe(
       Effect.tapError((error) =>
         Effect.logWarning("Discarding the cached Language Pack").pipe(
           Effect.annotateLogs({ cacheKey, locale, error }),
@@ -244,7 +264,7 @@ export const startLanguagePack = Effect.fn("LanguagePack.start")(function* (
     }
   }
 
-  const consent = yield* storage.load(consentKey(namespace, locale));
+  const consent = yield* storage.load(consentKey(locale));
   yield* Effect.logDebug("No cached Language Pack; read the consent").pipe(
     Effect.annotateLogs({ cacheKey, consent }),
   );
@@ -266,6 +286,7 @@ export const startLanguagePack = Effect.fn("LanguagePack.start")(function* (
   return started("offered");
 }, withLogCategory("i18n"));
 
+/** Storage behind a remote pack; {@link situationOf} projects it into the public union. */
 interface PackRecord {
   readonly state: "installed" | "cached" | "none";
   readonly downloading: boolean;
@@ -284,31 +305,37 @@ const situationOf =
 
 const UNAVAILABLE: LanguagePackSituation = { kind: "unavailable" };
 
+/**
+ * The lifecycle from where {@link startLanguagePack} left it: a consented
+ * refresh downloads in the background on the layer's Scope, which interrupts
+ * a download still running at unload.
+ */
 export function layerLanguagePack(
   startup: LanguagePackStartup,
 ): Layer.Layer<LanguagePack, never, DeviceStorage | HttpClient.HttpClient> {
   return Layer.effect(
     LanguagePack,
     Effect.gen(function* () {
-      const deviceStorageResult = yield* DeviceStorage;
-      const storage = deviceStorage(deviceStorageResult);
+      const storage = deviceStorage(yield* DeviceStorage);
       const http = yield* HttpClient.HttpClient;
-      const { identity, pluginVersion, plugin, locale, endonym, remote } =
-        startup;
-      const { namespace } = identity;
+      const { pluginVersion, locale, endonym, remote } = startup;
 
+      /**
+       * Clears the device cache and consent of every locale the catalog
+       * ships, not just the resolved one: a device that changed Obsidian
+       * language still holds the packs it consented to before. Cache keys
+       * are version-scoped, so this reaches the running build's packs; other
+       * releases' caches are already unreachable.
+       */
       const clearStoredPacks = Effect.gen(function* () {
-        const packPrefix = packCacheKeyPrefix(namespace);
-        const consentPrefix = consentKeyPrefix(namespace);
-        const removedKeys = (yield* storage.keys).filter(
-          (key) => key.startsWith(packPrefix) || key.startsWith(consentPrefix),
-        );
-        for (const key of removedKeys) {
-          yield* storage.save(key, null);
+        const locales = Object.keys(catalog.packs);
+        for (const packLocale of locales) {
+          yield* storage.save(packCacheKey(pluginVersion, packLocale), null);
+          yield* storage.save(consentKey(packLocale), null);
         }
         yield* Effect.logInfo(
-          "Reset Language Packs: cleared stored packs and consent",
-        ).pipe(Effect.annotateLogs({ namespace, removedKeys }));
+          "Reset Language Packs: cleared the cache and consent of every locale",
+        ).pipe(Effect.annotateLogs({ locales, pluginVersion }));
       });
       const asReset = <E>(effect: Effect.Effect<void, E>) =>
         effect.pipe(
@@ -321,23 +348,24 @@ export function layerLanguagePack(
         yield* Effect.addFinalizer(() => PubSub.shutdown(situation.pubsub));
         return LanguagePack.of({
           locale,
-          plugin,
           endonym,
           situation: SubscriptionRef.get(situation),
           changes: SubscriptionRef.changes(situation),
           install: Effect.fail(
-            NoLanguagePack.make({
+            new NoLanguagePack({
               message: `No Language Pack ships for locale ${locale}`,
             }),
           ),
           decline: Effect.void,
+          // The bundled base pack is always live, so only other locales'
+          // leftovers are there to clear.
           reset: asReset(clearStoredPacks),
           refresh: Option.none(),
         });
       }
 
       const { pack, url, found } = remote;
-      const cacheKey = packCacheKey(namespace, pluginVersion, locale);
+      const cacheKey = packCacheKey(pluginVersion, locale);
       const record = yield* SubscriptionRef.make<PackRecord>({
         state: found === "installed" ? "installed" : "none",
         downloading: false,
@@ -345,6 +373,7 @@ export function layerLanguagePack(
       });
       yield* Effect.addFinalizer(() => PubSub.shutdown(record.pubsub));
       const layerScope = yield* Scope.Scope;
+      // One download at a time: starting, joining, and resetting take turns.
       const turn = yield* Semaphore.make(1);
       const inFlight = yield* Ref.make(
         Option.none<
@@ -353,10 +382,10 @@ export function layerLanguagePack(
       );
 
       const downloadFailed = (error: unknown) =>
-        Schema.is(LanguagePackDownloadFailed)(error) ||
-        Schema.is(LanguagePackStorageFailed)(error)
+        error instanceof LanguagePackDownloadFailed ||
+        error instanceof LanguagePackStorageFailed
           ? error
-          : LanguagePackDownloadFailed.make({
+          : new LanguagePackDownloadFailed({
               message: Error.isError(error) ? error.message : String(error),
               updateNeeded:
                 error instanceof LanguagePackSchemaVersionError &&
@@ -366,6 +395,7 @@ export function layerLanguagePack(
 
       const fetchPack = http.get(url).pipe(
         Effect.mapError((error) =>
+          // The transport's own error names the failure, as `requestUrl` did.
           downloadFailed(
             HttpClientError.isHttpClientError(error) &&
               Error.isError(error.reason.cause)
@@ -383,7 +413,7 @@ export function layerLanguagePack(
                 Effect.andThen(
                   status < 200 || status >= 300
                     ? Effect.fail(
-                        LanguagePackDownloadFailed.make({
+                        new LanguagePackDownloadFailed({
                           message: `${url} responded ${status}`,
                           updateNeeded: false,
                         }),
@@ -408,6 +438,8 @@ export function layerLanguagePack(
           try: () => validateLanguagePack(text, { expectedLocale: locale }),
           catch: (error) => downloadFailed(error),
         });
+        // A reset interrupts the download before this point or after it,
+        // never between the write and the state it implies.
         yield* Effect.uninterruptible(
           storage.save(cacheKey, text).pipe(
             Effect.andThen(
@@ -449,6 +481,7 @@ export function layerLanguagePack(
         withLogCategory("i18n"),
       );
 
+      /** The download in flight, started when there is none. */
       const startDownload = turn.withPermits(1)(
         Effect.gen(function* () {
           const running = yield* Ref.get(inFlight);
@@ -464,12 +497,10 @@ export function layerLanguagePack(
         }),
       );
 
-      const refreshFiber =
-        found === "refresh" ? yield* startDownload : undefined;
       const refresh =
-        refreshFiber === undefined
-          ? Option.none()
-          : Option.some(Fiber.await(refreshFiber));
+        found === "refresh"
+          ? Option.some(Fiber.await(yield* startDownload))
+          : Option.none();
 
       const install = Effect.gen(function* () {
         const running = yield* Ref.get(inFlight);
@@ -477,17 +508,16 @@ export function layerLanguagePack(
           yield* Effect.logInfo("Recording Language Pack consent").pipe(
             Effect.annotateLogs({ locale }),
           );
-          yield* storage.save(consentKey(namespace, locale), CONSENT_ACCEPTED);
+          yield* storage.save(consentKey(locale), CONSENT_ACCEPTED);
         }
-        const startDownloadResult = yield* startDownload;
-        return yield* Fiber.join(startDownloadResult);
+        return yield* Fiber.join(yield* startDownload);
       }).pipe(withLogCategory("i18n"), Effect.withSpan("LanguagePack.install"));
 
       const decline = Effect.gen(function* () {
         yield* Effect.logInfo("Language Pack install declined").pipe(
           Effect.annotateLogs({ locale }),
         );
-        yield* storage.save(consentKey(namespace, locale), CONSENT_DECLINED);
+        yield* storage.save(consentKey(locale), CONSENT_DECLINED);
         yield* SubscriptionRef.update(record, (current) => ({
           ...current,
           offer: false,
@@ -500,6 +530,10 @@ export function layerLanguagePack(
             const running = yield* Ref.get(inFlight);
             if (Option.isSome(running)) yield* Fiber.interrupt(running.value);
             yield* clearStoredPacks;
+            // A pack downloaded this session was never applied, so clearing
+            // its cache returns the lifecycle to "none"; one applied at
+            // startup stays "installed" because it keeps running until the
+            // app restarts.
             yield* SubscriptionRef.update(record, (current) => ({
               ...current,
               state: current.state === "cached" ? "none" : current.state,
@@ -512,7 +546,6 @@ export function layerLanguagePack(
       const situation = situationOf(pack);
       return LanguagePack.of({
         locale,
-        plugin,
         endonym,
         situation: Effect.map(SubscriptionRef.get(record), (current) =>
           situation(current),

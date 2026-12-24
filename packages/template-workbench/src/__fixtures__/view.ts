@@ -1,18 +1,15 @@
+// Test host translating the old boundary fixtures to Effect service fakes.
 import { Context, Effect, Layer, Stream } from "effect";
-import type { App, TAbstractFile, TFile } from "obsidian";
+import * as Atom from "effect/reactivity/Atom";
+import type { App } from "obsidian";
 import { onTestFinished } from "vitest";
 
 import { testNotifier } from "@zotlit/obsidian-kit/__fixtures__/notifier.ts";
-import { obsidianEvents } from "@zotlit/obsidian-kit/effect-obsidian-events.ts";
-import { loadedTextFileView } from "@zotlit/obsidian-kit/live-text.ts";
 import { Notifier } from "@zotlit/obsidian-kit/notifier.ts";
 import type { MetadataEvent } from "@zotlit/obsidian-kit/obsidian-metadata-cache.ts";
 import { MetadataCache } from "@zotlit/obsidian-kit/obsidian-metadata-cache.ts";
 import { Vault } from "@zotlit/obsidian-kit/obsidian-vault.ts";
-import {
-  RevealLeafFailed,
-  Workspace,
-} from "@zotlit/obsidian-kit/obsidian-workspace.ts";
+import { Workspace } from "@zotlit/obsidian-kit/obsidian-workspace.ts";
 import type { ViewServices } from "@zotlit/obsidian-kit/view-atoms.ts";
 import { makeViewRegistry } from "@zotlit/obsidian-kit/view-atoms.ts";
 import { stubService } from "@zotlit/plugin-kernel/__fixtures__/service-stub.ts";
@@ -21,14 +18,16 @@ import type { SubscriptionRuntime } from "@zotlit/plugin-kernel/effect-stream.ts
 import { vaultError } from "@zotlit/plugin-kernel/vault-errors.ts";
 import type { ZoteroPrefSnapshot } from "@zotlit/plugin-services/core/zotero-pref/service.ts";
 import { ZoteroPref } from "@zotlit/plugin-services/core/zotero-pref/service.ts";
-import type { ItemLookupHandle } from "@zotlit/plugin-services/obsidian/item-lookup/handle.ts";
 import { ItemLookup } from "@zotlit/plugin-services/obsidian/item-lookup/service.ts";
-import type { SearchState } from "@zotlit/plugin-services/obsidian/item-lookup/search-state.ts";
 import type { SearchOptions } from "@zotlit/plugin-services/obsidian/item-lookup/service.ts";
 import { PluginSettings } from "@zotlit/plugin-services/obsidian/settings/service.ts";
+import type { ItemSnapshot } from "@zotlit/workbench/snapshot";
+import { chooseItem, setPreview } from "@zotlit/workbench/ui";
 import type {
   WorkbenchHost,
-} from "#obsidian/workbench-ui/index.tsx";
+  WorkbenchItemChoice,
+  WorkbenchPreviewSettings,
+} from "@zotlit/workbench/ui";
 import { ZoteroReads } from "@zotlit/zotero-reads/client/service.ts";
 import type {
   ZoteroReadLease,
@@ -41,6 +40,7 @@ import type {
   BatchMatches,
   MatchItem,
 } from "@zotlit/notes/core/profile-selection/item-matches.ts";
+import { Customize } from "#desktop/local-bridge/customize.ts";
 import { NoteWriteAborted } from "@zotlit/notes/obsidian/note-feature/errors.ts";
 import type { NoteFeatureHandle } from "@zotlit/notes/desktop/note-feature/operations.ts";
 import { NoteFeature } from "@zotlit/notes/desktop/note-feature/service.ts";
@@ -50,16 +50,15 @@ import type { TemplateDataDeps } from "@zotlit/notes/desktop/template/data.ts";
 import type { TemplateOperations } from "@zotlit/notes/obsidian/template/service.ts";
 import { Template } from "@zotlit/notes/obsidian/template/service.ts";
 import type { ExplorerViewDeps } from "#desktop/data-explorer/view.tsx";
-import type { PreviewRenderDeps } from "#desktop/view/preview/render.ts";
+import type { NativeRenderDeps } from "#desktop/view/preview/render.ts";
 
 import type { WorkbenchActionServices } from "#desktop/editor/actions.ts";
-import type { TemplateWorkbenchDeps } from "#desktop/view/view.tsx";
+import type { TemplateWorkbenchDeps, TemplateWorkbenchView } from "#desktop/view/view.tsx";
 type TemplateFixture = TemplateOperations & {
   readonly "compile-status-changed": Stream.Stream<void>;
 };
 type ZoteroReadsFixture = {
   state: ZoteroReadsState["state"];
-  served?: boolean;
   reads: ZoteroReads["Service"]["reads"];
   acquireRead(): Promise<ZoteroReadLease>;
   changed: Stream.Stream<void>;
@@ -72,25 +71,19 @@ type ZoteroReadsFixture = {
 
 export type WorkbenchHostDeps = Omit<
   ExplorerViewDeps,
-  "pluginVersion" | "registry" | "itemLookup"
+  "pluginVersion" | "registry"
 > &
   TemplateDataDeps & {
-    itemLookup: Pick<
-      ItemLookupHandle,
-      "search" | "openSession" | "open" | "state"
-    >;
     services?: {
       template?: Template["Service"];
       profile?: Profile["Service"];
       zoteroReads?: ZoteroReads["Service"];
-      searchStates?: Stream.Stream<SearchState>;
     };
     app?: App;
     runtime: SubscriptionRuntime;
     zoteroReads: Pick<
       ZoteroReadsFixture,
       | "state"
-      | "served"
       | "reads"
       | "changed"
       | "degraded"
@@ -103,6 +96,10 @@ export type WorkbenchHostDeps = Omit<
   } & {
     zoteroPref: Pick<ZoteroPrefSnapshot, "dataDir">;
     noteFeature?: Pick<NoteFeatureHandle, "updateNote">;
+    /**
+     * ZotLit Query, which tests the Match of a Profile on a real Item and names
+     * the custom fields a condition reads.
+     */
     query?: {
       matches(
         items: readonly MatchItem[],
@@ -112,7 +109,7 @@ export type WorkbenchHostDeps = Omit<
       customFieldNames(signal: AbortSignal): Promise<readonly string[]>;
     };
     render?: WorkbenchHost["render"];
-    previewRender?: PreviewRenderDeps;
+    nativePreview?: NativeRenderDeps;
     pluginVersion?: string;
     templates: Pick<TemplateFixture, "javascriptTemplatesEnabled"> &
       Pick<
@@ -140,11 +137,17 @@ export type WorkbenchHostDeps = Omit<
     >;
   };
 
+/**
+ * The services a Workbench launch runs with: `notifier`, and a vault, a
+ * workspace, the Customize flow and the Profile service whose members each
+ * test supplies when its launch reads them.
+ */
 export function workbenchActionContext(
   notifier: Notifier["Service"] = testNotifier().service,
   services: {
     vault?: Partial<Vault["Service"]>;
     workspace?: Partial<Workspace["Service"]>;
+    customize?: Partial<Customize["Service"]>;
     profile?: Partial<Profile["Service"]>;
   } = {},
 ): Context.Context<WorkbenchActionServices> {
@@ -158,6 +161,10 @@ export function workbenchActionContext(
       stubService<Workspace["Service"]>("Workspace", services.workspace ?? {}),
     ),
     Context.add(
+      Customize,
+      stubService<Customize["Service"]>("Customize", services.customize ?? {}),
+    ),
+    Context.add(
       Profile,
       stubService<Profile["Service"]>("Profile", services.profile ?? {}),
     ),
@@ -168,8 +175,11 @@ export function makeWorkbenchHost<Unread = never>(
   input: Partial<WorkbenchHostDeps> = {},
   options: {
     metadata?: Stream.Stream<MetadataEvent>;
+    /**
+     * The view services the test leaves unread. A host's test passes its own:
+     * the host's program registers more view services than this package.
+     */
     unread?: Layer.Layer<Unread>;
-    workspace?: Partial<Workspace["Service"]>;
   } = {},
 ) {
   const deps = stubService<WorkbenchHostDeps>("WorkbenchHostDeps", {
@@ -178,7 +188,7 @@ export function makeWorkbenchHost<Unread = never>(
     services: undefined,
     profile: undefined,
     noteFeature: undefined,
-    previewRender: undefined,
+    nativePreview: undefined,
     render: undefined,
     pluginVersion: undefined,
     query: undefined,
@@ -271,7 +281,6 @@ export function makeWorkbenchHost<Unread = never>(
   });
   const dbState = () => ({
     state: deps.zoteroReads.state,
-    ...("served" in deps.zoteroReads && { served: deps.zoteroReads.served }),
     error: null,
     moved: false,
     dbFileMissing: false,
@@ -289,6 +298,7 @@ export function makeWorkbenchHost<Unread = never>(
   ).pipe(
     Context.add(Template, deps.services?.template ?? template),
     Context.add(Notifier, testNotifier().service),
+    // The Item search over the test's lookup handle.
     Context.add(
       ItemLookup,
       stubService<ItemLookup["Service"]>("ItemLookup", {
@@ -303,14 +313,6 @@ export function makeWorkbenchHost<Unread = never>(
               Effect.promise(() => session.search(query, opts)),
           }),
         ),
-        state: Effect.sync(() => deps.itemLookup.state()),
-        stateChanges: deps.services?.searchStates
-          ? Stream.concat(
-              Stream.fromEffect(Effect.sync(() => deps.itemLookup.state())),
-              deps.services.searchStates,
-            )
-          : Stream.never,
-        open: (target) => Effect.sync(() => deps.itemLookup.open(target)),
       }),
     ),
     Context.add(Profile, deps.services?.profile ?? profile),
@@ -371,25 +373,11 @@ export function makeWorkbenchHost<Unread = never>(
       MetadataCache,
       stubService<MetadataCache["Service"]>("MetadataCache", {
         changes: options.metadata ?? Stream.empty,
-        fileCache: (file) =>
-          Effect.sync(() => deps.app!.metadataCache.getFileCache(file)),
       }),
     ),
     Context.add(
       Vault,
       stubService<Vault["Service"]>("Vault", {
-        changes: deps.previewRender
-          ? Stream.unwrap(
-              Effect.gen(function* () {
-                const events = yield* obsidianEvents<{ modify: [TAbstractFile] }>();
-                yield* events.on("modify", deps.previewRender!.app.vault, "modify");
-                return Stream.map(events.stream, ({ args: [file] }) => ({
-                  _tag: "modify" as const,
-                  file,
-                }));
-              }),
-            )
-          : Stream.empty,
         getFileByPath: (path) =>
           Effect.sync(() => deps.app!.vault.getFileByPath(path)),
         read: (file) =>
@@ -402,12 +390,14 @@ export function makeWorkbenchHost<Unread = never>(
     Context.add(
       NoteFeature,
       stubService<NoteFeature["Service"]>("NoteFeature", {
+        // The service's write runs to its end once started; a rejection is
+        // what the note operation's write stopped on.
         updateNote: (file, options) =>
           Effect.uninterruptible(
             Effect.tryPromise({
               try: () => deps.noteFeature!.updateNote(file, options),
               catch: (cause) =>
-                NoteWriteAborted.make({ path: file.path, cause }),
+                new NoteWriteAborted({ path: file.path, cause }),
             }),
           ),
       }),
@@ -415,37 +405,7 @@ export function makeWorkbenchHost<Unread = never>(
     Context.add(
       Workspace,
       stubService<Workspace["Service"]>("Workspace", {
-        requestSaveLayout: Effect.sync(() => {
-          deps.app!.workspace.requestSaveLayout();
-        }),
-        trigger: (name, ...args) =>
-          Effect.sync(() => deps.app!.workspace.trigger(name, ...args)),
-        revealLeaf: (leaf) =>
-          Effect.tryPromise({
-            try: () => deps.app!.workspace.revealLeaf(leaf),
-            catch: (cause) =>
-              RevealLeafFailed.make({ message: String(cause), cause }),
-          }),
-        setActiveLeaf: (leaf, options) =>
-          Effect.sync(() => deps.app!.workspace.setActiveLeaf(leaf, options)),
-        changes: Stream.unwrap(
-          Effect.gen(function* () {
-            const events = yield* obsidianEvents<{ preview: [TFile, string] }>();
-            yield* events.on("preview", deps.app!.workspace, "quick-preview");
-            return Stream.map(events.stream, ({ args: [file, source] }) => ({
-              _tag: "quick-preview" as const,
-              file,
-              source,
-            }));
-          }),
-        ),
-        loadedTextView: (file, exclude) =>
-          Effect.sync(() => loadedTextFileView(deps.app!, file, exclude)),
         getLeaf: (pane) => Effect.sync(() => deps.app!.workspace.getLeaf(pane)),
-        rootSplit: Effect.sync(() => deps.app!.workspace.rootSplit),
-        leavesOfType: (type) =>
-          Effect.sync(() => deps.app!.workspace.getLeavesOfType(type)),
-        ...options.workspace,
       }),
     ),
   );
@@ -457,6 +417,8 @@ export function makeWorkbenchHost<Unread = never>(
     ),
     stack,
   );
+  // The context holds every view service of the program that runs the test;
+  // a host's test supplies the services this package does not know.
   const registry = makeViewRegistry(
     runtime.runSync(Effect.context<never>()) as Context.Context<ViewServices>,
     { idleTTL: 0 },
@@ -472,7 +434,7 @@ export function makeWorkbenchHost<Unread = never>(
     own: (close: () => void | Promise<void>) => owners.push(close),
     deps: {
       registry,
-      previewRender: deps.previewRender,
+      nativePreview: deps.nativePreview,
       render: deps.render,
       pluginVersion: deps.pluginVersion,
       itemLookup: deps.itemLookup,
@@ -480,4 +442,38 @@ export function makeWorkbenchHost<Unread = never>(
       bridge: deps.bridge,
     } satisfies TemplateWorkbenchDeps,
   };
+}
+
+/** The view state a Template Workbench View's leaf holds. */
+export const viewState = (view: TemplateWorkbenchView) =>
+  view.registry.get(view.model.view);
+
+/** Makes `item` the leaf's choice, as a chooser does. */
+export const setViewItem = (
+  view: TemplateWorkbenchView,
+  item: WorkbenchItemChoice | null,
+) => view.registry.update(view.model.view, chooseItem(item));
+
+/** The leaf's render state, as its tabs read it. */
+export const renderState = (view: TemplateWorkbenchView) =>
+  view.registry.get(view.workbench.scheduler.state);
+
+/** Renders the draft now, as Run does. */
+export const runRender = (view: TemplateWorkbenchView) =>
+  view.registry.set(view.workbench.scheduler.run, undefined);
+
+/** Chooses the Sample Item `snapshot` is, under the preview settings given. */
+export function chooseSample(
+  view: TemplateWorkbenchView,
+  snapshot: ItemSnapshot,
+  settings: Partial<WorkbenchPreviewSettings> = {},
+) {
+  if (snapshot.provenance.kind !== "sample")
+    throw new Error("A Sample Item has sample provenance.");
+  const id = `sample:${snapshot.provenance.id}`;
+  Atom.batch(() => {
+    view.registry.update(view.workbench.choices, setPreview(settings));
+    if (view.registry.get(view.model.view).item?.id !== id)
+      setViewItem(view, { id, title: snapshot.item.title });
+  });
 }

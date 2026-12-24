@@ -1,3 +1,4 @@
+// @vitest-environment happy-dom
 import type { ReferencesHost } from "#__fixtures__/references.ts";
 import type { Inline, Inlines } from "#core/pandoc/ast.ts";
 import type {
@@ -7,9 +8,13 @@ import type {
 import type { BibliographyRenderOutcome } from "#obsidian/pandoc/render-cache.ts";
 import type { BibliographyRenderResult } from "#obsidian/pandoc/render-cache.ts";
 import type { TFile } from "obsidian";
+import type { App, WorkspaceLeaf } from "obsidian";
+import { act } from "preact/test-utils";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+import { stubService } from "@zotlit/plugin-kernel/__fixtures__/service-stub.ts";
 import { FIELD_CITATION_STYLE } from "@zotlit/plugin-kernel/constants.ts";
+import * as m from "@zotlit/plugin-messages/messages.ts";
 import { lookupAnswer } from "@zotlit/zotero-reads/__fixtures__/citation-lookup.ts";
 import {
   inProcessReadsService,
@@ -18,8 +23,7 @@ import {
 import type { TestReads } from "@zotlit/zotero-reads/__fixtures__/reads.ts";
 import { ZoteroReads } from "@zotlit/zotero-reads/client/service.ts";
 
-import type { ReferencesModel } from "./model.ts";
-import { holdReferencesModel, makeReferencesModel } from "./model.ts";
+import { ReferencesView } from "./view.tsx";
 
 import { makeReferencesHost } from "#__fixtures__/references.ts";
 import { citationOutcome } from "#obsidian/citation-index/outcome.ts";
@@ -30,6 +34,18 @@ type RenderedBibliography = Extract<
   { kind: "held" }
 >;
 
+vi.mock(
+  "@zotlit/obsidian-kit/components/obsidian/icon-button.tsx",
+  async () => {
+    const { createElement } = await import("react");
+    return {
+      IconButton: ({ icon, ...props }: { icon: string }) =>
+        createElement("button", { ...props, "data-icon": icon }),
+    };
+  },
+);
+
+/** The one cited work: a book in My Library, signed in as user 1. */
 const SEED = `
   insert into libraries (libraryID, type, version, clientVersion)
     values (1, 'user', 1, 1);
@@ -42,7 +58,18 @@ const SEED = `
   insert into itemData (itemID, fieldID, valueID) values (1, 1, 1);
 `;
 
+/** The CSL id the book's citation data carries. */
 const BOOK_CSL_ID = "http://zotero.org/users/1/items/BKRV2345";
+
+class TestReferencesView extends ReferencesView {
+  open(): Promise<void> {
+    return this.onOpen();
+  }
+
+  close(): Promise<void> {
+    return this.onClose();
+  }
+}
 
 const citationSet: DocumentCitationSet = {
   sources: new Map(),
@@ -77,6 +104,7 @@ const citationSet: DocumentCitationSet = {
   errors: [],
 };
 
+/** One flow of plain words, the way pandoc splits text into Str and Space. */
 function words(text: string): Inlines {
   return text
     .split(" ")
@@ -117,9 +145,9 @@ function failedHeldOutcome(): RenderedBibliography {
   };
 }
 
-let model: ReferencesModel;
-let releaseModel: (() => void) | undefined;
+let view: TestReferencesView | undefined;
 let renders: PromiseWithResolvers<BibliographyRenderOutcome>[] = [];
+/** The render requests a test has answered. */
 let answered = new Set<PromiseWithResolvers<BibliographyRenderOutcome>>();
 let scans: PromiseWithResolvers<DocumentCitationSet>[] = [];
 let activeFile: TFile;
@@ -138,13 +166,18 @@ const onActiveLeafChange = () => {
 const onMetadataChanged = () =>
   host.metadataCache.change(activeFile, { frontmatter });
 
-function copyState() {
-  return host.registry.get(model.state).copy;
+function copyAction(): HTMLElement {
+  return view!.contentEl.querySelector<HTMLElement>(
+    "[data-references-copy-bibliography]",
+  )!;
 }
 
+/** The newest render request, once it arrived and is still unanswered. */
 async function pendingRender(): Promise<
   PromiseWithResolvers<BibliographyRenderOutcome>
 > {
+  // A reload reads the database before it asks for the render, and the test
+  // cannot name when that read lands.
   return await vi.waitFor(() => {
     const render = renders.at(-1);
     if (!render || answered.has(render))
@@ -153,43 +186,54 @@ async function pendingRender(): Promise<
   });
 }
 
+/** Answer the newest render request and let the pane paint its answer. */
 async function finishRender(
   outcome: RenderedBibliography = renderedOutcome(),
 ): Promise<void> {
   const render = await pendingRender();
   answered.add(render);
-  render.resolve(outcome);
-  await render.promise;
-  await vi.waitFor(() =>
-    expect(host.registry.get(model.loaded).waiting).toBe(false),
-  );
+  await act(async () => {
+    render.resolve(outcome);
+    await render.promise;
+    await vi.waitFor(() =>
+      expect(host.registry.get(view!.model.loaded).waiting).toBe(false),
+    );
+  });
 }
 
+/**
+ * Answer the citation-set read the newest rescan is waiting on. A new set
+ * reloads the list, which ends in a render request; that request is the
+ * completion signal.
+ */
 async function finishScan(
   set: DocumentCitationSet = citationSet,
 ): Promise<void> {
   const before = renders.length;
-  const joined = await reads!.runtime.runPromise(
-    ZoteroReads.use((db) => readReferenceSources(db, set.citations)),
-  );
-  scans.at(-1)!.resolve({
-    ...set,
-    ...joined,
-    citations: set.citations.map((c) => ({
-      ...c,
-      outcome: citationOutcome(c, joined),
-    })),
-  });
-  await vi.waitFor(() => {
-    if (renders.length === before)
-      throw new Error("The rescan has not reloaded the list");
+  await act(async () => {
+    const joined = await reads!.runtime.runPromise(
+      ZoteroReads.use((db) => readReferenceSources(db, set.citations)),
+    );
+    scans.at(-1)!.resolve({
+      ...set,
+      ...joined,
+      citations: set.citations.map((c) => ({
+        ...c,
+        outcome: citationOutcome(c, joined),
+      })),
+    });
+    await vi.waitFor(() => {
+      if (renders.length === before)
+        throw new Error("The rescan has not reloaded the list");
+    });
   });
 }
 
+/** Follow another note, which the pane learns of before its rescan answers. */
 async function followOtherNote(): Promise<void> {
   activeFile = otherFile;
   const previous = scans.at(-1);
-  onActiveLeafChange();
+  await act(() => onActiveLeafChange());
   await vi.waitFor(() => expect(scans.at(-1)).not.toBe(previous));
 }
 
@@ -204,68 +248,94 @@ beforeEach(async () => {
   otherFile = host.vault.add("notes/estuary.md");
   otherFile.extension = "md";
   reads = inProcessReadsService(memoryOpener(() => SEED).open);
-  model = makeReferencesModel();
-  releaseModel = holdReferencesModel(host.registry, model);
+  const app = stubService<App>("App", {
+    scope: stubService<App["scope"]>("Scope", {}),
+    workspace: stubService<App["workspace"]>("Workspace", {
+      getActiveFile: () => host.workspace.getActiveFile(),
+    }),
+  });
+  const leaf = stubService<WorkspaceLeaf>("WorkspaceLeaf", {
+    updateHeader: vi.fn(),
+  });
+  Object.defineProperty(leaf, "app", { value: app });
+  view = new TestReferencesView(leaf, {
+    app,
+    registry: host.registry,
+    openSettings: () => undefined,
+    openStyleSettings: () => undefined,
+  });
+  document.body.append(view.contentEl);
+  await act(async () => {
+    await view!.open();
+  });
   await vi.waitFor(() => expect(scans.length).toBeGreaterThan(0));
   await finishScan();
 });
 
 afterEach(async () => {
-  releaseModel?.();
-  releaseModel = undefined;
+  await act(() => view?.close());
+  view = undefined;
   await host?.close();
   await reads?.[Symbol.asyncDispose]();
   reads = undefined;
+  document.body.replaceChildren();
 });
 
 describe("ReferencesView copy readiness", () => {
   it("offers the copy action once the current render completes", async () => {
-    expect(copyState()).toEqual({ kind: "blocked", reason: "pending" });
+    expect(copyAction().hasAttribute("disabled")).toBe(true);
 
     await finishRender();
 
-    expect(copyState()).toMatchObject({ kind: "ready" });
+    expect(copyAction().getAttribute("aria-label")).toBe("Copy bibliography");
+    expect(copyAction().hasAttribute("disabled")).toBe(false);
   });
 
   it("takes copy back while the retained entries stay on screen", async () => {
     await finishRender();
 
-    onDbChanged();
+    await act(() => onDbChanged());
     await pendingRender();
 
-    expect(host.registry.get(model.state).entries).toHaveLength(1);
-    expect(copyState()).toEqual({ kind: "blocked", reason: "pending" });
+    expect(view!.contentEl.textContent).toContain("Rivers, A. (2020).");
+    expect(copyAction().getAttribute("aria-label")).toBe(
+      "Wait for the references to finish formatting",
+    );
+    expect(copyAction().hasAttribute("disabled")).toBe(true);
 
     await finishRender();
 
-    expect(copyState()).toMatchObject({ kind: "ready" });
+    expect(copyAction().hasAttribute("disabled")).toBe(false);
   });
 
   it("takes copy back but keeps the entries when the held renders go stale", async () => {
     await finishRender();
 
-    onInvalidated();
+    await act(() => onInvalidated());
     await pendingRender();
 
-    expect(host.registry.get(model.state).entries).toHaveLength(1);
-    expect(copyState()).toEqual({ kind: "blocked", reason: "pending" });
+    // Stale entries stay on screen while the fresh render replaces them, so
+    // a Zotero refresh that changes nothing never flashes the minimal list.
+    expect(view!.contentEl.textContent).toContain("Rivers, A. (2020).");
+    expect(copyAction().hasAttribute("disabled")).toBe(true);
 
     await finishRender();
 
-    expect(copyState()).toMatchObject({ kind: "ready" });
+    expect(copyAction().hasAttribute("disabled")).toBe(false);
   });
 
   it("keeps held entries visible when their replacement fails", async () => {
     await finishRender();
 
-    onDbChanged();
+    await act(() => onDbChanged());
     await pendingRender();
     await finishRender(failedHeldOutcome());
 
-    const state = host.registry.get(model.state);
-    expect(state.entries).toHaveLength(1);
-    expect(state.formattingFailed).toBe(true);
-    expect(copyState()).toEqual({ kind: "blocked", reason: "failed" });
+    expect(view!.contentEl.textContent).toContain("Rivers, A. (2020).");
+    expect(view!.contentEl.textContent).toContain(
+      m.references_format_failed_title(),
+    );
+    expect(copyAction().hasAttribute("disabled")).toBe(true);
   });
 
   it("clears entries when the document selects another style", async () => {
@@ -273,35 +343,38 @@ describe("ReferencesView copy readiness", () => {
     frontmatter = { [FIELD_CITATION_STYLE]: "new-style" };
 
     const previous = scans.at(-1);
-    onMetadataChanged();
+    await act(() => onMetadataChanged());
     await vi.waitFor(() => expect(scans.at(-1)).not.toBe(previous));
     await finishScan();
 
-    expect(host.registry.get(model.state).entries).toMatchObject([
-      { kind: "summary", source: { summary: "Field notes" } },
-    ]);
-    expect(copyState()).toEqual({ kind: "blocked", reason: "pending" });
+    expect(view!.contentEl.textContent).not.toContain("Rivers, A. (2020).");
+    expect(copyAction().hasAttribute("disabled")).toBe(true);
   });
 
   it("takes copy back the moment the pane follows another note", async () => {
     await finishRender();
-    expect(copyState()).toMatchObject({ kind: "ready" });
+    expect(copyAction().hasAttribute("disabled")).toBe(false);
 
     await followOtherNote();
 
-    expect(copyState()).toEqual({ kind: "blocked", reason: "pending" });
+    expect(copyAction().getAttribute("aria-label")).toBe(
+      "Wait for the references to finish formatting",
+    );
+    expect(copyAction().hasAttribute("disabled")).toBe(true);
   });
 
   it("offers the new note its own copy once its rescan and render land", async () => {
     await finishRender();
     await followOtherNote();
 
+    // The note cites the same works, which leaves the list on screen as it is
+    // and still hands copy over to the note that now owns it.
     await finishScan();
-    expect(copyState()).toEqual({ kind: "blocked", reason: "pending" });
+    expect(copyAction().hasAttribute("disabled")).toBe(true);
 
     await finishRender();
 
-    expect(copyState()).toMatchObject({ kind: "ready" });
+    expect(copyAction().hasAttribute("disabled")).toBe(false);
   });
 
   it("keeps copy out of reach when the previous note's render lands", async () => {
@@ -309,11 +382,12 @@ describe("ReferencesView copy readiness", () => {
 
     await finishRender();
 
-    expect(copyState()).toEqual({ kind: "blocked", reason: "pending" });
+    expect(copyAction().hasAttribute("disabled")).toBe(true);
   });
 });
 
 describe("ReferencesView citekey resolution", () => {
+  /** One citation whose key the resolution snapshot answers nothing for. */
   const unresolvedSet: DocumentCitationSet = {
     sources: new Map(),
     presentKeys: new Set(),
@@ -351,43 +425,53 @@ describe("ReferencesView citekey resolution", () => {
     await finishRender();
     await followOtherNote();
     citekeyResolution = "failed";
-    scans.at(-1)!.reject(new Error("lookup unavailable"));
-    await vi.waitFor(() =>
-      expect(host.registry.get(model.scanned).waiting).toBe(false),
-    );
+    await act(async () => {
+      scans.at(-1)!.reject(new Error("lookup unavailable"));
+      await Promise.resolve();
+    });
     const failedScan = scans.at(-1);
     citekeyResolution = "fresh";
-    onCitedByInvalidated();
+    await act(() => onCitedByInvalidated());
     await vi.waitFor(() => expect(scans.at(-1)).not.toBe(failedScan));
-    scans.at(-1)!.resolve({ ...citationSet, citations: [] });
+    await act(async () => {
+      scans.at(-1)!.resolve({ ...citationSet, citations: [] });
+    });
     await vi.waitFor(() =>
-      expect(host.registry.get(model.state).entries).toEqual([]),
+      expect(view!.contentEl.textContent).not.toContain("Field notes"),
     );
+    expect(view!.contentEl.textContent).not.toContain("Field notes");
   });
 
   it("returns the pending label to a verdict when a rebuild settles unchanged", async () => {
     const previous = scans.at(-1);
-    host.index.emit({ type: "membership-changed" });
+    await act(() => host.index.emit({ type: "membership-changed" }));
     await vi.waitFor(() => expect(scans.at(-1)).not.toBe(previous));
     await finishScan(unresolvedSet);
 
+    // No snapshot has settled before this reload reads it.
     citekeyResolution = null;
     host.setLookup("pending");
-    onDbChanged();
+    await act(() => onDbChanged());
     await pendingRender();
-    expect(host.registry.get(model.state).citekeyResolution).toBeNull();
-    expect(host.registry.get(model.state).entries).toMatchObject([
-      { kind: "unresolved", citekey: "ghost2024" },
-    ]);
-
-    citekeyResolution = "fresh";
-    onCitedByInvalidated();
-    await vi.waitFor(() =>
-      expect(host.registry.get(model.state).citekeyResolution).toBe("fresh"),
+    expect(view!.contentEl.textContent).toContain(
+      m.references_citekey_pending({ citekey: "ghost2024" }),
     );
 
-    expect(host.registry.get(model.state).entries).toMatchObject([
-      { kind: "unresolved", citekey: "ghost2024" },
-    ]);
+    // The rebuild settles with the maps unchanged, so no resolution-changed
+    // event follows — only the state flip the settle announces.
+    citekeyResolution = "fresh";
+    await act(() => onCitedByInvalidated());
+    await vi.waitFor(() =>
+      expect(view!.contentEl.textContent).toContain(
+        m.references_citekey_unresolved({ citekey: "ghost2024" }),
+      ),
+    );
+
+    expect(view!.contentEl.textContent).toContain(
+      m.references_citekey_unresolved({ citekey: "ghost2024" }),
+    );
+    expect(view!.contentEl.textContent).not.toContain(
+      m.references_citekey_pending({ citekey: "ghost2024" }),
+    );
   });
 });

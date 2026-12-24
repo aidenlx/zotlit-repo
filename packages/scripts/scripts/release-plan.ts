@@ -1,5 +1,13 @@
 #!/usr/bin/env node
 import type { Product } from "#release/lines";
+// The plan job of release.yml: which products a push to `stable` publishes.
+//   node packages/scripts/scripts/release-plan.ts
+// Prints `obsidian=true|false` and `zotero=true|false` on stdout, for
+// $GITHUB_OUTPUT, and the reason for each on stderr. It reads the app
+// versions from the checkout and the tags from the remote `origin`.
+//
+// It runs before any dependency is installed, so it imports Node builtins
+// and lib/release/{lines,plan}.ts alone.
 import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";

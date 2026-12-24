@@ -1,30 +1,21 @@
-import {
-  itemHydrationSizes,
-  getItemsByKey,
-  resolveIndexedKeyLibrary,
-} from "@zotlit/db";
-import type { Item, ZoteroDatabase } from "@zotlit/db";
-import { onlineReadLimits } from "@zotlit/shared/worker-memory";
+// Live Items for Indexed Keys: the read `ItemsByIndexedKeys`, `WorkLabels`, and Item Index hydration share.
+import { getItemsByKey, resolveIndexedKeyLibrary } from "@zotlit/db";
+import type { GroupIDMemo, Item, ZoteroDatabase } from "@zotlit/db";
 import { parseIndexedKey } from "@zotlit/zotero-types/keys";
 
-import { ReadTooLarge } from "#contract/db-unavailable.ts";
-
-const smallerPage = (maximumItemKeys: number) =>
-  ReadTooLarge.make({
-    reason: maximumItemKeys === 0 ? "record" : "request",
-    maximumItemKeys,
-  });
-
-function groupKeys(
+/**
+ * Live items for Indexed Keys, keyed by Indexed Key in request order. Each
+ * Library the keys span resolves once and reads its items through
+ * `getItemsByKey`: one cached keyed read per Library.
+ */
+export function itemsByIndexedKeys(
   client: ZoteroDatabase,
   indexedKeys: readonly string[],
-  budgetBytes?: number,
-) {
-  if (budgetBytes !== undefined) {
-    const maxKeys = onlineReadLimits.hydrationKeys;
-    if (indexedKeys.length > maxKeys) throw smallerPage(maxKeys);
-  }
+): Map<string, Item> {
   const libraryByGroupID = new Map<number | null, number | null>();
+  // The group of each resolved Library, so hydration skips the group read.
+  const groupIDMemo: GroupIDMemo = new Map();
+  // Each requested spelling (`g7` or `g007`) with the Library and item key it resolves to.
   const requested: { indexedKey: string; libraryID: number; key: string }[] =
     [];
   const keysByLibrary = new Map<number, string[]>();
@@ -39,72 +30,20 @@ function groupKeys(
     }
     const libraryID = libraryByGroupID.get(parsed.groupID);
     if (libraryID == null) continue;
+    groupIDMemo.set(libraryID, parsed.groupID);
     requested.push({ indexedKey, libraryID, key: parsed.key });
     const keys = keysByLibrary.get(libraryID);
     if (keys) keys.push(parsed.key);
     else keysByLibrary.set(libraryID, [parsed.key]);
-  }
-  return { requested, keysByLibrary };
-}
-
-function pageCosts(
-  client: ZoteroDatabase,
-  grouped: ReturnType<typeof groupKeys>,
-) {
-  const costs = new Map<number, Map<string, number>>();
-  for (const [libraryID, keys] of grouped.keysByLibrary) {
-    costs.set(
-      libraryID,
-      new Map(
-        itemHydrationSizes(client, libraryID, keys).map((row) => [
-          row.key,
-          Number(row.bytes),
-        ]),
-      ),
-    );
-  }
-  const sizes = new Map<string, number>();
-  for (const { indexedKey, libraryID, key } of grouped.requested) {
-    const bytes = costs.get(libraryID)?.get(key);
-    if (bytes !== undefined) sizes.set(indexedKey, bytes);
-  }
-  return sizes;
-}
-
-export function hydrationPageCosts(
-  client: ZoteroDatabase,
-  indexedKeys: readonly string[],
-  budgetBytes?: number,
-) {
-  return pageCosts(client, groupKeys(client, indexedKeys, budgetBytes));
-}
-
-export function itemsByIndexedKeys(
-  client: ZoteroDatabase,
-  indexedKeys: readonly string[],
-  budgetBytes?: number,
-): Map<string, Item> {
-  const grouped = groupKeys(client, indexedKeys, budgetBytes);
-  const { requested, keysByLibrary } = grouped;
-  if (budgetBytes !== undefined) {
-    let estimated = 0;
-    for (const bytes of pageCosts(client, grouped).values()) estimated += bytes;
-    if (estimated > onlineReadLimits.hydrationBytes)
-      throw smallerPage(
-        indexedKeys.length === 1
-          ? 0
-          : Math.max(1, Math.floor(indexedKeys.length / 2)),
-      );
   }
   const found = new Map<number, Map<string, Item>>();
   for (const [libraryID, keys] of keysByLibrary) {
     found.set(
       libraryID,
       new Map(
-        getItemsByKey(client, keys, { libraryID }).map((item) => [
-          item.key,
-          item,
-        ]),
+        getItemsByKey(client, keys, { libraryID, memo: groupIDMemo }).map(
+          (item) => [item.key, item],
+        ),
       ),
     );
   }

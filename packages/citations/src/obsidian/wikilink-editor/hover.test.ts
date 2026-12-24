@@ -1,62 +1,62 @@
-import type { EditorStateConfig, Text } from "@codemirror/state";
 // @vitest-environment happy-dom
-import { EditorState, StateEffect, StateField } from "@codemirror/state";
-import type { DecorationSet } from "@codemirror/view";
-import { Decoration, EditorView } from "@codemirror/view";
+import { EditorState } from "@codemirror/state";
+import { EditorView } from "@codemirror/view";
 import { describe, expect, it, vi } from "vitest";
 
 import { lookupAnswer } from "@zotlit/zotero-reads/__fixtures__/citation-lookup.ts";
 
-const { editorMode, tokenClassNodeProp } = vi.hoisted(() => ({
-  editorMode: { livePreview: true },
+const { livePreview, tokenClassNodeProp } = vi.hoisted(() => ({
+  livePreview: vi.fn(() => true),
   tokenClassNodeProp: {},
 }));
 
+vi.mock(
+  "@zotlit/obsidian-kit/editor-decoration.ts",
+  async (importOriginal) => ({
+    ...(await importOriginal<
+      typeof import("@zotlit/obsidian-kit/editor-decoration.ts")
+    >()),
+    livePreviewOf: livePreview,
+  }),
+);
+
 vi.mock("@codemirror/language", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@codemirror/language")>();
-  const treeOf = (state: EditorState) => ({
-    length: state.doc.length,
-    iterate: ({ enter }: { enter: (node: object) => void }) => {
-      const text = state.doc.toString();
-      const nodes = [];
-      for (let at = text.indexOf("[["); at !== -1;) {
-        const closing = text.indexOf("]]", at);
-        if (closing === -1) break;
-        nodes.push(
-          { from: at, to: at + 2, classes: ["formatting-link-start"] },
-          { from: at + 2, to: closing, classes: ["hmd-internal-link"] },
-          {
-            from: closing,
-            to: closing + 2,
-            classes: ["formatting-link-end"],
-          },
-        );
-        at = text.indexOf("[[", closing);
-      }
-      for (const node of nodes) {
-        enter({
-          ...node,
-          type: {
-            prop: (property: unknown) =>
-              property === tokenClassNodeProp
-                ? node.classes.join(" ")
-                : undefined,
-          },
-        });
-      }
-    },
-  });
-  const trees = new WeakMap<Text, ReturnType<typeof treeOf>>();
   return {
     ...actual,
     tokenClassNodeProp,
-    syntaxTree: (state: EditorState) => {
-      const prior = trees.get(state.doc);
-      if (prior) return prior;
-      const tree = treeOf(state);
-      trees.set(state.doc, tree);
-      return tree;
-    },
+    syntaxTree: (state: EditorState) => ({
+      length: state.doc.length,
+      iterate: ({ enter }: { enter: (node: object) => void }) => {
+        const text = state.doc.toString();
+        const nodes = [];
+        for (let at = text.indexOf("[["); at !== -1;) {
+          const closing = text.indexOf("]]", at);
+          if (closing === -1) break;
+          nodes.push(
+            { from: at, to: at + 2, classes: ["formatting-link-start"] },
+            { from: at + 2, to: closing, classes: ["hmd-internal-link"] },
+            {
+              from: closing,
+              to: closing + 2,
+              classes: ["formatting-link-end"],
+            },
+          );
+          at = text.indexOf("[[", closing);
+        }
+        for (const node of nodes) {
+          enter({
+            ...node,
+            type: {
+              prop: (property: unknown) =>
+                property === tokenClassNodeProp
+                  ? node.classes.join(" ")
+                  : undefined,
+            },
+          });
+        }
+      },
+    }),
   };
 });
 
@@ -72,26 +72,19 @@ vi.mock("obsidian", async (importOriginal) => {
       }),
       update: (value: unknown) => value,
     }),
-    editorLivePreviewField: StateField.define({
-      create: () => editorMode.livePreview,
-      update: (value) => value,
-    }),
   };
 });
 
 import type { DocumentCitations } from "#obsidian/citation-text/present.ts";
 import type { CitationHoverRequest } from "#obsidian/citekey-navigation/index.ts";
 import type { HoverPreferences } from "#obsidian/citekey-navigation/index.ts";
-import { Keymap, editorInfoField, editorLivePreviewField } from "obsidian";
+import { Keymap, editorInfoField } from "obsidian";
 
 import type { Held } from "@zotlit/plugin-services/core/query-client/service.ts";
 import type { Settings } from "@zotlit/plugin-services/core/settings/schema.ts";
 import { heldCitekeyOf } from "@zotlit/zotero-reads/contract/citation-lookup.ts";
 
-import {
-  wikilinkDecorationsChanged,
-  wikilinkEditorExtension,
-} from "./extension.ts";
+import { wikilinkEditorExtension } from "./extension.ts";
 
 import { lookupObservation } from "#__fixtures__/citation-index/citation-lookup.ts";
 import { occurrences, rendered } from "#__fixtures__/citation-text.ts";
@@ -111,6 +104,7 @@ const OTHER_NOTE = {
   citationKey: "other",
 };
 
+/** One Citation the hovered document holds formatted text for. */
 function heldText(
   source: string,
   works: string[],
@@ -122,16 +116,15 @@ function heldText(
   ] as const;
 }
 
-function harness(
-  doc: string,
-  overrides: Partial<Settings> = {},
-  editor: Pick<EditorStateConfig, "extensions" | "selection"> = {},
-) {
+function harness(doc: string, overrides: Partial<Settings> = {}) {
   const requests: CitationHoverRequest[] = [];
+  /** Every gesture Obsidian's own delegated listeners would have answered. */
   const native: MouseEvent[] = [];
+  /** Every note a gesture on the rendered Citation asked to open. */
   const opened: [citekey: string, pane: unknown][] = [];
   let settings: Readonly<Settings> = { ...defaults, ...overrides };
   let hover: HoverPreferences = hoverPreferences(settings);
+  // Rebuilt on demand, the way a fresh read replaces the held document value.
   const hold = (value: DocumentCitations): Held<DocumentCitations> => ({
     value,
     status: "fresh",
@@ -171,11 +164,8 @@ function harness(
     parent: document.body,
     state: EditorState.create({
       doc,
-      selection: editor.selection,
       extensions: [
         editorInfoField,
-        editorLivePreviewField,
-        editor.extensions ?? [],
         wikilinkEditorExtension({
           literatureNote: (linkpath, _sourcePath, lookup) => {
             const note =
@@ -219,23 +209,28 @@ function harness(
       ],
     }),
   });
+  // The delegated `mouseover` and `click` Obsidian hangs above the editor
+  // element, which a gesture the popover answers never reaches.
   view.dom.addEventListener("mouseover", (event) => native.push(event));
   view.dom.addEventListener("click", (event) => native.push(event));
 
+  // happy-dom lays nothing out, so the coordinate lookup the caret is placed
+  // from is the one thing stood in for.
   vi.spyOn(view, "posAtCoords").mockReturnValue(2);
 
   return {
-    view,
     requests,
     native,
     opened,
     selection: () => view.state.selection.main,
     citation: () => view.dom.querySelector<HTMLElement>(".zt-citation"),
+    /** Hovers the rendered Citation, as the pointer entering it does. */
     hover: () => {
       view.dom
         .querySelector(".zt-citation")
         ?.dispatchEvent(new MouseEvent("mouseover", { bubbles: true }));
     },
+    /** Clicks the rendered Citation, and answers with the event it sent. */
     click: (init: MouseEventInit = {}) => {
       const event = new MouseEvent("click", {
         bubbles: true,
@@ -245,11 +240,13 @@ function harness(
       view.dom.querySelector(".zt-citation")?.dispatchEvent(event);
       return event;
     },
+    /** Answers the way the named settings do, from now on. */
     setSettings: (next: Partial<Settings>) => {
       settings = { ...defaults, ...next };
       hover = hoverPreferences(settings);
-      view.dispatch({ effects: wikilinkDecorationsChanged.of(undefined) });
+      view.dispatch({});
     },
+    /** Moves and refreshes the Citation from a fresh read. */
     redraw: () => {
       held = hold(citations(7));
       view.dispatch({ changes: { from: 0, insert: "Before " } });
@@ -257,109 +254,6 @@ function harness(
     [Symbol.dispose]: () => view.destroy(),
   };
 }
-
-describe("wikilinkEditorExtension reveal in a freshly opened note", () => {
-  const link = "[[literatures/example#cite:locator=7]]";
-
-  it("keeps the first Citation formatted until a transaction sets the selection", () => {
-    using editor = harness(link, {}, { selection: { anchor: 0 } });
-    const { view } = editor;
-    view.focus();
-    expect(view.hasFocus).toBe(true);
-    expect(editor.selection().anchor).toBe(0);
-    view.dispatch({});
-
-    expect.soft(view.contentDOM.textContent).toContain("(Example 2020, p. 7)");
-    expect.soft(view.contentDOM.textContent).not.toContain(link);
-
-    view.dispatch({ selection: { anchor: 0 } });
-
-    expect(view.contentDOM.textContent).toBe(link);
-  });
-
-  it("keeps the first Citation formatted after a set edit and reveals it after typing", () => {
-    const doc = `${link} after`;
-    using editor = harness(doc, {}, { selection: { anchor: 0 } });
-    const { view } = editor;
-    view.focus();
-    expect(view.hasFocus).toBe(true);
-
-    view.dispatch({
-      changes: { from: doc.length, insert: "!" },
-      userEvent: "set",
-    });
-
-    expect.soft(view.contentDOM.textContent).toContain("(Example 2020, p. 7)");
-    expect.soft(view.contentDOM.textContent).not.toContain(link);
-    expect(view.contentDOM.textContent).toContain(" after!");
-
-    view.dispatch({
-      changes: { from: view.state.doc.length, insert: "?" },
-      userEvent: "input.type",
-    });
-
-    expect(view.contentDOM.textContent).toBe(`${doc}!?`);
-  });
-
-  it("shows source when the editor starts with the caret inside the Citation", () => {
-    using editor = harness(link, {}, { selection: { anchor: 2 } });
-    const { view } = editor;
-    view.focus();
-    expect(view.hasFocus).toBe(true);
-    view.dispatch({});
-
-    expect(view.contentDOM.textContent).toBe(link);
-  });
-});
-
-describe("wikilinkEditorExtension search reveal", () => {
-  it("reveals source while search highlights an unfocused Citation and restores its display when cleared", () => {
-    const link = "[[literatures/example#cite:locator=7]]";
-    const doc = `${link} after`;
-    const match = Decoration.set(
-      Decoration.mark({ class: "obsidian-search-match-highlight" }).range(
-        2,
-        13,
-      ),
-    );
-    const setHighlights = StateEffect.define<DecorationSet>();
-    const highlights = StateField.define({
-      create: () => match,
-      update: (value, transaction) => {
-        for (const effect of transaction.effects) {
-          if (effect.is(setHighlights)) return effect.value;
-        }
-        return value;
-      },
-      provide: (field) => EditorView.decorations.from(field),
-    });
-    using editor = harness(
-      doc,
-      {},
-      {
-        extensions: highlights,
-        selection: { anchor: doc.length },
-      },
-    );
-    const { view } = editor;
-    const text = () => view.contentDOM.textContent;
-
-    expect(view.hasFocus).toBe(false);
-    expect(text()).toBe(doc);
-
-    view.dispatch({ effects: setHighlights.of(Decoration.none) });
-    expect(text()).toContain("(Example 2020, p. 7)");
-
-    view.dispatch({ effects: setHighlights.of(match) });
-    expect(text()).toBe(doc);
-
-    const flash = Decoration.set(
-      Decoration.mark({ class: "is-flashing" }).range(2, 13),
-    );
-    view.dispatch({ effects: setHighlights.of(flash) });
-    expect(text()).toContain("(Example 2020, p. 7)");
-  });
-});
 
 describe("wikilinkEditorExtension hover under the Citation Popover", () => {
   it("shows the popover of the work the Citation names", () => {
@@ -427,6 +321,8 @@ describe("wikilinkEditorExtension hover under the Citation Popover", () => {
   });
 
   it("keeps Obsidian's own hover out while Require Mod holds the popover back", () => {
+    // Popover mode owns the gesture whole, so a bare hover it answers with
+    // nothing shows nothing — never the page preview instead.
     using editor = harness("[[literatures/example#cite:locator=7]]", {
       "citation.hover-require-mod-live-preview": true,
     });
@@ -483,6 +379,8 @@ describe("wikilinkEditorExtension click while Citations stay closed as links", (
 
     const event = editor.click();
 
+    // The selection overlapping the link is what writes its source back, once
+    // the view has the focus this environment cannot give it.
     expect(editor.selection()).toMatchObject({ anchor: 2, head: 2 });
     expect(editor.requests).toEqual([]);
     expect(event.defaultPrevented).toBe(true);

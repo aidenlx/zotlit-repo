@@ -1,19 +1,16 @@
+// Engine status and render revisions shared by bibliography reading surfaces.
 import { Effect, Stream } from "effect";
 import * as Atom from "effect/reactivity/Atom";
 
 import { held } from "@zotlit/obsidian-kit/view-atoms.ts";
 
 import { BibliographyRender } from "./render-cache.ts";
-import type { PandocEngineStatus } from "./service.ts";
 import { PandocEngine } from "./service.ts";
+import type { PandocEngineStatus } from "./service.ts";
 
 export const pandocEngineAtom = held<PandocEngineStatus>(
-  Stream.unwrap(
-    Effect.map(PandocEngine, (engine) =>
-      Stream.concat(Stream.fromEffect(engine.current), engine.changes),
-    ),
-  ),
-  null,
+  Stream.unwrap(Effect.map(PandocEngine, (engine) => engine.changes)),
+  { kind: "absent" },
 );
 
 export const bibliographyRevisionsAtom = held(
@@ -32,6 +29,7 @@ export const bibliographyRevisionsAtom = held(
   {},
 );
 
+/** Global bibliography invalidation, shared by Template Document previews. */
 export const bibliographyRevisionAtom = Atom.map(
   bibliographyRevisionsAtom,
   (revisions) => revisions["*"] ?? 0,

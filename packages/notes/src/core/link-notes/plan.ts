@@ -1,4 +1,5 @@
 import { FIELD_CITEKEY } from "@zotlit/plugin-kernel/constants.ts";
+// Reads the Zotero clues of a note and sorts scanned notes into the preview groups.
 import { formatIndexedKey } from "@zotlit/zotero-types/keys";
 import { parseItemSelectUri } from "@zotlit/zotero-types/uri";
 
@@ -55,10 +56,10 @@ export function firstMatch(
 }
 
 export type ScannedNote =
-  | { readonly path: string; readonly linked: true }
+  | { readonly path: string; readonly state: "linked" | "unreadable" }
   | {
       readonly path: string;
-      readonly linked: false;
+      readonly state: "searched";
       readonly clue: NoteClue;
       readonly match: PaperMatch;
     };
@@ -75,6 +76,8 @@ export interface PaperNote extends PlannedNote {
 export interface LinkPlan {
   readonly ready: readonly PaperNote[];
   readonly linked: readonly string[];
+  /** Notes whose properties Obsidian cannot read. */
+  readonly unreadable: readonly string[];
   readonly ambiguous: readonly (PlannedNote & {
     readonly candidates: readonly string[];
   })[];
@@ -90,13 +93,14 @@ export function planLinks(
   literatureNotesOf: (indexedKey: string) => readonly string[],
 ): LinkPlan {
   const linked: string[] = [];
+  const unreadable: string[] = [];
   const ambiguous: LinkPlan["ambiguous"][number][] = [];
   const missing: PlannedNote[] = [];
   const taken: LinkPlan["taken"][number][] = [];
   const candidates: PaperNote[] = [];
   for (const note of notes) {
-    if (note.linked) {
-      linked.push(note.path);
+    if (note.state !== "searched") {
+      (note.state === "linked" ? linked : unreadable).push(note.path);
       continue;
     }
     const { path, clue, match } = note;
@@ -122,5 +126,5 @@ export function planLinks(
     (note) => note.indexedKey,
   ).values())
     (group.length > 1 ? shared : ready).push(...group);
-  return { ready, linked, ambiguous, missing, taken, shared };
+  return { ready, linked, unreadable, ambiguous, missing, taken, shared };
 }

@@ -1,33 +1,46 @@
-import { builtinModules } from "node:module";
-import { constants, deflateRawSync } from "node:zlib";
+// Build-time bundle of a Web Worker entry, embedded in the plugin bundle as a string module.
+
+import { regex } from "arkregex";
+import { build } from "vite";
 import type { InlineConfig, Plugin } from "vite";
-import { build, parseSync } from "vite";
-
-import { checkRequires } from "@zotlit/scripts/bundle-gate";
-import { PLATFORM_MODULES } from "@zotlit/scripts/runtime-table";
-import type { Runtime } from "@zotlit/scripts/runtime-table";
-
-import { aboveFloorSyntax } from "./floor-syntax.ts";
-import { checkLoads } from "./worker-loads.ts";
-import { bundledNotice, isLegalComment } from "./worker-notices.ts";
 
 export interface EmbeddedWorkerOptions {
+  /** The module id the plugin code imports, e.g. `virtual:zotero-reads-worker`. */
   id: string;
+  /** Absolute path of the worker entry. */
   entry: string;
-  runtime: Runtime;
-  form?: "string" | "deflated";
-  notices?: { readonly fallbacks: string };
-  scriptUrlGlobal?: string;
+  /**
+   * Build settings the worker shares with the plugin bundle (`define`,
+   * `resolve`, `minify`, ...) and the plugins of its own build. Node builtins listed in `external` stay
+   * `require()` calls that resolve through the worker's Node integration.
+   */
   config: Pick<InlineConfig, "define" | "resolve" | "mode" | "plugins"> & {
+    external: string[];
     minify: boolean;
     sourcemap: boolean | "inline";
-    target: string | string[];
+    target: string;
   };
 }
 
+/** A worker must never load the Obsidian API: it does not exist off the main thread. */
+const FORBIDDEN_REQUIRE = regex(
+  `\\brequire\\(\\s*["'](?<module>obsidian|electron)["']\\s*\\)`,
+);
+
+/**
+ * Serves `id` as `export default "<worker source>"`: the entry bundled on its
+ * own as one CommonJS file, so the plugin ships no extra file and spawns the
+ * worker from a blob URL. Every module in the worker bundle is watched, so a
+ * watch build rebuilds the worker when any of them changes.
+ *
+ * A worker runs its source as a classic script, where a top-level declaration
+ * becomes a property of the worker's global object. The bundle runs inside a
+ * function, so its declarations stay local: Effect's own `setImmediate`, for
+ * one, would replace the global it calls.
+ */
 export function embeddedWorker(options: EmbeddedWorkerOptions): Plugin {
   const resolvedId = `\0${options.id}`;
-  const { minify, sourcemap, target, ...shared } = options.config;
+  const { external, minify, sourcemap, target, ...shared } = options.config;
   return {
     name: "embedded-worker",
     resolveId(id) {
@@ -37,10 +50,6 @@ export function embeddedWorker(options: EmbeddedWorkerOptions): Plugin {
       if (id !== resolvedId) return null;
       const result = await build({
         ...shared,
-        resolve: {
-          ...shared.resolve,
-          conditions: [...options.runtime.conditions],
-        },
         configFile: false,
         logLevel: "warn",
         build: {
@@ -57,18 +66,9 @@ export function embeddedWorker(options: EmbeddedWorkerOptions): Plugin {
             fileName: () => "worker.js",
           },
           rolldownOptions: {
-            external: [
-              ...Object.entries(PLATFORM_MODULES)
-                .filter(([, capability]) => capability !== "node")
-                .map(([name]) => name),
-              ...options.runtime.modules,
-              ...builtinModules.flatMap((name) => [name, `node:${name}`]),
-            ],
-            output: {
-              codeSplitting: false,
-              strictExecutionOrder: true,
-              comments: { legal: Boolean(options.notices), annotation: false },
-            },
+            external: ["obsidian", "electron", ...external],
+            // As in the plugin bundle: see `strictExecutionOrder` in vite.config.ts.
+            output: { codeSplitting: false, strictExecutionOrder: true },
           },
         },
       });
@@ -78,41 +78,18 @@ export function embeddedWorker(options: EmbeddedWorkerOptions): Plugin {
         .find((item) => item.type === "chunk");
       if (!chunk)
         this.error(`The worker build of ${options.entry} emitted no chunk`);
-      const { program, comments } = parseSync("worker.js", chunk.code);
-      const notice = options.notices
-        ? await bundledNotice(
-            chunk.moduleIds,
-            comments,
-            options.notices.fallbacks,
-          )
-        : { notice: "", failures: [] };
-      const failures = [
-        ...(options.runtime.modules.length > 0
-          ? checkRequires("worker.js", chunk.code, options.runtime).failures
-          : []),
-        ...checkLoads(program, options),
-        ...aboveFloorSyntax(program),
-        ...notice.failures,
-      ];
-      if (failures.length > 0) {
+      const forbidden = FORBIDDEN_REQUIRE.exec(chunk.code);
+      if (forbidden) {
         this.error(
-          `The worker bundle of ${options.entry} breaks its runtime:\n${failures.join("\n")}`,
+          `The worker bundle of ${options.entry} requires "${forbidden.groups.module}", which a worker cannot load`,
         );
       }
       for (const moduleId of chunk.moduleIds) {
         if (!moduleId.startsWith("\0")) this.addWatchFile(moduleId);
       }
-      let code = chunk.code;
-      for (const comment of comments.filter(isLegalComment).toReversed())
-        code = code.slice(0, comment.start) + code.slice(comment.end);
-      const scoped = `${notice.notice}(() => {${code}\n})();\n`;
-      if (options.form !== "deflated")
-        return `export default ${JSON.stringify(scoped)};`;
-      const deflated = deflateRawSync(scoped, {
-        level: constants.Z_BEST_COMPRESSION,
-        memLevel: 6,
-      }).toString("base64");
-      return `export default () => ${JSON.stringify(deflated)};`;
+      // The opening shares the first line, so the source map lines still match.
+      const scoped = `(() => {${chunk.code}\n})();\n`;
+      return `export default ${JSON.stringify(scoped)};`;
     },
   };
 }

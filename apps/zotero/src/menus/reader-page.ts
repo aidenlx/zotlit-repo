@@ -1,16 +1,22 @@
+import { requireMessage } from "@/lib/l10n.ts";
+import { logger as appLogger } from "@/lib/logger.ts";
+
 import {
   openAttachmentInObsidian,
   openInObsidian,
   readerTopLevelItem,
 } from "./obsidian.ts";
 
-import { requireMessage } from "#lib/l10n.ts";
-import { logger as appLogger } from "#lib/logger.ts";
-
 const logger = appLogger.getChild(["menus", "reader-page"]);
 
 type ViewEvent = _ZoteroTypes.Reader.EventParams<"createViewContextMenu">;
 
+/**
+ * The attachment behind a reader tab — `reader.itemID` itself, per
+ * {@link readerTopLevelItem}'s doc comment.
+ *
+ * @returns the attachment, or `null` when the reader has no associated item
+ */
 function readerAttachment(
   reader: _ZoteroTypes.ReaderInstance,
 ): Zotero.Item | null {

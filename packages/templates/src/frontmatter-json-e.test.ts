@@ -1,7 +1,5 @@
 import { describe, expect, it } from "vitest";
 
-import { anyOf, stringContaining } from "@zotlit/shared/__fixtures__/matchers";
-
 import {
   FRONTMATTER_ABSENT,
   FrontmatterJsonEError,
@@ -154,11 +152,11 @@ describe("Managed Frontmatter JSON-e values", () => {
     ["a non-finite number", Number.POSITIVE_INFINITY],
     ["a class instance", new (class InvalidValue {})()],
   ])("refuses $case and names the field", (_case, value) => {
-    expect(() => render({ $eval: "zt.value" }, { value })).toThrow(
-      expect.objectContaining({
+    expect(() => render({ $eval: "zt.value" }, { value })).toThrowError(
+      expect.objectContaining<Partial<FrontmatterJsonEError>>({
         key: "tags",
-        message: stringContaining("tags"),
-        recovery: anyOf(String),
+        message: expect.stringContaining("tags"),
+        recovery: expect.any(String),
       }),
     );
   });
@@ -167,30 +165,30 @@ describe("Managed Frontmatter JSON-e values", () => {
     const value: unknown[] = [];
     value.push(value);
 
-    expect(() => render({ $eval: "zt.value" }, { value })).toThrow(
-      expect.objectContaining({
+    expect(() => render({ $eval: "zt.value" }, { value })).toThrowError(
+      expect.objectContaining<Partial<FrontmatterJsonEError>>({
         key: "tags",
-        message: stringContaining("tags"),
+        message: expect.stringContaining("tags"),
       }),
     );
   });
 
   it("allows depth 32 and refuses depth 33", () => {
     expect(render(nestedArray(32))).toEqual(nestedArray(32));
-    expect(() => render(nestedArray(33))).toThrow(
-      expect.objectContaining({
+    expect(() => render(nestedArray(33))).toThrowError(
+      expect.objectContaining<Partial<FrontmatterJsonEError>>({
         key: "tags",
-        message: stringContaining("tags"),
+        message: expect.stringContaining("tags"),
       }),
     );
   });
 
   it("wraps a JSON-e parse error with the field diagnostic", () => {
-    expect(() => render({ $eval: "(" })).toThrow(
-      expect.objectContaining({
+    expect(() => render({ $eval: "(" })).toThrowError(
+      expect.objectContaining<Partial<FrontmatterJsonEError>>({
         key: "tags",
-        message: stringContaining("tags"),
-        recovery: anyOf(String),
+        message: expect.stringContaining("tags"),
+        recovery: expect.any(String),
       }),
     );
   });

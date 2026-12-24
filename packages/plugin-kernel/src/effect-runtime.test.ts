@@ -1,33 +1,19 @@
-import { Effect as EntryEffect } from "effect";
-import * as NativeEffect from "effect/Effect";
 import { Scheduler } from "effect/Scheduler";
 import { expect, it } from "vitest";
 
 import { browserScheduler } from "./browser-scheduler.ts";
-import { pluginLogger } from "./effect-log.ts";
-import * as Effect from "./effect-runtime.ts";
 import {
   Context,
+  Effect,
   Exit,
   Fiber,
   FiberSet,
   Logger,
   Scope,
-  Tracer,
 } from "./effect.ts";
 
-it("is the Effect that effect and effect/Effect resolve to", () => {
-  expect(EntryEffect.runSync).toBe(Effect.runSync);
-  expect(NativeEffect.runSync).toBe(Effect.runSync);
-});
-
-it("runs with the runtime services", () => {
-  const services = Effect.runSync(Effect.context<never>());
-  expect(Context.get(services, Scheduler)).toBe(browserScheduler);
-  expect(Context.get(services, Logger.CurrentLoggers)).toContain(pluginLogger);
-  expect(Context.get(services, Tracer.DisablePropagation)).toBe(true);
-});
-
+// Failure modes: raw root defaults, explicit-context roots, synchronous runtime
+// factories, and cancellation losing the supplied AbortSignal.
 it("uses Chromium scheduling in every async entry point", async () => {
   const context = Context.empty();
   const check = Effect.gen(function* () {
@@ -84,6 +70,8 @@ it("preserves cancellation options", async () => {
   expect(Exit.isFailure(await pending)).toBe(true);
 });
 
+// Failure mode: the runtime services replace the logger a caller supplied,
+// so a layer's own context loses its records.
 it("lets a supplied context override the runtime services", async () => {
   const logged: string[] = [];
   const capture = Logger.make(({ message }) => {

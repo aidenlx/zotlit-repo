@@ -1,6 +1,8 @@
-import type { Scope } from "effect";
-import { Effect, Layer, Stream } from "effect";
+// Lifecycle notices for citation formatting prerequisites.
+import { Effect, Layer } from "effect";
+import type { Scope, Stream } from "effect";
 
+import { BaseNotice } from "@zotlit/obsidian-kit/notice.ts";
 import { Notifier } from "@zotlit/obsidian-kit/notifier.ts";
 import type { NoticeHandle } from "@zotlit/obsidian-kit/notifier.ts";
 import { revealSetting } from "@zotlit/obsidian-kit/open-settings.ts";
@@ -8,8 +10,8 @@ import { PluginHost } from "@zotlit/obsidian-kit/plugin-host.ts";
 import { forkEach } from "@zotlit/plugin-kernel/effect-stream.ts";
 import * as m from "@zotlit/plugin-messages/messages.ts";
 
+import { BibliographyRender, missingStyleChanges } from "./render-cache.ts";
 import type { BibliographyRenderState } from "./render-cache.ts";
-import { BibliographyRender } from "./render-cache.ts";
 
 interface CitationStyleNoticeCopy {
   title: string;
@@ -17,6 +19,7 @@ interface CitationStyleNoticeCopy {
   openSettings: () => void;
 }
 
+/** Show one recovery notice when the render cache first finds its selected style unavailable. */
 export const layerCitationStyleNotice = Layer.effectDiscard(
   Effect.gen(function* () {
     const host = yield* PluginHost;
@@ -36,6 +39,10 @@ export const layerCitationStyleNotice = Layer.effectDiscard(
   }),
 );
 
+/**
+ * Watch the notice lifecycle without coupling its trigger to rendering. The
+ * open notice hides when the Scope closes.
+ */
 export function watchCitationStyleMissing<R>(
   renders: { readonly changes: Stream.Stream<BibliographyRenderState> },
   showNotice: Effect.Effect<NoticeHandle, never, R>,
@@ -45,14 +52,9 @@ export function watchCitationStyleMissing<R>(
     yield* Effect.addFinalizer(() =>
       Effect.suspend(() => notice?.hide ?? Effect.void),
     );
-    const missingStyles = renders.changes.pipe(
-      Stream.map((state) => state.missingStyle),
-      Stream.changes,
-    );
-    yield* forkEach(missingStyles, (missingStyle) =>
-      Effect.gen(function* () {
-        if (notice !== null) yield* notice.hide;
-        notice = missingStyle === null ? null : yield* showNotice;
+    yield* forkEach(missingStyleChanges(renders.changes), () =>
+      Effect.map(showNotice, (shown) => {
+        notice = shown;
       }),
     );
   });
@@ -72,11 +74,22 @@ export const showCitationStyleMissing = Effect.fn(
   "CitationStyleNotice.showCitationStyleMissing",
 )(function* (copy: CitationStyleNoticeCopy) {
   const notifier = yield* Notifier;
-  return yield* notifier.show(
-    {
-      title: copy.title,
-      actions: [{ label: copy.action, run: copy.openSettings }],
-    },
+  const run = Effect.runSyncWith(yield* Effect.context<never>());
+  let notice: NoticeHandle | null = null;
+  notice = yield* notifier.show(
+    BaseNotice.render((renderer) => {
+      renderer.setTitle(copy.title);
+      renderer.addAction((button) => {
+        button
+          .setButtonText(copy.action)
+          .setCta()
+          .onClick(() => {
+            if (notice) run(notice.hide);
+            copy.openSettings();
+          });
+      });
+    }),
     { duration: 0 },
   );
+  return notice;
 });

@@ -3,8 +3,8 @@ title: "ZotLit 读取、写入与绝不触碰的内容"
 description: "ZotLit 是否会修改 Zotero 文库、是否需要打开 Zotero、是否会上传数据？详细说明其读取与写入的数据范围。"
 ---
 
-import { Command } from "#components/command.tsx";
-import { m } from "#paraglide/messages.js";
+import { Command } from "@/components/command";
+import { m } from "@/paraglide/messages.js";
 
 ZotLit 不会损坏你的 Zotero 文库，不会影响你在笔记中写下的内容，也绝不会将你的文献发送到外部服务器。它直接读取你的本地数据库，仅在你主动编辑标注或更新笔记时才会执行写入操作。
 
@@ -22,6 +22,10 @@ ZotLit 不会损坏你的 Zotero 文库，不会影响你在笔记中写下的�
 ### Zotero 需要保持打开吗？ [#does-zotero-need-to-be-open]
 
 不需要，在浏览、搜索或阅读时无需打开。在 Zotero 关闭的情况下，文库视图、搜索以及在 Obsidian 中打开 PDF 均可正常工作。仅当你想要将标注的修改保存回文库时，Zotero 才必须保持运行。
+
+### 我的数据会被发送到其他地方吗？ [#is-my-data-sent-anywhere]
+
+不会。ZotLit 在你的电脑本地读取文库，且仅通过同一台机器上的本地连接与 Zotero 通信。它从互联网下载的唯一文件是你主动选择安装的选配组件，例如 Pandoc 导出引擎、语言包或中文分词器组件。
 
 ### 我需要安装 ZotLit Companion 吗？ [#do-i-need-zotlit-companion]
 

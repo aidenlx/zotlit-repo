@@ -1,14 +1,13 @@
+// Runs editor transactions without mounting CodeMirror's rendered view.
 import { EditorState, Transaction } from "@codemirror/state";
 import type { EditorStateConfig, TransactionSpec } from "@codemirror/state";
 import { EditorView } from "@codemirror/view";
 import type { ViewUpdate } from "@codemirror/view";
 
-import { stubService } from "@zotlit/plugin-kernel/__fixtures__/service-stub.ts";
-
 export function stateEditor(config: EditorStateConfig): EditorView {
   let state = EditorState.create(config);
   let connected = true;
-  const dom = stubService<HTMLElement>("HTMLElement", {
+  const dom = {
     get isConnected() {
       return connected;
     },
@@ -16,38 +15,22 @@ export function stateEditor(config: EditorStateConfig): EditorView {
     remove() {
       connected = false;
     },
-  });
-  function posAtCoords(
-    coords: { x: number; y: number },
-    precise: false,
-  ): number;
-  function posAtCoords(coords: { x: number; y: number }): number | null;
-  function posAtCoords(): number | null {
-    return null;
-  }
-  return stubService<EditorView>("EditorView", {
+  };
+  return {
     get state() {
       return state;
     },
     dom,
-    posAtCoords,
-    dispatch(
-      ...inputs: readonly (
-        | Transaction
-        | TransactionSpec
-        | readonly Transaction[]
-      )[]
-    ) {
-      for (const input of inputs.flat()) {
-        const transaction =
-          input instanceof Transaction ? input : state.update(input);
-        state = transaction.state;
-        for (const listener of state.facet(EditorView.updateListener))
-          listener({ state } as ViewUpdate);
-      }
+    posAtCoords: () => null,
+    dispatch(input: Transaction | TransactionSpec) {
+      const transaction =
+        input instanceof Transaction ? input : state.update(input);
+      state = transaction.state;
+      for (const listener of state.facet(EditorView.updateListener))
+        listener({ state } as ViewUpdate);
     },
     destroy() {
       connected = false;
     },
-  });
+  } as unknown as EditorView;
 }

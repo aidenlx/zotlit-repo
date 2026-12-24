@@ -1,5 +1,8 @@
+// The layer of the Annotation Popover, which draws an Annotation above its
+// Item's reference in the Citation Popover.
 import { Effect, Layer } from "effect";
 
+import { ExcerptDisplays } from "@zotlit/annotations/desktop/excerpt-image/display.ts";
 import { createCommentRenderer } from "@zotlit/annotations/obsidian/annot-view/comment-render.ts";
 import { AnnotationRepository } from "@zotlit/annotations/obsidian/annotation-repository/service.ts";
 import type {
@@ -7,7 +10,6 @@ import type {
   AnnotationList,
   DatabaseRowsError,
 } from "@zotlit/annotations/obsidian/annotation-repository/service.ts";
-import { ExcerptDisplays } from "@zotlit/annotations/obsidian/excerpt-image/display.ts";
 import { savedExcerptRequestOver } from "@zotlit/annotations/obsidian/excerpt-image/request.ts";
 import { ObsidianApp } from "@zotlit/obsidian-kit/obsidian-app.ts";
 import { scopedBridge, valueOr } from "@zotlit/plugin-kernel/effect-bridge.ts";
@@ -67,7 +69,7 @@ export const layerAnnotationPopover: Layer.Layer<
       ),
     );
     return AnnotationPopover.of({
-      show: Effect.fn("AnnotationPopover.show")((request) =>
+      show: (request) =>
         citationPopover.showWork({
           event: request.event,
           hoverParent: request.hoverParent,
@@ -80,11 +82,11 @@ export const layerAnnotationPopover: Layer.Layer<
             ),
           },
           open: request.open,
+          // The core catches read failures.
           lead: (part) => {
             void core.follow(part, request);
           },
         }),
-      ),
     });
   }).pipe(withLogCategory("annotation-popover")),
 );

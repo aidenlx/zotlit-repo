@@ -1,5 +1,5 @@
-import type { TestClock as QueryTestClock } from "#__fixtures__/query-test-clock.ts";
 import { Clock, Context, Effect, Exit, Layer, Scope } from "effect";
+// A real QueryClients layer for consumer tests outside Effect.
 import { TestClock } from "effect/testing";
 
 import { effectBridge } from "@zotlit/plugin-kernel/effect-bridge.ts";
@@ -8,6 +8,7 @@ import { buildRuntime } from "@zotlit/plugin-kernel/effect-layer.ts";
 
 import { QueryClients } from "./service.ts";
 import { layerQueryClients } from "./service.ts";
+import type { TestClock as QueryTestClock } from "./test-clock.ts";
 
 export function buildQueryClients(
   stack: AsyncDisposableStack,
@@ -40,6 +41,7 @@ export function buildQueryClients(
   });
 }
 
+/** A consumer fixture whose owner disposes its runtime. */
 export function queryClientsFixture(
   now?: QueryTestClock["now"],
 ): QueryClients["Service"] &
@@ -53,6 +55,7 @@ export function queryClientsFixture(
   });
 }
 
+/** The native QueryClients on this test's Clock, with its runtime and bridge; the test Scope owns the runtime. */
 export const queryClientsOf = Effect.fn("queryClientsOf")(function* () {
   const context = yield* Effect.context<never>();
   const scope = yield* Effect.acquireRelease(Scope.make(), (scope) =>
@@ -60,7 +63,7 @@ export const queryClientsOf = Effect.fn("queryClientsOf")(function* () {
   );
   const services = yield* Layer.buildWithScope(layerQueryClients, scope);
   const { runtime } = yield* Effect.acquireDisposable(
-    Effect.promise(() => openTestRuntime(Context.merge(context, services))),
+    Effect.tryPromise(() => openTestRuntime(Context.merge(context, services))),
   );
   return Object.assign(runtime.runSync(QueryClients), {
     runtime,

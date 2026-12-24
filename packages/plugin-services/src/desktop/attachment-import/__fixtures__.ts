@@ -1,7 +1,9 @@
+// Attachment Import over a real file system and in-memory Obsidian tags, for the
+// attachment-import suites and the suites of its consumers.
+
 import type { ZoteroPrefSnapshot } from "#core/zotero-pref/service.ts";
 import type { Settings } from "#obsidian/settings/service.ts";
 import * as NodeFileSystem from "@effect/platform-node/NodeFileSystem";
-import type { FileSystem } from "effect";
 import { Context, Effect, Layer, Stream, SubscriptionRef } from "effect";
 import { join } from "node:path";
 
@@ -10,7 +12,6 @@ import { layerTestObsidianEnv } from "@zotlit/obsidian-kit/__fixtures__/obsidian
 import { MemoryFileManager } from "@zotlit/obsidian-kit/__fixtures__/obsidian-file-manager.ts";
 import { layerHost } from "@zotlit/obsidian-kit/__fixtures__/obsidian-host-app.ts";
 import type { HostSources } from "@zotlit/obsidian-kit/__fixtures__/obsidian-host-app.ts";
-import { layerTestVaultDisk } from "@zotlit/obsidian-kit/__fixtures__/obsidian-vault-disk.ts";
 import { MemoryVault } from "@zotlit/obsidian-kit/__fixtures__/obsidian-vault.ts";
 
 import { AttachmentImport, layerAttachmentImport } from "./service.ts";
@@ -18,14 +19,17 @@ import { AttachmentImport, layerAttachmentImport } from "./service.ts";
 import { ZoteroPref } from "#core/zotero-pref/service.ts";
 import { PluginSettings } from "#obsidian/settings/service.ts";
 
+/** Where Zotero keeps its files, as the Zotero Pref snapshot names them. */
 export interface ZoteroLocation {
   readonly dataDir: string;
   readonly baseAttachmentPath: string | null;
 }
 
+/** A Zotero Pref snapshot of `location`, with a new prefs map. */
 export function snapshotAt(location: ZoteroLocation): ZoteroPrefSnapshot {
   return {
     state: "ready",
+    // A new map per snapshot: a moved location is a re-read of the prefs.
     prefs: new Map(),
     resolvedProfileDir: null,
     profileDirOverride: null,
@@ -33,13 +37,18 @@ export function snapshotAt(location: ZoteroLocation): ZoteroPrefSnapshot {
     dataDir: location.dataDir,
     databasePath: join(location.dataDir, "zotero.sqlite"),
     sourceId: null,
-    acceptedSourceIds: [],
     baseAttachmentPath: location.baseAttachmentPath,
     httpPort: null,
   };
 }
 
+/**
+ * The real Attachment Import layer over the test's settings, Zotero Pref and
+ * Obsidian sources, with the vault on disk at `basePath` and the Node file
+ * system.
+ */
 export function layerAttachmentImportOver(options: {
+  /** The host's settings defaults; this package's tests pass its platform slices. */
   readonly defaults: Readonly<Settings>;
   readonly settings: Pick<
     Settings,
@@ -48,9 +57,8 @@ export function layerAttachmentImportOver(options: {
   readonly pref: Pick<ZoteroPref["Service"], "current" | "changes">;
   readonly host: HostSources;
   readonly basePath: string;
-  readonly fileSystem?: Layer.Layer<FileSystem.FileSystem>;
 }): Layer.Layer<AttachmentImport> {
-  return layerAttachmentImport.pipe(
+  return layerAttachmentImport().pipe(
     Layer.provide(
       Layer.mergeAll(
         Layer.mock(PluginSettings, {
@@ -59,23 +67,33 @@ export function layerAttachmentImportOver(options: {
         }),
         Layer.mock(ZoteroPref, options.pref),
         layerHost(options.host),
-        layerTestObsidianEnv(),
-        layerTestVaultDisk({ basePath: options.basePath }),
-        options.fileSystem ?? NodeFileSystem.layer,
+        layerTestObsidianEnv({ basePath: options.basePath }),
+        NodeFileSystem.layer,
       ),
     ),
   );
 }
 
 export interface AttachmentImportFixtureOptions extends ZoteroLocation {
+  /** The host's settings defaults; this package's tests pass its platform slices. */
   readonly defaults: Readonly<Settings>;
   readonly importEnabled?: boolean;
   readonly folderPath?: string | null;
+  /** The vault folder on disk; `/vault` by default. */
   readonly basePath?: string;
+  /**
+   * Obsidian's vault-scoped localStorage. One store stands for one vault on
+   * one device: hand the same store to a second fixture to model a restart, a
+   * fresh one to model another vault.
+   */
   readonly storage?: MemoryDeviceStorage;
-  readonly fileSystem?: Layer.Layer<FileSystem.FileSystem>;
 }
 
+/**
+ * Attachment Import built in the test's Scope. The vault holds an
+ * `Attachments` folder; `moveZotero` changes Zotero's resolved location as a
+ * profile re-read does.
+ */
 export const attachmentImportFixture = Effect.fn("attachmentImportFixture")(
   function* (options: AttachmentImportFixtureOptions) {
     const pref = yield* SubscriptionRef.make(snapshotAt(options));
@@ -102,13 +120,16 @@ export const attachmentImportFixture = Effect.fn("attachmentImportFixture")(
           fileManager: new MemoryFileManager(),
         },
         basePath: options.basePath ?? "/vault",
-        ...(options.fileSystem ? { fileSystem: options.fileSystem } : {}),
       }),
     );
     return {
       service: Context.get(context, AttachmentImport),
       vault,
       storage,
+      /**
+       * Zotero's resolved location moves to `location`. With `announce` off the
+       * prefs stay the same object, so no resolved-location change is emitted.
+       */
       moveZotero: (location: ZoteroLocation, { announce = true } = {}) =>
         SubscriptionRef.update(pref, (before) => ({
           ...snapshotAt(location),

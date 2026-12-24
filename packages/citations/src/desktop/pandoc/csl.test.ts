@@ -17,20 +17,16 @@ import { basename, dirname, isAbsolute, join } from "node:path";
 import { describe, expect } from "vitest";
 
 import {
-  stringContaining,
-  stringMatching,
-} from "@zotlit/shared/__fixtures__/matchers";
-
-import type { CslResponse } from "./csl.ts";
-import {
   CSL_COMMAND,
   materializeCslStyle,
   resolveCslStyle as resolveStyleEffect,
 } from "./csl.ts";
+import type { CslResponse } from "./csl.ts";
 import { resolveInstalledStyle } from "./styles.ts";
 
 import { CONTRACT_VERSION } from "#core/pandoc/contract.ts";
 
+/** Filenames the filesystem refuses outright, as a file without read access is. */
 const deniedReads = new Set<string>();
 
 const deniedFileSystem = Layer.effect(
@@ -73,13 +69,12 @@ describe("zotlit:csl", () => {
         contractVersion: CONTRACT_VERSION,
         command: CSL_COMMAND,
         styleId: PARENT,
-        path: stringMatching(/\.csl$/),
+        path: expect.stringMatching(/\.csl$/),
         title: PARENT,
       });
-      const file = yield* Effect.promise(() =>
-        readFile(pathOf(response), "utf8"),
-      );
-      expect(file).toContain(`<id>${PARENT}</id>`);
+      expect(
+        yield* Effect.promise(() => readFile(pathOf(response), "utf8")),
+      ).toContain(`<id>${PARENT}</id>`);
     }),
   );
 
@@ -97,6 +92,7 @@ describe("zotlit:csl", () => {
           styleId: DEPENDENT,
           parentId: PARENT,
         });
+        // The parent's formatting under the dependent style's own default locale.
         const xml = yield* Effect.promise(() =>
           readFile(pathOf(response), "utf8"),
         );
@@ -113,10 +109,8 @@ describe("zotlit:csl", () => {
           Effect.promise(() => installStyles()),
         );
 
-        const csl = yield* zotero.csl(PARENT);
-        const first = pathOf(csl);
-        const sameCsl = yield* zotero.csl(PARENT);
-        expect(pathOf(sameCsl)).toBe(first);
+        const first = pathOf(yield* zotero.csl(PARENT));
+        expect(pathOf(yield* zotero.csl(PARENT))).toBe(first);
 
         yield* Effect.promise(() =>
           zotero.writeStyle("journal.csl", {
@@ -126,8 +120,7 @@ describe("zotlit:csl", () => {
           }),
         );
 
-        const revisedCsl = yield* zotero.csl(PARENT);
-        expect(pathOf(revisedCsl)).not.toBe(first);
+        expect(pathOf(yield* zotero.csl(PARENT))).not.toBe(first);
       }),
   );
 
@@ -138,16 +131,11 @@ describe("zotlit:csl", () => {
       const path = yield* materializeCslStyle("<style/>", directory);
       yield* fs.utimes(path, 0, 0);
       yield* TestClock.setTime(1_800_000_000_000);
-      const materializeCslStyleResult = yield* materializeCslStyle(
-        "<style/>",
-        directory,
-      );
-      expect(materializeCslStyleResult).toBe(path);
+      expect(yield* materializeCslStyle("<style/>", directory)).toBe(path);
       expect(Option.getOrThrow((yield* fs.stat(path)).mtime).getTime()).toBe(
         1_800_000_000_000,
       );
-      const directoryResult = yield* fs.readDirectory(directory);
-      expect(directoryResult).toEqual([basename(path)]);
+      expect(yield* fs.readDirectory(directory)).toEqual([basename(path)]);
     }).pipe(Effect.scoped, Effect.provide(NodeFileSystem.layer)),
   );
 
@@ -165,12 +153,13 @@ describe("zotlit:csl", () => {
       const paths = new Set(responses.map(pathOf));
       expect(paths.size).toBe(1);
       const [path] = paths;
-      const file = yield* Effect.promise(() => readFile(path!, "utf8"));
-      expect(file).toContain("</style>");
-      const readdirResult = yield* Effect.promise(() =>
-        readdir(dirname(path!)),
+      expect(yield* Effect.promise(() => readFile(path!, "utf8"))).toContain(
+        "</style>",
       );
-      expect(readdirResult).toEqual([basename(path!)]);
+      // The staged writes leave nothing of their own behind.
+      expect(yield* Effect.promise(() => readdir(dirname(path!)))).toEqual([
+        basename(path!),
+      ]);
     }),
   );
 
@@ -180,15 +169,14 @@ describe("zotlit:csl", () => {
         Effect.promise(() => installStyles()),
       );
 
-      const csl = yield* zotero.csl(MISSING);
-      expect(csl).toEqual({
+      expect(yield* zotero.csl(MISSING)).toEqual({
         contractVersion: CONTRACT_VERSION,
         command: CSL_COMMAND,
         errors: [
           {
             code: "style-missing",
             styleId: MISSING,
-            message: stringContaining(MISSING),
+            message: expect.stringContaining(MISSING),
           },
         ],
       });
@@ -207,8 +195,9 @@ describe("zotlit:csl", () => {
         }),
       );
 
-      const csl = yield* zotero.csl("http://www.zotero.org/styles/orphan");
-      expect(csl).toMatchObject({
+      expect(
+        yield* zotero.csl("http://www.zotero.org/styles/orphan"),
+      ).toMatchObject({
         errors: [{ code: "parent-missing", parentId: MISSING }],
       });
     }),
@@ -221,8 +210,7 @@ describe("zotlit:csl", () => {
       );
       deniedReads.add("journal.csl");
 
-      const csl = yield* zotero.csl(DEPENDENT);
-      expect(csl).toMatchObject({
+      expect(yield* zotero.csl(DEPENDENT)).toMatchObject({
         errors: [{ code: "style-unreadable", styleId: DEPENDENT }],
       });
     }),
@@ -240,8 +228,7 @@ describe("zotlit:csl", () => {
         ),
       );
 
-      const csl = yield* zotero.csl(MISSING);
-      expect(csl).toMatchObject({
+      expect(yield* zotero.csl(MISSING)).toMatchObject({
         errors: [{ code: "style-invalid", styleId: MISSING }],
       });
     }),
@@ -254,6 +241,9 @@ describe("zotlit:csl", () => {
         const zotero = yield* Effect.acquireDisposable(
           Effect.promise(() => installStyles()),
         );
+        // The file names the installed parent, and closes an element it never
+        // opened. The parent's formatting stands in for the formatting a dependent
+        // style leaves out, never for markup it holds broken.
         yield* Effect.promise(() =>
           zotero.writeCsl(
             "journal-broken.csl",
@@ -261,8 +251,7 @@ describe("zotlit:csl", () => {
           ),
         );
 
-        const csl = yield* zotero.csl(BROKEN_DEPENDENT);
-        expect(csl).toMatchObject({
+        expect(yield* zotero.csl(BROKEN_DEPENDENT)).toMatchObject({
           errors: [
             {
               code: "style-invalid",
@@ -280,22 +269,23 @@ describe("zotlit:csl", () => {
         Effect.promise(() => installStyles()),
       );
 
-      const error = yield* Effect.flip(
-        resolveCslStyle(PARENT, {
-          resolve: (styleId) =>
-            resolveInstalledStyle(zotero.dataDir, { styleId }),
-          materialize: () =>
-            Effect.fail(
-              PlatformError.systemError({
-                _tag: "Unknown",
-                module: "FileSystem",
-                method: "writeFileString",
-                description: "no space left on device",
-              }),
-            ),
-        }),
-      );
-      expect(error).toMatchObject({
+      expect(
+        yield* Effect.flip(
+          resolveCslStyle(PARENT, {
+            resolve: (styleId) =>
+              resolveInstalledStyle(zotero.dataDir, { styleId }),
+            materialize: () =>
+              Effect.fail(
+                PlatformError.systemError({
+                  _tag: "Unknown",
+                  module: "FileSystem",
+                  method: "writeFileString",
+                  description: "no space left on device",
+                }),
+              ),
+          }),
+        ),
+      ).toMatchObject({
         _tag: "CslWriteError",
         styleId: PARENT,
         cause: {
@@ -307,6 +297,10 @@ describe("zotlit:csl", () => {
   );
 });
 
+/**
+ * The path a successful response carries, asserting there is one and that it is
+ * absolute — citeproc opens it from whatever working directory Pandoc runs in.
+ */
 function pathOf(response: CslResponse): string {
   expect(response).not.toHaveProperty("errors");
   const path = "path" in response ? response.path : "";
@@ -318,12 +312,15 @@ interface StyleFixture {
   id: string;
   parentId?: string;
   defaultLocale?: string;
+  /** The elements a processor formats with, absent for a dependent style. */
   body?: string;
   hidden?: boolean;
 }
 
+/** One Zotero install, and the materialization store its resolutions land in. */
 interface ZoteroStyles extends AsyncDisposable {
   dataDir: string;
+  /** One `zotlit:csl` call against this install. */
   csl: (styleId: string) => ReturnType<typeof resolveCslStyle>;
   writeStyle: (filename: string, fixture: StyleFixture) => Promise<void>;
   writeCsl: (filename: string, xml: string) => Promise<void>;
@@ -370,6 +367,7 @@ async function installStyles(): Promise<ZoteroStyles> {
   };
 }
 
+/** A CSL file shaped like the ones Zotero installs. */
 function styleXml({ id, parentId, defaultLocale, body }: StyleFixture): string {
   return [
     '<?xml version="1.0" encoding="utf-8"?>',

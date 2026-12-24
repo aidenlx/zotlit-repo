@@ -1,12 +1,14 @@
+// Contract 4 selectors, diagnostics and output over the real Citation Index.
 import type { CitationIndexHarnessOptions } from "#__fixtures__/citation-index/test-harness.ts";
 import { it } from "@effect/vitest";
 import { Effect } from "effect";
+import type { App, Vault } from "obsidian";
 import { expect } from "vitest";
 
 import { fakeCliHost } from "@zotlit/obsidian-kit/__fixtures__/cli-host.ts";
+import { stubService } from "@zotlit/plugin-kernel/__fixtures__/service-stub.ts";
 import { seedWorksSql } from "@zotlit/zotero-reads/__fixtures__/in-process.ts";
 import { DbUnavailable } from "@zotlit/zotero-reads/contract/rpc.ts";
-import type { SourceIdentity } from "@zotlit/zotero-reads/contract/source-identity.ts";
 
 import { registerCitationsCli } from "./register.ts";
 
@@ -14,23 +16,24 @@ import {
   annotationRows,
   annotationUri,
 } from "#__fixtures__/citation-index/annotations.ts";
-import { jsonAt } from "#__fixtures__/citation-index/json-at.ts";
 import { createCitationIndexHarness } from "#__fixtures__/citation-index/test-harness.ts";
 
+/** The App the commands read the vault's name from. */
+function cliApp(): App {
+  return stubService<App>("App", {
+    vault: stubService<Vault>("Vault", { getName: () => "Test Vault" }),
+  });
+}
+
 const setup = Effect.fn("CitationsCliTest.setup")(function* (
-  body: string = `[@doe2024] [](${annotationUri})`,
+  body = `[@doe2024] [](${annotationUri})`,
   options: CitationIndexHarnessOptions = {
     zoteroRows: annotationRows,
     settings: { "citation.annotation-citations": true },
   },
-  source: SourceIdentity | null = {
-    kind: "file",
-    id: "test-source",
-    databasePath: "/test/zotero.sqlite",
-  },
 ) {
   const h = yield* Effect.acquireDisposable(
-    Effect.promise(() =>
+    Effect.tryPromise(() =>
       createCitationIndexHarness({ "draft.md": body }, options),
     ),
   );
@@ -39,10 +42,15 @@ const setup = Effect.fn("CitationsCliTest.setup")(function* (
 
   const cli = fakeCliHost();
   registerCitationsCli(cli.host, {
-    vaultName: "Test Vault",
-    vaultDisk: { basePath: "/test" },
+    app: cliApp(),
+    basePath: "/test",
     citationIndex: h.index,
-    readSource: Effect.succeed(source),
+    zoteroPref: {
+      current: Effect.succeed({
+        sourceId: "test-source",
+        databasePath: "/test/zotero.sqlite",
+      }),
+    },
   });
   return { ...h, command: cli.command };
 });
@@ -131,10 +139,11 @@ it.effect.each<[string, Record<string, string>, string, string]>([
   ([name, params, parameter, message]) =>
     Effect.gen(function* () {
       const h = yield* setup();
-      const handler = yield* h.command(`zotlit:${name}`).handler(params);
-      const result: unknown = JSON.parse(handler);
+      const result = JSON.parse(
+        yield* h.command(`zotlit:${name}`).handler(params),
+      );
       expect(result).toMatchObject({
-        contractVersion: 5,
+        contractVersion: 4,
         ok: false,
         diagnostic: {
           code: "INVALID_SELECTOR",
@@ -142,7 +151,7 @@ it.effect.each<[string, Record<string, string>, string, string]>([
           details: { parameter },
         },
       });
-      expect(jsonAt(result, "identity")).toBeUndefined();
+      expect(result.identity).toBeUndefined();
     }),
 );
 
@@ -153,10 +162,11 @@ it.effect.each(["cited-by", "references", "annotation-uses"])(
       const h = yield* setup();
       const params: Record<string, string> =
         name === "references" ? { file: "draft.md" } : { key: "ABCD2345" };
-      const handler = yield* h
-        .command(`zotlit:${name}`)
-        .handler({ ...params, "expect-source": "other" });
-      const result: unknown = JSON.parse(handler);
+      const result = JSON.parse(
+        yield* h
+          .command(`zotlit:${name}`)
+          .handler({ ...params, "expect-source": "other" }),
+      );
       expect(result).toMatchObject({
         ok: false,
         diagnostic: {
@@ -169,55 +179,15 @@ it.effect.each(["cited-by", "references", "annotation-uses"])(
 );
 
 it.effect(
-  "names the Zotero online library as the source and accepts its source ID",
-  () =>
-    Effect.gen(function* () {
-      const online: SourceIdentity = {
-        kind: "web-api",
-        id: "web-api:42",
-        userID: 42,
-        username: "reader",
-      };
-      const h = yield* setup(undefined, undefined, online);
-      const handler = yield* h
-        .command("zotlit:references")
-        .handler({ file: "draft.md", "expect-source": "web-api:42" });
-      const result: unknown = JSON.parse(handler);
-      expect(result).toMatchObject({ ok: true, identity: { source: online } });
-    }),
-);
-
-it.effect("rejects an expected source while no source is known", () =>
-  Effect.gen(function* () {
-    const h = yield* setup(undefined, undefined, null);
-    const handler = yield* h
-      .command("zotlit:references")
-      .handler({ file: "draft.md", "expect-source": "web-api:42" });
-    const result: unknown = JSON.parse(handler);
-    expect(result).toMatchObject({
-      ok: false,
-      identity: { source: null },
-      diagnostic: {
-        code: "TARGET_MISMATCH",
-        message:
-          "Expected Zotero source 'web-api:42', connected to 'unresolved'.",
-        details: { actual: null },
-      },
-    });
-  }),
-);
-
-it.effect(
   "reports References, Cited By and Annotation uses in source order with one-based positions",
   () =>
     Effect.gen(function* () {
       const h = yield* setup(`[@doe2024]\n[](${annotationUri})`);
-      const handler = yield* h
-        .command("zotlit:references")
-        .handler({ file: "draft.md" });
-      const references: unknown = JSON.parse(handler);
+      const references = JSON.parse(
+        yield* h.command("zotlit:references").handler({ file: "draft.md" }),
+      );
       expect(references).toMatchObject({
-        contractVersion: 5,
+        contractVersion: 4,
         ok: true,
         entries: [
           {
@@ -241,25 +211,20 @@ it.effect(
         omittedSyntaxes: [],
         database: "ready",
       });
-      const citedOutput = yield* h
-        .command("zotlit:cited-by")
-        .handler({ citekey: "doe2024" });
-      const cited: unknown = JSON.parse(citedOutput);
+      const cited = JSON.parse(
+        yield* h.command("zotlit:cited-by").handler({ citekey: "doe2024" }),
+      );
       expect(cited).toMatchObject({
         ok: true,
         item: { key: "ABCD2345", citekey: "doe2024" },
         groups: [
-          {
-            path: "draft.md",
-            occurrences: jsonAt(references, "entries", 0, "occurrences"),
-          },
+          { path: "draft.md", occurrences: references.entries[0].occurrences },
         ],
         coverage: "complete",
       });
-      const usesOutput = yield* h
-        .command("zotlit:annotation-uses")
-        .handler({ key: "ANN23456" });
-      const used: unknown = JSON.parse(usesOutput);
+      const used = JSON.parse(
+        yield* h.command("zotlit:annotation-uses").handler({ key: "ANN23456" }),
+      );
       expect(used).toMatchObject({
         ok: true,
         groups: [
@@ -285,11 +250,10 @@ it.effect(
       const h = yield* setup(
         "[@unknown] [](zotero://open/library/items/PDF23456?annotation=ZZZZZZZZ) [](zotero://open/library/items/PDF23456)",
       );
-      const handler = yield* h
-        .command("zotlit:references")
-        .handler({ file: "draft.md" });
-      const result: unknown = JSON.parse(handler);
-      expect(jsonAt(result, "entries")).toMatchObject([
+      const result = JSON.parse(
+        yield* h.command("zotlit:references").handler({ file: "draft.md" }),
+      );
+      expect(result.entries).toMatchObject([
         { kind: "unresolved", citekey: "unknown" },
         { kind: "unresolved", annotationKey: "ZZZZZZZZ" },
         { kind: "malformed" },
@@ -308,13 +272,12 @@ it.effect(
 it.effect("keeps a failed source read distinct from a missing Item", () =>
   Effect.gen(function* () {
     const h = yield* setup();
-    h.db.snapshotError = DbUnavailable.make({
+    h.db.snapshotError = new DbUnavailable({
       message: "test database unreadable",
     });
-    const handler = yield* h
-      .command("zotlit:references")
-      .handler({ file: "draft.md" });
-    const result: unknown = JSON.parse(handler);
+    const result = JSON.parse(
+      yield* h.command("zotlit:references").handler({ file: "draft.md" }),
+    );
     expect(result).toMatchObject({
       ok: true,
       database: "unreadable",
@@ -326,34 +289,26 @@ it.effect("keeps a failed source read distinct from a missing Item", () =>
 it.effect("reports selector misses and empty Annotation uses", () =>
   Effect.gen(function* () {
     const h = yield* setup();
-    const handler = yield* h
-      .command("zotlit:cited-by")
-      .handler({ key: "ZZZZZZZZ" });
-    expect(JSON.parse(handler)).toMatchObject({
-      ok: false,
-      diagnostic: { code: "KEY_NOT_FOUND" },
-    });
-    const unknownCitekeyOutput = yield* h
-      .command("zotlit:cited-by")
-      .handler({ citekey: "unknown" });
-    expect(JSON.parse(unknownCitekeyOutput)).toMatchObject({
-      ok: false,
-      diagnostic: { code: "KEY_NOT_FOUND" },
-    });
-    const absentFileOutput = yield* h
-      .command("zotlit:references")
-      .handler({ file: "absent.md" });
-    expect(JSON.parse(absentFileOutput)).toMatchObject({
-      ok: false,
-      diagnostic: { code: "FILE_NOT_FOUND" },
-    });
-    const unknownAnnotationOutput = yield* h
-      .command("zotlit:annotation-uses")
-      .handler({ key: "ZZZZZZZZ" });
-    expect(JSON.parse(unknownAnnotationOutput)).toMatchObject({
-      ok: true,
-      groups: [],
-    });
+    expect(
+      JSON.parse(
+        yield* h.command("zotlit:cited-by").handler({ key: "ZZZZZZZZ" }),
+      ),
+    ).toMatchObject({ ok: false, diagnostic: { code: "KEY_NOT_FOUND" } });
+    expect(
+      JSON.parse(
+        yield* h.command("zotlit:cited-by").handler({ citekey: "unknown" }),
+      ),
+    ).toMatchObject({ ok: false, diagnostic: { code: "KEY_NOT_FOUND" } });
+    expect(
+      JSON.parse(
+        yield* h.command("zotlit:references").handler({ file: "absent.md" }),
+      ),
+    ).toMatchObject({ ok: false, diagnostic: { code: "FILE_NOT_FOUND" } });
+    expect(
+      JSON.parse(
+        yield* h.command("zotlit:annotation-uses").handler({ key: "ZZZZZZZZ" }),
+      ),
+    ).toMatchObject({ ok: true, groups: [] });
   }),
 );
 
@@ -391,11 +346,10 @@ it.effect(
         citekey: "same",
         candidates: [{ indexedKey: "ABCD2345" }, { indexedKey: "EFGH6789" }],
       });
-      const handler = yield* h
-        .command("zotlit:references")
-        .handler({ file: "draft.md" });
-      const reference: unknown = JSON.parse(handler);
-      expect(jsonAt(reference, "entries", 0)).toMatchObject({
+      const reference = JSON.parse(
+        yield* h.command("zotlit:references").handler({ file: "draft.md" }),
+      );
+      expect(reference.entries[0]).toMatchObject({
         kind: "ambiguous",
         citekey: "same",
         candidates: [
@@ -403,18 +357,17 @@ it.effect(
           { key: "EFGH6789", libraryID: 1 },
         ],
       });
-      expect(jsonAt(reference, "entries", 1)).toMatchObject({
+      expect(reference.entries[1]).toMatchObject({
         kind: "resolved",
         key: "ABCD2345",
         linkpath: "Doe 2024",
       });
-      const citedOutput = yield* h
-        .command("zotlit:cited-by")
-        .handler({ citekey: "same" });
-      const cited: unknown = JSON.parse(citedOutput);
-      expect(jsonAt(cited, "diagnostic")).toMatchObject({
+      const cited = JSON.parse(
+        yield* h.command("zotlit:cited-by").handler({ citekey: "same" }),
+      );
+      expect(cited.diagnostic).toMatchObject({
         code: "AMBIGUOUS_CITEKEY",
-        details: { candidates: jsonAt(reference, "entries", 0, "candidates") },
+        details: { candidates: reference.entries[0].candidates },
       });
     }),
 );
@@ -432,11 +385,10 @@ it.effect("reports a missing Item separately from an unresolved key", () =>
       kind: "missing-item",
       key: "ABCD2345",
     });
-    const handler = yield* h
-      .command("zotlit:references")
-      .handler({ file: "draft.md" });
-    const result: unknown = JSON.parse(handler);
-    expect(jsonAt(result, "entries", 0)).toMatchObject({
+    const result = JSON.parse(
+      yield* h.command("zotlit:references").handler({ file: "draft.md" }),
+    );
+    expect(result.entries[0]).toMatchObject({
       kind: "missing",
       key: "ABCD2345",
     });
@@ -463,8 +415,9 @@ it.effect.each(["PDF23456", "NTEE2345"])(
           "zotero-key": key,
         },
       );
-      const handler = yield* h.command("zotlit:cited-by").handler({ key });
-      const answer: unknown = JSON.parse(handler);
+      const answer = JSON.parse(
+        yield* h.command("zotlit:cited-by").handler({ key }),
+      );
       expect(answer).toMatchObject({
         ok: true,
         item: { key, citekey: null, summary: null },
@@ -476,11 +429,10 @@ it.effect.each(["PDF23456", "NTEE2345"])(
         kind: "ineligible-item",
         key,
       });
-      const referencesOutput = yield* h
-        .command("zotlit:references")
-        .handler({ file: "draft.md" });
-      const references: unknown = JSON.parse(referencesOutput);
-      expect(jsonAt(references, "entries")).toMatchObject([
+      const references = JSON.parse(
+        yield* h.command("zotlit:references").handler({ file: "draft.md" }),
+      );
+      expect(references.entries).toMatchObject([
         { kind: "resolved", key, summary: null },
       ]);
     }),

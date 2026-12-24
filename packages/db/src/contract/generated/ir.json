@@ -1325,6 +1325,66 @@
           ]
         },
         {
+          "name": "originalDate",
+          "description": "Original publication date; for a patent, the priority date.",
+          "optional": false,
+          "type": {
+            "kind": "union",
+            "options": [
+              {
+                "kind": "ref",
+                "name": "ItemDateYMD"
+              },
+              {
+                "kind": "ref",
+                "name": "ItemDateYearMonth"
+              },
+              {
+                "kind": "ref",
+                "name": "ItemDateYear"
+              },
+              {
+                "kind": "ref",
+                "name": "ItemDateText"
+              },
+              {
+                "kind": "primitive",
+                "type": "null"
+              }
+            ]
+          }
+        },
+        {
+          "name": "filingDate",
+          "description": "Filing date of a patent.",
+          "optional": false,
+          "type": {
+            "kind": "union",
+            "options": [
+              {
+                "kind": "ref",
+                "name": "ItemDateYMD"
+              },
+              {
+                "kind": "ref",
+                "name": "ItemDateYearMonth"
+              },
+              {
+                "kind": "ref",
+                "name": "ItemDateYear"
+              },
+              {
+                "kind": "ref",
+                "name": "ItemDateText"
+              },
+              {
+                "kind": "primitive",
+                "type": "null"
+              }
+            ]
+          }
+        },
+        {
           "name": "shortTitle",
           "description": "Short title.",
           "optional": false,
@@ -1660,24 +1720,6 @@
           ]
         },
         {
-          "name": "comment",
-          "description": "{@link commentHtml} converted to Markdown; `null` when there is no comment. Computed at the app layer.",
-          "optional": false,
-          "type": {
-            "kind": "union",
-            "options": [
-              {
-                "kind": "primitive",
-                "type": "string"
-              },
-              {
-                "kind": "primitive",
-                "type": "null"
-              }
-            ]
-          }
-        },
-        {
           "name": "fileLink",
           "description": "Deprecated: use {@link backlink}. The link holds the file path on the\ncomputer that rendered it, so it opens nothing on another computer or\nafter the Zotero storage folder moves. It stays available for the current\nrelease line.\n\nMarkdown link to the parent attachment file, anchored to this annotation's\n{@link page} and to the annotation itself\n(`#page=N&zt-annotation=<indexedKey>`), so ZotLit's reader lands on its\nAnnotation Mark and every other reader lands on the page; `null` when the\nfile is unresolvable. Call it to render — pass `alias`/`subpath` to\noverride the display text or the `#`-fragment. Computed at the app layer.",
           "optional": false,
@@ -1775,7 +1817,25 @@
         },
         {
           "name": "text",
-          "description": "The highlighted or underlined excerpt; `null` when the type carries none.\nVerbatim as Zotero stores it, so it can hold the attribute-free inline tags\nthe reader's editor allows (`<i>`, `<b>`, `<sub>`, `<sup>`).",
+          "description": "The highlighted or underlined excerpt as Markdown, with the bold, italic,\nsubscript and superscript of Zotero, `&lt;` for a `<` that Markdown can\nread as a tag, and `\\$` for a `$` outside code and links; `null` when the\ntype carries none.",
+          "optional": false,
+          "type": {
+            "kind": "union",
+            "options": [
+              {
+                "kind": "primitive",
+                "type": "string"
+              },
+              {
+                "kind": "primitive",
+                "type": "null"
+              }
+            ]
+          }
+        },
+        {
+          "name": "comment",
+          "description": "The comment as Markdown, with the bold, italic, subscript and superscript\nof Zotero; `null` when there is no comment.",
           "optional": false,
           "type": {
             "kind": "union",
@@ -1793,7 +1853,7 @@
         },
         {
           "name": "commentHtml",
-          "description": "Raw comment HTML as stored by Zotero — \"plain text flavored with some HTML\ntags\" (only `<i>`/`<b>`/`<sub>`/`<sup>` plus `\\n` line breaks); `null` when\nthere is no comment. For rendered Markdown use {@link comment}.",
+          "description": "The comment as Zotero stores it: plain text with `\\n` line breaks, in which\nonly the pairs `<b>`, `<i>`, `<sub>` and `<sup>` are tags; `null` when there\nis no comment. For Markdown use {@link comment}.",
           "optional": false,
           "type": {
             "kind": "union",
@@ -2263,6 +2323,66 @@
               "code": "{{ zt.date | date: \"%Y\" }}"
             }
           ]
+        },
+        {
+          "name": "originalDate",
+          "description": "Original publication date; for a patent, the priority date.",
+          "optional": false,
+          "type": {
+            "kind": "union",
+            "options": [
+              {
+                "kind": "ref",
+                "name": "ItemDateYMD"
+              },
+              {
+                "kind": "ref",
+                "name": "ItemDateYearMonth"
+              },
+              {
+                "kind": "ref",
+                "name": "ItemDateYear"
+              },
+              {
+                "kind": "ref",
+                "name": "ItemDateText"
+              },
+              {
+                "kind": "primitive",
+                "type": "null"
+              }
+            ]
+          }
+        },
+        {
+          "name": "filingDate",
+          "description": "Filing date of a patent.",
+          "optional": false,
+          "type": {
+            "kind": "union",
+            "options": [
+              {
+                "kind": "ref",
+                "name": "ItemDateYMD"
+              },
+              {
+                "kind": "ref",
+                "name": "ItemDateYearMonth"
+              },
+              {
+                "kind": "ref",
+                "name": "ItemDateYear"
+              },
+              {
+                "kind": "ref",
+                "name": "ItemDateText"
+              },
+              {
+                "kind": "primitive",
+                "type": "null"
+              }
+            ]
+          }
         },
         {
           "name": "shortTitle",
@@ -3491,6 +3611,66 @@
           ]
         },
         {
+          "name": "originalDate",
+          "description": "Original publication date; for a patent, the priority date.",
+          "optional": false,
+          "type": {
+            "kind": "union",
+            "options": [
+              {
+                "kind": "ref",
+                "name": "ItemDateYMD"
+              },
+              {
+                "kind": "ref",
+                "name": "ItemDateYearMonth"
+              },
+              {
+                "kind": "ref",
+                "name": "ItemDateYear"
+              },
+              {
+                "kind": "ref",
+                "name": "ItemDateText"
+              },
+              {
+                "kind": "primitive",
+                "type": "null"
+              }
+            ]
+          }
+        },
+        {
+          "name": "filingDate",
+          "description": "Filing date of a patent.",
+          "optional": false,
+          "type": {
+            "kind": "union",
+            "options": [
+              {
+                "kind": "ref",
+                "name": "ItemDateYMD"
+              },
+              {
+                "kind": "ref",
+                "name": "ItemDateYearMonth"
+              },
+              {
+                "kind": "ref",
+                "name": "ItemDateYear"
+              },
+              {
+                "kind": "ref",
+                "name": "ItemDateText"
+              },
+              {
+                "kind": "primitive",
+                "type": "null"
+              }
+            ]
+          }
+        },
+        {
           "name": "shortTitle",
           "description": "Short title.",
           "optional": false,
@@ -3937,24 +4117,6 @@
           ]
         },
         {
-          "name": "comment",
-          "description": "{@link commentHtml} converted to Markdown; `null` when there is no comment. Computed at the app layer.",
-          "optional": false,
-          "type": {
-            "kind": "union",
-            "options": [
-              {
-                "kind": "primitive",
-                "type": "string"
-              },
-              {
-                "kind": "primitive",
-                "type": "null"
-              }
-            ]
-          }
-        },
-        {
           "name": "fileLink",
           "description": "Deprecated: use {@link backlink}. The link holds the file path on the\ncomputer that rendered it, so it opens nothing on another computer or\nafter the Zotero storage folder moves. It stays available for the current\nrelease line.\n\nMarkdown link to the parent attachment file, anchored to this annotation's\n{@link page} and to the annotation itself\n(`#page=N&zt-annotation=<indexedKey>`), so ZotLit's reader lands on its\nAnnotation Mark and every other reader lands on the page; `null` when the\nfile is unresolvable. Call it to render — pass `alias`/`subpath` to\noverride the display text or the `#`-fragment. Computed at the app layer.",
           "optional": false,
@@ -4052,7 +4214,25 @@
         },
         {
           "name": "text",
-          "description": "The highlighted or underlined excerpt; `null` when the type carries none.\nVerbatim as Zotero stores it, so it can hold the attribute-free inline tags\nthe reader's editor allows (`<i>`, `<b>`, `<sub>`, `<sup>`).",
+          "description": "The highlighted or underlined excerpt as Markdown, with the bold, italic,\nsubscript and superscript of Zotero, `&lt;` for a `<` that Markdown can\nread as a tag, and `\\$` for a `$` outside code and links; `null` when the\ntype carries none.",
+          "optional": false,
+          "type": {
+            "kind": "union",
+            "options": [
+              {
+                "kind": "primitive",
+                "type": "string"
+              },
+              {
+                "kind": "primitive",
+                "type": "null"
+              }
+            ]
+          }
+        },
+        {
+          "name": "comment",
+          "description": "The comment as Markdown, with the bold, italic, subscript and superscript\nof Zotero; `null` when there is no comment.",
           "optional": false,
           "type": {
             "kind": "union",
@@ -4070,7 +4250,7 @@
         },
         {
           "name": "commentHtml",
-          "description": "Raw comment HTML as stored by Zotero — \"plain text flavored with some HTML\ntags\" (only `<i>`/`<b>`/`<sub>`/`<sup>` plus `\\n` line breaks); `null` when\nthere is no comment. For rendered Markdown use {@link comment}.",
+          "description": "The comment as Zotero stores it: plain text with `\\n` line breaks, in which\nonly the pairs `<b>`, `<i>`, `<sub>` and `<sup>` are tags; `null` when there\nis no comment. For Markdown use {@link comment}.",
           "optional": false,
           "type": {
             "kind": "union",
@@ -4558,6 +4738,66 @@
               "code": "{{ zt.date | date: \"%Y\" }}"
             }
           ]
+        },
+        {
+          "name": "originalDate",
+          "description": "Original publication date; for a patent, the priority date.",
+          "optional": false,
+          "type": {
+            "kind": "union",
+            "options": [
+              {
+                "kind": "ref",
+                "name": "ItemDateYMD"
+              },
+              {
+                "kind": "ref",
+                "name": "ItemDateYearMonth"
+              },
+              {
+                "kind": "ref",
+                "name": "ItemDateYear"
+              },
+              {
+                "kind": "ref",
+                "name": "ItemDateText"
+              },
+              {
+                "kind": "primitive",
+                "type": "null"
+              }
+            ]
+          }
+        },
+        {
+          "name": "filingDate",
+          "description": "Filing date of a patent.",
+          "optional": false,
+          "type": {
+            "kind": "union",
+            "options": [
+              {
+                "kind": "ref",
+                "name": "ItemDateYMD"
+              },
+              {
+                "kind": "ref",
+                "name": "ItemDateYearMonth"
+              },
+              {
+                "kind": "ref",
+                "name": "ItemDateYear"
+              },
+              {
+                "kind": "ref",
+                "name": "ItemDateText"
+              },
+              {
+                "kind": "primitive",
+                "type": "null"
+              }
+            ]
+          }
         },
         {
           "name": "shortTitle",

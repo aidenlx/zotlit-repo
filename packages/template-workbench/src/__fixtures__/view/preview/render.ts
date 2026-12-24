@@ -1,8 +1,8 @@
 import { Layer } from "effect";
-import type { PartialPreviewSelection, RenderRequest } from "#core/render/index.ts";
+import type { PartialPreviewSelection, RenderRequest } from "@zotlit/workbench/render";
 import { runOnView } from "@zotlit/obsidian-kit/__fixtures__/view-runner.ts";
-import { makePreviewRenderer } from "#desktop/view/preview/render.ts";
-import type { PreviewRenderDeps, PreviewRenderResult } from "#desktop/view/preview/render.ts";
+import { makeNativeRenderer } from "#desktop/view/preview/render.ts";
+import type { NativeRenderDeps, NativeRenderResult } from "#desktop/view/preview/render.ts";
 import { buildRuntime } from "@zotlit/plugin-kernel/effect-layer.ts";
 import { layerHostApp } from "@zotlit/obsidian-kit/__fixtures__/obsidian-host-app.ts";
 import { layerUnreadViewServices } from "@zotlit/notes/__fixtures__/view-atoms.ts";
@@ -16,8 +16,7 @@ import { Profile } from "@zotlit/notes/obsidian/profile/service.ts";
 import { PluginSettings } from "@zotlit/plugin-services/obsidian/settings/service.ts";
 import { NoteIndex } from "@zotlit/plugin-services/obsidian/note-index/service.ts";
 import { ZoteroPref } from "@zotlit/plugin-services/core/zotero-pref/service.ts";
-import { HeldReadFailed } from "@zotlit/plugin-services/core/query-client/service.ts";
-import { DEFAULT_PROFILE_SOURCE } from "#core/render/index.ts";
+import { DEFAULT_PROFILE_SOURCE } from "@zotlit/workbench/render";
 import type { EffectBridge } from "@zotlit/plugin-kernel/effect-bridge.ts";
 import type { SubscriptionRuntime } from "@zotlit/plugin-kernel/effect-stream.ts";
 import type { TemplateDataDeps } from "@zotlit/notes/desktop/template/data.ts";
@@ -32,6 +31,7 @@ type PromiseMethods<T> = {
     ? (...args: P) => Promise<A> : never;
 };
 
+/** The old Promise boundaries that existing behavior tests drive through the host. */
 interface PreviewHostDeps extends TemplateDataDeps {
   runtime: SubscriptionRuntime;
   app: App;
@@ -53,17 +53,17 @@ interface PreviewHostDeps extends TemplateDataDeps {
   pandocEngine: { status: PandocEngineStatus };
   openCitationEngineSettings: () => void;
 }
-import { Option, Queue, Stream } from "effect";
+import { Stream } from "effect";
 import { buildSettings } from "@zotlit/notes/__fixtures__/settings.ts";
 import { inProcessParseClient } from "@zotlit/citations/core/citation-parse/in-process.ts";
 import { lookupAnswer } from "@zotlit/zotero-reads/__fixtures__/citation-lookup.ts";
+// Live database and TemplateService boundaries for native preview tests.
 import type { App, Events } from "obsidian";
 import { Effect } from "effect";
 import { expect, vi } from "vitest";
 import { createClient } from "@zotlit/db/client/node";
 import { createFixtureSchema } from "@zotlit/db-testing";
-import { snapshotRevision } from "@zotlit/zotero-reads/desktop/snapshot-revision.ts";
-import { exportItemSnapshot } from "@zotlit/zotero-reads/worker/snapshot/export.ts";
+import { exportItemSnapshot } from "@zotlit/workbench/snapshot";
 import type { RenderedCitation } from "@zotlit/citations/obsidian/pandoc/engine.ts";
 
 import { buildTemplate } from "@zotlit/notes/__fixtures__/template.ts";
@@ -147,6 +147,8 @@ export async function createRenderFixture(options: { existing?: string; javascri
   const host = createObsidianHost();
   const { vault } = host;
   const file = options.existing === undefined ? null : vault.addFile("notes/paper.md", options.existing);
+  // Registered before `TemplateService` starts, so its initial folder scan
+  // discovers the Shared Partial the way a saved vault would.
   for (const [name, source] of Object.entries(options.partials ?? {}))
     vault.addFile(`templates/zotlit-partial.${name}.md`, source);
   const memory = new Map<string, unknown>(options.javascript ? [["zotlit-javascript-templates", "1"]] : []);
@@ -217,9 +219,10 @@ export async function createRenderFixture(options: { existing?: string; javascri
     return outcome.kind === "held" ? outcome.record.value : null;
   });
   const zoteroReads = inProcessReadsService(sharedClientOpener(client));
+  // The plugin's worker opens the database at start; open it here too, so its
+  // first `changed` lands before a view subscribes.
   await Effect.runPromise(zoteroReads.reads.Libraries({}));
-  const opened = await Effect.runPromise(Stream.runHead(Stream.filter(zoteroReads.changes, (current) => current.state !== "loading")));
-  expect(Option.getOrThrow(opened).state).toBe("ready");
+  await vi.waitFor(() => expect(zoteroReads.bridge.runSync(zoteroReads.current).state).toBe("ready"));
   const notesOf = (key: string) => (file && key === "MAIN2345" ? [file] : []);
   const handles = new AsyncDisposableStack();
   const templateData = templateDataHandle(handles, {
@@ -233,7 +236,7 @@ export async function createRenderFixture(options: { existing?: string; javascri
   const deps = { runtime: settings.runtime, bridge: settings.bridge,
     citationParse: inProcessParseClient,
     app, settings, templates, templateData,
-    profile: stubService<PreviewHostDeps["profile"]>("Profile", { resolveProfile: () => Effect.undefined, getBuiltInSource: Effect.succeed(DEFAULT_PROFILE_SOURCE), profiles: Effect.succeed([]) }),
+    profile: stubService<PreviewHostDeps["profile"]>("Profile", { resolveProfile: () => Effect.succeed(undefined), getBuiltInSource: Effect.succeed(DEFAULT_PROFILE_SOURCE), profiles: Effect.succeed([]) }),
     zoteroReads,
     noteIndex: { getNotesByItemKey: notesOf },
     citationLookup: {
@@ -243,11 +246,10 @@ export async function createRenderFixture(options: { existing?: string; javascri
       ),
     },
     bibliographyRender: { changed: Stream.empty, settled: Stream.empty, invalidated: Stream.empty, "style-missing": Stream.empty, renderCitations, readCitations, readBibliography: async (..._args: Parameters<PreviewHostDeps["bibliographyRender"]["readBibliography"]>) => null, vaultPresentation: { styleId: null, locale: null } },
-    pandocEngine: { status: ((): PandocEngineStatus => ({ kind: "pack-absent" }))() },
+    pandocEngine: { status: ((): PandocEngineStatus => ({ kind: "absent" }))() },
     openCitationEngineSettings: vi.fn<() => void>(),
   } satisfies PreviewHostDeps;
   const cancelled: number[] = [];
-  const cancels = Effect.runSync(Queue.unbounded<void>());
   const service = zoteroReads.runtime.runSync(ZoteroReads);
   const template = templates.runtime.runSync(Template);
   const runtime = buildRuntime(Layer.mergeAll(
@@ -257,7 +259,7 @@ export async function createRenderFixture(options: { existing?: string; javascri
     Layer.mock(NoteIndex, { getNotesByItemKey: (key) => Effect.sync(() => deps.noteIndex.getNotesByItemKey(key)), getImportedNoteByNoteKey: () => Effect.succeed([]), whenIndexed: Effect.void }),
     Layer.mock(ZoteroPref, { current: Effect.succeed(stubService<ZoteroPref["Service"]["current"] extends Effect.Effect<infer A, unknown, unknown> ? A : never>("ZoteroPrefSnapshot", { dataDir: "/Zotero", baseAttachmentPath: null })) }),
     Layer.succeed(ZoteroReads, { ...service,
-      snapshot: Effect.map(Effect.acquireDisposable(Effect.promise((signal) => { signal.addEventListener("abort", () => { cancelled.push(cancelled.length + 1); Queue.offerUnsafe(cancels, undefined); }); return deps.zoteroReads.acquireRead(); }).pipe(Effect.interruptible)), (lease) => lease.reads),
+      snapshot: Effect.map(Effect.acquireDisposable(Effect.promise((signal) => { signal.addEventListener("abort", () => cancelled.push(cancelled.length + 1)); return deps.zoteroReads.acquireRead(); }).pipe(Effect.interruptible)), (lease) => lease.reads),
       events: Stream.suspend(() => deps.zoteroReads.events),
     }),
     Layer.succeed(Template, { ...template,
@@ -269,30 +271,30 @@ export async function createRenderFixture(options: { existing?: string; javascri
     }),
     Layer.mock(Profile, { resolveProfile: (selector) => Effect.suspend(() => deps.profile.resolveProfile(selector)), getBuiltInSource: Effect.suspend(() => deps.profile.getBuiltInSource), changes: Stream.unwrap(Effect.suspend(() => Effect.map(deps.profile.profiles, (profiles) => Stream.make({ loaded: true, profiles, diagnostics: [], defaultDocumentPath: "", templateStatus: templates.bridge.runSync(templates.status) })))) }),
     Layer.mock(CitationParse, { parse: (request) => Effect.suspend(() => deps.citationParse.parse(request)) }),
-    Layer.mock(CitationLookup, { read: (request) => Effect.promise(() => deps.citationLookup.read(request)) }),
-    Layer.mock(PandocEngine, { current: Effect.sync(() => deps.pandocEngine.status) }),
+    Layer.mock(CitationLookup, { read: (request) => Effect.tryPromise(() => deps.citationLookup.read(request)).pipe(Effect.orDie) }),
+    Layer.mock(PandocEngine, { getStatus: Effect.sync(() => deps.pandocEngine.status) }),
     Layer.mock(BibliographyRender, {
       state: Effect.sync(() => ({ missingStyle: null, vaultPresentation: deps.bibliographyRender.vaultPresentation })),
       events: Stream.unwrap(Effect.sync(() => Stream.map(deps.bibliographyRender.invalidated, () => ({ _tag: "invalidated" as const })))),
-      renderCitations: (...args) => Effect.promise(() => deps.bibliographyRender.renderCitations(...args)),
-      readCitations: (...args) => Effect.tryPromise({ try: () => deps.bibliographyRender.readCitations(...args), catch: heldReadFailed }),
-      readBibliography: (...args) => Effect.tryPromise({ try: () => deps.bibliographyRender.readBibliography(...args), catch: heldReadFailed }),
+      renderCitations: (...args) => Effect.tryPromise(() => deps.bibliographyRender.renderCitations(...args)),
+      readCitations: (...args) => Effect.tryPromise(() => deps.bibliographyRender.readCitations(...args)),
+      readBibliography: (...args) => Effect.tryPromise(() => deps.bibliographyRender.readBibliography(...args)),
     }),
   ), handles);
   const registry = makeViewRegistry(await runtime.context(), { idleTTL: 0 });
   handles.defer(() => registry.dispose());
   const previewDeps = Object.assign(deps, { registry });
   const writes = { create: vi.spyOn(vault, "create"), process: vi.spyOn(vault, "process"), modify: vi.spyOn(vault, "modifyFile") };
-  const snapshot = exportItemSnapshot(client, { key: "MAIN2345", library: { type: "personal" } }, { provenance: { kind: "connected", installationId: "fixture", vault: "preview" }, revision: snapshotRevision });
-  return { cancelled, cancel: Queue.take(cancels), deps: previewDeps, settings, templates, client, snapshot, host, vault, zoteroReads, renderCitations, writes, async [Symbol.asyncDispose]() { await handles.disposeAsync(); await templates[Symbol.asyncDispose](); await settings[Symbol.asyncDispose](); await zoteroReads[Symbol.asyncDispose](); sqlite.close(); } };
+  const snapshot = exportItemSnapshot(client, { key: "MAIN2345", library: { type: "personal" } }, { provenance: { kind: "connected", installationId: "fixture", vault: "preview" } });
+  return { cancelled, deps: previewDeps, settings, templates, client, snapshot, host, vault, zoteroReads, renderCitations, writes, async [Symbol.asyncDispose]() { await handles.disposeAsync(); await templates[Symbol.asyncDispose](); await settings[Symbol.asyncDispose](); await zoteroReads[Symbol.asyncDispose](); sqlite.close(); } };
 }
 
-const heldReadFailed = (cause: unknown) => HeldReadFailed.make({ message: String(cause), cause });
-
-export function renderPreviewTemplate(deps: PreviewRenderDeps, request: RenderRequest): Promise<PreviewRenderResult> {
-  return runOnView(deps.registry, makePreviewRenderer(deps).render(request));
+/** One native render, run on a view runner the render alone owns. */
+export function renderNativeTemplate(deps: NativeRenderDeps, request: RenderRequest): Promise<NativeRenderResult> {
+  return runOnView(deps.registry, makeNativeRenderer(deps).render(request));
 }
-export const renderPreviewProfile = renderPreviewTemplate;
-export function renderRegisteredPartial(deps: PreviewRenderDeps, request: RenderRequest, partial: PartialPreviewSelection): Promise<string> {
-  return runOnView(deps.registry, makePreviewRenderer(deps).partial(request, partial));
+export const renderNativeProfile = renderNativeTemplate;
+/** One registered Shared Partial render, run as {@link renderNativeTemplate} runs. */
+export function renderRegisteredPartial(deps: NativeRenderDeps, request: RenderRequest, partial: PartialPreviewSelection): Promise<string> {
+  return runOnView(deps.registry, makeNativeRenderer(deps).partial(request, partial));
 }

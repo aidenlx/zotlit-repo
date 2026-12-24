@@ -1,7 +1,11 @@
+// The source decision is synchronous over a constructed snapshot, so every
+// case here runs without touching a filesystem — including the
+// case-insensitive one, which must hold regardless of the CI host.
+
 import { describe, expect, it } from "vitest";
 
-import type { CanonicalRoots, SourceOrigin } from "./source.ts";
 import { decideSource, NO_ROOTS } from "./source.ts";
+import type { CanonicalRoots, SourceOrigin } from "./source.ts";
 
 const STORAGE = "/zotero/storage";
 const CACHE = "/zotero/cache";
@@ -85,14 +89,11 @@ describe("decideSource", () => {
     expect(decide(`${CACHE}/library/A.png`, "storage").approved).toBe(false);
   });
 
-  it.skipIf(process.platform === "win32")(
-    "blocks a case-differing path on a case-sensitive filesystem",
-    () => {
-      expect(decide("/ZOTERO/storage/IMG/paper.pdf", "storage").approved).toBe(
-        false,
-      );
-    },
-  );
+  it("blocks a case-differing path on a case-sensitive filesystem", () => {
+    expect(decide("/ZOTERO/storage/IMG/paper.pdf", "storage").approved).toBe(
+      false,
+    );
+  });
 
   it("approves a case-differing path on a case-insensitive filesystem", () => {
     expect(

@@ -1,3 +1,4 @@
+// Decodes citation questions and presents complete index answers as contract 4 JSON.
 import type {
   CitationIndex,
   DocumentCitationSet,
@@ -9,13 +10,6 @@ import type { CliCommandHandler } from "@zotlit/obsidian-kit/cli-command.ts";
 import { catchRejection } from "@zotlit/obsidian-kit/cli-params.ts";
 import { withLogCategory } from "@zotlit/plugin-kernel/effect-log.ts";
 
-import type {
-  CitationsCommand,
-  CitationsIdentity,
-  Diagnostic,
-  ReferenceEntry,
-  EnvelopeTail,
-} from "./envelope.ts";
 import {
   ambiguousCitekeyDiagnostic,
   citekeyNotFoundDiagnostic,
@@ -30,6 +24,13 @@ import {
   reportGroups,
   reportOccurrences,
 } from "./envelope.ts";
+import type {
+  CitationsCommand,
+  CitationsIdentity,
+  Diagnostic,
+  ReferenceEntry,
+  EnvelopeTail,
+} from "./envelope.ts";
 import { renderCitationsGuide } from "./guide.ts";
 import {
   parseAnnotationUsesRequest,
@@ -39,6 +40,7 @@ import {
   targetMismatch,
 } from "./request.ts";
 
+export type { CitationsIdentity } from "./envelope.ts";
 export const CITED_BY_COMMAND = "zotlit:cited-by" as const;
 export const REFERENCES_COMMAND = "zotlit:references" as const;
 export const ANNOTATION_USES_COMMAND = "zotlit:annotation-uses" as const;
@@ -58,7 +60,7 @@ export function createCitationsCliHandlers(
   deps: CitationsCliDeps,
 ): CitationsCliHandlers {
   const timeout = deps.settleTimeoutMs ?? 5_000;
-  const answer = <A extends object, E extends Error, ReadE extends Error>(
+  const answer = <A extends object, E, ReadE>(
     command: CitationsCommand,
     decode: (params: CliData) => Effect.Effect<A, E>,
     read: (request: A) => Effect.Effect<EnvelopeTail, ReadE>,

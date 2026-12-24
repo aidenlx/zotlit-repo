@@ -1,17 +1,16 @@
-import type { AstNode, Context, Rule } from "./oxlint-ast.ts";
-import {
-  constOf,
-  declaredName,
-  definitionOf,
-  importOf,
-  isAstNode,
-  isMemberOf,
-  resolveSource,
-  subjectOf,
-} from "./oxlint-ast.ts";
+// zotlit-effect-tests: Effect tests run inside the test runtime
+// (policies/testing-strategy.md, policies/test-timing.md). Rejects running an
+// Effect by hand in a test, real timers in an Effect case, and fake services
+// cast to `Tag["Service"]` instead of built with stubService, and notice
+// modules mocked instead of observed through the Notifier. Rule tests:
+// apps/obsidian/src/lint/effect-tests.test.ts.
+import { isMemberOf } from "./oxlint-ast.ts";
+import type { AstNode, Rule } from "./oxlint-ast.ts";
 
 const TEST_FUNCTIONS = new Set(["it", "test"]);
+/** `it.<name>` forms whose body is an Effect, run by @effect/vitest. */
 const EFFECT_TESTERS = new Set(["effect", "live", "layer", "prop"]);
+/** Waits on the event loop's real time. */
 const REAL_TIMERS = new Set([
   "setTimeout",
   "setInterval",
@@ -21,12 +20,13 @@ const REAL_TIMERS = new Set([
   "yieldToMain",
 ]);
 const REAL_TIME_HOSTS = new Set(["globalThis", "window", "activeWindow"]);
+/** Vitest's fake timers, which the TestClock replaces. */
 const isViTimer = (name: string) => /Timers|SystemTime/.test(name);
-const VI_POLLS = new Set(["waitFor", "waitUntil"]);
-const ZERO_DURATION =
-  /^\s*0+(?:\.0+)?\s*(?:(?:nano|micro|milli)s?|seconds?|minutes?|hours?|days?|weeks?)?\s*$/u;
+const VI = new Set(["vi"]);
 
+/** Modules exporting the `Effect` namespace by that name. */
 const EFFECT_NAMESPACE_MODULES = new Set(["effect"]);
+/** Modules that are the `Effect` namespace, run entry points included. */
 const EFFECT_MODULES = new Set([
   "effect/Effect",
   "@zotlit/plugin-kernel/effect-runtime.ts",
@@ -35,6 +35,10 @@ const EFFECT_MODULES = new Set([
 
 const isRun = (name: string) => name.startsWith("run");
 
+/**
+ * The names a file runs an Effect through: namespaces whose `run…` members
+ * run one, and `run…` functions imported on their own.
+ */
 interface RunNames {
   readonly namespaces: Set<string>;
   readonly functions: Set<string>;
@@ -50,35 +54,17 @@ interface ImportSpecifier {
   };
 }
 
-const WRAPPER_NAMESPACE_MODULE =
-  /\/plugin-kernel\/src\/effect(?:-worker)?\.ts$/u;
-const WRAPPER_MODULE = /\/plugin-kernel\/src\/effect(?:-worker)?-runtime\.ts$/u;
-
-function runModule(
-  source: string,
-  path: string,
-): "namespace" | "functions" | undefined {
-  if (
-    EFFECT_NAMESPACE_MODULES.has(source) ||
-    WRAPPER_NAMESPACE_MODULE.test(path)
-  )
-    return "namespace";
-  if (EFFECT_MODULES.has(source) || WRAPPER_MODULE.test(path))
-    return "functions";
-  return undefined;
-}
-
 function collectRunNames(
-  module: ReturnType<typeof runModule>,
+  source: string,
   specifiers: readonly ImportSpecifier[],
   names: RunNames,
 ): void {
   for (const specifier of specifiers) {
     const imported = specifier.imported?.name ?? specifier.imported?.value;
-    if (module === "namespace") {
+    if (EFFECT_NAMESPACE_MODULES.has(source)) {
       if (specifier.type === "ImportSpecifier" && imported === "Effect")
         names.namespaces.add(specifier.local.name);
-    } else if (module === "functions") {
+    } else if (EFFECT_MODULES.has(source)) {
       if (specifier.type === "ImportNamespaceSpecifier")
         names.namespaces.add(specifier.local.name);
       else if (
@@ -91,156 +77,44 @@ function collectRunNames(
   }
 }
 
-function isEffectRun(
-  context: Context,
+/** `Effect.run…(…)` or an imported `run…(…)`: a run entry point. */
+function isEffectRun(callee: AstNode | undefined, names: RunNames): boolean {
+  return (
+    isMemberOf(callee, names.namespaces, isRun) ||
+    (callee?.type === "Identifier" &&
+      names.functions.has(callee.name as string))
+  );
+}
+
+/**
+ * How a Vitest case runs its body: `it(…)`, `test.only(…)`, `it.each(…)(…)`
+ * are plain; `it.effect(…)` and the other Effect testers run an Effect, on
+ * the TestClock unless `live`. `undefined` when `callee` is no case.
+ */
+function caseKind(
   callee: AstNode | undefined,
-  names: RunNames,
-): boolean {
-  const seen = new Set<AstNode>();
-  for (let at = callee; at && !seen.has(at);) {
-    seen.add(at);
-    if (isMemberOf(at, names.namespaces, isRun)) return true;
-    if (at.type !== "Identifier") return false;
-    if (names.functions.has(at.name as string)) return true;
-    const alias = constOf(definitionOf(context, at));
-    at = alias?.id.type === "Identifier" ? alias.init : undefined;
+): "plain" | "effect" | "live" | undefined {
+  let node = callee;
+  let kind: "plain" | "effect" | "live" = "plain";
+  while (node) {
+    if (node.type === "Identifier")
+      return TEST_FUNCTIONS.has(node.name as string) ? kind : undefined;
+    if (node.type === "MemberExpression") {
+      const name = node.property?.name as string;
+      if (name === "live") kind = "live";
+      else if (EFFECT_TESTERS.has(name) && kind === "plain") kind = "effect";
+      node = node.object;
+    } else if (node.type === "CallExpression") node = node.callee;
+    else return undefined;
   }
-  return false;
+  return undefined;
 }
 
-const TEST_MODULES = new Set(["vitest", "@effect/vitest"]);
-const VITEST_WRAPPER = "/plugin-kernel/src/effect-vitest.ts";
-
-type CaseKind = "plain" | "effect" | "live";
-
-interface Tester {
-  readonly module?: boolean;
-  readonly suite?: boolean;
-  readonly kind?: CaseKind;
-}
-
-type Expression = AstNode & {
-  readonly expression?: Expression;
-  readonly argument?: Expression;
-  readonly source?: AstNode;
-  readonly body?: Expression | readonly Expression[];
-  readonly properties?: readonly (AstNode & {
-    readonly key?: AstNode;
-    readonly value?: AstNode;
-  })[];
-};
-
-const TRANSPARENT = new Set([
-  "TSAsExpression",
-  "TSSatisfiesExpression",
-  "TSNonNullExpression",
-  "ParenthesizedExpression",
-]);
-const FUNCTIONS = new Set([
-  "ArrowFunctionExpression",
-  "FunctionExpression",
-  "FunctionDeclaration",
-]);
-
-function exported(name: string | undefined, testModule: boolean): Tester {
-  if (TEST_FUNCTIONS.has(name!)) return { kind: "plain" };
-  if (!testModule) return {};
-  if (name === "*") return { module: true };
-  if (name === "layer") return { suite: true };
-  if (name === "live") return { kind: "live" };
-  return EFFECT_TESTERS.has(name!) ? { kind: "effect" } : {};
-}
-
-function member(base: Tester, name: string | undefined): Tester {
-  if (base.module) return exported(name, true);
-  if (!base.kind) return base;
-  if (name === "live") return { kind: "live" };
-  if (!EFFECT_TESTERS.has(name!)) return base;
-  return {
-    suite: base.suite || name === "layer",
-    kind: base.kind === "plain" ? "effect" : base.kind,
-  };
-}
-
-function onlyCall(node: Expression): Expression | undefined {
-  const body = node.body as Expression | undefined;
-  const statements =
-    body?.type === "BlockStatement"
-      ? (body.body as readonly Expression[])
-      : undefined;
-  if (statements && statements.length !== 1) return undefined;
-  const statement = statements?.[0];
-  const call = statement ? (statement.argument ?? statement.expression) : body;
-  return call?.type === "CallExpression" ? call : undefined;
-}
-
-function tester(context: Context, expression: AstNode | undefined): Tester {
-  const seen = new Set<AstNode>();
-  const isTestModule = (source: unknown) =>
-    typeof source === "string" &&
-    (TEST_MODULES.has(source) ||
-      resolveSource(source, context.filename).endsWith(VITEST_WRAPPER));
-  const named = (node: Expression): Tester => {
-    const definition = definitionOf(context, node);
-    if (!definition)
-      return node.name === "layer"
-        ? { suite: true }
-        : exported(node.name as string, false);
-    const imported = importOf(definition);
-    if (imported)
-      return exported(
-        imported.name === "default" ? (node.name as string) : imported.name,
-        isTestModule(imported.source),
-      );
-    let traced: Tester = {};
-    const alias = constOf(definition);
-    if (alias?.id.type === "Identifier") traced = resolve(alias.init);
-    else if (alias) {
-      const property = (alias.id as Expression).properties?.find(
-        (each) => each.value === definition.name,
-      );
-      if (property) traced = member(resolve(alias.init), keyName(property.key));
-    } else if (definition.type === "FunctionName")
-      traced = resolve(definition.node);
-    else if (definition.type === "Parameter") {
-      const call = definition.node.parent;
-      if (
-        call?.type === "CallExpression" &&
-        call.arguments?.includes(definition.node) &&
-        resolve(call.callee).suite
-      )
-        traced = { kind: "plain" };
-    }
-    return traced.kind || traced.module || traced.suite
-      ? traced
-      : exported(node.name as string, false);
-  };
-  const resolve = (node: Expression | undefined): Tester => {
-    if (!node || seen.has(node)) return {};
-    seen.add(node);
-    if (node.type === "Identifier") return named(node);
-    if (node.type === "MemberExpression")
-      return member(resolve(node.object), keyName(node.property));
-    if (node.type === "CallExpression") return resolve(node.callee);
-    if (node.type === "AwaitExpression") return resolve(node.argument);
-    if (TRANSPARENT.has(node.type)) return resolve(node.expression);
-    if (node.type === "ImportExpression")
-      return isTestModule(node.source?.value) ? { module: true } : {};
-    if (FUNCTIONS.has(node.type)) return resolve(onlyCall(node)?.callee);
-    return {};
-  };
-  return resolve(expression);
-}
-
-function keyName(node: AstNode | undefined): string | undefined {
-  const name = node?.type === "Identifier" ? node.name : node?.value;
-  return typeof name === "string" ? name : undefined;
-}
-
-function enclosingCase(context: Context, node: AstNode): CaseKind | undefined {
+/** How the innermost test case around `node` runs, if any. */
+function enclosingCase(node: AstNode): ReturnType<typeof caseKind> {
   for (let child = node, parent = node.parent; parent;) {
     if (parent.type === "CallExpression" && parent.arguments?.includes(child)) {
-      const { kind } = tester(context, parent.callee);
+      const kind = caseKind(parent.callee);
       if (kind) return kind;
     }
     child = parent;
@@ -249,143 +123,76 @@ function enclosingCase(context: Context, node: AstNode): CaseKind | undefined {
   return undefined;
 }
 
+/**
+ * An Effect test runs through `it.effect` from `@effect/vitest`
+ * (policies/testing-strategy.md → Effect code), which supplies the plugin's
+ * runtime services and the test services such as TestClock. A
+ * `ManagedRuntime`'s own `run…` stays allowed: a test of a Promise edge drives
+ * the service through its runtime.
+ */
 export const noEffectRunInTest: Rule = {
   meta: {
     type: "suggestion",
     docs: {
-      description:
-        "Rejects a call of an Effect run function in a plain test case; it.effect and it.live run the Effect. The rule reads the test function and the run function through their bindings: an import under another name, a const alias, a destructured name, a function that only calls a test function, and the parameter of a layer block. The test of a module that exports the run functions (X.test.ts beside X.ts) calls the run functions it imports from that module.",
+      description: "Require it.effect for a test that runs Effect code.",
     },
     messages: {
-      run: "Write this case with it.effect from @effect/vitest and yield* the Effect; it runs on the TestClock. A case on real external async is an it.live case.",
+      run: "Write this case with it.effect from @effect/vitest and yield* the Effect; it runs with the plugin's runtime services and TestClock.",
     },
     schema: [],
   },
   create(context) {
     const names: RunNames = { namespaces: new Set(), functions: new Set() };
-    const subject = subjectOf(context.filename);
     return {
       ImportDeclaration(node) {
         if (node.importKind === "type") return;
-        const path = resolveSource(node.source.value, context.filename);
-        if (path === subject) return;
-        collectRunNames(
-          runModule(node.source.value, path),
-          node.specifiers,
-          names,
-        );
+        collectRunNames(node.source.value, node.specifiers, names);
       },
       CallExpression(node) {
-        if (
-          isEffectRun(context, node.callee, names) &&
-          enclosingCase(context, node) === "plain"
-        )
+        if (isEffectRun(node.callee, names) && enclosingCase(node) === "plain")
           context.report({ node, messageId: "run" });
       },
     };
   },
 };
 
-function memberName(
-  context: Context,
-  node: AstNode | undefined,
-  object: string,
-): string | undefined {
-  return node?.type === "MemberExpression" &&
-    !node.computed &&
-    declaredName(context, node.object) === object &&
-    node.property?.type === "Identifier" &&
-    typeof node.property.name === "string"
-    ? node.property.name
-    : undefined;
-}
-
-function isRealTimer(context: Context, callee: AstNode | undefined): boolean {
+/** A call that waits on, or fakes, the event loop's real time. */
+function isRealTimer(callee: AstNode | undefined): boolean {
   return (
-    REAL_TIMERS.has(declaredName(context, callee)!) ||
+    (callee?.type === "Identifier" && REAL_TIMERS.has(callee.name as string)) ||
     isMemberOf(callee, REAL_TIME_HOSTS, (name) => REAL_TIMERS.has(name)) ||
-    isViTimer(memberName(context, callee, "vi") ?? "")
+    isMemberOf(callee, VI, isViTimer)
   );
 }
 
-function isZeroAdjust(context: Context, node: AstNode): boolean {
-  if (memberName(context, node.callee, "TestClock") !== "adjust") return false;
-  const duration = node.arguments?.[0];
-  if (duration?.type === "Literal")
-    return (
-      duration.value === 0 ||
-      (typeof duration.value === "string" && ZERO_DURATION.test(duration.value))
-    );
-  return memberName(context, duration, "Duration") === "zero";
-}
-
-const VI_ADVANCES = new Set([
-  "advanceTimersByTime",
-  "advanceTimersByTimeAsync",
-]);
-
-function isEmptyBlock(node: unknown): boolean {
-  const block = node as { readonly type?: string; readonly body?: unknown[] };
-  return block?.type === "BlockStatement" && block.body?.length === 0;
-}
-
-function isFakeTimerFlush(context: Context, node: AstNode): boolean {
-  const first = node.arguments?.[0];
-  const method = memberName(context, node.callee, "vi");
-  if (VI_ADVANCES.has(method!))
-    return first?.type === "Literal" && first.value === 0;
-  return (
-    method === "waitFor" &&
-    (first?.type === "ArrowFunctionExpression" ||
-      first?.type === "FunctionExpression") &&
-    isEmptyBlock((first as { readonly body?: unknown }).body)
-  );
-}
-
-function isPoll(context: Context, callee: AstNode | undefined): boolean {
-  return (
-    VI_POLLS.has(memberName(context, callee, "vi")!) ||
-    memberName(context, callee, "expect") === "poll"
-  );
-}
-
+/**
+ * An Effect case's time is the TestClock (policies/test-timing.md → Effect):
+ * a real timer makes it slow and flaky, and Vitest's fake timers do not move
+ * Effect's clock. `it.live` keeps real time for real external async.
+ */
 export const noRealTimerInEffectTest: Rule = {
   meta: {
     type: "problem",
     docs: {
-      description:
-        "Require the TestClock for time and a signal for completion inside an it.effect case: no real timer, no vi.waitFor, vi.waitUntil or expect.poll, and no zero TestClock.adjust, zero fake-timer advance or empty vi.waitFor in a test file.",
+      description: "Require the TestClock for time inside an it.effect case.",
     },
     messages: {
       timer:
         "An it.effect case runs on the TestClock: sleep with Effect.sleep and advance with TestClock.adjust, or await a Queue or Deferred the code signals. Real external async belongs in it.live.",
-      poll: "An it.effect case waits on a signal: take a Deferred, Queue, Latch or SubscriptionRef that the fake offers, then assert. Real external async belongs in it.live.",
-      timerFlush:
-        "A zero timer advance or an empty vi.waitFor flushes the scheduler instead of waiting for completion: await the promise or event the operation signals, or advance the fake timers past the deadline the code armed.",
-      flush:
-        "A zero TestClock.adjust flushes the scheduler instead of waiting for completion: take the Deferred, Queue, Latch or SubscriptionRef the operation signals, or advance the clock past the sleep the fake armed.",
     },
     schema: [],
   },
   create(context) {
     return {
       CallExpression(node) {
-        if (isZeroAdjust(context, node))
-          return context.report({ node, messageId: "flush" });
-        if (isFakeTimerFlush(context, node))
-          return context.report({ node, messageId: "timerFlush" });
-        const messageId = isRealTimer(context, node.callee)
-          ? "timer"
-          : isPoll(context, node.callee)
-            ? "poll"
-            : undefined;
-        if (messageId && enclosingCase(context, node) === "effect")
-          context.report({ node, messageId });
+        if (isRealTimer(node.callee) && enclosingCase(node) === "effect")
+          context.report({ node, messageId: "timer" });
       },
     };
   },
 };
 
+/** The TypeScript cast and type nodes the service-stub rule walks. */
 type TsNode = AstNode & {
   readonly expression?: TsNode;
   readonly typeAnnotation?: TsNode;
@@ -393,12 +200,14 @@ type TsNode = AstNode & {
   readonly literal?: TsNode;
 };
 
+/** `Tag["Service"]`: the implementation type of an Effect service tag. */
 function isServiceType(node: TsNode | undefined): boolean {
   if (node?.type !== "TSIndexedAccessType") return false;
   const index = node.indexType;
   return index?.type === "TSLiteralType" && index.literal?.value === "Service";
 }
 
+/** Whether an object literal sits under any `as` / `satisfies` wrapping. */
 function castObject(node: TsNode | undefined): boolean {
   let at = node;
   while (at?.type === "TSAsExpression" || at?.type === "TSSatisfiesExpression")
@@ -406,6 +215,13 @@ function castObject(node: TsNode | undefined): boolean {
   return at?.type === "ObjectExpression";
 }
 
+/**
+ * A fake service built as `{ … } as Tag["Service"]` compiles while it lacks
+ * members, and a consumer that reads a missing one fails as `undefined` far
+ * from the stub, or not at all until an adapter reads it eagerly. The
+ * `stubService` helper from `@zotlit/plugin-kernel/__fixtures__/service-stub.ts` type-checks
+ * each member it is given and names any other member a consumer reads.
+ */
 export const serviceStub: Rule = {
   meta: {
     type: "problem",
@@ -414,16 +230,15 @@ export const serviceStub: Rule = {
         'Build a fake service with stubService, not `as Tag["Service"]`.',
     },
     messages: {
-      stub: 'Build the fake with stubService<Tag["Service"]>("Tag", { … }) from @zotlit/plugin-kernel/__fixtures__/service-stub.ts: it checks each member and names a missing one when read. A package below @zotlit/plugin-kernel builds it with Tag.of({ … }) or Layer.mock(Tag, { … }).',
+      stub: 'Build the fake with stubService<Tag["Service"]>("Tag", { … }) from @zotlit/plugin-kernel/__fixtures__/service-stub.ts: it checks each member and names a missing one when read.',
     },
     schema: [],
   },
   create(context) {
     return {
       TSAsExpression(node) {
-        const value: unknown = node;
-        if (!isAstNode(value)) return;
-        const cast: TsNode = value;
+        const cast = node as unknown as TsNode;
+        // Report the outermost cast once, not each layer of `as unknown as`.
         if (cast.parent?.type === "TSAsExpression") return;
         if (isServiceType(cast.typeAnnotation) && castObject(cast.expression))
           context.report({ node, messageId: "stub" });
@@ -432,14 +247,18 @@ export const serviceStub: Rule = {
   },
 };
 
+/** Whether service-stub reports this cast: a literal cast to `Tag["Service"]`. */
 function isServiceStubCase(cast: TsNode): boolean {
   return isServiceType(cast.typeAnnotation) && castObject(cast.expression);
 }
 
-const isHostModule = (source: string, importer: string) =>
+/** Modules whose exports are Obsidian's host types and capability tags. */
+const isHostModule = (source: string) =>
   source === "obsidian" ||
-  /\/src\/obsidian-[^/]+$/u.test(resolveSource(source, importer));
+  source.startsWith("@zotlit/obsidian-kit/obsidian-") ||
+  source.startsWith("#obsidian-");
 
+/** Calls that take a service implementation or a capability's source. */
 function takesFake(
   callee: AstNode | undefined,
   names: { readonly layer: Set<string>; readonly effect: Set<string> },
@@ -468,6 +287,7 @@ function takesFake(
   );
 }
 
+/** The innermost value under `as` / `satisfies` / parentheses. */
 function castValue(node: TsNode | undefined): TsNode | undefined {
   let at = node;
   while (
@@ -479,6 +299,7 @@ function castValue(node: TsNode | undefined): TsNode | undefined {
   return at;
 }
 
+/** Every type name a type annotation references, `Pick<A["Service"], …>` included. */
 function typeNames(node: unknown, names: string[] = []): string[] {
   if (!node || typeof node !== "object") return names;
   if (Array.isArray(node)) {
@@ -513,6 +334,20 @@ function hasServiceIndex(node: unknown): boolean {
   );
 }
 
+/**
+ * A test fake built as `{ … } as never`, `{ … } as unknown as App` or
+ * `reads as never` given to `Layer.succeed` compiles whatever the real API
+ * becomes: when a member turns from a method into an `Effect` value,
+ * the fake still compiles and the test runs against a shape no code has. A
+ * typed fake keeps typecheck on it (policies/testing-strategy.md → Effect
+ * code): `Layer.mock(Tag, { … })` or `Layer.succeed(Tag, Tag.of({ … }))` for
+ * a layer, `stubService<T>(name, { … })` for a value that a legacy consumer
+ * takes, the capability test layers for Obsidian's host, and a type
+ * annotation for plain Obsidian data. Reports a cast given to a call that
+ * takes a fake, or in a property of its object argument, and an object
+ * literal cast to a type from `obsidian` or `@zotlit/obsidian-kit/obsidian-*`, a service
+ * type, a `…Deps` type, or `never`.
+ */
 export const typedFake: Rule = {
   meta: {
     type: "problem",
@@ -524,28 +359,13 @@ export const typedFake: Rule = {
         "Give the layer a typed fake: Layer.mock(Tag, { … }) or Layer.succeed(Tag, Tag.of({ … })); a capability layer takes its in-memory source (Memory…) or layerHostApp(app).",
       host: "Type this Obsidian fake: a capability test layer (layerHostApp, Memory…) for Effect code, stubService<T>(name, { … }) from @zotlit/plugin-kernel/__fixtures__/service-stub.ts for an object with members, or a type annotation for plain data.",
       service:
-        "Build this fake with stubService<T>(name, { … }) from @zotlit/plugin-kernel/__fixtures__/service-stub.ts, or Layer.mock(Tag, { … }) where a layer takes it: the type check of lint holds each member to the real shape.",
+        "Build this fake with stubService<T>(name, { … }) from @zotlit/plugin-kernel/__fixtures__/service-stub.ts, or Layer.mock(Tag, { … }) where a layer takes it: typecheck holds each member to the real shape.",
       never:
-        "`as never` hides the fake's type: build it with stubService<T>(name, { … }), Layer.mock(Tag, { … }) or a typed value, so the type check of lint holds it to the real shape.",
-      serviceTyped:
-        "Give this fake its real type: `{ … } satisfies Partial<T> as T`, a typed factory of the package, or Layer.mock(Tag, { … }) where a layer takes it. The type check of lint then holds each member to the real shape.",
-      hostTyped:
-        "Type this Obsidian fake: a capability test layer (layerHostApp, Memory…) for Effect code, `{ … } satisfies Partial<T> as T` or a typed factory of the package for an object with members, or a type annotation for plain data.",
-      neverTyped:
-        "`as never` hides the fake's type: write `{ … } satisfies Partial<T> as T`, a typed factory of the package or a typed value, so the type check of lint holds each member to the real shape.",
+        "`as never` hides the fake's type: build it with stubService<T>(name, { … }), Layer.mock(Tag, { … }) or a typed value, so typecheck holds it to the real shape.",
     },
-    schema: [
-      {
-        type: "object",
-        properties: { stubService: { type: "boolean" } },
-        additionalProperties: false,
-      },
-    ],
+    schema: [],
   },
   create(context) {
-    const { stubService = false } = (context.options[0] ?? {}) as {
-      stubService?: boolean;
-    };
     const names = { layer: new Set<string>(), effect: new Set<string>() };
     const host = new Set<string>();
     return {
@@ -554,8 +374,7 @@ export const typedFake: Rule = {
         for (const specifier of node.specifiers as readonly ImportSpecifier[]) {
           const imported =
             specifier.imported?.name ?? specifier.imported?.value;
-          if (isHostModule(source, context.filename))
-            host.add(specifier.local.name);
+          if (isHostModule(source)) host.add(specifier.local.name);
           if (node.importKind === "type") continue;
           if (source === "effect" && imported === "Layer")
             names.layer.add(specifier.local.name);
@@ -570,9 +389,8 @@ export const typedFake: Rule = {
         }
       },
       TSAsExpression(node) {
-        const value: unknown = node;
-        if (!isAstNode(value)) return;
-        const cast: TsNode = value;
+        const cast = node as unknown as TsNode;
+        // Report the outermost cast once, not each layer of `as unknown as`.
         if (cast.parent?.type === "TSAsExpression") return;
         const target = cast.typeAnnotation;
         if (
@@ -593,6 +411,7 @@ export const typedFake: Rule = {
           argument = parent;
           parent = parent.parent;
         }
+        // A cast in a property of the argument, as `layerHost({ vault: … })`.
         if (
           parent?.type === "Property" &&
           parent.value === argument &&
@@ -608,32 +427,22 @@ export const typedFake: Rule = {
         )
           return context.report({ node, messageId: "layer" });
         if (castValue(cast.expression)?.type !== "ObjectExpression") return;
-        if (!stubService && cast.expression?.type === "TSSatisfiesExpression")
-          return;
         const referenced = typeNames(target);
         if (referenced.some((name) => host.has(name)))
-          return context.report({
-            node,
-            messageId: stubService ? "host" : "hostTyped",
-          });
+          return context.report({ node, messageId: "host" });
         if (
           hasServiceIndex(target) ||
           referenced.some((name) => name.endsWith("Deps"))
         )
-          return context.report({
-            node,
-            messageId: stubService ? "service" : "serviceTyped",
-          });
+          return context.report({ node, messageId: "service" });
         if (target?.type === "TSNeverKeyword")
-          context.report({
-            node,
-            messageId: stubService ? "never" : "neverTyped",
-          });
+          context.report({ node, messageId: "never" });
       },
     };
   },
 };
 
+/** The notice modules a test reaches only by mocking them. */
 const NOTICE_MODULES = new Set([
   "@zotlit/obsidian-kit/notice.ts",
   "@zotlit/obsidian-kit/toast.ts",
@@ -641,6 +450,11 @@ const NOTICE_MODULES = new Set([
   "#toast.ts",
 ]);
 
+/**
+ * A test that mocks a notice module asserts what the seam renders, not what
+ * the core returns (policies/ui-seams.md): the module behind it moves behind
+ * the Notifier, and the test reads its calls through `testNotifier()`.
+ */
 export const noNoticeMock: Rule = {
   meta: {
     type: "suggestion",
@@ -656,9 +470,12 @@ export const noNoticeMock: Rule = {
     return {
       CallExpression(node) {
         const source = node.arguments?.[0] as AstNode | undefined;
-        const method = memberName(context, node.callee, "vi");
         if (
-          (method === "mock" || method === "doMock") &&
+          isMemberOf(
+            node.callee,
+            VI,
+            (name) => name === "mock" || name === "doMock",
+          ) &&
           source?.type === "Literal" &&
           NOTICE_MODULES.has(source.value as string)
         )

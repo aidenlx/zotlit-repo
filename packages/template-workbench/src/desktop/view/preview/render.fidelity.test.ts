@@ -1,4 +1,6 @@
 // @vitest-environment happy-dom
+// What the Note Preview shows against what the real create path writes: one
+// fixture Item, one Profile source, the write captured through an in-memory vault.
 import { Effect } from "effect";
 import type { App } from "obsidian";
 import { describe, expect, it } from "vitest";
@@ -16,16 +18,21 @@ import { createObsidianHost } from "@zotlit/obsidian-kit/__fixtures__/obsidian-h
 import { stubService } from "@zotlit/plugin-kernel/__fixtures__/service-stub.ts";
 import type { SourceOrigin } from "@zotlit/plugin-services/desktop/attachment-import/source.ts";
 
-import { matching } from "#__fixtures__/matching.ts";
 import {
   createRenderFixture,
   PROFILE_SOURCE,
   SAVED_NOTE,
-  renderPreviewProfile,
+  renderNativeProfile,
 } from "#__fixtures__/view/preview/render.ts";
 
 const LITERATURE_FOLDER = "notes";
 
+/**
+ * The Properties block the fixture Profile and Item must produce, read off the
+ * Profile source by hand: `title` from `zt.title`, the appended `tags` value,
+ * the `zotero-key` every document preparation stamps, then the Profile stamp
+ * (`name (id)`) and the manifest's citation style — in that declared order.
+ */
 const EXPECTED_BLOCK = `title: Better figures
 tags:
   - review
@@ -34,6 +41,12 @@ zotlit-profile: Paper (paper)
 zotlit-csl: numeric
 `;
 
+/**
+ * The real create path over the preview fixture's database and templates, with
+ * an in-memory vault holding the bytes a real vault would receive. The Profile
+ * entry is seeded from the same manifest the preview renders, exactly as the
+ * registry seeds a saved Profile document.
+ */
 async function realCreate(
   fixture: Awaited<ReturnType<typeof createRenderFixture>>,
   source: string = PROFILE_SOURCE,
@@ -60,13 +73,10 @@ async function realCreate(
     profiles: [entry],
   };
   const host = createObsidianHost();
-  const vault: object = host.vault;
-  const metadataCache: object = host.metadataCache;
-  const workspace: object = host.workspace;
   const app = stubService<App>("App", {
-    vault: vault as App["vault"],
-    metadataCache: metadataCache as App["metadataCache"],
-    workspace: workspace as App["workspace"],
+    vault: host.vault as unknown as App["vault"],
+    metadataCache: host.metadataCache as unknown as App["metadataCache"],
+    workspace: host.workspace as unknown as App["workspace"],
     fileManager: stubService<App["fileManager"]>("FileManager", {
       generateMarkdownLink: (target: { path: string }) => `[[${target.path}]]`,
       renameFile: async () => undefined,
@@ -136,6 +146,7 @@ async function realCreate(
   };
 }
 
+/** Split written note bytes the way a reader of the file would. */
 function splitNote(content: string): { block: string; body: string } {
   const end = content.indexOf("\n---\n", 4);
   return { block: content.slice(4, end + 1), body: content.slice(end + 5) };
@@ -144,7 +155,7 @@ function splitNote(content: string): { block: string; body: string } {
 describe("Note Preview fidelity against the real create path", () => {
   it("shows the filename, Properties block, key order, and body the created note carries", async () => {
     await using fixture = await createRenderFixture();
-    const preview = await renderPreviewProfile(fixture.deps, {
+    const preview = await renderNativeProfile(fixture.deps, {
       source: PROFILE_SOURCE,
       snapshot: fixture.snapshot,
       mode: "create",
@@ -161,7 +172,7 @@ describe("Note Preview fidelity against the real create path", () => {
 
   it("shows the saved note's own Properties in update mode, not the created block", async () => {
     await using fixture = await createRenderFixture({ existing: SAVED_NOTE });
-    const update = await renderPreviewProfile(fixture.deps, {
+    const update = await renderNativeProfile(fixture.deps, {
       source: PROFILE_SOURCE,
       snapshot: fixture.snapshot,
       mode: "update",
@@ -189,7 +200,7 @@ describe("Note Preview fidelity against the real create path", () => {
       "expr: zt.title",
       "js: zt.missing.deep",
     );
-    const preview = await renderPreviewProfile(fixture.deps, {
+    const preview = await renderNativeProfile(fixture.deps, {
       source,
       snapshot: fixture.snapshot,
       mode: "create",
@@ -201,6 +212,8 @@ describe("Note Preview fidelity against the real create path", () => {
         code: "property-error",
         part: "properties",
         position: 1,
+        // The row names the property; the detail is the engine's own words,
+        // which is what the row reads beside the expression that failed.
         params: {
           key: "title",
           detail: "Cannot read properties of undefined (reading 'deep')",
@@ -212,20 +225,22 @@ describe("Note Preview fidelity against the real create path", () => {
     expect(written).toBeUndefined();
     expect(result).toEqual({
       outcome: "refused",
-      diagnostic: matching(
-        expect.objectContaining({
-          code: "managed-frontmatter-refused",
-          failures: [expect.objectContaining({ field: "title" })],
-        }),
-      ),
+      diagnostic: expect.objectContaining({
+        code: "managed-frontmatter-refused",
+        failures: [expect.objectContaining({ field: "title" })],
+      }),
     });
   });
 
+  // The fixture manifest ID `paper` fails the Profile ID rule on purpose: this
+  // is the one test proving the Note Preview still renders a draft the check
+  // refuses, with that draft's own bindings. A realistic 12-character ID here
+  // would retire the guard silently.
   it("carries a draft manifest's label and citation style into the preview through the shared resolver", async () => {
     await using fixture = await createRenderFixture({
       defaultStyle: "numeric",
     });
-    const draft = await renderPreviewProfile(fixture.deps, {
+    const draft = await renderNativeProfile(fixture.deps, {
       source: PROFILE_SOURCE.replace("name: Paper", "name: Draft paper")
         .replace("citationStyle: numeric", "citationStyle: author-date")
         .replace("filename:", "folder: Drafts\nfilename:")

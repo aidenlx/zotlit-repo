@@ -1,16 +1,15 @@
+// Asynchronous annotation insertion for the menu action and ZotLit-owned drops.
+
 import type { AnnotationRecord } from "#obsidian/annotation-repository/service.ts";
 import { nanoid } from "nanoid";
+import { MarkdownView } from "obsidian";
 import type { App, Editor, MarkdownFileInfo, TFile } from "obsidian";
 
-import {
-  holdsInsertion,
-  insertionEditor,
-  keptInsertion,
-} from "@zotlit/obsidian-kit/obsidian-workspace.ts";
+import { markupToPlainText } from "@zotlit/db/annotation-markup";
 import { profileRecoveryNotice } from "@zotlit/obsidian-kit/profile-recovery.ts";
 import { latestSlot } from "@zotlit/obsidian-kit/view-runner.ts";
-import { observeExit } from "@zotlit/plugin-kernel/fiber-exit.ts";
 import * as m from "@zotlit/plugin-messages/messages.ts";
+import { observeExit } from "@zotlit/workbench/ui";
 
 import type {
   AnnotationInsertOutcome,
@@ -18,20 +17,20 @@ import type {
 } from "./note-actions.ts";
 export type { AnnotationInsertOutcome } from "./note-actions.ts";
 
-import type { NoticeMessage } from "@zotlit/obsidian-kit/notice.ts";
-
-import { captureInsertion, watchInsertionWorkspace } from "./async-insert.ts";
-import type { InsertFiber, InsertRunner } from "./insert-run.ts";
+import { captureInsertion } from "./async-insert.ts";
 import { startInsert } from "./insert-run.ts";
+import type { InsertFiber, InsertRunner } from "./insert-run.ts";
 
 const SOURCE_TAG = "application/x-zotlit-annotation";
 
+/** What an insert needs; `R` is the services its Effects run with. */
 export interface InsertDeps<R> extends InsertRunner<R> {
   app: App;
   snapshot: (annotation: AnnotationRecord) => AnnotationSnapshot;
-  notify: (message: NoticeMessage) => void;
+  notify: (message: string | DocumentFragment) => void;
 }
 
+/** The function that shows the notice of an outcome. */
 const reporter =
   (deps: Pick<InsertDeps<never>, "app" | "notify">) =>
   (outcome: AnnotationInsertOutcome): void => {
@@ -39,6 +38,11 @@ const reporter =
     if (message !== null) deps.notify(message);
   };
 
+/**
+ * The one insert a handler has in flight: starting a newer one interrupts it.
+ * The outcome of an insert that finishes is shown; an interrupted one shows
+ * nothing.
+ */
 function insertSlot<R>(
   deps: InsertDeps<R>,
   report: (outcome: AnnotationInsertOutcome) => void,
@@ -47,6 +51,7 @@ function insertSlot<R>(
   const runner: InsertDeps<R> = { ...deps, run: latest.run };
   return {
     cancel: latest.interrupt,
+    /** Starts the insert `start` makes on the slot's runner. */
     hold(start: (runner: InsertDeps<R>) => InsertFiber): InsertFiber {
       const fiber = start(runner);
       observeExit(fiber, { onSuccess: report });
@@ -55,10 +60,15 @@ function insertSlot<R>(
   };
 }
 
+/**
+ * The notice for an insert's outcome, or `null` for none: an Excerpt Image
+ * summary where an image is not refreshed, a Profile error by its own
+ * message, and a failure as the generic message.
+ */
 export function insertOutcomeMessage(
   app: App,
   outcome: AnnotationInsertOutcome,
-): NoticeMessage | null {
+): string | DocumentFragment | null {
   switch (outcome.kind) {
     case "unavailable":
       return m.annotation_suggest_unavailable();
@@ -70,9 +80,7 @@ export function insertOutcomeMessage(
       return outcome.landed ? m.annot_view_drag_unavailable() : null;
     case "inserted": {
       const { summary } = outcome;
-      return summary.zotero !== 0 ||
-        summary.unchecked !== 0 ||
-        summary.unavailable !== 0
+      return summary.zotero || summary.unchecked || summary.unavailable
         ? m.excerpt_image_summary({
             ...summary,
             notRefreshed: summary.notRefreshed ?? 0,
@@ -92,10 +100,26 @@ export function insertOutcomeMessage(
   }
 }
 
+/**
+ * Sidebar focus leaves the most recently used note and its cursor in place. A
+ * note in Reading view shows no editor, so nothing is inserted into it.
+ */
+export function getInsertionEditor(app: App): MarkdownFileInfo | null {
+  const active = app.workspace.activeEditor;
+  if (active instanceof MarkdownView && active.getMode() !== "source")
+    return null;
+  if (active) return active;
+  const view = app.workspace.getMostRecentLeaf()?.view;
+  return view instanceof MarkdownView && view.getMode() === "source"
+    ? view
+    : null;
+}
+
 export function createInsertHandler<R>(deps: InsertDeps<R>) {
   const report = reporter(deps);
   const slot = insertSlot(deps, report);
   const { cancel } = slot;
+  /** The insert in flight, or `null` where it ended at once with its notice. */
   const insertInto = (
     annotation: AnnotationRecord,
     info: MarkdownFileInfo | null,
@@ -121,45 +145,50 @@ export function createInsertHandler<R>(deps: InsertDeps<R>) {
           captureInsertion({
             editor,
             info,
-            isCurrent: () => holdsInsertion(deps.app.workspace, info),
-            watchChanges: watchInsertionWorkspace(deps.app.workspace),
+            isCurrent: () => {
+              const current = getInsertionEditor(deps.app);
+              return current?.editor === editor && current.file === info.file;
+            },
+            workspace: deps.app.workspace,
           }),
       }),
     );
   };
-  let aimed: MarkdownFileInfo | null = null;
-  const held = () => keptInsertion(deps.app.workspace, aimed);
-  const aim = () => {
-    aimed = insertionEditor(deps.app.workspace) ?? held();
-  };
   const offer = () => {
-    const info = held() ?? insertionEditor(deps.app.workspace);
-    aimed = info;
+    const info = getInsertionEditor(deps.app);
     const file = info?.file;
     const editor = info?.editor;
     if (!info || !file || !editor) return null;
     return (annotation: AnnotationRecord) => {
+      const current = getInsertionEditor(deps.app);
       if (
+        current?.file !== file ||
+        current.editor !== editor ||
         info.file !== file ||
-        info.editor !== editor ||
-        !holdsInsertion(deps.app.workspace, info)
+        info.editor !== editor
       )
         return null;
       return insertInto(annotation, info);
     };
   };
   const insert = (annotation: AnnotationRecord) =>
-    insertInto(annotation, insertionEditor(deps.app.workspace));
-  return Object.assign(insert, { aim, cancel, offer });
+    insertInto(annotation, getInsertionEditor(deps.app));
+  return Object.assign(insert, { cancel, offer });
 }
 
 interface ActiveDrag {
   cancel(): void;
 }
 
+/**
+ * The start of an Annotation's drag: a card's chip in the Annotation View, or
+ * the selected Annotation Mark in the PDF reader. The drag runs in the window
+ * of `currentTarget`.
+ */
 export interface AnnotationDragStart {
   readonly dataTransfer: DataTransfer;
   readonly currentTarget: HTMLElement;
+  /** Calls off the drag before it begins. */
   preventDefault(): void;
 }
 
@@ -185,7 +214,10 @@ export function createDragInsertHandler<R>(deps: InsertDeps<R>) {
 
     const request = nanoid();
     event.dataTransfer.dropEffect = "copy";
-    event.dataTransfer.setData("text/plain", annotation.text ?? annotation.key);
+    event.dataTransfer.setData(
+      "text/plain",
+      markupToPlainText(annotation.text ?? annotation.key),
+    );
     event.dataTransfer.setData(SOURCE_TAG, request);
 
     const { workspace } = deps.app;
@@ -240,6 +272,8 @@ function insertDrop<R>(
   },
 ): InsertFiber {
   const { editor, info, file } = options;
+  // The nearest position, as CodeMirror's own drop handler asks for: the
+  // exact form is null over an empty active line.
   const position = editor.cm.posAtCoords(
     { x: options.dropEvent.clientX, y: options.dropEvent.clientY },
     false,
@@ -254,7 +288,7 @@ function insertDrop<R>(
         info,
         range: { from: position, to: position },
         isCurrent: () => info.file === file && info.editor === editor,
-        watchChanges: watchInsertionWorkspace(deps.app.workspace),
+        workspace: deps.app.workspace,
       }),
   });
 }

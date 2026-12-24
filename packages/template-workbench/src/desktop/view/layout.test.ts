@@ -1,4 +1,5 @@
-import type { WorkbenchModel } from "#obsidian/workbench-ui/index.tsx";
+// The dedicated workbench window: "Open template workbench" and Customize show
+// the one editor with both side panels in a window of its own.
 import { describe, expect, it } from "@effect/vitest";
 import { Effect } from "effect";
 import * as Atom from "effect/reactivity/Atom";
@@ -8,7 +9,8 @@ import { vi } from "vitest";
 
 import { Workspace } from "@zotlit/obsidian-kit/obsidian-workspace.ts";
 import { stubService } from "@zotlit/plugin-kernel/__fixtures__/service-stub.ts";
-import { cannotFail } from "@zotlit/shared/cannot-fail";
+import { INITIAL_PANELS } from "@zotlit/workbench/ui";
+import type { WorkbenchModel } from "@zotlit/workbench/ui";
 
 import { findWorkbenchLayout, openWorkbenchLayout } from "./layout.ts";
 import {
@@ -17,18 +19,17 @@ import {
 } from "./view.tsx";
 
 import { EXPLORER_VIEW_TYPE } from "#desktop/data-explorer/view.tsx";
-import { INITIAL_PANELS } from "#obsidian/workbench-ui/index.tsx";
 
 type Container = ReturnType<WorkspaceLeaf["getContainer"]>;
 const container = () =>
   stubService<Container>("WorkspaceContainer", { focus: vi.fn() });
 
+/** A workspace of editors and explorers, as the Workspace tag sees it. */
 function setup() {
   const rootSplit = container();
   const editors: WorkspaceLeaf[] = [];
   const explorers: WorkspaceLeaf[] = [];
   const registry = AtomRegistry.make();
-  const moves = new WeakMap<WorkspaceLeaf, (next: Container) => void>();
   const leaf = (at: Container, view?: TemplateWorkbenchView) => {
     let held = at;
     const made: WorkspaceLeaf = stubService<WorkspaceLeaf>("WorkspaceLeaf", {
@@ -38,11 +39,14 @@ function setup() {
       setViewState: vi.fn(async () => {}),
       ...(view ? { view } : {}),
     });
-    moves.set(made, (next) => {
-      held = next;
+    Object.defineProperty(made, "moveTo", {
+      value: (next: Container) => {
+        held = next;
+      },
     });
     return made;
   };
+  /** An editor of `file` in `at`; the main window's split when left out. */
   const editor = (
     file: string | null,
     at: Container = rootSplit,
@@ -51,6 +55,7 @@ function setup() {
     const view = Object.create(
       TemplateWorkbenchView.prototype,
     ) as TemplateWorkbenchView;
+    // The part of the Workbench model the layout reads: a new editor's panels.
     const workbench: Pick<WorkbenchModel, "panels"> = {
       panels: Atom.make(INITIAL_PANELS),
     };
@@ -67,10 +72,13 @@ function setup() {
     return view;
   };
   const moveLeafToPopout = vi.fn((moved: WorkspaceLeaf) =>
-    Effect.suspend(() => Effect.fromNullishOr(moves.get(moved))).pipe(
-      Effect.map((move) => move(container())),
-      cannotFail("Each leaf of this fixture records how it moves"),
-    ),
+    Effect.gen(function* () {
+      // A move takes a turn, so a second open starts while it runs.
+      yield* Effect.yieldNow;
+      (moved as unknown as { moveTo(next: Container): void }).moveTo(
+        container(),
+      );
+    }),
   );
   const createLeafBySplit = vi.fn((beside: WorkspaceLeaf) =>
     Effect.sync(() => {
@@ -125,6 +133,7 @@ describe("the dedicated workbench window", () => {
           }),
         );
         expect(test.moveLeafToPopout).toHaveBeenCalledOnce();
+        // The Preview is a panel of the editor's own leaf.
         expect(test.createLeafBySplit).not.toHaveBeenCalled();
         expect(view.leaf.getContainer()).not.toBe(test.rootSplit);
         expect(test.panels(view)).toMatchObject({
@@ -163,27 +172,31 @@ describe("the dedicated workbench window", () => {
         const test = setup();
         const path = "templates/zotlit-profile.paper.md";
         test.editor(path);
-        const beforePopout = yield* test.run(
-          findWorkbenchLayout({ file: path, defaultProfile: false }),
-        );
-        expect(beforePopout).toBeNull();
+        expect(
+          yield* test.run(
+            findWorkbenchLayout({ file: path, defaultProfile: false }),
+          ),
+        ).toBeNull();
         const popout = test.editor(path, container());
         const draft = test.editor(null, container(), true);
-        const pathLayout = yield* test.run(
-          findWorkbenchLayout({ file: path, defaultProfile: false }),
-        );
-        expect(pathLayout).toBe(popout);
-        const otherPathLayout = yield* test.run(
-          findWorkbenchLayout({
-            file: "templates/zotlit-profile.books.md",
-            defaultProfile: false,
-          }),
-        );
-        expect(otherPathLayout).toBeNull();
-        const draftLayout = yield* test.run(
-          findWorkbenchLayout({ file: null, defaultProfile: true }),
-        );
-        expect(draftLayout).toBe(draft);
+        expect(
+          yield* test.run(
+            findWorkbenchLayout({ file: path, defaultProfile: false }),
+          ),
+        ).toBe(popout);
+        expect(
+          yield* test.run(
+            findWorkbenchLayout({
+              file: "templates/zotlit-profile.books.md",
+              defaultProfile: false,
+            }),
+          ),
+        ).toBeNull();
+        expect(
+          yield* test.run(
+            findWorkbenchLayout({ file: null, defaultProfile: true }),
+          ),
+        ).toBe(draft);
       }),
   );
 });

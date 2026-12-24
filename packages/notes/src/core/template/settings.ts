@@ -1,4 +1,6 @@
-import { Effect, Schema } from "effect";
+// The template keys of the plugin settings: the template folder, its trim
+// rules, the frontmatter fields, and the state of the template conversion.
+import * as v from "valibot";
 
 import { settingsSlice } from "@zotlit/plugin-services/core/settings/slice.ts";
 import type { SliceSettings } from "@zotlit/plugin-services/core/settings/slice.ts";
@@ -10,30 +12,31 @@ import {
 
 import { DEFAULT_FRONTMATTER_FIELDS } from "./defaults.ts";
 
-const frontmatterFieldsSchema = Schema.Array(frontmatterFieldSchema).check(
-  Schema.makeFilter(
-    (fields: ReadonlyArray<{ readonly key: string }>) =>
-      fields.every(
-        (item, index) =>
-          fields.findIndex((field) => field.key === item.key) === index,
-      ) || "Duplicate frontmatter key",
+const frontmatterFieldsSchema = v.pipe(
+  v.array(frontmatterFieldSchema),
+  v.checkItems(
+    (item, index, array) =>
+      array.findIndex((field) => field.key === item.key) === index,
+    "Duplicate frontmatter key",
   ),
+  v.readonly(),
 );
 
 export const templateSettings = settingsSlice(
   {
-    "note.template-conversion-pending": Schema.Boolean,
-    "note.template-conversion-result": Schema.NullOr(
-      Schema.Struct({
-        document: Schema.NullOr(Schema.String.check(Schema.isNonEmpty())),
-        trashed: Schema.Int.check(Schema.isGreaterThanOrEqualTo(0)),
-        pendingCleanup: Schema.Array(Schema.String).pipe(
-          Schema.withDecodingDefault(Effect.succeed([])),
-        ),
+    "note.template-conversion-pending": v.boolean(),
+    "note.template-conversion-result": v.nullable(
+      v.object({
+        /** `null` when the vault held no Literature Note slots to fold. */
+        document: v.nullable(v.pipe(v.string(), v.nonEmpty())),
+        trashed: v.pipe(v.number(), v.safeInteger(), v.minValue(0)),
+        /** Legacy files a failed trash left behind; retried from the Welcome view.
+         *  Absent in results saved before cleanup retry existed. */
+        pendingCleanup: v.optional(v.array(v.string()), []),
       }),
     ),
     "note.frontmatter-fields": frontmatterFieldsSchema,
-    "template.folder": Schema.String,
+    "template.folder": v.string(),
     "template.auto-trim-leading": autoTrimSchema,
     "template.auto-trim-trailing": autoTrimSchema,
   },

@@ -1,39 +1,34 @@
-import type { OpenExcerptFile } from "#__fixtures__/excerpt-image/files.ts";
-import type { FakePdfEngine } from "#__fixtures__/pdf-engine.ts";
 import { it } from "@effect/vitest";
-import type { FileSystem, Layer } from "effect";
 import { Effect, Exit, Fiber } from "effect";
+import type { FileSystem, Layer } from "effect";
 import { TestClock } from "effect/testing";
+// Host doubles measure resource ownership without allocating a browser canvas or a large PDF.
+import { open } from "node:fs/promises";
+import { loadPdfJs } from "obsidian";
 import { expect, vi } from "vitest";
 
-import type { DocumentSource } from "@zotlit/pdf-reader";
-import type { HeadlessDocument } from "@zotlit/reader-api";
-import { anyOf } from "@zotlit/shared/__fixtures__/matchers";
-
-import { fakeCanvas } from "#__fixtures__/excerpt-image/canvas.ts";
 import { layerExcerptFiles } from "#__fixtures__/excerpt-image/files.ts";
 import { NodeExcerptImageFixture } from "#__fixtures__/excerpt-image/node-service.ts";
 import { redPng } from "#__fixtures__/excerpt-image/png.ts";
 import { ExcerptRendererFixture as ExcerptRenderer } from "#__fixtures__/excerpt-image/renderer.ts";
 import { sizedWebp } from "#__fixtures__/excerpt-image/webp.ts";
-import {
-  fakePdfEngine,
-  headlessDocument,
-  layerReaderLoading,
-} from "#__fixtures__/pdf-engine.ts";
 
 let platform: Layer.Layer<FileSystem.FileSystem>;
 class ExcerptImageService extends NodeExcerptImageFixture {
-  constructor(
-    deps: ConstructorParameters<typeof NodeExcerptImageFixture>[0],
-    engine?: FakePdfEngine,
-  ) {
-    super(deps, platform, engine && layerReaderLoading(engine));
+  constructor(deps: ConstructorParameters<typeof NodeExcerptImageFixture>[0]) {
+    super(deps, platform);
   }
 }
 import type { ExcerptRequest } from "./service.ts";
 
-const open = vi.fn<OpenExcerptFile>();
+vi.mock("node:fs/promises", async (original) => ({
+  ...(await original<typeof import("node:fs/promises")>()),
+  open: vi.fn(),
+}));
+vi.mock("obsidian", async (original) => ({
+  ...(await original<typeof import("obsidian")>()),
+  loadPdfJs: vi.fn(),
+}));
 
 function fixture() {
   const started = Promise.withResolvers<void>();
@@ -59,7 +54,7 @@ function fixture() {
     close: ReturnType<typeof vi.fn>;
     read: ReturnType<typeof vi.fn>;
   }[] = [];
-  open.mockImplementation(async () => {
+  vi.mocked(open).mockImplementation(async () => {
     const file = {
       stat: async () => ({ size: state.size, mtimeMs: state.mtimeMs }),
       read: vi.fn(
@@ -83,7 +78,7 @@ function fixture() {
       },
     };
     files.push(file);
-    return file;
+    return file as unknown as Awaited<ReturnType<typeof open>>;
   });
   const canvases: { width: number; height: number }[] = [];
   const measured: [number, number][] = [];
@@ -96,7 +91,7 @@ function fixture() {
   const owned: { task: unknown; _useRequestAnimationFrame: boolean }[] = [];
   const destroys: ReturnType<typeof vi.fn>[] = [];
   const pageCleanups: ReturnType<typeof vi.fn>[] = [];
-  const pages = vi.fn(async (_pageNumber: number) => {
+  const pages = vi.fn(async () => {
     if (state.stage === "page") {
       started.resolve();
       await never;
@@ -148,43 +143,22 @@ function fixture() {
       },
     };
   });
-  const signals: AbortSignal[] = [];
-  const load = vi.fn(
-    async (
-      source: DocumentSource,
-      options?: { readonly signal?: AbortSignal },
-    ): Promise<HeadlessDocument> => {
-      const signal = options!.signal!;
-      signals.push(signal);
-      await source.read(signal);
-      if (state.stage === "load") {
-        started.resolve();
-        await new Promise<never>((_, reject) => {
-          signal.addEventListener(
-            "abort",
-            () =>
-              reject(
-                Object.assign(
-                  new Error("The PDF could not be loaded: aborted"),
-                  { name: "PdfLoadError", reason: "aborted" },
-                ),
-              ),
-            { once: true },
-          );
-        });
-      }
-      const destroy = vi.fn(async () => {
-        destroyStarted.resolve();
-        await state.destroyGate;
-      });
-      destroys.push(destroy);
-      return headlessDocument(
-        (pageIndex: number) => pages(pageIndex + 1),
-        destroy,
-      );
-    },
-  );
-  const engine = fakePdfEngine(load);
+  const load = vi.fn(async () => ({
+    getDocument: getDocument,
+  }));
+  const getDocument = vi.fn(() => {
+    const destroy = vi.fn(async () => {
+      destroyStarted.resolve();
+      await state.destroyGate;
+    });
+    destroys.push(destroy);
+    if (state.stage === "load") started.resolve();
+    return {
+      promise:
+        state.stage === "load" ? never : Promise.resolve({ getPage: pages }),
+      destroy,
+    };
+  });
 
   const canvas = () => {
     const canvas = {
@@ -197,16 +171,18 @@ function fixture() {
           started.resolve();
           return;
         }
-        callback(new Blob([sizedWebp(this.width, this.height) as BlobPart]));
+        callback(
+          new Blob([sizedWebp(this.width, this.height) as unknown as BlobPart]),
+        );
       },
     };
     canvases.push(canvas);
-    return fakeCanvas(canvas);
+    return canvas as unknown as HTMLCanvasElement;
   };
   platform = layerExcerptFiles(open);
   const renderer = new ExcerptRenderer(
     {
-      engine,
+      load,
       canvas,
     },
     platform,
@@ -244,9 +220,8 @@ function fixture() {
     foreign,
     owned,
     destroys,
-    signals,
-    engine,
     load,
+    getDocument,
     pages,
     pageCleanups,
     canvases,
@@ -271,7 +246,7 @@ it("loads one document for distinct annotations and closes it once at shutdown",
       position: { kind: "pdf-rects", pageIndex: 2, rects: [[10, 10, 30, 40]] },
     },
   });
-  expect(f.load).toHaveBeenCalledTimes(1);
+  expect(f.getDocument).toHaveBeenCalledTimes(1);
   expect(f.pages.mock.calls).toEqual([[1], [3]]);
   expect(f.pageCleanups.map((cleanup) => cleanup.mock.calls.length)).toEqual([
     1, 1,
@@ -287,14 +262,14 @@ it("loads one document for distinct annotations and closes it once at shutdown",
     {
       width: 0,
       height: 0,
-      getContext: anyOf(Function),
-      toBlob: anyOf(Function),
+      getContext: expect.any(Function),
+      toBlob: expect.any(Function),
     },
     {
       width: 0,
       height: 0,
-      getContext: anyOf(Function),
-      toBlob: anyOf(Function),
+      getContext: expect.any(Function),
+      toBlob: expect.any(Function),
     },
   ]);
   expect(f.destroys[0]).not.toHaveBeenCalled();
@@ -309,13 +284,11 @@ it("reuses its renderer within one operation and releases it when the operation 
     vi.unstubAllGlobals();
   });
   vi.stubGlobal("document", { createElement: f.canvas });
+  vi.mocked(loadPdfJs).mockImplementation(f.load);
   const service = cleanup.use(
-    new ExcerptImageService(
-      {
-        stamp: async () => ({ size: 4, mtimeMs: 1 }),
-      },
-      f.engine,
-    ),
+    new ExcerptImageService({
+      stamp: async () => ({ size: 4, mtimeMs: 1 }),
+    }),
   );
   {
     await using operation = service.operation();
@@ -328,7 +301,7 @@ it("reuses its renderer within one operation and releases it when the operation 
         annotation: { ...f.request.annotation, key: "ANNOT002" },
       }),
     ).toMatchObject({ provenance: "rendered" });
-    expect(f.load).toHaveBeenCalledTimes(1);
+    expect(f.getDocument).toHaveBeenCalledTimes(1);
     expect(f.tasks).toHaveLength(2);
     expect(f.destroys[0]).not.toHaveBeenCalled();
   }
@@ -343,13 +316,11 @@ it("releases its renderer after a standalone resolution", async () => {
     vi.unstubAllGlobals();
   });
   vi.stubGlobal("document", { createElement: f.canvas });
+  vi.mocked(loadPdfJs).mockImplementation(f.load);
   const service = cleanup.use(
-    new ExcerptImageService(
-      {
-        stamp: async () => ({ size: 4, mtimeMs: 1 }),
-      },
-      f.engine,
-    ),
+    new ExcerptImageService({
+      stamp: async () => ({ size: 4, mtimeMs: 1 }),
+    }),
   );
   expect(await service.resolve(f.request)).toMatchObject({
     provenance: "rendered",
@@ -365,23 +336,26 @@ it("renders only after the resident document has been destroyed", async () => {
     vi.unstubAllGlobals();
   });
   vi.stubGlobal("document", { createElement: f.canvas });
+  vi.mocked(loadPdfJs).mockImplementation(f.load);
   const destroying = Promise.withResolvers<void>();
   f.state.destroyGate = destroying.promise;
+  // Whatever this test asserts, the fixture's document must be allowed to close.
   cleanup.defer(() => destroying.resolve());
   const service = cleanup.use(
-    new ExcerptImageService(
-      {
-        stamp: async () => ({ size: 4, mtimeMs: 1 }),
-      },
-      f.engine,
-    ),
+    new ExcerptImageService({
+      stamp: async () => ({ size: 4, mtimeMs: 1 }),
+    }),
   );
 
   const operation = service.operation();
   await operation.resolve(f.request);
+  // The operation ends, and its teardown holds the render slot until the
+  // resident document is destroyed.
   void operation[Symbol.asyncDispose]();
   await f.destroyStarted.promise;
   const second = service.resolve(f.request);
+  // Wait for the second resolution to reach the render queue: parked behind the
+  // teardown, or — without the serialization — already rendering.
   await vi.waitFor(() => {
     expect(service.queueDiagnostics.queued === 1 || f.tasks.length === 2).toBe(
       true,
@@ -391,8 +365,11 @@ it("renders only after the resident document has been destroyed", async () => {
 
   destroying.resolve();
   expect(await second).toMatchObject({ provenance: "rendered" });
+  // Nothing rendered while the resident document was being destroyed, and the
+  // render that waited loaded the file itself instead of reusing the closing
+  // session — which it could only do once the document was gone.
   expect(renderedWhileDestroying).toBe(1);
-  expect(f.load).toHaveBeenCalledTimes(2);
+  expect(f.getDocument).toHaveBeenCalledTimes(2);
   expect(f.tasks).toHaveLength(2);
 });
 
@@ -410,7 +387,7 @@ it.each(["scope", "source", "library", "attachment", "path", "stamp"])(
     if (change === "path") next.pdfPath = "/other.pdf";
     if (change === "stamp") f.state.mtimeMs++;
     await f.render(next);
-    expect(f.load).toHaveBeenCalledTimes(2);
+    expect(f.getDocument).toHaveBeenCalledTimes(2);
     expect(f.destroys[0]).toHaveBeenCalledTimes(1);
     expect(f.destroys[1]).not.toHaveBeenCalled();
   },
@@ -428,7 +405,9 @@ it("keeps one resident document across the two representations of a database", a
       libraryRevision: 3,
     },
   });
-  expect(f.load).toHaveBeenCalledTimes(1);
+  expect(f.getDocument).toHaveBeenCalledTimes(1);
+  // The first request reads the file it loads; the second reads no bytes of its
+  // own, because the resident document already holds this revision.
   expect(f.files[0]!.read).toHaveBeenCalled();
   expect(f.files[1]!.read).not.toHaveBeenCalled();
   expect(f.destroys[0]).not.toHaveBeenCalled();
@@ -495,10 +474,7 @@ it.each(["load", "page", "render", "encode"] as const)(
     await f.started.promise;
     controller.abort();
     await rejection;
-    expect(f.signals[0]!.aborted).toBe(stage === "load");
-    expect(f.destroys.map((destroy) => destroy.mock.calls.length)).toEqual(
-      stage === "load" ? [] : [1],
-    );
+    expect(f.destroys[0]).toHaveBeenCalledTimes(1);
     expect(f.tasks.every((task) => task.cancel.mock.calls.length === 1)).toBe(
       true,
     );
@@ -507,7 +483,7 @@ it.each(["load", "page", "render", "encode"] as const)(
     ).toBe(true);
     f.state.stage = "";
     await f.render();
-    expect(f.load).toHaveBeenCalledTimes(2);
+    expect(f.getDocument).toHaveBeenCalledTimes(2);
   },
 );
 
@@ -516,7 +492,7 @@ it.each([
   {
     phase: "document-loading",
     stage: "load",
-    active: { fileOpen: true, documentOpen: true },
+    active: { fileOpen: true, documentOpen: true, worker: "pending" },
     released: {},
   },
   {
@@ -541,9 +517,10 @@ it.each([
     const rejected = expect(pending).rejects.toMatchObject({
       name: "AbortError",
     });
-    await f.renderer.diagnostics.reached(phase);
+    await vi.waitFor(() => {
+      expect(f.renderer.diagnostics.snapshot().phase).toBe(phase);
+    });
     const active = f.renderer.diagnostics.snapshot();
-    expect(active.phase).toBe(phase);
     expect(active.jobActive).toBe(true);
     expect(active).toMatchObject(expected);
     controller.abort();
@@ -561,22 +538,6 @@ it.each([
   },
 );
 
-it("tells a held diagnostic gate when the job reaches its phase", async () => {
-  await using f = fixture();
-  f.state.stage = "render";
-  f.renderer.diagnostics.hold("page-rendering");
-  expect(() => f.renderer.diagnostics.reached("document-loading")).toThrow();
-  const reached = f.renderer.diagnostics.reached("page-rendering");
-  const pending = f.render();
-  const rejected = expect(pending).rejects.toMatchObject({
-    name: "AbortError",
-  });
-  await reached;
-  expect(f.renderer.diagnostics.snapshot().phase).toBe("page-rendering");
-  await f.renderer[Symbol.asyncDispose]();
-  await rejected;
-});
-
 it("releases a diagnostic gate and every resource at shutdown", async () => {
   await using f = fixture();
   f.state.stage = "render";
@@ -585,8 +546,9 @@ it("releases a diagnostic gate and every resource at shutdown", async () => {
   const rejected = expect(pending).rejects.toMatchObject({
     name: "AbortError",
   });
-  await f.renderer.diagnostics.reached("page-rendering");
-  expect(f.renderer.diagnostics.snapshot().phase).toBe("page-rendering");
+  await vi.waitFor(() => {
+    expect(f.renderer.diagnostics.snapshot().phase).toBe("page-rendering");
+  });
   const shutdown = f.renderer[Symbol.asyncDispose]();
   await rejected;
   await shutdown;
@@ -639,8 +601,8 @@ it.each(["next request", "shutdown"])(
     const releaseOpen = Promise.withResolvers<void>();
     const closing = Promise.withResolvers<void>();
     const releaseClose = Promise.withResolvers<void>();
-    const original = open.getMockImplementation()!;
-    open.mockImplementationOnce(async (...args) => {
+    const original = vi.mocked(open).getMockImplementation()!;
+    vi.mocked(open).mockImplementationOnce(async (...args) => {
       opened.resolve();
       await releaseOpen.promise;
       const file = await original(...args);
@@ -678,7 +640,7 @@ it.each(["next request", "shutdown"])(
       await closing.promise;
       expect(completed).toBe(false);
       expect(render).toHaveBeenCalledTimes(1);
-      expect(f.load).not.toHaveBeenCalled();
+      expect(f.getDocument).not.toHaveBeenCalled();
     } finally {
       releaseClose.resolve();
     }
@@ -696,19 +658,18 @@ it.effect(
       f.state.stage = "render";
       f.state.destroyGate = new Promise(() => {});
       const fiber = yield* f.renderer.native
-        .render(f.request, f.renderer.engine)
+        .render(f.request)
         .pipe(Effect.provide(platform), Effect.exit, Effect.forkChild);
       yield* Effect.promise(() => f.started.promise);
       yield* TestClock.adjust(30_000);
       yield* Effect.promise(() => f.destroyStarted.promise);
       yield* TestClock.adjust(5_000);
-      const fiberResult = yield* Fiber.join(fiber);
-      expect(Exit.isFailure(fiberResult)).toBe(true);
+      expect(Exit.isFailure(yield* Fiber.join(fiber))).toBe(true);
       const next = yield* f.renderer.native
-        .render(f.request, f.renderer.engine)
+        .render(f.request)
         .pipe(Effect.provide(platform), Effect.flip);
       expect(next).toMatchObject({ message: "Excerpt renderer is closed" });
-      expect(f.load).toHaveBeenCalledTimes(1);
+      expect(f.getDocument).toHaveBeenCalledTimes(1);
       expect(f.tasks[0]!.cancel).toHaveBeenCalledTimes(1);
       expect(f.canvases[0]).toMatchObject({ width: 0, height: 0 });
     }),

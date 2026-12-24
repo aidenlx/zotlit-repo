@@ -1,91 +1,41 @@
-import { Effect, FileSystem, Layer } from "effect";
+import { FileSystem } from "effect";
+import citationParseWorker from "virtual:citation-parse-worker";
 
-import type { ObsidianEnv } from "@zotlit/obsidian-kit/obsidian-env.ts";
-import { Workspace } from "@zotlit/obsidian-kit/obsidian-workspace.ts";
+import {
+  CitationParse,
+  layerCitationParse,
+} from "@zotlit/citations/obsidian/citation-parse/service.ts";
+// What only this host supplies: its two Worker bundles, built and embedded by
+// its Vite config, and the ZoteroReads client that opens the Zotero database
+// through one of them.
 import { ZoteroPref } from "@zotlit/plugin-services/core/zotero-pref/service.ts";
-import { SearchTokenizer } from "@zotlit/plugin-services/desktop/search-tokenizer/service.ts";
+import { ChineseSegmenter } from "@zotlit/plugin-services/obsidian/chinese-segmenter/service.ts";
 import {
-  layerLibrarySource,
-  LibrarySource,
-  ReplicaRoot,
-  ZoteroFileSource,
-} from "@zotlit/plugin-services/obsidian/library-source/service.ts";
-import { ResourcePackPlatform } from "@zotlit/plugin-services/obsidian/managed-binary/pack-platform.ts";
-import type { PluginSettings } from "@zotlit/plugin-services/obsidian/settings/service.ts";
-import {
-  extendFeature,
+  defineFeature,
   serviceGroup,
 } from "@zotlit/plugin-shell/obsidian/feature.ts";
-
-import { onlineLibraryCapabilities } from "./obsidian/online-library.ts";
-import { ZoteroReadsWebWorker } from "./obsidian/zotero-reads/web-worker-client.ts";
 import {
-  layerDesktopReplicaRoot,
-  librarySourcePorts,
-} from "./services/zotero-reads/library-source.ts";
+  layerZoteroReads,
+  ZoteroReads,
+} from "@zotlit/zotero-reads/client/service.ts";
+
 import { workerClient } from "./services/zotero-reads/worker-client.ts";
 
-export const desktopCapabilities = extendFeature(onlineLibraryCapabilities, {
+export const desktopCapabilities = defineFeature({
+  name: "desktop capabilities",
   services: [
     serviceGroup(
-      "ReplicaRoot",
+      "ZoteroReads",
       {
-        provides: [ReplicaRoot],
-        requires: [
-          ZoteroReadsWebWorker,
-          ResourcePackPlatform,
-          FileSystem.FileSystem,
-          SearchTokenizer,
-        ],
+        provides: [ZoteroReads],
+        requires: [ChineseSegmenter, FileSystem.FileSystem, ZoteroPref],
       },
-      layerDesktopReplicaRoot,
+      layerZoteroReads(workerClient()),
     ),
     serviceGroup(
-      "LibrarySource",
-      {
-        provides: [LibrarySource],
-        requires: [
-          ResourcePackPlatform,
-          Workspace,
-          ReplicaRoot,
-          ZoteroFileSource,
-        ],
-      },
-      Layer.unwrap(
-        Effect.map(librarySourcePorts, (ports) => layerLibrarySource(ports)),
-      ),
-    ),
-    serviceGroup(
-      "ZoteroFileSource",
-      {
-        provides: [ZoteroFileSource],
-        requires: [
-          ResourcePackPlatform,
-          FileSystem.FileSystem,
-          ZoteroPref,
-          SearchTokenizer,
-        ],
-      },
-      Layer.effect(
-        ZoteroFileSource,
-        Effect.map(
-          Effect.context<
-            | PluginSettings
-            | ZoteroPref
-            | ResourcePackPlatform
-            | ObsidianEnv
-            | Workspace
-            | FileSystem.FileSystem
-            | SearchTokenizer
-          >(),
-          (context) =>
-            ZoteroFileSource.of({
-              reads: Effect.provide(workerClient(), context).pipe(
-                Effect.withSpan("ZoteroFileSource.reads"),
-              ),
-            }),
-        ),
-      ),
+      "CitationParse",
+      { provides: [CitationParse], requires: [] },
+      layerCitationParse(citationParseWorker),
     ),
   ],
 });

@@ -1,12 +1,12 @@
 import type { ZoteroDatabase } from "#client/database.ts";
 import type { Attachment } from "#lib/zt-attach.ts";
-import { sql } from "drizzle-orm";
 
 import { formatIndexedKey } from "@zotlit/zotero-types/keys";
 
+import { defineQuery, defineKeyedQuery } from "./_shared.ts";
 import type { FindManyOptions, QueryRow } from "./_shared.ts";
-import { defineQuery, defineKeyedQuery, itemIDOfKey } from "./_shared.ts";
-import { libraryGroupID } from "./libraries.ts";
+import { groupIDForLibrary, resolveGroupID } from "./libraries.ts";
+import type { GroupIDMemo } from "./libraries.ts";
 
 const attachmentFindOptions = {
   columns: {
@@ -24,7 +24,6 @@ const attachmentFindOptions = {
         dateAdded: true,
         dateModified: true,
       },
-      extras: { groupID: (item) => libraryGroupID(item.libraryID) },
       with: {
         itemData: {
           columns: {},
@@ -57,13 +56,11 @@ const attachmentByKeyQuery = defineQuery<{
 }>()((db, { placeholder }) =>
   db.query.itemAttachments.findMany({
     where: {
-      RAW: (attachment) =>
-        itemIDOfKey(
-          attachment.itemID,
-          placeholder("libraryID"),
-          sql`= ${placeholder("key")}`,
-        ),
-      item_itemID: { deletedItem: false },
+      item_itemID: {
+        key: placeholder("key"),
+        libraryID: placeholder("libraryID"),
+        deletedItem: false,
+      },
     },
     ...attachmentFindOptions,
   }),
@@ -73,12 +70,14 @@ const attachmentsByKeysQuery = defineKeyedQuery<
   string,
   { libraryID: number }
 >()(
-  (db, { placeholder, containsItemKey }) =>
+  (db, { placeholder, contains }) =>
     db.query.itemAttachments.findMany({
       where: {
-        RAW: (attachment) =>
-          containsItemKey(attachment.itemID, placeholder("libraryID")),
-        item_itemID: { deletedItem: false },
+        item_itemID: {
+          RAW: (item) => contains(item.key),
+          libraryID: placeholder("libraryID"),
+          deletedItem: false,
+        },
       },
       ...attachmentFindOptions,
     }),
@@ -118,8 +117,7 @@ const attachmentPageQuery = defineQuery<{
 type AttachmentRow = QueryRow<typeof attachmentsByParentsQuery>;
 type AttachmentWithParentRow = QueryRow<typeof attachmentPageQuery>;
 
-function toAttachment(row: AttachmentRow): Attachment {
-  const { groupID } = row.item_itemID;
+function toAttachment(row: AttachmentRow, groupID: number | null): Attachment {
   const path =
     row.linkMode === 3
       ? (row.item_itemID.itemData[0]?.itemDataValue?.value ?? null)
@@ -139,23 +137,36 @@ function toAttachment(row: AttachmentRow): Attachment {
   };
 }
 
+/**
+ * Fetch the live attachments of each parent item, in `parentItemIDs` order and
+ * in `itemID` order within one parent, through one cached keyed read. A parent with
+ * no live attachment adds nothing; a repeated parent repeats its attachments.
+ */
 export function getAttachmentsByParents(
   db: ZoteroDatabase,
   parentItemIDs: readonly number[],
+  opts?: { memo?: GroupIDMemo },
 ): Attachment[] {
+  const memo = opts?.memo ?? new Map();
   return attachmentsByParentsQuery(db, parentItemIDs).map((row) =>
-    toAttachment(row),
+    toAttachment(row, resolveGroupID(db, row.item_itemID.libraryID, memo)),
   );
 }
 
+/**
+ * Fetch attachments of one library by key, in `keys` order, through
+ * one cached keyed read. A key that names no live attachment has no entry; a
+ * repeated key repeats its attachment.
+ */
 export function getAttachmentsByKey(
   db: ZoteroDatabase,
   libraryID: number,
   keys: readonly string[],
 ): Attachment[] {
-  return attachmentsByKeysQuery(db, keys, { params: { libraryID } }).map(
-    (row) => toAttachment(row),
-  );
+  const rows = attachmentsByKeysQuery(db, keys, { params: { libraryID } });
+  if (rows.length === 0) return [];
+  const groupID = groupIDForLibrary(db, libraryID);
+  return rows.map((row) => toAttachment(row, groupID));
 }
 
 export function getAttachmentByKey(
@@ -164,30 +175,51 @@ export function getAttachmentByKey(
   libraryID: number,
 ): Attachment | null {
   const row = attachmentByKeyQuery.prepared(db).all({ libraryID, key })[0];
-  return row ? toAttachment(row) : null;
+  if (!row) return null;
+  return toAttachment(row, groupIDForLibrary(db, libraryID));
 }
 
 export interface AttachmentWithParentKey extends Attachment {
+  /**
+   * Indexed Key of the Item this Attachment hangs from; `null` for a standalone
+   * Attachment, which Zotero allows and which holds Annotations like any other.
+   */
   parentIndexedKey: string | null;
 }
 
+/**
+ * One page of the live Attachments, each beside its parent Item's Indexed
+ * Key — for a consumer that indexes the whole table rather than asking per
+ * Item. The attachment path index runs `attachmentAbsPath` across these.
+ * Pages run in `itemID` order: the live Attachments after `afterItemID`, at
+ * most `limit` of them. Pass the last page's final `itemID` to read the next;
+ * an empty page ends the table.
+ *
+ * @see ../lib/zt-path.ts — `attachmentAbsPath` and `attachmentPathKey`
+ */
 export function getAttachmentPage(
   db: ZoteroDatabase,
   page: { afterItemID: number; limit: number },
+  opts?: { memo?: GroupIDMemo },
 ): AttachmentWithParentKey[] {
+  const memo = opts?.memo ?? new Map();
   return attachmentPageQuery
     .prepared(db)
     .all(page)
-    .map((row) => toAttachmentWithParentKey(row));
+    .map((row) => toAttachmentWithParentKey(db, row, memo));
 }
 
 function toAttachmentWithParentKey(
+  db: ZoteroDatabase,
   row: AttachmentWithParentRow,
+  memo: GroupIDMemo,
 ): AttachmentWithParentKey {
-  const { groupID } = row.item_itemID;
+  // Zotero keeps a child in its parent's library, so one group lookup covers
+  // both keys.
+  const groupID = resolveGroupID(db, row.item_itemID.libraryID, memo);
   const parentKey = row.item_parentItemID?.key;
   return {
-    ...toAttachment(row),
+    ...toAttachment(row, groupID),
     parentIndexedKey:
       parentKey === undefined ? null : formatIndexedKey(parentKey, groupID),
   };
@@ -196,7 +228,10 @@ function toAttachmentWithParentKey(
 export function getAttachmentByItemId(
   db: ZoteroDatabase,
   itemID: number,
+  opts?: { memo?: GroupIDMemo },
 ): Attachment | null {
   const row = attachmentByItemIdQuery.prepared(db).all({ itemID })[0];
-  return row ? toAttachment(row) : null;
+  if (!row) return null;
+  const memo = opts?.memo ?? new Map();
+  return toAttachment(row, resolveGroupID(db, row.item_itemID.libraryID, memo));
 }

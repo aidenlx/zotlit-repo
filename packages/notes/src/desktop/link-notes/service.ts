@@ -1,3 +1,4 @@
+// Link existing notes to Zotero: the folder dialog, the preview, the run, and the command.
 import { Context, Effect, Layer } from "effect";
 import type { SettingDefinitionItem } from "obsidian";
 
@@ -7,10 +8,7 @@ import { Vault } from "@zotlit/obsidian-kit/obsidian-vault.ts";
 import { PluginHost } from "@zotlit/obsidian-kit/plugin-host.ts";
 import { scopedBridge } from "@zotlit/plugin-kernel/effect-bridge.ts";
 import * as m from "@zotlit/plugin-messages/messages.ts";
-import type {
-  SettingsKey,
-  SettingTabContext,
-} from "@zotlit/plugin-services/obsidian/setting-tab/context.ts";
+import type { SettingTabContext } from "@zotlit/plugin-services/obsidian/setting-tab/context.ts";
 import { PluginSettings } from "@zotlit/plugin-services/obsidian/settings/service.ts";
 
 import { LinkFolderModal } from "./folder-modal.ts";
@@ -51,27 +49,6 @@ export const layerLinkNotesCommand: Layer.Layer<
     });
   }),
 );
-
-export function linkNotesDefinition(
-  ctx: SettingTabContext,
-): SettingDefinitionItem<SettingsKey> {
-  return {
-    id: "settings_link_existing_notes",
-    name: m.settings_link_notes_name(),
-    desc: m.settings_link_notes_desc(),
-    render: (setting) => {
-      setting.addButton((button) =>
-        button.setButtonText(m.settings_link_notes_action()).onClick(
-          () =>
-            void ctx.tab.run(
-              LinkNotes.use((linkNotes) => linkNotes.open),
-              m.link_notes_run_failed(),
-            ),
-        ),
-      );
-    },
-  };
-}
 
 export const layerLinkNotes: Layer.Layer<
   LinkNotes,
@@ -168,3 +145,25 @@ export const layerLinkNotes: Layer.Layer<
     });
   }),
 );
+
+/** The main page's row that opens the dialog, under the literature note folder. */
+export function linkNotesDefinition(
+  ctx: SettingTabContext,
+): SettingDefinitionItem {
+  return {
+    id: "settings_link_existing_notes",
+    name: m.settings_link_notes_name(),
+    desc: m.settings_link_notes_desc(),
+    render: (setting) => {
+      setting.addButton((button) =>
+        button.setButtonText(m.settings_link_notes_action()).onClick(
+          () =>
+            void ctx.tab.run(
+              LinkNotes.use((linkNotes) => linkNotes.open),
+              m.link_notes_run_failed(),
+            ),
+        ),
+      );
+    },
+  };
+}

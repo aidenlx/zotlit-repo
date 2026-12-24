@@ -14,12 +14,6 @@ const offers = (
   );
 
 describe("fieldSearchTerms", () => {
-  it("builds the terms of a path once", () => {
-    expect(fieldSearchTerms("items", "publicationTitle")).toBe(
-      fieldSearchTerms("items", "publicationTitle"),
-    );
-  });
-
   it.each([
     ["publicationTitle", "journal"],
     ["publicationTitle", "journal name"],

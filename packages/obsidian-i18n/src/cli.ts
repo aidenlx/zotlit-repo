@@ -1,5 +1,9 @@
-import type { CompileOptions } from "./compiler.ts";
+// The `obsidian-i18n compile` command: one compile per invocation. Rebuilding
+// on input changes belongs to the Vite plugin in `./vite.ts`, which registers
+// the compile result's `watchPaths` with the bundler's own watcher.
+
 import { compile } from "./compiler.ts";
+import type { CompileOptions } from "./compiler.ts";
 
 export type CliIo = {
   cwd: string;
@@ -23,7 +27,7 @@ function parseArguments(argv: readonly string[], cwd: string): CompileOptions {
   const args = [...argv];
   if (args.shift() !== "compile") {
     throw new Error(
-      "Usage: obsidian-i18n compile [--project PATH] [--output PATH] [--exclude-prefix PREFIX] [--include-prefix PREFIX] [--include-message BUNDLE_ID] [--target-locale-prefix PREFIX]",
+      "Usage: obsidian-i18n compile [--project PATH] [--output PATH] [--exclude-prefix PREFIX] [--include-message BUNDLE_ID] [--target-locale-prefix PREFIX]",
     );
   }
   const options: CompileOptions = {
@@ -46,12 +50,6 @@ function parseArguments(argv: readonly string[], cwd: string): CompileOptions {
       case "--exclude-prefix":
         options.excludeMessagePrefixes = [
           ...(options.excludeMessagePrefixes ?? []),
-          value,
-        ];
-        break;
-      case "--include-prefix":
-        options.includeMessagePrefixes = [
-          ...(options.includeMessagePrefixes ?? []),
           value,
         ];
         break;

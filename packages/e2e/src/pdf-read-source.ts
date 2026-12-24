@@ -1,3 +1,4 @@
+// A retained PDF binding must keep the source that resolved its Attachment.
 import { copyFile, mkdtemp, rm } from "node:fs/promises";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
@@ -42,17 +43,15 @@ export async function verifyPdfReadSource(
   cleanup.defer(async () => {
     await obRun(
       vaultId,
-      async ({ app, zotlit, page }, { override, log }) => {
-        app.workspace
-          .getLeavesOfType(page.reader.viewType)
-          .forEach((l) => l.detach());
+      async ({ app, zotlit }, { override, log }) => {
+        app.workspace.getLeavesOfType("pdf").forEach((l) => l.detach());
         zotlit.services.bridge.runSync(
           zotlit.services.zoteroPref.setDataDir(override),
         );
         zotlit.services.bridge.runSync(zotlit.services.settings.update(log));
         await zotlit.services.bridge.runPromise(zotlit.services.settings.flush);
         const file = app.vault.getFileByPath("old-source.pdf")!;
-        if (file != null) await app.vault.delete(file);
+        if (file) await app.vault.delete(file);
       },
       { override: saved.override, log: saved.log },
     );
@@ -83,10 +82,8 @@ export async function verifyPdfReadSource(
   }
   await obRun(
     vaultId,
-    async ({ app, zotlit, page }, { oldDir }) => {
-      app.workspace
-        .getLeavesOfType(page.reader.viewType)
-        .forEach((l) => l.detach());
+    async ({ app, zotlit }, { oldDir }) => {
+      app.workspace.getLeavesOfType("pdf").forEach((l) => l.detach());
       zotlit.services.bridge.runSync(
         zotlit.services.settings.update({
           "log.level": "trace",
@@ -141,11 +138,10 @@ export async function verifyPdfReadSource(
   const before = await read();
   await obRun(
     vaultId,
-    async ({ app, zotlit }) => {
-      const s = zotlit.services;
-      await s.bridge.runPromise(
-        s.pdfReader.open(app.vault.getFileByPath("old-source.pdf")!, "", "tab"),
-      );
+    async ({ app }) => {
+      await app.workspace
+        .getLeaf("tab")
+        .openFile(app.vault.getFileByPath("old-source.pdf")!);
     },
     undefined,
   );
@@ -201,15 +197,17 @@ export async function verifyPdfReadSource(
         (before.data.lastRead ?? 0),
     ),
   ).toBe(true);
+  // Keep the client alive while the close write would finish. This catches a
+  // retained binding adopting the newly selected database's identity.
   await obRun(
     vaultId,
-    async ({ app, page }) => {
-      app.workspace
-        .getLeavesOfType(page.reader.viewType)
-        .forEach((l) => l.detach());
+    async ({ app }) => {
+      app.workspace.getLeavesOfType("pdf").forEach((l) => l.detach());
     },
     undefined,
   );
+  // The trace records the completed write-back decision. Keep Zotero and the
+  // client alive until it lands, then check the external record.
   let outcome:
     | { message: string; properties: { reason?: string; outcome?: string } }
     | null
@@ -218,7 +216,7 @@ export async function verifyPdfReadSource(
     await waitFor(async () => {
       outcome = await obRun(
         vaultId,
-        async ({ app, page }) => {
+        async ({ app }) => {
           const records = (
             await app.vault.adapter.read(
               `${
@@ -229,16 +227,7 @@ export async function verifyPdfReadSource(
           )
             .split("\n")
             .filter(Boolean)
-            .map((line) =>
-              page.json<{
-                message: string;
-                properties: {
-                  event?: string;
-                  reason?: string;
-                  outcome?: string;
-                };
-              }>(line),
-            );
+            .map((line) => JSON.parse(line));
           const close = records.findLastIndex(
             (record) =>
               record.message === "PDF read accepted" &&

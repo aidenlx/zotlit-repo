@@ -1,8 +1,8 @@
 // @vitest-environment happy-dom
 import { it } from "@effect/vitest";
-import { Deferred, Effect, Exit, Fiber, Layer, Logger } from "effect";
+import { Effect, Exit, Fiber, Layer, Logger } from "effect";
 import type { App } from "obsidian";
-import { beforeEach, expect, vi } from "vitest";
+import { beforeEach, expect } from "vitest";
 
 import { Profile } from "@zotlit/notes/obsidian/profile/service.ts";
 import {
@@ -27,6 +27,7 @@ beforeEach(() => {
   Modal.instances.length = 0;
 });
 
+// A stopped create is silent; a write failure keeps its log and notice.
 it.effect.each(["interrupt", "failure"] as const)(
   "reports a Shared Partial write stopped by %s",
   (reason) =>
@@ -38,46 +39,42 @@ it.effect.each(["interrupt", "failure"] as const)(
         name: "authors",
         open: false,
       }).pipe(
-        Effect.provide([
-          Layer.mock(Template, {
-            getPartialNames: Effect.succeed([]),
-            createPartial: () =>
-              reason === "interrupt"
-                ? Effect.interrupt
-                : Effect.fail(templateFailure(new Error("disk full"))),
-          }),
-          Layer.mock(Workspace, {}),
-          Layer.mock(Vault, {}),
-          Layer.mock(Profile, {}),
-          Layer.succeed(Notifier, notifier.service),
-          Logger.layer([
-            Logger.make(({ logLevel, message }) => {
-              if (logLevel === "Error") errors.push(message);
+        Effect.provide(
+          Layer.mergeAll(
+            Layer.mock(Template, {
+              getPartialNames: Effect.succeed([]),
+              createPartial: () =>
+                reason === "interrupt"
+                  ? Effect.interrupt
+                  : Effect.fail(templateFailure(new Error("disk full"))),
             }),
-          ]),
-        ]),
+            Layer.mock(Workspace, {}),
+            Layer.mock(Vault, {}),
+            Layer.mock(Profile, {}),
+            Layer.succeed(Notifier, notifier.service),
+            Logger.layer([
+              Logger.make(({ logLevel, message }) => {
+                if (logLevel === "Error") errors.push(message);
+              }),
+            ]),
+          ),
+        ),
       );
-      const opened = yield* Deferred.make<Modal>();
-      const open = Reflect.get<Modal, "open">(Modal.prototype, "open");
-      using _open = vi
-        .spyOn(Modal.prototype, "open")
-        .mockImplementation(function (this: Modal) {
-          open.call(this);
-          Deferred.doneUnsafe(opened, Exit.succeed(this));
-        });
       const fiber = yield* Effect.forkChild(flow);
-      const modal = yield* Deferred.await(opened);
-      expect(Modal.instances).toEqual([modal]);
-      modal.onOpen();
-      const create = controlsOf(
-        modal.modalEl.querySelector<HTMLElement>(".modal-button-container")!,
-      ).find(
-        (control): control is ButtonComponent =>
-          control instanceof ButtonComponent &&
-          control.text === m.partial_new_action(),
-      );
-      expect(create).toBeInstanceOf(ButtonComponent);
-      create!.click();
+      yield* Effect.promise(async () => {
+        await expect.poll(() => Modal.instances.length).toBe(1);
+        const modal = Modal.instances[0]!;
+        modal.onOpen();
+        const create = controlsOf(
+          modal.modalEl.querySelector<HTMLElement>(".modal-button-container")!,
+        ).find(
+          (control): control is ButtonComponent =>
+            control instanceof ButtonComponent &&
+            control.text === m.partial_new_action(),
+        );
+        expect(create).toBeInstanceOf(ButtonComponent);
+        create!.click();
+      });
       const exit = yield* Fiber.await(fiber);
       expect(Exit.hasInterrupts(exit)).toBe(reason === "interrupt");
       expect(Exit.isSuccess(exit) ? exit.value : "released").toBe(

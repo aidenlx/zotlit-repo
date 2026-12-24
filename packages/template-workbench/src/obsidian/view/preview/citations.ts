@@ -1,8 +1,6 @@
-import type { PreviewHint, RenderDiagnostic } from "#core/render/index.ts";
+// Draft citations use their own source and presentation, without entering the saved-note cache.
 import { Effect } from "effect";
-import type { RpcClientError } from "effect/rpc";
 
-import type { ParseError } from "@zotlit/citations/core/citation-parse/client.ts";
 import { CitationLookup } from "@zotlit/citations/obsidian/citation-index/lookup-service.ts";
 import { CitationParse } from "@zotlit/citations/obsidian/citation-parse/service.ts";
 import type { PresentedCitation } from "@zotlit/citations/obsidian/citation-text/present.ts";
@@ -24,16 +22,13 @@ import {
 } from "@zotlit/plugin-kernel/wikilink-citation.ts";
 import * as m from "@zotlit/plugin-messages/messages.ts";
 import { resolveLiteratureNoteIn } from "@zotlit/plugin-services/obsidian/note-index/service.ts";
+import type { PreviewHint, RenderDiagnostic } from "@zotlit/workbench/render";
 import { ZoteroReads } from "@zotlit/zotero-reads/client/service.ts";
-import type {
-  DbUnavailable,
-  ReadTooLarge,
-} from "@zotlit/zotero-reads/contract/db-unavailable.ts";
-import type { SnapshotExpired } from "@zotlit/zotero-reads/contract/rpc.ts";
 
 export interface PreviewCitation extends PresentedCitation {
   source: string;
   start: number;
+  /** An empty list identifies a literal Citation. */
   links: readonly { target: string; citation: WikilinkCitation }[];
 }
 interface DraftCitation extends CitationSource {
@@ -56,11 +51,7 @@ export const renderDraftCitations = Effect.fn(
     diagnostics: RenderDiagnostic[];
     hint?: Omit<PreviewHint, "part">;
   },
-  | ParseError
-  | DbUnavailable
-  | ReadTooLarge
-  | RpcClientError.RpcClientError
-  | SnapshotExpired,
+  unknown,
   ViewServices
 > {
   const citationParse = yield* CitationParse;
@@ -89,14 +80,15 @@ export const renderDraftCitations = Effect.fn(
   >();
   for (const link of links) {
     const target = citationTarget(link.target);
-    if (target) {
-      const literatureNoteIn = yield* resolveLiteratureNoteIn(
-        metadata,
+    if (target)
+      notes.set(
         target.linkpath,
-        input.sourcePath,
+        yield* resolveLiteratureNoteIn(
+          metadata,
+          target.linkpath,
+          input.sourcePath,
+        ),
       );
-      notes.set(target.linkpath, literatureNoteIn);
-    }
   }
 
   const lookup = yield* citationLookup.read({
@@ -180,14 +172,17 @@ export const renderDraftCitations = Effect.fn(
   if (complete.length === 0) return { citations: [], diagnostics: [] };
   const sources = complete.map(namedSource);
   const presentation = { styleId: input.styleId, locale: input.locale };
+  // The outcome says which of the three reasons a preview shows; the read that
+  // follows it answers with the render that stands, rather than with one an
+  // invalidation superseded halfway.
   const outcome = yield* bibliographyRender.renderCitations(
     sources,
     [...items.values()],
     presentation,
   );
+  // Citations stay as the author wrote them, which the engine only improves.
   if (outcome.kind === "unavailable" && outcome.reason === "engine-absent") {
-    const current = yield* (yield* PandocEngine).current;
-    const hint = engineHint(current);
+    const hint = engineHint(yield* (yield* PandocEngine).getStatus);
     return { citations: [], diagnostics: [], ...(hint ? { hint } : {}) };
   }
   const formatted =
@@ -232,25 +227,28 @@ export const renderDraftCitations = Effect.fn(
     diagnostics: [],
   };
 });
+/** What a preview suggests for each status; a declined engine stays quiet. */
 function engineHint(
   status: PandocEngineStatus,
 ): Omit<PreviewHint, "part"> | null {
-  if (status === null) return null;
   switch (status.kind) {
-    case "pack-absent":
+    case "absent":
       return {
         message: m.profile_preview_citation_engine_absent(),
         opensEngineSettings: true,
       };
-    case "pack-outdated":
-    case "plugin-outdated":
-    case "pack-damaged":
+    case "installing":
+      return {
+        message: m.notice_pandoc_engine_downloading(),
+        opensEngineSettings: false,
+      };
     case "failed":
       return {
         message: m.references_engine_failed_title(),
         opensEngineSettings: true,
       };
-    case "ready":
+    case "installed":
+    case "declined":
       return null;
   }
 }

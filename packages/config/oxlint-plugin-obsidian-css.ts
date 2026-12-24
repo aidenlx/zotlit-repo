@@ -1,10 +1,8 @@
+// zotlit-css: plugin UI draws with zt: utilities and the wrappers in
+// packages/obsidian-kit/src/components/obsidian/ (policies/tailwind-first.md, the obsidian-css
+// skill). Rejects Obsidian's control classes in our markup and Setting in
+// React trees. Rule tests: apps/obsidian/src/lint/obsidian-css.test.ts.
 import type { RuleTester } from "oxlint/plugins-dev";
-
-import {
-  isObsidianClass,
-  widgetPrefixes,
-  wordClasses,
-} from "./oxlint-host-classes.ts";
 
 type Rule = Parameters<RuleTester["run"]>[1];
 type Visitor = ReturnType<NonNullable<Rule["create"]>>;
@@ -12,8 +10,36 @@ type Node =
   | Parameters<NonNullable<Visitor["Literal"]>>[0]
   | Parameters<NonNullable<Visitor["TemplateElement"]>>[0];
 
-const classListCalls = new Set(["cn", "cva"]);
+/**
+ * Class names Obsidian draws a control with. A component reaches them through
+ * a wrapper in `packages/obsidian-kit/src/components/obsidian/`; a layout of its own is `zt:`
+ * utilities over Obsidian's variables. These names mean a class wherever a
+ * string holds them, a class list kept in a variable included.
+ */
+function isObsidianClass(name: string): boolean {
+  return (
+    name === "clickable-icon" ||
+    name === "mod-cta" ||
+    name === "mod-warning" ||
+    name.startsWith("setting-item")
+  );
+}
 
+/** Obsidian's control classes that are also plain words, such as a kind. */
+const wordClasses = new Set(["dropdown", "slider"]);
+
+/**
+ * Prefixes of the classes Bases and the Properties widgets draw with. A cell
+ * of our own is drawn in `zt:` utilities, not with theirs. The names also
+ * read as plain strings, a logger category among them, so only a class list
+ * counts.
+ */
+const widgetPrefixes = ["bases-", "metadata-", "multi-select-"];
+
+/** Functions whose string arguments end up in a class list. */
+const classListCalls = new Set(["cn", "tv", "clsx"]);
+
+/** Whether the string stands in a `className` or a class-list call. */
 function inClassList(node: Node): boolean {
   for (let at: Node["parent"] | null = node.parent; at; at = at.parent) {
     if (
@@ -32,6 +58,13 @@ function inClassList(node: Node): boolean {
   return false;
 }
 
+/**
+ * Obsidian's control classes (`clickable-icon`, `mod-cta`, `setting-item…`)
+ * and the Bases and Properties widget prefixes carry Obsidian's own styling
+ * and behavior assumptions, which change between releases. A component reaches
+ * a control through its wrapper in `packages/obsidian-kit/src/components/obsidian/` and draws its own
+ * layout with `zt:` utilities over Obsidian's variables.
+ */
 export const noObsidianClass: Rule = {
   meta: {
     type: "suggestion",
@@ -67,92 +100,10 @@ export const noObsidianClass: Rule = {
   },
 };
 
-const classListCallees = new Set(["cn", "cva", "cx"]);
-
-const zotlitClass = /(^|\s)zt:\S/;
-
-function insideClassCall(node: Node): boolean {
-  let child: Node["parent"] | Node = node;
-  for (let at: Node["parent"] | null = node.parent; at; at = at.parent) {
-    if (
-      at.type === "JSXAttribute" &&
-      at.name.type === "JSXIdentifier" &&
-      at.name.name === "className"
-    )
-      return true;
-    if (
-      at.type === "CallExpression" &&
-      at.callee !== child &&
-      at.callee.type === "Identifier" &&
-      classListCallees.has(at.callee.name)
-    )
-      return true;
-    child = at;
-  }
-  return false;
-}
-
-export const classInCn: Rule = {
-  meta: {
-    type: "suggestion",
-    docs: {
-      description:
-        "Keep zt: class strings inside cn(…) or cva(…), where the class lint reads them.",
-    },
-    messages: {
-      classOutsideCn:
-        "The class lint reads class strings only inside cn(…) and cva(…); wrap the class string in cn(…) or declare it with cva(…) (see the obsidian-css skill).",
-    },
-    schema: [],
-  },
-  create(context) {
-    const check = (node: Node, text: string) => {
-      if (zotlitClass.test(text) && !insideClassCall(node))
-        context.report({ node, messageId: "classOutsideCn" });
-    };
-    return {
-      Literal(node) {
-        if (typeof node.value === "string") check(node, node.value);
-      },
-      TemplateElement(node) {
-        check(node, node.value.cooked ?? "");
-      },
-    };
-  },
-};
-
-const ancestorHasVariant = /(?:^|:)(?:group-has-\S*:\S|in-\[[^\]]*:has\()/;
-
-export const noAncestorHasVariant: Rule = {
-  meta: {
-    type: "problem",
-    docs: {
-      description:
-        "Disallow a group-has-* variant and an in-[…:has()] variant, which compile to :has() inside :is() before a descendant.",
-    },
-    messages: {
-      ancestorHas:
-        '"{{name}}" compiles to ":has()" inside ":is()", and Chromium then recalculates the whole document after each insert. Name the ancestor in an arbitrary variant, zt:[:where(.zt-owner):has(…)_&]:…, or read a state the owner sets, such as group-data-*: (apps/obsidian/policies/tailwind-first.md).',
-    },
-    schema: [],
-  },
-  create(context) {
-    const check = (node: Node, text: string) => {
-      for (const name of text.split(/\s+/))
-        if (ancestorHasVariant.test(name))
-          context.report({ node, messageId: "ancestorHas", data: { name } });
-    };
-    return {
-      Literal(node) {
-        if (typeof node.value === "string") check(node, node.value);
-      },
-      TemplateElement(node) {
-        check(node, node.value.cooked ?? "");
-      },
-    };
-  },
-};
-
+/**
+ * `Setting` lays out a settings row and owns its DOM; a React tree builds
+ * its form rows from JSX instead.
+ */
 export const noSettingInReact: Rule = {
   meta: {
     type: "suggestion",
@@ -176,8 +127,6 @@ export const noSettingInReact: Rule = {
 export default {
   meta: { name: "zotlit-css" },
   rules: {
-    "class-in-cn": classInCn,
-    "no-ancestor-has-variant": noAncestorHasVariant,
     "no-obsidian-class": noObsidianClass,
     "no-setting-in-react": noSettingInReact,
   },

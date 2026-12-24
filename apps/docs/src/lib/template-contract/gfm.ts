@@ -1,14 +1,21 @@
+// Renders the shared page model as GFM for the page's Markdown edition.
+//
+// The interactive table hides the full type, helper usage, and examples
+// behind a row expander; Markdown has no expander, so every detail this
+// module renders lands directly in the row.
+
+import { sectionOf } from "./page-model.ts";
 import type {
   Doc,
   ItemTypeRow,
   PageModel,
   RowModel,
   TableModel,
-} from "./model.ts";
-import { sectionOf } from "./model.ts";
+} from "./page-model.ts";
 
+/** One section's tables as GFM, replacing `<ContractTable section>` in the Markdown edition. */
 export function renderContractTableMarkdown(
-  model: Pick<PageModel, "sections">,
+  model: PageModel,
   section: string,
 ): string {
   const page = sectionOf(model, section);
@@ -60,6 +67,7 @@ function renderRow(table: TableModel, row: RowModel): string {
   return `| ${property} | ${type} | ${description} |`;
 }
 
+/** The notes a row's expander shows in the React table, restated inline for Markdown. */
 function detailNotes(row: RowModel): string[] {
   const notes: string[] = [];
   if (row.helper) {
@@ -79,23 +87,12 @@ function detailNotes(row: RowModel): string[] {
   return notes;
 }
 
+/** A GFM cell cannot carry a raw `|` or a newline, both of which union types and Liquid filters use. */
 function cell(text: string): string {
   return text.replaceAll("|", "\\|").replaceAll(/\s+/g, " ").trim();
 }
 
-function renderCodeSpan(value: string): string {
-  let fenceLength = 1;
-  for (const run of value.match(/`+/g) ?? []) {
-    fenceLength = Math.max(fenceLength, run.length + 1);
-  }
-  const fence = "`".repeat(fenceLength);
-  const pad =
-    value.startsWith("`") ||
-    value.endsWith("`") ||
-    (value.startsWith(" ") && value.endsWith(" ") && /[^ ]/.test(value));
-  return pad ? `${fence} ${value} ${fence}` : `${fence}${value}${fence}`;
-}
-
+/** One Markdown paragraph per normalized paragraph; `onText` guards each prose run. */
 export function renderDocMarkdown(
   doc: Doc,
   onText?: (text: string) => string,
@@ -107,7 +104,7 @@ export function renderDocMarkdown(
           case "text":
             return onText ? onText(node.value) : node.value;
           case "code":
-            return renderCodeSpan(node.value);
+            return `\`${node.value}\``;
           case "link":
             return `[${node.code ? `\`${node.text}\`` : node.text}](${node.href})`;
         }

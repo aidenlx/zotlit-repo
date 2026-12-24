@@ -1,3 +1,5 @@
+// The layer of the bibliography render cache: renders through the Pandoc
+// Engine with the CSL styles read from the Zotero data folder.
 import type {
   CslStyleRequest,
   ResolvedCslStyle,
@@ -5,11 +7,10 @@ import type {
 import type {
   BibliographyRenderEvent,
   BibliographyRenderState,
-  ReadOptions,
   RenderPresentation,
 } from "#obsidian/pandoc/render-cache.ts";
-import type { QueryFunction } from "@tanstack/query-core";
 import { hashKey } from "@tanstack/query-core";
+import type { QueryFunction } from "@tanstack/query-core";
 import {
   Cause,
   Effect,
@@ -24,16 +25,11 @@ import {
 } from "effect";
 
 import type { CslItemData } from "@zotlit/db";
-import type { Notifier } from "@zotlit/obsidian-kit/notifier.ts";
-import type { DeviceStorage } from "@zotlit/obsidian-kit/obsidian-device-storage.ts";
-import type { PluginHost } from "@zotlit/obsidian-kit/plugin-host.ts";
 import { scopedBridge } from "@zotlit/plugin-kernel/effect-bridge.ts";
 import { withLogCategory } from "@zotlit/plugin-kernel/effect-log.ts";
 import { QueryClients } from "@zotlit/plugin-services/core/query-client/service.ts";
 import { ZoteroPref } from "@zotlit/plugin-services/core/zotero-pref/service.ts";
-import { packNotice } from "@zotlit/plugin-services/obsidian/managed-binary/pack-notice.ts";
 import { PluginSettings } from "@zotlit/plugin-services/obsidian/settings/service.ts";
-import type { PackBinaryRefusal } from "@zotlit/resource-pack/status.ts";
 import { ZoteroReads } from "@zotlit/zotero-reads/client/service.ts";
 
 import { InstalledStyleCache } from "./styles.ts";
@@ -48,21 +44,18 @@ import {
   BibliographyRender,
   BibliographyRenderError,
 } from "#obsidian/pandoc/render-cache.ts";
-import {
-  engineRefusal,
-  engineUsable,
-  PandocEngine,
-} from "#obsidian/pandoc/service.ts";
+import { PandocEngine } from "#obsidian/pandoc/service.ts";
 
 const BIBLIOGRAPHY_RENDER = "bibliography-render";
 
 const renderError = (cause: unknown) =>
-  BibliographyRenderError.make({
+  new BibliographyRenderError({
     message: Error.isError(cause) ? cause.message : String(cause),
     cause,
   });
 const CITATION_RENDER = "citation-render";
 
+/** A Resolved CSL Style a render can actually run with. */
 type RenderStyle = Exclude<ResolvedCslStyle, { kind: "failed" }>;
 
 export const layerBibliographyRender = Layer.effect(
@@ -76,20 +69,11 @@ export const layerBibliographyRender = Layer.effect(
     const queries = yield* QueryClients;
     const scope = yield* Scope.Scope;
     const { runPromise } = yield* scopedBridge;
-    const noticeServices = yield* Effect.context<
-      DeviceStorage | Notifier | PluginHost
-    >();
-    const noticeRefusal = (status: PackBinaryRefusal) =>
-      packNotice(status).pipe(Effect.provide(noticeServices));
-    const borrowEngine = Effect.suspend(() => engine.getEngine).pipe(
-      Effect.tapError((error) => noticeRefusal(error.status)),
-    );
     const styles = new InstalledStyleCache();
     const fileSystem = yield* FileSystem.FileSystem;
     let closed = false;
-    const current = yield* settings.current;
     const state = yield* SubscriptionRef.make<BibliographyRenderState>({
-      vaultPresentation: vaultPresentation(current, profile),
+      vaultPresentation: vaultPresentation(yield* settings.current, profile),
       missingStyle: null,
     });
     const events = yield* Effect.acquireRelease(
@@ -118,6 +102,7 @@ export const layerBibliographyRender = Layer.effect(
       Stream.runForEach(stream, (value) => recover(handle(value))).pipe(
         Effect.forkScoped({ startImmediately: true }),
       );
+    // Each state subscription skips its acquisition snapshot, just as on("changed") did.
     const initialProfile = yield* profile.state;
     yield* listen(
       Stream.dropWhile(profile.changes, (next) => next === initialProfile),
@@ -126,14 +111,9 @@ export const layerBibliographyRender = Layer.effect(
     yield* listen(reads.events, (event) =>
       event._tag === "changed" ? invalidate() : Effect.void,
     );
-    const initialStatus = yield* engine.current;
-    const initialUsable = engineUsable(initialStatus);
+    const initialEngine = yield* engine.getStatus;
     yield* listen(
-      engine.changes.pipe(
-        Stream.map((status) => engineUsable(status)),
-        Stream.changes,
-        Stream.dropWhile((usable) => usable === initialUsable),
-      ),
+      Stream.dropWhile(engine.changes, (next) => next === initialEngine),
       () => invalidate(),
     );
     let previousPref = yield* pref.current;
@@ -199,12 +179,8 @@ export const layerBibliographyRender = Layer.effect(
 
     const prepare = Effect.fn("BibliographyRender.prepare")(
       function* (presentation: RenderPresentation | undefined) {
-        const current = yield* engine.current;
-        const refusal = engineRefusal(current);
-        if (refusal) {
-          yield* noticeRefusal(refusal);
+        if ((yield* engine.getStatus).kind !== "installed")
           return { reason: "engine-absent" } as const;
-        }
         const selected = (yield* SubscriptionRef.get(state)).vaultPresentation;
         const request = effectivePresentation(presentation ?? {}, selected);
         const dataDir = (yield* pref.current).dataDir;
@@ -236,7 +212,7 @@ export const layerBibliographyRender = Layer.effect(
       function* (items: readonly CslItemData[], style: RenderStyle) {
         if (items.length === 0) return { entries: [], hasEntryMarkers: false };
         const presentation = enginePresentation(style);
-        const active = yield* borrowEngine;
+        const active = yield* engine.getEngine;
         if (!active) return { entries: [], hasEntryMarkers: false };
         const entries = yield* Effect.tryPromise({
           try: () => active.renderBibliography({ items, ...presentation }),
@@ -264,7 +240,7 @@ export const layerBibliographyRender = Layer.effect(
         style: RenderStyle,
       ) {
         if (citations.length === 0) return [];
-        const active = yield* borrowEngine;
+        const active = yield* engine.getEngine;
         if (!active) return [];
         const rendered = yield* Effect.tryPromise({
           try: () =>
@@ -287,6 +263,8 @@ export const layerBibliographyRender = Layer.effect(
         ),
       ),
     );
+    // Start the shared refresh before peeking. A stale value answers immediately;
+    // the layer owns the refresh even when this caller stops waiting.
     const askThenPeek = Effect.fn("BibliographyRender.askThenPeek")(function* <
       T,
     >(key: readonly string[], render: QueryFunction<T>) {
@@ -338,7 +316,7 @@ export const layerBibliographyRender = Layer.effect(
         },
       ),
       readBibliography: Effect.fn("BibliographyRender.readBibliography")(
-        function* (items, { presentation }: ReadOptions = {}) {
+        function* (items, { presentation } = {}) {
           const prepared = yield* prepare(presentation);
           if (prepared.reason !== undefined) return null;
           return yield* queries.readFresh(
@@ -351,7 +329,7 @@ export const layerBibliographyRender = Layer.effect(
       readCitations: Effect.fn("BibliographyRender.readCitations")(function* (
         citations,
         items,
-        { presentation }: ReadOptions = {},
+        { presentation } = {},
       ) {
         const prepared = yield* prepare(presentation);
         if (prepared.reason !== undefined) return null;
@@ -367,6 +345,11 @@ export const layerBibliographyRender = Layer.effect(
   }).pipe(withLogCategory("pandoc", "render-cache")),
 );
 
+/**
+ * What the engine formats one Resolved CSL Style with: an installed style hands
+ * over its content, and the embedded default style takes the Citation Locale as
+ * the locale to render in.
+ */
 function enginePresentation(style: RenderStyle): {
   styleXml?: string;
   locale?: string;
@@ -376,6 +359,11 @@ function enginePresentation(style: RenderStyle): {
     : { locale: style.locale };
 }
 
+/**
+ * Full style and item content separate a cancelled render's captured inputs
+ * from updated data under the same IDs. Query Core's stable JSON serialization
+ * ignores object property order while preserving item and citation order.
+ */
 function renderKey({
   request,
   style,
@@ -397,6 +385,7 @@ function renderKey({
   ]);
 }
 
+/** The {@link renderKey} a held render's query key carries. */
 function renderKeyOf(key: readonly unknown[]): string {
   return String(key[1]);
 }

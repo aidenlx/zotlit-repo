@@ -1,28 +1,24 @@
 // @vitest-environment happy-dom
 import type { GraphEngine, GraphOptions } from "obsidian";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
 import { settingsOf } from "@zotlit/obsidian-kit/__mocks__/obsidian.ts";
 import type { ToggleComponent } from "@zotlit/obsidian-kit/__mocks__/obsidian.ts";
-import { forwardLogRecords } from "@zotlit/plugin-kernel/__fixtures__/log-capture.ts";
 
-import type { ToggleRow, ToggleRowTarget } from "./rows.ts";
 import { installToggleRow, toggleRowTarget } from "./rows.ts";
+import type { ToggleRow, ToggleRowTarget } from "./rows.ts";
 
 import { FakeControlSection } from "#__fixtures__/graph-citations/test-double.ts";
 
-const warn = vi.hoisted(() =>
-  vi.fn<
-    (message: string, properties: Readonly<Record<string, unknown>>) => void
-  >(),
-);
-let forwarding: Disposable;
-beforeEach(() => {
-  forwarding = forwardLogRecords((record) => {
-    if (record.level === "warning") warn(record.rawMessage, record.properties);
-  });
-});
-afterEach(() => forwarding[Symbol.dispose]());
+const warn = vi.hoisted(() => vi.fn());
+vi.mock("@zotlit/plugin-kernel/log.ts", () => ({
+  getLogger: () => ({
+    trace: vi.fn(),
+    debug: vi.fn(),
+    info: vi.fn(),
+    warn,
+  }),
+}));
 
 const ROW: ToggleRow = {
   key: "zotlit-pandoc-citations",
@@ -107,6 +103,8 @@ describe("installToggleRow", () => {
   it("registers the listener the graph reads its value out of and writes it back through", () => {
     const { target, engine, section, toggle } = fixture();
     using _row = installToggleRow(target, ROW);
+    // `engine.getOptions` enumerates `optionListeners` and calls each with no
+    // argument; `engine.setOptions` calls the listener a passed key names.
     const listener = section.optionListeners["zotlit-pandoc-citations"];
 
     expect(listener?.()).toBe(true);
@@ -126,6 +124,7 @@ describe("installToggleRow", () => {
 
     expect(toggle().getValue()).toBe(true);
     expect(engine.options["zotlit-pandoc-citations"]).toBe(true);
+    // The native keys still went through the native implementation.
     expect(section.natives).toBe(1);
     expect(engine.render).toHaveBeenCalledTimes(2);
   });
@@ -166,7 +165,7 @@ describe("toggleRowTarget", () => {
   });
 
   it("answers null when the build moved a member, and reports it once per section", () => {
-    const engine: GraphEngine = {};
+    const engine: GraphEngine = Object.create(null);
     engine.options = {};
     engine.render = vi.fn();
 
@@ -189,7 +188,7 @@ describe("toggleRowTarget", () => {
 
   it("leaves the other section readable when one of them moved", () => {
     const displayOptions = new FakeControlSection();
-    const engine: GraphEngine = {};
+    const engine: GraphEngine = Object.create(null);
     engine.options = {};
     engine.render = vi.fn();
     engine.onOptionsChange = vi.fn();

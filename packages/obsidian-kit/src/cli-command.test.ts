@@ -7,13 +7,15 @@ import { buildRuntime } from "@zotlit/plugin-kernel/effect-layer.ts";
 
 import { cliRunner } from "./cli-command.ts";
 
+/** The plugin's unload, which a CLI runner hears through its signal. */
 function pluginUnload(): AbortController {
   return new AbortController();
 }
 
+/** A runner over an empty runtime's bridge, and the controller standing in for unload. */
 const runnerFixture = Effect.gen(function* () {
   const stack = yield* Effect.acquireDisposable(
-    Effect.promise(async () => new AsyncDisposableStack()),
+    Effect.tryPromise(async () => new AsyncDisposableStack()),
   );
   const runtime = buildRuntime(Layer.empty, stack);
   yield* Effect.promise(() => runtime.context());
@@ -25,21 +27,14 @@ const runnerFixture = Effect.gen(function* () {
   };
 });
 
-const rejectionOf = (pending: () => Promise<string>) =>
-  Effect.promise(() =>
-    pending().then(
-      () => undefined,
-      (reason: unknown) => reason,
-    ),
-  );
-
 describe("cliRunner", () => {
   it.effect("resolves with the text a command prints", () =>
     Effect.gen(function* () {
       const { run } = yield* runnerFixture;
 
-      const printed = yield* Effect.promise(() => run(Effect.succeed("done")));
-      expect(printed).toBe("done");
+      expect(yield* Effect.promise(() => run(Effect.succeed("done")))).toBe(
+        "done",
+      );
     }),
   );
 
@@ -48,12 +43,16 @@ describe("cliRunner", () => {
       const { run } = yield* runnerFixture;
       const error = new TypeError("bad parameter");
 
-      const rejected = yield* rejectionOf(() => run(Effect.fail(error)));
+      const rejected = yield* Effect.flip(
+        Effect.tryPromise(() => run(Effect.fail(error))),
+      );
 
-      expect(rejected).toBe(error);
+      expect(rejected.cause).toBe(error);
     }),
   );
 
+  // Failure mode: unloading the plugin mid-command leaves the caller with an
+  // interruption cause instead of the reason the run stopped.
   it.effect("rejects with the unload reason when unload interrupts a run", () =>
     Effect.gen(function* () {
       const { run, unload } = yield* runnerFixture;
@@ -65,11 +64,15 @@ describe("cliRunner", () => {
       yield* Deferred.await(started);
       unload.abort(new Error("Plugin unloaded"));
 
-      const rejected = yield* rejectionOf(() => pending);
-      expect(rejected).toBe(unload.signal.reason);
+      const rejected = yield* Effect.flip(Effect.tryPromise(() => pending));
+      expect(rejected.cause).toBe(unload.signal.reason);
     }),
   );
 
+  // Failure mode: a command that starts after unload rejects with the closed
+  // runtime's own error instead of the reason the run stopped. The run stops
+  // at its first pause, so the command pauses before its work, as a command
+  // that reads Zotero does.
   it.effect("stops a command that starts after unload at its first pause", () =>
     Effect.gen(function* () {
       const { run, unload, stack } = yield* runnerFixture;
@@ -77,20 +80,22 @@ describe("cliRunner", () => {
 
       unload.abort(new Error("Plugin unloaded"));
       yield* Effect.promise(() => stack.disposeAsync());
-      const rejected = yield* rejectionOf(() =>
-        run(
-          Effect.yieldNow.pipe(
-            Effect.andThen(
-              Effect.sync(() => {
-                ran = true;
-                return "done";
-              }),
+      const rejected = yield* Effect.flip(
+        Effect.tryPromise(() =>
+          run(
+            Effect.yieldNow.pipe(
+              Effect.andThen(
+                Effect.sync(() => {
+                  ran = true;
+                  return "done";
+                }),
+              ),
             ),
           ),
         ),
       );
 
-      expect(rejected).toBe(unload.signal.reason);
+      expect(rejected.cause).toBe(unload.signal.reason);
       expect(ran).toBe(false);
     }),
   );

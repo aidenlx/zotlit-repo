@@ -1,3 +1,5 @@
+// Formulas: named Filter Expressions that a query evaluates for each record
+// and returns with the Query Row as `formula.<name>`.
 import { Cause } from "effect";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
@@ -8,16 +10,8 @@ import {
 import type { ScenarioDatabase } from "@zotlit/db-testing/scenario";
 import { connectClient } from "@zotlit/db/client/node";
 import type { NodeDatabaseClient } from "@zotlit/db/client/node";
-import {
-  anyOf,
-  objectContaining,
-  stringMatching,
-} from "@zotlit/shared/__fixtures__/matchers";
 
-import { runEffect } from "./__fixtures__/test-helpers.ts";
-import type { ItemQueryError } from "./error.ts";
-import { isItemQueryError } from "./error.ts";
-import type { ItemQueryRequest, QueryDataset, QueryResult } from "./index.ts";
+import { ItemQueryError } from "./error.ts";
 import {
   ANNOTATIONS,
   ATTACHMENTS,
@@ -25,6 +19,8 @@ import {
   formulaReferences,
   ITEMS,
 } from "./index.ts";
+import type { ItemQueryRequest, QueryDataset, QueryResult } from "./index.ts";
+import { runEffect } from "./test-helpers.ts";
 
 const { personal } = SCENARIO_LIBRARIES;
 let scenario: ScenarioDatabase<NodeDatabaseClient>;
@@ -174,7 +170,7 @@ async function failure(
   );
   if (exit._tag === "Success") throw new Error("The query succeeded.");
   const error = Cause.squash(exit.cause);
-  if (!isItemQueryError(error)) throw error;
+  if (!(error instanceof ItemQueryError)) throw error;
   return error;
 }
 
@@ -388,6 +384,7 @@ it("fails a filter that reads a Formula the request does not define", async () =
 });
 
 it("plans a Formula that reads another one many times once for each Formula", async () => {
+  // Each Formula reads the one before it twice: 2^18 reads of a0 in all.
   const formulas: Record<string, string> = { a0: "date.year" };
   for (let index = 1; index <= 18; index++)
     formulas[`a${index}`] = `formula.a${index - 1} + formula.a${index - 1}`;
@@ -415,8 +412,8 @@ it("warns about a comparison in the text of a Formula, at the Formula", async ()
     })),
   ).toEqual([
     {
-      code: stringMatching(/^(never|always)-true$/),
-      message: stringMatching(
+      code: expect.stringMatching(/^(never|always)-true$/),
+      message: expect.stringMatching(
         /^In formula\.x: date is a date and "2019" is a string/,
       ),
       location: { argument: "formulas", path: "x", span: { from: 0, to: 13 } },
@@ -432,6 +429,7 @@ it("finds the Formulas a Filter Expression reads as the planner resolves them", 
     { name: "parts", from: 0, to: 13 },
     { name: "n", from: 19, to: 28 },
   ]);
+  // A text that does not parse reads no Formula.
   expect(formulaReferences("formula.year +")).toEqual([]);
 });
 
@@ -560,7 +558,7 @@ describe('onFormulaFault: "leave-out"', () => {
       onFormulaFault: "leave-out",
     });
     expect(result.rows!.map((row) => row.values)).toEqual([
-      { title: anyOf(String), "formula.year": 2019 },
+      { title: expect.any(String), "formula.year": 2019 },
     ]);
     expect(result.query.fields).toEqual([
       "title",
@@ -569,10 +567,10 @@ describe('onFormulaFault: "leave-out"', () => {
     ]);
     expect(result.warnings).toEqual([]);
     expect(result.formulaDiagnostics).toEqual({
-      bad: objectContaining({
+      bad: expect.objectContaining({
         code: "wrong-operand-type",
         severity: "error",
-        message: stringMatching(/^In formula\.bad: /),
+        message: expect.stringMatching(/^In formula\.bad: /),
         location: {
           argument: "formulas",
           path: "bad",
@@ -599,6 +597,7 @@ describe('onFormulaFault: "leave-out"', () => {
       { "formula.ok": 2019 },
     ]);
     const faults = result.formulaDiagnostics!;
+    // a reads worse first; the query still plans bad, which a reads after it.
     expect(Object.keys(faults).sort()).toEqual(["a", "b", "bad", "worse"]);
     expect(faults.bad).toMatchObject({ code: "wrong-operand-type" });
     expect(faults.a).toMatchObject({
@@ -852,6 +851,8 @@ describe('onFormulaFault: "leave-out"', () => {
       onFormulaFault: "leave-out",
     });
     expect({ ...result.formulaDiagnostics }).toEqual({});
+    // A Formula that no part of the request reads gives no warning: the
+    // caller sends Formulas that other requests read.
     expect(result.warnings).toEqual([]);
   });
 

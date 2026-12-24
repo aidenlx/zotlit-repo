@@ -1,3 +1,4 @@
+// YAML range edits that preserve the surrounding Profile document bytes.
 import { isMap, isNode, isScalar, parseDocument } from "yaml";
 
 import {
@@ -5,6 +6,7 @@ import {
   parseLiteratureNoteTemplate,
 } from "./literature-note-template.ts";
 
+/** @throws When either document is invalid, including orphaned aliases. */
 export function updateLiteratureNoteTemplateManifestKey(
   source: string,
   key: string,
@@ -13,6 +15,7 @@ export function updateLiteratureNoteTemplateManifestKey(
   return updateLiteratureNoteTemplateManifestKeys(source, { [key]: value });
 }
 
+/** Validate related key edits together, after aliases in removed fields are gone. */
 export function updateLiteratureNoteTemplateManifestKeys(
   source: string,
   changes: Readonly<Record<string, unknown>>,
@@ -39,9 +42,9 @@ function editManifestKey(source: string, key: string, value: unknown): string {
   if (pair) {
     if (
       !isNode(pair.value) ||
-      pair.value.range == null ||
+      !pair.value.range ||
       !isNode(pair.key) ||
-      pair.key.range == null
+      !pair.key.range
     )
       throw new Error("Expected manifest source ranges");
     const [start, end] = pair.value.range;
@@ -82,7 +85,7 @@ function editManifestKey(source: string, key: string, value: unknown): string {
       edits.push({
         from: end,
         to: end,
-        text: `${pairs.length > 0 && !trailingComma ? ", " : ""}${key}: ${JSON.stringify(value)}`,
+        text: `${pairs.length && !trailingComma ? ", " : ""}${key}: ${JSON.stringify(value)}`,
       });
     } else {
       const eol = source.startsWith("---\r\n") ? "\r\n" : "\n";

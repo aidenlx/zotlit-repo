@@ -1,5 +1,6 @@
-import type { App } from "obsidian";
+// Collect a second destination before committing its Profile document.
 import { Modal, TextComponent } from "obsidian";
+import type { App } from "obsidian";
 
 import {
   dialogFooter,
@@ -8,19 +9,19 @@ import {
   frameDialog,
   note,
 } from "@zotlit/obsidian-kit/dialog-frame.ts";
-import { cn } from "@zotlit/obsidian-kit/utils.ts";
 import { isUserStop } from "@zotlit/plugin-kernel/user-cancel.ts";
 import * as m from "@zotlit/plugin-messages/messages.ts";
 
-import { profileDraftStatus } from "./draft-presentation.ts";
 import type {
   LiteratureNoteProfile,
   PreparedProfileCreation,
   ProfileCreateOptions,
 } from "./service.ts";
 
+/** What the destination dialog reads and runs while it is open. */
 export interface ProfileDestinationDeps {
   app: App;
+  /** The default Profile's note folder, which an empty folder falls back to. */
   defaultFolder: string;
   prepareCreate(
     options: ProfileCreateOptions,
@@ -47,7 +48,7 @@ export class ProfileDestinationModal extends Modal {
     this.setTitle(m.settings_profile_add());
     note(this.contentEl, { text: m.settings_profile_destination_desc() });
     const controls = this.contentEl.createDiv({
-      cls: cn("zt:flex zt:flex-col zt:gap-4"),
+      cls: "zt:flex zt:flex-col zt:gap-4",
     });
     const name = new TextComponent(
       field(controls, m.settings_profile_name_name()),
@@ -106,12 +107,12 @@ export class ProfileDestinationModal extends Modal {
         });
         if (this.#closed || revision !== this.#revision) return;
         draft = prepared;
-        const status = profileDraftStatus(prepared.constraint, {
-          nameEdited,
-          saving: this.#saving,
-        });
-        reason.set(status.message, status.tone);
-        create.setDisabled(status.disabled);
+        const constraint = prepared.constraint;
+        reason.set(
+          constraint?.message ?? "",
+          constraint && nameEdited ? "error" : "muted",
+        );
+        create.setDisabled(!!constraint || this.#saving);
       } catch (error) {
         if (this.#closed || revision !== this.#revision) return;
         reason.set(
@@ -131,10 +132,12 @@ export class ProfileDestinationModal extends Modal {
     void update();
   }
 
+  /** The user's close, which waits while the Profile document is written. */
   override close(): void {
     if (!this.#saving) super.close();
   }
 
+  /** The dialog Scope's close, which takes the dialog away during a write too. */
   teardown(): void {
     super.close();
   }

@@ -1,6 +1,7 @@
-import type { LiteratureNotes } from "#obsidian/query-view/table-notes.ts";
-import type { App, Plugin, View, WorkspaceLeaf } from "obsidian";
+import type { LiteratureNotes } from "#desktop/query-view/table-notes.ts";
+// The literature note controls of a PDF view bound to a Zotero Attachment with a parent Item.
 import { FileView, setIcon, setTooltip } from "obsidian";
+import type { App, Plugin, View, WorkspaceLeaf } from "obsidian";
 
 import type { ReaderSession } from "@zotlit/annotations/core/reader-session/session.ts";
 import type { InteractiveCreationPorts } from "@zotlit/notes/desktop/note-feature/creation-view.ts";
@@ -10,8 +11,8 @@ import { MENU_SECTION } from "@zotlit/plugin-kernel/menu-section.ts";
 import * as m from "@zotlit/plugin-messages/messages.ts";
 import type { FileMenuSegment } from "@zotlit/plugin-services/obsidian/file-menu.ts";
 
-import type { PdfSessions } from "./open-note.ts";
 import { openNoteBeside, pdfNoteOpens } from "./open-note.ts";
+import type { PdfSessions } from "./open-note.ts";
 
 export interface PdfNoteDeps {
   app: App;
@@ -28,15 +29,23 @@ interface HeaderAction {
   readonly off: () => void;
 }
 
+/**
+ * Add the PDF view's literature note controls: the header action on each
+ * bound PDF view and the `open-pdf-literature-note` command.
+ *
+ * @returns the "More options" entry, for the file menu's ordered list.
+ */
 export function registerPdfNote(
   plugin: Pick<Plugin, "addCommand" | "register">,
   deps: PdfNoteDeps,
 ): FileMenuSegment {
   const { app } = deps;
+  // An open can outlive the PDF view that started it.
   plugin.register(deps.registry.mount(pdfNoteOpens));
   let sessions: ReadonlyMap<View, ReaderSession> = new Map();
   const actions = new Map<View, HeaderAction>();
 
+  /** The parent Item of the Attachment `view` shows; `null` where it has none. */
   const itemKeyOf = (view: View | null | undefined): string | null =>
     (view && sessions.get(view)?.target?.itemKey) ?? null;
 

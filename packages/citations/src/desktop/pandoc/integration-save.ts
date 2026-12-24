@@ -1,23 +1,20 @@
-import type { PlatformError, Scope } from "effect";
+// Transactional save for one user-chosen Pandoc Integration Pair folder.
+
 import { Effect, FileSystem } from "effect";
+import type { Scope } from "effect";
 import { join } from "node:path";
 
-type SavePandocIntegrationResult =
+export type SavePandocIntegrationResult =
   | { kind: "cancelled" }
   | { kind: "saved"; folder: string }
-  | {
-      kind: "failed";
-      error: unknown;
-      restored: boolean;
-      backups: readonly string[];
-    };
+  | { kind: "failed"; error: unknown; restored: boolean };
 
-interface SavePandocIntegrationOptions<E> {
+export interface SavePandocIntegrationOptions {
   folder: string;
   files: Readonly<Record<string, string>>;
   confirmReplacement: (
     filenames: readonly string[],
-  ) => Effect.Effect<boolean, E>;
+  ) => Effect.Effect<boolean, unknown>;
 }
 
 interface PairEntry {
@@ -27,17 +24,21 @@ interface PairEntry {
   previous: string | null;
 }
 
+/**
+ * Save both integration files as one transaction. A failed install removes
+ * newly installed files and restores every target moved to backup.
+ */
 export const savePandocIntegrationFiles = Effect.fn("PandocIntegration.save")(
-  function* <E>({
+  function* ({
     folder,
     files,
     confirmReplacement,
-  }: SavePandocIntegrationOptions<E>) {
+  }: SavePandocIntegrationOptions) {
     const fs = yield* FileSystem.FileSystem;
     return yield* Effect.scoped(
       Effect.gen(function* (): Effect.fn.Return<
         SavePandocIntegrationResult,
-        E | PlatformError.PlatformError,
+        unknown,
         Scope.Scope
       > {
         const entries = yield* Effect.forEach(
@@ -61,27 +62,16 @@ export const savePandocIntegrationFiles = Effect.fn("PandocIntegration.save")(
         if (existing.length > 0 && !(yield* confirmReplacement(existing)))
           return { kind: "cancelled" };
 
-        const backups: string[] = [];
+        // Staging cleanup cannot change the result of a completed transaction.
         const temp = yield* Effect.acquireRelease(
           fs.makeTempDirectory({
             directory: folder,
             prefix: ".zotlit-pandoc-",
           }),
-          (path) => {
-            if (backups.length === 0) {
-              return fs
-                .remove(path, { recursive: true, force: true })
-                .pipe(Effect.ignore);
-            }
-            return Effect.forEach(
-              entries,
-              (entry) =>
-                fs
-                  .remove(join(path, entry.filename), { force: true })
-                  .pipe(Effect.ignore),
-              { concurrency: 1, discard: true },
-            );
-          },
+          (path) =>
+            fs
+              .remove(path, { recursive: true, force: true })
+              .pipe(Effect.ignore),
         );
         for (const entry of entries) {
           yield* fs.writeFileString(
@@ -93,6 +83,7 @@ export const savePandocIntegrationFiles = Effect.fn("PandocIntegration.save")(
 
         const backedUp: PairEntry[] = [];
         const installed: PairEntry[] = [];
+        // Once a target moves, finish the transaction or restore it before interruption.
         return yield* Effect.uninterruptible(
           Effect.gen(function* () {
             const install = yield* Effect.gen(function* () {
@@ -135,19 +126,16 @@ export const savePandocIntegrationFiles = Effect.fn("PandocIntegration.save")(
               );
             }
             for (const entry of backedUp.toReversed()) {
-              const backup = join(temp, `.previous-${entry.filename}`);
-              const restore = yield* fs
-                .rename(backup, entry.target)
-                .pipe(Effect.result);
-              if (restore._tag === "Failure") {
-                errors.push(restore.failure);
-                backups.push(backup);
-              }
+              yield* collect(
+                fs.rename(
+                  join(temp, `.previous-${entry.filename}`),
+                  entry.target,
+                ),
+              );
             }
             return {
               kind: "failed",
               restored: errors.length === 0,
-              backups,
               error:
                 errors.length === 0
                   ? install.failure
@@ -165,7 +153,6 @@ export const savePandocIntegrationFiles = Effect.fn("PandocIntegration.save")(
           kind: "failed",
           error,
           restored: true,
-          backups: [],
         }),
       ),
     );

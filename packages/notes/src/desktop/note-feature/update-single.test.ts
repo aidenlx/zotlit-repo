@@ -31,7 +31,7 @@ describe("createNoteToast", () => {
   it("reports a create that failed", () => {
     expect(
       createNoteToast({}).error(
-        NotePathUnavailable.make({
+        new NotePathUnavailable({
           message: "The filename template rendered nothing",
           cause: new Error("The filename template rendered nothing"),
         }),
@@ -42,7 +42,7 @@ describe("createNoteToast", () => {
   it("names the file that holds the note's name", () => {
     expect(
       createNoteToast({}).error(
-        FileExists.make({ path: "Reading notes/@rougier2014.md" }),
+        new FileExists({ path: "Reading notes/@rougier2014.md" }),
       ),
     ).toBe(
       m.notice_create_note_name_taken({
@@ -140,7 +140,7 @@ describe("updateNoteToast", () => {
     "surfaces an InertTemplateError's own message for the %s scope",
     (scope) => {
       const { error } = updateNoteToast(scope);
-      expect(error(InertTemplateError.make({ message: "Inert message" }))).toBe(
+      expect(error(new InertTemplateError("Inert message"))).toBe(
         "Inert message",
       );
     },

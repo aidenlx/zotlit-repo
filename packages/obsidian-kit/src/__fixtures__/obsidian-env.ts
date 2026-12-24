@@ -1,19 +1,25 @@
+// An Obsidian environment a test sets: desktop by default, or mobile.
 import { Effect, Layer } from "effect";
-import { ObsidianEnv, osOf } from "#obsidian-env.ts";
+import { ObsidianEnv } from "#obsidian-env.ts";
 import type { ObsidianPlatform } from "#obsidian-env.ts";
-import type { OperatingSystem } from "@zotlit/shared/platform";
 
 export interface TestObsidianEnvOptions {
   readonly mobile?: boolean;
+  /** Flags to set over the desktop or mobile defaults, such as `isMacOS`. */
   readonly platform?: Partial<ObsidianPlatform>;
-  readonly os?: OperatingSystem;
   readonly apiVersion?: string;
   readonly language?: string;
   readonly vaultName?: string;
+  readonly basePath?: string;
   readonly appId?: string;
+  /**
+   * The ids of the enabled core plugins; none by default. A test that turns
+   * one on or off later passes a Set and changes it.
+   */
   readonly corePlugins?: ReadonlySet<string>;
 }
 
+/** The environment of a desktop app (or a phone app with `mobile`) on a neutral OS. */
 export function testObsidianEnv(
   options: TestObsidianEnvOptions = {},
 ): ObsidianEnv["Service"] {
@@ -35,17 +41,10 @@ export function testObsidianEnv(
       resourcePathPrefix: mobile ? "file:///" : "app://test/",
       ...options.platform,
     },
-    os:
-      options.os ?? osOf({
-        isWin: false,
-        isMacOS: false,
-        isIosApp: false,
-        isAndroidApp: mobile,
-        ...options.platform,
-      }),
     apiVersion: options.apiVersion ?? "1.0.0-test",
     language: options.language ?? "en",
     vaultName: options.vaultName ?? "Vault",
+    basePath: options.basePath ?? "/vault",
     appId: options.appId ?? "test-app-id",
     corePluginEnabled: (id) =>
       Effect.sync(() => options.corePlugins?.has(id) ?? false),

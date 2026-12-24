@@ -1,8 +1,3 @@
-import type {
-  LibrarySourceView,
-  OnlineLibraryStatus,
-} from "#obsidian/library-source/status.ts";
-// @vitest-environment happy-dom
 import { it } from "@effect/vitest";
 import {
   Context,
@@ -11,476 +6,33 @@ import {
   Exit,
   Fiber,
   Layer,
-  Logger,
-  Option,
   Queue,
-  Ref,
-  References,
   Scope,
-  Stream,
   SubscriptionRef,
 } from "effect";
 import { isDeepStrictEqual } from "node:util";
 import { describe, expect } from "vitest";
 
 import { USER_LIBRARY_ID } from "@zotlit/db";
-import { testNotifier } from "@zotlit/obsidian-kit/__fixtures__/notifier.ts";
-import { noticeText } from "@zotlit/obsidian-kit/notice.ts";
-import { stubService } from "@zotlit/plugin-kernel/__fixtures__/service-stub.ts";
-import * as m from "@zotlit/plugin-messages/messages.ts";
 import {
   inProcessClient,
   memoryOpener,
 } from "@zotlit/zotero-reads/__fixtures__/in-process.ts";
-import { overridingClient } from "@zotlit/zotero-reads/__fixtures__/reads.ts";
-import { layerZoteroReads } from "@zotlit/zotero-reads/client/service.ts";
 import type { AvailableLibrary } from "@zotlit/zotero-reads/contract/library-scope.ts";
-import type {
-  ChangeEvent,
-  SearchIndexState,
-  ZoteroReadsClient,
-} from "@zotlit/zotero-reads/contract/rpc.ts";
-import {
-  ReadTooLarge,
-  SearchComponentMissing as SearchComponentMissingError,
-  SearchIndexBuilding,
-  SearchIndexIncomplete,
-} from "@zotlit/zotero-reads/contract/rpc.ts";
+import type { ZoteroReadsClient } from "@zotlit/zotero-reads/contract/rpc.ts";
 import { layerRcRef } from "@zotlit/zotero-reads/worker/connection.ts";
-import type { HandlersOptions } from "@zotlit/zotero-reads/worker/handlers.ts";
 
 import {
-  DOWNLOADED_COPY,
   layerLibraryScopeOf,
   layerTestItemLookup,
-  onlineStatus,
   scopeState,
 } from "./__fixtures__.ts";
-import { SearchComponent } from "./search-component.ts";
-import type { SearchComponentMissing, SearchState } from "./search-state.ts";
-import type { SearchHit } from "./service.ts";
-
-type SearchFailure = Effect.Error<ReturnType<ZoteroReadsClient["SearchItems"]>>;
 import { ItemLookup } from "./service.ts";
-
-import { ReadRefusalNotice } from "#obsidian/library-source/read-feedback.ts";
-import { LibrarySource } from "#obsidian/library-source/tag.ts";
+import type { SearchHit } from "./service.ts";
 
 const keys = (hits: readonly SearchHit[]) => hits.map((hit) => hit.item.key);
 
 describe("ItemLookup", () => {
-  it.effect(
-    "holds the status of the online library as the state of search until the library has a downloaded copy",
-    () =>
-      Effect.gen(function* () {
-        const reads = yield* readsOver(() => seed(perLibraryRows()));
-        const viewOf = (status: OnlineLibraryStatus): LibrarySourceView => ({
-          selected: "web-api",
-          status,
-          actions: { syncNow: false, replace: null, remove: true },
-          stop: null,
-        });
-        const view = yield* SubscriptionRef.make(
-          viewOf(
-            onlineStatus({
-              syncing: true,
-              syncId: 1,
-              progress: { phase: "download", done: 68400, total: 99392 },
-            }),
-          ),
-        );
-        const layerZoteroReadsResult = layerZoteroReads(reads.client);
-        const subscriptionRef = yield* SubscriptionRef.make(scopeState([]));
-        const context = yield* Layer.build(
-          layerTestItemLookup(
-            layerZoteroReadsResult,
-            layerLibraryScopeOf(subscriptionRef),
-            {
-              source: Layer.mock(LibrarySource, {
-                active: "web-api",
-                kinds: ["file", "web-api"],
-                reads: stubService<ZoteroReadsClient>(
-                  "LibrarySource.reads",
-                  {},
-                ),
-                viewChanges: SubscriptionRef.changes(view),
-              }),
-            },
-          ),
-        );
-        const lookup = Context.get(context, ItemLookup);
-
-        const waiting = yield* lookup.stateChanges.pipe(
-          Stream.filter((state) => state._tag === "AwaitingCopy"),
-          Stream.runHead,
-        );
-        expect(Option.getOrThrow(waiting)).toEqual({
-          _tag: "AwaitingCopy",
-          text: m.item_search_library_downloading({
-            done: "68400",
-            total: "99392",
-          }),
-          syncing: true,
-        });
-
-        const ready = yield* lookup.stateChanges.pipe(
-          Stream.filter((state) => state._tag === "Ready"),
-          Stream.runHead,
-          Effect.forkChild({ startImmediately: true }),
-        );
-        yield* SubscriptionRef.set(view, viewOf(onlineStatus(DOWNLOADED_COPY)));
-        const readyResult = yield* Fiber.join(ready);
-        expect(Option.getOrThrow(readyResult)).toEqual({
-          _tag: "Ready",
-          updating: false,
-        });
-      }),
-  );
-
-  it.effect(
-    "holds a missing search component as the state of search, reads it again at each search of a dialog, names the Resource Pack once, and leaves that state when the component arrives with no search",
-    () =>
-      Effect.gen(function* () {
-        const reads = yield* readsOver(() => seed(perLibraryRows()));
-        const notifier = testNotifier();
-        const missing =
-          yield* SubscriptionRef.make<SearchComponentMissing | null>({
-            component: "search-tokenizer",
-            cause: { kind: "pack-absent" },
-          });
-        const layerZoteroReadsResult = layerZoteroReads(reads.client);
-        const subscriptionRef = yield* SubscriptionRef.make(
-          scopeState([library(USER_LIBRARY_ID)]),
-        );
-        const context = yield* Layer.build(
-          layerTestItemLookup(
-            layerZoteroReadsResult,
-            layerLibraryScopeOf(subscriptionRef),
-            {
-              notifier: notifier.layer,
-              component: Layer.succeed(
-                SearchComponent,
-                SearchComponent.of({
-                  missing: SubscriptionRef.get(missing),
-                  changes: SubscriptionRef.changes(missing),
-                }),
-              ),
-            },
-          ),
-        );
-        const lookup = Context.get(context, ItemLookup);
-
-        const searchResult = yield* lookup.search("Alpha");
-        expect(searchResult).toEqual([]);
-        const betaHits = yield* lookup.search("Beta");
-        expect(betaHits).toEqual([]);
-        expect(
-          notifier.notices.map(({ messages }) => noticeText(messages[0]!)),
-        ).toEqual([
-          `${m.notice_resource_pack()}\n${m.settings_resource_pack_status_absent()}`,
-        ]);
-        const stateResult = yield* lookup.state;
-        expect(stateResult).toEqual({
-          _tag: "ComponentMissing",
-          component: "search-tokenizer",
-          cause: { kind: "pack-absent" },
-        });
-
-        yield* Effect.scoped(
-          Effect.gen(function* () {
-            const dialog = yield* lookup.openSession;
-            const searchResult = yield* dialog.search("Alpha");
-            expect(searchResult).toEqual([]);
-            const left = yield* lookup.stateChanges.pipe(
-              Stream.filter((state) => state._tag !== "ComponentMissing"),
-              Stream.runHead,
-              Effect.forkChild({ startImmediately: true }),
-            );
-            yield* SubscriptionRef.set(missing, null);
-            const leftResult = yield* Fiber.join(left);
-            expect(Option.getOrThrow(leftResult)).toEqual({
-              _tag: "Ready",
-              updating: false,
-            });
-            expect((yield* dialog.search("Alpha")).length).toBeGreaterThan(0);
-          }),
-        );
-      }),
-  );
-
-  it.effect(
-    "starts the index with no search of a dialog when the Worker takes the search component after the component arrives",
-    () =>
-      Effect.gen(function* () {
-        const reads = yield* readsOver(() => seed(perLibraryRows()));
-        const index = yield* Ref.make<SearchIndexState>({
-          _tag: "ComponentMissing",
-          component: "search-tokenizer",
-        });
-        const indexEvents = yield* Queue.unbounded<ChangeEvent>();
-        const announce = (state: SearchIndexState) =>
-          Effect.andThen(
-            Ref.set(index, state),
-            Queue.offer(indexEvents, { _tag: "search-index", state }),
-          );
-        const client = Effect.map(reads.client, (inner): ZoteroReadsClient => {
-          const searchItems = inner.SearchItems as (
-            payload: SearchPayload,
-            options?: object,
-          ) => Effect.Effect<unknown, SearchFailure>;
-          const answer = (
-            payload: SearchPayload,
-            options?: object,
-          ): Effect.Effect<unknown, SearchFailure> =>
-            Effect.flatMap(Ref.get(index), (state) => {
-              switch (state._tag) {
-                case "ComponentMissing":
-                  return Effect.fail(
-                    SearchComponentMissingError.make({
-                      component: state.component,
-                    }),
-                  );
-                case "Idle":
-                  return Effect.andThen(
-                    announce({ _tag: "Ready", updating: false }),
-                    searchItems(payload, options),
-                  );
-                default:
-                  return searchItems(payload, options);
-              }
-            });
-          return overridingClient(inner, {
-            SearchItems: answer,
-            SearchIndexStatus: () => Ref.get(index),
-            Changes: () =>
-              Stream.merge(inner.Changes(), Stream.fromQueue(indexEvents)),
-          });
-        });
-        const missing =
-          yield* SubscriptionRef.make<SearchComponentMissing | null>({
-            component: "search-tokenizer",
-            cause: { kind: "pack-absent" },
-          });
-        const layerZoteroReadsResult = layerZoteroReads(client);
-        const subscriptionRef = yield* SubscriptionRef.make(
-          scopeState([library(USER_LIBRARY_ID)]),
-        );
-        const context = yield* Layer.build(
-          layerTestItemLookup(
-            layerZoteroReadsResult,
-            layerLibraryScopeOf(subscriptionRef),
-            {
-              component: Layer.succeed(
-                SearchComponent,
-                SearchComponent.of({
-                  missing: SubscriptionRef.get(missing),
-                  changes: SubscriptionRef.changes(missing),
-                }),
-              ),
-            },
-          ),
-        );
-        const lookup = Context.get(context, ItemLookup);
-        const reaches = (tag: SearchState["_tag"]) =>
-          lookup.stateChanges.pipe(
-            Stream.filter((state) => state._tag === tag),
-            Stream.runHead,
-            Effect.forkChild({ startImmediately: true }),
-          );
-
-        const idle = yield* reaches("Idle");
-        yield* SubscriptionRef.set(missing, null);
-        yield* Fiber.join(idle);
-        const searchResult = yield* lookup.search("Alpha");
-        expect(searchResult).toEqual([]);
-        const ready = yield* reaches("Ready");
-        yield* announce({ _tag: "Idle" });
-
-        const readyResult = yield* Fiber.join(ready);
-        expect(Option.getOrThrow(readyResult)).toEqual({
-          _tag: "Ready",
-          updating: false,
-        });
-        expect(reads.searches.at(-1)).toMatchObject({ query: "", limit: 1 });
-      }),
-  );
-
-  it.effect(
-    "reads the search component again at each search of an open dialog, also from a component with no change stream",
-    () =>
-      Effect.gen(function* () {
-        const reads = yield* readsOver(() => seed(perLibraryRows()));
-        const missing = yield* Ref.make<SearchComponentMissing | null>({
-          component: "sqlite-engine",
-          cause: { kind: "pack-absent" },
-        });
-        const layerZoteroReadsResult = layerZoteroReads(reads.client);
-        const subscriptionRef = yield* SubscriptionRef.make(
-          scopeState([library(USER_LIBRARY_ID)]),
-        );
-        const context = yield* Layer.build(
-          layerTestItemLookup(
-            layerZoteroReadsResult,
-            layerLibraryScopeOf(subscriptionRef),
-            {
-              component: Layer.succeed(
-                SearchComponent,
-                SearchComponent.of({ missing: Ref.get(missing) }),
-              ),
-            },
-          ),
-        );
-        const lookup = Context.get(context, ItemLookup);
-        yield* Effect.scoped(
-          Effect.gen(function* () {
-            const dialog = yield* lookup.openSession;
-            const searchResult = yield* dialog.search("Alpha");
-            expect(searchResult).toEqual([]);
-            yield* Ref.set(missing, null);
-            expect((yield* dialog.search("Alpha")).length).toBeGreaterThan(0);
-            expect((yield* lookup.state)._tag).toBe("Ready");
-          }),
-        );
-      }),
-  );
-
-  it.effect(
-    "holds the progress of a build that the Worker announces, reads it after a search answered that the index builds, and holds Ready when the build ends",
-    () =>
-      Effect.gen(function* () {
-        const reads = yield* readsOver(() => seed(perLibraryRows()));
-        const index = yield* Ref.make<SearchIndexState>({
-          _tag: "Building",
-          done: 3,
-          total: 7,
-        });
-        const indexEvents = yield* Queue.unbounded<ChangeEvent>();
-        const announce = (state: SearchIndexState) =>
-          Effect.andThen(
-            Ref.set(index, state),
-            Queue.offer(indexEvents, { _tag: "search-index", state }),
-          );
-        const client = Effect.map(reads.client, (inner): ZoteroReadsClient => {
-          const searchItems = inner.SearchItems as (
-            payload: SearchPayload,
-            options?: object,
-          ) => Effect.Effect<unknown, SearchFailure>;
-          const answer = (
-            payload: SearchPayload,
-            options?: object,
-          ): Effect.Effect<unknown, SearchFailure> =>
-            Effect.flatMap(Ref.get(index), (state) =>
-              state._tag === "Building"
-                ? Effect.fail(
-                    SearchIndexBuilding.make({
-                      done: state.done,
-                      total: state.total,
-                    }),
-                  )
-                : searchItems(payload, options),
-            );
-          return overridingClient(inner, {
-            SearchItems: answer,
-            SearchIndexStatus: () => Ref.get(index),
-            Changes: () =>
-              Stream.merge(inner.Changes(), Stream.fromQueue(indexEvents)),
-          });
-        });
-        const { lookup } = yield* lookupOver({ ...reads, client });
-        const reaches = (expected: SearchIndexState) =>
-          Stream.runHead(
-            Stream.filter(lookup.stateChanges, (state) =>
-              isDeepStrictEqual(state, expected),
-            ),
-          );
-        yield* Effect.scoped(
-          Effect.gen(function* () {
-            const session = yield* lookup.openSession;
-            const searchResult = yield* session.search("Alpha");
-            expect(searchResult).toEqual([]);
-            const state = yield* lookup.state;
-            expect(state).toEqual({
-              _tag: "Building",
-              done: 3,
-              total: 7,
-            });
-            yield* announce({ _tag: "Building", done: 5, total: 7 });
-            yield* reaches({ _tag: "Building", done: 5, total: 7 });
-            yield* announce({ _tag: "Ready", updating: false });
-            yield* reaches({ _tag: "Ready", updating: false });
-            expect((yield* session.search("Alpha")).length).toBeGreaterThan(0);
-          }),
-        );
-      }),
-  );
-
-  it.effect(
-    "holds that the search index is not complete while the Worker says so, after a search answered it, and Ready once the Worker recovers",
-    () =>
-      Effect.gen(function* () {
-        const reads = yield* readsOver(() => seed(perLibraryRows()));
-        const index = yield* Ref.make<SearchIndexState>({
-          _tag: "Incomplete",
-          problem: "disk I/O error",
-        });
-        const indexEvents = yield* Queue.unbounded<ChangeEvent>();
-        const client = Effect.map(reads.client, (inner): ZoteroReadsClient => {
-          const searchItems = inner.SearchItems as (
-            payload: SearchPayload,
-            options?: object,
-          ) => Effect.Effect<unknown, SearchFailure>;
-          const answer = (
-            payload: SearchPayload,
-            options?: object,
-          ): Effect.Effect<unknown, SearchFailure> =>
-            Effect.flatMap(Ref.get(index), (state) =>
-              state._tag === "Incomplete"
-                ? Effect.fail(
-                    SearchIndexIncomplete.make({
-                      message: `The search index is not complete: ${state.problem}`,
-                    }),
-                  )
-                : searchItems(payload, options),
-            );
-          return overridingClient(inner, {
-            SearchItems: answer,
-            SearchIndexStatus: () => Ref.get(index),
-            Changes: () =>
-              Stream.merge(inner.Changes(), Stream.fromQueue(indexEvents)),
-          });
-        });
-        const { lookup } = yield* lookupOver({ ...reads, client });
-        yield* Effect.scoped(
-          Effect.gen(function* () {
-            const session = yield* lookup.openSession;
-            const searchResult = yield* session.search("Alpha");
-            expect(searchResult).toEqual([]);
-            const stateResult = yield* lookup.state;
-            expect(stateResult).toEqual({
-              _tag: "Incomplete",
-              problem: "disk I/O error",
-            });
-            const ready = yield* lookup.stateChanges.pipe(
-              Stream.filter((state) => state._tag === "Ready"),
-              Stream.runHead,
-              Effect.forkChild({ startImmediately: true }),
-            );
-            const recovered: SearchIndexState = {
-              _tag: "Ready",
-              updating: false,
-            };
-            yield* Ref.set(index, recovered);
-            yield* Queue.offer(indexEvents, {
-              _tag: "search-index",
-              state: recovered,
-            });
-            yield* Fiber.join(ready);
-            expect((yield* session.search("Alpha")).length).toBeGreaterThan(0);
-          }),
-        );
-      }),
-  );
-
   it.effect("answers through SearchItems with the Library Scope's ids", () =>
     Effect.gen(function* () {
       const reads = yield* readsOver(() => seed(perLibraryRows()));
@@ -609,65 +161,12 @@ describe("ItemLookup", () => {
       }),
   );
 
-  it.effect(
-    "returns empty hits for online refusals and reports only researcher searches",
-    () =>
-      Effect.gen(function* () {
-        const prewarmed = yield* Deferred.make<void>();
-        const attempts: { query: string; foreground: boolean }[] = [];
-        const logs: { level: string; message: string }[] = [];
-        const raw = yield* readsOver(() => seed(perLibraryRows()));
-        const observed = {
-          ...raw,
-          client: Effect.map(raw.client, (client) => ({
-            ...client,
-            SearchItems: (({ query }: SearchPayload) =>
-              Effect.gen(function* () {
-                attempts.push({ query, foreground: yield* ReadRefusalNotice });
-                if (query === "") yield* Deferred.succeed(prewarmed, undefined);
-                return yield* ReadTooLarge.make({ reason: "queue" });
-              })) as ZoteroReadsClient["SearchItems"],
-          })),
-        };
-        yield* Effect.gen(function* () {
-          const { lookup } = yield* lookupOver(observed);
-          yield* Deferred.await(prewarmed);
-          expect(attempts).toContainEqual({ query: "", foreground: false });
-          const searchResult = yield* lookup.search("alpha");
-          expect(searchResult).toEqual([]);
-          const session = yield* lookup.openSession;
-          const sessionHits = yield* session.search("beta");
-          expect(sessionHits).toEqual([]);
-        }).pipe(
-          Effect.provide(
-            Logger.layer([
-              Logger.make(({ logLevel, message }) => {
-                logs.push({
-                  level: logLevel,
-                  message: [message].flat().join(" "),
-                });
-              }),
-            ]),
-          ),
-          Effect.provideService(References.MinimumLogLevel, "Debug"),
-        );
-        expect(attempts).toContainEqual({ query: "alpha", foreground: true });
-        expect(attempts).toContainEqual({ query: "beta", foreground: true });
-        expect(logs).toContainEqual({
-          level: "Debug",
-          message: "Online library search refused",
-        });
-        expect(logs.some((log) => log.level === "Error")).toBe(false);
-      }),
-  );
-
   it.effect("answers empty when the database is unavailable", () =>
     Effect.gen(function* () {
       const reads = yield* readsOver(() => null);
       const { lookup } = yield* lookupOver(reads);
 
-      const searchResult = yield* lookup.search("anything");
-      expect(searchResult).toEqual([]);
+      expect(yield* lookup.search("anything")).toEqual([]);
     }),
   );
 
@@ -678,11 +177,9 @@ describe("ItemLookup", () => {
         const reads = yield* readsOver(() => seed(perLibraryRows()));
         const { lookup, setLibraries } = yield* lookupOver(reads, null);
 
-        const searchResult = yield* lookup.search("");
-        expect(searchResult).toEqual([]);
+        expect(yield* lookup.search("")).toEqual([]);
         yield* setLibraries([]);
-        const noLibraryHits = yield* lookup.search("");
-        expect(noLibraryHits).toEqual([]);
+        expect(yield* lookup.search("")).toEqual([]);
         expect(reads.searches).toEqual([]);
       }),
   );
@@ -694,8 +191,7 @@ describe("ItemLookup", () => {
       yield* Queue.take(reads.calls);
       const before = reads.searches.length;
 
-      const searchResult = yield* lookup.search("", { limit: 0 });
-      expect(searchResult).toEqual([]);
+      expect(yield* lookup.search("", { limit: 0 })).toEqual([]);
       expect(reads.searches).toHaveLength(before);
     }),
   );
@@ -718,8 +214,8 @@ describe("ItemLookup", () => {
         const second = yield* session.search("LIBRARY3");
 
         expect(keys(second)).toEqual(["LIBRARY3"]);
-        const firstResult = yield* Fiber.join(first);
-        expect(keys(firstResult)).toEqual(["LIBRARY3"]);
+        // A list drawn from the interrupted answer still matches the box.
+        expect(keys(yield* Fiber.join(first))).toEqual(["LIBRARY3"]);
         expect(reads.interrupted).toEqual(["Alpha"]);
       }),
   );
@@ -771,10 +267,8 @@ describe("ItemLookup", () => {
       yield* gates[1]!.entered;
       for (const gate of gates) yield* gate.open;
 
-      const firstResult = yield* Fiber.join(first);
-      expect(keys(firstResult)).toEqual(["LIBRARY2", "LIBRARY3"]);
-      const secondResult = yield* Fiber.join(second);
-      expect(keys(secondResult)).toEqual(["LIBRARY3"]);
+      expect(keys(yield* Fiber.join(first))).toEqual(["LIBRARY2", "LIBRARY3"]);
+      expect(keys(yield* Fiber.join(second))).toEqual(["LIBRARY3"]);
       expect(reads.interrupted).toEqual([]);
     }),
   );
@@ -802,16 +296,12 @@ describe("ItemLookup", () => {
         yield* gates[1]!.entered;
         const keystroke = yield* Effect.forkChild(session.search("Alpha"));
         yield* gates[2]!.entered;
-        const searchResult = yield* session.search("LIBRARY2");
-        expect(searchResult).toHaveLength(1);
+        expect(yield* session.search("LIBRARY2")).toHaveLength(1);
         for (const gate of gates) yield* gate.open;
 
-        const recentResult = yield* Fiber.join(recent);
-        expect(keys(recentResult)).toEqual(["LIBRARY2"]);
-        const otherResult = yield* Fiber.join(other);
-        expect(keys(otherResult)).toEqual(["LIBRARY3"]);
-        const keystrokeResult = yield* Fiber.join(keystroke);
-        expect(keys(keystrokeResult)).toEqual(["LIBRARY2"]);
+        expect(keys(yield* Fiber.join(recent))).toEqual(["LIBRARY2"]);
+        expect(keys(yield* Fiber.join(other))).toEqual(["LIBRARY3"]);
+        expect(keys(yield* Fiber.join(keystroke))).toEqual(["LIBRARY2"]);
         expect(reads.interrupted).toEqual(["Alpha"]);
       }),
   );
@@ -831,12 +321,10 @@ describe("ItemLookup", () => {
         yield* gate.entered;
         yield* Scope.close(sessionScope, Exit.void);
 
-        const pendingResult = yield* Fiber.join(pending);
-        expect(pendingResult).toEqual([]);
+        expect(yield* Fiber.join(pending)).toEqual([]);
         expect(reads.interrupted).toEqual(["Alpha"]);
         const before = reads.searches.length;
-        const searchResult = yield* session.search("Alpha");
-        expect(searchResult).toEqual([]);
+        expect(yield* session.search("Alpha")).toEqual([]);
         expect(reads.searches).toHaveLength(before);
       }),
   );
@@ -846,8 +334,7 @@ describe("ItemLookup", () => {
       const reads = yield* readsOver(() => seed(perLibraryRows()));
       yield* lookupOver(reads);
 
-      const item = yield* Queue.take(reads.calls);
-      expect(item).toEqual({
+      expect(yield* Queue.take(reads.calls)).toEqual({
         libraryIDs: [USER_LIBRARY_ID],
         query: "",
         uses: {},
@@ -895,8 +382,7 @@ describe("ItemLookup", () => {
         ]);
         yield* gate.open;
 
-        const searchResult = yield* Fiber.join(search);
-        expect(searchResult).toHaveLength(2);
+        expect(yield* Fiber.join(search)).toHaveLength(2);
         expect(reads.interrupted).toEqual([]);
       }),
   );
@@ -920,8 +406,7 @@ describe("ItemLookup", () => {
         yield* gate.entered;
         yield* setLibraries([group(20)]);
 
-        const searchResult = yield* Fiber.join(search);
-        expect(searchResult).toEqual([]);
+        expect(yield* Fiber.join(search)).toEqual([]);
         expect(reads.interrupted).toEqual(["Alpha"]);
       }),
   );
@@ -944,8 +429,7 @@ describe("ItemLookup", () => {
         for (const gate of gates) yield* gate.entered;
         yield* setLibraries([library(2)]);
 
-        const all = yield* Fiber.joinAll(pending);
-        expect(all).toEqual([[], []]);
+        expect(yield* Fiber.joinAll(pending)).toEqual([[], []]);
         expect(reads.interrupted.toSorted()).toEqual(["Alpha", "LIBRARY2"]);
       }),
   );
@@ -966,29 +450,27 @@ describe("ItemLookup", () => {
         yield* gate.entered;
         yield* setLibraries(libraries);
 
-        const searchResult = yield* Fiber.join(search);
-        expect(searchResult).toEqual([]);
+        expect(yield* Fiber.join(search)).toEqual([]);
         expect(reads.interrupted).toEqual(["Alpha"]);
       }),
   );
 });
 
+/**
+ * The Item search over `reads`, with a Library Scope that holds `libraries`
+ * (unresolved for `null`), open for the case's Scope. `setLibraries` changes
+ * the scope, and returns once the search has seen the change: after the
+ * prewarm of a non-empty list.
+ */
 const lookupOver = Effect.fnUntraced(function* (
   reads: ObservedReads,
   libraries: readonly AvailableLibrary[] | null = [library(USER_LIBRARY_ID)],
 ) {
   const state = yield* SubscriptionRef.make(scopeState(libraries));
-  const notifier = testNotifier();
-  const contextResult = yield* Layer.build(layerZoteroReads(reads.client));
-  const zoteroReads = Layer.succeedContext(contextResult);
   const context = yield* Layer.build(
-    layerTestItemLookup(zoteroReads, layerLibraryScopeOf(state), {
-      notifier: notifier.layer,
-    }),
+    layerTestItemLookup(reads.client, layerLibraryScopeOf(state)),
   );
   return {
-    notices: () =>
-      notifier.notices.map(({ messages }) => noticeText(messages[0]!)),
     lookup: Context.get(context, ItemLookup),
     setLibraries: (next: readonly AvailableLibrary[]) =>
       Effect.gen(function* () {
@@ -1013,6 +495,7 @@ interface SearchPayload {
   limit: number;
 }
 
+/** A held `SearchItems` call: `entered` once it waits, `open` lets it run. */
 interface Gate {
   readonly entered: Effect.Effect<void>;
   readonly open: Effect.Effect<void>;
@@ -1020,15 +503,23 @@ interface Gate {
 
 interface ObservedReads {
   readonly client: Effect.Effect<ZoteroReadsClient, never, Scope.Scope>;
+  /** The payload of each `SearchItems` call, in call order. */
   readonly searches: SearchPayload[];
+  /** Each `SearchItems` call's payload, as it is made. */
   readonly calls: Queue.Queue<SearchPayload>;
+  /** The query of each `SearchItems` call that ended interrupted. */
   readonly interrupted: string[];
+  /** Hold the next `SearchItems` call until its gate opens. */
   readonly gateSearch: Effect.Effect<Gate>;
 }
 
+/**
+ * A reads client on the in-process adapter over seeded `:memory:` databases;
+ * open #N runs `seedFor(N)`, and a `null` seed fails the open. `SearchItems`
+ * is observed: each call is recorded, and a test can hold the next one.
+ */
 const readsOver = Effect.fnUntraced(function* (
   seedFor: (open: number) => string | null,
-  handlers?: Partial<HandlersOptions>,
 ) {
   const searches: SearchPayload[] = [];
   const interrupted: string[] = [];
@@ -1038,36 +529,36 @@ const readsOver = Effect.fnUntraced(function* (
     open: Deferred.Deferred<void>;
   }[] = [];
 
-  const wrap = (client: ZoteroReadsClient): ZoteroReadsClient =>
-    overridingClient(client, {
-      SearchItems: (payload: SearchPayload, options?: object) => {
-        searches.push(payload);
-        const gate = gates.shift();
-        const call = (
-          client.SearchItems as (
-            payload: SearchPayload,
-            options?: object,
-          ) => Effect.Effect<unknown, SearchFailure>
-        )(payload, options);
-        return Queue.offer(calls, payload).pipe(
-          Effect.andThen(
-            gate
-              ? Deferred.succeed(gate.entered, undefined).pipe(
-                  Effect.andThen(Deferred.await(gate.open)),
-                )
-              : Effect.void,
-          ),
-          Effect.andThen(call),
-          Effect.onInterrupt(() =>
-            Effect.sync(() => interrupted.push(payload.query)),
-          ),
-        );
-      },
-    });
+  const wrap = (client: ZoteroReadsClient): ZoteroReadsClient => ({
+    ...client,
+    SearchItems: ((payload: SearchPayload, options?: object) => {
+      searches.push(payload);
+      const gate = gates.shift();
+      const call = (
+        client.SearchItems as (
+          payload: SearchPayload,
+          options?: object,
+        ) => Effect.Effect<unknown, unknown>
+      )(payload, options);
+      return Queue.offer(calls, payload).pipe(
+        Effect.andThen(
+          gate
+            ? Deferred.succeed(gate.entered, undefined).pipe(
+                Effect.andThen(Deferred.await(gate.open)),
+              )
+            : Effect.void,
+        ),
+        Effect.andThen(call),
+        Effect.onInterrupt(() =>
+          Effect.sync(() => interrupted.push(payload.query)),
+        ),
+      );
+    }) as unknown as ZoteroReadsClient["SearchItems"],
+  });
 
   const reads: ObservedReads = {
     client: Effect.map(
-      inProcessClient(layerRcRef(memoryOpener(seedFor).open), handlers),
+      inProcessClient(layerRcRef(memoryOpener(seedFor).open)),
       (client) => wrap(client),
     ),
     searches,
@@ -1088,6 +579,7 @@ const readsOver = Effect.fnUntraced(function* (
   return reads;
 });
 
+/** One "Alpha" journal article per Library, keyed `LIBRARY<libraryID + 1>`. */
 function perLibraryRows(): {
   key: string;
   itemID: number;
@@ -1100,9 +592,12 @@ function perLibraryRows(): {
   }));
 }
 
+/**
+ * SQL for a user library (1) and a group library (2, group 2) holding `rows`
+ * as journal articles titled "Alpha"; the user library's row is the newer.
+ */
 function seed(
   rows: readonly { key: string; itemID: number; libraryID: number }[],
-  title = "Alpha",
 ): string {
   const items = rows
     .map(
@@ -1117,13 +612,14 @@ function seed(
     insert into groups (groupID, libraryID, name) values (2, 2, 'Group 2');
     insert into itemTypes (itemTypeID, typeName) values (1, 'journalArticle');
     insert into fieldsCombined (fieldID, fieldName, custom) values (10, 'title', 0);
-    insert into itemDataValues (valueID, value) values (1, '${title}');
+    insert into itemDataValues (valueID, value) values (1, 'Alpha');
     insert into items (itemID, itemTypeID, dateAdded, dateModified, libraryID, key)
       values ${items};
     insert into itemData (itemID, fieldID, valueID) values ${data};
   `;
 }
 
+/** An available Library named by its local id; group ids mirror it for brevity. */
 function library(libraryID: number): AvailableLibrary {
   return libraryID === USER_LIBRARY_ID
     ? { selector: { type: "personal" }, libraryID, name: null }

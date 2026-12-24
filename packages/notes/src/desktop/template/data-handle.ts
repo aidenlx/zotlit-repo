@@ -1,38 +1,38 @@
+// Template data for callers outside Effect: the views.
+import { Effect } from "effect";
 import type { Context } from "effect";
-import { Effect, Schema } from "effect";
 
 import type { EffectBridge } from "@zotlit/plugin-kernel/effect-bridge.ts";
 
+import { readCitationData, readTemplateData, withSettings } from "./data.ts";
 import type { TemplateDataLoader, TemplateDataServices } from "./data.ts";
-import {
-  readCitationData,
-  readTemplateData,
-  TemplateDataError,
-  withSettings,
-} from "./data.ts";
 
+/**
+ * The Template data reads over `context`, run through `bridge`. A load
+ * resolves with its result and rejects with what failed, as a read or a
+ * Template does.
+ */
 export function bindTemplateData(
   bridge: Pick<EffectBridge, "runPromise">,
   context: Context.Context<TemplateDataServices>,
 ): TemplateDataLoader {
-  const run = <A>(
-    effect: Effect.Effect<A, TemplateDataError, TemplateDataServices>,
-  ) =>
-    bridge
-      .runPromise(Effect.provideContext(effect, context))
-      .catch((error: unknown) => {
-        throw Schema.is(TemplateDataError)(error) ? error.cause : error;
-      });
+  const run = <A, E>(effect: Effect.Effect<A, E, TemplateDataServices>) =>
+    bridge.runPromise(Effect.provideContext(effect, context));
   return {
     load: (indexedKey, root, options) => {
       const read = readTemplateData(indexedKey, root);
       return run(
-        options?.settings === undefined
+        (options?.settings === undefined
           ? read
-          : read.pipe(withSettings(options.settings)),
+          : read.pipe(withSettings(options.settings))
+        ).pipe(Effect.mapError(({ cause }) => cause)),
       );
     },
     loadCitation: (selector, variant) =>
-      run(readCitationData(selector, variant)),
+      run(
+        readCitationData(selector, variant).pipe(
+          Effect.mapError(({ cause }) => cause),
+        ),
+      ),
   };
 }

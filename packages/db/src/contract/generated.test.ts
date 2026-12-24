@@ -1,8 +1,6 @@
 import Ajv2020 from "ajv/dist/2020";
 import { describe, expect, it } from "vitest";
 
-import { anyOf, stringMatching } from "@zotlit/shared/__fixtures__/matchers";
-
 import annotationSchema from "./generated/annotation.schema.json";
 import citationSchema from "./generated/citation.schema.json";
 import filenameSchema from "./generated/filename.schema.json";
@@ -129,6 +127,7 @@ describe("serialized forms", () => {
       required: ["$helper", "signature", "value"],
       additionalProperties: false,
     });
+    // TemplateFilenameItemData.noteLink carries no @ztInert tag.
     expect(properties.noteLink.oneOf).toHaveLength(1);
   });
 
@@ -146,6 +145,7 @@ describe("serialized forms", () => {
       required: ["$inert"],
       additionalProperties: false,
     });
+    // A child note's noteLink always renders a link, so it has no inert branch.
     expect(
       noteSchema.$defs.TemplateNoteLink.properties.noteLink.oneOf,
     ).toHaveLength(1);
@@ -188,6 +188,7 @@ describe("inert precision", () => {
     members?: { name: string; type: HelperLike }[];
   }
 
+  /** Every (owner, member) helper occurrence in the IR, with whether it carries `inert`. */
   function helperOccurrences(): {
     owner: string;
     member: string;
@@ -217,6 +218,7 @@ describe("inert precision", () => {
     return results;
   }
 
+  /** The `oneOf` array holding a helper's evaluated (and maybe inert) branches. */
   function findHelperOneOf(node: unknown): unknown[] | undefined {
     if (!node || typeof node !== "object") return undefined;
     const record = node as { oneOf?: unknown[] };
@@ -271,6 +273,9 @@ describe("no orphan $defs", () => {
     for (const schema of Object.values(schemas)) {
       const defs = schema.$defs as Record<string, unknown>;
       for (const name of Object.keys(defs)) {
+        // Exclude the def's own subtree so a self-reference can't count as
+        // its own referrer — only the top-level `$ref` or another `$defs`
+        // entry proves this def is actually reached.
         const { [name]: _own, ...otherDefs } = defs;
         const text = JSON.stringify({ ...schema, $defs: otherDefs });
         const refToken = `"#/$defs/${name}"`;
@@ -351,7 +356,7 @@ describe("docs data", () => {
     for (const node of documented) {
       expect(node.examples, `member ${String(node.name)}`).toEqual(
         expect.arrayContaining([
-          expect.objectContaining({ code: anyOf(String) }),
+          expect.objectContaining({ code: expect.any(String) }),
         ]),
       );
     }
@@ -380,6 +385,7 @@ describe("docs data", () => {
   });
 });
 
+/** Every object node of the IR, so one assertion can hold across the whole tree. */
 function* walkIR(value: unknown): Generator<Record<string, unknown>> {
   if (Array.isArray(value)) {
     for (const item of value) yield* walkIR(item);
@@ -414,7 +420,7 @@ describe("citation root schema", () => {
     expect(
       citationSchema.$defs.TemplateCiteItemData.additionalProperties,
     ).toMatchObject({
-      description: stringMatching(/Additional Zotero fields/),
+      description: expect.stringMatching(/Additional Zotero fields/),
     });
   });
 

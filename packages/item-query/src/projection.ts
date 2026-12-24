@@ -1,23 +1,30 @@
 import type { ItemQueryFault } from "./fault.ts";
+import { fieldDefinition } from "./fields.ts";
 import type {
   FieldDefinition,
   FieldNeeds,
   QueryItem,
   ValueShape,
 } from "./fields.ts";
-import { fieldDefinition } from "./fields.ts";
-import type { PathSegment } from "./projection-path.ts";
 import { parseProjectionPath } from "./projection-path.ts";
+import type { PathSegment } from "./projection-path.ts";
 import type { ProjectionValue } from "./request.ts";
 
+/** A validated Projection Path. */
 export interface PlannedPath<Item = QueryItem, Needs = FieldNeeds> {
+  /** The path as the caller wrote it: the key of the value in a Query Row. */
   readonly text: string;
+  /** The wire value is scalar and the path does not traverse `[]`. */
   readonly scalar: boolean;
+  /** The shape at the end of the path; below a `[]`, the shape of one element. */
   readonly shape: ValueShape;
+  /** The number of `[]` steps in the path. */
   readonly each: number;
   readonly field: FieldDefinition<Item, Needs>;
+  /** The segments after the field name. */
   readonly rest: readonly PathSegment[];
   readonly needs: Needs;
+  /** The custom field the path names, checked against the source later. */
   readonly customField: string | null;
 }
 
@@ -26,6 +33,7 @@ export type PathProblem = Extract<
   { kind: "plain" | "unknown" }
 >;
 
+/** The field that the leading segments of a path name, and the segments after it. */
 export type PathResolver<Item = QueryItem, Needs = FieldNeeds> = (
   segments: readonly PathSegment[],
 ) =>
@@ -35,11 +43,13 @@ export type PathResolver<Item = QueryItem, Needs = FieldNeeds> = (
     }
   | undefined;
 
+/** The Item Query resolver: the first segment names a field of the registry. */
 export const resolveItemPath: PathResolver = ([root, ...rest]) => {
   const field = typeof root === "string" ? fieldDefinition(root) : undefined;
   return field && { field, rest };
 };
 
+/** Check a Projection Path against the field registry of its dataset. */
 export function planPath<Item = QueryItem, Needs = FieldNeeds>(
   text: string,
   resolve: PathResolver<Item, Needs>,
@@ -105,6 +115,10 @@ export function planPath<Item = QueryItem, Needs = FieldNeeds>(
   };
 }
 
+/**
+ * A group path gives one scalar for each record, or one scalar for each
+ * element of one Relation List through exactly one `[]`.
+ */
 export function canGroup(shape: ValueShape, each: number): boolean {
   return shape.kind === "scalar" && each <= 1;
 }
@@ -132,6 +146,10 @@ function step(shape: ValueShape, segment: PathSegment): ValueShape | null {
   }
 }
 
+/**
+ * The value of a planned path for one Item. A missing key or array element is
+ * null. An explicit `[]` maps the remaining path over each list element.
+ */
 export function readPath<Item>(
   path: PlannedPath<Item, unknown>,
   item: Item,
@@ -139,12 +157,6 @@ export function readPath<Item>(
   return path.field.project
     ? path.field.project(item, path.rest)
     : readSegments(path.field.read(item), path.rest);
-}
-
-export function isProjectionList(
-  value: ProjectionValue,
-): value is readonly ProjectionValue[] {
-  return Array.isArray(value);
 }
 
 export function readSegments(
@@ -156,11 +168,11 @@ export function readSegments(
     if (value === null || typeof value !== "object") return null;
     if (typeof segment === "object") {
       const rest = segments.slice(index + 1);
-      return isProjectionList(value)
+      return Array.isArray(value)
         ? value.map((element) => readSegments(element, rest))
         : null;
     }
-    if (isProjectionList(value)) {
+    if (Array.isArray(value)) {
       if (segment === "length") return value.length;
       value = typeof segment === "number" ? (value[segment] ?? null) : null;
     } else if (typeof segment === "string" && Object.hasOwn(value, segment)) {

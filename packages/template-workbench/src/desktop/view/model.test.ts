@@ -1,11 +1,11 @@
 import type { WorkbenchHostDeps } from "#__fixtures__/view.ts";
+// The Workbench's state seam and service dependencies.
 import { expect, it } from "@effect/vitest";
 import { Deferred, Effect, Queue, Stream, SubscriptionRef } from "effect";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
-import type * as Atom from "effect/reactivity/Atom";
 import * as AtomRegistry from "effect/reactivity/AtomRegistry";
-import type { App } from "obsidian";
 import { TFile } from "obsidian";
+import type { App } from "obsidian";
 import { vi } from "vitest";
 
 import { defaults } from "@zotlit/notes/__fixtures__/settings.ts";
@@ -13,14 +13,21 @@ import { fileProfileAtom } from "@zotlit/notes/obsidian/profile/atoms.ts";
 import { defaultBindingsAtom } from "@zotlit/notes/obsidian/profile/atoms.ts";
 import {
   partialDocumentsAtom,
-  partialNamesAtom,
   templateRevisionAtom,
 } from "@zotlit/notes/obsidian/template/atoms.ts";
 import type { MetadataEvent } from "@zotlit/obsidian-kit/obsidian-metadata-cache.ts";
+import { waitFor } from "@zotlit/plugin-kernel/__fixtures__/eventually.ts";
 import { stubService } from "@zotlit/plugin-kernel/__fixtures__/service-stub.ts";
 import * as m from "@zotlit/plugin-messages/messages.ts";
-import { zoteroStateAtom } from "@zotlit/zotero-reads/client/atoms.ts";
-import type { ItemSnapshot } from "@zotlit/zotero-reads/contract/snapshot/types.ts";
+import { SAMPLE_ITEMS } from "@zotlit/workbench/render";
+import type { ItemSnapshot } from "@zotlit/workbench/snapshot";
+import {
+  chooseItem,
+  INITIAL_CHOICES,
+  INITIAL_VIEW,
+  setAdvanced,
+  setTab,
+} from "@zotlit/workbench/ui";
 
 import {
   holdTemplateWorkbenchModel,
@@ -31,44 +38,16 @@ import {
 } from "./model.ts";
 
 import { makeWorkbenchHost } from "#__fixtures__/view.ts";
-import { SAMPLE_ITEMS } from "#core/render/index.ts";
-import {
-  chooseItem,
-  INITIAL_CHOICES,
-  INITIAL_VIEW,
-  setAdvanced,
-  setTab,
-} from "#obsidian/workbench-ui/index.tsx";
-
-const reach = <A>(
-  registry: AtomRegistry.AtomRegistry,
-  atom: Atom.Atom<A>,
-  done: (value: A) => boolean,
-) =>
-  Effect.acquireUseRelease(
-    Effect.gen(function* () {
-      const values = yield* Queue.unbounded<A>();
-      const release = registry.subscribe(
-        atom,
-        (value) => Queue.offerUnsafe(values, value),
-        { immediate: true },
-      );
-      return { values, release };
-    }),
-    ({ values }) =>
-      Effect.gen(function* () {
-        for (;;) {
-          const item = yield* Queue.take(values);
-          if (done(item)) break;
-        }
-      }),
-    ({ release }) => Effect.sync(release),
-  );
 
 const FIRST = "FIRST234";
 const LATER = "LATER234";
 const SNAPSHOT: ItemSnapshot = SAMPLE_ITEMS[0]!;
 
+/**
+ * A Workbench host whose Item reads the test drives. Each check of a chosen
+ * Item offers its key to `started`; a held check waits until an interrupt
+ * stops it, which completes the key's `interrupted` signal.
+ */
 const itemHost = Effect.fn(function* (
   answer: "held" | "paper" | "child" | "missing" = "held",
 ) {
@@ -141,10 +120,12 @@ const itemHost = Effect.fn(function* (
   const host = makeWorkbenchHost({ zoteroReads });
   const model = makeTemplateWorkbenchModel();
   const choose = (id: string) =>
-    host.registry.update(model.view, chooseItem({ id, title: id }));
+    host.registry.update(model.view, chooseItem({ id, title: null }));
+  /** Holds the leaf's model, as the view does from its constructor to its close. */
   const hold = (): Disposable => ({
     [Symbol.dispose]: holdTemplateWorkbenchModel(host.registry, model),
   });
+  /** The chosen Item's read, once it settles. */
   const settled = Effect.exit(
     AtomRegistry.getResult(host.registry, model.chosen, {
       suspendOnWaiting: true,
@@ -168,18 +149,11 @@ it.effect("interrupts the older Item read when a newer choice is made", () =>
     const host = yield* itemHost();
     using _held = host.hold();
     host.choose(FIRST);
-    const item = yield* Queue.take(host.started);
-    expect(item).toBe(FIRST);
+    expect(yield* Queue.take(host.started)).toBe(FIRST);
     host.choose(LATER);
-    const startedLater = yield* Queue.take(host.started);
-    expect(startedLater).toBe(LATER);
+    expect(yield* Queue.take(host.started)).toBe(LATER);
     yield* host.interruptedOf(FIRST);
     expect(host.registry.get(host.model.read).status).toBe("loading");
-    expect(host.registry.get(host.model.item)).toEqual({
-      id: LATER,
-      title: LATER,
-    });
-    expect(host.registry.get(host.model.title)).toBe(LATER);
   }),
 );
 
@@ -194,88 +168,11 @@ it.effect("reads the chosen Item once for every surface that shows it", () =>
       snapshot: SNAPSHOT,
     });
     expect(host.registry.get(host.model.title)).toBe(FIRST);
+    // The tab changes the surfaces, not the read.
     host.registry.update(host.model.view, setTab("annotation"));
-    const items = yield* Queue.takeAll(host.started);
-    expect(items).toEqual([FIRST]);
+    expect(yield* Queue.takeAll(host.started)).toEqual([FIRST]);
     expect(host.snapshots).toEqual([FIRST]);
   }),
-);
-
-it.effect("names no Shared Partial while the template folder is loading", () =>
-  Effect.gen(function* () {
-    const getPartialDocuments = vi.fn(() => {
-      throw new Error("the loading service cannot list partials");
-    });
-    const host = makeWorkbenchHost({
-      templates: stubService<WorkbenchHostDeps["templates"]>("Template", {
-        loaded: false,
-        getPartialDocuments,
-        "compile-status-changed": Stream.empty,
-      }),
-    });
-    const release = host.registry.mount(partialNamesAtom);
-    yield* reach(host.registry, partialDocumentsAtom, AsyncResult.isSuccess);
-    expect(host.registry.get(partialNamesAtom)).toEqual([]);
-    expect(getPartialDocuments).not.toHaveBeenCalled();
-    release();
-  }),
-);
-
-it.effect(
-  "reports no database problem while a degraded source still serves a client",
-  () =>
-    Effect.gen(function* () {
-      const host = makeWorkbenchHost({
-        zoteroReads: stubService<WorkbenchHostDeps["zoteroReads"]>(
-          "ZoteroReads",
-          { state: "degraded", served: true },
-        ),
-      });
-      const model = makeTemplateWorkbenchModel();
-      using _held: Disposable = {
-        [Symbol.dispose]: holdTemplateWorkbenchModel(host.registry, model),
-      };
-      yield* reach(
-        host.registry,
-        zoteroStateAtom,
-        (reads) => reads.state === "degraded",
-      );
-      expect(host.registry.get(model.unavailable)).toEqual([]);
-    }),
-);
-
-it.effect(
-  "keeps authoring state available while the database is degraded",
-  () =>
-    Effect.gen(function* () {
-      const host = makeWorkbenchHost({
-        zoteroReads: stubService<WorkbenchHostDeps["zoteroReads"]>(
-          "ZoteroReads",
-          { state: "degraded" },
-        ),
-      });
-      const model = makeTemplateWorkbenchModel();
-      using _held: Disposable = {
-        [Symbol.dispose]: holdTemplateWorkbenchModel(host.registry, model),
-      };
-      host.registry.update(model.view, (view) =>
-        chooseItem({ id: FIRST, title: "Offline paper" })(
-          setAdvanced(true)(view),
-        ),
-      );
-      yield* reach(
-        host.registry,
-        model.unavailable,
-        (messages) => messages.length === 1,
-      );
-      expect(host.registry.get(model.view)).toMatchObject({
-        advanced: true,
-        item: { id: FIRST, title: "Offline paper" },
-      });
-      expect(host.registry.get(model.unavailable)).toEqual([
-        m.template_workbench_database_unavailable(),
-      ]);
-    }),
 );
 
 it.effect.each(["child", "missing"] as const)(
@@ -309,8 +206,7 @@ it.effect(
           Effect.onInterrupt(() => Deferred.succeed(closed, undefined)),
         ),
       );
-      const item = yield* Queue.take(host.started);
-      expect(item).toBe(FIRST);
+      expect(yield* Queue.take(host.started)).toBe(FIRST);
       held[Symbol.dispose]();
       yield* host.interruptedOf(FIRST);
       yield* Deferred.await(closed);
@@ -371,13 +267,18 @@ it("round-trips the saved and ephemeral state through Schema", () => {
     },
     citation: { variant: "alt", citationExample: null },
   });
+  // A Citation pick the state does not name, or names badly, is left out.
   expect(
     readSavedWorkbench({ variant: "sideways", citationExample: "two-items" })
       ?.citation,
   ).toEqual({ citationExample: "two-items" });
+  // A bad setting leaves the others.
   expect(
     readSavedWorkbench({ preview: { mode: "draft", live: false } })?.preview,
   ).toEqual({ live: false });
+  // A width under the limit is held to it. The Preview has no widest saved
+  // width: the view holds it to the room the editor leaves. A Fields column
+  // an older workspace saved has no place to restore to.
   expect(
     readSavedWorkbench({
       panels: {
@@ -396,6 +297,8 @@ it("round-trips the saved and ephemeral state through Schema", () => {
   ).toEqual({
     preview: { shown: true, width: 1400 },
   });
+  // The docked Fields Panel's width is held within 240 to 480 px; a bad pin
+  // fails its panel, and leaves the Preview.
   expect(
     readSavedWorkbench({
       panels: {
@@ -412,6 +315,8 @@ it("round-trips the saved and ephemeral state through Schema", () => {
       panels: { fields: { pinned: "yes", hidden: false, width: 300 } },
     })?.panels,
   ).toEqual({});
+  // A Preview height outside its shares is held to them; a bad one fails its
+  // side, as a bad width does.
   expect(
     readSavedWorkbench({
       panels: {
@@ -427,6 +332,7 @@ it("round-trips the saved and ephemeral state through Schema", () => {
       panels: { preview: { shown: true, width: 400, height: "tall" } },
     })?.panels,
   ).toEqual({});
+  // A bad field leaves the others; a cleared Item stays cleared.
   expect(
     readSavedWorkbench({
       tab: "nowhere",
@@ -475,12 +381,12 @@ it.effect(
         }),
       });
       const release = host.registry.mount(partialDocumentsAtom);
-      const ready = reach(
-        host.registry,
-        partialDocumentsAtom,
-        (result) => AsyncResult.isSuccess(result) && !result.waiting,
-      );
-      yield* ready;
+      const ready = () =>
+        waitFor(() => {
+          const result = host.registry.get(partialDocumentsAtom);
+          expect(AsyncResult.isSuccess(result) && !result.waiting).toBe(true);
+        });
+      yield* Effect.promise(() => ready());
       const count = read.mock.calls.length;
       const model = makeTemplateWorkbenchModel();
       const releaseModel = holdTemplateWorkbenchModel(host.registry, model);
@@ -488,13 +394,12 @@ it.effect(
       expect(read).toHaveBeenCalledTimes(count);
       const before = host.registry.get(templateRevisionAtom);
       yield* SubscriptionRef.set(revision, 1);
-      yield* reach(
-        host.registry,
-        templateRevisionAtom,
-        (current) => current >= before + 1,
+      yield* Effect.promise(() =>
+        waitFor(() =>
+          expect(host.registry.get(templateRevisionAtom)).toBe(before + 1),
+        ),
       );
-      expect(host.registry.get(templateRevisionAtom)).toBe(before + 1);
-      yield* ready;
+      yield* Effect.promise(() => ready());
       expect(read).toHaveBeenCalledTimes(count + 1);
       releaseModel();
       release();
@@ -521,14 +426,15 @@ it.effect("keeps default bindings stable when another setting changes", () =>
       ...defaults,
       "template.folder": "other-templates",
     });
+    // The folder read is the completion signal for the same settings event.
     const { templateFolderAtom } = yield* Effect.promise(
       () => import("@zotlit/notes/obsidian/template/atoms.ts"),
     );
     const releaseFolder = host.registry.mount(templateFolderAtom);
-    yield* reach(
-      host.registry,
-      templateFolderAtom,
-      (folder) => folder === "other-templates",
+    yield* Effect.promise(() =>
+      waitFor(() =>
+        expect(host.registry.get(templateFolderAtom)).toBe("other-templates"),
+      ),
     );
     expect(host.registry.get(defaultBindingsAtom)).toBe(before);
     expect(values).toEqual([before]);
@@ -543,17 +449,10 @@ it.effect("reads a note's Profile again when its metadata changes", () =>
     const events = yield* SubscriptionRef.make<MetadataEvent>({
       _tag: "resolved",
     });
-    const reads = yield* SubscriptionRef.make(0);
     const profileOf = vi.fn<
       NonNullable<WorkbenchHostDeps["profile"]>["profileOf"]
     >(() =>
-      Effect.as(
-        SubscriptionRef.update(reads, (count) => count + 1),
-        {
-          ok: false,
-          stamped: { stamp: "old", id: undefined },
-        },
-      ),
+      Effect.succeed({ ok: false, stamped: { stamp: "old", id: undefined } }),
     );
     const host = makeWorkbenchHost(
       {
@@ -571,7 +470,11 @@ it.effect("reads a note's Profile again when its metadata changes", () =>
     );
     const atom = fileProfileAtom(file.path);
     const release = host.registry.mount(atom);
-    yield* reach(host.registry, atom, AsyncResult.isSuccess);
+    yield* Effect.promise(() =>
+      waitFor(() =>
+        expect(AsyncResult.isSuccess(host.registry.get(atom))).toBe(true),
+      ),
+    );
     const count = profileOf.mock.calls.length;
     yield* SubscriptionRef.set(events, {
       _tag: "changed",
@@ -579,12 +482,9 @@ it.effect("reads a note's Profile again when its metadata changes", () =>
       data: "",
       cache: {},
     });
-    yield* SubscriptionRef.changes(reads).pipe(
-      Stream.filter((read) => read >= count + 1),
-      Stream.take(1),
-      Stream.runDrain,
+    yield* Effect.promise(() =>
+      waitFor(() => expect(profileOf).toHaveBeenCalledTimes(count + 1)),
     );
-    expect(profileOf).toHaveBeenCalledTimes(count + 1);
     release();
   }),
 );

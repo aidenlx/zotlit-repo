@@ -1,4 +1,7 @@
-import { Schema, SchemaGetter } from "effect";
+// Site-wide constants and small formatters shared by routes, components, and
+// the redirect generator.
+
+import * as v from "valibot";
 
 import {
   RELEASE_REPOSITORY,
@@ -9,8 +12,10 @@ import {
 import type { SiteLocale } from "./i18n.ts";
 
 export const appName = "ZotLit";
+/** The documentation line selected by the Worker configuration. */
 export type DocsLine = "beta" | "production";
-export const baseURL = "https://zotlit.com";
+/** Origin every canonical URL, OG card, sitemap entry, and feed link resolves against. */
+export const baseURL = "https://zotlit.aidenlx.site";
 export const docsRoute = "/docs";
 export const changelogRoute = "/changelog";
 export const changelogFeedRoute = `${changelogRoute}/rss.xml`;
@@ -22,16 +27,30 @@ const [releaseOwner, releaseName] = RELEASE_REPOSITORY.split("/") as [
   string,
 ];
 
+/**
+ * The publish repository: the releases, the stars, the discussions, and the
+ * default-branch `manifest.json` the community directory reads.
+ */
 export const gitConfig = {
   user: releaseOwner,
   repo: releaseName,
   branch: "main",
 };
 
+/**
+ * A docs page's own title — its H1, `<title>`, and every edition of it: the
+ * searcher-facing `searchTitle` when the page sets one, else the sidebar `title`.
+ */
 export function docsPageTitle(data: { title: string; searchTitle?: string }) {
   return data.searchTitle ?? data.title;
 }
 
+/**
+ * A Markdown edition's headers: it repeats its HTML page, so the edition stays
+ * out of the search index and names the page canonical. The `_headers` rules
+ * and the Worker's Markdown answers both send these.
+ * @param pagePath the HTML page's root-relative path.
+ */
 export function markdownEditionHeaders(pagePath: string) {
   return {
     "X-Robots-Tag": "noindex",
@@ -39,20 +58,29 @@ export function markdownEditionHeaders(pagePath: string) {
   };
 }
 
+/** `owner/name`, the form GitHub's API and giscus both name the repository by. */
 export const repoSlug = RELEASE_REPOSITORY;
 
 export const repoUrl = `https://github.com/${repoSlug}`;
 
+/** The source repository, where each docs page and the license live. */
 export const sourceRepoUrl = `https://github.com/${SOURCE_REPOSITORY}`;
+/**
+ * Files on the trunk of the source repository, where every change lands. Both
+ * docs sites link here to edit a page and to read the license.
+ */
 export const sourceBlobUrl = `${sourceRepoUrl}/blob/${SOURCE_BRANCH}`;
 
-export const discordInviteCode = "CpVTHcReAe";
+/** The frozen v1 site; every v1-only permalink still resolves there. */
+export const zotlitLegacyUrl = "https://zotlit-v1.aidenlx.site";
+/** Pre-release Docs, the beta deployment of this site. */
+export const zotlitBetaUrl = "https://zotlit-beta.aidenlx.site";
 
-export const forumUrl = "https://forum.zotlit.com/";
-
-export const zotlitLegacyUrl = "https://v1.zotlit.com";
-export const zotlitBetaUrl = "https://beta.zotlit.com";
-
+/**
+ * The OG card each `/og/<type>/…` URL selects. One list feeds both the card
+ * inventory the build renders and the `og:image` URL every page head carries,
+ * so the two cannot drift.
+ */
 export const ogTypes = [
   "home",
   "community",
@@ -60,45 +88,56 @@ export const ogTypes = [
   "changelog",
   "docs",
   "learn",
+  "workbench",
 ] as const;
 export type OgType = (typeof ogTypes)[number];
 
-export const OG_IMAGE_ROOT = "/og/";
-
+/**
+ * OG card URL for a page type. Empty `slugs` → the index/landing card.
+ * @param locale the edition the page shows: a native Chinese page has its own
+ *   card under `/og/zh-CN/`, and an English fallback advertises the English one.
+ */
 export function ogImageUrl(
   type: OgType,
   { slugs = [], locale = "en" }: { slugs?: string[]; locale?: SiteLocale } = {},
 ) {
   const edition = locale === "zh-CN" ? ["zh-CN"] : [];
-  return `${OG_IMAGE_ROOT}${[...edition, type, ...slugs, "image.webp"].join("/")}`;
+  return `/og/${[...edition, type, ...slugs, "image.webp"].join("/")}`;
 }
 
-const isoDay = /^\d{4}-(?:0[1-9]|1[0-2])-(?:[12]\d|0[1-9]|3[01])$/u;
-const isoDayMessage = "Expected a date in YYYY-MM-DD form";
+/**
+ * Publication day. A quoted frontmatter date arrives as an ISO day string, an
+ * unquoted one as the UTC-midnight `Date` the YAML parser built; both normalize
+ * to the ISO day here. The value crosses into the collection index as that
+ * string because the index is JSON — see the date note in AGENTS.md. `Date`
+ * stands in for `Temporal` (the date rule in packages/config/oxlint.base.ts) because workerd carries
+ * no Temporal API.
+ *
+ * `content.config.ts` reads frontmatter through this schema, and the build-time
+ * OG card scan reads the same frontmatter through it again.
+ */
+export const publishedOn = v.pipe(
+  v.union([v.pipe(v.string(), v.isoDate()), v.date()]),
+  v.transform((val) =>
+    typeof val === "string" ? val : val.toISOString().slice(0, 10),
+  ),
+);
 
-export const publishedOn = Schema.Union([
-  Schema.String,
-  Schema.Date.annotate({ message: isoDayMessage }),
-])
-  .check(
-    Schema.makeFilter(
-      (val: string | Date) =>
-        typeof val !== "string" || isoDay.test(val) || isoDayMessage,
-    ),
-  )
-  .pipe(
-    Schema.decodeTo(Schema.String, {
-      decode: SchemaGetter.transform((val: string | Date) =>
-        typeof val === "string" ? val : val.toISOString().slice(0, 10),
-      ),
-      encode: SchemaGetter.transform((day: string) => day),
-    }),
-  );
-
+/**
+ * The closing year of the footer's copyright range, read at render time.
+ * `Date` stands in for `Temporal` (the date rule in packages/config/oxlint.base.ts) because workerd
+ * carries no Temporal API.
+ */
 export function currentYear() {
   return new Date().getFullYear();
 }
 
+/**
+ * Publication day in the reader's long form. Collections normalize the day to
+ * its ISO form (see `content.config.ts`), so the value parses as a UTC instant
+ * and formats in UTC. `Date` stands in for `Temporal`
+ * (the date rule in packages/config/oxlint.base.ts) because workerd carries no Temporal API.
+ */
 export function formatReleaseDate(
   isoDay: string,
   { locale = "en" }: { locale?: string } = {},
@@ -111,6 +150,12 @@ export function formatReleaseDate(
   }).format(new Date(`${isoDay}T00:00:00Z`));
 }
 
+/**
+ * Publication day in the reader's short form, from the ISO instant GitHub
+ * stamps a release with; the day is read in UTC, as the long form is. `Date`
+ * stands in for `Temporal` (the date rule in packages/config/oxlint.base.ts) because workerd carries
+ * no Temporal API.
+ */
 export function formatReleaseInstant(
   iso: string,
   { locale = "en" }: { locale?: string } = {},

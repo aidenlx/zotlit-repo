@@ -1,7 +1,5 @@
 import { describe, expect, it } from "vitest";
 
-import type { OperatingSystem } from "@zotlit/shared/platform";
-
 import type { Attachment } from "./zt-attach.ts";
 import {
   attachmentAbsPath,
@@ -156,6 +154,7 @@ describe("attachmentAbsPath", () => {
 });
 
 describe("normalizeAbsolutePath", () => {
+  // Worked examples: the un-folded rule attachmentPathKey folds afterward.
   it.each([
     [
       "collapses a doubled separator",
@@ -186,6 +185,8 @@ describe("normalizeAbsolutePath", () => {
 });
 
 describe("attachmentPathKey", () => {
+  // Worked examples: each input is a form one side of a lookup arrives in,
+  // beside the single key both sides must fold onto.
   it.each([
     [
       "collapses a doubled separator",
@@ -223,7 +224,7 @@ describe("attachmentPathKey", () => {
     expect(attachmentPathKey(path, "linux")).toBe(expected);
   });
 
-  it.each<OperatingSystem>(["darwin", "win32"])(
+  it.each<NodeJS.Platform>(["darwin", "win32"])(
     "folds case on %s, where one file answers to both casings",
     (platform) => {
       expect(
@@ -242,6 +243,8 @@ describe("attachmentPathKey", () => {
   });
 
   it("meets a backslash-stored Zotero row and a forward-slash Obsidian path", () => {
+    // Zotero writes a plain `linked_file` path with the platform's separators;
+    // Obsidian collapses every separator run to `/` before it resolves one.
     expect(
       attachmentPathKey(
         "C:\\Users\\me\\Vault\\attachments\\rougier-2014.pdf",
@@ -253,24 +256,5 @@ describe("attachmentPathKey", () => {
         "win32",
       ),
     );
-  });
-});
-
-describe("a path context with no local Zotero data directory", () => {
-  const none = { dataDir: null, baseAttachmentPath: null };
-  it("names no file for any link mode, and no annotation image", () => {
-    expect(
-      [
-        attachment({ path: "storage:paper.pdf", linkMode: 0 }),
-        attachment({ path: "/home/ada/paper.pdf", linkMode: 2 }),
-        attachment({ path: "attachments:paper.pdf", linkMode: 2 }),
-      ].map((a) => attachmentAbsPath(a, none)),
-    ).toEqual([null, null, null]);
-    expect(
-      resolveAnnotCachePath(
-        { key: "ANNOT234", type: "image" },
-        { dataDir: null, groupID: null },
-      ),
-    ).toBeNull();
   });
 });

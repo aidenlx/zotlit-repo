@@ -1,13 +1,15 @@
 import type { NotFoundSignal } from "#core/welcome/not-found-notice.ts";
+// The Welcome View's entry points: the command that shows its banner above
+// the Library View again, the held connection readout, and the notice of a
+// Zotero data directory this device does not have.
+//
+// @see apps/obsidian/docs/adr/0077-the-library-view-is-the-first-screen.md
 import { Effect } from "effect";
 import type { App, Plugin } from "obsidian";
 
 import { BaseNotice } from "@zotlit/obsidian-kit/notice.ts";
-import { Workspace } from "@zotlit/obsidian-kit/obsidian-workspace.ts";
 import { viewRuntime } from "@zotlit/obsidian-kit/view-atoms.ts";
 import type { ViewRegistryHandle } from "@zotlit/obsidian-kit/view-atoms.ts";
-import { makeViewRunner } from "@zotlit/obsidian-kit/view-runner.ts";
-import { filterTag } from "@zotlit/plugin-kernel/effect-stream.ts";
 import * as m from "@zotlit/plugin-messages/messages.ts";
 import { zoteroStateAtom } from "@zotlit/zotero-reads/client/atoms.ts";
 
@@ -36,9 +38,6 @@ export function registerWelcomeView(
   deps: WelcomeRegistrationDeps,
 ): void {
   const { registry } = deps;
-  const runner = makeViewRunner(registry);
-  plugin.register(() => runner[Symbol.dispose]());
-  const workspace = runner.runSync(Workspace);
   plugin.register(registry.mount(connectionLifecycleAtom));
   for (const command of [
     keepWelcomeCommand,
@@ -55,6 +54,8 @@ export function registerWelcomeView(
     callback: () => registry.set(openWelcomeCommand, plugin.app),
   });
 
+  // The missing-file state survives startup, so a view registered after the
+  // first database load still offers to locate Zotero on this device.
   let notice: BaseNotice | null = null;
   const hide = () => {
     notice?.hide();
@@ -62,9 +63,9 @@ export function registerWelcomeView(
   };
   const apply = (signal: NotFoundSignal) => {
     const change = notFoundNoticeChange(signal, {
-      shown: notice?.messageEl.isConnected ?? false,
+      shown: notice?.noticeEl.isConnected ?? false,
       libraryOpen:
-        runner.runSync(workspace.leavesOfType(LIBRARY_VIEW_TYPE)).length > 0,
+        plugin.app.workspace.getLeavesOfType(LIBRARY_VIEW_TYPE).length > 0,
     });
     if (change === "hide") hide();
     if (change === "show")
@@ -76,6 +77,7 @@ export function registerWelcomeView(
   watchNotFound(plugin, deps, apply);
 }
 
+/** Publish the current missing-folder state and subsequent workspace changes. */
 export function watchNotFound(
   plugin: Pick<Plugin, "app" | "register">,
   { registry }: WelcomeRegistrationDeps,
@@ -93,26 +95,29 @@ export function watchNotFound(
       { immediate: true },
     ),
   );
-  const runner = makeViewRunner(registry);
-  plugin.register(() => runner[Symbol.dispose]());
-  const workspace = runner.runSync(Workspace);
-  plugin.register(
-    runner.subscribe(filterTag(workspace.changes, "layout-change"), () =>
-      apply("layout-change"),
-    ),
+  const layout = plugin.app.workspace.on("layout-change", () =>
+    apply("layout-change"),
   );
+  plugin.register(() => plugin.app.workspace.offref(layout));
 }
 
+/**
+ * The notice that Zotero's data folder is not on this device, whose action
+ * runs `locate`; it stays until dismissed.
+ */
 function notFoundNotice(locate: () => void): BaseNotice {
   return new BaseNotice(
-    {
-      title: m.notice_db_not_found_on_device(),
-      actions: [{ label: m.notice_db_not_found_action(), run: locate }],
-    },
+    BaseNotice.render((renderer) => {
+      renderer.setTitle(m.notice_db_not_found_on_device());
+      renderer.addAction((button) => {
+        button.setButtonText(m.notice_db_not_found_action()).onClick(locate);
+      });
+    }),
     0,
   );
 }
 
+/** Show the Welcome View banner again, above the Library View brought forward. */
 export async function openWelcomeView(app: App): Promise<void> {
   const view = await openLibraryView(app);
   view?.welcome.request();

@@ -1,19 +1,17 @@
 import type { ExcerptImage } from "#core/excerpt-image/format.ts";
 import { it } from "@effect/vitest";
-import { Context, Effect, Exit, Fiber, FileSystem, Layer, Queue } from "effect";
+import { Context, Effect, Exit, Fiber, FileSystem, Layer } from "effect";
 import { TestClock } from "effect/testing";
+// What one initiating batch retains, and what it refuses to retain.
 import { describe, expect, vi } from "vitest";
 
-import { capturedLogQueue } from "@zotlit/plugin-kernel/__fixtures__/log-capture.ts";
-
 import { ExcerptOutcomeScope } from "./outcome-scope.ts";
-import type { ExcerptEntry, ExcerptRequest } from "./service.ts";
 import { ExcerptImageService as ExcerptImages } from "./service.ts";
+import type { ExcerptEntry, ExcerptRequest } from "./service.ts";
 
 import { NodeExcerptImageFixture as ExcerptImageService } from "#__fixtures__/excerpt-image/node-service.ts";
 import { availableOutcome } from "#__fixtures__/excerpt-image/outcome.ts";
 import { redPng } from "#__fixtures__/excerpt-image/png.ts";
-import { layerReaderRefusingLoads } from "#__fixtures__/pdf-engine.ts";
 import { ExcerptCacheWriteError } from "#core/excerpt-image/error.ts";
 import { PNG_FORMAT } from "#core/excerpt-image/format.ts";
 import { layerExcerptImage } from "#desktop/excerpt-image/layer.ts";
@@ -45,6 +43,7 @@ const request: ExcerptRequest = {
   pdfPath: "/paper.pdf",
   zoteroPngPath: "/fallback.png",
 };
+/** The same Annotation with its pixel inputs moved, so it hashes differently. */
 const movedRequest: ExcerptRequest = {
   ...request,
   annotation: {
@@ -65,13 +64,14 @@ function fixture(options: { bytes?: number; failWrites?: boolean } = {}) {
     cache: {
       get: async (key) => entries.get(key),
       put: (key, entry) =>
-        Effect.tryPromise({
-          try: async () => {
-            if (options.failWrites) throw new Error("store write failed");
-            entries.set(key, entry);
-          },
-          catch: (cause) => ExcerptCacheWriteError.make({ cause }),
-        }),
+        Effect.tryPromise(async () => {
+          if (options.failWrites) throw new Error("store write failed");
+          entries.set(key, entry);
+        }).pipe(
+          Effect.mapError(
+            (error) => new ExcerptCacheWriteError({ cause: error.cause }),
+          ),
+        ),
     },
     stamp: async () => pdf,
     render,
@@ -132,6 +132,8 @@ describe("Excerpt outcome scope", () => {
       provenance: "rendered",
     });
     stored.mockClear();
+    // Retention holds these bytes, so the repeat answers from memory: a store
+    // that stalls or fails cannot hold back what the batch already owns.
     expect(await operation.resolve(request)).toMatchObject({
       provenance: "rendered",
     });
@@ -217,6 +219,7 @@ describe("Excerpt outcome scope", () => {
     f.changePdf();
     await operation.resolve(request);
     expect(f.render).toHaveBeenCalledTimes(2);
+    // The record the changed PDF invalidated is gone, not shadowed by a new one.
     expect(outcomes.diagnostics).toMatchObject({ retained: 1, hits: 0 });
   });
 
@@ -231,11 +234,13 @@ describe("Excerpt outcome scope", () => {
     });
     await operation.resolve(keyed("FIRST"));
     await operation.resolve(keyed("SECOND"));
+    // The hit makes FIRST the most recently used, so SECOND leaves next.
     await operation.resolve(keyed("FIRST"));
     await operation.resolve(keyed("THIRD"));
     expect(outcomes.diagnostics).toMatchObject({ retained: 2, hits: 1 });
     expect(f.render).toHaveBeenCalledTimes(3);
     await operation.resolve(keyed("FIRST"));
+    // FIRST is still retained; SECOND recomputes.
     await operation.resolve(keyed("SECOND"));
     expect(f.render).toHaveBeenCalledTimes(4);
     expect(outcomes.diagnostics).toMatchObject({ retained: 2, hits: 2 });
@@ -254,6 +259,8 @@ describe("Excerpt outcome scope", () => {
     const evicting = await operation.resolve(keyed("EVICTING"));
     expect(small).toMatchObject({ kind: "available" });
     expect(evicting).toMatchObject({ kind: "available" });
+    // Two 4-byte images cannot both stay under a 6-byte bound, and the peak is
+    // what the retention holds afterwards: eviction runs in the same step.
     expect(outcomes.diagnostics).toMatchObject({
       retained: 1,
       bytes: 4,
@@ -268,6 +275,7 @@ describe("Excerpt outcome scope", () => {
     }));
     const oversized = await operation.resolve(keyed("OVERSIZED"));
     expect(oversized).toMatchObject({ kind: "available" });
+    // The oversized image is left out rather than evicting everything else.
     expect(outcomes.diagnostics).toMatchObject({ retained: 1, bytes: 4 });
     await operation.resolve(keyed("SMALL"));
     expect(f.render).toHaveBeenCalledTimes(4);
@@ -281,15 +289,20 @@ describe("Excerpt outcome scope", () => {
     await using second = new ExcerptOutcomeScope();
     await using one = service.operation({ outcomes: first });
     await using two = service.operation({ outcomes: second });
+    // The store keeps nothing here, so only each batch's own retention can
+    // answer its repeats.
     const [a, b, unscoped] = await Promise.all([
       one.resolve(request),
       two.resolve(request),
       service.resolve(request),
     ]);
+    // Identical active work is one admission: the two batches and the
+    // scope-less consumer render it once.
     expect(f.render).toHaveBeenCalledTimes(1);
     expect(a).toMatchObject({ kind: "available" });
     expect(b).toMatchObject({ kind: "available" });
     expect(unscoped).toMatchObject({ kind: "available" });
+    // Each batch retains that one answer for itself, and reads only its own.
     expect(first.diagnostics).toMatchObject({ retained: 1, hits: 0 });
     expect(second.diagnostics).toMatchObject({ retained: 1, hits: 0 });
     await one.resolve(request);
@@ -309,10 +322,9 @@ describe("Excerpt outcome scope", () => {
         });
         const context = yield* Layer.build(
           layerExcerptImage({ render }).pipe(
-            Layer.provide([
+            Layer.provide(
               Layer.succeed(FileSystem.FileSystem, FileSystem.makeNoop({})),
-              layerReaderRefusingLoads,
-            ]),
+            ),
           ),
         );
         const service = Context.get(context, ExcerptImages);
@@ -329,25 +341,15 @@ describe("Excerpt outcome scope", () => {
           ...request,
           annotation: { ...request.annotation, key: "SECOND" },
         };
-        const records = yield* capturedLogQueue;
         const next = queued
           ? yield* operation.resolve(nextRequest).pipe(Effect.forkChild)
           : undefined;
-        if (next) {
-          const key = yield* service.key(nextRequest);
-          while (true) {
-            const record = yield* Queue.take(records);
-            if (
-              record.rawMessage === "Excerpt job entering the PDF queue" &&
-              record.properties.key === key
-            )
-              break;
-          }
-          expect(service.queueDiagnostics.queued).toBe(1);
-        }
+        if (next)
+          yield* Effect.promise(() =>
+            vi.waitFor(() => expect(service.queueDiagnostics.queued).toBe(1)),
+          );
         yield* TestClock.adjust(5_000);
-        const firstResult = yield* Fiber.join(first);
-        expect(Exit.isFailure(firstResult)).toBe(true);
+        expect(Exit.isFailure(yield* Fiber.join(first))).toBe(true);
         expect(
           next
             ? yield* Fiber.join(next)
@@ -374,8 +376,11 @@ describe("Excerpt outcome scope", () => {
     ).rejects.toMatchObject({ name: "AbortError" });
     await started.promise;
     controller.abort();
+    // The cancelled job's teardown owns the slot until its own render settles.
     gate.resolve({ bytes: new Uint8Array([1, 2, 3]), format: PNG_FORMAT });
     await cancelled;
+    // The cancelled job keeps nothing for the batch, even if its render had
+    // already produced bytes: a later consumer resolves for itself.
     expect(outcomes.diagnostics).toMatchObject({ retained: 0, hits: 0 });
     expect(await operation.resolve(request)).toMatchObject({
       provenance: "rendered",
@@ -405,6 +410,7 @@ describe("Excerpt outcome scope", () => {
       peakBytes: 3,
       released: true,
     });
+    // Nothing refills a released batch: a later consumer resolves again.
     await operation.resolve(request);
     expect(f.render).toHaveBeenCalledTimes(2);
     expect(outcomes.diagnostics).toMatchObject({

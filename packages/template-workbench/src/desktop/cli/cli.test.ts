@@ -1,18 +1,17 @@
-import type { WorkbenchIdentity } from "#worker/cli/workbench-identity.ts";
 import { it } from "@effect/vitest";
 import { Cause, Effect, Exit } from "effect";
 import { describe, expect, vi } from "vitest";
 
 import { rowInstant } from "@zotlit/db-testing";
-import {
-  ContractMetadataError,
-  markInertPlaceholder,
-} from "@zotlit/db/template-data";
 import type {
   CompileError,
   SettleOutcome,
   TemplateFileStatus,
 } from "@zotlit/notes/obsidian/template/service.ts";
+import {
+  ContractMetadataError,
+  markInertPlaceholder,
+} from "@zotlit/workbench/explorer";
 
 import {
   createTemplateWorkbenchHandlers as createHandlers,
@@ -21,17 +20,12 @@ import {
   TEMPLATE_STATUS_COMMAND,
 } from "./cli.ts";
 import { CONTRACT_VERSION, DIAGNOSTIC_HINTS } from "./envelope.ts";
+import type { WorkbenchIdentity } from "./envelope.ts";
 import type { InspectionNote } from "./inspect.ts";
-
-import { parseJsonObject } from "#__fixtures__/json-object.ts";
-import { matching } from "#__fixtures__/matching.ts";
-
-interface Refusal {
-  diagnostic: { message: string };
-}
 
 type Deps = Parameters<typeof createHandlers>[0];
 
+/** The handlers' ports, each faked as the plain call it reads. */
 interface PlainDeps extends Omit<
   Deps,
   "getIdentity" | "selectNote" | "templates"
@@ -46,6 +40,10 @@ interface PlainDeps extends Omit<
   };
 }
 
+/**
+ * The handlers over plain fakes, each lifted to the Effect port it fakes: a
+ * sync fake runs when the port runs, and an async one is awaited.
+ */
 function createTemplateWorkbenchHandlers(deps: PlainDeps) {
   const { templates } = deps;
   return createHandlers({
@@ -69,11 +67,7 @@ function createTemplateWorkbenchHandlers(deps: PlainDeps) {
 const PLUGIN_VERSION = "1.2.3";
 const IDENTITY = {
   vault: { name: "Test Vault", path: "/vaults/test" },
-  source: {
-    kind: "file",
-    id: "a1b2c3d4",
-    databasePath: "/Zotero/zotero.sqlite",
-  },
+  source: { id: "a1b2c3d4", databasePath: "/Zotero/zotero.sqlite" },
 } as const;
 const NO_COMPILE_ERRORS = new Map<string, CompileError>();
 const NO_CITATION = () => Effect.succeed({ kind: "not-found" } as const);
@@ -159,6 +153,8 @@ describe("Template Workbench CLI", () => {
 
       expect(callOrder).toEqual(["settled", "identity", "status"]);
       expect(JSON.parse(output)).toEqual({
+        // The Workbench's own CLI Contract stamps the envelope (ADR 0026); the
+        // sibling cases pin its value.
         contractVersion: CONTRACT_VERSION,
         command: "zotlit:template-status",
         ok: true,
@@ -192,17 +188,15 @@ describe("Template Workbench CLI", () => {
       const output = yield* handlers["zotlit:template-status"]({});
 
       expect(JSON.parse(output)).toEqual({
-        contractVersion: 9,
+        contractVersion: 8,
         command: "zotlit:template-status",
         ok: false,
-        diagnostic: matching(
-          expect.objectContaining({
-            code: "TEMPLATE_NOT_READY",
-            message: "Template compilation did not settle within 25 ms.",
-            hint: DIAGNOSTIC_HINTS.TEMPLATE_NOT_READY,
-            severity: "error",
-          }),
-        ),
+        diagnostic: expect.objectContaining({
+          code: "TEMPLATE_NOT_READY",
+          message: "Template compilation did not settle within 25 ms.",
+          hint: DIAGNOSTIC_HINTS.TEMPLATE_NOT_READY,
+          severity: "error",
+        }),
       });
       expect(getIdentity).not.toHaveBeenCalled();
       expect(getTemplateFileStatuses).not.toHaveBeenCalled();
@@ -238,7 +232,7 @@ describe("Template Workbench CLI", () => {
       });
 
       expect(JSON.parse(output)).toEqual({
-        contractVersion: 9,
+        contractVersion: 8,
         command: TEMPLATE_DATA_COMMAND,
         ok: false,
         request: {
@@ -247,14 +241,12 @@ describe("Template Workbench CLI", () => {
           format: "json",
         },
         identity: IDENTITY,
-        diagnostic: matching(
-          expect.objectContaining({
-            code: "TEMPLATE_NOT_READY",
-            message: "Template compilation did not settle within 25 ms.",
-            hint: DIAGNOSTIC_HINTS.TEMPLATE_NOT_READY,
-            severity: "error",
-          }),
-        ),
+        diagnostic: expect.objectContaining({
+          code: "TEMPLATE_NOT_READY",
+          message: "Template compilation did not settle within 25 ms.",
+          hint: DIAGNOSTIC_HINTS.TEMPLATE_NOT_READY,
+          severity: "error",
+        }),
       });
       expect(waitUntilSettled).toHaveBeenCalledWith(25);
       expect(getIdentity).toHaveBeenCalledOnce();
@@ -306,7 +298,7 @@ describe("Template Workbench CLI", () => {
         });
 
         expect(JSON.parse(output)).toEqual({
-          contractVersion: 9,
+          contractVersion: 8,
           command: TEMPLATE_DATA_COMMAND,
           ok: true,
           selection: { key: "ITEM2345", root: "note" },
@@ -420,9 +412,7 @@ describe("Template Workbench CLI", () => {
           hint: DIAGNOSTIC_HINTS.TEMPLATE_RENDER_ERROR,
         },
       });
-      expect(parseJsonObject<Refusal>(output).diagnostic).not.toHaveProperty(
-        "details",
-      );
+      expect(JSON.parse(output).diagnostic).not.toHaveProperty("details");
     }),
   );
 
@@ -456,9 +446,9 @@ describe("Template Workbench CLI", () => {
             full: "true",
           }),
         );
-        expect(
-          Exit.isFailure(exit) && (Cause.squash(exit.cause) as Error).cause,
-        ).toBeInstanceOf(ContractMetadataError);
+        expect(Exit.isFailure(exit) && Cause.squash(exit.cause)).toBeInstanceOf(
+          ContractMetadataError,
+        );
       }),
   );
 
@@ -483,18 +473,16 @@ describe("Template Workbench CLI", () => {
         const output = yield* handlers[TEMPLATE_STATUS_COMMAND]({});
 
         expect(JSON.parse(output)).toEqual({
-          contractVersion: 9,
+          contractVersion: 8,
           command: TEMPLATE_STATUS_COMMAND,
           ok: false,
-          diagnostic: matching(
-            expect.objectContaining({
-              code: "TEMPLATE_NOT_READY",
-              message:
-                "Template compilation failed to start; check the plugin log.",
-              hint: DIAGNOSTIC_HINTS.TEMPLATE_NOT_READY,
-              severity: "error",
-            }),
-          ),
+          diagnostic: expect.objectContaining({
+            code: "TEMPLATE_NOT_READY",
+            message:
+              "Template compilation failed to start; check the plugin log.",
+            hint: DIAGNOSTIC_HINTS.TEMPLATE_NOT_READY,
+            severity: "error",
+          }),
         });
       }),
   );
@@ -520,7 +508,7 @@ describe("Template Workbench CLI", () => {
       });
 
       expect(JSON.parse(output)).toMatchObject({
-        contractVersion: 9,
+        contractVersion: 8,
         command: TEMPLATE_GUIDE_COMMAND,
         ok: false,
         diagnostic: {
@@ -588,7 +576,7 @@ describe("Template Workbench CLI", () => {
         const output = yield* handlers[TEMPLATE_DATA_COMMAND](params);
 
         expect(JSON.parse(output)).toMatchObject({
-          contractVersion: 9,
+          contractVersion: 8,
           command: TEMPLATE_DATA_COMMAND,
           ok: false,
           diagnostic: {
@@ -703,10 +691,8 @@ describe("Template Workbench CLI", () => {
           ok: false,
           diagnostic: {
             code: "INVALID_SELECTOR",
-            message: matching(
-              expect.stringContaining(
-                "vault must come before the command name",
-              ),
+            message: expect.stringContaining(
+              "vault must come before the command name",
             ),
             details: { parameter: "vault" },
           },
@@ -747,11 +733,11 @@ describe("Template Workbench CLI", () => {
           ok: false,
           diagnostic: {
             code: "INVALID_SELECTOR",
-            message: matching(expect.stringContaining("expect-vault")),
+            message: expect.stringContaining("expect-vault"),
             details: { parameter: "expect-vault" },
           },
         });
-        const message = parseJsonObject<Refusal>(output).diagnostic.message;
+        const message = JSON.parse(output).diagnostic.message as string;
         for (const accepted of ["key", "root", "format", "expect-source"]) {
           expect(message).toContain(accepted);
         }
@@ -781,7 +767,7 @@ describe("Template Workbench CLI", () => {
         template: "note",
       });
 
-      const message = parseJsonObject<Refusal>(output).diagnostic.message;
+      const message = JSON.parse(output).diagnostic.message as string;
       expect(message).toContain("root=");
       expect(message).toContain("template-render");
       expect(message).toContain("template-source");
@@ -816,7 +802,7 @@ describe("Template Workbench CLI", () => {
       });
 
       expect(JSON.parse(output)).toMatchObject({
-        contractVersion: 9,
+        contractVersion: 8,
         command: TEMPLATE_DATA_COMMAND,
         ok: false,
         request: { key: "ITEM2345", root: "note", format: "json" },
@@ -866,7 +852,7 @@ describe("Template Workbench CLI", () => {
         });
 
         expect(JSON.parse(output)).toMatchObject({
-          contractVersion: 9,
+          contractVersion: 8,
           command: TEMPLATE_DATA_COMMAND,
           ok: false,
           identity: IDENTITY,
@@ -902,7 +888,7 @@ describe("Template Workbench CLI", () => {
         });
 
         expect(JSON.parse(output)).toMatchObject({
-          contractVersion: 9,
+          contractVersion: 8,
           command: TEMPLATE_STATUS_COMMAND,
           ok: false,
           diagnostic: {
@@ -965,7 +951,7 @@ describe("Template Workbench CLI", () => {
         });
 
         expect(JSON.parse(output)).toMatchObject({
-          contractVersion: 9,
+          contractVersion: 8,
           command: TEMPLATE_GUIDE_COMMAND,
           ok: false,
           diagnostic: {

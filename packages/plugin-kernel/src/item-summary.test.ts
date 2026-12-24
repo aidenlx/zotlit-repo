@@ -2,7 +2,7 @@ import { describe, expect, it, onTestFinished } from "vitest";
 
 import { isChildItemFields } from "@zotlit/db";
 import type { Creator, ItemDisplayInfo } from "@zotlit/db";
-import { makeItem } from "@zotlit/db/item-options-fixture";
+import { makeItem } from "@zotlit/item-lookup/fixtures";
 import { runtime } from "@zotlit/plugin-messages/runtime.ts";
 
 import { itemSummary, creatorSummary, workLabel } from "./item-summary.ts";
@@ -278,6 +278,8 @@ describe("creatorSummary", () => {
   });
 
   it("joins two primary creators in the locale the messages render in", () => {
+    // A pack that translates nothing still names the locale every message
+    // renders in, which is the locale the pair joins by.
     runtime.install({ schemaVersion: 1, locale: "zh-CN", messages: {} });
     onTestFinished(() => runtime.reset());
 

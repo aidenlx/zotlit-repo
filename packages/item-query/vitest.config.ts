@@ -3,6 +3,9 @@ import { defineConfig } from "vitest/config";
 import { testDefaults } from "@zotlit/config/vitest";
 
 export default defineConfig({
+  resolve: {
+    tsconfigPaths: true,
+  },
   test: {
     ...testDefaults,
     environment: "node",
@@ -12,6 +15,8 @@ export default defineConfig({
         test: { name: "highest", include: ["src/**/*.test.ts"] },
       },
       {
+        // The query scenario and the parity suite again on the lowest supported
+        // Zotero layout.
         extends: true,
         test: {
           name: "lowest",

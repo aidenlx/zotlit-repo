@@ -1,3 +1,4 @@
+/** The real Citation Lookup layer over already-owned consumer fixture dependencies. */
 import type { Scope } from "effect";
 import { Context, Effect, Layer, Stream } from "effect";
 
@@ -24,14 +25,13 @@ import {
 } from "@zotlit/zotero-reads/client/service.ts";
 import type { ZoteroReadsClient } from "@zotlit/zotero-reads/contract/rpc.ts";
 
-import type { CitationParseClient, ParseClient } from "#core/citation-parse/client.ts";
+import type { ParseClient } from "#core/citation-parse/client.ts";
 import { CitationParse } from "#obsidian/citation-parse/service.ts";
 import { layerSettings } from "./settings.ts";
 
 import { CitationLookup, layerCitationLookup } from "#obsidian/citation-index/lookup-service.ts";
 import { CitationIndex, layerCitationIndex } from "#obsidian/citation-index/service.ts";
-import type { CitekeyStore } from "#worker/citation-index/store.ts";
-import { makeLocalParseClient } from "#core/citation-parse/in-process.ts";
+import type { CitekeyStore } from "#core/citation-index/store.ts";
 import type { LibraryScopeStub } from "#__fixtures__/citation-index/test-harness.ts";
 
 export async function citationLookupFixture(
@@ -127,6 +127,7 @@ export async function citationLookupFixture(
   });
 }
 
+/** Native tests use the real graph over the RPC/process boundary. */
 export const lookupFixture = Effect.fnUntraced(function* (
   client: Effect.Effect<ZoteroReadsClient, never, Scope.Scope>,
 ) {
@@ -148,7 +149,11 @@ async function openLookup(
       Layer.provideMerge(
         Layer.mergeAll(
           layerQueryClients,
-          layerZoteroReads(client),
+          layerZoteroReads(
+            client.pipe(
+              Effect.tap((client) => client.Libraries({}).pipe(Effect.orDie)),
+            ),
+          ),
           layerSettings({
             loadData: async () => ({ __VERSION__: 10 }),
             saveData: async () => {},
@@ -168,12 +173,13 @@ async function openLookup(
   return { runtime, service, close: () => owned.disposeAsync() };
 }
 
+/** Citation Index layer over the existing host/process test boundaries. */
 export function citationIndexFixture(
   deps: {
     host: HostSources;
-    db: Pick<ZoteroReads["Service"], "current" | "snapshot" | "events">;
+    db: Pick<ZoteroReads["Service"], "current" | "snapshot">;
     libraryScope: Pick<LibraryScopeStub, "current">;
-    noteIndex: Pick<NoteIndex["Service"], "getNotesByItemKey" | "changes">;
+    noteIndex: Pick<NoteIndex["Service"], "getNotesByItemKey">;
     settings: {
       readonly current: PluginSettings["Service"]["current"];
       readonly changes: PluginSettings["Service"]["changes"];
@@ -181,13 +187,12 @@ export function citationIndexFixture(
     lookup: CitationLookup["Service"];
     parseClient: ParseClient;
     openStore: () => Promise<CitekeyStore>;
-    wrapClient?: (client: CitationParseClient) => CitationParseClient;
     context?: Context.Context<never>;
   },
   stack: AsyncDisposableStack,
 ) {
   const runtime = buildRuntime(
-    layerCitationIndex.pipe(
+    layerCitationIndex(deps.openStore).pipe(
       Layer.provide(
         Layer.mergeAll(
           layerHost(deps.host),
@@ -197,7 +202,6 @@ export function citationIndexFixture(
             stubService<ZoteroReads["Service"]>("ZoteroReads", {
               current: deps.db.current,
               snapshot: deps.db.snapshot,
-              events: deps.db.events,
             }),
           ),
           Layer.succeed(
@@ -210,7 +214,6 @@ export function citationIndexFixture(
             NoteIndex,
             stubService<NoteIndex["Service"]>("NoteIndex", {
               getNotesByItemKey: (key) => deps.noteIndex.getNotesByItemKey(key),
-              changes: deps.noteIndex.changes,
             }),
           ),
           Layer.succeed(
@@ -221,12 +224,11 @@ export function citationIndexFixture(
             }),
           ),
           Layer.succeed(CitationLookup, deps.lookup),
-          Layer.effect(
+          Layer.succeed(
             CitationParse,
-            Effect.map(
-              makeLocalParseClient(deps.parseClient, deps.openStore),
-              (client) => deps.wrapClient?.(client) ?? client,
-            ),
+            stubService<CitationParse["Service"]>("CitationParse", {
+              parse: (request) => deps.parseClient.parse(request),
+            }),
           ),
         ),
       ),
@@ -234,13 +236,11 @@ export function citationIndexFixture(
     ),
     stack,
   );
-  const ready = runtime.context().then(async () => {
-    const index = Object.assign(runtime.runSync(CitationIndex), {
+  const ready = runtime.context().then(() =>
+    Object.assign(runtime.runSync(CitationIndex), {
       runtime,
       bridge: effectBridge(runtime),
-    });
-    await index.bridge.runPromise(index.whenRestored);
-    return index;
-  });
+    }),
+  );
   return { runtime, ready, service: () => runtime.runSync(CitationIndex) };
 }

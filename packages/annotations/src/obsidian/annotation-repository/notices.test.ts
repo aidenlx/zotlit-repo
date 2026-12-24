@@ -2,13 +2,13 @@ import { it } from "@effect/vitest";
 import { Context, Deferred, Effect, Fiber, Layer } from "effect";
 import { expect } from "vitest";
 
-import {
-  noticeContentOf,
-  testNotifier,
-} from "@zotlit/obsidian-kit/__fixtures__/notifier.ts";
+import { testNotifier } from "@zotlit/obsidian-kit/__fixtures__/notifier.ts";
 import type { RecordedNotice } from "@zotlit/obsidian-kit/__fixtures__/notifier.ts";
-import type { NoticeAction } from "@zotlit/obsidian-kit/notice.ts";
 // @vitest-environment happy-dom
+import {
+  ButtonComponent,
+  controlsOf,
+} from "@zotlit/obsidian-kit/__mocks__/obsidian.ts";
 import { testEvent } from "@zotlit/plugin-kernel/__fixtures__/event-stream.ts";
 import * as m from "@zotlit/plugin-messages/messages.ts";
 import { ZoteroLocalApi } from "@zotlit/plugin-services/obsidian/zotero-local-api/service.ts";
@@ -20,8 +20,8 @@ import type {
 import type { EditingCapability } from "./capability.ts";
 import { CapabilityNotices, layerCapabilityNotices } from "./notices.ts";
 import { AnnotationRepository } from "./service.ts";
-import type { MutationState, WriteConflict } from "./write.ts";
 import { IDLE } from "./write.ts";
+import type { MutationState, WriteConflict } from "./write.ts";
 
 const ATTACHMENT = "ABCD2345";
 const ANNOTATION = "EFGH2345";
@@ -34,22 +34,35 @@ const CONFLICT: MutationState = {
   conflict: {} as WriteConflict,
 };
 
-function actionOf(notice: RecordedNotice): NoticeAction | null {
-  return noticeContentOf(notice.messages[0]).actions?.[0] ?? null;
+/** The one action button of a recorded notice, or null where it has none. */
+function actionOf(notice: RecordedNotice): ButtonComponent | null {
+  const actions = (
+    notice.messages[0] as DocumentFragment
+  ).querySelector<HTMLElement>(".zt-notice-actions");
+  if (!actions) return null;
+  const [button] = controlsOf(actions);
+  return button instanceof ButtonComponent ? button : null;
 }
 
+/** One recorded notice as the screen shows it. */
 function drawn(notice: RecordedNotice) {
+  const fragment = notice.messages[0] as DocumentFragment;
   return {
-    title: noticeContentOf(notice.messages[0]).title,
-    action: actionOf(notice)?.label ?? null,
+    title: fragment.querySelector(".zt-notice-text")?.textContent ?? null,
+    action: actionOf(notice)?.text ?? null,
     duration: notice.duration,
   };
 }
 
+/** Presses the one action of a recorded notice. */
 function press(notice: RecordedNotice): void {
-  actionOf(notice)!.run();
+  actionOf(notice)!.click();
 }
 
+/**
+ * The notices layer over fakes of the repository and the Local API, with every
+ * notice caught where the screen would show it and each event sent by hand.
+ */
 function seam(
   options: {
     authorize?: Effect.Effect<LocalApiResult<void>>;
@@ -132,6 +145,8 @@ it.effect("re-checks Zotero before it opens the editing settings row", () =>
     const gesture = yield* Effect.forkChild(notices.showEditingCapability, {
       startImmediately: true,
     });
+    // The row waits for the probe: it renders the capability, and a stale one
+    // would name a state Zotero has already left.
     expect(ran).toEqual(["probe"]);
     expect(opened).toEqual([]);
 
@@ -141,6 +156,7 @@ it.effect("re-checks Zotero before it opens the editing settings row", () =>
   }).pipe(Effect.scoped),
 );
 
+/** Allow editing against a Zotero that gives these answers in turn. */
 function answering(...answers: LocalApiResult<void>[]) {
   const asked = { count: 0 };
   return Effect.map(
@@ -187,6 +203,7 @@ it.effect(
           duration: 10000,
         },
       ]);
+      // No second request leaves until the user presses the button (ADR 0038).
       expect(asked.count).toBe(1);
 
       press(notifier.notices[0]!);
@@ -211,12 +228,12 @@ it.effect(
     }).pipe(Effect.scoped),
 );
 
-it.effect.each(["denied", "not-confirmed"] as const)(
-  "stays silent after %s, which the capability status reports",
-  (kind) =>
+it.effect(
+  "stays silent after Deny, which the capability's own status reports",
+  () =>
     Effect.gen(function* () {
       const { notices, shown } = yield* answering({
-        failure: { kind },
+        failure: { kind: "denied" },
       });
 
       yield* notices.allowEditing;
@@ -241,6 +258,7 @@ it.effect(
       press(notifier.notices[0]!);
       expect(built.ran).toEqual(["open"]);
 
+      // Editing works again, which closes the episode: the next block speaks.
       built.setCapability({ kind: "writable" });
       built.events.capabilityChanges.emit();
       built.setCapability(CLOSED);
@@ -265,6 +283,7 @@ it.effect(
       press(built.notifier.notices[0]!);
       expect(built.ran).toEqual([`reveal ${ANNOTATION}`]);
 
+      // The card settled, so the next conflict on it is news.
       built.setMutation(IDLE);
       built.events.annotationChanged.emit(ANNOTATION);
       built.events.writeConflicts.emit(conflict);

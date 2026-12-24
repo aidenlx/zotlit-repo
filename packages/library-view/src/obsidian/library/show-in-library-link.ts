@@ -1,4 +1,6 @@
-import { Effect, Schema } from "effect";
+// `obsidian://zotlit/show-in-library`: the link `zt.librarylink` writes into
+// a note, which shows its Item in the Library View.
+import { Effect } from "effect";
 import type { ObsidianProtocolData } from "obsidian";
 
 import { ShowInLibrary } from "@zotlit/obsidian-kit/show-in-library.ts";
@@ -11,20 +13,17 @@ import {
   showInLibraryProtocolActionId,
 } from "@zotlit/protocol";
 
-class ProtocolQueryInvalid extends Schema.TaggedError<
-  ProtocolQueryInvalid,
-  { readonly brand: unique symbol }
->()("ProtocolQueryInvalid", {
-  cause: Schema.Defect(),
-}) {}
-
+/**
+ * Handle `obsidian://zotlit/show-in-library`. The link names the Item by its
+ * Indexed Key and carries no `source-id`, so it opens on every device the
+ * note syncs to.
+ */
 const handleShowInLibraryProtocol = Effect.fn(
   "protocol.handleShowInLibraryProtocol",
 )(function* (data: ObsidianProtocolData) {
-  const query = yield* Effect.try({
-    try: () => parseShowInLibraryProtocolQuery(data),
-    catch: (cause) => ProtocolQueryInvalid.make({ cause }),
-  }).pipe(
+  const query = yield* Effect.try(() =>
+    parseShowInLibraryProtocolQuery(data),
+  ).pipe(
     Effect.catch((error) =>
       Effect.logWarning("Invalid protocol query").pipe(
         Effect.annotateLogs({ action: "show-in-library", error: error.cause }),
@@ -38,6 +37,7 @@ const handleShowInLibraryProtocol = Effect.fn(
   return LinkOutcome.Opened();
 });
 
+/** The `show-in-library` link. */
 export const showInLibraryLink = protocolHandler(
   showInLibraryProtocolActionId,
   (data) => handleShowInLibraryProtocol(data).pipe(Effect.tap(showLinkOutcome)),

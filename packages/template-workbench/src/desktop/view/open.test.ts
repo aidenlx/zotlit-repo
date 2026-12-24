@@ -1,12 +1,14 @@
 // @vitest-environment happy-dom
+// The Template Workbench fills the notes feature's launch port with its one
+// open, which shows the document in a Template Workbench View.
 import { expect, it } from "@effect/vitest";
 import { Effect, Layer } from "effect";
+import { TFile } from "obsidian";
 import type {
   WorkspaceContainer,
   WorkspaceLeaf,
   WorkspaceRoot,
 } from "obsidian";
-import { TFile } from "obsidian";
 
 import { Profile } from "@zotlit/notes/obsidian/profile/service.ts";
 import { TemplateWorkbenchLauncher } from "@zotlit/notes/obsidian/template/workbench-launcher.ts";
@@ -39,6 +41,7 @@ it.effect("opens a launched document in a Template Workbench View", () =>
         }),
       view: stubService<WorkspaceLeaf["view"]>("View", {}),
     });
+    // No Workbench is open, so the open takes a new window: `leaf`.
     const workspace = Layer.mock(Workspace, {
       leavesOfType: () => Effect.succeed([]),
       rootSplit: Effect.succeed(
@@ -48,7 +51,9 @@ it.effect("opens a launched document in a Template Workbench View", () =>
       revealLeaf: () => Effect.void,
     });
     const notifier = testNotifier();
-    const launcher = yield* Effect.service(TemplateWorkbenchLauncher).pipe(
+    const launcher = yield* Effect.gen(function* () {
+      return yield* TemplateWorkbenchLauncher;
+    }).pipe(
       Effect.provide(
         layerTemplateWorkbenchLauncher.pipe(
           Layer.provide(
@@ -63,7 +68,7 @@ it.effect("opens a launched document in a Template Workbench View", () =>
       ),
     );
 
-    yield* launcher.open(CITATION);
+    yield* launcher.open(CITATION, { explainUnsupported: false });
 
     expect(opened).toEqual([
       { type: TEMPLATE_WORKBENCH_VIEW_TYPE, path: CITATION.path },

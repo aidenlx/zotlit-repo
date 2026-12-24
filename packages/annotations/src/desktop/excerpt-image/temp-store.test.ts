@@ -38,6 +38,7 @@ afterEach(async () => {
   );
 });
 
+/** A fresh directory under the system temp directory, removed after the case. */
 const testDirectory = Effect.promise(async () => {
   const directory = await mkdtemp(join(tmpdir(), "zotlit-excerpt-test-"));
   directories.push(directory);
@@ -56,13 +57,16 @@ effectIt.effect(
         { concurrency: "unbounded" },
       );
       expect(new Set(paths).size).toBe(1);
-      const file = yield* Effect.promise(() => readFile(paths[0]!));
-      expect(file).toEqual(Buffer.from(redPng));
-      const readdirResult = yield* Effect.promise(() => readdir(directory));
-      expect(readdirResult).toEqual([basename(paths[0]!)]);
+      expect(yield* Effect.promise(() => readFile(paths[0]!))).toEqual(
+        Buffer.from(redPng),
+      );
+      expect(yield* Effect.promise(() => readdir(directory))).toEqual([
+        basename(paths[0]!),
+      ]);
     }).pipe(Effect.provide(NodeFileSystem.layer)),
 );
 
+// The publish restamps with the wall clock, so the reap reads the live Clock.
 effectIt.live(
   "keeps a reused PNG and reaps one unused for more than seven days",
   () =>
@@ -83,8 +87,9 @@ effectIt.live(
         (yield* Effect.promise(() => stat(recent))).mtimeMs,
       ).toBeGreaterThan(time * 1000);
       yield* reapExcerptTemps({ parent });
-      const readdirResult = yield* Effect.promise(() => readdir(directory));
-      expect(readdirResult).toEqual([basename(recent)]);
+      expect(yield* Effect.promise(() => readdir(directory))).toEqual([
+        basename(recent),
+      ]);
     }).pipe(Effect.provide(NodeFileSystem.layer)),
 );
 
@@ -97,16 +102,15 @@ effectIt.effect(
       const original = yield* publishExcerptPng(identity, redPng, directory);
       const refreshed = yield* publishExcerptPng(identity, bluePng, directory);
       expect(refreshed).not.toBe(original);
-      const file = yield* Effect.promise(() => readFile(original));
-      expect(file).toEqual(Buffer.from(redPng));
-      const refreshedFile = yield* Effect.promise(() => readFile(refreshed));
-      expect(refreshedFile).toEqual(Buffer.from(bluePng));
-      const publishExcerptPngResult = yield* publishExcerptPng(
-        identity,
-        bluePng,
-        directory,
+      expect(yield* Effect.promise(() => readFile(original))).toEqual(
+        Buffer.from(redPng),
       );
-      expect(publishExcerptPngResult).toBe(refreshed);
+      expect(yield* Effect.promise(() => readFile(refreshed))).toEqual(
+        Buffer.from(bluePng),
+      );
+      expect(yield* publishExcerptPng(identity, bluePng, directory)).toBe(
+        refreshed,
+      );
     }).pipe(Effect.provide(NodeFileSystem.layer)),
 );
 
@@ -116,6 +120,7 @@ const denied = PlatformError.systemError({
   method: "link",
 });
 
+/** The Node file system, with a link that the system refuses. */
 const refusedLink = Layer.effect(
   FileSystem.FileSystem,
   Effect.map(FileSystem.FileSystem, (fs) =>
@@ -130,8 +135,7 @@ effectIt.effect("fails with the refused step and removes the staged file", () =>
       publishExcerptPng("a".repeat(64), redPng, directory),
     );
     expect(exit).toEqual(Exit.fail(denied));
-    const readdirResult = yield* Effect.promise(() => readdir(directory));
-    expect(readdirResult).toEqual([]);
+    expect(yield* Effect.promise(() => readdir(directory))).toEqual([]);
   }).pipe(Effect.provide(refusedLink)),
 );
 
@@ -139,6 +143,7 @@ effectIt.effect("removes the staged file when the publish is interrupted", () =>
   Effect.gen(function* () {
     const directory = yield* testDirectory;
     const staged = yield* Deferred.make<void>();
+    // The staged file is written, and the publish then waits in its link.
     const stalledAfterWrite = Layer.effect(
       FileSystem.FileSystem,
       Effect.map(FileSystem.FileSystem, (fs) =>
@@ -158,13 +163,11 @@ effectIt.effect("removes the staged file when the publish is interrupted", () =>
       { startImmediately: true },
     );
     yield* Deferred.await(staged);
-    const readdirResult = yield* Effect.promise(() => readdir(directory));
-    expect(readdirResult).toHaveLength(1);
+    expect(yield* Effect.promise(() => readdir(directory))).toHaveLength(1);
 
     yield* Fiber.interrupt(publishing);
 
-    const interruptedEntries = yield* Effect.promise(() => readdir(directory));
-    expect(interruptedEntries).toEqual([]);
+    expect(yield* Effect.promise(() => readdir(directory))).toEqual([]);
   }),
 );
 
@@ -177,6 +180,8 @@ effectIt.effect(
       const release = Promise.withResolvers<void>();
       const written = Promise.withResolvers<void>();
       let cleanupStarted = false;
+      // As a native write does, the write goes on after an interrupt stops
+      // waiting for it, and creates the staged file later.
       const lateWrite = Layer.effect(
         FileSystem.FileSystem,
         Effect.map(FileSystem.FileSystem, (fs) =>
@@ -204,6 +209,8 @@ effectIt.effect(
       );
       yield* Effect.promise(() => writing.promise);
 
+      // The interrupt reaches the publish before the fork returns, so a
+      // write that the interrupt can stop has started its cleanup here.
       const interrupting = yield* Effect.forkChild(
         Fiber.interrupt(publishing),
         { startImmediately: true },
@@ -213,7 +220,6 @@ effectIt.effect(
       yield* Effect.promise(() => written.promise);
       yield* Fiber.join(interrupting);
 
-      const readdirResult = yield* Effect.promise(() => readdir(directory));
-      expect(readdirResult).toEqual([]);
+      expect(yield* Effect.promise(() => readdir(directory))).toEqual([]);
     }),
 );

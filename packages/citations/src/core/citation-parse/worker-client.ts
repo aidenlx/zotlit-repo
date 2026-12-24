@@ -1,11 +1,15 @@
+// A scoped RPC client on a browser Worker or MessagePort.
 import * as BrowserWorker from "@effect/platform-browser/BrowserWorker";
-import { Cause, Context, Effect, Layer, Option, Schema } from "effect";
-import type { RpcMessage } from "effect/rpc";
+import { Cause, Context, Effect, Layer, Schema } from "effect";
 import { RpcClient, RpcClientError } from "effect/rpc";
+import type { RpcMessage } from "effect/rpc";
 import { Worker } from "effect/workers";
 
-import { CitationParseRpc } from "#worker/citation-parse/rpc.ts";
+import { CitationParseRpc } from "./rpc.ts";
 
+// This connection owns one stateless worker. The recovery layer replaces the
+// entire connection on death, so requests need neither a pool lease nor a
+// second retry loop. RPC still owns request IDs, replies and interruption.
 const singleWorkerProtocol = RpcClient.Protocol.make(
   Effect.fnUntraced(function* (writeResponse, clientIds) {
     const platform = yield* Worker.WorkerPlatform;
@@ -13,6 +17,7 @@ const singleWorkerProtocol = RpcClient.Protocol.make(
       RpcMessage.FromServerEncoded,
       RpcMessage.FromClientEncoded
     >(0);
+    // This protocol is private to the one RpcClient constructed below.
     const receive = (response: RpcMessage.FromServerEncoded) => {
       const id = clientIds.values().next().value;
       return id === undefined ? Effect.void : writeResponse(id, response);
@@ -23,8 +28,8 @@ const singleWorkerProtocol = RpcClient.Protocol.make(
         (cause) =>
           receive({
             _tag: "ClientProtocolError",
-            error: RpcClientError.RpcClientError.make({
-              reason: RpcClientError.RpcClientDefect.make({
+            error: new RpcClientError.RpcClientError({
+              reason: new RpcClientError.RpcClientDefect({
                 message: "Parse worker protocol failed",
                 cause: Cause.squash(cause),
               }),
@@ -38,11 +43,13 @@ const singleWorkerProtocol = RpcClient.Protocol.make(
         worker
           .send(request)
           .pipe(
-            Effect.mapError((error) =>
-              RpcClientError.RpcClientError.make({ reason: error.reason }),
+            Effect.mapError(
+              (error) =>
+                new RpcClientError.RpcClientError({ reason: error.reason }),
             ),
           ),
       supportsAck: true,
+      // Parse carries strings and numbers; no request transfers an owned object.
       supportsTransferables: false,
       codecFor: Schema.toCodecJson,
     };
@@ -51,7 +58,7 @@ const singleWorkerProtocol = RpcClient.Protocol.make(
 
 export const makeParseWorkerClient = Effect.fnUntraced(function* (
   spawn: () => Worker | MessagePort,
-  measureEncoding?: () => ((payload: unknown) => void) | undefined,
+  measureEncoding?: () => () => void,
 ) {
   const protocol = yield* Layer.build(
     Layer.effect(RpcClient.Protocol, singleWorkerProtocol).pipe(
@@ -59,6 +66,8 @@ export const makeParseWorkerClient = Effect.fnUntraced(function* (
     ),
   );
   const transport = Context.get(protocol, RpcClient.Protocol);
+  // The benchmark times codec work where the send fiber actually runs it.
+  // Production uses the original codec without an observer or timing overhead.
   const measured = measureEncoding
     ? {
         ...transport,
@@ -67,18 +76,13 @@ export const makeParseWorkerClient = Effect.fnUntraced(function* (
             Schema.middlewareEncoding((encode) =>
               Effect.suspend(() => {
                 const end = measureEncoding();
-                return end
-                  ? encode.pipe(
-                      Effect.tap((payload) =>
-                        Effect.sync(() => end(Option.getOrUndefined(payload))),
-                      ),
-                    )
-                  : encode;
+                return encode.pipe(Effect.tap(() => Effect.sync(end)));
               }),
             ),
           ),
       }
     : transport;
+  // The service call carries the trace; per-note transport spans add backfill cost.
   return yield* RpcClient.make(CitationParseRpc, { disableTracing: true }).pipe(
     Effect.provideService(RpcClient.Protocol, measured),
   );

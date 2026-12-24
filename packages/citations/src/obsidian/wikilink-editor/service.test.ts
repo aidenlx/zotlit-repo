@@ -1,5 +1,6 @@
 import type { CitationLookupState } from "#obsidian/citation-index/lookup-service.ts";
 import type { CitationTextEvent } from "#obsidian/citation-text/service.ts";
+import type { Extension } from "@codemirror/state";
 import { it } from "@effect/vitest";
 import { Effect, Exit, Layer, Scope, Stream } from "effect";
 import { TFile } from "obsidian";
@@ -22,11 +23,15 @@ import { CitationPopover } from "#obsidian/citation-popover/service.ts";
 import { CitationText } from "#obsidian/citation-text/service.ts";
 import { CitekeyEditor } from "#obsidian/citekey-editor/service.ts";
 
+/**
+ * The Wikilink Editor over settings seeded with `overrides`, and a workspace
+ * with editors open on `note.md` and `other.md`. `unload` closes it.
+ */
 const openEditor = Effect.fnUntraced(function* (
   overrides: Partial<Settings> = {},
 ) {
   const settings = settingsFeed(overrides);
-  const extensions: unknown[][] = [];
+  const extensions: Extension[][] = [];
   const host = testPluginHost({
     registerEditorExtension: (extension) => {
       if (Array.isArray(extension)) extensions.push(extension);
@@ -38,8 +43,7 @@ const openEditor = Effect.fnUntraced(function* (
   const notes = testEvent<NoteIndexChange>();
   const text = testEvent<CitationTextEvent>();
   const lookup = testEvent<CitationLookupState>();
-  const scopeResult = yield* Scope.Scope;
-  const scope = yield* Scope.fork(scopeResult);
+  const scope = yield* Scope.fork(yield* Scope.Scope);
   yield* Layer.buildWithScope(
     layerWikilinkEditor.pipe(
       Layer.provide(
@@ -126,6 +130,8 @@ describe("WikilinkEditor redraw", () => {
       h.settings.update({ "citation.hover-action": "off" });
       expect(h.workspace.dispatched).toEqual(["note.md", "other.md"]);
 
+      // Which mode holds a hover back for a modifier is read at hover time, so
+      // nothing drawn depends on it.
       h.workspace.dispatched.length = 0;
       h.settings.update({ "citation.hover-require-mod-live-preview": true });
       expect(h.workspace.dispatched).toEqual([]);

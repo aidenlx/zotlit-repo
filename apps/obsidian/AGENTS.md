@@ -1,51 +1,119 @@
 # @zotlit/obsidian
 
-ZotLit's desktop and Mobile Obsidian host. Feature code lives in packages; this app composes it and owns Worker entries, settings migrations, build configuration, and integration tests across features. The root package map identifies feature owners.
+The Obsidian plugin. Its shared base lives in packages, which the app imports by name:
 
-## Host wiring
+- `@zotlit/plugin-kernel` — host-free helpers: the Effect wrappers, log, bridge, stream and scope helpers, pure utilities, shared constants (`constants.ts`).
+- `@zotlit/obsidian-kit` — code over the `obsidian` API that loads on Obsidian Mobile: the capability tags (`obsidian-*.ts`), shared components (`components/`), view atoms and runners, notices, the Obsidian test mock.
+- `@zotlit/obsidian-desktop` — code that needs `node:*` or `electron`.
+- `@zotlit/plugin-messages` — the generated Message facade.
+- `@zotlit/plugin-services` — the platform services the features stand on: settings, logging, the Language Pack, the Zotero preferences, the Local Server and Zotero Local API, the Held Read client, Library Scope, item search, the Note Index, the Use Ledger, Managed Binaries, attachments.
+- `@zotlit/plugin-shell` — the plugin shell: the plugin class, the lifecycle, the runtime, start-up failure handling, the setting tab shell, and the platform services as the `platform` and `desktopPlatform` features. It derives the Layer graph, the settings definition, the tab and the registrations from the features ([its AGENTS.md](../../packages/plugin-shell/AGENTS.md)).
+- `@zotlit/annotations` — reading and annotating: the Annotation Repository and the annotation model, the surfaces in Obsidian's PDF reader (Annotation Marks, the Mark Popup, the Creation Toolbar), Excerpt Images, the Annotation View's cards and Annotations Layout, Reader Sessions and Open Targets.
+- `@zotlit/citations` — citations: the Citation Index and citation parsing, the Citation Suggester, the Document Citation Text, citekey navigation, the Citation and Annotation Popovers, Graph Citations, the References Sidebar and the Cited By Sidebar, the Citation Presentation, and the Pandoc Engine with Pandoc export. The app keeps the citation parse Worker entry (`src/services/citation-parse/worker.ts`) and the tests that read the notes feature's Profiles (`src/services/citations/`).
+- `@zotlit/notes` — the notes: Literature Notes and the Note Feature, the note import, the Profiles with their dialogs and picker, Profile selection, the Templates with template data and the template conversion, and the batch runs. It fills the ports of `@zotlit/annotations` and `@zotlit/citations`. `@zotlit/query-views` fills its `ItemMatchQuery` port; the app keeps the tests that run Profile selection over ZotLit Query (`src/services/notes/`).
+- `@zotlit/template-workbench` — the Template Workbench: its View and the Obsidian host of the Workbench editor, the Template Data Explorer, the Template Workbench CLI, and the Local Bridge with Customize. It fills the notes' `TemplateWorkbenchLauncher` port. The app keeps the tests that run the Match tab over ZotLit Query (`src/services/template-workbench/`).
+- `@zotlit/query-views` — ZotLit Query in Obsidian: the Item Query adapter (`QueryService`, the `zotlit:query` CLI), the Query View, the sidebar Annotation View, the Annotation Suggester and the PDF view's note button.
+- `@zotlit/library-view` — the Library View, the Welcome View, the Release check and the quick switcher.
+- `@zotlit/zotero-reads` — ZoteroReads: its contract, the Worker's handlers, the renderer's client, and the desktop database source. The app keeps the host side: the Worker entry (`src/services/zotero-reads/worker.ts`) and the client's wiring to settings (`worker-client.ts`).
 
-- `src/features.ts` orders feature registrations and startup hooks; `src/host.ts` sets the page/menu order and composes settings with `withHost` from `src/obsidian/settings/`.
-- `src/zt-main.ts` uses `shellEntry` to start once the layout is ready. `src/obsidian/floor.ts` loads the floor piece where feature detection finds a missing API; below the floor, `src/obsidian/below-floor.ts` shows an update notice. `Platform.isDesktopApp` then selects `src/zt-body.ts` or `src/obsidian/mobile/body.ts`. Keep the static entry free of Effect and feature code. `src/obsidian/link-actions.ts` lists the early `obsidian://` actions of each body; lint keeps them aligned.
-- `src/zt-body.ts` starts the host through `shellStart`, with the Electron preflight and installer notice. The preflight reads `process.versions.electron` before any service exists, in the desktop-only plugin, so the file is exempt from the Node-globals lint rule. For lifecycle or registration changes, read [plugin-shell](../../packages/plugin-shell/AGENTS.md).
-- `src/obsidian/online-library.ts` is the library feature of both hosts: ZoteroReads over `LibrarySource.reads`, citation parsing, source actions and rows. `src/capabilities.ts` adds the Zotero File Source and the desktop Replica Root (`src/services/zotero-reads/library-source.ts`); the Mobile host adds the Web Replica Root (`src/obsidian/zotero-reads/library-source-web.ts`). For RPC changes, read [zotero-reads](../../packages/zotero-reads/AGENTS.md). `src/services/zotero-reads/library-source.test.ts` runs the product path with the built Worker texts and the fake Zotero API.
-- `src/worker/zotero-reads-web-root.ts` is the Web Worker root of ZoteroReads (the Worker zone): it composes `serveZoteroReadsWeb` with the Query Job runner of `@zotlit/query-views`, a Node-free meter and no file writer. `scripts/web-worker.ts` gives its build, for the Mobile floor (`chrome133`, `safari18.6`) with the Web Worker row of the runtime table, and the build of the floor piece (`@zotlit/plugin-kernel/worker/floor-piece.ts`). `vite.config.ts` embeds both in `main.js` as functions that return the text deflated (raw deflate, level 9) in base64 (`form: "deflated"` of `scripts/embedded-worker.ts`), so start-up scans about 40 % of the bytes of the text and nothing evaluates them. The build parses each root (`scripts/worker-loads.ts`, with the scopes of `@zotlit/scripts/scope-walk`) and refuses one that imports a module its runtime does not give (a Node built-in counts as one in each root) or a computed name through `import()`. A Web Worker has no `require`, so the build refuses any reference to a free `require`, to `globalThis.require` or to `self.require`, except `typeof require`. The build also refuses an `importScripts` call with other arguments than the one piece global read from `self`, `globalThis` or a variable that holds only `self`. Each Web Worker text starts with a notice (`scripts/worker-notices.ts`): each bundled package directory with its version, its licence documents (regular files named `LICENSE`, `LICENCE` or `COPYING`, with an optional `-<suffix>` and an optional `.md` or `.txt`), its `NOTICE*` files, and the legal comments of the bundled code, which the build moves out of the code. A package with no licence document takes the file of `licences/manifest.json` at the workspace root for its name and version; a `NOTICE*` file alone is not a licence. The build refuses a package with neither. The sqlite-wasm glue reads the Worker's location for `import.meta.url`, so the bundle holds no copy of the wasm. `src/obsidian/zotero-reads/web-worker-client.ts` is the `ZoteroReadsWebWorker` service: `readWasm` reads the `sqlite-engine` entry through the Resource Pack platform, which accepts only its pinned hash (`__ACCEPTED_BINARIES__`, `scripts/accepted-binaries.ts`); `start` imports the loader and the texts, inflates each text into a Blob (`embedded-text.ts`, `DecompressionStream`), and gives them with the wasm to `startWebWorker`, or fails with `WebWorkerCodeUnreadable`. Its test runs `start` on the built texts. The root rethrows a failed start (as a failed load of the floor piece) outside the promise, so the host gets an error event, and then closes the Worker. `scripts/web-worker.test.ts` runs the built texts in a Node thread with the post-floor globals removed, on memory storage: a sync of the scenario library from the fake Zotero Web API, a read of each kind, the status of the search index, ZotLit Queries and view jobs, and a storage without OPFS. With the floor APIs removed the thread loads the piece once; with them kept it loads none, and the Worker text holds no polyfill code. The inflated texts equal the built roots, and a piece that throws fails the first request. The thread's `fetch` is relayed to the test thread and it has a small `Response`, because Node's own use APIs that the test removes.
-- `src/services/citations/`, `notes/`, and `template-workbench/` hold tests across feature packages. Change production behavior in the owning package.
-- `src/obsidian/` holds the app code that loads on Mobile. Import it as `#obsidian/*` for the runtime check. `features.ts` lists the Obsidian feature values of both hosts. `mobile/` is the Mobile host; its `stand-ins.ts` gives each missing desktop service as a typed Layer: inert, an Obsidian adapter, or a desktop-only notice. Add one for each new desktop service a feature needs. `tsconfig.mobile.json` (`host.check.ts`), `pnpm lint:runtime-zones` and `pnpm check:bundle` (`vite.mobile.config.ts`) check it; its build is a `BUILT_ROOTS` row of `packages/scripts/lib/shell/plugins.ts`.
+The app is the first host: it declares what differs per host, and the shell does the rest. It holds:
 
-Features register their service and settings types through declaration merging. Read [Services](policies/services.md) for services/features; use `/obsidian-settings` for settings pages. Settings are flat dot-notation keys in `PluginSettings` from `@zotlit/plugin-services/obsidian/settings/service.ts`; `src/obsidian/settings/schema.ts` composes the slices of each feature's Obsidian value.
+- `src/features.ts` — the feature list, in the order registrations and start-up hooks run.
+- `src/host.ts` — the host declaration: the setting tab's page order, the file and folder menu order, and the settings history (`withHost`, the `data.json` migrations in `src/services/settings/`).
+- `src/capabilities.ts` — the Worker-backed capabilities (ZoteroReads, citation parsing) over the Worker entries.
+- `src/zt-main.ts` — the plugin class: `shellPlugin(host)` with the Electron preflight and the installer notice.
+- `src/__fixtures__/mobile-host/` — a Node-free host: the platform and every feature's Obsidian value over stub ports. `tsconfig.mobile.json` type-checks it without the desktop files, `scripts/check-mobile-host.ts` fails when its program reads a desktop file (both run in `typecheck`), and `src/mobile-host.test.ts` builds its services.
+- The build config and the host tests that run several packages together.
+
+No package imports the app; each service and settings slice registers itself in the open registries (`ViewServiceRegistry`, `SettingsRegistry`, `SettingTabServiceRegistry`, `SettingTabSlots`) by declaration merging. To add a service or a feature, run `/obsidian-services`; to add a setting or a settings page, run `/obsidian-settings`.
 
 ## Commands
 
-Use the root build/test/lint commands. App-specific operations:
+Run `build` / `test` / `lint` via turbo (see root AGENTS.md → Commands). Package-specific:
 
-- `pnpm --filter @zotlit/obsidian dev` watches the development build.
-- `I18N_DEV_SERVER=true pnpm --filter @zotlit/obsidian dev` serves Language Packs locally on port 9092 (or set a port number). Development versions have no Resource Release, so non-English development needs this server; otherwise the bundled English pack remains active.
-- `pnpm --filter @zotlit/obsidian analyze` writes `bundle-stats.html`; `ANALYZE=json` produces `bundle-stats.json`.
+- `pnpm --filter @zotlit/obsidian dev` — Vite watch build.
+- `I18N_DEV_SERVER=true pnpm --filter @zotlit/obsidian dev` — the Language Pack source for a dev build in any non-English locale: serves the generated Language Pack JSONs at `http://127.0.0.1:9092` (or pass a port number) and points the dev build's pack download URL there. A dev build's manifest carries a Dev Build version (`2.2.0-beta.1.dev`, from `scripts/dev-version.ts`) that has no Resource Release, so without this server the pack download fails and the build stays on the bundled English pack.
+- `pnpm --filter @zotlit/plugin-messages generate:language-packs` — regenerate the typed message facade and bundled English pack. Only needed when bypassing turbo; turbo `typecheck`/`test` depend on it.
+- Production build (`turbo run build`): Vite writes the bundle package (its name is in `PUBLISHED_PLUGINS`, `packages/scripts/lib/shell/plugins.ts`) into `dist/package/` (unminified ES module, `styles.css`, `resources/`), then `scripts/build.mjs` of the publish repository's shell (`packages/scripts/lib/shell/templates/`) builds `dist/main.js` and `dist/styles.css` from it. A development build writes `dist-dev/main.js` directly.
+- `pnpm --filter @zotlit/obsidian analyze` — production build with an interactive bundle-size report at `bundle-stats.html`. Set `ANALYZE=json` for a machine-readable `bundle-stats.json` instead.
 
-The production build writes `dist/package/`, then the publish shell builds `dist/main.js` and `dist/styles.css`. The development build writes `dist-dev/` directly. The owners are `vite.config.ts` and `@zotlit/scripts/shell/host-build`; product metadata is in `packages/scripts/lib/shell/plugins.ts`.
+## UI stack
 
-## UI and runtime
+Preact provides the UI runtime through `@preact/preset-vite` and its React compatibility aliases. Keep React imports and `@types/react`/`@types/react-dom` for the wider ecosystem.
 
-Preact provides the UI runtime through React compatibility aliases. For UI changes, run `/obsidian-css`; for rendered behavior, use `/obsidian-debug`. The latter uses the host desktop; `pnpm e2e` uses a Run Container. See [the e2e guide](../../packages/e2e/AGENTS.md) for selection and host admission.
+Read `packages/annotations/src/obsidian/annot-view/store.ts` for view state, `packages/annotations/src/desktop/annot-view/menus.ts` and `actions.tsx` for menus, and `packages/obsidian-kit/src/menu.ts` for anchoring.
 
-For view integration, read [ADR 0082](docs/adr/0082-obsidian-views-read-effect-services-through-view-atoms.md) and `packages/obsidian-kit/src/view-atoms.ts`. Feature-local models and gestures belong with their feature. The PDF Annotation Marks and Creation Toolbar use vanilla DOM; the Mark Popup has one Preact root on Obsidian's popover ([ADR 0085](docs/adr/0085-pdf-annotation-marks-and-creation-toolbar-are-vanilla-dom.md), [ADR 0065](docs/adr/0065-the-mark-popup-is-one-preact-root-on-obsidians-popover.md)).
+Drag to reorder: a flat list uses `packages/query-views/src/obsidian/query-view/reorder.tsx`; a Match tree or a Template Workbench list uses `packages/workbench/src/ui/reorder.ts`.
 
-Effect imports resolve through `effectEntry` in `packages/plugin-kernel/scripts/effect-entry.ts`. Renderer entries use Chromium scheduling and the plugin logger; Workers use `effect-worker.ts` without the renderer logger. `effectEntryCheck` checks the built entry. SQL runs in the ZoteroReads Worker: `scripts/renderer-sql-check.ts` fails a renderer build that bundles `drizzle-orm` and prints the import chain, so renderer code imports the Drizzle-free modules of `@zotlit/item-query` and `@zotlit/db`. The optional `pnpm e2e:performance` checks timing budgets on the reference MacBook; ordinary E2E checks correctness and reports timings.
+The Annotation Marks and the Creation Toolbar inside Obsidian's PDF reader are vanilla DOM ([ADR 0042](docs/adr/0042-the-surfaces-inside-the-pdf-reader-are-vanilla-dom-on-obsidians-popover.md)). The Mark Popup is one Preact root on Obsidian's popover, rendered synchronously by its host ([ADR 0065](docs/adr/0065-the-mark-popup-is-one-preact-root-on-obsidians-popover.md)).
 
-For logging setup, read `packages/plugin-services/src/obsidian/log/service.ts` and `packages/plugin-kernel/src/effect-log.ts`.
+## Note feature
 
-## Messages and CLI
+`packages/notes/src/desktop/note-feature/` is the `NoteFeature` Effect service (`service.ts`) over Effect functions that yield the services they read: `write-pipeline.ts` (the writes) and `creation-planning.ts` (Profile selection and creation plans). `context.ts` builds the resolvers a template render calls (`buildNoteResolvers` over `NoteResolverServices`); `operations.ts` holds `NoteFeatureHandle`, the shape callers outside Effect get from `handle.ts`. Read these before editing. Batch runners fetch shared context (item tags, note path) once and thread it through the stages, so per-item ops take already-fetched data instead of re-reading.
 
-Messages come from `@zotlit/plugin-messages/messages.ts`. Turbo generates the facade and Language Packs; use `pnpm --filter @zotlit/plugin-messages generate:language-packs` when bypassing Turbo. Run `/inlang-i18n` for wording and format/runtime mechanics.
+## Setting tab
 
-For a `zotlit:*` command, read `packages/obsidian-kit/src/cli-command.ts` and `cli-params.ts`; `packages/query-views/src/obsidian/item-query/decode.ts` shows parameter decoding. CLI guide sources live beside their handlers.
+Run `/obsidian-settings` for the declarative 1.13 `getSettingDefinitions()` API (controls, sub-pages, migration); build the tab from those definitions alone. The tab shell lives in `@zotlit/plugin-shell/obsidian/setting-tab/`, and the page order in `src/host.ts`; each page lives with the feature that owns its subject, which contributes it through its `settingTab.entries`; a page that shows rows of several features holds slots (`ctx.slot`) that the other features fill through `settingTab.slots`. Every row runs through `@zotlit/plugin-services/obsidian/setting-tab/effect-tab.ts`.
 
-For a CLI schema or downloadable resource, read `packages/template-workbench/src/core/cli/schema.ts`, [ADR 0019](../../docs/adr/0019-runtime-assets-ship-on-a-parallel-resource-release.md), and `packages/scripts/lib/shell/templates/.github/workflows/plugin-release.yml` for the pinned Resource Release contract.
+Project-specific: settings live in `PluginSettings` (`@zotlit/plugin-services/obsidian/settings/service.ts`) under flat dot-notation keys, not `plugin.settings`; the tab bridges `control` keys through `getControlValue`/`setControlValue` and the features' control codecs. A key lives in the settings slice of the feature that owns it (such as `packages/notes/src/core/note-import/settings.ts`); each slice registers itself in `SettingsRegistry`, the feature lists it in its `settings`, and `src/services/settings/schema.ts` composes them from the features (`settingsDefinitionOf`).
 
-## Tests and private APIs
+## Logging
 
-Run `pnpm exec vitest run path/to/file.test.ts` from this app for a single file, or `pnpm exec vitest` for watch mode. Direct runs need generated dependencies; use Turbo first. Workspace packages are read from source, without a package build.
+Log through Effect, filed under a category with `withLogCategory` from `packages/plugin-kernel/src/effect-log.ts`. Every renderer Effect run entry point writes Effect's records to LogTape, where `layerLogging` (`packages/plugin-services/src/obsidian/log/service.ts`) owns the sinks and levels. `getLogger` from `packages/plugin-kernel/src/log.ts` is the legacy LogTape logger.
 
-`vitest.config.ts` resolves `obsidian` to the mock in `packages/obsidian-kit/src/__mocks__/obsidian.ts` and `@effect/vitest` through the plugin's Effect wrapper. The wrapper supplies the browser scheduler and plugin logger as well as TestClock/TestConsole. Capture plugin logs with `captureLogRecords` or `forwardLogRecords` from `packages/plugin-kernel/src/__fixtures__/log-capture.ts`; a local `Logger.layer` only sees the Effect it is supplied to.
+## UI text (JSON Language Packs)
 
-Private Obsidian API declarations live in `packages/obsidian-kit/src/typings/obsidian-ex.d.ts`; update the mock separately. A mock used by message calls needs `getLanguage()` returning the fixture locale. Obsidian's global `sleep` is absent in Node; use `delay` from `@zotlit/shared/async` for a timed wait, or `yieldToMain` from `@zotlit/plugin-kernel/yield-to-main.ts` for a macrotask yield without timer clamping.
+Import as `import * as m from "@zotlit/plugin-messages/messages.ts"`. `packages/plugin-messages/generated/` is gitignored and regenerated on build; regenerate manually only when bypassing turbo (see Commands). CLI guide sources live beside their handlers.
+
+When extending `packages/obsidian-kit/src/__mocks__/obsidian.ts` for code that calls `m.*` indirectly, add a `getLanguage()` stub returning your fixture locale.
+
+Run `/i18n-ui-text` for wording style; `/inlang-i18n` for JSON format and runtime mechanics.
+
+## CSS
+
+**Tailwind-first.** Run `/obsidian-css` before you write a class list or a stylesheet rule.
+
+## CLI commands
+
+When adding or changing a `zotlit:*` command, register its Effect handler with `registerCliCommand` (`packages/obsidian-kit/src/cli-command.ts`) and decode its parameters with one Effect Schema through `packages/obsidian-kit/src/cli-params.ts`; `packages/query-views/src/desktop/item-query/decode.ts` is the pattern. The adapter's header states how Obsidian turns the caller's tokens into `CliData`.
+
+## CLI schemas and resources
+
+When adding or changing a CLI schema or downloadable resource, inspect `packages/template-workbench/src/core/cli/schema.ts`, [ADR 0019](../../docs/adr/0019-runtime-assets-ship-on-a-parallel-resource-release.md), and the publish repository's workflow template `packages/scripts/lib/shell/templates/.github/workflows/release.yml`. They own the version-pinned Resource Release pattern.
+
+## Effect
+
+Import Effect from `effect`. The `effectEntry` Vite plugin (`packages/plugin-kernel/scripts/effect-entry.ts`) resolves `effect` and `effect/Effect`, imported from plugin code, to the wrappers in `packages/plugin-kernel/src`, so the runtime entry points default to Chromium scheduling in the renderer and workers. Worker bundles resolve them to `packages/plugin-kernel/src/effect-worker.ts` and carry no LogTape; renderer entry points log through LogTape. `effectEntryCheck` fails a build whose entry chunk misses its wrapper, `no-restricted-imports` bans the wrapper paths, and `pnpm e2e:worker` checks real worker responsiveness.
+
+## Views
+
+A view reads Effect services through view atoms (`packages/obsidian-kit/src/view-atoms.ts`). Before you create or migrate a view, read [ADR 0082](docs/adr/0082-obsidian-views-read-effect-services-through-view-atoms.md): its pattern catalogue names the reference for each piece, and its pitfalls list what broke the first migrations.
+
+## Workers
+
+A new worker runs on `effect/rpc`; follow `packages/zotero-reads/src/{contract/rpc,worker/serve,worker/worker-launch,client/worker-host,worker/in-process}.ts` and the entry `src/services/zotero-reads/worker.ts`.
+
+## Debugging
+
+Run `/obsidian-debug` to build, reload, and screenshot the running Obsidian instance.
+
+## Testing
+
+Verify rendered surfaces in the running app through `/obsidian-debug`.
+
+Vitest runs in Node with `"obsidian"` resolved to the mock in `packages/obsidian-kit/src/__mocks__/obsidian.ts` via `resolve.alias` (`obsidianMock` from `@zotlit/obsidian-kit/vitest`). Extend the mock when touching new `obsidian` exports; keep the surface minimal.
+
+- `pnpm exec vitest run path/to/file.test.ts` — single file.
+- `pnpm exec vitest` — watch mode.
+
+App-local `tsc` and `vitest` read workspace packages (`@zotlit/db`, `@zotlit/templates`, …) from their source, so a change in `packages/*` reaches them with no build. They do need the generated files: run `pnpm exec turbo run generate:language-packs generate:message-types` once before a direct run.
+
+Write an Effect case with `it.effect` from `@effect/vitest`; vitest.config.ts resolves it through `effectEntry` to `packages/plugin-kernel/src/effect-vitest.ts`, which adds the plugin's runtime services (browser scheduler, LogTape logger) to `@effect/vitest`'s TestClock and TestConsole. Provide a `Logger.layer` to capture logs (`packages/plugin-services/src/obsidian/use-ledger/service.test.ts`).
+
+`sleep` is an Obsidian global that doesn't exist in Node. Use `delay` from `@std/async` instead.
+
+For a macrotask yield between chunks of synchronous work (not a timed wait), use `yieldToMain` from `@zotlit/plugin-kernel/yield-to-main.ts` instead of `sleep(0)`/`delay(0)`: it runs as a `MessageChannel` message task, so it isn't clamped/throttled in hidden or occluded windows the way timer-based yields are, and it works identically under Node (Vitest) with no mock needed.
+
+## Extended Obsidian APIs
+
+Declare private Obsidian runtime APIs in `packages/obsidian-kit/src/typings/obsidian-ex.d.ts` with `declare module "obsidian" { ... }`. Limit to surface the plugin actually touches; update the Vitest mock separately.

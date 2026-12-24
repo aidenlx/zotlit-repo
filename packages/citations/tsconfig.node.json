@@ -8,6 +8,6 @@
     "isolatedDeclarations": false,
     "types": ["node"]
   },
-  "include": ["./vitest.config.ts"],
+  "include": ["./vitest.config.ts", "./scripts/**/*.ts"],
   "exclude": ["./node_modules", "./src/**/*"]
 }

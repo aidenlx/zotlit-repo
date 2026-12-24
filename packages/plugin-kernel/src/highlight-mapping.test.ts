@@ -1,4 +1,4 @@
-import { Exit, Schema } from "effect";
+import * as v from "valibot";
 import { describe, expect, it } from "vitest";
 
 import {
@@ -35,7 +35,7 @@ describe("custom highlight emoji", () => {
 
 describe("highlight mapping settings", () => {
   it("accepts sparse overrides and keeps the other color defaults", () => {
-    const mappings = Schema.decodeSync(highlightMappingsSchema)({
+    const mappings = v.parse(highlightMappingsSchema, {
       blue: { output: "mark", customEmoji: "👩‍🔬" },
       magenta: { output: "🟣", customEmoji: "" },
       gray: { output: "custom", customEmoji: "" },
@@ -52,18 +52,14 @@ describe("highlight mapping settings", () => {
 
   it("requires recognized source colors and output choices", () => {
     expect(
-      Exit.isSuccess(
-        Schema.decodeExit(highlightMappingsSchema)({
-          teal: { output: "🔵", customEmoji: "" },
-        }),
-      ),
+      v.safeParse(highlightMappingsSchema, {
+        teal: { output: "🔵", customEmoji: "" },
+      }).success,
     ).toBe(false);
     expect(
-      Exit.isSuccess(
-        Schema.decodeExit(highlightMappingsSchema)({
-          blue: { output: "👩‍🔬", customEmoji: "" },
-        }),
-      ),
+      v.safeParse(highlightMappingsSchema, {
+        blue: { output: "👩‍🔬", customEmoji: "" },
+      }).success,
     ).toBe(false);
   });
 });

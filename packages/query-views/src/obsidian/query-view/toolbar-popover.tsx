@@ -1,11 +1,33 @@
+// A Query View toolbar button and the popover it opens, for a control a
+// `Menu` cannot hold: a list of rows with dropdowns and drag handles. The
+// popover is a `PinnedPopover`, which owns placing it under its button, the
+// outside press and Escape.
+//
+// The shell is modelled on the Bases toolbar menu, and draws it from the same
+// variables: the `--menu-*` surface, sections split by a rule, a section
+// header, and text-style action rows ("+ Add sort") in a footer section.
+//
+// Shell parts, for a popover's contents to compose; the shell adds no padding
+// of its own:
+// - `PopoverSection` — one block of the popover. Sections stack with a rule
+//   between them, as Bases splits "Sort by" from its "Add sort" footer.
+// - `PopoverHeader` — a section's title, such as "Sort by". Takes trailing
+//   content (a count, a button) after the title.
+// - `PopoverActions` — the footer section that holds the action rows.
+// - `PopoverAction` — an action row: a muted icon and a text label, such as
+//   "Add sort" with `icon="plus"`.
+// - `toolbarPopoverClass` — the surface classes, for a popover another
+//   component owns, such as the Results menu.
+//
+// @see apps/obsidian/docs/adr/0044-menus-and-popovers-are-obsidians-own-primitives.md
 import type { IconName } from "obsidian";
+import { useRef, useState } from "react";
 import type {
   ButtonHTMLAttributes,
   HTMLAttributes,
   ReactNode,
   Ref,
 } from "react";
-import { useRef, useState } from "react";
 
 import { Icon } from "@zotlit/obsidian-kit/components/obsidian/icon.tsx";
 import { PinnedPopover } from "@zotlit/obsidian-kit/components/pinned-popover.tsx";
@@ -13,17 +35,38 @@ import type { PinnedPopoverHandle } from "@zotlit/obsidian-kit/components/pinned
 import { cn, tooltipAttrs } from "@zotlit/obsidian-kit/utils.ts";
 
 import { ToolbarButton } from "./toolbar-button.tsx";
-import "./toolbar-popover.css";
+
+/**
+ * The surface of a toolbar popover: Obsidian's menu, from the `--menu-*`
+ * variables a Bases toolbar menu reads. It has no padding: its sections pad
+ * themselves.
+ */
+export const toolbarPopoverClass = cn(
+  "zt:flex zt:max-h-[min(--spacing(120),calc(100vh_-_--spacing(2)))] zt:max-w-[min(--spacing(110),100vw)] zt:min-w-55 zt:flex-col zt:p-0",
+  "zt:border-(length:--menu-border-width) zt:border-(--menu-border-color) zt:bg-(--menu-background) zt:text-foreground zt:shadow-(--menu-shadow) zt:[backdrop-filter:var(--menu-backdrop-filter)]",
+  "zt:rounded-(--menu-radius) zt:[corner-shape:var(--menu-corner-shape)]",
+);
 
 export interface ToolbarPopoverProps {
   icon: IconName;
+  /** The button's name, shown beside its icon and as its tooltip. */
   label: string;
+  /** Whether the control holds a setting, which draws the button active. */
   active?: boolean;
+  /** How many settings the control holds, shown as the button's badge. */
   count?: number;
+  /** A `data-*` hook for the button and the popover. */
   hook: string;
+  /** Called each time the popover opens. */
   onOpen?: () => void;
+  /** Called each time the popover closes. */
   onClose?: () => void;
+  /**
+   * Why the control does nothing now: the button stays in place, off, with
+   * this as its tooltip, and opens no popover.
+   */
   off?: string;
+  /** Classes for the popover, after its own. */
   className?: string;
   children: ReactNode;
 }
@@ -54,7 +97,8 @@ export function ToolbarPopover({
         open={open}
         {...(off === undefined
           ? { onClick: () => popover.current?.toggle(), "aria-expanded": open }
-          : { "aria-disabled": true, ...tooltipAttrs(off) })}
+          : // Off, it keeps its focus stop, so its tooltip says why.
+            { "aria-disabled": true, ...tooltipAttrs(off) })}
         data-query-toolbar={hook}
         className="zt:aria-disabled:cursor-default zt:aria-disabled:opacity-50 zt:aria-disabled:hover:bg-transparent zt:aria-disabled:hover:text-muted-foreground"
       />
@@ -67,13 +111,12 @@ export function ToolbarPopover({
           if (next) onOpen?.();
           else onClose?.();
         }}
-        variant="menu"
-        className={cn(
-          "zt:flex zt:max-h-[min(--spacing(120),calc(100vh_-_--spacing(2)))] zt:max-w-[min(--spacing(110),100vw)] zt:min-w-55 zt:flex-col",
-          className,
-        )}
+        // The surface does not clip, so an editor's tooltip drawn in it, such
+        // as the Filter popover's, reaches past its edge; the contents scroll
+        // in a box of their own instead.
+        className={cn(toolbarPopoverClass, className)}
       >
-        <div className="zt-query-popover-body zt:flex zt:min-h-0 zt:flex-1 zt:flex-col zt:overflow-auto">
+        <div className="zt:flex zt:min-h-0 zt:flex-1 zt:flex-col zt:overflow-auto zt:rounded-[inherit] zt:[corner-shape:inherit]">
           {children}
         </div>
       </PinnedPopover>
@@ -81,6 +124,7 @@ export function ToolbarPopover({
   );
 }
 
+/** One block of a popover; a rule splits it from the next. */
 export function PopoverSection({
   className,
   ...rest
@@ -96,6 +140,7 @@ export function PopoverSection({
   );
 }
 
+/** A section's title, such as "Sort by"; trailing content follows it. */
 export function PopoverHeader({
   className,
   ...rest
@@ -105,17 +150,17 @@ export function PopoverHeader({
       data-query-popover-header=""
       {...rest}
       className={cn(
-        "zt:flex zt:items-center zt:gap-(--size-4-1) zt:px-(--size-4-3) zt:py-(--size-4-2) zt:text-sm zt:font-medium zt:text-foreground",
+        "zt:flex zt:items-center zt:gap-(--size-4-1) zt:px-(--size-4-3) zt:py-(--size-4-2) zt:text-sm zt:[font-weight:var(--font-medium)] zt:text-foreground",
         className,
       )}
     />
   );
 }
 
-const rowClass = cn(
-  "zt:flex zt:w-full zt:items-center zt:gap-(--size-4-2) zt:rounded-sm zt:[corner-shape:var(--corner-shape)] zt:p-(--size-2-2) zt:ps-(--size-2-3) zt:text-start zt:text-sm zt:text-foreground zt:hover:bg-muted",
-);
+const rowClass =
+  "zt:flex zt:w-full zt:items-center zt:gap-(--size-4-2) zt:rounded-sm zt:[corner-shape:var(--corner-shape)] zt:p-(--size-2-2) zt:ps-(--size-2-3) zt:text-start zt:text-sm zt:text-foreground zt:hover:bg-muted";
 
+/** The footer section of a popover, which holds its action rows. */
 export function PopoverActions({
   className,
   ...rest
@@ -135,6 +180,11 @@ export interface PopoverActionProps extends ButtonHTMLAttributes<HTMLButtonEleme
   [data: `data-${string}`]: string | undefined;
 }
 
+/**
+ * An action row: a muted icon and a text label, such as "Add sort". It stays
+ * a bare `<button>`, its Obsidian button box rolled back as the toolbar
+ * button's is, so it reads as a menu row rather than a button.
+ */
 export function PopoverAction({
   icon,
   className,

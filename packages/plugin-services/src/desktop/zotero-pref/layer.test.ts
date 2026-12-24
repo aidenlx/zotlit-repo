@@ -15,10 +15,8 @@ import { join } from "node:path";
 import { expect } from "vitest";
 
 import { zoteroPrefFixture } from "./__fixtures__.ts";
-import { PREFS_FILENAME } from "./prefs-file.ts";
 
-const prefsOf = (dir: string) => join(dir, PREFS_FILENAME);
-
+/** The failure `FileSystem` gives for a file the process may not read. */
 const unreadable = (path: string) =>
   PlatformError.systemError({
     _tag: "PermissionDenied",
@@ -27,6 +25,7 @@ const unreadable = (path: string) =>
     pathOrDescriptor: path,
   });
 
+// Stalled external I/O releases startup and still publishes a late read.
 it.effect(
   "bounds the first preference read and publishes its late result",
   () =>
@@ -71,6 +70,8 @@ it.effect(
     }),
 );
 
+// Cancellation at the storage boundary must leave the published override
+// equal to the saved one, and a profile change must still start its reload.
 for (const kind of ["data", "profile"] as const) {
   it.effect(
     `finishes the ${kind} directory commit when interrupted after persistence`,
@@ -81,7 +82,7 @@ for (const kind of ["data", "profile"] as const) {
         let interrupt = () => {};
         const f = yield* zoteroPrefFixture(
           (path) =>
-            path === prefsOf("/profile")
+            path === "/profile/prefs.js"
               ? Effect.succeed("")
               : Queue.offer(started, path).pipe(
                   Effect.andThen(Effect.never),
@@ -91,13 +92,13 @@ for (const kind of ["data", "profile"] as const) {
           { onSave: () => interrupt() },
         );
         const commit = yield* Effect.withFiber((fiber) => {
+          // The synchronous OS callback interrupts exactly after persistence.
           interrupt = () => fiber.interruptUnsafe();
           return kind === "data"
             ? f.pref.setDataDir("/new-data")
             : f.pref.setProfileDir("/new-profile");
         }).pipe(Effect.forkChild);
-        const commitResult = yield* Fiber.await(commit);
-        expect(Exit.isFailure(commitResult)).toBe(true);
+        expect(Exit.isFailure(yield* Fiber.await(commit))).toBe(true);
         const current = yield* f.pref.current;
         if (kind === "data") {
           expect(f.saved()).toEqual({
@@ -108,16 +109,16 @@ for (const kind of ["data", "profile"] as const) {
         } else {
           expect(f.saved()).toEqual({ profileDir: "/new-profile" });
           expect(current.profileDirOverride).toBe("/new-profile");
-          const item = yield* Queue.take(started);
-          expect(item).toBe(prefsOf("/new-profile"));
+          expect(yield* Queue.take(started)).toBe("/new-profile/prefs.js");
           yield* f.runtime.disposeEffect;
-          const stoppedPath = yield* Queue.take(stopped);
-          expect(stoppedPath).toBe(prefsOf("/new-profile"));
+          expect(yield* Queue.take(stopped)).toBe("/new-profile/prefs.js");
         }
       }),
   );
 }
 
+// Every consumer's first read needs the settled profile, including
+// the worker database, the CLI source identity, and Template Workbench styles.
 it.effect("builds with settled preferences before the first read", () =>
   Effect.gen(function* () {
     const started = yield* Queue.unbounded<void>();
@@ -134,19 +135,18 @@ it.effect("builds with settled preferences before the first read", () =>
     );
     yield* Queue.take(started);
     yield* TestClock.adjust("1 second");
-    const snapshot = yield* Fiber.join(first);
-    const sourceId: unknown = expect.any(String);
-    expect(snapshot).toMatchObject({
+    expect(yield* Fiber.join(first)).toMatchObject({
       state: "ready",
       resolvedProfileDir: "/profile",
       dataDir: "/research-data",
-      databasePath: join("/research-data", "zotero.sqlite"),
-      sourceId,
+      databasePath: "/research-data/zotero.sqlite",
+      sourceId: expect.any(String),
     });
-    expect(snapshot.acceptedSourceIds).toEqual([snapshot.sourceId]);
   }),
 );
 
+// Failure modes: a Device Override is not persisted, or observers retain the
+// old database path after the setting changes.
 it.effect("publishes and persists the data directory Device Override", () =>
   Effect.gen(function* () {
     const f = yield* zoteroPrefFixture();
@@ -157,7 +157,7 @@ it.effect("publishes and persists the data directory Device Override", () =>
     expect(next[0]).toMatchObject({
       dataDirOverride: "/chosen-library",
       dataDir: "/chosen-library",
-      databasePath: join("/chosen-library", "zotero.sqlite"),
+      databasePath: "/chosen-library/zotero.sqlite",
     });
     expect(f.saved()).toEqual({
       profileDir: "/profile",
@@ -166,48 +166,49 @@ it.effect("publishes and persists the data directory Device Override", () =>
   }),
 );
 
+// Failure modes: a late read replaces a newer profile, or closing the service
+// leaves its profile reads running and able to change state.
 it.effect("keeps the latest profile and interrupts reads on scope close", () =>
   Effect.gen(function* () {
     const started = yield* Queue.unbounded<string>();
     const stopped = yield* Queue.unbounded<string>();
     const read = (path: string) =>
       Effect.gen(function* () {
-        if (path === prefsOf("/profile")) return "";
+        if (path === "/profile/prefs.js") return "";
         yield* Queue.offer(started, path);
         yield* Effect.sleep(
-          path === prefsOf("/slow-profile") ? "2 seconds" : "1 second",
+          path === "/slow-profile/prefs.js" ? "2 seconds" : "1 second",
         );
-        return `user_pref("extensions.zotero.baseAttachmentPath", ${JSON.stringify(path)});`;
+        return `user_pref("extensions.zotero.baseAttachmentPath", "${path}");`;
       }).pipe(Effect.ensuring(Queue.offer(stopped, path)));
     const f = yield* zoteroPrefFixture(read);
     yield* Queue.take(stopped);
     yield* f.pref.setProfileDir("/slow-profile");
-    const item = yield* Queue.take(started);
-    expect(item).toBe(prefsOf("/slow-profile"));
+    expect(yield* Queue.take(started)).toBe("/slow-profile/prefs.js");
     yield* f.pref.setProfileDir("/new-profile");
-    const nextStart = yield* Queue.take(started);
-    expect(nextStart).toBe(prefsOf("/new-profile"));
+    expect(yield* Queue.take(started)).toBe("/new-profile/prefs.js");
     yield* TestClock.adjust("1 second");
     yield* Queue.take(stopped);
-    const getResult = yield* f.pref.get("baseAttachmentPath");
-    expect(getResult).toBe(prefsOf("/new-profile"));
+    expect(yield* f.pref.get("baseAttachmentPath")).toBe(
+      "/new-profile/prefs.js",
+    );
     yield* TestClock.adjust("1 second");
     yield* Queue.take(stopped);
     expect((yield* f.pref.current).resolvedProfileDir).toBe("/new-profile");
     yield* f.pref.setProfileDir("/pending-profile");
     yield* Queue.take(started);
     yield* f.runtime.disposeEffect;
-    const interruptedPath = yield* Queue.take(stopped);
-    expect(interruptedPath).toBe(prefsOf("/pending-profile"));
+    expect(yield* Queue.take(stopped)).toBe("/pending-profile/prefs.js");
     const before = yield* f.pref.current;
     yield* f.pref.setDataDir("/after-close");
     yield* f.pref.setProfileDir("/after-close");
-    const current = yield* f.pref.current;
-    expect(current).toBe(before);
+    expect(yield* f.pref.current).toBe(before);
     expect(f.saved()).toEqual({ profileDir: "/pending-profile" });
   }),
 );
 
+// Failure modes: automatic detection ignores profiles.ini, clearing a Device
+// Override retains it, or an unreadable profile leaves old preferences active.
 it.effect(
   "detects the default profile and degrades on an unreadable replacement",
   () =>
@@ -217,7 +218,7 @@ it.effect(
           return Effect.succeed(
             "[Profile0]\nName=Research\nIsRelative=0\nPath=/research-profile\nDefault=1",
           );
-        if (path === prefsOf("/research-profile"))
+        if (path === "/research-profile/prefs.js")
           return Effect.succeed(
             'user_pref("extensions.zotero.useDataDir", true);\nuser_pref("extensions.zotero.dataDir", "/research-data");\nuser_pref("extensions.zotero.httpServer.port", 45678);',
           );
@@ -226,14 +227,12 @@ it.effect(
       yield* Stream.runHead(
         Stream.filter(f.pref.changes, (s) => s.state === "ready"),
       );
-      const current = yield* f.pref.current;
-      expect(current).toMatchObject({
+      expect(yield* f.pref.current).toMatchObject({
         resolvedProfileDir: "/research-profile",
         dataDir: "/research-data",
         httpPort: 45678,
       });
-      const profiles = yield* f.pref.listProfiles;
-      expect(profiles).toEqual([
+      expect(yield* f.pref.listProfiles).toEqual([
         { name: "Research", dir: "/research-profile", isDefault: true },
       ]);
       yield* f.pref.setDataDir("/override");
@@ -244,19 +243,17 @@ it.effect(
       yield* Stream.runHead(
         Stream.filter(f.pref.changes, (s) => s.state === "degraded"),
       );
-      const degraded = yield* f.pref.current;
-      expect(degraded).toMatchObject({
+      expect(yield* f.pref.current).toMatchObject({
         state: "degraded",
         resolvedProfileDir: "/unreadable",
         dataDir: join(homedir(), "Zotero"),
       });
-      const getResult = yield* f.pref.get("useDataDir");
-      expect(getResult).toBeUndefined();
-      const companionInstalled = yield* f.pref.companionInstalled;
-      expect(companionInstalled).toBe(false);
+      expect(yield* f.pref.get("useDataDir")).toBeUndefined();
+      expect(yield* f.pref.companionInstalled).toBe(false);
     }),
 );
 
+// Failure mode: an observer remains blocked on the state Stream after unload.
 it.effect("ends its changes Stream when the layer scope closes", () =>
   Effect.gen(function* () {
     const f = yield* zoteroPrefFixture();
@@ -270,6 +267,7 @@ it.effect("ends its changes Stream when the layer scope closes", () =>
   }),
 );
 
+// A setting row that closes mid-read interrupts the profile list: no failure.
 it.effect("passes an interrupted profile list through without a warning", () =>
   Effect.gen(function* () {
     const f = yield* zoteroPrefFixture((path) =>
@@ -289,6 +287,7 @@ it.effect("passes an interrupted profile list through without a warning", () =>
   }),
 );
 
+// A slow Linux directory lookup belongs inside the existing startup I/O bound.
 it.effect("bounds profile-root discovery and publishes its late result", () =>
   Effect.gen(function* () {
     const started = yield* Deferred.make<void>();
@@ -324,7 +323,6 @@ it.effect("bounds profile-root discovery and publishes its late result", () =>
         dataDir: "/research-data",
       },
     });
-    const profilesRoot = yield* f.pref.profilesRoot;
-    expect(profilesRoot).toBe("/custom-config/zotero/zotero");
+    expect(yield* f.pref.profilesRoot).toBe("/custom-config/zotero/zotero");
   }),
 );

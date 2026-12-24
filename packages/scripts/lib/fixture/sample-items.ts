@@ -1,13 +1,14 @@
+// Reproducible Sample Item generation from the committed Fixture selection.
+
 import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 
 import { createClient } from "@zotlit/db/client/node";
+import { exportItemSnapshot } from "@zotlit/workbench/snapshot";
 import type {
   SnapshotLibrarySelector,
   SnapshotVaultTargets,
-} from "@zotlit/zotero-reads/contract/snapshot/types.ts";
-import { snapshotRevision } from "@zotlit/zotero-reads/desktop/snapshot-revision.ts";
-import { exportItemSnapshot } from "@zotlit/zotero-reads/worker/snapshot/export.ts";
+} from "@zotlit/workbench/snapshot";
 
 import { buildFixture } from "./build.ts";
 import { getFixtureLayout } from "./layout.ts";
@@ -60,7 +61,6 @@ export async function generateSampleItems(
           source: selection.source,
         },
         vaultTargets: selection.vaultTargets,
-        revision: snapshotRevision,
       },
     );
     const path = join(options.outputDir, `${selection.id}.json`);
@@ -81,10 +81,7 @@ export async function regenerateFixtureSampleItems(
 
   const layout = getFixtureLayout(fixtureRoot);
   await buildFixture(layout);
-  const sampleDir = join(
-    workspaceRoot,
-    "packages/notes/src/core/template-preview/samples",
-  );
+  const sampleDir = join(workspaceRoot, "packages/workbench/src/samples");
   return await generateSampleItems({
     databasePath: layout.databasePath,
     manifestPath: join(sampleDir, "selection.json"),

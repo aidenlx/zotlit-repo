@@ -13,13 +13,12 @@ import type {
   RenderedCitation,
 } from "#obsidian/pandoc/engine.ts";
 import type { BibliographyRender } from "#obsidian/pandoc/render-cache.ts";
-import type { IndexAnswer } from "#worker/citation-index/index-store.ts";
 import { it } from "@effect/vitest";
 import { Cause, Context, Exit } from "effect";
 import { Effect, Stream } from "effect";
 import { TestClock } from "effect/testing";
-import type { EventRef, LinkCache } from "obsidian";
 import { TFile } from "obsidian";
+import type { EventRef, LinkCache } from "obsidian";
 import { describe, expect, vi } from "vitest";
 
 import type { HostSources } from "@zotlit/obsidian-kit/__fixtures__/obsidian-host-app.ts";
@@ -41,7 +40,7 @@ import {
 import type { QueryClients } from "@zotlit/plugin-services/core/query-client/service.ts";
 import type { Held } from "@zotlit/plugin-services/core/query-client/service.ts";
 import type { Settings } from "@zotlit/plugin-services/core/settings/schema.ts";
-import type { PackBinaryApi } from "@zotlit/plugin-services/obsidian/managed-binary/pack-binary.ts";
+import type { ManagedBinaryApi } from "@zotlit/plugin-services/obsidian/managed-binary/service.ts";
 import { lookupAnswer } from "@zotlit/zotero-reads/__fixtures__/citation-lookup.ts";
 import {
   citedWorkSeed,
@@ -52,10 +51,9 @@ import { ZoteroReads } from "@zotlit/zotero-reads/client/service.ts";
 import type { ZoteroReadsClient } from "@zotlit/zotero-reads/contract/rpc.ts";
 import { DbUnavailable } from "@zotlit/zotero-reads/contract/rpc.ts";
 
-import type { DocumentCitations, FormattedOccurrence } from "./present.ts";
 import { citationKey, literalSummaryOf } from "./present.ts";
+import type { DocumentCitations, FormattedOccurrence } from "./present.ts";
 
-import { changeSignal, reached, record } from "#__fixtures__/change-signal.ts";
 import { annotationRows } from "#__fixtures__/citation-index/annotations.ts";
 import {
   createCitationIndexHarness,
@@ -78,27 +76,44 @@ import { renderFailure } from "#__fixtures__/pandoc/render-cache.ts";
 import { bibliographyRenderFixture } from "#__fixtures__/pandoc/render-cache.ts";
 import { profileReader } from "#__fixtures__/profiles.ts";
 import { defaults } from "#__fixtures__/settings.ts";
+import { scanNote } from "#core/citation-index/scan-note.ts";
+import { inProcessParseClient } from "#core/citation-parse/in-process.ts";
 // @vitest-environment happy-dom
+import { ParsedNote } from "#obsidian/citation-index/parsed-note.ts";
 import { readReferenceSources } from "#obsidian/citation-index/sources.ts";
-import { scanNote } from "#worker/citation-index/scan-note.ts";
 
 const NOTE = Object.assign(new TFile(), { path: "note.md" });
 
+/**
+ * The Indexed Key a Literature Note stand-in carries. It names an Item of its
+ * own, so a wikilink and a literal citekey are told apart by what they reach.
+ */
 const LIT_KEY = "BETA5678";
 
 interface Harness {
   service: CitationText;
   citationRequests: { citations: readonly string[] }[];
+  /** The CSL ids of every bibliography render the read asked for, in order. */
   bibliographyRequests: string[][];
-  progress: ReturnType<typeof changeSignal>;
+  /** Fires the Citation Index's own event for one document. */
   indexChanged: (path: string) => void;
+  /** Fires the render cache's wholesale drop. */
   rendersInvalidated: () => void;
+  /** Fires the Note Index's report that a Literature Note moved. */
   resolutionChanged: () => void;
+  /** Fires the Citation Index's report that the resolution snapshot rebuilt. */
   citekeyResolutionChanged: () => void;
+  /** Fires Obsidian's own metadata event for one file. */
+  metadataChanged: (path: string) => void;
+  /** Deletes the document, as Obsidian reports a file the vault no longer has. */
   deleteNote: () => void;
+  /** The client the text is held on, for reading what one path holds. */
   queryClient: QueryClients["Service"] & AsyncDisposable;
+  /** How many cited-item reads the database answered or failed. */
   readonly itemReads: number;
+  /** Fails the next cited-item read, as a locked database would. */
   failNextItemRead: () => void;
+  /** The vault the document lives in, for a case that moves it. */
   vault: MemoryVault;
   dispose: () => Promise<void>;
 }
@@ -122,14 +137,24 @@ async function makeHarness({
 }: {
   body: string;
   cited?: Citation[];
+  /** Whether an engine is installed, which is what the cache answers for. */
   formats?: boolean;
+  /** A render-cache answer used when a test needs generation control. */
   formatCitations?: (
     citations: readonly string[],
     signal?: AbortSignal,
   ) => Promise<readonly RenderedCitation[] | null>;
+  /**
+   * The works the bibliography renders an entry for, in bibliography order,
+   * out of the works it was asked for. Defaults to all of them in that same
+   * order; `null` for a render that cannot answer at all.
+   */
   bibliography?: (ids: readonly string[]) => readonly string[] | null;
+  /** The wikilinks Obsidian's metadata cache reports for the document. */
   links?: LinkCache[];
+  /** The Literature Note each linkpath names, by linkpath. */
   notes?: Record<string, { citekey: string | undefined }>;
+  /** The document properties read by its Citation Presentation. */
   frontmatter?: Record<string, unknown>;
   settings?: Partial<Settings>;
   documentCitationSet?: Pick<
@@ -138,12 +163,12 @@ async function makeHarness({
   >;
   bibliographyRender?: CitationTextDeps["bibliographyRender"];
   queryClient?: QueryClients["Service"] & AsyncDisposable;
+  /** The workspace whose Markdown leaves are the open documents, in place of `openDocuments`. */
   workspace?: MemoryWorkspace;
   openDocuments?: OpenDocumentsStub;
   context?: Context.Context<never>;
 }): Promise<Harness> {
   const citationRequests: { citations: readonly string[] }[] = [];
-  const progress = changeSignal();
   const bibliographyRequests: string[][] = [];
   const listeners = new Map<string, (...args: unknown[]) => void>();
   const native = new Map<string, ReturnType<typeof testEvent<unknown>>>();
@@ -211,12 +236,13 @@ async function makeHarness({
   let present = true;
   let itemReads = 0;
   let failNextItemRead = false;
+  // The cited work and the Literature Note stand-in are two copies of one work.
   const reads = inProcessReadsService(
     memoryOpener(() => citedWorkSeed([ALPHA_KEY, LIT_KEY])).open,
     {
       wrap: (client) =>
         new Proxy(client, {
-          get(target, key, receiver): unknown {
+          get(target, key, receiver) {
             if (key !== "ItemsByIndexedKeys")
               return Reflect.get(target, key, receiver);
             return (
@@ -228,7 +254,7 @@ async function makeHarness({
                   return target.ItemsByIndexedKeys(...args);
                 failNextItemRead = false;
                 return Effect.fail(
-                  DbUnavailable.make({ message: "database is locked" }),
+                  new DbUnavailable({ message: "database is locked" }),
                 );
               });
           },
@@ -255,12 +281,21 @@ async function makeHarness({
       },
       host,
       citationIndex: {
-        getCitationDocument: () =>
+        getParsedDocument: () =>
           Effect.tryPromise({
             try: async () => ({
-              source: body,
-              citations: scanNote(body).citations,
-              anchors: "",
+              facts: new ParsedNote(
+                body,
+                (
+                  await Effect.runPromise(
+                    inProcessParseClient.parse({
+                      path: NOTE.path,
+                      generation: 0,
+                      text: body,
+                    }),
+                  )
+                ).record,
+              ),
               set: {
                 ...set,
                 ...(await reads.runtime.runPromise(
@@ -318,13 +353,11 @@ async function makeHarness({
           Effect.tryPromise({
             try: async (signal) => {
               citationRequests.push({ citations });
-              const answer = formatCitations
-                ? formatCitations(citations, signal)
+              return formatCitations
+                ? await formatCitations(citations, signal)
                 : formats
                   ? citations.map((source) => rendered(`«${source}»`))
                   : null;
-              progress.notify();
-              return await answer;
             },
             catch: renderFailure,
           }),
@@ -363,11 +396,11 @@ async function makeHarness({
     service,
     citationRequests,
     bibliographyRequests,
-    progress,
     indexChanged: (path) => fire("index:changed", path),
     rendersInvalidated: () => fire("render:invalidated"),
     resolutionChanged: () => fire("notes:changed"),
     citekeyResolutionChanged: () => fire("lookup:changed"),
+    metadataChanged: (path) => fire("metadata:changed", { path }),
     deleteNote: () => {
       present = false;
       fire("metadata:deleted", NOTE);
@@ -407,16 +440,6 @@ async function readText(service: CitationText): Promise<DocumentCitations> {
   if (held === null) throw new Error("citation text missing");
   await held.settled;
   return service.bridge.runSync(service.peek(NOTE.path))?.value ?? held.value;
-}
-
-function settled(
-  h: Pick<Harness, "progress" | "queryClient">,
-  assertion: () => void,
-): Promise<void> {
-  const off = h.queryClient.client
-    .getQueryCache()
-    .subscribe(() => h.progress.notify());
-  return h.progress.untilPasses(assertion).finally(off);
 }
 
 describe("CitationText", () => {
@@ -542,6 +565,7 @@ describe("CitationText", () => {
         expect(service.bridge.runSync(service.peek(h.draft.path))?.status).toBe(
           "fresh",
         );
+        // The retry reads each Library in the scope once.
         expect(h.citekeys.calls.slice(reads)).toEqual([
           MY_LIBRARY_ID,
           GROUP_LIBRARY_ID,
@@ -566,7 +590,7 @@ describe("CitationText", () => {
               ? await h.service.bridge.runPromise(h.service.read(NOTE.path))
               : null;
           h.failNextItemRead();
-          if (kind === "replacement") h.indexChanged(NOTE.path);
+          if (kind === "replacement") h.metadataChanged(NOTE.path);
 
           expect(
             await h.service.bridge.runPromise(h.service.read(NOTE.path)),
@@ -638,12 +662,16 @@ describe("CitationText", () => {
                   changes: Stream.empty,
                 },
                 pandocEngine: {
-                  binary: stubService<PackBinaryApi<CitationEngine>>(
+                  binary: stubService<ManagedBinaryApi<CitationEngine>>(
                     "PandocEngine",
                     {
-                      current: Effect.succeed({
-                        kind: "ready",
+                      getStatus: Effect.succeed({
+                        kind: "installed",
                         version: "3.10",
+                        binary: {
+                          directory: "pandoc-engine",
+                          name: "pandoc.wasm",
+                        },
                       }),
                       changes: Stream.empty,
                       getEngine: Effect.succeed(
@@ -680,7 +708,7 @@ describe("CitationText", () => {
             queryClient.bridge.runSync(
               queryClient.invalidate(["bibliography-render"]),
             );
-            h.indexChanged(NOTE.path);
+            h.metadataChanged(NOTE.path);
           }
 
           expect(
@@ -792,6 +820,8 @@ describe("CitationText", () => {
         const body = "First [@alpha]. Then [@alpha].";
         const { service, dispose } = await makeHarness({
           body,
+          // Stands in for a position-dependent style, which renders the second
+          // occurrence of a source as the subsequent form.
           formatCitations: (sources) =>
             Promise.resolve(
               sources.map((source, index) =>
@@ -830,12 +860,15 @@ describe("CitationText", () => {
 });
 
 describe("CitationText over wikilink Citations", () => {
+  /** The Literature Note the wikilink suites cite, and its citekey. */
   const LIT = "literatures/alpha";
   const notes: Record<string, { citekey: string | undefined }> = {
     [LIT]: { citekey: "alpha" },
   };
+  /** Wikilink Citations, which a fragment-less link needs to be a Citation. */
   const WIKILINK_CITATIONS = { "citation.wikilink-citations": true } as const;
 
+  /** One `[[…]]` of the document, as Obsidian's metadata cache reports it. */
   function link(target: string, start: number, original?: string): LinkCache {
     const raw = original ?? `[[${target}]]`;
     return {
@@ -953,6 +986,8 @@ describe("CitationText over wikilink Citations", () => {
     }),
   );
 
+  // An Item with no native citation key falls back to its note's filename,
+  // and no Pandoc key carries the space in one.
   it.effect(
     "keeps a Citation no Pandoc source can name out of the render",
     () =>
@@ -993,6 +1028,8 @@ describe("CitationText over wikilink Citations", () => {
     }),
   );
 
+  // A wikilink names its own works, so its citekey must not answer for a
+  // literal key of the same spelling that reaches no Item at all.
   it.effect("keeps a derived citekey out of the literal join", () =>
     Effect.promise(async () => {
       const body = `Claim [[${LIT}]], and @alpha reaches nothing.`;
@@ -1023,36 +1060,28 @@ describe("CitationText staleness", () => {
           | ((value: readonly RenderedCitation[]) => void)
           | undefined;
         let generation = 0;
-        const {
-          queryClient,
-          progress,
-          service,
-          citationRequests,
-          indexChanged,
-          dispose,
-        } = await makeHarness({
-          body: "Blah [@alpha].",
-          formatCitations: async () => {
-            generation += 1;
-            if (generation === 1) {
-              return new Promise((resolve) => {
-                finishFirst = resolve;
-              });
-            }
-            return [rendered("fresh")];
-          },
-        });
+        const { service, citationRequests, indexChanged, dispose } =
+          await makeHarness({
+            body: "Blah [@alpha].",
+            formatCitations: async () => {
+              generation += 1;
+              if (generation === 1) {
+                return new Promise((resolve) => {
+                  finishFirst = resolve;
+                });
+              }
+              return [rendered("fresh")];
+            },
+          });
 
         service.bridge.runSync(service.peek(NOTE.path));
-        await progress.until(() => citationRequests.length >= 1);
-        expect(citationRequests).toHaveLength(1);
+        await vi.waitFor(() => expect(citationRequests).toHaveLength(1));
         indexChanged(NOTE.path);
         service.bridge.runSync(service.peek(NOTE.path));
-        await progress.until(() => citationRequests.length >= 2);
-        expect(citationRequests).toHaveLength(2);
+        await vi.waitFor(() => expect(citationRequests).toHaveLength(2));
         finishFirst?.([rendered("stale")]);
 
-        await settled({ progress, queryClient }, () =>
+        await vi.waitFor(() =>
           expect(
             firstText(
               service.bridge
@@ -1088,7 +1117,7 @@ describe("CitationText staleness", () => {
     "keeps a document's text when its own citations changed, and says so",
     () =>
       Effect.promise(async () => {
-        const { progress, service, citationRequests, indexChanged, dispose } =
+        const { service, citationRequests, indexChanged, dispose } =
           await makeHarness({ body: "Blah [@alpha]." });
         await readText(service);
         const changed: string[] = [];
@@ -1098,21 +1127,20 @@ describe("CitationText staleness", () => {
             Stream.filter((event) => event.type === "changed"),
             Stream.map((event) => event.path),
           ),
-          record(changed),
+          (path) => changed.push(path),
         );
 
         indexChanged(NOTE.path);
 
         expect(changed).toEqual([NOTE.path]);
+        // The peek that serves the stale text is also what starts the fresh read.
         expect(
           service.bridge
             .runSync(service.peek(NOTE.path))
             ?.value.formatted.get("[@alpha]"),
         ).toBeDefined();
-        await progress.until(() => citationRequests.length >= 2);
-        expect(citationRequests).toHaveLength(2);
-        await reached(changed, 1);
-        expect(changed).toEqual([NOTE.path]);
+        await vi.waitFor(() => expect(citationRequests).toHaveLength(2));
+        await vi.waitFor(() => expect(changed).toEqual([NOTE.path]));
         await dispose();
       }),
   );
@@ -1153,17 +1181,16 @@ describe("CitationText staleness", () => {
       let finishFresh:
         | ((value: readonly RenderedCitation[]) => void)
         | undefined;
-      const { progress, service, rendersInvalidated, dispose } =
-        await makeHarness({
-          body: "Blah [@alpha].",
-          formatCitations: () => {
-            generation += 1;
-            if (generation === 1) return Promise.resolve([rendered("stale")]);
-            return new Promise((resolve) => {
-              finishFresh = resolve;
-            });
-          },
-        });
+      const { service, rendersInvalidated, dispose } = await makeHarness({
+        body: "Blah [@alpha].",
+        formatCitations: () => {
+          generation += 1;
+          if (generation === 1) return Promise.resolve([rendered("stale")]);
+          return new Promise((resolve) => {
+            finishFresh = resolve;
+          });
+        },
+      });
       await readText(service);
       const changed: string[] = [];
       subscribe(
@@ -1172,10 +1199,11 @@ describe("CitationText staleness", () => {
           Stream.filter((event) => event.type === "changed"),
           Stream.map((event) => event.path),
         ),
-        record(changed),
+        (path) => changed.push(path),
       );
 
       rendersInvalidated();
+      // The peek that serves the stale text is also what starts the fresh read.
       expect(
         firstText(
           service.bridge
@@ -1183,7 +1211,7 @@ describe("CitationText staleness", () => {
             ?.value.formatted.get("[@alpha]"),
         ),
       ).toBe("stale");
-      await progress.until(() => finishFresh !== undefined);
+      await vi.waitFor(() => expect(finishFresh).toBeDefined());
       expect(
         firstText(
           service.bridge
@@ -1193,8 +1221,7 @@ describe("CitationText staleness", () => {
       ).toBe("stale");
 
       finishFresh!([rendered("fresh")]);
-      await reached(changed, 1);
-      expect(changed).toEqual([NOTE.path]);
+      await vi.waitFor(() => expect(changed).toEqual([NOTE.path]));
       expect(
         firstText(
           service.bridge
@@ -1214,7 +1241,7 @@ describe("CitationText staleness", () => {
           [FIELD_ZOTERO_NOTE_KEY]: "NOTE1234",
           [FIELD_LITERATURE_NOTE_PROFILE]: "Missing one",
         };
-        const { service, indexChanged, dispose } = await makeHarness({
+        const { service, metadataChanged, dispose } = await makeHarness({
           body: "Blah [@alpha].",
           frontmatter,
         });
@@ -1228,18 +1255,17 @@ describe("CitationText staleness", () => {
             Stream.filter((event) => event.type === "changed"),
             Stream.map((event) => event.path),
           ),
-          record(changed),
+          (path) => changed.push(path),
         );
 
         frontmatter[FIELD_LITERATURE_NOTE_PROFILE] = "Missing two";
-        indexChanged(NOTE.path);
+        metadataChanged(NOTE.path);
         expect(
           service.bridge.runSync(service.peek(NOTE.path))?.value
             .presentationFailure?.diagnostic.stamp,
         ).toBe("Missing one");
 
-        await reached(changed, 2);
-        expect(changed).toEqual([NOTE.path, NOTE.path]);
+        await vi.waitFor(() => expect(changed).toEqual([NOTE.path, NOTE.path]));
         expect(
           service.bridge.runSync(service.peek(NOTE.path))?.value
             .presentationFailure?.diagnostic.stamp,
@@ -1248,36 +1274,32 @@ describe("CitationText staleness", () => {
       }),
   );
 
+  // The second invalidation cancels the fresh read: what that read would have
+  // committed already predates it, and the stale mark it leaves is what makes
+  // the next peek read once more. The last read is the one that stands.
   it.effect("discards a read a second invalidation landed on", () =>
     Effect.promise(async () => {
       let generation = 0;
       const gates: ((value: readonly RenderedCitation[]) => void)[] = [];
-      const {
-        queryClient,
-        progress,
-        service,
-        citationRequests,
-        rendersInvalidated,
-        dispose,
-      } = await makeHarness({
-        body: "Blah [@alpha].",
-        formatCitations: () => {
-          generation += 1;
-          if (generation === 1) return Promise.resolve([rendered("v1")]);
-          return new Promise((resolve) => {
-            gates.push(resolve);
-          });
-        },
-      });
+      const { service, citationRequests, rendersInvalidated, dispose } =
+        await makeHarness({
+          body: "Blah [@alpha].",
+          formatCitations: () => {
+            generation += 1;
+            if (generation === 1) return Promise.resolve([rendered("v1")]);
+            return new Promise((resolve) => {
+              gates.push(resolve);
+            });
+          },
+        });
       await readText(service);
 
       rendersInvalidated();
       service.bridge.runSync(service.peek(NOTE.path));
-      await progress.until(() => citationRequests.length >= 2);
-      expect(citationRequests).toHaveLength(2);
+      await vi.waitFor(() => expect(citationRequests).toHaveLength(2));
       rendersInvalidated();
       gates[0]!([rendered("v2")]);
-      await settled({ progress, queryClient }, () => {
+      await vi.waitFor(() => {
         expect(
           firstText(
             service.bridge
@@ -1288,7 +1310,7 @@ describe("CitationText staleness", () => {
         expect(citationRequests).toHaveLength(3);
       });
       gates[1]!([rendered("v3")]);
-      await settled({ progress, queryClient }, () =>
+      await vi.waitFor(() =>
         expect(
           firstText(
             service.bridge
@@ -1305,21 +1327,15 @@ describe("CitationText staleness", () => {
     "revalidates a stale document once, however many surfaces peek",
     () =>
       Effect.promise(async () => {
-        const {
-          progress,
-          service,
-          citationRequests,
-          rendersInvalidated,
-          dispose,
-        } = await makeHarness({ body: "Blah [@alpha]." });
+        const { service, citationRequests, rendersInvalidated, dispose } =
+          await makeHarness({ body: "Blah [@alpha]." });
         await readText(service);
 
         rendersInvalidated();
         service.bridge.runSync(service.peek(NOTE.path));
         service.bridge.runSync(service.peek(NOTE.path));
 
-        await progress.until(() => citationRequests.length >= 2);
-        expect(citationRequests).toHaveLength(2);
+        await vi.waitFor(() => expect(citationRequests).toHaveLength(2));
         expect(service.bridge.runSync(service.peek(NOTE.path))).not.toBeNull();
         expect(citationRequests).toHaveLength(2);
         await dispose();
@@ -1354,6 +1370,12 @@ describe("CitationText staleness", () => {
     }),
   );
 
+  // A locator or a prefix belongs to the source a render is keyed by, and
+  // editing one moves no citekey occurrence, so the metadata event is what
+  // catches it.
+  // An editor saving the document it shows lands here after every burst of
+  // typing, so the text it holds stays on screen until the fresh read replaces
+  // it; a peek that read nothing would put the raw source back for that long.
   it.effect(
     "keeps the one document whose own file changed until its fresh read lands",
     () =>
@@ -1362,7 +1384,7 @@ describe("CitationText staleness", () => {
         let finishFresh:
           | ((value: readonly RenderedCitation[]) => void)
           | undefined;
-        const { progress, service, indexChanged, dispose } = await makeHarness({
+        const { service, metadataChanged, dispose } = await makeHarness({
           body: "Blah [@alpha].",
           formatCitations: () => {
             generation += 1;
@@ -1380,10 +1402,10 @@ describe("CitationText staleness", () => {
             Stream.filter((event) => event.type === "changed"),
             Stream.map((event) => event.path),
           ),
-          record(changed),
+          (path) => changed.push(path),
         );
 
-        indexChanged(NOTE.path);
+        metadataChanged(NOTE.path);
 
         expect(changed).toEqual([NOTE.path]);
         expect(
@@ -1393,7 +1415,7 @@ describe("CitationText staleness", () => {
               ?.value.formatted.get("[@alpha]"),
           ),
         ).toBe("stale");
-        await progress.until(() => finishFresh !== undefined);
+        await vi.waitFor(() => expect(finishFresh).toBeDefined());
         expect(
           firstText(
             service.bridge
@@ -1403,8 +1425,7 @@ describe("CitationText staleness", () => {
         ).toBe("stale");
 
         finishFresh!([rendered("fresh")]);
-        await reached(changed, 2);
-        expect(changed).toEqual([NOTE.path, NOTE.path]);
+        await vi.waitFor(() => expect(changed).toEqual([NOTE.path, NOTE.path]));
         expect(
           firstText(
             service.bridge
@@ -1423,7 +1444,7 @@ describe("CitationText staleness", () => {
         let finishFirst:
           | ((value: readonly RenderedCitation[]) => void)
           | undefined;
-        const { progress, service, citationRequests, indexChanged, dispose } =
+        const { service, citationRequests, metadataChanged, dispose } =
           await makeHarness({
             body: "Blah [@alpha].",
             formatCitations: () =>
@@ -1432,7 +1453,7 @@ describe("CitationText staleness", () => {
               }),
           });
         service.bridge.runSync(service.peek(NOTE.path));
-        await progress.until(() => finishFirst !== undefined);
+        await vi.waitFor(() => expect(finishFirst).toBeDefined());
         const changed: string[] = [];
         subscribe(
           service.runtime,
@@ -1443,7 +1464,7 @@ describe("CitationText staleness", () => {
           (path) => changed.push(path),
         );
 
-        indexChanged(NOTE.path);
+        metadataChanged(NOTE.path);
 
         expect(service.bridge.runSync(service.peek(NOTE.path))).toBeNull();
         expect(changed).toEqual([NOTE.path]);
@@ -1454,7 +1475,7 @@ describe("CitationText staleness", () => {
 
   it.effect("keeps a document held when another file changed", () =>
     Effect.promise(async () => {
-      const { service, indexChanged, dispose } = await makeHarness({
+      const { service, metadataChanged, dispose } = await makeHarness({
         body: "Blah [@alpha].",
       });
       await readText(service);
@@ -1476,7 +1497,7 @@ describe("CitationText staleness", () => {
         () => events.push("invalidated"),
       );
 
-      indexChanged("somewhere/else.md");
+      metadataChanged("somewhere/else.md");
 
       expect(service.bridge.runSync(service.peek(NOTE.path))).not.toBeNull();
       expect(events).toEqual([]);
@@ -1484,6 +1505,8 @@ describe("CitationText staleness", () => {
     }),
   );
 
+  // Which Literature Note a wikilink resolves to decides what a citekey here
+  // reaches, so a moved mapping makes every document's text stale.
   it.effect(
     "keeps every document's text when a Literature Note moves, and says so",
     () =>
@@ -1510,6 +1533,9 @@ describe("CitationText staleness", () => {
       }),
   );
 
+  // The citekey resolution snapshot decides what a literal `@citekey` reaches
+  // and whether a wikilink's Item carries a native citation key, so a rebuild
+  // makes every document's text stale.
   it.effect("invalidates held text on lookup changes until disposed", () =>
     Effect.promise(async () => {
       await using cleanup = new AsyncDisposableStack();
@@ -1544,25 +1570,19 @@ describe("CitationText staleness", () => {
     () =>
       Effect.promise(async () => {
         const gate = Promise.withResolvers<readonly RenderedCitation[]>();
-        const {
-          progress,
-          service,
-          queryClient,
-          deleteNote,
-          citationRequests,
-          dispose,
-        } = await makeHarness({
-          body: "Blah [@alpha].",
-          formatCitations: () => gate.promise,
-        });
+        const { service, queryClient, deleteNote, citationRequests, dispose } =
+          await makeHarness({
+            body: "Blah [@alpha].",
+            formatCitations: () => gate.promise,
+          });
 
         const reading = service.bridge.runPromise(service.read(NOTE.path));
-        await progress.until(() => citationRequests.length >= 1);
-        expect(citationRequests).toHaveLength(1);
+        await vi.waitFor(() => expect(citationRequests).toHaveLength(1));
         deleteNote();
         gate.resolve([rendered("gone")]);
 
         expect(await reading).toBeNull();
+        // Not even the failed read the deletion left behind stays on the client.
         expect(
           queryClient.client.getQueryState(["citation-text", NOTE.path]),
         ).toBeUndefined();
@@ -1587,11 +1607,16 @@ describe("CitationText staleness", () => {
   );
 
   describe("retention", () => {
+    // Query Core owns these host timers; its retention cases use the live
+    // runtime with a controlled host clock. Held Read cooldowns use TestClock.
     const GC_MS = 5 * 60 * 1000;
     const held = (h: Harness) =>
       h.queryClient.client.getQueryState(["citation-text", NOTE.path]);
 
+    /** A harness whose garbage-collection clock the test advances. */
     async function retained(open: (docs: OpenDocumentsStub) => void) {
+      // The clock is faked before the read, which schedules the collection of
+      // a document nothing pins; it still advances, so the read runs.
       vi.useFakeTimers({
         toFake: ["setTimeout", "clearTimeout"],
         shouldAdvanceTime: true,
@@ -1686,7 +1711,7 @@ describe("CitationText staleness", () => {
         const h = await makeHarness({ body: "Blah [@alpha].", openDocuments });
 
         openDocuments.open(NOTE.path);
-        await settled(h, () => expect(held(h)?.fetchStatus).toBe("idle"));
+        await vi.waitFor(() => expect(held(h)?.fetchStatus).toBe("idle"));
         expect(h.citationRequests).toHaveLength(0);
         await h.dispose();
       }),
@@ -1728,13 +1753,13 @@ describe("CitationText staleness", () => {
 
           workspace.openMarkdownEditor(NOTE.path);
           workspace.trigger("layout-change");
-          await settled(h, () => expect(held(h)?.fetchStatus).toBe("idle"));
+          await vi.waitFor(() => expect(held(h)?.fetchStatus).toBe("idle"));
           expect(observers()).toBe(1);
           expect(h.citationRequests).toHaveLength(0);
 
           workspace.leaves.delete("markdown");
           workspace.open(null);
-          await settled(h, () => expect(observers()).toBe(0));
+          await vi.waitFor(() => expect(observers()).toBe(0));
         }),
     );
 
@@ -1756,15 +1781,20 @@ describe("CitationText staleness", () => {
 
           const view = workspace.openMarkdownEditor(NOTE.path);
           workspace.trigger("layout-change");
-          await settled(h, () => expect(observers()).toBe(1));
+          await vi.waitFor(() => expect(observers()).toBe(1));
 
+          // The rename alone tells the layer: Obsidian sends no layout change for it.
           h.vault.rename(view.file!, "renamed.md");
-          await settled(h, () => expect(observers()).toBe(0));
+          await vi.waitFor(() => expect(observers()).toBe(0));
         }),
     );
   });
 });
 
+/**
+ * The Entry Serial standing for each work of one held Citation's first
+ * occurrence.
+ */
 function firstSerials(
   held: readonly FormattedOccurrence[] = [],
 ): readonly (number | undefined)[] | undefined {
@@ -1772,6 +1802,7 @@ function firstSerials(
 }
 
 describe("CitationText Entry Serials", () => {
+  /** `Both [@alpha; @beta].` under a style whose citations are footnotes. */
   const CLUSTER = "[@alpha; @beta]";
   const TWO_WORKS = [citation("alpha", ALPHA_KEY), citation("beta", LIT_KEY)];
 
@@ -1789,11 +1820,15 @@ describe("CitationText Entry Serials", () => {
 
         expect(entrySerials).toBe(true);
         expect(firstSerials(formatted.get(CLUSTER))).toEqual([1, 2]);
+        // The bibliography is read for the works the document cites, in the order
+        // the References Sidebar lists them.
         expect(bibliographyRequests).toHaveLength(1);
         await dispose();
       }),
   );
 
+  // Author-in-text and author-suppressed members are the same works in the
+  // same order, so the digits they show are the same digits.
   it.effect("numbers the works of a citation however it names them", () =>
     Effect.promise(async () => {
       const { service, dispose } = await makeHarness({
@@ -1824,6 +1859,8 @@ describe("CitationText Entry Serials", () => {
         body: `Both ${CLUSTER}.`,
         cited: TWO_WORKS,
         formatCitations: (sources) => Promise.resolve(sources.map(noted)),
+        // The render answers with the second work alone, which leaves the first
+        // one no row to point at.
         bibliography: (ids) => ids.slice(1),
       });
 
@@ -1856,6 +1893,8 @@ describe("CitationText Entry Serials", () => {
       }),
   );
 
+  // An in-text style writes no note, so nothing stands in for one and the
+  // document pays for no bibliography of its own.
   it.effect("keeps an in-text style's document off serials", () =>
     Effect.promise(async () => {
       const { service, bibliographyRequests, dispose } = await makeHarness({
@@ -1980,10 +2019,11 @@ it.effect("replays a failed startup and recovers the next host event", () =>
       );
       h.rendersInvalidated();
       expect(invalidations).toBe(1);
+      // A failed host delivery must leave intake attached for the next event.
       documents.open("other.md");
       failed = false;
       documents.open(NOTE.path);
-      await settled(h, () =>
+      await vi.waitFor(() =>
         expect(
           h.queryClient.client.getQueryState(["citation-text", NOTE.path])
             ?.fetchStatus,
@@ -2013,7 +2053,7 @@ it.effect(
           entered.resolve(signal!);
           try {
             return await Effect.runPromise(
-              Effect.promise(() => render.promise),
+              Effect.tryPromise(() => render.promise),
               { signal },
             );
           } finally {
@@ -2068,14 +2108,16 @@ it.effect("retries a failed document render after the TestClock cooldown", () =>
       ),
       (h) => Effect.promise(() => h.dispose()),
     );
-    const readResult = yield* Effect.promise(() =>
-      h.service.bridge.runPromise(h.service.read(NOTE.path)),
-    );
-    expect(readResult).toBeNull();
-    const secondRead = yield* Effect.promise(() =>
-      h.service.bridge.runPromise(h.service.read(NOTE.path)),
-    );
-    expect(secondRead).toBeNull();
+    expect(
+      yield* Effect.promise(() =>
+        h.service.bridge.runPromise(h.service.read(NOTE.path)),
+      ),
+    ).toBeNull();
+    expect(
+      yield* Effect.promise(() =>
+        h.service.bridge.runPromise(h.service.read(NOTE.path)),
+      ),
+    ).toBeNull();
     expect(reads).toBe(1);
     yield* TestClock.adjust(5001);
     const text = yield* Effect.promise(() =>
@@ -2133,317 +2175,8 @@ it.effect(
         (h) => Effect.promise(() => h.dispose()),
       );
       yield* Effect.promise(() => h.service.runtime.dispose());
-      const items = yield* Stream.runCollect(h.service.changes);
-      expect(items).toEqual([{ startup: "ready", stopped: true }]);
+      expect(yield* Stream.runCollect(h.service.changes)).toEqual([
+        { startup: "ready", stopped: true },
+      ]);
     }),
 );
-
-describe("CitationText over the stored citation record", () => {
-  interface Requests {
-    parse: number;
-    index: number;
-    document: number;
-    records: number;
-  }
-
-  const noteStyle = (sources: readonly string[]) => {
-    const seen = new Set<string>();
-    return sources.map((source) => {
-      const keys = scanNote(source).citekeys.map(({ raw }) => raw);
-      const repeated = keys.every((key) => seen.has(key));
-      for (const key of keys) seen.add(key);
-      return rendered(repeated ? "Ibid." : `Full ${source}`);
-    });
-  };
-
-  const numericStyle = (sources: readonly string[]) => {
-    const numbers = new Map<string, number>();
-    return sources.map((source) =>
-      rendered(
-        scanNote(source)
-          .citekeys.map(({ raw }) => {
-            if (!numbers.has(raw)) numbers.set(raw, numbers.size + 1);
-            return `[${numbers.get(raw)}]`;
-          })
-          .join(""),
-      ),
-    );
-  };
-
-  async function openNote(
-    body: string,
-    {
-      style = noteStyle,
-      answer = (indexed) => indexed,
-    }: {
-      style?: (sources: readonly string[]) => RenderedCitation[];
-      answer?: (indexed: IndexAnswer) => IndexAnswer;
-    } = {},
-  ) {
-    const requests: Requests = { parse: 0, index: 0, document: 0, records: 0 };
-    const renders: (readonly string[])[] = [];
-    let hold: {
-      entered: PromiseWithResolvers<void>;
-      released: PromiseWithResolvers<void>;
-      interrupted: boolean;
-    } | null = null;
-    const h = await createCitationIndexHarness(
-      { "draft.md": body },
-      {
-        zoteroRows: annotationRows,
-        wrapClient: (client) => ({
-          ...client,
-          parse: (request, isCurrent) => {
-            requests.parse += 1;
-            return client.parse(request, isCurrent);
-          },
-          index: (appId, request) => {
-            requests.index += 1;
-            return Effect.map(client.index(appId, request), (indexed) =>
-              answer(indexed),
-            );
-          },
-          document: (appId, path) => {
-            requests.document += 1;
-            const held = hold;
-            hold = null;
-            return held
-              ? Effect.sync(() => held.entered.resolve()).pipe(
-                  Effect.andThen(Effect.promise(() => held.released.promise)),
-                  Effect.andThen(client.document(appId, path)),
-                  Effect.onInterrupt(() =>
-                    Effect.sync(() => {
-                      held.interrupted = true;
-                    }),
-                  ),
-                )
-              : client.document(appId, path);
-          },
-          records: (appId, paths) => {
-            requests.records += 1;
-            return client.records(appId, paths);
-          },
-        }),
-      },
-    );
-    h.workspace.layoutReady();
-    await h.index.bridge.runPromise(h.index.whenIndexed);
-    const service = citationTextFixture({
-      host: h.host,
-      citationIndex: h.index,
-      citationLookup: h.lookup,
-      noteIndex: h.noteIndex,
-      profile: profileReader(),
-      queryClient: h.queryClient,
-      openDocuments: new OpenDocumentsStub(),
-      bibliographyRender: {
-        state: Effect.succeed({
-          vaultPresentation: { styleId: null, locale: null },
-          missingStyle: null,
-        }),
-        readCitations: (sources) =>
-          Effect.sync(() => {
-            renders.push(sources);
-            return style(sources);
-          }),
-        readBibliography: () =>
-          Effect.succeed({ entries: [], hasEntryMarkers: false }),
-        events: Stream.empty,
-      } satisfies CitationTextDeps["bibliographyRender"],
-    });
-    const read = () => service.bridge.runPromise(service.read(h.draft.path));
-    const counted = () => ({
-      ...requests,
-      renders: renders.length,
-      lookups: h.db.lookupRequests,
-    });
-    const before = counted();
-    const opened = await read();
-    return {
-      h,
-      service,
-      opened,
-      read,
-      restart: () => Object.assign(before, counted()),
-      holdNextDocument: () => {
-        const held = {
-          entered: Promise.withResolvers<void>(),
-          released: Promise.withResolvers<void>(),
-          interrupted: false,
-        };
-        hold = held;
-        return held;
-      },
-      spent: () => {
-        const now = counted();
-        return Object.fromEntries(
-          Object.entries(now).map(([name, count]) => [
-            name,
-            count - before[name as keyof typeof before],
-          ]),
-        );
-      },
-      edit: async (next: string) => {
-        const changed = Promise.withResolvers<void>();
-        const off = subscribe(
-          service.runtime,
-          service.events.pipe(
-            Stream.filter(
-              (event) =>
-                event.type === "changed" && event.path === h.draft.path,
-            ),
-          ),
-          () => changed.resolve(),
-        );
-        Object.assign(before, counted());
-        h.metadataCache.change(h.draft, next);
-        await changed.promise;
-        off();
-        return read();
-      },
-      [Symbol.asyncDispose]: async () => {
-        await service[Symbol.asyncDispose]();
-        await h[Symbol.asyncDispose]();
-      },
-    };
-  }
-
-  async function freshRender(
-    body: string,
-    style: (sources: readonly string[]) => RenderedCitation[],
-  ) {
-    await using fresh = await openNote(body, { style });
-    return fresh.opened?.formatted;
-  }
-
-  const REPEATED = "Intro [@doe2024] and later [@doe2024] with [@roe2025].";
-
-  it.effect(
-    "shows only the newer document when a second read starts during a document stream",
-    () =>
-      Effect.promise(async () => {
-        await using note = await openNote("See [@doe2024].");
-        const first = note.holdNextDocument();
-        note.h.metadataCache.change(note.h.draft, "See [@roe2025].");
-        await note.h.index.bridge.runPromise(
-          note.h.index.waitUntilSettled(1000),
-        );
-        const older = note.read();
-        await first.entered.promise;
-
-        const newer = await note.edit("See [@doe2024] and [@roe2025].");
-        first.released.resolve();
-
-        expect(first.interrupted).toBe(true);
-        expect(newer?.formatted.size).toBe(2);
-        expect((await older)?.formatted.size).toBe(2);
-        expect((await note.read())?.formatted.size).toBe(2);
-      }),
-  );
-
-  it.effect.each([
-    { name: "a note style", style: noteStyle },
-    { name: "a numeric style", style: numericStyle },
-  ])(
-    "keeps the text of each citation after text typed above it in $name, with no render",
-    ({ style }) =>
-      Effect.promise(async () => {
-        await using note = await openNote(REPEATED, { style });
-        const typed = `A new first sentence. ${REPEATED}`;
-        const shown = await note.edit(typed);
-        expect(note.spent()).toMatchObject({
-          parse: 0,
-          index: 1,
-          document: 0,
-          records: 0,
-          renders: 0,
-          lookups: 0,
-        });
-        expect(shown?.formatted).toEqual(await freshRender(typed, style));
-      }),
-  );
-
-  it.effect(
-    "renders the whole note again when a shift does not fit the held text",
-    () =>
-      Effect.promise(async () => {
-        await using note = await openNote(REPEATED, {
-          answer: (indexed) =>
-            indexed.shifts
-              ? { ...indexed, shifts: { ...indexed.shifts, from: "lost" } }
-              : indexed,
-        });
-        const typed = `Typed. ${REPEATED}`;
-        const shown = await note.edit(typed);
-        expect(note.spent()).toMatchObject({ document: 1, renders: 1 });
-        expect(shown?.formatted).toEqual(await freshRender(typed, noteStyle));
-      }),
-  );
-
-  it.effect("renders a changed citation after one parse", () =>
-    Effect.promise(async () => {
-      await using note = await openNote(REPEATED);
-      const cited = `${REPEATED} And [@roe2025].`;
-      const shown = await note.edit(cited);
-      expect(note.spent()).toMatchObject({
-        parse: 0,
-        index: 1,
-        document: 1,
-        renders: 1,
-      });
-      expect(shown?.formatted).toEqual(await freshRender(cited, noteStyle));
-    }),
-  );
-
-  it.effect("reads an opened note from the stored record with no parse", () =>
-    Effect.promise(async () => {
-      await using note = await openNote(REPEATED);
-      expect(note.spent()).toMatchObject({
-        parse: 0,
-        index: 0,
-        document: 1,
-        renders: 1,
-      });
-    }),
-  );
-
-  it.effect("renders the note again when its frontmatter changed", () =>
-    Effect.promise(async () => {
-      await using note = await openNote(REPEATED);
-      const changed = Promise.withResolvers<void>();
-      const off = subscribe(
-        note.service.runtime,
-        note.service.events.pipe(
-          Stream.filter((event) => event.type === "changed"),
-        ),
-        () => changed.resolve(),
-      );
-      note.restart();
-      note.h.metadataCache.setFrontmatter(note.h.draft, { tags: ["draft"] });
-      await changed.promise;
-      off();
-      await note.read();
-      expect(note.spent()).toMatchObject({ parse: 0, document: 1, renders: 1 });
-    }),
-  );
-
-  it.effect.each([200, 20_000])(
-    "answers a plain key in a note of %i lines with no read, Records or lookup",
-    (lines) =>
-      Effect.promise(async () => {
-        const body = Array.from({ length: lines }, (_, line) =>
-          line % 100 === 0 ? `Line ${line} cites [@doe2024].` : `Line ${line}.`,
-        ).join("\n");
-        await using note = await openNote(body);
-        await note.edit(`x${body}`);
-        expect(note.spent()).toMatchObject({
-          parse: 0,
-          index: 1,
-          document: 0,
-          records: 0,
-          renders: 0,
-          lookups: 0,
-        });
-      }),
-  );
-});

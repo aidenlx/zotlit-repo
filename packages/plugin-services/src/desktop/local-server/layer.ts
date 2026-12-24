@@ -3,57 +3,47 @@ import type {
   ReaderTarget,
   UpdateManyRequest,
 } from "#core/local-server/service.ts";
-import type {
-  DispatchedNotifyEvent,
-  NoteStatusSource,
-} from "#obsidian/local-server/live-update-app.ts";
+import type { NoteStatusSource } from "#obsidian/local-server/live-update-app.ts";
 import type { Settings } from "#obsidian/settings/service.ts";
-import {
-  Cause,
-  Effect,
-  Layer,
-  Option,
-  PubSub,
-  Stream,
-  SubscriptionRef,
-} from "effect";
-import type { Server } from "node:http";
+import { serve } from "@hono/node-server";
+import type { ServerType } from "@hono/node-server";
+import { Cause, Effect, Layer, PubSub, Stream, SubscriptionRef } from "effect";
+import { Hono } from "hono/tiny";
 
-import { Notifier } from "@zotlit/obsidian-kit/notifier.ts";
 import { scopedBridge, valueOr } from "@zotlit/plugin-kernel/effect-bridge.ts";
 import { withLogCategory } from "@zotlit/plugin-kernel/effect-log.ts";
 import { forkEach } from "@zotlit/plugin-kernel/effect-stream.ts";
-import * as m from "@zotlit/plugin-messages/messages.ts";
-
-import { listenForUpdates } from "./listen.ts";
-import { makeHandler } from "./node-http-server.ts";
+import type { DbUpdated, NotifyEvent } from "@zotlit/protocol";
 
 import { LocalServer } from "#core/local-server/service.ts";
 import { ZoteroPref } from "#core/zotero-pref/service.ts";
-import { LibrarySource } from "#obsidian/library-source/service.ts";
-import { liveUpdateApp } from "#obsidian/local-server/live-update-app.ts";
+import { createLiveUpdateApp } from "#obsidian/local-server/live-update-app.ts";
 import { NoteIndex } from "#obsidian/note-index/service.ts";
 import { PluginSettings } from "#obsidian/settings/service.ts";
 
+/**
+ * How many consecutive ports the listener tries, starting at the configured
+ * one. A second vault on the same port setting takes the next free port.
+ */
 const PORT_RANGE = 10;
 
 const MAX_PORT = 65535;
 
-type BindResult = { server: Server; port: number } | "in-use" | "failed";
+/** Outcome of one bind attempt: the listener, a busy port, or a dead end. */
+type BindResult = { server: ServerType; port: number } | "in-use" | "failed";
 
 export const layerLocalServer: Layer.Layer<
   LocalServer,
   never,
-  PluginSettings | ZoteroPref | NoteIndex | Notifier
+  PluginSettings | ZoteroPref | NoteIndex
 > = Layer.effect(
   LocalServer,
   Effect.gen(function* () {
     const settings = yield* PluginSettings;
     const zoteroPref = yield* ZoteroPref;
-    const librarySource = yield* Effect.serviceOption(LibrarySource);
-    const notifier = yield* Notifier;
     const noteIndex = yield* NoteIndex;
 
+    // Node callbacks and Hono handlers run outside Effect.
     const { runSync: run, runPromiseExit } = yield* scopedBridge;
 
     const available = yield* SubscriptionRef.make(false);
@@ -61,16 +51,19 @@ export const layerLocalServer: Layer.Layer<
     const readerTarget = yield* SubscriptionRef.make<ReaderTarget | null>(null);
     const readerClosed = yield* SubscriptionRef.make(false);
 
+    const dbUpdated = yield* PubSub.unbounded<DbUpdated>();
     const updateMany = yield* PubSub.unbounded<UpdateManyRequest>();
     const importNotes = yield* PubSub.unbounded<ImportNotesRequest>();
 
-    let server: Server | null = null;
+    let server: ServerType | null = null;
     let enabled = false;
     let liveUpdateEnabled = false;
     let port = -1;
     let hostname = "";
     let stoppedFlag = false;
+    const app = new Hono();
 
+    /** Recompute availability from the toggles and the bind. */
     const refreshAvailability = Effect.fn("LocalServer.refreshAvailability")(
       function* () {
         const next =
@@ -95,8 +88,12 @@ export const layerLocalServer: Layer.Layer<
       );
     });
 
-    function dispatch(event: DispatchedNotifyEvent): void {
+    /** Fan a parsed notify event out to its typed channel. */
+    function dispatch(event: NotifyEvent): void {
       switch (event.event) {
+        case "db/updated":
+          PubSub.publishUnsafe(dbUpdated, event);
+          break;
         case "reader/annot-select":
         case "reader/active": {
           const target: ReaderTarget = {
@@ -114,13 +111,28 @@ export const layerLocalServer: Layer.Layer<
       }
     }
 
+    /**
+     * One bind attempt. Resolves the listening server, `"in-use"` when the port
+     * is taken so the caller tries the next one, or `"failed"` when the bind is
+     * hopeless — a bad hostname, say, which every port in the range repeats.
+     */
     const listen = (port: number): Effect.Effect<BindResult> =>
       Effect.callback<BindResult>((resume) => {
         let bound = false;
         try {
-          const listener = listenForUpdates(
-            handleRequest,
-            { port, hostname },
+          const listener = serve(
+            {
+              fetch: app.fetch,
+              port,
+              hostname,
+              // The listener swaps its own `Request`/`Response` classes into
+              // the globals unless told otherwise, and those globals belong to
+              // the whole Obsidian window. WebAssembly streaming brand-checks
+              // the native `Response`, so a swapped-in class stops the Pandoc
+              // engine from instantiating. The listener keeps the native
+              // classes instead.
+              overrideGlobalObjects: false,
+            },
             (info) => {
               bound = true;
               run(
@@ -154,6 +166,7 @@ export const layerLocalServer: Layer.Layer<
               }
               return;
             }
+            // A failure past the bind: the listener is gone, so report it down.
             if (server !== listener) return;
             run(
               Effect.gen(function* () {
@@ -166,6 +179,8 @@ export const layerLocalServer: Layer.Layer<
             );
           });
         } catch (error) {
+          // `serve` throws synchronously on an unusable listen option; without
+          // this the promise never settles and disposal waits on it forever.
           run(
             Effect.logError("Failed to start server").pipe(
               Effect.annotateLogs({ port, error }),
@@ -175,11 +190,17 @@ export const layerLocalServer: Layer.Layer<
         }
       });
 
+    /**
+     * Binds the first free port in the range that starts at the configured one,
+     * so a second vault sharing the setting still gets a listener.
+     */
     const startServer = Effect.fn("LocalServer.startServer")(function* () {
       for (let offset = 0; offset < PORT_RANGE; offset++) {
         const candidate = port + offset;
         if (candidate > MAX_PORT) break;
         const result = yield* listen(candidate);
+        // A port held by someone else is the case the range exists for; any
+        // other bind failure repeats on every port, so stop after the first.
         if (result === "in-use") continue;
         if (result === "failed") return;
         server = result.server;
@@ -230,23 +251,20 @@ export const layerLocalServer: Layer.Layer<
       },
     };
 
-    const handleRequest = yield* makeHandler(
-      liveUpdateApp({
-        hostname: () => hostname,
+    app.route(
+      "/",
+      createLiveUpdateApp({
         enabled: () => liveUpdateEnabled,
-        acceptedSourceIds: () => run(zoteroPref.current).acceptedSourceIds,
-        refusedForSource: () =>
-          run(Effect.asVoid(notifier.show(m.notice_needs_local_zotero()))),
-        localItemIds: () =>
-          Option.isNone(librarySource) || librarySource.value.active === "file",
+        sourceId: () => run(zoteroPref.current).sourceId,
         noteIndex: noteStatus,
         onNotify: dispatch,
         onUpdateMany: (event) => void PubSub.publishUnsafe(updateMany, event),
         onImportNotes: (event) => void PubSub.publishUnsafe(importNotes, event),
       }),
-      { hostname: () => hostname },
     );
 
+    // This runs after the settings consumer stops: its finalizer registers
+    // later, and Scope finalizers run in reverse order.
     yield* Effect.addFinalizer(() =>
       Effect.gen(function* () {
         stoppedFlag = true;
@@ -259,6 +277,7 @@ export const layerLocalServer: Layer.Layer<
         yield* PubSub.shutdown(boundPort.pubsub);
         yield* PubSub.shutdown(readerTarget.pubsub);
         yield* PubSub.shutdown(readerClosed.pubsub);
+        yield* PubSub.shutdown(dbUpdated);
         yield* PubSub.shutdown(updateMany);
         yield* PubSub.shutdown(importNotes);
       }),
@@ -279,11 +298,16 @@ export const layerLocalServer: Layer.Layer<
         liveUpdateEnabled = nextLiveUpdate;
         port = nextPort;
         hostname = nextHostname;
+        // Live Update's toggle gates its own routes, so flipping it alone
+        // leaves the listener where it is — the Workbench keeps its port.
         if (rebind) yield* reconcile;
         else yield* refreshAvailability();
       },
     );
 
+    // Settings replay the current snapshot first. The sentinel port makes that
+    // first event rebind, and `forkEach` handles one event at a time so binds
+    // never overlap.
     yield* forkEach(settings.changes, (value) => onSettingsChanged(value));
 
     return LocalServer.of({
@@ -295,8 +319,14 @@ export const layerLocalServer: Layer.Layer<
       readerTargetChanges: SubscriptionRef.changes(readerTarget),
       readerClosed: SubscriptionRef.get(readerClosed),
       readerClosedChanges: SubscriptionRef.changes(readerClosed),
+      dbUpdated: Stream.fromPubSub(dbUpdated),
       updateManyRequests: Stream.fromPubSub(updateMany),
       importNotesRequests: Stream.fromPubSub(importNotes),
+      mount: Effect.fn("LocalServer.mount")((basePath, routes) =>
+        Effect.sync(() => {
+          app.route(basePath, routes);
+        }),
+      ),
     });
   }).pipe(withLogCategory("local-server")),
 );

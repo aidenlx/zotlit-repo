@@ -1,11 +1,8 @@
-import type { SettingsOverrides } from "#obsidian/settings/__fixtures__.ts";
-import type { SettingsFixture } from "#obsidian/settings/__fixtures__.ts";
-// @vitest-environment happy-dom
 import * as NodeFileSystem from "@effect/platform-node/NodeFileSystem";
-
-import "@zotlit/citations/__fixtures__/dom-parser.ts";
 import { it } from "@effect/vitest";
 import { Context, Effect, Exit, Fiber, Layer, Queue, Stream } from "effect";
+
+import "@zotlit/citations/__fixtures__/dom-parser.ts";
 import { TestClock } from "effect/testing";
 import { mkdir, mkdtemp, rm, utimes, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -32,6 +29,7 @@ import {
   missingStyleChanges,
 } from "@zotlit/citations/obsidian/pandoc/render-cache.ts";
 import type { CitationRenderOutcome } from "@zotlit/citations/obsidian/pandoc/render-cache.ts";
+import type { PandocEngineStatus } from "@zotlit/citations/obsidian/pandoc/service.ts";
 import { PandocEngine } from "@zotlit/citations/obsidian/pandoc/service.ts";
 import type { CslItemData } from "@zotlit/db";
 import { profileRuntimeOf } from "@zotlit/notes/__fixtures__/profile.ts";
@@ -41,24 +39,19 @@ import {
   layerProfileStyles,
 } from "@zotlit/notes/obsidian/profile/profile-styles.ts";
 import { updateDefaultLiteratureNoteProfileBindings } from "@zotlit/notes/obsidian/profile/settings.ts";
-import { testNotifier } from "@zotlit/obsidian-kit/__fixtures__/notifier.ts";
-import { testPluginHost } from "@zotlit/obsidian-kit/__fixtures__/plugin-host.ts";
-import { noticeText } from "@zotlit/obsidian-kit/notice.ts";
 import { testEvent } from "@zotlit/plugin-kernel/__fixtures__/event-stream.ts";
 import { stubService } from "@zotlit/plugin-kernel/__fixtures__/service-stub.ts";
 import { subscribe } from "@zotlit/plugin-kernel/effect-stream.ts";
-import * as m from "@zotlit/plugin-messages/messages.ts";
 import type { Held } from "@zotlit/plugin-services/core/query-client/service.ts";
 import { layerQueryClients } from "@zotlit/plugin-services/core/query-client/service.ts";
 import { ZoteroPref } from "@zotlit/plugin-services/core/zotero-pref/service.ts";
 import { zoteroPrefFixture } from "@zotlit/plugin-services/desktop/zotero-pref/__fixtures__.ts";
-import type { PackBinaryApi } from "@zotlit/plugin-services/obsidian/managed-binary/pack-binary.ts";
-import { ManagedBinaryError } from "@zotlit/plugin-services/obsidian/managed-binary/pack-binary.ts";
-import type { PackBinaryStatus } from "@zotlit/resource-pack/status.ts";
-import { anyOf, objectContaining } from "@zotlit/shared/__fixtures__/matchers";
+import type { ManagedBinaryApi } from "@zotlit/plugin-services/obsidian/managed-binary/service.ts";
 import { ZoteroReads } from "@zotlit/zotero-reads/client/service.ts";
 
-import { buildSeededSettings } from "#obsidian/settings/__fixtures__.ts";
+import { buildSeededSettings } from "@/services/settings/__fixtures__.ts";
+import type { SettingsOverrides } from "@/services/settings/__fixtures__.ts";
+import type { SettingsFixture } from "@/services/settings/__fixtures__.ts";
 
 const APA = "http://www.zotero.org/styles/apa";
 const IEEE = "http://www.zotero.org/styles/ieee";
@@ -70,38 +63,40 @@ it.effect.each(["Profile", "preference override"] as const)(
       const profile = yield* profileRuntimeOf(createTemplateHost());
       const { pref } = yield* zoteroPrefFixture();
       const dependencies = yield* profile.runtime.contextEffect;
-      const context = yield* Layer.build(
-        layerBibliographyRender.pipe(
-          Layer.provide(layerProfileStyles),
-          Layer.provide(Layer.succeedContext(dependencies)),
-          Layer.provide(Layer.succeed(ZoteroPref, pref)),
-          Layer.provide(layerQueryClients),
-          Layer.provide(testNotifier().layer),
-          Layer.provide(testPluginHost({ manifest: { id: "zotlit" } }).layer),
-          Layer.provide(NodeFileSystem.layer),
-          Layer.provide(
-            Layer.succeed(
-              ZoteroReads,
-              stubService<ZoteroReads["Service"]>("ZoteroReads", {
-                events: Stream.never,
-              }),
+      // Settle the dependency graph before acquiring the cache under test.
+      yield* TestClock.adjust(0);
+      const cache = Context.get(
+        yield* Layer.build(
+          layerBibliographyRender.pipe(
+            Layer.provide(layerProfileStyles),
+            Layer.provide(Layer.succeedContext(dependencies)),
+            Layer.provide(Layer.succeed(ZoteroPref, pref)),
+            Layer.provide(layerQueryClients),
+            Layer.provide(NodeFileSystem.layer),
+            Layer.provide(
+              Layer.succeed(
+                ZoteroReads,
+                stubService<ZoteroReads["Service"]>("ZoteroReads", {
+                  events: Stream.never,
+                }),
+              ),
             ),
-          ),
-          Layer.provide(
-            Layer.succeed(
-              PandocEngine,
-              stubService<PandocEngine["Service"]>("PandocEngine", {
-                current: Effect.succeed({ kind: "pack-absent" }),
-                changes: Stream.never,
-              }),
+            Layer.provide(
+              Layer.succeed(
+                PandocEngine,
+                stubService<PandocEngine["Service"]>("PandocEngine", {
+                  getStatus: Effect.succeed({ kind: "absent" }),
+                  changes: Stream.never,
+                }),
+              ),
             ),
           ),
         ),
+        BibliographyRender,
       );
-      const cache = Context.get(context, BibliographyRender);
-      const invalidated = yield* Queue.unbounded<string>();
+      const invalidated: unknown[] = [];
       yield* Stream.runForEach(cache.events, (event) =>
-        Queue.offer(invalidated, event._tag),
+        Effect.sync(() => invalidated.push(event._tag)),
       ).pipe(Effect.forkScoped({ startImmediately: true }));
       if (dependency === "Profile") {
         profile.bridge.runSync(
@@ -118,8 +113,8 @@ it.effect.each(["Profile", "preference override"] as const)(
         yield* pref.setDataDir("/other-data");
         yield* pref.setDataDir(null);
       }
-      const items = yield* Queue.takeN(invalidated, 2);
-      expect(items).toEqual(["invalidated", "invalidated"]);
+      yield* TestClock.adjust(0);
+      expect(invalidated).toEqual(["invalidated", "invalidated"]);
     }),
 );
 
@@ -132,11 +127,11 @@ it.effect(
         harness.cache.bridge.runSync(harness.cache.state).vaultPresentation
           .locale,
       ).toBe("en-US");
-      const locales = yield* Queue.unbounded<string | null>();
+      const locales: (string | null)[] = [];
       const stop = subscribe(
         harness.cache.runtime,
         harness.cache.changes,
-        (state) => Queue.offerUnsafe(locales, state.vaultPresentation.locale),
+        (state) => locales.push(state.vaultPresentation.locale),
       );
       harness.bridge.runSync(
         harness.settings.update({ "citation.locale": "fr-FR" }),
@@ -144,8 +139,8 @@ it.effect(
       harness.bridge.runSync(
         harness.settings.update({ "citation.locale": "de-DE" }),
       );
-      const items = yield* Queue.takeN(locales, 3);
-      expect(items).toEqual(["en-US", "fr-FR", "de-DE"]);
+      yield* TestClock.adjust(0);
+      expect(locales).toEqual(["en-US", "fr-FR", "de-DE"]);
       stop();
     }),
 );
@@ -170,7 +165,6 @@ it.effect.each(["share", "import"] as const)(
       const before = yield* Effect.promise(() =>
         harness.cache.bridge.runPromise(harness.cache.readBibliography(items)),
       );
-      const published = profile.bridge.runSync(profile.state);
       if (operation === "share") yield* profileService.prepareShare("default");
       else
         yield* profileService.prepareImport(
@@ -179,13 +173,16 @@ it.effect.each(["share", "import"] as const)(
             "id: Bk3Qn7XvT2Lp",
           ),
         );
-      expect(profile.bridge.runSync(profile.state)).toBe(published);
+      yield* TestClock.adjust(0);
       expect(changes).toEqual([]);
       expect(harness.invalidations).toEqual([]);
-      const bibliography = yield* Effect.promise(() =>
-        harness.cache.bridge.runPromise(harness.cache.readBibliography(items)),
-      );
-      expect(bibliography).toBe(before);
+      expect(
+        yield* Effect.promise(() =>
+          harness.cache.bridge.runPromise(
+            harness.cache.readBibliography(items),
+          ),
+        ),
+      ).toBe(before);
       expect(harness.engine.requests).toHaveLength(1);
     }),
 );
@@ -209,77 +206,10 @@ it.effect("a late native subscriber sees the unavailable selected style", () =>
   }),
 );
 
-it.effect(
-  "names the Resource Pack once when renders find no engine in the pack",
-  () =>
-    Effect.gen(function* () {
-      const h = yield* harnessOf();
-      h.pandocEngine.setStatus({ kind: "pack-absent" });
-
-      yield* Effect.promise(() =>
-        h.cache.bridge.runPromise(h.cache.render([item("alpha")])),
-      );
-      yield* Effect.promise(() =>
-        h.cache.bridge.runPromise(
-          h.cache.renderCitations(["[@alpha]"], [item("alpha")]),
-        ),
-      );
-
-      expect(
-        h.cache.notices.map(({ messages }) => noticeText(messages[0]!)),
-      ).toEqual([
-        `${m.notice_resource_pack()}\n${m.settings_resource_pack_status_absent()}`,
-      ]);
-    }),
-);
-
-it.effect(
-  "names the plugin to update when the first read of the pack gives a render no engine",
-  () =>
-    Effect.gen(function* () {
-      const h = yield* harnessOf();
-      h.pandocEngine.setStatus(null);
-      h.pandocEngine.refuseFirstRead({ kind: "pack-outdated" });
-
-      yield* Effect.promise(() =>
-        h.cache.bridge.runPromise(h.cache.render([item("alpha")])),
-      );
-
-      expect(
-        h.cache.notices.map(({ messages }) => noticeText(messages[0]!)),
-      ).toEqual([
-        `${m.notice_resource_pack()}\n${m.settings_resource_pack_status_pack_outdated()}`,
-      ]);
-    }),
-);
-
-it.effect(
-  "names the plugin by the status the refused borrow carries, where the pack changes after that read",
-  () =>
-    Effect.gen(function* () {
-      const h = yield* harnessOf();
-      h.pandocEngine.setStatus(null);
-      h.pandocEngine.refuseFirstRead(
-        { kind: "pack-outdated" },
-        { kind: "pack-damaged" },
-      );
-
-      yield* Effect.promise(() =>
-        h.cache.bridge.runPromise(h.cache.render([item("alpha")])),
-      );
-
-      expect(
-        h.cache.notices.map(({ messages }) => noticeText(messages[0]!)),
-      ).toEqual([
-        `${m.notice_resource_pack()}\n${m.settings_resource_pack_status_pack_outdated()}`,
-      ]);
-    }),
-);
-
 it.effect("released reads retain the engine-absent outcome", () =>
   Effect.gen(function* () {
     const h = yield* harnessOf();
-    h.pandocEngine.setStatus({ kind: "pack-absent" });
+    h.pandocEngine.setStatus({ kind: "absent" });
     yield* Effect.promise(() => h.cache.runtime.dispose());
     yield* Effect.promise(() =>
       expect(
@@ -297,6 +227,8 @@ it.effect("released reads retain the engine-absent outcome", () =>
   }),
 );
 
+// A read that must wait for the style finds the runtime closed: unload stops
+// it, so a render answers unavailable and a held read rejects.
 it.effect("a read that waits after unload ends at once", () =>
   Effect.gen(function* () {
     const h = yield* harnessOf({ "citation.references-style": APA });
@@ -346,6 +278,7 @@ it.effect(
       h.db.notifyChanged();
       h.profileEvents.emit("changed");
       h.zoteroPref.resolvedChanged();
+      yield* TestClock.adjust(0);
       expect(seen).toEqual([last]);
       expect(h.cache.bridge.runSync(h.cache.state)).toBe(last);
       expect(h.cache.bridge.runSync(h.cache.state).vaultPresentation).toEqual(
@@ -392,14 +325,15 @@ it.effect(
       );
       yield* TestClock.adjust(500);
       const plan = yield* Fiber.join(preparing);
-      const renderResult = yield* plan.render({
-        version: "1.0.0",
-        author: "",
-        description: "",
-        partials: ["summary"],
-      });
-      expect(renderResult).toContain("Updated summary");
-      yield* Queue.take(harness.invalidated);
+      expect(
+        yield* plan.render({
+          version: "1.0.0",
+          author: "",
+          description: "",
+          partials: ["summary"],
+        }),
+      ).toContain("Updated summary");
+      yield* TestClock.adjust(0);
       expect(harness.invalidations).toHaveLength(1);
       yield* Effect.promise(() =>
         harness.cache.bridge.runPromise(harness.cache.readBibliography(items)),
@@ -439,11 +373,15 @@ function item(id: string): CslItemData {
   return { id, type: "article-journal" };
 }
 
+/** One engine, counting the renders it was asked for. */
 class EngineStub implements CitationEngine {
   readonly requests: BibliographyRequest[] = [];
   readonly citationRequests: CitationRequest[] = [];
+  /** Set to make the next render fail, as an engine that refuses one does. */
   fails = false;
+  /** Set to hold the next render until the test lets it finish. */
   gate: PromiseWithResolvers<void> | null = null;
+  /** What each render writes beside its entries, which tells two renders apart. */
   stamp: () => string = () => "";
 
   renderBibliography(
@@ -499,49 +437,36 @@ function citationValue(outcome: CitationRenderOutcome) {
 
 class PandocEngineStub {
   readonly engine = new EngineStub();
-  #status: PackBinaryStatus | null = { kind: "ready", version: "3.10" };
+  #status: PandocEngineStatus = {
+    kind: "installed",
+    version: "3.10",
+    binary: { directory: "pandoc-engine", name: "pandoc.wasm" },
+  };
   readonly #events = testEvent<void>();
-  readonly binary = stubService<PackBinaryApi<CitationEngine>>("PandocEngine", {
-    current: Effect.sync(() => this.#status),
-    getEngine: Effect.suspend(() => {
-      const refusal = this.#refusal;
-      if (!refusal) return Effect.promise(() => Promise.resolve(this.engine));
-      this.setStatus(this.#afterRefusal ?? refusal);
-      return Effect.fail(
-        ManagedBinaryError.make({
-          message: `No engine: ${refusal.kind}`,
-          status: refusal,
-        }),
-      );
-    }),
-    changes: Stream.suspend(() =>
-      this.#events.stream.pipe(
-        Stream.map(() => this.#status),
-        Stream.prepend([this.#status]),
-        Stream.filter((status) => status !== null),
+  readonly binary = stubService<ManagedBinaryApi<CitationEngine>>(
+    "PandocEngine",
+    {
+      getStatus: Effect.sync(() => this.#status),
+      getEngine: Effect.promise(() => Promise.resolve(this.engine)),
+      changes: Stream.suspend(() =>
+        this.#events.stream.pipe(
+          Stream.map(() => this.#status),
+          Stream.prepend([this.#status]),
+        ),
       ),
-    ),
-  });
+    },
+  );
   readonly runSync = Effect.runSync;
   readonly runPromise = Effect.runPromise;
 
-  #refusal: ManagedBinaryError["status"] | null = null;
-  #afterRefusal: PackBinaryStatus | null = null;
-
-  refuseFirstRead(
-    refusal: ManagedBinaryError["status"],
-    after: PackBinaryStatus | null = null,
-  ): void {
-    this.#refusal = refusal;
-    this.#afterRefusal = after;
-  }
-
-  setStatus(status: PackBinaryStatus | null): void {
+  /** An install, an uninstall, or a restart: every one wakes the subscribers. */
+  setStatus(status: PandocEngineStatus): void {
     this.#status = status;
     this.#events.emit();
   }
 }
 
+/** The one database event the cache listens for: a new working client. */
 class DatabaseStub {
   readonly #events = testEvent<void>();
   readonly events = this.#events.stream.pipe(
@@ -565,6 +490,7 @@ class ZoteroPrefStub {
   }
 }
 
+/** One render cache and the stubs it reads, torn down with the test that holds it. */
 interface Harness extends AsyncDisposable {
   cache: Awaited<ReturnType<typeof bibliographyRenderFixture>>;
   engine: EngineStub;
@@ -573,26 +499,25 @@ interface Harness extends AsyncDisposable {
   zoteroPref: ZoteroPrefStub;
   settings: SettingsFixture;
   bridge: SettingsFixture["bridge"];
+  /** Every `invalidated` the cache announced. */
   invalidations: number[];
-  invalidated: Queue.Queue<void>;
   profileEvents: {
     emit(event: "changed"): void;
   };
+  /** Unavailable selected styles announced during this plugin lifecycle. */
   missingStyles: string[];
 }
 
 async function openHarness(
-  overrides: SettingsOverrides,
-  dataDir: string | undefined,
+  overrides: SettingsOverrides = {},
+  dataDir?: string,
   {
     profile,
     context,
-    invalidated,
   }: {
     profile?: BibliographyRenderFixtureOptions["profile"];
     context?: Context.Context<never>;
-    invalidated: Queue.Queue<void>;
-  },
+  } = {},
 ): Promise<Harness> {
   await using stack = new AsyncDisposableStack();
   const db = new DatabaseStub();
@@ -610,6 +535,7 @@ async function openHarness(
     await bibliographyRenderFixture(
       {
         profile: {
+          // The vault's style is the default Profile's binding in the settings.
           vaultStyleId: defaultProfileStyle,
           changes:
             profile?.changes ??
@@ -636,10 +562,9 @@ async function openHarness(
   );
 
   const invalidations: number[] = [];
-  subscribe(cache.runtime, renderInvalidated(cache), () => {
-    invalidations.push(invalidations.length + 1);
-    Queue.offerUnsafe(invalidated, undefined);
-  });
+  subscribe(cache.runtime, renderInvalidated(cache), () =>
+    invalidations.push(invalidations.length + 1),
+  );
   const missingStyles: string[] = [];
   subscribe(cache.runtime, missingStyleChanges(cache.changes), (styleId) =>
     missingStyles.push(styleId),
@@ -655,7 +580,6 @@ async function openHarness(
     settings,
     bridge: settings.bridge,
     invalidations,
-    invalidated,
     profileEvents,
     missingStyles,
     [Symbol.asyncDispose]: () => held[Symbol.asyncDispose](),
@@ -674,6 +598,7 @@ function independentXml(styleId: string, title = "Selected"): string {
 async function installStyle(...styleIds: readonly string[]): Promise<
   AsyncDisposable & {
     dataDir: string;
+    /** Rewrite one installed style, as an edit in Zotero leaves it. */
     edit(index: number, xml: string): Promise<void>;
   }
 > {
@@ -690,6 +615,7 @@ async function installStyle(...styleIds: readonly string[]): Promise<
       independentXml(styleId),
     );
   }
+  /** A whole-second timestamp, which every filesystem stores exactly. */
   let written = 1_700_000_000;
   const edit = async (index: number, xml: string): Promise<void> => {
     const path = join(stylesDir, `selected-${index}.csl`);
@@ -707,6 +633,11 @@ async function installStyle(...styleIds: readonly string[]): Promise<
 
 const DEPENDENT = "http://www.zotero.org/styles/dependent";
 
+/**
+ * One dependent style beside both independent parents it can name, so pointing
+ * it at the other parent is a single file write. Each write moves the file's
+ * timestamp on, which is what tells the resolver to read the file again.
+ */
 async function installDependent(parentId: string): Promise<
   AsyncDisposable & {
     dataDir: string;
@@ -727,6 +658,7 @@ async function installDependent(parentId: string): Promise<
     );
   }
   const path = join(stylesDir, "dependent.csl");
+  /** A whole-second timestamp, which every filesystem stores exactly. */
   let written = 1_700_000_000;
   const pointAt = async (id: string): Promise<void> => {
     await writeFile(
@@ -782,17 +714,13 @@ describe("BibliographyRenderCache", () => {
             status: "fresh",
           },
         });
-        expect([first.kind, second.kind, third.kind]).toEqual([
-          "held",
-          "held",
-          "held",
-        ]);
         if (
           first.kind !== "held" ||
           second.kind !== "held" ||
           third.kind !== "held"
-        )
-          return;
+        ) {
+          throw new Error("bibliography render missing");
+        }
         expect(first.record.value).toBe(second.record.value);
         expect(first.record.value).toBe(third.record.value);
       }),
@@ -866,6 +794,7 @@ describe("BibliographyRenderCache", () => {
         const changed = yield* Effect.promise(() =>
           cache.bridge.runPromise(cache.render(items)),
         );
+        // The same style again is no change at all.
         harness.bridge.runSync(
           updateDefaultLiteratureNoteProfileBindings(settings, {
             "citation.references-style": IEEE,
@@ -897,21 +826,21 @@ describe("BibliographyRenderCache", () => {
       }),
   );
 
-  it.effect("drops every render when the engine goes and when it comes", () =>
+  it.effect("drops every render when the engine comes or goes", () =>
     Effect.gen(function* () {
       const harness = yield* harnessOf();
       const { cache, engine, pandocEngine, invalidations } = harness;
       const items = [item("alpha")];
 
       yield* Effect.promise(() => cache.bridge.runPromise(cache.render(items)));
-      pandocEngine.setStatus({ kind: "pack-damaged" });
+      pandocEngine.setStatus({
+        kind: "installed",
+        version: "3.11",
+        binary: { directory: "pandoc-engine", name: "pandoc.wasm" },
+      });
       yield* Effect.promise(() => cache.bridge.runPromise(cache.render(items)));
-      expect(invalidations).toHaveLength(1);
-      expect(engine.requests).toHaveLength(1);
 
-      pandocEngine.setStatus({ kind: "ready", version: "3.11" });
-      yield* Effect.promise(() => cache.bridge.runPromise(cache.render(items)));
-      expect(invalidations).toHaveLength(2);
+      expect(invalidations).toHaveLength(1);
       expect(engine.requests).toHaveLength(2);
     }),
   );
@@ -922,7 +851,7 @@ describe("BibliographyRenderCache", () => {
         "citation.references-style": APA,
       });
       const { cache, engine, pandocEngine, missingStyles } = harness;
-      pandocEngine.setStatus({ kind: "pack-absent" });
+      pandocEngine.setStatus({ kind: "absent" });
 
       yield* Effect.promise(() =>
         expect(
@@ -945,11 +874,11 @@ describe("BibliographyRenderCache", () => {
       yield* Effect.promise(() =>
         expect(cache.bridge.runPromise(cache.render([]))).resolves.toEqual({
           kind: "held",
-          key: anyOf(String),
+          key: expect.any(String),
           record: {
             value: { entries: [], hasEntryMarkers: false },
             status: "fresh",
-            settled: anyOf(Promise),
+            settled: expect.any(Promise),
           },
         }),
       );
@@ -962,7 +891,7 @@ describe("BibliographyRenderCache", () => {
     () =>
       Effect.gen(function* () {
         const installed = yield* Effect.acquireDisposable(
-          Effect.promise(() => installStyle(APA)),
+          Effect.tryPromise(() => installStyle(APA)),
         );
         const harness = yield* harnessOf(
           { "citation.references-style": APA },
@@ -996,6 +925,7 @@ describe("BibliographyRenderCache", () => {
         }),
       );
       engine.fails = false;
+      // The refusal stands rather than re-running the engine on every ask.
       yield* Effect.promise(() =>
         expect(cache.bridge.runPromise(cache.render(items))).resolves.toEqual({
           kind: "unavailable",
@@ -1123,8 +1053,8 @@ describe("BibliographyRenderCache", () => {
 
       expect(settlements).toEqual([
         [
-          anyOf(String),
-          objectContaining({
+          expect.any(String),
+          expect.objectContaining({
             value: {
               entries: [
                 {
@@ -1161,8 +1091,7 @@ describe("BibliographyRenderCache", () => {
       const replacing = yield* Effect.promise(() =>
         cache.bridge.runPromise(cache.render(items)),
       );
-      expect(replacing.kind).toBe("held");
-      if (replacing.kind !== "held") return;
+      if (replacing.kind !== "held") throw new Error("Missing held render");
       yield* Effect.promise(() => replacing.record.settled);
       yield* Effect.promise(() =>
         expect(
@@ -1184,16 +1113,22 @@ describe("BibliographyRenderCache", () => {
       const harness = yield* harnessOf();
       const { cache, engine, db } = harness;
       const items = [item("alpha")];
+      // Each render names the ordinal of the engine run behind it, so the render
+      // that ends up standing is the one the entries name.
       engine.stamp = () => ` #${engine.requests.length}`;
       yield* Effect.promise(() => cache.bridge.runPromise(cache.render(items)));
 
       const gate = Promise.withResolvers<void>();
       engine.gate = gate;
       db.notifyChanged();
+      // The render that answers here is the held one; the replacement it starts
+      // is the one the second drop lands on.
       yield* Effect.promise(() => cache.bridge.runPromise(cache.render(items)));
       db.notifyChanged();
       gate.resolve();
 
+      // The superseded second render never publishes: the ask its cancellation
+      // armed is the third run, and that is the render that stands.
       yield* Effect.promise(() =>
         cache.bridge.runPromise(cache.readBibliography(items)),
       );
@@ -1252,26 +1187,22 @@ describe("BibliographyRenderCache", () => {
         );
         expect(lateMissingStyles).toEqual([APA]);
 
-        const states = yield* Queue.unbounded<{
-          locale: string | null;
-          missingStyle: string | null;
-        }>();
-        subscribe(cache.runtime, cache.changes, (state) =>
-          Queue.offerUnsafe(states, {
-            locale: state.vaultPresentation.locale,
-            missingStyle: state.missingStyle,
-          }),
+        const newMissingStyles: string[] = [];
+        subscribe(
+          cache.runtime,
+          cache.changes.pipe(
+            Stream.map((state) => state.missingStyle),
+            Stream.changes,
+            Stream.drop(1),
+            Stream.filter((style): style is string => style !== null),
+          ),
+          (styleId) => newMissingStyles.push(styleId),
         );
         harness.bridge.runSync(
           harness.settings.update({ "citation.locale": "fr-FR" }),
         );
-        const delivered: (string | null)[] = [];
-        for (;;) {
-          const state = yield* Queue.take(states);
-          delivered.push(state.missingStyle);
-          if (state.locale === "fr-FR") break;
-        }
-        expect(delivered.every((style) => style === APA)).toBe(true);
+        yield* TestClock.adjust(0);
+        expect(newMissingStyles).toEqual([]);
       }),
   );
 
@@ -1290,6 +1221,7 @@ describe("BibliographyRenderCache", () => {
       yield* Effect.promise(() =>
         cache.bridge.runPromise(cache.renderCitations(["[@alpha]"], items)),
       );
+      // The same locale again is no change at all.
       harness.bridge.runSync(settings.update({ "citation.locale": "de-DE" }));
 
       expect(invalidations).toHaveLength(1);
@@ -1305,7 +1237,7 @@ describe("BibliographyRenderCache", () => {
     () =>
       Effect.gen(function* () {
         const installed = yield* Effect.acquireDisposable(
-          Effect.promise(() => installStyle(APA)),
+          Effect.tryPromise(() => installStyle(APA)),
         );
         const harness = yield* harnessOf(
           { "citation.references-style": APA },
@@ -1326,7 +1258,7 @@ describe("BibliographyRenderCache", () => {
   it.effect("renders again when a dependent style names another parent", () =>
     Effect.gen(function* () {
       const installed = yield* Effect.acquireDisposable(
-        Effect.promise(() => installDependent(APA)),
+        Effect.tryPromise(() => installDependent(APA)),
       );
       const harness = yield* harnessOf(
         { "citation.references-style": DEPENDENT },
@@ -1348,7 +1280,7 @@ describe("BibliographyRenderCache", () => {
   it.effect("renders again when the selected style's own content changes", () =>
     Effect.gen(function* () {
       const installed = yield* Effect.acquireDisposable(
-        Effect.promise(() => installStyle(APA)),
+        Effect.tryPromise(() => installStyle(APA)),
       );
       const harness = yield* harnessOf(
         { "citation.references-style": APA },
@@ -1373,7 +1305,7 @@ describe("BibliographyRenderCache", () => {
   it.effect("holds one render per Citation Presentation", () =>
     Effect.gen(function* () {
       const installed = yield* Effect.acquireDisposable(
-        Effect.promise(() => installStyle(APA)),
+        Effect.tryPromise(() => installStyle(APA)),
       );
       const harness = yield* harnessOf(
         { "citation.references-style": APA },
@@ -1399,7 +1331,7 @@ describe("BibliographyRenderCache", () => {
   it.effect("blames the vault for its own selection alone", () =>
     Effect.gen(function* () {
       const installed = yield* Effect.acquireDisposable(
-        Effect.promise(() => installStyle(APA)),
+        Effect.tryPromise(() => installStyle(APA)),
       );
       const harness = yield* harnessOf(
         { "citation.references-style": APA },
@@ -1442,7 +1374,9 @@ describe("BibliographyRenderCache citations", () => {
       expect(engine.citationRequests).toHaveLength(1);
       expect(first.kind).toBe("held");
       expect(second.kind).toBe("held");
-      if (first.kind !== "held" || second.kind !== "held") return;
+      if (first.kind !== "held" || second.kind !== "held") {
+        throw new Error("citation render missing");
+      }
       expect(first.record.value).toBe(second.record.value);
       expect(first.record.value.map((citation) => citation.content)).toEqual([
         inlines("cite for [@alpha]"),
@@ -1496,7 +1430,7 @@ describe("BibliographyRenderCache citations", () => {
     Effect.gen(function* () {
       const harness = yield* harnessOf();
       const { cache, engine, pandocEngine } = harness;
-      pandocEngine.setStatus({ kind: "pack-absent" });
+      pandocEngine.setStatus({ kind: "absent" });
 
       yield* Effect.promise(() =>
         expect(
@@ -1515,10 +1449,13 @@ describe("BibliographyRenderCache citations", () => {
       const harness = yield* harnessOf();
       const { cache, engine } = harness;
 
-      const renderCitationsResult = yield* Effect.promise(() =>
-        cache.bridge.runPromise(cache.renderCitations([], [])),
-      );
-      expect(citationValue(renderCitationsResult)).toEqual([]);
+      expect(
+        citationValue(
+          yield* Effect.promise(() =>
+            cache.bridge.runPromise(cache.renderCitations([], [])),
+          ),
+        ),
+      ).toEqual([]);
       expect(engine.citationRequests).toHaveLength(0);
     }),
   );
@@ -1539,10 +1476,13 @@ describe("BibliographyRenderCache citations", () => {
       );
       engine.fails = false;
       db.notifyChanged();
-      const renderCitationsResult = yield* Effect.promise(() =>
-        cache.bridge.runPromise(cache.renderCitations(["[@alpha]"], items)),
-      );
-      expect(citationValue(renderCitationsResult)).not.toBeNull();
+      expect(
+        citationValue(
+          yield* Effect.promise(() =>
+            cache.bridge.runPromise(cache.renderCitations(["[@alpha]"], items)),
+          ),
+        ),
+      ).not.toBeNull();
 
       expect(engine.citationRequests).toHaveLength(2);
     }),
@@ -1555,10 +1495,9 @@ const harnessOf = Effect.fnUntraced(function* (
   profile?: BibliographyRenderFixtureOptions["profile"],
 ) {
   const context = yield* Effect.context<never>();
-  const invalidated = yield* Queue.unbounded<void>();
   return yield* Effect.acquireDisposable(
-    Effect.promise(() =>
-      openHarness(overrides, dataDir, { profile, context, invalidated }),
+    Effect.tryPromise(() =>
+      openHarness(overrides, dataDir, { profile, context }),
     ),
   );
 });

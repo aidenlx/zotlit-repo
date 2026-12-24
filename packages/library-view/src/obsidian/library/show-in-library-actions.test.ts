@@ -1,5 +1,5 @@
 import { expect, it } from "@effect/vitest";
-import { Effect, Layer, Queue } from "effect";
+import { Effect, Layer } from "effect";
 import type { CachedMetadata, Command } from "obsidian";
 
 // @vitest-environment happy-dom
@@ -23,13 +23,13 @@ function note(extension = "md"): TFile {
   return file;
 }
 
+/** The command the layer adds, over `active` carrying `frontmatter`. */
 const harness = Effect.fnUntraced(function* (
   active: TFile | null,
   frontmatter: Record<string, unknown> = { "zotero-key": "ABCD2345g42" },
 ) {
   const commands: Command[] = [];
   const shown: string[] = [];
-  const shows = yield* Queue.unbounded<string>();
   const cache: CachedMetadata = { frontmatter };
   yield* Layer.build(
     layerShowInLibraryActions.pipe(
@@ -55,18 +55,18 @@ const harness = Effect.fnUntraced(function* (
             show: (indexedKey) =>
               Effect.sync(() => {
                 shown.push(indexedKey);
-              }).pipe(Effect.andThen(Queue.offer(shows, indexedKey))),
+              }),
           }),
         ),
       ),
     ),
   );
-  return { command: commands[0]!, shown, shows };
+  return { command: commands[0]!, shown };
 });
 
 it.effect("shows the active Literature Note's Item in the Library View", () =>
   Effect.gen(function* () {
-    const { command, shown, shows } = yield* harness(note());
+    const { command, shown } = yield* harness(note());
     expect(command).toMatchObject({
       id: "show-in-library",
       name: m.command_show_in_library_name(),
@@ -75,7 +75,7 @@ it.effect("shows the active Literature Note's Item in the Library View", () =>
     expect(command.checkCallback!(true)).toBe(true);
     expect(shown).toEqual([]);
     expect(command.checkCallback!(false)).toBe(true);
-    yield* Queue.take(shows);
+    yield* Effect.yieldNow;
     expect(shown).toEqual(["ABCD2345g42"]);
   }),
 );

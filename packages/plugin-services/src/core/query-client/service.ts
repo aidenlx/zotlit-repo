@@ -1,10 +1,12 @@
-import type { Query, QueryFunction, QueryKey } from "@tanstack/query-core";
+// The one query client every Held Read is realized on, and the Held Read projection of a query's state.
+
 import {
   CancelledError,
   focusManager,
   partialMatchKey,
   QueryClient,
 } from "@tanstack/query-core";
+import type { Query, QueryFunction, QueryKey } from "@tanstack/query-core";
 import {
   Clock,
   Context,
@@ -12,51 +14,77 @@ import {
   Effect,
   Layer,
   PubSub,
-  Schema,
   Stream,
 } from "effect";
 
-import { AbortError } from "@zotlit/plugin-kernel/abort-error.ts";
+import { instantClock } from "@zotlit/plugin-kernel/effect-clock.ts";
 import { withLogCategory } from "@zotlit/plugin-kernel/effect-log.ts";
-import { instantClock } from "@zotlit/plugin-kernel/worker/effect-clock.ts";
 
+/**
+ * The answer one key holds, as one immutable snapshot: a surface reads a whole
+ * state at one instant rather than watching a record change under it.
+ *
+ * `value` is what the last successful read committed. `status` says what the
+ * read behind it is doing now — `revalidating` while a replacement runs,
+ * `failed` when the last one errored, `fresh` otherwise. `settled` follows the
+ * current or most recent read to the value it committed, or to `null` where it
+ * committed none.
+ */
 export interface Held<T> {
   readonly value: T;
   readonly status: "fresh" | "revalidating" | "failed";
   readonly settled: Promise<T | null>;
 }
 
-export class HeldReadFailed extends Schema.TaggedError<
-  HeldReadFailed,
-  { readonly brand: unique symbol }
->()("HeldReadFailed", {
-  message: Schema.String,
-  cause: Schema.Defect(),
-}) {}
-
+/**
+ * How long a key that failed is served from what it holds before the next ask
+ * reads again. Query Core marks an errored query invalidated, so without the
+ * pause a persistent fault — a broken style, a locked database — would re-run
+ * its read on every redraw.
+ */
 export const FAILURE_COOLDOWN_MILLIS = Duration.toMillis(Duration.seconds(5));
 
+/** The attempt's outcome, retained before a display caller chooses a held value. */
 type ReadResult<T> =
   | { kind: "value"; value: T }
   | { kind: "failed"; error: unknown; held: T | null; cooldown: boolean }
   | { kind: "cancelled"; held: T | null }
   | { kind: "released" };
 
+/** What one key prefix's owner is told about the reads under it. */
 export interface HeldReadEvents<T> {
+  /** A read committed a value that is not the one the key held. */
   changed?: (key: QueryKey) => void;
+  /** A read committed, including an equal or a failed one. */
   settled: (key: QueryKey, held: Held<T> | null) => void;
 }
 
+/** The last settlement, with its immutable Held Read snapshot. */
 export interface HeldReadChange {
   readonly key: QueryKey;
   readonly held: Held<unknown> | null;
   readonly changed: boolean;
 }
 
+/**
+ * Holds the plugin's one `QueryClient` — the engine every Held Read owner reads
+ * and invalidates through, which serves the old answer while a fresh read
+ * replaces it.
+ *
+ * Citation Lookup views observe their requested answers. The client attaches
+ * no window-focus or online listener and is never mounted. Owners request
+ * refreshes explicitly and set retention for their own key prefix.
+ *
+ * Owners namespace their keys, set their retention and their semantic equality
+ * through {@link QueryClient.setQueryDefaults}, and drop what they hold through
+ * {@link QueryClients}, which cancels the in-flight reads first
+ * so a superseded read never publishes.
+ */
 export class QueryClients extends Context.Service<
   QueryClients,
   {
     readonly client: QueryClient;
+    /** Each settlement, in order, from when the consumer attaches. */
     readonly changes: Stream.Stream<HeldReadChange>;
     invalidate(key: QueryKey): Effect.Effect<void>;
     update<T>(key: QueryKey, next: (held: T) => T): Effect.Effect<void>;
@@ -67,7 +95,7 @@ export class QueryClients extends Context.Service<
     readFresh<T>(
       key: QueryKey,
       queryFn: QueryFunction<T>,
-    ): Effect.Effect<T, HeldReadFailed | AbortError>;
+    ): Effect.Effect<T, unknown>;
     watch<T>(
       prefix: QueryKey,
       on: HeldReadEvents<T>,
@@ -75,25 +103,28 @@ export class QueryClients extends Context.Service<
   }
 >()("zotlit/query-client/QueryClients") {}
 
-const isQueryKey = (value: unknown): value is QueryKey => Array.isArray(value);
-
 const makeQueryClients = Effect.gen(function* () {
-  const clock = yield* Clock.Clock;
-  const now = instantClock(clock);
-  const context = yield* Effect.context<never>();
-  const run = Effect.runSyncWith(context);
+  const now = instantClock(yield* Clock.Clock);
+  const run = Effect.runSyncWith(yield* Effect.context<never>());
   let closed = false;
   const settlements = yield* PubSub.unbounded<HeldReadChange>();
+  // Query Core's errorUpdatedAt uses wall time. Keep both ends of this
+  // cooldown on the layer's Clock, including when that Clock starts at zero.
   const failures = new Map<string, number>();
   const watchers = new Set<() => void>();
   const client = yield* Effect.acquireRelease(
     Effect.sync(() => {
+      // Waiting local mutations must also run while the window is hidden.
       focusManager.setFocused(true);
       return new QueryClient({
         defaultOptions: {
           queries: {
+            // A held value goes stale by invalidation alone: an owner knows what
+            // makes its reads stale, and no clock does.
             staleTime: Infinity,
             retry: false,
+            // Every read is local — a vault file, a Zotero database, a Pandoc
+            // render — so none of them waits for an online event.
             networkMode: "always",
             refetchOnWindowFocus: false,
             refetchOnReconnect: false,
@@ -108,6 +139,19 @@ const makeQueryClients = Effect.gen(function* () {
       }),
   );
 
+  /**
+   * Marks stale what every key under one prefix holds, cancelling the reads
+   * running for them first: Query Core commits an in-flight result and clears
+   * the stale mark, so a read that answered the state before the drop would
+   * otherwise stand as the current answer. Every reader of a cancelled read,
+   * the one that started it and the ones that joined it alike, asks again.
+   *
+   * The drop also ends the failure cooldown of a key that errored: the caller
+   * knows the inputs moved, so the next ask reads at once instead of waiting
+   * out a pause meant for a fault that nothing has answered.
+   *
+   * @param queryKey the key, or the prefix of the keys, to mark stale.
+   */
   const invalidate = Effect.fn("QueryClients.invalidate")(
     (queryKey: QueryKey) =>
       Effect.sync(() => {
@@ -121,6 +165,16 @@ const makeQueryClients = Effect.gen(function* () {
       }),
   );
 
+  /**
+   * Replaces what one key holds, for an owner that learned the new value
+   * without reading again — a write whose own answer already carries it.
+   *
+   * A key the cache holds nothing for is left alone: there is no value to
+   * replace, and the first read of that key answers it.
+   *
+   * @param key the key whose held value moves.
+   * @param next what the held value becomes.
+   */
   const update = Effect.fn("QueryClients.update")(
     <T>(key: QueryKey, next: (held: T) => T) =>
       Effect.sync(() => {
@@ -132,15 +186,27 @@ const makeQueryClients = Effect.gen(function* () {
       }),
   );
 
+  /**
+   * Every key under one prefix that the cache holds a read for, so an owner can
+   * name what it just dropped without walking the cache itself.
+   *
+   * @param prefix the key prefix to enumerate.
+   */
   const keysUnder = Effect.fn("QueryClients.keysUnder")((prefix: QueryKey) =>
-    Effect.sync(() =>
-      client
+    Effect.sync(() => {
+      return client
         .getQueryCache()
         .findAll({ queryKey: prefix })
-        .map((query) => query.queryKey),
-    ),
+        .map((query) => query.queryKey);
+    }),
   );
 
+  /**
+   * What one key holds right now, for a caller that cannot wait — an editor
+   * builds its decorations synchronously.
+   *
+   * @returns null while no read has committed a value for the key.
+   */
   function peekValue<T>(key: QueryKey): Held<T> | null {
     const query = client
       .getQueryCache()
@@ -159,6 +225,16 @@ const makeQueryClients = Effect.gen(function* () {
     };
   }
 
+  /**
+   * Reads one key and joins a read already running for it, which is what makes
+   * one read answer every surface that asks for the same key at once.
+   *
+   * A key whose last read errored is served from what it holds for
+   * {@link FAILURE_COOLDOWN_MILLIS} without reading again. A read an invalidation
+   * cancelled is asked once more, so a cancellation is never an answer.
+   *
+   * @returns the value the read committed, or null where it failed.
+   */
   const ask = Effect.fn("QueryClients.ask")(function* <T>(
     key: QueryKey,
     queryFn: QueryFunction<T>,
@@ -168,6 +244,18 @@ const makeQueryClients = Effect.gen(function* () {
     return result.kind === "failed" && result.cooldown ? result.held : null;
   });
 
+  /**
+   * Reads one key through to the value that stands, asking again where an
+   * invalidation cancelled the read this joined, and answering a failed read
+   * with what the key still holds — a surface keeps its last answer on screen
+   * rather than dropping to nothing.
+   *
+   * Interrupting the read ends this wait, not the shared read: the read runs
+   * on for every other caller that joined it.
+   *
+   * @returns the settled value, what the key still holds where the read failed,
+   *   or null where it holds nothing.
+   */
   const read = Effect.fn("QueryClients.read")(function* <T>(
     key: QueryKey,
     queryFn: QueryFunction<T>,
@@ -177,32 +265,44 @@ const makeQueryClients = Effect.gen(function* () {
     return result.kind === "released" ? null : result.held;
   });
 
+  /**
+   * Reads a dependency for composition. A failed dependency stays failed in
+   * the parent Held Read instead of committing stale input as fresh output.
+   *
+   * Shares joining, cooldown and cancellation with {@link read}; the original
+   * error rejects even during cooldown. Removal or disposal rejects with
+   * AbortError. Interrupting the caller ends its wait alone.
+   */
   const readFresh = Effect.fn("QueryClients.readFresh")(function* <T>(
     key: QueryKey,
     queryFn: QueryFunction<T>,
-  ): Effect.fn.Return<T, HeldReadFailed | AbortError> {
+  ): Effect.fn.Return<T, unknown> {
     const result = yield* settle(key, queryFn);
     if (result.kind === "value") return result.value;
-    if (result.kind === "failed")
-      return yield* HeldReadFailed.make({
-        message: Error.isError(result.error)
-          ? result.error.message
-          : String(result.error),
-        cause: result.error,
-      });
-    return yield* Effect.fail(new AbortError(`Held read ${result.kind}`));
+    if (result.kind === "failed") return yield* Effect.fail(result.error);
+    return yield* Effect.fail(
+      new DOMException(`Held read ${result.kind}`, "AbortError"),
+    );
   });
 
+  /**
+   * Reports what the reads under one key prefix commit, which is how an owner
+   * rebuilds its own `changed` and `settled` events. Query Core delivers cache
+   * events synchronously, so an owner re-emits them inline.
+   *
+   * @param prefix the key prefix whose reads this owner answers for.
+   * @param on what each settlement under that prefix is reported through.
+   * @returns the unsubscribe the owner holds for its lifetime.
+   */
   const watch = Effect.fn("QueryClients.watch")(
     <T>(prefix: QueryKey, on: HeldReadEvents<T>) =>
       Effect.sync(() => {
         if (closed) return () => {};
+        /** What each key held when its running read started, by query hash. */
         const holding = new Map<string, unknown>();
         const unsubscribe = client.getQueryCache().subscribe((event) => {
-          const { queryHash } = event.query;
-          const queryKey: unknown = event.query.queryKey;
-          if (!isQueryKey(queryKey) || !partialMatchKey(queryKey, prefix))
-            return;
+          if (!partialMatchKey(event.query.queryKey, prefix)) return;
+          const { queryHash, queryKey } = event.query;
           if (event.type === "removed") {
             holding.delete(queryHash);
             return;
@@ -213,6 +313,8 @@ const makeQueryClients = Effect.gen(function* () {
               holding.set(queryHash, event.query.state.data);
               return;
             case "success": {
+              // Semantic equality is structural sharing, so an equal value is the
+              // very value the key already held and changes nothing on screen.
               const held = holding.get(queryHash);
               holding.delete(queryHash);
               if (held !== event.query.state.data) on.changed?.(queryKey);
@@ -236,6 +338,13 @@ const makeQueryClients = Effect.gen(function* () {
       }),
   );
 
+  /**
+   * One ask, and one more where an invalidation cancelled the read this joined:
+   * that second ask reads what the invalidation asked for.
+   *
+   * Each attempt belongs to the same query lifetime. A later query using the
+   * same key is a separate read, and disposal ends every lifetime.
+   */
   const settle = Effect.fn("QueryClients.settle")(function* <T>(
     key: QueryKey,
     queryFn: QueryFunction<T>,
@@ -246,6 +355,8 @@ const makeQueryClients = Effect.gen(function* () {
     const query = cache.find({ queryKey: key, exact: true });
     const released = () =>
       closed || cache.find({ queryKey: key, exact: true }) !== query;
+    // `fetch` settles a failed or cancelled read as a value and never
+    // rejects, so a rejection here is a defect.
     const joined = yield* Effect.promise(() => reading);
     if (released()) return { kind: "released" };
     if (joined.kind !== "cancelled") return joined;
@@ -256,6 +367,16 @@ const makeQueryClients = Effect.gen(function* () {
     return released() ? { kind: "released" } : retried;
   }, withLogCategory("query-client"));
 
+  /**
+   * One ask, with the failure cooldown in front of it.
+   *
+   * A read the client released — disposal, or a key removed because the file it
+   * names is gone — is cancelled silently, and answers nothing rather than
+   * arming an ask the released client would run again.
+   *
+   * Keeps failure and held data together so composition and display share the
+   * same attempt without sharing their error policy.
+   */
   function fetch<T>(
     key: QueryKey,
     queryFn: QueryFunction<T>,
@@ -286,7 +407,10 @@ const makeQueryClients = Effect.gen(function* () {
         cooldown: true,
       });
     }
-    return client.query<T>({ queryKey: key, queryFn }).then(
+    return client.fetchQuery<T>({ queryKey: key, queryFn }).then(
+      // A read the invalidation reverted resolves with the value it reverted
+      // to, and the stale mark it left is what tells that value apart from one
+      // this read committed.
       () => {
         const settled = client.getQueryState<T>(key);
         if (settled === undefined) return { kind: "released" };
@@ -309,6 +433,8 @@ const makeQueryClients = Effect.gen(function* () {
       },
     );
   }
+  // Query Core emits synchronously. Capture the clock and snapshot before
+  // handing a settlement to either the Stream or an inline legacy watcher.
   yield* Effect.acquireRelease(
     Effect.sync(() =>
       client.getQueryCache().subscribe((event) => {
@@ -344,7 +470,9 @@ const makeQueryClients = Effect.gen(function* () {
   );
 
   const peek = Effect.fn("QueryClients.peek")(<T>(key: QueryKey) =>
-    Effect.sync(() => peekValue<T>(key)),
+    Effect.sync(() => {
+      return peekValue<T>(key);
+    }),
   );
   return QueryClients.of({
     client,
@@ -362,6 +490,7 @@ const makeQueryClients = Effect.gen(function* () {
 
 export const layerQueryClients = Layer.effect(QueryClients, makeQueryClients);
 
+/** The current or most recent read of `query`, as the value it commits. */
 function settledValue<T>(query: Query<T>): Promise<T | null> {
   const reading = query.promise;
   if (reading !== undefined)

@@ -1,5 +1,6 @@
 import { it } from "@effect/vitest";
 import { Effect, Layer } from "effect";
+import { TFile } from "obsidian";
 import type {
   App,
   FileManager as FileManagerApi,
@@ -7,7 +8,6 @@ import type {
   Vault as VaultApi,
   Workspace as WorkspaceApi,
 } from "obsidian";
-import { TFile } from "obsidian";
 import { expect, vi } from "vitest";
 
 import { stubService } from "@zotlit/plugin-kernel/__fixtures__/service-stub.ts";
@@ -116,15 +116,12 @@ it.effect(
 it.effect("forwards subpath and alias to Obsidian's generateMarkdownLink", () =>
   Effect.gen(function* () {
     const files = yield* over(new MemoryFileManager());
-    const generateMarkdownLink = yield* files.generateMarkdownLink(
-      file("a.md"),
-      "b.md",
-      {
+    expect(
+      yield* files.generateMarkdownLink(file("a.md"), "b.md", {
         subpath: "#h",
         alias: "A",
-      },
-    );
-    expect(generateMarkdownLink).toBe("[[a.md#h|A]]");
+      }),
+    ).toBe("[[a.md#h|A]]");
   }),
 );
 
@@ -133,9 +130,9 @@ it.effect("asks Obsidian for an attachment's free path", () =>
     const source = new MemoryFileManager();
     const ask = vi.spyOn(source, "getAvailablePathForAttachment");
     const files = yield* over(source);
-    const availablePathForAttachment =
-      yield* files.getAvailablePathForAttachment("image.png", "notes/a.md");
-    expect(availablePathForAttachment).toBe("image.png");
+    expect(
+      yield* files.getAvailablePathForAttachment("image.png", "notes/a.md"),
+    ).toBe("image.png");
     expect(ask).toHaveBeenCalledExactlyOnceWith("image.png", "notes/a.md");
   }),
 );
@@ -146,11 +143,12 @@ it.effect("fails a rejected attachment path with VaultError on the note", () =>
     const cause = new Error("Folder is not writable");
     vi.spyOn(source, "getAvailablePathForAttachment").mockRejectedValue(cause);
     const files = yield* over(source);
-    const error = yield* Effect.flip(
-      files.getAvailablePathForAttachment("image.png", "notes/a.md"),
-    );
-    expect(error).toEqual(
-      VaultError.make({
+    expect(
+      yield* Effect.flip(
+        files.getAvailablePathForAttachment("image.png", "notes/a.md"),
+      ),
+    ).toEqual(
+      new VaultError({
         operation: "getAvailablePathForAttachment",
         path: "notes/a.md",
         message: "Folder is not writable",
@@ -174,7 +172,7 @@ it.effect(
       const files = yield* over(source);
       const error = yield* Effect.flip(files.renameFile(file("a.md"), "b.md"));
       expect(error).toEqual(
-        VaultError.make({
+        new VaultError({
           operation: "renameFile",
           path: "a.md",
           message: "Destination file already exists!",
@@ -194,9 +192,8 @@ it.effect("moves a file to the trash through trashFile", () =>
 
     const cause = new Error("File is locked");
     source.failNext = cause;
-    const error = yield* Effect.flip(files.trashFile(note));
-    expect(error).toEqual(
-      VaultError.make({
+    expect(yield* Effect.flip(files.trashFile(note))).toEqual(
+      new VaultError({
         operation: "trashFile",
         path: "a.md",
         message: "File is locked",
@@ -254,6 +251,7 @@ it.effect("reads the live layer's file manager from ObsidianApp", () =>
   }),
 );
 
+// Test hosts that never touch the file manager stub no `fileManager`.
 it.effect("builds over a test host's app that has no file manager", () =>
   Effect.gen(function* () {
     const app = stubService<App>("App", {

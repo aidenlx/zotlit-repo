@@ -21,8 +21,8 @@
 <p>
   <a href="https://github.com/aidenlx/zotlit/stargazers"><img alt="GitHub stars" src="https://custom-icon-badges.demolab.com/github/stars/aidenlx/zotlit"></a>
   <a href="LICENSE"><img alt="License" src="https://custom-icon-badges.demolab.com/github/license/aidenlx/zotlit?logo=law&logoColor=white"></a>
-  <a href="https://zotlit.com/docs/install-zotlit"><img alt="Obsidian plugin version" src="https://custom-icon-badges.demolab.com/badge/dynamic/json?query=%24.version&url=https%3A%2F%2Fraw.githubusercontent.com%2Faidenlx%2Fzotlit-repo%2Fmain%2Fapps%2Fobsidian%2Fpackage.json&label=obsidian%20plugin&logo=obsidian&logoColor=white&color=8b6cef"></a>
-  <a href="https://zotlit.com/docs/install-companion"><img alt="Zotero companion version" src="https://custom-icon-badges.demolab.com/badge/dynamic/json?query=%24.version&url=https%3A%2F%2Fraw.githubusercontent.com%2Faidenlx%2Fzotlit-repo%2Fmain%2Fapps%2Fzotero%2Fpackage.json&label=zotero%20companion&logo=zotero-32&color=bc3a3c"></a>
+  <a href="https://zotlit.com/docs/install-zotlit"><img alt="Obsidian plugin version" src="https://custom-icon-badges.demolab.com/badge/dynamic/json?query=%24.version&url=https%3A%2F%2Fraw.githubusercontent.com%2Faidenlx%2Fzotlit%2Fmain%2Fmanifest.json&label=obsidian%20plugin&logo=obsidian&logoColor=white&color=8b6cef"></a>
+  <a href="https://zotlit.com/docs/install-companion"><img alt="Zotero companion version" src="https://custom-icon-badges.demolab.com/badge/dynamic/json?query=%24.addons%5B%27zotlit%40aidenlx.site%27%5D.updates%5B0%5D.version&url=https%3A%2F%2Fgithub.com%2Faidenlx%2Fzotlit%2Freleases%2Fdownload%2Fzotero-release%2Fupdate.json&label=zotero%20companion&logo=zotero-32&color=bc3a3c"></a>
 </p>
 
 <p>
@@ -33,8 +33,6 @@
 
 > [!WARNING]
 > **Update the Obsidian installer first.** ZotLit needs Obsidian 1.15.1 or newer, and the **installer version** must be 1.13.4 or newer. Obsidian's in-app update does not replace the installer. Check yours in **Settings → About**.
->
-> On a phone or tablet, ZotLit reads the Zotero online library and needs Android System WebView 133 or iOS 18.6 or newer.
 >
 > If the installer is older, ZotLit does not load. Obsidian shows _Failed to load plugin "zotlit"_, and the developer console shows a `SyntaxError`.
 >
@@ -53,7 +51,7 @@ ZotLit lets Zotero manage your papers, PDFs, and annotations, and keeps Obsidian
 | ---------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | **Library View**             | Browse your Zotero collections and tags in an Obsidian tab. Select a paper to see its abstract, its PDF, and how many highlights you made in each color.                                                                               |
 | **ZotLit Query**             | Ask questions of your Zotero library without leaving Obsidian: every highlight in a collection, the papers from one journal, the papers tagged for a chapter. See the answers as tables, cards, or lists, and add columns of your own. |
-| **PDF reader**               | Read a paper beside your draft. With Zotero 10, the highlights and comments you make in Obsidian save to Zotero and sync to your other devices.                                                                                        |
+| **PDF reader**               | Read a paper beside your draft. With Zotero 10 or later, the highlights and comments you make in Obsidian save to Zotero and sync to your other devices.                                                                               |
 | **Annotation view**          | See all of a paper's highlights in one list beside the PDF. Drag one into your note, and it becomes a quote that links back to its page.                                                                                               |
 | **Literature notes**         | Create a note for a paper in one step, with its details, your highlights, and a link back to Zotero.                                                                                                                                   |
 | **Citations**                | Cite as you type, and see the reference list in your citation style, such as APA or Chicago, as you write.                                                                                                                             |
@@ -102,6 +100,6 @@ Ask questions, report bugs, or suggest features on the [ZotLit forum](https://fo
 
 <div align="center">
 
-[AGPL-3.0-or-later](LICENSE) · [Trademarks](TRADEMARKS.md) · [Contributing](CONTRIBUTING.md) · [Credits](https://zotlit.com/docs/credits) · Not affiliated with Obsidian or Zotero
+[AGPL-3.0-or-later](LICENSE) · [Credits](https://zotlit.com/docs/credits) · Not affiliated with Obsidian or Zotero
 
 </div>

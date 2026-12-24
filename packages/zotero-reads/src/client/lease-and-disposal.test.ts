@@ -69,6 +69,7 @@ it.effect(
     }),
 );
 
+// Both state and discrete-event subscriptions must attach synchronously.
 it.effect("keeps throwing state and event listeners subscribed", () =>
   Effect.gen(function* () {
     const { open } = memoryOpener(seed);
@@ -95,10 +96,8 @@ it.effect("keeps throwing state and event listeners subscribed", () =>
     const first = service.bridge.runPromise(service.refresh);
     const second = service.bridge.runPromise(service.refresh);
     yield* Effect.promise(() => Promise.all([first, second]));
-    const item = yield* Queue.take(states);
-    expect(item).toBe("ready");
-    const secondState = yield* Queue.take(states);
-    expect(secondState).toBe("ready");
+    expect(yield* Queue.take(states)).toBe("ready");
+    expect(yield* Queue.take(states)).toBe("ready");
     expect(requests).toEqual(["refresh", "refresh"]);
     stop();
     stop();
@@ -121,14 +120,14 @@ it.effect(
         Stream.filter(service.changes, (state) => state.state === "ready"),
       );
       yield* runtime.disposeEffect;
-      const current = yield* service.current;
-      expect(current).toMatchObject({
+      expect(yield* service.current).toMatchObject({
         state: "ready",
         error: null,
         moved: false,
       });
-      const exit = yield* Effect.exit(service.refresh);
-      expect(exit).toEqual(Exit.void);
+      for (const operation of [service.notifyExternalChange, service.refresh]) {
+        expect(yield* Effect.exit(operation)).toEqual(Exit.void);
+      }
       yield* Effect.promise(() =>
         expect(service.acquireRead()).rejects.toBeInstanceOf(DbUnavailable),
       );

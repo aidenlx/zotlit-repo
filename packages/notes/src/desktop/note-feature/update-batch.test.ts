@@ -4,12 +4,12 @@ import type {
   BatchProfileChoice,
   FlatGroupDef,
 } from "#desktop/batch/modal/index.ts";
-import type { BatchManifest } from "#desktop/batch/modal/types.ts";
 import type { NoteImportView } from "#desktop/note-import/view.ts";
 import type { BatchRunControls } from "#obsidian/batch/batch-run.ts";
 import type { ProfileReader } from "#obsidian/profile/service.ts";
 import { it } from "@effect/vitest";
 import {
+  Cause,
   DateTime,
   Deferred,
   Effect,
@@ -21,8 +21,8 @@ import {
   Stream,
 } from "effect";
 import { TestClock } from "effect/testing";
-import type { App } from "obsidian";
 import { TFile } from "obsidian";
+import type { App } from "obsidian";
 import { beforeEach, describe, expect, vi } from "vitest";
 
 import { excerptReuseProbe } from "@zotlit/annotations/__fixtures__/excerpt-image/reuse.ts";
@@ -52,17 +52,12 @@ import type { AttachmentImportBatch } from "@zotlit/plugin-services/desktop/atta
 import { LibraryScope } from "@zotlit/plugin-services/obsidian/library-scope/service.ts";
 import { NoteIndex } from "@zotlit/plugin-services/obsidian/note-index/service.ts";
 import { PluginSettings } from "@zotlit/plugin-services/obsidian/settings/service.ts";
-import { objectContaining } from "@zotlit/shared/__fixtures__/matchers";
-import { cannotFail } from "@zotlit/shared/cannot-fail";
 import {
   inProcessReadsService,
   recordCalls,
   sharedClientOpener,
 } from "@zotlit/zotero-reads/__fixtures__/in-process.ts";
-import {
-  overridingClient,
-  readsAnswering,
-} from "@zotlit/zotero-reads/__fixtures__/reads.ts";
+import { readsAnswering } from "@zotlit/zotero-reads/__fixtures__/reads.ts";
 import type { TestReads } from "@zotlit/zotero-reads/__fixtures__/reads.ts";
 import { ZoteroReads } from "@zotlit/zotero-reads/client/service.ts";
 import type { ZoteroReadsState } from "@zotlit/zotero-reads/client/service.ts";
@@ -86,12 +81,6 @@ import type {
   UpdateResult,
 } from "./operations.ts";
 import { layerNoteFeature, NoteFeature } from "./service.ts";
-import type {
-  BatchUpdateOptions,
-  BatchUpdatePorts,
-  BatchUpdateResult,
-  BatchUpdateServices,
-} from "./update-batch.ts";
 import {
   batchCreateOutcome,
   BatchCreateRefusedError,
@@ -99,6 +88,12 @@ import {
   batchUpdateResultNotice,
   runBatchUpdate as runBatchUpdateEffect,
   runBatchUpdateAll as runBatchUpdateAllEffect,
+} from "./update-batch.ts";
+import type {
+  BatchUpdateOptions,
+  BatchUpdatePorts,
+  BatchUpdateResult,
+  BatchUpdateServices,
 } from "./update-batch.ts";
 import { batchUpdateNotices } from "./update-single.ts";
 
@@ -110,10 +105,33 @@ import { InertTemplateError } from "#core/template/errors.ts";
 import { NoteWriteAborted } from "#obsidian/note-feature/errors.ts";
 import { Profile } from "#obsidian/profile/service.ts";
 
+/** Captured options of every batch modal the runner opened via its view port. */
 const openedModals: BatchModalOptions[] = [];
+/** The Profile picker's answer when the user closes it. */
 const noProfile: ProfileSelector | undefined = undefined;
 const pickerClosed = Effect.succeed(noProfile);
+/** The view port's Profile picker; controlled per Profile-choice test. */
 const chooseProfile = vi.fn<NoteImportView["chooseProfile"]>();
+
+// Stub only the DOM-bound manifest so classify/run drive the real batch-run
+// mechanics headlessly; classification runs inside the modal, which never
+// opens here.
+vi.mock("#desktop/batch/modal/index.ts", () => {
+  class FlatManifest {
+    readonly options: any;
+
+    constructor(options: any) {
+      this.options = options;
+    }
+    get counts() {
+      return {
+        actionable: this.options.tasks.length,
+        notFound: this.options.notFound.length,
+      };
+    }
+  }
+  return { FlatManifest };
+});
 
 const COLLECTION = "ABCD2345";
 
@@ -126,6 +144,7 @@ const PERSONAL_LIBRARY: Library = {
   name: null,
 };
 
+/** A group whose local id sorts before the personal library's own row order. */
 const GROUP_LIBRARY: Library = {
   libraryID: 12,
   version: 0,
@@ -157,9 +176,14 @@ function scopeOf(
 
 let currentScope: ResolvedLibraryScope = scopeOf([PERSONAL_LIBRARY]);
 
+/**
+ * Answers `ItemsByIndexedKeys` at the interface: every key `ITEM<n>`, or
+ * `ITEM<n>g<groupID>`, names item `n`. The item shape stays partial, as the stubbed note writes need.
+ */
 function itemsAtInterface(client: ZoteroReadsClient): ZoteroReadsClient {
-  return overridingClient(client, {
-    ItemsByIndexedKeys: ({ indexedKeys }: { indexedKeys: string[] }) =>
+  return {
+    ...client,
+    ItemsByIndexedKeys: (({ indexedKeys }: { indexedKeys: string[] }) =>
       Effect.succeed(
         new Map(
           indexedKeys.map((indexedKey) => [
@@ -170,8 +194,8 @@ function itemsAtInterface(client: ZoteroReadsClient): ZoteroReadsClient {
             } as Item,
           ]),
         ),
-      ),
-  });
+      )) as unknown as ZoteroReadsClient["ItemsByIndexedKeys"],
+  };
 }
 
 function creationPlans(
@@ -189,6 +213,10 @@ function creationPlans(
   );
 }
 
+/**
+ * The Zotero database each case seeds: My Library, the Reading group's
+ * library 12, and an empty collection `COLLECTION` in My Library.
+ */
 let db: NodeDatabaseClient;
 
 function seedDatabase(): NodeDatabaseClient {
@@ -207,6 +235,10 @@ function seedDatabase(): NodeDatabaseClient {
   return client;
 }
 
+/**
+ * Live items `ITEM<n>` titled `Item <n>`, each in its library. A lower id
+ * is modified later, so a library lists its items in ascending id order.
+ */
 function itemsIn(byLibrary: ReadonlyMap<number, number>): void {
   for (const [itemID, libraryID] of byLibrary) {
     const modified = DateTime.formatIso(
@@ -225,6 +257,7 @@ function itemsIn(byLibrary: ReadonlyMap<number, number>): void {
   }
 }
 
+/** Put items in the collection `COLLECTION` of `libraryID`, creating it there. */
 function collectionHolds(libraryID: number, itemIDs: readonly number[]): void {
   db.$client.exec(`
     delete from collections where libraryID = ${libraryID};
@@ -234,14 +267,21 @@ function collectionHolds(libraryID: number, itemIDs: readonly number[]): void {
   `);
 }
 
+/** {@link db} and the read services the current case opened over it. */
 let caseResources: AsyncDisposableStack;
 
+/**
+ * The values a case sets: the plugin services' answers, which the runtime
+ * reads from here at the time of each call, and Note Feature's note writes.
+ */
 interface UpdateDeps {
   profile: ProfileReader;
   zoteroReads: TestReads;
   dbState: ZoteroReadsState["state"];
+  /** The Snapshot the runners open; the case's reads by default. */
   snapshot: ZoteroReads["Service"]["snapshot"];
   settings: Pick<PluginSettings["Service"], "current" | "update">;
+  /** The Note Feature members the runners call; a case may replace one. */
   noteFeature: Pick<
     NoteFeature["Service"],
     | "reportExcerptImages"
@@ -254,6 +294,7 @@ interface UpdateDeps {
     whenIndexed(): Promise<void>;
     getNotesByItemKey(indexedKey: string): TFile[];
   };
+  /** The plugin services the runners read, answering from these values. */
   layer: Layer.Layer<BatchUpdateServices>;
 }
 
@@ -301,7 +342,9 @@ function makeDeps(
       }),
       noteFeature
         ? Layer.suspend(() => noteFeature(deps))
-        : Layer.mock(NoteFeature, {
+        : // Each call reads the member as it is then, so a case may replace a
+          // member after the layer is built.
+          Layer.mock(NoteFeature, {
             reportExcerptImages: (summary) =>
               deps.noteFeature.reportExcerptImages(summary),
             createNote: (item, options) =>
@@ -313,6 +356,7 @@ function makeDeps(
             planCreations: (indexedKeys, sources) =>
               deps.noteFeature.planCreations(indexedKeys, sources),
           }),
+      // Only the one-item path reads them, and no case here reaches it.
       Layer.mock(MetadataCache, {}),
       Layer.mock(Workspace, {}),
       Layer.mock(NoteIndex, {
@@ -331,19 +375,13 @@ function makeDeps(
           Effect.sync(() => deps.profile.resolveProfile(selector)),
         profileOf: (file) => Effect.sync(() => deps.profile.profileOf(file)),
       }),
+      // Only the real Profile picker reads it; the fake view does not.
       Layer.mock(ZoteroPref, {}),
       Layer.mock(ZoteroReads, {
         current: Effect.sync(() =>
           stubService<ZoteroReadsState>("ZoteroReadsState", {
             state: deps.dbState,
           }),
-        ),
-        changes: Stream.fromEffect(
-          Effect.sync(() =>
-            stubService<ZoteroReadsState>("ZoteroReadsState", {
-              state: deps.dbState,
-            }),
-          ),
         ),
         reads: zoteroReads.reads,
         snapshot: Effect.suspend(() => deps.snapshot),
@@ -353,6 +391,10 @@ function makeDeps(
   return deps;
 }
 
+/**
+ * The ports a case's runs take: the view port fakes, and `bridge` for the
+ * modal's callbacks.
+ */
 function portsOf(
   deps: UpdateDeps,
   bridge: BatchUpdatePorts["bridge"],
@@ -369,6 +411,11 @@ function portsOf(
   };
 }
 
+/**
+ * {@link runBatchUpdateEffect} on the case's services. The modal's callbacks
+ * run through a bridge over the case's Scope, so the case's end, or `bridge`
+ * when given, is the unload.
+ */
 const runBatchUpdate = Effect.fnUntraced(function* (
   deps: UpdateDeps,
   itemIDs: readonly number[],
@@ -384,41 +431,18 @@ const runBatchUpdate = Effect.fnUntraced(function* (
   ).pipe(Effect.provide(deps.layer));
 });
 
+/** {@link runBatchUpdateAllEffect} on the case's services. */
 const runBatchUpdateAll = Effect.fnUntraced(function* (
   deps: UpdateDeps,
   options?: Parameters<typeof runBatchUpdateAllEffect>[1],
 ) {
-  const scopedBridgeResult = yield* scopedBridge;
   return yield* runBatchUpdateAllEffect(
-    portsOf(deps, scopedBridgeResult),
+    portsOf(deps, yield* scopedBridge),
     options,
   ).pipe(Effect.provide(deps.layer));
 });
 
-interface ClassifiedManifest {
-  counts: { actionable: number; notFound: number };
-  options: {
-    tasks: { id: number; kind: string; path?: string; profile?: string }[];
-    groups: FlatGroupDef[];
-    notFound: unknown[];
-    upToDate: { itemID: number }[];
-    upToDateHeader?: (args: { count: number }) => string;
-    kept: unknown[];
-    profileChoices: BatchProfileChoice[];
-  };
-}
-
-function classifiedOf(manifest: BatchManifest): ClassifiedManifest {
-  if (!("options" in manifest))
-    throw new Error("the manifest holds no options");
-  return {
-    get counts() {
-      return manifest.counts;
-    },
-    options: manifest.options as ClassifiedManifest["options"],
-  };
-}
-
+/** Drive the last opened modal's loading phase and return its manifest options. */
 async function classifyLastModal(): Promise<{
   tasks: { id: number; kind: string }[];
   groups: FlatGroupDef[];
@@ -428,12 +452,10 @@ async function classifyLastModal(): Promise<{
 }> {
   const opts = openedModals.at(-1);
   if (!opts) throw new Error("no modal was opened");
-  const manifest = classifiedOf(
-    await opts.onClassify({
-      onProgress: vi.fn(),
-      signal: new AbortController().signal,
-    }),
-  );
+  const manifest = (await opts.onClassify({
+    onProgress: vi.fn(),
+    signal: new AbortController().signal,
+  })) as unknown as { options: any };
   return {
     tasks: manifest.options.tasks,
     groups: manifest.options.groups,
@@ -455,6 +477,7 @@ beforeEach(() => {
   return () => caseResources.disposeAsync();
 });
 
+/** The libraries (and collection keys) a run's scope read asked for. */
 function scopeReads() {
   const recorded = recordCalls(["ScopeItemIDs"]);
   return {
@@ -471,26 +494,30 @@ function scopeReads() {
   };
 }
 
+/**
+ * A client whose DisplayRefs stream sends its first slice and then waits until
+ * it is interrupted, which `onInterrupt` hears.
+ */
 function stallAfterFirstSlice(onInterrupt: () => void) {
-  return (client: ZoteroReadsClient): ZoteroReadsClient => {
-    const displayRefs = client.DisplayRefs as (
-      payload: object,
-      options?: object,
-    ) => unknown;
-    return overridingClient(client, {
-      DisplayRefs: (payload: object, options?: object) =>
-        Stream.concat(
-          displayRefs(payload, options) as Stream.Stream<unknown>,
-          Stream.never,
-        ).pipe(
-          Stream.onExit((exit) =>
-            Effect.sync(() => {
-              if (Exit.hasInterrupts(exit)) onInterrupt();
-            }),
-          ),
+  return (client: ZoteroReadsClient): ZoteroReadsClient => ({
+    ...client,
+    DisplayRefs: ((payload: object, options?: object) =>
+      Stream.concat(
+        (
+          client.DisplayRefs as unknown as (
+            payload: object,
+            options?: object,
+          ) => Stream.Stream<unknown>
+        )(payload, options),
+        Stream.never,
+      ).pipe(
+        Stream.onExit((exit) =>
+          Effect.sync(() => {
+            if (Exit.hasInterrupts(exit)) onInterrupt();
+          }),
         ),
-    });
-  };
+      )) as unknown as ZoteroReadsClient["DisplayRefs"],
+  });
 }
 
 describe("classify through the DisplayRefs stream", () => {
@@ -502,6 +529,7 @@ describe("classify through the DisplayRefs stream", () => {
         const deps = makeDeps("ready", recorded.wrap);
         deps.noteFeature.createNote = (item, options) =>
           Effect.gen(function* () {
+            // The create renders through the reads it was handed.
             yield* options!.reads!.ItemsByIndexedKeys({
               indexedKeys: [item.indexedKey],
             });
@@ -509,7 +537,7 @@ describe("classify through the DisplayRefs stream", () => {
               outcome: "created",
               file: noteAt("Literature/New.md"),
             } satisfies CreateNoteResult;
-          });
+          }).pipe(Effect.orDie);
         itemsIn(
           new Map([
             [1, USER_LIBRARY_ID],
@@ -546,9 +574,11 @@ describe("classify through the DisplayRefs stream", () => {
           itemIDs.slice(500, 1000),
           itemIDs.slice(1000),
         ]);
+        // Two item loads and the two creates' reads.
         expect(loads.map(({ operation }) => operation)).toEqual(
           Array(4).fill("ItemsByIndexedKeys"),
         );
+        // Classify reads its own Snapshot; the run's loads and creates share another.
         const [classifySnapshot, runSnapshot] = recorded.snapshots;
         for (const request of classify)
           expect(request.payload.snapshot).toBe(classifySnapshot);
@@ -570,16 +600,13 @@ describe("classify through the DisplayRefs stream", () => {
           }),
         );
         itemsIn(new Map([[1, USER_LIBRARY_ID]]));
-        const cancel = yield* Scope.make();
-        const sliced = Promise.withResolvers<void>();
+        const abort = new AbortController();
 
         yield* runBatchUpdate(deps, [1, 2]);
         const classified = openedModals.at(-1)!.onClassify({
-          onProgress: () => sliced.resolve(),
-          signal: yield* Effect.abortSignal.pipe(Scope.provide(cancel)),
+          onProgress: () => abort.abort(),
+          signal: abort.signal,
         });
-        yield* Effect.promise(() => sliced.promise);
-        yield* Scope.close(cancel, Exit.void);
 
         yield* Effect.promise(() => expect(classified).rejects.toThrow());
         expect(interrupted).toBe(true);
@@ -620,6 +647,7 @@ describe("classify through the DisplayRefs stream", () => {
     () =>
       Effect.gen(function* () {
         const deps = makeDeps("ready");
+        // An additional Profile makes classify plan the new rows.
         deps.profile = profileReader({
           ...defaults,
           profiles: [{ id: BOOKS, label: "Books" }],
@@ -641,6 +669,7 @@ describe("classify through the DisplayRefs stream", () => {
             [2, USER_LIBRARY_ID],
           ]),
         );
+        // Closing `cancel` aborts the signal, as the modal's Cancel does.
         const cancel = yield* Scope.make();
         const signal = yield* Effect.abortSignal.pipe(Scope.provide(cancel));
 
@@ -659,6 +688,10 @@ describe("classify through the DisplayRefs stream", () => {
 });
 
 describe("unload during a batch run", () => {
+  /**
+   * The case's batch on `[1, 2]`, classified, with its modal's callbacks on a
+   * bridge over `unload`; `run` starts the run.
+   */
   const classifiedOver = Effect.fnUntraced(function* (
     deps: UpdateDeps,
     unload: Scope.Scope,
@@ -690,6 +723,7 @@ describe("unload during a batch run", () => {
     Effect.gen(function* () {
       const deps = makeDeps("ready");
       const reading = yield* Deferred.make<void>();
+      // The create stalls in its reads, before any write.
       deps.noteFeature.createNote = () =>
         Deferred.succeed(reading, undefined).pipe(Effect.andThen(Effect.never));
       const unload = yield* Scope.make();
@@ -700,6 +734,7 @@ describe("unload during a batch run", () => {
       yield* Scope.close(unload, Exit.void);
 
       yield* Effect.promise(() => running.catch(() => undefined));
+      // An interrupted row is no failure.
       expect(onItemSettled).not.toHaveBeenCalled();
     }),
   );
@@ -746,7 +781,7 @@ describe("a write that rejects", () => {
     () =>
       Effect.gen(function* () {
         const deps = makeDeps("ready");
-        const inert = InertTemplateError.make({ message: "Inert message" });
+        const inert = new InertTemplateError("Inert message");
         deps.noteFeature.createNote = () => Effect.fail(inert);
         itemsIn(
           new Map([
@@ -790,7 +825,7 @@ describe("a write that rejects", () => {
     "halts the run when the Note Feature's own render meets an inert template",
     () =>
       Effect.gen(function* () {
-        const inert = InertTemplateError.make({ message: "Inert message" });
+        const inert = new InertTemplateError("Inert message");
         const deps = makeDeps("ready", undefined, (deps) => {
           const host = createObsidianHost();
           const sources = stubService<NoteFeatureSources>(
@@ -828,6 +863,7 @@ describe("a write that rejects", () => {
                 prepare: () =>
                   Effect.succeed(
                     stubService<AttachmentImportBatch>("AttachmentBatch", {
+                      // The render stops the create before any attachment.
                       decide: () => {
                         throw new Error("This case copies no attachment.");
                       },
@@ -869,6 +905,7 @@ describe("a write that rejects", () => {
             (reason: unknown) => reason,
           ),
         );
+        // The refusal stays a typed failure across the write pipeline.
         expect(error).toBe(inert);
         expect(error).toMatchObject({ _tag: "InertTemplateError" });
         expect(onItemSettled).not.toHaveBeenCalledWith(
@@ -888,7 +925,7 @@ describe("a write that rejects", () => {
         const deps = makeDeps("ready");
         deps.noteFeature.createNote = () =>
           Effect.fail(
-            NoteWriteAborted.make({ path: "", cause: new Error("disk full") }),
+            new NoteWriteAborted({ path: "", cause: new Error("disk full") }),
           );
         itemsIn(
           new Map([
@@ -917,7 +954,7 @@ describe("a write that rejects", () => {
         expect(onItemSettled).toHaveBeenCalledWith(
           expect.objectContaining({
             status: "failed",
-            failure: objectContaining({ message: "disk full" }),
+            failure: expect.objectContaining({ message: "disk full" }),
           }),
         );
       }),
@@ -925,6 +962,7 @@ describe("a write that rejects", () => {
 });
 
 describe("the run's Snapshot", () => {
+  /** Record in `events` each open and close of a Snapshot that `deps` hands out. */
   function trackSnapshots(deps: UpdateDeps, events: string[]): void {
     deps.snapshot = deps.zoteroReads.snapshot.pipe(
       Effect.tap(() => Effect.sync(() => events.push("open"))),
@@ -934,6 +972,10 @@ describe("the run's Snapshot", () => {
     );
   }
 
+  /**
+   * Classify items 1 and 2 in the opened modal, then start its run in a fiber
+   * that succeeds with how the run settled.
+   */
   const classifyAndRun = Effect.fnUntraced(function* (deps: UpdateDeps) {
     itemsIn(
       new Map([
@@ -982,10 +1024,10 @@ describe("the run's Snapshot", () => {
 
       const run = yield* classifyAndRun(deps);
       yield* Deferred.await(started);
+      // Classify closed its own Snapshot; the run's stays open.
       expect(events).toEqual(["open", "close", "open"]);
       yield* Deferred.succeed(release, undefined);
-      const runResult = yield* Fiber.join(run);
-      expect(runResult).toMatchObject({ rejected: false });
+      expect(yield* Fiber.join(run)).toMatchObject({ rejected: false });
 
       expect(events).toEqual([
         "open",
@@ -1004,11 +1046,10 @@ describe("the run's Snapshot", () => {
       const events: string[] = [];
       trackSnapshots(deps, events);
       deps.noteFeature.createNote = () =>
-        Effect.fail(InertTemplateError.make({ message: "Inert message" }));
+        Effect.fail(new InertTemplateError("Inert message"));
 
       const run = yield* classifyAndRun(deps);
-      const runResult = yield* Fiber.join(run);
-      expect(runResult).toMatchObject({
+      expect(yield* Fiber.join(run)).toMatchObject({
         rejected: true,
         reason: { _tag: "InertTemplateError" },
       });
@@ -1021,7 +1062,7 @@ describe("the run's Snapshot", () => {
     () =>
       Effect.gen(function* () {
         const deps = makeDeps("ready");
-        const failure = DbUnavailable.make({ message: "The database closed." });
+        const failure = new DbUnavailable({ message: "The database closed." });
         let opens = 0;
         deps.snapshot = Effect.suspend(() => {
           opens++;
@@ -1031,8 +1072,7 @@ describe("the run's Snapshot", () => {
         deps.noteFeature.createNote = createNote;
 
         const run = yield* classifyAndRun(deps);
-        const runResult = yield* Fiber.join(run);
-        expect(runResult).toEqual({
+        expect(yield* Fiber.join(run)).toEqual({
           rejected: true,
           reason: failure,
         });
@@ -1080,12 +1120,15 @@ describe("one item without additional Profiles", () => {
     title: "Item 1",
   };
 
+  /**
+   * The services the one-item path reads, over an Item `ITEM1` with `note` as
+   * its Literature Note, or none; `feature` answers the Note Feature's writes.
+   */
   function oneItemServices(
     feature: Partial<NoteFeature["Service"]>,
     note?: TFile,
   ) {
     const opened: string[] = [];
-    const notifier = testNotifier();
     const reads = readsAnswering({
       DisplayRefs: () => Stream.make([{ itemID: 1, ref: REF }]),
       ItemsByIndexedKeys: ({ indexedKeys }) =>
@@ -1113,11 +1156,12 @@ describe("one item without additional Profiles", () => {
         whenIndexed: Effect.void,
         getNotesByItemKey: () => Effect.succeed(note ? [note] : []),
       }),
-      notifier.layer,
+      testNotifier().layer,
       Layer.mock(PluginSettings, {}),
       Layer.mock(Profile, {
         profiles: Effect.succeed([]),
       }),
+      // Only the real Profile picker reads it; the fake view does not.
       Layer.mock(ZoteroPref, {}),
       Layer.mock(ZoteroReads, {
         current: Effect.succeed(
@@ -1125,18 +1169,11 @@ describe("one item without additional Profiles", () => {
             state: "ready",
           }),
         ),
-        changes: Stream.fromEffect(
-          Effect.succeed(
-            stubService<ZoteroReadsState>("ZoteroReadsState", {
-              state: "ready",
-            }),
-          ),
-        ),
         reads,
         snapshot: Effect.succeed(reads),
       }),
     );
-    return { layer, opened, notices: notifier.notices };
+    return { layer, opened };
   }
 
   it.effect(
@@ -1147,6 +1184,7 @@ describe("one item without additional Profiles", () => {
         const { layer, opened } = oneItemServices({ createNote });
         const ports: BatchUpdatePorts = {
           notices: batchUpdateNotices(stubService<App>("App", {})),
+          // The single-update path opens no batch modal.
           bridge: stubService<BatchUpdatePorts["bridge"]>("EffectBridge", {}),
           view: stubService<BatchUpdatePorts["view"]>("NoteImportView", {}),
         };
@@ -1182,6 +1220,7 @@ describe("one item without additional Profiles", () => {
       const { layer } = oneItemServices({ updateNote }, note);
       const ports: BatchUpdatePorts = {
         notices: batchUpdateNotices(stubService<App>("App", {})),
+        // The single-update path opens no batch modal.
         bridge: stubService<BatchUpdatePorts["bridge"]>("EffectBridge", {}),
         view: stubService<BatchUpdatePorts["view"]>("NoteImportView", {}),
       };
@@ -1190,6 +1229,7 @@ describe("one item without additional Profiles", () => {
         scope: "full",
       }).pipe(Effect.provide(layer), Effect.forkChild);
       yield* Deferred.await(called);
+      // While the write is pending, the run does not end.
       const early = yield* Fiber.await(run).pipe(
         Effect.timeoutOption("1 second"),
         Effect.forkChild,
@@ -1201,14 +1241,12 @@ describe("one item without additional Profiles", () => {
         scope: "full",
         profile: undefined,
       });
-      const earlyResult = yield* Fiber.join(early);
-      expect(Option.isNone(earlyResult)).toBe(true);
+      expect(Option.isNone(yield* Fiber.join(early))).toBe(true);
       yield* Deferred.succeed(written, {
         bodyUpdated: true,
         duplicateRegionCount: 0,
       });
-      const runResult = yield* Fiber.join(run);
-      expect(runResult).toEqual({ outcome: "single-update" });
+      expect(yield* Fiber.join(run)).toEqual({ outcome: "single-update" });
     }),
   );
 
@@ -1223,6 +1261,7 @@ describe("one item without additional Profiles", () => {
       const { layer, opened } = oneItemServices({ createNote });
       const ports: BatchUpdatePorts = {
         notices: batchUpdateNotices(stubService<App>("App", {})),
+        // The single-update path opens no batch modal.
         bridge: stubService<BatchUpdatePorts["bridge"]>("EffectBridge", {}),
         view: stubService<BatchUpdatePorts["view"]>("NoteImportView", {}),
       };
@@ -1240,19 +1279,17 @@ describe("one item without additional Profiles", () => {
     }),
   );
 
-  it.effect("ends the run after the toast of a note update that dies", () =>
+  it.effect("passes a note update that dies to the run", () =>
     Effect.gen(function* () {
       const note = noteAt("Literature/Item.md");
       const defect = new Error("update died");
-      const { layer, notices } = oneItemServices(
-        {
-          updateNote: () =>
-            cannotFail("The test makes the note update die", defect),
-        },
+      const { layer } = oneItemServices(
+        { updateNote: () => Effect.die(defect) },
         note,
       );
       const ports: BatchUpdatePorts = {
         notices: batchUpdateNotices(stubService<App>("App", {})),
+        // The single-update path opens no batch modal.
         bridge: stubService<BatchUpdatePorts["bridge"]>("EffectBridge", {}),
         view: stubService<BatchUpdatePorts["view"]>("NoteImportView", {}),
       };
@@ -1261,21 +1298,20 @@ describe("one item without additional Profiles", () => {
         scope: "full",
       }).pipe(Effect.provide(layer), Effect.exit);
 
-      expect(exit).toEqual(Exit.succeed({ outcome: "single-update" }));
-      expect(notices.map((notice) => notice.messages)).toEqual([
-        [m.notice_update_note_failed()],
-      ]);
+      expect(Exit.isFailure(exit) && Cause.hasDies(exit.cause)).toBe(true);
+      expect(Exit.isFailure(exit) && Cause.squash(exit.cause)).toBe(defect);
     }),
   );
 
-  it.effect("ends the run after the toast of a create that dies", () =>
+  it.effect("passes a create that dies to the run", () =>
     Effect.gen(function* () {
       const defect = new Error("create died");
-      const { layer, opened, notices } = oneItemServices({
-        createNote: () => cannotFail("The test makes the create die", defect),
+      const { layer, opened } = oneItemServices({
+        createNote: () => Effect.die(defect),
       });
       const ports: BatchUpdatePorts = {
         notices: batchUpdateNotices(stubService<App>("App", {})),
+        // The single-update path opens no batch modal.
         bridge: stubService<BatchUpdatePorts["bridge"]>("EffectBridge", {}),
         view: stubService<BatchUpdatePorts["view"]>("NoteImportView", {}),
       };
@@ -1284,11 +1320,9 @@ describe("one item without additional Profiles", () => {
         scope: "full",
       }).pipe(Effect.provide(layer), Effect.exit);
 
-      expect(exit).toEqual(Exit.succeed({ outcome: "single-update" }));
+      expect(Exit.isFailure(exit) && Cause.hasDies(exit.cause)).toBe(true);
+      expect(Exit.isFailure(exit) && Cause.squash(exit.cause)).toBe(defect);
       expect(opened).toEqual([]);
-      expect(notices.map((notice) => notice.messages)).toEqual([
-        [m.notice_create_note_failed()],
-      ]);
     }),
   );
 });
@@ -1382,6 +1416,9 @@ it.effect(
         Effect.sync(excerptReuseProbe),
       );
       const scopes: (ExcerptOutcomeScope | undefined)[] = [];
+      // Each row resolves the probe's excerpt in turn, so the second resolution
+      // cannot be merged into the first one's in-flight request: only the run's own
+      // retention can answer it.
       let resolutions: Promise<unknown> = Promise.resolve();
       const resolveThrough = (outcomes: ExcerptOutcomeScope | undefined) =>
         Effect.promise(() => {
@@ -1425,9 +1462,13 @@ it.effect(
       );
 
       expect(result).toMatchObject({ created: 1, updated: 1, failed: 0 });
+      // One run is one batch: both rows' notes share one scope, and the second one
+      // reuses the outcome the first produced instead of rendering it again.
       expect(scopes).toHaveLength(2);
       expect(scopes[1]).toBe(scopes[0]);
       expect(probe.renders()).toBe(1);
+      // The run released what it retained, so a later note driven through the same
+      // scope renders again rather than reusing.
       yield* Effect.promise(() => probe.resolve(scopes[0]));
       expect(probe.renders()).toBe(2);
     }),
@@ -1462,6 +1503,7 @@ it.effect(
         () => Effect.succeed({ bodyUpdated: true, duplicateRegionCount: 0 }),
       );
       deps.noteFeature.writeNoteUpdate = writeNoteUpdate;
+      // A remembered Profile persisted by an earlier version stays inert.
       Object.assign(deps.settings, {
         current: Effect.succeed({
           ...defaults,
@@ -1469,7 +1511,7 @@ it.effect(
         }),
       });
       using settingsUpdate = vi.spyOn(deps.settings, "update");
-      deps.noteFeature.planCreations = vi.fn((keys: readonly string[]) =>
+      deps.noteFeature.planCreations = vi.fn((keys) =>
         Effect.succeed(
           creationPlans(keys, () => ({
             selection: { selector: books, source: "headless", shouldAsk: true },
@@ -1498,9 +1540,9 @@ it.effect(
       );
       deps.noteIndex.getNotesByItemKey = (key) =>
         key === "ITEM2"
-          ? [noteAt("Books/Old.md")]
+          ? [{ path: "Books/Old.md" } as any]
           : key === "ITEM3"
-            ? [noteAt("Literature/Other.md")]
+            ? [{ path: "Literature/Other.md" } as any]
             : [];
       itemsIn(
         new Map([
@@ -1512,13 +1554,12 @@ it.effect(
       chooseProfile.mockClear();
       yield* runBatchUpdate(deps, [1, 2, 3], { profile: books });
       const modal = openedModals.at(-1)!;
-      const onClassify = yield* Effect.promise(() =>
+      const manifest = (yield* Effect.promise(() =>
         modal.onClassify({
           onProgress: vi.fn(),
           signal: new AbortController().signal,
         }),
-      );
-      const manifest = classifiedOf(onClassify);
+      )) as any;
       expect(manifest.options.tasks).toMatchObject([
         { id: 1, profile: "Books", path: "Books/New.md" },
         { id: 2, profile: "Books" },
@@ -1537,6 +1578,8 @@ it.effect(
       expect(chooseProfile).not.toHaveBeenCalled();
       expect(create).not.toHaveBeenCalled();
       expect(settingsUpdate).not.toHaveBeenCalled();
+      // Every row carries the Companion's Profile, so the only control is the
+      // explicit all-new override.
       const choices: BatchProfileChoice[] = manifest.options.profileChoices;
       expect(choices.map(({ scope }) => scope)).toEqual(["all-new"]);
       const choice = choices[0]!;
@@ -1549,7 +1592,7 @@ it.effect(
         .mockReturnValueOnce(pickerClosed)
         .mockReturnValueOnce(Effect.succeed("default"));
       yield* Effect.promise(() => choice.choose());
-      expect(manifest.options.tasks[0]!.path).toBe("Books/New.md");
+      expect(manifest.options.tasks[0].path).toBe("Books/New.md");
       yield* Effect.promise(() => choice.choose());
       expect(manifest.options.tasks[0]).toMatchObject({
         profile: m.settings_profile_default_name(),
@@ -1620,26 +1663,26 @@ it.effect.each([true, false])(
         });
       yield* runBatchUpdate(deps, [1, 2]);
       const options = openedModals.at(-1)!;
-      const onClassify = yield* Effect.promise(() =>
+      const manifest = (yield* Effect.promise(() =>
         options.onClassify({
           onProgress: vi.fn(),
           signal: new AbortController().signal,
         }),
-      );
-      const manifest = classifiedOf(onClassify);
+      )) as any;
       expect(manifest.options.tasks).toMatchObject([{ id: 1 }]);
-      expect(manifest.options.tasks[0]!.profile).toBe(
+      expect(manifest.options.tasks[0].profile).toBe(
         additionalProfiles ? stamp : undefined,
       );
       expect(manifest.options.profileChoices).toBeUndefined();
       const onItemSettled = vi.fn();
-      const onRun = yield* Effect.promise(() =>
-        options.onRun({
-          onItemSettled,
-          stop: Deferred.makeUnsafe<void>(),
-        }),
-      );
-      expect(onRun).toMatchObject({ created: 0, updated: 0, failed: 1 });
+      expect(
+        yield* Effect.promise(() =>
+          options.onRun({
+            onItemSettled,
+            stop: Deferred.makeUnsafe<void>(),
+          }),
+        ),
+      ).toMatchObject({ created: 0, updated: 0, failed: 1 });
       expect(onItemSettled).toHaveBeenCalledExactlyOnceWith({
         id: 1,
         status: "failed",
@@ -1664,6 +1707,12 @@ const FOLDERS: Record<ProfileSelector, string> = {
   [ARTICLES]: "Articles",
 };
 
+/**
+ * A mixed batch: rows 1 and 2 match different matches, 3 and 4 match none,
+ * 5 has an invalid explicit selector, 6 has a Books-stamped note, 7 an unstamped note, and
+ * 8 a note with an unknown stamp. Every selection comes from the (stubbed)
+ * shared boundary keyed by the Item it receives.
+ */
 function mixedBatch() {
   const deps = makeDeps();
   const cache = {
@@ -1765,13 +1814,12 @@ const classifyMixedBatch = Effect.fnUntraced(function* (
 ) {
   yield* runBatchUpdate(deps, [1, 2, 3, 4, 5, 6, 7, 8], { bridge });
   const modal = openedModals.at(-1)!;
-  const onClassify = yield* Effect.promise(() =>
+  const manifest = (yield* Effect.promise(() =>
     modal.onClassify({
       onProgress: vi.fn(),
       signal: new AbortController().signal,
     }),
-  );
-  const manifest = classifiedOf(onClassify);
+  )) as any;
   const choices: BatchProfileChoice[] = manifest.options.profileChoices;
   const choice = (scope: BatchProfileChoice["scope"]) =>
     choices.find((entry) => entry.scope === scope)!;
@@ -1780,7 +1828,7 @@ const classifyMixedBatch = Effect.fnUntraced(function* (
   const onItemSettled = vi.fn();
   return {
     modal,
-    tasks: manifest.options.tasks,
+    tasks: manifest.options.tasks as Record<string, unknown>[],
     choices,
     choice,
     run,
@@ -1818,8 +1866,7 @@ describe("mixed batch", () => {
         yield* Deferred.await(opened);
         yield* Scope.close(unload, Exit.void);
 
-        const choosingResult = yield* Effect.promise(() => choosing);
-        expect(choosingResult).toBeUndefined();
+        expect(yield* Effect.promise(() => choosing)).toBeUndefined();
         expect(close).toHaveBeenCalledOnce();
       }),
   );
@@ -1832,6 +1879,7 @@ describe("mixed batch", () => {
         const { modal, tasks, choices, choice, run, onItemSettled } =
           yield* classifyMixedBatch(deps);
 
+        // One call resolves every new row.
         expect(planCreations).toHaveBeenCalledExactlyOnceWith(
           [1, 2, 3, 4, 5].map((itemID) => `ITEM${itemID}`),
           { headless: undefined },
@@ -1882,6 +1930,7 @@ describe("mixed batch", () => {
         });
         expect(choice("all-new")).toMatchObject({ count: 5, label: undefined });
 
+        // The fallback moves the two unmatched rows only.
         chooseProfile.mockReturnValueOnce(Effect.succeed(BOOKS));
         yield* Effect.promise(() => choice("unresolved").choose());
         expect(chooseProfile).toHaveBeenLastCalledWith(
@@ -1921,6 +1970,7 @@ describe("mixed batch", () => {
           label: undefined,
         });
 
+        // Cancelling the recovery leaves the affected row without a destination.
         chooseProfile.mockReturnValueOnce(pickerClosed);
         yield* Effect.promise(() => choice("affected").choose());
         expect(chooseProfile).toHaveBeenLastCalledWith(
@@ -2039,6 +2089,8 @@ describe("mixed batch", () => {
         const { tasks, run, onItemSettled } = yield* classifyMixedBatch(deps);
         planCreations.mockClear();
 
+        // Articles disappears between preview and run; the rows keep the
+        // destinations they showed, and no selection is computed again.
         deps.profile = profileReader({
           ...defaults,
           profiles: [{ id: BOOKS, label: "Books" }],
@@ -2070,12 +2122,11 @@ describe("runBatchUpdateAll", () => {
   it.effect("returns db-unavailable when the database is closed", () =>
     Effect.gen(function* () {
       const scope = scopeReads();
-      const batchUpdateAll = yield* runBatchUpdateAll(
-        makeDeps("loading", scope.wrap),
+      expect(yield* runBatchUpdateAll(makeDeps("loading", scope.wrap))).toEqual(
+        {
+          outcome: "db-unavailable",
+        } satisfies BatchUpdateResult,
       );
-      expect(batchUpdateAll).toEqual({
-        outcome: "db-unavailable",
-      } satisfies BatchUpdateResult);
       expect(scope.asked()).toEqual([]);
     }),
   );
@@ -2085,10 +2136,7 @@ describe("runBatchUpdateAll", () => {
       currentScope = scopeOf([], [{ type: "group", groupID: 7 }]);
       const scope = scopeReads();
 
-      const batchUpdateAll = yield* runBatchUpdateAll(
-        makeDeps("ready", scope.wrap),
-      );
-      expect(batchUpdateAll).toEqual({
+      expect(yield* runBatchUpdateAll(makeDeps("ready", scope.wrap))).toEqual({
         outcome: "no-library-in-scope",
       });
       expect(scope.asked()).toEqual([]);
@@ -2110,12 +2158,11 @@ describe("runBatchUpdateAll", () => {
         );
         const scope = scopeReads();
 
-        const batchUpdateAll = yield* runBatchUpdateAll(
-          makeDeps("ready", scope.wrap),
+        expect(yield* runBatchUpdateAll(makeDeps("ready", scope.wrap))).toEqual(
+          {
+            outcome: "batch-modal",
+          },
         );
-        expect(batchUpdateAll).toEqual({
-          outcome: "batch-modal",
-        });
         expect(scope.asked()).toEqual([
           USER_LIBRARY_ID,
           GROUP_LIBRARY.libraryID,
@@ -2249,8 +2296,7 @@ describe("runBatchUpdateAll", () => {
       currentScope = scopeOf([PERSONAL_LIBRARY, GROUP_LIBRARY]);
       itemsIn(new Map([[3, GROUP_LIBRARY.libraryID]]));
 
-      const batchUpdateAll = yield* runBatchUpdateAll(makeDeps());
-      expect(batchUpdateAll).toEqual({
+      expect(yield* runBatchUpdateAll(makeDeps())).toEqual({
         outcome: "batch-modal",
       });
       expect(openedModals).toHaveLength(1);
@@ -2269,13 +2315,11 @@ describe("runBatchUpdateAll", () => {
         );
         const scope = scopeReads();
 
-        const batchUpdateAll = yield* runBatchUpdateAll(
-          makeDeps("ready", scope.wrap),
-          {
+        expect(
+          yield* runBatchUpdateAll(makeDeps("ready", scope.wrap), {
             groupID: 7,
-          },
-        );
-        expect(batchUpdateAll).toEqual({ outcome: "batch-modal" });
+          }),
+        ).toEqual({ outcome: "batch-modal" });
         expect(scope.asked()).toEqual([GROUP_LIBRARY.libraryID]);
       }),
     );
@@ -2302,13 +2346,11 @@ describe("runBatchUpdateAll", () => {
       () =>
         Effect.gen(function* () {
           const scope = scopeReads();
-          const batchUpdateAll = yield* runBatchUpdateAll(
-            makeDeps("ready", scope.wrap),
-            {
+          expect(
+            yield* runBatchUpdateAll(makeDeps("ready", scope.wrap), {
               groupID: 99,
-            },
-          );
-          expect(batchUpdateAll).toEqual({ outcome: "unavailable-target" });
+            }),
+          ).toEqual({ outcome: "unavailable-target" });
           expect(scope.asked()).toEqual([]);
         }),
     );
@@ -2324,14 +2366,12 @@ describe("runBatchUpdateAll", () => {
         collectionHolds(GROUP_LIBRARY.libraryID, [4, 5]);
         const scope = scopeReads();
 
-        const batchUpdateAll = yield* runBatchUpdateAll(
-          makeDeps("ready", scope.wrap),
-          {
+        expect(
+          yield* runBatchUpdateAll(makeDeps("ready", scope.wrap), {
             groupID: 7,
             collectionKey: COLLECTION,
-          },
-        );
-        expect(batchUpdateAll).toEqual({ outcome: "batch-modal" });
+          }),
+        ).toEqual({ outcome: "batch-modal" });
         expect(scope.asked()).toEqual([
           { libraryID: GROUP_LIBRARY.libraryID, collectionKey: COLLECTION },
         ]);
@@ -2343,16 +2383,18 @@ describe("runBatchUpdateAll", () => {
       "reports an unknown collection key instead of an empty scope",
       () =>
         Effect.gen(function* () {
+          // The key names a collection of another library only.
           collectionHolds(GROUP_LIBRARY.libraryID, []);
           db.$client.exec(
             `delete from collections where libraryID = ${USER_LIBRARY_ID}`,
           );
 
-          const batchUpdateAll = yield* runBatchUpdateAll(makeDeps(), {
-            groupID: 0,
-            collectionKey: COLLECTION,
-          });
-          expect(batchUpdateAll).toEqual({ outcome: "collection-not-found" });
+          expect(
+            yield* runBatchUpdateAll(makeDeps(), {
+              groupID: 0,
+              collectionKey: COLLECTION,
+            }),
+          ).toEqual({ outcome: "collection-not-found" });
           expect(openedModals).toHaveLength(0);
         }),
     );
@@ -2361,11 +2403,12 @@ describe("runBatchUpdateAll", () => {
       "reports an empty selection for a collection that holds no items",
       () =>
         Effect.gen(function* () {
-          const batchUpdateAll = yield* runBatchUpdateAll(makeDeps(), {
-            groupID: 0,
-            collectionKey: COLLECTION,
-          });
-          expect(batchUpdateAll).toEqual({ outcome: "empty-selection" });
+          expect(
+            yield* runBatchUpdateAll(makeDeps(), {
+              groupID: 0,
+              collectionKey: COLLECTION,
+            }),
+          ).toEqual({ outcome: "empty-selection" });
           expect(openedModals).toHaveLength(0);
         }),
     );
@@ -2408,7 +2451,7 @@ it.effect(
       yield* Effect.promise(() => choice("unresolved").choose());
       expect(chooseProfile).toHaveBeenLastCalledWith(
         expect.objectContaining({
-          selection: objectContaining({
+          selection: expect.objectContaining({
             problem: { kind: "overlap", candidates: [...profiles, extra] },
           }),
           problem: `${m.modal_profile_problem_overlap({ profiles: "Books, Articles" })} ${m.modal_profile_problem_overlap({ profiles: "Articles, Manual" })}`,
@@ -2431,8 +2474,7 @@ it.effect(
         { id: 4, profile: "Books", path: "Books/Item 4.md" },
         { id: 5, profile: "Books", path: "Books/Item 5.md" },
       ]);
-      const summary = yield* Effect.promise(() => run());
-      expect(summary).toMatchObject({ created: 5 });
+      expect(yield* Effect.promise(() => run())).toMatchObject({ created: 5 });
       expect(created.map(({ selector }) => selector)).toEqual([
         BOOKS,
         ARTICLES,

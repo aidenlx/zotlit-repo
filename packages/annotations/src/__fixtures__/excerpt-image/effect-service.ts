@@ -4,12 +4,11 @@ import { Context, Effect, Exit, Layer, Scope } from "effect";
 import { layerExcerptImage } from "#desktop/excerpt-image/layer.ts";
 import { ExcerptImageService } from "#obsidian/excerpt-image/service.ts";
 import type { ExcerptDeps } from "#desktop/excerpt-image/layer.ts";
-import { layerReaderRefusingLoads } from "#__fixtures__/pdf-engine.ts";
 
+/** One real layer, with a child scope a shutdown test can close itself. */
 export const excerptImageFixture = Effect.fnUntraced(function* (deps: ExcerptDeps = {}) {
-  const scopeResult = yield* Scope.Scope;
-  const scope = yield* Scope.fork(scopeResult);
-  const context = yield* Layer.buildWithScope(layerExcerptImage(deps).pipe(Layer.provide([NodeFileSystem.layer, layerReaderRefusingLoads])), scope);
+  const scope = yield* Scope.fork(yield* Scope.Scope);
+  const context = yield* Layer.buildWithScope(layerExcerptImage(deps).pipe(Layer.provide(NodeFileSystem.layer)), scope);
   const service = Context.get(context, ExcerptImageService);
   return {
     ...service,

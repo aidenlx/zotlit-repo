@@ -1,27 +1,23 @@
-import { Effect, Option, Result, Schema, Stream } from "effect";
+// The checks every `obsidian://zotlit/<action>` link passes before its
+// handler acts: the query parses, it names this Zotero, the database is
+// ready, and the item it names is live.
+import { Effect, Result } from "effect";
 import type { ObsidianProtocolData } from "obsidian";
 
 import type { ItemRef } from "@zotlit/db";
 import { withLogCategory } from "@zotlit/plugin-kernel/effect-log.ts";
 import { protocolSourceMatches } from "@zotlit/protocol";
 import { readDisplayRef } from "@zotlit/zotero-reads/client/display-ref.ts";
-import {
-  ZoteroReads,
-  readsReadable,
-} from "@zotlit/zotero-reads/client/service.ts";
+import { ZoteroReads } from "@zotlit/zotero-reads/client/service.ts";
 
 import { LinkOutcome, refuse } from "./outcome.ts";
 
 import { ZoteroPref } from "#core/zotero-pref/service.ts";
-import { LibrarySource } from "#obsidian/library-source/service.ts";
 
-class ProtocolQueryInvalid extends Schema.TaggedError<
-  ProtocolQueryInvalid,
-  { readonly brand: unique symbol }
->()("ProtocolQueryInvalid", {
-  cause: Schema.Defect(),
-}) {}
-
+/**
+ * The link's query, or the outcome that refuses it: InvalidLink when it does
+ * not parse, ForeignSource when it names another Zotero.
+ */
 export function parseProtocolData<Query extends { sourceId: string }>(
   data: ObsidianProtocolData,
   options: {
@@ -31,10 +27,7 @@ export function parseProtocolData<Query extends { sourceId: string }>(
 ): Effect.Effect<Result.Result<Query, LinkOutcome>, never, ZoteroPref> {
   const { action, parse } = options;
   return Effect.gen(function* () {
-    const parsed = yield* Effect.try({
-      try: () => parse(data),
-      catch: (cause) => ProtocolQueryInvalid.make({ cause }),
-    }).pipe(
+    const parsed = yield* Effect.try(() => parse(data)).pipe(
       Effect.catch((error) =>
         Effect.logWarning("Invalid protocol query").pipe(
           Effect.annotateLogs({ action, error: error.cause }),
@@ -44,38 +37,28 @@ export function parseProtocolData<Query extends { sourceId: string }>(
     );
     if (!parsed) return refuse(LinkOutcome.InvalidLink());
 
-    const { acceptedSourceIds } = yield* (yield* ZoteroPref).current;
-    if (!protocolSourceMatches(parsed, acceptedSourceIds)) {
+    const { sourceId } = yield* (yield* ZoteroPref).current;
+    if (!protocolSourceMatches(parsed, sourceId)) {
       yield* Effect.logWarning("Protocol source id mismatch").pipe(
         Effect.annotateLogs({
           action,
           received: parsed.sourceId,
-          expected: acceptedSourceIds,
+          expected: sourceId,
         }),
       );
       return refuse(LinkOutcome.ForeignSource());
-    }
-
-    const source = yield* Effect.serviceOption(LibrarySource);
-    if (Option.isSome(source) && source.value.active !== "file") {
-      yield* Effect.logWarning(
-        "A link from Zotero on this computer acts on library content, and the online library is the source",
-      ).pipe(Effect.annotateLogs({ action }));
-      return refuse(LinkOutcome.NeedsLocalZotero());
     }
 
     return Result.succeed(parsed);
   }).pipe(withLogCategory("protocol"));
 }
 
+/** Whether the database is ready; when it is not, log it and say so. */
 export const databaseReady = Effect.fn("protocol.databaseReady")(function* (
-  zoteroReads: Pick<ZoteroReads["Service"], "changes">,
+  zoteroReads: Pick<ZoteroReads["Service"], "current">,
   action: string,
 ) {
-  const settled = yield* Stream.runHead(
-    Stream.filter(zoteroReads.changes, (state) => state.state !== "loading"),
-  );
-  if (Option.isSome(settled) && readsReadable(settled.value)) return true;
+  if ((yield* zoteroReads.current).state === "ready") return true;
   yield* Effect.logWarning("Protocol handler: database not ready").pipe(
     Effect.annotateLogs({ action }),
     withLogCategory("protocol"),
@@ -83,6 +66,7 @@ export const databaseReady = Effect.fn("protocol.databaseReady")(function* (
   return false;
 });
 
+/** The Item the link names, or the outcome that refuses it. */
 export const resolveProtocolItem = Effect.fn("protocol.resolveProtocolItem")(
   function* (query: { item: number }, action: string) {
     const zoteroReads = yield* ZoteroReads;

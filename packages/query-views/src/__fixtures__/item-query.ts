@@ -1,10 +1,8 @@
-import type { ExportFiles } from "#core/item-query/export-files.ts";
+// ZotLit Query built from its layer over a test's reads, for tests outside Effect.
 import * as NodeFileSystem from "@effect/platform-node/NodeFileSystem";
-import { Effect, FileSystem, Layer, Stream } from "effect";
-import { isAbsolute } from "node:path";
+import { Effect, Layer, Stream } from "effect";
 
 import { layerTestObsidianEnv } from "@zotlit/obsidian-kit/__fixtures__/obsidian-env.ts";
-import { layerTestVaultDisk } from "@zotlit/obsidian-kit/__fixtures__/obsidian-vault-disk.ts";
 import { effectBridge } from "@zotlit/plugin-kernel/effect-bridge.ts";
 import { buildRuntime } from "@zotlit/plugin-kernel/effect-layer.ts";
 import { ZoteroPref } from "@zotlit/plugin-services/core/zotero-pref/service.ts";
@@ -14,11 +12,11 @@ import { UseLedger } from "@zotlit/plugin-services/obsidian/use-ledger/service.t
 import { ZoteroReads } from "@zotlit/zotero-reads/client/service.ts";
 import type { LibraryScope as SavedLibraryScope } from "@zotlit/zotero-reads/contract/library-scope.ts";
 
-import { nodeExportFiles } from "#desktop/item-query/export-files-node.ts";
-import { bindQuery } from "#obsidian/item-query/handle.ts";
-import type { QueryHandle } from "#obsidian/item-query/handle.ts";
-import { layerQueryService, QueryService } from "#obsidian/item-query/service.ts";
+import { bindQuery } from "#desktop/item-query/handle.ts";
+import type { QueryHandle } from "#desktop/item-query/handle.ts";
+import { layerQueryService, QueryService } from "#desktop/item-query/service.ts";
 
+/** The Zotero source a test's jobs name. */
 export interface QuerySource {
   readonly sourceId: string;
   readonly databasePath: string;
@@ -27,14 +25,16 @@ export interface QuerySource {
 }
 
 export interface QueryFixtureOptions {
+  /** The worker operations the jobs go to. */
   readonly reads: ZoteroReads["Service"]["reads"];
   readonly source: QuerySource;
+  /** The saved Library Scope of each job; all Libraries where absent. */
   readonly effective?: () => SavedLibraryScope;
+  /** The device Uses of each job; none where absent. */
   readonly uses?: Readonly<Record<string, number>>;
   readonly vaultName?: string;
   readonly basePath?: string;
   readonly pluginVersion?: string;
-  readonly exportFiles?: (fs: FileSystem.FileSystem) => ExportFiles | undefined;
 }
 
 function prefSnapshot(source: QuerySource): ZoteroPrefSnapshot {
@@ -47,12 +47,12 @@ function prefSnapshot(source: QuerySource): ZoteroPrefSnapshot {
     dataDir: source.dataDir,
     databasePath: source.databasePath,
     sourceId: source.sourceId,
-    acceptedSourceIds: [source.sourceId],
     baseAttachmentPath: source.baseAttachmentPath,
     httpPort: null,
   };
 }
 
+/** ZotLit Query over `options.reads`, the real file system, and fixed deps. */
 export function layerTestQueryService(
   options: QueryFixtureOptions,
   useLedger: Layer.Layer<UseLedger> = Layer.mock(UseLedger, {
@@ -60,17 +60,9 @@ export function layerTestQueryService(
     changes: Stream.empty,
   }),
 ): Layer.Layer<QueryService> {
-  const exportFiles = options.exportFiles ?? nodeExportFiles;
-  return Layer.unwrap(
-    Effect.map(FileSystem.FileSystem, (fs) => {
-      const files = exportFiles(fs);
-      return layerQueryService({
-        pluginVersion: options.pluginVersion ?? "2.2.0",
-        exports:
-          files === undefined ? undefined : { files, isPath: isAbsolute },
-      });
-    }),
-  ).pipe(
+  return layerQueryService({
+    pluginVersion: options.pluginVersion ?? "2.2.0",
+  }).pipe(
     Layer.provide(
       Layer.mergeAll(
         Layer.mock(ZoteroReads, { reads: options.reads }),
@@ -83,19 +75,23 @@ export function layerTestQueryService(
           ),
         }),
         useLedger,
-        layerTestObsidianEnv({ vaultName: options.vaultName }),
-        layerTestVaultDisk({ basePath: options.basePath }),
+        layerTestObsidianEnv({
+          vaultName: options.vaultName,
+          basePath: options.basePath,
+        }),
         NodeFileSystem.layer,
       ),
     ),
   );
 }
 
+/** The built service and its Promise edge. */
 export interface QueryFixture {
   readonly service: QueryService["Service"];
   readonly handle: QueryHandle;
 }
 
+/** ZotLit Query from {@link layerTestQueryService}; `stack` closes it. */
 export async function buildQueryService(
   options: QueryFixtureOptions,
   stack: AsyncDisposableStack,

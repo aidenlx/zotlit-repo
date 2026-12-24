@@ -1,14 +1,14 @@
-import type { VariantProps } from "class-variance-authority";
-import { cva } from "class-variance-authority";
 import type { IconName } from "obsidian";
 import type { HTMLAttributes, ReactNode, Ref } from "react";
+import type { VariantProps } from "tailwind-variants";
 
-import type { IconSize } from "./icon.tsx";
+import { tv } from "@zotlit/plugin-kernel/tw.ts";
+
 import { Icon } from "./icon.tsx";
+import type { IconSize } from "./icon.tsx";
 
-import { cn } from "#utils.ts";
-
-export const iconButton = cva("clickable-icon", {
+const iconButton = tv({
+  base: "clickable-icon",
   variants: {
     active: { true: "is-active" },
     warning: { true: "mod-warning" },
@@ -23,14 +23,25 @@ export interface IconButtonProps
     Omit<HTMLAttributes<HTMLDivElement>, "role" | "tabIndex" | "children">,
     IconButtonVariants {
   icon: IconName;
+  /** The icon's size, for a button inside smaller text; the context's otherwise. */
   size?: IconSize;
   disabled?: boolean;
+  /**
+   * A toggle's state, announced as `aria-pressed` and drawn as `is-active`;
+   * `undefined` for a button that is not a toggle.
+   */
   pressed?: boolean;
+  /**
+   * A control that cannot run right now keeps its seat and its place in the
+   * tab order, carries its reason in its tooltip, and takes no press.
+   */
   blocked?: boolean;
+  /** What the button shows after its icon, such as a count. */
   children?: ReactNode;
   ref?: Ref<HTMLDivElement>;
 }
 
+/** @see {@link tooltipAttrs} for opting into Obsidian's hover tooltip. */
 export function IconButton({
   icon,
   size,
@@ -55,10 +66,12 @@ export function IconButton({
       aria-disabled={inert || undefined}
       aria-pressed={pressed}
       {...rest}
-      className={cn(
-        iconButton({ active: active ?? pressed, warning, blocked }),
+      className={iconButton({
+        active: active ?? pressed,
+        warning,
+        blocked,
         className,
-      )}
+      })}
       onClick={(e) => {
         if (inert) return;
         onClick?.(e);
@@ -78,6 +91,10 @@ export function IconButton({
   );
 }
 
+/**
+ * The room of an icon button, unseen, for a row that has no button where its
+ * neighbours do: every row's content then starts at one edge.
+ */
 export function IconButtonSpace({
   icon,
   size,
@@ -88,7 +105,7 @@ export function IconButtonSpace({
   className?: string;
 }) {
   return (
-    <span className={cn(iconButton(), "zt:invisible", className)}>
+    <span className={iconButton({ className: ["zt:invisible", className] })}>
       <Icon name={icon} size={size} />
     </span>
   );

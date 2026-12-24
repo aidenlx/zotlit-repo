@@ -1,3 +1,4 @@
+// A Zotero read snapshot lease owned by code outside Effect.
 import { Cause, Exit, Scope } from "effect";
 
 import type { EffectBridge } from "@zotlit/plugin-kernel/effect-bridge.ts";
@@ -16,7 +17,7 @@ export async function acquireReadLease(
   bridge: Pick<EffectBridge, "runPromiseExit" | "closed">,
 ): Promise<ZoteroReadLease> {
   if (bridge.closed())
-    throw DbUnavailable.make({ message: "ZoteroReads is closed" });
+    throw new DbUnavailable({ message: "ZoteroReads is closed" });
   const { scope, close } = openScope();
   try {
     const exit = await bridge.runPromiseExit(
@@ -24,7 +25,7 @@ export async function acquireReadLease(
     );
     if (Exit.isFailure(exit)) {
       if (bridge.closed())
-        throw DbUnavailable.make({ message: "ZoteroReads is closed" });
+        throw new DbUnavailable({ message: "ZoteroReads is closed" });
       throw Cause.squash(exit.cause);
     }
     const snapshot = exit.value;

@@ -1,48 +1,18 @@
 import { defineConfig } from "oxlint";
 
 import baseConfig, {
-  dateGlobals,
   datePattern,
   itemQuerySchemaPaths,
-  nodeAllowed,
-  nonEffectConfig,
   parentImportPattern,
+  testBaselineOverrides,
 } from "@zotlit/config/oxlint";
-import { shadcnLintPlugin } from "@zotlit/config/oxlint-plugin-code";
-
-const drawings = [
-  "src/components/landing/replica/**",
-  "src/components/logo.tsx",
-  "src/lib/og-card.tsx",
-];
 
 export default defineConfig({
-  extends: [nonEffectConfig],
+  extends: [baseConfig],
   plugins: [...(baseConfig.plugins ?? []), "nextjs"],
-  jsPlugins: [...(baseConfig.jsPlugins ?? []), shadcnLintPlugin],
-  settings: {
-    shadcn: {
-      themeImports: ["^fumadocs-ui/", "^shadcn/"],
-      note: "The tokens and rules are in apps/docs/DESIGN.md; the components are in apps/docs/registry.json.",
-    },
-  },
   rules: {
-    "shadcn/no-restyle": [
-      "error",
-      {
-        allow: ["layout"],
-        contracts: [{ pattern: "^TextLink$", allow: ["layout", "typography"] }],
-      },
-    ],
-    "shadcn/no-raw-colors": "error",
-    "shadcn/no-arbitrary-values": [
-      "error",
-      { allow: ["layout", "transition-*"] },
-    ],
-    "shadcn/no-inline-styles": "error",
-    "shadcn/no-unknown-classes": ["error", { allow: ["not-prose"] }],
-    "shadcn/require-static-classes": "error",
-    // This TanStack app keeps only the framework-neutral image check.
+    // Keep the framework-neutral image check without applying Next.js rules
+    // to this TanStack app.
     "nextjs/google-font-display": "off",
     "nextjs/google-font-preconnect": "off",
     "nextjs/inline-script-id": "off",
@@ -64,7 +34,9 @@ export default defineConfig({
     "nextjs/no-title-in-document-head": "off",
     "nextjs/no-typos": "off",
     "nextjs/no-unwanted-polyfillio": "off",
-    // One React root hydrates the site, so its useId ids match.
+    // The site renders on the server and hydrates one React root, so its ids
+    // come from useId, the one id that matches across the two renders. The
+    // base rule without its useId ban:
     "no-restricted-imports": [
       "error",
       {
@@ -73,77 +45,27 @@ export default defineConfig({
       },
     ],
   },
+  jsPlugins: [
+    new URL("../../packages/config/oxlint-plugin-design.ts", import.meta.url)
+      .pathname,
+  ],
   overrides: [
-    // The docs site is not plugin code, so the plugin's Node bans do not apply.
-    nodeAllowed(["**/*"]),
     {
-      files: ["src/**"],
-      rules: {
-        "no-restricted-globals": [
-          "error",
-          {
-            ...dateGlobals,
-            globals: [
-              ...dateGlobals.globals,
-              {
-                name: "fetch",
-                message:
-                  "Read data through TanStack Query with Start's integration (https://tanstack.com/start/latest/docs/framework/react/guide/tanstack-query): queryOptions whose queryFn calls a createServerFn. A server function reads an outside API through the shared stale-while-revalidate cache.",
-              },
-            ],
-          },
-        ],
-      },
+      files: ["src/lib/workbench/*.tsx"],
+      excludeFiles: ["**/*.test.tsx"],
+      rules: { "zotlit-design/workbench-chrome": "error" },
     },
+    ...testBaselineOverrides("apps/docs"),
     {
-      // The shared stale-while-revalidate cache is the one caller of outside APIs (AGENTS.md, Outside APIs).
-      files: ["src/lib/swr-cache.ts"],
-      rules: { "no-restricted-globals": ["error", dateGlobals] },
-    },
-    {
-      // Build-time Node code: the media upload and the OG card's font loader.
-      files: ["src/lib/media-store.ts", "src/lib/og-card.tsx"],
-      rules: { "no-restricted-globals": ["error", dateGlobals] },
-    },
-    {
-      // The kit components own the look that the call-site rules guard (DESIGN.md).
-      files: ["src/components/ui/**"],
-      rules: {
-        "shadcn/no-restyle": "off",
-        "shadcn/no-arbitrary-values": "off",
-        "shadcn/require-static-classes": "off",
-      },
-    },
-    {
-      // Replicas and brand drawings take sizes and colours from what they draw (DESIGN.md).
-      files: drawings,
-      rules: {
-        "shadcn/no-arbitrary-values": "off",
-        "shadcn/no-inline-styles": "off",
-        "shadcn/no-raw-colors": "off",
-      },
-    },
-    {
-      // The site chrome sets computed sizes inline.
-      files: [
-        "src/layouts/**",
-        "src/components/banner.tsx",
-        "src/components/language-banner.tsx",
-      ],
-      rules: { "shadcn/no-inline-styles": "off" },
-    },
-    {
-      // The build-time card and skill readers are plain synchronous Node code that throws on bad frontmatter.
-      files: ["src/lib/agent-skills.ts", "src/lib/og-cards.ts"],
-      rules: { "effecttsgo/schema-sync": "off" },
-    },
-    {
-      // TanStack Router signals notFound() and redirect() by throwing non-Error objects.
+      // TanStack Router signals `notFound()` and `redirect()` by throwing
+      // objects that are not Errors.
       files: ["src/**"],
       rules: { "typescript/only-throw-error": "off" },
     },
     {
-      // This workerd app uses native Date in these date helpers (AGENTS.md, Dates).
+      // workerd ships no Temporal: the publication-date schema, its date
+      // helpers, the Date the feed library takes, and the git date that
+      // fumadocs hands in (AGENTS.md → Dates).
       files: [
         "src/lib/shared.ts",
         "src/routes/changelog/rss\\[.\\]xml.ts",
@@ -158,7 +80,8 @@ export default defineConfig({
       },
     },
     {
-      // Codegen scripts read src/ by relative path; the @/ alias resolves only for the bundler.
+      // Codegen scripts read `src/` directly; the `@/` alias resolves for the
+      // bundler, not for `node scripts/*.ts`.
       files: ["scripts/**"],
       rules: {
         "no-restricted-imports": ["error", { patterns: [datePattern] }],
@@ -166,9 +89,9 @@ export default defineConfig({
     },
   ],
   ignorePatterns: [
-    // Generated code and build output.
     "src/routeTree.gen.ts",
-    ".cloudflare/**",
+    "worker-configuration.d.ts",
+    "dist/**",
     ".tanstack/**",
   ],
 });

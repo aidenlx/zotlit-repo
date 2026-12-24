@@ -1,5 +1,9 @@
 #!/usr/bin/env node
 
+// Lint: fails when a message key in `messages/en.json` has no reader. Tests,
+// generated code, and the catalogs themselves read no key. The keys unused
+// before this check existed sit in `unused-messages.json`; that list only
+// shrinks.
 import { globSync, readFileSync, writeFileSync } from "node:fs";
 import { join, relative } from "node:path";
 
@@ -35,10 +39,7 @@ const keys = messageKeys(
 );
 const unused = unusedMessageKeys(
   keys,
-  files.map((file) => ({
-    path: file,
-    text: readFileSync(join(root, file), "utf8"),
-  })),
+  files.map((file) => readFileSync(join(root, file), "utf8")),
 );
 
 if (process.argv.includes("--write-baseline")) {

@@ -1,19 +1,32 @@
-import { missingCustomField } from "./custom-field-uses.ts";
+// One Filter Expression over Items held in memory: planned once, as a query
+// plans it, then tested on each Item with the evaluator a query uses.
 import type { Diagnostic } from "./diagnose.ts";
-import type { ItemQueryErrorCode } from "./error.ts";
 import { ItemQueryError } from "./error.ts";
+import type { ItemQueryErrorCode } from "./error.ts";
 import type { QueryItem } from "./fields.ts";
 import { matches } from "./filter-evaluate.ts";
 import { planFilter } from "./filter-plan.ts";
-import type { QueryItemSeed } from "./item-seed.ts";
 import { queryItemFrom } from "./item-seed.ts";
+import type { QueryItemSeed } from "./item-seed.ts";
 import type { QueryClock } from "./query-clock.ts";
 import { ITEMS } from "./query-items.ts";
+import { missingCustomField } from "./query-sources.ts";
 
+/** A planned filter over Items. */
 export interface ItemFilter {
+  /**
+   * Whether the filter selects `item`. Dates read `clock`; by default, the
+   * instant and the time zone of the call.
+   */
   readonly matches: (item: QueryItem, clock?: QueryClock) => boolean;
 }
 
+/**
+ * Plan `text` as the filter of the Items dataset, with no Query Context and
+ * no Formulas.
+ * @returns The planned filter, or the Diagnostic of its first mistake, as a
+ * query with this filter reports it.
+ */
 export function planItemFilter(
   text: string,
 ): ItemFilter | Diagnostic<ItemQueryErrorCode> {
@@ -27,7 +40,7 @@ export function planItemFilter(
 function plan(text: string) {
   const planned = planFilter(text);
   if ("kind" in planned)
-    return ItemQueryError.make({
+    return new ItemQueryError({
       dataset: ITEMS,
       fault: planned,
       location: {
@@ -42,6 +55,14 @@ function plan(text: string) {
   return planned;
 }
 
+/**
+ * The answer of a filter for an Item held as its seed:
+ * - `result`: whether the filter selects the Item, as a query would.
+ * - `problem`: the Diagnostic a query with this filter reports, such as a
+ *   custom field the source of the Item lacks.
+ * - `unavailable`: the filter reads Attachments, Annotations, or Notes,
+ *   which a seed does not keep.
+ */
 export type SeedTest =
   | { readonly kind: "result"; readonly matched: boolean }
   | {
@@ -50,6 +71,7 @@ export type SeedTest =
     }
   | { readonly kind: "unavailable" };
 
+/** Test the filter `text` on the Item of `seed`, in memory. */
 export function testItemSeed(
   text: string,
   seed: QueryItemSeed,
@@ -61,7 +83,7 @@ export function testItemSeed(
   if (missing)
     return {
       kind: "problem",
-      diagnostic: ItemQueryError.make({
+      diagnostic: new ItemQueryError({
         dataset: ITEMS,
         fault: missing.fault,
         location: { argument: "filter", span: missing.at },
@@ -73,8 +95,7 @@ export function testItemSeed(
       (needs) =>
         needs.attachments !== undefined ||
         needs.annotations !== undefined ||
-        needs.notes !== undefined ||
-        needs.activity !== undefined,
+        needs.notes !== undefined,
     )
   )
     return { kind: "unavailable" };

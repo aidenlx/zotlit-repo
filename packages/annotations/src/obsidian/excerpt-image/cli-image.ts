@@ -1,32 +1,36 @@
+// The renderer-side answer of the local Annotation image command.
+
 import type { ExcerptImage } from "#core/excerpt-image/format.ts";
+import { Cause, Data, Effect, Result, Schema } from "effect";
 import type { PlatformError } from "effect";
-import { Cause, Effect, Result, Schema } from "effect";
 import type { CliData } from "obsidian";
 
 import { renderDiagnostic } from "@zotlit/item-query";
+import {
+  INVALID_ARGUMENT_HINT,
+  SOURCE_UNAVAILABLE_HINT,
+  createRenderedCliDiagnostics,
+} from "@zotlit/obsidian-kit/cli-diagnostic.ts";
 import {
   catchRejection,
   cliIndexedKey,
   cliParams,
   decodeCliParams,
 } from "@zotlit/obsidian-kit/cli-params.ts";
-import {
-  INVALID_ARGUMENT_HINT,
-  SOURCE_UNAVAILABLE_HINT,
-  createRenderedCliDiagnostics,
-} from "@zotlit/obsidian-kit/worker/cli-diagnostic.ts";
 
 import type { ExcerptRequest } from "./contract.ts";
-import type {
-  ExcerptFilesUnavailable,
-  ExcerptSourceUnavailable,
-} from "./request.ts";
-import type { ExcerptError, ExcerptOutcome } from "./service.ts";
+import type { ExcerptSourceUnavailable } from "./request.ts";
+import type { ExcerptOutcome } from "./service.ts";
 
+// Annotation Image keeps its existing envelope independently of Query v3.
 const contractVersion = 2;
 
 export const ANNOTATION_IMAGE_COMMAND = "zotlit:annotation-image";
 
+/**
+ * The failures of the command's source and parameters, which it reports with
+ * the codes and recovery actions of the Item Query commands.
+ */
 const { diagnostic, rejectionDiagnostic } = createRenderedCliDiagnostics<
   {
     "invalid-argument": string;
@@ -51,29 +55,30 @@ const imageParams = cliParams(
 );
 
 export interface AnnotationImagePorts {
+  /** The request of the Annotation `key` names; `null` where none has it. */
   read(
     key: string,
-  ): Effect.Effect<
-    ExcerptRequest | ExcerptFilesUnavailable | null,
-    ExcerptSourceUnavailable
-  >;
-  resolve(request: ExcerptRequest): Effect.Effect<ExcerptOutcome, ExcerptError>;
+  ): Effect.Effect<ExcerptRequest | null, ExcerptSourceUnavailable>;
+  resolve(request: ExcerptRequest): Effect.Effect<ExcerptOutcome, unknown>;
+  /** The path the PNG store publishes `bytes` at. */
   publish(
     fingerprint: string,
     bytes: Uint8Array,
   ): Effect.Effect<string, PlatformError.PlatformError>;
+  /** Whether a file stands at `path` on this device. */
   exists(path: string): Effect.Effect<boolean>;
 }
 
-class ImageAnswerError extends Schema.TaggedError<
-  ImageAnswerError,
-  { readonly brand: unique symbol }
->()("ImageAnswerError", { cause: Schema.Defect() }) {}
+/** A step of the image answer failed; `cause` is what it threw. */
+class ImageAnswerError extends Data.TaggedError("ImageAnswerError")<{
+  readonly cause: unknown;
+}> {}
 
+/** The Promise `run` gives, failing with what it rejects with. */
 const attempt = <A>(run: (signal: AbortSignal) => PromiseLike<A>) =>
   Effect.tryPromise({
     try: run,
-    catch: (cause) => ImageAnswerError.make({ cause }),
+    catch: (cause) => new ImageAnswerError({ cause }),
   });
 
 function envelope(tail: object): string {
@@ -84,6 +89,10 @@ function envelope(tail: object): string {
   );
 }
 
+/**
+ * The answer to one call of the command. Interrupting it aborts the signal
+ * each Promise port receives.
+ */
 export const answerAnnotationImage = Effect.fn("AnnotationImageCli.answer")(
   function* (params: CliData, ports: AnnotationImagePorts) {
     const { key } = yield* decodeCliParams(params, imageParams, {
@@ -110,12 +119,6 @@ export const answerAnnotationImage = Effect.fn("AnnotationImageCli.answer")(
         "not-an-image-annotation",
         `Annotation '${key}' has no Excerpt Image.`,
       );
-    if ("kind" in request)
-      return imageFailure(
-        "file-unavailable",
-        "The Zotero online library is the library source, and it holds no PDF or Zotero cache image on this device.",
-        NEEDS_LOCAL_ZOTERO_HINT,
-      );
     return yield* imageAnswer({ key, request, ports }).pipe(
       Effect.catchTag("ImageAnswerError", ({ cause }) =>
         Effect.succeed(
@@ -137,6 +140,7 @@ export const answerAnnotationImage = Effect.fn("AnnotationImageCli.answer")(
   ),
 );
 
+/** The answer for the image or ink Annotation that `request` reads. */
 const imageAnswer = Effect.fn("AnnotationImageCli.image")(function* ({
   key,
   request,
@@ -148,7 +152,7 @@ const imageAnswer = Effect.fn("AnnotationImageCli.image")(function* ({
 }) {
   const outcome = yield* ports
     .resolve(request)
-    .pipe(Effect.mapError((cause) => ImageAnswerError.make({ cause })));
+    .pipe(Effect.mapError((cause) => new ImageAnswerError({ cause })));
   if (outcome.kind === "available") {
     const path =
       outcome.provenance === "zotero"
@@ -158,7 +162,7 @@ const imageAnswer = Effect.fn("AnnotationImageCli.image")(function* ({
               ports
                 .publish(outcome.identity.key, bytes)
                 .pipe(
-                  Effect.mapError((cause) => ImageAnswerError.make({ cause })),
+                  Effect.mapError((cause) => new ImageAnswerError({ cause })),
                 ),
             ),
           );
@@ -201,20 +205,14 @@ const IMAGE_HINTS = {
     "Run the command again; if the image still times out, ask the user to open the PDF in Zotero so it can generate a cache image.",
 } as const;
 
-const NEEDS_LOCAL_ZOTERO_HINT =
-  "Ask the user to select Zotero on this computer as the library source in Settings → Zotero → Library source, then run the command again.";
-
-function imageFailure(
-  code: keyof typeof IMAGE_HINTS,
-  message: string,
-  hint: string = IMAGE_HINTS[code],
-): string {
+function imageFailure(code: keyof typeof IMAGE_HINTS, message: string): string {
   return envelope({
     ok: false,
-    diagnostic: renderDiagnostic({ code, message, hint }),
+    diagnostic: renderDiagnostic({ code, message, hint: IMAGE_HINTS[code] }),
   });
 }
 
+/** The CLI publishes PNG while the shared renderer and cache keep their format. */
 function pngBytes(
   image: ExcerptImage,
 ): Effect.Effect<Uint8Array, ImageAnswerError> {
@@ -228,12 +226,13 @@ function pngBytes(
       ),
       (bitmap) => Effect.sync(() => bitmap.close()),
     );
+    // Runs in the CLI renderer, outside any Obsidian window.
     const canvas = document.createElement("canvas");
     canvas.width = bitmap.width;
     canvas.height = bitmap.height;
     const context = canvas.getContext("2d");
     if (!context)
-      return yield* ImageAnswerError.make({
+      return yield* new ImageAnswerError({
         cause: new Error("Cannot create the Excerpt Image canvas"),
       });
     context.drawImage(bitmap, 0, 0);
@@ -249,7 +248,6 @@ function pngBytes(
           ),
         ),
     );
-    const attemptResult = yield* attempt(() => blob.arrayBuffer());
-    return new Uint8Array(attemptResult);
+    return new Uint8Array(yield* attempt(() => blob.arrayBuffer()));
   }).pipe(Effect.scoped);
 }

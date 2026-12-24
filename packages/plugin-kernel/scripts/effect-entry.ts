@@ -1,11 +1,16 @@
+// Applies Obsidian's Effect entry points at build time: plugin code imports
+// `effect` and `@effect/vitest`, and this plugin resolves them to the wrappers
+// in this package's src/ that supply the browser scheduler and the runtime
+// services.
+
 import { resolve } from "node:path";
 import type { Plugin } from "vite";
 
+/** The renderer entry carries the LogTape bridge; the worker entry does not. */
 export type EffectEntry = "renderer" | "worker";
 
-const viteId = (path: string) => path.replaceAll("\\", "/");
-const libDir = viteId(resolve(import.meta.dirname, "../src"));
-const lib = (name: string) => `${libDir}/${name}`;
+const libDir = resolve(import.meta.dirname, "../src");
+const lib = (name: string) => resolve(libDir, name);
 
 const ENTRIES: Record<EffectEntry, Record<string, string>> = {
   renderer: {
@@ -20,8 +25,10 @@ const ENTRIES: Record<EffectEntry, Record<string, string>> = {
 
 const VITEST = { "@effect/vitest": lib("effect-vitest.ts") };
 
+/** This package's sources, which are plugin code wherever they are bundled. */
 const KERNEL_SCOPE = `${libDir}/`;
 
+/** The wrappers and the modules they import: these reach the real package. */
 const NATIVE = new Set(
   [
     "browser-scheduler.ts",
@@ -37,6 +44,15 @@ const NATIVE = new Set(
   ].map(lib),
 );
 
+/**
+ * Resolves `effect` and `effect/Effect`, imported from plugin code, to the
+ * `entry` wrappers; with `vitest`, also `@effect/vitest` to
+ * src/effect-vitest.ts. Plugin code is this package's sources and the folders
+ * in `scopes`: the caller's own sources, the build scripts that Vite bundles
+ * with them, and the sources of the other plugin packages it bundles. The
+ * wrappers and everything outside the plugin code (`node_modules` among it)
+ * get the real package.
+ */
 export function effectEntry(
   entry: EffectEntry,
   options: { vitest?: boolean; scopes?: readonly string[] } = {},
@@ -47,7 +63,7 @@ export function effectEntry(
   };
   const scopes = [
     KERNEL_SCOPE,
-    ...(options.scopes ?? []).map((dir) => `${viteId(resolve(dir))}/`),
+    ...(options.scopes ?? []).map((dir) => `${resolve(dir)}/`),
   ];
   return {
     name: "zotlit-effect-entry",
@@ -62,6 +78,11 @@ export function effectEntry(
   };
 }
 
+/**
+ * Fails the build when an entry chunk does not run through the `entry`
+ * wrapper, or a worker chunk takes in the renderer's LogTape bridge: the
+ * redirect is wiring, and a config without `effectEntry` still builds.
+ */
 export function effectEntryCheck(entry: EffectEntry): Plugin {
   const runtime = ENTRIES[entry]["effect/Effect"]!;
   const foreign =

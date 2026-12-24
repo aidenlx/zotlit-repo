@@ -1,28 +1,32 @@
-import type { LessonProgress } from "#components/learn/lesson-state.ts";
-import { Link, createFileRoute, useHydrated } from "@tanstack/react-router";
+import { Link, createFileRoute } from "@tanstack/react-router";
 import { createServerFn } from "@tanstack/react-start";
 import { ArrowRight, Check } from "lucide-react";
-import { useMemo } from "react";
+import { useEffect, useState } from "react";
 
 import {
   bodyClass,
+  buttonClass,
   displayClass,
   focusClass,
+  metaClass,
   sectionClass,
   titleClass,
-} from "#components/learn/lesson-mdx.tsx";
-import { firstOpenStep, readProgress } from "#components/learn/lesson-state.ts";
-import { DoneBadge } from "#components/learn/lesson-view.tsx";
-import { StepPicture } from "#components/learn/step-picture.tsx";
-import { Button } from "#components/ui/button.tsx";
-import { cn } from "#lib/cn.ts";
-import { localeInput } from "#lib/i18n.ts";
-import { pageHead } from "#lib/seo.ts";
-import { appName, learnRoute } from "#lib/shared.ts";
-import { getLessonPages } from "#lib/source.ts";
-import { breadcrumbListSchema } from "#lib/structured-data.ts";
-import * as m from "#paraglide/messages.js";
-import { getLocale } from "#paraglide/runtime.js";
+} from "@/components/learn/lesson-mdx.tsx";
+import {
+  firstOpenStep,
+  readProgress,
+} from "@/components/learn/lesson-state.ts";
+import type { LessonProgress } from "@/components/learn/lesson-state.ts";
+import { DoneBadge } from "@/components/learn/lesson-view.tsx";
+import { StepPicture } from "@/components/learn/step-picture.tsx";
+import { cn } from "@/lib/cn.ts";
+import { localeInput } from "@/lib/i18n.ts";
+import { pageHead } from "@/lib/seo.ts";
+import { appName, learnRoute } from "@/lib/shared.ts";
+import { getLessonPages } from "@/lib/source.ts";
+import { breadcrumbListSchema } from "@/lib/structured-data.ts";
+import * as m from "@/paraglide/messages.js";
+import { getLocale } from "@/paraglide/runtime.js";
 
 const getCourse = createServerFn({ method: "GET" })
   .validator(localeInput<object>())
@@ -59,6 +63,10 @@ export const Route = createFileRoute("/learn/")({
 
 type CourseLesson = Awaited<ReturnType<typeof getCourse>>[number];
 
+/**
+ * Where "Continue" leads: the first lesson begun and not done, at its first
+ * step not ticked; or, once any lesson is done, the first lesson not done.
+ */
 function nextLesson(
   course: CourseLesson[],
   progress: Record<string, LessonProgress>,
@@ -66,25 +74,20 @@ function nextLesson(
   if (Object.keys(progress).length === 0) return undefined;
   const begun = course.find(
     (entry) =>
-      !progress[entry.slug]?.done &&
-      (progress[entry.slug]?.ticks.length ?? 0) > 0,
+      !progress[entry.slug]?.done && (progress[entry.slug]?.ticks.length ?? 0),
   );
   const lesson = begun ?? course.find((entry) => !progress[entry.slug]?.done);
   if (!lesson) return undefined;
   const step = firstOpenStep(progress[lesson.slug]?.ticks ?? [], lesson.steps);
-  return {
-    lesson,
-    hash: begun && step !== undefined && step !== 0 ? String(step) : undefined,
-  };
+  return { lesson, hash: begun && step ? String(step) : undefined };
 }
 
 function Course() {
   const course = Route.useLoaderData();
-  const hydrated = useHydrated();
-  const progress = useMemo<Record<string, LessonProgress>>(
-    () => (hydrated ? readProgress() : {}),
-    [hydrated],
-  );
+  // Saved progress lives in this browser only, so it is read after mount;
+  // the prerendered page shows the course with no progress.
+  const [progress, setProgress] = useState<Record<string, LessonProgress>>({});
+  useEffect(() => setProgress(readProgress()), []);
 
   const [first, ...chores] = course;
   const next = nextLesson(course, progress);
@@ -101,27 +104,27 @@ function Course() {
           {m.docs_learn_lede()}
         </p>
         {allDone ? (
-          <p className="flex items-center gap-2 text-meta leading-meta text-check-label">
+          <p
+            className={cn(
+              metaClass,
+              "flex items-center gap-2 text-check-label",
+            )}
+          >
             <Check aria-hidden strokeWidth={2.25} className="size-4" />
             {m.docs_learn_course_done()}
           </p>
         ) : (
           next && (
             <div>
-              <Button
-                variant="ink"
-                nativeButton={false}
-                render={
-                  <Link
-                    to="/learn/$lesson"
-                    params={{ lesson: next.lesson.slug }}
-                    hash={next.hash}
-                  />
-                }
+              <Link
+                to="/learn/$lesson"
+                params={{ lesson: next.lesson.slug }}
+                hash={next.hash}
+                className={buttonClass}
               >
                 {m.docs_learn_continue_course({ number: next.lesson.lesson })}
                 <ArrowRight aria-hidden strokeWidth={2.25} className="size-4" />
-              </Button>
+              </Link>
             </div>
           )
         )}
@@ -136,6 +139,7 @@ function Course() {
         >
           {m.docs_learn_pick_chore()}
         </h2>
+        {/* From `xl`, three cards over two, as in the prototype's chore grid. */}
         <ul className="grid gap-4 xl:grid-cols-6">
           {chores.map((lesson, index) => (
             <li
@@ -151,6 +155,7 @@ function Course() {
   );
 }
 
+/** The minutes, then "Done" or the count of steps ticked. */
 function Meta({
   lesson,
   progress,
@@ -164,7 +169,8 @@ function Meta({
   return (
     <p
       className={cn(
-        "flex flex-wrap items-center gap-x-2 gap-y-1 text-meta leading-meta text-fd-muted-foreground",
+        metaClass,
+        "flex flex-wrap items-center gap-x-2 gap-y-1 text-fd-muted-foreground",
         className,
       )}
     >
@@ -182,6 +188,7 @@ function Meta({
   );
 }
 
+/** Lesson 1, which every other lesson needs: a card until it is done, then a strip. */
 function StartHere({
   lesson,
   progress,
@@ -193,7 +200,7 @@ function StartHere({
     return (
       <section
         aria-labelledby="learn-start"
-        className="flex flex-wrap items-center gap-x-4 gap-y-2 rounded-card bg-check-bg px-4 py-3"
+        className="flex flex-wrap items-center gap-x-4 gap-y-2 rounded-[14px] bg-check-bg px-4 py-3"
       >
         <span className="grid size-8 shrink-0 place-items-center rounded-full bg-check-label text-fd-background">
           <Check aria-hidden strokeWidth={3} className="size-4" />
@@ -209,7 +216,8 @@ function StartHere({
           to="/learn/$lesson"
           params={{ lesson: lesson.slug }}
           className={cn(
-            "rounded-sm py-1.5 text-meta leading-meta font-semibold text-check underline decoration-1 underline-offset-4",
+            metaClass,
+            "rounded-sm py-1.5 font-semibold text-check underline decoration-1 underline-offset-4",
             focusClass,
           )}
         >
@@ -223,7 +231,7 @@ function StartHere({
   return (
     <section
       aria-labelledby="learn-start"
-      className="relative grid items-center gap-5 overflow-hidden rounded-card border border-transparent bg-fd-card p-4 shadow-ring min-[561px]:grid-cols-[minmax(0,1fr)_minmax(0,0.8fr)] min-[561px]:p-5"
+      className="relative grid items-center gap-5 overflow-hidden rounded-[14px] border border-transparent bg-fd-card p-4 shadow-ring min-[561px]:grid-cols-[minmax(0,1fr)_minmax(0,0.8fr)] min-[561px]:p-5"
     >
       <span aria-hidden className="absolute inset-y-0 start-0 w-1 bg-fd-ring" />
       <div className="grid min-w-0 gap-2 ps-1.5">
@@ -247,18 +255,16 @@ function StartHere({
         </h2>
         <Meta lesson={lesson} progress={progress} />
         <div className="mt-1">
-          <Button
-            variant="ink"
-            nativeButton={false}
-            render={
-              <Link to="/learn/$lesson" params={{ lesson: lesson.slug }} />
-            }
+          <Link
+            to="/learn/$lesson"
+            params={{ lesson: lesson.slug }}
+            className={buttonClass}
           >
             {ticked > 0
               ? m.docs_learn_continue_course({ number: lesson.lesson })
               : m.docs_learn_start_course()}
             <ArrowRight aria-hidden strokeWidth={2.25} className="size-4" />
-          </Button>
+          </Link>
         </div>
       </div>
       <StepPicture
@@ -272,6 +278,7 @@ function StartHere({
   );
 }
 
+/** One chore: its result, the reader's words, the lesson's title and the minutes. */
 function ChoreCard({
   lesson,
   progress,
@@ -280,7 +287,7 @@ function ChoreCard({
   progress: LessonProgress | undefined;
 }) {
   return (
-    <div className="relative grid h-full gap-4 rounded-card border border-transparent bg-fd-card p-4 shadow-ring transition-shadow duration-150 hover:shadow-ring-hover min-[561px]:grid-cols-[minmax(0,1fr)_minmax(0,0.8fr)] min-[561px]:items-start min-[561px]:p-5 xl:grid-cols-1 xl:content-start">
+    <div className="relative grid h-full gap-4 rounded-[14px] border border-transparent bg-fd-card p-4 shadow-ring transition-shadow duration-150 hover:shadow-ring-hover min-[561px]:grid-cols-[minmax(0,1fr)_minmax(0,0.8fr)] min-[561px]:items-start min-[561px]:p-5 xl:grid-cols-1 xl:content-start">
       <div className="grid min-w-0 gap-2">
         <p className={cn(titleClass, "font-serif font-medium text-balance")}>
           {m.docs_learn_chore_quote({ chore: lesson.chore })}
@@ -290,7 +297,7 @@ function ChoreCard({
             to="/learn/$lesson"
             params={{ lesson: lesson.slug }}
             className={cn(
-              "rounded-sm after:absolute after:inset-0 after:rounded-card after:content-['']",
+              "rounded-sm after:absolute after:inset-0 after:rounded-[14px] after:content-['']",
               focusClass,
             )}
           >

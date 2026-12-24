@@ -1,50 +1,83 @@
-import { useHydrated, useLocation } from "@tanstack/react-router";
+// Callout for visitors who arrived through a redirect. Driven entirely by the
+// query contract documented in lib/v1-redirects.ts: `from=v1` + `src` identify
+// the exact v1 page, and `lang=zh-CN` selects its Chinese version. Translation
+// fallback has its own missing-file notice; a locale hint alone adds none.
+
 import { ArrowUpRight, X } from "lucide-react";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 
-import { TextLink } from "#components/ui/link.tsx";
-import { cn } from "#lib/cn.ts";
-import { legacyArrival } from "#lib/legacy-arrival.ts";
-import { zotlitLegacyUrl } from "#lib/shared.ts";
-import * as m from "#paraglide/messages.js";
+import { cn } from "@/lib/cn.ts";
+import { zotlitLegacyUrl } from "@/lib/shared.ts";
+import * as m from "@/paraglide/messages.js";
 
+/** What the query says about how the reader arrived, or null for a direct visit. */
+interface Arrival {
+  isZh: boolean;
+  /** The v1 path the reader followed, when the redirect named one. */
+  v1Src: string;
+}
+
+function readArrival(search: string): Arrival | null {
+  const params = new URLSearchParams(search);
+  const isZh = params.get("lang") === "zh-CN";
+  const src = params.get("src");
+  // Guard against open-redirect input: only build the back-link from an
+  // internal absolute path, never a caller-supplied host.
+  const v1Src =
+    params.get("from") === "v1" && src?.startsWith("/") && !src.startsWith("//")
+      ? src
+      : null;
+
+  return v1Src ? { isZh, v1Src } : null;
+}
+
+/**
+ * The notice a redirected reader sees above the page they landed on. The query
+ * is read after mount rather than during render: the pages this sits on are
+ * prerendered, so their HTML is built without any query at all, and only the
+ * browser knows how the reader arrived.
+ */
 export function RedirectNotice({ className }: { className?: string }) {
-  const hydrated = useHydrated();
-  const location = useLocation();
-  const [dismissed, setDismissed] = useState<string | null>(null);
-  const arrival = hydrated ? legacyArrival(location, dismissed) : null;
+  const [arrival, setArrival] = useState<Arrival | null>(null);
+  const [dismissed, setDismissed] = useState(false);
 
-  if (!arrival) return null;
-  const { key, isZh, v1Src } = arrival;
+  useEffect(() => setArrival(readArrival(window.location.search)), []);
+
+  if (!arrival || dismissed) return null;
+  const { isZh, v1Src } = arrival;
 
   return (
     <div
       className={cn(
         "not-prose relative flex flex-col gap-2 border border-fd-border bg-fd-card",
-        "px-4 py-3 pe-10 text-sm leading-snug text-fd-foreground",
+        "px-4 py-3 pe-10 text-[0.9rem] leading-snug text-fd-foreground",
         className,
       )}
     >
       <p className="text-fd-muted-foreground">{m.docs_redirect_v1_notice()}</p>
-      <TextLink
+      <a
         href={`${zotlitLegacyUrl}${isZh ? "/zh-CN" : ""}${v1Src}`}
         target="_blank"
         rel="noreferrer noopener"
         lang={isZh ? "zh-CN" : undefined}
-        className="inline-flex w-fit items-center font-medium"
+        className={cn(
+          "inline-flex w-fit items-center gap-1 font-medium text-fd-primary",
+          "underline decoration-fd-primary/40 underline-offset-[3px]",
+          "transition-[text-decoration-color] hover:decoration-fd-primary",
+        )}
       >
         {isZh
           ? m.docs_redirect_original_page({}, { locale: "zh-CN" })
           : m.docs_redirect_original_page()}
-        <ArrowUpRight aria-hidden className="ms-1 size-[1.05em]" />
-      </TextLink>
+        <ArrowUpRight aria-hidden className="size-[1.05em]" />
+      </a>
       <button
         type="button"
         aria-label={m.docs_dismiss_notice(
           {},
           isZh ? { locale: "zh-CN" } : undefined,
         )}
-        onClick={() => setDismissed(key)}
+        onClick={() => setDismissed(true)}
         className="absolute inset-e-2 top-2 text-fd-muted-foreground/60 hover:text-fd-foreground"
       >
         <X className="size-4" />

@@ -20,6 +20,7 @@ import {
   getAttachmentsByParents,
   getCitekeysByLibrary,
   getCollectionIDByKey,
+  getCollectionIDsByItem,
   getCollectionNodesByLibrary,
   getIndexedItemIDsByLibrary,
   getIndexedItemIDsByCollection,
@@ -32,7 +33,7 @@ import {
   parseAnnotationPosition,
   getRelatedKeysByItemID,
   getSchemaVersions,
-  getItemTags,
+  resolveItemTags,
 } from "@zotlit/db";
 import type { IndexedItem } from "@zotlit/db";
 import { createClient } from "@zotlit/db/client/node";
@@ -40,11 +41,6 @@ import type { NodeDatabaseClient } from "@zotlit/db/client/node";
 import { attachmentAbsPath, resolveAnnotCachePath } from "@zotlit/db/path";
 import { isItemKey } from "@zotlit/zotero-types/keys";
 
-import type {
-  BuildOptions,
-  FixtureLayout,
-  PersistedLibraryScope,
-} from "./build.ts";
 import {
   ANNOTATIONS,
   ASSET_DIR,
@@ -85,6 +81,11 @@ import {
   UPGRADER_LEGACY_PARTIAL_NAME,
   UPGRADER_LEGACY_TEMPLATES,
 } from "./build.ts";
+import type {
+  BuildOptions,
+  FixtureLayout,
+  PersistedLibraryScope,
+} from "./build.ts";
 import {
   BETTER_BIBTEX_PREFS,
   OBSIDIAN_PROTOCOL_PREFS,
@@ -111,6 +112,7 @@ const ROUGIER_ANNOTATION_KEYS = [
 ] as const;
 
 beforeAll(async () => {
+  // Workspace scratch, not the system temp dir — see AGENTS.md → Working files.
   const scratch = join(await getWorkspaceRoot(import.meta.dirname), ".scratch");
   await mkdir(scratch, { recursive: true });
   layout = getFixtureLayout(await mkdtemp(join(scratch, "fixture-test-")));
@@ -120,6 +122,7 @@ beforeAll(async () => {
 
 afterAll(() => fixture.disposeAsync());
 
+/** A fixture client whose SQLite handle closes with the enclosing scope. */
 function openClientAt(databasePath: string): NodeDatabaseClient & Disposable {
   const db = createClient(databasePath);
   return Object.assign(db, {
@@ -133,6 +136,7 @@ function openClient(): NodeDatabaseClient & Disposable {
   return openClientAt(layout.databasePath);
 }
 
+/** Indexed items of one Library, in the reader's own `dateModified desc` order. */
 function indexedItems(
   db: NodeDatabaseClient,
   libraryID: number,
@@ -148,6 +152,7 @@ function indexedItemCount(db: NodeDatabaseClient): number {
   );
 }
 
+/** Build a Fixture in a new directory that the suite removes at its end. */
 async function buildTemporaryFixture(
   prefix: string,
   options: BuildOptions,
@@ -169,6 +174,7 @@ function buildTemporaryStressFixture(
   return buildTemporaryFixture(prefix, { stressItemCount });
 }
 
+/** Public-query snapshot of every discoverable Item's generated semantics. */
 function readIndexedItemSemantics(fixtureLayout: FixtureLayout): string {
   using db = openClientAt(fixtureLayout.databasePath);
   const itemIDs = getLibraries(db).flatMap(({ libraryID }) =>
@@ -185,11 +191,12 @@ function readIndexedItemSemantics(fixtureLayout: FixtureLayout): string {
       ),
     ]),
   );
+  const tagMemo = new Map();
   const items = getIndexedItemsByID(db, itemIDs).map(
     ({ dateModified, ...item }) => ({
       ...item,
       dateModified: dateModified.epochMilliseconds,
-      tags: getItemTags(db, item.itemID).map(({ tag, type }) => ({
+      tags: resolveItemTags(db, item.itemID, tagMemo).map(({ tag, type }) => ({
         name: tag.name,
         type,
       })),
@@ -207,6 +214,7 @@ async function digest(path: string): Promise<string> {
     .digest("hex");
 }
 
+/** Semantic snapshot a build has to reproduce, apart from its host-native path. */
 function readSemantics(fixtureLayout: FixtureLayout): string {
   using sqlite = new DatabaseSync(fixtureLayout.databasePath, {
     readOnly: true,
@@ -261,6 +269,7 @@ async function readAttachmentTree(
   );
 }
 
+/** Page box from the committed PDF's uncompressed page tree. */
 function readPdfPageBox(pdf: Buffer, pageIndex: number): number[] {
   const source = pdf.toString("latin1");
   const objectBody = (id: number): string => {
@@ -451,13 +460,6 @@ describe("the generated Zotero database", () => {
         url: null,
       },
       {
-        key: "FRMXPDF2",
-        path: join(layout.vaultDir, "attachments", "form-xobject.pdf"),
-        charsetID: null,
-        title: "Form XObject PDF",
-        url: null,
-      },
-      {
         key: "DMRGRPDF",
         path: join(
           layout.vaultDir,
@@ -499,6 +501,8 @@ describe("the generated Zotero database", () => {
   it("carries Zotero's own item types and base-field mappings", () => {
     using db = openClient();
 
+    // A bookSection stores its container under `bookTitle`, which only reads
+    // back as `publicationTitle` through Zotero's own base-field mapping.
     const bookSection = indexedItems(db, 1).find(
       (item) => item.key === "EEEE5555",
     );
@@ -518,10 +522,13 @@ describe("the generated Zotero database", () => {
         venue,
       ]),
     ).toEqual([
+      // A native container field, then an aliased one.
       ["AAAAAAAA", "Journal of Personal Records"],
       ["EEEE5555", "Collected Personal Essays"],
+      // An aliased publisher-role field, then a native one.
       ["PREPRNT2", "arXiv"],
       ["BKPUBLR4", "Fixture University Press"],
+      // An item type that records neither role.
       ["LETTERS5", null],
     ]);
   });
@@ -541,7 +548,7 @@ describe("the generated Zotero database", () => {
     using db = openClient();
 
     expect(
-      getItemTags(db, 1).map(({ tag, type }) => ({
+      resolveItemTags(db, 1, new Map()).map(({ tag, type }) => ({
         name: tag.name,
         type,
       })),
@@ -1253,11 +1260,7 @@ describe("the generated Zotero database", () => {
       { key: "PERSNAL2", parentCollectionID: null },
       { key: "SHAREDCL", parentCollectionID: null },
     ]);
-    expect(
-      db.$client
-        .prepare("select collectionID from collectionItems where itemID = 11")
-        .all(),
-    ).toEqual([{ collectionID: 5 }]);
+    expect(getCollectionIDsByItem(db, 11)).toEqual([5]);
     expect(
       getIndexedItemIDsByCollection(db, {
         libraryID: 1,
@@ -1281,11 +1284,17 @@ describe("the generated Zotero database", () => {
       if (!item) throw new Error(`missing ${key} in library ${libraryID}`);
       return item.dateModified.epochMilliseconds;
     };
+    // Same-Library tie, and a cross-Library tie between groups 118 and 4200309.
     expect(at(1, "JJJJJJJJ")).toBe(at(1, "KKKKKKKK"));
     expect(at(3, "HHHH8888")).toBe(at(2, "FFFF6666"));
+    // Most recent overall sits in My Library, above every group Library.
     expect(at(1, "AAAAAAAA")).toBeGreaterThan(at(2, "AAAAAAAA"));
   });
 
+  // Zotero's schema defaults several timestamp columns to `CURRENT_TIMESTAMP`.
+  // A row that falls back to that default carries the time of the build, so two
+  // builds stop matching. Every Fixture timestamp is therefore a fixed Spec
+  // value, and this guard covers the columns a later Spec grows into.
   it("stamps every clock-defaulted column from the Spec", () => {
     using sqlite = new DatabaseSync(layout.databasePath, { readOnly: true });
     const query = <T>(sql: string): T[] => sqlite.prepare(sql).all() as T[];
@@ -1317,6 +1326,7 @@ describe("the generated Zotero database", () => {
       .map(({ column, stamp }) => `${column} = ${stamp}`);
 
     expect(offenders).toEqual([]);
+    // A build that stamped nothing would pass the check above vacuously.
     expect(stamps).not.toEqual([]);
   });
 
@@ -1352,6 +1362,7 @@ describe("the generated Zotero database", () => {
   });
 });
 
+/** Whether a Library takes part in a saved Library Scope. */
 function inLibraryScope(
   libraryID: number,
   scope: PersistedLibraryScope,
@@ -1528,7 +1539,7 @@ describe("a Stress Build", () => {
       ],
     });
     expect(
-      getItemTags(db, synthetic.itemID).map(({ tag, type }) => ({
+      resolveItemTags(db, synthetic.itemID, new Map()).map(({ tag, type }) => ({
         name: tag.name,
         type,
       })),
@@ -1603,6 +1614,7 @@ describe("a Stress Build", () => {
   );
 });
 
+/** The synthetic Items a Stress Build put in one Library. */
 function synthetic(db: NodeDatabaseClient, libraryID = 1): IndexedItem[] {
   return indexedItems(db, libraryID).filter(({ citationKey }) =>
     citationKey?.startsWith("stress"),
@@ -1618,7 +1630,9 @@ function countBy(values: readonly (string | null)[]): Record<string, number> {
 }
 
 describe("a one-Library Stress Build", () => {
+  /** The Fixture Spec Items of My Library: the floor of the build. */
   const SPEC_ITEMS = ITEMS.filter(({ libraryID }) => libraryID === 1).length;
+  /** My Library with the Fixture Spec Items and 2,000 synthetic ones. */
   const LIBRARY_ITEMS = SPEC_ITEMS + 2_000;
   let libraryLayout: FixtureLayout;
 
@@ -1646,6 +1660,8 @@ describe("a one-Library Stress Build", () => {
     }
   });
 
+  // Failure modes: the Stress Build has no many-marks paper, the shared Tag
+  // is absent, or the Parent Record measurement has no matching Annotations.
   it("supplies rows for the many-marks and dominant Parent Record cases", () => {
     using db = openClientAt(libraryLayout.databasePath);
     const paper = synthetic(db).find(
@@ -1654,9 +1670,9 @@ describe("a one-Library Stress Build", () => {
     const attachments = getAttachmentsByParents(db, [paper.itemID]);
     expect(attachments).toHaveLength(1);
     expect(attachments[0]!.contentType).toBe("application/pdf");
-    expect(getItemTags(db, paper.itemID).map(({ tag }) => tag.name)).toContain(
-      "stress-dominant",
-    );
+    expect(
+      resolveItemTags(db, paper.itemID, new Map()).map(({ tag }) => tag.name),
+    ).toContain("stress-dominant");
     const marks = getAnnotationsByParent(db, attachments[0]!.itemID);
     expect(marks).toHaveLength(61);
     expect(marks.every((mark) => mark.tags.includes("stress-many-marks"))).toBe(
@@ -1667,7 +1683,7 @@ describe("a one-Library Stress Build", () => {
   it("gives rare, common, and dominant Tags", () => {
     using db = openClientAt(libraryLayout.databasePath);
     const tags = synthetic(db).flatMap(({ itemID }) =>
-      getItemTags(db, itemID).map(({ tag }) => tag.name),
+      resolveItemTags(db, itemID, new Map()).map(({ tag }) => tag.name),
     );
     expect(countBy(tags)).toEqual({
       "stress-rare": 2,
@@ -1797,10 +1813,13 @@ describe("a one-Library Stress Build", () => {
 });
 
 describe("a two-Library Stress Build", () => {
+  /** The group Library the build fills. */
   const GROUP_LIBRARY_ID = STRESS_GROUP_LIBRARY.libraryID;
   const itemsOf = (libraryID: number) =>
     ITEMS.filter((item) => item.libraryID === libraryID).length;
+  /** My Library with the Fixture Spec Items and 2,000 synthetic ones. */
   const LIBRARY_ITEMS = itemsOf(1) + 2_000;
+  /** The group Library with its Fixture Spec Items and 1,000 synthetic ones. */
   const GROUP_LIBRARY_ITEMS = itemsOf(GROUP_LIBRARY_ID) + 1_000;
   let bothLayout: FixtureLayout;
   let oneLayout: FixtureLayout;
@@ -1813,6 +1832,7 @@ describe("a two-Library Stress Build", () => {
     oneLayout = await buildTemporaryFixture("fixture-stress-two-one-", {
       stressLibraryItemCount: LIBRARY_ITEMS,
     });
+    // Two builds of 2,000 and 3,000 Items: about 1 s on an idle machine.
   }, 60_000);
 
   it("holds exactly the requested Item counts in My Library and in the group Library, and leaves the other Libraries as specified", () => {
@@ -1841,7 +1861,7 @@ describe("a two-Library Stress Build", () => {
   it("gives the group Library rare, common, and dominant Tags", () => {
     using db = openClientAt(bothLayout.databasePath);
     const tags = synthetic(db, GROUP_LIBRARY_ID).flatMap(({ itemID }) =>
-      getItemTags(db, itemID).map(({ tag }) => tag.name),
+      resolveItemTags(db, itemID, new Map()).map(({ tag }) => tag.name),
     );
     expect(countBy(tags)).toEqual({
       "stress-rare": 1,
@@ -1863,6 +1883,7 @@ describe("a two-Library Stress Build", () => {
       rare: subtree("STRESSRR"),
       dominant: subtree("STRESSDM"),
     }).toEqual({ root: 701, common: 101, rare: 1, dominant: 600 });
+    // The Collections of My Library keep their own Items.
     expect(
       getIndexedItemIDsByCollection(db, {
         libraryID: 1,
@@ -2004,6 +2025,8 @@ describe("the generated Obsidian vault", () => {
     }
   });
 
+  // The vault cells showcase: the same vault properties in a Base and in a
+  // Query File's Table, side by side, for every type a Bases table shows.
   it("seeds vault property values and their types on the showcase notes", async () => {
     const bush = await readFile(
       join(layout.vaultDir, "literatures", "bushAsWeMayThink1945.md"),
@@ -2309,6 +2332,7 @@ describe("the generated Obsidian vault", () => {
       const parent = ITEMS.find(
         ({ itemID }) => itemID === attachment.parentItemID,
       );
+      // A demo paper's Literature Note lives only in the demo vault.
       if (!parent || DEMO_ITEMS.includes(parent)) continue;
       const note = await readFile(
         join(
@@ -2353,6 +2377,8 @@ describe("the generated Obsidian vault", () => {
     const stylesDir = join(layout.dataDir, "styles");
     const names = await readdir(stylesDir);
 
+    // The style the Citation and References Style picker offers as Default is
+    // the one a styleless data directory would leave as the only choice.
     expect(names).toContain("chicago-author-date.csl");
     expect(
       names.filter((name) => name.endsWith(".csl")).length,
@@ -2377,6 +2403,8 @@ describe("the generated Obsidian vault", () => {
   it("quiets the first run, so a Paired Zotero opens no start page", async () => {
     const prefs = await readFile(join(layout.profileDir, "prefs.js"), "utf-8");
 
+    // `firstRun2` is the one that opens the start page; the rest keep the
+    // profile quiet in other ways.
     for (const line of QUIET_FIRST_RUN_PREFS) expect(prefs).toContain(line);
   });
 
@@ -2514,6 +2542,8 @@ describe("the generated Obsidian vault", () => {
   });
 
   it("keeps the generated settings over a bundle folder's own data.json", async () => {
+    // A Paired Run passes the Development Vault's plugin folder as the bundle,
+    // and ZotLit saves its settings there while the vault runs.
     const bundleDir = await mkdtemp(join(dirname(layout.root), "bundle-"));
     fixture.defer(() => rm(bundleDir, { recursive: true, force: true }));
     await writeFile(join(bundleDir, "main.js"), "// stale bundle\n");
@@ -2529,7 +2559,7 @@ describe("the generated Obsidian vault", () => {
     );
 
     await buildFixture(bundledLayout, {
-      plugins: [{ id: "zotlit", bundleDir }],
+      pluginBundleDir: bundleDir,
       liveUpdatePort: 54_322,
     });
 
@@ -2541,66 +2571,6 @@ describe("the generated Obsidian vault", () => {
     await expect(
       readFile(join(bundledLayout.pluginDir, "main.js"), "utf-8"),
     ).resolves.toBe("// stale bundle\n");
-  });
-
-  async function buildWithPlugins(ids: readonly string[]) {
-    const pluginLayout = getFixtureLayout(
-      await mkdtemp(join(dirname(layout.root), "fixture-test-plugins-")),
-    );
-    fixture.defer(() =>
-      rm(pluginLayout.root, { recursive: true, force: true }),
-    );
-    const plugins = [];
-    for (const id of ids) {
-      const bundleDir = await mkdtemp(join(dirname(layout.root), "bundle-"));
-      fixture.defer(() => rm(bundleDir, { recursive: true, force: true }));
-      await writeFile(join(bundleDir, "main.js"), `// ${id} bundle\n`);
-      plugins.push({ id, bundleDir });
-    }
-    await buildFixture(pluginLayout, { plugins });
-    const configDir = join(pluginLayout.vaultDir, ".obsidian");
-    const workspace = JSON.parse(
-      await readFile(join(configDir, "workspace.json"), "utf-8"),
-    ) as {
-      right: { children: { children: { state: { type: string } }[] }[] };
-    };
-    return {
-      configDir,
-      enabled: JSON.parse(
-        await readFile(join(configDir, "community-plugins.json"), "utf-8"),
-      ) as unknown,
-      rightLeaves: workspace.right.children[0]!.children.map(
-        (leaf) => leaf.state.type,
-      ),
-    };
-  }
-
-  it("installs each listed plugin and enables the list in its order", async () => {
-    const { configDir, enabled, rightLeaves } = await buildWithPlugins([
-      "zotlit-reader",
-      "zotlit",
-    ]);
-
-    expect(enabled).toEqual(["hot-reload", "zotlit-reader", "zotlit"]);
-    for (const id of ["zotlit-reader", "zotlit"]) {
-      await expect(
-        readFile(join(configDir, "plugins", id, "main.js"), "utf-8"),
-      ).resolves.toBe(`// ${id} bundle\n`);
-    }
-    expect(rightLeaves).toEqual([
-      "zotero-annotation-view",
-      "zotlit-references",
-      "zotlit-cited-by",
-      "backlink",
-      "outgoing-link",
-    ]);
-  });
-
-  it("gives a Reader-only list no ZotLit sidebar tabs", async () => {
-    const { enabled, rightLeaves } = await buildWithPlugins(["zotlit-reader"]);
-
-    expect(enabled).toEqual(["hot-reload", "zotlit-reader"]);
-    expect(rightLeaves).toEqual(["backlink", "outgoing-link"]);
   });
 
   it("saves a Library Scope the plugin can load", async () => {
@@ -2665,6 +2635,8 @@ describe("the generated Obsidian vault", () => {
     );
 
     expect(source).toMatch(/^---\nlanguage: liquid\n---\n/);
+    // The alternate branch carries the edit; the main branch stays shipped, so
+    // the two gestures read apart at a glance.
     expect(source).toContain(
       'cf. {{ zt.citations | pandoc_cite: "prefer-author-in-text" }}',
     );
@@ -2687,6 +2659,8 @@ describe("the generated Obsidian vault", () => {
 
     expect(partial).toMatch(/^---\nlanguage: liquid\n---\n/);
     expect(partial).toContain("[!info] Book details");
+    // The call sits in the Managed Block, so removing the file refuses a
+    // Literature Note create as well as an update.
     expect(profile).toContain(
       `{% render "${FIXTURE_PARTIAL_NAME}" with zt as zt %}`,
     );
@@ -2708,6 +2682,8 @@ describe("the generated Obsidian vault", () => {
 
     expect(bundle).toContain(`  - name: ${FIXTURE_PARTIAL_NAME}\n`);
     expect(bundle).toContain("  - name: reading-log\n");
+    // Import asks keep or replace only when the bytes differ, so the bundled
+    // edition must not be the vault's own text.
     expect(held).not.toContain("Bundled book details");
   });
 
@@ -2743,6 +2719,8 @@ describe("a Vault Case", () => {
       await mkdtemp(join(dirname(layout.root), `fixture-test-${vaultCase}-`)),
     );
     fixture.defer(() => rm(caseLayout.root, { recursive: true, force: true }));
+    // A stale bundle folder stands in for a Development Vault's plugin folder,
+    // whose data.json holds whatever ZotLit last saved there.
     const bundleDir = await mkdtemp(join(dirname(layout.root), "bundle-"));
     fixture.defer(() => rm(bundleDir, { recursive: true, force: true }));
     await writeFile(join(bundleDir, "main.js"), "// stale bundle\n");
@@ -2753,7 +2731,7 @@ describe("a Vault Case", () => {
     await buildFixture(caseLayout, {
       ...options,
       vaultCase,
-      plugins: [{ id: "zotlit", bundleDir }],
+      pluginBundleDir: bundleDir,
     });
     return caseLayout;
   }
@@ -2795,6 +2773,7 @@ describe("a Vault Case", () => {
         keys: keysWithTitle.all(item.title).map(({ key }) => key),
       })),
     ).toEqual(DEMO_ITEMS.map(({ title, key }) => ({ title, keys: [key] })));
+    // The test Items they would repeat stay in every other case's library.
     using configured = new DatabaseSync(layout.databasePath, {
       readOnly: true,
     });
@@ -2844,6 +2823,7 @@ describe("a Vault Case", () => {
       "Papers",
       "Thesis",
     ]);
+    // No settings file, so ZotLit opens its first screen on the Default Profile.
     await expect(stat(docs.pluginDataPath)).rejects.toThrow("ENOENT");
     expect(
       JSON.parse(
@@ -2899,6 +2879,7 @@ describe("a Vault Case", () => {
         "select items.key as key from itemAnnotations join items using (itemID) where parentItemID = (select itemID from items where key = 'DCSNDPDF') order by key",
       ),
     ).toEqual(DOCS_ANNOTATIONS.map(({ key }) => key).sort());
+    // The docs papers' PDFs sit in Zotero storage, as a PDF added to Zotero does.
     expect(await readdir(join(docs.dataDir, "storage", "DCSNDPDF"))).toEqual([
       "Sandve et al. - 2013 - Ten Simple Rules for Reproducible Computational Research.pdf",
     ]);
@@ -2913,6 +2894,7 @@ describe("a Vault Case", () => {
       ...GRAPH_RESEARCH_FOLDERS,
       "literatures",
     ]);
+    // One note per My Library Item; the group Library works stay cited only.
     expect((await readdir(join(graph.vaultDir, "literatures"))).sort()).toEqual(
       GRAPH_ITEMS.filter(({ libraryID }) => libraryID === 1)
         .map(({ citationKey }) => `${citationKey}.md`)
@@ -2976,12 +2958,8 @@ describe("a Vault Case", () => {
 
   it("saves a Citation Graph with author and title labels in the graph vault", async () => {
     const graph = await buildVaultCase("graph");
-    const readJson = async (path: string): Promise<unknown> => {
-      const data: unknown = JSON.parse(
-        await readFile(join(graph.vaultDir, path), "utf8"),
-      );
-      return data;
-    };
+    const readJson = async (path: string): Promise<Record<string, unknown>> =>
+      JSON.parse(await readFile(join(graph.vaultDir, path), "utf8"));
 
     expect(await readJson(".obsidian/graph.json")).toEqual(GRAPH_VIEW_OPTIONS);
     expect(await readJson(".obsidian/graph.json")).toMatchObject({
@@ -2999,6 +2977,8 @@ describe("a Vault Case", () => {
   it("leaves a fresh vault with ZotLit enabled and nothing else", async () => {
     const fresh = await buildVaultCase("fresh");
 
+    // `attachments` holds the vault-backed linked-file Attachment the Zotero
+    // data references: a file the user keeps in the vault, not ZotLit state.
     expect(await readdir(fresh.vaultDir)).toEqual([".obsidian", "attachments"]);
     expect(
       JSON.parse(
@@ -3097,6 +3077,8 @@ describe("a Vault Case", () => {
       expect(source).toBe(await legacyTemplateSource(template));
       expect(source).toContain(template.replace);
     }
+    // The v2.1 vault has no Profiles, so the Books Profile note it seeds is
+    // one more unstamped note in the single literature folder.
     expect(
       (await readdir(join(upgrader.vaultDir, "literatures"))).sort(),
     ).toEqual(
@@ -3112,9 +3094,13 @@ describe("a Vault Case", () => {
     const upgrader = await buildVaultCase("upgrader");
     const templates = join(upgrader.vaultDir, "templates");
 
+    // `cite` is the Liquid side the fold takes, so its edit reaches the
+    // converted `zotlit-citation.md`.
     await expect(
       readFile(join(templates, "zotlit-cite.liquid.md"), "utf-8"),
     ).resolves.toBe("({{ zt.citations | pandoc_cite }})\n");
+    // `cite2` is the Eta side the fold leaves in the vault and names in its
+    // notice, so the alternate gesture falls back to the built-in branch.
     await expect(
       readFile(join(templates, "zotlit-cite2.eta.md"), "utf-8"),
     ).resolves.toBe(
@@ -3134,6 +3120,8 @@ describe("a Vault Case", () => {
       "utf-8",
     );
 
+    // The bare name is the partial's own; the shipped source is the annotation
+    // slot's, so the file reads as a factored-out callout.
     expect(source).toContain("[!tip] ");
     expect(source).not.toContain("[!note]");
     expect(source).toContain("{% bq %}");

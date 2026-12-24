@@ -1,31 +1,42 @@
-import type { LocalizedString } from "#paraglide/runtime.js";
 import { asMarkdown, md } from "fumadocs-core/server";
 import { Terminal } from "lucide-react";
 
-import { toast } from "#components/ui/toast.tsx";
-import * as m from "#paraglide/messages.js";
+import { toast } from "@/components/ui/toast.tsx";
+// "Run this Obsidian command" mark for docs prose: a terminal rubric with the
+// command-palette name in the serif display voice. The block form adds a
+// copy-to-clipboard link; the inline form stays minimal — glyph + name only.
+import * as m from "@/paraglide/messages.js";
+import type { LocalizedString } from "@/paraglide/runtime.js";
 
 interface CommandOptions {
+  /** Render mid-sentence instead of as a standalone block directive. */
   inline?: boolean;
 }
 
 export type CommandProps = CommandOptions &
   (
     | {
+        /** ZotLit command name rendered from the product Message catalog. */
         name: LocalizedString;
         children?: never;
       }
     | {
+        /** Exact command-palette name owned by another product. */
         children: string;
         name?: never;
       }
   );
 
+/** Catalog names receive the ZotLit prefix; children preserve external command names. */
 export function Command(props: CommandProps) {
   const inline = props.inline ?? false;
   const commandName =
     props.name === undefined ? props.children : `ZotLit: ${props.name}`;
 
+  // The Markdown edition carries the command name as code. The inline form
+  // stays mid-sentence; the block form keeps its standalone rubric as a
+  // blockquote, where the terminal glyph becomes the word it stands for and
+  // the copy affordance drops — a reader of Markdown already has the text.
   if (asMarkdown()) {
     return inline
       ? md`\`${commandName}\``
@@ -39,7 +50,7 @@ export function Command(props: CommandProps) {
           aria-hidden
           className="mr-[0.2em] inline size-[1em] shrink-0 align-[-0.14em] text-fd-primary select-none"
         />
-        <span className="border-b border-fd-primary/45 font-medium text-fd-foreground">
+        <span className="border-b border-fd-primary/45 pb-[0.02em] font-medium text-fd-foreground">
           {commandName}
         </span>
       </span>
@@ -64,7 +75,7 @@ function BlockCommand({ commandName }: { commandName: string }) {
         aria-hidden
         className="size-[1.15rem] shrink-0 text-fd-primary select-none"
       />
-      <span className="font-serif text-xl leading-tight font-medium text-fd-foreground">
+      <span className="font-serif text-[1.22rem] leading-tight font-medium text-fd-foreground">
         {commandName}
       </span>
       <button
@@ -72,7 +83,7 @@ function BlockCommand({ commandName }: { commandName: string }) {
         onClick={copy}
         aria-label={m.docs_command_copy_label()}
         className={
-          "ml-auto shrink-0 cursor-pointer self-center label-voice text-label-sm font-semibold text-fd-primary transition-opacity" +
+          "ml-auto shrink-0 cursor-pointer self-center font-mono text-[0.68rem] font-semibold tracking-widest text-fd-primary uppercase transition-opacity" +
           " hover:opacity-80" +
           " focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-fd-primary"
         }

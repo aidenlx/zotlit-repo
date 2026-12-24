@@ -4,7 +4,7 @@ import type { Editor, MarkdownView, TFile, WorkspaceLeaf } from "obsidian";
 import type { ReferencesView } from "@zotlit/citations/desktop/references/view.tsx";
 import type { AnnotationView } from "@zotlit/query-views/desktop/annot-view/view.tsx";
 
-export type { FileScan } from "@zotlit/citations/worker/citation-index/store.ts";
+export type { FileScan } from "@zotlit/citations/core/citation-index/store.ts";
 
 type WorkerAttached = { targetInfo: { title: string }; sessionId: string };
 export type DebugListener = (
@@ -13,10 +13,14 @@ export type DebugListener = (
   params: WorkerAttached,
 ) => void;
 
+/** Electron's debugger boundary; result overloads cover the protocols this case reads. */
 export interface PageDebugger {
   isAttached(): boolean;
   attach(version: string): void;
   detach(): void;
+  sendCommand(
+    method: "Performance.getMetrics",
+  ): Promise<{ metrics: { name: string; value: number }[] }>;
   sendCommand(method: "Profiler.stop"): Promise<{ profile: Profiler.Profile }>;
   sendCommand(
     method: string,

@@ -1,4 +1,8 @@
 #!/usr/bin/env node
+// Compares each format version at HEAD with the latest release tag. Both are
+// git objects, not working-tree files, so Turbo cannot hash them: the
+// `//#lint:format-versions` task in turbo.json stays uncached. A file that
+// moved since the release is read at the release under its old path.
 import { execFileSync } from "node:child_process";
 
 import {
@@ -18,15 +22,17 @@ const git = (...args: string[]) =>
   });
 
 try {
-  const release = latestReleaseTag(git("tag", "--list").trim().split("\n"));
+  const release = latestReleaseTag(
+    git("tag", "--merged", "HEAD").trim().split("\n"),
+  );
   const releasedFiles = new Set(
     git("ls-tree", "-r", "--name-only", "-z", release).split("\0"),
   );
+  // `R<score>\0<old>\0<new>\0` for each file renamed since the release.
   const renames = git(
     "diff",
     "--name-status",
     "-M",
-    "-l0",
     "--diff-filter=R",
     "-z",
     release,
@@ -54,7 +60,7 @@ try {
     const error = compareFormatVersion(entry, head, releasedVersion);
     if (error) errors.push(error);
   }
-  if (errors.length > 0)
+  if (errors.length)
     throw new Error(`Released baseline: ${release}\n${errors.join("\n")}`);
   console.log(
     `check-format-versions: ${formatVersions.length} formats checked against ${release}.`,

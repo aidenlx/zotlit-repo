@@ -4,12 +4,12 @@ searchTitle: "Create Zotero literature notes in Obsidian"
 description: "Make a literature note for a Zotero paper in Obsidian, or open its note, from the quick switcher, a Pandoc citation, or Zotero's right-click menu."
 ---
 
-import { Accordion, Accordions } from "#components/accordion.tsx";
-import { Command } from "#components/command.tsx";
-import { LessonLink } from "#components/lesson-link.tsx";
-import { SettingsPath } from "#components/settings-path.tsx";
-import { UiLabel } from "#components/ui-label.tsx";
-import { m } from "#paraglide/messages.js";
+import { Accordion, Accordions } from "fumadocs-ui/components/accordion";
+import { Command } from "@/components/command";
+import { LessonLink } from "@/components/lesson-link";
+import { SettingsPath } from "@/components/settings-path";
+import { UiLabel } from "@/components/ui-label";
+import { m } from "@/paraglide/messages.js";
 
 If you have not created a literature note before, start with <LessonLink slug="connect-zotero-to-obsidian" />.
 
@@ -52,7 +52,7 @@ To open notes directly from citations, go to <SettingsPath page={m.settings_page
 | Source mode  | `Ctrl`-click the citation key (`Cmd`-click on macOS). A plain click places the cursor.                |
 | Reading view | Click the citation. One paper opens its note; a citation with multiple papers opens a selection menu. |
 
-The note opens immediately, or ZotLit creates it first if no note exists yet. With the same two settings on, you can also place the cursor on a citation key and run <Command inline name={m.command_open_citekey_name()} />. With <UiLabel name={m.settings_citation_open_as_links_name()} /> off, this command does not show in the command palette.
+The note opens immediately, or ZotLit creates it first if no note exists yet. Alternatively, place the cursor on any citation key and run <Command inline name={m.command_open_citekey_name()} />.
 
 ZotLit resolves the key against Zotero's Citation Key field across all libraries chosen in your [<UiLabel name={m.settings_library_scope_name()} />](/docs/reference/settings#library-scope). See [Citation links](/docs/reference/citation-links) for supported syntax and lookup rules.
 

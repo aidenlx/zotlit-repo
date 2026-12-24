@@ -1,8 +1,9 @@
 import type { ZoteroDatabase } from "#client/database.ts";
 import type { ItemTag, Tag } from "#lib/zt-tag.ts";
+import { distinct } from "@std/collections";
 
-import type { FindManyOptions } from "./_shared.ts";
 import { defineQuery, defineKeyedQuery } from "./_shared.ts";
+import type { FindManyOptions } from "./_shared.ts";
 
 const itemTagOptions = {
   columns: { itemID: true, tagID: true, type: true },
@@ -31,6 +32,12 @@ function tagName(row: { tagID: number; tag: Tag | null }): string {
   return row.tag.name;
 }
 
+/**
+ * Tag applications of each item, in `itemIDs` order and in tag-name order
+ * within one item, through one cached keyed read. An item with no tag adds
+ * nothing; a repeated id repeats its tags. Items that share a tag share one
+ * {@link Tag} object.
+ */
 export function getTagsByItemIDs(
   db: ZoteroDatabase,
   itemIDs: readonly number[],
@@ -47,39 +54,67 @@ export function getTagsByItemIDs(
   });
 }
 
-export function getItemTagsByIDs(
-  db: ZoteroDatabase,
-  itemIDs: readonly number[],
-): ReadonlyMap<number, readonly ItemTag[]> {
-  const tagsByItemID = Map.groupBy(
-    getTagsByItemIDs(db, itemIDs),
-    (tag) => tag.itemID,
-  );
-  return new Map(
-    itemIDs.map((itemID) => [itemID, tagsByItemID.get(itemID) ?? []]),
-  );
-}
+/**
+ * Per-batch memo of an item's tag applications, keyed by itemID. Hold one across
+ * a batch (like a `GroupIDMemo`) so repeat lookups for the same itemID skip the
+ * query; discard per single op.
+ */
+export type TagMemo = Map<number, readonly ItemTag[]>;
 
-export function getItemTags(
+/** Resolve one item's tags, memoized per itemID within `memo`. */
+export function resolveItemTags(
   db: ZoteroDatabase,
   itemID: number,
+  memo: TagMemo,
 ): readonly ItemTag[] {
-  return getItemTagsByIDs(db, [itemID]).get(itemID) ?? [];
+  return resolveItemTagsByIDs(db, [itemID], memo).get(itemID) ?? [];
+}
+
+/** Resolve each item's tags keyed by itemID, filling `memo`. */
+export function resolveItemTagsByIDs(
+  db: ZoteroDatabase,
+  itemIDs: readonly number[],
+  memo: TagMemo,
+): ReadonlyMap<number, readonly ItemTag[]> {
+  const result = new Map<number, readonly ItemTag[]>();
+  const missing: number[] = [];
+  for (const itemID of itemIDs) {
+    const cached = memo.get(itemID);
+    if (cached) {
+      result.set(itemID, cached);
+    } else {
+      missing.push(itemID);
+    }
+  }
+  if (missing.length > 0) {
+    const tagsByItemID = Map.groupBy(
+      getTagsByItemIDs(db, missing),
+      (tag) => tag.itemID,
+    );
+    for (const itemID of missing) {
+      const tags = tagsByItemID.get(itemID) ?? [];
+      memo.set(itemID, tags);
+      result.set(itemID, tags);
+    }
+  }
+  return result;
 }
 
 const allTagNamesQuery = defineQuery<void>()((db) =>
   db.query.tags.findMany({ columns: { name: true } }),
 );
 
+/**
+ * Every Tag name across the database, each name once, in name order. A name
+ * counts while the `tags` table holds it, whether or not an item carries it.
+ */
 export function getAllTagNames(db: ZoteroDatabase): string[] {
-  return [
-    ...new Set(
-      allTagNamesQuery
-        .prepared(db)
-        .all()
-        .map((row) => row.name),
-    ),
-  ].toSorted((a, b) => a.localeCompare(b));
+  return distinct(
+    allTagNamesQuery
+      .prepared(db)
+      .all()
+      .map((row) => row.name),
+  ).toSorted((a, b) => a.localeCompare(b));
 }
 
 const libraryTagNamesQuery = defineQuery<{ libraryID: number }>()(
@@ -93,16 +128,19 @@ const libraryTagNamesQuery = defineQuery<{ libraryID: number }>()(
     }),
 );
 
+/**
+ * Every Tag name in use on one Library's items, each name once, in name order.
+ * Zotero's `tags` table holds no library, so a name counts for a Library only
+ * while an item there carries it.
+ */
 export function getLibraryTagNames(
   db: ZoteroDatabase,
   libraryID: number,
 ): string[] {
-  return [
-    ...new Set(
-      libraryTagNamesQuery
-        .prepared(db)
-        .all({ libraryID })
-        .map((row) => row.tag.name),
-    ),
-  ].toSorted((a, b) => a.localeCompare(b));
+  return distinct(
+    libraryTagNamesQuery
+      .prepared(db)
+      .all({ libraryID })
+      .map((row) => row.tag.name),
+  ).toSorted((a, b) => a.localeCompare(b));
 }

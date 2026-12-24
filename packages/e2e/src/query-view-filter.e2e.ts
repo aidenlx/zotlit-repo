@@ -30,7 +30,7 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
         await leaf.openFile(file);
         app.workspace.setActiveLeaf(leaf, { focus: true });
         await (
-          leaf.view as import("@zotlit/query-views/obsidian/query-view/file-view.ts").QueryFileView
+          leaf.view as import("@zotlit/query-views/desktop/query-view/file-view.ts").QueryFileView
         ).query.settled;
         const el = (leaf.view as import("obsidian").ItemView).contentEl;
         const popover = await pageHelpers.openToolbarPopover(el, "filter");
@@ -66,7 +66,7 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
           "focus in the search",
           () => el.doc.activeElement === search,
         );
-        pageHelpers.input.insertText(el.doc, "journal");
+        el.doc.execCommand("insertText", false, "journal");
         const row = await until("the journal row", () =>
           list.querySelector<HTMLElement>(
             '[role=option][data-value="field:publicationTitle"]',
@@ -87,7 +87,7 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
         );
         value.focus();
         await until("focus in the value", () => el.doc.activeElement === value);
-        pageHelpers.input.insertText(el.doc, "Nature");
+        el.doc.execCommand("insertText", false, "Nature");
         const saved = await until("the file saves", async () => {
           const text = await app.vault.read(file);
           return text.includes('publicationTitle.icontains("Nature")') && text;
@@ -132,13 +132,14 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
         cleanup.defer(() => {
           pageHelpers.closePopovers(document);
         });
+        // A tooltip outlives the button it hovers until a pointer comes up.
         cleanup.defer(() => {
           document.body.dispatchEvent(new PointerEvent("pointerup"));
         });
         await leaf.openFile(file);
         app.workspace.setActiveLeaf(leaf, { focus: true });
         await (
-          leaf.view as import("@zotlit/query-views/obsidian/query-view/file-view.ts").QueryFileView
+          leaf.view as import("@zotlit/query-views/desktop/query-view/file-view.ts").QueryFileView
         ).query.settled;
         const el = (leaf.view as import("obsidian").ItemView).contentEl;
         const popover = await pageHelpers.openToolbarPopover(el, "filter");
@@ -147,6 +148,8 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
             '[data-filter-section="view"] [aria-label="Remove condition"]',
           )!,
         );
+        // Obsidian shows a tooltip for a mouse that has moved: two moves
+        // count as one, and the hover itself is what its listener reads.
         const hover = { bubbles: true, pointerType: "mouse", view: el.win };
         remove.dispatchEvent(new PointerEvent("pointermove", hover));
         remove.dispatchEvent(new PointerEvent("pointermove", hover));
@@ -157,6 +160,8 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
         const box = tooltip.getBoundingClientRect();
         const button = remove.getBoundingClientRect();
         const shell = popover.getBoundingClientRect();
+        // A tooltip takes no pointer; for this one reading it takes the
+        // point, so the hit test reports what paints there.
         const x =
           (Math.max(box.left, shell.left) + Math.min(box.right, shell.right)) /
           2;
@@ -168,6 +173,8 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
         tooltip.style.pointerEvents = "";
         return {
           onTop: painted === tooltip,
+          // Obsidian keeps a tooltip inside the window, so one near its edge
+          // sits off the button's centre but still covers it.
           underButton:
             box.left <= (button.left + button.right) / 2 &&
             box.right >= (button.left + button.right) / 2,

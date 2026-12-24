@@ -16,10 +16,13 @@ import { Route as LlmsFullDottxtRouteImport } from './routes/llms-full[.]txt'
 import { Route as LlmsDottxtRouteImport } from './routes/llms[.]txt'
 import { Route as RobotsDottxtRouteImport } from './routes/robots[.]txt'
 import { Route as SitemapDotxmlRouteImport } from './routes/sitemap[.]xml'
+import { Route as WorkbenchRouteImport } from './routes/workbench'
 import { Route as HomeIndexRouteImport } from './routes/_home/index'
 import { Route as HomeCommunityRouteImport } from './routes/_home/community'
 import { Route as HomePrivacyRouteImport } from './routes/_home/privacy'
 import { Route as HomeTermsRouteImport } from './routes/_home/terms'
+import { Route as ApiReleaseSnapshotRouteImport } from './routes/api/release-snapshot'
+import { Route as ApiRepoStatsRouteImport } from './routes/api/repo-stats'
 import { Route as ApiSearchRouteImport } from './routes/api/search'
 import { Route as ChangelogRssDotxmlRouteImport } from './routes/changelog/rss[.]xml'
 import { Route as DocsIndexRouteImport } from './routes/docs/index'
@@ -67,6 +70,11 @@ const SitemapDotxmlRoute = SitemapDotxmlRouteImport.update({
   path: '/sitemap.xml',
   getParentRoute: () => rootRouteImport,
 } as any)
+const WorkbenchRoute = WorkbenchRouteImport.update({
+  id: '/workbench',
+  path: '/workbench',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const HomeIndexRoute = HomeIndexRouteImport.update({
   id: '/',
   path: '/',
@@ -86,6 +94,16 @@ const HomeTermsRoute = HomeTermsRouteImport.update({
   id: '/terms',
   path: '/terms',
   getParentRoute: () => HomeRouteRoute,
+} as any)
+const ApiReleaseSnapshotRoute = ApiReleaseSnapshotRouteImport.update({
+  id: '/api/release-snapshot',
+  path: '/api/release-snapshot',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ApiRepoStatsRoute = ApiRepoStatsRouteImport.update({
+  id: '/api/repo-stats',
+  path: '/api/repo-stats',
+  getParentRoute: () => rootRouteImport,
 } as any)
 const ApiSearchRoute = ApiSearchRouteImport.update({
   id: '/api/search',
@@ -156,9 +174,12 @@ export interface FileRoutesByFullPath {
   '/llms.txt': typeof LlmsDottxtRoute
   '/robots.txt': typeof RobotsDottxtRoute
   '/sitemap.xml': typeof SitemapDotxmlRoute
+  '/workbench': typeof WorkbenchRoute
   '/community': typeof HomeCommunityRoute
   '/privacy': typeof HomePrivacyRoute
   '/terms': typeof HomeTermsRoute
+  '/api/release-snapshot': typeof ApiReleaseSnapshotRoute
+  '/api/repo-stats': typeof ApiRepoStatsRoute
   '/api/search': typeof ApiSearchRoute
   '/changelog/rss.xml': typeof ChangelogRssDotxmlRoute
   '/docs/$': typeof DocsSplatRoute
@@ -177,9 +198,12 @@ export interface FileRoutesByTo {
   '/llms.txt': typeof LlmsDottxtRoute
   '/robots.txt': typeof RobotsDottxtRoute
   '/sitemap.xml': typeof SitemapDotxmlRoute
+  '/workbench': typeof WorkbenchRoute
   '/community': typeof HomeCommunityRoute
   '/privacy': typeof HomePrivacyRoute
   '/terms': typeof HomeTermsRoute
+  '/api/release-snapshot': typeof ApiReleaseSnapshotRoute
+  '/api/repo-stats': typeof ApiRepoStatsRoute
   '/api/search': typeof ApiSearchRoute
   '/changelog/rss.xml': typeof ChangelogRssDotxmlRoute
   '/docs/$': typeof DocsSplatRoute
@@ -203,9 +227,12 @@ export interface FileRoutesById {
   '/llms.txt': typeof LlmsDottxtRoute
   '/robots.txt': typeof RobotsDottxtRoute
   '/sitemap.xml': typeof SitemapDotxmlRoute
+  '/workbench': typeof WorkbenchRoute
   '/_home/community': typeof HomeCommunityRoute
   '/_home/privacy': typeof HomePrivacyRoute
   '/_home/terms': typeof HomeTermsRoute
+  '/api/release-snapshot': typeof ApiReleaseSnapshotRoute
+  '/api/repo-stats': typeof ApiRepoStatsRoute
   '/api/search': typeof ApiSearchRoute
   '/changelog/rss.xml': typeof ChangelogRssDotxmlRoute
   '/docs/$': typeof DocsSplatRoute
@@ -230,9 +257,12 @@ export interface FileRouteTypes {
     | '/llms.txt'
     | '/robots.txt'
     | '/sitemap.xml'
+    | '/workbench'
     | '/community'
     | '/privacy'
     | '/terms'
+    | '/api/release-snapshot'
+    | '/api/repo-stats'
     | '/api/search'
     | '/changelog/rss.xml'
     | '/docs/$'
@@ -251,9 +281,12 @@ export interface FileRouteTypes {
     | '/llms.txt'
     | '/robots.txt'
     | '/sitemap.xml'
+    | '/workbench'
     | '/community'
     | '/privacy'
     | '/terms'
+    | '/api/release-snapshot'
+    | '/api/repo-stats'
     | '/api/search'
     | '/changelog/rss.xml'
     | '/docs/$'
@@ -276,9 +309,12 @@ export interface FileRouteTypes {
     | '/llms.txt'
     | '/robots.txt'
     | '/sitemap.xml'
+    | '/workbench'
     | '/_home/community'
     | '/_home/privacy'
     | '/_home/terms'
+    | '/api/release-snapshot'
+    | '/api/repo-stats'
     | '/api/search'
     | '/changelog/rss.xml'
     | '/docs/$'
@@ -302,6 +338,9 @@ export interface RootRouteChildren {
   LlmsDottxtRoute: typeof LlmsDottxtRoute
   RobotsDottxtRoute: typeof RobotsDottxtRoute
   SitemapDotxmlRoute: typeof SitemapDotxmlRoute
+  WorkbenchRoute: typeof WorkbenchRoute
+  ApiReleaseSnapshotRoute: typeof ApiReleaseSnapshotRoute
+  ApiRepoStatsRoute: typeof ApiRepoStatsRoute
   ApiSearchRoute: typeof ApiSearchRoute
   ChangelogRssDotxmlRoute: typeof ChangelogRssDotxmlRoute
   LlmsDotmdxSplatRoute: typeof LlmsDotmdxSplatRoute
@@ -359,6 +398,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof SitemapDotxmlRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/workbench': {
+      id: '/workbench'
+      path: '/workbench'
+      fullPath: '/workbench'
+      preLoaderRoute: typeof WorkbenchRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/_home/': {
       id: '/_home/'
       path: '/'
@@ -386,6 +432,20 @@ declare module '@tanstack/react-router' {
       fullPath: '/terms'
       preLoaderRoute: typeof HomeTermsRouteImport
       parentRoute: typeof HomeRouteRoute
+    }
+    '/api/release-snapshot': {
+      id: '/api/release-snapshot'
+      path: '/api/release-snapshot'
+      fullPath: '/api/release-snapshot'
+      preLoaderRoute: typeof ApiReleaseSnapshotRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/api/repo-stats': {
+      id: '/api/repo-stats'
+      path: '/api/repo-stats'
+      fullPath: '/api/repo-stats'
+      preLoaderRoute: typeof ApiRepoStatsRouteImport
+      parentRoute: typeof rootRouteImport
     }
     '/api/search': {
       id: '/api/search'
@@ -536,6 +596,9 @@ const rootRouteChildren: RootRouteChildren = {
   LlmsDottxtRoute: LlmsDottxtRoute,
   RobotsDottxtRoute: RobotsDottxtRoute,
   SitemapDotxmlRoute: SitemapDotxmlRoute,
+  WorkbenchRoute: WorkbenchRoute,
+  ApiReleaseSnapshotRoute: ApiReleaseSnapshotRoute,
+  ApiRepoStatsRoute: ApiRepoStatsRoute,
   ApiSearchRoute: ApiSearchRoute,
   ChangelogRssDotxmlRoute: ChangelogRssDotxmlRoute,
   LlmsDotmdxSplatRoute: LlmsDotmdxSplatRoute,

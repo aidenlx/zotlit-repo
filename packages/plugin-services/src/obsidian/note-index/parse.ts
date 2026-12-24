@@ -35,7 +35,7 @@ export function fileContributions(cache: CachedMetadata): FileContributions {
 export function itemKeyFromFrontmatter(
   cache: CachedMetadata | null | undefined,
 ): string | null {
-  const value: unknown = cache?.frontmatter?.[FIELD_ZOTERO_KEY];
+  const value = cache?.frontmatter?.[FIELD_ZOTERO_KEY];
   if (typeof value !== "string") return null;
   return isIndexedKey(value) ? value : null;
 }
@@ -43,7 +43,7 @@ export function itemKeyFromFrontmatter(
 export function noteKeyFromFrontmatter(
   cache: CachedMetadata | null | undefined,
 ): string | null {
-  const value: unknown = cache?.frontmatter?.[FIELD_ZOTERO_NOTE_KEY];
+  const value = cache?.frontmatter?.[FIELD_ZOTERO_NOTE_KEY];
   if (typeof value !== "string") return null;
   return isIndexedKey(value) ? value : null;
 }
@@ -68,10 +68,14 @@ export function diffContributions(
   };
 }
 
+/**
+ * Handles ISO strings with offset/Z suffix (parsed directly), offset-less
+ * local datetimes (assumed local timezone), and YAML 1.1 `Date` objects.
+ */
 export function lastmodFromFrontmatter(
   cache: CachedMetadata | null | undefined,
 ): Temporal.Instant | null {
-  const value: unknown = cache?.frontmatter?.[FIELD_ZOTERO_LASTMOD];
+  const value = cache?.frontmatter?.[FIELD_ZOTERO_LASTMOD];
   if (value == null) return null;
   const timestamp = frontmatterInstant(value);
   if (timestamp) return timestamp;

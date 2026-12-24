@@ -1,3 +1,6 @@
+// Show in Library on a Literature Note: the command for the active note, and
+// the entry on the note's file menu. Both open the Library View on the Item the
+// note is about.
 import { Effect, Layer } from "effect";
 import { TFile } from "obsidian";
 
@@ -11,6 +14,7 @@ import * as m from "@zotlit/plugin-messages/messages.ts";
 import type { FileMenuSegment } from "@zotlit/plugin-services/obsidian/file-menu.ts";
 import { itemKeyFromFrontmatter } from "@zotlit/plugin-services/obsidian/note-index/parse.ts";
 
+/** The "Show item in Zotero library" command, on the active Literature Note. */
 export const layerShowInLibraryActions: Layer.Layer<
   never,
   never,
@@ -25,8 +29,7 @@ export const layerShowInLibraryActions: Layer.Layer<
     const activeItemKey = Effect.gen(function* () {
       const file = yield* workspace.getActiveFile;
       if (!(file instanceof TFile) || file.extension !== "md") return null;
-      const fileCache = yield* metadata.fileCache(file);
-      return itemKeyFromFrontmatter(fileCache);
+      return itemKeyFromFrontmatter(yield* metadata.fileCache(file));
     });
     yield* host.addCommand({
       id: "show-in-library",
@@ -41,6 +44,7 @@ export const layerShowInLibraryActions: Layer.Layer<
   }),
 );
 
+/** "Show in Zotero library" on a Literature Note's file menu. */
 export function showInLibraryFileMenu(
   show: (indexedKey: string) => void,
 ): FileMenuSegment {

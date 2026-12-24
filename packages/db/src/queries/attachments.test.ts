@@ -1,4 +1,5 @@
-import type { NodeDatabaseClient } from "#desktop/node-client.ts";
+import type { NodeDatabaseClient } from "#client/node.ts";
+import { drizzle } from "drizzle-orm/node-sqlite";
 import { DatabaseSync } from "node:sqlite";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
@@ -15,7 +16,7 @@ import {
   getAttachmentsByParents,
 } from "./attachments.ts";
 
-import { connectClient } from "#desktop/node-client.ts";
+import { relations } from "#drizzle/relations.ts";
 import { USER_LIBRARY_ID } from "#lib/constants.ts";
 
 let sqlite: DatabaseSync;
@@ -24,7 +25,7 @@ let db: NodeDatabaseClient;
 beforeEach(() => {
   sqlite = new DatabaseSync(":memory:");
   seed(sqlite);
-  db = connectClient(sqlite);
+  db = drizzle({ client: sqlite, relations });
 });
 
 afterEach(() => {
@@ -105,6 +106,7 @@ describe("getAttachmentsByParents", () => {
       return statements() - before;
     };
     cost([200]);
+    // Every parent is in the user library, so each read resolves one group.
     expect(cost([100, 200, 400, 999, 100])).toBe(cost([200]));
     const compiled = compiles();
     cost([100, 200, 400, 999, 100]);
@@ -144,24 +146,6 @@ describe("getAttachmentsByKey", () => {
 
   it("returns an empty array for empty input", () => {
     expect(getAttachmentsByKey(db, USER_LIBRARY_ID, [])).toEqual([]);
-  });
-
-  it("answers only from the asked library when two libraries share a key", () => {
-    sqlite.exec(`
-      update items set key = 'ATTA1' where itemID = 301;
-    `);
-
-    expect(
-      getAttachmentsByKey(db, USER_LIBRARY_ID, ["ATTA1"]).map((a) => [
-        a.itemID,
-        a.libraryID,
-      ]),
-    ).toEqual([[101, USER_LIBRARY_ID]]);
-    expect(
-      getAttachmentsByKey(db, 2, ["ATTA1"]).map((a) => [a.itemID, a.libraryID]),
-    ).toEqual([[301, 2]]);
-    expect(getAttachmentByKey(db, "ATTA1", 2)?.itemID).toBe(301);
-    expect(getAttachmentByKey(db, "ATTA1", USER_LIBRARY_ID)?.itemID).toBe(101);
   });
 
   it("runs the same cached statements for one key as for many", () => {

@@ -1,16 +1,24 @@
+// What the Library View does with the Item of a row: the operations its keys,
+// its row menu and its drag run. Each runs the operation another surface
+// runs: the quick switcher's note and PDF opens, the citation insert of the
+// "Insert Markdown citation" command, and the `zotero://select` link of the
+// citation popover.
+//
+// @see apps/obsidian/docs/adr/0074-library-view-rows-act-as-quick-switcher-results.md
 import type { Scope } from "effect";
-import { Effect, Exit, Schema } from "effect";
+import { Effect, Exit } from "effect";
 import type { Editor, MarkdownFileInfo, PaneType } from "obsidian";
 
-import { captureInsertion } from "@zotlit/annotations/obsidian/annot-view/async-insert.ts";
-import type { AttachmentOpenDeps } from "@zotlit/annotations/obsidian/attachment-open/actions.ts";
-import { pdfPickerReader } from "@zotlit/annotations/obsidian/attachment-open/actions.ts";
-import { literatureNoteAttachments } from "@zotlit/annotations/obsidian/attachment-open/literature-note.ts";
+import type { AttachmentOpenDeps } from "@zotlit/annotations/desktop/attachment-open/actions.ts";
+import { pdfPickerReader } from "@zotlit/annotations/desktop/attachment-open/actions.ts";
 import {
   openAttachments,
   withFixedPane,
-} from "@zotlit/annotations/obsidian/attachment-open/open-attachments.ts";
-import { viewTargetOpener } from "@zotlit/annotations/obsidian/attachment-open/view-opener.ts";
+} from "@zotlit/annotations/desktop/attachment-open/open-attachments.ts";
+import { viewTargetOpener } from "@zotlit/annotations/desktop/attachment-open/view-opener.ts";
+import { captureInsertion } from "@zotlit/annotations/obsidian/annot-view/async-insert.ts";
+import { getInsertionEditor } from "@zotlit/annotations/obsidian/annot-view/drag-insert.ts";
+import { literatureNoteAttachments } from "@zotlit/annotations/obsidian/attachment-open/literature-note.ts";
 import { CitationLookup } from "@zotlit/citations/obsidian/citation-index/lookup-service.ts";
 import type { Item } from "@zotlit/db";
 import { InertTemplateError } from "@zotlit/notes/core/template/errors.ts";
@@ -18,20 +26,13 @@ import type { InteractiveCreationPorts } from "@zotlit/notes/desktop/note-featur
 import { openLiteratureNote } from "@zotlit/notes/desktop/note-feature/navigation.ts";
 import type { NoteFeatureHandle } from "@zotlit/notes/desktop/note-feature/operations.ts";
 import { Notifier, reportOutcome } from "@zotlit/obsidian-kit/notifier.ts";
-import type {
-  VaultDisk,
-  VaultDiskOption,
-} from "@zotlit/obsidian-kit/obsidian-vault-disk.ts";
-import { Workspace } from "@zotlit/obsidian-kit/obsidian-workspace.ts";
 import { viewRuntime } from "@zotlit/obsidian-kit/view-atoms.ts";
 import type {
   ViewRegistryHandle,
   ViewServices,
 } from "@zotlit/obsidian-kit/view-atoms.ts";
-import { scopedBridge } from "@zotlit/plugin-kernel/effect-bridge.ts";
 import { recover } from "@zotlit/plugin-kernel/effect-cause.ts";
 import { withLogCategory } from "@zotlit/plugin-kernel/effect-log.ts";
-import { filterTag } from "@zotlit/plugin-kernel/effect-stream.ts";
 import * as m from "@zotlit/plugin-messages/messages.ts";
 import { UseLedger } from "@zotlit/plugin-services/obsidian/use-ledger/service.ts";
 import { readActionItem } from "@zotlit/zotero-reads/client/read-item.ts";
@@ -40,24 +41,23 @@ import { itemSelectUri } from "@zotlit/zotero-types/uri";
 
 import { lastEditor } from "#obsidian/library/last-note.ts";
 
-class ClipboardWriteFailed extends Schema.TaggedError<
-  ClipboardWriteFailed,
-  { readonly brand: unique symbol }
->()("ClipboardWriteFailed", {
-  cause: Schema.Defect(),
-}) {}
-
-const recoverItemAction = recover(
-  (error) =>
-    Effect.logWarning("The Library View could not run an Item action", {
-      error,
-    }),
-  Effect.void,
-);
-
+/**
+ * Runs one Item action at a time per call, beside the others. A failure is
+ * logged here, where the gesture that started it has nothing to show.
+ */
 export const libraryItemCommand = viewRuntime.fn(
-  (effect: Effect.Effect<void, never, ViewServices | Scope.Scope>) =>
-    effect.pipe(Effect.scoped, withLogCategory("library-view")),
+  (effect: Effect.Effect<void, unknown, ViewServices | Scope.Scope>) =>
+    effect.pipe(
+      Effect.scoped,
+      recover(
+        (error) =>
+          Effect.logWarning("The Library View could not run an Item action", {
+            error,
+          }),
+        Effect.void,
+      ),
+      withLogCategory("library-view"),
+    ),
   { concurrent: true },
 );
 
@@ -65,32 +65,38 @@ export type ItemActionsDeps = Pick<AttachmentOpenDeps, "app" | "opener"> & {
   registry: ViewRegistryHandle;
   noteFeature: Pick<NoteFeatureHandle, "renderCitation">;
   creation: InteractiveCreationPorts;
+  /**
+   * Hands a `zotero://` link to the system.
+   * @default window.open
+   */
   openUri?: (uri: string) => void;
 };
 
+/** Where a citation goes: an editor, at its selection or at `at`. */
 export interface CitationTarget {
   editor: Editor;
   info: MarkdownFileInfo;
+  /** The offset to insert at; the editor's selection where absent. */
   at?: number;
 }
 
+/** What a row of the Library View can do with its Item, by Indexed Key. */
 export interface ItemActions {
+  /** Open the Literature Note, or write it through the Profile selection. */
   openNote(indexedKey: string, pane: PaneType | boolean): void;
+  /** Open the PDF in Obsidian. */
   openPdf(indexedKey: string, pane: PaneType | boolean): void;
+  /** Insert the Item's citation into `target`, or the note the researcher was last in. */
   insertCitation(indexedKey: string, target?: CitationTarget): void;
   copyCitationKey(indexedKey: string): void;
+  /** Select the Item in Zotero, which the system starts where it is closed. */
   showInZotero(indexedKey: string): void;
 }
 
-class CitationRenderFailed extends Schema.TaggedError<
-  CitationRenderFailed,
-  { readonly brand: unique symbol }
->()("CitationRenderFailed", { cause: Schema.Defect() }) {}
-
 export function itemActions(deps: ItemActionsDeps): ItemActions {
-  const run = <E>(
-    effect: Effect.Effect<void, E, ViewServices | Scope.Scope>,
-  ): void => deps.registry.set(libraryItemCommand, recoverItemAction(effect));
+  const run = (
+    effect: Effect.Effect<void, unknown, ViewServices | Scope.Scope>,
+  ): void => deps.registry.set(libraryItemCommand, effect);
   const resolveCitation = (item: Item) =>
     Effect.gen(function* () {
       const citationKey =
@@ -111,18 +117,17 @@ export function itemActions(deps: ItemActionsDeps): ItemActions {
         return notice(
           m.notice_citekey_ambiguous_insert({ citekey: citationKey }),
         );
-      const rendered = yield* Effect.try({
-        try: () =>
-          deps.noteFeature.renderCitation([{ citationKey, item }], "main"),
-        catch: (cause) =>
-          Schema.is(InertTemplateError)(cause)
-            ? cause
-            : CitationRenderFailed.make({ cause }),
-      }).pipe(
-        Effect.catchIf(Schema.is(InertTemplateError), (error) =>
-          Effect.succeed(notice(error.message)),
-        ),
-      );
+      const rendered = yield* Effect.sync(() => {
+        try {
+          return deps.noteFeature.renderCitation(
+            [{ citationKey, item }],
+            "main",
+          );
+        } catch (error) {
+          if (error instanceof InertTemplateError) return notice(error.message);
+          throw error;
+        }
+      });
       if (rendered === null) return notice(m.notice_template_not_ready());
       return typeof rendered === "string"
         ? { kind: "insert" as const, text: rendered }
@@ -141,13 +146,10 @@ export function itemActions(deps: ItemActionsDeps): ItemActions {
     openPdf: (indexedKey, pane) =>
       run(
         Effect.gen(function* () {
-          const pdfs = yield* literatureNoteAttachments(indexedKey);
-          openAttachments(pdfs.attachments, {
+          const attachments = yield* literatureNoteAttachments(indexedKey);
+          openAttachments(attachments, {
             reader: withFixedPane(
-              pdfPickerReader(
-                viewTargetOpener(deps.registry, deps.opener),
-                pdfs,
-              ),
+              pdfPickerReader(viewTargetOpener(deps.registry, deps.opener)),
               pane,
             ),
             app: deps.app,
@@ -157,9 +159,7 @@ export function itemActions(deps: ItemActionsDeps): ItemActions {
     insertCitation: (indexedKey, target) =>
       run(
         Effect.gen(function* () {
-          const workspace = yield* Workspace;
-          const bridge = yield* scopedBridge;
-          const into = target ?? (yield* editorTarget(workspace));
+          const into = target ?? editorTarget(deps);
           if (!into) {
             yield* Notifier.use((notifier) =>
               notifier.show(m.library_view_cite_no_note()),
@@ -176,15 +176,7 @@ export function itemActions(deps: ItemActionsDeps): ItemActions {
                 info,
                 ...(at !== undefined && { range: { from: at, to: at } }),
                 isCurrent: () => info.file === file && info.editor === editor,
-                watchChanges: (validate) =>
-                  bridge.subscribe(
-                    filterTag(
-                      workspace.changes,
-                      "active-leaf-change",
-                      "layout-change",
-                    ),
-                    validate,
-                  ),
+                workspace: deps.app.workspace,
               }),
             ),
           );
@@ -216,10 +208,7 @@ export function itemActions(deps: ItemActionsDeps): ItemActions {
             return;
           }
           const copied = yield* Effect.exit(
-            Effect.tryPromise({
-              try: () => navigator.clipboard.writeText(citationKey),
-              catch: (cause) => ClipboardWriteFailed.make({ cause }),
-            }),
+            Effect.tryPromise(() => navigator.clipboard.writeText(citationKey)),
           );
           yield* reportOutcome(copied, {
             success: () => m.graph_citations_citekey_copied(),
@@ -239,23 +228,15 @@ export function itemActions(deps: ItemActionsDeps): ItemActions {
   };
 }
 
-const editorTarget = Effect.fnUntraced(function* (
-  workspace: Workspace["Service"],
-): Effect.fn.Return<CitationTarget | null> {
-  let info = yield* workspace.insertionEditor;
-  if (info === null) {
-    const markdownViews = yield* workspace.markdownViews;
-    const activeFile = yield* workspace.getActiveFile;
-    const lastOpenFiles = yield* workspace.lastOpenFiles;
-    info = lastEditor(markdownViews, activeFile?.path, lastOpenFiles);
-  }
+/**
+ * The note the researcher was last in: the one an annotation insert finds,
+ * else, while the Library View is the active tab, the note in Source mode
+ * or Live Preview that was active last.
+ */
+function editorTarget({
+  app,
+}: Pick<ItemActionsDeps, "app">): CitationTarget | null {
+  const info = getInsertionEditor(app) ?? lastEditor(app.workspace);
   if (!info?.file || !info.editor) return null;
   return { editor: info.editor, info };
-});
-
-declare module "@zotlit/obsidian-kit/view-atoms.ts" {
-  interface ViewServiceRegistry {
-    VaultDisk: VaultDisk;
-    VaultDiskOption: VaultDiskOption;
-  }
 }

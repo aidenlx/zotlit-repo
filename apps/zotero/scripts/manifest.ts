@@ -1,64 +1,81 @@
-import { Schema } from "effect";
 import { basename } from "node:path";
 import { valid } from "semver";
+import * as v from "valibot";
 
-const SemverSchema = Schema.String.check(
-  Schema.makeFilter(
-    (s: string) => valid(s) !== null || "must be a valid semver version",
+/**
+ * Zotero WebExtension-style plugin manifest.
+ *
+ * Icons are referenced relative to the XPI root; `vite-zotero-plugin.ts`
+ * stages the `zotero.icon` source there for the manifest to resolve at
+ * runtime.
+ */
+export const ZoteroManifestSchema = v.object({
+  manifest_version: v.literal(2),
+  name: v.string(),
+  version: v.pipe(
+    v.string(),
+    v.check((s) => valid(s) !== null, "must be a valid semver version"),
   ),
-);
-
-export const ZoteroManifestSchema = Schema.Struct({
-  manifest_version: Schema.Literal(2),
-  name: Schema.String,
-  version: SemverSchema,
-  description: Schema.optional(Schema.String),
-  author: Schema.optional(Schema.String),
-  homepage_url: Schema.optional(Schema.String),
-  icons: Schema.Record(Schema.String, Schema.String),
-  applications: Schema.Struct({
-    zotero: Schema.Struct({
-      id: Schema.String,
-      strict_min_version: Schema.String,
-      strict_max_version: Schema.optional(Schema.String),
-      update_url: Schema.String,
+  description: v.optional(v.string()),
+  author: v.optional(v.string()),
+  homepage_url: v.optional(v.string()),
+  icons: v.record(v.string(), v.string()),
+  applications: v.object({
+    zotero: v.object({
+      id: v.string(),
+      strict_min_version: v.string(),
+      strict_max_version: v.optional(v.string()),
+      update_url: v.string(),
     }),
   }),
 });
 
-export type ZoteroManifest = typeof ZoteroManifestSchema.Type;
+export type ZoteroManifest = v.InferOutput<typeof ZoteroManifestSchema>;
 
-const IconSourceSchema = Schema.String.annotate({
-  message: "`zotero.icon` must be a package-relative path to the icon file",
-}).check(Schema.isNonEmpty());
+/** `zotero.icon` in package.json — the icon source, relative to the package. */
+const IconSourceSchema = v.pipe(
+  v.string("`zotero.icon` must be a package-relative path to the icon file"),
+  v.nonEmpty(),
+);
 
+/**
+ * Where the build stages the icon inside the XPI. Both the staging step and
+ * the manifest's `icons` map go through this, so the declared path and the
+ * packed file cannot drift apart.
+ */
 export function iconEntryPath(iconSource: string): string {
   return `icons/${basename(iconSource)}`;
 }
 
-function field(data: unknown, name: string): unknown {
-  return typeof data === "object" && data !== null
-    ? Reflect.get(data, name)
-    : undefined;
-}
+/**
+ * `version` is passed through verbatim (no `coerce()`) so prerelease
+ * identifiers like `-alpha.1` survive into the manifest — Zotero's Mozilla
+ * toolkit comparator orders them correctly, and stripping them would break
+ * auto-update between prereleases. The schema still rejects non-semver garbage.
+ *
+ * @param updateUrl build-time `update_url` for `applications.zotero`, resolved
+ *   from the publish repository (`RELEASE_REPOSITORY`) + prerelease status.
+ * @see apps/obsidian/scripts/manifest.js — sibling manifest synthesizer.
+ * @see release-constants.ts#updateUrl — derives the `updateUrl` argument.
+ */
+export function parseManifest(data: any, updateUrl: string): ZoteroManifest {
+  const {
+    version,
+    description,
+    author,
+    homepage,
+    zotero: { id, strict_min_version, strict_max_version, icon } = {},
+  } = data;
 
-export function parseManifest(
-  data: unknown,
-  updateUrl: string,
-): ZoteroManifest {
-  const zotero = field(data, "zotero");
+  const iconEntry = iconEntryPath(v.parse(IconSourceSchema, icon));
 
-  const iconEntry = iconEntryPath(
-    Schema.decodeUnknownSync(IconSourceSchema)(field(zotero, "icon")),
-  );
-
-  return Schema.decodeUnknownSync(ZoteroManifestSchema)({
+  return v.parse(ZoteroManifestSchema, {
     manifest_version: 2,
     name: "ZotLit",
-    version: field(data, "version"),
-    description: field(data, "description"),
-    author: field(data, "author"),
-    homepage_url: field(data, "homepage"),
+    version,
+    description,
+    author,
+    homepage_url: homepage,
     icons: {
       32: iconEntry,
       48: iconEntry,
@@ -67,9 +84,9 @@ export function parseManifest(
     },
     applications: {
       zotero: {
-        id: field(zotero, "id"),
-        strict_min_version: field(zotero, "strict_min_version"),
-        strict_max_version: field(zotero, "strict_max_version"),
+        id,
+        strict_min_version,
+        strict_max_version,
         update_url: updateUrl,
       },
     },

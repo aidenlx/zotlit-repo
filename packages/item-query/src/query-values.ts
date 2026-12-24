@@ -25,6 +25,7 @@ export interface QueryValues {
   readonly truncated: boolean;
 }
 
+/** Sorted Collection paths or Tag names and types of one Target Library. */
 export const listQueryValues = Effect.fnUntraced(function* (
   library: { libraryID: number },
   request: QueryValuesRequest,
@@ -40,10 +41,9 @@ export const listQueryValues = Effect.fnUntraced(function* (
         ].sort(compareStrings)
       : (yield* readTagValues(library))
           .map((tag) => ({ name: tag.name, type: tagTypeToName(tag.type) }))
-          .sort((a, b) =>
-            compareStrings(a.name, b.name) !== 0
-              ? compareStrings(a.name, b.name)
-              : compareStrings(a.type, b.type),
+          .sort(
+            (a, b) =>
+              compareStrings(a.name, b.name) || compareStrings(a.type, b.type),
           );
   const match = request.match?.toLowerCase() ?? "";
   const matching = values.filter((value) =>

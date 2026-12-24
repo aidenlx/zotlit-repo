@@ -1,21 +1,21 @@
-import type { Ref } from "react";
+// The control row: colour and tag Choosers, the search toggle, and a trailing
+// group carrying the count, Clear and collapse. One row of icon buttons under
+// the header, its grouping carried by space rather than by a rule.
 import { useMemo } from "react";
+import type { Ref } from "react";
 
 import type {
-  ChooserActionRow,
   ChooserGroup,
-  ChooserItemRow,
+  ChooserRow,
 } from "@zotlit/obsidian-kit/components/chooser-logic.ts";
 import { Chooser } from "@zotlit/obsidian-kit/components/chooser.tsx";
-import { ColorDot } from "@zotlit/obsidian-kit/components/color-dot.tsx";
 import { IconButton } from "@zotlit/obsidian-kit/components/obsidian/icon-button.tsx";
 import { Icon } from "@zotlit/obsidian-kit/components/obsidian/icon.tsx";
-import { tooltipAttrs } from "@zotlit/obsidian-kit/utils.ts";
+import { cn, tooltipAttrs } from "@zotlit/obsidian-kit/utils.ts";
 import { annotationColorLabel } from "@zotlit/plugin-kernel/annotation-colors.ts";
 import * as m from "@zotlit/plugin-messages/messages.ts";
 import { runtime } from "@zotlit/plugin-messages/runtime.ts";
 
-import type { TagChip } from "./filter.ts";
 import {
   cappedSelection,
   deriveSwatchColors,
@@ -23,6 +23,7 @@ import {
   filterAnnotations,
   isFilterActive,
 } from "./filter.ts";
+import type { TagChip } from "./filter.ts";
 import {
   useAnnotFilter,
   useAnnotStore,
@@ -33,12 +34,16 @@ import {
   useToggleSelectedColor,
 } from "./model.ts";
 
+/** How many colours the trigger draws before it starts counting instead. */
 const COLOR_CAP = 3;
 
+/** The tag trigger draws one name, however many tags the filter holds. */
 const TAG_CAP = 1;
 
 export interface FilterBarProps {
+  /** The search bar the search toggle reveals, for `aria-controls`. */
   searchBarId: string;
+  /** Where Escape in the search bar sends focus back to. */
   searchButtonRef: Ref<HTMLDivElement>;
   collapsed: boolean;
   onToggleCollapsed: () => void;
@@ -79,7 +84,12 @@ export function FilterBar({
   if (!annotations || annotations.length === 0) return null;
 
   return (
+    // The row's leading edge is the header button's: both sit in the same 8px
+    // inline padding and both pull their first glyph 6px in, so the glyphs
+    // share one edge.
     <div className="zt:flex zt:shrink-0 zt:flex-wrap zt:items-center zt:gap-y-1 zt:px-2 zt:pt-1 zt:text-sm">
+      {/* A Chooser with nothing to offer stays in place, blocked, so the row
+          keeps its shape and says why the filter cannot narrow the list. */}
       <ColorChooser
         colors={swatchColors}
         selectedColors={selectedColors}
@@ -100,6 +110,8 @@ export function FilterBar({
         onClick={toggleSearchOpen}
         {...tooltipAttrs(m.annot_view_search_tooltip())}
       />
+      {/* `ms-auto` is the gap between the leading group and the trailing one:
+          the row's grouping is space, never a rule. */}
       <div className="zt:ms-auto zt:flex zt:shrink-0 zt:items-center zt:gap-1">
         {active && (
           <span className="zt:whitespace-nowrap zt:text-muted-foreground zt:tabular-nums">
@@ -127,6 +139,23 @@ export function FilterBar({
   );
 }
 
+/**
+ * The shape both Choosers hang under: Obsidian's own `clickable-icon` box, a
+ * 16px glyph in 4px by 6px of padding, its parts on the 4px gap a text-icon
+ * button keeps, with the disclosure arrow after them. The box can shrink, so
+ * a tag name gives way before the count and the verbs after it are clipped.
+ * The Chooser's stylesheet rolls its trigger back to the plugin's own layers,
+ * which discards that box along with Obsidian's button rules, so the box is
+ * drawn again here in utilities.
+ */
+const filterTrigger =
+  "clickable-icon zt:inline-flex zt:min-w-0 zt:items-center zt:gap-1 zt:rounded-(--clickable-icon-radius) zt:px-1.5 zt:py-1 zt:text-muted-foreground zt:hover:bg-muted zt:hover:text-foreground zt:focus-visible:ring-2 zt:focus-visible:ring-border-focus zt:focus-visible:outline-none zt:data-open:bg-muted zt:data-open:text-foreground zt:aria-disabled:bg-transparent zt:aria-disabled:text-muted-foreground";
+
+/**
+ * The trigger's disclosure arrow, at the `--icon-xs` Obsidian gives the
+ * auxiliary arrow of its own text-icon buttons; it turns over while its
+ * Chooser stands open.
+ */
 function TriggerChevron() {
   return (
     <Icon
@@ -137,6 +166,7 @@ function TriggerChevron() {
   );
 }
 
+/** What a trigger's cap leaves out, counted beside what it draws. */
 function HiddenCount({ count }: { count: number }) {
   return (
     <span className="zt:tabular-nums">
@@ -145,6 +175,24 @@ function HiddenCount({ count }: { count: number }) {
   );
 }
 
+/** The caller's `className` sets the box; `hex` only fills it. */
+function Swatch({ hex, className }: { hex: string; className?: string }) {
+  return (
+    <span
+      className={cn(
+        "zt:inline-block zt:shrink-0 zt:rounded-full zt:bg-(--zt-swatch-color) zt:align-middle zt:ring-1 zt:ring-foreground/10 zt:ring-inset",
+        className,
+      )}
+      style={{ "--zt-swatch-color": hex } as React.CSSProperties}
+    />
+  );
+}
+
+/**
+ * The one colour a tick moved, read off the selection the Chooser reports: the
+ * colour the next selection gained, or the one it lost. `undefined` when the
+ * two selections hold the same colours, which nothing ticking a row produces.
+ */
 function changedColor(
   before: readonly string[],
   after: readonly string[],
@@ -155,8 +203,39 @@ function changedColor(
   );
 }
 
-type ColorRow = ChooserItemRow | ChooserActionRow;
+/**
+ * The row that empties a filter's selection, in either Chooser: it names no
+ * value of its own and carries the gesture instead. What the render callbacks
+ * discriminate a row on.
+ */
+interface ActionRow extends ChooserRow {
+  action: (close: () => void) => void;
+}
 
+/**
+ * What an action row answers to inside its Chooser, where a value names a row
+ * rather than a colour or a tag. It wears the plugin's own prefix, so no hex
+ * and no tag name collides with it.
+ */
+function clearRowValue(kind: "colors" | "tags"): string {
+  return `zt:clear-${kind}`;
+}
+
+/** A colour row draws the name beside its swatch and carries nothing else. */
+type ColorRow = (ChooserRow & { action?: undefined }) | ActionRow;
+
+/**
+ * The colours present in the annotations, in a Chooser hanging under the
+ * trigger. Each row is a square swatch and the colour's own name, so the list
+ * reads without a tooltip; it carries no search field, because a palette of at
+ * most eight is read by sight.
+ *
+ * With no search field, the surface stands on the other half of ADR 0044's
+ * carve-out: colours are ticked several at a time, and an Obsidian `Menu`
+ * closes on the first click, so the popup a multi-tick gesture needs is one
+ * `Menu` cannot hold.
+ * @see apps/obsidian/docs/adr/0044-menus-and-popovers-are-obsidians-own-primitives.md
+ */
 function ColorChooser({
   colors,
   selectedColors,
@@ -170,13 +249,18 @@ function ColorChooser({
 }) {
   const counting = selectedColors.length > 0;
 
+  // The trigger wears the selection in the palette order the rows keep, so the
+  // same filter reads the same way whatever order its colours were ticked in.
   const selected = useMemo(
     () => colors.filter((hex) => selectedColors.includes(hex)),
     [colors, selectedColors],
   );
   const { shown, hiddenCount } = cappedSelection(selected, COLOR_CAP);
+  // A selection keeps the trigger open to the Chooser, whose clear row is
+  // the way out of it.
   const blocked = colors.length === 0 && selectedColors.length === 0;
 
+  // The cap reaches the eye alone: the accessible name lists every colour.
   const ariaLabel = counting
     ? m.annot_view_filter_color_trigger_active({
         colors: new Intl.ListFormat(runtime.getLocale(), {
@@ -185,6 +269,9 @@ function ColorChooser({
       })
     : m.annot_view_filter_color_trigger();
 
+  // The action row sits in a second group, reached by the same arrow keys, and
+  // stands only while something is selected: a row offering to clear an empty
+  // selection is a row that does nothing.
   const groups = useMemo<ChooserGroup<ColorRow>[]>(() => {
     const entries = colors.map((hex) => ({
       value: hex,
@@ -196,7 +283,7 @@ function ColorChooser({
       {
         items: [
           {
-            id: "clear",
+            value: clearRowValue("colors"),
             label: m.annot_view_filter_color_clear(),
             action: () => onClear(),
           },
@@ -206,6 +293,14 @@ function ColorChooser({
   }, [colors, selectedColors.length, onClear]);
 
   return (
+    // The store keeps the colour action unchanged — it
+    // takes the one colour that moved — so the selection the Chooser reports
+    // is read back down to that colour here. The recovery is exact rather
+    // than a guess: a tick on a row is the only thing that calls
+    // `onValueChange` — by click or by Enter, both through `activatedRow` —
+    // and what it hands over is `toggledValues(selected, value)`, which
+    // differs from the selection it was given by that one value alone. The
+    // action row runs instead of ticking, so clearing never reaches here.
     <Chooser
       value={selectedColors}
       onValueChange={(next) => {
@@ -214,7 +309,7 @@ function ColorChooser({
       }}
     >
       <Chooser.Trigger
-        variant="filter"
+        className={filterTrigger}
         blocked={blocked}
         {...tooltipAttrs(
           blocked ? m.annot_view_filter_color_trigger_none() : ariaLabel,
@@ -223,14 +318,7 @@ function ColorChooser({
         {counting ? (
           <span className="zt:flex zt:items-center zt:gap-0.5">
             {shown.map((hex) => (
-              <ColorDot
-                key={hex}
-                variant="dot"
-                channel="swatch"
-                size="sm"
-                color={hex}
-                className="zt:shrink-0 zt:align-middle"
-              />
+              <Swatch key={hex} hex={hex} className="zt:size-2.5" />
             ))}
           </span>
         ) : (
@@ -240,21 +328,18 @@ function ColorChooser({
         <TriggerChevron />
       </Chooser.Trigger>
       <Chooser.Popup className="zt:min-w-40">
+        {/* No empty message: the list carries no search field, so nothing
+            narrows it and the palette is never empty — a trigger with no colour
+            is blocked and opens nothing. */}
         <Chooser.List groups={groups} label={m.annot_view_filter_color_list()}>
           {(row) =>
             row.action ? (
-              <Chooser.Action key={row.id} id={row.id} icon="x">
+              <Chooser.Action key={row.value} value={row.value} icon="x">
                 {row.label}
               </Chooser.Action>
             ) : (
               <Chooser.Item key={row.value} value={row.value}>
-                <ColorDot
-                  variant="dot"
-                  channel="swatch"
-                  size="md"
-                  color={row.value}
-                  className="zt:me-1.5 zt:shrink-0 zt:align-middle"
-                />
+                <Swatch hex={row.value} className="zt:me-1.5 zt:size-3" />
                 {row.label}
               </Chooser.Item>
             )
@@ -265,38 +350,21 @@ function ColorChooser({
   );
 }
 
-interface TagEntryRow extends ChooserItemRow {
+/** A tag row, carrying the hit count its tooltip reads. */
+interface TagEntryRow extends ChooserRow {
   hitCount: number;
+  action?: undefined;
 }
 
-type TagRow = TagEntryRow | ChooserActionRow;
+/** What the render callback discriminates on `action` to tell apart. */
+type TagRow = TagEntryRow | ActionRow;
 
-export function tagChooserGroups(
-  chips: readonly TagChip[],
-  counting: boolean,
-  clear: () => void,
-): ChooserGroup<TagRow>[] {
-  const tags = chips.map((chip) => ({
-    value: chip.name,
-    label: chip.name,
-    hitCount: chip.hitCount,
-    disabled: !chip.selected && !chip.available,
-  }));
-  if (!counting) return [{ items: tags }];
-  return [
-    { items: tags },
-    {
-      items: [
-        {
-          id: "clear",
-          label: m.annot_view_filter_tag_clear(),
-          action: clear,
-        },
-      ],
-    },
-  ];
-}
-
+/**
+ * The whole tag vocabulary, in a Chooser hanging under the same trigger shape
+ * the colours wear. Its active state is bounded the same way: the first
+ * selected tag's name, then a count of the rest, so the row stops growing as
+ * the selection piles up.
+ */
 function TagChooser({
   chips,
   selectedTags,
@@ -308,11 +376,15 @@ function TagChooser({
 }) {
   const counting = selectedTags.length > 0;
 
+  // In the order the rows keep, so the name on the trigger is the one leading
+  // the list rather than whichever tag was ticked first.
   const selected = useMemo(
     () => chips.filter((chip) => chip.selected).map((chip) => chip.name),
     [chips],
   );
   const { shown, hiddenCount } = cappedSelection(selected, TAG_CAP);
+  // A selection keeps the trigger open to the Chooser, whose clear row is
+  // the way out of it.
   const blocked = chips.length === 0 && selectedTags.length === 0;
 
   const ariaLabel = counting
@@ -323,21 +395,50 @@ function TagChooser({
       })
     : m.annot_view_filter_tag_trigger();
 
-  const groups = useMemo(
-    () => tagChooserGroups(chips, counting, () => onChange([])),
-    [chips, counting, onChange],
-  );
+  // The Chooser matches on the label alone, so what a row needs beyond its
+  // name travels with it rather than being looked up again while rendering.
+  //
+  // The action row sits in a second group, separated from the tags and
+  // reached by the same arrow keys. It appears only while something is
+  // selected, because a row offering to clear an empty selection is a row
+  // that does nothing: the vocabulary the user came to read is what the list
+  // should hold. Its label
+  // is fixed — nothing here reads what the user typed, and the query leaves
+  // the row standing either way.
+  const groups = useMemo<ChooserGroup<TagRow>[]>(() => {
+    const tags = chips.map((chip) => ({
+      value: chip.name,
+      label: chip.name,
+      hitCount: chip.hitCount,
+      disabled: !chip.selected && !chip.available,
+    }));
+    if (selectedTags.length === 0) return [{ items: tags }];
+    return [
+      { items: tags },
+      {
+        items: [
+          {
+            value: clearRowValue("tags"),
+            label: m.annot_view_filter_tag_clear(),
+            action: () => onChange([]),
+          },
+        ],
+      },
+    ];
+  }, [chips, selectedTags.length, onChange]);
 
   return (
     <Chooser value={selectedTags} onValueChange={onChange}>
       <Chooser.Trigger
-        variant="filter"
+        className={filterTrigger}
         blocked={blocked}
         {...tooltipAttrs(
           blocked ? m.annot_view_filter_tag_trigger_none() : ariaLabel,
         )}
       >
         <Icon name="tag" />
+        {/* The full name is in the accessible name and in the list; the
+            trigger spends a bounded share of the row on it. */}
         {shown.map((name) => (
           <span key={name} className="zt:max-w-32 zt:min-w-0 zt:truncate">
             {name}
@@ -358,7 +459,7 @@ function TagChooser({
         >
           {(row) =>
             row.action ? (
-              <Chooser.Action key={row.id} id={row.id} icon="x">
+              <Chooser.Action key={row.value} value={row.value} icon="x">
                 {row.label}
               </Chooser.Action>
             ) : (

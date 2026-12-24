@@ -1,11 +1,12 @@
 import { describe, expect, it } from "@effect/vitest";
-import { Effect, Exit, Fiber, Queue } from "effect";
+import { Effect, Exit, Fiber } from "effect";
 import { vi } from "vitest";
 
 import { scopedViewRunner } from "@zotlit/obsidian-kit/__fixtures__/view-runner.ts";
+import { waitFor } from "@zotlit/plugin-kernel/__fixtures__/eventually.ts";
 import type { ZoteroReadLease } from "@zotlit/zotero-reads/client/service.ts";
 
-import { makePreviewRenderer } from "./render.ts";
+import { makeNativeRenderer } from "./render.ts";
 
 import {
   createRenderFixture,
@@ -20,29 +21,24 @@ describe("preview render commands", () => {
         Effect.promise(() => createRenderFixture()),
       );
       const pending = Promise.withResolvers<ZoteroReadLease>();
-      const asked = yield* Queue.unbounded<void>();
       const acquire = vi
         .spyOn(fixture.deps.zoteroReads, "acquireRead")
-        .mockImplementation(() => {
-          Queue.offerUnsafe(asked, undefined);
-          return pending.promise;
-        });
+        .mockImplementation(() => pending.promise);
       const runner = yield* scopedViewRunner(fixture.deps.registry);
       const render = runner.run(
-        makePreviewRenderer(fixture.deps).render({
+        makeNativeRenderer(fixture.deps).render({
           source: PROFILE_SOURCE,
           snapshot: fixture.snapshot,
         }),
       );
-      yield* Queue.take(asked);
-      yield* Queue.take(asked);
-      expect(acquire).toHaveBeenCalledTimes(2);
+      yield* Effect.promise(() =>
+        waitFor(() => expect(acquire).toHaveBeenCalledTimes(2)),
+      );
       yield* Effect.promise(() => runner[Symbol.asyncDispose]());
-      const renderResult = yield* Fiber.await(render);
-      expect(Exit.hasInterrupts(renderResult)).toBe(true);
-      yield* fixture.cancel;
-      yield* fixture.cancel;
-      expect(fixture.cancelled).toHaveLength(2);
+      expect(Exit.hasInterrupts(yield* Fiber.await(render))).toBe(true);
+      yield* Effect.promise(() =>
+        waitFor(() => expect(fixture.cancelled).toHaveLength(2)),
+      );
     }),
   );
 
@@ -52,7 +48,7 @@ describe("preview render commands", () => {
         Effect.promise(() => createRenderFixture()),
       );
       const runner = yield* scopedViewRunner(fixture.deps.registry);
-      const renderer = makePreviewRenderer(fixture.deps);
+      const renderer = makeNativeRenderer(fixture.deps);
       const snapshot = getSampleItem("sample:book")!;
       const first = yield* Fiber.join(
         runner.run(renderer.render({ source: PROFILE_SOURCE, snapshot })),

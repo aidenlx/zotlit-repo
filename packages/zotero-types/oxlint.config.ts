@@ -1,8 +1,13 @@
 import { defineConfig } from "oxlint";
 
-import { nonEffectConfig } from "@zotlit/config/oxlint";
+import baseConfig, {
+  engineBoundaryRules,
+  engineNodeOnlyOverride,
+} from "@zotlit/config/oxlint";
 
 export default defineConfig({
-  extends: [nonEffectConfig],
+  extends: [baseConfig],
+  rules: engineBoundaryRules(),
+  overrides: [engineNodeOnlyOverride()],
   plugins: ["node"],
 });

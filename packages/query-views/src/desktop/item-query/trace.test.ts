@@ -1,17 +1,13 @@
-import type { QueryMeter } from "#worker/item-query/trace.ts";
 import { it } from "@effect/vitest";
 import { Effect, Exit, Fiber, Scheduler } from "effect";
 import { createHook } from "node:async_hooks";
-import { describe, expect } from "vitest";
+import { describe, expect, vi } from "vitest";
 
-import { ItemQueryStatementObserver } from "@zotlit/db/item-query";
-import type { ItemQueryReader } from "@zotlit/db/item-query";
 import { ItemQueryScheduler } from "@zotlit/item-query";
 
-import { nodeQueryMeter } from "./node-meter.ts";
+import { createTrace, finishTrace } from "./trace.ts";
 
-import { createTrace, finishTrace } from "#worker/item-query/trace.ts";
-
+/** Advance elapsed time before a host callback, as a pending file write would. */
 function clock() {
   let now = 0;
   let scheduledWait: number | undefined;
@@ -28,9 +24,8 @@ function clock() {
       waits.delete(id);
     },
   }).enable();
-
+  const spy = vi.spyOn(performance, "now").mockImplementation(() => now);
   return {
-    now: () => now,
     work: (ms: number) => {
       now += ms;
     },
@@ -42,12 +37,18 @@ function clock() {
     },
     [Symbol.dispose]: () => {
       hook.disable();
+      spy.mockRestore();
     },
   };
 }
 
+/** `effect` on the time-budget scheduler of a query, as a worker runs it. */
 const onScheduler =
-  (options: ConstructorParameters<typeof ItemQueryScheduler>[0]) =>
+  (
+    options: ConstructorParameters<typeof ItemQueryScheduler>[0] = {
+      budgetMs: 8,
+    },
+  ) =>
   <A, E, R>(effect: Effect.Effect<A, E, R>) =>
     Effect.provideService(
       effect,
@@ -55,19 +56,21 @@ const onScheduler =
       new ItemQueryScheduler(options),
     );
 
-const reportOf = (trace: ReturnType<typeof createTrace>, startedAt = 0) =>
+const reportOf = (trace: ReturnType<typeof createTrace>) =>
   finishTrace(trace, {
-    startedAt,
+    startedAt: performance.timeOrigin,
     answerSteps: [],
   });
 
+// Live: the subject is real host callbacks, which async_hooks reports, and
+// real waits between them.
 describe("Item Query execution slices", () => {
   it.live.each([60, 600])(
     "keeps a %i ms asynchronous wait out of execution slices",
     (waitMs) =>
       Effect.gen(function* () {
         const time = yield* Effect.acquireDisposable(Effect.sync(clock));
-        const trace = createTrace(nodeQueryMeter, false, time.now);
+        const trace = createTrace(false);
         yield* trace
           .instrument(
             Effect.gen(function* () {
@@ -76,7 +79,7 @@ describe("Item Query execution slices", () => {
               yield* Effect.sync(() => time.work(3));
             }),
           )
-          .pipe(onScheduler({ budgetMs: 8, now: time.now }));
+          .pipe(onScheduler());
         const report = reportOf(trace);
         expect(report.engineMs).toBe(waitMs + 5);
         expect(report.slices.filter((ms) => ms > 0)).toEqual([2, 3]);
@@ -86,10 +89,10 @@ describe("Item Query execution slices", () => {
   it.live("keeps a synchronous stall in its execution slice", () =>
     Effect.gen(function* () {
       const time = yield* Effect.acquireDisposable(Effect.sync(clock));
-      const trace = createTrace(nodeQueryMeter, false, time.now);
+      const trace = createTrace(false);
       yield* trace
         .instrument(Effect.sync(() => time.work(60)))
-        .pipe(onScheduler({ budgetMs: 8, now: time.now }));
+        .pipe(onScheduler());
       expect(Math.max(...reportOf(trace).slices)).toBe(60);
     }),
   );
@@ -99,7 +102,7 @@ describe("Item Query execution slices", () => {
     () =>
       Effect.gen(function* () {
         const time = yield* Effect.acquireDisposable(Effect.sync(clock));
-        const trace = createTrace(nodeQueryMeter, false, time.now);
+        const trace = createTrace(false);
         yield* trace
           .instrument(
             Effect.promise(async () => {
@@ -107,108 +110,10 @@ describe("Item Query execution slices", () => {
               time.work(60);
             }),
           )
-          .pipe(onScheduler({ budgetMs: 8, now: time.now }));
+          .pipe(onScheduler());
         const report = reportOf(trace);
         expect(report.engineMs).toBe(660);
         expect(report.slices.filter((ms) => ms > 0)).toEqual([60]);
-      }),
-  );
-
-  it.live(
-    "measures each overlapping job's work and statements",
-    ({ annotate }) =>
-      Effect.gen(function* () {
-        yield* Effect.promise(() =>
-          annotate(
-            "https://github.com/aidenlx/zotlit-repo/issues/150",
-            "issue",
-          ),
-        );
-        const time = yield* Effect.acquireDisposable(Effect.sync(clock));
-        const gateA = Promise.withResolvers<void>();
-        const gateB = Promise.withResolvers<void>();
-        const nowB = () => time.now() + 1_000;
-        const start = (
-          trace: ReturnType<typeof createTrace>,
-          gate: Promise<void>,
-          work: {
-            reader: ItemQueryReader;
-            beforeWait: number;
-            continuation: number;
-            afterWait: number;
-          },
-        ) =>
-          trace
-            .instrument(
-              Effect.gen(function* () {
-                const observe = yield* ItemQueryStatementObserver;
-                yield* Effect.sync(() => time.work(work.beforeWait));
-                yield* Effect.promise(async () => {
-                  await gate;
-                  time.work(work.continuation);
-                });
-                yield* Effect.sync(() => {
-                  time.work(work.afterWait);
-                  observe({ reader: work.reader, params: {}, rows: [1] });
-                });
-              }),
-            )
-            .pipe(
-              onScheduler({ budgetMs: Infinity, now: time.now }),
-              Effect.forkChild({ startImmediately: true }),
-            );
-        const traceA = createTrace(nodeQueryMeter, false, time.now);
-        const startedB = nowB();
-        const traceB = createTrace(nodeQueryMeter, false, nowB);
-        const jobA = yield* start(traceA, gateA.promise, {
-          reader: "scan-page",
-          beforeWait: 2,
-          continuation: 7,
-          afterWait: 3,
-        });
-        const jobB = yield* start(traceB, gateB.promise, {
-          reader: "hydrate-chunk",
-          beforeWait: 5,
-          continuation: 17,
-          afterWait: 4,
-        });
-
-        yield* Effect.promise(
-          () =>
-            new Promise<void>((resolve) => {
-              setImmediate(() => {
-                time.work(70);
-                gateA.resolve();
-                queueMicrotask(() => time.work(40));
-                gateB.resolve();
-                resolve();
-              });
-            }),
-        );
-        yield* Fiber.join(jobA);
-        yield* Fiber.join(jobB);
-
-        const reportA = reportOf(traceA);
-        const reportB = reportOf(traceB, startedB);
-        expect(reportA.slices.filter((ms) => ms > 0)).toEqual([2, 10]);
-        expect(reportB.slices.filter((ms) => ms > 0)).toEqual([5, 21]);
-        expect(reportA.worstSlice?.statements).toEqual([
-          { reader: "scan-page", rows: 1 },
-        ]);
-        expect(reportB.worstSlice?.statements).toEqual([
-          { reader: "hydrate-chunk", rows: 1 },
-        ]);
-        expect(reportA.statements).toEqual({
-          "scan-page": { count: 1, rows: 1, maxRows: 1, longestSliceMs: 10 },
-        });
-        expect(reportB.statements).toEqual({
-          "hydrate-chunk": {
-            count: 1,
-            rows: 1,
-            maxRows: 1,
-            longestSliceMs: 21,
-          },
-        });
       }),
   );
 
@@ -217,7 +122,7 @@ describe("Item Query execution slices", () => {
     () =>
       Effect.gen(function* () {
         const time = yield* Effect.acquireDisposable(Effect.sync(clock));
-        const trace = createTrace(nodeQueryMeter, false, time.now);
+        const trace = createTrace(false);
         yield* trace
           .instrument(
             Effect.gen(function* () {
@@ -227,17 +132,19 @@ describe("Item Query execution slices", () => {
               }
             }),
           )
-          .pipe(onScheduler({ budgetMs: 8, now: time.now }));
+          .pipe(onScheduler());
         expect(reportOf(trace).slices.filter((ms) => ms > 0)).toEqual([9, 9]);
       }),
   );
 
+  // In the Obsidian worker the pause is a Chromium MessageChannel task, which
+  // async_hooks does not report: the resume is no Node host callback there.
   it.live(
     "ends a slice at a scheduler pause that async_hooks does not report",
     () =>
       Effect.gen(function* () {
         const time = yield* Effect.acquireDisposable(Effect.sync(clock));
-        const trace = createTrace(nodeQueryMeter, false, time.now);
+        const trace = createTrace(false);
         yield* trace
           .instrument(
             Effect.gen(function* () {
@@ -247,7 +154,6 @@ describe("Item Query execution slices", () => {
           )
           .pipe(
             onScheduler({
-              now: time.now,
               budgetMs: 8,
               pause: (resume) => {
                 queueMicrotask(resume);
@@ -266,7 +172,8 @@ describe("Item Query execution slices", () => {
     () =>
       Effect.gen(function* () {
         const time = yield* Effect.acquireDisposable(Effect.sync(clock));
-        const trace = createTrace(nodeQueryMeter, false, time.now);
+        const trace = createTrace(false);
+        // The run interrupts itself once the wait ends, as a cancel would.
         const run: Fiber.Fiber<void> = yield* Effect.forkChild(
           trace
             .instrument(
@@ -278,51 +185,13 @@ describe("Item Query execution slices", () => {
                 });
               }),
             )
-            .pipe(onScheduler({ budgetMs: 8, now: time.now })),
+            .pipe(onScheduler()),
         );
         const exit = yield* Fiber.await(run);
         expect(Exit.hasInterrupts(exit)).toBe(true);
         const report = reportOf(trace);
         expect(report.engineMs).toBe(102);
         expect(report.slices.filter((ms) => ms > 0)).toEqual([2]);
-      }),
-  );
-});
-
-describe("Item Query traces of two meters", () => {
-  it.live(
-    "turns off the async context of a meter when its last job ends, while a job of another meter runs",
-    () =>
-      Effect.gen(function* () {
-        let enabled = 0;
-        const counted: QueryMeter = {
-          asyncContext: () => ({
-            current: () => undefined,
-            run: (_job, evaluate) => evaluate(),
-            enable: () => {
-              enabled++;
-            },
-            disable: () => {
-              enabled--;
-            },
-          }),
-        };
-        const plain: QueryMeter = {};
-        const gateA = Promise.withResolvers<void>();
-        const gateB = Promise.withResolvers<void>();
-        const start = (meter: QueryMeter, gate: Promise<void>) =>
-          createTrace(meter, false, () => 0)
-            .instrument(Effect.promise(() => gate))
-            .pipe(Effect.forkChild({ startImmediately: true }));
-        const jobA = yield* start(counted, gateA.promise);
-        const jobB = yield* start(plain, gateB.promise);
-        expect(enabled).toBe(1);
-        gateA.resolve();
-        yield* Fiber.join(jobA);
-        expect(enabled).toBe(0);
-        gateB.resolve();
-        yield* Fiber.join(jobB);
-        expect(enabled).toBe(0);
       }),
   );
 });

@@ -1,3 +1,13 @@
+// The walk of /learn Lesson 3, "Cite while you write": a researcher drafting
+// `Chapter 3 - Presenting the results` installs the Pandoc engine, cites
+// Sandve et al. 2013 with its page, checks the citation names the right
+// paper, and quotes one of its highlights with the citation and page. Each
+// `it` is one step of the lesson, in the lesson's order, named after it, and
+// asserts what the lesson says the reader sees. Run it with
+// `pnpm --filter @zotlit/e2e docs-walk`; see AGENTS.md.
+
+import { obRun, obRunUntil } from "@e2e/obsidian-cli.ts";
+import { isObsidianReachable } from "@e2e/vault-script.ts";
 import type {
   FileView,
   HoverPopover,
@@ -7,14 +17,16 @@ import type {
 } from "obsidian";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
-import { RESOURCE_PACK_ID } from "@zotlit/plugin-services/core/managed-binary/resource-pack.ts";
 import { getWorkspaceRoot } from "@zotlit/scripts/package-roots";
 
+import {
+  closeWelcome,
+  openDocsWalk,
+  readNotices,
+  recordRequested,
+  watchNotices,
+} from "./docs-walk.ts";
 import type { DocsWalk } from "./docs-walk.ts";
-import { closeWelcome, openDocsWalk, watchNotices } from "./docs-walk.ts";
-
-import { obRun, obRunUntil } from "#obsidian-cli.ts";
-import { isObsidianReachable } from "#vault-script.ts";
 
 const root = await getWorkspaceRoot(import.meta.dirname);
 const reachable = await isObsidianReachable(root);
@@ -22,17 +34,20 @@ const m = await import("@zotlit/plugin-messages/messages.ts");
 
 const SLUG = "cite-while-writing";
 
+/** Sandve et al. 2013 in the docs Vault Case: a PDF in Zotero storage, five annotations. */
 const PAPER = {
   key: "DCSNDART",
   attachmentKey: "DCSNDPDF",
   citekey: "sandve2013",
   title: "Ten Simple Rules for Reproducible Computational Research",
+  /** The blue highlight on page 2 the reader quotes. */
   passage: "SV6RZB2J",
   quote:
     "you should ensure that every detail that may influence the execution of the step is recorded.",
   comment: "Keep a run log beside each figure script.",
 };
 const DRAFT = "Thesis/Chapter 3 - Presenting the results.md";
+/** The heading the reader writes the new section above. */
 const BEFORE = "## Notes to self";
 const SECTION = "## 3.3 Keeping each figure reproducible";
 const SENTENCE =
@@ -47,6 +62,7 @@ type DraftLeaf = WorkspaceLeaf & {
 type ItemLeaf = WorkspaceLeaf & { view: ItemView };
 type PdfLeaf = WorkspaceLeaf & { view: FileView };
 
+/** A reader's step in Obsidian can wait on several views: one call may take a minute. */
 const STEP = { timeoutMs: 60000 };
 
 const flat = (text: string) => text.replaceAll(/\s+/g, " ").trim();
@@ -59,22 +75,25 @@ describe.skipIf(!reachable)("Lesson 3: Cite while you write", () => {
       slug: SLUG,
       collection: `learn/${SLUG}`,
       vaultCase: "docs",
-      install: RESOURCE_PACK_ID,
     });
     await watchNotices(walk.vaultId);
+    // The reader closed the setup section in Lesson 1.
     await closeWelcome(walk.vaultId);
     await obRun(
       walk.vaultId,
-      async ({ app, page }, { draftPath }) => {
+      async ({ app }, { draftPath }) => {
         app.workspace.leftSplit.collapse();
+        // The PDF tab's path runs through the Fixture's folders; the images show the file name alone.
         const style = document.head.createEl("style");
-        style.textContent = `.workspace-leaf-content[data-type="${page.reader.viewType}"] .view-header-title-parent{display:none}`;
+        style.textContent =
+          '.workspace-leaf-content[data-type="pdf"] .view-header-title-parent{display:none}';
         const leaf = app.workspace.getLeaf("tab");
         await leaf.openFile(app.vault.getFileByPath(draftPath)!);
         app.workspace.iterateRootLeaves((l) => {
           if (l !== leaf) l.detach();
         });
         app.workspace.setActiveLeaf(leaf, { focus: true });
+        // The draft alone fills the window while the reader writes.
         app.workspace.rightSplit.collapse();
       },
       { draftPath: DRAFT },
@@ -86,11 +105,31 @@ describe.skipIf(!reachable)("Lesson 3: Cite while you write", () => {
     await walk?.[Symbol.asyncDispose]();
   });
 
-  it("step 1: in Settings, ZotLit, Citations, the Pandoc engine is ready from the Resource Pack", async () => {
+  it("step 1: in Settings, ZotLit, Citations, select Install at Pandoc engine; Pandoc … is installed", async () => {
+    // The clip shows the install from the start: the engine is removed from
+    // this computer first, and the reader's Install puts it back.
+    const recording = recordRequested("step-1");
+    const removed = recording
+      ? await obRun(walk.vaultId, async ({ zotlit }) => {
+          const h = zotlit.services.pandocEngine;
+          await h.runPromise(h.binary.uninstall);
+          const s = await h.runPromise(h.binary.getStatus);
+          return s.kind;
+        })
+      : null;
+    expect(removed).toBe(recording ? "absent" : null);
+    const before = await obRun(walk.vaultId, async ({ zotlit }) => {
+      const h = zotlit.services.pandocEngine;
+      const s = await h.runPromise(h.binary.getStatus);
+      return s.kind;
+    });
     const row = await walk.record("step-1", () =>
       obRun(
         walk.vaultId,
-        async ({ app, page }, { citationsName, engineName }) => {
+        async (
+          { app, page },
+          { citationsName, engineName, install, installingStatus, uninstall },
+        ) => {
           const pointer = page.scratch.docsWalkPointer;
           app.vault.setConfig("settingsPopoutWindow", false);
           app.setting.open();
@@ -109,6 +148,7 @@ describe.skipIf(!reachable)("Lesson 3: Cite while you write", () => {
             () => named(citationsName),
             5000,
           );
+          // The page list sits below the window's fold; the reader scrolls to it.
           citations.scrollIntoView({
             block: "center",
             behavior: pointer ? "smooth" : "instant",
@@ -124,33 +164,72 @@ describe.skipIf(!reachable)("Lesson 3: Cite while you write", () => {
           );
           row.scrollIntoView({ block: "center", behavior: "instant" });
           await page.stands(row, "engine row");
+          // The pointer rests under the row's button, off its text.
           const rest = async () => {
             const b = row.getBoundingClientRect();
             await pointer?.park(b.right - 40, b.bottom + 30);
           };
-          await rest();
+          const buttons = [...row.querySelectorAll("button")].map(
+            (b) => b.textContent,
+          );
+          // The engine is installed once per computer: an earlier run on this
+          // computer leaves it installed, and the row offers Uninstall instead.
+          const press = [...row.querySelectorAll<HTMLElement>("button")].find(
+            (b) => b.textContent === install,
+          );
+          let installing = false;
+          if (press) {
+            // The reader reads "Not installed" before pressing Install.
+            if (pointer) await new Promise((r) => setTimeout(r, 1000));
+            await pointer?.point(press);
+            page.press(press, "Install");
+            // The row re-renders as the status moves: it shows the download,
+            // then the installed engine and its Uninstall.
+            await page.until(
+              "installing state",
+              () =>
+                named(engineName)
+                  ?.querySelector(".setting-item-description")
+                  ?.textContent.includes(installingStatus),
+              5000,
+            );
+            installing = true;
+            await rest();
+            await page.until(
+              "installed state",
+              () =>
+                [...(named(engineName)?.querySelectorAll("button") ?? [])].some(
+                  (b) => b.textContent === uninstall,
+                ),
+              300000,
+            );
+          } else await rest();
+          // The step ends on the row, where the status appears.
           await pointer?.look(named(engineName) ?? row);
-          return {
-            buttons: [...row.querySelectorAll("button")].map(
-              (b) => b.textContent,
-            ),
-          };
+          return { buttons, pressed: !!press, installing };
         },
         {
           citationsName: m.settings_page_citations(),
           engineName: m.settings_citation_engine_name(),
+          install: m.settings_citation_engine_install(),
+          installingStatus: m.settings_citation_engine_status_installing(),
+          uninstall: m.settings_citation_engine_uninstall(),
         },
+        // A real download can take minutes.
+        { timeoutMs: 330000 },
       ),
     );
+    // A recorded step starts from the removed engine and shows its install.
+    expect(!recording || (row.pressed && row.installing)).toBe(true);
     const version = await obRunUntil(
       walk.vaultId,
       async ({ zotlit }) => {
         const h = zotlit.services.pandocEngine;
-        const s = await h.runPromise(h.binary.check);
-        return s.kind === "ready" ? s.version : null;
+        const s = await h.runPromise(h.binary.getStatus);
+        return s.kind === "installed" ? s.version : null;
       },
       undefined,
-      { what: "the engine ready", ready: (v) => v !== null },
+      { what: "the engine installed", ready: (v) => v !== null, tries: 300 },
     );
     const desc = await obRunUntil(
       walk.vaultId,
@@ -167,19 +246,25 @@ describe.skipIf(!reachable)("Lesson 3: Cite while you write", () => {
       },
       { engineName: m.settings_citation_engine_name() },
       {
-        what: "the ready status",
+        what: "the installed status",
         ready: (d) =>
           d.includes(
-            m.settings_resource_pack_status_ready({ version: version! }),
+            m.settings_citation_engine_status_installed({ version: version! }),
           ),
       },
     );
-    console.log("[walk] engine", JSON.stringify({ row, version }));
+    console.log("[walk] engine", JSON.stringify({ before, row, version }));
     expect(desc).toContain(
-      m.settings_resource_pack_status_ready({ version: version! }),
+      m.settings_citation_engine_status_installed({ version: version! }),
     );
     expect(desc).toContain(m.settings_citation_engine_desc());
-    expect(row.buttons).toEqual([m.settings_resource_pack_open()]);
+    // Pressed, Install ends in its notice; an engine installed before offers Uninstall.
+    const notices = await readNotices(walk.vaultId);
+    expect(
+      row.pressed
+        ? notices.includes(m.notice_pandoc_engine_installed())
+        : row.buttons.includes(m.settings_citation_engine_uninstall()),
+    ).toBe(true);
     await walk.capture("step-1");
     await walk.compose("step-1");
     await obRun(walk.vaultId, ({ app }) => {
@@ -188,6 +273,7 @@ describe.skipIf(!reachable)("Lesson 3: Cite while you write", () => {
   }, 600000);
 
   it("step 2: in your draft, type [@sandve; a list of matching papers under the cursor", async () => {
+    // The reader has written a new section, up to where the citation goes.
     await obRun(
       walk.vaultId,
       ({ app }, { draftPath, before, typed, sentence }) => {
@@ -227,6 +313,7 @@ describe.skipIf(!reachable)("Lesson 3: Cite while you write", () => {
             ) as DraftLeaf;
           const cm = draft.view.editor.cm;
           if (pointer) {
+            // The pointer rests above the line, off the text and the list.
             const at = cm.coordsAtPos(cm.state.selection.main.head)!;
             await pointer.park(at.right + 160, at.top - 40);
           }
@@ -243,11 +330,9 @@ describe.skipIf(!reachable)("Lesson 3: Cite while you write", () => {
           const popup = await page.until(
             "Citation Suggester",
             () =>
-              [
-                ...activeDocument.querySelectorAll<HTMLElement>(
-                  ".suggestion-container",
-                ),
-              ].at(-1),
+              [...activeDocument.querySelectorAll(".suggestion-container")].at(
+                -1,
+              ),
             5000,
           );
           await page.until(
@@ -259,9 +344,10 @@ describe.skipIf(!reachable)("Lesson 3: Cite while you write", () => {
               ),
             10000,
           );
-          await page.stands(popup, "Citation Suggester");
+          await new Promise((r) => setTimeout(r, 500));
           const caret = cm.coordsAtPos(cm.state.selection.main.head)!;
           const box = popup.getBoundingClientRect();
+          // The step ends on the typed text and the list under it.
           await pointer?.look([popup, caret]);
           return {
             rows: [
@@ -300,6 +386,7 @@ describe.skipIf(!reachable)("Lesson 3: Cite while you write", () => {
               (l) => (l.view as MarkdownView).file?.path === draftPath,
             ) as DraftLeaf;
           const editor = draft.view.editor;
+          // The clip opens on the list, then the reader presses Enter.
           if (page.scratch.docsWalkPointer)
             await new Promise((r) => setTimeout(r, 1000));
           await page.trusted(window).key("Enter");
@@ -310,6 +397,7 @@ describe.skipIf(!reachable)("Lesson 3: Cite while you write", () => {
           );
           const pointer = page.scratch.docsWalkPointer;
           if (pointer) {
+            // The step ends on the citation in the draft.
             const at = editor.getValue().indexOf(`[@${citekey}]`);
             const from = editor.cm.coordsAtPos(at);
             const to = editor.cm.coordsAtPos(at + `[@${citekey}]`.length);
@@ -347,6 +435,7 @@ describe.skipIf(!reachable)("Lesson 3: Cite while you write", () => {
               (l) => (l.view as MarkdownView).file?.path === draftPath,
             ) as DraftLeaf;
           const editor = draft.view.editor;
+          // The reader puts the cursor before the closing bracket and types the page.
           const at =
             editor.getValue().indexOf(`[@${citekey}]`) + `[@${citekey}`.length;
           const cm = editor.cm;
@@ -366,6 +455,7 @@ describe.skipIf(!reachable)("Lesson 3: Cite while you write", () => {
               put(ch);
               await new Promise((r) => setTimeout(r, 40));
             }
+          // Then moves the cursor away, to the top of the draft.
           const top = cm.coordsAtPos(0);
           if (pointer && top) {
             await pointer.pointAt(top.left + 4, (top.top + top.bottom) / 2);
@@ -397,6 +487,7 @@ describe.skipIf(!reachable)("Lesson 3: Cite while you write", () => {
           });
           if (pointer) {
             await new Promise((r) => setTimeout(r, 700));
+            // The step ends on the formatted citation.
             await pointer.look(cite);
           }
           return { line, cites };
@@ -433,6 +524,8 @@ describe.skipIf(!reachable)("Lesson 3: Cite while you write", () => {
           );
           cite.scrollIntoView({ block: "center" });
           const b = cite.getClientRects()[0]!;
+          // The pointer comes to rest at the citation's lower right corner,
+          // off its words.
           const end = [...cite.getClientRects()].at(-1)!;
           await pointer?.park(end.right - 3, end.bottom - 3);
           cite.dispatchEvent(
@@ -455,6 +548,7 @@ describe.skipIf(!reachable)("Lesson 3: Cite while you write", () => {
             },
             10000,
           );
+          // The step ends on the citation and its reference.
           await pointer?.look([cite, pop.hoverEl]);
           await new Promise((r) => setTimeout(r, 800));
           return pop.hoverEl.innerText;
@@ -521,13 +615,12 @@ describe.skipIf(!reachable)("Lesson 3: Cite while you write", () => {
           const pdf = await page.until(
             "PDF",
             () =>
-              (
-                app.workspace.getLeavesOfType(page.reader.viewType) as PdfLeaf[]
-              ).find((l) =>
+              (app.workspace.getLeavesOfType("pdf") as PdfLeaf[]).find((l) =>
                 decodeURI(l.view.file?.path ?? "").includes(attachmentKey),
               ),
             20000,
           );
+          // The reader puts the draft beside the PDF.
           for (const l of app.workspace.getLeavesOfType("zotlit-library"))
             l.detach();
           draft.detach();
@@ -538,16 +631,12 @@ describe.skipIf(!reachable)("Lesson 3: Cite while you write", () => {
           ) as DraftLeaf;
           await beside.openFile(app.vault.getFileByPath(draftPath)!);
           app.workspace.setActiveLeaf(pdf, { focus: true });
-          const side = await page.until(
-            "the annotation view",
-            () =>
-              (
-                app.workspace.getLeavesOfType("zotero-annotation-view")[0] as
-                  | ItemLeaf
-                  | undefined
-              )?.view.contentEl,
-            10000,
-          );
+          await new Promise((r) => setTimeout(r, 800));
+          const side = (
+            app.workspace.getLeavesOfType("zotero-annotation-view")[0] as
+              | ItemLeaf
+              | undefined
+          )?.view.contentEl;
           const card = `.zt-annot-card[data-zotero-annotation-key="${passage}"]`;
           const chip = await page.until(
             "page label",
@@ -574,6 +663,7 @@ describe.skipIf(!reachable)("Lesson 3: Cite while you write", () => {
           const rect = editor.cm.coordsAtPos(
             editor.posToOffset({ line: line - 1, ch: 0 }),
           )!;
+          // The reader drags the page label across to the draft.
           await pointer?.drag(chip, {
             x: rect.left + 1,
             y: (rect.top + rect.bottom) / 2,
@@ -594,29 +684,23 @@ describe.skipIf(!reachable)("Lesson 3: Cite while you write", () => {
           await beside.view.save();
           app.workspace.setActiveLeaf(beside, { focus: true });
           editor.setCursor({ line: 0, ch: 0 });
-          const box = await page.until(
-            "the callout",
-            () =>
-              [
-                ...beside.view.contentEl.querySelectorAll<HTMLElement>(
-                  ".callout",
-                ),
-              ].find((c) => c.innerText.includes(comment)),
-            10000,
-          );
+          await new Promise((r) => setTimeout(r, 800));
+          const box = [
+            ...beside.view.contentEl.querySelectorAll<HTMLElement>(".callout"),
+          ].find((c) => c.innerText.includes(comment));
           box?.scrollIntoView({ block: "center" });
+          // The reader selects the PDF again, and its highlights fill the sidebar.
           app.workspace.setActiveLeaf(pdf, { focus: true });
           await page.until("cards", () => side?.querySelector(card), 10000);
-          side.querySelector(card)!.scrollIntoView({ block: "center" });
-          await page.stands(
-            () => side.querySelector<HTMLElement>(card),
-            "the card",
-          );
+          side!.querySelector(card)!.scrollIntoView({ block: "center" });
+          await new Promise((r) => setTimeout(r, 1200));
           if (pointer) {
+            // The pointer steps left of the drop, off the quote, and the step
+            // ends on the quote block.
             await pointer.park(rect.left - 35, (rect.top + rect.bottom) / 2);
-            if (box != null) await pointer.look(box);
+            if (box) await pointer.look(box);
           }
-          return { label, doc: editor.getValue(), rendered: box != null };
+          return { label, doc: editor.getValue(), rendered: !!box };
         },
         {
           draftPath: DRAFT,

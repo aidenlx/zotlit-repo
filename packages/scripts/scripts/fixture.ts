@@ -1,12 +1,18 @@
 #!/usr/bin/env node
 
+// Builds, re-scopes, stops, and discards the Fixture.
+
 import type { DesktopSlot } from "#desktop-slot";
-import type { VaultPlugin } from "#vault-plugins";
 import { access } from "node:fs/promises";
 import { join } from "node:path";
-import type { Argv } from "yargs";
 import yargs from "yargs";
+import type { Argv } from "yargs";
 import { hideBin } from "yargs/helpers";
+
+import {
+  DOCS_DEV_SERVER_ORIGIN,
+  localBridgeOrigin,
+} from "@zotlit/workbench/bridge";
 
 import {
   acquireDesktopSlotOrExit,
@@ -39,11 +45,9 @@ import {
   VAULT_CASES,
   writePairedRunState,
 } from "#fixture";
-import { withApiControlCommand } from "#fixture/api-control-cli";
 import { forkFixtureData, removeFixtureFork } from "#fixture/fork";
 import { renderGuide } from "#fixture/guide";
-import { withLibraryChangeCommand } from "#fixture/library-change-cli";
-import { withMobileFixtureCommands } from "#fixture/mobile-cli";
+import { startMockLocalBridge } from "#fixture/local-bridge-server";
 import { runPairedRun } from "#fixture/paired-run";
 import {
   createNodePairedRunPorts,
@@ -62,7 +66,6 @@ import {
   PINNED_ZOTERO_VERSION,
   ZOTERO_APP_ENV,
 } from "#paired-zotero";
-import { pluginsOption, resolveVaultPlugins } from "#vault-plugins";
 
 const scopeCaseIds = SCOPE_CASES.map((c) => c.id).join(", ");
 const vaultCaseIds = VAULT_CASES.map((c) => c.id).join(", ");
@@ -108,10 +111,15 @@ function pairedRunBuilder(y: Argv) {
     .option("local-api", localApiOption)
     .option("grant-local-api-writes", grantLocalApiWritesOption)
     .epilogue(
-      `The Paired Run takes the Desktop Slot as a manual Exclusive Hold, with no duration, until this process exits. When a run waits for the slot, the hold gets ${formatDuration(NOTICE_MS)} of notice on stderr and then stops the Paired Run with exit ${EXIT_LEASE_ENDED}; see pnpm desktop-slot --help.`,
+      `The Paired Run holds a Desktop Slot as a manual hold, with no duration, until this process exits. When a run waits for the slot, the hold gets ${formatDuration(NOTICE_MS)} of notice on stderr and then stops the Paired Run with exit ${EXIT_LEASE_ENDED}; see pnpm desktop-slot --help.`,
     );
 }
 
+/**
+ * Hold the Desktop Slot for a Paired Run until this process exits, as a
+ * manual hold. When a waiter's notice ends, the session stops its watchers
+ * and Paired Zotero as on SIGTERM, then exits 76.
+ */
 async function holdDesktopSlot(mode: "open" | "dev"): Promise<DesktopSlot> {
   return await acquireDesktopSlotOrExit({
     cwd: workspaceRoot,
@@ -122,6 +130,7 @@ async function holdDesktopSlot(mode: "open" | "dev"): Promise<DesktopSlot> {
         `Desktop Slot: ${describeLeaseEnd(owner, Temporal.Now.instant().epochMilliseconds)}; stopping the Paired Run (exit ${EXIT_LEASE_ENDED}).`,
       );
       process.exitCode = EXIT_LEASE_ENDED;
+      // The slot's own handler is one listener; a running session adds another.
       if (process.listenerCount("SIGTERM") < 2) process.exit(EXIT_LEASE_ENDED);
       process.emit("SIGTERM", "SIGTERM");
       setTimeout(() => process.exit(EXIT_LEASE_ENDED), KILL_AFTER_MS).unref();
@@ -129,18 +138,16 @@ async function holdDesktopSlot(mode: "open" | "dev"): Promise<DesktopSlot> {
   });
 }
 
-async function findPluginBundles(
-  plugins: readonly VaultPlugin[],
-): Promise<{ id: string; bundleDir: string }[]> {
-  const bundles = [];
-  for (const { id, devBundleDir } of plugins) {
-    const built = await access(join(devBundleDir, "main.js")).then(
-      () => true,
-      () => false,
-    );
-    if (built) bundles.push({ id, bundleDir: devBundleDir });
-  }
-  return bundles;
+/**
+ * The dev build of the plugin. `pnpm fixture` builds it first, so it is missing
+ * only when this script runs on its own.
+ */
+async function findPluginBundle(): Promise<string | undefined> {
+  const dir = join(workspaceRoot, "apps", "obsidian", "dist-dev");
+  return access(join(dir, "main.js")).then(
+    () => dir,
+    () => undefined,
+  );
 }
 
 function kilobytes(bytes: number): string {
@@ -156,7 +163,7 @@ function printPaths(): void {
 function printLibraries(): void {
   for (const library of LIBRARIES) {
     const selector = library.groupID ?? PERSONAL_SELECTOR;
-    const membership = library.editable === 1 ? "editable" : "read-only";
+    const membership = library.editable ? "editable" : "read-only";
     console.log(
       `  ${String(selector).padEnd(10)} libraryID ${library.libraryID}  ${membership}  ${library.name ?? "My Library"}`,
     );
@@ -172,7 +179,6 @@ async function build({
   stressGroupLibraryItemCount,
   stressSparseLibraryID,
   localApi = false,
-  plugins: requestedPlugins,
 }: {
   scopeCase: string;
   vaultCase?: string;
@@ -181,12 +187,11 @@ async function build({
   stressGroupLibraryItemCount?: number;
   stressSparseLibraryID?: number;
   localApi?: boolean;
-  plugins?: readonly VaultPlugin[];
 }): Promise<void> {
-  const plugins =
-    requestedPlugins ??
-    (await resolveVaultPlugins(workspaceRoot, pluginsOption.default));
-  const bundles = await findPluginBundles(plugins);
+  const pluginBundleDir = await findPluginBundle();
+  // The Local API needs one port both sides name, and the shipped 23119 belongs
+  // to whatever Zotero the machine already runs. The profile carries this one,
+  // so Paired Zotero serves on it and ZotLit reads it back from the same file.
   const zoteroHttpPort = localApi
     ? await pairedRunPorts.allocateZoteroHttpPort()
     : undefined;
@@ -197,7 +202,7 @@ async function build({
     stressLibraryItemCount,
     stressGroupLibraryItemCount,
     stressSparseLibraryID,
-    plugins: bundles,
+    pluginBundleDir,
     zoteroHttpPort,
     localApi,
   });
@@ -224,16 +229,11 @@ async function build({
       `Opened Zotero's Local API at http://127.0.0.1:${zoteroHttpPort}/api/`,
     );
   }
-  for (const { id } of bundles) {
-    console.log(`Installed ${id} in the vault and enabled it.`);
-  }
-  for (const { id } of plugins.filter(
-    (plugin) => !bundles.some((bundle) => bundle.id === plugin.id),
-  )) {
-    console.log(
-      `No ${id} bundle found, so the vault has ${id} neither installed nor enabled. Run 'pnpm fixture' from the workspace root to build it first.`,
-    );
-  }
+  console.log(
+    pluginBundleDir
+      ? "Installed ZotLit in the vault and enabled it."
+      : "No plugin bundle found, so the vault has ZotLit neither installed nor enabled. Run 'pnpm fixture' from the workspace root to build it first.",
+  );
 }
 
 const removed = removedLeaseFlag(hideBin(process.argv));
@@ -242,26 +242,8 @@ if (removed) {
   process.exit(2);
 }
 
-const cli = withMobileFixtureCommands(
-  withApiControlCommand(
-    withLibraryChangeCommand(
-      yargs(hideBin(process.argv)).scriptName("fixture.ts"),
-    ),
-  ),
-  layout,
-  {
-    resolveBundles: async () => {
-      const plugins = await resolveVaultPlugins(
-        workspaceRoot,
-        "zotlit,zotlit-resources",
-      );
-      return plugins.map(({ id, devBundleDir }) => ({
-        id,
-        bundleDir: devBundleDir,
-      }));
-    },
-  },
-)
+const cli = yargs(hideBin(process.argv))
+  .scriptName("fixture.ts")
   .command(
     ["build [scope-case]", "$0"],
     "rebuild the Fixture from the Fixture Spec",
@@ -278,14 +260,12 @@ const cli = withMobileFixtureCommands(
           choices: VAULT_CASES.map(({ id }) => id),
           default: DEFAULT_VAULT_CASE,
         })
-        .option("local-api", localApiOption)
-        .option("plugins", pluginsOption),
+        .option("local-api", localApiOption),
     async (argv) => {
       await build({
         scopeCase: argv["scope-case"],
         vaultCase: argv["vault-case"],
         localApi: argv["local-api"],
-        plugins: await resolveVaultPlugins(workspaceRoot, argv.plugins),
       });
     },
   )
@@ -424,6 +404,9 @@ const cli = withMobileFixtureCommands(
         layout,
         companionDir,
       );
+      // This instance holds `zotero.sqlite` exactly as a Paired Run's does, so
+      // it is reported the same way — anything that would rebuild the Fixture
+      // has to see it. It carries no debugging port, and the report says so.
       await writePairedRunState(layout, { pid });
       console.log(
         `Launched the Paired Zotero from ${applicationDir} (pid ${pid})`,
@@ -455,13 +438,48 @@ const cli = withMobileFixtureCommands(
   )
   .command(
     "samples",
-    "regenerate the Workbench Sample Items",
+    "regenerate the web Workbench Sample Items",
     () => {},
     async () => {
       const generated = await regenerateFixtureSampleItems(workspaceRoot);
       console.log(
-        `Regenerated ${generated.length} Sample Items in packages/notes/src/core/template-preview/samples.`,
+        `Regenerated ${generated.length} Sample Items in packages/workbench/src/samples.`,
       );
+    },
+  )
+  .command(
+    "bridge",
+    "build and serve the mock Local Bridge on loopback",
+    (y) =>
+      y
+        .option("port", {
+          describe: "loopback port",
+          type: "number",
+          default: 23_120,
+        })
+        .option("origin", {
+          describe: "approved Workbench Origin",
+          type: "string",
+          default: DOCS_DEV_SERVER_ORIGIN,
+        })
+        .option("conflict-next-save", {
+          describe: "make the next Profile save observe an external revision",
+          type: "boolean",
+          default: false,
+        }),
+    async (argv) => {
+      const pluginBundleDir = await findPluginBundle();
+      await buildFixture(layout, { pluginBundleDir });
+      const bridge = startMockLocalBridge({
+        layout,
+        allowedOrigin: argv.origin,
+        port: argv.port,
+        conflictNextSave: argv["conflict-next-save"],
+      });
+      console.log(
+        `Mock Local Bridge listening at ${localBridgeOrigin(argv.port)} for ${argv.origin}`,
+      );
+      console.log(`One-time code: ${bridge.initialOneTimeCode}`);
     },
   )
   .command(
@@ -482,6 +500,8 @@ const cli = withMobileFixtureCommands(
     "close the Paired Zotero that holds this Fixture, then delete the whole Fixture",
     () => {},
     async () => {
+      // Deleting the root under a live Zotero leaves it running on a profile
+      // that no longer exists, where no later stop can find it.
       await pairedRunPorts.stopLivePairedZotero();
       await discardFixture(layout);
       console.log(`Deleted ${layout.root}`);
@@ -496,6 +516,8 @@ const cli = withMobileFixtureCommands(
       `fixture: ${error instanceof Error ? error.message : (message ?? String(error))}`,
     );
     process.exitCode = 1;
+    // Throwing stops yargs from invoking the command handler after a
+    // validation failure (unknown argument, missing positional, and so on).
     throw error instanceof Error ? error : new Error(String(message));
   });
 

@@ -4,19 +4,19 @@ searchTitle: "在 Zotero 中安装 ZotLit Companion 插件"
 description: "为 Zotero 安装 ZotLit Companion 插件，让 Zotero 的最新更改同步至 Obsidian，并可从 Zotero 菜单打开笔记。浏览和阅读文献无需此插件。"
 ---
 
-import { Tabs, Tab } from "#components/tabs.tsx";
-import { VersionLedger } from "#components/version-ledger.tsx";
-import { XpiDownload } from "#components/xpi-download.tsx";
+import { Tabs, Tab } from "@/components/tabs";
+import { VersionLedger } from "@/components/version-ledger";
+import { XpiDownload } from "@/components/xpi-download";
 import { Steps, Step } from "fumadocs-ui/components/steps";
-import { UiLabel } from "#components/ui-label.tsx";
-import { m } from "#paraglide/messages.js";
+import { UiLabel } from "@/components/ui-label";
+import { m } from "@/paraglide/messages.js";
 
 ZotLit Companion 是一个 Zotero 插件，能让 ZotLit 及时读取 Zotero 的最新更改，并在 Zotero 的菜单中添加 ZotLit 操作。不安装该插件，ZotLit 也能浏览和阅读文库。如需决定是否需要安装，请参阅[让 Zotero 与 Obsidian 保持同步](/docs/how-to/keep-zotero-and-obsidian-in-sync)。
 
 ## 安装插件 [#install-the-add-on]
 
 <Tabs items={["稳定版", "预发布版"]} updateAnchor>
-  <Tab id="stable" value="稳定版" keepMounted>
+  <Tab id="stable" value="稳定版">
     <VersionLedger app="zotero" channel="stable" />
 
     <Steps>
@@ -51,7 +51,7 @@ ZotLit Companion 是一个 Zotero 插件，能让 ZotLit 及时读取 Zotero 的
     </Steps>
 
   </Tab>
-  <Tab id="pre-release" value="预发布版" keepMounted>
+  <Tab id="pre-release" value="预发布版">
     <VersionLedger app="zotero" channel="pre-release" />
 
     无论哪个发布渠道推出新版本，预发布版安装后都会通过 Zotero 自动更新。如果你想在正式发布前测试后续改动，请使用此版本。

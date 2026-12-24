@@ -8,7 +8,7 @@ import {
 } from "lucide-react";
 import type { ComponentProps, ReactNode } from "react";
 
-import { cn } from "#lib/cn.ts";
+import { cn } from "@/lib/cn.ts";
 
 export type CalloutType =
   | "info"
@@ -20,6 +20,7 @@ export type CalloutType =
 
 const iconClass = "size-5 -me-0.5 fill-(--callout-color) text-fd-card";
 
+/** Obsidian's callout keyword for each type this component resolves to. */
 const obsidianTypes: Record<CalloutType, string> = {
   info: "info",
   warn: "warning",
@@ -34,29 +35,33 @@ export function Callout({
   title,
   ...props
 }: { title?: ReactNode } & Omit<CalloutContainerProps, "title">) {
+  // A reader of the Markdown edition is working in Obsidian, so the callout
+  // keeps its shape there: the type keyword in a `> [!type]` header, the title
+  // beside it, and the body as the quoted lines under it.
   if (asMarkdown()) {
     const type = obsidianTypes[resolveAlias(props.type ?? "info")];
-    const header =
-      title != null && title !== false && title !== ""
-        ? md`[!${type}] ${title}`
-        : `[!${type}]`;
+    const header = title ? md`[!${type}] ${title}` : `[!${type}]`;
 
     return md.linePrefix("> ")`${header}\n${children}`;
   }
 
   return (
     <CalloutContainer {...props}>
-      {title != null && title !== false && title !== "" && (
-        <CalloutTitle>{title}</CalloutTitle>
-      )}
+      {title && <CalloutTitle>{title}</CalloutTitle>}
       <CalloutDescription>{children}</CalloutDescription>
     </CalloutContainer>
   );
 }
 
 export interface CalloutContainerProps extends ComponentProps<"div"> {
+  /**
+   * @defaultValue info
+   */
   type?: CalloutType;
 
+  /**
+   * Force an icon
+   */
   icon?: ReactNode;
 }
 

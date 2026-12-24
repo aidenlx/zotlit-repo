@@ -1,7 +1,9 @@
+// obsidianmd: the type-free rules of eslint-plugin-obsidianmd, loaded into
+// oxlint under the same name so a finding reads the same in both linters.
+// oxlint's JS plugin layer gives a rule no type information, so the six
+// type-aware rules stay with ESLint in `pnpm review`. Rule tests:
+// oxlint-plugin-obsidian.test.ts.
 import obsidianmd from "eslint-plugin-obsidianmd";
-import { resolve } from "node:path";
-
-import type { Context, OxcNode, Rule as AstRule } from "./oxlint-ast.ts";
 
 const typeAware = new Set([
   "no-plugin-as-component",
@@ -13,8 +15,8 @@ const typeAware = new Set([
 ]);
 
 type Rule = NonNullable<(typeof obsidianmd.rules)[string]>;
-type OxcScope = ReturnType<Context["sourceCode"]["getScope"]>;
 
+/** The rule without its autofix: it reports, and the author picks the global. */
 function reportOnly(rule: Rule): Rule {
   return {
     ...rule,
@@ -22,7 +24,7 @@ function reportOnly(rule: Rule): Rule {
     create: (context) =>
       rule.create(
         new Proxy({} as typeof context, {
-          get: (_, key): unknown =>
+          get: (_, key) =>
             key === "report"
               ? (report: { fix?: unknown }) =>
                   context.report({ ...report, fix: undefined } as never)
@@ -34,49 +36,24 @@ function reportOnly(rule: Rule): Rule {
 
 const rules: Record<string, Rule> = {};
 for (const [name, rule] of Object.entries(obsidianmd.rules)) {
-  if (rule != null && !typeAware.has(name)) rules[name] = rule;
+  if (rule && !typeAware.has(name)) rules[name] = rule;
 }
+// `window` is undefined in a worker, so `oxlint --fix` must leave this alone.
 rules["no-global-this"] = reportOnly(rules["no-global-this"]!);
 
+// The scanner's `no-restricted-globals` entry (eslint-plugin-obsidianmd
+// ruleOptions). It is a rule of its own here, so it sits beside the
+// repository's `Date` rule instead of replacing its options.
 const restrictedGlobals: Record<string, string> = {
   app: "Avoid using the global app object. Instead use the reference provided by your plugin instance.",
   fetch:
-    "For ZotLit Cloud, use `layerCloudHttpClient` from `@zotlit/account/core/transport.ts`. It uses fetch with CORS. For other Obsidian requests, use `requestUrl`.",
+    "Use the built-in `requestUrl` function instead of `fetch` for network requests in Obsidian.",
   localStorage:
-    "Use DeviceStorage from @zotlit/obsidian-kit/obsidian-device-storage.ts in a service, or `App#saveLocalStorage` / `App#loadLocalStorage`; they keep the data of each vault apart, and the window's localStorage is shared by all vaults. For data that all vaults share, use allVaultsStorage of the same module with a key prefix.",
+    "Prefer `App#saveLocalStorage` / `App#loadLocalStorage` functions to write / read localStorage data that's unique to a vault.",
 };
 
-const storageOwner = resolve(
-  import.meta.dirname,
-  "../obsidian-kit/src/obsidian-device-storage.ts",
-);
-const storageWindows = new Set([
-  "window",
-  "activeWindow",
-  "self",
-  "globalThis",
-]);
-
-function unwrapped(node: OxcNode): OxcNode {
-  let value = node;
-  while (
-    value.type === "TSAsExpression" ||
-    value.type === "TSSatisfiesExpression" ||
-    value.type === "TSNonNullExpression" ||
-    value.type === "TSTypeAssertion" ||
-    value.type === "ParenthesizedExpression"
-  )
-    value = value.expression;
-  return value;
-}
-
-function isNamed(node: OxcNode, computed: boolean, name: string): boolean {
-  return computed
-    ? node.type === "Literal" && node.value === name
-    : node.type === "Identifier" && node.name === name;
-}
-
-function isReference(node: OxcNode): boolean {
+/** Names that are not references to a global: property keys, member names, type positions. */
+function isReference(node: any): boolean {
   const parent = node.parent;
   if (!parent) return true;
   if (parent.type === "MemberExpression")
@@ -89,86 +66,37 @@ function isReference(node: OxcNode): boolean {
     return (
       parent.key !== node ||
       parent.computed ||
-      (parent.type === "Property" && parent.shorthand && parent.value === node)
+      (parent.shorthand && parent.value === node)
     );
   return !parent.type.startsWith("TS");
 }
 
-function isDeclared(scope: OxcScope, name: string): boolean {
-  for (
-    let current: OxcScope | null = scope;
-    current !== null;
-    current = current.upper
-  ) {
-    const variable = current.variables.find((v) => v.name === name);
+function isDeclared(scope: any, name: string): boolean {
+  for (let current = scope; current; current = current.upper) {
+    const variable = current.variables.find((v: any) => v.name === name);
     if (variable && variable.defs.length > 0) return true;
   }
   return false;
 }
 
-const noRestrictedGlobals: AstRule = {
+rules["no-restricted-globals"] = {
   meta: {
     type: "suggestion",
     schema: [],
     messages: { restricted: "Unexpected use of '{{name}}'. {{message}}" },
   },
-  create: (context) => {
-    const owner = resolve(context.filename) === storageOwner;
-    const isWindow = (node: OxcNode): boolean => {
-      const value = unwrapped(node);
-      return (
-        value.type === "Identifier" &&
-        storageWindows.has(value.name) &&
-        !isDeclared(context.sourceCode.getScope(value), value.name)
-      );
-    };
-    const reportStorage = (node: OxcNode) =>
+  create: (context: any) => ({
+    Identifier(node: any) {
+      const message = restrictedGlobals[node.name];
+      if (message === undefined || !isReference(node)) return;
+      if (isDeclared(context.sourceCode.getScope(node), node.name)) return;
       context.report({
         node,
         messageId: "restricted",
-        data: {
-          name: "localStorage",
-          message: restrictedGlobals["localStorage"],
-        },
+        data: { name: node.name, message },
       });
-    return {
-      Identifier(node) {
-        const message = restrictedGlobals[node.name];
-        if (message === undefined || !isReference(node)) return;
-        if (owner && node.name === "localStorage") return;
-        if (isDeclared(context.sourceCode.getScope(node), node.name)) return;
-        context.report({
-          node,
-          messageId: "restricted",
-          data: { name: node.name, message },
-        });
-      },
-      MemberExpression(node) {
-        if (
-          !owner &&
-          isNamed(node.property, node.computed, "localStorage") &&
-          isWindow(node.object)
-        )
-          reportStorage(node.property);
-      },
-      VariableDeclarator(node) {
-        if (owner || node.id.type !== "ObjectPattern" || node.init == null)
-          return;
-        if (!isWindow(node.init)) return;
-        for (const property of node.id.properties)
-          if (
-            property.type === "Property" &&
-            isNamed(property.key, property.computed, "localStorage")
-          )
-            reportStorage(property.key);
-      },
-    };
-  },
-};
+    },
+  }),
+} as unknown as Rule;
 
-const pluginRules: Record<string, Rule | AstRule> = {
-  ...rules,
-  "no-restricted-globals": noRestrictedGlobals,
-};
-
-export default { meta: { name: "obsidianmd" }, rules: pluginRules };
+export default { meta: { name: "obsidianmd" }, rules };

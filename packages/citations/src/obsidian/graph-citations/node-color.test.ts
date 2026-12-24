@@ -1,10 +1,12 @@
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import type { GraphData } from "obsidian";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { themeProperty } from "@zotlit/plugin-kernel/theme-hooks.ts";
 
+import { NO_ADDITIONS } from "./adapter.ts";
 import type { GraphCitationAdditions } from "./adapter.ts";
-import { citedWorkNodeId, NO_ADDITIONS } from "./adapter.ts";
 import type { GraphLeafMembers } from "./install.ts";
 import {
   GraphNodeColors,
@@ -13,7 +15,6 @@ import {
   readNodeColors,
   stampNodeColors,
 } from "./node-color.ts";
-import stylesheet from "./style.css?raw";
 
 // @vitest-environment happy-dom
 import {
@@ -22,16 +23,26 @@ import {
   themeStatesNothing,
 } from "#__fixtures__/graph-citations/test-stub.ts";
 
+vi.mock("@zotlit/plugin-kernel/log.ts", () => ({
+  getLogger: () => ({
+    trace: vi.fn(),
+    debug: vi.fn(),
+    info: vi.fn(),
+    warn: vi.fn(),
+  }),
+}));
+
 afterEach(() => {
   themeStatesNothing();
   document.body.classList.remove("theme-dark");
   vi.unstubAllGlobals();
 });
 
+/** The additions of a render of a vault with one Literature Note, drawn beside one Cited Work Node. */
 function additions(): GraphCitationAdditions {
   return {
     ...NO_ADDITIONS,
-    citedWorkNodes: new Map([[citedWorkNodeId("typo2024"), "typo2024"]]),
+    citedWorkNodes: new Map([["@typo2024", "typo2024"]]),
     literatureNotes: new Set(["Literature/Doe 2024.md"]),
   };
 }
@@ -39,7 +50,10 @@ function additions(): GraphCitationAdditions {
 describe("readNodeColors", () => {
   it("exposes light and dark defaults through an overridable theme property", () => {
     const style = document.createElement("style");
-    style.textContent = stylesheet;
+    style.textContent = readFileSync(
+      join(import.meta.dirname, "style.css"),
+      "utf8",
+    );
     document.head.append(style);
     expect(new GraphNodeColors().literatureNoteGroupColor()).toEqual({
       a: 1,
@@ -75,6 +89,11 @@ describe("readNodeColors", () => {
     expect(document.body.children).toHaveLength(0);
   });
 
+  /**
+   * No suite here loads ZotLit's stylesheet, which is the state a graph that
+   * was open before ZotLit loaded is drawn in: Obsidian inserts a plugin's
+   * stylesheet after the plugin's `onload`.
+   */
   it("uses the native faint virtual-node color by default", () => {
     document.body.style.setProperty("--color-purple", "rgb(120, 82, 238)");
     document.body.style.setProperty("--text-faint", "rgb(171, 171, 171)");
@@ -130,6 +149,11 @@ describe("parseGraphColor", () => {
 });
 
 describe("parseGraphColor through the browser's own reader", () => {
+  /**
+   * Stands in for a browser's canvas: it paints the values in `paints`, and
+   * refuses every other value the way a browser does — by ignoring the
+   * assignment, so `fillStyle` keeps what it held.
+   */
   function stubPainter(paints: Record<string, number[]>): void {
     const table: Record<string, number[]> = { "#010203": [1, 2, 3, 255] };
     Object.assign(table, paints);
@@ -188,7 +212,7 @@ describe("stampNodeColors", () => {
     const data: GraphData = {
       nodes: {
         "Literature/Doe 2024.md": graphNode(""),
-        [citedWorkNodeId("typo2024")]: graphNode("unresolved"),
+        "@typo2024": graphNode("unresolved"),
         "Draft.md": graphNode(""),
         missing: graphNode("unresolved"),
       },
@@ -197,9 +221,7 @@ describe("stampNodeColors", () => {
     stampNodeColors(data, additions(), colors);
 
     expect(data.nodes["Literature/Doe 2024.md"]!.color).toBeUndefined();
-    expect(data.nodes[citedWorkNodeId("typo2024")]!.color).toBe(
-      colors.citedWorkNode,
-    );
+    expect(data.nodes["@typo2024"]!.color).toBe(colors.citedWorkNode);
     expect(data.nodes["Draft.md"]!.color).toBeUndefined();
     expect(data.nodes["missing"]!.color).toBeUndefined();
   });
@@ -216,6 +238,7 @@ describe("stampNodeColors", () => {
       data,
       {
         ...additions(),
+        // Only Doe's note is cited; Poe's note is drawn on its own.
         resolvedLinks: { "Draft.md": { "Literature/Doe 2024.md": 1 } },
         literatureNotes: new Set([
           "Literature/Doe 2024.md",
@@ -255,15 +278,11 @@ describe("stampNodeColors", () => {
 describe("installNodeColors", () => {
   function fakeRenderer() {
     const handedOff: GraphData[] = [];
-    const setData = (data: GraphData): unknown => {
+    const setData = (data: GraphData) => {
       handedOff.push(data);
       return "native";
     };
-    const renderer = {
-      setData,
-    } satisfies Partial<
-      GraphLeafMembers["renderer"]
-    > as GraphLeafMembers["renderer"];
+    const renderer = { setData } as unknown as GraphLeafMembers["renderer"];
     return { handedOff, native: setData, renderer };
   }
 
@@ -281,16 +300,13 @@ describe("installNodeColors", () => {
       nodes: {
         "Literature/Doe 2024.md": graphNode(""),
         "Draft.md": graphNode(""),
-        [citedWorkNodeId("typo2024")]: graphNode("unresolved"),
+        "@typo2024": graphNode("unresolved"),
       },
     };
     expect(renderer.setData(data)).toBe("native");
 
     expect(handedOff).toEqual([data]);
-    expect(data.nodes[citedWorkNodeId("typo2024")]!.color).toEqual({
-      a: 1,
-      rgb: 0x888888,
-    });
+    expect(data.nodes["@typo2024"]!.color).toEqual({ a: 1, rgb: 0x888888 });
     expect(data.nodes["Literature/Doe 2024.md"]!.color).toBeUndefined();
     expect(data.nodes["Draft.md"]!.color).toBeUndefined();
 

@@ -3,7 +3,6 @@ import type { ManagedRuntime } from "effect";
 import type { App } from "obsidian";
 
 import { ObsidianEnv } from "@zotlit/obsidian-kit/obsidian-env.ts";
-import { VaultDisk } from "@zotlit/obsidian-kit/obsidian-vault-disk.ts";
 import type {
   FileManager} from "@zotlit/obsidian-kit/obsidian-file-manager.ts";
 import {
@@ -20,7 +19,6 @@ import { LibraryScope } from "@zotlit/plugin-services/obsidian/library-scope/ser
 import { NoteIndex } from "@zotlit/plugin-services/obsidian/note-index/service.ts";
 import { PluginSettings } from "@zotlit/plugin-services/obsidian/settings/service.ts";
 import { ZoteroReads } from "@zotlit/zotero-reads/client/service.ts";
-import type { SourceIdentity } from "@zotlit/zotero-reads/contract/source-identity.ts";
 
 import type { Profile } from "@zotlit/notes/obsidian/profile/service.ts";
 import { Template } from "@zotlit/notes/obsidian/template/service.ts";
@@ -30,6 +28,7 @@ import type { TemplateDataLoader } from "@zotlit/notes/desktop/template/data.ts"
 import type { WorkbenchServices } from "#desktop/cli/register.ts";
 import { serviceStubs } from "@zotlit/notes/__fixtures__/service-stubs.ts";
 
+/** The services a Profile fixture's runtime holds for the Workbench. */
 export type FixtureServices =
   | Profile
   | Template
@@ -40,67 +39,43 @@ export type FixtureServices =
   | Workspace
   | FileManager;
 
+/**
+ * The Workbench's services: a stub for each, which throws on a member the
+ * test leaves unread, under `overrides`, a later one over an earlier one.
+ */
 export const workbenchContext: (
   ...overrides: readonly Context.Context<never>[]
 ) => Context.Context<WorkbenchServices> = serviceStubs;
 
+/**
+ * The real Template, Profile, Note Index, settings and capability tags of a
+ * Profile fixture's runtime.
+ */
 export function fixtureServices(
   runtime: ManagedRuntime.ManagedRuntime<FixtureServices, never>,
 ): Context.Context<FixtureServices> {
   return runtime.runSync(Effect.context<FixtureServices>());
 }
 
-function withSourceIdentity(
-  reads: ZoteroReads["Service"] | undefined,
-  source: () => SourceIdentity,
-): ZoteroReads["Service"] {
-  const SourceIdentity = (() =>
-    Effect.sync(source)) as ZoteroReads["Service"]["reads"]["SourceIdentity"];
-  return reads === undefined
-    ? stubService<ZoteroReads["Service"]>("ZoteroReads", {
-        reads: stubService<ZoteroReads["Service"]["reads"]>(
-          "ZoteroReadsApi",
-          { SourceIdentity },
-        ),
-      })
-    : { ...reads, reads: { ...reads.reads, SourceIdentity } };
-}
-
+/** The vault and the Zotero source an envelope names. */
 export function workbenchIdentity(identity: {
   vaultName?: string;
   basePath?: string;
   apiVersion?: string;
   sourceId: string | null;
   databasePath: string;
-  source?: SourceIdentity | (() => SourceIdentity);
-  reads?: ZoteroReads["Service"];
   dataDir?: string;
   baseAttachmentPath?: string | null;
-}): Context.Context<ObsidianEnv | VaultDisk | ZoteroPref | ZoteroReads> {
-  const { vaultName, basePath, apiVersion, source, reads, ...pref } = identity;
-  const answer =
-    typeof source === "function"
-      ? source
-      : (): SourceIdentity =>
-          source ?? {
-            kind: "file",
-            id: pref.sourceId,
-            databasePath: pref.databasePath,
-          };
+}): Context.Context<ObsidianEnv | ZoteroPref> {
+  const { vaultName, basePath, apiVersion, ...pref } = identity;
   return Context.make(
     ObsidianEnv,
     stubService<ObsidianEnv["Service"]>("ObsidianEnv", {
       ...(vaultName === undefined ? {} : { vaultName }),
+      ...(basePath === undefined ? {} : { basePath }),
       ...(apiVersion === undefined ? {} : { apiVersion }),
     }),
   ).pipe(
-    Context.add(
-      VaultDisk,
-      stubService<VaultDisk["Service"]>(
-        "VaultDisk",
-        basePath === undefined ? {} : { basePath },
-      ),
-    ),
     Context.add(
       ZoteroPref,
       stubService<ZoteroPref["Service"]>("ZoteroPref", {
@@ -109,13 +84,14 @@ export function workbenchIdentity(identity: {
         ),
       }),
     ),
-    Context.add(
-      ZoteroReads,
-      withSourceIdentity(reads, answer),
-    ),
   );
 }
 
+/**
+ * A Template data handle, as `plugin-runtime.ts` binds it, for a view or dialog test:
+ * over `services`, and the Vault and FileManager tags over `app`'s members.
+ * The tags close with `stack`.
+ */
 export function templateDataHandle(
   stack: AsyncDisposableStack,
   services: {

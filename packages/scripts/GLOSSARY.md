@@ -21,16 +21,6 @@ The generated Obsidian vault whose Literature Notes reference only items that
 exist in the Fixture's Zotero data.
 _Avoid_: zt-vault, test vault
 
-**Mobile Fixture**:
-The Fixture Vault for the Mobile host, with its library served by the Fixture
-Web API.
-_Avoid_: phone fixture, mobile test vault
-
-**Fixture Web API**:
-The one fake Zotero Web API that serves the Fixture's library and the data sets
-of tests, benchmarks, and End-to-end Runs.
-_Avoid_: mock Zotero API
-
 **Development Vault**:
 The per-worktree Obsidian vault seeded from the Fixture Vault for manual
 development and Paired Runs.
@@ -63,12 +53,6 @@ A session with Paired Zotero and a vault open together on the same Fixture: a
 Development Vault for manual work, or a vault the End-to-end Run opens and
 disposes.
 _Avoid_: smoke run, manual End-to-end Run
-
-**Run Container**:
-The container that holds one End-to-end Run: its own display, Obsidian, Paired
-Zotero, vault and copy of the worktree, from the one pinned image that the Mac
-and Linux CI share. Only the run's evidence leaves it.
-_Avoid_: e2e sandbox, test VM, Docker run
 
 **Stress Build**:
 An on-demand Fixture build scaled to a large synthetic item count for
@@ -131,32 +115,19 @@ The machine-wide check that admits a heavy run (a test invocation or an
 End-to-end Run) in arrival order while the OS reports that memory can grow. Under memory pressure a run waits only while another admitted run is still running; with none running it starts with a warning. An admitted run counts as running until its process exits.
 _Avoid_: memory lock, memory slot
 
-**Disk Gate**:
-The check that admits an End-to-end Run or a Linux test run only while the
-disk has enough free space for its caches. A run that it refuses is blocked at
-admission, not failed.
-_Avoid_: disk check, space check
-
 ## Landing
 
 **Trunk**:
 `main`, the one long-lived branch of the source repository. Every change and
-every Version Commit lands on it. An agent session pushes a task branch to
-the source repository only through a land, which deletes it once its Record
-PR shows as merged; a person may push one to share it.
+every Version Commit lands on it; no other branch is pushed to the source
+repository.
 _Avoid_: next, primary branch, stable branch
 
 **Land**:
-The process that delivers a task branch to the Trunk. The default Land creates
-one commit from the record before verification. The landing App fast-forwards
-`main` to the verified Record PR head.
+The one way a change reaches the Trunk: rebase the task branch onto the newest
+`main`, pass the quality gate on the rebased tree, and push it as a
+fast-forward.
 _Avoid_: merge, PR merge, graduation
-
-**Record PR**:
-The pull request that a land opens from the record file of the task branch,
-so that the maintainer reads the change and its evidence on GitHub. GitHub marks it
-merged when its verified head reaches `main`.
-_Avoid_: review PR, merge request
 
 **Land Queue**:
 The machine-wide, first-come-first-served line of lands onto the Trunk. It is
@@ -165,9 +136,15 @@ turn the next land takes over.
 _Avoid_: merge queue, land lock
 
 **Land Turn**:
-The one slot of a Land Queue. Its holder keeps the slot through preparation,
-verification, and the landing App’s update of `main`.
+The one slot of a Land Queue. Its holder alone fetches, rebases, gates, and
+pushes, and the pre-push hook lets only a push from the Land Turn reach
+`main`.
 _Avoid_: land lock, push lock
+
+**End-to-end Queue**:
+The line of End-to-end Runs after lands. Each land asks for a run of its new
+`main` tip; a run that waited takes the newest tip, so runs coalesce.
+_Avoid_: post-merge CI
 
 ## Releasing
 

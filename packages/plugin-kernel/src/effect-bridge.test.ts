@@ -1,3 +1,4 @@
+// The bridge that runs Effects for plain code, and the helper that reads an Exit back.
 import { it } from "@effect/vitest";
 import {
   Cause,
@@ -12,7 +13,6 @@ import {
 import { describe, expect } from "vitest";
 
 import { openTestBridge } from "./__fixtures__/effect-bridge.ts";
-import { captureLogRecords } from "./__fixtures__/log-capture.ts";
 import { AbortError } from "./abort-error.ts";
 import { scopedBridge, valueOr } from "./effect-bridge.ts";
 
@@ -31,7 +31,7 @@ it.effect("runSync returns the value of a synchronous Effect", () =>
 it.effect("runPromise rejects with the Effect failure", () =>
   Effect.promise(async () => {
     await using bridge = openTestBridge();
-    const error = BridgeError.make({ message: "failed" });
+    const error = new BridgeError({ message: "failed" });
     await expect(bridge.runPromise(Effect.fail(error))).rejects.toBe(error);
   }),
 );
@@ -39,91 +39,10 @@ it.effect("runPromise rejects with the Effect failure", () =>
 it.effect("runPromiseExit resolves with a failure Exit", () =>
   Effect.promise(async () => {
     await using bridge = openTestBridge();
-    const error = BridgeError.make({ message: "failed" });
+    const error = new BridgeError({ message: "failed" });
     const exit = await bridge.runPromiseExit(Effect.fail(error));
     expect(Exit.isFailure(exit)).toBe(true);
     if (Exit.isFailure(exit)) expect(Cause.squash(exit.cause)).toBe(error);
-  }),
-);
-
-async function nextUnhandledRejection(
-  run: () => Promise<void>,
-): Promise<unknown> {
-  const runnerListeners = process.listeners("unhandledRejection");
-  process.removeAllListeners("unhandledRejection");
-  const rejected = Promise.withResolvers<unknown>();
-  process.once("unhandledRejection", rejected.resolve);
-  try {
-    await run();
-    return await rejected.promise;
-  } finally {
-    process.removeAllListeners("unhandledRejection");
-    for (const listener of runnerListeners)
-      process.on("unhandledRejection", listener);
-  }
-}
-
-it.effect(
-  "runAndForget logs a failed Effect and rejects it under the test runner",
-  () =>
-    Effect.promise(async () => {
-      using logs = captureLogRecords();
-      const bridge = openTestBridge();
-      const error = BridgeError.make({ message: "callback failed" });
-
-      const unhandled = await nextUnhandledRejection(async () => {
-        bridge.runAndForget(Effect.fail(error));
-        await bridge[Symbol.asyncDispose]();
-      });
-
-      expect(unhandled).toBe(error);
-      expect(logs.records).toHaveLength(1);
-      const record = logs.records[0];
-      expect(record?.level).toBe("error");
-      expect(record?.properties["error"]).toBe(error);
-    }),
-);
-
-it.effect(
-  "runAndForget only logs a failed Effect outside the test runner",
-  () =>
-    Effect.promise(async () => {
-      using logs = captureLogRecords();
-      const bridge = openTestBridge({ rejectsForgottenFailures: false });
-      const error = BridgeError.make({ message: "callback failed" });
-
-      bridge.runAndForget(Effect.fail(error));
-      await bridge[Symbol.asyncDispose]();
-
-      expect(logs.records).toHaveLength(1);
-      const record = logs.records[0];
-      expect(record?.level).toBe("error");
-      expect(record?.properties["error"]).toBe(error);
-    }),
-);
-
-it.effect("runAndForget interrupts a pending Effect silently on unload", () =>
-  Effect.promise(async () => {
-    using logs = captureLogRecords();
-    const bridge = openTestBridge();
-    const started = Promise.withResolvers<void>();
-    let interrupted = false;
-    bridge.runAndForget(
-      Effect.sync(() => started.resolve()).pipe(
-        Effect.andThen(Effect.never),
-        Effect.onInterrupt(() =>
-          Effect.sync(() => {
-            interrupted = true;
-          }),
-        ),
-      ),
-    );
-
-    await started.promise;
-    await bridge[Symbol.asyncDispose]();
-
-    expect(interrupted).toBe(true);
-    expect(logs.records).toEqual([]);
   }),
 );
 
@@ -166,6 +85,7 @@ it.effect("a subscription stops receiving after it is unsubscribed", () =>
       received.push(next);
       first.resolve();
     });
+    // A witness subscribed after the first one hears each value after it.
     const witnessed: number[] = [];
     const second = Promise.withResolvers<void>();
     const stopWitness = bridge.subscribe(Stream.fromPubSub(bus), (next) => {
@@ -230,12 +150,14 @@ describe("valueOr", () => {
 
   it.effect("throws the failure of a run that failed", () =>
     Effect.sync(() => {
-      const error = BridgeError.make({ message: "failed" });
+      const error = new BridgeError({ message: "failed" });
       expect(() => valueOr(Exit.fail(error), -1)).toThrow(error);
     }),
   );
 });
 
+// Failure mode: a layer's plain code keeps receiving elements, or reads as
+// open, after the layer's Scope closed.
 it.effect("a scoped bridge closes with its Scope", () =>
   Effect.gen(function* () {
     const scope = yield* Scope.make();

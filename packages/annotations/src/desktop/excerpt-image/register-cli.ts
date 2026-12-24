@@ -1,8 +1,8 @@
+// The local image command reads one database Snapshot and renders in the renderer.
 import { Effect, FileSystem, Layer } from "effect";
 
 import { PluginHost } from "@zotlit/obsidian-kit/plugin-host.ts";
 import { ZoteroPref } from "@zotlit/plugin-services/core/zotero-pref/service.ts";
-import { libraryFilePaths } from "@zotlit/plugin-services/obsidian/library-source/paths.ts";
 import { ZoteroReads } from "@zotlit/zotero-reads/client/service.ts";
 
 import { publishExcerptPng } from "./temp-store.ts";
@@ -17,6 +17,7 @@ import {
 } from "#obsidian/excerpt-image/request.ts";
 import { ExcerptImageService } from "#obsidian/excerpt-image/service.ts";
 
+/** The `zotlit:annotation-image` command. */
 export const layerAnnotationImageCli: Layer.Layer<
   never,
   never,
@@ -32,20 +33,22 @@ export const layerAnnotationImageCli: Layer.Layer<
     const pref = yield* ZoteroPref;
     const excerptImage = yield* ExcerptImageService;
     const fs = yield* FileSystem.FileSystem;
+    /**
+     * The excerpt request of the Annotation `key` names, read from one
+     * Snapshot under the paths of the active source.
+     */
     const read = (key: string) =>
       Effect.gen(function* () {
-        const paths = yield* libraryFilePaths.pipe(
-          Effect.provideService(ZoteroPref, pref),
-        );
+        const { dataDir, baseAttachmentPath } = yield* pref.current;
         const snapshot = yield* reads.snapshot.pipe(
-          Effect.mapError((error) =>
-            ExcerptSourceUnavailable.make({ message: error.message }),
+          Effect.mapError(
+            (error) => new ExcerptSourceUnavailable({ message: error.message }),
           ),
         );
         return yield* excerptRequestForKey({
           reads: snapshot,
           key,
-          paths,
+          paths: { dataDir, baseAttachmentPath },
         });
       }).pipe(Effect.scoped);
     host.registerCliCommand(ANNOTATION_IMAGE_COMMAND, {
@@ -66,6 +69,7 @@ export const layerAnnotationImageCli: Layer.Layer<
             publishExcerptPng(fingerprint, bytes).pipe(
               Effect.provideService(FileSystem.FileSystem, fs),
             ),
+          // A path that cannot be read counts as no file, as an absent one does.
           exists: (path) =>
             fs.stat(path).pipe(
               Effect.map(({ type }) => type === "File"),

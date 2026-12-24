@@ -1,9 +1,10 @@
+// Man-page-style reference for the Fixture, built from the Fixture Spec.
+
 import {
   PINNED_BETTER_BIBTEX_VERSION,
   PINNED_ZOTERO_VERSION,
 } from "./paired-zotero.ts";
 import { PRISTINE_SCHEMA_VERSIONS } from "./pristine.ts";
-import type { FixtureItem, FixtureNote } from "./spec.ts";
 import {
   COLLECTIONS,
   DEFAULT_STRESS_ITEM_COUNT,
@@ -27,6 +28,7 @@ import {
   UPGRADER_SETTINGS_VERSION,
   VAULT_CASES,
 } from "./spec.ts";
+import type { FixtureItem, FixtureNote } from "./spec.ts";
 
 import { DEV_VAULT_CASE_ENV } from "#dev-vault";
 import { OBSIDIAN_HOST_VAULT_ENV } from "#obsidian-host-readiness";
@@ -36,6 +38,7 @@ function libraryName(libraryID: number): string {
   return library ? (library.name ?? "My Library") : `libraryID ${libraryID}`;
 }
 
+/** Groups entries by a key, keeping only groups with more than one member. */
 function collisions<T>(
   entries: readonly T[],
   keyOf: (entry: T) => string,
@@ -55,7 +58,7 @@ const LIBRARIES_SECTION = `LIBRARIES
 
 ${LIBRARIES.map((library) => {
   const selector = library.groupID ?? PERSONAL_SELECTOR;
-  const membership = library.editable === 1 ? "editable" : "read-only";
+  const membership = library.editable ? "editable" : "read-only";
   return `  ${String(selector).padEnd(10)} libraryID ${library.libraryID}  ${membership}  ${library.name ?? "My Library"}`;
 }).join("\n")}
   unavailable selectors: ${UNAVAILABLE_GROUP_IDS.join(", ")}
@@ -245,8 +248,8 @@ Add a Scope Case or restore the exact generated vault seed when needed:
 
 The purge deletes the Development Vault folder and every ZotLit key in the
 vault's local storage, which Obsidian keeps outside that folder. A purged run
-therefore starts without held Device Overrides, Pandoc consent, approved
-attachment folders, or saved view state.
+therefore starts without held Device Overrides, Local Bridge installation ID,
+Pandoc consent, approved attachment folders, or saved view state.
 
 Use dev for the live form. It watches both extensions until Ctrl-C, then stops
 Paired Zotero and leaves the Development Vault window open:
@@ -428,6 +431,10 @@ The ${C.root.name} Collection holds the other three Collections and no Items of 
 
 The ordinary pnpm fixture command keeps the Fixture at its committed Fixture Spec size.`;
 
+/**
+ * Renders the Fixture reference: data-derived Library, Collection, Item, and
+ * Note tables plus the Paired Run and cancel-testing procedures.
+ */
 export function renderGuide(): string {
   return [
     LIBRARIES_SECTION,

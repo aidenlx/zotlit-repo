@@ -1,3 +1,6 @@
+// What a surface may do to one Attachment's Annotations, and the pure mapping
+// from what the Zotero Local API's probe knows onto it.
+
 import { DateTime } from "effect";
 
 import type {
@@ -6,10 +9,15 @@ import type {
   WriteAuthorizationState,
 } from "@zotlit/plugin-services/obsidian/zotero-local-api/service.ts";
 
+/**
+ * One Editing Capability per Attachment drives every control in the reader and
+ * in the Annotation View. API version 3 is the only compatibility gate; the
+ * schema version is logged at debug and gates nothing.
+ */
 export type EditingCapability =
   | { kind: "writable" }
   | { kind: "authorization-required" }
-  | { kind: "authorizing"; awaiting: "zotero" | "obsidian" }
+  | { kind: "authorizing" }
   | { kind: "cooldown"; retryAfter: DateTime.Utc }
   | {
       kind: "read-only";
@@ -23,21 +31,39 @@ export type EditingCapability =
         | "probing";
     };
 
+/**
+ * One capability as a value that compares by equality: its kind, and the reason
+ * a read-only one names. A cooldown's deadline is deliberately left out — it
+ * moves every second while the reason stands still — so a caller that does care
+ * about the deadline says so on top of this.
+ */
 export function capabilityReason(capability: EditingCapability): string {
-  switch (capability.kind) {
-    case "read-only":
-      return `read-only:${capability.reason}`;
-    case "authorizing":
-      return `authorizing:${capability.awaiting}`;
-    default:
-      return capability.kind;
-  }
+  return capability.kind === "read-only"
+    ? `read-only:${capability.reason}`
+    : capability.kind;
 }
 
+/** Whether two cooldown deadlines are the same instant, for plain code. */
 export function sameDeadline(a: DateTime.Utc, b: DateTime.Utc): boolean {
   return DateTime.Equivalence(a, b);
 }
 
+/**
+ * The capability one Annotation Source leaves for one Attachment.
+ *
+ * The two facts read first are the ones a request taught this session rather
+ * than the probe: a library Zotero refuses writes to cannot be argued with, and
+ * a gesture standing at Zotero's dialog is what the surface should say while it
+ * waits. Under a session that stands, a Write Authorization in hand is writable
+ * and Zotero's dialog cooldown blocks only the asking — so a remembered
+ * authorization outranks it. Every other state is read-only with the reason the
+ * probe or the last answer gave, so a surface can say why rather than only
+ * that.
+ *
+ * @param state what the Zotero Local API's last Capability Probe learned.
+ * @param writes what the write path learned about this Attachment.
+ * @param now the instant a cooldown deadline is read against.
+ */
 export function editingCapabilityOf(
   state: LocalApiState,
   writes: WriteAuthorizationState,
@@ -46,12 +72,7 @@ export function editingCapabilityOf(
   if (writes.libraryReadOnly) {
     return { kind: "read-only", reason: "library-read-only" };
   }
-  if (writes.authorizing) {
-    return {
-      kind: "authorizing",
-      awaiting: writes.confirming ? "obsidian" : "zotero",
-    };
-  }
+  if (writes.authorizing) return { kind: "authorizing" };
   switch (state.kind) {
     case "available": {
       if (state.authorized) return { kind: "writable" };
@@ -68,11 +89,20 @@ export function editingCapabilityOf(
   }
 }
 
+/**
+ * What one failure leaves the session able to do, for a caller holding a
+ * failure rather than a probe — the write path, naming the reason an edit did
+ * not land in the same words the affordance uses.
+ *
+ * @param now the instant a cooldown's wait is counted from.
+ */
 export function capabilityOfFailure(
   failure: LocalApiFailure,
   now: DateTime.Utc,
 ): EditingCapability {
   switch (failure.kind) {
+    // A request that left and lost its answer has told this source nothing;
+    // what a surface can say is that Zotero is not answering.
     case "unreachable":
     case "unknown-outcome":
       return { kind: "read-only", reason: "zotero-unavailable" };
@@ -84,9 +114,10 @@ export function capabilityOfFailure(
       return { kind: "read-only", reason: "server-changed" };
     case "library-read-only":
       return { kind: "read-only", reason: "library-read-only" };
+    // Zotero granted a key that ZotLit discarded, which leaves the session as
+    // a Deny does (ADR 0062).
     case "unauthorized":
     case "denied":
-    case "not-confirmed":
     case "not-remembered":
     case "not-saved":
       return { kind: "authorization-required" };
@@ -95,12 +126,17 @@ export function capabilityOfFailure(
         kind: "cooldown",
         retryAfter: DateTime.addDuration(now, failure.retryAfter),
       };
+    // A read sends no version and no write token, and the list route answers an
+    // empty list rather than a `404`, so all three answer a question this client
+    // never asked. The write path owns them as per-annotation mutation state,
+    // never as capability.
     case "invalid-response":
     case "conflict":
     case "write-token-used":
     case "not-found":
       return { kind: "read-only", reason: "invalid-response" };
     default:
+      // A failure kind added without a capability for it fails to compile here.
       failure satisfies never;
       return { kind: "read-only", reason: "invalid-response" };
   }

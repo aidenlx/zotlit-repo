@@ -2,7 +2,6 @@
 import { expect, it } from "@effect/vitest";
 import { Effect, Layer } from "effect";
 import type { App, SecretStorage } from "obsidian";
-import { Events } from "obsidian";
 
 import { testNotifier } from "@zotlit/obsidian-kit/__fixtures__/notifier.ts";
 import { layerTestObsidianEnv } from "@zotlit/obsidian-kit/__fixtures__/obsidian-env.ts";
@@ -23,16 +22,12 @@ import { readerFeatures, readerHost } from "./__fixtures__/reader-host.ts";
 import { AnnotationRepository } from "#obsidian/annotation-repository/service.ts";
 import { PdfAnnotationEditor } from "#obsidian/pdf-annotation-editor/service.ts";
 
+/** The shell's base over in-memory Obsidian sources and empty plugin data. */
 const base = Layer.mergeAll(
   layerHost(),
   layerTestObsidianEnv(),
   testNotifier().layer,
-  testPluginHost({
-    app: stubService<App>("App", {
-      workspace: new Events() as App["workspace"],
-    }),
-    manifest: { id: "zotlit" },
-  }).layer,
+  testPluginHost().layer,
   Layer.succeed(LanguagePack, stubService("LanguagePack", {})),
   makeGraphBuilt().layer,
   Layer.succeed(
@@ -40,7 +35,6 @@ const base = Layer.mergeAll(
     stubService<App>("App", {
       loadLocalStorage: () => null,
       saveLocalStorage: () => {},
-      plugins: Object.assign(new Events(), { plugins: {}, manifests: {} }),
       secretStorage: stubService<SecretStorage>("SecretStorage", {
         getSecret: () => null,
         setSecret: () => {},
@@ -56,7 +50,7 @@ const base = Layer.mergeAll(
 it("orders a reader host's services after the stubs they read", () => {
   const order = serviceOrder(readerFeatures);
   expect(order.indexOf("AnnotationRepository")).toBeGreaterThan(
-    order.indexOf("stub @zotlit/zotero-reads/client/service/ZoteroReads"),
+    order.indexOf("stub zotlit/zotero-reads/ZoteroReads"),
   );
 });
 

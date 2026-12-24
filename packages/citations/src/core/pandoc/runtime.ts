@@ -1,4 +1,5 @@
-import type { Inode } from "@bjorn3/browser_wasi_shim";
+// Vendored WASI bridge to the official Pandoc WASM binary, over an in-memory virtual filesystem.
+
 import {
   ConsoleStdout,
   File as WasiFile,
@@ -6,33 +7,50 @@ import {
   PreopenDirectory,
   WASI,
 } from "@bjorn3/browser_wasi_shim";
-import { Effect } from "effect";
+import type { Inode } from "@bjorn3/browser_wasi_shim";
 
-import {
-  logServices,
-  withLogCategory,
-} from "@zotlit/plugin-kernel/effect-log.ts";
+import { getLogger } from "@zotlit/plugin-kernel/log.ts";
 
+const logger = getLogger("pandoc");
+
+/** One record of Pandoc's structured log, as written to the `warnings` file. */
 export interface PandocLogMessage {
   type: string;
   verbosity: string;
   pretty: string;
 }
 
+/** Files a conversion reads, keyed by the name Pandoc opens them under. */
 export type VirtualFiles = Readonly<Record<string, string | Uint8Array>>;
 
+/**
+ * Pandoc's defaults object, passed through as JSON. Only the keys this bridge
+ * itself acts on are named; the rest reach Pandoc unread.
+ *
+ * @see https://pandoc.org/MANUAL.html#defaults-files
+ */
 export interface PandocOptions {
+  /** Virtual file the conversion writes its output to, instead of stdout. */
   "output-file"?: string;
   [option: string]: unknown;
 }
 
 export interface PandocConvertResult {
   stdout: string;
+  /** Carries the failure reason; empty when the conversion succeeded. */
   stderr: string;
   messages: PandocLogMessage[];
+  /** Bytes of `options["output-file"]`, absent when the conversion wrote none. */
   outputFile?: Uint8Array;
 }
 
+/**
+ * One instantiated Pandoc WASM module.
+ *
+ * The virtual filesystem is instance-wide mutable state that every conversion
+ * resets, so `convert` runs to completion synchronously and callers must keep
+ * it non-re-entrant.
+ */
 export interface PandocRuntime {
   convert(
     options: PandocOptions,
@@ -41,14 +59,21 @@ export interface PandocRuntime {
   ): PandocConvertResult;
 }
 
-type PandocExports = {
+/**
+ * The reactor-module exports the binary offers. `convert` and `query` take a
+ * JSON defaults object; every other export belongs to the Haskell runtime.
+ *
+ * @see https://github.com/jgm/pandoc/blob/3.10/wasm/pandoc.js
+ */
+interface PandocExports {
   memory: WebAssembly.Memory;
   __wasm_call_ctors: () => void;
   malloc: (size: number) => number;
   hs_init_with_rtsopts: (argcPtr: number, argvPtr: number) => void;
   convert: (optionsPtr: number, optionsLength: number) => void;
-};
+}
 
+/** Reserve a 64 MiB nursery so citation processing does not thrash the GC. */
 const RTS_ARGS = ["pandoc.wasm", "+RTS", "-H64m", "-RTS"];
 
 const encoder = new TextEncoder();
@@ -61,11 +86,12 @@ const decoder = new TextDecoder("utf-8", { fatal: true });
  * path: virtual files arrive as bytes rather than Blobs, which keeps `convert`
  * synchronous, and media extraction is left out.
  *
- * @param wasmBinary the verified `pandoc.wasm` binary.
+ * @param wasmBinary the verified `pandoc.wasm` binary, streamed rather than
+ *   materialized.
  * @see https://github.com/pandoc/pandoc-wasm/blob/v1.1.0/src/core.js
  */
 export async function createPandocRuntime(
-  wasmBinary: Blob | Uint8Array<ArrayBuffer>,
+  wasmBinary: Blob,
 ): Promise<PandocRuntime> {
   const fileSystem = new Map<string, Inode>();
   const wasi = new WASI(
@@ -74,33 +100,26 @@ export async function createPandocRuntime(
     [
       new OpenFile(new WasiFile(new Uint8Array(), { readonly: true })),
       ConsoleStdout.lineBuffered((line) =>
-        Effect.runSyncWith(logServices)(
-          Effect.logDebug("Pandoc stdout").pipe(
-            Effect.annotateLogs({ line }),
-            withLogCategory("pandoc"),
-          ),
-        ),
+        logger.debug("Pandoc stdout", { line }),
       ),
       ConsoleStdout.lineBuffered((line) =>
-        Effect.runSyncWith(logServices)(
-          Effect.logDebug("Pandoc stderr").pipe(
-            Effect.annotateLogs({ line }),
-            withLogCategory("pandoc"),
-          ),
-        ),
+        logger.debug("Pandoc stderr", { line }),
       ),
       new PreopenDirectory("/", fileSystem),
     ],
     { debug: false },
   );
 
+  // instantiateStreaming requires an `application/wasm` Content-Type; an OPFS
+  // File's own `type` is empty, so the header is set explicitly rather than
+  // left to the Blob.
   const response = new Response(wasmBinary, {
     headers: { "Content-Type": "application/wasm" },
   });
   const { instance } = await WebAssembly.instantiateStreaming(response, {
     wasi_snapshot_preview1: wasi.wasiImport,
   });
-  const exports = instance.exports as PandocExports;
+  const exports = instance.exports as unknown as PandocExports;
   wasi.initialize({ exports });
   exports.__wasm_call_ctors();
   initHaskellRuntime(exports);
@@ -147,6 +166,11 @@ export async function createPandocRuntime(
   };
 }
 
+/**
+ * Hand the RTS its `argc`/`argv` pair so `+RTS` options apply. Every allocation
+ * happens before the view is taken, because `malloc` can grow the memory and
+ * detach an earlier one.
+ */
 function initHaskellRuntime(exports: PandocExports): void {
   const argPtrs = RTS_ARGS.map((arg) => writeCString(exports, arg));
   const argv = exports.malloc(4 * (RTS_ARGS.length + 1));
@@ -182,12 +206,7 @@ function parseMessages(raw: string): PandocLogMessage[] {
   try {
     return JSON.parse(raw) as PandocLogMessage[];
   } catch (error) {
-    Effect.runSyncWith(logServices)(
-      Effect.logWarning("Pandoc wrote an unreadable log").pipe(
-        Effect.annotateLogs({ raw, error }),
-        withLogCategory("pandoc"),
-      ),
-    );
+    logger.warn("Pandoc wrote an unreadable log", { raw, error });
     return [];
   }
 }

@@ -1,3 +1,4 @@
+// Checks complete PNG chunks and bounded decoded scanlines for external excerpt assets.
 import { crc32, inflateSync } from "node:zlib";
 
 const MAX_DECODED_BYTES = 128 * 1024 * 1024;
@@ -37,17 +38,17 @@ export function usableExcerptPng(bytes: Buffer): boolean {
       )
         return false;
       if (!header && type !== "IHDR") return false;
-      if (data.length > 0 && type !== "IDAT") dataEnded = true;
+      if (data.length && type !== "IDAT") dataEnded = true;
       if (type === "IHDR") {
         if (header || length !== 13) return false;
         header = chunk;
       } else if (type === "PLTE") {
         if (
-          paletteEntries !== 0 ||
-          data.length > 0 ||
+          paletteEntries ||
+          data.length ||
           length === 0 ||
           length > 768 ||
-          length % 3 !== 0
+          length % 3
         )
           return false;
         paletteEntries = length / 3;
@@ -55,7 +56,7 @@ export function usableExcerptPng(bytes: Buffer): boolean {
         if (dataEnded) return false;
         data.push(chunk);
       } else if (type === "IEND") {
-        if (length !== 0 || data.length === 0) return false;
+        if (length || !data.length) return false;
         ended = true;
       } else if ((bytes[offset + 4]! & 32) === 0) return false;
       offset = end;
@@ -67,12 +68,12 @@ export function usableExcerptPng(bytes: Buffer): boolean {
       color = header[9]!,
       interlace = header[12]!;
     if (
-      width === 0 ||
-      height === 0 ||
+      !width ||
+      !height ||
       width > 0x7fffffff ||
       height > 0x7fffffff ||
-      (header[10] !== undefined && header[10] !== 0) ||
-      (header[11] !== undefined && header[11] !== 0) ||
+      header[10] ||
+      header[11] ||
       interlace > 1
     )
       return false;
@@ -83,28 +84,21 @@ export function usableExcerptPng(bytes: Buffer): boolean {
       [4, 2],
       [6, 4],
     ]).get(color);
-    if (
-      channels === undefined ||
-      channels === 0 ||
-      ![1, 2, 4, 8, 16].includes(depth)
-    )
-      return false;
+    if (!channels || ![1, 2, 4, 8, 16].includes(depth)) return false;
     if (
       (color === 3 &&
-        (depth === 16 ||
-          paletteEntries === 0 ||
-          paletteEntries > 2 ** depth)) ||
+        (depth === 16 || !paletteEntries || paletteEntries > 2 ** depth)) ||
       (color !== 0 && color !== 3 && depth < 8) ||
-      ((color === 0 || color === 4) && paletteEntries !== 0)
+      ((color === 0 || color === 4) && paletteEntries)
     )
       return false;
-    const passes = interlace !== 0 ? ADAM7 : ([[0, 0, 1, 1]] as const);
+    const passes = interlace ? ADAM7 : ([[0, 0, 1, 1]] as const);
     const rows: { size: number; count: number }[] = [];
     let expected = 0;
     for (const [x, y, dx, dy] of passes) {
       const columns = Math.max(0, Math.ceil((width - x) / dx));
       const count = Math.max(0, Math.ceil((height - y) / dy));
-      if (columns === 0 || count === 0) continue;
+      if (!columns || !count) continue;
       const size = Math.ceil((columns * channels * depth) / 8) + 1;
       expected += size * count;
       if (expected > MAX_DECODED_BYTES) return false;

@@ -1,16 +1,12 @@
 // @vitest-environment happy-dom
 import type { CitationEntryBlock } from "#obsidian/citation-popover/blocks.ts";
-import { Effect } from "effect";
-import type { Workspace } from "obsidian";
 import { Keymap, Menu } from "obsidian";
+import type { Workspace } from "obsidian";
 import type { MouseEvent } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-import { testNotifier } from "@zotlit/obsidian-kit/__fixtures__/notifier.ts";
 import { stubService } from "@zotlit/plugin-kernel/__fixtures__/service-stub.ts";
-import * as m from "@zotlit/plugin-messages/messages.ts";
 
-import type { CitationPopoverActionDeps } from "./actions.ts";
 import { createCitationPopoverActions } from "./actions.ts";
 
 const menuMock = Menu as typeof Menu & {
@@ -35,32 +31,29 @@ const block = (
   ...overrides,
 });
 
+/** A click, as React hands one to a button's handler. */
 function click({
   button = 0,
   detail = 1,
 }: { button?: number; detail?: number } = {}): MouseEvent {
-  const target: Element = document.createElement("div");
+  const target = document.createElement("div");
   const native = new globalThis.MouseEvent("click", { button, detail });
   return {
     button,
     detail,
     currentTarget: target,
     nativeEvent: native,
-  } satisfies Partial<MouseEvent> as MouseEvent;
+  } as unknown as MouseEvent;
 }
 
-function actions(prepare?: CitationPopoverActionDeps["prepare"]) {
+function actions() {
   const opened: [citekey: string, pane: unknown][] = [];
   const hide = vi.fn();
   const showInLibrary = vi.fn();
-  const notifier = testNotifier();
-  const settled = Promise.withResolvers<boolean>();
   return {
     opened,
     hide,
     showInLibrary,
-    settled: settled.promise,
-    notices: notifier.notices,
     ...createCitationPopoverActions({
       host: {
         workspace: stubService<Workspace>("Workspace", { trigger: vi.fn() }),
@@ -69,11 +62,6 @@ function actions(prepare?: CitationPopoverActionDeps["prepare"]) {
       hide,
       showInLibrary,
       switchProfile: vi.fn(),
-      prepare,
-      onDoneSettled: settled.resolve,
-      showNotice: (message: string) => {
-        Effect.runSync(notifier.service.show(message));
-      },
       log: vi.fn(),
     }),
   };
@@ -135,68 +123,6 @@ describe("createCitationPopoverActions", () => {
     );
     expect(menuMock.instances).toEqual([]);
   });
-
-  it("keeps the popover open when the last Attachment disappears before opening", async () => {
-    const open = vi.spyOn(window, "open").mockReturnValue(null);
-    const { onOpenAttachment, onDone, hide, settled } = actions(
-      async (current) => ({
-        ...current,
-        attachments: [],
-      }),
-    );
-
-    onOpenAttachment(
-      block({
-        attachments: [{ key: "ATT1", groupID: null, label: "paper.pdf" }],
-      }),
-      click(),
-    );
-    onDone();
-    await settled;
-
-    expect(menuMock.instances).toEqual([]);
-    expect(open).not.toHaveBeenCalled();
-    expect(hide).not.toHaveBeenCalled();
-  });
-
-  it("signals once Done has hidden the popover after a prepared action", async () => {
-    const { onOpenNote, onDone, hide, settled } = actions(
-      async (current) => current,
-    );
-
-    onOpenNote(block(), click());
-    onDone();
-
-    expect(await settled).toBe(true);
-    expect(hide).toHaveBeenCalledOnce();
-  });
-
-  it.each(["fresh", "displayed"])(
-    "keeps the popover open and shows a notice when the %s Attachments are unreadable",
-    async (read) => {
-      const open = vi.spyOn(window, "open").mockReturnValue(null);
-      const fresh = read === "fresh";
-      const attachment = { key: "ATT1", groupID: null, label: "paper.pdf" };
-      const { onOpenAttachment, onDone, hide, notices, settled } = actions(
-        fresh
-          ? async (current) => ({ ...current, attachments: "unreadable" })
-          : undefined,
-      );
-
-      onOpenAttachment(
-        block({ attachments: fresh ? [attachment] : "unreadable" }),
-        click(),
-      );
-      onDone();
-      await settled;
-
-      expect(hide).not.toHaveBeenCalled();
-      expect(menuMock.instances).toEqual([]);
-      expect(open).not.toHaveBeenCalled();
-      expect(notices).toHaveLength(1);
-      expect(notices[0]?.messages).toEqual([m.notice_attachment_read_failed()]);
-    },
-  );
 
   it("offers a menu when the Item carries several Attachments", () => {
     const open = vi.spyOn(window, "open").mockReturnValue(null);

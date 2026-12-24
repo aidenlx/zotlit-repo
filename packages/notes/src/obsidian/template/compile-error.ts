@@ -1,17 +1,16 @@
-import { cn } from "@zotlit/obsidian-kit/utils.ts";
-
+/** Append a styled compile-error block to a settings desc, with an optional
+ *  explanatory heading above the raw error message. */
 export function appendCompileError(
   parent: DocumentFragment | HTMLElement,
   message: string,
   heading?: string,
 ): void {
   const block = createDiv();
-  block.className = cn("zt:mt-2 zt:text-(--text-error)");
+  block.className = "zt:mt-2 zt:text-(--text-error)";
   if (heading) block.append(heading);
   const pre = createEl("pre");
-  pre.className = cn(
-    "zt:m-0 zt:mt-1 zt:text-(length:--font-smallest) zt:whitespace-pre-wrap",
-  );
+  pre.className =
+    "zt:m-0 zt:mt-1 zt:text-(length:--font-smallest) zt:whitespace-pre-wrap";
   pre.textContent = message;
   block.append(pre);
   parent.append(block);

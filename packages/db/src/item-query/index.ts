@@ -1,19 +1,15 @@
+// The Effect-native readers of Item Query. This entry is the only one of
+// `@zotlit/db` that loads `effect`.
 export {
   type CandidateLeaf,
   type SeekCandidateLeaf,
   type TextSweepCandidateLeaf,
+  TEXT_SWEEP_WINDOW_SIZE,
   readMaxItemID,
   readTextSweepWindow,
   readCandidateSet,
   readLibraryRowCount,
 } from "./candidate-set.ts";
-export { type ActivitySignals, readActivitySignals } from "./activity.ts";
-export {
-  readRecentRowCount,
-  readRecentTopRows,
-  readRecentUsedRows,
-  type RecentRow,
-} from "./recent-rows.ts";
 export {
   type CollectionPaths,
   readCollectionPaths,
@@ -21,7 +17,6 @@ export {
 export {
   ItemQueryDatabase,
   ItemQueryDatabaseError,
-  sortOperation,
   type ItemQueryReader,
   type ItemQueryReaderError,
   ItemQueryStatementObserver,
@@ -46,7 +41,6 @@ export {
 } from "./layout.ts";
 export { readLibraries } from "./libraries.ts";
 export {
-  ITEM_ID_WINDOW_SIZE,
   readScanPage,
   readUniverseRows,
   SCAN_PAGE_SIZE,
@@ -97,8 +91,3 @@ export {
   type ParentCandidates,
   type ParentCandidateLeaf,
 } from "./parent-candidates.ts";
-
-export {
-  createSortedQueryPages,
-  ItemQuerySortRecordTooLarge,
-} from "./sorted-pages.ts";

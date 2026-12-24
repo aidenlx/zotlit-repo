@@ -1,7 +1,9 @@
 // @vitest-environment happy-dom
+// The Profiles page of the settings tab opens the Share dialog of the notes
+// feature from each Profile's row.
 import { it as effectIt } from "@effect/vitest";
-import { Deferred, Effect, Exit } from "effect";
-import { assert, expect, vi } from "vitest";
+import { Effect } from "effect";
+import { expect, vi } from "vitest";
 
 import { profileServiceFixture } from "@zotlit/notes/__fixtures__/profile/service.ts";
 import { ShareProfileModal } from "@zotlit/notes/obsidian/profile/share-profile-modal.ts";
@@ -12,6 +14,7 @@ import {
   renderRow,
 } from "@zotlit/obsidian-kit/__mocks__/obsidian.ts";
 import type { ProfileId } from "@zotlit/obsidian-kit/profile-stamp.ts";
+import { eventually } from "@zotlit/plugin-kernel/__fixtures__/eventually.ts";
 import { stubService } from "@zotlit/plugin-kernel/__fixtures__/service-stub.ts";
 import * as m from "@zotlit/plugin-messages/messages.ts";
 import type { SettingTabContext } from "@zotlit/plugin-services/obsidian/setting-tab/context.ts";
@@ -47,18 +50,8 @@ effectIt.effect.each(["default", id] as const)(
           }),
         ),
       );
-      const shown = Deferred.makeUnsafe<void>();
-      const opener: { open: () => void } = Modal.prototype;
-      const open = opener.open;
       const opened = yield* Effect.acquireDisposable(
-        Effect.sync(() =>
-          vi.spyOn(Modal.prototype, "open").mockImplementation(function (
-            this: Modal,
-          ) {
-            open.call(this);
-            Deferred.doneUnsafe(shown, Exit.void);
-          }),
-        ),
+        Effect.sync(() => vi.spyOn(Modal.prototype, "open")),
       );
       const services = yield* Effect.promise(() => f.runtime.context());
       const page = profilesPage(
@@ -69,11 +62,12 @@ effectIt.effect.each(["default", id] as const)(
       );
       const label =
         selector === "default" ? m.settings_profile_default_name() : "Books";
+      // Default sits on the page itself; every other Profile is a list row.
       const rows = page.items!.flatMap((item) =>
         "type" in item && item.type === "list" ? (item.items ?? []) : [item],
       );
       const row = rows.find((item) => "name" in item && item.name === label);
-      assert(row, "Profile row missing");
+      if (!row) throw new Error("Profile row missing");
       const setting = renderRow(row);
       const more = setting.components
         .filter((control) => control instanceof ExtraButtonComponent)
@@ -86,8 +80,7 @@ effectIt.effect.each(["default", id] as const)(
         .at(-1)!
         .items.find((item) => item.title === m.settings_profile_share())!
         .click();
-      yield* Deferred.await(shown);
-      expect(opened).toHaveBeenCalledOnce();
+      yield* eventually(() => expect(opened).toHaveBeenCalledOnce());
       const modal = Modal.instances.at(-1)!;
       expect(modal).toBeInstanceOf(ShareProfileModal);
       modal.onOpen();

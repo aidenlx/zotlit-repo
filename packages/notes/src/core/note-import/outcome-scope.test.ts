@@ -1,5 +1,6 @@
 import type { ImporterFakes } from "#__fixtures__/note-import/importer.ts";
 // @vitest-environment happy-dom
+// One initiating import batch reusing one retention, through the real writer.
 import { it } from "@effect/vitest";
 import { Effect } from "effect";
 import {
@@ -11,7 +12,14 @@ import {
   writeFile,
 } from "node:fs/promises";
 import { join } from "node:path";
-import type { App, FileManager, TFile } from "obsidian";
+import type {
+  App,
+  FileManager,
+  MetadataCache,
+  TFile,
+  Vault,
+  Workspace,
+} from "obsidian";
 import Turndown from "turndown";
 import { expect, vi } from "vitest";
 
@@ -37,12 +45,12 @@ import {
   sharedClientOpener,
 } from "@zotlit/zotero-reads/__fixtures__/in-process.ts";
 
-import { hostAppParts } from "#__fixtures__/host-app.ts";
 import { diskImageHost } from "#__fixtures__/note-import/disk-image-host.ts";
 import { noteImporterOver } from "#__fixtures__/note-import/importer.ts";
 import { profileReader } from "#__fixtures__/profile/reader.ts";
 import { defaults } from "#__fixtures__/settings.ts";
 
+/** One paragraph naming the Shared Annotation both Child Notes quote. */
 const paragraph = `<p><img data-attachment-key="SNAP2345" data-annotation="${encodeURIComponent(
   JSON.stringify({
     attachmentURI: "http://zotero.org/users/local/LOCAL/items/RGRPDF24",
@@ -97,7 +105,9 @@ async function setupFixture(
 
   const host = diskImageHost(vaultRoot);
   const app = stubService<App>("App", {
-    ...hostAppParts(host.app),
+    vault: host.app.vault as unknown as Vault,
+    metadataCache: host.app.metadataCache as unknown as MetadataCache,
+    workspace: host.app.workspace as unknown as Workspace,
     loadLocalStorage: () => null,
     saveLocalStorage: () => {},
     fileManager: stubService<FileManager>("FileManager", {
@@ -129,13 +139,14 @@ async function setupFixture(
       cache: {
         get: async (key) => entries.get(key),
         put: (key, entry) =>
-          Effect.try({
-            try: () => {
-              if (options.failWrites) throw new Error("store write failed");
-              entries.set(key, entry);
-            },
-            catch: (cause) => ExcerptCacheWriteError.make({ cause }),
-          }),
+          Effect.try(() => {
+            if (options.failWrites) throw new Error("store write failed");
+            entries.set(key, entry);
+          }).pipe(
+            Effect.mapError(
+              (error) => new ExcerptCacheWriteError({ cause: error.cause }),
+            ),
+          ),
       },
       stamp: options.unreadablePdf
         ? async () => {
@@ -153,6 +164,7 @@ async function setupFixture(
       language: "liquid",
     }),
   );
+  /** Every scope the import writer handed to its excerpt preparation. */
   const scopes: (ExcerptOutcomeScope | undefined)[] = [];
   const fakes: ImporterFakes = {
     vault: host.app.vault,
@@ -215,6 +227,7 @@ async function setupFixture(
     scopes,
     reports,
     entries,
+    /** The imported-note files the run created, keyed by their note key. */
     notes: () =>
       host.vault
         .getMarkdownFiles()
@@ -226,6 +239,7 @@ async function setupFixture(
   };
 }
 
+/** {@link setupFixture} for the case's Scope, with the real importer over its fakes. */
 const fixture = Effect.fnUntraced(function* (
   options: Parameters<typeof setupFixture>[0] = {},
 ) {
@@ -261,11 +275,12 @@ it.effect(
       );
       yield* f.importNote("NTES2345", outcomes);
       yield* f.importNote("NTES3456", outcomes);
+      // Both notes quote the same Annotation, so the batch renders it once and the
+      // second note reaches the bytes the first one produced.
       expect(f.render).toHaveBeenCalledTimes(1);
       expect(f.entries.size).toBe(0);
       const [asset] = yield* Effect.promise(() => f.imageNames());
-      const imageNames = yield* Effect.promise(() => f.imageNames());
-      expect(imageNames).toHaveLength(1);
+      expect(yield* Effect.promise(() => f.imageNames())).toHaveLength(1);
       const files = f.notes();
       expect(files).toHaveLength(2);
       for (const path of files) {
@@ -274,10 +289,12 @@ it.effect(
         expect(markdown).toContain(`![[Images/${asset}]]`);
         expect(markdown).not.toContain("Images/SNAP2345-snapshot.png");
       }
-      const file = yield* Effect.promise(() =>
-        readFile(join(f.vaultRoot, "Images", asset!)),
-      );
-      expect(file).toEqual(bluePng);
+      expect(
+        yield* Effect.promise(() =>
+          readFile(join(f.vaultRoot, "Images", asset!)),
+        ),
+      ).toEqual(bluePng);
+      // The template still runs once per note, and each note accounts its own use.
       expect(f.renderAnnotation).toHaveBeenCalledTimes(2);
       expect(f.reports.map((report) => report.at(-1))).toEqual([
         { zotero: 0, unchecked: 1, unavailable: 0 },
@@ -301,10 +318,10 @@ it.effect("reuses the bytes a store whose write failed never kept", () =>
     yield* f.importNote("NTES2345", outcomes);
     yield* f.importNote("NTES3456", outcomes);
     expect(f.notes()).toHaveLength(2);
+    // The store kept nothing, and the batch still rendered the excerpt once.
     expect(f.entries.size).toBe(0);
     expect(f.render).toHaveBeenCalledTimes(1);
-    const imageNames = yield* Effect.promise(() => f.imageNames());
-    expect(imageNames).toHaveLength(1);
+    expect(yield* Effect.promise(() => f.imageNames())).toHaveLength(1);
   }),
 );
 
@@ -316,6 +333,7 @@ it.effect(
       yield* Effect.all([f.importNote("NTES2345"), f.importNote("NTES3456")], {
         concurrency: "unbounded",
       });
+      // Separate imports are separate batches: each resolves its own excerpt.
       expect(f.render).toHaveBeenCalledTimes(2);
       expect(f.scopes).toHaveLength(2);
       expect(f.scopes[0]).not.toBe(f.scopes[1]);

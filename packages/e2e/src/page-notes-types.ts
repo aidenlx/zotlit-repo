@@ -1,3 +1,4 @@
+import type { PDFFileView, PDFViewerHost, PDFViewerController } from "obsidian";
 export interface FrameRecord {
   frames: number;
   maxFrameGapMs: number;
@@ -23,12 +24,33 @@ declare module "./page-helpers.ts" {
   }
 }
 
-export type PagePdfReaderView =
-  import("@zotlit/pdf-reader/obsidian").PdfReaderView;
+/** PDF.js host fields used by desktop gestures in addition to the plugin seam. */
+export interface PagePdfView extends PDFFileView {
+  viewer: PagePdfViewerHost;
+}
+interface PagePdfViewerHost extends PDFViewerHost {
+  child: PagePdfController;
+}
+interface PagePdfController extends PDFViewerController {
+  getPage(pageNumber: number):
+    | (import("obsidian").PDFPageView & {
+        reset(): void;
+        draw(): Promise<void>;
+      })
+    | undefined;
+  pdfViewer: NonNullable<
+    import("obsidian").PDFViewerController["pdfViewer"]
+  > & {
+    pdfViewer: {
+      container: HTMLElement;
+      currentPageNumber: number;
+      pagesCount: number;
+    };
+  };
+}
 
+/** Electron BrowserWindow methods used to show a background vault. */
 export interface BackgroundWindow {
-  getNativeWindowHandle(): Buffer;
-  show(): void;
   showInactive(): void;
   isMinimized(): boolean;
   blur(): void;

@@ -10,13 +10,23 @@ import {
 
 import { lookupObservation } from "#__fixtures__/citation-index/citation-lookup.ts";
 
-const { editorMode, parseState, tokenClassNodeProp, lineClassNodeProp } =
+const { livePreview, parseState, tokenClassNodeProp, lineClassNodeProp } =
   vi.hoisted(() => ({
-    editorMode: { livePreview: true },
+    livePreview: vi.fn(() => true),
     parseState: { behind: false, footnote: true },
     tokenClassNodeProp: {},
     lineClassNodeProp: {},
   }));
+
+vi.mock(
+  "@zotlit/obsidian-kit/editor-decoration.ts",
+  async (importOriginal) => ({
+    ...(await importOriginal<
+      typeof import("@zotlit/obsidian-kit/editor-decoration.ts")
+    >()),
+    livePreviewOf: livePreview,
+  }),
+);
 
 vi.mock("@codemirror/language", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@codemirror/language")>();
@@ -50,17 +60,12 @@ vi.mock("obsidian", async (importOriginal) => {
       create: () => ({ file: { path: "note.md" } }),
       update: (value) => value,
     }),
-    editorLivePreviewField: StateField.define({
-      create: () => editorMode.livePreview,
-      update: (value) => value,
-    }),
   };
 });
 
 import type { DocumentCitations } from "#obsidian/citation-text/present.ts";
-import { editorInfoField, editorLivePreviewField } from "obsidian";
+import { editorInfoField } from "obsidian";
 
-import { themeHook } from "@zotlit/plugin-kernel/theme-hooks.ts";
 import type { Held } from "@zotlit/plugin-services/core/query-client/service.ts";
 
 import { citekeyEditorExtension } from "./extension.ts";
@@ -113,7 +118,6 @@ it.each([
         doc,
         extensions: [
           editorInfoField,
-          editorLivePreviewField,
           citekeyEditorExtension({
             open: () => undefined,
             showPopover: () => undefined,
@@ -134,14 +138,14 @@ it.each([
     }),
     { [Symbol.dispose]: () => view.destroy() },
   );
-  const drawn = view.dom.querySelector(`.${themeHook.citation}`);
-  expect(drawn?.matches(".cm-footref")).toBe(true);
+  const drawn = view.dom.querySelector(".zt-citation");
+  expect(drawn?.classList.contains("cm-footref")).toBe(true);
 
   prepare(view);
   view.dispatch({
     changes: { from: 0, insert: "x" },
   });
 
-  expect(view.dom.querySelector(`.${themeHook.citation}`)).toBe(drawn);
-  expect(drawn?.matches(".cm-footref")).toBe(true);
+  expect(view.dom.querySelector(".zt-citation")).toBe(drawn);
+  expect(drawn?.classList.contains("cm-footref")).toBe(true);
 });

@@ -1,3 +1,4 @@
+// Test support: ZoteroReads over `:memory:` fixture databases, for the service and its consumers.
 import * as NodeFileSystem from "@effect/platform-node/NodeFileSystem";
 import { Effect, Layer, Stream } from "effect";
 import type { Scope } from "effect";
@@ -5,59 +6,35 @@ import type { Scope } from "effect";
 import { createFixtureSchema } from "@zotlit/db-testing";
 import { createClient } from "@zotlit/db/client/node";
 import type { NodeDatabaseClient } from "@zotlit/db/client/node";
-import { cannotFail } from "@zotlit/shared/cannot-fail";
 
 import { nodeClient } from "#desktop/node-client.ts";
-import { snapshotRevision } from "#desktop/snapshot-revision.ts";
-import {
-  layerFixtureItemSearch,
-  withSearchTokenizer,
-} from "./full-text-search.ts";
 import { testReads } from "./reads.ts";
 import type { TestReads } from "./reads.ts";
 import { layerRcRef } from "#worker/connection.ts";
 import type { Connection, ConnectionOpener } from "#worker/connection.ts";
 import type { HandlersOptions } from "#worker/handlers.ts";
 import { makeInProcessClient } from "#worker/in-process.ts";
-import type { FileReadsConfig, ZoteroReadsClient } from "#contract/rpc.ts";
+import type { ZoteroReadsClient } from "#contract/rpc.ts";
 import type { SnapshotId } from "#contract/rpc.ts";
 
+/**
+ * The handler layer on this runtime over `connection` and the Node file
+ * system, for the caller's scope.
+ */
 export const inProcessClient = Effect.fnUntraced(function* (
   connection: Layer.Layer<Connection>,
-  options?: Partial<HandlersOptions>,
-  config?: FileReadsConfig,
+  options?: HandlersOptions,
 ): Effect.fn.Return<ZoteroReadsClient, never, Scope.Scope> {
   const services = yield* Layer.build(
     Layer.merge(connection, NodeFileSystem.layer),
   );
-  const client = yield* Effect.provideContext(
-    makeInProcessClient({
-      snapshotRevision,
-      ...options,
-      itemSearch: options?.itemSearch ?? layerFixtureItemSearch,
-    }),
-    services,
-  );
-  if (config)
-    yield* client
-      .Configure(config)
-      .pipe(cannotFail("The fixture configures the database that it opened"));
-  return client;
+  return yield* Effect.provideContext(makeInProcessClient(options), services);
 });
 
-export function fileConfig(
-  databasePath: string,
-  sourceId: string | null,
-): FileReadsConfig {
-  return {
-    databasePath,
-    sourceId,
-    readMode: "auto",
-    autoRefresh: false,
-    logLevel: null,
-  };
-}
-
+/**
+ * An opener over fresh `:memory:` fixture databases. Open #N runs `seed(N)`;
+ * a `null` seed fails that open. `log` records opens and closes in order.
+ */
 export function memoryOpener(seed: (open: number) => string | null) {
   const log: string[] = [];
   let opened = 0;
@@ -65,11 +42,8 @@ export function memoryOpener(seed: (open: number) => string | null) {
     const id = ++opened;
     const sql = seed(id);
     if (sql === null) throw new Error(`source #${id} is not readable`);
-    const client: NodeDatabaseClient = createClient(":memory:", {
-      connection: { allowExtension: true },
-    });
+    const client: NodeDatabaseClient = createClient(":memory:");
     const sqlite = client.$client;
-    withSearchTokenizer(sqlite);
     createFixtureSchema(sqlite);
     sqlite.exec(sql);
     const close = sqlite.close.bind(sqlite);
@@ -83,9 +57,14 @@ export function memoryOpener(seed: (open: number) => string | null) {
   return { open, log };
 }
 
+/**
+ * An opener that serves `client` itself, for a fixture that also reads the
+ * client directly. The connection leaves `client` open; its owner closes it.
+ */
 export function sharedClientOpener(
   client: NodeDatabaseClient,
 ): ConnectionOpener {
+  // The connection closes `$client` on release; queries never read it.
   const shared = Object.create(client, {
     $client: { value: { close() {} } },
   }) as NodeDatabaseClient;
@@ -93,32 +72,38 @@ export function sharedClientOpener(
 }
 
 export interface InProcessReadsOptions {
+  /** Lets a test observe or gate the client its consumers call. */
   wrap?: (client: ZoteroReadsClient) => ZoteroReadsClient;
+  /** The client opens once this settles. */
   opening?: Promise<void>;
-  handlers?: Partial<HandlersOptions>;
-  config?: FileReadsConfig;
+  /** Options for the handler layer. */
+  handlers?: HandlersOptions;
 }
 
+/** A {@link TestReads} on the in-process adapter over `opener`. */
 export function inProcessReadsService(
   opener: ConnectionOpener,
   {
     wrap = (client) => client,
     opening = Promise.resolve(),
     handlers,
-    config,
   }: InProcessReadsOptions = {},
 ): TestReads {
   return testReads(
     Effect.andThen(
       Effect.promise(() => opening),
-      Effect.map(
-        inProcessClient(layerRcRef(opener), handlers, config),
-        (client) => wrap(client),
+      Effect.map(inProcessClient(layerRcRef(opener), handlers), (client) =>
+        wrap(client),
       ),
     ),
   );
 }
 
+/**
+ * A reads stand-in whose `state` the test sets. Its reads run on the
+ * in-process adapter over an empty `:memory:` fixture database, so a suite
+ * that stubs the `@zotlit/db` queries answers through the real handlers.
+ */
 export function stubbedReads(): Pick<
   TestReads,
   "reads" | "ready" | "acquireRead"
@@ -138,11 +123,30 @@ export function stubbedReads(): Pick<
   };
 }
 
+/**
+ * `service` with `state` fixed, for a suite that tests a consumer's state
+ * gate. Every other member is the service's own.
+ */
+export function withState<S extends TestReads>(
+  service: S,
+  state: import("#client/service.ts").ZoteroReadsState["state"],
+): S {
+  return Object.assign(service, {
+    current: Effect.map(service.current, (current) => ({ ...current, state })),
+  });
+}
+
+/** One recorded call: the operation and the payload it carried. */
 export interface RecordedCall {
   readonly operation: string;
   readonly payload: Readonly<Record<string, unknown>>;
 }
 
+/**
+ * A `wrap` for {@link inProcessReadsService} that records the payload of each
+ * call to `operations` in `calls`, and each Snapshot id the client opens in
+ * `snapshots`.
+ */
 export function recordCalls(operations: readonly (keyof ZoteroReadsClient)[]): {
   wrap: (client: ZoteroReadsClient) => ZoteroReadsClient;
   calls: RecordedCall[];
@@ -176,22 +180,27 @@ export function recordCalls(operations: readonly (keyof ZoteroReadsClient)[]): {
         return call(payload, options);
       };
     }
-    return wrapped as ZoteroReadsClient;
+    return wrapped as unknown as ZoteroReadsClient;
   };
   return { wrap, calls, snapshots };
 }
 
+/** A regular Item {@link seedWorksSql} writes into My Library. */
 export interface SeededWork {
   readonly itemID: number;
   readonly key: string;
+  /** My Library (1) when omitted; seed any other library's rows first. */
   readonly libraryID?: number;
+  /** One of {@link SEEDED_ITEM_TYPES}; a journal article when omitted. */
   readonly itemType?: (typeof SEEDED_ITEM_TYPES)[number];
   readonly title?: string;
   readonly citationKey?: string;
   readonly date?: string;
+  /** Authors as `[firstName, lastName]`, in order. */
   readonly creators?: readonly (readonly [string, string])[];
 }
 
+/** An Attachment {@link seedWorksSql} hangs from a seeded Item. */
 export interface SeededAttachment {
   readonly itemID: number;
   readonly key: string;
@@ -200,12 +209,19 @@ export interface SeededAttachment {
   readonly linkMode: number;
 }
 
+/** The regular item types {@link seedWorksSql} declares, by type id from 1. */
 const SEEDED_ITEM_TYPES = ["journalArticle", "letter", "book"] as const;
+/** The item type id {@link seedWorksSql} gives Attachments. */
 export const ATTACHMENT_TYPE_ID = 99;
 const SEEDED_FIELD_IDS = { title: 10, citationKey: 11, date: 12 } as const;
 
 const quoteSql = (value: string) => `'${value.replaceAll("'", "''")}'`;
 
+/**
+ * SQL for a fixture database (after `createFixtureSchema`) holding My Library
+ * with `works` and `attachments` beneath them, for a suite that reads works
+ * through ZoteroReads over seeded rows.
+ */
 export function seedWorksSql(
   works: readonly SeededWork[],
   attachments: readonly SeededAttachment[] = [],
@@ -226,6 +242,10 @@ export function seedWorksSql(
   ].join("\n");
 }
 
+/**
+ * SQL that adds `works` and `attachments` to a database {@link seedWorksSql}
+ * seeded. Row ids derive from each Item's id, so works added apart never clash.
+ */
 export function worksSql(
   works: readonly SeededWork[],
   attachments: readonly SeededAttachment[] = [],
@@ -266,6 +286,7 @@ export function worksSql(
   return sql.join("\n");
 }
 
+/** SQL that removes every work and attachment {@link worksSql} added. */
 export const CLEAR_WORKS_SQL = `
   delete from itemAttachments;
   delete from itemCreators;
@@ -275,6 +296,11 @@ export const CLEAR_WORKS_SQL = `
   delete from items;
 `;
 
+/**
+ * SQL for a fixture database whose user library holds one journal article per
+ * key: "A study of nothing" (2020) by Ann Zeta, account user 1. Every key
+ * names the same work, for a suite that cites works by Indexed Key.
+ */
 export function citedWorkSeed(keys: readonly string[]): string {
   const items = keys
     .map(

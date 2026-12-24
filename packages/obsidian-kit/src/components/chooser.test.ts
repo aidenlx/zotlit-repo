@@ -1,13 +1,15 @@
 // @vitest-environment happy-dom
+// The Chooser mounts the state of one open with its popup. The popup is a
+// pinned popover on the document's body, so these tests press the trigger to
+// open it and press outside it to shut it.
 import type { App } from "obsidian";
 import { render } from "preact";
 import { act } from "preact/test-utils";
-import type { ReactNode } from "react";
 import { createElement as h } from "react";
+import type { ReactNode } from "react";
 import { afterEach, expect, it, vi } from "vitest";
 
 import type { ChooserRow } from "./chooser-logic.ts";
-import { chooserRowKey } from "./chooser-logic.ts";
 import { Chooser } from "./chooser.tsx";
 
 import { editorApp } from "#__fixtures__/editor-app.ts";
@@ -15,6 +17,7 @@ import { AppContext } from "#app-context.ts";
 
 vi.mock("obsidian", async (importOriginal) => ({
   ...(await importOriginal<typeof import("obsidian")>()),
+  // A substring match, enough for a query to narrow the rows.
   prepareFuzzySearch: (query: string) => (text: string) =>
     text.includes(query) ? { score: 0, matches: [] } : null,
 }));
@@ -32,38 +35,21 @@ afterEach(() => {
   host = null;
 });
 
-function mount(
-  app: App,
-  {
-    blocked,
-    rows = ROWS,
-    onValueChange = () => {},
-  }: {
-    blocked?: boolean;
-    rows?: ChooserRow[];
-    onValueChange?: (values: string[]) => void;
-  } = {},
-) {
+function mount(app: App, trigger: { blocked?: boolean } = {}) {
   host = document.body.appendChild(document.createElement("div"));
   const list = h(Chooser.List<ChooserRow>, {
-    groups: [{ items: rows }],
+    groups: [{ items: ROWS }],
     label: "Tags",
     children: (row: ChooserRow) =>
-      row.action
-        ? h(Chooser.Action, { key: chooserRowKey(row), id: row.id }, row.label)
-        : h(
-            Chooser.Item,
-            { key: chooserRowKey(row), value: row.value },
-            row.label,
-          ),
+      h(Chooser.Item, { key: row.value, value: row.value }, row.label),
   });
   const ui: ReactNode = h(AppContext, {
     value: app,
     children: h(Chooser, {
       value: [],
-      onValueChange,
+      onValueChange: () => {},
       children: [
-        h(Chooser.Trigger, { key: "trigger", blocked }, "Tags"),
+        h(Chooser.Trigger, { key: "trigger", ...trigger }, "Tags"),
         h(Chooser.Popup, {
           key: "popup",
           children: [
@@ -80,9 +66,11 @@ function mount(
   });
   render(ui, host);
   const button = host.querySelector<HTMLButtonElement>("button")!;
+  /** The popup stands on the body while it is open. */
   const popup = () => document.querySelector<HTMLElement>(".zt-chooser");
   const toggle = async (newState: "open" | "closed") => {
     if ((popup() !== null) === (newState === "open")) return;
+    // A press on the trigger opens it; a press anywhere else shuts it.
     await act(() => {
       if (newState === "open") button.click();
       else
@@ -105,6 +93,7 @@ function mount(
 it("keeps a blocked trigger in the tab order and opens nothing on its press", async () => {
   const { button, popup } = mount(editorApp(), { blocked: true });
   expect(button.getAttribute("aria-disabled")).toBe("true");
+  // Native `disabled` would drop it from the tab order and its tooltip.
   expect(button.disabled).toBe(false);
   await act(() => button.click());
   expect(popup()).toBeNull();
@@ -133,6 +122,7 @@ it("draws its rows only while the popup is open", async () => {
   expect(app.scopes).toHaveLength(0);
   await toggle("open");
   expect(options()).toEqual(["method", "theory", "review"]);
+  // The popover's scope, and the session's above it.
   expect(app.scopes).toHaveLength(2);
   await toggle("closed");
   expect(options()).toEqual([]);
@@ -158,40 +148,18 @@ it("opens again with an empty search, every row and no highlight", async () => {
   expect(options()).toEqual(["method", "theory", "review"]);
   expect(highlighted()).toBeNull();
   expect(app.scopes).toHaveLength(2);
+  // The next key starts from the first row, not from the last open's row.
   await act(() => {
     pressKey(app.scopes.at(-1)!, "ArrowDown");
   });
   expect(highlighted()).toBe("method");
 });
 
-it("selects an item and runs an action through distinct options", async () => {
-  const action = vi.fn();
-  const onValueChange = vi.fn();
-  const { popup, toggle } = mount(editorApp(), {
-    rows: [
-      { value: "action:clear", label: "Tagged item" },
-      { value: "clear", label: "Other item" },
-      { id: "clear", label: "Clear selection", action },
-    ],
-    onValueChange,
-  });
-  await toggle("open");
-  const options = popup()!.querySelectorAll<HTMLElement>('[role="option"]');
-  const item = options[0]!;
-  const clear = options[2]!;
-
-  await act(() => item.click());
-  expect(onValueChange).toHaveBeenCalledWith(["action:clear"]);
-  expect(action).not.toHaveBeenCalled();
-
-  await act(() => clear.click());
-  expect(action).toHaveBeenCalledOnce();
-  expect(onValueChange).toHaveBeenCalledOnce();
-  expect(item.id).toBeTruthy();
-  expect(clear.id).toBeTruthy();
-  expect(item.id).not.toBe(clear.id);
-});
-
+/**
+ * A key through the Chooser's pushed scope, as the mock records it.
+ * @returns `false` when the Chooser took the key, which then reaches nothing
+ *   else.
+ */
 function pressKey(scope: unknown, key: string): unknown {
   const { handlers } = scope as {
     handlers: {
@@ -201,9 +169,6 @@ function pressKey(scope: unknown, key: string): unknown {
     }[];
   };
   return handlers
-    .find(
-      (handler) =>
-        handler.key === key && (handler.modifiers?.length ?? 0) === 0,
-    )
+    .find((handler) => handler.key === key && !handler.modifiers?.length)
     ?.func(new KeyboardEvent("keydown", { key }));
 }

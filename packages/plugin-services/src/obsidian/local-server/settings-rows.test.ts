@@ -1,5 +1,6 @@
 import type { Settings } from "#core/settings/schema.ts";
 import type { SettingTabContext } from "#obsidian/setting-tab/context.ts";
+// @vitest-environment happy-dom
 import { expect, it } from "@effect/vitest";
 import { Context, Effect, Stream } from "effect";
 import type { SettingDefinitionItem } from "obsidian";
@@ -33,8 +34,12 @@ const setup = Effect.fnUntraced(function* ({ settings = {} }: Options = {}) {
       }),
     ),
   );
+  // No feature fills the hosted-services slot here: the Template Workbench's
+  // test covers the rows it gives.
   const ctx = stubService<SettingTabContext>("SettingTabContext", {
     tab: (yield* scopedSettingTab(services)).tab,
+    webWorkbenchEnabled: true,
+    slot: () => [],
   });
   return localServerItems(ctx);
 });
@@ -51,8 +56,8 @@ it.effect(
     Effect.gen(function* () {
       const items = yield* setup({ settings: { "server.enabled": false } });
 
-      const [listener, ...rest] = items;
+      const [listener, ...hosted] = items;
       expect(visible(listener!)).toBe(true);
-      expect(rest.map(visible)).toEqual(rest.map(() => false));
+      expect(hosted.map(visible)).toEqual(hosted.map(() => false));
     }),
 );

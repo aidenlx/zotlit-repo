@@ -1,4 +1,5 @@
-import { Effect, Schema } from "effect";
+// One annotation insertion: render, commit, and return its operation outcome.
+import { Effect } from "effect";
 
 import type {
   AnnotationInsertOutcome,
@@ -7,6 +8,7 @@ import type {
 } from "@zotlit/annotations/obsidian/annot-view/note-actions.ts";
 import { AnnotationRepository } from "@zotlit/annotations/obsidian/annotation-repository/service.ts";
 import type { AnnotationRecord } from "@zotlit/annotations/obsidian/annotation-repository/service.ts";
+import { annotationMarkupFields } from "@zotlit/db";
 import { withLogCategory } from "@zotlit/plugin-kernel/effect-log.ts";
 import * as m from "@zotlit/plugin-messages/messages.ts";
 import { ZoteroPref } from "@zotlit/plugin-services/core/zotero-pref/service.ts";
@@ -23,11 +25,12 @@ function fallbackText(annotation: AnnotationRecord): string {
   const key = parseIndexedKey(annotation.key);
   const parent = parseIndexedKey(annotation.parentKey);
   return (
-    annotation.text ??
+    annotationMarkupFields(annotation).text ??
     `${m.excerpt_image_unavailable()}${key && parent ? ` [Zotero](${annotationOpenUri({ annotationKey: key.key, attachmentKey: parent.key, groupID: key.groupID, pageLabel: annotation.pageLabel })})` : ""}`
   );
 }
 
+/** The captured destination cancels the read and render before any text is committed. */
 export const commitAnnotation = Effect.fn("AnnotationNoteActions.insert")(
   function* (options: AnnotationInsertRequest) {
     const { target, notePath, placement } = options;
@@ -72,11 +75,14 @@ export const commitAnnotation = Effect.fn("AnnotationNoteActions.insert")(
     let outcome: AnnotationInsertOutcome;
     if (result.kind === "error") {
       const { error } = result;
-      if (Schema.is(ProfileAnnotationError)(error))
+      if (error instanceof ProfileAnnotationError)
         outcome = {
           kind: "profile-error",
           error,
-          landed: target.commit(annotation.text ?? annotation.key, placement),
+          landed: target.commit(
+            annotationMarkupFields(annotation).text ?? annotation.key,
+            placement,
+          ),
         };
       else {
         yield* Effect.logWarning("Annotation insert failed").pipe(

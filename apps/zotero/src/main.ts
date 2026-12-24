@@ -1,15 +1,15 @@
 import { DEV_READY_FILE_NAME } from "./constant.ts";
-import type { BootstrapReason } from "./lib/bootstrap-reasons.ts";
 import { BOOTSTRAP_REASONS } from "./lib/bootstrap-reasons.ts";
+import type { BootstrapReason } from "./lib/bootstrap-reasons.ts";
 import { attachFluentToWindow } from "./lib/l10n.ts";
 import { logger, setupLogging } from "./lib/logger.ts";
 import { registerMenus } from "./menus/index.ts";
-import type { NoteStatus } from "./note-status/index.ts";
 import { registerNoteStatus } from "./note-status/index.ts";
+import type { NoteStatus } from "./note-status/index.ts";
 import { registerNotify } from "./notify/index.ts";
 import { registerPrefPane } from "./prefs/index.ts";
-import type { DatabaseStatus } from "./status/index.ts";
 import { registerDatabaseStatus } from "./status/index.ts";
+import type { DatabaseStatus } from "./status/index.ts";
 
 export interface PluginData {
   id: string;
@@ -17,6 +17,12 @@ export interface PluginData {
   rootURI: string;
 }
 
+/**
+ * Subsystems are registered against `#stack` and torn down LIFO.
+ *
+ * The Database Status subsystem owns one hand-injected control per main
+ * window. Other registered UI surfaces remain app-global.
+ */
 export class ZotLitZotero {
   readonly #data: PluginData;
   #stack: AsyncDisposableStack | null = null;
@@ -31,6 +37,11 @@ export class ZotLitZotero {
     const stack = new AsyncDisposableStack();
     this.#stack = stack;
     void stack.use(await setupLogging());
+    // Plugin-FTL → window binding doesn't happen automatically. At
+    // first-startup the main window typically isn't open yet so this loop
+    // is empty and `onMainWindowLoad` handles it; on runtime
+    // install/enable the window is already open and would otherwise miss
+    // its FTL link until the next restart.
     for (const win of Zotero.getMainWindows()) {
       attachFluentToWindow(win);
     }
@@ -64,6 +75,10 @@ export class ZotLitZotero {
   onMainWindowLoad(window: Window): void {
     attachFluentToWindow(window);
     this.#noteStatus?.attachWindow(window);
+    this.#databaseStatus?.attachWindow(window);
+  }
+
+  onLibraryViewLoad(window: Window): void {
     this.#databaseStatus?.attachWindow(window);
   }
 

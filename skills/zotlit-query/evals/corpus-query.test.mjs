@@ -7,15 +7,11 @@ import { createRequire } from "node:module";
 import { join, resolve } from "node:path";
 import test from "node:test";
 
+import { buildFixture, getFixtureLayout } from "@zotlit/scripts/fixture";
+
 import { validate } from "./check.mjs";
 
 const repo = resolve(import.meta.dirname, "../../..");
-const requireScripts = createRequire(
-  join(repo, "packages/scripts/package.json"),
-);
-const { buildFixture, getFixtureLayout } = await import(
-  requireScripts.resolve("@zotlit/scripts/fixture")
-);
 const requireQuery = createRequire(
   join(repo, "packages/item-query/package.json"),
 );
@@ -165,6 +161,7 @@ await test("every case oracle matches a real query over the seeded Fixture", asy
           },
         };
         assert.deepEqual(validate(name, envelope, { runRoot: root }), []);
+        // A grouped count is of records; element groups can overlap.
         assert.equal(
           result.groups ? result.totalCount : result.returnedCount,
           spec.count,

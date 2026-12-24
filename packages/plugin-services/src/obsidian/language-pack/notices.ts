@@ -1,19 +1,27 @@
+// UI seam for the Language Pack: the startup consent notice and the download
+// toast shared by every Install button.
+import { Effect, Fiber, Layer, Option, Schema, Stream } from "effect";
 import type { Exit } from "effect";
-import { Effect, Fiber, FiberSet, Layer, Option, Schema, Stream } from "effect";
 
+import { BaseNotice } from "@zotlit/obsidian-kit/notice.ts";
 import { Notifier, reportProgress } from "@zotlit/obsidian-kit/notifier.ts";
 import type { NoticeHandle } from "@zotlit/obsidian-kit/notifier.ts";
 import { logAndContinue } from "@zotlit/plugin-kernel/effect-log.ts";
 import * as m from "@zotlit/plugin-messages/messages.ts";
 
+import { LanguagePack } from "./service.ts";
 import type {
   LanguagePackInstallError,
   LanguagePackRestartNotice,
 } from "./service.ts";
-import { LanguagePack } from "./service.ts";
 
+/** The restart notice matters more than a transient toast, so it lingers. */
 const RESTART_NOTICE_DURATION = "10 seconds";
 
+/**
+ * An install failure with the copy its toast shows; `cause` is the failure,
+ * which the toast logs.
+ */
 class LanguagePackInstallCopy extends Schema.TaggedError<
   LanguagePackInstallCopy,
   { readonly brand: unique symbol }
@@ -23,16 +31,19 @@ class LanguagePackInstallCopy extends Schema.TaggedError<
 }) {}
 
 const failWithCopy = (message: string, cause: LanguagePackInstallError) =>
-  Effect.fail(LanguagePackInstallCopy.make({ message, cause }));
+  Effect.fail(new LanguagePackInstallCopy({ message, cause }));
 
-const downloadFailedCopy = (plugin: string, cause: LanguagePackInstallError) =>
+const downloadFailedCopy = (cause: LanguagePackInstallError) =>
   failWithCopy(
-    m.notice_language_pack_download_failed({ plugin, message: cause.message }),
+    m.notice_language_pack_download_failed({ message: cause.message }),
     cause,
   );
 
+/**
+ * Report an install behind the download toast: loading while the download
+ * runs, then the restart notice or the failure.
+ */
 const reportInstall = (
-  plugin: string,
   outcome: Effect.Effect<
     Exit.Exit<LanguagePackRestartNotice, LanguagePackInstallError>
   >,
@@ -41,31 +52,41 @@ const reportInstall = (
     Effect.flatten(outcome).pipe(
       Effect.catchTag(
         "LanguagePackDownloadFailed",
+        // A pack from a newer lineage than this build reads is a
+        // plugin-version problem, not a transport one, so it names the fix
+        // instead of the error.
         (error) =>
           error.updateNeeded
-            ? failWithCopy(
-                m.notice_language_pack_update_needed({ plugin }),
-                error,
-              )
-            : downloadFailedCopy(plugin, error),
-        (error) => downloadFailedCopy(plugin, error),
+            ? failWithCopy(m.notice_language_pack_update_needed(), error)
+            : downloadFailedCopy(error),
+        (error) => downloadFailedCopy(error),
       ),
       Effect.exit,
     ),
     {
-      loading: m.notice_language_pack_downloading({ plugin }),
-      success: m.notice_language_pack_restart({ plugin }),
+      loading: m.notice_language_pack_downloading(),
+      success: m.notice_language_pack_restart(),
       error: (error) => (Error.isError(error) ? error.message : String(error)),
       successDuration: RESTART_NOTICE_DURATION,
     },
   );
 
+/**
+ * Install the Language Pack behind the download toast. A call while a
+ * download is in flight reports that download.
+ */
 export const toastLanguagePackInstall = Effect.gen(function* () {
   const pack = yield* LanguagePack;
+  // Started once: the toast awaits it again after its loading delay.
   const install = yield* Effect.forkChild(pack.install);
-  yield* reportInstall(pack.plugin, Fiber.await(install));
+  yield* reportInstall(Fiber.await(install));
 }).pipe(Effect.withSpan("LanguagePackNotices.toastInstall"));
 
+/**
+ * What startup shows: the consent notice while the pack is offered, or the
+ * toast of the consented refresh startup began, also when that refresh ended
+ * before this layer built. The toast and the notice end with the layer.
+ */
 export const layerLanguagePackNotices: Layer.Layer<
   never,
   never,
@@ -74,42 +95,53 @@ export const layerLanguagePackNotices: Layer.Layer<
   Effect.gen(function* () {
     const pack = yield* LanguagePack;
     if (Option.isSome(pack.refresh)) {
-      yield* Effect.forkScoped(reportInstall(pack.plugin, pack.refresh.value));
+      yield* Effect.forkScoped(reportInstall(pack.refresh.value));
     } else if ((yield* pack.situation).kind === "offered") {
       yield* showInstallOffer;
     }
   }),
 );
 
+/**
+ * The startup consent notice. It hides once the pack leaves `offered`, so
+ * installing from the settings tab hides it too and the two entry points onto
+ * the same download never disagree about whether it is still offered.
+ */
 const showInstallOffer = Effect.gen(function* () {
   const pack = yield* LanguagePack;
   const notifier = yield* Notifier;
-  const run = yield* FiberSet.makeRuntime<LanguagePack | Notifier>();
+  const scope = yield* Effect.scope;
+  const run = Effect.runForkWith(
+    yield* Effect.context<LanguagePack | Notifier>(),
+  );
   const notice: NoticeHandle = yield* notifier.show(
-    {
-      title: m.notice_language_pack_install({
-        plugin: pack.plugin,
-        language: pack.endonym,
-      }),
-      actions: [
-        {
-          label: m.notice_language_pack_decline_action(),
-          run: () => {
+    BaseNotice.render((renderer) => {
+      renderer.setTitle(
+        m.notice_language_pack_install({ language: pack.endonym }),
+      );
+      renderer.addAction((button) => {
+        button
+          .setButtonText(m.notice_language_pack_decline_action())
+          .onClick(() => {
             run(
-              pack.decline.pipe(
-                logAndContinue("Language Pack decline failed", "i18n"),
+              Effect.forkIn(
+                pack.decline.pipe(
+                  logAndContinue("Language Pack decline failed", "i18n"),
+                ),
+                scope,
               ),
             );
-          },
-        },
-        {
-          label: m.notice_language_pack_install_action(),
-          run: () => {
-            run(toastLanguagePackInstall);
-          },
-        },
-      ],
-    },
+          });
+      });
+      renderer.addAction((button) => {
+        button
+          .setButtonText(m.notice_language_pack_install_action())
+          .setCta()
+          .onClick(() => {
+            run(Effect.forkIn(toastLanguagePackInstall, scope));
+          });
+      });
+    }),
     { duration: 0 },
   );
   yield* Effect.addFinalizer(() => notice.hide);

@@ -1,4 +1,6 @@
-import type { Effect, ManagedRuntime } from "effect";
+// Builds the plugin's Effect runtime over a host's composition, and the
+// values its features' hooks and the debug surface read.
+import type { ManagedRuntime } from "effect";
 
 import { cliRunner } from "@zotlit/obsidian-kit/cli-command.ts";
 import type { CliRunner } from "@zotlit/obsidian-kit/cli-command.ts";
@@ -17,20 +19,19 @@ import type {
 import type { LanguagePackStartup } from "@zotlit/plugin-services/obsidian/language-pack/service.ts";
 import { PluginSettings } from "@zotlit/plugin-services/obsidian/settings/service.ts";
 
-import type { HostDeclaration } from "./compose.ts";
 import { pluginGraph } from "./compose.ts";
+import type { HostDeclaration } from "./compose.ts";
 import type {
   Feature,
   FeatureContext,
   HandlesOf,
-  ServiceGroup,
   ShellPluginInstance,
 } from "./feature.ts";
-import { shellProvided } from "./feature.ts";
 import { makeGraphBuilt } from "./graph-built.ts";
 
+/** The values the shell itself gives the debug surface. */
 export interface ShellHandles {
-  readonly runtime: ManagedRuntime.ManagedRuntime<never, never>;
+  readonly runtime: ManagedRuntime.ManagedRuntime<any, never>;
   readonly bridge: EffectBridge;
   readonly runCli: CliRunner;
   readonly settings: PluginSettings["Service"];
@@ -40,15 +41,35 @@ export interface ShellHandles {
   readonly viewRegistry: ViewRegistry["Service"];
 }
 
-export type ShellServices<F extends readonly Feature[]> = ShellHandles &
-  HandlesOf<F>;
+/** The debug surface of a host over `F`: the shell's values and each feature's handles. */
+export type ShellServices<F extends readonly Feature<any, any, any>[]> =
+  ShellHandles & HandlesOf<F>;
 
-export interface ShellRuntime<F extends readonly Feature[]> {
+/** A built runtime, its debug surface, and the context the hooks read. */
+export interface ShellRuntime<F extends readonly Feature<any, any, any>[]> {
   readonly services: ShellServices<F>;
   readonly context: FeatureContext;
 }
 
-export async function createShellRuntime<F extends readonly Feature[]>(
+/**
+ * Build the runtime over `host`'s composition and make each feature's
+ * handles, in the host's feature order.
+ *
+ * This function does not own lifecycle. The plugin creates the stack, passes
+ * it here, and moves the stack only after all plugin startup wiring succeeds.
+ * Two entries go on `stack`: the runtime's disposal, before acquisition
+ * starts, and then the CLI runner's abort. Everything the hooks register
+ * after this sits above both, so unload runs the hooks' cleanup first, then
+ * interrupts a running command, and closes the graph last.
+ *
+ * The runtime finishes acquisition first, including each layer's
+ * asynchronous first load, so every value read here has finished acquiring.
+ * A throw anywhere in here leaves the graph on `stack` for the caller's
+ * rollback.
+ */
+export async function createShellRuntime<
+  F extends readonly Feature<any, any, any>[],
+>(
   plugin: ShellPluginInstance,
   stack: AsyncDisposableStack,
   {
@@ -67,12 +88,14 @@ export async function createShellRuntime<F extends readonly Feature[]>(
   await runtime.context();
   built.settle();
   const bridge = effectBridge(runtime);
+  // Above the runtime on the stack, so unload interrupts a command still
+  // running before the services it reads dispose.
   const runCli = cliRunner(
     bridge,
     stack.use(new DisposableAbortController()).signal,
   );
 
-  const handles = new Map<Feature, unknown>();
+  const handles = new Map<Feature<any, any, any>, unknown>();
   const context: FeatureContext = {
     plugin,
     app: plugin.app,
@@ -80,9 +103,8 @@ export async function createShellRuntime<F extends readonly Feature[]>(
     stack,
     runtime,
     bridge,
-    read: <A, R>(effect: Effect.Effect<A, never, R>) =>
-      runtime.runSync(shellProvided(effect)),
-    handlesOf: <H>(feature: Feature<ServiceGroup, unknown, H>): H => {
+    read: (effect) => runtime.runSync(effect),
+    handlesOf: <H>(feature: Feature<any, any, H>): H => {
       if (!handles.has(feature))
         throw new Error(`The host does not compose ${feature.name}`);
       return handles.get(feature) as H;
@@ -102,14 +124,24 @@ export async function createShellRuntime<F extends readonly Feature[]>(
   for (const feature of host.features) {
     const value = feature.handles(context);
     made.push(value);
-    for (let named: Feature | undefined = feature; named; named = named.base)
+    // A feature an extension builds on answers with the extension's handles.
+    for (
+      let named: Feature<any, any, any> | undefined = feature;
+      named;
+      named = named.base
+    )
       handles.set(named, value);
   }
   const services = Object.assign({}, shell, ...made) as ShellServices<F>;
   return { services, context };
 }
 
-export function runFeatureHooks<F extends readonly Feature[]>(
+/**
+ * Run each feature's start-up hook in the host's order, and the menu
+ * segments they made in the host's menu order. A segment the menu order
+ * leaves out follows the listed ones, in feature order.
+ */
+export function runFeatureHooks<F extends readonly Feature<any, any, any>[]>(
   host: HostDeclaration<F>,
   context: FeatureContext,
 ): {
@@ -131,6 +163,7 @@ export function runFeatureHooks<F extends readonly Feature[]>(
   };
 }
 
+/** The values of `entries` with `order`'s ids first, in that order. */
 function ordered<A>(entries: Map<string, A>, order: readonly string[]): A[] {
   const listed = order.flatMap((id) => {
     const entry = entries.get(id);

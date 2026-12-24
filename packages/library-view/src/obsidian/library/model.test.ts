@@ -1,38 +1,28 @@
+// Read cancellation, selective reloads and leaf-owned commands on the real view registry.
 import { it } from "@effect/vitest";
-import {
-  Deferred,
-  Effect,
-  Layer,
-  Option,
-  Queue,
-  Stream,
-  SubscriptionRef,
-} from "effect";
+import { Effect, Layer, Option, Stream } from "effect";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
-import * as Atom from "effect/reactivity/Atom";
 import { expect } from "vitest";
 
 import {
   openTargetCommand,
   viewTargetOpener,
-} from "@zotlit/annotations/obsidian/attachment-open/view-opener.ts";
-import { makeViewRunner } from "@zotlit/obsidian-kit/view-runner.ts";
+} from "@zotlit/annotations/desktop/attachment-open/view-opener.ts";
 import { stubService } from "@zotlit/plugin-kernel/__fixtures__/service-stub.ts";
-import type { SearchState } from "@zotlit/plugin-services/obsidian/item-lookup/search-state.ts";
 import { ItemLookup } from "@zotlit/plugin-services/obsidian/item-lookup/service.ts";
-import type { SearchHit } from "@zotlit/plugin-services/obsidian/item-lookup/service.ts";
 import { LibraryScope } from "@zotlit/plugin-services/obsidian/library-scope/service.ts";
 import { PluginSettings } from "@zotlit/plugin-services/obsidian/settings/service.ts";
-import { QueryService } from "@zotlit/query-views/obsidian/item-query/service.ts";
-import type { QueryViewOutcome } from "@zotlit/query-views/worker/item-query/query-view.ts";
-import type { QueryViewRequest } from "@zotlit/query-views/worker/item-query/query-view.ts";
+import type { QueryViewOutcome } from "@zotlit/query-views/desktop/item-query/query-view.ts";
+import type { QueryViewRequest } from "@zotlit/query-views/desktop/item-query/query-view.ts";
+import { QueryService } from "@zotlit/query-views/desktop/item-query/service.ts";
 import { ZoteroReads } from "@zotlit/zotero-reads/client/service.ts";
 import { resolveLibraryScope } from "@zotlit/zotero-reads/contract/library-scope.ts";
 
-import { readOnView, waitForRead } from "./model.ts";
+import { waitForRead } from "./model.ts";
 
 import { makeLibraryHost } from "#__fixtures__/library.ts";
 import { defaults } from "#__fixtures__/settings.ts";
+import { waitFor } from "#__fixtures__/welcome.ts";
 import { itemNodeAtom } from "#desktop/library/atoms.ts";
 import { makeCardModel, patchCard } from "#desktop/library/card-model.ts";
 import { libraryItemCommand } from "#desktop/library/item-actions.ts";
@@ -56,6 +46,7 @@ const EMPTY: QueryViewOutcome = {
     rows: [],
   },
 };
+/** One Item that the Library holds, filed in no Collection. */
 const FILED_NOWHERE: QueryViewOutcome = {
   kind: "result",
   result: {
@@ -76,19 +67,12 @@ const scope = resolveLibraryScope(
   { mode: "all" },
 );
 
-const reach = (count: SubscriptionRef.SubscriptionRef<number>, n: number) =>
-  SubscriptionRef.changes(count).pipe(
-    Stream.filter((value) => value >= n),
-    Stream.take(1),
-    Stream.runDrain,
-  );
-
-it.effect(
+it.live(
   "interrupts a Reading Card read on close and leaves the other leaf reading",
   () =>
     Effect.gen(function* () {
-      const started = yield* Queue.unbounded<string>();
-      const cancelled = yield* Queue.unbounded<string>();
+      const started: string[] = [];
+      const cancelled: string[] = [];
       const host = yield* Effect.acquireDisposable(
         Effect.promise(() =>
           makeLibraryHost({
@@ -96,12 +80,12 @@ it.effect(
               run: (request) =>
                 Effect.promise((signal) => {
                   const key = request.context?.item ?? request.filter ?? "";
-                  Queue.offerUnsafe(started, key);
+                  started.push(key);
                   return new Promise<QueryViewOutcome>((resolve) => {
                     signal.addEventListener(
                       "abort",
                       () => {
-                        Queue.offerUnsafe(cancelled, key);
+                        cancelled.push(key);
                         resolve(EMPTY);
                       },
                       { once: true },
@@ -120,45 +104,45 @@ it.effect(
       yield* Effect.addFinalizer(() => Effect.sync(releaseSecond));
       host.registry.update(first.session, patchCard({ key: "AAAA2345" }));
       host.registry.update(second.session, patchCard({ key: "BBBB2345" }));
-      yield* Queue.takeN(started, 4);
-      releaseFirst();
-      const firstCancelled = yield* Queue.takeN(cancelled, 2);
-      expect(firstCancelled.every((key) => key.includes("AAAA2345"))).toBe(
-        true,
+      yield* Effect.promise(() =>
+        waitFor(() => expect(started).toHaveLength(4)),
       );
+      releaseFirst();
+      yield* Effect.promise(() =>
+        waitFor(() => expect(cancelled).toHaveLength(2)),
+      );
+      expect(cancelled.every((key) => key.includes("AAAA2345"))).toBe(true);
       releaseSecond();
-      yield* Queue.takeN(cancelled, 2);
-      expect(Queue.sizeUnsafe(started)).toBe(0);
-      expect(Queue.sizeUnsafe(cancelled)).toBe(0);
+      yield* Effect.promise(() =>
+        waitFor(() => expect(cancelled).toHaveLength(4)),
+      );
     }),
 );
 
-it.effect(
+it.live(
   "interrupts the search that a new target replaces and the search its leaf closes",
   () =>
     Effect.gen(function* () {
-      const started = yield* Queue.unbounded<string>();
-      const cancelled = yield* Queue.unbounded<string>();
+      const started: string[] = [];
+      const cancelled: string[] = [];
       const host = yield* Effect.acquireDisposable(
         Effect.promise(() =>
           makeLibraryHost({
             services: Layer.mock(ItemLookup, {
-              openSession: Effect.succeed({
-                search: (words: string) =>
-                  Effect.promise<SearchHit[]>((signal) => {
-                    Queue.offerUnsafe(started, words);
-                    return new Promise((resolve) =>
-                      signal.addEventListener(
-                        "abort",
-                        () => {
-                          Queue.offerUnsafe(cancelled, words);
-                          resolve([]);
-                        },
-                        { once: true },
-                      ),
-                    );
-                  }),
-              }),
+              search: (words) =>
+                Effect.promise((signal) => {
+                  started.push(words);
+                  return new Promise((resolve) =>
+                    signal.addEventListener(
+                      "abort",
+                      () => {
+                        cancelled.push(words);
+                        resolve([]);
+                      },
+                      { once: true },
+                    ),
+                  );
+                }),
             }),
           }),
         ),
@@ -173,8 +157,9 @@ it.effect(
           request: { node: { kind: "recent" }, scope: { mode: "all" } },
         }),
       );
-      const item = yield* Queue.take(started);
-      expect(item).toBe("first");
+      yield* Effect.promise(() =>
+        waitFor(() => expect(started).toEqual(["first"])),
+      );
       host.registry.update(
         model.session,
         patchSearch({
@@ -182,85 +167,25 @@ it.effect(
           request: { node: { kind: "recent" }, scope: { mode: "all" } },
         }),
       );
-      const startedSecond = yield* Queue.take(started);
-      expect(startedSecond).toBe("second");
-      const cancelledFirst = yield* Queue.take(cancelled);
-      expect(cancelledFirst).toBe("first");
+      yield* Effect.promise(() =>
+        waitFor(() => {
+          expect(started).toEqual(["first", "second"]);
+          expect(cancelled).toEqual(["first"]);
+        }),
+      );
       release();
-      const cancelledSecond = yield* Queue.take(cancelled);
-      expect(cancelledSecond).toBe("second");
-      expect(Queue.sizeUnsafe(started)).toBe(0);
-      expect(Queue.sizeUnsafe(cancelled)).toBe(0);
+      yield* Effect.promise(() =>
+        waitFor(() => expect(cancelled).toEqual(["first", "second"])),
+      );
     }),
 );
 
-it.effect.each([
-  {
-    name: "the first build",
-    initial: { _tag: "Building", done: 3, total: 7 } as const,
-  },
-  {
-    name: "a background update",
-    initial: { _tag: "Ready", updating: true } as const,
-  },
-])("reruns a Library search with no keystroke when $name ends", ({ initial }) =>
-  Effect.gen(function* () {
-    const states = yield* Queue.unbounded<SearchState>();
-    const calls = yield* SubscriptionRef.make(0);
-    let hits: SearchHit[] = [];
-    const host = yield* Effect.acquireDisposable(
-      Effect.promise(() =>
-        makeLibraryHost({
-          services: Layer.mock(ItemLookup, {
-            openSession: Effect.succeed({
-              search: () =>
-                SubscriptionRef.update(calls, (n) => n + 1).pipe(
-                  Effect.as(hits),
-                ),
-            }),
-            stateChanges: Stream.concat(
-              Stream.make(initial),
-              Stream.fromQueue(states),
-            ),
-          }),
-        }),
-      ),
-    );
-    const model = makeSearchModel();
-    const release = host.registry.mount(model.loaded);
-    yield* Effect.addFinalizer(() => Effect.sync(release));
-    host.registry.update(
-      model.session,
-      patchSearch({
-        text: "figures",
-        request: { node: { kind: "recent" }, scope: { mode: "all" } },
-      }),
-    );
-    yield* reach(calls, 1);
-    yield* waitForRead(host.registry, model.loaded);
-    expect(host.registry.get(model.found)?.keys).toEqual([]);
-
-    hits = [
-      stubService<SearchHit>("SearchHit", {
-        item: stubService<SearchHit["item"]>("Item", {
-          indexedKey: "AAAAAAAA",
-        }),
-      }),
-    ];
-    const before = yield* SubscriptionRef.get(calls);
-    yield* Queue.offer(states, { _tag: "Ready", updating: false });
-    yield* reach(calls, before + 1);
-    yield* waitForRead(host.registry, model.loaded);
-    expect(host.registry.get(model.found)?.keys).toEqual(["AAAAAAAA"]);
-  }),
-);
-
-it.effect(
+it.live(
   "reloads tree reads for database changes and keeps them through presentation changes",
   () =>
     Effect.gen(function* () {
       const calls: QueryViewRequest[] = [];
-      const collections = yield* SubscriptionRef.make(0);
+      let collections = 0;
       const host = yield* Effect.acquireDisposable(
         Effect.promise(() =>
           makeLibraryHost({
@@ -285,6 +210,7 @@ it.effect(
           }),
         ),
       );
+      // Supply only the CollectionPaths member read by this model; the host owns database events.
       const reads = host.context;
       const original = yield* Effect.provideContext(ZoteroReads, reads);
       Object.assign(original, { snapshot: Effect.succeed(original.reads) });
@@ -296,23 +222,28 @@ it.effect(
           _input: object,
           options?: { readonly discard?: Discard },
         ) =>
-          SubscriptionRef.update(collections, (n) => n + 1).pipe(
-            Effect.as(
-              (options?.discard ? undefined : []) as Discard extends true
-                ? void
-                : readonly (readonly string[])[],
-            ),
-          ),
+          Effect.sync(() => {
+            collections += 1;
+            return (options?.discard ? undefined : []) as Discard extends true
+              ? void
+              : readonly (readonly string[])[];
+          }),
       });
       const model = makeTreeModel();
       const release = host.registry.mount(model.state);
       yield* Effect.addFinalizer(() => Effect.sync(release));
       host.registry.update(model.session, refreshTree);
-      yield* waitForRead(host.registry, model.loaded);
-      yield* waitForRead(host.registry, model.tagList);
-      yield* waitForRead(host.registry, model.unread);
+      yield* Effect.promise(() =>
+        waitForRead(host.registry, model.loaded, new Set()),
+      );
+      yield* Effect.promise(() =>
+        waitForRead(host.registry, model.tagList, new Set()),
+      );
+      yield* Effect.promise(() =>
+        waitForRead(host.registry, model.unread, new Set()),
+      );
       const before = calls.length;
-      const beforeCollections = yield* SubscriptionRef.get(collections);
+      const beforeCollections = collections;
       host.registry.update(
         model.session,
         patchTree({
@@ -322,23 +253,28 @@ it.effect(
           facets: ["pdf"],
         }),
       );
-      yield* waitForRead(host.registry, model.loaded);
+      yield* Effect.promise(() =>
+        waitForRead(host.registry, model.loaded, new Set()),
+      );
       expect(calls).toHaveLength(before);
-      const collectionsValue = yield* SubscriptionRef.get(collections);
-      expect(collectionsValue).toBe(beforeCollections);
+      expect(collections).toBe(beforeCollections);
       host.publish({ _tag: "changed" });
-      yield* reach(collections, beforeCollections + 1);
-      yield* waitForRead(host.registry, model.loaded);
+      yield* Effect.promise(() =>
+        waitFor(() => expect(collections).toBeGreaterThan(beforeCollections)),
+      );
+      yield* Effect.promise(() =>
+        waitForRead(host.registry, model.loaded, new Set()),
+      );
       expect(calls.length).toBeGreaterThan(before);
     }),
 );
 
-it.effect(
+it.live(
   "interrupts a leaf's Collection lookup on close while another leaf's finishes",
   () =>
     Effect.gen(function* () {
-      const started = yield* Queue.unbounded<string>();
-      const cancelled = yield* Queue.unbounded<string>();
+      const started: string[] = [];
+      const cancelled: string[] = [];
       const land = new Map<string, () => void>();
       const host = yield* Effect.acquireDisposable(
         Effect.promise(() =>
@@ -351,13 +287,14 @@ it.effect(
                 run: (request) =>
                   Effect.promise((signal) => {
                     const key = request.filter ?? "";
-                    Queue.offerUnsafe(started, key);
+                    started.push(key);
                     return new Promise<QueryViewOutcome>((resolve) => {
+                      // The Item lands filed in no Collection.
                       land.set(key, () => resolve(FILED_NOWHERE));
                       signal.addEventListener(
                         "abort",
                         () => {
-                          Queue.offerUnsafe(cancelled, key);
+                          cancelled.push(key);
                           resolve(EMPTY);
                         },
                         { once: true },
@@ -379,28 +316,34 @@ it.effect(
           releaseSecond();
         }),
       );
-      const keys = yield* Queue.takeN(started, 2);
-      const firstKey = keys.find((key) => key.includes("AAAA2345"))!;
-      const secondKey = keys.find((key) => key.includes("BBBB2345"))!;
+      yield* Effect.promise(() =>
+        waitFor(() => expect(started).toHaveLength(2)),
+      );
+      const firstKey = started.find((key) => key.includes("AAAA2345"))!;
+      const secondKey = started.find((key) => key.includes("BBBB2345"))!;
       releaseFirst();
-      const item = yield* Queue.take(cancelled);
-      expect(item).toBe(firstKey);
+      yield* Effect.promise(() =>
+        waitFor(() => expect(cancelled).toEqual([firstKey])),
+      );
       land.get(secondKey)!();
-      yield* waitForRead(host.registry, second);
+      yield* Effect.promise(() =>
+        waitForRead(host.registry, second, new Set()),
+      );
       expect(AsyncResult.value(host.registry.get(second))).toEqual(
         Option.some({ kind: "library", library: { type: "personal" } }),
       );
-      expect(Queue.sizeUnsafe(cancelled)).toBe(0);
     }),
 );
 
-it.effect("releases the tree's read snapshot when its leaf closes", () =>
+it.live("releases the tree's read snapshot when its leaf closes", () =>
   Effect.gen(function* () {
-    const started = yield* Deferred.make<void>();
-    const released = yield* Deferred.make<void>();
+    let started = false;
+    let released = false;
     const api = stubService<ZoteroReads["Service"]["reads"]>("ZoteroReadsApi", {
       CollectionPaths: () =>
-        Deferred.succeed(started, undefined).pipe(Effect.andThen(Effect.never)),
+        Effect.sync(() => {
+          started = true;
+        }).pipe(Effect.andThen(Effect.never)),
     });
     const state: import("@zotlit/zotero-reads/client/service.ts").ZoteroReadsState =
       {
@@ -430,7 +373,9 @@ it.effect("releases the tree's read snapshot when its leaf closes", () =>
               events: Stream.empty,
               reads: api,
               snapshot: Effect.acquireRelease(Effect.succeed(api), () =>
-                Deferred.succeed(released, undefined),
+                Effect.sync(() => {
+                  released = true;
+                }),
               ),
             }),
           ),
@@ -441,29 +386,29 @@ it.effect("releases the tree's read snapshot when its leaf closes", () =>
     const release = host.registry.mount(model.state);
     yield* Effect.addFinalizer(() => Effect.sync(release));
     host.registry.update(model.session, refreshTree);
-    yield* Deferred.await(started);
-    expect(Deferred.isDoneUnsafe(released)).toBe(false);
+    yield* Effect.promise(() => waitFor(() => expect(started).toBe(true)));
+    expect(released).toBe(false);
     release();
-    yield* Deferred.await(released);
+    yield* Effect.promise(() => waitFor(() => expect(released).toBe(true)));
   }),
 );
 
-it.effect("runs shared item gestures together across leaves", () =>
+it.live("runs shared item gestures together across leaves", () =>
   Effect.gen(function* () {
     const host = yield* Effect.acquireDisposable(
       Effect.promise(() => makeLibraryHost()),
     );
     const release = host.registry.mount(libraryItemCommand);
     yield* Effect.addFinalizer(() => Effect.sync(release));
-    const started = yield* Queue.unbounded<string>();
+    const started: string[] = [];
     const cancelled: string[] = [];
     const finish = new Map<string, () => void>();
-    const finished = yield* Queue.unbounded<string>();
+    const finished: string[] = [];
     const request = (key: string) =>
       Effect.promise(
         (signal) =>
           new Promise<void>((resolve) => {
-            Queue.offerUnsafe(started, key);
+            started.push(key);
             finish.set(key, resolve);
             signal.addEventListener(
               "abort",
@@ -474,40 +419,42 @@ it.effect("runs shared item gestures together across leaves", () =>
               { once: true },
             );
           }),
-      ).pipe(Effect.ensuring(Queue.offer(finished, key)));
+      ).pipe(Effect.ensuring(Effect.sync(() => finished.push(key))));
     const first = request("first");
     const second = request("second");
     host.registry.set(libraryItemCommand, first);
-    const item = yield* Queue.take(started);
-    expect(item).toBe("first");
+    yield* Effect.promise(() =>
+      waitFor(() => expect(started).toEqual(["first"])),
+    );
     host.registry.set(libraryItemCommand, second);
-    const startedSecond = yield* Queue.take(started);
-    expect(startedSecond).toBe("second");
+    yield* Effect.promise(() =>
+      waitFor(() => expect(started).toEqual(["first", "second"])),
+    );
     finish.get("second")!();
-    const finishedSecond = yield* Queue.take(finished);
-    expect(finishedSecond).toBe("second");
+    yield* Effect.promise(() =>
+      waitFor(() => expect(finished).toEqual(["second"])),
+    );
     expect(cancelled).toEqual([]);
     finish.get("first")!();
-    const finishedFirst = yield* Queue.take(finished);
-    expect(finishedFirst).toBe("first");
-    expect(Queue.sizeUnsafe(started)).toBe(0);
-    expect(Queue.sizeUnsafe(finished)).toBe(0);
+    yield* Effect.promise(() =>
+      waitFor(() => expect(finished).toEqual(["second", "first"])),
+    );
   }),
 );
 
-it.effect(
+it.live(
   "settles pending Library commands quietly when the registry closes",
   () =>
     Effect.gen(function* () {
-      const saving = yield* Deferred.make<void>();
+      let saving = false;
       const host = yield* Effect.acquireDisposable(
         Effect.promise(() =>
           makeLibraryHost({
             services: Layer.mock(PluginSettings, {
               update: () => Effect.succeed(defaults),
-              flush: Deferred.succeed(saving, undefined).pipe(
-                Effect.andThen(Effect.never),
-              ),
+              flush: Effect.sync(() => {
+                saving = true;
+              }).pipe(Effect.andThen(Effect.never)),
             }),
           }),
         ),
@@ -515,11 +462,13 @@ it.effect(
       host.registry.mount(libraryItemCommand);
       host.registry.mount(openTargetCommand);
       const storage = new LibraryViewStorage(host.registry, () => null);
-      const acting = yield* Deferred.make<void>();
+      let acting = false;
       let actInterrupted = false;
       host.registry.set(
         libraryItemCommand,
-        Deferred.succeed(acting, undefined).pipe(
+        Effect.sync(() => {
+          acting = true;
+        }).pipe(
           Effect.andThen(Effect.never),
           Effect.onInterrupt(() =>
             Effect.sync(() => {
@@ -528,11 +477,13 @@ it.effect(
           ),
         ),
       );
-      const opening = yield* Deferred.make<void>();
+      let opening = false;
       let openInterrupted = false;
       viewTargetOpener(host.registry, {
         open: () =>
-          Deferred.succeed(opening, undefined).pipe(
+          Effect.sync(() => {
+            opening = true;
+          }).pipe(
             Effect.andThen(Effect.never),
             Effect.onInterrupt(() =>
               Effect.sync(() => {
@@ -542,51 +493,17 @@ it.effect(
           ),
       }).open({ kind: "attachment", attachmentKey: "ABCD2345" }, false);
       const saved = storage.save().catch((error: unknown) => error);
-      yield* Deferred.await(acting);
-      yield* Deferred.await(opening);
-      yield* Deferred.await(saving);
+      yield* Effect.promise(() =>
+        waitFor(() => {
+          expect(acting).toBe(true);
+          expect(opening).toBe(true);
+          expect(saving).toBe(true);
+        }),
+      );
       storage.close();
       yield* Effect.promise(() => host.close());
       expect(actInterrupted).toBe(true);
       expect(openInterrupted).toBe(true);
-      const savedResult = yield* Effect.promise(() => saved);
-      expect(savedResult).toBeUndefined();
-    }),
-);
-
-it.effect(
-  "settles a read on the view runner with its value, its failure or the view's close",
-  () =>
-    Effect.gen(function* () {
-      const host = yield* Effect.acquireDisposable(
-        Effect.promise(() => makeLibraryHost()),
-      );
-      const runner = makeViewRunner(host.registry);
-      const read = Atom.make<AsyncResult.AsyncResult<string, Error>>(
-        AsyncResult.initial(),
-      );
-      const answers = [
-        readOnView(runner.run, host.registry, read),
-        readOnView(runner.run, host.registry, read),
-      ];
-      host.registry.set(read, AsyncResult.success("value"));
-      const firstSettled = yield* Effect.promise(() => answers[0]!);
-      expect(firstSettled).toBe(true);
-      const secondSettled = yield* Effect.promise(() => answers[1]!);
-      expect(secondSettled).toBe(true);
-      host.registry.set(read, AsyncResult.initial());
-      const failed = readOnView(runner.run, host.registry, read);
-      host.registry.set(read, AsyncResult.fail(new Error("read failed")));
-      const failedResult = yield* Effect.promise(() => failed);
-      expect(failedResult).toBe(true);
-      host.registry.set(read, AsyncResult.initial());
-      const closed = readOnView(runner.run, host.registry, read);
-      yield* Effect.promise(() => runner[Symbol.asyncDispose]());
-      const closedResult = yield* Effect.promise(() => closed);
-      expect(closedResult).toBe(false);
-      const onView = yield* Effect.promise(() =>
-        readOnView(runner.run, host.registry, read),
-      );
-      expect(onView).toBe(false);
+      expect(yield* Effect.promise(() => saved)).toBeUndefined();
     }),
 );

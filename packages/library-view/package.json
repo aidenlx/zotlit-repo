@@ -12,13 +12,15 @@
     "./package.json": "./package.json"
   },
   "scripts": {
+    "typecheck": "tsc --noEmit -p tsconfig.lib.json",
+    "typecheck:test": "tsc --noEmit -p tsconfig.test.json",
+    "typecheck:node": "tsc --noEmit -p tsconfig.node.json",
     "lint": "oxlint",
     "test": "vitest run"
   },
   "dependencies": {
     "@effect/atom-react": "catalog:",
     "@zotlit/annotations": "workspace:*",
-    "@zotlit/brand": "workspace:*",
     "@zotlit/citations": "workspace:*",
     "@zotlit/db": "workspace:*",
     "@zotlit/filter-expression": "workspace:*",
@@ -39,11 +41,13 @@
     "effect": "catalog:",
     "nanoid": "catalog:",
     "preact": "catalog:",
-    "semver": "^7.8.0"
+    "semver": "^7.8.0",
+    "valibot": "catalog:"
   },
   "devDependencies": {
     "@effect/platform-node": "catalog:",
     "@effect/vitest": "catalog:",
+    "@logtape/logtape": "catalog:",
     "@preact/preset-vite": "catalog:",
     "@types/node": "catalog:",
     "@types/node-24": "catalog:",
@@ -54,7 +58,6 @@
     "@zotlit/db-testing": "workspace:*",
     "@zotlit/shared": "workspace:*",
     "@zotlit/template-workbench": "workspace:*",
-    "@zotlit/web-library": "workspace:*",
     "happy-dom": "catalog:",
     "obsidian": "catalog:",
     "oxlint": "catalog:",
