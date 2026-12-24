@@ -93,6 +93,7 @@ export function registerPdfReader(
     owned.use(
       createPdfEngine({
         idPrefix: plugin.manifest.id,
+        platform: options.platform,
         fetchData: obsidianFetchData,
         log,
       }),

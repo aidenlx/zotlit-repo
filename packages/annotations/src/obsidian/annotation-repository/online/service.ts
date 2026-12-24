@@ -19,6 +19,7 @@ import { unsentStatus } from "./questions.ts";
 import { needsDecision, UnsentAnnotations } from "./unsent-annotations.ts";
 
 import { nextStep } from "#core/unsent-annotation/model.ts";
+import { lacksPermission } from "#obsidian/annotation-repository/capability.ts";
 import { recordStep } from "#obsidian/annotation-repository/core/history-record.ts";
 import {
   canRedo,
@@ -88,7 +89,8 @@ const makeRepository = Effect.fnUntraced(function* (access: OnlineEditAccess) {
 
   const settled = new Map<number | null, EditingCapability>();
   const capabilityOf = Effect.fnUntraced(function* (groupID: number | null) {
-    const now = yield* access.capabilityOf(groupID);
+    const told = yield* access.capabilityOf(groupID);
+    const now = storedBeforeAsking(told);
     if (now.kind !== "read-only" || now.reason !== "probing") {
       settled.set(groupID, now);
       return now;
@@ -397,3 +399,6 @@ const conflictAsStored = (write: Effect.Effect<MutationState>) =>
   );
 
 const WRITABLE: EditingCapability = { kind: "writable" };
+
+const storedBeforeAsking = (told: EditingCapability): EditingCapability =>
+  lacksPermission(told) ? WRITABLE : told;

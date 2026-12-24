@@ -14,6 +14,7 @@ import { composing, useUniqueId } from "@zotlit/ui";
 import { datasetSpec } from "./datasets.ts";
 import {
   isSearched,
+  isSearchUnsaved,
   searchReadingOf,
   searchTextOf,
   useQueryViewState,
@@ -30,19 +31,15 @@ export interface FieldBar {
   readonly asked: boolean;
   readonly buttonRef: RefObject<HTMLButtonElement | null>;
   readonly show: () => void;
-  readonly close: () => void;
-  readonly escape: () => void;
+  readonly hide: () => void;
+  readonly dropTextAndHide: () => void;
 }
 
-function useFieldBar(
-  inUse: boolean,
-  { onClose, onEscape }: { onClose: () => void; onEscape?: () => void },
-): FieldBar {
+function useFieldBar(inUse: boolean, dropText: () => void): FieldBar {
   const [shown, setShown] = useState<boolean | null>(null);
   const buttonRef = useRef<HTMLButtonElement>(null);
-  const close = () => {
+  const hide = () => {
     buttonRef.current?.focus();
-    onClose();
     setShown(false);
   };
   return {
@@ -50,33 +47,31 @@ function useFieldBar(
     asked: shown === true,
     buttonRef,
     show: () => setShown(true),
-    close,
-    escape: () => {
-      onEscape?.();
-      close();
+    hide,
+    dropTextAndHide: () => {
+      dropText();
+      hide();
     },
   };
 }
 
 export const useSearchBar = (view: QueryView): FieldBar =>
-  useFieldBar(useQueryViewState(view, isSearched), {
-    onClose: () => view.closeSearch(),
-    onEscape: () => view.dropSearch(),
-  });
+  useFieldBar(useQueryViewState(view, isSearched), () => view.dropSearch());
 
 export function useFindBar(): FieldBar {
   const setQuery = useSetFilterQuery();
-  return useFieldBar(false, { onClose: () => setQuery("") });
+  return useFieldBar(false, () => setQuery(""));
 }
 
 export function SearchButton({
   view,
-  bar: { buttonRef, open, show, close },
+  bar: { buttonRef, open, show, hide, dropTextAndHide },
 }: {
   view: QueryView;
   bar: FieldBar;
 }) {
   const searched = useQueryViewState(view, isSearched);
+  const unsaved = useQueryViewState(view, isSearchUnsaved);
   return (
     <ToolbarButton
       ref={buttonRef}
@@ -85,7 +80,7 @@ export function SearchButton({
       aria-expanded={open}
       active={open || searched}
       data-query-toolbar="search"
-      onClick={open ? close : show}
+      onClick={open ? (unsaved ? hide : dropTextAndHide) : show}
     />
   );
 }
@@ -102,13 +97,11 @@ function focusAtEnd(row: HTMLElement): void {
 function FieldRow({
   bar,
   className,
-  onLeave,
   children,
   ...hook
 }: {
   bar: FieldBar;
   className?: string;
-  onLeave?: () => void;
   children: ReactNode;
 } & Readonly<Partial<Record<`data-${string}`, string>>>) {
   const row = useRef<HTMLDivElement>(null);
@@ -131,16 +124,7 @@ function FieldRow({
         )
           return;
         event.stopPropagation();
-        bar.escape();
-      }}
-      onBlur={({ currentTarget, relatedTarget }) => {
-        const { activeElement } = currentTarget.ownerDocument;
-        // The focus stays on the field when the window alone loses it.
-        if (
-          !currentTarget.contains(relatedTarget) &&
-          !currentTarget.contains(activeElement)
-        )
-          onLeave?.();
+        bar.dropTextAndHide();
       }}
     >
       {children}
@@ -151,31 +135,26 @@ function FieldRow({
 export function SearchRow({ view, bar }: { view: QueryView; bar: FieldBar }) {
   const text = useQueryViewState(view, searchTextOf);
   const reading = useQueryViewState(view, searchReadingOf);
+  const unsaved = useQueryViewState(view, isSearchUnsaved) && view.canSave;
   const fault = useMemo(
     () => (text.trim() === "" ? null : searchFault(text)),
     [text],
   );
   if (!bar.open) return null;
   return (
-    <FieldRow
-      bar={bar}
-      onLeave={() => {
-        // Read now, not at the last render: Escape drops the text and then moves the focus.
-        if (view.state.getState().typed !== null) view.acceptSearch();
-      }}
-      data-query-search=""
-    >
+    <FieldRow bar={bar} data-query-search="">
       <SearchInput
         value={text}
         onChange={(next) => {
           bar.show();
           view.typeSearch(next);
         }}
-        onSubmit={() => view.acceptSearch()}
+        onSubmit={() => view.enterSearch()}
         reading={reading}
         fault={fault}
         label={m.query_view_search_field()}
         placeholder={m.query_view_search_field()}
+        note={unsaved ? m.query_view_search_unsaved() : undefined}
       />
     </FieldRow>
   );

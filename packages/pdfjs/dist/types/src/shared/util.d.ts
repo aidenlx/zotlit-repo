@@ -186,6 +186,11 @@ export class FeatureTest {
     static get isVideoFrameSupported(): any;
     static get isFloat16ArraySupported(): any;
     static get isSanitizerSupported(): any;
+    /**
+     * The ZotLit build takes the platform from its host and reads no `navigator`:
+     * on iOS the user agent names a wrong system.
+     */
+    static setPlatform(platform: any): void;
     static get platform(): any;
     static get isCanvasFilterSupported(): any;
     static get isAlphaColorInputSupported(): any;

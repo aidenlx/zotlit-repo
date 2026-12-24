@@ -57,6 +57,7 @@ export class QueryFileView extends TextFileView {
   }
 
   override async onUnloadFile(file: TFile): Promise<void> {
+    this.query.discardTypedSearch();
     await this.query.flush();
     await super.onUnloadFile(file);
   }

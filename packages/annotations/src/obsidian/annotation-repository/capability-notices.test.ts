@@ -105,11 +105,14 @@ describe("a blocked keyboard gesture", () => {
   });
 });
 
-it("offers no settings for a source that takes no edits", () => {
+it("offers no settings for a group that lets this user edit nothing", () => {
   const ledger = new CapabilityNoticeLedger(clock().read);
 
   expect(
-    ledger.blockedGesture(ATTACHMENT, { kind: "no-write-backend" }),
+    ledger.blockedGesture(ATTACHMENT, {
+      kind: "read-only",
+      reason: "group-read-only",
+    }),
   ).toMatchObject({ action: null });
 });
 

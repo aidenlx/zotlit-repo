@@ -877,8 +877,6 @@ const blockedFailure = Effect.fnUntraced(function* (
       if (capability.reason === "group-read-only")
         return { kind: "library-read-only" };
       return { kind: capability.reason };
-    case "no-write-backend":
-      return { kind: "db-source" };
   }
 });
 

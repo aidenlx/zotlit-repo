@@ -18,6 +18,8 @@ import type {
 import { NO_RESULTS } from "./results.ts";
 import type { QueryView, QueryViewState } from "./view.tsx";
 
+import { isUnsaved } from "#core/query-view/typed-search.ts";
+
 export const INITIAL_QUERY_STATE: QueryViewState = {
   file: null,
   saved: null,
@@ -133,7 +135,9 @@ export const groupsOf = (s: QueryViewState) => (s.results ?? NO_RESULTS).groups;
 export const warningsOf = (s: QueryViewState) =>
   (s.results ?? NO_RESULTS).warnings;
 export const searchReadingOf = (s: QueryViewState): SearchReading | null =>
-  s.results?.search ?? null;
+  s.typed ? s.typed.answer : (s.results?.search ?? null);
+export const isSearchUnsaved = (s: QueryViewState) =>
+  isUnsaved(s.typed, s.saved);
 export const isSearched = (s: QueryViewState) =>
   s.typed !== null || s.saved?.search !== undefined;
 export const searchTextOf = (s: QueryViewState) =>

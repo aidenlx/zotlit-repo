@@ -1,7 +1,7 @@
 import type { FixturePdf } from "#test/fixtures.ts";
 
 import { createPdfEngine } from "#/core/index.ts";
-import { inlineBytes, testFetchData } from "#test/data.ts";
+import { inlineBytes, TEST_PLATFORM, testFetchData } from "#test/data.ts";
 import { fixturePdf } from "#test/fixtures.ts";
 import { nestedPagesPdf } from "#test/pdf.ts";
 
@@ -64,7 +64,11 @@ async function firstPage(name: string, bytes: Uint8Array): Promise<FirstPage> {
     );
     for (const read of asked) read.answer();
   };
-  using engine = createPdfEngine({ idPrefix: "f", fetchData: testFetchData });
+  using engine = createPdfEngine({
+    idPrefix: "f",
+    platform: TEST_PLATFORM,
+    fetchData: testFetchData,
+  });
   await using document = await engine.load({
     kind: "ranged",
     key: name,
