@@ -6,6 +6,7 @@ import type { QuerySearch, SearchIndexCoverage } from "@zotlit/item-query";
 import type { Paper, SearchViewState, Shown } from "./model.ts";
 import { askOf } from "./model.ts";
 import {
+  asksAgain,
   fieldLine,
   indexLine,
   kindCounts,
@@ -124,6 +125,18 @@ describe("indexLine", () => {
       "words and citations": { _tag: "Updating" },
       "no text of the PDFs": NO_PDF_TEXT,
     });
+  });
+});
+
+describe("asksAgain", () => {
+  it.each([
+    ["the citations update", citations(UPDATING), true],
+    ["the citations are complete", citations(), false],
+    ["the source has no text of the PDFs", citations(NO_PDF_TEXT), false],
+    ["the units build", units(BUILDING), true],
+    ["the units update", units(UPDATING), false],
+  ])("when %s", (_, coverage, again) => {
+    expect(asksAgain([items(), coverage])).toBe(again);
   });
 });
 

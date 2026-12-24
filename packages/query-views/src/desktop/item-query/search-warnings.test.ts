@@ -394,6 +394,37 @@ describe.skipIf(FIXTURE_LIBRARY === null)(
       );
     });
 
+    layer(
+      scenario({
+        citations: {
+          cites: [["ART2FULL", "BK2MNTH2"]],
+          unread: { RPT2NDTE: "no-pdf", ALS2CNFL: "no-text" },
+        },
+      }),
+      { timeout: 60_000 },
+    )((it) => {
+      it.effect.each([
+        { search: "citedby:RPT2NDTE", reason: "The paper has no PDF" },
+        {
+          search: "citedby:ALS2CNFL",
+          reason: "The PDF of the paper has no text that ZotLit read",
+        },
+      ])(
+        "says why ZotLit cannot tell what $search finds",
+        ({ search, reason }) =>
+          Effect.gen(function* () {
+            const warnings = yield* warningsOf({ search });
+            expect(warnings).toEqual([
+              {
+                code: "search-incomplete",
+                message: `${reason}, so ZotLit cannot tell which papers ${search} finds.`,
+                hint: "No correction. The results can be incomplete.",
+              },
+            ]);
+          }),
+      );
+    });
+
     layer(scenario({ itemSearch: layerAbsentItemSearch }), { timeout: 60_000 })(
       (it) => {
         it.effect(

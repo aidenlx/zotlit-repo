@@ -290,6 +290,21 @@ describe("a paper that the library has more than once", () => {
     );
   });
 
+  it("keeps the item of the full scan when the newest papers are asked, also when another of its items is newer", async () => {
+    const request: Request = {
+      search: "cites:marsh2014Rivers",
+      sort: [{ field: "dateModified", direction: "desc" }],
+      countMode: "at-least",
+      limit: 2,
+    };
+    const { result } = await outcome(request, {
+      tuning: { hydrateChunkSize: 1 },
+    });
+    const forced = await outcome(request, { tuning: { forceScan: true } });
+    expect(rowsOf(result)).toEqual(["ART2FULL", "TIE2AAAA"]);
+    expect(rowsOf(forced.result)).toEqual(rowsOf(result));
+  });
+
   it("is each of its items in a search with no condition that finds papers by citations", async () => {
     const all = await found("type:journalArticle");
     expect(COPIES.every((key) => all.includes(key))).toBe(true);
