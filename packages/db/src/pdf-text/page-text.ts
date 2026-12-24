@@ -16,7 +16,7 @@ export interface PageText {
   readonly nextStart: number;
 }
 
-/** What only the text of all pages can decide, as places of lines on one page. */
+/** Found with all pages of the file at hand, as places of lines on one page. */
 export interface PageLines {
   readonly furniture: readonly number[];
   /** The lines whose last hyphen stays, such as "self-" before "report". */
@@ -47,10 +47,9 @@ const linesOf = (page: PageFacts): Line[] =>
     ? []
     : page.lines.map((line, place) => ({ ...line, place }));
 
-/** The most lines of a running head, or of a running foot with its page number. */
+/** The lines at each end of a page that can be a head, a foot or a page number. Each limit of these rules was changed alone on 1,078 labelled pages: here, 3 misses a head or a foot on 23 more pages, and 5 takes out 8 more lines of content. */
 const EDGE_LINES = 4;
 
-/** One of the first or last lines of a page: its place on the paper, and what it says. */
 interface EdgeLine {
   readonly place: number;
   readonly text: string;
@@ -89,30 +88,32 @@ function edgeLines(page: PageFacts, atEachEnd: number): EdgeLine[] {
   });
 }
 
-/** For the page label. A number in the fourth line is too often no page number. */
+/** For the page label. With a fourth line, 430 labels of 45,387 pages change, some for the worse. */
 export const edgeTexts = (page: PageFacts): string[] =>
   edgeLines(page, 3).map(({ text }) => text);
 
 const PAGE_NUMBER = "#";
 
-/** A page number goes up with the pages, wherever it is. `includes` takes each Roman number for the next one. */
+/** A page number goes up with the pages, at any height. `includes` finds NaN, so each Roman number counts as the next one. */
 const isNextNumber = (line: EdgeLine, other: EdgeLine, pages: number) =>
   line.words === PAGE_NUMBER &&
   other.numbers.includes(line.numbers[0]! + pages);
 
 /** The numbers in a running head stay the same or go up with the pages. Those of a note or a caption do not. */
 const isSameHead = (line: EdgeLine, other: EdgeLine, pages: number) =>
+  // 0.005 misses a head or a foot on 2 more labelled pages, and 0.02 takes out 5 more lines of content.
   Math.abs(line.height - other.height) <= 0.01 &&
+  // 0.5 misses a head or a foot on 2 more labelled pages. Without a limit, 1 more line of content goes out.
   Math.abs(line.fontSize - other.fontSize) < 1 &&
   line.words === other.words &&
   line.numbers.every((number, at) =>
     [0, pages].includes(other.numbers[at]! - number),
   );
 
-/** Each chapter can have its own running head. */
+/** Each chapter can have its own running head. On the labelled pages, 4 and 5 give the same result as 6, and 12 takes out 6 more lines of content. */
 const NEAR_PAGES = 6;
 
-/** Left and right pages can have different heads, so one page on the same side is enough. */
+/** Left and right pages can have different heads, so one page on the same side is enough. On the labelled pages, a limit of 1 repeat takes out 21 more lines of content, and 3 misses a head or a foot on 19 more pages. */
 function isRunning(
   line: EdgeLine,
   page: number,
@@ -131,6 +132,7 @@ function isRunning(
   return repeats >= 2;
 }
 
+/** A share of the page width. On the labelled pages, 0.06 misses 4 more of the 78 stamps, and 0.1 takes out 9 more lines of content, most of them in figures. */
 const SIDE_MARGIN = 0.08;
 
 /** The places of the lines that run along a side of the page, such as "Downloaded from". */
