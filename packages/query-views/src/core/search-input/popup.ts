@@ -185,6 +185,8 @@ const unique = (values: readonly string[]) => [...new Set(values)];
 interface PlacedText {
   readonly text: string;
   readonly place: ValuePlace;
+  /** False while the values are those of an older typed text, so that a value that fits can still come. */
+  readonly answered: boolean;
 }
 
 interface ValueEntry extends ValueCount {
@@ -193,7 +195,7 @@ interface ValueEntry extends ValueCount {
 }
 
 function valuesPopup<Entry extends ValueEntry>(
-  { text, place }: PlacedText,
+  { text, place, answered }: PlacedText,
   {
     entries,
     texts,
@@ -218,7 +220,7 @@ function valuesPopup<Entry extends ValueEntry>(
         unique([...place.before, value, ...place.after]),
       ),
     }));
-  if (rows.length === 0) return bare(place, "Nothing");
+  if (rows.length === 0) return bare(place, answered ? "Nothing" : "Reading");
   const more = cut || fitting.length > rows.length;
   return popupOfRows(
     { place, body: { _tag: "Values", rows, more } },
@@ -250,7 +252,7 @@ function papersPopup(
       : state._tag === "Ready" && state.updating
         ? "reading"
         : null;
-  return popup.body._tag === "Nothing" && pdfs
+  return popup.grid.length === 0 && pdfs
     ? { ...popup, body: { _tag: "Nothing", pdfs } }
     : popup;
 }
@@ -408,8 +410,8 @@ export function popupOf(
     text,
     place,
     values,
-  }: {
-    readonly text: string;
+    answered,
+  }: Pick<PlacedText, "text" | "answered"> & {
     readonly place: CaretPlace;
     readonly values: SearchValues | "failed" | null;
   },
@@ -420,7 +422,7 @@ export function popupOf(
   if (place._tag === "Key") return keyPopup(place, choices);
   if (values === "failed") return bare(place, "Failed");
   if (values?.key !== place.key) return bare(place, "Reading");
-  const question = { text, place };
+  const question = { text, place, answered };
   switch (values.key) {
     case "tag":
       return valuesPopup(question, {

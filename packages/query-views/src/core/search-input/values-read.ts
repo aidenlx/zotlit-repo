@@ -26,6 +26,13 @@ export const readsPlace = (
   { key, rest }: Pick<ValuePlace, "key" | "rest">,
 ): boolean => ask.key === key && ask.search === rest;
 
+/** True when the values that a read has are those of the typed text of the place, so that no value can still come. */
+export const answersPlace = (
+  read: ValuesRead,
+  place: Pick<ValuePlace, "key" | "rest" | "typed">,
+): boolean =>
+  !read.reading && nextRead(read, place, read.ask.searchKinds) === null;
+
 /** The question for a place, or null when the last read answers it or is on its way to. The typed text narrows an answer in the popup, and asks again only when the answer left values out, or came before ZotLit had found the citations in each PDF. */
 export function nextRead(
   last: ValuesRead | null,
