@@ -2,7 +2,6 @@ import { shellEntry } from "@zotlit/plugin-shell/obsidian/entry.ts";
 import type { ReaderApi } from "@zotlit/reader-api";
 
 import { READER_FLOOR } from "./floor.ts";
-import "./main.css";
 
 export default class ZotLitReaderPlugin extends shellEntry(
   {

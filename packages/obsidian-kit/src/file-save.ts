@@ -1,4 +1,3 @@
-import { cx } from "class-variance-authority";
 import { Effect } from "effect";
 import type { TFile } from "obsidian";
 import { Platform } from "obsidian";
@@ -15,7 +14,7 @@ export function downloadFile(data: Blob, filename: string): void {
   const link = createEl("a");
   link.href = url;
   link.download = filename;
-  link.classList.add(cx("zt:hidden"));
+  link.hidden = true;
 
   document.body.appendChild(link);
   link.click();
