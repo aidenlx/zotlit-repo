@@ -10,7 +10,6 @@ import type {
 } from "#obsidian/annotation-repository/write.ts";
 import { Effect } from "effect";
 import type { App } from "obsidian";
-import { Platform } from "obsidian";
 import type { ReactNode } from "react";
 import { createElement } from "react";
 
@@ -18,6 +17,7 @@ import { registerDomEvent } from "@zotlit/obsidian-kit/disposables.ts";
 import { raiseMenu } from "@zotlit/obsidian-kit/menu-events.ts";
 import { showMenuAtButton } from "@zotlit/obsidian-kit/menu.ts";
 import type { Notifier } from "@zotlit/obsidian-kit/notifier.ts";
+import { Platform } from "@zotlit/obsidian-kit/platform.ts";
 import * as toast from "@zotlit/obsidian-kit/toast.ts";
 import { watch } from "@zotlit/obsidian-kit/view-atoms.ts";
 import type {

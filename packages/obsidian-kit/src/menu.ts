@@ -1,7 +1,8 @@
 import type { Menu } from "obsidian";
-import { Platform } from "obsidian";
 
 import { yieldToMain } from "@zotlit/plugin-kernel/yield-to-main.ts";
+
+import { Platform } from "#platform.ts";
 
 export type MenuAlign = "start" | "end";
 

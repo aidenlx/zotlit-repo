@@ -24,7 +24,7 @@ import type {
 import { Effect } from "effect";
 import * as Atom from "effect/reactivity/Atom";
 import type { Scope } from "obsidian";
-import { Component, Platform } from "obsidian";
+import { Component } from "obsidian";
 import type { ComponentType } from "react";
 import { useLayoutEffect, useMemo } from "react";
 
@@ -53,6 +53,7 @@ import {
 } from "@zotlit/obsidian-kit/components/pane-state.tsx";
 import { reportOutcome } from "@zotlit/obsidian-kit/notifier.ts";
 import type { NoticeMessage } from "@zotlit/obsidian-kit/notifier.ts";
+import { Platform } from "@zotlit/obsidian-kit/platform.ts";
 import {
   correctionsText,
   readerDiagnostic,

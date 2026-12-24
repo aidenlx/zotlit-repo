@@ -1,12 +1,12 @@
-import { apiVersion, Platform } from "obsidian";
+import { apiVersion } from "obsidian";
 
-import { regex } from "@zotlit/config/regex";
 import { docsUrl } from "@zotlit/obsidian-kit/docs-url.ts";
 import type {
   NoticeAction,
   NoticeContent,
 } from "@zotlit/obsidian-kit/notice.ts";
 import { BaseNotice, noticeSteps } from "@zotlit/obsidian-kit/notice.ts";
+import { Platform } from "@zotlit/obsidian-kit/platform.ts";
 import * as m from "@zotlit/plugin-messages/messages.ts";
 
 import type { StartShell } from "./entry.ts";
@@ -38,30 +38,7 @@ export interface BelowFloorHost {
   readonly plugin: string;
   readonly version: string;
   readonly obsidian: string;
-  readonly userAgent: string;
-}
-
-interface AppWindow {
-  readonly Capacitor?: {
-    readonly Plugins?: {
-      readonly Device?: {
-        getInfo(): Promise<{ readonly osVersion: string }>;
-      };
-    };
-  };
-}
-
-const WEBVIEW_VERSION = regex("Chrome/(?<version>\\d+)");
-
-/** The user agent of an iPhone stays at iOS 18.7 on later versions, and an iPad reports a Mac. */
-async function foundVersion(
-  platform: Mobile,
-  userAgent: string,
-): Promise<string | null> {
-  if (platform === "android")
-    return WEBVIEW_VERSION.exec(userAgent)?.groups.version ?? null;
-  const device = (window as AppWindow).Capacitor?.Plugins?.Device;
-  return (await device?.getInfo())?.osVersion ?? null;
+  readonly userAgentForSupport: string;
 }
 
 function isBelow(found: string, needed: string): boolean {
@@ -134,7 +111,7 @@ export function belowFloorDetails(
     `Platform: ${report.platform}`,
     `Found: ${report.found === null ? "unknown" : `${component} ${report.found}`}`,
     `Needed: ${component} ${report.needed} or later`,
-    `User agent: ${host.userAgent}`,
+    `User agent: ${host.userAgentForSupport}`,
   ].join("\n");
 }
 
@@ -224,13 +201,14 @@ export function belowFloorStart(floor: MobileFloor): StartShell {
       : Platform.isIosApp
         ? "ios"
         : "desktop";
-    const { userAgent } = navigator;
     const report: BelowFloorReport =
       platform === "desktop"
         ? { kind: "desktop" }
         : belowFloorReport(
             platform,
-            await foundVersion(platform, userAgent),
+            platform === "android"
+              ? Platform.androidWebViewVersion()
+              : await Platform.iosVersion(),
             floor,
           );
     new BaseNotice(
@@ -238,7 +216,7 @@ export function belowFloorStart(floor: MobileFloor): StartShell {
         plugin: plugin.manifest.name,
         version: plugin.manifest.version,
         obsidian: apiVersion,
-        userAgent,
+        userAgentForSupport: Platform.userAgentForSupport(),
       }),
       0,
     );

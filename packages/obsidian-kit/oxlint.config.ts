@@ -4,6 +4,7 @@ import baseConfig, { promiseBridge } from "@zotlit/config/oxlint";
 import {
   hoverPopoverPath,
   noticePath,
+  platformPath,
   pluginCodeJsPlugins,
   pluginCodeOverrides,
   pluginCodeRules,
@@ -81,6 +82,18 @@ export default defineConfig({
           "error",
           restrictImports(runtimeImports, { allow: [noticePath] }),
         ],
+      },
+    },
+    {
+      // The one module that reads the platform.
+      files: ["src/platform.ts"],
+      rules: {
+        "no-restricted-imports": [
+          "error",
+          restrictImports(runtimeImports, { allow: [platformPath] }),
+        ],
+        "no-restricted-properties": "off",
+        "obsidianmd/platform": "off",
       },
     },
     {
