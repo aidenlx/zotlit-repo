@@ -696,16 +696,28 @@ export function checkResetLayer(file: string, css: string): string[] {
     );
 }
 
-const UTILITY_CLASS = regex("[\"'`\\s]([a-z]+):[a-z@[*-]", "g");
+const UTILITY_CLASS = regex("(?:^|[\"'\\s])([a-z]+):[a-z@[*-]", "g");
+
+function namedPrefixes(mainJs: string): Set<string> {
+  const prefixes = new Set<string>();
+  walkScopes(parseSync("main.js", mainJs).program, ({ node }) => {
+    const text =
+      node.type === "TemplateElement"
+        ? node.value.raw
+        : node.type === "Literal" && typeof node.value === "string"
+          ? node.value
+          : "";
+    for (const match of text.matchAll(UTILITY_CLASS)) prefixes.add(match[1]!);
+  });
+  return prefixes;
+}
 
 export function checkUtilityPrefix(
   bundle: { readonly mainJs: string; readonly styles: string },
   own: string | undefined,
   prefixes: readonly string[],
 ): string[] {
-  const named = new Set(
-    Array.from(bundle.mainJs.matchAll(UTILITY_CLASS), ([, prefix]) => prefix),
-  );
+  const named = namedPrefixes(bundle.mainJs);
   return prefixes
     .filter((prefix) => prefix !== own)
     .flatMap((prefix) => [
