@@ -31,9 +31,15 @@ export interface PaperToDecide {
   readonly annotationKeys: Arr.NonEmptyReadonlyArray<string>;
 }
 
+export interface AccessPrompt {
+  readonly reason: string;
+  readonly action: string;
+}
+
 export interface UnsentLibraryState {
   /** `null`: the number is not known, which is not 0. */
   readonly summary: UnsentSummary | null;
+  readonly access: AccessPrompt | null;
   readonly toDecide: readonly PaperToDecide[];
   readonly condition: SendCondition;
 }

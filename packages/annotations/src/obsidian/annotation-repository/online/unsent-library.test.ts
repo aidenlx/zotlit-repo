@@ -31,6 +31,7 @@ import {
   onlineRepository,
   USER_ID,
 } from "#__fixtures__/online-annotations.ts";
+import { accessPrompt } from "#obsidian/annot-view/card-conflict.ts";
 import { AnnotationViewReveal } from "#obsidian/annot-view/view-reveal.ts";
 import { TargetOpener } from "#obsidian/attachment-open/open-target.ts";
 
@@ -427,7 +428,12 @@ it.effect("offers to connect again where the key lost My Library", () =>
     yield* online.sync(6, removePdf);
     const access = yield* online.onlineLibrary.access;
     const asked: string[] = [];
-    const { open } = yield* libraryOf(online, access, { asked });
+    const { open, changes } = yield* libraryOf(online, access, { asked });
+    const [state] = yield* Stream.runCollect(Stream.take(changes, 1));
+    const { unsent } = yield* online.service.annotationState(
+      target.annotationKey,
+    );
+    expect(state?.access).toEqual(accessPrompt(unsent!));
     using question = answerConfirmation("beside");
     yield* open(target);
     expect(question.opened).toHaveBeenCalledOnce();

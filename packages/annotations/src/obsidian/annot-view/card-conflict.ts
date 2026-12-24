@@ -9,6 +9,7 @@ import type {
 
 import { annotationColorLabel } from "@zotlit/plugin-kernel/annotation-colors.ts";
 import * as m from "@zotlit/plugin-messages/messages.ts";
+import type { AccessPrompt } from "@zotlit/plugin-services/obsidian/library-source/unsent-library.ts";
 
 import type { CardBlock, VerbBlocks } from "./card-controls.ts";
 import { conflictBlock, noRetryLands } from "./card-controls.ts";
@@ -73,6 +74,11 @@ export const accessLabel = (unsent: UnsentStatus): string =>
   unsent.kind === "refused" && unsent.refusal.kind === "my-library-lost"
     ? m.annot_view_unsent_connect_again()
     : m.capability_enable_editing();
+
+export const accessPrompt = (unsent: UnsentStatus): AccessPrompt | null =>
+  unsent.kind === "refused" && asksForAccess(unsent)
+    ? { reason: refusalText(unsent.refusal), action: accessLabel(unsent) }
+    : null;
 
 export function unsentTitle(unsent: UnsentStatus): string {
   if (unsent.kind === "deleted-in-zotero")

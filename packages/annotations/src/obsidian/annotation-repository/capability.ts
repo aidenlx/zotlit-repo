@@ -12,7 +12,7 @@ import { libraryWordOf } from "#core/unsent-annotation/delivery.ts";
 export type EditingCapability =
   | { kind: "writable" }
   | { kind: "authorization-required"; online?: never; problem?: never }
-  | { kind: "authorization-required"; online: true; problem?: string }
+  | { kind: "authorization-required"; online: true; problem: string }
   | { kind: "authorizing"; awaiting: "zotero" | "obsidian" }
   | { kind: "cooldown"; retryAfter: DateTime.Utc }
   | {
@@ -47,10 +47,6 @@ export function asksOnline(capability: EditingCapability): boolean {
   return (
     capability.kind === "authorization-required" && capability.online === true
   );
-}
-
-export function lacksPermission(capability: EditingCapability): boolean {
-  return asksOnline(capability) && !("problem" in capability);
 }
 
 export function editingOffered(capability: EditingCapability): boolean {

@@ -30,6 +30,7 @@ import {
 import { shownFields } from "#core/unsent-annotation/model.ts";
 import {
   accessLabel,
+  accessPrompt,
   refusalText,
   unsentTitle,
 } from "#obsidian/annot-view/card-conflict.ts";
@@ -300,6 +301,11 @@ export const layerUnsentLibrary = (
           Effect.fnUntraced(function* (now) {
             return {
               summary: now && now.summary,
+              access: Option.getOrNull(
+                Arr.findFirst(now?.stuck ?? [], ({ status }) =>
+                  Option.fromNullOr(accessPrompt(status)),
+                ),
+              ),
               toDecide: yield* papersOf(now?.stuck ?? []),
             };
           }),
