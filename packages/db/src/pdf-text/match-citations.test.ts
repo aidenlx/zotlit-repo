@@ -85,8 +85,12 @@ describe("a reference that prints the title", () => {
   it.each(["「」", "『』"])("is found in the brackets %s", ([open, close]) => {
     const title = "長江流域の水文変化と沿岸の生態系の百年史";
     const book = item(5, ["花 山田"], { title, date: "2018" });
-    const text = `山田花 (2018) ${open}${title}${close} 東京、岩波書店`;
-    expect(channels(text, { items: [book] })).toEqual([[5, "title"]]);
+    const quoted = `${open}${title}${close}`;
+    for (const text of [
+      `山田花 (2018) ${quoted} 東京、岩波書店`,
+      `山田花${quoted}東京、岩波書店、2018年`,
+    ])
+      expect(channels(text, { items: [book] })).toEqual([[5, "title"]]);
   });
 
   it("is not found in the longer title of another paper", () => {
