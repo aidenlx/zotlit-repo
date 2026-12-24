@@ -1,8 +1,6 @@
 import { DateTime } from "effect";
 import { createHash } from "node:crypto";
 import { readFile } from "node:fs/promises";
-import { createServer } from "node:http";
-import type { AddressInfo } from "node:net";
 import { join } from "node:path";
 
 import {
@@ -13,6 +11,7 @@ import { answerCode, startCloud } from "@zotlit/cloud-testing";
 import type { Cloud } from "@zotlit/cloud-testing";
 import * as m from "@zotlit/plugin-messages/messages.ts";
 import { FILE_SYNC_SOURCE_KEY } from "@zotlit/plugin-services/core/attachment-file/file-sync.ts";
+import { WEB_API_URL_KEY } from "@zotlit/plugin-services/obsidian/library-source/storage-keys.ts";
 import { getWorkspaceRoot } from "@zotlit/scripts/package-roots";
 import {
   FAKE_FILE_HOST,
@@ -20,7 +19,11 @@ import {
   READ_ALL_ACCESS,
 } from "@zotlit/web-library/fake-zotero-api";
 import type { FakeZoteroServer } from "@zotlit/web-library/fake-zotero-api/server";
-import { startFakeZoteroServer } from "@zotlit/web-library/fake-zotero-api/server";
+import {
+  redirectFileHost,
+  startFakeFileHost,
+  startFakeZoteroServer,
+} from "@zotlit/web-library/fake-zotero-api/server";
 
 import {
   adb,
@@ -171,7 +174,6 @@ export const IN_ZOTERO = {
 export const CUSTOM_TAB =
   "com.android.chrome/org.chromium.chrome.browser.customtabs.CustomTabActivity";
 export const OBSIDIAN = "md.obsidian/.MainActivity";
-const WEB_API_URL_KEY = "zotlit-zotero-web-api-url";
 export const SETUP_FILE = ".obsidian/plugins/zotlit/mobile-fixture-setup.json";
 
 const portOf = (origin: string) => new URL(origin).port;
@@ -248,48 +250,9 @@ function libraryOf(api: FakeZoteroApi) {
     api.user.putItem(markItem(mark));
 }
 
-/** The stand-in cannot serve the https address of Zotero's file host to the phone. */
-async function startFileHost(api: FakeZoteroApi) {
-  const server = createServer((incoming, outgoing) => {
-    const { method, url } = incoming;
-    void api
-      .handle(new Request(`${FAKE_FILE_HOST}${url}`, { method }))
-      .then(async (answer) => {
-        outgoing.writeHead(answer.status, Object.fromEntries(answer.headers));
-        outgoing.end(Buffer.from(await answer.arrayBuffer()));
-      });
-  });
-  await new Promise<void>((done) => server.listen(0, "127.0.0.1", done));
-  return {
-    origin: `http://127.0.0.1:${(server.address() as AddressInfo).port}`,
-    close: () => new Promise((done) => server.close(done)),
-  };
-}
-
 /** Sends Obsidian's requests for Zotero's file host to the stand-in. */
 export const replaceFileHost = (to: string) =>
-  inObsidian(
-    (_context, { host, to }) => {
-      type Send = (
-        plugin: string,
-        method: string,
-        options?: { url?: unknown },
-      ) => Promise<unknown>;
-      const capacitor = Reflect.get(window, "Capacitor") as {
-        nativePromise: Send;
-      };
-      const send = capacitor.nativePromise.bind(capacitor);
-      capacitor.nativePromise = (plugin, method, options) =>
-        send(
-          plugin,
-          method,
-          typeof options?.url === "string" && options.url.startsWith(host)
-            ? { ...options, url: to + options.url.slice(host.length) }
-            : options,
-        );
-    },
-    { host: FAKE_FILE_HOST, to },
-  );
+  inObsidian(redirectFileHost, { host: FAKE_FILE_HOST, to });
 
 export interface OnlineLibrary {
   cloud: Cloud;
@@ -310,7 +273,7 @@ export interface OnlineLibrary {
 export async function startOnlineLibrary(): Promise<OnlineLibrary> {
   const cloud = await startCloud({ codeIntervalSeconds: 1 });
   let zotero: FakeZoteroServer | undefined;
-  let fileHost: Awaited<ReturnType<typeof startFileHost>> | undefined;
+  let fileHost: Awaited<ReturnType<typeof startFakeFileHost>> | undefined;
   try {
     const accountId = (
       await cloud.createAccount({ ...RESEARCHER, planUntil: PLAN_UNTIL })
@@ -337,19 +300,19 @@ export async function startOnlineLibrary(): Promise<OnlineLibrary> {
       { file: { size: stored.byteLength, bytes: new Uint8Array(stored) } },
     );
     zotero = await startFakeZoteroServer(api);
-    fileHost = await startFileHost(api);
+    fileHost = await startFakeFileHost(api);
     const ports = [
       cloud.accountOrigin,
       cloud.apiOrigin,
       cloud.filesOrigin,
       zotero.url,
-      fileHost.origin,
+      fileHost.url,
     ].map(portOf);
     for (const port of ports) await reverse(port);
     return {
       cloud,
       zotero,
-      fileHost: fileHost.origin,
+      fileHost: fileHost.url,
       accountId,
       setNetwork: async (on) => {
         await adb([

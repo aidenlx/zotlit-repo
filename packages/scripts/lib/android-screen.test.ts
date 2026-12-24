@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { screenElements } from "./android-screen.ts";
+import { readAndroidScreen, screenElements } from "./android-screen.ts";
 
 describe("screenElements", () => {
   it("names each element by its text or its description, tells the content of a WebView apart, and leaves out one with no name or no size", () => {
@@ -19,5 +19,16 @@ describe("screenElements", () => {
       "Sort",
       "More options",
     ]);
+  });
+
+  it("reads the screen again when it moved and Android gave windows with no elements", async () => {
+    const dumps = [
+      `<displays><display id="0"></display></displays>`,
+      `<displays><display id="0"><window index="0"><hierarchy rotation="0"><node text="Sort" class="android.widget.TextView" content-desc="" bounds="[0,0][20,20]" /></hierarchy></window></display></displays>`,
+    ];
+    const elements = await readAndroidScreen(() =>
+      Promise.resolve(dumps.shift() ?? ""),
+    );
+    expect(elements.map(({ name }) => name)).toEqual(["Sort"]);
   });
 });

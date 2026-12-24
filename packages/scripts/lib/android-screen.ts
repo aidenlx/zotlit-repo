@@ -87,7 +87,8 @@ export async function readAndroidScreen(
       "--windows",
       "/dev/tty",
     ]);
-    if (answer.includes("</displays>")) return screenElements(answer);
+    const elements = screenElements(answer);
+    if (elements.length > 0) return elements;
   }
   throw new Error(`uiautomator gave no elements: ${answer.slice(0, 200)}`);
 }

@@ -67,7 +67,7 @@ A run that outlives one evaluation must survive a reload and a dropped session:
 
 ## Move files to the phone
 
-The inspector gives no reply to a message above 6 to 9 KB, the lower the more escapes its text has (iPhone SE, iOS 18.6, 2026-12-12). So `ios-eval.py` gives a longer expression to the page in parts, and `eval.mjs` takes an expression of any size: 1 MB of text answered in about 30 s. A plugin build, a PDF or a large data file goes over the local network: `vault.mjs push`, `serve.mjs` and `install.mjs` serve the files on the Mac's LAN address, and the page reads them with `requestUrl`. The first request from Obsidian makes iOS ask for Local Network access; until the owner allows it, requests fail with "The Internet connection appears to be offline". The first connection to the server makes the macOS firewall ask one time to let node accept incoming connections, and the owner answers it.
+The inspector gives no reply to a message above 6 to 9 KB, the lower the more escapes its text has (iPhone SE, iOS 18.6, 2026-12-12). So `ios_page.py` gives a longer expression to the page in parts, and `eval.mjs` takes an expression of any size: 1 MB of text answered in about 30 s. `vault.mjs push` and `install.mjs` write their files over the cable into the folder of Obsidian. `serve.mjs` serves a folder on the Mac's LAN address for the page. The first request from Obsidian makes iOS ask for Local Network access; until the owner allows it, requests fail with "The Internet connection appears to be offline". The first connection to the server makes the macOS firewall ask one time to let node accept incoming connections, and the owner answers it.
 
 A shell with a proxy (Surge) answers the Mac's own `curl` to that address with 503; check it with `curl --noproxy '*'`.
 
@@ -75,7 +75,7 @@ A Worker on the device can `fetch` a LAN `http://` server directly when the serv
 
 ## Run a plugin build
 
-For a fresh vault, run `disposable-vault.mjs make`, and `disposable-vault.mjs remove` at the end.
+For a fresh vault, run `disposable-vault.mjs make`. The end of the hold removes it.
 
 Install the build with `install.mjs put`. Before a series of puts, read [Puts and reloads](#memory): each put adds memory to the page. For a desktop-only plugin, set `isDesktopOnly: false` in the manifest of the build folder that you install. When a plugin does not enable, `install.mjs` prints what Obsidian logged to `console.error`; Safari's stack holds no message.
 

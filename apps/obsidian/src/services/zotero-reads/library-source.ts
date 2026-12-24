@@ -12,15 +12,13 @@ import {
 } from "@zotlit/plugin-services/desktop/library-source/stored-replica.ts";
 import { SearchTokenizer } from "@zotlit/plugin-services/desktop/search-tokenizer/service.ts";
 import { ReplicaRoot } from "@zotlit/plugin-services/obsidian/library-source/service.ts";
+import { ONLINE_LIBRARY_ROOT_KEY } from "@zotlit/plugin-services/obsidian/library-source/storage-keys.ts";
 import type { ResourcePackPlatform } from "@zotlit/plugin-services/obsidian/managed-binary/pack-platform.ts";
 
 import {
   layerWebReplicaRoot,
   sharedPorts,
 } from "#obsidian/zotero-reads/library-source-web.ts";
-import { ONLINE_LIBRARY_ROOT_KEY } from "#obsidian/zotero-reads/storage-keys.ts";
-
-export { ONLINE_LIBRARY_ROOT_KEY };
 
 const systemLanguage = Effect.sync((): string | null => {
   const fallback = navigator.languages[0] ?? null;

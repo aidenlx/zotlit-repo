@@ -405,9 +405,15 @@ importers:
 
   .agents/skills/obsidian-debug-mobile:
     dependencies:
+      '@zotlit/plugin-services':
+        specifier: workspace:*
+        version: link:../../../packages/plugin-services
       '@zotlit/scripts':
         specifier: workspace:*
         version: link:../../../packages/scripts
+      '@zotlit/web-library':
+        specifier: workspace:*
+        version: link:../../../packages/web-library
 
   apps/cloud-replica:
     dependencies:

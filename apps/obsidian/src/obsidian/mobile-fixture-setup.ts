@@ -7,8 +7,10 @@ import {
 } from "@zotlit/plugin-services/obsidian/library-source/consent.ts";
 import {
   LIBRARY_SOURCE_KEY,
+  ONLINE_LIBRARY_ROOT_KEY,
   WEB_API_KEY_SECRET_KEY,
-} from "@zotlit/plugin-services/obsidian/library-source/service.ts";
+  WEB_API_URL_KEY,
+} from "@zotlit/plugin-services/obsidian/library-source/storage-keys.ts";
 import {
   deleteVaultPool,
   openOrigin,
@@ -17,10 +19,6 @@ import type { StartShell } from "@zotlit/plugin-shell/obsidian/entry.ts";
 import { replicaDirectory } from "@zotlit/zotero-reads/client/web-worker.ts";
 
 import { readMobileFixtureMarker } from "./mobile-fixture-marker.ts";
-import {
-  ONLINE_LIBRARY_ROOT_KEY,
-  WEB_API_URL_KEY,
-} from "./zotero-reads/storage-keys.ts";
 
 export function withMobileFixtureSetup(start: StartShell): StartShell {
   return async (plugin) => {

@@ -41,13 +41,13 @@ import {
 } from "./consent.ts";
 import { ONLINE_ACCESS_KEY } from "./online-access.ts";
 import { REQUEST_BUDGET } from "./request-budget.ts";
-import {
-  layerLibrarySource,
-  LIBRARY_SOURCE_KEY,
-  LibrarySource,
-  WEB_API_KEY_SECRET_KEY,
-} from "./service.ts";
+import { layerLibrarySource, LibrarySource } from "./service.ts";
 import { formatSyncTime, statusText } from "./status.ts";
+import {
+  LIBRARY_SOURCE_KEY,
+  WEB_API_KEY_SECRET_KEY,
+  WEB_API_URL_KEY,
+} from "./storage-keys.ts";
 import type { StoredReplicaFolder } from "./stored-replica.ts";
 import {
   ReplicaFolderRefused,
@@ -62,7 +62,6 @@ import {
   SECRET_NAME,
   SYNCED,
   THIRD_KEY,
-  WEB_API_URL_KEY,
   fileReads,
   layerFileSource,
   refreshesOf,
