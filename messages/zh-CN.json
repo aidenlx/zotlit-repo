@@ -3388,6 +3388,7 @@
   "pdf_reader_sidebar_options": "侧边栏选项",
   "pdf_reader_thumbnails": "缩略图",
   "pdf_reader_outline": "目录",
+  "pdf_reader_outline_from_text": "此目录根据 PDF 的文字生成，可能缺少章节，也可能有多余的章节。",
   "pdf_reader_reveal_in_outline": "在目录中定位当前页",
   "pdf_reader_resize_sidebar": "调整侧边栏宽度",
   "pdf_reader_expand_section": "展开章节",

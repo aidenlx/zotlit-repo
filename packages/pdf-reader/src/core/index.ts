@@ -34,6 +34,7 @@ export type {
   NavigateOutcome,
   NavigationTarget,
   Observable,
+  OfferedOutlineItem,
   PageBox,
   PageChangeCause,
   PdfReader,
