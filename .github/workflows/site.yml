@@ -17,11 +17,17 @@ jobs:
     name: site
     runs-on: ubuntu-latest
     timeout-minutes: 5
+    env:
+      BASE_REF: ${{ github.event.pull_request.base.ref }}
     steps:
       - uses: actions/checkout@v7
         with:
-          fetch-depth: 2
+          fetch-depth: 0
+          filter: blob:none
           persist-credentials: false
+      # GitHub can give the merge result of an older base, and the site already reads the names that the base got since.
+      - name: Merge the newest base
+        run: git merge --squash "origin/$BASE_REF"
       - uses: jdx/mise-action@138657d3802327733c2c415677eb495ff96a46ca # v5.6.0
         with:
           install_args: node
@@ -31,11 +37,10 @@ jobs:
       - name: The plugin package of the base
         run: |
           mkdir -p "$RUNNER_TEMP/base/apps/obsidian"
-          git show HEAD^1:apps/obsidian/package.json > "$RUNNER_TEMP/base/apps/obsidian/package.json"
+          git show "origin/${BASE_REF}:apps/obsidian/package.json" > "$RUNNER_TEMP/base/apps/obsidian/package.json"
       - name: Check the pull request against the site manifest
         env:
           BRANCH: ${{ github.event.pull_request.head.ref }}
-          BASE_REF: ${{ github.event.pull_request.base.ref }}
           FORK: ${{ github.event.pull_request.head.repo.full_name != github.repository }}
         run: |
           fork=()
