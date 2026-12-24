@@ -1109,22 +1109,59 @@ it("saves the typed comment on its own text when the user selects other text", a
   expect(typedIn(open)).toBeUndefined();
 });
 
+const pressIcon = (open: Reader, verb: string) =>
+  open.popup()!.querySelector<HTMLElement>(`[data-zt-verb="${verb}"]`)!.click();
+
+it("hides and shows the typed comment with its icon", async () => {
+  await using open = await reader();
+  await open.selectText();
+  typeComment(open, "worth quoting");
+
+  pressIcon(open, "comment");
+  expect(open.popup()).not.toBeNull();
+  expect(typedIn(open)).toBeUndefined();
+
+  pressIcon(open, "comment");
+  expect(typedIn(open)).toBe("worth quoting");
+  expect(open.drafts).toEqual([]);
+});
+
 it.each<[string, (open: Reader) => void]>([
-  ["Escape", (open) => open.press("Escape")],
-  [
-    "the comment button",
-    (open) =>
-      open
-        .popup()!
-        .querySelector<HTMLElement>('[data-zt-verb="comment"]')!
-        .click(),
-  ],
-])("drops the typed comment on %s", async (_, cancel) => {
+  ["a color", (open) => pressIcon(open, "color-2")],
+  ["a tool", (open) => pressIcon(open, "underline")],
+  ["a press outside", (open) => open.pressEmpty()],
+  ["a scroll", scrollAway],
+])(
+  "saves a hidden comment with %s, and starts the next highlight empty",
+  async (_, save) => {
+    await using open = await reader();
+    await open.selectText();
+    typeComment(open, "worth quoting");
+    pressIcon(open, "comment");
+
+    save(open);
+    await open.creation.created;
+    scrollBack(open);
+    await open.selectText();
+    open.press("c");
+
+    expect(open.drafts.map(({ comment }) => comment)).toEqual([
+      "worth quoting",
+    ]);
+    expect(typedIn(open)).toBe("");
+  },
+);
+
+it.each<[string, (open: Reader) => void]>([
+  ["shown", () => undefined],
+  ["hidden", (open) => pressIcon(open, "comment")],
+])("drops the %s comment on Escape", async (_, setField) => {
   await using open = await reader();
   await open.selectText();
   typeComment(open, "never mind");
+  setField(open);
 
-  cancel(open);
+  open.press("Escape");
   scrollAway(open);
   await open.creation.created;
 

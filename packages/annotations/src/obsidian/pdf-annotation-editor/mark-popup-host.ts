@@ -126,7 +126,7 @@ export class MarkPopupHost implements Disposable {
     const docks =
       keyboardCoversMark &&
       this.#popup !== null &&
-      (head.commenting || head.tagging);
+      (head.kind === "create" || head.commenting || head.tagging);
     const action =
       !anchor && !docks
         ? this.#popup && "hide"

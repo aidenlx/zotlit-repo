@@ -180,3 +180,26 @@ it("keeps the comment editor while the keyboard of a phone covers its mark, also
   h.host.sync();
   expect(h.popup()).toBeNull();
 });
+
+it("keeps the popup of a new highlight while the keyboard closes after its comment field", () => {
+  using h = host();
+  update(
+    h.surface,
+    captureSelection({
+      captured: CAPTURED,
+      anchorAt: { pageIndex: 0, fx: 0.5, fy: 0.5 },
+      comment: "worth quoting",
+    }),
+  );
+  const popup = h.popup();
+  document.documentElement.style.setProperty(KEYBOARD_HEIGHT, "263px");
+  h.create.moveTo(null);
+
+  update(h.surface, setCommenting(false));
+  expect(h.popup()).toBe(popup);
+  expect(h.create.unanchored).not.toHaveBeenCalled();
+
+  document.documentElement.style.setProperty(KEYBOARD_HEIGHT, "0px");
+  h.host.sync();
+  expect(h.popup()).toBeNull();
+});

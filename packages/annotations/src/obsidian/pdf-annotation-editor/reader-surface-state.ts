@@ -502,9 +502,14 @@ export const setCommenting =
             commenting,
             tagging: commenting ? false : floating.tagging,
           }
-        : { ...floating, commenting, comment: "" },
+        : { ...floating, commenting },
     );
   };
+
+export const dropComment: Transition = (state) =>
+  state.floating.kind === "create"
+    ? withFloating(state, { ...state.floating, commenting: false, comment: "" })
+    : state;
 
 export const typeComment =
   (comment: string): Transition =>
