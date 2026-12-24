@@ -37,6 +37,7 @@ it.skipIf(!testElectron)(
       pinched: "foxes",
       tapped: null,
       mouse: "foxes are",
+      clickAllowedAfter: { longPress: false, movedEnd: false, tap: true },
       atEdge: { lastLine: true, scrollsOn: false },
       nextPage: {
         text: "foxes are not a fox Visit the project page Go to page three Methods",
