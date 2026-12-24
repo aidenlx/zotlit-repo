@@ -249,7 +249,7 @@ function PaperMetaLine({
   children,
 }: {
   meta: PaperMeta;
-  /** Stays whole at the end of the line. */
+  /** Stays whole at the end of the line: the creators truncate, and the narrowest pane wraps it. */
   children: ReactNode;
 }) {
   const bare = creators === null && year === null;
@@ -257,27 +257,26 @@ function PaperMetaLine({
   return (
     <span
       className={cn(
-        "zt:col-start-1 zt:row-start-2 zt:flex zt:min-w-0 zt:text-(length:--font-ui-smaller) zt:leading-snug zt:text-(--text-muted)",
+        "zt:col-start-1 zt:row-start-2 zt:flex zt:min-w-0 zt:flex-wrap zt:text-(length:--font-ui-smaller) zt:leading-snug zt:text-(--text-muted)",
         children !== null && "zt:col-end-3",
       )}
       data-search-meta=""
     >
-      {creators !== null && (
-        <span className={cn(USER_TEXT, "zt:min-w-0 zt:truncate")}>
-          {creators}
+      {!bare && (
+        <span className="zt:flex zt:max-w-max zt:min-w-0 zt:grow zt:basis-24">
+          {creators !== null && (
+            <span className={cn(USER_TEXT, "zt:min-w-0 zt:truncate")}>
+              {creators}
+            </span>
+          )}
+          <span className="zt:shrink-0 zt:whitespace-pre zt:tabular-nums">
+            {creators !== null && year !== null && " · "}
+            {year}
+            {children !== null && " · "}
+          </span>
         </span>
       )}
-      {year !== null && (
-        <span className="zt:shrink-0 zt:whitespace-pre zt:tabular-nums">
-          {creators === null ? year : ` · ${year}`}
-        </span>
-      )}
-      {children !== null && (
-        <>
-          {!bare && <span className="zt:shrink-0 zt:whitespace-pre"> · </span>}
-          {children}
-        </>
-      )}
+      {children}
     </span>
   );
 }
