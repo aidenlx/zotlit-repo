@@ -106,8 +106,7 @@ const landedAt = (annotationKey: string | null, pageNumber = 1) =>
 const lettersOf = (text: string) =>
   text.toLowerCase().replaceAll(/[^\p{L}\p{N}]/gu, "");
 
-/** Waits until the reader of the step marks these words of the PDF, and no others. */
-const marksWords = (words: string) =>
+const untilOnlyMarked = (words: string) =>
   obRunUntil(
     run.vaultId,
     ({ page }) => {
@@ -211,7 +210,7 @@ describe("Search View", () => {
       page: CITED.referencePage,
       attachment: PDF.key,
     });
-    await marksWords(CITED.title);
+    await untilOnlyMarked(CITED.title);
   }, 180_000);
 
   it("lists under a paper the annotation that meets the conditions of a search with no word, and opens it at its page", async () => {

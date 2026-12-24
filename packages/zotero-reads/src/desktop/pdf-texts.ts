@@ -241,7 +241,6 @@ export const layerPdfTexts = (initial: FileReadsConfig | null): PdfTextsLayer =>
         readonly sourceID: string;
         readonly library: CitableLibrary;
       } | null = null;
-      /** A refresh of the library gives a new client. */
       const copiesByClient = new WeakMap<ZoteroDatabase, PaperCopies>();
       const citationsDue = yield* Queue.sliding<void>(1);
       let textsRevision = 0;

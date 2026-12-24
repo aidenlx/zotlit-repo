@@ -8,16 +8,16 @@ import type { CitingPdfsRow } from "./sql/citingPdfs.sql";
 import { citingPdfs } from "./sql/citingPdfs.sql";
 
 import { RECORD_VERSION } from "#pdf-record/index.ts";
-import { getItemDois } from "#queries/citable-items.ts";
+import { getDoiSources } from "#queries/citable-items.ts";
 
 export type CitingPdf = CitingPdfsRow;
 
-/** The items of each paper that the library holds as several items, by each of these items. */
+/** By item ID, all the items of the same paper. A paper with one item has no entry. */
 export type PaperCopies = ReadonlyMap<number, readonly number[]>;
 
-/** Items with one DOI are one paper. */
+/** Items with the same DOI are one paper. */
 export function readPaperCopies(zotero: ZoteroDatabase): PaperCopies {
-  const byDoi = Map.groupBy(getItemDois(zotero), doiOf);
+  const byDoi = Map.groupBy(getDoiSources(zotero), doiOf);
   byDoi.delete("");
   return new Map(
     [...byDoi.values()]
@@ -34,7 +34,7 @@ export const copiesOf = (
   itemID: number,
 ): readonly number[] => copies.get(itemID) ?? [itemID];
 
-/** The PDFs that cite one of these items, on a page that the store has, in a fixed order. */
+/** The PDFs that cite one of these items, on a page that the store has, in the order of the PDF, then of the place in it. */
 export const citingPdfsOf = (
   db: ZoteroDatabase,
   sourceID: string,

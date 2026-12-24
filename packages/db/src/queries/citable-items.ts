@@ -53,8 +53,7 @@ export interface ItemDoi {
   readonly fields: Pick<CitableItem["fields"], "DOI" | "extra">;
 }
 
-/** The items that have a DOI field or a DOI in Extra. */
-export const getItemDois = (db: ZoteroDatabase): ItemDoi[] =>
+export const getDoiSources = (db: ZoteroDatabase): ItemDoi[] =>
   db.all(itemDois()).map(({ itemID, DOI, extra }) => ({
     itemID,
     fields: { ...(DOI !== null && { DOI }), ...(extra !== null && { extra }) },
