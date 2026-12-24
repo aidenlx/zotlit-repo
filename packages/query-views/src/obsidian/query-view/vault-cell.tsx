@@ -339,12 +339,15 @@ export function VaultEditCell(props: VaultCellProps) {
   const current = value.note ? value.value : null;
   const type = useVaultType(notes, name, current);
   const managed = useVaultManaged(props) && value.note;
-  const [draft, setDraft] = useState<VaultDraft | null>(null);
+  const [edit, setEdit] = useState<{
+    readonly start: VaultDraft;
+    readonly draft: VaultDraft;
+  } | null>(null);
   const ended = useRef(false);
   const after = useRef<VaultEditEnd | null>(null);
   const cell = useRef<HTMLDivElement>(null);
   const labelId = useUniqueId();
-  const editing = draft !== null;
+  const editing = edit !== null;
   const editor = useRef<HTMLDivElement>(null);
   const [up, setUp] = useState(false);
   useLayoutEffect(() => {
@@ -395,13 +398,15 @@ export function VaultEditCell(props: VaultCellProps) {
     );
   const begin = (chip?: number) => {
     ended.current = false;
-    const draft = draftOf(type, current);
-    const item = chip === undefined ? undefined : draft.items[chip];
-    setDraft(
-      item === undefined
-        ? draft
-        : { ...draft, chip: { at: chip!, text: item } },
-    );
+    const start = draftOf(type, current);
+    const item = chip === undefined ? undefined : start.items[chip];
+    setEdit({
+      start,
+      draft:
+        item === undefined
+          ? start
+          : { ...start, chip: { at: chip!, text: item } },
+    });
   };
   const items = LIST_TYPES.has(type) && value.note ? listItems(current) : [];
   const itemMenu = (item: string, at: number): ChipMenu => ({
@@ -431,13 +436,13 @@ export function VaultEditCell(props: VaultCellProps) {
       })),
     );
   const end = (commit: boolean, edited: VaultDraft, how: VaultEditEnd) => {
-    if (ended.current) return;
+    if (ended.current || edit === null) return;
     ended.current = true;
     after.current = how;
-    setDraft(null);
+    setEdit(null);
     const decision = vaultWriteDecision({
       type,
-      current,
+      start: edit.start,
       commit,
       draft: edited,
     });
@@ -500,9 +505,9 @@ export function VaultEditCell(props: VaultCellProps) {
           activate();
         }}
         onBlur={(event) => {
-          if (draft === null) return;
+          if (edit === null) return;
           if (event.currentTarget.contains(event.relatedTarget)) return;
-          end(true, draft, "leave");
+          end(true, edit.draft, "leave");
         }}
       >
         <div
@@ -546,7 +551,7 @@ export function VaultEditCell(props: VaultCellProps) {
             <Icon name="lock" size="xs" />
           </span>
         )}
-        {draft !== null && (
+        {edit !== null && (
           <div
             ref={editor}
             data-query-vault-editor=""
@@ -556,8 +561,8 @@ export function VaultEditCell(props: VaultCellProps) {
             <VaultEditor
               type={type}
               labelId={labelId}
-              draft={draft}
-              onDraft={setDraft}
+              draft={edit.draft}
+              onDraft={(draft) => setEdit({ start: edit.start, draft })}
               onEnd={end}
               suggestions={() => notes.suggestions(name, type)}
             />

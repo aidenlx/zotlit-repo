@@ -106,17 +106,16 @@ export type VaultWriteDecision =
 
 export function vaultWriteDecision(options: {
   readonly type: VaultPropertyType;
-  readonly current: unknown;
+  readonly start: VaultDraft;
   readonly commit: boolean;
   readonly draft: VaultDraft;
 }): VaultWriteDecision {
-  const { type, current, commit, draft } = options;
+  const { type, start, commit, draft } = options;
   if (!commit) return { changed: false };
   const value = valueOf(type, draft);
   if (
     value === undefined ||
-    JSON.stringify(value) ===
-      JSON.stringify(valueOf(type, draftOf(type, current)))
+    JSON.stringify(value) === JSON.stringify(valueOf(type, start))
   )
     return { changed: false };
   return { changed: true, value };
@@ -593,16 +592,16 @@ function DateEditor({
     const el = host.current;
     if (!el) return;
     let mounted = true;
-    const end = (commit: boolean, text: string) => {
+    const end = (text: string) => {
       const { draft, onEnd } = latest.current;
-      if (mounted) onEnd(commit, { ...draft, text }, how.current);
+      if (mounted) onEnd(true, { ...draft, text }, how.current);
     };
     const initial = latest.current.draft.text;
     const input = widget.render(el, initial, {
       app,
       blur: () => finish("stay"),
-      onChange: (text) => end(true, text),
-      onFinishUnchanged: () => end(false, initial),
+      onChange: end,
+      onFinishUnchanged: () => end(initial),
     });
     input.onFocus();
     return () => {
