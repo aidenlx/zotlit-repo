@@ -140,6 +140,7 @@ export class ViewPlanner {
         view.limit ?? null,
         usedGroupBy(view) ?? null,
         view.groupOrder ?? null,
+        view.groupNames ?? null,
       ]),
       request: planned,
       fault: "fault" in vaultFilter ? vaultFilter.fault : null,
