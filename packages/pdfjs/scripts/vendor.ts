@@ -7,7 +7,8 @@ import { hideBin } from "yargs/helpers";
 const BUILD_COMMAND = "npx gulp zotlit-dist";
 const BUILD_OUTPUT = join("build", "zotlit");
 const TAG_PATTERN = "v*-zotlit.*";
-const BROWSER_PLATFORM = /\buserAgent(?:Data)?\b|\bnavigator\.platform\b/;
+const BROWSER_PLATFORM =
+  /\buserAgent(?:Data)?\b|\bnavigator\.platform\b|\{[^{}]*\bplatform\b[^{}]*\}\s*=\s*navigator\b/;
 const DECODER_LICENSES = [
   "LICENSE_JBIG2",
   "LICENSE_PDFJS_JBIG2",
@@ -91,7 +92,7 @@ function vendor(forkDir: string) {
   for (const file of globSync("*.mjs", { cwd: buildDir }))
     if (BROWSER_PLATFORM.test(readFileSync(join(buildDir, file), "utf8")))
       fail(
-        `${file} reads the platform from navigator, which names a wrong system on iOS. Read FeatureTest.platform in the ZOTLIT build of the fork, and give it from createPdfEngine in packages/pdf-reader`,
+        `${file} reads the platform from navigator, which reports a Mac on an iPad. Read FeatureTest.platform in the ZOTLIT build of the fork, and give it from createPdfEngine in packages/pdf-reader`,
       );
 
   const distDir = join(packageRoot, "dist");

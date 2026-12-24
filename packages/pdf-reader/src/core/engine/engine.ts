@@ -24,7 +24,6 @@ import { readerServices } from "#/core/internal/scheduler.ts";
 import { jbig2, openjpeg } from "#/generated/wasm.ts";
 import workerSource from "#/generated/worker-source.ts";
 
-/** The platform from the host, because on iOS the user agent names a wrong system. */
 export interface EnginePlatform {
   readonly isIosApp: boolean;
   readonly isAndroidApp: boolean;
