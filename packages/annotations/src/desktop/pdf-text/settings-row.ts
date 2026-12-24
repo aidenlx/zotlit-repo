@@ -20,13 +20,13 @@ import {
   preparingProgress,
   unsearchableSentences,
 } from "#obsidian/pdf-text/counts.ts";
-import { PdfTextReading } from "#obsidian/pdf-text/service.ts";
+import { PdfTextReading, READ_PDFS_ROW } from "#obsidian/pdf-text/service.ts";
 
 export function pdfReadingRow(
   ctx: SettingTabContext,
 ): SettingGroupItem<SettingsKey> {
   return {
-    id: "settings_search_read_pdfs",
+    id: READ_PDFS_ROW,
     name: m.settings_search_read_pdfs_name(),
     desc: m.settings_search_read_pdfs_desc(),
     visible: () => fileSourceActive(ctx),

@@ -106,6 +106,7 @@ export const NO_PAGE_MARKS: UnitMarks = { pageLabel: null, fields: [] };
 export const NO_CITING_PAPERS: CitingPaperCounts = {
   counts: new Map(),
   settled: true,
+  unreadPdfs: 0,
 };
 
 export const layerNoPdfTexts: PdfTextsLayer = Layer.succeed(PdfTexts)(

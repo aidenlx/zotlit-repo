@@ -43,6 +43,7 @@ import { hitKind, SEARCH_SORTS } from "#core/search-view/tables.ts";
 import { FOCUS, PLAIN } from "#obsidian/citing-papers/row.tsx";
 import { PHONE_TAP } from "#obsidian/phone-tap.ts";
 import { SearchInput } from "#obsidian/search-input/search-input.tsx";
+import { SettingLink } from "#obsidian/setting-link.tsx";
 
 /** The live region speaks the count of an answer once the text has been still this long. */
 const LIVE_PAUSE_MS = 1000;
@@ -74,15 +75,6 @@ function SettingsButton({ surface }: { surface: SearchSurface }) {
     />
   );
 }
-
-/* oxlint-disable zotlit-css/native-control-layout -- the settings link of an index line takes its whole look from these utilities; row.css reverts Obsidian's button rules for it. */
-const SETTINGS_LINK = cn(
-  PLAIN,
-  FOCUS,
-  PHONE_TAP,
-  "zt:relative zt:inline-block zt:cursor-(--cursor) zt:rounded-(--radius-s) zt:whitespace-nowrap zt:text-accent-text zt:underline zt:underline-offset-2",
-);
-/* oxlint-enable zotlit-css/native-control-layout */
 
 function StateLine({
   surface,
@@ -133,17 +125,7 @@ function LineOf({
     >
       {text}
       {row !== null && (
-        <>
-          {" "}
-          <button
-            type="button"
-            className={SETTINGS_LINK}
-            data-search-index-settings={row}
-            onClick={() => surface.openSetting(row)}
-          >
-            {m.search_view_index_open_settings()}
-          </button>
-        </>
+        <SettingLink row={row} openSetting={surface.openSetting} />
       )}
     </p>
   );
