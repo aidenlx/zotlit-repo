@@ -45,6 +45,7 @@ const config = {
         ".claude/skills/**/*.mjs",
       ],
     },
+    ".agents/skills/obsidian-debug-mobile": { entry: ["scripts/*.mjs"] },
     "apps/obsidian": {
       entry: [
         "src/zt-main.ts!",
