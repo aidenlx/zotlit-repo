@@ -57,6 +57,15 @@ function queryViewDeps(
   };
 }
 
+const pdfTextsAtom = ({ read }: FeatureContext) =>
+  Option.match(read(Effect.serviceOption(PdfTextReading)), {
+    onNone: () => Atom.make(null),
+    onSome: ({ changes }) =>
+      Atom.map(Atom.make(changes), (result) =>
+        Option.getOrNull(AsyncResult.value(result)),
+      ),
+  });
+
 export const queryViews = defineFeature({
   name: "query views",
   settings: [mcpSettings],
@@ -72,10 +81,13 @@ export const queryViews = defineFeature({
       [citationsPageSlots.suggestions]: () => annotationTriggerItems(),
     },
   },
-  handles: (ctx) => ({ queryViewDeps: queryViewDeps(ctx) }),
+  handles: (ctx) => ({
+    queryViewDeps: queryViewDeps(ctx),
+    pdfTexts: pdfTextsAtom(ctx),
+  }),
   onload: (ctx) => {
     const { plugin, app, manifest, bridge, read } = ctx;
-    const { queryViewDeps: deps } = ctx.handlesOf(queryViews);
+    const { queryViewDeps: deps, pdfTexts } = ctx.handlesOf(queryViews);
     registerQueryFileView(plugin, deps);
     registerQueryBlock(plugin, deps);
     const menus = read(PaperMenu);
@@ -89,13 +101,7 @@ export const queryViews = defineFeature({
       navigation: read(LiteratureNoteNavigation),
       paperMenu: (paper) => bridge.runSync(menus.menu(paper, menuHost)),
       openSetting: (row) => revealSetting(app, manifest.id, row),
-      pdfTexts: Option.match(read(Effect.serviceOption(PdfTextReading)), {
-        onNone: () => Atom.make(null),
-        onSome: ({ changes }) =>
-          Atom.map(Atom.make(changes), (result) =>
-            Option.getOrNull(AsyncResult.value(result)),
-          ),
-      }),
+      pdfTexts,
     });
     return {
       fileMenu: { "query-file": queryFileFileMenu(app) },

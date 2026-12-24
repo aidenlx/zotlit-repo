@@ -1,44 +1,34 @@
-import type { CitingList } from "#core/search-view/citing.ts";
 import type {
   Ask,
   Hit,
-  Marked,
   Paper,
   PaperMeta,
   Shown,
 } from "#core/search-view/model.ts";
 import { useAtomValue } from "@effect/atom-react";
 import type { CSSProperties, MouseEvent, ReactNode } from "react";
-import { Fragment, useLayoutEffect, useRef, useState } from "react";
-import { flushSync } from "react-dom";
+import { useLayoutEffect, useRef, useState } from "react";
 
 import { Button } from "@zotlit/obsidian-kit/components/obsidian/button.tsx";
 import { Icon } from "@zotlit/obsidian-kit/components/obsidian/icon.tsx";
 import { menuAfterStillDrag } from "@zotlit/obsidian-kit/menu.ts";
 import { cn } from "@zotlit/obsidian-kit/utils.ts";
-import type { Ranges, Segment } from "@zotlit/plugin-kernel/match-snippet.ts";
-import {
-  fromFirstMatch,
-  matchSnippet,
-} from "@zotlit/plugin-kernel/match-snippet.ts";
+import { fromFirstMatch } from "@zotlit/plugin-kernel/match-snippet.ts";
 import * as m from "@zotlit/plugin-messages/messages.ts";
 import { useUniqueId } from "@zotlit/ui";
-import type { CitingPaper } from "@zotlit/zotero-reads/contract/rpc.ts";
 
 import { pdfNoteText, searchesPdfs } from "./pdf-note.ts";
 import type { Extending, Reading } from "./runner.ts";
 import type { SearchSurface } from "./surface.ts";
-import { FOCUS, PLAIN } from "./surface.ts";
 
+import { citedCount, listOf, settledIn } from "#core/citing-papers/citing.ts";
 import { lightThemeBar } from "#core/search-view/bar-color.ts";
-import { citedCount, listOf, settledIn } from "#core/search-view/citing.ts";
 import {
   annotationLines,
   emptyAnnotationLabel,
   hitLabel,
   hitName,
   matchesName,
-  pageLabelText,
 } from "#core/search-view/hits.ts";
 import {
   atLeast,
@@ -47,56 +37,21 @@ import {
   moreHits,
   moreHitsText,
 } from "#core/search-view/presentation.ts";
-import { PHONE_TAP } from "#obsidian/phone-tap.ts";
-
-const MARK = cn(
-  "zt:rounded-xs zt:bg-(--highlight-background) zt:px-px zt:text-inherit",
-  // oxlint-disable-next-line shadcn/no-arbitrary-values -- Mark and MarkText are the system colors of a match under forced colors, which no theme token names.
-  "zt:forced-colors:bg-[Mark] zt:forced-colors:text-[MarkText] zt:forced-color-adjust-none",
-);
-
-const whole = (text: string, ranges: Ranges) =>
-  matchSnippet(text, ranges, Infinity);
-
-/** A title shows whole; the text of a hit starts shortly before its first match, so that the match is in its first line. */
-function MarkedText({
-  marked,
-  from = whole,
-}: {
-  marked: Marked;
-  from?: (text: string, ranges: Ranges) => readonly Segment[];
-}) {
-  return from(marked.text, marked.ranges).map(({ text, marked: match }, at) =>
-    match ? (
-      <mark key={at} className={MARK}>
-        {text}
-      </mark>
-    ) : (
-      <Fragment key={at}>{text}</Fragment>
-    ),
-  );
-}
-
-const USER_TEXT = cn("zt:[overflow-wrap:anywhere] zt:[unicode-bidi:plaintext]");
-
-const ROW = cn(
-  "zt:rounded-(--radius-s) zt:px-(--zt-sv-row) zt:py-(--size-4-1) zt:[.is-phone_&]:py-(--size-4-2)",
-);
-
-const HIT = cn(
-  PLAIN,
+import { CitingPapers } from "#obsidian/citing-papers/list.tsx";
+import {
   FOCUS,
+  HIT,
+  LABEL,
+  MarkedText,
+  MoreButton,
+  PLAIN,
   ROW,
-  "zt:relative zt:grid zt:cursor-(--cursor) zt:grid-cols-[var(--zt-sv-bar)_minmax(0,1fr)_auto] zt:items-baseline zt:gap-x-[calc(var(--zt-sv-step)-var(--zt-sv-bar))] zt:leading-snug zt:text-(--text-normal) zt:no-underline zt:hover:bg-(--background-modifier-hover)",
-  PHONE_TAP,
-);
+  USER_TEXT,
+} from "#obsidian/citing-papers/row.tsx";
+import { PHONE_TAP } from "#obsidian/phone-tap.ts";
 
 const BAR = cn(
   "zt:col-start-1 zt:row-start-1 zt:w-(--zt-sv-bar) zt:self-stretch zt:rounded-full zt:forced-color-adjust-none",
-);
-
-const LABEL = cn(
-  "zt:col-start-3 zt:row-start-1 zt:self-baseline zt:text-(length:--font-ui-smaller) zt:leading-snug zt:whitespace-nowrap zt:text-(--text-muted) zt:tabular-nums",
 );
 
 const COMMENT = cn(
@@ -200,50 +155,6 @@ function HitRow({
   );
 }
 
-/* oxlint-disable zotlit-css/native-control-layout -- Show more takes its whole look from these utilities; style.css reverts Obsidian's button rules for it. */
-const MORE = cn(
-  PLAIN,
-  FOCUS,
-  "zt:inline-flex zt:min-h-6 zt:cursor-(--cursor) zt:items-center zt:gap-0.5 zt:self-start zt:rounded-(--radius-s) zt:px-(--zt-sv-row) zt:text-start zt:text-(length:--font-ui-smaller) zt:font-(--font-medium) zt:text-(--text-muted) zt:hover:bg-(--background-modifier-hover) zt:hover:text-(--text-normal) zt:aria-busy:opacity-60 zt:[.is-phone_&]:min-h-(--touch-size-m)",
-);
-
-/* oxlint-enable zotlit-css/native-control-layout */
-
-function MoreButton({
-  reading,
-  failed,
-  onClick,
-  className,
-  children,
-}: {
-  reading: Reading | null;
-  failed: string;
-  onClick: () => void;
-  className?: string;
-  children?: ReactNode;
-}) {
-  return (
-    <button
-      type="button"
-      className={cn(MORE, className)}
-      aria-busy={reading === "loading" || undefined}
-      data-search-more=""
-      onClick={() => {
-        if (reading !== "loading") onClick();
-      }}
-    >
-      {reading === "failed" ? (
-        <span className="zt:text-error-text">{failed}</span>
-      ) : (
-        <>
-          <Icon name="chevron-down" size={12} />
-          {children}
-        </>
-      )}
-    </button>
-  );
-}
-
 function PaperMetaLine({
   meta: { creators, year },
   citedBy,
@@ -281,7 +192,7 @@ function PaperMetaLine({
   );
 }
 
-/* oxlint-disable zotlit-css/native-control-layout -- the count of a paper takes its whole look from these utilities; style.css reverts Obsidian's button rules for it. */
+/* oxlint-disable zotlit-css/native-control-layout -- the count of a paper takes its whole look from these utilities; row.css reverts Obsidian's button rules for it. */
 const COUNT = cn(
   PLAIN,
   FOCUS,
@@ -291,7 +202,7 @@ const COUNT = cn(
 
 /* oxlint-enable zotlit-css/native-control-layout */
 
-/* oxlint-disable zotlit-css/native-control-layout -- the count of the citing papers takes its whole look from these utilities; style.css reverts Obsidian's button rules for it. */
+/* oxlint-disable zotlit-css/native-control-layout -- the count of the citing papers takes its whole look from these utilities; row.css reverts Obsidian's button rules for it. */
 const CITED_BY = cn(
   PLAIN,
   FOCUS,
@@ -299,116 +210,6 @@ const CITED_BY = cn(
 );
 
 /* oxlint-enable zotlit-css/native-control-layout */
-
-const FIRST_CITING = 3;
-const REFERENCE_CONTEXT = 30;
-
-const fromReference = (text: string, ranges: Ranges) =>
-  fromFirstMatch(text, ranges, REFERENCE_CONTEXT);
-
-function CitingRow({
-  surface,
-  citing,
-}: {
-  surface: SearchSurface;
-  citing: CitingPaper;
-}) {
-  const open = (event: MouseEvent<HTMLAnchorElement>) => {
-    event.preventDefault();
-    surface.openPage(citing, event.nativeEvent);
-  };
-  return (
-    <a
-      className={HIT}
-      href={surface.pageHref(citing) ?? undefined}
-      data-search-citing={citing.indexedKey}
-      onClick={open}
-      onAuxClick={(event) => {
-        if (event.button === 1) open(event);
-      }}
-    >
-      <span className="zt:col-start-2 zt:row-start-1 zt:block zt:min-w-0">
-        <span className={cn(USER_TEXT, "zt:line-clamp-2")}>{citing.title}</span>
-      </span>
-      <span className={LABEL}>{pageLabelText(citing)}</span>
-      <span
-        className={cn(
-          USER_TEXT,
-          "zt:col-start-2 zt:col-end-4 zt:row-start-2 zt:line-clamp-2 zt:text-(length:--font-ui-smaller) zt:leading-snug zt:text-(--text-muted)",
-        )}
-      >
-        <MarkedText marked={citing.text} from={fromReference} />
-      </span>
-    </a>
-  );
-}
-
-const CITING_LINE = cn(
-  "zt:m-0 zt:ms-(--zt-sv-step) zt:px-(--zt-sv-row) zt:text-(length:--font-ui-smaller) zt:leading-snug zt:text-(--text-muted)",
-);
-
-function CitingPapers({
-  id,
-  surface,
-  list,
-  settled,
-  onRetry,
-}: {
-  id: string;
-  surface: SearchSurface;
-  list: CitingList;
-  settled: boolean;
-  onRetry: () => void;
-}) {
-  const [all, setAll] = useState(false);
-  const section = useRef<HTMLDivElement>(null);
-  const showsAll = () => {
-    flushSync(() => setAll(true));
-    section.current
-      ?.querySelectorAll<HTMLElement>("[data-search-citing]")
-      .item(FIRST_CITING)
-      .focus();
-  };
-  const papers = list._tag === "Read" ? list.papers : [];
-  const left = all ? 0 : papers.length - FIRST_CITING;
-  return (
-    <div
-      id={id}
-      ref={section}
-      className="zt:flex zt:flex-col"
-      aria-busy={list._tag === "Reading" || undefined}
-      data-search-citing-papers={list._tag}
-    >
-      <p className={CITING_LINE}>{m.search_view_cited_by_source()}</p>
-      {!settled && (
-        <p className={CITING_LINE} data-search-citing-unsettled="">
-          {m.search_view_cited_by_unsettled()}
-        </p>
-      )}
-      {list._tag === "Failed" && (
-        <MoreButton
-          reading="failed"
-          failed={m.search_view_cited_by_failed()}
-          className="zt:ms-(--zt-sv-step)"
-          onClick={onRetry}
-        />
-      )}
-      {(left > 0 ? papers.slice(0, FIRST_CITING) : papers).map((citing) => (
-        <CitingRow key={citing.indexedKey} surface={surface} citing={citing} />
-      ))}
-      {left > 0 && (
-        <MoreButton
-          reading={null}
-          failed=""
-          className="zt:ms-(--zt-sv-step)"
-          onClick={showsAll}
-        >
-          {m.search_view_cited_by_more({ count: left })}
-        </MoreButton>
-      )}
-    </div>
-  );
-}
 
 const TITLE = cn(
   PLAIN,
@@ -544,7 +345,7 @@ function PaperRow({
       {citingList !== null && (
         <CitingPapers
           id={citingId}
-          surface={surface}
+          readers={surface.readers}
           list={citingList}
           settled={settledIn(citing)}
           onRetry={() => {
@@ -661,7 +462,7 @@ const MESSAGE = cn(
   "zt:px-(--zt-sv-row) zt:py-(--size-4-2) zt:leading-normal zt:text-(--text-muted)",
 );
 
-/* oxlint-disable zotlit-css/native-control-layout -- an example of the help takes its whole look from these utilities; style.css reverts Obsidian's button rules for it. */
+/* oxlint-disable zotlit-css/native-control-layout -- an example of the help takes its whole look from these utilities; row.css reverts Obsidian's button rules for it. */
 const EXAMPLE = cn(
   PLAIN,
   FOCUS,

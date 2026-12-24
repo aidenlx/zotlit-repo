@@ -6,13 +6,14 @@ import { ANNOTATIONS, ATTACHMENTS, ITEMS } from "@zotlit/scripts/fixture";
 import { openProfilesSettings } from "./e2e-run-helpers.ts";
 import { registerEndToEndRunHooks, run } from "./e2e-run-lifecycle.ts";
 import { obRun, obRunUntil } from "./obsidian-cli.ts";
+import {
+  CITED,
+  CITING,
+  landedAt,
+  newReader,
+  untilOnlyMarked,
+} from "./reader-landing.ts";
 import * as walk from "./walk/walk.ts";
-
-declare module "./page-helpers.ts" {
-  interface PageScratch {
-    searchViewReaders?: ReadonlySet<object>;
-  }
-}
 
 const OPENED = ANNOTATIONS.find(({ key }) => key === "HRK7BG32")!;
 const OPENED_WORD = "hard";
@@ -21,12 +22,6 @@ const PAPER = ITEMS.find(({ itemID }) => itemID === PDF.parentItemID)!;
 
 /** A word that only the body of the PDF has, on this page of it. */
 const PDF_WORD = { text: "networks", page: 7 };
-
-const CITED = {
-  ...ITEMS.find(({ citationKey }) => citationKey === "tufte1983")!,
-  search: "quantitative information",
-  referencePage: 7,
-};
 
 const WORDLESS_IMAGE = ANNOTATIONS.find(({ key }) => key === "FDRFQ7C2")!;
 
@@ -62,66 +57,6 @@ const focusOnTitle = () =>
       activeDocument.activeElement?.matches(`${row} [data-search-title]`) ===
       true,
     PAPER_ROW,
-  );
-
-/** Notes the open readers, so that the next one is the one that the step opens, and closes that one at the end. */
-async function newReader(cleanup: AsyncDisposableStack): Promise<void> {
-  await obRun(run.vaultId, ({ page }) => {
-    page.scratch.searchViewReaders = new Set(page.reader.views());
-  });
-  cleanup.defer(() =>
-    obRun(run.vaultId, ({ page }) => {
-      const known = page.scratch.searchViewReaders;
-      for (const view of page.reader.views())
-        if (!known?.has(view)) view.leaf.detach();
-      delete page.scratch.searchViewReaders;
-    }),
-  );
-}
-
-/** Waits for that reader, and gives its attachment, its page and its selected annotations. */
-const landedAt = (annotationKey: string | null, pageNumber = 1) =>
-  obRun(
-    run.vaultId,
-    async ({ zotlit, page }, { annotationKey, pageNumber }) => {
-      await using cleanup = new AsyncDisposableStack();
-      const links = page.annotationLinkTools(() => zotlit.services);
-      links.restoreLedger(cleanup);
-      const known = page.scratch.searchViewReaders;
-      const view = await page.until("the Reader's new tab", () =>
-        page.reader.views().find((candidate) => !known?.has(candidate)),
-      );
-      const {
-        page: at,
-        selected,
-        attachment,
-      } = await links.landedIn(view.leaf, annotationKey, pageNumber);
-      return { page: at, selected, attachment };
-    },
-    { annotationKey, pageNumber },
-    { timeoutMs: 60_000 },
-  );
-
-/** A line end of a PDF has no space, or divides a word. */
-const lettersOf = (text: string) =>
-  text.toLowerCase().replaceAll(/[^\p{L}\p{N}]/gu, "");
-
-const untilOnlyMarked = (words: string) =>
-  obRunUntil(
-    run.vaultId,
-    ({ page }) => {
-      const known = page.scratch.searchViewReaders;
-      const view = page.reader.views().find((each) => !known?.has(each));
-      return Array.from(
-        view?.containerEl.querySelectorAll('[data-zpr-highlight="text"]') ?? [],
-        (mark) => mark.textContent,
-      ).join("");
-    },
-    undefined,
-    {
-      ready: (marked) => lettersOf(marked) === lettersOf(words),
-      what: `the words "${words}" marked in the PDF`,
-    },
   );
 
 const closeViews = () =>
@@ -195,20 +130,19 @@ describe("Search View", () => {
     cleanup.defer(closeViews);
     const within = `${VIEW} [data-search-paper="${CITED.key}"]`;
     await searchFor(CITED.search);
-    // Three items of the library hold the PDF that cites the book.
     await walk.click(run.vaultId, {
       role: "button",
-      name: run.m.search_view_cited_by({ count: 1 }),
+      name: run.m.search_view_cited_by({ count: CITING.count }),
       within,
     });
     await newReader(cleanup);
     await walk.click(run.vaultId, {
-      sel: `[data-search-citing="${PAPER.key}"]`,
+      sel: `[data-citing-paper="${CITING.paper.key}"]`,
       within,
     });
-    expect(await landedAt(null, CITED.referencePage)).toMatchObject({
-      page: CITED.referencePage,
-      attachment: PDF.key,
+    expect(await landedAt(null, CITING.referencePage)).toMatchObject({
+      page: CITING.referencePage,
+      attachment: CITING.pdf.key,
     });
     await untilOnlyMarked(CITED.title);
   }, 180_000);

@@ -21,7 +21,6 @@ import { indexLineRow } from "./index-settings.ts";
 import { pdfFooter, pdfFooterText, searchesPdfs } from "./pdf-note.ts";
 import { Help, NothingFound, Papers } from "./results.tsx";
 import type { SearchSurface } from "./surface.ts";
-import { FOCUS, PLAIN } from "./surface.ts";
 
 import { shownOf } from "#core/search-view/model.ts";
 import {
@@ -40,6 +39,7 @@ import {
   showsKinds,
 } from "#core/search-view/presentation.ts";
 import { hitKind, SEARCH_SORTS } from "#core/search-view/tables.ts";
+import { FOCUS, PLAIN } from "#obsidian/citing-papers/row.tsx";
 import { PHONE_TAP } from "#obsidian/phone-tap.ts";
 import { SearchInput } from "#obsidian/search-input/search-input.tsx";
 
@@ -74,7 +74,7 @@ function SettingsButton({ surface }: { surface: SearchSurface }) {
   );
 }
 
-/* oxlint-disable zotlit-css/native-control-layout -- the settings link of an index line takes its whole look from these utilities; style.css reverts Obsidian's button rules for it. */
+/* oxlint-disable zotlit-css/native-control-layout -- the settings link of an index line takes its whole look from these utilities; row.css reverts Obsidian's button rules for it. */
 const SETTINGS_LINK = cn(
   PLAIN,
   FOCUS,
@@ -148,7 +148,7 @@ function LineOf({
   );
 }
 
-/* oxlint-disable zotlit-css/native-control-layout -- a kind chip takes its whole look from these utilities; style.css reverts Obsidian's button rules for it. */
+/* oxlint-disable zotlit-css/native-control-layout -- a kind chip takes its whole look from these utilities; row.css reverts Obsidian's button rules for it. */
 const CHIP = cn(
   PLAIN,
   FOCUS,
