@@ -421,17 +421,9 @@ const selectedInPdf = (name: string) =>
             } | null;
           }
         | undefined;
-      const middle = (part: string) => {
-        const box = view?.containerEl
-          .querySelector(`[data-zpr-part="${part}"]`)
-          ?.getBoundingClientRect();
-        return (
-          box && {
-            x: (box.x + box.width / 2) * devicePixelRatio,
-            y: (box.y + box.height / 2) * devicePixelRatio,
-          }
-        );
-      };
+      const copy = document
+        .querySelector('.zt-pdf-mark-popup [data-zt-verb="copy"]')
+        ?.getBoundingClientRect();
       const handle = view?.containerEl.querySelector(
         '[data-zpr-part="selection-handle"][data-end="end"]',
       );
@@ -441,7 +433,12 @@ const selectedInPdf = (name: string) =>
         ?.getBoundingClientRect();
       return {
         text: view?.reader?.textSelection?.get()?.text ?? null,
-        copy: middle("selection-copy") ?? null,
+        copy: copy
+          ? {
+              x: (copy.x + copy.width / 2) * devicePixelRatio,
+              y: (copy.y + copy.height / 2) * devicePixelRatio,
+            }
+          : null,
         handle:
           grip && stem
             ? {
