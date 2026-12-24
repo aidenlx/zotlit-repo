@@ -3,6 +3,7 @@ import type { ZoteroDatabase } from "#client/database.ts";
 import { parseJson } from "@zotlit/sqlite";
 
 import { fieldText, jsonList } from "./_shared.ts";
+import { citableItemIDs } from "./sql/citableItemIDs.sql";
 import { citableItems } from "./sql/citableItems.sql";
 import { itemDois } from "./sql/itemDois.sql";
 import { papersOfPdfs } from "./sql/papersOfPdfs.sql";
@@ -33,12 +34,18 @@ export interface CitableItem {
   }[];
 }
 
-export const getCitableItems = (
+/** In the order of their IDs. An item in the trash is left out. */
+export const getCitableItemsOf = (
   db: ZoteroDatabase,
-  { after, limit }: { readonly after: number; readonly limit: number },
+  itemIDs: readonly number[],
 ): CitableItem[] =>
   db
-    .all(citableItems({ after, limit, fieldNames: jsonList(CITABLE_FIELDS) }))
+    .all(
+      citableItems({
+        itemIDs: jsonList(itemIDs),
+        fieldNames: jsonList(CITABLE_FIELDS),
+      }),
+    )
     .map(({ itemID, itemType, fields, creators }) => ({
       itemID,
       itemType,
@@ -47,6 +54,15 @@ export const getCitableItems = (
       ) as CitableItem["fields"],
       creators: parseJson(creators),
     }));
+
+export const getCitableItems = (
+  db: ZoteroDatabase,
+  window: { readonly after: number; readonly limit: number },
+): CitableItem[] =>
+  getCitableItemsOf(
+    db,
+    db.all(citableItemIDs(window)).map(({ itemID }) => itemID),
+  );
 
 export interface ItemDoi {
   readonly itemID: number;

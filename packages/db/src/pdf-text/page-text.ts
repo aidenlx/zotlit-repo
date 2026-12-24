@@ -442,12 +442,6 @@ export const withNextPage = (body: string, next: string): PageText => ({
   nextStart: body.length,
 });
 
-/** Has the offsets of a `Citation`: one page break comes between the two bodies. */
-export const withWholeNextPage = (body: string, next: string): string =>
-  body.endsWith(PAGE_BREAK) || next === ""
-    ? body + next
-    : body + PAGE_BREAK_IN_WORD + next;
-
 /** The seam is the text around the page end, for a phrase over it. It has its own column, so that the search can drop a page that has only words of the next page. */
 export interface IndexedPage {
   readonly text: string;
