@@ -12,6 +12,7 @@ import { createContext, runInContext } from "node:vm";
 import type { ESTree } from "vite";
 import { parseSync } from "vite";
 
+import { regex } from "@zotlit/config/regex";
 import type { Floor } from "@zotlit/plugin-kernel/worker/fills.ts";
 import { floorApis } from "@zotlit/plugin-kernel/worker/fills.ts";
 
@@ -23,7 +24,7 @@ import {
   literalOf,
   walkScopes,
 } from "#scope-walk";
-import { BUNDLE_PACKAGE_DIR } from "#shell/plugins";
+import { BUNDLE_PACKAGE_DIR, PUBLISHED_PLUGINS } from "#shell/plugins";
 
 export interface BundleReport {
   readonly name: string;
@@ -660,7 +661,6 @@ function readCascade(
 }
 
 export function checkResetLayer(file: string, css: string): string[] {
-  if (!css.includes(".zt-root")) return [];
   const cascade: Cascade = { order: new Set(), resets: [], utilities: false };
   transform({
     filename: file,
@@ -696,13 +696,35 @@ export function checkResetLayer(file: string, css: string): string[] {
     );
 }
 
-export function checkUtilityOwner(mainJs: string, styles: string): string[] {
-  if (!/["'`\s]zt:[a-z@[*-]/.test(mainJs) || styles.includes(".zt-root"))
-    return [];
-  return [
-    'main.js names a "zt:" class, and styles.css holds none: only ZotLit ships the zt: utilities. Draw the UI of ZotLit Reader with zpr: utilities in packages/pdf-reader.',
-  ];
+const UTILITY_CLASS = regex("[\"'`\\s]([a-z]+):[a-z@[*-]", "g");
+
+export function checkUtilityPrefix(
+  bundle: { readonly mainJs: string; readonly styles: string },
+  own: string | undefined,
+  prefixes: readonly string[],
+): string[] {
+  const named = new Set(
+    Array.from(bundle.mainJs.matchAll(UTILITY_CLASS), ([, prefix]) => prefix),
+  );
+  return prefixes
+    .filter((prefix) => prefix !== own)
+    .flatMap((prefix) => [
+      ...(bundle.styles.includes(`.${prefix}\\:`)
+        ? [
+            `styles.css ships "${prefix}:" utilities of another plugin. In a vault with both plugins, the sheet that loads last then hides controls of the other plugin. Remove the import of the "${prefix}" theme.`,
+          ]
+        : []),
+      ...(named.has(prefix)
+        ? [
+            `main.js names a "${prefix}:" class, which only another plugin ships. ${own ? `Use a "${own}:" utility` : "Use no utility"}, or an attribute such as "hidden".`,
+          ]
+        : []),
+    ]);
 }
+
+const UTILITY_PREFIXES = Object.values<PublishedPlugin>(
+  PUBLISHED_PLUGINS,
+).flatMap(({ utilityPrefix }) => utilityPrefix ?? []);
 
 export const STYLESHEET_ENTRIES = [
   { stylesheet: "apps/obsidian/src/zt-main.css", base: "apps/obsidian" },
@@ -779,7 +801,11 @@ export async function checkBundle(
   name: string,
   plugin: Pick<
     PublishedPlugin,
-    "profile" | "runtime" | "moduleLevelRuntime" | "developmentOnly"
+    | "profile"
+    | "runtime"
+    | "moduleLevelRuntime"
+    | "developmentOnly"
+    | "utilityPrefix"
   >,
   appDir: string,
 ): Promise<BundleReport> {
@@ -805,8 +831,14 @@ export async function checkBundle(
     ],
     failures: [
       ...selectors.failures,
-      ...checkResetLayer("styles.css", styles),
-      ...checkUtilityOwner(mainJs, styles),
+      ...(plugin.utilityPrefix === PUBLISHED_PLUGINS.desktop.utilityPrefix
+        ? checkResetLayer("styles.css", styles)
+        : []),
+      ...checkUtilityPrefix(
+        { mainJs, styles },
+        plugin.utilityPrefix,
+        UTILITY_PREFIXES,
+      ),
       ...requires.failures,
       ...nodeWorkerFailures("main.js", mainJs),
       ...(packageJson.obsidian?.mobileFloor
