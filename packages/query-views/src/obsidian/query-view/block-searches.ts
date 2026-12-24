@@ -100,8 +100,8 @@ export class BlockSearches {
       const pane = kept.pane.deref();
       if (kept.note !== note || (shown && pane !== shown)) continue;
       // The pane can show only a part of the note. `take` then follows this block in the text of the pane.
-      if (block.slot && block.slot.place.blocks.length < blocks.length)
-        continue;
+      const inPane = block.slot?.place.blocks;
+      if (inPane && inPane.length < blocks.length) continue;
       const at = followBlock(kept.place, blocks);
       if (at !== null) {
         kept.place = { blocks, at };
