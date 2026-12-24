@@ -90,8 +90,10 @@ export const libraryView = defineFeature({
     const { welcome, recovery, onDevice, opens, sync } = read(LibraryViewHost);
     const navigation = read(LiteratureNoteNavigation);
     const opener = read(TargetOpener);
+    const { queryViewDeps, pdfTexts } = ctx.handlesOf(queryViews);
     registerLibraryView(plugin, {
-      ...ctx.handlesOf(queryViews).queryViewDeps,
+      ...queryViewDeps,
+      pdfTexts,
       annotationView: read(AnnotationViewLink),
       welcome,
       onDevice,

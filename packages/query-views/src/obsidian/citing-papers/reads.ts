@@ -1,5 +1,4 @@
-import type { CitingEvent, CitingState } from "#core/search-view/citing.ts";
-import type { SearchViewState } from "#core/search-view/model.ts";
+import type { CitingEvent, CitingState } from "#core/citing-papers/citing.ts";
 import { Duration, Effect } from "effect";
 import * as Atom from "effect/reactivity/Atom";
 
@@ -15,19 +14,21 @@ import {
   citingStep,
   listOf,
   NO_CITING,
-  papersToCount,
   staleLists,
-} from "#core/search-view/citing.ts";
+} from "#core/citing-papers/citing.ts";
 
 const COUNTS_POLL = Duration.seconds(1);
 
 export interface CitingReads extends Disposable {
   readonly state: Atom.Atom<CitingState>;
+  /** Polls until the counts are settled. */
+  count(papers: readonly string[]): void;
+  clear(): void;
   toggle(paper: string): void;
   retry(paper: string): void;
 }
 
-const countsOf = Effect.fn("SearchView.citingPaperCounts")(function* (
+const countsOf = Effect.fn("CitingPapers.counts")(function* (
   papers: readonly string[],
 ) {
   const { reads } = yield* ZoteroReads;
@@ -35,7 +36,7 @@ const countsOf = Effect.fn("SearchView.citingPaperCounts")(function* (
   return yield* reads.CitingPaperCounts({ scope, papers });
 });
 
-const listFor = Effect.fn("SearchView.citingPapers")(function* (paper: string) {
+const listFor = Effect.fn("CitingPapers.list")(function* (paper: string) {
   const { reads } = yield* ZoteroReads;
   const scope = yield* (yield* LibraryScope).effective;
   return yield* reads.CitingPapers({ scope, paper });
@@ -52,7 +53,6 @@ const orNull = (message: string) =>
 export function makeCitingReads(
   registry: ViewRegistryHandle,
   tasks: Pick<ViewRunner, "run">,
-  search: Atom.Atom<SearchViewState>,
 ): CitingReads {
   const state = Atom.make<CitingState>(NO_CITING);
   const release = registry.mount(state);
@@ -67,7 +67,7 @@ export function makeCitingReads(
     listing.set(paper, slot);
     slot.run(
       listFor(paper).pipe(
-        orNull("The Search View could not read the citing papers"),
+        orNull("The citing papers of a paper could not be read"),
         Effect.flatMap((papers) =>
           Effect.sync(() =>
             step({
@@ -78,17 +78,17 @@ export function makeCitingReads(
             }),
           ),
         ),
-        withLogCategory("search-view"),
+        withLogCategory("citing-papers"),
       ),
     );
   };
 
-  const readCounts = (papers: readonly string[]) =>
-    counting.run(
+  const count = (papers: readonly string[]) =>
+    void counting.run(
       Effect.gen(function* () {
         for (let polled = false; ; polled = true) {
           const counts = yield* countsOf(papers).pipe(
-            orNull("The Search View could not count the citing papers"),
+            orNull("The citing papers could not be counted"),
           );
           if (counts === null) return step({ _tag: "Cleared" });
           step({ _tag: "Counted", papers, counts });
@@ -97,18 +97,8 @@ export function makeCitingReads(
           if (counts.settled) return;
           yield* Effect.sleep(COUNTS_POLL);
         }
-      }).pipe(withLogCategory("search-view")),
+      }).pipe(withLogCategory("citing-papers")),
     );
-
-  let before = registry.get(search);
-  const unsubscribe = registry.subscribe(search, (now) => {
-    const papers = papersToCount(before, now);
-    before = now;
-    if (now._tag === "Empty") {
-      counting.interrupt();
-      step({ _tag: "Cleared" });
-    } else if (papers !== null) readCounts(papers);
-  });
 
   const open = (paper: string) => {
     step({ _tag: "Opened", paper });
@@ -117,6 +107,11 @@ export function makeCitingReads(
 
   return {
     state,
+    count,
+    clear() {
+      counting.interrupt();
+      step({ _tag: "Cleared" });
+    },
     toggle(paper) {
       if (listOf(registry.get(state), paper) === null) return open(paper);
       listing.get(paper)?.interrupt();
@@ -124,7 +119,6 @@ export function makeCitingReads(
     },
     retry: open,
     [Symbol.dispose]() {
-      unsubscribe();
       counting.interrupt();
       for (const slot of listing.values()) slot.interrupt();
       release();

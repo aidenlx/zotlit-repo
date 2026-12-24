@@ -3,8 +3,6 @@ import type {
   CitingPaperCounts,
 } from "@zotlit/zotero-reads/contract/rpc.ts";
 
-import type { SearchViewState } from "./model.ts";
-
 export type CitingList =
   | { readonly _tag: "Reading" }
   | { readonly _tag: "Failed" }
@@ -107,17 +105,4 @@ export function staleLists(
       ? [paper]
       : [],
   );
-}
-
-export function papersToCount(
-  before: SearchViewState,
-  now: SearchViewState,
-): readonly string[] | null {
-  if (now._tag !== "Answered") return null;
-  const { papers } = now.shown;
-  return before._tag === "Answered" &&
-    before.ask === now.ask &&
-    before.shown.papers.length === papers.length
-    ? null
-    : papers.map(({ key }) => key);
 }

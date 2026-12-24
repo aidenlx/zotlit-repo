@@ -155,7 +155,7 @@ export function makeCardModel(row: (key: string) => Values | null) {
       disclosures: current.disclosures,
     };
   });
-  return { session, loaded, state };
+  return { session, target, loaded, state };
 }
 
 export type CardModel = ReturnType<typeof makeCardModel>;

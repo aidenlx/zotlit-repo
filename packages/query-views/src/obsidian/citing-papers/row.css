@@ -1,0 +1,5 @@
+/* Outranks Obsidian's unlayered rules for a bare a, button and h3. */
+.zt-root :is(a, button, h3).zt-plain {
+  all: revert-layer;
+  font-family: inherit;
+}
