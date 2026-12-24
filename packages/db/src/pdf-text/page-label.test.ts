@@ -49,7 +49,7 @@ describe("the label of a page", () => {
           ["p10 Report", "Text"],
           ["p11 Report", "Text"],
           ["p13 Report", "Text"],
-          ["p13 Report", "Text"],
+          ["Report", "Text"],
           ["p14 Report", "Text"],
         ]),
       ).map(({ printed }) => printed),
