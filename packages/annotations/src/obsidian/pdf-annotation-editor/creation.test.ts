@@ -38,6 +38,7 @@ import type {
 import { stringMatching } from "@zotlit/shared/__fixtures__/matchers";
 
 import { POPUP_ROOM } from "./creation.ts";
+import type { PopupAnchor } from "./mark-popup.tsx";
 import { topAroundText } from "./mark-popup.tsx";
 import { current, update } from "./reader-surface-model.ts";
 import {
@@ -2087,6 +2088,11 @@ it("annotates the text that the reader selected itself, and clears that selectio
 const line = (y: number) =>
   [60, PAGE_HEIGHT - (y + 9) / SCALE, 300, PAGE_HEIGHT - y / SCALE] as const;
 
+const selectionAnchor = (open: Reader): Required<PopupAnchor> => {
+  const { x, y, selection } = open.creation.anchor()!;
+  return { x, y, selection: selection! };
+};
+
 it.each([
   { place: "under the text", from: 300, to: 320, end: 700 },
   { place: "above the last lines", from: 300, to: 320, end: 420 },
@@ -2107,10 +2113,9 @@ it.each([
     selection.select({ text, pages: [{ pageIndex: 0, text, rects }] });
     await open.settled();
 
-    const { x, y, clearTop } = open.creation.anchor()!;
-    const place = topAroundText({ x, y, clearTop: clearTop! }, height, {
-      start: 0,
-      end,
+    const place = topAroundText(selectionAnchor(open), height, {
+      top: 0,
+      bottom: end,
     });
     const covers = (a: number, b: number) => place < b && place + height > a;
     expect({
@@ -2120,6 +2125,24 @@ it.each([
     }).toEqual({ startHandle: false, endHandle: false, inView: true });
   },
 );
+
+it("covers a selection handle and not the text when the keyboard leaves no room for both", async () => {
+  const selection = readerSelection();
+  await using open = await reader({ readerSelection: selection });
+  const text = "a line";
+  selection.select({
+    text,
+    pages: [{ pageIndex: 0, text, rects: [line(201)] }],
+  });
+  await open.settled();
+
+  const place = topAroundText(selectionAnchor(open), 150, {
+    top: 36,
+    bottom: 394,
+  });
+  expect(place).toBeGreaterThanOrEqual(210);
+  expect(place + 150).toBeLessThanOrEqual(394);
+});
 
 it("keeps the popup clear of a selection end on the next page", async () => {
   const selection = readerSelection();
@@ -2136,10 +2159,9 @@ it("keeps the popup clear of a selection end on the next page", async () => {
   selection.select({ text: "two lines", pages: [page(0, 300), page(1, 40)] });
   await open.settled();
 
-  const { x, y, clearTop } = open.creation.anchor()!;
-  const place = topAroundText({ x, y, clearTop: clearTop! }, 40, {
-    start: 0,
-    end: 460,
+  const place = topAroundText(selectionAnchor(open), 40, {
+    top: 0,
+    bottom: 460,
   });
   expect(place + 40).toBeLessThanOrEqual(300 - 44);
 });
