@@ -26,11 +26,11 @@ import {
   FOCUS_WAIT,
   signedOutLink,
 } from "./callback-link.ts";
+import { ACCOUNT_GROUP_ID, ACCOUNT_ROW_ID } from "./page-model.ts";
 import { SignInSurface } from "./sign-in-surface.ts";
 
 import { Account } from "#core/account.ts";
 import { cloudConfig } from "#core/cloud.ts";
-import { ACCOUNT_GROUP_ID, ACCOUNT_ROW_ID } from "#core/page-model.ts";
 import {
   AccountRead,
   AccountState,

@@ -96,7 +96,7 @@ Declarations run in source order:
 Matching is evaluated in source order. Use literal matches where needed and
 `*` as the catch-all.
 
-The formatters in use are `plural`, `number` and `datetime`: `rg 'local .*: (number|datetime)' messages/en.json` finds examples. Give `datetime` an explicit `timeZone` when the output must be the same in every environment.
+The formatters in use are `plural` and `number`: `rg 'local .*: number' messages/en.json` finds examples. A date or a time is an input that holds text from `@zotlit/obsidian-kit/date-text.ts`, so that it follows the Date format and the 24-hour choice of Obsidian.
 
 ## Locale behavior
 

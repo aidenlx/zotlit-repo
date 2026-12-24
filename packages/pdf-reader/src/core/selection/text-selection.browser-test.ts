@@ -55,6 +55,8 @@ export interface TextSelectionReport {
     readonly droppedByStamp: string | null;
     readonly grabbedAgain: string | null;
     readonly pastShortLine: string | null;
+    readonly byNextColumn: string | null;
+    readonly besideStamp: string | null;
     readonly onTurnedPage: string | null;
     readonly pressedByStamp: string | null;
     readonly cutAtEmptyPage: string | null;
@@ -522,6 +524,17 @@ async function besideLineEnd(): Promise<TextSelectionReport["besideLineEnd"]> {
     rightOf("left end.", 12),
   ]);
 
+  await select(0, "end.");
+  const byNextColumn = await hand.moveEnd("end", [
+    [boxOf(reader, 0, "short right end.").left - 4, at(0, "end.")[1]],
+  ]);
+
+  await select(0, "Stamp");
+  const margin = boxOf(reader, 0, "margin");
+  const besideStamp = await hand.moveEnd("end", [
+    [margin.right + 4, margin.top + 1],
+  ]);
+
   await select(0, "right");
   const stamp = boxOf(reader, 0, "Stamp that runs up the margin of the page");
   const text = boxOf(reader, 0, "short left end.");
@@ -550,6 +563,8 @@ async function besideLineEnd(): Promise<TextSelectionReport["besideLineEnd"]> {
     droppedByStamp,
     grabbedAgain,
     pastShortLine,
+    byNextColumn,
+    besideStamp,
     onTurnedPage,
     pressedByStamp,
     cutAtEmptyPage,

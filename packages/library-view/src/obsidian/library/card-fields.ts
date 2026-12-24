@@ -1,5 +1,6 @@
 import { resolveVenue } from "@zotlit/db";
 import { creatorLineOf } from "@zotlit/item-query";
+import { dateText, isoDateText } from "@zotlit/obsidian-kit/date-text.ts";
 import * as m from "@zotlit/plugin-messages/messages.ts";
 import { runtime } from "@zotlit/plugin-messages/runtime.ts";
 import { holdsPdf } from "@zotlit/query-views/obsidian/query-view/papers-layout.tsx";
@@ -65,28 +66,21 @@ function itemDateText(value: QueryViewValue | undefined): string {
   const { year, month, day } = date;
   if (typeof year !== "number") return "";
   if (typeof month !== "number") return String(year);
-  const at = Temporal.PlainDate.from({
-    year,
-    month,
-    day: typeof day === "number" ? day : 1,
-  });
-  return at.toLocaleString(locale(), {
-    year: "numeric",
-    month: "long",
-    ...(typeof day === "number" && { day: "numeric" }),
-  });
+  if (typeof day === "number")
+    return dateText(Temporal.PlainDate.from({ year, month, day }));
+  return Temporal.PlainDate.from({ year, month, day: 1 }).toLocaleString(
+    locale(),
+    { year: "numeric", month: "long" },
+  );
 }
 
 function timestampText(value: QueryViewValue | undefined): string {
   const raw = text(value);
   if (raw === "") return "";
   try {
-    const at = /^\d{4}-\d{2}-\d{2}$/.test(raw)
-      ? Temporal.PlainDate.from(raw)
-      : Temporal.Instant.from(raw);
-    return at.toLocaleString(locale(), { dateStyle: "long" });
+    return dateText(Temporal.Instant.from(raw));
   } catch {
-    return raw;
+    return isoDateText(raw);
   }
 }
 

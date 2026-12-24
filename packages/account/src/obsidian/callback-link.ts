@@ -11,6 +11,8 @@ import { PluginHost } from "@zotlit/obsidian-kit/plugin-host.ts";
 import { withLogCategory } from "@zotlit/plugin-kernel/effect-log.ts";
 import { protocolHandler } from "@zotlit/plugin-shell/obsidian/feature.ts";
 
+import { ACCOUNT_ROW_ID } from "./page-model.ts";
+import { callbackNotice } from "./sign-in-model.ts";
 import { SignInSurface } from "./sign-in-surface.ts";
 
 import { Account } from "#core/account.ts";
@@ -19,8 +21,6 @@ import {
   authCallbackAction,
   signedOutAction,
 } from "#core/callback-action.ts";
-import { ACCOUNT_ROW_ID } from "#core/page-model.ts";
-import { callbackNotice } from "#core/sign-in-model.ts";
 
 interface ElectronWindow {
   isMinimized(): boolean;

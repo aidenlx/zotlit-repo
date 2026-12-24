@@ -4,7 +4,11 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { forwardLogRecords } from "@zotlit/plugin-kernel/__fixtures__/log-capture.ts";
 import { stubService } from "@zotlit/plugin-kernel/__fixtures__/service-stub.ts";
 
-import { assignedWidget, onTypesChanged } from "./metadata-type-manager.ts";
+import {
+  assignedWidget,
+  dateWidget,
+  onTypesChanged,
+} from "./metadata-type-manager.ts";
 
 const warn = vi.hoisted(() => vi.fn());
 let forwarding: Disposable;
@@ -75,6 +79,16 @@ describe("assignedWidget", () => {
     expect(assignedWidget(app, "pages")).toBeNull();
     expect(warn).toHaveBeenCalledOnce();
   });
+});
+
+it("gives no date input, and keeps the assigned types, when the manager lost its widgets", () => {
+  const app = stubService<App>("App", {
+    metadataTypeManager: manager({ due: "date" }),
+  });
+
+  expect(dateWidget(app, "date")).toBeNull();
+  expect(assignedWidget(app, "due")).toBe("date");
+  expect(warn).toHaveBeenCalledOnce();
 });
 
 describe("onTypesChanged", () => {
