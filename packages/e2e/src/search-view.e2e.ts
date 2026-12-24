@@ -23,7 +23,7 @@ const PAPER = ITEMS.find(({ itemID }) => itemID === PDF.parentItemID)!;
 const PDF_WORD = { text: "networks", page: 7 };
 
 const CITED = {
-  key: ITEMS.find(({ citationKey }) => citationKey === "tufte1983")!.key,
+  ...ITEMS.find(({ citationKey }) => citationKey === "tufte1983")!,
   search: "quantitative information",
   referencePage: 7,
 };
@@ -100,6 +100,29 @@ const landedAt = (annotationKey: string | null, pageNumber = 1) =>
     },
     { annotationKey, pageNumber },
     { timeoutMs: 60_000 },
+  );
+
+/** A line end of a PDF has no space, or divides a word. */
+const lettersOf = (text: string) =>
+  text.toLowerCase().replaceAll(/[^\p{L}\p{N}]/gu, "");
+
+/** Waits until the reader of the step marks these words of the PDF, and no others. */
+const marksWords = (words: string) =>
+  obRunUntil(
+    run.vaultId,
+    ({ page }) => {
+      const known = page.scratch.searchViewReaders;
+      const view = page.reader.views().find((each) => !known?.has(each));
+      return Array.from(
+        view?.containerEl.querySelectorAll('[data-zpr-highlight="text"]') ?? [],
+        (mark) => mark.textContent,
+      ).join("");
+    },
+    undefined,
+    {
+      ready: (marked) => lettersOf(marked) === lettersOf(words),
+      what: `the words "${words}" marked in the PDF`,
+    },
   );
 
 const closeViews = () =>
@@ -188,7 +211,7 @@ describe("Search View", () => {
       page: CITED.referencePage,
       attachment: PDF.key,
     });
-    await walk.sees(run.vaultId, { sel: '[data-zpr-highlight="text"]' });
+    await marksWords(CITED.title);
   }, 180_000);
 
   it("lists under a paper the annotation that meets the conditions of a search with no word, and opens it at its page", async () => {
