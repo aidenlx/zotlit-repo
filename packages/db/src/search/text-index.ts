@@ -24,11 +24,12 @@ export const PAPER_TEXTS = {
 /** For a replica that writes before its index is made again: a file of an earlier build has no ends table, and the first step of a new index drops it. That build writes each row again. */
 export const PAPER_WORDS: TextIndex = { ...PAPER_TEXTS, ends: null };
 
+/** The ends table has no abstract: at 100,000 items, the ends of the abstracts made the first build of the unit index too slow. An abstract matches by whole words and by the start of a word only. */
 export const UNIT_TEXTS = {
   words: "unitIndex",
   ends: "unitEnds",
   columns: UNIT_COLUMNS,
-  endsColumns: UNIT_COLUMNS,
+  endsColumns: ["text", "comment", "note"],
 } satisfies TextIndex;
 
 /** The ends table has no word of the seam: it has no positions, so a word that is only on the next page would give this page. */
