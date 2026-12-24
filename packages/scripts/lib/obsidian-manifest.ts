@@ -32,12 +32,6 @@ function field(data: unknown, name: string): unknown {
     : undefined;
 }
 
-export function parseMinElectronVersion(data: unknown): string {
-  return Schema.decodeUnknownSync(semverSchema)(
-    field(field(data, "obsidian"), "minElectronVersion"),
-  );
-}
-
 const MobileFloorSchema = Schema.Struct({
   androidWebView: Schema.String.check(Schema.isPattern(/^\d+$/)),
   ios: Schema.String.check(Schema.isPattern(/^\d+\.\d+$/)),
