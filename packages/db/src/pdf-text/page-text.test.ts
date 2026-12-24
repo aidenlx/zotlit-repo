@@ -215,7 +215,7 @@ describe("the furniture of a page", () => {
     },
     {
       what: "no heading that differs only in a word with the letters of a Roman number",
-      pages: ["Rivers civil", "Rivers mild", "Rivers livid"].map((text) => [
+      pages: ["Rivers civil", "Rivers civic", "Rivers ill"].map((text) => [
         [0.95, text],
       ]),
       furniture: [[], [], []],
