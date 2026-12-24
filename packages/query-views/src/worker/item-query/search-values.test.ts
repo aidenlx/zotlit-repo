@@ -20,6 +20,7 @@ import {
   searchReads,
 } from "#__fixtures__/item-query/search-scenario.ts";
 import { writtenValue } from "#core/search-input/caret.ts";
+import { papersIn, spanText } from "#core/search-input/year.ts";
 
 class Reads extends Context.Service<Reads, SearchReads>()(
   "zotlit/query-views/SearchValuesReads",
@@ -77,7 +78,7 @@ const entriesOf = (values: SearchValues): [string, number][] => {
   }
 };
 
-const offered = Effect.fnUntraced(function* (
+const valuesOf = Effect.fnUntraced(function* (
   key: SearchKey,
   search: string | null,
   searchKinds?: readonly SearchKind[],
@@ -89,8 +90,11 @@ const offered = Effect.fnUntraced(function* (
       SCENARIO_SEARCH_LIBRARIES,
     ),
   );
-  return entriesOf(answeredResult(answer));
+  return answeredResult(answer);
 });
+
+const offered = (...asked: Parameters<typeof valuesOf>) =>
+  Effect.map(valuesOf(...asked), (values) => entriesOf(values));
 
 const papersNamed = Effect.fnUntraced(function* (typed: string) {
   const { run } = yield* Reads;
@@ -216,6 +220,37 @@ describe.skipIf(FIXTURE_LIBRARY === null)("the values of a search key", () => {
             { concurrency: 1 },
           );
           expect([...values]).toEqual(found);
+        }),
+    );
+
+    it.effect.each(RESTS)(
+      "gives for each span of years under $search in $searchKinds the count that the search with the span finds",
+      ({ search, searchKinds }) =>
+        Effect.gen(function* () {
+          const { query } = yield* Reads;
+          const values = yield* valuesOf("year", search, searchKinds);
+          if (values.key !== "year") return expect.unreachable();
+          const ends = [2018, 2020, 2021, 2024, null];
+          const spans = ends.flatMap((from, at) =>
+            ends.slice(at + 1).map((to) => ({ from, to })),
+          );
+          const found = yield* Effect.forEach(
+            spans,
+            (span) =>
+              Effect.map(
+                query(ITEMS, {
+                  search: `${search} year:${spanText(span)}`,
+                  ...(searchKinds && { searchKinds }),
+                  fields: [],
+                  limit: null,
+                }),
+                (answer) => [spanText(span), answeredRows(answer).length],
+              ),
+            { concurrency: 1 },
+          );
+          expect(
+            spans.map((span) => [spanText(span), papersIn(values.years, span)]),
+          ).toEqual(found);
         }),
     );
 

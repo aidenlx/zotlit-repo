@@ -30,6 +30,7 @@ import type {
   PaperCount,
   SearchValues,
   ValueCount,
+  YearCount,
 } from "./value-counts.ts";
 import { canWrite, narrow, paperTexts } from "./value-counts.ts";
 
@@ -96,6 +97,7 @@ const eachGroup = (request: ItemQueryRequest, group: string) =>
         const counts = Array.from(groups, ({ value, count }) => ({
           value,
           count,
+          papers: null,
         }));
         return { write: () => Effect.void, end: Effect.succeed(counts) };
       }),
@@ -116,7 +118,11 @@ const papersByValue = Effect.fnUntraced(function* (
       found.set(value, (found.get(value) ?? new Set()).add(paper));
     },
   );
-  return Array.from(found, ([value, { size }]) => ({ value, count: size }));
+  return Array.from(found, ([value, own]) => ({
+    value,
+    count: own.size,
+    papers: own,
+  }));
 });
 
 /** The papers of each value, where values that the search reads as one are one. */
@@ -276,16 +282,25 @@ const authorValues = Effect.fnUntraced(function* ({ papers, typed }: Reads) {
 
 const yearValues = Effect.fnUntraced(function* (reads: Reads) {
   const groups = yield* papersByValue(reads, "date.year");
+  const lastYear = new Map<string, number>();
   const utc = yield* DateTime.now;
   const now = DateTime.setZone(utc, DateTime.zoneMakeLocal());
   return {
     key: "year",
     thisYear: DateTime.toParts(now).year,
     years: groups
-      .flatMap(({ value, count }) =>
-        typeof value === "number" ? [{ year: value, papers: count }] : [],
+      .flatMap(({ value, ...own }) =>
+        typeof value === "number" ? [{ year: value, ...own }] : [],
       )
-      .toSorted((a, b) => a.year - b.year),
+      .toSorted((a, b) => a.year - b.year)
+      .map(({ year, count, papers }): YearCount => {
+        if (papers === null) return { year, papers: count };
+        const earlier = [...papers].flatMap(
+          (paper) => lastYear.get(paper) ?? [],
+        );
+        for (const paper of papers) lastYear.set(paper, year);
+        return { year, papers: count, ...(earlier.length > 0 && { earlier }) };
+      }),
   } satisfies SearchValues;
 });
 

@@ -39,6 +39,8 @@ export interface PaperCount extends ValueCount {
 export interface YearCount {
   readonly year: number;
   readonly papers: number;
+  /** For each of these papers that also has an item of an earlier year, the last such year: a span with both years counts the paper once. */
+  readonly earlier?: readonly number[];
 }
 
 /** The values of one key in the papers that the rest of a search leaves. */
