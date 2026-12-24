@@ -12,7 +12,7 @@ import {
 } from "@zotlit/plugin-kernel/effect-log.ts";
 import { windowOf } from "@zotlit/ui/window-of.ts";
 
-import type { Point } from "./hit-test.ts";
+import type { PopupAnchor } from "./mark-popup.tsx";
 import { keyboardHeight, MarkPopup } from "./mark-popup.tsx";
 import type { ReaderSurface } from "./reader-surface-model.ts";
 import { current } from "./reader-surface-model.ts";
@@ -24,7 +24,7 @@ import {
 } from "./reader-surface-state.ts";
 
 export interface MarkPopupVariant {
-  anchor: () => Point | null;
+  anchor: () => PopupAnchor | null;
   render: (content: HTMLElement) => ReactNode | undefined;
   unanchored?: (popup: { wasOpen: boolean }) => void;
 }

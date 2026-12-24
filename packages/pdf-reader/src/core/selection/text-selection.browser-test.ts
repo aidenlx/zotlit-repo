@@ -425,8 +425,8 @@ async function barOverCoveredSpace(
   const view = reader.container.getBoundingClientRect();
   const free = 130;
   reader.root.style.setProperty(
-    "--view-bottom-spacing",
-    `${view.height - free}px`,
+    "--zotlit-covered-bottom",
+    `${window.innerHeight - view.top - free}px`,
   );
   const [x, y] = middle(line);
   const lineAt = 40;

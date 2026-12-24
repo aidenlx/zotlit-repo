@@ -1,4 +1,5 @@
 @import "@zotlit/obsidian-kit/theme.css";
+@import "@zotlit/obsidian-kit/covered-bottom.css";
 @import "@zotlit/account/sources.css";
 @import "@zotlit/annotations/sources.css";
 @import "@zotlit/citations/sources.css";

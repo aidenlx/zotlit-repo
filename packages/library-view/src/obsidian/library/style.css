@@ -1,23 +1,9 @@
-/* Outranks Obsidian's unlayered .view-content padding. On a phone, the floating
-   navigation bar covers the last --view-bottom-spacing of a view. */
+/* Outranks Obsidian's unlayered .view-content padding. */
 .view-content.zt-library-view {
-  padding: 0 0 var(--view-bottom-spacing, 0);
+  padding: 0 0 var(--zotlit-covered-bottom, 0);
   overflow: hidden;
   --zt-query-toolbar-inset-start: var(--size-4-2);
   --zt-query-toolbar-inset-end: var(--size-4-2);
-}
-
-/* The native navigation bar of an iPhone takes touches from 49 px above it, and
-   --view-bottom-spacing clears only 10 px of them. In a sidebar it takes none. */
-.is-ios.is-phone.has-native-chrome:not(.is-sidebar-web-view)
-  .view-content.zt-library-view {
-  padding-bottom: calc(var(--view-bottom-spacing, 0px) + 40px);
-}
-
-/* On Android, that bar starts 16 px above --view-bottom-spacing. */
-.is-android.is-phone.has-native-chrome:not(.is-sidebar-web-view)
-  .view-content.zt-library-view {
-  padding-bottom: calc(var(--view-bottom-spacing, 0px) + 16px);
 }
 
 /* Outranks Obsidian's unlayered --icon-color of a view action. */

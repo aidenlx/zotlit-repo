@@ -38,6 +38,7 @@ import type {
 import { stringMatching } from "@zotlit/shared/__fixtures__/matchers";
 
 import { POPUP_ROOM } from "./creation.ts";
+import { topAroundText } from "./mark-popup.tsx";
 import { current, update } from "./reader-surface-model.ts";
 import {
   arm,
@@ -2015,6 +2016,41 @@ it("annotates the text that the reader selected itself, and clears that selectio
   ]);
   expect(selection.get()).toBeNull();
 });
+
+it.each([
+  { place: "under the text", from: 300, to: 320, end: 700 },
+  { place: "above the last lines", from: 300, to: 320, end: 420 },
+  { place: "between two far ends", from: 40, to: 320, end: 420 },
+])(
+  "finds a place for the popup $place, clear of both selection handles",
+  async ({ from, to, end }) => {
+    const handle = 44;
+    const height = 40;
+    const selection = readerSelection();
+    await using open = await reader({ readerSelection: selection });
+    const line = (y: number) =>
+      [
+        60,
+        PAGE_HEIGHT - (y + 9) / SCALE,
+        300,
+        PAGE_HEIGHT - y / SCALE,
+      ] as const;
+    const text = "two lines";
+    const rects = [line(from), line(to - 9)];
+
+    selection.select({ text, pages: [{ pageIndex: 0, text, rects }] });
+    await open.creation.settled;
+
+    const { y, top } = open.creation.anchor()!;
+    const place = topAroundText({ y, top: top! }, height, { start: 0, end });
+    const covers = (a: number, b: number) => place < b && place + height > a;
+    expect({
+      startHandle: covers(from - handle, from),
+      endHandle: covers(to, to + handle),
+      inView: place >= 0 && place + height <= end,
+    }).toEqual({ startHandle: false, endHandle: false, inView: true });
+  },
+);
 
 it("hides the popup while a finger moves the reader's own selection, then offers the new text", async () => {
   const selection = readerSelection();

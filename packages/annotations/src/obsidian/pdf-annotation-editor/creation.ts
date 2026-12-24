@@ -60,6 +60,7 @@ import type { Point } from "./hit-test.ts";
 import { CLICK_SLOP, distance, TOUCH_SLOP } from "./hit-test.ts";
 import { InkStroke } from "./ink-stroke.ts";
 import type { MarkPopupHost } from "./mark-popup-host.ts";
+import type { PopupAnchor } from "./mark-popup.tsx";
 import type {
   BindingWrites,
   CreateWrite,
@@ -1592,13 +1593,27 @@ export class MarkCreation implements CreationGestures, Disposable {
     );
   }
 
-  anchor(): Point | null {
+  anchor(): PopupAnchor | null {
     const floating = this.#floating();
     if (floating.kind !== "create") return null;
     const at = this.#pointOf(floating.anchorAt, { inView: true });
-    return at && this.#deps.readerSelection
-      ? { x: at.x, y: at.y + SELECTION_HANDLE_ROOM_PX }
-      : at;
+    if (!at || !this.#deps.readerSelection) return at;
+    return {
+      x: at.x,
+      y: at.y + SELECTION_HANDLE_ROOM_PX,
+      top: this.#topOf(floating.captured) - SELECTION_HANDLE_ROOM_PX,
+    };
+  }
+
+  #topOf({ pageIndex, rects }: SelectedText): number {
+    const tops = this.#linesOf(pageIndex, rects)?.lines.map(({ top }) => top);
+    const highest =
+      tops &&
+      this.#pointOf(
+        { pageIndex, fx: 0, fy: Math.min(...tops) },
+        { inView: false },
+      );
+    return highest?.y ?? Number.NEGATIVE_INFINITY;
   }
 
   /**

@@ -1,0 +1,17 @@
+/* What the floating bottom bar of Obsidian covers, from the bottom of the window.
+   ZotLit and ZotLit Reader both ship this file. */
+body {
+  --zotlit-covered-bottom: var(--view-bottom-spacing, 0px);
+}
+
+/* The native bar of an iPhone takes touches from 49 px above what it draws. */
+body.is-ios.is-phone.has-native-chrome:not(.is-sidebar-web-view) {
+  --zotlit-covered-bottom: calc(
+    var(--native-toolbar-clearance, 76px) + 49px - var(--keyboard-height, 0px)
+  );
+}
+
+/* On Android, the native bar starts 16 px above --view-bottom-spacing. */
+body.is-android.is-phone.has-native-chrome:not(.is-sidebar-web-view) {
+  --zotlit-covered-bottom: calc(var(--view-bottom-spacing, 0px) + 16px);
+}
