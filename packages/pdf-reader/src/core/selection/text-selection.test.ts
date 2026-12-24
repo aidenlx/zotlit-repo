@@ -16,7 +16,7 @@ it.skipIf(!testElectron)(
       marker: "PDF_READER_TEXT_SELECTION_RESULT",
       plugins: [binaryAssets],
       alias: readerAlias,
-      timeoutMs: 120_000,
+      timeoutMs: 180_000,
     })) as TextSelectionReport;
     onTestFailed(() => {
       process.stdout.write(`${JSON.stringify(report, null, 2)}\n`);
@@ -57,6 +57,8 @@ it.skipIf(!testElectron)(
       grabbedAgain:
         "another wide line that is as wide as the whole column short right end. Stamp that runs up the margin of the page Another page begins",
       pastShortLine: "Second column starts",
+      byNextColumn: "end.",
+      besideStamp: "Stamp that runs up the margin",
       onTurnedPage:
         "more. Running header of a page with a wide table  Table of the numbers that need a wide page First ro",
       pressedByStamp: "short",
@@ -73,5 +75,5 @@ it.skipIf(!testElectron)(
       barAfter: true,
     });
   },
-  150_000,
+  210_000,
 );

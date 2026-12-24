@@ -11,17 +11,17 @@ import { PluginHost } from "@zotlit/obsidian-kit/plugin-host.ts";
 import { scopedBridge } from "@zotlit/plugin-kernel/effect-bridge.ts";
 import * as m from "@zotlit/plugin-messages/messages.ts";
 
+import { ACCOUNT_ROW_ID } from "./page-model.ts";
 import { SignInDialog } from "./sign-in-dialog.ts";
-
-import { Account } from "#core/account.ts";
-import { ACCOUNT_ROW_ID } from "#core/page-model.ts";
 import {
   attemptEndNotice,
   closesDialog,
   revealsAccountRow,
   signInView,
   startEndNotice,
-} from "#core/sign-in-model.ts";
+} from "./sign-in-model.ts";
+
+import { Account } from "#core/account.ts";
 
 class ClipboardWriteFailed extends Schema.TaggedError<
   ClipboardWriteFailed,

@@ -1,25 +1,29 @@
 import type { ZoteroDatabase, ZoteroWriteDatabase } from "#client/database.ts";
+import type { PageFacts } from "#pdf-record/index.ts";
 
 import { sql } from "@zotlit/sqlite";
 
-import { PAGE_INDEX_DDL, PDF_SOURCE_DDL, PDF_TEXT_DDL } from "./ddl.ts";
+import { PAGE_INDEX_DDL, PDF_TEXT_DDL } from "./ddl.ts";
+import type { PageLabel } from "./page-label.ts";
 import { pageLabels } from "./page-label.ts";
 import {
   indexedPage,
+  mapInSteps,
   PAGE_RULES_VERSION,
   pageBody,
   pageLines,
+  STEP_PAGES,
 } from "./page-text.ts";
 import { clearPages } from "./sql/clearPages.sql";
 import { clearParts } from "./sql/clearParts.sql";
 import { dateSources } from "./sql/dateSources.sql";
+import { expireMatchesOfText } from "./sql/expireMatchesOfText.sql";
 import { expirePages } from "./sql/expirePages.sql";
 import { expireRules } from "./sql/expireRules.sql";
 import { expireUnusedText } from "./sql/expireUnusedText.sql";
 import { filesOf } from "./sql/filesOf.sql";
+import { forgetCitations } from "./sql/forgetCitations.sql";
 import { forgetFiles } from "./sql/forgetFiles.sql";
-import { forgetOldFiles } from "./sql/forgetOldFiles.sql";
-import { forgetOldSources } from "./sql/forgetOldSources.sql";
 import { forgetText } from "./sql/forgetText.sql";
 import { hasAnyText } from "./sql/hasAnyText.sql";
 import { keepRules } from "./sql/keepRules.sql";
@@ -38,7 +42,11 @@ import { writePart } from "./sql/writePart.sql";
 import { writePdfTextMeta } from "./sql/writePdfTextMeta.sql";
 import { writeText } from "./sql/writeText.sql";
 
-import { decodeRecord, RECORD_VERSION } from "#pdf-record/index.ts";
+import {
+  decodePages,
+  decodeRecord,
+  RECORD_VERSION,
+} from "#pdf-record/index.ts";
 import { hasShapeOf } from "#search/table-shape.ts";
 import { deleteTexts, insertTexts, PAGE_TEXTS } from "#search/text-index.ts";
 
@@ -76,19 +84,28 @@ export interface StoredRecord {
   readonly textPages: number;
 }
 
-const inOneWrite = <A>(
+export const inOneWrite = <A>(
   db: ZoteroWriteDatabase,
   write: (tx: ZoteroWriteDatabase) => A,
 ): A => db.transaction(write, { immediate: true });
+
+/** `pdfSource` comes last: `forgetOldLibraries` reads it to delete from the others. */
+const SOURCE_TABLES = ["pdfCitation", "pdfCitableItem", "pdfFile", "pdfSource"];
+
+const TEXT_TABLES = ["pageUnit", "pdfTextPart", "pdfText", ...SOURCE_TABLES];
+
+const STORE_TABLES = [...TEXT_TABLES, "pageIndex", "pdfTextMeta"];
 
 export function openPdfTextStore(
   db: ZoteroWriteDatabase,
   tokenizer: number,
 ): void {
   inOneWrite(db, (tx) => {
-    if (tx.get(storeTables())!.count === 0)
+    if (tx.get(storeTables())!.count === 0) {
+      for (const table of STORE_TABLES)
+        tx.run(sql`drop table if exists ${sql.identifier(table)}`);
       for (const statement of PDF_TEXT_DDL) tx.run(statement);
-    tx.run(PDF_SOURCE_DDL);
+    }
     const held = tx.get(pdfTextMeta({ key: "tokenizer" }))?.value ?? 0;
     // Another window can have a newer tokenizer. Its index stays only with the tables of this build: one with other columns can refuse a page of this build.
     if (held >= tokenizer && hasShapeOf(tx, PAGE_INDEX_DDL)) return;
@@ -107,8 +124,9 @@ const DAY_MS = 24 * 60 * 60 * 1000;
 function forgetOldLibraries(db: ZoteroDatabase, nowMs: number): void {
   const before = nowMs - UNUSED_SOURCE_DAYS * DAY_MS;
   db.run(dateSources({ usedMs: nowMs }));
-  db.run(forgetOldFiles({ before }));
-  db.run(forgetOldSources({ before }));
+  for (const table of SOURCE_TABLES)
+    db.run(sql`delete from ${sql.identifier(table)} where sourceID in (
+      select sourceID from pdfSource where usedMs < ${before})`);
 }
 
 /**
@@ -139,10 +157,11 @@ export function syncAttachments(
           }
         : null;
     });
-    if (files.size > 0)
-      tx.run(
-        forgetFiles({ sourceID, itemIDs: JSON.stringify([...files.keys()]) }),
-      );
+    if (files.size > 0) {
+      const gone = { sourceID, itemIDs: JSON.stringify([...files.keys()]) };
+      tx.run(forgetFiles(gone));
+      tx.run(forgetCitations(gone));
+    }
     return held;
   });
 }
@@ -161,14 +180,6 @@ export const countSearchablePdfs = (
 
 export const holdsTexts = (db: ZoteroDatabase): boolean =>
   db.get(hasAnyText())!.found > 0;
-
-const TEXT_TABLES = [
-  "pageUnit",
-  "pdfFile",
-  "pdfSource",
-  "pdfTextPart",
-  "pdfText",
-];
 
 /**
  * Deletes rows and no table or file, because another window can have the store
@@ -233,15 +244,13 @@ export function keepPdfText(
     )!;
     // The pages of an earlier extraction can have the rules of this version.
     tx.run(expirePages({ textID }));
+    tx.run(expireMatchesOfText({ textID }));
     tx.run(clearParts({ textID }));
     for (const [part, data] of parts.entries())
       tx.run(writePart({ textID, part, data }));
     keepFile(tx, file, textID);
   });
 }
-
-/** So that a search does not wait for a whole book. */
-const STEP_PAGES = 50;
 
 const hasOldRules = (db: ZoteroDatabase, textID: number): boolean =>
   (db.get(rulesOf({ textID }))?.rules ?? PAGE_RULES_VERSION) <
@@ -295,14 +304,24 @@ function* forgetUnused(db: ZoteroWriteDatabase): Generator<void, void> {
   if (unused.length > 0) yield* returnFreePages(db);
 }
 
-function textFacts(parts: readonly string[]) {
-  if (parts.length === 0) return { pages: [], labels: [] };
-  const record = decodeRecord(parts);
-  return { pages: record.pages, labels: pageLabels(record) };
+function* textFacts(
+  parts: readonly Uint8Array[],
+  inflate: (data: Uint8Array) => string,
+): Generator<void, { pages: PageFacts[]; labels: PageLabel[] }> {
+  const [document, ...pageParts] = parts;
+  const pages: PageFacts[] = [];
+  if (document === undefined) return { pages, labels: [] };
+  for (const part of pageParts) {
+    yield;
+    pages.push(...decodePages(inflate(part)));
+  }
+  yield;
+  const facts = decodeRecord([inflate(document)]);
+  return { pages, labels: pageLabels({ ...facts, pages }) };
 }
 
 /**
- * Each step is one transaction. A stop leaves its text marked, and the next run
+ * Each step has at most one transaction. A stop leaves its text marked, and the next run
  * goes on with it. A page that another window wrote stays.
  */
 export function* settleTexts(
@@ -320,9 +339,14 @@ export function* settleTexts(
     if (next === undefined) return;
     const { textID } = next;
     const parts = db.all(partsOf({ textID }));
-    const { pages, labels } = textFacts(parts.map(({ data }) => inflate(data)));
-    const lines = pageLines(pages);
-    const bodies = pages.map((page, at) => pageBody(page, lines[at]!));
+    const { pages, labels } = yield* textFacts(
+      parts.map(({ data }) => data),
+      inflate,
+    );
+    const lines = yield* pageLines(pages);
+    const bodies = yield* mapInSteps(pages, (page, at) =>
+      pageBody(page, lines[at]!),
+    );
     let outcome: StepOutcome = "more";
     while (outcome === "more") {
       yield;

@@ -160,11 +160,23 @@ export function pdfPointAt(page: OverlayPageView, client: Point): PdfPoint {
   return pdfPointOf(page, unitsOf(drawnBoxOf(page), client));
 }
 
+/**
+ * The scroller of pages takes the capture, and no element around it: the
+ * pdf.js `TouchManager` listens there, and drops the next touch when it does
+ * not get the `pointerup` of this one.
+ */
+export function capturePress(
+  pagesEl: HTMLElement | null,
+  { pointerId }: PointerEvent,
+): void {
+  pagesEl?.setPointerCapture(pointerId);
+}
+
 export function releaseCapture(
-  containerEl: HTMLElement,
+  pagesEl: HTMLElement | null,
   held: { pointerId: number } | null,
 ): null {
-  if (held && containerEl.hasPointerCapture(held.pointerId))
-    containerEl.releasePointerCapture(held.pointerId);
+  if (held && pagesEl?.hasPointerCapture(held.pointerId))
+    pagesEl.releasePointerCapture(held.pointerId);
   return null;
 }

@@ -29,6 +29,7 @@ export function testHost(name = "document.pdf"): TestHost {
       englishStrings[key].replaceAll(PLACEHOLDER, (whole, name: string) =>
         name in vars ? String(vars[name]) : whole,
       ),
+    dateTime: (iso) => iso,
     icon: (element, icon) => {
       element.dataset.icon = icon;
     },

@@ -1153,6 +1153,28 @@ export function getLanguage(): string {
   return "en";
 }
 
+export class RenderContext {}
+
+export class DateValue {
+  readonly #iso: string;
+
+  constructor(iso: string) {
+    this.#iso = iso;
+  }
+
+  static parseFromString(input: string): DateValue | null {
+    return /^\d{4}-\d{2}-\d{2}(?:[T ]\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?(?:Z|[+-]\d{2}(?::?\d{2})?)?)?$/.test(
+      input,
+    )
+      ? new DateValue(input)
+      : null;
+  }
+
+  renderTo(el: HTMLElement): void {
+    el.textContent = `DateValue(${this.#iso})`;
+  }
+}
+
 export async function requestUrl(): Promise<never> {
   throw new Error("requestUrl not configured in the Obsidian test mock");
 }

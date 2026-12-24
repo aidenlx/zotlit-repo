@@ -18,6 +18,11 @@ const NUMBER_OF_TOTAL = regex(
   "u",
 );
 
+const PAGE_MARK = "p";
+
+const prefixOf = (letter: string): string =>
+  letter === PAGE_MARK ? "" : letter.toUpperCase();
+
 const prefixByCandidateNumber = (
   page: PageFacts,
 ): ReadonlyMap<number, string> =>
@@ -26,9 +31,7 @@ const prefixByCandidateNumber = (
       [FIRST_NUMBER, LAST_NUMBER, NUMBER_OF_TOTAL].flatMap(
         (pattern): [number, string][] => {
           const found = pattern.exec(text.normalize("NFKC").trim())?.groups;
-          return found
-            ? [[Number(found.number), found.prefix.toUpperCase()]]
-            : [];
+          return found ? [[Number(found.number), prefixOf(found.prefix)]] : [];
         },
       ),
     ),
@@ -77,6 +80,41 @@ function printedLabels(pages: readonly PageFacts[]): (string | null)[] {
   return labels;
 }
 
+const UNDOTTED_PAGE_NUMBER = regex(
+  "^p(?<first>\\d{1,4})(?!\\S)|(?<!\\S)p(?<last>\\d{1,4})$",
+  "u",
+);
+
+function markedNumber(page: PageFacts): number | null {
+  for (const text of edgeTexts(page)) {
+    const found = UNDOTTED_PAGE_NUMBER.exec(
+      text.normalize("NFKC").trim(),
+    )?.groups;
+    if (found) return Number(found.first ?? found.last);
+  }
+  return null;
+}
+
+/** The numbers such as "p301" of a file with two paper pages on some of its pages. A protein such as p53 is on few page edges, or is the same on each. */
+function markedLabels(pages: readonly PageFacts[]): (string | null)[] {
+  const numbers = pages.map(markedNumber);
+  const marked = numbers.filter((number) => number !== null);
+  const goesUp = new Set(
+    marked.filter(
+      (number, at) =>
+        number > (marked[at - 1] ?? Infinity) ||
+        number < (marked[at + 1] ?? -Infinity),
+    ),
+  );
+  return numbers.map((number) =>
+    number !== null &&
+    goesUp.has(number) &&
+    marked.length / pages.length >= MIN_SERIES_SHARE
+      ? String(number)
+      : null,
+  );
+}
+
 /** "-" is Zotero's label for a page before its page 1, and "" is an empty label of the file. */
 const NO_LABEL = /^[\s-]*$/u;
 
@@ -95,11 +133,13 @@ export const pageLabels = ({
 }: Pick<
   PageStructureRecord,
   "pages" | "detectedLabels" | "pageLabels"
->): PageLabel[] =>
-  printedLabels(pages).map((printed, page) => ({
-    printed,
+>): PageLabel[] => {
+  const marked = markedLabels(pages);
+  return printedLabels(pages).map((printed, page) => ({
+    printed: marked[page] ?? printed,
     fallback: labelOrNull((detectedLabels ?? catalog)?.[page]),
   }));
+};
 
 const PAGE_RANGE = regex(
   "^\\s*(?<prefix>[A-Za-z]?)(?<first>\\d+)\\s*[-–—]+\\s*[A-Za-z]?(?<last>\\d+)\\s*$",

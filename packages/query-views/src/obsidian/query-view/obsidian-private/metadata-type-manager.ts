@@ -1,5 +1,5 @@
 import { Effect } from "effect";
-import type { App } from "obsidian";
+import type { App, DatePropertyWidget } from "obsidian";
 
 import {
   logServices,
@@ -8,7 +8,10 @@ import {
 
 const warned = new WeakSet<App>();
 
-function manager(app: App, members: ("getAssignedWidget" | "on" | "offref")[]) {
+function manager(
+  app: App,
+  members: ("getAssignedWidget" | "getWidget" | "on" | "offref")[],
+) {
   const types = app.metadataTypeManager;
   const missing = types
     ? members.filter((member) => typeof types[member] !== "function")
@@ -18,7 +21,7 @@ function manager(app: App, members: ("getAssignedWidget" | "on" | "offref")[]) {
     warned.add(app);
     Effect.runSyncWith(logServices)(
       Effect.logWarning(
-        "Obsidian's property type manager is missing; vault properties take the type of their values",
+        "Obsidian's property type manager is missing or incomplete; vault properties take the type of their values, and dates the input of the browser",
       ).pipe(
         Effect.annotateLogs({ missing }),
         withLogCategory("obsidian-private", "metadata-type-manager"),
@@ -31,6 +34,13 @@ function manager(app: App, members: ("getAssignedWidget" | "on" | "offref")[]) {
 export function assignedWidget(app: App, name: string): string | null {
   const types = manager(app, ["getAssignedWidget"]);
   return types?.getAssignedWidget!(name) ?? null;
+}
+
+export function dateWidget(
+  app: App,
+  type: "date" | "datetime",
+): DatePropertyWidget | null {
+  return manager(app, ["getWidget"])?.getWidget!(type) ?? null;
 }
 
 export function onTypesChanged(app: App, listener: () => void): () => void {

@@ -97,6 +97,32 @@ const NUMBERED = {
   ),
 };
 
+const CITING = {
+  parts: encodeRecord(
+    printedRecord([
+      ["Lakes are deep."],
+      ["Marsh A. Rivers as slow archives of a changing climate. 2014."],
+    ]),
+  ),
+  pageCount: 2,
+  textPages: 2,
+};
+const CITED_SEED = SEED.replace(
+  "Rivers",
+  "Rivers as slow archives of a changing climate",
+);
+
+/** The citations come after `keep` gives its answer. */
+const citationsAfterSteps = Effect.fnUntraced(function* (store: string) {
+  using sqlite = new DatabaseSync(join(root, `${store}.sqlite`));
+  const read = sqlite.prepare(
+    "select itemID, citedItemID, via from pdfCitation",
+  );
+  for (let step = 0; step < 1000 && read.all().length === 0; step++)
+    yield* Effect.yieldNow;
+  return read.all().map((row) => ({ ...row }));
+});
+
 const pagesFor = Effect.fnUntraced(function* (words: string) {
   const texts = yield* PdfTexts;
   const request = findRequest(words, { kinds: ["page"] });
@@ -168,6 +194,43 @@ describe.skipIf(LIBRARY === null)("the text of the PDFs", () => {
       },
       Effect.provide(layerWindow(SEED)),
     ),
+  );
+
+  it.effect(
+    "keeps which paper a PDF cites, and forgets it with the text",
+    Effect.fnUntraced(function* () {
+      const store = String(++stores);
+      yield* Effect.gen(function* () {
+        const texts = yield* PdfTexts;
+        yield* texts.library;
+        yield* texts.keep(pdf(12, "PDF00002", "lakes"), CITING);
+        const cited = yield* citationsAfterSteps(store);
+        expect(cited).toEqual([{ itemID: 12, citedItemID: 1, via: "title" }]);
+
+        yield* texts.deleteAll;
+        using sqlite = new DatabaseSync(join(root, `${store}.sqlite`));
+        const left = sqlite.prepare("select * from pdfCitation").all();
+        expect(left).toEqual([]);
+      }).pipe(Effect.provide(layerWindow(CITED_SEED, store)));
+    }),
+  );
+
+  it.effect(
+    "reads and finds a PDF also when the citations cannot be kept",
+    Effect.fnUntraced(function* () {
+      const store = String(++stores);
+      yield* Effect.gen(function* () {
+        const texts = yield* PdfTexts;
+        yield* texts.library;
+        using sqlite = new DatabaseSync(join(root, `${store}.sqlite`));
+        sqlite.exec("drop table pdfCitableItem");
+        yield* texts.keep(pdf(12, "PDF00002", "lakes"), CITING);
+        yield* citationsAfterSteps(store);
+        yield* texts.keep(pdf(11, "PDF00001", "rivers"), RIVERS);
+        const found = yield* pagesFor("delta");
+        expect(found).toMatchObject([{ key: "PDF00001" }]);
+      }).pipe(Effect.provide(layerWindow(CITED_SEED, store)));
+    }),
   );
 
   it.effect(

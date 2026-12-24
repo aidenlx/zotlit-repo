@@ -558,6 +558,7 @@ async function vaultReadsWhileHidden(
       engine,
       extensions: [],
       t: (key) => key,
+      dateTime: (iso) => iso,
       report: () => {},
       log: () => {},
       foundOpen: new Set(),
@@ -605,6 +606,7 @@ export async function run(): Promise<OpenTabReport> {
   const registration = registerPdfReader(plugin, {
     viewType: "trial-pdf",
     engine: keepingDocuments(testEngine(), documents),
+    dateTime: (iso) => iso,
   });
   const trial = {
     app,

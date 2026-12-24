@@ -30,6 +30,43 @@ describe("the label of a page", () => {
     ).toEqual(["1", "2", "3"]);
   });
 
+  it("is the marked number of a file page that holds two paper pages", () => {
+    const spreads = Array.from({ length: 14 }, (_, at) => [
+      `p${2 * at + 10} Report`,
+      `Report p${2 * at + 11}`,
+    ]);
+    expect(
+      pageLabels(
+        printedRecord([["Report", "Text"], ...spreads, ["Report", "p39"]]),
+      ).map(({ printed }) => printed),
+    ).toEqual([null, ...spreads.map((_, at) => String(2 * at + 10)), "39"]);
+  });
+
+  it("is the marked number of the page where it differs from the series", () => {
+    expect(
+      pageLabels(
+        printedRecord([
+          ["p10 Report", "Text"],
+          ["p11 Report", "Text"],
+          ["p13 Report", "Text"],
+          ["Report", "Text"],
+          ["p14 Report", "Text"],
+        ]),
+      ).map(({ printed }) => printed),
+    ).toEqual(["10", "11", "13", "13", "14"]);
+  });
+
+  it.for([
+    ["that the header of each page repeats", ["p53", "p53", "p53", "p53"]],
+    ["that ends a line of few pages", ["p53", "", "", "", "", "p63"]],
+  ] as const)("is no protein name %s", ([, names]) => {
+    expect(
+      pageLabels(printedRecord(names.map((name) => ["Text", name]))).map(
+        ({ printed }) => printed,
+      ),
+    ).toEqual(names.map(() => null));
+  });
+
   it("is no number of a date or a ratio, which does not go up with the pages", () => {
     expect(
       pageLabels(

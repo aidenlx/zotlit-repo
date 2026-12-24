@@ -1168,6 +1168,34 @@ it.effect(
     }),
 );
 
+it.effect.each([
+  { field: "tag", change: { tags: ["new idea"] } },
+  { field: "page label", change: { pageLabel: "xii" } },
+])(
+  "leaves a restored Annotation that got a new $field in Zotero",
+  ({ change }) =>
+    Effect.gen(function* () {
+      const stack = yield* scopedStack;
+      const zotero = zoteroLibrary();
+      const { service } = yield* Effect.promise(() =>
+        writable(stack, zotero.answers),
+      );
+      yield* service.openHistory("RGRPDF24");
+      yield* service.deleteAnnotation("HRK7BG32");
+      yield* service.undo("RGRPDF24");
+      zotero.changeInZotero("MADE2345", change);
+      yield* service.refresh("RGRPDF24");
+
+      const redoResult = yield* service.redo("RGRPDF24");
+
+      expect(redoResult).toEqual({
+        kind: "changed",
+        annotationKey: "MADE2345",
+      });
+      expect(zotero.at("MADE2345")).toMatchObject(change);
+    }),
+);
+
 it.effect(
   "drops the step where Zotero put the deleted Annotation back itself",
   () =>
