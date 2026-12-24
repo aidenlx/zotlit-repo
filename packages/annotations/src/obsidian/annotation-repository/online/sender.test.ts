@@ -1,5 +1,5 @@
 import { it } from "@effect/vitest";
-import { Clock, Effect, Stream } from "effect";
+import { Clock, Effect, Fiber, Stream } from "effect";
 import { TestClock } from "effect/testing";
 import { assert, describe, expect } from "vitest";
 
@@ -22,6 +22,7 @@ import { losesOnlyCopy } from "#obsidian/annot-view/card-verbs.ts";
 const PDF = "RGRPDF24";
 const HIGHLIGHT = "PUPR5FG5";
 const NOTE = "C94NJNYG";
+const COMMENT = "some text comment";
 
 const open = Effect.fnUntraced(function* (
   options: Parameters<typeof onlineRepository>[0] = {},
@@ -156,6 +157,103 @@ describe("the unsent annotations go to Zotero", () => {
 
       expect(zotero.times[0]! - last).toBeGreaterThanOrEqual(1000);
     }),
+  );
+
+  it.effect.each(["the typed text", "a color"])(
+    "with the last words, when a write of %s to the disk ends after them",
+    (first) =>
+      Effect.gen(function* () {
+        const online = yield* open();
+        const { service, disk, zotero } = online;
+        const started = Promise.withResolvers<void>();
+        const gate = Promise.withResolvers<void>();
+        disk.writing = () => {
+          started.resolve();
+          return gate.promise;
+        };
+        yield* service.editTextField("comment", NOTE, "first");
+        const ending = yield* Effect.forkChild(
+          first === "a color"
+            ? service.patchColor(NOTE, "#ff6666")
+            : TestClock.adjust("500 millis"),
+          { startImmediately: true },
+        );
+        yield* Effect.promise(() => started.promise);
+        yield* service.editTextField("comment", NOTE, "first and second");
+        gate.resolve();
+        yield* Fiber.join(ending);
+
+        yield* until(() => zotero.writes().length > 0);
+        yield* allSent(online);
+        expect(zotero.writes()).toEqual(["POST"]);
+        expect(itemOf(online, NOTE)).toMatchObject({
+          annotationComment: "first and second",
+        });
+        expect(disk.records()).toMatchObject([
+          { server: { fields: { comment: "first and second" } } },
+        ]);
+      }),
+  );
+
+  describe.each([
+    ["cut and put back", "", COMMENT],
+    ["typed and deleted", `${COMMENT} oops`, COMMENT],
+  ])(
+    "not when the user %s the words during the write",
+    (_name, first, back) => {
+      const putBackDuringTheWrite = Effect.gen(function* () {
+        const online = yield* open();
+        const { service, unsent, disk } = online;
+        yield* service.editTextField("comment", NOTE, first);
+        yield* unsent.storeTyped;
+        const started = Promise.withResolvers<void>();
+        const gate = Promise.withResolvers<void>();
+        disk.writing = () => {
+          started.resolve();
+          return gate.promise;
+        };
+        const due = yield* Effect.forkChild(TestClock.adjust("1 second"), {
+          startImmediately: true,
+        });
+        yield* Effect.promise(() => started.promise);
+        yield* service.editTextField("comment", NOTE, back);
+        gate.resolve();
+        yield* Fiber.join(due);
+        yield* unsent.change(
+          { userID: USER_ID, key: NOTE, replicaVersion: 0 },
+          () => null,
+        );
+        return online;
+      });
+
+      it.effect("and Zotero keeps its words", () =>
+        Effect.gen(function* () {
+          const online = yield* putBackDuringTheWrite;
+          yield* TestClock.adjust("1 minute");
+          yield* allSent(online);
+          expect(online.zotero.writes()).toEqual([]);
+          expect(itemOf(online, NOTE)).toMatchObject({
+            annotationComment: COMMENT,
+          });
+        }),
+      );
+
+      it.effect("also when the app stops then", () =>
+        Effect.gen(function* () {
+          const { disk, zotero, close } = yield* putBackDuringTheWrite;
+          const left = disk.records();
+          yield* close;
+          const online = yield* open({ disk: deviceDisk(left), zotero });
+          yield* TestClock.adjust("1 minute");
+          yield* allSent(online);
+          expect(left).toEqual([]);
+          expect(zotero.writes()).toEqual([]);
+          expect(itemOf(online, NOTE)).toMatchObject({
+            annotationComment: COMMENT,
+          });
+        }),
+      );
+    },
   );
 
   it.effect("one time, when the answer of Zotero is lost", () =>

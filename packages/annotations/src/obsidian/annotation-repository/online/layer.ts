@@ -40,7 +40,11 @@ export const layerOnlineAnnotations = (
     layerOnlineAnnotationRepository({ access }),
     layerUnsentLibrary(source, app).pipe(Layer.provide(sender)),
   ).pipe(
-    Layer.provide(layerUnsentAnnotations(() => openUnsentStore(app.appId))),
+    Layer.provide(
+      layerUnsentAnnotations(() => openUnsentStore(app.appId), {
+        hides: Stream.fromEventListener(window, "visibilitychange"),
+      }),
+    ),
     Layer.provide(layerRequestUrlHttpClient),
   );
 };

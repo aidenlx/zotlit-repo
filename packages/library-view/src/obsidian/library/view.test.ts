@@ -19,6 +19,7 @@ import type {
   SyncActionView,
 } from "@zotlit/plugin-services/obsidian/library-source/sync-action.ts";
 import { PluginSettings } from "@zotlit/plugin-services/obsidian/settings/service.ts";
+import { queryFilesAtQuit } from "@zotlit/query-views/__fixtures__/query-view/quit.ts";
 import { QueryService } from "@zotlit/query-views/obsidian/item-query/service.ts";
 import { QueryCardFocus } from "@zotlit/query-views/obsidian/query-view/card-focus.ts";
 import type {
@@ -80,6 +81,7 @@ async function openView(
   const plugin = new PluginStub(app, { __VERSION__: 10 });
   const settings = cleanup.use(await buildSettings({ plugin }));
   await settings.bridge.runPromise(settings.loaded);
+  const { files, quit } = queryFilesAtQuit();
   const host = cleanup.use(
     await makeLibraryHost({
       ...options,
@@ -120,6 +122,7 @@ async function openView(
       annotationView: { showItem: Option.none() },
       items,
       cardFocus: new QueryCardFocus(app),
+      files,
       opener: stubService<LibraryViewDeps["opener"]>("Opener", {}),
       literatureNotes: stubService<LibraryViewDeps["literatureNotes"]>(
         "LiteratureNotes",
@@ -133,8 +136,17 @@ async function openView(
     }),
   );
   view.load();
-  return { plugin, view, saveData: vi.spyOn(plugin, "saveData") };
+  return { plugin, view, saveData: vi.spyOn(plugin, "saveData"), quit };
 }
+
+it("writes a search typed just before Obsidian quits", async () => {
+  const { plugin, view, quit } = await openView();
+  view.search.type("attention");
+  await Promise.all(quit());
+  expect(plugin.data).toMatchObject({
+    "library.document": objectContaining({ search: "attention" }),
+  });
+});
 
 it("waits for the settings to write a search typed just before the view closes", async () => {
   const { plugin, view, saveData } = await openView();

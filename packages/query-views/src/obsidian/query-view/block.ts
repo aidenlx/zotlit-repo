@@ -8,6 +8,7 @@ import type { BlockSlot, SlottedBlock } from "./block-searches.ts";
 import { BlockSearches, queryBlocksAbove } from "./block-searches.ts";
 import { NoteQueryHost } from "./note-host.ts";
 import { inPreview, renderPreviewPlaceholder } from "./preview-placeholder.ts";
+import { QueryFileText } from "./query-file-text.ts";
 import type { QueryViewDeps } from "./view.tsx";
 
 import {
@@ -81,13 +82,15 @@ class QueryBlock extends MarkdownRenderChild implements SlottedBlock {
       return;
     }
     const sourcePath = this.#ctx.sourcePath;
+    const text = new QueryFileText({
+      write: (file) => this.#save(file),
+      canWrite: () => this.#canSave(),
+    });
+    this.register(this.#deps.files.saveAtQuit(text).release);
     const host = new NoteQueryHost(this.#deps, {
       el: this.containerEl,
       sourcePath: () => sourcePath,
-      storage: {
-        save: (text) => this.#save(text),
-        canSave: () => this.#canSave(),
-      },
+      storage: { text, textInNote: true },
       view: this.#source,
     });
     this.addChild(host);

@@ -58,7 +58,7 @@ describe.skipIf(!reachable)("Query Table vault cells", () => {
         ];
         const file = await app.vault.create(
           path,
-          `views:\n  - name: Review\n    type: table\n    from: items\n    filters:\n      and:\n        - 'indexedKey == "${key}"'\n    order:\n${columns.map((name) => `      - vault.${name}`).join("\n")}\n`,
+          `views:\n  - name: Review\n    type: table\n    from: items\n    filters:\n      and:\n        - 'indexedKey == "${key}"'\n    order:\n${columns.map((name) => `      - vault.${name}`).join("\n")}\n    columnSize:\n      vault.review-list: 320\n`,
         );
         const leaf = app.workspace.getLeaf("tab");
         await leaf.openFile(file);
@@ -576,7 +576,16 @@ describe.skipIf(!reachable)("Query Table vault cells", () => {
               ),
             ].map((chip) => chip.dataset.queryVaultChip),
           );
-        const names = ["Doe, J", "Roe", "Poe", "Moe"];
+        const names = [
+          "Doe, J",
+          "Roe",
+          "Poe",
+          "Moe",
+          "Koe",
+          "Loe",
+          "Noe",
+          "Zoe and others",
+        ];
         await app.fileManager.processFrontMatter(
           app.vault.getFileByPath(notePath)!,
           (frontmatter: Record<string, unknown>) => {
@@ -613,25 +622,100 @@ describe.skipIf(!reachable)("Query Table vault cells", () => {
           );
         await rename("Roe", "Roes");
         await trusted.click(inChip("Doe, J", "[data-query-vault-chip-remove]"));
-        await stays("the removal beside an open item", ["Roes", "Poe", "Moe"]);
-        await rename("Poe", "");
-        await trusted.click(inChip("Moe", "span"));
-        await stays("a click on the item after an emptied one", [
+        await stays("the removal beside an open item", [
           "Roes",
+          "Poe",
           "Moe",
+          "Koe",
+          "Loe",
+          "Noe",
+          "Zoe and others",
+        ]);
+        await rename("Poe", "");
+        const beside = await page.menu("the menu of the next item", () =>
+          trusted.click(inChip("Moe", "span"), undefined, "right"),
+        );
+        beside.press(actions.remove);
+        await stays("the menu removal of the item after an emptied one", [
+          "Roes",
+          "Koe",
+          "Loe",
+          "Noe",
+          "Zoe and others",
+        ]);
+        await rename("Koe", "");
+        const touched = inChip("Loe", "span");
+        const box = touched.getBoundingClientRect();
+        const at = [
+          box.left + box.width / 2,
+          box.top + box.height / 2,
+        ] as const;
+        const held = await page.menu(
+          "the menu of a long touch on Android",
+          async () => {
+            page.fire("pointerdown", ...at, touched, { pointerType: "touch" });
+            touched.closest<HTMLElement>("[data-query-vault-chip]")!.focus();
+            await new Promise((resolve) =>
+              el.win.requestAnimationFrame(resolve),
+            );
+            page.fire("contextmenu", ...at, el.doc.elementFromPoint(...at), {
+              pointerType: "touch",
+            });
+          },
+        );
+        held.press(actions.remove);
+        await stays("a long touch on the item after an emptied one", [
+          "Roes",
+          "Noe",
+          "Zoe and others",
+        ]);
+        await rename("Noe", "");
+        const next = inChip("Zoe and others", "span");
+        const { left, height } = next.getBoundingClientRect();
+        const shift = left - inChip("Noe", "span").getBoundingClientRect().left;
+        const button = inChip(
+          "Zoe and others",
+          "[data-query-vault-chip-remove]",
+        ).getBoundingClientRect();
+        await trusted.clicks(next, 2, {
+          x: button.left + button.width / 2 - shift - left,
+          y: height / 2,
+        });
+        await stays("a double click on the item after an emptied one", [
+          "Roes",
+          "Zoe and others",
         ]);
         await page.until(
           "the clicked item to keep the focus",
           () =>
             el.doc.activeElement?.getAttribute("data-query-vault-chip") ===
-            "Moe",
+            "Zoe and others",
         );
         await trusted.click(inChip("Roes", "[data-query-vault-chip-remove]"));
-        await stays("the removal beside the selected item", ["Moe"]);
+        await stays("the removal beside the selected item", ["Zoe and others"]);
+        await rename("Zoe and others", "memex");
+        await trusted.click(field);
+        await page.until("the suggestions without the new item text", () => {
+          const texts = Array.from(
+            el.doc.querySelectorAll(".suggestion-item"),
+            (row) => row.textContent,
+          );
+          return texts.includes("hypertext") && !texts.includes("memex");
+        });
+        await stays("a click on the text field", ["memex"]);
+        await rename("memex", "memexes");
+        field.focus();
+        field.value = "Koe";
+        field.dispatchEvent(new Event("input", { bubbles: true }));
+        await trusted.key("Enter");
+        await stays("an item added during the edit of another", [
+          "memexes",
+          "Koe",
+        ]);
         await trusted.key("Enter");
         await page.until(
           "commit saves the list on the screen",
-          () => JSON.stringify(fm()) === JSON.stringify(["Moe"]),
+          () => JSON.stringify(fm()) === JSON.stringify(["memexes", "Koe"]),
         );
         return { pending };
       },

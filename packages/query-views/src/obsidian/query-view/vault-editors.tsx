@@ -87,7 +87,7 @@ export function draftOf(type: VaultPropertyType, value: unknown): VaultDraft {
 
 export function valueOf(type: VaultPropertyType, draft: VaultDraft): unknown {
   if (LIST_TYPES.has(type)) {
-    const items = withPending(withChip(draft)).items;
+    const items = withPending(draft).items;
     return items.length === 0 ? null : items;
   }
   if (isDate(type)) return dateValue(type, draft.text);
@@ -121,11 +121,11 @@ export function vaultWriteDecision(options: {
   return { changed: true, value };
 }
 
-function withPending(draft: VaultDraft): VaultDraft {
-  const text = draft.text.trim();
-  if (text === "") return draft;
-  if (draft.items.includes(text)) return { ...draft, text: "" };
-  return { text: "", items: [...draft.items, text] };
+export function withPending(draft: VaultDraft): VaultDraft {
+  const { text: typed, items } = withChip(draft);
+  const text = typed.trim();
+  if (text === "" || items.includes(text)) return { text: "", items };
+  return { text: "", items: [...items, text] };
 }
 
 const collator = new Intl.Collator(undefined, {
@@ -151,6 +151,11 @@ function withChip(draft: VaultDraft): VaultDraft {
       return repeats ? [item] : [text];
     }),
   };
+}
+
+function placeAfterChip(draft: VaultDraft, at: number): number {
+  if (!draft.chip || at <= draft.chip.at) return at;
+  return at - (draft.items.length - withChip(draft).items.length);
 }
 
 export function removeDraftItem(draft: VaultDraft, at: number): VaultDraft {
@@ -647,12 +652,12 @@ function ListEditor({
   useLayoutEffect(() => {
     latest.current = draft;
   });
-  const chipEnded = useRef(false);
   const app = useObsidianApp();
   const editingAt = draft.chip?.at;
   useEditorScope(root);
   const add = (text: string) => onDraft(withPending({ ...draft, text }));
   const refreshSuggest = useRef(false);
+  const lastClickWasRemove = useRef(false);
   useValueSuggest(
     field,
     type === "aliases"
@@ -660,7 +665,7 @@ function ListEditor({
       : {
           tags: type === "tags",
           values: suggestions,
-          taken: () => draft.items,
+          taken: () => withChip(draft).items,
           pick: (value) => {
             refreshSuggest.current = true;
             add(value);
@@ -684,7 +689,6 @@ function ListEditor({
         ? start.right - edge.left - Number.parseFloat(style.paddingInlineEnd)
         : edge.right - Number.parseFloat(style.paddingInlineEnd) - start.left;
     box.style.setProperty("--zt-chip-room", `${Math.max(room, 0)}px`);
-    chipEnded.current = false;
     input.focus({ preventScroll: true });
     input.setSelectionRange(input.value.length, input.value.length);
   }, [editingAt]);
@@ -693,23 +697,20 @@ function ListEditor({
     refreshSuggest.current = false;
     showAgain(field.current);
   });
-  const focusPill = (at: number) => {
-    if (at < 0) return;
-    if (at >= draft.items.length) field.current?.focus();
-    else pills.current[at]?.focus();
-  };
   const focusNow = (at: number) =>
     (at < 0 ? field.current : pills.current[at])?.focus();
+  const moveTo = (place: number) => {
+    if (place < 0) return;
+    const next = withChip(latest.current);
+    focusNow(place < next.items.length ? place : -1);
+    onDraft(next);
+  };
   const remove = (at: number, toField = false) => {
     const rest = removeDraftItem(latest.current, at);
-    const next = withChip(rest);
-    let before = toField ? -1 : at - 1;
-    const emptied = next.items.length < rest.items.length;
-    if (emptied && rest.chip && rest.chip.at <= before) before -= 1;
-    chipEnded.current = true;
+    const before = toField ? -1 : placeAfterChip(rest, at) - 1;
     focusNow(before);
     if (before < 0) refreshSuggest.current = true;
-    onDraft(next);
+    onDraft(withChip(rest));
   };
   const editChip = (at: number) => {
     const current = withChip(latest.current);
@@ -719,19 +720,15 @@ function ListEditor({
   const endChip = (keep: boolean) => {
     const at = latest.current.chip?.at;
     if (at === undefined) return;
-    chipEnded.current = true;
     const next = finishChipEdit(latest.current, keep);
     focusNow(next.items.length === latest.current.items.length ? at : at - 1);
     onDraft(next);
   };
-  const leaveChip = (target: EventTarget) => {
-    const { chip, items } = latest.current;
-    if (!chip || chipEnded.current || target === chipField.current) return;
-    chipEnded.current = true;
-    const next = withChip(latest.current);
+  const leaveChip = (target: Element | null) => {
+    if (!latest.current.chip || target === chipField.current) return;
     const at = pills.current.findIndex((pill) => pill === target);
-    if (next.items.length < items.length && at > chip.at) focusNow(at - 1);
-    onDraft(next);
+    focusNow(placeAfterChip(latest.current, at));
+    onDraft(withChip(latest.current));
   };
   const onChipKey = (event: KeyboardEvent<HTMLInputElement>) => {
     event.stopPropagation();
@@ -750,10 +747,13 @@ function ListEditor({
     pointer: MouseEvent | null,
     at: number,
   ) => {
-    const menu = openChipMenu(chip, pointer?.nativeEvent ?? null, {
+    const place = placeAfterChip(draft, at);
+    leaveChip(chip);
+    const shown = pills.current[place] ?? chip;
+    const menu = openChipMenu(shown, pointer?.nativeEvent ?? null, {
       item: draft.items[at] ?? "",
-      edit: () => editChip(at),
-      remove: () => remove(at),
+      edit: () => editChip(place),
+      remove: () => remove(place),
     });
     if (menu) holdMenuKeys(menu, app.keymap);
   };
@@ -779,7 +779,7 @@ function ListEditor({
         if (draft.text !== "" && !(event.key === "ArrowLeft" && atStart))
           return;
         event.preventDefault();
-        focusPill(draft.items.length - 1);
+        moveTo(withChip(draft).items.length - 1);
         break;
     }
   };
@@ -791,14 +791,15 @@ function ListEditor({
       return;
     }
     if (tabEnd(event, end)) return;
+    const place = placeAfterChip(draft, at);
     const moves: Record<string, () => void> = {
       Backspace: () => remove(at),
       Delete: () => remove(at),
-      ArrowLeft: () => focusPill(at - 1),
-      ArrowRight: () => focusPill(at + 1),
-      ArrowUp: () => focusPill(0),
-      ArrowDown: () => field.current?.focus(),
-      Escape: () => field.current?.focus(),
+      ArrowLeft: () => moveTo(place - 1),
+      ArrowRight: () => moveTo(place + 1),
+      ArrowUp: () => moveTo(0),
+      ArrowDown: () => moveTo(draft.items.length),
+      Escape: () => moveTo(draft.items.length),
     };
     const move = moves[event.key];
     if (!move) return;
@@ -814,7 +815,10 @@ function ListEditor({
         event.preventDefault();
         field.current?.focus();
       }}
-      onFocus={(event) => leaveChip(event.target)}
+      onClick={(event) => {
+        lastClickWasRemove.current = false;
+        leaveChip(event.currentTarget.doc.activeElement);
+      }}
     >
       {draft.items.map((item, at) => (
         <VaultChip
@@ -845,7 +849,13 @@ function ListEditor({
             className="zt:flex zt:shrink-0 zt:cursor-(--cursor) zt:text-(--text-faint) zt:hover:text-(--text-normal)"
             {...tooltipAttrs(m.query_view_vault_remove_item({ item }))}
             onMouseDown={(event) => event.preventDefault()}
-            onClick={() => remove(at, true)}
+            onClick={(event) => {
+              event.stopPropagation();
+              // A double click counts by place and time, so its second click can land on a button that the first click moved there.
+              if (event.detail > 1 && !lastClickWasRemove.current) return;
+              lastClickWasRemove.current = true;
+              remove(at, true);
+            }}
           >
             <Icon name="x" size="1em" />
           </span>
@@ -853,6 +863,9 @@ function ListEditor({
             <span
               ref={chipBox}
               className="zt:absolute zt:inset-y-0 zt:start-0 zt:z-1 zt:flex zt:max-w-(--zt-chip-room) zt:min-w-full zt:rounded-(--radius-s) zt:bg-(--background-primary)"
+              onMouseDown={(event) => {
+                if (event.target !== chipField.current) event.preventDefault();
+              }}
             >
               <span
                 className={cn(

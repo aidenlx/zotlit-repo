@@ -907,16 +907,26 @@ describe.skipIf(!baseUrl)("Paired Run", () => {
           teardown.defer(async () => {
             await obRun(
               vaultId!,
-              async ({ zotlit }, { imageKey }: { imageKey: "FDRFQ7C2" }) => {
+              async (
+                { zotlit },
+                {
+                  attachmentKey,
+                  imageKey,
+                }: { attachmentKey: string; imageKey: "FDRFQ7C2" },
+              ) => {
                 const { annotationRepository: repository, bridge } =
                   zotlit.services;
+                const image = bridge
+                  .runSync(repository.peek(attachmentKey))
+                  ?.value.annotations.find(({ key }) => key === imageKey);
                 if (
+                  image &&
                   bridge.runSync(repository.mutationFor(imageKey)).kind ===
-                  "conflict"
+                    "conflict"
                 )
-                  bridge.runSync(repository.discardConflict(imageKey));
+                  bridge.runSync(repository.discardConflict(imageKey, image));
               },
-              { imageKey },
+              { attachmentKey: attachment.key, imageKey },
             );
           });
           const handle = await selectImage();

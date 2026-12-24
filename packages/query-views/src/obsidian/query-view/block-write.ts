@@ -1,7 +1,10 @@
 import type { MarkdownPostProcessorContext, Vault } from "obsidian";
 
 import { regex } from "@zotlit/config/regex";
-import { processLiveText } from "@zotlit/obsidian-kit/live-text.ts";
+import {
+  loadedTextFileView,
+  processLiveText,
+} from "@zotlit/obsidian-kit/live-text.ts";
 import type { LiveTextApp } from "@zotlit/obsidian-kit/live-text.ts";
 
 export type BlockWriteApp = LiveTextApp & {
@@ -40,6 +43,8 @@ export async function writeBlockCode(
   const { replaceCode } = ctx;
   if (typeof replaceCode === "function") {
     replaceCode.call(ctx, next);
+    const file = app.vault.getFileByPath(ctx.sourcePath);
+    if (file) await loadedTextFileView(app, file)?.save();
     return;
   }
   await writeBlockAt(

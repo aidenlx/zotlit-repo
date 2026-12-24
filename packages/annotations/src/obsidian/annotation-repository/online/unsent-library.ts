@@ -1,5 +1,5 @@
 import type { UnsentAnnotation } from "#core/unsent-annotation/model.ts";
-import { Array as Arr, Effect, Layer, Option, Stream } from "effect";
+import { Array as Arr, Effect, Equal, Layer, Option, Stream } from "effect";
 import type { App } from "obsidian";
 
 import { itemToTemplateBaseData } from "@zotlit/db/domain";
@@ -18,6 +18,7 @@ import type { OnlineLibrary } from "./edit-access.ts";
 import { groupOf, UnsentSender } from "./sender.ts";
 import { markOf } from "./units.ts";
 import {
+  givenUp,
   needsDecision,
   refusalOf,
   UnsentAnnotations,
@@ -165,21 +166,29 @@ export const layerUnsentLibrary = (
             },
             app,
           );
-          if (!discards) return;
+          if (!discards) return false;
+          const shown = shownFields(record, null);
           yield* unsent.change(
             { ...record, replicaVersion: Infinity },
-            (held) => held && { ...held, wish: { kind: "absent" } },
+            (held) =>
+              held && Equal.equals(shownFields(held, null), shown)
+                ? givenUp(held)
+                : null,
           );
+          return (yield* unsent.find(record.userID, record.key)) !== null;
         },
         Effect.catchCause((cause) =>
-          Effect.logError("An unsent annotation was not discarded", cause),
+          Effect.as(
+            Effect.logError("An unsent annotation was not discarded", cause),
+            false,
+          ),
         ),
       );
 
       const open = Effect.fnUntraced(function* ({
         attachmentKey,
         annotationKey,
-      }: AnnotationToOpen) {
+      }: AnnotationToOpen): Effect.fn.Return<void> {
         const paperOf = yield* papersOn([attachmentKey]);
         const { gone, item } = paperOf(attachmentKey);
         const now = yield* access;
@@ -188,7 +197,11 @@ export const layerUnsentLibrary = (
             ? yield* unsent.find(now.access.userID, annotationKey)
             : null;
         const reason = record && reasonToDiscard(record, now);
-        if (reason) return yield* offerToDiscard(record, reason);
+        if (reason) {
+          const changed = yield* offerToDiscard(record, reason);
+          if (changed) yield* open({ attachmentKey, annotationKey });
+          return;
+        }
         if (item && revealAnnotation) {
           revealAnnotation(annotationKey, {
             itemKey: item.indexedKey,
@@ -242,7 +255,10 @@ export const layerUnsentLibrary = (
       const summaries = Stream.mergeAll(
         [
           Stream.make(undefined),
-          Stream.map(unsent.changes, () => undefined),
+          unsent.changes.pipe(
+            Stream.filter(({ typing }) => !typing),
+            Stream.map(() => undefined),
+          ),
           Stream.map(accessChanges, () => undefined),
         ],
         { concurrency: "unbounded" },

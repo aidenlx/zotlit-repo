@@ -77,6 +77,7 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
         tab = await obRun(run.vaultId, async ({ app }) => {
           const view = app.workspace.getMostRecentLeaf()!.view as QueryFileView;
           if (view.getViewType() !== "zotlit-query-file") return null;
+          if (view.shownQuery === null) return null;
           await view.query.settled;
           const el = view.contentEl;
           const cards = [...el.querySelectorAll(".zt-annot-card")].map((n) =>
@@ -619,6 +620,7 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
         async ({ app }) => {
           const view = app.workspace.getMostRecentLeaf()!.view as QueryFileView;
           if (view.getViewType() !== "zotlit-query-file") return null;
+          if (view.shownQuery === null) return null;
           await view.query.settled;
           return {
             file: view.file!.path,

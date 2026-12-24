@@ -2,8 +2,9 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { regex } from "@zotlit/config/regex";
 
-import type { DocumentHost } from "./query-file-document.ts";
-import { QueryFileDocument, SAVE_DELAY_MS } from "./query-file-document.ts";
+import { QueryFileDocument } from "./query-file-document.ts";
+import type { QueryFileStorage } from "./query-file-text.ts";
+import { QueryFileText, SAVE_DELAY_MS } from "./query-file-text.ts";
 
 const FILE = `views:
   - type: annotations
@@ -33,7 +34,10 @@ const nodeWindow: object = globalThis;
 
 function open(
   text: string | null,
-  host: Partial<DocumentHost> = {},
+  host: {
+    save?: QueryFileStorage["write"];
+    canSave?: QueryFileStorage["canWrite"];
+  } = {},
   wanted: string | null = null,
 ) {
   const saved: string[] = [];
@@ -42,12 +46,14 @@ function open(
   let shows = 0;
   const document = new QueryFileDocument(
     {
-      save: (next) => {
-        saved.push(next);
-        return host.save?.(next);
-      },
+      text: new QueryFileText({
+        write: (next) => {
+          saved.push(next);
+          return host.save?.(next);
+        },
+        ...(host.canSave && { canWrite: host.canSave }),
+      }),
       onSelectView: (name) => selected.push(name),
-      ...(host.canSave && { canSave: host.canSave }),
     },
     {
       show: () => shows++,
@@ -55,6 +61,7 @@ function open(
       win: () => nodeWindow as Window,
     },
   );
+  document.follow();
   document.selectView(wanted);
   if (text !== null) document.setText(text);
   return {
