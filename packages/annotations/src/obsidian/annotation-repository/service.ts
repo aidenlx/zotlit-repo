@@ -204,7 +204,11 @@ export type AnnotationRepositoryShape = {
   retryWrite(
     annotationKey: string,
   ): Effect.Effect<MutationState, WriteRunFailed>;
-  discardConflict(annotationKey: string): Effect.Effect<void>;
+  /** Does nothing when the annotation does not look like `asShown` any more. */
+  discardConflict(
+    annotationKey: string,
+    asShown: AnnotationRecord,
+  ): Effect.Effect<void>;
   openHistory(attachmentKey: string): Effect.Effect<void>;
   closeHistory(attachmentKey: string): Effect.Effect<void>;
   canUndo(attachmentKey: string): Effect.Effect<boolean>;

@@ -23,7 +23,7 @@ import type {
   MutationState,
   WriteFailure,
 } from "#obsidian/annotation-repository/write.ts";
-import { DateTime, Effect, Random } from "effect";
+import { DateTime, Effect, Equal, Random } from "effect";
 
 import { parseIndexedKey } from "@zotlit/zotero-types/keys";
 
@@ -96,7 +96,18 @@ const NOTHING: Omit<Applied, "outcome"> = {
 type GestureEvent = (
   record: UnsentAnnotation | null,
   found: Found,
+  shown: AnnotationRecord | null,
 ) => UnsentAnnotation | null;
+
+/** What the user sees of an annotation, with no version or date of Zotero. */
+const looksOf = (shown: AnnotationRecord) => ({
+  text: shown.text,
+  comment: shown.comment,
+  color: shown.color,
+  tags: shown.tags.toSorted(),
+  pageLabel: shown.pageLabel,
+  position: shown.position,
+});
 
 const rowOf = ({ row }: Found) => row?.copy ?? null;
 
@@ -151,6 +162,7 @@ export const makeGestures = (deps: {
   const apply = Effect.fnUntraced(function* (
     annotationKey: string,
     event: GestureEvent,
+    write: "change" | "changeTyped" = "change",
   ): Effect.fn.Return<Applied> {
     const found = yield* lists.find(annotationKey);
     if (!found) return { ...NOTHING, outcome: UNKNOWN };
@@ -160,7 +172,7 @@ export const makeGestures = (deps: {
       next: UnsentAnnotation | null;
     } = { before: null, next: null };
     const stored = yield* Effect.exit(
-      unsent.change(
+      unsent[write](
         {
           userID: rows.userID,
           key: annotationKey,
@@ -174,7 +186,7 @@ export const makeGestures = (deps: {
               : null);
           const fields = record && shownFields(record, rowOf(found));
           change.before = record && fields && drawnAs(found, record, fields);
-          change.next = event(record, found);
+          change.next = event(record, found, change.before);
           return change.next;
         },
       ),
@@ -201,19 +213,24 @@ export const makeGestures = (deps: {
   const edit = Effect.fnUntraced(function* (
     annotationKey: string,
     editsOf: (shown: UnitFields) => readonly UnitEdit[],
+    write?: "changeTyped",
   ) {
     const units = new Set<Unit | null>();
-    const applied = yield* apply(annotationKey, (record, found) => {
-      const row = rowOf(found);
-      const shown = record && shownFields(record, row);
-      if (!shown) return null;
-      const edits = editsOf(shown);
-      for (const { unit } of edits) units.add(unit);
-      return edits.reduce<UnsentAnnotation | null>(
-        (held, change) => held && edited(held, change, row),
-        record,
-      );
-    });
+    const applied = yield* apply(
+      annotationKey,
+      (record, found) => {
+        const row = rowOf(found);
+        const shown = record && shownFields(record, row);
+        if (!shown) return null;
+        const edits = editsOf(shown);
+        for (const { unit } of edits) units.add(unit);
+        return edits.reduce<UnsentAnnotation | null>(
+          (held, change) => held && edited(held, change, row),
+          record,
+        );
+      },
+      write,
+    );
     const askedAboutThisEdit =
       applied.asked === null || units.has(applied.asked.unit);
     return askedAboutThisEdit ? applied : { ...applied, outcome: IDLE };
@@ -443,14 +460,18 @@ export const makeGestures = (deps: {
   const answer = Effect.fnUntraced(function* (
     annotationKey: string,
     choice: Choice,
+    /** Nothing changes when the annotation does not look like this any more. */
+    asShown?: AnnotationRecord,
   ): Effect.fn.Return<MutationState> {
     const at = yield* recordAt(annotationKey);
     if (!at?.record) return IDLE;
     const asked = nextQuestionOf(at.record, at.found.rows.contentType);
     if (choice === "mine" && asked?.conflict.write === "delete")
       return yield* erase(annotationKey);
-    const { outcome } = yield* apply(annotationKey, (record) => {
+    const { outcome } = yield* apply(annotationKey, (record, _found, shown) => {
       if (!record) return null;
+      if (asShown && shown && !Equal.equals(looksOf(shown), looksOf(asShown)))
+        return record;
       if (asked?.unit) return answeredForUnit(record, asked.unit, choice);
       if (hasQuestion(record)) return answered(record, choice);
       if (!refusalOf(record)) return record;
