@@ -1,7 +1,7 @@
 import { expect, it } from "@effect/vitest";
 import { Effect, Redacted } from "effect";
 
-import type { OnlineAccess } from "@zotlit/plugin-services/obsidian/library-source/online-access.ts";
+import type { OnlineAccess } from "@zotlit/plugin-services/core/library-source/access.ts";
 import { FakeZoteroApi } from "@zotlit/web-library/fake-zotero-api";
 
 import { readOnlineAccess } from "./online-access.ts";

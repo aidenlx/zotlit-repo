@@ -4,7 +4,7 @@ import { HttpClient, HttpClientRequest } from "effect/http";
 import type { RequestUrl } from "@zotlit/obsidian-kit/http-client.ts";
 import { requestUrlHttpClient } from "@zotlit/obsidian-kit/http-client.ts";
 import type { WebApiAccess } from "@zotlit/plugin-services/core/attachment-file/zotero-storage.ts";
-import type { OnlineAccess } from "@zotlit/plugin-services/obsidian/library-source/online-access.ts";
+import type { OnlineAccess } from "@zotlit/plugin-services/core/library-source/access.ts";
 import {
   onlineAccessOf,
   OnlineAccessUnread,

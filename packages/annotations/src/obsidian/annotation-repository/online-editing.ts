@@ -4,7 +4,7 @@ import type {
   EditAccess,
   LibraryAccess,
   OnlineAccess,
-} from "@zotlit/plugin-services/obsidian/library-source/online-access.ts";
+} from "@zotlit/plugin-services/core/library-source/access.ts";
 import { editingGiven } from "@zotlit/plugin-services/obsidian/library-source/online-access.ts";
 import type { OnlineLibraryStatus } from "@zotlit/plugin-services/obsidian/library-source/status.ts";
 

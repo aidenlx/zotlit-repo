@@ -1,3 +1,4 @@
+import type { AccessRefusal } from "#core/unsent-annotation/delivery.ts";
 import type { Refusal } from "#core/unsent-annotation/model.ts";
 import type { UnsentStatus } from "#obsidian/annotation-repository/core/model.ts";
 import type {
@@ -118,15 +119,16 @@ function unsentPanel(
         { kind: "discard", label: m.annot_view_unsent_delete_here() },
       ],
     };
-  const { refusal, wish, onlyCopy } = decision;
+  const { refusal, wish, onlyCopy, mayHaveArrived } = decision;
   const deletes = wish === "delete";
   const keepsZotero = onlyCopy
     ? m.annot_view_conflict_discard()
     : m.annot_view_unsent_keep_zotero();
+  const title = deletes
+    ? m.annot_view_unsent_refused_delete_title()
+    : m.annot_view_unsent_refused_title();
   return {
-    title: deletes
-      ? m.annot_view_unsent_refused_delete_title()
-      : m.annot_view_unsent_refused_title(),
+    title: mayHaveArrived ? m.annot_view_unsent_unknown() : title,
     values: [],
     prompt: refusalText(refusal),
     actions: [
@@ -139,7 +141,7 @@ function unsentPanel(
   };
 }
 
-export function refusalText(refusal: Refusal): string {
+export function refusalText(refusal: Refusal | AccessRefusal): string {
   switch (refusal.kind) {
     case "no-write-access":
       return m.annot_view_unsent_reason_no_access();

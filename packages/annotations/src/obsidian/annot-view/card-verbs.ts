@@ -58,7 +58,9 @@ export function giveUpUnsent(
             title: m.annot_view_unsent_discard_title(),
             action: m.annot_view_conflict_discard(),
           }),
-      content: m.annot_view_unsent_discard_content(),
+      content: unsent?.mayHaveArrived
+        ? m.annot_view_unsent_unknown()
+        : m.annot_view_unsent_discard_content(),
       destructive: true,
       ...(copiedText(everything) !== "" && {
         beside: {

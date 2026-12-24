@@ -24,6 +24,7 @@ const REFUSED = {
   refusal: { kind: "no-write-access" },
   wish: "save",
   onlyCopy: true,
+  mayHaveArrived: false,
 } as const satisfies UnsentStatus;
 const CONFLICT = { write: "color", attempted: "red", fresh: "blue" } as const;
 
@@ -32,12 +33,13 @@ it("asks for a decision only where the unsent change cannot go on alone", () => 
   const idle = { kind: "idle" } as const;
 
   expect(unsentDecision(null, conflict)).toBeNull();
-  expect(unsentDecision({ kind: "waiting", onlyCopy: true }, idle)).toBeNull();
+  const about = { onlyCopy: false, mayHaveArrived: false };
+  expect(unsentDecision({ ...about, kind: "waiting" }, idle)).toBeNull();
   expect(unsentDecision(REFUSED, idle)).toBe(REFUSED);
-  expect(unsentDecision({ kind: "question", onlyCopy: false }, conflict)).toBe(
+  expect(unsentDecision({ ...about, kind: "question" }, conflict)).toBe(
     CONFLICT,
   );
-  const deleted = { kind: "deleted-in-zotero", onlyCopy: true } as const;
+  const deleted = { ...about, kind: "deleted-in-zotero" } as const;
   expect(unsentDecision(deleted, idle)).toBe(deleted);
 });
 

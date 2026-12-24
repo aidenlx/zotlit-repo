@@ -1,11 +1,16 @@
+import type { Announced } from "#core/unsent-annotation/delivery.ts";
+import type { UnsentAnnotation } from "#core/unsent-annotation/model.ts";
 import type { EditingCapability } from "#obsidian/annotation-repository/capability.ts";
 import type { StepHost } from "#obsidian/annotation-repository/core/history-steps.ts";
-import type { AnnotationRepositoryEvent } from "#obsidian/annotation-repository/core/model.ts";
+import type {
+  AnnotationRepositoryEvent,
+  UnsentStatus,
+} from "#obsidian/annotation-repository/core/model.ts";
 import type {
   MutationState,
   WriteFailure,
 } from "#obsidian/annotation-repository/write.ts";
-import { Clock, Effect, FiberSet, Layer, PubSub, Stream } from "effect";
+import { Clock, Effect, Equal, FiberSet, Layer, PubSub, Stream } from "effect";
 
 import { Notifier } from "@zotlit/obsidian-kit/notifier.ts";
 import { withLogCategory } from "@zotlit/plugin-kernel/effect-log.ts";
@@ -18,9 +23,10 @@ import { parseIndexedKey } from "@zotlit/zotero-types/keys";
 import { makeEditors, makeSessions, tagEdits, textEdit } from "./editors.ts";
 import { makeGestures } from "./gestures.ts";
 import { makeLists } from "./lists.ts";
-import { unsentStatus } from "./questions.ts";
-import { needsDecision, UnsentAnnotations } from "./unsent-annotations.ts";
+import { UnsentSender } from "./sender.ts";
+import { UnsentAnnotations } from "./unsent-annotations.ts";
 
+import { newsOf, statusOf, wordOf } from "#core/unsent-annotation/delivery.ts";
 import { nextStep } from "#core/unsent-annotation/model.ts";
 import { lacksPermission } from "#obsidian/annotation-repository/capability.ts";
 import { recordStep } from "#obsidian/annotation-repository/core/history-record.ts";
@@ -52,7 +58,7 @@ export const layerOnlineAnnotationRepository = (options: {
 }): Layer.Layer<
   AnnotationRepository,
   never,
-  UnsentAnnotations | ZoteroReads | Notifier
+  UnsentAnnotations | UnsentSender | ZoteroReads | Notifier
 > =>
   Layer.effect(
     AnnotationRepository,
@@ -64,6 +70,7 @@ export const layerOnlineAnnotationRepository = (options: {
 const makeRepository = Effect.fnUntraced(function* (access: OnlineEditAccess) {
   const reads = yield* ZoteroReads;
   const unsent = yield* UnsentAnnotations;
+  const sender = yield* UnsentSender;
   const notifier = yield* Notifier;
   const bus = yield* PubSub.unbounded<AnnotationRepositoryEvent>();
   yield* Effect.addFinalizer(() => PubSub.shutdown(bus));
@@ -83,6 +90,7 @@ const makeRepository = Effect.fnUntraced(function* (access: OnlineEditAccess) {
   const lists = yield* makeLists({
     reads,
     unsent,
+    sender,
     publish,
     usedWithNoHold: (attachmentKey) =>
       history.histories.has(attachmentKey) ||
@@ -134,6 +142,7 @@ const makeRepository = Effect.fnUntraced(function* (access: OnlineEditAccess) {
   const gestures = makeGestures({
     lists,
     unsent,
+    sender,
     history,
     blocked,
     tellShortened,
@@ -150,7 +159,7 @@ const makeRepository = Effect.fnUntraced(function* (access: OnlineEditAccess) {
       Effect.map(lists.find(annotationKey), (found) => found?.shown ?? null),
     edit: (annotationKey, edits) =>
       Effect.map(
-        gestures.edit(annotationKey, edits, "changeTyped"),
+        gestures.edit(annotationKey, edits, { write: "changeTyped" }),
         ({ outcome }) => outcome,
       ),
     store: unsent.storeTyped,
@@ -218,9 +227,12 @@ const makeRepository = Effect.fnUntraced(function* (access: OnlineEditAccess) {
       }
       return null;
     }),
+    // A delete that Zotero did not take shows the mark, and an undo ends it.
     held: (annotationKey) =>
-      Effect.map(shownRecord(annotationKey), (record) =>
-        record?.lock?.reason === "delete-question" ? undefined : record,
+      Effect.map(gestures.recordAt(annotationKey), (at) =>
+        at?.record?.wish.kind === "delete"
+          ? undefined
+          : (at?.found.shown ?? undefined),
       ),
     settled: shownRecord,
     recolor: (annotationKey, color) =>
@@ -255,9 +267,60 @@ const makeRepository = Effect.fnUntraced(function* (access: OnlineEditAccess) {
       const { key: annotationKey, attachmentKey } = (after ?? before)!;
       publish({ _tag: "annotations-changed", attachmentKey });
       publish({ _tag: "annotation-changed", annotationKey });
-      if (after && needsDecision(after) && !(before && needsDecision(before)))
-        publish({ _tag: "write-conflict", annotationKey, attachmentKey });
     }),
+  );
+
+  let seen: ReadonlyMap<
+    string,
+    { readonly record: UnsentAnnotation; readonly status: UnsentStatus | null }
+  > | null = null;
+  let announced: Announced = new Map();
+  /** The first look tells nothing: the notice of the start names what waited. */
+  const followStatuses = Effect.gen(function* () {
+    const state = yield* sender.state;
+    const { access: told } = state.answer;
+    const userID = told.kind === "known" ? told.access.userID : lists.account();
+    if (userID === null) return;
+    const before = seen;
+    seen = new Map(
+      (yield* unsent.records)
+        .filter((record) => record.userID === userID)
+        .map((record) => {
+          const status = statusOf(record, wordOf(state, record));
+          return [record.key, { record, status }];
+        }),
+    );
+    const statuses = new Map(
+      [...seen].flatMap(([key, { status }]) => (status ? [[key, status]] : [])),
+    );
+    const news = newsOf(announced, statuses);
+    announced = news.announced;
+    if (!before) return;
+    for (const [annotationKey, { record, status }] of seen) {
+      const { attachmentKey } = record;
+      const last = before.get(annotationKey);
+      // A changed record gives its own event.
+      if (last?.record === record && !Equal.equals(last.status, status)) {
+        publish({ _tag: "annotations-changed", attachmentKey });
+        publish({ _tag: "annotation-changed", annotationKey });
+      }
+      if (status && news.tell.includes(annotationKey))
+        publish({
+          _tag: "write-conflict",
+          annotationKey,
+          attachmentKey,
+          unsent: status,
+        });
+    }
+  });
+  yield* Effect.ignore(unsent.loaded).pipe(
+    Effect.andThen(
+      Stream.runForEach(
+        Stream.merge(sender.changes, unsent.changes),
+        () => followStatuses,
+      ),
+    ),
+    Effect.forkScoped,
   );
 
   const mutationFor = Effect.fnUntraced(function* (
@@ -289,9 +352,12 @@ const makeRepository = Effect.fnUntraced(function* (access: OnlineEditAccess) {
     mutationFor,
     annotationState: Effect.fnUntraced(function* (annotationKey) {
       const at = yield* gestures.recordAt(annotationKey);
+      const state = yield* sender.state;
       return {
         mutation: yield* mutationFor(annotationKey),
-        unsent: at?.record ? unsentStatus(at.record) : null,
+        unsent: at?.record
+          ? statusOf(at.record, wordOf(state, at.record))
+          : null,
         textDrafts: {
           comment: yield* editors.textDraft("comment", annotationKey),
           text: yield* editors.textDraft("text", annotationKey),
