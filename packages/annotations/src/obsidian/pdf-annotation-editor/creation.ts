@@ -63,7 +63,7 @@ import type { Point } from "./hit-test.ts";
 import { CLICK_SLOP, distance, TOUCH_SLOP } from "./hit-test.ts";
 import { InkStroke } from "./ink-stroke.ts";
 import type { MarkPopupHost } from "./mark-popup-host.ts";
-import type { PopupAnchor } from "./mark-popup.tsx";
+import type { PopupAnchor, Span } from "./mark-popup.tsx";
 import type {
   BindingWrites,
   CreateWrite,
@@ -1581,18 +1581,24 @@ export class MarkCreation implements CreationGestures, Disposable {
     if (floating.kind !== "create") return null;
     const at = this.#pointOf(floating.anchorAt, { inView: true });
     if (!at || !this.#deps.readerSelection) return at;
-    const { top, bottom } = this.#edgesOf(floating.captured);
+    const text = this.#edgesOf(floating.captured);
     return {
       x: at.x,
-      y: bottom + SELECTION_HANDLE_ROOM_PX,
-      clearTop: top - SELECTION_HANDLE_ROOM_PX,
+      y: text.bottom + SELECTION_HANDLE_ROOM_PX,
+      selection: { clearTop: text.top - SELECTION_HANDLE_ROOM_PX, text },
     };
   }
 
-  #edgesOf({ pageIndex, rects, nextPageRects }: SelectedText): {
-    top: number;
-    bottom: number;
-  } {
+  text(): Span | null {
+    const floating = this.#floating();
+    if (floating.kind !== "create") return null;
+    const { top, bottom } = this.#edgesOf(floating.captured);
+    return Number.isFinite(top) && Number.isFinite(bottom)
+      ? { top, bottom }
+      : null;
+  }
+
+  #edgesOf({ pageIndex, rects, nextPageRects }: SelectedText): Span {
     const aboveView = Number.NEGATIVE_INFINITY;
     const belowView = Number.POSITIVE_INFINITY;
     const lines = (index: number, on: SelectedText["rects"]) =>

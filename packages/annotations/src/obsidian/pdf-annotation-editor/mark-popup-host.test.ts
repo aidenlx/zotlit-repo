@@ -51,6 +51,7 @@ function variant(label: string, at: Point | null) {
       anchor = next;
     },
     anchor: () => anchor,
+    text: () => anchor && { top: anchor.y - 5, bottom: anchor.y },
     render: (content: HTMLElement) => {
       renders.push(content);
       return createElement("span", null, label);
@@ -69,11 +70,13 @@ function host() {
   const selected = variant("selected row", { x: 220, y: 182 });
   const create = variant("create row", { x: 100, y: 300 });
   let shown = true;
+  const pages = document.body.createDiv();
   const reads = { shown: 0 };
   const popupHost = new MarkPopupHost({
     parent,
     doc: () => document,
     viewEl: document.body,
+    pagesEl: () => pages,
     surface,
     shown: () => {
       reads.shown++;
@@ -85,6 +88,7 @@ function host() {
     surface,
     selected,
     create,
+    pages,
     host: popupHost,
     reads,
     cover(covered: boolean) {
@@ -181,6 +185,35 @@ it("keeps the comment editor while the keyboard of a phone covers its mark, also
   document.documentElement.style.setProperty(KEYBOARD_HEIGHT, "0px");
   h.host.sync();
   expect(h.popup()).toBeNull();
+});
+
+it("scrolls the pages once so that the user sees the marked text above the keyboard, and keeps the editor open", async () => {
+  using h = host();
+  const lowMark = window.innerHeight - 60;
+  const view = new DOMRect(0, 100, 400, lowMark);
+  vi.spyOn(h.pages, "getBoundingClientRect").mockReturnValue(view);
+  const inPages = vi.spyOn(h.selected, "text");
+  inPages.mockImplementation(() => {
+    const y = lowMark - h.pages.scrollTop;
+    return { top: y - 5, bottom: y };
+  });
+  update(h.surface, selectMark("WORD2222"));
+  update(h.surface, setCommenting(true));
+  expect(h.pages.scrollTop).toBe(0);
+  const editor = h.popup();
+
+  document.documentElement.style.setProperty(KEYBOARD_HEIGHT, "263px");
+  await vi.waitFor(() => expect(h.pages.scrollTop).toBeGreaterThan(0));
+
+  const text = h.selected.text()!;
+  expect(text.top).toBeGreaterThanOrEqual(view.top);
+  expect(text.bottom).toBeLessThan(window.innerHeight - 263);
+  expect(h.popup()).toBe(editor);
+
+  const { scrollTop } = h.pages;
+  document.documentElement.style.setProperty(KEYBOARD_HEIGHT, "0px");
+  h.host.sync();
+  expect(h.pages.scrollTop).toBe(scrollTop);
 });
 
 it("closes the popup of a new highlight with no comment when the keyboard covers its text", () => {
