@@ -10,7 +10,7 @@ permissions: {}
 
 jobs:
   lint:
-    name: Lint
+    name: Gate lint
     runs-on: ubuntu-latest
     timeout-minutes: 25
     permissions:
@@ -24,7 +24,7 @@ jobs:
       - run: pnpm verify --local --all
 
   test:
-    name: Tests, shard ${{ matrix.shard }}
+    name: Gate tests, shard ${{ matrix.shard }}
     strategy:
       fail-fast: false
       matrix:
@@ -67,7 +67,7 @@ jobs:
         run: pnpm verify --pr --all --shard="$SHARD"
 
   release-only:
-    name: Release-only checks
+    name: Gate release-only checks
     runs-on: ubuntu-latest
     timeout-minutes: 30
     permissions:
