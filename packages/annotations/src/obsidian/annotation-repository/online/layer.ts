@@ -20,7 +20,8 @@ import { layerUnsentLibrary } from "./unsent-library.ts";
 import { openUnsentStore } from "#core/unsent-annotation/store.ts";
 
 export const layerOnlineAnnotations = (
-  source: OnlineLibrary & Pick<LibrarySource["Service"], "userReturns">,
+  source: OnlineLibrary &
+    Pick<LibrarySource["Service"], "askAccess" | "userReturns">,
   app: App,
 ): Layer.Layer<
   AnnotationRepository | UnsentLibrary,

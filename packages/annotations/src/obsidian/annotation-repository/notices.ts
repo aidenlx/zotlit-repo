@@ -33,7 +33,7 @@ import type { EditingCapability } from "./capability.ts";
 import { asksOnline } from "./capability.ts";
 import { AnnotationRepository } from "./service.ts";
 
-import { needsPermission } from "#obsidian/annot-view/card-conflict.ts";
+import { asksForAccess } from "#core/unsent-annotation/delivery.ts";
 
 const NOTICE_DURATION = Duration.seconds(10);
 
@@ -209,7 +209,7 @@ export function layerCapabilityNotices(
         if (!library || !summary || !paper) return Effect.void;
         return show(
           decisionNotice({
-            count: summary.questions + summary.refused,
+            count: summary.decisions,
             papers: toDecide.length,
             paperTitle: paper.label,
           }),
@@ -220,7 +220,7 @@ export function layerCapabilityNotices(
         );
       };
       yield* forkEach(known, (state) =>
-        state.toDecide.length === 0 && (state.summary?.notAllowed ?? 0) > 0
+        state.summary?.decisions === 0 && state.summary.notAllowed > 0
           ? askPermission(blockedNotice(NO_PERMISSION, now()))
           : tellDecisions(state),
       );
@@ -231,7 +231,7 @@ export function layerCapabilityNotices(
           if (ports.online) {
             const inPopup = questionInPopup(annotationKey);
             if (inPopup === "shown") return;
-            if (needsPermission(conflict.unsent ?? null)) {
+            if (conflict.unsent && asksForAccess(conflict.unsent)) {
               if (inPopup === null)
                 yield* tellBlocked(conflict.attachmentKey, NO_PERMISSION);
               return;

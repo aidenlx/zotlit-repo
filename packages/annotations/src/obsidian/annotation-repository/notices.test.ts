@@ -117,8 +117,7 @@ function seam(
                     changes: Stream.make({
                       summary: {
                         waiting: 0,
-                        refused: 0,
-                        questions: toDecide.length,
+                        decisions: toDecide.length,
                         notAllowed: options.notAllowed ?? 0,
                         otherAccounts: 0,
                       },

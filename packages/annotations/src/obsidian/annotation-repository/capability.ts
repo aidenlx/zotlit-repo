@@ -7,6 +7,8 @@ import type {
   WriteAuthorizationState,
 } from "@zotlit/plugin-services/obsidian/zotero-local-api/service.ts";
 
+import { libraryWordOf } from "#core/unsent-annotation/delivery.ts";
+
 export type EditingCapability =
   | { kind: "writable" }
   | { kind: "authorization-required"; online?: never; problem?: never }
@@ -26,6 +28,7 @@ export type EditingCapability =
         | "probing";
     };
 
+/** ZotLit stores a change first. The status of the annotation then says what it waits for. */
 export function onlineCapabilityOf(
   editing: EditAccess,
   groupID: number | null,
@@ -36,21 +39,9 @@ export function onlineCapabilityOf(
       online: true,
       problem: editing.problem,
     };
-  if (editing.kind === "unknown")
-    return { kind: "read-only", reason: "probing" };
-  const { library, groups } = editing.access;
-  const given =
-    groupID === null ? library?.access : (groups[groupID] ?? "group-read-only");
-  switch (given) {
-    case undefined:
-      return { kind: "read-only", reason: "probing" };
-    case "edit":
-      return { kind: "writable" };
-    case "no-permission":
-      return { kind: "authorization-required", online: true };
-    case "group-read-only":
-      return { kind: "read-only", reason: "group-read-only" };
-  }
+  return libraryWordOf(editing, groupID) === "library-read-only"
+    ? { kind: "read-only", reason: "group-read-only" }
+    : { kind: "writable" };
 }
 
 export function asksOnline(capability: EditingCapability): boolean {

@@ -50,8 +50,10 @@ const libraryOf = (
   access: EditAccess,
   {
     opened = [],
+    asked = [],
     revealAnnotation = null,
   }: {
+    readonly asked?: string[];
     readonly opened?: OpenTarget[];
     readonly revealAnnotation?: AnnotationViewReveal["Service"]["revealAnnotation"];
   } = {},
@@ -60,7 +62,10 @@ const libraryOf = (
     Effect.map((library) => Option.getOrThrow(library)),
     Effect.provide(
       layerUnsentLibrary(
-        { access: Effect.succeed(access) },
+        {
+          access: Effect.succeed(access),
+          askAccess: () => Effect.sync(() => void asked.push("askAccess")),
+        },
         stubService<App>("App", {}),
       ).pipe(
         Layer.provide([
@@ -237,9 +242,9 @@ it.effect("counts again when only the access changes", () =>
       Stream.runForEach(changes, (state) => Queue.offer(states, state)),
     );
     const summary = Effect.map(Queue.take(states), (state) => state.summary);
-    (yield* expected(summary)).toMatchObject({ waiting: 1, refused: 0 });
+    (yield* expected(summary)).toMatchObject({ waiting: 1, decisions: 0 });
     yield* online.onlineLibrary.checkAccess;
-    (yield* expected(summary)).toMatchObject({ waiting: 0, refused: 1 });
+    (yield* expected(summary)).toMatchObject({ waiting: 0, decisions: 1 });
   }),
 );
 
@@ -275,7 +280,7 @@ it.effect(
       const { changes, open } = yield* libraryOf(online, KNOWN);
       const [state] = yield* Stream.runCollect(Stream.take(changes, 1));
       expect(state).toMatchObject({
-        summary: { waiting: 0, refused: 3 },
+        summary: { waiting: 0, decisions: 3 },
         toDecide: [
           { label: "First note", annotationKeys: [made[0]] },
           { label: "Second note", annotationKeys: [made[1]] },
@@ -345,31 +350,90 @@ it.effect("asks again when the user typed on during the question", () =>
   }),
 );
 
-it.effect(
-  "does not offer to discard while Zotero still names the group of a PDF that is not on this device",
-  () =>
-    Effect.gen(function* () {
-      const online = yield* editedGroup();
-      const { service, onlineLibrary } = online;
-      const annotationKey = `C94NJNYGg${GROUP_ID}`;
-      yield* service.patchComment(annotationKey, "mine");
-      yield* onlineLibrary.checkAccess;
-      yield* TestClock.adjust("10 seconds");
-      yield* online.sync(6, "delete from itemAttachments where itemID = 47");
+const removePdf = "delete from itemAttachments where itemID = 47";
 
-      const access = yield* onlineLibrary.access;
-      const opened: OpenTarget[] = [];
-      const { changes, open } = yield* libraryOf(online, access, { opened });
+const inMyLibrary = Effect.fnUntraced(function* () {
+  const online = yield* onlineRepository({
+    knownAccess: {
+      userID: USER_ID,
+      library: { access: "edit", notes: true },
+      groups: {},
+    },
+  });
+  yield* online.service.hold(["RGRPDF24"]);
+  yield* online.service.read("RGRPDF24");
+  return { online, attachmentKey: "RGRPDF24", annotationKey: "C94NJNYG" };
+});
+
+const aQuestion = Effect.gen(function* () {
+  const made = yield* inMyLibrary();
+  const { service, zotero } = made.online;
+  zotero.library.updateItem(made.annotationKey, {
+    annotationComment: "computer",
+  });
+  yield* service.patchComment(made.annotationKey, "mine");
+  yield* TestClock.adjust("10 seconds");
+  return made;
+});
+
+const noPermission = Effect.gen(function* () {
+  const made = yield* inMyLibrary();
+  const { service, zotero, onlineLibrary } = made.online;
+  zotero.give({ user: { library: true, write: false } });
+  yield* service.patchComment(made.annotationKey, "mine");
+  yield* onlineLibrary.checkAccess;
+  yield* TestClock.adjust("10 seconds");
+  return made;
+});
+
+const readOnlyGroup = Effect.gen(function* () {
+  const online = yield* editedGroup();
+  const annotationKey = `C94NJNYGg${GROUP_ID}`;
+  yield* online.service.patchComment(annotationKey, "mine");
+  yield* online.onlineLibrary.checkAccess;
+  yield* TestClock.adjust("10 seconds");
+  return { online, attachmentKey: GROUP_ATTACHMENT, annotationKey };
+});
+
+it.effect.each([
+  ["a question", aQuestion],
+  ["no permission to edit", noPermission],
+  ["a group that is read-only", readOnlyGroup],
+] as const)(
+  "lists an annotation whose PDF is gone, and lets the user give it up: %s",
+  ([, stuck]) =>
+    Effect.gen(function* () {
+      const { online, ...target } = yield* stuck;
+      yield* online.sync(6, removePdf);
+      const access = yield* online.onlineLibrary.access;
+      const { changes, open } = yield* libraryOf(online, access);
       const [state] = yield* Stream.runCollect(Stream.take(changes, 1));
       expect(state).toMatchObject({
-        toDecide: [{ label: "mine", annotationKeys: [annotationKey] }],
+        toDecide: [{ label: "mine", annotationKeys: [target.annotationKey] }],
       });
       using question = answerConfirmation(true);
-      yield* open({ attachmentKey: GROUP_ATTACHMENT, annotationKey });
-      expect(question.opened).not.toHaveBeenCalled();
-      expect(opened).toMatchObject([{ annotationKey }]);
-      expect(online.disk.records()).toHaveLength(1);
+      yield* open(target);
+      expect(question.opened).toHaveBeenCalledOnce();
+      expect(online.disk.records()).toEqual([]);
     }),
+);
+
+it.effect("offers to connect again where the key lost My Library", () =>
+  Effect.gen(function* () {
+    const { online, ...target } = yield* inMyLibrary();
+    online.zotero.give({ groups: { all: { library: true, write: true } } });
+    yield* online.service.patchComment(target.annotationKey, "mine");
+    yield* online.onlineLibrary.checkAccess;
+    yield* online.sync(6, removePdf);
+    const access = yield* online.onlineLibrary.access;
+    const asked: string[] = [];
+    const { open } = yield* libraryOf(online, access, { asked });
+    using question = answerConfirmation("beside");
+    yield* open(target);
+    expect(question.opened).toHaveBeenCalledOnce();
+    expect(asked).toEqual(["askAccess"]);
+    expect(online.disk.records()).toHaveLength(1);
+  }),
 );
 
 it.effect(

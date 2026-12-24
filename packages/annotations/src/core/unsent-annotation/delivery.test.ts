@@ -8,7 +8,7 @@ import type {
 
 import type { ReadAnswer, WriteAnswer } from "./answers.ts";
 import { answeredBy, departed, isSendable } from "./answers.ts";
-import type { SenderState, UnsentStatus } from "./delivery.ts";
+import type { AccessRefusal, SenderState, UnsentStatus } from "./delivery.ts";
 import {
   checked,
   isTurnedDown,
@@ -311,6 +311,20 @@ it("calls an edit in a read-only group refused after Zotero confirmed it", () =>
   expect(kindOf(touched(sender, g, 0))).toBe("waiting");
 });
 
+it("tells a lost My Library from one that ZotLit may only read", () => {
+  const { access } = says("edit");
+  if (access.kind !== "known") throw new Error("The access is known");
+  const reasonOf = (library: typeof access.access.library) => {
+    const own = { ...access, access: { ...access.access, library } };
+    const sender = senderStart({ ...says("edit"), access: own });
+    return wordOf(sender, a);
+  };
+  expect(reasonOf(null)).toBe("my-library-lost");
+  expect(reasonOf({ access: "no-permission", notes: false })).toBe(
+    "no-write-access",
+  );
+});
+
 it("does not call an annotation refused while the key has a problem", () => {
   const access = { kind: "blocked", problem: "" } as const;
   const sender = senderStart({ ...says("edit"), access });
@@ -360,7 +374,7 @@ describe("a notice", () => {
   const waiting: UnsentStatus = { ...about, kind: "waiting" };
   const asks: UnsentStatus = { ...about, kind: "question" };
   const refusedAs = (
-    kind: "no-write-access" | "library-read-only" | "too-large",
+    kind: AccessRefusal["kind"] | "too-large",
   ): UnsentStatus => ({
     ...about,
     kind: "refused",
@@ -383,6 +397,11 @@ describe("a notice", () => {
       "no second prompt for an edit that Zotero checks again",
       [{ a: noRight }, { a: waiting }, { a: noRight }],
       [["a"], [], []],
+    ],
+    [
+      "no second prompt when the key also loses My Library",
+      [{ a: noRight }, { a: refusedAs("my-library-lost") }],
+      [["a"], []],
     ],
     [
       "a new prompt after the annotation went",

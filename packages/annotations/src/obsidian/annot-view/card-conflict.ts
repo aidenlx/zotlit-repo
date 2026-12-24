@@ -13,6 +13,7 @@ import * as m from "@zotlit/plugin-messages/messages.ts";
 import type { CardBlock, VerbBlocks } from "./card-controls.ts";
 import { conflictBlock, noRetryLands } from "./card-controls.ts";
 
+import { asksForAccess } from "#core/unsent-annotation/delivery.ts";
 import { isTextField } from "#obsidian/annotation-repository/write.ts";
 
 export interface ConflictValue {
@@ -59,25 +60,27 @@ type UnsentDecision = Extract<
 
 export type Decision = WriteConflict | UnsentDecision;
 
-export function unsentDecision(
+export function decisionOf(
   unsent: UnsentStatus | null,
   mutation: MutationState,
 ): Decision | null {
-  switch (unsent?.kind) {
-    case "refused":
-    case "deleted-in-zotero":
-      return unsent;
-    case "question":
-      return mutation.kind === "conflict" ? mutation.conflict : null;
-    default:
-      return null;
-  }
+  if (unsent?.kind === "refused" || unsent?.kind === "deleted-in-zotero")
+    return unsent;
+  return mutation.kind === "conflict" ? mutation.conflict : null;
 }
 
-export function needsPermission(unsent: UnsentStatus | null): boolean {
-  return (
-    unsent?.kind === "refused" && unsent.refusal.kind === "no-write-access"
-  );
+export const accessLabel = (unsent: UnsentStatus): string =>
+  unsent.kind === "refused" && unsent.refusal.kind === "my-library-lost"
+    ? m.annot_view_unsent_connect_again()
+    : m.capability_enable_editing();
+
+export function unsentTitle(unsent: UnsentStatus): string {
+  if (unsent.kind === "deleted-in-zotero")
+    return m.annot_view_unsent_deleted_title();
+  if (unsent.mayHaveArrived) return m.annot_view_unsent_unknown();
+  return unsent.kind === "refused" && unsent.wish === "delete"
+    ? m.annot_view_unsent_refused_delete_title()
+    : m.annot_view_unsent_refused_title();
 }
 
 export function decisionBlock(
@@ -106,12 +109,12 @@ function unsentPanel(
   block: CardBlock | null,
 ): ConflictPanel {
   const again = (label: string): ConflictAction =>
-    block?.action === "allow-editing" || needsPermission(decision)
-      ? { kind: "allow-editing", label: m.capability_enable_editing() }
+    block?.action === "allow-editing" || asksForAccess(decision)
+      ? { kind: "allow-editing", label: accessLabel(decision) }
       : { kind: "apply-again", label };
   if (decision.kind === "deleted-in-zotero")
     return {
-      title: m.annot_view_unsent_deleted_title(),
+      title: unsentTitle(decision),
       values: [],
       prompt: m.annot_view_unsent_deleted_prompt(),
       actions: [
@@ -119,23 +122,19 @@ function unsentPanel(
         { kind: "discard", label: m.annot_view_unsent_delete_here() },
       ],
     };
-  const { refusal, wish, onlyCopy, mayHaveArrived } = decision;
-  const deletes = wish === "delete";
+  const { refusal, wish, onlyCopy } = decision;
   const keepsZotero = onlyCopy
     ? m.annot_view_conflict_discard()
     : m.annot_view_unsent_keep_zotero();
-  const title = deletes
-    ? m.annot_view_unsent_refused_delete_title()
-    : m.annot_view_unsent_refused_title();
   return {
-    title: mayHaveArrived ? m.annot_view_unsent_unknown() : title,
+    title: unsentTitle(decision),
     values: [],
     prompt: refusalText(refusal),
     actions: [
       again(m.annot_view_unsent_try_again()),
       {
         kind: "discard",
-        label: deletes ? m.annot_view_unsent_keep() : keepsZotero,
+        label: wish === "delete" ? m.annot_view_unsent_keep() : keepsZotero,
       },
     ],
   };
@@ -145,6 +144,8 @@ export function refusalText(refusal: Refusal | AccessRefusal): string {
   switch (refusal.kind) {
     case "no-write-access":
       return m.annot_view_unsent_reason_no_access();
+    case "my-library-lost":
+      return m.annot_view_unsent_reason_library_lost();
     case "library-read-only":
       return m.capability_group_read_only_detail();
     case "pdf-not-in-zotero":
