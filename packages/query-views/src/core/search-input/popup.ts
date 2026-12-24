@@ -87,7 +87,7 @@ export type PopupBody =
   /** No paper that the rest of the search leaves has a value that fits. */
   | {
       readonly _tag: "Nothing";
-      /** For `cites` and `citedby`: why the list can lack papers. */
+      /** For `cites` and `citedby`: why the list can lack papers. It also shows before the values answer the typed text. */
       readonly pdfs?: "no-text" | "reading";
     }
   | {
@@ -185,7 +185,7 @@ const unique = (values: readonly string[]) => [...new Set(values)];
 interface PlacedText {
   readonly text: string;
   readonly place: ValuePlace;
-  /** False while the values are those of an older typed text, so that a value that fits can still come. */
+  /** False until the values answer the typed text: a value that fits can still come. */
   readonly answered: boolean;
 }
 

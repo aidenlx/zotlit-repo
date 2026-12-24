@@ -26,7 +26,7 @@ export const readsPlace = (
   { key, rest }: Pick<ValuePlace, "key" | "rest">,
 ): boolean => ask.key === key && ask.search === rest;
 
-/** True when the values that a read has are those of the typed text of the place, so that no value can still come. */
+/** True when the values of a read answer the typed text of the place. An answer that left no value out also answers a longer text. */
 export const answersPlace = (
   read: ValuesRead,
   place: Pick<ValuePlace, "key" | "rest" | "typed">,

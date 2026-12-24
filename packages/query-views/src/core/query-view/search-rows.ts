@@ -7,7 +7,7 @@ import {
 
 import type { QueryFileDataset } from "./query-file.ts";
 
-/** The rows of the conditions of a search, from the `filter` of its answer. A person can read and change each row in the Filter popover. */
+/** The rows of the conditions of a search, from the `filter` of its answer. An "or" of one field that no one row holds becomes a group, so that the Filter popover shows its rows and not code. */
 export function searchRows(
   filter: string | null,
   dataset: QueryFileDataset,

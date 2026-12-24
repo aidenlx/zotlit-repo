@@ -755,7 +755,7 @@ export function parseFilterRow(
   return node.type === "binary" ? comparisonRow(node, fields) : null;
 }
 
-/** The rows of an "or" of one field that {@link parseFilterRow} cannot read as one row, such as a year or a span of years. Null for another text. */
+/** The text of each row of an "or" of one field that {@link parseFilterRow} cannot read as one row, such as a year or a span of years. Null for another text. */
 export function parseAnyOf(
   text: string,
   fields: readonly FilterField[],
