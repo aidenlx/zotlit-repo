@@ -51,6 +51,7 @@ const COUNT_BUDGET = 32 * 1024 ** 2;
 const OPEN_STATEMENTS = 4;
 const REBUILD_FILES_AT_ONCE = 6;
 const REBUILD_BYTES_OF_SERVED = 2.1;
+const REBUILD_MISSES_OF_PAGES = 0.05;
 const REBUILD = "seed 1000 / language rebuild";
 type Counts = OperationCounts & {
   deferred?: number;
@@ -481,6 +482,7 @@ export function describeReplicaCounts(
             [1000, false],
             [2000, false],
             [1000, true],
+            [2000, true],
           ] as const) {
             const clock = yield* Clock.Clock;
             let tick = 0n;
@@ -534,7 +536,8 @@ export function describeReplicaCounts(
             const a = measured[`seed 1000 / ${op}`]!,
               b = measured[`seed 2000 / ${op}`]!;
             const read = op === "note source";
-            for (const k of Object.keys(a) as Metric[])
+            for (const k of Object.keys(a) as Metric[]) {
+              if (op === "first sync" && k === "misses") continue;
               scale(`${op} ${k}`, [a[k]!, b[k]!], {
                 constant:
                   k === "compiled" ||
@@ -542,7 +545,22 @@ export function describeReplicaCounts(
                   ((read || op.startsWith("open")) && k === "statements") ||
                   (read && k === "misses"),
               });
+            }
           }
+          // A miss is a page that SQLite reads from the file because the page cache
+          // does not hold it. The file of 1,000 seeded papers fits in the 2 MiB of
+          // cache of a unit build step, so its misses say nothing about growth. The
+          // files with long notes are 7 and 14 times that cache. There, two times the
+          // papers gave 2.06 times the misses. A build that read each note again in
+          // each step gave 2.7 times.
+          scale(
+            "long notes first sync misses",
+            [
+              measured["long notes and CJK 1000 / first sync"]!.misses,
+              measured["long notes and CJK 2000 / first sync"]!.misses,
+            ],
+            { constant: false },
+          );
           {
             const a = measured["seed 1000 / library page"]!,
               b = measured["seed 2000 / library page"]!;
@@ -566,16 +584,20 @@ export function describeReplicaCounts(
           {
             const rebuild = measured[REBUILD]!;
             const first = measured["seed 1000 / first sync"]!;
-            for (const k of [
-              "statements",
-              "compiled",
-              "misses",
-              "writes",
-            ] as const)
+            for (const k of ["statements", "compiled", "writes"] as const)
               if (countOutside(k, rebuild[k], first[k]))
                 issues.push(
                   `language rebuild ${k}: ${rebuild[k]} against ${first[k]} of the first sync`,
                 );
+            // The file of a rebuild is as large as the page cache of a unit build
+            // step, so a few pages can miss that did not miss in the first sync
+            // (11 on Node, 0 on the SQLite Engine). To read the file one more time
+            // would be all of its pages.
+            const pages = rebuild.fileBytes / rebuild.pageSize;
+            if (rebuild.misses - first.misses > REBUILD_MISSES_OF_PAGES * pages)
+              issues.push(
+                `language rebuild misses: ${rebuild.misses} against ${first.misses} of the first sync, for a file of ${pages} pages`,
+              );
             if ((rebuild.filesOpenAtOnce ?? 0) > REBUILD_FILES_AT_ONCE)
               issues.push(
                 `language rebuild: SQLite opens ${rebuild.filesOpenAtOnce} files at one time, more than ${REBUILD_FILES_AT_ONCE}`,

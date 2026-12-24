@@ -3,7 +3,12 @@ import type { ZoteroDatabase } from "#client/database.ts";
 import type { Sql } from "@zotlit/sqlite";
 import { sql } from "@zotlit/sqlite";
 
-import { UNIT_DDL } from "./ddl.ts";
+import { withCacheKiB } from "./cache-size.ts";
+import {
+  UNIT_BUILD_PENDING_STATEMENTS,
+  UNIT_DDL,
+  UNIT_PENDING_STATEMENTS,
+} from "./ddl.ts";
 import { endUnitBuild } from "./sql/endUnitBuild.sql";
 import { nextItemRange } from "./sql/nextItemRange.sql";
 import { tablePresent } from "./sql/tablePresent.sql";
@@ -18,7 +23,20 @@ import { CHILD_ITEM_TYPES } from "#lib/item-types.ts";
 
 export const UNIT_INDEX_VERSION = 1;
 
-export const UNIT_RANGE = 128;
+// A step stops the engine, and the build takes one step before each read of a search
+// (29 reads for the median search of the Search View). So the length of a step sets
+// how long a search waits while the index is built. Measured at 100,000 papers on the
+// SQLite Engine on a Mac: with 512 items, a build takes 4 % fewer instructions, but
+// the p95 of a step goes from 65 to 124 ms and the median wait in the Search View from
+// 0.5 to 1.0 s. With 128, a build takes 23 % more instructions.
+export const UNIT_RANGE = 256;
+
+// A step holds more pending terms than a sync and takes the memory for them from
+// the page cache. With the usual 4 MiB of cache, a build takes the same number of
+// instructions, but its memory peak is 2 MiB higher. With 1 MiB, the peak is 0.4 MiB
+// lower, but a build of 100,000 papers reads 220,000 more pages from the file (23 %),
+// which is 1 to 5 s at the file read times of a Pixel 7a.
+const BUILD_CACHE_KIB = 2048;
 
 const UNIT_TABLES = [
   UNIT_TEXTS.words,
@@ -193,11 +211,15 @@ export function writeUnitStep(db: ZoteroDatabase): number {
     db.run(endUnitBuild());
     return 0;
   }
-  rewriteUnits(
-    db,
-    sql`(select itemID from items where itemID > ${after} and itemID <= ${high})`,
-    everyUnit,
-  );
+  withCacheKiB(db, BUILD_CACHE_KIB, () => {
+    for (const statement of UNIT_BUILD_PENDING_STATEMENTS) db.run(statement);
+    rewriteUnits(
+      db,
+      sql`(select itemID from items where itemID > ${after} and itemID <= ${high})`,
+      everyUnit,
+    );
+    for (const statement of UNIT_PENDING_STATEMENTS) db.run(statement);
+  });
   writeUnitIndexValues(db, { cursor: high });
   return count;
 }

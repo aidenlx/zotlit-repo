@@ -16,7 +16,6 @@ import {
   USER_ID,
   WRITE_ALL,
 } from "#__fixtures__/online-annotations.ts";
-import { nextStep } from "#core/unsent-annotation/model.ts";
 import { losesOnlyCopy } from "#obsidian/annot-view/card-verbs.ts";
 
 const PDF = "RGRPDF24";
@@ -36,14 +35,15 @@ const open = Effect.fnUntraced(function* (
 });
 type Online = Effect.Success<ReturnType<typeof open>>;
 
-const until = Effect.fnUntraced(function* (done: () => boolean) {
-  for (let second = 0; !done(); second++) {
+const untilTrue = Effect.fnUntraced(function* (done: Effect.Effect<boolean>) {
+  for (let second = 0; !(yield* done); second++) {
     assert(second < 5000, "This state did not come");
     yield* TestClock.adjust("1 second");
   }
 });
-const allSent = ({ disk }: Online) =>
-  until(() => disk.records().every((record) => nextStep(record) === null));
+const until = (done: () => boolean) => untilTrue(Effect.sync(done));
+const allSent = ({ waiting }: Online) =>
+  untilTrue(Effect.map(waiting, (records) => records.length === 0));
 const itemOf = ({ zotero }: Online, key: string) =>
   zotero.library.items.get(key)?.data;
 const unsentOf = ({ service }: Online, key: string) =>
@@ -71,6 +71,15 @@ const letMembersEdit = (library: Online["zotero"]["library"]) => {
     data: { ...group!.data, libraryEditing: "members" },
   };
 };
+/** ZotLit still knows the edit access that the key had. */
+const READ_ONLY_KEY = {
+  key: { user: { library: true, write: false } },
+  knownAccess: {
+    userID: USER_ID,
+    library: { access: "edit", notes: true },
+    groups: {},
+  },
+} as const;
 const POST = { match: ({ method }: { method: string }) => method === "POST" };
 
 describe("the unsent annotations go to Zotero", () => {
@@ -94,12 +103,7 @@ describe("the unsent annotations go to Zotero", () => {
       yield* service.submitTags(HIGHLIGHT);
       yield* service.deleteAnnotation(NOTE);
       yield* until(() =>
-        disk
-          .records()
-          .some(
-            ({ wish }) =>
-              "delivery" in wish && wish.delivery.kind === "unanswered",
-          ),
+        disk.records().some(({ delivery }) => delivery.kind === "unanswered"),
       );
       yield* sender.condition.pipe(
         Stream.filter(({ kind }) => kind === "offline"),
@@ -290,7 +294,7 @@ describe("the unsent annotations go to Zotero", () => {
         zotero.api.until(({ inFlight }) => inFlight === 0),
       );
       expect(disk.records()).toMatchObject([
-        { key, wish: { delivery: { kind: "unanswered" } } },
+        { key, delivery: { kind: "unanswered" } },
       ]);
 
       const second = yield* open({ disk, zotero });
@@ -452,6 +456,7 @@ describe("a change on a computer", () => {
       (yield* expected(unsentOf(online, NOTE))).toEqual({
         kind: "deleted-in-zotero",
         onlyCopy: false,
+        mayHaveArrived: false,
       });
 
       yield* service.retryWrite(NOTE);
@@ -508,14 +513,7 @@ describe("a change on a computer", () => {
 describe("when Zotero refuses", () => {
   it.effect("a key that ZotLit took for one with edit access", () =>
     Effect.gen(function* () {
-      const online = yield* open({
-        key: { user: { library: true, write: false } },
-        knownAccess: {
-          userID: USER_ID,
-          library: { access: "edit", notes: true },
-          groups: {},
-        },
-      });
+      const online = yield* open(READ_ONLY_KEY);
       const { zotero, service, onlineLibrary } = online;
       (yield* expected(service.capabilityFor(PDF))).toEqual({
         kind: "writable",
@@ -530,6 +528,7 @@ describe("when Zotero refuses", () => {
         refusal: { kind: "no-write-access" },
         wish: "save",
         onlyCopy: false,
+        mayHaveArrived: false,
       });
 
       zotero.give(WRITE_ALL);
@@ -579,10 +578,7 @@ describe("when Zotero refuses", () => {
 
   it.effect("a role with no edit access, the user can read the reason", () =>
     Effect.gen(function* () {
-      const online = yield* open({
-        group: { createdBy: {}, userID: USER_ID },
-        key: { groups: { [GROUP_ID]: { library: true, write: true } } },
-      });
+      const online = yield* open(IN_GROUP);
       const key = `${NOTE}g${GROUP_ID}`;
       yield* online.service.patchComment(key, "mine");
       yield* allSent(online);
@@ -687,18 +683,129 @@ describe("when Zotero refuses", () => {
       }),
   );
 
+  it.effect(
+    "a group that turned read-only, with no paper open: each change gives one notice, and a deleted mark is back until the group takes changes again",
+    () =>
+      Effect.gen(function* () {
+        const comment = `${NOTE}g${GROUP_ID}`;
+        const deleted = `${HIGHLIGHT}g${GROUP_ID}`;
+        const disk = deviceDisk();
+        const first = yield* open({ ...IN_GROUP, disk });
+        const { zotero } = first;
+        zotero.network.connected = false;
+        yield* first.service.patchComment(comment, "mine");
+        yield* first.service.deleteAnnotation(deleted);
+        yield* first.close;
+        zotero.network.connected = true;
+
+        const online = yield* onlineRepository({ ...IN_GROUP, disk, zotero });
+        const { service, onlineLibrary } = online;
+        const told: string[] = [];
+        yield* Stream.runForEach(
+          service.writeConflicts,
+          ({ annotationKey, unsent }) =>
+            Effect.sync(() => told.push(`${annotationKey} ${unsent?.kind}`)),
+        ).pipe(Effect.forkScoped({ startImmediately: true }));
+        yield* until(() => told.length === 2);
+        expect(online.access.asked).toBe(1);
+        yield* onlineLibrary.checkAccess;
+        yield* TestClock.adjust("1 minute");
+        expect(told.toSorted()).toEqual(
+          [`${comment} refused`, `${deleted} refused`].toSorted(),
+        );
+
+        yield* service.hold([GROUP_ATTACHMENT]);
+        yield* service.read(GROUP_ATTACHMENT);
+        const isShown = Effect.map(service.peek(GROUP_ATTACHMENT), (held) =>
+          held!.value.annotations.some(({ key }) => key === deleted),
+        );
+        (yield* expected(isShown)).toBe(true);
+
+        letMembersEdit(zotero.library);
+        const redrawn = yield* service.annotationsChanged.pipe(
+          Stream.runHead,
+          Effect.forkChild({ startImmediately: true }),
+        );
+        yield* onlineLibrary.checkAccess;
+        yield* Fiber.join(redrawn);
+        (yield* expected(isShown)).toBe(false);
+      }),
+  );
+
+  it.effect(
+    "a change, and the undo of a delete that did not leave yet keeps the annotation",
+    () =>
+      Effect.gen(function* () {
+        const online = yield* open(READ_ONLY_KEY);
+        const { zotero, service, onlineLibrary } = online;
+        yield* service.patchComment(HIGHLIGHT, "mine");
+        yield* TestClock.adjust("800 millis");
+        yield* service.deleteAnnotation(NOTE);
+        yield* untilTrue(
+          Effect.map(
+            unsentOf(online, NOTE),
+            (unsent) => unsent?.kind === "refused",
+          ),
+        );
+        expect(zotero.writes()).toEqual(["POST"]);
+
+        (yield* expected(service.undo(PDF))).toEqual({
+          kind: "stepped",
+          annotationKey: NOTE,
+        });
+        zotero.give(WRITE_ALL);
+        yield* onlineLibrary.checkAccess;
+        yield* until(
+          () => itemOf(online, HIGHLIGHT)?.annotationComment === "mine",
+        );
+        yield* allSent(online);
+        expect(zotero.writes()).toEqual(["POST", "POST"]);
+        expect(itemOf(online, NOTE)).toBeDefined();
+      }),
+  );
+
+  it.effect.each(["Keep", "Undo"])(
+    "a delete, and the mark stays on the screen during %s",
+    (way) =>
+      Effect.gen(function* () {
+        const online = yield* open(READ_ONLY_KEY);
+        const { service, disk } = online;
+        yield* service.deleteAnnotation(NOTE);
+        yield* allSent(online);
+        const mark = Effect.map(service.peek(PDF), (held) =>
+          held!.value.annotations.find(({ key }) => key === NOTE),
+        );
+        const shown = (yield* mark)!;
+        const started = Promise.withResolvers<void>();
+        const written = Promise.withResolvers<void>();
+        disk.writing = () => {
+          started.resolve();
+          return written.promise;
+        };
+        const gesture = yield* Effect.forkChild(
+          way === "Keep"
+            ? Effect.asVoid(service.discardConflict(NOTE, shown))
+            : Effect.asVoid(service.undo(PDF)),
+          { startImmediately: true },
+        );
+        yield* Effect.promise(() => started.promise);
+        const during = yield* mark;
+        written.resolve();
+        yield* Fiber.join(gesture);
+
+        expect(during).toEqual(shown);
+        (yield* expected(mark)).toEqual(shown);
+        yield* allSent(online);
+        expect(online.zotero.writes()).toEqual(["DELETE"]);
+      }),
+  );
+
   it.effect("a delete in a library that lost its edit access is not sent", () =>
     Effect.gen(function* () {
-      const online = yield* open({
-        group: { createdBy: {}, userID: USER_ID },
-        key: { groups: { [GROUP_ID]: { library: true, write: true } } },
-      });
+      const online = yield* open(IN_GROUP);
       const key = `${NOTE}g${GROUP_ID}`;
       yield* online.service.deleteAnnotation(key);
-      online.access.capability = {
-        kind: "read-only",
-        reason: "library-read-only",
-      };
+      yield* online.onlineLibrary.checkAccess;
       yield* allSent(online);
 
       expect(online.zotero.writes()).toEqual([]);
@@ -706,6 +813,23 @@ describe("when Zotero refuses", () => {
         kind: "refused",
       });
     }),
+  );
+
+  it.effect(
+    "a library that lost its edit access, the card of a waiting change is drawn again",
+    () =>
+      Effect.gen(function* () {
+        const { service, onlineLibrary } = yield* open(IN_GROUP);
+        const key = `${NOTE}g${GROUP_ID}`;
+        yield* service.patchComment(key, "mine");
+        const seen: string[] = [];
+        yield* Stream.runForEach(service.annotationChanged, (changed) =>
+          Effect.sync(() => seen.push(changed)),
+        ).pipe(Effect.forkScoped({ startImmediately: true }));
+        yield* onlineLibrary.checkAccess;
+        yield* TestClock.adjust("100 millis");
+        expect(seen).toEqual([key]);
+      }),
   );
 
   it.effect("an old key of the account, the change goes with the new key", () =>
@@ -734,6 +858,7 @@ describe("when Zotero refuses", () => {
         refusal: { kind: "pdf-not-in-zotero" },
         wish: "save",
         onlyCopy: true,
+        mayHaveArrived: false,
       });
 
       zotero.library.items.set(PDF, pdf);

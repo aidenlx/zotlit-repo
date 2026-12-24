@@ -44,7 +44,7 @@ function held<Request, Answer>() {
 export const counts = (
   of: Record<string, number>,
   settled = true,
-): CitingPaperCounts => ({ counts: new Map(Object.entries(of)), settled });
+): CitingPaperCounts => ({ counts: new Map(Object.entries(of)), settled, unreadPdfs: 0 });
 
 export const mentionIn = (indexedKey: string): CitationPlace => ({
   _tag: "Mention",

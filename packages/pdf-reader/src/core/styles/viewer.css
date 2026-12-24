@@ -82,6 +82,10 @@
   );
 }
 
+.zpr-root .annotationLayer {
+  isolation: isolate;
+}
+
 .zpr-root .annotationLayer .popup,
 .zpr-root .annotationLayer .popupTriggerArea::after {
   display: none;

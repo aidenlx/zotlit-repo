@@ -53,6 +53,7 @@ const sameSearchIndex = (
 const sameConfig = (a: FileReadsConfig, b: FileReadsConfig) =>
   a.databasePath === b.databasePath &&
   a.sourceId === b.sourceId &&
+  a.baseAttachmentPath === b.baseAttachmentPath &&
   a.readMode === b.readMode &&
   a.autoRefresh === b.autoRefresh &&
   sameSearchIndex(a.searchIndex, b.searchIndex) &&
@@ -130,6 +131,7 @@ export const workerClient = Effect.fn("ZoteroReads.workerClient")(function* () {
     const currentResult = yield* pref.current;
     return {
       ...sourceOf(currentResult),
+      baseAttachmentPath: currentResult.baseAttachmentPath,
       readMode: current["zotero.read-mode"],
       autoRefresh: current["zotero.auto-refresh"],
       searchIndex: yield* Ref.get(searchIndex),

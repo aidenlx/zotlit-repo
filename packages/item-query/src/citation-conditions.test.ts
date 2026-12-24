@@ -332,6 +332,25 @@ describe("the answer about citations", () => {
     });
   });
 
+  it("tells of the PDFs that are not read when only one condition depends on them", async () => {
+    const model = searchModel(database.sqlite, { citations: MODEL });
+    const unread = { _tag: "Ready", updating: false, unreadPdfs: 12 } as const;
+    const port: SearchPort = {
+      ...model,
+      citations: (request) =>
+        Effect.map(model.citations(request), (found) =>
+          request.direction === "citing" ? { ...found, state: unread } : found,
+        ),
+    };
+    const { result } = await outcome(
+      { search: "citedby:same2020 cites:marsh2014Rivers" },
+      { port },
+    );
+    expect(result.search!.indexes).toEqual([
+      { index: "citations", state: unread, cut: false },
+    ]);
+  });
+
   it("names the papers of each condition with no -, in the order of the search", async () => {
     const terms = async (search: string) =>
       (await outcome({ search })).result.citationTerms;

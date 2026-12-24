@@ -253,6 +253,30 @@ it("keeps a new Annotation on screen when the run its list change asked for has 
   ).toBe(false);
 });
 
+it("shows a card for an Annotation that Zotero does not have yet when the view opens after it was made", async () => {
+  const { layout, repo } = await openLayout({ showNewRecords: true });
+  const unsent = { ...DELTA, version: null };
+  const open = () =>
+    layout.showRows([
+      { annotationKey: ALPHA.key, attachmentKey: "PDFAAAAA" },
+      { annotationKey: BETA.key, attachmentKey: "PDFBBBBB" },
+    ]);
+  layout.clear();
+  repo.lists.PDFAAAAA = { ...LISTS.PDFAAAAA!, annotations: [ALPHA, unsent] };
+  await open();
+  expect(annotationKeys(layout)).toEqual([ALPHA.key, DELTA.key, BETA.key]);
+
+  repo.lists.PDFAAAAA = { ...LISTS.PDFAAAAA!, annotations: [ALPHA, DELTA] };
+  repo.emit("annotations-changed", "PDFAAAAA");
+  await layout.read;
+  expect(annotationKeys(layout), "no query ran yet").toContain(DELTA.key);
+  await open();
+  expect(
+    annotationKeys(layout),
+    "the query leaves out an Annotation that Zotero has",
+  ).toEqual([ALPHA.key, BETA.key]);
+});
+
 it("keeps waiting for a new Annotation through a rerun of the same request that no list change asked for", async () => {
   const { layout, repo } = await openLayout({ showNewRecords: true });
   repo.lists.PDFAAAAA = { ...LISTS.PDFAAAAA!, annotations: [ALPHA, DELTA] };

@@ -83,7 +83,9 @@ const SURFACE: Record<
     ),
     view: cn("zt:rounded-(--radius-s)", POPUP_TEXT),
     viewFrame: POPUP_WIDTH,
-    panel: cn(POPUP_WIDTH, "zt:rounded-(--radius-s) zt:px-2 zt:py-1.5"),
+    panel: cn(
+      "zt:w-[min(18em,80vw-2rem)] zt:rounded-(--radius-s) zt:px-2 zt:py-1.5",
+    ),
   },
 };
 
@@ -457,7 +459,7 @@ export function renderConflictPanel(
   }
   buttons(
     box,
-    cn("zt:mt-2"),
+    cn("zt:mt-2", surface === "popup" && "zt:sticky zt:bottom-0 zt:bg-popover"),
     conflict.actions.map(({ kind, label }) => ({
       label,
       primary: false,

@@ -426,6 +426,7 @@ export const findUnits = <E>(
             cut: (query?.cut ?? false) || ranked.more || moved.more,
             ...(query?.longPhrase && { longPhrase: true }),
             ...(query?.droppedTerms && { droppedTerms: true }),
+            ...(query?.hasShortWord && { wordStartLetters: textStart }),
           },
         ],
         next: ranked.more

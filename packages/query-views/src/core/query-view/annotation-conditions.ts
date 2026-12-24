@@ -287,7 +287,7 @@ const differInColors = (colors: readonly Condition[]) =>
 /** Adds the conditions of a typed search with the meaning of one text that has them and those of the view: a color and the tags are true of one annotation, or of one match when the search has a `word`. A typed color or tag also takes the tags of all views (`shared`), and their color when the view and the text have none. The rows of all views still apply, so a second color cannot widen them. */
 export function withConditions(
   rows: readonly FilterTree[],
-  added: readonly string[],
+  added: readonly FilterTree[],
   {
     dataset,
     shared,
@@ -300,7 +300,10 @@ export function withConditions(
 ): readonly FilterTree[] {
   const fields = filterFields(dataset, { search: true });
   const joined = added.reduce(
-    (view: readonly FilterTree[], text) => withValue(view, text, fields),
+    (view: readonly FilterTree[], tree) =>
+      typeof tree === "string"
+        ? withValue(view, tree, fields)
+        : [...view, tree],
     rows,
   );
   const asked = (trees: readonly FilterTree[]) =>

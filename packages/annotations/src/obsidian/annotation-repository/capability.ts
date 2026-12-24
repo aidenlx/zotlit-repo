@@ -1,16 +1,18 @@
 import { DateTime } from "effect";
 
-import type { EditAccess } from "@zotlit/plugin-services/obsidian/library-source/online-access.ts";
+import type { EditAccess } from "@zotlit/plugin-services/core/library-source/access.ts";
 import type {
   LocalApiFailure,
   LocalApiState,
   WriteAuthorizationState,
 } from "@zotlit/plugin-services/obsidian/zotero-local-api/service.ts";
 
+import { libraryWordOf } from "#core/unsent-annotation/delivery.ts";
+
 export type EditingCapability =
   | { kind: "writable" }
   | { kind: "authorization-required"; online?: never; problem?: never }
-  | { kind: "authorization-required"; online: true; problem?: string }
+  | { kind: "authorization-required"; online: true; problem: string }
   | { kind: "authorizing"; awaiting: "zotero" | "obsidian" }
   | { kind: "cooldown"; retryAfter: DateTime.Utc }
   | {
@@ -36,31 +38,15 @@ export function onlineCapabilityOf(
       online: true,
       problem: editing.problem,
     };
-  if (editing.kind === "unknown")
-    return { kind: "read-only", reason: "probing" };
-  const { library, groups } = editing.access;
-  const given =
-    groupID === null ? library?.access : (groups[groupID] ?? "group-read-only");
-  switch (given) {
-    case undefined:
-      return { kind: "read-only", reason: "probing" };
-    case "edit":
-      return { kind: "writable" };
-    case "no-permission":
-      return { kind: "authorization-required", online: true };
-    case "group-read-only":
-      return { kind: "read-only", reason: "group-read-only" };
-  }
+  return libraryWordOf(editing, groupID) === "library-read-only"
+    ? { kind: "read-only", reason: "group-read-only" }
+    : { kind: "writable" };
 }
 
 export function asksOnline(capability: EditingCapability): boolean {
   return (
     capability.kind === "authorization-required" && capability.online === true
   );
-}
-
-export function lacksPermission(capability: EditingCapability): boolean {
-  return asksOnline(capability) && !("problem" in capability);
 }
 
 export function editingOffered(capability: EditingCapability): boolean {

@@ -1,7 +1,9 @@
+import type { NoReading } from "#core/search-input/citations-text.ts";
 import { describe, expect, it } from "vitest";
 
 import { UNIT_TERMS } from "@zotlit/db/search/limits";
 import { NO_PDF_TEXT } from "@zotlit/item-query";
+import type { SearchIndexState } from "@zotlit/item-query";
 
 import {
   matchParts,
@@ -104,6 +106,7 @@ describe("searchCoverageNote", () => {
           { index: "units", state: units, cut },
         ],
         terms: [],
+        noReading: null,
       });
       expect(note?.kind ?? null).toBe(kind);
     },
@@ -112,7 +115,7 @@ describe("searchCoverageNote", () => {
   it("says what a citation lacks after what the words lack", () => {
     const note = (
       ...indexes: Parameters<typeof searchCoverageNote>[0]["indexes"]
-    ) => searchCoverageNote({ indexes, terms: [] });
+    ) => searchCoverageNote({ indexes, terms: [], noReading: "Off" });
     const items = { index: "items", state: updating, cut: false } as const;
     const citations = {
       index: "citations",
@@ -130,9 +133,27 @@ describe("searchCoverageNote", () => {
   });
 
   it("tells when the counts of citing papers can still change, and when the source cannot give them", () => {
-    expect(citingCountNote(ready)).toBeNull();
-    expect(citingCountNote(updating)?.kind).toBe("updating");
-    expect(citingCountNote(NO_PDF_TEXT)?.kind).toBe("unavailable");
+    expect(citingCountNote(ready, "Off")).toBeNull();
+    expect(citingCountNote(updating, "Off")?.kind).toBe("updating");
+    expect(citingCountNote(NO_PDF_TEXT, "Off")?.kind).toBe("unavailable");
+  });
+
+  it("offers the setting for PDFs that are not read, only when the setting can read them", () => {
+    const unread = { ...ready, unreadPdfs: 12 };
+    const setting = { kind: "unread-pdfs", needsReadingOn: true };
+    const search = (state: SearchIndexState, noReading: NoReading) =>
+      searchCoverageNote({
+        indexes: [{ index: "citations", state, cut: false }],
+        terms: [],
+        noReading,
+      });
+    for (const note of [citingCountNote, search]) {
+      expect(note(unread, "Off")).toMatchObject(setting);
+      expect(note(unread, "NoReader")?.kind).toBe("unread-pdfs");
+      expect(note(unread, "NoReader")).not.toHaveProperty("needsReadingOn");
+      expect(note(unread, null)).toBeNull();
+      expect(note(ready, "Off")).toBeNull();
+    }
   });
 
   it("counts the terms of the search, not its OR groups", () => {
