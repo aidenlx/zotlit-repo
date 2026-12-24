@@ -51,6 +51,15 @@ describe("the furniture of a page", () => {
       furniture: [[], [], []],
     },
     {
+      what: "no note or heading with a number that does not go up with the pages",
+      pages: [
+        ["Table 3", "Water is wet.", "48 Ibid., 187-188."],
+        ["Table 7", "Stones are hard.", "53 Ibid., 15."],
+        ["Table 8", "Sand is dry.", "55 Ibid., 7-8."],
+      ],
+      furniture: [[], [], []],
+    },
+    {
       what: "no text that only two pages have",
       pages: [["Methods", "We read."], ["Methods", "We count."], ["We write."]],
       furniture: [[], [], []],
