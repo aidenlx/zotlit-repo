@@ -692,10 +692,20 @@ describe.skipIf(!reachable)("Query Table vault cells", () => {
           );
           return texts.includes("hypertext") && !texts.includes("memex");
         });
+        await stays("a click on the text field", ["memex"]);
+        await rename("memex", "memexes");
+        field.focus();
+        field.value = "Koe";
+        field.dispatchEvent(new Event("input", { bubbles: true }));
+        await trusted.key("Enter");
+        await stays("an item added during the edit of another", [
+          "memexes",
+          "Koe",
+        ]);
         await trusted.key("Enter");
         await page.until(
           "commit saves the list on the screen",
-          () => JSON.stringify(fm()) === JSON.stringify(["memex"]),
+          () => JSON.stringify(fm()) === JSON.stringify(["memexes", "Koe"]),
         );
         return { pending };
       },

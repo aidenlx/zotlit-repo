@@ -121,7 +121,7 @@ export function vaultWriteDecision(options: {
   return { changed: true, value };
 }
 
-function withPending(draft: VaultDraft): VaultDraft {
+export function withPending(draft: VaultDraft): VaultDraft {
   const text = draft.text.trim();
   if (text === "") return draft;
   if (draft.items.includes(text)) return { ...draft, text: "" };
