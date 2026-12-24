@@ -387,7 +387,6 @@ export interface BodyLine {
   readonly start: number;
 }
 
-/** The lines of `pageBody`, in its order. */
 export function linesOfBody(
   page: PageFacts,
   { furniture, hyphens }: PageLines,

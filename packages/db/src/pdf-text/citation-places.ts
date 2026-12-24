@@ -16,7 +16,6 @@ interface PlaceText {
   readonly ranges: readonly UnitRange[];
 }
 
-/** Where a PDF cites a paper: in a sentence of its body, or in its reference list when no sentence is sure. */
 export type CitationText =
   | (PlaceText & {
       readonly _tag: "Mention";
@@ -39,7 +38,6 @@ export interface CitedReference extends Pick<
 
 const CUT = "…";
 
-/** The text of a mention has one character for each character of the page, and for the page break before it none or one. */
 function partOnPage(
   { pageStarts, text: whole }: PaperText,
   { pageIndex, start, end, text, ranges }: Mention,
@@ -91,7 +89,7 @@ function citationText(
   };
 }
 
-/** For each reference, its place. Null when another window deleted the text of the PDF. */
+/** Null when another window deleted the text of the PDF. */
 export function* citationPlacesIn(
   db: ZoteroDatabase,
   pdf: { readonly textID: number; readonly pageCount: number },

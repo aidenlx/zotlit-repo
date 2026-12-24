@@ -16,7 +16,6 @@ export const pageTarget = ({
   ...pageQuote(text),
 });
 
-/** Marks the sentence, or in the reference list the words that name the paper. */
 export const citationTarget = (place: CitationPlace): OpenTarget =>
   pageTarget(
     place._tag === "Mention"

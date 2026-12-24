@@ -77,7 +77,6 @@ export interface Shown {
   readonly ask: Ask;
   readonly papers: readonly Paper[];
   readonly search: QuerySearch | null;
-  /** The terms of one group are joined with OR. */
   readonly terms: readonly (readonly CitationTerm[])[];
   readonly matched: number;
   readonly matchedAtLeast: boolean;

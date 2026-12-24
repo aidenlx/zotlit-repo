@@ -13,14 +13,12 @@ const LABEL_FORMS: readonly (readonly [LabelForm, RegExp])[] = [
   ["plain", /^\s*\d{1,3}\s?(?:\.(?!\d)|\)|(?=\s+[\p{L}"“‘*])|$)/u],
 ];
 
-/** The number at the start of a line. */
 interface Label {
   readonly number: number;
   readonly form: LabelForm;
   readonly line: number;
 }
 
-/** In widths of a letter. */
 const MARGIN = 4;
 
 /** A label alone in the margin can come after its reference in the text. */
@@ -74,7 +72,6 @@ function labelsOf(paper: PaperText): Label[] {
 /** From one label to the next. A long abstract can be in the list. */
 const LINES_OF_REFERENCE = 60;
 
-/** The labels before and after this one that count on from it. */
 function listAround(labels: readonly Label[], at: number): Label[] {
   const list = [labels[at]!];
   for (let before = at - 1; before >= 0; before--) {
@@ -148,7 +145,6 @@ function otherLists(
   });
 }
 
-/** The number that the reference list gives to the reference at this place. */
 export function referenceNumber(
   paper: PaperText,
   { start, end }: Range,

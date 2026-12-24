@@ -18,7 +18,7 @@ const NUMBER_OR_RANGE = regex.as<
 >(`(\\d+)(?:\\s*${DASH}\\s*(\\d+))?`, "gu");
 const LONGEST_RANGE = 60;
 
-/** Null for a text that is no list of numbers. "12, Theorem 3" is the number 12. */
+/** "12, Theorem 3" is the number 12. */
 function numbersIn(text: string): number[] | null {
   const numbers: number[] = [];
   let read = 0;
@@ -184,7 +184,6 @@ const AFTER_REFERENCE_WORD = regex.as(
   "gu",
 );
 
-/** The numbers of a paper with raised numbers that the record does not have as raised. */
 function flatMarkers({ text, lines }: PaperText): NumberMarker[] {
   const markers: NumberMarker[] = [];
   const add = (start: number, list: string) => {
@@ -235,7 +234,6 @@ function withoutAuthors(
 /** The share of the list that the text must cite in one form. A formula number "(3)" and a power are no citation, so the other two forms need more. */
 const ENOUGH_CITED = { brackets: 0.3, other: 0.5 };
 
-/** Where the text cites the references of this list. Empty when no form of marker is sure. */
 export function numberMarkers(
   paper: PaperText,
   list: NumberedList,

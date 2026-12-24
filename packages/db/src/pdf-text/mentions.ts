@@ -10,13 +10,11 @@ import type { Range } from "./reference-number.ts";
 import { referenceNumber } from "./reference-number.ts";
 import { sentenceAround } from "./sentence.ts";
 
-/** A place in the text of a paper that cites one reference of its list. */
 export interface Mention {
   readonly pageIndex: number;
   /** The marker, such as "[3–7]" or "Marsh et al., 2014", as offsets in the body of the page. */
   readonly start: number;
   readonly end: number;
-  /** The sentence of the marker. */
   readonly text: string;
   /** The marker in `text`. */
   readonly ranges: readonly UnitRange[];
@@ -59,7 +57,6 @@ function markersOf(
   }));
 }
 
-/** In characters. */
 const LONGEST_TEXT = 300;
 /** The claim of a citation comes before its marker more often than after it. */
 const SHARE_AFTER_MARKER = 0.25;
@@ -77,7 +74,6 @@ const wordEndBefore = (text: string, at: number): number => {
   return space === -1 ? at : at - Math.min(20, at) + space;
 };
 
-/** The part of a long sentence that is around the marker. */
 function excerpt(
   { text }: PaperText,
   sentence: Range,
@@ -113,10 +109,6 @@ function excerpt(
   };
 }
 
-/**
- * Where a paper cites the reference that names this item, in the order of the
- * text. Empty when no place is sure.
- */
 export function mentionsOf(
   paper: PaperText,
   { pageIndex, start, end }: Pick<Citation, "pageIndex" | "start" | "end">,
@@ -152,7 +144,6 @@ function isProse({ text }: Mention): boolean {
   return small.length >= 5 && small.length >= 0.55 * words.length;
 }
 
-/** The mention that says most about the reference: the first of those that cite it with the fewest others. */
 export const tellingMention = (
   mentions: readonly Mention[],
 ): Mention | undefined => {

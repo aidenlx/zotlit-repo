@@ -43,7 +43,6 @@ function placeDetail(place: CitationPlace): string | null {
     : null;
 }
 
-/** Where a paper cites another one: opens the PDF there. */
 export function PlaceRow({
   readers,
   place,

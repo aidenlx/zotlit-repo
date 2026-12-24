@@ -33,12 +33,11 @@ export type CitationLine =
   | { readonly _tag: "Reading" }
   | {
       readonly _tag: "Read";
-      /** Null when the search has one term, so that the line needs no name. */
       readonly term: CitationTerm | null;
       readonly place: CitationPlace;
     };
 
-/** The lines of one paper, in the order of the terms. A paper meets one or more of the terms that OR joins, and which ones is known only from their places. */
+/** A paper meets one or more of the terms that OR joins, and which ones is known only from their places. */
 export function citationLines(
   terms: Shown["terms"],
   paper: string,

@@ -157,7 +157,6 @@ function HitRow({
   );
 }
 
-/** As high as a usual sentence, so that the papers below move little when it comes. */
 const PLACE_READING = cn(
   ROW,
   "zt:h-[calc(5lh+2*var(--size-4-1))] zt:@min-[24rem]:h-[calc(3lh+2*var(--size-4-1))] zt:text-(length:--font-ui-smaller) zt:leading-snug",

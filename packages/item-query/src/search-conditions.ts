@@ -47,7 +47,6 @@ import { anyOf, colorTest, hexOf, tagTest } from "./short-forms.ts";
 
 export interface ResolvedCondition extends SearchCondition {
   readonly quoted: boolean;
-  /** For `cites` and `citedby`: the indexed keys of the papers of the value. */
   readonly papers?: readonly string[];
   readonly test: (at: FieldPrefix) => string;
   readonly values: readonly string[];
@@ -679,7 +678,6 @@ export const markWithoutRows = Effect.fnUntraced(function* <
   };
 });
 
-/** In the order of the search. The terms of one group are joined with OR. */
 export const citationTerms = ({
   conditions,
 }: Pick<ResolvedSearch, "conditions">): readonly (readonly CitationTerm[])[] =>

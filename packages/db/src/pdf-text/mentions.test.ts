@@ -58,7 +58,6 @@ function pagesPrinted(...pages: readonly (readonly string[])[]) {
   });
 }
 
-/** The markers of the reference with the title `TITLE`, and the texts that show them. */
 function mentions(
   pages: readonly (readonly string[])[],
   item: CitableItem = RIVERS,

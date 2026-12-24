@@ -9,7 +9,6 @@ interface PapersFollower {
   readonly clear: () => void;
 }
 
-/** Tells each answer and each longer list of papers. Show more under a paper lists the same papers, so it tells nothing. */
 export function followPapers(
   registry: ViewRegistryHandle,
   search: Atom.Atom<SearchViewState>,

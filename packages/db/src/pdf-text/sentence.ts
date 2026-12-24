@@ -28,7 +28,6 @@ const countLetters = (text: string): number =>
 
 const CAPITAL_START = /^\s*["“‘(]?\p{Lu}/u;
 const LOWER_CASE_START = /^\s*[("“‘]?[\p{Ll},;)]/u;
-/** As a share of the next line. The record can have a full line in a paragraph as its end. */
 const SHORT_LINE = 0.8;
 
 const widthOf = ({ facts: { box } }: PaperLine) => box[2] - box[0];
@@ -46,7 +45,6 @@ const isBlockEnd = (line: PaperLine, next: PaperLine): boolean =>
       CAPITAL_START.test(next.facts.text) ||
       isShort(line, next));
 
-/** The sentence that holds this marker. A paragraph, and a page that goes on with a capital, end it too. */
 export function sentenceAround(paper: PaperText, marker: Range): Range {
   const { text, lines } = paper;
   const first = Math.max(0, marker.start - LONGEST_SENTENCE);

@@ -21,7 +21,7 @@ const LETTERS_WITH_NO_ACCENT_MARK: ReadonlyMap<string, string> = new Map([
   ["ʼ", "'"],
 ]);
 
-/** The text with no accents, and the offset of each of its letters. A PDF can print "Türk" as "T ̈urk". */
+/** A PDF can print "Türk" as "T ̈urk". */
 function unaccented(text: string): { text: string; offsets: number[] } {
   const letters: string[] = [];
   const offsets: number[] = [];
@@ -148,7 +148,6 @@ const HEADING =
   /^\W*(?:\d+\.?\s*)?(?:references?(?:\s+cited|\s+and\s+notes)?|bibliography|works\s+cited|literature(?:\s+cited)?)\W*$/iu;
 const PAGES_OF_LIST = 25;
 
-/** The heading of the reference list, else the start of the page. */
 function listStart(paper: PaperText, reference: number): number {
   const line = lineIndexAt(paper, reference);
   const { pageIndex } = paper.lines[line]!;

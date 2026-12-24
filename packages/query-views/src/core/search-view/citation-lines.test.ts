@@ -33,7 +33,6 @@ const [inPaper, inLakes] = [mentionIn("PAPER"), mentionIn("LAKES")];
 it.for<{
   what: string;
   terms: Shown["terms"];
-  /** In the order of the terms. */
   places: readonly (CitationPlace | null)[];
   lines: ReturnType<typeof citationLines>;
 }>([

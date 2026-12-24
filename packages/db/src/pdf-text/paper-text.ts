@@ -50,7 +50,6 @@ export function paperText(
   };
 }
 
-/** The index of the last line that starts at or before the offset. */
 export function lineIndexAt({ lines }: PaperText, offset: number): number {
   let first = 0;
   let last = lines.length - 1;

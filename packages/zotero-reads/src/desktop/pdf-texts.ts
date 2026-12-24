@@ -550,7 +550,6 @@ export const layerPdfTexts = (initial: FileReadsConfig | null): PdfTextsLayer =>
         return { pdfs, paperOfPdf };
       });
 
-      /** Reads each PDF one time. */
       const placesIn = Effect.fnUntraced(function* (
         held: Store,
         client: ZoteroDatabase,

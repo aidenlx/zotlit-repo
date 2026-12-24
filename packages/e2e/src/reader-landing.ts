@@ -41,7 +41,7 @@ export async function newReader(cleanup: AsyncDisposableStack): Promise<void> {
   );
 }
 
-/** Waits for that reader, and gives its attachment, its page and its selected annotations. With `pageNumber` null it waits for no page: a mark near a page end can leave more of the next page in view. */
+/** Waits for that reader, and gives its attachment, its page and its selected annotations. */
 export const landedAt = (
   annotationKey: string | null,
   pageNumber: number | null = 1,
@@ -71,7 +71,6 @@ export const landedAt = (
 const lettersOf = (text: string) =>
   text.toLowerCase().replaceAll(/[^\p{L}\p{N}]/gu, "");
 
-/** Gives the pages that hold the marks. */
 export async function untilOnlyMarked(words: string): Promise<number[]> {
   const { pages } = await obRunUntil(
     run.vaultId,

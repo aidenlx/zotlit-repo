@@ -59,7 +59,6 @@ async function setup() {
   const registry = makeViewRegistry(context, { idleTTL: 0 });
   const tasks = makeViewRunner(registry);
   const citations = makeCitationReads(registry, tasks);
-  /** The attachment of the line of each paper, or the state of the line. */
   const lines = (...papers: readonly string[]) =>
     papers.map((paper) => {
       const [line] = citationLines(
