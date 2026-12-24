@@ -270,6 +270,26 @@ describe.skipIf(!reachable)("Query Table vault cells", () => {
         );
         await trusted.key("Enter");
         await saved("2024-05-15T10:30:00");
+        await open();
+        const synced = "2024-06-06T10:30:00";
+        await app.fileManager.processFrontMatter(
+          file,
+          (frontmatter: Record<string, unknown>) => {
+            frontmatter["review-time"] = synced;
+          },
+        );
+        await page.until(
+          "the background change in the metadata",
+          () =>
+            app.metadataCache.getCache(notePath)?.frontmatter?.[
+              "review-time"
+            ] === synced,
+        );
+        await new Promise<void>((resolve) =>
+          el.win.requestAnimationFrame(() => resolve()),
+        );
+        await trusted.key("Escape");
+        await page.until("Escape closes the editor", () => !editor());
         const resolved =
           cell("review-link").querySelector<HTMLAnchorElement>(
             "a.internal-link",
@@ -287,7 +307,8 @@ describe.skipIf(!reachable)("Query Table vault cells", () => {
           "the linked note opens",
           () => app.workspace.getActiveFile()?.path === target,
         );
-        return { icon, kept, writes, links };
+        const keptSync = (await app.vault.read(file)).includes(synced);
+        return { icon, kept, keptSync, writes, links };
       },
       {
         notePath,
@@ -297,7 +318,8 @@ describe.skipIf(!reachable)("Query Table vault cells", () => {
     expect(result).toEqual({
       icon: "clock",
       kept: true,
-      writes: 2,
+      keptSync: true,
+      writes: 3,
       links: [true, true],
     });
   });

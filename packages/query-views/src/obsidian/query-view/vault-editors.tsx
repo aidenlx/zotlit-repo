@@ -593,16 +593,16 @@ function DateEditor({
     const el = host.current;
     if (!el) return;
     let mounted = true;
-    const end = (text: string) => {
+    const end = (commit: boolean, text: string) => {
       const { draft, onEnd } = latest.current;
-      if (mounted) onEnd(true, { ...draft, text }, how.current);
+      if (mounted) onEnd(commit, { ...draft, text }, how.current);
     };
     const initial = latest.current.draft.text;
     const input = widget.render(el, initial, {
       app,
       blur: () => finish("stay"),
-      onChange: end,
-      onFinishUnchanged: () => end(initial),
+      onChange: (text) => end(true, text),
+      onFinishUnchanged: () => end(false, initial),
     });
     input.onFocus();
     return () => {

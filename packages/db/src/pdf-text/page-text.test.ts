@@ -8,10 +8,11 @@ import {
 } from "./page-text.ts";
 
 import { printedPage } from "#__fixtures__/pdf-page.ts";
+import { drain } from "#replica/writer.ts";
 
 const pageTexts = (pages: readonly (readonly string[])[]) => {
   const read = pages.map(printedPage);
-  const lines = pageLines(read);
+  const lines = drain(pageLines(read));
   const bodies = read.map((page, at) => pageBody(page, lines[at]!));
   return bodies.map(
     (body, at) => withNextPage(body, bodies[at + 1] ?? "").text,
@@ -53,7 +54,7 @@ describe("the furniture of a page", () => {
       furniture: [[], [], []],
     },
   ])("is $what", ({ pages, furniture }) => {
-    const lines = pageLines(pages.map(printedPage));
+    const lines = drain(pageLines(pages.map(printedPage)));
     expect(lines.map((page) => page.furniture)).toEqual(furniture);
   });
 });
@@ -187,7 +188,7 @@ describe("the body of a page with its breaks", () => {
         endsParagraph: marked[at]!.endsWith("¶"),
       })),
     };
-    expect(pageBodyWithBreaks(page, pageLines([page])[0]!)).toBe(text);
+    expect(pageBodyWithBreaks(page, drain(pageLines([page]))[0]!)).toBe(text);
   });
 });
 
