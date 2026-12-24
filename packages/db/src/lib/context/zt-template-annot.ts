@@ -35,7 +35,8 @@ export interface TemplateAnnotationBaseData {
   /**
    * The highlighted or underlined excerpt as Markdown, with the bold, italic,
    * subscript and superscript of Zotero, `&lt;` for a `<` that Markdown can
-   * read as a tag, and `\$` for a `$`; `null` when the type carries none.
+   * read as a tag, and `\$` for a `$` outside code and links; `null` when the
+   * type carries none.
    */
   text: string | null;
   /**

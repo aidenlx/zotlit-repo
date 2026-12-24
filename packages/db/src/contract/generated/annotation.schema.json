@@ -116,7 +116,7 @@
         },
         "text": {
           "type": ["string", "null"],
-          "description": "The highlighted or underlined excerpt as Markdown, with the bold, italic, subscript and superscript of Zotero, `&lt;` for a `<` that Markdown can read as a tag, and `\\$` for a `$`; `null` when the type carries none."
+          "description": "The highlighted or underlined excerpt as Markdown, with the bold, italic, subscript and superscript of Zotero, `&lt;` for a `<` that Markdown can read as a tag, and `\\$` for a `$` outside code and links; `null` when the type carries none."
         },
         "comment": {
           "type": ["string", "null"],
