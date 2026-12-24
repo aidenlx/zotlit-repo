@@ -7,7 +7,6 @@ import type {
   PublishedPlugin,
   PublishedPluginName,
 } from "#shell/plugins";
-import { existsSync } from "node:fs";
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import yargs from "yargs";
@@ -23,27 +22,15 @@ import {
   readSelectors,
   STYLESHEET_ENTRIES,
 } from "#bundle-gate";
-import {
-  missingObsidianRuntime,
-  OBSIDIAN_RUNTIME_VERSION,
-} from "#obsidian-runtime";
 import { getWorkspaceRoot } from "#package-roots";
 import { cloudLineOf, RELEASE_LINES } from "#release/lines";
 import { BUILT_ROOTS, PUBLISHED_PLUGINS } from "#shell/plugins";
-import { measureStyleRecalc, recalcFailures } from "#style-recalc";
-import { ELECTRON_MISSING, installedElectron } from "#test-electron";
 
-const { styleRecalc } = await yargs(hideBin(process.argv))
+await yargs(hideBin(process.argv))
   .scriptName("pnpm check:bundle")
   .usage(
-    "$0 [--no-style-recalc]\n\nBuild each plugin for release and check its bundle runtime and styles.",
+    "$0\n\nBuild each plugin for release and check its bundle runtime and styles.",
   )
-  .option("style-recalc", {
-    type: "boolean",
-    default: true,
-    describe:
-      "measure the style recalculation; --no-style-recalc leaves it out",
-  })
   .strict()
   .demandCommand(0, 0)
   .version(false)
@@ -89,55 +76,6 @@ function rootSheets() {
         : [],
     ),
   );
-}
-
-function testElectron(): string {
-  const binary = process.env.ZOTLIT_TEST_ELECTRON_PATH ?? installedElectron();
-  if (!binary || !existsSync(binary))
-    throw new Error(`The style recalculation measure has ${ELECTRON_MISSING}`);
-  return binary;
-}
-
-async function styleRecalcReport(): Promise<BundleReport> {
-  const obsidianCss = join(
-    workspaceRoot,
-    `node_modules/.ob-rev-${OBSIDIAN_RUNTIME_VERSION}/app.css`,
-  );
-  if (!existsSync(obsidianCss))
-    throw new Error(missingObsidianRuntime(obsidianCss));
-  const sheets = [
-    ...(await Promise.all(
-      plugins
-        .filter(({ plugin }) =>
-          plugin.profile.builtFiles.includes("styles.css"),
-        )
-        .map(async ({ plugin }) => {
-          const name = `${plugin.app}/dist/styles.css`;
-          return {
-            name,
-            css: await readFile(join(workspaceRoot, name), "utf8"),
-          };
-        }),
-    )),
-    ...(await rootSheets()),
-  ];
-  const measured = await measureStyleRecalc({
-    electron: testElectron(),
-    obsidianCss,
-    sheets,
-  });
-  return {
-    name: "Style recalculation, sheet on against off",
-    lines: measured.flatMap(({ case: { what }, sheets: each, control }) =>
-      [...each, control].map(
-        ({ name, onMs, offMs }) =>
-          `${name} after ${what} ${(onMs / offMs).toFixed(2)}`,
-      ),
-    ),
-    failures: measured.flatMap(({ case: { what }, sheets: each, control }) =>
-      recalcFailures(each, control, what),
-    ),
-  };
 }
 
 async function cloudLineReports(
@@ -203,17 +141,6 @@ reports.push({
     )
   ).flat(),
 });
-reports.push(
-  styleRecalc
-    ? await styleRecalcReport()
-    : {
-        name: "Style recalculation",
-        lines: [
-          "not measured (--no-style-recalc): pnpm verify and the Nightly Test Run measure it",
-        ],
-        failures: [],
-      },
-);
 
 let failed = false;
 for (const report of reports) {
