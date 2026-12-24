@@ -63,7 +63,13 @@ export function wasmReplicaDriver(
         commitApply: () => run("commit"),
         checkpoint: () => undefined,
         renew: () => database.renew(),
-        releaseStatements: () => database.releaseStatements(),
+        // FTS5 never makes the hash table of its pending terms smaller. After a
+        // build it holds 0.43 MiB until the schema loads again. With that, the
+        // memory test at 100,000 papers goes above its cap of 6.75 MiB.
+        releaseMemory: () => {
+          database.releaseStatements();
+          database.exec("pragma writable_schema = reset");
+        },
         close: () => database.close(),
       };
     },
