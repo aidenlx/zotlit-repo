@@ -139,25 +139,45 @@
   }
 }
 
-/* A short pane, such as a phone on its side, has no room for the card below the list. */
+/* A phone on its side has no room for the card below the list, so the card takes the place of the tree beside it. */
 @custom-variant library-card-beside {
-  @container column (width >= 56rem) or ((width >= 36rem) and (height < 30rem)) {
+  @container column (width >= 56rem) {
     @slot;
+  }
+  .is-phone & {
+    @container column (width >= 36rem) {
+      @slot;
+    }
   }
 }
 @custom-variant library-card-below {
-  @container column not ((width >= 56rem) or ((width >= 36rem) and (height < 30rem))) {
+  @container column (width < 36rem) {
     @slot;
+  }
+  body:not(.is-phone) & {
+    @container column (width < 56rem) {
+      @slot;
+    }
   }
 }
 @custom-variant library-tree-beside {
-  @container column (width >= 56rem) or ((width >= 36rem) and (height >= 30rem)) {
+  @container column (width >= 56rem) {
     @slot;
+  }
+  body:not(.is-phone) & {
+    @container column (width >= 36rem) {
+      @slot;
+    }
   }
 }
 @custom-variant library-tree-over {
-  @container column not ((width >= 56rem) or ((width >= 36rem) and (height >= 30rem))) {
+  @container column (width < 36rem) {
     @slot;
+  }
+  .is-phone & {
+    @container column (width < 56rem) {
+      @slot;
+    }
   }
 }
 

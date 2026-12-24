@@ -2470,30 +2470,6 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
     });
     await edgeKeys(heightEdge, ["Home"]);
     expect(await preferences(null, 128)).toEqual({ width: null, height: 128 });
-
-    await obRun(
-      run.vaultId,
-      async ({ app, require, page }) => {
-        require("@electron/remote").getCurrentWindow().setContentSize(740, 400);
-        const el =
-          app.workspace.getLeavesOfType("zotlit-library")[0]!.view.containerEl;
-        await page.until("a paper in reach beside the open card", () => {
-          const card = el.querySelector<HTMLElement>("[data-library-card]");
-          const row = el.querySelector<HTMLElement>("[data-query-item-row]");
-          if (activeWindow.innerHeight !== 400 || !card?.checkVisibility())
-            return false;
-          const box = row!.getBoundingClientRect();
-          const hit = activeDocument.elementFromPoint(
-            box.left + box.width / 2,
-            box.top + box.height / 2,
-          );
-          return row!.contains(hit);
-        });
-      },
-      undefined,
-    );
-    await edgeKeys(widthEdge, ["Home"]);
-    expect(await preferences(288, 128)).toEqual({ width: 288, height: 128 });
   }, 180000);
 
   it("closes the Reading Card on a wide pane from its close button or a drag of its edge past the minimum, keeps it closed while the arrow keys move and after a window reload, and turns it on again from the Details button at the width it had, with Zotero closed", async () => {

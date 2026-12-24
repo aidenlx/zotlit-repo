@@ -548,7 +548,7 @@ export class LibraryView extends ItemView {
     this.registerDomEvent(this.contentEl, "dragover", refuseItemDrop);
     const column = this.contentEl.createDiv({
       cls: cn(
-        "zt:@container-size/column zt:flex zt:h-full zt:flex-col zt:overflow-y-auto",
+        "zt:@container/column zt:flex zt:h-full zt:flex-col zt:overflow-y-auto",
       ),
       attr: { "data-library-column": "" },
     });
@@ -884,7 +884,7 @@ export class LibraryView extends ItemView {
   #tapRow(tap: RowTap, key: string, event: MouseEvent): void {
     const answer = answerRowTap(tap, {
       touch: Platform.isMobile,
-      card: this.#cardWidth?.beside() ? "beside" : "sheet",
+      card: !Platform.isPhone && this.#cardWidth?.beside() ? "beside" : "sheet",
       cardClosed: this.#storage.document().cardClosed === true,
     });
     if (answer === "open-pdf") {
