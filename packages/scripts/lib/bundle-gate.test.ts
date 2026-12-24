@@ -16,7 +16,7 @@ import {
   checkResetLayer,
   checkSelectors,
   checkStyleSources,
-  checkUtilityOwner,
+  checkUtilityPrefix,
   bundleFile,
   readSelectors,
   STYLESHEET_ENTRIES,
@@ -230,7 +230,6 @@ describe("checkResetLayer", () => {
       `@layer theme,base,utilities;${utility}${reset}`,
     ],
     ["the blocks in order", `${reset}${utility}`],
-    ["the utilities of another prefix alone", utility],
   ])("passes a sheet with %s", (_, css) => {
     expect(checkResetLayer("styles.css", css)).toEqual([]);
   });
@@ -283,6 +282,7 @@ describe("checkResetLayer", () => {
       {
         profile: bundledPlugin({ resources: "Language Packs" }),
         runtime: OBSIDIAN_MODULE_ONLY,
+        utilityPrefix: PUBLISHED_PLUGINS.desktop.utilityPrefix,
       },
       dir,
     );
@@ -360,17 +360,21 @@ describe("checkStyleSources", () => {
   );
 });
 
-describe("checkUtilityOwner", () => {
-  it("fails only a bundle that names a ZotLit utility and ships none", () => {
-    const bundles = {
-      "no style": ['cx("zt:hidden")', ".zpr\\:flex { display: flex; }"],
-      "own style": ['cx("zt:hidden")', ".zt-root * { margin: 0; }"],
-      "reader style": ['cx("zpr:flex")', ".zpr\\:flex { display: flex; }"],
-    } as const;
-    const failed = Object.entries(bundles)
-      .filter(([, [mainJs, styles]]) => checkUtilityOwner(mainJs, styles)[0])
-      .map(([name]) => name);
-    expect(failed).toEqual(["no style"]);
+describe("checkUtilityPrefix", () => {
+  const check = (mainJs: string, styles: string) =>
+    checkUtilityPrefix({ mainJs, styles }, "own", ["own", "other"]);
+
+  it("passes a plugin with its own utilities alone", () => {
+    expect(check('cx("own:flex")', ".own\\:flex{display:flex}")).toEqual([]);
+  });
+
+  it("fails the style sheet and the code that hold a utility of another plugin", () => {
+    expect(check("", ".other\\:flex{display:flex}")).toEqual([
+      expect.stringContaining('styles.css ships "other:" utilities'),
+    ]);
+    expect(check('cx("own:p-1 other:flex")', "")).toEqual([
+      expect.stringContaining('main.js names a "other:" class'),
+    ]);
   });
 });
 
