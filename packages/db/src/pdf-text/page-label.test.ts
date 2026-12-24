@@ -1,3 +1,4 @@
+import type { PageFacts } from "#pdf-record/index.ts";
 import { describe, expect, it } from "vitest";
 
 import { labelFromField, pageLabels } from "./page-label.ts";
@@ -16,6 +17,31 @@ describe("the label of a page", () => {
         ]),
       ).map(({ printed }) => printed),
     ).toEqual(["101", "102", "103", "104"]);
+  });
+
+  it("is the number at the edge that a reader sees on a page turned by 90 degrees", () => {
+    const { pages, ...facts } = printedRecord([["11"], ["12"], ["13"]]);
+    const turned = pages.map((page): PageFacts => {
+      if (page.status === "failed") return page;
+      const [number] = page.lines;
+      const body = Array.from({ length: 6 }, (_, at) => ({
+        ...number!,
+        text: `Row ${"abcdef"[at]}`,
+        box: [100 + 60 * at, 72, 110 + 60 * at, 700] as const,
+        rotation: 90,
+      }));
+      return {
+        ...page,
+        rotate: 90,
+        lines: [
+          { ...number!, box: [560, 380, 570, 392], rotation: 90 },
+          ...body,
+        ],
+      };
+    });
+    expect(
+      pageLabels({ ...facts, pages: turned }).map(({ printed }) => printed),
+    ).toEqual(["11", "12", "13"]);
   });
 
   it("is the first number of a page number with the page count", () => {

@@ -332,6 +332,26 @@ describe("the answer about citations", () => {
     });
   });
 
+  it("names the papers of each condition with no -, in the order of the search", async () => {
+    const terms = async (search: string) =>
+      (await outcome({ search })).result.citationTerms;
+    const rivers = {
+      key: "cites",
+      papers: [CITED],
+      name: expect.any(String) as string,
+    };
+    const same = { ...rivers, papers: ["TIE2AAAA", "GRP2BK22g4815"] };
+    expect(
+      await terms(
+        "citedby:same2020 sampling cites:marsh2014Rivers -cites:UNI2CDE2 cites:nobody2020",
+      ),
+    ).toEqual([[{ ...same, key: "citedby" }], [rivers]]);
+    expect(await terms("cites:same2020 OR cites:marsh2014Rivers")).toEqual([
+      [same, rivers],
+    ]);
+    expect(await terms("-cites:marsh2014Rivers sampling")).toBeUndefined();
+  });
+
   it("adds the state to that of the indexes that the words read", async () => {
     const { result } = await outcome({ search: "sampling cites:BK2MNTH2" });
     expect(result.search!.indexes.map(({ index }) => index)).toEqual([

@@ -11,6 +11,7 @@ const shownFor = (asked: Ask): Shown => ({
   ask: asked,
   papers: [],
   search: null,
+  terms: [],
   matched: 0,
   matchedAtLeast: false,
   more: false,

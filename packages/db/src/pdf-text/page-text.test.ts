@@ -2,6 +2,7 @@ import type { LineFacts, ReadPage } from "#pdf-record/index.ts";
 import { describe, expect, it } from "vitest";
 
 import {
+  linesOfBody,
   pageBody,
   pageBodyWithBreaks,
   pageLines,
@@ -10,6 +11,8 @@ import {
 
 import { printedPage } from "#__fixtures__/pdf-page.ts";
 import { drain } from "#replica/writer.ts";
+
+type Box = LineFacts["box"];
 
 type Placed = readonly [
   height: number,
@@ -178,10 +181,142 @@ describe("the furniture of a page", () => {
       ],
       furniture: [[1]],
     },
+    {
+      what: "no number of a figure, though the lines of the next pages have the next numbers",
+      pages: [
+        [
+          [0.95, "Rivers 12"],
+          [0.5, "20"],
+        ],
+        [
+          [0.95, "Rivers 13"],
+          [0.5, "21 cases"],
+        ],
+        [
+          [0.95, "Rivers 14"],
+          [0.5, "22 cases"],
+        ],
+      ],
+      furniture: [[0], [0], [0]],
+    },
+    {
+      what: "a head with its page number in Roman numerals at either end",
+      pages: [
+        "xiv Contents",
+        "Contents xv",
+        "xvi Contents",
+        "Contents xvii",
+      ].map((head) => [[0.95, head]]),
+      furniture: [[0], [0], [0], [0]],
+    },
+    {
+      what: "no heading with a Roman number that does not go up with the pages",
+      pages: ["Table V", "Table X", "Table I"].map((text) => [[0.95, text]]),
+      furniture: [[], [], []],
+    },
+    {
+      what: "no heading that differs only in a word with the letters of a Roman number",
+      pages: ["Rivers civil", "Rivers civic", "Rivers ill"].map((text) => [
+        [0.95, text],
+      ]),
+      furniture: [[], [], []],
+    },
+    {
+      what: "no table or note whose number goes up with the page numbers",
+      pages: [12, 13, 14, 15].map((page) => [
+        [0.95, `${page}`],
+        [0.9, `Table ${page - 11}`],
+        [0.1, `${page + 229} Source`],
+      ]),
+      furniture: [[0], [0], [0], [0]],
+    },
+    {
+      what: "the page of a paper beside the page number of its collection",
+      pages: [171, 172, 173, 174].map((page) => [
+        [0.05, `${page}`],
+        [0.052, `Rivers | Article ${page - 166}`],
+      ]),
+      furniture: [
+        [0, 1],
+        [0, 1],
+        [0, 1],
+        [0, 1],
+      ],
+    },
+    {
+      what: "a head that is one point smaller on one page",
+      pages: [8, 8, 7].map((fontSize) => [[0.95, "Rivers", { fontSize }]]),
+      furniture: [[0], [0], [0]],
+    },
   ])("is $what", ({ pages, furniture }) => {
     const lines = drain(pageLines(pages.map(placedPage)));
     expect(lines.map((page) => page.furniture)).toEqual(furniture);
   });
+
+  it("is the head and the foot also on a page of another size", () => {
+    const pages = [792, 792, 612, 1224].map((height, at) => {
+      const place = (points: number, text: string) =>
+        [points / 792, text] as const;
+      return {
+        ...placedPage([
+          place(height - 40, "Rivers"),
+          place(height / 2, `Text ${"abcd"[at]}`),
+          place(40, "A. Author"),
+        ]),
+        view: [0, 0, 612, height] as const,
+      };
+    });
+    const lines = drain(pageLines(pages));
+    expect(lines.map(({ furniture }) => furniture)).toEqual([
+      [0, 2],
+      [0, 2],
+      [0, 2],
+      [0, 2],
+    ]);
+  });
+
+  it.for<{ rotate: number; head: Box; last: Box; stamp: Box }>([
+    {
+      rotate: 90,
+      head: [60, 72, 70, 700],
+      last: [575, 72, 585, 700],
+      stamp: [72, 10, 540, 20],
+    },
+    {
+      rotate: 180,
+      head: [72, 60, 540, 70],
+      last: [72, 772, 540, 782],
+      stamp: [592, 72, 602, 700],
+    },
+    {
+      rotate: 270,
+      head: [542, 72, 552, 700],
+      last: [27, 72, 37, 700],
+      stamp: [72, 772, 540, 782],
+    },
+  ])(
+    "is the head and the stamp that a reader sees on a page turned by $rotate degrees",
+    ({ rotate, head, last, stamp }) => {
+      const pages = ["a", "b", "c"].map((word) => ({
+        ...placedPage([
+          [0, "Rivers", { box: head, rotation: rotate }],
+          [0, `The last line ${word}`, { box: last, rotation: rotate }],
+          [
+            0,
+            `Downloaded by ${word}`,
+            { box: stamp, rotation: (rotate + 90) % 360 },
+          ],
+        ]),
+        rotate,
+      }));
+      const lines = drain(pageLines(pages));
+      expect(lines.map(({ furniture }) => furniture)).toEqual([
+        [0, 2],
+        [0, 2],
+        [0, 2],
+      ]);
+    },
+  );
 });
 
 describe("the body of a page", () => {
@@ -338,4 +473,23 @@ describe("the start of the next page", () => {
   ] as const)("%s", ([, own, next, text]) => {
     expect(pageTexts([own === null ? [] : [own], [next]])[0]).toBe(text);
   });
+});
+
+it("gives each line its place in the body of the page", () => {
+  const page = printedPage([
+    "Journal of Rivers",
+    "Water shapes the river\u{ad}",
+    "bank in self\u{ad}",
+    "made curves.",
+    "河流保存",
+    "记忆。",
+  ]);
+  const lines = { furniture: [0], hyphens: [2] };
+  const body = pageBody(page, lines);
+  expect(
+    linesOfBody(page, lines).map(({ facts: { text }, start }) => [
+      text,
+      body.slice(start, start + text.length),
+    ]),
+  ).toEqual(page.lines.slice(1).map(({ text }) => [text, text]));
 });

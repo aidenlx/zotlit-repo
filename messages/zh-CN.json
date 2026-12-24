@@ -934,6 +934,18 @@
       }
     }
   ],
+  "search_view_place_mentions": [
+    {
+      "declarations": ["input count", "local formatted = count: number"],
+      "selectors": ["formatted"],
+      "match": {
+        "formatted=*": "提及 {formatted} 次"
+      }
+    }
+  ],
+  "search_view_place_reference": "参考文献列表",
+  "search_view_place_cites": "引用：{title}",
+  "search_view_place_cited_by": "被引于：{title}",
   "search_view_more_failed": "未能加载更多匹配，点此重试。",
   "search_view_more_papers": "显示更多文献",
   "search_view_more_papers_failed": "未能加载更多文献，点此重试。",
