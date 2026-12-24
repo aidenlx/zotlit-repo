@@ -6,10 +6,7 @@ import {
   logServices,
   withLogCategory,
 } from "@zotlit/plugin-kernel/effect-log.ts";
-import {
-  commentToMarkdown,
-  createCommentTurndown,
-} from "@zotlit/plugin-kernel/turndown/comment.ts";
+import { commentToMarkdown } from "@zotlit/plugin-kernel/worker/annotation-comment.ts";
 
 import { postProcessComment } from "#core/annot-view/comment-postprocess.ts";
 
@@ -24,11 +21,8 @@ export type CommentRenderer = (el: HTMLElement, html: string) => () => void;
 export function createCommentRenderer(
   deps: CommentRenderDeps,
 ): CommentRenderer {
-  let turndown: ReturnType<typeof createCommentTurndown> | null = null;
-
   return (el, html) => {
-    turndown ??= createCommentTurndown(TurndownService);
-    const markdown = commentToMarkdown(turndown, html);
+    const markdown = commentToMarkdown(html);
     let disposed = false;
 
     el.empty();

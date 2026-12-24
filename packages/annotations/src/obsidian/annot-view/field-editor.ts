@@ -1,7 +1,4 @@
-import type {
-  CommentEdit,
-  CommentFormat,
-} from "#core/annot-view/comment-format.ts";
+import type { CommentEdit } from "#core/annot-view/comment-format.ts";
 import { history, historyKeymap, defaultKeymap } from "@codemirror/commands";
 import type { Extension } from "@codemirror/state";
 import type { Range } from "@codemirror/state";
@@ -27,6 +24,8 @@ import {
   logServices,
   withLogCategory,
 } from "@zotlit/plugin-kernel/effect-log.ts";
+import { parseComment } from "@zotlit/plugin-kernel/worker/annotation-comment.ts";
+import type { CommentFormat } from "@zotlit/plugin-kernel/worker/annotation-comment.ts";
 import * as m from "@zotlit/plugin-messages/messages.ts";
 
 import type { EditorSurface } from "./editor-sheet.ts";
@@ -35,7 +34,6 @@ import {
   activeFormats,
   clearFormatting,
   htmlToComment,
-  parseComment,
   toggleFormat,
 } from "#core/annot-view/comment-format.ts";
 
