@@ -14,7 +14,7 @@ const setting = (table: string, name: string, value: number): string =>
 
 // FTS5 holds up to 1 MiB of a transaction's terms in each table by default; a
 // large sync would take that much of the search budget of the SQLite Engine.
-const SYNC_PENDING_KIB = 128;
+const TABLE_PENDING_KIB = 128;
 
 const pendingKiB = (table: string, kib: number): string =>
   setting(table, "hashsize", kib * 1024);
@@ -24,20 +24,22 @@ const unitPending = (kib: number): readonly string[] => [
   pendingKiB("unitEnds", kib),
 ];
 
-export const UNIT_SYNC_PENDING = unitPending(SYNC_PENDING_KIB);
-// Measured on the SQLite Engine at 100,000 papers: 512 KiB takes 19 % more
-// instructions than 1 MiB. 1.5 MiB takes 8 % fewer than 1.25 MiB, but the
-// memory peak goes from 5.9 to 6.5 MiB, and the memory test permits 6.75.
-export const UNIT_BUILD_PENDING = unitPending(1280);
+export const UNIT_PENDING_STATEMENTS = unitPending(TABLE_PENDING_KIB);
+// A step of the unit build writes more terms than a sync. Measured at 100,000
+// papers: 1.25 MiB takes 1 % fewer instructions than 1 MiB on the SQLite Engine and
+// 5 % fewer in Node, but 0.55 MiB more memory at the peak of the SQLite Engine.
+export const UNIT_BUILD_PENDING_STATEMENTS = unitPending(1024);
 
 // Most of the time of a unit build is the merge of FTS5 segments. The default
 // merges 4 segments at a time, so it writes each term again many times. A build
 // with 8 takes 13 % more instructions than with 16. With 32 it takes 2 % fewer,
 // but leaves twice as many segments, and the first sync of 5,000 changes takes
-// 4.3 s in place of 2.8 s.
+// 4.3 s in place of 2.8 s (measured with the ends of abstracts in unitEnds).
 // At `crisismerge` segments on one level, FTS5 merges all of them in one
-// statement. With the defaults (4 and 16) after a build, one sync of 128 changes
-// stopped the engine for 1.7 to 3.2 s; with 100 the longest stop was 0.2 s.
+// statement. With the default of 16, one step of a build of 100,000 papers stopped
+// the engine for 1.4 to 2.0 s, and one sync of 128 changes after it for 0.2 to
+// 0.3 s. With 32, 64 or 100, FTS5 writes the same pages and no crisis merge runs:
+// the longest sync takes 0.1 s.
 const mergeSettings = (table: string): readonly string[] => [
   setting(table, "automerge", 16),
   setting(table, "crisismerge", 100),
@@ -47,7 +49,7 @@ export const SEARCH_TABLE_DDL: readonly string[] = [
   `create virtual table itemIndex using fts5(
     title, shortTitle, creators, venue, year, tokenize = 'zotlit', prefix = '1 2')`,
   endsTable("itemEnds", PAPER_INSIDE),
-  pendingKiB("itemEnds", SYNC_PENDING_KIB),
+  pendingKiB("itemEnds", TABLE_PENDING_KIB),
   `create virtual table itemIndexTerms using fts5vocab(itemIndex, row)`,
   `create table itemIndexItems (
     itemID integer primary key,
@@ -86,7 +88,7 @@ export const UNIT_DDL: readonly string[] = [
     text, comment, abstract, note, tokenize = 'zotlit', content = '', contentless_delete = 1,
     prefix = '${UNIT_PREFIX_LENGTHS.join(" ")}')`,
   endsTable("unitEnds", TEXT_INSIDE),
-  ...UNIT_SYNC_PENDING,
+  ...UNIT_PENDING_STATEMENTS,
   ...mergeSettings("unitIndex"),
   ...mergeSettings("unitEnds"),
   `create table unitIndexUnits (

@@ -4,7 +4,11 @@ import type { Sql } from "@zotlit/sqlite";
 import { sql } from "@zotlit/sqlite";
 
 import { withCacheKiB } from "./cache-size.ts";
-import { UNIT_BUILD_PENDING, UNIT_DDL, UNIT_SYNC_PENDING } from "./ddl.ts";
+import {
+  UNIT_BUILD_PENDING_STATEMENTS,
+  UNIT_DDL,
+  UNIT_PENDING_STATEMENTS,
+} from "./ddl.ts";
 import { endUnitBuild } from "./sql/endUnitBuild.sql";
 import { nextItemRange } from "./sql/nextItemRange.sql";
 import { tablePresent } from "./sql/tablePresent.sql";
@@ -19,14 +23,17 @@ import { CHILD_ITEM_TYPES } from "#lib/item-types.ts";
 
 export const UNIT_INDEX_VERSION = 1;
 
-// Measured on the SQLite Engine at 30,000 papers: with 256 items a step, a build
-// takes 10 % more instructions. With 1024 it takes 4 % fewer, but the p95 of a
-// step, which stops the engine, goes from 131 to 217 ms on a Mac.
+// Measured on the SQLite Engine at 30,000 papers, with the ends of abstracts in
+// unitEnds: with 256 items a step, a build takes 10 % more instructions. With 1024
+// it takes 4 % fewer, but the p95 of a step, which stops the engine, goes from 131
+// to 217 ms on a Mac.
 export const UNIT_RANGE = 512;
 
 // A step holds more pending terms than a sync and takes the memory for them from
 // the page cache. With the usual 4 MiB of cache, a build takes the same number of
 // instructions, but its memory peak is 2 MiB higher (measured at 30,000 papers).
+// With 1 MiB, the peak is 1 MiB lower, but a build of 100,000 papers reads 240,000
+// more pages from the file (24 %), which is 1 to 5 s at the file read times of a Pixel 7a.
 const BUILD_CACHE_KIB = 2048;
 
 const UNIT_TABLES = [
@@ -203,13 +210,13 @@ export function writeUnitStep(db: ZoteroDatabase): number {
     return 0;
   }
   withCacheKiB(db, BUILD_CACHE_KIB, () => {
-    for (const statement of UNIT_BUILD_PENDING) db.run(statement);
+    for (const statement of UNIT_BUILD_PENDING_STATEMENTS) db.run(statement);
     rewriteUnits(
       db,
       sql`(select itemID from items where itemID > ${after} and itemID <= ${high})`,
       everyUnit,
     );
-    for (const statement of UNIT_SYNC_PENDING) db.run(statement);
+    for (const statement of UNIT_PENDING_STATEMENTS) db.run(statement);
   });
   writeUnitIndexValues(db, { cursor: high });
   return count;
