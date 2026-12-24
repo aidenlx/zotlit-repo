@@ -402,6 +402,43 @@ it.effect(
     }).pipe(Effect.scoped),
 );
 
+it.effect.each([
+  ["p < 0.05", "p < 0.05", "p < 0.05"],
+  ["x<y and more", "x&lt;y and more", "x&lt;y and more"],
+  ["List<String> type", "List&lt;String> type", "List&lt;String> type"],
+  ["line one\nline two", "line one  \n> line two", "line one  \nline two"],
+  ["$5 and $6", "\\$5 and \\$6", "$5 and $6"],
+  ["H<sub>2</sub>O <b>b</b>", "H<sub>2</sub>O **b**", "H<sub>2</sub>O **b**"],
+] as const)(
+  "keeps all characters of a highlight and a comment in a note (%j)",
+  ([typed, quoted, comment]) =>
+    Effect.gen(function* () {
+      const f = yield* fixture("disabled");
+      f.options.annotation = {
+        ...card,
+        type: "highlight",
+        text: typed,
+        comment: typed,
+      };
+      const facade = new TemplateFacade();
+      f.render.mockImplementation((data) =>
+        facade.render("annotation", data, {
+          source: [
+            "{% bq %}",
+            "{{ zt.imgLink | embed }}{{ zt.text }} (p. {{ zt.pageLabel }})",
+            "{% endbq %}",
+            "",
+            "{{ zt.comment }}",
+          ].join("\n"),
+          language: "liquid",
+        }),
+      );
+      expect((yield* f.insert())?.text.trimEnd()).toBe(
+        `> ${quoted} (p. 3)\n\n${comment}`,
+      );
+    }).pipe(Effect.scoped),
+);
+
 it.effect(
   "preserves manual and automatic tags in the actual annotation template",
   () =>

@@ -141,6 +141,30 @@ describe("fileLink", () => {
   });
 });
 
+describe("text and comment", () => {
+  it("are Markdown that keeps the text after an angle bracket", () => {
+    const typed = "a <i>List<String></i> type,\nx<y and p < 0.05";
+    const annotation = makeTemplateData({ text: typed, comment: typed });
+    const markdown = "a _List&lt;String>_ type,  \nx&lt;y and p < 0.05";
+    expect(annotation.text).toBe(markdown);
+    expect(annotation.comment).toBe(markdown);
+    expect(annotation.commentHtml).toBe(typed);
+    expect([annotation].map(String)).toEqual([markdown]);
+  });
+
+  it("show the dollar signs of a highlight as typed, while a comment can hold math", () => {
+    const typed =
+      "df$age and x<y$sex, `a$b`, <b>$5</b>, <https://a.b/$c>, https://a.b/?q=$c&r=$d www.a.b/$e";
+    const { text, comment } = makeTemplateData({ text: typed, comment: typed });
+    expect(text).toBe(
+      "df\\$age and x&lt;y\\$sex, `a$b`, **\\$5**, <https://a.b/$c>, https://a.b/?q=$c&r=$d www.a.b/$e",
+    );
+    expect(comment).toBe(
+      "df$age and x<y$sex, `a$b`, **$5**, <https://a.b/$c>, https://a.b/?q=$c&r=$d www.a.b/$e",
+    );
+  });
+});
+
 describe("withAnnotationCitation", () => {
   it("renders the citation lazily, only when a template reads it", () => {
     const render = vi.fn(() => "[@doe2020, p. 42]");

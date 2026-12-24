@@ -64,17 +64,20 @@ describe("filterAnnotations", () => {
     expect(result).toEqual([a]);
   });
 
-  it("matches query against HTML-stripped comment", () => {
-    const a = makeAnnot({
-      key: "AAAAAAAA",
-      comment: "<p>See <b>methodology</b> section</p>",
-    });
-    const b = makeAnnot({ key: "BBBBBBBB", comment: "<p>unrelated</p>" });
-    const result = filterAnnotations([a, b], {
-      ...NO_FILTER,
-      query: "methodology",
-    });
-    expect(result).toEqual([a]);
+  it("matches a query with an angle bracket in either field", () => {
+    const text = makeAnnot({ key: "AAAAAAAA", text: "if x<y and k>3" });
+    const comment = makeAnnot({ key: "BBBBBBBB", comment: "if x<y and k>3" });
+    expect(
+      filterAnnotations([text, comment], { ...NO_FILTER, query: "x<y" }),
+    ).toEqual([text, comment]);
+  });
+
+  it("matches a query across a formatted part in either field", () => {
+    const text = makeAnnot({ key: "AAAAAAAA", text: "H<sub>2</sub>O" });
+    const comment = makeAnnot({ key: "BBBBBBBB", comment: "H<sub>2</sub>O" });
+    expect(
+      filterAnnotations([text, comment], { ...NO_FILTER, query: "h2o" }),
+    ).toEqual([text, comment]);
   });
 
   it("matches query against a tag name", () => {

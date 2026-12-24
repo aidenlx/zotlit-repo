@@ -52,6 +52,19 @@ describe("resultTable", () => {
     ]);
   });
 
+  it("writes the text of an annotation without the tags of its format", () => {
+    const values = {
+      comment: "H<sub>2</sub>O",
+      "annotations[].text": ["<b>a</b>", "List<String>"],
+      "item.title": "H<sub>2</sub>O",
+    };
+    const table = resultTable(
+      [{ indexedKey: "ANNOT003", values }],
+      columns(Object.keys(values)),
+    );
+    expect(table.body).toEqual([["H2O", "a, List<String>", "H<sub>2</sub>O"]]);
+  });
+
   it("writes an empty cell for a property the row does not carry", () => {
     expect(resultTable(ROWS, columns(["colorName"])).body).toEqual([
       [""],
