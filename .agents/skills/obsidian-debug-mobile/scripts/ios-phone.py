@@ -32,6 +32,7 @@ REPORT_SECONDS = 1 / 60
 INSPECTOR_SECONDS = 60
 CLOSE_SECONDS = 5
 LINE_BYTES = 2**28
+ENDS_WITH_ITS_SCRIPT = {"eval"}
 
 
 async def move(inspector, *directions):
@@ -258,7 +259,7 @@ class Phone:
             answer = ios_page.EXIT_NO_ANSWER, str(error)
         except TimeoutError:
             answer = ios_page.EXIT_NO_ANSWER, "NO ANSWER: the inspector did not reply; the page was replaced, the phone is locked, or Obsidian is in the background"
-        except Exception:
+        except BaseException:
             await self.leave_page()
             raise
         if answer[0] not in (0, ios_page.EXIT_ERROR):
@@ -318,16 +319,23 @@ async def main() -> None:
     phone = Phone(udid)
     turn_of = {"page": asyncio.Lock(), "screen": asyncio.Lock()}
 
+    async def answer_to(job):
+        try:
+            async with turn_of["page" if job["do"] == "eval" else "screen"]:
+                return {"value": await phone.do(job)}
+        except Exception as error:
+            return {"error": str(error) or repr(error)}
+
     async def serve(reader, writer):
-        while line := await reader.readline():
-            job = json.loads(line)
-            try:
-                async with turn_of["page" if job["do"] == "eval" else "screen"]:
-                    answer = {"value": await phone.do(job)}
-            except Exception as error:
-                answer = {"error": str(error) or repr(error)}
-            writer.write(json.dumps(answer).encode() + b"\n")
+        job = json.loads(await reader.readline())
+        work = asyncio.create_task(answer_to(job))
+        gone = asyncio.create_task(reader.read())
+        if job["do"] in ENDS_WITH_ITS_SCRIPT:
+            gone.add_done_callback(lambda _: work.cancel())
+        with contextlib.suppress(asyncio.CancelledError, ConnectionError):
+            writer.write(json.dumps(await work).encode() + b"\n")
             await writer.drain()
+        gone.cancel()
         writer.close()
 
     server = await asyncio.start_unix_server(serve, path, limit=LINE_BYTES)

@@ -13,10 +13,10 @@ pnpm device-slot run --device pixel|iphone|ipad|emulator.
   make     makes the empty vault ${TEST_VAULT} in the storage of the app, and opens
            it. A marker file in the vault holds the vault that was open: the
            home vault. When a vault ${TEST_VAULT} is there, it stops.
-  remove   opens the home vault again. Then it deletes the vault ${TEST_VAULT} and
-           the data that Obsidian and ZotLit keep outside the vault folder for
-           this vault only: its local storage, databases, tab previews and
-           stored library. It deletes nothing when the marker is not there.
+  remove   opens the home vault again when ${TEST_VAULT} is open. Then it deletes
+           the vault ${TEST_VAULT} and the data that Obsidian and ZotLit keep
+           outside the vault folder for this vault only: its local storage,
+           databases, tab previews and stored library. It deletes nothing when the marker is not there.
            After a step that failed, run it again. With no vault ${TEST_VAULT}, it
            does nothing.
 
@@ -48,5 +48,5 @@ if (command === "make") {
   console.log("Made the vault " + TEST_VAULT + " and opened it. The home vault is " + home + ". The Device Slot goes back to it at the end of this hold.");
 } else {
   const home = await removeTestVault(device);
-  console.log(home ? "Opened " + home + " again and removed the vault " + TEST_VAULT + " with its data outside the folder. Each secret stays." : "No vault " + TEST_VAULT + " is there: nothing to remove.");
+  console.log(home ? "Removed the vault " + TEST_VAULT + " with its data outside the folder. " + home + " is open. Each secret stays." : "No vault " + TEST_VAULT + " is there: nothing to remove.");
 }
