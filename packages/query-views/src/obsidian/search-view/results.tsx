@@ -1,3 +1,4 @@
+import type { CitingList } from "#core/search-view/citing.ts";
 import type {
   Ask,
   Hit,
@@ -9,6 +10,7 @@ import type {
 import { useAtomValue } from "@effect/atom-react";
 import type { CSSProperties, MouseEvent, ReactNode } from "react";
 import { Fragment, useLayoutEffect, useRef, useState } from "react";
+import { flushSync } from "react-dom";
 
 import { Button } from "@zotlit/obsidian-kit/components/obsidian/button.tsx";
 import { Icon } from "@zotlit/obsidian-kit/components/obsidian/icon.tsx";
@@ -21,6 +23,7 @@ import {
 } from "@zotlit/plugin-kernel/match-snippet.ts";
 import * as m from "@zotlit/plugin-messages/messages.ts";
 import { useUniqueId } from "@zotlit/ui";
+import type { CitingPaper } from "@zotlit/zotero-reads/contract/rpc.ts";
 
 import { pdfNoteText, searchesPdfs } from "./pdf-note.ts";
 import type { Extending, Reading } from "./runner.ts";
@@ -28,12 +31,14 @@ import type { SearchSurface } from "./surface.ts";
 import { FOCUS, PLAIN } from "./surface.ts";
 
 import { lightThemeBar } from "#core/search-view/bar-color.ts";
+import { citedCount, listOf, settledIn } from "#core/search-view/citing.ts";
 import {
   annotationLines,
   emptyAnnotationLabel,
   hitLabel,
   hitName,
   matchesName,
+  pageLabelText,
 } from "#core/search-view/hits.ts";
 import {
   atLeast,
@@ -215,7 +220,7 @@ function MoreButton({
   failed: string;
   onClick: () => void;
   className?: string;
-  children: ReactNode;
+  children?: ReactNode;
 }) {
   return (
     <button
@@ -239,11 +244,22 @@ function MoreButton({
   );
 }
 
-function PaperMetaLine({ meta: { creators, year } }: { meta: PaperMeta }) {
-  if (creators === null && year === null) return null;
+function PaperMetaLine({
+  meta: { creators, year },
+  children,
+}: {
+  meta: PaperMeta;
+  /** Stays whole at the end of the line. */
+  children: ReactNode;
+}) {
+  const bare = creators === null && year === null;
+  if (bare && children === null) return null;
   return (
     <span
-      className="zt:col-start-1 zt:row-start-2 zt:flex zt:min-w-0 zt:text-(length:--font-ui-smaller) zt:leading-snug zt:text-(--text-muted)"
+      className={cn(
+        "zt:col-start-1 zt:row-start-2 zt:flex zt:min-w-0 zt:text-(length:--font-ui-smaller) zt:leading-snug zt:text-(--text-muted)",
+        children !== null && "zt:col-end-3",
+      )}
       data-search-meta=""
     >
       {creators !== null && (
@@ -255,6 +271,12 @@ function PaperMetaLine({ meta: { creators, year } }: { meta: PaperMeta }) {
         <span className="zt:shrink-0 zt:whitespace-pre zt:tabular-nums">
           {creators === null ? year : ` · ${year}`}
         </span>
+      )}
+      {children !== null && (
+        <>
+          {!bare && <span className="zt:shrink-0 zt:whitespace-pre"> · </span>}
+          {children}
+        </>
       )}
     </span>
   );
@@ -269,6 +291,125 @@ const COUNT = cn(
 );
 
 /* oxlint-enable zotlit-css/native-control-layout */
+
+/* oxlint-disable zotlit-css/native-control-layout -- the count of the citing papers takes its whole look from these utilities; style.css reverts Obsidian's button rules for it. */
+const CITED_BY = cn(
+  PLAIN,
+  FOCUS,
+  "zt:-my-1 zt:inline-flex zt:min-h-6 zt:shrink-0 zt:cursor-(--cursor) zt:items-center zt:gap-0.5 zt:rounded-(--radius-s) zt:text-(length:--font-ui-smaller) zt:font-(--font-medium) zt:whitespace-nowrap zt:text-(--text-muted) zt:tabular-nums zt:hover:text-(--text-normal)",
+);
+
+/* oxlint-enable zotlit-css/native-control-layout */
+
+const FIRST_CITING = 3;
+const REFERENCE_CONTEXT = 30;
+
+const fromReference = (text: string, ranges: Ranges) =>
+  fromFirstMatch(text, ranges, REFERENCE_CONTEXT);
+
+function CitingRow({
+  surface,
+  citing,
+}: {
+  surface: SearchSurface;
+  citing: CitingPaper;
+}) {
+  const open = (event: MouseEvent<HTMLAnchorElement>) => {
+    event.preventDefault();
+    surface.openPage(citing, event.nativeEvent);
+  };
+  return (
+    <a
+      className={HIT}
+      href={surface.pageHref(citing) ?? undefined}
+      data-search-citing={citing.indexedKey}
+      onClick={open}
+      onAuxClick={(event) => {
+        if (event.button === 1) open(event);
+      }}
+    >
+      <span className="zt:col-start-2 zt:row-start-1 zt:block zt:min-w-0">
+        <span className={cn(USER_TEXT, "zt:line-clamp-2")}>{citing.title}</span>
+      </span>
+      <span className={LABEL}>{pageLabelText(citing)}</span>
+      <span
+        className={cn(
+          USER_TEXT,
+          "zt:col-start-2 zt:col-end-4 zt:row-start-2 zt:line-clamp-2 zt:text-(length:--font-ui-smaller) zt:leading-snug zt:text-(--text-muted)",
+        )}
+      >
+        <MarkedText marked={citing.text} from={fromReference} />
+      </span>
+    </a>
+  );
+}
+
+const CITING_LINE = cn(
+  "zt:m-0 zt:ms-(--zt-sv-step) zt:px-(--zt-sv-row) zt:text-(length:--font-ui-smaller) zt:leading-snug zt:text-(--text-muted)",
+);
+
+function CitingPapers({
+  id,
+  surface,
+  list,
+  settled,
+  onRetry,
+}: {
+  id: string;
+  surface: SearchSurface;
+  list: CitingList;
+  settled: boolean;
+  onRetry: () => void;
+}) {
+  const [all, setAll] = useState(false);
+  const section = useRef<HTMLDivElement>(null);
+  const showsAll = () => {
+    flushSync(() => setAll(true));
+    section.current
+      ?.querySelectorAll<HTMLElement>("[data-search-citing]")
+      .item(FIRST_CITING)
+      .focus();
+  };
+  const papers = list._tag === "Read" ? list.papers : [];
+  const left = all ? 0 : papers.length - FIRST_CITING;
+  return (
+    <div
+      id={id}
+      ref={section}
+      className="zt:flex zt:flex-col"
+      aria-busy={list._tag === "Reading" || undefined}
+      data-search-citing-papers={list._tag}
+    >
+      <p className={CITING_LINE}>{m.search_view_cited_by_source()}</p>
+      {!settled && (
+        <p className={CITING_LINE} data-search-citing-unsettled="">
+          {m.search_view_cited_by_unsettled()}
+        </p>
+      )}
+      {list._tag === "Failed" && (
+        <MoreButton
+          reading="failed"
+          failed={m.search_view_cited_by_failed()}
+          className="zt:ms-(--zt-sv-step)"
+          onClick={onRetry}
+        />
+      )}
+      {(left > 0 ? papers.slice(0, FIRST_CITING) : papers).map((citing) => (
+        <CitingRow key={citing.indexedKey} surface={surface} citing={citing} />
+      ))}
+      {left > 0 && (
+        <MoreButton
+          reading={null}
+          failed=""
+          className="zt:ms-(--zt-sv-step)"
+          onClick={showsAll}
+        >
+          {m.search_view_cited_by_more({ count: left })}
+        </MoreButton>
+      )}
+    </div>
+  );
+}
 
 const TITLE = cn(
   PLAIN,
@@ -310,6 +451,11 @@ function PaperRow({
       .item(at)
       ?.focus();
   }, [paper.hits.length, hasMore]);
+  const citing = useAtomValue(surface.citing.state);
+  const citedBy = citedCount(citing, paper.key);
+  const citingList = citedBy === 0 ? null : listOf(citing, paper.key);
+  const citingId = useUniqueId();
+  const citedByRef = useRef<HTMLButtonElement>(null);
   const openPaper = (event: MouseEvent<HTMLAnchorElement>) => {
     event.preventDefault();
     surface.openPaper(paper, event.nativeEvent);
@@ -352,7 +498,28 @@ function PaperRow({
             </span>
           </a>
         </h3>
-        <PaperMetaLine meta={paper.meta} />
+        <PaperMetaLine meta={paper.meta}>
+          {citedBy === 0 ? null : (
+            <button
+              ref={citedByRef}
+              type="button"
+              className={CITED_BY}
+              aria-expanded={citingList !== null}
+              aria-controls={citingList === null ? undefined : citingId}
+              data-search-cited-by=""
+              onClick={() => surface.citing.toggle(paper.key)}
+            >
+              {m.search_view_cited_by({ count: citedBy })}
+              <Icon
+                name="chevron-down"
+                size={12}
+                className={cn(
+                  citingList === null && "zt:-rotate-90 zt:rtl:rotate-90",
+                )}
+              />
+            </button>
+          )}
+        </PaperMetaLine>
         {paper.hits.length > 0 && (
           <button
             type="button"
@@ -372,6 +539,18 @@ function PaperRow({
           </button>
         )}
       </div>
+      {citingList !== null && (
+        <CitingPapers
+          id={citingId}
+          surface={surface}
+          list={citingList}
+          settled={settledIn(citing)}
+          onRetry={() => {
+            citedByRef.current?.focus();
+            surface.citing.retry(paper.key);
+          }}
+        />
+      )}
       {paper.hits.length > 0 && (
         <div
           id={hitsId}

@@ -1,3 +1,4 @@
+import type { PageText } from "#core/search-view/hits.ts";
 import type { Ask, AskInput, Hit, Paper } from "#core/search-view/model.ts";
 import type { LiteratureNoteNavigation } from "#obsidian/query-view/note-ports.ts";
 import * as Atom from "effect/reactivity/Atom";
@@ -35,6 +36,8 @@ import { parseIndexedKey } from "@zotlit/zotero-types/keys";
 import { itemSelectUri } from "@zotlit/zotero-types/uri";
 
 import { SearchViewBody } from "./body.tsx";
+import type { CitingReads } from "./citing-reads.ts";
+import { makeCitingReads } from "./citing-reads.ts";
 import { openPaper } from "./open-paper.ts";
 import type { PaperMenuItem } from "./paper-menu.ts";
 import { searchesPdfs } from "./pdf-note.ts";
@@ -75,7 +78,7 @@ const pageTarget = ({
   attachmentKey,
   pageIndex,
   text,
-}: Extract<Hit, { kind: "page" }>): OpenTarget => ({
+}: PageText): OpenTarget => ({
   kind: "page",
   attachmentKey,
   pageIndex,
@@ -95,6 +98,7 @@ const annotationTarget = (
 interface Session extends Disposable {
   readonly tasks: ViewRunner;
   readonly runner: SearchRunner;
+  readonly citing: CitingReads;
   readonly values: ValueReads;
 }
 
@@ -168,14 +172,17 @@ export class SearchView extends ItemView {
     const tasks = makeViewRunner(registry);
     const readsPdfs = () => searchesPdfs(registry.get(this.#deps.pdfTexts));
     const runner = makeSearchRunner(registry, tasks, readsPdfs);
+    const citing = makeCitingReads(registry, tasks, runner.state);
     const values = makeValueReads(registry, tasks, () =>
       readKinds(registry.get(this.#asked).kinds, readsPdfs()),
     );
     const session: Session = {
       tasks,
       runner,
+      citing,
       values,
       [Symbol.dispose]: () => {
+        citing[Symbol.dispose]();
         runner[Symbol.dispose]();
         values[Symbol.dispose]();
         void tasks[Symbol.asyncDispose]();
@@ -207,11 +214,14 @@ export class SearchView extends ItemView {
     );
   }
 
-  #surface({ runner, values }: Session): SearchSurface {
+  #surface({ runner, citing, values }: Session): SearchSurface {
     const { registry, opener, paperMenu, openSetting } = this.#deps;
     const readers = viewTargetOpener(registry, opener);
+    const openPage = (page: PageText, event: MouseEvent) =>
+      readers.open(pageTarget(page), Keymap.isModEvent(event));
     return {
       runner,
+      citing,
       completion: {
         app: this.app,
         read: values.read,
@@ -226,7 +236,7 @@ export class SearchView extends ItemView {
             readers.open(annotationTarget(hit), Keymap.isModEvent(event));
             return;
           case "page":
-            readers.open(pageTarget(hit), Keymap.isModEvent(event));
+            openPage(hit, event);
             return;
           case "abstract":
           case "match":
@@ -234,6 +244,7 @@ export class SearchView extends ItemView {
             return;
         }
       },
+      openPage,
       openPaper: (paper, event) => this.#openPaper(paper.key, event),
       paperMenu: (paper: Paper, row, event) => {
         const menu = paperMenu({ indexedKey: paper.key, pdf: paper.pdf });
@@ -258,6 +269,7 @@ export class SearchView extends ItemView {
             return paperUri(paper.key);
         }
       },
+      pageHref: (page) => zoteroUri(pageTarget(page)),
       openSetting,
       focusSearch: () => this.focusSearch(),
     };

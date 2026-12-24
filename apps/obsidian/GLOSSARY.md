@@ -645,6 +645,10 @@ _Avoid_: inserted bibliography, managed bibliography, bibliography export
 The active-Literature-Note view of every Citation Occurrence in the vault that resolves to the same Item, grouped by citing note. Each citing note contributes the occurrences its own Document Citation Set holds, so the Pandoc Citations, Wikilink Citations, and Annotation Citations choices decide membership here as they do on every other citation-aware surface, and a source change refreshes the view immediately.
 _Avoid_: backlinks (Obsidian's view omits literal Pandoc citations), reverse references, incoming citations
 
+**Citing Paper**:
+A paper of the Zotero library with a PDF whose text has a reference to another paper of the library. The Search View counts the Citing Papers of each paper in the libraries that the search reads ("Cited by 14 in your library") and shows the reference in each. PDFs of one paper, and Items that hold the same PDF text, are one Citing Paper. It is a fact between two papers of the library; the Cited By Sidebar shows the notes of the vault that cite an Item.
+_Avoid_: cited-by count (the worldwide number of a citation index), citing note (a note of the Cited By Sidebar), citing item, reference
+
 **Citation Context** _(Obsidian)_:
 The raw source range shown around one Citation Occurrence in the Cited By Sidebar. Its initial range contains every source line spanned by the occurrence, and the user can extend it independently before or after.
 _Avoid_: matched line, context preview, source preview

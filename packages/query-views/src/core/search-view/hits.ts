@@ -6,8 +6,18 @@ import { pageText } from "./presentation.ts";
 
 type AnnotationHit = Extract<Hit, { kind: "annotation" }>;
 
-const pagePlace = ({ pageIndex }: Extract<Hit, { kind: "page" }>) =>
+/** The place of some text in a PDF. */
+export type PageText = Pick<
+  Extract<Hit, { kind: "page" }>,
+  "attachmentKey" | "pageIndex" | "pageLabel" | "text"
+>;
+
+const pagePlace = ({ pageIndex }: Pick<PageText, "pageIndex">) =>
   m.search_view_hit_page_place({ page: pageIndex + 1 });
+
+export const pageLabelText = (
+  place: Pick<PageText, "pageIndex" | "pageLabel">,
+) => (place.pageLabel === null ? pagePlace(place) : pageText(place.pageLabel));
 
 /** What a screen reader hears before the text of a hit: its kind, the name of its color and its page. */
 export function hitName(hit: Hit): string {
@@ -40,7 +50,7 @@ export function hitLabel(hit: Hit): string | null {
     case "annotation":
       return hit.pageLabel === null ? null : pageText(hit.pageLabel);
     case "page":
-      return hit.pageLabel === null ? pagePlace(hit) : pageText(hit.pageLabel);
+      return pageLabelText(hit);
     case "abstract":
       return m.search_view_hit_abstract();
     case "match":
