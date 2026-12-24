@@ -18,6 +18,7 @@ interface InAppBrowser {
 }
 
 export interface AppPage {
+  readonly process?: { readonly versions: { readonly electron?: string } };
   readonly Capacitor?: {
     readonly Plugins?: {
       readonly Browser?: InAppBrowser;
@@ -61,6 +62,9 @@ const ownFacts = {
       WEBVIEW_IN_USER_AGENT.exec(navigator.userAgent)?.groups.version ?? null
     );
   },
+  electronVersion: (): string | null =>
+    // oxlint-disable-next-line no-restricted-globals -- absent on Mobile, where the answer is null
+    (window as AppPage).process?.versions.electron ?? null,
   userAgentForSupport: (): string => navigator.userAgent,
   inAppBrowser: (page: AppPage): InAppBrowser | undefined =>
     page.Capacitor?.Plugins?.Browser,
