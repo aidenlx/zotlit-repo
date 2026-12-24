@@ -153,6 +153,11 @@ function withChip(draft: VaultDraft): VaultDraft {
   };
 }
 
+function placeAfterChip(draft: VaultDraft, at: number): number {
+  if (!draft.chip || at <= draft.chip.at) return at;
+  return at - (draft.items.length - withChip(draft).items.length);
+}
+
 export function removeDraftItem(draft: VaultDraft, at: number): VaultDraft {
   const { chip, ...rest } = draft;
   const items = draft.items.filter((_, i) => i !== at);
@@ -660,7 +665,7 @@ function ListEditor({
       : {
           tags: type === "tags",
           values: suggestions,
-          taken: () => draft.items,
+          taken: () => withChip(draft).items,
           pick: (value) => {
             refreshSuggest.current = true;
             add(value);
@@ -702,14 +707,11 @@ function ListEditor({
     (at < 0 ? field.current : pills.current[at])?.focus();
   const remove = (at: number, toField = false) => {
     const rest = removeDraftItem(latest.current, at);
-    const next = withChip(rest);
-    let before = toField ? -1 : at - 1;
-    const emptied = next.items.length < rest.items.length;
-    if (emptied && rest.chip && rest.chip.at <= before) before -= 1;
+    const before = toField ? -1 : placeAfterChip(rest, at) - 1;
     chipEnded.current = true;
     focusNow(before);
     if (before < 0) refreshSuggest.current = true;
-    onDraft(next);
+    onDraft(withChip(rest));
   };
   const editChip = (at: number) => {
     const current = withChip(latest.current);
@@ -725,13 +727,12 @@ function ListEditor({
     onDraft(next);
   };
   const leaveChip = (target: EventTarget) => {
-    const { chip, items } = latest.current;
+    const { chip } = latest.current;
     if (!chip || chipEnded.current || target === chipField.current) return;
     chipEnded.current = true;
-    const next = withChip(latest.current);
     const at = pills.current.findIndex((pill) => pill === target);
-    if (next.items.length < items.length && at > chip.at) focusNow(at - 1);
-    onDraft(next);
+    focusNow(placeAfterChip(latest.current, at));
+    onDraft(withChip(latest.current));
   };
   const onChipKey = (event: KeyboardEvent<HTMLInputElement>) => {
     event.stopPropagation();
@@ -750,10 +751,13 @@ function ListEditor({
     pointer: MouseEvent | null,
     at: number,
   ) => {
-    const menu = openChipMenu(chip, pointer?.nativeEvent ?? null, {
+    const place = placeAfterChip(draft, at);
+    chip.focus();
+    const shown = pills.current[place] ?? chip;
+    const menu = openChipMenu(shown, pointer?.nativeEvent ?? null, {
       item: draft.items[at] ?? "",
-      edit: () => editChip(at),
-      remove: () => remove(at),
+      edit: () => editChip(place),
+      remove: () => remove(place),
     });
     if (menu) holdMenuKeys(menu, app.keymap);
   };
@@ -831,6 +835,13 @@ function ListEditor({
               ? "zt:relative zt:[&>:not(:last-child)]:invisible"
               : undefined
           }
+          onMouseDown={(event) => {
+            if (draft.chip && event.target !== chipField.current)
+              event.preventDefault();
+          }}
+          onClick={(event) => {
+            if (at !== editingAt) event.currentTarget.focus();
+          }}
           onKeyDown={(event) => onPillKey(event, at)}
           onContextMenu={(event) => {
             if (at === editingAt) return;
@@ -845,7 +856,10 @@ function ListEditor({
             className="zt:flex zt:shrink-0 zt:cursor-(--cursor) zt:text-(--text-faint) zt:hover:text-(--text-normal)"
             {...tooltipAttrs(m.query_view_vault_remove_item({ item }))}
             onMouseDown={(event) => event.preventDefault()}
-            onClick={() => remove(at, true)}
+            onClick={(event) => {
+              event.stopPropagation();
+              remove(at, true);
+            }}
           >
             <Icon name="x" size="1em" />
           </span>
