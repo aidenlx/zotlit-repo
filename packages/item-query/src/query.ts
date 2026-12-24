@@ -369,8 +369,8 @@ function consumeDatasetQuery<A, E, R>(
         betweenRows: work?.betweenRows,
         dataset: engine,
         search,
-        searchAnswer:
-          plan.search && searchAnswer(plan.search, search?.indexes ?? []),
+        searchAnswer: plan.search && searchAnswer(plan.search),
+        itemsOfPaper: plan.search?.itemsOfPaper ?? null,
         searchColumns: plan.columns.flatMap((column) =>
           column.kind === "search" ? [column.field] : [],
         ),

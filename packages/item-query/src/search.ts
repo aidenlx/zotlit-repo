@@ -25,6 +25,8 @@ export const SEARCH_KEY_LEVELS: Readonly<
   type: "paper",
   collection: "paper",
   color: "annotation",
+  cites: "paper",
+  citedby: "paper",
 };
 
 export interface SearchHit {
@@ -116,8 +118,12 @@ export interface SearchCondition {
   /** The value as the search text gives it. */
   readonly value: string;
   readonly excluded: boolean;
-  /** No Target Library has a tag, a collection, a type or a color of this name. */
+  /** No Target Library has a tag, a collection, a type or a color of this name, or a paper with this citation key or item key. */
   readonly unknown?: true;
+  /** For `citedby`: why the papers of the value give none of the papers that they cite. */
+  readonly unread?: UnreadPaper;
+  /** For `cites` and `citedby`: the titles of the papers of the value. */
+  readonly titles?: readonly string[];
 }
 
 export type SearchHint =
@@ -138,10 +144,10 @@ export interface QuerySearch {
   readonly filter: string | null;
   /** The filter for from=annotations of the annotations that meet all conditions, at least one color or tag on the annotation itself and not only on its paper. Absent with a word, on Annotations, or with no color or tag that is not excluded. */
   readonly annotations?: string;
-  /** The words, or null when the search has no word. The request with this search and with filter in its filter gives the same rows and matches. */
+  /** The words, or null when the search has no word. The request with this search and with filter in its filter gives the same rows and matches, but for a `cites` or `citedby` without -: only the search gives one row for a paper that Zotero has more than once. */
   readonly rest: string | null;
   readonly hints: readonly SearchHint[];
-  /** The coverage of each index that the search read: none for a search with no word. */
+  /** The coverage of each index that a word of the search read, then that of the citations for a search with `cites` or `citedby`. */
   readonly indexes: readonly SearchIndexCoverage[];
   /**
    * For each kind of unit that the search read, the count of its matches on the rows of the search for which the filter holds, as matchCount counts them, also on the rows past the limit, in the windows of the index that the search read. The kind has a count only when its index is Ready and not updating: exact (atLeast false) when the index is not cut, and a lower bound (atLeast true) when the index has more matches than the search read, with no dropped term and no long phrase; in each other state, Building included, the kind has no count. None for a search with no word.
