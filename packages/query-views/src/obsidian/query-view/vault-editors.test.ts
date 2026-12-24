@@ -129,6 +129,20 @@ describe("vault drafts", () => {
       }),
     ).toEqual({ changed: true, value: "after" });
   });
+
+  it("writes nothing when the edit of a list item ends with no change to its text", () => {
+    for (const item of ["Roe\u00a0", ""]) {
+      const start = { text: "", items: ["Doe", item] };
+      expect(
+        vaultWriteDecision({
+          type: "multitext",
+          start,
+          commit: true,
+          draft: { ...start, chip: { at: 1, text: item } },
+        }),
+      ).toEqual({ changed: false });
+    }
+  });
 });
 
 describe("suggestionsFor", () => {

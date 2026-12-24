@@ -146,9 +146,9 @@ function withChip(draft: VaultDraft): VaultDraft {
   return {
     ...rest,
     items: draft.items.flatMap((item, at) => {
-      if (at !== chip.at) return [item];
+      if (at !== chip.at || chip.text === item) return [item];
       if (text === "") return [];
-      return text === item || repeats ? [item] : [text];
+      return repeats ? [item] : [text];
     }),
   };
 }
