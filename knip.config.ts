@@ -24,8 +24,6 @@ const config = {
     },
   },
   ignoreExportsUsedInFile: true,
-  // A vendored build of the PDF.js fork.
-  ignoreWorkspaces: ["packages/pdfjs"],
   ignore: ["packages/pdf-structure/src/vendor/**"],
   ignoreIssues: {
     // It has the exports of @effect/vitest.
@@ -189,10 +187,7 @@ export default ({ production }: { production?: boolean }): KnipConfig =>
   production
     ? {
         ...config,
-        ignoreWorkspaces: [
-          ...config.ignoreWorkspaces,
-          "packages/{cloud-testing,db-testing,e2e,scripts}",
-        ],
+        ignoreWorkspaces: ["packages/{cloud-testing,db-testing,e2e,scripts}"],
         vitest: { entry: ["**/*.{test,bench}.ts", "**/__fixtures__{/**,.ts}"] },
       }
     : config;

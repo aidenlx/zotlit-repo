@@ -28,7 +28,7 @@
     "@types/yargs": "catalog:",
     "@zotlit/config": "workspace:*",
     "@zotlit/pdf-outline": "workspace:*",
-    "@zotlit/pdfjs": "workspace:*",
+    "@zotlit/pdfjs": "catalog:",
     "@zotlit/scripts": "workspace:*",
     "oxlint": "catalog:",
     "tsrs": "catalog:",
