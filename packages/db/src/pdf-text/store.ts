@@ -189,7 +189,8 @@ export interface PdfFileState {
   readonly file: "unread" | "read" | "failed" | "missing";
 }
 
-function heldUntilWrite<Key extends readonly unknown[], A>(
+/** Gives the last answer again until a window writes to the store or the key changes. */
+export function heldUntilWrite<Key extends readonly unknown[], A>(
   db: ZoteroDatabase,
   read: (...key: Key) => A,
 ): (...key: Key) => A {
@@ -204,7 +205,6 @@ function heldUntilWrite<Key extends readonly unknown[], A>(
   };
 }
 
-/** Gives the last counts again until a window writes to the store or the caller has a new list. */
 export function pdfCounter(db: ZoteroDatabase) {
   const current = { version: RECORD_VERSION, rules: PAGE_RULES_VERSION };
   return {

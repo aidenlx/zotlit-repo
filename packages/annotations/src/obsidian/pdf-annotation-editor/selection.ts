@@ -177,7 +177,7 @@ import {
 } from "#core/annotation-repository/lock.ts";
 import {
   decisionBlock,
-  unsentDecision,
+  decisionOf,
 } from "#obsidian/annot-view/card-conflict.ts";
 import {
   fieldEditorControls,
@@ -1123,7 +1123,7 @@ export class MarkSelection implements Disposable {
       this.#deps.annotations.textDraftFor("comment", annotation.key),
     );
     if (draft?.state.kind !== "conflict") {
-      const decision = unsentDecision(input.unsent, input.mutation);
+      const decision = input.unsent && decisionOf(input.unsent, input.mutation);
       return (
         decision && {
           conflict: decision,

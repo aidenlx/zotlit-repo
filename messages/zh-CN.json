@@ -853,6 +853,35 @@
   "search_view_index_failed": "未能建立搜索索引。ZotLit 设置中的“搜索索引”一行说明了原因。",
   "search_citations_no_pdf_text": "此搜索需要 PDF 的正文。ZotLit 在存有 Zotero 文库的电脑上读取正文，且需打开“{setting}”设置。",
   "search_citations_reading_pdfs": "ZotLit 仍在读取你的 PDF，此搜索找到的文献可能还会变化。",
+  "search_citations_unread_pdfs": [
+    {
+      "declarations": [
+        "input setting",
+        "input count",
+        "local category = count: plural",
+        "local formatted = count: number"
+      ],
+      "selectors": ["category"],
+      "match": {
+        "category=one": "有 1 个 PDF 还没有读取，此搜索可能会漏掉文献。打开“{setting}”后会自动补上。",
+        "category=*": "有 {formatted} 个 PDF 还没有读取，此搜索可能会漏掉文献。打开“{setting}”后会自动补上。"
+      }
+    }
+  ],
+  "search_citations_unread_pdfs_need_reader": [
+    {
+      "declarations": [
+        "input count",
+        "local category = count: plural",
+        "local formatted = count: number"
+      ],
+      "selectors": ["category"],
+      "match": {
+        "category=one": "有 1 个 PDF 还没有读取，此搜索可能会漏掉文献。要补上这些内容，请安装并启用 ZotLit Reader 插件。",
+        "category=*": "有 {formatted} 个 PDF 还没有读取，此搜索可能会漏掉文献。要补上这些内容，请安装并启用 ZotLit Reader 插件。"
+      }
+    }
+  ],
   "search_view_source_unreadable": "ZotLit 无法读取 Zotero 文库。请在 ZotLit 设置中检查文库来源。",
   "search_view_failed": "ZotLit 无法运行此搜索。如果再次出现此问题，请查看 ZotLit 日志了解详情。",
   "search_view_index_open_settings": "打开设置",
@@ -951,6 +980,7 @@
   "search_view_more_papers_failed": "未能加载更多文献，点此重试。",
   "search_view_nothing": "没有文献符合此搜索。",
   "search_view_nothing_hint": "请检查拼写，或删去一个词或条件。",
+  "search_short_word_hint": "要同时找到更长的词，请至少输入该词的 {letters} 个字母；对于“x-ray”这样的词，最后一部分至少要有 {letters} 个字母。也可以检查拼写，或删去一个词或条件。",
   "search_view_search_all_kinds": "搜索所有类型",
   "search_view_help_intro": "在 Zotero 文库的标题、标注和摘要中查找词语。",
   "search_view_help_intro_pdfs": "在 Zotero 文库的标题、标注、摘要和 PDF 正文中查找词语。",
@@ -2324,8 +2354,7 @@
   "capability_server_changed_detail": "在 ZotLit 设置中选择对应的 Zotero 数据库，然后检查连接。",
   "capability_library_read_only": "此 Zotero 文库为只读",
   "capability_library_read_only_detail": "您没有此文库的写入权限。",
-  "capability_online_no_permission": "ZotLit 没有编辑此 Zotero 文库的权限",
-  "capability_online_no_permission_detail": "标注暂时保存在此设备上。要将其保存到 Zotero，请授予 ZotLit 编辑权限。",
+  "notice_unsent_stays": "标注暂时保存在此设备上。",
   "capability_group_read_only": "此群组不允许您编辑",
   "capability_group_read_only_detail": "此群组只允许部分成员编辑其文库。如需编辑，请联系群组所有者。",
   "capability_affordance_tooltip": "{label} — {detail}",
@@ -3400,10 +3429,13 @@
   "annot_view_unsent_refused_title": "未保存到 Zotero",
   "annot_view_unsent_refused_delete_title": "未在 Zotero 中删除",
   "annot_view_unsent_reason_no_access": "ZotLit 没有编辑此 Zotero 文库的权限。",
+  "annot_view_unsent_reason_library_lost": "ZotLit 无法通过您的 Zotero 连接访问您的文库，因此无法将更改保存到 Zotero。",
   "annot_view_unsent_reason_left_group": "ZotLit 无法通过您的 Zotero 连接访问此群组文库，因此无法将更改保存到 Zotero。请在 zotero.org 上允许访问此群组；只有群组成员可以编辑其文库。",
   "annot_view_unsent_reason_no_pdf": "此标注所属的 PDF 已不在此 Zotero 文库中。",
+  "annot_view_unsent_reason_pdf_gone": "已同步的 Zotero 文库中没有此标注所属的 PDF。",
   "annot_view_unsent_reason_too_large": "此标注对 Zotero 来说过大。缩短评论或减少标签可能有帮助。",
   "annot_view_unsent_reason_invalid": "Zotero 未接受此标注：{message}",
+  "annot_view_unsent_connect_again": "重新连接",
   "annot_view_unsent_try_again": "重试",
   "annot_view_unsent_keep": "保留",
   "annot_view_unsent_keep_zotero": "保留 Zotero 的版本",
@@ -3981,6 +4013,7 @@
   "query_view_search": "搜索",
   "query_view_search_field": "搜索此视图",
   "query_view_search_unsaved": "尚未保存。按 Enter 将此搜索保存到视图。",
+  "query_view_search_unsaved_no_keyboard": "尚未保存。按搜索键或 Enter，将此搜索保存到视图。",
   "query_view_search_dropped": "搜索“{search}”未保存，因为它所在的视图已重命名或移除。",
   "query_view_find": "在当前结果里查找",
   "query_view_property_item": "条目",
@@ -4033,6 +4066,35 @@
   "query_view_property_citing_paper_count_hint": "你的文库中有多少篇文献引用了此文献，依据你的 PDF 正文统计",
   "query_view_citing_counts_reading_pdfs": "ZotLit 仍在读取你的 PDF，被引用数可能还会变化。此视图会自动更新。",
   "query_view_citing_counts_no_pdf_text": "被引用数需要 PDF 的正文。ZotLit 在存有 Zotero 文库的电脑上读取正文，且需打开“{setting}”设置。",
+  "query_view_citing_counts_unread_pdfs": [
+    {
+      "declarations": [
+        "input setting",
+        "input count",
+        "local category = count: plural",
+        "local formatted = count: number"
+      ],
+      "selectors": ["category"],
+      "match": {
+        "category=one": "有 1 个 PDF 还没有读取，被引用数可能偏少。打开“{setting}”后会自动补上。",
+        "category=*": "有 {formatted} 个 PDF 还没有读取，被引用数可能偏少。打开“{setting}”后会自动补上。"
+      }
+    }
+  ],
+  "query_view_citing_counts_unread_pdfs_need_reader": [
+    {
+      "declarations": [
+        "input count",
+        "local category = count: plural",
+        "local formatted = count: number"
+      ],
+      "selectors": ["category"],
+      "match": {
+        "category=one": "有 1 个 PDF 还没有读取，被引用数可能偏少。要补上这些内容，请安装并启用 ZotLit Reader 插件。",
+        "category=*": "有 {formatted} 个 PDF 还没有读取，被引用数可能偏少。要补上这些内容，请安装并启用 ZotLit Reader 插件。"
+      }
+    }
+  ],
   "query_view_property_year": "年份",
   "query_view_property_title": "标题",
   "query_view_property_date": "日期",

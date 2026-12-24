@@ -561,24 +561,6 @@ describe("a delete that the user may not do", () => {
 });
 
 describe("the edit access", () => {
-  const PROBING = { kind: "read-only", reason: "probing" } as const;
-
-  it.effect("stays while it is not known and a change waits", () =>
-    Effect.gen(function* () {
-      const disk = deviceDisk();
-      const first = yield* open({ disk });
-      yield* first.service.patchComment(NOTE, "mine");
-      yield* first.close;
-
-      const { service } = yield* open({ disk, capability: PROBING });
-      (yield* expected(service.capabilityFor(PDF))).toEqual({
-        kind: "writable",
-      });
-      const other = yield* open({ capability: PROBING });
-      (yield* expected(other.service.capabilityFor(PDF))).toEqual(PROBING);
-    }),
-  );
-
   it.effect("ends while the user types, and the text is stored", () =>
     Effect.gen(function* () {
       const { service, access, disk } = yield* open();

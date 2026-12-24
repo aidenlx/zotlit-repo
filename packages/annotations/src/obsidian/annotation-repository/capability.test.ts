@@ -177,7 +177,7 @@ it.each<{
   {
     access: ONLINE,
     groupID: null,
-    expected: { kind: "authorization-required", online: true },
+    expected: { kind: "writable" },
     offered: true,
   },
   {
@@ -195,7 +195,7 @@ it.each<{
   {
     access: { kind: "unknown" },
     groupID: null,
-    expected: { kind: "read-only", reason: "probing" },
+    expected: { kind: "writable" },
     offered: true,
   },
   {

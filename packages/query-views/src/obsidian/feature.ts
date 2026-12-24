@@ -38,7 +38,7 @@ import { registerSearchView } from "./search-view/view.tsx";
 function queryViewDeps(
   ctx: FeatureContext,
 ): QueryViewDeps & { readonly cardFocus: QueryCardFocus } {
-  const { plugin, app, runtime, read } = ctx;
+  const { plugin, app, manifest, runtime, read } = ctx;
   const registry = read(ViewRegistry);
   return {
     registry,
@@ -56,6 +56,8 @@ function queryViewDeps(
     }),
     opener: read(TargetOpener),
     files: new QueryFiles(plugin),
+    pdfTexts: pdfTextsAtom(ctx),
+    openSetting: (row) => revealSetting(app, manifest.id, row),
   };
 }
 
@@ -83,13 +85,10 @@ export const queryViews = defineFeature({
       [citationsPageSlots.suggestions]: () => annotationTriggerItems(),
     },
   },
-  handles: (ctx) => ({
-    queryViewDeps: queryViewDeps(ctx),
-    pdfTexts: pdfTextsAtom(ctx),
-  }),
+  handles: (ctx) => ({ queryViewDeps: queryViewDeps(ctx) }),
   onload: (ctx) => {
-    const { plugin, app, manifest, bridge, read } = ctx;
-    const { queryViewDeps: deps, pdfTexts } = ctx.handlesOf(queryViews);
+    const { plugin, app, bridge, read } = ctx;
+    const { queryViewDeps: deps } = ctx.handlesOf(queryViews);
     registerQueryFileView(plugin, deps);
     registerQueryBlock(plugin, deps);
     const menus = read(PaperMenu);
@@ -102,8 +101,8 @@ export const queryViews = defineFeature({
       opener: deps.opener,
       navigation: read(LiteratureNoteNavigation),
       paperMenu: (paper) => bridge.runSync(menus.menu(paper, menuHost)),
-      openSetting: (row) => revealSetting(app, manifest.id, row),
-      pdfTexts,
+      openSetting: deps.openSetting,
+      pdfTexts: deps.pdfTexts,
     });
     return {
       fileMenu: { "query-file": queryFileFileMenu(app) },

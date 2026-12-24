@@ -24,7 +24,7 @@ import { ZoteroLocalApi } from "@zotlit/plugin-services/obsidian/zotero-local-ap
 import type { CapabilityNotice } from "./capability-notices.ts";
 import {
   allowEditingNotice,
-  blockedNotice,
+  accessNotice,
   CapabilityNoticeLedger,
   decisionNotice,
   onlineAccessNotice,
@@ -33,7 +33,7 @@ import type { EditingCapability } from "./capability.ts";
 import { asksOnline } from "./capability.ts";
 import { AnnotationRepository } from "./service.ts";
 
-import { needsPermission } from "#obsidian/annot-view/card-conflict.ts";
+import { accessPrompt } from "#obsidian/annot-view/card-conflict.ts";
 
 const NOTICE_DURATION = Duration.seconds(10);
 
@@ -59,11 +59,6 @@ export function noticeDuration({
 }
 
 export type PopupQuestion = "shown" | "after-comment" | null;
-
-const NO_PERMISSION: EditingCapability = {
-  kind: "authorization-required",
-  online: true,
-};
 
 export class CapabilityNotices extends Context.Service<
   CapabilityNotices,
@@ -209,7 +204,7 @@ export function layerCapabilityNotices(
         if (!library || !summary || !paper) return Effect.void;
         return show(
           decisionNotice({
-            count: summary.questions + summary.refused,
+            count: summary.decisions,
             papers: toDecide.length,
             paperTitle: paper.label,
           }),
@@ -220,8 +215,8 @@ export function layerCapabilityNotices(
         );
       };
       yield* forkEach(known, (state) =>
-        state.toDecide.length === 0 && (state.summary?.notAllowed ?? 0) > 0
-          ? askPermission(blockedNotice(NO_PERMISSION, now()))
+        state.summary?.decisions === 0 && state.access
+          ? askPermission(accessNotice(state.access))
           : tellDecisions(state),
       );
       yield* forkEach(repository.writeConflicts, (conflict) =>
@@ -231,9 +226,9 @@ export function layerCapabilityNotices(
           if (ports.online) {
             const inPopup = questionInPopup(annotationKey);
             if (inPopup === "shown") return;
-            if (needsPermission(conflict.unsent ?? null)) {
-              if (inPopup === null)
-                yield* tellBlocked(conflict.attachmentKey, NO_PERMISSION);
+            const prompt = conflict.unsent && accessPrompt(conflict.unsent);
+            if (prompt) {
+              if (inPopup === null) yield* askPermission(accessNotice(prompt));
               return;
             }
           }

@@ -38,6 +38,7 @@ export type {
 } from "./store.ts";
 export {
   deletePdfTexts,
+  heldUntilWrite,
   holdsTexts,
   markSourceUsed,
   pdfCounter,

@@ -2,6 +2,7 @@ import { Equal } from "effect";
 
 import type {
   AccessAnswer,
+  EditAccess,
   OnlineAccess,
 } from "@zotlit/plugin-services/core/library-source/access.ts";
 import { parseIndexedKey } from "@zotlit/zotero-types/keys";
@@ -47,9 +48,9 @@ export type Where = Pick<UnsentAnnotation, "key" | "attachmentKey">;
 const libraryOf = ({ attachmentKey }: Where): LibraryID =>
   parseIndexedKey(attachmentKey)?.groupID ?? null;
 
-export type AccessRefusal =
-  | { readonly kind: "no-write-access" }
-  | { readonly kind: "library-read-only" };
+export interface AccessRefusal {
+  readonly kind: "no-write-access" | "my-library-lost" | "library-read-only";
+}
 
 export type LibraryWord =
   | "open"
@@ -65,9 +66,18 @@ function closedTo(
 ): AccessRefusal["kind"] | null {
   const given = library === null ? own?.access : groups[library];
   if (given === "edit" || (given && step === "read")) return null;
-  return library === null || given === "no-permission"
-    ? "no-write-access"
-    : "library-read-only";
+  if (given === "no-permission") return "no-write-access";
+  return library === null ? "my-library-lost" : "library-read-only";
+}
+
+export function libraryWordOf(
+  access: EditAccess,
+  library: LibraryID,
+  step: NextStep | null = "save",
+): LibraryWord {
+  if (access.kind === "blocked") return "key-problem";
+  if (access.kind === "unknown") return "unknown";
+  return closedTo(step, access.access, library) ?? "open";
 }
 
 /** After a change by the user or a refusal, "not allowed" shows only when Zotero says it again. */
@@ -75,12 +85,11 @@ export function wordOf(
   { answer: { access, serial }, pace, doubts }: SenderState,
   record: UnsentAnnotation,
 ): LibraryWord {
-  if (access.kind === "blocked") return "key-problem";
-  if (access.kind === "unknown") return "unknown";
   const library = libraryOf(record);
+  const word = libraryWordOf(access, library, nextStep(record));
+  if (word === "key-problem" || word === "unknown") return word;
   const isChanged = pace.get(record.key)?.changedUnder === serial;
-  const closed = closedTo(nextStep(record), access.access, library);
-  if (closed) return isChanged ? "unknown" : closed;
+  if (word !== "open") return isChanged ? "unknown" : word;
   const doubt = doubts.get(library);
   if (doubt === serial) return "unknown";
   return doubt === undefined || isChanged ? "open" : "no-write-access";
@@ -308,10 +317,17 @@ export const isTurnedDown = (
   word: LibraryWord,
 ): boolean => statusOf(record, word)?.kind === "refused";
 
-const ACCESS_REFUSALS: readonly string[] = [
+const ASKS_FOR_ACCESS: readonly string[] = [
   "no-write-access",
-  "library-read-only",
+  "my-library-lost",
 ] satisfies readonly AccessRefusal["kind"][];
+const ACCESS_REFUSALS: readonly string[] = [
+  ...ASKS_FOR_ACCESS,
+  "library-read-only",
+];
+
+export const asksForAccess = (status: UnsentStatus): boolean =>
+  status.kind === "refused" && ASKS_FOR_ACCESS.includes(status.refusal.kind);
 
 /** By annotation key: the kind of the question or refusal that its last notice told. */
 export type Announced = ReadonlyMap<string, string>;
@@ -326,7 +342,9 @@ export function newsOf(
 ): { readonly announced: Announced; readonly tell: readonly string[] } {
   const announced = new Map<string, string>();
   const tell: string[] = [];
-  let hasAsked = [...before.values()].includes("no-write-access");
+  let hasAsked = [...before.values()].some((kind) =>
+    ASKS_FOR_ACCESS.includes(kind),
+  );
   for (const [key, status] of statuses) {
     const last = before.get(key);
     if (status.kind === "waiting") {
@@ -335,9 +353,9 @@ export function newsOf(
     }
     const kind = status.kind === "refused" ? status.refusal.kind : status.kind;
     announced.set(key, kind);
-    const isAsked = kind === "no-write-access" && hasAsked;
-    if (kind === last || isAsked) continue;
-    if (kind === "no-write-access") hasAsked = true;
+    const asks = asksForAccess(status);
+    if (kind === last || (asks && hasAsked)) continue;
+    if (asks) hasAsked = true;
     tell.push(key);
   }
   return { announced, tell };

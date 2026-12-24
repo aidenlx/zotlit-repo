@@ -1,7 +1,6 @@
 import { useAtomValue } from "@effect/atom-react";
 import { Effect, Option } from "effect";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
-import type * as Atom from "effect/reactivity/Atom";
 import type { IconName } from "obsidian";
 import { Component, Scope } from "obsidian";
 import type {
@@ -20,7 +19,6 @@ import {
 import { AnnotList } from "@zotlit/annotations/obsidian/annot-view/AnnotView.tsx";
 import type { TargetOpenGesture } from "@zotlit/annotations/obsidian/attachment-open/actions.ts";
 import { viewTargetOpener } from "@zotlit/annotations/obsidian/attachment-open/view-opener.ts";
-import type { PdfTextState } from "@zotlit/annotations/obsidian/pdf-text/service.ts";
 import { ColorDot } from "@zotlit/obsidian-kit/components/color-dot.tsx";
 import { Disclosure } from "@zotlit/obsidian-kit/components/disclosure.tsx";
 import { Button } from "@zotlit/obsidian-kit/components/obsidian/button.tsx";
@@ -44,14 +42,20 @@ import {
   citedCount,
   listOf,
   settledIn,
+  unreadPdfsIn,
 } from "@zotlit/query-views/core/citing-papers/citing.ts";
 import type { OnDeviceFiles } from "@zotlit/query-views/core/query-view/on-device.ts";
 import { useOnDevice } from "@zotlit/query-views/core/query-view/on-device.ts";
 import { serializeQueryFile } from "@zotlit/query-views/core/query-view/query-file.ts";
+import { unreadPdfsNote } from "@zotlit/query-views/core/query-view/view-search.ts";
 import type { AnnotationViewLink } from "@zotlit/query-views/obsidian/annot-view/annotation-view-link.ts";
 import { CitingPapers } from "@zotlit/query-views/obsidian/citing-papers/list.tsx";
 import { makeCitingReads } from "@zotlit/query-views/obsidian/citing-papers/reads.ts";
 import type { CitingReads } from "@zotlit/query-views/obsidian/citing-papers/reads.ts";
+import {
+  CoverageText,
+  useNoReading,
+} from "@zotlit/query-views/obsidian/query-view/coverage-text.tsx";
 import { QueryFileText } from "@zotlit/query-views/obsidian/query-view/query-file-text.ts";
 import {
   LOADING_TEXT,
@@ -110,7 +114,6 @@ export interface ReadingCardDeps extends QueryViewDeps {
   run: ViewRun;
   items: ItemActions;
   onDevice: Option.Option<OnDeviceFiles>;
-  pdfTexts: Atom.Atom<PdfTextState | null>;
 }
 
 export interface ReadingCardHost {
@@ -987,8 +990,10 @@ function CitedBy({ card, itemKey }: { card: ReadingCard; itemKey: string }) {
   const listId = useUniqueId();
   const countRef = useRef<HTMLButtonElement>(null);
   const count = citedCount(state, itemKey);
+  const noReading = useNoReading(card.query.pdfReading);
   if (count === 0) return null;
   const list = listOf(state, itemKey);
+  const unread = unreadPdfsNote("counts", unreadPdfsIn(state), noReading);
   return (
     <section aria-labelledby={headingId} data-library-card-part="cited-by">
       <div
@@ -1008,6 +1013,17 @@ function CitedBy({ card, itemKey }: { card: ReadingCard; itemKey: string }) {
           {m.search_view_cited_by({ count })}
         </Disclosure>
       </div>
+      {unread !== null && (
+        <p
+          className="zt:mx-0 zt:mt-(--size-2-1) zt:mb-0 zt:text-xs zt:text-muted-foreground"
+          data-library-card-unread-pdfs=""
+        >
+          <CoverageText
+            note={unread}
+            openSetting={card.query.pdfReading.openSetting}
+          />
+        </p>
+      )}
       {list !== null && (
         <div className={CITING_LIST}>
           <CitingPapers

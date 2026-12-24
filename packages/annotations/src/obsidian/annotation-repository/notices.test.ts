@@ -19,7 +19,10 @@ import type { RecordedNotice } from "@zotlit/obsidian-kit/__fixtures__/notifier.
 import type { NoticeAction } from "@zotlit/obsidian-kit/notice.ts";
 // @vitest-environment happy-dom
 import { testEvent } from "@zotlit/plugin-kernel/__fixtures__/event-stream.ts";
-import type { PaperToDecide } from "@zotlit/plugin-services/obsidian/library-source/unsent-library.ts";
+import type {
+  AccessPrompt,
+  PaperToDecide,
+} from "@zotlit/plugin-services/obsidian/library-source/unsent-library.ts";
 import { UnsentLibrary } from "@zotlit/plugin-services/obsidian/library-source/unsent-library.ts";
 import { ZoteroLocalApi } from "@zotlit/plugin-services/obsidian/zotero-local-api/service.ts";
 import type {
@@ -35,6 +38,8 @@ import { CapabilityNotices, layerCapabilityNotices } from "./notices.ts";
 import { AnnotationRepository } from "./service.ts";
 import type { MutationState, WriteConflict } from "./write.ts";
 import { IDLE } from "./write.ts";
+
+import { conflictPanel } from "#obsidian/annot-view/card-conflict.ts";
 
 const ATTACHMENT = "ABCD2345";
 const ANNOTATION = "EFGH2345";
@@ -77,7 +82,7 @@ function seam(
     cardShown?: boolean;
     online?: CapabilityNoticePorts["online"];
     toDecide?: readonly PaperToDecide[];
-    notAllowed?: number;
+    access?: AccessPrompt;
   } = {},
 ) {
   return Effect.gen(function* () {
@@ -117,11 +122,11 @@ function seam(
                     changes: Stream.make({
                       summary: {
                         waiting: 0,
-                        refused: 0,
-                        questions: toDecide.length,
-                        notAllowed: options.notAllowed ?? 0,
+                        decisions: toDecide.length,
+                        notAllowed: options.access ? 1 : 0,
                         otherAccounts: 0,
                       },
+                      access: options.access ?? null,
                       toDecide,
                       condition: { kind: "ready" as const },
                     }),
@@ -373,6 +378,24 @@ it.effect(
     }).pipe(Effect.scoped),
 );
 
+it.effect.each<AccessRefusal["kind"]>(["no-write-access", "my-library-lost"])(
+  "gives the reason and the way on of the card in the notice (%s)",
+  (kind) =>
+    Effect.gen(function* () {
+      const { events, shown } = yield* seam({ online: ONLINE });
+      const unsent: UnsentStatus = { ...REFUSED, refusal: { kind } };
+      events.writeConflicts.emit({
+        annotationKey: ANNOTATION,
+        attachmentKey: ATTACHMENT,
+        unsent,
+      });
+      const { prompt, actions } = conflictPanel(unsent, null);
+      expect(shown()).toMatchObject([
+        { title: prompt, action: actions[0]!.label },
+      ]);
+    }).pipe(Effect.scoped),
+);
+
 it.effect(
   "asks for edit access at the start when annotations wait for it",
   () =>
@@ -383,10 +406,12 @@ it.effect(
           view: Effect.succeed({ status: { kind: "starting" } }),
         },
         toDecide: [],
-        notAllowed: 2,
+        access: { reason: "The library is lost.", action: "Connect" },
       });
 
-      expect(notifier.notices).toHaveLength(1);
+      expect(notifier.notices.map(drawn)).toMatchObject([
+        { title: "The library is lost.", action: "Connect" },
+      ]);
       press(notifier.notices[0]!);
       expect(ran).toEqual(["open"]);
     }).pipe(Effect.scoped),
@@ -422,12 +447,11 @@ it.effect.each<[boolean, string]>([
           }),
         },
       });
-      for (const annotationKey of [ANNOTATION, "OTHER001"])
-        events.writeConflicts.emit({
-          annotationKey,
-          attachmentKey: ATTACHMENT,
-          unsent: REFUSED,
-        });
+      events.writeConflicts.emit({
+        annotationKey: ANNOTATION,
+        attachmentKey: ATTACHMENT,
+        unsent: REFUSED,
+      });
       expect(notifier.notices).toHaveLength(1);
       press(notifier.notices[0]!);
       expect([...steps, ...ran]).toEqual([expected]);

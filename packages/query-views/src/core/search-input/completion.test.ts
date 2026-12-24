@@ -4,9 +4,10 @@ import { describe, expect, it } from "vitest";
 import { NO_PDF_TEXT } from "@zotlit/item-query";
 import type { SearchIndexState } from "@zotlit/item-query";
 
+import { caretPlace } from "./caret.ts";
 import type { Completion, Step } from "./completion.ts";
 import { keyStep, moved, NO_COMPLETION } from "./completion.ts";
-import { popupOf } from "./popup.ts";
+import { hasUnfinishedValue, popupOf } from "./popup.ts";
 
 const KEY_LABELS = {
   tag: "tag",
@@ -318,6 +319,51 @@ describe("the keys of the popup", () => {
     ],
   ])("%s", (...[, text, keys, expected]) => {
     expect(press(text, ...keys)).toBe(expected);
+  });
+});
+
+it("has an unfinished value only while a value that fits can come", () => {
+  const unfinished = (text: string, answered = true) => {
+    const place = caretPlace(text, text.length);
+    const values =
+      answered && place._tag === "Value" ? VALUES[place.key] : null;
+    const popup = popupOf(
+      { text, place, values, answered },
+      CHOICES,
+      NO_COMPLETION,
+    );
+    return popup !== null && hasUnfinishedValue(popup);
+  };
+  expect({
+    "a key": unfinished("co"),
+    "values not read yet": unfinished("color:zzz", false),
+    "the start of a tag": unfinished("tag:me"),
+    "no tag": unfinished("tag:zzz"),
+    "the start of a color": unfinished("color:ye"),
+    "no color": unfinished("color:zzz"),
+    "a color with no paper": unfinished("color:gre"),
+    "a whole color": unfinished("color:yellow"),
+    "the next color of a list": unfinished("color:yellow,"),
+    "the start of a year": unfinished("year:201"),
+    "the start of a year with no paper": unfinished("year:18"),
+    "the start of a span": unfinished("year:2019.."),
+    "a whole span": unfinished("year:1990..2000"),
+    "no year": unfinished("year:abc"),
+  }).toEqual({
+    "a key": false,
+    "values not read yet": true,
+    "the start of a tag": true,
+    "no tag": false,
+    "the start of a color": true,
+    "no color": false,
+    "a color with no paper": false,
+    "a whole color": false,
+    "the next color of a list": true,
+    "the start of a year": true,
+    "the start of a year with no paper": false,
+    "the start of a span": true,
+    "a whole span": false,
+    "no year": false,
   });
 });
 
