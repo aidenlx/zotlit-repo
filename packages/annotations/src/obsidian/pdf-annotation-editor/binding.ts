@@ -14,7 +14,6 @@ import type {
 import type { BorrowedExcerptDocument } from "#obsidian/excerpt-image/reader-borrow.ts";
 import { Effect } from "effect";
 import type { HoverParent, HoverPopover, TFile, View } from "obsidian";
-import { Platform } from "obsidian";
 
 import type { ParsedAnnotationSubpath } from "@zotlit/db";
 import {
@@ -22,6 +21,7 @@ import {
   registerMigratingWindowEvent,
 } from "@zotlit/obsidian-kit/disposables.ts";
 import type { Notifier } from "@zotlit/obsidian-kit/notifier.ts";
+import { Platform } from "@zotlit/obsidian-kit/platform.ts";
 import { watch } from "@zotlit/obsidian-kit/view-atoms.ts";
 import { PdfTextStructure } from "@zotlit/pdf-structure";
 import type {

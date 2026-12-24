@@ -2,7 +2,7 @@ import { useAtomValue } from "@effect/atom-react";
 import { Effect, Option } from "effect";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
 import type { IconName } from "obsidian";
-import { Component, Platform, Scope } from "obsidian";
+import { Component, Scope } from "obsidian";
 import type {
   CSSProperties,
   MouseEvent as ReactMouseEvent,
@@ -30,6 +30,7 @@ import {
 import { PaneMessage } from "@zotlit/obsidian-kit/components/pane-state.tsx";
 import { itemTypeIcon, PDF_ICON } from "@zotlit/obsidian-kit/item-type-icon.ts";
 import { observeResize } from "@zotlit/obsidian-kit/observe-resize.ts";
+import { Platform } from "@zotlit/obsidian-kit/platform.ts";
 import { cn, tooltipAttrs } from "@zotlit/obsidian-kit/utils.ts";
 import { ViewRegistryProvider } from "@zotlit/obsidian-kit/view-atoms.ts";
 import type { ViewRegistryHandle } from "@zotlit/obsidian-kit/view-atoms.ts";

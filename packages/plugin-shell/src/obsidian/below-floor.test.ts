@@ -33,7 +33,7 @@ const HOST: BelowFloorHost = {
   plugin: "ZotLit Reader",
   version: "1.0.0",
   obsidian: "1.15.1",
-  userAgent: UA.android120,
+  userAgentForSupport: UA.android120,
 };
 
 const GUIDE = `${DOCS_SITE_URL}/docs/how-to/older-phone-or-tablet`;
@@ -134,7 +134,7 @@ it("asks for no update at the floor and copies the details for a help request", 
   const writeText = vi.fn(() => written);
   vi.stubGlobal("open", open);
   vi.stubGlobal("navigator", { clipboard: { writeText } });
-  const host = { ...HOST, userAgent: UA.emulator149 };
+  const host = { ...HOST, userAgentForSupport: UA.emulator149 };
   const content = belowFloorNotice(
     belowFloorReport("android", "149", FLOOR),
     host,
@@ -186,7 +186,7 @@ it("shows the details and records the failure when the copy fails", async () => 
   vi.stubGlobal("navigator", {
     clipboard: { writeText: () => Promise.reject(denied) },
   });
-  const host = { ...HOST, userAgent: UA.emulator149 };
+  const host = { ...HOST, userAgentForSupport: UA.emulator149 };
   const content = belowFloorNotice(
     belowFloorReport("android", "149", FLOOR),
     host,

@@ -1,8 +1,9 @@
 import { Effect, Stream } from "effect";
-import { apiVersion, Platform } from "obsidian";
+import { apiVersion } from "obsidian";
 
 import { isoDateText } from "@zotlit/obsidian-kit/date-text.ts";
 import { Notifier } from "@zotlit/obsidian-kit/notifier.ts";
+import { Platform } from "@zotlit/obsidian-kit/platform.ts";
 import "@zotlit/pdf-reader/styles.css";
 import { registerPdfReader } from "@zotlit/pdf-reader/obsidian";
 import {
@@ -55,6 +56,7 @@ export const reader = defineFeature({
     const registration = registerPdfReader(plugin, {
       viewType: READER_VIEW_TYPE,
       displayName: m.reader_view_name(),
+      platform: Platform,
       t: readerT,
       dateTime: isoDateText,
       report: (error, where) => {

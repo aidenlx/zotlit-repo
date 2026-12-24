@@ -9,6 +9,7 @@ import baseConfig, {
 import {
   noticePath,
   obsidianGuidelines,
+  platformPath,
   registryProviderPath,
   uiSeamRules,
 } from "@zotlit/config/oxlint-plugin-code";
@@ -67,7 +68,15 @@ const stateStores = [
 ];
 // The reader's Obsidian code shows notices through BaseNotice and gets its atom registries from obsidian-kit, as plugin code does.
 const readerImports = restrictImports(baseImports, {
-  add: [noticePath, registryProviderPath],
+  add: [
+    noticePath,
+    {
+      ...platformPath,
+      message:
+        "The reader takes the platform from the plugin that registers it: read layer.platform (ReaderPlatform in src/obsidian/layer.ts).",
+    },
+    registryProviderPath,
+  ],
 });
 const obsidianImports = restrictImports(readerImports, { add: stateStores });
 const coreImports = restrictImports(readerImports, {
@@ -99,11 +108,6 @@ export default defineConfig({
     {
       files: ["src/obsidian/**"],
       rules: { "no-restricted-imports": ["error", obsidianImports] },
-    },
-    {
-      // macOS Look Up needs the desktop app's Electron.
-      files: ["src/obsidian/host.ts"],
-      rules: { "zotlit-runtime/no-app-kind-branch": "off" },
     },
     {
       files: ["src/**/*.{ts,tsx}"],

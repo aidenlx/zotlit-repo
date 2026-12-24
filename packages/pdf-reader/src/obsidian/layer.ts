@@ -77,8 +77,15 @@ export interface Mounted extends Disposable {
 
 export interface MountedSource extends Mounted, FrontTurn {}
 
+export interface ReaderPlatform {
+  readonly isMobile: boolean;
+  readonly isMacOS: boolean;
+  readonly isDesktopApp: boolean;
+}
+
 export interface ReaderLayer {
   readonly app: App;
+  readonly platform: ReaderPlatform;
   readonly viewType: string;
   readonly displayName: string;
   readonly icon: string;
@@ -109,6 +116,7 @@ export interface SourceMountRequest {
 
 export interface LayerOptions {
   readonly app: App;
+  readonly platform: ReaderPlatform;
   readonly viewType: string;
   readonly displayName: string;
   readonly icon: string;
@@ -217,6 +225,7 @@ export function makeLayer(options: LayerOptions): OwnedLayer {
     icon: options.icon,
     engine: options.engine,
     t: options.t,
+    platform: options.platform,
     dateTime: options.dateTime,
     report: options.report,
     log: options.log,

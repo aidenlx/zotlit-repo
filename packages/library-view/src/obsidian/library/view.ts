@@ -4,7 +4,7 @@ import { Effect, Option, Stream } from "effect";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
 import * as AtomRegistry from "effect/reactivity/AtomRegistry";
 import type { Component, Menu, Modifier, WorkspaceLeaf } from "obsidian";
-import { debounce, ItemView, Keymap, Platform, Scope } from "obsidian";
+import { debounce, ItemView, Keymap, Scope } from "obsidian";
 
 import { inTextEntry } from "@zotlit/annotations/obsidian/pdf-annotation-editor/capability-affordance.ts";
 import { AccountEntry } from "@zotlit/obsidian-kit/account-entry.ts";
@@ -17,6 +17,7 @@ import {
   Workspace,
   workspaceTrigger,
 } from "@zotlit/obsidian-kit/obsidian-workspace.ts";
+import { Platform } from "@zotlit/obsidian-kit/platform.ts";
 import { cn } from "@zotlit/obsidian-kit/utils.ts";
 import { held } from "@zotlit/obsidian-kit/view-atoms.ts";
 import type { ViewRegistryHandle } from "@zotlit/obsidian-kit/view-atoms.ts";

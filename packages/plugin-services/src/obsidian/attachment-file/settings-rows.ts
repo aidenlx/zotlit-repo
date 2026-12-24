@@ -11,10 +11,10 @@ import type {
   SettingDefinitionItem,
   SettingGroupItem,
 } from "obsidian";
-import { Platform } from "obsidian";
 
 import { awaitConfirm } from "@zotlit/obsidian-kit/confirm.ts";
 import { Notifier } from "@zotlit/obsidian-kit/notifier.ts";
+import { Platform } from "@zotlit/obsidian-kit/platform.ts";
 import * as m from "@zotlit/plugin-messages/messages.ts";
 import { dataSize } from "@zotlit/shared/storage-usage";
 

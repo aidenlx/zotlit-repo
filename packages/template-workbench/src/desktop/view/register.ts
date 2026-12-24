@@ -2,13 +2,14 @@ import "./style.css";
 import type { WorkbenchActionDeps } from "#desktop/editor/actions.ts";
 import type { DefaultProfileTarget } from "#desktop/view/customize.ts";
 import type { App, Plugin, TFile, WorkspaceLeaf } from "obsidian";
-import { MarkdownView, Platform } from "obsidian";
+import { MarkdownView } from "obsidian";
 
 import {
   profileStateAtom,
   fileProfileValueAtom,
 } from "@zotlit/notes/obsidian/profile/atoms.ts";
 import { templateFolderAtom } from "@zotlit/notes/obsidian/template/atoms.ts";
+import { Platform } from "@zotlit/obsidian-kit/platform.ts";
 import { profileRecoveryNotice } from "@zotlit/obsidian-kit/profile-recovery.ts";
 import { unknownProfileDiagnostic } from "@zotlit/obsidian-kit/profile-stamp.ts";
 import { MENU_SECTION } from "@zotlit/plugin-kernel/menu-section.ts";
