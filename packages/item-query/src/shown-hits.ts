@@ -4,10 +4,10 @@ import { PAGE_KIND } from "./search.ts";
 export const OTHER_MATCHES_SHOWN = 3;
 
 /**
- * The hits of a row that `matches` gives. `hits` has the kinds in their order, the best hit of each kind first.
+ * The hits of a row that `matches` gives. `hits` has the order of the search (`SearchPort.find`).
  *
  * - The item record takes no place of the limit, because a view shows it in the title of the paper.
- * - The best page is one of the first {@link OTHER_MATCHES_SHOWN}: it comes after the annotations in `hits`, and a paper can have many.
+ * - The best page is one of the first {@link OTHER_MATCHES_SHOWN}: it comes after the annotations in `hits`, and a paper can have many. A page with only letters inside a word takes the place of no other hit that has the word or its start.
  * - The copies (`readAnnotationCopies`) come last, and only with a limit above {@link OTHER_MATCHES_SHOWN}, so that "Show more" still reaches each one.
  */
 export function shownHits(
@@ -23,7 +23,10 @@ export function shownHits(
     if (kind === "item") return "record";
     return kind === "annotation" && copies.has(itemID) ? "copy" : "other";
   });
-  const page = other.findIndex(({ kind }) => kind === PAGE_KIND);
+  const last = other[OTHER_MATCHES_SHOWN - 1];
+  const page = other.findIndex(
+    ({ kind, inside }) => kind === PAGE_KIND && (!inside || last?.inside),
+  );
   if (page >= OTHER_MATCHES_SHOWN)
     other.splice(OTHER_MATCHES_SHOWN - 1, 0, ...other.splice(page, 1));
   const listed = limit > OTHER_MATCHES_SHOWN ? [...other, ...copy] : other;

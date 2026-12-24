@@ -20,6 +20,8 @@ export {
 } from "./units.ts";
 export {
   boundedPhrase,
+  insideMatch,
+  insideUnits,
   isBroadWord,
   joinedForm,
   phraseForms,
@@ -33,10 +35,9 @@ export {
   unitTokens,
   unitWindowRanks,
   unitWindowRows,
-  wholeWordMatch,
+  wholeWordQuery,
   type UnitQuery,
   type UnitRank,
-  type UnitRow,
   type UnitWindowRanks,
 } from "./unit-search.ts";
 export { type HitCondition } from "./hit-condition.ts";
@@ -50,7 +51,9 @@ export {
 } from "./replica-index.ts";
 export { writePendingItemRecords } from "./records.ts";
 export {
+  hasInsideItems,
   hasTermWithPrefix,
+  insideItems,
   itemSetRanks,
   itemWindowRanks,
   itemWindowRows,

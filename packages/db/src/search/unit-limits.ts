@@ -9,8 +9,28 @@ export const TEXT_START = 3;
 /** The least length of the ends in an ends table, and so the fewest letters that it finds inside a word. A long text needs 4, because 3 typed letters are inside a word on about a third of all PDF pages. */
 export const PAPER_INSIDE = 3;
 export const TEXT_INSIDE = 4;
+
+/** A word this short is often an acronym (CI, BEH), and more words start with it than are it. So the hits that hold the whole word, of each kind, come before the papers of which the record holds only a longer word. */
+export const SHORT_WORD = 3;
+
+/** The fewest letters of a typed word that also match the start of a longer word, and those that also match inside one. */
+export interface WordLengths {
+  readonly start: number;
+  readonly inside: number;
+}
+
 /** For a phone or a tablet. A start of 3 letters also fits the budget of 8 MiB for a search, but the change to 3 waits for a run on a device. */
 export const MOBILE_TEXT_START = 4;
+
+export const PAPER_LENGTHS: WordLengths = {
+  start: PAPER_START,
+  inside: PAPER_INSIDE,
+};
+
+export const textLengths = (start = TEXT_START): WordLengths => ({
+  start,
+  inside: TEXT_INSIDE,
+});
 
 /** FTS5 stores the matches of each word start of this length. An index of longer starts too takes more disk and saves only a few milliseconds, because they have fewer matches. */
 export const UNIT_PREFIX_LENGTHS: readonly number[] = [TEXT_START];

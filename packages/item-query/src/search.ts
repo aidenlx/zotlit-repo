@@ -11,7 +11,7 @@ export type { HitCondition };
 /** The kinds that a search reads when its request names none, in the order of their hits. */
 export const SEARCH_KINDS = ["item", "annotation", "note", "abstract"] as const;
 
-/** A search reads it only when the request names it. Its hits come after the others. */
+/** A search reads it only when the request names it. Its hits come after the others, and its inside hits (`SearchHit.inside`) after the other inside hits. */
 export const PAGE_KIND = "page";
 
 export type SearchKind = (typeof SEARCH_KINDS)[number] | typeof PAGE_KIND;
@@ -38,6 +38,8 @@ export interface SearchHit {
   readonly pageIndex?: number;
   /** On the best page hit of a file: the number of its other pages that match and are no hits, because the request shows fewer. */
   readonly unlisted?: number;
+  /** The words of the search match only with letters inside a word ("etwork" in "network") in this unit. These hits come after all others. */
+  readonly inside?: true;
 }
 
 export type SearchIndexState =
@@ -225,9 +227,9 @@ export interface MarksRequest {
 }
 
 export interface SearchPort {
-  /** The hits of the newest window of matches of each index, and, for a search of one word, the papers that hold the whole word or that the word names as a Zotero key or as the start of a citation key, also from outside that window. The page index has no window: each PDF that matches gives its best pages. */
+  /** The hits of the newest window of matches of each index, and, for a search of one word, the papers that hold the whole word or that the word names as a Zotero key or as the start of a citation key, also from outside that window. The page index has no window for them: each PDF that matches gives its best pages. When no index has a next window, the inside hits (`SearchHit.inside`) follow, in the room that the other hits leave in the window. An index with more of them, or that did not look for them, says cut. */
   readonly find: (request: SearchRequest) => Effect.Effect<FoundUnits>;
-  /** The hits of the next window of matches of each index of the cursor, and the coverage of those indexes only. */
+  /** The hits of the next window of matches of each index of the cursor, and in the last window the inside hits of all indexes but the pages. */
   readonly findNext: (
     request: SearchRequest,
     cursor: SearchCursor,

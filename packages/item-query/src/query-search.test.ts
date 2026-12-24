@@ -324,9 +324,9 @@ describe("the read below the window of a search", () => {
       { database: annotated, model: { window: 2 }, ...setup },
     );
 
-  const indexes = (items: boolean) => [
-    { index: "items", state: READY, cut: items },
-    { index: "units", state: READY, cut: false },
+  const indexes = (cut: boolean) => [
+    { index: "items", state: READY, cut },
+    { index: "units", state: READY, cut },
   ];
 
   it("reads the matches below the window in turns while the rows do not pass the limit, puts the new rows after the ranked rows, and says no cut when it has read each match", async () => {
@@ -338,7 +338,7 @@ describe("the read below the window of a search", () => {
     }).toEqual({ rows: JOURNAL, indexes: indexes(false) });
   });
 
-  it("ends the read at the cap of turns, and says that the index cut its answer", async () => {
+  it("ends the read at the cap of turns, and says that each index cut its answer, because no index gave its inside hits", async () => {
     const answer = await journal(
       {},
       {
@@ -389,7 +389,7 @@ describe("the read below the window of a search", () => {
 
     expect(answer.search!.indexes).toEqual([
       { index: "items", state: UPDATING, cut: false },
-      { index: "units", state: READY, cut: false },
+      { index: "units", state: UPDATING, cut: false },
     ]);
   });
 
@@ -772,7 +772,7 @@ describe("the kinds of a search", () => {
     });
   });
 
-  it("counts the matches of the windows that the search read, and the index of their kind says cut", async () => {
+  it("counts the matches of the windows that the search read, and each index says cut while the inside hits are not read", async () => {
     const answer = await result(
       { libraries: [personal, group], search: "journal", fields: [], limit: 3 },
       { database: annotated, model: { window: 2 } },
@@ -781,12 +781,12 @@ describe("the kinds of a search", () => {
     expect(answer.search).toMatchObject({
       found: {
         item: { count: 4, atLeast: true },
-        annotation: { count: 0, atLeast: false },
-        abstract: { count: 0, atLeast: false },
+        annotation: { count: 0, atLeast: true },
+        abstract: { count: 0, atLeast: true },
       },
       indexes: [
         { index: "items", cut: true },
-        { index: "units", cut: false },
+        { index: "units", cut: true },
       ],
     });
   });

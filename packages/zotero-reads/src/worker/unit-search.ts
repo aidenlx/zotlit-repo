@@ -9,10 +9,13 @@ import type {
   SearchToken,
   UnitQuery,
   UnitRank,
-  UnitRow,
   UnitWindowRanks,
 } from "@zotlit/db/search";
 import {
+  hasInsideItems,
+  insideItems,
+  insideMatch,
+  insideUnits,
   itemSetRanks,
   itemWindowRanks,
   itemWindowRows,
@@ -31,9 +34,15 @@ import {
   unitTokens,
   unitWindowRanks,
   unitWindowRows,
-  wholeWordMatch,
+  wholeWordQuery,
 } from "@zotlit/db/search";
-import { PAPER_START, TEXT_START, UNIT_WINDOW } from "@zotlit/db/search/limits";
+import type { WordLengths } from "@zotlit/db/search/limits";
+import {
+  PAPER_LENGTHS,
+  SHORT_WORD,
+  textLengths,
+  UNIT_WINDOW,
+} from "@zotlit/db/search/limits";
 import type {
   FoundUnits,
   MarksRequest,
@@ -128,23 +137,44 @@ export interface FindOptions {
   readonly cursor?: SearchCursor;
 }
 
-/** The groups of the papers of a search of one word, in the order of the answer: the word is the key of the paper, the paper holds the whole word, its citation key starts with the word, and it holds only a longer word. Each other hit is in the last group. */
-const PAPER_GROUP = { key: 0, wholeWord: 1, keyStart: 2, rest: 3 } as const;
+/** The groups of the hits of one kind for a search of one word, in the order of the answer: the word is the key of the paper, the record holds the whole word, its citation key starts with the word, and it holds only a longer word. An annotation, a note or an abstract is in the group of the whole word only for a short word (`isShortWord`). Each other hit is in the last group. */
+const HIT_GROUP = { key: 0, wholeWord: 1, keyStart: 2, rest: 3 } as const;
 
-type PaperGroup = (typeof PAPER_GROUP)[keyof typeof PAPER_GROUP];
+type HitGroup = (typeof HIT_GROUP)[keyof typeof HIT_GROUP];
 
 interface Ranked {
   readonly hit: SearchHit;
-  readonly group: PaperGroup;
+  readonly group: HitGroup;
   readonly score: number;
   readonly modified: string;
 }
 
+/** The first pass of an index: its hits by whole words and word starts. */
 interface Found {
   readonly ranked: readonly Ranked[];
-  readonly indexes: readonly SearchIndexCoverage[];
+  readonly coverage: SearchIndexCoverage;
   readonly next: SearchCursor;
+  /** The second pass. Null when no word of the search can match inside a word, and when the index cannot answer it. */
+  readonly inside: Effect.Effect<{
+    readonly ranked: readonly Ranked[];
+    readonly more: boolean;
+  }> | null;
 }
+
+function isShortWord(terms: SearchRequest["terms"]): boolean {
+  const [term, ...others] = terms.flat();
+  return (
+    term !== undefined &&
+    others.length === 0 &&
+    !term.quoted &&
+    !term.excluded &&
+    Array.from(term.text).length <= SHORT_WORD
+  );
+}
+
+const holdsWord = ({ group }: Ranked): boolean => group <= HIT_GROUP.wholeWord;
+
+const RANKED_LAST = { group: HIT_GROUP.rest, score: 0 } as const;
 
 export const INDEX_UNAVAILABLE: SearchIndexState = {
   _tag: "Unavailable",
@@ -175,20 +205,28 @@ export const marksFailed =
 export const unreadAsNull = (error: unknown): Effect.Effect<null> =>
   Effect.as(warnUnread(error), null);
 
+const unreadIndex = (
+  index: SearchIndexCoverage["index"],
+  state: SearchIndexState,
+): Found => ({
+  ranked: [],
+  coverage: { index, state, cut: false },
+  next: {},
+  inside: null,
+});
+
 const failedFor =
-  (kinds: readonly SearchKind[]) =>
+  (index: SearchIndexCoverage["index"]) =>
   (error: unknown): Effect.Effect<Found> =>
-    Effect.map(indexFailed(kinds)(error), ({ indexes }) => ({
-      ranked: [],
-      indexes,
-      next: {},
-    }));
+    Effect.as(warnUnread(error), unreadIndex(index, INDEX_UNAVAILABLE));
 
 const KIND_ORDER: readonly SearchKind[] = SEARCH_KINDS;
 
 const relevance =
-  (libraryPlace: ReadonlyMap<number, number>) =>
+  (libraryPlace: ReadonlyMap<number, number>, shortWord: boolean) =>
   (a: Ranked, b: Ranked): number => {
+    if (shortWord && holdsWord(a) !== holdsWord(b))
+      return holdsWord(a) ? -1 : 1;
     if (a.hit.kind !== b.hit.kind)
       return KIND_ORDER.indexOf(a.hit.kind) - KIND_ORDER.indexOf(b.hit.kind);
     if (a.group !== b.group) return a.group - b.group;
@@ -233,7 +271,7 @@ export const findUnits = <E>(
   {
     items,
     unitsUpdating,
-    textStart = TEXT_START,
+    textStart,
     window = UNIT_WINDOW,
     rowsPerTurn = WINDOW_UNITS_PER_TURN,
     cursor,
@@ -241,13 +279,35 @@ export const findUnits = <E>(
 ): Effect.Effect<FoundUnits> => {
   const turn = turnOf(readWith);
   const libraryIDs = [...new Set(request.libraryIDs)];
+  const shortWord = isShortWord(request.terms);
   const unitKinds = request.kinds.filter(
     (kind) => kind !== "item" && kind !== PAGE_KIND,
   );
 
+  /** `strict`: the matches of the first pass in this window, which leave the rest of it to the second. */
+  const insideHits = (
+    within: readonly number[] | undefined,
+    strict: number,
+    read: (limit: number) => Effect.Effect<readonly Ranked[], E>,
+  ): NonNullable<Found["inside"]> => {
+    const room =
+      within === undefined ? window - strict : Number.MAX_SAFE_INTEGER - 1;
+    return read(room + 1).pipe(
+      Effect.map((rows) => ({
+        ranked: rows.slice(0, room),
+        more: rows.length > room,
+      })),
+      Effect.catch((error) =>
+        Effect.as(warnUnread(error), { ranked: [], more: true }),
+      ),
+    );
+  };
+
   const itemHits = (tokens: readonly (readonly SearchToken[])[]) =>
     Effect.gen(function* () {
-      const query = unitQuery(request.terms, tokens);
+      const query = unitQuery(request.terms, tokens, {
+        lengths: PAPER_LENGTHS,
+      });
       const within = items._tag === "Ready" ? request.within : undefined;
       const read = (match: string, broad: boolean) =>
         turn((db) =>
@@ -264,12 +324,14 @@ export const findUnits = <E>(
               },
         );
       const asked = query !== null && libraryIDs.length > 0;
-      const found = asked
-        ? yield* read(unitMatch(query), query.broad)
-        : { more: false, ranks: [] };
+      const found =
+        asked && (cursor === undefined || cursor.items !== undefined)
+          ? yield* read(unitMatch(query), query.broad)
+          : { more: false, ranks: [] };
       const whole =
-        asked && cursor === undefined ? wholeWordMatch(query) : null;
-      const wholeWord = whole === null ? [] : (yield* read(whole, false)).ranks;
+        asked && cursor === undefined ? wholeWordQuery(query) : null;
+      const wholeWord =
+        whole === null ? [] : (yield* read(unitMatch(whole), false)).ranks;
       const keyed =
         cursor !== undefined || query === null || query.broad
           ? NO_KEYED_PAPERS
@@ -293,7 +355,7 @@ export const findUnits = <E>(
         ["key", placed(keyed.key)],
       ] as const)
         for (const rank of ranks)
-          ranked.set(rank.itemID, { ...rank, group: PAPER_GROUP[group] });
+          ranked.set(rank.itemID, { ...rank, group: HIT_GROUP[group] });
       const rows: ItemWindowRow[] = [];
       for (const ranks of Arr.chunksOf([...ranked.values()], rowsPerTurn))
         rows.push(
@@ -301,32 +363,55 @@ export const findUnits = <E>(
             itemWindowRows(db, { ranks, libraryIDs, hit: request.hit }),
           )),
         );
+      const hitOf = ({
+        itemID,
+        libraryID,
+        key,
+      }: Pick<ItemWindowRow, "itemID" | "libraryID" | "key">): SearchHit => ({
+        kind: "item",
+        key,
+        libraryID,
+        itemID,
+        attachmentID: null,
+        parentItemID: itemID,
+      });
+      const match = asked ? insideMatch(query) : null;
       return {
-        ranked: rows.map(({ itemID, libraryID, key, modified, score }) => ({
-          hit: {
-            kind: "item",
-            key,
-            libraryID,
-            itemID,
-            attachmentID: null,
-            parentItemID: itemID,
-          },
-          group: ranked.get(itemID)!.group,
-          score,
-          modified,
+        ranked: rows.map((row) => ({
+          hit: hitOf(row),
+          group: ranked.get(row.itemID)!.group,
+          score: row.score,
+          modified: row.modified,
         })),
-        indexes: [
-          {
-            index: "items",
-            state: items,
-            cut: (query?.cut ?? false) || found.more,
-            ...(query?.longPhrase && { longPhrase: true }),
-            ...(query?.droppedTerms && { droppedTerms: true }),
-          },
-        ],
+        coverage: {
+          index: "items",
+          state: items,
+          cut: (query?.cut ?? false) || found.more,
+          ...(query?.longPhrase && { longPhrase: true }),
+          ...(query?.droppedTerms && { droppedTerms: true }),
+        },
         next: found.more ? { items: found.ranks.at(-1)!.itemID } : {},
+        inside:
+          match !== null && (yield* turn(hasInsideItems))
+            ? insideHits(within, found.ranks.length, (limit) =>
+                turn((db) =>
+                  insideItems(db, match, {
+                    within,
+                    libraryIDs,
+                    hit: request.hit,
+                    limit,
+                  })
+                    .filter(({ itemID }) => !ranked.has(itemID))
+                    .map((row) => ({
+                      ...RANKED_LAST,
+                      hit: hitOf(row),
+                      modified: row.modified,
+                    })),
+                ),
+              )
+            : null,
       } satisfies Found;
-    }).pipe(Effect.catch(failedFor(["item"])));
+    }).pipe(Effect.catch(failedFor("items")));
 
   const setRanks = Effect.fnUntraced(function* (
     query: UnitQuery,
@@ -366,57 +451,75 @@ export const findUnits = <E>(
             };
       const query = unitQuery(request.terms, tokens, {
         kinds: unitKinds,
-        start: textStart,
+        lengths: textLengths(textStart),
       });
-      const match =
-        meta._tag === "outdated" || query === null || libraryIDs.length === 0
-          ? null
-          : unitMatch(query);
-      const read = (range: {
-        readonly below?: number | undefined;
-        readonly above?: number;
-      }) =>
-        match === null
-          ? Effect.succeed(NO_RANKS)
-          : turn((db) => unitWindowRanks(db, { match, window, ...range }));
+      const asked =
+        meta._tag === "outdated" || libraryIDs.length === 0 ? null : query;
       const units = cursor?.units;
-      const ranked =
-        request.within !== undefined &&
-        query !== null &&
-        match !== null &&
-        state._tag === "Ready"
-          ? { more: false, ranks: yield* setRanks(query, request.within) }
-          : yield* read({ below: units?.below });
+      const within = state._tag === "Ready" ? request.within : undefined;
+      const read = (
+        of: UnitQuery | null,
+        range: { readonly below?: number; readonly above?: number } = {},
+      ): Effect.Effect<UnitWindowRanks, E> => {
+        if (of === null) return Effect.succeed(NO_RANKS);
+        if (within !== undefined)
+          return Effect.map(setRanks(of, within), (ranks) => ({
+            more: false,
+            ranks,
+          }));
+        return turn((db) =>
+          unitWindowRanks(db, { match: unitMatch(of), window, ...range }),
+        );
+      };
+      const first = cursor === undefined;
+      const ranked = yield* read(
+        first || units !== undefined ? asked : null,
+        units && { below: units.below },
+      );
       const moved =
         units === undefined || ranked.more
           ? NO_RANKS
-          : yield* read({ above: units.top });
-      const rows: UnitRow[] = [];
-      for (const ranks of Arr.chunksOf(
-        [...ranked.ranks, ...moved.ranks],
-        rowsPerTurn,
+          : yield* read(asked, { above: units.top });
+      const found = [...ranked.ranks, ...moved.ranks];
+      const { ranks: holding } = yield* read(
+        shortWord && first && asked !== null ? wholeWordQuery(asked) : null,
+      );
+      const held = new Set(holding.map(({ unitID }) => unitID));
+      const startsMatch = asked?.positive.flat().some(({ prefix }) => prefix);
+      const groupOf = ({ unitID }: UnitRank): HitGroup =>
+        shortWord && (!startsMatch || held.has(unitID))
+          ? HIT_GROUP.wholeWord
+          : HIT_GROUP.rest;
+      const rows: Ranked[] = [];
+      for (const [group, ranks] of Map.groupBy(
+        [...holding, ...found.filter(({ unitID }) => !held.has(unitID))],
+        groupOf,
       ))
-        rows.push(
-          ...(yield* turn((db) =>
-            unitWindowRows(db, { ranks, libraryIDs, hit: request.hit }),
-          )),
-        );
+        for (const chunk of Arr.chunksOf(ranks, rowsPerTurn))
+          rows.push(
+            ...(yield* turn((db) =>
+              unitWindowRows(db, {
+                ranks: chunk,
+                libraryIDs,
+                hit: request.hit,
+              }),
+            )).map(({ score, modified, ...hit }) => ({
+              hit,
+              group,
+              score,
+              modified,
+            })),
+          );
+      const inside = asked && insideMatch(asked);
       return {
-        ranked: rows.map(({ score, modified, ...hit }) => ({
-          hit,
-          group: PAPER_GROUP.rest,
-          score,
-          modified,
-        })),
-        indexes: [
-          {
-            index: "units",
-            state,
-            cut: (query?.cut ?? false) || ranked.more || moved.more,
-            ...(query?.longPhrase && { longPhrase: true }),
-            ...(query?.droppedTerms && { droppedTerms: true }),
-          },
-        ],
+        ranked: rows,
+        coverage: {
+          index: "units",
+          state,
+          cut: (query?.cut ?? false) || ranked.more || moved.more,
+          ...(query?.longPhrase && { longPhrase: true }),
+          ...(query?.droppedTerms && { droppedTerms: true }),
+        },
         next: ranked.more
           ? {
               units: {
@@ -425,8 +528,32 @@ export const findUnits = <E>(
               },
             }
           : {},
+        inside:
+          inside &&
+          insideHits(within, found.length, (limit) =>
+            turn((db) =>
+              insideUnits(db, inside, {
+                kinds: unitKinds,
+                within,
+                libraryIDs,
+                hit: request.hit,
+                limit,
+              }).map((unit) => ({
+                ...RANKED_LAST,
+                hit: {
+                  kind: unit.kind,
+                  key: unit.key,
+                  libraryID: unit.libraryID,
+                  itemID: unit.itemID,
+                  attachmentID: unit.attachmentID,
+                  parentItemID: unit.parentItemID,
+                },
+                modified: unit.modified,
+              })),
+            ),
+          ),
       } satisfies Found;
-    }).pipe(Effect.catch(failedFor(unitKinds)));
+    }).pipe(Effect.catch(failedFor("units")));
 
   return Effect.gen(function* () {
     if (request.kinds.length === 0)
@@ -434,36 +561,51 @@ export const findUnits = <E>(
     const tokens = yield* turn((db) =>
       unitTokens(db, request.terms.flat().map(unitTermText)),
     );
-    const reads = (index: keyof SearchCursor) =>
-      cursor === undefined || cursor[index] !== undefined;
     const found: Found[] = [
-      ...(request.kinds.includes("item") && reads("items")
+      ...(request.kinds.includes("item")
         ? [
             items._tag === "Unavailable"
-              ? ({
-                  ranked: [],
-                  indexes: [{ index: "items", state: items, cut: false }],
-                  next: {},
-                } satisfies Found)
+              ? unreadIndex("items", items)
               : yield* itemHits(tokens),
           ]
         : []),
-      ...(unitKinds.length > 0 && reads("units")
-        ? [yield* unitHits(tokens)]
-        : []),
+      ...(unitKinds.length > 0 ? [yield* unitHits(tokens)] : []),
     ];
-    const libraryPlace = new Map(libraryIDs.map((id, place) => [id, place]));
     const next = found.reduce<SearchCursor>(
       (cursor, read) => ({ ...cursor, ...read.next }),
       {},
     );
+    const last = Object.keys(next).length === 0;
+    const inside: Ranked[] = [];
+    const indexes: SearchIndexCoverage[] = [];
+    for (const { coverage, inside: secondPass } of found) {
+      if (secondPass === null) {
+        indexes.push(coverage);
+        continue;
+      }
+      // Before the last window of each index, its hits would come before hits by whole words and word starts.
+      const { ranked, more } = last
+        ? yield* secondPass
+        : { ranked: [], more: true };
+      inside.push(...ranked);
+      indexes.push({ ...coverage, cut: coverage.cut || more });
+    }
+    const order = relevance(
+      new Map(libraryIDs.map((id, place) => [id, place])),
+      shortWord,
+    );
     return {
-      hits: found
-        .flatMap(({ ranked }) => ranked)
-        .toSorted(relevance(libraryPlace))
-        .map(({ hit }) => hit),
-      indexes: found.flatMap(({ indexes }) => indexes),
-      next: Object.keys(next).length === 0 ? null : next,
+      hits: [
+        ...found
+          .flatMap(({ ranked }) => ranked)
+          .toSorted(order)
+          .map(({ hit }) => hit),
+        ...inside
+          .toSorted(order)
+          .map(({ hit }) => ({ ...hit, inside: true as const })),
+      ],
+      indexes,
+      next: last ? null : next,
     };
   }).pipe(Effect.catch(indexFailed(request.kinds)));
 };
@@ -506,7 +648,7 @@ export const newestPapers = <E>(
 export const markUnits = <E>(
   readWith: ReadWith<E>,
   request: MarksRequest,
-  { textStart = TEXT_START }: Pick<FindOptions, "textStart"> = {},
+  { textStart }: Pick<FindOptions, "textStart"> = {},
 ): Effect.Effect<readonly UnitMarks[]> => {
   const turn = turnOf(readWith);
   return Effect.gen(function* () {
@@ -514,8 +656,8 @@ export const markUnits = <E>(
     const tokens = yield* turn((db) =>
       unitTokens(db, request.terms.flat().map(unitTermText)),
     );
-    const marksOf = (units: readonly MarkUnit[], start: number) => {
-      const query = unitQuery(request.terms, tokens, { start });
+    const marksOf = (units: readonly MarkUnit[], lengths: WordLengths) => {
+      const query = unitQuery(request.terms, tokens, { lengths });
       return query === null || units.length === 0
         ? Effect.succeed(units.map(() => NO_MARKS))
         : marksInTurns(turn, units, query);
@@ -524,8 +666,8 @@ export const markUnits = <E>(
       request.units,
       ({ kind }) => (kind === "item" ? "papers" : "units"),
     );
-    const paperMarks = (yield* marksOf(papers, PAPER_START)).values();
-    const ownMarks = (yield* marksOf(units, textStart)).values();
+    const paperMarks = (yield* marksOf(papers, PAPER_LENGTHS)).values();
+    const ownMarks = (yield* marksOf(units, textLengths(textStart))).values();
     return request.units.map(
       ({ kind }) =>
         (kind === "item" ? paperMarks : ownMarks).next().value ?? NO_MARKS,

@@ -1,6 +1,8 @@
 import type { ZoteroDatabase } from "#client/database.ts";
 import type { PageFacts } from "#pdf-record/index.ts";
-import type { UnitQuery, UnitRange } from "#search/unit-search.ts";
+import type { InsideMatch, UnitQuery, UnitRange } from "#search/unit-search.ts";
+
+import { sql } from "@zotlit/sqlite";
 
 import type { PageLines } from "./page-text.ts";
 import { pageBody, withNextPage, withPageBreak } from "./page-text.ts";
@@ -10,12 +12,19 @@ import { partsAt } from "./sql/partsAt.sql";
 import type { PdfAttachment } from "./store.ts";
 
 import { decodePages, partOfPage, RECORD_VERSION } from "#pdf-record/index.ts";
+import { insideRows } from "#search/inside-rows.ts";
+import { PAGE_TEXTS } from "#search/text-index.ts";
 import { textMarks } from "#search/unit-marks.ts";
 
 export interface PageRow extends PdfAttachment {
   readonly pageIndex: number;
   /** Of the file, with the pages that are no row. */
   readonly matchingPageCount: number;
+}
+
+export interface PageScope {
+  readonly attachmentIDs: readonly number[] | null;
+  readonly pagesOfFile?: number | undefined;
 }
 
 /** The best pages of each file with a match, best first. A text of several attachments gives rows for each. */
@@ -26,11 +35,7 @@ export function matchingPages(
     match,
     attachmentIDs,
     pagesOfFile = Number.MAX_SAFE_INTEGER,
-  }: {
-    readonly match: string;
-    readonly attachmentIDs: readonly number[] | null;
-    readonly pagesOfFile?: number | undefined;
-  },
+  }: PageScope & { readonly match: string },
 ): PageRow[] {
   const wanted = attachmentIDs && new Set(attachmentIDs);
   return db
@@ -43,6 +48,37 @@ export function matchingPages(
       }),
     )
     .filter(({ itemID }) => wanted?.has(itemID) ?? true);
+}
+
+/** The pages of the inside hits: first the file with the most of them, and in each file its first pages. An ends table gives no relevance. A page that the word index matches only in its seam is left out too, because the next page of the file is a hit of the first pass. */
+export function insidePages(
+  db: ZoteroDatabase,
+  sourceID: string,
+  {
+    match,
+    attachmentIDs,
+    pagesOfFile,
+  }: PageScope & { readonly match: InsideMatch },
+): PageRow[] {
+  const { rows, holds } = insideRows(PAGE_TEXTS, match);
+  const itemIDs = attachmentIDs && JSON.stringify(attachmentIDs);
+  return db
+    .all<PdfAttachment & { matchingPageCount: number; pages: string }>(
+      sql`select f.itemID, f.libraryID, f.key, t.matchingPageCount, t.pages
+        from (
+          select u.textID, count(*) as matchingPageCount, json_group_array(u.pageIndex order by u.pageIndex) as pages
+          from ${rows} cross join pageUnit as u on u.pageID = e.id
+          where ${holds}
+          group by u.textID) as t
+        cross join pdfFile as f on f.textID = t.textID and f.sourceID = ${sourceID}
+        where ${itemIDs} is null or f.itemID in (select value from json_each(${itemIDs}))
+        order by t.matchingPageCount desc, f.itemID`,
+    )
+    .flatMap(({ pages, ...file }) =>
+      (JSON.parse(pages) as number[])
+        .slice(0, pagesOfFile)
+        .map((pageIndex) => ({ ...file, pageIndex })),
+    );
 }
 
 export interface PageMarks {

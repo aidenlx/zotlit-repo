@@ -1,4 +1,7 @@
 import {
+  PAPER_INSIDE,
+  SHORT_WORD,
+  TEXT_INSIDE,
   TEXT_START,
   UNIT_PHRASE_TOKENS,
   UNIT_PREFIX_OR_TERMS,
@@ -113,10 +116,16 @@ WORDS
   but not note taking.
   Each word with no quotes and no - before it also matches the start of a
   longer word: visua finds Visual and visualization, and prospect theo
-  finds prospect theory. For the whole word only, put it in double quotes.
-  In annotations, child notes and abstracts, a word needs ${TEXT_START} letters or
-  more for this. No word does this when the OR groups have more than
-  ${UNIT_PREFIX_OR_TERMS} words together.
+  finds prospect theory. In annotations, child notes and abstracts, a word
+  needs ${TEXT_START} letters or more for this.
+  Such a word also matches letters inside a longer word: plasticity finds
+  neuroplasticity. It needs ${PAPER_INSIDE} letters or more in the item record, and
+  ${TEXT_INSIDE} or more in annotations, child notes and abstracts. A word with a
+  hyphen or an apostrophe does not do this. The rows found only in this way
+  come last (ORDER below).
+  For the whole word only, put it in double quotes. No word matches a part
+  of a longer word when the OR groups have more than ${UNIT_PREFIX_OR_TERMS} words
+  together.
     ${example({ search: "visua", fields: "title,matches" })}
   A search with one word, with or without conditions, also finds the paper
   with this Zotero key and each paper whose citation key starts with the
@@ -179,13 +188,16 @@ ORDER
   With a word and no sort, the rows are in the order of relevance, best
   first: sort=relevance. A row with a match in its record comes first,
   then a row with a match in an annotation, then a row with a match in a
-  child note, then a row with only a match in its abstract. For a search
-  with one word, the records come in this order: the paper with this
-  Zotero key or this whole citation key, the papers with the whole word,
-  the papers whose citation key starts with the word, and the papers with
-  only a longer word. For one word of one or two letters, the last group is
-  in the order of the last change, newest first, and the citation key does
-  not count.
+  child note, then a row with only a match in its abstract. The rows with
+  only letters inside a word come after all of these, in the same order of
+  the four. For a search with one word, the records come in this order: the
+  paper with this Zotero key or this whole citation key, the papers with the
+  whole word, the papers whose citation key starts with the word, and the
+  papers with only a longer word. For one word of one or two letters, the
+  last group is in the order of the last change, newest first, and the
+  citation key does not count. For one word of at most ${SHORT_WORD} letters, such
+  as CI, each row with the whole word in any of its texts comes before a row
+  with only a longer word.
   sort=-relevance
   reverses the order. Another sort orders the rows of the search as it
   orders all rows.
@@ -223,8 +235,8 @@ WARNINGS
   Read warnings before you report the rows. Never report that nothing was
   found while a search-incomplete warning is in the answer.
   search-incomplete tells that an index did not give each match:
-    Cut: the index has more matches than the search read, so rows can be
-      missing. Add a second word, or a collection, author or tag (tag not on
+    Cut: the index has more matches than the search read, or the search did
+      not look for all the letters inside words, so rows can be missing. Add a second word, or a collection, author or tag (tag not on
       Annotations) of at most ${count(PRODUCTION_TUNING.searchSetPapers)} papers: the search then reads each
       match in them. With another condition, such as year:, the search can
       still be cut, and limit=all reads one window of the newest ${count(UNIT_WINDOW)}

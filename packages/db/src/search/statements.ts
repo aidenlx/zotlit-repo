@@ -4,6 +4,7 @@ import { sql } from "@zotlit/sqlite";
 
 import type { HitCondition } from "./hit-condition.ts";
 import { hitHolds } from "./hit-condition.ts";
+import { insideRows } from "./inside-rows.ts";
 import { itemRanksBelow } from "./sql/itemRanksBelow.sql";
 import { itemRanksIn } from "./sql/itemRanksIn.sql";
 import { itemsByModified } from "./sql/itemsByModified.sql";
@@ -16,7 +17,10 @@ import type { RankedItemWindowRow } from "./sql/rankedItemWindow.sql";
 import { rankedItemWindow } from "./sql/rankedItemWindow.sql";
 import { recentItems } from "./sql/recentItems.sql";
 import { recentItemsByKey } from "./sql/recentItemsByKey.sql";
+import { tablePresent } from "./sql/tablePresent.sql";
 import { termWithPrefix } from "./sql/termWithPrefix.sql";
+import { PAPER_TEXTS } from "./text-index.ts";
+import type { InsideMatch } from "./unit-search.ts";
 
 export interface SearchRow {
   readonly itemID: number;
@@ -224,6 +228,38 @@ export function itemWindowRows(
     )
     .map((row) => ({ ...row, score: -rankOf.get(row.itemID)! }));
 }
+
+/** The newest papers first. A small set of papers in `within` leaves out the others. */
+export function insideItems(
+  db: ZoteroDatabase,
+  match: InsideMatch,
+  {
+    within,
+    libraryIDs,
+    hit,
+    limit,
+  }: {
+    readonly within: readonly number[] | undefined;
+    readonly libraryIDs: readonly number[];
+    readonly hit: HitCondition | null;
+    readonly limit: number;
+  },
+): Omit<ItemWindowRow, "score">[] {
+  const { rows, holds } = insideRows(PAPER_TEXTS, match);
+  return db.all(
+    sql`select d.itemID, d.libraryID, d.key, d.modified
+      from ${rows} cross join itemIndexItems as d on d.itemID = e.id
+      where ${holds}
+        and d.libraryID in (select value from json_each(${JSON.stringify(libraryIDs)}))
+        and ${within === undefined ? sql`1` : sql`d.itemID in (select value from json_each(${JSON.stringify(within)}))`}
+        and ${hitHolds(hit, { unit: sql`d.itemID`, attachment: null, paper: sql`d.itemID`, color: null })}
+      order by e.id desc limit ${limit}`,
+  );
+}
+
+/** False for a replica whose first sync did not end, or whose index an earlier build made. */
+export const hasInsideItems = (db: ZoteroDatabase): boolean =>
+  db.get(tablePresent({ name: PAPER_TEXTS.ends })) !== undefined;
 
 export function searchNewest(
   db: ZoteroDatabase,

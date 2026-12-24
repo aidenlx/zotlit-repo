@@ -2,9 +2,10 @@ import type { DatabaseSync } from "node:sqlite";
 
 import { Effect } from "effect";
 
+import type { WordLengths } from "@zotlit/db/search/limits";
 import {
-  PAPER_START,
-  TEXT_START,
+  PAPER_LENGTHS,
+  textLengths,
   UNIT_PREFIX_OR_TERMS,
   UNIT_WINDOW,
 } from "@zotlit/db/search/limits";
@@ -83,6 +84,7 @@ const unitField = (field: SearchField, text: string): UnitField => ({
 interface Phrase {
   readonly tokens: readonly string[];
   readonly prefix: boolean;
+  readonly inside: boolean;
 }
 
 function places(
@@ -103,10 +105,26 @@ function places(
   return found;
 }
 
+function placesInside(
+  { tokens: field }: UnitField,
+  { tokens, inside }: Phrase,
+): MatchRange[] {
+  const [word] = tokens;
+  if (!inside || word === undefined) return [];
+  return field.flatMap(({ term, start }) =>
+    Array.from({ length: term.length }, (_, at) => at)
+      .filter((at) => at > 0 && term.startsWith(word, at))
+      .map((at): MatchRange => [start + at, start + at + word.length]),
+  );
+}
+
 const holds = (field: UnitField, phrase: Phrase): boolean =>
   places(field, phrase).length > 0;
 
-function phrasesOf(groups: readonly SearchGroup[], start: number) {
+const holdsInside = (field: UnitField, phrase: Phrase): boolean =>
+  placesInside(field, phrase).length > 0;
+
+function phrasesOf(groups: readonly SearchGroup[], lengths: WordLengths) {
   const phrases = groups
     .flatMap((group, place) => group.map((term) => ({ term, group: place })))
     .map(({ term, group }) => ({
@@ -125,41 +143,47 @@ function phrasesOf(groups: readonly SearchGroup[], start: number) {
     grouped.flatMap((group) => (group.length > 1 ? group : [])).length <=
     UNIT_PREFIX_OR_TERMS;
   const positive = grouped.map((group) =>
-    group.map(({ term, tokens }) => ({
-      tokens,
-      prefix:
-        fewOrTerms &&
-        !term.quoted &&
-        Array.from(tokens.at(-1)!).length >= start,
-    })),
+    group.map(({ term, tokens }) => {
+      const letters = Array.from(tokens.at(-1)!).length;
+      const partial = fewOrTerms && !term.quoted;
+      return {
+        tokens,
+        prefix: partial && letters >= lengths.start,
+        inside: partial && tokens.length === 1 && letters >= lengths.inside,
+      };
+    }),
   );
   const excluded = phrases
     .filter(({ term }) => term.excluded)
-    .map(({ tokens }) => ({ tokens, prefix: false }));
+    .map(({ tokens }) => ({ tokens, prefix: false, inside: false }));
   return { positive, excluded };
 }
 
-const phrasesByKind = (groups: readonly SearchGroup[], textStart: number) => {
-  const ofPaper = phrasesOf(groups, PAPER_START);
-  const ofText = phrasesOf(groups, textStart);
+const phrasesByKind = (groups: readonly SearchGroup[], textStart?: number) => {
+  const ofPaper = phrasesOf(groups, PAPER_LENGTHS);
+  const ofText = phrasesOf(groups, textLengths(textStart));
   return (kind: SearchKind) => (kind === "item" ? ofPaper : ofText);
 };
 
-function matcher(groups: readonly SearchGroup[], textStart: number) {
+type Hold = (field: UnitField, phrase: Phrase) => boolean;
+
+function matcher(groups: readonly SearchGroup[], textStart?: number) {
   const phrases = phrasesByKind(groups, textStart);
-  return (unit: SearchUnit): boolean => {
+  return (unit: SearchUnit): "words" | "inside" | null => {
     const { positive, excluded } = phrases(unit.kind);
-    return (
-      positive.length > 0 &&
-      positive.every((group) =>
-        group.some((phrase) =>
-          unit.fields.some((field) => holds(field, phrase)),
-        ),
-      ) &&
-      !excluded.some((phrase) =>
-        unit.fields.some((field) => holds(field, phrase)),
-      )
-    );
+    const held = (phrase: Phrase, hold: Hold) =>
+      unit.fields.some((field) => hold(field, phrase));
+    const each = (hold: Hold) =>
+      positive.every((group) => group.some((phrase) => held(phrase, hold)));
+    if (
+      positive.length === 0 ||
+      excluded.some((phrase) => held(phrase, holds))
+    )
+      return null;
+    if (each(holds)) return "words";
+    return each((field, phrase) => holds(field, phrase) || holdsInside(field, phrase))
+      ? "inside"
+      : null;
   };
 }
 
@@ -356,7 +380,7 @@ const KIND_ORDER: Readonly<Record<SearchKind, number>> = Object.fromEntries(
 export function searchModel(
   sqlite: DatabaseSync,
   {
-    textStart = TEXT_START,
+    textStart,
     window = UNIT_WINDOW,
     states = {},
   }: SearchModelOptions = {},
@@ -378,13 +402,13 @@ export function searchModel(
       [unit.itemID, unit.attachmentID, unit.parentItemID].every(
         (itemID) => itemID === null || !trashed.has(itemID),
       );
+    const shown = (unit: SearchUnit) => visible(unit) && passes(unit);
     const units = readSearchUnits(sqlite).filter(
       (unit) =>
         kinds.includes(unit.kind) && libraryIDs.includes(unit.libraryID),
     );
     const indexes = searchIndexes(kinds)
       .filter((index) => index !== "pages")
-      .filter((index) => cursor === undefined || cursor[index] !== undefined)
       .map((index) => {
         const state = states[index] ?? { _tag: "Ready", updating: false };
         const from = index === "items" ? cursor?.items : cursor?.units?.below;
@@ -392,19 +416,23 @@ export function searchModel(
           indexedThrough(sqlite, state),
           (from ?? Infinity) - 1,
         );
-        const found = units
+        const papers =
+          state._tag === "Ready" && within ? new Set(within) : null;
+        const inIndex = units
           .filter(
             (unit) =>
               (unit.kind === "item") === (index === "items") &&
-              unit.itemID <= through &&
-              matches(unit),
+              unit.itemID <= indexedThrough(sqlite, state) &&
+              (papers?.has(unit.parentItemID) ?? true),
           )
           .sort((a, b) => b.itemID - a.itemID);
-        const papers =
-          state._tag === "Ready" && within ? new Set(within) : null;
-        const read = papers
-          ? found.filter((unit) => papers.has(unit.parentItemID))
-          : found.slice(0, window);
+        const found =
+          cursor !== undefined && cursor[index] === undefined
+            ? []
+            : inIndex.filter(
+                (unit) => unit.itemID <= through && matches(unit) === "words",
+              );
+        const read = papers ? found : found.slice(0, window);
         const more = !papers && found.length > window;
         const next: SearchCursor =
           !more
@@ -420,13 +448,16 @@ export function searchModel(
         return {
           index,
           coverage: { index, state, cut: more },
-          hits: read.filter((unit) => visible(unit) && passes(unit)),
+          hits: read.filter(shown),
+          inside: inIndex.filter(
+            (unit) => shown(unit) && matches(unit) === "inside",
+          ),
+          room: papers ? Infinity : window - read.length,
           next,
         };
       });
-    const hits: SearchHit[] = indexes
-      .flatMap((index) => index.hits)
-      .sort((a, b) => {
+    const inOrder = (found: readonly SearchUnit[]): SearchHit[] => found
+      .toSorted((a, b) => {
         if (a.kind !== b.kind) return KIND_ORDER[a.kind] - KIND_ORDER[b.kind];
         if (a.key !== b.key) return a.key < b.key ? -1 : 1;
         return (
@@ -438,10 +469,26 @@ export function searchModel(
       (cursor, index) => ({ ...cursor, ...index.next }),
       {},
     );
+    const last = Object.keys(next).length === 0;
+    const canBeInside = [PAPER_LENGTHS, textLengths(textStart)].map((lengths) => phrasesOf(terms, lengths).positive.flat().some(({ inside }) => inside));
     return {
-      hits,
-      indexes: indexes.map((index) => index.coverage),
-      next: Object.keys(next).length === 0 ? null : next,
+      hits: [
+        ...inOrder(indexes.flatMap((index) => index.hits)),
+        ...(last
+          ? inOrder(
+              indexes.flatMap(({ inside, room }) => inside.slice(0, room)),
+            ).map((hit) => ({ ...hit, inside: true as const }))
+          : []),
+      ],
+      indexes: indexes.map(({ index, coverage, inside, room }) => ({
+        ...coverage,
+        cut:
+          coverage.cut ||
+          (last
+            ? inside.length > room
+            : canBeInside[index === "items" ? 0 : 1]!),
+      })),
+      next: last ? null : next,
     };
   };
   return {
@@ -512,7 +559,10 @@ export function searchModel(
                       ranges: joined(
                         phrases(kind)
                           .positive.flat()
-                          .flatMap((phrase) => places(field, phrase)),
+                          .flatMap((phrase) => [
+                            ...places(field, phrase),
+                            ...placesInside(field, phrase),
+                          ]),
                       ),
                     },
                   ],

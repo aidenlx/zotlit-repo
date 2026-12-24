@@ -19,6 +19,9 @@ const OPENED_WORD = "hard";
 const PDF = ATTACHMENTS.find(({ itemID }) => itemID === OPENED.parentItemID)!;
 const PAPER = ITEMS.find(({ itemID }) => itemID === PDF.parentItemID)!;
 
+/** Letters inside "visualization", a word of the text of this annotation. */
+const INSIDE_WORD = { text: "sualiz", annotation: "K3JRFLFQ" };
+
 /** A word that only the body of the PDF has, on this page of it. */
 const PDF_WORD = { text: "networks", page: 7 };
 
@@ -142,6 +145,21 @@ describe("Search View", () => {
     expect(await landedAt(OPENED.key)).toEqual({
       page: 1,
       selected: [OPENED.key],
+      attachment: PDF.key,
+    });
+  }, 180_000);
+
+  it("finds a paper by letters inside a word of an annotation, and opens the annotation", async () => {
+    await using cleanup = new AsyncDisposableStack();
+    cleanup.defer(closeViews);
+    await searchFor(INSIDE_WORD.text);
+    await newReader(cleanup);
+    await walk.click(run.vaultId, {
+      sel: '[data-search-hit="annotation"]',
+      within: PAPER_ROW,
+    });
+    expect(await landedAt(INSIDE_WORD.annotation)).toMatchObject({
+      selected: [INSIDE_WORD.annotation],
       attachment: PDF.key,
     });
   }, 180_000);

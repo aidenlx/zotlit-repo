@@ -27,6 +27,7 @@ import {
   settleTexts,
   syncAttachments,
 } from "@zotlit/db/pdf-text";
+import { UNIT_WINDOW } from "@zotlit/db/search/limits";
 import { hostLibrary } from "@zotlit/search-tokenizer/libraries.ts";
 
 import { layerPdfTexts } from "./pdf-texts.ts";
@@ -884,6 +885,94 @@ describe.skipIf(LIBRARY === null)("the text of the PDFs", () => {
           { pageIndex: 0 },
         ]);
         expect(indexes[0]!.cut).toBe(false);
+      },
+      Effect.provide(layerWindow(SEED)),
+    ),
+  );
+
+  const DIGIT_WORDS = [
+    "oak",
+    "elm",
+    "ash",
+    "fir",
+    "yew",
+    "box",
+    "bay",
+    "fig",
+    "gum",
+    "nut",
+  ];
+
+  const keepLines = Effect.fnUntraced(function* (
+    file: PdfTextFile,
+    lines: readonly string[],
+  ) {
+    const texts = yield* PdfTexts;
+    yield* texts.keep(file, {
+      parts: encodeRecord(printedRecord(lines.map((line) => [line]))),
+      pageCount: lines.length,
+      textPages: lines.length,
+    });
+  });
+
+  it.effect(
+    "gives the pages with the letters inside a word last, the PDF with the most of them first, and marks the letters",
+    Effect.fnUntraced(
+      function* () {
+        const texts = yield* PdfTexts;
+        yield* texts.library;
+        yield* keepLines(pdf(11, "PDF00001", "paper"), [
+          "One paleoglacier.",
+          "A page of other words.",
+          "The glacier line.",
+        ]);
+        yield* keepLines(pdf(12, "PDF00002", "book"), [
+          "A preglacial valley.",
+          "A page of more words.",
+          "Two subglacial lakes.",
+        ]);
+        const found = yield* pagesFor("glaci");
+        expect(
+          found.map(({ key, pageIndex, marked }) => [key, pageIndex, marked]),
+        ).toEqual([
+          ["PDF00001", 2, ["glacier"]],
+          ["PDF00002", 0, ["glaci"]],
+          ["PDF00002", 2, ["glaci"]],
+          ["PDF00001", 0, ["glaci"]],
+        ]);
+      },
+      Effect.provide(layerWindow(SEED)),
+    ),
+  );
+
+  it.effect(
+    "does not look inside words when the pages with the word fill the window, and says cut",
+    Effect.fnUntraced(
+      function* () {
+        const texts = yield* PdfTexts;
+        yield* texts.library;
+        yield* keepLines(pdf(11, "PDF00001", "book"), [
+          ...Array.from(
+            { length: UNIT_WINDOW },
+            (_, page) =>
+              // A line that each page repeats is a header, and is no text.
+              `works ${Array.from(String(page), (digit) => DIGIT_WORDS[Number(digit)]).join(" ")}`,
+          ),
+          "A network.",
+        ]);
+        const found = (words: string) =>
+          texts.find({
+            ...findRequest(words, { kinds: ["page"] }),
+            otherMatchesShown: 1,
+          });
+        const full = yield* found("work");
+        expect(full).toMatchObject({
+          hits: [{ unlisted: UNIT_WINDOW - 1 }],
+          indexes: [{ cut: true }],
+        });
+        expect(full.hits).toHaveLength(1);
+        const quoted = yield* found('"works"');
+        expect(quoted.indexes).toMatchObject([{ cut: false }]);
       },
       Effect.provide(layerWindow(SEED)),
     ),

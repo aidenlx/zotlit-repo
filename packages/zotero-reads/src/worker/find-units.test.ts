@@ -1271,3 +1271,161 @@ describe.skipIf(FIXTURE_LIBRARY === null)(
     );
   },
 );
+
+/** A title with a longer word that holds "figu" inside, beside two annotations with a word that starts with it. */
+const INSIDE_SEED = `${SEED}
+  update itemDataValues set value = 'Prefigured speech' where valueID = 9102;`;
+
+const SHORT_WORD_SEED = `${SEED}
+  update itemDataValues set value = 'Behaviour of rivers' where valueID = 9102;
+  update itemAnnotations set comment = 'to behave' where itemID = 243;
+  update itemAnnotations set comment = 'the BEH score' where itemID = 244;`;
+
+describe.skipIf(FIXTURE_LIBRARY === null)(
+  `the hits by letters inside a word${skip}`,
+  () => {
+    const answer = ({ hits, indexes }: FoundUnits) => ({
+      hits: hits.map(
+        ({ kind, key, inside }) => `${kind} ${key}${inside ? " inside" : ""}`,
+      ),
+      cut: indexes.map(({ cut }) => cut),
+    });
+    const answerOf = (db: ZoteroDatabase, search: string, options?: Find) =>
+      Effect.map(find(db, search, options), (found) => answer(found));
+
+    it.effect(
+      "come after each hit by a word or the start of a word, and in the order of the kinds",
+      () =>
+        Effect.gen(function* () {
+          using index = indexedFile(INSIDE_SEED);
+          expect({
+            mixed: yield* answerOf(index.db, "figu"),
+            each: yield* answerOf(index.db, "uillon"),
+          }).toEqual({
+            mixed: {
+              hits: [
+                "annotation FIGDRAW2",
+                "annotation FIGMARG2",
+                "item FIGURES2 inside",
+              ],
+              cut: [false, false],
+            },
+            each: {
+              hits: [
+                "item TWINKEY1 inside",
+                "item TWINKEY2 inside",
+                "item ZQUILL22 inside",
+                ...QUILLON.slice(3).map((hit) => `${hit} inside`),
+              ],
+              cut: [false, false],
+            },
+          });
+        }),
+    );
+
+    it.effect(
+      "fill the room that the other hits leave in the window, after the conditions of the search, and say cut past it",
+      () =>
+        Effect.gen(function* () {
+          using index = indexedFile(INSIDE_SEED);
+          expect({
+            full: yield* answerOf(index.db, "uillon", { window: 2 }),
+            colored: yield* answerOf(index.db, "uillon", {
+              window: 1,
+              hit: {
+                colors: ["#ff6666"],
+                notColors: [],
+                tags: [],
+                notTags: [],
+              },
+            }),
+          }).toEqual({
+            full: {
+              hits: [
+                "item TWINKEY1 inside",
+                "item ZQUILL22 inside",
+                "note QNOTE222 inside",
+                "abstract GAZZZZZ2 inside",
+              ],
+              cut: [true, true],
+            },
+            colored: {
+              hits: ["annotation QTEXT222 inside"],
+              cut: [false, false],
+            },
+          });
+        }),
+    );
+
+    it.effect(
+      "wait for the last window of each index, and until then each index says cut",
+      () =>
+        Effect.gen(function* () {
+          using index = indexedFile(INSIDE_SEED);
+          const first = yield* find(index.db, "figu", { window: 1 });
+          const last = yield* find(index.db, "figu", {
+            window: 1,
+            cursor: first.next!,
+          });
+          expect([first, last].map(answer)).toEqual([
+            { hits: ["annotation FIGDRAW2"], cut: [true, true] },
+            {
+              hits: ["annotation FIGMARG2", "item FIGURES2 inside"],
+              cut: [false, false],
+            },
+          ]);
+        }),
+    );
+
+    it.effect(
+      "are none in the papers of an index with no table of the word ends, and the answer is whole",
+      () =>
+        Effect.gen(function* () {
+          using index = indexedFile(INSIDE_SEED);
+          index.sqlite.exec("drop table itemEnds");
+          const found = yield* answerOf(index.db, "figu");
+          expect(found).toEqual({
+            hits: ["annotation FIGDRAW2", "annotation FIGMARG2"],
+            cut: [false, false],
+          });
+        }),
+    );
+
+    it.effect("are none across the end of one field and the next", () =>
+      Effect.gen(function* () {
+        using index = indexedFile(`${SEED}
+          update itemAnnotations set text = 'harbour charts', comment = 'tidal notes' where itemID = 244;`);
+        expect({
+          fieldsOfPaper: yield* hitsOf(index.db, "iasesam"),
+          fieldsOfAnnotation: yield* hitsOf(index.db, "artstid"),
+        }).toEqual({ fieldsOfPaper: [], fieldsOfAnnotation: [] });
+      }),
+    );
+  },
+);
+
+describe.skipIf(FIXTURE_LIBRARY === null)(
+  `the order of a search of one short word${skip}`,
+  () => {
+    it.effect(
+      "puts each hit with the whole word before a paper with only a longer word, and keeps the kinds in order from 4 letters",
+      () =>
+        Effect.gen(function* () {
+          using index = indexedFile(SHORT_WORD_SEED);
+          const found = (search: string) =>
+            Effect.map(find(index.db, search), (units) => summary(units).hits);
+          expect({
+            short: yield* found("beh"),
+            longer: yield* found("beha"),
+          }).toEqual({
+            short: [
+              "annotation FIGDRAW2",
+              "item FIGURES2",
+              "annotation FIGMARG2",
+            ],
+            longer: ["item FIGURES2", "annotation FIGMARG2"],
+          });
+        }),
+    );
+  },
+);

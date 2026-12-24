@@ -1,5 +1,6 @@
 import type { ZoteroDatabase } from "#client/database.ts";
 
+import type { Sql } from "@zotlit/sqlite";
 import { sql } from "@zotlit/sqlite";
 
 import type { SearchToken } from "./statements.ts";
@@ -110,18 +111,18 @@ export function unitTextLengths(
 function readFields(
   db: ZoteroDatabase,
   units: readonly MarkUnit[],
-  words: string,
+  forms: readonly MarkForm[],
 ): FieldRow[] {
   return db.all<FieldRow>(
     sql`${unitTexts(units)}
-      select unit, field, text, iif(field = 'pageLabel', null, zot_highlight(text, ${words})) as ranges from f`,
+      select unit, field, text, iif(field = 'pageLabel', null, ${anyRanges(sql`text`, forms)}) as ranges from f`,
   );
 }
 
 function readTermRanges(
   db: ZoteroDatabase,
   spans: readonly string[],
-  words: readonly string[],
+  forms: readonly MarkForm[],
 ): {
   readonly span: number;
   readonly term: number;
@@ -129,8 +130,8 @@ function readTermRanges(
 }[] {
   return db.all(
     sql`select span, term, ranges from (
-        select s.key as span, t.key as term, zot_highlight(s.value, t.value) as ranges
-        from json_each(${JSON.stringify(spans)}) as s cross join json_each(${JSON.stringify(words)}) as t)
+        select s.key as span, t.key as term, zot_highlight(s.value, t.value ->> 0, t.value ->> 1) as ranges
+        from json_each(${JSON.stringify(spans)}) as s cross join json_each(${JSON.stringify(forms.map(({ word, inside }) => [word, inside]))}) as t)
       where ranges <> '[]'`,
   );
 }
@@ -256,7 +257,7 @@ export function unitMarks(
   query: UnitQuery,
 ): UnitMarks[] {
   if (units.length === 0) return [];
-  const rows = readFields(db, units, allWords(markForms(query)));
+  const rows = readFields(db, units, markForms(query));
   const place = (unit: number, field: MarkField) => `${unit} ${field}`;
   const texts = new Map<string, string>();
   const pageLabels = new Map<number, string>();
@@ -290,7 +291,7 @@ export function textMarks(
 ): UnitRange[][] {
   const marked = db
     .all<{ at: number; ranges: string }>(
-      sql`select key as at, zot_highlight(value, ${allWords(markForms(query))}) as ranges
+      sql`select key as at, ${anyRanges(sql`value`, markForms(query))} as ranges
         from json_each(${JSON.stringify(texts)})`,
     )
     .map(({ at, ranges }) => ({
@@ -306,20 +307,27 @@ interface MarkForm {
   readonly word: string;
   readonly tokens: string;
   readonly prefix: boolean;
+  readonly inside: number | null;
 }
 
 const markForms = (query: UnitQuery): MarkForm[] =>
-  query.positive.flat().flatMap(({ text, tokens, prefix, joined: whole }) => [
-    {
-      word: text.replaceAll(WHITESPACE, RUN_JOINER),
-      tokens: joined(tokens),
-      prefix,
-    },
-    ...(whole === null ? [] : [{ word: whole, tokens: whole, prefix }]),
-  ]);
+  query.positive
+    .flat()
+    .flatMap(({ text, tokens, prefix, inside, joined: whole }) => [
+      {
+        word: text.replaceAll(WHITESPACE, RUN_JOINER),
+        tokens: joined(tokens),
+        prefix,
+        inside,
+      },
+      ...(whole === null
+        ? []
+        : [{ word: whole, tokens: whole, prefix, inside: null }]),
+    ]);
 
-const allWords = (forms: readonly MarkForm[]): string =>
-  forms.map(({ word }) => word).join(" ");
+/** The ranges of all forms together. With several forms, `termRanges` reads each one again in the words that have a range, because only some of them match inside a word. */
+const anyRanges = (text: Sql, forms: readonly MarkForm[]): Sql =>
+  sql`zot_highlight(${text}, ${forms.map(({ word }) => word).join(" ")}, ${forms.find(({ inside }) => inside !== null)?.inside ?? null})`;
 
 function queryRanges(
   db: ZoteroDatabase,
@@ -327,11 +335,7 @@ function queryRanges(
   marked: readonly MarkedText[],
 ): Map<string, UnitRange[]> {
   const forms = markForms(query);
-  const found = termRanges(
-    db,
-    forms.map(({ word }) => word),
-    marked,
-  );
+  const found = termRanges(db, forms, marked);
   const texts = new Map(marked.map(({ at, text }) => [at, text]));
   const markedText = ({ at, range: [start, end] }: TermRange) =>
     texts.get(at)!.slice(start, end);
@@ -367,10 +371,10 @@ interface MarkedText {
 
 function termRanges(
   db: ZoteroDatabase,
-  words: readonly string[],
+  forms: readonly MarkForm[],
   marked: readonly MarkedText[],
 ): TermRange[] {
-  if (words.length === 1)
+  if (forms.length === 1)
     return marked.flatMap(({ at, ranges }) =>
       ranges.map((range) => ({ at, term: 0, range })),
     );
@@ -384,7 +388,7 @@ function termRanges(
   return readTermRanges(
     db,
     spans.map(({ text }) => text),
-    words,
+    forms,
   ).flatMap(({ span, term, ranges }) => {
     const { at, offset } = spans[span]!;
     return (JSON.parse(ranges) as UnitRange[]).map(
