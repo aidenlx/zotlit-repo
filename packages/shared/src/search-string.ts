@@ -7,6 +7,8 @@ export const SEARCH_KEYS = [
   "type",
   "collection",
   "color",
+  "cites",
+  "citedby",
 ] as const;
 
 export type SearchKey = (typeof SEARCH_KEYS)[number];

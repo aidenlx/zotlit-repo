@@ -257,6 +257,8 @@ const SOURCES = new Set<ItemQueryReader>([
   "tag-values",
   "tag-names",
   "tag-use",
+  "citation-key-window",
+  "named-papers",
 ]);
 const CANDIDATES = new Set<ItemQueryReader>([
   "library-row-count",

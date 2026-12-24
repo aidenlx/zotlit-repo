@@ -27,6 +27,11 @@ import type { SearchKey, YearSpan } from "@zotlit/shared/search-string";
 import type { OpenPopup } from "./use-completion.ts";
 import { colorHex } from "./use-completion.ts";
 
+import { creatorsText } from "#core/creators-text.ts";
+import {
+  needsPdfText,
+  readingPdfsText,
+} from "#core/search-input/citations-text.ts";
 import { CHART } from "#core/search-input/popup.ts";
 import {
   cursorSpan,
@@ -86,6 +91,8 @@ const KEY_NOTES: { readonly [Key in SearchKey]: () => string } = {
   type: m.search_completion_key_type,
   collection: m.search_completion_key_collection,
   color: m.search_completion_key_color,
+  cites: m.search_completion_key_cites,
+  citedby: m.search_completion_key_citedby,
 };
 
 function KeyRows({ rows, cell }: CellProps & { rows: readonly KeyRow[] }) {
@@ -106,9 +113,16 @@ function KeyRows({ rows, cell }: CellProps & { rows: readonly KeyRow[] }) {
 
 function noteText({ note }: ValueRow): string | null {
   if (note === null) return null;
-  return note._tag === "Name"
-    ? note.name
-    : m.search_completion_author_names({ count: note.count });
+  switch (note._tag) {
+    case "Name":
+      return note.name;
+    case "Names":
+      return m.search_completion_author_names({ count: note.count });
+    case "Paper":
+      return [creatorsText(note.creators), note.year ?? ""]
+        .filter((part) => part !== "")
+        .join(" · ");
+  }
 }
 
 /** A note after a name. A screen reader reads the comma, so the two do not run together. */
@@ -124,6 +138,21 @@ function Note({ children }: { children: ReactNode }) {
 function ValueRows({ rows, cell }: CellProps & { rows: readonly ValueRow[] }) {
   return rows.map((row) => {
     const note = noteText(row);
+    if (row.note?._tag === "Paper")
+      return (
+        <div key={row.id} role="option" {...cell(row)} className={ROW}>
+          <span className="zt:flex zt:min-w-0 zt:flex-col zt:py-1">
+            <bdi className="zt:truncate">{row.label}</bdi>
+            {note !== "" && (
+              <>
+                <span className="zt:sr-only">, </span>
+                <bdi className={cn(NOTE, "zt:truncate")}>{note}</bdi>
+              </>
+            )}
+          </span>
+          <Count papers={row.papers} />
+        </div>
+      );
     return (
       <div key={row.id} role="option" {...cell(row)} className={ROW}>
         <span className="zt:min-w-0 zt:truncate">
@@ -544,6 +573,8 @@ function nothingText({ key, typed, rest }: ValuePlace): string {
     : m.search_completion_nothing_match({ key });
 }
 
+const PDFS_TEXT = { "no-text": needsPdfText, reading: readingPdfsText };
+
 export const popupRole = (body: PopupBody) =>
   body._tag === "Collections" && body.tree ? "tree" : "listbox";
 
@@ -597,7 +628,10 @@ export function CompletionPopup({
       case "Failed":
         return line(m.search_completion_failed());
       case "Nothing":
-        return place._tag === "Value" && line(nothingText(place));
+        return (
+          place._tag === "Value" &&
+          line(body.pdfs ? PDFS_TEXT[body.pdfs]() : nothingText(place))
+        );
       case "Values":
         return <ValueRows rows={body.rows} cell={cell} />;
       case "Collections":

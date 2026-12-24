@@ -119,6 +119,7 @@ exports[`the examples of the search topic on the Fixture with search indexes > e
   "obsidian zotlit:query from=annotations search='color:yellow figure' fields='text,colorName' => 2G7A4A3L ADY8P65X",
   "obsidian zotlit:query from=annotations search='tag:figure audiences' fields='comment,tags' => 2G7A4A3L",
   "obsidian zotlit:query search='tag:visualization type:journalArticle' fields='title,itemType' => RUGIER24 DMRGRART",
+  "obsidian zotlit:query search=visualization fields='title,citationKey' => RUGIER24 DMRGRART",
   "obsidian zotlit:query from=annotations search='significance OR power' fields='text,matches,matchCount' => 475YANAK N5HVBIDP",
   "obsidian zotlit:query search=visualization sort=-date fields='title,date' => DMRGRART RUGIER24",
   "obsidian zotlit:query filter='tags.filter(value.icontains("visual")).length > 0' group='tags[].name' fields='[]' limit=1 => DMRGRART DMRGRART",

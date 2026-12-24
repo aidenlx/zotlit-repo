@@ -31,6 +31,7 @@ import { deflateRawSync, inflateRawSync } from "node:zlib";
 import type { ZoteroDatabase, ZoteroWriteDatabase } from "@zotlit/db";
 import {
   getAttachmentByKey,
+  getItemDisplayRefsByIDs,
   getItemIDsByKey,
   getLibraries,
   getPagesOfPapers,
@@ -45,6 +46,7 @@ import { parseItemDate } from "@zotlit/db/domain";
 import type {
   CitableLibrary,
   CitingPaperPdf,
+  OnePaper,
   PaperCopies,
   PageMarks,
   PdfCounter,
@@ -54,6 +56,7 @@ import type {
 } from "@zotlit/db/pdf-text";
 import {
   citationMarks,
+  citedItemsOf,
   citingPdfsOf,
   copiesOf,
   deletePdfTexts,
@@ -67,6 +70,7 @@ import {
   matchingPages,
   openPdfTextStore,
   pageMarks,
+  papersCitedBy,
   papersCiting,
   pdfCounter,
   readCitableLibrary,
@@ -77,6 +81,7 @@ import {
   storedParts,
   storedText,
   textsOfPart,
+  textsOfPdfsOf,
 } from "@zotlit/db/pdf-text";
 import type { UnitQuery } from "@zotlit/db/search";
 import {
@@ -87,12 +92,15 @@ import {
 } from "@zotlit/db/search";
 import { TEXT_START } from "@zotlit/db/search/limits";
 import type {
+  CitationsRequest,
+  FoundCitations,
   MarksRequest,
   SearchIndexState,
   SearchRequest,
   UnitMarks,
+  UnreadPaper,
 } from "@zotlit/item-query";
-import { foundNothing } from "@zotlit/item-query";
+import { foundNothing, NO_PDF_TEXT, noCitations } from "@zotlit/item-query";
 import { withLogCategory } from "@zotlit/plugin-kernel/worker/effect-log-category.ts";
 import { failureFacts } from "@zotlit/shared/log-text";
 import { formatIndexedKey, parseIndexedKey } from "@zotlit/zotero-types/keys";
@@ -108,7 +116,7 @@ import {
   NO_PAGE_MARKS,
   PdfTexts,
 } from "#worker/pdf-texts.ts";
-import { indexFailed } from "#worker/unit-search.ts";
+import { citationsFailed, indexFailed } from "#worker/unit-search.ts";
 
 /** Another window can write to the store. In a file that has tables, the vacuum mode has an effect only after a `vacuum`. */
 const PRAGMAS = `
@@ -148,6 +156,11 @@ function openStore(config: FileReadsConfig): Store | null {
     sqlite.close();
     throw cause;
   }
+}
+
+interface PapersInLibraries {
+  readonly papers: readonly string[];
+  readonly libraryIDs: readonly number[];
 }
 
 const storeBytes = (path: string): number =>
@@ -365,7 +378,9 @@ export const layerPdfTexts = (initial: FileReadsConfig | null): PdfTextsLayer =>
         const files =
           within === undefined
             ? null
-            : yield* read(client, (c) => getPdfsOfPapers(c, within));
+            : yield* read(client, (c) =>
+                getPdfsOfPapers(c, within).map(({ itemID }) => itemID),
+              );
         // Before the rows: a text that is indexed between the two reads must not make short rows look complete.
         const counts = yield* onStore(held, () =>
           typeof reading === "object"
@@ -475,26 +490,33 @@ export const layerPdfTexts = (initial: FileReadsConfig | null): PdfTextsLayer =>
         return copies;
       });
 
-      const citingPdfs = Effect.fnUntraced(function* (
-        held: Store,
-        client: ZoteroDatabase,
-        {
-          scope,
-          papers,
-        }: {
-          readonly scope: LibraryScope | null;
-          readonly papers: readonly string[];
-        },
-      ): Effect.fn.Return<
-        Map<string, readonly CitingPaperPdf[]>,
-        DbUnavailable
-      > {
-        const sourceID = yield* sourceIDOf(client);
-        const items = yield* read(client, (c) =>
+      const itemIDsOf = (client: ZoteroDatabase, papers: readonly string[]) =>
+        read(client, (c) =>
           rowsByIndexedKey(keyTargets(c, papers), (libraryID, keys) =>
             getItemIDsByKey(c, libraryID, keys),
           ),
         );
+
+      const libraryIDsOf = (
+        client: ZoteroDatabase,
+        scope: LibraryScope | null,
+      ) =>
+        read(client, (c) =>
+          resolveLibraryScope(getLibraries(c), scope).available.map(
+            ({ libraryID }) => libraryID,
+          ),
+        );
+
+      const citingPdfs = Effect.fnUntraced(function* (
+        held: Store,
+        client: ZoteroDatabase,
+        { papers, libraryIDs }: PapersInLibraries,
+      ): Effect.fn.Return<
+        Map<string, readonly OnePaper<CitingPaperPdf>[]>,
+        DbUnavailable
+      > {
+        const sourceID = yield* sourceIDOf(client);
+        const items = yield* itemIDsOf(client, papers);
         const copies = yield* paperCopies(client);
         const citedItemIDs = new Set(
           [...items.values()].flatMap(({ itemID }) => copiesOf(copies, itemID)),
@@ -508,10 +530,7 @@ export const layerPdfTexts = (initial: FileReadsConfig | null): PdfTextsLayer =>
         const paperOfPdf = yield* read(client, (c) =>
           getPapersOfHits(c, {
             attachments: uniquePdfs,
-            libraryIDs: resolveLibraryScope(
-              getLibraries(c),
-              scope,
-            ).available.map(({ libraryID }) => libraryID),
+            libraryIDs,
             hit: null,
           }),
         );
@@ -524,18 +543,181 @@ export const layerPdfTexts = (initial: FileReadsConfig | null): PdfTextsLayer =>
         );
       });
 
-      const citingPaperCounts = Effect.fnUntraced(function* (
-        request: Parameters<typeof citingPdfs>[2],
-      ): Effect.fn.Return<CitingPaperCounts, DbUnavailable, Scope.Scope> {
+      const pdfsByPaper = Effect.fnUntraced(function* (
+        held: Store,
+        client: ZoteroDatabase,
+        {
+          paperIDs,
+          libraryIDs,
+        }: {
+          readonly paperIDs: readonly number[];
+          readonly libraryIDs: readonly number[];
+        },
+      ) {
+        const sourceID = yield* sourceIDOf(client);
+        const everywhere = yield* read(client, (c) =>
+          getPdfsOfPapers(c, paperIDs),
+        );
+        const pdfs = everywhere.filter(({ libraryID }) =>
+          libraryIDs.includes(libraryID),
+        );
+        const stored = yield* onStore(held, (db) =>
+          textsOfPdfsOf(
+            db,
+            sourceID,
+            pdfs.map(({ itemID }) => itemID),
+          ),
+        );
+        const texts = new Map(stored.map((text) => [text.itemID, text]));
+        return Map.groupBy(
+          pdfs.map((pdf) => {
+            const text = texts.get(pdf.itemID);
+            return { ...pdf, text: text?.key === pdf.key ? text : null };
+          }),
+          ({ paperID }) => paperID,
+        );
+      });
+
+      const citedPapers = Effect.fnUntraced(function* (
+        held: Store,
+        client: ZoteroDatabase,
+        { papers, libraryIDs }: PapersInLibraries,
+      ) {
+        const sourceID = yield* sourceIDOf(client);
+        const items = yield* itemIDsOf(client, papers);
+        const copies = yield* paperCopies(client);
+        const withCopies = (itemIDs: Iterable<number>) => [
+          ...new Set(
+            Array.from(itemIDs).flatMap((itemID) => copiesOf(copies, itemID)),
+          ),
+        ];
+        const pdfsOf = yield* pdfsByPaper(held, client, {
+          paperIDs: withCopies(
+            Array.from(items.values(), ({ itemID }) => itemID),
+          ),
+          libraryIDs,
+        });
+        const readPdfs = [...pdfsOf.values()].flatMap((pdfs) =>
+          pdfs.flatMap(({ text }) => (text ? [text.itemID] : [])),
+        );
+        const citedItems = yield* onStore(held, (db) =>
+          citedItemsOf(db, sourceID, readPdfs),
+        );
+        const cited = Map.groupBy(citedItems, ({ itemID }) => itemID);
+        const citedPdfs = yield* pdfsByPaper(held, client, {
+          paperIDs: withCopies(
+            citedItems.map(({ citedItemID }) => citedItemID),
+          ),
+          libraryIDs,
+        });
+        const found = new Map<string, readonly OnePaper<number>[]>();
+        const unread = new Map<string, UnreadPaper>();
+        for (const [indexedKey, { itemID }] of items) {
+          const pdfs = copiesOf(copies, itemID).flatMap(
+            (copy) => pdfsOf.get(copy) ?? [],
+          );
+          if (!pdfs.some(({ text }) => text !== null && text.textPages > 0))
+            unread.set(indexedKey, pdfs.length === 0 ? "no-pdf" : "no-text");
+          const citedItemIDs = new Set(
+            pdfs.flatMap((pdf) =>
+              (cited.get(pdf.itemID) ?? []).map(
+                ({ citedItemID }) => citedItemID,
+              ),
+            ),
+          );
+          found.set(
+            indexedKey,
+            papersCitedBy(itemID, {
+              cited: [...citedItemIDs],
+              copies,
+              textsOf: (copy) =>
+                (citedPdfs.get(copy) ?? []).flatMap(({ text }) =>
+                  text === null ? [] : [text.textID],
+                ),
+            }),
+          );
+        }
+        return { found, unread };
+      });
+
+      const citationsSettled = (client: ZoteroDatabase) =>
+        !readsPdfs() &&
+        lastCitationSearch?.client === client &&
+        lastCitationSearch.textsRevision === textsRevision;
+
+      const citations = Effect.fnUntraced(function* ({
+        direction,
+        papers,
+        libraryIDs,
+      }: CitationsRequest): Effect.fn.Return<
+        FoundCitations,
+        DbUnavailable,
+        Scope.Scope
+      > {
+        const held = yield* madeStore;
+        if (held === null) return noCitations(NO_PDF_TEXT);
+        const client = yield* connection.borrow;
+        // The reading is off, and nobody read a PDF of this source, or a person deleted the texts.
+        if (reading === "none") {
+          const sourceID = yield* sourceIDOf(client);
+          const { searchable, unindexed } = held.counts.stored(sourceID);
+          if (searchable + unindexed === 0) return noCitations(NO_PDF_TEXT);
+        }
+        // Before the papers: a search for citations that ends between the two must not make an old answer look complete.
+        const updating = !citationsSettled(client);
+        const request = { papers, libraryIDs };
+        const {
+          found,
+          unread,
+        }: {
+          readonly found: ReadonlyMap<string, readonly OnePaper<unknown>[]>;
+          readonly unread: FoundCitations["unread"];
+        } =
+          direction === "citing"
+            ? {
+                found: yield* citingPdfs(held, client, request),
+                unread: new Map(),
+              }
+            : yield* citedPapers(held, client, request);
+        const items = yield* read(client, (c) =>
+          getItemDisplayRefsByIDs(
+            c,
+            [...found.values()].flat().flatMap(({ itemIDs }) => itemIDs),
+          ),
+        );
+        const keysOf = ({ itemIDs }: OnePaper<unknown>) =>
+          itemIDs.flatMap((itemID) => {
+            const item = items.get(itemID);
+            return item && libraryIDs.includes(item.libraryID)
+              ? [item.indexedKey]
+              : [];
+          });
+        return {
+          papers: new Map(
+            Array.from(found, ([indexedKey, others]) => [
+              indexedKey,
+              others.map(keysOf).filter(({ length }) => length > 0),
+            ]),
+          ),
+          unread,
+          state: { _tag: "Ready", updating },
+        };
+      }, Effect.scoped);
+
+      const citingPaperCounts = Effect.fnUntraced(function* ({
+        scope,
+        papers,
+      }: {
+        readonly scope: LibraryScope | null;
+        readonly papers: readonly string[];
+      }): Effect.fn.Return<CitingPaperCounts, DbUnavailable, Scope.Scope> {
         const held = yield* madeStore;
         if (held === null) return NO_CITING_PAPERS;
         const client = yield* connection.borrow;
         // Before the counts: a search for citations that ends between the two must not make old counts look complete.
-        const settled =
-          !readsPdfs() &&
-          lastCitationSearch?.client === client &&
-          lastCitationSearch.textsRevision === textsRevision;
-        const citing = yield* citingPdfs(held, client, request);
+        const settled = citationsSettled(client);
+        const libraryIDs = yield* libraryIDsOf(client, scope);
+        const citing = yield* citingPdfs(held, client, { papers, libraryIDs });
         return {
           counts: new Map(
             Array.from(citing, ([key, { length }]) => [key, length]),
@@ -554,9 +736,13 @@ export const layerPdfTexts = (initial: FileReadsConfig | null): PdfTextsLayer =>
         const held = yield* madeStore;
         if (held === null) return [];
         const client = yield* connection.borrow;
-        const request = { scope, papers: [paper] };
-        const pdfs = (yield* citingPdfs(held, client, request)).get(paper);
-        if (pdfs === undefined) return [];
+        const libraryIDs = yield* libraryIDsOf(client, scope);
+        const citing = yield* citingPdfs(held, client, {
+          papers: [paper],
+          libraryIDs,
+        });
+        const pdfs = (citing.get(paper) ?? []).map(({ first }) => first);
+        if (pdfs.length === 0) return [];
         const { items, fields } = yield* read(client, (c) => ({
           items: new Map(
             getSearchHitItems(
@@ -831,6 +1017,11 @@ export const layerPdfTexts = (initial: FileReadsConfig | null): PdfTextsLayer =>
           citingPaperCounts,
         ),
         citingPapers: Effect.fn("PdfTexts.citingPapers")(citingPapers),
+        citations: Effect.fn("PdfTexts.citations")((request) =>
+          citations(request).pipe(
+            Effect.catch((error) => citationsFailed(error)),
+          ),
+        ),
         configure: Effect.fn("PdfTexts.configure")(function* (
           next: ReadsConfig,
         ) {

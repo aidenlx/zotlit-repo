@@ -84,6 +84,20 @@ const KEYS: Readonly<Record<SearchKey, KeySchema>> = {
     description:
       "The color of the annotation: a color name of ZotLit or a hex value with or without #.",
   },
+  cites: {
+    list: false,
+    forms: ["cites:<citation key>", "cites:<Zotero item key>"],
+    values: null,
+    description:
+      "The papers of the library whose PDF cites this paper. The value is its whole citation key or its Zotero item key; letter case does not count.",
+  },
+  citedby: {
+    list: false,
+    forms: ["citedby:<citation key>", "citedby:<Zotero item key>"],
+    values: null,
+    description:
+      "The papers of the library that the PDF of this paper cites. The value is its whole citation key or its Zotero item key; letter case does not count.",
+  },
 };
 
 export const SEARCH_SCHEMA = {

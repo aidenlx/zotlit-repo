@@ -4,12 +4,15 @@ import {
   readCollectionPaths,
   readFieldVocabulary,
   readNamedCreators,
+  readNamedPapers,
   readUsedTagNames,
 } from "@zotlit/db/item-query";
 import type { CollectionPaths, FieldVocabulary } from "@zotlit/db/item-query";
 import { searchFold } from "@zotlit/shared/search-fold";
+import { formatIndexedKey, parseIndexedKey } from "@zotlit/zotero-types/keys";
 
 import type { CandidateSources } from "./candidate-plan.ts";
+import type { NamedPaper } from "./citation-conditions.ts";
 import { customFieldError, missingCustomField } from "./custom-field-uses.ts";
 import { fullName } from "./fields.ts";
 import { asciiNameWords, isNamed } from "./filter-functions.ts";
@@ -17,7 +20,10 @@ import type { FormulaSourceCheck } from "./formulas.ts";
 import type { LoadRequest } from "./record-loader.ts";
 import type { ItemQueryRequest, TargetLibrary } from "./request.ts";
 import type { SearchVocabulary } from "./search-conditions.ts";
+import { ItemQuerySearch, NO_PDF_TEXT, noCitations } from "./search.ts";
 import { ItemQueryTuning } from "./tuning.ts";
+
+const ITEM_KEY_LENGTH = 8;
 
 export const openQuerySources = Effect.sync(() => {
   let fields: FieldVocabulary | undefined;
@@ -94,6 +100,53 @@ export const openQuerySources = Effect.sync(() => {
           scanPageSize,
         );
         return new Set(values.filter((_, index) => used[index]));
+      }),
+    papers: (folded) =>
+      Effect.gen(function* () {
+        const itemKeys = [...folded].flatMap((text) => {
+          const parsed = parseIndexedKey(
+            text.slice(0, ITEM_KEY_LENGTH).toUpperCase() +
+              text.slice(ITEM_KEY_LENGTH),
+          );
+          return parsed ? [{ text, ...parsed }] : [];
+        });
+        const papers = yield* readNamedPapers(libraries, {
+          keys: itemKeys.map(({ key }) => key),
+          isNamed: (citationKey) => folded.has(searchFold(citationKey)),
+        });
+        const named = new Map<string, NamedPaper[]>();
+        for (const { libraryID, key, title, citationKey } of papers) {
+          const { groupID } = libraries.find(
+            (library) => library.libraryID === libraryID,
+          )!;
+          const texts = new Set([
+            ...(citationKey === null ? [] : [searchFold(citationKey)]),
+            ...itemKeys.flatMap((typed) =>
+              typed.key === key &&
+              (typed.groupID === null || typed.groupID === groupID)
+                ? [typed.text]
+                : [],
+            ),
+          ]);
+          for (const text of texts) {
+            const known = named.get(text) ?? [];
+            named.set(text, [
+              ...known,
+              { indexedKey: formatIndexedKey(key, groupID), title },
+            ]);
+          }
+        }
+        return named;
+      }),
+    citations: (request) =>
+      Effect.gen(function* () {
+        const port = yield* ItemQuerySearch;
+        return port
+          ? yield* port.citations({
+              ...request,
+              libraryIDs: libraries.map(({ libraryID }) => libraryID),
+            })
+          : noCitations(NO_PDF_TEXT);
       }),
   });
   const sources = {

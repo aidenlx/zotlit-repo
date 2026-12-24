@@ -6,6 +6,7 @@ import type {
   QuerySearch,
   QuerySummary,
   SearchIndexCoverage,
+  UnreadPaper,
 } from "@zotlit/item-query";
 import {
   COMPARISON,
@@ -203,6 +204,7 @@ const INDEX_NAMES: Readonly<Record<SearchIndexCoverage["index"], string>> = {
   items: "the paper index",
   units: "the annotation, note and abstract index",
   pages: "the index of the PDF pages",
+  citations: "the citations in the PDFs",
 };
 
 const UNAVAILABLE: Readonly<Record<Unavailable["reason"], string>> = {
@@ -210,6 +212,7 @@ const UNAVAILABLE: Readonly<Record<Unavailable["reason"], string>> = {
     "ZotLit Resource Pack gives no search tokenizer to this device",
   "sqlite-engine": "the SQLite Engine of ZotLit Resource Pack is not available",
   index: "ZotLit could not complete the index",
+  "pdf-text": "it keeps no text of the PDFs",
 };
 
 const counted = new Intl.NumberFormat("en");
@@ -226,6 +229,14 @@ function stateWords(name: string, state: SearchIndexCoverage["state"]): string {
     case "Ready":
       return `${capitalized(name)} can lack the latest changes of the library, so a later run can find more.`;
   }
+}
+
+function citationWords(state: SearchIndexCoverage["state"]): string {
+  if (state._tag !== "Unavailable")
+    return "ZotLit still reads the PDFs or the citations in them, so a later run of cites: or citedby: can find more.";
+  return state.reason === "pdf-text"
+    ? "cites: and citedby: need the text of the PDFs, which ZotLit reads on a computer. The library that answered has none, so the search cannot tell which papers cite another."
+    : "ZotLit could not read the citations in the PDFs, so the search cannot tell which papers cite another.";
 }
 
 function cutWords(name: string, cut: SearchCut): string {
@@ -403,6 +414,13 @@ const UNKNOWN = {
   author: "No Target Library has a creator named",
   type: "Zotero has no item type",
   color: "ZotLit has no color named",
+  cites: "No Target Library has a paper with the citation key or item key",
+  citedby: "No Target Library has a paper with the citation key or item key",
+};
+
+const UNREAD: Readonly<Record<UnreadPaper, string>> = {
+  "no-pdf": "The paper has no PDF",
+  "no-text": "The PDF of the paper has no text that ZotLit read",
 };
 
 type BaseLine =
@@ -426,6 +444,7 @@ type BaseLine =
   | ["index-state", SearchIndexCoverage["index"], SearchIndexCoverage["state"]]
   | ["index-cut", SearchIndexCoverage["index"], SearchCut]
   | ["unknown-search-value", keyof typeof UNKNOWN, Quoted, boolean]
+  | ["unread-paper", Quoted, UnreadPaper]
   | ["operator", Hint]
   | ["condition-operator", Hint["text"]]
   | ["conditions-only"]
@@ -492,11 +511,15 @@ function render({ code, params }: Diagnostic): string {
     case "marker":
       return " ".repeat(params[0]) + "^".repeat(Math.max(1, params[1]));
     case "index-state":
-      return stateWords(INDEX_NAMES[params[0]], params[1]);
+      return params[0] === "citations"
+        ? citationWords(params[1])
+        : stateWords(INDEX_NAMES[params[0]], params[1]);
     case "index-cut":
       return cutWords(INDEX_NAMES[params[0]], params[1]);
     case "unknown-search-value":
       return `${UNKNOWN[params[0]]} ${literal(params[1])}, so ${params[2] ? "-" : ""}${params[0]}:${label(params[1])} ${params[2] ? "removes no row" : "holds for no row"}.`;
+    case "unread-paper":
+      return `${UNREAD[params[1]]}, so ZotLit cannot tell which papers citedby:${label(params[0])} finds.`;
     case "operator":
       return operator(params[0]);
     case "condition-operator":

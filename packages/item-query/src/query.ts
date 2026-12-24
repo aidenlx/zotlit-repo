@@ -56,6 +56,8 @@ export interface QuerySummary extends QueryMetadata {
   readonly totalCount?: number;
   readonly matchedCount: number;
   readonly matchedAtLeast?: true;
+  /** The papers that the conditions cites: and citedby: without - find, as `paperOfItems` gives them. Only with copies each and such a condition. */
+  readonly paperOf?: ReadonlyMap<string, string>;
 }
 
 const expressionWarnings = Effect.fnUntraced(function* (
@@ -363,14 +365,16 @@ function consumeDatasetQuery<A, E, R>(
     const rank = (item: { scan: { itemID: number } }) =>
       search?.rows.get(item.scan.itemID)?.rank ?? null;
     const vocabulary = sources.searchVocabulary(request.libraries);
+    const paperOf = plan.search?.paperOf ?? null;
+    const eachCopy = request.copies === "each";
     return yield* consumeDataset(
       {
         ...run,
         betweenRows: work?.betweenRows,
         dataset: engine,
         search,
-        searchAnswer:
-          plan.search && searchAnswer(plan.search, search?.indexes ?? []),
+        searchAnswer: plan.search && searchAnswer(plan.search),
+        paperOf: eachCopy ? null : paperOf,
         searchColumns: plan.columns.flatMap((column) =>
           column.kind === "search" ? [column.field] : [],
         ),
@@ -420,7 +424,9 @@ function consumeDatasetQuery<A, E, R>(
       },
       (summary) =>
         Effect.flatMap(markWithoutRows(summary, vocabulary), (answer) => {
-          const begun = begin(answer);
+          const begun = begin(
+            eachCopy && paperOf ? { ...answer, paperOf } : answer,
+          );
           return work?.uncounted?.(begun) ?? begun;
         }),
     );

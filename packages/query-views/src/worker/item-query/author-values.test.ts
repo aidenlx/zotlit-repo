@@ -21,7 +21,7 @@ const PAPERS: readonly (readonly CreatorName[])[] = [
 
 it("gives each value with the papers and the names that a search for it finds", () => {
   const index = new AuthorIndex();
-  for (const [at, names] of PAPERS.entries()) index.add(at, names);
+  for (const [at, names] of PAPERS.entries()) index.add(String(at), names);
   const { values } = index.values("", 100);
   expect(
     values.map(({ value, papers, note, mostlyOthers }) => [
