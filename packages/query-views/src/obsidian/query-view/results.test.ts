@@ -145,6 +145,7 @@ describe("formulaIssuesOf", () => {
           ranked: false,
           warnings: [],
           search: null,
+          citations: null,
           formulaIssues: shown,
         },
         failure: {
@@ -187,6 +188,7 @@ describe("a failed result snapshot", () => {
       },
     ],
     search: null,
+    citations: null,
     formulaIssues: nameDictionary([
       ["short", { message: "First run." } satisfies FormulaIssue],
     ]),

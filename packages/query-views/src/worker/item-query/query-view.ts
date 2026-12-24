@@ -6,6 +6,7 @@ import type {
   QueryContext,
   QuerySearch,
   QuerySummary,
+  SearchIndexState,
   SearchKind,
   SortSpec,
 } from "@zotlit/item-query";
@@ -65,6 +66,7 @@ export type QueryViewResult = {
   readonly libraryState?: { readonly from: string; readonly to: string };
   readonly warnings: readonly Reply<QuerySummary["warnings"][number]["code"]>[];
   readonly search?: QuerySearch;
+  readonly citations?: SearchIndexState;
   readonly citationTerms?: QuerySummary["citationTerms"];
   readonly formulaDiagnostics?: FormulaDiagnostics;
 } & (

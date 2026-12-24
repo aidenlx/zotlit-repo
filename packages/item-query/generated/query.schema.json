@@ -1448,6 +1448,15 @@
           "description": "The signal that set lastActivity: \"read\", \"note\", \"annotation\", \"added\", or \"use\" for a Use on this device."
         },
         {
+          "path": "citingPaperCount",
+          "type": "number",
+          "filter": "number",
+          "projection": true,
+          "group": true,
+          "sort": true,
+          "description": "How many papers of the Library Scope cite the paper, as ZotLit found them in the text of the PDFs. The Target Libraries do not change it. Null when it found none."
+        },
+        {
           "path": "library",
           "type": "string",
           "filter": "string",
@@ -4002,6 +4011,15 @@
           "projection": true,
           "group": true,
           "sort": false
+        },
+        {
+          "path": "item.citingPaperCount",
+          "type": "number",
+          "filter": "number",
+          "projection": true,
+          "group": true,
+          "sort": false,
+          "description": "How many papers of the Library Scope cite the paper, as ZotLit found them in the text of the PDFs. The Target Libraries do not change it. Null when it found none."
         },
         {
           "path": "item.library",
@@ -6891,6 +6909,15 @@
           "projection": true,
           "group": true,
           "sort": false
+        },
+        {
+          "path": "item.citingPaperCount",
+          "type": "number",
+          "filter": "number",
+          "projection": true,
+          "group": true,
+          "sort": false,
+          "description": "How many papers of the Library Scope cite the paper, as ZotLit found them in the text of the PDFs. The Target Libraries do not change it. Null when it found none."
         },
         {
           "path": "item.library",

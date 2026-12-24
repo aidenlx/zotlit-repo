@@ -16,43 +16,61 @@ describe("revisionAffectsRows", () => {
     {
       revision: "database",
       dataset: "annotations",
-      search: undefined,
+      request: {},
       affected: true,
     },
     {
       revision: "library-scope",
       dataset: "annotations",
-      search: undefined,
+      request: {},
       affected: true,
     },
     {
       revision: "query-data",
       dataset: "items",
-      search: undefined,
+      request: {},
       affected: true,
     },
     {
       revision: "query-data",
       dataset: "annotations",
-      search: undefined,
+      request: {},
       affected: false,
     },
     {
       revision: "search-index",
       dataset: "items",
-      search: "fennel",
+      request: { search: "fennel" },
       affected: true,
     },
     {
       revision: "search-index",
       dataset: "items",
-      search: undefined,
+      request: {},
+      affected: false,
+    },
+    {
+      revision: "citations",
+      dataset: "items",
+      request: { search: "cites:marsh2014Rivers" },
+      affected: true,
+    },
+    {
+      revision: "citations",
+      dataset: "items",
+      request: { sort: [{ field: "citingPaperCount", direction: "desc" }] },
+      affected: true,
+    },
+    {
+      revision: "citations",
+      dataset: "items",
+      request: { fields: ["title"] },
       affected: false,
     },
   ] as const)(
-    "answers $revision for $dataset with the search $search as $affected",
-    ({ revision, dataset, search, affected }) => {
-      expect(revisionAffectsRows(revision, dataset, search)).toBe(affected);
+    "answers $revision for $dataset with the request $request as $affected",
+    ({ revision, dataset, request, affected }) => {
+      expect(revisionAffectsRows(revision, dataset, request)).toBe(affected);
     },
   );
 });

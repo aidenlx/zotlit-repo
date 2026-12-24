@@ -72,6 +72,7 @@ import * as m from "@zotlit/plugin-messages/messages.ts";
 import { libraryAvailabilityRevisionAtom } from "@zotlit/plugin-services/obsidian/library-scope/atoms.ts";
 import { useUniqueId } from "@zotlit/ui";
 import {
+  citationsRevisionAtom,
   searchIndexRevisionAtom,
   zoteroRevisionAtom,
   zoteroQueryUnavailableRevisionAtom,
@@ -176,7 +177,10 @@ import {
   savedSearch,
   searchedView,
 } from "#core/query-view/typed-search.ts";
-import { searchCoverageNote } from "#core/query-view/view-search.ts";
+import {
+  citingCountNote,
+  searchCoverageNote,
+} from "#core/query-view/view-search.ts";
 import { searchFault } from "#core/search-input/fault.ts";
 import { queryRevisionAtom } from "#obsidian/item-query/atoms.ts";
 import { QueryService } from "#obsidian/item-query/service.ts";
@@ -411,7 +415,7 @@ export class QueryView extends Component implements HistorySurface {
     ViewServices
   > | null = null;
   #runRequest: string | null = null;
-  #runSearch: string | undefined;
+  #runQuery: ViewPlan["request"] | null = null;
   #shownViewName: string | null = null;
   #shownDataset: QueryFileDataset | null = null;
   #shownBinding: string | null = null;
@@ -562,7 +566,7 @@ export class QueryView extends Component implements HistorySurface {
         revisionAffectsRows(
           revision,
           this.state.getState().saved?.from,
-          this.#runSearch,
+          this.#runQuery ?? {},
         )
       )
         rerun();
@@ -576,6 +580,7 @@ export class QueryView extends Component implements HistorySurface {
       [zoteroQueryUnavailableRevisionAtom, "database"],
       [libraryAvailabilityRevisionAtom, "library-scope"],
       [searchIndexRevisionAtom, "search-index"],
+      [citationsRevisionAtom, "citations"],
     ] as const) {
       subscriptions.defer(this.registry.mount(atom));
       subscriptions.defer(this.registry.subscribe(atom, onRevision(revision)));
@@ -1021,7 +1026,7 @@ export class QueryView extends Component implements HistorySurface {
     const completion = Promise.withResolvers<void>();
     this.#settled = completion.promise;
     this.#finishRun = () => completion.resolve();
-    this.#runSearch = plan.request.search;
+    this.#runQuery = plan.request;
     this.registry.set(this.#runCommand, {
       request: plan.request,
       pass: run.pass,
@@ -1300,7 +1305,10 @@ function Warnings({ view }: { view: QueryView }) {
     s.results ? firstRowsText(s.results, searching) : null,
   );
   const search = useQueryViewState(view, (s) => s.results?.search?.search);
-  const coverage = search ? searchCoverageNote(search) : null;
+  const citations = useQueryViewState(view, (s) => s.results?.citations);
+  const coverage =
+    (search ? searchCoverageNote(search) : null) ??
+    (citations ? citingCountNote(citations) : null);
   if (
     warnings.length === 0 &&
     textWarnings.length === 0 &&

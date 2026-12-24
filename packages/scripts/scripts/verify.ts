@@ -214,7 +214,7 @@ await localSteps();
 await ciSteps();
 
 if (release) {
-  await releaseRuns();
+  await step("End-to-end Run", () => sh`pnpm e2e`);
   await step("Publish shell", () => sh`pnpm release:check-shell`);
   await step(
     "Search Tokenizer in the Resource Pack",
@@ -267,20 +267,7 @@ function xvfbRun(): string[] {
     : [];
 }
 
-async function releaseRuns(): Promise<void> {
-  await step("End-to-end Run", async () => {
-    if (ci) {
-      console.log(
-        "The Nightly End-to-end Run covers the End-to-end Run in CI; the Release PR names its last result.",
-      );
-      return;
-    }
-    await sh`pnpm e2e`;
-  });
-}
-
 function electronEnv(): { ZOTLIT_TEST_ELECTRON_PATH?: string } {
-  if (ci && !pr && !tests) return {};
   const binary = process.env.ZOTLIT_TEST_ELECTRON_PATH ?? installedElectron();
   if (binary) return { ZOTLIT_TEST_ELECTRON_PATH: binary };
   if (ci)
