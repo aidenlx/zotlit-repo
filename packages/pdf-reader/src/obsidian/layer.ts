@@ -2,6 +2,7 @@ import type {
   DocumentSource,
   ExtensionContext,
   LiveExtensions,
+  EnginePlatform,
   PdfEngine,
   PdfReader,
   ReaderExtension,
@@ -77,9 +78,8 @@ export interface Mounted extends Disposable {
 
 export interface MountedSource extends Mounted, FrontTurn {}
 
-export interface ReaderPlatform {
+export interface ReaderPlatform extends EnginePlatform {
   readonly isMobile: boolean;
-  readonly isMacOS: boolean;
   readonly isDesktopApp: boolean;
 }
 

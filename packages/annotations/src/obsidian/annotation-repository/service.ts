@@ -36,7 +36,7 @@ import { ZoteroLocalApi } from "@zotlit/plugin-services/obsidian/zotero-local-ap
 import { changed } from "@zotlit/zotero-reads/client/events.ts";
 import { ZoteroReads } from "@zotlit/zotero-reads/client/service.ts";
 
-import type { EditingCapability, WriteBackend } from "./capability.ts";
+import type { EditingCapability } from "./capability.ts";
 import type { HistoryOutcome } from "./history.ts";
 import type {
   AnnotationDraft,
@@ -240,10 +240,9 @@ export class AnnotationRepository extends Context.Service<
   AnnotationRepositoryShape
 >()("zotlit/annotation-repository/AnnotationRepository") {}
 
-export function layerAnnotationRepository(options: {
-  readonly writeBackend: WriteBackend;
-  readonly writeToken?: () => string;
-}): Layer.Layer<
+export function layerAnnotationRepository(
+  options: { readonly writeToken?: () => string } = {},
+): Layer.Layer<
   AnnotationRepository,
   never,
   ExcerptImageService | ZoteroReads | QueryClients | ZoteroLocalApi | ZoteroPref
@@ -290,7 +289,6 @@ export function layerAnnotationRepository(options: {
           publish: (event) => {
             void PubSub.publishUnsafe(bus, event);
           },
-          writeBackend: options.writeBackend,
           writeToken: options.writeToken,
           persistedExcerpt,
         },
@@ -339,9 +337,7 @@ export function layerAnnotationRepository(options: {
             ),
         ),
         capability: capability(shared).pipe(inRepository, onLayerClock),
-        probe: (options.writeBackend === null ? Effect.void : api.probe).pipe(
-          Effect.withSpan("AnnotationRepository.probe"),
-        ),
+        probe: api.probe.pipe(Effect.withSpan("AnnotationRepository.probe")),
         mutationFor: Effect.fn("AnnotationRepository.mutationFor")(
           (annotationKey) =>
             Effect.sync(() => mutationFor(shared, annotationKey)),

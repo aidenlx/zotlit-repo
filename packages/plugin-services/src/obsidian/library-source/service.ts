@@ -1297,6 +1297,10 @@ const makeLibrarySource = (
       enqueue(Effect.andThen(followKey(true), firstSync(true))),
     );
 
+    const returns = SubscriptionRef.changes(userActive).pipe(
+      Stream.dropWhile((on) => on),
+      Stream.filter((on) => on),
+    );
     const returning = yield* FiberHandle.make();
     // On Android, a page can cover Obsidian before the effect that opens it ends.
     const beforePage = (atReturn: Effect.Effect<"wait" | "done">) => {
@@ -1310,17 +1314,13 @@ const makeLibrarySource = (
           }),
         );
       });
-      const focusReturns = SubscriptionRef.changes(userActive).pipe(
-        Stream.dropWhile((on) => on),
-        Stream.filter((on) => on),
-      );
       const pageCloses = Option.match(account, {
         onNone: () => Stream.empty,
         onSome: ({ pageClosed }) => Stream.filter(pageClosed, () => !looking),
       });
       return FiberHandle.run(
         returning,
-        Stream.merge(focusReturns, pageCloses).pipe(
+        Stream.merge(returns, pageCloses).pipe(
           Stream.mapEffect(() => look),
           Stream.takeWhile((next) => next === "wait"),
           Stream.runDrain,
@@ -1492,6 +1492,7 @@ const makeLibrarySource = (
       keySecret,
       webApi,
       renewWebApi,
+      userReturns: returns,
       access: access.current,
       accessChanges: access.changes,
       checkAccess: Effect.asVoid(access.readOrSync),

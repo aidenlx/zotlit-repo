@@ -268,7 +268,7 @@ const revalidate = Effect.fnUntraced(function* (
   core: CoreState,
   attachmentKey: string,
 ) {
-  if (core.writeBackend !== null) yield* core.localApi.probe;
+  yield* core.localApi.probe;
   if ((yield* compatibleApiSource(core, attachmentKey)) === null) {
     yield* core.db.refresh.pipe(
       Effect.catch((error) =>
@@ -311,7 +311,6 @@ const editingCapability = Effect.fnUntraced(function* (
   core: CoreState,
   attachmentKey: string | null,
 ): Effect.fn.Return<EditingCapability> {
-  if (core.writeBackend === null) return { kind: "no-write-backend" };
   const serverChanged =
     attachmentKey !== null &&
     (yield* core.localApi.demandSource) &&

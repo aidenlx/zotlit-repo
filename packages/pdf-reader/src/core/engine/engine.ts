@@ -9,6 +9,7 @@ import * as Redacted from "effect/Redacted";
 import * as Schema from "effect/Schema";
 
 import {
+  FeatureTest,
   getDocument,
   PasswordException,
   PasswordResponses,
@@ -23,8 +24,18 @@ import { readerServices } from "#/core/internal/scheduler.ts";
 import { jbig2, openjpeg } from "#/generated/wasm.ts";
 import workerSource from "#/generated/worker-source.ts";
 
+export interface EnginePlatform {
+  readonly isIosApp: boolean;
+  readonly isAndroidApp: boolean;
+  /** Also true on an iPhone and an iPad, whose shortcuts use Command. */
+  readonly isMacOS: boolean;
+  readonly isWin: boolean;
+  readonly isLinux: boolean;
+}
+
 export interface PdfEngineOptions {
   readonly idPrefix: string;
+  readonly platform: EnginePlatform;
   fetchData(
     kind: "cmap" | "standard-font",
     filename: string,
@@ -299,6 +310,15 @@ function classify(cause: unknown): PdfLoadError {
 }
 
 export function createPdfEngine(options: PdfEngineOptions): PdfEngine {
+  const { platform } = options;
+  FeatureTest.setPlatform({
+    isAndroid: platform.isAndroidApp,
+    isLinux: platform.isLinux,
+    isMac: platform.isMacOS,
+    isWindows: platform.isWin,
+    isFirefox: false,
+    isChromium: !platform.isIosApp,
+  });
   const disposal = new AbortController();
   const disposed = new Promise<void>((resolve) => {
     disposal.signal.addEventListener("abort", () => resolve(), { once: true });
