@@ -1160,6 +1160,7 @@ esac
     const stored: Record<string, string> = {};
     const databases = new Set<string>();
     const laidOut: string[] = [];
+    const changed: string[] = [];
     const at = (path: string) => {
       const [vault = "", file] = path.split("/");
       return { vault, file };
@@ -1198,8 +1199,15 @@ esac
       vault: {
         getName: () => id,
         configDir: ".obsidian",
-        adapter: { exists: () => false },
+        adapter: {
+          fs: { uri: "file:///storage" },
+          basePath: id,
+          exists: () => false,
+          mkdir: (path: string) => void changed.push(path),
+        },
       },
+      loadLocalStorage: (key: string) => stored[`${id}-${key}`] ?? null,
+      plugins: { isEnabled: () => true, enabledPlugins: new Set<string>() },
       workspace: {
         layoutReady: true,
         getLayout: () => ({ type: "leaf", state: { type: `tab of ${id}` } }),
@@ -1254,6 +1262,7 @@ esac
       stored,
       databases,
       laidOut,
+      changed,
       answer: async (expression: string): Promise<unknown> => {
         try {
           return await runInContext(expression, page);
@@ -1336,6 +1345,42 @@ esac
     );
     expect(held.output()).not.toContain("are gone from the keychain");
     expect(page.laidOut).toEqual([]);
+  });
+
+  it("puts only a build that connects to the simulated Zotero of the vault", async () => {
+    const page = obsidianMobile({ Home: {} });
+    const { env } = await macWithEmulator({
+      pagePort: await answeringPage(page.answer),
+    });
+    const put = async (mainJs: string) => {
+      const build = await tempDir();
+      await writeFile(join(build, "manifest.json"), '{"id":"zotlit"}');
+      await writeFile(join(build, "main.js"), mainJs);
+      const held = await start(
+        run(
+          "--",
+          "sh",
+          "-c",
+          script("install.mjs", "put", "--vault", "Home", build),
+        ),
+        env,
+      );
+      await held.code();
+      return held.output();
+    };
+    const release = 'const api = "https://api.zotero.org";';
+    const development = `${release} load("zotlit-zotero-web-api-url");`;
+    page.stored["Home-zotlit-zotero-web-api-url"] = "http://127.0.0.1:5000";
+
+    expect(await put(release)).toContain("put apps/obsidian/dist-dev");
+    expect(page.changed).toEqual([]);
+    await put(development);
+    expect(page.changed).toEqual([".obsidian/plugins/zotlit"]);
+
+    page.changed.length = 0;
+    delete page.stored["Home-zotlit-zotero-web-api-url"];
+    await put(release);
+    expect(page.changed).toEqual([".obsidian/plugins/zotlit"]);
   });
 
   it("makes a disposable vault, and removes only that vault and its data", async () => {
