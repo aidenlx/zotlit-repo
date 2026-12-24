@@ -1327,24 +1327,61 @@ esac
   });
 
   it("names the two vaults, and leaves the tabs and names no lost secret, when a hold ends in another vault", async () => {
-    const page = obsidianMobile({ Home: {} });
+    const page = obsidianMobile({ Home: {}, Other: {} });
     const { env } = await macWithEmulator({
       pagePort: await answeringPage((expression) => {
-        if (page.stored["mobile-selected-vault"] === "ZotLitTest")
+        if (page.stored["mobile-selected-vault"] === "Other")
           page.secrets.clear();
         return page.answer(expression);
       }),
     });
+    const open = join(await tempDir(), "open.js");
+    await writeFile(
+      open,
+      `(localStorage.setItem("mobile-selected-vault", "Other"), location.reload())`,
+    );
     const held = await start(
-      run("--", "sh", "-c", script("disposable-vault.mjs", "make")),
+      run("--", "sh", "-c", script("eval.mjs", open)),
       env,
     );
-    expect(await held.code()).toBe(0);
+    await held.code();
     expect(held.output()).toContain(
-      "NOT REPAIRED: the hold began in the vault Home and ended in ZotLitTest.",
+      "NOT REPAIRED: the hold began in the vault Home and ended in Other.",
     );
     expect(held.output()).not.toContain("are gone from the keychain");
     expect(page.laidOut).toEqual([]);
+  });
+
+  it("removes the test vault that a hold leaves open, with the secrets of the test only", async () => {
+    const vaults: Record<string, Record<string, string>> = { Home: {} };
+    const page = obsidianMobile(vaults);
+    page.secrets.set("zotlit-test-of-another", "invented");
+    const { env } = await macWithEmulator({
+      pagePort: await answeringPage(page.answer),
+    });
+    const secret = join(await tempDir(), "secret.js");
+    await writeFile(
+      secret,
+      `app.secretStorage.setSecret("zotlit-test-key", "invented")`,
+    );
+    const held = await start(
+      run(
+        "--",
+        "sh",
+        "-c",
+        `${script("disposable-vault.mjs", "make")}; ${script("eval.mjs", secret)}; exit 7`,
+      ),
+      env,
+    );
+    expect(await held.code()).toBe(7);
+    expect(Object.keys(vaults)).toEqual(["Home"]);
+    expect(page.stored["mobile-selected-vault"]).toBe("Home");
+    expect([...page.secrets.keys()]).toEqual([
+      "owner-key",
+      "owner-session",
+      "zotlit-test-of-another",
+    ]);
+    expect(held.output()).not.toContain("NOT REPAIRED");
   });
 
   it("puts only a build that connects to the simulated Zotero of the vault", async () => {
@@ -1392,21 +1429,29 @@ esac
     page.stored["ZotLitTest-notes-tab"] = "theirs";
     page.databases.add("Home-cache").add("ZotLitTest-notes-cache");
     const { env } = await macWithEmulator({
-      pagePort: await answeringPage(page.answer),
+      pagePort: await answeringPage((expression) => {
+        if (page.stored["mobile-selected-vault"] === "ZotLitTest") {
+          page.stored["ZotLitTest-tab"] = "of the test";
+          page.databases.add("ZotLitTest-cache");
+        }
+        return page.answer(expression);
+      }),
     });
-    const inHold = async (command: string) => {
-      const held = await start(
-        run("--", "sh", "-c", script("disposable-vault.mjs", command)),
-        env,
+    const inHold = async (...commands: string[]) => {
+      const calls = commands.map(
+        (command) =>
+          `${script("disposable-vault.mjs", command)}; echo "${command} exits $?"`,
       );
-      return { code: await held.code(), output: held.output() };
+      const held = await start(run("--", "sh", "-c", calls.join("; ")), env);
+      await held.code();
+      return held.output();
     };
-    expect((await inHold("make")).code).toBe(0);
-    expect(page.stored["mobile-selected-vault"]).toBe("ZotLitTest");
-    expect((await inHold("make")).code).toBe(1);
-    page.stored["ZotLitTest-tab"] = "of the test";
-    page.databases.add("ZotLitTest-cache");
-    expect((await inHold("remove")).code).toBe(0);
+    const output = await inHold("make", "make", "remove");
+    expect(output.match(/\w+ exits \d/g)).toEqual([
+      "make exits 0",
+      "make exits 1",
+      "remove exits 0",
+    ]);
     expect(page.stored).toEqual({
       "mobile-selected-vault": "Home",
       "ZotLitTest-notes-tab": "theirs",
@@ -1420,8 +1465,8 @@ esac
 
     vaults.ZotLitTest = { "A note.md": "theirs" };
     const refused = await inHold("remove");
-    expect(refused.code).toBe(1);
-    expect(refused.output).toContain("has no marker");
+    expect(refused).toContain("remove exits 1");
+    expect(refused).toContain("has no marker");
     expect(vaults.ZotLitTest).toEqual({ "A note.md": "theirs" });
   });
 
@@ -1694,20 +1739,28 @@ async def webinspector_service(lockdown):
   }
 
   it("gives the page of an iPhone an expression above the message limit of its inspector in parts", async () => {
-    const dir = await tempDir();
     const inspector = await fakeInspector();
-    using held = await hold(dir, "00009999-0000FAKEIPHONE", "iPhone");
     const text = `a"b\\c${String.fromCodePoint(0xe9, 0x1f600)} `.repeat(20_000);
     const evaluation = spawn(
       "python3",
-      [join(MOBILE, "ios-eval.py"), "-", "20"],
+      [
+        "-c",
+        `import asyncio, sys, ios_page
+from pymobiledevice3.cli.webinspector import webinspector_service
+
+async def main():
+    async with webinspector_service(None) as inspector:
+        return await ios_page.settle(await ios_page.attach(inspector), sys.stdin.read(), 20)
+
+code, line = asyncio.run(main())
+print(line)
+sys.exit(code)`,
+      ],
       {
         env: {
           ...process.env,
-          PYTHONPATH: inspector,
-          TMPDIR: dir,
-          [DEVICE_DIR_ENV]: dir,
-          [DEVICE_SLOT_ENV]: held.owner.token,
+          PYTHONDONTWRITEBYTECODE: "1",
+          PYTHONPATH: [MOBILE, inspector].join(delimiter),
         },
         stdio: ["pipe", "pipe", "pipe"],
       },

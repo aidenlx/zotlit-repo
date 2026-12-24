@@ -61,8 +61,8 @@ const HANDOVER = join(
   import.meta.dirname,
   "../../../.agents/skills/obsidian-debug-mobile/scripts/handover.mjs",
 );
-/** handover.mjs ends itself after the longest path of its steps, 240 s; this ends one that a blocking call holds. A waiter that gave notice evicts a holder 2 min after its Lease, also in its end, and the next begin does an end that did not finish. */
-const HANDOVER_WATCHDOG_MS = 300_000;
+/** handover.mjs ends itself after the longest path of its steps, 550 s; this ends one that a blocking call holds. A waiter that gave notice evicts a holder 2 min after its Lease, also in its end, and the next begin does an end that did not finish. */
+const HANDOVER_WATCHDOG_MS = 600_000;
 const USBMUX_LIST = `<?xml version="1.0" encoding="UTF-8"?><plist version="1.0"><dict><key>MessageType</key><string>ListDevices</string><key>ClientVersionString</key><string>device-slot</string><key>ProgName</key><string>device-slot</string></dict></plist>`;
 
 export interface Device {

@@ -1,0 +1,296 @@
+import { execFile } from "node:child_process";
+import { existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { join, resolve } from "node:path";
+import { promisify } from "node:util";
+
+import { middleOf, readAndroidScreen } from "@zotlit/scripts/android-screen";
+import { QUERY_ALL_WINDOWS } from "@zotlit/scripts/obsidian-windows";
+
+import { putBuild } from "./builds.mjs";
+import { adb, askIos, folderOfOpenVault, heldDevice, pageJson, putFiles, relaunch, sleep, vaultPath } from "./phone.mjs";
+import { makeTestVault, removeTestVault, TEST_VAULT } from "./test-vault.mjs";
+
+const PAGE_SCREEN = "JSON.stringify({ angle: window.orientation, width: innerWidth, height: innerHeight, sides: [screen.width, screen.height].sort((a, b) => a - b), ratio: devicePixelRatio })";
+const SETTLE_MS = 2500;
+const POLL_MS = 300;
+/** The handle of a window of iPadOS, in points from its lower right corner. */
+const HANDLE = [8, 18];
+/** One call of `input` on Android takes about this long. */
+const ANDROID_STEP_MS = 40;
+const UINPUT_RANGE = 65535;
+const UINPUT_STEP_MS = 16;
+/** Android drops the events of a new input device until it has set it up. */
+const UINPUT_READY_MS = 1000;
+/** `uinput` removes its device at the end of its input, so the input stays open until the last event is through. */
+const UINPUT_END_MS = 500;
+
+/**
+ * The held phone for a script of your own. A point is [x, y] in the pixels of the page, from the top left corner of the window of Obsidian as the user sees it.
+ *
+ *   const phone = await connect();
+ *   await phone.vault();                                 opens the new, empty vault ZotLitTest, with community plugins on
+ *   const api = await phone.zotero();                    connects ZotLitTest to a simulated online library: one paper with a PDF and a highlight, or a FakeZoteroApi of your own
+ *   await phone.install("apps/resources/dist-dev", "apps/obsidian/dist-dev");   builds, in this order, into ZotLitTest
+ *   await phone.put("a.pdf", "papers/a.pdf");            a file of the Mac into ZotLitTest
+ *   await phone.until("all('[data-query-papers-row]').length");   waits for a true value of an expression, and returns it; { seconds: 60 }
+ *   await phone.relaunch();                              ends Obsidian and starts it again
+ *   await phone.eval("app.vault.getName()");             the JSON value of one expression, with no ; at its end; it can call all(<selector>)
+ *   await phone.names();                                 the names on the screen, native parts too; on iOS at most 240, and the search scrolls the page
+ *   await phone.at("[data-library-search]");             the centre of the one match in a page; it throws when that point is covered
+ *   await phone.tap("Settings");                         by name, { css }, or a point; { hold: 1300 } is a long press
+ *   await phone.drag([200, 600], [200, 200]);            from and to are a point or { css }; { hold: 800 } first rests, which selects text; { over } is its time in ms
+ *   await phone.touch([[0, 100, 300], [400, 40, 300]], [[0, 200, 300], [400, 260, 300]]);   each finger is a list of [ms, x, y]; on Android, two fingers need the full screen
+ *   await phone.shot("a.png");
+ *   await phone.turn("landscape");                       or "portrait"
+ *   await phone.size(590, 820);                          a window on an iPad, the screen on Android, not on an iPhone; size() fills the screen
+ *
+ * For one of several matches, give nth from 1, or -1 for the last: tap(target, { nth }), at(css, nth).
+ * Call only what the check needs, in any order, and clean up nothing: the end of the hold removes ZotLitTest and the secrets of the test,
+ * and puts back the builds, the direction and the size.
+ */
+export async function connect(device) {
+  device ??= await heldDevice();
+  const android = device.platform === "android";
+
+  const evaluate = (code, seconds) => pageJson(device, "(async (all) => JSON.stringify(await (" + code + "\n) ?? null))(" + QUERY_ALL_WINDOWS + ")", seconds);
+  const screen = async () => {
+    const { angle, width, height, sides, ratio } = await pageJson(device, PAGE_SCREEN);
+    const [across, down] = angle % 180 === 0 ? sides : sides.toReversed();
+    // iPadOS keeps a window in the middle and at the top while its corner is dragged. No page knows its place.
+    return { angle, width, height, across, down, ratio, left: (across - width) / 2, full: width === across && height === down };
+  };
+
+  async function touch(...fingers) {
+    const now = await screen();
+    if (!android) {
+      const timelines = fingers.map((points) => points.map(([ms, x, y]) => [ms, (x + now.left) / now.across, y / now.down]));
+      return void (await askIos(device, { do: "touch", fingers: timelines, angle: now.angle }));
+    }
+    if (fingers.length > 1) {
+      const command = "(cat <<'END'\n" + uinputLines(fingers.map((points) => points.map(([ms, x, y]) => [ms, x / now.width, y / now.height])), now.angle) + "\nEND\nsleep " + (fingers.flat().reduce((last, [ms]) => Math.max(last, ms), 0) + UINPUT_READY_MS + UINPUT_END_MS) / 1000 + ") | uinput -";
+      return void (await adb(device, ["shell", command]));
+    }
+    const [points] = fingers;
+    const at = ([, x, y]) => Math.round(x * now.ratio) + " " + Math.round(y * now.ratio);
+    const steps = ["input motionevent DOWN " + at(points[0])];
+    for (const [index, to] of points.slice(1).entries()) {
+      const from = points[index];
+      if (at(from) === at(to)) steps.push("sleep " + (to[0] - from[0]) / 1000);
+      else {
+        const count = Math.max(2, Math.round((to[0] - from[0]) / ANDROID_STEP_MS));
+        for (let step = 1; step <= count; step++) steps.push("input motionevent MOVE " + at(from.map((each, axis) => each + ((to[axis] - each) * step) / count)));
+      }
+    }
+    await adb(device, ["shell", [...steps, "input motionevent UP " + at(points.at(-1))].join("; ")]);
+  }
+
+  const place = (target, nth) => (Array.isArray(target) ? target : at(target.css, nth));
+  async function at(css, nth) {
+    const found = await pageJson(device, "(" + placeInPage + ")(" + QUERY_ALL_WINDOWS + ", " + JSON.stringify({ css, nth }) + ")");
+    if (!found.at) throw new NoMatch(found.matches, "the selector " + css);
+    if (found.over) throw new Error("the centre of the element is outside the screen or under " + found.over);
+    return found.at;
+  }
+
+  async function elements() {
+    if (!android) return askIos(device, { do: "list" });
+    return { elements: await readAndroidScreen((args) => adb(device, args)) };
+  }
+
+  async function tap(target, { hold = 60, nth } = {}) {
+    if (typeof target !== "string") {
+      const [x, y] = await place(target, nth);
+      return touch([[0, x, y], [hold, x, y]]);
+    }
+    if (!android) {
+      const answer = await askIos(device, { do: "tap", name: target, nth, hold, angle: (await screen()).angle });
+      if (!answer.touched) throw new NoMatch(answer.matches, "the name " + JSON.stringify(target), answer.elements);
+      return;
+    }
+    const all = (await elements()).elements;
+    const matches = all.filter((each) => each.name === target);
+    const found = nth === undefined ? (matches.length === 1 ? matches[0] : undefined) : matches.at(nth > 0 ? nth - 1 : nth);
+    if (!found) throw new NoMatch(matches.length, "the name " + JSON.stringify(target), all);
+    const { x, y } = middleOf(found);
+    await adb(device, ["shell", ["input swipe", x, y, x, y, hold].join(" ")]);
+  }
+
+  async function drag(from, to, { hold = 60, over = 500, rest = 200 } = {}) {
+    const [a, b] = [await place(from), await place(to)];
+    // A finger that lifts while it moves throws the content, so it rests at the end.
+    await touch([[0, ...a], [hold, ...a], [hold + over, ...b], [hold + over + rest, ...b]]);
+  }
+
+  async function turnTo(angle) {
+    const steps = ((angle - (await screen()).angle) / 90 + 4) % 4;
+    if (steps === 0) return;
+    await askIos(device, { do: "turn", steps });
+    await sleep(SETTLE_MS);
+  }
+
+  async function dragCorner(width, height) {
+    const now = await screen();
+    // The window stays in the middle, so its corner moves half of the change in width.
+    await drag([now.width - HANDLE[0], now.height - HANDLE[1]], [(now.width + width) / 2 - HANDLE[0], height - HANDLE[1]], { hold: 150, over: 900 });
+    await sleep(SETTLE_MS);
+  }
+
+  async function fillScreen() {
+    const now = await screen();
+    if (!now.full) await dragCorner(now.across, now.down);
+  }
+
+  const record = join(device.dir, "screen-before.json");
+  async function recordScreenBefore() {
+    if (existsSync(record)) return;
+    const before = await screen();
+    if (android) [before.auto, before.rotation, before.override] = (await adb(device, ["shell", "settings get system accelerometer_rotation; settings get system user_rotation; wm size | grep Override | sed 's/.*: //'"])).split("\n").map((line) => line.trim());
+    writeFileSync(record, JSON.stringify(before));
+  }
+
+  async function turn(to) {
+    await recordScreenBefore();
+    if (!android) return turnTo(to === "landscape" ? 90 : 0);
+    await adb(device, ["shell", "settings put system accelerometer_rotation 0; settings put system user_rotation " + (to === "landscape" ? 1 : 0)]);
+    await sleep(SETTLE_MS);
+  }
+
+  async function size(width, height) {
+    await recordScreenBefore();
+    if (android) {
+      const { ratio } = await screen();
+      await adb(device, ["shell", "wm size " + (width === undefined ? "reset" : Math.round(width * ratio) + "x" + Math.round(height * ratio))]);
+      await sleep(SETTLE_MS);
+      return;
+    }
+    await fillScreen();
+    if (width !== undefined) await dragCorner(width, height);
+  }
+
+  async function putBackScreen() {
+    if (!existsSync(record)) return false;
+    const before = JSON.parse(readFileSync(record, "utf8"));
+    if (android) await adb(device, ["shell", "wm size " + (before.override || "reset") + "; settings put system user_rotation " + before.rotation + "; settings put system accelerometer_rotation " + before.auto]);
+    else {
+      await fillScreen();
+      await turnTo(before.angle);
+      if (!before.full) await dragCorner(before.width, before.height);
+    }
+    rmSync(record);
+    return true;
+  }
+
+  async function shot(path) {
+    if (!android) return void (await askIos(device, { do: "shot", path: resolve(path) }));
+    const { stdout } = await promisify(execFile)("adb", ["-s", device.serial, "exec-out", "screencap", "-p"], { encoding: "buffer", maxBuffer: 1 << 26 });
+    writeFileSync(path, stdout);
+  }
+
+  let library;
+  async function vault() {
+    await removeTestVault(device);
+    await makeTestVault(device);
+    await evaluate("app.plugins.setEnable(true)");
+  }
+
+  async function zotero(api) {
+    // The simulated library is TypeScript of the workspace, and the end of a hold runs without it.
+    const { serveZotero } = await import("./zotero.mjs");
+    library = await serveZotero(device, api);
+    return library.api;
+  }
+
+  async function install(...folders) {
+    const open = await folderOfOpenVault(device, { mustBe: TEST_VAULT });
+    for (const folder of folders) await putBuild(device, open, folder);
+  }
+
+  async function put(local, pathInVault) {
+    await putFiles(device, await folderOfOpenVault(device, { mustBe: TEST_VAULT }), [{ local, pathInVault: vaultPath(pathInVault) }]);
+  }
+
+  async function until(code, { seconds = 60 } = {}) {
+    let last;
+    for (const end = Date.now() + seconds * 1000; Date.now() < end; await sleep(POLL_MS)) {
+      last = await evaluate(code).catch((error) => error);
+      if (last && !(last instanceof Error)) return last;
+    }
+    throw new Error("in " + seconds + " s, no true value came from " + code + ". The last: " + (last?.message ?? JSON.stringify(last)));
+  }
+
+  async function startAgain() {
+    await relaunch(device);
+    await library?.redirect();
+  }
+
+  return {
+    device, vault, zotero, install, put, until, relaunch: startAgain, eval: evaluate, screen, at, tap, drag, touch, turn, size, shot, elements, putBackScreen,
+    names: async () => (await elements()).elements.map((each) => each.name),
+  };
+}
+
+/**
+ * A touchscreen for the `uinput` command of Android, because `adb shell input` has one finger only.
+ * It counts from the top left corner of the upright device.
+ */
+function uinputLines(fingers, angle) {
+  const axis = (code, maximum) => ({ code, info: { value: 0, minimum: 0, maximum, fuzz: 0, flat: 0, resolution: 0 } });
+  const lines = [
+    { command: "register", name: "ZotLit test fingers", vid: 0x18d1, pid: 0x2c42, bus: "usb", configuration: [{ type: "UI_SET_EVBIT", data: ["EV_KEY", "EV_ABS"] }, { type: "UI_SET_KEYBIT", data: ["BTN_TOUCH"] }, { type: "UI_SET_ABSBIT", data: ["ABS_MT_SLOT", "ABS_MT_TRACKING_ID", "ABS_MT_POSITION_X", "ABS_MT_POSITION_Y"] }, { type: "UI_SET_PROPBIT", data: ["INPUT_PROP_DIRECT"] }], abs_info: [axis("ABS_MT_SLOT", 9), axis("ABS_MT_TRACKING_ID", 9), axis("ABS_MT_POSITION_X", UINPUT_RANGE), axis("ABS_MT_POSITION_Y", UINPUT_RANGE)] },
+    { command: "delay", duration: UINPUT_READY_MS },
+  ];
+  const placeAt = (points, ms) => {
+    const next = points.findIndex(([at]) => ms < at);
+    if (next < 1) return points.at(next).slice(1);
+    const [[from, ...a], [to, ...b]] = [points[next - 1], points[next]];
+    return a.map((each, index) => each + ((b[index] - each) * (ms - from)) / (to - from));
+  };
+  const onPanel = ([x, y]) => ({ 0: [x, y], 90: [1 - y, x], [-90]: [y, 1 - x], 180: [1 - x, 1 - y] })[angle].map((each) => Math.round(each * UINPUT_RANGE));
+  const waiting = new Map(fingers.entries());
+  const down = new Set();
+  for (let ms = 0; waiting.size > 0; ms += UINPUT_STEP_MS) {
+    const events = [];
+    const before = down.size;
+    for (const [slot, points] of waiting) {
+      if (ms < points[0][0]) continue;
+      events.push("EV_ABS", "ABS_MT_SLOT", slot);
+      if (down.has(slot) && ms >= points.at(-1)[0]) {
+        events.push("EV_ABS", "ABS_MT_TRACKING_ID", -1);
+        down.delete(slot);
+        waiting.delete(slot);
+        continue;
+      }
+      if (!down.has(slot)) events.push("EV_ABS", "ABS_MT_TRACKING_ID", slot);
+      down.add(slot);
+      const [x, y] = onPanel(placeAt(points, ms));
+      events.push("EV_ABS", "ABS_MT_POSITION_X", x, "EV_ABS", "ABS_MT_POSITION_Y", y);
+    }
+    if ((before === 0) !== (down.size === 0)) events.push("EV_KEY", "BTN_TOUCH", before === 0 ? 1 : 0);
+    if (events.length > 0) lines.push({ command: "inject", events: [...events, "EV_SYN", "SYN_REPORT", 0] });
+    lines.push({ command: "delay", duration: UINPUT_STEP_MS });
+  }
+  return lines.map((each) => JSON.stringify({ id: 1, ...each })).join("\n");
+}
+
+export class NoMatch extends Error {
+  constructor(matches, what, elements) {
+    super(matches + " elements have " + what + (matches ? ": give nth" : "") + (elements ? ". On the screen:\n" + elements.map((each) => each.name).join("\n") : ""));
+  }
+}
+
+function placeInPage(all, { css, nth }) {
+  const matches = all(css).filter((each) => each.checkVisibility());
+  const element = nth === undefined ? (matches.length === 1 ? matches[0] : undefined) : matches.at(nth > 0 ? nth - 1 : nth);
+  if (!element) return JSON.stringify({ matches: matches.length });
+  const page = element.ownerDocument;
+  const view = page.defaultView;
+  const box = element.getBoundingClientRect();
+  const [x, y] = [box.left + box.width / 2, box.top + box.height / 2];
+  const top = page.elementFromPoint(x, y);
+  // The settings of an iPhone are a sheet at the bottom of the screen, and iOS reports no offset for it.
+  const isIosSheet = document.body.hasClass("is-ios") && page === app.setting.modalEl.ownerDocument;
+  return JSON.stringify({
+    at: [x + view.screenX, y + view.screenY + (isIosSheet ? innerHeight - view.innerHeight : 0)],
+    over: element.contains(top) ? null : (top?.outerHTML.slice(0, 120) ?? "nothing"),
+  });
+}
