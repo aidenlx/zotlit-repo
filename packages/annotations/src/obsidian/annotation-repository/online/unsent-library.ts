@@ -276,12 +276,10 @@ export const layerUnsentLibrary = (
             questions: count("questions"),
             otherAccounts,
           },
-          toDecide: yield* papersOf(
-            all.flatMap((waiting) =>
-              ["refused", "questions"].includes(placeOf(waiting))
-                ? [waiting.record]
-                : [],
-            ),
+          toDecide: all.flatMap((waiting) =>
+            ["refused", "questions"].includes(placeOf(waiting))
+              ? [waiting.record]
+              : [],
           ),
         };
       }).pipe(Effect.orElseSucceed(() => null));
@@ -295,18 +293,26 @@ export const layerUnsentLibrary = (
           Stream.map(sender.changes, () => undefined),
         ],
         { concurrency: "unbounded" },
-      ).pipe(Stream.mapEffect(() => present));
+      ).pipe(
+        Stream.mapEffect(() => present),
+        // The sender changes at each key, and the papers need a read.
+        Stream.changes,
+        Stream.mapEffect(
+          Effect.fnUntraced(function* (now) {
+            return {
+              summary: now && now.summary,
+              toDecide: yield* papersOf(now?.toDecide ?? []),
+            };
+          }),
+        ),
+      );
 
       return UnsentLibrary.of(
         Option.some({
           changes: Stream.zipLatestWith(
             summaries,
             sender.condition,
-            (now, sending) => ({
-              summary: now && now.summary,
-              toDecide: now?.toDecide ?? [],
-              condition: sending,
-            }),
+            (now, condition) => ({ ...now, condition }),
           ),
           open,
           left: Effect.map(present, (now) => {

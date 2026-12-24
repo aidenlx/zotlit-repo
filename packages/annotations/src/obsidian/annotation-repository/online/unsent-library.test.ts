@@ -4,7 +4,7 @@ import type {
   OpenTarget,
 } from "#obsidian/attachment-open/open-target.ts";
 import { it } from "@effect/vitest";
-import { Effect, Layer, Option, Stream } from "effect";
+import { Effect, Layer, Option, Queue, Stream } from "effect";
 import { TestClock } from "effect/testing";
 import type { App, ConfirmationModal } from "obsidian";
 import { expect, vi } from "vitest";
@@ -13,6 +13,8 @@ import { answerConfirmation } from "@zotlit/obsidian-kit/__fixtures__/confirm.ts
 import { stubService } from "@zotlit/plugin-kernel/__fixtures__/service-stub.ts";
 import type { EditAccess } from "@zotlit/plugin-services/core/library-source/access.ts";
 import { UnsentLibrary } from "@zotlit/plugin-services/obsidian/library-source/unsent-library.ts";
+import type { UnsentLibraryState } from "@zotlit/plugin-services/obsidian/library-source/unsent-library.ts";
+import { ZoteroReads } from "@zotlit/zotero-reads/client/service.ts";
 
 import { UnsentSender } from "./sender.ts";
 import { UnsentAnnotations } from "./unsent-annotations.ts";
@@ -153,6 +155,61 @@ it.effect(
         attachmentKey: "RGRPDF24",
       });
       expect(opened).toHaveLength(1);
+    }),
+);
+
+it.effect(
+  "reads the papers one time while the user types on another annotation",
+  () =>
+    Effect.gen(function* () {
+      const online = yield* onlineRepository();
+      const { service } = online;
+      yield* service.hold(["RGRPDF24"]);
+      yield* service.read("RGRPDF24");
+      yield* service.editTextField("comment", "C94NJNYG");
+      yield* online.sync(
+        6,
+        `update itemAnnotations set comment = 'computer' where itemID = 52;
+         update items set version = 6 where itemID = 52;`,
+      );
+      yield* service.editTextField("comment", "C94NJNYG", "mine");
+      yield* service.submitTextField("comment", "C94NJNYG");
+      const made = yield* service.createAnnotation("RGRPDF24", DRAFT);
+      const other = made.kind === "created" ? made.annotationKey : "";
+
+      const { reads: source } = yield* ZoteroReads.pipe(
+        Effect.provide(online.reads),
+      );
+      const AttachmentSources = vi.fn(source.AttachmentSources);
+      const { changes } = yield* libraryOf(
+        {
+          ...online,
+          reads: Layer.succeed(
+            ZoteroReads,
+            stubService<ZoteroReads["Service"]>("ZoteroReads", {
+              reads: {
+                ...source,
+                AttachmentSources:
+                  AttachmentSources as typeof source.AttachmentSources,
+              },
+            }),
+          ),
+        },
+        KNOWN,
+      );
+      const states = yield* Queue.unbounded<UnsentLibraryState>();
+      yield* Effect.forkScoped(
+        Stream.runForEach(changes, (state) => Queue.offer(states, state)),
+      );
+      expect((yield* Queue.take(states)).toDecide).toMatchObject([
+        { annotationKeys: ["C94NJNYG"] },
+      ]);
+      yield* service.editTextField("comment", other);
+      for (const comment of ["t", "ty", "typ"]) {
+        yield* service.editTextField("comment", other, comment);
+        yield* TestClock.adjust("100 millis");
+      }
+      expect(AttachmentSources).toHaveBeenCalledOnce();
     }),
 );
 
