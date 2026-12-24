@@ -2,6 +2,7 @@ import type {
   DocumentSource,
   ExtensionContext,
   HeadlessDocument,
+  OfferedOutlineItem,
   PdfEngine,
   PdfReader,
   RangedDocumentSource,
@@ -21,6 +22,7 @@ import type * as Contract from "@zotlit/reader-api";
 
 it("conforms to @zotlit/reader-api v1 in the direction each value crosses", () => {
   expectTypeOf<PdfReader>().toExtend<Contract.PdfReader>();
+  expectTypeOf<Contract.OfferedOutlineItem>().toExtend<OfferedOutlineItem>();
   expectTypeOf<ReaderPage>().toExtend<Contract.ReaderPage>();
   expectTypeOf<ReaderDocument>().toExtend<Contract.ReaderDocument>();
   expectTypeOf<HeadlessDocument>().toExtend<Contract.HeadlessDocument>();

@@ -33,7 +33,7 @@ describe("interactionFiles", () => {
           "messages/en.json",
           "apps/obsidian/src/obsidian/settings/tab.tsx",
           "packages/account/src/obsidian/account-row.tsx",
-          "apps/reader/src/main.css",
+          "packages/pdf-reader/src/core/styles/index.css",
         ),
       ),
     ).toHaveLength(4);

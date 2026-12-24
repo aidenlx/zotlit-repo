@@ -1,9 +1,11 @@
 export type { CitableLibrary } from "./citations.ts";
 export { readCitableLibrary, settleCitations } from "./citations.ts";
 export { labelFromField } from "./page-label.ts";
+export type { StoredText } from "./page-read.ts";
 export {
   storedLabels,
   storedOutline,
+  storedRecord,
   storedText,
   textsOfPart,
 } from "./page-read.ts";

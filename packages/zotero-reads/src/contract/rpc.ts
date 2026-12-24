@@ -680,6 +680,36 @@ export const PdfOutlineEntrySchema = Schema.Struct({
 });
 export type PdfOutlineEntry = typeof PdfOutlineEntrySchema.Type;
 
+export const GeneratedPdfOutlineSchema = Schema.TaggedUnion({
+  /** The store does not have the PDF now. It can have it later. */
+  Unread: {},
+  /** The file has bookmarks, so ZotLit generates nothing. */
+  OwnOutline: {},
+  /** Send `LoadPdfOutlineModel`, and then ask again. */
+  ModelNeeded: {},
+  Generated: {
+    /** In reading order, a parent before its children. */
+    entries: Schema.Array(
+      Schema.Struct({
+        title: Schema.String,
+        /** From 1. */
+        level: Schema.Int,
+        pageIndex: Schema.Int,
+        /** The y value of the top of the heading, in points of the user space of the page. */
+        top: Schema.Finite,
+      }),
+    ),
+  },
+});
+export type GeneratedPdfOutline = typeof GeneratedPdfOutlineSchema.Type;
+
+export const PdfOutlineModelSchema = Schema.Struct({
+  wasm: Transferable.Uint8Array,
+  net: Transferable.Uint8Array,
+  tree: Transferable.Uint8Array,
+});
+export type PdfOutlineModel = typeof PdfOutlineModelSchema.Type;
+
 /** The pages from index `first` on and below `end`. */
 export const PdfPagesRequestSchema = Schema.Struct({
   itemID: Schema.Int,
@@ -909,6 +939,16 @@ export class ZoteroReads extends RpcGroup.make(
     payload: { itemID: Schema.Int },
     success: Schema.Array(PdfOutlineEntrySchema),
     error: DbUnavailable,
+  }),
+  /** The outline that ZotLit makes from the text of a PDF with no bookmarks. */
+  Rpc.make("GeneratedPdfOutline", {
+    payload: { attachmentKey: Schema.String },
+    success: GeneratedPdfOutlineSchema,
+    error: DbUnavailable,
+  }),
+  /** The worker keeps the model until it stops. */
+  Rpc.make("LoadPdfOutlineModel", {
+    payload: PdfOutlineModelSchema,
   }),
   /** The lines and paragraphs of each page, without running heads and page numbers. Empty for a PDF that the store does not have. */
   Rpc.make("PdfPageTexts", {

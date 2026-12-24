@@ -1,5 +1,4 @@
 #!/usr/bin/env node
-import type { PublishedPluginName } from "#shell/plugins";
 import { globSync } from "node:fs";
 import { join, normalize, relative, sep } from "node:path";
 
@@ -11,41 +10,31 @@ import { pluginPackages } from "#plugin-packages";
 import { readConfig } from "#read-config";
 import { PUBLISHED_PLUGINS } from "#shell/plugins";
 
-type HostName = Exclude<PublishedPluginName, "resources">;
-
-const HOST_STYLESHEETS = {
-  desktop: "src/zt-main.css",
-  reader: "src/main.css",
-} as const satisfies Record<HostName, string>;
-
 const root = await getWorkspaceRoot(import.meta.dirname);
 const packages = readWorkspacePackages(root);
 const errors = [...packageExportFailures(root), ...packageEdgeErrors(packages)];
 
-for (const name of Object.keys(HOST_STYLESHEETS) as HostName[]) {
-  const host = join(root, PUBLISHED_PLUGINS[name].app);
-  const stylesheetPath = join(host, HOST_STYLESHEETS[name]);
-  const where = relative(root, stylesheetPath);
-  const bundled = pluginPackages(host).map(
-    ({ root: dir }) => `${relative(root, dir)}/src`,
+const host = join(root, PUBLISHED_PLUGINS.desktop.app);
+const stylesheetPath = join(host, "src/zt-main.css");
+const where = relative(root, stylesheetPath);
+const bundled = pluginPackages(host).map(
+  ({ root: dir }) => `${relative(root, dir)}/src`,
+);
+const listed = (await stylesheetSources(stylesheetPath))
+  .map((path) => relative(root, path))
+  .filter((path) => path.startsWith("packages/"));
+const missing = bundled.filter((source) => !listed.includes(source));
+const extra = listed.filter((source) => !bundled.includes(source));
+if (missing.length > 0) errors.push(`${where} misses ${missing.join(", ")}`);
+if (extra.length > 0)
+  errors.push(
+    `${where} names ${extra.join(", ")}, which the host does not bundle`,
   );
-  const listed = (await stylesheetSources(stylesheetPath))
-    .map((path) => relative(root, path))
-    .filter((path) => path.startsWith("packages/"));
-  const missing = bundled.filter((source) => !listed.includes(source));
-  const extra = listed.filter((source) => !bundled.includes(source));
-  if (missing.length > 0) errors.push(`${where} misses ${missing.join(", ")}`);
-  if (extra.length > 0)
-    errors.push(
-      `${where} names ${extra.join(", ")}, which the host does not bundle`,
-    );
-}
 
 const LIBRARY_VIEW = "@zotlit/library-view";
 const libraryViewImporters = new Set([
-  ...(Object.keys(HOST_STYLESHEETS) as HostName[]).map(
-    (name) => PUBLISHED_PLUGINS[name].app,
-  ),
+  PUBLISHED_PLUGINS.desktop.app,
+  PUBLISHED_PLUGINS.reader.app,
   // The journeys drive the Library View in a host.
   "packages/e2e",
 ]);

@@ -63,6 +63,7 @@ import {
 } from "#/core/persist/settings.ts";
 import { ReaderSelection } from "#/core/selection/text-selection.ts";
 import { makeReaderAtoms } from "#/core/state/atoms.ts";
+import { offeredNodes, unreadOutline } from "#/core/state/outline.ts";
 import { intended, opened, scaled } from "#/core/state/transitions.ts";
 import { clampZoom, stepped, zoomOf } from "#/core/state/zoom.ts";
 import { scrollNearest } from "#/core/subpath/apply.ts";
@@ -689,15 +690,14 @@ class Reader<H> {
   }
 
   #loadOutline(held: Held): void {
-    const { outlineAtom } = this.#atoms;
     const load = Effect.promise(() =>
       held.headless.proxy.getOutline().catch(() => null),
     ).pipe(
       Effect.map((items: readonly RawOutline[] | null) =>
-        items !== null && items.length > 0 ? outlineOf(items) : null,
+        items === null ? null : outlineOf(items),
       ),
-      Effect.flatMap((outline) =>
-        Effect.sync(() => this.#atoms.write(outlineAtom, outline)),
+      Effect.flatMap((file) =>
+        Effect.sync(() => this.#atoms.setOutline({ file })),
       ),
     );
     forkIn(held.scope, load);
@@ -709,7 +709,7 @@ class Reader<H> {
     this.#annotations.clear();
     this.#selection?.reset();
     this.#find.reset();
-    this.#atoms.write(this.#atoms.outlineAtom, null);
+    this.#atoms.setOutline(unreadOutline);
     this.#atoms.write(this.#atoms.labelsAtom, null);
     this.#atoms.write(this.#atoms.revealAtom, false);
   }
@@ -920,6 +920,10 @@ class Reader<H> {
         this.#disposed
           ? Promise.resolve("no-document")
           : this.#navigation.navigate(target),
+      offerOutline: (outline) => {
+        if (!this.#lifetime.current) return;
+        this.#atoms.setOutline({ offered: outline && offeredNodes(outline) });
+      },
       set: (intent) => this.#set(intent),
       command: (command) => this.#command(command),
       redraw: (pageIndex) => this.#redraw(pageIndex),

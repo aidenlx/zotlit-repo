@@ -220,8 +220,14 @@ export class Navigation {
   }
 
   goToDestination(dest: string | readonly unknown[]): void {
-    if (!this.#held) return;
-    void this.#options.viewer.linkService.goToDestination(dest as unknown[]);
+    const held = this.#held;
+    if (!held) return;
+    // The goToDestination of pdf.js focuses the text layer once it is drawn, and that focus scrolls away from a place low on the page.
+    void settleIn<NavigateOutcome>(
+      held.scope,
+      this.#run(held, this.#applyDestination(held, dest, "navigate")),
+      { interrupted: "no-document" },
+    );
   }
 
   runAction(action: string): void {
@@ -528,12 +534,12 @@ export class Navigation {
 
   #applyDestination(
     held: Held,
-    name: string,
+    dest: string | readonly unknown[],
     cause: PageChangeCause,
   ): Effect.Effect<NavigateOutcome> {
     const { viewer, lifetime } = this.#options;
     return Effect.gen({ self: this }, function* () {
-      const resolved = yield* this.#destination(held, name);
+      const resolved = yield* this.#destination(held, dest);
       if (!resolved || !lifetime.inRange(resolved.pageIndex)) {
         return "unknown-destination";
       }

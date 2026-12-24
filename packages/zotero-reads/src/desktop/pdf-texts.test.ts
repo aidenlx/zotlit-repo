@@ -1,7 +1,13 @@
 import type { PdfTextFile } from "#contract/rpc.ts";
 import { describe, expect, it } from "@effect/vitest";
 import { Context, Effect, Layer } from "effect";
-import { existsSync, mkdtempSync, rmSync, statSync } from "node:fs";
+import {
+  existsSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  statSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
@@ -39,7 +45,7 @@ const LIBRARY = hostLibrary();
 const root = mkdtempSync(join(tmpdir(), "zotlit-pdf-texts-"));
 afterAll(() => rmSync(root, { recursive: true, force: true }));
 
-const SEED = `${seedWorksSql(
+const seedOf = (river: string, lake: string) => `${seedWorksSql(
   [
     { itemID: 1, key: "PAPER001", title: "Rivers" },
     { itemID: 2, key: "PAPER002", title: "Lakes" },
@@ -47,14 +53,14 @@ const SEED = `${seedWorksSql(
   [
     {
       itemID: 11,
-      key: "PDF00001",
+      key: river,
       parentItemID: 1,
       path: "storage:a.pdf",
       linkMode: 0,
     },
     {
       itemID: 12,
-      key: "PDF00002",
+      key: lake,
       parentItemID: 2,
       path: "storage:b.pdf",
       linkMode: 0,
@@ -65,6 +71,10 @@ const SEED = `${seedWorksSql(
   insert into fieldsCombined (fieldID, fieldName, custom) values (13, 'pages', 0);
   insert into itemDataValues (valueID, value) values (900, '40-42');
   insert into itemData (itemID, fieldID, valueID) values (1, 13, 900);`;
+
+const SEED = seedOf("PDF00001", "PDF00002");
+/** A request by key takes only a key that Zotero can make. */
+const KEYED = seedOf("RVERSPDF", "LAKESPDF");
 
 const pdf = (itemID: number, key: string, md5: string): PdfTextFile => ({
   itemID,
@@ -104,6 +114,37 @@ const NO_PDFS: PdfCounts = {
   unread: 0,
   noText: 0,
   fileMissing: 0,
+};
+
+const modelFile = (name: string) =>
+  new Uint8Array(
+    readFileSync(
+      new URL(import.meta.resolve(`@zotlit/pdf-outline/model/${name}`)),
+    ),
+  );
+
+const outlineModel = () => ({
+  wasm: modelFile("pageline.wasm"),
+  net: modelFile("net.bin"),
+  tree: modelFile("tree.bin"),
+});
+
+const headed = printedRecord([
+  ["Rivers of the north", "A line of other words."],
+  ["The delta is flat."],
+]);
+
+/** A tag names the heading, so that the case does not depend on the weights. */
+const TAGGED = {
+  ...RIVERS,
+  parts: encodeRecord({
+    ...headed,
+    pages: headed.pages.map((page) =>
+      page.status === "read"
+        ? { ...page, tags: [{ role: "H1", parent: null, lines: [0] }] }
+        : page,
+    ),
+  }),
 };
 
 const CITING = {
@@ -338,6 +379,74 @@ describe.skipIf(LIBRARY === null)("the text of the PDFs", () => {
         expect(facts).toMatchObject({ pageLabels: [null, null, "iii"] });
       },
       Effect.provide(layerWindow(SEED)),
+    ),
+  );
+
+  it.effect(
+    "generates the outline of a PDF with no bookmarks one time, after it asks for the model",
+    Effect.fnUntraced(
+      function* () {
+        const texts = yield* PdfTexts;
+        yield* texts.library;
+        const unread = yield* texts.generatedOutline("RVERSPDF");
+        expect(unread).toEqual({ _tag: "Unread" });
+
+        yield* texts.keep(pdf(11, "RVERSPDF", "tagged"), TAGGED);
+        const needed = yield* texts.generatedOutline("RVERSPDF");
+        expect(needed).toEqual({ _tag: "ModelNeeded" });
+
+        yield* texts.loadOutlineModel(outlineModel());
+        const [first, second] = yield* Effect.all(
+          [
+            texts.generatedOutline("RVERSPDF"),
+            texts.generatedOutline("RVERSPDF"),
+          ],
+          { concurrency: "unbounded" },
+        );
+        expect(first).toEqual({
+          _tag: "Generated",
+          entries: [
+            {
+              title: "Rivers of the north",
+              level: 1,
+              pageIndex: 0,
+              top: 700.4,
+            },
+            { title: "The delta is flat.", level: 1, pageIndex: 1, top: 700.4 },
+          ],
+        });
+        expect(second).toBe(first);
+      },
+      Effect.provide(layerWindow(KEYED)),
+    ),
+  );
+
+  it.effect(
+    "asks for no model for a PDF that has bookmarks, or that has no text",
+    Effect.fnUntraced(
+      function* () {
+        const texts = yield* PdfTexts;
+        yield* texts.library;
+        yield* texts.keep(pdf(11, "RVERSPDF", "outlined"), {
+          ...RIVERS,
+          parts: encodeRecord(
+            printedRecord([["One"]], {
+              outline: [{ title: "One", parent: null, target: null }],
+            }),
+          ),
+        });
+        yield* texts.keep(pdf(12, "LAKESPDF", "scan"), {
+          parts: encodeRecord(printedRecord([[]])),
+          pageCount: 1,
+          textPages: 0,
+        });
+
+        const outlined = yield* texts.generatedOutline("RVERSPDF");
+        expect(outlined).toEqual({ _tag: "OwnOutline" });
+        const scan = yield* texts.generatedOutline("LAKESPDF");
+        expect(scan).toEqual({ _tag: "Generated", entries: [] });
+      },
+      Effect.provide(layerWindow(KEYED)),
     ),
   );
 
