@@ -1,4 +1,7 @@
-import type { QueryViewOutcome } from "#worker/item-query/query-view.ts";
+import type {
+  QueryViewOutcome,
+  QueryViewRequest,
+} from "#worker/item-query/query-view.ts";
 // @vitest-environment happy-dom
 import { Effect, Layer, Stream } from "effect";
 import type { App, WorkspaceLeaf } from "obsidian";
@@ -12,6 +15,7 @@ import {
 } from "@zotlit/annotations/__fixtures__/annot-view/layout.ts";
 import { patchCards } from "@zotlit/annotations/obsidian/annot-view/model.ts";
 import type { AnnotState } from "@zotlit/annotations/obsidian/annot-view/state.ts";
+import type { AnnotationList } from "@zotlit/annotations/obsidian/annotation-repository/service.ts";
 import { AnnotationRepository } from "@zotlit/annotations/obsidian/annotation-repository/service.ts";
 import type { AnnotViewAttachment } from "@zotlit/db";
 import {
@@ -57,26 +61,30 @@ const ATTACHMENTS: Record<string, AnnotViewAttachment[]> = {
   [ITEM_B]: [attachment("PDFBBBB1")],
 };
 
-function oneCardOf(attachmentKey: string): QueryViewOutcome {
+function cardsOf(
+  attachmentKey: string,
+  keys: readonly string[],
+): QueryViewOutcome {
   return {
     kind: "result",
     result: {
       libraries: [{ type: "personal" }],
       query: { filter: null, fields: [], sort: [], limit: null },
-      returnedCount: 1,
-      matchedCount: 1,
+      returnedCount: keys.length,
+      matchedCount: keys.length,
       truncated: false,
       warnings: [],
-      rows: [
-        {
-          indexedKey: cardOf(attachmentKey),
-          attachmentIndexedKey: attachmentKey,
-          values: {},
-        },
-      ],
+      rows: keys.map((indexedKey) => ({
+        indexedKey,
+        attachmentIndexedKey: attachmentKey,
+        values: {},
+      })),
     },
   };
 }
+
+const oneCardOf = (attachmentKey: string) =>
+  cardsOf(attachmentKey, [cardOf(attachmentKey)]);
 
 const cardOf = (attachmentKey: string) => `CARD${attachmentKey.slice(-4)}`;
 
@@ -88,34 +96,46 @@ class OpenedAnnotationView extends AnnotationView {
   }
 }
 
-function layerCards(cardsRead: (attachmentKey: string) => Promise<void>) {
-  return Layer.mergeAll(
+const layerRepository = (service: AnnotationRepository["Service"]) =>
+  Layer.mergeAll(
     Layer.mock(ZoteroPref, {
       current: Effect.succeed(ANNOT_PATHS),
       changes: Stream.succeed(ANNOT_PATHS),
     }),
-    Layer.mock(AnnotationRepository, {
-      ...repository().api,
-      read: (attachmentKey) =>
-        Effect.promise(async () => {
-          await cardsRead(attachmentKey);
-          return {
-            source: { kind: "zotero-local-api", serverID: "SERVER00000A" },
-            annotations: [record(cardOf(attachmentKey), attachmentKey, "text")],
-          };
-        }),
-    }),
+    Layer.mock(AnnotationRepository, service),
   );
-}
+
+const listOf = (
+  attachmentKey: string,
+  keys: readonly string[],
+): AnnotationList => ({
+  source: { kind: "zotero-local-api", serverID: "SERVER00000A" },
+  annotations: keys.map((key) => record(key, attachmentKey, "text")),
+});
+
+const layerCards = (cardsRead: (attachmentKey: string) => Promise<void>) =>
+  layerRepository({
+    ...repository().api,
+    read: (attachmentKey) =>
+      Effect.promise(async () => {
+        await cardsRead(attachmentKey);
+        return listOf(attachmentKey, [cardOf(attachmentKey)]);
+      }),
+  });
 
 async function openView({
   attachments = ATTACHMENTS,
   reading = {},
   cardsRead,
+  library,
 }: {
   attachments?: Record<string, AnnotViewAttachment[]>;
   reading?: Record<string, Promise<void>>;
   cardsRead?: (attachmentKey: string) => Promise<void>;
+  library?: {
+    repository: AnnotationRepository["Service"];
+    run: (request: QueryViewRequest) => QueryViewOutcome;
+  };
 } = {}) {
   setMockPlatform({ isMacOS: false });
   const zotero = testEvent<ZoteroReadsEvent>();
@@ -125,14 +145,17 @@ async function openView({
       Layer.mergeAll(
         layerUnreadViewServices,
         Layer.mock(QueryService, {
-          run: ({ context }) =>
-            Effect.succeed(
-              cardsRead && context?.attachment
-                ? oneCardOf(context.attachment)
-                : { kind: "cancelled" },
+          run: (request) =>
+            Effect.sync(
+              () =>
+                library?.run(request) ??
+                (cardsRead && request.context?.attachment
+                  ? oneCardOf(request.context.attachment)
+                  : { kind: "cancelled" }),
             ),
         }),
         ...(cardsRead ? [layerCards(cardsRead)] : []),
+        ...(library ? [layerRepository(library.repository)] : []),
         Layer.mock(ZoteroReads, {
           changes: Stream.make({
             state: "ready" as const,
@@ -358,4 +381,56 @@ it("shows the PDF and the card of an annotation that a notice leads to", async (
     selectedAttachmentKey: "PDFAAAA2",
   });
   expect(shownCards(view)).toEqual([cardOf("PDFAAAA2")]);
+});
+
+async function openWithNewCard() {
+  const PDF = "PDFBBBB1";
+  const OLD = cardOf(PDF);
+  const NEW = "CARDNEW1";
+  const annotations = repository();
+  annotations.capabilities[PDF] = { kind: "writable" };
+  annotations.lists[PDF] = listOf(PDF, [OLD]);
+  const database = { holds: [OLD], leavesOut: [] as string[] };
+  const opened = await openView({
+    library: {
+      repository: annotations.api,
+      run: ({ filter }) =>
+        cardsOf(
+          PDF,
+          database.holds.filter((key) =>
+            filter?.includes(NEW)
+              ? key === NEW
+              : !database.leavesOut.includes(key),
+          ),
+        ),
+    },
+  });
+  const { view, until } = opened;
+  view.pinItem(ITEM_B);
+  await until((s) => s.annotations?.length === 1);
+  await view.read;
+  annotations.lists[PDF] = listOf(PDF, [NEW, OLD]);
+  annotations.emit("annotations-changed", PDF);
+  await until((s) => s.annotations?.length === 2);
+  return { ...opened, database, OLD, NEW };
+}
+
+it("keeps the card of a new annotation through a change of a database that does not hold the annotation yet", async () => {
+  const { view, zoteroChanged, database, OLD, NEW } = await openWithNewCard();
+
+  await zoteroChanged();
+  expect(shownCards(view), "Zotero has not stored it").toEqual([NEW, OLD]);
+
+  database.holds = [OLD, NEW];
+  await zoteroChanged();
+  expect(shownCards(view), "Zotero has stored it").toEqual([OLD, NEW]);
+});
+
+it("takes out the card of a new annotation that the query leaves out once the database holds the annotation", async () => {
+  const { view, zoteroChanged, database, OLD, NEW } = await openWithNewCard();
+  database.holds = [OLD, NEW];
+  database.leavesOut = [NEW];
+
+  await zoteroChanged();
+  expect(shownCards(view)).toEqual([OLD]);
 });
