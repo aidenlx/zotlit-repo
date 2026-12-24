@@ -1,5 +1,6 @@
 import type { ReaderDocument } from "#/core/document/document.ts";
 import type { ReaderHost } from "#/core/host.ts";
+import type { ShownOutline } from "#/core/state/outline.ts";
 import type { PageTheme } from "#/core/theme/theme.ts";
 import type {
   ContextTarget,
@@ -52,7 +53,7 @@ export interface ChromeModel {
   readonly registry: AtomRegistry.AtomRegistry;
   readonly state: Atom.Atom<ReaderState>;
   readonly document: Atom.Atom<ReaderDocument | null>;
-  readonly outline: Atom.Atom<readonly OutlineNode[] | null>;
+  readonly outline: Atom.Atom<ShownOutline>;
   readonly labels: Atom.Atom<readonly string[] | null>;
   readonly reveal: Atom.Writable<boolean>;
   readonly pageTheme: Atom.Atom<PageTheme>;

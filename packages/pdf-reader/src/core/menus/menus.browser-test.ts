@@ -14,8 +14,11 @@ import {
   installStyles,
   mountFixture,
   frame,
+  nextEvent,
+  part,
   stateWhere,
   testEngine,
+  topEdge,
   until,
   within,
 } from "#test/reader.ts";
@@ -44,6 +47,15 @@ export interface MenusReport {
     readonly optionClosed: boolean;
   };
   readonly titled: readonly string[];
+  readonly offered: {
+    readonly before: boolean;
+    readonly pages: readonly string[];
+    readonly pageIndex: number;
+    readonly fromTop: number;
+    readonly revealed: readonly boolean[];
+    readonly link: Chosen;
+    readonly afterReload: number;
+  };
 }
 
 async function openMenu(
@@ -115,7 +127,7 @@ async function showPage(reader: PdfReader, pageIndex: number) {
 
 async function chromeMenus(
   engine: PdfEngine,
-): Promise<Omit<MenusReport, "titled">> {
+): Promise<Omit<MenusReport, "titled" | "offered">> {
   const targets: ContextTarget[] = [];
   const extension: ReaderExtension<null> = {
     id: "probe",
@@ -298,6 +310,70 @@ async function chromeMenus(
   };
 }
 
+async function offered(engine: PdfEngine): Promise<MenusReport["offered"]> {
+  const host = testHost("navigation.pdf");
+  const source = fixtureSource("pdf-reader/navigation.pdf");
+  using mounted = mountFixture(engine, { source, host });
+  const { reader } = mounted;
+  await within("ready", reader.whenReady());
+  await within("settled", reader.settled());
+  const rows = () => [
+    ...reader.root.querySelectorAll<HTMLElement>(
+      "[data-zpr-part='outline-item']",
+    ),
+  ];
+  const outlineDisabled = () => {
+    part(reader, "sidebar-menu").click();
+    return host.menus.at(-1)!.find(({ id }) => id === "outline")!.disabled;
+  };
+  const before = outlineDisabled() === true;
+  const wide = reader.state.get().scale;
+  const fitted = stateWhere(reader, ({ scale }) => scale < wide);
+  reader.set({ sidebar: { open: true, panel: "outline" } });
+  await within("the fit to the open sidebar", fitted);
+  reader.offerOutline([
+    { title: "Introduction", pageIndex: 0, top: null, items: [] },
+    { title: "Methods", pageIndex: 3, top: 299.4, items: [] },
+    { title: "Results", pageIndex: 5, top: 700, items: [] },
+  ]);
+  await until("the offered outline", () => rows().length === 3);
+  await until("the menu item", () => outlineDisabled() === false);
+  const pagesShown = () =>
+    rows().map((row) => row.lastElementChild!.textContent ?? "");
+  await until("the page numbers", () =>
+    pagesShown().every((page) => page !== ""),
+  );
+  const pages = pagesShown();
+  rows()[1]!.querySelector<HTMLElement>("button")!.click();
+  await until("page 4", () => reader.state.get().pageIndex === 3);
+  await within("settled at the section", reader.settled());
+  const { pageIndex } = reader.state.get();
+  const fromTop = topEdge(reader, 3) - 300;
+  await openMenu(host, rows()[1]!, center(rows()[1]!));
+  const link = await chooseAll(host);
+
+  await showPage(reader, 6);
+  part(reader, "sidebar-menu").click();
+  host.choose("reveal-in-outline");
+  const active = () => rows().map((row) => row.dataset.active !== undefined);
+  await until("the revealed section", () => active()[2] === true);
+  const revealed = active();
+
+  const reloaded = nextEvent(reader, "ready");
+  source.change();
+  await within("ready after the reload", reloaded);
+  await within("settled after the reload", reader.settled());
+  return {
+    before,
+    pages,
+    pageIndex,
+    fromTop,
+    revealed,
+    link,
+    afterReload: rows().length,
+  };
+}
+
 function titled(): MenusReport["titled"] {
   const host = testHost("chrome.pdf");
   const source = { host, name: "chrome.pdf" };
@@ -321,5 +397,6 @@ export async function run(): Promise<MenusReport> {
   return {
     ...(await chromeMenus(engine)),
     titled: titled(),
+    offered: await offered(engine),
   };
 }

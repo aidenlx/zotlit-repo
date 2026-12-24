@@ -3505,6 +3505,7 @@
   "pdf_reader_sidebar_options": "Sidebar options",
   "pdf_reader_thumbnails": "Thumbnails",
   "pdf_reader_outline": "Table of contents",
+  "pdf_reader_outline_from_text": "Made from the text of this PDF. It may miss sections or list extra ones.",
   "pdf_reader_reveal_in_outline": "Reveal page in table of contents",
   "pdf_reader_resize_sidebar": "Resize sidebar",
   "pdf_reader_expand_section": "Expand section",

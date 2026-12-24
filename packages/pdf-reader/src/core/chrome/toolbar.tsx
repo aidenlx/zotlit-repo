@@ -12,8 +12,7 @@ import { MAX_ZOOM, MIN_ZOOM } from "#/core/state/zoom.ts";
 function SidebarControls(): JSX.Element {
   const { host, actions, state, outline } = useChrome();
   const { sidebar } = useAtomValue(state);
-  const items = useAtomValue(outline);
-  const hasOutline = (items?.length ?? 0) > 0;
+  const hasOutline = "items" in useAtomValue(outline);
   const open = (event: MouseEvent) => {
     const showing = (panel: "thumbnails" | "outline") =>
       sidebar.open && sidebar.panel === panel;
