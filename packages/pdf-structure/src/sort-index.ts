@@ -60,15 +60,11 @@ function rectsDist(a: Rect, b: Rect): number {
   return 0;
 }
 
-export const POSITION_DECIMALS = 3;
-const ROUNDING = 10 ** -POSITION_DECIMALS;
-
 function closestOffset(chars: readonly StructuredChar[], rect: Rect): number {
   let dist = Number.POSITIVE_INFINITY;
   let index = 0;
   for (const [i, char] of chars.entries()) {
-    const exact = rectsDist(char.rect, rect);
-    const distance = exact < ROUNDING ? 0 : exact;
+    const distance = rectsDist(char.rect, rect);
     if (distance < dist) {
       dist = distance;
       index = i;

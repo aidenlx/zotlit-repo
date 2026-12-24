@@ -8,7 +8,6 @@
 import type { Rect, StructuredChar, StructuredPage } from "#chars.ts";
 import type { PdfRectsPosition } from "#sort-index.ts";
 
-import { POSITION_DECIMALS } from "#sort-index.ts";
 import {
   alignTextUnits,
   buildReaderUnitMap,
@@ -129,15 +128,7 @@ export function textRange(
     Math.min(anchorOffset, headOffset),
     Math.max(anchorOffset, headOffset),
   );
-  const round = (value: number) =>
-    Number.parseFloat(value.toFixed(POSITION_DECIMALS));
-  return {
-    rects: rectsFromChars(rangeChars).map(
-      ([x1, y1, x2, y2]) =>
-        [round(x1), round(y1), round(x2), round(y2)] as const,
-    ),
-    text: textFromChars(rangeChars),
-  };
+  return { rects: rectsFromChars(rangeChars), text: textFromChars(rangeChars) };
 }
 
 const intersects = (a: Rect, b: Rect): boolean =>

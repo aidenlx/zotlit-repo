@@ -229,6 +229,15 @@ describe.skipIf(skip)("the parity PDFs the Fixture declares", () => {
   );
 });
 
+/** The numbers that Zotero's `roundPositionValues` stores. */
+const storedRects = (rects: readonly Rect[]): Rect[] =>
+  rects.map(([x1, y1, x2, y2]) => [
+    Math.round(x1 * 1e3) / 1e3,
+    Math.round(y1 * 1e3) / 1e3,
+    Math.round(x2 * 1e3) / 1e3,
+    Math.round(y2 * 1e3) / 1e3,
+  ]);
+
 const withTextLayer = () =>
   PDFS.filter(
     (asset) =>
@@ -268,7 +277,7 @@ interface ZoteroSelection {
     pdfPages: Record<number, StructuredPage>,
     ranges: ZoteroRange[],
     head: { pageIndex: number; rects: Rect[] } | RangeStep,
-  ): ZoteroRange[];
+  ): (ZoteroRange & { readonly sortIndex: string })[];
 }
 
 interface ZoteroRange {
@@ -314,20 +323,20 @@ describe.skipIf(skip)("text ranges", () => {
             head: head!,
           })!;
           const range = textRange(chars, anchor!, head!);
-          got.push(`${where} ${JSON.stringify(range.rects)} ${range.text}`);
-          want.push(
-            `${where} ${JSON.stringify(expected.position.rects)} ${expected.text}`,
+          const { rects } = expected.position;
+          const rounded = range.rects.map((rect) =>
+            rect.map((value) => +value.toFixed(3)),
           );
-          if (range.rects.length === 0) continue;
+          got.push(`${where} ${JSON.stringify(rounded)} ${range.text}`);
+          want.push(`${where} ${JSON.stringify(rects)} ${expected.text}`);
+          if (rects.length === 0) continue;
 
           const byRects = zotero.extractRangeByRects({
             chars,
             pageIndex,
-            rects: range.rects,
+            rects,
           });
-          got.push(
-            `${where} ${JSON.stringify(offsetsByRects(chars, range.rects))}`,
-          );
+          got.push(`${where} ${JSON.stringify(offsetsByRects(chars, rects))}`);
           want.push(
             `${where} ${JSON.stringify(byRects && { from: byRects.from, to: byRects.to })}`,
           );
@@ -342,7 +351,7 @@ describe.skipIf(skip)("text ranges", () => {
 });
 
 describe.skipIf(skip)("the annotation of a selection between two ends", () => {
-  it.each(withTextLayer())(
+  it.each([...withTextLayer(), "sandve-2013/sandve-2013.pdf"])(
     "has Zotero's text, rectangles and Sort Index on %s",
     async (asset) => {
       const zotero = (await import(
@@ -352,21 +361,37 @@ describe.skipIf(skip)("the annotation of a selection between two ends", () => {
       const pages = oracle.pages.map((page, pageIndex) =>
         structureChars(pageIndex, page.viewBox, zoteroChars(page.items)),
       );
-      const round = (rects: readonly Rect[] | undefined) =>
-        rects?.map((rect) => rect.map((value) => +value.toFixed(3))) ?? null;
+      const pagesByIndex = Object.fromEntries(pages.entries());
       const got: string[] = [];
       const want: string[] = [];
 
       for (const [pageIndex, page] of pages.entries()) {
         const next = pages[pageIndex + 1];
-        for (let i = 0; i < 12; i++) {
-          const from = (i * 53) % Math.max(page.chars.length, 1);
-          const onNext = i % 3 === 0 && next !== undefined;
-          const to = onNext
-            ? (i * 29 + 5) % (next.chars.length + 1)
-            : Math.min(page.chars.length, from + 1 + ((i * 29) % 400));
+        const charCount = page.chars.length;
+        const spans = [
+          ...Array.from({ length: 12 }, (_, i) => {
+            const from = (i * 53) % Math.max(charCount, 1);
+            return i % 3 === 0 && next !== undefined
+              ? {
+                  from,
+                  to: (i * 29 + 5) % (next.chars.length + 1),
+                  onNext: true,
+                }
+              : {
+                  from,
+                  to: Math.min(charCount, from + 1 + ((i * 29) % 400)),
+                  onNext: false,
+                };
+          }),
+          ...Array.from({ length: Math.ceil(charCount / 3) }, (_, i) => ({
+            from: i * 3,
+            to: Math.min(charCount, i * 3 + 5),
+            onNext: false,
+          })),
+        ];
+        for (const { from, to, onNext } of spans) {
           const [first, second] = zotero.getSelectionRanges(
-            Object.fromEntries(pages.entries()),
+            pagesByIndex,
             { pageIndex, offset: from },
             { pageIndex: onNext ? pageIndex + 1 : pageIndex, offset: to },
           );
@@ -374,13 +399,13 @@ describe.skipIf(skip)("the annotation of a selection between two ends", () => {
           const ours = annotatableText([
             {
               pageIndex,
-              ...textRange(page.chars, from, onNext ? page.chars.length : to),
+              ...textRange(page.chars, from, onNext ? charCount : to),
             },
             ...(onNext
               ? [
                   {
                     pageIndex: pageIndex + 1,
-                    ...textRange(next.chars, 0, to),
+                    ...textRange(next!.chars, 0, to),
                   },
                 ]
               : []),
@@ -389,8 +414,8 @@ describe.skipIf(skip)("the annotation of a selection between two ends", () => {
           got.push(
             `${where} ${JSON.stringify([
               ours?.text,
-              round(ours?.rects),
-              round(ours?.nextPageRects),
+              ours?.rects,
+              ours?.nextPageRects,
               ours && computeSortIndex(page, ours),
             ])}`,
           );
@@ -399,8 +424,8 @@ describe.skipIf(skip)("the annotation of a selection between two ends", () => {
               [first, ...(second ? [second] : [])]
                 .map(({ text }) => text)
                 .join(" "),
-              round(first.position.rects),
-              round(second?.position.rects),
+              first.position.rects,
+              second?.position.rects,
               first.sortIndex,
             ])}`,
           );
@@ -439,7 +464,7 @@ describe.skipIf(skip)("dragged range ends", () => {
           const to = Math.min(chars.length, from + 1 + ((i * 29) % 60));
           const position = {
             pageIndex,
-            rects: textRange(chars, from, to).rects,
+            rects: storedRects(textRange(chars, from, to).rects),
           };
           const targets = [
             ...[3, 17, 41].map((step) => ({
@@ -480,13 +505,17 @@ describe.skipIf(skip)("dragged range ends", () => {
                 const kept =
                   adjusted !== null &&
                   round(adjusted.rects) === round(position.rects);
-                const shape = (rects: readonly Rect[], next: readonly Rect[]) =>
-                  kept ? "" : `${round(rects)} ${round(next)} `;
+                const shape = (
+                  rects: readonly Rect[],
+                  next: readonly Rect[],
+                  sortIndex: string,
+                ) =>
+                  kept ? "" : `${round(rects)} ${round(next)} ${sortIndex} `;
                 got.push(
-                  `${where} ${adjusted && `${shape(adjusted.rects, adjusted.nextPageRects ?? [])}${adjusted.text}`}`,
+                  `${where} ${adjusted && `${shape(adjusted.rects, adjusted.nextPageRects ?? [], computeSortIndex(byIndex.get(pageIndex)!, adjusted))}${adjusted.text}`}`,
                 );
                 want.push(
-                  `${where} ${shape(expected.rects, expected.nextPageRects)}${expected.text}`,
+                  `${where} ${shape(expected.rects, expected.nextPageRects, expected.sortIndex)}${expected.text}`,
                 );
               }
             }
@@ -531,7 +560,7 @@ describe.skipIf(skip)("stepped range ends", () => {
         for (const [from, to] of spans) {
           const position = {
             pageIndex,
-            rects: textRange(chars, from!, to!).rects,
+            rects: storedRects(textRange(chars, from!, to!).rects),
           };
           for (const end of ["start", "end"] as RangeEnd[]) {
             for (const step of ["left", "right", "up", "down"] as const) {
@@ -593,7 +622,12 @@ function zoteroDrag(
     end: RangeEnd;
     head: { pageIndex: number; rects: Rect[] } | RangeStep;
   },
-): { rects: Rect[]; nextPageRects: Rect[]; text: string } | null {
+): {
+  rects: Rect[];
+  nextPageRects: Rect[];
+  sortIndex: string;
+  text: string;
+} | null {
   let ranges = zotero.getSelectionRangesByPosition(pages, position);
   if (ranges.length === 0) return null;
   if (end === "start") ranges = zotero.getReversedSelectionRanges(ranges);
@@ -625,6 +659,7 @@ function zoteroDrag(
   return {
     rects: first.position.rects,
     nextPageRects: second?.position.rects ?? [],
+    sortIndex: first.sortIndex,
     text: second ? `${first.text} ${second.text}` : first.text,
   };
 }

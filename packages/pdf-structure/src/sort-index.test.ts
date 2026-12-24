@@ -35,7 +35,6 @@ describe("the Sort Index", () => {
       2,
     );
 
-    expect(rects[0]![0]).toBeGreaterThan(edge);
     expect(computeSortIndex(chars, { pageIndex: 0, rects })).toBe(
       "00000|000000|00080",
     );

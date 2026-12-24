@@ -121,13 +121,15 @@ describe("a range of Structured Characters", () => {
     ]);
   });
 
-  it("rounds every coordinate to three decimals, as Zotero writes them", () => {
+  it("keeps every coordinate exact, as Zotero does until it stores a position", () => {
     const [char] = page(0, line("a")).chars;
     const precise = [
       { ...char!, inlineRect: [1.23456, 2.00049, 3.1, 4.9999] as const },
     ];
 
-    expect(textRange(precise, 0, 1).rects).toEqual([[1.235, 2, 3.1, 5]]);
+    expect(textRange(precise, 0, 1).rects).toEqual([
+      [1.23456, 2.00049, 3.1, 4.9999],
+    ]);
   });
 });
 
