@@ -17,7 +17,7 @@ const hold = <A>(enter: Effect.Effect<A, never, Scope.Scope>) =>
     return { entered, leave: Scope.close(scope, Exit.void) };
   });
 
-/** The test clock lets each fiber run until it waits. */
+/** The test clock lets the other fibers run for two yields before it moves. */
 const settled = TestClock.adjust("1 millis");
 
 const writing = (gate: Gate, order: string[]) =>

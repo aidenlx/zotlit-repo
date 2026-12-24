@@ -4,15 +4,18 @@ import { Clock, Deferred, Effect, Exit, Latch, Semaphore } from "effect";
 import { monotonicMillis } from "@zotlit/plugin-kernel/worker/effect-clock.ts";
 
 /**
- * What the gate knows of a reader: `held` can wait for the window before it
- * leaves, `brief` leaves by itself, and `yielding` leaves when it is revoked.
+ * How a reader leaves: a `held` one can wait for the window first, a `brief`
+ * one never does, and a `yielding` one also leaves when it is revoked.
  */
 export type ReaderKind = "held" | "brief" | "yielding";
 
 /**
- * Who runs next when a writer asks for its turn. A writer waits only for the
- * readers that were in when it asked, so a reader that has started finishes
- * first, and readers that follow each other with no gap cannot stop a writer.
+ * Who runs next, for a writer that asked while the readers `asked` were in.
+ * These finish first, with the gate open: a started search borrows again inside
+ * its borrow, and a closed gate would stop both. A build step does not wait for
+ * a later reader. An exclusive step closes the gate and waits for it, but asks
+ * again while one is `held`: that one can stay long, and a closed gate would
+ * stop all other reads.
  */
 export function nextTurn(
   present: ReadonlyMap<number, ReaderKind>,
@@ -24,10 +27,12 @@ export function nextTurn(
 }
 
 /**
- * The yields that a request in the Worker needs to come from its message to
- * the gate. Measured on the Engine at 100,000 papers, as the suggester
- * searches that met a second build step: 20 of 420 with 4 yields, and none of
- * 411 with 5 or of 410 with 8.
+ * The yields of a build step before it asks, so that a request whose message
+ * has come can reach the gate first. Measured at 100,000 papers on the SQLite
+ * Engine, in a Worker of headless Chromium with the in-process RPC client: 20
+ * of 420 suggester searches met a second build step with 4 yields, and none of
+ * 411 with 5. The number depends on the host, on the path from the message to
+ * the gate, and on the scheduler of Effect. Measure again when one changes.
  */
 const ARRIVAL_YIELDS = 5;
 
@@ -39,7 +44,7 @@ export interface ReadGate {
     never,
     Scope.Scope
   >;
-  /** Waits for the turn of a step that a reader can stay in for. */
+  /** Waits for the turn of a step that can run beside a later reader. */
   readonly turn: Effect.Effect<void>;
   readonly exclusive: <A, E>(
     run: Effect.Effect<A, E>,
