@@ -597,7 +597,6 @@ export class QueryView extends Component implements HistorySurface {
   }
 
   override onunload(): void {
-    this.discardTypedSearch();
     void this.flush();
     this.registry.set(this.#runCommand, Atom.Reset);
     this.#finishRun?.();
@@ -682,9 +681,11 @@ export class QueryView extends Component implements HistorySurface {
     return this.#document.flush();
   }
 
-  /** After Enter, a text that waits for its answer is lost too. */
+  /** Drops also a text that waits for its answer after Enter. Runs the saved view, because the load of a next file with the same text runs nothing. */
   discardTypedSearch(): void {
+    if (this.state.getState().typed === null) return;
     this.state.setState({ typed: null });
+    this.#choose();
   }
 
   typeSearch(text: string): void {
