@@ -227,11 +227,10 @@ export interface ContentsAnchors {
   readonly listStarts: ReadonlyMap<number, number>;
 }
 
-/** The headings that a printed table of contents names. One step finds one entry. */
-export function* contentsAnchors(
+export function contentsAnchors(
   pages: readonly OutlinePage[],
   { pageLabels, detectedLabels }: PageStructureRecord,
-): Generator<void, ContentsAnchors> {
+): ContentsAnchors {
   if (pages.length < MIN_PAGES) return { anchors: [], listStarts: new Map() };
   const { rows, listStarts } = readContentsPages(pages);
   // With no label, pages count from 1, as in the records that the frozen model was checked with.
@@ -251,7 +250,6 @@ export function* contentsAnchors(
     };
     if (pageIndex <= row.pageIndex) continue;
     const match = locate(pages, { pageIndex, y }, row.title);
-    yield;
     if (!match) continue;
     matches.set(row, match);
     vote(pageIndex - row.printedPage);
@@ -266,7 +264,6 @@ export function* contentsAnchors(
         if (pageIndex <= listPage) continue;
         if (locate(pages, { pageIndex, y: null }, title)) vote(offset);
       }
-      yield;
     }
   const [offset, votes] = [...offsets].toSorted((a, b) => b[1] - a[1])[0] ?? [
     0, 0,
@@ -276,10 +273,8 @@ export function* contentsAnchors(
   for (const row of rows) {
     const pageIndex = row.printedPage + offset;
     let match = matches.get(row);
-    if (!match && votes >= 3 && pageIndex > row.pageIndex) {
+    if (!match && votes >= 3 && pageIndex > row.pageIndex)
       match = locate(pages, { pageIndex, y: null }, row.title);
-      yield;
-    }
     if (!match) continue;
     listStarts.set(row.pageIndex, row.listStart);
     const depth = SECTION_NUMBER.exec(row.title)?.[1]?.split(".").length;

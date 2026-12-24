@@ -47,6 +47,10 @@ export default defineConfig({
         packageRoot,
         "__mocks__/worker-thunk.ts",
       ),
+      "virtual:pdf-outline-worker": resolve(
+        packageRoot,
+        "__mocks__/worker-thunk.ts",
+      ),
       "virtual:zotero-reads-web-worker": resolve(
         packageRoot,
         "__mocks__/worker-thunk.ts",

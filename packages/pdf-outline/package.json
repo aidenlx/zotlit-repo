@@ -10,6 +10,8 @@
   },
   "exports": {
     ".": "./src/index.ts",
+    "./client/*": "./src/client/*",
+    "./worker/*": "./src/worker/*",
     "./model/*": "./model/*",
     "./package.json": "./package.json"
   },
@@ -19,9 +21,11 @@
     "test": "vitest run"
   },
   "dependencies": {
-    "@zotlit/db": "workspace:*"
+    "@zotlit/db": "workspace:*",
+    "effect": "catalog:"
   },
   "devDependencies": {
+    "@effect/vitest": "catalog:",
     "@types/node": "catalog:",
     "@zotlit/config": "workspace:*",
     "oxlint": "catalog:",

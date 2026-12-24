@@ -1,5 +1,5 @@
 import type { ZoteroDatabase } from "#client/database.ts";
-import type { PageFacts, PageStructureRecord } from "#pdf-record/index.ts";
+import type { PageFacts } from "#pdf-record/index.ts";
 
 import type { PageLabel } from "./page-label.ts";
 import type { PageLines } from "./page-text.ts";
@@ -72,23 +72,13 @@ export function storedOutline(
   return rows;
 }
 
-/**
- * The record of a text that has pages. Each step decodes one part, so that the
- * caller can do other work between two steps.
- */
-export function* storedRecord(
+export const storedParts = (
   db: ZoteroDatabase,
-  { textID }: StoredText,
-  inflate: (data: Uint8Array) => string,
-): Generator<void, PageStructureRecord> {
-  const [document, ...parts] = db.all(partsOf({ textID }));
-  const pages: PageFacts[] = [];
-  for (const { data } of parts) {
-    pages.push(...decodePages(inflate(data)));
-    yield;
-  }
-  return { ...decodeRecord([inflate(document!.data)]), pages };
-}
+  textID: number,
+): Uint8Array<ArrayBuffer>[] =>
+  db
+    .all(partsOf({ textID }))
+    .map(({ data }) => data as Uint8Array<ArrayBuffer>);
 
 interface PageRange {
   readonly first: number;

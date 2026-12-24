@@ -529,6 +529,9 @@ importers:
       '@zotlit/obsidian-kit':
         specifier: workspace:*
         version: link:../../packages/obsidian-kit
+      '@zotlit/pdf-outline':
+        specifier: workspace:*
+        version: link:../../packages/pdf-outline
       '@zotlit/pdf-structure':
         specifier: workspace:*
         version: link:../../packages/pdf-structure
@@ -994,6 +997,9 @@ importers:
       '@zotlit/obsidian-kit':
         specifier: workspace:*
         version: link:../obsidian-kit
+      '@zotlit/pdf-outline':
+        specifier: workspace:*
+        version: link:../pdf-outline
       '@zotlit/pdf-structure':
         specifier: workspace:*
         version: link:../pdf-structure
@@ -2123,7 +2129,13 @@ importers:
       '@zotlit/db':
         specifier: workspace:*
         version: link:../db
+      effect:
+        specifier: 'catalog:'
+        version: 4.2.0
     devDependencies:
+      '@effect/vitest':
+        specifier: 'catalog:'
+        version: 4.2.0(effect@4.2.0)(vitest@5.1.2(@types/node@26.1.2)(happy-dom@20.9.0)(vite@8.4.0(@types/node@26.1.2)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1)))
       '@types/node':
         specifier: 'catalog:'
         version: 26.1.2
@@ -3376,9 +3388,6 @@ importers:
       '@zotlit/obsidian-kit':
         specifier: workspace:*
         version: link:../obsidian-kit
-      '@zotlit/pdf-outline':
-        specifier: workspace:*
-        version: link:../pdf-outline
       '@zotlit/plugin-kernel':
         specifier: workspace:*
         version: link:../plugin-kernel
