@@ -43,6 +43,7 @@ import type { HistorySurface } from "@zotlit/annotations/obsidian/annotation-rep
 import type { HistoryDirection } from "@zotlit/annotations/obsidian/annotation-repository/service.ts";
 import type { TargetOpenGesture } from "@zotlit/annotations/obsidian/attachment-open/actions.ts";
 import { viewTargetOpener } from "@zotlit/annotations/obsidian/attachment-open/view-opener.ts";
+import type { PdfTextState } from "@zotlit/annotations/obsidian/pdf-text/service.ts";
 import type { NameDictionary, QueryContext } from "@zotlit/item-query";
 import { Notice } from "@zotlit/obsidian-kit/components/notice.tsx";
 import {
@@ -69,7 +70,11 @@ import type { ViewRunner } from "@zotlit/obsidian-kit/view-runner.ts";
 import { withLogCategory } from "@zotlit/plugin-kernel/effect-log.ts";
 import type { SubscriptionRuntime } from "@zotlit/plugin-kernel/effect-stream.ts";
 import * as m from "@zotlit/plugin-messages/messages.ts";
-import { libraryAvailabilityRevisionAtom } from "@zotlit/plugin-services/obsidian/library-scope/atoms.ts";
+import {
+  libraryScopeRevisionAtom,
+  libraryScopeStateAtom,
+} from "@zotlit/plugin-services/obsidian/library-scope/atoms.ts";
+import type { LibraryScopeState } from "@zotlit/plugin-services/obsidian/library-scope/service.ts";
 import { useUniqueId } from "@zotlit/ui";
 import {
   citationsRevisionAtom,
@@ -83,6 +88,8 @@ import type { LibraryScope } from "@zotlit/zotero-reads/contract/library-scope.t
 import type { QueryRowsUnread } from "./atoms.ts";
 import { makeRunQueryCommand, readEveryRow } from "./atoms.ts";
 import { CardsLayout } from "./cards-layout.tsx";
+import type { PdfReadingDeps } from "./coverage-text.tsx";
+import { CoverageText, useNoReading } from "./coverage-text.tsx";
 import type { QueryViewRevision } from "./datasets.ts";
 import { datasetSpec, grouping, revisionAffectsRows } from "./datasets.ts";
 import { DelayedAction } from "./delayed-action.ts";
@@ -182,6 +189,7 @@ import {
   searchCoverageNote,
 } from "#core/query-view/view-search.ts";
 import { searchFault } from "#core/search-input/fault.ts";
+import { shortWordHint } from "#core/search-input/short-word.ts";
 import { queryRevisionAtom } from "#obsidian/item-query/atoms.ts";
 import { QueryService } from "#obsidian/item-query/service.ts";
 import { contextHint } from "#obsidian/query-view/context-hint.ts";
@@ -202,6 +210,8 @@ export interface QueryViewDeps extends AnnotationsLayoutDeps {
   nearScreen: (el: HTMLElement, near: () => void) => () => void;
   literatureNotes: LiteratureNotes;
   files: QueryFiles;
+  pdfTexts: Atom.Atom<PdfTextState | null>;
+  openSetting: (row: string) => void;
 }
 
 export interface QueryViewHost {
@@ -422,6 +432,7 @@ export class QueryView extends Component implements HistorySurface {
   > | null = null;
   #runRequest: string | null = null;
   #runQuery: ViewPlan["request"] | null = null;
+  #runScope: LibraryScopeState | null = null;
   #shownViewName: string | null = null;
   #shownDataset: QueryFileDataset | null = null;
   #shownBinding: string | null = null;
@@ -489,6 +500,10 @@ export class QueryView extends Component implements HistorySurface {
     const attachmentKey = this.historyAttachment;
     if (attachmentKey !== null)
       this.#layout.stepHistory(direction, attachmentKey);
+  }
+
+  get pdfReading(): PdfReadingDeps {
+    return this.#deps;
   }
 
   get tableDeps(): {
@@ -584,13 +599,20 @@ export class QueryView extends Component implements HistorySurface {
     for (const [atom, revision] of [
       [zoteroRevisionAtom, "database"],
       [zoteroQueryUnavailableRevisionAtom, "database"],
-      [libraryAvailabilityRevisionAtom, "library-scope"],
       [searchIndexRevisionAtom, "search-index"],
       [citationsRevisionAtom, "citations"],
     ] as const) {
       subscriptions.defer(this.registry.mount(atom));
       subscriptions.defer(this.registry.subscribe(atom, onRevision(revision)));
     }
+    subscriptions.defer(this.registry.mount(libraryScopeRevisionAtom));
+    subscriptions.defer(
+      this.registry.subscribe(libraryScopeRevisionAtom, () => {
+        // The Library View can answer the change of the scope first, with a run for other libraries.
+        if (this.#runScope !== this.registry.get(libraryScopeStateAtom))
+          rerun();
+      }),
+    );
     const replan = () => {
       this.#planner.notesChanged();
       this.contextChanged();
@@ -1040,6 +1062,7 @@ export class QueryView extends Component implements HistorySurface {
     this.#settled = completion.promise;
     this.#finishRun = () => completion.resolve();
     this.#runQuery = plan.request;
+    this.#runScope = this.registry.get(libraryScopeStateAtom);
     this.registry.set(this.#runCommand, {
       request: plan.request,
       pass: run.pass,
@@ -1319,9 +1342,10 @@ function Warnings({ view }: { view: QueryView }) {
   );
   const search = useQueryViewState(view, (s) => s.results?.search?.search);
   const citations = useQueryViewState(view, (s) => s.results?.citations);
+  const noReading = useNoReading(view.pdfReading);
   const coverage =
-    (search ? searchCoverageNote(search) : null) ??
-    (citations ? citingCountNote(citations) : null);
+    (search ? searchCoverageNote({ ...search, noReading }) : null) ??
+    (citations ? citingCountNote(citations, noReading) : null);
   if (
     warnings.length === 0 &&
     textWarnings.length === 0 &&
@@ -1359,7 +1383,10 @@ function Warnings({ view }: { view: QueryView }) {
           className="zt:mx-3 zt:mt-2 zt:mb-0"
           data-query-search-coverage={coverage.kind}
         >
-          {coverage.text}
+          <CoverageText
+            note={coverage}
+            openSetting={view.pdfReading.openSetting}
+          />
         </Notice>
       )}
       {warnings.map((warning) => (
@@ -1393,6 +1420,9 @@ function NoResults({ view }: { view: QueryView }) {
     view,
     (s) => s.file?.filters !== undefined || s.saved?.filters !== undefined,
   );
+  const shortWord = useQueryViewState(view, (s) =>
+    shortWordHint(s.results?.search?.search),
+  );
   const Empty = view.empty;
   const sentence = datasetSpec(dataset).empty();
   return (
@@ -1402,6 +1432,11 @@ function NoResults({ view }: { view: QueryView }) {
       ) : (
         <>
           {sentence}
+          {shortWord !== null && (
+            <p className="zt:m-0 zt:mt-1" data-query-empty-short-word="">
+              {shortWord}
+            </p>
+          )}
           {filtered && (
             <p className="zt:m-0 zt:mt-1" data-query-empty-hint="">
               {m.query_view_no_results_filter_hint()}

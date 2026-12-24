@@ -8,8 +8,8 @@ import { formatSyncTime } from "./status.ts";
 
 export interface UnsentSummary {
   readonly waiting: number;
-  readonly refused: number;
-  readonly questions: number;
+  readonly notAllowed: number;
+  readonly decisions: number;
   /** The annotations of other Zotero accounts. They wait until that account is back. */
   readonly otherAccounts: number;
 }
@@ -31,9 +31,15 @@ export interface PaperToDecide {
   readonly annotationKeys: Arr.NonEmptyReadonlyArray<string>;
 }
 
+export interface AccessPrompt {
+  readonly reason: string;
+  readonly action: string;
+}
+
 export interface UnsentLibraryState {
   /** `null`: the number is not known, which is not 0. */
-  readonly summary: (UnsentSummary & { readonly notAllowed: number }) | null;
+  readonly summary: UnsentSummary | null;
+  readonly access: AccessPrompt | null;
   readonly toDecide: readonly PaperToDecide[];
   readonly condition: SendCondition;
 }
@@ -79,8 +85,7 @@ export function unsentLibraryLines({
   condition,
 }: UnsentLibraryState): string[] {
   if (summary === null) return [m.settings_online_unsent_unknown()];
-  const { waiting, notAllowed, otherAccounts } = summary;
-  const decisions = summary.refused + summary.questions;
+  const { waiting, notAllowed, decisions, otherAccounts } = summary;
   return [
     ...(waiting > 0 ? [waitingLine(waiting, condition)] : []),
     ...(notAllowed > 0

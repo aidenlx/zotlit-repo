@@ -3,9 +3,9 @@ import type { LibraryScope } from "#contract/library-scope.ts";
 import type { CitationPair } from "#contract/rpc.ts";
 import { describe, expect, it } from "@effect/vitest";
 import { Effect, Layer, Stream } from "effect";
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { afterAll } from "vitest";
 
 import { printedRecord } from "@zotlit/db/__fixtures__/pdf-page";
@@ -66,14 +66,16 @@ const FIVE_IN_A_GROUP = `
 const layerLibrary = (
   papers: readonly Citing[],
   sql: string | ((opened: number) => string) = "",
+  dataDir = mkdtempSync(join(root, "zotero-")),
 ) =>
   layerPdfTexts({
-    ...fileConfig("/zotero.sqlite", null),
+    ...fileConfig(join(dataDir, "zotero.sqlite"), null),
+    baseAttachmentPath: join(dataDir, "linked"),
     searchIndex: {
       library: TOKENIZER!,
       version: 1,
-      path: join(root, "items.sqlite"),
-      pdfTextPath: join(mkdtempSync(join(root, "store-")), "texts.sqlite"),
+      path: join(dataDir, "items.sqlite"),
+      pdfTextPath: join(dataDir, "texts.sqlite"),
     },
   }).pipe(
     Layer.provideMerge(
@@ -155,6 +157,19 @@ const readAll = Effect.fnUntraced(function* (papers: readonly Citing[]) {
   yield* texts.progress(
     pdfs.map(({ itemID }) => ({ itemID, file: "read" as const })),
   );
+});
+
+const steps = Effect.replicateEffect(Effect.yieldNow, 200);
+
+const followEvents = Effect.gen(function* () {
+  const texts = yield* PdfTexts;
+  const events: string[] = [];
+  yield* texts.changes!.pipe(
+    Stream.runForEach(({ _tag }) => Effect.sync(() => events.push(_tag))),
+    Effect.forkScoped,
+  );
+  yield* steps;
+  return events;
 });
 
 describe.skipIf(TOKENIZER === null)("the papers that cite a paper", () => {
@@ -274,14 +289,9 @@ describe.skipIf(TOKENIZER === null)("the papers that cite a paper", () => {
     () => {
       const papers = [TWO_PDFS, OTHER];
       const [first, , last] = papers.flatMap(({ pdfs }) => pdfs);
-      const steps = Effect.replicateEffect(Effect.yieldNow, 200);
       return Effect.gen(function* () {
         const texts = yield* PdfTexts;
-        const events: string[] = [];
-        yield* texts.changes!.pipe(
-          Stream.runForEach(({ _tag }) => Effect.sync(() => events.push(_tag))),
-          Effect.forkScoped,
-        );
+        const events = yield* followEvents;
         yield* texts.library;
         yield* keepPdf(first!);
         yield* texts.progress([
@@ -303,13 +313,16 @@ describe.skipIf(TOKENIZER === null)("the papers that cite a paper", () => {
         const count = yield* settledCount(ALL);
         expect(count).toBe(2);
         yield* steps;
-        expect(events).toEqual(["citations-settled"]);
+        expect(events).toEqual(["citations-state-changed"]);
 
         const scan = { itemID: last!.itemID };
         yield* texts.progress([{ ...scan, file: "unread" }]);
         yield* texts.progress([{ ...scan, file: "read" }]);
         yield* steps;
-        expect(events).toEqual(["citations-settled", "citations-settled"]);
+        expect(events).toEqual([
+          "citations-state-changed",
+          "citations-state-changed",
+        ]);
       }).pipe(Effect.provide(layerLibrary(papers)));
     },
   );
@@ -666,6 +679,46 @@ describe.skipIf(TOKENIZER === null)("the citations that a search reads", () => {
   );
 
   it.effect(
+    "tells of the start of the reading to those that have an answer from before it, and of one more PDF only at its end",
+    () => {
+      const [first, second] = [CITES_ALL, CITES_TOO].flatMap(
+        ({ pdfs }) => pdfs,
+      );
+      const CHANGED = "citations-state-changed";
+      return Effect.gen(function* () {
+        const texts = yield* PdfTexts;
+        const events = yield* followEvents;
+        yield* texts.stored;
+        const before = yield* ask("citing", [CITED]);
+        expect(before.state).toEqual(NO_PDF_TEXT);
+
+        yield* texts.library;
+        yield* steps;
+        expect(events).toEqual([CHANGED]);
+        const reading = yield* ask("citing", [CITED]);
+        expect(reading.state).toEqual({ _tag: "Ready", updating: true });
+
+        yield* keepPdf(first!);
+        yield* texts.progress([{ itemID: first!.itemID, file: "read" }]);
+        yield* settledCount(ALL);
+        yield* steps;
+        expect(events).toEqual([CHANGED, CHANGED]);
+        const read = yield* ask("citing", [CITED]);
+        expect(read.state).toEqual({ _tag: "Ready", updating: false });
+
+        yield* texts.library;
+        yield* texts.progress([{ itemID: second!.itemID, file: "unread" }]);
+        yield* ask("citing", [CITED]);
+        yield* keepPdf(second!);
+        yield* texts.progress([{ itemID: second!.itemID, file: "read" }]);
+        yield* settledCount(ALL);
+        yield* steps;
+        expect(events).toEqual([CHANGED, CHANGED, CHANGED]);
+      }).pipe(Effect.provide(layerLibrary([CITES_ALL, CITES_TOO])));
+    },
+  );
+
+  it.effect(
     "reads the texts while the reading of PDFs is off, until a person deletes them",
     () =>
       Effect.gen(function* () {
@@ -679,6 +732,140 @@ describe.skipIf(TOKENIZER === null)("the citations that a search reads", () => {
         const deleted = yield* ask("citing", [CITED]);
         expect(deleted.state).toEqual(NO_PDF_TEXT);
       }).pipe(Effect.provide(layerLibrary([CITES_ALL]))),
+  );
+});
+
+describe.skipIf(TOKENIZER === null)("the PDFs that ZotLit did not read", () => {
+  const READ = paper(2, "2020", ["a"]);
+  const SCAN = paper(3, "2021", ["b"]);
+  const IN_STORAGE = paper(4, "2019", ["c"]);
+  const LINKED = paper(6, "2010", ["d"]);
+  const IN_THE_CLOUD = paper(7, "2011", ["e"]);
+  const OF_THE_GROUP = paper(5, "2018", ["f"]);
+  const LINK =
+    "update itemAttachments set linkMode = 2, path = 'attachments:b.pdf' where itemID = 60;";
+
+  const dataDirWith = (...files: readonly string[]) => {
+    const dataDir = mkdtempSync(join(root, "zotero-"));
+    for (const file of files) {
+      const path = join(dataDir, file);
+      mkdirSync(dirname(path), { recursive: true });
+      writeFileSync(path, "");
+    }
+    return dataDir;
+  };
+  const inStorage = ({ pdfs }: Citing) => `storage/${pdfs[0]!.key}/a.pdf`;
+
+  const unread = Effect.fnUntraced(function* (libraryIDs: readonly number[]) {
+    const texts = yield* PdfTexts;
+    const { state } = yield* texts.citations({
+      direction: "citing",
+      papers: [CITED],
+      libraryIDs,
+    });
+    const { unreadPdfs } = yield* texts.citingPaperCounts({
+      scope: libraryIDs.length === 1 ? MY_LIBRARY_SCOPE : ALL,
+      papers: [CITED],
+    });
+    return { list: state, card: unreadPdfs };
+  });
+  const readBoth = Effect.gen(function* () {
+    const texts = yield* PdfTexts;
+    yield* texts.library;
+    yield* keepPdf(READ.pdfs[0]!);
+    const { itemID, key, md5 } = SCAN.pdfs[0]!;
+    yield* texts.keep(
+      { itemID, key, libraryID: 1, size: 1, modifiedMs: 1, md5 },
+      { parts: [], pageCount: 1, textPages: 0 },
+    );
+    yield* texts.progress([]);
+    yield* settledCount(ALL);
+  });
+  const turnOff = Effect.gen(function* () {
+    yield* Effect.flatMap(PdfTexts, ({ stored }) => stored);
+    yield* settledCount(ALL);
+  });
+  const ready = { _tag: "Ready", updating: false };
+
+  it.effect(
+    "are counted while the reading is off, when their file is on this computer and in a library of the search",
+    () => {
+      const papers = [
+        READ,
+        SCAN,
+        IN_STORAGE,
+        LINKED,
+        IN_THE_CLOUD,
+        OF_THE_GROUP,
+      ];
+      const files = [READ, SCAN, IN_STORAGE, OF_THE_GROUP].map(inStorage);
+      return Effect.gen(function* () {
+        const texts = yield* PdfTexts;
+        const events = yield* followEvents;
+        yield* readBoth;
+        const on = yield* unread([1, 2]);
+        expect(on).toEqual({ list: ready, card: 0 });
+
+        yield* turnOff;
+        const everywhere = yield* unread([1, 2]);
+        expect(everywhere).toEqual({
+          list: { ...ready, unreadPdfs: 3 },
+          card: 3,
+        });
+        const mine = yield* unread([1]);
+        expect(mine).toEqual({ list: { ...ready, unreadPdfs: 2 }, card: 2 });
+        const cited = yield* texts.citations({
+          direction: "cited",
+          papers: [keyOf(2)],
+          libraryIDs: [1, 2],
+        });
+        expect(cited.state).toEqual(ready);
+
+        yield* steps;
+        events.length = 0;
+        yield* texts.library;
+        yield* steps;
+        expect(events).toEqual(["citations-state-changed"]);
+        const again = yield* unread([1, 2]);
+        expect(again).toEqual({
+          list: { _tag: "Ready", updating: true },
+          card: 0,
+        });
+      }).pipe(
+        Effect.provide(
+          layerLibrary(
+            papers,
+            FIVE_IN_A_GROUP + LINK,
+            dataDirWith(...files, "linked/b.pdf"),
+          ),
+        ),
+      );
+    },
+  );
+
+  it.effect(
+    "are none when each PDF was read before the reading went off",
+    () => {
+      const papers = [READ, SCAN];
+      return Effect.gen(function* () {
+        const texts = yield* PdfTexts;
+        const events = yield* followEvents;
+        yield* readBoth;
+        yield* turnOff;
+        const off = yield* unread([1]);
+        expect(off).toEqual({ list: ready, card: 0 });
+
+        yield* steps;
+        events.length = 0;
+        yield* texts.library;
+        yield* steps;
+        expect(events).toEqual([]);
+      }).pipe(
+        Effect.provide(
+          layerLibrary(papers, "", dataDirWith(...papers.map(inStorage))),
+        ),
+      );
+    },
   );
 });
 

@@ -1,9 +1,9 @@
-import { topLevelParts } from "@zotlit/filter-expression";
 import { ANNOTATIONS, ATTACHMENTS, ITEMS } from "@zotlit/item-query";
 import type { QueryDataset } from "@zotlit/item-query";
 
 import type { QueryFileDataset } from "./query-file.ts";
 import { NEW_QUERY_FILE_LIMIT, serializeQueryFile } from "./query-file.ts";
+import { searchRows } from "./search-rows.ts";
 
 const SEARCH_VIEWS: Readonly<
   Record<
@@ -32,7 +32,7 @@ export function searchQueryFileText({
   filter,
 }: SearchQueryFile): string {
   const { type, engine } = SEARCH_VIEWS[from];
-  const parts = filter === null ? [] : topLevelParts(filter);
+  const rows = searchRows(filter, from);
   return serializeQueryFile({
     views: [
       {
@@ -40,7 +40,7 @@ export function searchQueryFileText({
         name,
         from,
         ...(search !== null && search.trim() !== "" && { search }),
-        ...(parts.length > 0 && { filters: { and: parts } }),
+        ...(rows.length > 0 && { filters: { and: rows } }),
         order: [...engine.defaultFields, "matches"],
         limit: NEW_QUERY_FILE_LIMIT,
         problems: [],

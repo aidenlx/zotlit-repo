@@ -572,7 +572,7 @@
   ],
   "library_view_facets_label": "仅显示",
   "library_view_facet_unread": "未读",
-  "library_view_facet_annotated": "有批注",
+  "library_view_facet_annotated": "有标注",
   "library_view_facet_has_note": "有笔记",
   "library_view_facet_pdf": "PDF",
   "library_view_tree_count": [
@@ -622,7 +622,7 @@
   "library_view_menu_insert_citation": "插入引用",
   "library_view_menu_show_in_zotero": "在 Zotero 中显示",
   "library_view_cite_no_note": "请先打开一篇笔记，再插入引用。",
-  "library_view_card_annotations": "批注",
+  "library_view_card_annotations": "标注",
   "library_view_card_more": "更多操作",
   "library_view_card_opening_pdf": "正在打开…",
   "library_view_card_stop_open": "停止打开 PDF",
@@ -853,6 +853,35 @@
   "search_view_index_failed": "未能建立搜索索引。ZotLit 设置中的“搜索索引”一行说明了原因。",
   "search_citations_no_pdf_text": "此搜索需要 PDF 的正文。ZotLit 在存有 Zotero 文库的电脑上读取正文，且需打开“{setting}”设置。",
   "search_citations_reading_pdfs": "ZotLit 仍在读取你的 PDF，此搜索找到的文献可能还会变化。",
+  "search_citations_unread_pdfs": [
+    {
+      "declarations": [
+        "input setting",
+        "input count",
+        "local category = count: plural",
+        "local formatted = count: number"
+      ],
+      "selectors": ["category"],
+      "match": {
+        "category=one": "有 1 个 PDF 还没有读取，此搜索可能会漏掉文献。打开“{setting}”后会自动补上。",
+        "category=*": "有 {formatted} 个 PDF 还没有读取，此搜索可能会漏掉文献。打开“{setting}”后会自动补上。"
+      }
+    }
+  ],
+  "search_citations_unread_pdfs_need_reader": [
+    {
+      "declarations": [
+        "input count",
+        "local category = count: plural",
+        "local formatted = count: number"
+      ],
+      "selectors": ["category"],
+      "match": {
+        "category=one": "有 1 个 PDF 还没有读取，此搜索可能会漏掉文献。要补上这些内容，请安装并启用 ZotLit Reader 插件。",
+        "category=*": "有 {formatted} 个 PDF 还没有读取，此搜索可能会漏掉文献。要补上这些内容，请安装并启用 ZotLit Reader 插件。"
+      }
+    }
+  ],
   "search_view_source_unreadable": "ZotLit 无法读取 Zotero 文库。请在 ZotLit 设置中检查文库来源。",
   "search_view_failed": "ZotLit 无法运行此搜索。如果再次出现此问题，请查看 ZotLit 日志了解详情。",
   "search_view_index_open_settings": "打开设置",
@@ -951,6 +980,7 @@
   "search_view_more_papers_failed": "未能加载更多文献，点此重试。",
   "search_view_nothing": "没有文献符合此搜索。",
   "search_view_nothing_hint": "请检查拼写，或删去一个词或条件。",
+  "search_short_word_hint": "要同时找到更长的词，请至少输入该词的 {letters} 个字母；对于“x-ray”这样的词，最后一部分至少要有 {letters} 个字母。也可以检查拼写，或删去一个词或条件。",
   "search_view_search_all_kinds": "搜索所有类型",
   "search_view_help_intro": "在 Zotero 文库的标题、标注和摘要中查找词语。",
   "search_view_help_intro_pdfs": "在 Zotero 文库的标题、标注、摘要和 PDF 正文中查找词语。",
@@ -1196,8 +1226,8 @@
   "settings_citation_pandoc_citations_desc": "在参考文献侧栏和 ZotLit 的文内功能中包含诸如 `@doe2024` 的 Pandoc 引用。此设置不会更改引用的插入或导出方式。",
   "settings_citation_wikilink_citations_name": "Wiki 链接引用",
   "settings_citation_wikilink_citations_desc": "将指向文献笔记的链接视为引用，让参考文献侧边栏在文献引用标识之外也列出它们。",
-  "settings_citation_annotation_citations_name": "批注引用",
-  "settings_citation_annotation_citations_desc": "将没有链接文字的 Zotero 批注链接（如 `[](zotero://…)`）视为对批注所属条目的引用，纳入参考文献侧栏和 ZotLit 的文内引用功能。此设置不会更改导出方式。",
+  "settings_citation_annotation_citations_name": "标注引用",
+  "settings_citation_annotation_citations_desc": "将没有链接文字的 Zotero 标注链接（如 `[](zotero://…)`）视为对标注所属条目的引用，纳入参考文献侧栏和 ZotLit 的文内引用功能。此设置不会更改导出方式。",
   "settings_citation_graph_heading": "关系图谱",
   "settings_citation_graph_name": "在关系图谱中显示引用",
   "settings_citation_graph_desc": "在关系图谱中将每篇笔记连接到它引用的文献：连接到文献笔记；没有文献笔记时，连接到以文献引用标识（citation key）标注的节点。“仅显示已有文件”会隐藏这些节点。",
@@ -1220,8 +1250,8 @@
   "settings_citation_editor_heading": "文内引用",
   "settings_citation_show_formatted_name": "显示格式化引用",
   "settings_citation_show_formatted_desc": "在实时预览和阅读视图中使用所选的引用与参考文献样式显示引用。源码模式始终显示 Markdown。ZotLit 无法格式化引用时，引用保持不变。",
-  "settings_citation_render_annotation_citations_name": "将批注链接显示为引用",
-  "settings_citation_render_annotation_citations_desc": "将没有链接文字的批注链接（如 `[](zotero://…)`）显示为带批注页码的格式化引用。需要开启“批注引用”和“显示格式化引用”。",
+  "settings_citation_render_annotation_citations_name": "将标注链接显示为引用",
+  "settings_citation_render_annotation_citations_desc": "将没有链接文字的标注链接（如 `[](zotero://…)`）显示为带标注页码的格式化引用。需要开启“标注引用”和“显示格式化引用”。",
   "settings_citation_open_as_links_name": "将引用作为链接打开",
   "settings_citation_open_as_links_desc": "选择 Pandoc 引用或显示为引用的文献笔记 Wiki 链接时，打开文献笔记。关闭时，选择引用会将光标置于引用文本中，以便编辑。",
   "settings_citation_hover_heading": "悬停",
@@ -1346,9 +1376,9 @@
   "references_citekey_pending": "正在 Zotero 文库中查找 @{citekey}…",
   "references_citekey_ambiguous": "@{citekey} 在 Zotero 文库中对应多个条目。",
   "references_citation_fragment_invalid": "此链接包含无效的引用片段。",
-  "references_annotation_link_invalid": "此链接未指向有效的 Zotero 批注。",
-  "references_annotation_unresolved": "批注 {annotationKey} 未匹配到 Zotero 文库中的任何条目。",
-  "references_annotation_pending": "正在查找批注 {annotationKey}…",
+  "references_annotation_link_invalid": "此链接未指向有效的 Zotero 标注。",
+  "references_annotation_unresolved": "标注 {annotationKey} 未匹配到 Zotero 文库中的任何条目。",
+  "references_annotation_pending": "正在查找标注 {annotationKey}…",
   "references_open_note_invalid_fragment": "修复引用片段以打开其笔记",
   "references_go_to_occurrence": [
     {
@@ -1779,7 +1809,7 @@
   "welcome_migration_body": "在您重命名自定义 Eta 模板并启用 JavaScript 模板门之前，不会加载自定义 Eta 模板。",
   "welcome_companion_title": "适用于 Zotero 10 的 ZotLit Companion",
   "welcome_template_conversion_title": "转换文献笔记模板",
-  "welcome_template_conversion_body": "ZotLit 会将旧版模板文件整理为模板文档：笔记、内容、文件名和批注文件合并为 {path}，cite 与 cite2 文件合并为一个引用文本，每个片段各自成文件。写入任何文件前，它会用一个 Zotero 条目（模板用到时还包括一条批注和一条单条目引用）分别渲染新旧模板并比对输出。检查通过后，它会将旧文件移至 Obsidian 设定的回收站。",
+  "welcome_template_conversion_body": "ZotLit 会将旧版模板文件整理为模板文档：笔记、内容、文件名和标注文件合并为 {path}，cite 与 cite2 文件合并为一个引用文本，每个片段各自成文件。写入任何文件前，它会用一个 Zotero 条目（模板用到时还包括一条标注和一条单条目引用）分别渲染新旧模板并比对输出。检查通过后，它会将旧文件移至 Obsidian 设定的回收站。",
   "welcome_template_conversion_completed_files": [
     {
       "declarations": ["input count", "local category = count: plural"],
@@ -2080,9 +2110,9 @@
   "workbench_match_match_all": "满足以下全部条件",
   "workbench_match_match_any": "满足以下任一条件",
   "workbench_match_match_none": "不满足以下任一条件",
-  "workbench_match_match_annotation": "同一条批注满足以下全部条件",
+  "workbench_match_match_annotation": "同一条标注满足以下全部条件",
   "workbench_match_add_group": "添加分组",
-  "workbench_match_add_annotation_group": "添加批注分组",
+  "workbench_match_add_annotation_group": "添加标注分组",
   "workbench_match_remove_group": "移除分组",
   "workbench_drag_to_reorder": "拖动以调整顺序",
   "workbench_match_chip_remove": "移除 {value}",
@@ -2110,7 +2140,7 @@
   "workbench_filter_color_yellow": "黄色",
   "workbench_filter_detail_author": "姓名中的词",
   "workbench_filter_detail_creator": "完整姓名",
-  "workbench_filter_field_annotation_color": "批注颜色",
+  "workbench_filter_field_annotation_color": "标注颜色",
   "workbench_filter_field_attachment_title": "附件标题",
   "workbench_filter_field_author": "作者",
   "workbench_filter_field_collection": "分类",
@@ -2128,7 +2158,7 @@
   "workbench_filter_field_match_tag": "匹配处的标签",
   "workbench_filter_field_page": "页码",
   "workbench_filter_field_tag": "标签",
-  "workbench_filter_field_tag_line": "标签（含批注）",
+  "workbench_filter_field_tag_line": "标签（含标注）",
   "workbench_filter_field_annotation_tag_line": "标签（含条目）",
   "workbench_filter_field_text": "文本",
   "workbench_filter_field_year": "年份",
@@ -2186,7 +2216,7 @@
   "workbench_match_result_no": "不匹配所选条目",
   "workbench_match_result_unavailable": "无法检查此条目。{reason}",
   "workbench_match_missing_facts": "ZotLit 无法在 Zotero 中找到此条目。",
-  "workbench_match_example_unavailable": "示例条目不含附件、批注或笔记。请从 Zotero 选择一个条目来检查这些条件。",
+  "workbench_match_example_unavailable": "示例条目不含附件、标注或笔记。请从 Zotero 选择一个条目来检查这些条件。",
   "workbench_match_default": "默认配置用作回退配置。",
   "workbench_match_source_only": "请打开源码以修正文档中的匹配规则。",
   "workbench_explorer_row_actions": "模板操作",
@@ -2324,8 +2354,7 @@
   "capability_server_changed_detail": "在 ZotLit 设置中选择对应的 Zotero 数据库，然后检查连接。",
   "capability_library_read_only": "此 Zotero 文库为只读",
   "capability_library_read_only_detail": "您没有此文库的写入权限。",
-  "capability_online_no_permission": "ZotLit 没有编辑此 Zotero 文库的权限",
-  "capability_online_no_permission_detail": "标注暂时保存在此设备上。要将其保存到 Zotero，请授予 ZotLit 编辑权限。",
+  "notice_unsent_stays": "标注暂时保存在此设备上。",
   "capability_group_read_only": "此群组不允许您编辑",
   "capability_group_read_only_detail": "此群组只允许部分成员编辑其文库。如需编辑，请联系群组所有者。",
   "capability_affordance_tooltip": "{label} — {detail}",
@@ -3396,13 +3425,17 @@
   "annot_view_conflict_delete_anyway": "仍然删除",
   "annot_view_conflict_discard": "放弃",
   "annot_view_unsent_waiting": "尚未保存到 Zotero",
+  "annot_view_unsent_unknown": "ZotLit 尚不知道 Zotero 中是否有这条标注。",
   "annot_view_unsent_refused_title": "未保存到 Zotero",
   "annot_view_unsent_refused_delete_title": "未在 Zotero 中删除",
   "annot_view_unsent_reason_no_access": "ZotLit 没有编辑此 Zotero 文库的权限。",
+  "annot_view_unsent_reason_library_lost": "ZotLit 无法通过您的 Zotero 连接访问您的文库，因此无法将更改保存到 Zotero。",
   "annot_view_unsent_reason_left_group": "ZotLit 无法通过您的 Zotero 连接访问此群组文库，因此无法将更改保存到 Zotero。请在 zotero.org 上允许访问此群组；只有群组成员可以编辑其文库。",
   "annot_view_unsent_reason_no_pdf": "此标注所属的 PDF 已不在此 Zotero 文库中。",
+  "annot_view_unsent_reason_pdf_gone": "已同步的 Zotero 文库中没有此标注所属的 PDF。",
   "annot_view_unsent_reason_too_large": "此标注对 Zotero 来说过大。缩短评论或减少标签可能有帮助。",
   "annot_view_unsent_reason_invalid": "Zotero 未接受此标注：{message}",
+  "annot_view_unsent_connect_again": "重新连接",
   "annot_view_unsent_try_again": "重试",
   "annot_view_unsent_keep": "保留",
   "annot_view_unsent_keep_zotero": "保留 Zotero 的版本",
@@ -3980,6 +4013,7 @@
   "query_view_search": "搜索",
   "query_view_search_field": "搜索此视图",
   "query_view_search_unsaved": "尚未保存。按 Enter 将此搜索保存到视图。",
+  "query_view_search_unsaved_no_keyboard": "尚未保存。按搜索键或 Enter，将此搜索保存到视图。",
   "query_view_search_dropped": "搜索“{search}”未保存，因为 ZotLit 无法再确定它属于哪个视图。",
   "query_view_find": "在当前结果里查找",
   "query_view_property_item": "条目",
@@ -3989,7 +4023,7 @@
   "query_view_property_collection": "分类",
   "query_view_property_date_added": "添加日期",
   "query_view_property_date_modified": "修改日期",
-  "query_view_property_type": "批注类型",
+  "query_view_property_type": "标注类型",
   "query_view_property_page": "页码",
   "query_view_property_position": "在附件中的位置",
   "query_view_property_item_title": "条目标题",
@@ -4032,6 +4066,35 @@
   "query_view_property_citing_paper_count_hint": "你的文库中有多少篇文献引用了此文献，依据你的 PDF 正文统计",
   "query_view_citing_counts_reading_pdfs": "ZotLit 仍在读取你的 PDF，被引用数可能还会变化。此视图会自动更新。",
   "query_view_citing_counts_no_pdf_text": "被引用数需要 PDF 的正文。ZotLit 在存有 Zotero 文库的电脑上读取正文，且需打开“{setting}”设置。",
+  "query_view_citing_counts_unread_pdfs": [
+    {
+      "declarations": [
+        "input setting",
+        "input count",
+        "local category = count: plural",
+        "local formatted = count: number"
+      ],
+      "selectors": ["category"],
+      "match": {
+        "category=one": "有 1 个 PDF 还没有读取，被引用数可能偏少。打开“{setting}”后会自动补上。",
+        "category=*": "有 {formatted} 个 PDF 还没有读取，被引用数可能偏少。打开“{setting}”后会自动补上。"
+      }
+    }
+  ],
+  "query_view_citing_counts_unread_pdfs_need_reader": [
+    {
+      "declarations": [
+        "input count",
+        "local category = count: plural",
+        "local formatted = count: number"
+      ],
+      "selectors": ["category"],
+      "match": {
+        "category=one": "有 1 个 PDF 还没有读取，被引用数可能偏少。要补上这些内容，请安装并启用 ZotLit Reader 插件。",
+        "category=*": "有 {formatted} 个 PDF 还没有读取，被引用数可能偏少。要补上这些内容，请安装并启用 ZotLit Reader 插件。"
+      }
+    }
+  ],
   "query_view_property_year": "年份",
   "query_view_property_title": "标题",
   "query_view_property_date": "日期",

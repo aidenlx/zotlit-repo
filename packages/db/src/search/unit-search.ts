@@ -1,5 +1,6 @@
 import type { ZoteroDatabase } from "#client/database.ts";
 
+import { regex } from "@zotlit/config/regex";
 import type { SearchGroup } from "@zotlit/shared/search-string";
 import { sql } from "@zotlit/sqlite";
 
@@ -20,6 +21,7 @@ import {
   UNIT_TERMS,
 } from "./unit-limits.ts";
 import { UNIT_INDEX_VERSION } from "./units.ts";
+import { UNSPACED } from "./unspaced.ts";
 
 export type UnitKind = "annotation" | "abstract" | "note";
 
@@ -63,6 +65,8 @@ export interface UnitQuery {
   readonly cut: boolean;
   readonly longPhrase: boolean;
   readonly droppedTerms: boolean;
+  /** The last token of a word has fewer characters than a word start needs, so the word does not match the start of a longer word. */
+  readonly hasShortWord: boolean;
 }
 
 const UTF8 = new TextEncoder();
@@ -106,6 +110,8 @@ const SHORT_LATIN_WORD = /^\p{scx=Latin}{1,2}$/u;
 export const isBroadWord = (tokens: readonly SearchToken[]): boolean =>
   tokens.length === 1 && SHORT_LATIN_WORD.test(tokens[0]![0]);
 
+const UNSPACED_TOKEN = regex.as(`^[${UNSPACED}]`, "u");
+
 export function unitQuery(
   groups: readonly SearchGroup<UnitTerm>[],
   tokens: readonly (readonly SearchToken[])[],
@@ -129,7 +135,8 @@ export function unitQuery(
   const fewOrTerms = orTerms.length <= UNIT_PREFIX_OR_TERMS;
   const phrases = kept.map(({ term, group, tokens }) => {
     const phrase = boundedPhrase(unitTermText(term), tokens);
-    const characters = Array.from(phrase.tokens.at(-1)![0]).length;
+    const last = phrase.tokens.at(-1)![0];
+    const characters = Array.from(last).length;
     const word = !term.quoted && !term.excluded;
     return {
       ...phrase,
@@ -138,6 +145,7 @@ export function unitQuery(
       prefix: word && fewOrTerms && characters >= start,
       joined: word ? joinedForm(phrase.text, phrase.tokens) : null,
       broad: word && isBroadWord(tokens),
+      short: word && characters < start && !UNSPACED_TOKEN.test(last),
       long: phrase.tokens.length < tokens.length,
     };
   });
@@ -162,6 +170,7 @@ export function unitQuery(
     cut: droppedTerms || longPhrase,
     longPhrase,
     droppedTerms,
+    hasShortWord: phrases.some(({ short }) => short),
   };
 }
 

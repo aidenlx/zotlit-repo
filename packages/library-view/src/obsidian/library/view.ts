@@ -2,13 +2,11 @@ import type { RowTap } from "#core/library/row-tap.ts";
 import type { LibrarySelection } from "#obsidian/library/model.ts";
 import { Effect, Option, Stream } from "effect";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
-import type * as Atom from "effect/reactivity/Atom";
 import * as AtomRegistry from "effect/reactivity/AtomRegistry";
 import type { Component, Menu, Modifier, WorkspaceLeaf } from "obsidian";
 import { ItemView, Keymap, Scope } from "obsidian";
 
 import { inTextEntry } from "@zotlit/annotations/obsidian/pdf-annotation-editor/capability-affordance.ts";
-import type { PdfTextState } from "@zotlit/annotations/obsidian/pdf-text/service.ts";
 import { AccountEntry } from "@zotlit/obsidian-kit/account-entry.ts";
 import { holdScopeWhileFocused } from "@zotlit/obsidian-kit/focus-scope.ts";
 import {
@@ -145,7 +143,6 @@ export interface LibraryViewDeps extends QueryViewDeps {
   sync: Option.Option<LibrarySync>;
   setupActions: ZoteroSetupActions;
   annotationView: AnnotationViewLink["Service"];
-  pdfTexts: Atom.Atom<PdfTextState | null>;
 }
 
 type RevealOutcome = "listed" | "not-listed" | "not-found" | "closed";
@@ -320,7 +317,11 @@ export class LibraryView extends ItemView {
       scope: this.scope,
       sourcePath: () => "",
       context: () => undefined,
-      libraries: () => this.#shown!.libraries,
+      // Recent follows the scope before the next `#show`, so that one change of the scope reads the list one time.
+      libraries: () =>
+        this.#shown!.node?.kind === "recent"
+          ? this.#scope()
+          : this.#shown!.libraries,
       rank: () => this.#shown!.rank,
       displayOnly: true,
       layouts: LIBRARY_LAYOUTS,

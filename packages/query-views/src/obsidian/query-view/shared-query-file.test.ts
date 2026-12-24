@@ -1,5 +1,6 @@
 // @vitest-environment happy-dom
 import { Effect, Layer } from "effect";
+import * as Atom from "effect/reactivity/Atom";
 import type {
   App,
   EmbedCreator,
@@ -133,6 +134,7 @@ async function openVault(files: Record<string, string>) {
       { on: () => () => {}, propertyNames: () => [], find: () => null },
     ),
     files: new QueryFiles(plugin),
+    pdfTexts: Atom.make(null),
   });
   registerQueryFileView(plugin, deps);
   registerQueryBlock(plugin, deps);

@@ -115,13 +115,16 @@ export class AuthorIndex {
   #finder(): (value: string) => readonly Person[] {
     const byWord = new Map<string, Person[]>();
     const byForm = new Map<string, Person[]>();
+    const wordsByPerson = new Map<Person, ReadonlySet<string>>();
     const put = (index: Map<string, Person[]>, key: string, person: Person) => {
       const known = index.get(key);
       if (known) known.push(person);
       else index.set(key, [person]);
     };
     for (const [folded, person] of this.#people) {
-      for (const word of wordsOf(folded)) put(byWord, word, person);
+      const held = wordsOf(folded);
+      wordsByPerson.set(person, held);
+      for (const word of held) put(byWord, word, person);
       const parts = folded.split(" ");
       if (!parts.some((part) => JOINED.test(part))) continue;
       put(byForm, parts.join(""), person);
@@ -136,8 +139,8 @@ export class AuthorIndex {
       const named =
         words.length === 1
           ? rarest
-          : rarest.filter(({ fullName }) => {
-              const held = wordsOf(searchFold(fullName));
+          : rarest.filter((person) => {
+              const held = wordsByPerson.get(person)!;
               return words.every((word) => held.has(word));
             });
       const joined = JOINED.test(folded) ? byForm.get(folded) : undefined;

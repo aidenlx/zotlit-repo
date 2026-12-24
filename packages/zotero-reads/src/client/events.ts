@@ -44,10 +44,12 @@ export function refreshing(source: EventsSource): StreamType.Stream<boolean> {
   return byTag(source, "refreshing").pipe(Stream.map((event) => event.active));
 }
 
-export function citationsSettled(
+export function citationsStateChanged(
   source: EventsSource,
 ): StreamType.Stream<void> {
-  return byTag(source, "citations-settled").pipe(Stream.map(() => undefined));
+  return byTag(source, "citations-state-changed").pipe(
+    Stream.map(() => undefined),
+  );
 }
 
 export function searchIndex(

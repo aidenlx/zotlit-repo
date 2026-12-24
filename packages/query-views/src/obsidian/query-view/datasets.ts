@@ -247,7 +247,6 @@ export function usesAffectRows(dataset: QueryFileDataset | undefined): boolean {
 export type QueryViewRevision =
   | "query-data"
   | "database"
-  | "library-scope"
   | "search-index"
   | "citations";
 

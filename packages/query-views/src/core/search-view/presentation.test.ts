@@ -192,6 +192,55 @@ describe("listShown and fieldLine", () => {
   });
 });
 
+describe("an answer with no paper", () => {
+  it("claims nothing for an unfinished value, and until the answer to the text that finishes it", () => {
+    const askTyped = (marked: string) =>
+      askOf({
+        typed: marked.replace("|", ""),
+        caret: marked.indexOf("|"),
+        kinds: [],
+        sort: "relevance",
+      });
+    const none = (
+      typed: string,
+      ...indexes: readonly SearchIndexCoverage[]
+    ) => ({
+      ...nothing(...indexes),
+      ask: askTyped(typed),
+    });
+    const said = (state: SearchViewState, unfinished: boolean) => [
+      listShown(state, unfinished)._tag,
+      liveStatus(state, unfinished)?._tag ?? null,
+    ];
+    const start = none("tag:me| author:Miller", items());
+    const next = (typed: string): SearchViewState => ({
+      _tag: "Asking",
+      ask: askTyped(typed),
+      shown: start,
+    });
+    expect({
+      "no value": said(answered(none("par|", items(), units())), false),
+      "an unfinished value": said(answered(start), true),
+      "an unfinished value with no index": said(
+        answered(none("par tag:me|", items(), units(UNAVAILABLE))),
+        true,
+      ),
+      "an unfinished value with papers": said(answered(shown()), true),
+      "a closed popup": said(answered(start), false),
+      "the same text again": said(next("tag:me| author:Miller"), false),
+      "a finished value": said(next("tag:method | author:Miller"), false),
+    }).toEqual({
+      "no value": ["NothingFound", "Nothing"],
+      "an unfinished value": ["Blank", null],
+      "an unfinished value with no index": ["Blank", "Index"],
+      "an unfinished value with papers": ["Rows", "Found"],
+      "a closed popup": ["NothingFound", "Nothing"],
+      "the same text again": ["NothingFound", null],
+      "a finished value": ["Blank", null],
+    });
+  });
+});
+
 describe("rowsCanComeFromPdfs", () => {
   it("holds for papers that words or a citation condition found, and not for a year or no paper", () => {
     const of = (typed: string, ...indexes: readonly SearchIndexCoverage[]) =>
@@ -249,6 +298,12 @@ describe("liveStatus", () => {
         searchOf([items(), units(), citations()], counts),
       ),
       "a full window": page(searchOf([items(), CUT], counts)),
+      "a full window for a short word": page(
+        searchOf(
+          [items(), units(READY, { cut: true, wordStartLetters: 4 })],
+          counts,
+        ),
+      ),
       "a part": page(searchOf([items(), DROPPED])),
       "papers while an index builds": whole(
         searchOf([items(), units(BUILDING)], { item: exact(2) }),
@@ -292,6 +347,11 @@ describe("liveStatus", () => {
         matches: exact(241),
       },
       "a full window": {
+        _tag: "Found",
+        papers: orMore(40),
+        matches: orMore(241),
+      },
+      "a full window for a short word": {
         _tag: "Found",
         papers: orMore(40),
         matches: orMore(241),

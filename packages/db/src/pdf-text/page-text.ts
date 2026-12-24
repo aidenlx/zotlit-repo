@@ -8,6 +8,7 @@ import { asSeen, edgeLines, isOnlyNumber } from "./page-edges.ts";
 import { printedNumbers } from "./page-label.ts";
 
 import { UNIT_PHRASE_TOKENS } from "#search/unit-limits.ts";
+import { UNSPACED } from "#search/unspaced.ts";
 
 /** The version of what the page index stores: `pageLines`, `pageBody`, `indexedPage` and the printed labels. An index of another version is made again from the records. */
 export const PAGE_RULES_VERSION = 1;
@@ -367,9 +368,6 @@ export function pageBodyWithBreaks(
   ).trim();
 }
 
-/** The Search Tokenizer makes a token of each character of these scripts. */
-const UNSPACED =
-  "\\p{Script=Han}\\p{Script=Hiragana}\\p{Script=Katakana}\\p{Script=Hangul}\\p{Script=Thai}\\p{Script=Lao}\\p{Script=Khmer}\\p{Script=Myanmar}";
 const WORD_REST = regex.as(`^[^\\s${UNSPACED}]*`, "u");
 const WORD = regex.as(`[${UNSPACED}]|[^\\s${UNSPACED}]+`, "gu");
 const HAS_TOKEN = /[\p{L}\p{N}]/u;

@@ -43,6 +43,7 @@ import { hitKind, SEARCH_SORTS } from "#core/search-view/tables.ts";
 import { FOCUS, PLAIN } from "#obsidian/citing-papers/row.tsx";
 import { PHONE_TAP } from "#obsidian/phone-tap.ts";
 import { SearchInput } from "#obsidian/search-input/search-input.tsx";
+import { SettingLink } from "#obsidian/setting-link.tsx";
 
 /** The live region speaks the count of an answer once the text has been still this long. */
 const LIVE_PAUSE_MS = 1000;
@@ -74,15 +75,6 @@ function SettingsButton({ surface }: { surface: SearchSurface }) {
     />
   );
 }
-
-/* oxlint-disable zotlit-css/native-control-layout -- the settings link of an index line takes its whole look from these utilities; row.css reverts Obsidian's button rules for it. */
-const SETTINGS_LINK = cn(
-  PLAIN,
-  FOCUS,
-  PHONE_TAP,
-  "zt:relative zt:inline-block zt:cursor-(--cursor) zt:rounded-(--radius-s) zt:whitespace-nowrap zt:text-accent-text zt:underline zt:underline-offset-2",
-);
-/* oxlint-enable zotlit-css/native-control-layout */
 
 function StateLine({
   surface,
@@ -133,17 +125,7 @@ function LineOf({
     >
       {text}
       {row !== null && (
-        <>
-          {" "}
-          <button
-            type="button"
-            className={SETTINGS_LINK}
-            data-search-index-settings={row}
-            onClick={() => surface.openSetting(row)}
-          >
-            {m.search_view_index_open_settings()}
-          </button>
-        </>
+        <SettingLink row={row} openSetting={surface.openSetting} />
       )}
     </p>
   );
@@ -252,10 +234,16 @@ function KindRow({
   );
 }
 
-function LiveRegion({ state }: { state: SearchViewState }) {
+function LiveRegion({
+  state,
+  unfinished,
+}: {
+  state: SearchViewState;
+  unfinished: boolean;
+}) {
   const el = useRef<HTMLDivElement>(null);
   const [spoken, setSpoken] = useState("");
-  const status = liveStatus(state);
+  const status = liveStatus(state, unfinished);
   const text = status && liveText(status);
   useEffect(() => {
     const win = el.current?.win;
@@ -273,12 +261,14 @@ function LiveRegion({ state }: { state: SearchViewState }) {
 function List({
   surface,
   state,
+  unfinished,
 }: {
   surface: SearchSurface;
   state: SearchViewState;
+  unfinished: boolean;
 }) {
   const extending = useAtomValue(surface.runner.extending);
-  const list = listShown(state);
+  const list = listShown(state, unfinished);
   switch (list._tag) {
     case "Help":
       return <Help surface={surface} />;
@@ -339,6 +329,7 @@ export function SearchViewBody({ surface }: { surface: SearchSurface }) {
   const { root, goToResults } = useEnterToResults(state, typed);
   const reading = useMemo(() => readingOf(state), [state]);
   const fault = useMemo(() => faultOf(state), [state]);
+  const [unfinished, setUnfinished] = useState(false);
   return (
     <div
       ref={root}
@@ -352,13 +343,14 @@ export function SearchViewBody({ surface }: { surface: SearchSurface }) {
       <div className="zt:flex zt:shrink-0 zt:flex-col zt:gap-(--size-4-2) zt:px-(--zt-sv-edge) zt:pt-(--size-4-2) zt:pb-(--size-4-2)">
         <SearchInput
           value={typed}
-          onChange={(next) => surface.change({ typed: next })}
+          onChange={(next, caret) => surface.change({ typed: next, caret })}
           reading={reading}
           fault={fault}
           label={m.search_view_field_label()}
           placeholder={m.search_view_field_label()}
           trailing={<SettingsButton surface={surface} />}
           completion={surface.completion}
+          onUnfinishedValue={setUnfinished}
           onSubmit={goToResults}
         />
         <StateLine surface={surface} state={state} />
@@ -367,10 +359,10 @@ export function SearchViewBody({ surface }: { surface: SearchSurface }) {
         )}
       </div>
       <div className="zt:min-h-0 zt:flex-1 zt:overflow-y-auto zt:px-[calc(var(--zt-sv-edge)-var(--zt-sv-row))] zt:pt-(--size-4-1) zt:pb-(--size-4-8) zt:scroll-pb-(--size-4-8)">
-        <List surface={surface} state={state} />
+        <List surface={surface} state={state} unfinished={unfinished} />
       </div>
       <PdfFooter surface={surface} listsMatches={rowsCanComeFromPdfs(state)} />
-      <LiveRegion state={state} />
+      <LiveRegion state={state} unfinished={unfinished} />
     </div>
   );
 }

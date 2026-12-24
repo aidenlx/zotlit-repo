@@ -80,7 +80,7 @@ export interface MarkPopupRow {
   color: string | null;
   stepper: MarkPopupStepper | null;
   comment: CardControl | null;
-  waiting: boolean;
+  waiting: UnsentStatus | null;
 }
 
 export interface MarkPopupRowInput {
@@ -142,7 +142,7 @@ export function markPopupRow({
   return {
     color: annotation.color,
     comment: offers.edits ? comment : null,
-    waiting: unsent?.kind === "waiting",
+    waiting: unsent?.kind === "waiting" ? unsent : null,
     verbs: [
       ...(offers.edits
         ? [
@@ -208,7 +208,10 @@ export function MarkPopupVerbs({
         </MarkPopupControl>
       )}
       {waiting && (
-        <UnsentMark className="zt:absolute zt:inset-y-0 zt:start-full zt:ms-1" />
+        <UnsentMark
+          unsent={waiting}
+          className="zt:absolute zt:inset-y-0 zt:start-full zt:ms-1"
+        />
       )}
     </>
   );

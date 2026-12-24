@@ -434,8 +434,7 @@
   "capability_server_changed_detail": "Select the matching Zotero database in ZotLit settings, then check the connection.",
   "capability_library_read_only": "This Zotero library is read-only",
   "capability_library_read_only_detail": "You do not have write access to this library.",
-  "capability_online_no_permission": "ZotLit has no permission to edit this Zotero library",
-  "capability_online_no_permission_detail": "Your annotations stay on this device for now. To save them in Zotero, give ZotLit edit access.",
+  "notice_unsent_stays": "Your annotations stay on this device for now.",
   "capability_group_read_only": "This group does not let you edit",
   "capability_group_read_only_detail": "Only some members of this group can edit its library. If you need to edit it, ask the owner of the group.",
   "capability_affordance_tooltip": "{label} — {detail}",
@@ -816,6 +815,35 @@
   "search_view_index_failed": "The search index could not be built. The Search index row in ZotLit's settings says why.",
   "search_citations_no_pdf_text": "This search needs the text of your PDFs. ZotLit reads it on a computer that has your Zotero library, while the setting “{setting}” is on.",
   "search_citations_reading_pdfs": "ZotLit is still reading your PDFs, so the papers of this search can still change.",
+  "search_citations_unread_pdfs": [
+    {
+      "declarations": [
+        "input setting",
+        "input count",
+        "local category = count: plural",
+        "local formatted = count: number"
+      ],
+      "selectors": ["category"],
+      "match": {
+        "category=one": "ZotLit has not read 1 PDF, so this search can miss papers. To add it, turn on “{setting}”.",
+        "category=*": "ZotLit has not read {formatted} PDFs, so this search can miss papers. To add them, turn on “{setting}”."
+      }
+    }
+  ],
+  "search_citations_unread_pdfs_need_reader": [
+    {
+      "declarations": [
+        "input count",
+        "local category = count: plural",
+        "local formatted = count: number"
+      ],
+      "selectors": ["category"],
+      "match": {
+        "category=one": "ZotLit has not read 1 PDF, so this search can miss papers. To add it, install and turn on the plugin ZotLit Reader.",
+        "category=*": "ZotLit has not read {formatted} PDFs, so this search can miss papers. To add them, install and turn on the plugin ZotLit Reader."
+      }
+    }
+  ],
   "search_view_source_unreadable": "ZotLit cannot read your Zotero library. Check the library source in ZotLit's settings.",
   "search_view_failed": "ZotLit could not run this search. If this happens again, check the ZotLit log for details.",
   "search_view_index_open_settings": "Open settings",
@@ -941,6 +969,7 @@
   "search_view_more_papers_failed": "Could not load more papers. Select to try again.",
   "search_view_nothing": "No papers match this search.",
   "search_view_nothing_hint": "Check the spelling, or remove a word or a condition.",
+  "search_short_word_hint": "To also find longer words, type at least {letters} letters of the word, or of its last part in a word such as “x-ray”. Or check the spelling, or remove a word or a condition.",
   "search_view_search_all_kinds": "Search all kinds",
   "search_view_help_intro": "Find words in the titles, annotations and abstracts of your Zotero library.",
   "search_view_help_intro_pdfs": "Find words in the titles, annotations, abstracts and PDFs of your Zotero library.",
@@ -3527,13 +3556,17 @@
   "annot_view_conflict_delete_anyway": "Delete anyway",
   "annot_view_conflict_discard": "Discard",
   "annot_view_unsent_waiting": "Not in Zotero yet",
+  "annot_view_unsent_unknown": "ZotLit does not know yet whether Zotero has it.",
   "annot_view_unsent_refused_title": "Not saved in Zotero",
   "annot_view_unsent_refused_delete_title": "Not deleted in Zotero",
   "annot_view_unsent_reason_no_access": "ZotLit has no permission to edit this Zotero library.",
+  "annot_view_unsent_reason_library_lost": "ZotLit cannot reach your library with your Zotero connection, so it cannot save your change there.",
   "annot_view_unsent_reason_left_group": "ZotLit cannot reach this group library with your Zotero connection, so it cannot save your change there. On zotero.org, allow access to this group; only members of the group can edit its library.",
   "annot_view_unsent_reason_no_pdf": "The PDF of this annotation is no longer in this Zotero library.",
+  "annot_view_unsent_reason_pdf_gone": "The PDF of this annotation is not in your synced Zotero library.",
   "annot_view_unsent_reason_too_large": "This annotation is too large for Zotero. A shorter comment or fewer tags can help.",
   "annot_view_unsent_reason_invalid": "Zotero did not accept this annotation: {message}",
+  "annot_view_unsent_connect_again": "Connect again",
   "annot_view_unsent_try_again": "Try again",
   "annot_view_unsent_keep": "Keep",
   "annot_view_unsent_keep_zotero": "Keep Zotero's version",
@@ -4122,6 +4155,7 @@
   "query_view_search": "Search",
   "query_view_search_field": "Search this view",
   "query_view_search_unsaved": "Not saved yet. Press Enter to save this search in the view.",
+  "query_view_search_unsaved_no_keyboard": "Not saved yet. Press the search key or Enter to save this search in the view.",
   "query_view_search_dropped": "The search “{search}” was not saved, because ZotLit can no longer tell which view it belongs to.",
   "query_view_find": "Find in these results",
   "query_view_property_item": "Item",
@@ -4174,6 +4208,35 @@
   "query_view_property_citing_paper_count_hint": "How many papers in your library cite this paper, as found in the text of your PDFs",
   "query_view_citing_counts_reading_pdfs": "ZotLit is still reading your PDFs, so the numbers of citing papers can still change. This view updates by itself.",
   "query_view_citing_counts_no_pdf_text": "The numbers of citing papers need the text of your PDFs. ZotLit reads it on a computer that has your Zotero library, while the setting “{setting}” is on.",
+  "query_view_citing_counts_unread_pdfs": [
+    {
+      "declarations": [
+        "input setting",
+        "input count",
+        "local category = count: plural",
+        "local formatted = count: number"
+      ],
+      "selectors": ["category"],
+      "match": {
+        "category=one": "ZotLit has not read 1 PDF, so the numbers of citing papers can be too low. To add it, turn on “{setting}”.",
+        "category=*": "ZotLit has not read {formatted} PDFs, so the numbers of citing papers can be too low. To add them, turn on “{setting}”."
+      }
+    }
+  ],
+  "query_view_citing_counts_unread_pdfs_need_reader": [
+    {
+      "declarations": [
+        "input count",
+        "local category = count: plural",
+        "local formatted = count: number"
+      ],
+      "selectors": ["category"],
+      "match": {
+        "category=one": "ZotLit has not read 1 PDF, so the numbers of citing papers can be too low. To add it, install and turn on the plugin ZotLit Reader.",
+        "category=*": "ZotLit has not read {formatted} PDFs, so the numbers of citing papers can be too low. To add them, install and turn on the plugin ZotLit Reader."
+      }
+    }
+  ],
   "query_view_property_year": "Year",
   "query_view_property_title": "Title",
   "query_view_property_date": "Date",
