@@ -6,7 +6,7 @@ import type {
 import { it } from "@effect/vitest";
 import { Effect, Layer, Option, Stream } from "effect";
 import { TestClock } from "effect/testing";
-import type { App } from "obsidian";
+import type { App, ConfirmationModal } from "obsidian";
 import { expect, vi } from "vitest";
 
 import { answerConfirmation } from "@zotlit/obsidian-kit/__fixtures__/confirm.ts";
@@ -219,6 +219,53 @@ it.effect(
       }
       expect(left()).toEqual([made[0], made[2]]);
     }),
+);
+
+it.effect("asks again when the user typed on during the question", () =>
+  Effect.gen(function* () {
+    const online = yield* editedGroup();
+    const { service, zotero, onlineLibrary, disk } = online;
+    zotero.network.connected = false;
+    const made = yield* service.createAnnotation(GROUP_ATTACHMENT, {
+      ...DRAFT,
+      type: "note",
+      text: "",
+      comment: "First",
+    });
+    const annotationKey = made.kind === "created" ? made.annotationKey : "";
+    yield* service.editTextField("comment", annotationKey);
+    zotero.api.leaveGroup(GROUP_ID);
+    yield* onlineLibrary.checkAccess;
+    yield* online.sync(
+      6,
+      `delete from itemAnnotations; delete from itemAttachments;
+       delete from items where libraryID = 2;
+       delete from groups; delete from libraries where libraryID = 2;`,
+    );
+    const { open } = yield* libraryOf(online, KNOWN);
+
+    const context = yield* Effect.context<never>();
+    const type = Effect.runSyncWith(context);
+    using question = answerConfirmation(true);
+    const answersYes = question.opened.getMockImplementation()!;
+    const asked: (string | null)[] = [];
+    question.opened.mockImplementation(function (this: ConfirmationModal) {
+      asked.push(this.contentEl.textContent);
+      if (asked.length > 1) return this.close();
+      type(service.editTextField("comment", annotationKey, "First and later"));
+      answersYes.call(this);
+    });
+    yield* open({ attachmentKey: GROUP_ATTACHMENT, annotationKey });
+
+    expect(asked).toEqual([
+      expect.not.stringContaining("later"),
+      expect.stringContaining("First and later"),
+    ]);
+    yield* TestClock.adjust("500 millis");
+    expect(disk.records()).toMatchObject([
+      { wish: { changes: { comment: { to: "First and later" } } } },
+    ]);
+  }),
 );
 
 it.effect(

@@ -232,7 +232,7 @@ describe("the same field changed on the computer", () => {
       yield* service.patchColor(NOTE, "#ff6666");
       yield* service.deleteAnnotation(NOTE);
       const changed = yield* nextChangeOf(service);
-      yield* service.discardConflict(NOTE);
+      yield* service.discardConflict(NOTE, (yield* shown(NOTE))!);
       yield* changed;
 
       (yield* expected(shown(NOTE))).toMatchObject({
@@ -267,7 +267,7 @@ describe("the same field changed on the computer", () => {
         (yield* expected(shown(HIGHLIGHT))).toMatchObject({ color: "#2ea8e5" });
 
         const changed = yield* nextChangeOf(service);
-        yield* service.discardConflict(NOTE);
+        yield* service.discardConflict(NOTE, (yield* shown(NOTE))!);
         yield* changed;
         (yield* expected(service.patchColor(NOTE, "#ff6666"))).toEqual({
           kind: "idle",
@@ -406,13 +406,52 @@ describe("an annotation that was deleted on the computer", () => {
     Effect.gen(function* () {
       const { service, shown } = yield* trashed;
       const changed = yield* nextChangeOf(service);
-      yield* service.discardConflict(NOTE);
+      yield* service.discardConflict(NOTE, (yield* shown(NOTE))!);
       yield* changed;
 
       (yield* expected(shown(NOTE))).toBeNull();
     }),
   );
 });
+
+it.effect("asks about a deletion that syncs while the user types", () =>
+  Effect.gen(function* () {
+    const online = yield* open();
+    const { service, shown } = online;
+    yield* service.editTextField("comment", NOTE, "typed");
+    yield* online.sync(6, "delete from itemAnnotations where itemID = 52");
+
+    (yield* expected(shown(NOTE))).toMatchObject({ comment: "typed" });
+    yield* answerWith(online, NOTE, (record) => missing(sent(record), 6));
+    (yield* expected(service.annotationState(NOTE))).toMatchObject({
+      unsent: { kind: "deleted-in-zotero" },
+      textDrafts: { comment: { text: "typed", state: { kind: "editing" } } },
+    });
+  }),
+);
+
+it.effect("discards an annotation only as the question showed it", () =>
+  Effect.gen(function* () {
+    const online = yield* open();
+    const { service, shown } = online;
+    yield* service.patchComment(NOTE, "first");
+    yield* answerWith(online, NOTE, (record) => missing(sent(record), 6));
+    const asked = (yield* shown(NOTE))!;
+    yield* service.editTextField("comment", NOTE, "first and second");
+
+    yield* service.discardConflict(NOTE, asked);
+    yield* TestClock.adjust("1 second");
+    (yield* expected(shown(NOTE))).toMatchObject({
+      comment: "first and second",
+    });
+
+    const now = (yield* shown(NOTE))!;
+    yield* online.sync(7, "delete from itemAnnotations where itemID = 52");
+    yield* service.discardConflict(NOTE, now);
+    yield* TestClock.adjust("1 second");
+    (yield* expected(shown(NOTE))).toBeNull();
+  }),
+);
 
 it.effect("an automatic tag stays automatic when it comes back", () =>
   Effect.gen(function* () {
@@ -631,6 +670,35 @@ it.effect("stores what the user types within half a second", () =>
 
     expect(disk.records()).toMatchObject([
       { wish: { changes: { comment: { to: "typed" } } } },
+    ]);
+  }),
+);
+
+it.effect("stores the last words when an earlier write ends after them", () =>
+  Effect.gen(function* () {
+    const { service, disk, shown } = yield* open();
+    const started = Promise.withResolvers<void>();
+    const gate = Promise.withResolvers<void>();
+    disk.writing = () => {
+      started.resolve();
+      return gate.promise;
+    };
+    yield* service.editTextField("comment", NOTE, "first");
+    yield* TestClock.adjust("500 millis");
+    yield* Effect.promise(() => started.promise);
+    yield* service.editTextField("comment", NOTE, "first and second");
+    const ended = Promise.withResolvers<void>();
+    disk.writing = async () => ended.resolve();
+    gate.resolve();
+    yield* Effect.promise(() => gate.promise);
+    yield* TestClock.adjust("1 second");
+    yield* Effect.promise(() => ended.promise);
+
+    (yield* expected(shown(NOTE))).toMatchObject({
+      comment: "first and second",
+    });
+    expect(disk.records()).toMatchObject([
+      { wish: { changes: { comment: { to: "first and second" } } } },
     ]);
   }),
 );

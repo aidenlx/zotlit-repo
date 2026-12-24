@@ -907,16 +907,26 @@ describe.skipIf(!baseUrl)("Paired Run", () => {
           teardown.defer(async () => {
             await obRun(
               vaultId!,
-              async ({ zotlit }, { imageKey }: { imageKey: "FDRFQ7C2" }) => {
+              async (
+                { zotlit },
+                {
+                  attachmentKey,
+                  imageKey,
+                }: { attachmentKey: string; imageKey: "FDRFQ7C2" },
+              ) => {
                 const { annotationRepository: repository, bridge } =
                   zotlit.services;
+                const image = bridge
+                  .runSync(repository.peek(attachmentKey))
+                  ?.value.annotations.find(({ key }) => key === imageKey);
                 if (
+                  image &&
                   bridge.runSync(repository.mutationFor(imageKey)).kind ===
-                  "conflict"
+                    "conflict"
                 )
-                  bridge.runSync(repository.discardConflict(imageKey));
+                  bridge.runSync(repository.discardConflict(imageKey, image));
               },
-              { imageKey },
+              { attachmentKey: attachment.key, imageKey },
             );
           });
           const handle = await selectImage();
@@ -1354,17 +1364,7 @@ describe.skipIf(!baseUrl)("Paired Run", () => {
         );
         await obRunUntil(
           vaultId!,
-          async (
-            { zotlit },
-            { attachmentPath }: { attachmentPath: string },
-          ) => {
-            const services = zotlit.services;
-            await Promise.all(
-              services.bridge
-                .runSync(services.pdfAnnotationEditor.bindings)
-                .filter((binding) => binding.filePath === attachmentPath)
-                .map((binding) => binding.settled),
-            );
+          () => {
             const popup =
               document.querySelector<HTMLElement>(".zt-pdf-mark-popup");
             return (
@@ -1372,7 +1372,7 @@ describe.skipIf(!baseUrl)("Paired Run", () => {
               !!popup!.querySelector('[data-zt-verb="delete"]')
             );
           },
-          { attachmentPath },
+          undefined,
           { what: "the new highlight's Mark Popup" },
         );
         await waitFor(async () =>
@@ -1460,7 +1460,7 @@ describe.skipIf(!baseUrl)("Paired Run", () => {
         );
       }, 120000);
 
-      it("keeps a comment typed in the create popup while a new tab covers the PDF and while the comment button hides it, and saves the highlight with it in Zotero when the page scrolls away", async () => {
+      it("keeps a comment typed in the create popup while a new tab covers the PDF and while the comment button hides it, and saves it on an underline in Zotero when the user presses Underline and closes the PDF at once", async () => {
         await raiseWindow(vaultId!);
         await obRunUntil(
           vaultId!,
@@ -1639,13 +1639,23 @@ describe.skipIf(!baseUrl)("Paired Run", () => {
 
         await obRun(
           vaultId!,
-          (
-            { page: pageHelpers },
-            { attachmentPath }: { attachmentPath: string },
-          ) =>
-            pageHelpers
-              .pdfView(attachmentPath)!
-              .reader!.navigate({ pageIndex: 3 }),
+          async ({ page }, { attachmentPath }: { attachmentPath: string }) => {
+            const { leaf } = page.pdfView(attachmentPath)!;
+            const opened = leaf.getViewState();
+            const arrived = new Promise((resolve) =>
+              window.addEventListener("click", resolve, { once: true }),
+            );
+            await page
+              .trusted(window)
+              .click(
+                document.querySelector<HTMLElement>(
+                  '.zt-pdf-mark-popup [data-zt-verb="underline"]',
+                )!,
+              );
+            await arrived;
+            await leaf.setViewState({ type: "empty" });
+            await leaf.setViewState(opened);
+          },
           { attachmentPath },
         );
         const created = () =>
@@ -1656,7 +1666,7 @@ describe.skipIf(!baseUrl)("Paired Run", () => {
           true,
         );
         expect(await created()).toEqual([
-          { type: "highlight", text: expect.stringMatching(/\S/) as string },
+          { type: "underline", text: expect.stringMatching(/\S/) as string },
         ]);
       }, 120000);
 

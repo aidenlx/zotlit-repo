@@ -259,12 +259,16 @@ export function createPageHelpers(
         input.sendKey(keyCode, { modifiers, win });
         await up;
       },
-      click: async (el: Element, offset?: { x: number; y: number }) => {
+      click: async (
+        el: Element,
+        offset?: { x: number; y: number },
+        button: "left" | "right" = "left",
+      ) => {
         const b = el.getBoundingClientRect();
         const at = {
           x: Math.round((b.left + (offset?.x ?? b.width / 2)) * zoom),
           y: Math.round((b.top + (offset?.y ?? b.height / 2)) * zoom),
-          button: "left",
+          button,
           clickCount: 1,
         };
         const up = delivered("mouseup");

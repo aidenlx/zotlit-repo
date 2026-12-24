@@ -3,6 +3,7 @@ import {
   DateTime,
   Effect,
   Exit,
+  Fiber,
   PubSub,
   Scope as EffectScope,
   Stream,
@@ -70,6 +71,7 @@ import {
 import type { HostedReader } from "#obsidian/pdf-annotation-editor/hosted-reader.ts";
 import { MarkPopupHost } from "#obsidian/pdf-annotation-editor/mark-popup-host.ts";
 import { bindingResources } from "#obsidian/pdf-annotation-editor/operations.ts";
+import type { BindingWrites } from "#obsidian/pdf-annotation-editor/operations.ts";
 import { mountReaderKeymap } from "#obsidian/pdf-annotation-editor/reader-keymap.ts";
 import type { HistoryVerb } from "#obsidian/pdf-annotation-editor/reader-keymap.ts";
 import {
@@ -759,6 +761,13 @@ export function readerSurfaces({
   const { registry, writes } = Effect.runSync(
     bindingResources.pipe(EffectScope.provide(scope)),
   );
+  const running = new Set<Fiber.Fiber<unknown>>();
+  const trackedWrites: BindingWrites = (effect) => {
+    const run = writes(effect);
+    running.add(run);
+    run.addObserver(() => running.delete(run));
+    return run;
+  };
   const surface: ReaderSurface = {
     registry,
     model: makeReaderSurfaceModel(
@@ -824,7 +833,7 @@ export function readerSurfaces({
     readerSelection,
     annotations,
     bridge,
-    writes,
+    writes: trackedWrites,
     now: () => READER_NOW,
   });
   const selection = new MarkSelection({
@@ -913,6 +922,10 @@ export function readerSurfaces({
     revealedWith,
     stepped,
     drawn: (): readonly AnnotationRecord[] => held,
+    async settled() {
+      while (running.size > 0)
+        await Effect.runPromise(Fiber.awaitAll([...running]));
+    },
     replace(next: readonly AnnotationRecord[]) {
       held = next;
       if (!closed) ingestAnnotations(surface, next, { annotations, bridge });

@@ -102,7 +102,8 @@ export class MarkPopupHost implements Disposable {
   #place(options: { refresh: boolean }): void {
     const state = current(this.#deps.surface);
     const { floating } = state;
-    const adjusting = floating.kind === "create" && floating.adjusting;
+    const adjusting =
+      floating.kind === "create" && floating.step === "adjusting";
     const variant =
       drawsNoPopup(floating) ||
       adjusting ||
@@ -186,7 +187,8 @@ export class MarkPopupHost implements Disposable {
     const view = this.#deps.variants[floating.kind].render(content);
     if (view === undefined) return undefined;
     const { kind, key } = selectFloatingHead(state);
-    return createElement(Fragment, { key: `${kind}:${key}` }, view);
+    const shown = floating.kind === "create" ? floating.id : key;
+    return createElement(Fragment, { key: `${kind}:${shown}` }, view);
   }
 
   #hide(): void {
