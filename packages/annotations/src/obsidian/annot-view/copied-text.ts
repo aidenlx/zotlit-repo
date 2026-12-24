@@ -1,14 +1,12 @@
 import type { AnnotationRecord } from "#obsidian/annotation-repository/service.ts";
 
-import { commentPlainText } from "#core/annot-view/comment-format.ts";
+import { markupToPlainText } from "@zotlit/db/annotation-markup";
 
 export function copiedText(
   cards: readonly Pick<AnnotationRecord, "text" | "comment">[],
 ): string {
   return cards
-    .flatMap(({ text, comment }) => {
-      if (text) return [text];
-      return comment ? [commentPlainText(comment)] : [];
-    })
+    .map(({ text, comment }) => markupToPlainText(text || comment || ""))
+    .filter(Boolean)
     .join("\n\n");
 }

@@ -23,6 +23,7 @@ import type { TargetOpenGesture } from "@zotlit/annotations/obsidian/attachment-
 import { zoteroUri } from "@zotlit/annotations/obsidian/attachment-open/open-target.ts";
 import type { OpenTarget } from "@zotlit/annotations/obsidian/attachment-open/open-target.ts";
 import { isPageNumber } from "@zotlit/db";
+import { markupToPlainText } from "@zotlit/db/annotation-markup";
 import { ColorDot } from "@zotlit/obsidian-kit/components/color-dot.tsx";
 import { Disclosure } from "@zotlit/obsidian-kit/components/disclosure.tsx";
 import { iconButton } from "@zotlit/obsidian-kit/components/obsidian/icon-button.tsx";
@@ -205,7 +206,7 @@ export const TABLE_CHILD_SOURCES: readonly TableChildSource[] = [
           },
           <>
             <span className="zt:truncate">
-              {text(values.text) || text(values.comment)}
+              {markupToPlainText(text(values.text) || text(values.comment))}
             </span>
             {text(values.pageLabel) !== "" && (
               <span className="zt:shrink-0 zt:text-muted-foreground">

@@ -1743,10 +1743,6 @@
           ],
           "description": "Markdown link to the excerpt image, or `null` for annotation types with no cached excerpt image (everything but `image` and `ink`), which resolves empty. Call it to render and pipe it through the `embed` filter (or prefix `!` yourself) for an Obsidian embed. With image import disabled it links the cached image's `file://` URI; with import enabled it links the in-vault copy, formatted per the vault's wikilink preference. Pass `alias` to override the display text (defaults to the image filename). Computed at the app layer."
         },
-        "comment": {
-          "type": ["string", "null"],
-          "description": "`commentHtml` converted to Markdown; `null` when there is no comment. Computed at the app layer."
-        },
         "fileLink": {
           "oneOf": [
             {
@@ -1815,11 +1811,15 @@
         },
         "text": {
           "type": ["string", "null"],
-          "description": "The highlighted or underlined excerpt; `null` when the type carries none. Verbatim as Zotero stores it, so it can hold the attribute-free inline tags the reader's editor allows (`<i>`, `<b>`, `<sub>`, `<sup>`)."
+          "description": "The highlighted or underlined excerpt as Markdown, with the bold, italic, subscript and superscript of Zotero, and `&lt;` for a `<` that Markdown can read as a tag; `null` when the type carries none."
+        },
+        "comment": {
+          "type": ["string", "null"],
+          "description": "The comment as Markdown, with the bold, italic, subscript and superscript of Zotero; `null` when there is no comment."
         },
         "commentHtml": {
           "type": ["string", "null"],
-          "description": "Raw comment HTML as stored by Zotero — \"plain text flavored with some HTML tags\" (only `<i>`/`<b>`/`<sub>`/`<sup>` plus `\\n` line breaks); `null` when there is no comment. For rendered Markdown use `comment`."
+          "description": "The comment as Zotero stores it: plain text with `\\n` line breaks, in which only the pairs `<b>`, `<i>`, `<sub>` and `<sup>` are tags; `null` when there is no comment. For Markdown use `comment`."
         },
         "colorHex": {
           "type": ["string", "null"],
@@ -1894,7 +1894,6 @@
       },
       "required": [
         "imgLink",
-        "comment",
         "fileLink",
         "backlink",
         "parentItem",
@@ -1904,6 +1903,7 @@
         "libraryID",
         "type",
         "text",
+        "comment",
         "commentHtml",
         "colorHex",
         "colorName",

@@ -102,7 +102,6 @@ function noteContext(
     authorsShort: () => "",
     filePath: () => null,
     fileLink: () => () => null,
-    commentToMarkdown: (html) => html,
     notePath: () => "",
     noteLink: () => "",
     annotationImageLink: () => null,
@@ -156,7 +155,6 @@ describe("buildNoteContext", () => {
           anchor?.page == null
             ? `[${alias}](file:///x/paper.pdf)`
             : `[${alias}](file:///x/paper.pdf#page=${anchor.page})`,
-      commentToMarkdown: (html) => `md(${html})`,
       annotationImageLink: (annotation) => () => `[[${annotation.key}.png]]`,
     });
 
@@ -179,7 +177,7 @@ describe("buildNoteContext", () => {
     );
     expect(annot.imgLink?.()).toBe("[[ANNO0001.png]]");
     expect(annot.commentHtml).toBe("<i>raw</i>");
-    expect(annot.comment).toBe("md(<i>raw</i>)");
+    expect(annot.comment).toBe("_raw_");
     expect(annot.page).toBe(1);
     expect(annot.type).toBe("highlight");
     expect(annot.fileLink("p. 1")).toBe("[p. 1](file:///x/paper.pdf#page=1)");
@@ -216,7 +214,7 @@ describe("buildNoteContext", () => {
     expect(annot.imgLink).toBeNull();
   });
 
-  it("normalizes a commentToMarkdown '' result to a null comment", () => {
+  it("gives a null comment when its tags hold nothing", () => {
     const attachment = makeAttachment({});
     const annotation = makeAnnotation({ comment: "<i></i>" });
 
@@ -224,7 +222,6 @@ describe("buildNoteContext", () => {
       item: makeItem({ itemType: "journalArticle" }),
       attachments: [attachment],
       annotationsByAttachment: new Map([[attachment.itemID, [annotation]]]),
-      commentToMarkdown: () => "",
     });
 
     expect(ctx.annotations[0]!.commentHtml).toBe("<i></i>");

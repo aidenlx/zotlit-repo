@@ -1,17 +1,22 @@
 import type { ExcerptImage } from "#core/excerpt-image/format.ts";
 import type { AnnotationRecord } from "#obsidian/annotation-repository/service.ts";
 import type { ExcerptDisplayDemand } from "#obsidian/excerpt-image/display.ts";
-import { sanitizeHTMLToDom } from "obsidian";
-import { useEffect, useRef, useState, useSyncExternalStore } from "react";
+import {
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+  useSyncExternalStore,
+} from "react";
 
 import { isPageNumber } from "@zotlit/db";
+import { markupNodes, markupToPlainText } from "@zotlit/db/annotation-markup";
+import type { MarkupNode } from "@zotlit/db/annotation-markup";
 import { cn } from "@zotlit/obsidian-kit/utils.ts";
 import * as m from "@zotlit/plugin-messages/messages.ts";
 
 import type { ExcerptImageOwnership } from "./excerpt-image-state.ts";
 import { excerptImageOwnership } from "./excerpt-image-state.ts";
-
-import { useSanitizedHtml } from "#obsidian/annot-view/sanitize-html.ts";
 
 export function pageLocator(pageLabel: string): string {
   return isPageNumber(pageLabel)
@@ -46,7 +51,7 @@ export function excerptImageAlt(
   annotation: Pick<AnnotationRecord, "text" | "pageLabel">,
 ): string {
   const { text, pageLabel } = annotation;
-  if (text) return text;
+  if (text) return markupToPlainText(text);
   if (pageLabel === null) return m.annot_view_card_image_alt_no_page();
   return isPageNumber(pageLabel)
     ? m.annot_view_card_image_alt({ page: pageLabel })
@@ -60,7 +65,14 @@ export function ExcerptText({
   text: string;
   className?: string;
 }) {
-  const ref = useSanitizedHtml<HTMLParagraphElement>(text);
+  const ref = useCallback(
+    (el: HTMLParagraphElement | null) => {
+      if (!el) return;
+      el.empty();
+      appendMarkup(el, markupNodes(text));
+    },
+    [text],
+  );
   return <p ref={ref} className={cn(EXCERPT_TEXT_CLASS, className)} />;
 }
 
@@ -72,8 +84,15 @@ export function appendExcerptText(
   className?: string,
 ): HTMLParagraphElement {
   const el = parent.createEl("p", { cls: cn(EXCERPT_TEXT_CLASS, className) });
-  el.replaceChildren(sanitizeHTMLToDom(text));
+  appendMarkup(el, markupNodes(text));
   return el;
+}
+
+function appendMarkup(el: HTMLElement, nodes: readonly MarkupNode[]): void {
+  for (const node of nodes) {
+    if (typeof node === "string") el.append(node);
+    else appendMarkup(el.createEl(node.format), node.children);
+  }
 }
 
 export function ExcerptPicture({

@@ -3,7 +3,7 @@ import { join } from "node:path";
 import { isDeepStrictEqual } from "node:util";
 import { describe, expect, it } from "vitest";
 
-import { commentPlainText } from "@zotlit/annotations/core/annot-view/comment-format.ts";
+import { markupToPlainText } from "@zotlit/db/annotation-markup";
 import {
   anyNumber,
   anyString,
@@ -4637,7 +4637,7 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
       { keys: range },
     );
     const copyExpected = selectedText
-      .map((row) => row.text || commentPlainText(row.comment ?? ""))
+      .map((row) => markupToPlainText(row.text || row.comment || ""))
       .join("\n\n");
     expect(copyExpected).not.toBe("");
     expect(await press("c", "Mod")).toBe(true);

@@ -21,7 +21,6 @@ import { attachmentAbsPath, resolveAnnotCachePath } from "@zotlit/db/path";
 import type { AttachmentPathContext } from "@zotlit/db/path";
 import { fileUrlLink } from "@zotlit/obsidian-desktop/markdown-link.ts";
 import { creatorSummary } from "@zotlit/plugin-kernel/item-summary.ts";
-import { commentToMarkdown } from "@zotlit/plugin-kernel/worker/annotation-comment.ts";
 import type { AttachmentImportBatch } from "@zotlit/plugin-services/desktop/attachment-import/service.ts";
 
 import { annotationCiteRefs } from "#obsidian/note-feature/annotation-citation.ts";
@@ -54,7 +53,6 @@ export function buildAnnotationResolvers(options: {
     filePath: (a) => attachmentAbsPath(a, { dataDir, baseAttachmentPath }),
     fileLink: (a, anchor) =>
       attachmentFileLink(a, { dataDir, baseAttachmentPath }, anchor),
-    commentToMarkdown,
     authorsShort: creatorSummary,
     annotationImageLink: (annotation) => {
       if (options.annotationImageLink)

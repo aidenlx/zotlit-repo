@@ -34,6 +34,7 @@ import { Keymap, setIcon } from "obsidian";
 import type { ReactNode, RefObject } from "react";
 import { createElement } from "react";
 
+import { markupToPlainText } from "@zotlit/db/annotation-markup";
 import { confirm } from "@zotlit/obsidian-kit/confirm.ts";
 import { registerDomEvent } from "@zotlit/obsidian-kit/disposables.ts";
 import { raiseMenu } from "@zotlit/obsidian-kit/menu-events.ts";
@@ -1538,7 +1539,7 @@ function dragGhost(
   ghost.setCssProps({ left: `${clientX}px`, top: `${clientY}px` });
   const self = ghost.createDiv({ cls: "drag-ghost-self" });
   setIcon(self, typeIcon(type));
-  self.createSpan({ text: text || comment || "" });
+  self.createSpan({ text: markupToPlainText(text || comment || "") });
   dataTransfer.setDragImage(ghost, 0, 0);
   // oxlint-disable-next-line zotlit-obsidian/no-timer-yield -- the browser copies the drag image after dragstart returns; one deferral, not a loop.
   doc.win.setTimeout(() => ghost.remove(), 0);

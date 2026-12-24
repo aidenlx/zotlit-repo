@@ -62,7 +62,6 @@ function makeTemplateData(
     tags: [],
     getParentAttachment: () => parentAttachment,
     getParentItem: () => null,
-    commentToMarkdown: (html) => `md(${html})`,
     annotationImageLink: () => null,
     fileLink,
   });
@@ -89,6 +88,16 @@ describe("fileLink", () => {
   it("anchors nothing for a position that carries no page", () => {
     expect(anchorsFor({ position: {} })).toEqual([undefined]);
     expect(makeTemplateData({ position: {} }).page).toBeNull();
+  });
+});
+
+describe("text", () => {
+  it("is Markdown that keeps the text after an angle bracket", () => {
+    const annotation = makeTemplateData({
+      text: "a <i>List<String></i> type",
+    });
+    expect(annotation.text).toBe("a _List&lt;String>_ type");
+    expect([annotation].map(String)).toEqual([annotation.text]);
   });
 });
 

@@ -133,6 +133,7 @@ export {
   type PdfTextPosition,
 } from "./lib/zt-annot-pos.ts";
 export {
+  annotationMarkupFields,
   withAnnotationCitation,
   type AnnotationTemplateContext,
   type TemplateAnnotation,

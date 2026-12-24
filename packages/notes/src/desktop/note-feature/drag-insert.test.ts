@@ -245,13 +245,13 @@ it.effect(
     }),
 );
 
-it.effect("keeps the established text fallback for a Profile error", () =>
+it.effect("inserts the highlight text as Markdown for a Profile error", () =>
   Effect.promise(async () => {
     await using f = fixture();
     const operation = f.insert({
       ...card,
       type: "highlight",
-      text: "Original highlight",
+      text: "Original <b>List<String></b>",
     });
     f.pending[0]!.reject(
       ProfileAnnotationError.make({
@@ -266,7 +266,7 @@ it.effect("keeps the established text fallback for a Profile error", () =>
       kind: "profile-error",
       landed: true,
     });
-    expect(f.cm.state.doc.toString()).toBe("one Original highlight ");
+    expect(f.cm.state.doc.toString()).toBe("one Original **List&lt;String>** ");
   }),
 );
 

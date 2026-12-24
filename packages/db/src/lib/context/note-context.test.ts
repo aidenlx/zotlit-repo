@@ -48,7 +48,6 @@ const annotationResolvers: AnnotationResolvers = {
       ? `[[${attachment.key}|${alias ?? attachment.key}]]`
       : `[[${attachment.key}#page=${anchor.page}|${alias ?? attachment.key}]]`,
   annotationImageLink: () => null,
-  commentToMarkdown: (html) => `md(${html})`,
   authorsShort: (item) => `short:${item.key}`,
 };
 
@@ -104,7 +103,7 @@ describe("fetchNoteSource + buildNoteContextFromSource", () => {
     expect(ctx.attachments.map((a) => a.key)).toEqual(["ATCH0001"]);
     expect(ctx.annotations.map((a) => a.key)).toEqual(["ANNO0001", "ANNO0002"]);
     expect(ctx.annotations[0]!.tags.map(String)).toEqual(["claim"]);
-    expect(ctx.annotations[0]!.comment).toBe("md(<i>excerpt</i>)");
+    expect(ctx.annotations[0]!.comment).toBe("_excerpt_");
     expect(ctx.annotations[0]!.parentAttachment).toBe(ctx.attachments[0]);
     expect(ctx.relatedItems.map((r) => r.title)).toEqual([
       "Alpha Paper",
@@ -154,7 +153,7 @@ describe("fetchAnnotationSources + buildAnnotationsTemplateData", () => {
     expect([...result.keys()]).toEqual(["ANNO0001", "ANNO0003"]);
     const first = result.get("ANNO0001")!;
     expect(first.tags.map(String)).toEqual(["claim"]);
-    expect(first.comment).toBe("md(<i>excerpt</i>)");
+    expect(first.comment).toBe("_excerpt_");
     expect(first.parentAttachment.key).toBe("ATCH0001");
     expect(first.parentItem!.authorsShort).toBe("short:MAIN0001");
     expect(first.parentItem!.weblink).toBe(

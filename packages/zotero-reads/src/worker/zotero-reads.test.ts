@@ -192,7 +192,6 @@ const noteResolvers: NoteResolvers = {
     filePath: (attachment) => `/abs/${attachment.key}`,
     fileLink: (attachment) => () => `[[${attachment.key}]]`,
     annotationImageLink: () => null,
-    commentToMarkdown: (html) => `md(${html})`,
     authorsShort: (item) => `short:${item.key}`,
   },
   resolveChildNote: (note) => ({
