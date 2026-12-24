@@ -73,6 +73,19 @@ it.each([
   },
 );
 
+it("gives the installer steps on a computer, where the updater of Obsidian cannot help", () => {
+  const content = belowFloorNotice(
+    belowFloorReport("desktop", UA.ipadAsMac, FLOOR),
+    HOST,
+  );
+  expect(content.title).toBe("Update Obsidian to use ZotLit Reader");
+  expect(content.lines).toContain("1. Download the latest Obsidian installer.");
+  expect(content.actions?.map(({ label }) => label)).toEqual([
+    "Learn more",
+    "Download Obsidian",
+  ]);
+});
+
 function run(content: ReturnType<typeof belowFloorNotice>, label: string) {
   const action = content.actions?.find((each) => each.label === label);
   if (!action) throw new Error(`No action ${label}`);
