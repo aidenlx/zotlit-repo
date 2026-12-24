@@ -22,6 +22,12 @@ export type JobResult =
     }
   | { readonly error: string };
 
+// Node.js 26 has no Math.sumPrecise. Without it, pdf.js silently drops embedded fonts and can misplace text.
+Object.assign(Math, {
+  sumPrecise: (values: readonly number[]) =>
+    values.reduce((sum, value) => sum + value, 0),
+});
+
 const pdfjsUrl = import.meta.resolve("@zotlit/pdfjs/lib");
 const { getDocument, GlobalWorkerOptions } = await import("@zotlit/pdfjs/lib");
 GlobalWorkerOptions.workerSrc = import.meta.resolve("@zotlit/pdfjs/worker");
