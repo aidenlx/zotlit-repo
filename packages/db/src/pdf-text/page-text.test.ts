@@ -1,3 +1,4 @@
+import type { LineFacts, ReadPage } from "#pdf-record/index.ts";
 import { describe, expect, it } from "vitest";
 
 import {
@@ -9,6 +10,23 @@ import {
 
 import { printedPage } from "#__fixtures__/pdf-page.ts";
 import { drain } from "#replica/writer.ts";
+
+type Placed = readonly [
+  height: number,
+  text: string,
+  facts?: Partial<LineFacts>,
+];
+
+/** A page with each line at a height, as a share of the page. */
+function placedPage(placed: readonly Placed[]): ReadPage {
+  const page = printedPage(placed.map(([, text]) => text));
+  const lines = page.lines.map((line, at): LineFacts => {
+    const [height, , facts] = placed[at]!;
+    const top = height * 792;
+    return { ...line, box: [72, top - 9.5, 540, top], ...facts };
+  });
+  return { ...page, lines };
+}
 
 const pageTexts = (pages: readonly (readonly string[])[]) => {
   const read = pages.map(printedPage);
@@ -65,21 +83,93 @@ describe("the furniture of a page", () => {
       furniture: [[], [], []],
     },
     {
-      what: "no decimal number that ends a sentence of the page before",
-      pages: [["0.0018.", "Water is wet."]],
-      furniture: [[]],
-    },
-    {
       what: "no line in the body of a page",
       pages: ["a", "b", "c"].map((word) => [
-        ...["one", "two", "three"].map((line) => `${line} ${word}`),
+        ...["one", "two", "three", "four"].map((line) => `${line} ${word}`),
         "The same line",
-        ...["four", "five", "six"].map((line) => `${line} ${word}`),
+        ...["five", "six", "seven", "eight"].map((line) => `${line} ${word}`),
       ]),
       furniture: [[], [], []],
     },
   ])("is $what", ({ pages, furniture }) => {
     const lines = drain(pageLines(pages.map(printedPage)));
+    expect(lines.map((page) => page.furniture)).toEqual(furniture);
+  });
+
+  it.for<{
+    what: string;
+    pages: readonly (readonly Placed[])[];
+    furniture: number[][];
+  }>([
+    {
+      what: "the heads of the left pages and of the right pages",
+      pages: ["Rivers", "A. Author", "Rivers", "A. Author"].map((head) => [
+        [0.95, head],
+      ]),
+      furniture: [[0], [0], [0], [0]],
+    },
+    {
+      what: "the page number of a first page that has it at another place",
+      pages: [
+        [
+          [0.9, "On Rivers"],
+          [0.05, "1"],
+        ],
+        [
+          [0.95, "2 A. Author"],
+          [0.5, "Water is wet."],
+        ],
+        [
+          [0.95, "Rivers 3"],
+          [0.5, "Stones are hard."],
+        ],
+      ],
+      furniture: [[1], [], []],
+    },
+    {
+      what: "a page number in Roman numerals",
+      pages: ["iv", "v", "vi"].map((number) => [[0.05, number]]),
+      furniture: [[0], [0], [0]],
+    },
+    {
+      what: "no heading that is at another height on each page",
+      pages: [0.9, 0.7, 0.4].map((height) => [[height, "Methods"]]),
+      furniture: [[], [], []],
+    },
+    {
+      what: "no chapter title in larger letters than the head at its place",
+      pages: [18, 9.5, 9.5, 9.5].map((fontSize) => [
+        [0.95, "Rivers", { fontSize }],
+      ]),
+      furniture: [[], [0], [0], [0]],
+    },
+    {
+      what: "no line that comes again only in another chapter",
+      pages: ["Notes", "a", "b", "c", "d", "e", "f", "g", "Notes"].map(
+        (text) => [[0.95, text]],
+      ),
+      furniture: [[], [], [], [], [], [], [], [], []],
+    },
+    {
+      what: "no row of a table that is turned on its side",
+      pages: Array.from({ length: 3 }, () => [
+        [0.95, "Mean depth", { rotation: 90, box: [200, 100, 210, 700] }],
+      ]),
+      furniture: [[], [], []],
+    },
+    {
+      what: "a line that runs along the side of the page, but no axis of a figure",
+      pages: [
+        [
+          [0.5, "Water is wet."],
+          [0.7, "Downloaded from", { rotation: 90, box: [580, 200, 590, 500] }],
+          [0.7, "Depth (m)", { rotation: 90, box: [120, 200, 130, 500] }],
+        ],
+      ],
+      furniture: [[1]],
+    },
+  ])("is $what", ({ pages, furniture }) => {
+    const lines = drain(pageLines(pages.map(placedPage)));
     expect(lines.map((page) => page.furniture)).toEqual(furniture);
   });
 });
@@ -213,7 +303,9 @@ describe("the body of a page with its breaks", () => {
         endsParagraph: marked[at]!.endsWith("¶"),
       })),
     };
-    expect(pageBodyWithBreaks(page, drain(pageLines([page]))[0]!)).toBe(text);
+    const nextPages = ["13", "14"].map((number) => printedPage([number]));
+    const [lines] = drain(pageLines([page, ...nextPages]));
+    expect(pageBodyWithBreaks(page, lines!)).toBe(text);
   });
 });
 

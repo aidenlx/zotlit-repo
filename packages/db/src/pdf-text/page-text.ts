@@ -1,4 +1,4 @@
-import type { PageFacts } from "#pdf-record/index.ts";
+import type { LineFacts, PageFacts, ReadPage } from "#pdf-record/index.ts";
 import type { UnitRange } from "#search/unit-search.ts";
 
 import { regex } from "@zotlit/config/regex";
@@ -10,10 +10,6 @@ export const PAGE_RULES_VERSION = 1;
 
 /** The words on each side of a page end that hold each phrase over it that a search can have: a word has one token or more. */
 const SEAM_WORDS = UNIT_PHRASE_TOKENS;
-
-const EDGE_LINES = 3;
-
-const RUNNING_HEAD = { minCharacters: 3, minPages: 3, minPageShare: 0.01 };
 
 export interface PageText {
   readonly text: string;
@@ -42,117 +38,127 @@ export function* mapInSteps<Page, Result>(
   return results;
 }
 
-interface Line {
+interface Line extends LineFacts {
   readonly place: number;
-  readonly text: string;
-  readonly y: number;
-  readonly hyphenDropped: boolean;
-  readonly endsParagraph: boolean;
 }
 
 const linesOf = (page: PageFacts): Line[] =>
   page.status === "failed"
     ? []
-    : page.lines.map(({ text, box, hyphenDropped, endsParagraph }, place) => ({
-        place,
-        text,
-        y: box[3],
-        hyphenDropped,
-        endsParagraph,
-      }));
+    : page.lines.map((line, place) => ({ ...line, place }));
 
-function edgeLines(lines: readonly Line[]): ReadonlySet<Line> {
-  const fromTop = lines.toSorted((a, b) => b.y - a.y);
-  return new Set([
-    ...fromTop.slice(0, EDGE_LINES),
-    ...fromTop.slice(-EDGE_LINES),
-  ]);
-}
+/** The most lines of a running head, or of a running foot with its page number. */
+const EDGE_LINES = 4;
 
-export const edgeTexts = (page: PageFacts): string[] =>
-  Array.from(edgeLines(linesOf(page)), ({ text }) => text);
-
-const textWithoutNumbers = (text: string): string =>
-  text
-    .normalize("NFKC")
-    .toLowerCase()
-    .replace(/[\d\s\p{P}ivxlc]*$/u, "")
-    .replace(/^[\d\s\p{P}]*/u, "")
-    .replaceAll(/\d+/gu, "#")
-    .replaceAll(/\s+/gu, "");
-
-const ANY_NUMBER = "any number";
-
-interface EdgeText {
+/** One of the first or last lines of a page: its place on the paper, and what it says. */
+interface EdgeLine {
+  readonly place: number;
   readonly text: string;
-  readonly numberKeys: readonly (readonly [
-    sameNumber: string,
-    samePageOffset: string,
-  ])[];
+  /** From the bottom of the page, as a share of its height. */
+  readonly height: number;
+  readonly fontSize: number;
+  /** The text with "#" for each number. */
+  readonly words: string;
+  /** NaN for a Roman number. */
+  readonly numbers: readonly number[];
 }
 
-const DOI = /\b10\.\d{4,9}\/\S*[^\s\p{P}]/u;
+/** The 2 of "4.2" and of "10.1371/journal.pone.0105472.t002" is no page number. A Roman number has a line of its own. */
+const NUMBER = /(?<!\d(?:\.[a-z]*)?)\d+|^[ivxlc]+$/gu;
 
-function edgeTextOf(line: string, page: number): EdgeText {
-  const doi = DOI.exec(line)?.[0] ?? "";
-  const rest = line.replace(doi, "");
-  const text = textWithoutNumbers(rest) + doi;
-  const numbers = rest.normalize("NFKC").match(/\d+/gu) ?? [];
-  return {
-    text,
-    numberKeys: numbers.map((number) => [
-      `same ${number}`,
-      `page offset ${Number(number) - page}`,
-    ]),
-  };
-}
-
-/** A decimal number is a value or the end of a DOI, not a page number. */
-const PAGE_NUMBER = /^(?!.*\d\.\d)[\s\divxlcIVXLC.\-–—•·]+$/u;
-
-/** The places of the lines of each page that are a running head, a running foot or only a page number. */
-function* furnitureOf(
-  linesOfPages: readonly (readonly Line[])[],
-): Generator<void, number[][]> {
-  const pagesOfTexts = new Map<string, Map<string, number>>();
-  const edgesOfPages = yield* mapInSteps(linesOfPages, (lines, page) => {
-    const edges = new Map(
-      Array.from(edgeLines(lines), (line) => [
-        line,
-        edgeTextOf(line.text, page),
-      ]),
-    );
-    const edgesOfTexts = Map.groupBy(edges.values(), ({ text }) => text);
-    for (const [text, sameText] of edgesOfTexts) {
-      if (text.length < RUNNING_HEAD.minCharacters) continue;
-      const pagesOf = pagesOfTexts.get(text) ?? new Map<string, number>();
-      pagesOfTexts.set(text, pagesOf);
-      const keys = sameText.flatMap(({ numberKeys }) => numberKeys.flat());
-      for (const key of new Set([ANY_NUMBER, ...keys]))
-        pagesOf.set(key, (pagesOf.get(key) ?? 0) + 1);
-    }
-    return edges;
+function edgeLines(page: PageFacts, atEachEnd: number): EdgeLine[] {
+  if (page.status === "failed") return [];
+  const [, bottom, , top] = page.view;
+  const lines = page.lines
+    .flatMap(({ text, box, fontSize, rotation }, place) => {
+      const height = (box[3] - bottom) / (top - bottom);
+      return rotation === 0 ? [{ place, text, height, fontSize }] : [];
+    })
+    .toSorted((a, b) => b.height - a.height);
+  const ends = new Set([
+    ...lines.slice(0, atEachEnd),
+    ...lines.slice(-atEachEnd),
+  ]);
+  return Array.from(ends, (line) => {
+    const text = line.text.normalize("NFKC").toLowerCase();
+    return {
+      ...line,
+      words: text.replaceAll(NUMBER, "#").replaceAll(/\s+/gu, ""),
+      numbers: Array.from(text.matchAll(NUMBER), ([number]) => Number(number)),
+    };
   });
-  const enough = Math.max(
-    RUNNING_HEAD.minPages,
-    Math.ceil(RUNNING_HEAD.minPageShare * linesOfPages.length),
+}
+
+/** For the page label. A number in the fourth line is too often no page number. */
+export const edgeTexts = (page: PageFacts): string[] =>
+  edgeLines(page, 3).map(({ text }) => text);
+
+const PAGE_NUMBER = "#";
+
+/** A page number goes up with the pages, wherever it is. `includes` takes each Roman number for the next one. */
+const isNextNumber = (line: EdgeLine, other: EdgeLine, pages: number) =>
+  line.words === PAGE_NUMBER &&
+  other.numbers.includes(line.numbers[0]! + pages);
+
+/** The numbers in a running head stay the same or go up with the pages. Those of a note or a caption do not. */
+const isSameHead = (line: EdgeLine, other: EdgeLine, pages: number) =>
+  Math.abs(line.height - other.height) <= 0.01 &&
+  Math.abs(line.fontSize - other.fontSize) < 1 &&
+  line.words === other.words &&
+  line.numbers.every((number, at) =>
+    [0, pages].includes(other.numbers[at]! - number),
   );
-  const isRunningHead = ({ text, numberKeys }: EdgeText) => {
-    const pagesOf = pagesOfTexts.get(text);
-    const isRepeated = (key: string) => (pagesOf?.get(key) ?? 0) >= enough;
-    return (
-      isRepeated(ANY_NUMBER) &&
-      numberKeys.every((keys) => keys.some(isRepeated))
-    );
-  };
-  return linesOfPages.map((lines, page) =>
-    lines.flatMap((line, at) => {
-      const edge = edgesOfPages[page]!.get(line);
-      return edge !== undefined &&
-        (PAGE_NUMBER.test(line.text) || isRunningHead(edge))
-        ? [at]
-        : [];
-    }),
+
+/** Each chapter can have its own running head. */
+const NEAR_PAGES = 6;
+
+/** Left and right pages can have different heads, so one page on the same side is enough. */
+function isRunning(
+  line: EdgeLine,
+  page: number,
+  edgesOfPages: readonly (readonly EdgeLine[])[],
+): boolean {
+  let repeats = 0;
+  for (let pages = -NEAR_PAGES; pages <= NEAR_PAGES; pages++)
+    if (
+      pages !== 0 &&
+      edgesOfPages[page + pages]?.some(
+        (other) =>
+          isNextNumber(line, other, pages) || isSameHead(line, other, pages),
+      )
+    )
+      repeats += pages % 2 === 0 ? 2 : 1;
+  return repeats >= 2;
+}
+
+const SIDE_MARGIN = 0.08;
+
+/** The places of the lines that run along a side of the page, such as "Downloaded from". */
+function sideStamps({ view: [left, , right], lines }: ReadPage): number[] {
+  const margin = SIDE_MARGIN * (right - left);
+  return lines.flatMap(({ box, rotation }, place) =>
+    rotation !== 0 && (box[2] < left + margin || box[0] > right - margin)
+      ? [place]
+      : [],
+  );
+}
+
+/** The places of the lines of each page that are a running head, a running foot, a page number or a stamp in the margin. */
+function* furnitureOf(
+  pages: readonly PageFacts[],
+): Generator<void, number[][]> {
+  const edgesOfPages = yield* mapInSteps(pages, (page) =>
+    edgeLines(page, EDGE_LINES),
+  );
+  return yield* mapInSteps(pages, (page, at) =>
+    page.status === "failed"
+      ? []
+      : [
+          ...edgesOfPages[at]!.filter((line) =>
+            isRunning(line, at, edgesOfPages),
+          ).map(({ place }) => place),
+          ...sideStamps(page),
+        ].toSorted((a, b) => a - b),
   );
 }
 
@@ -254,7 +260,7 @@ export function* pageLines(
   pages: readonly PageFacts[],
 ): Generator<void, PageLines[]> {
   const linesOfPages = pages.map(linesOf);
-  const furnitureOfPages = yield* furnitureOf(linesOfPages);
+  const furnitureOfPages = yield* furnitureOf(pages);
   const bodies = linesOfPages.map((lines, at) =>
     bodyLines(lines, furnitureOfPages[at]!),
   );
