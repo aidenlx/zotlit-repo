@@ -614,6 +614,20 @@ views:
     );
   });
 
+  it("lays the rows out again when a group gets a name", () => {
+    const colors = (names: string) => `views:
+  - type: annotations
+    name: Colours
+    from: annotations
+    groupBy:
+      property: colorName
+      direction: ASC
+${names}`;
+    const named = plan(colors("    groupNames:\n      yellow: Claim\n"));
+    expect(named.key).not.toBe(plan(colors("")).key);
+    expect(named.request).toEqual(plan(colors("")).request);
+  });
+
   it("sends the selected Libraries, and the run key tells two selections apart", () => {
     const personal = {
       mode: "selected" as const,

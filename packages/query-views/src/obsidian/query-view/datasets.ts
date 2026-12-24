@@ -4,10 +4,14 @@ import type {
 } from "#core/query-view/query-file.ts";
 import type { QueryViewRow } from "#worker/item-query/query-view.ts";
 
+import { annotationColorToName } from "@zotlit/db/domain";
 import { ANNOTATIONS, ATTACHMENTS, ITEMS } from "@zotlit/item-query";
 import type { QueryDataset } from "@zotlit/item-query";
 import { itemTypeLabel } from "@zotlit/notes/obsidian/profile-selection/describe.ts";
-import { annotationColorLabel } from "@zotlit/plugin-kernel/annotation-colors.ts";
+import {
+  ANNOTATION_COLORS,
+  annotationColorLabel,
+} from "@zotlit/plugin-kernel/annotation-colors.ts";
 import * as m from "@zotlit/plugin-messages/messages.ts";
 
 import type { PropertyKind } from "./properties.ts";
@@ -28,6 +32,8 @@ export interface Grouping {
   readonly label: () => string;
   readonly fields: readonly string[];
   place(row: QueryViewRow): Placement[];
+  /** The groups to offer for a name even when no row is in them. */
+  readonly standard?: () => { value: string; label: string }[];
 }
 
 function text(value: unknown): string | null {
@@ -100,6 +106,11 @@ const BY_COLOR: Grouping = {
     if (value === null) return each([]);
     return [{ value, label: hex ? annotationColorLabel(hex) : value }];
   },
+  standard: () =>
+    ANNOTATION_COLORS.map((hex) => ({
+      value: annotationColorToName(hex) ?? hex,
+      label: annotationColorLabel(hex),
+    })),
 };
 
 const BY_ITEM_TYPE: Grouping = {
