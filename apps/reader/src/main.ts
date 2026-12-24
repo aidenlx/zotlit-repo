@@ -3,8 +3,11 @@ import type { ReaderApi } from "@zotlit/reader-api";
 
 import { READER_FLOOR } from "./floor.ts";
 
+import { obsidian } from "#package-manifest";
+
 export default class ZotLitReaderPlugin extends shellEntry(
   {
+    minimum: obsidian,
     floor: READER_FLOOR,
     piece: async () => (await import("virtual:floor-piece")).default(),
     belowFloor: async () => (await import("./below-floor.ts")).start,

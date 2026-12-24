@@ -144,7 +144,7 @@
   @container column (width >= 56rem) {
     @slot;
   }
-  .is-phone & {
+  .is-phone [data-library-short] & {
     @container column (width >= 36rem) {
       @slot;
     }
@@ -154,7 +154,8 @@
   @container column (width < 36rem) {
     @slot;
   }
-  body:not(.is-phone) & {
+  body:not(.is-phone) &,
+  [data-library-column]:not([data-library-short]) & {
     @container column (width < 56rem) {
       @slot;
     }
@@ -164,7 +165,8 @@
   @container column (width >= 56rem) {
     @slot;
   }
-  body:not(.is-phone) & {
+  body:not(.is-phone) &,
+  [data-library-column]:not([data-library-short]) & {
     @container column (width >= 36rem) {
       @slot;
     }
@@ -174,7 +176,7 @@
   @container column (width < 36rem) {
     @slot;
   }
-  .is-phone & {
+  .is-phone [data-library-short] & {
     @container column (width < 56rem) {
       @slot;
     }

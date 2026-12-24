@@ -1,4 +1,7 @@
+import type { LibraryScope } from "#contract/library-scope.ts";
 import type {
+  CitingPaper,
+  CitingPaperCounts,
   DbUnavailable,
   FileReadsConfig,
   GeneratedPdfOutline,
@@ -29,15 +32,21 @@ import { deflateRawSync, inflateRawSync } from "node:zlib";
 import type { ZoteroDatabase, ZoteroWriteDatabase } from "@zotlit/db";
 import {
   getAttachmentByKey,
+  getItemIDsByKey,
+  getLibraries,
   getPagesOfPapers,
   getPapersOfHits,
   getPdfAttachments,
   getPdfsOfPapers,
+  getSearchHitItems,
   resolveIndexedKeyLibraries,
 } from "@zotlit/db";
 import { connectClient } from "@zotlit/db/client/node";
+import { parseItemDate } from "@zotlit/db/domain";
 import type {
   CitableLibrary,
+  CitingPaperPdf,
+  PaperCopies,
   PageMarks,
   PdfCounter,
   PdfCounts,
@@ -46,6 +55,9 @@ import type {
   StoredText,
 } from "@zotlit/db/pdf-text";
 import {
+  citationMarks,
+  citingPdfsOf,
+  copiesOf,
   deletePdfTexts,
   holdsTexts,
   markSourceUsed,
@@ -57,8 +69,10 @@ import {
   matchingPages,
   openPdfTextStore,
   pageMarks,
+  papersCiting,
   pdfCounter,
   readCitableLibrary,
+  readPaperCopies,
   settleCitations,
   storedLabels,
   storedOutline,
@@ -86,12 +100,19 @@ import { generateOutline, loadOutlineModel } from "@zotlit/pdf-outline";
 import { monotonicMillis } from "@zotlit/plugin-kernel/worker/effect-clock.ts";
 import { withLogCategory } from "@zotlit/plugin-kernel/worker/effect-log-category.ts";
 import { failureFacts } from "@zotlit/shared/log-text";
+import { formatIndexedKey, parseIndexedKey } from "@zotlit/zotero-types/keys";
 
 import { loadSearchTokenizer } from "./search-tokenizer.ts";
 
+import { resolveLibraryScope } from "#contract/library-scope.ts";
 import { fileConfigOf } from "#contract/rpc.ts";
 import { Connection, read, toDbUnavailable } from "#worker/connection.ts";
-import { NO_PAGE_MARKS, PdfTexts } from "#worker/pdf-texts.ts";
+import { keyTargets, rowsByIndexedKey } from "#worker/items-by-indexed-keys.ts";
+import {
+  NO_CITING_PAPERS,
+  NO_PAGE_MARKS,
+  PdfTexts,
+} from "#worker/pdf-texts.ts";
 import { indexFailed } from "#worker/unit-search.ts";
 
 /** Another window can write to the store. In a file that has tables, the vacuum mode has an effect only after a `vacuum`. */
@@ -220,7 +241,14 @@ export const layerPdfTexts = (initial: FileReadsConfig | null): PdfTextsLayer =>
         readonly sourceID: string;
         readonly library: CitableLibrary;
       } | null = null;
+      const copiesByClient = new WeakMap<ZoteroDatabase, PaperCopies>();
       const citationsDue = yield* Queue.sliding<void>(1);
+      let textsRevision = 0;
+      /** A failed search also counts as ended. */
+      let lastCitationSearch: {
+        readonly client: ZoteroDatabase;
+        readonly textsRevision: number;
+      } | null = null;
       const noQuery = yield* Latch.make(true);
       let queries = 0;
 
@@ -230,6 +258,7 @@ export const layerPdfTexts = (initial: FileReadsConfig | null): PdfTextsLayer =>
         if (reading !== "none") reading = "listing";
         listedSourceID = null;
         citable = null;
+        lastCitationSearch = null;
       });
       yield* Effect.addFinalizer(() => close);
 
@@ -295,6 +324,10 @@ export const layerPdfTexts = (initial: FileReadsConfig | null): PdfTextsLayer =>
           Effect.forkIn(scope),
         );
 
+      const readsPdfs = () =>
+        reading === "listing" ||
+        (reading !== "none" && reading.some(({ file }) => file === "unread"));
+
       const citableLibrary = Effect.fnUntraced(function* (held: Store) {
         const client = yield* connection.borrow;
         if (citable?.client === client) return citable;
@@ -306,20 +339,25 @@ export const layerPdfTexts = (initial: FileReadsConfig | null): PdfTextsLayer =>
       }, Effect.scoped);
 
       const releaseCitable = Effect.sync(() => {
-        if (reading === "listing") return;
-        if (
-          reading === "none" ||
-          reading.every(({ file }) => file !== "unread")
-        )
-          citable = null;
+        if (!readsPdfs()) citable = null;
       });
 
       const cite = Effect.gen(function* () {
         const held = yield* madeStore;
         if (held === null) return;
-        const source = yield* citableLibrary(held);
-        if (source !== null)
-          yield* runSteps(held, settleCitations(held.db, source, inflate));
+        const client = yield* Effect.scoped(connection.borrow);
+        const taken = { client, textsRevision };
+        yield* Effect.gen(function* () {
+          const source = yield* citableLibrary(held);
+          if (source !== null)
+            yield* runSteps(held, settleCitations(held.db, source, inflate));
+        }).pipe(
+          Effect.ensuring(
+            Effect.sync(() => {
+              lastCitationSearch = taken;
+            }),
+          ),
+        );
       }).pipe(
         Effect.catch((error) =>
           Effect.logWarning(
@@ -458,6 +496,144 @@ export const layerPdfTexts = (initial: FileReadsConfig | null): PdfTextsLayer =>
                 ],
               }
             : NO_PAGE_MARKS;
+        });
+      }, Effect.scoped);
+
+      const paperCopies = Effect.fnUntraced(function* (client: ZoteroDatabase) {
+        const known = copiesByClient.get(client);
+        if (known !== undefined) return known;
+        const copies = yield* read(client, readPaperCopies);
+        copiesByClient.set(client, copies);
+        return copies;
+      });
+
+      const citingPdfs = Effect.fnUntraced(function* (
+        held: Store,
+        client: ZoteroDatabase,
+        {
+          scope,
+          papers,
+        }: {
+          readonly scope: LibraryScope | null;
+          readonly papers: readonly string[];
+        },
+      ): Effect.fn.Return<
+        Map<string, readonly CitingPaperPdf[]>,
+        DbUnavailable
+      > {
+        const sourceID = yield* sourceIDOf(client);
+        const items = yield* read(client, (c) =>
+          rowsByIndexedKey(keyTargets(c, papers), (libraryID, keys) =>
+            getItemIDsByKey(c, libraryID, keys),
+          ),
+        );
+        const copies = yield* paperCopies(client);
+        const citedItemIDs = new Set(
+          [...items.values()].flatMap(({ itemID }) => copiesOf(copies, itemID)),
+        );
+        const pdfs = yield* onStore(held, (db) =>
+          citingPdfsOf(db, sourceID, [...citedItemIDs]),
+        );
+        const uniquePdfs = [
+          ...new Map(pdfs.map((pdf) => [pdf.itemID, pdf])).values(),
+        ];
+        const paperOfPdf = yield* read(client, (c) =>
+          getPapersOfHits(c, {
+            attachments: uniquePdfs,
+            libraryIDs: resolveLibraryScope(
+              getLibraries(c),
+              scope,
+            ).available.map(({ libraryID }) => libraryID),
+            hit: null,
+          }),
+        );
+        const citing = papersCiting(pdfs, { paperOfPdf, copies });
+        return new Map(
+          [...items].flatMap(([indexedKey, { itemID }]) => {
+            const found = citing.get(itemID);
+            return found === undefined ? [] : [[indexedKey, found]];
+          }),
+        );
+      });
+
+      const citingPaperCounts = Effect.fnUntraced(function* (
+        request: Parameters<typeof citingPdfs>[2],
+      ): Effect.fn.Return<CitingPaperCounts, DbUnavailable, Scope.Scope> {
+        const held = yield* madeStore;
+        if (held === null) return NO_CITING_PAPERS;
+        const client = yield* connection.borrow;
+        // Before the counts: a search for citations that ends between the two must not make old counts look complete.
+        const settled =
+          !readsPdfs() &&
+          lastCitationSearch?.client === client &&
+          lastCitationSearch.textsRevision === textsRevision;
+        const citing = yield* citingPdfs(held, client, request);
+        return {
+          counts: new Map(
+            Array.from(citing, ([key, { length }]) => [key, length]),
+          ),
+          settled,
+        };
+      }, Effect.scoped);
+
+      const citingPapers = Effect.fnUntraced(function* ({
+        scope,
+        paper,
+      }: {
+        readonly scope: LibraryScope | null;
+        readonly paper: string;
+      }): Effect.fn.Return<readonly CitingPaper[], DbUnavailable, Scope.Scope> {
+        const held = yield* madeStore;
+        if (held === null) return [];
+        const client = yield* connection.borrow;
+        const request = { scope, papers: [paper] };
+        const pdfs = (yield* citingPdfs(held, client, request)).get(paper);
+        if (pdfs === undefined) return [];
+        const { items, fields } = yield* read(client, (c) => ({
+          items: new Map(
+            getSearchHitItems(
+              c,
+              pdfs.map(({ paperID }) => paperID),
+            ).map((item) => [item.itemID, item]),
+          ),
+          fields: getPagesOfPapers(
+            c,
+            pdfs.map(({ itemID }) => itemID),
+          ),
+        }));
+        const yearOf = ({ paperID }: CitingPaperPdf) =>
+          parseItemDate(items.get(paperID)?.fields.date)?.year ?? 0;
+        const newest = pdfs.toSorted((a, b) => {
+          const years = yearOf(b) - yearOf(a);
+          return years === 0 ? b.paperID - a.paperID : years;
+        });
+        const sourceID = yield* sourceIDOf(client);
+        const turns = yield* Effect.forEach(
+          Arr.chunksOf(newest, MARK_PAGES_PER_TURN),
+          (citations) =>
+            onStore(held, (db) =>
+              citationMarks(db, sourceID, { citations, inflate }),
+            ),
+          { concurrency: 1 },
+        );
+        const marks = turns.flat();
+        return newest.flatMap(({ itemID, key, paperID, pageIndex }, at) => {
+          const page = marks[at];
+          const item = items.get(paperID);
+          if (!page || item === undefined) return [];
+          return [
+            {
+              indexedKey: item.indexedKey,
+              title: item.fields.title ?? "",
+              attachmentKey: formatIndexedKey(
+                key,
+                parseIndexedKey(item.indexedKey)?.groupID,
+              ),
+              pageIndex,
+              pageLabel: labelOf({ ...page, pageIndex }, fields.get(itemID)),
+              text: { text: page.text, ranges: page.ranges },
+            },
+          ];
         });
       }, Effect.scoped);
 
@@ -652,6 +828,7 @@ export const layerPdfTexts = (initial: FileReadsConfig | null): PdfTextsLayer =>
               keepPdfText(db, file, { ...record, parts });
             return keepKnownFile(db, file);
           });
+          if (text !== null) textsRevision++;
           yield* index(held);
           return text;
         }),
@@ -699,6 +876,10 @@ export const layerPdfTexts = (initial: FileReadsConfig | null): PdfTextsLayer =>
             }),
         ),
         pageTexts: Effect.fn("PdfTexts.pageTexts")(pageTexts),
+        citingPaperCounts: Effect.fn("PdfTexts.citingPaperCounts")(
+          citingPaperCounts,
+        ),
+        citingPapers: Effect.fn("PdfTexts.citingPapers")(citingPapers),
         configure: Effect.fn("PdfTexts.configure")(function* (
           next: ReadsConfig,
         ) {

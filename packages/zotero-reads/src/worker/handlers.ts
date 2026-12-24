@@ -690,6 +690,8 @@ export function handlersLayer(options: HandlersOptions) {
           pdfTexts.generatedOutline(attachmentKey),
         LoadPdfOutlineModel: pdfTexts.loadOutlineModel,
         PdfPageTexts: pdfTexts.pageTexts,
+        CitingPaperCounts: pdfTexts.citingPaperCounts,
+        CitingPapers: pdfTexts.citingPapers,
 
         Ping: () => Effect.void,
 

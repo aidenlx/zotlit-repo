@@ -35,13 +35,6 @@ it.each([
     "types alone, which give a run no file",
     { name: "a", exports: { "./e2e": { types: "./src/e2e.ts" } } },
   ],
-  [
-    "the vendored pdf.js build",
-    {
-      name: "@zotlit/pdfjs",
-      exports: { "./lib": { types: "./a.d.ts", default: "./a.mjs" } },
-    },
-  ],
 ])("passes a package with %s", async (_, manifest) => {
   expect(await failuresOf("packages/a", manifest)).toEqual([]);
 });

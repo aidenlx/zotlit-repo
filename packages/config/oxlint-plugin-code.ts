@@ -71,7 +71,7 @@ export const noticePath: ImportPath = {
 };
 
 const platformFix =
-  "Use Platform of @zotlit/obsidian-kit/platform.ts, the one module that reads the platform: it has each member of Obsidian's Platform, and os, iosVersion(), androidWebViewVersion() and inAppBrowser(). On iOS the user agent names a wrong version.";
+  "Use Platform of @zotlit/obsidian-kit/platform.ts, the one module that reads the platform: it has each member of Obsidian's Platform, and os, electronVersion(), iosVersion(), androidWebViewVersion() and inAppBrowser(). On iOS the user agent names a wrong version.";
 
 export const platformPath: ImportPath = {
   name: "obsidian",

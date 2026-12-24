@@ -22,8 +22,7 @@ export function shellStart<
   const L extends readonly string[] = never,
 >(
   host: HostDeclaration<F>,
-  options?: {
-    readonly preflight?: () => void;
+  _options?: {
     readonly linkActions?: L;
   } & ([L] extends [never]
     ? unknown
@@ -32,15 +31,11 @@ export function shellStart<
   return async (plugin) => {
     if (__DEV__) enableStartupLogging();
 
-    // Before the preflight, so that a notice outside the graph uses the active language.
     const languagePack = startI18n(
       plugin.app,
       host.languagePack,
       plugin.manifest,
     );
-
-    // Before the start acquires a resource.
-    options?.preflight?.();
 
     await using stack = new AsyncDisposableStack();
 

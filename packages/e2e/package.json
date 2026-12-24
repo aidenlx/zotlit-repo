@@ -37,6 +37,7 @@
     "@zotlit/obsidian": "workspace:*",
     "@zotlit/obsidian-kit": "workspace:*",
     "@zotlit/pdf-reader": "workspace:*",
+    "@zotlit/pdfjs": "catalog:",
     "@zotlit/plugin-kernel": "workspace:*",
     "@zotlit/plugin-messages": "workspace:*",
     "@zotlit/plugin-services": "workspace:*",
