@@ -82,6 +82,7 @@ jobs:
       - name: Publish shell
         run: pnpm release:check-shell
       - name: Search Tokenizer in the Resource Pack
+        if: github.event_name != 'pull_request'
         env:
           GH_TOKEN: ${{ github.token }}
         run: node apps/resources/scripts/tokenizer-release.ts
