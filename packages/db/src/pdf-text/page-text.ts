@@ -1,10 +1,10 @@
-import type { LineFacts, PageFacts, ReadPage } from "#pdf-record/index.ts";
+import type { LineFacts, PageFacts } from "#pdf-record/index.ts";
 import type { UnitRange } from "#search/unit-search.ts";
 
 import { regex } from "@zotlit/config/regex";
 
-import type { EdgeLine } from "./page-edges.ts";
-import { asSeen, edgeLines, ONLY_NUMBER } from "./page-edges.ts";
+import type { EdgeLine, SeenPage } from "./page-edges.ts";
+import { asSeen, edgeLines, isOnlyNumber } from "./page-edges.ts";
 import { printedNumbers } from "./page-label.ts";
 
 import { UNIT_PHRASE_TOKENS } from "#search/unit-limits.ts";
@@ -75,13 +75,13 @@ function countingLines(
     ? lines
     : lines.filter(
         (line) =>
-          line.isRoman ||
+          line.hasRomanNumber ||
           withPageNumber.some((other) => isAtSameHeight(line, other)),
       );
 }
 
 const isPageNumber = (line: EdgeLine, pageNumber: number | null) =>
-  line.words === ONLY_NUMBER && !line.isRoman && line.numbers[0] === pageNumber;
+  isOnlyNumber(line) && !line.hasRomanNumber && line.numbers[0] === pageNumber;
 
 /** Each chapter can have its own running head. On the labelled pages, 4 and 5 give the same result as 6, and 12 takes out 5 more lines of content. */
 const NEAR_PAGES = 6;
@@ -122,10 +122,10 @@ function isRunning(
 const SIDE_MARGIN = 0.08;
 
 /** The places of the lines that run along a side of the page, such as "Downloaded from". */
-function sideStamps({ view: [left, , right], lines }: ReadPage): number[] {
+function sideStamps({ view: [left, , right], lines }: SeenPage): number[] {
   const margin = SIDE_MARGIN * (right - left);
-  return lines.flatMap(({ box, rotation }, place) =>
-    rotation !== 0 && (box[2] < left + margin || box[0] > right - margin)
+  return lines.flatMap(({ box, isUpright }, place) =>
+    !isUpright && (box[2] < left + margin || box[0] > right - margin)
       ? [place]
       : [],
   );
@@ -139,7 +139,6 @@ function* furnitureOf(
   const edgesOfPages = yield* mapInSteps(seenPages, edgeLines);
   const pageNumbers = printedNumbers(edgesOfPages);
   return yield* mapInSteps(seenPages, (seenPage, page) => {
-    if (seenPage.status === "failed") return [];
     const edges = edgesOfPages[page]!;
     const pageNumber = pageNumbers[page]!;
     const counting = countingLines(edges, pageNumber);
