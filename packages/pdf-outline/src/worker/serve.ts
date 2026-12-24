@@ -2,7 +2,7 @@ import type { Network, OutlineModel } from "#model.ts";
 
 import { decodeRecord } from "@zotlit/db/pdf-record";
 
-import type { ChosenNetwork } from "./backend.ts";
+import type { NetworkOfPdf } from "./backend.ts";
 import { chooseNetwork } from "./backend.ts";
 import type {
   OutlineMessage,
@@ -28,18 +28,23 @@ export function serveOutlines(
   startGpu: (net: Uint8Array) => Promise<Network> = startGpuNetwork,
 ): void {
   let model: OutlineModel | undefined;
-  let chosen: ChosenNetwork | undefined;
+  let networkOf: ((linesOfPdf: number) => NetworkOfPdf) | undefined;
   const answer = async (request: OutlineRequest): Promise<OutlineReply> => {
     if (request.kind === "load") {
       const { files } = request;
-      const cpu = loadOutlineModel(files);
-      chosen = chooseNetwork(cpu.network, () => startGpu(files.net));
-      model = { ...cpu, network: chosen.network };
-      return { ok: true, entries: [], backend: chosen.lastBackend() };
+      model = loadOutlineModel(files);
+      networkOf = chooseNetwork(model.network, () => startGpu(files.net));
+      return { ok: true, entries: [], backend: { kind: "cpu" } };
     }
     const parts = await Promise.all(request.parts.map(inflate));
-    const entries = await generateOutline(decodeRecord(parts), model!);
-    return { ok: true, entries, backend: chosen!.lastBackend() };
+    const record = decodeRecord(parts);
+    const lines = record.pages.reduce(
+      (sum, page) => sum + (page.status === "read" ? page.lines.length : 0),
+      0,
+    );
+    const { network, backend } = networkOf!(lines);
+    const entries = await generateOutline(record, { ...model!, network });
+    return { ok: true, entries, backend: backend() };
   };
   scope.onmessage = async ({ data }) => {
     const reply = await answer(data.request).catch(

@@ -1,8 +1,8 @@
-import { readFile } from "node:fs/promises";
 import { expect, it } from "vitest";
 
 import type { PageStructureRecord } from "@zotlit/db/pdf-record";
 
+import { MODEL_FILES } from "./__fixtures__/model-files.ts";
 import {
   countedContentsRecord,
   denseRecord,
@@ -12,15 +12,7 @@ import {
 import type { GeneratedEntry } from "./index.ts";
 import { generateOutline, loadOutlineModel } from "./index.ts";
 
-const modelFile = async (name: string): Promise<Uint8Array<ArrayBuffer>> =>
-  new Uint8Array(await readFile(new URL(`../model/${name}`, import.meta.url)));
-
-const FILES = {
-  wasm: await modelFile("pageline.wasm"),
-  net: await modelFile("net.bin"),
-  tree: await modelFile("tree.bin"),
-};
-const MODEL = loadOutlineModel(FILES);
+const MODEL = loadOutlineModel(MODEL_FILES);
 
 function outlineOf(record: PageStructureRecord): Promise<GeneratedEntry[]> {
   return generateOutline(record, MODEL);
@@ -78,9 +70,9 @@ it.each([
 it("refuses a model of another width", () => {
   expect(() =>
     loadOutlineModel({
-      ...FILES,
-      net: widerNet(FILES.net),
-      tree: withWidth(FILES.tree, WIDER),
+      ...MODEL_FILES,
+      net: widerNet(MODEL_FILES.net),
+      tree: withWidth(MODEL_FILES.tree, WIDER),
     }),
   ).toThrow("The outline model reads 130 columns, and a line has 124");
 });
