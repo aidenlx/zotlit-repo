@@ -88,6 +88,8 @@ export interface ItemQueryRequest {
   readonly otherMatchesShown?: number | undefined;
   /** With at-least, the engine can stop at the limit; the summary then sets matchedAtLeast. The default is exact. */
   readonly countMode?: "exact" | "at-least" | undefined;
+  /** On Items, the rows of a paper that the library has more than once, in a search with cites: or citedby: without -. With one, the first of its items that is in the answer; with each, all of them, and the summary then gives paperOf. The default is one. */
+  readonly copies?: "one" | "each" | undefined;
   readonly context?: QueryContext | undefined;
   readonly formulas?: Readonly<Record<string, string>> | undefined;
   readonly onFormulaFault?: FormulaFaultPolicy | undefined;

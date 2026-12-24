@@ -33,7 +33,11 @@ const CITATIONS: CitationsModel = {
     ["RPT2NDTE", "TIE2AAAA"],
     ["ART2FULL", "TIE2CCCC"],
   ],
-  copies: [["TIE2CCCC", "UNI2CDE2"]],
+  copies: [
+    ["TIE2CCCC", "UNI2CDE2"],
+    ["ART2FULL", "CHP2YEAR", "ART2FULLg4815"],
+    ["RPT2NDTE", "GRP2BK22g4815"],
+  ],
 };
 
 const CITATION_KEYS = [
@@ -167,6 +171,12 @@ const RESTS: readonly {
   { search: "tag:method -color:red" },
   { search: "author:Lovelace OR author:Hopper" },
   { search: "cites:TIE2AAAA" },
+  { search: "cites:TIE2AAAA OR cites:marsh2014" },
+  { search: "cites:TIE2AAAA -year:2020" },
+  { search: "cites:TIE2AAAA color:yellow" },
+  { search: "cites:TIE2AAAA -tag:method" },
+  { search: "cites:marsh2014 sampling" },
+  { search: "citedby:ART2FULL" },
   { search: "-citedby:ART2FULL" },
 ];
 

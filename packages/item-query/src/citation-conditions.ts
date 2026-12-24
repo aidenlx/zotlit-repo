@@ -15,6 +15,7 @@ import type {
   SearchIndexCoverage,
   UnreadPaper,
 } from "./search.ts";
+import { paperOfItems } from "./search.ts";
 
 type Read<A> = Effect.Effect<A, ItemQueryReaderError, ItemQueryDatabase>;
 
@@ -53,7 +54,8 @@ export interface CitationValue extends Pick<
 export interface CitationValues {
   readonly of: (token: SearchToken<SearchKey>) => CitationValue | null;
   readonly coverage: SearchIndexCoverage;
-  readonly itemsOfPaper: ReadonlyMap<string, PaperItems> | null;
+  /** By {@link paperOfItems}, the papers that a condition without - finds. Null: no such condition. */
+  readonly paperOf: ReadonlyMap<string, string> | null;
 }
 
 function unreadOf(
@@ -102,11 +104,6 @@ export const readCitationValues = Effect.fnUntraced(function* (
     );
 
   const included = own.filter(({ excluded }) => !excluded);
-  const itemsOfPaper = new Map<string, PaperItems>();
-  for (const { key, folded } of included)
-    for (const items of foundOf(key, folded))
-      for (const item of items)
-        itemsOfPaper.set(item, [...(itemsOfPaper.get(item) ?? []), ...items]);
 
   const states = [...found.values()].map(({ state }) => state);
   return {
@@ -131,6 +128,11 @@ export const readCitationValues = Effect.fnUntraced(function* (
         states[0]!,
       cut: false,
     },
-    itemsOfPaper: included.length > 0 ? itemsOfPaper : null,
+    paperOf:
+      included.length > 0
+        ? paperOfItems(
+            included.flatMap(({ key, folded }) => foundOf(key, folded)),
+          )
+        : null,
   };
 });

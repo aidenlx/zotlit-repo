@@ -46,6 +46,7 @@ export {
   ItemQuerySearch,
   NO_PDF_TEXT,
   noCitations,
+  paperOfItems,
   PAGE_KIND,
   SEARCH_KINDS,
   searchIndexes,

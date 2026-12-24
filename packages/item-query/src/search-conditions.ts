@@ -60,7 +60,7 @@ export interface ResolvedSearch
   extends LoweredSearch, Omit<SearchText, "tokens"> {
   readonly conditions: readonly SearchGroup<ResolvedCondition>[];
   readonly citations: SearchIndexCoverage | null;
-  readonly itemsOfPaper: CitationValues["itemsOfPaper"];
+  readonly paperOf: CitationValues["paperOf"];
 }
 
 export interface PlannedSearch extends ResolvedSearch {
@@ -642,8 +642,7 @@ export const resolveSearch = Effect.fnUntraced(function* (
     conditions,
     hints,
     citations: citations && citations.coverage,
-    itemsOfPaper:
-      citations && PLACES[dataset].paper === "" ? citations.itemsOfPaper : null,
+    paperOf: citations && citations.paperOf,
     ...lowerSearch(dataset, terms, conditions),
   };
 });

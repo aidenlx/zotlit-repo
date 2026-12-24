@@ -243,6 +243,18 @@ export type UnreadPaper = "no-pdf" | "no-text";
 /** The indexed keys of the items of one paper. Items with one DOI, or with a PDF of one text, are one paper. */
 export type PaperItems = readonly string[];
 
+/** For each item of the papers, the indexed key of one item that is the same for all items of its paper. */
+export function paperOfItems(
+  papers: Iterable<PaperItems>,
+): ReadonlyMap<string, string> {
+  const paperOf = new Map<string, string>();
+  for (const items of papers) {
+    const paper = paperOf.get(items[0]!) ?? items[0]!;
+    for (const item of items) paperOf.set(item, paper);
+  }
+  return paperOf;
+}
+
 export interface CitationsRequest {
   /** `citing`: the papers that cite the paper. `cited`: the papers that the paper cites. */
   readonly direction: "citing" | "cited";

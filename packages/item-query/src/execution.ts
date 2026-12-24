@@ -84,8 +84,8 @@ export interface QueryRun<I extends { scan: ScanRow }> extends DatasetRun<I> {
   readonly filter: FilterNode<never> | undefined;
   readonly search: SearchSet | null;
   readonly searchAnswer: QuerySearch | null;
-  /** All items of the paper of an item, by indexed key: of these, only the first match is a row. Null: each match is a row. */
-  readonly itemsOfPaper: ReadonlyMap<string, readonly string[]> | null;
+  /** The paper of an item, by indexed key: only the first match of a paper is a row. An attachment or an annotation has no entry, so each match stays. Null: each match is a row. */
+  readonly paperOf: ReadonlyMap<string, string> | null;
   readonly searchColumns: readonly SearchColumn[];
   readonly otherMatchesShown: number;
   readonly query: ItemQuery;
@@ -124,7 +124,7 @@ export function consumeDataset<I extends { scan: ScanRow }, A, E, R>(
       let search = run.search;
       const passed = new Set<number>();
       const walked = new Set<number>();
-      const otherItems = new Set<string>();
+      const papers = new Set<string>();
       const metadata = (): Omit<
         QueryMetadata,
         "returnedCount" | "truncated"
@@ -166,14 +166,14 @@ export function consumeDataset<I extends { scan: ScanRow }, A, E, R>(
           const pause = run.betweenRows?.();
           if (pause) yield pause;
           if (!run.matches(item)) continue;
-          if (run.itemsOfPaper) {
+          if (run.paperOf) {
             const key = formatIndexedKey(
               item.scan.key,
               libraries[library]!.groupID,
             );
-            if (otherItems.has(key)) continue;
-            for (const other of run.itemsOfPaper.get(key) ?? [])
-              otherItems.add(other);
+            const paper = run.paperOf.get(key) ?? key;
+            if (papers.has(paper)) continue;
+            papers.add(paper);
           }
           if (search) passed.add(item.scan.itemID);
           const keys = run.keys(item);
@@ -646,7 +646,7 @@ const takesNewestPapers = <I extends { scan: ScanRow }>(
 ): boolean =>
   !run.needsExactCount &&
   // The walk goes in another order than the scan, so it can keep another item of a paper.
-  run.itemsOfPaper === null &&
+  run.paperOf === null &&
   soleDescendingField(run, tuning) === "dateModified";
 
 function topPapersReader<I extends { scan: ScanRow }>(
