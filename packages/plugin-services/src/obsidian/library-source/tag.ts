@@ -78,8 +78,7 @@ export class LibrarySource extends Context.Service<
       answered: (access: SettledAccess) => Effect.Effect<void>,
     ): Effect.Effect<void, Error>;
     selectKeySecret(name: string | null): Effect.Effect<void>;
-    /** The user comes back to Obsidian, or uses it again after a pause. */
-    readonly returns: Stream.Stream<unknown>;
+    readonly userReturns: Stream.Stream<unknown>;
     /** Lets this device use the key of the account again after `removeData`. */
     readonly turnOn: Effect.Effect<void, DbUnavailable>;
     /** Opens the account page, and syncs at each return until Zotero is connected. */

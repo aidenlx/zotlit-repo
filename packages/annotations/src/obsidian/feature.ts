@@ -114,6 +114,7 @@ export const annotations = defineFeature({
           LibrarySource,
           ZoteroReads,
           TargetOpener,
+          AnnotationViewReveal,
           QueryClients,
           ZoteroLocalApi,
           ZoteroPref,
@@ -129,7 +130,7 @@ export const annotations = defineFeature({
             | Layer.Services<typeof layerLocalAnnotations>
             | Layer.Services<ReturnType<typeof layerOnlineAnnotations>>
           > = editsOnline(source)
-            ? layerOnlineAnnotations(source, host.app.appId)
+            ? layerOnlineAnnotations(source, host.app)
             : layerLocalAnnotations;
           return layer;
         }),

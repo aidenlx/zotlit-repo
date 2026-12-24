@@ -1,21 +1,36 @@
-import type { UnsentAnnotation } from "#core/unsent-annotation/model.ts";
+import type {
+  Refusal,
+  UnsentAnnotation,
+} from "#core/unsent-annotation/model.ts";
 import { Effect, Layer, Option, Stream } from "effect";
+import type { App } from "obsidian";
 
 import { itemToTemplateBaseData } from "@zotlit/db/domain";
+import { awaitConfirm } from "@zotlit/obsidian-kit/confirm.ts";
 import { withLogCategory } from "@zotlit/plugin-kernel/effect-log.ts";
+import * as m from "@zotlit/plugin-messages/messages.ts";
 import type { PaperToDecide } from "@zotlit/plugin-services/obsidian/library-source/unsent-library.ts";
 import { UnsentLibrary } from "@zotlit/plugin-services/obsidian/library-source/unsent-library.ts";
 import { ZoteroReads } from "@zotlit/zotero-reads/client/service.ts";
 
 import type { OnlineLibrary } from "./edit-access.ts";
 import { groupOf, UnsentSender } from "./sender.ts";
+import { markOf } from "./units.ts";
 import {
   needsDecision,
   refusalOf,
   UnsentAnnotations,
 } from "./unsent-annotations.ts";
 
-import { hasQuestion, nextStep } from "#core/unsent-annotation/model.ts";
+import {
+  hasQuestion,
+  nextStep,
+  shownFields,
+} from "#core/unsent-annotation/model.ts";
+import { refusalText } from "#obsidian/annot-view/card-conflict.ts";
+import { copyText } from "#obsidian/annot-view/card-verbs.ts";
+import { copiedText } from "#obsidian/annot-view/copied-text.ts";
+import { AnnotationViewReveal } from "#obsidian/annot-view/view-reveal.ts";
 import {
   asksOnline,
   onlineCapabilityOf,
@@ -25,13 +40,27 @@ import { TargetOpener } from "#obsidian/attachment-open/open-target.ts";
 const lacksOnlyPermission = (record: UnsentAnnotation) =>
   !hasQuestion(record) && refusalOf(record)?.kind === "no-write-access";
 
-export const layerUnsentLibrary = ({
-  access,
-  accessChanges,
-}: Pick<OnlineLibrary, "access" | "accessChanges">): Layer.Layer<
+const LABEL_LENGTH = 80;
+
+const wordsOf = (record: UnsentAnnotation) => {
+  const fields = shownFields(record, null) ?? {};
+  return [
+    { text: markOf(fields).text || null, comment: null },
+    { text: null, comment: fields.comment ?? null },
+  ];
+};
+
+export const layerUnsentLibrary = (
+  { access, accessChanges }: Pick<OnlineLibrary, "access" | "accessChanges">,
+  app: App,
+): Layer.Layer<
   UnsentLibrary,
   never,
-  UnsentAnnotations | UnsentSender | ZoteroReads | TargetOpener
+  | UnsentAnnotations
+  | UnsentSender
+  | ZoteroReads
+  | TargetOpener
+  | AnnotationViewReveal
 > =>
   Layer.effect(
     UnsentLibrary,
@@ -40,6 +69,23 @@ export const layerUnsentLibrary = ({
       const { condition } = yield* UnsentSender;
       const { reads } = yield* ZoteroReads;
       const opener = yield* TargetOpener;
+      const { revealAnnotation } = yield* AnnotationViewReveal;
+
+      const papersOn = (attachmentKeys: readonly string[]) =>
+        reads.AttachmentSources({ attachmentKeys, username: null }).pipe(
+          Effect.orElseSucceed(() => null),
+          Effect.map((sources) => (attachmentKey: string) => {
+            const attachment = sources?.attachments.find(
+              ({ indexedKey }) => indexedKey === attachmentKey,
+            );
+            return {
+              gone: sources !== null && !attachment,
+              item: sources?.parentItems.find(
+                ({ itemID }) => itemID === attachment?.parentItemID,
+              ),
+            };
+          }),
+        );
 
       const papersOf = Effect.fnUntraced(function* (
         records: readonly UnsentAnnotation[],
@@ -48,29 +94,78 @@ export const layerUnsentLibrary = ({
           records.toReversed().map((record) => [record.attachmentKey, record]),
         );
         if (first.size === 0) return [];
-        const { attachments, parentItems } = yield* reads
-          .AttachmentSources({
-            attachmentKeys: [...first.keys()],
-            username: null,
-          })
-          .pipe(
-            Effect.orElseSucceed(() => ({ attachments: [], parentItems: [] })),
-          );
-        return Array.from(first, ([attachmentKey, { key }]): PaperToDecide => {
-          const parentItemID = attachments.find(
-            ({ indexedKey }) => indexedKey === attachmentKey,
-          )?.parentItemID;
-          const item = parentItems.find(
-            ({ itemID }) => itemID === parentItemID,
-          );
+        const paperOf = yield* papersOn([...first.keys()]);
+        return Array.from(first, ([attachmentKey, record]): PaperToDecide => {
+          const { item } = paperOf(attachmentKey);
           return {
-            title: item
+            label: item
               ? itemToTemplateBaseData({ item, tags: [] }).title
-              : null,
+              : copiedText(wordsOf(record)).slice(0, LABEL_LENGTH) || null,
             attachmentKey,
-            annotationKey: key,
+            annotationKey: record.key,
           };
         });
+      });
+
+      const offerToDiscard = Effect.fnUntraced(
+        function* (record: UnsentAnnotation, refusal: Refusal) {
+          const words = wordsOf(record);
+          const discards = yield* awaitConfirm(
+            {
+              title: m.annot_view_unsent_refused_title(),
+              content: refusalText(refusal),
+              action: m.annot_view_conflict_discard(),
+              destructive: true,
+              ...(copiedText(words) !== "" && {
+                beside: {
+                  label: m.annot_view_unsent_copy_text(),
+                  run: () => copyText(words),
+                },
+              }),
+            },
+            app,
+          );
+          if (!discards) return;
+          yield* unsent.change(
+            { ...record, replicaVersion: Infinity },
+            (held) => held && { ...held, wish: { kind: "absent" } },
+          );
+        },
+        Effect.catchCause((cause) =>
+          Effect.logError("An unsent annotation was not discarded", cause),
+        ),
+      );
+
+      const open = Effect.fnUntraced(function* ({
+        attachmentKey,
+        annotationKey,
+      }: PaperToDecide) {
+        const paperOf = yield* papersOn([attachmentKey]);
+        const { gone, item } = paperOf(attachmentKey);
+        const now = yield* access;
+        const record =
+          gone && now.kind === "known"
+            ? yield* unsent.find(now.access.userID, annotationKey)
+            : null;
+        const refusal = record && refusalOf(record);
+        if (refusal) return yield* offerToDiscard(record, refusal);
+        if (item && revealAnnotation) {
+          revealAnnotation(annotationKey, {
+            itemKey: item.indexedKey,
+            attachmentKey,
+          });
+          return;
+        }
+        yield* opener.open(
+          {
+            kind: "annotation",
+            attachmentKey,
+            annotationKey,
+            pageIndex: null,
+            pageLabel: null,
+          },
+          false,
+        );
       });
 
       const present = Effect.gen(function* () {
@@ -124,19 +219,7 @@ export const layerUnsentLibrary = ({
               condition: sending,
             }),
           ),
-          open: ({ attachmentKey, annotationKey }) =>
-            Effect.asVoid(
-              opener.open(
-                {
-                  kind: "annotation",
-                  attachmentKey,
-                  annotationKey,
-                  pageIndex: null,
-                  pageLabel: null,
-                },
-                false,
-              ),
-            ),
+          open,
           left: Effect.map(present, (now) => {
             if (!now) return null;
             const { userID, summary } = now;

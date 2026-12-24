@@ -94,9 +94,8 @@ function seam(
       layerCapabilityNotices({
         openEditingSettings: () => ran.push("open"),
         cardShown: () => options.cardShown ?? false,
-        revealAnnotation: options.toDecide
-          ? null
-          : (annotationKey) => ran.push(`reveal ${annotationKey}`),
+        revealAnnotation: (annotationKey) =>
+          ran.push(`reveal ${annotationKey}`),
         online: options.online ?? null,
       }).pipe(
         Layer.provide(
@@ -281,7 +280,7 @@ it.effect(
         online: ONLINE,
         toDecide: [
           {
-            title: "Ten Simple Rules",
+            label: "Ten Simple Rules",
             attachmentKey: ATTACHMENT,
             annotationKey: ANNOTATION,
           },
@@ -301,8 +300,8 @@ it.effect("opens the paper that the notice names when several wait", () =>
   Effect.gen(function* () {
     const { notifier, ran } = yield* seam({
       online: ONLINE,
-      toDecide: ["First paper", "Second paper"].map((title, index) => ({
-        title,
+      toDecide: ["First paper", "Second paper"].map((label, index) => ({
+        label,
         attachmentKey: `PDF0000${index}`,
         annotationKey: `MARK000${index}`,
       })),

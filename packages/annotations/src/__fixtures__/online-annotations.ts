@@ -1,4 +1,4 @@
-import { Clock, Effect, Exit, Layer, PubSub, Redacted, Scope, Stream, SubscriptionRef } from "effect";
+import { Clock, Effect, Exit, Layer, PubSub, Redacted, Schema, Scope, Stream, SubscriptionRef } from "effect";
 import { expect } from "vitest";
 
 import { createFixtureSchema } from "@zotlit/db-testing";
@@ -21,6 +21,7 @@ import { DbUnavailable } from "@zotlit/zotero-reads/contract/rpc.ts";
 import type { EditAccess, OnlineAccess } from "@zotlit/plugin-services/obsidian/library-source/online-access.ts";
 import { onlineAccessOf } from "@zotlit/plugin-services/obsidian/library-source/online-access.ts";
 import type { KeyDescription } from "@zotlit/zotero-api";
+import { GroupRoles } from "@zotlit/zotero-api";
 
 import {
   FIXTURE_ROWS,
@@ -264,7 +265,9 @@ export const onlineRepository = Effect.fnUntraced(function* (
             username: "researcher",
             access: zotero.current.access,
           },
-          [],
+          [...zotero.api.groups.values()].map(({ group: held }) =>
+            Schema.decodeUnknownSync(GroupRoles)(held),
+          ),
         ),
       });
     }),

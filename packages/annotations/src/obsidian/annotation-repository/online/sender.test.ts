@@ -482,6 +482,49 @@ describe("when Zotero refuses", () => {
     }),
   );
 
+  it.effect(
+    "a group that the account left, and Try again sends the change when the group is back",
+    () =>
+      Effect.gen(function* () {
+        const online = yield* open({
+          group: { createdBy: {}, userID: USER_ID },
+          knownAccess: {
+            userID: USER_ID,
+            library: null,
+            groups: { [GROUP_ID]: "edit" },
+          },
+        });
+        const { zotero, service, onlineLibrary } = online;
+        const key = `${NOTE}g${GROUP_ID}`;
+        const refused = {
+          kind: "refused",
+          refusal: { kind: "library-read-only" },
+        };
+        zotero.network.connected = false;
+        yield* service.patchComment(key, "mine");
+        yield* until(() => zotero.times.length > 0);
+        zotero.api.leaveGroup(GROUP_ID);
+        zotero.network.connected = true;
+        yield* onlineLibrary.checkAccess;
+        yield* allSent(online);
+        (yield* expected(unsentOf(online, key))).toMatchObject(refused);
+        yield* service.retryWrite(key);
+        yield* allSent(online);
+        (yield* expected(unsentOf(online, key))).toMatchObject(refused);
+        expect(zotero.writes()).toEqual([]);
+
+        const { library } = zotero;
+        const { group } = library;
+        library.group = {
+          ...group!,
+          data: { ...group!.data, libraryEditing: "members" },
+        };
+        zotero.api.groups.set(GROUP_ID, library);
+        yield* service.retryWrite(key);
+        yield* until(() => itemOf(online, NOTE)?.annotationComment === "mine");
+      }),
+  );
+
   it.effect("a delete in a library that lost its edit access is not sent", () =>
     Effect.gen(function* () {
       const online = yield* open({

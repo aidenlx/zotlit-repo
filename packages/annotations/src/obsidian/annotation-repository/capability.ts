@@ -39,7 +39,9 @@ export function onlineCapabilityOf(
   if (editing.kind === "unknown")
     return { kind: "read-only", reason: "probing" };
   const { library, groups } = editing.access;
-  switch (groupID === null ? library?.access : groups[groupID]) {
+  const given =
+    groupID === null ? library?.access : (groups[groupID] ?? "group-read-only");
+  switch (given) {
     case undefined:
       return { kind: "read-only", reason: "probing" };
     case "edit":

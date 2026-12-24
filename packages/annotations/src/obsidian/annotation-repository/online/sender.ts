@@ -234,18 +234,16 @@ const makeSender = Effect.fnUntraced(function* ({
     yield* checkAccess(groupID);
     const now = yield* account;
     if (!now || !Equal.equals(now.webApi.apiKey, webApi.apiKey)) return;
-    if (reading) {
+    const capability = yield* access.capabilityOf(groupID);
+    const verdict = verdictOf(capability);
+    const closed =
+      typeof verdict === "object" && verdict.kind === "library-read-only";
+    if (reading && !closed) {
       unreadable.add(groupID);
       return;
     }
-    const capability = yield* access.capabilityOf(groupID);
     yield* change(record, (held) =>
-      refusedBy(held, {
-        kind:
-          capability.kind === "read-only" && !isProbing(capability)
-            ? "library-read-only"
-            : "no-write-access",
-      }),
+      refusedBy(held, closed ? verdict : { kind: "no-write-access" }),
     );
   });
 
@@ -310,15 +308,11 @@ const makeSender = Effect.fnUntraced(function* ({
     }
   });
 
-  const refuseUnsent = Effect.fnUntraced(function* (
-    record: UnsentAnnotation,
-    refusal: Refusal,
-  ) {
-    if (refusal.kind === "no-write-access") {
-      yield* access.check;
-      const capability = yield* access.capabilityOf(groupOf(record));
-      if (!lacksPermission(capability)) return;
-    }
+  const refuseUnsent = Effect.fnUntraced(function* (record: UnsentAnnotation) {
+    yield* access.check;
+    const capability = yield* access.capabilityOf(groupOf(record));
+    const refusal = verdictOf(capability);
+    if (typeof refusal === "string") return;
     yield* change(record, (held) =>
       refusedBy(departed(held) as SendableAnnotation, refusal),
     );
@@ -343,7 +337,7 @@ const makeSender = Effect.fnUntraced(function* ({
     const { record, verdict } = next;
     if (verdict === "send" || nextStep(record) === "read")
       yield* send(record, current);
-    else yield* refuseUnsent(record, verdict);
+    else yield* refuseUnsent(record);
     return 0;
   }).pipe(
     recover(

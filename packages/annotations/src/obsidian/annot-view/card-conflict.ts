@@ -139,7 +139,7 @@ function unsentPanel(
   };
 }
 
-function refusalText(refusal: Refusal): string {
+export function refusalText(refusal: Refusal): string {
   switch (refusal.kind) {
     case "no-write-access":
       return m.annot_view_unsent_reason_no_access();

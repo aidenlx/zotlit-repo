@@ -210,11 +210,9 @@ export function layerCapabilityNotices(
           decisionNotice({
             count: summary.questions + summary.refused,
             papers: toDecide.length,
-            paperTitle: paper.title,
+            paperTitle: paper.label,
           }),
-          ports.revealAnnotation
-            ? reveal(annotationKey)
-            : library.open({ ...paper, annotationKey }),
+          library.open({ ...paper, annotationKey }),
         );
       };
       yield* forkEach(known, (state) =>

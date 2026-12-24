@@ -1492,7 +1492,7 @@ const makeLibrarySource = (
       keySecret,
       webApi,
       renewWebApi,
-      returns,
+      userReturns: returns,
       access: access.current,
       accessChanges: access.changes,
       checkAccess: Effect.asVoid(access.readOrSync),
