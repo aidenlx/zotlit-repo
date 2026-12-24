@@ -22,6 +22,7 @@ allowBuilds:
 
 catalog:
   "@zotlit/cloud-contract": "https://packages.zotlit.com/cloud-contract/83b3d9974776a587f3e99e2f072cd2bbfaa4e803.tgz"
+  "@zotlit/pdfjs": "https://packages.zotlit.com/pdfjs/9031c50ab9ea272ab6b6ac6fbacf8654e8b24fc9.tgz"
   "@stryker-mutator/core": 10.2.0
   "@stryker-mutator/vitest-runner": 10.2.0
   "@noble/hashes": ^2.4.0

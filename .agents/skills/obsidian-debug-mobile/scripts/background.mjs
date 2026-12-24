@@ -12,7 +12,7 @@ Run it inside pnpm device-slot run --device pixel|iphone|ipad.
 
   Android: the Home key, then the launcher intent (monkey), which resumes the task.
   iPhone:  Settings to the front, then Obsidian, both with
-           ios-launch.py, which leaves a running app as it is.
+           ios-phone.py, which leaves a running app as it is.
 
 --seconds <n>   time in the background (default 20).
 

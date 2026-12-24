@@ -20,7 +20,6 @@ export default defineConfig({
       files: [
         "packages/config/**",
         "packages/e2e/**",
-        "packages/pdfjs/**",
         "packages/scripts/**",
         "packages/ui/**",
       ],

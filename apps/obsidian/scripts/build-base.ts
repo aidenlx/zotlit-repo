@@ -6,7 +6,6 @@ import type { PluginOption } from "vite";
 import { sqlPlugin } from "@zotlit/config/sql-module";
 import { effectEntry, effectEntryCheck } from "@zotlit/plugin-kernel/vite";
 import { parseDocsSiteUrl } from "@zotlit/scripts/docs-site-url";
-import { parseMinElectronVersion } from "@zotlit/scripts/obsidian-manifest";
 import { PLUGIN_KERNEL, pluginPackages } from "@zotlit/scripts/plugin-packages";
 import type { Runtime } from "@zotlit/scripts/runtime-table";
 import { HOST_MODULES } from "@zotlit/scripts/shell/build";
@@ -59,9 +58,6 @@ export function pluginBuildBase(
       ),
       __DOCS_SITE_URL__: JSON.stringify(
         parseDocsSiteUrl(process.env.DOCS_SITE_URL),
-      ),
-      __MIN_ELECTRON_VERSION__: JSON.stringify(
-        parseMinElectronVersion(packageJson),
       ),
       __ACCEPTED_BINARIES__: JSON.stringify(acceptedBinaries()),
       "process.env.NODE_ENV": JSON.stringify(mode),

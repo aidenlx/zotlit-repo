@@ -1,11 +1,14 @@
 // @vitest-environment happy-dom
 
 import type { EditingCapability } from "#obsidian/annotation-repository/capability.ts";
+import type { AnnotationRepository } from "#obsidian/annotation-repository/service.ts";
 import type {
   TextPosition,
   WritablePosition,
 } from "#obsidian/annotation-repository/write.ts";
 import { EditorView } from "@codemirror/view";
+import { it as effectIt } from "@effect/vitest";
+import { Effect } from "effect";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 
 import {
@@ -48,6 +51,7 @@ import { SHOWN_TOLERANCE } from "./selection-capture.ts";
 import type { ToolColorStore } from "./tools.ts";
 
 import { useFakeTimers } from "#__fixtures__/annotation-repository.ts";
+import { onlineRepository } from "#__fixtures__/online-annotations.ts";
 import {
   annotation,
   finger,
@@ -249,6 +253,7 @@ async function reader(
     currentPage?: () => number | null;
     pagesEl?: () => HTMLElement | null;
     readerSelection?: ReaderTextSelection;
+    annotations?: AnnotationRepository["Service"];
   } = {},
 ) {
   const stack = new AsyncDisposableStack();
@@ -315,6 +320,7 @@ async function reader(
     ...(options.currentPage && { currentPage: options.currentPage }),
     ...(options.pagesEl && { pagesEl: options.pagesEl }),
     readerSelection: options.readerSelection,
+    annotations: options.annotations,
   });
   useFakeTimers();
   const { app, creation, surface, revealed, zotero, notices } = reader;
@@ -1065,6 +1071,31 @@ it.each<[string, (open: Reader) => void]>([
   },
 );
 
+effectIt.effect.each<[string, (open: Reader) => void]>([
+  ["the text leaves the view", scrollAway],
+  ["the view closes or shows another PDF", (open) => open.close()],
+])(
+  "stores a highlight of the online library with its typed comment one time with no network when %s",
+  ([, closePopup]) =>
+    Effect.gen(function* () {
+      const online = yield* onlineRepository({ sends: true });
+      online.zotero.network.connected = false;
+      const open = yield* Effect.acquireDisposable(
+        Effect.promise(() => reader({ annotations: online.service })),
+      );
+      yield* Effect.promise(() => open.selectText());
+      typeComment(open, "worth quoting");
+
+      closePopup(open);
+      yield* Effect.promise(async () => open.creation.created);
+
+      expect(online.disk.records()).toMatchObject([
+        { wish: { changes: { comment: { to: "worth quoting" } } } },
+      ]);
+      expect(open.reportCreateFailure).not.toHaveBeenCalled();
+    }),
+);
+
 it("saves the typed comment on its own text when the user selects other text", async () => {
   await using open = await reader();
   await open.selectText();
@@ -1343,6 +1374,8 @@ async function imageReader(
     },
     structure,
     pointer,
+    page,
+    pagesEl,
     finger: finger(page.div, pagesEl),
     async drag(from: [number, number], to: [number, number]) {
       pointer("pointerdown", from);
@@ -1396,10 +1429,31 @@ it.each(["note", "ink"] as const)(
   },
 );
 
+it.each(["image", "ink"] as const)(
+  "draws with the %s tool where a finger moves, with no scroll and no swipe of Obsidian",
+  async (tool) => {
+    await using open = await imageReader();
+    update(open.surface, arm(tool));
+
+    const moved = open.finger({ x: 100, y: 100 }, { x: 300, y: 300 });
+    await open.creation.created;
+
+    expect(moved).toEqual({ scrolled: false, swiped: false });
+    expect(open.drafts.map(({ type }) => type)).toEqual([tool]);
+  },
+);
+
 it("makes a note for a tap whose finger moves a little, and none for a swipe", async () => {
   await using open = await toolReader("note");
 
-  open.finger({ x: 100, y: 300 }, { x: 130, y: 300 });
+  expect(open.finger({ x: 100, y: 300 }, { x: 130, y: 300 })).toEqual({
+    scrolled: true,
+    swiped: true,
+  });
+  finger(open.page.div, open.pagesEl, { pageFits: true })(
+    { x: 100, y: 300 },
+    { x: 130, y: 300 },
+  );
   open.finger({ x: 200, y: 300 }, { x: 206, y: 300 });
   await open.creation.created;
 

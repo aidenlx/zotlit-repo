@@ -2,6 +2,7 @@ import type { ProbeData } from "#fixtures/reader-probe-plugin/main.ts";
 import type ReaderProbePlugin from "#fixtures/reader-probe-plugin/main.ts";
 import { createHash } from "node:crypto";
 import { readFile } from "node:fs/promises";
+import { createRequire } from "node:module";
 import { join } from "node:path";
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 
@@ -2988,10 +2989,7 @@ describe.skipIf(!reachable)("ZotLit Reader alone", () => {
     });
 
     it("renders the 14 standard fonts from Obsidian's font files, and JBIG2 and JPX images (E-17, E-22)", async () => {
-      const forkFonts = join(
-        workspaceRoot,
-        "packages/pdfjs/dist/standard_fonts",
-      );
+      const { resolve } = createRequire(import.meta.url);
       const digests = Object.fromEntries(
         await Promise.all(
           ["FoxitSymbol.pfb", "FoxitDingbats.pfb"].map(
@@ -2999,7 +2997,11 @@ describe.skipIf(!reachable)("ZotLit Reader alone", () => {
               [
                 name,
                 createHash("sha256")
-                  .update(await readFile(join(forkFonts, name)))
+                  .update(
+                    await readFile(
+                      resolve(`@zotlit/pdfjs/standard_fonts/${name}`),
+                    ),
+                  )
                   .digest("hex"),
               ] as const,
           ),

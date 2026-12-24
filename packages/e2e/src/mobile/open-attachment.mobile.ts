@@ -20,6 +20,7 @@ import {
 import type { OnlineLibrary } from "./online-library.ts";
 import {
   ABSENT,
+  allowOnAccountPage,
   connectionReads,
   FIRST,
   HELD,
@@ -344,10 +345,7 @@ const marksOf = (name: string) =>
           view?.containerEl.querySelector<SVGElement>(
             "[data-zotero-annotation-key].is-selected",
           )?.dataset.zoteroAnnotationKey ?? null,
-        tools:
-          view?.containerEl.querySelectorAll(
-            '[data-zpr-slot="toolbar-end"] button',
-          ).length ?? 0,
+        tools: view?.containerEl.querySelectorAll("[data-zt-tool]").length ?? 0,
         popup: popup && {
           verbs: Array.from(
             popup.querySelectorAll<HTMLElement>("[data-zt-verb]"),
@@ -359,7 +357,6 @@ const marksOf = (name: string) =>
               comment.getBoundingClientRect().right >
               popup.getBoundingClientRect().right,
           ),
-          fields: popup.querySelectorAll('[role="textbox"], textarea').length,
         },
       };
     },
@@ -378,6 +375,12 @@ const tapMark = async (key: string) => {
   await adb(["shell", "input", "tap", x, y]);
 };
 
+/** On a phone a notice is a native view that takes the touches, also after its `.notice` element is gone. */
+const noticeLeaves = (action: string) =>
+  waitForDevice(() => nativeElement(action), {
+    ready: (notice) => notice === undefined,
+    what: `the notice with "${action}" to leave the screen`,
+  });
 const wordOnScreen = (name: string, line: string, word: string) =>
   inObsidian(
     ({ app }, { type, name, line, word }) => {
@@ -418,17 +421,9 @@ const selectedInPdf = (name: string) =>
             } | null;
           }
         | undefined;
-      const middle = (part: string) => {
-        const box = view?.containerEl
-          .querySelector(`[data-zpr-part="${part}"]`)
-          ?.getBoundingClientRect();
-        return (
-          box && {
-            x: (box.x + box.width / 2) * devicePixelRatio,
-            y: (box.y + box.height / 2) * devicePixelRatio,
-          }
-        );
-      };
+      const copy = document
+        .querySelector('.zt-pdf-mark-popup [data-zt-verb="copy"]')
+        ?.getBoundingClientRect();
       const handle = view?.containerEl.querySelector(
         '[data-zpr-part="selection-handle"][data-end="end"]',
       );
@@ -438,7 +433,12 @@ const selectedInPdf = (name: string) =>
         ?.getBoundingClientRect();
       return {
         text: view?.reader?.textSelection?.get()?.text ?? null,
-        copy: middle("selection-copy") ?? null,
+        copy: copy
+          ? {
+              x: (copy.x + copy.width / 2) * devicePixelRatio,
+              y: (copy.y + copy.height / 2) * devicePixelRatio,
+            }
+          : null,
         handle:
           grip && stem
             ? {
@@ -489,6 +489,53 @@ const swipe = (
       String(Math.round(value)),
     ),
   ]);
+
+const pageShown = (name: string, what: string) =>
+  waitForDevice(() => tabsOf(name), {
+    ready: (tabs) =>
+      tabs.some(
+        ({ status, rendered }) => status === "ready" && rendered.includes(0),
+      ),
+    what,
+    timeoutMs: 60_000,
+  });
+
+const writeNoteOnPage = async (name: string, comment: string) => {
+  await adb([
+    "shell",
+    "input",
+    "tap",
+    ...(await pointOf('[data-zt-tool="note"]')),
+  ]);
+  await adb([
+    "shell",
+    "input",
+    "tap",
+    ...(await pointOf('.page[data-page-number="1"]')),
+  ]);
+  await waitForDevice(
+    () => inObsidian(() => document.activeElement?.className ?? "", undefined),
+    {
+      ready: (focused) => focused.includes("cm-content"),
+      what: "a tap on the page to place a note and open its comment",
+    },
+  );
+  await adb(["shell", "input", "text", comment.replaceAll(" ", "%s")]);
+  await waitForDevice(() => marksOf(name), {
+    ready: ({ popup }) => popup?.text.includes(comment) ?? false,
+    what: "the comment of the note to show the typed text",
+  });
+  await adb([
+    "shell",
+    "input",
+    "tap",
+    ...(await pointOf(".workspace-leaf.mod-active .view-header-title")),
+  ]);
+  await waitForDevice(() => marksOf(name), {
+    ready: ({ popup }) => popup === null,
+    what: "a tap outside the popup to store the comment and close it",
+  });
+};
 
 const placeInTab = (id: string) =>
   inObsidian(
@@ -806,7 +853,7 @@ describe("Open an attachment on Android", () => {
     await online?.close();
   });
 
-  it("syncs the online library of a researcher who signs in from the empty Library View and connects Zotero on the account page with no API key after two early returns to Obsidian, opens a PDF from Zotero storage, asks ZotLit Cloud for the connection one time for each return and each start, lists the library after a start with no network, and hides it after the sign-out", async ({
+  it("syncs the online library of a researcher who signs in from the empty Library View and connects Zotero on the account page with no API key after two early returns to Obsidian, opens a PDF from Zotero storage, asks ZotLit Cloud for the connection one time for each return and each start, lists the library and opens the PDF after a start with no network, writes a note with a comment on its page, still has it after a stop and a start with no network, allows edits from the popup of the note when the network is back, has the note in Zotero one time, and hides the library after the sign-out", async ({
     onTestFailed,
   }) => {
     onTestFailed(async () => {
@@ -832,16 +879,13 @@ describe("Open an attachment on Android", () => {
 
     await replaceFileHost(online.fileHost);
     await openPdfFromCard(IN_ZOTERO.item);
-    await waitForDevice(() => tabsOf(IN_ZOTERO.name), {
-      ready: (tabs) =>
-        tabs.some(
-          ({ status, rendered }) => status === "ready" && rendered.includes(0),
-        ),
-      what: "the ZotLit Reader to show page 1 of the PDF from Zotero storage",
-      timeoutMs: 60_000,
-    });
+    await pageShown(
+      IN_ZOTERO.name,
+      "the ZotLit Reader to show page 1 of the PDF from Zotero storage",
+    );
     await capture("account-pdf");
 
+    const comment = "Written with no network";
     const synced = online.zotero.requests();
     await restartObsidian();
     await showLibraryRow(IN_ZOTERO.item);
@@ -860,9 +904,60 @@ describe("Open an attachment on Android", () => {
       await restartObsidian();
       await showLibraryRow(IN_ZOTERO.item);
       await capture("account-offline");
+      await openPdfFromCard(IN_ZOTERO.item);
+      await pageShown(IN_ZOTERO.name, "page 1 of the PDF with no network");
+      await writeNoteOnPage(IN_ZOTERO.name, comment);
+      await capture("note-offline");
+      await restartObsidian();
+      await showLibraryRow(IN_ZOTERO.item);
+      await openPdfFromCard(IN_ZOTERO.item);
+      await waitForDevice(() => marksOf(IN_ZOTERO.name), {
+        ready: ({ fills }) => Object.keys(fills).length === 1,
+        what: "the note to show after a stop and a start with no network",
+        timeoutMs: 60_000,
+      });
+      await capture("note-after-restart");
     } finally {
       await online.setNetwork(true);
     }
+    expect(
+      online.marksOn(IN_ZOTERO.pdf),
+      "no note before the edit access",
+    ).toEqual([]);
+
+    await noticeLeaves(m.capability_enable_editing());
+    const { fills } = await marksOf(IN_ZOTERO.name);
+    await tapMark(Object.keys(fills)[0]!);
+    await waitForDevice(() => marksOf(IN_ZOTERO.name), {
+      ready: ({ popup }) =>
+        popup?.text.includes(m.capability_enable_editing()) ?? false,
+      what: "the popup of the note to ask for the edit access",
+      timeoutMs: 60_000,
+    });
+    await popupDrawn();
+    await adb([
+      "shell",
+      "input",
+      "tap",
+      ...(await pointOf(".zt-pdf-mark-popup *", m.capability_enable_editing())),
+    ]);
+    await allowOnAccountPage(() => online.allowEdits());
+    await waitForDevice(() => Promise.resolve(online.marksOn(IN_ZOTERO.pdf)), {
+      ready: (marks) => marks.length > 0,
+      what: "the note to be in Zotero",
+      timeoutMs: 60_000,
+    });
+    await capture("note-in-zotero");
+    await command("zotlit:sync-online-library");
+    await waitForDevice(() => marksOf(IN_ZOTERO.name), {
+      ready: ({ fills }) => Object.keys(fills).length === 1,
+      what: "one note in the PDF after the sync",
+    });
+    expect(
+      online.marksOn(IN_ZOTERO.pdf),
+      "the note is in Zotero one time",
+    ).toEqual([{ type: "note", comment }]);
+    await closeSourceTabs();
 
     await signOutFromSettings();
     await waitForDevice(() => listsRow(IN_ZOTERO.item), {
@@ -983,7 +1078,7 @@ describe("Open an attachment on Android", () => {
     expect(marked.fills[FIRST_MARKS.commented.key]).toBe(
       FIRST_MARKS.commented.color,
     );
-    expect(marked.tools, "no tool to draw a mark").toBe(0);
+    expect(marked.tools, "the tools to draw a mark").toBeGreaterThan(0);
     await capture("marks");
 
     await tapMark(FIRST_MARKS.commented.key);
@@ -996,8 +1091,8 @@ describe("Open an attachment on Android", () => {
     expect(tapped.popup?.text).toContain(FIRST_MARKS.commented.tags[0]);
     expect(
       tapped.popup,
-      "the popup of a mark to show its whole comment, with Copy and no edit",
-    ).toMatchObject({ verbs: ["copy"], fields: 0, cut: false });
+      "the popup of a mark to show its whole comment",
+    ).toMatchObject({ cut: false });
     await popupDrawn();
     await capture("mark-comment");
 
@@ -1015,14 +1110,10 @@ describe("Open an attachment on Android", () => {
     await capture("marks-synced");
 
     await tapMark(FIRST_MARKS.ink.key);
-    const bare = await waitForDevice(() => marksOf(FIRST.name), {
+    await waitForDevice(() => marksOf(FIRST.name), {
       ready: ({ selected }) => selected === FIRST_MARKS.ink.key,
       what: "a tap on an ink mark to select it",
     });
-    expect(
-      bare.popup,
-      "no popup for a mark with no text, comment or tag",
-    ).toBeNull();
     await capture("mark-bare");
 
     const line = "Ten Simple Rules for Better Figures";
@@ -1240,6 +1331,7 @@ describe("Open an attachment on Android", () => {
     const keepChecked = { ...keep, checked: true };
 
     await showLibraryRow(TO_DOWNLOAD.item);
+    await noticeLeaves(m.notice_open_mobile_web_action());
     expect(
       await deviceMark(TO_DOWNLOAD.item),
       "no mark on the row of a PDF that only ZotLit Cloud holds",

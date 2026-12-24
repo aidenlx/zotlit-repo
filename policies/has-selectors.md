@@ -33,7 +33,7 @@ No check covers these. The reviewer reads each new `:has()` for them:
 
 ## pdf.js
 
-`PDFJS_HAS` in `packages/pdf-reader/build/build-css.ts` drops or rewrites each costly `:has()` of the vendored `pdf_viewer.css`, and each entry gives its reason. The build throws when an entry matches no rule, so a pdf.js update reviews the table. When a new pdf.js rule fails the bundle check, add an entry for it.
+`PDFJS_HAS` in `packages/pdf-reader/build/build-css.ts` drops or rewrites each costly `:has()` of the `pdf_viewer.css` of `@zotlit/pdfjs`, and each entry gives its reason. The build throws when an entry matches no rule, so a pdf.js update reviews the table. When a new pdf.js rule fails the bundle check, add an entry for it.
 
 ## Enforcement
 

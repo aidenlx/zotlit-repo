@@ -42,6 +42,7 @@ import {
 } from "#core/unsent-annotation/answers.ts";
 import { retried } from "#core/unsent-annotation/gestures.ts";
 import { copyOf, nextStep } from "#core/unsent-annotation/model.ts";
+import { lacksPermission } from "#obsidian/annotation-repository/capability.ts";
 
 const UNCHANGED_BEFORE_SEND_MS = 1000;
 /** The delays of Zotero's own client when Zotero names none. */
@@ -82,6 +83,16 @@ export const groupOf = ({ attachmentKey }: UnsentAnnotation) =>
 
 const isAccessRefusal = (refusal: Refusal | null) =>
   refusal?.kind === "no-write-access" || refusal?.kind === "library-read-only";
+
+const verdictOf = (
+  capability: EditingCapability,
+): Refusal | "send" | "wait" => {
+  if (capability.kind === "writable") return "send";
+  if (lacksPermission(capability)) return { kind: "no-write-access" };
+  return capability.kind === "read-only" && !isProbing(capability)
+    ? { kind: "library-read-only" }
+    : "wait";
+};
 
 const makeSender = Effect.fnUntraced(function* ({
   access,
@@ -192,11 +203,10 @@ const makeSender = Effect.fnUntraced(function* ({
       const groupID = groupOf(record);
       if (nextStep(record) === null || unreadable.has(groupID)) continue;
       const capability = yield* access.capabilityOf(groupID);
-      const readOnly =
-        capability.kind === "read-only" && !isProbing(capability);
-      if (capability.kind !== "writable" && !readOnly) continue;
+      const verdict = verdictOf(capability);
+      if (verdict === "wait") continue;
       const left = (dueAt.get(record.key) ?? 0) - now;
-      if (left <= 0) return { record, readOnly };
+      if (left <= 0) return { record, verdict };
       waits.push(left);
     }
     return waits.length > 0 ? Math.min(...waits) : null;
@@ -224,18 +234,16 @@ const makeSender = Effect.fnUntraced(function* ({
     yield* checkAccess(groupID);
     const now = yield* account;
     if (!now || !Equal.equals(now.webApi.apiKey, webApi.apiKey)) return;
-    if (reading) {
+    const capability = yield* access.capabilityOf(groupID);
+    const verdict = verdictOf(capability);
+    const closed =
+      typeof verdict === "object" && verdict.kind === "library-read-only";
+    if (reading && !closed) {
       unreadable.add(groupID);
       return;
     }
-    const capability = yield* access.capabilityOf(groupID);
     yield* change(record, (held) =>
-      refusedBy(held, {
-        kind:
-          capability.kind === "read-only" && !isProbing(capability)
-            ? "library-read-only"
-            : "no-write-access",
-      }),
+      refusedBy(held, closed ? verdict : { kind: "no-write-access" }),
     );
   });
 
@@ -300,28 +308,36 @@ const makeSender = Effect.fnUntraced(function* ({
     }
   });
 
+  const refuseUnsent = Effect.fnUntraced(function* (record: UnsentAnnotation) {
+    yield* access.check;
+    const capability = yield* access.capabilityOf(groupOf(record));
+    const refusal = verdictOf(capability);
+    if (typeof refusal === "string") return;
+    yield* change(record, (held) =>
+      refusedBy(departed(held) as SendableAnnotation, refusal),
+    );
+  });
+
   const workUntilWait = Effect.gen(function* () {
     const held = heldUntil - (yield* Clock.currentTimeMillis);
     if (held > 0) return held;
+    const all = yield* unsent.records;
     const current = yield* account;
-    if (!current) return null;
-    const records = (yield* unsent.records).filter(
-      ({ userID }) => userID === current.userID,
-    );
+    if (!current)
+      return all.some((record) => nextStep(record) !== null)
+        ? DELAYS_MS[0]!
+        : null;
+    const records = all.filter(({ userID }) => userID === current.userID);
     yield* retryForNewAccess(records);
     const next = yield* nextRecord(records);
     if (next === null || typeof next === "number") {
       yield* showReady;
       return next;
     }
-    const { record, readOnly } = next;
-    if (readOnly && nextStep(record) !== "read")
-      yield* change(record, (held) =>
-        refusedBy(departed(held) as SendableAnnotation, {
-          kind: "library-read-only",
-        }),
-      );
-    else yield* send(record, current);
+    const { record, verdict } = next;
+    if (verdict === "send" || nextStep(record) === "read")
+      yield* send(record, current);
+    else yield* refuseUnsent(record);
     return 0;
   }).pipe(
     recover(

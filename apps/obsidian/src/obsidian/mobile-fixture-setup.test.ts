@@ -18,7 +18,7 @@ import {
 import {
   LIBRARY_SOURCE_KEY,
   WEB_API_KEY_SECRET_KEY,
-} from "@zotlit/plugin-services/obsidian/library-source/service.ts";
+} from "@zotlit/plugin-services/obsidian/library-source/storage-keys.ts";
 import type { ShellEntryPlugin } from "@zotlit/plugin-shell/obsidian/entry.ts";
 
 import { withMobileFixtureSetup } from "./mobile-fixture-setup.ts";

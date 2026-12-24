@@ -911,6 +911,27 @@
       }
     }
   ],
+  "search_view_cited_by": [
+    {
+      "declarations": ["input count", "local formatted = count: number"],
+      "selectors": ["formatted"],
+      "match": {
+        "formatted=*": "库内 {formatted} 篇引用"
+      }
+    }
+  ],
+  "search_view_cited_by_source": "在你的 PDF 正文中找到",
+  "search_view_cited_by_unsettled": "ZotLit 仍在读取你的 PDF，可能还会出现更多引用此文献的文献。",
+  "search_view_cited_by_failed": "未能加载引用此文献的文献，点此重试。",
+  "search_view_cited_by_more": [
+    {
+      "declarations": ["input count", "local formatted = count: number"],
+      "selectors": ["formatted"],
+      "match": {
+        "formatted=*": "再显示 {formatted} 篇"
+      }
+    }
+  ],
   "search_view_more_failed": "未能加载更多匹配，点此重试。",
   "search_view_more_papers": "显示更多文献",
   "search_view_more_papers_failed": "未能加载更多文献，点此重试。",
@@ -2290,11 +2311,9 @@
   "capability_library_read_only": "此 Zotero 文库为只读",
   "capability_library_read_only_detail": "您没有此文库的写入权限。",
   "capability_online_no_permission": "ZotLit 没有编辑此 Zotero 文库的权限",
-  "capability_online_no_permission_detail": "要将标注保存到此文库，请授予 ZotLit 编辑 Zotero 的权限。",
+  "capability_online_no_permission_detail": "标注暂时保存在此设备上。要将其保存到 Zotero，请授予 ZotLit 编辑权限。",
   "capability_group_read_only": "此群组不允许您编辑",
   "capability_group_read_only_detail": "此群组只允许部分成员编辑其文库。如需编辑，请联系群组所有者。",
-  "capability_no_write_backend": "使用在线文库时，标注为只读",
-  "capability_no_write_backend_detail": "请在 Zotero 中修改标注。下次同步后，ZotLit 会显示更改。",
   "capability_affordance_tooltip": "{label} — {detail}",
   "notice_capability_open_settings": "打开编辑设置",
   "notice_write_not_saved": "Zotero 未保存更改。",
@@ -2479,9 +2498,9 @@
   "settings_webdav_password_desc": "Zotero 用于你的 WebDAV 服务器的密码。Obsidian 将它保存在此设备的钥匙串中。",
   "settings_library_source_reload_action": "重新加载 Obsidian",
   "settings_online_key_name": "Zotero API 密钥",
-  "settings_online_key_desc": "在 Obsidian 钥匙串中选择或创建一个保存您 Zotero 账户密钥的机密。ZotLit 只读取您的文库，因此只读密钥即可。ZotLit 只在此设备上保存该机密的名称。",
+  "settings_online_key_desc": "在 Obsidian 钥匙串中选择或创建一个保存您 Zotero 账户密钥的机密。要将标注保存到 Zotero，密钥需要写入权限。ZotLit 只在此设备上保存该机密的名称。",
   "settings_online_key_account_note": "如果您的 ZotLit 账户已连接 Zotero，则无需密钥。如果在此处选择密钥，ZotLit 会使用该密钥而不是账户。",
-  "settings_online_key_create": "在 zotero.org 上创建只读密钥",
+  "settings_online_key_create": "在 zotero.org 上创建密钥",
   "settings_online_advanced_heading": "高级",
   "settings_online_key_accepted": "Zotero 已接受此密钥，账户为 {username}。",
   "settings_online_account_connected": "已通过您的 ZotLit 账户连接到 Zotero 账户 {username}。",
@@ -3333,11 +3352,11 @@
   "annot_view_image_unavailable": "图像不可用",
   "annot_view_image_loading": "正在加载图像…",
   "annot_view_delete_confirm_title": "删除标注？",
-  "annot_view_delete_confirm_content": "Zotero 将删除此标注。只要该 PDF 仍在 Obsidian 中打开，ZotLit 就能撤销此删除。恢复后的标注会获得新的 Zotero 标识符，指向旧标识符的链接将失效。",
+  "annot_view_delete_confirm_content": "Zotero 将删除此标注。只要该 PDF 仍在 Obsidian 中打开，ZotLit 就能撤销此删除。恢复后的标注可能会获得新的 Zotero 标识符，此时指向旧标识符的链接将失效。",
   "annot_view_delete_confirm_action": "删除",
   "annot_view_menu_delete_group": "删除 {count} 个标注",
   "annot_view_delete_group_confirm_title": "删除 {count} 个标注？",
-  "annot_view_delete_group_confirm_content": "Zotero 将删除这些标注。只要该 PDF 仍在 Obsidian 中打开，ZotLit 就能撤销此删除，一次撤销即可恢复全部标注。恢复后的标注会获得新的 Zotero 标识符，指向旧标识符的链接将失效。",
+  "annot_view_delete_group_confirm_content": "Zotero 将删除这些标注。只要该 PDF 仍在 Obsidian 中打开，ZotLit 就能撤销此删除，一次撤销即可恢复全部标注。恢复后的标注可能会获得新的 Zotero 标识符，此时指向旧标识符的链接将失效。",
   "annot_view_write_failed": "编辑未保存。{reason}",
   "annot_view_write_reason_db_source": "ZotLit 从 Zotero 数据库读取这些标注，无法编辑。",
   "annot_view_write_reason_unknown_annotation": "ZotLit 已不再持有此标注。请刷新数据后重试。",

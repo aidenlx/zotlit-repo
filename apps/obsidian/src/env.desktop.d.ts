@@ -7,5 +7,3 @@ declare module "virtual:pdf-outline-worker" {
   const source: () => string;
   export default source;
 }
-
-let __MIN_ELECTRON_VERSION__: string;

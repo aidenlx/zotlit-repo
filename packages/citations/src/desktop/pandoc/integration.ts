@@ -197,7 +197,7 @@ ERRORS
 COMPATIBILITY
     Pandoc 3.1.1 or newer.
     Obsidian 1.16.2 or newer.
-    Obsidian installer 1.16.2 or newer, with Command line interface enabled.
+    Obsidian installer 1.13.4 or newer, with Command line interface enabled.
     Zotero 7.0.31 or newer for native citation keys.
     Keep Obsidian running with the input vault and ZotLit loaded. Keep the
     obsidian launcher available to Pandoc.

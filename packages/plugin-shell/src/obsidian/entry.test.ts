@@ -1,18 +1,48 @@
 import { deflateRawSync } from "node:zlib";
 import type { App, PluginManifest, Workspace } from "obsidian";
-import { afterEach, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
 
+import {
+  resetMockPlatform,
+  setMockPlatform,
+} from "@zotlit/obsidian-kit/__mocks__/obsidian.ts";
+import { Platform } from "@zotlit/obsidian-kit/platform.ts";
 import { stubService } from "@zotlit/plugin-kernel/__fixtures__/service-stub.ts";
 
 import { shellEntry } from "./entry.ts";
 
+const MINIMUM = {
+  minElectronVersion: "43.0.0",
+  mobileFloor: { androidWebView: "149", ios: "26.2" },
+};
+
+type System = "desktop" | "android" | "ios";
+
+function runOn(system: System, version: string | null) {
+  setMockPlatform({
+    isDesktopApp: system === "desktop",
+    isMobile: system !== "desktop",
+    isAndroidApp: system === "android",
+    isIosApp: system === "ios",
+  });
+  vi.spyOn(Platform, "electronVersion").mockReturnValue(version);
+  vi.spyOn(Platform, "androidWebViewVersion").mockReturnValue(version);
+  vi.spyOn(Platform, "iosVersion").mockResolvedValue(version);
+}
+
+beforeEach(() => {
+  runOn("desktop", "43.0.0");
+});
+
 afterEach(() => {
   vi.unstubAllGlobals();
+  vi.restoreAllMocks();
+  resetMockPlatform();
 });
 
 function entryInWindow(scriptFills: Record<string, unknown>) {
   const appended = Promise.withResolvers<() => void>();
-  const window = { Math: { sumPrecise: Math.max } };
+  const window = {};
   vi.stubGlobal("window", window);
   vi.stubGlobal("document", {
     createElement: () => Object.assign(new EventTarget(), { remove: () => {} }),
@@ -29,6 +59,7 @@ function entryInWindow(scriptFills: Record<string, unknown>) {
   const belowFloor = vi.fn(() => Promise.resolve(start));
   const Entry = shellEntry(
     {
+      minimum: MINIMUM,
       floor: { "temporal-polyfill/global": ["Temporal"] },
       piece: () => Promise.resolve(deflateRawSync("").toString("base64")),
       belowFloor,
@@ -66,3 +97,39 @@ it("leaves the body unloaded where the floor piece leaves an API missing", async
   expect(load).not.toHaveBeenCalled();
   expect(belowFloor).toHaveBeenCalledOnce();
 });
+
+const FILLED = { Temporal: {} };
+
+it.each([
+  ["desktop", "43.0.0"],
+  ["desktop", "45.3.4"],
+  ["android", "149"],
+  ["android", "158"],
+  ["ios", "26.2"],
+  ["ios", "26.10"],
+  ["ios", "27.3.1"],
+] as const)("starts on %s %s", async (system, version) => {
+  runOn(system, version);
+  const { plugin, load, belowFloor } = entryInWindow({});
+  Object.assign(window, FILLED);
+  await plugin.onload();
+  expect(load).toHaveBeenCalledOnce();
+  expect(belowFloor).not.toHaveBeenCalled();
+});
+
+it.each([
+  ["desktop", "42.11.18"],
+  ["android", "148"],
+  ["ios", "26.1.1"],
+  ["ios", null],
+] as const)(
+  "does not start on %s %s, whatever APIs the window has",
+  async (system, version) => {
+    runOn(system, version);
+    const { plugin, load, belowFloor } = entryInWindow({});
+    Object.assign(window, FILLED);
+    await plugin.onload();
+    expect(load).not.toHaveBeenCalled();
+    expect(belowFloor).toHaveBeenCalledOnce();
+  },
+);

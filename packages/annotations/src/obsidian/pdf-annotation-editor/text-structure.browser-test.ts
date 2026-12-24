@@ -192,7 +192,17 @@ async function fontNames(
 }
 
 export async function run(): Promise<TextStructureReport> {
-  using engine = createPdfEngine({ idPrefix: "zotlit", fetchData });
+  using engine = createPdfEngine({
+    idPrefix: "zotlit",
+    platform: {
+      isIosApp: false,
+      isAndroidApp: false,
+      isMacOS: false,
+      isWin: false,
+      isLinux: true,
+    },
+    fetchData,
+  });
   const form = await structure(engine, "pdf-reader/mock-form.pdf");
   const direct = await structure(engine, "pdf-reader/mock-direct.pdf");
   const engineRequests = [...new Set(requests)];
