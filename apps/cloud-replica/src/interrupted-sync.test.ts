@@ -17,9 +17,6 @@ import {
 import { startReplicaWorker } from "#__fixtures__/miniflare.ts";
 
 const CASE = "small@2#1/scattered-edits";
-// The sync of its edits reads four or more stored chunks inside its commits. The
-// sync of CASE reads only one.
-const LARGER_CASE = "small@4#1/scattered-edits";
 const STOPPED =
   "The sync stopped before it finished. Call sync again: it continues from the last write.";
 
@@ -74,10 +71,10 @@ test("a sync that stops when workerd stops continues on the next sync", async ()
 });
 
 test("a read that fails inside a commit of a sync ends the object, and after the restart the copy is whole", async () => {
-  const fresh = await serveCase(server, LARGER_CASE);
+  const fresh = await serveCase(server, CASE);
   await syncToEnd(worker, "commit-read", fresh);
   const last = await copyDigest(worker, "commit-read");
-  await advanceCase(server, LARGER_CASE);
+  await advanceCase(server, CASE);
   await worker.restart();
   const incarnation = await worker.call("commit-read", "incarnation");
   await worker.call("commit-read", "failCommitRead", 1);

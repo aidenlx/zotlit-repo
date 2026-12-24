@@ -23,17 +23,19 @@ import { CHILD_ITEM_TYPES } from "#lib/item-types.ts";
 
 export const UNIT_INDEX_VERSION = 1;
 
-// Measured on the SQLite Engine at 30,000 papers, with the ends of abstracts in
-// unitEnds: with 256 items a step, a build takes 10 % more instructions. With 1024
-// it takes 4 % fewer, but the p95 of a step, which stops the engine, goes from 131
-// to 217 ms on a Mac.
-export const UNIT_RANGE = 512;
+// A step stops the engine, and the build takes one step before each read of a search
+// (29 reads for the median search of the Search View). So the length of a step sets
+// how long a search waits while the index is built. Measured at 100,000 papers on the
+// SQLite Engine on a Mac: with 512 items, a build takes 4 % fewer instructions, but
+// the p95 of a step goes from 65 to 124 ms and the median wait in the Search View from
+// 0.5 to 1.0 s. With 128, a build takes 23 % more instructions.
+export const UNIT_RANGE = 256;
 
 // A step holds more pending terms than a sync and takes the memory for them from
 // the page cache. With the usual 4 MiB of cache, a build takes the same number of
-// instructions, but its memory peak is 2 MiB higher (measured at 30,000 papers).
-// With 1 MiB, the peak is 1 MiB lower, but a build of 100,000 papers reads 240,000
-// more pages from the file (24 %), which is 1 to 5 s at the file read times of a Pixel 7a.
+// instructions, but its memory peak is 2 MiB higher. With 1 MiB, the peak is 0.4 MiB
+// lower, but a build of 100,000 papers reads 220,000 more pages from the file (23 %),
+// which is 1 to 5 s at the file read times of a Pixel 7a.
 const BUILD_CACHE_KIB = 2048;
 
 const UNIT_TABLES = [

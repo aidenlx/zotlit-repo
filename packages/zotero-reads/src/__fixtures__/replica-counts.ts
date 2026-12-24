@@ -551,8 +551,8 @@ export function describeReplicaCounts(
           // does not hold it. The file of 1,000 seeded papers fits in the 2 MiB of
           // cache of a unit build step, so its misses say nothing about growth. The
           // files with long notes are 7 and 14 times that cache. There, two times the
-          // papers gave 2.04 times the misses. A build that read each note again in
-          // each step gave 2.8 times.
+          // papers gave 2.06 times the misses. A build that read each note again in
+          // each step gave 2.7 times.
           scale(
             "long notes first sync misses",
             [
