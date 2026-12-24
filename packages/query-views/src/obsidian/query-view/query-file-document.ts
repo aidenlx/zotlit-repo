@@ -136,13 +136,14 @@ export class QueryFileDocument {
     return true;
   }
 
-  nameGroup(group: string, name: string): void {
+  nameGroup(group: string, name: string): boolean {
     const file = this.#file;
-    if (!file || !this.view) return;
+    if (!file || !this.view) return false;
     this.#commit(
       withGroupName(file, this.#shown, { group, name }),
       this.#shown,
     );
+    return true;
   }
 
   renameProperty(property: string, name: string): boolean {
