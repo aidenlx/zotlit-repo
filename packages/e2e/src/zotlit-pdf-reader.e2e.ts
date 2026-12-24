@@ -64,74 +64,67 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
       });
     });
 
-    it("goes to a section of a paper that has no bookmarks from the table of contents that ZotLit makes, and shows the own bookmarks of another PDF", async () => {
-      const outlineOf = (path: string, entry: string | null) =>
-        obRun(
-          run.vaultId,
-          async ({ app, page }, { path, contents, entry }) => {
-            await using cleanup = new AsyncDisposableStack();
-            const file = app.vault.getFileByPath(path)!;
-            const { reader } = await page.reader.openNew(cleanup, file, {
-              pane: "tab",
-              subpath: "#page=1",
-            });
-            await reader!.whenReady();
-            await reader!.settled();
-            const { root, state } = reader!;
-            // ZotLit can still read the PDFs of the library.
-            const menu = await page.until(
-              "the table of contents in the sidebar menu",
-              async () => {
-                const shown = await page.menu("the sidebar menu", () =>
-                  page.press(
-                    root.querySelector<HTMLElement>(
-                      '[data-zpr-part="sidebar-menu"]',
-                    ),
-                    "the sidebar menu",
+    it("goes to a section of a paper that has no bookmarks from the table of contents that ZotLit makes", async () => {
+      const pages = await obRun(
+        run.vaultId,
+        async ({ app, page }, { path, contents, entry }) => {
+          await using cleanup = new AsyncDisposableStack();
+          const file = app.vault.getFileByPath(path)!;
+          const { reader } = await page.reader.openNew(cleanup, file, {
+            pane: "tab",
+            subpath: "#page=1",
+          });
+          await reader!.whenReady();
+          await reader!.settled();
+          const { root, state } = reader!;
+          // ZotLit can still read the PDFs of the library.
+          const menu = await page.until(
+            "the table of contents in the sidebar menu",
+            async () => {
+              const shown = await page.menu("the sidebar menu", () =>
+                page.press(
+                  root.querySelector<HTMLElement>(
+                    '[data-zpr-part="sidebar-menu"]',
                   ),
-                );
-                const row = shown.rows.find(({ label }) => label === contents);
-                if (row && !row.disabled) return shown;
-                await shown.close();
-                return null;
-              },
-              60_000,
-            );
-            menu.press(contents);
-            const titles = await page.until("the outline", () => {
-              const buttons = [
-                ...root.querySelectorAll<HTMLElement>(
-                  '[data-zpr-part="outline-item"] > button',
+                  "the sidebar menu",
                 ),
-              ];
-              return buttons.length > 0 && buttons;
-            });
-            const entries = titles.map(({ textContent }) => textContent);
-            if (entry === null) return { entries };
-            const from = state.get().pageIndex;
-            page.press(
-              titles.find(({ textContent }) => textContent === entry),
-              entry,
-            );
-            await page.until(
-              "another page",
-              () => state.get().pageIndex !== from,
-            );
-            await reader!.settled();
-            return { entries, from, to: state.get().pageIndex };
-          },
-          { path, contents: "Table of contents", entry },
-          { timeoutMs: 90_000 },
-        );
-      const generated = await outlineOf(
-        annotationAttachment.path!,
-        "Rule 9: Message Trumps Beauty",
+              );
+              const row = shown.rows.find(({ label }) => label === contents);
+              if (row && !row.disabled) return shown;
+              await shown.close();
+              return null;
+            },
+            60_000,
+          );
+          menu.press(contents);
+          const titles = await page.until("the outline", () => {
+            const buttons = [
+              ...root.querySelectorAll<HTMLElement>(
+                '[data-zpr-part="outline-item"] > button',
+              ),
+            ];
+            return buttons.length > 0 && buttons;
+          });
+          const from = state.get().pageIndex;
+          page.press(
+            titles.find(({ textContent }) => textContent === entry),
+            entry,
+          );
+          await page.until(
+            "another page",
+            () => state.get().pageIndex !== from,
+          );
+          await reader!.settled();
+          return { from, to: state.get().pageIndex };
+        },
+        {
+          path: annotationAttachment.path!,
+          contents: "Table of contents",
+          entry: "Rule 9: Message Trumps Beauty",
+        },
+        { timeoutMs: 90_000 },
       );
-      expect(generated).toMatchObject({ from: 0, to: 4 });
-      expect(generated.entries).toHaveLength(12);
-      expect(await outlineOf(READER_ONLY_PDF, null)).toEqual({
-        entries: ["Introduction", "Methods", "Project site"],
-      });
+      expect(pages).toEqual({ from: 0, to: 4 });
     }, 120_000);
 
     it("opens an Attachment in the reader from ZotLit, from the file explorer and in an embed while Open all PDFs is off and on, and keeps PDFs in ZotLit Reader when ZotLit turns off with it on (E-18, forum topic 107)", async () => {

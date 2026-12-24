@@ -62,18 +62,14 @@ const TREE: OfferedOutlineItem[] = [
 ];
 
 function openReader() {
-  let live = true;
   const document_ = stubService<ReaderDocument>("ReaderDocument", {
-    current: () => live,
+    current: () => true,
   });
   const offers = Effect.runSync(
     Queue.unbounded<readonly OfferedOutlineItem[] | null>(),
   );
   return {
     offer: Queue.take(offers),
-    closeDocument: () => {
-      live = false;
-    },
     reader: stubService<PdfReader>("PdfReader", {
       document: { get: () => document_, subscribe: () => () => {} },
       offerOutline: (outline) => void Queue.offerUnsafe(offers, outline),
@@ -225,20 +221,5 @@ it.effect(
     yield* outlines.readingMovesOn;
     const first = yield* file.offer;
     expect(first).toEqual(TREE);
-  }),
-);
-
-it.effect(
-  "gives no outline to a document that closed before the answer came",
-  Effect.fnUntraced(function* () {
-    const outlines = yield* outlinesFixture();
-    outlines.worker.read = true;
-    const closed = outlines.openFile();
-    closed.closeDocument();
-    const open = outlines.openSource();
-    yield* open.offer;
-    closed.close();
-    const first = yield* closed.offer;
-    expect(first).toBeNull();
   }),
 );

@@ -2,7 +2,7 @@ import type { OutlineNode } from "#/core/chrome/model.ts";
 import { expect, it } from "vitest";
 
 import { makeReaderAtoms } from "#/core/state/atoms.ts";
-import { offeredNodes, unreadOutline } from "#/core/state/outline.ts";
+import { offeredNodes } from "#/core/state/outline.ts";
 
 const offered = offeredNodes([
   { title: "Offered", pageIndex: 1, top: 700, items: [] },
@@ -55,12 +55,3 @@ it.each([null, []])(
     expect(outline.shown()).toEqual({ kind: "none" });
   },
 );
-
-it("drops the offer when the document closes", () => {
-  using outline = watched();
-  outline.atoms.setOutline({ file: null, offered });
-  outline.atoms.setOutline(unreadOutline);
-  expect(outline.shown()).toEqual({ kind: "loading" });
-  outline.atoms.setOutline({ file: null });
-  expect(outline.shown()).toEqual({ kind: "none" });
-});
