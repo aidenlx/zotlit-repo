@@ -3,16 +3,12 @@ import type {
   EmbedContext,
   EmbedCreator,
 } from "#obsidian/query-view/obsidian-private/embed-registry.ts";
-import type { App, EventRef, TFile } from "obsidian";
+import type { App, TFile } from "obsidian";
 import { Component, Keymap } from "obsidian";
-
-import {
-  processLiveText,
-  readLiveText,
-} from "@zotlit/obsidian-kit/live-text.ts";
 
 import { NoteQueryHost } from "./note-host.ts";
 import { inPreview, renderPreviewPlaceholder } from "./preview-placeholder.ts";
+import type { QueryFileHold, QueryFiles } from "./query-files.ts";
 import type { QueryViewDeps } from "./view.tsx";
 
 import { parseQueryFile } from "#core/query-view/query-file.ts";
@@ -20,22 +16,24 @@ import { parseQueryFile } from "#core/query-view/query-file.ts";
 export class QueryFileEmbed extends Component implements EmbedComponent {
   readonly #app: App;
   readonly #file: TFile;
+  readonly #hold: QueryFileHold;
   readonly #host: NoteQueryHost | null;
   readonly #placeholder: {
     el: HTMLElement;
     name: string;
     viewName: string | null;
   } | null = null;
-  readonly #events: [{ offref(ref: EventRef): void }, EventRef][] = [];
 
   constructor(
     deps: QueryViewDeps,
     {
       context,
+      files,
       file,
       viewName,
     }: {
       context: EmbedContext;
+      files: QueryFiles;
       file: TFile;
       viewName: string | null;
     },
@@ -43,6 +41,7 @@ export class QueryFileEmbed extends Component implements EmbedComponent {
     super();
     this.#app = deps.app;
     this.#file = file;
+    this.#hold = files.hold(file);
     if (inPreview(context.containerEl)) {
       const name =
         viewName === null ? file.basename : `${file.basename} › ${viewName}`;
@@ -55,7 +54,7 @@ export class QueryFileEmbed extends Component implements EmbedComponent {
       el: context.containerEl,
       sourcePath: () => context.sourcePath,
       storage: {
-        save: (text) => processLiveText(this.#app, this.#file, () => text),
+        text: this.#hold.text,
         openFile: (event) => this.#open(event),
       },
       view: `${file.path}#${viewName ?? ""}`,
@@ -64,33 +63,22 @@ export class QueryFileEmbed extends Component implements EmbedComponent {
   }
 
   override onload(): void {
-    if (this.#host === null) return;
-    this.addChild(this.#host);
-    const { vault } = this.#app;
-    this.#events.push([
-      vault,
-      vault.on("modify", (changed) => {
-        if (changed === this.#file) void this.loadFile();
-      }),
-    ]);
+    if (this.#host !== null) this.addChild(this.#host);
   }
 
   override onunload(): void {
-    for (const [source, ref] of this.#events) source.offref(ref);
-    this.#events.length = 0;
+    void this.#hold.release();
   }
 
   async loadFile(): Promise<void> {
-    const host = this.#host;
-    if (host === null) {
-      const placeholder = this.#placeholder;
-      if (placeholder === null) return;
-      const file = parseQueryFile(await readLiveText(this.#app, this.#file));
+    const { text } = this.#hold;
+    await text.load();
+    const placeholder = this.#placeholder;
+    if (placeholder !== null) {
+      const file = parseQueryFile(text.text ?? "");
       renderPreviewPlaceholder(placeholder.el, { ...placeholder, file });
-      return;
     }
-    host.setText(await readLiveText(this.#app, this.#file));
-    await host.shown();
+    await this.#host?.shown();
   }
 
   #open(event: MouseEvent): void {
@@ -106,10 +94,12 @@ export class QueryFileEmbed extends Component implements EmbedComponent {
 
 export function createQueryFileEmbed(
   deps: QueryViewDeps,
+  files: QueryFiles,
 ): (...args: Parameters<EmbedCreator>) => QueryFileEmbed {
   return (context, file, subpath) =>
     new QueryFileEmbed(deps, {
       context,
+      files,
       file,
       viewName:
         subpath.startsWith("#") && subpath.length > 1 ? subpath.slice(1) : null,

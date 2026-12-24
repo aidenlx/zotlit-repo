@@ -678,15 +678,13 @@ export class TextFileView extends FileView {
   }
   onPaneMenu(_menu: Menu, _source: string): void {}
   override async setState(state: unknown, result: unknown): Promise<void> {
-    if (
-      state &&
-      typeof state === "object" &&
-      "file" in state &&
-      state.file === null &&
-      this.file
-    ) {
-      await this.save();
-      this.file = null;
+    if (state && typeof state === "object" && "file" in state) {
+      const { file } = state;
+      await this.loadFile(
+        typeof file === "string"
+          ? (this.app.vault.getFileByPath(file) as TFile | null)
+          : null,
+      );
     }
     await super.setState(state, result);
   }

@@ -115,7 +115,9 @@ import {
 import { PapersLayout } from "./papers-layout.tsx";
 import { PropertiesMenu } from "./properties-menu.tsx";
 import { groupOptions } from "./properties.ts";
+import type { ShownChange } from "./query-file-document.ts";
 import { QueryFileDocument } from "./query-file-document.ts";
+import type { QueryFileText } from "./query-file-text.ts";
 import { ResultsMenu } from "./results-menu.tsx";
 import type {
   FormulaIssue,
@@ -203,8 +205,7 @@ export interface QueryViewHost {
   contextSource?: ContextSource;
   keepsRowsOnRebind?: boolean;
   onSelectView?: (name: string) => void;
-  save: (text: string) => void | Promise<void>;
-  canSave?: () => boolean;
+  text: QueryFileText;
   openFile?: (event: MouseEvent) => void;
   start?: Promise<void>;
   layout?: Pick<
@@ -440,9 +441,7 @@ export class QueryView extends Component implements HistorySurface {
     this.#host = host;
     this.#document = new QueryFileDocument(host, {
       show: (change) => this.#choose(change),
-      saveFailed: (saveFailed) => {
-        if (this.#release) this.state.setState({ saveFailed });
-      },
+      saveFailed: (saveFailed) => this.state.setState({ saveFailed }),
       win: () => this.#win(),
     });
     this.#layout = new AnnotationsLayout(deps, {
@@ -586,6 +585,7 @@ export class QueryView extends Component implements HistorySurface {
     subscriptions.defer(notes.on("changed", replan));
     subscriptions.defer(notes.on("frontmatter-changed", replan));
     subscriptions.defer(() => this.#cancelRerun());
+    subscriptions.defer(this.#document.follow());
   }
 
   #listChanged(): void {
@@ -645,12 +645,8 @@ export class QueryView extends Component implements HistorySurface {
     else this.#mount.schedule(el.win, draw);
   }
 
-  /** The text can change outside this view, so a person may not know that the view of a typed search is gone. */
   setText(text: string): void {
-    const lost = this.unsavedSearch;
     this.#document.setText(text);
-    if (lost !== null && this.state.getState().typed === null)
-      new BaseNotice(m.query_view_search_dropped({ search: lost.text }));
   }
 
   /** Includes a text that waits for its answer after Enter, because the file does not hold it yet. */
@@ -705,13 +701,6 @@ export class QueryView extends Component implements HistorySurface {
     return this.#document.flush();
   }
 
-  /** Drops also a text that waits for its answer after Enter. Runs the saved view, because the load of a next file with the same text runs nothing. */
-  discardTypedSearch(): void {
-    if (this.state.getState().typed === null) return;
-    this.state.setState({ typed: null });
-    this.#choose();
-  }
-
   typeSearch(text: string): void {
     const { view } = this.#document;
     if (!view) return;
@@ -736,7 +725,7 @@ export class QueryView extends Component implements HistorySurface {
   }
 
   enterSearch(): void {
-    const { file, view } = this.#document;
+    const { file, view } = this.#document.takeLatest();
     if (!file || !view) return;
     const { typed, results, phase } = this.state.getState();
     const next = enterSearch(file, file.views.indexOf(view), {
@@ -855,14 +844,17 @@ export class QueryView extends Component implements HistorySurface {
     };
   }
 
-  #choose(change = { renamed: false }): void {
+  #choose({ renamed = false, fromOutside = false }: ShownChange = {}): void {
     const { file, view, wanted, viewName } = this.#document;
     this.registry.set(this.model.wanted, viewName);
     if (!file) return;
-    const typed = this.#typedOver(file, view, change);
+    const search = this.unsavedSearch;
+    const typed = this.#typedOver(file, view, { renamed });
     const shown = view && (typed?.view ?? view);
     const { problems, textWarnings } = textProblems(file, shown, wanted);
     this.state.setState({ file, saved: view, typed, problems, textWarnings });
+    if (fromOutside && search !== null && typed === null)
+      new BaseNotice(m.query_view_search_dropped({ search: search.text }));
     if (
       shown &&
       problems.length === 0 &&

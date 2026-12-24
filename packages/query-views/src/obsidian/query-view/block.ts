@@ -8,6 +8,7 @@ import type { BlockSlot, SlottedBlock } from "./block-searches.ts";
 import { BlockSearches, queryBlocksAbove } from "./block-searches.ts";
 import { NoteQueryHost } from "./note-host.ts";
 import { inPreview, renderPreviewPlaceholder } from "./preview-placeholder.ts";
+import { QueryFileText } from "./query-file-text.ts";
 import type { QueryViewDeps } from "./view.tsx";
 
 import {
@@ -85,8 +86,10 @@ class QueryBlock extends MarkdownRenderChild implements SlottedBlock {
       el: this.containerEl,
       sourcePath: () => sourcePath,
       storage: {
-        save: (text) => this.#save(text),
-        canSave: () => this.#canSave(),
+        text: new QueryFileText({
+          write: (text) => this.#save(text),
+          canWrite: () => this.#canSave(),
+        }),
       },
       view: this.#source,
     });

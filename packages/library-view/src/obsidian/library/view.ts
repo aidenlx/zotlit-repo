@@ -58,6 +58,7 @@ import type { OnDeviceFiles } from "@zotlit/query-views/core/query-view/on-devic
 import type { AnnotationViewLink } from "@zotlit/query-views/obsidian/annot-view/annotation-view-link.ts";
 import { saveAsQueryFile } from "@zotlit/query-views/obsidian/annot-view/save-query-file.ts";
 import { holdsPdf } from "@zotlit/query-views/obsidian/query-view/papers-layout.tsx";
+import { QueryFileText } from "@zotlit/query-views/obsidian/query-view/query-file-text.ts";
 import { QueryView } from "@zotlit/query-views/obsidian/query-view/view.tsx";
 import type { QueryViewDeps } from "@zotlit/query-views/obsidian/query-view/view.tsx";
 import type { QueryViewValue } from "@zotlit/query-views/worker/item-query/query-view.ts";
@@ -345,7 +346,7 @@ export class LibraryView extends ItemView {
       },
       empty: ({ fallback }) =>
         this.search.empty(this.tree.model, this.query.state, fallback),
-      save: () => this.#storage.save(),
+      text: new QueryFileText({ write: () => this.#storage.save() }),
       saveAs: () => void this.#saveAs(),
       toolbar: "host",
       layout: { onEscape },

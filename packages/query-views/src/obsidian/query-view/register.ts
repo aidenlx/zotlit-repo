@@ -10,6 +10,7 @@ import type {
 
 import { createQueryFileEmbed } from "./embed.ts";
 import { QueryFileView, QUERY_FILE_VIEW_TYPE } from "./file-view.ts";
+import { QueryFiles } from "./query-files.ts";
 import type { QueryViewDeps } from "./view.tsx";
 
 import {
@@ -29,15 +30,16 @@ export function registerQueryFileView(
   plugin: QueryFilePlugin,
   deps: QueryViewDeps,
 ): void {
+  const files = new QueryFiles(plugin.app);
   plugin.registerView(
     QUERY_FILE_VIEW_TYPE,
-    (leaf) => new QueryFileView(leaf, deps),
+    (leaf) => new QueryFileView(leaf, deps, files),
   );
   plugin.registerExtensions([QUERY_FILE_EXTENSION], QUERY_FILE_VIEW_TYPE);
   const unregisterEmbed = registerEmbed(
     plugin.app,
     QUERY_FILE_EXTENSION,
-    createQueryFileEmbed(deps),
+    createQueryFileEmbed(deps, files),
   );
   if (unregisterEmbed) plugin.register(unregisterEmbed);
   const { app } = plugin;

@@ -117,6 +117,7 @@ import {
   addSidebarQueryMenu,
   sidebarQueryText,
 } from "#obsidian/annot-view/sidebar-query.ts";
+import { QueryFileText } from "#obsidian/query-view/query-file-text.ts";
 import { QueryView } from "#obsidian/query-view/view.tsx";
 
 export const ANNOT_VIEW_TYPE = "zotero-annotation-view";
@@ -210,9 +211,9 @@ export class AnnotationView extends ItemView implements HistorySurface {
       },
       contextSource: "sidebar",
       keepsRowsOnRebind: true,
-      save: (text) => {
-        this.#deps.registry.set(this.model.query, text);
-      },
+      text: new QueryFileText({
+        write: (text) => this.#deps.registry.set(this.model.query, text),
+      }),
       layout: {
         ...this.#layoutHost(),
         showNewRecords: true,
