@@ -215,7 +215,7 @@ function createToolbar(slot: HTMLElement): ToolbarShape {
     attr: { id: `zt-pdf-tool-group-${++groupSerial}` },
   });
   const tools = root.createDiv({
-    cls: LAYOUT_CLASSES,
+    cls: cn("zt:contents"),
     attr: { role: "group", "aria-labelledby": label.id },
   });
   const actions = root.createDiv({ cls: LAYOUT_CLASSES });
