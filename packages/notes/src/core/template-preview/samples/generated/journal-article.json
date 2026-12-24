@@ -295,6 +295,7 @@
     },
     "annotations": []
   },
+  "annotationTexts": {},
   "unavailable": [
     {
       "path": "zt.attachments[0].filePath",
@@ -338,5 +339,5 @@
       ]
     ]
   },
-  "revision": "1b81deac85180c87c6a1dbddb2ff4474aad38bd9f30c46cfe99eb1f89f1098c4"
+  "revision": "693d481e2ebb709105717b6512a3011d2e2e71dd92fabffee175d843904b3322"
 }

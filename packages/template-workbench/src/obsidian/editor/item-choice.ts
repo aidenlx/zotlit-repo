@@ -1,5 +1,7 @@
-import type { AnnotationExample } from "#core/render/index.ts";
-import type { WorkbenchItemChoice } from "#obsidian/workbench-ui/index.tsx";
+import type {
+  AnnotationChoice,
+  WorkbenchItemChoice,
+} from "#obsidian/workbench-ui/index.tsx";
 import type {
   ChooserScope,
   WorkbenchSuggesterOption,
@@ -30,8 +32,6 @@ import {
 } from "#core/workbench-ui/selection-data.ts";
 import { annotationOption } from "#obsidian/workbench-ui/index.tsx";
 import { chooseWorkbenchOption } from "#obsidian/workbench-ui/suggester.ts";
-
-type AnnotationChoice = Pick<AnnotationExample, "id" | "root">;
 
 const itemChoices = (hits: readonly SearchHit[]): WorkbenchItemChoice[] =>
   hits.map(({ item }) => ({

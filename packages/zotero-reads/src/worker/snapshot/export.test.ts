@@ -119,6 +119,26 @@ describe("exportItemSnapshot", () => {
     ).toBe(true);
   });
 
+  it("carries the text of each annotation as Zotero shows it", () => {
+    using fixture = createFixture(`
+      update itemAnnotations
+        set text = '<i>E</i> List<String> US$5', comment = 'H<sub>2</sub>O';
+    `);
+
+    const { annotationTexts, roots } = exportItemSnapshot(
+      fixture.client,
+      { library: { type: "personal" }, key: "MAIN2345" },
+      SAMPLE_OPTIONS,
+    );
+
+    expect(annotationTexts).toEqual({
+      [roots.annotations[0]!.key as string]: {
+        text: "E List<String> US$5",
+        comment: "H2O",
+      },
+    });
+  });
+
   it("carries the Item as a Profile Match reads it", () => {
     using fixture = createFixture();
 
