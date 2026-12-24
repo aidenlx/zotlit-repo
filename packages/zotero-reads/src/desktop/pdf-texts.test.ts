@@ -1,7 +1,13 @@
 import type { PdfTextFile } from "#contract/rpc.ts";
 import { describe, expect, it } from "@effect/vitest";
 import { Context, Effect, Layer } from "effect";
-import { existsSync, mkdtempSync, rmSync, statSync } from "node:fs";
+import {
+  existsSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  statSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
@@ -11,10 +17,13 @@ import type { ZoteroWriteDatabase } from "@zotlit/db";
 import { printedRecord } from "@zotlit/db/__fixtures__/pdf-page";
 import { connectClient } from "@zotlit/db/client/node";
 import { encodeRecord } from "@zotlit/db/pdf-record";
+import type { PdfCounts, PdfFileState } from "@zotlit/db/pdf-text";
 import {
+  deletePdfTexts,
   keepPdfText,
   matchingPages,
   openPdfTextStore,
+  pdfCounter,
   settleTexts,
   syncAttachments,
 } from "@zotlit/db/pdf-text";
@@ -23,6 +32,7 @@ import { hostLibrary } from "@zotlit/search-tokenizer/libraries.ts";
 import { layerPdfTexts } from "./pdf-texts.ts";
 import { loadSearchTokenizer } from "./search-tokenizer.ts";
 
+import { endsRows, unpairedRows } from "#__fixtures__/ends-rows.ts";
 import { findRequest } from "#__fixtures__/find-jobs.ts";
 import {
   fileConfig,
@@ -36,7 +46,7 @@ const LIBRARY = hostLibrary();
 const root = mkdtempSync(join(tmpdir(), "zotlit-pdf-texts-"));
 afterAll(() => rmSync(root, { recursive: true, force: true }));
 
-const SEED = `${seedWorksSql(
+const seedOf = (river: string, lake: string) => `${seedWorksSql(
   [
     { itemID: 1, key: "PAPER001", title: "Rivers" },
     { itemID: 2, key: "PAPER002", title: "Lakes" },
@@ -44,14 +54,14 @@ const SEED = `${seedWorksSql(
   [
     {
       itemID: 11,
-      key: "PDF00001",
+      key: river,
       parentItemID: 1,
       path: "storage:a.pdf",
       linkMode: 0,
     },
     {
       itemID: 12,
-      key: "PDF00002",
+      key: lake,
       parentItemID: 2,
       path: "storage:b.pdf",
       linkMode: 0,
@@ -62,6 +72,10 @@ const SEED = `${seedWorksSql(
   insert into fieldsCombined (fieldID, fieldName, custom) values (13, 'pages', 0);
   insert into itemDataValues (valueID, value) values (900, '40-42');
   insert into itemData (itemID, fieldID, valueID) values (1, 13, 900);`;
+
+const SEED = seedOf("PDF00001", "PDF00002");
+/** A request by key takes only a key that Zotero can make. */
+const KEYED = seedOf("RVERSPDF", "LAKESPDF");
 
 const pdf = (itemID: number, key: string, md5: string): PdfTextFile => ({
   itemID,
@@ -93,6 +107,45 @@ const NUMBERED = {
       ["104", "The valley is wide."],
     ]),
   ),
+};
+
+const NO_PDFS: PdfCounts = {
+  searchable: 0,
+  unindexed: 0,
+  unread: 0,
+  noText: 0,
+  fileMissing: 0,
+};
+
+const modelFile = (name: string) =>
+  new Uint8Array(
+    readFileSync(
+      new URL(import.meta.resolve(`@zotlit/pdf-outline/model/${name}`)),
+    ),
+  );
+
+const outlineModel = () => ({
+  wasm: modelFile("pageline.wasm"),
+  net: modelFile("net.bin"),
+  tree: modelFile("tree.bin"),
+});
+
+const headed = printedRecord([
+  ["Rivers of the north", "A line of other words."],
+  ["The delta is flat."],
+]);
+
+/** A tag names the heading, so that the case does not depend on the weights. */
+const TAGGED = {
+  ...RIVERS,
+  parts: encodeRecord({
+    ...headed,
+    pages: headed.pages.map((page) =>
+      page.status === "read"
+        ? { ...page, tags: [{ role: "H1", parent: null, lines: [0] }] }
+        : page,
+    ),
+  }),
 };
 
 const CITING = {
@@ -137,13 +190,15 @@ const pagesFor = Effect.fnUntraced(function* (words: string) {
   }));
 });
 
-const memoryStore = () => {
-  const sqlite = new DatabaseSync(":memory:", { allowExtension: true });
+const openedStore = (path: string) => {
+  const sqlite = new DatabaseSync(path, { allowExtension: true });
   loadSearchTokenizer(sqlite, LIBRARY!);
   const db = connectClient(sqlite);
   openPdfTextStore(db, 1);
   return { db, [Symbol.dispose]: () => sqlite.close() };
 };
+
+const memoryStore = () => openedStore(":memory:");
 
 const plainParts = (parts: readonly string[]) =>
   parts.map((part) => Buffer.from(part));
@@ -275,8 +330,14 @@ describe.skipIf(LIBRARY === null)("the text of the PDFs", () => {
         expect(read).toEqual(lines.slice(30, 35));
         const cut = yield* texts.pageTexts({ ...range, maxCharacters: 5 });
         expect(cut).toEqual(lines.slice(30, 32));
-        const other = yield* texts.facts(12);
-        expect(other).toEqual({ _tag: "Unread" });
+        for (const file of ["unread", "missing"] as const) {
+          yield* texts.progress([{ itemID: 12, file }]);
+          const other = yield* texts.facts(12);
+          expect(other).toEqual({
+            _tag: "Unread",
+            fileMissing: file === "missing",
+          });
+        }
       },
       Effect.provide(layerWindow(SEED)),
     ),
@@ -323,6 +384,74 @@ describe.skipIf(LIBRARY === null)("the text of the PDFs", () => {
   );
 
   it.effect(
+    "generates the outline of a PDF with no bookmarks one time, after it asks for the model",
+    Effect.fnUntraced(
+      function* () {
+        const texts = yield* PdfTexts;
+        yield* texts.library;
+        const unread = yield* texts.generatedOutline("RVERSPDF");
+        expect(unread).toEqual({ _tag: "Unread" });
+
+        yield* texts.keep(pdf(11, "RVERSPDF", "tagged"), TAGGED);
+        const needed = yield* texts.generatedOutline("RVERSPDF");
+        expect(needed).toEqual({ _tag: "ModelNeeded" });
+
+        yield* texts.loadOutlineModel(outlineModel());
+        const [first, second] = yield* Effect.all(
+          [
+            texts.generatedOutline("RVERSPDF"),
+            texts.generatedOutline("RVERSPDF"),
+          ],
+          { concurrency: "unbounded" },
+        );
+        expect(first).toEqual({
+          _tag: "Generated",
+          entries: [
+            {
+              title: "Rivers of the north",
+              level: 1,
+              pageIndex: 0,
+              top: 700.4,
+            },
+            { title: "The delta is flat.", level: 1, pageIndex: 1, top: 700.4 },
+          ],
+        });
+        expect(second).toBe(first);
+      },
+      Effect.provide(layerWindow(KEYED)),
+    ),
+  );
+
+  it.effect(
+    "asks for no model for a PDF that has bookmarks, or that has no text",
+    Effect.fnUntraced(
+      function* () {
+        const texts = yield* PdfTexts;
+        yield* texts.library;
+        yield* texts.keep(pdf(11, "RVERSPDF", "outlined"), {
+          ...RIVERS,
+          parts: encodeRecord(
+            printedRecord([["One"]], {
+              outline: [{ title: "One", parent: null, target: null }],
+            }),
+          ),
+        });
+        yield* texts.keep(pdf(12, "LAKESPDF", "scan"), {
+          parts: encodeRecord(printedRecord([[]])),
+          pageCount: 1,
+          textPages: 0,
+        });
+
+        const outlined = yield* texts.generatedOutline("RVERSPDF");
+        expect(outlined).toEqual({ _tag: "OwnOutline" });
+        const scan = yield* texts.generatedOutline("LAKESPDF");
+        expect(scan).toEqual({ _tag: "Generated", entries: [] });
+      },
+      Effect.provide(layerWindow(KEYED)),
+    ),
+  );
+
+  it.effect(
     "asks for a PDF again whose text is of an earlier version of the extraction, and finds the new text only",
     Effect.fnUntraced(function* () {
       const store = String(++stores);
@@ -337,14 +466,27 @@ describe.skipIf(LIBRARY === null)("the text of the PDFs", () => {
 
       const read = yield* Effect.gen(function* () {
         const texts = yield* PdfTexts;
+        const stored = yield* texts.stored;
         const [listed] = (yield* texts.library)!;
         const known = yield* texts.keep(file, undefined);
         yield* texts.keep(file, NUMBERED);
         const earlier = yield* pagesFor("delta");
         const found = yield* pagesFor("glacier");
-        return { held: listed!.held, known, earlier, found: found.length };
+        return {
+          stored,
+          held: listed!.held,
+          known,
+          earlier,
+          found: found.length,
+        };
       }).pipe(Effect.provide(layerWindow(SEED, store)));
-      expect(read).toEqual({ held: null, known: null, earlier: [], found: 1 });
+      expect(read).toEqual({
+        stored: { searchable: 0, unindexed: 0 },
+        held: null,
+        known: null,
+        earlier: [],
+        found: 1,
+      });
     }),
   );
 
@@ -405,7 +547,9 @@ describe.skipIf(LIBRARY === null)("the text of the PDFs", () => {
       const found = yield* window(
         Effect.gen(function* () {
           const texts = yield* PdfTexts;
-          yield* texts.stored;
+          yield* Effect.repeat(texts.stored, {
+            until: (stored) => stored?.unindexed === 0,
+          });
           const phrases = yield* pagesFor('"deep sea"');
           yield* texts.deleteAll;
           const deleted = yield* pagesFor('"deep sea"');
@@ -418,6 +562,122 @@ describe.skipIf(LIBRARY === null)("the text of the PDFs", () => {
       expect(found).toEqual([1, 0, 1]);
     }),
   );
+
+  it.effect(
+    "says how many PDFs a search covers while their pages are indexed again, and that it covers all at the end",
+    Effect.fnUntraced(function* () {
+      const store = String(++stores);
+      const glaciers = pdf(12, "PDF00002", "glaciers");
+      yield* Effect.gen(function* () {
+        const texts = yield* PdfTexts;
+        yield* texts.library;
+        yield* texts.keep(pdf(11, "PDF00001", "rivers"), RIVERS);
+        yield* texts.keep(glaciers, NUMBERED);
+        const coverage = Effect.map(
+          texts.find(findRequest("glacier", { kinds: ["page"] })),
+          ({ indexes }) => indexes[0]!.state,
+        );
+        const files = (glaciersFile: PdfFileState["file"]) =>
+          [
+            { itemID: 11, file: "read" },
+            { itemID: 12, file: glaciersFile },
+          ] as const;
+        using otherWindow = new DatabaseSync(join(root, `${store}.sqlite`));
+        otherWindow.exec("update pdfText set rules = 0 where md5 = 'glaciers'");
+        const seen = [];
+        for (const file of ["unread", "read"] as const)
+          seen.push([yield* texts.progress(files(file)), yield* coverage]);
+        yield* texts.keep(glaciers, undefined);
+        seen.push([yield* texts.progress(files("read")), yield* coverage]);
+
+        const oneOfTwo = { _tag: "Building", done: 1, total: 2 };
+        expect(seen).toEqual([
+          [{ ...NO_PDFS, searchable: 1, unread: 1 }, oneOfTwo],
+          [{ ...NO_PDFS, searchable: 1, unindexed: 1 }, oneOfTwo],
+          [
+            { ...NO_PDFS, searchable: 2 },
+            { _tag: "Ready", updating: false },
+          ],
+        ]);
+      }).pipe(Effect.provide(layerWindow(SEED, store)));
+    }),
+  );
+
+  it.each<
+    [
+      file: PdfFileState["file"],
+      text: "none" | "scan" | "unindexed" | "indexed" | "earlier version",
+      state: keyof PdfCounts,
+    ]
+  >([
+    ["unread", "none", "unread"],
+    ["unread", "unindexed", "unread"],
+    ["unread", "indexed", "unread"],
+    ["read", "indexed", "searchable"],
+    ["read", "unindexed", "unindexed"],
+    ["read", "scan", "noText"],
+    ["read", "none", "unread"],
+    ["failed", "none", "noText"],
+    ["missing", "none", "fileMissing"],
+    ["missing", "earlier version", "fileMissing"],
+    ["missing", "indexed", "searchable"],
+  ])(
+    "counts a PDF one time, with the file %s and the text %s as %s",
+    (file, text, state) => {
+      using store = memoryStore();
+      const { db } = store;
+      const sourceID = "/zotero.sqlite";
+      const pdfFile = { ...pdf(11, "PDF00001", "rivers"), sourceID };
+      if (text !== "none")
+        keepPdfText(db, pdfFile, {
+          parts: plainParts(RIVERS.parts),
+          pageCount: 3,
+          textPages: text === "scan" ? 0 : 3,
+        });
+      if (text !== "unindexed") for (const _ of settleTexts(db, asPlain));
+      if (text === "earlier version")
+        db.run("update pdfText set version = version - 1");
+
+      const counts = pdfCounter(db).listed(sourceID, [{ itemID: 11, file }]);
+      expect(counts).toEqual({ ...NO_PDFS, [state]: 1 });
+    },
+  );
+
+  it("counts the PDFs again after a write of this window or of another one, and not before", () => {
+    const path = join(root, `${++stores}.sqlite`);
+    using own = openedStore(path);
+    using other = openedStore(path);
+    const { db } = own;
+    const sourceID = "/zotero.sqlite";
+    const counter = pdfCounter(db);
+    const files = [{ itemID: 11, file: "read" }] as const;
+    const counts = () => [
+      counter.listed(sourceID, files),
+      counter.stored(sourceID),
+    ];
+    const rivers = { ...pdf(11, "PDF00001", "rivers"), sourceID };
+    const record = { ...RIVERS, parts: plainParts(RIVERS.parts) };
+
+    for (const [write, state] of [
+      [() => keepPdfText(db, rivers, record), "unindexed"],
+      [() => [...settleTexts(db, asPlain)], "searchable"],
+      [() => other.db.run("update pdfText set rules = 0"), "unindexed"],
+      [() => [...settleTexts(other.db, asPlain)], "searchable"],
+      [() => deletePdfTexts(other.db), "unread"],
+    ] as const) {
+      const before = counts();
+      write();
+      const [listed, stored] = counts();
+      expect(listed).toEqual({ ...NO_PDFS, [state]: 1 });
+      expect(stored).toEqual({
+        searchable: listed!.searchable,
+        unindexed: listed!.unindexed,
+      });
+      expect(listed).not.toBe(before[0]);
+      expect(counts()[0]).toBe(listed);
+      expect(counts()[1]).toBe(stored);
+    }
+  });
 
   it.effect(
     "finds and marks a compound over a line end",
@@ -506,37 +766,78 @@ describe.skipIf(LIBRARY === null)("the text of the PDFs", () => {
       attachmentIDs: null,
     }).map(({ itemID, pageIndex }) => [itemID, pageIndex]);
 
+  const pageRows = (db: ZoteroWriteDatabase) => ({
+    ends: endsRows((text) => db.all(text), "page"),
+    unpaired: unpairedRows((text) => db.all(text), "page"),
+  });
+  const pageIndexWith = (columns: string) =>
+    `create virtual table pageIndex using fts5(
+    ${columns}, tokenize = 'zotlit', content = '', contentless_delete = 1,
+    prefix = '5')`;
+
   it.each([
     {
       why: "only its prefix length differs",
       tokenizer: 1,
-      columns: "text, seam",
+      change: ["drop table pageIndex", pageIndexWith("text, seam")],
     },
     {
       why: "a newer tokenizer made it with other columns",
       tokenizer: 2,
-      columns: "text",
+      change: ["drop table pageIndex", pageIndexWith("text")],
+    },
+    {
+      why: "it has no ends table",
+      tokenizer: 1,
+      change: ["drop table pageEnds"],
     },
   ])(
-    "makes the page index again from the records when $why",
-    ({ tokenizer, columns }) => {
+    "makes the page index again one time from the records when $why",
+    ({ tokenizer, change }) => {
       using store = memoryStore();
       const { db } = store;
+      const settle = () => {
+        openPdfTextStore(db, 1);
+        for (const _ of settleTexts(db, asPlain));
+      };
       openPdfTextStore(db, tokenizer);
       keepRivers(db);
-      db.run("drop table pageIndex");
-      db.run(
-        `create virtual table pageIndex using fts5(
-    ${columns}, tokenize = 'zotlit', content = '', contentless_delete = 1,
-    prefix = '5')`,
-      );
+      for (const statement of change) db.run(statement);
 
-      openPdfTextStore(db, 1);
-      for (const _ of settleTexts(db, asPlain));
-
+      settle();
       expect(pagesWithDelta(db)).toEqual([[11, 2]]);
+      const { ends, unpaired } = pageRows(db);
+      expect([ends.size, unpaired]).toEqual([3, []]);
+
+      const written = () =>
+        db.get<{ rows: number }>("select total_changes() as rows")!.rows;
+      const before = written();
+      settle();
+      expect(written()).toBe(before);
     },
   );
+
+  it("writes the words and their ends with each page, without the words of the next page, and removes them with the text", () => {
+    using store = memoryStore();
+    const { db } = store;
+    const rows = () => [...pageRows(db).ends.values()];
+    keepRivers(db);
+
+    expect(rows()).toEqual([
+      "a deep iver river runs the to",
+      "ater cold sea water with",
+      "a delta elta flat is line of ords other the ther words",
+    ]);
+    expect(pageRows(db).unpaired).toEqual([]);
+
+    syncAttachments(db, { sourceID: "/zotero.sqlite", nowMs: 0 }, []);
+    for (const _ of settleTexts(db, asPlain));
+    expect([rows(), pageRows(db).unpaired]).toEqual([[], []]);
+
+    keepRivers(db);
+    deletePdfTexts(db);
+    expect([rows(), pageRows(db).unpaired]).toEqual([[], []]);
+  });
 
   it("keeps the page index of a newer tokenizer when its tables are the same", () => {
     using store = memoryStore();
@@ -605,7 +906,7 @@ describe.skipIf(LIBRARY === null)("the text of the PDFs", () => {
       }).pipe(Effect.provide(layerWindow(SEED, store)));
       const { before, after, papers } = yield* kept;
       expect(before).toBeNull();
-      expect(after).toEqual({ size: 10, modifiedMs: 5, searchable: true });
+      expect(after).toEqual({ size: 10, modifiedMs: 5 });
       expect(new Set(papers)).toEqual(new Set([1, 2]));
 
       const forgotten = Effect.gen(function* () {
@@ -635,7 +936,10 @@ describe.skipIf(LIBRARY === null)("the text of the PDFs", () => {
       const before = yield* search.pipe(
         Effect.provide(layerWindow(SEED, store)),
       );
-      expect(before).toMatchObject({ stored: 0, hits: 0 });
+      expect(before).toMatchObject({
+        stored: { searchable: 0, unindexed: 0 },
+        hits: 0,
+      });
       expect(before.state._tag).toBe("Unavailable");
       expect(existsSync(join(root, `${store}.sqlite`))).toBe(false);
 
@@ -648,7 +952,7 @@ describe.skipIf(LIBRARY === null)("the text of the PDFs", () => {
         Effect.provide(layerWindow(SEED, store)),
       );
       expect(after).toEqual({
-        stored: 1,
+        stored: { searchable: 1, unindexed: 0 },
         hits: 1,
         state: { _tag: "Ready", updating: false },
       });
@@ -729,9 +1033,9 @@ describe.skipIf(LIBRARY === null)("the text of the PDFs", () => {
       };
       expect(after).toEqual({
         bytes: 0,
-        stored: 0,
+        stored: { searchable: 0, unindexed: 0 },
         lateText: null,
-        text: { size: 10, modifiedMs: 5, searchable: true },
+        text: { size: 10, modifiedMs: 5 },
       });
       const found = yield* other.find(
         findRequest("delta", { kinds: ["page"] }),

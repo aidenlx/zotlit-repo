@@ -5,6 +5,7 @@ Data files that [ZotLit](https://github.com/aidenlx/zotlit) uses, in one plugin:
 - The Pandoc engine, for the built-in export and for formatted citations and references.
 - The Search Tokenizer, for item search in every language: a native library (a SQLite extension) for each desktop platform, macOS, Windows and Linux, each for x64 and arm64, and on mobile a part of the SQLite engine.
 - The SQLite engine, for the online library on mobile.
+- The outline model, for the outline of a PDF that has no bookmarks, on desktop: `pdf-outline-runtime` runs the model, and `pdf-outline-net` and `pdf-outline-tree` hold its weights.
 
 Install the pack and ZotLit finds it. You do not need to turn it on.
 
@@ -12,7 +13,7 @@ On desktop, ZotLit writes the Search Tokenizer of your platform to a file outsid
 
 ## Licences
 
-The pack redistributes each data file under its own licence. The licence text is in `main.js`.
+The pack redistributes the data files below under their own licences. The licence texts are in `main.js`.
 
 - Pandoc engine: [Pandoc](https://github.com/jgm/pandoc) 3.10, GPL-2.0-or-later, as built for WebAssembly by [pandoc-wasm](https://github.com/pandoc/pandoc-wasm). The source code of this version is at <https://github.com/jgm/pandoc/tree/3.10>.
 - SQLite engine: [SQLite](https://www.sqlite.org), dedicated to the public domain, built for WebAssembly with the Search Tokenizer. The Search Tokenizer in it is under AGPL-3.0-or-later.

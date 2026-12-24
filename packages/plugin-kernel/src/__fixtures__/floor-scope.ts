@@ -20,29 +20,15 @@ function withoutStatic(owner: object, name: string): object {
   return bare;
 }
 
-export function floorScope(
-  floor: Floor,
-  host: Record<string, unknown> = {},
-): FloorScope {
-  const context = createContext({ ...host });
+export function floorScope(floor: Floor): FloorScope {
+  const context = createContext({});
   const run = (source: string): unknown => runInContext(source, context);
   const scope = run("globalThis") as object;
   const get = (name: string) => Reflect.get(scope, name) as object;
-  const paths = floorApis(floor).map(
-    (api) => api.split(".") as [string, string?, string?],
-  );
-  // A global goes after its own methods.
-  for (const [owner, member, method] of paths.toSorted(
-    (a, b) => b.length - a.length,
-  )) {
+  for (const api of floorApis(floor)) {
+    const [owner, member] = api.split(".") as [string, string?];
     if (member === undefined) Reflect.deleteProperty(scope, owner);
-    else if (method === undefined)
-      Reflect.set(scope, owner, withoutStatic(get(owner), member));
-    else
-      Reflect.deleteProperty(
-        Reflect.get(get(owner), "prototype") as object,
-        method,
-      );
+    else Reflect.set(scope, owner, withoutStatic(get(owner), member));
   }
   return { scope, run };
 }

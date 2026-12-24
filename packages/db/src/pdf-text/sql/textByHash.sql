@@ -1,1 +1,1 @@
-select textID, version, pageCount, textPages from pdfText where md5 = :md5
+select textID, version from pdfText where md5 = :md5

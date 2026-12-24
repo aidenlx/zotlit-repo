@@ -14,8 +14,6 @@ import type {
 } from "obsidian";
 import { Component, TFile } from "obsidian";
 
-import { setMockPlatform } from "@zotlit/obsidian-kit/__mocks__/obsidian.ts";
-
 import { keptValues } from "#/obsidian/kept.ts";
 import { makeLayer } from "#/obsidian/layer.ts";
 import { registerPdfReader } from "#/obsidian/register.ts";
@@ -31,6 +29,7 @@ import {
 } from "#test/reader.ts";
 import {
   runOnClose,
+  TRIAL_PLATFORM,
   TrialPlugin,
   trialApp,
   trialLeaf,
@@ -558,6 +557,7 @@ async function vaultReadsWhileHidden(
       engine,
       extensions: [],
       t: (key) => key,
+      platform: TRIAL_PLATFORM,
       dateTime: (iso) => iso,
       report: () => {},
       log: () => {},
@@ -596,7 +596,6 @@ async function vaultReadsWhileHidden(
 }
 
 export async function run(): Promise<OpenTabReport> {
-  setMockPlatform({ isMacOS: false, isDesktopApp: true });
   installStyles();
   const app = trialApp();
   const manifest = { id: "trial", version: "9.9.9-trial" } as PluginManifest;
@@ -606,6 +605,7 @@ export async function run(): Promise<OpenTabReport> {
   const registration = registerPdfReader(plugin, {
     viewType: "trial-pdf",
     engine: keepingDocuments(testEngine(), documents),
+    platform: TRIAL_PLATFORM,
     dateTime: (iso) => iso,
   });
   const trial = {

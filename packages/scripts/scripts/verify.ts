@@ -257,11 +257,7 @@ async function ciSteps(): Promise<void> {
   });
 
   if (last && !shipped) {
-    await gateStep("Bundle", () =>
-      ci && !pr
-        ? sh`pnpm check:bundle --no-style-recalc`
-        : sh`${[...xvfbRun(), "pnpm"]} check:bundle`,
-    );
+    await gateStep("Bundle", () => sh`pnpm check:bundle`);
   }
 }
 

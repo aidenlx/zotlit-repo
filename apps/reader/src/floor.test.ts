@@ -43,8 +43,7 @@ it("gives every API of the Reader's floor to a WebView at the floor", async () =
       const stack = new DisposableStack();
       stack.defer(() => done.push("disposed"));
       stack[Symbol.dispose]();
-      done.push(new Map().getOrInsert("key", "value"));
       done;
     }`),
-  ).toEqual(["disposed", "value"]);
+  ).toEqual(["disposed"]);
 }, 120_000);

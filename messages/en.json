@@ -793,7 +793,7 @@
       }
     }
   ],
-  "search_view_reading_pdfs": [
+  "search_view_preparing_pdfs": [
     {
       "declarations": [
         "input done",
@@ -803,7 +803,7 @@
       ],
       "selectors": ["doneFormatted"],
       "match": {
-        "doneFormatted=*": "Reading your PDFs: {doneFormatted} of {totalFormatted}. More matches can still come."
+        "doneFormatted=*": "Preparing your PDFs for search: {doneFormatted} of {totalFormatted}. More matches can still come."
       }
     }
   ],
@@ -907,9 +907,36 @@
   "search_view_help_intro": "Find words in the titles, annotations and abstracts of your Zotero library.",
   "search_view_help_intro_pdfs": "Find words in the titles, annotations, abstracts and PDFs of your Zotero library.",
   "search_view_pdfs_need_reader": "To find words in your PDFs, install and turn on the plugin ZotLit Reader.",
-  "search_view_pdfs_need_reader_for_new": "You can search the PDFs that ZotLit read before. To search the others too, install and turn on the plugin ZotLit Reader.",
+  "search_view_pdfs_need_reader_for_new": [
+    {
+      "declarations": [
+        "input count",
+        "local category = count: plural",
+        "local formatted = count: number"
+      ],
+      "selectors": ["category"],
+      "match": {
+        "category=one": "You can search the 1 PDF that ZotLit read before. To search the others too, install and turn on the plugin ZotLit Reader.",
+        "category=*": "You can search the {formatted} PDFs that ZotLit read before. To search the others too, install and turn on the plugin ZotLit Reader."
+      }
+    }
+  ],
   "search_view_pdfs_off": "To find words in your PDFs, turn on “{setting}” in ZotLit's settings.",
-  "search_view_pdfs_off_for_new": "The reading of PDFs is off. You can search the PDFs that ZotLit read before. To search the others too, turn on “{setting}” in ZotLit's settings.",
+  "search_view_pdfs_off_for_new": [
+    {
+      "declarations": [
+        "input setting",
+        "input count",
+        "local category = count: plural",
+        "local formatted = count: number"
+      ],
+      "selectors": ["category"],
+      "match": {
+        "category=one": "The reading of PDFs is off. You can search the 1 PDF that ZotLit read before. To search the others too, turn on “{setting}” in ZotLit's settings.",
+        "category=*": "The reading of PDFs is off. You can search the {formatted} PDFs that ZotLit read before. To search the others too, turn on “{setting}” in ZotLit's settings."
+      }
+    }
+  ],
   "search_view_pdfs_searchable": [
     {
       "declarations": [
@@ -947,8 +974,8 @@
       ],
       "selectors": ["category"],
       "match": {
-        "category=one": "ZotLit has not read 1 PDF that is not on this computer.",
-        "category=*": "ZotLit has not read {formatted} PDFs that are not on this computer."
+        "category=one": "1 PDF is not on this computer, so a search cannot find words in it.",
+        "category=*": "{formatted} PDFs are not on this computer, so a search cannot find words in them."
       }
     }
   ],
@@ -1434,12 +1461,25 @@
       ],
       "selectors": ["doneFormatted"],
       "match": {
-        "doneFormatted=*": "ZotLit has read {doneFormatted} of {totalFormatted} PDFs."
+        "doneFormatted=*": "ZotLit has prepared {doneFormatted} of {totalFormatted} PDFs for search."
       }
     }
   ],
   "settings_search_read_pdfs_off": "This vault does not read PDFs. Other vaults on this computer that have this setting on still read them, and all vaults share the texts.",
-  "settings_search_read_pdfs_earlier": "You can still search the PDFs that ZotLit read before.",
+  "settings_search_read_pdfs_earlier": [
+    {
+      "declarations": [
+        "input count",
+        "local category = count: plural",
+        "local formatted = count: number"
+      ],
+      "selectors": ["category"],
+      "match": {
+        "category=one": "You can still search the 1 PDF that ZotLit read before.",
+        "category=*": "You can still search the {formatted} PDFs that ZotLit read before."
+      }
+    }
+  ],
   "settings_search_read_pdfs_size": "The text of your PDFs uses {size} on this computer.",
   "settings_search_read_pdfs_delete": "Delete text",
   "modal_delete_pdf_texts_title": "Delete the text of your PDFs?",
@@ -2190,8 +2230,8 @@
   "notice_protocol_invalid": "Invalid ZotLit protocol link.",
   "notice_protocol_update_obsidian": "Update ZotLit in Obsidian to use this version of ZotLit Companion, the Zotero add-on.",
   "notice_protocol_update_zotero": "Update ZotLit Companion, the Zotero add-on, to use this version of ZotLit.",
-  "notice_installer_update_needed": "Update Obsidian to use ZotLit",
-  "notice_installer_update_explanation": "The automatic updater cannot update a part of Obsidian that ZotLit needs. To update it:",
+  "notice_installer_update_needed": "Update Obsidian to use {plugin}",
+  "notice_installer_update_explanation": "The automatic updater cannot update a part of Obsidian that {plugin} needs. To update it:",
   "notice_installer_update_step_download": "Download the latest Obsidian installer.",
   "notice_installer_update_step_close": "Close Obsidian.",
   "notice_installer_update_step_run": "Run the installer.",
@@ -2220,8 +2260,6 @@
   "notice_below_floor_get_help": "Get help",
   "notice_below_floor_open_play": "Open Google Play",
   "notice_below_floor_open_guide": "Open guide",
-  "notice_below_floor_desktop_title": "Update Obsidian to use {plugin}",
-  "notice_below_floor_desktop": "{plugin} needs a newer version of the Obsidian app. Update the Obsidian app, then restart it.",
   "notice_startup_failed": "{plugin} could not start",
   "notice_startup_failed_detail": "Part of {plugin} ({service}) failed while loading. Reload Obsidian to try again. If it keeps failing, report it with the details from the developer console.",
   "notice_citation_index_reset": "Citation index cleared. ZotLit is rebuilding it in the background.",
@@ -3505,6 +3543,7 @@
   "pdf_reader_sidebar_options": "Sidebar options",
   "pdf_reader_thumbnails": "Thumbnails",
   "pdf_reader_outline": "Table of contents",
+  "pdf_reader_outline_from_text": "Made from the text of this PDF. It may miss sections or list extra ones.",
   "pdf_reader_reveal_in_outline": "Reveal page in table of contents",
   "pdf_reader_resize_sidebar": "Resize sidebar",
   "pdf_reader_expand_section": "Expand section",

@@ -268,7 +268,7 @@ function TreeToggle({ tree }: { tree: LibraryTree }) {
   const collapsed = useTreeState((s) => s.collapsed);
   return (
     <>
-      <span className="zt:flex zt:@xl:hidden">
+      <span className="zt:library-tree-over:flex zt:library-tree-beside:hidden">
         <IconButton
           icon="panel-left"
           className={TOUCH_TARGET_CLASS}
@@ -278,7 +278,7 @@ function TreeToggle({ tree }: { tree: LibraryTree }) {
           onClick={() => tree.setOpen(!open)}
         />
       </span>
-      <span className="zt:hidden zt:@xl:flex">
+      <span className="zt:library-tree-over:hidden zt:library-tree-beside:flex">
         <IconButton
           icon="panel-left"
           className={TOUCH_TARGET_CLASS}

@@ -50,7 +50,6 @@ catalog:
   temporal-polyfill: ^1.0.8
   core-js: ^3.49.0
   core-js-compat: ^3.49.0
-  urlpattern-polyfill: ^10.1.0
   happy-dom: ^20.9.0
   liquidjs: ^10.27.2
   yaml: ^2.9.0

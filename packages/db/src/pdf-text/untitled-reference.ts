@@ -297,14 +297,23 @@ function unfoldedLength(
 const foldReference = (text: string): string =>
   plain(text).replaceAll(/\s+/gu, " ");
 
-const CAPITAL_WORD = /\p{Lu}[\p{L}\p{M}]+/gu;
+const CAPITAL_WORD = "\\p{Lu}[\\p{L}\\p{M}]+";
+/** "van" in "van der Meer" */
+const SMALL_WORD_OF_NAME =
+  "(?<!\\p{L})\\p{Ll}{1,4}(?=\\s+(?:\\p{Ll}{1,4}\\s+)?\\p{Lu})";
+/** "D" in "D'Ariano" */
+const LETTER_OF_NAME = "(?<!\\p{L})\\p{L}(?=['‘’ʼ]\\p{Lu})";
+const NAME_START = regex.as<string>(
+  `${CAPITAL_WORD}|${SMALL_WORD_OF_NAME}|${LETTER_OF_NAME}`,
+  "gu",
+);
 
 export const untitledHits = (
   works: UntitledWorks,
   text: string,
   add: (hit: Hit) => void,
 ): Generator<void, void> =>
-  eachMatch(text, CAPITAL_WORD, (start, word) => {
+  eachMatch(text, NAME_START, (start, word) => {
     const candidates = works.get(plain(word));
     if (
       candidates === undefined ||

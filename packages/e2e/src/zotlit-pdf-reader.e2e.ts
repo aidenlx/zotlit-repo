@@ -64,6 +64,69 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
       });
     });
 
+    it("goes to a section of a paper that has no bookmarks from the table of contents that ZotLit makes", async () => {
+      const pages = await obRun(
+        run.vaultId,
+        async ({ app, page }, { path, contents, entry }) => {
+          await using cleanup = new AsyncDisposableStack();
+          const file = app.vault.getFileByPath(path)!;
+          const { reader } = await page.reader.openNew(cleanup, file, {
+            pane: "tab",
+            subpath: "#page=1",
+          });
+          await reader!.whenReady();
+          await reader!.settled();
+          const { root, state } = reader!;
+          // ZotLit can still read the PDFs of the library.
+          const menu = await page.until(
+            "the table of contents in the sidebar menu",
+            async () => {
+              const shown = await page.menu("the sidebar menu", () =>
+                page.press(
+                  root.querySelector<HTMLElement>(
+                    '[data-zpr-part="sidebar-menu"]',
+                  ),
+                  "the sidebar menu",
+                ),
+              );
+              const row = shown.rows.find(({ label }) => label === contents);
+              if (row && !row.disabled) return shown;
+              await shown.close();
+              return null;
+            },
+            60_000,
+          );
+          menu.press(contents);
+          const titles = await page.until("the outline", () => {
+            const buttons = [
+              ...root.querySelectorAll<HTMLElement>(
+                '[data-zpr-part="outline-item"] > button',
+              ),
+            ];
+            return buttons.length > 0 && buttons;
+          });
+          const from = state.get().pageIndex;
+          page.press(
+            titles.find(({ textContent }) => textContent === entry),
+            entry,
+          );
+          await page.until(
+            "another page",
+            () => state.get().pageIndex !== from,
+          );
+          await reader!.settled();
+          return { from, to: state.get().pageIndex };
+        },
+        {
+          path: annotationAttachment.path!,
+          contents: "Table of contents",
+          entry: "Rule 9: Message Trumps Beauty",
+        },
+        { timeoutMs: 90_000 },
+      );
+      expect(pages).toEqual({ from: 0, to: 4 });
+    }, 120_000);
+
     it("opens an Attachment in the reader from ZotLit, from the file explorer and in an embed while Open all PDFs is off and on, and keeps PDFs in ZotLit Reader when ZotLit turns off with it on (E-18, forum topic 107)", async () => {
       const routed = await obRun(
         run.vaultId,

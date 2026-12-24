@@ -3,11 +3,12 @@ import type { DatabaseLayout } from "#layout/index.ts";
 import { Context, Effect, Predicate, Redacted, Schema } from "effect";
 
 import type { Sql } from "@zotlit/sqlite";
-import { QueryError, sql } from "@zotlit/sqlite";
+import { QueryError } from "@zotlit/sqlite";
 
 import type { ItemQueryLayoutError } from "./layout.ts";
 import { layoutErrorOf } from "./layout.ts";
 
+import { DATABASE_STATE } from "#client/database-state.ts";
 import {
   columnsByTable,
   hasVersionStamps,
@@ -94,18 +95,17 @@ export const readDatabaseState: Effect.Effect<
     number = ++clientsSeen;
     clientNumbers.set(client, number);
   }
-  const statement = sql<{
-    version: number;
-    changes: number;
-  }>`select (select data_version from pragma_data_version) as version, total_changes() as changes`;
   const state = yield* Effect.try({
     try: () => {
-      const row = client.get(statement);
+      const row = client.get(DATABASE_STATE);
       if (!row) throw new Error("SQLite returned no state of the database");
       return row;
     },
     catch: (cause) =>
-      databaseError({ reader: "database-state", query: statement.text }, cause),
+      databaseError(
+        { reader: "database-state", query: DATABASE_STATE.text },
+        cause,
+      ),
   });
   return `${number}:${state.version}:${state.changes}`;
 });

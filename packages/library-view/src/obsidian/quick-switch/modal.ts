@@ -1,6 +1,7 @@
 import type { Instruction, Modifier } from "obsidian";
-import { Keymap, Platform } from "obsidian";
+import { Keymap } from "obsidian";
 
+import { Platform } from "@zotlit/obsidian-kit/platform.ts";
 import * as m from "@zotlit/plugin-messages/messages.ts";
 import { ItemSearchModal } from "@zotlit/plugin-services/obsidian/item-lookup/search-modal.ts";
 import type { SearchHit } from "@zotlit/plugin-services/obsidian/item-lookup/service.ts";

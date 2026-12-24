@@ -12,6 +12,7 @@ import { unitIndexMeta } from "./sql/unitIndexMeta.sql";
 import { unitsFollowChanges } from "./sql/unitsFollowChanges.sql";
 import { writeUnitIndexMeta } from "./sql/writeUnitIndexMeta.sql";
 import { hasShapeOf } from "./table-shape.ts";
+import { deleteTexts, insertTexts, UNIT_TEXTS } from "./text-index.ts";
 
 import { CHILD_ITEM_TYPES } from "#lib/item-types.ts";
 
@@ -19,7 +20,12 @@ export const UNIT_INDEX_VERSION = 1;
 
 export const UNIT_RANGE = 128;
 
-const UNIT_TABLES = ["unitIndex", "unitIndexUnits", "unitIndexMeta"] as const;
+const UNIT_TABLES = [
+  UNIT_TEXTS.words,
+  UNIT_TEXTS.ends,
+  "unitIndexUnits",
+  "unitIndexMeta",
+] as const;
 
 type Within = (itemID: Sql) => Sql;
 
@@ -80,9 +86,7 @@ const unitText = (within: Within) =>
 function deleteUnits(db: ZoteroDatabase, source: Sql, within: Within): void {
   const doomed = sql`select u.unitID from s cross join unitIndexUnits as u on u.itemID = s.itemID
     where ${within(sql`u.itemID`)}`;
-  db.run(
-    sql`${sources(source)} delete from unitIndex where rowid in (${doomed})`,
-  );
+  deleteTexts(db, UNIT_TEXTS, sql`(${sources(source)} ${doomed})`);
   db.run(
     sql`${sources(source)} delete from unitIndexUnits where unitID in (${doomed})`,
   );
@@ -93,9 +97,7 @@ function rewriteUnits(db: ZoteroDatabase, source: Sql, within: Within): void {
   db.run(
     sql`${sources(source)} insert into unitIndexUnits (kind, itemID, parentItemID, libraryID, key) ${unitRows(within)}`,
   );
-  db.run(
-    sql`${sources(source)} insert into unitIndex (rowid, text, comment, abstract, note) ${unitText(within)}`,
-  );
+  insertTexts(db, UNIT_TEXTS, sql`${sources(source)} ${unitText(within)}`);
 }
 
 const owned = (itemID: Sql) =>

@@ -70,6 +70,16 @@ export const noticePath: ImportPath = {
     "Show a notice through the Notifier service (@zotlit/obsidian-kit/notifier.ts) in Effect code, and through BaseNotice (@zotlit/obsidian-kit/notice.ts) or toast.promise (@zotlit/obsidian-kit/toast.ts) at a Promise edge (apps/obsidian/policies/ui-seams.md).",
 };
 
+const platformFix =
+  "Use Platform of @zotlit/obsidian-kit/platform.ts, the one module that reads the platform: it has each member of Obsidian's Platform, and os, iosVersion(), androidWebViewVersion() and inAppBrowser(). On iOS the user agent names a wrong version.";
+
+export const platformPath: ImportPath = {
+  name: "obsidian",
+  importNames: ["Platform"],
+  allowTypeImports: true,
+  message: platformFix,
+};
+
 export const registryProviderPath: ImportPath = {
   name: "@effect/atom-react",
   importNames: ["RegistryProvider"],
@@ -137,6 +147,7 @@ export const commonImports = restrictImports(baseImports, {
     semverPath,
     hoverPopoverPath,
     noticePath,
+    platformPath,
     registryProviderPath,
   ],
 });
@@ -283,7 +294,16 @@ export const pluginTestImports = restrictImports(runtimeImports, {
   allow: testAllowances,
 });
 
+/** `obsidianmd/platform` reports `navigator.userAgent`, but not `const { userAgent } = navigator`. */
+const platformProperties = [
+  "userAgent",
+  "userAgentData",
+  "appVersion",
+  "Capacitor",
+].map((property) => ({ property, message: platformFix }));
+
 const OBSIDIAN_GUIDELINE_RULES: DummyRuleMap = {
+  "no-restricted-properties": ["error", ...platformProperties],
   // zotlit-runtime/no-node-builtin checks Node imports by runtime zone.
   "obsidianmd/no-nodejs-modules": "off",
   "obsidianmd/rule-custom-message": [

@@ -18,7 +18,11 @@ export const lettersOf = (text: string): string =>
     .replaceAll(NOT_LETTER, "");
 
 export const plain = (text: string): string =>
-  text.normalize("NFKD").replaceAll(/\p{M}/gu, "").toLowerCase();
+  text
+    .normalize("NFKD")
+    .replaceAll(/\p{M}/gu, "")
+    .replaceAll(/[‘’ʼ]/gu, "'")
+    .toLowerCase();
 
 export const CJK =
   /[\p{Script=Han}\p{Script=Hangul}\p{Script=Hiragana}\p{Script=Katakana}]/u;

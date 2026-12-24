@@ -4,7 +4,6 @@ import type { PdfReaderRegistration } from "#/obsidian/register.ts";
 import type { App, ItemView, PluginManifest, TFile } from "obsidian";
 import { TFile as StandInFile } from "obsidian";
 
-import { setMockPlatform } from "@zotlit/obsidian-kit/__mocks__/obsidian.ts";
 import type {
   ReaderExtension,
   ReaderHostContext,
@@ -15,7 +14,12 @@ import { registerPdfReader } from "#/obsidian/register.ts";
 import { fixturePdf } from "#test/fixtures.ts";
 import { bytesSource } from "#test/pdf.ts";
 import { addStyle, installStyles, testEngine, within } from "#test/reader.ts";
-import { TrialPlugin, trialApp, trialLeaf } from "#test/trial-host.ts";
+import {
+  TRIAL_PLATFORM,
+  TrialPlugin,
+  trialApp,
+  trialLeaf,
+} from "#test/trial-host.ts";
 
 const NAVIGATION = fixturePdf("pdf-reader/navigation.pdf");
 const LOCKED = fixturePdf("pdf-reader/password.pdf");
@@ -193,7 +197,6 @@ function recorder(
 }
 
 export async function run(): Promise<ApiReport> {
-  setMockPlatform({ isMacOS: false, isDesktopApp: true });
   installStyles();
   const app = trialApp();
   const manifest = { id: "trial", version: "9.9.9-trial" } as PluginManifest;
@@ -206,6 +209,7 @@ export async function run(): Promise<ApiReport> {
   const registration: PdfReaderRegistration = registerPdfReader(plugin, {
     viewType: "trial-pdf",
     engine: testEngine(),
+    platform: TRIAL_PLATFORM,
     dateTime: (iso) => iso,
     report: (_error, where) => {
       reports.push(where.phase);

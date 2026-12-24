@@ -3,12 +3,13 @@ import type {
   QueryFileDataset,
 } from "#core/query-view/query-file.ts";
 import type { DefaultColumnWidth } from "#core/query-view/table-columns.ts";
-import { Menu, Platform } from "obsidian";
+import { Menu } from "obsidian";
 import type { CSSProperties, DragEvent, MouseEvent, PointerEvent } from "react";
 import { useEffect, useRef } from "react";
 
 import { useObsidianApp } from "@zotlit/obsidian-kit/app-context.ts";
 import { Icon } from "@zotlit/obsidian-kit/components/obsidian/icon.tsx";
+import { Platform } from "@zotlit/obsidian-kit/platform.ts";
 import { pointerDrag } from "@zotlit/obsidian-kit/pointer-drag.ts";
 import { cn, tooltipAttrs } from "@zotlit/obsidian-kit/utils.ts";
 import * as m from "@zotlit/plugin-messages/messages.ts";

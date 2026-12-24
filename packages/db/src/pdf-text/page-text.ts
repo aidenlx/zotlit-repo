@@ -27,6 +27,21 @@ export interface PageLines {
   readonly hyphens: readonly number[];
 }
 
+/** So that a search does not wait for a whole book. */
+export const STEP_PAGES = 50;
+
+export function* mapInSteps<Page, Result>(
+  pages: readonly Page[],
+  use: (page: Page, at: number) => Result,
+): Generator<void, Result[]> {
+  const results: Result[] = [];
+  for (const [at, page] of pages.entries()) {
+    if (at % STEP_PAGES === 0) yield;
+    results.push(use(page, at));
+  }
+  return results;
+}
+
 interface Line {
   readonly place: number;
   readonly text: string;
@@ -57,7 +72,7 @@ function edgeLines(lines: readonly Line[]): ReadonlySet<Line> {
 export const edgeTexts = (page: PageFacts): string[] =>
   Array.from(edgeLines(linesOf(page)), ({ text }) => text);
 
-const textWithoutPageNumber = (text: string): string =>
+const textWithoutNumbers = (text: string): string =>
   text
     .normalize("NFKC")
     .toLowerCase()
@@ -66,31 +81,78 @@ const textWithoutPageNumber = (text: string): string =>
     .replaceAll(/\d+/gu, "#")
     .replaceAll(/\s+/gu, "");
 
+const ANY_NUMBER = "any number";
+
+interface EdgeText {
+  readonly text: string;
+  readonly numberKeys: readonly (readonly [
+    sameNumber: string,
+    samePageOffset: string,
+  ])[];
+}
+
+const DOI = /\b10\.\d{4,9}\/\S*[^\s\p{P}]/u;
+
+function edgeTextOf(line: string, page: number): EdgeText {
+  const doi = DOI.exec(line)?.[0] ?? "";
+  const rest = line.replace(doi, "");
+  const text = textWithoutNumbers(rest) + doi;
+  const numbers = rest.normalize("NFKC").match(/\d+/gu) ?? [];
+  return {
+    text,
+    numberKeys: numbers.map((number) => [
+      `same ${number}`,
+      `page offset ${Number(number) - page}`,
+    ]),
+  };
+}
+
 /** A decimal number is a value or the end of a DOI, not a page number. */
 const PAGE_NUMBER = /^(?!.*\d\.\d)[\s\divxlcIVXLC.\-–—•·]+$/u;
 
 /** The places of the lines of each page that are a running head, a running foot or only a page number. */
-function furnitureOf(linesOfPages: readonly (readonly Line[])[]): number[][] {
-  const edges = linesOfPages.map(edgeLines);
-  const pagesOf = new Map<string, number>();
-  for (const edge of edges)
-    for (const head of new Set(
-      Array.from(edge, ({ text }) => textWithoutPageNumber(text)),
-    ))
-      if (head.length >= RUNNING_HEAD.minCharacters)
-        pagesOf.set(head, (pagesOf.get(head) ?? 0) + 1);
+function* furnitureOf(
+  linesOfPages: readonly (readonly Line[])[],
+): Generator<void, number[][]> {
+  const pagesOfTexts = new Map<string, Map<string, number>>();
+  const edgesOfPages = yield* mapInSteps(linesOfPages, (lines, page) => {
+    const edges = new Map(
+      Array.from(edgeLines(lines), (line) => [
+        line,
+        edgeTextOf(line.text, page),
+      ]),
+    );
+    const edgesOfTexts = Map.groupBy(edges.values(), ({ text }) => text);
+    for (const [text, sameText] of edgesOfTexts) {
+      if (text.length < RUNNING_HEAD.minCharacters) continue;
+      const pagesOf = pagesOfTexts.get(text) ?? new Map<string, number>();
+      pagesOfTexts.set(text, pagesOf);
+      const keys = sameText.flatMap(({ numberKeys }) => numberKeys.flat());
+      for (const key of new Set([ANY_NUMBER, ...keys]))
+        pagesOf.set(key, (pagesOf.get(key) ?? 0) + 1);
+    }
+    return edges;
+  });
   const enough = Math.max(
     RUNNING_HEAD.minPages,
     Math.ceil(RUNNING_HEAD.minPageShare * linesOfPages.length),
   );
+  const isRunningHead = ({ text, numberKeys }: EdgeText) => {
+    const pagesOf = pagesOfTexts.get(text);
+    const isRepeated = (key: string) => (pagesOf?.get(key) ?? 0) >= enough;
+    return (
+      isRepeated(ANY_NUMBER) &&
+      numberKeys.every((keys) => keys.some(isRepeated))
+    );
+  };
   return linesOfPages.map((lines, page) =>
-    lines.flatMap((line, at) =>
-      edges[page]!.has(line) &&
-      ((pagesOf.get(textWithoutPageNumber(line.text)) ?? 0) >= enough ||
-        PAGE_NUMBER.test(line.text))
+    lines.flatMap((line, at) => {
+      const edge = edgesOfPages[page]!.get(line);
+      return edge !== undefined &&
+        (PAGE_NUMBER.test(line.text) || isRunningHead(edge))
         ? [at]
-        : [],
-    ),
+        : [];
+    }),
   );
 }
 
@@ -112,15 +174,19 @@ const FIRST_LETTERS = /^[\p{L}\p{M}]+/u;
 
 /** The paper does not write the parts of a divided word as words, so the count leaves them out. */
 function* textWithoutDividedWords(
-  lines: readonly Line[],
+  pages: readonly (readonly Line[])[],
 ): Generator<string, void> {
   let divided = false;
-  for (const line of lines) {
-    const start = beforeHyphen(line);
-    const text = start?.replace(LAST_LETTERS, "") ?? line.text;
-    yield divided ? text.replace(FIRST_LETTERS, "") : text;
-    divided = start !== null;
-  }
+  for (const lines of pages)
+    yield lines
+      .map((line) => {
+        const start = beforeHyphen(line);
+        const text = start?.replace(LAST_LETTERS, "") ?? line.text;
+        const own = divided ? text.replace(FIRST_LETTERS, "") : text;
+        divided = start !== null;
+        return own;
+      })
+      .join("\n");
 }
 
 interface Spelling {
@@ -133,15 +199,17 @@ interface Spelling {
 const OTHER_HYPHENS = /[\u{2010}\u{2011}]/gu;
 const WRITTEN_WORD = /[\p{L}\p{M}]+(?:-[\p{L}\p{M}]+)*/gu;
 
-function spellingOf(lines: readonly Line[]): Spelling {
+function* spellingOf(
+  pages: readonly (readonly Line[])[],
+): Generator<void, Spelling> {
   const words = new Map<string, number>();
   const compounds = new Map<string, number>();
   const firstParts = new Set<string>();
   const lastParts = new Set<string>();
   const count = (counts: Map<string, number>, key: string) =>
     counts.set(key, (counts.get(key) ?? 0) + 1);
-  for (const line of textWithoutDividedWords(lines)) {
-    const text = line.toLowerCase().replaceAll(OTHER_HYPHENS, "-");
+  yield* mapInSteps([...textWithoutDividedWords(pages)], (page) => {
+    const text = page.toLowerCase().replaceAll(OTHER_HYPHENS, "-");
     for (const word of text.match(WRITTEN_WORD) ?? []) {
       if (!word.includes("-")) {
         count(words, word);
@@ -155,7 +223,7 @@ function spellingOf(lines: readonly Line[]): Spelling {
         lastParts.add(part);
       }
     }
-  }
+  });
   return { words, compounds, firstParts, lastParts };
 }
 
@@ -182,14 +250,16 @@ function isCompound(spelling: Spelling, start: string, rest: string): boolean {
   );
 }
 
-export function pageLines(pages: readonly PageFacts[]): PageLines[] {
+export function* pageLines(
+  pages: readonly PageFacts[],
+): Generator<void, PageLines[]> {
   const linesOfPages = pages.map(linesOf);
-  const furnitureOfPages = furnitureOf(linesOfPages);
+  const furnitureOfPages = yield* furnitureOf(linesOfPages);
   const bodies = linesOfPages.map((lines, at) =>
     bodyLines(lines, furnitureOfPages[at]!),
   );
-  const spelling = spellingOf(bodies.flat());
-  return bodies.map((lines, page) => ({
+  const spelling = yield* spellingOf(bodies);
+  return yield* mapInSteps(bodies, (lines, page) => ({
     furniture: furnitureOfPages[page]!,
     hyphens: lines.flatMap((line, at) => {
       const start = beforeHyphen(line);

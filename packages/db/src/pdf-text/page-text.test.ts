@@ -8,10 +8,11 @@ import {
 } from "./page-text.ts";
 
 import { printedPage } from "#__fixtures__/pdf-page.ts";
+import { drain } from "#replica/writer.ts";
 
 const pageTexts = (pages: readonly (readonly string[])[]) => {
   const read = pages.map(printedPage);
-  const lines = pageLines(read);
+  const lines = drain(pageLines(read));
   const bodies = read.map((page, at) => pageBody(page, lines[at]!));
   return bodies.map(
     (body, at) => withNextPage(body, bodies[at + 1] ?? "").text,
@@ -23,15 +24,40 @@ describe("the furniture of a page", () => {
     {
       what: "a running head with its page number, and a page number alone",
       pages: [
-        ["Journal of Rivers 12", "Water is wet.", "12"],
-        ["Journal of Rivers 13", "Stones are hard.", "13"],
-        ["Journal of Rivers 14", "Sand is dry.", "14"],
+        ["Journal of Rivers 8 (2014) 12", "Water is wet.", "12"],
+        ["Journal of Rivers 8 (2014) 13", "Stones are hard.", "13"],
+        ["Journal of Rivers 8 (2014) 14", "Sand is dry.", "14"],
       ],
       furniture: [
         [0, 2],
         [0, 2],
         [0, 2],
       ],
+    },
+    {
+      what: "a running foot with the DOI of the paper",
+      pages: ["one", "two", "three"].map((word, at) => [
+        `Text ${word}`,
+        `https://doi.org/10.5555/rivers.2014.301 ${at + 7}`,
+      ]),
+      furniture: [[1], [1], [1]],
+    },
+    {
+      what: "no DOI of a reference that ends a page",
+      pages: ["one", "two", "three"].map((word, at) => [
+        `Text ${word}`,
+        `https://doi.org/10.5555/rivers.2014.30${at}`,
+      ]),
+      furniture: [[], [], []],
+    },
+    {
+      what: "no note or heading with a number that does not go up with the pages",
+      pages: [
+        ["Table 3", "Water is wet.", "48 Ibid., 187-188."],
+        ["Table 7", "Stones are hard.", "53 Ibid., 15."],
+        ["Table 8", "Sand is dry.", "55 Ibid., 7-8."],
+      ],
+      furniture: [[], [], []],
     },
     {
       what: "no text that only two pages have",
@@ -53,7 +79,7 @@ describe("the furniture of a page", () => {
       furniture: [[], [], []],
     },
   ])("is $what", ({ pages, furniture }) => {
-    const lines = pageLines(pages.map(printedPage));
+    const lines = drain(pageLines(pages.map(printedPage)));
     expect(lines.map((page) => page.furniture)).toEqual(furniture);
   });
 });
@@ -187,7 +213,7 @@ describe("the body of a page with its breaks", () => {
         endsParagraph: marked[at]!.endsWith("¶"),
       })),
     };
-    expect(pageBodyWithBreaks(page, pageLines([page])[0]!)).toBe(text);
+    expect(pageBodyWithBreaks(page, drain(pageLines([page]))[0]!)).toBe(text);
   });
 });
 

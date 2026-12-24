@@ -1,6 +1,7 @@
 import { Effect, Layer } from "effect";
-import { ObsidianEnv, osOf } from "#obsidian-env.ts";
-import type { ObsidianPlatform } from "#obsidian-env.ts";
+import { ObsidianEnv } from "#obsidian-env.ts";
+import type { ObsidianPlatform } from "#platform.ts";
+import { osOf } from "#platform.ts";
 import type { OperatingSystem } from "@zotlit/shared/platform";
 
 export interface TestObsidianEnvOptions {
@@ -32,6 +33,7 @@ export function testObsidianEnv(
       isWin: false,
       isLinux: !mobile,
       isSafari: false,
+      hasPhysicalKeyboard: !mobile,
       resourcePathPrefix: mobile ? "file:///" : "app://test/",
       ...options.platform,
     },

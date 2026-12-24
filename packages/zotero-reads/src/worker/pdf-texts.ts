@@ -1,7 +1,9 @@
 import type {
   DbUnavailable,
+  GeneratedPdfOutline,
   LibraryPdf,
   PdfOutlineEntry,
+  PdfOutlineModel,
   PdfPagesRequest,
   PdfTextFacts,
   PdfTextFile,
@@ -10,7 +12,12 @@ import type {
 } from "#contract/rpc.ts";
 import { Context, Effect, identity, Layer } from "effect";
 
-import type { HeldText } from "@zotlit/db/pdf-text";
+import type {
+  FileStamp,
+  PdfCounts,
+  PdfFileState,
+  StoredPdfs,
+} from "@zotlit/db/pdf-text";
 import type {
   FoundUnits,
   MarksRequest,
@@ -23,11 +30,6 @@ import { foundNothing, PAGE_KIND } from "@zotlit/item-query";
 import type { Connection } from "./connection.ts";
 import type { ItemSearch } from "./item-search.ts";
 
-export interface PdfTextProgress {
-  readonly done: number;
-  readonly total: number;
-}
-
 export class PdfTexts extends Context.Service<
   PdfTexts,
   {
@@ -35,14 +37,16 @@ export class PdfTexts extends Context.Service<
       readonly LibraryPdf[] | null,
       DbUnavailable
     >;
-    readonly stored: Effect.Effect<number | null, DbUnavailable>;
+    readonly stored: Effect.Effect<StoredPdfs | null, DbUnavailable>;
     readonly bytes: Effect.Effect<number, DbUnavailable>;
     readonly deleteAll: Effect.Effect<void, DbUnavailable>;
     readonly keep: (
       file: PdfTextFile,
       record: PdfTextRecord | undefined,
-    ) => Effect.Effect<HeldText | null, DbUnavailable>;
-    readonly progress: (progress: PdfTextProgress) => Effect.Effect<void>;
+    ) => Effect.Effect<FileStamp | null, DbUnavailable>;
+    readonly progress: (
+      pdfs: readonly PdfFileState[],
+    ) => Effect.Effect<PdfCounts | null, DbUnavailable>;
     /** Stops the index and citation steps: the query would wait for one each time it yields. */
     readonly whileQuery: <A, E, R>(
       query: Effect.Effect<A, E, R>,
@@ -57,6 +61,10 @@ export class PdfTexts extends Context.Service<
     readonly outline: (
       itemID: number,
     ) => Effect.Effect<readonly PdfOutlineEntry[], DbUnavailable>;
+    readonly generatedOutline: (
+      attachmentKey: string,
+    ) => Effect.Effect<GeneratedPdfOutline, DbUnavailable>;
+    readonly loadOutlineModel: (model: PdfOutlineModel) => Effect.Effect<void>;
     readonly pageTexts: (
       request: PdfPagesRequest,
     ) => Effect.Effect<readonly string[], DbUnavailable>;
@@ -75,7 +83,7 @@ export const layerNoPdfTexts: PdfTextsLayer = Layer.succeed(PdfTexts)(
     bytes: Effect.succeed(0),
     deleteAll: Effect.void,
     keep: Effect.fn("PdfTexts.none.keep")(() => Effect.succeed(null)),
-    progress: Effect.fn("PdfTexts.none.progress")(() => Effect.void),
+    progress: Effect.fn("PdfTexts.none.progress")(() => Effect.succeed(null)),
     whileQuery: identity,
     find: Effect.fn("PdfTexts.none.find")(({ kinds }) =>
       Effect.succeed(
@@ -87,6 +95,12 @@ export const layerNoPdfTexts: PdfTextsLayer = Layer.succeed(PdfTexts)(
     ),
     facts: Effect.fn("PdfTexts.none.facts")(() => Effect.succeed(null)),
     outline: Effect.fn("PdfTexts.none.outline")(() => Effect.succeed([])),
+    generatedOutline: Effect.fn("PdfTexts.none.generatedOutline")(() =>
+      Effect.succeed({ _tag: "Unread" }),
+    ),
+    loadOutlineModel: Effect.fn("PdfTexts.none.loadOutlineModel")(
+      () => Effect.void,
+    ),
     pageTexts: Effect.fn("PdfTexts.none.pageTexts")(() => Effect.succeed([])),
     configure: Effect.fn("PdfTexts.none.configure")(() => Effect.void),
   }),

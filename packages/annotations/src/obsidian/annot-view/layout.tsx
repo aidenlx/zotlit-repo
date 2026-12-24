@@ -24,7 +24,7 @@ import type { TargetOpener } from "#obsidian/attachment-open/open-target.ts";
 import type { ExcerptRequest } from "#obsidian/excerpt-image/service.ts";
 import { Effect } from "effect";
 import type { App, Scope } from "obsidian";
-import { Component, Platform } from "obsidian";
+import { Component } from "obsidian";
 import type { ReactNode } from "react";
 import type { Root } from "react-dom/client";
 import { createRoot } from "react-dom/client";
@@ -32,6 +32,7 @@ import { createRoot } from "react-dom/client";
 import { AppContext } from "@zotlit/obsidian-kit/app-context.ts";
 import { registerKeymap } from "@zotlit/obsidian-kit/disposables.ts";
 import { BaseNotice } from "@zotlit/obsidian-kit/notice.ts";
+import { Platform } from "@zotlit/obsidian-kit/platform.ts";
 import type {
   ViewRegistryHandle,
   ViewServices,

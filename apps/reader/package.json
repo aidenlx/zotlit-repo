@@ -40,12 +40,10 @@
     "@tailwindcss/vite": "catalog:",
     "@types/node": "catalog:",
     "@zotlit/config": "workspace:*",
-    "@zotlit/obsidian-desktop": "workspace:*",
     "@zotlit/obsidian-i18n": "workspace:*",
     "@zotlit/pdfjs": "workspace:*",
     "@zotlit/plugin-messages": "workspace:*",
     "@zotlit/scripts": "workspace:*",
-    "@zotlit/zotero-reads": "workspace:*",
     "happy-dom": "catalog:",
     "obsidian": "catalog:",
     "oxlint": "catalog:",
@@ -60,8 +58,8 @@
     "name": "ZotLit Reader",
     "minAppVersion": "1.16.2",
     "mobileFloor": {
-      "androidWebView": "133",
-      "ios": "18.6"
+      "androidWebView": "149",
+      "ios": "26.2"
     },
     "isDesktopOnly": false,
     "fundingUrl": {

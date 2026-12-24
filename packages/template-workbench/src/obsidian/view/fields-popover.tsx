@@ -3,7 +3,6 @@ import type {
   WorkbenchFieldsAction,
   WorkbenchFieldsPopoverProps,
 } from "#obsidian/workbench-ui/index.tsx";
-import { Platform } from "obsidian";
 import type { RefObject } from "react";
 import { useLayoutEffect, useRef, useState } from "react";
 
@@ -12,6 +11,7 @@ import type {
   PageKey,
   PinnedPopoverHandle,
 } from "@zotlit/obsidian-kit/components/pinned-popover.tsx";
+import { Platform } from "@zotlit/obsidian-kit/platform.ts";
 import * as m from "@zotlit/plugin-messages/messages.ts";
 
 const PANEL_KEYS: readonly PageKey[] = [{ modifiers: ["Mod"], key: "Enter" }];

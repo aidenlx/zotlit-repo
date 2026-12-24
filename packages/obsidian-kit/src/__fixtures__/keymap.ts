@@ -1,4 +1,5 @@
-import { Platform, Scope } from "obsidian";
+import { Scope } from "obsidian";
+import { Platform } from "#platform.ts";
 import type { App, Keymap, Modifier } from "obsidian";
 
 import { stubService } from "@zotlit/plugin-kernel/__fixtures__/service-stub.ts";

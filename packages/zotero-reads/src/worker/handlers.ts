@@ -683,9 +683,12 @@ export function handlersLayer(options: HandlersOptions) {
         PdfTextBytes: () => pdfTexts.bytes,
         DeletePdfTexts: () => pdfTexts.deleteAll,
         KeepPdfText: ({ file, record }) => pdfTexts.keep(file, record),
-        PdfTextProgress: pdfTexts.progress,
+        PdfTextProgress: ({ pdfs }) => pdfTexts.progress(pdfs),
         PdfTextFacts: ({ itemID }) => pdfTexts.facts(itemID),
         PdfOutline: ({ itemID }) => pdfTexts.outline(itemID),
+        GeneratedPdfOutline: ({ attachmentKey }) =>
+          pdfTexts.generatedOutline(attachmentKey),
+        LoadPdfOutlineModel: pdfTexts.loadOutlineModel,
         PdfPageTexts: pdfTexts.pageTexts,
 
         Ping: () => Effect.void,

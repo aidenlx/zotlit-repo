@@ -1,5 +1,5 @@
 import type { ZoteroDatabase } from "#client/database.ts";
-import type { PageFacts } from "#pdf-record/index.ts";
+import type { PageFacts, PageStructureRecord } from "#pdf-record/index.ts";
 
 import type { PageLabel } from "./page-label.ts";
 import type { PageLines } from "./page-text.ts";
@@ -7,6 +7,7 @@ import { PAGE_RULES_VERSION, pageBodyWithBreaks } from "./page-text.ts";
 import { labelsOf } from "./sql/labelsOf.sql";
 import { linesIn } from "./sql/linesIn.sql";
 import { partsAt } from "./sql/partsAt.sql";
+import { partsOf } from "./sql/partsOf.sql";
 import type { TextOfRow } from "./sql/textOf.sql";
 import { textOf } from "./sql/textOf.sql";
 
@@ -19,7 +20,7 @@ import {
 
 export type StoredText = TextOfRow;
 
-/** Null for a PDF that is not read, or whose pages do not have the rules of this version yet. */
+/** Null for a PDF that is not read. The pages of an unindexed text do not have the rules of this version yet. */
 export const storedText = (
   db: ZoteroDatabase,
   sourceID: string,
@@ -69,6 +70,24 @@ export function storedOutline(
         target !== null && target.page < pageCount ? target.page : null,
     });
   return rows;
+}
+
+/**
+ * The record of a text that has pages. Each step decodes one part, so that the
+ * caller can do other work between two steps.
+ */
+export function* storedRecord(
+  db: ZoteroDatabase,
+  { textID }: StoredText,
+  inflate: (data: Uint8Array) => string,
+): Generator<void, PageStructureRecord> {
+  const [document, ...parts] = db.all(partsOf({ textID }));
+  const pages: PageFacts[] = [];
+  for (const { data } of parts) {
+    pages.push(...decodePages(inflate(data)));
+    yield;
+  }
+  return { ...decodeRecord([inflate(document!.data)]), pages };
 }
 
 interface PageRange {
