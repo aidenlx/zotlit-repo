@@ -203,6 +203,7 @@ const INDEX_NAMES: Readonly<Record<SearchIndexCoverage["index"], string>> = {
   items: "the paper index",
   units: "the annotation, note and abstract index",
   pages: "the index of the PDF pages",
+  citations: "the citations in the PDFs",
 };
 
 const UNAVAILABLE: Readonly<Record<Unavailable["reason"], string>> = {
@@ -210,6 +211,8 @@ const UNAVAILABLE: Readonly<Record<Unavailable["reason"], string>> = {
     "ZotLit Resource Pack gives no search tokenizer to this device",
   "sqlite-engine": "the SQLite Engine of ZotLit Resource Pack is not available",
   index: "ZotLit could not complete the index",
+  "pdf-text":
+    "cites: and citedby: need the text of the PDFs, which ZotLit reads on a computer",
 };
 
 const counted = new Intl.NumberFormat("en");

@@ -35,6 +35,7 @@ import {
 } from "@zotlit/db/search";
 import { PAPER_START, TEXT_START, UNIT_WINDOW } from "@zotlit/db/search/limits";
 import type {
+  FoundCitations,
   FoundUnits,
   MarksRequest,
   PaperNamesRequest,
@@ -46,7 +47,12 @@ import type {
   SearchRequest,
   UnitMarks,
 } from "@zotlit/item-query";
-import { foundNothing, PAGE_KIND, SEARCH_KINDS } from "@zotlit/item-query";
+import {
+  foundNothing,
+  noCitations,
+  PAGE_KIND,
+  SEARCH_KINDS,
+} from "@zotlit/item-query";
 import { withLogCategory } from "@zotlit/plugin-kernel/worker/effect-log-category.ts";
 import { failureFacts } from "@zotlit/shared/log-text";
 
@@ -171,6 +177,11 @@ export const marksFailed =
   (request: MarksRequest) =>
   (error: unknown): Effect.Effect<readonly UnitMarks[]> =>
     Effect.as(warnUnread(error), noMarks(request));
+
+export const citationsFailed = (
+  error: unknown,
+): Effect.Effect<FoundCitations> =>
+  Effect.as(warnUnread(error), noCitations(INDEX_UNAVAILABLE));
 
 export const unreadAsNull = (error: unknown): Effect.Effect<null> =>
   Effect.as(warnUnread(error), null);

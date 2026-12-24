@@ -9,6 +9,7 @@ import { afterAll } from "vitest";
 
 import { printedRecord } from "@zotlit/db/__fixtures__/pdf-page";
 import { encodeRecord } from "@zotlit/db/pdf-record";
+import type { CitationsRequest } from "@zotlit/item-query";
 import { hostLibrary } from "@zotlit/search-tokenizer/libraries.ts";
 
 import { layerPdfTexts } from "./pdf-texts.ts";
@@ -497,4 +498,147 @@ describe.skipIf(TOKENIZER === null)("two items of one paper", () => {
       ),
     );
   });
+});
+
+describe.skipIf(TOKENIZER === null)("the citations that a search reads", () => {
+  const TITLED: Citing = {
+    ...paper(6, "2010", ["six"]),
+    title: "Glacier varves as calendars of the past",
+    creators: [["Ada", "Marsh"]],
+  };
+  const TITLED_COPY: Citing = {
+    ...paper(7, "2010", ["six"]),
+    title: TITLED.title,
+    creators: TITLED.creators!,
+  };
+  const CITES_ALL = paper(2, "2020", ["a"]);
+  const CITES_TOO = paper(3, "2021", ["b"]);
+  const COPY_WITH_NO_PDF = paper(4, "2020", []);
+  const BLANK = paper(8, "2020", ["blank"]);
+  const library = [
+    COPY,
+    CITES_ALL,
+    CITES_TOO,
+    COPY_WITH_NO_PDF,
+    TITLED,
+    TITLED_COPY,
+    BLANK,
+  ];
+  const references = [
+    REFERENCE,
+    COPY_REFERENCE,
+    `Marsh A. ${TITLED.title}. 2010.`,
+  ];
+  const ask = Effect.fnUntraced(function* (
+    direction: CitationsRequest["direction"],
+    papers: readonly string[],
+    libraryIDs: readonly number[] = [1, 2],
+  ) {
+    const texts = yield* PdfTexts;
+    const {
+      papers: found,
+      unread,
+      state,
+    } = yield* texts.citations({
+      direction,
+      papers,
+      libraryIDs,
+    });
+    return {
+      found: papers.map((key) =>
+        (found.get(key) ?? []).map((items) => items.toSorted()),
+      ),
+      unread: [...unread],
+      state,
+    };
+  });
+  const DOIS = fieldsSql(
+    [1, "DOI", DOI],
+    [9, "DOI", DOI],
+    [2, "DOI", "10.1234/a"],
+    [4, "DOI", "10.1234/a"],
+  );
+  const readLibrary = Effect.gen(function* () {
+    yield* readPages([
+      [COPY, []],
+      [CITES_ALL, references],
+      [CITES_TOO, [REFERENCE]],
+      [TITLED, []],
+      [TITLED_COPY, []],
+    ]);
+    yield* keepPdf(BLANK.pdfs[0]!, []);
+    yield* settledCount(ALL);
+  });
+
+  it.effect(
+    "gives each paper once, with all its items, in both directions",
+    () =>
+      Effect.gen(function* () {
+        yield* readLibrary;
+        const citing = yield* ask("citing", [CITED, keyOf(9), keyOf(6)]);
+        const theCopies = [keyOf(2), keyOf(4)];
+        expect(citing).toEqual({
+          found: [
+            [theCopies, [keyOf(3)]],
+            [theCopies, [keyOf(3)]],
+            [theCopies],
+          ],
+          unread: [],
+          state: { _tag: "Ready", updating: false },
+        });
+        const cited = yield* ask("cited", [keyOf(2), keyOf(4), keyOf(3)]);
+        const theRivers = [keyOf(9), CITED].toSorted();
+        expect(cited.found).toEqual([
+          [theRivers, [keyOf(6), keyOf(7)]],
+          [theRivers, [keyOf(6), keyOf(7)]],
+          [theRivers],
+        ]);
+      }).pipe(Effect.provide(layerLibrary(library, DOIS))),
+  );
+
+  it.effect("says why a paper gives no paper that it cites", () =>
+    Effect.gen(function* () {
+      yield* readLibrary;
+      const cited = yield* ask("cited", [CITED, keyOf(5), keyOf(8), keyOf(3)]);
+      expect(cited.unread).toEqual([
+        [CITED, "no-pdf"],
+        [keyOf(8), "no-text"],
+      ]);
+      const citing = yield* ask("citing", [CITED, keyOf(8)]);
+      expect(citing.unread).toEqual([]);
+    }).pipe(Effect.provide(layerLibrary(library))),
+  );
+
+  it.effect("reads and gives only the papers of the libraries", () => {
+    const mine = paper(2, "2020", ["a"]);
+    const inGroup = paper(5, "2018", ["e"]);
+    return Effect.gen(function* () {
+      yield* readAll([mine, inGroup]);
+      yield* settledCount(ALL);
+      const everywhere = yield* ask("citing", [CITED]);
+      expect(everywhere.found).toEqual([[[keyOf(2)], [`${keyOf(5)}g7`]]]);
+      const own = yield* ask("citing", [CITED], [1]);
+      expect(own.found).toEqual([[[keyOf(2)]]]);
+      const fromGroup = yield* ask("cited", [`${keyOf(5)}g7`]);
+      expect(fromGroup.found).toEqual([[[CITED]]]);
+      const outside = yield* ask("cited", [`${keyOf(5)}g7`], [2]);
+      expect(outside.found).toEqual([[]]);
+    }).pipe(Effect.provide(layerLibrary([mine, inGroup], FIVE_IN_A_GROUP)));
+  });
+
+  it.effect(
+    "says that ZotLit has no text of the PDFs, or that it still reads them",
+    () =>
+      Effect.gen(function* () {
+        const before = yield* ask("citing", [CITED]);
+        expect(before.state).toEqual({
+          _tag: "Unavailable",
+          reason: "pdf-text",
+        });
+        const texts = yield* PdfTexts;
+        yield* texts.library;
+        const reading = yield* ask("citing", [CITED]);
+        expect(reading.state).toEqual({ _tag: "Ready", updating: true });
+      }).pipe(Effect.provide(layerLibrary([CITES_ALL]))),
+  );
 });

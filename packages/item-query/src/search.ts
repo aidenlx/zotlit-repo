@@ -49,11 +49,16 @@ export type SearchIndexState =
   | { readonly _tag: "Building"; readonly done: number; readonly total: number }
   | {
       readonly _tag: "Unavailable";
-      readonly reason: "search-tokenizer" | "sqlite-engine" | "index";
+      /** `pdf-text`: the source keeps no text of the PDFs, so nothing here can find a citation. */
+      readonly reason:
+        | "search-tokenizer"
+        | "sqlite-engine"
+        | "index"
+        | "pdf-text";
     };
 
 export interface SearchIndexCoverage {
-  readonly index: "items" | "units" | "pages";
+  readonly index: "items" | "units" | "pages" | "citations";
   readonly state: SearchIndexState;
   readonly cut: boolean;
   /** The index read only the first words of a phrase of the search, so its rows can differ from the rows of the whole phrase. */
@@ -63,6 +68,9 @@ export interface SearchIndexCoverage {
 }
 
 export type SearchIndex = SearchIndexCoverage["index"];
+
+/** An index that a word of the search reads. */
+type WordIndex = Exclude<SearchIndex, "citations">;
 
 const COUNTED_COVERAGE: ReadonlySet<string> = new Set([
   "index",
@@ -80,7 +88,7 @@ export function countAtLeast(coverage: SearchIndexCoverage): boolean | null {
   return state._tag === "Ready" && !state.updating ? cut : null;
 }
 
-const INDEX_OF_KIND: Readonly<Record<SearchKind, SearchIndex>> = {
+const INDEX_OF_KIND: Readonly<Record<SearchKind, WordIndex>> = {
   item: "items",
   annotation: "units",
   note: "units",
@@ -88,7 +96,7 @@ const INDEX_OF_KIND: Readonly<Record<SearchKind, SearchIndex>> = {
   page: "pages",
 };
 
-export function searchIndexes(kinds: readonly SearchKind[]): SearchIndex[] {
+export function searchIndexes(kinds: readonly SearchKind[]): WordIndex[] {
   return (["items", "units", "pages"] as const).filter((index) =>
     kinds.some((kind) => INDEX_OF_KIND[kind] === index),
   );
@@ -224,6 +232,39 @@ export interface MarksRequest {
   >[];
 }
 
+/** Why a paper gives none of the papers that it cites: it has no PDF, or no page of its PDFs gave a text. */
+export type UnreadPaper = "no-pdf" | "no-text";
+
+/** The indexed keys of the items of one paper. Items with one DOI, or with a PDF of one text, are one paper. */
+export type PaperItems = readonly string[];
+
+export interface CitationsRequest {
+  /** `citing`: the papers that cite the paper. `cited`: the papers that the paper cites. */
+  readonly direction: "citing" | "cited";
+  readonly papers: readonly string[];
+  readonly libraryIDs: readonly number[];
+}
+
+export interface FoundCitations {
+  /** For each paper of the request that has some: the papers at the other end, each once. */
+  readonly papers: ReadonlyMap<string, readonly PaperItems[]>;
+  /** The papers of a request for `cited` that nothing can answer. */
+  readonly unread: ReadonlyMap<string, UnreadPaper>;
+  readonly state: SearchIndexState;
+}
+
+export const noCitations = (state: SearchIndexState): FoundCitations => ({
+  papers: new Map(),
+  unread: new Map(),
+  state,
+});
+
+/** The state of the citations at a source that keeps no text of the PDFs. */
+export const NO_PDF_TEXT: SearchIndexState = {
+  _tag: "Unavailable",
+  reason: "pdf-text",
+};
+
 export interface SearchPort {
   /** The hits of the newest window of matches of each index, and, for a search of one word, the papers that hold the whole word or that the word names as a Zotero key or as the start of a citation key, also from outside that window. The page index has no window: each PDF that matches gives its best pages. */
   readonly find: (request: SearchRequest) => Effect.Effect<FoundUnits>;
@@ -240,6 +281,9 @@ export interface SearchPort {
   readonly newestPapers: (
     limit: number,
   ) => Effect.Effect<readonly Pick<SearchHit, "itemID" | "libraryID">[] | null>;
+  readonly citations: (
+    request: CitationsRequest,
+  ) => Effect.Effect<FoundCitations>;
   /** The marks of each unit of the request, in its order. A unit that the port cannot read gives no field. */
   readonly marks: (
     request: MarksRequest,

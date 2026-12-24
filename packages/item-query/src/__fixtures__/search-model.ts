@@ -12,10 +12,13 @@ import { searchFold } from "@zotlit/shared/search-fold";
 import type { SearchGroup } from "@zotlit/shared/search-string";
 
 import type {
+  CitationsRequest,
   FieldMarks,
+  FoundCitations,
   FoundUnits,
   HitCondition,
   MatchRange,
+  PaperItems,
   SearchCursor,
   SearchField,
   SearchHit,
@@ -25,8 +28,9 @@ import type {
   SearchPort,
   SearchRequest,
   UnitMarks,
+  UnreadPaper,
 } from "#search.ts";
-import { SEARCH_KINDS, searchIndexes } from "#search.ts";
+import { NO_PDF_TEXT, noCitations, SEARCH_KINDS, searchIndexes } from "#search.ts";
 
 interface Token {
   readonly term: string;
@@ -45,7 +49,19 @@ export interface SearchUnit extends SearchHit {
   readonly fields: readonly UnitField[];
 }
 
+/** Each paper by the indexed keys of its items. */
+export interface CitationsModel {
+  /** The first item of a citing paper, then the first item of the paper that it cites. */
+  readonly cites: readonly (readonly [citing: string, cited: string])[];
+  /** The items of each paper that has more than one. */
+  readonly copies?: readonly PaperItems[];
+  readonly unread?: Readonly<Record<string, UnreadPaper>>;
+  readonly state?: SearchIndexState;
+}
+
 export interface SearchModelOptions {
+  /** Absent: the source keeps no text of the PDFs. */
+  readonly citations?: CitationsModel;
   readonly textStart?: number;
   readonly window?: number;
   readonly states?: Partial<Record<SearchIndex, SearchIndexState>>;
@@ -353,12 +369,44 @@ const KIND_ORDER: Readonly<Record<SearchKind, number>> = Object.fromEntries(
   SEARCH_KINDS.map((kind, index) => [kind, index]),
 ) as Record<SearchKind, number>;
 
+function modelCitations(
+  {
+    cites,
+    copies = [],
+    unread = {},
+    state = { _tag: "Ready", updating: false },
+  }: CitationsModel,
+  { direction, papers }: CitationsRequest,
+): FoundCitations {
+  const itemsOf = (key: string): PaperItems =>
+    copies.find((items) => items.includes(key)) ?? [key];
+  return {
+    papers: new Map(
+      papers.map((key) => [
+        key,
+        cites.flatMap(([citing, cited]) => {
+          const [near, far] =
+            direction === "citing" ? [cited, citing] : [citing, cited];
+          return itemsOf(key).includes(near) ? [itemsOf(far)] : [];
+        }),
+      ]),
+    ),
+    unread: new Map(
+      direction === "cited"
+        ? papers.flatMap((key) => (unread[key] ? [[key, unread[key]]] : []))
+        : [],
+    ),
+    state,
+  };
+}
+
 export function searchModel(
   sqlite: DatabaseSync,
   {
     textStart = TEXT_START,
     window = UNIT_WINDOW,
     states = {},
+    citations,
   }: SearchModelOptions = {},
 ): SearchPort {
   const read = (
@@ -489,6 +537,10 @@ export function searchModel(
           libraryID: Number(libraryID),
         }));
       }),
+    citations: (request) =>
+      Effect.sync(() =>
+        citations ? modelCitations(citations, request) : noCitations(NO_PDF_TEXT),
+      ),
     marks: ({ terms, units: requested }) =>
       Effect.sync(() => {
         const phrases = phrasesByKind(terms, textStart);
