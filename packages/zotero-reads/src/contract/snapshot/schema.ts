@@ -85,6 +85,13 @@ export const itemSnapshotSchema = Schema.Struct({
     filename: snapshotRootDescriptorsSchema,
     annotations: Schema.Array(snapshotRootDescriptorsSchema),
   }),
+  annotationTexts: Schema.Record(
+    Schema.String,
+    Schema.Struct({
+      text: Schema.NullOr(Schema.String),
+      comment: Schema.NullOr(Schema.String),
+    }),
+  ),
   unavailable: Schema.Array(snapshotUnavailableValueSchema),
   seed: Schema.optionalKey(Schema.UndefinedOr(queryItemSeedSchema)),
 });
