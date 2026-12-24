@@ -5,6 +5,7 @@ import { stubService } from "@zotlit/plugin-kernel/__fixtures__/service-stub.ts"
 import { ZoteroReads } from "@zotlit/zotero-reads/client/service.ts";
 import type { ZoteroReadsApi } from "@zotlit/zotero-reads/client/service.ts";
 import { DbUnavailable } from "@zotlit/zotero-reads/contract/db-unavailable.ts";
+import type { LibraryScope } from "@zotlit/zotero-reads/contract/library-scope.ts";
 import type {
   CitingPaper,
   CitingPaperCounts,
@@ -54,7 +55,7 @@ export const citing = (indexedKey: string): CitingPaper => ({
 
 export function heldCitingPapers() {
   const counting = held<
-    { readonly papers: readonly string[] },
+    { readonly scope: LibraryScope | null; readonly papers: readonly string[] },
     CitingPaperCounts
   >();
   const listing = held<{ readonly paper: string }, readonly CitingPaper[]>();

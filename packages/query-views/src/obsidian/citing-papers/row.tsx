@@ -63,7 +63,7 @@ export const HIT = cn(
 );
 
 export const LABEL = cn(
-  "zt:col-start-3 zt:row-start-1 zt:self-baseline zt:text-(length:--font-ui-smaller) zt:leading-snug zt:whitespace-nowrap zt:text-(--text-muted) zt:tabular-nums",
+  "zt:col-start-3 zt:row-start-1 zt:self-baseline zt:ps-(--zt-sv-label-gap,0px) zt:text-(length:--font-ui-smaller) zt:leading-snug zt:whitespace-nowrap zt:text-(--text-muted) zt:tabular-nums",
 );
 
 /* oxlint-disable zotlit-css/native-control-layout -- Show more takes its whole look from these utilities; row.css reverts Obsidian's button rules for it. */

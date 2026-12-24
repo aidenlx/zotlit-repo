@@ -976,7 +976,7 @@ function NoPaper({ stats: atom }: { stats: TreeModel["stats"] }) {
 }
 
 const CITING_LIST = cn(
-  "zt:-mx-(--zt-sv-row) zt:mt-(--size-2-2) zt:text-(length:--font-ui-small) zt:[--zt-sv-bar:0px] zt:[--zt-sv-row:var(--size-4-2)] zt:[--zt-sv-step:0px]",
+  "zt:-mx-(--zt-sv-row) zt:mt-(--size-2-2) zt:text-(length:--font-ui-small) zt:[--zt-sv-bar:0px] zt:[--zt-sv-label-gap:var(--size-4-2)] zt:[--zt-sv-row:var(--size-4-2)] zt:[--zt-sv-step:0px]",
 );
 
 function CitedBy({ card, itemKey }: { card: ReadingCard; itemKey: string }) {
