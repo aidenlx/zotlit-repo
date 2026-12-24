@@ -353,6 +353,20 @@ export class MarkSelection implements Disposable {
         this.#tapScrollbar(event);
       }),
     );
+    // A drag that the editor took is no scroll of the browser and no swipe of
+    // Obsidian, which listens on the window.
+    this.#surfaces.use(
+      registerDomEvent(
+        containerEl,
+        "touchmove",
+        (event) => {
+          if (!this.#dragging && !this.#deps.creation?.drawing) return;
+          event.preventDefault();
+          event.stopPropagation();
+        },
+        { passive: false },
+      ),
+    );
     this.#surfaces.use(
       registerDomEvent(containerEl, "selectstart", (event) => {
         if (this.#dragging || this.#deps.creation?.capturing)
@@ -402,6 +416,8 @@ export class MarkSelection implements Disposable {
         containerEl.doc,
         "pointerdown",
         (event) => {
+          if (this.#dragging && event.pointerId !== this.#dragging.pointerId)
+            this.#cancelDrag();
           this.#deps.creation?.press(event);
           this.#outsidePress(event);
         },

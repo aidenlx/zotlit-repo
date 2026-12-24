@@ -63,6 +63,10 @@ import type { AttachmentReads } from "#obsidian/pdf-annotation-editor/binding.ts
 import { MarkCreation } from "#obsidian/pdf-annotation-editor/creation.ts";
 import type { AnnotationCreates } from "#obsidian/pdf-annotation-editor/creation.ts";
 import type { Point } from "#obsidian/pdf-annotation-editor/hit-test.ts";
+import {
+  distance,
+  TOUCH_SLOP,
+} from "#obsidian/pdf-annotation-editor/hit-test.ts";
 import type { HostedReader } from "#obsidian/pdf-annotation-editor/hosted-reader.ts";
 import { MarkPopupHost } from "#obsidian/pdf-annotation-editor/mark-popup-host.ts";
 import { bindingResources } from "#obsidian/pdf-annotation-editor/operations.ts";
@@ -210,6 +214,10 @@ function capturingElement(touched: HTMLElement, pointerId: number) {
   return element ?? touched;
 }
 
+/**
+ * Touches as a browser does: a move of the finger that the reader does not take
+ * scrolls the page and ends the press.
+ */
 export function finger(touched: HTMLElement, pagesEl: HTMLElement) {
   new TouchManager({
     container: pagesEl,
@@ -229,15 +237,27 @@ export function finger(touched: HTMLElement, pagesEl: HTMLElement) {
         }),
       );
     };
+    const sendTouch = (type: string) =>
+      touched.dispatchEvent(
+        Object.assign(new Event(type, { bubbles: true, cancelable: true }), {
+          touches: [{ identifier: 0 }],
+          changedTouches: [{ identifier: 0 }],
+        }),
+      );
+    let swiped = false;
+    const swipe = () => (swiped = true);
     send("pointerdown", from);
-    touched.dispatchEvent(
-      Object.assign(new Event("touchstart", { bubbles: true }), {
-        touches: [{ identifier: 0 }],
-        changedTouches: [{ identifier: 0 }],
-      }),
-    );
-    send("pointermove", to);
-    send("pointerup", to);
+    sendTouch("touchstart");
+    window.addEventListener("touchmove", swipe);
+    const scrolled = distance(from, to) >= TOUCH_SLOP && sendTouch("touchmove");
+    window.removeEventListener("touchmove", swipe);
+    if (scrolled) {
+      send("pointercancel", to);
+    } else {
+      send("pointermove", to);
+      send("pointerup", to);
+    }
+    return { scrolled, swiped };
   };
 }
 
