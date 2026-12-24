@@ -21,8 +21,6 @@ export const REPO_IGNORE_PATTERNS = [
   "packages/scripts/lib/fixture/vault-plugins/**",
   // Lint test input that breaks the Effect rules on purpose.
   "packages/config/__fixtures__/effect-lint/**",
-  // Upstream pdf.js types and the build of the pdf.js fork (provenance.json).
-  "packages/pdfjs/dist/**",
 ];
 
 /** The files that a package's oxlint config skips, from the package folder. */
