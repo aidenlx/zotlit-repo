@@ -28,7 +28,7 @@ export interface CollectionCount extends ValueCount {
   readonly path: readonly string[];
 }
 
-/** The value is the citation key of the paper, or its Zotero item key when the citation key does not name it alone. */
+/** The value is a citation key that names only this paper, or else the indexed key of its first item. */
 export interface PaperCount extends ValueCount {
   readonly title: string;
   readonly creators: CreatorLine | null;
@@ -71,7 +71,6 @@ export type SearchValues =
       readonly key: "cites" | "citedby";
       readonly values: readonly PaperCount[];
       readonly cut: boolean;
-      /** The state of the citations in the PDFs, where the values come from. */
       readonly state: SearchIndexState;
     };
 

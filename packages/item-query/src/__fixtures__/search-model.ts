@@ -49,7 +49,6 @@ export interface SearchUnit extends SearchHit {
 }
 
 export interface SearchModelOptions {
-  /** Absent: the source keeps no text of the PDFs. */
   readonly citations?: CitationsModel;
   readonly textStart?: number;
   readonly window?: number;

@@ -6,11 +6,8 @@ import type {
   UnreadPaper,
 } from "#search.ts";
 
-/** Each paper by the indexed keys of its items. */
 export interface CitationsModel {
-  /** The first item of a citing paper, then the first item of the paper that it cites. */
   readonly cites: readonly (readonly [citing: string, cited: string])[];
-  /** The items of each paper that has more than one. */
   readonly copies?: readonly PaperItems[];
   readonly unread?: Readonly<Record<string, UnreadPaper>>;
   readonly state?: SearchIndexState;

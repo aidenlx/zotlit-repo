@@ -360,7 +360,6 @@ const paperFacts = Effect.fnUntraced(function* (libraries: Libraries) {
 
 const OTHER_END = { citing: "cited", cited: "citing" } as const;
 
-/** The papers at the other end of a citation of the papers that the rest leaves, each once. */
 const citedPaperValues = (
   key: "cites" | "citedby",
   direction: CitationsRequest["direction"],

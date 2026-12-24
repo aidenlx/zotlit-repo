@@ -53,7 +53,6 @@ export interface CitationValue extends Pick<
 export interface CitationValues {
   readonly of: (token: SearchToken<SearchKey>) => CitationValue | null;
   readonly coverage: SearchIndexCoverage;
-  /** The other items of the paper of each item that a condition without - finds. Null: no such condition. */
   readonly itemsOfPaper: ReadonlyMap<string, PaperItems> | null;
 }
 
@@ -66,7 +65,6 @@ function unreadOf(
   return reasons.includes("no-text") ? "no-text" : "no-pdf";
 }
 
-/** The papers of each `cites:` and `citedby:`, or null for a search with neither. */
 export const readCitationValues = Effect.fnUntraced(function* (
   tokens: readonly SearchToken<SearchKey>[],
   vocabulary: CitationVocabulary,

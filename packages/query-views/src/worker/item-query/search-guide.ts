@@ -157,9 +157,9 @@ ${keyLines(true)}
   citedby test the paper of the row. A paper with no year has no match for
   year:, and -year: keeps it. When the paths of two collections end with
   the value, such as Thesis/Methods and Review/Methods, collection:Methods
-  finds the papers of both. color finds each annotation of that color, of each type,
-  not only highlights. tag:methodology on Annotations also gives each
-  annotation of a file or a paper with the tag. The filter method
+  finds the papers of both. color finds each annotation of that color, of
+  each type, not only highlights. tag:methodology on Annotations also gives
+  each annotation of a file or a paper with the tag. The filter method
   tags.contains() tests only the tags of the row, by the exact name:
   tags.contains("methode") does not find the tag Méthode.
   With words, color and tag test each match: color:yellow figure gives the
@@ -255,8 +255,8 @@ WARNINGS
       why. A filter still reads the library, such as
       title.icontains("memory").
   unknown-search-value tells that no Target Library has a tag, a
-    collection, an author or a paper, or that Zotero does not know a type or a
-    color. The condition holds for no row, and an excluded one removes no
+    collection, an author or a paper, or that Zotero does not know a type
+    or a color. The condition holds for no row, and an excluded one removes no
     row. List the names as VALUES OF A KEY below tells; for a type or a
     color, expected lists the values. An author with no match is marked only
     when the answer has no row: with rows, a wrong name in an OR group is

@@ -48,14 +48,12 @@ export type StatusLine =
   /** The count of the unknown values that have no line of their own. */
   | { readonly kind: "unknown-more"; readonly count: number }
   | { readonly kind: "hint"; readonly hint: QuerySearch["hints"][number] }
-  /** The papers that a `cites:` or `citedby:` names, by title. */
   | {
       readonly kind: "citations";
       readonly key: CitationKey;
       readonly excluded: boolean;
       readonly titles: readonly string[];
     }
-  /** Why a `citedby:` finds nothing. */
   | {
       readonly kind: "unread";
       readonly reason: UnreadPaper;

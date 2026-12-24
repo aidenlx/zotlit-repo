@@ -60,7 +60,6 @@ export interface ResolvedSearch
   extends LoweredSearch, Omit<SearchText, "tokens"> {
   readonly conditions: readonly SearchGroup<ResolvedCondition>[];
   readonly citations: SearchIndexCoverage | null;
-  /** Null: a row is no paper, or no condition asks for one row for each paper. */
   readonly itemsOfPaper: CitationValues["itemsOfPaper"];
 }
 

@@ -64,7 +64,7 @@ export interface ItemQueryRequest {
    *
    * cites: finds the papers whose PDF cites the paper of its value, and citedby: the papers that its PDF cites. On Items, such a condition without - gives one row for a paper that is in the library more than once.
    *
-   * A condition on the paper (author, year, type, collection, cites, citedby) tests the paper of the row: the row itself on Items, and the paper of the attachment on Attachments and Annotations. With words, a color keeps or removes the annotation matches of that color (a note has no color), and a tag the matches whose unit, attachment or paper has it. With no word, the search reads no index and gives the rows of its conditions in the default order.
+   * A condition on the paper (author, year, type, collection, cites, citedby) tests the paper of the row: the row itself on Items, and the paper of the attachment on Attachments and Annotations. With words, a color keeps or removes the annotation matches of that color (a note has no color), and a tag the matches whose unit, attachment or paper has it. With no word, the search reads no index of words and gives the rows of its conditions in the default order.
    *
    * With a word in the search and no sort, the rows are in the order of relevance: a row with a match in its item record first, then a row with a match in an annotation, then a row with a match in a child note, then a row with only a match in its abstract. The sort field relevance needs a word in the search.
    *

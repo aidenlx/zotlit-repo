@@ -71,7 +71,6 @@ export interface SearchIndexCoverage {
 
 export type SearchIndex = SearchIndexCoverage["index"];
 
-/** An index that a word of the search reads. */
 type WordIndex = Exclude<SearchIndex, "citations">;
 
 const COUNTED_COVERAGE: ReadonlySet<string> = new Set([
@@ -144,7 +143,7 @@ export interface QuerySearch {
   readonly filter: string | null;
   /** The filter for from=annotations of the annotations that meet all conditions, at least one color or tag on the annotation itself and not only on its paper. Absent with a word, on Annotations, or with no color or tag that is not excluded. */
   readonly annotations?: string;
-  /** The words, or null when the search has no word. The request with this search and with filter in its filter gives the same rows and matches, but for a `cites` or `citedby` without -: only the search gives one row for a paper that Zotero has more than once. */
+  /** The words, or null when the search has no word. The request with this search and with filter in its filter gives the same rows and matches, but on Items for a `cites` or `citedby` without -: only the search gives one row for a paper that Zotero has more than once. */
   readonly rest: string | null;
   readonly hints: readonly SearchHint[];
   /** The coverage of each index that a word of the search read, then that of the citations for a search with `cites` or `citedby`. */
@@ -238,7 +237,7 @@ export interface MarksRequest {
   >[];
 }
 
-/** Why a paper gives none of the papers that it cites: it has no PDF, or no page of its PDFs gave a text. */
+/** Why ZotLit cannot tell what a paper cites: the paper has no PDF, or ZotLit has read no text in its PDFs. */
 export type UnreadPaper = "no-pdf" | "no-text";
 
 /** The indexed keys of the items of one paper. Items with one DOI, or with a PDF of one text, are one paper. */
@@ -252,9 +251,8 @@ export interface CitationsRequest {
 }
 
 export interface FoundCitations {
-  /** For each paper of the request that has some: the papers at the other end, each once. */
+  /** For each paper of the request, the papers at the other end, each once. A paper with none has an empty list or no entry. */
   readonly papers: ReadonlyMap<string, readonly PaperItems[]>;
-  /** The papers of a request for `cited` that nothing can answer. */
   readonly unread: ReadonlyMap<string, UnreadPaper>;
   readonly state: SearchIndexState;
 }
@@ -265,7 +263,6 @@ export const noCitations = (state: SearchIndexState): FoundCitations => ({
   state,
 });
 
-/** The state of the citations at a source that keeps no text of the PDFs. */
 export const NO_PDF_TEXT: SearchIndexState = {
   _tag: "Unavailable",
   reason: "pdf-text",

@@ -543,7 +543,6 @@ export const layerPdfTexts = (initial: FileReadsConfig | null): PdfTextsLayer =>
         );
       });
 
-      /** The PDFs of each paper in these Libraries, each with the text that the store has of it. */
       const pdfsByPaper = Effect.fnUntraced(function* (
         held: Store,
         client: ZoteroDatabase,

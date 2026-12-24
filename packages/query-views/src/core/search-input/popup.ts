@@ -188,7 +188,6 @@ interface PlacedText {
 }
 
 interface ValueEntry extends ValueCount {
-  /** What the row says, when it is not the value. */
   readonly label?: string;
   readonly note?: ValueNote | null;
 }

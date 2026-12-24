@@ -79,14 +79,12 @@ export const textsOfPdfsOf = (
     }),
   );
 
+/** One paper: the items with one DOI, or with a PDF of one text. */
 export interface OnePaper<T> {
-  /** The first entry of the paper in the order of the list. */
   readonly first: T;
-  /** The items of the paper. */
   readonly itemIDs: readonly number[];
 }
 
-/** One entry for each paper: items with one DOI, or with a PDF of one text, are one paper. */
 function onePerPaper<T>(
   entries: readonly T[],
   {
@@ -154,7 +152,6 @@ export function papersCiting(
   );
 }
 
-/** The papers that one paper cites, from the items that its PDFs cite. */
 export function papersCitedBy(
   paperID: number,
   {

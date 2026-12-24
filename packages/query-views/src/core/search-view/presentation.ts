@@ -34,7 +34,6 @@ export type IndexLine =
   | { readonly _tag: "Unavailable"; readonly reason: Unavailable["reason"] }
   | { readonly _tag: "Building"; readonly done: number; readonly total: number }
   | { readonly _tag: "Updating" }
-  /** The citations of a PDF that ZotLit has still to read can join. */
   | { readonly _tag: "ReadingPdfs" }
   | { readonly _tag: "Cut"; readonly cut: SearchCut };
 
@@ -82,7 +81,7 @@ const termCount = (shown: Shown) => shown.search?.terms.flat().length ?? 0;
 const lineOf = (shown: Shown | null) =>
   shown && indexLine(shownIndexes(shown), termCount(shown));
 
-/** True while a later answer can have more, and no signal of new data tells when. */
+/** True while a later answer can have more. No signal tells when the units are complete or when the search for citations ends. */
 export const asksAgain = (indexes: readonly SearchIndexCoverage[]) =>
   indexes.some(
     ({ index, state }) =>
@@ -188,7 +187,7 @@ const updating = (shown: Shown) =>
     ({ state }) => state._tag === "Ready" && state.updating,
   );
 
-/** The matches of an answer: the sum of the counts of its kinds when each index that the search read has one, else the matches of its papers when the view shows each paper; null when it shows only a part of them, or while an index that the search read updates, as the engine counts none then. */
+/** The matches of an answer: the sum of the counts of its kinds when each index that a word of the search read has one, else the matches of its papers when the view shows each paper; null when it shows only a part of them, or while an index or the citations update. */
 function matchTotal(shown: Shown): number | null {
   if (updating(shown)) return null;
   const counts = shown.search?.found ?? {};

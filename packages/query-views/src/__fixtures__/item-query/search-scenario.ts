@@ -225,7 +225,6 @@ type ItemIndexState = Effect.Success<
 export interface SearchReadsOptions {
   readonly itemSearch?: Layer.Layer<ItemSearch, never, Connection>;
   readonly itemIndex?: ItemIndexState;
-  /** Absent: the source keeps no text of the PDFs. */
   readonly citations?: CitationsModel;
   readonly tuning?: Partial<Effect.Success<typeof ItemQueryTuning>>;
 }

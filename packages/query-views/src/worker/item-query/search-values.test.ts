@@ -36,7 +36,6 @@ const CITATIONS: CitationsModel = {
   copies: [["TIE2CCCC", "UNI2CDE2"]],
 };
 
-/** TIE2AAAA has its key with another paper. TIE2CCCC and UNI2CDE2 are one paper. */
 const CITATION_KEYS = [
   ["BK2MNTH2", "marsh2014"],
   ["TIE2AAAA", "same2021"],
