@@ -24,12 +24,16 @@ import { ZoteroLocalApi } from "@zotlit/plugin-services/obsidian/zotero-local-ap
 import type { CapabilityNotice } from "./capability-notices.ts";
 import {
   allowEditingNotice,
+  blockedNotice,
   CapabilityNoticeLedger,
   decisionNotice,
   onlineAccessNotice,
 } from "./capability-notices.ts";
+import type { EditingCapability } from "./capability.ts";
 import { asksOnline } from "./capability.ts";
 import { AnnotationRepository } from "./service.ts";
+
+import { needsPermission } from "#obsidian/annot-view/card-conflict.ts";
 
 const NOTICE_DURATION = Duration.seconds(10);
 
@@ -54,6 +58,13 @@ export function noticeDuration({
   return durationMs ?? Duration.toMillis(NOTICE_DURATION);
 }
 
+export type PopupQuestion = "shown" | "after-comment" | null;
+
+const NO_PERMISSION: EditingCapability = {
+  kind: "authorization-required",
+  online: true,
+};
+
 export class CapabilityNotices extends Context.Service<
   CapabilityNotices,
   {
@@ -61,7 +72,7 @@ export class CapabilityNotices extends Context.Service<
     readonly askOnlineAccess: Effect.Effect<void, Error>;
     readonly showEditingCapability: Effect.Effect<void>;
     readonly leaveQuestionsToPopup: (
-      popupShowsQuestion: (annotationKey: string) => boolean,
+      questionInPopup: (annotationKey: string) => PopupQuestion,
     ) => Effect.Effect<void>;
     reportBlockedGesture(attachmentKey: string): Effect.Effect<void>;
   }
@@ -92,7 +103,8 @@ export function layerCapabilityNotices(
       const api = yield* ZoteroLocalApi;
       const notifier = yield* Notifier;
       const clock = yield* Clock.Clock;
-      const ledger = new CapabilityNoticeLedger(dateTimeClock(clock));
+      const now = dateTimeClock(clock);
+      const ledger = new CapabilityNoticeLedger(now);
       const run = yield* FiberSet.makeRuntime<never>();
 
       const show = Effect.fnUntraced(function* (
@@ -107,7 +119,7 @@ export function layerCapabilityNotices(
         );
       });
       let question: NoticeHandle | null = null;
-      let popupShowsQuestion = (_annotationKey: string) => false;
+      let questionInPopup = (_annotationKey: string): PopupQuestion => null;
       const openEditingSettings = Effect.sync(() =>
         ports.openEditingSettings(),
       );
@@ -158,6 +170,25 @@ export function layerCapabilityNotices(
           ledger.refresh(new Map(entries));
         }),
       );
+      const tellBlocked = Effect.fnUntraced(function* (
+        attachmentKey: string,
+        capability: EditingCapability,
+      ) {
+        const notice = ledger.blockedGesture(attachmentKey, capability);
+        if (!notice) return;
+        yield* Effect.logDebug("An edit gesture met a block").pipe(
+          Effect.annotateLogs({ attachmentKey, capability }),
+        );
+        if (!asksOnline(capability))
+          return yield* Effect.asVoid(show(notice, openEditingSettings));
+        yield* askPermission(notice);
+      });
+      const askPermission = Effect.fnUntraced(function* (
+        notice: CapabilityNotice,
+      ) {
+        if (question) yield* question.hide;
+        question = yield* show(notice, allowEditing);
+      });
       const reveal = (annotationKey: string) =>
         Effect.sync(() => ports.revealAnnotation?.(annotationKey));
       const unsentLibrary = yield* UnsentLibrary;
@@ -179,19 +210,30 @@ export function layerCapabilityNotices(
           decisionNotice({
             count: summary.questions + summary.refused,
             papers: toDecide.length,
-            paperTitle: paper.title,
+            paperTitle: paper.label,
           }),
-          ports.revealAnnotation
-            ? reveal(annotationKey)
-            : library.open({ ...paper, annotationKey }),
+          library.open({ ...paper, annotationKey }),
         );
       };
-      yield* forkEach(known, (state) => tellDecisions(state));
+      yield* forkEach(known, (state) =>
+        state.toDecide.length === 0 && (state.summary?.notAllowed ?? 0) > 0
+          ? askPermission(blockedNotice(NO_PERMISSION, now()))
+          : tellDecisions(state),
+      );
       yield* forkEach(repository.writeConflicts, (conflict) =>
         Effect.gen(function* () {
           const { annotationKey } = conflict;
           if (ports.cardShown(annotationKey)) return;
-          if (ports.online && popupShowsQuestion(annotationKey)) return;
+          if (ports.online) {
+            const inPopup = questionInPopup(annotationKey);
+            if (inPopup === "shown") return;
+            const { unsent } = yield* repository.annotationState(annotationKey);
+            if (needsPermission(unsent)) {
+              if (inPopup === null)
+                yield* tellBlocked(conflict.attachmentKey, NO_PERMISSION);
+              return;
+            }
+          }
           const notice = ledger.conflictOffScreen(annotationKey);
           if (!notice) return;
           yield* Effect.logDebug(
@@ -226,9 +268,9 @@ export function layerCapabilityNotices(
         askOnlineAccess,
         leaveQuestionsToPopup: Effect.fn(
           "CapabilityNotices.leaveQuestionsToPopup",
-        )((shows) =>
+        )((inPopup) =>
           Effect.sync(() => {
-            popupShowsQuestion = shows;
+            questionInPopup = inPopup;
           }),
         ),
         showEditingCapability: (ports.online
@@ -239,16 +281,7 @@ export function layerCapabilityNotices(
           "CapabilityNotices.reportBlockedGesture",
         )(function* (attachmentKey) {
           const capability = yield* repository.capabilityFor(attachmentKey);
-          const notice = ledger.blockedGesture(attachmentKey, capability);
-          if (!notice) return;
-          yield* Effect.logDebug("An edit gesture met a block").pipe(
-            Effect.annotateLogs({ attachmentKey, capability }),
-            withLogCategory("annotation-repository"),
-          );
-          if (!asksOnline(capability))
-            return yield* Effect.asVoid(show(notice, openEditingSettings));
-          if (question) yield* question.hide;
-          question = yield* show(notice, allowEditing);
+          yield* tellBlocked(attachmentKey, capability);
         }),
       });
     }).pipe(withLogCategory("annotation-repository")),

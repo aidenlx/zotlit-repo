@@ -1,3 +1,4 @@
+import type { PopupQuestion } from "#obsidian/annotation-repository/notices.ts";
 import { Effect } from "effect";
 import type { HoverParent } from "obsidian";
 import type { ReactNode } from "react";
@@ -63,12 +64,13 @@ export class MarkPopupHost implements Disposable {
     return hoverEl.contains(node) || hasActiveMenu(hoverEl);
   }
 
-  showsQuestion(annotationKey: string): boolean {
-    return (
-      this.#popup !== null &&
-      this.#deps.shown() &&
-      selectCanShowQuestion(current(this.#deps.surface), annotationKey)
-    );
+  question(annotationKey: string): PopupQuestion {
+    if (this.#popup === null || !this.#deps.shown()) return null;
+    const state = current(this.#deps.surface);
+    if (selectFloatingHead(state).key !== annotationKey) return null;
+    return selectCanShowQuestion(state, annotationKey)
+      ? "shown"
+      : "after-comment";
   }
 
   sync(): void {

@@ -77,9 +77,9 @@ describe("markPopupRow", () => {
     });
   });
 
-  it("shows no edit where the library source takes none", () => {
+  it("shows no edit in a group that lets this user edit nothing", () => {
     const built = row({
-      capability: { kind: "no-write-backend" },
+      capability: { kind: "read-only", reason: "group-read-only" },
       offers: { edits: false, reveal: false },
     });
 

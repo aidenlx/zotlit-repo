@@ -345,3 +345,17 @@ it("shows the cards of an Item again when the view returns to it before the next
   slow.resolve();
   expect(shownCards(view)).toEqual([cardOf("PDFBBBB1")]);
 });
+
+it("shows the PDF and the card of an annotation that a notice leads to", async () => {
+  const { view } = await openView({ cardsRead: () => Promise.resolve() });
+  await view.revealAnnotation(cardOf("PDFAAAA2"), {
+    itemKey: ITEM_A,
+    attachmentKey: "PDFAAAA2",
+  });
+  expect(view.snapshot).toMatchObject({
+    followMode: "pinned",
+    itemKey: ITEM_A,
+    selectedAttachmentKey: "PDFAAAA2",
+  });
+  expect(shownCards(view)).toEqual([cardOf("PDFAAAA2")]);
+});

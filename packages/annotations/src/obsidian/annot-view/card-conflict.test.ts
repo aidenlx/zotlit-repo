@@ -19,12 +19,12 @@ it("offers Discard alone where a lock refuses the conflict's verb", () => {
   expect(kinds(lock)).toEqual(["discard"]);
 });
 
-const REFUSED: UnsentStatus = {
+const REFUSED = {
   kind: "refused",
   refusal: { kind: "no-write-access" },
   wish: "save",
   onlyCopy: true,
-};
+} as const satisfies UnsentStatus;
 const CONFLICT = { write: "color", attempted: "red", fresh: "blue" } as const;
 
 it("asks for a decision only where the unsent change cannot go on alone", () => {
@@ -43,13 +43,15 @@ it("asks for a decision only where the unsent change cannot go on alone", () => 
 
 it("offers the permission in place of a try that cannot succeed", () => {
   const block = {
-    reason: "No permission",
+    reason: "Zotero did not accept this key",
     action: "allow-editing",
     source: "capability",
   } as const;
-  const kinds = (blocked: typeof block | null) =>
-    conflictPanel(REFUSED, blocked).actions.map(({ kind }) => kind);
+  const tooLarge = { ...REFUSED, refusal: { kind: "too-large" } } as const;
+  const kinds = (...args: Parameters<typeof conflictPanel>) =>
+    conflictPanel(...args).actions.map(({ kind }) => kind);
 
-  expect(kinds(null)).toEqual(["apply-again", "discard"]);
-  expect(kinds(block)).toEqual(["allow-editing", "discard"]);
+  expect(kinds(tooLarge)).toEqual(["apply-again", "discard"]);
+  expect(kinds(tooLarge, block)).toEqual(["allow-editing", "discard"]);
+  expect(kinds(REFUSED)).toEqual(["allow-editing", "discard"]);
 });

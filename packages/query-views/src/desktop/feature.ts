@@ -118,8 +118,8 @@ export const queryViews = extendFeature(obsidianQueryViews, {
           Layer.succeed(AnnotationViewReveal, {
             cardShown: (annotationKey) =>
               annotationCardShown(host.app, annotationKey),
-            revealAnnotation: (annotationKey) =>
-              void revealAnnotationInView(host, annotationKey),
+            revealAnnotation: (annotationKey, paper) =>
+              void revealAnnotationInView(host, annotationKey, paper),
           }),
         ),
       ),
