@@ -21,10 +21,7 @@ import { attachmentAbsPath, resolveAnnotCachePath } from "@zotlit/db/path";
 import type { AttachmentPathContext } from "@zotlit/db/path";
 import { fileUrlLink } from "@zotlit/obsidian-desktop/markdown-link.ts";
 import { creatorSummary } from "@zotlit/plugin-kernel/item-summary.ts";
-import {
-  commentToMarkdown,
-  createCommentTurndown,
-} from "@zotlit/plugin-kernel/turndown/comment.ts";
+import { commentToMarkdown } from "@zotlit/plugin-kernel/worker/annotation-comment.ts";
 import type { AttachmentImportBatch } from "@zotlit/plugin-services/desktop/attachment-import/service.ts";
 
 import { annotationCiteRefs } from "#obsidian/note-feature/annotation-citation.ts";
@@ -52,16 +49,12 @@ export function buildAnnotationResolvers(options: {
   const dataDir = options.zoteroPref.dataDir;
   const baseAttachmentPath = options.zoteroPref.baseAttachmentPath;
   const { attachmentImport } = options;
-  let commentTurndown: ReturnType<typeof createCommentTurndown> | null = null;
 
   return {
     filePath: (a) => attachmentAbsPath(a, { dataDir, baseAttachmentPath }),
     fileLink: (a, anchor) =>
       attachmentFileLink(a, { dataDir, baseAttachmentPath }, anchor),
-    commentToMarkdown: (html) => {
-      commentTurndown ??= createCommentTurndown(TurndownService);
-      return commentToMarkdown(commentTurndown, html);
-    },
+    commentToMarkdown,
     authorsShort: creatorSummary,
     annotationImageLink: (annotation) => {
       if (options.annotationImageLink)

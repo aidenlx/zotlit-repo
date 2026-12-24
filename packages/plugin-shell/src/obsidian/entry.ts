@@ -17,6 +17,8 @@ import {
 import type { Floor } from "@zotlit/plugin-kernel/worker/fills.ts";
 
 import { fillWindow } from "./floor.ts";
+import type { HostFloor } from "./host-version.ts";
+import { hostVersion, isAtFloor } from "./host-version.ts";
 import { UnloadAwarePlugin } from "./lifecycle.ts";
 
 export type ShellEntryPlugin = UnloadAwarePlugin & CliHost;
@@ -37,8 +39,9 @@ export type StartShell = (
 
 export type ShellStartTime = "onload" | "layout-ready";
 
-/** `load` gives the body once `piece` has filled the `floor` APIs that the window lacks. `belowFloor` stands in where it cannot, or where the window is below the Mobile floor. */
+/** `load` gives the body once the host is known to be at `minimum` and `piece` has filled the `floor` APIs that the window lacks. Otherwise `belowFloor` stands in. */
 export interface ShellBody {
+  readonly minimum: HostFloor;
   readonly floor: Floor;
   readonly piece: () => Promise<string>;
   readonly belowFloor: () => Promise<StartShell>;
@@ -121,8 +124,10 @@ export function shellEntry(
     }
 
     async #start(): Promise<void> {
-      const filled = await fillWindow(body.floor, body.piece);
-      const start = await (filled ? body.load() : body.belowFloor());
+      const ready =
+        isAtFloor(await hostVersion(body.minimum)) &&
+        (await fillWindow(body.floor, body.piece));
+      const start = await (ready ? body.load() : body.belowFloor());
       if (this.unloaded) return;
       this.#started = await start(this);
       if (!this.#started) return;

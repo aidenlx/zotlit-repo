@@ -16,7 +16,16 @@ import {
 } from "./below-floor.ts";
 import type { ShellEntryPlugin } from "./entry.ts";
 
-const FLOOR = { androidWebView: "149", ios: "26.2" };
+const FLOOR = {
+  minElectronVersion: "43.0.0",
+  mobileFloor: { androidWebView: "149", ios: "26.2" },
+};
+
+const WEBVIEW_AT_FLOOR = {
+  platform: "android",
+  found: "149",
+  needed: "149",
+} as const;
 
 const UA = {
   ipadAsMac:
@@ -41,23 +50,6 @@ const GUIDE = `${DOCS_SITE_URL}/docs/how-to/older-phone-or-tablet`;
 afterEach(() => {
   vi.unstubAllGlobals();
   resetMockPlatform();
-});
-
-it.each([
-  ["android", "120", "update"],
-  ["android", "149", "unexplained"],
-  ["android", null, "unexplained"],
-  ["ios", "26.1.1", "update"],
-  ["ios", "26.2", "unexplained"],
-  ["ios", "26.10", "unexplained"],
-  ["ios", null, "unexplained"],
-] as const)("compares %s %s with the floor", (platform, found, kind) => {
-  expect(belowFloorReport(platform, found, FLOOR)).toEqual({
-    kind,
-    platform,
-    found,
-    needed: platform === "android" ? "149" : "26.2",
-  });
 });
 
 it.each([
@@ -135,10 +127,7 @@ it("asks for no update at the floor and copies the details for a help request", 
   vi.stubGlobal("open", open);
   vi.stubGlobal("navigator", { clipboard: { writeText } });
   const host = { ...HOST, userAgentForSupport: UA.emulator149 };
-  const content = belowFloorNotice(
-    belowFloorReport("android", "149", FLOOR),
-    host,
-  );
+  const content = belowFloorNotice(belowFloorReport(WEBVIEW_AT_FLOOR), host);
 
   expect(content.title).toBe("ZotLit Reader could not start on this device");
   expect(content.lines).toEqual([
@@ -187,10 +176,7 @@ it("shows the details and records the failure when the copy fails", async () => 
     clipboard: { writeText: () => Promise.reject(denied) },
   });
   const host = { ...HOST, userAgentForSupport: UA.emulator149 };
-  const content = belowFloorNotice(
-    belowFloorReport("android", "149", FLOOR),
-    host,
-  );
+  const content = belowFloorNotice(belowFloorReport(WEBVIEW_AT_FLOOR), host);
   const shown = Notice.instances.length;
 
   run(content, "Copy details");

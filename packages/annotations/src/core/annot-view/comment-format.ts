@@ -1,54 +1,18 @@
-export const COMMENT_FORMATS = ["b", "i", "sub", "sup"] as const;
-export type CommentFormat = (typeof COMMENT_FORMATS)[number];
+import {
+  COMMENT_FORMATS,
+  parseComment,
+} from "@zotlit/plugin-kernel/worker/annotation-comment.ts";
+import type {
+  CommentFormat,
+  FormatSpan,
+} from "@zotlit/plugin-kernel/worker/annotation-comment.ts";
 
 export const COMMENT_TAG_SOURCE = `</?(?:${COMMENT_FORMATS.join("|")})>`;
-
-export interface FormatSpan {
-  format: CommentFormat;
-  from: number;
-  contentFrom: number;
-  contentTo: number;
-  to: number;
-}
 
 export interface CommentEdit {
   text: string;
   anchor: number;
   head: number;
-}
-
-export function parseComment(text: string): FormatSpan[] {
-  const lower = text.replaceAll(/[A-Z]/g, (letter) => letter.toLowerCase());
-  const spans: FormatSpan[] = [];
-  const walk = (from: number, to: number): void => {
-    let pos = from;
-    while (pos < to) {
-      const span = nextSpan(lower, pos, to);
-      if (!span) return;
-      spans.push(span);
-      walk(span.contentFrom, span.contentTo);
-      pos = span.to;
-    }
-  };
-  walk(0, text.length);
-  return spans;
-}
-
-function nextSpan(lower: string, from: number, to: number): FormatSpan | null {
-  const opens = COMMENT_FORMATS.map((format) => ({
-    format,
-    at: lower.indexOf(`<${format}>`, from),
-  }))
-    .filter(({ format, at }) => at >= 0 && at + format.length + 2 <= to)
-    .sort((a, b) => a.at - b.at);
-  for (const { format, at } of opens) {
-    const contentFrom = at + format.length + 2;
-    const close = lower.indexOf(`</${format}>`, contentFrom);
-    const end = close + format.length + 3;
-    if (close < 0 || end > to) continue;
-    return { format, from: at, contentFrom, contentTo: close, to: end };
-  }
-  return null;
 }
 
 export function activeFormats(
