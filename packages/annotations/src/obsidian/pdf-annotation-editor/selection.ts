@@ -270,7 +270,12 @@ export class MarkSelection implements Disposable {
   readonly #endSession: RefObject<EndTagSession | null> = { current: null };
   readonly #suggest: RefObject<HTMLElement | null> = { current: null };
   #pressed: { at: Point; touch: boolean; onScroller: boolean } | null = null;
-  #dragging: { pointerId: number; client: Point } | null = null;
+  #dragging: {
+    pointerId: number;
+    client: Point;
+    tapFrom: Point | null;
+  } | null = null;
+  #touch: Disposable | null = null;
   #pressedHandle = false;
   #pressedStroke = false;
   #dragOutPage: HTMLElement | null = null;
@@ -309,6 +314,7 @@ export class MarkSelection implements Disposable {
           this.#deps.creation?.grab(event, {
             onMark: () => this.#onMark(event),
           });
+        this.#keepTouch(event.target);
         this.#pressedStroke =
           event.button === 0 && this.#state().armed === "ink";
         this.#armDragOut(event);
@@ -342,7 +348,10 @@ export class MarkSelection implements Disposable {
           this.#deps.creation?.move(event);
           return;
         }
-        this.#dragging.client = { x: event.clientX, y: event.clientY };
+        const client = { x: event.clientX, y: event.clientY };
+        const { tapFrom } = this.#dragging;
+        if (tapFrom && distance(tapFrom, client) < TOUCH_SLOP) return;
+        this.#dragging = { ...this.#dragging, client, tapFrom: null };
         this.#propose();
       }),
     );
@@ -402,6 +411,8 @@ export class MarkSelection implements Disposable {
         containerEl.doc,
         "pointerdown",
         (event) => {
+          if (this.#dragging && event.pointerId !== this.#dragging.pointerId)
+            this.#cancelDrag();
           this.#deps.creation?.press(event);
           this.#outsidePress(event);
         },
@@ -473,6 +484,7 @@ export class MarkSelection implements Disposable {
     this.#submitAndCloseCommentEditor();
     this.#endTagSession();
     this.#disarmDragOut();
+    this.#touch?.[Symbol.dispose]();
     this.#surfaces.dispose();
     this.#rangeAsk++;
     if (this.#selectedKeys().length > 0)
@@ -502,6 +514,30 @@ export class MarkSelection implements Disposable {
         quiet: !popup,
         commenting,
       }),
+    );
+  }
+
+  get #ownsPress(): boolean {
+    return this.#dragging !== null || this.#deps.creation?.drawing === true;
+  }
+
+  /**
+   * Obsidian listens for its swipe on the window. A touch keeps sending its
+   * events to the element where it began, also after a repaint removes it.
+   */
+  #keepTouch(touched: EventTarget | null): void {
+    this.#touch?.[Symbol.dispose]();
+    this.#touch = null;
+    if (!this.#ownsPress) return;
+    this.#touch = registerDomEvent(
+      touched as HTMLElement,
+      "touchmove",
+      (event) => {
+        if (!this.#ownsPress) return;
+        event.preventDefault();
+        event.stopPropagation();
+      },
+      { passive: false },
     );
   }
 
@@ -745,9 +781,11 @@ export class MarkSelection implements Disposable {
   #holdGrip(event: PointerEvent, grip: Grip, from: PdfPoint): void {
     event.preventDefault();
     capturePress(this.#deps.pagesEl(), event);
+    const client = { x: event.clientX, y: event.clientY };
     this.#dragging = {
       pointerId: event.pointerId,
-      client: { x: event.clientX, y: event.clientY },
+      client,
+      tapFrom: event.pointerType === "touch" ? client : null,
     };
     this.#pressedHandle = grip !== "body";
     update(this.#deps.surface, beginAdjust({ grip, from }));
