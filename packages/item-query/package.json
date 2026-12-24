@@ -16,6 +16,7 @@
     "./library-page": "./src/__fixtures__/library-page.ts",
     "./rate-sweep": "./src/__fixtures__/rate-sweep.ts",
     "./cost-search": "./src/__fixtures__/cost-search.ts",
+    "./citations-model": "./src/__fixtures__/citations-model.ts",
     "./query.schema.json": "./generated/query.schema.json",
     "./diagnostic-reports.json": "./src/diagnostic-reports.json",
     "./package.json": "./package.json"

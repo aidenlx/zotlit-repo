@@ -111,6 +111,7 @@ export class ReaderSelection implements Disposable {
   #timer = 0;
   #frame = 0;
   #barHiders = 0;
+  #gestureSelected = false;
 
   constructor(deps: TextSelectionDeps) {
     this.#deps = deps;
@@ -134,6 +135,11 @@ export class ReaderSelection implements Disposable {
     on("touchmove", (event) => {
       if (this.#state.kind === "dragging" && event.cancelable)
         event.preventDefault();
+    });
+    // iOS can send the click of a long press to what the selection has opened
+    // under the finger, such as the popup that makes a highlight.
+    on("touchend", (event) => {
+      if (this.#gestureSelected && event.cancelable) event.preventDefault();
     });
     this.#followPointers(scroller.ownerDocument, signal);
   }
@@ -266,6 +272,7 @@ export class ReaderSelection implements Disposable {
   #down(event: PointerEvent): void {
     // iOS can end a touch with no event.
     this.#endGesture();
+    this.#gestureSelected = false;
     if (event.button !== 0 || event.ctrlKey) return;
     const target = event.target as Element;
     const end = this.#overlay.handleAt(target);
@@ -317,6 +324,7 @@ export class ReaderSelection implements Disposable {
   ): void {
     this.#window.clearTimeout(this.#timer);
     this.#state = state;
+    this.#gestureSelected = true;
     this.#deps.setSelected(reported);
     this.draw();
   }

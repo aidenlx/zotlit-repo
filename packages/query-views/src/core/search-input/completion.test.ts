@@ -1,6 +1,9 @@
 import type { SearchValues } from "#worker/item-query/value-counts.ts";
 import { describe, expect, it } from "vitest";
 
+import { NO_PDF_TEXT } from "@zotlit/item-query";
+import type { SearchIndexState } from "@zotlit/item-query";
+
 import type { Completion, Step } from "./completion.ts";
 import { keyStep, moved, NO_COMPLETION } from "./completion.ts";
 import { popupOf } from "./popup.ts";
@@ -12,6 +15,8 @@ const KEY_LABELS = {
   type: "item type",
   collection: "collection",
   color: "color",
+  cites: "引用",
+  citedby: "被引用",
 };
 
 const CHOICES = {
@@ -26,6 +31,16 @@ const collection = (path: string, papers: number) => ({
   value: path.split("/").at(-1)!,
   papers,
 });
+
+const cited = {
+  title: "The magical number seven",
+  creators: {
+    shortNames: ["Miller"],
+    fullNames: ["George Miller"],
+    etAl: false,
+  },
+  year: 1956,
+};
 
 const VALUES: { readonly [Key in SearchValues["key"]]: SearchValues } = {
   tag: {
@@ -67,6 +82,34 @@ const VALUES: { readonly [Key in SearchValues["key"]]: SearchValues } = {
       { value: "blue", papers: 1 },
       { value: "purple", papers: 1 },
     ],
+  },
+  cites: {
+    key: "cites",
+    cut: false,
+    state: { _tag: "Ready", updating: false },
+    values: [
+      {
+        ...cited,
+        value: "millerMagicalNumberSeven1956",
+        citationKey: "millerMagicalNumberSeven1956",
+        papers: 4,
+      },
+      {
+        ...cited,
+        title: "",
+        creators: null,
+        year: null,
+        value: "AB12CD34",
+        citationKey: null,
+        papers: 9,
+      },
+    ],
+  },
+  citedby: {
+    key: "citedby",
+    cut: false,
+    state: { _tag: "Ready", updating: false },
+    values: [],
   },
 };
 
@@ -117,7 +160,7 @@ describe("the keys of the popup", () => {
     [
       "the row that leaves out",
       "|",
-      [...Array<string>(6).fill("ArrowDown"), "Enter"],
+      [...Array<string>(8).fill("ArrowDown"), "Enter"],
       "-|",
     ],
     [
@@ -168,6 +211,24 @@ describe("the keys of the popup", () => {
       "type:book,sec|",
       ["Enter"],
       'type:"book,Book Section" |',
+    ],
+    [
+      "a paper that the person finds by its title has its citation key in the text",
+      'cites:"magical num|"',
+      ["Enter"],
+      "cites:millerMagicalNumberSeven1956 |",
+    ],
+    [
+      "a paper that the person finds by its author has its citation key in the text",
+      "cites:miller|",
+      ["Enter"],
+      "cites:millerMagicalNumberSeven1956 |",
+    ],
+    [
+      "a paper with no citation key has its item key in the text",
+      "cites:|",
+      ["Enter"],
+      "cites:AB12CD34 |",
     ],
     [
       "Escape closes the popup and leaves the text",
@@ -257,6 +318,26 @@ describe("the keys of the popup", () => {
   ])("%s", (...[, text, keys, expected]) => {
     expect(press(text, ...keys)).toBe(expected);
   });
+});
+
+it("says why the list of papers is empty while ZotLit has no text of the PDFs", () => {
+  const body = (state: SearchIndexState) => {
+    const { text, place } = moved(NO_COMPLETION, "cites:", 6);
+    return popupOf(
+      { text, place, values: { key: "cites", values: [], cut: false, state } },
+      CHOICES,
+      NO_COMPLETION,
+    )!.body;
+  };
+  expect([
+    body({ _tag: "Ready", updating: false }),
+    body({ _tag: "Ready", updating: true }),
+    body(NO_PDF_TEXT),
+  ]).toEqual([
+    { _tag: "Nothing" },
+    { _tag: "Nothing", pdfs: "reading" },
+    { _tag: "Nothing", pdfs: "no-text" },
+  ]);
 });
 
 describe("the highlight on a tag when the rows change", () => {

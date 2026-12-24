@@ -80,6 +80,8 @@ it("finds a key by its start, in the language of the person too", () => {
     type: "类型",
     collection: "分类",
     color: "颜色",
+    cites: "引用",
+    citedby: "被引用",
   };
   const keys = (marked: string) => {
     const place = at(marked);

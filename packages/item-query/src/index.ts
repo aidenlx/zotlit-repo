@@ -44,10 +44,14 @@ export {
   countAtLeast,
   foundNothing,
   ItemQuerySearch,
+  NO_PDF_TEXT,
+  noCitations,
+  paperOfItems,
   PAGE_KIND,
   SEARCH_KINDS,
   searchIndexes,
 } from "./search.ts";
+export { isCitationKey, type CitationKey } from "./citation-conditions.ts";
 export {
   isOneOfKey,
   readSearch,
@@ -61,6 +65,8 @@ export {
   SNIPPET_TEXT,
 } from "./search-schema.ts";
 export type {
+  CitationsRequest,
+  FoundCitations,
   FoundCount,
   FoundUnits,
   FieldMarks,
@@ -68,6 +74,7 @@ export type {
   MarksRequest,
   MatchRange,
   PaperNamesRequest,
+  UnreadPaper,
   SearchField,
   SearchHit,
   SearchCursor,

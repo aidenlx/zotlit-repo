@@ -1,4 +1,4 @@
-import type { TFile } from "obsidian";
+import type { App, TFile } from "obsidian";
 import { describe, expect, it } from "vitest";
 
 import { ANNOTATIONS, ATTACHMENTS, ITEMS } from "@zotlit/scripts/fixture";
@@ -40,6 +40,18 @@ const paperKeys = () =>
       (paper) => paper.dataset.searchPaper ?? "",
     ),
   );
+
+const searchShown = ({ app }: { app: App }) => {
+  const view =
+    app.workspace.getLeavesOfType("zotlit-search")[0]?.view.containerEl;
+  return {
+    text: view?.querySelector("[data-search-field]")?.textContent ?? "",
+    papers: Array.from(
+      view?.querySelectorAll<HTMLElement>("[data-search-paper]") ?? [],
+      (paper) => paper.dataset.searchPaper ?? "",
+    ).toSorted(),
+  };
+};
 
 async function searchFor(text: string): Promise<void> {
   await walk.command(run.vaultId, "zotlit:open-search-view");
@@ -147,6 +159,31 @@ describe("Search View", () => {
     await untilOnlyMarked(CITED.title);
   }, 180_000);
 
+  it("finds the papers that cite a paper that the person chooses by its title, one row for items with the same PDF, and the item that meets a condition added to the search", async () => {
+    await using cleanup = new AsyncDisposableStack();
+    cleanup.defer(closeViews);
+    const untilFound = (text: string, paper: string) =>
+      obRunUntil(run.vaultId, searchShown, undefined, {
+        ready: (shown) =>
+          shown.text.trim() === text && shown.papers.join(" ") === paper,
+        what: `only the paper ${paper} for ${text}`,
+      });
+    const search = `cites:${CITED.citationKey}`;
+
+    await searchFor("cites:");
+    await walk.type(run.vaultId, "quantitative");
+    await walk.sees(run.vaultId, {
+      sel: '[role="option"][aria-selected="true"]',
+      textIncludes: CITED.title,
+    });
+    await walk.press(run.vaultId, "Enter");
+    await untilFound(search, CITING.paper.key);
+
+    const { date, key } = CITING.copy;
+    await walk.type(run.vaultId, `year:${date}`);
+    await untilFound(`${search} year:${date}`, key);
+  }, 180_000);
+
   it("lists under a paper the annotation that meets the conditions of a search with no word, and opens it at its page", async () => {
     await using cleanup = new AsyncDisposableStack();
     cleanup.defer(closeViews);
@@ -213,27 +250,12 @@ describe("Search View", () => {
     });
     await walk.press(run.vaultId, "Enter");
     const narrow = wide.filter(wrote).toSorted();
-    await obRunUntil(
-      run.vaultId,
-      ({ app }) => {
-        const view =
-          app.workspace.getLeavesOfType("zotlit-search")[0]?.view.containerEl;
-        return {
-          text: view?.querySelector("[data-search-field]")?.textContent ?? "",
-          papers: Array.from(
-            view?.querySelectorAll<HTMLElement>("[data-search-paper]") ?? [],
-            (paper) => paper.dataset.searchPaper ?? "",
-          ).toSorted(),
-        };
-      },
-      undefined,
-      {
-        ready: ({ text, papers }) =>
-          text.trim() === `the author:${author}` &&
-          JSON.stringify(papers) === JSON.stringify(narrow),
-        what: "the papers of the completed author",
-      },
-    );
+    await obRunUntil(run.vaultId, searchShown, undefined, {
+      ready: ({ text, papers }) =>
+        text.trim() === `the author:${author}` &&
+        JSON.stringify(papers) === JSON.stringify(narrow),
+      what: "the papers of the completed author",
+    });
     expect(narrow.length).toBeGreaterThan(0);
     expect(narrow.length).toBeLessThan(wide.length);
 

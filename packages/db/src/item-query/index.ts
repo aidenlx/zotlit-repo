@@ -87,6 +87,7 @@ export {
 export { readRelationCandidateSet } from "./relation-candidates.ts";
 
 export { readUsedTagNames } from "./tag-names.ts";
+export { readNamedPapers } from "./named-papers.ts";
 export { readCreatorSweepWindow, readNamedCreators } from "./creator-names.ts";
 export { readTagValues } from "./tag-values.ts";
 export { readTaggedPapers } from "./tagged-papers.ts";

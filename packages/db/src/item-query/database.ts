@@ -150,6 +150,8 @@ export const ITEM_QUERY_READERS = [
   "tag-values",
   "tag-names",
   "tag-use",
+  "citation-key-window",
+  "named-papers",
   "tagged-paper-candidate-set",
   "max-creator-id",
   "creator-names",

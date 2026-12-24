@@ -36,6 +36,11 @@ export interface TextSelectionReport {
   readonly pinched: string | null;
   readonly tapped: string | null;
   readonly mouse: string | null;
+  readonly clickAllowedAfter: {
+    readonly longPress: boolean;
+    readonly movedEnd: boolean;
+    readonly tap: boolean;
+  };
   readonly atEdge: { readonly lastLine: boolean; readonly scrollsOn: boolean };
   readonly fromEdge: {
     readonly alongTopLine: HandleDrag;
@@ -109,8 +114,17 @@ function pointer(
   );
 }
 
+function liftAllowsClick(at: Point, id: number): boolean {
+  pointer("pointerup", at, { id });
+  const target = document.elementFromPoint(...at) ?? document.documentElement;
+  return target.dispatchEvent(
+    new TouchEvent("touchend", { bubbles: true, cancelable: true }),
+  );
+}
+
 class Hand {
   readonly #reader: PdfReader;
+  clickAllowed = false;
 
   constructor(reader: PdfReader) {
     this.#reader = reader;
@@ -131,7 +145,7 @@ class Hand {
   tap(at: Point): void {
     const id = nextPointer++;
     pointer("pointerdown", at, { id });
-    pointer("pointerup", at, { id });
+    this.clickAllowed = liftAllowsClick(at, id);
   }
 
   async press(at: Point): Promise<{
@@ -200,7 +214,7 @@ class Hand {
         await frame();
       },
       lift: async () => {
-        pointer("pointerup", at, { id });
+        this.clickAllowed = liftAllowsClick(at, id);
         await frame();
         return this.text;
       },
@@ -257,6 +271,7 @@ async function gestures() {
   const center = (text: string) => middle(boxOf(reader, 0, text));
 
   const word = await (await hand.press(center("resume"))).lift();
+  const afterLongPress = hand.clickAllowed;
   const wordAgain = await (await hand.press(center("naive"))).lift();
 
   const drag = await hand.press(center("fox and"));
@@ -272,6 +287,7 @@ async function gestures() {
   await grip.move([from[0] + last.width, from[1]]);
   const whileMovingEnd = hand.text;
   const movedEnd = await grip.lift();
+  const afterMovedEnd = hand.clickAllowed;
 
   const over = hand.hold("end");
   await over.move([from[0] - first.width - 40, from[1]]);
@@ -312,6 +328,7 @@ async function gestures() {
 
   hand.tap(center("not a"));
   const tapped = hand.text;
+  const afterTap = hand.clickAllowed;
 
   const mouse = nextPointer++;
   const by = "mouse";
@@ -363,6 +380,11 @@ async function gestures() {
     pinched,
     tapped,
     mouse: mouseText,
+    clickAllowedAfter: {
+      longPress: afterLongPress,
+      movedEnd: afterMovedEnd,
+      tap: afterTap,
+    },
     atEdge,
     nextPage: {
       text: nextPage,

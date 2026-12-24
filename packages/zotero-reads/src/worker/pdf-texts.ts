@@ -27,7 +27,12 @@ import type {
   SearchRequest,
   UnitMarks,
 } from "@zotlit/item-query";
-import { foundNothing, PAGE_KIND } from "@zotlit/item-query";
+import {
+  foundNothing,
+  NO_PDF_TEXT,
+  noCitations,
+  PAGE_KIND,
+} from "@zotlit/item-query";
 
 import type { Connection } from "./connection.ts";
 import type { ItemSearch } from "./item-search.ts";
@@ -80,6 +85,7 @@ export class PdfTexts extends Context.Service<
       readonly scope: LibraryScope | null;
       readonly paper: string;
     }) => Effect.Effect<readonly CitingPaper[], DbUnavailable>;
+    readonly citations: SearchPort["citations"];
     readonly configure: (config: ReadsConfig) => Effect.Effect<void>;
   }
 >()("zotlit/zotero-reads/PdfTexts") {}
@@ -125,13 +131,16 @@ export const layerNoPdfTexts: PdfTextsLayer = Layer.succeed(PdfTexts)(
     citingPapers: Effect.fn("PdfTexts.none.citingPapers")(() =>
       Effect.succeed([]),
     ),
+    citations: Effect.fn("PdfTexts.none.citations")(() =>
+      Effect.succeed(noCitations(NO_PDF_TEXT)),
+    ),
     configure: Effect.fn("PdfTexts.none.configure")(() => Effect.void),
   }),
 );
 
 export function searchWithPages(
   search: ItemSearch["Service"],
-  pages: Pick<PdfTexts["Service"], "find" | "marks">,
+  pages: Pick<PdfTexts["Service"], "find" | "marks" | "citations">,
 ): SearchPort {
   const withoutPages = (request: SearchRequest): SearchRequest => ({
     ...request,
@@ -154,6 +163,7 @@ export function searchWithPages(
     ),
     namedPapers: search.namedPapers,
     newestPapers: search.newestPapers,
+    citations: pages.citations,
     marks: Effect.fn("PdfTexts.search.marks")(function* ({ terms, units }) {
       const { pages: pageUnits = [], own = [] } = Object.groupBy(
         units,
