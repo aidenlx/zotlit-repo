@@ -368,6 +368,13 @@ describe("checkUtilityPrefix", () => {
     expect(check('cx("own:flex")', ".own\\:flex{display:flex}")).toEqual([]);
   });
 
+  it("reads the class names in strings, not a minified name before a colon", () => {
+    expect(
+      check("switch(e){case other:return 1}var a=b?new other:c", ""),
+    ).toEqual([]);
+    expect(check("cx(`own:p-1 ${a} other:flex`)", "")).toHaveLength(1);
+  });
+
   it("fails the style sheet and the code that hold a utility of another plugin", () => {
     expect(check("", ".other\\:flex{display:flex}")).toEqual([
       expect.stringContaining('styles.css ships "other:" utilities'),
