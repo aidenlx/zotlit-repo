@@ -390,19 +390,26 @@ async function openWithNewCard() {
   const annotations = repository();
   annotations.capabilities[PDF] = { kind: "writable" };
   annotations.lists[PDF] = listOf(PDF, [OLD]);
-  const database = { holds: [OLD], leavesOut: [] as string[] };
+  const database = {
+    holds: [OLD],
+    leavesOut: [] as string[],
+    afterRun: () => {},
+  };
   const opened = await openView({
     library: {
       repository: annotations.api,
-      run: ({ filter }) =>
-        cardsOf(
+      run: ({ filter }) => {
+        const outcome = cardsOf(
           PDF,
           database.holds.filter((key) =>
             filter?.includes(NEW)
               ? key === NEW
               : !database.leavesOut.includes(key),
           ),
-        ),
+        );
+        database.afterRun();
+        return outcome;
+      },
     },
   });
   const { view, until } = opened;
@@ -424,6 +431,16 @@ it("keeps the card of a new annotation through a change of a database that does 
   database.holds = [OLD, NEW];
   await zoteroChanged();
   expect(shownCards(view), "Zotero has stored it").toEqual([OLD, NEW]);
+});
+
+it("keeps the card of a new annotation that Zotero stores while the view reads its rows", async () => {
+  const { view, zoteroChanged, database, OLD, NEW } = await openWithNewCard();
+  database.afterRun = () => {
+    database.holds = [OLD, NEW];
+  };
+
+  await zoteroChanged();
+  expect(shownCards(view)).toEqual([OLD, NEW]);
 });
 
 it("takes out the card of a new annotation that the query leaves out once the database holds the annotation", async () => {
