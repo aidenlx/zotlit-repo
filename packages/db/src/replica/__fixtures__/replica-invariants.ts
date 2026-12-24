@@ -206,7 +206,11 @@ export function replicaDigest(db: ZoteroDatabase): Record<string, number> {
       JSON.stringify(
         db
           .all(query)
-          .map((row) => JSON.stringify(row))
+          .map((row) =>
+            JSON.stringify(row, (_, value: unknown) =>
+              typeof value === "bigint" ? String(value) : value,
+            ),
+          )
           .toSorted(),
       ),
     );

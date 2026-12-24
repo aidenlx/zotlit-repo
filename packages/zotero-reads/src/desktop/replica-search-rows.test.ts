@@ -27,6 +27,7 @@ import type {
 
 import { nodeReplicaDriver } from "./replica-driver-node.ts";
 
+import { endsRows, unpairedRows } from "#__fixtures__/ends-rows.ts";
 import { searchSource } from "#__fixtures__/full-text-search.ts";
 
 const LIBRARY = hostLibrary();
@@ -221,7 +222,7 @@ const UNIT_CHANGES = [
   }),
 ];
 
-const UNITS = `select u.kind, u.key, p.key as paper,
+const UNITS = `select u.unitID, u.kind, u.key, p.key as paper,
   (select group_concat(t.col || ':' || t.term, ' ' order by t.col, t."offset")
     from temp.unitTerms as t where t.doc = u.unitID) as terms
   from unitIndexUnits as u join items as p on p.itemID = u.parentItemID
@@ -231,9 +232,16 @@ function unitRows(db: ZoteroDatabase) {
   db.run(
     "create virtual table if not exists temp.unitTerms using fts5vocab(main, unitIndex, instance)",
   );
-  return db.all<{ kind: string; key: string; paper: string; terms: string }>(
-    UNITS,
-  );
+  const ends = endsRows((text) => db.all(text), "unit");
+  return db
+    .all<{
+      unitID: number;
+      kind: string;
+      key: string;
+      paper: string;
+      terms: string;
+    }>(UNITS)
+    .map(({ unitID, ...unit }) => ({ ...unit, ends: ends.get(unitID) }));
 }
 
 const matched = (db: ZoteroDatabase, query: string) =>
@@ -244,10 +252,22 @@ const matched = (db: ZoteroDatabase, query: string) =>
     )
     .map((row) => row.key);
 
-const searchRows = (db: ZoteroDatabase) =>
-  db.all<Record<string, unknown>>(
-    "select d.key, s.title, s.shortTitle, s.creators, s.venue, s.year from itemIndexItems as d join itemIndex as s on s.rowid = d.itemID order by d.key",
-  );
+const insideOf = (db: ZoteroDatabase, letters: string) =>
+  db
+    .all<{ key: string }>(
+      `select u.key from unitEnds join unitIndexUnits as u on u.unitID = unitEnds.rowid
+        where unitEnds match '"${letters}" *' order by u.key`,
+    )
+    .map((row) => row.key);
+
+function searchRows(db: ZoteroDatabase): Record<string, unknown>[] {
+  const ends = endsRows((text) => db.all(text), "item");
+  return db
+    .all<{ itemID: number } & Record<string, unknown>>(
+      "select d.itemID, d.key, s.title, s.shortTitle, s.creators, s.venue, s.year from itemIndexItems as d join itemIndex as s on s.rowid = d.itemID order by d.key",
+    )
+    .map(({ itemID, ...item }) => ({ ...item, ends: ends.get(itemID) }));
+}
 
 function builtReplica(wave: readonly WebApiItem[]) {
   const handle = nodeReplicaDriver(mkdtempSync(join(root, "file-")), {
@@ -297,14 +317,26 @@ function writtenRows(
     abstract: matched(db, 'abstract : "研究方法"'),
     note: matched(db, "note : harbour"),
     address: matched(db, "note : quay"),
+    inside: insideOf(db, "arbour"),
   };
+  const unpaired = (["item", "unit"] as const).flatMap((table) =>
+    unpairedRows((text) => db.all(text), table),
+  );
   followLocalSearchIndex(db, searchSource(db));
   while (db.transaction((tx) => writePendingSearchRecords(tx, 50)) > 0);
   while (writeLocalUnitStep(db) > 0);
   const recorded = searchRows(db);
   const recordedUnits = unitRows(db);
   handle.close();
-  return { written, recorded, unbuilt, units, recordedUnits, matches };
+  return {
+    written,
+    recorded,
+    unbuilt,
+    units,
+    recordedUnits,
+    matches,
+    unpaired,
+  };
 }
 
 describe.skipIf(LIBRARY === null)(
@@ -366,7 +398,9 @@ describe.skipIf(LIBRARY === null)(
         abstract: ["PAPER001"],
         note: ["NOTE0001"],
         address: [],
+        inside: ["ANNOT001", "NOTE0001"],
       });
+      expect(built.unpaired).toEqual([]);
 
       const synced = writtenRows(UNIT_CHANGES, {
         wave: UNIT_WAVE,
@@ -390,7 +424,9 @@ describe.skipIf(LIBRARY === null)(
         abstract: ["PAPER001"],
         note: [],
         address: [],
+        inside: ["PAPER002"],
       });
+      expect(synced.unpaired).toEqual([]);
     });
   },
 );

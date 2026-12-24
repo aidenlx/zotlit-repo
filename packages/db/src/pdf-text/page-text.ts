@@ -28,7 +28,7 @@ export interface PageLines {
 }
 
 /** So that a search does not wait for a whole book. */
-export const STEP_PAGES = 100;
+export const STEP_PAGES = 50;
 
 export function* mapInSteps<Page, Result>(
   pages: readonly Page[],

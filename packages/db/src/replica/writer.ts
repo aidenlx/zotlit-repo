@@ -1,4 +1,5 @@
 import type { ZoteroDatabase } from "#client/database.ts";
+import type { TextIndex } from "#search/text-index.ts";
 
 import type { Sql } from "@zotlit/sqlite";
 import { sql } from "@zotlit/sqlite";
@@ -17,7 +18,6 @@ import { collectionsToRemove } from "./sql/collectionsToRemove.sql";
 import { deleteCollections } from "./sql/deleteCollections.sql";
 import { deleteCreators } from "./sql/deleteCreators.sql";
 import { deleteItemTags } from "./sql/deleteItemTags.sql";
-import { deleteItemTexts } from "./sql/deleteItemTexts.sql";
 import { deleteMembersOf } from "./sql/deleteMembersOf.sql";
 import { deleteOtherMembers } from "./sql/deleteOtherMembers.sql";
 import { deletePendingUnder } from "./sql/deletePendingUnder.sql";
@@ -66,6 +66,12 @@ import { WAVE_SIZE, waves } from "./wave.ts";
 
 import { USER_LIBRARY_ID } from "#lib/constants.ts";
 import { zoteroActivity } from "#queries/index-items.ts";
+import {
+  deleteTexts,
+  insertTexts,
+  PAPER_TEXTS,
+  PAPER_WORDS,
+} from "#search/text-index.ts";
 import { changesWriteUnits, writeUnits } from "#search/units.ts";
 
 export type WriterMode = "build" | "delta";
@@ -143,12 +149,13 @@ interface WriterFacts {
   pendingCollections: number;
   skipped: number;
   search: boolean;
+  papers: TextIndex;
   staged: boolean;
   units: boolean;
 }
 
 function readFacts(db: ZoteroDatabase) {
-  const { foreignKeys, vocabulary, ...facts } = db.get(writerFacts())!;
+  const { foreignKeys, vocabulary, hasEnds, ...facts } = db.get(writerFacts())!;
   if (foreignKeys !== 0) {
     throw new Error(
       "The replica writer needs a connection with foreign keys off; open it with pragma foreign_keys = off",
@@ -158,6 +165,7 @@ function readFacts(db: ZoteroDatabase) {
     facts: {
       ...facts,
       search: facts.search === 1,
+      papers: hasEnds === 1 ? PAPER_TEXTS : PAPER_WORDS,
       staged: facts.staged === 1,
       units: facts.units === 1 && changesWriteUnits(db),
     } satisfies WriterFacts,
@@ -552,7 +560,7 @@ export class ReplicaWriter {
   ): Generator<void> {
     const { writtenAt } = this.#options;
     const delta = this.mode === "delta";
-    const { search } = this.#facts;
+    const { search, papers } = this.#facts;
     const itemIDs = new Map(
       db
         .all(writeItems({ libraryID, rows: json(batch.items) }))
@@ -696,9 +704,12 @@ export class ReplicaWriter {
       );
       const venue = sql`concat_ws('; ', nullif(j.value ->> 3, ''), nullif(j.value ->> 4, ''))`;
       if (delta) {
-        db.run(sql`insert into itemIndex (rowid, title, shortTitle, creators, venue, year)
-          select j.value ->> 8, j.value ->> 1, j.value ->> 2, j.value ->> 9, ${venue}, zot_year(j.value ->> 5)
-          from json_each(${text}) as j`);
+        insertTexts(
+          db,
+          papers,
+          sql`select j.value ->> 8, j.value ->> 1, j.value ->> 2, j.value ->> 9, ${venue}, zot_year(j.value ->> 5)
+          from json_each(${text}) as j`,
+        );
         yield;
         db.run(sql`insert into itemIndexItems (itemID, libraryID, key, citationKey, modified, activity)
           select j.value ->> 8, ${libraryID}, j.value ->> 0, zot_fold(j.value ->> 6), j.value ->> 7, null
@@ -752,7 +763,7 @@ export class ReplicaWriter {
     },
   ): Generator<void> {
     const delta = this.mode === "delta";
-    const { search, staged } = this.#facts;
+    const { search, papers, staged } = this.#facts;
     const doomed = { itemIDs: json(itemIDs) };
     const clear = (table: string) =>
       db.run(
@@ -793,7 +804,7 @@ export class ReplicaWriter {
         );
       yield;
       if (search) {
-        db.run(deleteItemTexts(doomed));
+        deleteTexts(db, papers, list(itemIDs));
         yield;
         clear("itemIndexItems");
         yield;

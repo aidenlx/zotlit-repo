@@ -168,6 +168,25 @@ describe.skipIf(LIBRARY === null)("the close of a first sync", () => {
     stopped.close();
   });
 
+  it("writes the word index of a file that an earlier build started with no ends table, in the close and in a later sync", () => {
+    const synced = (prepare: (db: ZoteroWriteDatabase) => void) => {
+      const { db, items, close } = builtWaves(30);
+      prepare(db);
+      drain(closeBuild(db));
+      const [edited, deleted] = items;
+      const later = new ReplicaWriter(db, "delta");
+      const data = { ...edited!.data, title: "Edited book" };
+      drain(later.wave(db, { libraryID: 1, items: [{ ...edited!, data }] }));
+      drain(later.remove(db, { libraryID: 1, items: [deleted!.key] }));
+      const rows = searchRows(db);
+      close();
+      return rows;
+    };
+    const rows = synced((db) => db.run("drop table itemEnds"));
+    expect(rows.index).toHaveLength(29);
+    expect(rows).toEqual(synced(() => undefined));
+  });
+
   it("writes the key rows of each range before the indexes of the key rows exist, and makes the indexes after the last range", () => {
     const built = builtWaves(SEARCH_RANGE + 300);
     const indexes = () =>
