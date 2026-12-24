@@ -13,6 +13,7 @@ import {
   menuAfterStillDrag,
   showMenuAtButton,
 } from "@zotlit/obsidian-kit/menu.ts";
+import { observeResize } from "@zotlit/obsidian-kit/observe-resize.ts";
 import {
   Workspace,
   workspaceTrigger,
@@ -111,6 +112,8 @@ import type { MenuItem } from "./row-menu.ts";
 import { rowMenu } from "./row-menu.ts";
 import type { SearchFound } from "./search-box.tsx";
 import { LibrarySearch } from "./search-box.tsx";
+import type { PaneSize } from "./short-pane.ts";
+import { SHORT_PANE, sizeWithoutKeyboard } from "./short-pane.ts";
 import { LibraryViewStorage } from "./storage.ts";
 import { scopeForLibrary } from "./tree-model.ts";
 
@@ -201,6 +204,7 @@ export class LibraryView extends ItemView {
   #cardEl: HTMLElement | null = null;
   #shellEl: HTMLElement | null = null;
   #columnEl: HTMLElement | null = null;
+  #columnSize: Disposable | null = null;
   #cardWidth: PaneWidth | null = null;
   #cardHeight: PaneWidth | null = null;
   #treeWidth: PaneWidth | null = null;
@@ -554,6 +558,14 @@ export class LibraryView extends ItemView {
       attr: { "data-library-column": "" },
     });
     this.#columnEl = column;
+    let size: PaneSize | undefined;
+    this.#columnSize = observeResize(column, [column], () => {
+      size = sizeWithoutKeyboard(size, {
+        width: column.clientWidth,
+        height: column.clientHeight,
+      });
+      column.toggleAttribute("data-library-short", size.height < SHORT_PANE);
+    });
     if (this.welcome) column.append(this.welcome.el);
     const shell = column.createDiv({
       cls: cn(
@@ -1155,6 +1167,8 @@ export class LibraryView extends ItemView {
   protected override async onClose(): Promise<void> {
     if (!this.#release) return;
     this.#runner[Symbol.dispose]();
+    this.#columnSize?.[Symbol.dispose]();
+    this.#columnSize = null;
     this.#cardWidth?.unload();
     this.#cardHeight?.unload();
     this.#treeWidth?.unload();
