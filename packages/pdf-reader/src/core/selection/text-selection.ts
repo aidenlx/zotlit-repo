@@ -44,6 +44,7 @@ const TOUCH_SLOP = 10;
 const MOUSE_SLOP = 3;
 const WORD_REACH_PX = 24;
 const SCROLL_EDGE = 48;
+const SCROLL_SLOP = SCROLL_EDGE / 2;
 const SCROLL_STEP = 14;
 
 const OWN_PRESS =
@@ -501,10 +502,13 @@ export class ReaderSelection implements Disposable {
     const { scroller } = this.#deps;
     const { top, bottom } = scroller.getBoundingClientRect();
     const { y } = state.movedTo;
+    const began = state.began.y;
+    const roomBelow = this.#window.innerHeight - began;
+    const slopDown = Math.min(SCROLL_SLOP, roomBelow / 2);
     const depth =
-      y > state.began.y
-        ? Math.max(0, y - (bottom - SCROLL_EDGE))
-        : Math.min(0, y - (top + SCROLL_EDGE));
+      y > began
+        ? Math.max(0, y - Math.max(bottom - SCROLL_EDGE, began + slopDown))
+        : Math.min(0, y - Math.min(top + SCROLL_EDGE, began - SCROLL_SLOP));
     if (depth === 0) return;
     this.#frame = this.#window.requestAnimationFrame(() => {
       const before = scroller.scrollTop;
