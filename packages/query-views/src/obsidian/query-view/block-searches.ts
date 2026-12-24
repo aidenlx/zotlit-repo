@@ -28,7 +28,9 @@ interface KeptSearch {
   readonly pane: WeakRef<HTMLElement>;
   readonly note: TFile;
   typed: TypedSearch;
-  place: NthBlock;
+  source: string;
+  /** Null while the block is out of the text of its editor, where an undo or a paste can bring it back. */
+  place: NthBlock | null;
 }
 
 const QUERY_BLOCK = regex("(`{3,}|~{3,})\\s*zotquery\\b.*?(\\1|$)", "gs");
@@ -50,18 +52,19 @@ export function blockPlace({
     : null;
 }
 
-/** The same source, or a new source at the same place among as many blocks. Null when the block can be gone, or when an equal block can be taken for it. */
+const hasEqual = (blocks: readonly string[], source: string): boolean =>
+  blocks.indexOf(source) !== blocks.lastIndexOf(source);
+
+/** Finds the same source, or a new source at the same place among as many blocks. An equal block can be taken for the block, so it has no sure place. */
 export function followBlock(
-  { blocks, at }: NthBlock,
+  { source, place }: Pick<KeptSearch, "source" | "place">,
   next: readonly string[],
-): number | null {
-  const source = blocks[at]!;
-  const hasEqual = (list: readonly string[]) =>
-    list.indexOf(source) !== list.lastIndexOf(source);
-  if (hasEqual(blocks) || hasEqual(next)) return null;
+): number | "gone" | "equal" {
+  if (hasEqual(place?.blocks ?? [], source) || hasEqual(next, source))
+    return "equal";
   if (next.includes(source)) return next.indexOf(source);
-  const edited = next.length === blocks.length && !blocks.includes(next[at]!);
-  return edited ? at : null;
+  if (place?.blocks.length !== next.length) return "gone";
+  return place.blocks.includes(next[place.at]!) ? "gone" : place.at;
 }
 
 /** Holds the unsaved search of each Query Block, because Obsidian makes a new block when the text of the block changes. */
@@ -83,8 +86,15 @@ export class BlockSearches {
     }
     this.#kept.delete(block);
     const { slot } = block;
-    if (typed && slot)
-      this.#kept.set(block, { ...slot, pane: new WeakRef(slot.pane), typed });
+    if (!typed || !slot) return;
+    const { pane, note, place } = slot;
+    this.#kept.set(block, {
+      pane: new WeakRef(pane),
+      note,
+      typed,
+      source: place.blocks[place.at]!,
+      place,
+    });
   }
 
   /** Keeps the search but not the block, because a block holds its whole view in memory. */
@@ -94,34 +104,51 @@ export class BlockSearches {
     if (kept) this.#kept.set({ slot: null }, kept);
   }
 
-  /** With `shown`, only that pane has the text of `blocks`. */
-  follow(note: TFile, blocks: readonly string[], shown?: HTMLElement): void {
+  /** `blocks` are those of the note, or of the one `pane`. A block that is gone can come back until the note is `saved`. */
+  follow(
+    note: TFile,
+    blocks: readonly string[],
+    { pane, saved = false }: { pane?: HTMLElement; saved?: boolean } = {},
+  ): void {
     for (const [block, kept] of this.#kept) {
-      const pane = kept.pane.deref();
-      if (kept.note !== note || (shown && pane !== shown)) continue;
+      if (kept.note !== note || (pane && kept.pane.deref() !== pane)) continue;
+      const at = followBlock(kept, blocks);
       // The pane can show only a part of the note. `take` then follows this block in the text of the pane.
       const inPane = block.slot?.place.blocks;
-      if (inPane && inPane.length < blocks.length) continue;
-      const at = followBlock(kept.place, blocks);
-      if (at !== null) {
+      if (at !== "equal" && inPane && inPane.length < blocks.length) continue;
+      if (typeof at === "number") {
+        kept.source = blocks[at]!;
         kept.place = { blocks, at };
-        continue;
-      }
-      this.#kept.delete(block);
-      block.dropSearch?.();
-      if (pane?.isConnected) this.#lost(kept.typed);
+      } else if (at === "gone" && !saved) kept.place = null;
+      else this.#drop(block, kept);
+    }
+  }
+
+  /** Live Preview gives the element of a block to an equal one below it, also when only the cursor moves into the block. */
+  dropMoved(pane: HTMLElement): void {
+    for (const [block, kept] of this.#kept) {
+      if (kept.pane.deref() !== pane) continue;
+      const { slot } = block;
+      if (!slot || !hasEqual(slot.place.blocks, kept.source)) continue;
+      if (slot.place.at !== kept.place?.at) this.#drop(block, kept);
     }
   }
 
   /** Takes the search of the block that Obsidian built again at `slot`. */
   take({ pane, note, place: { blocks, at } }: BlockSlot): TypedSearch | null {
-    this.follow(note, blocks, pane);
+    this.follow(note, blocks, { pane });
     for (const [block, kept] of this.#kept) {
       if (kept.note !== note || kept.pane.deref() !== pane) continue;
-      if (kept.place.at !== at) continue;
+      if (kept.place?.at !== at) continue;
       this.#kept.delete(block);
       return kept.typed;
     }
     return null;
+  }
+
+  #drop(block: SlottedBlock, { pane, typed }: KeptSearch): void {
+    this.#kept.delete(block);
+    block.dropSearch?.();
+    if (pane.deref()?.isConnected) this.#lost(typed);
   }
 }

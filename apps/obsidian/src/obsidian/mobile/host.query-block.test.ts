@@ -140,6 +140,7 @@ it("renders the rows of a Query Block in a note from the online library on the M
     addCommand: (command) => command,
     addRibbonIcon: () => document.createElement("div"),
     registerEditorSuggest: () => {},
+    registerEditorExtension: () => {},
     registerEvent: () => {},
     register: () => {},
     registerDomEvent: () => {},

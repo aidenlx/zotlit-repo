@@ -1,5 +1,6 @@
+import { EditorView } from "@codemirror/view";
 import type { MarkdownPostProcessorContext, Plugin, TFile } from "obsidian";
-import { MarkdownRenderChild } from "obsidian";
+import { editorInfoField, MarkdownRenderChild } from "obsidian";
 
 import { BaseNotice } from "@zotlit/obsidian-kit/notice.ts";
 import * as m from "@zotlit/plugin-messages/messages.ts";
@@ -27,7 +28,9 @@ const IN_COMMENT = ".zt-annot-comment";
 
 type QueryBlockPlugin = Pick<
   Plugin,
-  "registerEvent" | "registerMarkdownCodeBlockProcessor"
+  | "registerEditorExtension"
+  | "registerEvent"
+  | "registerMarkdownCodeBlockProcessor"
 >;
 
 export function registerQueryBlock(
@@ -37,8 +40,17 @@ export function registerQueryBlock(
   const searches = new BlockSearches(noticeLostSearch);
   plugin.registerEvent(
     deps.app.metadataCache.on("changed", (note, text) =>
-      searches.follow(note, queryBlocks(text)),
+      searches.follow(note, queryBlocks(text), { saved: true }),
     ),
+  );
+  // Each tab of the note shows the text of the editor before Obsidian saves the note, and the event above comes after the save.
+  plugin.registerEditorExtension(
+    EditorView.updateListener.of(({ docChanged, state, view }) => {
+      const note = state.field(editorInfoField, false)?.file;
+      if (docChanged && note)
+        searches.follow(note, queryBlocks(state.doc.toString()));
+      searches.dropMoved(view.scrollDOM);
+    }),
   );
   plugin.registerMarkdownCodeBlockProcessor(
     QUERY_FILE_EXTENSION,

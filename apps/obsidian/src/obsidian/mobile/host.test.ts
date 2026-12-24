@@ -248,6 +248,7 @@ it("runs the features' handles and start-up hooks of the Mobile host on its star
     registerEditorSuggest: (suggest) => {
       editorSuggests.push(suggest);
     },
+    registerEditorExtension: () => {},
     registerEvent: () => {},
     register: () => {},
     registerDomEvent: () => {},

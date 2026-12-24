@@ -43,25 +43,27 @@ describe("followBlock", () => {
     { name: "a move", from: "AB", at: 0, to: "BA", is: 1 },
     { name: "an edit", from: "AB", at: 1, to: "AX", is: 1 },
     { name: "an edit of each block", from: "AB", at: 1, to: "XY", is: 1 },
-    { name: "its removal", from: "AB", at: 0, to: "B", is: null },
+    { name: "its removal", from: "AB", at: 0, to: "B", is: "gone" },
     {
       name: "its removal with an edit of the other block",
       from: "AB",
       at: 0,
       to: "X",
-      is: null,
+      is: "gone",
     },
     {
       name: "its removal with a new block below",
       from: "AB",
       at: 0,
       to: "BX",
-      is: null,
+      is: "gone",
     },
-    { name: "a copy of it", from: "AB", at: 0, to: "AAB", is: null },
-    { name: "an edit of its copy", from: "AA", at: 1, to: "XA", is: null },
+    { name: "a copy of it", from: "AB", at: 0, to: "AAB", is: "equal" },
+    { name: "an edit of its copy", from: "AA", at: 1, to: "XA", is: "equal" },
   ])("$name: $from to $to", ({ from, at, to, is }) => {
-    expect(followBlock({ blocks: blocksOf(from), at }, blocksOf(to))).toBe(is);
+    const place = { blocks: blocksOf(from), at };
+    const kept = { source: from[at]!, place };
+    expect(followBlock(kept, blocksOf(to))).toBe(is);
   });
 });
 
@@ -148,15 +150,51 @@ describe("the unsaved searches of the query blocks", () => {
   it("go away with a removed block, before another one takes its place", () => {
     const { searches, block, lost } = keptIn();
     searches.release(block);
-    searches.follow(note, blocksOf("B"));
+    searches.follow(note, blocksOf("B"), { saved: true });
     expect(searches.take(slotOf("XB", 0))).toBeNull();
+    expect(lost).toEqual([typed]);
+  });
+
+  it.each([
+    { name: "comes back", to: "BA", at: 1, taken: typed },
+    { name: "leaves its place to another one", to: "XB", at: 0, taken: null },
+  ])(
+    "wait for the save of the note when a cut block $name",
+    ({ to, at, taken }) => {
+      const { searches, block, lost } = keptIn();
+      searches.release(block);
+      searches.follow(note, blocksOf("B"));
+      expect(searches.take(slotOf(to, at))).toBe(taken);
+      expect(lost).toEqual([]);
+      searches.follow(note, blocksOf(to), { saved: true });
+      expect(lost).toEqual(taken ? [] : [typed]);
+    },
+  );
+
+  it("go away when the element of the block moves to an equal one", () => {
+    const { searches, block, lost } = keptIn({
+      place: { blocks: blocksOf("AA"), at: 0 },
+    });
+    searches.dropMoved(pane);
+    expect(lost).toEqual([]);
+    block.slot = slotOf("AA", 1);
+    searches.dropMoved(paneOf());
+    expect(lost).toEqual([]);
+    searches.dropMoved(pane);
+    expect(block.dropSearch).toHaveBeenCalledOnce();
+    expect(lost).toEqual([typed]);
+  });
+
+  it("go away when the note gets an equal block that the pane does not show yet", () => {
+    const { searches, lost } = keptIn();
+    searches.follow(note, blocksOf("AAB"));
     expect(lost).toEqual([typed]);
   });
 
   it("go away in silence when the pane is closed", () => {
     const closed = paneOf(false);
     const { searches, lost } = keptIn({ pane: closed });
-    searches.follow(note, blocksOf("B"));
+    searches.follow(note, blocksOf("B"), { saved: true });
     expect(searches.take(slotOf("XB", 0, { pane: closed }))).toBeNull();
     expect(lost).toEqual([]);
   });
@@ -173,7 +211,7 @@ describe("the unsaved searches of the query blocks", () => {
     const { searches, block, lost } = keptIn();
     searches.release(block);
     searches.take(slotOf("B", 0, { pane: paneOf() }));
-    expect(searches.take(slotOf("AB", 0))).toBe(typed);
+    expect(searches.take(slotOf("XB", 0))).toBe(typed);
     expect(lost).toEqual([]);
   });
 });
