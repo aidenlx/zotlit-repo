@@ -51,15 +51,8 @@ import {
   CONSENTED_ACCOUNT_KEY,
   PENDING_REMOVAL_KEY,
 } from "#obsidian/library-source/consent.ts";
-import {
-  layerLibrarySource,
-  layerWebLibrarySource,
-  LIBRARY_SOURCE_KEY,
-  LibrarySource,
-  LibrarySourceActivity,
-  WEB_API_KEY_SECRET_KEY,
-  ZoteroFileSource,
-} from "#obsidian/library-source/service.ts";
+import { layerLibrarySource, layerWebLibrarySource, LibrarySource, LibrarySourceActivity, ZoteroFileSource } from "#obsidian/library-source/service.ts";
+import { LIBRARY_SOURCE_KEY, WEB_API_KEY_SECRET_KEY, WEB_API_URL_KEY } from "#obsidian/library-source/storage-keys.ts";
 import { ResourcePackPlatform } from "#obsidian/managed-binary/pack-platform.ts";
 import { PluginSettings } from "#obsidian/settings/service.ts";
 
@@ -92,7 +85,6 @@ export const replicaOf = (account = 42, locale = "en-US"): Replica => ({
   locale,
   committed: true,
 });
-export const WEB_API_URL_KEY = "zotlit-zotero-web-api-url";
 export const SECRET_NAME = "zotero-reading-key";
 
 export const SYNCED: WebSyncStatus = {

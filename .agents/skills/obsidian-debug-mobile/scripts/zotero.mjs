@@ -3,14 +3,16 @@ import { createHash } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 
+import { getWorkspaceRoot } from "@zotlit/scripts/package-roots";
 import { FAKE_FILE_HOST, FakeZoteroApi, READ_ALL_ACCESS } from "@zotlit/web-library/fake-zotero-api";
 import { redirectFileHost, startFakeFileHost, startFakeZoteroServer } from "@zotlit/web-library/fake-zotero-api/server";
 
-import { WEB_API_URL_KEY } from "../../../../apps/obsidian/src/obsidian/zotero-reads/storage-keys.ts";
+import { FILE_SYNC_SOURCE_KEY } from "@zotlit/plugin-services/core/attachment-file/file-sync.ts";
+import { LIBRARY_SOURCE_KEY, ONLINE_LIBRARY_ROOT_KEY, WEB_API_KEY_SECRET_KEY, WEB_API_URL_KEY } from "@zotlit/plugin-services/obsidian/library-source/storage-keys.ts";
 import { adb, addressThePhoneReaches, pageJson, TEST_SECRET_PREFIX } from "./phone.mjs";
 import { TEST_VAULT } from "./test-vault.mjs";
 
-const PDF = join(import.meta.dirname, "../../../../packages/scripts/lib/fixture/assets/rougier-2014/rougier-2014.pdf");
+const PDF = join(await getWorkspaceRoot(import.meta.dirname), "packages/scripts/lib/fixture/assets/rougier-2014/rougier-2014.pdf");
 const KEY = "phone0000000000000000key";
 const SECRET = TEST_SECRET_PREFIX + "zotero-key";
 
@@ -43,7 +45,7 @@ export async function serveZotero(device, api) {
     process.on("exit", () => execFileSync("adb", ["-s", device.serial, "reverse", "--remove", "tcp:" + server.port]));
   }
   const [{ url }, files] = servers;
-  const stored = { [WEB_API_URL_KEY]: url, "zotlit-zotero-web-api-key-secret": SECRET, "zotlit-library-source": "web-api", "zotlit-online-library-root": "web", "zotlit-file-sync-source": "zotero-storage" };
+  const stored = { [WEB_API_URL_KEY]: url, [WEB_API_KEY_SECRET_KEY]: SECRET, [LIBRARY_SOURCE_KEY]: "web-api", [ONLINE_LIBRARY_ROOT_KEY]: "web", [FILE_SYNC_SOURCE_KEY]: "zotero-storage" };
   await pageJson(device, `(() => {
     if (app.vault.getName() !== ${JSON.stringify(TEST_VAULT)}) throw new Error("the simulated library goes only into the vault ${TEST_VAULT}: call vault() first");
     app.secretStorage.setSecret(${JSON.stringify(SECRET)}, ${JSON.stringify(KEY)});

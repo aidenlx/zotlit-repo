@@ -1,7 +1,7 @@
 import { readFile, stat } from "node:fs/promises";
 import { join } from "node:path";
 
-import { WEB_API_URL_KEY } from "../../../../apps/obsidian/src/obsidian/zotero-reads/storage-keys.ts";
+import { WEB_API_URL_KEY } from "@zotlit/plugin-services/obsidian/library-source/storage-keys.ts";
 import { pageJson, putFiles, RESOURCE_PACK } from "./phone.mjs";
 
 export const PLUGIN_FILES = ["main.js", "manifest.json", "styles.css"];

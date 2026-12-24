@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-import { WEB_API_URL_KEY } from "../../../../apps/obsidian/src/obsidian/zotero-reads/storage-keys.ts";
+import { WEB_API_URL_KEY } from "@zotlit/plugin-services/obsidian/library-source/storage-keys.ts";
 import { BACKUP, defineBuilds, holder, keptText, putBuild, RECORD, SWAP_SECONDS } from "./builds.mjs";
 import { cli, EXIT_USAGE, fail, folderOfOpenVault, heldDevice, pageJson, RESOURCE_PACK } from "./phone.mjs";
 

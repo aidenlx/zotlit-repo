@@ -11,6 +11,7 @@ import { answerCode, startCloud } from "@zotlit/cloud-testing";
 import type { Cloud } from "@zotlit/cloud-testing";
 import * as m from "@zotlit/plugin-messages/messages.ts";
 import { FILE_SYNC_SOURCE_KEY } from "@zotlit/plugin-services/core/attachment-file/file-sync.ts";
+import { WEB_API_URL_KEY } from "@zotlit/plugin-services/obsidian/library-source/storage-keys.ts";
 import { getWorkspaceRoot } from "@zotlit/scripts/package-roots";
 import {
   FAKE_FILE_HOST,
@@ -168,7 +169,6 @@ export const IN_ZOTERO = {
 export const CUSTOM_TAB =
   "com.android.chrome/org.chromium.chrome.browser.customtabs.CustomTabActivity";
 export const OBSIDIAN = "md.obsidian/.MainActivity";
-const WEB_API_URL_KEY = "zotlit-zotero-web-api-url";
 export const SETUP_FILE = ".obsidian/plugins/zotlit/mobile-fixture-setup.json";
 
 const portOf = (origin: string) => new URL(origin).port;
