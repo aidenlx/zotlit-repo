@@ -1599,22 +1599,31 @@ export class MarkCreation implements CreationGestures, Disposable {
     if (floating.kind !== "create") return null;
     const at = this.#pointOf(floating.anchorAt, { inView: true });
     if (!at || !this.#deps.readerSelection) return at;
+    const { top, bottom } = this.#edgesOf(floating.captured);
     return {
       x: at.x,
-      y: at.y + SELECTION_HANDLE_ROOM_PX,
-      top: this.#topOf(floating.captured) - SELECTION_HANDLE_ROOM_PX,
+      y: bottom + SELECTION_HANDLE_ROOM_PX,
+      top: top - SELECTION_HANDLE_ROOM_PX,
     };
   }
 
-  #topOf({ pageIndex, rects }: SelectedText): number {
-    const tops = this.#linesOf(pageIndex, rects)?.lines.map(({ top }) => top);
-    const highest =
-      tops &&
-      this.#pointOf(
-        { pageIndex, fx: 0, fy: Math.min(...tops) },
-        { inView: false },
-      );
-    return highest?.y ?? Number.NEGATIVE_INFINITY;
+  /** An end on a page that is not drawn lies out of view. */
+  #edgesOf({ pageIndex, rects, nextPageRects }: SelectedText): {
+    top: number;
+    bottom: number;
+  } {
+    const lines = (index: number, on: SelectedText["rects"]) =>
+      this.#linesOf(index, on)?.lines ?? [];
+    const inWindow = (index: number, fy: number) =>
+      this.#pointOf({ pageIndex: index, fx: 0, fy }, { inView: false })?.y;
+    const lastPage = nextPageRects ? pageIndex + 1 : pageIndex;
+    const tops = lines(pageIndex, rects).map(({ top }) => top);
+    const bottoms = lines(lastPage, nextPageRects ?? rects).map(({ fy }) => fy);
+    return {
+      top: inWindow(pageIndex, Math.min(...tops)) ?? Number.NEGATIVE_INFINITY,
+      bottom:
+        inWindow(lastPage, Math.max(...bottoms)) ?? Number.POSITIVE_INFINITY,
+    };
   }
 
   /**

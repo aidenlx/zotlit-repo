@@ -254,6 +254,7 @@ async function reader(
     currentPage?: () => number | null;
     pagesEl?: () => HTMLElement | null;
     readerSelection?: ReaderTextSelection;
+    nextPageTop?: number;
     annotations?: AnnotationRepository["Service"];
   } = {},
 ) {
@@ -301,14 +302,21 @@ async function reader(
     page: vi.fn(async () => ({})),
     pageLabels: vi.fn(async () => ["1"]),
   };
-  const reader = await readerOverZotero(stack, {
-    containerEl,
-    page: stubService<OverlayPageView>("OverlayPageView", {
-      div: pageEl,
+  const viewOf = (div: HTMLElement) =>
+    stubService<OverlayPageView>("OverlayPageView", {
+      div,
       viewport: stubService<OverlayPageView["viewport"]>("PDFPageViewport", {
         transform: [SCALE, 0, 0, -SCALE, 0, PAGE_HEIGHT * SCALE],
       }),
-    }),
+    });
+  const nextPageEl = containerEl.createDiv();
+  const { nextPageTop } = options;
+  nextPageEl.getBoundingClientRect = () =>
+    DOMRect.fromRect({ ...PAGE_BOX, x: 0, y: nextPageTop });
+  const reader = await readerOverZotero(stack, {
+    containerEl,
+    page: viewOf(pageEl),
+    ...(nextPageTop !== undefined && { nextPage: viewOf(nextPageEl) }),
     records: [
       annotation("PUPR5FG5", "highlight", {
         pageIndex: 0,
@@ -2040,6 +2048,9 @@ it("annotates the text that the reader selected itself, and clears that selectio
   expect(selection.get()).toBeNull();
 });
 
+const line = (y: number) =>
+  [60, PAGE_HEIGHT - (y + 9) / SCALE, 300, PAGE_HEIGHT - y / SCALE] as const;
+
 it.each([
   { place: "under the text", from: 300, to: 320, end: 700 },
   { place: "above the last lines", from: 300, to: 320, end: 420 },
@@ -2051,13 +2062,6 @@ it.each([
     const height = 40;
     const selection = readerSelection();
     await using open = await reader({ readerSelection: selection });
-    const line = (y: number) =>
-      [
-        60,
-        PAGE_HEIGHT - (y + 9) / SCALE,
-        300,
-        PAGE_HEIGHT - y / SCALE,
-      ] as const;
     const text = "two lines";
     const rects = [line(from), line(to - 9)];
 
@@ -2074,6 +2078,26 @@ it.each([
     }).toEqual({ startHandle: false, endHandle: false, inView: true });
   },
 );
+
+it("keeps the popup clear of a selection end on the next page", async () => {
+  const selection = readerSelection();
+  await using open = await reader({
+    readerSelection: selection,
+    nextPageTop: 360,
+  });
+  const page = (pageIndex: number, y: number) => ({
+    pageIndex,
+    text: "a line",
+    rects: [line(y)],
+  });
+
+  selection.select({ text: "two lines", pages: [page(0, 300), page(1, 40)] });
+  await open.creation.settled;
+
+  const { y, top } = open.creation.anchor()!;
+  const place = topAroundText({ y, top: top! }, 40, { start: 0, end: 460 });
+  expect(place + 40).toBeLessThanOrEqual(300 - 44);
+});
 
 it("hides the popup while a finger moves the reader's own selection, then offers the new text", async () => {
   const selection = readerSelection();
