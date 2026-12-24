@@ -6,7 +6,7 @@ import {
   filterOperators,
   formatFilterRow,
   freshFilterRow,
-  parseAnyOf,
+  splitOrIntoRowTexts,
   parseFilterRow,
   rowOperators,
   withHeldChoice,
@@ -597,9 +597,9 @@ describe("the short forms of the search as rows", () => {
     ["(date.year == 2014 || date.year + 1 == 2016)", null],
     ["date.year == 2014", null],
   ])("reads the rows of the or %s as %j", (text, rows) => {
-    expect(parseAnyOf(text, filterFields("items", { search: true }))).toEqual(
-      rows,
-    );
+    expect(
+      splitOrIntoRowTexts(text, filterFields("items", { search: true })),
+    ).toEqual(rows);
   });
 
   it("reads a span of years with no parentheses as the between row, and writes it in parentheses", () => {

@@ -2,7 +2,7 @@ import type { FilterTree } from "@zotlit/filter-expression";
 import { topLevelParts } from "@zotlit/filter-expression";
 import {
   filterFields,
-  parseAnyOf,
+  splitOrIntoRowTexts,
 } from "@zotlit/template-workbench/core/filter-fields/index.ts";
 
 import type { QueryFileDataset } from "./query-file.ts";
@@ -15,7 +15,7 @@ export function searchRows(
   if (filter === null) return [];
   const fields = filterFields(dataset, { search: true });
   return topLevelParts(filter).map((part) => {
-    const or = parseAnyOf(part, fields);
+    const or = splitOrIntoRowTexts(part, fields);
     return or === null ? part : { or };
   });
 }

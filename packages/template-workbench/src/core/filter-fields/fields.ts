@@ -756,7 +756,7 @@ export function parseFilterRow(
 }
 
 /** The text of each row of an "or" of one field that {@link parseFilterRow} cannot read as one row, such as a year or a span of years. Null for another text. */
-export function parseAnyOf(
+export function splitOrIntoRowTexts(
   text: string,
   fields: readonly FilterField[],
 ): string[] | null {
