@@ -439,6 +439,39 @@ it.effect(
 );
 
 it.effect(
+  "numbers each answer about the access, and starts a new era only with a changed group",
+  () =>
+    Effect.gen(function* () {
+      const { answers, ports } = zoteroOf({ [KEY]: accessOf("edit") });
+      const built = yield* setup({
+        source: "web-api",
+        key: KEY,
+        onlineAccess: ports,
+      });
+      const source = yield* serviceOf(built);
+      yield* Effect.forkScoped(source.followAccess);
+      yield* syncGroups(built, source, { 7: 1 });
+      const first = yield* source.checkAccess;
+      const second = yield* source.checkAccess;
+      expect(second).toEqual({ ...first!, serial: first!.serial + 1 });
+
+      yield* syncGroups(built, source, { 7: 2 });
+      const [told] = yield* Stream.runCollect(
+        Stream.take(source.accessAnswers, 1),
+      );
+      expect(told).toEqual({
+        ...second!,
+        serial: second!.serial + 1,
+        era: second!.era + 1,
+      });
+
+      answers[KEY] = "offline";
+      const failed = yield* source.checkAccess;
+      expect(failed).toBeNull();
+    }).pipe(Effect.scoped),
+);
+
+it.effect(
   "takes the renewed key of the account when Zotero refuses the old one in a check",
   () =>
     Effect.gen(function* () {

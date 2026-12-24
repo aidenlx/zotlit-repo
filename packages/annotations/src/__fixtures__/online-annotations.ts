@@ -272,7 +272,7 @@ export const onlineRepository = Effect.fnUntraced(function* (
           ),
         ),
       });
-    }),
+    }).pipe(Effect.as(null)),
     webApi: Effect.sync(() => {
       const { apiKey } = zotero.current;
       return apiKey && { apiKey, baseUrl: zotero.api.baseUrl };

@@ -41,6 +41,14 @@ export type EditAccess =
   | { readonly kind: "known"; readonly access: OnlineAccess }
   | { readonly kind: "blocked"; readonly problem: string };
 
+export interface AccessAnswer {
+  readonly access: EditAccess;
+  /** Grows with each answer, also with an equal one. */
+  readonly serial: number;
+  /** Grows with each new key, and with each sync that has a new or changed group. */
+  readonly era: number;
+}
+
 export type SettledAccess = Exclude<EditAccess, { readonly kind: "unknown" }>;
 
 const storedAccess = Schema.decodeUnknownOption(OnlineAccess);
@@ -107,6 +115,7 @@ interface KeyFact {
   readonly key: Redacted.Redacted<string> | "stored-without-key";
   readonly access: OnlineAccess | "key-refused";
 }
+type HeldFact = KeyFact & Pick<AccessAnswer, "serial" | "era">;
 
 const isAbout = (
   { key, consentedUserID }: OpenLibrary,
@@ -151,8 +160,9 @@ export const makeOnlineAccess = Effect.fnUntraced(function* (deps: {
   {
     readonly current: Effect.Effect<EditAccess>;
     readonly changes: Stream.Stream<EditAccess>;
+    readonly answers: Stream.Stream<AccessAnswer>;
     readonly read: Effect.Effect<KeyFact | null>;
-    readonly readOrSync: Effect.Effect<KeyFact | null>;
+    readonly check: Effect.Effect<AccessAnswer | null>;
     readonly follow: Effect.Effect<void>;
     markRefused(key: OpenLibrary["key"]): Effect.Effect<void>;
   },
@@ -164,15 +174,24 @@ export const makeOnlineAccess = Effect.fnUntraced(function* (deps: {
     Effect.map((raw) => storedAccess(raw)),
     Effect.orElseSucceed(() => Option.none<OnlineAccess>()),
   );
-  const held = yield* SubscriptionRef.make<KeyFact | null>(
+  const held = yield* SubscriptionRef.make<HeldFact | null>(
     Option.getOrNull(
-      Option.map(stored, (access) => ({ key: "stored-without-key", access })),
+      Option.map(stored, (access) => ({
+        key: "stored-without-key",
+        access,
+        serial: 0,
+        era: 0,
+      })),
     ),
   );
   yield* Effect.addFinalizer(() => PubSub.shutdown(held.pubsub));
+  let era = 0;
   const hold = (next: KeyFact) =>
     Effect.andThen(
-      SubscriptionRef.set(held, next),
+      SubscriptionRef.update(held, (fact) => {
+        if (!Equal.equals(fact?.key, next.key)) era += 1;
+        return { ...next, serial: (fact?.serial ?? 0) + 1, era };
+      }),
       Effect.ignore(
         storage.save(
           ONLINE_ACCESS_KEY,
@@ -217,9 +236,29 @@ export const makeOnlineAccess = Effect.fnUntraced(function* (deps: {
     ),
     Effect.withSpan("OnlineAccess.read"),
   );
-  const readOrSync = Effect.tap(read, (fact) =>
-    fact?.access === "key-refused" ? deps.sync : Effect.void,
+  const answerOf = (
+    library: OpenLibrary,
+    fact: HeldFact | null,
+  ): AccessAnswer => ({
+    access: editAccessOf(library, fact),
+    serial: fact?.serial ?? 0,
+    era: fact?.era ?? 0,
+  });
+  const answer = Effect.zipWith(
+    deps.library,
+    SubscriptionRef.get(held),
+    (library, fact) => answerOf(library, fact),
   );
+  const answers = Stream.zipLatestWith(
+    deps.libraryChanges,
+    SubscriptionRef.changes(held),
+    (library, fact) => answerOf(library, fact),
+  ).pipe(Stream.changes);
+  const check = Effect.gen(function* () {
+    const fact = yield* read;
+    if (fact?.access === "key-refused") yield* deps.sync;
+    return fact && (yield* answer);
+  });
 
   const follow = Stream.runForEach(deps.libraryChanges, (open) =>
     Effect.gen(function* () {
@@ -237,23 +276,17 @@ export const makeOnlineAccess = Effect.fnUntraced(function* (deps: {
           : problem?._tag !== "no-access" &&
             Object.keys(groupVersions).every((id) => id in answeredGroups);
       if (fact && Equal.equals(fact.key, key) && answered) return;
+      era += 1;
       if (yield* read) answeredGroups = groupVersions;
     }),
   );
 
   return {
-    current: Effect.zipWith(
-      deps.library,
-      SubscriptionRef.get(held),
-      (library, fact) => editAccessOf(library, fact),
-    ),
-    changes: Stream.zipLatestWith(
-      deps.libraryChanges,
-      SubscriptionRef.changes(held),
-      (library, fact) => editAccessOf(library, fact),
-    ).pipe(Stream.changes),
+    current: Effect.map(answer, ({ access }) => access),
+    changes: Stream.map(answers, ({ access }) => access).pipe(Stream.changes),
+    answers,
     read,
-    readOrSync,
+    check,
     follow,
     markRefused,
   };
