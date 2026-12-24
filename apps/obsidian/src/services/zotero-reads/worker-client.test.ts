@@ -206,7 +206,7 @@ const noSearchTokenizer = stubService<SearchTokenizer["Service"]>(
   { library: Effect.succeed(null) },
 );
 
-it.effect("starts the worker with the loaded profile data directory", () =>
+it.effect("starts the worker with the loaded folders of the profile", () =>
   Effect.gen(function* () {
     const worker = yield* workerFixture();
     const started = yield* Queue.unbounded<void>();
@@ -214,7 +214,7 @@ it.effect("starts the worker with the loaded profile data directory", () =>
       Queue.offer(started, undefined).pipe(
         Effect.andThen(Effect.sleep("1 second")),
         Effect.as(
-          'user_pref("extensions.zotero.useDataDir", true);\nuser_pref("extensions.zotero.dataDir", "/research-data");',
+          'user_pref("extensions.zotero.useDataDir", true);\nuser_pref("extensions.zotero.dataDir", "/research-data");\nuser_pref("extensions.zotero.baseAttachmentPath", "/papers");',
         ),
       ),
     ).pipe(
@@ -238,6 +238,7 @@ it.effect("starts the worker with the loaded profile data directory", () =>
     const item = yield* Queue.take(worker.initial);
     expect(item).toMatchObject({
       databasePath: dbPath("/research-data"),
+      baseAttachmentPath: "/papers",
       deferOpen: true,
     });
     worker.host.layoutReady();

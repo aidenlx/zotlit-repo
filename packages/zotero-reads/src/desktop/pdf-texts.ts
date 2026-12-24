@@ -20,6 +20,7 @@ import {
   Array as Arr,
   Clock,
   Effect,
+  Equal,
   Latch,
   Layer,
   PubSub,
@@ -36,6 +37,7 @@ import { deflateRawSync, inflateRawSync } from "node:zlib";
 import type { ZoteroDatabase, ZoteroWriteDatabase } from "@zotlit/db";
 import {
   getAttachmentByKey,
+  getAttachmentsByIDs,
   getCitableItemsOf,
   getItemDisplayRefsByIDs,
   getItemIDsByKey,
@@ -49,6 +51,7 @@ import {
 } from "@zotlit/db";
 import { connectClient } from "@zotlit/db/client/node";
 import { parseItemDate } from "@zotlit/db/domain";
+import { attachmentAbsPath } from "@zotlit/db/path";
 import type {
   CitableLibrary,
   CitationPair as ItemPair,
@@ -70,6 +73,7 @@ import {
   citingPdfsOf,
   copiesOf,
   deletePdfTexts,
+  heldUntilWrite,
   holdsTexts,
   markSourceUsed,
   syncAttachments,
@@ -146,7 +150,59 @@ interface Store {
   readonly sqlite: DatabaseSync;
   readonly db: ZoteroWriteDatabase;
   readonly counts: PdfCounter;
+  readonly unread: UnreadCounter;
 }
+
+interface UnreadRequest {
+  readonly sourceID: string;
+  readonly libraryIDs: readonly number[];
+  readonly dataDir: string;
+  readonly baseAttachmentPath: string | null;
+}
+
+/**
+ * How many PDFs of the libraries are on this computer and have no text in the
+ * store. ZotLit cannot read a PDF that is only in the storage of Zotero, so a
+ * count with it would never reach 0.
+ */
+type UnreadCounter = (client: ZoteroDatabase, request: UnreadRequest) => number;
+
+const countUnread = (
+  db: ZoteroDatabase,
+  client: ZoteroDatabase,
+  { sourceID, libraryIDs, ...dirs }: UnreadRequest,
+): number => {
+  const pdfs = getPdfAttachments(client).filter(({ libraryID }) =>
+    libraryIDs.includes(libraryID),
+  );
+  const ids = pdfs.map(({ itemID }) => itemID);
+  const read = new Map(
+    textsOfPdfsOf(db, sourceID, ids).map(({ itemID, key }) => [itemID, key]),
+  );
+  const unread = pdfs.filter(({ itemID, key }) => read.get(itemID) !== key);
+  const files = getAttachmentsByIDs(
+    client,
+    unread.map(({ itemID }) => itemID),
+  );
+  return files.filter((file) => {
+    const path = attachmentAbsPath(file, dirs);
+    return path !== null && existsSync(path);
+  }).length;
+};
+
+/** An answer of a list asks for the same count one time for each page of its rows. */
+const unreadCounter = (db: ZoteroDatabase): UnreadCounter => {
+  const counted = heldUntilWrite(
+    db,
+    (client: ZoteroDatabase, request: UnreadRequest) =>
+      countUnread(db, client, request),
+  );
+  let last: UnreadRequest | null = null;
+  return (client, request) => {
+    if (last === null || !Equal.equals(last, request)) last = request;
+    return counted(client, last);
+  };
+};
 
 function openStore(config: FileReadsConfig): Store | null {
   const { searchIndex } = config;
@@ -161,7 +217,7 @@ function openStore(config: FileReadsConfig): Store | null {
     sqlite.exec(PRAGMAS);
     const db = connectClient(sqlite);
     openPdfTextStore(db, searchIndex.version);
-    return { sqlite, db, counts: pdfCounter(db) };
+    return { sqlite, db, counts: pdfCounter(db), unread: unreadCounter(db) };
   } catch (cause) {
     sqlite.close();
     throw cause;
@@ -245,8 +301,8 @@ export const layerPdfTexts = (initial: FileReadsConfig | null): PdfTextsLayer =>
       } | null = null;
       const events = yield* PubSub.unbounded<ChangeEvent>();
       let announced: { readonly textsRevision: number } | null = null;
-      /** An answer said that ZotLit reads no PDF, and no event told of a start since. */
-      let toldNoReading = false;
+      /** While ZotLit read no PDF, an answer lacked the texts of some. */
+      let answeredWithUnread = false;
       const noQuery = yield* Latch.make(true);
       let queries = 0;
 
@@ -331,8 +387,8 @@ export const layerPdfTexts = (initial: FileReadsConfig | null): PdfTextsLayer =>
       });
 
       const announceReading = Effect.suspend(() => {
-        if (!toldNoReading) return Effect.void;
-        toldNoReading = false;
+        if (!answeredWithUnread) return Effect.void;
+        answeredWithUnread = false;
         return announce;
       });
 
@@ -836,6 +892,25 @@ export const layerPdfTexts = (initial: FileReadsConfig | null): PdfTextsLayer =>
         lastCitationSearch?.client === client &&
         lastCitationSearch.textsRevision === textsRevision;
 
+      /** 0 while ZotLit reads the PDFs. */
+      const unreadPdfs = Effect.fnUntraced(function* (
+        held: Store,
+        client: ZoteroDatabase,
+        libraryIDs: readonly number[],
+      ) {
+        if (reading !== "none" || config === null) return 0;
+        const { databasePath, baseAttachmentPath = null } = config;
+        const sourceID = yield* sourceIDOf(client);
+        return yield* onStore(held, () =>
+          held.unread(client, {
+            sourceID,
+            libraryIDs,
+            dataDir: dirname(databasePath),
+            baseAttachmentPath,
+          }),
+        );
+      });
+
       const citations = Effect.fnUntraced(function* ({
         direction,
         papers,
@@ -847,7 +922,7 @@ export const layerPdfTexts = (initial: FileReadsConfig | null): PdfTextsLayer =>
       > {
         const held = yield* madeStore;
         const noText = () => {
-          toldNoReading = true;
+          answeredWithUnread = true;
           return noCitations(NO_PDF_TEXT);
         };
         if (held === null) return noText();
@@ -860,7 +935,10 @@ export const layerPdfTexts = (initial: FileReadsConfig | null): PdfTextsLayer =>
         }
         // Before the papers: a search for citations that ends between the two must not make an old answer look complete.
         const updating = !citationsSettled(client);
-        if (reading === "none" && !updating) toldNoReading = true;
+        const notRead = updating
+          ? 0
+          : yield* unreadPdfs(held, client, libraryIDs);
+        if (notRead > 0) answeredWithUnread = true;
         const request = { papers, libraryIDs };
         const {
           found,
@@ -896,7 +974,13 @@ export const layerPdfTexts = (initial: FileReadsConfig | null): PdfTextsLayer =>
             ]),
           ),
           unread,
-          state: { _tag: "Ready", updating },
+          state: {
+            _tag: "Ready",
+            updating,
+            // What a paper cites depends on its own PDFs alone, and `unread` tells of them.
+            ...(direction === "citing" &&
+              notRead > 0 && { unreadPdfs: notRead }),
+          },
         };
       }, Effect.scoped);
 
@@ -919,6 +1003,7 @@ export const layerPdfTexts = (initial: FileReadsConfig | null): PdfTextsLayer =>
             Array.from(citing, ([key, { length }]) => [key, length]),
           ),
           settled,
+          unreadPdfs: yield* unreadPdfs(held, client, libraryIDs),
         };
       }, Effect.scoped);
 

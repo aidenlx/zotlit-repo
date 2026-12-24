@@ -137,6 +137,9 @@ export const readCitationValues = Effect.fnUntraced(function* (
       state:
         states.find(({ _tag }) => _tag === "Unavailable") ??
         states.find((state) => state._tag === "Ready" && state.updating) ??
+        states.find(
+          (state) => state._tag === "Ready" && state.unreadPdfs !== undefined,
+        ) ??
         states[0]!,
       cut: false,
     },

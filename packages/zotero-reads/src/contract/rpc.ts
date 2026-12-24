@@ -465,6 +465,8 @@ export const FileReadsConfigSchema = Schema.Struct({
   source: Schema.optionalKey(Schema.Literal("file")),
   databasePath: Schema.String,
   sourceId: Schema.optionalKey(Schema.NullOr(Schema.String)),
+  /** The base directory of Zotero for linked files. */
+  baseAttachmentPath: Schema.optionalKey(Schema.NullOr(Schema.String)),
   readMode: Schema.Literals(["auto", "reflink", "copy", "immutable"]),
   autoRefresh: Schema.Boolean,
   searchIndex: Schema.optionalKey(
@@ -703,6 +705,8 @@ const CitingPaperCountsSchema = Schema.Struct({
   counts: Schema.ReadonlyMap(Schema.String, Schema.Int),
   /** False while a PDF waits for its text, or for the search for citations in it. */
   settled: Schema.Boolean,
+  /** While the reading of PDFs is off, the PDFs of the scope that are on this computer and have no text yet: each can add to the counts. */
+  unreadPdfs: Schema.Int,
 });
 export type CitingPaperCounts = typeof CitingPaperCountsSchema.Type;
 

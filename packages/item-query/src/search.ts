@@ -47,6 +47,8 @@ export type SearchIndexState =
       readonly _tag: "Ready";
       /** True: this index can lack changes of its source, because the source writes them now or because the last update of the index failed. A later read can find more. */
       readonly updating: boolean;
+      /** Only of the citations: the PDFs of the libraries that are on this computer and that ZotLit does not read, because the reading of PDFs is off. Each can have more citations. Absent: none. */
+      readonly unreadPdfs?: number;
     }
   | { readonly _tag: "Building"; readonly done: number; readonly total: number }
   | {

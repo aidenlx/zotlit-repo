@@ -24,6 +24,6 @@ export interface SearchSurface {
   paperMenu(paper: Paper, trigger: HTMLElement, event: MouseEvent | null): void;
   paperHref(paper: Paper): string | null;
   hitHref(paper: Paper, hit: Hit): string | null;
-  openSetting(row: string): void;
+  readonly openSetting: (row: string) => void;
   focusSearch(): void;
 }

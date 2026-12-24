@@ -43,6 +43,7 @@ import type { HistorySurface } from "@zotlit/annotations/obsidian/annotation-rep
 import type { HistoryDirection } from "@zotlit/annotations/obsidian/annotation-repository/service.ts";
 import type { TargetOpenGesture } from "@zotlit/annotations/obsidian/attachment-open/actions.ts";
 import { viewTargetOpener } from "@zotlit/annotations/obsidian/attachment-open/view-opener.ts";
+import type { PdfTextState } from "@zotlit/annotations/obsidian/pdf-text/service.ts";
 import type { NameDictionary, QueryContext } from "@zotlit/item-query";
 import { Notice } from "@zotlit/obsidian-kit/components/notice.tsx";
 import {
@@ -87,6 +88,8 @@ import type { LibraryScope } from "@zotlit/zotero-reads/contract/library-scope.t
 import type { QueryRowsUnread } from "./atoms.ts";
 import { makeRunQueryCommand, readEveryRow } from "./atoms.ts";
 import { CardsLayout } from "./cards-layout.tsx";
+import type { PdfReadingDeps } from "./coverage-text.tsx";
+import { CoverageText, useNoReading } from "./coverage-text.tsx";
 import type { QueryViewRevision } from "./datasets.ts";
 import { datasetSpec, grouping, revisionAffectsRows } from "./datasets.ts";
 import { DelayedAction } from "./delayed-action.ts";
@@ -206,6 +209,8 @@ export interface QueryViewDeps extends AnnotationsLayoutDeps {
   nearScreen: (el: HTMLElement, near: () => void) => () => void;
   literatureNotes: LiteratureNotes;
   files: QueryFiles;
+  pdfTexts: Atom.Atom<PdfTextState | null>;
+  openSetting: (row: string) => void;
 }
 
 export interface QueryViewHost {
@@ -488,6 +493,10 @@ export class QueryView extends Component implements HistorySurface {
     const attachmentKey = this.historyAttachment;
     if (attachmentKey !== null)
       this.#layout.stepHistory(direction, attachmentKey);
+  }
+
+  get pdfReading(): PdfReadingDeps {
+    return this.#deps;
   }
 
   get tableDeps(): {
@@ -1319,9 +1328,10 @@ function Warnings({ view }: { view: QueryView }) {
   );
   const search = useQueryViewState(view, (s) => s.results?.search?.search);
   const citations = useQueryViewState(view, (s) => s.results?.citations);
+  const noReading = useNoReading(view.pdfReading);
   const coverage =
-    (search ? searchCoverageNote(search) : null) ??
-    (citations ? citingCountNote(citations) : null);
+    (search ? searchCoverageNote({ ...search, noReading }) : null) ??
+    (citations ? citingCountNote(citations, noReading) : null);
   if (
     warnings.length === 0 &&
     textWarnings.length === 0 &&
@@ -1359,7 +1369,10 @@ function Warnings({ view }: { view: QueryView }) {
           className="zt:mx-3 zt:mt-2 zt:mb-0"
           data-query-search-coverage={coverage.kind}
         >
-          {coverage.text}
+          <CoverageText
+            note={coverage}
+            openSetting={view.pdfReading.openSetting}
+          />
         </Notice>
       )}
       {warnings.map((warning) => (
