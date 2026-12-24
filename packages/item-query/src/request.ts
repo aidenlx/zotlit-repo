@@ -54,7 +54,7 @@ export interface ItemQueryRequest {
   readonly libraries: readonly TargetLibrary[];
   readonly filter?: string | undefined;
   /**
-   * One search text: words, "quoted phrases", and words with - before them, which the search excludes, and conditions: tag:, author:, year:, type:, collection: and color:, with - before one to exclude it.
+   * One search text: words, "quoted phrases", and words with - before them, which the search excludes, and conditions: tag:, author:, year:, type:, collection:, color:, cites: and citedby:, with - before one to exclude it.
    *
    * OR in capitals, as a word of its own, joins the two words or the two conditions of one key beside it: author:Posner memory OR attention. Parentheses with an OR inside them or beside them hold one such group: (memory OR attention). Each other parenthesis is a part of its word. An OR with no term on one side is read as nothing. An OR between a word and a condition, between conditions of two keys or next to a term with -, parentheses that hold more than one group or that are in other parentheses with an OR, and - before parentheses are request errors.
    *
@@ -62,7 +62,9 @@ export interface ItemQueryRequest {
    *
    * A row is in the answer when the row or a unit below it matched and the filter holds. On Items, these units are the item record, its abstract, its child notes, and the annotations of its attachments. On Annotations, the unit is the annotation. On Attachments, the units are the annotations of the attachment. The rows are the rows of the dataset without a search: a match below an item in the trash gives no row.
    *
-   * A condition on the paper (author, year, type, collection) tests the paper of the row: the row itself on Items, and the paper of the attachment on Attachments and Annotations. With words, a color keeps or removes the annotation matches of that color (a note has no color), and a tag the matches whose unit, attachment or paper has it. With no word, the search reads no index and gives the rows of its conditions in the default order.
+   * cites: finds the papers whose PDF cites the paper of its value, and citedby: the papers that its PDF cites. On Items, such a condition without - gives one row for a paper that is in the library more than once.
+   *
+   * A condition on the paper (author, year, type, collection, cites, citedby) tests the paper of the row: the row itself on Items, and the paper of the attachment on Attachments and Annotations. With words, a color keeps or removes the annotation matches of that color (a note has no color), and a tag the matches whose unit, attachment or paper has it. With no word, the search reads no index and gives the rows of its conditions in the default order.
    *
    * With a word in the search and no sort, the rows are in the order of relevance: a row with a match in its item record first, then a row with a match in an annotation, then a row with a match in a child note, then a row with only a match in its abstract. The sort field relevance needs a word in the search.
    *

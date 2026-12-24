@@ -9,6 +9,7 @@ import type { NodeDatabaseClient } from "@zotlit/db/client/node";
 import { ItemQueryDatabase } from "@zotlit/db/item-query";
 import { followLocalSearchIndex, writeLocalSearchStep, writeLocalUnitStep } from "@zotlit/db/search";
 import type {
+  CitationsRequest,
   ItemQueryRequest,
   QueryDataset,
   QueryResult,
@@ -20,6 +21,8 @@ import {
   ItemQueryTuning,
   ITEMS,
 } from "@zotlit/item-query";
+import type { CitationsModel } from "@zotlit/item-query/citations-model";
+import { modelCitations } from "@zotlit/item-query/citations-model";
 import { cannotFail } from "@zotlit/shared/cannot-fail";
 import {
   FIXTURE_LIBRARY,
@@ -222,6 +225,8 @@ type ItemIndexState = Effect.Success<
 export interface SearchReadsOptions {
   readonly itemSearch?: Layer.Layer<ItemSearch, never, Connection>;
   readonly itemIndex?: ItemIndexState;
+  /** Absent: the source keeps no text of the PDFs. */
+  readonly citations?: CitationsModel;
   readonly tuning?: Partial<Effect.Success<typeof ItemQueryTuning>>;
 }
 
@@ -230,7 +235,7 @@ const VAULT = { name: "Research", path: "/vaults/research" };
 
 export const searchReads = Effect.fnUntraced(function* (
   db: NodeDatabaseClient,
-  { itemSearch, itemIndex, tuning }: SearchReadsOptions = {},
+  { itemSearch, itemIndex, tuning, citations }: SearchReadsOptions = {},
 ): Effect.fn.Return<SearchReads, never, Scope.Scope> {
   const pending = new Map<string, (ask: SearchReads["run"]) => Effect.Effect<void>>();
   const runner: QueryJobRunner = {
@@ -240,6 +245,10 @@ export const searchReads = Effect.fnUntraced(function* (
         const search = read.search;
         const port = search && {
           ...search,
+          ...(citations && {
+            citations: (request: CitationsRequest) =>
+              Effect.sync(() => modelCitations(citations, request)),
+          }),
           find: (request: PortRequest) =>
             Effect.suspend(() => {
               asked.push(request);

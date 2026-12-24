@@ -10,7 +10,7 @@ import { connectClient } from "@zotlit/db/client/node";
 import type { NodeDatabaseClient } from "@zotlit/db/client/node";
 import { formatIndexedKey } from "@zotlit/zotero-types/keys";
 
-import type { CitationsModel } from "./__fixtures__/search-model.ts";
+import type { CitationsModel } from "./__fixtures__/citations-model.ts";
 import { searchModel } from "./__fixtures__/search-model.ts";
 import { runEffect } from "./__fixtures__/test-helpers.ts";
 import type {

@@ -5,6 +5,7 @@ import { Context, Effect, Layer } from "effect";
 
 import type { SearchKind } from "@zotlit/item-query";
 import { ITEMS } from "@zotlit/item-query";
+import type { CitationsModel } from "@zotlit/item-query/citations-model";
 import type { SearchKey } from "@zotlit/shared/search-string";
 import { SEARCH_KEYS } from "@zotlit/shared/search-string";
 
@@ -24,6 +25,26 @@ class Reads extends Context.Service<Reads, SearchReads>()(
   "zotlit/query-views/SearchValuesReads",
 ) {}
 
+const CITATIONS: CitationsModel = {
+  cites: [
+    ["ART2FULL", "BK2MNTH2"],
+    ["CNF2TEXT", "BK2MNTH2"],
+    ["ART2FULL", "TIE2AAAA"],
+    ["RPT2NDTE", "TIE2AAAA"],
+    ["ART2FULL", "TIE2CCCC"],
+  ],
+  copies: [["TIE2CCCC", "UNI2CDE2"]],
+};
+
+/** TIE2AAAA has its key with another paper. TIE2CCCC and UNI2CDE2 are one paper. */
+const CITATION_KEYS = [
+  ["BK2MNTH2", "marsh2014"],
+  ["TIE2AAAA", "same2021"],
+  ["TIE2BBBB", "same2021"],
+  ["TIE2CCCC", "copies2020"],
+  ["UNI2CDE2", "copies2020"],
+] as const;
+
 const scenario = Layer.effect(Reads)(
   Effect.gen(function* () {
     const { db, sqlite } = yield* Effect.acquireDisposable(
@@ -32,7 +53,13 @@ const scenario = Layer.effect(Reads)(
     sqlite.exec(`insert into tags (name) values ('24" map');
       insert into itemTags (itemID, tagID, type)
         select itemID, last_insert_rowid(), 0 from items where key = 'BK2MNTH2'`);
-    return yield* searchReads(db);
+    for (const [key, citationKey] of CITATION_KEYS)
+      sqlite.exec(`insert or ignore into itemDataValues (value) values ('${citationKey}');
+        insert into itemData (itemID, fieldID, valueID)
+          select i.itemID, f.fieldID, v.valueID
+          from items as i, fieldsCombined as f, itemDataValues as v
+          where i.key = '${key}' and f.fieldName = 'citationKey' and v.value = '${citationKey}'`);
+    return yield* searchReads(db, { citations: CITATIONS });
   }),
 );
 
@@ -60,6 +87,17 @@ const offered = Effect.fnUntraced(function* (
     ),
   );
   return entriesOf(answeredResult(answer));
+});
+
+const papersNamed = Effect.fnUntraced(function* (typed: string) {
+  const { run } = yield* Reads;
+  const answer = yield* run(
+    readSearchValues(
+      { key: "cites", search: null, typed },
+      SCENARIO_SEARCH_LIBRARIES,
+    ),
+  );
+  return entriesOf(answeredResult(answer)).map(([value]) => value);
 });
 
 const LIBRARY_VALUES: { readonly [Key in SearchKey]: [string, number][] } = {
@@ -104,6 +142,16 @@ const LIBRARY_VALUES: { readonly [Key in SearchKey]: [string, number][] } = {
     ["Methods", 4],
   ],
   color: [["yellow", 2]],
+  cites: [
+    ["TIE2AAAA", 2],
+    ["marsh2014", 2],
+    ["copies2020", 1],
+  ],
+  citedby: [
+    ["ART2FULL", 3],
+    ["CNF2TEXT", 1],
+    ["RPT2NDTE", 1],
+  ],
 };
 
 const RESTS: readonly {
@@ -119,6 +167,8 @@ const RESTS: readonly {
   { search: "-tag:method" },
   { search: "tag:method -color:red" },
   { search: "author:Lovelace OR author:Hopper" },
+  { search: "cites:TIE2AAAA" },
+  { search: "-citedby:ART2FULL" },
 ];
 
 describe.skipIf(FIXTURE_LIBRARY === null)("the values of a search key", () => {
@@ -158,6 +208,17 @@ describe.skipIf(FIXTURE_LIBRARY === null)("the values of a search key", () => {
           );
           expect([...values]).toEqual(found);
         }),
+    );
+
+    it.effect.each([
+      { part: "its citation key", typed: "MARSH" },
+      { part: "its title", typed: "methods for" },
+      { part: "its creator and year", typed: "hopper 2019" },
+    ])("finds a paper that others cite by $part", ({ typed }) =>
+      Effect.gen(function* () {
+        const values = yield* papersNamed(typed);
+        expect(values).toEqual(["marsh2014"]);
+      }),
     );
   });
 });

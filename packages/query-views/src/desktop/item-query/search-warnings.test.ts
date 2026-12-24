@@ -104,6 +104,30 @@ describe.skipIf(FIXTURE_LIBRARY === null)(
   () => {
     layer(scenario(), { timeout: 60_000 })((it) => {
       it.effect(
+        "says that a source with no text of the PDFs cannot tell who cites a paper, and marks a paper that no Target Library has",
+        () =>
+          Effect.gen(function* () {
+            const warnings = yield* warningsOf({
+              search: "cites:BK2MNTH2 -citedby:nobody2020",
+            });
+            expect(warnings).toEqual([
+              {
+                code: "search-incomplete",
+                message:
+                  "cites: and citedby: need the text of the PDFs, which ZotLit reads on a computer. The library that answered has none, so the search cannot tell which papers cite another.",
+                hint: "No correction. The results can be incomplete.",
+              },
+              {
+                code: "unknown-search-value",
+                message:
+                  'No Target Library has a paper with the citation key or item key "nobody2020", so -citedby:nobody2020 removes no row.',
+                hint: "No correction. The host could not verify a change to search.",
+              },
+            ]);
+          }),
+      );
+
+      it.effect(
         "marks each condition with a value that no Target Library has or that Zotero does not know, and what it does to the rows",
         () =>
           Effect.gen(function* () {

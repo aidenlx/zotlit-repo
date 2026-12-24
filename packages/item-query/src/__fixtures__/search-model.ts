@@ -11,14 +11,14 @@ import {
 import { searchFold } from "@zotlit/shared/search-fold";
 import type { SearchGroup } from "@zotlit/shared/search-string";
 
+import type { CitationsModel } from "./citations-model.ts";
+import { modelCitations } from "./citations-model.ts";
+
 import type {
-  CitationsRequest,
   FieldMarks,
-  FoundCitations,
   FoundUnits,
   HitCondition,
   MatchRange,
-  PaperItems,
   SearchCursor,
   SearchField,
   SearchHit,
@@ -28,7 +28,6 @@ import type {
   SearchPort,
   SearchRequest,
   UnitMarks,
-  UnreadPaper,
 } from "#search.ts";
 import { NO_PDF_TEXT, noCitations, SEARCH_KINDS, searchIndexes } from "#search.ts";
 
@@ -47,16 +46,6 @@ interface UnitField {
 export interface SearchUnit extends SearchHit {
   readonly pageLabel: string | null;
   readonly fields: readonly UnitField[];
-}
-
-/** Each paper by the indexed keys of its items. */
-export interface CitationsModel {
-  /** The first item of a citing paper, then the first item of the paper that it cites. */
-  readonly cites: readonly (readonly [citing: string, cited: string])[];
-  /** The items of each paper that has more than one. */
-  readonly copies?: readonly PaperItems[];
-  readonly unread?: Readonly<Record<string, UnreadPaper>>;
-  readonly state?: SearchIndexState;
 }
 
 export interface SearchModelOptions {
@@ -368,37 +357,6 @@ function hitTest(
 const KIND_ORDER: Readonly<Record<SearchKind, number>> = Object.fromEntries(
   SEARCH_KINDS.map((kind, index) => [kind, index]),
 ) as Record<SearchKind, number>;
-
-function modelCitations(
-  {
-    cites,
-    copies = [],
-    unread = {},
-    state = { _tag: "Ready", updating: false },
-  }: CitationsModel,
-  { direction, papers }: CitationsRequest,
-): FoundCitations {
-  const itemsOf = (key: string): PaperItems =>
-    copies.find((items) => items.includes(key)) ?? [key];
-  return {
-    papers: new Map(
-      papers.map((key) => [
-        key,
-        cites.flatMap(([citing, cited]) => {
-          const [near, far] =
-            direction === "citing" ? [cited, citing] : [citing, cited];
-          return itemsOf(key).includes(near) ? [itemsOf(far)] : [];
-        }),
-      ]),
-    ),
-    unread: new Map(
-      direction === "cited"
-        ? papers.flatMap((key) => (unread[key] ? [[key, unread[key]]] : []))
-        : [],
-    ),
-    state,
-  };
-}
 
 export function searchModel(
   sqlite: DatabaseSync,

@@ -2,6 +2,7 @@ import { DateTime, Effect } from "effect";
 
 import { readCollectionPaths } from "@zotlit/db/item-query";
 import type {
+  CitationsRequest,
   ItemQueryRequest,
   ProjectionValue,
   QueryDataset,
@@ -11,7 +12,11 @@ import type {
 import {
   ANNOTATIONS,
   consumeQuery,
+  creatorLineOf,
+  ItemQuerySearch,
   ITEMS,
+  NO_PDF_TEXT,
+  noCitations,
   readSearch,
 } from "@zotlit/item-query";
 import { searchFold } from "@zotlit/shared/search-fold";
@@ -21,12 +26,13 @@ import type { CreatorName } from "./author-values.ts";
 import { AuthorIndex } from "./author-values.ts";
 import type {
   CollectionCount,
+  PaperCount,
   SearchValues,
   ValueCount,
 } from "./value-counts.ts";
-import { canWrite, narrow } from "./value-counts.ts";
+import { canWrite, narrow, paperTexts } from "./value-counts.ts";
 
-/** The most tags or authors in one answer: a large library has 100,000 authors, and the copy of that list to the window would block it. */
+/** The most tags, authors or papers in one answer: a large library has 100,000 authors, and the copy of that list to the window would block it. */
 const VALUES_LIMIT = 2_000;
 
 export interface SearchValuesRequest {
@@ -34,7 +40,7 @@ export interface SearchValuesRequest {
   /** The rest of the search, or null for the whole library. */
   readonly search: string | null;
   readonly searchKinds?: readonly SearchKind[];
-  /** Narrows tags and authors before the limit. */
+  /** Narrows tags, authors and papers before the limit. */
   readonly typed: string;
 }
 
@@ -324,6 +330,102 @@ const collectionValues = Effect.fnUntraced(function* ({
   return { key: "collection", collections } satisfies SearchValues;
 });
 
+const PAPER_FIELDS = ["title", "creatorLine", "date.year", "citationKey"];
+
+type PaperFacts = Pick<
+  PaperCount,
+  "title" | "creators" | "year" | "citationKey"
+>;
+
+const paperFacts = Effect.fnUntraced(function* (libraries: Libraries) {
+  const facts = new Map<string, PaperFacts>();
+  yield* eachRow(
+    ITEMS,
+    { libraries, fields: PAPER_FIELDS },
+    ({ indexedKey, values }) => {
+      const { title, citationKey, "date.year": year } = values;
+      facts.set(indexedKey, {
+        title: typeof title === "string" ? title : "",
+        creators: creatorLineOf(values.creatorLine),
+        year: typeof year === "number" ? year : null,
+        citationKey:
+          typeof citationKey === "string" && citationKey !== ""
+            ? citationKey
+            : null,
+      });
+    },
+  );
+  return facts;
+});
+
+const OTHER_END = { citing: "cited", cited: "citing" } as const;
+
+/** The papers at the other end of a citation of the papers that the rest leaves, each once. */
+const citedPaperValues = (
+  key: "cites" | "citedby",
+  direction: CitationsRequest["direction"],
+) =>
+  Effect.fnUntraced(function* (reads: Reads) {
+    const { libraries, typed } = reads;
+    const port = yield* ItemQuerySearch;
+    const citations = (request: Omit<CitationsRequest, "libraryIDs">) =>
+      port
+        ? port.citations({
+            ...request,
+            libraryIDs: libraries.map(({ libraryID }) => libraryID),
+          })
+        : Effect.succeed(noCitations(NO_PDF_TEXT));
+
+    const rest = yield* paperKeys(reads);
+    const { papers: found, state } = yield* citations({
+      direction: OTHER_END[direction],
+      papers: [...rest],
+    });
+    const offered: (readonly string[])[] = [];
+    const seen = new Set<string>();
+    for (const items of [...found.values()].flat()) {
+      if (!items.some((item) => seen.has(item))) offered.push(items);
+      for (const item of items) seen.add(item);
+    }
+
+    const facts = yield* paperFacts(libraries);
+    const withCitationKey = Map.groupBy(facts.keys(), (item) =>
+      searchFold(facts.get(item)!.citationKey ?? ""),
+    );
+    const named = offered.map((items) => {
+      for (const item of items) {
+        const { citationKey } = facts.get(item)!;
+        if (citationKey === null || !canWrite(citationKey)) continue;
+        const own = withCitationKey.get(searchFold(citationKey))!;
+        if (own.every((other) => items.includes(other)))
+          return { value: citationKey, item, own };
+      }
+      const item = items[0]!;
+      return { value: item, item, own: [item] };
+    });
+    const { papers: back } = yield* citations({
+      direction,
+      papers: named.flatMap(({ own }) => own),
+    });
+    const values = named.map(({ value, item, own }): PaperCount => {
+      const counted = new Set<string>();
+      let papers = 0;
+      for (const items of own.flatMap((each) => back.get(each) ?? [])) {
+        if (items.some((each) => counted.has(each))) continue;
+        for (const each of items) counted.add(each);
+        if (items.some((each) => rest.has(each))) papers++;
+      }
+      return { ...facts.get(item)!, value, papers };
+    });
+    const fitting = narrow(values, typed, paperTexts);
+    return {
+      key,
+      values: fitting.slice(0, VALUES_LIMIT),
+      cut: fitting.length > VALUES_LIMIT,
+      state,
+    } satisfies SearchValues;
+  });
+
 const READERS = {
   tag: tagValues,
   author: authorValues,
@@ -331,6 +433,8 @@ const READERS = {
   type: typeValues,
   collection: collectionValues,
   color: colorValues,
+  cites: citedPaperValues("cites", "citing"),
+  citedby: citedPaperValues("citedby", "cited"),
 } as const;
 
 /** The values of a key in the papers that the rest of a search leaves, each with the papers that the search gives when the value joins it. */

@@ -1,5 +1,6 @@
 import { Order } from "effect";
 
+import type { CreatorLine, SearchIndexState } from "@zotlit/item-query";
 import { searchFold } from "@zotlit/shared/search-fold";
 
 export type AuthorNote =
@@ -25,6 +26,14 @@ export interface AuthorCount extends ValueCount {
 export interface CollectionCount extends ValueCount {
   /** Root first. */
   readonly path: readonly string[];
+}
+
+/** The value is the citation key of the paper, or its Zotero item key when the citation key does not name it alone. */
+export interface PaperCount extends ValueCount {
+  readonly title: string;
+  readonly creators: CreatorLine | null;
+  readonly year: number | null;
+  readonly citationKey: string | null;
 }
 
 export interface YearCount {
@@ -57,7 +66,14 @@ export type SearchValues =
       readonly collections: readonly CollectionCount[];
     }
   /** Each value is a color name of ZotLit. */
-  | { readonly key: "color"; readonly values: readonly ValueCount[] };
+  | { readonly key: "color"; readonly values: readonly ValueCount[] }
+  | {
+      readonly key: "cites" | "citedby";
+      readonly values: readonly PaperCount[];
+      readonly cut: boolean;
+      /** The state of the citations in the PDFs, where the values come from. */
+      readonly state: SearchIndexState;
+    };
 
 const WORD_START = /[^\p{L}\p{M}\p{N}]/u;
 const WORD_BREAKS = /[^\p{L}\p{M}\p{N}]+/u;
@@ -102,6 +118,20 @@ export function narrow<Entry extends ValueCount>(
 
 export const authorTexts = ({ value, note }: AuthorCount) =>
   note?._tag === "Name" ? [value, note.name] : [value];
+
+export function paperTexts({
+  value,
+  title,
+  creators,
+  year,
+  citationKey,
+}: PaperCount): readonly string[] {
+  const names = creators?.fullNames ?? [];
+  const about = [title, ...names, year ?? ""];
+  return [...about, citationKey ?? "", about.join(" "), value]
+    .map(String)
+    .filter((text) => text !== "");
+}
 
 const QUOTE = /["“”＂]/u;
 
