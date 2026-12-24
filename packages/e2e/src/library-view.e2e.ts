@@ -526,18 +526,19 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
       const { contentEl } = app.workspace.getLeavesOfType("zotlit-library")[0]!
         .view as LibraryView;
       const popover = await page.openToolbarPopover(contentEl, "sort");
-      const control = (hook: string) =>
-        until(hook, () =>
-          popover.querySelector<HTMLButtonElement | HTMLSelectElement>(
-            `[data-sort-row] [${hook}]`,
-          ),
+      const button = (selector: string) =>
+        until(selector, () =>
+          popover.querySelector<HTMLButtonElement>(selector),
         );
+      (await button("[data-sort-remove]")).click();
       await pick(
-        await control("data-sort-property"),
+        await button("[data-sort-empty] [data-sort-property]"),
         "citingPaperCount",
         "sort property",
       );
-      await pick(await control("data-sort-direction"), "DESC", "direction");
+      await until("the sort by the count", () =>
+        popover.querySelector('[data-sort-row="citingPaperCount"]'),
+      );
       await page.closeToolbarPopover(contentEl, "sort");
     });
     const mostCited = await obRunUntil(
