@@ -157,19 +157,53 @@ class QueryOutcomeLandFailed extends Schema.TaggedError<
   cause: Schema.Defect(),
 }) {}
 
+const readStoredKeys = Effect.fnUntraced(function* (
+  { from, libraries, context }: QueryViewRequest,
+  annotationKeys: readonly string[],
+) {
+  if (annotationKeys.length === 0) return new Set<string>();
+  const outcome = yield* (yield* QueryService).run({
+    from,
+    ...(libraries && { libraries }),
+    ...(context && { context }),
+    filter: keyFilter("indexedKey", annotationKeys),
+    fields: [],
+    limit: null,
+  });
+  return new Set(
+    outcome.kind === "result"
+      ? outcome.result.rows?.map((row) => row.indexedKey)
+      : [],
+  );
+});
+
+const readRowsAfterStoredKeys = Effect.fnUntraced(function* (job: {
+  request: QueryViewRequest;
+  pass: QueryRowPass | null;
+  awaitedKeys: readonly string[];
+}) {
+  const storedKeys = yield* readStoredKeys(job.request, job.awaitedKeys);
+  const outcome = yield* readQueryView(job.request, job.pass);
+  return { storedKeys, outcome };
+});
+
 export const makeRunQueryCommand = () =>
   viewRuntime.fn(
     (job: {
       request: QueryViewRequest;
       pass: QueryRowPass | null;
-      land(outcome: QueryViewOutcome): Promise<void>;
+      awaitedKeys: readonly string[];
+      land(
+        outcome: QueryViewOutcome,
+        storedKeys: ReadonlySet<string>,
+      ): Promise<void>;
       fail(error: unknown): void;
       done(): void;
     }) =>
-      readQueryView(job.request, job.pass).pipe(
-        Effect.flatMap((outcome) =>
+      readRowsAfterStoredKeys(job).pipe(
+        Effect.flatMap(({ outcome, storedKeys }) =>
           Effect.tryPromise({
-            try: (_signal) => job.land(outcome),
+            try: (_signal) => job.land(outcome, storedKeys),
             catch: (cause) => QueryOutcomeLandFailed.make({ cause }),
           }),
         ),
