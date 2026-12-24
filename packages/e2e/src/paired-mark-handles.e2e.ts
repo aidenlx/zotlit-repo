@@ -1460,7 +1460,7 @@ describe.skipIf(!baseUrl)("Paired Run", () => {
         );
       }, 120000);
 
-      it("keeps a comment typed in the create popup while a new tab covers the PDF, and saves the highlight with it in Zotero when the page scrolls away", async () => {
+      it("keeps a comment typed in the create popup while a new tab covers the PDF and while the comment button hides it, and saves the highlight with it in Zotero when the page scrolls away", async () => {
         await raiseWindow(vaultId!);
         await obRunUntil(
           vaultId!,
@@ -1602,8 +1602,8 @@ describe.skipIf(!baseUrl)("Paired Run", () => {
           },
           { attachmentPath },
         );
-        expect(
-          await obRunUntil(
+        const popupShows = (wanted: string | null) =>
+          obRunUntil(
             vaultId!,
             ({ page }) => {
               const editor = page.popupEditor() as CodeMirrorContent | null;
@@ -1617,11 +1617,25 @@ describe.skipIf(!baseUrl)("Paired Run", () => {
             },
             undefined,
             {
-              what: "the create popup back with its comment",
-              ready: (value) => value.shown,
+              what: `the create popup with its comment ${wanted === null ? "hidden" : "shown"}`,
+              ready: (value) => value.shown && value.comment === wanted,
             },
-          ),
-        ).toEqual({ shown: true, comment });
+          );
+        const pressCommentButton = () =>
+          obRun(vaultId!, async ({ page }) => {
+            await page
+              .trusted(window)
+              .click(
+                document.querySelector<HTMLElement>(
+                  '.zt-pdf-mark-popup [data-zt-verb="comment"]',
+                )!,
+              );
+          });
+        await popupShows(comment);
+        await pressCommentButton();
+        await popupShows(null);
+        await pressCommentButton();
+        await popupShows(comment);
 
         await obRun(
           vaultId!,
