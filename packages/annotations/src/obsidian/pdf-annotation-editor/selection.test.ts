@@ -636,6 +636,16 @@ it("moves a selected image under a finger, and scrolls beside it or when it is n
   expect(h.writes()).toHaveLength(1);
 });
 
+it("leaves a selected image in place for a tap whose finger moves a little", async () => {
+  await using h = await underFinger(FIGURE);
+  click(h.page.div, ON_FIGURE);
+
+  finger(h.page.div, h.pagesEl)(ON_FIGURE, { x: 206, y: 392 });
+  await geometrySaved(h, "FIGR3333");
+
+  expect(h.writes()).toEqual([]);
+});
+
 it("moves a selected image when a repaint removes the shape under the finger", async () => {
   await using h = await underFinger(FIGURE);
   click(h.page.div, ON_FIGURE);

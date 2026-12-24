@@ -270,7 +270,9 @@ export class MarkSelection implements Disposable {
   readonly #endSession: RefObject<EndTagSession | null> = { current: null };
   readonly #suggest: RefObject<HTMLElement | null> = { current: null };
   #pressed: { at: Point; touch: boolean; onScroller: boolean } | null = null;
-  #dragging: { pointerId: number; client: Point } | null = null;
+  /** `tap` is where a finger went down, until it moved too far for a tap. */
+  #dragging: { pointerId: number; client: Point; tap: Point | null } | null =
+    null;
   #touch: Disposable | null = null;
   #pressedHandle = false;
   #pressedStroke = false;
@@ -344,7 +346,10 @@ export class MarkSelection implements Disposable {
           this.#deps.creation?.move(event);
           return;
         }
-        this.#dragging.client = { x: event.clientX, y: event.clientY };
+        const client = { x: event.clientX, y: event.clientY };
+        const { tap } = this.#dragging;
+        if (tap && distance(tap, client) < TOUCH_SLOP) return;
+        this.#dragging = { ...this.#dragging, client, tap: null };
         this.#propose();
       }),
     );
@@ -775,9 +780,11 @@ export class MarkSelection implements Disposable {
   #holdGrip(event: PointerEvent, grip: Grip, from: PdfPoint): void {
     event.preventDefault();
     capturePress(this.#deps.pagesEl(), event);
+    const client = { x: event.clientX, y: event.clientY };
     this.#dragging = {
       pointerId: event.pointerId,
-      client: { x: event.clientX, y: event.clientY },
+      client,
+      tap: event.pointerType === "touch" ? client : null,
     };
     this.#pressedHandle = grip !== "body";
     update(this.#deps.surface, beginAdjust({ grip, from }));
