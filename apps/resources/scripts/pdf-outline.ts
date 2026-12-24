@@ -1,0 +1,32 @@
+import { readFile } from "node:fs/promises";
+import { join } from "node:path";
+
+import type { PackPins } from "@zotlit/resource-pack/pins.ts";
+import type { PackSource } from "@zotlit/resource-pack/writer.ts";
+
+import { pinOf } from "./pins.ts";
+
+const FILES = {
+  "pdf-outline-runtime": "pageline.wasm",
+  "pdf-outline-net": "net.bin",
+  "pdf-outline-tree": "tree.bin",
+};
+
+export const PDF_OUTLINE_NOTICE = `${Object.keys(FILES).join(", ")}: the model with which the ZotLit plugin generates the outline of a PDF that has no bookmarks, on desktop.`;
+
+export async function pdfOutlineEntries(
+  pins: PackPins,
+  packageDir: string,
+): Promise<PackSource[]> {
+  return Promise.all(
+    Object.entries(FILES).map(async ([name, file]) => {
+      const pin = pinOf(pins, name);
+      return {
+        name,
+        bytes: new Uint8Array(await readFile(join(packageDir, "model", file))),
+        sha256: pin.sha256,
+        upstreamVersion: pin.version,
+      };
+    }),
+  );
+}

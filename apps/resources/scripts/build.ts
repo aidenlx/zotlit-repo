@@ -38,8 +38,8 @@ const options = await yargs(hideBin(process.argv))
       `development writes ${OUT_DIR.development}/ with a dev version in the manifest, and copies it`,
       `into this worktree's Development Vault; ${DEV_VAULT_CASE_ENV}=<case> selects a Vault Case vault.`,
       "Each Pack Entry comes from its installed upstream package and must equal its pin: the Pandoc",
-      "Engine from package.json (packEntries), the Search Tokenizer entries from the Tokenizer Build",
-      "in packages/search-tokenizer/libraries/, at the version of this pack.",
+      "Engine and the outline model from package.json (packEntries), the Search Tokenizer entries",
+      "from the Tokenizer Build in packages/search-tokenizer/libraries/, at the version of this pack.",
     ].join("\n"),
   )
   .strict()
@@ -62,6 +62,7 @@ const tree = treeBuild({ directory: join(searchTokenizer, "libraries") });
 const pack = await buildResourcePack({
   pins: packPins(packageJson, { tree }),
   pandocWasm: join(packageRoot, "node_modules", "pandoc-wasm"),
+  pdfOutline: join(packageRoot, "node_modules", "@zotlit", "pdf-outline"),
   searchTokenizer,
   tree,
 });
