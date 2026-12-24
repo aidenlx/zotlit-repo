@@ -224,7 +224,7 @@ export class Component {
   unload(): void {
     if (!this.#loaded) return;
     this.#loaded = false;
-    for (const child of this.#children) child.unload();
+    for (const child of this.#children.splice(0)) child.unload();
     this.onunload();
     const callbacks = this.#callbacks;
     this.#callbacks = [];

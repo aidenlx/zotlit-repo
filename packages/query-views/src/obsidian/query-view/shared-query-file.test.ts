@@ -1,6 +1,13 @@
 // @vitest-environment happy-dom
 import { Effect, Layer } from "effect";
-import type { App, EmbedCreator, Plugin, View, WorkspaceLeaf } from "obsidian";
+import type {
+  App,
+  EmbedCreator,
+  Plugin,
+  Tasks,
+  View,
+  WorkspaceLeaf,
+} from "obsidian";
 import { debounce, Scope } from "obsidian";
 import { afterEach, expect, it, vi } from "vitest";
 
@@ -62,6 +69,7 @@ async function openVault(files: Record<string, string>) {
   cleanup.defer(() => registry.dispose());
 
   const host = createObsidianHost(files);
+  const hostWorkspace = hostAppParts(host.app).workspace;
   const tabs: QueryFileView[] = [];
   const loads: Promise<void>[] = [];
   const backups: string[] = [];
@@ -78,6 +86,7 @@ async function openVault(files: Record<string, string>) {
     workspace: stubService<App["workspace"]>("Workspace", {
       requestSaveLayout: debounce(() => Promise.resolve()),
       onLayoutReady: () => {},
+      on: hostWorkspace.on.bind(hostWorkspace),
       iterateAllLeaves: (callback) => {
         for (const view of tabs)
           callback(stubService<WorkspaceLeaf>("WorkspaceLeaf", { view }));
@@ -99,6 +108,7 @@ async function openVault(files: Record<string, string>) {
       },
       registerExtensions: () => {},
       register: () => {},
+      registerEvent: () => {},
       addCommand: (command) => command,
     }),
     stubService<QueryViewDeps>("QueryViewDeps", {
@@ -135,22 +145,47 @@ async function openVault(files: Record<string, string>) {
     return { tab, show };
   };
 
-  const openEmbed = (path: string): QueryView => {
+  const makeUnloadedEmbed = (path: string) => {
     const containerEl = document.createElement("div");
     const embed = makeEmbed!(
       { app, containerEl, linktext: path, sourcePath: "Note.md", depth: 0 },
       host.file(path),
       "",
     )!;
+    return { containerEl, embed };
+  };
+
+  const openEmbed = (path: string) => {
+    const { containerEl, embed } = makeUnloadedEmbed(path);
     embed.load();
     cleanup.defer(() => embed.unload());
     void embed.loadFile();
-    return Reflect.get(containerEl, "zotlitQueryView") as QueryView;
+    return {
+      get query() {
+        return Reflect.get(containerEl, "zotlitQueryView") as QueryView;
+      },
+    };
+  };
+
+  /** Asks each view as Obsidian does before it quits, and returns the promises that it then waits for. */
+  const quit = (): Promise<unknown>[] => {
+    const waits: Promise<unknown>[] = [];
+    for (const tab of tabs) if (tab.dirty) waits.push(tab.save());
+    const tasks: Tasks = {
+      add: (start) => void waits.push(start()),
+      addPromise: (promise) => void waits.push(promise),
+      isEmpty: () => waits.length === 0,
+      promise: () => Promise.all(waits),
+    };
+    host.workspace.trigger("quit", tasks);
+    return waits;
   };
   return {
     host,
     openTab,
     openEmbed,
+    makeUnloadedEmbed,
+    quit,
     backups,
     loaded: () => Promise.all(loads),
   };
@@ -196,14 +231,14 @@ it("shows an outside change in an embed beside a tab of the same file, and the n
   const { tab } = await openTab("Q.zotquery");
   const embed = openEmbed("Q.zotquery");
   await vi.waitFor(() =>
-    expect(nameAndLimit(embed.document.text)[0]).toBe("A"),
+    expect(nameAndLimit(embed.query.document.text)[0]).toBe("A"),
   );
   host.vault.modifyFile("Q.zotquery", queryFile("Outside"));
   await vi.waitFor(() =>
     expect(nameAndLimit(tab.query.document.text)[0]).toBe("Outside"),
   );
-  embed.document.editView({ limit: 5 });
-  await embed.flush();
+  embed.query.document.editView({ limit: 5 });
+  await embed.query.flush();
   expect(
     nameAndLimit(host.text("Q.zotquery")),
     "the file keeps the outside change and gets the change of the embed",
@@ -251,14 +286,14 @@ it("writes a name that is still being typed when its tab closes, and shows it in
   const { tab } = await openTab("Q.zotquery");
   const embed = openEmbed("Q.zotquery");
   await vi.waitFor(() =>
-    expect(nameAndLimit(embed.document.text)[0]).toBe("A"),
+    expect(nameAndLimit(embed.query.document.text)[0]).toBe("A"),
   );
   tab.query.document.renameView(0, "Typed");
   expect(nameAndLimit(host.text("Q.zotquery"))[0]).toBe("A");
-  expect(nameAndLimit(embed.document.text)[0]).toBe("A");
+  expect(nameAndLimit(embed.query.document.text)[0]).toBe("A");
   await tab.onUnloadFile(tab.file!);
   expect(nameAndLimit(host.text("Q.zotquery"))[0]).toBe("Typed");
-  expect(nameAndLimit(embed.document.text)[0]).toBe("Typed");
+  expect(nameAndLimit(embed.query.document.text)[0]).toBe("Typed");
 });
 
 it("keeps a name that is still being typed in the tab when the embed of the file changes the same file", async () => {
@@ -269,11 +304,11 @@ it("keeps a name that is still being typed in the tab when the embed of the file
   const { tab } = await openTab("Q.zotquery");
   const embed = openEmbed("Q.zotquery");
   await vi.waitFor(() =>
-    expect(nameAndLimit(embed.document.text)[0]).toBe("A"),
+    expect(nameAndLimit(embed.query.document.text)[0]).toBe("A"),
   );
   tab.query.document.renameView(0, "Typed");
-  embed.document.editView({ limit: 5 });
-  await embed.flush();
+  embed.query.document.editView({ limit: 5 });
+  await embed.query.flush();
   expect(nameAndLimit(host.text("Q.zotquery"))).toEqual(["Typed", "5"]);
   expect(nameAndLimit(tab.query.document.text)).toEqual(["Typed", "5"]);
 });
@@ -330,4 +365,115 @@ it("writes two fast changes of a Query File tab in edit order while the first wr
     limitOf(host.text("Q.zotquery")),
     "the file keeps the last change",
   ).toBe("6");
+});
+
+it("lets Obsidian quit at once when the text of the open tab is saved", async () => {
+  const { openTab, quit } = await openVault({ "Q.zotquery": queryFile("A") });
+  await openTab("Q.zotquery");
+  expect(quit()).toEqual([]);
+});
+
+it.each(["tab", "embed"])(
+  "writes a name that still waits in the %s before Obsidian quits",
+  async (where) => {
+    const { host, openTab, openEmbed, quit } = await openVault({
+      "Q.zotquery": queryFile("A"),
+    });
+    const view =
+      where === "tab"
+        ? (await openTab("Q.zotquery")).tab
+        : openEmbed("Q.zotquery");
+    await vi.waitFor(() => expect(view.query.document.text).not.toBeNull());
+    view.query.document.renameView(0, "Typed");
+    await Promise.all(quit());
+    expect(nameAndLimit(host.text("Q.zotquery"))[0]).toBe("Typed");
+  },
+);
+
+it("ends the wait of a quit in a later turn than the quit, also when the text cannot be saved", async () => {
+  const { host, openEmbed, quit } = await openVault({
+    "Q.zotquery": queryFile("A"),
+  });
+  const embed = openEmbed("Q.zotquery");
+  await vi.waitFor(() => expect(embed.query.document.text).not.toBeNull());
+  host.vault.deleteFile("Q.zotquery");
+  embed.query.document.renameView(0, "Typed");
+  const nextTurn = new Promise((resolve) => {
+    setTimeout(() => resolve("next turn"));
+  });
+  const ended = Promise.all(quit()).then(() => "quit");
+  expect(await Promise.race([ended, nextTurn])).toBe("next turn");
+  expect(await ended).toBe("quit");
+});
+
+it("says that the text of a deleted file is not saved, makes no new file, and saves the next change of the embed after the file is made again", async () => {
+  const { host, openTab, openEmbed, backups } = await openVault({
+    "Q.zotquery": queryFile("A"),
+  });
+  const embed = openEmbed("Q.zotquery");
+  await vi.waitFor(() => expect(embed.query.document.text).not.toBeNull());
+  host.vault.deleteFile("Q.zotquery");
+  expect(embed.query.state.getState().saveFailed).toBe(true);
+  embed.query.document.editView({ limit: 5 });
+  await embed.query.flush();
+  expect(embed.query.state.getState().saveFailed).toBe(true);
+  expect(host.vault.getFileByPath("Q.zotquery")).toBeNull();
+  expect(backups, "a deleted file gets no notice and no backup").toEqual([]);
+
+  host.vault.createFile("Q.zotquery", queryFile("Again"));
+  const { tab } = await openTab("Q.zotquery");
+  await vi.waitFor(() =>
+    expect(nameAndLimit(embed.query.document.text)).toEqual(["Again", null]),
+  );
+  expect(embed.query.state.getState().saveFailed).toBe(false);
+  embed.query.document.editView({ limit: 6 });
+  await embed.query.flush();
+  expect(nameAndLimit(host.text("Q.zotquery"))).toEqual(["Again", "6"]);
+  expect(nameAndLimit(tab.query.document.text)).toEqual(["Again", "6"]);
+});
+
+it("shares the text of an open file with the embed of a deleted file when the open file is renamed to its path", async () => {
+  const { host, openTab, openEmbed } = await openVault({
+    "A.zotquery": queryFile("In A"),
+    "B.zotquery": queryFile("In B"),
+  });
+  const embed = openEmbed("A.zotquery");
+  await vi.waitFor(() => expect(embed.query.document.text).not.toBeNull());
+  const { tab } = await openTab("B.zotquery");
+  host.vault.deleteFile("A.zotquery");
+  embed.query.document.renameView(0, "Typed in A");
+  host.vault.renameFile("B.zotquery", "A.zotquery");
+  await vi.waitFor(() =>
+    expect(nameAndLimit(embed.query.document.text)[0]).toBe("In B"),
+  );
+  tab.query.document.renameView(0, "Typed in B");
+  embed.query.document.editView({ limit: 5 });
+  await embed.query.flush();
+  expect(nameAndLimit(host.text("A.zotquery"))).toEqual(["Typed in B", "5"]);
+});
+
+it("keeps a change that could not be saved when a second view of the file opens", async () => {
+  const { host, openTab, openEmbed } = await openVault({
+    "Q.zotquery": queryFile("A"),
+  });
+  const { tab } = await openTab("Q.zotquery");
+  vi.spyOn(host.vault, "process").mockRejectedValueOnce(new Error("disk full"));
+  tab.query.document.editView({ limit: 5 });
+  await tab.query.flush();
+  const embed = openEmbed("Q.zotquery");
+  await vi.waitFor(() => expect(embed.query.document.text).not.toBeNull());
+  await Promise.resolve();
+  for (const { query } of [tab, embed]) {
+    expect(nameAndLimit(query.document.text)).toEqual(["A", "5"]);
+    expect(query.state.getState().saveFailed).toBe(true);
+  }
+});
+
+it("leaves no listener on the vault for an embed that Obsidian makes and never loads", async () => {
+  const { host, makeUnloadedEmbed } = await openVault({
+    "Q.zotquery": queryFile("A"),
+  });
+  const on = vi.spyOn(host.vault, "on");
+  await makeUnloadedEmbed("Q.zotquery").embed.loadFile();
+  expect(on).not.toHaveBeenCalled();
 });
