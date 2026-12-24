@@ -1817,7 +1817,7 @@
         },
         {
           "name": "text",
-          "description": "The highlighted or underlined excerpt as Markdown, with the bold, italic,\nsubscript and superscript of Zotero, and `&lt;` for a `<` that Markdown can\nread as a tag; `null` when the type carries none.",
+          "description": "The highlighted or underlined excerpt as Markdown, with the bold, italic,\nsubscript and superscript of Zotero, `&lt;` for a `<` that Markdown can\nread as a tag, and `\\$` for a `$`; `null` when the type carries none.",
           "optional": false,
           "type": {
             "kind": "union",
@@ -4214,7 +4214,7 @@
         },
         {
           "name": "text",
-          "description": "The highlighted or underlined excerpt as Markdown, with the bold, italic,\nsubscript and superscript of Zotero, and `&lt;` for a `<` that Markdown can\nread as a tag; `null` when the type carries none.",
+          "description": "The highlighted or underlined excerpt as Markdown, with the bold, italic,\nsubscript and superscript of Zotero, `&lt;` for a `<` that Markdown can\nread as a tag, and `\\$` for a `$`; `null` when the type carries none.",
           "optional": false,
           "type": {
             "kind": "union",
