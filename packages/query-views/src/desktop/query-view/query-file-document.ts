@@ -28,6 +28,7 @@ import {
   withDisplayName,
   withFilters,
   withFormula,
+  withGroupName,
 } from "#core/query-view/query-file.ts";
 
 const logger = getLogger(["views", "query-view"]);
@@ -159,6 +160,16 @@ export class QueryFileDocument {
     const index = section === "all" ? null : this.#shown;
     this.#commit(withFilters(file, index, filters), this.#shown);
     return true;
+  }
+
+  /** Save the name of one group of the shown view; an empty name removes it. */
+  nameGroup(group: string, name: string): void {
+    const file = this.#file;
+    if (!file || !this.view) return;
+    this.#commit(
+      withGroupName(file, this.#shown, { group, name }),
+      this.#shown,
+    );
   }
 
   /**

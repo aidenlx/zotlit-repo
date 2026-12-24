@@ -2841,6 +2841,7 @@
   "query_view_group_hide_all": "全部隐藏",
   "query_view_group_none": "无值",
   "query_view_group_empty": "未找到分组",
+  "query_view_group_names": "分组名称",
   "query_view_search": "搜索",
   "query_view_property_item": "条目",
   "query_view_property_attachment": "附件",

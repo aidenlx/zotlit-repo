@@ -3141,6 +3141,7 @@
   "query_view_group_hide_all": "Hide all",
   "query_view_group_none": "No value",
   "query_view_group_empty": "No groups found",
+  "query_view_group_names": "Group names",
   "query_view_search": "Search",
   "query_view_property_item": "Item",
   "query_view_property_attachment": "Attachment",

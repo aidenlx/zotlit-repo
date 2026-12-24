@@ -441,6 +441,20 @@ views:
     );
   });
 
+  it("lays the rows out again when a group gets a name", () => {
+    const colors = (names: string) => `views:
+  - type: annotations
+    name: Colours
+    from: annotations
+    groupBy:
+      property: colorName
+      direction: ASC
+${names}`;
+    const named = plan(colors("    groupNames:\n      yellow: Claim\n"));
+    expect(named.key).not.toBe(plan(colors("")).key);
+    expect(named.request).toEqual(plan(colors("")).request);
+  });
+
   it("lays the rows out sorted by the vault property, and keeps `limit` of them", () => {
     const row = (indexedKey: string, title: string): QueryViewRow => ({
       indexedKey,

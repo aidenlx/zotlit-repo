@@ -27,7 +27,7 @@ import { Effect } from "effect";
 import * as Atom from "effect/reactivity/Atom";
 import { Component } from "obsidian";
 import type { Scope } from "obsidian";
-import { useLayoutEffect, useMemo } from "react";
+import { useLayoutEffect, useMemo, useState } from "react";
 import type { ComponentType } from "react";
 
 import { CardDisplayContext } from "@zotlit/annotations/core/annot-view/card-display.ts";
@@ -97,7 +97,7 @@ import type {
   QueryViewWarning,
   ResultSnapshot,
 } from "./results.ts";
-import { layoutRows } from "./rows.ts";
+import { layoutRows, nameableGroups } from "./rows.ts";
 import type { LayoutRows } from "./rows.ts";
 import { SearchButton, SearchRow, useSearchBar } from "./search-control.tsx";
 import { SortEditor } from "./sort-control.tsx";
@@ -1686,6 +1686,7 @@ function GroupButton({ view }: { view: QueryView }) {
     (s) => (s.results ?? NO_RESULTS).groups,
   );
   const properties = useViewProperties(view);
+  const [open, setOpen] = useState(false);
   if (!current || !properties) return null;
   return (
     <ToolbarPopover
@@ -1693,6 +1694,8 @@ function GroupButton({ view }: { view: QueryView }) {
       label={m.query_view_group()}
       active={current.groupBy !== undefined}
       hook="group"
+      onOpen={() => setOpen(true)}
+      onClose={() => setOpen(false)}
     >
       <GroupEditor
         value={{ groupBy: current.groupBy, groupOrder: current.groupOrder }}
@@ -1709,6 +1712,8 @@ function GroupButton({ view }: { view: QueryView }) {
             groupOrder: next.groupOrder,
           })
         }
+        nameable={open ? nameableGroups(current, groups) : []}
+        onName={(group, name) => view.document.nameGroup(group, name)}
       />
     </ToolbarPopover>
   );

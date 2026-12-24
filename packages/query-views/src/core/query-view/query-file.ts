@@ -90,6 +90,9 @@ export type QueryFileProblem =
 /** The width in pixels of each resized column of a view, by property path. */
 export type ColumnSizes = Readonly<Record<string, number>>;
 
+/** The name of each group, by the group's value, or by `""` for the group of no value. */
+export type GroupNames = Readonly<Record<string, string>>;
+
 export interface QueryFileView {
   /** The Layout. */
   readonly type: string;
@@ -110,6 +113,8 @@ export interface QueryFileView {
    * `groupBy.direction`.
    */
   readonly groupOrder?: readonly QueryFileGroupValue[];
+  /** The names the view shows in place of the default labels of its groups. */
+  readonly groupNames?: GroupNames;
   readonly limit?: number;
   /**
    * The visible properties, as Projection Paths, `formula.<name>` or
@@ -186,6 +191,18 @@ function readColumnSize(value: unknown): ColumnSizes | undefined {
   return sizes.length > 0 ? Object.fromEntries(sizes) : undefined;
 }
 
+/** The group names of a view; a blank name counts as none. `null` where the value is not a map of texts. */
+function readGroupNames(value: unknown): GroupNames | null {
+  if (!isMap(value)) return null;
+  const names: [string, string][] = [];
+  for (const [group, entry] of Object.entries(value)) {
+    if (entry !== null && typeof entry !== "string") return null;
+    const name = entry?.trim();
+    if (name) names.push([group, name]);
+  }
+  return Object.fromEntries(names);
+}
+
 function readView(value: unknown): QueryFileView {
   const source = isMap(value) ? value : {};
   const problems: QueryFileProblem[] = [];
@@ -241,6 +258,11 @@ function readView(value: unknown): QueryFileView {
     )
       view.groupOrder = order as QueryFileGroupValue[];
     else invalid("groupOrder");
+  }
+  if (source.groupNames !== undefined) {
+    const names = readGroupNames(source.groupNames);
+    if (names === null) invalid("groupNames");
+    else view.groupNames = names;
   }
   if (source.limit !== undefined) {
     const { limit } = source;
@@ -364,6 +386,7 @@ function writeView(view: QueryFileView): Entries {
     sort: view.sort?.map((sort) => ({ ...sort })) ?? view.source.sort,
     groupBy: view.groupBy ? { ...view.groupBy } : view.source.groupBy,
     groupOrder: view.groupOrder ? [...view.groupOrder] : view.source.groupOrder,
+    groupNames: view.source.groupNames ?? view.groupNames,
     limit: view.limit ?? view.source.limit,
     order: view.order ? [...view.order] : view.source.order,
     columnSize: view.columnSize
@@ -392,12 +415,14 @@ export function editView(
 ): QueryFile {
   const changes: {
     -readonly [K in keyof QueryFileViewEdit]: QueryFileViewEdit[K];
-  } = { ...edit };
+  } & { groupNames?: undefined } = { ...edit };
   if (
     Object.hasOwn(edit, "groupBy") &&
     edit.groupBy?.property !== view.groupBy?.property
-  )
+  ) {
     changes.groupOrder = undefined;
+    changes.groupNames = undefined;
+  }
   const source: Entries = { ...view.source };
   for (const [key, value] of Object.entries(changes))
     if (value === undefined) delete source[key];
@@ -413,6 +438,34 @@ export function editView(
     views: file.views.map((candidate) =>
       candidate === view ? next : candidate,
     ),
+  };
+}
+
+/** Names one group of the view at `index`; an empty name removes the entry. */
+export function withGroupName(
+  file: QueryFile,
+  index: number,
+  { group, name }: { group: string; name: string },
+): QueryFile {
+  const view = file.views[index]!;
+  const saved = view.source.groupNames;
+  const entries = new Map(Object.entries(isMap(saved) ? saved : {}));
+  const text = name.trim();
+  if (text === "") entries.delete(group);
+  else entries.set(group, text);
+  const groupNames = entries.size > 0 ? Object.fromEntries(entries) : undefined;
+  const next: QueryFileView = {
+    ...view,
+    groupNames: readGroupNames(groupNames) ?? undefined,
+    source: merged(view.source, { groupNames }),
+    problems: view.problems.filter(
+      (problem) =>
+        !(problem.code === "invalid-value" && problem.key === "groupNames"),
+    ),
+  };
+  return {
+    ...file,
+    views: file.views.map((candidate, at) => (at === index ? next : candidate)),
   };
 }
 

@@ -7,10 +7,14 @@ import type { QueryViewRow } from "#desktop/item-query/query-view.ts";
 // What each Query Dataset gives a Query View, in one table: its engine
 // descriptor, its name, the properties Sort offers, the groupings Group
 // offers, and the paths of its parent records in a filter condition.
+import { annotationColorToName } from "@zotlit/db";
 import { ANNOTATIONS, ATTACHMENTS, ITEMS } from "@zotlit/item-query";
 import type { QueryDataset } from "@zotlit/item-query";
 import { itemTypeLabel } from "@zotlit/notes/obsidian/profile-selection/describe.ts";
-import { annotationColorLabel } from "@zotlit/plugin-kernel/annotation-colors.ts";
+import {
+  ANNOTATION_COLORS,
+  annotationColorLabel,
+} from "@zotlit/plugin-kernel/annotation-colors.ts";
 import * as m from "@zotlit/plugin-messages/messages.ts";
 
 import type { PropertyKind } from "./properties.ts";
@@ -38,6 +42,8 @@ export interface Grouping {
   readonly label: () => string;
   readonly fields: readonly string[];
   place(row: QueryViewRow): Placement[];
+  /** The values a view can name before a row holds them, such as the standard colors. */
+  readonly alwaysNameable?: () => { value: string; label: string }[];
 }
 
 function text(value: unknown): string | null {
@@ -121,6 +127,11 @@ const BY_COLOR: Grouping = {
     if (value === null) return each([]);
     return [{ value, label: hex ? annotationColorLabel(hex) : value }];
   },
+  alwaysNameable: () =>
+    ANNOTATION_COLORS.map((hex) => ({
+      value: annotationColorToName(hex) ?? hex,
+      label: annotationColorLabel(hex),
+    })),
 };
 
 const BY_ITEM_TYPE: Grouping = {
