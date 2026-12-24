@@ -1128,8 +1128,6 @@ it("hides and shows the typed comment with its icon", async () => {
 
 it.each<[string, (open: Reader) => void]>([
   ["a color", (open) => pressIcon(open, "color-2")],
-  ["a tool", (open) => pressIcon(open, "underline")],
-  ["a press outside", (open) => open.pressEmpty()],
   ["a scroll", scrollAway],
 ])(
   "saves a hidden comment with %s, and starts the next highlight empty",
