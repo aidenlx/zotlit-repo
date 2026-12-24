@@ -225,7 +225,7 @@ describe.skipIf(TOKENIZER === null)("the papers that cite a paper", () => {
         yield* texts.library;
         yield* keepPdf(whole!, [
           "A page of words.",
-          "Marsh A. Rivers as slow",
+          `${"A line of other words. ".repeat(9)}Marsh A. Rivers as slow`,
           "archives of a changing climate. 2014.",
         ]);
         yield* keepPdf(inWord!, [
