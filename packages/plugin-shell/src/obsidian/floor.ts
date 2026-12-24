@@ -21,18 +21,10 @@ function runScript(url: string): Promise<void> {
   });
 }
 
-/**
- * The newest API that the plugins call with no fill: iOS 26.2, Chromium 147 (MDN
- * browser-compat-data). The PDF viewer of Obsidian fills it on an older system.
- */
-const atFloor = () =>
-  String(Reflect.get(window.Math, "sumPrecise")).includes("[native code]");
-
 export async function fillWindow(
   floor: Floor,
   piece: () => Promise<string>,
 ): Promise<boolean> {
-  if (!atFloor()) return false;
   await fillMissing(window, floor, {
     floor: async () => {
       const url = URL.createObjectURL(await inflateEmbedded(await piece()));

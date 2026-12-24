@@ -10,12 +10,9 @@ import { Platform } from "@zotlit/obsidian-kit/platform.ts";
 import * as m from "@zotlit/plugin-messages/messages.ts";
 
 import type { StartShell } from "./entry.ts";
+import type { HostFloor, HostVersion } from "./host-version.ts";
+import { hostVersion, isAtFloor } from "./host-version.ts";
 import { installerNotice } from "./installer-notice.ts";
-
-export interface MobileFloor {
-  readonly androidWebView: string;
-  readonly ios: string;
-}
 
 type Mobile = "android" | "ios";
 
@@ -41,23 +38,13 @@ export interface BelowFloorHost {
   readonly userAgentForSupport: string;
 }
 
-function isBelow(found: string, needed: string): boolean {
-  const have = found.split(".").map(Number);
-  const need = needed.split(".").map(Number);
-  for (let index = 0; index < need.length; index++) {
-    const difference = (have[index] ?? 0) - (need[index] ?? 0);
-    if (difference !== 0) return difference < 0;
-  }
-  return false;
-}
-
-export function belowFloorReport(
-  platform: Mobile,
-  found: string | null,
-  floor: MobileFloor,
-): Exclude<BelowFloorReport, { kind: "desktop" }> {
-  const needed = platform === "android" ? floor.androidWebView : floor.ios;
-  return found !== null && isBelow(found, needed)
+export function belowFloorReport({
+  platform,
+  found,
+  needed,
+}: HostVersion): BelowFloorReport {
+  if (platform === "desktop") return { kind: "desktop" };
+  return found !== null && !isAtFloor({ found, needed })
     ? { kind: "update", platform, found, needed }
     : { kind: "unexplained", platform, found, needed };
 }
@@ -194,23 +181,9 @@ export function belowFloorNotice(
   };
 }
 
-export function belowFloorStart(floor: MobileFloor): StartShell {
+export function belowFloorStart(floor: HostFloor): StartShell {
   return async (plugin) => {
-    const platform = Platform.isAndroidApp
-      ? "android"
-      : Platform.isIosApp
-        ? "ios"
-        : "desktop";
-    const report: BelowFloorReport =
-      platform === "desktop"
-        ? { kind: "desktop" }
-        : belowFloorReport(
-            platform,
-            platform === "android"
-              ? Platform.androidWebViewVersion()
-              : await Platform.iosVersion(),
-            floor,
-          );
+    const report = belowFloorReport(await hostVersion(floor));
     new BaseNotice(
       belowFloorNotice(report, {
         plugin: plugin.manifest.name,
