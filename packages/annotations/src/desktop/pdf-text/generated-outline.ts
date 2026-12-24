@@ -70,7 +70,7 @@ export const layerGeneratedOutlines = Layer.effectDiscard(
         const pdf = yield* reads.UnoutlinedPdf({ attachmentKey });
         if (pdf === null) return [];
         const entries = yield* outliner.generate(
-          pdf.md5,
+          `${pdf.md5}-${pdf.textID}`,
           reads.PdfRecordParts({ textID: pdf.textID }),
         );
         return treeOf(entries);

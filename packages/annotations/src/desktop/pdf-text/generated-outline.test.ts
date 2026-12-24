@@ -56,7 +56,10 @@ beforeEach(() => {
       postMessage({ request, reply }: OutlineMessage) {
         reply.postMessage({
           ok: true,
-          entries: request.kind === "outline" ? ENTRIES : [],
+          entries:
+            request.kind === "outline"
+              ? ENTRIES.slice(0, request.parts.length)
+              : [],
         });
       }
       terminate() {}
@@ -108,7 +111,12 @@ const outlinesFixture = Effect.fnUntraced(function* ({
   const device = packDevice(withPack ? pack : null, "1.0.0", pins);
   const state = yield* SubscriptionRef.make<PdfTextState | null>(null);
   const asked = yield* Queue.unbounded<string>();
-  const library = { read: false, entriesRead: 0 };
+  const library = {
+    read: false,
+    textID: 1,
+    headings: ENTRIES.length,
+    entriesRead: 0,
+  };
   let extension: ReaderExtension | undefined;
   yield* Layer.build(
     layerGeneratedOutlines.pipe(
@@ -123,10 +131,17 @@ const outlinesFixture = Effect.fnUntraced(function* ({
             }) =>
               Effect.sync(() => {
                 Queue.offerUnsafe(asked, attachmentKey);
-                return library.read ? { textID: 1, md5: "rivers" } : null;
+                return library.read
+                  ? { textID: library.textID, md5: "rivers" }
+                  : null;
               })) as ZoteroReadsApi["UnoutlinedPdf"],
             PdfRecordParts: (() =>
-              Effect.succeed([])) as ZoteroReadsApi["PdfRecordParts"],
+              Effect.sync(() =>
+                Array.from(
+                  { length: library.headings },
+                  () => new Uint8Array(),
+                ),
+              )) as ZoteroReadsApi["PdfRecordParts"],
           }),
         }),
         Layer.mock(PdfTextReading, { changes: SubscriptionRef.changes(state) }),
@@ -236,5 +251,22 @@ it.effect(
     yield* outlines.readingMovesOn;
     const first = yield* file.offer;
     expect(first).toEqual(TREE);
+  }),
+);
+
+it.effect(
+  "offers the new outline after the same PDF is read again",
+  Effect.fnUntraced(function* () {
+    const outlines = yield* outlinesFixture();
+    Object.assign(outlines.library, { read: true, headings: 1 });
+    const file = outlines.openFile();
+    yield* outlines.readingMovesOn;
+    const partial = yield* file.offer;
+    expect(partial).toEqual([{ title: "Rivers", ...place, items: [] }]);
+
+    Object.assign(outlines.library, { textID: 2, headings: ENTRIES.length });
+    yield* outlines.readingMovesOn;
+    const complete = yield* file.offer;
+    expect(complete).toEqual(TREE);
   }),
 );
