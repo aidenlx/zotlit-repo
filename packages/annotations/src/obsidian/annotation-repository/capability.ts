@@ -24,10 +24,7 @@ export type EditingCapability =
         | "library-read-only"
         | "group-read-only"
         | "probing";
-    }
-  | { kind: "no-write-backend" };
-
-export type WriteBackend = "zotero-local-api" | null;
+    };
 
 export function onlineCapabilityOf(
   editing: EditAccess,
@@ -42,7 +39,9 @@ export function onlineCapabilityOf(
   if (editing.kind === "unknown")
     return { kind: "read-only", reason: "probing" };
   const { library, groups } = editing.access;
-  switch (groupID === null ? library?.access : groups[groupID]) {
+  const given =
+    groupID === null ? library?.access : (groups[groupID] ?? "group-read-only");
+  switch (given) {
     case undefined:
       return { kind: "read-only", reason: "probing" };
     case "edit":
@@ -60,10 +59,13 @@ export function asksOnline(capability: EditingCapability): boolean {
   );
 }
 
+export function lacksPermission(capability: EditingCapability): boolean {
+  return asksOnline(capability) && !("problem" in capability);
+}
+
 export function editingOffered(capability: EditingCapability): boolean {
   return !(
-    capability.kind === "no-write-backend" ||
-    (capability.kind === "read-only" && capability.reason === "group-read-only")
+    capability.kind === "read-only" && capability.reason === "group-read-only"
   );
 }
 

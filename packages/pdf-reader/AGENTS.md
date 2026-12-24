@@ -3,7 +3,7 @@
 ## Boundaries and owners
 
 - `@zotlit/reader-api` owns the contract shared by separately bundled plugins. Change that contract there when an extension needs a new capability.
-- `@zotlit/pdfjs` owns the vendored engine and its provenance. Change the fork and vendor it there before regenerating this package's embedded assets.
+- `@zotlit/pdfjs` is the package of our PDF.js fork. To change PDF.js, follow `node_modules/@zotlit/pdfjs/README.md` of this package.
 
 ## Async work
 

@@ -11,11 +11,13 @@ import type { Settings } from "@zotlit/plugin-services/core/settings/schema.ts";
 import { withReplicaRoot } from "@zotlit/plugin-services/obsidian/library-source/__fixtures__.ts";
 import {
   layerWebLibrarySource,
-  LIBRARY_SOURCE_KEY,
   LibrarySource,
-  WEB_API_KEY_SECRET_KEY,
 } from "@zotlit/plugin-services/obsidian/library-source/service.ts";
 import type { WebStart } from "@zotlit/plugin-services/obsidian/library-source/service.ts";
+import {
+  LIBRARY_SOURCE_KEY,
+  WEB_API_KEY_SECRET_KEY,
+} from "@zotlit/plugin-services/obsidian/library-source/storage-keys.ts";
 import { ResourcePackPlatform } from "@zotlit/plugin-services/obsidian/managed-binary/pack-platform.ts";
 import { PluginSettings } from "@zotlit/plugin-services/obsidian/settings/service.ts";
 import { bytesRange, readPackEntry } from "@zotlit/resource-pack/reader.ts";

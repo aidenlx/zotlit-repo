@@ -1,5 +1,13 @@
 export type { CitableLibrary } from "./citations.ts";
 export { readCitableLibrary, settleCitations } from "./citations.ts";
+export type { CitingPaperPdf, PaperCopies } from "./citing-papers.ts";
+export {
+  citationMarks,
+  citingPdfsOf,
+  copiesOf,
+  papersCiting,
+  readPaperCopies,
+} from "./citing-papers.ts";
 export { labelFromField } from "./page-label.ts";
 export {
   storedLabels,

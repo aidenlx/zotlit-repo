@@ -123,11 +123,15 @@ function wordAfter(text: string, from: number, to: number): number {
 /**
  * The text from a word shortly before its first match, with … where it cuts, so that the first line of it shows the match. The whole text when the match starts within twice that context of its start, or when it has no match.
  */
-export function fromFirstMatch(text: string, ranges: Ranges): Segment[] {
+export function fromFirstMatch(
+  text: string,
+  ranges: Ranges,
+  context = CONTEXT,
+): Segment[] {
   const first = mergeRanges(ranges)[0];
-  if (!first || widthOf(text.slice(0, first[0])) <= 2 * CONTEXT)
+  if (!first || widthOf(text.slice(0, first[0])) <= 2 * context)
     return segmentsOf(text, [0, text.length], ranges);
-  const start = wordAfter(text, backward(text, first[0], CONTEXT), first[0]);
+  const start = wordAfter(text, backward(text, first[0], context), first[0]);
   return [plain(ELLIPSIS), ...segmentsOf(text, [start, text.length], ranges)];
 }
 

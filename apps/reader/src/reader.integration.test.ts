@@ -6,6 +6,7 @@ import { expect, it } from "vitest";
 
 import "@zotlit/pdfjs/worker";
 import { testNotifier } from "@zotlit/obsidian-kit/__fixtures__/notifier.ts";
+import { setMockPlatform } from "@zotlit/obsidian-kit/__mocks__/obsidian.ts";
 import { captureLogRecords } from "@zotlit/plugin-kernel/__fixtures__/log-capture.ts";
 import type { CapturedLogRecord } from "@zotlit/plugin-kernel/__fixtures__/log-capture.ts";
 import { stubService } from "@zotlit/plugin-kernel/__fixtures__/service-stub.ts";
@@ -26,6 +27,8 @@ import { CONNECT_EVENT, connectReader, READY_EVENT } from "@zotlit/reader-api";
 import { reader } from "@zotlit/reader-feature/obsidian/feature.ts";
 
 import { host } from "./host.ts";
+
+setMockPlatform({ isMacOS: false, isWin: false });
 
 const manifest: PluginManifest = {
   id: "zotlit-reader",

@@ -66,11 +66,6 @@ function removePostFloorApis(apis: readonly PostFloorApi[]): () => void {
   };
 }
 
-// Node 26 has no Math.sumPrecise, which marks the Mobile floor.
-const windowAtFloor = Object.create(globalThis, {
-  Math: { value: { sumPrecise: Math.max } },
-}) as object;
-
 const scriptElement = () =>
   Object.assign(new EventTarget(), { src: "", remove: () => {} });
 
@@ -99,7 +94,7 @@ it.effect(
       expect(missingFloorApis(globalThis, ZOTLIT_FLOOR)).toContain("Temporal");
       const filled = yield* Effect.acquireUseRelease(
         Effect.sync(() => {
-          vi.stubGlobal("window", windowAtFloor);
+          vi.stubGlobal("window", globalThis);
           vi.stubGlobal("document", scriptHost);
         }),
         () =>

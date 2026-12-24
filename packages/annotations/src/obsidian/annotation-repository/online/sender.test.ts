@@ -113,6 +113,23 @@ describe("the unsent annotations go to Zotero", () => {
     }),
   );
 
+  it.effect("when ZotLit can read the key of the account again", () =>
+    Effect.gen(function* () {
+      const online = yield* open();
+      const { zotero, service } = online;
+      zotero.current.apiKey = null;
+      yield* service.patchComment(NOTE, "mine");
+      yield* online.wake;
+      yield* TestClock.adjust("5 seconds");
+      expect(zotero.writes()).toEqual([]);
+
+      zotero.renewKey();
+      yield* allSent(online);
+
+      expect(itemOf(online, NOTE)).toMatchObject({ annotationComment: "mine" });
+    }),
+  );
+
   it.effect("one second after the last change", () =>
     Effect.gen(function* () {
       const { service, zotero } = yield* open();
@@ -401,16 +418,50 @@ describe("when Zotero refuses", () => {
         wish: "save",
         onlyCopy: false,
       });
-      (yield* expected(service.capabilityFor(PDF))).toEqual({
-        kind: "authorization-required",
-        online: true,
-      });
 
       zotero.give(WRITE_ALL);
       yield* onlineLibrary.checkAccess;
       yield* until(() => itemOf(online, NOTE)?.annotationComment === "mine");
       expect(online.disk.records()).not.toEqual([]);
     }),
+  );
+
+  it.effect(
+    "a connection for reading only: the annotation waits on this device, and goes when the user gave the permission",
+    () =>
+      Effect.gen(function* () {
+        const reading = { user: { library: true, write: false } };
+        const readOnly = {
+          key: reading,
+          knownAccess: {
+            userID: USER_ID,
+            library: { access: "no-permission", notes: true },
+            groups: {},
+          },
+        } as const;
+        const disk = deviceDisk();
+        const first = yield* open({ ...readOnly, disk });
+        const { zotero } = first;
+        const key = yield* create(first);
+        yield* first.service.patchComment(key, "mine");
+        yield* allSent(first);
+        (yield* expected(unsentOf(first, key))).toMatchObject({
+          kind: "refused",
+          refusal: { kind: "no-write-access" },
+        });
+        expect(zotero.writes()).toEqual([]);
+        yield* first.close;
+
+        zotero.give(WRITE_ALL);
+        const second = yield* open({ ...readOnly, disk, zotero });
+        yield* second.onlineLibrary.checkAccess;
+        yield* until(() => zotero.writes().length === 1);
+        yield* allSent(second);
+
+        expect(itemOf(second, key)).toMatchObject({
+          annotationComment: "mine",
+        });
+      }),
   );
 
   it.effect("a role with no edit access, the user can read the reason", () =>
@@ -429,6 +480,49 @@ describe("when Zotero refuses", () => {
       });
       expect(online.access.asked).toBe(1);
     }),
+  );
+
+  it.effect(
+    "a group that the account left, and Try again sends the change when the group is back",
+    () =>
+      Effect.gen(function* () {
+        const online = yield* open({
+          group: { createdBy: {}, userID: USER_ID },
+          knownAccess: {
+            userID: USER_ID,
+            library: null,
+            groups: { [GROUP_ID]: "edit" },
+          },
+        });
+        const { zotero, service, onlineLibrary } = online;
+        const key = `${NOTE}g${GROUP_ID}`;
+        const refused = {
+          kind: "refused",
+          refusal: { kind: "library-read-only" },
+        };
+        zotero.network.connected = false;
+        yield* service.patchComment(key, "mine");
+        yield* until(() => zotero.times.length > 0);
+        zotero.api.leaveGroup(GROUP_ID);
+        zotero.network.connected = true;
+        yield* onlineLibrary.checkAccess;
+        yield* allSent(online);
+        (yield* expected(unsentOf(online, key))).toMatchObject(refused);
+        yield* service.retryWrite(key);
+        yield* allSent(online);
+        (yield* expected(unsentOf(online, key))).toMatchObject(refused);
+        expect(zotero.writes()).toEqual([]);
+
+        const { library } = zotero;
+        const { group } = library;
+        library.group = {
+          ...group!,
+          data: { ...group!.data, libraryEditing: "members" },
+        };
+        zotero.api.groups.set(GROUP_ID, library);
+        yield* service.retryWrite(key);
+        yield* until(() => itemOf(online, NOTE)?.annotationComment === "mine");
+      }),
   );
 
   it.effect("a delete in a library that lost its edit access is not sent", () =>

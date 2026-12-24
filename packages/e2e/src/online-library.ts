@@ -6,6 +6,10 @@ import { DatabaseSync } from "node:sqlite";
 
 import { dynamicRegExp } from "@zotlit/config/regex";
 import { exportWebApiLibraries } from "@zotlit/db-testing/web-api";
+import {
+  ONLINE_LIBRARY_ROOT_KEY,
+  WEB_API_URL_KEY,
+} from "@zotlit/plugin-services/obsidian/library-source/storage-keys.ts";
 import { PACK_INDEX_BYTES } from "@zotlit/resource-pack/format.ts";
 import { FakeZoteroApi } from "@zotlit/web-library/fake-zotero-api";
 import type {
@@ -170,9 +174,6 @@ export function messagePattern<P extends Record<string, string>>(
       .join(".+?")}$`,
   );
 }
-
-export const WEB_API_URL_KEY = "zotlit-zotero-web-api-url";
-export const ONLINE_LIBRARY_ROOT_KEY = "zotlit-online-library-root";
 
 export const REPLICA_ROOTS = [
   {

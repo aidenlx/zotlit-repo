@@ -48,6 +48,7 @@ import type {
   AnnotState,
   FollowMode,
 } from "@zotlit/annotations/obsidian/annot-view/state.ts";
+import type { PaperOfAnnotation } from "@zotlit/annotations/obsidian/annot-view/view-reveal.ts";
 import {
   parseAnnotViewState,
   readSidebarQuery,
@@ -998,7 +999,15 @@ export class AnnotationView extends ItemView implements HistorySurface {
     return this.#deps.registry.get(noteSourceAtom(this.#itemKey));
   }
 
-  revealAnnotation(annotationKey: string): void {
+  async revealAnnotation(
+    annotationKey: string,
+    paper?: PaperOfAnnotation,
+  ): Promise<void> {
+    if (paper) {
+      this.#saveAttachmentSelection(paper.itemKey, paper.attachmentKey);
+      this.pinItem(paper.itemKey);
+      await this.read;
+    }
     this.#layout.revealAnnotation(annotationKey);
   }
 

@@ -7,6 +7,7 @@ import { API_CONTROL_PATH, FixtureApiControls } from "./api-controls.ts";
 import type { FakeZoteroApi } from "./fake-zotero-api.ts";
 import {
   CORS_HEADERS,
+  FAKE_FILE_HOST,
   LostAnswer,
   presentedApiKey,
 } from "./fake-zotero-api.ts";
@@ -55,6 +56,8 @@ export interface FakeZoteroServer extends AsyncDisposable {
   readonly requests: () => number;
   readonly bytes: () => number;
   resetApiControls(): void;
+  /** Lets the process end while the server listens. */
+  unref(): void;
   close(): Promise<void>;
 }
 
@@ -218,7 +221,57 @@ export async function startFakeZoteroServer(
     requests: () => requests,
     bytes: () => bytes,
     resetApiControls: () => apiControls.reset(),
+    unref: () => void server.unref(),
     close,
     [Symbol.asyncDispose]: close,
   };
+}
+
+/** A phone cannot reach the https address of Zotero's file host at the stand-in, so its files get an http address of their own. */
+export async function startFakeFileHost(
+  api: FakeZoteroApi,
+  {
+    host = "127.0.0.1",
+    advertisedHost = host,
+  }: Pick<FakeZoteroServerOptions, "host" | "advertisedHost"> = {},
+) {
+  const server = createServer((incoming, outgoing) => {
+    const { method, url } = incoming;
+    void api
+      .handle(new Request(`${FAKE_FILE_HOST}${url}`, { method }))
+      .then(async (answer) => {
+        outgoing.writeHead(answer.status, Object.fromEntries(answer.headers));
+        outgoing.end(Buffer.from(await answer.arrayBuffer()));
+      });
+  });
+  await new Promise<void>((done) => server.listen(0, host, done));
+  const { port } = server.address() as AddressInfo;
+  return {
+    url: `http://${advertisedHost}:${port}`,
+    port,
+    unref: () => void server.unref(),
+    close: () => new Promise((done) => server.close(done)),
+  };
+}
+
+/** Runs in the page of Obsidian: sends its requests for Zotero's file host to the stand-in. */
+export function redirectFileHost(
+  _context: unknown,
+  { host, to }: { host: string; to: string },
+): void {
+  type Send = (
+    plugin: string,
+    method: string,
+    options?: { url?: unknown },
+  ) => Promise<unknown>;
+  const capacitor = Reflect.get(globalThis, "Capacitor") as { nativePromise: Send };
+  const send = capacitor.nativePromise.bind(capacitor);
+  capacitor.nativePromise = (plugin, method, options) =>
+    send(
+      plugin,
+      method,
+      typeof options?.url === "string" && options.url.startsWith(host)
+        ? { ...options, url: to + options.url.slice(host.length) }
+        : options,
+    );
 }

@@ -1,10 +1,16 @@
+// @vitest-environment happy-dom
 import type {
   OpenOutcome,
   OpenTarget,
 } from "#obsidian/attachment-open/open-target.ts";
 import { it } from "@effect/vitest";
 import { Effect, Layer, Option, Stream } from "effect";
+import { TestClock } from "effect/testing";
+import type { App } from "obsidian";
+import { expect, vi } from "vitest";
 
+import { answerConfirmation } from "@zotlit/obsidian-kit/__fixtures__/confirm.ts";
+import { stubService } from "@zotlit/plugin-kernel/__fixtures__/service-stub.ts";
 import type { EditAccess } from "@zotlit/plugin-services/obsidian/library-source/online-access.ts";
 import { UnsentLibrary } from "@zotlit/plugin-services/obsidian/library-source/unsent-library.ts";
 
@@ -13,11 +19,16 @@ import { UnsentAnnotations } from "./unsent-annotations.ts";
 import { layerUnsentLibrary } from "./unsent-library.ts";
 
 import {
+  GROUP_ATTACHMENT,
+  GROUP_ID,
+} from "#__fixtures__/annotation-repository.ts";
+import {
   deviceDisk,
   expected,
   onlineRepository,
   USER_ID,
 } from "#__fixtures__/online-annotations.ts";
+import { AnnotationViewReveal } from "#obsidian/annot-view/view-reveal.ts";
 import { TargetOpener } from "#obsidian/attachment-open/open-target.ts";
 
 const KNOWN: EditAccess = {
@@ -37,19 +48,29 @@ const READ_ONLY: EditAccess = {
 const libraryOf = (
   online: Effect.Success<ReturnType<typeof onlineRepository>>,
   access: EditAccess,
-  opened: OpenTarget[] = [],
+  {
+    opened = [],
+    revealAnnotation = null,
+  }: {
+    readonly opened?: OpenTarget[];
+    readonly revealAnnotation?: AnnotationViewReveal["Service"]["revealAnnotation"];
+  } = {},
 ) =>
   UnsentLibrary.pipe(
     Effect.map((library) => Option.getOrThrow(library)),
     Effect.provide(
-      layerUnsentLibrary({
-        access: Effect.succeed(access),
-        accessChanges: Stream.empty,
-      }).pipe(
+      layerUnsentLibrary(
+        { access: Effect.succeed(access), accessChanges: Stream.empty },
+        stubService<App>("App", {}),
+      ).pipe(
         Layer.provide([
           Layer.succeed(UnsentAnnotations, online.unsent),
           Layer.succeed(UnsentSender, online.sender),
           online.reads,
+          Layer.succeed(AnnotationViewReveal, {
+            cardShown: () => false,
+            revealAnnotation,
+          }),
           Layer.mock(TargetOpener)({
             open: (target) =>
               Effect.sync((): OpenOutcome => {
@@ -81,7 +102,7 @@ it.effect("tells how many changes wait for permission", () =>
 );
 
 it.effect(
-  "names the paper of an annotation that waits for a decision, and opens it there",
+  "names the paper of an annotation that waits for a decision, and opens it in the PDF or on its card",
   () =>
     Effect.gen(function* () {
       const online = yield* onlineRepository();
@@ -101,11 +122,11 @@ it.effect(
       yield* online.service.submitTextField("comment", "C94NJNYG");
 
       const opened: OpenTarget[] = [];
-      const { changes, open } = yield* libraryOf(online, KNOWN, opened);
+      const { changes, open } = yield* libraryOf(online, KNOWN, { opened });
       const [state] = yield* Stream.runCollect(Stream.take(changes, 1));
       (yield* expected(Effect.succeed(state?.toDecide))).toEqual([
         {
-          title: "Ten Simple Rules",
+          label: "Ten Simple Rules",
           attachmentKey: "RGRPDF24",
           annotationKey: "C94NJNYG",
         },
@@ -114,6 +135,61 @@ it.effect(
       (yield* expected(Effect.succeed(opened))).toMatchObject([
         { attachmentKey: "RGRPDF24", annotationKey: "C94NJNYG" },
       ]);
+
+      const revealAnnotation = vi.fn();
+      const desktop = yield* libraryOf(online, KNOWN, {
+        opened,
+        revealAnnotation,
+      });
+      yield* desktop.open(state!.toDecide[0]!);
+      expect(revealAnnotation).toHaveBeenCalledExactlyOnceWith("C94NJNYG", {
+        itemKey: "RUGIER24",
+        attachmentKey: "RGRPDF24",
+      });
+      expect(opened).toHaveLength(1);
+    }),
+);
+
+it.effect(
+  "names an annotation of a group that left this device by its words, and discards it only after a yes",
+  () =>
+    Effect.gen(function* () {
+      const online = yield* onlineRepository({
+        group: { createdBy: {}, userID: USER_ID },
+        knownAccess: {
+          userID: USER_ID,
+          library: null,
+          groups: { [GROUP_ID]: "edit" },
+        },
+      });
+      yield* online.service.hold([GROUP_ATTACHMENT]);
+      yield* online.service.read(GROUP_ATTACHMENT);
+      yield* online.service.patchComment(`C94NJNYGg${GROUP_ID}`, "mine");
+      online.zotero.api.leaveGroup(GROUP_ID);
+      yield* online.onlineLibrary.checkAccess;
+      yield* TestClock.adjust("10 seconds");
+      yield* online.sync(
+        6,
+        `delete from itemAnnotations; delete from itemAttachments;
+         delete from items where libraryID = 2;
+         delete from groups; delete from libraries where libraryID = 2;`,
+      );
+
+      const { changes, open } = yield* libraryOf(online, KNOWN);
+      const [state] = yield* Stream.runCollect(Stream.take(changes, 1));
+      (yield* expected(Effect.succeed(state))).toMatchObject({
+        summary: { waiting: 0, refused: 1 },
+        toDecide: [{ label: "mine" }],
+      });
+      for (const [yes, left] of [
+        [false, 1],
+        [true, 0],
+      ] as const) {
+        using question = answerConfirmation(yes);
+        yield* open(state!.toDecide[0]!);
+        expect(question.opened).toHaveBeenCalledOnce();
+        expect(online.disk.records()).toHaveLength(left);
+      }
     }),
 );
 

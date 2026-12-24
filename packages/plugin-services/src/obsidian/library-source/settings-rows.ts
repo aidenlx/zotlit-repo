@@ -228,9 +228,9 @@ function renderStatusRow(setting: Setting, ctx: SettingTabContext): () => void {
 
 const unsentLibrary = Effect.map(UnsentLibrary, (library) => library);
 
-function paperLink({ title }: PaperToDecide, open: () => void): HTMLElement {
+function paperLink({ label }: PaperToDecide, open: () => void): HTMLElement {
   const link = createEl("a", {
-    text: title ?? m.link_notes_untitled(),
+    text: label ?? m.link_notes_untitled(),
     href: "#",
   });
   link.addEventListener("click", (event) => {

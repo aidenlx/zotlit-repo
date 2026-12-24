@@ -40,7 +40,7 @@
     "@zotlit/config": "workspace:*",
     "@zotlit/electron-renderer": "workspace:*",
     "@zotlit/obsidian-kit": "workspace:*",
-    "@zotlit/pdfjs": "workspace:*",
+    "@zotlit/pdfjs": "catalog:",
     "@zotlit/plugin-kernel": "workspace:*",
     "@zotlit/scripts": "workspace:*",
     "lightningcss": "catalog:",

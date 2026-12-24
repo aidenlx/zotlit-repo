@@ -690,6 +690,8 @@ export function handlersLayer(options: HandlersOptions) {
           pdfTexts.unoutlined(attachmentKey),
         PdfRecordParts: ({ textID }) => pdfTexts.recordParts(textID),
         PdfPageTexts: pdfTexts.pageTexts,
+        CitingPaperCounts: pdfTexts.citingPaperCounts,
+        CitingPapers: pdfTexts.citingPapers,
 
         Ping: () => Effect.void,
 

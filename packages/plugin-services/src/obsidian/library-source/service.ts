@@ -79,6 +79,7 @@ import {
   statusText,
   viewOf,
 } from "./status.ts";
+import { LIBRARY_SOURCE_KEY, WEB_API_KEY_SECRET_KEY } from "./storage-keys.ts";
 import type {
   OtherDataRefused,
   ReplicaFolderRefused,
@@ -104,9 +105,7 @@ export type {
 } from "./tag.ts";
 export type { LibrarySourceView } from "./status.ts";
 
-export const LIBRARY_SOURCE_KEY = "zotlit-library-source";
 export const PROGRESS_INTERVAL = "250 millis";
-export const WEB_API_KEY_SECRET_KEY = "zotlit-zotero-web-api-key-secret";
 
 export type WebReadsClient = RpcClient.FromGroup<
   typeof ZoteroReadsWeb,
@@ -1297,6 +1296,10 @@ const makeLibrarySource = (
       enqueue(Effect.andThen(followKey(true), firstSync(true))),
     );
 
+    const returns = SubscriptionRef.changes(userActive).pipe(
+      Stream.dropWhile((on) => on),
+      Stream.filter((on) => on),
+    );
     const returning = yield* FiberHandle.make();
     // On Android, a page can cover Obsidian before the effect that opens it ends.
     const beforePage = (atReturn: Effect.Effect<"wait" | "done">) => {
@@ -1310,17 +1313,13 @@ const makeLibrarySource = (
           }),
         );
       });
-      const focusReturns = SubscriptionRef.changes(userActive).pipe(
-        Stream.dropWhile((on) => on),
-        Stream.filter((on) => on),
-      );
       const pageCloses = Option.match(account, {
         onNone: () => Stream.empty,
         onSome: ({ pageClosed }) => Stream.filter(pageClosed, () => !looking),
       });
       return FiberHandle.run(
         returning,
-        Stream.merge(focusReturns, pageCloses).pipe(
+        Stream.merge(returns, pageCloses).pipe(
           Stream.mapEffect(() => look),
           Stream.takeWhile((next) => next === "wait"),
           Stream.runDrain,
@@ -1492,6 +1491,7 @@ const makeLibrarySource = (
       keySecret,
       webApi,
       renewWebApi,
+      userReturns: returns,
       access: access.current,
       accessChanges: access.changes,
       checkAccess: Effect.asVoid(access.readOrSync),

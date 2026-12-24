@@ -1,9 +1,11 @@
 import { execFile, spawn } from "node:child_process";
-import { createReadStream } from "node:fs";
+import { createReadStream, openSync } from "node:fs";
 import { stat } from "node:fs/promises";
 import { createServer } from "node:http";
+import { connect } from "node:net";
 import { networkInterfaces } from "node:os";
 import { basename, join, normalize, relative, resolve } from "node:path";
+import { createInterface } from "node:readline";
 import { parseArgs, promisify } from "node:util";
 import { once } from "node:events";
 import { setTimeout as sleep } from "node:timers/promises";
@@ -54,11 +56,6 @@ export function fail(message, code = EXIT_FAILED) {
   process.exit(code);
 }
 
-function uvRun(args, options) {
-  const [command, ...prefix] = MISE_UV_RUN_WITH_PYMOBILEDEVICE3;
-  return run(command, [...prefix, ...args], options);
-}
-
 function run(command, args, { input } = {}) {
   return new Promise((done, failed) => {
     const child = spawn(command, args, { stdio: [input === undefined ? "ignore" : "pipe", "pipe", "pipe"] });
@@ -77,15 +74,44 @@ export async function adb(device, args) {
 }
 
 export async function pymobiledevice3(device, args) {
-  const result = await uvRun(["pymobiledevice3", ...args, "--udid", device.serial]);
+  const [command, ...prefix] = MISE_UV_RUN_WITH_PYMOBILEDEVICE3;
+  const result = await run(command, [...prefix, "pymobiledevice3", ...args, "--udid", device.serial]);
   if (result.code !== 0) throw new Error("pymobiledevice3 " + args.join(" ") + " failed: " + (result.stderr || result.stdout).trim().split("\n").slice(-3).join(" "));
   return result.stdout.trim();
 }
 
-export async function iosScreen(device, job) {
-  const result = await uvRun(["--with", "pillow==12.0.0", "python", join(HERE, "ios-screen.py"), device.serial, JSON.stringify(job)]);
-  if (result.code !== 0) throw new Error(result.stderr.trim().split("\n").at(-1));
-  return JSON.parse(result.stdout.trim().split("\n").at(-1));
+const CONNECT_SECONDS = 60;
+let line;
+
+/** A new connection to an iPhone takes up to 10 s, so one ios-phone.py keeps it for all scripts of a hold. */
+export async function askIos(device, job) {
+  line ??= await connectIos(device);
+  line.socket.ref();
+  line.socket.write(JSON.stringify(job) + "\n");
+  const { value, done } = await line.answers.next();
+  line.socket.unref();
+  if (done) throw new Error("the connection to the iPhone ended. Its log is " + line.log);
+  const answer = JSON.parse(value);
+  if (answer.error) throw new Error(answer.error);
+  return answer.value;
+}
+
+async function connectIos(device) {
+  const path = "/tmp/zotlit-ios-" + device.hold.token.slice(0, 13) + ".sock";
+  const log = join(device.dir, "ios-phone.log");
+  let child;
+  for (const end = Date.now() + CONNECT_SECONDS * 1000; Date.now() < end; await sleep(100)) {
+    const socket = connect(path);
+    const open = await once(socket, "connect").then(() => true, () => false);
+    if (open) return { socket, log, answers: createInterface({ input: socket })[Symbol.asyncIterator]() };
+    if (child?.exitCode) break;
+    if (child) continue;
+    const [command, ...prefix] = MISE_UV_RUN_WITH_PYMOBILEDEVICE3;
+    const out = openSync(log, "w");
+    child = spawn(command, [...prefix, "--with", "pillow==12.0.0", "python", join(HERE, "ios-phone.py"), device.serial, path, join(device.dir, "slot-0", "owner.json"), device.hold.token], { stdio: ["ignore", out, out], detached: true, env: { ...process.env, PYTHONDONTWRITEBYTECODE: "1" } });
+    child.unref();
+  }
+  throw new Error("no connection to the iPhone. Its log is " + log);
 }
 
 export const TEST_SECRET_PREFIX = "zotlit-test-";
@@ -105,11 +131,11 @@ function guardSecrets(prefix) {
   };
 }
 
-export function evaluate(device, expression, seconds = 120) {
+export async function evaluate(device, expression, seconds = 120) {
   const code = "((" + guardSecrets + ")(" + JSON.stringify(TEST_SECRET_PREFIX) + "), " + expression + "\n)";
-  return device.platform === "android"
-    ? run(process.execPath, [join(HERE, "cdp-eval.mjs"), "-", String(seconds)], { input: code })
-    : uvRun(["python", join(HERE, "ios-eval.py"), "-", String(seconds)], { input: code });
+  if (device.platform === "android") return run(process.execPath, [join(HERE, "cdp-eval.mjs"), "-", String(seconds)], { input: code });
+  const answer = await askIos(device, { do: "eval", code, seconds });
+  return { code: answer.code, stdout: answer.line + "\n", stderr: "" };
 }
 
 export async function pageJson(device, code, seconds = 60) {
@@ -130,7 +156,7 @@ export async function appPid(device) {
   const pid =
     device.platform === "android"
       ? await adb(device, ["shell", "pidof " + APP + " || true"])
-      : (await pymobiledevice3(device, ["developer", "dvt", "process-id-for-bundle-id", APP])).split("\n").at(-1);
+      : await askIos(device, { do: "pid", bundle: APP });
   return Number(pid) || null;
 }
 
@@ -139,17 +165,19 @@ export async function startObsidianAgain(device) {
     await adb(device, ["shell", "am force-stop " + APP]);
     await adb(device, ["shell", "am start -W -n " + APP + "/.MainActivity"]);
   } else {
-    await launchOnIos(device, APP, "kill");
+    await askIos(device, { do: "launch", bundle: APP, kill: true });
   }
 }
 
-export async function bringForwardOnIos(device, bundle) {
-  await launchOnIos(device, bundle, "keep");
+/** Resolves with the state of the new page. */
+export async function relaunch(device) {
+  const before = await ping(device, 20).catch(() => null);
+  await startObsidianAgain(device);
+  return waitForPage(device, (state) => state.visibility === "visible" && (!before || Math.abs(state.timeOrigin - before.timeOrigin) > 1000), 90);
 }
 
-async function launchOnIos(device, bundle, existing) {
-  const result = await uvRun(["python", join(HERE, "ios-launch.py"), device.serial, bundle, existing]);
-  if (result.code !== 0) throw new Error("the start of " + bundle + " failed: " + result.stderr.trim().split("\n").at(-1));
+export async function bringForwardOnIos(device, bundle) {
+  await askIos(device, { do: "launch", bundle, kill: false });
 }
 
 export async function waitForPage(device, check, seconds) {
@@ -182,7 +210,7 @@ export function vaultPath(path) {
   return clean;
 }
 
-function addressThePhoneReaches(device) {
+export function addressThePhoneReaches(device) {
   if (device.platform === "android") return "127.0.0.1";
   const all = networkInterfaces();
   const names = ["en0", "en1", ...Object.keys(all).filter((name) => name.startsWith("en"))];
@@ -193,22 +221,15 @@ function addressThePhoneReaches(device) {
   throw new Error("the Mac has no LAN address on en*: connect it to the network of the iPhone");
 }
 
-export function serveFolder(device, root) {
+export async function serveFolder(device, root) {
   const base = resolve(root);
-  return serve(device, (urlPath) => {
-    const path = resolve(base, "." + urlPath);
-    return relative(base, path).startsWith("..") ? null : path;
-  });
-}
-
-async function serve(device, lookup) {
   const server = createServer(async (request, response) => {
     response.setHeader("Access-Control-Allow-Origin", "*");
     response.setHeader("Access-Control-Allow-Headers", "*");
     response.setHeader("Access-Control-Expose-Headers", "Content-Length");
     if (request.method === "OPTIONS") return void response.writeHead(204).end();
-    const path = lookup(decodeURIComponent(new URL(request.url, "http://x").pathname));
-    const info = path === null ? null : await stat(path).catch(() => null);
+    const path = resolve(base, "." + decodeURIComponent(new URL(request.url, "http://x").pathname));
+    const info = relative(base, path).startsWith("..") ? null : await stat(path).catch(() => null);
     if (!info?.isFile()) return void response.writeHead(404).end();
     response.writeHead(200, { "Content-Length": info.size, "Content-Type": "application/octet-stream" });
     if (request.method === "HEAD") return void response.end();
@@ -227,8 +248,6 @@ async function serve(device, lookup) {
   return { url: "http://" + host + ":" + port + "/", [Symbol.asyncDispose]: () => stack.disposeAsync() };
 }
 
-const IOS_FILE_LIMIT = 96 * 2 ** 20;
-
 export async function putFiles(device, place, files) {
   if (device.platform === "android") {
     for (const { local, pathInVault } of files) {
@@ -237,14 +256,9 @@ export async function putFiles(device, place, files) {
       await adb(device, ["push", local, target]);
     }
   } else {
-    for (const { local } of files) {
-      const { size } = await stat(local);
-      if (size > IOS_FILE_LIMIT) throw new Error(local + " has " + size + " bytes: requestUrl ends Obsidian on the iPhone near 144 MiB; split the file");
-    }
-    await using server = await serve(device, (urlPath) => (/^\/\d+$/.test(urlPath) ? (files[Number(urlPath.slice(1))]?.local ?? null) : null));
-    const list = files.map(({ pathInVault }, index) => ({ url: server.url + index, path: pathInVault }));
-    const fetched = await pageJson(device, "(async () => { const a = app.vault.adapter; for (const f of " + JSON.stringify(list) + ") { const dir = f.path.split('/').slice(0, -1).join('/'); if (dir && !(await a.exists(dir))) await a.mkdir(dir); let r; try { r = await requestUrl({ url: f.url }); } catch (e) { return JSON.stringify({ failed: f.path + ': ' + String(e && e.message || e) }); } await a.writeBinary(f.path, r.arrayBuffer); } return JSON.stringify({ failed: null }); })()", 600);
-    if (fetched.failed) throw new Error("the page could not fetch the file from the Mac (" + fetched.failed + "). On the first request, iOS asks for Local Network access for Obsidian, and the macOS firewall asks to let node accept incoming connections: the owner allows both, then run again");
+    const inDocuments = place.folder.split("/Documents/")[1];
+    if (inDocuments === undefined) throw new Error("the vault is in " + place.folder + ", and the cable reaches only the vaults in the folder of Obsidian on the iPhone");
+    await askIos(device, { do: "push", files: files.map(({ local, pathInVault }) => [resolve(local), inDocuments + "/" + pathInVault]) });
   }
   const sizes = await pageJson(device, "(async () => JSON.stringify(await Promise.all(" + JSON.stringify(files.map(({ pathInVault }) => pathInVault)) + ".map(async (p) => (await app.vault.adapter.stat(p))?.size ?? null))))()");
   return Promise.all(files.map(async ({ local, pathInVault }, index) => {

@@ -1,3 +1,4 @@
+import type { EnginePlatform } from "#/core/index.ts";
 const cmaps = import.meta.glob<string>(
   "../node_modules/@zotlit/pdfjs/dist/cmaps/*.bcmap",
   { eager: true, query: "?inline", import: "default" },
@@ -15,6 +16,14 @@ export function inlineBytes(dataUrl: string): Uint8Array {
 }
 
 export const fetchRequests: string[] = [];
+
+export const TEST_PLATFORM: EnginePlatform = {
+  isIosApp: false,
+  isAndroidApp: false,
+  isMacOS: false,
+  isWin: false,
+  isLinux: true,
+};
 
 export async function testFetchData(
   kind: "cmap" | "standard-font",
