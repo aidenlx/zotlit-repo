@@ -1,4 +1,4 @@
-import type { PageFacts } from "#pdf-record/index.ts";
+import type { LineFacts, PageFacts, ReadPage } from "#pdf-record/index.ts";
 import type { UnitRange } from "#search/unit-search.ts";
 
 import { regex } from "@zotlit/config/regex";
@@ -11,16 +11,12 @@ export const PAGE_RULES_VERSION = 1;
 /** The words on each side of a page end that hold each phrase over it that a search can have: a word has one token or more. */
 const SEAM_WORDS = UNIT_PHRASE_TOKENS;
 
-const EDGE_LINES = 3;
-
-const RUNNING_HEAD = { minCharacters: 3, minPages: 3, minPageShare: 0.01 };
-
 export interface PageText {
   readonly text: string;
   readonly nextStart: number;
 }
 
-/** What only the text of all pages can decide, as places of lines on one page. */
+/** Found with all pages of the file at hand, as places of lines on one page. */
 export interface PageLines {
   readonly furniture: readonly number[];
   /** The lines whose last hyphen stays, such as "self-" before "report". */
@@ -42,117 +38,172 @@ export function* mapInSteps<Page, Result>(
   return results;
 }
 
-interface Line {
+interface Line extends LineFacts {
   readonly place: number;
-  readonly text: string;
-  readonly y: number;
-  readonly hyphenDropped: boolean;
-  readonly endsParagraph: boolean;
 }
 
 const linesOf = (page: PageFacts): Line[] =>
   page.status === "failed"
     ? []
-    : page.lines.map(({ text, box, hyphenDropped, endsParagraph }, place) => ({
-        place,
-        text,
-        y: box[3],
-        hyphenDropped,
-        endsParagraph,
-      }));
+    : page.lines.map((line, place) => ({ ...line, place }));
 
-function edgeLines(lines: readonly Line[]): ReadonlySet<Line> {
-  const fromTop = lines.toSorted((a, b) => b.y - a.y);
-  return new Set([
-    ...fromTop.slice(0, EDGE_LINES),
-    ...fromTop.slice(-EDGE_LINES),
-  ]);
+/** The lines at each end of a page that can be a head, a foot or a page number. Each limit of these rules was changed alone on 1,078 labelled pages: here, 3 misses a head or a foot on 23 more pages, and 5 takes out 8 more lines of content. */
+const EDGE_LINES = 4;
+
+interface EdgeLine {
+  readonly place: number;
+  readonly text: string;
+  /** From the bottom of the page, as a share of its height. */
+  readonly height: number;
+  readonly fontSize: number;
+  /** The text with "#" for each number. */
+  readonly words: string;
+  readonly numbers: readonly number[];
+  /** A letter such as "x" can be a word too, so a Roman number is a number only on a line of its own. */
+  readonly isRoman: boolean;
 }
+
+/** The 2 of "4.2" and of "10.1371/journal.pone.0105472.t002" is no page number. */
+const NUMBER = /(?<!\d(?:\.[a-z]*)?)\d+/gu;
+
+const ROMAN_NUMBER = /^[ivxlc]+$/u;
+
+const ROMAN_DIGITS: ReadonlyMap<string, number> = new Map([
+  ["i", 1],
+  ["v", 5],
+  ["x", 10],
+  ["l", 50],
+  ["c", 100],
+]);
+
+function romanValue(text: string): number {
+  const digits = Array.from(text, (letter) => ROMAN_DIGITS.get(letter)!);
+  return digits.reduce(
+    (sum, digit, at) =>
+      digit < (digits[at + 1] ?? 0) ? sum - digit : sum + digit,
+    0,
+  );
+}
+
+const PAGE_NUMBER = "#";
+
+function edgeLines(page: PageFacts, atEachEnd: number): EdgeLine[] {
+  if (page.status === "failed") return [];
+  const [, bottom, , top] = page.view;
+  const lines = page.lines
+    .flatMap(({ text, box, fontSize, rotation }, place) => {
+      const height = (box[3] - bottom) / (top - bottom);
+      return rotation === 0 ? [{ place, text, height, fontSize }] : [];
+    })
+    .toSorted((a, b) => b.height - a.height);
+  const ends = new Set([
+    ...lines.slice(0, atEachEnd),
+    ...lines.slice(-atEachEnd),
+  ]);
+  return Array.from(ends, (line) => {
+    const text = line.text.normalize("NFKC").toLowerCase();
+    if (ROMAN_NUMBER.test(text))
+      return {
+        ...line,
+        words: PAGE_NUMBER,
+        numbers: [romanValue(text)],
+        isRoman: true,
+      };
+    return {
+      ...line,
+      words: text.replaceAll(NUMBER, "#").replaceAll(/\s+/gu, ""),
+      numbers: Array.from(text.matchAll(NUMBER), ([number]) => Number(number)),
+      isRoman: false,
+    };
+  });
+}
+
+/** With a fourth line, 430 labels of 45,387 pages change, some for the worse. */
+const LABEL_EDGE_LINES = 3;
 
 export const edgeTexts = (page: PageFacts): string[] =>
-  Array.from(edgeLines(linesOf(page)), ({ text }) => text);
+  edgeLines(page, LABEL_EDGE_LINES).map(({ text }) => text);
 
-const textWithoutNumbers = (text: string): string =>
-  text
-    .normalize("NFKC")
-    .toLowerCase()
-    .replace(/[\d\s\p{P}ivxlc]*$/u, "")
-    .replace(/^[\d\s\p{P}]*/u, "")
-    .replaceAll(/\d+/gu, "#")
-    .replaceAll(/\s+/gu, "");
+/** A page number can be at another height on the first page. The `distance` to the page of `other` is negative for a page before. */
+const goesUpWithPages = (line: EdgeLine, other: EdgeLine, distance: number) =>
+  line.words === PAGE_NUMBER &&
+  other.numbers.includes(line.numbers[0]! + distance);
 
-const ANY_NUMBER = "any number";
+/** A share of the page height. On the labelled pages, 0.005 misses a head or a foot on 2 more pages, and 0.02 takes out 5 more lines of content. */
+const HEAD_HEIGHT_CHANGE = 0.01;
 
-interface EdgeText {
-  readonly text: string;
-  readonly numberKeys: readonly (readonly [
-    sameNumber: string,
-    samePageOffset: string,
-  ])[];
-}
+/** In points. On the labelled pages, 0.5 misses a head or a foot on 2 more pages, and no limit takes out 1 more line of content. On 32,395 other pages, no limit takes out 113 more lines, most of them letters of figure parts such as "(a)". */
+const HEAD_FONT_SIZE_CHANGE = 1;
 
-const DOI = /\b10\.\d{4,9}\/\S*[^\s\p{P}]/u;
-
-function edgeTextOf(line: string, page: number): EdgeText {
-  const doi = DOI.exec(line)?.[0] ?? "";
-  const rest = line.replace(doi, "");
-  const text = textWithoutNumbers(rest) + doi;
-  const numbers = rest.normalize("NFKC").match(/\d+/gu) ?? [];
-  return {
-    text,
-    numberKeys: numbers.map((number) => [
-      `same ${number}`,
-      `page offset ${Number(number) - page}`,
-    ]),
-  };
-}
-
-/** A decimal number is a value or the end of a DOI, not a page number. */
-const PAGE_NUMBER = /^(?!.*\d\.\d)[\s\divxlcIVXLC.\-–—•·]+$/u;
-
-/** The places of the lines of each page that are a running head, a running foot or only a page number. */
-function* furnitureOf(
-  linesOfPages: readonly (readonly Line[])[],
-): Generator<void, number[][]> {
-  const pagesOfTexts = new Map<string, Map<string, number>>();
-  const edgesOfPages = yield* mapInSteps(linesOfPages, (lines, page) => {
-    const edges = new Map(
-      Array.from(edgeLines(lines), (line) => [
-        line,
-        edgeTextOf(line.text, page),
-      ]),
-    );
-    const edgesOfTexts = Map.groupBy(edges.values(), ({ text }) => text);
-    for (const [text, sameText] of edgesOfTexts) {
-      if (text.length < RUNNING_HEAD.minCharacters) continue;
-      const pagesOf = pagesOfTexts.get(text) ?? new Map<string, number>();
-      pagesOfTexts.set(text, pagesOf);
-      const keys = sameText.flatMap(({ numberKeys }) => numberKeys.flat());
-      for (const key of new Set([ANY_NUMBER, ...keys]))
-        pagesOf.set(key, (pagesOf.get(key) ?? 0) + 1);
-    }
-    return edges;
-  });
-  const enough = Math.max(
-    RUNNING_HEAD.minPages,
-    Math.ceil(RUNNING_HEAD.minPageShare * linesOfPages.length),
+/** The numbers in a running head stay the same or go up with the pages. Those of a note or a caption do not. */
+const isSameHead = (line: EdgeLine, other: EdgeLine, distance: number) =>
+  Math.abs(line.height - other.height) <= HEAD_HEIGHT_CHANGE &&
+  Math.abs(line.fontSize - other.fontSize) < HEAD_FONT_SIZE_CHANGE &&
+  line.words === other.words &&
+  line.numbers.every((number, at) =>
+    [0, distance].includes(other.numbers[at]! - number),
   );
-  const isRunningHead = ({ text, numberKeys }: EdgeText) => {
-    const pagesOf = pagesOfTexts.get(text);
-    const isRepeated = (key: string) => (pagesOf?.get(key) ?? 0) >= enough;
-    return (
-      isRepeated(ANY_NUMBER) &&
-      numberKeys.every((keys) => keys.some(isRepeated))
-    );
-  };
-  return linesOfPages.map((lines, page) =>
-    lines.flatMap((line, at) => {
-      const edge = edgesOfPages[page]!.get(line);
-      return edge !== undefined &&
-        (PAGE_NUMBER.test(line.text) || isRunningHead(edge))
-        ? [at]
-        : [];
-    }),
+
+/** Each chapter can have its own running head. On the labelled pages, 4 and 5 give the same result as 6, and 12 takes out 6 more lines of content. */
+const NEAR_PAGES = 6;
+
+const NEAR_DISTANCES = Array.from(
+  { length: 2 * NEAR_PAGES + 1 },
+  (_, at) => at - NEAR_PAGES,
+).filter((distance) => distance !== 0);
+
+/** On the labelled pages, 1 takes out 21 more lines of content, and 3 misses a head or a foot on 1 more page. */
+const ENOUGH_REPEATS = 2;
+
+/** Left and right pages can have different heads, so one repeat on a page of the same side is enough. Without this, a head or a foot stays on 18 more labelled pages. */
+function isRunning(
+  line: EdgeLine,
+  page: number,
+  edgesOfPages: readonly (readonly EdgeLine[])[],
+): boolean {
+  const repeats = NEAR_DISTANCES.filter((distance) =>
+    edgesOfPages[page + distance]?.some(
+      (other) =>
+        line.isRoman === other.isRoman &&
+        (goesUpWithPages(line, other, distance) ||
+          isSameHead(line, other, distance)),
+    ),
+  );
+  return (
+    repeats.length >= ENOUGH_REPEATS ||
+    repeats.some((distance) => distance % 2 === 0)
+  );
+}
+
+/** A share of the page width. On the labelled pages, 0.06 misses 4 more of the 78 stamps, and 0.1 takes out 9 more lines of content, most of them in figures. On other pages, 0.07 misses the arXiv stamp of 11 PDFs. */
+const SIDE_MARGIN = 0.08;
+
+/** The places of the lines that run along a side of the page, such as "Downloaded from". */
+function sideStamps({ view: [left, , right], lines }: ReadPage): number[] {
+  const margin = SIDE_MARGIN * (right - left);
+  return lines.flatMap(({ box, rotation }, place) =>
+    rotation !== 0 && (box[2] < left + margin || box[0] > right - margin)
+      ? [place]
+      : [],
+  );
+}
+
+/** The places of the lines of each page that are a running head, a running foot, a page number or a stamp in the margin. */
+function* furnitureOf(
+  pages: readonly PageFacts[],
+): Generator<void, number[][]> {
+  const edgesOfPages = yield* mapInSteps(pages, (page) =>
+    edgeLines(page, EDGE_LINES),
+  );
+  return yield* mapInSteps(pages, (page, at) =>
+    page.status === "failed"
+      ? []
+      : [
+          ...edgesOfPages[at]!.filter((line) =>
+            isRunning(line, at, edgesOfPages),
+          ).map(({ place }) => place),
+          ...sideStamps(page),
+        ].toSorted((a, b) => a - b),
   );
 }
 
@@ -254,7 +305,7 @@ export function* pageLines(
   pages: readonly PageFacts[],
 ): Generator<void, PageLines[]> {
   const linesOfPages = pages.map(linesOf);
-  const furnitureOfPages = yield* furnitureOf(linesOfPages);
+  const furnitureOfPages = yield* furnitureOf(pages);
   const bodies = linesOfPages.map((lines, at) =>
     bodyLines(lines, furnitureOfPages[at]!),
   );

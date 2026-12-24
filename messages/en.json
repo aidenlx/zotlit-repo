@@ -3513,7 +3513,7 @@
   "annot_view_unsent_refused_title": "Not saved in Zotero",
   "annot_view_unsent_refused_delete_title": "Not deleted in Zotero",
   "annot_view_unsent_reason_no_access": "ZotLit has no permission to edit this Zotero library.",
-  "annot_view_unsent_reason_left_group": "This group is no longer in your Zotero account, so ZotLit cannot save your change there.",
+  "annot_view_unsent_reason_left_group": "ZotLit cannot reach this group library with your Zotero connection, so it cannot save your change there. On zotero.org, allow access to this group; only members of the group can edit its library.",
   "annot_view_unsent_reason_no_pdf": "The PDF of this annotation is no longer in this Zotero library.",
   "annot_view_unsent_reason_too_large": "This annotation is too large for Zotero. A shorter comment or fewer tags can help.",
   "annot_view_unsent_reason_invalid": "Zotero did not accept this annotation: {message}",

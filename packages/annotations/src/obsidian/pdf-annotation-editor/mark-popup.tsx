@@ -319,7 +319,7 @@ export function SelectedMarkPopup({
       <PopupColumn row={<MarkPopupVerbs row={row} activate={activate} />}>
         {comment && (
           <div className="zt-pdf-comment-slot zt:flex zt:h-24 zt:basis-[content] zt:flex-col">
-            <div className="zt:min-h-0 zt:overflow-y-auto">
+            <div className="zt:flex zt:min-h-0 zt:flex-col zt:overflow-y-auto">
               <PopupCommentBody app={app} comment={comment} />
             </div>
           </div>
@@ -490,7 +490,13 @@ export class MarkPopup extends HoverPopover {
       this.staticPos = this.#anchor;
       super.position();
     }
-    this.staticPos = { x: x - this.hoverEl.offsetWidth / 2, y };
+    const { offsetWidth } = this.hoverEl;
+    const end =
+      windowOf(this.hoverEl).innerWidth - this.#inset("right") - EDGE_GAP;
+    this.staticPos = {
+      x: Math.min(x - offsetWidth / 2, end - offsetWidth),
+      y,
+    };
     super.position();
     this.#clearCovered();
     for (const { element, top } of scrolled) element.scrollTop = top;
@@ -505,17 +511,14 @@ export class MarkPopup extends HoverPopover {
     const { hoverEl } = this;
     const { x, y, clearTop } = this.#anchor;
     const win = windowOf(hoverEl);
-    const style = win.getComputedStyle(hoverEl);
-    const inset = (side: "top" | "bottom" | "header") =>
-      pixels(style.getPropertyValue(`--zt-mark-popup-inset-${side}`));
-    const start = inset("top") + EDGE_GAP;
+    const start = this.#inset("top") + EDGE_GAP;
     const end =
       win.innerHeight -
-      Math.max(inset("bottom"), keyboardHeight(hoverEl.doc)) -
+      Math.max(this.#inset("bottom"), keyboardHeight(hoverEl.doc)) -
       EDGE_GAP;
     if (clearTop !== undefined && !this.#dockedAtBottom) {
       const top = topAroundText({ x, y, clearTop }, hoverEl.scrollHeight, {
-        start: Math.max(start, inset("header") + EDGE_GAP),
+        start: Math.max(start, this.#inset("header") + EDGE_GAP),
         end,
       });
       hoverEl.setCssProps({
@@ -536,6 +539,14 @@ export class MarkPopup extends HoverPopover {
         "max-height": `${roomAbove}px`,
       });
     else hoverEl.setCssProps({ "max-height": `${end - top}px` });
+  }
+
+  #inset(side: "top" | "right" | "bottom" | "header"): number {
+    return pixels(
+      windowOf(this.hoverEl)
+        .getComputedStyle(this.hoverEl)
+        .getPropertyValue(`--zt-mark-popup-inset-${side}`),
+    );
   }
 
   #watchResize(): void {

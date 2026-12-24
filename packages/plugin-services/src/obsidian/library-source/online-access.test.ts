@@ -22,6 +22,7 @@ import {
   serviceOf,
   settle,
   setup,
+  SYNCED,
   until,
 } from "#__fixtures__/library-source.ts";
 
@@ -313,6 +314,65 @@ it.effect(
       answers[KEY] = accessOf("no-permission");
       yield* Effect.andThen(source.syncNow, reads);
       expect(seen.at(-1)).toEqual(known("no-permission"));
+    }).pipe(Effect.scoped),
+);
+
+it.effect(
+  "gives the access to a group again after the researcher left it and joined it again, and asks Zotero one time for each change",
+  () =>
+    Effect.gen(function* () {
+      const joined = 7;
+      const withoutAccess = 8;
+      const inGroup: OnlineAccess = {
+        ...accessOf("edit"),
+        groups: { [joined]: "edit" },
+      };
+      const { answers, asked, ports } = zoteroOf({ [KEY]: inGroup });
+      const built = yield* setup({
+        source: "web-api",
+        key: KEY,
+        onlineAccess: ports,
+      });
+      const source = yield* serviceOf(built);
+      const syncWith = (...groupIDs: readonly number[]) =>
+        Effect.gen(function* () {
+          const [personal] = SYNCED.libraries;
+          built.behaviour.status = {
+            ...SYNCED,
+            libraries: [
+              personal!,
+              ...groupIDs.map((id) => ({
+                ...personal!,
+                library: { type: "group" as const, id },
+              })),
+            ],
+          };
+          yield* Effect.andThen(source.syncNow, reads);
+        });
+      yield* Effect.forkScoped(source.followAccess);
+      yield* syncWith(joined, withoutAccess);
+      const first = yield* source.access;
+      expect(first).toEqual({ kind: "known", access: inGroup });
+      const before = asked.length;
+      yield* syncWith(joined, withoutAccess);
+      expect(asked).toHaveLength(before);
+
+      answers[KEY] = accessOf("edit");
+      yield* syncWith(withoutAccess);
+      expect(asked).toHaveLength(before);
+      yield* source.checkAccess;
+      const left = yield* source.access;
+      expect(left).toEqual(known("edit"));
+
+      answers[KEY] = "offline";
+      yield* syncWith(joined, withoutAccess);
+      answers[KEY] = inGroup;
+      yield* syncWith(joined, withoutAccess);
+      const again = yield* source.access;
+      expect(again).toEqual({ kind: "known", access: inGroup });
+      const after = asked.length;
+      yield* syncWith(joined, withoutAccess);
+      expect(asked).toHaveLength(after);
     }).pipe(Effect.scoped),
 );
 

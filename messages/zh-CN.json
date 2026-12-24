@@ -3387,7 +3387,7 @@
   "annot_view_unsent_refused_title": "未保存到 Zotero",
   "annot_view_unsent_refused_delete_title": "未在 Zotero 中删除",
   "annot_view_unsent_reason_no_access": "ZotLit 没有编辑此 Zotero 文库的权限。",
-  "annot_view_unsent_reason_left_group": "您的 Zotero 账户中已没有此群组，因此无法将更改保存到 Zotero。",
+  "annot_view_unsent_reason_left_group": "ZotLit 无法通过您的 Zotero 连接访问此群组文库，因此无法将更改保存到 Zotero。请在 zotero.org 上允许访问此群组；只有群组成员可以编辑其文库。",
   "annot_view_unsent_reason_no_pdf": "此标注所属的 PDF 已不在此 Zotero 文库中。",
   "annot_view_unsent_reason_too_large": "此标注对 Zotero 来说过大。缩短评论或减少标签可能有帮助。",
   "annot_view_unsent_reason_invalid": "Zotero 未接受此标注：{message}",

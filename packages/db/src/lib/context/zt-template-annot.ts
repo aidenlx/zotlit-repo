@@ -34,8 +34,9 @@ export interface TemplateAnnotationBaseData {
   type: ResolvedAnnotationTypeName;
   /**
    * The highlighted or underlined excerpt as Markdown, with the bold, italic,
-   * subscript and superscript of Zotero, and `&lt;` for a `<` that Markdown can
-   * read as a tag; `null` when the type carries none.
+   * subscript and superscript of Zotero, `&lt;` for a `<` that Markdown can
+   * read as a tag, and `\$` for a `$` outside code and links; `null` when the
+   * type carries none.
    */
   text: string | null;
   /**
@@ -177,7 +178,7 @@ export function annotationMarkupFields({
   "text" | "comment" | "commentHtml"
 > {
   return {
-    text: text ? emptyToNull(markupToMarkdown(text)) : null,
+    text: text ? emptyToNull(markupToMarkdown(text, { math: false })) : null,
     comment: comment ? emptyToNull(markupToMarkdown(comment)) : null,
     commentHtml: emptyToNull(comment),
   };

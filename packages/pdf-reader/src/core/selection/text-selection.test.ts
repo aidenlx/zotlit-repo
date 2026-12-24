@@ -27,6 +27,7 @@ it.skipIf(!testElectron)(
       wordAgain: "naive",
       whileDragging: null,
       dragged: "and the Fox",
+      whileMovingEnd: "adjusting",
       movedEnd: "and the Fox.",
       crossed: "The fox",
       afterLostTouch: "foxes",

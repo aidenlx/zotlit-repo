@@ -118,7 +118,7 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
             () => state.get().pageIndex !== from,
           );
           await reader!.settled();
-          return { from, to: state.get().pageIndex };
+          return { from, place: reader!.position()?.place ?? null };
         },
         {
           path: annotationAttachment.path!,
@@ -127,7 +127,11 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
         },
         { timeoutMs: 90_000 },
       );
-      expect(pages).toEqual({ from: 0, to: 4 });
+      expect({ from: pages.from, pageIndex: pages.place?.pageIndex }).toEqual({
+        from: 0,
+        pageIndex: 4,
+      });
+      expect(pages.place?.top).toBeCloseTo(476, 0);
     }, 120_000);
 
     it("opens an Attachment in the reader from ZotLit, from the file explorer and in an embed while Open all PDFs is off and on, and keeps PDFs in ZotLit Reader when ZotLit turns off with it on (E-18, forum topic 107)", async () => {
