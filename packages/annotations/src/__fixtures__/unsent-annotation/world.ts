@@ -33,12 +33,14 @@ import {
   created,
   hasQuestion,
   isCovered,
+  newestCopy,
   nextStep,
   shownFields,
   unitsOf,
   valueOf,
 } from "#core/unsent-annotation/model.ts";
 import { newAnnotationKey } from "#core/unsent-annotation/new-key.ts";
+import { textSessionEdit } from "#obsidian/annotation-repository/online/editors.ts";
 
 const UNITS = ["mark", "color", "comment", "tag:t"] as const;
 const FIRST_FIELDS: UnitFields = {
@@ -47,6 +49,7 @@ const FIRST_FIELDS: UnitFields = {
   comment: "old",
   "tag:t": "t",
 };
+const FIRST_COMMENT = valueOf(FIRST_FIELDS, "comment");
 const IDENTITY = {
   key: newAnnotationKey(() => 0, null),
   userID: 1,
@@ -61,7 +64,7 @@ interface Replica {
 
 interface Want {
   readonly value: UnitValue;
-  /** `false`: Zotero had the value before, so a value of the computer can replace it. */
+  /** `false`: Zotero already had the value, so a value of the computer can replace it. */
   readonly isNew: boolean;
 }
 
@@ -73,7 +76,7 @@ export interface World {
   readonly download: Replica | null;
   readonly record: UnsentAnnotation | null;
   readonly answer: Answer | null;
-  readonly openEditorText: UnitValue;
+  readonly editor: { readonly baseline: UnitValue; readonly stored: UnitValue };
   readonly deviceTexts: number;
   readonly computerTexts: number;
   readonly wants: Wants;
@@ -97,7 +100,7 @@ export const SYNCED_MARK: World = {
   download: null,
   record: null,
   answer: null,
-  openEditorText: valueOf(FIRST_FIELDS, "comment"),
+  editor: { baseline: FIRST_COMMENT, stored: FIRST_COMMENT },
   deviceTexts: 0,
   computerTexts: 0,
   wants: {},
@@ -139,15 +142,23 @@ const put = (world: World, record: UnsentAnnotation): World => ({
   record: isCovered(record, world.replica.version) ? null : record,
 });
 
+function requestOf({ wish }: UnsentAnnotation): UnitFields | null {
+  if (!("delivery" in wish) || wish.delivery.kind !== "unanswered") return null;
+  return wish.delivery.request === "delete" ? null : wish.delivery.request;
+}
+
 function write(
   world: World,
   edit: { unit: Unit; from: UnitValue; to: UnitValue },
 ): World | null {
   const record = recordOf(world);
   if (!record || edit.from === edit.to || !isDownloaded(world)) return null;
-  const next = edited(record, edit, rowOf(world));
+  const row = rowOf(world);
+  const next = edited(record, edit, row);
   if (!next) return null;
-  const isNew = edit.to !== valueOf(FIRST_FIELDS, edit.unit);
+  const isNew = [newestCopy(record, row)?.fields, requestOf(record)].every(
+    (fields) => valueOf(fields ?? {}, edit.unit) !== edit.to,
+  );
   return {
     ...put(world, next),
     fieldsAtDelete: null,
@@ -155,12 +166,30 @@ function write(
   };
 }
 
-function type(world: World, from: UnitValue): World | null {
-  const openEditorText = `device ${world.deviceTexts + 1}`;
-  const next = write(world, { unit: "comment", from, to: openEditorText });
-  return (
-    next && { ...next, openEditorText, deviceTexts: world.deviceTexts + 1 }
-  );
+function writeComment(
+  world: World,
+  { from, to, baseline }: { from: UnitValue; to: UnitValue; baseline: UnitValue },
+): World | null {
+  const next = write(world, { unit: "comment", from, to });
+  return next && { ...next, editor: { baseline, stored: to } };
+}
+
+function type(
+  world: World,
+  { from, baseline }: { from: UnitValue; baseline: UnitValue },
+): World | null {
+  const deviceTexts = world.deviceTexts + 1;
+  const to = `device ${deviceTexts}`;
+  const next = writeComment(world, { from, to, baseline });
+  return next && { ...next, deviceTexts };
+}
+
+function withUnseenComment(world: World): World {
+  const isBehind =
+    valueOf(shownIn(world) ?? {}, "comment") !== world.editor.stored;
+  return isBehind
+    ? { ...world, unseenChanges: [...world.unseenChanges, "comment"] }
+    : world;
 }
 
 function filterWants(
@@ -299,26 +328,36 @@ function removeOnComputer(world: World, toTrash: boolean): World | null {
 export const EVENTS = {
   type: (world) => {
     const shown = shownIn(world);
-    return shown && type(world, valueOf(shown, "comment"));
+    if (!shown) return null;
+    const from = valueOf(shown, "comment");
+    return type(world, { from, baseline: from });
   },
   typeInOpenEditor: (world) => {
-    const { openEditorText, unseenChanges } = world;
-    const isBehind =
-      valueOf(shownIn(world) ?? {}, "comment") !== openEditorText;
-    return type(
-      isBehind
-        ? { ...world, unseenChanges: [...unseenChanges, "comment"] }
-        : world,
-      openEditorText,
-    );
+    const { baseline, stored } = world.editor;
+    return type(withUnseenComment(world), { from: stored, baseline });
   },
   typeOldText: (world) => {
     const shown = shownIn(world);
-    const openEditorText = valueOf(FIRST_FIELDS, "comment");
-    const from = valueOf(shown ?? {}, "comment");
-    const next =
-      shown && write(world, { unit: "comment", from, to: openEditorText });
-    return next && { ...next, openEditorText };
+    if (!shown) return null;
+    const from = valueOf(shown, "comment");
+    return writeComment(world, { from, to: FIRST_COMMENT, baseline: from });
+  },
+  undoText: (world) => {
+    const { baseline, stored } = world.editor;
+    const shown = shownIn(world);
+    if (!shown || stored === baseline) return null;
+    const comment = valueOf(shown, "comment");
+    const { before, after: left } = textSessionEdit(
+      "comment",
+      { baseline: baseline ?? "", stored: stored ?? "" },
+      { comment, text: null },
+    );
+    if (left.comment !== comment) return null;
+    return writeComment(withUnseenComment(world), {
+      from: comment,
+      to: before.comment,
+      baseline,
+    });
   },
   changeTag: (world) => {
     const shown = shownIn(world);
@@ -487,6 +526,13 @@ function after(world: World, event: WorldEvent): World | null {
     throw new Error("a deleted mark comes back");
   return next;
 }
+
+/** Zotero has the first text of an editor that is still open. */
+export const OPEN_EDITOR: World = [
+  EVENTS.type,
+  EVENTS.send,
+  EVENTS.receive,
+].reduce((world, event) => after(world, event)!, SYNCED_MARK);
 
 function checkThatWorkArrives(start: World): void {
   let world = after(start, EVENTS.receive) ?? start;

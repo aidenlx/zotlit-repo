@@ -138,6 +138,16 @@ function typedTagChange(
   };
 }
 
+/** The record before and after a text session, for its history step. */
+export const textSessionEdit = <R extends Pick<AnnotationRecord, TextField>>(
+  field: TextField,
+  { baseline }: Pick<TextSession, "baseline" | "stored">,
+  shown: R,
+): { readonly before: R; readonly after: R } => ({
+  before: { ...shown, [field]: baseline || null },
+  after: shown,
+});
+
 export type Sessions = ReturnType<typeof makeSessions>;
 
 export function makeSessions() {
@@ -301,13 +311,11 @@ export const makeEditors = Effect.fnUntraced(function* (
       yield* closeText(field, session);
       return { kind: "conflict", conflict: question.conflict };
     }
-    const after = yield* host.shown(annotationKey);
-    if (after && session.stored !== session.baseline)
-      yield* host.recordEdit(
-        { ...after, [field]: session.baseline || null },
-        after,
-        field,
-      );
+    const shown = yield* host.shown(annotationKey);
+    if (shown && session.stored !== session.baseline) {
+      const { before, after } = textSessionEdit(field, session, shown);
+      yield* host.recordEdit(before, after, field);
+    }
     yield* closeText(field, session);
     return IDLE;
   });
