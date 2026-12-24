@@ -23,6 +23,21 @@ The worker starts with the first PDF, reads one PDF at a time and stops after a
 minute with no work. An interrupted `generate` stops it too. The outliner keeps
 each outline by its key.
 
+### CPU and GPU
+
+The network runs on the CPU with WebAssembly, or on the GPU with WebGPU. Both
+use `net.bin`. The worker selects one, and the host has no setting for it.
+
+- The worker starts on the CPU. It starts the GPU after its PDFs together have
+  `GPU_START_LINES` lines, so that a book and a batch of papers use it. The
+  first start of the GPU can take longer than it saves for one paper.
+- When the GPU does not start, is only software or is lost, the worker computes
+  the same PDF again on the CPU, and does not start the GPU again.
+- A page with more lines than the network reads goes to the trees, which run on
+  the CPU only.
+
+The debug log tells which one computed each outline, and the error of the GPU.
+
 `loadOutlineModel` and `generateOutline` of the main export do the same work
 without a worker.
 
@@ -40,7 +55,7 @@ that has them.
 | Rows, repeated lines, body style | `src/layout.ts`, `src/similar.ts`                |
 | Running heads and page numbers   | `src/furniture.ts`                               |
 | 124 values for each line         | `src/features.ts`, `src/patterns.ts`             |
-| The score of each line           | `src/model.ts`, with the Rust code in `runtime`  |
+| The score of each line           | `src/model.ts`, with `runtime` or `src/gpu`      |
 | Headings that the PDF names      | `src/anchors.ts`: heading tags, printed contents |
 | Titles, levels and order         | `src/decode.ts`                                  |
 

@@ -22,7 +22,7 @@ const FILES = {
 };
 const MODEL = loadOutlineModel(FILES);
 
-function outlineOf(record: PageStructureRecord): GeneratedEntry[] {
+function outlineOf(record: PageStructureRecord): Promise<GeneratedEntry[]> {
   return generateOutline(record, MODEL);
 }
 
@@ -32,31 +32,34 @@ const entry = (
   level = 1,
 ): GeneratedEntry => ({ title, level, pageIndex, top });
 
-it("keeps the page numbers after a page that is not read", () => {
+it("keeps the page numbers after a page that is not read", async () => {
   const tagged = taggedRecord();
   expect(
-    outlineOf({ ...tagged, pages: [{ status: "failed" }, ...tagged.pages] }),
+    await outlineOf({
+      ...tagged,
+      pages: [{ status: "failed" }, ...tagged.pages],
+    }),
   ).toEqual([entry("A heading that only the tag tells", [1, 740])]);
 });
 
-it("follows the links of a printed table of contents", () => {
-  expect(outlineOf(linkedContentsRecord())).toEqual([
+it("follows the links of a printed table of contents", async () => {
+  expect(await outlineOf(linkedContentsRecord())).toEqual([
     entry("1 First steps", [3, 740]),
     entry("1.1 Tools of the trade", [10, 740], 2),
     entry("2 Further work", [30, 740]),
   ]);
 });
 
-it("counts the pages from 1 when the record has no labels", () => {
+it("counts the pages from 1 when the record has no labels", async () => {
   expect(
-    outlineOf(countedContentsRecord()).filter(
+    (await outlineOf(countedContentsRecord())).filter(
       ({ title }) => title === "Further work",
     ),
   ).toEqual([entry("Further work", [40, 740])]);
 });
 
-it("takes a heading from its structure tag", () => {
-  expect(outlineOf(taggedRecord())).toEqual([
+it("takes a heading from its structure tag", async () => {
+  expect(await outlineOf(taggedRecord())).toEqual([
     entry("A heading that only the tag tells", [0, 740]),
   ]);
 });
@@ -64,8 +67,8 @@ it("takes a heading from its structure tag", () => {
 it.each([
   { lines: 300, blocks: 6 },
   { lines: 1100, blocks: 13 },
-])("reads a page of $lines lines", ({ lines, blocks }) => {
-  expect(outlineOf(denseRecord(lines))).toEqual(
+])("reads a page of $lines lines", async ({ lines, blocks }) => {
+  expect(await outlineOf(denseRecord(lines))).toEqual(
     Array.from({ length: blocks }, (_, index) =>
       entry(`${index + 1}. Block of data`, [0, 760]),
     ),
