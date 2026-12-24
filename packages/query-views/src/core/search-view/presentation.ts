@@ -416,7 +416,6 @@ export const offersAllKinds = ({ ask }: Shown) =>
 export const showsKinds = (state: SearchViewState) =>
   state._tag !== "Empty" && hasWords((state.shown ?? state).ask);
 
-/** Rows whose words or citations can be in the text of a PDF. */
 export function listsPdfMatches(state: SearchViewState): boolean {
   const list = listShown(state);
   return (
