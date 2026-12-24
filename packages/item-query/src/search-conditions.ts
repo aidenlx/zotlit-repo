@@ -25,10 +25,11 @@ import type {
 import { ITEM_TYPES } from "@zotlit/zotero-types/item-types";
 
 import type {
+  CitationTerm,
   CitationValues,
   CitationVocabulary,
 } from "./citation-conditions.ts";
-import { readCitationValues } from "./citation-conditions.ts";
+import { isCitationKey, readCitationValues } from "./citation-conditions.ts";
 import type { QueryDataset } from "./dataset.ts";
 import type { Span } from "./fault.ts";
 import { keyFilter } from "./literal-limit.ts";
@@ -46,6 +47,7 @@ import { anyOf, colorTest, hexOf, tagTest } from "./short-forms.ts";
 
 export interface ResolvedCondition extends SearchCondition {
   readonly quoted: boolean;
+  readonly papers?: readonly string[];
   readonly test: (at: FieldPrefix) => string;
   readonly values: readonly string[];
 }
@@ -94,7 +96,7 @@ type Names = ReadonlyMap<string, ReadonlySet<string>>;
 const NO_NAMES: Names = new Map();
 type Value = Pick<
   ResolvedCondition,
-  "unknown" | "unread" | "titles" | "test" | "values"
+  "unknown" | "unread" | "titles" | "papers" | "test" | "values"
 >;
 
 interface KeyRule {
@@ -675,6 +677,20 @@ export const markWithoutRows = Effect.fnUntraced(function* <
     },
   };
 });
+
+export const citationTerms = ({
+  conditions,
+}: Pick<ResolvedSearch, "conditions">): readonly (readonly CitationTerm[])[] =>
+  conditions
+    .map((group) =>
+      group.flatMap(
+        ({ key, value, excluded, papers = [], titles }): CitationTerm[] =>
+          isCitationKey(key) && !excluded && papers.length > 0
+            ? [{ key, papers, name: titles?.[0] ?? value }]
+            : [],
+      ),
+    )
+    .filter(({ length }) => length > 0);
 
 /** The answer without the coverage of the indexes that its words read. */
 export const searchAnswer = ({

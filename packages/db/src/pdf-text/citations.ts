@@ -9,7 +9,7 @@ import {
   citationsIn,
   MATCHER_VERSION,
 } from "./match-citations.ts";
-import { pagesOfPart } from "./page-read.ts";
+import { mapPagesInSteps } from "./page-read.ts";
 import { PAGE_RULES_VERSION, pageBody } from "./page-text.ts";
 import { citableHash } from "./sql/citableHash.sql";
 import { citableHashes } from "./sql/citableHashes.sql";
@@ -237,23 +237,6 @@ function unmatchedTexts(
   );
 }
 
-function* bodiesOf(
-  db: ZoteroDatabase,
-  { textID, pageCount }: UnmatchedText,
-  inflate: (data: Uint8Array) => string,
-): Generator<void, string[]> {
-  const bodies: string[] = [];
-  while (bodies.length < pageCount) {
-    yield;
-    const part = { first: bodies.length, end: pageCount, inflate };
-    const pages = pagesOfPart(db, { textID }, part);
-    // Another window deleted the text.
-    if (pages.length === 0) break;
-    bodies.push(...pages.map(({ page, lines }) => pageBody(page, lines)));
-  }
-  return bodies;
-}
-
 /**
  * A stop leaves the PDF marked, and the next run goes on with it. The work also
  * stops when another window writes the items of another state of the library.
@@ -268,7 +251,10 @@ export function* settleCitations(
   yield;
   for (const text of unmatchedTexts(db, source)) {
     const { textID, paperIDs } = text;
-    const bodies = yield* bodiesOf(db, text, inflate);
+    const bodies = yield* mapPagesInSteps(db, text, {
+      inflate,
+      use: ({ page, lines }) => pageBody(page, lines),
+    });
     yield;
     const citations = yield* citationsIn(library.dictionary, bodies, paperIDs);
     yield;

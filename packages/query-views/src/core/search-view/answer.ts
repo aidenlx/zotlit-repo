@@ -345,6 +345,7 @@ export function readAnswer(
       withGroup(paperOf(row, byKey), groups.get(row.indexedKey)),
     ),
     search: papers.search ?? null,
+    terms: papers.citationTerms ?? [],
     matched: papers.matchedCount,
     matchedAtLeast: papers.matchedAtLeast === true,
     more: papers.truncated,

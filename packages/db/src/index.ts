@@ -83,6 +83,7 @@ export {
   type ChildNote,
   type Note,
 } from "./queries/notes.ts";
+export { getCitableItemsOf } from "./queries/citable-items.ts";
 export {
   getCitekeyWindow,
   getLastItemID,
