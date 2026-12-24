@@ -1,7 +1,6 @@
 import * as m from "@zotlit/plugin-messages/messages.ts";
 
 import type { EditingCapability } from "./capability.ts";
-import { asksOnline } from "./capability.ts";
 
 export interface CopyInstant {
   readonly epochMilliseconds: number;
@@ -42,15 +41,8 @@ export function editingCapabilityCopy(
       return {
         icon: "pencil",
         tone: "action",
-        ...(asksOnline(capability)
-          ? {
-              label: m.capability_online_no_permission(),
-              detail: m.capability_online_no_permission_detail(),
-            }
-          : {
-              label: m.capability_authorization_required(),
-              detail: m.capability_authorization_required_detail(),
-            }),
+        label: m.capability_authorization_required(),
+        detail: m.capability_authorization_required_detail(),
         spinning: false,
       };
     case "authorizing":

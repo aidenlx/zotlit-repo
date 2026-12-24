@@ -575,7 +575,11 @@ export class AnnotationsLayout extends Component {
       if (record) annotations.push(record);
       else unresolved.push(row.annotationKey);
     }
-    this.#known ??= new Set(records.keys()).difference(this.#awaitingQuery);
+    this.#known ??= new Set(
+      [...records].flatMap(([id, { version }]) =>
+        version === null ? [] : [id],
+      ),
+    ).difference(this.#awaitingQuery);
     if (this.#host.showNewRecords && this.store.getState().groups === null)
       this.#placeNewRecords(annotations, landed, this.#known);
     return { annotations, sources, unresolved };

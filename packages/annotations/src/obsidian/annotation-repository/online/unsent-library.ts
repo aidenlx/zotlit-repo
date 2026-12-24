@@ -1,7 +1,4 @@
-import type {
-  LibraryWord,
-  SenderState,
-} from "#core/unsent-annotation/delivery.ts";
+import type { SenderState } from "#core/unsent-annotation/delivery.ts";
 import type { UnsentAnnotation } from "#core/unsent-annotation/model.ts";
 import type { UnsentStatus } from "#obsidian/annotation-repository/core/model.ts";
 import { Array as Arr, Effect, Equal, Layer, Option, Stream } from "effect";
@@ -12,6 +9,7 @@ import { awaitConfirm } from "@zotlit/obsidian-kit/confirm.ts";
 import { withLogCategory } from "@zotlit/plugin-kernel/effect-log.ts";
 import * as m from "@zotlit/plugin-messages/messages.ts";
 import type { EditAccess } from "@zotlit/plugin-services/core/library-source/access.ts";
+import type { LibrarySource } from "@zotlit/plugin-services/obsidian/library-source/tag.ts";
 import type {
   AnnotationToOpen,
   PaperToDecide,
@@ -20,61 +18,54 @@ import { UnsentLibrary } from "@zotlit/plugin-services/obsidian/library-source/u
 import { ZoteroReads } from "@zotlit/zotero-reads/client/service.ts";
 import { parseIndexedKey } from "@zotlit/zotero-types/keys";
 
-import type { OnlineLibrary } from "./edit-access.ts";
 import { UnsentSender } from "./sender.ts";
 import { markOf } from "./units.ts";
 import { givenUp, UnsentAnnotations } from "./unsent-annotations.ts";
 
-import { statusOf, wordOf } from "#core/unsent-annotation/delivery.ts";
+import {
+  asksForAccess,
+  statusOf,
+  wordOf,
+} from "#core/unsent-annotation/delivery.ts";
 import { shownFields } from "#core/unsent-annotation/model.ts";
-import { refusalText } from "#obsidian/annot-view/card-conflict.ts";
-import { copyText } from "#obsidian/annot-view/card-verbs.ts";
+import {
+  accessLabel,
+  accessPrompt,
+  refusalText,
+  unsentTitle,
+} from "#obsidian/annot-view/card-conflict.ts";
+import { copyHelp } from "#obsidian/annot-view/card-verbs.ts";
 import { copiedText } from "#obsidian/annot-view/copied-text.ts";
 import { AnnotationViewReveal } from "#obsidian/annot-view/view-reveal.ts";
 import { TargetOpener } from "#obsidian/attachment-open/open-target.ts";
 
-interface Waiting {
+interface Unsent {
   readonly record: UnsentAnnotation;
   readonly status: UnsentStatus;
-  readonly word: LibraryWord;
 }
 
-const waitingOf = (
+const unsentOf = (
   records: readonly UnsentAnnotation[],
   sender: SenderState,
-): Waiting[] =>
+): Unsent[] =>
   records.flatMap((record) => {
-    const word = wordOf(sender, record);
-    const status = statusOf(record, word);
-    return status ? [{ record, status, word }] : [];
+    const status = statusOf(record, wordOf(sender, record));
+    return status ? [{ record, status }] : [];
   });
 
-type Place = "waiting" | "notAllowed" | "refused" | "questions";
-
-function placeOf({ status, word }: Waiting): Place {
-  switch (status.kind) {
-    case "waiting":
-      return word === "key-problem" ? "notAllowed" : "waiting";
-    case "refused":
-      return status.refusal.kind === "no-write-access"
-        ? "notAllowed"
-        : "refused";
-    default:
-      return "questions";
-  }
-}
+const needsUser = ({ status }: Unsent) => status.kind !== "waiting";
 
 function reasonToDiscard(
-  { record, status }: Waiting,
+  { record, status }: Unsent,
   now: EditAccess,
 ): string | null {
   const groupID = parseIndexedKey(record.attachmentKey)?.groupID ?? null;
   if (groupID !== null && now.kind === "known" && !now.access.groups[groupID])
     return m.annot_view_unsent_reason_left_group();
-  return status.kind === "refused" &&
-    status.refusal.kind === "pdf-not-in-zotero"
+  if (status.kind === "waiting") return null;
+  return status.kind === "refused"
     ? refusalText(status.refusal)
-    : null;
+    : m.annot_view_unsent_reason_pdf_gone();
 }
 
 const LABEL_LENGTH = 80;
@@ -103,7 +94,7 @@ const wordsOf = (record: UnsentAnnotation) => {
 };
 
 export const layerUnsentLibrary = (
-  { access }: Pick<OnlineLibrary, "access">,
+  { access, askAccess }: Pick<LibrarySource["Service"], "access" | "askAccess">,
   app: App,
 ): Layer.Layer<
   UnsentLibrary,
@@ -122,6 +113,11 @@ export const layerUnsentLibrary = (
       const { reads } = yield* ZoteroReads;
       const opener = yield* TargetOpener;
       const { revealAnnotation } = yield* AnnotationViewReveal;
+      const connectAgain = askAccess(() => Effect.void).pipe(
+        Effect.catch((error) =>
+          Effect.logWarning("The account page did not open", error),
+        ),
+      );
 
       const papersOn = (attachmentKeys: readonly string[]) =>
         reads.AttachmentSources({ attachmentKeys, username: null }).pipe(
@@ -139,15 +135,18 @@ export const layerUnsentLibrary = (
           }),
         );
 
-      const papersOf = Effect.fnUntraced(function* (
-        records: readonly UnsentAnnotation[],
-      ) {
-        const byPdf = Object.values(
-          Arr.groupBy(records, ({ attachmentKey }) => attachmentKey),
-        );
-        if (byPdf.length === 0) return [];
+      const papersOf = Effect.fnUntraced(function* (all: readonly Unsent[]) {
+        if (all.length === 0) return [];
         const paperOf = yield* papersOn(
-          byPdf.map(([{ attachmentKey }]) => attachmentKey),
+          Arr.dedupe(all.map(({ record }) => record.attachmentKey)),
+        );
+        const asks = ({ status }: Unsent) => asksForAccess(status);
+        const listed = all
+          .filter((of) => !asks(of) || paperOf(of.record.attachmentKey).gone)
+          .toSorted((a, b) => Number(asks(a)) - Number(asks(b)))
+          .map(({ record }) => record);
+        const byPdf = Object.values(
+          Arr.groupBy(listed, ({ attachmentKey }) => attachmentKey),
         );
         return byPdf.flatMap((onPdf): PaperToDecide[] => {
           const [{ attachmentKey }] = onPdf;
@@ -171,32 +170,36 @@ export const layerUnsentLibrary = (
       });
 
       const offerToDiscard = Effect.fnUntraced(
-        function* ({ record, status }: Waiting, reason: string) {
+        function* ({ record, status }: Unsent, reason: string) {
           const words = wordsOf(record);
+          let connects = false;
           const content = createFragment();
           content.createEl("p", { text: nameOf(record) });
           content.createEl("p", { text: reason });
-          const title =
-            record.wish.kind === "delete"
-              ? m.annot_view_unsent_refused_delete_title()
-              : m.annot_view_unsent_refused_title();
           const discards = yield* awaitConfirm(
             {
-              title: status.mayHaveArrived
-                ? m.annot_view_unsent_unknown()
-                : title,
+              title: unsentTitle(status),
               content,
               action: m.annot_view_conflict_discard(),
               destructive: true,
-              ...(copiedText(words) !== "" && {
-                beside: {
-                  label: m.annot_view_unsent_copy_text(),
-                  run: () => copyText(words),
-                },
-              }),
+              beside: [
+                ...copyHelp(words),
+                ...(asksForAccess(status)
+                  ? [
+                      {
+                        label: accessLabel(status),
+                        run: () => {
+                          connects = true;
+                        },
+                        closes: true as const,
+                      },
+                    ]
+                  : []),
+              ],
             },
             app,
           );
+          if (connects) yield* connectAgain;
           if (!discards) return false;
           const shown = fieldsOf(record);
           yield* unsent.change(
@@ -228,10 +231,10 @@ export const layerUnsentLibrary = (
             ? yield* unsent.find(now.access.userID, annotationKey)
             : null;
         const state = yield* sender.state;
-        const [waiting] = waitingOf(record ? [record] : [], state);
-        const reason = waiting && reasonToDiscard(waiting, now);
+        const [of] = unsentOf(record ? [record] : [], state);
+        const reason = of && reasonToDiscard(of, now);
         if (reason) {
-          const changed = yield* offerToDiscard(waiting, reason);
+          const changed = yield* offerToDiscard(of, reason);
           if (changed) yield* open({ attachmentKey, annotationKey });
           return;
         }
@@ -264,23 +267,20 @@ export const layerUnsentLibrary = (
         const ownerUnknown = userID === null && otherAccounts > 0;
         if (ownerUnknown) return null;
         const state = yield* sender.state;
-        const all = waitingOf(own, state);
-        const count = (place: Place) =>
-          all.filter((waiting) => placeOf(waiting) === place).length;
+        const all = unsentOf(own, state);
+        const stuck = all.filter(needsUser);
+        const notAllowed = Arr.countBy(stuck, ({ status }) =>
+          asksForAccess(status),
+        );
         return {
           userID,
           summary: {
-            waiting: count("waiting"),
-            notAllowed: count("notAllowed"),
-            refused: count("refused"),
-            questions: count("questions"),
+            waiting: all.length - stuck.length,
+            notAllowed,
+            decisions: stuck.length - notAllowed,
             otherAccounts,
           },
-          toDecide: all.flatMap((waiting) =>
-            ["refused", "questions"].includes(placeOf(waiting))
-              ? [waiting.record]
-              : [],
-          ),
+          stuck,
         };
       }).pipe(Effect.orElseSucceed(() => null));
 
@@ -301,7 +301,12 @@ export const layerUnsentLibrary = (
           Effect.fnUntraced(function* (now) {
             return {
               summary: now && now.summary,
-              toDecide: yield* papersOf(now?.toDecide ?? []),
+              access: Option.getOrNull(
+                Arr.findFirst(now?.stuck ?? [], ({ status }) =>
+                  Option.fromNullOr(accessPrompt(status)),
+                ),
+              ),
+              toDecide: yield* papersOf(now?.stuck ?? []),
             };
           }),
         ),
@@ -319,11 +324,7 @@ export const layerUnsentLibrary = (
             if (!now) return null;
             const { userID, summary } = now;
             return {
-              count:
-                summary.waiting +
-                summary.notAllowed +
-                summary.refused +
-                summary.questions,
+              count: summary.waiting + summary.notAllowed + summary.decisions,
               remove: userID === null ? Effect.void : unsent.removeAll(userID),
             };
           }),

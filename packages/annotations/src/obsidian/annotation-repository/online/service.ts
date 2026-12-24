@@ -27,8 +27,6 @@ import { UnsentSender } from "./sender.ts";
 import { UnsentAnnotations } from "./unsent-annotations.ts";
 
 import { newsOf, statusOf, wordOf } from "#core/unsent-annotation/delivery.ts";
-import { nextStep } from "#core/unsent-annotation/model.ts";
-import { lacksPermission } from "#obsidian/annotation-repository/capability.ts";
 import { recordStep } from "#obsidian/annotation-repository/core/history-record.ts";
 import {
   canRedo,
@@ -98,28 +96,8 @@ const makeRepository = Effect.fnUntraced(function* (access: OnlineEditAccess) {
       sessions.isOpenOn(attachmentKey),
   });
 
-  const settled = new Map<number | null, EditingCapability>();
-  const capabilityOf = Effect.fnUntraced(function* (groupID: number | null) {
-    const told = yield* access.capabilityOf(groupID);
-    const now = storedBeforeAsking(told);
-    if (now.kind !== "read-only" || now.reason !== "probing") {
-      settled.set(groupID, now);
-      return now;
-    }
-    return (
-      settled.get(groupID) ?? ((yield* anyWaitsIn(groupID)) ? WRITABLE : now)
-    );
-  });
-  const anyWaitsIn = Effect.fnUntraced(function* (groupID: number | null) {
-    return (yield* unsent.records).some(
-      (record) =>
-        record.userID === lists.account() &&
-        nextStep(record) !== null &&
-        parseIndexedKey(record.attachmentKey)?.groupID === groupID,
-    );
-  });
   const capabilityFor = (attachmentKey: string) =>
-    capabilityOf(parseIndexedKey(attachmentKey)?.groupID ?? null);
+    access.capabilityOf(parseIndexedKey(attachmentKey)?.groupID ?? null);
   const blocked = (attachmentKey: string) =>
     Effect.flatMap(capabilityFor(attachmentKey), (capability) =>
       blockedFailure(capability),
@@ -347,7 +325,7 @@ const makeRepository = Effect.fnUntraced(function* (access: OnlineEditAccess) {
     refresh: named("refresh", lists.refresh),
     peek: lists.peek,
     capabilityFor,
-    capability: capabilityOf(null),
+    capability: access.capabilityOf(null),
     probe: access.check,
     mutationFor,
     annotationState: Effect.fnUntraced(function* (annotationKey) {
@@ -478,8 +456,3 @@ const conflictAsStored = (write: Effect.Effect<MutationState>) =>
   Effect.map(write, (outcome) =>
     outcome.kind === "conflict" ? IDLE : outcome,
   );
-
-const WRITABLE: EditingCapability = { kind: "writable" };
-
-const storedBeforeAsking = (told: EditingCapability): EditingCapability =>
-  lacksPermission(told) ? WRITABLE : told;
