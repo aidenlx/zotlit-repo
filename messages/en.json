@@ -814,6 +814,8 @@
   "search_view_index_no_tokenizer": "To search annotations and abstracts on this device, install or update ZotLit Resource Pack.",
   "search_view_index_no_engine": "Search could not start. The Online library row in ZotLit's settings says why.",
   "search_view_index_failed": "The search index could not be built. The Search index row in ZotLit's settings says why.",
+  "search_citations_no_pdf_text": "This search needs the text of your PDFs. ZotLit reads it on a computer that has your Zotero library, while the setting “{setting}” is on.",
+  "search_citations_reading_pdfs": "ZotLit is still reading your PDFs, so the papers of this search can still change.",
   "search_view_source_unreadable": "ZotLit cannot read your Zotero library. Check the library source in ZotLit's settings.",
   "search_view_failed": "ZotLit could not run this search. If this happens again, check the ZotLit log for details.",
   "search_view_index_open_settings": "Open settings",
@@ -3663,11 +3665,20 @@
   "search_input_key_type": "item type",
   "search_input_key_collection": "collection",
   "search_input_key_color": "color",
+  "search_input_key_cites": "cites",
+  "search_input_key_citedby": "cited by",
+  "search_input_cites": "Papers that cite {papers}",
+  "search_input_cites_excluded": "Papers that do not cite {papers}",
+  "search_input_cited": "Papers that {papers} cites",
+  "search_input_cited_excluded": "Papers that {papers} does not cite",
+  "search_input_unread_no_pdf": "“{title}” has no PDF in your Zotero library, so ZotLit cannot tell which papers it cites.",
+  "search_input_unread_no_text": "ZotLit read no text in the PDF of “{title}”, so it cannot tell which papers this paper cites.",
   "search_input_unknown_tag": "No tag “{value}” in your Zotero library.",
   "search_input_unknown_author": "No author “{value}” in your Zotero library.",
   "search_input_unknown_collection": "No collection “{value}” in your Zotero library.",
   "search_input_unknown_type": "“{value}” is not an item type.",
   "search_input_unknown_color": "“{value}” is not a highlight color.",
+  "search_input_unknown_paper": "No paper with the citation key “{value}” in your Zotero library.",
   "search_input_unknown_more": [
     {
       "declarations": [
@@ -3735,6 +3746,8 @@
   "search_completion_key_type": "of an item type",
   "search_completion_key_collection": "in a collection",
   "search_completion_key_color": "with an annotation color",
+  "search_completion_key_cites": "that cite a paper of your library",
+  "search_completion_key_citedby": "that a paper of your library cites",
   "search_completion_key_exclude": "leave out a word or a condition",
   "search_completion_heading_library": [
     {
@@ -3746,6 +3759,8 @@
         "key=year": "Years in your Zotero library",
         "key=type": "Item types in your Zotero library",
         "key=collection": "Collections in your Zotero library",
+        "key=cites": "Cited papers in your Zotero library",
+        "key=citedby": "Papers in your Zotero library that cite others",
         "key=*": "Annotation colors in your Zotero library"
       }
     }
@@ -3760,6 +3775,8 @@
         "key=year": "Years in the papers that match",
         "key=type": "Item types in the papers that match",
         "key=collection": "Collections in the papers that match",
+        "key=cites": "Papers that the papers that match cite",
+        "key=citedby": "Papers that cite the papers that match",
         "key=*": "Annotation colors in the papers that match"
       }
     }
@@ -3790,6 +3807,8 @@
         "key=year": "No years in your Zotero library.",
         "key=type": "No item types in your Zotero library.",
         "key=collection": "No collections in your Zotero library.",
+        "key=cites": "No paper in your Zotero library cites another one.",
+        "key=citedby": "No paper in your Zotero library cites another one.",
         "key=*": "No annotation colors in your Zotero library."
       }
     }
@@ -3804,6 +3823,8 @@
         "key=year": "No years in the papers that match.",
         "key=type": "No item types in the papers that match.",
         "key=collection": "No collections in the papers that match.",
+        "key=cites": "The papers that match cite no paper in your Zotero library.",
+        "key=citedby": "No paper in your Zotero library cites the papers that match.",
         "key=*": "No annotation colors in the papers that match."
       }
     }
@@ -3818,6 +3839,8 @@
         "key=year": "No years match.",
         "key=type": "No item types match.",
         "key=collection": "No collections match.",
+        "key=cites": "No papers match.",
+        "key=citedby": "No papers match.",
         "key=*": "No colors match."
       }
     }

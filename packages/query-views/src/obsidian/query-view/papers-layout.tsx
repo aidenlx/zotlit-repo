@@ -43,6 +43,7 @@ import type { LiteratureNotes } from "./table-notes.ts";
 import { isValueList } from "./value-text.ts";
 import type { QueryView } from "./view.tsx";
 
+import { creatorsText } from "#core/creators-text.ts";
 import { useItemRow } from "#core/query-view/item-rows.ts";
 import { useOnDevice } from "#core/query-view/on-device.ts";
 import { ExpanderSpace } from "#obsidian/query-view/expander-space.tsx";
@@ -97,14 +98,6 @@ function list(value: QueryViewValue | undefined): readonly QueryViewValue[] {
   return isValueList(value) ? value : [];
 }
 
-function creatorsText(value: QueryViewValue | undefined): string {
-  const line = creatorLineOf(value);
-  const shown = line?.shortNames.join(", ") ?? "";
-  return line?.etAl
-    ? m.query_view_papers_more_creators({ names: shown })
-    : shown;
-}
-
 function yearText(value: QueryViewValue | undefined): string {
   return typeof value === "number" ? String(value) : "";
 }
@@ -118,7 +111,7 @@ export function metaText(values: TableRecord["values"]): string {
     pages: null,
   });
   return [
-    creatorsText(values.creatorLine),
+    creatorsText(creatorLineOf(values.creatorLine)),
     yearText(values["date.year"]),
     venue ?? "",
   ]

@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 
+import { NO_PDF_TEXT } from "@zotlit/item-query";
 import type { QuerySearch, SearchIndexCoverage } from "@zotlit/item-query";
 
 import type { Paper, SearchViewState, Shown } from "./model.ts";
@@ -33,6 +34,9 @@ const units = (
 const pages = (
   state: SearchIndexCoverage["state"] = READY,
 ): SearchIndexCoverage => ({ index: "pages", state, cut: false });
+const citations = (
+  state: SearchIndexCoverage["state"] = READY,
+): SearchIndexCoverage => ({ index: "citations", state, cut: false });
 const CUT = units(READY, { cut: true });
 const DROPPED = units(READY, { cut: true, droppedTerms: true });
 const DROPPED_CUT = { cause: "terms", terms: 17, limit: 16 };
@@ -104,6 +108,9 @@ describe("indexLine", () => {
       "building and unavailable": line(items(BUILDING), units(UNAVAILABLE)),
       "reading PDFs": line(items(), units(), pages(BUILDING)),
       "no PDF search": line(items(), units(), pages(UNAVAILABLE)),
+      "citations of PDFs still to read": line(items(), citations(UPDATING)),
+      "words and citations": line(items(UPDATING), citations(UPDATING)),
+      "no text of the PDFs": line(items(), citations(NO_PDF_TEXT)),
     }).toEqual({
       ready: null,
       cut: { _tag: "Cut", cut: { cause: "matches" } },
@@ -113,6 +120,9 @@ describe("indexLine", () => {
       "building and unavailable": UNAVAILABLE,
       "reading PDFs": null,
       "no PDF search": null,
+      "citations of PDFs still to read": { _tag: "ReadingPdfs" },
+      "words and citations": { _tag: "Updating" },
+      "no text of the PDFs": NO_PDF_TEXT,
     });
   });
 });
@@ -141,6 +151,9 @@ describe("listShown and fieldLine", () => {
       "no paper while an index builds": seen(
         answered(nothing(items(), units(BUILDING))),
       ),
+      "no paper with no text of the PDFs": seen(
+        answered(nothing(citations(NO_PDF_TEXT))),
+      ),
       "failed text after papers": seen(faulted(shown())),
       "failed read after no paper": seen({
         _tag: "Unread",
@@ -157,6 +170,7 @@ describe("listShown and fieldLine", () => {
       "no paper": ["NothingFound", false, null],
       "no paper in a part": ["Cut", false, null],
       "no paper while an index builds": ["Blank", false, "Index"],
+      "no paper with no text of the PDFs": ["Blank", false, "Index"],
       "failed text after papers": ["Rows", true, null],
       "failed read after no paper": ["NothingFound", true, "Failed"],
     });
@@ -197,6 +211,9 @@ describe("liveStatus", () => {
         answered(nothing(items(), units(UNAVAILABLE))),
       ),
       "each kind counted": page(searchOf([items(), units()], counts)),
+      "words and a citation": page(
+        searchOf([items(), units(), citations()], counts),
+      ),
       "a full window": page(searchOf([items(), CUT], counts)),
       "a part": page(searchOf([items(), DROPPED])),
       "papers while an index builds": whole(
@@ -231,6 +248,11 @@ describe("liveStatus", () => {
         line: UNAVAILABLE,
       },
       "each kind counted": {
+        _tag: "Found",
+        papers: exact(40),
+        matches: exact(241),
+      },
+      "words and a citation": {
         _tag: "Found",
         papers: exact(40),
         matches: exact(241),

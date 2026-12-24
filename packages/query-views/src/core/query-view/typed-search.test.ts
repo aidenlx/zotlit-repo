@@ -156,6 +156,17 @@ describe("acceptSearch", () => {
       },
     },
     {
+      name: "keeps a text with a citation whole, for the papers that cite it later",
+      file: fileOf(""),
+      text: "memory tag:a cites:miller1956",
+      answer: answerOf("memory tag:a cites:miller1956", {
+        filter: 'hasTag("a") && ["AB12CD34"].contains(indexedKey)',
+        rest: "memory",
+        conditions: [[tag], [{ ...tag, key: "cites" }]],
+      }),
+      expected: { search: "memory tag:a cites:miller1956", filters: undefined },
+    },
+    {
       name: "holds a text with a fault",
       file: fileOf(""),
       text: "year:soon",

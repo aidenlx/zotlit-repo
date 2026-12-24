@@ -83,6 +83,8 @@ const LINE_CLASSES: { readonly [Kind in StatusLine["kind"]]: string } = {
   unknown: cn("zt:text-error-text"),
   "unknown-more": cn("zt:text-error-text"),
   hint: "",
+  citations: "",
+  unread: "",
   reading: "",
 };
 

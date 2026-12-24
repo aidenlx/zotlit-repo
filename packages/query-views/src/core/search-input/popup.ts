@@ -1,5 +1,6 @@
 import type {
-  AuthorCount,
+  AuthorNote,
+  PaperCount,
   SearchValues,
   ValueCount,
 } from "#worker/item-query/value-counts.ts";
@@ -31,6 +32,7 @@ import {
   authorTexts,
   canWrite,
   narrow,
+  paperTexts,
 } from "#worker/item-query/value-counts.ts";
 
 /** A part of the popup that writes a text. The keys reach only the cells of `grid`. */
@@ -49,10 +51,14 @@ export interface KeyRow extends Cell {
   readonly excluded: boolean;
 }
 
+type ValueNote =
+  | AuthorNote
+  | ({ readonly _tag: "Paper" } & Pick<PaperCount, "creators" | "year">);
+
 export interface ValueRow extends Cell {
   readonly label: string;
   readonly papers: number;
-  readonly note: AuthorCount["note"];
+  readonly note: ValueNote | null;
 }
 
 export interface CollectionCell extends Cell {
@@ -79,7 +85,11 @@ export type PopupBody =
   | { readonly _tag: "Reading" }
   | { readonly _tag: "Failed" }
   /** No paper that the rest of the search leaves has a value that fits. */
-  | { readonly _tag: "Nothing" }
+  | {
+      readonly _tag: "Nothing";
+      /** For `cites` and `citedby`: why the list can lack papers. */
+      readonly pdfs?: "no-text" | "reading";
+    }
   | {
       readonly _tag: "Values";
       readonly rows: readonly ValueRow[];
@@ -177,7 +187,13 @@ interface PlacedText {
   readonly place: ValuePlace;
 }
 
-function valuesPopup<Entry extends ValueCount & { note?: AuthorCount["note"] }>(
+interface ValueEntry extends ValueCount {
+  /** What the row says, when it is not the value. */
+  readonly label?: string;
+  readonly note?: ValueNote | null;
+}
+
+function valuesPopup<Entry extends ValueEntry>(
   { text, place }: PlacedText,
   {
     entries,
@@ -192,9 +208,9 @@ function valuesPopup<Entry extends ValueCount & { note?: AuthorCount["note"] }>(
   const fitting = narrow(entries, place.typed, texts);
   const rows = fitting
     .slice(0, MOST_ROWS)
-    .map(({ value, papers, note = null }): ValueRow => ({
+    .map(({ value, label = value, papers, note = null }): ValueRow => ({
       id: `value-${value}`,
-      label: value,
+      label,
       papers,
       note,
       pick: completeValue(
@@ -210,6 +226,34 @@ function valuesPopup<Entry extends ValueCount & { note?: AuthorCount["note"] }>(
     rows,
     true,
   );
+}
+
+function papersPopup(
+  question: PlacedText,
+  { values, cut, state }: Extract<SearchValues, { state: unknown }>,
+): Popup {
+  const popup = valuesPopup(question, {
+    entries: values.map((paper) => ({
+      ...paper,
+      label: paper.title || paper.value,
+      note: {
+        _tag: "Paper" as const,
+        creators: paper.creators,
+        year: paper.year,
+      },
+    })),
+    texts: paperTexts,
+    cut,
+  });
+  const pdfs =
+    state._tag === "Unavailable" && state.reason === "pdf-text"
+      ? "no-text"
+      : state._tag === "Ready" && state.updating
+        ? "reading"
+        : null;
+  return popup.body._tag === "Nothing" && pdfs
+    ? { ...popup, body: { _tag: "Nothing", pdfs } }
+    : popup;
 }
 
 function collectionPopup(
@@ -409,5 +453,8 @@ export function popupOf(
       return colorPopup(question, values.values, choices);
     case "year":
       return yearPopup(question, values, cursor);
+    case "cites":
+    case "citedby":
+      return papersPopup(question, values);
   }
 }

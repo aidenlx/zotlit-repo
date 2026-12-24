@@ -38,9 +38,10 @@ const DIRECTIONS = {
   citedby: "cited",
 } as const satisfies Partial<Record<SearchKey, CitationsRequest["direction"]>>;
 
-type CitationKey = keyof typeof DIRECTIONS;
+export type CitationKey = keyof typeof DIRECTIONS;
 
-const isCitationKey = (key: SearchKey): key is CitationKey => key in DIRECTIONS;
+export const isCitationKey = (key: SearchKey): key is CitationKey =>
+  key in DIRECTIONS;
 
 export interface CitationValue extends Pick<
   SearchCondition,

@@ -26,7 +26,7 @@ export const readsPlace = (
   { key, rest }: Pick<ValuePlace, "key" | "rest">,
 ): boolean => ask.key === key && ask.search === rest;
 
-/** The question for a place, or null when the last read answers it or is on its way to. The typed text narrows an answer in the popup, and asks again only when the answer left values out. */
+/** The question for a place, or null when the last read answers it or is on its way to. The typed text narrows an answer in the popup, and asks again only when the answer left values out, or came before ZotLit had read each PDF. */
 export function nextRead(
   last: ValuesRead | null,
   place: Pick<ValuePlace, "key" | "rest" | "typed">,
@@ -45,7 +45,12 @@ export function nextRead(
     reading ||
     (values !== null &&
       values !== "failed" &&
-      !("cut" in values && values.cut));
+      !("cut" in values && values.cut) &&
+      !(
+        "state" in values &&
+        values.state._tag === "Ready" &&
+        values.state.updating
+      ));
   return ask.typed === typed || (whole && typed.startsWith(ask.typed))
     ? null
     : next;
