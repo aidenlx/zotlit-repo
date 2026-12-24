@@ -658,6 +658,12 @@ export const layerPdfTexts = (initial: FileReadsConfig | null): PdfTextsLayer =>
         const held = yield* madeStore;
         if (held === null) return noCitations(NO_PDF_TEXT);
         const client = yield* connection.borrow;
+        // The reading is off, and nobody read a PDF of this source, or a person deleted the texts.
+        if (reading === "none") {
+          const sourceID = yield* sourceIDOf(client);
+          const { searchable, unindexed } = held.counts.stored(sourceID);
+          if (searchable + unindexed === 0) return noCitations(NO_PDF_TEXT);
+        }
         // Before the papers: a search for citations that ends between the two must not make an old answer look complete.
         const updating = !citationsSettled(client);
         const request = { papers, libraryIDs };

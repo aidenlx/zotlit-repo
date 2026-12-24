@@ -9,6 +9,7 @@ import { afterAll } from "vitest";
 
 import { printedRecord } from "@zotlit/db/__fixtures__/pdf-page";
 import { encodeRecord } from "@zotlit/db/pdf-record";
+import { NO_PDF_TEXT } from "@zotlit/item-query";
 import type { CitationsRequest } from "@zotlit/item-query";
 import { hostLibrary } from "@zotlit/search-tokenizer/libraries.ts";
 
@@ -631,14 +632,27 @@ describe.skipIf(TOKENIZER === null)("the citations that a search reads", () => {
     () =>
       Effect.gen(function* () {
         const before = yield* ask("citing", [CITED]);
-        expect(before.state).toEqual({
-          _tag: "Unavailable",
-          reason: "pdf-text",
-        });
+        expect(before.state).toEqual(NO_PDF_TEXT);
         const texts = yield* PdfTexts;
         yield* texts.library;
         const reading = yield* ask("citing", [CITED]);
         expect(reading.state).toEqual({ _tag: "Ready", updating: true });
+      }).pipe(Effect.provide(layerLibrary([CITES_ALL]))),
+  );
+
+  it.effect(
+    "reads the texts while the reading of PDFs is off, until a person deletes them",
+    () =>
+      Effect.gen(function* () {
+        const texts = yield* PdfTexts;
+        yield* readAll([CITES_ALL]);
+        yield* texts.stored;
+        yield* settledCount(ALL);
+        const off = yield* ask("citing", [CITED]);
+        expect(off.found).toEqual([[[keyOf(2)]]]);
+        yield* texts.deleteAll;
+        const deleted = yield* ask("citing", [CITED]);
+        expect(deleted.state).toEqual(NO_PDF_TEXT);
       }).pipe(Effect.provide(layerLibrary([CITES_ALL]))),
   );
 });
