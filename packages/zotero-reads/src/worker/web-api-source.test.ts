@@ -1692,14 +1692,16 @@ describe("the Web API source", () => {
   );
 
   it.effect(
-    "sends changed when a sync renames a group and changes no item, so Library Scope reads the new name",
+    "sends changed and the new version of the group when a sync renames a group and changes no item",
     () =>
       Effect.gen(function* () {
         const api = seeded();
-        const { connection, events } = yield* source(api);
+        const { connection, events, sync } = yield* source(api);
         yield* connection.refresh;
         const library = api.api.groups.get(900)!;
         const before = library.group!;
+        const first = yield* sync.status;
+        expect(first.groupVersions).toEqual({ 900: before.version });
         library.group = {
           ...before,
           version: before.version + 1,
@@ -1713,6 +1715,8 @@ describe("the Web API source", () => {
           getLibraries(client).map((entry) => entry.name),
         );
         expect(libraryNames).toContain("Renamed Group");
+        const renamed = yield* sync.status;
+        expect(renamed.groupVersions).toEqual({ 900: before.version + 1 });
         expect(tags(events)).toEqual([
           "refreshing:true",
           "changed",

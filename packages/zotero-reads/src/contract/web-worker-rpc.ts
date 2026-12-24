@@ -104,6 +104,7 @@ export const WebSyncStatusSchema = Schema.Struct({
       retained: Schema.Struct({ deferred: Schema.Int, skipped: Schema.Int }),
     }),
   ),
+  groupVersions: Schema.Record(Schema.String, Schema.Int),
 });
 export type WebSyncStatus = typeof WebSyncStatusSchema.Type;
 
