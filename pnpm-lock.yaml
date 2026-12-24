@@ -408,6 +408,9 @@ importers:
       '@zotlit/scripts':
         specifier: workspace:*
         version: link:../../../packages/scripts
+      '@zotlit/web-library':
+        specifier: workspace:*
+        version: link:../../../packages/web-library
 
   apps/cloud-replica:
     dependencies:

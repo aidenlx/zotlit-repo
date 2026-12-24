@@ -4,7 +4,9 @@ import { join } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 
 import { defineBuilds, holder, SWAP_SECONDS } from "./builds.mjs";
+import { connect } from "./live.mjs";
 import { adb, cli, REMOVE_SECRET_GUARD, heldDevice, pageJson, ping, RESOURCE_PACK, startObsidianAgain, TEST_SECRET_PREFIX, waitForPage } from "./phone.mjs";
+import { REMOVE_SECONDS, removeTestVault, TEST_VAULT } from "./test-vault.mjs";
 
 const WIFI_SECONDS = 20;
 const RECHECK_SECONDS = 2;
@@ -38,7 +40,10 @@ Each line that it prints says what the hold found or left, and what it repaired.
          answer now, it starts Obsidian again, as relaunch.mjs does, and then
          does that. It names each secret of begin that is gone, but not a
          secret of a test (${TEST_SECRET_PREFIX}…), or the two vaults when another
-         vault is open now. It reads no value of a secret.`,
+         vault is open now. When the vault ${TEST_VAULT} is open, it deletes the
+         secrets that the test made, opens the home vault again and removes
+         ${TEST_VAULT} before that. It reads no value of a secret. It first puts back
+         the direction and the size of the screen that live.mjs changed.`,
   exits: {
     0: "done; each line says what it found, what it did, and what it could not repair",
     1: "it failed or ran past its time limit; the next hold of the phone does its work at its begin",
@@ -50,8 +55,10 @@ const PING_SECONDS = 10;
 const START_SECONDS = 50;
 /** The start command of Obsidian, the last ping of the wait for its page, and the adb calls, which have no limit of their own. */
 const SLACK_SECONDS = 60;
-/** The longest begin or end: a ping that the page does not answer, a new start of Obsidian, the wait for its page, and the put-back. The repair of the network runs beside them. The Device Slot ends a handover that a blocking call holds 60 s after it. */
-const LIMIT_SECONDS = PING_SECONDS + START_SECONDS + SWAP_SECONDS + SLACK_SECONDS;
+/** On an iPad, two drags of the corner of its window and one turn, with reads of the page before each. */
+const SCREEN_SECONDS = 40;
+/** The longest begin or end: the screen, a ping that the page does not answer, a new start of Obsidian, the wait for its page, the put-back, and the removal of the test vault with a put-back in the home vault. The repair of the network runs beside them. The Device Slot ends a handover that a blocking call holds 50 s after it. */
+const LIMIT_SECONDS = PING_SECONDS + START_SECONDS + 2 * SWAP_SECONDS + SLACK_SECONDS + SCREEN_SECONDS + REMOVE_SECONDS;
 
 const say = (line) => console.error(`Device Slot: ${line}.`);
 const [phase] = positionals;
@@ -143,12 +150,34 @@ function report(answer) {
   if (answer.reopened) say(`opened the tabs of the start of the hold again${answer.opened.length > 0 ? `, and closed the tabs that it opened: ${answer.opened.join(", ")}` : ""}`);
 }
 
+async function repairScreen() {
+  try {
+    const phone = await connect(device);
+    if (await phone.putBackScreen()) say("put back the direction and the size of the screen");
+  } catch (error) {
+    say(`NOT REPAIRED: live.mjs changed the direction or the size of the screen, and they are not put back: ${error.message}`);
+  }
+}
+
+async function leaveTestVault(start, tabs) {
+  try {
+    if (start?.secrets) await pageJson(device, `(() => { const before = ${JSON.stringify(start.secrets)}; for (const id of app.secretStorage.listSecrets()) if (id.startsWith("${TEST_SECRET_PREFIX}") && !before.includes(id)) app.secretStorage.deleteSecret(id); return "true"; })()`);
+    const home = await removeTestVault(device);
+    if (home) say(`opened ${home} again, and removed the vault ${TEST_VAULT} of the hold and its secrets`);
+  } catch (error) {
+    say(`the vault ${TEST_VAULT} of the hold is not removed: ${error.message}`);
+  }
+  return settle(start, tabs);
+}
+
 async function end(start, tabs = start?.tabs) {
-  const [, answer] = await Promise.all([repairNetwork(start?.wifi, start?.joined), settle(start, tabs)]);
+  await repairScreen();
+  let [, answer] = await Promise.all([repairNetwork(start?.wifi, start?.joined), settle(start, tabs)]);
+  if (answer.vault === TEST_VAULT) answer = await leaveTestVault(start, tabs);
   if (!answer.error) {
     report(answer);
     if (start?.vault === undefined || start.vault === answer.vault) reportLostSecrets(start?.secrets, answer.secrets);
-    else say(`NOT REPAIRED: the hold began in the vault ${start.vault} and ended in ${answer.vault}. When ${answer.vault} is the disposable vault, run disposable-vault.mjs remove in a hold. The secrets of ${start.vault} are not compared: each vault has its own`);
+    else if (start.vault !== TEST_VAULT) say(`NOT REPAIRED: the hold began in the vault ${start.vault} and ended in ${answer.vault}. The secrets of ${start.vault} are not compared: each vault has its own`);
   }
   return answer;
 }

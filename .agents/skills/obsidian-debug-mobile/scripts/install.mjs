@@ -1,10 +1,7 @@
 #!/usr/bin/env node
-import { readFile, stat } from "node:fs/promises";
-import { join } from "node:path";
-
 import { WEB_API_URL_KEY } from "../../../../apps/obsidian/src/obsidian/zotero-reads/storage-keys.ts";
-import { BACKUP, defineBuilds, holder, PLUGIN_FILES, RECORD, SWAP_SECONDS } from "./builds.mjs";
-import { cli, EXIT_USAGE, fail, folderOfOpenVault, heldDevice, pageJson, putFiles, RESOURCE_PACK } from "./phone.mjs";
+import { BACKUP, defineBuilds, holder, keptText, putBuild, RECORD, SWAP_SECONDS } from "./builds.mjs";
+import { cli, EXIT_USAGE, fail, folderOfOpenVault, heldDevice, pageJson, RESOURCE_PACK } from "./phone.mjs";
 
 const { values, positionals } = cli({
   usage: "install.mjs put --vault <name> <build folder> | install.mjs keep --vault <name> --reason <text> <plugin id> | install.mjs restore --vault <name> [--end-keep] <plugin id>",
@@ -59,9 +56,9 @@ that the owner left, and you run no restore.
 --vault <name>     the vault you mean. The script refuses to work when Obsidian
                    has another vault open.
 
-The files go in as vault.mjs push puts them: adb push on Android, a server on
-the Mac and requestUrl on the iPhone. vault.mjs push refuses the plugins
-folder, so each build goes in through put.
+The files go in as vault.mjs push puts them: over the cable, with adb push on
+Android and the file service of iOS on the iPhone. vault.mjs push refuses the
+plugins folder, so each build goes in through put.
 
 Example:
   pnpm device-slot run --device pixel -- node .agents/skills/obsidian-debug-mobile/scripts/install.mjs \\
@@ -79,54 +76,13 @@ if (command === "keep" && !values.reason) fail("keep needs --reason <text>: whos
 const device = await heldDevice();
 const { hold } = device;
 const BUILDS = defineBuilds(RESOURCE_PACK);
-const keptText = (kept) => "kept by " + kept.by + " on " + kept.at + ": " + kept.reason;
 
 const place = await folderOfOpenVault(device, { mustBe: values.vault });
 if (command === "put") {
-  const manifest = JSON.parse(await readFile(join(argument, "manifest.json"), "utf8"));
-  const id = manifest.id;
-  const names = [];
-  for (const name of PLUGIN_FILES) if ((await stat(join(argument, name)).catch(() => null))?.isFile()) names.push(name);
-  if (!names.includes("main.js")) throw new Error(argument + " has no main.js: build the plugin first");
-  const onlyRealZotero = id === "zotlit" && !(await readFile(join(argument, "main.js"), "utf8")).includes(WEB_API_URL_KEY);
-  const before = await pageJson(device, `(async () => { ${BUILDS} const { a } = builds; const id = ${JSON.stringify(id)}; const hold = ${JSON.stringify(hold)};
-    if (!app.plugins.isEnabled()) return JSON.stringify({ pluginsOff: true });
-    const simulated = ${onlyRealZotero} && app.loadLocalStorage(${JSON.stringify(WEB_API_URL_KEY)});
-    if (simulated) return JSON.stringify({ simulated });
-    const dir = builds.folder(id);
-    let record = await builds.recordOf(id);
-    if (record?.kept) return JSON.stringify({ kept: record.kept });
-    if (record && !record.hold) return JSON.stringify({ unknown: record.at });
-    let replaced = null;
-    if (record && record.hold.token !== hold.token) {
-      replaced = { hold: record.hold, at: record.at, ...(await builds.restore(id)) };
-      record = null;
-    }
-    record ??= { at: new Date().toISOString(), dir: await a.exists(dir), enabled: app.plugins.enabledPlugins.has(id), files: {}, hold };
-    if (!(await a.exists(dir))) await a.mkdir(dir);
-    for (const name of ${JSON.stringify(names)}) {
-      if (name in record.files) continue;
-      record.files[name] = await a.exists(dir + "/" + name);
-      if (record.files[name]) await a.copy(dir + "/" + name, dir + "/" + name + "${BACKUP}");
-    }
-    await a.write(dir + "/${RECORD}", JSON.stringify(record));
-    if (app.plugins.enabledPlugins.has(id)) await (id === "${RESOURCE_PACK}" ? app.plugins.disablePluginAndSave(id) : app.plugins.disablePlugin(id));
-    return JSON.stringify({ at: record.at, replaced }); })()`);
-  if (before.pluginsOff) throw new Error("community plugins are off in " + values.vault + ": turn them on with eval.mjs and the expression app.plugins.setEnable(true), then run put again");
-  if (before.simulated) throw new Error("REFUSED: " + argument + " is a release build, which ignores the simulated Zotero of " + values.vault + " (" + before.simulated + ") and connects to the real one. Put a development build: run pnpm exec turbo run build:dev --filter=@zotlit/obsidian, then put apps/obsidian/dist-dev");
-  if (before.kept) throw new Error(id + " in " + values.vault + " holds a build that its owner keeps for a trial (" + keptText(before.kept) + "). Ask that owner before you change it. When the trial is over, the owner, or you on the owner's word, runs install.mjs restore --vault " + values.vault + " --end-keep " + id);
-  if (before.unknown) throw new Error(id + " in " + values.vault + " holds a build of a put of " + before.unknown + ", from before puts named their hold. It can be a trial that the owner of the vault keeps: then its backup holds the release of before the trial, and a restore removes the trial build. Stop, and ask the owner of the vault. Run install.mjs restore --vault " + values.vault + " " + id + " only when the owner says that the trial is over");
-  if (before.replaced) console.log("Put back " + id + " " + (before.replaced.version ?? "(no plugin)") + " first: the build of " + before.replaced.at + " by " + holder(before.replaced.hold) + ", whose hold ended without putting it back.");
-  const files = names.map((name) => ({ local: join(argument, name), pathInVault: place.config + "/plugins/" + id + "/" + name }));
-  for (const { pathInVault, size } of await putFiles(device, place, files)) console.log(size + " B  " + pathInVault);
-  const after = await pageJson(device, `(async () => { ${BUILDS} const id = ${JSON.stringify(id)};
-    await app.plugins.loadManifests();
-    const version = app.plugins.manifests[id]?.version ?? null;
-    if (id === "${RESOURCE_PACK}") return JSON.stringify({ version, enabled: false, errors: [] });
-    return JSON.stringify({ version, ...(await builds.enable(id)) }); })()`, SWAP_SECONDS);
-  if (after.version !== manifest.version) throw new Error("Obsidian reads version " + after.version + " for " + id + ", the build has " + manifest.version);
-  if (id !== RESOURCE_PACK && !after.enabled) throw new Error("Obsidian did not enable " + id + ": " + (after.errors.join("; ") || "it logged nothing to console.error"));
-  console.log("Installed " + id + " " + after.version + " in " + values.vault + (id === RESOURCE_PACK ? ", not enabled." : ", enabled.") + " The Device Slot puts the files of " + before.at + " back when this hold ends.");
+  const { id, version, enabled, sizes, at, replaced } = await putBuild(device, place, argument);
+  if (replaced) console.log("Put back " + id + " " + (replaced.version ?? "(no plugin)") + " first: the build of " + replaced.at + " by " + holder(replaced.hold) + ", whose hold ended without putting it back.");
+  for (const { pathInVault, size } of sizes) console.log(size + " B  " + pathInVault);
+  console.log("Installed " + id + " " + version + " in " + values.vault + (enabled ? ", enabled." : ", not enabled.") + " The Device Slot puts the files of " + at + " back when this hold ends.");
 } else if (command === "keep") {
   const id = argument;
   const result = await pageJson(device, `(async () => { ${BUILDS} const id = ${JSON.stringify(id)}; const hold = ${JSON.stringify(hold)};

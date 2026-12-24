@@ -37,6 +37,32 @@ Read in the code of Obsidian 1.16.2 and seen on an iPhone 16 (iOS 27.3), a Pixel
 
 `all(<selector>)` of `eval.mjs` searches each of these windows. `screen.mjs` sees all of it, as the user does.
 
+## One script for many steps
+
+The comment above `connect()` in `scripts/live.mjs` lists each call. This is a whole check of a build, from a phone with another vault open; it took 17 s on a Pixel 7a (2026-12-24):
+
+```js
+import { connect } from "<path to this skill>/scripts/live.mjs";
+
+const phone = await connect();
+await phone.vault();
+await phone.zotero();
+await phone.install("apps/resources/dist-dev", "apps/obsidian/dist-dev");
+await phone.eval('app.commands.executeCommandById("zotlit:open-library-view")');
+await phone.until("all('[data-query-papers-row]').some((row) => row.checkVisibility())");
+await phone.tap({ css: '[data-query-papers-row="R4FRST22"]' });
+await phone.shot(".scratch/card.png");
+```
+
+- Build the plugins before the hold: `pnpm exec turbo run build:dev --filter=@zotlit/obsidian --filter=@zotlit/resources`.
+- For a library of your own, fill a `FakeZoteroApi` of `@zotlit/web-library/fake-zotero-api` and give it to `zotero()`. Change it during the check to test a sync.
+- Points are in the pixels of the page. A real touch reaches the native parts too, so use a point of a screenshot for a part with no name, divided by `devicePixelRatio`.
+- `touch()` is the base of `tap` and `drag`: each finger is a list of `[ms, x, y]`. On Android, more than one finger needs the full screen, not a smaller `size()`.
+- An iPad window reaches the asked size within some 12 pixels: read `phone.screen()`. Below 600 pixels, Obsidian treats it as a phone.
+- `phone.device` goes to `adb()` or `pymobiledevice3()` of `phone.mjs` for all that has no call here.
+
+Seen on an iPad 10 (iPadOS 27.3) on 2026-12-24: the touchscreen of iOS counts from the corner of the upright device, a screenshot follows the direction of the screen, and `window.orientation` tells the direction. `live.mjs` converts the points. iPadOS keeps a window in the middle and at the top while its lower right corner is dragged, and a page does not know the place of its window.
+
 ## Leaves and taps
 
 Read in the code of Obsidian 1.15.1 (`refs/obsidian-app-1.15.1/app.js`, line numbers of that file) and seen on the emulator on 2026-12-12.
@@ -56,8 +82,8 @@ Read in the code of Obsidian 1.15.1 (`refs/obsidian-app-1.15.1/app.js`, line num
 | Attach again an iPhone or iPad that usbmuxd dropped, with no cable | `device-slot run` after it gives the hold, and `repair` for a phone that no session holds: they re-enumerate its USB device with [`usb-reenumerate.c`](../../../packages/scripts/lib/usb-reenumerate.c), as a new plug does; `device-slot.test.ts` |
 | Tell "not connected", "on the cable but dropped by usbmuxd" (with the time of the drop) and "reachable" apart | `linkProblem` and `readDropTimes` in `device-slot.ts`; `device-slot.test.ts` |
 | Restart adb only when it lost an Android device | `repairAdb`: a restart re-enumerates each Android device, so it leaves adb running when adb lists them all |
-| Bring Obsidian back with no restart | `background.mjs`: it launches with `ios-launch.py … keep` or the launcher intent, and exits 3 when the pid or the page's `timeOrigin` changed |
-| Start Obsidian again only on purpose | `startObsidianAgain` in `phone.mjs`, the only code that passes `kill` to `ios-launch.py`, or `force-stop`; `relaunch.mjs` calls it, and `handover.mjs` at the end of a hold whose page answered at its start and does not answer now |
+| Bring Obsidian back with no restart | `background.mjs`: it launches with the job `launch` of `ios-phone.py`, which leaves a running app as it is, or the launcher intent, and exits 3 when the pid or the page's `timeOrigin` changed |
+| Start Obsidian again only on purpose | `startObsidianAgain` in `phone.mjs`, the only code that sends `ios-phone.py` a `launch` with `kill`, or `force-stop`; `relaunch.mjs` calls it, and `handover.mjs` at the end of a hold whose page answered at its start and does not answer now |
 | Serve files on a route that the phone reaches, and stop the server | `serve.mjs`: `adb reverse` to `127.0.0.1` on Android, the LAN address on the iPhone, both removed at the end |
 | Reach the held iPhone, not the first one that usbmuxd lists | A hold of an iPhone sets `PYMOBILEDEVICE3_UDID`, so a `pymobiledevice3` call with no `--udid` in the command reaches it; the scripts also pass `--udid` |
 | Run pymobiledevice3 through mise and uv | The scripts. Prose only for a manual `pmd` call in ios.md |
