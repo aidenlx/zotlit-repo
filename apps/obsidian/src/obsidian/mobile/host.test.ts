@@ -228,6 +228,7 @@ it("runs the features' handles and start-up hooks of the Mobile host on its star
         isExtensionRegistered: () => false,
       },
     ),
+    metadataCache: new Events() as App["metadataCache"],
     workspace: Object.assign(new Events() as App["workspace"], {
       onLayoutReady: (callback: () => void) => callback(),
       iterateAllLeaves: () => {},

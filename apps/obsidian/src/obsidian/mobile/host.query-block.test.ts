@@ -124,7 +124,7 @@ it("renders the rows of a Query Block in a note from the online library on the M
       getFileByPath: () => null,
       adapter: stubService<App["vault"]["adapter"]>("DataAdapter", {}),
     }),
-    metadataCache: stubService<App["metadataCache"]>("MetadataCache", {}),
+    metadataCache: new Events() as App["metadataCache"],
     metadataTypeManager: undefined,
     workspace: Object.assign(new Events() as App["workspace"], {
       onLayoutReady: () => {},
