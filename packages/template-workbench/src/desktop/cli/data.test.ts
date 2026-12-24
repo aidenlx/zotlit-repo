@@ -445,6 +445,23 @@ describe("zotlit:template-data with the real loader", () => {
       }),
   );
 
+  it.effect(
+    "reads the plain text of each annotation beside the note data",
+    () =>
+      Effect.gen(function* () {
+        const { deps } = yield* scopedFixture();
+
+        const result = yield* readTemplateData("MAIN2345", "note").pipe(
+          Effect.provideContext(deps.context),
+        );
+
+        expect(result).toMatchObject({
+          kind: "data",
+          annotationTexts: { ANNA2345: { text: "excerpt", comment: null } },
+        });
+      }),
+  );
+
   it.effect("returns the selected annotation at the annotation root", () =>
     Effect.gen(function* () {
       const fixture = yield* scopedFixture();

@@ -11,6 +11,7 @@ import {
   explorerWorkspaceStateChanged,
   restoreEphemeralExplorer,
   savedExplorerState,
+  selectedAnnotation,
   setCollapsedSections,
   setFilter,
   setNavigation,
@@ -118,6 +119,11 @@ describe("Explorer sample data", () => {
       },
     ]);
     expect(read).toHaveBeenCalledExactlyOnceWith("MAIN2345", "note");
+    expect(selectedAnnotation(session.state())?.id).toBe("example:highlight");
+    session.setTarget(real, "annotation", "ANNA2345");
+    expect(selectedAnnotation(session.state())?.plain.text).toBe(
+      "Real evidence",
+    );
   });
 
   it("keeps the built-in ready when the selected real Item is unavailable", async () => {

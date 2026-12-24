@@ -4,7 +4,7 @@ import type { Template } from "#obsidian/template/service.ts";
 import { Effect, Schema, Stream } from "effect";
 
 import {
-  annotationPlainTexts,
+  annotationPlainTextByKey,
   buildAnnotationsTemplateData,
   buildFilenameContext,
   buildNoteContextFromSource,
@@ -201,7 +201,7 @@ export const readTemplateData = Effect.fn("TemplateData.read")(function* (
   return {
     kind: "data",
     data: yield* build(() => buildNoteContextFromSource(source, resolvers)),
-    annotationTexts: annotationPlainTexts(source),
+    annotationTexts: annotationPlainTextByKey(source),
   };
 });
 

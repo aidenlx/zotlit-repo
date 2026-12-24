@@ -134,7 +134,9 @@ export {
 } from "./lib/zt-annot-pos.ts";
 export {
   annotationMarkupFields,
+  annotationPlainText,
   withAnnotationCitation,
+  type AnnotationPlainText,
   type AnnotationTemplateContext,
   type TemplateAnnotation,
 } from "./lib/context/zt-template-annot.ts";
@@ -182,8 +184,7 @@ export {
 } from "./lib/context/zt-template-note.ts";
 export {
   buildAnnotationParents,
-  annotationPlainText,
-  annotationPlainTexts,
+  annotationPlainTextByKey,
   buildAnnotationsTemplateData,
   buildNoteContextFromSource,
   fetchAnnotationSources,
@@ -191,7 +192,6 @@ export {
   fetchItemFacets,
   fetchNoteSource,
   type AnnotationParent,
-  type AnnotationPlainText,
   type AnnotationResolvers,
   type AnnotationSources,
   type ItemFacets,

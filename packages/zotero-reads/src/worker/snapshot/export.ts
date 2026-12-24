@@ -7,7 +7,7 @@ import type {
 import { Effect } from "effect";
 
 import {
-  annotationPlainTexts,
+  annotationPlainTextByKey,
   buildAnnotationsTemplateData,
   buildFilenameContext,
   buildNoteContextFromSource,
@@ -124,7 +124,7 @@ export function exportItemSnapshot(
       filename: collectRootDescriptors(filename),
       annotations: annotations.map(collectRootDescriptors),
     },
-    annotationTexts: annotationPlainTexts(source),
+    annotationTexts: annotationPlainTextByKey(source),
     unavailable: [
       ...collectUnavailable(roots.note, "zt"),
       ...collectUnavailable(roots.filename, "filename.zt"),

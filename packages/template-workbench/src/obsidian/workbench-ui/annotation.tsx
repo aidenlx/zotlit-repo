@@ -22,12 +22,12 @@ import type { SampleOption } from "./sample-suggester.tsx";
 import { SampleSuggester } from "./sample-suggester.tsx";
 import type { SliceEditorProps } from "./slice-editor.tsx";
 import { SliceEditor } from "./slice-editor.tsx";
-
-export type AnnotationChoice = Pick<AnnotationExample, "id" | "root" | "plain">;
 import { chooseWorkbenchOption } from "./suggester.ts";
 
 import { documentRevision } from "#core/document/atoms.ts";
 import { SAMPLE_ANNOTATIONS } from "#core/render/index.ts";
+
+export type AnnotationChoice = Pick<AnnotationExample, "id" | "root" | "plain">;
 
 const sampleSuggesterTrigger = selectionControl({ kind: "icon" });
 const annotationSectionBar = cn(bar, "zt:mb-2");

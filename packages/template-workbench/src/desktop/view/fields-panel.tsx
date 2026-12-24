@@ -179,7 +179,11 @@ export function makeFieldsPanelModel(
     }
     if (target === "annotation") {
       const { current, example } = get(workbench.examples);
-      const annotations = current.map(({ id, root }) => ({ id, root }));
+      const annotations = current.map(({ id, root, plain }) => ({
+        id,
+        root,
+        plain,
+      }));
       if (example)
         return {
           ...dataOf(restoreTemplateData(example.root, example.descriptors)),

@@ -567,6 +567,24 @@ const loadExplorerData = (
     return Stream.concat(Stream.make(first), Stream.fromEffect(read));
   });
 
+export function selectedAnnotation({
+  root,
+  item,
+  annotationId,
+  annotations,
+}: Pick<
+  ExplorerState,
+  "root" | "item" | "annotationId" | "annotations"
+>): AnnotationChoice | null {
+  if (root !== "annotation" || !annotationId) return null;
+  const key = item && annotationIndexedKey(item.id, annotationId);
+  return (
+    [...(annotations ?? []), ...SAMPLE_ANNOTATIONS].find(
+      ({ id }) => id === annotationId || id === key,
+    ) ?? null
+  );
+}
+
 export function annotationIndexedKey(
   itemId: string,
   selectionId: string | null,

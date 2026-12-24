@@ -1,5 +1,8 @@
 import type { ZoteroDatabase } from "#client/database.ts";
-import type { TemplateAnnotation } from "#lib/context/zt-template-annot.ts";
+import type {
+  AnnotationPlainText,
+  TemplateAnnotation,
+} from "#lib/context/zt-template-annot.ts";
 import type { TemplateAttachment } from "#lib/context/zt-template-attach.ts";
 import type {
   TemplateItemResolvers,
@@ -19,14 +22,16 @@ import type {
 } from "./zt-template-note.ts";
 import { buildNoteContext } from "./zt-template-note.ts";
 
-import { annotationToTemplateData } from "#lib/context/zt-template-annot.ts";
+import {
+  annotationPlainText,
+  annotationToTemplateData,
+} from "#lib/context/zt-template-annot.ts";
 import { resolveTemplateAttachment } from "#lib/context/zt-template-attach.ts";
 import {
   itemToTemplateBaseData,
   resolveItemCore,
   withItemPreview,
 } from "#lib/context/zt-template-item.ts";
-import { markupToPlainText } from "#lib/zt-annot-markup.ts";
 import {
   getItemCollections,
   toTemplateCollection,
@@ -217,23 +222,7 @@ function fetchParentSources(
   return { annotations, attachments, parentItems, tagsByItemID, username };
 }
 
-export interface AnnotationPlainText {
-  readonly text: string | null;
-  readonly comment: string | null;
-}
-
-export function annotationPlainText({
-  text,
-  comment,
-}: Pick<Annotation, "text" | "comment">): AnnotationPlainText {
-  return {
-    text: text && markupToPlainText(text),
-    comment: comment && markupToPlainText(comment),
-  };
-}
-
-/** By Annotation key, for a label: `zt` gives the text and the comment as Markdown. */
-export function annotationPlainTexts({
+export function annotationPlainTextByKey({
   annotationsByAttachment,
 }: Pick<NoteSource, "annotationsByAttachment">): Record<
   string,
