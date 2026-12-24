@@ -617,9 +617,6 @@ importers:
       '@types/react-dom':
         specifier: 'catalog:'
         version: 19.2.3(@types/react@19.2.17)
-      '@types/turndown':
-        specifier: 'catalog:'
-        version: 5.0.6
       '@types/yargs':
         specifier: 'catalog:'
         version: 17.0.35
@@ -680,9 +677,6 @@ importers:
       tsrs:
         specifier: 'catalog:'
         version: 7.1.0
-      turndown:
-        specifier: 'catalog:'
-        version: 7.2.0
       vite:
         specifier: 'catalog:'
         version: 8.4.0(@types/node@26.1.2)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1)
@@ -1833,9 +1827,6 @@ importers:
       semver:
         specifier: ^7.8.0
         version: 7.8.5
-      turndown:
-        specifier: 'catalog:'
-        version: 7.2.0
       yaml:
         specifier: 'catalog:'
         version: 2.9.1
@@ -1885,6 +1876,9 @@ importers:
       tsrs:
         specifier: 'catalog:'
         version: 7.1.0
+      turndown:
+        specifier: 'catalog:'
+        version: 7.2.0
       vite:
         specifier: 'catalog:'
         version: 8.4.0(@types/node@26.1.2)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1)
@@ -2307,9 +2301,6 @@ importers:
       '@types/node-24':
         specifier: 'catalog:'
         version: '@types/node@24.13.3'
-      '@types/turndown':
-        specifier: 'catalog:'
-        version: 5.0.6
       '@zotlit/brand':
         specifier: workspace:*
         version: link:../../assets/logo
@@ -2322,9 +2313,6 @@ importers:
       tsrs:
         specifier: 'catalog:'
         version: 7.1.0
-      turndown:
-        specifier: 'catalog:'
-        version: 7.2.0
       vite:
         specifier: 'catalog:'
         version: 8.4.0(@types/node@26.1.2)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1)
