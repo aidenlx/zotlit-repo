@@ -1,5 +1,6 @@
 // @vitest-environment happy-dom
 import { Effect, Layer, Option, Stream } from "effect";
+import * as Atom from "effect/reactivity/Atom";
 import type { App, WorkspaceLeaf } from "obsidian";
 import { Scope } from "obsidian";
 import { afterEach, expect, it, vi } from "vitest";
@@ -233,6 +234,7 @@ async function openLibraryView(
       registry: host.registry,
       welcome: Option.none(),
       onDevice: Option.none(),
+      pdfTexts: Atom.make(null),
       sync: Option.none(),
       setupActions: {
         recovery: { kind: "locate-zotero", locate: Effect.void },

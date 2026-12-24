@@ -2,6 +2,7 @@ import type { WelcomeHostOptions } from "#__fixtures__/welcome.ts";
 // @vitest-environment happy-dom
 import type { SetupActions } from "#desktop/welcome/setup-actions.ts";
 import { Effect, Layer, Option, Stream } from "effect";
+import * as Atom from "effect/reactivity/Atom";
 import type { App, WorkspaceLeaf } from "obsidian";
 import { Menu as ObsidianMenu, Scope } from "obsidian";
 import { afterEach, expect, it, vi } from "vitest";
@@ -109,6 +110,7 @@ async function openView(
           )
         : Option.none(),
       onDevice: Option.none(),
+      pdfTexts: Atom.make(null),
       sync,
       setupActions: {
         recovery: { kind: "locate-zotero", locate: Effect.void },
