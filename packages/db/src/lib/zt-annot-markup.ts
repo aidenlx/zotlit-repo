@@ -86,6 +86,7 @@ const DISPLAY_MATH = "\\$\\$[^]+?\\$\\$";
 const INLINE_MATH =
   "\\$(?!\\s)(?:(?!\\n\\s*\\n)(?:\\\\[^]|[^$\\\\]))*?(?:\\\\\\S|[^$\\\\\\s])\\$(?!\\d)";
 const AUTOLINK = "<[a-z][a-z\\d+.-]+:[^\\s<>]*>";
+const BARE_URL = "\\b(?:https?://|www\\.)[^\\s<]+";
 const TAG_START = "<(?=[a-z/!?])";
 
 /**
@@ -97,15 +98,24 @@ const TOKENS = regex.as(
   `${ESCAPED}|${CODE}|${UNOPENED_CODE}|${DISPLAY_MATH}|${INLINE_MATH}|${AUTOLINK}|${TAG_START}`,
   "gi",
 );
+const TOKENS_WITHOUT_MATH = regex.as(
+  `${ESCAPED}|${CODE}|${UNOPENED_CODE}|${AUTOLINK}|${BARE_URL}|${TAG_START}|\\$`,
+  "gi",
+);
 
-export function markupToMarkdown(source: string): string {
+export function markupToMarkdown(
+  source: string,
+  { math = true }: { math?: boolean } = {},
+): string {
   const text = source.replaceAll(/[ \t\r]+/g, " ");
   const tags = new Set(
     parseMarkup(text).flatMap(({ from, contentTo }) => [from, contentTo]),
   );
   const units = text.split("");
-  for (const { 0: token, index } of text.matchAll(TOKENS)) {
+  const tokens = math ? TOKENS : TOKENS_WITHOUT_MATH;
+  for (const { 0: token, index } of text.matchAll(tokens)) {
     if (token === "<" && !tags.has(index)) units[index] = "&lt;";
+    if (token === "$") units[index] = "\\$";
   }
   return renderMarkdown(markupNodes(units.join("")), "", "")
     .replaceAll(/ *\n */g, "  \n")
