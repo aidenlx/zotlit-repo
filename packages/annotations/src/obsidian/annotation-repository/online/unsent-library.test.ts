@@ -227,6 +227,22 @@ const editedGroup = Effect.fnUntraced(function* () {
   return online;
 });
 
+it.effect("counts again when only the access changes", () =>
+  Effect.gen(function* () {
+    const online = yield* editedGroup();
+    yield* online.service.patchComment(`C94NJNYGg${GROUP_ID}`, "mine");
+    const { changes } = yield* libraryOf(online, KNOWN);
+    const states = yield* Queue.unbounded<UnsentLibraryState>();
+    yield* Effect.forkScoped(
+      Stream.runForEach(changes, (state) => Queue.offer(states, state)),
+    );
+    const summary = Effect.map(Queue.take(states), (state) => state.summary);
+    (yield* expected(summary)).toMatchObject({ waiting: 1, refused: 0 });
+    yield* online.onlineLibrary.checkAccess;
+    (yield* expected(summary)).toMatchObject({ waiting: 0, refused: 1 });
+  }),
+);
+
 it.effect(
   "names each annotation of a left group by its words, and discards only the one that the question shows",
   () =>

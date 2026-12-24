@@ -815,6 +815,23 @@ describe("when Zotero refuses", () => {
     }),
   );
 
+  it.effect(
+    "a library that lost its edit access, the card of a waiting change is drawn again",
+    () =>
+      Effect.gen(function* () {
+        const { service, onlineLibrary } = yield* open(IN_GROUP);
+        const key = `${NOTE}g${GROUP_ID}`;
+        yield* service.patchComment(key, "mine");
+        const seen: string[] = [];
+        yield* Stream.runForEach(service.annotationChanged, (changed) =>
+          Effect.sync(() => seen.push(changed)),
+        ).pipe(Effect.forkScoped({ startImmediately: true }));
+        yield* onlineLibrary.checkAccess;
+        yield* TestClock.adjust("100 millis");
+        expect(seen).toEqual([key]);
+      }),
+  );
+
   it.effect("an old key of the account, the change goes with the new key", () =>
     Effect.gen(function* () {
       const online = yield* open();
