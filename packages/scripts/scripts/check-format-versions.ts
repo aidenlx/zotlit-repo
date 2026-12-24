@@ -24,8 +24,8 @@ const git = (...args: string[]) =>
   });
 
 try {
-  const tags = git("tag", "--list").trim().split("\n");
-  const release = latestReleaseTag(tags);
+  const ownTags = git("tag", "--list", "--merged", "HEAD").trim().split("\n");
+  const release = latestReleaseTag(ownTags);
   const releasedFiles = new Set(
     git("ls-tree", "-r", "--name-only", "-z", release).split("\0"),
   );
@@ -96,8 +96,6 @@ try {
       .trim()
       .split("\n")
       .at(-1)!;
-  // A field that a beta on next added is new there, and not gone on stable.
-  const ownTags = git("tag", "--list", "--merged", "HEAD").trim().split("\n");
   const httpReleases = [PRODUCTS.obsidian, PRODUCTS.zotero].map(
     ({ tagPrefix }) => {
       const tag = latestReleaseTag(ownTags, tagPrefix);

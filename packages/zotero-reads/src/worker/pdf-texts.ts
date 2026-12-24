@@ -1,5 +1,6 @@
 import type { LibraryScope } from "#contract/library-scope.ts";
 import type {
+  ChangeEvent,
   CitationPair,
   CitationPlace,
   CitingPaper,
@@ -14,6 +15,7 @@ import type {
   ReadsConfig,
   UnoutlinedPdf,
 } from "#contract/rpc.ts";
+import type { Stream } from "effect";
 import { Context, Effect, identity, Layer } from "effect";
 
 import type {
@@ -92,6 +94,7 @@ export class PdfTexts extends Context.Service<
       readonly pairs: readonly CitationPair[];
     }) => Effect.Effect<readonly (CitationPlace | null)[], DbUnavailable>;
     readonly citations: SearchPort["citations"];
+    readonly changes?: Stream.Stream<ChangeEvent>;
     readonly configure: (config: ReadsConfig) => Effect.Effect<void>;
   }
 >()("zotlit/zotero-reads/PdfTexts") {}
@@ -103,6 +106,7 @@ export const NO_PAGE_MARKS: UnitMarks = { pageLabel: null, fields: [] };
 export const NO_CITING_PAPERS: CitingPaperCounts = {
   counts: new Map(),
   settled: true,
+  unreadPdfs: 0,
 };
 
 export const layerNoPdfTexts: PdfTextsLayer = Layer.succeed(PdfTexts)(

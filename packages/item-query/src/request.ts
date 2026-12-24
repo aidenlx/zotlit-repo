@@ -43,7 +43,7 @@ import type {
 } from "./search-conditions.ts";
 import { readSearch, resolveSearch } from "./search-conditions.ts";
 import { isSearchColumn } from "./search-matches.ts";
-import type { QuerySearch, SearchKind } from "./search.ts";
+import type { QuerySearch, SearchIndexState, SearchKind } from "./search.ts";
 
 export interface TargetLibrary {
   readonly libraryID: number;
@@ -53,6 +53,8 @@ export interface TargetLibrary {
 export interface ItemQueryRequest {
   readonly uses?: Readonly<Record<string, number>>;
   readonly libraries: readonly TargetLibrary[];
+  /** The Libraries whose papers `citingPaperCount` counts, so that a paper has one count whatever Libraries the query reads. Absent: the Target Libraries. */
+  readonly citingLibraries?: readonly TargetLibrary[] | undefined;
   readonly filter?: string | undefined;
   /**
    * One search text: words, "quoted phrases", and words with - before them, which the search excludes, and conditions: tag:, author:, year:, type:, collection:, color:, cites: and citedby:, with - before one to exclude it.
@@ -170,6 +172,8 @@ export interface QueryMetadata {
   readonly query: ItemQuery;
   /** The parts that the engine read from the search text, and the state of each index that the search read. A cut index did not give each match of the whole search. */
   readonly search?: QuerySearch;
+  /** The state of the citations that `citingPaperCount` counts. Absent: the query does not read it. */
+  readonly citations?: SearchIndexState;
   /** The conditions cites: and citedby: without - that name a paper, in the order of the search. The terms of one group are joined with OR. */
   readonly citationTerms?: readonly (readonly CitationTerm[])[];
   readonly returnedCount: number;

@@ -11,5 +11,5 @@ it("keeps the load for the same view state and reruns Annotation rows for a data
     pinnedItemKey: null,
   };
   expect(sameAnnotViewState(state, { ...state })).toBe(true);
-  expect(revisionAffectsRows("database", "annotations", undefined)).toBe(true);
+  expect(revisionAffectsRows("database", "annotations", {})).toBe(true);
 });

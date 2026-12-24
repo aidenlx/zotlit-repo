@@ -6,7 +6,11 @@ import type {
 } from "#core/query-view/query-file.ts";
 import { useMemo } from "react";
 
-import { cellProperties, fieldSearchTerms } from "@zotlit/item-query";
+import {
+  cellProperties,
+  CITING_PAPER_COUNT,
+  fieldSearchTerms,
+} from "@zotlit/item-query";
 import { NON_VAULT_PROPERTY_KEYS } from "@zotlit/plugin-kernel/constants.ts";
 import * as m from "@zotlit/plugin-messages/messages.ts";
 import { runtime } from "@zotlit/plugin-messages/runtime.ts";
@@ -339,6 +343,11 @@ export function fieldLabel(property: string): string {
   const name = vaultName(property);
   return name === null ? property : m.query_view_vault_property_label({ name });
 }
+
+export const fieldHint = (property: string): string | null =>
+  property === CITING_PAPER_COUNT
+    ? m.query_view_property_citing_paper_count_hint()
+    : null;
 
 function labelOf(property: string): string | undefined {
   const locale = runtime.getLocale() === "zh-CN" ? "zh-CN" : "en-US";

@@ -68,6 +68,7 @@ function read(
     );
     const client = inProcessClient(layerRcRef(sharedClientOpener(db)), {
       pdfTexts: Layer.mock(PdfTexts, {
+        changes: Stream.empty,
         facts: () => Effect.succeed(facts),
         outline: () => Effect.succeed(outline),
         pageTexts: ({ first, end }) =>

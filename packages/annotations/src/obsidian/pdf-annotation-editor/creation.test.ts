@@ -38,6 +38,7 @@ import type {
 import { stringMatching } from "@zotlit/shared/__fixtures__/matchers";
 
 import { POPUP_ROOM } from "./creation.ts";
+import type { PopupAnchor } from "./mark-popup.tsx";
 import { topAroundText } from "./mark-popup.tsx";
 import { current, update } from "./reader-surface-model.ts";
 import {
@@ -357,6 +358,7 @@ async function reader(
     sorted,
     selections,
     revealed,
+    revealedWith: reader.revealedWith,
     structure,
     slot: document.body.createDiv(),
     async selectText(rects = boxes(), gesture: Gesture = {}) {
@@ -1105,6 +1107,78 @@ effectIt.effect.each<[string, (open: Reader) => void]>([
       expect(open.reportCreateFailure).not.toHaveBeenCalled();
     }),
 );
+
+function showApp(hidden: boolean) {
+  vi.spyOn(document, "hidden", "get").mockReturnValue(hidden);
+  document.dispatchEvent(new Event("visibilitychange"));
+}
+
+effectIt.effect(
+  "stores a highlight one time when a phone hides the app, and goes on in its comment",
+  () =>
+    Effect.gen(function* () {
+      setMockPlatform({ isMobile: true });
+      const online = yield* onlineRepository({ sends: true });
+      online.zotero.network.connected = false;
+      const selection = readerSelection();
+      const open = yield* Effect.acquireDisposable(
+        Effect.promise(() =>
+          reader({ annotations: online.service, readerSelection: selection }),
+        ),
+      );
+      const quote = onPage(0, "Scientific visualization");
+      selection.select({ text: quote.text, pages: [quote] });
+      yield* Effect.promise(async () => open.settled());
+      typeComment(open, "worth quoting");
+
+      showApp(true);
+      yield* Effect.promise(async () => open.settled());
+      const stored = online.disk.records();
+      showApp(false);
+      selection.select(null);
+      yield* Effect.promise(async () => open.settled());
+
+      expect(stored).toMatchObject([
+        { wish: { changes: { comment: { to: "worth quoting" } } } },
+      ]);
+      expect(online.disk.records()).toHaveLength(1);
+      expect(open.revealedWith).toEqual([{ commenting: true }]);
+    }),
+);
+
+it.each<[string, { isMobile: boolean; write: (open: Reader) => void }]>([
+  [
+    "a selection with no comment on a phone",
+    { isMobile: true, write: () => undefined },
+  ],
+  [
+    "a comment that cannot be saved on a phone",
+    {
+      isMobile: true,
+      write: (open) => {
+        typeComment(open, "worth quoting");
+        update(open.surface, ingestCapability(LAPSED, NOW));
+      },
+    },
+  ],
+  [
+    "a typed comment on a computer",
+    { isMobile: false, write: (open) => typeComment(open, "worth quoting") },
+  ],
+])("leaves %s open when the app is hidden", async (_, { isMobile, write }) => {
+  setMockPlatform({ isMobile });
+  await using open = await reader();
+  await open.selectText();
+  write(open);
+  const typed = typedIn(open);
+
+  showApp(true);
+  await open.settled();
+
+  expect(open.drafts).toEqual([]);
+  expect(open.popup()).not.toBeNull();
+  expect(typedIn(open)).toBe(typed);
+});
 
 it("saves the typed comment on its own text when the user selects other text", async () => {
   await using open = await reader();
@@ -1916,6 +1990,24 @@ it("says why a Text Draft finished after editing lapsed was not created", async 
   expect(selectTextDraft(current(open.surface))).toBeNull();
 });
 
+it.each([
+  { typed: "Typed", saved: ["Typed"], stays: false },
+  { typed: "", saved: [], stays: true },
+])(
+  'saves a Text Draft with the text "$typed" as $saved when a phone hides the app',
+  async ({ typed, saved, stays }) => {
+    setMockPlatform({ isMobile: true });
+    await using open = await toolReader("text");
+    typeDraft(open, typed);
+
+    showApp(true);
+    await open.settled();
+
+    expect(open.drafts.map(({ comment }) => comment)).toEqual(saved);
+    expect(selectTextDraft(current(open.surface)) !== null).toBe(stays);
+  },
+);
+
 it("creates a Text Draft finished as the view closes, from the page it read at the click", async () => {
   const document_ = closingDocument();
   await using open = await toolReader("text", undefined, {
@@ -2087,6 +2179,11 @@ it("annotates the text that the reader selected itself, and clears that selectio
 const line = (y: number) =>
   [60, PAGE_HEIGHT - (y + 9) / SCALE, 300, PAGE_HEIGHT - y / SCALE] as const;
 
+const selectionAnchor = (open: Reader): Required<PopupAnchor> => {
+  const { x, y, selection } = open.creation.anchor()!;
+  return { x, y, selection: selection! };
+};
+
 it.each([
   { place: "under the text", from: 300, to: 320, end: 700 },
   { place: "above the last lines", from: 300, to: 320, end: 420 },
@@ -2107,10 +2204,9 @@ it.each([
     selection.select({ text, pages: [{ pageIndex: 0, text, rects }] });
     await open.settled();
 
-    const { x, y, clearTop } = open.creation.anchor()!;
-    const place = topAroundText({ x, y, clearTop: clearTop! }, height, {
-      start: 0,
-      end,
+    const place = topAroundText(selectionAnchor(open), height, {
+      top: 0,
+      bottom: end,
     });
     const covers = (a: number, b: number) => place < b && place + height > a;
     expect({
@@ -2120,6 +2216,24 @@ it.each([
     }).toEqual({ startHandle: false, endHandle: false, inView: true });
   },
 );
+
+it("covers a selection handle and not the text when the keyboard leaves no room for both", async () => {
+  const selection = readerSelection();
+  await using open = await reader({ readerSelection: selection });
+  const text = "a line";
+  selection.select({
+    text,
+    pages: [{ pageIndex: 0, text, rects: [line(201)] }],
+  });
+  await open.settled();
+
+  const place = topAroundText(selectionAnchor(open), 150, {
+    top: 36,
+    bottom: 394,
+  });
+  expect(place).toBeGreaterThanOrEqual(210);
+  expect(place + 150).toBeLessThanOrEqual(394);
+});
 
 it("keeps the popup clear of a selection end on the next page", async () => {
   const selection = readerSelection();
@@ -2136,10 +2250,9 @@ it("keeps the popup clear of a selection end on the next page", async () => {
   selection.select({ text: "two lines", pages: [page(0, 300), page(1, 40)] });
   await open.settled();
 
-  const { x, y, clearTop } = open.creation.anchor()!;
-  const place = topAroundText({ x, y, clearTop: clearTop! }, 40, {
-    start: 0,
-    end: 460,
+  const place = topAroundText(selectionAnchor(open), 40, {
+    top: 0,
+    bottom: 460,
   });
   expect(place + 40).toBeLessThanOrEqual(300 - 44);
 });

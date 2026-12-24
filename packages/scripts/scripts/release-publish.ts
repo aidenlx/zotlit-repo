@@ -29,6 +29,7 @@ import {
   storeBundle,
 } from "#release/package-store";
 import { RELEASE_BASES } from "#release/prepare";
+import { releaseFileUrl, waitForFile } from "#release/public-release";
 import {
   gitConfigEnv,
   pushShellCommit,
@@ -47,9 +48,9 @@ const publishUrl = (plugin: PublishedPluginName) =>
 const standInOf = (plugin: PublishedPluginName) =>
   join(root, `.scratch/publish-remote/${plugin}.git`);
 
-const epilogue = `Steps of obsidian, reader and resources: build, check, pack, store, shell, check, commit, push, source tag. Steps of zotero: build, release zt-<version>, update manifests, update channel, source tag. Each step skips what an earlier run finished, so a run that failed half way is run again as it is.
+const epilogue = `Steps of obsidian, reader and resources: build, check, pack, store, shell, check, commit, push, source tag. The push of a stable version sends the tag, waits for the public release, and then moves main, because Obsidian offers the version that main names. Steps of zotero: build, release zt-<version>, update manifests, update channel, source tag. Each step skips what an earlier run finished, so a run that failed half way is run again as it is.
 
-A real run publishes the version that apps/<app>/package.json names, from a clean checkout of a commit of origin/${SOURCE_BRANCH} or origin/stable: a beta or a stable version. A real run of obsidian, reader or resources works in release.yml only, because the package store takes uploads from GitHub Actions alone. A stable hotfix is a pull request to stable: pnpm release --base stable, then release.yml. Until the first promotion of ${SOURCE_BRANCH} into stable, a 2.2.x hotfix is released from ${RELEASE_REPOSITORY}.
+A real run publishes the version that apps/<app>/package.json names, from a clean checkout of a commit of origin/${SOURCE_BRANCH} or origin/stable: a beta or a stable version. A real run of obsidian, reader or resources works in release.yml only, because the package store takes uploads from GitHub Actions alone. A stable hotfix is a pull request to stable: pnpm release --base stable, then release.yml.
 
 Credentials:
   package store   the OIDC token of the job in GitHub Actions
@@ -138,7 +139,7 @@ if (!dryRun && "plugin" in PRODUCTS[product] && !oidcRequestToken) {
 say(
   `${dryRun ? "Dry run: " : ""}publish ${product} ${version} (${line} line) from ${sourceCommit.slice(0, 12)}.`,
 );
-say("release.yml runs the release gate before this: pnpm verify --release.");
+say("release.yml runs the release gate (release-gate.yml) before this.");
 
 try {
   await withVersion(appPackage, argv.version, async () => {
@@ -242,19 +243,35 @@ async function obsidianPlugin(plugin: PublishedPluginName) {
             ),
         }),
       publishRepo,
-      pushShell: (shell) =>
+      pushShell: (shell, refs) =>
         outward.run({
           command: [
             "git",
             "push",
             "--atomic",
             remoteUrl,
-            ...releaseRefspecs(shell),
+            ...releaseRefspecs(shell, refs),
           ],
           ...(token ? { env: gitConfigEnv(githubTokenConfig(token)) } : {}),
-          run: () => pushShellCommit(publishRepo, shell),
-          standIn: () => pushShellCommit(publishRepo, shell, { tag: false }),
+          run: () => pushShellCommit(publishRepo, shell, refs),
+          standIn: async () => {
+            if (refs !== "tag")
+              await pushShellCommit(publishRepo, shell, "branch");
+          },
         }),
+      waitForRelease: (tag) => {
+        const { repository } = PUBLISHED_PLUGINS[plugin];
+        const file = releaseFileUrl(repository, tag, "manifest.json");
+        return outward.run({
+          command: ["curl", "--fail", "--head", "--location", file],
+          run: () =>
+            waitForFile(file, {
+              attempts: 120,
+              everyMs: 10_000,
+              stopped: `See the run "Plugin release" of ${tag} on https://github.com/${repository}/actions. When it is green, re-run this job, which then moves the branch.`,
+            }),
+        });
+      },
       sourceTags: gitSourceTags({ cwd: root, outward }),
       say,
     });

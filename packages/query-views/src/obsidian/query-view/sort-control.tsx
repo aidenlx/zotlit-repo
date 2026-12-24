@@ -5,6 +5,7 @@ import type {
 import type { ReactNode } from "react";
 import { useState } from "react";
 
+import { CITING_PAPER_COUNT } from "@zotlit/item-query";
 import {
   Dropdown,
   DropdownItem,
@@ -46,12 +47,13 @@ export function sortEditorPresentation(value: readonly QueryFileSort[]): {
   };
 }
 
-export function firstSort(
+export const sortOf = (
   property: string,
-  direction: QueryFileDirection,
-): QueryFileSort[] {
-  return [{ property, direction }];
-}
+  chosen: QueryFileDirection | null,
+): QueryFileSort => ({
+  property,
+  direction: chosen ?? (property === CITING_PAPER_COUNT ? "DESC" : "ASC"),
+});
 
 export function unlistedOption(
   path: string,
@@ -154,9 +156,9 @@ function EmptySortRow({
 }: {
   options: readonly PropertyOption[];
   placeholder: string;
-  onChange: (sort: QueryFileSort) => void;
+  onChange: (property: string, chosen: QueryFileDirection | null) => void;
 }) {
-  const [direction, setDirection] = useState<QueryFileDirection>("ASC");
+  const [chosen, setChosen] = useState<QueryFileDirection | null>(null);
   return (
     <div className={sortRowsClass}>
       <div data-sort-empty="" className={sortRowClass}>
@@ -172,7 +174,7 @@ function EmptySortRow({
               placeholder={placeholder}
               value=""
               options={options.map(propertySelectOption)}
-              onChange={(property) => onChange({ property, direction })}
+              onChange={(property) => onChange(property, chosen)}
             />
           }
           direction={
@@ -180,8 +182,8 @@ function EmptySortRow({
               aria-label={m.query_view_sort_by()}
               data-sort-direction=""
               className="zt:shrink-0"
-              value={direction}
-              onChange={(next) => setDirection(next as QueryFileDirection)}
+              value={chosen ?? "ASC"}
+              onChange={(next) => setChosen(next as QueryFileDirection)}
             >
               {(["ASC", "DESC"] as const).map((entry) => (
                 <DropdownItem key={entry} value={entry}>
@@ -216,8 +218,13 @@ export function SortEditor({
   const unused = options.filter(
     (option) => !value.some((sort) => sort.property === option.path),
   );
+  const [undirected, setUndirected] = useState<string | null>(null);
   const set = (index: number, sort: QueryFileSort) =>
     onChange(value.map((entry, at) => (at === index ? sort : entry)));
+  const add = (property: string, chosen: QueryFileDirection | null) => {
+    setUndirected(chosen === null ? property : null);
+    onChange([...value, sortOf(property, chosen)]);
+  };
   return (
     <>
       <PopoverSection data-sort-editor="">
@@ -234,9 +241,7 @@ export function SortEditor({
           <EmptySortRow
             options={options}
             placeholder={presentation.propertyPlaceholder}
-            onChange={(sort) =>
-              onChange(firstSort(sort.property, sort.direction))
-            }
+            onChange={add}
           />
         )}
         {!presentation.empty && (
@@ -265,9 +270,14 @@ export function SortEditor({
                         className="zt:min-w-0 zt:flex-1"
                         value={sort.property}
                         options={[option, ...unused].map(propertySelectOption)}
-                        onChange={(property) =>
-                          set(index, { ...sort, property })
-                        }
+                        onChange={(property) => {
+                          const free = sort.property === undirected;
+                          if (free) setUndirected(property);
+                          set(
+                            index,
+                            sortOf(property, free ? null : sort.direction),
+                          );
+                        }}
                       />
                     }
                     direction={
@@ -276,12 +286,13 @@ export function SortEditor({
                         data-sort-direction=""
                         className="zt:shrink-0"
                         value={sort.direction}
-                        onChange={(direction) =>
+                        onChange={(direction) => {
+                          if (sort.property === undirected) setUndirected(null);
                           set(index, {
                             ...sort,
                             direction: direction as QueryFileDirection,
-                          })
-                        }
+                          });
+                        }}
                       >
                         {(["ASC", "DESC"] as const).map((direction) => (
                           <DropdownItem key={direction} value={direction}>
@@ -310,12 +321,7 @@ export function SortEditor({
           <PopoverAction
             icon="plus"
             data-sort-add=""
-            onClick={() =>
-              onChange([
-                ...value,
-                { property: unused[0]!.path, direction: "ASC" },
-              ])
-            }
+            onClick={() => add(unused[0]!.path, null)}
           >
             {m.query_view_sort_add()}
           </PopoverAction>

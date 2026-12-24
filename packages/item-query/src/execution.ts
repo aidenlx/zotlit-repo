@@ -44,7 +44,7 @@ import { readRowSearches } from "./row-searches.ts";
 import type { RowSearch, SearchColumn } from "./search-matches.ts";
 import type { SearchSet } from "./search-set.ts";
 import { hitsByKind, readSearchBelow } from "./search-set.ts";
-import type { QuerySearch } from "./search.ts";
+import type { QuerySearch, SearchIndexState } from "./search.ts";
 import { ItemQuerySearch } from "./search.ts";
 import type { Tuning } from "./tuning.ts";
 import { ItemQueryTuning } from "./tuning.ts";
@@ -84,6 +84,7 @@ export interface QueryRun<I extends { scan: ScanRow }> extends DatasetRun<I> {
   readonly filter: FilterNode<never> | undefined;
   readonly search: SearchSet | null;
   readonly searchAnswer: QuerySearch | null;
+  readonly citations: SearchIndexState | undefined;
   /** The paper of an item, by indexed key: only its first match in the scan is a row. Attachments and annotations have no entry, so each match is a row. Null: each match is a row. */
   readonly paperOf: ReadonlyMap<string, string> | null;
   readonly searchColumns: readonly SearchColumn[];
@@ -131,6 +132,7 @@ export function consumeDataset<I extends { scan: ScanRow }, A, E, R>(
       > => ({
         query,
         warnings: run.warnings,
+        ...(run.citations && { citations: run.citations }),
         ...(run.formulaDiagnostics && {
           formulaDiagnostics: run.formulaDiagnostics,
         }),

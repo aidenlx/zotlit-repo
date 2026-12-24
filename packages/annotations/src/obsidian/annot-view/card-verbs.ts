@@ -58,20 +58,27 @@ export function giveUpUnsent(
             title: m.annot_view_unsent_discard_title(),
             action: m.annot_view_conflict_discard(),
           }),
-      content: m.annot_view_unsent_discard_content(),
+      content: unsent?.mayHaveArrived
+        ? m.annot_view_unsent_unknown()
+        : m.annot_view_unsent_discard_content(),
       destructive: true,
-      ...(copiedText(everything) !== "" && {
-        beside: {
-          label: m.annot_view_unsent_copy_text(),
-          run: () => copyText(everything),
-        },
-      }),
+      beside: copyHelp(everything),
     },
     app,
   ).then((confirmed) => {
     if (confirmed) giveUp();
   });
 }
+
+export const copyHelp = (cards: readonly CopiedCard[]) =>
+  copiedText(cards) === ""
+    ? []
+    : [
+        {
+          label: m.annot_view_unsent_copy_text(),
+          run: () => void copyText(cards),
+        },
+      ];
 
 export function copyText(cards: readonly CopiedCard[]): boolean {
   const text = copiedText(cards);

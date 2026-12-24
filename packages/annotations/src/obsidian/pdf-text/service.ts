@@ -6,6 +6,8 @@ import type { PdfCounts, StoredPdfs } from "@zotlit/db/pdf-text";
 import type { SettingsMutationError } from "@zotlit/plugin-services/obsidian/settings/service.ts";
 import type { DbUnavailable } from "@zotlit/zotero-reads/contract/rpc.ts";
 
+export const READ_PDFS_ROW = "settings_search_read_pdfs";
+
 /**
  * What a search finds in the PDFs, and whether ZotLit reads PDFs here. Texts
  * can wait for the page index in each case. With no reading, ZotLit knows only

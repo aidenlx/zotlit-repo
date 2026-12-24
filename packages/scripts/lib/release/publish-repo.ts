@@ -13,13 +13,15 @@ export const RELEASE_AUTHOR = {
 } as const;
 
 export interface ShellCommit {
-  state: "released" | "ready";
+  state: "released" | "tagged" | "ready";
   commit: string;
   branch: string;
   tag: string;
   parents: string[];
   base: string;
   movesMain: boolean;
+  /** Obsidian offers the version that `main` names, so `main` moves once the release of the tag is public. */
+  branchWaits: boolean;
 }
 
 export interface PublishRepoOptions {
@@ -129,14 +131,23 @@ export async function prepareShellCommit(
         `${remote} has the tag ${tag} on ${tagged.slice(0, 12)}, whose tree is not the shell of this run. The message of that commit names its source commit. When the run of that source commit stopped before the source tag, re-run its failed job; otherwise release a new version.`,
       );
     }
+    const branchWaits =
+      line === "stable" &&
+      !(await git.test(
+        "merge-base",
+        "--is-ancestor",
+        tagged,
+        "refs/remotes/publish/main",
+      ));
     return {
-      state: "released",
+      state: branchWaits ? "tagged" : "released",
       commit: tagged,
       branch,
       tag,
       parents: [],
       base: tagged,
       movesMain: false,
+      branchWaits,
     };
   }
 
@@ -151,9 +162,10 @@ export async function prepareShellCommit(
       : [beta, main];
   }
   const base = parents[0]!;
-  const movesMain =
-    line !== "stable" &&
+  const mainIsEmpty =
     (await git.local("ls-tree", "refs/remotes/publish/main")) === "";
+  const movesMain = line !== "stable" && mainIsEmpty;
+  const branchWaits = line === "stable" && !mainIsEmpty;
   if (parents.length === 1 && (await treeOf(base)) === tree) {
     return {
       state: "ready",
@@ -163,6 +175,7 @@ export async function prepareShellCommit(
       parents,
       base,
       movesMain,
+      branchWaits,
     };
   }
   const commit = (
@@ -178,7 +191,16 @@ export async function prepareShellCommit(
       },
     })`git --git-dir ${gitDir} commit-tree ${tree} ${parents.flatMap((parent) => ["-p", parent])}`
   ).stdout.trim();
-  return { state: "ready", commit, branch, tag, parents, base, movesMain };
+  return {
+    state: "ready",
+    commit,
+    branch,
+    tag,
+    parents,
+    base,
+    movesMain,
+    branchWaits,
+  };
 }
 
 async function writeTree(
@@ -192,27 +214,31 @@ async function writeTree(
   return git.local("write-tree");
 }
 
+export type ShellRefs = "all" | "branch" | "tag";
+
 export function releaseRefspecs(
   shell: ShellCommit,
-  { tag = true }: { tag?: boolean } = {},
+  refs: ShellRefs = "all",
 ): string[] {
+  const branches = [shell.branch, ...(shell.movesMain ? ["main"] : [])];
   return [
-    `${shell.commit}:refs/heads/${shell.branch}`,
-    ...(shell.movesMain ? [`${shell.commit}:refs/heads/main`] : []),
-    ...(tag ? [`${shell.commit}:refs/tags/${shell.tag}`] : []),
+    ...(refs === "tag"
+      ? []
+      : branches.map((branch) => `${shell.commit}:refs/heads/${branch}`)),
+    ...(refs === "branch" ? [] : [`${shell.commit}:refs/tags/${shell.tag}`]),
   ];
 }
 
 export async function pushShellCommit(
   options: PublishRepoOptions,
   shell: ShellCommit,
-  { tag = true }: { tag?: boolean } = {},
+  refs: ShellRefs = "all",
 ): Promise<void> {
   await gitIn(options).remote(
     "push",
     "--atomic",
     "--porcelain",
     options.remote,
-    ...releaseRefspecs(shell, { tag }),
+    ...releaseRefspecs(shell, refs),
   );
 }

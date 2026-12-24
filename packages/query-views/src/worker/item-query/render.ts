@@ -239,6 +239,14 @@ function citationWords(state: SearchIndexCoverage["state"]): string {
     : "ZotLit could not read the citations in the PDFs, so the search cannot tell which papers cite another.";
 }
 
+function citingCountWords(state: SearchIndexCoverage["state"]): string {
+  if (state._tag !== "Unavailable")
+    return "ZotLit still reads the PDFs or the citations in them, so a later run can give a higher citingPaperCount.";
+  return state.reason === "pdf-text"
+    ? "citingPaperCount needs the text of the PDFs, which ZotLit reads on a computer. The library that answered has none, so the field is null in each row."
+    : "ZotLit could not read the citations in the PDFs, so citingPaperCount is null in each row.";
+}
+
 function cutWords(name: string, cut: SearchCut): string {
   switch (cut.cause) {
     case "terms":
@@ -442,6 +450,7 @@ type BaseLine =
   | ["excerpt", Quoted]
   | ["marker", number, number]
   | ["index-state", SearchIndexCoverage["index"], SearchIndexCoverage["state"]]
+  | ["citing-count-state", SearchIndexCoverage["state"]]
   | ["index-cut", SearchIndexCoverage["index"], SearchCut]
   | ["unknown-search-value", keyof typeof UNKNOWN, Quoted, boolean]
   | ["unread-paper", Quoted, UnreadPaper]
@@ -514,6 +523,8 @@ function render({ code, params }: Diagnostic): string {
       return params[0] === "citations"
         ? citationWords(params[1])
         : stateWords(INDEX_NAMES[params[0]], params[1]);
+    case "citing-count-state":
+      return citingCountWords(params[0]);
     case "index-cut":
       return cutWords(INDEX_NAMES[params[0]], params[1]);
     case "unknown-search-value":

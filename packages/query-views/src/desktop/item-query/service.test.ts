@@ -73,6 +73,7 @@ import {
   layerTestQueryService,
 } from "#__fixtures__/item-query.ts";
 import { expectDescription } from "#__fixtures__/item-query/operational-diagnostic.ts";
+import { searchService } from "#__fixtures__/item-query/search-cli.ts";
 import { QueryService } from "#obsidian/item-query/service.ts";
 import { queryCancelledText } from "#worker/item-query/contract.ts";
 import { serializeReply } from "#worker/item-query/render.ts";
@@ -2131,3 +2132,39 @@ for (const [titleLength, code, parameter, hint] of [
       }).pipe(Effect.scoped),
   );
 }
+
+it.effect(
+  "gives a paper one count of citing papers, the count of the Library Scope, whatever libraries a view or a command reads",
+  () =>
+    Effect.gen(function* () {
+      const scenario = yield* scenarioOf();
+      const service = yield* searchService(scenario.db, {
+        citations: {
+          cites: [
+            ["CNF2TEXT", "ART2FULL"],
+            ["GRP2BK22g4815", "ART2FULL"],
+          ],
+        },
+      });
+      const cited = {
+        indexedKey: "ART2FULL",
+        values: { citingPaperCount: 2 },
+      };
+      const filter = "citingPaperCount != null";
+      const view = {
+        from: "items",
+        fields: ["citingPaperCount"],
+        filter,
+      } as const;
+      for (const libraries of [{ libraries: MY_LIBRARY_SCOPE }, {}]) {
+        const outcome = yield* service.run({ ...view, ...libraries });
+        expect(outcome).toMatchObject({ result: { rows: [cited] } });
+      }
+      for (const library of ["personal", "all"]) {
+        const text = yield* service.query(
+          cliInput({ fields: "citingPaperCount", filter, library }),
+        );
+        expect(JSON.parse(text)).toMatchObject({ rows: [cited] });
+      }
+    }).pipe(Effect.scoped),
+);

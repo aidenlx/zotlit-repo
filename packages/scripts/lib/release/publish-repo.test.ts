@@ -112,7 +112,7 @@ describe("the shell commit", () => {
         parents: [main],
         movesMain: true,
       });
-      await pushShellCommit(publish, shell, { tag: false });
+      await pushShellCommit(publish, shell, "branch");
 
       expect(await remoteRev("beta")).toBe(shell.commit);
       expect(await remoteRev("main")).toBe(shell.commit);
@@ -175,7 +175,7 @@ describe("the shell commit", () => {
         line: "beta",
         message: "release\n",
       });
-      await pushShellCommit(publish, first, { tag: false });
+      await pushShellCommit(publish, first, "branch");
 
       const second = await release("2.3.0-beta.0", "beta");
 
@@ -217,6 +217,36 @@ describe("the shell commit", () => {
         stable.commit,
         "beta",
       );
+    },
+    SLOW,
+  );
+
+  it(
+    "holds a stable main until its tag is released, and finds the stopped push again",
+    async () => {
+      const before = await remoteRev("main");
+      const prepare = async () =>
+        prepareShellCommit({
+          ...publish,
+          shellDir: await shellTree("2.3.1"),
+          version: "2.3.1",
+          line: "stable",
+          message: "release: 2.3.1\n",
+        });
+      const shell = await prepare();
+      expect(shell).toMatchObject({ state: "ready", branchWaits: true });
+      await pushShellCommit(publish, shell, "tag");
+      expect(await remoteRev("main")).toBe(before);
+
+      const again = await prepare();
+      expect(again).toMatchObject({
+        state: "tagged",
+        commit: shell.commit,
+        branchWaits: true,
+      });
+      await pushShellCommit(publish, again, "branch");
+      expect(await remoteRev("main")).toBe(shell.commit);
+      expect(await prepare()).toMatchObject({ state: "released" });
     },
     SLOW,
   );

@@ -9,6 +9,7 @@ import type {
   AnnotationState,
   TagDraft,
   TextFieldDraft,
+  UnsentStatus,
 } from "#obsidian/annotation-repository/core/model.ts";
 import type {
   CreateOutcome,
@@ -229,6 +230,8 @@ export type AnnotationRepositoryShape = {
   readonly writeConflicts: Stream.Stream<{
     annotationKey: string;
     attachmentKey: string;
+    /** Only of the online library. */
+    unsent?: UnsentStatus;
   }>;
 };
 

@@ -1,14 +1,15 @@
 import { ButtonComponent, ConfirmationModal } from "obsidian";
 import { vi } from "vitest";
 
-export function answerConfirmation(confirmed: boolean) {
+export function answerConfirmation(confirmed: boolean | "beside") {
   const clicked = vi.spyOn(ButtonComponent.prototype, "onClick");
   const opened = vi
     .spyOn(ConfirmationModal.prototype, "open")
     .mockImplementation(function (this: ConfirmationModal) {
-      if (!confirmed) return this.close();
-      const press = clicked.mock.calls.at(-1)![0];
-      press(new MouseEvent("click"));
+      if (confirmed === false) return this.close();
+      const press = clicked.mock.calls.at(confirmed === "beside" ? -2 : -1)![0];
+      const staysOpen = press(new MouseEvent("click"));
+      if (!staysOpen) this.close();
     });
   return {
     opened,

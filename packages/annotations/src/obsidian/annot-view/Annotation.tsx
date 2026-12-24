@@ -68,7 +68,7 @@ import { typeIcon } from "#core/annot-view/type-icon.ts";
 import { lockReasonText } from "#core/annotation-repository/lock-copy.ts";
 import {
   decisionBlock,
-  unsentDecision,
+  decisionOf,
 } from "#obsidian/annot-view/card-conflict.ts";
 import {
   annotationBlocks,
@@ -285,7 +285,8 @@ function LockMark({ lock }: { lock: AnnotationLock }) {
 }
 
 function WaitingMark({ annot }: { annot: AnnotationRecord }) {
-  return useUnsent(annot.key)?.kind === "waiting" ? <UnsentMark /> : null;
+  const unsent = useUnsent(annot.key);
+  return unsent?.kind === "waiting" ? <UnsentMark unsent={unsent} /> : null;
 }
 
 function ConflictSlot({ annot }: { annot: AnnotationRecord }) {
@@ -293,9 +294,7 @@ function ConflictSlot({ annot }: { annot: AnnotationRecord }) {
   const mutation = useMutation(annot.key);
   const unsent = useUnsent(annot.key);
   const blocks = useVerbBlocks(annot);
-  const decision =
-    unsentDecision(unsent, mutation) ??
-    (mutation.kind === "conflict" ? mutation.conflict : null);
+  const decision = decisionOf(unsent, mutation);
   const drafted = useAnnotStore(
     (state) =>
       decision !== null &&
