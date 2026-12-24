@@ -385,6 +385,12 @@ const FORMULA_READ_FAULTS: ReadonlySet<string> = new Set([
   "unknown-formula",
 ]);
 
+/** A cleared field has no text to tell of: the view shows its saved search again. */
+export function noticeLostSearch({ text }: TypedSearch): void {
+  if (text.trim() !== "")
+    new BaseNotice(m.query_view_search_dropped({ search: text }));
+}
+
 export class QueryView extends Component implements HistorySurface {
   readonly model = makeQueryViewModel();
   readonly registry: ViewRegistryHandle;
@@ -650,7 +656,7 @@ export class QueryView extends Component implements HistorySurface {
     const lost = this.unsavedSearch;
     this.#document.setText(text);
     if (lost !== null && this.state.getState().typed === null)
-      new BaseNotice(m.query_view_search_dropped({ search: lost.text }));
+      noticeLostSearch(lost);
   }
 
   /** Includes a text that waits for its answer after Enter, because the file does not hold it yet. */

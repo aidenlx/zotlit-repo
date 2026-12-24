@@ -8,6 +8,7 @@ import type { TypedSearch } from "./typed-search.ts";
 import {
   acceptSearch,
   dropSearch,
+  endWait,
   enterSearch,
   isUnsaved,
   savedSearch,
@@ -577,6 +578,12 @@ describe("a typed search", () => {
     expect(dropSearch(typedOf("tag:a"))).toBeNull();
     const waits = typedOf("tag:a", true);
     expect(dropSearch(waits)).toBe(waits);
+  });
+
+  it("is unsaved, and goes on Escape, after the wait for its answer ends", () => {
+    const ended = endWait(typedOf("tag:a", true));
+    expect(isUnsaved(ended, saved)).toBe(true);
+    expect(dropSearch(ended)).toBeNull();
   });
 
   it.each([
