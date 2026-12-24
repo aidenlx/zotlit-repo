@@ -358,6 +358,7 @@ async function reader(
     sorted,
     selections,
     revealed,
+    revealedWith: reader.revealedWith,
     structure,
     slot: document.body.createDiv(),
     async selectText(rects = boxes(), gesture: Gesture = {}) {
@@ -1106,6 +1107,78 @@ effectIt.effect.each<[string, (open: Reader) => void]>([
       expect(open.reportCreateFailure).not.toHaveBeenCalled();
     }),
 );
+
+function showApp(hidden: boolean) {
+  vi.spyOn(document, "hidden", "get").mockReturnValue(hidden);
+  document.dispatchEvent(new Event("visibilitychange"));
+}
+
+effectIt.effect(
+  "stores a highlight one time when a phone hides the app, and goes on in its comment",
+  () =>
+    Effect.gen(function* () {
+      setMockPlatform({ isMobile: true });
+      const online = yield* onlineRepository({ sends: true });
+      online.zotero.network.connected = false;
+      const selection = readerSelection();
+      const open = yield* Effect.acquireDisposable(
+        Effect.promise(() =>
+          reader({ annotations: online.service, readerSelection: selection }),
+        ),
+      );
+      const quote = onPage(0, "Scientific visualization");
+      selection.select({ text: quote.text, pages: [quote] });
+      yield* Effect.promise(async () => open.settled());
+      typeComment(open, "worth quoting");
+
+      showApp(true);
+      yield* Effect.promise(async () => open.settled());
+      const stored = online.disk.records();
+      showApp(false);
+      selection.select(null);
+      yield* Effect.promise(async () => open.settled());
+
+      expect(stored).toMatchObject([
+        { wish: { changes: { comment: { to: "worth quoting" } } } },
+      ]);
+      expect(online.disk.records()).toHaveLength(1);
+      expect(open.revealedWith).toEqual([{ commenting: true }]);
+    }),
+);
+
+it.each<[string, { isMobile: boolean; write: (open: Reader) => void }]>([
+  [
+    "a selection with no comment on a phone",
+    { isMobile: true, write: () => undefined },
+  ],
+  [
+    "a comment that cannot be saved on a phone",
+    {
+      isMobile: true,
+      write: (open) => {
+        typeComment(open, "worth quoting");
+        update(open.surface, ingestCapability(LAPSED, NOW));
+      },
+    },
+  ],
+  [
+    "a typed comment on a computer",
+    { isMobile: false, write: (open) => typeComment(open, "worth quoting") },
+  ],
+])("leaves %s open when the app is hidden", async (_, { isMobile, write }) => {
+  setMockPlatform({ isMobile });
+  await using open = await reader();
+  await open.selectText();
+  write(open);
+  const typed = typedIn(open);
+
+  showApp(true);
+  await open.settled();
+
+  expect(open.drafts).toEqual([]);
+  expect(open.popup()).not.toBeNull();
+  expect(typedIn(open)).toBe(typed);
+});
 
 it("saves the typed comment on its own text when the user selects other text", async () => {
   await using open = await reader();
@@ -1916,6 +1989,24 @@ it("says why a Text Draft finished after editing lapsed was not created", async 
   expect(open.gestures.reportBlockedGesture).not.toHaveBeenCalled();
   expect(selectTextDraft(current(open.surface))).toBeNull();
 });
+
+it.each([
+  { typed: "Typed", saved: ["Typed"], stays: false },
+  { typed: "", saved: [], stays: true },
+])(
+  'saves a Text Draft with the text "$typed" as $saved when a phone hides the app',
+  async ({ typed, saved, stays }) => {
+    setMockPlatform({ isMobile: true });
+    await using open = await toolReader("text");
+    typeDraft(open, typed);
+
+    showApp(true);
+    await open.settled();
+
+    expect(open.drafts.map(({ comment }) => comment)).toEqual(saved);
+    expect(selectTextDraft(current(open.surface)) !== null).toBe(stays);
+  },
+);
 
 it("creates a Text Draft finished as the view closes, from the page it read at the click", async () => {
   const document_ = closingDocument();

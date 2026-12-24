@@ -363,6 +363,12 @@ export class MarkCreation implements CreationGestures, Disposable {
         if (armed !== null) this.finishDraft();
       }),
     );
+    if (Platform.isMobile)
+      this.#surfaces.use(
+        registerDomEvent(deps.containerEl.doc, "visibilitychange", () =>
+          this.#saveHidden(),
+        ),
+      );
     const { readerSelection } = deps;
     if (readerSelection) {
       this.#surfaces.defer(readerSelection.hideBar());
@@ -834,13 +840,27 @@ export class MarkCreation implements CreationGestures, Disposable {
         settle: (key) => {
           if (key === null) update(surface, draftRefused(draft));
           else if (modify(surface, draftSaved(draft))) {
-            this.#deps.reveal(key);
+            const commenting = draft.commenting && this.#appHidden;
+            this.#deps.reveal(key, { commenting });
             this.#collapse();
           }
         },
       },
     );
     if (!run) update(surface, draftRefused(draft));
+  }
+
+  get #appHidden(): boolean {
+    return this.#deps.containerEl.doc.hidden;
+  }
+
+  /** The system can end a hidden app of a phone at any time, with no event. */
+  #saveHidden(): void {
+    if (!this.#appHidden || !editingLive(this.#capability())) return;
+    const floating = this.#floating();
+    if (floating.kind === "create" && hasWords(floating)) this.#pressTool();
+    if (floating.kind === "text-draft" && floating.text.trim() !== "")
+      this.finishDraft();
   }
 
   #createNote(pageIndex: number, [x, y]: PdfPoint): void {
