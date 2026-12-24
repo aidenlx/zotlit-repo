@@ -81,8 +81,7 @@ const UNKNOWN: MutationState = failed({ kind: "unknown-annotation" });
 
 interface Applied {
   readonly outcome: MutationState;
-  /** What the event changed. */
-  readonly record: UnsentAnnotation | null;
+  readonly unsentBefore: UnsentAnnotation | null;
   readonly fields: UnitFields | null;
   readonly before: AnnotationRecord | null;
   readonly after: AnnotationRecord | null;
@@ -90,7 +89,7 @@ interface Applied {
 }
 
 const NOTHING: Omit<Applied, "outcome"> = {
-  record: null,
+  unsentBefore: null,
   fields: null,
   before: null,
   after: null,
@@ -203,16 +202,16 @@ export const makeGestures = (deps: {
     }
     const made = stored.value;
     if (!made) return { ...NOTHING, outcome: UNKNOWN };
-    const record = recordIn(found, made.before);
-    const fields = record && shownFields(record, rowOf(found));
+    const unsentBefore = recordIn(found, made.before);
+    const fields = unsentBefore && shownFields(unsentBefore, rowOf(found));
     const next = recordIn(found, made.after);
     const asked = next && nextQuestionOf(next, rows.contentType);
     return {
       outcome: asked ? { kind: "conflict", conflict: asked.conflict } : IDLE,
       asked,
-      record,
+      unsentBefore,
       fields,
-      before: fields && drawnAs(found, record, fields),
+      before: fields && drawnAs(found, unsentBefore, fields),
       after: shownIn(found, next),
     };
   });
@@ -339,12 +338,16 @@ export const makeGestures = (deps: {
     const refused = yield* refusal(found, "delete");
     if (refused) return failed(refused);
     const row = rowOf(found);
-    const { outcome, record } = yield* apply(
+    const { outcome, unsentBefore } = yield* apply(
       annotationKey,
       (held) => held && erased(held, row),
     );
-    if (outcome.kind !== "idle" || !record) return outcome;
-    const whole = drawnAs(found, record, withUnsentChanges(record, row));
+    if (outcome.kind !== "idle" || !unsentBefore) return outcome;
+    const whole = drawnAs(
+      found,
+      unsentBefore,
+      withUnsentChanges(unsentBefore, row),
+    );
     const { attachmentKey } = found;
     const applied = { kind: "deleted", annotationKey } as const;
     if (gather) gather.push({ attachmentKey, before: whole, applied });

@@ -31,7 +31,6 @@ export interface UnsentChange {
   readonly before: UnsentAnnotation | null;
   /** `null`: the replica shows it, or the user removed it. */
   readonly after: UnsentAnnotation | null;
-  /** One of many quick changes. The change without this comes with the store. */
   readonly typing?: true;
 }
 
@@ -65,12 +64,10 @@ export class UnsentAnnotations extends Context.Service<
       target: UnsentTarget,
       event: UnsentEvent,
     ): Effect.Effect<UnsentChange | null, UnsentStoreFailed>;
-    /** Like `change`, but it does not wait for the disk or a `change` that runs. */
     changeTyped(
       target: UnsentTarget,
       event: UnsentEvent,
     ): Effect.Effect<UnsentChange | null, UnsentStoreFailed>;
-    /** Puts all typed words on the disk now. `notStored` tells of a failure. */
     readonly storeTyped: Effect.Effect<void>;
     notStored(userID: number | null, key: string): Effect.Effect<boolean>;
     /** Removes the records that the replica shows at `replicaVersion`. */

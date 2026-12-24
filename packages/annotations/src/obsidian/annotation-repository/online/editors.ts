@@ -57,7 +57,6 @@ export interface EditorHost {
   } | null>;
   question(annotationKey: string): Effect.Effect<Question | null>;
   shown(annotationKey: string): Effect.Effect<AnnotationRecord | null>;
-  /** Shows at once. The disk follows, or takes it with `store`. */
   edit(annotationKey: string, edits: EditsOf): Effect.Effect<MutationState>;
   readonly store: Effect.Effect<void>;
   notStored(annotationKey: string): Effect.Effect<WriteFailure | null>;
