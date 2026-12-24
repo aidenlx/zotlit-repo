@@ -8,7 +8,9 @@ import type { TypedSearch } from "./typed-search.ts";
 import {
   acceptSearch,
   dropSearch,
-  endSearch,
+  enterSearch,
+  isUnsaved,
+  searchedView,
   withSearch,
 } from "./typed-search.ts";
 
@@ -461,58 +463,104 @@ describe("withSearch", () => {
   });
 });
 
-describe("the end of a typed search", () => {
-  const file = fileOf("    search: old\n");
-  const typedOf = (
-    text: string,
-    onAnswer: TypedSearch["onAnswer"] = null,
-  ): TypedSearch => ({ text, runs: text, view: file.views[0]!, onAnswer });
+describe("searchedView", () => {
+  const YELLOW = 'hasColor("yellow")';
+  const RED = answerOf("color:red", { filter: 'hasColor("red")', rest: null });
+  const POSNER = answerOf("author:Posner", {
+    filter: 'creators.named("Posner")',
+    rest: null,
+  });
 
   it.each([
-    { ending: "accept", text: "new", typed: null, saved: "new" },
-    { ending: "close", text: "new", typed: null, saved: "new" },
     {
-      ending: "accept",
+      name: "keeps the text whole before its answer",
+      rows: [YELLOW],
+      text: RED.text,
+      answer: POSNER,
+      search: RED.text,
+      and: [YELLOW],
+    },
+    {
+      name: "keeps the text whole when its conditions stand beside the rows",
+      rows: [YELLOW],
+      text: POSNER.text,
+      answer: POSNER,
+      search: POSNER.text,
+      and: [YELLOW],
+    },
+    {
+      name: "is the view that Enter writes when a condition joins a row",
+      rows: [YELLOW],
+      text: RED.text,
+      answer: RED,
+      search: undefined,
+      and: ['hasColor("yellow", "red")'],
+    },
+    {
+      name: "is the view that Enter writes when a condition joins one of all views",
+      rows: [],
+      allViews: ['hasTag("a")'],
+      text: "color:yellow",
+      answer: answerOf("color:yellow", { filter: YELLOW, rest: null }),
+      search: undefined,
+      and: [YELLOW_A],
+    },
+  ])("$name", ({ rows, allViews = [], text, answer, search, and }) => {
+    const view = searchedView(rowsFile(rows, "", allViews), 0, {
+      text,
+      answer,
+    });
+    expect({ search: view.search, filters: view.filters }).toEqual({
+      search,
+      filters: { and },
+    });
+  });
+});
+
+describe("a typed search", () => {
+  const file = fileOf("    search: old\n");
+  const saved = file.views[0]!;
+  const typedOf = (text: string, entered = false): TypedSearch => ({
+    text,
+    runs: text,
+    answer: null,
+    view: saved,
+    entered,
+  });
+
+  it.each([
+    { name: "saves words", text: "new", typed: null, search: "new" },
+    {
+      name: "keeps a text with a fault in the field",
       text: "year:soon",
       typed: typedOf("year:soon"),
-      saved: null,
-    },
-    { ending: "close", text: "year:soon", typed: null, saved: null },
-    {
-      ending: "accept",
-      text: "tag:a",
-      typed: typedOf("tag:a", "accept"),
-      saved: null,
+      search: null,
     },
     {
-      ending: "close",
+      name: "keeps a condition until its answer",
       text: "tag:a",
-      typed: typedOf("tag:a", "close"),
-      saved: null,
+      typed: typedOf("tag:a", true),
+      search: null,
     },
-  ] as const)(
-    "$ending of $text before an answer",
-    ({ ending, text, typed, saved }) => {
-      const end = endSearch(file, 0, {
-        typed: typedOf(text),
-        answer: null,
-        ending,
-      });
-      expect(end.typed).toEqual(typed);
-      expect(end.file?.views[0]!.search ?? null).toBe(saved);
-    },
-  );
-
-  it("closes a text that waits for its answer, also when a later ending accepts it", () => {
-    const closing = typedOf("tag:a", "close");
-    expect(
-      endSearch(file, 0, { typed: closing, answer: null, ending: "accept" }),
-    ).toEqual({ typed: closing, file: null });
+  ])("$name on Enter", ({ text, typed, search }) => {
+    const next = enterSearch(file, 0, typedOf(text));
+    expect(next.typed).toEqual(typed);
+    expect(next.file?.views[0]!.search ?? null).toBe(search);
   });
 
   it("drops a text on Escape, and keeps one that waits for its answer to be saved", () => {
     expect(dropSearch(typedOf("tag:a"))).toBeNull();
-    const waits = typedOf("tag:a", "accept");
+    const waits = typedOf("tag:a", true);
     expect(dropSearch(waits)).toBe(waits);
+  });
+
+  it.each([
+    { typed: null, unsaved: false },
+    { typed: typedOf("new"), unsaved: true },
+    { typed: typedOf(""), unsaved: true },
+    { typed: typedOf("old "), unsaved: false },
+    { typed: typedOf("new", true), unsaved: false },
+  ])("is unsaved ($unsaved) for $typed.text", ({ typed, unsaved }) => {
+    expect(isUnsaved(typed, saved)).toBe(unsaved);
   });
 });

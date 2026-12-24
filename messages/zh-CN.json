@@ -3883,6 +3883,7 @@
   "query_view_group_empty": "未找到分组",
   "query_view_search": "搜索",
   "query_view_search_field": "搜索此视图",
+  "query_view_search_unsaved": "尚未保存。按 Enter 将此搜索保存到视图。",
   "query_view_find": "在当前结果里查找",
   "query_view_property_item": "条目",
   "query_view_property_attachment": "附件",

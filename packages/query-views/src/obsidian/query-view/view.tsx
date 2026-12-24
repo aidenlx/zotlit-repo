@@ -7,10 +7,8 @@ import type {
   QueryFileSort,
   QueryFileView,
 } from "#core/query-view/query-file.ts";
-import type {
-  SearchEnding,
-  TypedSearch,
-} from "#core/query-view/typed-search.ts";
+import type { TypedSearch } from "#core/query-view/typed-search.ts";
+import type { SearchReading } from "#core/search-input/field.ts";
 import type { QueryHandle } from "#obsidian/item-query/handle.ts";
 import type { ItemQueryError } from "#obsidian/item-query/service.ts";
 import type { QueryCardFocus } from "#obsidian/query-view/card-focus.ts";
@@ -102,7 +100,6 @@ import {
   QueryTaskProvider,
   rankedOf,
   recordsOf,
-  searchReadingOf,
   shownView,
   useQueryViewState,
   warningsOf,
@@ -167,8 +164,8 @@ import {
 } from "#core/query-view/query-file.ts";
 import {
   dropSearch,
-  endSearch,
-  withSearch,
+  enterSearch,
+  searchedView,
 } from "#core/query-view/typed-search.ts";
 import { searchCoverageNote } from "#core/query-view/view-search.ts";
 import { searchFault } from "#core/search-input/fault.ts";
@@ -679,12 +676,9 @@ export class QueryView extends Component implements HistorySurface {
     return this.#document.canSave;
   }
 
-  /** Loses a typed condition that has no answer yet, because its run ends with the view. */
+  /** Drops a typed search, because only Enter saves one. */
   flush(): Promise<void> {
-    if (this.state.getState().typed !== null) {
-      this.acceptSearch();
-      this.state.setState({ typed: null });
-    }
+    this.state.setState({ typed: null });
     return this.#document.flush();
   }
 
@@ -696,16 +690,11 @@ export class QueryView extends Component implements HistorySurface {
       text.trim() === "" || searchFault(text) === null
         ? text
         : (typed?.runs ?? null);
-    this.state.setState({ typed: { text, runs, view, onAnswer: null } });
+    const answer = text.trim() === "" ? null : (typed?.answer ?? null);
+    this.state.setState({
+      typed: { text, runs, answer, view, entered: false },
+    });
     this.#choose();
-  }
-
-  acceptSearch(): void {
-    this.#endSearch("accept");
-  }
-
-  closeSearch(): void {
-    if (this.state.getState().typed !== null) this.#endSearch("close");
   }
 
   dropSearch(): void {
@@ -716,23 +705,33 @@ export class QueryView extends Component implements HistorySurface {
     this.#choose();
   }
 
-  #endSearch(ending: SearchEnding): void {
+  enterSearch(): void {
     const { file, view } = this.#document;
     if (!file || !view) return;
-    const { typed, phase, results } = this.state.getState();
-    const next = endSearch(file, file.views.indexOf(view), {
-      typed: typed ?? {
+    const { typed, results } = this.state.getState();
+    const next = enterSearch(
+      file,
+      file.views.indexOf(view),
+      typed ?? {
         text: view.search ?? "",
         runs: null,
+        answer: results?.search ?? null,
         view,
-        onAnswer: null,
+        entered: false,
       },
-      answer: phase === "ready" ? (results?.search ?? null) : null,
-      ending,
-    });
+    );
     this.state.setState({ typed: next.typed });
     if (next.file) this.#document.replaceFile(next.file);
-    else if (next.typed === null) this.#choose();
+  }
+
+  /** Takes the answer to the typed text. True when another view must run: a typed condition joins with a row, or Enter waited for the answer. */
+  #answered(key: string, answer: SearchReading): boolean {
+    const { typed } = this.state.getState();
+    if (typed?.runs !== answer.text || key !== this.#runRequest) return false;
+    this.state.setState({ typed: { ...typed, answer } });
+    if (typed.entered) this.enterSearch();
+    else this.#choose();
+    return key !== this.#runRequest;
   }
 
   runTask<E>(
@@ -823,11 +822,12 @@ export class QueryView extends Component implements HistorySurface {
   ): TypedSearch | null {
     const { typed } = this.state.getState();
     if (!typed || (typed.view.name !== view.name && !renamed)) return null;
-    if (typed.runs === null) return { ...typed, view };
+    const { runs, answer } = typed;
+    if (runs === null) return { ...typed, view };
     const place = file.views.indexOf(view);
     return {
       ...typed,
-      view: withSearch(file, place, typed.runs).views[place]!,
+      view: searchedView(file, place, { text: runs, answer }),
     };
   }
 
@@ -1029,6 +1029,9 @@ export class QueryView extends Component implements HistorySurface {
         return;
       case "result": {
         const result = outcome.result;
+        const { search } = result;
+        const text = plan.request.search ?? "";
+        if (search && this.#answered(key, { text, search })) return;
         const named = (result.rows ?? []).map((row) => row.indexedKey);
         const rerun = key === this.#shownRequest;
         const cause = resultCause({
@@ -1068,8 +1071,6 @@ export class QueryView extends Component implements HistorySurface {
         this.#shownViewName = view.name;
         this.#shownDataset = view.from ?? "annotations";
         this.#shownBinding = run.binding;
-        const ending = this.state.getState().typed?.onAnswer;
-        if (ending && key === this.#runRequest) this.#endSearch(ending);
         return;
       }
       default:
@@ -1255,7 +1256,7 @@ function Warnings({ view }: { view: QueryView }) {
   const firstRows = useQueryViewState(view, (s) =>
     s.results ? firstRowsText(s.results, searching) : null,
   );
-  const search = useQueryViewState(view, searchReadingOf)?.search;
+  const search = useQueryViewState(view, (s) => s.results?.search?.search);
   const coverage = search ? searchCoverageNote(search) : null;
   if (
     warnings.length === 0 &&
