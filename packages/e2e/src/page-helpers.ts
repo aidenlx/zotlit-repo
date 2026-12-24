@@ -1046,7 +1046,7 @@ export function createPageHelpers(
     async function landedIn(
       leaf: WorkspaceLeaf,
       mark: string | null,
-      pageNumber: number,
+      pageNumber: number | null,
     ) {
       const services = getServices();
       const bindingOf = () =>
@@ -1073,9 +1073,10 @@ export function createPageHelpers(
       await until(
         () =>
           (mark === null || selected().join() === mark) &&
-          reader.state.get().pageIndex + 1 === pageNumber,
+          (pageNumber === null ||
+            reader.state.get().pageIndex + 1 === pageNumber),
         () =>
-          `The leaf did not land on ${mark ?? "no Annotation"} at page ${pageNumber}`,
+          `The leaf did not land on ${mark ?? "no Annotation"} at page ${pageNumber ?? "any"}`,
       );
       await reader.settled();
       return {
