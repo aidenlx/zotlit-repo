@@ -91,6 +91,7 @@ import {
   marksAtPoint,
   pagePointOf,
   resolveMarkClick,
+  TOUCH_SLOP,
 } from "./hit-test.ts";
 import type { MarkPopupHost } from "./mark-popup-host.ts";
 import type { MarkPopupTagSectionProps } from "./mark-popup-tags.tsx";
@@ -160,6 +161,7 @@ import {
   pdfPointAt,
   pdfPointOf,
   nothingSelected,
+  capturePress,
   releaseCapture,
   selectionCollapsed,
   unitsOf,
@@ -267,7 +269,7 @@ export class MarkSelection implements Disposable {
   readonly #tagSection: RefObject<HTMLDivElement | null> = { current: null };
   readonly #endSession: RefObject<EndTagSession | null> = { current: null };
   readonly #suggest: RefObject<HTMLElement | null> = { current: null };
-  #pressedAt: Point | null = null;
+  #pressed: { at: Point; touch: boolean; onScroller: boolean } | null = null;
   #dragging: { pointerId: number; client: Point } | null = null;
   #pressedHandle = false;
   #pressedStroke = false;
@@ -296,7 +298,12 @@ export class MarkSelection implements Disposable {
     const { containerEl } = this.#deps;
     this.#surfaces.use(
       registerDomEvent(containerEl, "pointerdown", (event) => {
-        this.#pressedAt = { x: event.clientX, y: event.clientY };
+        const touch = event.pointerType === "touch";
+        this.#pressed = {
+          at: { x: event.clientX, y: event.clientY },
+          touch,
+          onScroller: touch && event.target === this.#deps.pagesEl(),
+        };
         this.#pressGrip(event);
         if (!this.#dragging)
           this.#deps.creation?.grab(event, {
@@ -343,6 +350,7 @@ export class MarkSelection implements Disposable {
       registerDomEvent(containerEl, "pointerup", (event) => {
         if (event.pointerId === this.#dragging?.pointerId) this.#release();
         else this.#deps.creation?.release(event);
+        this.#tapScrollbar(event);
       }),
     );
     this.#surfaces.use(
@@ -497,9 +505,16 @@ export class MarkSelection implements Disposable {
     );
   }
 
+  /** Android sends no `click` for a tap on the scrollbar at the side of the pages. */
+  #tapScrollbar(event: PointerEvent): void {
+    if (!this.#pressed?.onScroller) return;
+    const client = { x: event.clientX, y: event.clientY };
+    if (distance(this.#pressed.at, client) < TOUCH_SLOP) this.#click(event);
+  }
+
   #click(event: MouseEvent): void {
-    const pressed = this.#pressedAt;
-    this.#pressedAt = null;
+    const pressed = this.#pressed;
+    this.#pressed = null;
     if (this.#pressedHandle) {
       this.#pressedHandle = false;
       return;
@@ -508,11 +523,15 @@ export class MarkSelection implements Disposable {
       this.#pressedStroke = false;
       return;
     }
-    const client = { x: event.clientX, y: event.clientY };
+    // The browser sends the `click` of a finger only for a tap, and Android
+    // moves its position near the edge of the screen.
+    const client = pressed?.touch
+      ? pressed.at
+      : { x: event.clientX, y: event.clientY };
     const page = this.#pageUnder(client);
     const outcome = resolveMarkClick({
       page,
-      travel: pressed === null ? 0 : distance(pressed, client),
+      travel: pressed === null ? 0 : distance(pressed.at, client),
       collapsed: this.#nothingSelected(),
       onLink: linkUnder(event.target),
       altKey: event.altKey,
@@ -725,7 +744,7 @@ export class MarkSelection implements Disposable {
 
   #holdGrip(event: PointerEvent, grip: Grip, from: PdfPoint): void {
     event.preventDefault();
-    this.#deps.containerEl.setPointerCapture(event.pointerId);
+    capturePress(this.#deps.pagesEl(), event);
     this.#dragging = {
       pointerId: event.pointerId,
       client: { x: event.clientX, y: event.clientY },
@@ -839,7 +858,7 @@ export class MarkSelection implements Disposable {
   }
 
   #release(): void {
-    this.#dragging = releaseCapture(this.#deps.containerEl, this.#dragging);
+    this.#dragging = releaseCapture(this.#deps.pagesEl(), this.#dragging);
     const key = this.#selectedKey();
     const surface = this.#deps.surface;
     const settle = () =>
@@ -883,7 +902,7 @@ export class MarkSelection implements Disposable {
   }
 
   #cancelDrag(): void {
-    this.#dragging = releaseCapture(this.#deps.containerEl, this.#dragging);
+    this.#dragging = releaseCapture(this.#deps.pagesEl(), this.#dragging);
     this.#rangeAsk++;
     update(this.#deps.surface, cancelAdjust);
   }

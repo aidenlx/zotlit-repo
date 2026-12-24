@@ -92,6 +92,11 @@ export const formatVersions: readonly FormatVersion[] = [
     file: "packages/db/src/pdf-text/page-text.ts",
     constant: "PAGE_RULES_VERSION",
   },
+  {
+    name: "PDF citation matcher",
+    file: "packages/db/src/pdf-text/match-citations.ts",
+    constant: "MATCHER_VERSION",
+  },
 ];
 
 /** A numeric version in the src of a workspace that does not follow the rule of one bump per release, and the contract that sets it. */

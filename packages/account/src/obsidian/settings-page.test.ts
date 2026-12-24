@@ -32,16 +32,16 @@ import { layerSettingTab } from "@zotlit/plugin-shell/obsidian/setting-tab/layer
 
 import { layerCloudFiles } from "./cloud-files.ts";
 import { accountOn } from "./feature.ts";
-import { accountGroup, readAccountAtShow } from "./settings-page.ts";
-import { SignInSurface } from "./sign-in-surface.ts";
-
-import { Account } from "#core/account.ts";
 import {
   ACCOUNT_GROUP_ID,
   ACCOUNT_ROW_ID,
   identityText,
   planText,
-} from "#core/page-model.ts";
+} from "./page-model.ts";
+import { accountGroup, readAccountAtShow } from "./settings-page.ts";
+import { SignInSurface } from "./sign-in-surface.ts";
+
+import { Account } from "#core/account.ts";
 import { SignOutState } from "#core/sign-out.ts";
 import {
   AccountEvent,

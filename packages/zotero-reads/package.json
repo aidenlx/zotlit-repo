@@ -24,6 +24,7 @@
     "@zotlit/item-query": "workspace:*",
     "@zotlit/obsidian-desktop": "workspace:*",
     "@zotlit/obsidian-kit": "workspace:*",
+    "@zotlit/pdf-outline": "workspace:*",
     "@zotlit/plugin-kernel": "workspace:*",
     "@zotlit/resource-pack": "workspace:*",
     "@zotlit/shared": "workspace:*",

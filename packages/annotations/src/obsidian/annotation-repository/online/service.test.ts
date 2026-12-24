@@ -343,6 +343,10 @@ describe("the same field changed on the computer", () => {
       (yield* expected(shown(NOTE))).toMatchObject({ comment: "first" });
       yield* service.redo(PDF);
       (yield* expected(shown(NOTE))).toMatchObject({ comment: "second" });
+      for (let step = 0; step < 3; step += 1) yield* service.undo(PDF);
+      (yield* expected(service.mutationFor(NOTE))).toMatchObject({
+        conflict: { attempted: "some text comment", fresh: "computer" },
+      });
     }),
   );
 

@@ -1,4 +1,3 @@
-import type { AccountAction, AccountRow } from "#core/page-model.ts";
 import { Effect } from "effect";
 import type { SettingDefinitionGroup, SettingGroupItem } from "obsidian";
 
@@ -8,14 +7,11 @@ import type {
   SettingTabContext,
 } from "@zotlit/plugin-services/obsidian/setting-tab/context.ts";
 
+import type { AccountAction, AccountRow } from "./page-model.ts";
+import { ACCOUNT_GROUP_ID, ACCOUNT_ROW_ID, accountRows } from "./page-model.ts";
 import { SignInSurface } from "./sign-in-surface.ts";
 
 import { Account } from "#core/account.ts";
-import {
-  ACCOUNT_GROUP_ID,
-  ACCOUNT_ROW_ID,
-  accountRows,
-} from "#core/page-model.ts";
 
 const run = (action: AccountAction, win: Window) =>
   Effect.flatMap(Account, (account) => {

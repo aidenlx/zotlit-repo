@@ -8,7 +8,7 @@ import type {
   PdfTextRecord,
   ReadsConfig,
 } from "#contract/rpc.ts";
-import { Context, Effect, Layer } from "effect";
+import { Context, Effect, identity, Layer } from "effect";
 
 import type {
   FileStamp,
@@ -45,6 +45,10 @@ export class PdfTexts extends Context.Service<
     readonly progress: (
       pdfs: readonly PdfFileState[],
     ) => Effect.Effect<PdfCounts | null, DbUnavailable>;
+    /** Stops the index and citation steps: the query would wait for one each time it yields. */
+    readonly whileQuery: <A, E, R>(
+      query: Effect.Effect<A, E, R>,
+    ) => Effect.Effect<A, E, R>;
     readonly find: (request: SearchRequest) => Effect.Effect<FoundUnits>;
     readonly marks: (
       request: MarksRequest,
@@ -74,6 +78,7 @@ export const layerNoPdfTexts: PdfTextsLayer = Layer.succeed(PdfTexts)(
     deleteAll: Effect.void,
     keep: Effect.fn("PdfTexts.none.keep")(() => Effect.succeed(null)),
     progress: Effect.fn("PdfTexts.none.progress")(() => Effect.succeed(null)),
+    whileQuery: identity,
     find: Effect.fn("PdfTexts.none.find")(({ kinds }) =>
       Effect.succeed(
         foundNothing(kinds, { _tag: "Unavailable", reason: "index" }),

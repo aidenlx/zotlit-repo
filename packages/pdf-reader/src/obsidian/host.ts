@@ -70,6 +70,7 @@ export function obsidianHost(
   const prefix = `${layer.viewType}:`;
   const host: ReaderHost = {
     t: layer.t,
+    dateTime: layer.dateTime,
     icon: (element, name) => setIcon(element, name),
     menu: showMenu,
     copy: (text) => target.element.win.navigator.clipboard.writeText(text),

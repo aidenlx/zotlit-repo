@@ -206,6 +206,7 @@ export async function run(): Promise<ApiReport> {
   const registration: PdfReaderRegistration = registerPdfReader(plugin, {
     viewType: "trial-pdf",
     engine: testEngine(),
+    dateTime: (iso) => iso,
     report: (_error, where) => {
       reports.push(where.phase);
     },

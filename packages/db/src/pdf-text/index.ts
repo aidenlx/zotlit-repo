@@ -1,3 +1,5 @@
+export type { CitableLibrary } from "./citations.ts";
+export { readCitableLibrary, settleCitations } from "./citations.ts";
 export { labelFromField } from "./page-label.ts";
 export {
   storedLabels,

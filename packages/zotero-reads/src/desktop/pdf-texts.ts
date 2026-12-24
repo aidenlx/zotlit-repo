@@ -9,7 +9,16 @@ import type {
   ReadsConfig,
 } from "#contract/rpc.ts";
 import type { PdfTextsLayer } from "#worker/pdf-texts.ts";
-import { Array as Arr, Clock, Effect, Layer, Scope, Semaphore } from "effect";
+import {
+  Array as Arr,
+  Clock,
+  Effect,
+  Latch,
+  Layer,
+  Queue,
+  Scope,
+  Semaphore,
+} from "effect";
 import { existsSync, mkdirSync, statSync } from "node:fs";
 import { dirname } from "node:path";
 import { DatabaseSync } from "node:sqlite";
@@ -24,6 +33,7 @@ import {
 } from "@zotlit/db";
 import { connectClient } from "@zotlit/db/client/node";
 import type {
+  CitableLibrary,
   PageMarks,
   PdfCounter,
   PdfCounts,
@@ -43,6 +53,8 @@ import {
   openPdfTextStore,
   pageMarks,
   pdfCounter,
+  readCitableLibrary,
+  settleCitations,
   storedLabels,
   storedOutline,
   storedText,
@@ -166,12 +178,22 @@ export const layerPdfTexts = (initial: FileReadsConfig | null): PdfTextsLayer =>
       let opened: Store | null = null;
       let reading: Reading = "none";
       let listedSourceID: string | null = null;
+      /** Held only until the Reader has read all PDFs. A refresh of the library gives a new `client`. */
+      let citable: {
+        readonly client: ZoteroDatabase;
+        readonly sourceID: string;
+        readonly library: CitableLibrary;
+      } | null = null;
+      const citationsDue = yield* Queue.sliding<void>(1);
+      const noQuery = yield* Latch.make(true);
+      let queries = 0;
 
       const close = Effect.sync(() => {
         opened?.sqlite.close();
         opened = null;
         if (reading !== "none") reading = "listing";
         listedSourceID = null;
+        citable = null;
       });
       yield* Effect.addFinalizer(() => close);
 
@@ -201,13 +223,28 @@ export const layerPdfTexts = (initial: FileReadsConfig | null): PdfTextsLayer =>
           Effect.try({ try: () => use(db), catch: toDbUnavailable }),
         );
 
-      const settle = Effect.fnUntraced(function* (held: Store) {
-        const steps = settleTexts(held.db, inflate);
-        while (
-          held.sqlite.isOpen &&
-          !(yield* onStore(held, () => steps.next())).done
-        );
+      const runSteps = Effect.fnUntraced(function* <A>(
+        { sqlite }: Store,
+        steps: Generator<void, A>,
+      ): Effect.fn.Return<A | null, DbUnavailable> {
+        while (true) {
+          do {
+            yield* noQuery.await;
+            yield* Effect.yieldNow;
+          } while (!Latch.isOpen(noQuery));
+          if (!sqlite.isOpen) return null;
+          const step = yield* Effect.try({
+            try: () => steps.next(),
+            catch: toDbUnavailable,
+          });
+          if (step.done) return step.value;
+        }
       });
+
+      const settle = (held: Store) =>
+        runSteps(held, settleTexts(held.db, inflate)).pipe(
+          Effect.ensuring(Queue.offer(citationsDue, undefined)),
+        );
 
       const index = (held: Store) => settle(held).pipe(indexing.withPermits(1));
 
@@ -221,6 +258,49 @@ export const layerPdfTexts = (initial: FileReadsConfig | null): PdfTextsLayer =>
           ),
           Effect.forkIn(scope),
         );
+
+      const citableLibrary = Effect.fnUntraced(function* (held: Store) {
+        const client = yield* connection.borrow;
+        if (citable?.client === client) return citable;
+        const sourceID = yield* sourceIDOf(client);
+        const library = yield* runSteps(held, readCitableLibrary(client));
+        if (library === null) return null;
+        citable = { client, sourceID, library };
+        return citable;
+      }, Effect.scoped);
+
+      const releaseCitable = Effect.sync(() => {
+        if (reading === "listing") return;
+        if (
+          reading === "none" ||
+          reading.every(({ file }) => file !== "unread")
+        )
+          citable = null;
+      });
+
+      const cite = Effect.gen(function* () {
+        const held = yield* madeStore;
+        if (held === null) return;
+        const source = yield* citableLibrary(held);
+        if (source !== null)
+          yield* runSteps(held, settleCitations(held.db, source, inflate));
+      }).pipe(
+        Effect.catch((error) =>
+          Effect.logWarning(
+            "The citations in the PDFs could not be found",
+          ).pipe(
+            Effect.annotateLogs({ failure: failureFacts(error) }),
+            withLogCategory("zotero-reads", "pdf-texts"),
+          ),
+        ),
+        Effect.andThen(releaseCitable),
+        Effect.withSpan("PdfTexts.cite"),
+      );
+      yield* Queue.take(citationsDue).pipe(
+        Effect.andThen(cite),
+        Effect.forever,
+        Effect.forkIn(scope),
+      );
 
       const queryOf = Effect.fnUntraced(function* (
         held: Store,
@@ -501,11 +581,26 @@ export const layerPdfTexts = (initial: FileReadsConfig | null): PdfTextsLayer =>
           pdfs: readonly PdfFileState[],
         ) {
           reading = pdfs;
+          yield* releaseCitable;
           const held = yield* madeStore;
           const sourceID = listedSourceID;
           if (held === null || sourceID === null) return null;
           return yield* onStore(held, () => held.counts.listed(sourceID, pdfs));
         }),
+        whileQuery: Effect.fn("PdfTexts.whileQuery")(
+          <A, E, R>(query: Effect.Effect<A, E, R>) =>
+            Effect.acquireUseRelease(
+              Effect.suspend(() => {
+                queries++;
+                return noQuery.close;
+              }),
+              () => query,
+              () =>
+                Effect.suspend(() =>
+                  --queries === 0 ? noQuery.open : Effect.void,
+                ),
+            ),
+        ),
         find: Effect.fn("PdfTexts.find")((request: SearchRequest) =>
           find(request).pipe(Effect.catch(indexFailed(request.kinds))),
         ),

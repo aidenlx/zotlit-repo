@@ -4,7 +4,6 @@ import type {
   Delivery,
   ServerCopy,
   Unit,
-  UnitChange,
   UnitChanges,
   UnitFields,
   UnitValue,
@@ -20,6 +19,7 @@ import {
   valueOf,
   withUnknownCopy,
 } from "./model.ts";
+import { rebasedChange } from "./rebase.ts";
 
 export interface UnitEdit {
   readonly unit: Unit;
@@ -81,20 +81,14 @@ function withEdit(
   copy: ServerCopy | null,
 ): UnitChanges {
   const { [unit]: before, ...others } = wish.changes;
-  const put = (change: UnitChange) => ({ ...others, [unit]: change });
-  if (before) {
-    const undone = to === before.seen || to === before.theirs?.value;
-    const canHaveArrived = wish.delivery?.kind === "unanswered";
-    return undone && copy && !canHaveArrived ? others : put({ ...before, to });
-  }
-  if (!copy) return put({ seen: from, to });
-  const now = valueOf(copy.fields, unit);
-  if (to === now || to === from) return others;
-  return put(
-    now === from
-      ? { seen: from, to }
-      : { seen: from, to, theirs: { value: now } },
-  );
+  if (!before && to === from) return others;
+  const change = { ...(before ?? { seen: from }), to };
+  const canHaveArrived = before && wish.delivery?.kind === "unanswered";
+  const next =
+    copy && !canHaveArrived
+      ? rebasedChange(unit, change, valueOf(copy.fields, unit))
+      : change;
+  return next ? { ...others, [unit]: next } : others;
 }
 
 export function erased(

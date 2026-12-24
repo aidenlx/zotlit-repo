@@ -445,6 +445,7 @@ export function handlersLayer(options: HandlersOptions) {
               job.id,
               querySlots.withPermits(1)(
                 runQueryJob(job, snapshot).pipe(
+                  pdfTexts.whileQuery,
                   Effect.provideService(FileSystem.FileSystem, fs),
                 ),
               ),

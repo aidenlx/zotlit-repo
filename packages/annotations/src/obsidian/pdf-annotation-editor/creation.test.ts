@@ -48,6 +48,7 @@ import type { ToolColorStore } from "./tools.ts";
 import { useFakeTimers } from "#__fixtures__/annotation-repository.ts";
 import {
   annotation,
+  finger,
   pageView,
   READER_NOW as NOW,
   readerOverZotero,
@@ -1125,8 +1126,9 @@ async function imageReader(
   const stack = new AsyncDisposableStack();
   const containerEl = document.body.createDiv();
   stack.defer(() => containerEl.remove());
+  const pagesEl = containerEl.createDiv();
   const page = pageView();
-  containerEl.append(page.div);
+  pagesEl.append(page.div);
   page.div.getBoundingClientRect = () => LETTER_AT_ORIGIN;
   vi.spyOn(window, "getSelection").mockReturnValue(
     selectionOf({
@@ -1148,6 +1150,7 @@ async function imageReader(
     records: [MARK],
     capability,
     structure: closed ? null : (given ?? (structure as never)),
+    pagesEl: () => pagesEl,
   });
   useFakeTimers();
   const slot = document.body.createDiv();
@@ -1164,6 +1167,7 @@ async function imageReader(
     },
     structure,
     pointer,
+    finger: finger(page.div, pagesEl),
     async drag(from: [number, number], to: [number, number]) {
       pointer("pointerdown", from);
       pointer("pointermove", to);
@@ -1200,6 +1204,33 @@ async function toolReader(
   open.slot.querySelector<HTMLElement>(`[data-zt-tool="${tool}"]`)!.click();
   return open;
 }
+
+it.each(["note", "ink"] as const)(
+  "makes one %s for each touch of a finger",
+  async (tool) => {
+    await using open = await toolReader(tool);
+
+    for (const x of [100, 200, 300]) {
+      update(open.surface, arm(tool));
+      open.finger({ x, y: 300 });
+      await open.creation.created;
+    }
+
+    expect(open.drafts.map(({ type }) => type)).toEqual([tool, tool, tool]);
+  },
+);
+
+it("makes a note for a tap whose finger moves a little, and none for a swipe", async () => {
+  await using open = await toolReader("note");
+
+  open.finger({ x: 100, y: 300 }, { x: 130, y: 300 });
+  open.finger({ x: 200, y: 300 }, { x: 206, y: 300 });
+  await open.creation.created;
+
+  expect(open.drafts.map(({ position }) => position)).toEqual([
+    { pageIndex: 0, rects: [[189, 481, 211, 503]] },
+  ]);
+});
 
 it("leaves a note by the page edge unclamped, as Zotero does", async () => {
   await using open = await toolReader("note");

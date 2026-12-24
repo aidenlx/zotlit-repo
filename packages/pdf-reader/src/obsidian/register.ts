@@ -40,6 +40,7 @@ export interface PdfReaderOptions {
   readonly engine?: PdfEngine;
   readonly extensions?: readonly ObsidianExtension[];
   readonly t?: ReaderHost["t"];
+  readonly dateTime: ReaderHost["dateTime"];
   readonly report?: ReaderHost["report"];
   readonly log?: ReaderHost["log"];
 }
@@ -108,6 +109,7 @@ export function registerPdfReader(
     engine,
     extensions: options.extensions ?? [],
     t: options.t ?? englishT,
+    dateTime: options.dateTime,
     report,
     log,
     foundOpen: new Set(

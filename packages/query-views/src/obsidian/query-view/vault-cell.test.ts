@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from "vitest";
 
 import {
   onVaultChange,
+  shownVaultText,
   vaultActivation,
   vaultCheckboxModel,
   vaultEditable,
@@ -19,6 +20,18 @@ describe("vaultState and vaultText", () => {
     expect(vaultText(value)).toBe(text);
   });
 });
+
+it.each([
+  ["date", "2024-05-01", "DateValue(2024-05-01)"],
+  ["datetime", "2024-05-01T10:30", "DateValue(2024-05-01T10:30:00)"],
+  ["date", "next week", "next week"],
+  ["text", "2024-05-01", "2024-05-01"],
+] as const)(
+  "shows a date property in the format of Obsidian: %s %s",
+  (type, value, shown) => {
+    expect(shownVaultText(type, { note: true, value })).toBe(shown);
+  },
+);
 
 describe("onVaultChange", () => {
   it("reports note and frontmatter changes until it unsubscribes", () => {

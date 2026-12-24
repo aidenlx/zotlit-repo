@@ -20,7 +20,13 @@ import type {
   WriteConflict,
   WriteFailure,
 } from "./write.ts";
-import { annotationTags, writablePosition, writePosition } from "./write.ts";
+import {
+  annotationTags,
+  noTagChange,
+  tagChange,
+  writablePosition,
+  writePosition,
+} from "./write.ts";
 
 export const MAX_HISTORY_STEPS = 100;
 
@@ -38,12 +44,6 @@ export type HistoryEditKind =
 
 export type HistoryContent = Omit<AnnotationDraft, "parentKey">;
 
-export interface HistoryRestorable extends HistoryRecord {
-  pageLabel: string | null;
-  tags: readonly string[];
-  tagDetails?: readonly AnnotationTag[];
-}
-
 export interface HistoryRecord {
   type: ResolvedAnnotationTypeName;
   color: string | null;
@@ -51,6 +51,9 @@ export interface HistoryRecord {
   position: AnnotationPosition;
   sortIndex: string;
   text: string | null;
+  pageLabel: string | null;
+  tags: readonly string[];
+  tagDetails?: readonly AnnotationTag[];
 }
 
 export interface HistoryFields {
@@ -130,7 +133,7 @@ function isExistence(step: HistoryStep): step is ExistenceHistoryStep {
   return step.kind === "existence";
 }
 
-export function contentOf(record: HistoryRestorable): HistoryContent | null {
+export function contentOf(record: HistoryRecord): HistoryContent | null {
   const position = writablePosition(record.position);
   if (!position || record.type === "unknown") return null;
   return {
@@ -157,6 +160,8 @@ export function sameContent(
     resolvesSilently("color", content.color, record.color) &&
     sameStringField(content.comment, record.comment) &&
     sameStringField(content.text, record.text) &&
+    sameStringField(content.pageLabel, record.pageLabel) &&
+    noTagChange(tagChange(content.tags ?? [], annotationTags(record))) &&
     stored !== null &&
     writePosition(content.position) === stored
   );
