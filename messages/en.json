@@ -974,8 +974,8 @@
       ],
       "selectors": ["category"],
       "match": {
-        "category=one": "A search finds no words in the pages of 1 PDF, because it is not on this computer.",
-        "category=*": "A search finds no words in the pages of {formatted} PDFs, because they are not on this computer."
+        "category=one": "1 PDF is not on this computer, so a search cannot find words in it.",
+        "category=*": "{formatted} PDFs are not on this computer, so a search cannot find words in them."
       }
     }
   ],

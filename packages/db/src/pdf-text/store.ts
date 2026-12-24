@@ -13,8 +13,8 @@ import {
 import { clearPageIndex } from "./sql/clearPageIndex.sql";
 import { clearPages } from "./sql/clearPages.sql";
 import { clearParts } from "./sql/clearParts.sql";
-import { countPdfs as countEach } from "./sql/countPdfs.sql";
-import { countStoredPdfs as countStored } from "./sql/countStoredPdfs.sql";
+import { countPdfs } from "./sql/countPdfs.sql";
+import { countStoredPdfs } from "./sql/countStoredPdfs.sql";
 import { dateSources } from "./sql/dateSources.sql";
 import { expirePages } from "./sql/expirePages.sql";
 import { expireRules } from "./sql/expireRules.sql";
@@ -41,6 +41,7 @@ import { writePart } from "./sql/writePart.sql";
 import { writePdfTextMeta } from "./sql/writePdfTextMeta.sql";
 import { writeText } from "./sql/writeText.sql";
 
+import { DATABASE_STATE } from "#client/database-state.ts";
 import { decodeRecord, RECORD_VERSION } from "#pdf-record/index.ts";
 import { hasShapeOf } from "#search/table-shape.ts";
 
@@ -170,31 +171,42 @@ export interface PdfFileState {
   readonly file: "unread" | "read" | "failed" | "missing";
 }
 
-export const countStoredPdfs = (
+function heldUntilWrite<Key extends readonly unknown[], A>(
   db: ZoteroDatabase,
-  sourceID: string,
-): StoredPdfs =>
-  db.get(
-    countStored({
-      sourceID,
-      version: RECORD_VERSION,
-      rules: PAGE_RULES_VERSION,
-    }),
-  )!;
+  read: (...key: Key) => A,
+): (...key: Key) => A {
+  let held: { readonly state: readonly unknown[]; readonly answer: A } | null =
+    null;
+  return (...key) => {
+    const { version, changes } = db.get(DATABASE_STATE)!;
+    const state = [version, changes, ...key];
+    if (!held?.state.every((part, at) => part === state[at]))
+      held = { state, answer: read(...key) };
+    return held.answer;
+  };
+}
 
-export const countPdfs = (
-  db: ZoteroDatabase,
-  sourceID: string,
-  pdfs: readonly PdfFileState[],
-): PdfCounts =>
-  db.get(
-    countEach({
-      sourceID,
-      pdfs: JSON.stringify(pdfs),
-      version: RECORD_VERSION,
-      rules: PAGE_RULES_VERSION,
-    }),
-  )!;
+/** Gives the last counts again until a window writes to the store or the caller has a new list. */
+export function pdfCounter(db: ZoteroDatabase) {
+  const current = { version: RECORD_VERSION, rules: PAGE_RULES_VERSION };
+  return {
+    stored: heldUntilWrite(db, (sourceID: string): StoredPdfs =>
+      db.get(countStoredPdfs({ sourceID, ...current }))!,
+    ),
+    listed: heldUntilWrite(
+      db,
+      (sourceID: string, pdfs: readonly PdfFileState[]): PdfCounts => {
+        const idsByFile: Partial<Record<PdfFileState["file"], number[]>> = {};
+        for (const { itemID, file } of pdfs)
+          (idsByFile[file] ??= []).push(itemID);
+        return db.get(
+          countPdfs({ sourceID, pdfs: JSON.stringify(idsByFile), ...current }),
+        )!;
+      },
+    ),
+  };
+}
+export type PdfCounter = ReturnType<typeof pdfCounter>;
 
 export const holdsTexts = (db: ZoteroDatabase): boolean =>
   db.get(hasAnyText())!.found > 0;

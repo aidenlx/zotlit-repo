@@ -653,7 +653,10 @@ export type PdfTextRecord = typeof PdfTextRecordSchema.Type;
 /** Null: this source keeps no PDF text. */
 export const PdfTextFactsSchema = Schema.NullOr(
   Schema.TaggedUnion({
-    Unread: {},
+    Unread: {
+      /** The last `PdfTextProgress` said that the file is not on this computer. */
+      fileMissing: Schema.Boolean,
+    },
     /** The store has the text, and can give it after it indexes the pages. */
     Unindexed: {},
     Read: {

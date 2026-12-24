@@ -1,15 +1,17 @@
+-- `pdfs` holds the item IDs of each file state.
 with pdf as (
   select case
-    when p.value ->> 'file' = 'unread' then 'unread'
+    when g.key = 'unread' then 'unread'
     when t.textPages = 0 then 'noText'
     when t.rules >= :rules then 'searchable'
     when t.rules < :rules then 'unindexed'
-    when p.value ->> 'file' = 'missing' then 'fileMissing'
-    when p.value ->> 'file' = 'failed' then 'noText'
+    when g.key = 'missing' then 'fileMissing'
+    when g.key = 'failed' then 'noText'
     else 'unread'
   end as state
-  from json_each(:pdfs) as p
-  left join pdfFile as f on f.sourceID = :sourceID and f.itemID = p.value ->> 'itemID'
+  from json_each(:pdfs) as g
+  cross join json_each(g.value) as p
+  left join pdfFile as f on f.sourceID = :sourceID and f.itemID = p.value
   left join pdfText as t on t.textID = f.textID and t.version = :version)
 select
   coalesce(sum(state = 'searchable'), 0) as searchable,

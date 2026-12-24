@@ -13,10 +13,11 @@ import { connectClient } from "@zotlit/db/client/node";
 import { encodeRecord } from "@zotlit/db/pdf-record";
 import type { PdfCounts, PdfFileState } from "@zotlit/db/pdf-text";
 import {
-  countPdfs,
+  deletePdfTexts,
   keepPdfText,
   matchingPages,
   openPdfTextStore,
+  pdfCounter,
   settleTexts,
   syncAttachments,
 } from "@zotlit/db/pdf-text";
@@ -121,13 +122,15 @@ const pagesFor = Effect.fnUntraced(function* (words: string) {
   }));
 });
 
-const memoryStore = () => {
-  const sqlite = new DatabaseSync(":memory:", { allowExtension: true });
+const openedStore = (path: string) => {
+  const sqlite = new DatabaseSync(path, { allowExtension: true });
   loadSearchTokenizer(sqlite, LIBRARY!);
   const db = connectClient(sqlite);
   openPdfTextStore(db, 1);
   return { db, [Symbol.dispose]: () => sqlite.close() };
 };
+
+const memoryStore = () => openedStore(":memory:");
 
 const plainParts = (parts: readonly string[]) =>
   parts.map((part) => Buffer.from(part));
@@ -222,8 +225,14 @@ describe.skipIf(LIBRARY === null)("the text of the PDFs", () => {
         expect(read).toEqual(lines.slice(30, 35));
         const cut = yield* texts.pageTexts({ ...range, maxCharacters: 5 });
         expect(cut).toEqual(lines.slice(30, 32));
-        const other = yield* texts.facts(12);
-        expect(other).toEqual({ _tag: "Unread" });
+        for (const file of ["unread", "missing"] as const) {
+          yield* texts.progress([{ itemID: 12, file }]);
+          const other = yield* texts.facts(12);
+          expect(other).toEqual({
+            _tag: "Unread",
+            fileMissing: file === "missing",
+          });
+        }
       },
       Effect.provide(layerWindow(SEED)),
     ),
@@ -456,10 +465,46 @@ describe.skipIf(LIBRARY === null)("the text of the PDFs", () => {
       if (text === "earlier version")
         db.run("update pdfText set version = version - 1");
 
-      const counts = countPdfs(db, sourceID, [{ itemID: 11, file }]);
+      const counts = pdfCounter(db).listed(sourceID, [{ itemID: 11, file }]);
       expect(counts).toEqual({ ...NO_PDFS, [state]: 1 });
     },
   );
+
+  it("counts the PDFs again after a write of this window or of another one, and not before", () => {
+    const path = join(root, `${++stores}.sqlite`);
+    using own = openedStore(path);
+    using other = openedStore(path);
+    const { db } = own;
+    const sourceID = "/zotero.sqlite";
+    const counter = pdfCounter(db);
+    const files = [{ itemID: 11, file: "read" }] as const;
+    const counts = () => [
+      counter.listed(sourceID, files),
+      counter.stored(sourceID),
+    ];
+    const rivers = { ...pdf(11, "PDF00001", "rivers"), sourceID };
+    const record = { ...RIVERS, parts: plainParts(RIVERS.parts) };
+
+    for (const [write, state] of [
+      [() => keepPdfText(db, rivers, record), "unindexed"],
+      [() => [...settleTexts(db, asPlain)], "searchable"],
+      [() => other.db.run("update pdfText set rules = 0"), "unindexed"],
+      [() => [...settleTexts(other.db, asPlain)], "searchable"],
+      [() => deletePdfTexts(other.db), "unread"],
+    ] as const) {
+      const before = counts();
+      write();
+      const [listed, stored] = counts();
+      expect(listed).toEqual({ ...NO_PDFS, [state]: 1 });
+      expect(stored).toEqual({
+        searchable: listed!.searchable,
+        unindexed: listed!.unindexed,
+      });
+      expect(listed).not.toBe(before[0]);
+      expect(counts()[0]).toBe(listed);
+      expect(counts()[1]).toBe(stored);
+    }
+  });
 
   it.effect(
     "finds and marks a compound over a line end",

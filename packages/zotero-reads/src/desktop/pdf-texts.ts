@@ -25,13 +25,12 @@ import {
 import { connectClient } from "@zotlit/db/client/node";
 import type {
   PageMarks,
+  PdfCounter,
   PdfCounts,
   PdfFileState,
   StoredPdfs,
 } from "@zotlit/db/pdf-text";
 import {
-  countPdfs,
-  countStoredPdfs,
   deletePdfTexts,
   holdsTexts,
   markSourceUsed,
@@ -43,6 +42,7 @@ import {
   matchingPages,
   openPdfTextStore,
   pageMarks,
+  pdfCounter,
   storedLabels,
   storedOutline,
   storedText,
@@ -90,6 +90,7 @@ const inflate = (data: Uint8Array): string =>
 interface Store {
   readonly sqlite: DatabaseSync;
   readonly db: ZoteroWriteDatabase;
+  readonly counts: PdfCounter;
 }
 
 function openStore(config: FileReadsConfig): Store | null {
@@ -105,7 +106,7 @@ function openStore(config: FileReadsConfig): Store | null {
     sqlite.exec(PRAGMAS);
     const db = connectClient(sqlite);
     openPdfTextStore(db, searchIndex.version);
-    return { sqlite, db };
+    return { sqlite, db, counts: pdfCounter(db) };
   } catch (cause) {
     sqlite.close();
     throw cause;
@@ -244,10 +245,10 @@ export const layerPdfTexts = (initial: FileReadsConfig | null): PdfTextsLayer =>
             ? null
             : yield* read(client, (c) => getPdfsOfPapers(c, within));
         // Before the rows: a text that is indexed between the two reads must not make short rows look complete.
-        const counts = yield* onStore(held, (db) =>
+        const counts = yield* onStore(held, () =>
           typeof reading === "object"
-            ? countPdfs(db, sourceID, reading)
-            : countStoredPdfs(db, sourceID),
+            ? held.counts.listed(sourceID, reading)
+            : held.counts.stored(sourceID),
         );
         const rows = yield* onStore(held, (db) =>
           query === null
@@ -349,13 +350,21 @@ export const layerPdfTexts = (initial: FileReadsConfig | null): PdfTextsLayer =>
       ): Effect.fn.Return<PdfTextFacts, DbUnavailable, Scope.Scope> {
         if (!storePath()) return null;
         const held = yield* madeStore;
-        if (held === null) return { _tag: "Unread" };
+        const unread = {
+          _tag: "Unread" as const,
+          fileMissing:
+            typeof reading === "object" &&
+            reading.some(
+              (pdf) => pdf.itemID === itemID && pdf.file === "missing",
+            ),
+        };
+        if (held === null) return unread;
         const client = yield* connection.borrow;
         const sourceID = yield* sourceIDOf(client);
         const field = yield* read(client, (c) => getPagesOfPapers(c, [itemID]));
         return yield* onStore(held, (db): PdfTextFacts => {
           const text = storedText(db, sourceID, itemID);
-          if (text === null) return { _tag: "Unread" };
+          if (text === null) return unread;
           if (text.unindexed > 0) return { _tag: "Unindexed" };
           const { pageCount, textPages } = text;
           return {
@@ -448,7 +457,7 @@ export const layerPdfTexts = (initial: FileReadsConfig | null): PdfTextsLayer =>
           return yield* onStore(held, (db) => {
             // A vault that only searches also uses its texts.
             markSourceUsed(db, { sourceID, nowMs });
-            return countStoredPdfs(db, sourceID);
+            return held.counts.stored(sourceID);
           });
         }).pipe(Effect.scoped, Effect.withSpan("PdfTexts.stored")),
         bytes: Effect.gen(function* () {
@@ -495,7 +504,7 @@ export const layerPdfTexts = (initial: FileReadsConfig | null): PdfTextsLayer =>
           const held = yield* madeStore;
           const sourceID = listedSourceID;
           if (held === null || sourceID === null) return null;
-          return yield* onStore(held, (db) => countPdfs(db, sourceID, pdfs));
+          return yield* onStore(held, () => held.counts.listed(sourceID, pdfs));
         }),
         find: Effect.fn("PdfTexts.find")((request: SearchRequest) =>
           find(request).pipe(Effect.catch(indexFailed(request.kinds))),

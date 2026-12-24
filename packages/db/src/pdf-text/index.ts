@@ -9,16 +9,16 @@ export type { PageMarks } from "./page-search.ts";
 export { matchingPages, pageMarks } from "./page-search.ts";
 export type {
   FileStamp,
+  PdfCounter,
   PdfCounts,
   PdfFileState,
   StoredPdfs,
 } from "./store.ts";
 export {
-  countPdfs,
-  countStoredPdfs,
   deletePdfTexts,
   holdsTexts,
   markSourceUsed,
+  pdfCounter,
   syncAttachments,
   settleTexts,
   keepKnownFile,

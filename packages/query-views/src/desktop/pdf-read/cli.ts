@@ -132,7 +132,10 @@ const stillReading = () =>
   refuse("still-reading", "The text of this PDF is not ready yet.");
 
 /** For a PDF that has no stored text. */
-function unread(state: PdfTextState | null): PdfReadRefusal {
+function unread(
+  state: PdfTextState | null,
+  { fileMissing }: Extract<PdfTextFacts, { readonly _tag: "Unread" }>,
+): PdfReadRefusal {
   switch (state?._tag) {
     case "Off":
       return refuse(
@@ -145,7 +148,7 @@ function unread(state: PdfTextState | null): PdfReadRefusal {
         "ZotLit has no text of this PDF, and it reads PDFs only with the plugin ZotLit Reader.",
       );
     case "On":
-      return state.unread > 0
+      return state.unread > 0 && !fileMissing
         ? stillReading()
         : refuse(
             "not-read",
@@ -326,7 +329,7 @@ export const pdfReadHandler = Effect.gen(function* () {
       if (facts._tag === "Unindexed") return yield* stillReading();
       if (facts._tag === "Unread") {
         const state = yield* Stream.runHead(reading.changes);
-        return yield* unread(Option.getOrNull(state));
+        return yield* unread(Option.getOrNull(state), facts);
       }
       const { pageCount, pageLabels } = facts;
       if (pageCount === 0)

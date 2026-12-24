@@ -987,8 +987,8 @@
       ],
       "selectors": ["category"],
       "match": {
-        "category=one": "有 1 个 PDF 不在这台电脑上，因此搜不到其正文中的词语。",
-        "category=*": "有 {formatted} 个 PDF 不在这台电脑上，因此搜不到其正文中的词语。"
+        "category=one": "有 1 个 PDF 不在这台电脑上，因此无法搜索其正文。",
+        "category=*": "有 {formatted} 个 PDF 不在这台电脑上，因此无法搜索其正文。"
       }
     }
   ],

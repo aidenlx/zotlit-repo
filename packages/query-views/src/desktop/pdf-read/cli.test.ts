@@ -38,6 +38,8 @@ const SCAN: PdfTextFacts = {
   pageLabels: [null, null],
 };
 
+const UNREAD: PdfTextFacts = { _tag: "Unread", fileMissing: false };
+
 const OUTLINE: PdfOutlineEntry[] = [
   { title: "Methods", level: 1, pageIndex: 1 },
   { title: "Sample", level: 2, pageIndex: 2 },
@@ -181,13 +183,21 @@ describe("zotlit:read", () => {
       { facts: { _tag: "Read", pageCount: 0, textPages: 0, pageLabels: [] } },
     ],
     ["no-text", { key: "PDF2LIVE" }, { facts: SCAN }],
-    ["still-reading", { key: "PDF2LIVE" }, { facts: { _tag: "Unread" } }],
+    ["still-reading", { key: "PDF2LIVE" }, { facts: UNREAD }],
     [
       "still-reading",
       { key: "PDF2LIVE" },
       {
         facts: { _tag: "Unindexed" },
         state: { _tag: "Off", searchable: 0, unindexed: 1 },
+      },
+    ],
+    [
+      "not-read",
+      { key: "PDF2LIVE" },
+      {
+        facts: { _tag: "Unread", fileMissing: true },
+        state: { _tag: "On", ...COUNTS, unread: 3 },
       },
     ],
     ...(
@@ -200,11 +210,11 @@ describe("zotlit:read", () => {
       ] satisfies [string, PdfTextState][]
     ).map(
       ([code, state]) =>
-        [
-          code,
-          { key: "PDF2LIVE" },
-          { facts: { _tag: "Unread" as const }, state },
-        ] satisfies [string, object, object],
+        [code, { key: "PDF2LIVE" }, { facts: UNREAD, state }] satisfies [
+          string,
+          object,
+          object,
+        ],
     ),
   ])("refuses with %s", ([code, params, given]) =>
     Effect.gen(function* () {
