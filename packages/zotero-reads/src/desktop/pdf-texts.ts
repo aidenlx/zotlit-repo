@@ -4,14 +4,13 @@ import type {
   CitingPaperCounts,
   DbUnavailable,
   FileReadsConfig,
-  GeneratedPdfOutline,
   LibraryPdf,
-  PdfOutlineModel,
   PdfPagesRequest,
   PdfTextFacts,
   PdfTextFile,
   PdfTextRecord,
   ReadsConfig,
+  UnoutlinedPdf,
 } from "#contract/rpc.ts";
 import type { PdfTextsLayer } from "#worker/pdf-texts.ts";
 import {
@@ -52,7 +51,6 @@ import type {
   PdfCounts,
   PdfFileState,
   StoredPdfs,
-  StoredText,
 } from "@zotlit/db/pdf-text";
 import {
   citationMarks,
@@ -76,7 +74,7 @@ import {
   settleCitations,
   storedLabels,
   storedOutline,
-  storedRecord,
+  storedParts,
   storedText,
   textsOfPart,
 } from "@zotlit/db/pdf-text";
@@ -95,9 +93,6 @@ import type {
   UnitMarks,
 } from "@zotlit/item-query";
 import { foundNothing } from "@zotlit/item-query";
-import type { OutlineModel } from "@zotlit/pdf-outline";
-import { generateOutline, loadOutlineModel } from "@zotlit/pdf-outline";
-import { monotonicMillis } from "@zotlit/plugin-kernel/worker/effect-clock.ts";
 import { withLogCategory } from "@zotlit/plugin-kernel/worker/effect-log-category.ts";
 import { failureFacts } from "@zotlit/shared/log-text";
 import { formatIndexedKey, parseIndexedKey } from "@zotlit/zotero-types/keys";
@@ -133,8 +128,6 @@ interface Store {
   readonly sqlite: DatabaseSync;
   readonly db: ZoteroWriteDatabase;
   readonly counts: PdfCounter;
-  /** By the ID of the text. An ID never gets another text. */
-  readonly outlines: Map<number, GeneratedPdfOutline>;
 }
 
 function openStore(config: FileReadsConfig): Store | null {
@@ -150,7 +143,7 @@ function openStore(config: FileReadsConfig): Store | null {
     sqlite.exec(PRAGMAS);
     const db = connectClient(sqlite);
     openPdfTextStore(db, searchIndex.version);
-    return { sqlite, db, counts: pdfCounter(db), outlines: new Map() };
+    return { sqlite, db, counts: pdfCounter(db) };
   } catch (cause) {
     sqlite.close();
     throw cause;
@@ -163,29 +156,6 @@ const storeBytes = (path: string): number =>
       sum + (statSync(path + suffix, { throwIfNoEntry: false })?.size ?? 0),
     0,
   );
-
-function* outlineSteps(
-  db: ZoteroDatabase,
-  text: StoredText,
-  model: OutlineModel,
-): Generator<void, GeneratedPdfOutline> {
-  const record = yield* storedRecord(db, text, inflate);
-  const entries = yield* generateOutline(record, model);
-  return { _tag: "Generated", entries };
-}
-
-/** A browser can add 4 ms to each wait between two turns, and a book has thousands of steps. */
-const OUTLINE_TURN_MS = 16;
-
-function turnOf<A>(
-  steps: Generator<void, A>,
-  now: () => number,
-): IteratorResult<void, A> {
-  const end = now() + OUTLINE_TURN_MS;
-  let step = steps.next();
-  while (!step.done && now() < end) step = steps.next();
-  return step;
-}
 
 /** "listing": the reading does not know the state of each file yet. */
 type Reading = "none" | "listing" | readonly PdfFileState[];
@@ -229,8 +199,6 @@ export const layerPdfTexts = (initial: FileReadsConfig | null): PdfTextsLayer =>
       const connection = yield* Connection;
       const scope = yield* Scope.Scope;
       const indexing = yield* Semaphore.make(1);
-      const outlining = yield* Semaphore.make(1);
-      let outlineModel: OutlineModel | null = null;
       let config = initial;
       let opened: Store | null = null;
       let reading: Reading = "none";
@@ -701,35 +669,25 @@ export const layerPdfTexts = (initial: FileReadsConfig | null): PdfTextsLayer =>
         });
       }, Effect.scoped);
 
-      const generatedOutline = Effect.fnUntraced(function* (
+      const unoutlined = Effect.fnUntraced(function* (
         attachmentKey: string,
-      ): Effect.fn.Return<GeneratedPdfOutline, DbUnavailable> {
+      ): Effect.fn.Return<UnoutlinedPdf | null, DbUnavailable> {
         const itemID = yield* attachmentIDOf(attachmentKey);
         const found = itemID === undefined ? null : yield* heldText(itemID);
-        if (found === null) return { _tag: "Unread" };
-        const { held, text } = found;
-        const known = held.outlines.get(text.textID);
-        if (known !== undefined) return known;
-        const own = yield* onStore(held, (db) =>
-          storedOutline(db, text, inflate),
+        if (found === null || found.text.textPages === 0) return null;
+        const { textID, md5 } = found.text;
+        const own = yield* onStore(found.held, (db) =>
+          storedOutline(db, found.text, inflate),
         );
-        let answer: GeneratedPdfOutline;
-        if (own.length > 0) answer = { _tag: "OwnOutline" };
-        else if (text.textPages === 0)
-          answer = { _tag: "Generated", entries: [] };
-        else if (outlineModel === null) return { _tag: "ModelNeeded" };
-        else {
-          const steps = outlineSteps(held.db, text, outlineModel);
-          const clock = yield* Clock.Clock;
-          const now = monotonicMillis(clock);
-          const turn = onStore(held, () => turnOf(steps, now));
-          let step = yield* turn;
-          while (!step.done) step = yield* turn;
-          answer = step.value;
-        }
-        held.outlines.set(text.textID, answer);
-        return answer;
-      }, outlining.withPermits(1));
+        return own.length === 0 ? { textID, md5 } : null;
+      });
+
+      const recordParts = Effect.fnUntraced(function* (textID: number) {
+        const held = yield* madeStore;
+        return held === null
+          ? []
+          : yield* onStore(held, (db) => storedParts(db, textID));
+      });
 
       const pageTexts = Effect.fnUntraced(function* ({
         itemID,
@@ -866,15 +824,8 @@ export const layerPdfTexts = (initial: FileReadsConfig | null): PdfTextsLayer =>
         ),
         facts: Effect.fn("PdfTexts.facts")(facts),
         outline: Effect.fn("PdfTexts.outline")(outline),
-        generatedOutline: Effect.fn("PdfTexts.generatedOutline")(
-          generatedOutline,
-        ),
-        loadOutlineModel: Effect.fn("PdfTexts.loadOutlineModel")(
-          (model: PdfOutlineModel) =>
-            Effect.sync(() => {
-              outlineModel = loadOutlineModel(model);
-            }),
-        ),
+        unoutlined: Effect.fn("PdfTexts.unoutlined")(unoutlined),
+        recordParts: Effect.fn("PdfTexts.recordParts")(recordParts),
         pageTexts: Effect.fn("PdfTexts.pageTexts")(pageTexts),
         citingPaperCounts: Effect.fn("PdfTexts.citingPaperCounts")(
           citingPaperCounts,

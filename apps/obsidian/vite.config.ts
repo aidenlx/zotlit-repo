@@ -27,7 +27,7 @@ import {
 
 import { pluginBuildBase, pluginCode } from "./scripts/build-base.ts";
 import { fullContractIRPath } from "./scripts/contract-ir.ts";
-import { desktopReadsRoot } from "./scripts/desktop-worker.ts";
+import { desktopReadsRoot, pdfOutlineRoot } from "./scripts/desktop-worker.ts";
 import {
   MOBILE_FLOOR_TARGETS,
   ZOTLIT_PRE_FILL_APIS,
@@ -134,6 +134,7 @@ export default defineConfig(({ mode }) => {
       embeddedWorker(
         desktopReadsRoot(mode, { define, resolve: resolveConfig }),
       ),
+      embeddedWorker(pdfOutlineRoot(mode)),
       ...webWorkerRoots(mode).map(embeddedWorker),
       embeddedWorker(
         citationParseRoot(mode, {

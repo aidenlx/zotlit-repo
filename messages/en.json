@@ -4077,6 +4077,7 @@
   "query_view_group_hide_all": "Hide all",
   "query_view_group_none": "No value",
   "query_view_group_empty": "No groups found",
+  "query_view_group_names": "Group names",
   "query_view_search": "Search",
   "query_view_search_field": "Search this view",
   "query_view_search_unsaved": "Not saved yet. Press Enter to save this search in the view.",

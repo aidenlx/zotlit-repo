@@ -1,7 +1,7 @@
 import { evaluate, pageJson, waitForPage } from "./phone.mjs";
 
 export const TEST_VAULT = "ZotLitTest";
-/** The longest removal: the page loads the home vault, and then deletes the data of the test vault. */
+/** The time that the end of a hold allows for a removal, which can load the home vault. */
 export const REMOVE_SECONDS = 150;
 const MARKER = ".zotlit-test-vault.json";
 
@@ -35,14 +35,15 @@ export async function makeTestVault(device) {
   return home.vault;
 }
 
-/** Returns the name of the vault that it opened again, and nothing when no test vault is there. */
+/** Returns the name of the vault that is open after the removal, or undefined when no test vault is there. */
 export async function removeTestVault(device) {
   const found = await inPage(device, `
     if (await files.exists(marker)) return files.read(marker);
     return JSON.stringify({ unmarked: await files.exists(name) });`);
   if (found.unmarked) throw new Error("the vault " + TEST_VAULT + " has no marker, so this script did not make it: nothing is deleted");
   if (!found.home) return undefined;
-  const home = await open(device, found.home);
+  const now = await waitForPage(device, (state) => state.started, 30);
+  const home = now.id === placeOn(device).id ? await open(device, found.home) : now;
   await inPage(device, `
     const others = (await files.readdir("")).map((each) => id.slice(0, -name.length) + each.name).filter((each) => each.startsWith(id + "-"));
     const mine = (key) => key.startsWith(id + "-") && !others.some((other) => key.startsWith(other + "-"));

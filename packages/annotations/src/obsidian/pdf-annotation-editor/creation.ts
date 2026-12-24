@@ -98,10 +98,12 @@ import {
   cancelCapture,
   captureSelection,
   clearFloating,
+  dropComment,
   dropPendingStroke,
   dropTextDraft,
   endCapture,
   finishTextDraft,
+  hasWords,
   moveCapture,
   openTextDraft,
   refitTextDraft,
@@ -695,11 +697,9 @@ export class MarkCreation implements CreationGestures, Disposable {
       this.#cancelCapture();
       return true;
     }
-    if (floating.kind === "create" && floating.commenting) {
-      update(this.#deps.surface, setCommenting(false));
-      return true;
-    }
     if (floating.kind === "create") {
+      update(this.#deps.surface, dropComment);
+      if (floating.commenting) return true;
       this.#clear();
       this.#deps.readerSelection?.clear();
       return true;
@@ -771,7 +771,7 @@ export class MarkCreation implements CreationGestures, Disposable {
                   : m.pdf_toolbar_highlight(),
               run: commit,
             },
-            onCancel: () => update(this.#deps.surface, setCommenting(false)),
+            onCancel: () => update(this.#deps.surface, dropComment),
           }
         : null,
     });
@@ -1039,8 +1039,7 @@ export class MarkCreation implements CreationGestures, Disposable {
         end: (annotationKey) => {
           if (foreground) {
             this.#writing = false;
-            if (annotationKey !== null && this.#floating().kind === "create")
-              update(surface, setCommenting(false));
+            if (annotationKey !== null) update(surface, dropComment);
             update(surface, setInFlight(false));
             update(surface, cancelCapture);
           }
@@ -1643,9 +1642,6 @@ export class MarkCreation implements CreationGestures, Disposable {
     );
   }
 }
-
-const hasWords = ({ comment }: SelectionDraft): boolean =>
-  comment.trim() !== "";
 
 function sheetStatus(
   capability: EditingCapability,

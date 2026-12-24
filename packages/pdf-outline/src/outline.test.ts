@@ -1,8 +1,8 @@
-import { readFile } from "node:fs/promises";
 import { expect, it } from "vitest";
 
 import type { PageStructureRecord } from "@zotlit/db/pdf-record";
 
+import { MODEL_FILES } from "./__fixtures__/model-files.ts";
 import {
   countedContentsRecord,
   denseRecord,
@@ -12,21 +12,10 @@ import {
 import type { GeneratedEntry } from "./index.ts";
 import { generateOutline, loadOutlineModel } from "./index.ts";
 
-const modelFile = async (name: string): Promise<Uint8Array<ArrayBuffer>> =>
-  new Uint8Array(await readFile(new URL(`../model/${name}`, import.meta.url)));
+const MODEL = loadOutlineModel(MODEL_FILES);
 
-const FILES = {
-  wasm: await modelFile("pageline.wasm"),
-  net: await modelFile("net.bin"),
-  tree: await modelFile("tree.bin"),
-};
-const MODEL = loadOutlineModel(FILES);
-
-function outlineOf(record: PageStructureRecord): GeneratedEntry[] {
-  const steps = generateOutline(record, MODEL);
-  let step = steps.next();
-  while (!step.done) step = steps.next();
-  return step.value;
+function outlineOf(record: PageStructureRecord): Promise<GeneratedEntry[]> {
+  return generateOutline(record, MODEL);
 }
 
 const entry = (
@@ -35,31 +24,34 @@ const entry = (
   level = 1,
 ): GeneratedEntry => ({ title, level, pageIndex, top });
 
-it("keeps the page numbers after a page that is not read", () => {
+it("keeps the page numbers after a page that is not read", async () => {
   const tagged = taggedRecord();
   expect(
-    outlineOf({ ...tagged, pages: [{ status: "failed" }, ...tagged.pages] }),
+    await outlineOf({
+      ...tagged,
+      pages: [{ status: "failed" }, ...tagged.pages],
+    }),
   ).toEqual([entry("A heading that only the tag tells", [1, 740])]);
 });
 
-it("follows the links of a printed table of contents", () => {
-  expect(outlineOf(linkedContentsRecord())).toEqual([
+it("follows the links of a printed table of contents", async () => {
+  expect(await outlineOf(linkedContentsRecord())).toEqual([
     entry("1 First steps", [3, 740]),
     entry("1.1 Tools of the trade", [10, 740], 2),
     entry("2 Further work", [30, 740]),
   ]);
 });
 
-it("counts the pages from 1 when the record has no labels", () => {
+it("counts the pages from 1 when the record has no labels", async () => {
   expect(
-    outlineOf(countedContentsRecord()).filter(
+    (await outlineOf(countedContentsRecord())).filter(
       ({ title }) => title === "Further work",
     ),
   ).toEqual([entry("Further work", [40, 740])]);
 });
 
-it("takes a heading from its structure tag", () => {
-  expect(outlineOf(taggedRecord())).toEqual([
+it("takes a heading from its structure tag", async () => {
+  expect(await outlineOf(taggedRecord())).toEqual([
     entry("A heading that only the tag tells", [0, 740]),
   ]);
 });
@@ -67,8 +59,8 @@ it("takes a heading from its structure tag", () => {
 it.each([
   { lines: 300, blocks: 6 },
   { lines: 1100, blocks: 13 },
-])("reads a page of $lines lines", ({ lines, blocks }) => {
-  expect(outlineOf(denseRecord(lines))).toEqual(
+])("reads a page of $lines lines", async ({ lines, blocks }) => {
+  expect(await outlineOf(denseRecord(lines))).toEqual(
     Array.from({ length: blocks }, (_, index) =>
       entry(`${index + 1}. Block of data`, [0, 760]),
     ),
@@ -78,9 +70,9 @@ it.each([
 it("refuses a model of another width", () => {
   expect(() =>
     loadOutlineModel({
-      ...FILES,
-      net: widerNet(FILES.net),
-      tree: withWidth(FILES.tree, WIDER),
+      ...MODEL_FILES,
+      net: widerNet(MODEL_FILES.net),
+      tree: withWidth(MODEL_FILES.tree, WIDER),
     }),
   ).toThrow("The outline model reads 130 columns, and a line has 124");
 });

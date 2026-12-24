@@ -1,16 +1,11 @@
 import type { PdfTextFile } from "#contract/rpc.ts";
 import { describe, expect, it } from "@effect/vitest";
 import { Context, Effect, Layer } from "effect";
-import {
-  existsSync,
-  mkdtempSync,
-  readFileSync,
-  rmSync,
-  statSync,
-} from "node:fs";
+import { existsSync, mkdtempSync, rmSync, statSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
+import { inflateRawSync } from "node:zlib";
 import { afterAll } from "vitest";
 
 import type { ZoteroWriteDatabase } from "@zotlit/db";
@@ -115,37 +110,6 @@ const NO_PDFS: PdfCounts = {
   unread: 0,
   noText: 0,
   fileMissing: 0,
-};
-
-const modelFile = (name: string) =>
-  new Uint8Array(
-    readFileSync(
-      new URL(import.meta.resolve(`@zotlit/pdf-outline/model/${name}`)),
-    ),
-  );
-
-const outlineModel = () => ({
-  wasm: modelFile("pageline.wasm"),
-  net: modelFile("net.bin"),
-  tree: modelFile("tree.bin"),
-});
-
-const headed = printedRecord([
-  ["Rivers of the north", "A line of other words."],
-  ["The delta is flat."],
-]);
-
-/** A tag names the heading, so that the case does not depend on the weights. */
-const TAGGED = {
-  ...RIVERS,
-  parts: encodeRecord({
-    ...headed,
-    pages: headed.pages.map((page) =>
-      page.status === "read"
-        ? { ...page, tags: [{ role: "H1", parent: null, lines: [0] }] }
-        : page,
-    ),
-  }),
 };
 
 const CITING = {
@@ -384,46 +348,28 @@ describe.skipIf(LIBRARY === null)("the text of the PDFs", () => {
   );
 
   it.effect(
-    "generates the outline of a PDF with no bookmarks one time, after it asks for the model",
+    "gives the record of a PDF with no bookmarks after it is read",
     Effect.fnUntraced(
       function* () {
         const texts = yield* PdfTexts;
         yield* texts.library;
-        const unread = yield* texts.generatedOutline("RVERSPDF");
-        expect(unread).toEqual({ _tag: "Unread" });
+        const unread = yield* texts.unoutlined("RVERSPDF");
+        expect(unread).toBeNull();
 
-        yield* texts.keep(pdf(11, "RVERSPDF", "tagged"), TAGGED);
-        const needed = yield* texts.generatedOutline("RVERSPDF");
-        expect(needed).toEqual({ _tag: "ModelNeeded" });
-
-        yield* texts.loadOutlineModel(outlineModel());
-        const [first, second] = yield* Effect.all(
-          [
-            texts.generatedOutline("RVERSPDF"),
-            texts.generatedOutline("RVERSPDF"),
-          ],
-          { concurrency: "unbounded" },
+        yield* texts.keep(pdf(11, "RVERSPDF", "rivers"), RIVERS);
+        const found = yield* texts.unoutlined("RVERSPDF");
+        expect(found).toMatchObject({ md5: "rivers" });
+        const parts = yield* texts.recordParts(found!.textID);
+        expect(parts.map((part) => inflateRawSync(part).toString())).toEqual(
+          RIVERS.parts,
         );
-        expect(first).toEqual({
-          _tag: "Generated",
-          entries: [
-            {
-              title: "Rivers of the north",
-              level: 1,
-              pageIndex: 0,
-              top: 700.4,
-            },
-            { title: "The delta is flat.", level: 1, pageIndex: 1, top: 700.4 },
-          ],
-        });
-        expect(second).toBe(first);
       },
       Effect.provide(layerWindow(KEYED)),
     ),
   );
 
   it.effect(
-    "asks for no model for a PDF that has bookmarks, or that has no text",
+    "gives no record of a PDF that has bookmarks, or that has no text",
     Effect.fnUntraced(
       function* () {
         const texts = yield* PdfTexts;
@@ -442,10 +388,10 @@ describe.skipIf(LIBRARY === null)("the text of the PDFs", () => {
           textPages: 0,
         });
 
-        const outlined = yield* texts.generatedOutline("RVERSPDF");
-        expect(outlined).toEqual({ _tag: "OwnOutline" });
-        const scan = yield* texts.generatedOutline("LAKESPDF");
-        expect(scan).toEqual({ _tag: "Generated", entries: [] });
+        const outlined = yield* texts.unoutlined("RVERSPDF");
+        expect(outlined).toBeNull();
+        const scan = yield* texts.unoutlined("LAKESPDF");
+        expect(scan).toBeNull();
       },
       Effect.provide(layerWindow(KEYED)),
     ),

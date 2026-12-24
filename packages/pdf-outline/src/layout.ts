@@ -208,15 +208,8 @@ function countRepeats(pages: readonly PageLayout[], pageIndex: number): void {
   }
 }
 
-/** One step reads one page. */
-export function* documentLayout(
-  source: readonly OutlinePage[],
-): Generator<void, DocumentLayout> {
-  const pages: PageLayout[] = [];
-  for (const page of source) {
-    pages.push(pageLayout(page));
-    yield;
-  }
+export function documentLayout(source: readonly OutlinePage[]): DocumentLayout {
+  const pages = source.map(pageLayout);
   const sizes = new Map<number, number>();
   const fonts = new Map<number, number>();
   const edgePages = new Map<string, number>();
@@ -241,7 +234,6 @@ export function* documentLayout(
         .map((number) => number - pageIndex),
     ))
       increment(shifts, shift);
-    yield;
   }
   const bodySize = mostFrequent(sizes);
   const enough = Math.max(2, Math.min(4, 0.3 * pages.length));

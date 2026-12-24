@@ -1,5 +1,10 @@
 import { Effect, FileSystem, Layer } from "effect";
+import pdfOutlineWorker from "virtual:pdf-outline-worker";
 
+import {
+  layerPdfOutliner,
+  PdfOutliner,
+} from "@zotlit/annotations/desktop/pdf-text/outliner.ts";
 import { AccountZotero } from "@zotlit/obsidian-kit/account-zotero.ts";
 import type { ObsidianEnv } from "@zotlit/obsidian-kit/obsidian-env.ts";
 import { Workspace } from "@zotlit/obsidian-kit/obsidian-workspace.ts";
@@ -28,6 +33,11 @@ import { workerClient } from "./services/zotero-reads/worker-client.ts";
 
 export const desktopCapabilities = extendFeature(onlineLibraryCapabilities, {
   services: [
+    serviceGroup(
+      "PdfOutliner",
+      { provides: [PdfOutliner], requires: [ResourcePackPlatform] },
+      layerPdfOutliner(pdfOutlineWorker),
+    ),
     serviceGroup(
       "ReplicaRoot",
       {

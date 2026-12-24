@@ -9,11 +9,10 @@ export {
   readPaperCopies,
 } from "./citing-papers.ts";
 export { labelFromField } from "./page-label.ts";
-export type { StoredText } from "./page-read.ts";
 export {
   storedLabels,
   storedOutline,
-  storedRecord,
+  storedParts,
   storedText,
   textsOfPart,
 } from "./page-read.ts";

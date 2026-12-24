@@ -87,11 +87,11 @@ describe("vault drafts", () => {
     });
   });
 
-  it("writes only a committed value that differs from the stored value", () => {
+  it("writes only a committed value that differs from the value at the start of the edit", () => {
     expect(
       vaultWriteDecision({
         type: "text",
-        current: "before",
+        start: { text: "before", items: [] },
         commit: false,
         draft: { text: "after", items: [] },
       }),
@@ -99,7 +99,7 @@ describe("vault drafts", () => {
     expect(
       vaultWriteDecision({
         type: "text",
-        current: "same",
+        start: { text: "same", items: [] },
         commit: true,
         draft: { text: "same", items: [] },
       }),
@@ -107,7 +107,7 @@ describe("vault drafts", () => {
     expect(
       vaultWriteDecision({
         type: "number",
-        current: null,
+        start: { text: "", items: [] },
         commit: true,
         draft: { text: "not a number", items: [] },
       }),
@@ -115,7 +115,7 @@ describe("vault drafts", () => {
     expect(
       vaultWriteDecision({
         type: "text",
-        current: null,
+        start: { text: "", items: [] },
         commit: true,
         draft: { text: "", items: [] },
       }),
@@ -123,11 +123,25 @@ describe("vault drafts", () => {
     expect(
       vaultWriteDecision({
         type: "text",
-        current: "before",
+        start: { text: "before", items: [] },
         commit: true,
         draft: { text: "after", items: [] },
       }),
     ).toEqual({ changed: true, value: "after" });
+  });
+
+  it("writes nothing when the edit of a list item ends with no change to its text", () => {
+    for (const item of ["Roe\u00a0", ""]) {
+      const start = { text: "", items: ["Doe", item] };
+      expect(
+        vaultWriteDecision({
+          type: "multitext",
+          start,
+          commit: true,
+          draft: { ...start, chip: { at: 1, text: item } },
+        }),
+      ).toEqual({ changed: false });
+    }
   });
 });
 

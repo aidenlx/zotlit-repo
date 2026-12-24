@@ -19,6 +19,7 @@ import { current } from "./reader-surface-model.ts";
 import type { Floating, PopuplessFloating } from "./reader-surface-state.ts";
 import {
   drawsNoPopup,
+  hasWords,
   selectFloatingHead,
   selectCanShowQuestion,
 } from "./reader-surface-state.ts";
@@ -126,7 +127,9 @@ export class MarkPopupHost implements Disposable {
     const docks =
       keyboardCoversMark &&
       this.#popup !== null &&
-      (head.commenting || head.tagging);
+      (head.commenting ||
+        head.tagging ||
+        (floating.kind === "create" && hasWords(floating)));
     const action =
       !anchor && !docks
         ? this.#popup && "hide"
