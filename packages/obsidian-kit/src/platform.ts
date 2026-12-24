@@ -18,7 +18,6 @@ interface InAppBrowser {
 }
 
 export interface AppPage {
-  readonly process?: { readonly versions: { readonly electron?: string } };
   readonly Capacitor?: {
     readonly Plugins?: {
       readonly Browser?: InAppBrowser;
@@ -27,6 +26,10 @@ export interface AppPage {
       };
     };
   };
+}
+
+interface NodePage {
+  readonly process?: { readonly versions: { readonly electron?: string } };
 }
 
 export type ObsidianPlatform = Readonly<
@@ -63,7 +66,7 @@ const ownFacts = {
     );
   },
   electronVersion: (): string | null =>
-    (window as AppPage).process?.versions.electron ?? null,
+    (window as NodePage).process?.versions.electron ?? null,
   userAgentForSupport: (): string => navigator.userAgent,
   inAppBrowser: (page: AppPage): InAppBrowser | undefined =>
     page.Capacitor?.Plugins?.Browser,
