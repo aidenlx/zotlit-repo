@@ -52,6 +52,7 @@ import {
   ItemSearch,
   searchIndexEvent,
 } from "#worker/item-search.ts";
+import { makeReadGate } from "#worker/read-gate.ts";
 import { SEARCH_BUDGET_MIB } from "#worker/replica-driver.ts";
 import {
   findUnits,
@@ -177,6 +178,8 @@ export const layerLocalItemSearch = (
     Effect.gen(function* () {
       const connection = yield* Connection;
       const scope = yield* Scope.Scope;
+      const gate = yield* makeReadGate;
+      const nextBuildStep = Effect.andThen(betweenSlices, gate.turn);
       let config: FileReadsConfig | null = initial;
       let index: LocalIndex | null = null;
       let state: IndexState = { _tag: "Idle" };
@@ -273,7 +276,7 @@ export const layerLocalItemSearch = (
               catch: toDbUnavailable,
             });
             if (written === 0) return;
-            yield* betweenSlices;
+            yield* nextBuildStep;
           }
         }).pipe(
           Effect.catch((error) =>
@@ -314,7 +317,7 @@ export const layerLocalItemSearch = (
                 state.done = Math.min(state.done + written, state.total);
                 if (progressStep(state) !== step) yield* announce;
               }
-              yield* betweenSlices;
+              yield* nextBuildStep;
             }
             if (state._tag === "Building")
               yield* become({
@@ -423,6 +426,7 @@ export const layerLocalItemSearch = (
 
       const onIndex = (search: SearchIndexConfig, databasePath: string) =>
         Effect.gen(function* () {
+          yield* gate.enterBrief;
           const client = yield* connection.borrow;
           const copy = connection.readCopy?.(client) ?? null;
           if (copy === null)

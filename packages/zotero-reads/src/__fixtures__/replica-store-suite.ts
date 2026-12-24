@@ -46,7 +46,6 @@ export interface ReplicaStoreSuite {
 
 const [FILE, BUILD_FILE] = REPLICA_FILES;
 
-const HOLD_BACK = "20 millis";
 const MARKER = "marker-of-the-open-apply";
 
 interface Faults {
@@ -185,7 +184,6 @@ export function describeReplicaStore(
           state: "ready",
           error: null,
         }),
-        holdBack: HOLD_BACK,
         sliceMillis: 0,
         ...rest,
       });
@@ -305,45 +303,41 @@ export function describeReplicaStore(
       );
 
       it.effect(
-        "revokes a yielding borrow after the hold-back and begins the apply once it is released, with new borrows held back",
+        "lets the borrow that an apply waits for borrow again, revokes a later one, and holds new borrows back until the commit",
         () =>
           Effect.gen(function* () {
             const { store, read } = yield* openStore();
             const pin = yield* Scope.make();
-            const { revoked } = yield* Scope.provide(store.borrowYielding, pin);
-            const notice = yield* Effect.forkChild(revoked, {
-              startImmediately: true,
-            });
-            let began = false;
+            yield* Scope.provide(store.borrowYielding, pin);
             const applying = yield* Effect.forkChild(
-              store.apply({
-                steps: (db) => {
-                  began = true;
-                  return inserts(["late"])(db);
-                },
-                visible: () => true,
-              }),
+              store.apply({ steps: inserts(["late"]), visible: () => true }),
               { startImmediately: true },
             );
-            yield* TestClock.adjust("19 millis");
-            expect(notice.pollUnsafe()).toBeUndefined();
-            yield* TestClock.adjust("1 millis");
-            yield* Fiber.join(notice);
+            const nested = yield* Effect.scoped(
+              Effect.map(store.borrowBrief, (db) => notes(db)),
+            );
+            expect(nested).toEqual([]);
+            const later = yield* Scope.make();
+            const { revoked } = yield* Scope.provide(
+              store.borrowYielding,
+              later,
+            );
+            yield* Scope.close(pin, Exit.void);
+            yield* revoked;
             const held = yield* Effect.forkChild(read(notes), {
               startImmediately: true,
             });
-            expect(began).toBe(false);
+            yield* Effect.yieldNow;
             expect(held.pollUnsafe()).toBeUndefined();
-            yield* Scope.close(pin, Exit.void);
+            yield* Scope.close(later, Exit.void);
             yield* Fiber.join(applying);
-            expect(began).toBe(true);
             const heldResult = yield* Fiber.join(held);
             expect(heldResult).toEqual(["late"]);
           }).pipe(Effect.scoped),
       );
 
       it.effect(
-        "begins an apply only when no borrow is held, and holds new borrows back while it waits",
+        "begins an apply only when no borrow is held, and answers new borrows while the window holds one",
         () =>
           Effect.gen(function* () {
             const { store, read } = yield* openStore();
@@ -361,11 +355,8 @@ export function describeReplicaStore(
               { startImmediately: true },
             );
             expect(store.report().waitingForReaders).toBe(true);
-            const held = yield* Effect.forkChild(read(notes), {
-              startImmediately: true,
-            });
-            expect(held.pollUnsafe()).toBeUndefined();
-            yield* TestClock.adjust("1 second");
+            const during = yield* read(notes);
+            expect(during).toEqual([]);
             expect(began).toBe(false);
             expect(notes(pinned)).toEqual([]);
             yield* Scope.close(pin, Exit.void);
@@ -373,7 +364,6 @@ export function describeReplicaStore(
             expect(began).toBe(true);
             const appliedNotes = yield* read(notes);
             expect(appliedNotes).toEqual(["late"]);
-            yield* Fiber.join(held);
           }).pipe(Effect.scoped),
       );
 
@@ -646,7 +636,7 @@ export function describeReplicaStore(
       );
 
       it.effect(
-        "admits no new borrow after a failed staging rollback until the recovery ends, also once the hold-back has passed",
+        "admits no new borrow after a failed staging rollback until the recovery ends",
         () =>
           Effect.gen(function* () {
             const faults: Faults = { failing: false, opens: 0 };
@@ -665,7 +655,6 @@ export function describeReplicaStore(
               }),
             ).toThrow("the second write failed");
             faults.stageRollbackFails = false;
-            yield* TestClock.adjust("1 second");
             const late = yield* Effect.forkChild(read(notes), {
               startImmediately: true,
             });
@@ -1526,6 +1515,31 @@ export function describeReplicaStore(
     );
 
     it.effect(
+      "ends an index build that waits for a reader while the replica is removed",
+      () =>
+        Effect.gen(function* () {
+          const place = yield* Effect.promise(() => suite.place());
+          const driver = yield* Effect.promise(() => place.driver());
+          const base: ReplicaDriver = { ...driver };
+          const { store } = yield* openStore({ place, base });
+          Object.assign(base, { fullText: { tokenizerVersion: 1 } });
+          const pin = yield* Scope.make();
+          yield* Scope.provide(store.borrow, pin);
+          const removing = yield* Effect.forkChild(store.remove(), {
+            startImmediately: true,
+          });
+          const building = yield* Effect.forkChild(store.buildIndex, {
+            startImmediately: true,
+          });
+          yield* TestClock.adjust("1 millis");
+          yield* Scope.close(pin, Exit.void);
+          yield* Fiber.join(removing);
+          yield* Fiber.join(building);
+          expect(store.report().state).toBe("closed");
+        }).pipe(Effect.scoped),
+    );
+
+    it.effect(
       "removes the journal and WAL files that a closed replica left",
       () =>
         Effect.gen(function* () {
@@ -1600,34 +1614,6 @@ export function describeReplicaStore(
               applyMillis: 40,
               closedMillis: 45,
             });
-          }).pipe(Effect.scoped),
-      );
-
-      it.effect(
-        "counts the drain of a short borrow in the time that the gate stays closed, and leaves out a borrow longer than the hold-back",
-        () =>
-          Effect.gen(function* () {
-            const { store } = yield* openStore({
-              betweenSlices: Effect.sleep("10 millis"),
-            });
-            const pinnedApply = (held: `${number} millis`) =>
-              Effect.gen(function* () {
-                const pin = yield* Scope.make();
-                yield* Scope.provide(store.borrow, pin);
-                const applying = yield* Effect.forkChild(
-                  store.apply({ steps: inserts(["e"]), visible: () => true }),
-                  { startImmediately: true },
-                );
-                yield* TestClock.adjust(held);
-                yield* Scope.close(pin, Exit.void);
-                yield* TestClock.adjust("20 millis");
-                yield* Fiber.join(applying);
-                return store.report().lastApply!.closedMillis;
-              });
-            const pinnedApplyResult = yield* pinnedApply("15 millis");
-            expect(pinnedApplyResult).toBe(35);
-            const longHoldClosed = yield* pinnedApply("35 millis");
-            expect(longHoldClosed).toBe(20);
           }).pipe(Effect.scoped),
       );
 

@@ -23,12 +23,11 @@ import { CHILD_ITEM_TYPES } from "#lib/item-types.ts";
 
 export const UNIT_INDEX_VERSION = 1;
 
-// A step stops the engine, and the build takes one step before each read of a search
-// (29 reads for the median search of the Search View). So the length of a step sets
-// how long a search waits while the index is built. Measured at 100,000 papers on the
-// SQLite Engine on a Mac: with 512 items, a build takes 4 % fewer instructions, but
-// the p95 of a step goes from 65 to 124 ms and the median wait in the Search View from
-// 0.5 to 1.0 s. With 128, a build takes 23 % more instructions.
+// A step stops the engine, and a search that comes in a step waits for its end. So the
+// length of a step sets how long a search waits while the index is built. Measured at
+// 100,000 papers on the SQLite Engine on a Mac: with 512 items, a build takes 4 % fewer
+// instructions, but the p95 of a step goes from 65 to 124 ms. With 128, a build takes
+// 23 % more instructions.
 export const UNIT_RANGE = 256;
 
 // A step holds more pending terms than a sync and takes the memory for them from

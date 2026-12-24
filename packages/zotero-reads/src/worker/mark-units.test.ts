@@ -402,6 +402,7 @@ const connectionOf = (
   Layer.succeed(Connection)(
     stubService<Connection["Service"]>("Connection", {
       borrow,
+      borrowBrief: borrow,
       searchIndex: state && {
         state: Effect.succeed(state),
         changes: Stream.empty,

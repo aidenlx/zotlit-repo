@@ -5,7 +5,6 @@ import type {
   WebSyncProblem,
   WebSyncStatus,
 } from "#contract/web-worker-rpc.ts";
-import type { Duration } from "effect";
 import {
   Clock,
   Deferred,
@@ -96,7 +95,6 @@ export interface ReplicaStoreOptions {
   readonly driver: Effect.Effect<ReplicaDriver, DbUnavailable>;
   readonly readable: SubscriptionRef.SubscriptionRef<Readable>;
   readonly onUnavailable?: (problem: WebSyncProblem) => Effect.Effect<void>;
-  readonly holdBack?: Duration.Input;
   readonly sliceMillis?: number;
   readonly betweenSlices?: Effect.Effect<void>;
   readonly observer?: ReplicaObserver;
@@ -157,6 +155,11 @@ export interface ReplicaRebuild {
 export interface ReplicaStore {
   readonly open: Effect.Effect<boolean, WebSyncProblem>;
   readonly borrow: Effect.Effect<ZoteroDatabase, DbUnavailable, Scope.Scope>;
+  readonly borrowBrief: Effect.Effect<
+    ZoteroDatabase,
+    DbUnavailable,
+    Scope.Scope
+  >;
   readonly borrowYielding: Effect.Effect<
     YieldingBorrow,
     DbUnavailable,
@@ -449,7 +452,7 @@ export const makeReplicaStore = Effect.fnUntraced(function* (
   const onUnavailable = options.onUnavailable ?? (() => Effect.void);
   const sliceMillis = options.sliceMillis ?? APPLY_SLICE_MILLIS;
   const betweenSlices = options.betweenSlices ?? Effect.yieldNow;
-  const gate = yield* makeReadGate(options.holdBack);
+  const gate = yield* makeReadGate;
   const runFork = yield* FiberSet.makeRuntime();
   let fileGeneration = 0;
   const clientGenerations = new WeakMap<ZoteroDatabase, number>();
@@ -786,7 +789,6 @@ export const makeReplicaStore = Effect.fnUntraced(function* (
         }
       }),
     );
-  const admission = admitThrough(gate.enter);
 
   const writeOn = <A>(
     writer: ReplicaHandle,
@@ -842,6 +844,8 @@ export const makeReplicaStore = Effect.fnUntraced(function* (
   const serving = (handle: ReplicaHandle) =>
     state.phase._tag === "Open" && state.phase.handle === handle;
 
+  const nextBuildStep = Effect.andThen(betweenSlices, gate.turn);
+
   const buildItems = (handle: ReplicaHandle, tokenizerVersion: number) =>
     Effect.gen(function* () {
       const started = yield* storage(
@@ -859,7 +863,7 @@ export const makeReplicaStore = Effect.fnUntraced(function* (
         );
         if (!cleared) break;
         steps++;
-        yield* betweenSlices;
+        yield* nextBuildStep;
       }
       for (;;) {
         if (!serving(handle)) return null;
@@ -869,7 +873,7 @@ export const makeReplicaStore = Effect.fnUntraced(function* (
         );
         if (!queued) break;
         steps++;
-        yield* betweenSlices;
+        yield* nextBuildStep;
       }
       const progress = yield* storage(
         "The replica could not count its item index",
@@ -895,7 +899,7 @@ export const makeReplicaStore = Effect.fnUntraced(function* (
         if (progressStep({ done, total }) !== before)
           yield* setSearch({ _tag: "Building", done, total });
         steps++;
-        yield* betweenSlices;
+        yield* nextBuildStep;
       }
       yield* storage("The replica could not finish its item index", () =>
         stage(finishReplicaSearchIndex),
@@ -922,6 +926,8 @@ export const makeReplicaStore = Effect.fnUntraced(function* (
       return;
     const { handle } = phase;
     const { tokenizerVersion } = fullText;
+    yield* gate.turn;
+    if (!serving(handle)) return;
     yield* storage("The replica could not create its unit index", () =>
       stage((db) => {
         if (!isUnitIndexCurrent(db, tokenizerVersion))
@@ -940,7 +946,7 @@ export const makeReplicaStore = Effect.fnUntraced(function* (
       if (written === 0) break;
       if (ranges === 0) yield* unitsUpdating(true);
       ranges++;
-      yield* betweenSlices;
+      yield* nextBuildStep;
     }
     indexComplete = handle;
     if (items + ranges === 0) return;
@@ -1343,7 +1349,8 @@ export const makeReplicaStore = Effect.fnUntraced(function* (
 
   return {
     open,
-    borrow: Effect.andThen(admission, clients.borrow),
+    borrow: Effect.andThen(admitThrough(gate.enter), clients.borrow),
+    borrowBrief: Effect.andThen(admitThrough(gate.enterBrief), clients.borrow),
     borrowYielding: Effect.gen(function* () {
       const revoke = yield* admitThrough(gate.enterYielding);
       return { client: yield* clients.borrow, revoked: Deferred.await(revoke) };

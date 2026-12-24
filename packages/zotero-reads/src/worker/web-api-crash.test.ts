@@ -164,7 +164,6 @@ const boot = (
     const scope = yield* Scope.make();
     const context = yield* Layer.buildWithScope(
       memoryWebApiSource(api, {
-        holdBack: "50 millis",
         engine,
         initial: webApiConfig(key, {
           zoteroLocale,
@@ -310,7 +309,6 @@ it.effect(
       const scope = yield* Scope.make();
       const context = yield* Layer.buildWithScope(
         memoryWebApiSource(state.api, {
-          holdBack: "50 millis",
           engine: state.engine,
           initial: webApiConfig(state.api.key, { consentedUserID: undefined }),
         }),
@@ -368,7 +366,6 @@ describe("a switch to another account", () => {
         memoryWebApiSource(
           { ...api, fetch: two.fetch },
           {
-            holdBack: "50 millis",
             engine: Effect.succeed(two.sqlite),
             initial: webApiConfig(api.key, {
               zoteroLocale,
@@ -526,7 +523,6 @@ describe("a language rebuild stopped inside its close", () => {
             const scope = yield* Scope.make();
             const context = yield* Layer.buildWithScope(
               memoryWebApiSource(api, {
-                holdBack: "50 millis",
                 driver: Effect.sync(driver),
                 initial: webApiConfig(api.key, {
                   zoteroLocale,
@@ -728,7 +724,6 @@ describe("a first build stopped after each commit of its close (D38)", () => {
       const scope = yield* Scope.make();
       const context = yield* Layer.buildWithScope(
         memoryWebApiSource(api, {
-          holdBack: "50 millis",
           driver: Effect.succeed(
             wasmReplicaDriver(sqlite, { tokenizerVersion: 1 }),
           ),

@@ -1,217 +1,213 @@
 import { it } from "@effect/vitest";
-import { Deferred, Effect, Exit, Fiber, Option, Scope } from "effect";
+import { Deferred, Effect, Exit, Fiber, Scope } from "effect";
 import { TestClock } from "effect/testing";
 import { describe, expect } from "vitest";
 
-import { makeReadGate } from "./read-gate.ts";
+import type { ReaderKind } from "./read-gate.ts";
+import { makeReadGate, nextTurn } from "./read-gate.ts";
 
 const started = { startImmediately: true } as const;
 
-const hold = (gate: Effect.Success<ReturnType<typeof makeReadGate>>) =>
+type Gate = Effect.Success<typeof makeReadGate>;
+
+const hold = <A>(enter: Effect.Effect<A, never, Scope.Scope>) =>
   Effect.gen(function* () {
     const scope = yield* Scope.make();
-    yield* Scope.provide(gate.enter, scope);
-    return scope;
+    const entered = yield* Scope.provide(enter, scope);
+    return { entered, leave: Scope.close(scope, Exit.void) };
   });
+
+/** The test clock lets each fiber run until it waits. */
+const settled = TestClock.adjust("1 millis");
+
+const writing = (gate: Gate, order: string[]) =>
+  gate
+    .exclusive(Effect.sync(() => order.push("apply")))
+    .pipe(Effect.forkChild(started));
+
+const reading = (gate: Gate, order: string[], name: string) =>
+  Effect.scoped(
+    Effect.andThen(
+      gate.enterBrief,
+      Effect.sync(() => order.push(name)),
+    ),
+  ).pipe(Effect.forkChild(started));
+
+describe("who runs next", () => {
+  const present = (...readers: [number, ReaderKind][]) => new Map(readers);
+
+  it.each([
+    {
+      name: "a reader that was in finishes first",
+      readers: present([1, "brief"], [2, "yielding"]),
+      asked: [1],
+      next: "readers",
+    },
+    {
+      name: "a writer runs when nobody is in",
+      readers: present(),
+      asked: [1],
+      next: "writer",
+    },
+    {
+      name: "readers that came later and leave by themselves do not stop a writer",
+      readers: present([2, "brief"], [3, "yielding"]),
+      asked: [1],
+      next: "close",
+    },
+    {
+      name: "the gate stays open for a later reader that waits for the window",
+      readers: present([2, "held"], [3, "yielding"]),
+      asked: [1],
+      next: "ask-again",
+    },
+  ])("$name", ({ readers, asked, next }) => {
+    expect(nextTurn(readers, new Set(asked))).toBe(next);
+  });
+});
 
 describe("the read gate", () => {
   it.effect(
-    "tells the exclusive step how long the gate has been closed: with the drain of a short reader, and without a reader held past the hold-back",
+    "gives readers that follow each other with no gap at most one step inside each, and still ends the steps",
     () =>
       Effect.gen(function* () {
-        const gate = yield* makeReadGate("1 second");
-        const closedFor = (held: `${number} millis`) =>
-          Effect.gen(function* () {
-            const reader = yield* hold(gate);
-            const running = yield* Deferred.make<void>();
-            const writer = yield* gate
-              .exclusiveTimed((closedMillis) =>
-                Effect.andThen(
-                  Deferred.succeed(running, undefined),
-                  Effect.andThen(
-                    Effect.sleep("10 millis"),
-                    Effect.sync(closedMillis),
-                  ),
-                ),
-              )
-              .pipe(Effect.forkChild(started));
-            expect(gate.waiting()).toBe(true);
-            yield* TestClock.adjust(held);
-            yield* Scope.close(reader, Exit.void);
-            yield* Deferred.await(running);
-            yield* TestClock.adjust("10 millis");
-            return yield* Fiber.join(writer);
-          });
-        const closed = yield* closedFor("300 millis");
-        expect(closed).toBe(310);
-        const longHoldClosed = yield* closedFor("1500 millis");
-        expect(longHoldClosed).toBe(10);
-      }),
-  );
-
-  it.effect("runs the exclusive step at once when no reader holds it", () =>
-    Effect.gen(function* () {
-      const gate = yield* makeReadGate("1 second");
-      const exclusive = yield* gate.exclusive(Effect.succeed("ran"));
-      expect(exclusive).toBe("ran");
-    }),
-  );
-
-  it.effect("waits for a held reader, and runs when that reader leaves", () =>
-    Effect.gen(function* () {
-      const gate = yield* makeReadGate("1 second");
-      const reader = yield* hold(gate);
-      const ran = yield* Deferred.make<void>();
-      const writer = yield* gate
-        .exclusive(Deferred.succeed(ran, undefined))
-        .pipe(Effect.forkChild(started));
-      expect(gate.waiting()).toBe(true);
-      const isDone = yield* Deferred.isDone(ran);
-      expect(isDone).toBe(false);
-      yield* TestClock.adjust("10 seconds");
-      yield* Effect.scoped(gate.enter);
-      const ranAfterEnter = yield* Deferred.isDone(ran);
-      expect(ranAfterEnter).toBe(false);
-      yield* Scope.close(reader, Exit.void);
-      yield* Fiber.join(writer);
-      const ranAfterRelease = yield* Deferred.isDone(ran);
-      expect(ranAfterRelease).toBe(true);
-      expect(gate.waiting()).toBe(false);
-    }),
-  );
-
-  it.effect(
-    "holds a new reader back while the exclusive step waits, then lets it in after the step",
-    () =>
-      Effect.gen(function* () {
-        const gate = yield* makeReadGate("1 second");
-        const first = yield* hold(gate);
-        const order: string[] = [];
-        const writer = yield* gate
-          .exclusive(Effect.sync(() => order.push("apply")))
-          .pipe(Effect.forkChild(started));
-        const late = yield* Effect.scoped(
-          Effect.andThen(
-            gate.enter,
-            Effect.sync(() => order.push("late read")),
-          ),
-        ).pipe(Effect.forkChild(started));
-        expect(order).toEqual([]);
-        yield* Scope.close(first, Exit.void);
-        yield* Fiber.join(writer);
-        yield* Fiber.join(late);
-        expect(order).toEqual(["apply", "late read"]);
-      }),
-  );
-
-  it.effect(
-    "lets readers in again after the hold-back while a long reader holds it, and runs once the long reader leaves",
-    () =>
-      Effect.gen(function* () {
-        const gate = yield* makeReadGate("1 second");
-        const pinned = yield* hold(gate);
-        const order: string[] = [];
-        const writer = yield* gate
-          .exclusive(Effect.sync(() => order.push("apply")))
-          .pipe(Effect.forkChild(started));
-        const reader = yield* Effect.scoped(
-          Effect.andThen(
-            gate.enter,
-            Effect.sync(() => order.push("read")),
-          ),
-        ).pipe(Effect.forkChild(started));
-        expect(order).toEqual([]);
-        yield* TestClock.adjust("1 second");
-        yield* Fiber.join(reader);
-        expect(order).toEqual(["read"]);
-        yield* Scope.close(pinned, Exit.void);
-        yield* Fiber.join(writer);
-        expect(order).toEqual(["read", "apply"]);
-      }),
-  );
-
-  it.effect(
-    "is not starved by a steady stream of reads that are each shorter than the hold-back",
-    () =>
-      Effect.gen(function* () {
-        const gate = yield* makeReadGate("1 second");
-        let reads = 0;
-        const entered = yield* Deferred.make<void>();
-        const stream = Effect.forever(
-          Effect.scoped(
-            Effect.andThen(
-              gate.enter,
-              Effect.andThen(
-                Effect.sleep("200 millis"),
-                Effect.sync(() => {
-                  reads++;
-                }),
-              ),
-            ),
-          ).pipe(Effect.forkChild, Effect.andThen(Effect.sleep("100 millis"))),
-        ).pipe(Effect.forkChild);
-        const streams = yield* Effect.all([stream, stream, stream], {
-          concurrency: 1,
-        });
-        yield* TestClock.adjust("1 second");
-        const writer = yield* gate
-          .exclusive(Deferred.succeed(entered, undefined))
-          .pipe(Effect.forkChild);
-        const waited = yield* Deferred.await(entered).pipe(
-          Effect.timeoutOption("300 millis"),
-          Effect.forkChild({ startImmediately: true }),
+        const gate = yield* makeReadGate;
+        let steps = 0;
+        const inside: number[] = [];
+        const building = yield* Effect.gen(function* () {
+          while (steps < 10) {
+            yield* gate.turn;
+            steps++;
+          }
+        }).pipe(Effect.forkChild);
+        const nextReader: Effect.Effect<void> = Effect.gen(function* () {
+          yield* gate.enterBrief;
+          const before = steps;
+          for (const _read of Array.from({ length: 30 }))
+            yield* Effect.yieldNow;
+          const next = yield* Effect.forkChild(nextReader, started);
+          inside.push(steps - before);
+          return next;
+        }).pipe(
+          Effect.scoped,
+          Effect.flatMap((next) => Fiber.join(next)),
         );
-        yield* TestClock.adjust("300 millis");
-        const waitedResult = yield* Fiber.join(waited);
-        expect(Option.isSome(waitedResult)).toBe(true);
-        yield* Fiber.join(writer);
-        const before = reads;
-        yield* TestClock.adjust("1 second");
-        expect(reads).toBeGreaterThan(before);
-        yield* Effect.forEach(streams, (fiber) => Fiber.interrupt(fiber), {
-          concurrency: 1,
-        });
+        const readers = yield* Effect.forkChild(nextReader, started);
+        yield* Fiber.join(building);
+        yield* Fiber.interrupt(readers);
+        expect(inside.length).toBeGreaterThan(5);
+        expect(Math.max(...inside)).toBe(1);
       }),
   );
 
   it.effect(
-    "lets a reader that borrows again inside its borrow finish after the hold-back, and runs after it",
+    "lets a started reader borrow again while a writer waits, then runs the writer",
     () =>
       Effect.gen(function* () {
-        const gate = yield* makeReadGate("1 second");
-        const outer = yield* Deferred.make<void>();
+        const gate = yield* makeReadGate;
         const order: string[] = [];
-        const nested = yield* Effect.scoped(
-          Effect.gen(function* () {
-            yield* gate.enter;
-            yield* Deferred.await(outer);
-            yield* Effect.scoped(gate.enter);
-            order.push("nested read");
-          }),
-        ).pipe(Effect.forkChild(started));
-        const writer = yield* gate
-          .exclusive(Effect.sync(() => order.push("apply")))
-          .pipe(Effect.forkChild(started));
-        yield* Deferred.succeed(outer, undefined);
-        expect(order).toEqual([]);
-        yield* TestClock.adjust("1 second");
+        const outer = yield* hold(gate.enterYielding);
+        const writer = yield* writing(gate, order);
+        const nested = yield* reading(gate, order, "nested read");
         yield* Fiber.join(nested);
+        expect(gate.waiting()).toBe(true);
+        yield* outer.leave;
         yield* Fiber.join(writer);
         expect(order).toEqual(["nested read", "apply"]);
+        expect(Deferred.isDoneUnsafe(outer.entered)).toBe(false);
       }),
   );
 
-  it.effect("opens again when the waiting step is interrupted", () =>
+  it.effect(
+    "revokes a later reader and holds new ones back once the started ones have left",
+    () =>
+      Effect.gen(function* () {
+        const gate = yield* makeReadGate;
+        const order: string[] = [];
+        const first = yield* hold(gate.enterBrief);
+        const writer = yield* writing(gate, order);
+        const later = yield* hold(gate.enterYielding);
+        yield* first.leave;
+        yield* Deferred.await(later.entered);
+        const waiting = yield* reading(gate, order, "new read");
+        yield* settled;
+        expect(order).toEqual([]);
+        yield* later.leave;
+        yield* Fiber.join(writer);
+        yield* Fiber.join(waiting);
+        expect(order).toEqual(["apply", "new read"]);
+      }),
+  );
+
+  it.effect(
+    "keeps the gate open for a reader that waits for the window, and tells the writer that it is blocked",
+    () =>
+      Effect.gen(function* () {
+        const gate = yield* makeReadGate;
+        const order: string[] = [];
+        const pinned = yield* hold(gate.enter);
+        const writer = yield* gate
+          .exclusive(
+            Effect.sync(() => order.push("apply")),
+            () => order.push("blocked"),
+          )
+          .pipe(Effect.forkChild(started));
+        const read = yield* reading(gate, order, "read");
+        yield* Fiber.join(read);
+        yield* pinned.leave;
+        yield* Fiber.join(writer);
+        expect(order).toEqual(["blocked", "read", "apply"]);
+      }),
+  );
+
+  it.effect(
+    "counts the closed time from the moment that new readers wait",
+    () =>
+      Effect.gen(function* () {
+        const gate = yield* makeReadGate;
+        const first = yield* hold(gate.enterBrief);
+        const writer = yield* gate
+          .exclusiveTimed((closedMillis) =>
+            Effect.andThen(
+              Effect.sleep("10 millis"),
+              Effect.sync(closedMillis),
+            ),
+          )
+          .pipe(Effect.forkChild(started));
+        yield* TestClock.adjust("300 millis");
+        yield* first.leave;
+        yield* settled;
+        yield* TestClock.adjust("10 millis");
+        const closed = yield* Fiber.join(writer);
+        expect(closed).toBe(10);
+      }),
+  );
+
+  it.effect("lets readers in again after a step that fails", () =>
     Effect.gen(function* () {
-      const gate = yield* makeReadGate("1 second");
-      const pinned = yield* hold(gate);
-      const writer = yield* gate
+      const gate = yield* makeReadGate;
+      const exit = yield* Effect.exit(gate.exclusive(Effect.fail("full")));
+      expect(Exit.isFailure(exit)).toBe(true);
+      yield* Effect.scoped(gate.enter);
+    }),
+  );
+
+  it.effect("goes on when a reader is cancelled, and when a writer is", () =>
+    Effect.gen(function* () {
+      const gate = yield* makeReadGate;
+      const reader = yield* Effect.scoped(
+        Effect.andThen(gate.enterBrief, Effect.never),
+      ).pipe(Effect.forkChild(started));
+      const cancelled = yield* gate
         .exclusive(Effect.void)
         .pipe(Effect.forkChild(started));
-      yield* Fiber.interrupt(writer);
+      const step = yield* gate.turn.pipe(Effect.forkChild(started));
+      yield* settled;
+      yield* Fiber.interrupt(cancelled);
       expect(gate.waiting()).toBe(false);
+      yield* Fiber.interrupt(reader);
+      yield* Fiber.join(step);
       yield* Effect.scoped(gate.enter);
-      yield* Scope.close(pinned, Exit.void);
     }),
   );
 });

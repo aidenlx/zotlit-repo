@@ -47,6 +47,12 @@ export class Connection extends Context.Service<
   Connection,
   {
     readonly borrow: Effect.Effect<ZoteroDatabase, DbUnavailable, Scope.Scope>;
+    /** A borrow that ends by itself: its reader never waits for the window. */
+    readonly borrowBrief?: Effect.Effect<
+      ZoteroDatabase,
+      DbUnavailable,
+      Scope.Scope
+    >;
     readonly borrowYielding?: Effect.Effect<
       YieldingBorrow,
       DbUnavailable,

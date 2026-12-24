@@ -196,6 +196,7 @@ export const layerFullTextItemSearch = (
   Layer.effect(ItemSearch)(
     Effect.gen(function* () {
       const connection = yield* Connection;
+      const borrow = connection.borrowBrief ?? connection.borrow;
       const index = connection.searchIndex;
       const state = index?.state ?? Effect.succeed(READY);
       const onIndex = <A>(
@@ -214,7 +215,7 @@ export const layerFullTextItemSearch = (
           if (items._tag === "Unavailable" && !incomplete)
             return unavailable(items);
           return yield* Effect.scoped(
-            Effect.flatMap(connection.borrow, (client) =>
+            Effect.flatMap(borrow, (client) =>
               use((f) => read(client, f), items, incomplete),
             ),
           );
@@ -238,7 +239,7 @@ export const layerFullTextItemSearch = (
         ) {
           return yield* Effect.scoped(
             Effect.gen(function* () {
-              const client = yield* connection.borrow;
+              const client = yield* borrow;
               const stateResult = yield* state;
               const refused = unanswered(stateResult);
               if (refused !== null) return yield* refused;
