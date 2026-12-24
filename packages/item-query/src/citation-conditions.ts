@@ -49,6 +49,17 @@ export interface CitationValue extends Pick<
   "unknown" | "unread" | "titles"
 > {
   readonly keys: readonly string[];
+  /** The indexed keys of the papers that the value names. */
+  readonly papers: readonly string[];
+}
+
+/** A `cites` or `citedby` condition without - whose value names a paper. */
+export interface CitationTerm {
+  readonly key: CitationKey;
+  /** By their indexed keys: libraries can have one citation key each for a paper. */
+  readonly papers: readonly string[];
+  /** The title of the paper, or the value for a paper with no title. */
+  readonly name: string;
 }
 
 export interface CitationValues {
@@ -115,6 +126,7 @@ export const readCitationValues = Effect.fnUntraced(function* (
       const titles = new Set(papers.flatMap(({ title }) => title ?? []));
       return {
         keys: [...new Set(foundOf(name, folded).flat())],
+        papers: papers.map(({ indexedKey }) => indexedKey),
         ...(papers.length === 0 && { unknown: true }),
         ...(unread && { unread }),
         ...(titles.size > 0 && { titles: [...titles] }),

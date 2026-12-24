@@ -43,7 +43,11 @@ import type {
   TargetLibrary,
 } from "./request.ts";
 import { planRequest } from "./request.ts";
-import { markWithoutRows, searchAnswer } from "./search-conditions.ts";
+import {
+  citationTerms,
+  markWithoutRows,
+  searchAnswer,
+} from "./search-conditions.ts";
 import { readSearchSet } from "./search-set.ts";
 import { OTHER_MATCHES_SHOWN } from "./shown-hits.ts";
 import { ItemQueryTuning } from "./tuning.ts";
@@ -367,6 +371,7 @@ function consumeDatasetQuery<A, E, R>(
     const vocabulary = sources.searchVocabulary(request.libraries);
     const paperOf = plan.search?.paperOf ?? null;
     const eachCopy = request.copies === "each";
+    const terms = plan.search ? citationTerms(plan.search) : [];
     return yield* consumeDataset(
       {
         ...run,
@@ -424,9 +429,11 @@ function consumeDatasetQuery<A, E, R>(
       },
       (summary) =>
         Effect.flatMap(markWithoutRows(summary, vocabulary), (answer) => {
-          const begun = begin(
-            eachCopy && paperOf ? { ...answer, paperOf } : answer,
-          );
+          const begun = begin({
+            ...answer,
+            ...(eachCopy && paperOf && { paperOf }),
+            ...(terms.length > 0 && { citationTerms: terms }),
+          });
           return work?.uncounted?.(begun) ?? begun;
         }),
     );
