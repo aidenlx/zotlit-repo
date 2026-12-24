@@ -3,7 +3,6 @@ import { describe, expect, it } from "vitest";
 import {
   manifestSourceErrors,
   parseManifest,
-  parseMinElectronVersion,
   parseMobileFloor,
 } from "./obsidian-manifest.ts";
 
@@ -15,20 +14,18 @@ const pkg = {
     id: "zotlit",
     name: "ZotLit",
     minAppVersion: "1.15.1",
-    minElectronVersion: "43.0.0",
     mobileFloor: { androidWebView: "149", ios: "26.2" },
     isDesktopOnly: false,
   },
 };
 
 describe("obsidian manifest", () => {
-  it("reads the manifest, the Electron floor and the mobile floor", () => {
+  it("reads the manifest and the mobile floor", () => {
     expect(parseManifest(pkg)).toMatchObject({
       id: "zotlit",
       version: "2.3.0",
       isDesktopOnly: false,
     });
-    expect(parseMinElectronVersion(pkg)).toBe("43.0.0");
     expect(parseMobileFloor(pkg)).toEqual({
       androidWebView: "149",
       ios: "26.2",

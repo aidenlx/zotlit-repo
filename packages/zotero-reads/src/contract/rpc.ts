@@ -720,6 +720,28 @@ export const PdfPagesRequestSchema = Schema.Struct({
 });
 export type PdfPagesRequest = typeof PdfPagesRequestSchema.Type;
 
+const CitingPaperCountsSchema = Schema.Struct({
+  /** By the key of the cited paper. A paper with none has no entry. */
+  counts: Schema.ReadonlyMap(Schema.String, Schema.Int),
+  /** False while a PDF waits for its text, or for the search for citations in it. */
+  settled: Schema.Boolean,
+});
+export type CitingPaperCounts = typeof CitingPaperCountsSchema.Type;
+
+const CitingPaperSchema = Schema.Struct({
+  indexedKey: Schema.String,
+  title: Schema.String,
+  attachmentKey: Schema.String,
+  pageIndex: Schema.Int,
+  pageLabel: Schema.NullOr(Schema.String),
+  /** The part of the page around the reference, with the words that name the cited paper as its range. */
+  text: Schema.Struct({
+    text: Schema.String,
+    ranges: Schema.Array(Schema.Tuple([Schema.Int, Schema.Int])),
+  }),
+});
+export type CitingPaper = typeof CitingPaperSchema.Type;
+
 export class ZoteroReads extends RpcGroup.make(
   Rpc.make("CancelItemQuery", {
     payload: { id: Schema.String, ...snapshot },
@@ -954,6 +976,21 @@ export class ZoteroReads extends RpcGroup.make(
   Rpc.make("PdfPageTexts", {
     payload: PdfPagesRequestSchema,
     success: Schema.Array(Schema.String),
+    error: DbUnavailable,
+  }),
+  /** How many papers of the scope have a PDF whose text cites each paper. */
+  Rpc.make("CitingPaperCounts", {
+    payload: {
+      scope: CitationScopeSchema,
+      papers: Schema.Array(Schema.String),
+    },
+    success: CitingPaperCountsSchema,
+    error: DbUnavailable,
+  }),
+  /** The papers that `CitingPaperCounts` counts for one paper, newest first. */
+  Rpc.make("CitingPapers", {
+    payload: { scope: CitationScopeSchema, paper: Schema.String },
+    success: Schema.Array(CitingPaperSchema),
     error: DbUnavailable,
   }),
   /** The PDFs of this source with a text to search. The call makes no store. Null: this source keeps no PDF text. */
