@@ -6,6 +6,7 @@ import type {
   UnitValue,
   UnsentAnnotation,
 } from "#core/unsent-annotation/model.ts";
+import type { SendableAnnotation } from "#core/unsent-annotation/answers.ts";
 
 import type { Answer, Zotero } from "./zotero.ts";
 import { deleteItem, liveItem, saveItem } from "./zotero.ts";
@@ -15,6 +16,7 @@ import {
   found,
   isSendable,
   missing,
+  readRefused,
   refusedBy,
   saved,
   saveRequest,
@@ -279,6 +281,13 @@ const send =
     return withWrite(world, out, deleteItem(zotero, server.version));
   };
 
+function refusedInLeftGroup(record: SendableAnnotation): UnsentAnnotation {
+  const refusal = { kind: "library-read-only" } as const;
+  return nextStep(record) === "read"
+    ? readRefused(record, refusal)
+    : refusedBy(departed(record) as SendableAnnotation, refusal);
+}
+
 const writeOnComputer =
   (unit: Unit): WorldEvent =>
   (world) => {
@@ -387,6 +396,19 @@ export const EVENTS = {
   keepZoteros: decide("zotero"),
   send: send(true),
   loseRequest: send(false),
+  /** Zotero also refuses the read of a left group that is not public. */
+  askLeftGroup: (world) => {
+    const { zotero, answer } = world;
+    let { record } = world;
+    if (zotero.writable || answer || !record || nextStep(record) === null)
+      return null;
+    for (let request = 0; nextStep(record) !== null; request += 1) {
+      if (request === 3 || !isSendable(record))
+        throw new Error("the sender asks a left group again and again");
+      record = refusedInLeftGroup(record);
+    }
+    return put(world, record);
+  },
   receive: (world) => {
     const { answer, record } = world;
     if (!answer) return null;

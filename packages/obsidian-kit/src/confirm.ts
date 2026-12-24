@@ -9,7 +9,7 @@ import { modalAnswer } from "#modal-answer.ts";
 
 export interface ConfirmOptions {
   title: string;
-  content?: string;
+  content?: string | DocumentFragment;
   action: string;
   cancel?: string;
   destructive?: boolean;
@@ -41,7 +41,7 @@ function openConfirmation(
   const { action, cancel, title, content, destructive, cta, beside } = options;
   const modal = new ConfirmationModal(app);
   modal.setTitle(title);
-  if (content) {
+  if (content !== undefined) {
     modal.setContent(content);
   }
   if (beside)

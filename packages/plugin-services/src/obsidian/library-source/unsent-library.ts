@@ -1,4 +1,4 @@
-import type { DateTime, Effect, Option, Stream } from "effect";
+import type { Array as Arr, DateTime, Effect, Option, Stream } from "effect";
 import { Context } from "effect";
 
 import { toInstant } from "@zotlit/plugin-kernel/worker/effect-clock.ts";
@@ -19,10 +19,16 @@ export type SendCondition =
   | { readonly kind: "offline" }
   | { readonly kind: "paused"; readonly until: DateTime.Utc };
 
-export interface PaperToDecide {
-  readonly label: string | null;
+export interface AnnotationToOpen {
   readonly attachmentKey: string;
   readonly annotationKey: string;
+}
+
+/** A paper with its annotations, or one annotation of a paper that is not here. */
+export interface PaperToDecide {
+  readonly label: string;
+  readonly attachmentKey: string;
+  readonly annotationKeys: Arr.NonEmptyReadonlyArray<string>;
 }
 
 export interface UnsentLibraryState {
@@ -48,7 +54,7 @@ export class UnsentLibrary extends Context.Service<
   Option.Option<{
     /** Gives the present state first. */
     readonly changes: Stream.Stream<UnsentLibraryState>;
-    readonly open: (paper: PaperToDecide) => Effect.Effect<void>;
+    readonly open: (annotation: AnnotationToOpen) => Effect.Effect<void>;
     /** `null`: the number is not known, which is not 0. */
     readonly left: Effect.Effect<UnsentLeft | null>;
   }>

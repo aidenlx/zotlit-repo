@@ -282,7 +282,7 @@ it.effect(
           {
             label: "Ten Simple Rules",
             attachmentKey: ATTACHMENT,
-            annotationKey: ANNOTATION,
+            annotationKeys: [ANNOTATION],
           },
         ],
       });
@@ -303,7 +303,7 @@ it.effect("opens the paper that the notice names when several wait", () =>
       toDecide: ["First paper", "Second paper"].map((label, index) => ({
         label,
         attachmentKey: `PDF0000${index}`,
-        annotationKey: `MARK000${index}`,
+        annotationKeys: [`MARK000${index}`],
       })),
     });
 
@@ -312,6 +312,28 @@ it.effect("opens the paper that the notice names when several wait", () =>
     );
     press(notifier.notices[0]!);
     expect(ran).toEqual(["open MARK0000"]);
+  }).pipe(Effect.scoped),
+);
+
+it.effect("names and opens the annotation that now needs a decision", () =>
+  Effect.gen(function* () {
+    const { events, notifier, ran } = yield* seam({
+      online: ONLINE,
+      toDecide: ["First note", "Second note"].map((label, index) => ({
+        label,
+        attachmentKey: ATTACHMENT,
+        annotationKeys: [`MARK000${index}`],
+      })),
+    });
+
+    events.writeConflicts.emit({
+      annotationKey: "MARK0001",
+      attachmentKey: ATTACHMENT,
+    });
+    const notice = notifier.notices.at(-1)!;
+    expect(noticeContentOf(notice.messages[0]).lines).toContain("Second note");
+    press(notice);
+    expect(ran).toEqual(["open MARK0001"]);
   }).pipe(Effect.scoped),
 );
 

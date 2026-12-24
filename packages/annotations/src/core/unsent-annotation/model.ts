@@ -38,10 +38,20 @@ export type Refusal =
   | { readonly kind: "too-large" }
   | { readonly kind: "invalid"; readonly message: string };
 
+type Unanswered = {
+  readonly kind: "unanswered";
+  readonly request: UnitFields | "delete";
+};
+
 export type Delivery =
   | { readonly kind: "ready" }
-  | { readonly kind: "unanswered"; readonly request: UnitFields | "delete" }
-  | { readonly kind: "refused"; readonly refusal: Refusal };
+  | Unanswered
+  | {
+      readonly kind: "refused";
+      readonly refusal: Refusal;
+      /** Zotero refused the read, so it can have this request. */
+      readonly unanswered?: Unanswered;
+    };
 
 export type SaveWish = {
   readonly kind: "save";
