@@ -52,7 +52,6 @@ function nextSpan(lower: string, from: number, to: number): MarkupSpan | null {
   return null;
 }
 
-/** The text as strings and formatted parts, without the pairs that hold nothing. */
 export function markupNodes(text: string): MarkupNode[] {
   const spans = parseMarkup(text);
   let next = 0;
@@ -115,11 +114,10 @@ export function markupToMarkdown(source: string): string {
 
 const MARKERS: Partial<Record<MarkupFormat, string>> = { b: "**", i: "_" };
 
-/** `left` and `right` are the characters outside `nodes`, or "" at the ends of the text. */
 function renderMarkdown(
   nodes: readonly MarkupNode[],
-  left: string,
-  right: string,
+  charBefore: string,
+  charAfter: string,
 ): string {
   let markdown = "";
   nodes.forEach((node, at) => {
@@ -137,11 +135,11 @@ function renderMarkdown(
     // Markdown reads no marker that has white space on its inner side.
     const [before = "", after = ""] = content.split(inner);
     markdown += before;
-    const next = nodes[at + 1] ?? right;
+    const next = nodes[at + 1] ?? charAfter;
     const following = after || (typeof next === "string" ? next : "<");
     const reads =
       marker !== undefined &&
-      readsMarker(marker, markdown.at(-1) ?? left, inner[0]!) &&
+      readsMarker(marker, markdown.at(-1) ?? charBefore, inner[0]!) &&
       readsMarker(marker, following[0] ?? "", inner.at(-1)!);
     markdown += reads
       ? `${marker}${inner}${marker}`
@@ -155,9 +153,8 @@ const SPACE_OR_SYMBOL = /[\s\p{P}\p{S}]/u;
 const WORD = /[\p{L}\p{M}\p{N}]/u;
 
 /**
- * Whether Markdown reads a marker between these two characters. Half of a
- * surrogate pair is in no class, so a tag stands beside an emoji: the
- * renderers do not agree on it.
+ * Half of a surrogate pair is in no class, so italic text beside an emoji gets
+ * a tag: the renderers do not agree on `_` there.
  */
 function readsMarker(marker: string, outside: string, inside: string): boolean {
   if (outside === marker[0]) return false;

@@ -34,7 +34,8 @@ export interface TemplateAnnotationBaseData {
   type: ResolvedAnnotationTypeName;
   /**
    * The highlighted or underlined excerpt as Markdown, with the bold, italic,
-   * subscript and superscript of Zotero; `null` when the type carries none.
+   * subscript and superscript of Zotero, and `&lt;` for a `<` that Markdown can
+   * read as a tag; `null` when the type carries none.
    */
   text: string | null;
   /**
@@ -168,7 +169,6 @@ export function withAnnotationCitation(
   }) as AnnotationTemplateContext;
 }
 
-/** What `zt` gives for the text and the comment that Zotero stores. */
 export function annotationMarkupFields({
   text,
   comment,
