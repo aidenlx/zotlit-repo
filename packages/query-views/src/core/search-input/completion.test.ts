@@ -322,27 +322,29 @@ describe("the keys of the popup", () => {
 });
 
 it("says why the list of papers is empty while ZotLit has no text of the PDFs", () => {
-  const body = (state: SearchIndexState) => {
+  const body = (state: SearchIndexState, answered: boolean) => {
     const { text, place } = moved(NO_COMPLETION, "cites:", 6);
     return popupOf(
       {
         text,
         place,
         values: { key: "cites", values: [], cut: false, state },
-        answered: true,
+        answered,
       },
       CHOICES,
       NO_COMPLETION,
     )!.body;
   };
   expect([
-    body({ _tag: "Ready", updating: false }),
-    body({ _tag: "Ready", updating: true }),
-    body(NO_PDF_TEXT),
+    body({ _tag: "Ready", updating: false }, true),
+    body({ _tag: "Ready", updating: false }, false),
+    body({ _tag: "Ready", updating: true }, false),
+    body(NO_PDF_TEXT, false),
   ]).toEqual([
     { _tag: "Nothing" },
-    { _tag: "Nothing", pdfs: "reading" },
-    { _tag: "Nothing", pdfs: "no-text" },
+    { _tag: "Reading" },
+    { _tag: "UnreadPdfs", why: "reading" },
+    { _tag: "UnreadPdfs", why: "no-text" },
   ]);
 });
 
