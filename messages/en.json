@@ -793,7 +793,7 @@
       }
     }
   ],
-  "search_view_reading_pdfs": [
+  "search_view_preparing_pdfs": [
     {
       "declarations": [
         "input done",
@@ -803,7 +803,7 @@
       ],
       "selectors": ["doneFormatted"],
       "match": {
-        "doneFormatted=*": "Reading your PDFs: {doneFormatted} of {totalFormatted}. More matches can still come."
+        "doneFormatted=*": "Preparing your PDFs for search: {doneFormatted} of {totalFormatted}. More matches can still come."
       }
     }
   ],
@@ -907,9 +907,36 @@
   "search_view_help_intro": "Find words in the titles, annotations and abstracts of your Zotero library.",
   "search_view_help_intro_pdfs": "Find words in the titles, annotations, abstracts and PDFs of your Zotero library.",
   "search_view_pdfs_need_reader": "To find words in your PDFs, install and turn on the plugin ZotLit Reader.",
-  "search_view_pdfs_need_reader_for_new": "You can search the PDFs that ZotLit read before. To search the others too, install and turn on the plugin ZotLit Reader.",
+  "search_view_pdfs_need_reader_for_new": [
+    {
+      "declarations": [
+        "input count",
+        "local category = count: plural",
+        "local formatted = count: number"
+      ],
+      "selectors": ["category"],
+      "match": {
+        "category=one": "You can search the 1 PDF that ZotLit read before. To search the others too, install and turn on the plugin ZotLit Reader.",
+        "category=*": "You can search the {formatted} PDFs that ZotLit read before. To search the others too, install and turn on the plugin ZotLit Reader."
+      }
+    }
+  ],
   "search_view_pdfs_off": "To find words in your PDFs, turn on “{setting}” in ZotLit's settings.",
-  "search_view_pdfs_off_for_new": "The reading of PDFs is off. You can search the PDFs that ZotLit read before. To search the others too, turn on “{setting}” in ZotLit's settings.",
+  "search_view_pdfs_off_for_new": [
+    {
+      "declarations": [
+        "input setting",
+        "input count",
+        "local category = count: plural",
+        "local formatted = count: number"
+      ],
+      "selectors": ["category"],
+      "match": {
+        "category=one": "The reading of PDFs is off. You can search the 1 PDF that ZotLit read before. To search the others too, turn on “{setting}” in ZotLit's settings.",
+        "category=*": "The reading of PDFs is off. You can search the {formatted} PDFs that ZotLit read before. To search the others too, turn on “{setting}” in ZotLit's settings."
+      }
+    }
+  ],
   "search_view_pdfs_searchable": [
     {
       "declarations": [
@@ -947,8 +974,8 @@
       ],
       "selectors": ["category"],
       "match": {
-        "category=one": "ZotLit has not read 1 PDF that is not on this computer.",
-        "category=*": "ZotLit has not read {formatted} PDFs that are not on this computer."
+        "category=one": "1 PDF is not on this computer, so a search cannot find words in it.",
+        "category=*": "{formatted} PDFs are not on this computer, so a search cannot find words in them."
       }
     }
   ],
@@ -1434,12 +1461,25 @@
       ],
       "selectors": ["doneFormatted"],
       "match": {
-        "doneFormatted=*": "ZotLit has read {doneFormatted} of {totalFormatted} PDFs."
+        "doneFormatted=*": "ZotLit has prepared {doneFormatted} of {totalFormatted} PDFs for search."
       }
     }
   ],
   "settings_search_read_pdfs_off": "This vault does not read PDFs. Other vaults on this computer that have this setting on still read them, and all vaults share the texts.",
-  "settings_search_read_pdfs_earlier": "You can still search the PDFs that ZotLit read before.",
+  "settings_search_read_pdfs_earlier": [
+    {
+      "declarations": [
+        "input count",
+        "local category = count: plural",
+        "local formatted = count: number"
+      ],
+      "selectors": ["category"],
+      "match": {
+        "category=one": "You can still search the 1 PDF that ZotLit read before.",
+        "category=*": "You can still search the {formatted} PDFs that ZotLit read before."
+      }
+    }
+  ],
   "settings_search_read_pdfs_size": "The text of your PDFs uses {size} on this computer.",
   "settings_search_read_pdfs_delete": "Delete text",
   "modal_delete_pdf_texts_title": "Delete the text of your PDFs?",

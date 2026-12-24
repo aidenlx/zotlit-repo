@@ -128,7 +128,14 @@ const findPdf = Effect.fnUntraced(function* (
   return { attachment, annotation, item };
 });
 
-function unread(state: PdfTextState | null): PdfReadRefusal {
+const stillReading = () =>
+  refuse("still-reading", "The text of this PDF is not ready yet.");
+
+/** For a PDF that has no stored text. */
+function unread(
+  state: PdfTextState | null,
+  { fileMissing }: Extract<PdfTextFacts, { readonly _tag: "Unread" }>,
+): PdfReadRefusal {
   switch (state?._tag) {
     case "Off":
       return refuse(
@@ -140,13 +147,15 @@ function unread(state: PdfTextState | null): PdfReadRefusal {
         "reader-missing",
         "ZotLit has no text of this PDF, and it reads PDFs only with the plugin ZotLit Reader.",
       );
-    case "Done":
-      return refuse(
-        "not-read",
-        "ZotLit has no text of this PDF, because it did not find the file on this computer.",
-      );
+    case "On":
+      return state.unread > 0 && !fileMissing
+        ? stillReading()
+        : refuse(
+            "not-read",
+            "ZotLit has no text of this PDF, because it did not find the file on this computer.",
+          );
     default:
-      return refuse("still-reading", "ZotLit has not read this PDF yet.");
+      return stillReading();
   }
 }
 
@@ -280,7 +289,7 @@ const pageRows = Effect.fnUntraced(function* (
     // A character has at least one byte, so this reads all that can fit.
     maxCharacters: INLINE_MAX_BYTES,
   });
-  if (texts.length === 0) return yield* unread(null);
+  if (texts.length === 0) return yield* stillReading();
   return {
     name: "pages",
     range,
@@ -317,9 +326,10 @@ export const pdfReadHandler = Effect.gen(function* () {
           "no-pdf-text",
           "ZotLit keeps no PDF text for the connected library source.",
         );
+      if (facts._tag === "Unindexed") return yield* stillReading();
       if (facts._tag === "Unread") {
         const state = yield* Stream.runHead(reading.changes);
-        return yield* unread(Option.getOrNull(state));
+        return yield* unread(Option.getOrNull(state), facts);
       }
       const { pageCount, pageLabels } = facts;
       if (pageCount === 0)
