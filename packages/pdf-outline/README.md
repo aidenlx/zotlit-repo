@@ -12,7 +12,7 @@ Cloud, mobile or search-index code imports this package.
 
 ```ts
 const outliner = yield* makeOutliner({ workerSource, modelFiles });
-const entries = yield* outliner.generate(md5, readParts);
+const entries = yield* outliner.generate(key, readParts);
 ```
 
 `workerSource` is the bundle of `src/worker/root.ts`, which the build of the
@@ -21,7 +21,7 @@ raw deflate, as the store of `@zotlit/db/pdf-text` holds them.
 
 The worker starts with the first PDF, reads one PDF at a time and stops after a
 minute with no work. An interrupted `generate` stops it too. The outliner keeps
-each outline by its key.
+each outline by its key, so a text that is read again needs a new key.
 
 ### CPU and GPU
 
