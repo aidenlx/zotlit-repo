@@ -60,6 +60,7 @@ import type { Point } from "./hit-test.ts";
 import { CLICK_SLOP, distance, TOUCH_SLOP } from "./hit-test.ts";
 import { InkStroke } from "./ink-stroke.ts";
 import type { MarkPopupHost } from "./mark-popup-host.ts";
+import type { PopupAnchor } from "./mark-popup.tsx";
 import type {
   BindingWrites,
   CreateWrite,
@@ -1592,13 +1593,36 @@ export class MarkCreation implements CreationGestures, Disposable {
     );
   }
 
-  anchor(): Point | null {
+  anchor(): PopupAnchor | null {
     const floating = this.#floating();
     if (floating.kind !== "create") return null;
     const at = this.#pointOf(floating.anchorAt, { inView: true });
-    return at && this.#deps.readerSelection
-      ? { x: at.x, y: at.y + SELECTION_HANDLE_ROOM_PX }
-      : at;
+    if (!at || !this.#deps.readerSelection) return at;
+    const { top, bottom } = this.#edgesOf(floating.captured);
+    return {
+      x: at.x,
+      y: bottom + SELECTION_HANDLE_ROOM_PX,
+      clearTop: top - SELECTION_HANDLE_ROOM_PX,
+    };
+  }
+
+  #edgesOf({ pageIndex, rects, nextPageRects }: SelectedText): {
+    top: number;
+    bottom: number;
+  } {
+    const aboveView = Number.NEGATIVE_INFINITY;
+    const belowView = Number.POSITIVE_INFINITY;
+    const lines = (index: number, on: SelectedText["rects"]) =>
+      this.#linesOf(index, on)?.lines ?? [];
+    const inWindow = (index: number, fy: number) =>
+      this.#pointOf({ pageIndex: index, fx: 0, fy }, { inView: false })?.y;
+    const lastPage = nextPageRects ? pageIndex + 1 : pageIndex;
+    const tops = lines(pageIndex, rects).map(({ top }) => top);
+    const bottoms = lines(lastPage, nextPageRects ?? rects).map(({ fy }) => fy);
+    return {
+      top: inWindow(pageIndex, Math.min(...tops)) ?? aboveView,
+      bottom: inWindow(lastPage, Math.max(...bottoms)) ?? belowView,
+    };
   }
 
   /**
