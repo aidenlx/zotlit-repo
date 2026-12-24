@@ -130,21 +130,26 @@ export const savedSearch = (
   entered: false,
 });
 
+/** `answers` is false for a view that runs nothing, such as one with a problem. */
 export function enterSearch(
   file: QueryFile,
   place: number,
-  typed: TypedSearch,
+  { typed, answers }: { typed: TypedSearch; answers: boolean },
 ): { readonly typed: TypedSearch | null; readonly file: QueryFile | null } {
   const accepted = acceptSearch(file, place, typed);
   switch (accepted._tag) {
     case "Written":
       return { typed: null, file: accepted.file };
     case "Unanswered":
-      return { typed: { ...typed, entered: true }, file: null };
+      return { typed: { ...typed, entered: answers }, file: null };
     case "Held":
       return { typed: { ...typed, entered: false }, file: null };
   }
 }
+
+/** The text after a run that ends with no answer: it is unsaved again, and a person can drop it. */
+export const unanswered = (typed: TypedSearch | null): TypedSearch | null =>
+  typed?.entered ? { ...typed, entered: false } : typed;
 
 /** A text that waits for its answer stays, because a person already pressed Enter. */
 export const dropSearch = (typed: TypedSearch | null): TypedSearch | null =>

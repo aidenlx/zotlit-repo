@@ -49,6 +49,7 @@ import {
   PaneMessage,
   PaneState,
 } from "@zotlit/obsidian-kit/components/pane-state.tsx";
+import { BaseNotice } from "@zotlit/obsidian-kit/notice.ts";
 import { reportOutcome } from "@zotlit/obsidian-kit/notifier.ts";
 import type { NoticeMessage } from "@zotlit/obsidian-kit/notifier.ts";
 import { Platform } from "@zotlit/obsidian-kit/platform.ts";
@@ -97,6 +98,7 @@ import { MatchList } from "./matches-cell.tsx";
 import {
   defaultsOf,
   groupsOf,
+  isSearchUnsaved,
   phaseOf,
   QueryTaskProvider,
   rankedOf,
@@ -168,6 +170,7 @@ import {
   enterSearch,
   savedSearch,
   searchedView,
+  unanswered,
 } from "#core/query-view/typed-search.ts";
 import { searchCoverageNote } from "#core/query-view/view-search.ts";
 import { searchFault } from "#core/search-input/fault.ts";
@@ -641,8 +644,23 @@ export class QueryView extends Component implements HistorySurface {
     else this.#mount.schedule(el.win, draw);
   }
 
+  /** Another pane or another program can change the text, so a typed search that loses its view goes with a notice. */
   setText(text: string): void {
+    const lost = this.unsavedSearch;
     this.#document.setText(text);
+    if (lost !== null && this.state.getState().typed === null)
+      new BaseNotice(m.query_view_search_dropped({ search: lost.text }));
+  }
+
+  /** The typed search that a person loses when this view ends. */
+  get unsavedSearch(): TypedSearch | null {
+    const state = this.state.getState();
+    return state.typed?.entered || isSearchUnsaved(state) ? state.typed : null;
+  }
+
+  /** Continues the typed search of an earlier view of the same text. Call it before the first `setText`, which finds the view of the search by its name. */
+  resumeSearch(typed: TypedSearch): void {
+    this.state.setState({ typed });
   }
 
   contextChanged(): void {
@@ -715,12 +733,11 @@ export class QueryView extends Component implements HistorySurface {
   enterSearch(): void {
     const { file, view } = this.#document;
     if (!file || !view) return;
-    const { typed, results } = this.state.getState();
-    const next = enterSearch(
-      file,
-      file.views.indexOf(view),
-      typed ?? savedSearch(view, results?.search ?? null),
-    );
+    const { typed, results, phase } = this.state.getState();
+    const next = enterSearch(file, file.views.indexOf(view), {
+      typed: typed ?? savedSearch(view, results?.search ?? null),
+      answers: phase !== "idle" && phase !== "failed",
+    });
     this.state.setState({ typed: next.typed });
     if (next.file) this.#document.replaceFile(next.file);
   }
@@ -961,6 +978,7 @@ export class QueryView extends Component implements HistorySurface {
       this.#runRequest = null;
       void this.#show(null);
       this.state.setState({
+        typed: unanswered(state.typed),
         phase: "idle",
         results: null,
         failure: null,
@@ -1100,8 +1118,9 @@ export class QueryView extends Component implements HistorySurface {
         ? diagnostic.location.span
         : undefined;
     const at = plan.fault?.at ?? (span ? plan.locate(span) : null);
-    this.state.setState((state) =>
-      failedSnapshot(state.results, kept, {
+    this.state.setState((state) => ({
+      typed: unanswered(state.typed),
+      ...failedSnapshot(state.results, kept, {
         diagnostic,
         reader,
         filterIssue: at && {
@@ -1110,7 +1129,7 @@ export class QueryView extends Component implements HistorySurface {
         },
         formulaIssues: issues,
       }),
-    );
+    }));
   }
 
   #library(): LibraryRead {

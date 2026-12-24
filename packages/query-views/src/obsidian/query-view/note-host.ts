@@ -1,15 +1,16 @@
+import type { TypedSearch } from "#core/query-view/typed-search.ts";
 import { Component, Scope } from "obsidian";
 
 import { observeResize } from "@zotlit/obsidian-kit/observe-resize.ts";
 import { itemKeyFromFrontmatter } from "@zotlit/plugin-services/obsidian/note-index/parse.ts";
 import { windowOf } from "@zotlit/ui/window-of.ts";
 
+import "./note-host.css";
 import {
   noteShownAction,
   noteWaitingAction,
   settleNoteWaiting,
 } from "./note-host-state.ts";
-import "./note-host.css";
 import type { QueryViewDeps, QueryViewHost } from "./view.tsx";
 import { QueryView } from "./view.tsx";
 
@@ -103,6 +104,14 @@ export class NoteQueryHost extends Component {
 
   setText(text: string): void {
     this.#query.setText(text);
+  }
+
+  get unsavedSearch(): TypedSearch | null {
+    return this.#query.unsavedSearch;
+  }
+
+  resumeSearch(typed: TypedSearch): void {
+    this.#query.resumeSearch(typed);
   }
 
   selectView(name: string | null): void {
