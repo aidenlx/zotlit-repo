@@ -31,12 +31,11 @@ export interface FieldBar {
   readonly asked: boolean;
   readonly buttonRef: RefObject<HTMLButtonElement | null>;
   readonly show: () => void;
-  /** Closes the field and keeps its text. */
   readonly hide: () => void;
-  readonly close: () => void;
+  readonly dropTextAndHide: () => void;
 }
 
-function useFieldBar(inUse: boolean, onClose: () => void): FieldBar {
+function useFieldBar(inUse: boolean, dropText: () => void): FieldBar {
   const [shown, setShown] = useState<boolean | null>(null);
   const buttonRef = useRef<HTMLButtonElement>(null);
   const hide = () => {
@@ -49,8 +48,8 @@ function useFieldBar(inUse: boolean, onClose: () => void): FieldBar {
     buttonRef,
     show: () => setShown(true),
     hide,
-    close: () => {
-      onClose();
+    dropTextAndHide: () => {
+      dropText();
       hide();
     },
   };
@@ -66,7 +65,7 @@ export function useFindBar(): FieldBar {
 
 export function SearchButton({
   view,
-  bar: { buttonRef, open, show, hide, close },
+  bar: { buttonRef, open, show, hide, dropTextAndHide },
 }: {
   view: QueryView;
   bar: FieldBar;
@@ -81,7 +80,7 @@ export function SearchButton({
       aria-expanded={open}
       active={open || searched}
       data-query-toolbar="search"
-      onClick={open ? (unsaved ? hide : close) : show}
+      onClick={open ? (unsaved ? hide : dropTextAndHide) : show}
     />
   );
 }
@@ -125,7 +124,7 @@ function FieldRow({
         )
           return;
         event.stopPropagation();
-        bar.close();
+        bar.dropTextAndHide();
       }}
     >
       {children}

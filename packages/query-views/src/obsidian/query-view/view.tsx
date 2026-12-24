@@ -597,6 +597,7 @@ export class QueryView extends Component implements HistorySurface {
   }
 
   override onunload(): void {
+    this.discardTypedSearch();
     void this.flush();
     this.registry.set(this.#runCommand, Atom.Reset);
     this.#finishRun?.();
@@ -677,10 +678,13 @@ export class QueryView extends Component implements HistorySurface {
     return this.#document.canSave;
   }
 
-  /** Drops a typed search, because only Enter saves one. After Enter, a text that waits for its answer is lost too, because its run ends with the view. */
   flush(): Promise<void> {
-    this.state.setState({ typed: null });
     return this.#document.flush();
+  }
+
+  /** After Enter, a text that waits for its answer is lost too. */
+  discardTypedSearch(): void {
+    this.state.setState({ typed: null });
   }
 
   typeSearch(text: string): void {
@@ -719,14 +723,12 @@ export class QueryView extends Component implements HistorySurface {
     if (next.file) this.#document.replaceFile(next.file);
   }
 
-  /** True when the answer to the typed text starts another run, so that this result is out of date. */
-  #answered(key: string, answer: SearchReading): boolean {
+  #applyAnswer(answer: SearchReading): void {
     const { typed } = this.state.getState();
-    if (typed?.runs !== answer.text || key !== this.#runRequest) return false;
+    if (typed?.runs !== answer.text) return;
     this.state.setState({ typed: { ...typed, answer } });
     if (typed.entered) this.enterSearch();
     else this.#choose();
-    return key !== this.#runRequest;
   }
 
   runTask<E>(
@@ -1026,7 +1028,11 @@ export class QueryView extends Component implements HistorySurface {
         const result = outcome.result;
         const { search } = result;
         const text = plan.request.search ?? "";
-        if (search && this.#answered(key, { text, search })) return;
+        if (search && key === this.#runRequest) {
+          this.#applyAnswer({ text, search });
+          const replaced = key !== this.#runRequest;
+          if (replaced) return;
+        }
         const named = (result.rows ?? []).map((row) => row.indexedKey);
         const rerun = key === this.#shownRequest;
         const cause = resultCause({
