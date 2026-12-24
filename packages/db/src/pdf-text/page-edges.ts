@@ -12,7 +12,7 @@ export interface EdgeLine {
   /** The text in lower case, with "#" for each number and no spaces. */
   readonly words: string;
   readonly numbers: readonly number[];
-  /** A letter such as "x" can be a word too, so a line with a Roman number matches only another such line. */
+  /** A letter such as "x" can be a word too. */
   readonly isRoman: boolean;
 }
 

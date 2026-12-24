@@ -68,9 +68,8 @@ function countingLines(
   lines: readonly EdgeLine[],
   pageNumber: number | null,
 ): readonly EdgeLine[] {
-  const withPageNumber = lines.filter(
-    ({ numbers, isRoman }) =>
-      !isRoman && numbers.some((number) => number === pageNumber),
+  const withPageNumber = lines.filter(({ numbers }) =>
+    numbers.some((number) => number === pageNumber),
   );
   return withPageNumber.length === 0
     ? lines
@@ -104,7 +103,6 @@ function isRunning(
   const repeats = NEAR_DISTANCES.filter((distance) =>
     edgesOfPages[page + distance]?.some(
       (other) =>
-        line.isRoman === other.isRoman &&
         line.words === other.words &&
         isAtSameHeight(line, other) &&
         Math.abs(line.fontSize - other.fontSize) <= HEAD_FONT_SIZE_CHANGE &&
