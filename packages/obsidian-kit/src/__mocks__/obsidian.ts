@@ -613,13 +613,23 @@ export class ItemView extends View {
 export class FileView extends ItemView {
   file: TFile | null = null;
   allowNoFile = false;
+
+  async loadFile(file: TFile | null): Promise<boolean> {
+    const previous = this.file;
+    if (previous === file) return false;
+    if (previous) await this.onUnloadFile(previous);
+    this.file = file;
+    if (file) await this.onLoadFile(file);
+    return true;
+  }
+  async onLoadFile(_file: TFile): Promise<void> {}
+  async onUnloadFile(_file: TFile): Promise<void> {}
 }
 
 export class EditableFileView extends FileView {}
 
-export class TextFileView extends ItemView {
+export class TextFileView extends FileView {
   readonly app: App;
-  file: TFile | null = null;
   data = "";
   dirty = false;
   lastSavedData: string | null = null;
@@ -628,6 +638,13 @@ export class TextFileView extends ItemView {
   constructor(leaf: ObsidianWorkspaceLeaf) {
     super(leaf);
     this.app = leafApp(leaf);
+  }
+  override async onLoadFile(file: TFile): Promise<void> {
+    await this.loadFileInternal(file, true);
+  }
+  override async onUnloadFile(_file: TFile): Promise<void> {
+    await this.save();
+    this.lastSavedData = null;
   }
   getViewData(): string {
     return this.data;
@@ -640,11 +657,19 @@ export class TextFileView extends ItemView {
   }
   async save(): Promise<void> {
     this.data = this.getViewData();
+    if (this.file === null || this.lastSavedData === null) return;
+    if (this.lastSavedData === this.data) return;
+    this.lastSavedData = this.data;
+    await this.app.vault.modify(
+      mockOf<import("obsidian").TFile>(this.file),
+      this.data,
+    );
   }
   async loadFileInternal(file: TFile, clear: boolean): Promise<void> {
     const source = await this.app.vault.read(
       mockOf<import("obsidian").TFile>(file),
     );
+    if (this.file && this.file !== file) return;
     const previous = this.lastSavedData;
     this.lastSavedData = source;
     if (!clear && previous === source) return;
