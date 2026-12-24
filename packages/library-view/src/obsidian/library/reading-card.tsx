@@ -52,6 +52,7 @@ import type { AnnotationViewLink } from "@zotlit/query-views/obsidian/annot-view
 import { CitingPapers } from "@zotlit/query-views/obsidian/citing-papers/list.tsx";
 import { makeCitingReads } from "@zotlit/query-views/obsidian/citing-papers/reads.ts";
 import type { CitingReads } from "@zotlit/query-views/obsidian/citing-papers/reads.ts";
+import { QueryFileText } from "@zotlit/query-views/obsidian/query-view/query-file-text.ts";
 import {
   LOADING_TEXT,
   noteCellState,
@@ -152,7 +153,7 @@ export class ReadingCard extends Component {
         return key === null ? undefined : { item: key };
       },
       libraries: () => cardLibraries(this.state.key),
-      save: () => {},
+      text: new QueryFileText({ write: () => {} }),
       layout: { onEscape: host.onEscape },
     });
   }

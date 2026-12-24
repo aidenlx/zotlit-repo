@@ -17,7 +17,10 @@ import { QueryView } from "./view.tsx";
 import { keepPlaces } from "#obsidian/query-view/keep-places.ts";
 import { makeNoteBindingAtom } from "#obsidian/query-view/note-binding.ts";
 
-export type NoteStorage = Pick<QueryViewHost, "save" | "canSave" | "openFile">;
+export type NoteStorage = Pick<
+  QueryViewHost,
+  "text" | "textInNote" | "openFile"
+>;
 
 const drawnHeights = new Map<string, number>();
 const reserving = new Set<NoteQueryHost>();

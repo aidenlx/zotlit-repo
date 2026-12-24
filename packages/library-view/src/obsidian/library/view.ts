@@ -5,7 +5,7 @@ import * as AsyncResult from "effect/reactivity/AsyncResult";
 import type * as Atom from "effect/reactivity/Atom";
 import * as AtomRegistry from "effect/reactivity/AtomRegistry";
 import type { Component, Menu, Modifier, WorkspaceLeaf } from "obsidian";
-import { debounce, ItemView, Keymap, Scope } from "obsidian";
+import { ItemView, Keymap, Scope } from "obsidian";
 
 import { inTextEntry } from "@zotlit/annotations/obsidian/pdf-annotation-editor/capability-affordance.ts";
 import type { PdfTextState } from "@zotlit/annotations/obsidian/pdf-text/service.ts";
@@ -58,6 +58,7 @@ import type { OnDeviceFiles } from "@zotlit/query-views/core/query-view/on-devic
 import type { AnnotationViewLink } from "@zotlit/query-views/obsidian/annot-view/annotation-view-link.ts";
 import { saveAsQueryFile } from "@zotlit/query-views/obsidian/annot-view/save-query-file.ts";
 import { holdsPdf } from "@zotlit/query-views/obsidian/query-view/papers-layout.tsx";
+import { QueryFileText } from "@zotlit/query-views/obsidian/query-view/query-file-text.ts";
 import { QueryView } from "@zotlit/query-views/obsidian/query-view/view.tsx";
 import type { QueryViewDeps } from "@zotlit/query-views/obsidian/query-view/view.tsx";
 import type { QueryViewValue } from "@zotlit/query-views/worker/item-query/query-view.ts";
@@ -78,6 +79,7 @@ import {
   CARD_HEIGHT_MIN,
   CARD_WIDTH_DEFAULT,
   CARD_WIDTH_MIN,
+  DEFAULT_LIBRARY_VIEW_DOCUMENT,
   LIBRARY_LAYOUTS,
   TREE_WIDTH_DEFAULT,
   TREE_WIDTH_MIN,
@@ -199,6 +201,7 @@ export class LibraryView extends ItemView {
       this.#deps.registry.mount(useLedgerAtom),
       this.#deps.registry.mount(notedItemKeysAtom),
       this.#deps.registry.mount(libraryScopeStateAtom),
+      this.#deps.files.saveAtQuit(this.#typedSearch).release,
     ];
     return () => {
       for (const release of releases) release();
@@ -216,20 +219,15 @@ export class LibraryView extends ItemView {
   #syncShown: SyncActionView | null = null;
   #syncPressed = false;
   #listed: ShownRows = NO_ROWS;
-  #saving: Promise<void> = Promise.resolve();
-  readonly #keep = debounce(
-    () => {
-      this.#saving = this.#storage.keep(
-        "The Library View could not keep the search",
-      );
-    },
-    500,
-    true,
-  );
+  readonly #typedSearch = new QueryFileText({
+    write: () =>
+      this.#storage.keep("The Library View could not keep the search"),
+  });
 
   constructor(leaf: WorkspaceLeaf, deps: LibraryViewDeps) {
     super(leaf);
     this.#deps = deps;
+    this.#typedSearch.give(DEFAULT_LIBRARY_VIEW_DOCUMENT.search);
     this.#release = this.#hold();
     const runner = makeViewRunner(deps.registry);
     this.#runner = runner;
@@ -345,7 +343,7 @@ export class LibraryView extends ItemView {
       },
       empty: ({ fallback }) =>
         this.search.empty(this.tree.model, this.query.state, fallback),
-      save: () => this.#storage.save(),
+      text: new QueryFileText({ write: () => this.#storage.save() }),
       saveAs: () => void this.#saveAs(),
       toolbar: "host",
       layout: { onEscape },
@@ -386,7 +384,7 @@ export class LibraryView extends ItemView {
       found: (found) => this.#show(found),
       keep: (text) => {
         this.#storage.set((doc) => withSearch(doc, text));
-        this.#keep();
+        this.#typedSearch.edit(text, this.contentEl.win);
       },
     });
   }
@@ -1176,8 +1174,7 @@ export class LibraryView extends ItemView {
     this.#cardHeight?.unload();
     this.#treeWidth?.unload();
     this.#details?.unmount();
-    this.#keep.run();
-    const saving = this.#saving;
+    const saving = this.#typedSearch.flush();
     this.search.unload();
     const flushing = this.query.flush();
     this.query.unload();
