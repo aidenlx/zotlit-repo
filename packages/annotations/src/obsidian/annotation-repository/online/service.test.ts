@@ -1,3 +1,4 @@
+import type { Exchange } from "#core/unsent-annotation/answers.ts";
 import type {
   ServerCopy,
   UnsentAnnotation,
@@ -20,12 +21,9 @@ import {
   USER_ID,
 } from "#__fixtures__/online-annotations.ts";
 import {
+  answeredBy,
   departed,
-  found,
   isSendable,
-  missing,
-  refusedBy,
-  saved,
 } from "#core/unsent-annotation/answers.ts";
 import { shownFields } from "#core/unsent-annotation/model.ts";
 
@@ -60,25 +58,35 @@ const answerWith = (
   unsent.change({ userID: USER_ID, key, replicaVersion: 0 }, (record) =>
     record ? answer(record) : null,
   );
-const sent = (record: UnsentAnnotation) => {
+const sent = (record: UnsentAnnotation, exchange: Exchange) => {
   if (!isSendable(record)) throw new Error("Nothing to send");
-  const left = departed(record);
-  if (!isSendable(left)) throw new Error("Nothing to send");
-  return left;
+  return answeredBy(departed(record), exchange);
 };
+const fieldsOf = (record: UnsentAnnotation) =>
+  shownFields(record, { row: null, turnedDown: false })!;
+const found = (record: UnsentAnnotation, item: ServerCopy) =>
+  sent(record, { step: "read", answer: { kind: "item", item } });
+const missing = (record: UnsentAnnotation, libraryVersion: number) =>
+  sent(record, { step: "read", answer: { kind: "no-item", libraryVersion } });
+const tooLarge = (record: UnsentAnnotation) =>
+  sent(record, {
+    step: "save",
+    answer: { kind: "refused", refusal: { kind: "too-large" } },
+  });
 const savedAs = (version: number) => (record: UnsentAnnotation) =>
-  saved(sent(record), {
-    version,
-    fields: shownFields(record, null)!,
-    trashed: false,
-  } satisfies ServerCopy);
+  sent(record, {
+    step: "save",
+    answer: {
+      kind: "item",
+      item: { version, fields: fieldsOf(record), trashed: false },
+    },
+  });
 
 const changedOnComputer = (record: UnsentAnnotation) => {
-  const left = sent(record);
-  if (typeof left.server === "string") throw new Error("Nothing is synced");
-  return found(left, {
+  if (typeof record.server === "string") throw new Error("Nothing is synced");
+  return found(record, {
     version: 6,
-    fields: { ...left.server.fields, color: "#5fb236" },
+    fields: { ...record.server.fields, color: "#5fb236" },
     trashed: false,
   });
 };
@@ -310,9 +318,7 @@ describe("the same field changed on the computer", () => {
       yield* service.deleteAnnotation(NOTE);
       yield* answerWith(online, NOTE, changedOnComputer);
       yield* service.deleteAnnotation(NOTE);
-      yield* answerWith(online, NOTE, (record) =>
-        refusedBy(sent(record), { kind: "no-write-access" }),
-      );
+      yield* answerWith(online, NOTE, tooLarge);
 
       (yield* expected(shown(NOTE))).toMatchObject({
         comment: "mine",
@@ -329,9 +335,9 @@ describe("the same field changed on the computer", () => {
       yield* service.patchColor(NOTE, "#ff6666");
       yield* service.patchComment(NOTE, "second");
       yield* answerWith(online, NOTE, (record) =>
-        found(sent(record), {
+        found(record, {
           version: 6,
-          fields: { ...shownFields(record, null)!, comment: "computer" },
+          fields: { ...fieldsOf(record), comment: "computer" },
           trashed: false,
         }),
       );
@@ -364,7 +370,7 @@ describe("the same field changed on the computer", () => {
         (yield* expected(shown(NOTE))).toMatchObject({ comment: "computer" });
         yield* service.deleteAnnotation(NOTE);
         (yield* expected(shown(NOTE))).toBeNull();
-        yield* answerWith(online, NOTE, (record) => missing(sent(record), 7));
+        yield* answerWith(online, NOTE, (record) => missing(record, 7));
         yield* service.undo(PDF);
 
         (yield* expected(shown(NOTE))).toMatchObject({ comment: "mine" });
@@ -378,9 +384,9 @@ describe("an annotation that was deleted on the computer", () => {
     const { service } = online;
     yield* service.patchComment(NOTE, "mine");
     yield* answerWith(online, NOTE, (record) =>
-      found(sent(record), {
+      found(record, {
         version: 6,
-        fields: shownFields(record, null)!,
+        fields: fieldsOf(record),
         trashed: true,
       }),
     );
@@ -422,7 +428,7 @@ it.effect("asks about a deletion that syncs while the user types", () =>
     yield* online.sync(6, "delete from itemAnnotations where itemID = 52");
 
     (yield* expected(shown(NOTE))).toMatchObject({ comment: "typed" });
-    yield* answerWith(online, NOTE, (record) => missing(sent(record), 6));
+    yield* answerWith(online, NOTE, (record) => missing(record, 6));
     (yield* expected(service.annotationState(NOTE))).toMatchObject({
       unsent: { kind: "deleted-in-zotero" },
       textDrafts: { comment: { text: "typed", state: { kind: "editing" } } },
@@ -435,7 +441,7 @@ it.effect("discards an annotation only as the question showed it", () =>
     const online = yield* open();
     const { service, shown } = online;
     yield* service.patchComment(NOTE, "first");
-    yield* answerWith(online, NOTE, (record) => missing(sent(record), 6));
+    yield* answerWith(online, NOTE, (record) => missing(record, 6));
     const asked = (yield* shown(NOTE))!;
     yield* service.editTextField("comment", NOTE, "first and second");
 
@@ -590,43 +596,31 @@ describe("the edit access", () => {
   );
 });
 
-it.effect(
-  "counts the records of another account, and does not show or remove them",
-  () =>
-    Effect.gen(function* () {
-      const disk = deviceDisk();
-      const first = yield* open({ disk });
-      yield* first.service.patchComment(NOTE, "mine");
-      yield* first.service.patchColor(HIGHLIGHT, "#ff6666");
-      yield* answerWith(first, HIGHLIGHT, (record) =>
-        refusedBy(sent(record), { kind: "no-write-access" }),
-      );
-      (yield* expected(first.service.annotationState(HIGHLIGHT))).toMatchObject(
-        {
-          unsent: { kind: "refused", onlyCopy: false },
-        },
-      );
-      yield* first.close;
-      const [, record] = disk.records();
-      const other = { ...record!, userID: 7, key: "ABCDEFGH" };
-      const online = yield* open({
-        disk: deviceDisk([...disk.records(), other]),
-      });
+it.effect("does not show or remove the records of another account", () =>
+  Effect.gen(function* () {
+    const disk = deviceDisk();
+    const first = yield* open({ disk });
+    yield* first.service.patchComment(NOTE, "mine");
+    yield* first.service.patchColor(HIGHLIGHT, "#ff6666");
+    yield* answerWith(first, HIGHLIGHT, tooLarge);
+    (yield* expected(first.service.annotationState(HIGHLIGHT))).toMatchObject({
+      unsent: { kind: "refused", onlyCopy: false },
+    });
+    yield* first.close;
+    const [, record] = disk.records();
+    const other = { ...record!, userID: 7, key: "ABCDEFGH" };
+    const online = yield* open({
+      disk: deviceDisk([...disk.records(), other]),
+    });
 
-      (yield* expected(online.shown("ABCDEFGH"))).toBeNull();
-      (yield* expected(online.unsent.summary(USER_ID))).toEqual({
-        waiting: 1,
-        refused: 1,
-        questions: 0,
-        otherAccounts: 1,
-      });
+    (yield* expected(online.shown("ABCDEFGH"))).toBeNull();
 
-      yield* online.unsent.removeAll(USER_ID);
-      expect(online.disk.records()).toEqual([other]);
-      (yield* expected(online.shown(NOTE))).toMatchObject({
-        comment: "some text comment",
-      });
-    }),
+    yield* online.unsent.removeAll(USER_ID);
+    expect(online.disk.records()).toEqual([other]);
+    (yield* expected(online.shown(NOTE))).toMatchObject({
+      comment: "some text comment",
+    });
+  }),
 );
 
 it.effect("reads again when a sync ends during the first read", () =>

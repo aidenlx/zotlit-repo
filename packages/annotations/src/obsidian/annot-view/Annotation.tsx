@@ -285,7 +285,8 @@ function LockMark({ lock }: { lock: AnnotationLock }) {
 }
 
 function WaitingMark({ annot }: { annot: AnnotationRecord }) {
-  return useUnsent(annot.key)?.kind === "waiting" ? <UnsentMark /> : null;
+  const unsent = useUnsent(annot.key);
+  return unsent?.kind === "waiting" ? <UnsentMark unsent={unsent} /> : null;
 }
 
 function ConflictSlot({ annot }: { annot: AnnotationRecord }) {

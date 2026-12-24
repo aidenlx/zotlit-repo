@@ -1,7 +1,9 @@
-import type { SaveRequest } from "#core/unsent-annotation/answers.ts";
 import type {
-  Refusal,
-  ServerCopy,
+  ReadAnswer,
+  SaveRequest,
+  WriteAnswer,
+} from "#core/unsent-annotation/answers.ts";
+import type {
   UnitFields,
   UnsentAnnotation,
 } from "#core/unsent-annotation/model.ts";
@@ -9,7 +11,7 @@ import { Effect, Schema } from "effect";
 import { HttpClient } from "effect/http";
 
 import type { WebApiAccess } from "@zotlit/plugin-services/core/attachment-file/zotero-storage.ts";
-import type { RetryDelay, RetryResponse } from "@zotlit/shared/retry-delay";
+import type { RetryResponse } from "@zotlit/shared/retry-delay";
 import { decodeRetryResponse } from "@zotlit/shared/retry-delay";
 import type { AnnotationChange, AnnotationCreate } from "@zotlit/zotero-api";
 import { parseIndexedKey } from "@zotlit/zotero-types/keys";
@@ -22,29 +24,21 @@ import { copyOf, isTag, unitsOf } from "#core/unsent-annotation/model.ts";
 
 const TIMEOUT = "60 seconds";
 
-export type ZoteroAnswer =
-  | { readonly kind: "item"; readonly item: ServerCopy }
-  | { readonly kind: "unchanged" }
-  | { readonly kind: "no-item"; readonly libraryVersion: number }
-  | { readonly kind: "other-version" }
-  | { readonly kind: "forbidden" }
-  | { readonly kind: "refused"; readonly refusal: Refusal }
-  | { readonly kind: "busy" }
-  | { readonly kind: "failed" }
-  | { readonly kind: "offline" };
-
-export interface ZoteroReply {
-  readonly answer: ZoteroAnswer;
-  readonly pause: RetryDelay | undefined;
+export interface ZoteroReply<Answer> {
+  readonly answer: Answer;
+  readonly pauseMs: number | null;
 }
 
 export interface ZoteroRequests {
-  read(record: UnsentAnnotation): Effect.Effect<ZoteroReply>;
+  read(record: UnsentAnnotation): Effect.Effect<ZoteroReply<ReadAnswer>>;
   save(
     record: UnsentAnnotation,
     request: SaveRequest,
-  ): Effect.Effect<ZoteroReply>;
-  remove(record: UnsentAnnotation, version: number): Effect.Effect<ZoteroReply>;
+  ): Effect.Effect<ZoteroReply<WriteAnswer>>;
+  remove(
+    record: UnsentAnnotation,
+    version: number,
+  ): Effect.Effect<ZoteroReply<WriteAnswer>>;
 }
 
 const libraryOf = ({ attachmentKey, userID }: UnsentAnnotation) => {
@@ -61,27 +55,29 @@ export const makeZoteroRequests = (
   access: WebApiAccess,
   http: HttpClient.HttpClient,
 ): ZoteroRequests => {
-  const ask = <A, E>(
+  const ask = <A, E, Answer>(
     request: (client: AnnotationClient) => Effect.Effect<A, E>,
-    answerOf: (value: A) => ZoteroAnswer,
-  ): Effect.Effect<ZoteroReply> =>
+    answerOf: (value: A) => Answer,
+    failureOf: (status: number | null, error: unknown) => Answer,
+  ): Effect.Effect<ZoteroReply<Answer>> =>
     Effect.gen(function* () {
       const seen: { response: RetryResponse | null } = { response: null };
       const client = yield* annotationClient(access, (response) => {
         seen.response = decodeRetryResponse(response);
       });
-      const result = yield* request(client).pipe(
+      const answer = yield* request(client).pipe(
         Effect.map((value) => answerOf(value)),
         Effect.timeout(TIMEOUT),
         Effect.tapError((error) =>
           Effect.logDebug("Zotero did not take an annotation request", error),
         ),
         Effect.catch((error) =>
-          Effect.succeed(refusalAnswer(seen.response?.status ?? null, error)),
+          Effect.succeed(failureOf(seen.response?.status ?? null, error)),
         ),
       );
-      const { retryAfterMs, backoffMs } = seen.response ?? {};
-      return { answer: result, pause: retryAfterMs ?? backoffMs };
+      const { retryAfterMs = 0, backoffMs = 0 } = seen.response ?? {};
+      const pauseMs = Math.max(retryAfterMs, backoffMs);
+      return { answer, pauseMs: pauseMs > 0 ? pauseMs : null };
     }).pipe(Effect.provideService(HttpClient.HttpClient, http));
 
   return {
@@ -96,13 +92,14 @@ export const makeZoteroRequests = (
               includeTrashed: 1,
             },
           }),
-        ({ body: [item], headers }) =>
+        ({ body: [item], headers }): ReadAnswer =>
           item
             ? { kind: "item", item: itemCopy(item) }
             : {
                 kind: "no-item",
                 libraryVersion: headers["last-modified-version"],
               },
+        readFailure,
       ),
     save: (record, request) =>
       ask(
@@ -115,11 +112,12 @@ export const makeZoteroRequests = (
                 : changePayload(record, request),
             ],
           }),
-        ({ body: { successful, failed } }) => {
+        ({ body: { successful, failed } }): WriteAnswer => {
           if (successful[0])
             return { kind: "item", item: itemCopy(successful[0]) };
           return failed[0] ? objectRefusal(failed[0]) : { kind: "unchanged" };
         },
+        writeFailure,
       ),
     remove: (record, version) =>
       ask(
@@ -128,20 +126,34 @@ export const makeZoteroRequests = (
             params: { ...libraryOf(record), itemKey: itemKeyOf(record.key) },
             headers: { "if-unmodified-since-version": version },
           }),
-        ({ headers }) => ({
+        ({ headers }): WriteAnswer => ({
           kind: "no-item",
           libraryVersion: headers["last-modified-version"],
         }),
+        writeFailure,
       ),
   };
 };
 
 const hasText = Schema.is(Schema.Struct({ text: Schema.String }));
 
-function refusalAnswer(status: number | null, error: unknown): ZoteroAnswer {
+function readFailure(status: number | null) {
   switch (status) {
     case null:
-      return { kind: "offline" };
+      return { kind: "offline" } as const;
+    case 403:
+    case 404:
+      return { kind: "forbidden" } as const;
+    case 429:
+    case 503:
+      return { kind: "busy" } as const;
+    default:
+      return { kind: "failed" } as const;
+  }
+}
+
+function writeFailure(status: number | null, error: unknown): WriteAnswer {
+  switch (status) {
     case 400:
       return {
         kind: "refused",
@@ -150,18 +162,12 @@ function refusalAnswer(status: number | null, error: unknown): ZoteroAnswer {
           message: hasText(error) ? error.text : "",
         },
       };
-    case 403:
-    case 404:
-      return { kind: "forbidden" };
     case 412:
       return { kind: "other-version" };
     case 413:
       return { kind: "refused", refusal: { kind: "too-large" } };
-    case 429:
-    case 503:
-      return { kind: "busy" };
     default:
-      return { kind: "failed" };
+      return readFailure(status);
   }
 }
 
@@ -171,10 +177,10 @@ function objectRefusal({
 }: {
   readonly code: number;
   readonly message: string;
-}): ZoteroAnswer {
+}): WriteAnswer {
   switch (code) {
     case 403:
-      return { kind: "refused", refusal: { kind: "library-read-only" } };
+      return { kind: "forbidden" };
     case 404:
     case 412:
       return { kind: "other-version" };

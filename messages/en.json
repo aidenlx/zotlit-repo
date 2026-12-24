@@ -3527,6 +3527,7 @@
   "annot_view_conflict_delete_anyway": "Delete anyway",
   "annot_view_conflict_discard": "Discard",
   "annot_view_unsent_waiting": "Not in Zotero yet",
+  "annot_view_unsent_unknown": "ZotLit does not know yet whether Zotero has it.",
   "annot_view_unsent_refused_title": "Not saved in Zotero",
   "annot_view_unsent_refused_delete_title": "Not deleted in Zotero",
   "annot_view_unsent_reason_no_access": "ZotLit has no permission to edit this Zotero library.",

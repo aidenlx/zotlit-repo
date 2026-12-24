@@ -27,9 +27,9 @@ export const layerOnlineAnnotations = (
   never,
   ZoteroReads | Notifier | TargetOpener | AnnotationViewReveal
 > => {
-  const access = onlineEditAccess(source);
   const sender = layerUnsentSender({
-    access,
+    answers: source.accessAnswers,
+    check: source.checkAccess,
     account: zoteroAccount(source),
     wakes: Stream.merge(
       source.userReturns,
@@ -37,9 +37,10 @@ export const layerOnlineAnnotations = (
     ),
   });
   return Layer.merge(
-    layerOnlineAnnotationRepository({ access }),
-    layerUnsentLibrary(source, app).pipe(Layer.provide(sender)),
+    layerOnlineAnnotationRepository({ access: onlineEditAccess(source) }),
+    layerUnsentLibrary(source, app),
   ).pipe(
+    Layer.provide(sender),
     Layer.provide(
       layerUnsentAnnotations(() => openUnsentStore(app.appId), {
         hides: Stream.fromEventListener(window, "visibilitychange"),

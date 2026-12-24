@@ -83,7 +83,7 @@ export async function run(): Promise<string[]> {
     );
     passed.push("a failed write rejects and keeps the record");
   }
-  const name = "vault-zotlit-unsent-annotations";
+  const name = "vault-zotlit-unsent";
   await raiseVersion(name);
   check(
     (await rejects(() => openUnsentStore("vault"))) &&

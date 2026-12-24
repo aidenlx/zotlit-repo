@@ -1,7 +1,7 @@
 import { expect, it } from "vitest";
 
 import type { SendableAnnotation } from "./answers.ts";
-import { departed, isSendable, refusedBy, saved } from "./answers.ts";
+import { answeredBy, departed, isSendable } from "./answers.ts";
 import { edited, erased, opened, undeleted } from "./gestures.ts";
 import type {
   AnnotationIdentity,
@@ -29,8 +29,9 @@ function sendable(record: UnsentAnnotation | null): SendableAnnotation {
   if (!record || !isSendable(record)) throw new Error("Nothing to send");
   return record;
 }
+const inReplica = (row: ServerCopy | null) => ({ row, turnedDown: false });
 const comment = (record: UnsentAnnotation, from: string, to: string) =>
-  sendable(edited(record, { unit: "comment", from, to }, null));
+  sendable(edited(record, { unit: "comment", from, to }, inReplica(null)));
 const out = (record: UnsentAnnotation) => sendable(departed(sendable(record)));
 
 const mark = opened(IDENTITY, copy(5));
@@ -52,16 +53,23 @@ it("sends a delete that follows the undo of a delete", () => {
 
 it("keeps a question about a unit that the saved request did not carry", () => {
   const sent = out(
-    sendable(edited(mark, { unit: "color", from: "red", to: "blue" }, null)),
+    sendable(
+      edited(mark, { unit: "color", from: "red", to: "blue" }, inReplica(null)),
+    ),
   );
   const asked = sendable(
     edited(
       sent,
       { unit: "comment", from: "old", to: "mine" },
-      copy(6, { comment: "theirs" }),
+      inReplica(copy(6, { comment: "theirs" })),
     ),
   );
-  expect(hasQuestion(saved(asked, copy(7, { color: "blue" })))).toBe(true);
+  const item = copy(7, { color: "blue" });
+  const saved = answeredBy(asked, {
+    step: "save",
+    answer: { kind: "item", item },
+  });
+  expect(hasQuestion(saved)).toBe(true);
 });
 
 it("sends the newer value after Zotero refuses the older one", () => {
@@ -70,5 +78,47 @@ it("sends the newer value after Zotero refuses the older one", () => {
     "too long",
     "short",
   );
-  expect(nextStep(refusedBy(newer, { kind: "too-large" }))).toBe("save");
+  const refused = answeredBy(newer, {
+    step: "save",
+    answer: { kind: "refused", refusal: { kind: "too-large" } },
+  });
+  expect(nextStep(refused)).toBe("save");
 });
+
+it.each([
+  ["Zotero rejected it, so the same text there is of a computer", true, true],
+  ["its answer is lost, so the same text there is mine", false, false],
+])("text that I typed on after the request: %s", (_name, isRejected, asks) => {
+  const typedOn = comment(out(comment(mark, "old", "mine")), "mine", "more");
+  const before = isRejected
+    ? answeredBy(typedOn, { step: "save", answer: { kind: "other-version" } })
+    : typedOn;
+  const read = answeredBy(before, {
+    step: "read",
+    answer: { kind: "item", item: copy(6, { comment: "mine" }) },
+  });
+  expect(hasQuestion(read)).toBe(asks);
+});
+
+it.each([
+  ["Zotero rejected it, so a computer deleted the annotation", true, null],
+  ["its answer is lost, so the annotation comes back", false, "save"],
+])("the undo of a delete: %s", (_name, isRejected, step) => {
+  const undone = undeleted(IDENTITY, out(erased(mark, null)), FIELDS);
+  const before = isRejected
+    ? answeredBy(undone, { step: "delete", answer: { kind: "other-version" } })
+    : undone;
+  const read = answeredBy(before, {
+    step: "read",
+    answer: { kind: "no-item", libraryVersion: 6 },
+  });
+  expect(nextStep(read)).toBe(step);
+});
+
+it.each(["failed", "forbidden"] as const)(
+  "still asks about a lost answer after a read that ends with %s",
+  (kind) => {
+    const lost = out(comment(mark, "old", "mine"));
+    expect(answeredBy(lost, { step: "read", answer: { kind } })).toBe(lost);
+  },
+);

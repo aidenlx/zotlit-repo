@@ -1,4 +1,5 @@
 import type { WebApiAccess } from "#core/attachment-file/zotero-storage.ts";
+import type { AccessAnswer, EditAccess } from "#core/library-source/access.ts";
 import type { Effect, Scope, Stream } from "effect";
 import { Context } from "effect";
 
@@ -10,7 +11,7 @@ import type {
 } from "@zotlit/zotero-reads/contract/rpc.ts";
 import type { WebSyncStatus } from "@zotlit/zotero-reads/contract/web-worker-rpc.ts";
 
-import type { EditAccess, SettledAccess } from "./online-access.ts";
+import type { SettledAccess } from "./online-access.ts";
 import type { LibrarySourceView } from "./status.ts";
 import type {
   OtherDataRefused,
@@ -61,8 +62,10 @@ export class LibrarySource extends Context.Service<
      */
     readonly access: Effect.Effect<EditAccess>;
     readonly accessChanges: Stream.Stream<EditAccess>;
-    /** Asks Zotero again, for example after it refused a change with a 403. */
-    readonly checkAccess: Effect.Effect<void>;
+    /** The present answer first, then each answer, also an equal one. */
+    readonly accessAnswers: Stream.Stream<AccessAnswer>;
+    /** Asks Zotero again. `null`: no key, or no answer. */
+    readonly checkAccess: Effect.Effect<AccessAnswer | null>;
     /**
      * Asks Zotero after a sync that has another key or another group. Without
      * it, ZotLit asks only on `checkAccess` and `askAccess`.

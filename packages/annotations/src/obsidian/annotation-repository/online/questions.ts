@@ -1,19 +1,9 @@
 import type { Unit, UnsentAnnotation } from "#core/unsent-annotation/model.ts";
-import type {
-  UnsentKind,
-  UnsentStatus,
-} from "#obsidian/annotation-repository/core/model.ts";
 import type { WriteConflict } from "#obsidian/annotation-repository/write.ts";
 
 import { markOf, positionOf } from "./units.ts";
-import { refusalOf } from "./unsent-annotations.ts";
 
-import {
-  copyOf,
-  hasQuestion,
-  nextStep,
-  unitsOf,
-} from "#core/unsent-annotation/model.ts";
+import { unitsOf } from "#core/unsent-annotation/model.ts";
 import { writablePosition } from "#obsidian/annotation-repository/write.ts";
 
 export interface Question {
@@ -78,23 +68,4 @@ function markConflict(
       text: fresh.text || null,
     },
   };
-}
-
-export function unsentStatus(record: UnsentAnnotation): UnsentStatus | null {
-  const status = unsentKind(record);
-  return status && { ...status, onlyCopy: copyOf(record) === null };
-}
-
-function unsentKind(record: UnsentAnnotation): UnsentKind | null {
-  const { wish } = record;
-  if (wish.kind === "deleted-there") return { kind: "deleted-in-zotero" };
-  if (hasQuestion(record)) return { kind: "question" };
-  const refusal = refusalOf(record);
-  if (refusal)
-    return {
-      kind: "refused",
-      refusal,
-      wish: wish.kind === "delete" ? "delete" : "save",
-    };
-  return nextStep(record) === null ? null : { kind: "waiting" };
 }
