@@ -25,7 +25,7 @@ import {
 export interface MarkPopupVariant {
   anchor: () => Point | null;
   render: (content: HTMLElement) => ReactNode | undefined;
-  unanchored?: () => void;
+  unanchored?: (popup: { wasOpen: boolean }) => void;
 }
 
 export interface MarkPopupHostDeps {
@@ -153,8 +153,9 @@ export class MarkPopupHost implements Disposable {
       return;
     }
     if (!anchor) {
+      const wasOpen = this.#popup !== null;
       this.#hide();
-      if (variant) variant.unanchored?.();
+      if (variant) variant.unanchored?.({ wasOpen });
       return;
     }
     const popup: MarkPopup = new MarkPopup({

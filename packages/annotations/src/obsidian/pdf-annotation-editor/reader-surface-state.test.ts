@@ -183,6 +183,7 @@ it("lets a captured selection take the place of a selected mark", () => {
     captured: CAPTURED,
     anchorAt: ANCHOR_AT,
     commenting: false,
+    comment: "",
     inFlight: false,
   });
 });

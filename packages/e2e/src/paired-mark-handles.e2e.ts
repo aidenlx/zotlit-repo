@@ -1460,7 +1460,7 @@ describe.skipIf(!baseUrl)("Paired Run", () => {
         );
       }, 120000);
 
-      it("keeps a comment typed in the create popup while a new tab covers the PDF", async () => {
+      it("keeps a comment typed in the create popup while a new tab covers the PDF, and saves the highlight with it in Zotero when the page scrolls away", async () => {
         await raiseWindow(vaultId!);
         await obRunUntil(
           vaultId!,
@@ -1483,6 +1483,19 @@ describe.skipIf(!baseUrl)("Paired Run", () => {
           { what: "the PDF text layer on page 1 to render text" },
         );
         await using local = new AsyncDisposableStack();
+        const comment = "Read before the seminar";
+        const saved = `Zotero.Items.getByLibraryAndKey(
+          Zotero.Libraries.userLibraryID,
+          ${JSON.stringify(attachment.key)},
+        ).getAnnotations().filter(
+          ({ annotationComment }) => annotationComment === ${JSON.stringify(comment)},
+        )`;
+        local.defer(async () => {
+          await rdp.json(`(async () => {
+            for (const annotation of ${saved}) await annotation.eraseTx();
+            return "erased";
+          })()`);
+        });
         local.defer(async () => {
           await obRun(vaultId!, async ({ app, page: pageHelpers }) => {
             for (const leaf of app.workspace.getLeavesOfType("empty"))
@@ -1495,7 +1508,10 @@ describe.skipIf(!baseUrl)("Paired Run", () => {
           vaultId!,
           async (
             { page: pageHelpers },
-            { attachmentPath }: { attachmentPath: string },
+            {
+              attachmentPath,
+              comment,
+            }: { attachmentPath: string; comment: string },
           ) => {
             const { fire, trusted, until } = pageHelpers;
             const walker = document.createTreeWalker(
@@ -1544,9 +1560,9 @@ describe.skipIf(!baseUrl)("Paired Run", () => {
               }
             )
               .getCurrentWebContents()
-              .insertText("Read before the seminar");
+              .insertText(comment);
           },
-          { attachmentPath },
+          { attachmentPath, comment },
         );
         await obRun(vaultId!, async ({ page: pageHelpers }) => {
           await pageHelpers
@@ -1605,7 +1621,29 @@ describe.skipIf(!baseUrl)("Paired Run", () => {
               ready: (value) => value.shown,
             },
           ),
-        ).toEqual({ shown: true, comment: "Read before the seminar" });
+        ).toEqual({ shown: true, comment });
+
+        await obRun(
+          vaultId!,
+          (
+            { page: pageHelpers },
+            { attachmentPath }: { attachmentPath: string },
+          ) =>
+            pageHelpers
+              .pdfView(attachmentPath)!
+              .reader!.navigate({ pageIndex: 3 }),
+          { attachmentPath },
+        );
+        const created = () =>
+          rdp.json<{ type: string; text: string }[]>(
+            `${saved}.map(({ annotationType: type, annotationText: text }) => ({ type, text }))`,
+          );
+        expect(await waitFor(async () => (await created()).length > 0)).toBe(
+          true,
+        );
+        expect(await created()).toEqual([
+          { type: "highlight", text: expect.stringMatching(/\S/) as string },
+        ]);
       }, 120000);
 
       describe("Mark Handles on the seeded ink", () => {
