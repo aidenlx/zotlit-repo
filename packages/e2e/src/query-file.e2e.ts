@@ -801,5 +801,64 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
         { grouped },
       ),
     ).toBe(groupedText);
+
+    const years = "query-files/Two years.zotquery";
+    const firstYear = await answered("year:2014");
+    const bothYears = await answered("year:2014 year:2018");
+    expect(bothYears.rows.length).toBeGreaterThan(firstYear.rows.length);
+    await openFile(years, answerFile({ rest: null, filter: null }));
+    await shownWhen(
+      ({ file, rows }) => file === years && rows.length > bothYears.rows.length,
+    );
+    await walk.click(run.vaultId, {
+      sel: '.workspace-leaf.mod-active [data-query-toolbar="search"]',
+    });
+    await walk.type(run.vaultId, "year:2014");
+    await walk.press(run.vaultId, "Enter");
+    const oneYearText = await obRunUntil(
+      run.vaultId,
+      ({ app }, { years }) => app.vault.adapter.read(years),
+      { years },
+      {
+        ready: (text) => text.includes("2014"),
+        what: "the first year in the file",
+        tries: 120,
+      },
+    );
+    await walk.type(run.vaultId, "year:2018");
+    const shownYears = { file: years, rows: bothYears.rows };
+    const bothShown = () =>
+      shownWhen(
+        ({ file, rows }) =>
+          file === years && rows.length === bothYears.rows.length,
+      );
+    expect(await bothShown()).toEqual(shownYears);
+    await walk.click(run.vaultId, {
+      sel: '.workspace-leaf.mod-active tr[data-query-table-row="item"] td',
+    });
+    expect(await bothShown()).toEqual(shownYears);
+    // The view takes the text before it writes the file.
+    expect(
+      await obRun(run.vaultId, ({ app }) =>
+        (
+          app.workspace.getMostRecentLeaf()!.view as QueryFileView
+        ).getViewData(),
+      ),
+    ).toBe(oneYearText);
+    await walk.click(run.vaultId, {
+      sel: '.workspace-leaf.mod-active [data-query-search] [role="searchbox"]',
+    });
+    await walk.press(run.vaultId, "Enter");
+    await obRunUntil(
+      run.vaultId,
+      ({ app }, { years }) => app.vault.adapter.read(years),
+      { years },
+      {
+        ready: (text) => text.includes("2018"),
+        what: "both years in the file",
+        tries: 120,
+      },
+    );
+    expect(await bothShown()).toEqual(shownYears);
   }, 240000);
 });
