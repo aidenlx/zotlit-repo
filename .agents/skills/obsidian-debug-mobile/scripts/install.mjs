@@ -2,6 +2,7 @@
 import { readFile, stat } from "node:fs/promises";
 import { join } from "node:path";
 
+import { WEB_API_URL_KEY } from "../../../../apps/obsidian/src/obsidian/zotero-reads/storage-keys.ts";
 import { BACKUP, defineBuilds, holder, PLUGIN_FILES, RECORD, SWAP_SECONDS } from "./builds.mjs";
 import { cli, EXIT_USAGE, fail, folderOfOpenVault, heldDevice, pageJson, putFiles, RESOURCE_PACK } from "./phone.mjs";
 
@@ -22,9 +23,13 @@ hold of the phone does it at its start. So each hold starts with the builds
 that the owner left, and you run no restore.
 
   put      <build folder> holds main.js and manifest.json, and styles.css when
-           the plugin has one, for example apps/obsidian/dist (ZotLit) or
-           apps/resources/dist (the Resource Pack) after
-           pnpm exec turbo run build --filter=@zotlit/obsidian --filter=@zotlit/resources.
+           the plugin has one. Of ZotLit there are two builds:
+           apps/obsidian/dist-dev, after pnpm exec turbo run build:dev
+           --filter=@zotlit/obsidian, connects to the simulated Zotero whose
+           address the vault has in ${WEB_API_URL_KEY}
+           (app.saveLocalStorage). apps/obsidian/dist, the release build,
+           connects to the real Zotero always, so put refuses it in a vault
+           with that address. Save the address before the put.
            It keeps the files that it replaces as <file>${BACKUP} beside
            the new ones and writes ${RECORD} in the plugin folder, with the
            hold that made the put. A second put in the same hold keeps the
@@ -60,7 +65,7 @@ folder, so each build goes in through put.
 
 Example:
   pnpm device-slot run --device pixel -- node .agents/skills/obsidian-debug-mobile/scripts/install.mjs \\
-    put --vault ReaderFloor apps/obsidian/dist`,
+    put --vault ZotLitTest apps/obsidian/dist-dev`,
   exits: {
     0: "done",
     1: "a step failed, the open vault is another one, community plugins are off, or a kept build is there (the message says what to do)",
@@ -83,8 +88,11 @@ if (command === "put") {
   const names = [];
   for (const name of PLUGIN_FILES) if ((await stat(join(argument, name)).catch(() => null))?.isFile()) names.push(name);
   if (!names.includes("main.js")) throw new Error(argument + " has no main.js: build the plugin first");
+  const onlyRealZotero = id === "zotlit" && !(await readFile(join(argument, "main.js"), "utf8")).includes(WEB_API_URL_KEY);
   const before = await pageJson(device, `(async () => { ${BUILDS} const { a } = builds; const id = ${JSON.stringify(id)}; const hold = ${JSON.stringify(hold)};
     if (!app.plugins.isEnabled()) return JSON.stringify({ pluginsOff: true });
+    const simulated = ${onlyRealZotero} && app.loadLocalStorage(${JSON.stringify(WEB_API_URL_KEY)});
+    if (simulated) return JSON.stringify({ simulated });
     const dir = builds.folder(id);
     let record = await builds.recordOf(id);
     if (record?.kept) return JSON.stringify({ kept: record.kept });
@@ -105,6 +113,7 @@ if (command === "put") {
     if (app.plugins.enabledPlugins.has(id)) await (id === "${RESOURCE_PACK}" ? app.plugins.disablePluginAndSave(id) : app.plugins.disablePlugin(id));
     return JSON.stringify({ at: record.at, replaced }); })()`);
   if (before.pluginsOff) throw new Error("community plugins are off in " + values.vault + ": turn them on with eval.mjs and the expression app.plugins.setEnable(true), then run put again");
+  if (before.simulated) throw new Error("REFUSED: " + argument + " is a release build, which ignores the simulated Zotero of " + values.vault + " (" + before.simulated + ") and connects to the real one. Put a development build: run pnpm exec turbo run build:dev --filter=@zotlit/obsidian, then put apps/obsidian/dist-dev");
   if (before.kept) throw new Error(id + " in " + values.vault + " holds a build that its owner keeps for a trial (" + keptText(before.kept) + "). Ask that owner before you change it. When the trial is over, the owner, or you on the owner's word, runs install.mjs restore --vault " + values.vault + " --end-keep " + id);
   if (before.unknown) throw new Error(id + " in " + values.vault + " holds a build of a put of " + before.unknown + ", from before puts named their hold. It can be a trial that the owner of the vault keeps: then its backup holds the release of before the trial, and a restore removes the trial build. Stop, and ask the owner of the vault. Run install.mjs restore --vault " + values.vault + " " + id + " only when the owner says that the trial is over");
   if (before.replaced) console.log("Put back " + id + " " + (before.replaced.version ?? "(no plugin)") + " first: the build of " + before.replaced.at + " by " + holder(before.replaced.hold) + ", whose hold ended without putting it back.");
