@@ -24,6 +24,7 @@ import { registerQueryBlock } from "./query-view/block.ts";
 import { QueryCardFocus } from "./query-view/card-focus.ts";
 import { whenNear } from "./query-view/note-host.ts";
 import { LiteratureNoteNavigation } from "./query-view/note-ports.ts";
+import { QueryFiles } from "./query-view/query-files.ts";
 import {
   queryFileFileMenu,
   queryFileFolderMenu,
@@ -37,7 +38,7 @@ import { registerSearchView } from "./search-view/view.tsx";
 function queryViewDeps(
   ctx: FeatureContext,
 ): QueryViewDeps & { readonly cardFocus: QueryCardFocus } {
-  const { app, runtime, read } = ctx;
+  const { plugin, app, runtime, read } = ctx;
   const registry = read(ViewRegistry);
   return {
     registry,
@@ -54,6 +55,7 @@ function queryViewDeps(
       metadata: read(MetadataCache),
     }),
     opener: read(TargetOpener),
+    files: new QueryFiles(plugin),
   };
 }
 

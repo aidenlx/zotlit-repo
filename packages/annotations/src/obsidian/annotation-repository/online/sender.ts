@@ -213,18 +213,14 @@ const makeSender = Effect.fnUntraced(function* ({
     return waits.length > 0 ? Math.min(...waits) : null;
   });
 
-  const storeDeparture = Effect.fnUntraced(function* (
-    record: UnsentAnnotation,
-  ) {
-    const left: { record: SendableAnnotation | null } = { record: null };
-    yield* change(record, (held) => {
-      const step = nextStep(held);
-      if (step !== "save" && step !== "delete") return null;
-      left.record = held;
-      return departed(held);
-    });
-    return left.record;
-  });
+  const storeDeparture = (record: UnsentAnnotation) =>
+    Effect.map(
+      change(record, (held) => {
+        const step = nextStep(held);
+        return step === "save" || step === "delete" ? departed(held) : null;
+      }),
+      (made) => made?.before,
+    );
 
   const forbidden = Effect.fnUntraced(function* (
     record: UnsentAnnotation,

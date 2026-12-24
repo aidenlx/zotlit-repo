@@ -43,6 +43,19 @@ describe("writeBlockCode", () => {
     expect(host.text(PATH)).toBe(NOTE);
   });
 
+  it("saves the open note after replaceCode has changed its editor", async () => {
+    const host = createObsidianHost({ [PATH]: NOTE });
+    const view = openTextFileView(host, host.file(PATH));
+    const next = NOTE.replace(OLD, NEW);
+    const replaceCode = () => view.edit(next);
+    await writeBlockCode(
+      host.app,
+      { ctx: context(NOTE, { replaceCode }), el },
+      EDIT,
+    );
+    expect(host.text(PATH)).toBe(next);
+  });
+
   it("without replaceCode, rewrites only the block text in the note", async () => {
     const host = createObsidianHost({ [PATH]: NOTE });
     await writeBlockCode(host.app, { ctx: context(NOTE), el }, EDIT);

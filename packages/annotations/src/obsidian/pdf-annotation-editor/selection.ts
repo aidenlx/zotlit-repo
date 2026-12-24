@@ -1152,7 +1152,9 @@ export class MarkSelection implements Disposable {
         giveUpUnsent(annotation, unsent, {
           app,
           giveUp: () =>
-            bridge.runSync(annotations.discardConflict(annotation.key)),
+            bridge.runSync(
+              annotations.discardConflict(annotation.key, annotation),
+            ),
         }),
     };
   }

@@ -245,27 +245,28 @@ describe.skipIf(!reachable)("Query View lifecycle", () => {
     const result = await obRun(run.vaultId, async ({ app, page }) => {
       const view = app.workspace.getMostRecentLeaf()!
         .view as import("@zotlit/query-views/obsidian/query-view/file-view.ts").QueryFileView;
-      const original = view.save.bind(view);
+      const { query } = view;
+      const original = app.vault.process.bind(app.vault);
       const saving = Promise.withResolvers<void>();
       let started = false;
       let publications = 0;
-      const unsubscribe = view.query.state.subscribe(() => {
+      const unsubscribe = query.state.subscribe(() => {
         publications++;
       });
       try {
-        view.save = () => {
+        app.vault.process = () => {
           started = true;
-          return saving.promise;
+          return saving.promise.then(() => "");
         };
-        view.query.document.editView({ limit: 2 });
+        query.document.editView({ limit: 2 });
         await page.until("the Query File write to start", () => started);
         view.unload();
         publications = 0;
         saving.reject(new Error("Could not save"));
-        await view.query.flush();
+        await query.flush();
         return { started, publications };
       } finally {
-        view.save = original;
+        app.vault.process = original;
         unsubscribe();
       }
     });

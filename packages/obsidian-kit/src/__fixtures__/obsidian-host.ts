@@ -175,6 +175,7 @@ export class MockVault implements VaultSource {
     this.#detach(file);
     this.files.delete(path);
     this.contents.delete(path);
+    file.deleted = true;
     this.#emit("delete", file);
   }
 
