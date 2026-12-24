@@ -362,10 +362,10 @@ export const matchRowId: Rule = {
     type: "problem",
     docs: {
       description:
-        "Reject a full-text MATCH in one statement with a row ID that is equal to a bound value.",
+        "Reject a full-text MATCH and a row ID (`rowid` or `id`) that is equal to a bound value in one template literal or in one imported .sql file. The rule does not read a nested `sql` fragment, such as the MATCH that insideRows gives.",
     },
     messages: {
-      real: "Write `rowid = cast(:id as integer)` beside a MATCH, or compare the row ID with a column. The desktop driver binds a number as REAL, and FTS5 then ignores the term and gives each row that matches.",
+      real: "Write `rowid = cast(:id as integer)` beside a MATCH, or compare the row ID with a column. The desktop driver binds a number as REAL, and FTS5 then ignores the row ID condition and gives each row that matches.",
     },
     schema: [],
   },

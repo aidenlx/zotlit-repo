@@ -63,7 +63,7 @@ const keyLines = (indexed: boolean) =>
     .join("\n");
 
 const MATCH_LINES = wrapped(
-  `With a word in the search, fields takes two more paths. matchCount is the number of matches of the row. matches holds the match in the record, then the first 3 other matches of the row: the matches in annotations with the best first, then the matches in child notes with the best first, then the match in the abstract. Annotations of a paper with the same type, text, comment and position give one match in matches, and matchCount counts each of them. On Items, the matches of a paper are its record, its abstract, its child notes and the annotations of its files; on Attachments, the annotations of the file. Each match has kind (item, annotation, note or abstract), key (the Zotero key of the annotation or the note, or of the paper for its record and its abstract), field, pageLabel (for an annotation with a page label), snippet (${SNIPPET_TEXT}), and ranges (the UTF-16 offsets of the matched words in the snippet). field is the first field of the unit with a matched word, in the order title, shortTitle, creators, venue (the publication), year, comment, text, note, abstract.`,
+  `With a word in the search, fields takes two more paths. matchCount is the number of matches of the row. matches holds the match in the record, then the first 3 other matches of the row: the matches in annotations with the best first, then the matches in child notes with the best first, then the match in the abstract. The matches by letters inside a longer word come after the others, in the same order of kinds. For one word of at most ${SHORT_WORD} letters, the matches with the whole word come first. Annotations of a paper with the same type, text, comment and position give one match in matches, and matchCount counts each of them. On Items, the matches of a paper are its record, its abstract, its child notes and the annotations of its files; on Attachments, the annotations of the file. Each match has kind (item, annotation, note or abstract), key (the Zotero key of the annotation or the note, or of the paper for its record and its abstract), field, pageLabel (for an annotation with a page label), snippet (${SNIPPET_TEXT}), and ranges (the UTF-16 offsets of the matched words in the snippet, or of the typed letters alone inside a longer word). field is the first field of the unit with a matched word, in the order title, shortTitle, creators, venue (the publication), year, comment, text, note, abstract.`,
   "  ",
 );
 
@@ -198,9 +198,8 @@ ORDER
   citation key does not count. For one word of at most ${SHORT_WORD} letters, such
   as CI, each row with the whole word in any of its texts comes before a row
   with only a longer word.
-  sort=-relevance
-  reverses the order. Another sort orders the rows of the search as it
-  orders all rows.
+  sort=-relevance reverses the order. Another sort orders the rows of the
+  search as it orders all rows.
     ${example({ search: "visualization", sort: "-date", fields: "title,date" })}
 
 THE ANSWER
@@ -220,8 +219,8 @@ THE ANSWER
   keeps, also past the limit, and atLeast). A kind has a count only when its
   index is Ready and not updating: exact (atLeast false) when the index is
   not cut, and the true number is the count or more (atLeast true) when the
-  index has more matches than the search read, with no droppedTerms and no
-  longPhrase; a kind in any other state, Building included, has no count.
+  index is cut, with no droppedTerms and no longPhrase; a kind in any other
+  state, Building included, has no count.
   The request with search=<rest>, and with filter and the filter of the
   request joined with &&, gives the same rows.
   In filter, author is creators.named (item.creators.named on Attachments
@@ -236,7 +235,8 @@ WARNINGS
   found while a search-incomplete warning is in the answer.
   search-incomplete tells that an index did not give each match:
     Cut: the index has more matches than the search read, or the search did
-      not look for all the letters inside words, so rows can be missing. Add a second word, or a collection, author or tag (tag not on
+      not look for all the letters inside longer words, so rows can be
+      missing. Add a second word, or a collection, author or tag (tag not on
       Annotations) of at most ${count(PRODUCTION_TUNING.searchSetPapers)} papers: the search then reads each
       match in them. With another condition, such as year:, the search can
       still be cut, and limit=all reads one window of the newest ${count(UNIT_WINDOW)}
@@ -357,7 +357,8 @@ export const SEARCH_GUIDES = {
   limit. With group, these are the rows of all groups together, so a group
   can have fewer rows than the limit when an index says cut. With
   limit=all, it reads one window, and search.indexes[].cut is true for an
-  index that has more matches.`,
+  index that has more matches, or in which the search did not look for all
+  the letters inside longer words.`,
     group: ", and with a search each match of its\n  window",
     exportMatches: ` matches gives one line for each match in its cell, such as
   [annotation, comment, p. 12] and the snippet; the ranges stay in JSON.`,

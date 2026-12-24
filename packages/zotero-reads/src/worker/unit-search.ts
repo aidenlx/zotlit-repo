@@ -284,14 +284,13 @@ export const findUnits = <E>(
     (kind) => kind !== "item" && kind !== PAGE_KIND,
   );
 
-  /** `strict`: the matches of the first pass in this window, which leave the rest of it to the second. */
   const insideHits = (
     within: readonly number[] | undefined,
-    strict: number,
+    strictCount: number,
     read: (limit: number) => Effect.Effect<readonly Ranked[], E>,
   ): NonNullable<Found["inside"]> => {
     const room =
-      within === undefined ? window - strict : Number.MAX_SAFE_INTEGER - 1;
+      within === undefined ? window - strictCount : Number.MAX_SAFE_INTEGER - 1;
     return read(room + 1).pipe(
       Effect.map((rows) => ({
         ranked: rows.slice(0, room),

@@ -87,7 +87,7 @@ const warningsOf = (params: CliData) =>
 const CUT_UNITS = {
   code: "search-incomplete",
   message:
-    "The annotation, note and abstract index has more matches than this search read, so rows can be missing.",
+    "The annotation, note and abstract index can have more matches than this search read, so rows can be missing.",
   hint: "No correction. The results can be incomplete.",
 };
 

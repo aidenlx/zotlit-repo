@@ -1391,6 +1391,22 @@ describe.skipIf(FIXTURE_LIBRARY === null)(
         }),
     );
 
+    it.effect(
+      "are found when each OR group also has a term that matches whole words only",
+      () =>
+        Effect.gen(function* () {
+          using index = indexedFile(INSIDE_SEED);
+          const found = yield* answerOf(
+            index.db,
+            '("speech" OR uillon) (igured OR "zebra")',
+          );
+          expect(found).toEqual({
+            hits: ["item FIGURES2 inside"],
+            cut: [false, false],
+          });
+        }),
+    );
+
     it.effect("are none across the end of one field and the next", () =>
       Effect.gen(function* () {
         using index = indexedFile(`${SEED}
