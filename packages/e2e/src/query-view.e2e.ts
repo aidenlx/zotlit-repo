@@ -4025,7 +4025,7 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
     expect(empty.rows.every((row) => row.cells.length === 0)).toBe(true);
   }, 180000);
 
-  it("groups a Query File by colour in a Manual order, hides a colour, and keeps it on reopen", async () => {
+  it("groups a Query File by colour in a Manual order, hides a colour, names another, and keeps it on reopen", async () => {
     const layout = await obRun(
       run.vaultId,
       async ({ app }) => {
@@ -4188,6 +4188,38 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
     ).length;
     expect(after.count).toBe(String(expectedCount));
 
+    const named = shown[0]!;
+    await obRun(
+      run.vaultId,
+      async ({ app, page: pageHelpers }, { named }) => {
+        const { press, until } = pageHelpers;
+        const el = (
+          app.workspace.getMostRecentLeaf()!.view as import("obsidian").ItemView
+        ).contentEl;
+        const popover = await pageHelpers.openToolbarPopover(el, "group");
+        press(
+          popover.querySelector<HTMLElement>("[data-group-names] > button"),
+          "group names",
+        );
+        const input = await until("group name field", () =>
+          popover.querySelector<HTMLInputElement>(
+            `[data-group-name="${named}"]`,
+          ),
+        );
+        input.focus();
+        input.value = "Key point";
+        input.dispatchEvent(new InputEvent("input", { bubbles: true }));
+        await pageHelpers.closeToolbarPopover(el, "group");
+      },
+      { named },
+    );
+    const withName = await tabWhen((tab) => tab.headings.includes("Key point"));
+    expect(withName.headings).toEqual([
+      "Key point",
+      ...after.headings.slice(1),
+    ]);
+    expect(withName.count).toBe(after.count);
+
     await obRun(
       run.vaultId,
       async ({ app }) => {
@@ -4205,12 +4237,13 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
         },
         { path },
       );
-      return text.includes(shownOrder);
+      return text.includes(shownOrder) && text.includes("groupNames");
     }, 30);
     expect(text).toContain(
       "    groupBy:\n      property: colorName\n      direction: ASC\n",
     );
     expect(text).toContain(shownOrder);
+    expect(text).toContain(`    groupNames:\n      ${named}: Key point\n`);
     await obRun(
       run.vaultId,
       async ({ app }, { path }) => {
@@ -4222,7 +4255,7 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
       { path },
     );
     const reopened = await tabWhen((tab) => Boolean(tab.count));
-    expect(reopened.headings).toEqual(after.headings);
+    expect(reopened.headings).toEqual(withName.headings);
     expect(reopened.count).toBe(after.count);
   }, 180000);
 

@@ -27,6 +27,7 @@ import {
   withDisplayName,
   withFilters,
   withFormula,
+  withGroupName,
 } from "#core/query-view/query-file.ts";
 
 export type DocumentHost = Pick<
@@ -133,6 +134,15 @@ export class QueryFileDocument {
     const index = section === "all" ? null : this.#shown;
     this.#commit(withFilters(file, index, filters), this.#shown);
     return true;
+  }
+
+  nameGroup(group: string, name: string): void {
+    const file = this.#file;
+    if (!file || !this.view) return;
+    this.#commit(
+      withGroupName(file, this.#shown, { group, name }),
+      this.#shown,
+    );
   }
 
   renameProperty(property: string, name: string): boolean {

@@ -318,7 +318,7 @@ describe("nameableGroups", () => {
     view: Parameters<typeof layoutRows>[1],
   ) =>
     nameableGroups(view, layoutRows(rows, view).groups).map(
-      ({ group, defaultLabel }) => [group, defaultLabel],
+      ({ group, defaultLabel, name }) => [group, defaultLabel, name],
     );
 
   it("lists the groups of the results by their default labels, then the standard colors, then the other named groups", () => {
@@ -337,16 +337,16 @@ describe("nameableGroups", () => {
         groupNames: { yellow: "Aside", red: "Question", "#123456": "Old" },
       }),
     ).toEqual([
-      ["plum", "Plum"],
-      ["yellow", "Yellow"],
-      ["red", "Red"],
-      ["green", "Green"],
-      ["blue", "Blue"],
-      ["purple", "Purple"],
-      ["magenta", "Magenta"],
-      ["orange", "Orange"],
-      ["gray", "Gray"],
-      ["#123456", "#123456"],
+      ["plum", "Plum", ""],
+      ["yellow", "Yellow", "Aside"],
+      ["red", "Red", "Question"],
+      ["green", "Green", ""],
+      ["blue", "Blue", ""],
+      ["purple", "Purple", ""],
+      ["magenta", "Magenta", ""],
+      ["orange", "Orange", ""],
+      ["gray", "Gray", ""],
+      ["#123456", "#123456", "Old"],
     ]);
   });
 
@@ -355,7 +355,10 @@ describe("nameableGroups", () => {
       nameable(
         [
           row("ANNOT001", "ITEMAAAA", { itemTitle: "A" }),
-          row("ANNOT002", "ITEMAAAA", { itemTitle: "A", tags: ["todo"] }),
+          row("ANNOT002", "ITEMAAAA", {
+            itemTitle: "A",
+            tags: ["todo", "constructor"],
+          }),
         ],
         {
           from: "annotations",
@@ -364,9 +367,10 @@ describe("nameableGroups", () => {
         },
       ),
     ).toEqual([
-      ["todo", "todo"],
-      ["", "No value"],
-      ["figure", "figure"],
+      ["constructor", "constructor", ""],
+      ["todo", "todo", ""],
+      ["", "No value", ""],
+      ["figure", "figure", "Figures"],
     ]);
   });
 });

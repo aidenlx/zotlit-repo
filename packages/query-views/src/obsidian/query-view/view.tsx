@@ -130,7 +130,7 @@ import {
   shownRows,
 } from "./results.ts";
 import type { LayoutRows } from "./rows.ts";
-import { layoutRows } from "./rows.ts";
+import { layoutRows, nameableGroups } from "./rows.ts";
 import {
   FindRow,
   SearchButton,
@@ -1544,6 +1544,8 @@ function GroupButton({ view }: { view: QueryView }) {
             groupOrder: next.groupOrder,
           })
         }
+        nameable={nameableGroups(current, groups)}
+        onName={(group, name) => view.document.nameGroup(group, name)}
       />
     </ToolbarPopover>
   );

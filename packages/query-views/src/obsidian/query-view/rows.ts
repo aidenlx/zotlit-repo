@@ -1,4 +1,5 @@
 import type {
+  GroupNames,
   QueryFileDataset,
   QueryFileGroupValue,
   QueryFileView,
@@ -34,6 +35,9 @@ export interface LayoutRows {
 
 const groupKey = (value: QueryFileGroupValue): string => value ?? "";
 
+const nameOf = (names: GroupNames, key: string): string | undefined =>
+  Object.hasOwn(names, key) ? names[key] : undefined;
+
 type LabeledValue = { value: string; label: string };
 
 function compareLabels(a: LabeledValue, b: LabeledValue): number {
@@ -64,9 +68,7 @@ export function layoutRows(
   for (const row of rows)
     for (const { value, label: defaultLabel } of by.place(row)) {
       const key = groupKey(value);
-      const label = Object.hasOwn(groupNames, key)
-        ? groupNames[key]!
-        : defaultLabel;
+      const label = nameOf(groupNames, key) ?? defaultLabel;
       const group = groups.get(value) ?? { label, defaultLabel, rows: [] };
       group.rows.push({ ...base(row), group: { key, label } });
       groups.set(value, group);
@@ -110,6 +112,8 @@ export interface NameableGroup {
   /** The key of the group in `groupNames`. */
   readonly group: string;
   readonly defaultLabel: string;
+  /** Empty for a group without a name. */
+  readonly name: string;
 }
 
 /** Sorts the groups of the results by their default labels, so that a new name does not move its row. */
@@ -138,5 +142,9 @@ export function nameableGroups(
     })),
   ])
     if (!labels.has(value)) labels.set(value, label);
-  return [...labels].map(([group, defaultLabel]) => ({ group, defaultLabel }));
+  return [...labels].map(([group, defaultLabel]) => ({
+    group,
+    defaultLabel,
+    name: nameOf(groupNames, group) ?? "",
+  }));
 }
