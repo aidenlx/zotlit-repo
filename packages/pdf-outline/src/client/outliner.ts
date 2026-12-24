@@ -8,8 +8,6 @@ import type {
 import type { Scope } from "effect";
 import { Effect, RcRef, Schema, Semaphore } from "effect";
 
-import { failureFacts } from "@zotlit/shared/log-text";
-
 const IDLE_TIME = "1 minute";
 
 export class OutlineFailed extends Schema.TaggedError<
@@ -101,9 +99,7 @@ export const makeOutliner = Effect.fnUntraced(function* <E>(
         yield* Effect.logDebug("Generated the outline of a PDF").pipe(
           Effect.annotateLogs({
             backend: backend.kind,
-            ...("gpuFailure" in backend && {
-              gpuFailure: failureFacts(backend.gpuFailure),
-            }),
+            ...("gpuFailure" in backend && { gpuFailure: backend.gpuFailure }),
           }),
         );
         outlines.set(key, entries);

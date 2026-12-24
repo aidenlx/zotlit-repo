@@ -1,11 +1,14 @@
 import type { Network } from "#model.ts";
 
+import type { FailureFacts } from "@zotlit/shared/log-text";
+import { failureFacts } from "@zotlit/shared/log-text";
+
 import { COLUMNS } from "#features.ts";
 
 export const GPU_START_LINES = 8000;
 
 export type Backend =
-  | { readonly kind: "cpu"; readonly gpuFailure?: unknown }
+  | { readonly kind: "cpu"; readonly gpuFailure?: FailureFacts }
   | { readonly kind: "gpu" };
 
 export interface ChosenNetwork {
@@ -32,7 +35,7 @@ export function chooseNetwork(
           backend = { kind: "gpu" };
           return logits;
         } catch (error) {
-          backend = { kind: "cpu", gpuFailure: error };
+          backend = { kind: "cpu", gpuFailure: failureFacts(error) };
         }
       return cpu(windows);
     },

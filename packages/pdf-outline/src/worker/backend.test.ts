@@ -34,20 +34,20 @@ it.each([
   {
     failure: "does not start",
     start: async (): Promise<Network> => {
-      throw new Error("No GPU adapter");
+      throw new DOMException("", "GPUPipelineError");
     },
-    message: "No GPU adapter",
+    errors: "GPUPipelineError",
   },
   {
     failure: "is lost",
     start: async (): Promise<Network> => async () => {
-      throw new Error("The GPU device is lost");
+      throw new DOMException("", "AbortError");
     },
-    message: "The GPU device is lost",
+    errors: "AbortError",
   },
 ])(
   "computes the same PDF and the next ones on the CPU when the GPU $failure",
-  async ({ start, message }) => {
+  async ({ start, errors }) => {
     let starts = 0;
     const { network, lastBackend } = chooseNetwork(giving(0), () => {
       starts++;
@@ -56,9 +56,9 @@ it.each([
     const book = [linesOf(GPU_START_LINES)];
     const logits = [await network(book), await network(book)];
     expect(logits.map(([window]) => window![0])).toEqual([0, 0]);
-    expect(lastBackend()).toEqual({
+    expect(lastBackend()).toMatchObject({
       kind: "cpu",
-      gpuFailure: new Error(message),
+      gpuFailure: { errors },
     });
     expect(starts).toBe(1);
   },
