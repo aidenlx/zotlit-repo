@@ -686,9 +686,9 @@ export function handlersLayer(options: HandlersOptions) {
         PdfTextProgress: ({ pdfs }) => pdfTexts.progress(pdfs),
         PdfTextFacts: ({ itemID }) => pdfTexts.facts(itemID),
         PdfOutline: ({ itemID }) => pdfTexts.outline(itemID),
-        GeneratedPdfOutline: ({ attachmentKey }) =>
-          pdfTexts.generatedOutline(attachmentKey),
-        LoadPdfOutlineModel: pdfTexts.loadOutlineModel,
+        UnoutlinedPdf: ({ attachmentKey }) =>
+          pdfTexts.unoutlined(attachmentKey),
+        PdfRecordParts: ({ textID }) => pdfTexts.recordParts(textID),
         PdfPageTexts: pdfTexts.pageTexts,
 
         Ping: () => Effect.void,

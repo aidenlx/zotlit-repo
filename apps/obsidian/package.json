@@ -47,6 +47,7 @@
     "@zotlit/obsidian-desktop": "workspace:*",
     "@zotlit/obsidian-i18n": "workspace:*",
     "@zotlit/obsidian-kit": "workspace:*",
+    "@zotlit/pdf-outline": "workspace:*",
     "@zotlit/pdf-structure": "workspace:*",
     "@zotlit/plugin-kernel": "workspace:*",
     "@zotlit/plugin-messages": "workspace:*",

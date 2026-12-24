@@ -5,7 +5,6 @@ import { DIGIT, NUMBERED, NUMBER_FAMILIES, SECTION_NAME } from "./patterns.ts";
 
 export const COLUMNS = 124;
 
-const LINES_PER_STEP = 128;
 const LEADERS = /(?:\.\s?){4,}/u;
 /** The columns of `lineColumns` that a line also has from the two lines before it and after it. */
 const NEIGHBOR_COLUMNS = [0, 2, 3, 6, 8, 9, 11, 12, 16, 22, 24, 36];
@@ -74,12 +73,11 @@ const newStyle = (size: number): Style => ({
   larger: 0,
 });
 
-/** One step reads one page. */
-export function* featureSource(
+export function featureSource(
   pages: readonly OutlinePage[],
   fonts: readonly { readonly name: string }[],
-): Generator<void, FeatureSource> {
-  const document = yield* documentLayout(pages);
+): FeatureSource {
+  const document = documentLayout(pages);
   const styles = new Map<string, Style>();
   const keyCounts = new Map<string, number>();
   const styled: StyledLine[][] = [];
@@ -107,7 +105,6 @@ export function* featureSource(
         return { style, number, isSectionName, trimmed };
       }),
     );
-    yield;
   }
   for (const style of styles.values())
     for (const other of styles.values())
@@ -204,11 +201,10 @@ function isBesideText(line: LayoutLine, lines: readonly LayoutLine[]): boolean {
   );
 }
 
-/** `COLUMNS` values for each line of the page. One step reads `LINES_PER_STEP` lines. */
-export function* pageFeatures(
+export function pageFeatures(
   source: FeatureSource,
   pageIndex: number,
-): Generator<void, Float32Array<ArrayBuffer>> {
+): Float32Array<ArrayBuffer> {
   const { document, styled, totalChars, keyCounts } = source;
   const { bodySize, repeatedEdges } = document;
   const { lines } = document.pages[pageIndex]!;
@@ -298,7 +294,6 @@ export function* pageFeatures(
       ].map(Number),
       index * COLUMNS,
     );
-    if ((index + 1) % LINES_PER_STEP === 0) yield;
   }
   return features;
 }

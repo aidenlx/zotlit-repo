@@ -23,10 +23,7 @@ const FILES = {
 const MODEL = loadOutlineModel(FILES);
 
 function outlineOf(record: PageStructureRecord): GeneratedEntry[] {
-  const steps = generateOutline(record, MODEL);
-  let step = steps.next();
-  while (!step.done) step = steps.next();
-  return step.value;
+  return generateOutline(record, MODEL);
 }
 
 const entry = (

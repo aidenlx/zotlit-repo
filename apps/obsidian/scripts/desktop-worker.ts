@@ -8,6 +8,24 @@ import type { EmbeddedWorkerOptions } from "@zotlit/scripts/shell/embedded-worke
 import { pluginCode } from "./build-base.ts";
 import { workerContractIR } from "./contract-ir.ts";
 
+export function pdfOutlineRoot(mode: string): EmbeddedWorkerOptions {
+  const isProd = mode === "production";
+  return {
+    id: "virtual:pdf-outline-worker",
+    entry: fileURLToPath(
+      import.meta.resolve("@zotlit/pdf-outline/worker/root.ts"),
+    ),
+    runtime: RUNTIMES.webWorker,
+    form: "deflated",
+    config: {
+      mode,
+      minify: isProd,
+      sourcemap: isProd ? false : "inline",
+      target: "es2025",
+    },
+  };
+}
+
 export function desktopReadsRoot(
   mode: string,
   base: Pick<UserConfig, "define" | "resolve">,

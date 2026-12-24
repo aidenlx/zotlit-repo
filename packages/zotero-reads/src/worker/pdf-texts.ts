@@ -1,14 +1,13 @@
 import type {
   DbUnavailable,
-  GeneratedPdfOutline,
   LibraryPdf,
   PdfOutlineEntry,
-  PdfOutlineModel,
   PdfPagesRequest,
   PdfTextFacts,
   PdfTextFile,
   PdfTextRecord,
   ReadsConfig,
+  UnoutlinedPdf,
 } from "#contract/rpc.ts";
 import { Context, Effect, identity, Layer } from "effect";
 
@@ -61,10 +60,12 @@ export class PdfTexts extends Context.Service<
     readonly outline: (
       itemID: number,
     ) => Effect.Effect<readonly PdfOutlineEntry[], DbUnavailable>;
-    readonly generatedOutline: (
+    readonly unoutlined: (
       attachmentKey: string,
-    ) => Effect.Effect<GeneratedPdfOutline, DbUnavailable>;
-    readonly loadOutlineModel: (model: PdfOutlineModel) => Effect.Effect<void>;
+    ) => Effect.Effect<UnoutlinedPdf | null, DbUnavailable>;
+    readonly recordParts: (
+      textID: number,
+    ) => Effect.Effect<readonly Uint8Array<ArrayBuffer>[], DbUnavailable>;
     readonly pageTexts: (
       request: PdfPagesRequest,
     ) => Effect.Effect<readonly string[], DbUnavailable>;
@@ -95,11 +96,11 @@ export const layerNoPdfTexts: PdfTextsLayer = Layer.succeed(PdfTexts)(
     ),
     facts: Effect.fn("PdfTexts.none.facts")(() => Effect.succeed(null)),
     outline: Effect.fn("PdfTexts.none.outline")(() => Effect.succeed([])),
-    generatedOutline: Effect.fn("PdfTexts.none.generatedOutline")(() =>
-      Effect.succeed({ _tag: "Unread" }),
+    unoutlined: Effect.fn("PdfTexts.none.unoutlined")(() =>
+      Effect.succeed(null),
     ),
-    loadOutlineModel: Effect.fn("PdfTexts.none.loadOutlineModel")(
-      () => Effect.void,
+    recordParts: Effect.fn("PdfTexts.none.recordParts")(() =>
+      Effect.succeed([]),
     ),
     pageTexts: Effect.fn("PdfTexts.none.pageTexts")(() => Effect.succeed([])),
     configure: Effect.fn("PdfTexts.none.configure")(() => Effect.void),

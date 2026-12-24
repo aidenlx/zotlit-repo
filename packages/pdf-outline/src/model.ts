@@ -70,11 +70,10 @@ export function loadOutlineModel({
 const probability = (logit: number): number =>
   Math.fround(1 / (1 + Math.exp(-logit)));
 
-/** Whether each line of a page is a heading. One step is one call of the model. */
-export function* headingLines(
+export function headingLines(
   model: OutlineModel,
   features: Float32Array,
-): Generator<void, boolean[]> {
+): boolean[] {
   const count = features.length / COLUMNS;
   const treesOnly = count > MAX_NETWORK_LINES;
   const { output, threshold } = treesOnly ? TREES : NETWORK;
@@ -91,7 +90,6 @@ export function* headingLines(
     );
     for (let line = start - from; line < end - from; line++)
       headings.push(probability(scores[line * OUTPUTS + output]!) >= threshold);
-    yield;
   }
   return headings;
 }
