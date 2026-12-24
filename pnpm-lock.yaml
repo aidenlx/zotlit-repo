@@ -741,9 +741,6 @@ importers:
       '@zotlit/config':
         specifier: workspace:*
         version: link:../../packages/config
-      '@zotlit/obsidian-desktop':
-        specifier: workspace:*
-        version: link:../../packages/obsidian-desktop
       '@zotlit/obsidian-i18n':
         specifier: workspace:*
         version: link:../../packages/obsidian-i18n
@@ -756,9 +753,6 @@ importers:
       '@zotlit/scripts':
         specifier: workspace:*
         version: link:../../packages/scripts
-      '@zotlit/zotero-reads':
-        specifier: workspace:*
-        version: link:../../packages/zotero-reads
       happy-dom:
         specifier: 'catalog:'
         version: 20.9.0

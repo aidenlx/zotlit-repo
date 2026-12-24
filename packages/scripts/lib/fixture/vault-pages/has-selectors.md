@@ -127,6 +127,5 @@ This link names an Attachment and an Annotation that are not in the library:
 | In Reading view, point at the link above. | The popover shows only "Annotation not found.", and is as wide as that line. |
 
 The bundle check, `pnpm check:bundle`, fails a built stylesheet with a costly
-`:has()` shape and measures the speed of an insert with each stylesheet on and
-off. The lint rules `zotlit-css/no-ancestor-has-variant` and
+`:has()` shape. The lint rules `zotlit-css/no-ancestor-has-variant` and
 `zotlit-css/no-open-has-argument` report such a class in the source.

@@ -11,7 +11,7 @@ import { binaryAssets, readerAlias } from "#test/vite.ts";
 const SELECTION_LINK = regex("#page=1&selection=(?<at>\\d+),4,\\k<at>,15\\|");
 
 it.skipIf(!testElectron)(
-  "copies text, links, annotations, pages and sections from each menu, then adds the extension items",
+  "copies text, links, annotations, pages and sections from each menu, then adds the extension items, and works an offered outline as one of the file",
   async () => {
     const report = (await runInElectron({
       entry: resolve(import.meta.dirname, "menus.browser-test.ts"),
@@ -91,6 +91,22 @@ it.skipIf(!testElectron)(
       "[[chrome.pdf#page=1|chrome, 1 Introduction ]]",
       "[[chrome.pdf#page=1|chrome, Results and discussion of the experiment on the reading of PDFs]]",
     ]);
+    const atTheLine: unknown = expect.closeTo(0, 0);
+    expect(report.offered).toEqual({
+      before: true,
+      pages: ["1", "4", "6"],
+      pageIndex: 3,
+      fromTop: atTheLine,
+      revealed: [false, false, true],
+      link: {
+        ids: ["copy-section-link"],
+        copied: {
+          "copy-section-link":
+            "[[navigation.pdf#page=4&offset=0,300|navigation, Methods]]",
+        },
+      },
+      afterReload: 0,
+    });
   },
   150_000,
 );

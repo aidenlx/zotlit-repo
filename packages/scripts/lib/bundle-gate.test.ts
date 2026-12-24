@@ -16,6 +16,7 @@ import {
   checkResetLayer,
   checkSelectors,
   checkStyleSources,
+  checkUtilityPrefix,
   bundleFile,
   readSelectors,
   STYLESHEET_ENTRIES,
@@ -281,6 +282,7 @@ describe("checkResetLayer", () => {
       {
         profile: bundledPlugin({ resources: "Language Packs" }),
         runtime: OBSIDIAN_MODULE_ONLY,
+        utilityPrefix: PUBLISHED_PLUGINS.desktop.utilityPrefix,
       },
       dir,
     );
@@ -356,6 +358,24 @@ describe("checkStyleSources", () => {
       expect(await checkStyleSources(workspace, stylesheet, base)).toEqual([]);
     },
   );
+});
+
+describe("checkUtilityPrefix", () => {
+  const check = (mainJs: string, styles: string) =>
+    checkUtilityPrefix({ mainJs, styles }, "own", ["own", "other"]);
+
+  it("passes a plugin with its own utilities alone", () => {
+    expect(check('cx("own:flex")', ".own\\:flex{display:flex}")).toEqual([]);
+  });
+
+  it("fails the style sheet and the code that hold a utility of another plugin", () => {
+    expect(check("", ".other\\:flex{display:flex}")).toEqual([
+      expect.stringContaining('styles.css ships "other:" utilities'),
+    ]);
+    expect(check('cx("own:p-1 other:flex")', "")).toEqual([
+      expect.stringContaining('main.js names a "other:" class'),
+    ]);
+  });
 });
 
 describe("checkRequires", () => {

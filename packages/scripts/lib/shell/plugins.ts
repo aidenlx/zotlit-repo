@@ -21,6 +21,7 @@ export interface PublishedPlugin {
   readonly runtime: Runtime;
   readonly moduleLevelRuntime?: Runtime;
   readonly developmentOnly?: readonly string[];
+  readonly utilityPrefix?: string;
 }
 
 export const OBSIDIAN_MODULE_ONLY: Runtime = {
@@ -42,6 +43,7 @@ export const PUBLISHED_PLUGINS = {
         "Language Packs, template data JSON Schemas, and the Item Query Schema",
     }),
     app: "apps/obsidian",
+    utilityPrefix: "zt",
     bundlePackage: "@zotlit/obsidian-plugin",
     repository: RELEASE_REPOSITORY,
     versions: "versions.json",
@@ -71,6 +73,7 @@ export const PUBLISHED_PLUGINS = {
   reader: {
     profile: bundledPlugin({ resources: "Language Packs" }),
     app: "apps/reader",
+    utilityPrefix: "zpr",
     bundlePackage: "@zotlit/reader-plugin",
     repository: "aidenlx/zotlit-reader",
     versions: "apps/reader/versions.json",
