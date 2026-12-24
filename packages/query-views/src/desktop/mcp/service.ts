@@ -14,6 +14,7 @@ import { PluginSettings } from "@zotlit/plugin-services/obsidian/settings/servic
 
 import { accessToken } from "./credentials.ts";
 
+import { pdfReadHandler } from "#desktop/pdf-read/cli.ts";
 import { mcpUrl } from "#obsidian/item-query/mcp-settings.ts";
 import { QueryService } from "#obsidian/item-query/service.ts";
 
@@ -35,7 +36,8 @@ export const layerLocalMcp = Layer.effect(
   Effect.gen(function* () {
     const settings = yield* PluginSettings;
     const { app } = yield* PluginHost;
-    const runs = yield* QueryService;
+    const queries = yield* QueryService;
+    const readPdf = yield* pdfReadHandler;
     const notifier = yield* Notifier;
     const listener = yield* ScopedRef.make((): unknown => undefined);
     const state = yield* SubscriptionRef.make<LocalMcpState>({ kind: "off" });
@@ -62,7 +64,7 @@ export const layerLocalMcp = Layer.effect(
               localServer({
                 port,
                 token: () => accessToken(app.secretStorage),
-                runs,
+                runs: { ...queries, readPdf },
               }),
             ),
           ).pipe(

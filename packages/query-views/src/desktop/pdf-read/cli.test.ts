@@ -1,35 +1,13 @@
+import type { PdfScenario } from "#__fixtures__/pdf-read.ts";
 import { it } from "@effect/vitest";
-import { Effect, Layer, Option, Stream } from "effect";
+import { Effect } from "effect";
 import { describe, expect } from "vitest";
 
 import type { PdfTextState } from "@zotlit/annotations/obsidian/pdf-text/service.ts";
-import { PdfTextReading } from "@zotlit/annotations/obsidian/pdf-text/service.ts";
-import { openScenarioDatabase } from "@zotlit/db-testing/scenario";
-import { connectClient } from "@zotlit/db/client/node";
-import { ObsidianEnv } from "@zotlit/obsidian-kit/obsidian-env.ts";
-import { VaultDiskOption } from "@zotlit/obsidian-kit/obsidian-vault-disk.ts";
 import { cliInput } from "@zotlit/obsidian-kit/worker/cli-input.ts";
-import { stubService } from "@zotlit/plugin-kernel/__fixtures__/service-stub.ts";
-import {
-  inProcessClient,
-  sharedClientOpener,
-} from "@zotlit/zotero-reads/__fixtures__/in-process.ts";
-import { layerZoteroReads } from "@zotlit/zotero-reads/client/service.ts";
-import type {
-  PdfOutlineEntry,
-  PdfTextFacts,
-} from "@zotlit/zotero-reads/contract/rpc.ts";
-import { layerRcRef } from "@zotlit/zotero-reads/worker/connection.ts";
-import { PdfTexts } from "@zotlit/zotero-reads/worker/pdf-texts.ts";
+import type { PdfTextFacts } from "@zotlit/zotero-reads/contract/rpc.ts";
 
-import { pdfReadHandler } from "./cli.ts";
-
-const PAPER: PdfTextFacts = {
-  _tag: "Read",
-  pageCount: 12,
-  textPages: 12,
-  pageLabels: Array.from({ length: 12 }, (_, at) => `${at + 702}`),
-};
+import { pdfReadOf } from "#__fixtures__/pdf-read.ts";
 
 const SCAN: PdfTextFacts = {
   _tag: "Read",
@@ -40,63 +18,10 @@ const SCAN: PdfTextFacts = {
 
 const UNREAD: PdfTextFacts = { _tag: "Unread", fileMissing: false };
 
-const OUTLINE: PdfOutlineEntry[] = [
-  { title: "Methods", level: 1, pageIndex: 1 },
-  { title: "Sample", level: 2, pageIndex: 2 },
-  { title: "Supplement", level: 1, pageIndex: null },
-];
-
 const COUNTS = { searchable: 1, unindexed: 0, noText: 0, fileMissing: 0 };
 
-function read(
-  params: Record<string, string>,
-  {
-    facts = PAPER,
-    state = null,
-    outline = OUTLINE,
-  }: {
-    facts?: PdfTextFacts;
-    state?: PdfTextState | null;
-    outline?: PdfOutlineEntry[];
-  } = {},
-) {
-  return Effect.gen(function* () {
-    const { db } = yield* Effect.acquireDisposable(
-      Effect.sync(() =>
-        openScenarioDatabase(connectClient, { annotations: true }),
-      ),
-    );
-    const client = inProcessClient(layerRcRef(sharedClientOpener(db)), {
-      pdfTexts: Layer.mock(PdfTexts, {
-        changes: Stream.empty,
-        facts: () => Effect.succeed(facts),
-        outline: () => Effect.succeed(outline),
-        pageTexts: ({ first, end }) =>
-          Effect.succeed(
-            Array.from(
-              { length: end - first },
-              (_, at) => `Text ${first + at + 1}.`,
-            ),
-          ),
-      }),
-    });
-    const services = yield* Layer.build(
-      Layer.mergeAll(
-        layerZoteroReads(client),
-        Layer.mock(PdfTextReading, { changes: Stream.make(state) }),
-        Layer.succeed(
-          ObsidianEnv,
-          stubService<ObsidianEnv["Service"]>("ObsidianEnv", {
-            vaultName: "Research",
-          }),
-        ),
-        Layer.succeed(VaultDiskOption, Option.none()),
-      ),
-    );
-    const handler = yield* Effect.provideContext(pdfReadHandler, services);
-    return yield* handler(cliInput(params));
-  });
-}
+const read = (params: Record<string, string>, scenario?: PdfScenario) =>
+  Effect.flatMap(pdfReadOf(scenario), (handler) => handler(cliInput(params)));
 
 const codeOf = (text: string): unknown => {
   const { ok, diagnostic } = JSON.parse(text) as {
@@ -153,15 +78,7 @@ describe("zotlit:read", () => {
   );
 
   it.effect.each<
-    [
-      code: string,
-      params: Record<string, string>,
-      given?: {
-        facts?: PdfTextFacts;
-        state?: PdfTextState | null;
-        outline?: PdfOutlineEntry[];
-      },
-    ]
+    [code: string, params: Record<string, string>, given?: PdfScenario]
   >([
     ["key-not-found", { key: "ZZZZ9999" }],
     ["key-not-found", { key: "PDF2TRSH" }],
