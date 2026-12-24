@@ -8,8 +8,8 @@ export interface PlatformFloor {
 // Made on 2026-12-24 without a device at the floor: feature detection in a
 // window and a Worker of Playwright's desktop WebKit 26.0, WebKit 26.4 and
 // Chromium 149.0.7827.55, compared with `safari_ios` and `webview_android` of
-// MDN browser-compat-data 8.1.14. The compat data wins: desktop WebKit has
-// `requestIdleCallback`, and its 26.0 build has `Iterator.concat` (Safari 26.4).
+// MDN browser-compat-data 8.1.14. The compat data wins: the WebKit 26.0 build
+// has `Iterator.concat`, which Safari has from 26.4.
 //
 // `missing` adds to the core-js-compat list; `presentDespiteCoreJs` takes away.
 // `Error.isError` stays missing: on iOS it is false for a `DOMException`.

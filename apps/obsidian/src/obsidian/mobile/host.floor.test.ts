@@ -68,7 +68,7 @@ function removePostFloorApis(apis: readonly PostFloorApi[]): () => void {
 
 // Node 26 has no Math.sumPrecise, which marks the Mobile floor.
 const windowAtFloor = Object.create(globalThis, {
-  Math: { value: { sumPrecise: () => 0 } },
+  Math: { value: { sumPrecise: Math.max } },
 }) as object;
 
 const scriptElement = () =>

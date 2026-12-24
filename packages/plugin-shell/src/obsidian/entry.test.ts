@@ -12,7 +12,7 @@ afterEach(() => {
 
 function entryInWindow(scriptFills: Record<string, unknown>) {
   const appended = Promise.withResolvers<() => void>();
-  const window = { Math: { sumPrecise: () => 0 } };
+  const window = { Math: { sumPrecise: Math.max } };
   vi.stubGlobal("window", window);
   vi.stubGlobal("document", {
     createElement: () => Object.assign(new EventTarget(), { remove: () => {} }),

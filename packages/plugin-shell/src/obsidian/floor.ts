@@ -21,8 +21,12 @@ function runScript(url: string): Promise<void> {
   });
 }
 
-/** The newest API that the plugins call with no fill: iOS 26.2, Chromium 147 (MDN browser-compat-data). */
-const atFloor = () => Reflect.has(window.Math, "sumPrecise");
+/**
+ * The newest API that the plugins call with no fill: iOS 26.2, Chromium 147 (MDN
+ * browser-compat-data). The PDF viewer of Obsidian fills it on an older system.
+ */
+const atFloor = () =>
+  String(Reflect.get(window.Math, "sumPrecise")).includes("[native code]");
 
 export async function fillWindow(
   floor: Floor,
