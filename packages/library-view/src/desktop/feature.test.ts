@@ -86,6 +86,7 @@ const beforeFirstSync = (
     zoteroLocale: "en-US",
     unconsentedUserID: null,
     libraries: [],
+    groupVersions: {},
   },
   account: null,
   serverSchemaVersion: null,
