@@ -271,6 +271,7 @@ export class MarkSelection implements Disposable {
   readonly #suggest: RefObject<HTMLElement | null> = { current: null };
   #pressed: { at: Point; touch: boolean; onScroller: boolean } | null = null;
   #dragging: { pointerId: number; client: Point } | null = null;
+  #touch: Disposable | null = null;
   #pressedHandle = false;
   #pressedStroke = false;
   #dragOutPage: HTMLElement | null = null;
@@ -309,6 +310,7 @@ export class MarkSelection implements Disposable {
           this.#deps.creation?.grab(event, {
             onMark: () => this.#onMark(event),
           });
+        this.#keepTouch(event.target);
         this.#pressedStroke =
           event.button === 0 && this.#state().armed === "ink";
         this.#armDragOut(event);
@@ -352,20 +354,6 @@ export class MarkSelection implements Disposable {
         else this.#deps.creation?.release(event);
         this.#tapScrollbar(event);
       }),
-    );
-    // A drag that the editor took is no scroll of the browser and no swipe of
-    // Obsidian, which listens on the window.
-    this.#surfaces.use(
-      registerDomEvent(
-        containerEl,
-        "touchmove",
-        (event) => {
-          if (!this.#dragging && !this.#deps.creation?.drawing) return;
-          event.preventDefault();
-          event.stopPropagation();
-        },
-        { passive: false },
-      ),
     );
     this.#surfaces.use(
       registerDomEvent(containerEl, "selectstart", (event) => {
@@ -489,6 +477,7 @@ export class MarkSelection implements Disposable {
     this.#submitAndCloseCommentEditor();
     this.#endTagSession();
     this.#disarmDragOut();
+    this.#touch?.[Symbol.dispose]();
     this.#surfaces.dispose();
     this.#rangeAsk++;
     if (this.#selectedKeys().length > 0)
@@ -518,6 +507,31 @@ export class MarkSelection implements Disposable {
         quiet: !popup,
         commenting,
       }),
+    );
+  }
+
+  get #ownsPress(): boolean {
+    return this.#dragging !== null || this.#deps.creation?.drawing === true;
+  }
+
+  /**
+   * Keeps the finger of a drag from the scroll of the browser and the swipe of
+   * Obsidian. A repaint can remove the touched shape, and its touches then
+   * reach that shape only, so the listener is on the shape.
+   */
+  #keepTouch(touched: EventTarget | null): void {
+    this.#touch?.[Symbol.dispose]();
+    this.#touch = null;
+    if (!this.#ownsPress) return;
+    this.#touch = registerDomEvent(
+      touched as HTMLElement,
+      "touchmove",
+      (event) => {
+        if (!this.#ownsPress) return;
+        event.preventDefault();
+        event.stopPropagation();
+      },
+      { passive: false },
     );
   }
 

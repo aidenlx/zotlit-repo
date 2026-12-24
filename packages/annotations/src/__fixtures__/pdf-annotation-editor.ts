@@ -207,13 +207,6 @@ export function pageView(
   };
 }
 
-function capturingElement(touched: HTMLElement, pointerId: number) {
-  let element: HTMLElement | null = touched;
-  while (element && !element.hasPointerCapture(pointerId))
-    element = element.parentElement;
-  return element ?? touched;
-}
-
 /**
  * Touches as a browser does: a move of the finger that the reader does not take
  * scrolls the page and ends the press.
@@ -226,7 +219,8 @@ export function finger(touched: HTMLElement, pagesEl: HTMLElement) {
   return (from: Point, to: Point = from) => {
     const pointerId = 1;
     const send = (type: string, { x, y }: Point) => {
-      capturingElement(touched, pointerId).dispatchEvent(
+      const target = pagesEl.hasPointerCapture(pointerId) ? pagesEl : touched;
+      target.dispatchEvent(
         new PointerEvent(type, {
           clientX: x,
           clientY: y,

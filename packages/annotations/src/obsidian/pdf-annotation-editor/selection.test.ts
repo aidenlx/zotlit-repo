@@ -596,30 +596,35 @@ it("moves the selected image by its body", async () => {
   });
 });
 
-async function figureUnderFinger(capability?: EditingCapability) {
+async function underFinger(
+  record: AnnotationRecord,
+  capability?: EditingCapability,
+) {
   const pagesEl = createDiv();
-  const h = await setup([FIGURE], capability, { pagesEl: () => pagesEl });
+  const h = await setup([record], capability, { pagesEl: () => pagesEl });
   h.containerEl.append(pagesEl);
   pagesEl.append(h.page.div);
-  return { ...h, touch: finger(h.page.div, pagesEl) };
+  return { ...h, pagesEl };
 }
 
 it("takes the next touch after a finger moved a mark", async () => {
-  await using h = await figureUnderFinger();
+  await using h = await underFinger(FIGURE);
+  const touch = finger(h.page.div, h.pagesEl);
   click(h.page.div, ON_FIGURE);
 
-  h.touch(ON_FIGURE, { x: 230, y: 392 });
+  touch(ON_FIGURE, { x: 230, y: 392 });
   await geometrySaved(h, "FIGR3333");
-  h.touch({ x: 230, y: 392 }, { x: 260, y: 392 });
+  touch({ x: 230, y: 392 }, { x: 260, y: 392 });
   await geometrySaved(h, "FIGR3333");
 
   expect(h.writes()).toHaveLength(2);
 });
 
-it("moves the selected image with a finger, with no scroll and no swipe of Obsidian", async () => {
-  await using h = await figureUnderFinger();
-  const drag = (from: typeof ON_FIGURE) =>
-    h.touch(from, { x: from.x + 30, y: from.y });
+it("moves a selected image under a finger, and scrolls beside it or when it is not selected", async () => {
+  await using h = await underFinger(FIGURE);
+  const touch = finger(h.page.div, h.pagesEl);
+  const drag = (from: { x: number; y: number }) =>
+    touch(from, { x: from.x + 30, y: from.y });
 
   expect(drag(ON_FIGURE)).toEqual({ scrolled: true, swiped: true });
   click(h.page.div, ON_FIGURE);
@@ -631,14 +636,27 @@ it("moves the selected image with a finger, with no scroll and no swipe of Obsid
   expect(h.writes()).toHaveLength(1);
 });
 
+it("moves a selected image when a repaint removes the shape under the finger", async () => {
+  await using h = await underFinger(FIGURE);
+  click(h.page.div, ON_FIGURE);
+  const shape = h.page.div.createDiv();
+  h.containerEl.addEventListener("pointerdown", () => shape.remove());
+
+  const moved = finger(shape, h.pagesEl)(ON_FIGURE, { x: 230, y: 392 });
+  await geometrySaved(h, "FIGR3333");
+
+  expect(moved).toEqual({ scrolled: false, swiped: false });
+  expect(h.writes()).toHaveLength(1);
+});
+
 it("scrolls under a finger on a selected image that cannot change", async () => {
-  await using h = await figureUnderFinger({
+  await using h = await underFinger(FIGURE, {
     kind: "read-only",
     reason: "zotero-unavailable",
   });
   click(h.page.div, ON_FIGURE);
 
-  expect(h.touch(ON_FIGURE, { x: 230, y: 392 })).toEqual({
+  expect(finger(h.page.div, h.pagesEl)(ON_FIGURE, { x: 230, y: 392 })).toEqual({
     scrolled: true,
     swiped: true,
   });
