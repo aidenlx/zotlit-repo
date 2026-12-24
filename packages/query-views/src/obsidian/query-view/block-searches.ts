@@ -6,10 +6,9 @@ import { regex } from "@zotlit/config/regex";
 /** Finds a Query Block again after Obsidian builds it again: its text and its line can change, and its element is new. */
 export interface BlockSlot {
   /** The element of one pane that holds every block of the note. */
-  readonly pane: HTMLElement;
+  readonly container: HTMLElement;
   readonly sourcePath: string;
-  /** The number of Query Blocks above this one in the note. */
-  readonly above: number;
+  readonly blocksAbove: number;
 }
 
 export interface SearchHolder {
@@ -33,24 +32,22 @@ export const queryBlocksAbove = ({
  */
 export class BlockSearches {
   readonly holders = new Set<SearchHolder>();
-  #kept: { readonly slot: BlockSlot; readonly typed: TypedSearch }[] = [];
+  readonly #kept = new WeakMap<HTMLElement, Map<string, TypedSearch>>();
 
   keep(slot: BlockSlot, typed: TypedSearch): void {
-    this.take(slot);
-    this.#kept.push({ slot, typed });
+    const texts =
+      this.#kept.get(slot.container) ?? new Map<string, TypedSearch>();
+    texts.set(keyOf(slot), typed);
+    this.#kept.set(slot.container, texts);
   }
 
   take(slot: BlockSlot): TypedSearch | null {
-    const at = this.#kept.findIndex(
-      (kept) =>
-        kept.slot.pane === slot.pane &&
-        kept.slot.sourcePath === slot.sourcePath &&
-        kept.slot.above === slot.above,
-    );
-    return this.#kept.splice(at, at === -1 ? 0 : 1)[0]?.typed ?? null;
-  }
-
-  dropUnless(shown: (slot: BlockSlot) => boolean): void {
-    this.#kept = this.#kept.filter(({ slot }) => shown(slot));
+    const texts = this.#kept.get(slot.container);
+    const typed = texts?.get(keyOf(slot)) ?? null;
+    texts?.delete(keyOf(slot));
+    return typed;
   }
 }
+
+const keyOf = ({ sourcePath, blocksAbove }: BlockSlot): string =>
+  `${blocksAbove} ${sourcePath}`;

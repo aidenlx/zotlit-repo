@@ -1,13 +1,11 @@
 import type {
-  App,
   MarkdownPostProcessorContext,
   MarkdownSectionInformation,
   Plugin,
 } from "obsidian";
-import { MarkdownRenderChild, MarkdownView } from "obsidian";
+import { MarkdownRenderChild } from "obsidian";
 
 import { BaseNotice } from "@zotlit/obsidian-kit/notice.ts";
-import { markdownViewOf } from "@zotlit/obsidian-kit/reading-view.ts";
 import * as m from "@zotlit/plugin-messages/messages.ts";
 
 import type { BlockSlot, SearchHolder } from "./block-searches.ts";
@@ -27,32 +25,14 @@ import {
 
 const IN_QUERY_VIEW = ".zt-query-view";
 const IN_COMMENT = ".zt-annot-comment";
-const IN_EMBED = ".markdown-embed";
 
-type QueryBlockPlugin = Pick<
-  Plugin,
-  "registerMarkdownCodeBlockProcessor" | "registerEvent"
->;
-
-function showsNote(app: App, { pane, sourcePath }: BlockSlot): boolean {
-  if (!pane.isConnected) return false;
-  if (pane.closest(IN_EMBED) !== null) return true;
-  const views = app.workspace
-    .getLeavesOfType("markdown")
-    .flatMap(({ view }) => (view instanceof MarkdownView ? [view] : []));
-  return markdownViewOf(views, pane)?.file?.path === sourcePath;
-}
+type QueryBlockPlugin = Pick<Plugin, "registerMarkdownCodeBlockProcessor">;
 
 export function registerQueryBlock(
   plugin: QueryBlockPlugin,
   deps: QueryViewDeps,
 ): void {
   const searches = new BlockSearches();
-  plugin.registerEvent(
-    deps.app.workspace.on("layout-change", () =>
-      searches.dropUnless((slot) => showsNote(deps.app, slot)),
-    ),
-  );
   plugin.registerMarkdownCodeBlockProcessor(
     QUERY_FILE_EXTENSION,
     (source, el, ctx) => {
@@ -157,9 +137,13 @@ class QueryBlock extends MarkdownRenderChild implements SearchHolder {
   }
 
   #slot(): BlockSlot | null {
-    const { containerEl: pane, sourcePath } = this.#ctx;
-    if (!pane || this.#section === null) return null;
-    return { pane, sourcePath, above: queryBlocksAbove(this.#section) };
+    const { containerEl: container, sourcePath } = this.#ctx;
+    if (!container || this.#section === null) return null;
+    return {
+      container,
+      sourcePath,
+      blocksAbove: queryBlocksAbove(this.#section),
+    };
   }
 
   /** Returns false when the block has no place in the note. */
