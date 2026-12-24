@@ -1,0 +1,465 @@
+---------------------------- MODULE UnsentDelivery ----------------------------
+(* Annotations of the online library on their way to Zotero: two annotations,
+   each in My Library or in one group, one text each.
+   Code: packages/annotations/src/core/unsent-annotation.
+   One step of the code that nothing can divide is one action. A request arrives
+   when it leaves, or never; its answer comes later, or never.
+   ASSUMED: a write succeeds in the end. Each loss spends Budget, so the losses
+   end. An annotation in Stuck breaks this: Zotero fails each write of it.
+   The skill verify-unsent-delivery-models tells what the model leaves out. *)
+EXTENDS Naturals, FiniteSets
+
+CONSTANTS
+  GroupAt,   \* the annotations in the group; the others are in My Library
+  Budget,    \* how many things the user, the computer, the network and the group do
+  Stuck,     \* the annotations whose writes Zotero fails for ever
+  Faults     \* the broken variants that are on
+AllFaults == {
+  "reads-closed-group",     \* the sender reads in a group that refuses
+  "refused-read-forgets",   \* a refused read ends the open request
+  "join-not-learned",       \* no new answer for a group that comes back
+  "role-not-learned",       \* no new answer when the role in the group changes
+  "checks-per-record",      \* one check of the access for each annotation
+  "rejected-is-evidence",   \* after 412, the text of that request counts as arrived
+  "oldest-first",           \* a failing annotation keeps its turn
+  "sends-no-version",       \* a write replaces whatever Zotero has
+  "retries-with-new-key",   \* a second create gets a new key
+  "never-reads-after-412",  \* after 412 the sender sends again with no read
+  "drops-clean-delete",     \* a delete that waits for nothing else is dropped
+  "reads-need-edit",        \* no read of a lost answer in a library that is read-only for me
+  "closes-each-group" }     \* each group counts as closed
+ASSUME Faults \subseteq AllFaults
+Has(f) == f \in Faults
+
+A == {1, 2}
+No == "-"                                  \* no value
+Mine == {"d1", "d2"}                       \* typed on the device
+Texts == {"base", "c"} \cup Mine           \* c: written on the computer
+Gone == "none"                             \* Zotero does not have it
+Removed == "removed"                       \* the computer deleted it
+Absent == {Gone, Removed}
+Truths == {"edit", "no-permission", "group-read-only", "unreachable"}
+
+VARIABLES
+  z,        \* what Zotero has
+  rec,      \* the unsent record, or NoRec
+  out,      \* the request with an answer on its way, or NoOut
+  net,      \* the network is there
+  truth,    \* what the group gives
+  news,     \* the group has another version than at the last read that a sync started
+  bel,      \* the last answer about it (online-access.ts)
+  doubt,    \* Zotero refused what that answer allows. "ask": no answer since
+  touched,  \* the user changed it after that answer (in the group)
+  late,     \* which one has the later turn (dueAt), 0: there are not two
+  undo,     \* the text that Undo of a delete brings back
+  typed,    \* how many texts the user typed
+  left,     \* what is left of Budget
+  \* ghosts
+  mine,     \* the last text of the user that Zotero never had and the user did not give up
+  mineOff,  \* the same text of a mark that the user deleted, for its Undo
+  back,     \* the user took a delete back
+  off,      \* the user wants it deleted, until Zotero does not have it or the user takes it back
+  unseen,   \* the computer changed or deleted it, and the user did not see that
+  unheard,  \* the last write has no known answer
+  fresh,    \* the last answer about the access is newer than the last change of it
+  over, twice, checks
+
+vars == <<z, rec, out, net, truth, news, bel, doubt, touched, late, undo, typed, left,
+          mine, mineOff, back, off, unseen, unheard, fresh, over, twice, checks>>
+
+NoRec == [w |-> "none", copy |-> No, stale |-> FALSE, seen |-> No, to |-> No, th |-> No,
+          saw |-> No, dth |-> No, dl |-> "ready", req |-> No]
+NoOut == [i |-> 0, rq |-> No, ans |-> No, item |-> No, stale |-> FALSE, old |-> FALSE]
+
+HasCopy(r) == r.copy \in Texts
+Question(r) == \/ r.w = "save" /\ r.th # No
+               \/ r.w = "delete" /\ r.dth # No
+               \/ r.w = "gone"
+Done(r) == r.w = "absent" \/ (r.w = "save" /\ r.dl # "open" /\ r.to = No)
+\* model.ts nextStep
+NextRequest(r) == IF r.w = "none" \/ Question(r) \/ Done(r) THEN No
+                  ELSE IF r.dl # "ready" /\ ~(Has("retries-with-new-key") /\ r.w = "save" /\ ~HasCopy(r)) THEN "read"
+                  ELSE IF r.w = "save" THEN "save"
+                  ELSE IF HasCopy(r) THEN "delete" ELSE "read"
+\* delivery.ts closedTo: only a write needs the right to edit
+Reads(i) == NextRequest(rec[i]) = "read" /\ ~Has("reads-need-edit")
+IsClosed(i) == bel = "unreachable" \/ (bel # "edit" /\ ~Reads(i))
+Refusal(given) == IF given = "no-permission" THEN "no-write-access" ELSE "library-read-only"
+Refusals == {"no-write-access", "library-read-only"}
+\* delivery.ts wordOf
+Word(i) == IF i \notin GroupAt THEN "open"
+           ELSE IF Has("closes-each-group") THEN "library-read-only"
+           ELSE IF IsClosed(i) THEN (IF touched[i] THEN "unknown" ELSE Refusal(bel))
+           ELSE IF doubt = "ask" THEN "unknown"
+           ELSE IF doubt = "no" \/ touched[i] THEN "open" ELSE "no-write-access"
+\* delivery.ts isTurnedDown
+TurnedDown(i) == Word(i) \in Refusals /\ ~Question(rec[i]) /\ NextRequest(rec[i]) # No
+\* model.ts shownFields
+Shown(i) == LET r == rec[i] IN
+  CASE r.w = "none" -> IF z[i] \in Absent THEN No ELSE z[i]
+    [] r.w = "delete" /\ (r.dth # No \/ ~TurnedDown(i)) -> r.dth
+    [] OTHER -> IF r.to # No THEN r.to ELSE r.copy
+
+-----------------------------------------------------------------------------
+\* rebase.ts rebasedChange
+Rebased(r, seen, to, now) ==
+  IF now = to THEN [r EXCEPT !.seen = No, !.to = No, !.th = No]
+  ELSE IF now = seen THEN [r EXCEPT !.seen = now, !.to = to, !.th = No]
+  ELSE [r EXCEPT !.seen = seen, !.to = to, !.th = now]
+
+Opened(i) == [NoRec EXCEPT !.w = "save", !.copy = z[i]]
+Kept(r) == [r EXCEPT !.w = "save", !.saw = No, !.dth = No]
+Edited(r, from, to) ==
+  LET s == IF r.w = "delete" THEN Kept(r) ELSE r
+      seen == IF s.to # No THEN s.seen ELSE from
+  IN IF HasCopy(s) /\ ~(s.to # No /\ s.dl = "open") THEN Rebased(s, seen, to, s.copy)
+     ELSE [s EXCEPT !.seen = seen, !.to = to]
+ShownIn(r) == IF r.to # No THEN r.to ELSE r.copy
+Erased(r) ==
+  CASE Has("drops-clean-delete") /\ r.w = "save" /\ r.to = No /\ r.dl = "ready" -> [r EXCEPT !.w = "absent"]
+    [] r.w = "delete" -> [r EXCEPT !.saw = IF r.dth # No THEN r.dth ELSE r.saw, !.dth = No]
+    [] r.w = "save" /\ r.copy = "never" /\ r.dl = "ready" -> [r EXCEPT !.w = "absent"]
+    [] OTHER -> [r EXCEPT !.w = "delete", !.saw = ShownIn(r),
+                          !.dth = IF r.w = "save" /\ r.th # No THEN r.copy ELSE No]
+Whole(t) == [NoRec EXCEPT !.w = "save", !.copy = "unknown", !.to = t]
+\* gestures.ts dropped, for an annotation that Zotero has
+Dropped(r) == IF r.w = "delete" THEN Kept(r) ELSE [r EXCEPT !.w = "absent"]
+
+\* answers.ts answeredBy
+Saved(r, item, stale) ==
+  LET kept == r.to # No /\ r.to # r.req IN
+  [r EXCEPT !.copy = item, !.stale = stale, !.dl = "ready", !.req = No, !.th = No,
+            !.seen = IF kept THEN (IF r.req # No THEN item ELSE r.seen) ELSE No,
+            !.to = IF kept THEN r.to ELSE No]
+Found(r, item, stale) ==
+  LET ours == r.req = item
+      b == [r EXCEPT !.copy = item, !.stale = stale, !.dl = "ready", !.req = No]
+      c == IF r.to = No THEN b ELSE Rebased(b, IF ours THEN item ELSE r.seen, r.to, item)
+      same == item = r.saw \/ (r.to # No /\ item = r.seen) \/ ours
+  IN IF r.w = "delete" THEN [c EXCEPT !.dth = IF same THEN No ELSE item] ELSE c
+Missing(r) ==
+  LET b == [r EXCEPT !.dl = "ready", !.req = No]
+      whole == Whole(ShownIn(r))
+  IN CASE r.w = "delete" -> [b EXCEPT !.w = "absent"]
+       [] ~HasCopy(r) -> b
+       [] r.dl = "open" /\ r.req = "delete" -> whole
+       [] r.to = No -> [b EXCEPT !.w = "absent"]
+       [] OTHER -> [whole EXCEPT !.w = "gone"]
+
+-----------------------------------------------------------------------------
+\* What the user sees of Zotero with this record. A finished record goes, and the replica shows.
+Shows(i, r) == \/ Done(r)
+               \/ z[i] \in Texts /\ (z[i] \in {r.th, r.dth} \/ (r.w = "save" /\ r.to = No /\ r.copy = z[i]))
+               \/ z[i] \in Absent /\ r.w = "gone"
+\* unsent-annotations.ts change
+Put(i, r) ==
+  rec' = [rec EXCEPT ![i] = IF Done(r) THEN NoRec ELSE r]
+Sees(i, r) == unseen' = [unseen EXCEPT ![i] = @ /\ ~Shows(i, r)]
+\* delivery.ts paced, touched: the one that moves goes behind
+Turn(i, moves) == late' = IF \E j \in A : rec'[j] = NoRec THEN 0 ELSE IF moves THEN i ELSE late
+Spend == left > 0 /\ left' = left - 1
+Touch(i) == /\ touched' = [touched EXCEPT ![i] = i \in GroupAt /\ rec'[i] # NoRec]
+            /\ checks' = 0 /\ Turn(i, TRUE) /\ UNCHANGED doubt
+Access == <<truth, news, bel, fresh>>
+Proof == <<over, twice>>
+Wants == <<undo, typed, mine, mineOff, back, off>>
+World_ == <<z, out, net, Access, unheard, Proof>>
+
+Type(i) ==
+  /\ Spend /\ typed[i] < 2 /\ Shown(i) # No
+  /\ ~(rec[i].w = "delete" /\ ~TurnedDown(i))
+  /\ LET t == IF typed[i] = 0 THEN "d1" ELSE "d2"
+         r == Edited(IF rec[i].w = "none" THEN Opened(i) ELSE rec[i], Shown(i), t)
+     IN /\ Put(i, r) /\ Sees(i, r)
+        /\ mine' = [mine EXCEPT ![i] = t]
+  /\ typed' = [typed EXCEPT ![i] = @ + 1] /\ undo' = [undo EXCEPT ![i] = No]
+  /\ off' = [off EXCEPT ![i] = FALSE]
+  /\ Touch(i) /\ UNCHANGED <<mineOff, back, World_>>
+
+Create(i) ==
+  /\ Spend /\ typed[i] = 0 /\ rec[i] = NoRec /\ z[i] = Gone /\ undo[i] = No /\ out.i # i
+  /\ Put(i, [Whole("d1") EXCEPT !.copy = "never"])
+  /\ mine' = [mine EXCEPT ![i] = "d1"] /\ typed' = [typed EXCEPT ![i] = 1]
+  /\ off' = [off EXCEPT ![i] = FALSE]
+  /\ Touch(i) /\ UNCHANGED <<undo, mineOff, back, unseen, World_>>
+
+\* The user deletes a mark with the text that Zotero has: that text is seen.
+Erase(i) ==
+  /\ Spend /\ Shown(i) # No /\ ~Question(rec[i])
+  /\ LET held == IF rec[i].w = "none" THEN Opened(i) ELSE rec[i]
+         r == Erased(held)
+     IN /\ Put(i, r)
+        /\ unseen' = [unseen EXCEPT ![i] = @ /\ ~Shows(i, r) /\ ShownIn(held) # z[i]]
+        /\ undo' = [undo EXCEPT ![i] = ShownIn(held)]
+  /\ mine' = [mine EXCEPT ![i] = No] /\ back' = [back EXCEPT ![i] = FALSE]
+  /\ mineOff' = [mineOff EXCEPT ![i] = mine[i]] /\ off' = [off EXCEPT ![i] = TRUE]
+  /\ Touch(i) /\ UNCHANGED <<typed, World_>>
+
+\* gestures.ts undeleted
+Undo(i) ==
+  /\ Spend /\ undo[i] # No
+  /\ LET r == IF rec[i].w = "none" THEN Whole(undo[i]) ELSE Kept(rec[i])
+     IN /\ \/ rec[i].w = "delete" /\ rec[i].dth = No
+           \/ rec[i].w = "none" /\ z[i] \in Absent
+        /\ Put(i, r) /\ Sees(i, r)
+  /\ undo' = [undo EXCEPT ![i] = No] /\ back' = [back EXCEPT ![i] = z[i] # Removed]
+  /\ mine' = [mine EXCEPT ![i] = mineOff[i]] /\ mineOff' = [mineOff EXCEPT ![i] = No]
+  /\ off' = [off EXCEPT ![i] = FALSE]
+  /\ Touch(i) /\ UNCHANGED <<typed, World_>>
+
+\* What the user gives up is no promise more.
+Forgets(i) ==
+  /\ mineOff' = [mineOff EXCEPT ![i] = No] /\ off' = [off EXCEPT ![i] = FALSE]
+  /\ back' = [back EXCEPT ![i] = FALSE] /\ undo' = [undo EXCEPT ![i] = No]
+\* gestures.ts answered
+KeepMine(i) ==
+  /\ Question(rec[i])
+  /\ LET r == rec[i]
+         n == CASE r.w = "save" -> [r EXCEPT !.seen = r.th, !.th = No]
+                [] r.w = "delete" -> Erased(r)
+                [] OTHER -> [r EXCEPT !.w = "save"]
+     IN Put(i, n) /\ Sees(i, n)
+  /\ Touch(i) /\ UNCHANGED <<left, Wants, World_>>
+KeepZotero(i) ==
+  /\ Question(rec[i])
+  /\ LET r == rec[i]
+         n == CASE r.w = "save" -> [r EXCEPT !.seen = No, !.to = No, !.th = No]
+                [] r.w = "delete" -> Kept(r)
+                [] OTHER -> [r EXCEPT !.w = "absent"]
+     IN Put(i, n) /\ Sees(i, n)
+  /\ mine' = [mine EXCEPT ![i] = IF rec[i].w = "delete" THEN mineOff[i] ELSE No]
+  /\ Forgets(i) /\ Touch(i) /\ UNCHANGED <<left, typed, World_>>
+
+\* "Keep Zotero's version"
+Keep(i) ==
+  /\ TurnedDown(i) /\ HasCopy(rec[i])
+  /\ Put(i, Dropped(rec[i])) /\ Sees(i, Dropped(rec[i]))
+  /\ mine' = [mine EXCEPT ![i] = IF rec[i].w = "delete" THEN mineOff[i] ELSE No]
+  /\ Forgets(i) /\ Touch(i) /\ UNCHANGED <<left, typed, World_>>
+\* The question "Discard?" comes when the PDF is gone too, so for each decision.
+Discard(i) ==
+  /\ TurnedDown(i) \/ Question(rec[i])
+  /\ rec' = [rec EXCEPT ![i] = NoRec] /\ unseen' = [unseen EXCEPT ![i] = FALSE]
+  /\ mine' = [mine EXCEPT ![i] = No]
+  /\ Forgets(i) /\ Touch(i) /\ UNCHANGED <<left, typed, World_>>
+\* gestures.ts retried
+TryAgain(i) ==
+  /\ Spend /\ TurnedDown(i) /\ rec' = rec
+  /\ Touch(i) /\ UNCHANGED <<unseen, Wants, World_>>
+
+-----------------------------------------------------------------------------
+OutMoves(i) == IF out.i = i THEN [out EXCEPT !.stale = TRUE] ELSE out
+Staled(i) == [rec EXCEPT ![i].stale = HasCopy(rec[i])]
+App == <<touched, doubt, late, undo, typed, off, Proof, checks>>
+
+\* By chance the computer can write what the user typed here too. If it writes the
+\* former text again, that looks like a save that did not arrive: left out.
+ComputerEdits(i) ==
+  /\ Spend /\ z[i] \notin Absent
+  /\ \E t \in {"c"} \cup ({rec[i].to, rec[i].req} \cap Mine) :
+       /\ t \notin {z[i], rec[i].copy, rec[i].seen, rec[i].saw, undo[i], IF out.i = i THEN out.item ELSE No}
+       /\ z' = [z EXCEPT ![i] = t]
+       /\ mine' = [mine EXCEPT ![i] = IF @ = t THEN No ELSE @]
+       /\ mineOff' = [mineOff EXCEPT ![i] = IF @ = t THEN No ELSE @]
+  /\ rec' = Staled(i) /\ out' = OutMoves(i)
+  /\ unseen' = [unseen EXCEPT ![i] = rec[i] # NoRec]
+  /\ UNCHANGED <<net, Access, unheard, back, App>>
+ComputerDeletes(i) ==
+  /\ Spend /\ z[i] \notin Absent
+  /\ z' = [z EXCEPT ![i] = Removed] /\ rec' = Staled(i) /\ out' = OutMoves(i)
+  /\ back' = [back EXCEPT ![i] = FALSE] /\ unseen' = [unseen EXCEPT ![i] = rec[i] # NoRec]
+  /\ UNCHANGED <<net, Access, unheard, mine, mineOff, App>>
+
+Unheard == IF out # NoOut /\ out.rq # "read" THEN [unheard EXCEPT ![out.i] = TRUE] ELSE unheard
+GoOffline == /\ Spend /\ net /\ net' = FALSE /\ out' = NoOut /\ unheard' = Unheard
+             /\ rec' = rec /\ IF out = NoOut THEN late' = late ELSE Turn(out.i, TRUE)
+             /\ UNCHANGED <<z, Access, doubt, touched, Wants, unseen, Proof, checks>>
+GoOnline == ~net /\ net' = TRUE /\ UNCHANGED <<left, z, rec, out, Access, mine, mineOff, back, unseen, unheard, App>>
+Restart == /\ Spend /\ out' = NoOut /\ unheard' = Unheard /\ doubt' = "no" /\ checks' = 0
+           /\ news' = TRUE /\ late' = IF \E j \in A : rec[j] = NoRec THEN 0 ELSE 2
+           /\ touched' = [i \in A |-> FALSE] /\ undo' = [i \in A |-> No]
+           /\ UNCHANGED <<z, rec, net, truth, bel, fresh, typed, mine, mineOff, back, off, unseen, Proof>>
+
+\* online-access.ts. What starts a read of the access in this model:
+\* 1. A sync that lists another version of the group (follow). An administrator
+\*    changes the role, or the user joins. The permission of the key is not in it.
+\* 2. The sender, for a record that waits for the answer (Check).
+\* 3. The user, on the page that gives the access (AllowEditing).
+GroupChanges ==
+  /\ Spend /\ GroupAt # {} /\ \E g \in Truths \ {truth} :
+       /\ truth' = g
+       /\ news' = CASE truth = "unreachable" -> ~Has("join-not-learned")
+                    [] g = "unreachable" \/ {truth, g} = {"edit", "no-permission"} -> news
+                    [] OTHER -> news \/ ~Has("role-not-learned")
+  /\ fresh' = FALSE
+  /\ UNCHANGED <<z, rec, out, net, bel, doubt, touched, late, Wants, unseen, unheard, Proof, checks>>
+Answered(g) == /\ bel' = g /\ fresh' = TRUE /\ touched' = [i \in A |-> FALSE]
+               /\ out' = IF out = NoOut THEN NoOut ELSE [out EXCEPT !.old = TRUE]
+Learn == /\ net /\ news /\ truth # "unreachable" /\ Answered(truth)
+         /\ news' = FALSE /\ doubt' = "no" /\ checks' = 0
+         /\ UNCHANGED <<z, rec, net, truth, late, left, Wants, unseen, unheard, Proof>>
+AllowEditing == /\ Spend /\ net /\ \E i \in A : TurnedDown(i)
+                /\ truth' = IF truth = "no-permission" THEN "edit" ELSE truth
+                /\ Answered(truth') /\ doubt' = "no" /\ checks' = 0
+                /\ UNCHANGED <<z, rec, net, news, late, Wants, unseen, unheard, Proof>>
+UserReturns == /\ Spend /\ doubt # "no" /\ doubt' = "no" /\ checks' = 0
+               /\ UNCHANGED <<z, rec, out, net, Access, touched, late, Wants, unseen, unheard, Proof>>
+
+-----------------------------------------------------------------------------
+\* delivery.ts nextTodo: of those that are due, the one that did not move last
+IsOpen(i) == \/ Word(i) = "open"
+             \/ Has("reads-closed-group") /\ NextRequest(rec[i]) = "read"
+Due(i) == NextRequest(rec[i]) # No /\ (IsOpen(i) \/ Word(i) = "unknown")
+Picks(i) == /\ net /\ out = NoOut /\ Due(i)
+            /\ \A j \in A \ {i} : Due(j) => IF Has("oldest-first") THEN i < j ELSE late = j
+\* What Zotero does with the request, and says
+Answer(i, rq) ==
+  LET r == rec[i]
+      gives == IF i \in GroupAt THEN truth ELSE "edit"
+      fits == IF HasCopy(r) THEN z[i] \notin Absent /\ (~r.stale \/ Has("sends-no-version"))
+              ELSE z[i] \in Absent \/ Has("retries-with-new-key") \/ Has("sends-no-version")
+  IN IF i \in Stuck /\ rq # "read" THEN "failed"
+     ELSE IF gives = "unreachable" \/ (gives # "edit" /\ rq # "read") THEN "forbidden"
+     ELSE IF rq = "read" THEN (IF z[i] \in Absent THEN "no-item" ELSE "item")
+     ELSE IF ~fits THEN "other-version"
+     ELSE IF rq = "save" THEN "item" ELSE "no-item"
+
+Send(i, fate) ==
+  LET rq == NextRequest(rec[i])
+      ans == IF fate = "failed" THEN "failed" ELSE Answer(i, rq)
+      writes == rq # "read" /\ ans \in {"item", "no-item"} /\ fate # "request lost"
+      item == IF ans # "item" THEN No ELSE IF rq = "read" THEN z[i] ELSE rec[i].to
+  IN
+  /\ Picks(i) /\ IsOpen(i)
+  /\ fate = "failed" => i \in Stuck /\ rq = "read"
+  /\ IF fate \in {"ok", "failed"} THEN UNCHANGED left ELSE Spend
+  /\ z' = IF writes THEN [z EXCEPT ![i] = IF rq = "save" THEN rec[i].to ELSE Gone] ELSE z
+  /\ rec' = IF rq = "read" THEN rec
+            ELSE [rec EXCEPT ![i].dl = "open", ![i].req = IF rq = "save" THEN rec[i].to ELSE "delete",
+                             ![i].stale = @ \/ (writes /\ HasCopy(rec[i]))]
+  /\ out' = IF fate \in {"ok", "failed"}
+            THEN [i |-> i, rq |-> rq, ans |-> ans, item |-> item, stale |-> FALSE, old |-> FALSE] ELSE NoOut
+  /\ Turn(i, fate \notin {"ok", "failed"})
+  /\ mine' = IF writes /\ z'[i] = mine[i] THEN [mine EXCEPT ![i] = No] ELSE mine
+  /\ mineOff' = IF writes /\ z'[i] = mineOff[i] THEN [mineOff EXCEPT ![i] = No] ELSE mineOff
+  /\ over' = (over \/ (writes /\ unseen[i]))
+  /\ twice' = (twice \/ (writes /\ ~HasCopy(rec[i]) /\ z[i] \notin Absent))
+  /\ unseen' = [unseen EXCEPT ![i] = @ /\ ~writes]
+  /\ unheard' = IF rq = "read" THEN unheard ELSE [unheard EXCEPT ![i] = fate # "ok"]
+  /\ UNCHANGED <<net, Access, doubt, touched, undo, typed, back, off, checks>>
+
+Receive ==
+  LET i == out.i
+      r == rec[i]
+      next == CASE out.ans = "item" /\ out.rq = "read" -> Found(r, out.item, out.stale)
+                [] out.ans = "item" -> Saved(r, out.item, out.stale)
+                [] out.ans = "no-item" -> Missing(r)
+                [] out.ans = "forbidden" /\ (out.rq # "read" \/ Has("refused-read-forgets"))
+                     -> [r EXCEPT !.dl = "ready", !.req = No]
+                [] out.ans = "other-version" /\ Has("never-reads-after-412") -> [r EXCEPT !.dl = "ready", !.req = No]
+                [] out.ans = "other-version" /\ ~Has("rejected-is-evidence") -> [r EXCEPT !.dl = "rejected", !.req = No]
+                [] OTHER -> r
+      acts == r.w \in {"save", "delete"} /\ next # r
+      \* A write with no answer: its own text is no news. And a new mark that Zotero does not
+      \* have never came, or a computer deleted it since. Nobody can tell, so it is sent again.
+      own == /\ unheard[i] /\ out.rq = "read" /\ ~out.stale
+             /\ IF out.ans = "item" THEN r.req = out.item ELSE r.req = "delete" \/ ~HasCopy(r)
+  IN
+  /\ out # NoOut /\ out' = NoOut
+  /\ IF acts THEN Put(i, next) ELSE rec' = rec
+  /\ unseen' = [unseen EXCEPT ![i] = @ /\ ~(acts /\ (Shows(i, next) \/ own))]
+  /\ unheard' = [unheard EXCEPT ![i] = @ \/ (out.rq # "read" /\ out.ans = "failed")]
+  /\ doubt' = IF out.ans = "forbidden" /\ ~out.old /\ ~Has("reads-closed-group")
+               THEN "ask"
+               ELSE IF i \in GroupAt /\ out.ans \in {"item", "no-item"} THEN "no" ELSE doubt
+  /\ checks' = IF out.ans = "forbidden" THEN 0 ELSE checks
+  /\ touched' = [touched EXCEPT ![i] = @ /\ rec'[i] # NoRec]
+  /\ Turn(i, out.ans \in {"other-version", "failed", "forbidden"})
+  /\ UNCHANGED <<z, net, Access, left, Wants, Proof>>
+
+Check(fate) ==
+  /\ \E i \in A : /\ Picks(i) /\ ~IsOpen(i) /\ rec' = rec
+       /\ IF fate = "ok"
+          THEN /\ UNCHANGED <<left, late>>
+               /\ touched' = IF Has("checks-per-record") /\ bel = truth THEN [touched EXCEPT ![i] = FALSE]
+                             ELSE [j \in A |-> FALSE]
+               /\ bel' = truth /\ fresh' = TRUE
+               /\ doubt' = IF bel # truth \/ doubt = "no" THEN "no" ELSE "refusing"
+               /\ checks' = IF checks < 2 THEN checks + 1 ELSE 2
+          ELSE Spend /\ Turn(i, TRUE) /\ UNCHANGED <<touched, bel, fresh, doubt, checks>>
+  /\ UNCHANGED <<z, out, net, truth, news, Wants, unseen, unheard, Proof>>
+
+-----------------------------------------------------------------------------
+Init ==
+  /\ z \in [A -> {"base", Gone}] /\ rec = [i \in A |-> NoRec] /\ out = NoOut /\ net = TRUE
+  /\ truth = "edit" /\ news = FALSE /\ bel = "edit" /\ fresh = TRUE
+  /\ doubt = "no" /\ touched = [i \in A |-> FALSE] /\ late = 0
+  /\ undo = [i \in A |-> No] /\ typed = [i \in A |-> 0] /\ left = Budget
+  /\ mine = [i \in A |-> No] /\ mineOff = [i \in A |-> No] /\ back = [i \in A |-> FALSE]
+  /\ off = [i \in A |-> FALSE] /\ unseen = [i \in A |-> FALSE] /\ unheard = [i \in A |-> FALSE]
+  /\ over = FALSE /\ twice = FALSE /\ checks = 0
+
+Gesture == \E i \in A : \/ Type(i) \/ Create(i) \/ Erase(i) \/ Undo(i) \/ KeepMine(i) \/ KeepZotero(i)
+                        \/ Keep(i) \/ Discard(i) \/ TryAgain(i)
+World == \/ \E i \in A : ComputerEdits(i) \/ ComputerDeletes(i)
+         \/ GoOffline \/ Restart \/ GroupChanges \/ AllowEditing \/ UserReturns
+Sender == \/ \E fate \in {"ok", "lost"} : Check(fate)
+          \/ \E i \in A, fate \in {"ok", "failed", "request lost", "answer lost"} : Send(i, fate)
+\* Nothing more happens. The liveness rules tell where that is allowed.
+Rest == left = 0 /\ UNCHANGED vars
+Next == Gesture \/ World \/ GoOnline \/ Learn \/ Sender \/ Receive \/ Rest
+
+\* The network comes back, the sender and the sync run, an answer comes or is lost.
+Fair == WF_vars(GoOnline) /\ WF_vars(Learn) /\ WF_vars(Sender) /\ WF_vars(Receive)
+Spec == Init /\ [][Next]_vars /\ Fair
+
+-----------------------------------------------------------------------------
+(* The promises to the user *)
+\* Words that I typed are in Zotero, or here, or I gave them up. A mark that I took back is too.
+NothingGoesSilently ==
+  \A i \in A : /\ mine[i] # No => rec[i].to = mine[i]
+               /\ (back[i] /\ z[i] = Gone) => rec[i].w \in {"save", "gone"}
+\* What I deleted goes from Zotero, or waits for it, or I took it back.
+DeleteIsKept == \A i \in A : (off[i] /\ z[i] \notin Absent) => rec[i].w = "delete"
+\* Zotero gets each annotation one time.
+NoSecondAnnotation == ~twice
+\* Nobody's newer text or delete goes before I saw it.
+NobodyIsOverwritten == ~over
+\* One reason, one question to Zotero about the access.
+OneCheck == checks <= 1
+\* After an answer, "not allowed" is what my rights are.
+AnswerIsTrue ==
+  fresh => /\ bel = truth
+           /\ \A i \in GroupAt : /\ Word(i) = "library-read-only" => Refusal(truth) = "library-read-only"
+                                 /\ truth = "edit" => Word(i) # "library-read-only"
+
+Asks(i) == Question(rec[i]) \/ TurnedDown(i)
+Settled(i) == rec[i] = NoRec
+\* Each annotation arrives, or I am asked, also while another one fails for ever.
+EachSettlesOrAsks == \A i \in A \ Stuck : []<>(Settled(i) \/ Asks(i))
+\* A lost answer is read when its library can be read, also with no right to edit. Not
+\* while Zotero refuses what my rights allow: then it is read when the user returns.
+LostIsRead == \A i \in A \ Stuck : []<>((i \in GroupAt /\ (truth = "unreachable" \/ doubt = "refusing")) \/ NextRequest(rec[i]) # "read")
+\* What ZotLit knows follows my rights in each group that I can read. The permission
+\* of the key is not in a sync: there Zotero refuses the first request.
+ByKey == {"edit", "no-permission"}
+RightsFollow == []<>(truth = "unreachable" \/ bel = truth \/ {bel, truth} = ByKey)
+
+Text == Texts \cup {No}
+TypeOK ==
+  /\ z \in [A -> Texts \cup Absent] /\ net \in BOOLEAN /\ truth \in Truths /\ bel \in Truths
+  /\ news \in BOOLEAN /\ doubt \in {"no", "ask", "refusing"} /\ late \in {0} \cup A
+  /\ touched \in [A -> BOOLEAN] /\ undo \in [A -> Text] /\ typed \in [A -> 0 .. 2] /\ left \in 0 .. Budget
+  /\ mine \in [A -> Text] /\ mineOff \in [A -> Text] /\ back \in [A -> BOOLEAN] /\ off \in [A -> BOOLEAN]
+  /\ unseen \in [A -> BOOLEAN] /\ unheard \in [A -> BOOLEAN] /\ fresh \in BOOLEAN
+  /\ over \in BOOLEAN /\ twice \in BOOLEAN /\ checks \in 0 .. 2
+  /\ \A i \in A :
+       /\ rec[i].w \in {"none", "save", "delete", "gone"}
+       /\ rec[i].copy \in Text \cup {"never", "unknown"}
+       /\ {rec[i].seen, rec[i].to, rec[i].th, rec[i].saw, rec[i].dth} \subseteq Text
+       /\ rec[i].dl \in {"ready", "open", "rejected"} /\ rec[i].req \in Text \cup {"delete"}
+       /\ rec[i].stale \in BOOLEAN
+  /\ out.i \in {0} \cup A /\ out.rq \in {No, "read", "save", "delete"} /\ out.item \in Text
+  /\ out.ans \in {No, "item", "no-item", "forbidden", "other-version", "failed"}
+  /\ out.stale \in BOOLEAN /\ out.old \in BOOLEAN
+=============================================================================
