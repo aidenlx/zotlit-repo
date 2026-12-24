@@ -207,10 +207,6 @@ export function pageView(
   };
 }
 
-/**
- * Touches as a browser does: a move of the finger that the reader does not take
- * scrolls the page and ends the press.
- */
 export function finger(touched: HTMLElement, pagesEl: HTMLElement) {
   new TouchManager({
     container: pagesEl,

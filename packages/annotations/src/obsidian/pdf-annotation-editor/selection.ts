@@ -270,9 +270,11 @@ export class MarkSelection implements Disposable {
   readonly #endSession: RefObject<EndTagSession | null> = { current: null };
   readonly #suggest: RefObject<HTMLElement | null> = { current: null };
   #pressed: { at: Point; touch: boolean; onScroller: boolean } | null = null;
-  /** `tap` is where a finger went down, until it moved too far for a tap. */
-  #dragging: { pointerId: number; client: Point; tap: Point | null } | null =
-    null;
+  #dragging: {
+    pointerId: number;
+    client: Point;
+    tapFrom: Point | null;
+  } | null = null;
   #touch: Disposable | null = null;
   #pressedHandle = false;
   #pressedStroke = false;
@@ -347,9 +349,9 @@ export class MarkSelection implements Disposable {
           return;
         }
         const client = { x: event.clientX, y: event.clientY };
-        const { tap } = this.#dragging;
-        if (tap && distance(tap, client) < TOUCH_SLOP) return;
-        this.#dragging = { ...this.#dragging, client, tap: null };
+        const { tapFrom } = this.#dragging;
+        if (tapFrom && distance(tapFrom, client) < TOUCH_SLOP) return;
+        this.#dragging = { ...this.#dragging, client, tapFrom: null };
         this.#propose();
       }),
     );
@@ -520,9 +522,8 @@ export class MarkSelection implements Disposable {
   }
 
   /**
-   * Keeps the finger of a drag from the scroll of the browser and the swipe of
-   * Obsidian. A repaint can remove the touched shape, and its touches then
-   * reach that shape only, so the listener is on the shape.
+   * Obsidian listens for its swipe on the window. A touch keeps sending its
+   * events to the element where it began, also after a repaint removes it.
    */
   #keepTouch(touched: EventTarget | null): void {
     this.#touch?.[Symbol.dispose]();
@@ -784,7 +785,7 @@ export class MarkSelection implements Disposable {
     this.#dragging = {
       pointerId: event.pointerId,
       client,
-      tap: event.pointerType === "touch" ? client : null,
+      tapFrom: event.pointerType === "touch" ? client : null,
     };
     this.#pressedHandle = grip !== "body";
     update(this.#deps.surface, beginAdjust({ grip, from }));

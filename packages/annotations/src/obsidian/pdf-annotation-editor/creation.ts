@@ -247,7 +247,6 @@ export interface CreationGestures {
   release: (event: PointerEvent) => void;
   cancel: (event: PointerEvent) => void;
   readonly capturing: boolean;
-  /** The press draws an image area or an ink stroke. */
   readonly drawing: boolean;
 }
 
