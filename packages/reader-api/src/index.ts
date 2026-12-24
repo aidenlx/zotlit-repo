@@ -374,7 +374,11 @@ export interface ReaderEvents {
   subpath: (event: { readonly subpath: ReaderSubpath }) => void;
 }
 
-/** `rects` and `text` are as Zotero stores them in an annotation. */
+/**
+ * `text` is as Zotero stores it in an annotation. `rects` are exact, because
+ * the Sort Index is computed from them: a client that stores a position rounds
+ * its numbers to 3 decimals.
+ */
 export interface SelectedPageText {
   readonly pageIndex: number;
   readonly rects: readonly PdfRect[];
