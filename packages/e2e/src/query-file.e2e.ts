@@ -837,7 +837,7 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
       sel: '.workspace-leaf.mod-active tr[data-query-table-row="item"] td',
     });
     expect(await bothShown()).toEqual(shownYears);
-    // The view takes the text before it writes the file.
+    // The view holds a save before the disk does, so a wrong save shows here at once.
     expect(
       await obRun(run.vaultId, ({ app }) =>
         (

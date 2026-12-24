@@ -676,7 +676,7 @@ export class QueryView extends Component implements HistorySurface {
     return this.#document.canSave;
   }
 
-  /** Drops a typed search, because only Enter saves one. */
+  /** Drops a typed search, because only Enter saves one. After Enter, a text that waits for its answer is lost too, because its run ends with the view. */
   flush(): Promise<void> {
     this.state.setState({ typed: null });
     return this.#document.flush();
@@ -724,7 +724,7 @@ export class QueryView extends Component implements HistorySurface {
     if (next.file) this.#document.replaceFile(next.file);
   }
 
-  /** Takes the answer to the typed text. True when another view must run: a typed condition joins with a row, or Enter waited for the answer. */
+  /** True when the answer to the typed text starts another run, so that this result is out of date. */
   #answered(key: string, answer: SearchReading): boolean {
     const { typed } = this.state.getState();
     if (typed?.runs !== answer.text || key !== this.#runRequest) return false;

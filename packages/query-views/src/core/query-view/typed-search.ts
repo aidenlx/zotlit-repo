@@ -41,7 +41,7 @@ export type AcceptedSearch =
   | {
       readonly _tag: "Written";
       readonly file: QueryFile;
-      /** A typed condition became one with a row of the view or of all views, so the two side by side give other papers. */
+      /** A typed condition became one with a row of the view or of all views. The two side by side can give other papers. */
       readonly joined: boolean;
     }
   /** The text has a fault, or a condition with no value of the library: a typo saved as a filter can hide every row. */
@@ -91,7 +91,7 @@ export function acceptSearch(
   );
 }
 
-/** The view that runs for a typed text: the one that Enter writes, or one that gives the same papers. Before the engine answers the text, and when no typed condition joins with a row, the text stays whole in `search`, so that one run gives the answer and the papers. */
+/** The view that runs for a typed text. When a typed condition joins with a row, it is the view that Enter writes. In each other case the text stays whole in `search`, so that one run gives the answer and the papers. */
 export function searchedView(
   file: QueryFile,
   place: number,
@@ -118,7 +118,6 @@ export interface TypedSearch {
   readonly entered: boolean;
 }
 
-/** A text that the file cannot hold stays in the field. */
 export function enterSearch(
   file: QueryFile,
   place: number,
