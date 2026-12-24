@@ -114,7 +114,7 @@ export interface TypedSearch {
   readonly answer: SearchReading | null;
   /** The view that runs: see {@link searchedView}. */
   readonly view: QueryFileView;
-  /** A person pressed Enter before the engine answered. */
+  /** A person pressed Enter, and the text waits for its answer to be saved. */
   readonly entered: boolean;
 }
 
@@ -130,7 +130,7 @@ export const savedSearch = (
   entered: false,
 });
 
-/** `answers` is false for a view that runs nothing, such as one with a problem. */
+/** `answers` is false when no run will answer the text, because the view has a problem or its last run failed. */
 export function enterSearch(
   file: QueryFile,
   place: number,
@@ -147,7 +147,7 @@ export function enterSearch(
   }
 }
 
-/** The text after a run that ends with no answer: it is unsaved again, and a person can drop it. */
+/** Ends the wait after Enter when no answer will come, so that the text counts as unsaved and Escape can drop it. */
 export const unanswered = (typed: TypedSearch | null): TypedSearch | null =>
   typed?.entered ? { ...typed, entered: false } : typed;
 

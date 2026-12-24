@@ -644,7 +644,7 @@ export class QueryView extends Component implements HistorySurface {
     else this.#mount.schedule(el.win, draw);
   }
 
-  /** Another pane or another program can change the text, so a typed search that loses its view goes with a notice. */
+  /** The text can change outside this view, so a person may not know that the view of a typed search is gone. */
   setText(text: string): void {
     const lost = this.unsavedSearch;
     this.#document.setText(text);
@@ -652,13 +652,13 @@ export class QueryView extends Component implements HistorySurface {
       new BaseNotice(m.query_view_search_dropped({ search: lost.text }));
   }
 
-  /** The typed search that a person loses when this view ends. */
+  /** Includes a text that waits for its answer after Enter, because the file does not hold it yet. */
   get unsavedSearch(): TypedSearch | null {
     const state = this.state.getState();
     return state.typed?.entered || isSearchUnsaved(state) ? state.typed : null;
   }
 
-  /** Continues the typed search of an earlier view of the same text. Call it before the first `setText`, which finds the view of the search by its name. */
+  /** Continues the typed search that an earlier view of the same block held. Select the view of the search and call this before the first `setText`, which drops a typed search when it shows a view with another name. */
   resumeSearch(typed: TypedSearch): void {
     this.state.setState({ typed });
   }

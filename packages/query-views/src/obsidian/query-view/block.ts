@@ -69,7 +69,7 @@ class QueryBlock extends MarkdownRenderChild implements SearchHolder {
   readonly #searches: BlockSearches;
   #source: string;
   #host: NoteQueryHost | null = null;
-  /** The last place of the block in the note. */
+  /** Kept because `getSectionInfo` gives null after Obsidian takes the block out of the note. */
   #section: MarkdownSectionInformation | null = null;
   #released = false;
   #leaving = false;
