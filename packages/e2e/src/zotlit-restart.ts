@@ -1,4 +1,6 @@
-import { obRun } from "./obsidian-cli.ts";
+import { releaseKeyDescription } from "@zotlit/plugin-shell/core/release-key.ts";
+
+import { cli, obRun } from "./obsidian-cli.ts";
 
 export async function turnZotlitOff(vaultId: string): Promise<void> {
   await obRun(
@@ -15,6 +17,21 @@ export async function turnZotlitOff(vaultId: string): Promise<void> {
       if (stillOpen()) throw new Error("The ZotLit services did not close");
     },
     undefined,
+    { timeoutMs: 60_000 },
+  );
+}
+
+/** Windows deletes no file that the database worker still holds open. */
+export async function disableZotlitAndAwaitRelease(
+  vaultId: string,
+): Promise<void> {
+  await cli([`vault=${vaultId}`, "plugin:disable", "id=zotlit"]);
+  await obRun(
+    vaultId,
+    async ({ app }, { releaseKey }) => {
+      await Reflect.get(app, Symbol.for(releaseKey));
+    },
+    { releaseKey: releaseKeyDescription("zotlit") },
     { timeoutMs: 60_000 },
   );
 }

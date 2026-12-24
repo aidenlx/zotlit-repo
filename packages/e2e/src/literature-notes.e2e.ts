@@ -1439,23 +1439,16 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
   it("checks a Profile Match against a chosen Item and marks a mistake on its row", async () => {
     const bookItem = ITEMS.find((item) => item.itemID === 61)!;
     const articleItem = ITEMS.find((item) => item.itemID === 1)!;
-    const documentPath = join(e2eVaultPath, "templates", booksProfile.document);
-    const original = await readFile(documentPath, "utf-8");
     await using cleanup = new AsyncDisposableStack();
-    cleanup.defer(async () => {
-      await obRun(
-        run.vaultId,
-        async ({ app }) => {
-          for (const type of [
-            "zotlit-template-workbench",
-            "zotlit-template-data-explorer",
-          ])
-            app.workspace.detachLeavesOfType(type);
-        },
-        undefined,
-      );
-      await writeFile(documentPath, original);
-    });
+    await suite.restoreWorkbenchDocument(
+      cleanup,
+      `templates/${booksProfile.document}`,
+    );
+    cleanup.defer(() =>
+      obRun(run.vaultId, ({ app }) =>
+        app.workspace.detachLeavesOfType("zotlit-template-data-explorer"),
+      ),
+    );
     await suite.writeMatch(booksProfile, suite.bookMatch);
     await suite.openMatchEditor();
     const resultFor = async (key: string) => {
