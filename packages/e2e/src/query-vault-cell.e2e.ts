@@ -498,7 +498,7 @@ describe.skipIf(!reachable)("Query Table vault cells", () => {
     expect(result).toEqual(["Poe", "Roe", "Poe", "input", "Roe", "input"]);
   });
 
-  it("opens the chip menu from the pointer and the keyboard, copies a value and distinguishes immediate and pending removals", async () => {
+  it("opens the chip menu from the pointer and the keyboard, copies a value, distinguishes immediate and pending removals, and removes other items during the edit of one", async () => {
     const result = await obRun(
       run.vaultId,
       async ({ app, page }, { notePath, actions }) => {
@@ -568,12 +568,78 @@ describe.skipIf(!reachable)("Query Table vault cells", () => {
           "commit saves the pending removal",
           () => JSON.stringify(fm()) === JSON.stringify(["Roe"]),
         );
+        const chips = () =>
+          JSON.stringify(
+            [
+              ...list().querySelectorAll<HTMLElement>(
+                "[data-query-vault-chip]",
+              ),
+            ].map((chip) => chip.dataset.queryVaultChip),
+          );
+        const names = ["Doe, J", "Roe", "Poe", "Moe"];
+        await app.fileManager.processFrontMatter(
+          app.vault.getFileByPath(notePath)!,
+          (frontmatter: Record<string, unknown>) => {
+            frontmatter["review-list"] = names;
+          },
+        );
+        await page.until(
+          "the longer list in the cell",
+          () => chips() === JSON.stringify(names),
+        );
+        page.press(list(), "Edit list");
+        const field = await page.until("the list editor", () =>
+          list().querySelector<HTMLInputElement>("[data-query-vault-input]"),
+        );
+        const trusted = page.trusted(el.win);
+        const rename = async (value: string, text: string) => {
+          (await open(value, false)).press(actions.edit);
+          const chipInput = await page.until("the chip input", () =>
+            list().querySelector<HTMLInputElement>(
+              "[data-query-vault-chip-input]",
+            ),
+          );
+          chipInput.value = text;
+          chipInput.dispatchEvent(new Event("input", { bubbles: true }));
+        };
+        const inChip = (value: string, part: string) =>
+          list().querySelector<HTMLElement>(
+            `[data-query-vault-chip="${value}"] ${part}`,
+          )!;
+        const stays = (what: string, values: string[]) =>
+          page.until(
+            `the same editor to show the list after ${what}`,
+            () => field.isConnected && chips() === JSON.stringify(values),
+          );
+        await rename("Roe", "Roes");
+        await trusted.click(inChip("Doe, J", "[data-query-vault-chip-remove]"));
+        await stays("the removal beside an open item", ["Roes", "Poe", "Moe"]);
+        await rename("Poe", "");
+        await trusted.click(inChip("Moe", "span"));
+        await stays("a click on the item after an emptied one", [
+          "Roes",
+          "Moe",
+        ]);
+        await page.until(
+          "the clicked item to keep the focus",
+          () =>
+            el.doc.activeElement?.getAttribute("data-query-vault-chip") ===
+            "Moe",
+        );
+        await trusted.click(inChip("Roes", "[data-query-vault-chip-remove]"));
+        await stays("the removal beside the selected item", ["Moe"]);
+        await trusted.key("Enter");
+        await page.until(
+          "commit saves the list on the screen",
+          () => JSON.stringify(fm()) === JSON.stringify(["Moe"]),
+        );
         return { pending };
       },
       {
         notePath,
         actions: {
           copy: run.m.query_view_vault_chip_copy(),
+          edit: run.m.query_view_vault_chip_edit(),
           remove: run.m.query_view_vault_chip_remove(),
         },
       },

@@ -1,6 +1,8 @@
 import "./selection.css";
-import type { AnnotationExample } from "#core/render/index.ts";
-import type { WorkbenchItemChoice } from "#obsidian/workbench-ui/index.tsx";
+import type {
+  AnnotationChoice,
+  WorkbenchItemChoice,
+} from "#obsidian/workbench-ui/index.tsx";
 import type { ItemView } from "obsidian";
 
 import { isPageNumber } from "@zotlit/db";
@@ -29,8 +31,6 @@ import {
   selectionSearchContent,
 } from "#obsidian/workbench-ui/look.ts";
 
-type AnnotationChoice = Pick<AnnotationExample, "id" | "root">;
-
 const selectionOption = selectionControl({ kind: "option" });
 
 export function selectionName(input: {
@@ -48,12 +48,7 @@ export function selectionName(input: {
     if (SAMPLE_ANNOTATIONS.some(({ id }) => id === annotation.id))
       name = m.workbench_example_title({ name: type });
     else {
-      const text =
-        typeof root.text === "string" && root.text
-          ? root.text
-          : typeof root.comment === "string"
-            ? root.comment
-            : "";
+      const text = annotation.plain.text || annotation.plain.comment || "";
       name = [
         type,
         typeof root.pageLabel !== "string" || !root.pageLabel

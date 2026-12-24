@@ -3,7 +3,11 @@ import type { Held } from "#/core/document/lifetime.ts";
 import type { ReaderHost } from "#/core/host.ts";
 import type { HandleEnd, Point } from "#/core/selection/overlay.ts";
 import type { TextEnd, TextSpan } from "#/core/selection/span.ts";
-import type { ContextTarget, SelectedText } from "#/core/types.ts";
+import type {
+  ContextTarget,
+  SelectedText,
+  TextSelectionState,
+} from "#/core/types.ts";
 import type { PageRegistry } from "#/core/viewer/pages.ts";
 import type { PageView, ReaderViewer } from "#/core/viewer/viewer.ts";
 import * as Effect from "effect/Effect";
@@ -40,6 +44,7 @@ const TOUCH_SLOP = 10;
 const MOUSE_SLOP = 3;
 const WORD_REACH_PX = 24;
 const SCROLL_EDGE = 48;
+const SCROLL_SLOP = SCROLL_EDGE / 2;
 const SCROLL_STEP = 14;
 
 const OWN_PRESS =
@@ -84,7 +89,7 @@ export interface TextSelectionDeps {
     clientX: number,
     clientY: number,
   ): Promise<PdfAnnotation | null>;
-  setSelected(selected: SelectedText | null): void;
+  setSelected(selected: TextSelectionState): void;
   openContextMenu(event: MouseEvent): void;
   showMenu(target: ContextTarget, at: HTMLElement): void;
 }
@@ -106,6 +111,7 @@ export class ReaderSelection implements Disposable {
   #timer = 0;
   #frame = 0;
   #barHiders = 0;
+  #gestureSelected = false;
 
   constructor(deps: TextSelectionDeps) {
     this.#deps = deps;
@@ -129,6 +135,11 @@ export class ReaderSelection implements Disposable {
     on("touchmove", (event) => {
       if (this.#state.kind === "dragging" && event.cancelable)
         event.preventDefault();
+    });
+    // iOS can send the click of a long press to what the selection has opened
+    // under the finger, such as the popup that makes a highlight.
+    on("touchend", (event) => {
+      if (this.#gestureSelected && event.cancelable) event.preventDefault();
     });
     this.#followPointers(scroller.ownerDocument, signal);
   }
@@ -261,6 +272,7 @@ export class ReaderSelection implements Disposable {
   #down(event: PointerEvent): void {
     // iOS can end a touch with no event.
     this.#endGesture();
+    this.#gestureSelected = false;
     if (event.button !== 0 || event.ctrlKey) return;
     const target = event.target as Element;
     const end = this.#overlay.handleAt(target);
@@ -289,24 +301,31 @@ export class ReaderSelection implements Disposable {
     const from = this.#charBeside(anchor, end === "start" ? "end" : "start");
     const began = pointOf(event);
     const at = caretMiddle(caret);
-    this.#drag({
-      kind: "dragging",
-      pointerId: event.pointerId,
-      by: "character",
-      origin: { anchor, head: anchor },
-      span: { anchor, head },
-      fromVertical: this.#isVertical(from),
-      touched: this.#charBeside(head, end),
-      began,
-      fingerToEnd: { x: at.x - began.x, y: at.y - began.y },
-      movedTo: null,
-    });
+    this.#drag(
+      {
+        kind: "dragging",
+        pointerId: event.pointerId,
+        by: "character",
+        origin: { anchor, head: anchor },
+        span: { anchor, head },
+        fromVertical: this.#isVertical(from),
+        touched: this.#charBeside(head, end),
+        began,
+        fingerToEnd: { x: at.x - began.x, y: at.y - began.y },
+        movedTo: null,
+      },
+      "adjusting",
+    );
   }
 
-  #drag(state: State & { readonly kind: "dragging" }): void {
+  #drag(
+    state: State & { readonly kind: "dragging" },
+    reported: "adjusting" | null = null,
+  ): void {
     this.#window.clearTimeout(this.#timer);
     this.#state = state;
-    this.#deps.setSelected(null);
+    this.#gestureSelected = true;
+    this.#deps.setSelected(reported);
     this.draw();
   }
 
@@ -491,10 +510,13 @@ export class ReaderSelection implements Disposable {
     const { scroller } = this.#deps;
     const { top, bottom } = scroller.getBoundingClientRect();
     const { y } = state.movedTo;
+    const began = state.began.y;
+    const roomBelow = this.#window.innerHeight - began;
+    const slopDown = Math.min(SCROLL_SLOP, roomBelow / 2);
     const depth =
-      y > state.began.y
-        ? Math.max(0, y - (bottom - SCROLL_EDGE))
-        : Math.min(0, y - (top + SCROLL_EDGE));
+      y > began
+        ? Math.max(0, y - Math.max(bottom - SCROLL_EDGE, began + slopDown))
+        : Math.min(0, y - Math.min(top + SCROLL_EDGE, began - SCROLL_SLOP));
     if (depth === 0) return;
     this.#frame = this.#window.requestAnimationFrame(() => {
       const before = scroller.scrollTop;

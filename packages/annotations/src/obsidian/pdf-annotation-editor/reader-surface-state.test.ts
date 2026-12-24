@@ -25,6 +25,7 @@ import {
   beginCapture,
   cancelAdjust,
   captureSelection,
+  hasWords,
   dropPendingStroke,
   dropRecord,
   dropTextDraft,
@@ -453,6 +454,21 @@ it("leaves another Annotation's editor alone when a draft is hidden", () => {
   );
 
   expect(current(surface).floating).toMatchObject({ commenting: true });
+});
+
+it.each([
+  { comment: "<b></b>", words: false },
+  { comment: "<i> <b>\n</b></i>", words: false },
+  { comment: "<b>note</b>", words: true },
+])("finds words in the comment $comment: $words", ({ comment, words }) => {
+  const surface = reader();
+  update(
+    surface,
+    captureSelection({ captured: CAPTURED, anchorAt: ANCHOR_AT, comment }),
+  );
+
+  const { floating } = current(surface);
+  expect(floating.kind === "create" && hasWords(floating)).toBe(words);
 });
 
 it("stands the create row down while its create is in flight", () => {

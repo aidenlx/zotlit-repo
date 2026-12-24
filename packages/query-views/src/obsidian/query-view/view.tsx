@@ -1025,7 +1025,12 @@ export class QueryView extends Component implements HistorySurface {
     this.registry.set(this.#runCommand, {
       request: plan.request,
       pass: run.pass,
-      land: (outcome) => this.#land(run, outcome, fromList),
+      awaitedKeys:
+        key === this.#shownRequest
+          ? this.#layout.annotationKeysAwaitingQuery
+          : [],
+      land: (outcome, storedKeys) =>
+        this.#land(run, outcome, { storedKeys, fromList }),
       fail: () =>
         this.#fail(
           run,
@@ -1039,7 +1044,10 @@ export class QueryView extends Component implements HistorySurface {
   async #land(
     run: ViewRun,
     outcome: QueryViewOutcome,
-    fromList = false,
+    {
+      storedKeys,
+      fromList,
+    }: { storedKeys: ReadonlySet<string>; fromList: boolean },
   ): Promise<void> {
     const { view, plan, key, listChanges } = run;
     switch (outcome.kind) {
@@ -1096,7 +1104,11 @@ export class QueryView extends Component implements HistorySurface {
           failure: null,
         });
         const current = shownView(this.state.getState()) ?? view;
-        await this.#show(key, drawsCards(current) ? shown.rows : null);
+        await this.#show(
+          key,
+          drawsCards(current) ? shown.rows : null,
+          rerun ? { storedKeys } : undefined,
+        );
         this.#shownViewName = view.name;
         this.#shownDataset = view.from ?? "annotations";
         this.#shownBinding = run.binding;
@@ -1147,6 +1159,7 @@ export class QueryView extends Component implements HistorySurface {
   async #show(
     key: string | null,
     rows: Parameters<AnnotationsLayout["showRows"]>[0] | null = [],
+    rerun?: Parameters<AnnotationsLayout["showRows"]>[2],
   ): Promise<void> {
     this.#shownRequest = key;
     if (key === null) {
@@ -1158,7 +1171,7 @@ export class QueryView extends Component implements HistorySurface {
       this.#layout.clear();
       return;
     }
-    await this.#layout.showRows(rows, this.#host.attachments?.() ?? []);
+    await this.#layout.showRows(rows, this.#host.attachments?.() ?? [], rerun);
   }
 }
 

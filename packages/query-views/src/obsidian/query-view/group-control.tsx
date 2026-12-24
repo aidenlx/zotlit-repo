@@ -2,7 +2,7 @@ import type {
   QueryFileGroupValue,
   QueryFileSort,
 } from "#core/query-view/query-file.ts";
-import { useRef, useState } from "react";
+import { useState } from "react";
 
 import { useChooserPageText } from "@zotlit/obsidian-kit/components/chooser.tsx";
 import { Disclosure } from "@zotlit/obsidian-kit/components/disclosure.tsx";
@@ -50,7 +50,7 @@ export interface GroupEditorProps {
   labelOf?: (path: string) => string;
   onChange: (next: GroupSetting) => void;
   nameable: readonly NameableGroup[];
-  onName: (group: string, name: string) => void;
+  onName: (group: string, name: string) => boolean;
 }
 
 export function groupEditorPresentation(value: GroupSetting): {
@@ -218,14 +218,11 @@ function GroupNameRow({
   defaultLabel,
   name: saved,
   onName,
-}: NameableGroup & { onName: (name: string) => void }) {
-  const savedName = useRef(saved);
-  const [text, setText, commit] = useChooserPageText(saved, (typed) => {
-    const name = typed.trim();
-    if (name === savedName.current) return;
-    savedName.current = name;
-    onName(name);
-  });
+}: NameableGroup & { onName: (name: string) => boolean }) {
+  const [text, setText, commit] = useChooserPageText(
+    saved,
+    (typed) => typed.trim() === saved || onName(typed),
+  );
   return (
     <label className="zt:flex zt:items-center zt:gap-(--size-4-2) zt:p-(--size-2-2) zt:ps-(--size-2-3) zt:text-sm">
       <span className="zt:w-2/5 zt:shrink-0 zt:truncate">{defaultLabel}</span>

@@ -933,6 +933,12 @@ const REQUESTS: readonly ScenarioQuery[] = [
     matches: ["ART2FULL"],
   },
   {
+    name: "search for the papers that cite a paper, at a source with no text of PDFs",
+    libraries: ["personal", "group"],
+    request: { search: "cites:bk2mnth2 OR cites:nobody2020", fields: ["title"] },
+    matches: [],
+  },
+  {
     name: "search with a word and an excluded type",
     libraries: ["personal", "group"],
     request: { search: "methods -type:book", fields: ["title"] },

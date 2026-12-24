@@ -4,6 +4,8 @@ import { Context, Effect, Layer, Stream } from "effect";
 import type { Scope } from "effect";
 
 import type { NodeDatabaseClient } from "@zotlit/db/client/node";
+import type { CitationsModel } from "@zotlit/item-query/citations-model";
+import { modelCitations } from "@zotlit/item-query/citations-model";
 import { fakeCliHost } from "@zotlit/obsidian-kit/__fixtures__/cli-host.ts";
 import { cliInput } from "@zotlit/obsidian-kit/worker/cli-input.ts";
 import {
@@ -14,6 +16,7 @@ import { layerZoteroReads, ZoteroReads } from "@zotlit/zotero-reads/client/servi
 import { Connection, layerRcRef } from "@zotlit/zotero-reads/worker/connection.ts";
 import type { ItemSearch } from "@zotlit/zotero-reads/worker/item-search.ts";
 import { layerFullTextItemSearch } from "@zotlit/zotero-reads/worker/item-search.ts";
+import { layerNoPdfTexts, PdfTexts } from "@zotlit/zotero-reads/worker/pdf-texts.ts";
 
 import { layerTestQueryService } from "#__fixtures__/item-query.ts";
 import { registerQueryCli } from "#desktop/item-query/cli.ts";
@@ -30,13 +33,24 @@ export interface SearchCliOptions {
   readonly wordSearch?: WordSearch;
   readonly itemSearch?: Layer.Layer<ItemSearch, never, Connection>;
   readonly itemIndex?: ItemIndexState;
+  readonly citations?: CitationsModel;
 }
 
 export type SearchCli = (params: CliData, name?: string) => Effect.Effect<string, Error>;
 
+const layerCitations = (model: CitationsModel) =>
+  Layer.effect(PdfTexts)(
+    Effect.map(PdfTexts, (none) =>
+      PdfTexts.of({
+        ...none,
+        citations: (request) => Effect.sync(() => modelCitations(model, request)),
+      }),
+    ),
+  ).pipe(Layer.provide(layerNoPdfTexts));
+
 export const searchService = Effect.fnUntraced(function* (
   db: NodeDatabaseClient,
-  { itemSearch, itemIndex, wordSearch = "index" }: SearchCliOptions = {},
+  { itemSearch, itemIndex, citations, wordSearch = "index" }: SearchCliOptions = {},
 ): Effect.fn.Return<QueryService["Service"], never, Scope.Scope> {
   const shared = layerRcRef(sharedClientOpener(db));
   const connection =
@@ -52,6 +66,7 @@ export const searchService = Effect.fnUntraced(function* (
         ).pipe(Layer.provide(shared));
   const client = inProcessClient(connection, {
     queryJobs: makeQueryJobRunner({ meter: {}, wordSearch }),
+    ...(citations && { pdfTexts: layerCitations(citations) }),
     itemSearch: itemSearch ?? layerFullTextItemSearch({ slipTerms: 8 }),
   });
   const readsContext = yield* Layer.build(layerZoteroReads(client));

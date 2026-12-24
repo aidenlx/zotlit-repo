@@ -87,6 +87,10 @@ _Avoid_: bucket, facet
 The source-aware description of the three Query Datasets: their fields, Projection Paths, Relation Lists and the dataset each one reaches, functions, value shapes, defaults, and filter, projection, and sort capabilities. A bare name that matches a built-in field, alias, or reserved name always means the built-in; `custom["name"]` reaches every custom field.
 _Avoid_: field list, query metadata, Item Query Schema
 
+**Citing Condition**:
+A condition of a search on the papers that a paper cites (`citedby:`) or that cite it (`cites:`), as ZotLit found them in the text of the PDFs of the library. Its value names a paper by its whole citation key or its item key. Without `-`, an Item Query that has one gives one Query Row for each paper: Items with one DOI, or with a PDF of one text, are one paper, and the first of them that passes the query is the row.
+_Avoid_: reference filter, cited by (for a count of all publications)
+
 **Search Term**:
 A word that finds a field in a list that offers fields, such as "journal" or "期刊" for `publicationTitle`: a researcher's word, a label in another language, or a type-specific name of the same base field. A Search Term is a shortcut for the list alone: accepting the entry writes the field's name, and no query, Query Schema, or Filter Expression holds one.
 _Avoid_: alias (Zotero's base-field aliases do resolve in a query), field alias, synonym

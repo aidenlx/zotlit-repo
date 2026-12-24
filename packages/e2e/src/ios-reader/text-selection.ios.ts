@@ -29,6 +29,7 @@ const selection = () =>
         },
       );
     const selected = reader.textSelection!.get();
+    if (selected === "adjusting") throw new Error("A drag did not end");
     return {
       text: selected?.text ?? null,
       pages: selected?.pages.map(({ pageIndex }) => pageIndex) ?? [],
@@ -138,13 +139,8 @@ it("selects a word with a long press, moves both ends with the handles, goes on 
     return { x, y, width, height };
   }, undefined);
   await tap(center(copy));
-  const { text, copied } = await inReader(
-    ({ reader, copied }) => ({
-      text: reader.textSelection!.get()?.text,
-      copied,
-    }),
-    undefined,
-  );
+  const { text } = await selection();
+  const copied = await inReader(({ copied }) => copied, undefined);
   expect(copied).toEqual([text]);
 
   await tap(center(nextLine));

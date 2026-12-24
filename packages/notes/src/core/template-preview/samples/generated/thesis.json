@@ -239,6 +239,7 @@
     },
     "annotations": []
   },
+  "annotationTexts": {},
   "unavailable": [],
   "seed": {
     "scan": {
@@ -270,5 +271,5 @@
     "tags": [],
     "collections": []
   },
-  "revision": "e434dcbce3cecee856a8929858bbe71893ff8b320a5d24d41b098eeecc076729"
+  "revision": "c33650333f668a2c4de61be15ec2260574a7de58d62e36862121fe682eefa411"
 }

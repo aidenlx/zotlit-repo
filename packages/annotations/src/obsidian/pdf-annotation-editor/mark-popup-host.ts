@@ -12,7 +12,7 @@ import {
 } from "@zotlit/plugin-kernel/effect-log.ts";
 import { windowOf } from "@zotlit/ui/window-of.ts";
 
-import type { Point } from "./hit-test.ts";
+import type { PopupAnchor } from "./mark-popup.tsx";
 import { keyboardHeight, MarkPopup } from "./mark-popup.tsx";
 import type { ReaderSurface } from "./reader-surface-model.ts";
 import { current } from "./reader-surface-model.ts";
@@ -25,7 +25,7 @@ import {
 } from "./reader-surface-state.ts";
 
 export interface MarkPopupVariant {
-  anchor: () => Point | null;
+  anchor: () => PopupAnchor | null;
   render: (content: HTMLElement) => ReactNode | undefined;
   unanchored?: (popup: { wasOpen: boolean }) => void;
 }
@@ -102,8 +102,10 @@ export class MarkPopupHost implements Disposable {
   #place(options: { refresh: boolean }): void {
     const state = current(this.#deps.surface);
     const { floating } = state;
+    const adjusting = floating.kind === "create" && floating.adjusting;
     const variant =
       drawsNoPopup(floating) ||
+      adjusting ||
       (floating.kind === "selected" &&
         (floating.quiet ||
           (floating.adjust !== undefined &&
@@ -126,6 +128,7 @@ export class MarkPopupHost implements Disposable {
     const keyboardCoversMark = !anchor && keyboardHeight(this.#deps.doc()) > 0;
     const docks =
       keyboardCoversMark &&
+      !adjusting &&
       this.#popup !== null &&
       (head.commenting ||
         head.tagging ||

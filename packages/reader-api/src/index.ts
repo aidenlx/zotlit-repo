@@ -386,8 +386,14 @@ export interface SelectedText {
   readonly pages: readonly SelectedPageText[];
 }
 
-/** Null while nothing is selected and while a drag changes the selection. */
-export interface ReaderTextSelection extends Observable<SelectedText | null> {
+/**
+ * `"adjusting"` while a drag moves an end of a selection, which comes back when
+ * the drag ends. Null while nothing is selected and while a drag selects other
+ * text.
+ */
+export type TextSelectionState = SelectedText | "adjusting" | null;
+
+export interface ReaderTextSelection extends Observable<TextSelectionState> {
   clear(): void;
   /** Cuts a selection that goes past this page at the end of the page. */
   endOn(pageIndex: number): void;

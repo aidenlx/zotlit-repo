@@ -1,6 +1,7 @@
 import { Schema } from "effect";
 
-import { annotationMarkupFields } from "@zotlit/db";
+import { annotationMarkupFields, annotationPlainText } from "@zotlit/db";
+import type { AnnotationPlainText } from "@zotlit/db";
 import type { SnapshotRootDescriptors } from "@zotlit/zotero-reads/contract/snapshot/descriptors.ts";
 import { itemSnapshotSchema } from "@zotlit/zotero-reads/contract/snapshot/schema.ts";
 import type { ItemSnapshot } from "@zotlit/zotero-reads/contract/snapshot/types.ts";
@@ -13,6 +14,7 @@ export interface AnnotationExample {
   readonly id: string;
   readonly revision: string;
   readonly root: Record<string, unknown>;
+  readonly plain: AnnotationPlainText;
   readonly descriptors: SnapshotRootDescriptors;
 }
 
@@ -124,6 +126,7 @@ export const SAMPLE_ANNOTATIONS: readonly AnnotationExample[] = examples.map(
         JSON.stringify([root, matchingDescriptors]),
       ),
       root,
+      plain: annotationPlainText(example),
       descriptors: matchingDescriptors,
     };
   },

@@ -39,7 +39,7 @@ import { themeHook } from "@zotlit/plugin-kernel/theme-hooks.ts";
 import * as m from "@zotlit/plugin-messages/messages.ts";
 import type {
   ReaderTextSelection,
-  SelectedText as ReaderSelectedText,
+  TextSelectionState,
 } from "@zotlit/reader-api";
 
 import { inTextEntry, isEditGesture } from "./capability-affordance.ts";
@@ -60,6 +60,7 @@ import type { Point } from "./hit-test.ts";
 import { CLICK_SLOP, distance, TOUCH_SLOP } from "./hit-test.ts";
 import { InkStroke } from "./ink-stroke.ts";
 import type { MarkPopupHost } from "./mark-popup-host.ts";
+import type { PopupAnchor } from "./mark-popup.tsx";
 import type {
   BindingWrites,
   CreateWrite,
@@ -92,6 +93,7 @@ import type {
   TextDraft,
 } from "./reader-surface-state.ts";
 import {
+  adjustSelection,
   appendPendingStroke,
   arm,
   beginCapture,
@@ -344,12 +346,13 @@ export class MarkCreation implements CreationGestures, Disposable {
         deps.surface.model.popup,
         ({ floating }, { floating: before }) => {
           if (before.kind !== "create") return;
-          if (
-            floating.kind !== "create" ||
-            floating.captured !== before.captured
-          )
+          if (floating.kind !== "create") {
             this.#saveWords(before);
-          else if (floating.commenting && !before.commenting)
+            return;
+          }
+          const moved = floating.captured !== before.captured;
+          if (moved && !before.adjusting) this.#saveWords(before);
+          else if (moved || (floating.commenting && !before.commenting))
             this.#preloadForSave(floating.captured.pageIndex);
         },
       ),
@@ -850,7 +853,11 @@ export class MarkCreation implements CreationGestures, Disposable {
     const floating = this.#floating();
     if (!hasWords(draft) || (floating.kind === "create" && hasWords(floating)))
       return;
-    update(this.#deps.surface, captureSelection(draft));
+    const { captured, anchorAt, comment } = draft;
+    update(
+      this.#deps.surface,
+      captureSelection({ captured, anchorAt, comment }),
+    );
   }
 
   #createNote(pageIndex: number, [x, y]: PdfPoint): WriteRun | null {
@@ -1306,13 +1313,16 @@ export class MarkCreation implements CreationGestures, Disposable {
     this.#offerOrAnnotate(captured, read.pages);
   }
 
-  #readerSelected(selection: ReaderSelectedText | null): void {
-    if (!selection) {
+  #readerSelected(selection: TextSelectionState): void {
+    if (selection === "adjusting") {
+      update(this.#deps.surface, adjustSelection);
+      return;
+    }
+    const annotatable = selection && annotatableText(selection.pages);
+    if (!annotatable) {
       this.#clear();
       return;
     }
-    const annotatable = annotatableText(selection.pages);
-    if (!annotatable) return;
     const { selected, trimmed } = annotatable;
     if (trimmed) {
       this.#notify(m.pdf_selection_two_pages());
@@ -1333,8 +1343,10 @@ export class MarkCreation implements CreationGestures, Disposable {
     captured: SelectedText,
     pages: readonly SelectionPage[],
   ): void {
-    const { armed, colors } = this.#state();
-    if (isSelectionTool(armed)) {
+    const { armed, colors, floating } = this.#state();
+    const adjusted =
+      floating.kind === "create" && floating.adjusting ? floating : null;
+    if (isSelectionTool(armed) && !adjusted) {
       this.#creating = this.#create({
         type: armed,
         color: colors[armed],
@@ -1349,11 +1361,19 @@ export class MarkCreation implements CreationGestures, Disposable {
       this.#notify(m.pdf_selection_unplaced());
       return;
     }
-    if (!this.#pointOf(anchorAt, { inView: true })) {
+    if (!adjusted && !this.#pointOf(anchorAt, { inView: true })) {
       this.#notify(m.pdf_selection_out_of_view());
       return;
     }
-    update(this.#deps.surface, captureSelection({ captured, anchorAt }));
+    update(
+      this.#deps.surface,
+      captureSelection({
+        captured,
+        anchorAt,
+        comment: adjusted?.comment,
+        commenting: adjusted?.commenting,
+      }),
+    );
   }
 
   #pointerOf(
@@ -1592,13 +1612,36 @@ export class MarkCreation implements CreationGestures, Disposable {
     );
   }
 
-  anchor(): Point | null {
+  anchor(): PopupAnchor | null {
     const floating = this.#floating();
     if (floating.kind !== "create") return null;
     const at = this.#pointOf(floating.anchorAt, { inView: true });
-    return at && this.#deps.readerSelection
-      ? { x: at.x, y: at.y + SELECTION_HANDLE_ROOM_PX }
-      : at;
+    if (!at || !this.#deps.readerSelection) return at;
+    const { top, bottom } = this.#edgesOf(floating.captured);
+    return {
+      x: at.x,
+      y: bottom + SELECTION_HANDLE_ROOM_PX,
+      clearTop: top - SELECTION_HANDLE_ROOM_PX,
+    };
+  }
+
+  #edgesOf({ pageIndex, rects, nextPageRects }: SelectedText): {
+    top: number;
+    bottom: number;
+  } {
+    const aboveView = Number.NEGATIVE_INFINITY;
+    const belowView = Number.POSITIVE_INFINITY;
+    const lines = (index: number, on: SelectedText["rects"]) =>
+      this.#linesOf(index, on)?.lines ?? [];
+    const inWindow = (index: number, fy: number) =>
+      this.#pointOf({ pageIndex: index, fx: 0, fy }, { inView: false })?.y;
+    const lastPage = nextPageRects ? pageIndex + 1 : pageIndex;
+    const tops = lines(pageIndex, rects).map(({ top }) => top);
+    const bottoms = lines(lastPage, nextPageRects ?? rects).map(({ fy }) => fy);
+    return {
+      top: inWindow(pageIndex, Math.min(...tops)) ?? aboveView,
+      bottom: inWindow(lastPage, Math.max(...bottoms)) ?? belowView,
+    };
   }
 
   /**

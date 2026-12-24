@@ -851,6 +851,8 @@
   "search_view_index_no_tokenizer": "要在此设备上搜索标注和摘要，请安装或更新 ZotLit Resource Pack。",
   "search_view_index_no_engine": "搜索未能启动。ZotLit 设置中的“在线文库”一行说明了原因。",
   "search_view_index_failed": "未能建立搜索索引。ZotLit 设置中的“搜索索引”一行说明了原因。",
+  "search_citations_no_pdf_text": "此搜索需要 PDF 的正文。ZotLit 在存有 Zotero 文库的电脑上读取正文，且需打开“{setting}”设置。",
+  "search_citations_reading_pdfs": "ZotLit 仍在读取你的 PDF，此搜索找到的文献可能还会变化。",
   "search_view_source_unreadable": "ZotLit 无法读取 Zotero 文库。请在 ZotLit 设置中检查文库来源。",
   "search_view_failed": "ZotLit 无法运行此搜索。如果再次出现此问题，请查看 ZotLit 日志了解详情。",
   "search_view_index_open_settings": "打开设置",
@@ -3385,7 +3387,7 @@
   "annot_view_unsent_refused_title": "未保存到 Zotero",
   "annot_view_unsent_refused_delete_title": "未在 Zotero 中删除",
   "annot_view_unsent_reason_no_access": "ZotLit 没有编辑此 Zotero 文库的权限。",
-  "annot_view_unsent_reason_left_group": "您的 Zotero 账户中已没有此群组，因此无法将更改保存到 Zotero。",
+  "annot_view_unsent_reason_left_group": "ZotLit 无法通过您的 Zotero 连接访问此群组文库，因此无法将更改保存到 Zotero。请在 zotero.org 上允许访问此群组；只有群组成员可以编辑其文库。",
   "annot_view_unsent_reason_no_pdf": "此标注所属的 PDF 已不在此 Zotero 文库中。",
   "annot_view_unsent_reason_too_large": "此标注对 Zotero 来说过大。缩短评论或减少标签可能有帮助。",
   "annot_view_unsent_reason_invalid": "Zotero 未接受此标注：{message}",
@@ -3547,11 +3549,20 @@
   "search_input_key_type": "条目类型",
   "search_input_key_collection": "分类",
   "search_input_key_color": "颜色",
+  "search_input_key_cites": "引用",
+  "search_input_key_citedby": "被引用",
+  "search_input_cites": "引用了{papers}的文献",
+  "search_input_cites_excluded": "没有引用{papers}的文献",
+  "search_input_cited": "{papers}引用的文献",
+  "search_input_cited_excluded": "{papers}没有引用的文献",
+  "search_input_unread_no_pdf": "“{title}”在 Zotero 文库中没有 PDF，因此 ZotLit 无法判断它引用了哪些文献。",
+  "search_input_unread_no_text": "ZotLit 没有从“{title}”的 PDF 中读到文字，因此无法判断它引用了哪些文献。",
   "search_input_unknown_tag": "Zotero 文库中没有标签“{value}”。",
   "search_input_unknown_author": "Zotero 文库中没有作者“{value}”。",
   "search_input_unknown_collection": "Zotero 文库中没有分类“{value}”。",
   "search_input_unknown_type": "“{value}”不是条目类型。",
   "search_input_unknown_color": "“{value}”不是高亮颜色。",
+  "search_input_unknown_paper": "Zotero 文库中没有文献引用标识（citation key）为“{value}”的文献。",
   "search_input_unknown_more": [
     {
       "declarations": ["input count", "local formatted = count: number"],
@@ -3604,6 +3615,8 @@
   "search_completion_key_type": "某种条目类型",
   "search_completion_key_collection": "某个分类中",
   "search_completion_key_color": "含有某种标注颜色",
+  "search_completion_key_cites": "引用了文库中某篇文献",
+  "search_completion_key_citedby": "被文库中某篇文献引用",
   "search_completion_key_exclude": "去掉某个词或条件",
   "search_completion_heading_library": [
     {
@@ -3615,6 +3628,8 @@
         "key=year": "Zotero 文库中的年份",
         "key=type": "Zotero 文库中的条目类型",
         "key=collection": "Zotero 文库中的分类",
+        "key=cites": "Zotero 文库中被引用的文献",
+        "key=citedby": "Zotero 文库中引用了其他文献的文献",
         "key=*": "Zotero 文库中的标注颜色"
       }
     }
@@ -3629,6 +3644,8 @@
         "key=year": "匹配文献中的年份",
         "key=type": "匹配文献中的条目类型",
         "key=collection": "匹配文献中的分类",
+        "key=cites": "匹配文献引用的文献",
+        "key=citedby": "引用了匹配文献的文献",
         "key=*": "匹配文献中的标注颜色"
       }
     }
@@ -3654,6 +3671,8 @@
         "key=year": "Zotero 文库中没有年份。",
         "key=type": "Zotero 文库中没有条目类型。",
         "key=collection": "Zotero 文库中没有分类。",
+        "key=cites": "Zotero 文库中没有互相引用的文献。",
+        "key=citedby": "Zotero 文库中没有互相引用的文献。",
         "key=*": "Zotero 文库中没有标注颜色。"
       }
     }
@@ -3668,6 +3687,8 @@
         "key=year": "匹配的文献中没有年份。",
         "key=type": "匹配的文献中没有条目类型。",
         "key=collection": "匹配的文献中没有分类。",
+        "key=cites": "匹配的文献没有引用 Zotero 文库中的文献。",
+        "key=citedby": "Zotero 文库中没有引用匹配文献的文献。",
         "key=*": "匹配的文献中没有标注颜色。"
       }
     }
@@ -3682,6 +3703,8 @@
         "key=year": "没有匹配的年份。",
         "key=type": "没有匹配的条目类型。",
         "key=collection": "没有匹配的分类。",
+        "key=cites": "没有匹配的文献。",
+        "key=citedby": "没有匹配的文献。",
         "key=*": "没有匹配的颜色。"
       }
     }

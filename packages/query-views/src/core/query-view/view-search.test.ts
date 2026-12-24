@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import { UNIT_TERMS } from "@zotlit/db/search/limits";
+import { NO_PDF_TEXT } from "@zotlit/item-query";
 
 import {
   matchParts,
@@ -10,6 +11,11 @@ import {
   searchHasWord,
   shownCut,
 } from "./view-search.ts";
+
+import {
+  needsPdfText,
+  readingPdfsText,
+} from "#core/search-input/citations-text.ts";
 
 const MATCH = {
   kind: "annotation",
@@ -101,6 +107,26 @@ describe("searchCoverageNote", () => {
       expect(note?.kind ?? null).toBe(kind);
     },
   );
+
+  it("says what a citation lacks after what the words lack", () => {
+    const note = (
+      ...indexes: Parameters<typeof searchCoverageNote>[0]["indexes"]
+    ) => searchCoverageNote({ indexes, terms: [] });
+    const items = { index: "items", state: updating, cut: false } as const;
+    const citations = {
+      index: "citations",
+      state: updating,
+      cut: false,
+    } as const;
+    expect(note(citations)?.text).toBe(readingPdfsText());
+    expect(note(items, citations)?.text).toBe(
+      `${note(items)?.text} ${readingPdfsText()}`,
+    );
+    expect(note(items, { ...citations, state: NO_PDF_TEXT })).toEqual({
+      kind: "unavailable",
+      text: needsPdfText(),
+    });
+  });
 
   it("counts the terms of the search, not its OR groups", () => {
     const term = { text: "memory", quoted: false, excluded: false };

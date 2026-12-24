@@ -110,6 +110,7 @@ export {
   AnnotationSampleBar,
   annotationOption,
 } from "./annotation.tsx";
+export type { AnnotationChoice } from "./annotation.tsx";
 export { annotationSamples } from "./annotation-samples.ts";
 
 export type {

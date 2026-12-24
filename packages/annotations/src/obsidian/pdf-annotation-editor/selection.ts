@@ -442,7 +442,8 @@ export class MarkSelection implements Disposable {
     if (readerSelection)
       this.#surfaces.defer(
         readerSelection.subscribe((selected) => {
-          if (selected && this.#selectedKeys().length > 0) this.#apply(null);
+          if (selected !== null && this.#selectedKeys().length > 0)
+            this.#apply(null);
         }),
       );
     const { registry, model } = this.#deps.surface;

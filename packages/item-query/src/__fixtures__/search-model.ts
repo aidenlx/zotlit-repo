@@ -11,6 +11,9 @@ import {
 import { searchFold } from "@zotlit/shared/search-fold";
 import type { SearchGroup } from "@zotlit/shared/search-string";
 
+import type { CitationsModel } from "./citations-model.ts";
+import { modelCitations } from "./citations-model.ts";
+
 import type {
   FieldMarks,
   FoundUnits,
@@ -26,7 +29,7 @@ import type {
   SearchRequest,
   UnitMarks,
 } from "#search.ts";
-import { SEARCH_KINDS, searchIndexes } from "#search.ts";
+import { NO_PDF_TEXT, noCitations, SEARCH_KINDS, searchIndexes } from "#search.ts";
 
 interface Token {
   readonly term: string;
@@ -46,6 +49,7 @@ export interface SearchUnit extends SearchHit {
 }
 
 export interface SearchModelOptions {
+  readonly citations?: CitationsModel;
   readonly textStart?: number;
   readonly window?: number;
   readonly states?: Partial<Record<SearchIndex, SearchIndexState>>;
@@ -359,6 +363,7 @@ export function searchModel(
     textStart = TEXT_START,
     window = UNIT_WINDOW,
     states = {},
+    citations,
   }: SearchModelOptions = {},
 ): SearchPort {
   const read = (
@@ -489,6 +494,10 @@ export function searchModel(
           libraryID: Number(libraryID),
         }));
       }),
+    citations: (request) =>
+      Effect.sync(() =>
+        citations ? modelCitations(citations, request) : noCitations(NO_PDF_TEXT),
+      ),
     marks: ({ terms, units: requested }) =>
       Effect.sync(() => {
         const phrases = phrasesByKind(terms, textStart);
