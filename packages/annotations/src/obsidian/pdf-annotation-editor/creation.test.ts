@@ -2299,6 +2299,101 @@ it("saves the comment when the view closes just after a tool is pressed", async 
   ]);
 });
 
+async function refusedBehindAnother(
+  open: Reader,
+  selection: ReturnType<typeof readerSelection>,
+): Promise<void> {
+  const select = (text: string) =>
+    selection.select({ text, pages: [onPage(0, text)] });
+  select("Scientific");
+  await open.settled();
+  typeComment(open, "first");
+  const answer = Promise.withResolvers<void>();
+  open.zotero.answerNextWrite(async () => {
+    await answer.promise;
+    return createRefused();
+  });
+  selection.select(null);
+  select("visualization");
+  await vi.waitFor(() => expect(open.popup()).not.toBeNull());
+  typeComment(open, "second");
+  answer.resolve();
+  await open.settled();
+}
+
+it("shows and saves the refused comment on its own text when it takes the place of another comment", async () => {
+  const selection = readerSelection();
+  await using open = await reader({ readerSelection: selection });
+  await refusedBehindAnother(open, selection);
+
+  selection.select(null);
+  await open.settled();
+  const shown = typedIn(open);
+  const editor = commentView(open.popup()!)!;
+  editor.dispatch({ changes: { from: editor.state.doc.length, insert: "!" } });
+  pressIcon(open, "highlight");
+  await open.settled();
+
+  expect(shown).toBe("first");
+  expect(open.zotero.at("MADE2345")).toMatchObject({ comment: "second" });
+  expect(open.zotero.at("MADE2346")).toMatchObject({ comment: "first!" });
+});
+
+it("saves one comment for one tap, and shows the refused one that waited", async () => {
+  const selection = readerSelection();
+  await using open = await reader({ readerSelection: selection });
+  await refusedBehindAnother(open, selection);
+  const before = open.drafts.length;
+
+  const at = { clientX: 100, clientY: 100 };
+  open.creation.press(new PointerEvent("pointerdown", at));
+  selection.select(null);
+  open.creation.settle(new PointerEvent("pointerup", at));
+  await open.settled();
+
+  expect(open.drafts.slice(before)).toMatchObject([{ comment: "second" }]);
+  expect(typedIn(open)).toBe("first");
+});
+
+it("says why at the close when a refused comment waits behind a save and editing is off", async () => {
+  const selection = readerSelection();
+  await using open = await reader({ readerSelection: selection });
+  await refusedBehindAnother(open, selection);
+  const answer = open.zotero.holdWrites();
+  pressIcon(open, "highlight");
+  update(open.surface, ingestCapability(LAPSED, NOW));
+  open.reportCreateFailure.mockClear();
+
+  open.close();
+  answer();
+  await open.settled();
+
+  expect(open.reportCreateFailure.mock.calls).toEqual([
+    [blockedReason(LAPSED, NOW)],
+  ]);
+});
+
+it("makes no second highlight when a finger touches a selection end while the first saves with a tool armed", async () => {
+  const selection = readerSelection();
+  await using open = await reader({ readerSelection: selection });
+  const quote = onPage(0, "Scientific visualization");
+  const select = () => selection.select({ text: quote.text, pages: [quote] });
+  select();
+  await open.settled();
+  typeComment(open, "worth quoting");
+  update(open.surface, arm("underline"));
+  const answer = open.zotero.holdWrites();
+  pressIcon(open, "underline");
+
+  selection.select("adjusting");
+  select();
+  answer();
+  await open.settled();
+
+  expect(open.drafts).toMatchObject([{ comment: "worth quoting" }]);
+  expect(open.popup()).not.toBeNull();
+});
+
 it("keeps the reader's selection with no comment while its text is out of view", async () => {
   const selection = readerSelection();
   await using open = await reader({ readerSelection: selection });

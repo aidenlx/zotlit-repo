@@ -94,7 +94,6 @@ import type {
   PendingStroke,
   ReaderSurfaceState,
   TextDraft,
-  Transition,
 } from "./reader-surface-state.ts";
 import {
   adjustSelection,
@@ -185,6 +184,7 @@ interface Press {
   readonly client: Point;
   readonly mode: PointerMode;
   readonly extend: boolean;
+  readonly onSelection: boolean;
 }
 
 interface ReadSelection {
@@ -427,6 +427,7 @@ export class MarkCreation implements CreationGestures, Disposable {
       client,
       mode: "chars",
       extend: event.shiftKey,
+      onSelection: (this.#deps.readerSelection?.get() ?? null) !== null,
     };
   }
 
@@ -445,10 +446,10 @@ export class MarkCreation implements CreationGestures, Disposable {
     this.#press = null;
     if (!press) return;
     const release = event ? { x: event.clientX, y: event.clientY } : null;
-    const { readerSelection } = this.#deps;
     const isUnreportedTap =
       release &&
-      readerSelection?.get() === null &&
+      !press.onSelection &&
+      this.#deps.readerSelection?.get() === null &&
       distance(press.client, release) < TOUCH_SLOP;
     if (isUnreportedTap) this.#leaveDraft();
     this.#place((read) => this.#pointerOf(read, press, release));
@@ -535,7 +536,8 @@ export class MarkCreation implements CreationGestures, Disposable {
       return;
     }
     if (!wasOpen) return;
-    this.#leaveOrReport(clearFloating);
+    this.#leaveDraft();
+    if (this.#floating() === floating) this.#reportBlocked();
     if (this.#floating().kind === "none") this.#collapse();
   }
 
@@ -663,7 +665,8 @@ export class MarkCreation implements CreationGestures, Disposable {
     this.#dropClickPress();
     this.#cancelCapture();
     this.#discardStroke();
-    this.#leaveOrReport(leaveAll);
+    const lost = modify(this.#deps.surface, leaveAll);
+    if (lost.length > 0) this.#reportBlocked();
     this.#surfaces.dispose();
   }
 
@@ -1189,17 +1192,15 @@ export class MarkCreation implements CreationGestures, Disposable {
     );
   }
 
-  #leaveDraft(leave: Transition = clearFloating): void {
-    if (this.#floating().kind === "create") update(this.#deps.surface, leave);
+  #leaveDraft(): void {
+    if (this.#floating().kind === "create")
+      update(this.#deps.surface, clearFloating);
   }
 
-  #leaveOrReport(leave: Transition): void {
-    const before = this.#floating();
-    this.#leaveDraft(leave);
-    if (before.kind === "create" && this.#floating() === before)
-      this.#deps.reportCreateFailure(
-        blockedReason(this.#capability(), this.#deps.now()),
-      );
+  #reportBlocked(): void {
+    this.#deps.reportCreateFailure(
+      blockedReason(this.#capability(), this.#deps.now()),
+    );
   }
 
   #collapse(): void {
@@ -1301,7 +1302,7 @@ export class MarkCreation implements CreationGestures, Disposable {
       return;
     }
     const gesture = ++this.#gesture;
-    this.#deps.writes(
+    this.#settling = this.#deps.writes(
       landAfter(this.#foregroundCreate, () => {
         if (gesture === this.#gesture) this.#offerOrAnnotate(selected, []);
       }),

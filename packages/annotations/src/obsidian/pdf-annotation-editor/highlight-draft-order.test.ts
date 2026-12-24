@@ -47,7 +47,7 @@ interface LastWish {
 
 interface World {
   readonly state: ReaderSurfaceState;
-  readonly wishes: Readonly<Record<string, LastWish>>;
+  readonly wishes: Readonly<Record<number, LastWish>>;
   readonly out: readonly HighlightDraft[];
   readonly highlights: readonly HighlightDraft[];
   readonly texts: number;
@@ -76,7 +76,6 @@ const textOf = (text: string): SelectedText => ({
   rects: [[0, 0, 1, 1]],
   text,
 });
-const idOf = ({ captured }: HighlightDraft) => captured.text[0]!;
 const visible = (comment: string) => comment.replaceAll(/<[^>]*>/gu, "");
 
 const shownIn = ({ state: { floating } }: World) =>
@@ -97,34 +96,37 @@ const on = (
 function wishing(world: World, change: Partial<LastWish>): World {
   const draft = changeable(world);
   if (!draft) return world;
-  const id = idOf(draft);
-  const wish = { ...world.wishes[id]!, ...change };
-  return { ...world, wishes: { ...world.wishes, [id]: wish } };
+  const wish = { ...world.wishes[draft.id]!, ...change };
+  return { ...world, wishes: { ...world.wishes, [draft.id]: wish } };
 }
 
 function choose(world: World): World | null {
   if (world.texts === TEXTS) return null;
-  const { armed, colors } = world.state;
   const next = { ...world, texts: world.texts + 1, fingerOnHandle: false };
-  if (isSelectionTool(armed)) return on(next, clearFloating);
-  const text = String(next.texts);
-  const captured = textOf(text);
+  if (isSelectionTool(world.state.armed)) return on(next, clearFloating);
+  const captured = textOf(String(next.texts));
+  return withNewWish(
+    on(
+      next,
+      captureSelection({ captured, anchorAt: { pageIndex: 0, fx: 0, fy: 0 } }),
+    ),
+  );
+}
+
+function withNewWish(world: World): World {
+  const shown = shownIn(world);
+  if (!shown || world.wishes[shown.id]) return world;
+  const { armed, colors } = world.state;
   const tool = selectionToolOf(armed);
   const wish: LastWish = {
-    text,
+    text: shown.captured.text,
     words: "",
     tool,
     color: colors[tool],
     pressed: false,
     toldOfLoss: false,
   };
-  const placed = on(
-    next,
-    captureSelection({ captured, anchorAt: { pageIndex: 0, fx: 0, fy: 0 } }),
-  );
-  return shownIn(placed)?.captured === captured
-    ? { ...placed, wishes: { ...world.wishes, [text]: wish } }
-    : placed;
+  return { ...world, wishes: { ...world.wishes, [shown.id]: wish } };
 }
 
 const type =
@@ -156,7 +158,7 @@ const press =
   (world) => {
     const shown = shownIn(world);
     if (!shown || !isLive(world)) return null;
-    const wish = world.wishes[idOf(shown)]!;
+    const wish = world.wishes[shown.id]!;
     const pressed = tool ?? wish.tool;
     const kept =
       pressed === wish.tool ? wish.color : world.state.colors[pressed];
@@ -172,21 +174,21 @@ const answer =
     const draft = world.out.at(at);
     if (!draft || (at === -1 && world.out.length < 2)) return null;
     const next = { ...world, out: world.out.filter((one) => one !== draft) };
-    if (saved)
-      return {
-        ...on(next, (state) => draftSaved(draft)(state)[1]),
-        highlights: [...world.highlights, draft],
-      };
+    if (saved) {
+      const [wasShown, state] = draftSaved(draft)(world.state);
+      if (wasShown !== (shownIn(world)?.id === draft.id))
+        throw new Error("the new highlight opens at the wrong time");
+      return { ...next, state, highlights: [...world.highlights, draft] };
+    }
     return world.closed
       ? tellOfLoss(next, [draft])
       : on(next, draftRefused(draft));
   };
 
 function tellOfLoss(world: World, lost: readonly HighlightDraft[]): World {
-  const told = lost.map((draft) => {
-    const id = idOf(draft);
-    return [id, { ...world.wishes[id]!, toldOfLoss: true }] as const;
-  });
+  const told = lost.map(
+    ({ id }) => [id, { ...world.wishes[id]!, toldOfLoss: true }] as const,
+  );
   return { ...world, wishes: { ...world.wishes, ...Object.fromEntries(told) } };
 }
 
@@ -194,7 +196,10 @@ const EVENTS = {
   chooseText: (world) => (world.fingerOnHandle ? null : choose(world)),
   takeHandle: (world) =>
     shownIn(world) && !world.fingerOnHandle
-      ? { ...on(world, adjustSelection), fingerOnHandle: true }
+      ? {
+          ...withNewWish(on(world, adjustSelection)),
+          fingerOnHandle: true,
+        }
       : null,
   releaseHandle: (world) => {
     if (!world.fingerOnHandle) return null;
@@ -248,14 +253,8 @@ const EVENTS = {
       ),
     ),
   closeTab: (world) => {
-    const next = { ...on(world, leaveAll), closed: true };
-    if (isLive(world)) return next;
-    const { floating, unsaved } = next.state;
-    const kept = floating.kind === "create" ? [floating] : [];
-    return tellOfLoss(next, [
-      ...kept,
-      ...unsaved.filter(({ step }) => step === "refused"),
-    ]);
+    const [lost, state] = leaveAll(world.state);
+    return tellOfLoss({ ...world, state, closed: true }, lost);
   },
 } satisfies Record<string, WorldEvent>;
 
@@ -275,7 +274,7 @@ function check(world: World): void {
   const shown = shownIn(world);
   const waiting = state.unsaved;
   for (const [id, wish] of Object.entries(wishes)) {
-    const mine = (draft: HighlightDraft) => idOf(draft) === id;
+    const mine = (draft: HighlightDraft) => draft.id === Number(id);
     const made = [...highlights, ...out].filter(mine);
     if (made.length > 1) throw new Error("one draft makes two highlights");
     if (made.some((draft) => !makesWhatTheUserSaw(draft, wish)))
@@ -291,9 +290,10 @@ function check(world: World): void {
     if (closed || offered.length === 0) throw new Error("the words are lost");
     if (!shown) throw new Error("the words wait with a free screen");
   }
+  if (!shown) return;
   const row = selectCreateRowInput(state);
-  if (!shown || !row) return;
-  const { tool, color } = wishes[idOf(shown)]!;
+  if (!row) throw new Error("the draft has no popup");
+  const { tool, color } = wishes[shown.id]!;
   if (selectionToolOf(row.armed) !== tool || row.colors[tool] !== color)
     throw new Error("the popup shows another tool or color");
 }
@@ -314,13 +314,6 @@ function checkThatWordsArrive(start: World): void {
   if (!isLive(world)) world = after(world, EVENTS.switchEditing)!;
   if (!world.closed) world = after(world, EVENTS.closeTab)!;
   while (world.out.length > 0) world = after(world, EVENTS.save)!;
-  for (const [id, { words, toldOfLoss }] of Object.entries(world.wishes))
-    if (
-      words !== "" &&
-      !toldOfLoss &&
-      !world.highlights.some((one) => idOf(one) === id)
-    )
-      throw new Error("the words do not arrive");
 }
 
 const identityOf = ({ state, ...world }: World) => {

@@ -187,7 +187,8 @@ export class MarkPopupHost implements Disposable {
     const view = this.#deps.variants[floating.kind].render(content);
     if (view === undefined) return undefined;
     const { kind, key } = selectFloatingHead(state);
-    return createElement(Fragment, { key: `${kind}:${key}` }, view);
+    const shown = floating.kind === "create" ? floating.id : key;
+    return createElement(Fragment, { key: `${kind}:${shown}` }, view);
   }
 
   #hide(): void {

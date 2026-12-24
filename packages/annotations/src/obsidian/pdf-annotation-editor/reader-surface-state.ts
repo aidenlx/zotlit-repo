@@ -98,6 +98,7 @@ export interface TextDraft {
 
 export interface HighlightDraft {
   kind: "create";
+  id: number;
   captured: SelectedText;
   anchorAt: AnchorAt;
   comment: string;
@@ -148,6 +149,7 @@ export interface ReaderSurfaceState {
   now: Temporal.Instant;
   floating: Floating;
   unsaved: readonly HighlightDraft[];
+  nextDraftId: number;
   liveStroke: LiveStroke | null;
   pendingStrokes: readonly PendingStroke[];
   records: readonly AnnotationRecord[];
@@ -182,6 +184,7 @@ export function initialReaderSurfaceState({
     now,
     floating: NONE,
     unsaved: [],
+    nextDraftId: 1,
     liveStroke: null,
     pendingStrokes: [],
     records: [],
@@ -261,9 +264,11 @@ function takePlace(
   });
 }
 
+const isRefused = ({ step }: HighlightDraft): boolean => step === "refused";
+
 function showRefused(state: ReaderSurfaceState): ReaderSurfaceState {
   const { floating, unsaved } = state;
-  const refused = unsaved.find(({ step }) => step === "refused");
+  const refused = unsaved.find(isRefused);
   return !refused || (floating.kind === "create" && hasWords(floating))
     ? state
     : {
@@ -347,45 +352,54 @@ export function drawsNoPopup(
 
 export const clearFloating: Transition = (state) => takePlace(state, NONE);
 
-export const leaveAll: Transition = (state) => {
+export const leaveAll: Step<readonly HighlightDraft[]> = (state) => {
+  const { floating, unsaved } = state;
+  if (floating.kind !== "create") return [[], state];
   const next = clearFloating(state);
-  return next !== state && next.floating.kind === "create"
-    ? leaveAll(next)
-    : next;
+  return next === state
+    ? [[floating, ...unsaved.filter(isRefused)], state]
+    : leaveAll(next);
 };
 
-export const captureSelection =
-  ({
-    captured,
-    anchorAt,
-  }: Pick<HighlightDraft, "captured" | "anchorAt">): Transition =>
-  (state) => {
-    const { floating, armed, colors } = state;
-    if (floating.kind === "create" && floating.step === "adjusting")
-      return withFloating(state, {
-        ...floating,
-        captured,
-        anchorAt,
-        step: "writing",
-      });
-    const tool = selectionToolOf(armed);
-    return takePlace(state, {
+type DraftSelection = Pick<HighlightDraft, "captured" | "anchorAt">;
+
+function beginDraft(
+  state: ReaderSurfaceState,
+  { captured, anchorAt }: DraftSelection,
+  step: "writing" | "adjusting",
+): ReaderSurfaceState {
+  const { armed, colors, nextDraftId } = state;
+  const tool = selectionToolOf(armed);
+  return takePlace(
+    { ...state, nextDraftId: nextDraftId + 1 },
+    {
       kind: "create",
+      id: nextDraftId,
       captured,
       anchorAt,
       comment: "",
       commenting: false,
       tool,
       color: colors[tool],
-      step: "writing",
-    });
+      step,
+    },
+  );
+}
+
+export const captureSelection =
+  (selection: DraftSelection): Transition =>
+  (state) => {
+    const { floating } = state;
+    return floating.kind === "create" && floating.step === "adjusting"
+      ? withFloating(state, { ...floating, ...selection, step: "writing" })
+      : beginDraft(state, selection, "writing");
   };
 
 export const adjustSelection: Transition = (state) => {
   const { floating } = state;
   if (floating.kind !== "create") return state;
   return floating.step === "saving"
-    ? clearFloating(state)
+    ? beginDraft(state, floating, "adjusting")
     : withFloating(state, { ...floating, step: "adjusting" });
 };
 
@@ -411,15 +425,15 @@ export const pressTool =
 
 export const takeSaves: Step<readonly HighlightDraft[]> = (state) => {
   const saves = state.unsaved.filter(({ step }) => step === "saving");
-  const waiting = state.unsaved.filter(({ step }) => step === "refused");
+  const waiting = state.unsaved.filter(isRefused);
   return [saves, saves.length > 0 ? { ...state, unsaved: waiting } : state];
 };
 
 const isShown = (
   floating: Floating,
-  { captured }: HighlightDraft,
+  { id }: HighlightDraft,
 ): floating is HighlightDraft =>
-  floating.kind === "create" && floating.captured === captured;
+  floating.kind === "create" && floating.id === id;
 
 export const draftSaved =
   (draft: HighlightDraft): Step<boolean> =>

@@ -182,6 +182,7 @@ it("lets a captured selection take the place of a selected mark", () => {
 
   expect(current(surface).floating).toEqual({
     kind: "create",
+    id: 1,
     captured: CAPTURED,
     anchorAt: ANCHOR_AT,
     commenting: false,
