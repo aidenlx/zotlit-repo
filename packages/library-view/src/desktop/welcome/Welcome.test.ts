@@ -320,19 +320,16 @@ describe("Help Links", () => {
       ];
     });
   }
-  // The docs site of the test build is https://zotlit.aidenlx.site.
+  // The docs site of the test build is https://zotlit.com.
   const page = (label: string, url: string) => [label, url, [[url]]];
   const HELP_LINKS = [
-    page("Getting started", "https://zotlit.aidenlx.site/learn"),
-    page("Chat & discuss", "https://zotlit.aidenlx.site/community"),
+    page("Getting started", "https://zotlit.com/learn"),
+    page("Chat & discuss", "https://zotlit.com/community"),
     page("Star on GitHub", "https://github.com/aidenlx/zotlit"),
-    page("Templates", "https://zotlit.aidenlx.site/docs/reference/templates"),
-    page(
-      "Citations",
-      "https://zotlit.aidenlx.site/docs/how-to/insert-citations",
-    ),
-    page("Blog", "https://zotlit.aidenlx.site/blog"),
-    page("Changelog", "https://zotlit.aidenlx.site/changelog"),
+    page("Templates", "https://zotlit.com/docs/reference/templates"),
+    page("Citations", "https://zotlit.com/docs/how-to/insert-citations"),
+    page("Blog", "https://zotlit.com/blog"),
+    page("Changelog", "https://zotlit.com/changelog"),
     page("Sponsor", "https://github.com/sponsors/aidenlx"),
   ];
   const DONE = {
@@ -342,7 +339,7 @@ describe("Help Links", () => {
 
   const MIGRATION_LINK = page(
     "Read the migration guide.",
-    "https://zotlit.aidenlx.site/docs/how-to/migrate-from-v1",
+    "https://zotlit.com/docs/how-to/migrate-from-v1",
   );
 
   it("ends with the migration guide in the fresh state, each link opening its own page", async () => {

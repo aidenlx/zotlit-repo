@@ -89,7 +89,7 @@ function row(items: SettingGroupItem<SettingsKey>[], name: string) {
 }
 
 const CONNECTION: WorkbenchConnection = {
-  origin: "https://zotlit.aidenlx.site",
+  origin: "https://zotlit.com",
   profileId: "books",
   profileName: "Books",
   item: { key: "IANNP5A2", title: "Why research findings are false" },

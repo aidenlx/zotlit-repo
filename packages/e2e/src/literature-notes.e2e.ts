@@ -2273,7 +2273,7 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
       };
       const [bridge, liveUpdate] = await Promise.all([
         fetch(`http://127.0.0.1:${server.port}/v1/profile/selected`, {
-          headers: { ...headers, Origin: "https://zotlit.aidenlx.site" },
+          headers: { ...headers, Origin: "https://zotlit.com" },
         }),
         fetch(`http://127.0.0.1:${server.port}/literature-notes`, { headers }),
       ]);

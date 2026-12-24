@@ -26,7 +26,7 @@ import { createMockLocalBridge } from "./local-bridge.ts";
 
 import { getWorkspaceRoot } from "#package-roots";
 
-const ORIGIN = "https://zotlit.aidenlx.site";
+const ORIGIN = "https://zotlit.com";
 /** The Citation Template the Fixture Vault holds: the shipped default with the
  *  Spec's visible edit on the alternate branch. */
 const FIXTURE_CITATION_SOURCE = `{% if zt.variant == "alt" %}

@@ -3,8 +3,8 @@ import { RELEASE_REPOSITORY } from "@zotlit/config/repositories";
 
 /**
  * The documentation site this build belongs to, fixed at build time: Stable
- * Docs (https://zotlit.aidenlx.site) for a stable release, Pre-release Docs
- * (https://zotlit-beta.aidenlx.site) for a pre-release. CI sets it per
+ * Docs (https://zotlit.com) for a stable release, Pre-release Docs
+ * (https://beta.zotlit.com) for a pre-release. CI sets it per
  * release line through the `DOCS_SITE_URL` build variable; a local build
  * defaults to Stable Docs.
  */

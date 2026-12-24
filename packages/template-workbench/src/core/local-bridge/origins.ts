@@ -5,10 +5,10 @@
 import { DOCS_DEV_SERVER_ORIGIN } from "@zotlit/workbench/bridge";
 
 /** Stable Docs — the website a stable plugin build opens. */
-export const STABLE_DOCS_ORIGIN = "https://zotlit.aidenlx.site";
+export const STABLE_DOCS_ORIGIN = "https://zotlit.com";
 
 /** Pre-release Docs — the website a pre-release plugin build opens. */
-export const PRERELEASE_DOCS_ORIGIN = "https://zotlit-beta.aidenlx.site";
+export const PRERELEASE_DOCS_ORIGIN = "https://beta.zotlit.com";
 
 /**
  * Both release lines are allowed on every build: which one the plugin *opens*

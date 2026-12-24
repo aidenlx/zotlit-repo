@@ -70,8 +70,7 @@ const PLUGIN_VERSION = "2.3.0";
 
 const DEFAULT_DOCUMENT = "templates/zotlit-profile.default.md";
 
-const LAUNCH_URL =
-  "https://zotlit.aidenlx.site/workbench#zotlit-connect=abc&port=9091";
+const LAUNCH_URL = "https://zotlit.com/workbench#zotlit-connect=abc&port=9091";
 
 interface Harness {
   customize(request: CustomizeRequest): Effect.Effect<void, unknown>;

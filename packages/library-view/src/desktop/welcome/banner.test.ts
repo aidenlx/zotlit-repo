@@ -201,9 +201,7 @@ it("announces an update until What's new acknowledges it, beside the Help Links"
   );
   expect(whatsNew).toBeDefined();
   await act(() => whatsNew?.click());
-  expect(opened.mock.calls).toEqual([
-    ["https://zotlit.aidenlx.site/changelog/2.2.0"],
-  ]);
+  expect(opened.mock.calls).toEqual([["https://zotlit.com/changelog/2.2.0"]]);
   expect(
     settings.bridge.runSync(settings.current)?.["release.update-pending"],
   ).toBe(false);

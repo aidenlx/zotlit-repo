@@ -29,7 +29,7 @@ import { defaults } from "@/services/settings/schema.ts";
 import { unimplementedTabServices } from "./__fixtures__.ts";
 
 const CONNECTION: WorkbenchConnection = {
-  origin: "https://zotlit.aidenlx.site",
+  origin: "https://zotlit.com",
   profileId: "books",
   profileName: "Books",
   item: null,

@@ -303,7 +303,7 @@ async function stageResources(dir: string): Promise<void> {
  * so link constants append their paths to it.
  */
 function parseDocsSiteUrl(value: string | undefined): string {
-  const fallback = "https://zotlit.aidenlx.site";
+  const fallback = "https://zotlit.com";
   if (!value) return fallback;
   const url = new URL(value);
   if (url.pathname !== "/" || url.search || url.hash) {
