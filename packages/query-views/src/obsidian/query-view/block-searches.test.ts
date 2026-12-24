@@ -1,5 +1,5 @@
 import type { TypedSearch } from "#core/query-view/typed-search.ts";
-import { describe, expect, it } from "@effect/vitest";
+import { describe, expect, it, vi } from "@effect/vitest";
 import { TFile } from "obsidian";
 
 import type { BlockSlot } from "./block-searches.ts";
@@ -58,22 +58,8 @@ describe("followBlock", () => {
       to: "BX",
       is: null,
     },
-    {
-      name: "a new block above an equal one",
-      from: "AA",
-      at: 1,
-      to: "XAA",
-      is: 2,
-    },
-    { name: "an edit of an equal block", from: "AA", at: 0, to: "XA", is: 0 },
-    { name: "an edit above an equal one", from: "AA", at: 1, to: "XA", is: 1 },
-    {
-      name: "the removal of an equal one",
-      from: "AA",
-      at: 1,
-      to: "A",
-      is: null,
-    },
+    { name: "a copy of it", from: "AB", at: 0, to: "AAB", is: null },
+    { name: "an edit of its copy", from: "AA", at: 1, to: "XA", is: null },
   ])("$name: $from to $to", ({ from, at, to, is }) => {
     expect(followBlock({ blocks: blocksOf(from), at }, blocksOf(to))).toBe(is);
   });
@@ -99,7 +85,10 @@ describe("the unsaved searches of the query blocks", () => {
   const keptIn = (where?: Partial<BlockSlot>) => {
     const lost: TypedSearch[] = [];
     const searches = new BlockSearches((search) => lost.push(search));
-    const block: { slot: BlockSlot | null } = { slot: slotOf("AB", 0, where) };
+    const block = {
+      slot: slotOf("AB", 0, where) as BlockSlot | null,
+      dropSearch: vi.fn(),
+    };
     searches.keep(block, typed);
     return { searches, block, lost };
   };
@@ -138,12 +127,22 @@ describe("the unsaved searches of the query blocks", () => {
     expect(searches.take(slotOf("AB", 0))).toBeNull();
   });
 
-  it("stay with a block that is still in the note, below its copy", () => {
+  it("stay with a block that is still in the note, below a new one", () => {
     const { searches, block } = keptIn();
-    block.slot = slotOf("AAB", 1);
-    expect(searches.take(slotOf("AAB", 0))).toBeNull();
-    block.slot = null;
-    expect(searches.take(slotOf("AXB", 1))).toBe(typed);
+    block.slot = slotOf("CAB", 1);
+    expect(searches.take(slotOf("CAB", 0))).toBeNull();
+    expect(searches.take(slotOf("CXB", 1))).toBe(typed);
+  });
+
+  it("go away, also from the screen, when a removed block now shows for an equal one", () => {
+    const { searches, block, lost } = keptIn({
+      place: { blocks: blocksOf("AA"), at: 0 },
+    });
+    block.slot = slotOf("A", 0);
+    searches.keep(block, typed);
+    searches.follow(note, blocksOf("A"));
+    expect(block.dropSearch).toHaveBeenCalledOnce();
+    expect(lost).toEqual([typed]);
   });
 
   it("go away with a removed block, before another one takes its place", () => {
@@ -165,15 +164,6 @@ describe("the unsaved searches of the query blocks", () => {
   it("stay with a block in a pane that shows a part of the note", () => {
     const { searches, block, lost } = keptIn();
     searches.follow(note, blocksOf("CXBD"));
-    block.slot = null;
-    expect(searches.take(slotOf("XB", 0))).toBe(typed);
-    expect(lost).toEqual([]);
-  });
-
-  it("stay with a block in a pane that is behind the note", () => {
-    const { searches, block, lost } = keptIn();
-    block.slot = slotOf("CAB", 1);
-    searches.follow(note, blocksOf("AB"));
     block.slot = null;
     expect(searches.take(slotOf("XB", 0))).toBe(typed);
     expect(lost).toEqual([]);

@@ -129,6 +129,10 @@ class QueryBlock extends MarkdownRenderChild implements SlottedBlock {
     return place && { pane, note: this.#note, place };
   }
 
+  dropSearch(): void {
+    this.#host?.discardTypedSearch();
+  }
+
   get shown(): Promise<void> {
     return this.#host?.shown() ?? Promise.resolve();
   }

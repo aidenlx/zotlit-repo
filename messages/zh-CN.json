@@ -3944,7 +3944,7 @@
   "query_view_search": "搜索",
   "query_view_search_field": "搜索此视图",
   "query_view_search_unsaved": "尚未保存。按 Enter 将此搜索保存到视图。",
-  "query_view_search_dropped": "搜索“{search}”未保存，因为它所在的视图已重命名或移除。",
+  "query_view_search_dropped": "搜索“{search}”未保存，因为 ZotLit 无法再确定它属于哪个视图。",
   "query_view_find": "在当前结果里查找",
   "query_view_property_item": "条目",
   "query_view_property_attachment": "附件",
