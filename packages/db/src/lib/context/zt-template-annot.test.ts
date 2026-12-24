@@ -92,6 +92,16 @@ describe("fileLink", () => {
   });
 });
 
+describe("text", () => {
+  it("is Markdown that keeps the text after an angle bracket", () => {
+    const annotation = makeTemplateData({
+      text: "a <i>List<String></i> type",
+    });
+    expect(annotation.text).toBe("a _List&lt;String>_ type");
+    expect([annotation].map(String)).toEqual([annotation.text]);
+  });
+});
+
 describe("withAnnotationCitation", () => {
   it("lists the citation, and renders it only when a template reads it", () => {
     const render = vi.fn(() => "[@doe2020, p. 42]");

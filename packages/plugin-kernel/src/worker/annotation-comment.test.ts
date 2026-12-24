@@ -88,6 +88,24 @@ describe("commentToMarkdown", () => {
   });
 
   it.each([
+    ["<i>lac</i>Z", "<i>lac</i>Z"],
+    ["中<i>文</i> 后", "中<i>文</i> 后"],
+    ["<i>“中文”</i>, <b>中文</b>后", "_“中文”_, **中文**后"],
+    ["<b>“中文”</b>后", "<b>“中文”</b>后"],
+    ["x<b>(a)</b> y", "x<b>(a)</b> y"],
+    ["<b>(a)</b>, (<b>(a)</b>)", "**(a)**, (**(a)**)"],
+    ["x<b><i>a</i></b>y", "x<b>_a_</b>y"],
+    ["x<b> (a) </b>y", "x **(a)** y"],
+    ["<b>a<i>b</i></b>", "**a<i>b</i>**"],
+    ["<i>a</i><i>b</i>", "_a_<i>b</i>"],
+  ])(
+    "uses a marker in %j only where Markdown reads it",
+    (comment, markdown) => {
+      expect(commentToMarkdown(comment)).toBe(markdown);
+    },
+  );
+
+  it.each([
     ["\ta \t b\u00a0c ", "a b\u00a0c"],
     ["a \n\n b", "a  \n  \nb"],
     ["x<b> <I>y </I></b>z", "x **_y_** z"],
