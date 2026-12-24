@@ -17,7 +17,7 @@ export interface SlottedBlock {
 }
 
 interface KeptSearch {
-  slot: BlockSlot;
+  readonly slot: BlockSlot;
   readonly typed: TypedSearch;
 }
 
@@ -41,21 +41,26 @@ export class BlockSearches {
     if (slot === null) return;
     const kept =
       this.#kept.get(slot.container) ?? new Map<SlottedBlock, KeptSearch>();
+    kept.delete(block);
     if (typed) kept.set(block, { slot, typed });
-    else kept.delete(block);
     this.#kept.set(slot.container, kept);
   }
 
-  /** Takes the search of the block that was at `slot` before. A block that is still in the note keeps its search, and its slot is read again, because a new block above moves it. */
+  /** Reads the slots again, because a new or a removed block moves each block under it. */
+  follow(container: HTMLElement): void {
+    const searches = [...(this.#kept.get(container) ?? [])];
+    for (const [block, { typed }] of searches) this.keep(block, typed);
+  }
+
+  /** Takes the search of the last block that was at `slot`. A block that is still in the note keeps its search. */
   take(slot: BlockSlot): TypedSearch | null {
+    this.follow(slot.container);
     const kept = this.#kept.get(slot.container);
     let taken: TypedSearch | null = null;
     for (const [block, search] of kept ?? []) {
-      if (block.slot) search.slot = block.slot;
-      else if (sameSlot(search.slot, slot)) {
-        taken = search.typed;
-        kept?.delete(block);
-      }
+      if (block.slot !== null || !sameSlot(search.slot, slot)) continue;
+      taken = search.typed;
+      kept?.delete(block);
     }
     return taken;
   }

@@ -100,6 +100,8 @@ class QueryBlock extends MarkdownRenderChild implements SlottedBlock {
   }
 
   override unload(): void {
+    const { containerEl } = this.#ctx;
+    if (containerEl) this.#searches.follow(containerEl);
     this.#leaving = true;
     super.unload();
   }

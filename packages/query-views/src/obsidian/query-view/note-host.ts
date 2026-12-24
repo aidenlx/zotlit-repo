@@ -5,12 +5,12 @@ import { observeResize } from "@zotlit/obsidian-kit/observe-resize.ts";
 import { itemKeyFromFrontmatter } from "@zotlit/plugin-services/obsidian/note-index/parse.ts";
 import { windowOf } from "@zotlit/ui/window-of.ts";
 
-import "./note-host.css";
 import {
   noteShownAction,
   noteWaitingAction,
   settleNoteWaiting,
 } from "./note-host-state.ts";
+import "./note-host.css";
 import type { QueryViewDeps, QueryViewHost } from "./view.tsx";
 import { QueryView } from "./view.tsx";
 
