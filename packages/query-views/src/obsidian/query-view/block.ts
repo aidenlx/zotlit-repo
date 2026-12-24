@@ -16,6 +16,7 @@ import {
   QUERY_FILE_EXTENSION,
 } from "#core/query-view/query-file.ts";
 import {
+  startsLine,
   writeBlockAt,
   writeBlockCode,
 } from "#obsidian/query-view/block-write.ts";
@@ -55,7 +56,7 @@ class QueryBlock extends MarkdownRenderChild implements SlottedBlock {
   #source: string;
   #host: NoteQueryHost | null = null;
   #note: TFile | null = null;
-  /** False for a block of a callout or a list in Reading view: characters before each line of the block keep Obsidian from writing it, with no error. */
+  /** False when Obsidian writes nothing and gives no error. */
   #writable = true;
   #lineStart: number | null = null;
   #leaving = false;
@@ -95,7 +96,7 @@ class QueryBlock extends MarkdownRenderChild implements SlottedBlock {
     const sourcePath = this.#ctx.sourcePath;
     this.#note = this.#deps.app.vault.getFileByPath(sourcePath);
     const section = this.#ctx.getSectionInfo(this.containerEl);
-    if (section) this.#writable = section.text.includes(this.#source);
+    if (section) this.#writable = startsLine(section, this.#source);
     const host = new NoteQueryHost(this.#deps, {
       el: this.containerEl,
       sourcePath: () => sourcePath,
