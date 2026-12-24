@@ -267,7 +267,7 @@ it("takes a tap near the screen edge, whose click Android moves", async () => {
 it("takes a tap on the scrollbar, which has no click, and no scroll there", async () => {
   await using h = await setup();
   click(h.page.div, ON_WORD);
-  const touch = finger(h.containerEl, h.containerEl);
+  const touch = finger(h.containerEl, h.containerEl, { pageFits: true });
 
   touch({ x: 606, y: 300 }, { x: 606, y: 330 });
   expect([...h.selection.selected]).toEqual(["WRDS2222"]);

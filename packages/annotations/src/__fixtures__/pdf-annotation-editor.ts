@@ -207,7 +207,24 @@ export function pageView(
   };
 }
 
-export function finger(touched: HTMLElement, pagesEl: HTMLElement) {
+/** Pointer events go to the element with the capture, also after a repaint removes the touched one. */
+function pointerTarget(
+  touched: HTMLElement,
+  pagesEl: HTMLElement,
+  pointerId: number,
+) {
+  const start = touched.isConnected ? touched : pagesEl;
+  let element: HTMLElement | null = start;
+  while (element && !element.hasPointerCapture(pointerId))
+    element = element.parentElement;
+  return element ?? start;
+}
+
+export function finger(
+  touched: HTMLElement,
+  pagesEl: HTMLElement,
+  { pageFits = false } = {},
+) {
   new TouchManager({
     container: pagesEl,
     signal: new AbortController().signal,
@@ -215,8 +232,7 @@ export function finger(touched: HTMLElement, pagesEl: HTMLElement) {
   return (from: Point, to: Point = from) => {
     const pointerId = 1;
     const send = (type: string, { x, y }: Point) => {
-      const target = pagesEl.hasPointerCapture(pointerId) ? pagesEl : touched;
-      target.dispatchEvent(
+      pointerTarget(touched, pagesEl, pointerId).dispatchEvent(
         new PointerEvent(type, {
           clientX: x,
           clientY: y,
@@ -239,7 +255,8 @@ export function finger(touched: HTMLElement, pagesEl: HTMLElement) {
     send("pointerdown", from);
     sendTouch("touchstart");
     window.addEventListener("touchmove", swipe);
-    const scrolled = distance(from, to) >= TOUCH_SLOP && sendTouch("touchmove");
+    const free = distance(from, to) >= TOUCH_SLOP && sendTouch("touchmove");
+    const scrolled = free && !pageFits;
     window.removeEventListener("touchmove", swipe);
     if (scrolled) {
       send("pointercancel", to);

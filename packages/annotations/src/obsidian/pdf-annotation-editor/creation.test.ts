@@ -1167,6 +1167,8 @@ async function imageReader(
     },
     structure,
     pointer,
+    page,
+    pagesEl,
     finger: finger(page.div, pagesEl),
     async drag(from: [number, number], to: [number, number]) {
       pointer("pointerdown", from);
@@ -1241,6 +1243,10 @@ it("makes a note for a tap whose finger moves a little, and none for a swipe", a
     scrolled: true,
     swiped: true,
   });
+  finger(open.page.div, open.pagesEl, { pageFits: true })(
+    { x: 100, y: 300 },
+    { x: 130, y: 300 },
+  );
   open.finger({ x: 200, y: 300 }, { x: 206, y: 300 });
   await open.creation.created;
 
