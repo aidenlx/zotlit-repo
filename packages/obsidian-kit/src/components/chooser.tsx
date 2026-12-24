@@ -928,25 +928,27 @@ function PageBody({ className, ...rest }: HTMLAttributes<HTMLDivElement>) {
 }
 
 /**
- * The typed text of a field on a Chooser page and its save. `save` takes the text as typed, also before its render, and runs again as the page unmounts, which fires no blur; the field calls `commit` from its own blur and Enter handlers. The save uses the text that it receives, not the rendered `text`.
+ * The text of a field on a Chooser page: `saved` until the user types, then the typed draft. `commit` gives the draft to `save`, and does nothing without one. The draft ends when `save` returns `true`, and stays in the field when it returns `false`. The field calls `commit` from its own blur and Enter handlers, and the hook calls it as the page unmounts, which fires no blur. `save` uses the text that it receives, which can be newer than the rendered `text`.
  */
 export function useChooserPageText(
-  initial: string,
-  save: (typed: string) => void,
+  saved: string,
+  save: (typed: string) => boolean,
 ): [text: string, setText: (next: string) => void, commit: () => void] {
-  const [text, setTextState] = useState(initial);
-  const typed = useRef(initial);
+  const [draft, setDraft] = useState<string | null>(null);
+  const typed = useRef<string | null>(null);
   const latest = useRef(save);
   useLayoutEffect(() => {
     latest.current = save;
   });
-  const setText = useCallback((next: string) => {
+  const setText = useCallback((next: string | null) => {
     typed.current = next;
-    setTextState(next);
+    setDraft(next);
   }, []);
-  const commit = useCallback(() => latest.current(typed.current), []);
+  const commit = useCallback(() => {
+    if (typed.current !== null && latest.current(typed.current)) setText(null);
+  }, [setText]);
   useEffect(() => commit, [commit]);
-  return [text, setText, commit];
+  return [draft ?? saved, setText, commit];
 }
 
 function PageGone() {

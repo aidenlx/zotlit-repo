@@ -220,22 +220,22 @@ function PropertyDisplayName({
   property: string;
   formula: string | null;
 }) {
-  const [name, setName, save] = useChooserPageText(
-    (() => {
-      const file = view.state.getState().file;
-      return (file && displayName(file, property)) ?? "";
-    })(),
-    (typed) => {
-      const file = view.state.getState().file;
-      if (
-        !file ||
-        (formula !== null && !Object.hasOwn(file.formulas ?? {}, formula))
-      )
-        return;
-      const now = displayName(file, property) ?? "";
-      if (typed.trim() !== now) view.document.renameProperty(property, typed);
-    },
+  const saved = useQueryViewState(
+    view,
+    (s) => (s.file && displayName(s.file, property)) ?? "",
   );
+  const [name, setName, save] = useChooserPageText(saved, (typed) => {
+    const file = view.state.getState().file;
+    if (
+      !file ||
+      (formula !== null && !Object.hasOwn(file.formulas ?? {}, formula))
+    )
+      return false;
+    return (
+      typed.trim() === (displayName(file, property) ?? "") ||
+      view.document.renameProperty(property, typed)
+    );
+  });
   return (
     <DisplayNameField
       property={property}
@@ -258,15 +258,18 @@ function FormulaText({ view, name }: { view: QueryView; name: string }) {
     ownEntry(formulaIssuesOf(s), name),
   );
   const pending = useRef<{ win: Window; timer: number } | null>(null);
-  const save = (next: string) => {
+  const [text, setText, commit] = useChooserPageText(saved, (typed) => {
     if (pending.current)
       pending.current.win.clearTimeout(pending.current.timer);
     pending.current = null;
     const now = view.state.getState().file?.formulas?.[name];
-    if (now !== undefined && next !== now && formulaSyntaxIssue(next) === null)
-      view.document.saveFormula(name, next);
-  };
-  const [text, setText, commit] = useChooserPageText(saved, save);
+    if (now === undefined) return false;
+    if (typed === now) return true;
+    return (
+      formulaSyntaxIssue(typed) === null &&
+      view.document.saveFormula(name, typed)
+    );
+  });
   const check = useMemo(
     () => formulaCheck(text, issue === undefined ? null : { ...issue, saved }),
     [text, saved, issue],
@@ -283,7 +286,7 @@ function FormulaText({ view, name }: { view: QueryView; name: string }) {
           pending.current.win.clearTimeout(pending.current.timer);
         pending.current = {
           win,
-          timer: win.setTimeout(() => save(next), FORMULA_SAVE_DELAY),
+          timer: win.setTimeout(commit, FORMULA_SAVE_DELAY),
         };
       }}
       onBlur={commit}
