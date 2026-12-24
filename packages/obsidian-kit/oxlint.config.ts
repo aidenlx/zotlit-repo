@@ -1,6 +1,6 @@
 import { defineConfig } from "oxlint";
 
-import baseConfig, { promiseBridge } from "@zotlit/config/oxlint";
+import baseConfig, { dateGlobals, promiseBridge } from "@zotlit/config/oxlint";
 import {
   hoverPopoverPath,
   noticePath,
@@ -92,6 +92,7 @@ export default defineConfig({
           "error",
           restrictImports(runtimeImports, { allow: [platformPath] }),
         ],
+        "no-restricted-globals": ["error", dateGlobals],
         "no-restricted-properties": "off",
         "obsidianmd/platform": "off",
       },

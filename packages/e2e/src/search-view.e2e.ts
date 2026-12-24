@@ -25,6 +25,12 @@ const INSIDE_WORD = { text: "sualiz", annotation: "K3JRFLFQ" };
 /** A word that only the body of the PDF has, on this page of it. */
 const PDF_WORD = { text: "networks", page: 7 };
 
+const CITED = {
+  ...ITEMS.find(({ citationKey }) => citationKey === "tufte1983")!,
+  search: "quantitative information",
+  referencePage: 7,
+};
+
 const WORDLESS_IMAGE = ANNOTATIONS.find(({ key }) => key === "FDRFQ7C2")!;
 
 const VIEW = '.workspace-leaf-content[data-type="zotlit-search"]';
@@ -97,6 +103,28 @@ const landedAt = (annotationKey: string | null, pageNumber = 1) =>
     },
     { annotationKey, pageNumber },
     { timeoutMs: 60_000 },
+  );
+
+/** A line end of a PDF has no space, or divides a word. */
+const lettersOf = (text: string) =>
+  text.toLowerCase().replaceAll(/[^\p{L}\p{N}]/gu, "");
+
+const untilOnlyMarked = (words: string) =>
+  obRunUntil(
+    run.vaultId,
+    ({ page }) => {
+      const known = page.scratch.searchViewReaders;
+      const view = page.reader.views().find((each) => !known?.has(each));
+      return Array.from(
+        view?.containerEl.querySelectorAll('[data-zpr-highlight="text"]') ?? [],
+        (mark) => mark.textContent,
+      ).join("");
+    },
+    undefined,
+    {
+      ready: (marked) => lettersOf(marked) === lettersOf(words),
+      what: `the words "${words}" marked in the PDF`,
+    },
   );
 
 const closeViews = () =>
@@ -178,6 +206,29 @@ describe("Search View", () => {
       attachment: PDF.key,
     });
     await walk.sees(run.vaultId, { sel: '[data-zpr-highlight="text"]' });
+  }, 180_000);
+
+  it("counts the papers of the library that cite a paper, and opens the PDF of one at its reference with the reference marked", async () => {
+    await using cleanup = new AsyncDisposableStack();
+    cleanup.defer(closeViews);
+    const within = `${VIEW} [data-search-paper="${CITED.key}"]`;
+    await searchFor(CITED.search);
+    // Three items of the library hold the PDF that cites the book.
+    await walk.click(run.vaultId, {
+      role: "button",
+      name: run.m.search_view_cited_by({ count: 1 }),
+      within,
+    });
+    await newReader(cleanup);
+    await walk.click(run.vaultId, {
+      sel: `[data-search-citing="${PAPER.key}"]`,
+      within,
+    });
+    expect(await landedAt(null, CITED.referencePage)).toMatchObject({
+      page: CITED.referencePage,
+      attachment: PDF.key,
+    });
+    await untilOnlyMarked(CITED.title);
   }, 180_000);
 
   it("lists under a paper the annotation that meets the conditions of a search with no word, and opens it at its page", async () => {

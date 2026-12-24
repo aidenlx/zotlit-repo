@@ -9,6 +9,7 @@ export {
   getItemsByID,
   getItemTypeByKey,
   getItemsByKey,
+  getItemIDsByKey,
   getWorkLabelSources,
   itemHydrationSizes,
   type Creator,

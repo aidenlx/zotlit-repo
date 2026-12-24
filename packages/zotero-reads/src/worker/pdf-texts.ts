@@ -1,4 +1,7 @@
+import type { LibraryScope } from "#contract/library-scope.ts";
 import type {
+  CitingPaper,
+  CitingPaperCounts,
   DbUnavailable,
   GeneratedPdfOutline,
   LibraryPdf,
@@ -68,6 +71,14 @@ export class PdfTexts extends Context.Service<
     readonly pageTexts: (
       request: PdfPagesRequest,
     ) => Effect.Effect<readonly string[], DbUnavailable>;
+    readonly citingPaperCounts: (request: {
+      readonly scope: LibraryScope | null;
+      readonly papers: readonly string[];
+    }) => Effect.Effect<CitingPaperCounts, DbUnavailable>;
+    readonly citingPapers: (request: {
+      readonly scope: LibraryScope | null;
+      readonly paper: string;
+    }) => Effect.Effect<readonly CitingPaper[], DbUnavailable>;
     readonly configure: (config: ReadsConfig) => Effect.Effect<void>;
   }
 >()("zotlit/zotero-reads/PdfTexts") {}
@@ -75,6 +86,11 @@ export class PdfTexts extends Context.Service<
 export type PdfTextsLayer = Layer.Layer<PdfTexts, never, Connection>;
 
 export const NO_PAGE_MARKS: UnitMarks = { pageLabel: null, fields: [] };
+
+export const NO_CITING_PAPERS: CitingPaperCounts = {
+  counts: new Map(),
+  settled: true,
+};
 
 export const layerNoPdfTexts: PdfTextsLayer = Layer.succeed(PdfTexts)(
   PdfTexts.of({
@@ -102,6 +118,12 @@ export const layerNoPdfTexts: PdfTextsLayer = Layer.succeed(PdfTexts)(
       () => Effect.void,
     ),
     pageTexts: Effect.fn("PdfTexts.none.pageTexts")(() => Effect.succeed([])),
+    citingPaperCounts: Effect.fn("PdfTexts.none.citingPaperCounts")(() =>
+      Effect.succeed(NO_CITING_PAPERS),
+    ),
+    citingPapers: Effect.fn("PdfTexts.none.citingPapers")(() =>
+      Effect.succeed([]),
+    ),
     configure: Effect.fn("PdfTexts.none.configure")(() => Effect.void),
   }),
 );

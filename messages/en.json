@@ -896,6 +896,27 @@
       }
     }
   ],
+  "search_view_cited_by": [
+    {
+      "declarations": ["input count", "local formatted = count: number"],
+      "selectors": ["formatted"],
+      "match": {
+        "formatted=*": "Cited by {formatted} in your library"
+      }
+    }
+  ],
+  "search_view_cited_by_source": "Found in the text of your PDFs",
+  "search_view_cited_by_unsettled": "ZotLit is still reading your PDFs. More citing papers can still come.",
+  "search_view_cited_by_failed": "Could not load the citing papers. Select to try again.",
+  "search_view_cited_by_more": [
+    {
+      "declarations": ["input count", "local formatted = count: number"],
+      "selectors": ["formatted"],
+      "match": {
+        "formatted=*": "Show {formatted} more"
+      }
+    }
+  ],
   "search_view_more_failed": "Could not load more matches. Select to try again.",
   "search_view_more_papers": "Show more papers",
   "search_view_more_papers_failed": "Could not load more papers. Select to try again.",

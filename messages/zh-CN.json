@@ -911,6 +911,27 @@
       }
     }
   ],
+  "search_view_cited_by": [
+    {
+      "declarations": ["input count", "local formatted = count: number"],
+      "selectors": ["formatted"],
+      "match": {
+        "formatted=*": "库内 {formatted} 篇引用"
+      }
+    }
+  ],
+  "search_view_cited_by_source": "在你的 PDF 正文中找到",
+  "search_view_cited_by_unsettled": "ZotLit 仍在读取你的 PDF，可能还会出现更多引用此文献的文献。",
+  "search_view_cited_by_failed": "未能加载引用此文献的文献，点此重试。",
+  "search_view_cited_by_more": [
+    {
+      "declarations": ["input count", "local formatted = count: number"],
+      "selectors": ["formatted"],
+      "match": {
+        "formatted=*": "再显示 {formatted} 篇"
+      }
+    }
+  ],
   "search_view_more_failed": "未能加载更多匹配，点此重试。",
   "search_view_more_papers": "显示更多文献",
   "search_view_more_papers_failed": "未能加载更多文献，点此重试。",

@@ -93,20 +93,26 @@ export interface PageMarks {
 const placeOf = (textID: number, pageIndex: number) =>
   `${textID} ${partOfPage(pageIndex).part}`;
 
-/** Null for a page that the store no longer has, or has in a record of another version. */
-export function pageMarks(
+interface PageBodies {
+  readonly requestIndex: number;
+  readonly printed: string | null;
+  readonly fallback: string | null;
+  readonly pageCount: number;
+  readonly body: string;
+  readonly next: string;
+}
+
+export function pageBodies(
   db: ZoteroDatabase,
   sourceID: string,
   {
     pages,
-    query,
     inflate,
   }: {
     readonly pages: readonly { itemID: number; pageIndex: number }[];
-    readonly query: UnitQuery;
     readonly inflate: (data: Uint8Array) => string;
   },
-): (PageMarks | null)[] {
+): PageBodies[] {
   const rows = db.all(
     pagesAt({
       sourceID,
@@ -140,20 +146,54 @@ export function pageMarks(
       parts.get(placeOf(textID, pageIndex))![partOfPage(pageIndex).at]!,
       JSON.parse(lines) as PageLines,
     );
-  const texts = rows.map(({ textID, pageIndex, lines, nextLines }) =>
-    withNextPage(
-      bodyOf(textID, pageIndex, lines),
-      nextLines === null ? "" : bodyOf(textID, pageIndex + 1, nextLines),
-    ),
+  return rows.map(
+    ({
+      place,
+      printed,
+      fallback,
+      pageCount,
+      textID,
+      pageIndex,
+      lines,
+      nextLines,
+    }) => ({
+      requestIndex: place,
+      printed,
+      fallback,
+      pageCount,
+      body: bodyOf(textID, pageIndex, lines),
+      next: nextLines === null ? "" : bodyOf(textID, pageIndex + 1, nextLines),
+    }),
   );
+}
+
+/** Null for a page that the store no longer has, or has in a record of another version. */
+export function pageMarks(
+  db: ZoteroDatabase,
+  sourceID: string,
+  {
+    pages,
+    query,
+    inflate,
+  }: {
+    readonly pages: readonly { itemID: number; pageIndex: number }[];
+    readonly query: UnitQuery;
+    readonly inflate: (data: Uint8Array) => string;
+  },
+): (PageMarks | null)[] {
+  const rows = pageBodies(db, sourceID, { pages, inflate });
+  const texts = rows.map(({ body, next }) => withNextPage(body, next));
   const ranges = textMarks(
     db,
     texts.map(({ text }) => text),
     query,
   );
   const marks = pages.map((): PageMarks | null => null);
-  for (const [at, { place, printed, fallback, pageCount }] of rows.entries())
-    marks[place] = {
+  for (const [
+    at,
+    { requestIndex, printed, fallback, pageCount },
+  ] of rows.entries())
+    marks[requestIndex] = {
       printed,
       fallback,
       pageCount,
