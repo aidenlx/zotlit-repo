@@ -39,8 +39,8 @@ export const PDF_TEXT_DDL: readonly string[] = [
     pageIndex integer not null,
     start integer not null,
     end integer not null,
-    primary key (sourceID, itemID, citedItemID)) without rowid`,
-  `create index pdfCitationCited on pdfCitation (sourceID, citedItemID)`,
+    primary key (sourceID, citedItemID, itemID)) without rowid`,
+  `create index pdfCitationCiting on pdfCitation (sourceID, itemID)`,
   // Item 0 has the hash of all other rows of the source, only while they are of one library state.
   `create table pdfCitableItem (
     sourceID text not null,

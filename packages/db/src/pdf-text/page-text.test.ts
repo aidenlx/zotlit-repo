@@ -35,6 +35,22 @@ describe("the furniture of a page", () => {
       ],
     },
     {
+      what: "a running foot with the DOI of the paper",
+      pages: ["one", "two", "three"].map((word, at) => [
+        `Text ${word}`,
+        `https://doi.org/10.5555/rivers.2014.301 ${at + 7}`,
+      ]),
+      furniture: [[1], [1], [1]],
+    },
+    {
+      what: "no DOI of a reference that ends a page",
+      pages: ["one", "two", "three"].map((word, at) => [
+        `Text ${word}`,
+        `https://doi.org/10.5555/rivers.2014.30${at}`,
+      ]),
+      furniture: [[], [], []],
+    },
+    {
       what: "no text that only two pages have",
       pages: [["Methods", "We read."], ["Methods", "We count."], ["We write."]],
       furniture: [[], [], []],
