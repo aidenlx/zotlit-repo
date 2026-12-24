@@ -648,7 +648,7 @@ const citingPaperCount = (item: QueryItem): number | null =>
 
 const citingPaperCountField: FieldDefinition = {
   description:
-    "How many papers of the Target Libraries cite the paper, as ZotLit found them in the text of the PDFs. Null when it found none.",
+    "How many papers of the Library Scope cite the paper, as ZotLit found them in the text of the PDFs. The Target Libraries do not change it. Null when it found none.",
   shape: NUMBER,
   needs: () => ({ citingPapers: true }),
   read: citingPaperCount,

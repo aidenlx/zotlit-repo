@@ -89,7 +89,7 @@ interface Setup {
   readonly tuning?: Partial<Tuning>;
 }
 
-type Request = Omit<ItemQueryRequest, "libraries">;
+type Request = Partial<ItemQueryRequest>;
 
 async function outcome(
   request: Request,
@@ -464,6 +464,53 @@ describe("the count of the papers that cite a paper", () => {
         }),
       ]),
     );
+  });
+
+  it.each([
+    [ITEMS, FIELD],
+    [ANNOTATIONS, `item.${FIELD}`],
+  ])(
+    "is about the citing libraries, whatever libraries the query of $id reads",
+    async (dataset, field) => {
+      const model: CitationsModel = {
+        cites: [
+          ["CNF2TEXT", "ART2FULL"],
+          ["GRP2BK22g4815", "ART2FULL"],
+          ["GRP2BK22g4815", "TIE2AAAA"],
+        ],
+      };
+      const countsIn = async (libraries: Partial<ItemQueryRequest>) => {
+        const { result } = await outcome(
+          { fields: [field], filter: `${field} != null`, ...libraries },
+          { citations: model, dataset },
+        );
+        return new Set(result.rows!.map(({ values }) => values[field]));
+      };
+      const libraries = [personal];
+      expect(await countsIn({ libraries })).toEqual(new Set([1]));
+      expect(
+        await countsIn({ libraries, citingLibraries: [personal, group] }),
+      ).toEqual(new Set(dataset === ITEMS ? [2, 1] : [2]));
+    },
+  );
+
+  it("does not change the papers of cites:", async () => {
+    const { result } = await outcome(
+      {
+        search: `cites:${CITED}`,
+        libraries: [personal],
+        citingLibraries: [personal, group],
+      },
+      {
+        citations: {
+          cites: [
+            ["CNF2TEXT", CITED],
+            ["GRP2BK22g4815", CITED],
+          ],
+        },
+      },
+    );
+    expect(rowsOf(result)).toEqual(["CNF2TEXT"]);
   });
 
   it("comes with the state of the citations, which another query does not read", async () => {

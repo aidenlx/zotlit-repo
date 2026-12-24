@@ -92,7 +92,7 @@ A condition of a search on the papers that a paper cites (`citedby:`) or that ci
 _Avoid_: reference filter, cited by (for a count of all publications)
 
 **Citing Paper Count**:
-How many papers of the Target Libraries cite the paper of an Item, as ZotLit found them in the text of the PDFs: as many as the rows of a query with the Citing Condition `cites:` for this paper. It is the field `citingPaperCount` of Item Query, and Items with one DOI have the same count. It is null when ZotLit found none, and also where the source keeps no text of the PDFs; the state of the citations in the result tells the two apart.
+How many papers of Library Scope cite the paper of an Item, as ZotLit found them in the text of the PDFs. It is a property of the paper, so the Target Libraries do not change it: a query that reads one Library gives the same count as a query that reads all of them. It is the field `citingPaperCount` of Item Query, and Items with one DOI have the same count. It is null when ZotLit found none, and also where the source keeps no text of the PDFs; the state of the citations in the result tells the two apart.
 _Avoid_: citation count (for a count of all publications), citedByCount (`citedby:` finds what a paper cites)
 
 **Search Term**:

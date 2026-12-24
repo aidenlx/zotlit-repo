@@ -279,7 +279,7 @@ function runQuery<A, E, R>(
   const named = decoded.libraries;
   const operation = Effect.gen(function* () {
     const identity = yield* env.identity;
-    const available = yield* targetLibraries(named, job.scope);
+    const { available, inScope } = yield* targetLibraries(named, job.scope);
     const request: ItemQueryRequest = {
       ...(job.uses ? { uses: job.uses } : {}),
       filter: decoded.filter,
@@ -292,6 +292,7 @@ function runQuery<A, E, R>(
       countMode: "at-least",
       context: decoded.context,
       libraries: available.map(queryLibrary),
+      citingLibraries: inScope.map(queryLibrary),
     };
     return yield* consumeQuery(
       CLI_DATASETS[decoded.from].dataset,
@@ -340,7 +341,7 @@ export function answerSearchValues(
 ): Effect.Effect<QueryAnswer, never, ItemQueryDatabase> {
   const { command, searchValues } = job;
   return Effect.gen(function* () {
-    const available = yield* targetLibraries(null, job.scope);
+    const { available } = yield* targetLibraries(null, job.scope);
     const values = yield* readSearchValues(
       searchValues,
       available.map(queryLibrary),
@@ -377,7 +378,7 @@ export function answerView(
       : { scope: view.libraries, parameter: "library" as const };
   return Effect.gen(function* () {
     const before = yield* readDatabaseState;
-    const available = yield* targetLibraries(named, job.scope);
+    const { available, inScope } = yield* targetLibraries(named, job.scope);
     const request: ItemQueryRequest = {
       ...(job.uses ? { uses: job.uses } : {}),
       search: view.search,
@@ -393,6 +394,7 @@ export function answerView(
       countMode: view.countMode,
       context: view.context,
       libraries: available.map(queryLibrary),
+      citingLibraries: inScope.map(queryLibrary),
     };
     const libraries = available.map(({ selector, name }) =>
       selector.type === "group" ? { ...selector, name: name ?? "" } : selector,
@@ -511,12 +513,12 @@ const targetLibraries = Effect.fnUntraced(function* (
   scope: LibraryScope,
 ) {
   const requireEach = named !== null;
-  const readLibrariesResult = yield* readLibraries;
-  const libraries = resolveLibraryScope(
-    readLibrariesResult,
+  const libraries = yield* readLibraries;
+  const { available: inScope } = resolveLibraryScope(libraries, scope);
+  const { available, unavailable } = resolveLibraryScope(
+    libraries,
     named ? named.scope : scope,
   );
-  const { available, unavailable } = libraries;
   const [missing] = unavailable;
   if (requireEach && missing) {
     return yield* TargetLibrariesUnavailable.make({
@@ -529,7 +531,7 @@ const targetLibraries = Effect.fnUntraced(function* (
       reason: requireEach ? "named-none" : "scope-none",
     });
   }
-  return available;
+  return { available, inScope };
 });
 
 const encodeValues = (
@@ -539,7 +541,7 @@ const encodeValues = (
 ) =>
   Effect.gen(function* () {
     const decoded = job.values;
-    const available = yield* targetLibraries(decoded.libraries, job.scope);
+    const { available } = yield* targetLibraries(decoded.libraries, job.scope);
     const values = [];
     for (const library of available) {
       const listing = yield* listQueryValues(library, decoded);

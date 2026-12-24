@@ -53,6 +53,8 @@ export interface TargetLibrary {
 export interface ItemQueryRequest {
   readonly uses?: Readonly<Record<string, number>>;
   readonly libraries: readonly TargetLibrary[];
+  /** The Libraries whose papers `citingPaperCount` counts, so that a paper has one count whatever Libraries the query reads. Absent: the Target Libraries. */
+  readonly citingLibraries?: readonly TargetLibrary[] | undefined;
   readonly filter?: string | undefined;
   /**
    * One search text: words, "quoted phrases", and words with - before them, which the search excludes, and conditions: tag:, author:, year:, type:, collection:, color:, cites: and citedby:, with - before one to exclude it.

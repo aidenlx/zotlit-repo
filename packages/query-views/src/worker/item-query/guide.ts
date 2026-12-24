@@ -329,15 +329,17 @@ FIRST AUTHOR
     ${filter('firstAuthor.role == "editor"')}
 
 CITING PAPERS
-  citingPaperCount is the number of papers of the Target Libraries that cite
-  the paper of an Item. ZotLit finds the citations in the text of the PDFs,
+  citingPaperCount is the number of papers that cite the paper of an Item. It
+  counts the papers of ${host.plugin ? "the Library scope setting" : "My Library"}, and the library
+  argument does not change it. ZotLit finds the citations in the text of the PDFs,
   so it is not the citation count of a publisher or of a citation index. It
   is null when ZotLit found no citation, and it is a Sortable Field:
   sort=-citingPaperCount puts the papers that the library cites most first.
   Items with the same DOI are one paper and have the same number. ZotLit Cloud
   and the online library have no text of the PDFs, so there the field is null
   and the answer has the warning search-incomplete. The same warning tells that ZotLit still reads PDFs.
-  search=cites:KEY on Items gives the papers that the number counts.
+  search=cites:KEY on Items with no library argument gives the papers that
+  the number counts.
 
 LIST HELPERS
   sort() orders a list: numbers by value, text in the order a sort on a

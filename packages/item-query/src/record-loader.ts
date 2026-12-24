@@ -66,6 +66,7 @@ export interface LoadContext {
   readonly uses?: Readonly<Record<string, number>>;
   readonly sources: QuerySources;
   readonly libraries: readonly TargetLibrary[];
+  readonly citingLibraries?: readonly TargetLibrary[] | undefined;
 }
 
 export interface LoadingDescriptor<

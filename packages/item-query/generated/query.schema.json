@@ -1454,7 +1454,7 @@
           "projection": true,
           "group": true,
           "sort": true,
-          "description": "How many papers of the Target Libraries cite the paper, as ZotLit found them in the text of the PDFs. Null when it found none."
+          "description": "How many papers of the Library Scope cite the paper, as ZotLit found them in the text of the PDFs. The Target Libraries do not change it. Null when it found none."
         },
         {
           "path": "library",
@@ -4019,7 +4019,7 @@
           "projection": true,
           "group": true,
           "sort": false,
-          "description": "How many papers of the Target Libraries cite the paper, as ZotLit found them in the text of the PDFs. Null when it found none."
+          "description": "How many papers of the Library Scope cite the paper, as ZotLit found them in the text of the PDFs. The Target Libraries do not change it. Null when it found none."
         },
         {
           "path": "item.library",
@@ -6917,7 +6917,7 @@
           "projection": true,
           "group": true,
           "sort": false,
-          "description": "How many papers of the Target Libraries cite the paper, as ZotLit found them in the text of the PDFs. Null when it found none."
+          "description": "How many papers of the Library Scope cite the paper, as ZotLit found them in the text of the PDFs. The Target Libraries do not change it. Null when it found none."
         },
         {
           "path": "item.library",

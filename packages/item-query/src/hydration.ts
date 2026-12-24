@@ -51,7 +51,10 @@ export const ITEM_LOADING: LoadingDescriptor<
   ItemLinks,
   QueryItem
 > = {
-  own: Effect.fnUntraced(function* (needs, { sources, libraries, uses }) {
+  own: Effect.fnUntraced(function* (
+    needs,
+    { sources, libraries, citingLibraries = libraries, uses },
+  ) {
     const hydrates = needs.some(
       (need) =>
         (need.builtIn?.length ?? 0) > 0 ||
@@ -60,7 +63,7 @@ export const ITEM_LOADING: LoadingDescriptor<
     );
     const activity = needs.some((need) => need.activity);
     const citingPaperCounts = needs.some((need) => need.citingPapers)
-      ? yield* sources.citingPaperCounts(libraries)
+      ? yield* sources.citingPaperCounts(citingLibraries)
       : null;
     const vocabulary = hydrates ? yield* sources.vocabulary() : null;
     const fields = {
