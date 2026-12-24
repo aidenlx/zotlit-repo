@@ -4660,7 +4660,7 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
     expect(walk).toEqual(tags.cards.map((card) => card.place));
   }, 300000);
 
-  it("embeds a Query File in two notes, and a change in one embed saves the file and updates the other", async () => {
+  it("embeds a Query File in two notes, and a change in one embed saves the file, updates the other and keeps a change of another program", async () => {
     const queryPath = "query-files/Lab annotations.zotquery";
     const labNote = `literatures/${annotationItem.literatureNoteName ?? annotationItem.key}.md`;
     const overview = "query-files/Lab overview.md";
@@ -4982,6 +4982,32 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
       { blurred: true, sameId: true, unique: true },
       { blurred: true, sameId: true, unique: true },
     ]);
+
+    const written = await obRun(
+      run.vaultId,
+      async ({ app, page: pageHelpers }, { queryPath, overviewEmbed }) => {
+        const { adapter } = app.vault;
+        const query = (await pageHelpers.revealQueryView(overviewEmbed))
+          .zotlitQueryView!;
+        await adapter.write(
+          queryPath,
+          `properties:\n  comment:\n    displayName: Remark\n${await adapter.read(queryPath)}`,
+        );
+        await pageHelpers.until(
+          "the embed to show the change of another program",
+          () => query.document.text?.includes("displayName: Remark"),
+        );
+        query.document.editView({ limit: 50 });
+        await query.flush();
+        return adapter.read(queryPath);
+      },
+      { queryPath, overviewEmbed },
+    );
+    expect(
+      written,
+      "an edit in the embed beside the open tab keeps the change of another program",
+    ).toContain("displayName: Remark");
+    expect(written).toContain("limit: 50");
 
     const selection = await obRun(
       run.vaultId,

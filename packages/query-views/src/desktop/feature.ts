@@ -243,7 +243,7 @@ export const queryViews = extendFeature(obsidianQueryViews, {
       activeSurface: (): HistorySurface | null => {
         const view = bridge.runSync(workspace.activeView);
         if (view instanceof AnnotationView) return view;
-        if (view instanceof QueryFileView) return view.query;
+        if (view instanceof QueryFileView) return view.shownQuery;
         return (
           (view && deps.cardFocus.surfaceIn(view.containerEl)) ??
           bridge.runSync(pdfAnnotationEditor.bindingFor(view))
