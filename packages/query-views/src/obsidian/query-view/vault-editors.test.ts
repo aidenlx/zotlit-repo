@@ -8,6 +8,7 @@ import {
   valueOf,
   valueSuggestions,
   vaultWriteDecision,
+  withPending,
 } from "./vault-editors.tsx";
 
 describe("vault drafts", () => {
@@ -69,6 +70,24 @@ describe("vault drafts", () => {
       finishChipEdit({ ...draft, chip: { at: 1, text: "" } }, true),
     ).toEqual({ text: "", items: ["a"] });
   });
+
+  it.each([
+    { edited: "b", added: "new", items: ["alpha", "b", "gamma", "new"] },
+    { edited: "", added: "new", items: ["alpha", "gamma", "new"] },
+    { edited: "b", added: "beta", items: ["alpha", "b", "gamma", "beta"] },
+    { edited: "b", added: "b", items: ["alpha", "b", "gamma"] },
+  ])(
+    "keeps the open edit of beta to '$edited' when '$added' is added",
+    ({ edited, added, items }) => {
+      expect(
+        withPending({
+          text: added,
+          items: ["alpha", "beta", "gamma"],
+          chip: { at: 1, text: edited },
+        }),
+      ).toEqual({ text: "", items });
+    },
+  );
 
   it("keeps the edited chip selected by place when another chip is removed", () => {
     expect(
