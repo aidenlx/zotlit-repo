@@ -215,8 +215,8 @@ it.effect("runs the read-only tools for current and older clients", () =>
       expect(read).toMatchObject({
         result: { isError: false, content: [{ type: "text", text: pages }] },
       });
-      const noPdf = yield* call("zotlit_read", { key: "ZZZZ9999" });
-      expect(noPdf).toMatchObject({ result: { isError: true } });
+      const keyNotFound = yield* call("zotlit_read", { key: "ZZZZ9999" });
+      expect(keyNotFound).toMatchObject({ result: { isError: true } });
       for (const args of [{ filter: "(" }, { output: "/tmp/export.json" }]) {
         const refused = yield* call("zotlit_query", args);
         expect(refused).toMatchObject({ result: { isError: true } });

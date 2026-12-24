@@ -12,7 +12,7 @@ import {
 import { createServer } from "node:http";
 
 import type { ToolHandlers, ToolName } from "@zotlit/cloud-contract/mcp";
-import { mcpServer, serverInstructions } from "@zotlit/cloud-contract/mcp";
+import { mcpServer } from "@zotlit/cloud-contract/mcp";
 import type { CliCommandHandler } from "@zotlit/obsidian-kit/cli-command.ts";
 import type { CliInput } from "@zotlit/obsidian-kit/worker/cli-input.ts";
 import { cliInput } from "@zotlit/obsidian-kit/worker/cli-input.ts";
@@ -30,19 +30,15 @@ import {
   QUERY_VALUES_COMMAND,
 } from "#worker/item-query/contract.ts";
 
-const extraTools = ["zotlit_read"] as const;
-type ExtraTool = (typeof extraTools)[number];
+type ExtraTool = "zotlit_read";
 
 const { layer: mcpLayer, mcpStepOf } = mcpServer({
   name: "ZotLit",
-  instructions: serverInstructions(
+  introduction:
     "ZotLit searches the Zotero library on this computer with ZotLit Query.",
-    "library-scope",
-    extraTools,
-  ),
   wordSearch: "index",
   defaultLibrary: "library-scope",
-  extraTools,
+  extraTools: ["zotlit_read"],
 });
 
 type ToolRun = (params: CliInput) => Effect.Effect<string>;
