@@ -2,7 +2,7 @@ import type { SearchReading } from "#core/search-input/field.ts";
 
 import type { FilterTree } from "@zotlit/filter-expression";
 import { filterGroup, topLevelParts } from "@zotlit/filter-expression";
-import { readSearch } from "@zotlit/item-query";
+import { isCitationKey, readSearch } from "@zotlit/item-query";
 
 import {
   withConditions,
@@ -49,7 +49,7 @@ export type AcceptedSearch =
   /** The text has a condition, and the engine has not answered the text yet. */
   | { readonly _tag: "Unanswered" };
 
-/** Moves a search text into the view: its words to `search`, and its conditions to `filters`. */
+/** Moves a search text into the view: its words to `search`, and its conditions to `filters`. A text with `cites:` or `citedby:` stays whole in `search`. */
 export function acceptSearch(
   file: QueryFile,
   place: number,
@@ -71,6 +71,9 @@ export function acceptSearch(
     conditions.some((group) => group.every(({ unknown }) => unknown === true))
   )
     return { _tag: "Held" };
+  // The filter of a citation holds the papers of today: one that cites the paper later would stay out.
+  if (conditions.flat().some(({ key }) => isCitationKey(key)))
+    return written(withSearch(file, place, text.trim()));
   const next = withSearch(file, place, rest ?? "");
   const { from = "annotations", filters } = next.views[place]!;
   const rows = rowsOf(filters);

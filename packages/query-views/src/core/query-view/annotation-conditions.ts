@@ -76,6 +76,8 @@ const KEY_FIELDS: Readonly<Record<SearchKey, readonly FilterFieldKind[]>> = {
   type: ["item-type"],
   collection: ["collection"],
   color: [...Object.values(COLOR_NAME), ...Object.values(COLOR_HEX)],
+  cites: [],
+  citedby: [],
 };
 
 const ONE_OF: ReadonlySet<FilterFieldKind> = new Set(

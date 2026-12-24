@@ -36,7 +36,19 @@ export interface TextSelectionReport {
   readonly pinched: string | null;
   readonly tapped: string | null;
   readonly mouse: string | null;
+  readonly clickAllowedAfter: {
+    readonly longPress: boolean;
+    readonly movedEnd: boolean;
+    readonly tap: boolean;
+  };
   readonly atEdge: { readonly lastLine: boolean; readonly scrollsOn: boolean };
+  readonly fromEdge: {
+    readonly alongTopLine: HandleDrag;
+    readonly alongLastLine: HandleDrag;
+    readonly backToLastLine: HandleDrag;
+    readonly upScrolls: boolean;
+    readonly downScrolls: boolean;
+  };
   readonly nextPage: {
     readonly text: string | null;
     readonly pages: readonly number[];
@@ -75,6 +87,11 @@ export interface TextSelectionReport {
   readonly native: string;
 }
 
+interface HandleDrag {
+  readonly text: string | null;
+  readonly scrolled: number;
+}
+
 let nextPointer = 1;
 
 function pointer(
@@ -97,8 +114,17 @@ function pointer(
   );
 }
 
+function liftAllowsClick(at: Point, id: number): boolean {
+  pointer("pointerup", at, { id });
+  const target = document.elementFromPoint(...at) ?? document.documentElement;
+  return target.dispatchEvent(
+    new TouchEvent("touchend", { bubbles: true, cancelable: true }),
+  );
+}
+
 class Hand {
   readonly #reader: PdfReader;
+  clickAllowed = false;
 
   constructor(reader: PdfReader) {
     this.#reader = reader;
@@ -119,7 +145,7 @@ class Hand {
   tap(at: Point): void {
     const id = nextPointer++;
     pointer("pointerdown", at, { id });
-    pointer("pointerup", at, { id });
+    this.clickAllowed = liftAllowsClick(at, id);
   }
 
   async press(at: Point): Promise<{
@@ -188,7 +214,7 @@ class Hand {
         await frame();
       },
       lift: async () => {
-        pointer("pointerup", at, { id });
+        this.clickAllowed = liftAllowsClick(at, id);
         await frame();
         return this.text;
       },
@@ -245,6 +271,7 @@ async function gestures() {
   const center = (text: string) => middle(boxOf(reader, 0, text));
 
   const word = await (await hand.press(center("resume"))).lift();
+  const afterLongPress = hand.clickAllowed;
   const wordAgain = await (await hand.press(center("naive"))).lift();
 
   const drag = await hand.press(center("fox and"));
@@ -260,6 +287,7 @@ async function gestures() {
   await grip.move([from[0] + last.width, from[1]]);
   const whileMovingEnd = hand.text;
   const movedEnd = await grip.lift();
+  const afterMovedEnd = hand.clickAllowed;
 
   const over = hand.hold("end");
   await over.move([from[0] - first.width - 40, from[1]]);
@@ -300,6 +328,7 @@ async function gestures() {
 
   hand.tap(center("not a"));
   const tapped = hand.text;
+  const afterTap = hand.clickAllowed;
 
   const mouse = nextPointer++;
   const by = "mouse";
@@ -351,6 +380,11 @@ async function gestures() {
     pinched,
     tapped,
     mouse: mouseText,
+    clickAllowedAfter: {
+      longPress: afterLongPress,
+      movedEnd: afterMovedEnd,
+      tap: afterTap,
+    },
     atEdge,
     nextPage: {
       text: nextPage,
@@ -580,6 +614,68 @@ async function besideLineEnd(): Promise<TextSelectionReport["besideLineEnd"]> {
   };
 }
 
+async function fromEdge(): Promise<TextSelectionReport["fromEdge"]> {
+  const { fixture, reader, hand } = await mounted(
+    bytesSource("stamped.pdf", stampedPaper()),
+  );
+  using _ = fixture;
+  reader.set({ zoom: 2 });
+  await within("settled", reader.settled());
+  const { container } = reader;
+  const view = container.getBoundingClientRect();
+  const lineFromEdge = 45;
+  const line = () => boxOf(reader, 0, "that is as wide as the whole column");
+  const dragHandle = async (
+    end: "start" | "end",
+    path: (at: { from: Point; lineEnd: number }) => readonly Point[],
+  ): Promise<HandleDrag> => {
+    reader.textSelection?.clear();
+    container.scrollTop +=
+      end === "start"
+        ? line().top - view.top - lineFromEdge
+        : line().bottom - view.bottom + lineFromEdge;
+    const box = line();
+    const wordX = end === "start" ? box.right - 8 : box.left + 8;
+    await (await hand.press([wordX, middle(box)[1]])).lift();
+    const before = container.scrollTop;
+    const from = middle(hand.handle(end).getBoundingClientRect());
+    const [stemX] = middle(
+      hand
+        .handle(end)
+        .querySelector("[data-zpr-part='selection-stem']")!
+        .getBoundingClientRect(),
+    );
+    const lineEnd =
+      from[0] + (end === "start" ? box.left + 1 : box.right - 1) - stemX;
+    const grip = hand.hold(end);
+    for (const to of path({ from, lineEnd })) await grip.move(to);
+    await observeFor(200, "the finger rests at the end of its way");
+    const scrolled = container.scrollTop - before;
+    return { text: await grip.lift(), scrolled };
+  };
+  return {
+    alongTopLine: await dragHandle("start", ({ from: [, y], lineEnd }) => [
+      [lineEnd, y],
+    ]),
+    alongLastLine: await dragHandle("end", ({ from: [, y], lineEnd }) => [
+      [lineEnd, y + 2],
+    ]),
+    backToLastLine: await dragHandle("end", ({ from: [x, y], lineEnd }) => [
+      [x, y - 60],
+      [lineEnd, y],
+    ]),
+    upScrolls:
+      (await dragHandle("start", ({ from: [x, y] }) => [[x, y - 40]]))
+        .scrolled < 0,
+    downScrolls:
+      (
+        await dragHandle("end", ({ from: [x] }) => [
+          [x, window.innerHeight - 1],
+        ])
+      ).scrolled > 0,
+  };
+}
+
 async function menus(): Promise<TextSelectionReport["menus"]> {
   let reader: PdfReader | null = null;
   const extension: ReaderExtension<null> = {
@@ -659,6 +755,7 @@ export async function run(): Promise<TextSelectionReport> {
       turned: await turned(),
       columns: await columns(),
       besideLineEnd: await besideLineEnd(),
+      fromEdge: await fromEdge(),
       menus: await menus(),
     };
   } finally {

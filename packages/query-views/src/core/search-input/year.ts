@@ -63,10 +63,13 @@ export const meetsSpan = (bar: YearAxis, { from, to }: YearSpan) =>
   bar.to >= (from ?? Number.NEGATIVE_INFINITY);
 
 export const papersIn = (years: readonly YearCount[], span: YearSpan) =>
-  years.reduce(
-    (sum, { year, papers }) => sum + (inSpan(year, span) ? papers : 0),
-    0,
-  );
+  years
+    .filter(({ year }) => inSpan(year, span))
+    .reduce(
+      (sum, { papers, earlier = [] }) =>
+        sum + papers - earlier.filter((year) => inSpan(year, span)).length,
+      0,
+    );
 
 export function typedYears(
   typed: string,
@@ -187,17 +190,16 @@ export function yearBars(
   axis: YearAxis,
 ): readonly YearBar[] {
   const step = stepFor(axis, MOST_BARS);
-  const papers = new Map<number, number>();
-  for (const { year, papers: count } of years) {
-    const start = axis.from + Math.floor((year - axis.from) / step) * step;
-    papers.set(start, (papers.get(start) ?? 0) + count);
-  }
-  const most = Math.max(...papers.values());
-  return Array.from(papers, ([from, count]) => ({
-    span: { from, to: Math.min(from + step - 1, axis.to) },
-    papers: count,
-    height: Math.sqrt(count / most),
-  }));
+  const byBar = Map.groupBy(
+    years,
+    ({ year }) => axis.from + Math.floor((year - axis.from) / step) * step,
+  );
+  const bars = Array.from(byBar, ([from, own]) => {
+    const span = { from, to: Math.min(from + step - 1, axis.to) };
+    return { span, papers: papersIn(own, span) };
+  });
+  const most = Math.max(...bars.map(({ papers }) => papers));
+  return bars.map((bar) => ({ ...bar, height: Math.sqrt(bar.papers / most) }));
 }
 
 export function yearTicks(axis: YearAxis): readonly number[] {

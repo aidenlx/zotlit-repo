@@ -18,6 +18,7 @@ export const CITED = {
 export const CITING = {
   count: 1,
   paper: ITEMS.find(({ key }) => key === "RUGIER24")!,
+  copy: ITEMS.find(({ key }) => key === "CNPF226A")!,
   pdf: ATTACHMENTS.find(({ key }) => key === "RGRPDF24")!,
   referencePage: 7,
 };

@@ -22,6 +22,10 @@ import { hasWords, shownOf } from "./model.ts";
 import type { HitKind } from "./tables.ts";
 import { HIT_KINDS } from "./tables.ts";
 
+import {
+  needsPdfText,
+  readingPdfsText,
+} from "#core/search-input/citations-text.ts";
 import { searchCut } from "#worker/item-query/search-cut.ts";
 
 type Unavailable = Extract<SearchIndexState, { _tag: "Unavailable" }>;
@@ -30,6 +34,7 @@ export type IndexLine =
   | { readonly _tag: "Unavailable"; readonly reason: Unavailable["reason"] }
   | { readonly _tag: "Building"; readonly done: number; readonly total: number }
   | { readonly _tag: "Updating" }
+  | { readonly _tag: "ReadingPdfs" }
   | { readonly _tag: "Cut"; readonly cut: SearchCut };
 
 /** The cut of the indexes that a search read: a dropped term or a long phrase before a window with more matches, as the Query View says it. */
@@ -54,8 +59,16 @@ export function indexLine(
   if (unavailable) return { _tag: "Unavailable", reason: unavailable.reason };
   const building = states.find((state) => state._tag === "Building");
   if (building) return building;
-  if (states.some((state) => state._tag === "Ready" && state.updating))
-    return { _tag: "Updating" };
+  const updating = indexes.filter(
+    ({ index, state }) =>
+      index !== "pages" && state._tag === "Ready" && state.updating,
+  );
+  if (updating.length > 0)
+    return {
+      _tag: updating.every(({ index }) => index === "citations")
+        ? "ReadingPdfs"
+        : "Updating",
+    };
   const pages = indexes.find(({ index }) => index === "pages")?.state;
   if (pages?._tag === "Unavailable" && states.length === 0)
     return { _tag: "Unavailable", reason: pages.reason };
@@ -68,9 +81,12 @@ const termCount = (shown: Shown) => shown.search?.terms.flat().length ?? 0;
 const lineOf = (shown: Shown | null) =>
   shown && indexLine(shownIndexes(shown), termCount(shown));
 
-export const unitsBuilding = (indexes: readonly SearchIndexCoverage[]) =>
+/** True while a later answer can have more. No signal tells when the units are complete or when the search for citations ends. */
+export const asksAgain = (indexes: readonly SearchIndexCoverage[]) =>
   indexes.some(
-    ({ index, state }) => index === "units" && state._tag === "Building",
+    ({ index, state }) =>
+      (index === "units" && state._tag === "Building") ||
+      (index === "citations" && state._tag === "Ready" && state.updating),
   );
 
 export const shownIndexes = (shown: Shown | null) =>
@@ -84,6 +100,8 @@ function unavailableText(reason: Unavailable["reason"]): string {
       return m.search_view_index_no_engine();
     case "index":
       return m.search_view_index_failed();
+    case "pdf-text":
+      return needsPdfText();
   }
 }
 
@@ -98,6 +116,8 @@ export function indexLineText(line: IndexLine): string {
       });
     case "Updating":
       return m.search_view_index_updating();
+    case "ReadingPdfs":
+      return readingPdfsText();
     case "Cut":
       return cutText(line.cut);
   }
@@ -128,7 +148,7 @@ export function atLeast(
 ): boolean {
   const read = searchIndexes(kinds);
   const readings = shownIndexes(shown)
-    .filter(({ index }) => read.includes(index))
+    .filter(({ index }) => index !== "citations" && read.includes(index))
     .map(countAtLeast);
   return readings.includes(true) && !readings.includes(null);
 }
@@ -167,16 +187,18 @@ const updating = (shown: Shown) =>
     ({ state }) => state._tag === "Ready" && state.updating,
   );
 
-/** The matches of an answer: the sum of the counts of its kinds when each index that the search read has one, else the matches of its papers when the view shows each paper; null when it shows only a part of them, or while an index that the search read updates, as the engine counts none then. */
+/** The matches of an answer: the sum of the counts of its kinds when each index that a word of the search read has one, else the matches of its papers when the view shows each paper; null when it shows only a part of them, or while an index or the citations update. */
 function matchTotal(shown: Shown): number | null {
   if (updating(shown)) return null;
   const counts = shown.search?.found ?? {};
   const found = Object.values(counts);
-  const counted = shownIndexes(shown).every(({ index }) =>
-    ALL_KINDS.some(
-      (kind) =>
-        searchIndexes([kind]).includes(index) && counts[kind] !== undefined,
-    ),
+  const counted = shownIndexes(shown).every(
+    ({ index }) =>
+      index === "citations" ||
+      ALL_KINDS.some(
+        (kind) =>
+          searchIndexes([kind]).includes(index) && counts[kind] !== undefined,
+      ),
   );
   if (found.length > 0 && counted)
     return found.reduce((sum, { count }) => sum + count, 0);

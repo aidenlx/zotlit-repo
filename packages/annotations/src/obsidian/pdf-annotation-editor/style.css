@@ -147,7 +147,10 @@
   initial-value: 0px;
 }
 
+/* Obsidian's `fit-content` counts only the room to the right of the popover, so
+   near the right edge its width would follow its former place. */
 .popover.zt-pdf-mark-popup {
+  width: max-content;
   --zt-mark-popup-inset-top: var(--safe-area-inset-top, 0px);
   --zt-mark-popup-inset-bottom: var(--zotlit-covered-bottom, 0px);
 }

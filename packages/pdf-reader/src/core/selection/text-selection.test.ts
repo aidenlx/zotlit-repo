@@ -21,7 +21,8 @@ it.skipIf(!testElectron)(
     onTestFailed(() => {
       process.stdout.write(`${JSON.stringify(report, null, 2)}\n`);
     });
-    const { turned, columns, besideLineEnd, menus, ...gestures } = report;
+    const { turned, columns, besideLineEnd, fromEdge, menus, ...gestures } =
+      report;
     expect(gestures).toEqual({
       word: "resume",
       wordAgain: "naive",
@@ -36,6 +37,7 @@ it.skipIf(!testElectron)(
       pinched: "foxes",
       tapped: null,
       mouse: "foxes are",
+      clickAllowedAfter: { longPress: false, movedEnd: false, tap: true },
       atEdge: { lastLine: true, scrollsOn: false },
       nextPage: {
         text: "foxes are not a fox Visit the project page Go to page three Methods",
@@ -64,6 +66,17 @@ it.skipIf(!testElectron)(
         "more. Running header of a page with a wide table  Table of the numbers that need a wide page First ro",
       pressedByStamp: "short",
       cutAtEmptyPage: "words before a page with no text",
+    });
+    const wholeLine = {
+      text: "that is as wide as the whole column",
+      scrolled: 0,
+    };
+    expect(fromEdge).toEqual({
+      alongTopLine: wholeLine,
+      alongLastLine: wholeLine,
+      backToLastLine: wholeLine,
+      upScrolls: true,
+      downScrolls: true,
     });
     expect(menus).toEqual({
       afterSelecting: 0,

@@ -43,7 +43,7 @@ import {
   searchViewStep,
   shownOf,
 } from "#core/search-view/model.ts";
-import { shownIndexes, unitsBuilding } from "#core/search-view/presentation.ts";
+import { asksAgain, shownIndexes } from "#core/search-view/presentation.ts";
 import { pagesJoinLater } from "#core/search-view/tables.ts";
 import { QueryService } from "#obsidian/item-query/service.ts";
 import { diagnostic } from "#worker/item-query/contract.ts";
@@ -63,7 +63,7 @@ const NO_EXTENDING: Extending = {
   papers: null,
 };
 
-const UNITS_POLL = Duration.seconds(1);
+const ANSWER_POLL = Duration.seconds(1);
 
 const LONGEST_REST_MS = 150;
 
@@ -238,9 +238,9 @@ export function makeSearchRunner(
       case "answer": {
         const { shown } = outcome;
         step({ _tag: "Answered", shown });
-        if (!stale && unitsBuilding(shownIndexes(shown)))
+        if (!stale && asksAgain(shownIndexes(shown)))
           polls.run(
-            Effect.sleep(UNITS_POLL).pipe(Effect.andThen(Effect.sync(again))),
+            Effect.sleep(ANSWER_POLL).pipe(Effect.andThen(Effect.sync(again))),
           );
         break;
       }

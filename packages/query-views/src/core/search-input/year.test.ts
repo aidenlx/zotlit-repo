@@ -71,6 +71,17 @@ it("offers the decades when there are few, else the last years, and no span with
 });
 
 describe("the chart of years", () => {
+  it("counts a paper with two years once in a bar that has both", () => {
+    const years = [
+      { year: 1600, papers: 1 },
+      { year: 1601, papers: 3, earlier: [1600] },
+      { year: 2020, papers: 4, earlier: [1601] },
+    ];
+    expect(
+      yearBars(years, yearAxis(years)!).map(({ papers }) => papers),
+    ).toEqual([3, 4]);
+  });
+
   it("has no axis for one year, and ten years at least", () => {
     expect(yearAxis(yearsOf({ 2020: 4 }))).toBeNull();
     expect(yearAxis(yearsOf({ 2020: 4, 2022: 1 }))).toEqual({
