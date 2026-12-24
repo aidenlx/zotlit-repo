@@ -103,6 +103,7 @@ import {
   dropTextDraft,
   endCapture,
   finishTextDraft,
+  hasWords,
   moveCapture,
   openTextDraft,
   refitTextDraft,
@@ -1641,9 +1642,6 @@ export class MarkCreation implements CreationGestures, Disposable {
     );
   }
 }
-
-const hasWords = ({ comment }: SelectionDraft): boolean =>
-  comment.trim() !== "";
 
 function sheetStatus(
   capability: EditingCapability,

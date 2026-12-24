@@ -506,6 +506,9 @@ export const setCommenting =
     );
   };
 
+export const hasWords = ({ comment }: SelectionDraft): boolean =>
+  comment.trim() !== "";
+
 export const dropComment: Transition = (state) =>
   state.floating.kind === "create"
     ? withFloating(state, { ...state.floating, commenting: false, comment: "" })
