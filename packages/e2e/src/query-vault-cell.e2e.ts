@@ -576,7 +576,7 @@ describe.skipIf(!reachable)("Query Table vault cells", () => {
               ),
             ].map((chip) => chip.dataset.queryVaultChip),
           );
-        const names = ["Doe, J", "Roe", "Poe", "Moe"];
+        const names = ["Doe, J", "Roe", "Poe", "Moe", "Noe", "Zoe"];
         await app.fileManager.processFrontMatter(
           app.vault.getFileByPath(notePath)!,
           (frontmatter: Record<string, unknown>) => {
@@ -613,25 +613,50 @@ describe.skipIf(!reachable)("Query Table vault cells", () => {
           );
         await rename("Roe", "Roes");
         await trusted.click(inChip("Doe, J", "[data-query-vault-chip-remove]"));
-        await stays("the removal beside an open item", ["Roes", "Poe", "Moe"]);
+        await stays("the removal beside an open item", [
+          "Roes",
+          "Poe",
+          "Moe",
+          "Noe",
+          "Zoe",
+        ]);
         await rename("Poe", "");
-        await trusted.click(inChip("Moe", "span"));
+        const beside = await page.menu("the menu of the next item", () =>
+          trusted.click(inChip("Moe", "span"), undefined, "right"),
+        );
+        beside.press(actions.remove);
+        await stays("the menu removal of the item after an emptied one", [
+          "Roes",
+          "Noe",
+          "Zoe",
+        ]);
+        await rename("Noe", "");
+        await trusted.click(inChip("Zoe", "span"));
         await stays("a click on the item after an emptied one", [
           "Roes",
-          "Moe",
+          "Zoe",
         ]);
         await page.until(
           "the clicked item to keep the focus",
           () =>
             el.doc.activeElement?.getAttribute("data-query-vault-chip") ===
-            "Moe",
+            "Zoe",
         );
         await trusted.click(inChip("Roes", "[data-query-vault-chip-remove]"));
-        await stays("the removal beside the selected item", ["Moe"]);
+        await stays("the removal beside the selected item", ["Zoe"]);
+        await rename("Zoe", "memex");
+        await trusted.click(field);
+        await page.until("the suggestions without the new item text", () => {
+          const texts = Array.from(
+            el.doc.querySelectorAll(".suggestion-item"),
+            (row) => row.textContent,
+          );
+          return texts.includes("hypertext") && !texts.includes("memex");
+        });
         await trusted.key("Enter");
         await page.until(
           "commit saves the list on the screen",
-          () => JSON.stringify(fm()) === JSON.stringify(["Moe"]),
+          () => JSON.stringify(fm()) === JSON.stringify(["memex"]),
         );
         return { pending };
       },
