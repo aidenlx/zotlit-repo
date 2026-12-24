@@ -49,7 +49,6 @@ const libraryOf = ({ attachmentKey }: Where): LibraryID =>
   parseIndexedKey(attachmentKey)?.groupID ?? null;
 
 export interface AccessRefusal {
-  /** `my-library-lost`: the key no longer reads My Library. */
   readonly kind: "no-write-access" | "my-library-lost" | "library-read-only";
 }
 
@@ -71,7 +70,6 @@ function closedTo(
   return library === null ? "my-library-lost" : "library-read-only";
 }
 
-/** What the access alone says about the next request in a library. */
 export function libraryWordOf(
   access: EditAccess,
   library: LibraryID,
@@ -328,7 +326,6 @@ const ACCESS_REFUSALS: readonly string[] = [
   "library-read-only",
 ];
 
-/** The user can end it on the page of the Zotero connection. */
 export const asksForAccess = (status: UnsentStatus): boolean =>
   status.kind === "refused" && ASKS_FOR_ACCESS.includes(status.refusal.kind);
 

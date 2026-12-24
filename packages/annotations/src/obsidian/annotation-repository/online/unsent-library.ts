@@ -54,7 +54,6 @@ const unsentOf = (
 
 const needsUser = ({ status }: Unsent) => status.kind !== "waiting";
 
-/** Why ZotLit cannot save it, where no PDF can show the annotation. */
 function reasonToDiscard(
   { record, status }: Unsent,
   now: EditAccess,
@@ -135,7 +134,6 @@ export const layerUnsentLibrary = (
           }),
         );
 
-      /** Access opens a whole library, so the list names only what no card can show. */
       const papersOf = Effect.fnUntraced(function* (all: readonly Unsent[]) {
         if (all.length === 0) return [];
         const paperOf = yield* papersOn(

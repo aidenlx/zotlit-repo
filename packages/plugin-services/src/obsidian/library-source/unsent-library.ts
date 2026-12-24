@@ -8,7 +8,6 @@ import { formatSyncTime } from "./status.ts";
 
 export interface UnsentSummary {
   readonly waiting: number;
-  /** They wait until the user gives ZotLit access to their library. */
   readonly notAllowed: number;
   readonly decisions: number;
   /** The annotations of other Zotero accounts. They wait until that account is back. */
@@ -35,7 +34,6 @@ export interface PaperToDecide {
 export interface UnsentLibraryState {
   /** `null`: the number is not known, which is not 0. */
   readonly summary: UnsentSummary | null;
-  /** Those that need a decision first. */
   readonly toDecide: readonly PaperToDecide[];
   readonly condition: SendCondition;
 }

@@ -1,7 +1,6 @@
 import { ButtonComponent, ConfirmationModal } from "obsidian";
 import { vi } from "vitest";
 
-/** `beside`: the button before the last one. */
 export function answerConfirmation(confirmed: boolean | "beside") {
   const clicked = vi.spyOn(ButtonComponent.prototype, "onClick");
   const opened = vi

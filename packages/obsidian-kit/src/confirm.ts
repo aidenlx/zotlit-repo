@@ -14,7 +14,6 @@ export interface ConfirmOptions {
   cancel?: string;
   destructive?: boolean;
   cta?: boolean;
-  /** Other ways on, such as a copy. The question stays open without `closes`. */
   beside?: readonly { label: string; run: () => void; closes?: true }[];
 }
 

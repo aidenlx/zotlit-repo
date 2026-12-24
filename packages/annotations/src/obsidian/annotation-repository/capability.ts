@@ -28,7 +28,6 @@ export type EditingCapability =
         | "probing";
     };
 
-/** ZotLit stores a change first. The status of the annotation then says what it waits for. */
 export function onlineCapabilityOf(
   editing: EditAccess,
   groupID: number | null,
