@@ -24,9 +24,9 @@ describe("the furniture of a page", () => {
     {
       what: "a running head with its page number, and a page number alone",
       pages: [
-        ["Journal of Rivers 12", "Water is wet.", "12"],
-        ["Journal of Rivers 13", "Stones are hard.", "13"],
-        ["Journal of Rivers 14", "Sand is dry.", "14"],
+        ["Journal of Rivers 8 (2014) 12", "Water is wet.", "12"],
+        ["Journal of Rivers 8 (2014) 13", "Stones are hard.", "13"],
+        ["Journal of Rivers 8 (2014) 14", "Sand is dry.", "14"],
       ],
       furniture: [
         [0, 2],
