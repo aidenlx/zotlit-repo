@@ -44,7 +44,7 @@ import {
 } from "#core/search-input/completion.ts";
 import { KEY_LABELS } from "#core/search-input/field.ts";
 import { popupOf } from "#core/search-input/popup.ts";
-import { answersPlace, readsPlace } from "#core/search-input/values-read.ts";
+import { answersTyped, readsPlace } from "#core/search-input/values-read.ts";
 
 /** What a view gives to a search field that completes keys and values. */
 export interface SearchCompletion {
@@ -140,7 +140,7 @@ export function useCompletion(
       const { place, text } = state;
       const known =
         place._tag === "Value" && last && readsPlace(last, place)
-          ? { values: last.values, answered: answersPlace(last, place) }
+          ? { values: last.values, answered: answersTyped(last, place.typed) }
           : { values: null, answered: false };
       return popupOf({ text, place, ...known }, choices(), state);
     };

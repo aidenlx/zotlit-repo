@@ -26,14 +26,25 @@ export const readsPlace = (
   { key, rest }: Pick<ValuePlace, "key" | "rest">,
 ): boolean => ask.key === key && ask.search === rest;
 
-/** True when the values of a read answer the typed text of the place. An answer that left no value out also answers a longer text. */
-export const answersPlace = (
-  read: ValuesRead,
-  place: Pick<ValuePlace, "key" | "rest" | "typed">,
-): boolean =>
-  !read.reading && nextRead(read, place, read.ask.searchKinds) === null;
+/** True when the values of a read hold each value that fits a typed text of its place. A longer text only narrows them, unless the answer left values out, or came before ZotLit had found the citations in each PDF. */
+export const answersTyped = (
+  { ask, values, reading }: ValuesRead,
+  typed: string,
+): boolean => {
+  if (reading) return false;
+  const whole =
+    values !== null &&
+    values !== "failed" &&
+    !("cut" in values && values.cut) &&
+    !(
+      "state" in values &&
+      values.state._tag === "Ready" &&
+      values.state.updating
+    );
+  return ask.typed === typed || (whole && typed.startsWith(ask.typed));
+};
 
-/** The question for a place, or null when the last read answers it or is on its way to. The typed text narrows an answer in the popup, and asks again only when the answer left values out, or came before ZotLit had found the citations in each PDF. */
+/** The question for a place, or null when the last read answers it or is on its way to. */
 export function nextRead(
   last: ValuesRead | null,
   place: Pick<ValuePlace, "key" | "rest" | "typed">,
@@ -47,18 +58,6 @@ export function nextRead(
     last.ask.searchKinds.join(" ") !== searchKinds.join(" ")
   )
     return next;
-  const { ask, values, reading } = last;
-  const whole =
-    reading ||
-    (values !== null &&
-      values !== "failed" &&
-      !("cut" in values && values.cut) &&
-      !(
-        "state" in values &&
-        values.state._tag === "Ready" &&
-        values.state.updating
-      ));
-  return ask.typed === typed || (whole && typed.startsWith(ask.typed))
-    ? null
-    : next;
+  const onItsWay = last.reading && typed.startsWith(last.ask.typed);
+  return onItsWay || answersTyped(last, typed) ? null : next;
 }
