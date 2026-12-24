@@ -32,7 +32,7 @@ import {
   indexLineText,
   kindCounts,
   listShown,
-  listsPdfMatches,
+  rowsCanComeFromPdfs,
   liveStatus,
   liveText,
   offersAllKinds,
@@ -369,7 +369,7 @@ export function SearchViewBody({ surface }: { surface: SearchSurface }) {
       <div className="zt:min-h-0 zt:flex-1 zt:overflow-y-auto zt:px-[calc(var(--zt-sv-edge)-var(--zt-sv-row))] zt:pt-(--size-4-1) zt:pb-(--size-4-8) zt:scroll-pb-(--size-4-8)">
         <List surface={surface} state={state} />
       </div>
-      <PdfFooter surface={surface} listsMatches={listsPdfMatches(state)} />
+      <PdfFooter surface={surface} listsMatches={rowsCanComeFromPdfs(state)} />
       <LiveRegion state={state} />
     </div>
   );

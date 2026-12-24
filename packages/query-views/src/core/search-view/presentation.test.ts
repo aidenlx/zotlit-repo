@@ -11,7 +11,7 @@ import {
   indexLine,
   kindCounts,
   listShown,
-  listsPdfMatches,
+  rowsCanComeFromPdfs,
   liveStatus,
   moreHits,
 } from "./presentation.ts";
@@ -192,7 +192,7 @@ describe("listShown and fieldLine", () => {
   });
 });
 
-describe("listsPdfMatches", () => {
+describe("rowsCanComeFromPdfs", () => {
   it("holds for papers that words or a citation condition found, and not for a year or no paper", () => {
     const of = (typed: string, ...indexes: readonly SearchIndexCoverage[]) =>
       shown({
@@ -201,10 +201,10 @@ describe("listsPdfMatches", () => {
       });
     const cites = of("cites:marsh2014", items(), citations(READY));
     expect({
-      words: listsPdfMatches(answered(of("rivers", items(), units()))),
-      cites: listsPdfMatches(answered(cites)),
-      year: listsPdfMatches(answered(of("year:2014", items()))),
-      "no paper": listsPdfMatches(
+      words: rowsCanComeFromPdfs(answered(of("rivers", items(), units()))),
+      cites: rowsCanComeFromPdfs(answered(cites)),
+      year: rowsCanComeFromPdfs(answered(of("year:2014", items()))),
+      "no paper": rowsCanComeFromPdfs(
         answered({ ...cites, papers: [], matched: 0 }),
       ),
     }).toEqual({ words: true, cites: true, year: false, "no paper": false });

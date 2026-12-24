@@ -416,7 +416,7 @@ export const offersAllKinds = ({ ask }: Shown) =>
 export const showsKinds = (state: SearchViewState) =>
   state._tag !== "Empty" && hasWords((state.shown ?? state).ask);
 
-export function listsPdfMatches(state: SearchViewState): boolean {
+export function rowsCanComeFromPdfs(state: SearchViewState): boolean {
   const list = listShown(state);
   return (
     list._tag === "Rows" &&
