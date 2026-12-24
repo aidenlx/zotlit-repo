@@ -14,7 +14,7 @@ import type {
 } from "./zt-template-item.ts";
 
 import { defineToString } from "#lib/to-string.ts";
-import { markupToMarkdown } from "#lib/zt-annot-markup.ts";
+import { markupToMarkdown, markupToPlainText } from "#lib/zt-annot-markup.ts";
 import { annotationTypeToName } from "#lib/zt-annot.ts";
 import { annotationColorToName } from "#lib/zt-color.ts";
 import { toTemplateTag } from "#lib/zt-tag.ts";
@@ -181,6 +181,21 @@ export function annotationMarkupFields({
     text: text ? emptyToNull(markupToMarkdown(text, { math: false })) : null,
     comment: comment ? emptyToNull(markupToMarkdown(comment)) : null,
     commentHtml: emptyToNull(comment),
+  };
+}
+
+export interface AnnotationPlainText {
+  readonly text: string | null;
+  readonly comment: string | null;
+}
+
+export function annotationPlainText({
+  text,
+  comment,
+}: Pick<Annotation, "text" | "comment">): AnnotationPlainText {
+  return {
+    text: text && markupToPlainText(text),
+    comment: comment && markupToPlainText(comment),
   };
 }
 

@@ -1,6 +1,6 @@
 import type { DisplayNode, TreeState } from "#core/data-tree/index.ts";
-import type { AnnotationExample } from "#core/render/index.ts";
 import type {
+  AnnotationChoice,
   ExplorerPresentation,
   TemplateRoot,
   WorkbenchItemChoice,
@@ -11,6 +11,7 @@ import * as Atom from "effect/reactivity/Atom";
 import type * as AtomRegistry from "effect/reactivity/AtomRegistry";
 import { createContext, useContext } from "react";
 
+import type { AnnotationPlainText } from "@zotlit/db";
 import { DEFAULT_CITATION_VARIANT } from "@zotlit/db";
 import { TemplateDataReads } from "@zotlit/notes/desktop/template/data-reads.ts";
 import type {
@@ -43,7 +44,7 @@ import {
   explorerSectionIds,
 } from "#obsidian/workbench-ui/index.tsx";
 
-type AnnotationChoices = readonly Pick<AnnotationExample, "id" | "root">[];
+type AnnotationChoices = readonly AnnotationChoice[];
 
 export interface ExplorerSession {
   readonly presentation: ExplorerPresentation;
@@ -59,6 +60,7 @@ export interface ExplorerSession {
 export interface ExplorerLoad {
   readonly itemId: string | null;
   readonly annotations: AnnotationChoices | null;
+  readonly annotation: AnnotationChoice | null;
   readonly data: Record<string, unknown> | null;
   readonly status: "no-item" | "loading" | "ready" | "empty" | "error";
   readonly error: string | null;
@@ -122,6 +124,7 @@ export function makeExplorerModel(): ExplorerModel {
         ...current,
         engines,
         annotations: null,
+        annotation: null,
         data: null,
         status: "error",
         error: errorMessage(Cause.squash(result.cause)),
@@ -132,6 +135,7 @@ export function makeExplorerModel(): ExplorerModel {
       (): ExplorerLoad => ({
         itemId: null,
         annotations: null,
+        annotation: null,
         data: null,
         status: "loading",
         error: null,
@@ -407,11 +411,22 @@ export function restoreEphemeralExplorer(
   };
 }
 
+type LoadedData = Extract<TemplateDataLoadResult, { kind: "data" }>;
+
+const plainText = (
+  { annotationTexts }: LoadedData,
+  key: unknown,
+): AnnotationPlainText =>
+  (typeof key === "string" && annotationTexts?.[key]) || {
+    text: null,
+    comment: null,
+  };
+
 const annotationChoices = (
   itemId: string,
-  data: unknown,
+  loaded: LoadedData,
 ): AnnotationChoices => {
-  const values = (data as Record<string, unknown>).annotations;
+  const values = (loaded.data as Record<string, unknown>).annotations;
   return Array.isArray(values)
     ? values.flatMap((value: unknown) => {
         if (
@@ -422,7 +437,9 @@ const annotationChoices = (
         )
           return [];
         const id = annotationIndexedKey(itemId, value.key);
-        return id ? [{ id, root: value }] : [];
+        return id
+          ? [{ id, root: value, plain: plainText(loaded, value.key) }]
+          : [];
       })
     : [];
 };
@@ -440,6 +457,7 @@ const loadExplorerData = (
     ): ExplorerLoad => ({
       itemId,
       annotations: previousAnnotations,
+      annotation: null,
       data: null,
       error: null,
       status,
@@ -468,6 +486,7 @@ const loadExplorerData = (
     const shown = sample
       ? load("ready", {
           data: restoreTemplateData(sample.root, sample.descriptors),
+          annotation: sample,
           annotations: snapshot
             ? annotationSamples(snapshot, annotationId).current
             : (previousAnnotations ?? []),
@@ -507,6 +526,9 @@ const loadExplorerData = (
           ? {
               kind: "data",
               data: restoreTemplateData(selected.root, selected.descriptors),
+              annotationTexts: {
+                [selected.root.key as string]: selected.plain,
+              },
             }
           : { kind: annotationId ? "not-found" : "annotation-required" },
       );
@@ -532,7 +554,7 @@ const loadExplorerData = (
         if (note.success.kind === "data") {
           annotations = snapshot
             ? annotationSamples(snapshot, annotationId).current
-            : annotationChoices(item.id, note.success.data);
+            : annotationChoices(item.id, note.success);
         }
       }
       if (shown) return { ...shown, annotations };
@@ -557,6 +579,14 @@ const loadExplorerData = (
       const data = result.success.data as Record<string, unknown>;
       return load(Object.keys(data).length > 0 ? "ready" : "empty", {
         annotations,
+        annotation:
+          root === "annotation" && annotationId
+            ? {
+                id: annotationId,
+                root: data,
+                plain: plainText(result.success, data.key),
+              }
+            : null,
         data,
       });
     }).pipe(withLogCategory("template-data-explorer"));

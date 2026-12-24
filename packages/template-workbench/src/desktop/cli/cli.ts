@@ -280,7 +280,9 @@ export function createTemplateWorkbenchHandlers(deps: TemplateWorkbenchDeps) {
               ...noteContext,
             },
           };
-          const result = yield* loadFailure(
+          const result = yield* loadFailure<
+            CitationDataLoadResult | TemplateDataLoadResult
+          >(
             "example" in selector || request.root === "citation"
               ? deps.loadCitation(selector, "main")
               : deps.loadData(
