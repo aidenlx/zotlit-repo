@@ -576,7 +576,16 @@ describe.skipIf(!reachable)("Query Table vault cells", () => {
               ),
             ].map((chip) => chip.dataset.queryVaultChip),
           );
-        const names = ["Doe, J", "Roe", "Poe", "Moe", "Noe", "Zoe"];
+        const names = [
+          "Doe, J",
+          "Roe",
+          "Poe",
+          "Moe",
+          "Koe",
+          "Loe",
+          "Noe",
+          "Zoe",
+        ];
         await app.fileManager.processFrontMatter(
           app.vault.getFileByPath(notePath)!,
           (frontmatter: Record<string, unknown>) => {
@@ -617,6 +626,8 @@ describe.skipIf(!reachable)("Query Table vault cells", () => {
           "Roes",
           "Poe",
           "Moe",
+          "Koe",
+          "Loe",
           "Noe",
           "Zoe",
         ]);
@@ -626,6 +637,34 @@ describe.skipIf(!reachable)("Query Table vault cells", () => {
         );
         beside.press(actions.remove);
         await stays("the menu removal of the item after an emptied one", [
+          "Roes",
+          "Koe",
+          "Loe",
+          "Noe",
+          "Zoe",
+        ]);
+        await rename("Koe", "");
+        const touched = inChip("Loe", "span");
+        const box = touched.getBoundingClientRect();
+        const at = [
+          box.left + box.width / 2,
+          box.top + box.height / 2,
+        ] as const;
+        const held = await page.menu(
+          "the menu of a long touch on Android",
+          async () => {
+            page.fire("pointerdown", ...at, touched, { pointerType: "touch" });
+            touched.closest<HTMLElement>("[data-query-vault-chip]")!.focus();
+            await new Promise((resolve) =>
+              el.win.requestAnimationFrame(resolve),
+            );
+            page.fire("contextmenu", ...at, el.doc.elementFromPoint(...at), {
+              pointerType: "touch",
+            });
+          },
+        );
+        held.press(actions.remove);
+        await stays("a long touch on the item after an emptied one", [
           "Roes",
           "Noe",
           "Zoe",
