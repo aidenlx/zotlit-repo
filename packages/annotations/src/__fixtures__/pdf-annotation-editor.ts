@@ -977,9 +977,11 @@ export async function readerOverZotero(
   stack: AsyncDisposableStack,
   {
     external,
+    annotations,
     ...options
   }: Omit<ReaderSurfacesOptions, "annotations" | "bridge"> & {
     external?: readonly string[];
+    annotations?: ReaderSurfacesOptions["annotations"];
   },
 ) {
   const zoteroSide = await repositoryOver(stack, options.records, {
@@ -990,7 +992,7 @@ export async function readerOverZotero(
     readerSurfaces({
       ...options,
       records: list?.annotations ?? [],
-      annotations: service,
+      annotations: annotations ?? service,
       bridge,
     }),
   );
