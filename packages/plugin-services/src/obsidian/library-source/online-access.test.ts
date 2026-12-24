@@ -2,6 +2,7 @@ import { expect, it } from "@effect/vitest";
 import { Effect, Equal, Redacted, Stream } from "effect";
 
 import * as m from "@zotlit/plugin-messages/messages.ts";
+import type { WebSyncStatus } from "@zotlit/zotero-reads/contract/web-worker-rpc.ts";
 
 import type {
   EditAccess,
@@ -10,6 +11,7 @@ import type {
   SettledAccess,
 } from "./online-access.ts";
 import { ONLINE_ACCESS_KEY, OnlineAccessUnread } from "./online-access.ts";
+import type { LibrarySource } from "./tag.ts";
 
 import {
   connectedAs,
@@ -317,6 +319,27 @@ it.effect(
     }).pipe(Effect.scoped),
 );
 
+const syncGroups = (
+  { behaviour }: World,
+  source: LibrarySource["Service"],
+  groupVersions: WebSyncStatus["groupVersions"],
+) =>
+  Effect.gen(function* () {
+    const [personal] = SYNCED.libraries;
+    behaviour.status = {
+      ...SYNCED,
+      libraries: [
+        personal!,
+        ...Object.keys(groupVersions).map((id) => ({
+          ...personal!,
+          library: { type: "group" as const, id: Number(id) },
+        })),
+      ],
+      groupVersions,
+    };
+    yield* Effect.andThen(source.syncNow, reads);
+  });
+
 it.effect(
   "gives the access to a group again after the researcher left it and joined it again, and asks Zotero one time for each change",
   () =>
@@ -335,20 +358,11 @@ it.effect(
       });
       const source = yield* serviceOf(built);
       const syncWith = (...groupIDs: readonly number[]) =>
-        Effect.gen(function* () {
-          const [personal] = SYNCED.libraries;
-          built.behaviour.status = {
-            ...SYNCED,
-            libraries: [
-              personal!,
-              ...groupIDs.map((id) => ({
-                ...personal!,
-                library: { type: "group" as const, id },
-              })),
-            ],
-          };
-          yield* Effect.andThen(source.syncNow, reads);
-        });
+        syncGroups(
+          built,
+          source,
+          Object.fromEntries(groupIDs.map((id) => [id, 1])),
+        );
       yield* Effect.forkScoped(source.followAccess);
       yield* syncWith(joined, withoutAccess);
       const first = yield* source.access;
@@ -373,6 +387,54 @@ it.effect(
       const after = asked.length;
       yield* syncWith(joined, withoutAccess);
       expect(asked).toHaveLength(after);
+    }).pipe(Effect.scoped),
+);
+
+it.effect(
+  "follows an administrator who gives the right to edit a group and takes it away, and asks Zotero one time for each change",
+  () =>
+    Effect.gen(function* () {
+      const inGroup = (access: LibraryAccess): OnlineAccess => ({
+        ...accessOf("edit"),
+        groups: { 7: access },
+      });
+      const { answers, asked, ports } = zoteroOf({
+        [KEY]: inGroup("group-read-only"),
+      });
+      const built = yield* setup({
+        source: "web-api",
+        key: KEY,
+        onlineAccess: ports,
+      });
+      const source = yield* serviceOf(built);
+      yield* Effect.forkScoped(source.followAccess);
+      yield* syncGroups(built, source, { 7: 1 });
+      const first = yield* source.access;
+      expect(first).toEqual({
+        kind: "known",
+        access: inGroup("group-read-only"),
+      });
+
+      const before = asked.length;
+      answers[KEY] = inGroup("edit");
+      yield* syncGroups(built, source, { 7: 2 });
+      const given = yield* source.access;
+      expect(given).toEqual({ kind: "known", access: inGroup("edit") });
+      for (let sync = 0; sync < 10; sync++)
+        yield* syncGroups(built, source, { 7: 2 });
+      expect(asked).toHaveLength(before + 1);
+
+      answers[KEY] = "offline";
+      yield* syncGroups(built, source, { 7: 3 });
+      const failed = asked.length;
+      answers[KEY] = inGroup("group-read-only");
+      yield* syncGroups(built, source, { 7: 3 });
+      const taken = yield* source.access;
+      expect(taken).toEqual({
+        kind: "known",
+        access: inGroup("group-read-only"),
+      });
+      expect(asked).toHaveLength(failed + 1);
     }).pipe(Effect.scoped),
 );
 

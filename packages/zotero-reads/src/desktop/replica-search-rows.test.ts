@@ -315,6 +315,7 @@ function writtenRows(
   const matches = {
     comment: matched(db, "comment : ledgers"),
     abstract: matched(db, 'abstract : "研究方法"'),
+    abstractWord: matched(db, "abstract : harbour"),
     note: matched(db, "note : harbour"),
     address: matched(db, "note : quay"),
     inside: insideOf(db, "arbour"),
@@ -396,6 +397,7 @@ describe.skipIf(LIBRARY === null)(
       expect(built.matches).toEqual({
         comment: [],
         abstract: ["PAPER001"],
+        abstractWord: [],
         note: ["NOTE0001"],
         address: [],
         inside: ["ANNOT001", "NOTE0001"],
@@ -422,9 +424,11 @@ describe.skipIf(LIBRARY === null)(
       expect(synced.matches).toEqual({
         comment: ["ANNOT001"],
         abstract: ["PAPER001"],
+        abstractWord: ["PAPER002"],
         note: [],
         address: [],
-        inside: ["PAPER002"],
+        // An abstract has no ends: its words match whole and by their start only.
+        inside: [],
       });
       expect(synced.unpaired).toEqual([]);
     });

@@ -771,7 +771,7 @@ export function layerWebApiSource(
         const committed =
           read._tag === "Success"
             ? read.success
-            : { libraries: [], zoteroLocale: null };
+            : { libraries: [], groupVersions: {}, zoteroLocale: null };
         return {
           state: readState(machine.state).state,
           syncing: machine.state.activity.kind === "syncing",
@@ -791,6 +791,7 @@ export function layerWebApiSource(
             rateWaitUntil: toInstant(DateTime.makeUnsafe(rateWaitUntil)),
           }),
           libraries: committed.libraries,
+          groupVersions: committed.groupVersions,
           ...(lastApply && { lastApply }),
           ...(fileProblem && { fileProblem }),
         } satisfies WebSyncStatus;
