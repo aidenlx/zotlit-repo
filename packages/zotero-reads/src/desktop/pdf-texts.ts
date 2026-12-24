@@ -245,6 +245,8 @@ export const layerPdfTexts = (initial: FileReadsConfig | null): PdfTextsLayer =>
       } | null = null;
       const events = yield* PubSub.unbounded<ChangeEvent>();
       let announced: { readonly textsRevision: number } | null = null;
+      /** An answer said that ZotLit reads no PDF, and no event told of a start since. */
+      let toldNoReading = false;
       const noQuery = yield* Latch.make(true);
       let queries = 0;
 
@@ -324,6 +326,16 @@ export const layerPdfTexts = (initial: FileReadsConfig | null): PdfTextsLayer =>
         reading === "listing" ||
         (reading !== "none" && reading.some(({ file }) => file === "unread"));
 
+      const announce = PubSub.publish(events, {
+        _tag: "citations-state-changed",
+      });
+
+      const announceReading = Effect.suspend(() => {
+        if (!toldNoReading) return Effect.void;
+        toldNoReading = false;
+        return announce;
+      });
+
       const announceSettled = Effect.suspend(() => {
         const ended =
           readsPdfs() || lastCitationSearch?.textsRevision !== textsRevision
@@ -331,9 +343,7 @@ export const layerPdfTexts = (initial: FileReadsConfig | null): PdfTextsLayer =>
             : lastCitationSearch;
         if (ended === announced) return Effect.void;
         announced = ended;
-        return ended === null
-          ? Effect.void
-          : PubSub.publish(events, { _tag: "citations-settled" });
+        return ended === null ? Effect.void : announce;
       });
 
       const citableLibrary = Effect.fnUntraced(function* (held: Store) {
@@ -836,16 +846,21 @@ export const layerPdfTexts = (initial: FileReadsConfig | null): PdfTextsLayer =>
         Scope.Scope
       > {
         const held = yield* madeStore;
-        if (held === null) return noCitations(NO_PDF_TEXT);
+        const noText = () => {
+          toldNoReading = true;
+          return noCitations(NO_PDF_TEXT);
+        };
+        if (held === null) return noText();
         const client = yield* connection.borrow;
+        const sourceID = yield* sourceIDOf(client);
         // The reading is off, and nobody read a PDF of this source, or a person deleted the texts.
         if (reading === "none") {
-          const sourceID = yield* sourceIDOf(client);
           const { searchable, unindexed } = held.counts.stored(sourceID);
-          if (searchable + unindexed === 0) return noCitations(NO_PDF_TEXT);
+          if (searchable + unindexed === 0) return noText();
         }
         // Before the papers: a search for citations that ends between the two must not make an old answer look complete.
         const updating = !citationsSettled(client);
+        if (reading === "none" && !updating) toldNoReading = true;
         const request = { papers, libraryIDs };
         const {
           found,
@@ -1078,6 +1093,7 @@ export const layerPdfTexts = (initial: FileReadsConfig | null): PdfTextsLayer =>
           if (reading === "none") reading = "listing";
           const held = yield* store;
           if (held === null) return null;
+          yield* announceReading;
           const client = yield* connection.borrow;
           const sourceID = yield* sourceIDOf(client);
           const pdfs = yield* read(client, getPdfAttachments);

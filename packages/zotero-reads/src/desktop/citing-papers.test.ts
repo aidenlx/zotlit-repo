@@ -157,6 +157,20 @@ const readAll = Effect.fnUntraced(function* (papers: readonly Citing[]) {
   );
 });
 
+/** Long enough for the search for citations in the few PDFs of a test. */
+const steps = Effect.replicateEffect(Effect.yieldNow, 200);
+
+const followEvents = Effect.gen(function* () {
+  const texts = yield* PdfTexts;
+  const events: string[] = [];
+  yield* texts.changes!.pipe(
+    Stream.runForEach(({ _tag }) => Effect.sync(() => events.push(_tag))),
+    Effect.forkScoped,
+  );
+  yield* steps;
+  return events;
+});
+
 describe.skipIf(TOKENIZER === null)("the papers that cite a paper", () => {
   const TWO_PDFS = paper(2, "2020", ["a", "b"]);
   const COPIES = [paper(3, "2021", ["c"]), paper(4, "2021", ["d", "c"])];
@@ -274,14 +288,9 @@ describe.skipIf(TOKENIZER === null)("the papers that cite a paper", () => {
     () => {
       const papers = [TWO_PDFS, OTHER];
       const [first, , last] = papers.flatMap(({ pdfs }) => pdfs);
-      const steps = Effect.replicateEffect(Effect.yieldNow, 200);
       return Effect.gen(function* () {
         const texts = yield* PdfTexts;
-        const events: string[] = [];
-        yield* texts.changes!.pipe(
-          Stream.runForEach(({ _tag }) => Effect.sync(() => events.push(_tag))),
-          Effect.forkScoped,
-        );
+        const events = yield* followEvents;
         yield* texts.library;
         yield* keepPdf(first!);
         yield* texts.progress([
@@ -303,13 +312,16 @@ describe.skipIf(TOKENIZER === null)("the papers that cite a paper", () => {
         const count = yield* settledCount(ALL);
         expect(count).toBe(2);
         yield* steps;
-        expect(events).toEqual(["citations-settled"]);
+        expect(events).toEqual(["citations-state-changed"]);
 
         const scan = { itemID: last!.itemID };
         yield* texts.progress([{ ...scan, file: "unread" }]);
         yield* texts.progress([{ ...scan, file: "read" }]);
         yield* steps;
-        expect(events).toEqual(["citations-settled", "citations-settled"]);
+        expect(events).toEqual([
+          "citations-state-changed",
+          "citations-state-changed",
+        ]);
       }).pipe(Effect.provide(layerLibrary(papers)));
     },
   );
@@ -663,6 +675,46 @@ describe.skipIf(TOKENIZER === null)("the citations that a search reads", () => {
         const reading = yield* ask("citing", [CITED]);
         expect(reading.state).toEqual({ _tag: "Ready", updating: true });
       }).pipe(Effect.provide(layerLibrary([CITES_ALL]))),
+  );
+
+  it.effect(
+    "tells of the start of the reading to those that have an answer from before it, and of one more PDF only at its end",
+    () => {
+      const [first, second] = [CITES_ALL, CITES_TOO].flatMap(
+        ({ pdfs }) => pdfs,
+      );
+      const CHANGED = "citations-state-changed";
+      return Effect.gen(function* () {
+        const texts = yield* PdfTexts;
+        const events = yield* followEvents;
+        yield* texts.stored;
+        const before = yield* ask("citing", [CITED]);
+        expect(before.state).toEqual(NO_PDF_TEXT);
+
+        yield* texts.library;
+        yield* steps;
+        expect(events).toEqual([CHANGED]);
+        const reading = yield* ask("citing", [CITED]);
+        expect(reading.state).toEqual({ _tag: "Ready", updating: true });
+
+        yield* keepPdf(first!);
+        yield* texts.progress([{ itemID: first!.itemID, file: "read" }]);
+        yield* settledCount(ALL);
+        yield* steps;
+        expect(events).toEqual([CHANGED, CHANGED]);
+        const read = yield* ask("citing", [CITED]);
+        expect(read.state).toEqual({ _tag: "Ready", updating: false });
+
+        yield* texts.library;
+        yield* texts.progress([{ itemID: second!.itemID, file: "unread" }]);
+        yield* ask("citing", [CITED]);
+        yield* keepPdf(second!);
+        yield* texts.progress([{ itemID: second!.itemID, file: "read" }]);
+        yield* settledCount(ALL);
+        yield* steps;
+        expect(events).toEqual([CHANGED, CHANGED, CHANGED]);
+      }).pipe(Effect.provide(layerLibrary([CITES_ALL, CITES_TOO])));
+    },
   );
 
   it.effect(

@@ -3,7 +3,7 @@ import * as Atom from "effect/reactivity/Atom";
 
 import { held } from "@zotlit/obsidian-kit/view-atoms.ts";
 
-import { changed, citationsSettled, searchIndex } from "./events.ts";
+import { changed, citationsStateChanged, searchIndex } from "./events.ts";
 import type { ZoteroReadsState } from "./service.ts";
 import { ZoteroReads, readsReadable, readsUnavailable } from "./service.ts";
 
@@ -46,7 +46,7 @@ export const citationsRevisionAtom: Atom.Atom<number> = held(
     Effect.gen(function* () {
       const zoteroReads = yield* ZoteroReads;
       return Stream.scan(
-        citationsSettled(zoteroReads),
+        citationsStateChanged(zoteroReads),
         () => 0,
         (revision) => revision + 1,
       );
