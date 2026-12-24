@@ -2150,7 +2150,7 @@
   "settings_mcp_name": "Local MCP server",
   "settings_mcp_desc": "Let AI programs on this computer search your Zotero library and read the text of your PDFs.",
   "settings_mcp_enabled_name": "Allow AI programs to search and read",
-  "settings_mcp_enabled_desc": "Programs such as Claude Code connect with the server URL and the access token below. They can read your library, including the text of your PDFs, but can't change it. ZotLit answers only the program that asks, and sends nothing to anyone else. The program can send what it reads to its AI provider. If your plugin settings sync to another computer, ZotLit starts a server there too, with its own access token.",
+  "settings_mcp_enabled_desc": "Programs such as Claude Code connect with the server URL and the access token below. They can read your library, including the text of your PDFs, but can't change it. ZotLit answers only the program that asks, and sends these answers to no one else. The program can send what it reads to its AI provider. If your plugin settings sync to another computer, ZotLit starts a server there too, with its own access token.",
   "settings_mcp_port_name": "Port",
   "settings_mcp_port_desc": "Two vaults that are open at the same time need different ports.",
   "settings_mcp_port_error": "Enter a whole number from 1024 to 65535.",

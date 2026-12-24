@@ -1520,7 +1520,7 @@
   "settings_mcp_name": "本地 MCP 服务器",
   "settings_mcp_desc": "让这台电脑上的 AI 程序搜索你的 Zotero 文库，并读取 PDF 的正文。",
   "settings_mcp_enabled_name": "允许 AI 程序搜索和读取",
-  "settings_mcp_enabled_desc": "Claude Code 等程序使用下方的服务器地址和访问令牌连接。它们可以读取你的文库，包括 PDF 的正文，但无法修改。ZotLit 只回答发出请求的程序，不会把任何内容发给其他人。程序可能会将读取的内容发送给它的 AI 服务商。如果插件设置同步到另一台电脑，ZotLit 也会在那里启动服务器，并使用单独的访问令牌。",
+  "settings_mcp_enabled_desc": "Claude Code 等程序使用下方的服务器地址和访问令牌连接。它们可以读取你的文库，包括 PDF 的正文，但无法修改。ZotLit 只回答发出请求的程序，不会把这些回答发给其他人。程序可能会将读取的内容发送给它的 AI 服务商。如果插件设置同步到另一台电脑，ZotLit 也会在那里启动服务器，并使用单独的访问令牌。",
   "settings_mcp_port_name": "端口",
   "settings_mcp_port_desc": "同时打开的两个仓库需要使用不同的端口。",
   "settings_mcp_port_error": "请输入 1024 到 65535 之间的整数。",
