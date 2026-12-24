@@ -225,6 +225,13 @@ export async function run(): Promise<CropReport> {
   const fetches: string[] = [];
   using engine = createPdfEngine({
     idPrefix: "zotlit",
+    platform: {
+      isIosApp: false,
+      isAndroidApp: false,
+      isMacOS: false,
+      isWin: false,
+      isLinux: true,
+    },
     fetchData: async (kind, filename) => {
       fetches.push(`${kind}:${filename}`);
       throw new Error(`No PDF.js ${kind} file ${filename} in the crop trial`);

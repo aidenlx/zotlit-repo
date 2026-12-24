@@ -1,5 +1,5 @@
 import { createPdfEngine } from "#/core/index.ts";
-import { testFetchData } from "#test/data.ts";
+import { TEST_PLATFORM, testFetchData } from "#test/data.ts";
 import { layoutPdf } from "#test/layout-pdf.ts";
 
 export interface RoundTrips {
@@ -26,7 +26,11 @@ export async function run(): Promise<RoundTrips> {
   const asked: number[] = [];
   let inFlight = 0;
   let together = false;
-  using engine = createPdfEngine({ idPrefix: "r", fetchData: testFetchData });
+  using engine = createPdfEngine({
+    idPrefix: "r",
+    platform: TEST_PLATFORM,
+    fetchData: testFetchData,
+  });
   await using document = await engine.load({
     kind: "ranged",
     key: "front.pdf",

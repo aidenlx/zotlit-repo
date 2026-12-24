@@ -2,7 +2,7 @@ import type { PdfEngine } from "#/core/index.ts";
 import type { FixturePdf } from "#test/fixtures.ts";
 
 import { createPdfEngine } from "#/core/index.ts";
-import { fetchRequests, testFetchData } from "#test/data.ts";
+import { fetchRequests, TEST_PLATFORM, testFetchData } from "#test/data.ts";
 import { fixturePdf } from "#test/fixtures.ts";
 
 export interface DocumentReport {
@@ -51,7 +51,11 @@ function summary(chars: readonly (readonly unknown[])[]): TextSummary {
 }
 
 export async function run(): Promise<DocumentReport> {
-  using engine = createPdfEngine({ idPrefix: "zpr", fetchData: testFetchData });
+  using engine = createPdfEngine({
+    idPrefix: "zpr",
+    platform: TEST_PLATFORM,
+    fetchData: testFetchData,
+  });
   const form = await textOf(engine, "pdf-reader/mock-form.pdf");
   await using direct = await textOf(engine, "pdf-reader/mock-direct.pdf");
   const cached = (await form.loaded.textContent(0)) === form.content;

@@ -1,7 +1,7 @@
 import type { PdfEngineOptions } from "#/core/index.ts";
 
 import { createPdfEngine } from "#/core/index.ts";
-import { inlineBytes, testFetchData } from "#test/data.ts";
+import { inlineBytes, TEST_PLATFORM, testFetchData } from "#test/data.ts";
 import { fixturePdf } from "#test/fixtures.ts";
 
 const obsidianFonts = import.meta.glob<string>(
@@ -98,10 +98,12 @@ export async function run(): Promise<StandardFontsReport> {
   const obsidian: string[] = [];
   const forked = await paint({
     idPrefix: "fork",
+    platform: TEST_PLATFORM,
     fetchData: logged(fork, testFetchData),
   });
   const reused = await paint({
     idPrefix: "obsidian",
+    platform: TEST_PLATFORM,
     fetchData: logged(obsidian, (kind, filename) =>
       kind === "standard-font"
         ? obsidianFont(filename)

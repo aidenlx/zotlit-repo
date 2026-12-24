@@ -5,7 +5,7 @@ import type { Inflation } from "#test/inflate.ts";
 import { Redacted, Schema } from "effect";
 
 import { createPdfEngine, PdfLoadError } from "#/core/index.ts";
-import { testFetchData } from "#test/data.ts";
+import { TEST_PLATFORM, testFetchData } from "#test/data.ts";
 import { fixturePdf } from "#test/fixtures.ts";
 import { inflateSpy, inflations } from "#test/inflate.ts";
 import { observeFor } from "#test/reader.ts";
@@ -123,6 +123,7 @@ async function outcome(load: Promise<unknown>): Promise<string> {
 async function failures(records: string[]): Promise<Record<string, string>> {
   using engine = createPdfEngine({
     idPrefix: "f",
+    platform: TEST_PLATFORM,
     fetchData: testFetchData,
     log: ({ level, message }) => {
       records.push(`${level} ${message}`);
@@ -219,7 +220,11 @@ function countWorkers(): {
 
 async function idleWorker(): Promise<IdleWorker> {
   using workers = countWorkers();
-  using engine = createPdfEngine({ idPrefix: "i", fetchData: testFetchData });
+  using engine = createPdfEngine({
+    idPrefix: "i",
+    platform: TEST_PLATFORM,
+    fetchData: testFetchData,
+  });
   const name = "sandve-2013/sandve-2013.pdf";
   await (await engine.load(source(name)))[Symbol.asyncDispose]();
   await (await engine.load(source(name)))[Symbol.asyncDispose]();
@@ -250,7 +255,11 @@ async function idleWorker(): Promise<IdleWorker> {
 }
 
 async function concurrentFirstLoads() {
-  using engine = createPdfEngine({ idPrefix: "w", fetchData: testFetchData });
+  using engine = createPdfEngine({
+    idPrefix: "w",
+    platform: TEST_PLATFORM,
+    fetchData: testFetchData,
+  });
   using workers = countWorkers();
   const before = inflations.started;
   const loaded = await Promise.all([
@@ -262,7 +271,11 @@ async function concurrentFirstLoads() {
 }
 
 async function disposedDuringRead(): Promise<string> {
-  using engine = createPdfEngine({ idPrefix: "r", fetchData: testFetchData });
+  using engine = createPdfEngine({
+    idPrefix: "r",
+    platform: TEST_PLATFORM,
+    fetchData: testFetchData,
+  });
   const reading = Promise.withResolvers<void>();
   const bytes = Promise.withResolvers<Uint8Array>();
   const load = engine.load({
@@ -280,7 +293,11 @@ async function disposedDuringRead(): Promise<string> {
 }
 
 async function disposedDuringLoad(): Promise<string> {
-  using engine = createPdfEngine({ idPrefix: "l", fetchData: testFetchData });
+  using engine = createPdfEngine({
+    idPrefix: "l",
+    platform: TEST_PLATFORM,
+    fetchData: testFetchData,
+  });
   using _posts = watchPosts((action) => {
     if (action === "Ready") queueMicrotask(() => engine[Symbol.dispose]());
   });
@@ -288,7 +305,11 @@ async function disposedDuringLoad(): Promise<string> {
 }
 
 async function abortedDuringLoad() {
-  using engine = createPdfEngine({ idPrefix: "c", fetchData: testFetchData });
+  using engine = createPdfEngine({
+    idPrefix: "c",
+    platform: TEST_PLATFORM,
+    fetchData: testFetchData,
+  });
   const aborted = new AbortController();
   const actions: unknown[] = [];
   using _posts = watchPosts((action) => {
@@ -308,7 +329,11 @@ async function abortedDuringLoad() {
 }
 
 async function currentAfterDispose(): Promise<boolean> {
-  using engine = createPdfEngine({ idPrefix: "d", fetchData: testFetchData });
+  using engine = createPdfEngine({
+    idPrefix: "d",
+    platform: TEST_PLATFORM,
+    fetchData: testFetchData,
+  });
   const loaded = await engine.load(source("sandve-2013/sandve-2013.pdf"));
   engine[Symbol.dispose]();
   return loaded.current();
@@ -316,8 +341,16 @@ async function currentAfterDispose(): Promise<boolean> {
 
 export async function run(): Promise<EngineReport> {
   using _spy = inflateSpy;
-  using a = createPdfEngine({ idPrefix: "a", fetchData: testFetchData });
-  using b = createPdfEngine({ idPrefix: "b", fetchData: testFetchData });
+  using a = createPdfEngine({
+    idPrefix: "a",
+    platform: TEST_PLATFORM,
+    fetchData: testFetchData,
+  });
+  using b = createPdfEngine({
+    idPrefix: "b",
+    platform: TEST_PLATFORM,
+    fetchData: testFetchData,
+  });
   const inflatesAtPluginLoad = inflations.started;
   const before = families();
   await using _first = await render(a, "sandve-2013/sandve-2013.pdf");

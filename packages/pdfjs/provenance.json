@@ -1,8 +1,8 @@
 {
   "fork": "https://github.com/aidenlx/pdf.js-zotlit",
-  "branch": "zotlit/text-record-facts",
-  "tag": "v6.5.438-zotlit.7",
-  "commit": "40639d57949b67640491da82e8214fbf9ee0d00f",
+  "branch": "zotlit/host-platform",
+  "tag": "v6.5.438-zotlit.8",
+  "commit": "2b4bcab15ee6bff94c0adc6e5823fd4e17bbaad6",
   "upstreamTag": "v6.5.438",
   "patches": [
     {
@@ -44,6 +44,10 @@
     {
       "sha": "40639d57949b67640491da82e8214fbf9ee0d00f",
       "subject": "Remove the fill color from per-glyph chars"
+    },
+    {
+      "sha": "2b4bcab15ee6bff94c0adc6e5823fd4e17bbaad6",
+      "subject": "Take the platform from the host in the ZotLit build"
     }
   ],
   "modifiedFiles": [
@@ -51,21 +55,26 @@
     "src/core/catalog.js",
     "src/core/document.js",
     "src/core/evaluator.js",
+    "src/core/image_utils.js",
     "src/core/worker.js",
     "src/display/api.js",
     "src/display/canvas.js",
     "src/display/renderer_worker.js",
     "src/display/renderer_worker_proxy.js",
     "src/pdf.js",
+    "src/shared/util.js",
     "test/benchmarks/vitest.config.mjs",
     "test/pdfs/.gitignore",
     "test/pdfs/zotlit_chars_forms.pdf",
     "test/pdfs/zotlit_chars_vertical.pdf",
     "test/unit/api_spec.js",
+    "web/app_options.js",
     "web/pdf_page_view.js",
+    "web/pdf_scripting_manager.js",
     "web/pdf_viewer.component.js",
-    "web/pdf_viewer.js"
+    "web/pdf_viewer.js",
+    "web/text_layer_builder.js"
   ],
   "buildCommand": "npx gulp zotlit-dist",
-  "vendoredAt": "2026-12-23T15:02:11Z"
+  "vendoredAt": "2026-12-24T04:36:10Z"
 }
