@@ -730,11 +730,13 @@ export interface ReaderSurfacesOptions {
   /** The reader's scroller of pages; the view's container by default. */
   pagesEl?: () => HTMLElement | null;
   readerSelection?: ReaderTextSelection | null;
+  nextPage?: OverlayPageView;
 }
 
 export function readerSurfaces({
   containerEl,
   page,
+  nextPage,
   records,
   capability = { kind: "writable" },
   annotations,
@@ -798,7 +800,11 @@ export function readerSurfaces({
     containerEl,
     popup,
     attachmentKey: "RGRPDF24",
-    pages: () => [{ pageIndex: 0, view: page }],
+    pages: () =>
+      [page, ...(nextPage ? [nextPage] : [])].map((view, pageIndex) => ({
+        pageIndex,
+        view,
+      })),
     records: () => held,
     structure: typeof structure === "function" ? structure : () => structure,
     repaint: vi.fn(),

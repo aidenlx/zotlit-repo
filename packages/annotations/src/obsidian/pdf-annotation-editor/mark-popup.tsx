@@ -364,17 +364,35 @@ function PopupCommentBody({
   }
 }
 
+export interface PopupAnchor extends Point {
+  readonly clearTop?: number;
+}
+
 export interface MarkPopupDeps {
   parent: HoverParent;
-  anchor: Point;
+  anchor: PopupAnchor;
   doc: () => Document;
   render: (content: HTMLElement) => ReactNode | undefined;
   onHide?: () => void;
 }
 
 const EDGE_GAP = 4;
-/** From the anchor to a popover that Obsidian puts above it. */
+/** From the anchor to a popover that Obsidian puts above or below it. */
 const MARK_GAP = 20;
+
+export function topAroundText(
+  text: Required<PopupAnchor>,
+  height: number,
+  free: { readonly start: number; readonly end: number },
+): number {
+  const below = Math.min(text.y + MARK_GAP, free.end - height);
+  if (below >= text.y) return below;
+  const highest = Math.min(text.clearTop - MARK_GAP, free.end) - height;
+  const above = Math.max(highest, free.start);
+  if (above + height <= text.clearTop) return above;
+  const middle = (free.start + free.end - height) / 2;
+  return Math.max(free.start, middle);
+}
 
 function pixels(length: string): number {
   const value = Number.parseFloat(length);
@@ -395,7 +413,7 @@ export class MarkPopup extends HoverPopover {
   readonly #root: Root;
   readonly #render;
   readonly #doc;
-  #anchor: Point;
+  #anchor: PopupAnchor;
   #dockedAtBottom = false;
   #mounted = true;
   #rendering = false;
@@ -428,7 +446,7 @@ export class MarkPopup extends HoverPopover {
     if (this.#mounted) this.position();
   }
 
-  retarget(anchor: Point): void {
+  retarget(anchor: PopupAnchor): void {
     this.#anchor = anchor;
     this.#dockedAtBottom = false;
     this.position();
@@ -474,7 +492,7 @@ export class MarkPopup extends HoverPopover {
     }
     this.staticPos = { x: x - this.hoverEl.offsetWidth / 2, y };
     super.position();
-    this.#clearCovered(y);
+    this.#clearCovered();
     for (const { element, top } of scrolled) element.scrollTop = top;
     this.#watchResize();
   }
@@ -483,17 +501,30 @@ export class MarkPopup extends HoverPopover {
    * Obsidian fits a popover to the window. It does not count its own bottom bar
    * on a phone, and on iOS it does not count the keyboard.
    */
-  #clearCovered(y: number): void {
+  #clearCovered(): void {
     const { hoverEl } = this;
+    const { x, y, clearTop } = this.#anchor;
     const win = windowOf(hoverEl);
     const style = win.getComputedStyle(hoverEl);
-    const inset = (side: "top" | "bottom") =>
+    const inset = (side: "top" | "bottom" | "header") =>
       pixels(style.getPropertyValue(`--zt-mark-popup-inset-${side}`));
     const start = inset("top") + EDGE_GAP;
     const end =
       win.innerHeight -
       Math.max(inset("bottom"), keyboardHeight(hoverEl.doc)) -
       EDGE_GAP;
+    if (clearTop !== undefined && !this.#dockedAtBottom) {
+      const top = topAroundText({ x, y, clearTop }, hoverEl.scrollHeight, {
+        start: Math.max(start, inset("header") + EDGE_GAP),
+        end,
+      });
+      hoverEl.setCssProps({
+        top: `${top}px`,
+        bottom: "",
+        "max-height": `${end - top}px`,
+      });
+      return;
+    }
     const { top, bottom } = hoverEl.getBoundingClientRect();
     if (!this.#dockedAtBottom && bottom <= end) return;
     const above = Math.min(this.#dockedAtBottom ? end : y - MARK_GAP, end);
