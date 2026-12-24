@@ -1,0 +1,21 @@
+import type { FilterTree } from "@zotlit/filter-expression";
+import { topLevelParts } from "@zotlit/filter-expression";
+import {
+  filterFields,
+  parseAnyOf,
+} from "@zotlit/template-workbench/core/filter-fields/index.ts";
+
+import type { QueryFileDataset } from "./query-file.ts";
+
+/** The rows of the conditions of a search, from the `filter` of its answer. A person can read and change each row in the Filter popover. */
+export function searchRows(
+  filter: string | null,
+  dataset: QueryFileDataset,
+): readonly FilterTree[] {
+  if (filter === null) return [];
+  const fields = filterFields(dataset, { search: true });
+  return topLevelParts(filter).map((part) => {
+    const or = parseAnyOf(part, fields);
+    return or === null ? part : { or };
+  });
+}

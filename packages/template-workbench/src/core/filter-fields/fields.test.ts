@@ -6,6 +6,7 @@ import {
   filterOperators,
   formatFilterRow,
   freshFilterRow,
+  parseAnyOf,
   parseFilterRow,
   rowOperators,
   withHeldChoice,
@@ -580,6 +581,25 @@ describe("the short forms of the search as rows", () => {
     ]);
     expect(withHeldChoice(colors, "red")).toEqual(colors);
     expect(withHeldChoice(colors, "")).toEqual(colors);
+  });
+
+  it.each([
+    [
+      "(date.year == 2014 || (date.year >= 2016 && date.year <= 2018) || date.year >= 2020)",
+      [
+        "date.year == 2014",
+        "(date.year >= 2016 && date.year <= 2018)",
+        "date.year >= 2020",
+      ],
+    ],
+    ["(date.year == 2014 || date.year == 2016)", null],
+    ['(match.colorName == "red" || match.color == "#ff6666")', null],
+    ["(date.year == 2014 || date.year + 1 == 2016)", null],
+    ["date.year == 2014", null],
+  ])("reads the rows of the or %s as %j", (text, rows) => {
+    expect(parseAnyOf(text, filterFields("items", { search: true }))).toEqual(
+      rows,
+    );
   });
 
   it("reads a span of years with no parentheses as the between row, and writes it in parentheses", () => {
