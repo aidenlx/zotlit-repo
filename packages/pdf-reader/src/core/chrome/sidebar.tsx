@@ -268,8 +268,9 @@ function parents(path: string): string[] {
 }
 
 function Outline(): JSX.Element | null {
-  const { actions, outline, reveal, state, registry } = useChrome();
-  const nodes = useAtomValue(outline);
+  const { host, actions, outline, reveal, state, registry } = useChrome();
+  const shown = useAtomValue(outline);
+  const nodes = "items" in shown ? shown.items : null;
   const revealed = useAtomValue(reveal);
   const [expanded, setExpanded] = useState<ReadonlySet<string>>(new Set());
   const [active, setActive] = useState<string | null>(null);
@@ -301,28 +302,35 @@ function Outline(): JSX.Element | null {
   }, [actions, nodes, registry, reveal, revealed, state]);
   if (!nodes) return null;
   return (
-    <ul
+    <div
       data-zpr-part="outline"
       className="zpr:min-h-0 zpr:flex-1 zpr:overflow-y-auto zpr:p-2"
     >
-      {nodes.map((node, index) => (
-        <OutlineItem
-          key={String(index)}
-          node={node}
-          path={String(index)}
-          active={active}
-          expanded={expanded}
-          onActivate={setActive}
-          onToggle={(path) =>
-            setExpanded((before) => {
-              const next = new Set(before);
-              if (!next.delete(path)) next.add(path);
-              return next;
-            })
-          }
-        />
-      ))}
-    </ul>
+      {shown.kind === "offered" && (
+        <p className="zpr:px-1 zpr:pb-2 zpr:text-xs zpr:text-muted">
+          {host.t("pdf_reader_outline_from_text")}
+        </p>
+      )}
+      <ul>
+        {nodes.map((node, index) => (
+          <OutlineItem
+            key={String(index)}
+            node={node}
+            path={String(index)}
+            active={active}
+            expanded={expanded}
+            onActivate={setActive}
+            onToggle={(path) =>
+              setExpanded((before) => {
+                const next = new Set(before);
+                if (!next.delete(path)) next.add(path);
+                return next;
+              })
+            }
+          />
+        ))}
+      </ul>
+    </div>
   );
 }
 

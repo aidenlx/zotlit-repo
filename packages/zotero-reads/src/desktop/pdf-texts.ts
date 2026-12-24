@@ -1,7 +1,9 @@
 import type {
   DbUnavailable,
   FileReadsConfig,
+  GeneratedPdfOutline,
   LibraryPdf,
+  PdfOutlineModel,
   PdfPagesRequest,
   PdfTextFacts,
   PdfTextFile,
@@ -26,13 +28,19 @@ import { deflateRawSync, inflateRawSync } from "node:zlib";
 
 import type { ZoteroDatabase, ZoteroWriteDatabase } from "@zotlit/db";
 import {
+  getAttachmentByKey,
   getPagesOfPapers,
   getPapersOfHits,
   getPdfAttachments,
   getPdfsOfPapers,
+  resolveIndexedKeyLibraries,
 } from "@zotlit/db";
 import { connectClient } from "@zotlit/db/client/node";
-import type { CitableLibrary, PageMarks } from "@zotlit/db/pdf-text";
+import type {
+  CitableLibrary,
+  PageMarks,
+  StoredText,
+} from "@zotlit/db/pdf-text";
 import {
   countSearchablePdfs,
   deletePdfTexts,
@@ -50,6 +58,7 @@ import {
   settleCitations,
   storedLabels,
   storedOutline,
+  storedRecord,
   storedText,
   textsOfPart,
 } from "@zotlit/db/pdf-text";
@@ -68,6 +77,9 @@ import type {
   UnitMarks,
 } from "@zotlit/item-query";
 import { foundNothing } from "@zotlit/item-query";
+import type { OutlineModel } from "@zotlit/pdf-outline";
+import { generateOutline, loadOutlineModel } from "@zotlit/pdf-outline";
+import { monotonicMillis } from "@zotlit/plugin-kernel/worker/effect-clock.ts";
 import { withLogCategory } from "@zotlit/plugin-kernel/worker/effect-log-category.ts";
 import { failureFacts } from "@zotlit/shared/log-text";
 
@@ -95,6 +107,8 @@ const inflate = (data: Uint8Array): string =>
 interface Store {
   readonly sqlite: DatabaseSync;
   readonly db: ZoteroWriteDatabase;
+  /** By the ID of the text. An ID never gets another text. */
+  readonly outlines: Map<number, GeneratedPdfOutline>;
 }
 
 function openStore(config: FileReadsConfig): Store | null {
@@ -110,7 +124,7 @@ function openStore(config: FileReadsConfig): Store | null {
     sqlite.exec(PRAGMAS);
     const db = connectClient(sqlite);
     openPdfTextStore(db, searchIndex.version);
-    return { sqlite, db };
+    return { sqlite, db, outlines: new Map() };
   } catch (cause) {
     sqlite.close();
     throw cause;
@@ -123,6 +137,29 @@ const storeBytes = (path: string): number =>
       sum + (statSync(path + suffix, { throwIfNoEntry: false })?.size ?? 0),
     0,
   );
+
+function* outlineSteps(
+  db: ZoteroDatabase,
+  text: StoredText,
+  model: OutlineModel,
+): Generator<void, GeneratedPdfOutline> {
+  const record = yield* storedRecord(db, text, inflate);
+  const entries = yield* generateOutline(record, model);
+  return { _tag: "Generated", entries };
+}
+
+/** A browser can add 4 ms to each wait between two turns, and a book has thousands of steps. */
+const OUTLINE_TURN_MS = 16;
+
+function turnOf<A>(
+  steps: Generator<void, A>,
+  now: () => number,
+): IteratorResult<void, A> {
+  const end = now() + OUTLINE_TURN_MS;
+  let step = steps.next();
+  while (!step.done && now() < end) step = steps.next();
+  return step;
+}
 
 /** "listing": the reading of the PDFs has no count yet. */
 type Reading = "none" | "listing" | PdfTextProgress;
@@ -157,6 +194,8 @@ export const layerPdfTexts = (initial: FileReadsConfig | null): PdfTextsLayer =>
       const connection = yield* Connection;
       const scope = yield* Scope.Scope;
       const indexing = yield* Semaphore.make(1);
+      const outlining = yield* Semaphore.make(1);
+      let outlineModel: OutlineModel | null = null;
       let config = initial;
       let opened: Store | null = null;
       let reading: Reading = "none";
@@ -429,6 +468,48 @@ export const layerPdfTexts = (initial: FileReadsConfig | null): PdfTextsLayer =>
         );
       });
 
+      const attachmentIDOf = Effect.fnUntraced(function* (
+        attachmentKey: string,
+      ) {
+        const client = yield* connection.borrow;
+        return yield* read(client, (c) => {
+          const [target] = resolveIndexedKeyLibraries(c, [attachmentKey]);
+          return target
+            ? getAttachmentByKey(c, target.key, target.libraryID)?.itemID
+            : undefined;
+        });
+      }, Effect.scoped);
+
+      const generatedOutline = Effect.fnUntraced(function* (
+        attachmentKey: string,
+      ): Effect.fn.Return<GeneratedPdfOutline, DbUnavailable> {
+        const itemID = yield* attachmentIDOf(attachmentKey);
+        const found = itemID === undefined ? null : yield* heldText(itemID);
+        if (found === null) return { _tag: "Unread" };
+        const { held, text } = found;
+        const known = held.outlines.get(text.textID);
+        if (known !== undefined) return known;
+        const own = yield* onStore(held, (db) =>
+          storedOutline(db, text, inflate),
+        );
+        let answer: GeneratedPdfOutline;
+        if (own.length > 0) answer = { _tag: "OwnOutline" };
+        else if (text.textPages === 0)
+          answer = { _tag: "Generated", entries: [] };
+        else if (outlineModel === null) return { _tag: "ModelNeeded" };
+        else {
+          const steps = outlineSteps(held.db, text, outlineModel);
+          const clock = yield* Clock.Clock;
+          const now = monotonicMillis(clock);
+          const turn = onStore(held, () => turnOf(steps, now));
+          let step = yield* turn;
+          while (!step.done) step = yield* turn;
+          answer = step.value;
+        }
+        held.outlines.set(text.textID, answer);
+        return answer;
+      }, outlining.withPermits(1));
+
       const pageTexts = Effect.fnUntraced(function* ({
         itemID,
         first,
@@ -567,6 +648,15 @@ export const layerPdfTexts = (initial: FileReadsConfig | null): PdfTextsLayer =>
         ),
         facts: Effect.fn("PdfTexts.facts")(facts),
         outline: Effect.fn("PdfTexts.outline")(outline),
+        generatedOutline: Effect.fn("PdfTexts.generatedOutline")(
+          generatedOutline,
+        ),
+        loadOutlineModel: Effect.fn("PdfTexts.loadOutlineModel")(
+          (model: PdfOutlineModel) =>
+            Effect.sync(() => {
+              outlineModel = loadOutlineModel(model);
+            }),
+        ),
         pageTexts: Effect.fn("PdfTexts.pageTexts")(pageTexts),
         configure: Effect.fn("PdfTexts.configure")(function* (
           next: ReadsConfig,
