@@ -72,20 +72,39 @@ function edgeLines(lines: readonly Line[]): ReadonlySet<Line> {
 export const edgeTexts = (page: PageFacts): string[] =>
   Array.from(edgeLines(linesOf(page)), ({ text }) => text);
 
+const textWithoutNumbers = (text: string): string =>
+  text
+    .normalize("NFKC")
+    .toLowerCase()
+    .replace(/[\d\s\p{P}ivxlc]*$/u, "")
+    .replace(/^[\d\s\p{P}]*/u, "")
+    .replaceAll(/\d+/gu, "#")
+    .replaceAll(/\s+/gu, "");
+
+const ANY_NUMBER = "any number";
+
+interface EdgeText {
+  readonly text: string;
+  readonly numberKeys: readonly (readonly [
+    sameNumber: string,
+    samePageOffset: string,
+  ])[];
+}
+
 const DOI = /\b10\.\d{4,9}\/\S*[^\s\p{P}]/u;
 
-function keyOfRunningHead(text: string): string {
-  const doi = DOI.exec(text)?.[0] ?? "";
-  return (
-    text
-      .replace(doi, "")
-      .normalize("NFKC")
-      .toLowerCase()
-      .replace(/[\d\s\p{P}ivxlc]*$/u, "")
-      .replace(/^[\d\s\p{P}]*/u, "")
-      .replaceAll(/\d+/gu, "#")
-      .replaceAll(/\s+/gu, "") + doi
-  );
+function edgeTextOf(line: string, page: number): EdgeText {
+  const doi = DOI.exec(line)?.[0] ?? "";
+  const rest = line.replace(doi, "");
+  const text = textWithoutNumbers(rest) + doi;
+  const numbers = rest.normalize("NFKC").match(/\d+/gu) ?? [];
+  return {
+    text,
+    numberKeys: numbers.map((number) => [
+      `same ${number}`,
+      `page offset ${Number(number) - page}`,
+    ]),
+  };
 }
 
 /** A decimal number is a value or the end of a DOI, not a page number. */
@@ -95,28 +114,42 @@ const PAGE_NUMBER = /^(?!.*\d\.\d)[\s\divxlcIVXLC.\-–—•·]+$/u;
 function* furnitureOf(
   linesOfPages: readonly (readonly Line[])[],
 ): Generator<void, number[][]> {
-  const pagesOf = new Map<string, number>();
-  const headsOfPages = yield* mapInSteps(linesOfPages, (lines) => {
-    const heads = new Map(
+  const pagesOfTexts = new Map<string, Map<string, number>>();
+  const edgesOfPages = yield* mapInSteps(linesOfPages, (lines, page) => {
+    const edges = new Map(
       Array.from(edgeLines(lines), (line) => [
         line,
-        keyOfRunningHead(line.text),
+        edgeTextOf(line.text, page),
       ]),
     );
-    for (const head of new Set(heads.values()))
-      if (head.length >= RUNNING_HEAD.minCharacters)
-        pagesOf.set(head, (pagesOf.get(head) ?? 0) + 1);
-    return heads;
+    const edgesOfTexts = Map.groupBy(edges.values(), ({ text }) => text);
+    for (const [text, sameText] of edgesOfTexts) {
+      if (text.length < RUNNING_HEAD.minCharacters) continue;
+      const pagesOf = pagesOfTexts.get(text) ?? new Map<string, number>();
+      pagesOfTexts.set(text, pagesOf);
+      const keys = sameText.flatMap(({ numberKeys }) => numberKeys.flat());
+      for (const key of new Set([ANY_NUMBER, ...keys]))
+        pagesOf.set(key, (pagesOf.get(key) ?? 0) + 1);
+    }
+    return edges;
   });
   const enough = Math.max(
     RUNNING_HEAD.minPages,
     Math.ceil(RUNNING_HEAD.minPageShare * linesOfPages.length),
   );
+  const isRunningHead = ({ text, numberKeys }: EdgeText) => {
+    const pagesOf = pagesOfTexts.get(text);
+    const isRepeated = (key: string) => (pagesOf?.get(key) ?? 0) >= enough;
+    return (
+      isRepeated(ANY_NUMBER) &&
+      numberKeys.every((keys) => keys.some(isRepeated))
+    );
+  };
   return linesOfPages.map((lines, page) =>
     lines.flatMap((line, at) => {
-      const head = headsOfPages[page]!.get(line);
-      return head !== undefined &&
-        ((pagesOf.get(head) ?? 0) >= enough || PAGE_NUMBER.test(line.text))
+      const edge = edgesOfPages[page]!.get(line);
+      return edge !== undefined &&
+        (PAGE_NUMBER.test(line.text) || isRunningHead(edge))
         ? [at]
         : [];
     }),
