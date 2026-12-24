@@ -45,7 +45,7 @@ export function osOf(
   return "linux";
 }
 
-const WEBVIEW_VERSION = regex("Chrome/(?<version>\\d+)");
+const WEBVIEW_IN_USER_AGENT = regex("Chrome/(?<version>\\d+)");
 
 const ownFacts = {
   get os(): OperatingSystem {
@@ -57,7 +57,9 @@ const ownFacts = {
     return (await device?.getInfo())?.osVersion ?? null;
   },
   androidWebViewVersion(): string | null {
-    return WEBVIEW_VERSION.exec(navigator.userAgent)?.groups.version ?? null;
+    return (
+      WEBVIEW_IN_USER_AGENT.exec(navigator.userAgent)?.groups.version ?? null
+    );
   },
   userAgentForSupport: (): string => navigator.userAgent,
   inAppBrowser: (page: AppPage): InAppBrowser | undefined =>
