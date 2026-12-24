@@ -44,7 +44,10 @@ import type {
 
 import { inTextEntry, isEditGesture } from "./capability-affordance.ts";
 import { annotationColorMenu } from "./color-menu.ts";
-import type { CreatePopupAction } from "./create-popup.tsx";
+import type {
+  CreatePopupAction,
+  CreatePopupRowInput,
+} from "./create-popup.tsx";
 import { CreateMarkPopup, createPopupRow } from "./create-popup.tsx";
 import type {
   CreationToolbarControl,
@@ -87,9 +90,9 @@ import {
 import type {
   AnchorAt,
   Floating,
+  HighlightDraft,
   PendingStroke,
   ReaderSurfaceState,
-  SelectionDraft,
   TextDraft,
 } from "./reader-surface-state.ts";
 import {
@@ -98,24 +101,28 @@ import {
   arm,
   beginCapture,
   cancelCapture,
+  cancelDraft,
   captureSelection,
   clearFloating,
-  dropComment,
+  draftRefused,
+  draftSaved,
   dropPendingStroke,
   dropTextDraft,
   endCapture,
   finishTextDraft,
   hasWords,
+  leaveAll,
   moveCapture,
   openTextDraft,
+  pressTool,
   refitTextDraft,
   selectCapture,
   selectCreateRowInput,
   setCommenting,
-  setInFlight,
   selectTextDraft,
   settlePendingStroke,
   settleTextDraft,
+  takeSaves,
   textDraftPosition,
   toggleMarks,
   typeComment,
@@ -156,7 +163,6 @@ import {
   gestureOf,
   isClickTool,
   isSelectionTool,
-  selectionToolOf,
 } from "./tools.ts";
 
 import {
@@ -178,6 +184,7 @@ interface Press {
   readonly client: Point;
   readonly mode: PointerMode;
   readonly extend: boolean;
+  readonly onSelection: boolean;
 }
 
 interface ReadSelection {
@@ -288,6 +295,11 @@ const CREATE_EFFECTS: Record<
   ink: { foreground: false, disarm: false },
 };
 
+const isForeground = (
+  type: MarkTool,
+  { background = false }: Pick<CreateOptions, "background">,
+): boolean => CREATE_EFFECTS[type].foreground && !background;
+
 export interface MarkCreationDeps {
   app: App;
   containerEl: HTMLElement;
@@ -322,8 +334,7 @@ export interface MarkCreationDeps {
 export class MarkCreation implements CreationGestures, Disposable {
   readonly #deps;
   readonly #surfaces = new DisposableStack();
-  #writing = false;
-  #creating: WriteRun | null = null;
+  #foregroundCreate: WriteRun | null = null;
   #settling: WriteRun | null = null;
   #gesture = 0;
   #press: Press | null = null;
@@ -341,21 +352,9 @@ export class MarkCreation implements CreationGestures, Disposable {
   constructor(deps: MarkCreationDeps) {
     this.#deps = deps;
     this.#surfaces.defer(
-      watch(
-        deps.surface.registry,
-        deps.surface.model.popup,
-        ({ floating }, { floating: before }) => {
-          if (before.kind !== "create") return;
-          if (floating.kind !== "create") {
-            this.#saveWords(before);
-            return;
-          }
-          const moved = floating.captured !== before.captured;
-          if (moved && !before.adjusting) this.#saveWords(before);
-          else if (moved || (floating.commenting && !before.commenting))
-            this.#preloadForSave(floating.captured.pageIndex);
-        },
-      ),
+      watch(deps.surface.registry, deps.surface.model.unsaved, () => {
+        for (const draft of modify(deps.surface, takeSaves)) this.#save(draft);
+      }),
     );
     this.#surfaces.defer(
       watch(deps.surface.registry, deps.surface.model.armed, (armed) => {
@@ -371,10 +370,6 @@ export class MarkCreation implements CreationGestures, Disposable {
         readerSelection.subscribe((selected) => this.#readerSelected(selected)),
       );
     }
-  }
-
-  get created(): Promise<void> {
-    return settledOf(this.#deps.bridge, this.#creating);
   }
 
   get settled(): Promise<void> {
@@ -418,7 +413,7 @@ export class MarkCreation implements CreationGestures, Disposable {
     )
       this.finishDraft();
     const inPopup = this.#deps.popup.contains(event.target as Node);
-    if (!inPopup && !this.#deps.readerSelection) this.#clear();
+    if (!inPopup && !this.#deps.readerSelection) this.#leaveDraft();
     this.#stopResting();
     const client = { x: event.clientX, y: event.clientY };
     if (inPopup || !this.#inPages(event.target as Node | null, client)) {
@@ -432,6 +427,7 @@ export class MarkCreation implements CreationGestures, Disposable {
       client,
       mode: "chars",
       extend: event.shiftKey,
+      onSelection: (this.#deps.readerSelection?.get() ?? null) !== null,
     };
   }
 
@@ -450,6 +446,12 @@ export class MarkCreation implements CreationGestures, Disposable {
     this.#press = null;
     if (!press) return;
     const release = event ? { x: event.clientX, y: event.clientY } : null;
+    const isUnreportedTap =
+      release &&
+      !press.onSelection &&
+      this.#deps.readerSelection?.get() === null &&
+      distance(press.client, release) < TOUCH_SLOP;
+    if (isUnreportedTap) this.#leaveDraft();
     this.#place((read) => this.#pointerOf(read, press, release));
   }
 
@@ -459,10 +461,10 @@ export class MarkCreation implements CreationGestures, Disposable {
     if (
       floating.kind === "create" &&
       !floating.commenting &&
-      !floating.inFlight &&
+      floating.step !== "saving" &&
       selectionCollapsed(this.#deps.containerEl)
     )
-      this.#clear();
+      this.#leaveDraft();
     this.#restLater();
   }
 
@@ -489,7 +491,7 @@ export class MarkCreation implements CreationGestures, Disposable {
       return true;
     }
     this.#stopResting();
-    this.#clear();
+    this.#leaveDraft();
     const range = layer.doc.createRange();
     range.selectNodeContents(layer);
     selection.removeAllRanges();
@@ -510,31 +512,32 @@ export class MarkCreation implements CreationGestures, Disposable {
     const live = editingLive(this.#capability());
     if (tool !== null) {
       event.preventDefault();
-      if (waiting) this.#commit(tool, this.#state().colors[tool]);
+      if (waiting) this.#pressTool(tool);
       else if (live) this.#arm(this.#state().armed === tool ? null : tool);
       return;
     }
     if (swatch !== undefined) {
       event.preventDefault();
       const { armed } = this.#state();
-      if (waiting) this.#commit(selectionToolOf(armed), swatch);
+      if (waiting) this.#pressTool(undefined, swatch);
       else if (live) this.#setColor(armed ?? "highlight", swatch);
       return;
     }
     if (key !== "c" || !waiting) return;
     event.preventDefault();
-    update(this.#deps.surface, setCommenting(true));
+    this.#showField(true);
   }
 
   unanchored({ wasOpen }: { wasOpen: boolean }): void {
     const floating = this.#floating();
     if (floating.kind !== "create") return;
     if (!hasWords(floating)) {
-      if (!this.#deps.readerSelection) this.#clear();
+      if (!this.#deps.readerSelection) this.#leaveDraft();
       return;
     }
     if (!wasOpen) return;
-    this.#clearOrReport();
+    this.#leaveDraft();
+    if (this.#floating() === floating) this.#reportBlocked();
     if (this.#floating().kind === "none") this.#collapse();
   }
 
@@ -549,7 +552,8 @@ export class MarkCreation implements CreationGestures, Disposable {
       return;
     }
     if (gesture !== "click" && gesture !== "rectangle") return;
-    if (pinching || this.#capturing || this.#writing || onMark()) return;
+    if (pinching || this.#capturing || this.#foregroundCreate || onMark())
+      return;
     const client = { x: event.clientX, y: event.clientY };
     const page = this.#pressedPage(event);
     if (!page || this.#inSelection(client)) return;
@@ -619,8 +623,7 @@ export class MarkCreation implements CreationGestures, Disposable {
       });
       const slop = event.pointerType === "touch" ? TOUCH_SLOP : CLICK_SLOP;
       if (travel >= slop) return;
-      if (click.tool === "note")
-        this.#creating = this.#createNote(click.pageIndex, click.at);
+      if (click.tool === "note") this.#createNote(click.pageIndex, click.at);
       else this.#openDraft(click.pageIndex, click.at);
       return;
     }
@@ -629,7 +632,7 @@ export class MarkCreation implements CreationGestures, Disposable {
     this.#capturing = releaseCapture(this.#deps.pagesEl(), this.#capturing);
     const rect = modify(this.#deps.surface, endCapture);
     if (!rect) return;
-    this.#creating = this.#createImage(capturing.page.pageIndex, rect);
+    this.#createImage(capturing.page.pageIndex, rect);
   }
 
   cancel(event: PointerEvent): void {
@@ -662,7 +665,8 @@ export class MarkCreation implements CreationGestures, Disposable {
     this.#dropClickPress();
     this.#cancelCapture();
     this.#discardStroke();
-    this.#clearOrReport();
+    const lost = modify(this.#deps.surface, leaveAll);
+    if (lost.length > 0) this.#reportBlocked();
     this.#surfaces.dispose();
   }
 
@@ -701,10 +705,8 @@ export class MarkCreation implements CreationGestures, Disposable {
       return true;
     }
     if (floating.kind === "create") {
-      update(this.#deps.surface, dropComment);
-      if (floating.commenting) return true;
-      this.#clear();
-      this.#deps.readerSelection?.clear();
+      update(this.#deps.surface, cancelDraft);
+      if (!floating.commenting) this.#deps.readerSelection?.clear();
       return true;
     }
     if (this.#state().armed === null) return false;
@@ -754,8 +756,7 @@ export class MarkCreation implements CreationGestures, Disposable {
     const input = selectCreateRowInput(this.#state());
     const floating = this.#floating();
     if (!input || floating.kind !== "create") return undefined;
-    const tool = selectionToolOf(this.#state().armed);
-    const commit = (): void => this.#commit(tool, this.#state().colors[tool]);
+    const commit = (): void => this.#pressTool();
     return createElement(CreateMarkPopup, {
       app: this.#deps.app,
       controls: createPopupRow(input),
@@ -765,43 +766,36 @@ export class MarkCreation implements CreationGestures, Disposable {
             field: textFieldWording("comment"),
             value: floating.comment,
             onChange: (text) => update(this.#deps.surface, typeComment(text)),
-            status: sheetStatus(input.capability, input.now),
+            status: sheetStatus(input, floating.step === "saving"),
             onSubmit: commit,
             commit: {
               label:
-                tool === "underline"
+                floating.tool === "underline"
                   ? m.pdf_toolbar_underline()
                   : m.pdf_toolbar_highlight(),
               run: commit,
             },
-            onCancel: () => update(this.#deps.surface, dropComment),
+            onCancel: () => update(this.#deps.surface, cancelDraft),
           }
         : null,
     });
   }
 
   #activate(action: CreatePopupAction): void {
+    const floating = this.#floating();
+    if (floating.kind !== "create") return;
     switch (action.kind) {
       case "tool":
-        this.#commit(action.tool, this.#state().colors[action.tool]);
+        this.#pressTool(action.tool);
         return;
-      case "color": {
-        const tool = selectionToolOf(this.#state().armed);
-        this.#setColor(tool, action.color);
-        this.#commit(tool, action.color);
+      case "color":
+        this.#setColor(floating.tool, action.color);
+        this.#pressTool(undefined, action.color);
         return;
-      }
-      case "comment": {
-        const floating = this.#floating();
-        update(
-          this.#deps.surface,
-          setCommenting(floating.kind === "create" && !floating.commenting),
-        );
+      case "comment":
+        this.#showField(!floating.commenting);
         return;
-      }
       case "copy": {
-        const floating = this.#floating();
-        if (floating.kind !== "create") return;
         const { text } = floating.captured;
         void toast.promise(navigator.clipboard.writeText(text), {
           success: m.annot_view_copied_text(),
@@ -812,61 +806,50 @@ export class MarkCreation implements CreationGestures, Disposable {
     }
   }
 
-  #commit(type: SelectionTool, color: string): void {
-    const floating = this.#floating();
-    if (floating.kind !== "create" || this.#writing) return;
+  #pressTool(tool?: SelectionTool, color?: string): void {
     this.#stopResting();
-    this.#creating = this.#create(
-      {
-        type,
-        color,
-        comment: floating.comment,
-        ...selectionDraft(floating.captured),
-      },
-      { settle: (key) => key === null && this.#putBack(floating) },
-    );
+    update(this.#deps.surface, pressTool(tool, color));
   }
 
-  #saveWords(draft: SelectionDraft): void {
-    if (draft.inFlight || !hasWords(draft)) return;
-    const { armed, colors } = this.#state();
-    const type = selectionToolOf(armed);
+  #showField(shown: boolean): void {
+    const floating = this.#floating();
+    if (floating.kind !== "create") return;
+    if (shown) this.#preloadForSave(floating.captured.pageIndex);
+    update(this.#deps.surface, setCommenting(shown));
+  }
+
+  #save(draft: HighlightDraft): void {
+    const { surface } = this.#deps;
     const run = this.#create(
       {
-        type,
-        color: colors[type],
+        type: draft.tool,
+        color: draft.color,
         comment: draft.comment,
         ...selectionDraft(draft.captured),
       },
       {
-        structure: this.#draftStructure,
+        structure: hasWords(draft) ? this.#draftStructure : null,
         background: true,
         uninterruptible: true,
-        settle: (key) => key === null && this.#putBack(draft),
+        settle: (key) => {
+          if (key === null) update(surface, draftRefused(draft));
+          else if (modify(surface, draftSaved(draft))) {
+            this.#deps.reveal(key);
+            this.#collapse();
+          }
+        },
       },
     );
-    if (run) this.#creating = run;
-    else this.#putBack(draft);
+    if (!run) update(surface, draftRefused(draft));
   }
 
-  #putBack(draft: SelectionDraft): void {
-    const floating = this.#floating();
-    if (!hasWords(draft) || (floating.kind === "create" && hasWords(floating)))
-      return;
-    const { captured, anchorAt, comment } = draft;
-    update(
-      this.#deps.surface,
-      captureSelection({ captured, anchorAt, comment }),
-    );
-  }
-
-  #createNote(pageIndex: number, [x, y]: PdfPoint): WriteRun | null {
+  #createNote(pageIndex: number, [x, y]: PdfPoint): void {
     if (!editingLive(this.#capability())) {
       this.#deps.reportBlockedGesture();
-      return null;
+      return;
     }
     const half = NOTE_SIZE / 2;
-    return this.#create(
+    this.#create(
       {
         type: "note",
         color: this.#state().colors.note,
@@ -939,13 +922,10 @@ export class MarkCreation implements CreationGestures, Disposable {
           withLogCategory("pdf-annotation-editor"),
         ),
       );
-    if (draft) this.#creating = this.#createText(draft, structure);
+    if (draft) this.#createText(draft, structure);
   }
 
-  #createText(
-    draft: TextDraft,
-    structure: PdfTextStructure | null,
-  ): WriteRun | null {
+  #createText(draft: TextDraft, structure: PdfTextStructure | null): void {
     const surface = this.#deps.surface;
     const capability = this.#capability();
     if (!editingLive(capability)) {
@@ -953,7 +933,7 @@ export class MarkCreation implements CreationGestures, Disposable {
       this.#deps.reportCreateFailure(
         blockedReason(capability, this.#deps.now()),
       );
-      return null;
+      return;
     }
     const settle = (key: string | null) => {
       if (key === null) update(surface, dropTextDraft);
@@ -970,16 +950,15 @@ export class MarkCreation implements CreationGestures, Disposable {
       { structure, uninterruptible: true, settle },
     );
     if (run === null) settle(null);
-    return run;
   }
 
-  #createImage(pageIndex: number, rect: PdfRect): WriteRun | null {
+  #createImage(pageIndex: number, rect: PdfRect): void {
     if (!editingLive(this.#capability())) {
       update(this.#deps.surface, cancelCapture);
       this.#deps.reportBlockedGesture();
-      return null;
+      return;
     }
-    return this.#create({
+    this.#create({
       type: "image",
       color: this.#state().colors.image,
       comment: "",
@@ -990,7 +969,10 @@ export class MarkCreation implements CreationGestures, Disposable {
 
   #create(draft: MarkDraft, options: CreateOptions = {}): WriteRun | null {
     const write = this.#createWrite(draft, options);
-    return write && this.#deps.writes(write);
+    if (!write) return null;
+    const run = this.#deps.writes(write);
+    if (isForeground(draft.type, options)) this.#foregroundCreate = run;
+    return run;
   }
 
   #createWrite(
@@ -998,7 +980,7 @@ export class MarkCreation implements CreationGestures, Disposable {
     {
       structure: given,
       group,
-      background = false,
+      background,
       uninterruptible,
       settle,
       ...reveal
@@ -1017,7 +999,7 @@ export class MarkCreation implements CreationGestures, Disposable {
       return null;
     }
     const { disarm } = CREATE_EFFECTS[type];
-    const foreground = CREATE_EFFECTS[type].foreground && !background;
+    const foreground = isForeground(type, { background });
     const surface = this.#deps.surface;
     const begun = this.#gesture;
     return createMark(
@@ -1031,11 +1013,6 @@ export class MarkCreation implements CreationGestures, Disposable {
         uninterruptible,
       },
       {
-        begin: () => {
-          if (!foreground) return;
-          this.#writing = true;
-          update(surface, setInFlight(true));
-        },
         created: (annotationKey) => {
           recordColorUse(surface, this.#deps.colors, color);
           if (foreground && this.#gesture === begun)
@@ -1045,14 +1022,10 @@ export class MarkCreation implements CreationGestures, Disposable {
         failed: (reason) => this.#deps.reportCreateFailure(reason),
         end: (annotationKey) => {
           if (foreground) {
-            this.#writing = false;
-            if (annotationKey !== null) update(surface, dropComment);
-            update(surface, setInFlight(false));
+            this.#foregroundCreate = null;
             update(surface, cancelCapture);
-          }
-          if (annotationKey !== null && foreground && this.#gesture === begun) {
-            this.#clear();
-            this.#collapse();
+            if (annotationKey !== null && this.#gesture === begun)
+              this.#collapse();
           }
           settle?.(annotationKey);
         },
@@ -1146,7 +1119,7 @@ export class MarkCreation implements CreationGestures, Disposable {
           withLogCategory("pdf-annotation-editor"),
         ),
       );
-    this.#creating = this.#deps.writes(
+    this.#deps.writes(
       queued(this.#inking, () => this.#createInk(pending, group)),
     );
   }
@@ -1219,17 +1192,15 @@ export class MarkCreation implements CreationGestures, Disposable {
     );
   }
 
-  #clear(): void {
+  #leaveDraft(): void {
     if (this.#floating().kind === "create")
       update(this.#deps.surface, clearFloating);
   }
 
-  #clearOrReport(): void {
-    this.#clear();
-    if (this.#floating().kind === "create")
-      this.#deps.reportCreateFailure(
-        blockedReason(this.#capability(), this.#deps.now()),
-      );
+  #reportBlocked(): void {
+    this.#deps.reportCreateFailure(
+      blockedReason(this.#capability(), this.#deps.now()),
+    );
   }
 
   #collapse(): void {
@@ -1273,10 +1244,9 @@ export class MarkCreation implements CreationGestures, Disposable {
       return;
     }
     const pointer = pointerOf(read);
-    const waiting = this.#writing ? this.#creating : null;
     this.#settling = this.#deps.writes(
       afterRun(
-        waiting,
+        this.#foregroundCreate,
         placeSelection(
           structure,
           { text: read.text, pages: read.pages, ...(pointer && { pointer }) },
@@ -1320,7 +1290,7 @@ export class MarkCreation implements CreationGestures, Disposable {
     }
     const annotatable = selection && annotatableText(selection.pages);
     if (!annotatable) {
-      this.#clear();
+      this.#leaveDraft();
       return;
     }
     const { selected, trimmed } = annotatable;
@@ -1333,7 +1303,7 @@ export class MarkCreation implements CreationGestures, Disposable {
     }
     const gesture = ++this.#gesture;
     this.#settling = this.#deps.writes(
-      landAfter(this.#writing ? this.#creating : null, () => {
+      landAfter(this.#foregroundCreate, () => {
         if (gesture === this.#gesture) this.#offerOrAnnotate(selected, []);
       }),
     );
@@ -1345,9 +1315,10 @@ export class MarkCreation implements CreationGestures, Disposable {
   ): void {
     const { armed, colors, floating } = this.#state();
     const adjusted =
-      floating.kind === "create" && floating.adjusting ? floating : null;
+      floating.kind === "create" && floating.step === "adjusting";
     if (isSelectionTool(armed) && !adjusted) {
-      this.#creating = this.#create({
+      this.#leaveDraft();
+      this.#create({
         type: armed,
         color: colors[armed],
         comment: "",
@@ -1365,15 +1336,8 @@ export class MarkCreation implements CreationGestures, Disposable {
       this.#notify(m.pdf_selection_out_of_view());
       return;
     }
-    update(
-      this.#deps.surface,
-      captureSelection({
-        captured,
-        anchorAt,
-        comment: adjusted?.comment,
-        commenting: adjusted?.commenting,
-      }),
-    );
+    if (adjusted) this.#preloadForSave(captured.pageIndex);
+    update(this.#deps.surface, captureSelection({ captured, anchorAt }));
   }
 
   #pointerOf(
@@ -1687,8 +1651,8 @@ export class MarkCreation implements CreationGestures, Disposable {
 }
 
 function sheetStatus(
-  capability: EditingCapability,
-  now: Temporal.Instant,
+  { capability, now }: Pick<CreatePopupRowInput, "capability" | "now">,
+  saving: boolean,
 ): EditorSheetStatus {
   const controls = fieldEditorControls(
     capabilityBlock(capability, now),
@@ -1697,12 +1661,13 @@ function sheetStatus(
   );
   return {
     ...controls,
-    manual: false,
-    hint:
-      controls.hint ??
-      (Platform.isMacOS
-        ? m.pdf_create_popup_comment_hint_mac()
-        : m.pdf_create_popup_comment_hint()),
+    readOnly: controls.readOnly || saving,
+    hint: saving
+      ? m.annot_view_card_saving()
+      : (controls.hint ??
+        (Platform.isMacOS
+          ? m.pdf_create_popup_comment_hint_mac()
+          : m.pdf_create_popup_comment_hint())),
   };
 }
 

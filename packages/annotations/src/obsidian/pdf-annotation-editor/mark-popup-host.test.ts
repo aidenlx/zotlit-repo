@@ -15,6 +15,7 @@ import {
   ingestRecords,
   selectMark,
   setCommenting,
+  typeComment,
 } from "./reader-surface-state.ts";
 
 import {
@@ -207,9 +208,10 @@ it("keeps the popup of a new highlight while the keyboard closes after its comme
     captureSelection({
       captured: CAPTURED,
       anchorAt: { pageIndex: 0, fx: 0.5, fy: 0.5 },
-      comment: "worth quoting",
     }),
   );
+  update(h.surface, setCommenting(true));
+  update(h.surface, typeComment("worth quoting"));
   const popup = h.popup();
   document.documentElement.style.setProperty(KEYBOARD_HEIGHT, "263px");
   h.create.moveTo(null);
@@ -228,9 +230,10 @@ it("hides the popup of a new highlight while its selection is adjusted with the 
   const draft = {
     captured: CAPTURED,
     anchorAt: { pageIndex: 0, fx: 0.5, fy: 0.5 },
-    comment: "worth quoting",
   };
   update(h.surface, captureSelection(draft));
+  update(h.surface, setCommenting(true));
+  update(h.surface, typeComment("worth quoting"));
   document.documentElement.style.setProperty(KEYBOARD_HEIGHT, "263px");
 
   update(h.surface, adjustSelection);

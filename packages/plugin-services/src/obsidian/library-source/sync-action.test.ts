@@ -31,6 +31,7 @@ const sync = (patch: Partial<WebSyncStatus> = {}): WebSyncStatus => ({
   zoteroLocale: "en-US",
   unconsentedUserID: null,
   libraries: [],
+  groupVersions: {},
   ...patch,
 });
 
