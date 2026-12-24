@@ -20,7 +20,6 @@ export function rebased(
   });
 }
 
-/** `null`: Zotero already has the value. */
 export function rebasedChange(
   unit: Unit,
   { seen, to }: Pick<UnitChange, "seen" | "to">,

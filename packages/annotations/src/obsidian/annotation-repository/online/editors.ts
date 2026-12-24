@@ -138,7 +138,6 @@ function typedTagChange(
   };
 }
 
-/** The record before and after a text session, for its history step. */
 export const textSessionEdit = <R extends Pick<AnnotationRecord, TextField>>(
   field: TextField,
   { baseline, stored }: Pick<TextSession, "baseline" | "stored">,

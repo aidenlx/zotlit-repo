@@ -64,8 +64,7 @@ interface Replica {
 
 interface Want {
   readonly value: UnitValue;
-  /** `false`: Zotero already had the value, so a value of the computer can replace it. */
-  readonly isNew: boolean;
+  readonly isNewToZotero: boolean;
 }
 
 type Wants = Readonly<Partial<Record<Unit, Want>>>;
@@ -87,9 +86,9 @@ export interface World {
 
 export type WorldEvent = (world: World) => World | null;
 
-const wantsOf = (fields: UnitFields, isNew: boolean): Wants =>
+const wantsOf = (fields: UnitFields, isNewToZotero: boolean): Wants =>
   Object.fromEntries(
-    UNITS.map((unit) => [unit, { value: valueOf(fields, unit), isNew }]),
+    UNITS.map((unit) => [unit, { value: valueOf(fields, unit), isNewToZotero }]),
   );
 
 const FIRST_ITEM = { version: 1, fields: FIRST_FIELDS, trashed: false };
@@ -156,13 +155,13 @@ function write(
   const row = rowOf(world);
   const next = edited(record, edit, row);
   if (!next) return null;
-  const isNew = [newestCopy(record, row)?.fields, requestOf(record)].every(
+  const isNewToZotero = [newestCopy(record, row)?.fields, requestOf(record)].every(
     (fields) => valueOf(fields ?? {}, edit.unit) !== edit.to,
   );
   return {
     ...put(world, next),
     fieldsAtDelete: null,
-    wants: { ...world.wants, [edit.unit]: { value: edit.to, isNew } },
+    wants: { ...world.wants, [edit.unit]: { value: edit.to, isNewToZotero } },
   };
 }
 
@@ -216,7 +215,7 @@ const decide =
     if (wish.kind === "save") {
       const unit = unitsOf(wish.changes).find((of) => theirsOf(record, of))!;
       const { [unit]: _answered, ...others } = wants;
-      const mine = { value: wish.changes[unit]!.to, isNew: true };
+      const mine = { value: wish.changes[unit]!.to, isNewToZotero: true };
       return {
         ...put(world, answeredForUnit(record, unit, choice)),
         wants: choice === "mine" ? { ...others, [unit]: mine } : others,
@@ -464,11 +463,11 @@ const hasWants = (
   fields: UnitFields | null,
 ): boolean =>
   unitsOf(wants).every((unit) => {
-    const { value, isNew } = wants[unit]!;
+    const { value, isNewToZotero } = wants[unit]!;
     return [
       valueOf(fields ?? {}, unit),
       theirsOf(record, unit)?.value ?? null,
-    ].some((now) => now === value || (!isNew && isComputers(now)));
+    ].some((now) => now === value || (!isNewToZotero && isComputers(now)));
   });
 
 function withSeen(world: World): World {
@@ -480,7 +479,7 @@ function withSeen(world: World): World {
       : shown !== null &&
         valueOf(shown, of) === valueOf(zotero.item?.fields ?? {}, of);
   const hasNew = unitsOf(wants).some(
-    (unit) => wants[unit]!.isNew && wants[unit]!.value !== null,
+    (unit) => wants[unit]!.isNewToZotero && wants[unit]!.value !== null,
   );
   return {
     ...world,
@@ -527,7 +526,6 @@ function after(world: World, event: WorldEvent): World | null {
   return next;
 }
 
-/** Zotero has the first text of an editor that is still open. */
 export const OPEN_EDITOR: World = [
   EVENTS.type,
   EVENTS.send,
