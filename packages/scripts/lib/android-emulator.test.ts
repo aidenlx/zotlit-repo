@@ -33,7 +33,8 @@ const INPUTS: ReadyInputs = {
   recipe: READY_RECIPE,
   apkSha256: "a".repeat(64),
   emulatorRevision: "37.3.10",
-  imageRevision: "7",
+  image: IMAGE,
+  imageRevision: "8",
   flags: EMULATOR_FLAGS,
 };
 
@@ -45,6 +46,7 @@ describe("readySnapshotName", () => {
 
   it.each([
     { apkSha256: "b".repeat(64) },
+    { image: "system-images;android-36;google_apis;arm64-v8a" },
     { flags: [...EMULATOR_FLAGS, "-no-boot-anim"] },
   ])("gives a new name when an input changes: %o", (change) => {
     expect(readySnapshotName({ ...INPUTS, ...change })).not.toBe(
@@ -179,6 +181,7 @@ const readyOf = (apkSha256: string) =>
     recipe: READY_RECIPE,
     apkSha256,
     emulatorRevision: "1",
+    image: IMAGE,
     imageRevision: "1",
     flags: EMULATOR_FLAGS,
   });

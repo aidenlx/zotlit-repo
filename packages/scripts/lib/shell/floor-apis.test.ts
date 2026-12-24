@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import type { Floor } from "@zotlit/plugin-kernel/worker/fills.ts";
 
-import type { AllowedUse } from "./floor-apis.ts";
+import type { AllowedUse, MissingApis } from "./floor-apis.ts";
 import {
   aboveFloorApis,
   floorApis,
@@ -10,7 +10,20 @@ import {
   NO_FILLS,
 } from "./floor-apis.ts";
 
-const missing = missingAtFloor({ ios: "18.6", androidWebView: "133" });
+const IOS = "iOS 26.2";
+const WEBVIEW = "Android System WebView 149";
+
+const missing: MissingApis = new Map([
+  ["Temporal", [IOS, WEBVIEW]],
+  ["Math.sumPrecise", [IOS, WEBVIEW]],
+  ["Map.prototype.getOrInsertComputed", [IOS]],
+  ["WeakMap.prototype.getOrInsertComputed", [IOS]],
+  ["URLPattern", [IOS]],
+  ["Window.prototype.requestIdleCallback", [IOS]],
+  ["requestIdleCallback", [IOS]],
+  ["navigation", [IOS]],
+  ["scheduler", [IOS]],
+]);
 
 const check = (
   code: string,
@@ -21,26 +34,21 @@ const check = (
     .failures;
 
 describe("missingAtFloor", () => {
-  it("names the platforms that lack each API", () => {
-    expect(missing.get("Math.sumPrecise")).toEqual([
-      "iOS 18.6",
-      "Android System WebView 133",
-    ]);
-    expect(missing.get("Symbol.dispose")).toEqual(["iOS 18.6"]);
-    expect(missing.get("Uint8Array.prototype.toHex")).toEqual([
-      "Android System WebView 133",
-    ]);
-    expect(missing.get("Map.prototype.getOrInsertComputed")).toHaveLength(2);
+  const atFloor = missingAtFloor({ ios: "26.2", androidWebView: "149" });
+
+  it("names the platforms that lack an API of the measured list and of core-js", () => {
+    expect(atFloor.get("Temporal")).toEqual([IOS]);
+    expect(atFloor.get("Error.isError")).toEqual([IOS]);
   });
 
   it("keeps out an API that the floor has and core-js only repairs", () => {
-    expect(missing.has("Iterator.prototype.map")).toBe(false);
-    expect(missing.has("Set.prototype.union")).toBe(false);
+    expect(atFloor.has("Math.sumPrecise")).toBe(false);
+    expect(atFloor.has("Iterator.prototype.drop")).toBe(false);
   });
 
   it("refuses a floor that the API lists were not measured on", () => {
     expect(() =>
-      missingAtFloor({ ios: "26.0", androidWebView: "133" }),
+      missingAtFloor({ ios: "26.0", androidWebView: "149" }),
     ).toThrow(/measure them on iOS 26\.0/);
   });
 });
@@ -59,7 +67,7 @@ describe("aboveFloorApis", () => {
       ),
     ).toEqual([
       expect.stringMatching(
-        /^Temporal \(missing on iOS 18\.6, Android System WebView 133\) in the chunk at offset 0: Temporal\.Now/,
+        /^Temporal \(missing on iOS 26\.2, Android System WebView 149\) in the chunk at offset 0: Temporal\.Now/,
       ),
       expect.stringMatching(
         /^Math\.sumPrecise \(missing on .+\) in the chunk at offset 24:/,
@@ -67,9 +75,9 @@ describe("aboveFloorApis", () => {
       expect.stringMatching(
         /^Map\.prototype\.getOrInsertComputed or WeakMap\.prototype\.getOrInsertComputed /,
       ),
-      expect.stringMatching(/^URLPattern \(missing on iOS 18\.6\) /),
+      expect.stringMatching(/^URLPattern \(missing on iOS 26\.2\) /),
       expect.stringMatching(
-        /^Window\.prototype\.requestIdleCallback \(missing on iOS 18\.6\) /,
+        /^Window\.prototype\.requestIdleCallback \(missing on iOS 26\.2\) /,
       ),
     ]);
   });

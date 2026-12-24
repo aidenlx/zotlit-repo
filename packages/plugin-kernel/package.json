@@ -29,8 +29,7 @@
     "cn": "catalog:",
     "core-js": "catalog:",
     "effect": "catalog:",
-    "temporal-polyfill": "catalog:",
-    "urlpattern-polyfill": "catalog:"
+    "temporal-polyfill": "catalog:"
   },
   "devDependencies": {
     "@effect/vitest": "catalog:",
