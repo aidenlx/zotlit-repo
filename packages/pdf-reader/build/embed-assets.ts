@@ -10,19 +10,20 @@ import {
   parseMobileFloor,
 } from "@zotlit/scripts/obsidian-manifest";
 import { getWorkspaceRoot } from "@zotlit/scripts/package-roots";
-import { floorApis, missingAtFloor } from "@zotlit/scripts/shell/floor-apis";
+import {
+  floorApis,
+  missingAtFloor,
+  NO_FILLS,
+} from "@zotlit/scripts/shell/floor-apis";
 import {
   aboveFloorSyntax,
   floorSyntaxError,
 } from "@zotlit/scripts/shell/floor-syntax";
 
-import { WORKER_ALLOW, WORKER_FLOOR } from "./worker-floor.ts";
-
 const packageRoot = resolve(import.meta.dirname, "..");
 const output = join(packageRoot, "src/generated");
 const require = createRequire(join(packageRoot, "package.json"));
 const workerEntry = require.resolve("@zotlit/pdfjs/worker");
-const entryId = join(import.meta.dirname, "pdfjs-worker-entry.js");
 const mobileFloor = parseMobileFloor(
   JSON.parse(
     await readFile(
@@ -42,20 +43,18 @@ async function workerSource(): Promise<string> {
     configFile: false,
     logLevel: "warn",
     plugins: [
-      {
-        name: "pdfjs-worker-entry",
-        resolveId: (id) => (id === entryId ? id : null),
-        load: (id) =>
-          id === entryId
-            ? [...Object.keys(WORKER_FLOOR), workerEntry]
-                .map((module) => `import ${JSON.stringify(module)};`)
-                .join("\n")
-            : null,
-      },
       floorApis({
         missing: missingAtFloor(mobileFloor),
-        floor: WORKER_FLOOR,
-        allow: WORKER_ALLOW,
+        floor: NO_FILLS,
+        allow: [
+          {
+            api: "ImageDecoder",
+            module: "pdfjs/dist/pdf.worker.mjs",
+            reason:
+              "pdf.js tests typeof ImageDecoder and decodes in JavaScript without it",
+            uses: 4,
+          },
+        ],
       }),
     ],
     build: {
@@ -65,7 +64,7 @@ async function workerSource(): Promise<string> {
       copyPublicDir: false,
       minify: true,
       target: readerFloor,
-      lib: { entry: entryId, formats: ["iife"], name: "zprPdfjsWorker" },
+      lib: { entry: workerEntry, formats: ["iife"], name: "zprPdfjsWorker" },
       rolldownOptions: {
         transform: { define: { "import.meta": "{}" } },
         output: { codeSplitting: false },

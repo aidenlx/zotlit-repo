@@ -10,21 +10,21 @@ import { DOCS_SITE_URL } from "@zotlit/plugin-kernel/constants.ts";
 import type { BelowFloorHost } from "./below-floor.ts";
 import { belowFloorNotice, belowFloorReport } from "./below-floor.ts";
 
-const FLOOR = { androidWebView: "133", ios: "18.6" };
+const FLOOR = { androidWebView: "149", ios: "26.2" };
 
 const UA = {
-  iphoneSe186:
-    "Mozilla/5.0 (iPhone; CPU iPhone OS 18_6 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Mobile/15E148  obsidian/1.15.1",
+  iphone262:
+    "Mozilla/5.0 (iPhone; CPU iPhone OS 26_2 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Mobile/15E148  obsidian/1.15.1",
   iphone175:
     "Mozilla/5.0 (iPhone; CPU iPhone OS 17_5 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Mobile/15E148  obsidian/1.15.1",
-  ipad1851:
-    "Mozilla/5.0 (iPad; CPU OS 18_5_1 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Mobile/15E148  obsidian/1.15.1",
+  ipad2611:
+    "Mozilla/5.0 (iPad; CPU OS 26_1_1 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Mobile/15E148  obsidian/1.15.1",
   ipadAsMac:
     "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko)  obsidian/1.15.1",
-  iphone1810:
-    "Mozilla/5.0 (iPhone; CPU iPhone OS 18_10 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Mobile/15E148  obsidian/1.15.1",
-  emulator133:
-    "Mozilla/5.0 (Linux; Android 16; sdk_gphone64_arm64 Build/BP22.250124.009; wv) AppleWebKit/537.36 (KHTML, like Gecko) Version/4.0 Chrome/133.0.6943.0 Mobile Safari/537.36  obsidian/1.15.1",
+  iphone2610:
+    "Mozilla/5.0 (iPhone; CPU iPhone OS 26_10 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Mobile/15E148  obsidian/1.15.1",
+  emulator149:
+    "Mozilla/5.0 (Linux; Android 17; sdk_gphone64_arm64; wv) AppleWebKit/537.36 (KHTML, like Gecko) Version/4.0 Chrome/149.0.7827.0 Mobile Safari/537.36  obsidian/1.15.1",
   android120:
     "Mozilla/5.0 (Linux; Android 10; K; wv) AppleWebKit/537.36 (KHTML, like Gecko) Version/4.0 Chrome/120.0.6099.230 Mobile Safari/537.36  obsidian/1.15.1",
 };
@@ -44,29 +44,25 @@ afterEach(() => {
 });
 
 it.each([
-  ["android", UA.android120, { kind: "update", found: "120", needed: "133" }],
+  ["android", UA.android120, { kind: "update", found: "120", needed: "149" }],
   [
     "android",
-    UA.emulator133,
-    { kind: "unexplained", found: "133", needed: "133" },
+    UA.emulator149,
+    { kind: "unexplained", found: "149", needed: "149" },
   ],
   [
     "android",
     "Mozilla/5.0 (Linux; Android 16; wv)",
-    { kind: "unexplained", found: null, needed: "133" },
+    { kind: "unexplained", found: null, needed: "149" },
   ],
-  ["ios", UA.ipad1851, { kind: "update", found: "18.5.1", needed: "18.6" }],
+  ["ios", UA.ipad2611, { kind: "update", found: "26.1.1", needed: "26.2" }],
+  ["ios", UA.iphone262, { kind: "unexplained", found: "26.2", needed: "26.2" }],
   [
     "ios",
-    UA.iphoneSe186,
-    { kind: "unexplained", found: "18.6", needed: "18.6" },
+    UA.iphone2610,
+    { kind: "unexplained", found: "26.10", needed: "26.2" },
   ],
-  [
-    "ios",
-    UA.iphone1810,
-    { kind: "unexplained", found: "18.10", needed: "18.6" },
-  ],
-  ["ios", UA.ipadAsMac, { kind: "unexplained", found: null, needed: "18.6" }],
+  ["ios", UA.ipadAsMac, { kind: "unexplained", found: null, needed: "26.2" }],
 ] as const)(
   "reads the version from the user agent of %s: %s",
   (platform, userAgent, expected) => {
@@ -89,15 +85,15 @@ it("asks for no update at the floor and copies the details for a help request", 
   const writeText = vi.fn(() => written);
   vi.stubGlobal("open", open);
   vi.stubGlobal("navigator", { clipboard: { writeText } });
-  const host = { ...HOST, userAgent: UA.emulator133 };
+  const host = { ...HOST, userAgent: UA.emulator149 };
   const content = belowFloorNotice(
-    belowFloorReport("android", UA.emulator133, FLOOR),
+    belowFloorReport("android", UA.emulator149, FLOOR),
     host,
   );
 
   expect(content.title).toBe("ZotLit Reader could not start on this device");
   expect(content.lines).toEqual([
-    "This device has Android System WebView 133, which ZotLit Reader supports.",
+    "This device has Android System WebView 149, which ZotLit Reader supports.",
     "To ask for help, copy the details of this device and paste them into your question.",
   ]);
   expect(content.actions?.map(({ label }) => label)).toEqual([
@@ -113,9 +109,9 @@ it("asks for no update at the floor and copies the details for a help request", 
       "ZotLit Reader 1.0.0 could not start.",
       "Obsidian: 1.15.1",
       "Platform: android",
-      "Found: Android System WebView 133",
-      "Needed: Android System WebView 133 or later",
-      `User agent: ${UA.emulator133}`,
+      "Found: Android System WebView 149",
+      "Needed: Android System WebView 149 or later",
+      `User agent: ${UA.emulator149}`,
     ].join("\n"),
   );
   const copied = Notice.instances[shown]!;
@@ -141,9 +137,9 @@ it("shows the details and records the failure when the copy fails", async () => 
   vi.stubGlobal("navigator", {
     clipboard: { writeText: () => Promise.reject(denied) },
   });
-  const host = { ...HOST, userAgent: UA.emulator133 };
+  const host = { ...HOST, userAgent: UA.emulator149 };
   const content = belowFloorNotice(
-    belowFloorReport("android", UA.emulator133, FLOOR),
+    belowFloorReport("android", UA.emulator149, FLOOR),
     host,
   );
   const shown = Notice.instances.length;
@@ -159,9 +155,9 @@ it("shows the details and records the failure when the copy fails", async () => 
       "ZotLit Reader 1.0.0 could not start.",
       "Obsidian: 1.15.1",
       "Platform: android",
-      "Found: Android System WebView 133",
-      "Needed: Android System WebView 133 or later",
-      `User agent: ${UA.emulator133}`,
+      "Found: Android System WebView 149",
+      "Needed: Android System WebView 149 or later",
+      `User agent: ${UA.emulator149}`,
     ].join("\n"),
   );
   expect(failed.buttons.map(({ text }) => text)).toEqual(["Get help"]);

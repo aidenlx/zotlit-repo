@@ -27,10 +27,6 @@ beforeAll(async () => {
   piece = exported(await builtModule(root));
 }, 120_000);
 
-const ITERATOR_PROTOTYPE: object = Reflect.getPrototypeOf(
-  Reflect.getPrototypeOf([].values())!,
-)!;
-
 const keyOf = (name: string): PropertyKey =>
   name.startsWith("Symbol.")
     ? (Reflect.get(Symbol, name.slice(7)) as symbol)
@@ -40,15 +36,13 @@ function ownerOf(api: PostFloorApi): readonly [object, PropertyKey] {
   if ("global" in api) return [globalThis, api.global];
   if ("static" in api)
     return [Reflect.get(globalThis, api.of) as object, api.static];
-  if ("method" in api)
-    return [
-      Reflect.get(
-        Reflect.get(globalThis, api.of) as object,
-        "prototype",
-      ) as object,
-      keyOf(api.method),
-    ];
-  return [ITERATOR_PROTOTYPE, keyOf(api.iteratorHelper)];
+  return [
+    Reflect.get(
+      Reflect.get(globalThis, api.of) as object,
+      "prototype",
+    ) as object,
+    keyOf(api.method),
+  ];
 }
 
 function removePostFloorApis(apis: readonly PostFloorApi[]): () => void {
@@ -72,6 +66,11 @@ function removePostFloorApis(apis: readonly PostFloorApi[]): () => void {
   };
 }
 
+// Node 26 has no Math.sumPrecise, which marks the Mobile floor.
+const windowAtFloor = Object.create(globalThis, {
+  Math: { value: { sumPrecise: () => 0 } },
+}) as object;
+
 const scriptElement = () =>
   Object.assign(new EventTarget(), { src: "", remove: () => {} });
 
@@ -90,7 +89,7 @@ const scriptHost = {
 };
 
 it.effect(
-  "builds a Node-free host on the APIs of Android System WebView 133 and iOS 18.6 once the window fill has run",
+  "builds a Node-free host on the APIs of Android System WebView 149 and iOS 26.2 once the window fill has run",
   () =>
     Effect.gen(function* () {
       yield* Effect.acquireRelease(
@@ -100,7 +99,7 @@ it.effect(
       expect(missingFloorApis(globalThis, ZOTLIT_FLOOR)).toContain("Temporal");
       const filled = yield* Effect.acquireUseRelease(
         Effect.sync(() => {
-          vi.stubGlobal("window", globalThis);
+          vi.stubGlobal("window", windowAtFloor);
           vi.stubGlobal("document", scriptHost);
         }),
         () =>

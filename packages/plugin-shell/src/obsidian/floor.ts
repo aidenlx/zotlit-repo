@@ -21,20 +21,14 @@ function runScript(url: string): Promise<void> {
   });
 }
 
-function inflatesRaw(): boolean {
-  try {
-    new DecompressionStream("deflate-raw");
-    return true;
-  } catch {
-    return false;
-  }
-}
+/** The newest API that the plugins call with no fill: iOS 26.2, Chromium 147 (MDN browser-compat-data). */
+const atFloor = () => Reflect.has(window.Math, "sumPrecise");
 
 export async function fillWindow(
   floor: Floor,
   piece: () => Promise<string>,
 ): Promise<boolean> {
-  if (!inflatesRaw()) return false;
+  if (!atFloor()) return false;
   await fillMissing(window, floor, {
     floor: async () => {
       const url = URL.createObjectURL(await inflateEmbedded(await piece()));

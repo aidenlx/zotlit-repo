@@ -28,17 +28,10 @@ const manifest: PluginManifest = {
   description: "",
 };
 
-it("shows the below-floor notice and starts no reader on a WebView that cannot inflate raw deflate", async () => {
+it("shows the below-floor notice and starts no reader on a phone below the Mobile floor", async () => {
   setMockPlatform({ isDesktopApp: false, isMobile: true, isAndroidApp: true });
   vi.stubGlobal("navigator", { userAgent: ANDROID_120 });
-  vi.stubGlobal(
-    "DecompressionStream",
-    class {
-      constructor(format: string) {
-        throw new TypeError(`Unsupported compression format: '${format}'`);
-      }
-    },
-  );
+  vi.stubGlobal("window", { Math: {} });
   const { default: ZotLitReaderPlugin } = await import("./main.ts");
   const app = stubService<App>("App", {
     workspace: stubService<App["workspace"]>("Workspace", {}),

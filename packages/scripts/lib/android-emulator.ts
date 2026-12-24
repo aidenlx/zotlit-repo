@@ -27,12 +27,12 @@ import { regex } from "@zotlit/config/regex";
 
 const execFileAsync = promisify(execFile);
 
-/** Each Ready Snapshot has its own AVD, `ZotLitE2E36-<key>`. The wipe before a new snapshot deletes every snapshot of its AVD, and another worktree can still use one. */
+/** Each Ready Snapshot has its own AVD, `ZotLitE2E36-<key>`. The wipe before a new snapshot deletes every snapshot of its AVD, and another worktree can still use one. The 36 stays, so that worktrees on any image find each other's emulators and unused AVDs. */
 export const AVD = "ZotLitE2E36";
 export const EMULATOR_PORT = 5570;
 export const SERIAL = `emulator-${EMULATOR_PORT}`;
 export const OBSIDIAN_PACKAGE = "md.obsidian";
-/** 2560 MB is the RAM floor of the android-36 image: with less, the emulator still gives the guest 2560 MB. */
+/** 2560 MB was the RAM floor of the android-36 image: with less, the emulator still gave the guest 2560 MB. The floor of android-37.2 is not measured; the emulator log says "Increasing RAM size to" when it is higher. */
 export const EMULATOR_FLAGS = [
   "-no-window",
   "-no-audio",
@@ -43,7 +43,7 @@ export const EMULATOR_FLAGS = [
   "swiftshader_indirect",
 ] as const;
 
-export const IMAGE = `system-images;android-36;google_apis;${process.arch === "arm64" ? "arm64-v8a" : "x86_64"}`;
+export const IMAGE = `system-images;android-37.2;google_apis;${process.arch === "arm64" ? "arm64-v8a" : "x86_64"}`;
 const CHROME_COMMAND_LINE = "/data/local/tmp/chrome-command-line";
 const CHROME_FLAGS = [
   "--disable-fre",
@@ -151,6 +151,7 @@ export interface ReadyInputs {
   recipe: number;
   apkSha256: string;
   emulatorRevision: string;
+  image: string;
   imageRevision: string;
   flags: readonly string[];
 }
@@ -159,6 +160,7 @@ export function readySnapshotName({
   recipe,
   apkSha256,
   emulatorRevision,
+  image,
   imageRevision,
   flags,
 }: ReadyInputs): string {
@@ -168,6 +170,7 @@ export function readySnapshotName({
         recipe,
         apkSha256,
         emulatorRevision,
+        image,
         imageRevision,
         flags,
       ]),
@@ -302,8 +305,8 @@ async function revision(dir: string) {
 }
 
 async function currentReadyName(apkSha256: string) {
-  const image = join(androidHome, ...IMAGE.split(";"));
-  if (!existsSync(image))
+  const imageDir = join(androidHome, ...IMAGE.split(";"));
+  if (!existsSync(imageDir))
     throw new Error(
       `The system image is missing. Install it first: sdkmanager '${IMAGE}'`,
     );
@@ -311,7 +314,8 @@ async function currentReadyName(apkSha256: string) {
     recipe: READY_RECIPE,
     apkSha256,
     emulatorRevision: await revision(join(androidHome, "emulator")),
-    imageRevision: await revision(image),
+    image: IMAGE,
+    imageRevision: await revision(imageDir),
     flags: EMULATOR_FLAGS,
   });
 }

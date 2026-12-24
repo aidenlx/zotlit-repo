@@ -16,7 +16,7 @@ const pkg = {
     name: "ZotLit",
     minAppVersion: "1.15.1",
     minElectronVersion: "43.0.0",
-    mobileFloor: { androidWebView: "133", ios: "18.6" },
+    mobileFloor: { androidWebView: "149", ios: "26.2" },
     isDesktopOnly: false,
   },
 };
@@ -30,8 +30,8 @@ describe("obsidian manifest", () => {
     });
     expect(parseMinElectronVersion(pkg)).toBe("43.0.0");
     expect(parseMobileFloor(pkg)).toEqual({
-      androidWebView: "133",
-      ios: "18.6",
+      androidWebView: "149",
+      ios: "26.2",
     });
   });
 
@@ -42,8 +42,8 @@ describe("obsidian manifest", () => {
   });
 
   it.each([
-    { androidWebView: "v133", ios: "18.6" },
-    { androidWebView: "133", ios: "18" },
+    { androidWebView: "v149", ios: "26.2" },
+    { androidWebView: "149", ios: "26" },
   ])("refuses the mobile floor %o", (mobileFloor) => {
     expect(() =>
       parseMobileFloor({ obsidian: { ...pkg.obsidian, mobileFloor } }),

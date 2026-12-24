@@ -329,9 +329,6 @@ catalogs:
     turndown:
       specifier: 7.2.0
       version: 7.2.0
-    urlpattern-polyfill:
-      specifier: ^10.1.0
-      version: 10.1.0
     vite:
       specifier: ^8.4.0
       version: 8.4.0
@@ -2203,9 +2200,6 @@ importers:
       '@zotlit/scripts':
         specifier: workspace:*
         version: link:../scripts
-      core-js:
-        specifier: 'catalog:'
-        version: 3.49.0
       lightningcss:
         specifier: 'catalog:'
         version: 1.32.0
@@ -2321,9 +2315,6 @@ importers:
       temporal-polyfill:
         specifier: 'catalog:'
         version: 1.0.8
-      urlpattern-polyfill:
-        specifier: 'catalog:'
-        version: 10.1.0
     devDependencies:
       '@effect/vitest':
         specifier: 'catalog:'

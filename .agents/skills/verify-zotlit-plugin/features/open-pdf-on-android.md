@@ -22,7 +22,7 @@ In Obsidian for Android, the user taps the PDF mark of a paper in the Zotero lib
 
 Preconditions:
 
-- The Android SDK and the `android-36` image are installed, as "Before a run" in `packages/e2e/src/mobile/AGENTS.md` says.
+- The Android SDK and the `android-37.2` image are installed, as "Before a run" in `packages/e2e/src/mobile/AGENTS.md` says.
 - No other session holds the emulator longer than you can wait: `pnpm device-slot status` names its holder.
 
 **Walk (interactive).**
