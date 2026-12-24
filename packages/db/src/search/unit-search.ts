@@ -65,7 +65,7 @@ export interface UnitQuery {
   readonly cut: boolean;
   readonly longPhrase: boolean;
   readonly droppedTerms: boolean;
-  /** A word has fewer characters than a word start needs, so it does not match the start of a longer word. */
+  /** The last token of a word has fewer characters than a word start needs, so the word does not match the start of a longer word. */
   readonly shortWord: boolean;
 }
 

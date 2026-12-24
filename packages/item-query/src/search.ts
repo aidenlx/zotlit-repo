@@ -67,7 +67,7 @@ export interface SearchIndexCoverage {
   readonly longPhrase?: true;
   /** The search has more terms than the index reads, so the index read only the first terms, and its rows can differ from the rows of all the terms. */
   readonly droppedTerms?: true;
-  /** The search has a word of fewer letters than this number, the least that a word start needs in the index, so the index did not look for longer words that start with it. */
+  /** The fewest letters of a word that also matches longer words in this index. Present only when the last token of a word of the search has fewer. */
   readonly shortWord?: number;
 }
 

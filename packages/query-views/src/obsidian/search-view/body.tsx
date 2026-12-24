@@ -348,7 +348,7 @@ export function SearchViewBody({ surface }: { surface: SearchSurface }) {
   const reading = useMemo(() => readingOf(state), [state]);
   const fault = useMemo(() => faultOf(state), [state]);
   const [popupCompletes, setPopupCompletes] = useState(false);
-  // The answer to a value that the popup completed stays in the state until the next answer.
+  // After the popup closes, the state holds the answer to the unfinished value until the next answer.
   const [unfinished, setUnfinished] = useState<Shown | null>(null);
   const shown = shownOf(state);
   if (popupCompletes && shown !== unfinished) setUnfinished(shown);

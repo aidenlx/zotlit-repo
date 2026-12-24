@@ -395,12 +395,12 @@ const failed = (state: SearchViewState) =>
 export const countedShown = (state: SearchViewState): Shown | null =>
   failed(state) ? null : shownOf(state);
 
-/** Each index of one device has the same least length, so the first one that names it answers for all. */
+/** The indexes that name a least length name the same one on one device, so the first answers for all. */
 const shortWordOf = (shown: Shown): number | null =>
   shownIndexes(shown).find(({ shortWord }) => shortWord !== undefined)
     ?.shortWord ?? null;
 
-/** An answer with no paper says "nothing found" only when each index that the search read is ready; while one builds or is unavailable, its index line is the whole answer. It says nothing while the popup completes a value (`completing`), because the typed part of a value finds no paper. */
+/** An answer with no paper says "nothing found" only when each index that the search read is ready, or is a page index that builds; else the index line is the whole answer. It says nothing while a value is not finished (`completing`), because the whole value can find papers that its typed part does not. */
 export function listShown(
   state: SearchViewState,
   completing = false,

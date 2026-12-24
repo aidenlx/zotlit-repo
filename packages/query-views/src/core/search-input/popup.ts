@@ -119,7 +119,7 @@ export interface Popup {
   readonly preselected: string | null;
 }
 
-/** True while the popup shows values that can complete the one at the caret, or reads them. */
+/** True while the popup reads or offers values for the one at the caret. The colors and the years count also when none of them fits the typed text. */
 export const completesValue = ({ place, body }: Popup): boolean =>
   place._tag === "Value" &&
   body._tag !== "Failed" &&
