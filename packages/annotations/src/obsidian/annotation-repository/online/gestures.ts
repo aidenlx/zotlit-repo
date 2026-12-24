@@ -99,7 +99,6 @@ type GestureEvent = (
   shown: AnnotationRecord | null,
 ) => UnsentAnnotation | null;
 
-/** What the user sees of an annotation, with no version or date of Zotero. */
 const looksOf = (shown: AnnotationRecord) => ({
   text: shown.text,
   comment: shown.comment,
@@ -460,7 +459,6 @@ export const makeGestures = (deps: {
   const answer = Effect.fnUntraced(function* (
     annotationKey: string,
     choice: Choice,
-    /** Nothing changes when the annotation does not look like this any more. */
     asShown?: AnnotationRecord,
   ): Effect.fn.Return<MutationState> {
     const at = yield* recordAt(annotationKey);

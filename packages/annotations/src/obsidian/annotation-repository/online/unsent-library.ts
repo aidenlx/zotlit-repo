@@ -142,7 +142,6 @@ export const layerUnsentLibrary = (
         });
       });
 
-      /** Gives `true` when the annotation changed during the question. */
       const offerToDiscard = Effect.fnUntraced(
         function* (record: UnsentAnnotation, reason: string) {
           const words = wordsOf(record);

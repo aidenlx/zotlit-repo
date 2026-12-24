@@ -54,7 +54,6 @@ export function deviceDisk(seed: readonly UnsentAnnotation[] = []) {
   for (const record of seed) records.set(idOf(record.userID, record.key), record);
   const disk = {
     full: false,
-    /** A write ends after this. */
     writing: async () => {},
     records: () => [...records.values()],
     open: async (): Promise<UnsentStore> => {

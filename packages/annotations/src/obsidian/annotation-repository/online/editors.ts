@@ -37,9 +37,7 @@ interface Session<V> {
   readonly attachmentKey: string;
   readonly baseline: V;
   value: V;
-  /** The value that the record has. */
   stored: V;
-  /** Why the record does not have `value`. */
   failure: WriteFailure | null;
 }
 
