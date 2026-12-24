@@ -154,10 +154,10 @@ ${keyLines(true)}
     ${example({ search: 'collection:"Shared key" year:2010..', fields: "title,date.year,collections" })}
     ${example({ search: 'type:"Journal Article" visualization', fields: "title" })}
   On Attachments and Annotations, author, year, type, collection, cites and
-  citedby test the paper of the row. A paper with no year has no match for year:, and
-  -year: keeps it. When the paths of two collections end with the value,
-  such as Thesis/Methods and Review/Methods, collection:Methods finds the
-  papers of both. color finds each annotation of that color, of each type,
+  citedby test the paper of the row. A paper with no year has no match for
+  year:, and -year: keeps it. When the paths of two collections end with
+  the value, such as Thesis/Methods and Review/Methods, collection:Methods
+  finds the papers of both. color finds each annotation of that color, of each type,
   not only highlights. tag:methodology on Annotations also gives each
   annotation of a file or a paper with the tag. The filter method
   tags.contains() tests only the tags of the row, by the exact name:
