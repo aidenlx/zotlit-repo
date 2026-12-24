@@ -58,12 +58,34 @@ interface EdgeLine {
   readonly fontSize: number;
   /** The text with "#" for each number. */
   readonly words: string;
-  /** NaN for a Roman number. */
   readonly numbers: readonly number[];
+  /** A letter such as "x" can be a word too, so a Roman number is a number only on a line of its own. */
+  readonly isRoman: boolean;
 }
 
-/** The 2 of "4.2" and of "10.1371/journal.pone.0105472.t002" is no page number. A Roman number has a line of its own. */
-const NUMBER = /(?<!\d(?:\.[a-z]*)?)\d+|^[ivxlc]+$/gu;
+/** The 2 of "4.2" and of "10.1371/journal.pone.0105472.t002" is no page number. */
+const NUMBER = /(?<!\d(?:\.[a-z]*)?)\d+/gu;
+
+const ROMAN_NUMBER = /^[ivxlc]+$/u;
+
+const ROMAN_DIGITS: ReadonlyMap<string, number> = new Map([
+  ["i", 1],
+  ["v", 5],
+  ["x", 10],
+  ["l", 50],
+  ["c", 100],
+]);
+
+function romanValue(text: string): number {
+  const digits = Array.from(text, (letter) => ROMAN_DIGITS.get(letter)!);
+  return digits.reduce(
+    (sum, digit, at) =>
+      digit < (digits[at + 1] ?? 0) ? sum - digit : sum + digit,
+    0,
+  );
+}
+
+const PAGE_NUMBER = "#";
 
 function edgeLines(page: PageFacts, atEachEnd: number): EdgeLine[] {
   if (page.status === "failed") return [];
@@ -80,59 +102,80 @@ function edgeLines(page: PageFacts, atEachEnd: number): EdgeLine[] {
   ]);
   return Array.from(ends, (line) => {
     const text = line.text.normalize("NFKC").toLowerCase();
+    if (ROMAN_NUMBER.test(text))
+      return {
+        ...line,
+        words: PAGE_NUMBER,
+        numbers: [romanValue(text)],
+        isRoman: true,
+      };
     return {
       ...line,
       words: text.replaceAll(NUMBER, "#").replaceAll(/\s+/gu, ""),
       numbers: Array.from(text.matchAll(NUMBER), ([number]) => Number(number)),
+      isRoman: false,
     };
   });
 }
 
-/** For the page label. With a fourth line, 430 labels of 45,387 pages change, some for the worse. */
+/** With a fourth line, 430 labels of 45,387 pages change, some for the worse. */
+const LABEL_EDGE_LINES = 3;
+
 export const edgeTexts = (page: PageFacts): string[] =>
-  edgeLines(page, 3).map(({ text }) => text);
+  edgeLines(page, LABEL_EDGE_LINES).map(({ text }) => text);
 
-const PAGE_NUMBER = "#";
-
-/** A page number goes up with the pages, at any height. `includes` finds NaN, so each Roman number counts as the next one. */
-const isNextNumber = (line: EdgeLine, other: EdgeLine, pages: number) =>
+/** A page number can be at another height on the first page. The `distance` to the page of `other` is negative for a page before. */
+const goesUpWithPages = (line: EdgeLine, other: EdgeLine, distance: number) =>
   line.words === PAGE_NUMBER &&
-  other.numbers.includes(line.numbers[0]! + pages);
+  other.numbers.includes(line.numbers[0]! + distance);
+
+/** A share of the page height. On the labelled pages, 0.005 misses a head or a foot on 2 more pages, and 0.02 takes out 5 more lines of content. */
+const HEAD_HEIGHT_CHANGE = 0.01;
+
+/** In points. On the labelled pages, 0.5 misses a head or a foot on 2 more pages, and no limit takes out 1 more line of content. On 32,395 other pages, no limit takes out 113 more lines, most of them letters of figure parts such as "(a)". */
+const HEAD_FONT_SIZE_CHANGE = 1;
 
 /** The numbers in a running head stay the same or go up with the pages. Those of a note or a caption do not. */
-const isSameHead = (line: EdgeLine, other: EdgeLine, pages: number) =>
-  // 0.005 misses a head or a foot on 2 more labelled pages, and 0.02 takes out 5 more lines of content.
-  Math.abs(line.height - other.height) <= 0.01 &&
-  // 0.5 misses a head or a foot on 2 more labelled pages. Without a limit, 1 more line of content goes out.
-  Math.abs(line.fontSize - other.fontSize) < 1 &&
+const isSameHead = (line: EdgeLine, other: EdgeLine, distance: number) =>
+  Math.abs(line.height - other.height) <= HEAD_HEIGHT_CHANGE &&
+  Math.abs(line.fontSize - other.fontSize) < HEAD_FONT_SIZE_CHANGE &&
   line.words === other.words &&
   line.numbers.every((number, at) =>
-    [0, pages].includes(other.numbers[at]! - number),
+    [0, distance].includes(other.numbers[at]! - number),
   );
 
 /** Each chapter can have its own running head. On the labelled pages, 4 and 5 give the same result as 6, and 12 takes out 6 more lines of content. */
 const NEAR_PAGES = 6;
 
-/** Left and right pages can have different heads, so one page on the same side is enough. On the labelled pages, a limit of 1 repeat takes out 21 more lines of content, and 3 misses a head or a foot on 19 more pages. */
+const NEAR_DISTANCES = Array.from(
+  { length: 2 * NEAR_PAGES + 1 },
+  (_, at) => at - NEAR_PAGES,
+).filter((distance) => distance !== 0);
+
+/** On the labelled pages, 1 takes out 21 more lines of content, and 3 misses a head or a foot on 1 more page. */
+const ENOUGH_REPEATS = 2;
+
+/** Left and right pages can have different heads, so one repeat on a page of the same side is enough. Without this, a head or a foot stays on 18 more labelled pages. */
 function isRunning(
   line: EdgeLine,
   page: number,
   edgesOfPages: readonly (readonly EdgeLine[])[],
 ): boolean {
-  let repeats = 0;
-  for (let pages = -NEAR_PAGES; pages <= NEAR_PAGES; pages++)
-    if (
-      pages !== 0 &&
-      edgesOfPages[page + pages]?.some(
-        (other) =>
-          isNextNumber(line, other, pages) || isSameHead(line, other, pages),
-      )
-    )
-      repeats += pages % 2 === 0 ? 2 : 1;
-  return repeats >= 2;
+  const repeats = NEAR_DISTANCES.filter((distance) =>
+    edgesOfPages[page + distance]?.some(
+      (other) =>
+        line.isRoman === other.isRoman &&
+        (goesUpWithPages(line, other, distance) ||
+          isSameHead(line, other, distance)),
+    ),
+  );
+  return (
+    repeats.length >= ENOUGH_REPEATS ||
+    repeats.some((distance) => distance % 2 === 0)
+  );
 }
 
-/** A share of the page width. On the labelled pages, 0.06 misses 4 more of the 78 stamps, and 0.1 takes out 9 more lines of content, most of them in figures. */
+/** A share of the page width. On the labelled pages, 0.06 misses 4 more of the 78 stamps, and 0.1 takes out 9 more lines of content, most of them in figures. On other pages, 0.07 misses the arXiv stamp of 11 PDFs. */
 const SIDE_MARGIN = 0.08;
 
 /** The places of the lines that run along a side of the page, such as "Downloaded from". */

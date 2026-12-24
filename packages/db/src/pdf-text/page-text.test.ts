@@ -132,6 +132,16 @@ describe("the furniture of a page", () => {
       furniture: [[0], [0], [0]],
     },
     {
+      what: "no letter that is a Roman number but does not go up with the pages",
+      pages: ["v", "x", "i"].map((letter) => [[0.95, letter]]),
+      furniture: [[], [], []],
+    },
+    {
+      what: "no letter before pages with the next Arabic numbers",
+      pages: ["x", "Table 11", "Table 12"].map((text) => [[0.95, text]]),
+      furniture: [[], [], []],
+    },
+    {
       what: "no heading that is at another height on each page",
       pages: [0.9, 0.7, 0.4].map((height) => [[height, "Methods"]]),
       furniture: [[], [], []],
