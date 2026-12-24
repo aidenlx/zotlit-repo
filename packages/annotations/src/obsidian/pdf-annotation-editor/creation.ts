@@ -334,8 +334,7 @@ export interface MarkCreationDeps {
 export class MarkCreation implements CreationGestures, Disposable {
   readonly #deps;
   readonly #surfaces = new DisposableStack();
-  /** The save that the next press and the next selection wait for. */
-  #writing: WriteRun | null = null;
+  #foregroundCreate: WriteRun | null = null;
   #settling: WriteRun | null = null;
   #gesture = 0;
   #press: Press | null = null;
@@ -373,7 +372,6 @@ export class MarkCreation implements CreationGestures, Disposable {
     }
   }
 
-  /** Settles when the last selection has its place. */
   get settled(): Promise<void> {
     return settledOf(this.#deps.bridge, this.#settling);
   }
@@ -448,13 +446,11 @@ export class MarkCreation implements CreationGestures, Disposable {
     if (!press) return;
     const release = event ? { x: event.clientX, y: event.clientY } : null;
     const { readerSelection } = this.#deps;
-    // The reader reports a tap only when it takes a selection away.
-    if (
+    const isUnreportedTap =
       release &&
       readerSelection?.get() === null &&
-      distance(press.client, release) < TOUCH_SLOP
-    )
-      this.#leaveDraft();
+      distance(press.client, release) < TOUCH_SLOP;
+    if (isUnreportedTap) this.#leaveDraft();
     this.#place((read) => this.#pointerOf(read, press, release));
   }
 
@@ -554,7 +550,8 @@ export class MarkCreation implements CreationGestures, Disposable {
       return;
     }
     if (gesture !== "click" && gesture !== "rectangle") return;
-    if (pinching || this.#capturing || this.#writing || onMark()) return;
+    if (pinching || this.#capturing || this.#foregroundCreate || onMark())
+      return;
     const client = { x: event.clientX, y: event.clientY };
     const page = this.#pressedPage(event);
     if (!page || this.#inSelection(client)) return;
@@ -971,7 +968,7 @@ export class MarkCreation implements CreationGestures, Disposable {
     const write = this.#createWrite(draft, options);
     if (!write) return null;
     const run = this.#deps.writes(write);
-    if (isForeground(draft.type, options)) this.#writing = run;
+    if (isForeground(draft.type, options)) this.#foregroundCreate = run;
     return run;
   }
 
@@ -1022,7 +1019,7 @@ export class MarkCreation implements CreationGestures, Disposable {
         failed: (reason) => this.#deps.reportCreateFailure(reason),
         end: (annotationKey) => {
           if (foreground) {
-            this.#writing = null;
+            this.#foregroundCreate = null;
             update(surface, cancelCapture);
             if (annotationKey !== null && this.#gesture === begun)
               this.#collapse();
@@ -1248,7 +1245,7 @@ export class MarkCreation implements CreationGestures, Disposable {
     const pointer = pointerOf(read);
     this.#settling = this.#deps.writes(
       afterRun(
-        this.#writing,
+        this.#foregroundCreate,
         placeSelection(
           structure,
           { text: read.text, pages: read.pages, ...(pointer && { pointer }) },
@@ -1305,7 +1302,7 @@ export class MarkCreation implements CreationGestures, Disposable {
     }
     const gesture = ++this.#gesture;
     this.#deps.writes(
-      landAfter(this.#writing, () => {
+      landAfter(this.#foregroundCreate, () => {
         if (gesture === this.#gesture) this.#offerOrAnnotate(selected, []);
       }),
     );

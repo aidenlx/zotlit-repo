@@ -36,8 +36,7 @@ const NOW = Temporal.Instant.from("2026-12-24T10:00:00Z");
 const TEXTS = 3;
 const GREEN = "#5fb236";
 
-/** What the user did last to the draft of one text. */
-interface Wish {
+interface LastWish {
   readonly text: string;
   readonly words: string;
   readonly tool: SelectionTool;
@@ -48,7 +47,7 @@ interface Wish {
 
 interface World {
   readonly state: ReaderSurfaceState;
-  readonly wishes: Readonly<Record<string, Wish>>;
+  readonly wishes: Readonly<Record<string, LastWish>>;
   readonly out: readonly HighlightDraft[];
   readonly highlights: readonly HighlightDraft[];
   readonly texts: number;
@@ -95,7 +94,7 @@ const on = (
   step: (state: ReaderSurfaceState) => ReaderSurfaceState,
 ): World => ({ ...world, state: step(world.state) });
 
-function wishing(world: World, change: Partial<Wish>): World {
+function wishing(world: World, change: Partial<LastWish>): World {
   const draft = changeable(world);
   if (!draft) return world;
   const id = idOf(draft);
@@ -111,7 +110,7 @@ function choose(world: World): World | null {
   const text = String(next.texts);
   const captured = textOf(text);
   const tool = selectionToolOf(armed);
-  const wish: Wish = {
+  const wish: LastWish = {
     text,
     words: "",
     tool,
@@ -265,7 +264,7 @@ const AFTER_CLOSE: Record<string, WorldEvent> = {
   refuse: EVENTS.refuse,
 };
 
-const makesWhatTheUserSaw = (draft: HighlightDraft, wish: Wish) =>
+const makesWhatTheUserSaw = (draft: HighlightDraft, wish: LastWish) =>
   draft.captured.text === wish.text &&
   visible(draft.comment) === wish.words &&
   draft.tool === wish.tool &&
@@ -329,8 +328,7 @@ const identityOf = ({ state, ...world }: World) => {
   return JSON.stringify([floating, unsaved, armed, colors, capability, world]);
 };
 
-/** The save of the first text is out, and the second text has words too. */
-const twoDrafts = () =>
+const secondDraftWhileFirstSaves = () =>
   [
     EVENTS.chooseText,
     EVENTS.pressFieldIcon,
@@ -371,5 +369,5 @@ it("keeps the words of a new highlight, and makes it one time, in any order of s
 });
 
 it("keeps the words of two highlights at once in any order of five events", () => {
-  expect(shortestFault(twoDrafts(), 5)).toBeNull();
+  expect(shortestFault(secondDraftWhileFirstSaves(), 5)).toBeNull();
 });

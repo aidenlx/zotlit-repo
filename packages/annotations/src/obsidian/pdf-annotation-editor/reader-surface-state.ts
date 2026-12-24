@@ -96,7 +96,6 @@ export interface TextDraft {
   key?: string;
 }
 
-/** A new highlight that the user writes in the popup. */
 export interface HighlightDraft {
   kind: "create";
   captured: SelectedText;
@@ -148,7 +147,6 @@ export interface ReaderSurfaceState {
   revealsInView: boolean;
   now: Temporal.Instant;
   floating: Floating;
-  /** Drafts to save, and refused drafts that wait for the one on the screen. */
   unsaved: readonly HighlightDraft[];
   liveStroke: LiveStroke | null;
   pendingStrokes: readonly PendingStroke[];
@@ -248,10 +246,6 @@ function withFloating(
   return state.floating === floating ? state : { ...state, floating };
 }
 
-/**
- * Gives the screen to `floating`. A draft with words that was there is saved,
- * or keeps the screen while editing is off.
- */
 function takePlace(
   state: ReaderSurfaceState,
   floating: Floating,
@@ -427,7 +421,6 @@ const isShown = (
 ): floating is HighlightDraft =>
   floating.kind === "create" && floating.captured === captured;
 
-/** True when the draft was still on the screen. */
 export const draftSaved =
   (draft: HighlightDraft): Step<boolean> =>
   (state) =>
@@ -446,7 +439,6 @@ export const draftRefused =
     return showRefused({ ...state, unsaved: [...unsaved, refused] });
   };
 
-/** Escape and "Cancel": the first closes the field, the next the popup. */
 export const cancelDraft: Transition = (state) => {
   const { floating } = state;
   if (floating.kind !== "create") return state;

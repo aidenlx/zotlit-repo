@@ -922,7 +922,6 @@ export function readerSurfaces({
     revealedWith,
     stepped,
     drawn: (): readonly AnnotationRecord[] => held,
-    /** Resolves when no placement and no save is out. */
     async settled() {
       while (running.size > 0)
         await Effect.runPromise(Fiber.awaitAll([...running]));

@@ -1632,6 +1632,9 @@ describe.skipIf(!baseUrl)("Paired Run", () => {
           async ({ page }, { attachmentPath }: { attachmentPath: string }) => {
             const { leaf } = page.pdfView(attachmentPath)!;
             const opened = leaf.getViewState();
+            const arrived = new Promise((resolve) =>
+              window.addEventListener("click", resolve, { once: true }),
+            );
             await page
               .trusted(window)
               .click(
@@ -1639,6 +1642,7 @@ describe.skipIf(!baseUrl)("Paired Run", () => {
                   '.zt-pdf-mark-popup [data-zt-verb="underline"]',
                 )!,
               );
+            await arrived;
             await leaf.setViewState({ type: "empty" });
             await leaf.setViewState(opened);
           },
