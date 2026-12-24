@@ -16,6 +16,7 @@ import {
   checkResetLayer,
   checkSelectors,
   checkStyleSources,
+  checkUtilityOwner,
   bundleFile,
   readSelectors,
   STYLESHEET_ENTRIES,
@@ -356,6 +357,20 @@ describe("checkStyleSources", () => {
       expect(await checkStyleSources(workspace, stylesheet, base)).toEqual([]);
     },
   );
+});
+
+describe("checkUtilityOwner", () => {
+  it("fails only a bundle that names a ZotLit utility and ships none", () => {
+    const bundles = {
+      "no style": ['cx("zt:hidden")', ".zpr\\:flex { display: flex; }"],
+      "own style": ['cx("zt:hidden")', ".zt-root * { margin: 0; }"],
+      "reader style": ['cx("zpr:flex")', ".zpr\\:flex { display: flex; }"],
+    } as const;
+    const failed = Object.entries(bundles)
+      .filter(([, [mainJs, styles]]) => checkUtilityOwner(mainJs, styles)[0])
+      .map(([name]) => name);
+    expect(failed).toEqual(["no style"]);
+  });
 });
 
 describe("checkRequires", () => {

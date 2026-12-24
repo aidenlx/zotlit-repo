@@ -695,9 +695,16 @@ export function checkResetLayer(file: string, css: string): string[] {
     );
 }
 
+export function checkUtilityOwner(mainJs: string, styles: string): string[] {
+  if (!/["'`\s]zt:[a-z@[*-]/.test(mainJs) || styles.includes(".zt-root"))
+    return [];
+  return [
+    'main.js names a "zt:" class, and styles.css holds none: only ZotLit ships the zt: utilities. Draw the UI of ZotLit Reader with zpr: utilities in packages/pdf-reader.',
+  ];
+}
+
 export const STYLESHEET_ENTRIES = [
   { stylesheet: "apps/obsidian/src/zt-main.css", base: "apps/obsidian" },
-  { stylesheet: "apps/reader/src/main.css", base: "apps/reader" },
   {
     stylesheet: "packages/pdf-reader/src/core/styles/index.css",
     base: "packages/pdf-reader",
@@ -798,6 +805,7 @@ export async function checkBundle(
     failures: [
       ...selectors.failures,
       ...checkResetLayer("styles.css", styles),
+      ...checkUtilityOwner(mainJs, styles),
       ...requires.failures,
       ...nodeWorkerFailures("main.js", mainJs),
       ...(packageJson.obsidian?.mobileFloor
