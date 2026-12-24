@@ -40,7 +40,6 @@ export interface PdfScenario {
   readonly outline?: PdfOutlineEntry[];
 }
 
-/** The services that `zotlit:read` reads, over the scenario library. */
 export const layerPdfScenario = ({
   facts = PAPER,
   state = null,
