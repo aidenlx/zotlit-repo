@@ -169,7 +169,7 @@ async function leaveTestVault(start, tabs, answer) {
   } catch (error) {
     say(`the vault ${TEST_VAULT} is not removed: ${error.message}`);
   }
-  return settle(start, tabs);
+  return answer.vault === TEST_VAULT ? settle(start, tabs) : answer;
 }
 
 async function end(start, tabs = start?.tabs) {
