@@ -87,7 +87,7 @@ export function draftOf(type: VaultPropertyType, value: unknown): VaultDraft {
 
 export function valueOf(type: VaultPropertyType, draft: VaultDraft): unknown {
   if (LIST_TYPES.has(type)) {
-    const items = withPending(withChip(draft)).items;
+    const items = withPending(draft).items;
     return items.length === 0 ? null : items;
   }
   if (isDate(type)) return dateValue(type, draft.text);
@@ -122,10 +122,10 @@ export function vaultWriteDecision(options: {
 }
 
 export function withPending(draft: VaultDraft): VaultDraft {
-  const text = draft.text.trim();
-  if (text === "") return draft;
-  if (draft.items.includes(text)) return { ...draft, text: "" };
-  return { text: "", items: [...draft.items, text] };
+  const { text: typed, items } = withChip(draft);
+  const text = typed.trim();
+  if (text === "" || items.includes(text)) return { text: "", items };
+  return { text: "", items: [...items, text] };
 }
 
 const collator = new Intl.Collator(undefined, {
@@ -696,13 +696,14 @@ function ListEditor({
     refreshSuggest.current = false;
     showAgain(field.current);
   });
-  const focusPill = (at: number) => {
-    if (at < 0) return;
-    if (at >= draft.items.length) field.current?.focus();
-    else pills.current[at]?.focus();
-  };
   const focusNow = (at: number) =>
     (at < 0 ? field.current : pills.current[at])?.focus();
+  const moveTo = (place: number) => {
+    if (place < 0) return;
+    const next = withChip(latest.current);
+    focusNow(place < next.items.length ? place : -1);
+    onDraft(next);
+  };
   const remove = (at: number, toField = false) => {
     const rest = removeDraftItem(latest.current, at);
     const before = toField ? -1 : placeAfterChip(rest, at) - 1;
@@ -777,7 +778,7 @@ function ListEditor({
         if (draft.text !== "" && !(event.key === "ArrowLeft" && atStart))
           return;
         event.preventDefault();
-        focusPill(draft.items.length - 1);
+        moveTo(withChip(draft).items.length - 1);
         break;
     }
   };
@@ -789,14 +790,15 @@ function ListEditor({
       return;
     }
     if (tabEnd(event, end)) return;
+    const place = placeAfterChip(draft, at);
     const moves: Record<string, () => void> = {
       Backspace: () => remove(at),
       Delete: () => remove(at),
-      ArrowLeft: () => focusPill(at - 1),
-      ArrowRight: () => focusPill(at + 1),
-      ArrowUp: () => focusPill(0),
-      ArrowDown: () => field.current?.focus(),
-      Escape: () => field.current?.focus(),
+      ArrowLeft: () => moveTo(place - 1),
+      ArrowRight: () => moveTo(place + 1),
+      ArrowUp: () => moveTo(0),
+      ArrowDown: () => moveTo(draft.items.length),
+      Escape: () => moveTo(draft.items.length),
     };
     const move = moves[event.key];
     if (!move) return;
