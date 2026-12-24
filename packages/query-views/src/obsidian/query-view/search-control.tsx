@@ -136,7 +136,7 @@ function FieldRow({
 const unsavedText = () =>
   Platform.hasPhysicalKeyboard
     ? m.query_view_search_unsaved()
-    : m.query_view_search_unsaved_touch();
+    : m.query_view_search_unsaved_no_keyboard();
 
 export function SearchRow({ view, bar }: { view: QueryView; bar: FieldBar }) {
   const text = useQueryViewState(view, searchTextOf);

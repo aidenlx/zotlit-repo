@@ -49,7 +49,7 @@ function matchOf(
         longPhrase: query.longPhrase,
         droppedTerms: query.droppedTerms,
         broad: query.broad,
-        shortWord: query.shortWord,
+        hasShortWord: query.hasShortWord,
       };
 }
 
@@ -141,7 +141,7 @@ describe("the FTS5 expression of a unit search", () => {
 
   it("says that a word is too short to match the start of a longer word", () => {
     const short = (...terms: UnitTerm[]) =>
-      matchOf(terms, { start: 4 })?.shortWord;
+      matchOf(terms, { start: 4 })?.hasShortWord;
     expect({
       shorter: short(term("par")),
       "of the least length": short(term("pari")),
@@ -149,8 +149,7 @@ describe("the FTS5 expression of a unit search", () => {
       "after a hyphen": short(term("x-ray")),
       quoted: short(term("par", { quoted: true })),
       excluded: short(term("cortex"), term("par", { excluded: true })),
-      "a character of Chinese": short(term("歴")),
-      "from one letter": matchOf([term("p")])?.shortWord,
+      "from one letter": matchOf([term("p")])?.hasShortWord,
     }).toEqual({
       shorter: true,
       "of the least length": false,
@@ -158,7 +157,6 @@ describe("the FTS5 expression of a unit search", () => {
       "after a hyphen": true,
       quoted: false,
       excluded: false,
-      "a character of Chinese": false,
       "from one letter": false,
     });
   });

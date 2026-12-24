@@ -254,14 +254,14 @@ function KindRow({
 
 function LiveRegion({
   state,
-  completing,
+  unfinished,
 }: {
   state: SearchViewState;
-  completing: boolean;
+  unfinished: boolean;
 }) {
   const el = useRef<HTMLDivElement>(null);
   const [spoken, setSpoken] = useState("");
-  const status = liveStatus(state, completing);
+  const status = liveStatus(state, unfinished);
   const text = status && liveText(status);
   useEffect(() => {
     const win = el.current?.win;
@@ -279,14 +279,14 @@ function LiveRegion({
 function List({
   surface,
   state,
-  completing,
+  unfinished,
 }: {
   surface: SearchSurface;
   state: SearchViewState;
-  completing: boolean;
+  unfinished: boolean;
 }) {
   const extending = useAtomValue(surface.runner.extending);
-  const list = listShown(state, completing);
+  const list = listShown(state, unfinished);
   switch (list._tag) {
     case "Help":
       return <Help surface={surface} />;
@@ -347,13 +347,7 @@ export function SearchViewBody({ surface }: { surface: SearchSurface }) {
   const { root, goToResults } = useEnterToResults(state, typed);
   const reading = useMemo(() => readingOf(state), [state]);
   const fault = useMemo(() => faultOf(state), [state]);
-  const [popupCompletes, setPopupCompletes] = useState(false);
-  // After the popup closes, the state holds the answer to the unfinished value until the next answer.
-  const [unfinished, setUnfinished] = useState<Shown | null>(null);
-  const shown = shownOf(state);
-  if (popupCompletes && shown !== unfinished) setUnfinished(shown);
-  const completing =
-    popupCompletes || (state._tag === "Asking" && shown === unfinished);
+  const [unfinished, setUnfinished] = useState(false);
   return (
     <div
       ref={root}
@@ -367,14 +361,14 @@ export function SearchViewBody({ surface }: { surface: SearchSurface }) {
       <div className="zt:flex zt:shrink-0 zt:flex-col zt:gap-(--size-4-2) zt:px-(--zt-sv-edge) zt:pt-(--size-4-2) zt:pb-(--size-4-2)">
         <SearchInput
           value={typed}
-          onChange={(next) => surface.change({ typed: next })}
+          onChange={(next, caret) => surface.change({ typed: next, caret })}
           reading={reading}
           fault={fault}
           label={m.search_view_field_label()}
           placeholder={m.search_view_field_label()}
           trailing={<SettingsButton surface={surface} />}
           completion={surface.completion}
-          onCompleting={setPopupCompletes}
+          onUnfinishedValue={setUnfinished}
           onSubmit={goToResults}
         />
         <StateLine surface={surface} state={state} />
@@ -383,10 +377,10 @@ export function SearchViewBody({ surface }: { surface: SearchSurface }) {
         )}
       </div>
       <div className="zt:min-h-0 zt:flex-1 zt:overflow-y-auto zt:px-[calc(var(--zt-sv-edge)-var(--zt-sv-row))] zt:pt-(--size-4-1) zt:pb-(--size-4-8) zt:scroll-pb-(--size-4-8)">
-        <List surface={surface} state={state} completing={completing} />
+        <List surface={surface} state={state} unfinished={unfinished} />
       </div>
       <PdfFooter surface={surface} listsMatches={rowsCanComeFromPdfs(state)} />
-      <LiveRegion state={state} completing={completing} />
+      <LiveRegion state={state} unfinished={unfinished} />
     </div>
   );
 }

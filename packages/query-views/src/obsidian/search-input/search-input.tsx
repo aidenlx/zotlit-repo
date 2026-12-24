@@ -29,12 +29,12 @@ import { useCompletion } from "./use-completion.ts";
 
 import { faultView } from "#core/search-input/fault.ts";
 import { lineText, searchField } from "#core/search-input/field.ts";
-import { completesValue } from "#core/search-input/popup.ts";
+import { hasUnfinishedValue } from "#core/search-input/popup.ts";
 import { PHONE_TAP } from "#obsidian/phone-tap.ts";
 
 export interface SearchInputProps {
   value: string;
-  onChange: (text: string) => void;
+  onChange: (text: string, caret: number) => void;
   onSubmit?: (text: string) => void;
   reading: SearchReading | null;
   fault: SearchFault | null;
@@ -45,8 +45,8 @@ export interface SearchInputProps {
   trailing?: ReactNode;
   /** Completes the keys and the values of the search in a popup under the field. */
   completion?: SearchCompletion;
-  /** Called with true while the popup completes a value, and with false after it. */
-  onCompleting?: (completing: boolean) => void;
+  /** Called with true while the value at the caret is unfinished, and with false after it. */
+  onUnfinishedValue?: (unfinished: boolean) => void;
 }
 
 const box = cn(
@@ -142,7 +142,7 @@ export function SearchInput({
   note,
   trailing,
   completion,
-  onCompleting,
+  onUnfinishedValue,
 }: SearchInputProps) {
   const host = useRef<HTMLDivElement>(null);
   const sign = useRef<HTMLSpanElement>(null);
@@ -166,8 +166,11 @@ export function SearchInput({
     focused,
   );
   const completes = completion !== undefined;
-  const completing = open !== null && completesValue(open.popup);
-  useLayoutEffect(() => onCompleting?.(completing), [onCompleting, completing]);
+  const unfinished = open !== null && hasUnfinishedValue(open.popup);
+  useLayoutEffect(
+    () => onUnfinishedValue?.(unfinished),
+    [onUnfinishedValue, unfinished],
+  );
   const popupKind = open && popupRole(open.popup.body);
   const activeId =
     open && open.active !== null ? `${popupId}-${open.active}` : null;
@@ -233,7 +236,7 @@ export function SearchInput({
             if (update.view.composing || text === sent) return;
             follow(update);
             sent = text;
-            latest.current.onChange(text);
+            latest.current.onChange(text, update.state.selection.main.head);
           }),
         ],
       }),

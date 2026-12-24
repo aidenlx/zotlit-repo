@@ -66,7 +66,7 @@ export interface UnitQuery {
   readonly longPhrase: boolean;
   readonly droppedTerms: boolean;
   /** The last token of a word has fewer characters than a word start needs, so the word does not match the start of a longer word. */
-  readonly shortWord: boolean;
+  readonly hasShortWord: boolean;
 }
 
 const UTF8 = new TextEncoder();
@@ -170,7 +170,7 @@ export function unitQuery(
     cut: droppedTerms || longPhrase,
     longPhrase,
     droppedTerms,
-    shortWord: phrases.some(({ short }) => short),
+    hasShortWord: phrases.some(({ short }) => short),
   };
 }
 

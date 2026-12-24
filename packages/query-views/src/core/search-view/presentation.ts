@@ -26,6 +26,7 @@ import {
   needsPdfText,
   readingPdfsText,
 } from "#core/search-input/citations-text.ts";
+import { shortWordHint } from "#core/search-input/short-word.ts";
 import { searchCut } from "#worker/item-query/search-cut.ts";
 
 type Unavailable = Extract<SearchIndexState, { _tag: "Unavailable" }>;
@@ -292,19 +293,19 @@ type LiveStatus =
 /** Silent: the field is empty, or the line under it already says the failure. Null: the last status stays spoken. */
 export function liveStatus(
   state: SearchViewState,
-  completing = false,
+  unfinished = false,
 ): LiveStatus | null {
   if (state._tag === "Empty" || failed(state)) return { _tag: "Silent" };
   if (state.shown?.ask !== state.ask) return null;
   if (state._tag === "Asking" && state.previewed) return null;
   const line = lineOf(state.shown);
   if (line?._tag === "Building") return { _tag: "Building" };
-  const list = listShown(state, completing);
+  const list = listShown(state, unfinished);
   switch (list._tag) {
     case "Help":
     case "Blank":
       if (line !== null) return { _tag: "Index", line };
-      return completing ? null : { _tag: "Nothing" };
+      return unfinished ? null : { _tag: "Nothing" };
     case "NothingFound":
       return { _tag: "Nothing" };
     case "Cut":
@@ -375,8 +376,6 @@ type ListShown =
   | {
       readonly _tag: "NothingFound";
       readonly shown: Shown;
-      /** The fewest letters of a word that also finds longer words, when a word of the search has fewer. */
-      readonly shortWord: number | null;
       /** The answer is of a text before this one, which failed. */
       readonly stale: boolean;
     }
@@ -395,25 +394,23 @@ const failed = (state: SearchViewState) =>
 export const countedShown = (state: SearchViewState): Shown | null =>
   failed(state) ? null : shownOf(state);
 
-/** The indexes that name a least length name the same one on one device, so the first answers for all. */
-const shortWordOf = (shown: Shown): number | null =>
-  shownIndexes(shown).find(({ shortWord }) => shortWord !== undefined)
-    ?.shortWord ?? null;
-
-/** An answer with no paper says "nothing found" only when each index that the search read is ready, or is a page index that builds; else the index line is the whole answer. It says nothing while a value is not finished (`completing`), because the whole value can find papers that its typed part does not. */
+/** An answer with no paper says "nothing found" only when each index that the search read is ready, or is a page index that builds; else the index line is the whole answer. It says nothing while the value at the caret is unfinished, and until the answer to the text that finishes it, because the whole value can find papers that its typed part does not. */
 export function listShown(
   state: SearchViewState,
-  completing = false,
+  unfinished = false,
 ): ListShown {
   if (state._tag === "Empty") return { _tag: "Help" };
   const { shown } = state;
   if (shown === null) return { _tag: "Blank" };
   if (shown.papers.length === 0) {
-    if (completing || !indexesReady(shown)) return { _tag: "Blank" };
+    const justFinished =
+      state._tag === "Asking" && shown.ask.inValue && !state.ask.inValue;
+    if (unfinished || justFinished || !indexesReady(shown))
+      return { _tag: "Blank" };
     const cut = cutOf(shownIndexes(shown), termCount(shown));
     const stale = failed(state);
     return cut === null
-      ? { _tag: "NothingFound", shown, shortWord: shortWordOf(shown), stale }
+      ? { _tag: "NothingFound", shown, stale }
       : { _tag: "Cut", shown, cut, stale };
   }
   return {
@@ -447,10 +444,7 @@ export const emptyAnswerText = (
     ? { title: m.search_view_cut_nothing(), hint: cutText(list.cut) }
     : {
         title: m.search_view_nothing(),
-        hint:
-          list.shortWord === null
-            ? m.search_view_nothing_hint()
-            : m.search_view_nothing_short({ letters: list.shortWord }),
+        hint: shortWordHint(list.shown.search) ?? m.search_view_nothing_hint(),
       };
 
 export function readingOf(state: SearchViewState): SearchReading | null {

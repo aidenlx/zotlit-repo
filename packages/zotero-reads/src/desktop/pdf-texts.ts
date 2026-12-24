@@ -459,7 +459,7 @@ export const layerPdfTexts = (initial: FileReadsConfig | null): PdfTextsLayer =>
               cut: query?.cut ?? false,
               ...(query?.longPhrase && { longPhrase: true as const }),
               ...(query?.droppedTerms && { droppedTerms: true as const }),
-              ...(query?.shortWord && { shortWord: TEXT_START }),
+              ...(query?.hasShortWord && { wordStartLetters: TEXT_START }),
             },
           ],
           next: null,
