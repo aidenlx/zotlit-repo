@@ -118,6 +118,18 @@ export interface TypedSearch {
   readonly entered: boolean;
 }
 
+/** The saved search of a view, as if a person had typed it. The view runs it, so `runs` names the answer that it gets. */
+export const savedSearch = (
+  view: QueryFileView,
+  answer: SearchReading | null,
+): TypedSearch => ({
+  text: view.search ?? "",
+  runs: view.search ?? null,
+  answer,
+  view,
+  entered: false,
+});
+
 export function enterSearch(
   file: QueryFile,
   place: number,

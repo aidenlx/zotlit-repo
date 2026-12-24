@@ -165,6 +165,7 @@ import {
 import {
   dropSearch,
   enterSearch,
+  savedSearch,
   searchedView,
 } from "#core/query-view/typed-search.ts";
 import { searchCoverageNote } from "#core/query-view/view-search.ts";
@@ -712,13 +713,7 @@ export class QueryView extends Component implements HistorySurface {
     const next = enterSearch(
       file,
       file.views.indexOf(view),
-      typed ?? {
-        text: view.search ?? "",
-        runs: null,
-        answer: results?.search ?? null,
-        view,
-        entered: false,
-      },
+      typed ?? savedSearch(view, results?.search ?? null),
     );
     this.state.setState({ typed: next.typed });
     if (next.file) this.#document.replaceFile(next.file);

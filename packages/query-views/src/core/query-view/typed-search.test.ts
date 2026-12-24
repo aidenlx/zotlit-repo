@@ -10,6 +10,7 @@ import {
   dropSearch,
   enterSearch,
   isUnsaved,
+  savedSearch,
   searchedView,
   withSearch,
 } from "./typed-search.ts";
@@ -528,22 +529,36 @@ describe("a typed search", () => {
     entered,
   });
 
+  const savedTag = fileOf("    search: tag:a\n");
+
   it.each([
-    { name: "saves words", text: "new", typed: null, search: "new" },
+    {
+      name: "saves words",
+      entered: typedOf("new"),
+      typed: null,
+      search: "new",
+    },
     {
       name: "keeps a text with a fault in the field",
-      text: "year:soon",
+      entered: typedOf("year:soon"),
       typed: typedOf("year:soon"),
       search: null,
     },
     {
       name: "keeps a condition until its answer",
-      text: "tag:a",
+      entered: typedOf("tag:a"),
       typed: typedOf("tag:a", true),
       search: null,
     },
-  ])("$name on Enter", ({ text, typed, search }) => {
-    const next = enterSearch(file, 0, typedOf(text));
+    {
+      name: "keeps a saved condition until the answer to the text that the view runs",
+      file: savedTag,
+      entered: savedSearch(savedTag.views[0]!, null),
+      typed: { ...typedOf("tag:a", true), view: savedTag.views[0]! },
+      search: null,
+    },
+  ])("$name on Enter", ({ file: from = file, entered, typed, search }) => {
+    const next = enterSearch(from, 0, entered);
     expect(next.typed).toEqual(typed);
     expect(next.file?.views[0]!.search ?? null).toBe(search);
   });
