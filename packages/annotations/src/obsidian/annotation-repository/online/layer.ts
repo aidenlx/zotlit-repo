@@ -42,7 +42,7 @@ export const layerOnlineAnnotations = (
   ).pipe(
     Layer.provide(
       layerUnsentAnnotations(() => openUnsentStore(app.appId), {
-        hides: Stream.fromEventListener(document, "visibilitychange"),
+        hides: Stream.fromEventListener(window, "visibilitychange"),
       }),
     ),
     Layer.provide(layerRequestUrlHttpClient),
