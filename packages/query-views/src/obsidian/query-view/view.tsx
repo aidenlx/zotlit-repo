@@ -69,7 +69,11 @@ import type { ViewRunner } from "@zotlit/obsidian-kit/view-runner.ts";
 import { withLogCategory } from "@zotlit/plugin-kernel/effect-log.ts";
 import type { SubscriptionRuntime } from "@zotlit/plugin-kernel/effect-stream.ts";
 import * as m from "@zotlit/plugin-messages/messages.ts";
-import { libraryAvailabilityRevisionAtom } from "@zotlit/plugin-services/obsidian/library-scope/atoms.ts";
+import {
+  libraryScopeRevisionAtom,
+  libraryScopeStateAtom,
+} from "@zotlit/plugin-services/obsidian/library-scope/atoms.ts";
+import type { LibraryScopeState } from "@zotlit/plugin-services/obsidian/library-scope/service.ts";
 import { useUniqueId } from "@zotlit/ui";
 import {
   citationsRevisionAtom,
@@ -416,6 +420,7 @@ export class QueryView extends Component implements HistorySurface {
   > | null = null;
   #runRequest: string | null = null;
   #runQuery: ViewPlan["request"] | null = null;
+  #runScope: LibraryScopeState | null = null;
   #shownViewName: string | null = null;
   #shownDataset: QueryFileDataset | null = null;
   #shownBinding: string | null = null;
@@ -578,13 +583,20 @@ export class QueryView extends Component implements HistorySurface {
     for (const [atom, revision] of [
       [zoteroRevisionAtom, "database"],
       [zoteroQueryUnavailableRevisionAtom, "database"],
-      [libraryAvailabilityRevisionAtom, "library-scope"],
       [searchIndexRevisionAtom, "search-index"],
       [citationsRevisionAtom, "citations"],
     ] as const) {
       subscriptions.defer(this.registry.mount(atom));
       subscriptions.defer(this.registry.subscribe(atom, onRevision(revision)));
     }
+    subscriptions.defer(this.registry.mount(libraryScopeRevisionAtom));
+    subscriptions.defer(
+      this.registry.subscribe(libraryScopeRevisionAtom, () => {
+        // The Library View can answer the change of the scope first, with a run for other libraries.
+        if (this.#runScope !== this.registry.get(libraryScopeStateAtom))
+          rerun();
+      }),
+    );
     const replan = () => {
       this.#planner.notesChanged();
       this.contextChanged();
@@ -1027,6 +1039,7 @@ export class QueryView extends Component implements HistorySurface {
     this.#settled = completion.promise;
     this.#finishRun = () => completion.resolve();
     this.#runQuery = plan.request;
+    this.#runScope = this.registry.get(libraryScopeStateAtom);
     this.registry.set(this.#runCommand, {
       request: plan.request,
       pass: run.pass,

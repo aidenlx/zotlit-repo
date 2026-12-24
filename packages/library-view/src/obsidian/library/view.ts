@@ -320,7 +320,11 @@ export class LibraryView extends ItemView {
       scope: this.scope,
       sourcePath: () => "",
       context: () => undefined,
-      libraries: () => this.#shown!.libraries,
+      // Recent follows the scope before the next `#show`, so that one change of the scope reads the list one time.
+      libraries: () =>
+        this.#shown!.node?.kind === "recent"
+          ? this.#scope()
+          : this.#shown!.libraries,
       rank: () => this.#shown!.rank,
       displayOnly: true,
       layouts: LIBRARY_LAYOUTS,

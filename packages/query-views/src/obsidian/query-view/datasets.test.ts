@@ -20,12 +20,6 @@ describe("revisionAffectsRows", () => {
       affected: true,
     },
     {
-      revision: "library-scope",
-      dataset: "annotations",
-      request: {},
-      affected: true,
-    },
-    {
       revision: "query-data",
       dataset: "items",
       request: {},
