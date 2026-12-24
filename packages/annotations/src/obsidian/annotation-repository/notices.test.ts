@@ -42,6 +42,13 @@ const CLOSED: EditingCapability = {
   kind: "read-only",
   reason: "zotero-unavailable",
 };
+const REFUSED: UnsentStatus = {
+  kind: "refused",
+  refusal: { kind: "no-write-access" },
+  wish: "save",
+  onlyCopy: true,
+  mayHaveArrived: false,
+};
 const CONFLICT: MutationState = {
   kind: "conflict",
   conflict: {} as WriteConflict,
@@ -77,13 +84,13 @@ function seam(
     const ran: string[] = [];
     let capability: EditingCapability = CLOSED;
     let mutation: MutationState = IDLE;
-    let unsent: UnsentStatus | null = null;
     const events = {
       capabilityChanges: testEvent<void>(),
       annotationChanged: testEvent<string>(),
       writeConflicts: testEvent<{
         annotationKey: string;
         attachmentKey: string;
+        unsent?: UnsentStatus;
       }>(),
       writeRefusals: testEvent<{ failure: LocalApiFailure; library: string }>(),
       serverChanges: testEvent<string>(),
@@ -130,15 +137,6 @@ function seam(
             Layer.mock(AnnotationRepository, {
               capabilityFor: () => Effect.sync(() => capability),
               mutationFor: () => Effect.sync(() => mutation),
-              annotationState: () =>
-                Effect.sync(() => ({
-                  mutation,
-                  unsent,
-                  textDrafts: { comment: null, text: null },
-                  tagDraft: null,
-                  hidden: false,
-                  gone: false,
-                })),
               probe: options.probe ?? Effect.void,
               capabilityChanges: events.capabilityChanges.stream,
               annotationChanged: events.annotationChanged.stream,
@@ -167,9 +165,6 @@ function seam(
       },
       setMutation: (next: MutationState) => {
         mutation = next;
-      },
-      setUnsent: (next: UnsentStatus | null) => {
-        unsent = next;
       },
     };
   });
@@ -361,21 +356,13 @@ it.effect(
   "asks for edit access after the comment, and a question at once",
   () =>
     Effect.gen(function* () {
-      const { events, notices, notifier, setUnsent } = yield* seam({
-        online: ONLINE,
-      });
+      const { events, notices, notifier } = yield* seam({ online: ONLINE });
       yield* notices.leaveQuestionsToPopup(() => "after-comment");
       const refuse = (refusal: AccessRefusal) => {
-        setUnsent({
-          kind: "refused",
-          refusal,
-          wish: "save",
-          onlyCopy: true,
-          mayHaveArrived: false,
-        });
         events.writeConflicts.emit({
           annotationKey: ANNOTATION,
           attachmentKey: ATTACHMENT,
+          unsent: { ...REFUSED, refusal },
         });
       };
 
@@ -413,7 +400,7 @@ it.effect.each<[boolean, string]>([
   ([fromAccount, expected]) =>
     Effect.gen(function* () {
       const steps: string[] = [];
-      const { events, notifier, ran, setUnsent } = yield* seam({
+      const { events, notifier, ran } = yield* seam({
         online: {
           followAccess: Effect.void,
           askAccess: (answered) =>
@@ -435,17 +422,11 @@ it.effect.each<[boolean, string]>([
           }),
         },
       });
-      setUnsent({
-        kind: "refused",
-        refusal: { kind: "no-write-access" },
-        wish: "save",
-        onlyCopy: true,
-        mayHaveArrived: false,
-      });
       for (const annotationKey of [ANNOTATION, "OTHER001"])
         events.writeConflicts.emit({
           annotationKey,
           attachmentKey: ATTACHMENT,
+          unsent: REFUSED,
         });
       expect(notifier.notices).toHaveLength(1);
       press(notifier.notices[0]!);

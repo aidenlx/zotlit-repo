@@ -71,6 +71,15 @@ const letMembersEdit = (library: Online["zotero"]["library"]) => {
     data: { ...group!.data, libraryEditing: "members" },
   };
 };
+/** ZotLit still knows the edit access that the key had. */
+const READ_ONLY_KEY = {
+  key: { user: { library: true, write: false } },
+  knownAccess: {
+    userID: USER_ID,
+    library: { access: "edit", notes: true },
+    groups: {},
+  },
+} as const;
 const POST = { match: ({ method }: { method: string }) => method === "POST" };
 
 describe("the unsent annotations go to Zotero", () => {
@@ -504,14 +513,7 @@ describe("a change on a computer", () => {
 describe("when Zotero refuses", () => {
   it.effect("a key that ZotLit took for one with edit access", () =>
     Effect.gen(function* () {
-      const online = yield* open({
-        key: { user: { library: true, write: false } },
-        knownAccess: {
-          userID: USER_ID,
-          library: { access: "edit", notes: true },
-          groups: {},
-        },
-      });
+      const online = yield* open(READ_ONLY_KEY);
       const { zotero, service, onlineLibrary } = online;
       (yield* expected(service.capabilityFor(PDF))).toEqual({
         kind: "writable",
@@ -699,14 +701,18 @@ describe("when Zotero refuses", () => {
         const online = yield* onlineRepository({ ...IN_GROUP, disk, zotero });
         const { service, onlineLibrary } = online;
         const told: string[] = [];
-        yield* Stream.runForEach(service.writeConflicts, ({ annotationKey }) =>
-          Effect.sync(() => told.push(annotationKey)),
+        yield* Stream.runForEach(
+          service.writeConflicts,
+          ({ annotationKey, unsent }) =>
+            Effect.sync(() => told.push(`${annotationKey} ${unsent?.kind}`)),
         ).pipe(Effect.forkScoped({ startImmediately: true }));
         yield* until(() => told.length === 2);
         expect(online.access.asked).toBe(1);
         yield* onlineLibrary.checkAccess;
         yield* TestClock.adjust("1 minute");
-        expect(told.toSorted()).toEqual([comment, deleted].toSorted());
+        expect(told.toSorted()).toEqual(
+          [`${comment} refused`, `${deleted} refused`].toSorted(),
+        );
 
         yield* service.hold([GROUP_ATTACHMENT]);
         yield* service.read(GROUP_ATTACHMENT);
@@ -723,6 +729,74 @@ describe("when Zotero refuses", () => {
         yield* onlineLibrary.checkAccess;
         yield* Fiber.join(redrawn);
         (yield* expected(isShown)).toBe(false);
+      }),
+  );
+
+  it.effect(
+    "a change, and the undo of a delete that did not leave yet keeps the annotation",
+    () =>
+      Effect.gen(function* () {
+        const online = yield* open(READ_ONLY_KEY);
+        const { zotero, service, onlineLibrary } = online;
+        yield* service.patchComment(HIGHLIGHT, "mine");
+        yield* TestClock.adjust("800 millis");
+        yield* service.deleteAnnotation(NOTE);
+        yield* untilTrue(
+          Effect.map(
+            unsentOf(online, NOTE),
+            (unsent) => unsent?.kind === "refused",
+          ),
+        );
+        expect(zotero.writes()).toEqual(["POST"]);
+
+        (yield* expected(service.undo(PDF))).toEqual({
+          kind: "stepped",
+          annotationKey: NOTE,
+        });
+        zotero.give(WRITE_ALL);
+        yield* onlineLibrary.checkAccess;
+        yield* until(
+          () => itemOf(online, HIGHLIGHT)?.annotationComment === "mine",
+        );
+        yield* allSent(online);
+        expect(zotero.writes()).toEqual(["POST", "POST"]);
+        expect(itemOf(online, NOTE)).toBeDefined();
+      }),
+  );
+
+  it.effect.each(["Keep", "Undo"])(
+    "a delete, and the mark stays on the screen during %s",
+    (way) =>
+      Effect.gen(function* () {
+        const online = yield* open(READ_ONLY_KEY);
+        const { service, disk } = online;
+        yield* service.deleteAnnotation(NOTE);
+        yield* allSent(online);
+        const mark = Effect.map(service.peek(PDF), (held) =>
+          held!.value.annotations.find(({ key }) => key === NOTE),
+        );
+        const shown = (yield* mark)!;
+        const started = Promise.withResolvers<void>();
+        const written = Promise.withResolvers<void>();
+        disk.writing = () => {
+          started.resolve();
+          return written.promise;
+        };
+        const gesture = yield* Effect.forkChild(
+          way === "Keep"
+            ? Effect.asVoid(service.discardConflict(NOTE, shown))
+            : Effect.asVoid(service.undo(PDF)),
+          { startImmediately: true },
+        );
+        yield* Effect.promise(() => started.promise);
+        const during = yield* mark;
+        written.resolve();
+        yield* Fiber.join(gesture);
+
+        expect(during).toEqual(shown);
+        (yield* expected(mark)).toEqual(shown);
+        yield* allSent(online);
+        expect(online.zotero.writes()).toEqual(["DELETE"]);
       }),
   );
 

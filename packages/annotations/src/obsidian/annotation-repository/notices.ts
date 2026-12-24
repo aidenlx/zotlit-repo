@@ -231,8 +231,7 @@ export function layerCapabilityNotices(
           if (ports.online) {
             const inPopup = questionInPopup(annotationKey);
             if (inPopup === "shown") return;
-            const { unsent } = yield* repository.annotationState(annotationKey);
-            if (needsPermission(unsent)) {
+            if (needsPermission(conflict.unsent ?? null)) {
               if (inPopup === null)
                 yield* tellBlocked(conflict.attachmentKey, NO_PERMISSION);
               return;

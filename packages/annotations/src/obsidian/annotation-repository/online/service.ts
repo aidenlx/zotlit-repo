@@ -159,7 +159,7 @@ const makeRepository = Effect.fnUntraced(function* (access: OnlineEditAccess) {
       Effect.map(lists.find(annotationKey), (found) => found?.shown ?? null),
     edit: (annotationKey, edits) =>
       Effect.map(
-        gestures.edit(annotationKey, edits, "changeTyped"),
+        gestures.edit(annotationKey, edits, { write: "changeTyped" }),
         ({ outcome }) => outcome,
       ),
     store: unsent.storeTyped,
@@ -227,9 +227,12 @@ const makeRepository = Effect.fnUntraced(function* (access: OnlineEditAccess) {
       }
       return null;
     }),
+    // A delete that Zotero did not take shows the mark, and an undo ends it.
     held: (annotationKey) =>
-      Effect.map(shownRecord(annotationKey), (record) =>
-        record?.lock?.reason === "delete-question" ? undefined : record,
+      Effect.map(gestures.recordAt(annotationKey), (at) =>
+        at?.record?.wish.kind === "delete"
+          ? undefined
+          : (at?.found.shown ?? undefined),
       ),
     settled: shownRecord,
     recolor: (annotationKey, color) =>
@@ -301,8 +304,13 @@ const makeRepository = Effect.fnUntraced(function* (access: OnlineEditAccess) {
         publish({ _tag: "annotations-changed", attachmentKey });
         publish({ _tag: "annotation-changed", annotationKey });
       }
-      if (news.tell.includes(annotationKey))
-        publish({ _tag: "write-conflict", annotationKey, attachmentKey });
+      if (status && news.tell.includes(annotationKey))
+        publish({
+          _tag: "write-conflict",
+          annotationKey,
+          attachmentKey,
+          unsent: status,
+        });
     }
   });
   yield* Effect.ignore(unsent.loaded).pipe(

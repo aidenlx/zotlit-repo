@@ -59,7 +59,7 @@ export class UnsentSender extends Context.Service<
     readonly state: Effect.Effect<SenderState>;
     /** Gives the present state first. */
     readonly changes: Stream.Stream<SenderState>;
-    /** Call this before a change by the user, also when the record stays as it is. */
+    /** Call this at a change by the user, also when the record stays as it is. */
     touched(record: Where): Effect.Effect<void>;
     readonly condition: Stream.Stream<SendCondition>;
   }
@@ -175,11 +175,8 @@ const makeSender = Effect.fnUntraced(function* ({
     const present = yield* SubscriptionRef.get(state);
     const todo = nextTodo(records, present, now);
     if (todo.kind === "wait") {
-      yield* update((sender) =>
-        sender.line && sender.line.until <= now
-          ? { ...sender, line: null }
-          : sender,
-      );
+      if (present.line && present.line.until <= now)
+        yield* update((sender) => ({ ...sender, line: null }));
       return todo.until === null ? null : todo.until - now;
     }
     if (todo.kind === "request") yield* request(todo, current);

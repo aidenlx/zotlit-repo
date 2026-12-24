@@ -1,4 +1,5 @@
 import type { LockedVerb } from "#core/annotation-repository/lock.ts";
+import type { Where } from "#core/unsent-annotation/delivery.ts";
 import type { Choice, UnitEdit } from "#core/unsent-annotation/gestures.ts";
 import type {
   AnnotationIdentity,
@@ -179,16 +180,36 @@ export const makeGestures = (deps: {
       : null;
   });
 
+  const store = Effect.fnUntraced(function* (
+    where: Where,
+    change: ReturnType<UnsentAnnotations["Service"]["change"]>,
+    { endsRequest }: { readonly endsRequest: boolean },
+  ) {
+    if (!endsRequest) yield* sender.touched(where);
+    const stored = yield* Effect.exit(change);
+    const made = stored._tag === "Success" ? stored.value : null;
+    // If the sender hears it sooner, the request that ends here can go again.
+    if (endsRequest && made?.after !== made?.before)
+      yield* sender.touched(where);
+    return stored;
+  });
+
   const apply = Effect.fnUntraced(function* (
     annotationKey: string,
     event: GestureEvent,
-    write: "change" | "changeTyped" = "change",
+    {
+      write = "change",
+      endsRequest = false,
+    }: {
+      readonly write?: "change" | "changeTyped";
+      readonly endsRequest?: boolean;
+    } = {},
   ): Effect.fn.Return<Applied> {
     const found = yield* lists.find(annotationKey);
     if (!found) return { ...NOTHING, outcome: UNKNOWN };
     const { rows, attachmentKey } = found;
-    yield* sender.touched({ key: annotationKey, attachmentKey });
-    const stored = yield* Effect.exit(
+    const stored = yield* store(
+      { key: annotationKey, attachmentKey },
       unsent[write](
         {
           userID: rows.userID,
@@ -197,6 +218,7 @@ export const makeGestures = (deps: {
         },
         (held) => event(recordIn(found, held), found),
       ),
+      { endsRequest },
     );
     if (stored._tag === "Failure") {
       yield* Effect.logError(
@@ -223,7 +245,7 @@ export const makeGestures = (deps: {
   const edit = Effect.fnUntraced(function* (
     annotationKey: string,
     editsOf: (shown: UnitFields) => readonly UnitEdit[],
-    write?: "changeTyped",
+    options?: { readonly write: "changeTyped" },
   ) {
     const applied = yield* apply(
       annotationKey,
@@ -235,7 +257,7 @@ export const makeGestures = (deps: {
           record,
         );
       },
-      write,
+      options,
     );
     const { asked, fields } = applied;
     const askedAboutThisEdit =
@@ -417,8 +439,8 @@ export const makeGestures = (deps: {
         (count) => Math.floor(draws.pop()! * count),
         parsed.groupID,
       );
-    yield* sender.touched({ key, attachmentKey });
-    const stored = yield* Effect.exit(
+    const stored = yield* store(
+      { key, attachmentKey },
       unsent.change(
         { userID, key, replicaVersion: rows.libraryVersion },
         (record) =>
@@ -426,6 +448,7 @@ export const makeGestures = (deps: {
             ? created({ ...identity, key: key as NewAnnotationKey }, fields)
             : undeleted({ ...identity, key }, record, fields),
       ),
+      { endsRequest: annotationKey !== null },
     );
     if (stored._tag === "Failure") {
       yield* Effect.logError("A new annotation was not stored", stored.cause);
@@ -476,16 +499,20 @@ export const makeGestures = (deps: {
     const asked = nextQuestionOf(at.record, at.found.rows.contentType);
     if (choice === "mine" && asked?.conflict.write === "delete")
       return yield* erase(annotationKey);
-    const { outcome } = yield* apply(annotationKey, (record, found) => {
-      if (!record) return null;
-      const shown = shownIn(found, record);
-      if (asShown && shown && !Equal.equals(looksOf(shown), looksOf(asShown)))
-        return record;
-      if (asked?.unit) return answeredForUnit(record, asked.unit, choice);
-      if (hasQuestion(record)) return answered(record, choice);
-      if (!found.beside(record).turnedDown) return record;
-      return choice === "mine" ? retried(record) : dropped(record);
-    });
+    const { outcome } = yield* apply(
+      annotationKey,
+      (record, found) => {
+        if (!record) return null;
+        const shown = shownIn(found, record);
+        if (asShown && shown && !Equal.equals(looksOf(shown), looksOf(asShown)))
+          return record;
+        if (asked?.unit) return answeredForUnit(record, asked.unit, choice);
+        if (hasQuestion(record)) return answered(record, choice);
+        if (!found.beside(record).turnedDown) return record;
+        return choice === "mine" ? retried(record) : dropped(record);
+      },
+      { endsRequest: choice === "zotero" },
+    );
     return outcome;
   });
 

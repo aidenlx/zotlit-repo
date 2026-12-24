@@ -151,7 +151,7 @@ export function told(sender: SenderState, answer: AccessAnswer): SenderState {
   return isSame ? { ...next, doubts: sender.doubts } : next;
 }
 
-export interface Timing {
+interface Timing {
   readonly now: number;
   /** The time that Zotero asks for. */
   readonly pauseMs: number | null;

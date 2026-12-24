@@ -194,6 +194,8 @@ export type AnnotationRepositoryEvent =
       _tag: "write-conflict";
       annotationKey: string;
       attachmentKey: string;
+      /** Only of the online library. */
+      unsent?: UnsentStatus;
     };
 
 export interface AnnotationRepositoryCoreDeps {
