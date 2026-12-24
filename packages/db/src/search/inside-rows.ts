@@ -8,9 +8,9 @@ const matching = (table: string, match: string): Sql =>
   sql`select rowid as id from ${sql.identifier(table)} where ${sql.identifier(table)} match ${match}`;
 
 /**
- * The row IDs that match each group of the search by a word, by the start of a word or by letters inside a word, with no excluded term, and that the first pass does not match.
+ * The row IDs of the inside hits (`InsideMatch`).
  *
- * `rows` goes in a `from` clause with the name `e`, and `holds` in its `where` clause. In `order by e.id desc`, a `limit` stops the read of the ends table.
+ * `rows` goes in a `from` clause with the name `e`, and `holds` in its `where` clause. With `order by e.id desc`, a `limit` stops the read of the ends table early, but not when `ends` is null: SQLite then reads and sorts all rows.
  */
 export function insideRows(
   index: TextIndex & { readonly ends: string },

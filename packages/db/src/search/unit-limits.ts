@@ -10,7 +10,7 @@ export const TEXT_START = 3;
 export const PAPER_INSIDE = 3;
 export const TEXT_INSIDE = 4;
 
-/** A word this short is often an acronym (CI, BEH), and more words start with it than are it. So the hits that hold the whole word, of each kind, come before the papers of which the record holds only a longer word. */
+/** A word this short is often an acronym (CI, BEH), and many longer words start with its letters. So a hit of any kind with the whole word comes before a paper whose record has only a longer word. */
 export const SHORT_WORD = 3;
 
 /** The fewest letters of a typed word that also match the start of a longer word, and those that also match inside one. */

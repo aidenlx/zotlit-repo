@@ -325,7 +325,7 @@ const markForms = (query: UnitQuery): MarkForm[] =>
         : [{ word: whole, tokens: whole, prefix, inside: null }]),
     ]);
 
-/** The ranges of all forms together. With several forms, `termRanges` reads each one again in the words that have a range, because only some of them match inside a word. */
+/** One call has one `inside` for all its words, so it also gives ranges inside a word for a form that does not match there. With several forms, `termRanges` reads each marked word again, each form with its own `inside`. */
 const anyRanges = (text: Sql, forms: readonly MarkForm[]): Sql =>
   sql`zot_highlight(${text}, ${forms.map(({ word }) => word).join(" ")}, ${forms.find(({ inside }) => inside !== null)?.inside ?? null})`;
 

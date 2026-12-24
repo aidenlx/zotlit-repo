@@ -583,7 +583,7 @@ export const findUnits = <E>(
         indexes.push(coverage);
         continue;
       }
-      // Before the last window of each index, its hits would come before hits by whole words and word starts.
+      // An inside hit comes after each hit by a whole word or a word start, so the pass waits until no index has a next window.
       const { ranked, more } = last
         ? yield* secondPass
         : { ranked: [], more: true };

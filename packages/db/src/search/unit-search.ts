@@ -354,7 +354,7 @@ interface UnitScope {
   readonly hit: HitCondition | null;
 }
 
-/** `s` names the units: unitID, kind, key, itemID, libraryID. */
+/** The caller defines `s` in a `with` clause: the units to read, with the columns unitID, kind, key, itemID and libraryID. */
 const visibleUnits = (hit: HitCondition | null) =>
   sql`select s.unitID, s.kind, s.key, s.itemID, a.itemID as attachmentID, p.itemID as parentItemID, s.libraryID, i.dateModified as modified
     from s cross join items as i on i.itemID = s.itemID and i.key = s.key and i.libraryID = s.libraryID
@@ -393,7 +393,6 @@ export function unitWindowRows(
     .map(({ unitID, ...row }) => ({ ...row, score: -rankOf.get(unitID)! }));
 }
 
-/** The newest units first. A small set of papers in `within` leaves out the other units. */
 export function insideUnits(
   db: ZoteroDatabase,
   match: InsideMatch,

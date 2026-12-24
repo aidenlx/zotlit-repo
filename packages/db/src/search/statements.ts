@@ -229,7 +229,6 @@ export function itemWindowRows(
     .map((row) => ({ ...row, score: -rankOf.get(row.itemID)! }));
 }
 
-/** The newest papers first. A small set of papers in `within` leaves out the others. */
 export function insideItems(
   db: ZoteroDatabase,
   match: InsideMatch,
@@ -257,7 +256,7 @@ export function insideItems(
   );
 }
 
-/** False for a replica whose first sync did not end, or whose index an earlier build made. */
+/** False for a replica until it replaces the Item Index of an earlier build: that index has no ends table, or the first step of the new one drops it. */
 export const hasInsideItems = (db: ZoteroDatabase): boolean =>
   db.get(tablePresent({ name: PAPER_TEXTS.ends })) !== undefined;
 
