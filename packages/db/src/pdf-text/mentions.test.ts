@@ -1,0 +1,319 @@
+import type { CitableItem } from "#queries/citable-items.ts";
+import { describe, expect, it } from "vitest";
+
+import { mentionsOf, tellingMention } from "./mentions.ts";
+import { pageBody } from "./page-text.ts";
+import { paperText } from "./paper-text.ts";
+
+import { printedPage } from "#__fixtures__/pdf-page.ts";
+
+const TITLE = "Rivers as slow archives";
+
+const work = (year: number, ...names: string[]): CitableItem => ({
+  itemID: 1,
+  itemType: "journalArticle",
+  fields: { title: TITLE, date: String(year) },
+  creators: names.map((lastName) => ({ firstName: "A", lastName })),
+});
+
+const RIVERS = work(2014, "Marsh", "Holt");
+
+/** "of rivers.^3,4^ The" has the raised run "3,4". */
+function linePrinted(marked: string) {
+  const [text = "", ...rest] = marked.split("^");
+  const raised: { span: [number, number]; fontSize: number; rise: number }[] =
+    [];
+  let printed = text;
+  for (const [at, part] of rest.entries()) {
+    if (at % 2 === 0)
+      raised.push({
+        span: [printed.length, printed.length + part.length],
+        fontSize: 6,
+        rise: 3,
+      });
+    printed += part;
+  }
+  return { text: printed, raised };
+}
+
+/** Each page is a list of lines. A line that ends with "¶" ends its paragraph. */
+function pagesPrinted(...pages: readonly (readonly string[])[]) {
+  return pages.map((marked) => {
+    const lines = marked.map((line) => linePrinted(line.replace("¶", "")));
+    const page = printedPage(lines.map(({ text }) => text));
+    return {
+      page: {
+        ...page,
+        lines: page.lines.map((line, at) => {
+          const { raised } = lines[at]!;
+          return {
+            ...line,
+            endsParagraph: marked[at]!.endsWith("¶"),
+            ...(raised.length > 0 && { raised }),
+          };
+        }),
+      },
+      lines: { furniture: [], hyphens: [] },
+    };
+  });
+}
+
+/** The markers of the reference with the title `TITLE`, and the texts that show them. */
+function mentions(
+  pages: readonly (readonly string[])[],
+  item: CitableItem = RIVERS,
+) {
+  const printed = pagesPrinted(...pages);
+  const bodies = printed.map(({ page, lines }) => pageBody(page, lines));
+  const pageIndex = bodies.findLastIndex((body) => body.includes(TITLE));
+  const start = bodies[pageIndex]!.lastIndexOf(TITLE);
+  const end = start + TITLE.length;
+  return mentionsOf(paperText(printed), { pageIndex, start, end }, item).map(
+    (mention) => ({
+      ...mention,
+      marker: mention.text.slice(...mention.ranges[0]!),
+      inBody: bodies[mention.pageIndex]!.slice(mention.start, mention.end),
+    }),
+  );
+}
+
+const markers = (...args: Parameters<typeof mentions>) =>
+  mentions(...args).map(({ marker }) => marker);
+
+const numbered = (label: (number: number) => string) => [
+  "References",
+  `${label(1)} Lind C. Lakes and their memory. 2009.`,
+  `${label(2)} Frost D. Sand in small streams. 2010.`,
+  `${label(3)} Marsh A, Holt B. ${TITLE}. 2014.`,
+  `${label(4)} Osei F. Stones that move. 2016.`,
+  `${label(5)} Quinn E. Ice on wide water. 2018.`,
+];
+
+describe("a paper that cites by numbers", () => {
+  it.for([
+    {
+      what: "in brackets, in lists and in ranges",
+      label: (number: number) => `[${number}]`,
+      text: [
+        "Lakes remember [1]. Rivers do too [3]. Sand moves [2, 3].",
+        "Water shapes the land [1–4]. Ice does not [4, 5].",
+      ],
+      expected: ["[3]", "[2, 3]", "[1–4]"],
+    },
+    {
+      what: "in parentheses, beside a formula and a figure",
+      label: (number: number) => `${number}.`,
+      text: [
+        "Lakes remember (1, 2). Rivers do too (3). We use Eq. (3) here.",
+        "The flow is f (3) in Figure (3). Stones move (4, 5).",
+      ],
+      expected: ["(3)"],
+    },
+    {
+      what: "with raised numbers, beside a power and a unit",
+      label: (number: number) => `${number}.`,
+      text: [
+        "Lakes remember.^1,2^ Rivers do too.^3^ The basin has 12 km^3^ of water.",
+        "Stones and ice change the land,^3–5^ and x^3^ grows.",
+      ],
+      expected: ["3", "3–5"],
+    },
+  ])("finds the markers $what", ({ label, text, expected }) => {
+    expect(markers([text, numbered(label)])).toEqual(expected);
+  });
+
+  it("leaves out the numbers of the affiliations", () => {
+    expect(
+      markers([
+        [
+          "Ada Marsh^1,3^, Ben Holt^2^, Cora Lind^3^",
+          "^1^Department of Rivers",
+          "Lakes remember.^1,2^ Rivers do too.^3^ Stones move.^4,5^",
+        ],
+        numbered((number) => `${number}.`),
+      ]),
+    ).toEqual(["3"]);
+  });
+
+  it("gives nothing when the text does not cite in a form that it knows", () => {
+    expect(
+      markers([
+        ["Lakes remember. See Eq. (3)."],
+        numbered((number) => `${number}.`),
+      ]),
+    ).toEqual([]);
+  });
+
+  it("reads the list of the chapter that has the reference", () => {
+    const chapter = (word: string, reference: string) => [
+      `${word} remember [1–20]. ${word} move [3].`,
+      "References",
+      ...Array.from({ length: 20 }, (_, at) =>
+        at === 2
+          ? `[3] ${reference}. 2014.`
+          : `[${at + 1}] Lind C. A work on ${word}. 2009.`,
+      ),
+    ];
+    const found = mentions([
+      chapter("Lakes", "Frost D. Sand in small streams"),
+      chapter("Rivers", `Marsh A, Holt B. ${TITLE}`),
+    ]);
+    expect(found.map(({ pageIndex, marker }) => [pageIndex, marker])).toEqual([
+      [1, "[1–20]"],
+      [1, "[3]"],
+    ]);
+  });
+});
+
+describe("a paper that cites by author and year", () => {
+  const list = (...references: string[]) => [
+    "References",
+    "Lind, C. (2009). Lakes and their memory.",
+    ...references,
+  ];
+  const TWO_AUTHORS = list(`Marsh, A., & Holt, B. (2014). ${TITLE}.`);
+
+  it("finds the names in the text and in parentheses", () => {
+    expect(
+      markers([
+        [
+          "Marsh and Holt (2014) read rivers. Rivers are old (Lind, 2009; Marsh & Holt, 2014).",
+          "Later work (Marsh & Holt, 2012, 2014) agrees. Marsh (2014) wrote alone.",
+          "Marsh and Lind (2014) and Marsh and Holt (2015) are other works.",
+        ],
+        TWO_AUTHORS,
+      ]),
+    ).toEqual([
+      "Marsh and Holt (2014",
+      "Marsh & Holt, 2014",
+      "Marsh & Holt, 2012, 2014",
+    ]);
+  });
+
+  it.for([
+    {
+      what: "three authors or more as et al.",
+      text: "Rivers are old (Türk et al., 2014). Türk (2014) wrote alone.",
+      reference: `T ̈urk, A., Holt, B., & Lind, C. (2014). ${TITLE}.`,
+      item: work(2014, "Türk", "Holt", "Lind"),
+      expected: ["Türk et al., 2014"],
+    },
+    {
+      what: "the letter of the year",
+      text: "Old (Marsh & Holt, 2014a). New (Marsh & Holt, 2014b). Both (Marsh & Holt, 2014a, b).",
+      reference: `Marsh, A., & Holt, B. (2014b). ${TITLE}.`,
+      item: RIVERS,
+      expected: ["Marsh & Holt, 2014b", "Marsh & Holt, 2014a, b"],
+    },
+    {
+      what: "the year that the list prints and not that of the item",
+      text: "Rivers are old (Marsh & Holt, 2013).",
+      reference: `Marsh, A., & Holt, B. (2013). ${TITLE}.`,
+      item: RIVERS,
+      expected: ["Marsh & Holt, 2013"],
+    },
+  ])("reads $what", ({ text, reference, item, expected }) => {
+    expect(markers([[text], list(reference)], item)).toEqual(expected);
+  });
+
+  it("gives nothing when two references have the same short form", () => {
+    expect(
+      markers(
+        [
+          ["Rivers are old (Marsh et al., 2014)."],
+          list(
+            "Marsh, A., Frost, D., & Osei, F. (2014). Sand in small streams.",
+            `Marsh, A., Holt, B., & Lind, C. (2014). ${TITLE}.`,
+          ),
+        ],
+        work(2014, "Marsh", "Holt", "Lind"),
+      ),
+    ).toEqual([]);
+  });
+});
+
+describe("the text of a mention", () => {
+  const sentences = (...text: (readonly string[])[]) =>
+    mentions([...text, numbered((number) => `[${number}]`)]).map(
+      ({ text: sentence }) => sentence,
+    );
+  const OTHERS = "Others are here [1, 2, 4, 5].";
+
+  it.for([
+    {
+      what: "a short form, an initial and a decimal",
+      text: ["Lakes rest. Lind et al. and J. Frost saw 3.5 m in Fig. 3 [3]."],
+      expected: "Lind et al. and J. Frost saw 3.5 m in Fig. 3 [3].",
+    },
+    {
+      what: "a marker after the full stop",
+      text: ["Lakes rest. Rivers move. [3] Ice melts."],
+      expected: "Rivers move. [3]",
+    },
+    {
+      what: "a heading",
+      text: ["Introduction¶", "Rivers move [3]. Ice melts."],
+      expected: "Rivers move [3].",
+    },
+    {
+      what: "a quotation before its marker",
+      text: ["Lakes rest. “Rivers move the land.” [3, p. 50]. Ice melts."],
+      expected: "“Rivers move the land.” [3, p. 50].",
+    },
+    {
+      what: "Chinese",
+      text: ["湖泊保存记忆。河流也保存记忆[3]。冰会融化。"],
+      expected: "河流也保存记忆[3]。",
+    },
+  ])("is the sentence, with $what", ({ text, expected }) => {
+    expect(sentences([OTHERS, ...text])).toEqual([expected]);
+  });
+
+  it("goes on over a page end, and stops before a new paragraph there", () => {
+    expect(
+      sentences(
+        [OTHERS, "Lakes rest. Rivers move"],
+        ["the land [3]. Ice melts."],
+      ),
+    ).toEqual(["Rivers move the land [3]."]);
+    expect(
+      sentences([OTHERS, "A map of all lakes"], ["Rivers move the land [3]."]),
+    ).toEqual(["Rivers move the land [3]."]);
+  });
+
+  it("keeps the part around the marker of a long sentence", () => {
+    const [text] = sentences([
+      OTHERS,
+      `${"rivers and ".repeat(60)}lakes [3] ${"and more ".repeat(60)}end.`,
+    ]);
+    expect(text!.length).toBeLessThanOrEqual(302);
+    expect(text).toMatch(/^…(?:rivers|and) .*lakes \[3\] and more .*…$/u);
+  });
+
+  it("gives the place of the marker in the body of its page", () => {
+    const found = mentions([
+      [OTHERS],
+      ["Rivers move the land [3]."],
+      numbered((number) => `[${number}]`),
+    ]);
+    expect(found).toMatchObject([{ pageIndex: 1, inBody: "[3]" }]);
+  });
+});
+
+it("tells most where it cites the reference with the fewest others", () => {
+  const paper = paperText(
+    pagesPrinted(
+      [
+        "River work has a long history in many lands [1–5].",
+        "Table 3 Marsh [3] Yes Yes No",
+        "In a long study of rivers, Marsh and Holt [3] saw that sand keeps time.",
+      ],
+      numbered((number) => `[${number}]`),
+    ),
+  );
+  const start = paper.text.indexOf(TITLE) - paper.pageStarts[1]!;
+  const reference = { pageIndex: 1, start, end: start + TITLE.length };
+  expect(tellingMention(mentionsOf(paper, reference, RIVERS))?.text).toContain(
+    "sand keeps time",
+  );
+});
