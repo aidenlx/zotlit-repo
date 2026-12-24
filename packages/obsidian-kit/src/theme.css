@@ -139,6 +139,28 @@
   }
 }
 
+/* A short pane, such as a phone on its side, has no room for the card below the list. */
+@custom-variant library-card-beside {
+  @container column (width >= 56rem) or ((width >= 36rem) and (height < 30rem)) {
+    @slot;
+  }
+}
+@custom-variant library-card-below {
+  @container column not ((width >= 56rem) or ((width >= 36rem) and (height < 30rem))) {
+    @slot;
+  }
+}
+@custom-variant library-tree-beside {
+  @container column (width >= 56rem) or ((width >= 36rem) and (height >= 30rem)) {
+    @slot;
+  }
+}
+@custom-variant library-tree-over {
+  @container column not ((width >= 56rem) or ((width >= 36rem) and (height >= 30rem))) {
+    @slot;
+  }
+}
+
 @import "tailwindcss/utilities.css" layer(utilities) prefix(zt) source(none);
 @source not "../../../**/*.{test,browser-test,bench}.{ts,tsx}";
 @source not "../../../**/{__fixtures__,__snapshots__,__mocks__}";
