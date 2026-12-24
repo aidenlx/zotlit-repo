@@ -3,7 +3,11 @@ import type { Held } from "#/core/document/lifetime.ts";
 import type { ReaderHost } from "#/core/host.ts";
 import type { HandleEnd, Point } from "#/core/selection/overlay.ts";
 import type { TextEnd, TextSpan } from "#/core/selection/span.ts";
-import type { ContextTarget, SelectedText } from "#/core/types.ts";
+import type {
+  ContextTarget,
+  SelectedText,
+  TextSelectionState,
+} from "#/core/types.ts";
 import type { PageRegistry } from "#/core/viewer/pages.ts";
 import type { PageView, ReaderViewer } from "#/core/viewer/viewer.ts";
 import * as Effect from "effect/Effect";
@@ -84,7 +88,7 @@ export interface TextSelectionDeps {
     clientX: number,
     clientY: number,
   ): Promise<PdfAnnotation | null>;
-  setSelected(selected: SelectedText | null): void;
+  setSelected(selected: TextSelectionState): void;
   openContextMenu(event: MouseEvent): void;
   showMenu(target: ContextTarget, at: HTMLElement): void;
 }
@@ -289,24 +293,30 @@ export class ReaderSelection implements Disposable {
     const from = this.#charBeside(anchor, end === "start" ? "end" : "start");
     const began = pointOf(event);
     const at = caretMiddle(caret);
-    this.#drag({
-      kind: "dragging",
-      pointerId: event.pointerId,
-      by: "character",
-      origin: { anchor, head: anchor },
-      span: { anchor, head },
-      fromVertical: this.#isVertical(from),
-      touched: this.#charBeside(head, end),
-      began,
-      fingerToEnd: { x: at.x - began.x, y: at.y - began.y },
-      movedTo: null,
-    });
+    this.#drag(
+      {
+        kind: "dragging",
+        pointerId: event.pointerId,
+        by: "character",
+        origin: { anchor, head: anchor },
+        span: { anchor, head },
+        fromVertical: this.#isVertical(from),
+        touched: this.#charBeside(head, end),
+        began,
+        fingerToEnd: { x: at.x - began.x, y: at.y - began.y },
+        movedTo: null,
+      },
+      "adjusting",
+    );
   }
 
-  #drag(state: State & { readonly kind: "dragging" }): void {
+  #drag(
+    state: State & { readonly kind: "dragging" },
+    reported: "adjusting" | null = null,
+  ): void {
     this.#window.clearTimeout(this.#timer);
     this.#state = state;
-    this.#deps.setSelected(null);
+    this.#deps.setSelected(reported);
     this.draw();
   }
 
