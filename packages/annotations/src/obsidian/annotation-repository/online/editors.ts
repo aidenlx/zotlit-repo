@@ -141,11 +141,11 @@ function typedTagChange(
 /** The record before and after a text session, for its history step. */
 export const textSessionEdit = <R extends Pick<AnnotationRecord, TextField>>(
   field: TextField,
-  { baseline }: Pick<TextSession, "baseline" | "stored">,
+  { baseline, stored }: Pick<TextSession, "baseline" | "stored">,
   shown: R,
 ): { readonly before: R; readonly after: R } => ({
   before: { ...shown, [field]: baseline || null },
-  after: shown,
+  after: { ...shown, [field]: stored || null },
 });
 
 export type Sessions = ReturnType<typeof makeSessions>;
