@@ -11,9 +11,14 @@ export interface BlockSlot {
   readonly blocksAbove: number;
 }
 
-export interface SearchHolder {
-  /** Gives the typed search to `keep` when Obsidian took the block out of the note but did not unload it yet. */
-  releaseIfReplaced(): void;
+export interface SlottedBlock {
+  /** Null when the block has no place in the note, such as after Obsidian built it again. */
+  readonly slot: BlockSlot | null;
+}
+
+interface KeptSearch {
+  slot: BlockSlot;
+  readonly typed: TypedSearch;
 }
 
 const QUERY_FENCE = regex("(`{3,}|~{3,})\\s*zotquery\\b");
@@ -24,30 +29,34 @@ export const queryBlocksAbove = ({
 }: Pick<MarkdownSectionInformation, "text" | "lineStart">): number =>
   text.split("\n", lineStart).filter((line) => QUERY_FENCE.test(line)).length;
 
-/**
- * Owns the typed search of a Query Block while no block shows it. Obsidian
- * builds a block again when its text changes, and Live Preview also takes it
- * away while the cursor is in its source. Live Preview unloads the old block
- * before it builds the new one. Reading view unloads it after.
- */
-export class BlockSearches {
-  readonly holders = new Set<SearchHolder>();
-  readonly #kept = new WeakMap<HTMLElement, Map<string, TypedSearch>>();
+const sameSlot = (a: BlockSlot, b: BlockSlot): boolean =>
+  a.sourcePath === b.sourcePath && a.blocksAbove === b.blocksAbove;
 
-  keep(slot: BlockSlot, typed: TypedSearch): void {
-    const texts =
-      this.#kept.get(slot.container) ?? new Map<string, TypedSearch>();
-    texts.set(keyOf(slot), typed);
-    this.#kept.set(slot.container, texts);
+/** Holds the unsaved search of each Query Block, because Obsidian makes a new block when the text of the block changes. A search goes away with its pane. */
+export class BlockSearches {
+  readonly #kept = new WeakMap<HTMLElement, Map<SlottedBlock, KeptSearch>>();
+
+  keep(block: SlottedBlock, typed: TypedSearch | null): void {
+    const { slot } = block;
+    if (slot === null) return;
+    const kept =
+      this.#kept.get(slot.container) ?? new Map<SlottedBlock, KeptSearch>();
+    if (typed) kept.set(block, { slot, typed });
+    else kept.delete(block);
+    this.#kept.set(slot.container, kept);
   }
 
+  /** Takes the search of the block that was at `slot` before. A block that is still in the note keeps its search, and its slot is read again, because a new block above moves it. */
   take(slot: BlockSlot): TypedSearch | null {
-    const texts = this.#kept.get(slot.container);
-    const typed = texts?.get(keyOf(slot)) ?? null;
-    texts?.delete(keyOf(slot));
-    return typed;
+    const kept = this.#kept.get(slot.container);
+    let taken: TypedSearch | null = null;
+    for (const [block, search] of kept ?? []) {
+      if (block.slot) search.slot = block.slot;
+      else if (sameSlot(search.slot, slot)) {
+        taken = search.typed;
+        kept?.delete(block);
+      }
+    }
+    return taken;
   }
 }
-
-const keyOf = ({ sourcePath, blocksAbove }: BlockSlot): string =>
-  `${blocksAbove} ${sourcePath}`;

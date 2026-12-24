@@ -106,12 +106,15 @@ export class NoteQueryHost extends Component {
     this.#query.setText(text);
   }
 
-  get unsavedSearch(): TypedSearch | null {
-    return this.#query.unsavedSearch;
+  resumeSearch(text: string, typed: TypedSearch): void {
+    this.#query.resumeSearch(text, typed);
   }
 
-  resumeSearch(typed: TypedSearch): void {
-    this.#query.resumeSearch(typed);
+  /** Calls `keep` on each change of the view with the search that the note does not hold yet, or with null. */
+  onSearch(keep: (typed: TypedSearch | null) => void): void {
+    this.register(
+      this.#query.state.subscribe(() => keep(this.#query.unsavedSearch)),
+    );
   }
 
   selectView(name: string | null): void {

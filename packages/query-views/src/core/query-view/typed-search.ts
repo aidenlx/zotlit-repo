@@ -148,7 +148,7 @@ export function enterSearch(
 }
 
 /** Ends the wait after Enter when no answer will come, so that the text counts as unsaved and Escape can drop it. */
-export const unanswered = (typed: TypedSearch | null): TypedSearch | null =>
+export const endWait = (typed: TypedSearch | null): TypedSearch | null =>
   typed?.entered ? { ...typed, entered: false } : typed;
 
 /** A text that waits for its answer stays, because a person already pressed Enter. */

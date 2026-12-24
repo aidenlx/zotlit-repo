@@ -1,14 +1,10 @@
-import type {
-  MarkdownPostProcessorContext,
-  MarkdownSectionInformation,
-  Plugin,
-} from "obsidian";
+import type { MarkdownPostProcessorContext, Plugin } from "obsidian";
 import { MarkdownRenderChild } from "obsidian";
 
 import { BaseNotice } from "@zotlit/obsidian-kit/notice.ts";
 import * as m from "@zotlit/plugin-messages/messages.ts";
 
-import type { BlockSlot, SearchHolder } from "./block-searches.ts";
+import type { BlockSlot, SlottedBlock } from "./block-searches.ts";
 import { BlockSearches, queryBlocksAbove } from "./block-searches.ts";
 import { NoteQueryHost } from "./note-host.ts";
 import { inPreview, renderPreviewPlaceholder } from "./preview-placeholder.ts";
@@ -43,15 +39,13 @@ export function registerQueryBlock(
   );
 }
 
-class QueryBlock extends MarkdownRenderChild implements SearchHolder {
+class QueryBlock extends MarkdownRenderChild implements SlottedBlock {
   readonly #deps: QueryViewDeps;
   readonly #ctx: MarkdownPostProcessorContext;
   readonly #searches: BlockSearches;
   #source: string;
   #host: NoteQueryHost | null = null;
-  /** Kept because `getSectionInfo` gives null after Obsidian takes the block out of the note. */
-  #section: MarkdownSectionInformation | null = null;
-  #released = false;
+  #lineStart: number | null = null;
   #leaving = false;
 
   constructor(
@@ -97,60 +91,25 @@ class QueryBlock extends MarkdownRenderChild implements SearchHolder {
       view: this.#source,
     });
     this.addChild(host);
-    this.#resumeSearch(host);
-    host.setText(this.#source);
+    host.onSearch((typed) => this.#searches.keep(this, typed));
+    const { slot } = this;
+    const typed = slot && this.#searches.take(slot);
+    if (typed) host.resumeSearch(this.#source, typed);
+    else host.setText(this.#source);
     this.#host = host;
-    this.#searches.holders.add(this);
   }
 
   override unload(): void {
-    this.#readSection();
-    this.#releaseSearch();
-    this.#searches.holders.delete(this);
     this.#leaving = true;
     super.unload();
   }
 
-  releaseIfReplaced(): void {
-    if (!this.#readSection()) this.#releaseSearch();
-  }
-
-  #resumeSearch(host: NoteQueryHost): void {
-    this.#readSection();
-    const slot = this.#slot();
-    if (slot === null) return;
-    for (const holder of this.#searches.holders) holder.releaseIfReplaced();
-    const typed = this.#searches.take(slot);
-    if (typed === null) return;
-    host.resumeSearch(typed);
-    const { name } = typed.view;
-    if (parseQueryFile(this.#source).views.some((view) => view.name === name))
-      host.selectView(name);
-  }
-
-  #releaseSearch(): void {
-    if (this.#released) return;
-    this.#released = true;
-    const typed = this.#host?.unsavedSearch;
-    const slot = this.#slot();
-    if (typed && slot) this.#searches.keep(slot, typed);
-  }
-
-  #slot(): BlockSlot | null {
+  /** Also null when Obsidian does not give `containerEl`, which it does not document. A typed search then goes away with its block. */
+  get slot(): BlockSlot | null {
     const { containerEl: container, sourcePath } = this.#ctx;
-    if (!container || this.#section === null) return null;
-    return {
-      container,
-      sourcePath,
-      blocksAbove: queryBlocksAbove(this.#section),
-    };
-  }
-
-  /** Returns false when the block has no place in the note. */
-  #readSection(): boolean {
     const section = this.#ctx.getSectionInfo(this.containerEl);
-    if (section !== null) this.#section = section;
-    return section !== null;
+    if (this.#leaving || !container || section === null) return null;
+    return { container, sourcePath, blocksAbove: queryBlocksAbove(section) };
   }
 
   get shown(): Promise<void> {
@@ -158,9 +117,12 @@ class QueryBlock extends MarkdownRenderChild implements SearchHolder {
   }
 
   #canSave(): boolean {
-    if (this.#leaving) return this.#section !== null;
-    if (this.containerEl.closest(IN_COMMENT) !== null) return false;
-    return this.#readSection();
+    if (this.#leaving) return this.#lineStart !== null;
+    const el = this.containerEl;
+    if (el.closest(IN_COMMENT) !== null) return false;
+    const info = this.#ctx.getSectionInfo(el);
+    if (info !== null) this.#lineStart = info.lineStart;
+    return info !== null;
   }
 
   async #save(file: string): Promise<void> {
@@ -171,13 +133,10 @@ class QueryBlock extends MarkdownRenderChild implements SearchHolder {
     this.#host?.showsAs(text);
     try {
       const edit = { previous, next: text };
-      if (this.#leaving && this.#section !== null)
+      if (this.#leaving && this.#lineStart !== null)
         await writeBlockAt(
           this.#deps.app,
-          {
-            sourcePath: this.#ctx.sourcePath,
-            lineStart: this.#section.lineStart,
-          },
+          { sourcePath: this.#ctx.sourcePath, lineStart: this.#lineStart },
           edit,
         );
       else

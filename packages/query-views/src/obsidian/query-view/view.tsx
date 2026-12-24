@@ -161,16 +161,17 @@ import {
 import { DrawLatch } from "#core/query-view/draw-latch.ts";
 import {
   LITERATURE_NOTE,
+  parseQueryFile,
   PROBLEM_STOPS,
   sameSort,
   vaultName,
 } from "#core/query-view/query-file.ts";
 import {
   dropSearch,
+  endWait,
   enterSearch,
   savedSearch,
   searchedView,
-  unanswered,
 } from "#core/query-view/typed-search.ts";
 import { searchCoverageNote } from "#core/query-view/view-search.ts";
 import { searchFault } from "#core/search-input/fault.ts";
@@ -658,9 +659,13 @@ export class QueryView extends Component implements HistorySurface {
     return state.typed?.entered || isSearchUnsaved(state) ? state.typed : null;
   }
 
-  /** Continues the typed search that an earlier view of the same block held. Select the view of the search and call this before the first `setText`, which drops a typed search when it shows a view with another name. */
-  resumeSearch(typed: TypedSearch): void {
+  /** Shows the first text of this view, with the typed search that an earlier view of the same block held. */
+  resumeSearch(text: string, typed: TypedSearch): void {
+    const { name } = typed.view;
+    if (parseQueryFile(text).views.some((view) => view.name === name))
+      this.selectView(name);
     this.state.setState({ typed });
+    this.setText(text);
   }
 
   contextChanged(): void {
@@ -831,13 +836,16 @@ export class QueryView extends Component implements HistorySurface {
     this.#document.pickView(name);
   }
 
+  /** Keeps the text also in a file with no views, because a person can still repair a mistake in its text. */
   #typedOver(
     file: QueryFile,
-    view: QueryFileView,
+    view: QueryFileView | null,
     { renamed }: { renamed: boolean },
   ): TypedSearch | null {
     const { typed } = this.state.getState();
-    if (!typed || (typed.view.name !== view.name && !renamed)) return null;
+    if (file.views.length === 0) return typed;
+    if (!typed || !view) return null;
+    if (typed.view.name !== view.name && !renamed) return null;
     const { runs, answer } = typed;
     if (runs === null) return { ...typed, view };
     const place = file.views.indexOf(view);
@@ -851,8 +859,8 @@ export class QueryView extends Component implements HistorySurface {
     const { file, view, wanted, viewName } = this.#document;
     this.registry.set(this.model.wanted, viewName);
     if (!file) return;
-    const typed = view && this.#typedOver(file, view, change);
-    const shown = typed?.view ?? view;
+    const typed = this.#typedOver(file, view, change);
+    const shown = view && (typed?.view ?? view);
     const { problems, textWarnings } = textProblems(file, shown, wanted);
     this.state.setState({ file, saved: view, typed, problems, textWarnings });
     if (
@@ -978,7 +986,7 @@ export class QueryView extends Component implements HistorySurface {
       this.#runRequest = null;
       void this.#show(null);
       this.state.setState({
-        typed: unanswered(state.typed),
+        typed: endWait(state.typed),
         phase: "idle",
         results: null,
         failure: null,
@@ -1119,7 +1127,7 @@ export class QueryView extends Component implements HistorySurface {
         : undefined;
     const at = plan.fault?.at ?? (span ? plan.locate(span) : null);
     this.state.setState((state) => ({
-      typed: unanswered(state.typed),
+      typed: endWait(state.typed),
       ...failedSnapshot(state.results, kept, {
         diagnostic,
         reader,
