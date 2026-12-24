@@ -8,162 +8,28 @@
 
 ## Releasing
 
-The source lives in `aidenlx/zotlit-repo`. Releases publish to the publish
-repository `aidenlx/zotlit`: the plugin releases, the Resource Releases, the
-Companion releases and its `zotero-release` update channel. Code reads the two
-names from `packages/config/repositories.ts`. The publish repository holds a
-generated shell that builds the plugin from the npm bundle package
-([ADR 0095](docs/adr/0095-the-publish-repository-is-a-thin-generated-shell.md)).
-
-Each app's `apps/{app}/package.json#version` is the sole version source.
-
-| Product                       | Tag format   | Example                       |
-| ----------------------------- | ------------ | ----------------------------- |
-| Obsidian (`@zotlit/obsidian`) | bare semver  | `2.0.0`, `2.1.0-beta.1`       |
-| Zotero (`@zotlit/zotero`)     | `zt-` prefix | `zt-2.0.0`, `zt-2.1.0-beta.1` |
-
-Both repositories carry each tag. In `aidenlx/zotlit-repo` it names the
-commit the release was built from; in `aidenlx/zotlit` it names the shell
-commit (plugin) or the release (Companion).
-
-### Branching model
-
-`main` is the one long-lived branch of `aidenlx/zotlit-repo`. Every change
-lands on it, and every release, beta or stable, is a version commit on it. The
-version picks the release line: a pre-release version (`2.3.0-beta.1`) ships
-on the beta line, any other version (`2.3.0`) on the stable line. The code of
-a release is its tag. No other branch is pushed to `aidenlx/zotlit-repo`. See
-[ADR 0097](docs/adr/0097-main-is-the-one-trunk.md).
-
-### Landing a change
-
-A change reaches `main` through `pnpm land`, run from the task worktree on its
-branch with a clean tree. Lands on one machine run one at a time, in a queue:
-each fetches `origin/main`, rebases the branch onto it, runs `pnpm verify` on
-the rebased tree, and pushes it to `main` as a fast-forward. The gate cannot be
-skipped. The pre-push hook lets only `pnpm land` push `main`.
-
-### Version policy
-
-Each version is greater than the version before it on `main`. A stable
-release (`2.3.0`) follows the betas of its version (`2.3.0-beta.N`); the next
-beta cycle starts from it (`2.4.0-beta.0`). A stable hotfix (`2.3.1`) is a
-patch of the latest stable release; `release:publish` refuses any other
-version from a commit that `main` lacks.
-
-### How to release
+This branch holds the 2.2.x line. `next` holds the current development, with
+its own release guide.
 
 ```text
-person          pnpm release ─▶ version commit ─▶ Land Queue ─▶ main
-                                (release gate in the Land Turn)
-aidenlx/zotlit-repo  release.yml on the push to main:
-                plan ─▶ verify ─▶ obsidian: npm ─▶ shell commit + tag ─▶ tag here
-                               └▶ zotero:   zt-<v> release ─▶ update channel ─▶ tag here
-                stable version ─▶ docs: production docs site from the tag
+pull request into stable ─▶ release.yml on the push to stable:
+                plan ─▶ verify ─▶ approval of the environment `release`
+                     ─▶ obsidian: packages.zotlit.com ─▶ shell commit + tag ─▶ tag here
 aidenlx/zotlit  plugin-release.yml of the shell, on the tag:
                 official Obsidian action ─▶ res-<v> ─▶ publish the release
 ```
 
-1. Check out `main` at the tip of `origin/main`, with a clean tree.
-2. Run `pnpm release`. The interactive script bumps the versions, syncs the
-   root `manifest.json` and `versions.json` for a stable plugin release,
-   refreshes the lockfile, commits on a local release branch, and lands that
-   commit onto `main` through the Land Queue. The release gate
-   (`pnpm verify --release`, which includes the End-to-end Run, so desktop
-   Obsidian must be running) runs once, in a Land Turn, on the tree that is
-   pushed.
-
-   To release without prompts, name each app and its version: a bump that the
-   current version offers, or an explicit version.
-
-   ```sh
-   pnpm release --obsidian prerelease --zotero prerelease   # the next beta
-   pnpm release --obsidian 2.3.0-beta.0 --zotero 2.3.0-beta.0
-   pnpm release --obsidian minor --zotero minor             # a stable release
-   ```
-
-   On a failure the script deletes its release branch and returns to `main`.
-
-3. `release.yml` in `aidenlx/zotlit-repo` runs on the push. Its `plan` job
-   publishes each product whose version has no release tag in
-   `aidenlx/zotlit-repo` yet. The `verify` job runs the release gate on the
-   pushed tree (the desktop checks skip there). Then each product runs
-   `pnpm release:publish <product>`:
-   - **Obsidian:** production build with the docs site of the line, the npm
-     bundle package (dist-tag `beta` or `latest`, with provenance), the shell
-     with its lockfile resolved from npm, a frozen install and build in a
-     clean folder that must reproduce the app's `main.js` and `styles.css`,
-     the shell commit on `beta` or `main` of `aidenlx/zotlit` with the version
-     tag (one atomic push), and the tag in `aidenlx/zotlit-repo`.
-   - **Companion:** the XPI on the release `zt-<version>`, the update
-     manifests on `zotero-release`, and the tag in `aidenlx/zotlit-repo`.
-   - **Docs:** after a stable version, the `docs` job deploys the production
-     docs site from the release tag (`docs-deploy.yml`).
-4. The tag starts the shell's own `plugin-release.yml` in `aidenlx/zotlit`. It runs
-   the official Obsidian action (scanner lint, attestation, draft release),
-   creates and checks the Resource Release `res-<version>`, and publishes the
-   release (a pre-release for a beta). See
-   [docs/CI_SETUP.md](docs/CI_SETUP.md#release-workflow).
-
-`pnpm release:publish <product> --dry-run [--version <v>]` runs the whole
-publish with local stand-ins and prints the commands a real run executes.
-
-### Release cycle
-
-1. **Start the beta.** On `main`, run `pnpm release`, pick
-   `preminor` → `2.4.0-beta.0`.
-2. **Iterate.** Land changes onto `main` with `pnpm land`. Run `pnpm release`
-   with `prerelease` → `2.4.0-beta.1`, `.2`, …
-3. **Ship stable.** On `main`, run `pnpm release` and pick `minor` → `2.4.0`.
-   `release.yml` publishes it on the stable line and deploys the production
-   docs site from the tag `2.4.0`.
-4. **Start the next beta.** Run `pnpm release` on `main` with `preminor` →
-   `2.5.0-beta.0`.
-
-### Stable hotfix
-
-A stable patch (a security fix, a regression) normally ships as a stable
-release from `main`. When `main` holds unfinished work that must not ship, cut
-the fix from the latest stable release instead. The hotfix commits reach
-`aidenlx/zotlit-repo` through the release tag alone; no branch other than
-`main` is pushed there.
-
-1. Cut a local branch from the latest stable release tag, and make the fix:
-
-   ```sh
-   git fetch origin --tags
-   wt switch --create hotfix/2.3.1 --base 2.3.0
-   # commit the fix
-   ```
-
-2. Commit the version on the same branch: set `version` in
-   `apps/obsidian/package.json` (and `apps/zotero/package.json` when the
-   Companion ships too) to the patch version, set the same `version` in the
-   root `manifest.json`, add it to the root `versions.json` with the
-   manifest's `minAppVersion`, run `pnpm install --lockfile-only`, and commit
-   `chore: release obsidian@2.3.1`.
-3. Run the release gate on that commit: `pnpm verify --release`.
-4. With a clean tree on that commit, publish each product:
-
-   ```sh
-   pnpm release:publish obsidian --dry-run   # read its output
-   pnpm release:publish obsidian
-   pnpm release:publish zotero               # when the Companion ships too
-   ```
-
-   `release:publish` takes a commit that `origin/main` lacks only for a
-   stable version that is a patch of the latest stable release, greater than
-   it, on a commit that descends from that release's tag. The release tag it
-   pushes to `aidenlx/zotlit-repo` carries the hotfix commits.
-
-5. Deploy the production docs site from the new tag; no workflow runs for a
-   publish from a machine:
-   `gh workflow run docs-deploy.yml -f site=production`.
-6. Land the fix onto `main` separately: on a task branch off `origin/main`,
-   cherry-pick the fix commits (not the version commit), add the hotfix
-   version to the root `versions.json`, so the next stable shell lists it, and
-   run `pnpm land`. Then remove the hotfix worktree with
-   `wt remove hotfix/2.3.1`.
+1. Set the version in `apps/obsidian/package.json` and the root
+   `manifest.json`, add it to the root `versions.json`, run
+   `pnpm install --lockfile-only`, and commit `chore: release obsidian@<v>`.
+2. Run `pnpm verify --release` and `pnpm release:publish obsidian --dry-run`.
+   The dry run uses local stand-ins and prints the commands that a real run
+   executes.
+3. Merge the pull request into `stable`. `release.yml` publishes each product
+   whose version has no release tag here, after the maintainer approves the
+   environment `release`.
+4. Add the `versions.json` entry to `next`, so that the next stable shell
+   lists it.
 
 ### Distribution channels
 
@@ -172,49 +38,22 @@ the fix from the latest stable release instead. The hotfix commits reach
 | Pre-release | [BRAT](https://github.com/TfTHacker/obsidian42-brat) | `update-beta.json` on the `zotero-release` tag |
 | Stable      | Community plugin store + BRAT                        | `update.json` on the `zotero-release` tag      |
 
-### First release from the new flow
-
-The first release of the two-repository flow is `2.3.0-beta.0` for the plugin
-and the Companion. The npm package does not exist before it, so trusted
-publishing cannot be set for it yet, and its first publish runs from the
-lead's machine, logged in to npm as the owner of the scope.
-
-1. Do the settings in [docs/CI_SETUP.md](docs/CI_SETUP.md#settings-outside-the-repository)
-   that come before the first publish.
-2. On a commit of `origin/main` that holds the version commit
-   `chore: release obsidian@2.3.0-beta.0, zotero@2.3.0-beta.0`, with a clean
-   tree: `pnpm release:publish obsidian --dry-run`, read its output, then
-   `pnpm release:publish obsidian`. It publishes the npm package without
-   provenance, pushes the first shell commit onto a new `beta` branch on top
-   of the `main` history of `aidenlx/zotlit` with the tag `2.3.0-beta.0`, and
-   pushes the same tag here. Use the Git and `gh` login of the lead, or set
-   `RELEASE_REPO_TOKEN`.
-3. Run `pnpm release:publish zotero` on the same commit; it publishes
-   `zt-2.3.0-beta.0`.
-4. Watch the shell's `plugin-release.yml` in `aidenlx/zotlit` publish `2.3.0-beta.0`
-   and `res-2.3.0-beta.0`.
-5. Set trusted publishing for the npm package (docs/CI_SETUP.md). Later
-   releases publish from `release.yml`.
-
 ### A step failed half way
 
 Every step of `pnpm release:publish` finds what an earlier run did, so the
 first action is to run the same publish again: re-run the failed job, or run
-`release.yml` with `workflow_dispatch` on `main`. A stable hotfix runs
-`pnpm release:publish` again on its commit.
+`release.yml` with `workflow_dispatch` on `stable`.
 
-| Step that failed                      | State                                                    | Action                                                                                                                |
-| ------------------------------------- | -------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------- |
-| `verify`, `build`, `pack`             | nothing published                                        | Land the fix, then run the workflow again.                                                                            |
-| `npm`: other files on npm             | that version is on npm with other content                | npm versions are immutable. Release a new version (`pnpm release`, `prerelease`).                                     |
-| `registry`                            | the package is on npm; the registry did not serve it yet | Run again; the publish step skips the version on npm.                                                                 |
-| `shell`, `check`                      | the package is on npm; nothing pushed                    | Run again. When the fix changes the bundle, release a new version: the version on npm stays as it is.                 |
-| `commit`: the tag names another tree  | the tag exists in `aidenlx/zotlit`                       | Check that tag by hand. A published version is not made again: release a new version.                                 |
-| `push`                                | nothing moved (the push is atomic)                       | Run again. When `beta` or `main` of `aidenlx/zotlit` moved, the next run builds on its new tip.                       |
-| `source tag`                          | everything in `aidenlx/zotlit` is done                   | Run again; the plan publishes the product until this tag exists.                                                      |
-| Companion `release`, `update channel` | `zt-<v>` may exist                                       | Run again. The run reuses the XPI on `zt-<v>`, so the update manifests hash the file users download.                  |
-| shell workflow in `aidenlx/zotlit`    | the tag exists there; the release may be a draft         | Re-run that workflow. When the official action stops on the draft it made, delete the draft (not the tag) and re-run. |
+| Step that failed                      | State                                              | Action                                                                                                                |
+| ------------------------------------- | -------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------- |
+| `verify`, `build`, `pack`             | nothing published                                  | Land the fix, then run the workflow again.                                                                            |
+| `store`: other bytes                  | the address of this commit holds another build     | Merge a new commit: its run publishes this version from its own address.                                              |
+| `shell`, `check`                      | the bundle is in the package store; nothing pushed | Run again. When the fix changes the bundle, merge it as a new commit.                                                 |
+| `commit`: the tag names another tree  | the tag exists in `aidenlx/zotlit`                 | Check that tag by hand. A published version is not made again: release a new version.                                 |
+| `push`                                | nothing moved (the push is atomic)                 | Run again. When `beta` or `main` of `aidenlx/zotlit` moved, the next run builds on its new tip.                       |
+| `source tag`                          | everything in `aidenlx/zotlit` is done             | Run again; the plan publishes the product until this tag exists.                                                      |
+| Companion `release`, `update channel` | `zt-<v>` may exist                                 | Run again. The run reuses the XPI on `zt-<v>`, so the update manifests hash the file users download.                  |
+| shell workflow in `aidenlx/zotlit`    | the tag exists there; the release may be a draft   | Re-run that workflow. When the official action stops on the draft it made, delete the draft (not the tag) and re-run. |
 
 A release whose fix needs a new version can leave an orphan `res-<version>`
-or a draft in `aidenlx/zotlit`, and a version on npm that no release uses
-(`npm deprecate` it). Delete the orphan release by hand.
+or a draft in `aidenlx/zotlit`. Delete the orphan release by hand.

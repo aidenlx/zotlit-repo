@@ -4,8 +4,7 @@
 
 /**
  * The source repository: this monorepo, its issues and its pull requests.
- * Root `package.json#repository` names it for npm, and the bundle package's
- * `repository` names it for npm provenance.
+ * Root `package.json#repository` and the bundle package's `repository` name it.
  */
 export const SOURCE_REPOSITORY = "aidenlx/zotlit-repo";
 
@@ -15,6 +14,12 @@ export const SOURCE_REPOSITORY = "aidenlx/zotlit-repo";
  * is a version commit on it (ADR 0097).
  */
 export const SOURCE_BRANCH = "main";
+
+/**
+ * The branch of the source repository that the 2.2.x line lands on.
+ * release.yml publishes from it.
+ */
+export const RELEASE_BRANCH = "stable";
 
 /**
  * The publish repository: the desktop plugin's releases (`x.y.z`), the

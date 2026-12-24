@@ -22,24 +22,16 @@ tasks even when package source files are unchanged.
 
 ## Release workflow
 
-The checks of a change run in `pnpm land`: it runs `pnpm verify` on the
-rebased result before it pushes to `main`, the one long-lived branch, and the
-Lefthook pre-push hook lets only `pnpm land` push `main`
-([ADR 0076](adr/0076-checks-run-before-push-and-ci-runs-only-to-release.md),
-[ADR 0097](adr/0097-main-is-the-one-trunk.md)). `pnpm release` lands the
-version commit with the release gate.
-
-`.github/workflows/release.yml` runs on every push to `main`, and on manual
-dispatch on `main`. It publishes to the publish repository, `aidenlx/zotlit`
+`.github/workflows/release.yml` runs on every push to `stable`, and on manual
+dispatch on `stable`. It publishes to the publish repository, `aidenlx/zotlit`
 (`RELEASE_REPOSITORY`), and keeps its steps in `packages/scripts/lib/release/`:
 
-| Job        | Runs                                                     | Credential                                                                                                         |
-| ---------- | -------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------ |
-| `plan`     | `release-plan.ts`: which products the push ships         | none (reads the tags of `origin`)                                                                                  |
-| `verify`   | `pnpm verify --release`, the desktop checks skipped      | none                                                                                                               |
-| `obsidian` | `pnpm release:publish obsidian`                          | npm trusted publishing (`id-token: write`), `RELEASE_REPO_TOKEN`, `GITHUB_TOKEN` (`contents: write`, the tag here) |
-| `zotero`   | `pnpm release:publish zotero`, then the attestation      | `RELEASE_REPO_TOKEN`, `GITHUB_TOKEN` (`contents: write`, attestations)                                             |
-| `docs`     | `docs-deploy.yml` for production, after a stable version | the Cloudflare secrets (`secrets: inherit`)                                                                        |
+| Job        | Runs                                                | Credential                                                                                                                                      |
+| ---------- | --------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------- |
+| `plan`     | `release-plan.ts`: which products the push ships    | none (reads the tags of `origin`)                                                                                                               |
+| `verify`   | `pnpm verify --release`, the desktop checks skipped | none                                                                                                                                            |
+| `obsidian` | `pnpm release:publish obsidian`                     | the OIDC token of the job for `packages.zotlit.com` (`id-token: write`), `RELEASE_REPO_TOKEN`, `GITHUB_TOKEN` (`contents: write`, the tag here) |
+| `zotero`   | `pnpm release:publish zotero`, then the attestation | `RELEASE_REPO_TOKEN`, `GITHUB_TOKEN` (`contents: write`, attestations)                                                                          |
 
 The `plan` job installs no dependencies. A product publishes when
 `aidenlx/zotlit-repo` has no release tag for its version; the version picks the
@@ -47,9 +39,8 @@ line, a pre-release for the beta line and any other version for the stable
 line. That tag is the
 last step of each publish, so a run that failed half way publishes again, and
 each earlier step skips what is done. Workflow permissions are read-only; each
-publish job grants itself the write permissions it needs. When the push
-publishes a stable version, the `docs` job deploys the production docs site
-from its release tag, after every publish job of the run passed.
+publish job grants itself the write permissions it needs. Each
+publish job waits for the approval of the environment `release`.
 
 The `obsidian` job pushes the shell commit and the version tag to
 `aidenlx/zotlit` with `RELEASE_REPO_TOKEN`. A tag pushed with a token, not with
@@ -60,17 +51,16 @@ anonymous download check, the attestation of the resources, and the release.
 
 ### The steps and a second run
 
-| Step (obsidian) | Does                                                                | On a second run                                                 |
-| --------------- | ------------------------------------------------------------------- | --------------------------------------------------------------- |
-| build           | `turbo run build --filter=@zotlit/obsidian` with `DOCS_SITE_URL`    | builds again                                                    |
-| pack            | `pnpm pack` of `apps/obsidian/dist/package/`                        | packs again                                                     |
-| npm             | `npm publish <tgz> --access public --tag beta\|latest --provenance` | the version on npm with the same files: skip; other files: stop |
-| registry        | waits until the registry serves the version (10 min)                | returns at once                                                 |
-| shell           | generates the shell; `pnpm install --lockfile-only` (3 attempts)    | the same tree                                                   |
-| check           | frozen install and build in a clean folder; byte compare            | checks again                                                    |
-| commit          | the shell commit on `beta` (beta) or `main` (stable)                | the tag on the same tree: skip the push; on another tree: stop  |
-| push            | `git push --atomic` of the branch and the tag                       | skipped when the tag exists                                     |
-| source tag      | `git push origin <sha>:refs/tags/<version>`                         | the tag on this commit: skip; on another commit: stop           |
+| Step (obsidian) | Does                                                               | On a second run                                                |
+| --------------- | ------------------------------------------------------------------ | -------------------------------------------------------------- |
+| build           | `turbo run build --filter=@zotlit/obsidian` with `DOCS_SITE_URL`   | builds again                                                   |
+| pack            | `pnpm pack` of `apps/obsidian/dist/package/`                       | packs again                                                    |
+| store           | `PUT https://packages.zotlit.com/obsidian-plugin/<commit SHA>.tgz` | the same bytes at the address: skip; other bytes: stop         |
+| shell           | generates the shell; `pnpm install --lockfile-only`                | the same tree                                                  |
+| check           | frozen install and build in a clean folder; byte compare           | checks again                                                   |
+| commit          | the shell commit on `beta` (beta) or `main` (stable)               | the tag on the same tree: skip the push; on another tree: stop |
+| push            | `git push --atomic` of the branch and the tag                      | skipped when the tag exists                                    |
+| source tag      | `git push origin <sha>:refs/tags/<version>`                        | the tag on this commit: skip; on another commit: stop          |
 
 The first beta, and a beta after a stable release that `beta` lacks, takes the
 tip of `main` as a second parent, so `beta` always moves as a fast-forward and
@@ -87,62 +77,9 @@ release, so the community directory reads the stable `manifest.json` there.
 
 `pnpm release:publish <product>` runs the same steps on a machine, with the npm
 login and the Git and `gh` login (or `RELEASE_REPO_TOKEN`). Its `--dry-run`
-packs into a local registry, commits into the bare clone
+puts the bundle into a local server, commits into the bare clone
 `.scratch/publish-remote.git` of `aidenlx/zotlit`, pushes no tag, and prints
 the commands a real run executes.
-
-## Docs deployment
-
-`.github/workflows/docs-deploy.yml` deploys two sites
-([ADR 0097](adr/0097-main-is-the-one-trunk.md)):
-
-| Site        | Wrangler environment | Deploys                                                                                  |
-| ----------- | -------------------- | ---------------------------------------------------------------------------------------- |
-| pre-release | `beta`               | each push to `main` that changes the docs; a dispatch with `site: pre-release`           |
-| production  | top-level config     | the tag of a stable release, called by `release.yml`; a dispatch with `site: production` |
-
-A dispatch takes `site` and `ref`. Without a `ref`, production builds the
-latest stable release tag and pre-release builds `main`:
-
-```sh
-gh workflow run docs-deploy.yml -f site=production            # latest stable release tag
-gh workflow run docs-deploy.yml -f site=production -f ref=2.3.1
-gh workflow run docs-deploy.yml -f site=pre-release
-```
-
-A call or a dispatch always deploys. For a push, the gate job asks Turbo whether the push changed `@zotlit/docs` or its dependency
-closure. An unavailable base commit, a force push, a change to the deploy
-workflow or to the setup action, or a failed Turbo query deploys instead of
-skipping.
-
-The gate job checks out the full history, which the base-commit comparison
-and the latest stable release tag need, and stops before dependency
-installation. The deploy job runs only when the gate reports a deployment, and
-starts from its own checkout of the ref the gate picked.
-
-The deploy job installs
-`@zotlit/docs` and its dependency closure with a pnpm filter, then runs
-`turbo run build --filter=@zotlit/docs`. The workspace packages export their
-source, so only the generate tasks the docs build reads run before it.
-
-The docs build reads `GITHUB_SHA`, which GitHub Actions sets for every step and
-which the build declares in its Turbo task hash. This keeps commit-pinned
-generated URLs correct when an earlier `.turbo` directory is restored.
-
-## Cloudflare configuration
-
-The docs deployment needs these values in `aidenlx/zotlit-repo`, the repository
-that runs it:
-
-- Secret `CLOUDFLARE_API_TOKEN` — `wrangler deploy`
-- Secret `CLOUDFLARE_ACCOUNT_ID` — `wrangler deploy` and the media upload
-- Secrets `R2_ACCESS_KEY_ID` and `R2_SECRET_ACCESS_KEY` — the S3 key pair of
-  the media upload (`pnpm --filter @zotlit/docs upload:media`)
-- Variable `CF_BEACON_TOKEN` — the production line's Web Analytics site token
-- Variable `CF_BEACON_TOKEN_BETA` — the Pre-release Docs line's site token
-
-The `GITHUB_TOKEN` Worker secret is configured separately for each Wrangler
-environment with `wrangler secret put GITHUB_TOKEN`.
 
 ## Zotero release host
 
@@ -157,19 +94,6 @@ changes a channel.
 
 Before the first release of the two-repository flow:
 
-- [ ] **npm scope.** Create the npm organization of the scope in the bundle
-      package's name (`PUBLISHED_PLUGINS` in
-      `packages/scripts/lib/shell/plugins.ts`), or change that one value to a
-      scope the lead owns. The lead logs in with `npm login` as its owner.
-- [ ] **First npm publish** from the lead's machine
-      (CONTRIBUTING.md "First release from the new flow"); a package must
-      exist before trusted publishing can be set for it.
-- [ ] **Trusted publishing**, after that first publish: on npmjs.com, package
-      settings → Trusted publishing → GitHub Actions, organization or user
-      `aidenlx`, repository `zotlit-repo`, workflow `release.yml`, no
-      environment. Then set "Require two-factor authentication and disallow
-      tokens" for the package. The workflow needs npm 11.5.1 or later; the
-      Node of `mise.toml` brings it.
 - [ ] **`RELEASE_REPO_TOKEN`**: the fine-grained token needs **Contents: read
       and write** and **Workflows: read and write** on `aidenlx/zotlit`. Git
       refuses a push of a commit that adds or changes
@@ -185,9 +109,9 @@ Before the first release of the two-repository flow:
       (`gh workflow disable -R aidenlx/zotlit`), since a push to its old
       `next` would deploy the old docs. GitHub keeps that state by file
       path, so the shell's workflow has a path of its own; a shell workflow
-      at `.github/workflows/release.yml` would be disabled with the old one. `Issue triage gate` runs on issues
-      from the default branch until the first stable shell replaces `main`;
-      keep or disable it by choice.
+      at `.github/workflows/release.yml` would be disabled with the old one. The shell
+      carries `Issue triage gate` and the issue and discussion forms, which
+      GitHub reads from the default branch.
 - [ ] **Branches of `aidenlx/zotlit`**: the default branch stays `main`. Its
       ruleset "no force push, no deletion" fits the flow, which pushes
       fast-forwards only. Leave `beta` without a ruleset, or give it the same

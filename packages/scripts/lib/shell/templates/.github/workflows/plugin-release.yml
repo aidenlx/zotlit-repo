@@ -123,7 +123,7 @@ jobs:
         run: |
           notes=$(printf '%s\n\n%s' \
             "${{ steps.meta.outputs.name }} v${{ steps.meta.outputs.version }}" \
-            "Release notes: https://zotlit.aidenlx.site/changelog/${{ steps.meta.outputs.version }}")
+            "Release notes: https://zotlit.com/changelog/${{ steps.meta.outputs.version }}")
           gh release edit "${{ steps.meta.outputs.version }}" \
             --draft=false \
             --notes "$notes" \

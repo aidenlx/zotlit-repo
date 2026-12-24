@@ -5,7 +5,7 @@
 //      into dist/package/ and builds dist/main.js from it,
 //   2. packs the bundle package with `pnpm pack`,
 //   3. generates the shell into .scratch/shell-check/shell/, locked to that
-//      tarball in place of the registry version,
+//      tarball in place of the package store,
 //   4. installs the shell from its lockfile and runs its `build` script, as
 //      the official Obsidian release action does,
 //   5. compares the shell's main.js and styles.css with the host app's, byte
@@ -61,13 +61,11 @@ console.log(`\n▸ Generate the shell into ${shellDir}`);
 await generateShell({
   plugin: name,
   version,
+  bundle: `file:${join(checkDir, tarball)}`,
   outDir: shellDir,
   workspaceRoot: root,
 });
-await lockShell(shellDir, {
-  plugin: name,
-  bundleTarball: join(checkDir, tarball),
-});
+await lockShell(shellDir);
 
 console.log("\n▸ Install and build the shell");
 await installAndBuild(shellDir);

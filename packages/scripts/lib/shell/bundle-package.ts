@@ -107,7 +107,6 @@ function bundleManifest(
     author: app.author,
     license,
     homepage: `https://github.com/${plugin.repository}`,
-    // npm provenance checks this against the repository that publishes.
     repository: {
       type: "git",
       url: `https://github.com/${SOURCE_REPOSITORY}`,

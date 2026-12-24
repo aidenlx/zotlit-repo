@@ -1,14 +1,13 @@
 import type { PublishedPluginName } from "#shell/plugins";
 // The publish of one Obsidian plugin version, from the source repository to
-// npm and the publish repository (ADR 0095):
+// the package store and the publish repository (ADR 0095):
 //
-//   build ─▶ pack ─▶ npm ─▶ registry ─▶ shell ─▶ check ─▶ commit ─▶ push ─▶ source tag
+//   build ─▶ pack ─▶ store ─▶ shell ─▶ check ─▶ commit ─▶ push ─▶ source tag
 //
 //   build       the host app's production build, with the docs site of the line
-//   pack        the bundle package, as the tarball npm publishes
-//   npm         publish it, with the dist-tag of the line
-//   registry    wait until the registry serves it
-//   shell       generate the shell; pnpm resolves its lockfile from the registry
+//   pack        the bundle package, as a tarball
+//   store       put it in the package store, at the address of the source commit
+//   shell       generate the shell and its lockfile, which name that address
 //   check       install the shell from its lockfile in a clean folder, build it,
 //               and compare main.js and styles.css with the host app's build
 //   commit      the shell commit on the line's branch of the publish repository
@@ -16,32 +15,28 @@ import type { PublishedPluginName } from "#shell/plugins";
 //               starts the publish repository's release workflow
 //   source tag  the same tag in the source repository, on the source commit
 //
-// Each step that reaches outside (npm, push, source tag) is injected, so the
-// same code runs in release.yml, on the lead's machine, in the dry run and in
-// the tests. Each step finds what an earlier run did and skips it: a version
-// on npm with the same files, a tag in the publish repository on the same
-// tree, a source tag on the same commit. A version on npm or a tag with other
-// content stops the run, since a published version is not made again.
+// Each step that reaches outside (store, push, source tag) is injected, so the
+// same code runs in release.yml and in the dry run. Each step finds what an
+// earlier run did and skips it: the same bytes in the store, a tag in the
+// publish repository on the same tree, a source tag on the same commit. Other
+// bytes in the store or a tag with other content stop the run, since a
+// published version is not made again.
 import { cp, mkdir, readdir, readFile, rm } from "node:fs/promises";
 import { join } from "node:path";
-import { setTimeout as delay } from "node:timers/promises";
 import { $ } from "zx";
 
 import { SOURCE_REPOSITORY } from "@zotlit/config/repositories";
 
-import { DOCS_SITE_URL, NPM_DIST_TAG, releaseLine } from "./lines.ts";
+import { DOCS_SITE_URL, releaseLine } from "./lines.ts";
 import { prepareShellCommit } from "./publish-repo.ts";
 import type { PublishRepoOptions, ShellCommit } from "./publish-repo.ts";
-import { NPM_REGISTRY } from "./registry.ts";
-import type { Registry } from "./registry.ts";
-import { tarballDifferences } from "./tarball.ts";
 
 import {
   compareBuilds,
   describeBuilds,
   installAndBuild,
 } from "#shell/build-check";
-import { generateShell, lockShell, scopeRegistryNpmrc } from "#shell/generate";
+import { generateShell, lockShell } from "#shell/generate";
 import { BUNDLE_PACKAGE_DIR, PUBLISHED_PLUGINS } from "#shell/plugins";
 
 /** The tags of the source repository: read, and push one. */
@@ -61,16 +56,12 @@ export interface ObsidianPublish {
   workDir: string;
   /** The host app's production build, with `env` set. */
   build: (env: { DOCS_SITE_URL: string }) => Promise<void>;
-  /** The registry the bundle package is published to and read from. */
-  registry: Registry;
-  publishPackage: (tarball: string, distTag: string) => Promise<void>;
+  /** The address of the bundle package in the package store. */
+  bundleUrl: string;
+  storeBundle: (tarball: string) => Promise<void>;
   publishRepo: PublishRepoOptions;
   pushShell: (shell: ShellCommit) => Promise<void>;
   sourceTags: SourceTags;
-  /** How long to wait for the registry to serve a new version. */
-  registryWait?: { timeoutMs: number; intervalMs: number };
-  /** The pause between two tries of a lockfile resolve. @default 30 s */
-  lockRetryMs?: number;
   say: (line: string) => void;
 }
 
@@ -80,13 +71,10 @@ export interface ObsidianPublished {
   shellDir: string;
 }
 
-/** The attempts of a lockfile resolve: the registry's mirrors can lag its API. */
-const LOCK_ATTEMPTS = 3;
-
 export async function publishObsidian(
   options: ObsidianPublish,
 ): Promise<ObsidianPublished> {
-  const { workspaceRoot, version, workDir, registry, say } = options;
+  const { workspaceRoot, version, workDir, bundleUrl, say } = options;
   const plugin = PUBLISHED_PLUGINS[options.plugin];
   const line = releaseLine(version);
   const appDir = join(workspaceRoot, plugin.app);
@@ -107,7 +95,7 @@ export async function publishObsidian(
   }
 
   step(`pack: ${plugin.bundlePackage}@${version}`);
-  const packDir = join(workDir, "npm");
+  const packDir = join(workDir, "bundle");
   await mkdir(packDir, { recursive: true });
   await $({
     cwd: bundleDir,
@@ -118,68 +106,29 @@ export async function publishObsidian(
   const tarball = join(packDir, packed);
   say(tarball);
 
-  step(
-    `npm: ${plugin.bundlePackage}@${version}, dist-tag ${NPM_DIST_TAG[line]}`,
-  );
-  const published = await registry.tarball(plugin.bundlePackage, version);
-  if (published) {
-    const differences = await tarballDifferences(
-      published,
-      await readFile(tarball),
-      join(workDir, "compare"),
-    );
-    if (differences.length > 0) {
-      throw new Error(
-        `${registry.url} has ${plugin.bundlePackage}@${version} with other files than this build: ${differences.join(", ")}. A published version is not made again: release a new version.`,
-      );
-    }
-    say(
-      `${registry.url} has this version with the same files; it is not published again.`,
-    );
-  } else {
-    await options.publishPackage(tarball, NPM_DIST_TAG[line]);
-  }
-
-  step(
-    `registry: wait until ${registry.url} serves ${plugin.bundlePackage}@${version}`,
-  );
-  await registry.waitFor(plugin.bundlePackage, version, options.registryWait);
+  step(`store: ${bundleUrl}`);
+  await options.storeBundle(tarball);
 
   const shellDir = join(workDir, "shell");
-  step(`shell: generate into ${shellDir}, lockfile from ${registry.url}`);
+  step(`shell: generate into ${shellDir}`);
   await generateShell({
     plugin: options.plugin,
     version,
+    bundle: bundleUrl,
     outDir: shellDir,
     workspaceRoot,
   });
-  const standIn = registry.url === NPM_REGISTRY ? undefined : registry.url;
-  for (let attempt = 1; ; attempt++) {
-    try {
-      await lockShell(shellDir, {
-        plugin: options.plugin,
-        ...(standIn ? { registry: standIn } : {}),
-      });
-      break;
-    } catch (error) {
-      if (attempt >= LOCK_ATTEMPTS) throw error;
-      say(`The lockfile did not resolve (attempt ${attempt}); trying again.`);
-      await delay(options.lockRetryMs ?? 30_000);
-    }
-  }
+  await lockShell(shellDir);
 
   const buildDir = join(workDir, "build");
   step(`check: frozen install and build in ${buildDir}`);
   await cp(shellDir, buildDir, { recursive: true });
-  await installAndBuild(
-    buildDir,
-    standIn ? { npmrc: scopeRegistryNpmrc(options.plugin, standIn) } : {},
-  );
+  await installAndBuild(buildDir);
   const builds = await compareBuilds(join(appDir, "dist"), buildDir);
   say(describeBuilds(builds));
   if (builds.some(({ app, shell }) => app !== shell)) {
     throw new Error(
-      "The shell, installed from the registry, does not build the host app's main.js and styles.css.",
+      "The shell, installed from the package store, does not build the host app's main.js and styles.css.",
     );
   }
 

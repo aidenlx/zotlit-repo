@@ -25,11 +25,23 @@ const STATIC_FILES = [
   "scripts/build.mjs",
   ".github/workflows/plugin-release.yml",
 ];
+/**
+ * The files of this workspace that GitHub reads from the default branch of
+ * the publish repository, where people open issues and discussions.
+ */
+const COMMUNITY_FILES = [
+  ".github/DISCUSSION_TEMPLATE/bug-reports.yml",
+  ".github/DISCUSSION_TEMPLATE/ideas.yml",
+  ".github/ISSUE_TEMPLATE/config.yml",
+  ".github/workflows/issue-triage-gate.yml",
+];
 
 export interface ShellOptions {
   readonly plugin: PublishedPluginName;
   /** The plugin version, and so the bundle package version. */
   readonly version: string;
+  /** Where the shell takes the bundle package from: its address, or `file:<tarball>`. */
+  readonly bundle: string;
   /** The folder to write the tree into; its old content is removed. */
   readonly outDir: string;
   readonly workspaceRoot: string;
@@ -62,15 +74,15 @@ const json = (value: unknown) => `${JSON.stringify(value, null, 2)}\n`;
 
 /**
  * The README of the publish repository: the workspace README, with its
- * relative image paths resolved on the source repository, and a section that
- * names where the source lives.
+ * relative image paths resolved on the release tag of the source repository,
+ * and a section that names where the source lives.
  */
 export function shellReadme(
   readme: string,
   plugin: PublishedPlugin,
-  name: string,
+  { name, version }: { name: string; version: string },
 ): string {
-  const assets = `https://raw.githubusercontent.com/${SOURCE_REPOSITORY}/main/assets/`;
+  const assets = `https://raw.githubusercontent.com/${SOURCE_REPOSITORY}/${version}/assets/`;
   const resolved = readme.replaceAll(
     /(src|srcset)="assets\//g,
     `$1="${assets}`,
@@ -79,9 +91,8 @@ export function shellReadme(
 
 This repository publishes ${name}: its releases, and the Resource Releases
 (\`res-<version>\`) that the plugin downloads at runtime. Its tree builds the
-plugin from the npm package
-[\`${plugin.bundlePackage}\`](https://www.npmjs.com/package/${plugin.bundlePackage})
-at the version that \`package.json\` names: \`pnpm install\`, then
+plugin from the bundle package \`${plugin.bundlePackage}\`
+at the address that \`package.json\` names: \`pnpm install\`, then
 \`pnpm run build\` writes \`main.js\` and \`styles.css\`. The source code, the
 issue tracker and the development history are in
 [${SOURCE_REPOSITORY}](https://github.com/${SOURCE_REPOSITORY}).
@@ -147,7 +158,7 @@ export async function generateShell(options: ShellOptions): Promise<void> {
     shellReadme(
       await readFile(join(workspaceRoot, plugin.readme), "utf8"),
       plugin,
-      manifest.name,
+      manifest,
     ),
   );
   await write(
@@ -164,17 +175,14 @@ export async function generateShell(options: ShellOptions): Promise<void> {
       },
       type: "module",
       scripts: { build: "node scripts/build.mjs" },
-      dependencies: { [plugin.bundlePackage]: version },
+      dependencies: { [plugin.bundlePackage]: options.bundle },
       devDependencies: { vite: toolchain.vite },
       packageManager: rootPackage.packageManager,
     }),
   );
   await write(
     "pnpm-workspace.yaml",
-    `# The bundle package is published moments before this repository builds
-# it, so the release-age delay leaves it out.
-minimumReleaseAgeExclude:
-  - "${plugin.bundlePackage}"
+    `packages: []
 
 # Vite and the Rolldown it runs decide the bytes of main.js. These are the
 # versions ZotLit's own release build runs.
@@ -188,6 +196,10 @@ overrides:
   for (const file of LEGAL_FILES) {
     await copyFile(join(workspaceRoot, file), join(outDir, file));
   }
+  for (const file of COMMUNITY_FILES) {
+    await mkdir(dirname(join(outDir, file)), { recursive: true });
+    await copyFile(join(workspaceRoot, file), join(outDir, file));
+  }
   const templates = plugin.giscus
     ? [...STATIC_FILES, "giscus.json"]
     : STATIC_FILES;
@@ -197,66 +209,7 @@ overrides:
   }
 }
 
-/**
- * The `.npmrc` that routes the bundle package's scope to `registry`, for an
- * install from a registry other than npm's. The shell commits no `.npmrc`:
- * the publish repository installs from the public registry.
- */
-export function scopeRegistryNpmrc(
-  plugin: PublishedPluginName,
-  registry: string,
-): string {
-  const scope = PUBLISHED_PLUGINS[plugin].bundlePackage.split("/")[0];
-  return `${scope}:registry=${registry}\n`;
-}
-
-/**
- * Writes the shell's `pnpm-lock.yaml`. Without `bundleTarball`, pnpm resolves
- * the bundle package from the npm registry, as a release does after it
- * publishes the package. With it, an override installs that local tarball in
- * place of the registry version, as the local check does before anything is
- * published; the override then stays in `pnpm-workspace.yaml`. With
- * `registry`, the bundle package resolves from that registry, and the lockfile
- * keeps no URL of it, so it is the lockfile a resolve from npm writes.
- */
-export async function lockShell(
-  outDir: string,
-  options: {
-    plugin: PublishedPluginName;
-    bundleTarball?: string;
-    registry?: string;
-  },
-): Promise<void> {
-  if (options.bundleTarball) {
-    const { bundlePackage } = PUBLISHED_PLUGINS[options.plugin];
-    const workspace = join(outDir, "pnpm-workspace.yaml");
-    const text = await readFile(workspace, "utf8");
-    await writeFile(
-      workspace,
-      `${text}  "${bundlePackage}": "file:${options.bundleTarball}"\n`,
-    );
-  }
-  const { registry } = options;
-  if (!registry) {
-    await $({ cwd: outDir, stdio: "inherit" })`pnpm install --lockfile-only`;
-    return;
-  }
-  const npmrc = join(outDir, ".npmrc");
-  await writeFile(npmrc, scopeRegistryNpmrc(options.plugin, registry));
-  try {
-    await $({ cwd: outDir, stdio: "inherit" })`pnpm install --lockfile-only`;
-  } finally {
-    await rm(npmrc, { force: true });
-  }
-  // pnpm records the tarball URL of a package from a registry other than its
-  // default one. The URL of the stand-in registry has no place in the shell.
-  const lockfile = join(outDir, "pnpm-lock.yaml");
-  const marker = `, tarball: ${registry}`;
-  const lines = (await readFile(lockfile, "utf8")).split("\n").map((line) => {
-    const at = line.indexOf(marker);
-    return at === -1
-      ? line
-      : line.slice(0, at) + line.slice(line.indexOf("}", at));
-  });
-  await writeFile(lockfile, lines.join("\n"));
+/** Writes the shell's `pnpm-lock.yaml`. */
+export async function lockShell(outDir: string): Promise<void> {
+  await $({ cwd: outDir, stdio: "inherit" })`pnpm install --lockfile-only`;
 }

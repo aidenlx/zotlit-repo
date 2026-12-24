@@ -27,20 +27,14 @@ export const PUBLISH_BRANCH = {
   stable: "main",
 } as const satisfies Record<ReleaseLine, string>;
 
-/** The npm dist-tag of each line's bundle package. */
-export const NPM_DIST_TAG = {
-  beta: "beta",
-  stable: "latest",
-} as const satisfies Record<ReleaseLine, string>;
-
 /**
  * The docs site that a build of each line links to: Pre-release Docs for a
  * beta, Stable Docs for a stable release. The build reads it from
  * `DOCS_SITE_URL`.
  */
 export const DOCS_SITE_URL = {
-  beta: "https://zotlit-beta.aidenlx.site",
-  stable: "https://zotlit.aidenlx.site",
+  beta: "https://beta.zotlit.com",
+  stable: "https://zotlit.com",
 } as const satisfies Record<ReleaseLine, string>;
 
 /** The products a release publishes, each from its own app. */

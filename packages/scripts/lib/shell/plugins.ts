@@ -11,7 +11,7 @@ export interface PublishedPlugin {
    * writes the bundle package into `dist/package/`.
    */
   readonly app: string;
-  /** The npm package that carries the plugin's bundle, versioned as the plugin. */
+  /** The package that carries the plugin's bundle, versioned as the plugin. */
   readonly bundlePackage: string;
   /** The publish repository, `owner/name`: the plugin's releases and its directory entry. */
   readonly repository: string;

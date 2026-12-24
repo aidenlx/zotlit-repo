@@ -1,49 +1,58 @@
 #!/usr/bin/env node
 // `pnpm release:publish <obsidian|zotero>`: publishes the checked-out
 // version of one product (lib/release/obsidian.ts, lib/release/zotero.ts).
-// release.yml runs it for each product its plan job names; the lead runs the
-// same command for a first publish, for a stable hotfix, or to finish a run
-// by hand. `--help` prints the contract.
+// release.yml runs it for each product its plan job names. `--help` prints the
+// contract.
 import type { Product } from "#release/lines";
 import type { PublishRepoOptions } from "#release/publish-repo";
+import { Redacted } from "effect";
 import { readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import yargs from "yargs";
 import { hideBin } from "yargs/helpers";
 import { $ } from "zx";
 
-import { RELEASE_REPOSITORY, SOURCE_BRANCH } from "@zotlit/config/repositories";
+import {
+  RELEASE_BRANCH,
+  RELEASE_REPOSITORY,
+} from "@zotlit/config/repositories";
 
 import { getWorkspaceRoot } from "#package-roots";
+import { takeOidcRequestToken } from "#release/credentials";
 import { ghReleaseHost, gitSourceTags } from "#release/github";
 import { PRODUCTS, releaseLine } from "#release/lines";
-import { startLocalRegistry } from "#release/local-registry";
+import { startLocalStore } from "#release/local-store";
 import { publishObsidian } from "#release/obsidian";
 import { makeOutward } from "#release/outward";
-import { parseRemoteTags } from "#release/plan";
+import {
+  bundleUrl,
+  PACKAGE_STORE,
+  packageStoreToken,
+  storeBundle,
+} from "#release/package-store";
 import {
   githubTokenConfig,
   gitConfigEnv,
   pushShellCommit,
   releaseRefspecs,
 } from "#release/publish-repo";
-import { NPM_REGISTRY, Registry } from "#release/registry";
-import { offTrunkRelease } from "#release/source";
 import { publishZotero } from "#release/zotero";
+import { PUBLISHED_PLUGINS } from "#shell/plugins";
 
+const oidcRequestToken = takeOidcRequestToken();
 const root = await getWorkspaceRoot(import.meta.dirname);
 const PUBLISH_URL = `https://github.com/${RELEASE_REPOSITORY}.git`;
 /** The local stand-in of the publish repository in a dry run. */
 const STAND_IN = join(root, ".scratch/publish-remote.git");
 
-const epilogue = `Steps of obsidian: build, pack, npm, registry, shell, check, commit, push, source tag. Steps of zotero: build, release zt-<version>, update manifests, update channel, source tag. Each step skips what an earlier run finished, so a run that failed half way is run again as it is.
+const epilogue = `Steps of obsidian: build, pack, store, shell, check, commit, push, source tag. Steps of zotero: build, release zt-<version>, update manifests, update channel, source tag. Each step skips what an earlier run finished, so a run that failed half way is run again as it is.
 
-A real run publishes the version that apps/<app>/package.json names, from a clean checkout of a commit of origin/${SOURCE_BRANCH}: a beta or a stable version. A stable hotfix publishes from a commit that origin/${SOURCE_BRANCH} lacks: its version is a patch of the latest stable release, greater than it, and HEAD descends from that release's tag. Credentials:
-  npm             trusted publishing in GitHub Actions (provenance); elsewhere the npm login
+A real run publishes the version that apps/<app>/package.json names, from a clean checkout of a commit of origin/${RELEASE_BRANCH}: a beta or a stable version. A real run of obsidian works in release.yml only, because the package store takes uploads from GitHub Actions alone. Credentials:
+  package store   the OIDC token of the job in GitHub Actions
   ${RELEASE_REPOSITORY}  RELEASE_REPO_TOKEN when set; elsewhere the Git and gh login
   source tags     the remote origin of this checkout
 
---dry-run publishes nothing: it reports the check of HEAD in place of refusing it, npm publish becomes pnpm pack into a local registry, the publish repository becomes the bare clone ${STAND_IN} (cloned and refreshed from ${PUBLISH_URL}, read-only), and no tag is pushed. It prints each command a real run executes.`;
+--dry-run publishes nothing: it reports the check of HEAD in place of refusing it, a local server takes the place of the package store, so the shell of the run names its address, the publish repository becomes the bare clone ${STAND_IN} (cloned and refreshed from ${PUBLISH_URL}, read-only), and no tag is pushed. It prints each command a real run executes.`;
 
 const argv = await yargs(hideBin(process.argv))
   .scriptName("release:publish")
@@ -109,15 +118,17 @@ if (!source.ok) {
   }
   say(`A real run refuses this HEAD: ${source.reason}`);
 }
+if (!dryRun && product === "obsidian" && !oidcRequestToken) {
+  console.error(
+    "release:publish: obsidian publishes in release.yml only, because the package store takes uploads from GitHub Actions alone. Use --dry-run on this machine.",
+  );
+  process.exit(1);
+}
 
 say(
-  `${dryRun ? "Dry run: " : ""}publish ${product} ${version} (${line} line${source.ok && source.hotfix ? ", stable hotfix" : ""}) from ${sourceCommit.slice(0, 12)}.`,
+  `${dryRun ? "Dry run: " : ""}publish ${product} ${version} (${line} line) from ${sourceCommit.slice(0, 12)}.`,
 );
-say(
-  source.ok && source.hotfix
-    ? "A stable hotfix runs the release gate by hand before this: pnpm verify --release."
-    : "release.yml runs the release gate before this: pnpm verify --release.",
-);
+say("release.yml runs the release gate before this: pnpm verify --release.");
 
 await withVersion(appPackage, argv.version, async () => {
   if (product === "obsidian") await obsidian();
@@ -128,51 +139,28 @@ say(
   `\nThe commands of the outward steps${dryRun ? " that a real run executes" : ""}:`,
 );
 for (const command of outward.commands) say(`  ${command}`);
-if (source.ok && source.hotfix) {
-  say(
-    "\nA stable hotfix publishes from this machine, so no workflow deploys its docs. Deploy the production docs site from its tag: gh workflow run docs-deploy.yml -f site=production",
-  );
-}
 
-/**
- * Whether HEAD may publish `version`: a commit of origin/main, or a stable
- * hotfix (lib/release/source.ts).
- */
+/** Whether HEAD may publish: a commit of the release branch. */
 async function checkSource(): Promise<
-  { ok: true; hotfix: boolean } | { ok: false; reason: string }
+  { ok: true } | { ok: false; reason: string }
 > {
-  const ref = `refs/remotes/origin/${SOURCE_BRANCH}`;
-  await git`git fetch -q origin ${`+refs/heads/${SOURCE_BRANCH}:${ref}`}`;
-  const isAncestor = async (ancestor: string) =>
-    (
-      await git({
-        nothrow: true,
-      })`git merge-base --is-ancestor ${ancestor} HEAD`
-    ).exitCode === 0;
-  if (
-    (await git({ nothrow: true })`git merge-base --is-ancestor HEAD ${ref}`)
-      .exitCode === 0
-  ) {
-    return { ok: true, hotfix: false };
-  }
-  const tags = parseRemoteTags((await git`git ls-remote --tags origin`).stdout);
-  const offTrunk = offTrunkRelease({ product, version, tags });
-  if (!offTrunk.ok) return offTrunk;
-  const { baseTag } = offTrunk;
-  await git`git fetch -q --no-tags origin ${`+refs/tags/${baseTag}:refs/tags/${baseTag}`}`;
-  if (!(await isAncestor(`refs/tags/${baseTag}`))) {
-    return {
-      ok: false,
-      reason: `HEAD is not a commit of origin/${SOURCE_BRANCH}, and it does not descend from ${baseTag}, the latest stable release. Cut the hotfix branch from that tag.`,
-    };
-  }
-  return { ok: true, hotfix: true };
+  const ref = `refs/remotes/origin/${RELEASE_BRANCH}`;
+  await git`git fetch -q origin ${`+refs/heads/${RELEASE_BRANCH}:${ref}`}`;
+  const merged = await git({
+    nothrow: true,
+  })`git merge-base --is-ancestor HEAD ${ref}`;
+  return merged.exitCode === 0
+    ? { ok: true }
+    : {
+        ok: false,
+        reason: `HEAD is not a commit of origin/${RELEASE_BRANCH}. Merge it first.`,
+      };
 }
 
 async function obsidian() {
   const token = process.env.RELEASE_REPO_TOKEN;
   const workDir = join(root, ".scratch/release-publish/obsidian");
-  const local = dryRun ? await startLocalRegistry() : undefined;
+  const local = dryRun ? await startLocalStore() : undefined;
   const publishRepo: PublishRepoOptions = dryRun
     ? {
         gitDir: join(workDir, "..", "publish-work.git"),
@@ -183,7 +171,9 @@ async function obsidian() {
         remote: PUBLISH_URL,
         ...(token ? { remoteConfig: githubTokenConfig(token) } : {}),
       };
-  const ci = process.env.GITHUB_ACTIONS === "true";
+  const urlIn = (store: string) =>
+    bundleUrl(store, PUBLISHED_PLUGINS.desktop.bundlePackage, sourceCommit);
+  const url = urlIn(local?.url ?? PACKAGE_STORE);
   try {
     const result = await publishObsidian({
       workspaceRoot: root,
@@ -198,23 +188,26 @@ async function obsidian() {
           env: { ...process.env, ...env },
         })`pnpm exec turbo run build --filter=@zotlit/obsidian`;
       },
-      registry: new Registry(local?.url ?? NPM_REGISTRY),
-      publishPackage: (tarball, distTag) =>
+      bundleUrl: url,
+      storeBundle: (tarball) =>
         outward.run({
-          // Trusted publishing makes the provenance statement in GitHub
-          // Actions; a publish from a machine has none to make.
-          command: [
-            "npm",
-            "publish",
-            tarball,
-            "--access",
-            "public",
-            "--tag",
-            distTag,
-            ...(ci ? ["--provenance"] : []),
-          ],
-          cwd: workDir,
-          standIn: () => local!.publish(tarball, distTag),
+          command: ["PUT", tarball, urlIn(PACKAGE_STORE)],
+          run: async () =>
+            say(
+              await storeBundle({
+                url,
+                tarball,
+                token: await packageStoreToken(oidcRequestToken),
+              }),
+            ),
+          standIn: async () =>
+            say(
+              await storeBundle({
+                url,
+                tarball,
+                token: Redacted.make("dry-run"),
+              }),
+            ),
         }),
       publishRepo,
       pushShell: (shell) =>

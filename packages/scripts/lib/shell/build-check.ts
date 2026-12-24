@@ -4,7 +4,7 @@
 // for byte. `pnpm release:check-shell` runs it on a shell locked to a local
 // tarball, and `pnpm release:publish` on a copy of the shell it commits.
 import { createHash } from "node:crypto";
-import { readFile, rm, writeFile } from "node:fs/promises";
+import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { $ } from "zx";
 
@@ -19,22 +19,10 @@ export interface BuiltFile {
   shell: string;
 }
 
-/**
- * Runs `pnpm install --frozen-lockfile` and `npm run build` in `dir`. With
- * `npmrc`, that `.npmrc` is in place for the install, and removed after it.
- */
-export async function installAndBuild(
-  dir: string,
-  options: { npmrc?: string } = {},
-): Promise<void> {
+/** Runs `pnpm install --frozen-lockfile` and `npm run build` in `dir`. */
+export async function installAndBuild(dir: string): Promise<void> {
   const inShell = $({ cwd: dir, stdio: "inherit" });
-  const npmrc = join(dir, ".npmrc");
-  if (options.npmrc) await writeFile(npmrc, options.npmrc);
-  try {
-    await inShell`pnpm install --frozen-lockfile`;
-  } finally {
-    if (options.npmrc) await rm(npmrc, { force: true });
-  }
+  await inShell`pnpm install --frozen-lockfile`;
   await inShell`npm run build`;
 }
 
