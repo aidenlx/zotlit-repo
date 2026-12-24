@@ -38,18 +38,26 @@ export function registerQueryBlock(
   deps: QueryViewDeps,
 ): void {
   const searches = new BlockSearches(noticeLostSearch);
+  const { metadataCache, workspace } = deps.app;
   plugin.registerEvent(
-    deps.app.metadataCache.on("changed", (note, text) =>
+    metadataCache.on("changed", (note, text) =>
       searches.follow(note, queryBlocks(text), { saved: true }),
     ),
   );
-  // Each tab of the note shows the text of the editor before Obsidian saves the note, and the event above comes after the save.
+  // Obsidian gives the whole text of the note here before it saves the note. An editor can hold only a part of it, such as one table cell or one footnote.
+  plugin.registerEvent(
+    workspace.on("quick-preview", (note, text) =>
+      searches.follow(note, queryBlocks(text)),
+    ),
+  );
+  // An editor tells of its own pane only, which can get this text after the event above.
   plugin.registerEditorExtension(
     EditorView.updateListener.of(({ docChanged, state, view }) => {
+      const pane = view.scrollDOM;
       const note = state.field(editorInfoField, false)?.file;
       if (docChanged && note)
-        searches.follow(note, queryBlocks(state.doc.toString()));
-      searches.dropMoved(view.scrollDOM);
+        searches.follow(note, queryBlocks(state.doc.toString()), { pane });
+      searches.dropMoved(pane);
     }),
   );
   plugin.registerMarkdownCodeBlockProcessor(
