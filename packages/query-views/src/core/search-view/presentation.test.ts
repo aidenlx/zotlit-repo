@@ -72,6 +72,7 @@ const paper = (over: Partial<Paper> = {}): Paper => ({
 const shown = (over: Partial<Shown> = {}): Shown => ({
   ask: askOf({ typed: "attention", kinds: [], sort: "relevance" }),
   papers: [paper()],
+  terms: [],
   search: searchOf([items(), units()]),
   matched: 1,
   matchedAtLeast: false,
