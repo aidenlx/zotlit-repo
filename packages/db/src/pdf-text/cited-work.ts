@@ -1,4 +1,4 @@
-import type { CitableItem } from "#queries/citable-items.ts";
+import type { CitableItem, ItemDoi } from "#queries/citable-items.ts";
 
 import { regex } from "@zotlit/config/regex";
 
@@ -30,7 +30,7 @@ export const CJK =
 const DOI_IN_EXTRA = regex("^DOI:\\s*(?<doi>10\\.\\S+)", "imu");
 const DOI_PREFIX = /^(?:https?:\/\/)?(?:dx\.)?(?:doi\.org\/|doi:\s*)/u;
 
-export const doiOf = ({ fields }: CitableItem): string =>
+export const doiOf = ({ fields }: Pick<ItemDoi, "fields">): string =>
   (fields.DOI ?? DOI_IN_EXTRA.exec(fields.extra ?? "")?.groups.doi ?? "")
     .trim()
     .toLowerCase()

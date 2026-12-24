@@ -11,6 +11,8 @@ import { getBaseFieldTable } from "./_base-fields.ts";
 import { fieldText, jsonList, readByKeys } from "./_shared.ts";
 import type { ItemHydrationSizesRow } from "./sql/itemHydrationSizes.sql";
 import { itemHydrationSizes as hydrationSizes } from "./sql/itemHydrationSizes.sql";
+import type { ItemIDsByKeyRow } from "./sql/itemIDsByKey.sql";
+import { itemIDsByKey } from "./sql/itemIDsByKey.sql";
 import type { ItemsRow } from "./sql/items.sql";
 import { items } from "./sql/items.sql";
 import { itemTypeByKey } from "./sql/itemTypeByKey.sql";
@@ -162,6 +164,13 @@ export function getItemTypeByKey(
 ): string | null {
   return db.get(itemTypeByKey({ libraryID, key }))?.typeName ?? null;
 }
+
+export const getItemIDsByKey = (
+  db: ZoteroDatabase,
+  libraryID: number,
+  keys: readonly string[],
+): ItemIDsByKeyRow[] =>
+  db.all(itemIDsByKey({ libraryID, keys: jsonList(keys) }));
 
 export function itemHydrationSizes(
   db: ZoteroDatabase,
