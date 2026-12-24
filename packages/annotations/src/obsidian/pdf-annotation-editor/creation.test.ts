@@ -1374,6 +1374,8 @@ async function imageReader(
     },
     structure,
     pointer,
+    page,
+    pagesEl,
     finger: finger(page.div, pagesEl),
     async drag(from: [number, number], to: [number, number]) {
       pointer("pointerdown", from);
@@ -1427,10 +1429,31 @@ it.each(["note", "ink"] as const)(
   },
 );
 
+it.each(["image", "ink"] as const)(
+  "draws with the %s tool where a finger moves, with no scroll and no swipe of Obsidian",
+  async (tool) => {
+    await using open = await imageReader();
+    update(open.surface, arm(tool));
+
+    const moved = open.finger({ x: 100, y: 100 }, { x: 300, y: 300 });
+    await open.creation.created;
+
+    expect(moved).toEqual({ scrolled: false, swiped: false });
+    expect(open.drafts.map(({ type }) => type)).toEqual([tool]);
+  },
+);
+
 it("makes a note for a tap whose finger moves a little, and none for a swipe", async () => {
   await using open = await toolReader("note");
 
-  open.finger({ x: 100, y: 300 }, { x: 130, y: 300 });
+  expect(open.finger({ x: 100, y: 300 }, { x: 130, y: 300 })).toEqual({
+    scrolled: true,
+    swiped: true,
+  });
+  finger(open.page.div, open.pagesEl, { pageFits: true })(
+    { x: 100, y: 300 },
+    { x: 130, y: 300 },
+  );
   open.finger({ x: 200, y: 300 }, { x: 206, y: 300 });
   await open.creation.created;
 

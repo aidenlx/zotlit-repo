@@ -63,6 +63,10 @@ import type { AttachmentReads } from "#obsidian/pdf-annotation-editor/binding.ts
 import { MarkCreation } from "#obsidian/pdf-annotation-editor/creation.ts";
 import type { AnnotationCreates } from "#obsidian/pdf-annotation-editor/creation.ts";
 import type { Point } from "#obsidian/pdf-annotation-editor/hit-test.ts";
+import {
+  distance,
+  TOUCH_SLOP,
+} from "#obsidian/pdf-annotation-editor/hit-test.ts";
 import type { HostedReader } from "#obsidian/pdf-annotation-editor/hosted-reader.ts";
 import { MarkPopupHost } from "#obsidian/pdf-annotation-editor/mark-popup-host.ts";
 import { bindingResources } from "#obsidian/pdf-annotation-editor/operations.ts";
@@ -203,14 +207,24 @@ export function pageView(
   };
 }
 
-function capturingElement(touched: HTMLElement, pointerId: number) {
-  let element: HTMLElement | null = touched;
+/** Pointer events go to the element with the capture, also after a repaint removes the touched one. */
+function pointerTarget(
+  touched: HTMLElement,
+  pagesEl: HTMLElement,
+  pointerId: number,
+) {
+  const start = touched.isConnected ? touched : pagesEl;
+  let element: HTMLElement | null = start;
   while (element && !element.hasPointerCapture(pointerId))
     element = element.parentElement;
-  return element ?? touched;
+  return element ?? start;
 }
 
-export function finger(touched: HTMLElement, pagesEl: HTMLElement) {
+export function finger(
+  touched: HTMLElement,
+  pagesEl: HTMLElement,
+  { pageFits = false } = {},
+) {
   new TouchManager({
     container: pagesEl,
     signal: new AbortController().signal,
@@ -218,7 +232,7 @@ export function finger(touched: HTMLElement, pagesEl: HTMLElement) {
   return (from: Point, to: Point = from) => {
     const pointerId = 1;
     const send = (type: string, { x, y }: Point) => {
-      capturingElement(touched, pointerId).dispatchEvent(
+      pointerTarget(touched, pagesEl, pointerId).dispatchEvent(
         new PointerEvent(type, {
           clientX: x,
           clientY: y,
@@ -229,15 +243,28 @@ export function finger(touched: HTMLElement, pagesEl: HTMLElement) {
         }),
       );
     };
+    const sendTouch = (type: string) =>
+      touched.dispatchEvent(
+        Object.assign(new Event(type, { bubbles: true, cancelable: true }), {
+          touches: [{ identifier: 0 }],
+          changedTouches: [{ identifier: 0 }],
+        }),
+      );
+    let swiped = false;
+    const swipe = () => (swiped = true);
     send("pointerdown", from);
-    touched.dispatchEvent(
-      Object.assign(new Event("touchstart", { bubbles: true }), {
-        touches: [{ identifier: 0 }],
-        changedTouches: [{ identifier: 0 }],
-      }),
-    );
-    send("pointermove", to);
-    send("pointerup", to);
+    sendTouch("touchstart");
+    window.addEventListener("touchmove", swipe);
+    const free = distance(from, to) >= TOUCH_SLOP && sendTouch("touchmove");
+    const scrolled = free && !pageFits;
+    window.removeEventListener("touchmove", swipe);
+    if (scrolled) {
+      send("pointercancel", to);
+    } else {
+      send("pointermove", to);
+      send("pointerup", to);
+    }
+    return { scrolled, swiped };
   };
 }
 

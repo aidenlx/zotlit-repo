@@ -246,6 +246,7 @@ export interface CreationGestures {
   release: (event: PointerEvent) => void;
   cancel: (event: PointerEvent) => void;
   readonly capturing: boolean;
+  readonly drawing: boolean;
 }
 
 interface MarkDraft {
@@ -642,11 +643,11 @@ export class MarkCreation implements CreationGestures, Disposable {
   }
 
   get capturing(): boolean {
-    return (
-      this.#capturing !== null ||
-      this.#stroke !== null ||
-      this.#clickPress !== null
-    );
+    return this.drawing || this.#clickPress !== null;
+  }
+
+  get drawing(): boolean {
+    return this.#capturing !== null || this.#stroke !== null;
   }
 
   [Symbol.dispose](): void {
