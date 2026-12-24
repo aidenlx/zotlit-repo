@@ -3,15 +3,14 @@ import type { MarkdownSectionInformation, TFile } from "obsidian";
 
 import { regex } from "@zotlit/config/regex";
 
-/** Tells a block apart from the others in one text of its note. */
 export interface BlockPlace {
-  /** The source of each Query Block of the note. */
+  /** The source of each Query Block in one text: the note, or the part of it that a pane shows. */
   readonly blocks: readonly string[];
   readonly at: number;
 }
 
 export interface BlockSlot {
-  /** The element of one pane that holds every block of the note. */
+  /** The element of one pane that holds the blocks that it shows. */
   readonly pane: HTMLElement;
   /** Obsidian keeps this object when the note is renamed, and makes another one for a new note at an old path. */
   readonly note: TFile;
@@ -19,7 +18,7 @@ export interface BlockSlot {
 }
 
 export interface SlottedBlock {
-  /** Null when the block has no place in the note, such as after Obsidian built it again. */
+  /** Null when the block cannot tell its place, such as after it unloads or in a list with another block. */
   readonly slot: BlockSlot | null;
 }
 
@@ -49,7 +48,7 @@ export function blockPlace({
     : null;
 }
 
-/** Finds a block in the next text of its note: the same source, or a new source at the same place among as many blocks. Null when another block can be there. */
+/** The same source, or a new source at the same place among as many blocks. When one of two equal blocks goes, the one now at the same place counts as the block, because the texts cannot tell them apart. Null when the block can be gone. */
 export function followBlock(
   { blocks, at }: BlockPlace,
   next: readonly string[],
@@ -89,14 +88,14 @@ export class BlockSearches {
     if (kept) this.#kept.set({ slot: null }, kept);
   }
 
-  /** Finds each block of the note in its next text. With `shown`, only that pane has the text. */
+  /** With `shown`, only that pane has the text of `blocks`. */
   follow(note: TFile, blocks: readonly string[], shown?: HTMLElement): void {
     for (const [block, kept] of this.#kept) {
       const pane = kept.pane.deref();
       if (kept.note !== note || (shown && pane !== shown)) continue;
       const live = block.slot?.place;
       kept.place = live ?? kept.place;
-      // A pane can show a part of the note. Its own next text tells then.
+      // The pane can show only a part of the note. `take` then follows this block in the text of the pane.
       if (live && live.blocks.length < blocks.length) continue;
       const at = followBlock(kept.place, blocks);
       if (at !== null) {
@@ -108,7 +107,7 @@ export class BlockSearches {
     }
   }
 
-  /** Takes the search of the block that was at `slot` before Obsidian built it again. */
+  /** Takes the search of the block that Obsidian built again at `slot`. */
   take({ pane, note, place: { blocks, at } }: BlockSlot): TypedSearch | null {
     this.follow(note, blocks, pane);
     for (const [block, kept] of this.#kept) {

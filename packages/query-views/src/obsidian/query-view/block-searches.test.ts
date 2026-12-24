@@ -96,7 +96,6 @@ describe("the unsaved searches of the query blocks", () => {
   const [view] = parseQueryFile("views:\n  - name: Papers").views;
   const typed: TypedSearch = savedSearch({ ...view!, search: "stress" }, null);
 
-  /** Keeps a search in the first block of "AB". */
   const keptIn = (where?: Partial<BlockSlot>) => {
     const lost: TypedSearch[] = [];
     const searches = new BlockSearches((search) => lost.push(search));
