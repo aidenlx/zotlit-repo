@@ -54,10 +54,12 @@ export function deviceDisk(seed: readonly UnsentAnnotation[] = []) {
   for (const record of seed) records.set(idOf(record.userID, record.key), record);
   const disk = {
     full: false,
+    writing: async () => {},
     records: () => [...records.values()],
     open: async (): Promise<UnsentStore> => {
       const write = async (change: () => void) => {
         if (disk.full) throw new Error("The disk is full");
+        await disk.writing();
         change();
       };
       return {

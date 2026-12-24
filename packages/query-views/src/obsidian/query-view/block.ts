@@ -8,6 +8,7 @@ import type { BlockSlot, SlottedBlock } from "./block-searches.ts";
 import { blockPlace, BlockSearches, queryBlocks } from "./block-searches.ts";
 import { NoteQueryHost } from "./note-host.ts";
 import { inPreview, renderPreviewPlaceholder } from "./preview-placeholder.ts";
+import { QueryFileText } from "./query-file-text.ts";
 import type { QueryViewDeps } from "./view.tsx";
 import { noticeLostSearch } from "./view.tsx";
 
@@ -97,13 +98,15 @@ class QueryBlock extends MarkdownRenderChild implements SlottedBlock {
     this.#note = this.#deps.app.vault.getFileByPath(sourcePath);
     const section = this.#ctx.getSectionInfo(this.containerEl);
     if (section) this.#writable = startsLine(section, this.#source);
+    const text = new QueryFileText({
+      write: (file) => this.#save(file),
+      canWrite: () => this.#canSave(),
+    });
+    this.register(this.#deps.files.saveAtQuit(text).release);
     const host = new NoteQueryHost(this.#deps, {
       el: this.containerEl,
       sourcePath: () => sourcePath,
-      storage: {
-        save: (text) => this.#save(text),
-        canSave: () => this.#canSave(),
-      },
+      storage: { text, textInNote: true },
       view: this.#source,
     });
     this.addChild(host);
