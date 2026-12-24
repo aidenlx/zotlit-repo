@@ -1,7 +1,8 @@
 import type { SearchReading } from "#core/search-input/field.ts";
+import { Array as Arr } from "effect";
 
 import type { FilterTree } from "@zotlit/filter-expression";
-import { filterGroup, topLevelParts } from "@zotlit/filter-expression";
+import { filterGroup } from "@zotlit/filter-expression";
 import { isCitationKey, readSearch } from "@zotlit/item-query";
 
 import {
@@ -11,6 +12,7 @@ import {
 } from "./annotation-conditions.ts";
 import type { QueryFile, QueryFileView } from "./query-file.ts";
 import { allViewsDataset, withFilters, withViewSearch } from "./query-file.ts";
+import { searchRows } from "./search-rows.ts";
 import { searchHasWord } from "./view-search.ts";
 
 const rowsOf = (filters: FilterTree | undefined): readonly FilterTree[] => {
@@ -78,15 +80,14 @@ export function acceptSearch(
   const { from = "annotations", filters } = next.views[place]!;
   const rows = rowsOf(filters);
   const shared = from === allViewsDataset(file) ? rowsOf(file.filters) : [];
-  const typed = [...new Set(filter === null ? [] : topLevelParts(filter))];
-  const added = typed.filter((row) => !rows.includes(row));
+  const added = Arr.difference(Arr.dedupe(searchRows(filter, from)), rows);
   const together = withConditions(rows, added, {
     dataset: from,
     shared,
     word: rest !== null,
   });
   const and = together.filter(
-    (row) => rows.includes(row) || !shared.includes(row),
+    (row) => rows.includes(row) || !Arr.contains(shared, row),
   );
   return written(
     sameRows(and, rows) ? next : withFilters(next, place, { and }),

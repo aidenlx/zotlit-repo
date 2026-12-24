@@ -85,11 +85,8 @@ export type PopupBody =
   | { readonly _tag: "Reading" }
   | { readonly _tag: "Failed" }
   /** No paper that the rest of the search leaves has a value that fits. */
-  | {
-      readonly _tag: "Nothing";
-      /** For `cites` and `citedby`: why the list can lack papers. */
-      readonly pdfs?: "no-text" | "reading";
-    }
+  | { readonly _tag: "Nothing" }
+  | { readonly _tag: "UnreadPdfs"; readonly why: "no-text" | "reading" }
   | {
       readonly _tag: "Values";
       readonly rows: readonly ValueRow[];
@@ -153,8 +150,13 @@ const popupOfRows = (
   };
 };
 
-const bare = (place: Popup["place"], _tag: "Reading" | "Failed" | "Nothing") =>
-  popupOfRows({ place, body: { _tag } }, [], false);
+type Message = Extract<
+  PopupBody,
+  { _tag: "Reading" | "Failed" | "Nothing" | "UnreadPdfs" }
+>;
+
+const bare = (place: Popup["place"], body: Message) =>
+  popupOfRows({ place, body }, [], false);
 
 function keyPopup(place: KeyPlace, { keyLabels }: PopupChoices): Popup | null {
   const keys = keysFor(place, keyLabels);
@@ -185,6 +187,8 @@ const unique = (values: readonly string[]) => [...new Set(values)];
 interface PlacedText {
   readonly text: string;
   readonly place: ValuePlace;
+  /** False until the values answer the typed text: a value that fits can still come. */
+  readonly answered: boolean;
 }
 
 interface ValueEntry extends ValueCount {
@@ -193,15 +197,18 @@ interface ValueEntry extends ValueCount {
 }
 
 function valuesPopup<Entry extends ValueEntry>(
-  { text, place }: PlacedText,
+  { text, place, answered }: PlacedText,
   {
     entries,
     texts,
     cut,
+    empty = { _tag: answered ? "Nothing" : "Reading" },
   }: {
     readonly entries: readonly Entry[];
     readonly texts?: (entry: Entry) => readonly string[];
     readonly cut: boolean;
+    /** What the popup says when no entry fits. */
+    readonly empty?: Message | undefined;
   },
 ): Popup {
   const fitting = narrow(entries, place.typed, texts);
@@ -218,7 +225,7 @@ function valuesPopup<Entry extends ValueEntry>(
         unique([...place.before, value, ...place.after]),
       ),
     }));
-  if (rows.length === 0) return bare(place, "Nothing");
+  if (rows.length === 0) return bare(place, empty);
   const more = cut || fitting.length > rows.length;
   return popupOfRows(
     { place, body: { _tag: "Values", rows, more } },
@@ -231,7 +238,13 @@ function papersPopup(
   question: PlacedText,
   { values, cut, state }: Extract<SearchValues, { state: unknown }>,
 ): Popup {
-  const popup = valuesPopup(question, {
+  const why =
+    state._tag === "Unavailable" && state.reason === "pdf-text"
+      ? "no-text"
+      : state._tag === "Ready" && state.updating
+        ? "reading"
+        : null;
+  return valuesPopup(question, {
     entries: values.map((paper) => ({
       ...paper,
       label: paper.title || paper.value,
@@ -243,16 +256,8 @@ function papersPopup(
     })),
     texts: paperTexts,
     cut,
+    empty: why === null ? undefined : { _tag: "UnreadPdfs", why },
   });
-  const pdfs =
-    state._tag === "Unavailable" && state.reason === "pdf-text"
-      ? "no-text"
-      : state._tag === "Ready" && state.updating
-        ? "reading"
-        : null;
-  return popup.body._tag === "Nothing" && pdfs
-    ? { ...popup, body: { _tag: "Nothing", pdfs } }
-    : popup;
 }
 
 function collectionPopup(
@@ -275,7 +280,7 @@ function collectionPopup(
         : null,
     }),
   );
-  if (rows.length === 0) return bare(place, "Nothing");
+  if (rows.length === 0) return bare(place, { _tag: "Nothing" });
   const more = found.length > rows.length;
   return popupOfRows(
     { place, body: { _tag: "Collections", rows, tree, more } },
@@ -311,7 +316,7 @@ function colorPopup(
     };
   });
   const reachable = cells.filter((cell) => cell.papers > 0 || cell.chosen);
-  if (reachable.length === 0) return bare(place, "Nothing");
+  if (reachable.length === 0) return bare(place, { _tag: "Nothing" });
   const typed = searchFold(place.typed.trim());
   const fits = reachable.find(
     ({ color, chosen: isChosen }) =>
@@ -340,7 +345,7 @@ function yearPopup(
   { years, thisYear }: Extract<SearchValues, { key: "year" }>,
   cursor: YearCursor | null,
 ): Popup {
-  if (years.length === 0) return bare(place, "Nothing");
+  if (years.length === 0) return bare(place, { _tag: "Nothing" });
   const { entry, before, after } = place;
   const values = (span: YearSpan) => [...before, spanText(span), ...after];
   const axis = yearAxis(years);
@@ -408,8 +413,8 @@ export function popupOf(
     text,
     place,
     values,
-  }: {
-    readonly text: string;
+    answered,
+  }: Pick<PlacedText, "text" | "answered"> & {
     readonly place: CaretPlace;
     readonly values: SearchValues | "failed" | null;
   },
@@ -418,9 +423,9 @@ export function popupOf(
 ): Popup | null {
   if (place._tag === "None") return null;
   if (place._tag === "Key") return keyPopup(place, choices);
-  if (values === "failed") return bare(place, "Failed");
-  if (values?.key !== place.key) return bare(place, "Reading");
-  const question = { text, place };
+  if (values === "failed") return bare(place, { _tag: "Failed" });
+  if (values?.key !== place.key) return bare(place, { _tag: "Reading" });
+  const question = { text, place, answered };
   switch (values.key) {
     case "tag":
       return valuesPopup(question, {

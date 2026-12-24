@@ -1,6 +1,7 @@
 import type { SearchReading } from "#core/search-input/field.ts";
 import { describe, expect, it } from "vitest";
 
+import type { FilterTree } from "@zotlit/filter-expression";
 import type { QuerySearch } from "@zotlit/item-query";
 
 import { parseQueryFile, serializeQueryFile } from "./query-file.ts";
@@ -20,7 +21,7 @@ const fileOf = (more: string, shared = "") =>
     `${shared}views:\n  - type: table\n    name: Papers\n    from: items\n${more}`,
   );
 
-const filtersOf = (rows: readonly string[], indent = "") =>
+const filtersOf = (rows: readonly FilterTree[], indent = "") =>
   rows.length === 0
     ? ""
     : `${indent}filters:\n${indent}  and:\n${rows
@@ -28,7 +29,7 @@ const filtersOf = (rows: readonly string[], indent = "") =>
         .join("")}`;
 
 const rowsFile = (
-  rows: readonly string[],
+  rows: readonly FilterTree[],
   more = "",
   allViews: readonly string[] = [],
 ) => fileOf(more + filtersOf(rows, "    "), filtersOf(allViews));
@@ -198,6 +199,11 @@ describe("acceptSearch of a color or a tag beside those of the view", () => {
     'value.colorName == "yellow"',
     '(value.colorName == "yellow" || value.colorName == "red")',
   );
+  const YEARS =
+    "(date.year == 2014 || (date.year >= 2016 && date.year <= 2018))";
+  const YEARS_GROUP = {
+    or: ["date.year == 2014", "(date.year >= 2016 && date.year <= 2018)"],
+  };
   const NOTE =
     'annotations.filter(value.colorName == "yellow" && value.type == "note").length > 0';
 
@@ -263,6 +269,18 @@ describe("acceptSearch of a color or a tag beside those of the view", () => {
       rows: ["date.year >= 2016"],
       added: "date.year == 2020",
       is: ["date.year >= 2016", "date.year == 2020"],
+    },
+    {
+      name: "a year or a span of years, which no one row holds",
+      rows: ["x"],
+      added: YEARS,
+      is: ["x", YEARS_GROUP],
+    },
+    {
+      name: "a group of years that the view has",
+      rows: [YEARS_GROUP, "x"],
+      added: YEARS,
+      is: [YEARS_GROUP, "x"],
     },
     {
       name: "a tag after a group with another condition",
