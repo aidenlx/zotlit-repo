@@ -52,7 +52,6 @@ export const citing = (indexedKey: string): CitingPaper => ({
   text: { text: "", ranges: [] },
 });
 
-/** The counts and the lists of citing papers, each of which waits for the answer of the test. */
 export function heldCitingPapers() {
   const counting = held<
     { readonly papers: readonly string[] },

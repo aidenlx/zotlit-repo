@@ -1,6 +1,4 @@
-/* Outranks Obsidian's unlayered rules for a bare a, button and h3, so that the
-   titles, hits, chips, counts and Show more of the Search View and of the
-   citing papers take their look from their utilities alone. */
+/* Outranks Obsidian's unlayered rules for a bare a, button and h3. */
 .zt-root :is(a, button, h3).zt-plain {
   all: revert-layer;
   font-family: inherit;

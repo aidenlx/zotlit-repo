@@ -21,9 +21,8 @@ const COUNTS_POLL = Duration.seconds(1);
 
 export interface CitingReads extends Disposable {
   readonly state: Atom.Atom<CitingState>;
-  /** Reads the counts of these papers again until they are settled. An open list of one of them stays open. */
+  /** Polls until the counts are settled. */
   count(papers: readonly string[]): void;
-  /** Forgets each count, and closes each list. */
   clear(): void;
   toggle(paper: string): void;
   retry(paper: string): void;

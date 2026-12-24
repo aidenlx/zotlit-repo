@@ -7,7 +7,6 @@ import {
   zoteroRevisionAtom,
 } from "@zotlit/zotero-reads/client/atoms.ts";
 
-/** Calls the listener after each change that a search or a count of citing papers can show. */
 export function onSearchData(
   registry: ViewRegistryHandle,
   pdfTexts: Atom.Atom<PdfTextState | null>,

@@ -9,7 +9,6 @@ declare module "./page-helpers.ts" {
   }
 }
 
-/** A book of the library that the text of a PDF cites. */
 export const CITED = {
   ...ITEMS.find(({ citationKey }) => citationKey === "tufte1983")!,
   search: "quantitative information",
