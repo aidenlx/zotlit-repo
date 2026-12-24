@@ -29,7 +29,7 @@ export class LanguagePackSchemaVersionError extends Error {
 }
 
 export const LANGUAGE_PACK_LIMITS = {
-  bytes: 256 * 1024,
+  bytes: 512 * 1024,
   // Sanity bound on entry count; the byte cap above is the size guard.
   messages: 4_000,
   textLength: 10_000,

@@ -9,6 +9,7 @@ import type {
 } from "@zotlit/obsidian-kit/notifier.ts";
 import { profileRecoveryNotice } from "@zotlit/obsidian-kit/profile-recovery.ts";
 import { recover } from "@zotlit/plugin-kernel/effect-cause.ts";
+import { FileExists } from "@zotlit/plugin-kernel/vault-errors.ts";
 import * as m from "@zotlit/plugin-messages/messages.ts";
 
 import type {
@@ -160,9 +161,11 @@ export function createNoteToast(
       const e = plainError(error);
       return (
         missingPartialNotice(e, options) ??
-        (e instanceof EmptyFilenameError || isInertTemplateError(e)
-          ? e.message
-          : m.notice_create_note_failed())
+        (e instanceof FileExists
+          ? m.notice_create_note_name_taken({ path: e.path })
+          : e instanceof EmptyFilenameError || isInertTemplateError(e)
+            ? e.message
+            : m.notice_create_note_failed())
       );
     },
   };

@@ -21,6 +21,8 @@ declare module "@zotlit/plugin-services/obsidian/setting-tab/context.ts" {
     "literature-notes.citation-style": unknown;
     /** The main page's last Literature note row: the default Profile's document. */
     "literature-notes.document": unknown;
+    /** The main page, under the literature note folder: Link existing notes to Zotero. */
+    "literature-notes.link-notes": unknown;
   }
 }
 
@@ -28,6 +30,7 @@ declare module "@zotlit/plugin-services/obsidian/setting-tab/context.ts" {
 export const literatureNoteSlots = {
   citationStyle: "literature-notes.citation-style",
   document: "literature-notes.document",
+  linkNotes: "literature-notes.link-notes",
 } as const;
 
 /** The keys a declarative `control` of these rows binds: a settings key or a default Profile binding. */
@@ -59,6 +62,7 @@ export function literatureNoteItems(
         placeholder: defaultBinding("note.literature-folder"),
       },
     },
+    ...ctx.slot(literatureNoteSlots.linkNotes),
     {
       id: "settings_note_import_folder",
       name: m.settings_note_import_folder_name(),

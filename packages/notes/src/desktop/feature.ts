@@ -10,6 +10,8 @@ import { CitekeyNoteActions } from "@zotlit/citations/obsidian/citekey-editor/no
 import { profileRevision } from "@zotlit/obsidian-desktop/profile-revision.ts";
 import type { Notifier } from "@zotlit/obsidian-kit/notifier.ts";
 import { ObsidianApp } from "@zotlit/obsidian-kit/obsidian-app.ts";
+import { MetadataCache } from "@zotlit/obsidian-kit/obsidian-metadata-cache.ts";
+import { Vault } from "@zotlit/obsidian-kit/obsidian-vault.ts";
 import { ZoteroPref } from "@zotlit/plugin-services/core/zotero-pref/service.ts";
 // The notes on the desktop: the Obsidian feature (`#obsidian/feature.ts`)
 // with the Profiles, Literature Notes and the Note Feature, the note import,
@@ -30,6 +32,12 @@ import {
 import type { FeatureContext } from "@zotlit/plugin-shell/obsidian/feature.ts";
 import { ZoteroReads } from "@zotlit/zotero-reads/client/service.ts";
 
+import {
+  layerLinkNotes,
+  layerLinkNotesCommand,
+  LinkNotes,
+  linkNotesDefinition,
+} from "./link-notes/service.ts";
 import { bindNoteActions } from "./note-feature/actions-handle.ts";
 import type { NoteActionServices } from "./note-feature/actions-view.ts";
 import {
@@ -240,6 +248,22 @@ export const notes = extendFeature(obsidianNotes, {
       },
       layerAnnotationNoteActions,
     ),
+    serviceGroup(
+      "LinkNotes",
+      {
+        provides: [LinkNotes],
+        requires: [
+          CitationLookup,
+          LibraryScope,
+          MetadataCache,
+          NoteIndex,
+          PluginSettings,
+          Vault,
+          ZoteroReads,
+        ],
+      },
+      layerLinkNotes,
+    ),
   ],
   registrations: [
     registration("NoteFeatureNotices", layerNoteFeatureNotices),
@@ -256,6 +280,7 @@ export const notes = extendFeature(obsidianNotes, {
     ),
     registration("ProfileActions", layerProfileActions),
     registration("NoteLinkRequests", layerNoteLinkRequests),
+    registration("LinkNotesCommand", layerLinkNotesCommand),
   ],
   protocol: noteLinks(),
   settingTab: {
@@ -263,6 +288,7 @@ export const notes = extendFeature(obsidianNotes, {
       [literatureNoteSlots.citationStyle]: (ctx) => [
         referencesStyleDefinition(ctx),
       ],
+      [literatureNoteSlots.linkNotes]: (ctx) => [linkNotesDefinition(ctx)],
     },
   },
   handles: (ctx) => {

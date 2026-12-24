@@ -151,7 +151,12 @@ export {
   type IndexedItemScanRow,
   type IndexSignature,
 } from "./queries/index-items.ts";
-export { formatItemDate, parseItemDate, type ItemDate } from "./lib/zt-date.ts";
+export {
+  formatItemDate,
+  parseItemDate,
+  parseOriginalDate,
+  type ItemDate,
+} from "./lib/zt-date.ts";
 export {
   parseItemExtra,
   type ExtraLine,
