@@ -1,14 +1,18 @@
 import type { ZoteroDatabase, ZoteroWriteDatabase } from "#client/database.ts";
+import type { PageFacts } from "#pdf-record/index.ts";
 
 import { sql } from "@zotlit/sqlite";
 
 import { PAGE_INDEX_DDL, PDF_TEXT_DDL } from "./ddl.ts";
+import type { PageLabel } from "./page-label.ts";
 import { pageLabels } from "./page-label.ts";
 import {
   indexedPage,
+  mapInSteps,
   PAGE_RULES_VERSION,
   pageBody,
   pageLines,
+  STEP_PAGES,
 } from "./page-text.ts";
 import { clearPageIndex } from "./sql/clearPageIndex.sql";
 import { clearPages } from "./sql/clearPages.sql";
@@ -42,7 +46,11 @@ import { writePdfTextMeta } from "./sql/writePdfTextMeta.sql";
 import { writeText } from "./sql/writeText.sql";
 
 import { DATABASE_STATE } from "#client/database-state.ts";
-import { decodeRecord, RECORD_VERSION } from "#pdf-record/index.ts";
+import {
+  decodePages,
+  decodeRecord,
+  RECORD_VERSION,
+} from "#pdf-record/index.ts";
 import { hasShapeOf } from "#search/table-shape.ts";
 
 export interface PdfAttachment {
@@ -286,9 +294,6 @@ export function keepPdfText(
   });
 }
 
-/** So that a search does not wait for a whole book. */
-const STEP_PAGES = 100;
-
 const hasOldRules = (db: ZoteroDatabase, textID: number): boolean =>
   (db.get(rulesOf({ textID }))?.rules ?? PAGE_RULES_VERSION) <
   PAGE_RULES_VERSION;
@@ -344,14 +349,24 @@ function* forgetUnused(db: ZoteroWriteDatabase): Generator<void, void> {
   if (unused.length > 0) yield* returnFreePages(db);
 }
 
-function textFacts(parts: readonly string[]) {
-  if (parts.length === 0) return { pages: [], labels: [] };
-  const record = decodeRecord(parts);
-  return { pages: record.pages, labels: pageLabels(record) };
+function* textFacts(
+  parts: readonly Uint8Array[],
+  inflate: (data: Uint8Array) => string,
+): Generator<void, { pages: PageFacts[]; labels: PageLabel[] }> {
+  const [document, ...pageParts] = parts;
+  const pages: PageFacts[] = [];
+  if (document === undefined) return { pages, labels: [] };
+  for (const part of pageParts) {
+    yield;
+    pages.push(...decodePages(inflate(part)));
+  }
+  yield;
+  const facts = decodeRecord([inflate(document)]);
+  return { pages, labels: pageLabels({ ...facts, pages }) };
 }
 
 /**
- * Each step is one transaction. A stop leaves its text marked, and the next run
+ * Each step has at most one transaction. A stop leaves its text marked, and the next run
  * goes on with it. A page that another window wrote stays.
  */
 export function* settleTexts(
@@ -369,9 +384,14 @@ export function* settleTexts(
     if (next === undefined) return;
     const { textID } = next;
     const parts = db.all(partsOf({ textID }));
-    const { pages, labels } = textFacts(parts.map(({ data }) => inflate(data)));
-    const lines = pageLines(pages);
-    const bodies = pages.map((page, at) => pageBody(page, lines[at]!));
+    const { pages, labels } = yield* textFacts(
+      parts.map(({ data }) => data),
+      inflate,
+    );
+    const lines = yield* pageLines(pages);
+    const bodies = yield* mapInSteps(pages, (page, at) =>
+      pageBody(page, lines[at]!),
+    );
     let outcome: StepOutcome = "more";
     while (outcome === "more") {
       yield;
