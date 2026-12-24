@@ -189,6 +189,7 @@ import {
   searchCoverageNote,
 } from "#core/query-view/view-search.ts";
 import { searchFault } from "#core/search-input/fault.ts";
+import { shortWordHint } from "#core/search-input/short-word.ts";
 import { queryRevisionAtom } from "#obsidian/item-query/atoms.ts";
 import { QueryService } from "#obsidian/item-query/service.ts";
 import { contextHint } from "#obsidian/query-view/context-hint.ts";
@@ -1406,6 +1407,9 @@ function NoResults({ view }: { view: QueryView }) {
     view,
     (s) => s.file?.filters !== undefined || s.saved?.filters !== undefined,
   );
+  const shortWord = useQueryViewState(view, (s) =>
+    shortWordHint(s.results?.search?.search),
+  );
   const Empty = view.empty;
   const sentence = datasetSpec(dataset).empty();
   return (
@@ -1415,6 +1419,11 @@ function NoResults({ view }: { view: QueryView }) {
       ) : (
         <>
           {sentence}
+          {shortWord !== null && (
+            <p className="zt:m-0 zt:mt-1" data-query-empty-short-word="">
+              {shortWord}
+            </p>
+          )}
           {filtered && (
             <p className="zt:m-0 zt:mt-1" data-query-empty-hint="">
               {m.query_view_no_results_filter_hint()}

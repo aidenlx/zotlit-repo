@@ -69,6 +69,8 @@ export interface SearchIndexCoverage {
   readonly longPhrase?: true;
   /** The search has more terms than the index reads, so the index read only the first terms, and its rows can differ from the rows of all the terms. */
   readonly droppedTerms?: true;
+  /** The fewest letters of a word that also matches longer words in this index. Present only when the last token of a word of the search has fewer. */
+  readonly wordStartLetters?: number;
 }
 
 export type SearchIndex = SearchIndexCoverage["index"];
@@ -79,6 +81,7 @@ const COUNTED_COVERAGE: ReadonlySet<string> = new Set([
   "index",
   "state",
   "cut",
+  "wordStartLetters",
 ]);
 
 /**

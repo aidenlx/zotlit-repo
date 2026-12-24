@@ -119,6 +119,27 @@ export interface Popup {
   readonly preselected: string | null;
 }
 
+/** True while a value that fits the typed text can still come. The popup shows each color and the chart of the years also when none of them fits. */
+export function hasUnfinishedValue({
+  place,
+  body,
+  preselected,
+}: Popup): boolean {
+  if (place._tag !== "Value") return false;
+  switch (body._tag) {
+    case "Reading":
+    case "Values":
+    case "Collections":
+      return true;
+    case "Colors":
+      return place.typed.trim() === "" || preselected !== null;
+    case "Years":
+      return place.entry === "" || body.typed.some(({ papers }) => papers > 0);
+    default:
+      return false;
+  }
+}
+
 export interface PopupChoices {
   readonly keyLabels: { readonly [Key in SearchKey]: string };
   readonly typeLabel: (itemType: string) => string;
