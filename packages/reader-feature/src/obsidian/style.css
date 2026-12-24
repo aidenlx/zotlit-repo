@@ -1,0 +1,7 @@
+/* With the keyboard open, --safe-area-inset-bottom is as high as the keyboard,
+   and Obsidian has already made the app shorter by --keyboard-height. */
+.workspace-leaf-content[data-type^="zotlit-pdf"] .view-content {
+  padding-bottom: calc(
+    max(var(--safe-area-inset-bottom), var(--size-4-8)) - var(--keyboard-height)
+  );
+}
