@@ -39,6 +39,8 @@ export interface SearchInputProps {
   fault: SearchFault | null;
   label: string;
   placeholder?: string;
+  /** The first line under the field, so that the lines that come and go with the text do not move it. */
+  note?: string | undefined;
   trailing?: ReactNode;
   /** Completes the keys and the values of the search in a popup under the field. */
   completion?: SearchCompletion;
@@ -132,6 +134,7 @@ export function SearchInput({
   fault,
   label,
   placeholder,
+  note,
   trailing,
   completion,
 }: SearchInputProps) {
@@ -337,12 +340,19 @@ export function SearchInput({
       <div
         id={linesId}
         data-stale={status._tag === "Pending" ? "" : undefined}
-        className="zt:flex zt:flex-col zt:gap-0.5 zt:ps-[calc(var(--search-icon-size)*2-2px)] zt:pe-2 zt:text-xs zt:leading-snug zt:text-(--text-muted) zt:not-empty:mt-1.5 zt:data-stale:opacity-50"
+        className="zt:flex zt:flex-col zt:gap-0.5 zt:ps-[calc(var(--search-icon-size)*2-2px)] zt:pe-2 zt:text-xs zt:leading-snug zt:text-(--text-muted) zt:not-empty:mt-1.5"
       >
+        {note !== undefined && <div data-search-note="">{note}</div>}
         {(status._tag === "Shown" ? status.lines : heldLines).map((line) => {
           const text = lineText(line);
           return (
-            <div key={line.kind + text} className={LINE_CLASSES[line.kind]}>
+            <div
+              key={line.kind + text}
+              className={cn(
+                "zt:in-data-stale:opacity-50",
+                LINE_CLASSES[line.kind],
+              )}
+            >
               {text}
             </div>
           );
