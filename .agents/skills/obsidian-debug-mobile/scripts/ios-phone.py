@@ -271,8 +271,10 @@ class Phone:
     async def push(self, files):
         service = await self.files()
         for local, remote in files:
+            target = DOCUMENTS_ROOT + "/" + remote
+            await service.makedirs(os.path.dirname(target))
             with open(local, "rb") as file:
-                await service.set_file_contents(DOCUMENTS_ROOT + "/" + remote, file.read())
+                await service.set_file_contents(target, file.read())
 
     async def launch(self, bundle: str, kill: bool):
         if kill:
@@ -333,7 +335,6 @@ async def main() -> None:
         while holds(owner, token):
             await asyncio.sleep(1)
         await phone.leave_page()
-    os.unlink(path)
 
 
 def holds(owner: str, token: str) -> bool:
