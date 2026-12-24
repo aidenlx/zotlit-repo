@@ -67,6 +67,7 @@ export type QueryViewResult = {
   readonly warnings: readonly Reply<QuerySummary["warnings"][number]["code"]>[];
   readonly search?: QuerySearch;
   readonly citations?: SearchIndexState;
+  readonly citationTerms?: QuerySummary["citationTerms"];
   readonly formulaDiagnostics?: FormulaDiagnostics;
 } & (
   | {

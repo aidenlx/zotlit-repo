@@ -7,6 +7,7 @@ import type {
 import { cannotFail } from "@zotlit/shared/cannot-fail";
 import { parseIndexedKey } from "@zotlit/zotero-types/keys";
 
+import type { CitationTerm } from "./citation-conditions.ts";
 import { customFieldError } from "./custom-field-uses.ts";
 import type { QueryDataset } from "./dataset.ts";
 import type { Diagnostic, ExpressionWarning } from "./diagnose.ts";
@@ -171,6 +172,8 @@ export interface QueryMetadata {
   readonly search?: QuerySearch;
   /** The state of the citations that `citingPaperCount` counts. Absent: the query does not read it. */
   readonly citations?: SearchIndexState;
+  /** The conditions cites: and citedby: without - that name a paper, in the order of the search. The terms of one group are joined with OR. */
+  readonly citationTerms?: readonly (readonly CitationTerm[])[];
   readonly returnedCount: number;
   readonly truncated: boolean;
 }

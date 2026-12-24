@@ -694,6 +694,7 @@ export function handlersLayer(options: HandlersOptions) {
         PdfPageTexts: pdfTexts.pageTexts,
         CitingPaperCounts: pdfTexts.citingPaperCounts,
         CitingPapers: pdfTexts.citingPapers,
+        CitationPlaces: pdfTexts.citationPlaces,
 
         Ping: () => Effect.void,
 

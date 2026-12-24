@@ -23,6 +23,7 @@ import type { SearchSurface } from "./surface.ts";
 
 import { citedCount, listOf, settledIn } from "#core/citing-papers/citing.ts";
 import { lightThemeBar } from "#core/search-view/bar-color.ts";
+import { citationLines } from "#core/search-view/citation-lines.ts";
 import {
   annotationLines,
   emptyAnnotationLabel,
@@ -38,6 +39,7 @@ import {
   moreHitsText,
 } from "#core/search-view/presentation.ts";
 import { CitingPapers } from "#obsidian/citing-papers/list.tsx";
+import { PlaceRow } from "#obsidian/citing-papers/place-row.tsx";
 import {
   FOCUS,
   HIT,
@@ -155,6 +157,53 @@ function HitRow({
   );
 }
 
+const PLACE_READING = cn(
+  ROW,
+  "zt:h-[calc(5lh+2*var(--size-4-1))] zt:@min-[24rem]:h-[calc(3lh+2*var(--size-4-1))] zt:text-(length:--font-ui-smaller) zt:leading-snug",
+);
+
+const TERM_NAMES = {
+  cites: m.search_view_place_cites,
+  citedby: m.search_view_place_cited_by,
+};
+
+function CitationRows({
+  surface,
+  paper,
+  terms,
+}: {
+  surface: SearchSurface;
+  paper: Paper;
+  terms: Shown["terms"];
+}) {
+  const places = useAtomValue(surface.places);
+  return citationLines(terms, paper.key, places).map((line, at) =>
+    line._tag === "Reading" ? (
+      <div key={at} className="zt:@container" data-citation-reading="">
+        <div className={PLACE_READING} />
+      </div>
+    ) : (
+      <PlaceRow
+        key={at}
+        readers={surface.readers}
+        place={line.place}
+        heading={
+          line.term && (
+            <span
+              className={cn(
+                USER_TEXT,
+                "zt:block zt:truncate zt:text-(length:--font-ui-smaller) zt:leading-snug zt:font-(--font-medium)",
+              )}
+            >
+              {TERM_NAMES[line.term.key]({ title: line.term.name })}
+            </span>
+          )
+        }
+      />
+    ),
+  );
+}
+
 function PaperMetaLine({
   meta: { creators, year },
   citedBy,
@@ -222,11 +271,13 @@ const TITLE = cn(
 function PaperRow({
   surface,
   paper,
+  terms,
   lowerBound,
   reading,
 }: {
   surface: SearchSurface;
   paper: Paper;
+  terms: Shown["terms"];
   lowerBound: boolean;
   reading: Reading | null;
 }) {
@@ -354,6 +405,7 @@ function PaperRow({
           }}
         />
       )}
+      <CitationRows surface={surface} paper={paper} terms={terms} />
       {paper.hits.length > 0 && (
         <div
           id={hitsId}
@@ -435,6 +487,7 @@ export function Papers({
           key={paper.key}
           surface={surface}
           paper={paper}
+          terms={shown.terms}
           lowerBound={lowerBound}
           reading={reads?.hits.get(paper.key) ?? null}
         />

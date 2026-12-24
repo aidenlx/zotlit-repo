@@ -1,5 +1,6 @@
 import type { SeededWork } from "#__fixtures__/in-process.ts";
 import type { LibraryScope } from "#contract/library-scope.ts";
+import type { CitationPair } from "#contract/rpc.ts";
 import { describe, expect, it } from "@effect/vitest";
 import { Effect, Layer, Stream } from "effect";
 import { mkdtempSync, rmSync } from "node:fs";
@@ -209,10 +210,9 @@ describe.skipIf(TOKENIZER === null)("the papers that cite a paper", () => {
         const mine = yield* settledCount(MY_LIBRARY_SCOPE);
         expect(mine).toBe(1);
         const [listed, ...others] = yield* listIn(ALL);
-        expect([listed, ...others].map((each) => each?.attachmentKey)).toEqual([
-          "PDFFL222",
-          "PDFFL522g7",
-        ]);
+        expect(
+          [listed, ...others].map((each) => each?.place.attachmentKey),
+        ).toEqual(["PDFFL222", "PDFFL522g7"]);
         const own = yield* listIn(MY_LIBRARY_SCOPE);
         expect(own).toEqual([listed]);
       }).pipe(Effect.provide(layerLibrary(papers, FIVE_IN_A_GROUP)));
@@ -240,16 +240,27 @@ describe.skipIf(TOKENIZER === null)("the papers that cite a paper", () => {
         yield* settledCount(ALL);
         const list = yield* listIn(ALL);
         expect(
-          list.map(({ pageIndex, text: { text, ranges } }) => ({
-            pageIndex,
-            words: ranges.map(([start, end]) => text.slice(start, end)),
-          })),
+          list.map(
+            ({
+              place: {
+                _tag,
+                pageIndex,
+                text: { text, ranges },
+              },
+            }) => ({
+              _tag,
+              pageIndex,
+              words: ranges.map(([start, end]) => text.slice(start, end)),
+            }),
+          ),
         ).toEqual([
           {
+            _tag: "Reference",
             pageIndex: 1,
             words: ["Rivers as slow\narchives of a changing climate"],
           },
           {
+            _tag: "Reference",
             pageIndex: 0,
             words: ["Rivers as slow archi\u{ad}ves of a changing climate"],
           },
@@ -347,7 +358,7 @@ const readPages = Effect.fnUntraced(function* (
 
 const placesOf = (cited: string) =>
   Effect.map(listIn(ALL, cited), (list) =>
-    list.map(({ attachmentKey, pageIndex }) => [attachmentKey, pageIndex]),
+    list.map(({ place }) => [place.attachmentKey, place.pageIndex]),
   );
 
 describe.skipIf(TOKENIZER === null)("two items of one paper", () => {
@@ -668,5 +679,164 @@ describe.skipIf(TOKENIZER === null)("the citations that a search reads", () => {
         const deleted = yield* ask("citing", [CITED]);
         expect(deleted.state).toEqual(NO_PDF_TEXT);
       }).pipe(Effect.provide(layerLibrary([CITES_ALL]))),
+  );
+});
+
+describe.skipIf(TOKENIZER === null)("the place of a citation", () => {
+  const SENTENCE = "Rivers keep slow records of the rain (Marsh, 2014).";
+  const BODY = `Lakes forget. ${SENTENCE} Floods leave few of them (Marsh, 2014; Lind, 2009).`;
+  const placesFor = Effect.fnUntraced(function* (
+    pairs: readonly CitationPair[],
+    scope: LibraryScope = ALL,
+  ) {
+    const texts = yield* PdfTexts;
+    return yield* texts.citationPlaces({ scope, pairs });
+  });
+  const keep = Effect.fnUntraced(function* (
+    pdfs: readonly (readonly [Pdf, readonly string[]])[],
+  ) {
+    const texts = yield* PdfTexts;
+    yield* texts.library;
+    for (const [pdf, pages] of pdfs) yield* keepPdf(pdf, pages);
+    yield* texts.progress([]);
+    yield* settledCount(ALL);
+  });
+
+  it.effect(
+    "is the sentence that says most, with its marker and how many times the text cites the paper",
+    () => {
+      const papers = [paper(2, "2020", ["a"])];
+      return Effect.gen(function* () {
+        yield* keep([
+          [papers[0]!.pdfs[0]!, ["A page of words.", BODY, REFERENCE]],
+        ]);
+        const [place] = yield* placesFor([
+          { citing: [keyOf(2)], cited: [CITED] },
+        ]);
+        const { text } = place!;
+        expect(place).toMatchObject({
+          _tag: "Mention",
+          attachmentKey: "PDFFL222",
+          pageIndex: 1,
+          text: { text: SENTENCE },
+          count: 2,
+        });
+        expect(text.ranges.map((range) => text.text.slice(...range))).toEqual([
+          "Marsh, 2014",
+        ]);
+        const list = yield* listIn(ALL);
+        expect(list.map((citing) => citing.place)).toEqual([place]);
+      }).pipe(Effect.provide(layerLibrary(papers)));
+    },
+  );
+
+  it.effect(
+    "tells the part of a sentence over a page end that is on the page of the marker",
+    () => {
+      const papers = [paper(2, "2020", ["a"]), paper(3, "2019", ["b"])];
+      const [next, before] = papers.map(({ pdfs }) => pdfs[0]!);
+      return Effect.gen(function* () {
+        yield* keep([
+          [
+            next!,
+            [
+              "Lakes forget. In dry years the rivers keep slow re\u{ad}",
+              "cords of the rain (Marsh, 2014). Floods leave few.",
+              REFERENCE,
+            ],
+          ],
+          [
+            before!,
+            [
+              "Lakes forget. The rain of Marsh (2014) leaves slow",
+              "records in rivers. Floods leave few.",
+              REFERENCE,
+            ],
+          ],
+        ]);
+        const places = yield* placesFor(
+          [2, 3].map((itemID) => ({ citing: [keyOf(itemID)], cited: [CITED] })),
+        );
+        expect(
+          places.map(
+            (place) =>
+              place?._tag === "Mention" && [
+                place.pageIndex,
+                place.text.text,
+                place.text.text.slice(...place.onPage),
+              ],
+          ),
+        ).toEqual([
+          [
+            1,
+            "In dry years the rivers keep slow records of the rain (Marsh, 2014).",
+            "cords of the rain (Marsh, 2014).",
+          ],
+          [
+            0,
+            "The rain of Marsh (2014) leaves slow records in rivers.",
+            "The rain of Marsh (2014) leaves slow",
+          ],
+        ]);
+      }).pipe(Effect.provide(layerLibrary(papers)));
+    },
+  );
+
+  it.effect(
+    "is in the PDF of the paper that has the sentence, also when it is of another item of the paper",
+    () => {
+      const shown = paper(2, "2020", ["a", "b"]);
+      const copy = paper(3, "2020", ["c"]);
+      const papers = [shown, copy];
+      const pages = [BODY, REFERENCE];
+      return Effect.gen(function* () {
+        const pair = [{ citing: [keyOf(2)], cited: [CITED] }];
+        const [first, second] = shown.pdfs;
+        yield* keep([
+          [first!, ["A page of words.", REFERENCE]],
+          [copy.pdfs[0]!, pages],
+        ]);
+        const inCopy = yield* placesFor(pair);
+        expect(inCopy).toMatchObject([
+          { _tag: "Mention", attachmentKey: "PDFFL322" },
+        ]);
+        yield* keep([[second!, ["Another edition.", ...pages]]]);
+        const inOwn = yield* placesFor(pair);
+        expect(inOwn).toMatchObject([
+          { _tag: "Mention", attachmentKey: "PDFFL223", pageIndex: 1 },
+        ]);
+      }).pipe(
+        Effect.provide(
+          layerLibrary(
+            papers,
+            fieldsSql([2, "DOI", "10.1234/a"], [3, "DOI", "10.1234/a"]),
+          ),
+        ),
+      );
+    },
+  );
+
+  it.effect(
+    "has the key of a PDF of a group, and is none out of the scope or for a paper that does not cite the other",
+    () => {
+      const papers = [paper(5, "2018", ["e"]), paper(6, "2010", ["f"])];
+      return Effect.gen(function* () {
+        yield* keep([
+          [papers[0]!.pdfs[0]!, [BODY, REFERENCE]],
+          [papers[1]!.pdfs[0]!, ["A page of words."]],
+        ]);
+        const pairs = [5, 6].map((itemID) => ({
+          citing: [keyOf(itemID) + (itemID === 5 ? "g7" : "")],
+          cited: [CITED],
+        }));
+        const everywhere = yield* placesFor(pairs);
+        expect(everywhere).toMatchObject([
+          { attachmentKey: "PDFFL522g7" },
+          null,
+        ]);
+        const mine = yield* placesFor(pairs, MY_LIBRARY_SCOPE);
+        expect(mine).toEqual([null, null]);
+      }).pipe(Effect.provide(layerLibrary(papers, FIVE_IN_A_GROUP)));
+    },
   );
 });

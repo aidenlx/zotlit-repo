@@ -1,8 +1,9 @@
-import type { PageFacts, PageStructureRecord } from "#pdf-record/index.ts";
+import type { PageStructureRecord } from "#pdf-record/index.ts";
 
 import { regex } from "@zotlit/config/regex";
 
-import { edgeTexts } from "./page-text.ts";
+import type { EdgeLine } from "./page-edges.ts";
+import { asSeen, edgeLines, endsOf } from "./page-edges.ts";
 
 const FIRST_NUMBER = regex(
   "^[-–—\\s]*(?<prefix>[A-Za-z]?)(?<number>\\d{1,5})(?![\\d.,:]*\\d)",
@@ -23,14 +24,19 @@ const PAGE_MARK = "p";
 const prefixOf = (letter: string): string =>
   letter === PAGE_MARK ? "" : letter.toUpperCase();
 
+type PageEdges = readonly EdgeLine[];
+
+/** With a fourth line, 418 labels of 45,387 pages change, some for the worse. */
+const LABEL_EDGE_LINES = 3;
+
 const prefixByCandidateNumber = (
-  page: PageFacts,
+  edges: PageEdges,
 ): ReadonlyMap<number, string> =>
   new Map(
-    edgeTexts(page).flatMap((text) =>
+    endsOf(edges, LABEL_EDGE_LINES).flatMap(({ text }) =>
       [FIRST_NUMBER, LAST_NUMBER, NUMBER_OF_TOTAL].flatMap(
         (pattern): [number, string][] => {
-          const found = pattern.exec(text.normalize("NFKC").trim())?.groups;
+          const found = pattern.exec(text)?.groups;
           return found ? [[Number(found.number), prefixOf(found.prefix)]] : [];
         },
       ),
@@ -47,8 +53,13 @@ const mostFrequent = (texts: readonly string[]): string =>
     ([, a], [, b]) => b.length - a.length,
   )[0]![0];
 
+interface PrintedLabel {
+  readonly prefix: string;
+  readonly number: number;
+}
+
 /** The numbers at the page edges that go up by one with each page. */
-function printedLabels(pages: readonly PageFacts[]): (string | null)[] {
+function seriesLabels(pages: readonly PageEdges[]): (PrintedLabel | null)[] {
   const numbers = pages.map(prefixByCandidateNumber);
   const pagesOf = Map.groupBy(
     numbers.flatMap((found, page) =>
@@ -57,7 +68,7 @@ function printedLabels(pages: readonly PageFacts[]): (string | null)[] {
     ({ shift }) => shift,
   );
   const enough = Math.max(2, Math.min(4, Math.ceil(pages.length * 0.3)));
-  const labels = pages.map((): string | null => null);
+  const labels = pages.map((): PrintedLabel | null => null);
   for (const [shift, found] of [...pagesOf].toSorted(
     ([, a], [, b]) => b.length - a.length,
   )) {
@@ -75,7 +86,7 @@ function printedLabels(pages: readonly PageFacts[]): (string | null)[] {
     const to = pages.length - 1 - last <= SERIES_GAP ? pages.length - 1 : last;
     for (let page = from; page <= to; page++)
       if (labels[page] === null && page + shift > 0)
-        labels[page] = `${prefix}${page + shift}`;
+        labels[page] = { prefix, number: page + shift };
   }
   return labels;
 }
@@ -85,18 +96,16 @@ const UNDOTTED_PAGE_NUMBER = regex(
   "u",
 );
 
-function markedNumber(page: PageFacts): number | null {
-  for (const text of edgeTexts(page)) {
-    const found = UNDOTTED_PAGE_NUMBER.exec(
-      text.normalize("NFKC").trim(),
-    )?.groups;
+function markedNumber(edges: PageEdges): number | null {
+  for (const { text } of endsOf(edges, LABEL_EDGE_LINES)) {
+    const found = UNDOTTED_PAGE_NUMBER.exec(text)?.groups;
     if (found) return Number(found.first ?? found.last);
   }
   return null;
 }
 
 /** The numbers such as "p301" of a file with two paper pages on some of its pages. A protein such as p53 is on few page edges, or is the same on each. */
-function markedLabels(pages: readonly PageFacts[]): (string | null)[] {
+function markedNumbers(pages: readonly PageEdges[]): (number | null)[] {
   const numbers = pages.map(markedNumber);
   const marked = numbers.filter((number) => number !== null);
   const goesUp = new Set(
@@ -110,10 +119,23 @@ function markedLabels(pages: readonly PageFacts[]): (string | null)[] {
     number !== null &&
     goesUp.has(number) &&
     marked.length / pages.length >= MIN_SERIES_SHARE
-      ? String(number)
+      ? number
       : null,
   );
 }
+
+function printedLabels(pages: readonly PageEdges[]): (PrintedLabel | null)[] {
+  const marked = markedNumbers(pages);
+  return seriesLabels(pages).map((label, page) => {
+    const number = marked[page]!;
+    return number === null ? label : { prefix: "", number };
+  });
+}
+
+export const printedNumbers = (
+  pages: readonly PageEdges[],
+): (number | null)[] =>
+  printedLabels(pages).map((label) => label?.number ?? null);
 
 /** "-" is Zotero's label for a page before its page 1, and "" is an empty label of the file. */
 const NO_LABEL = /^[\s-]*$/u;
@@ -133,13 +155,13 @@ export const pageLabels = ({
 }: Pick<
   PageStructureRecord,
   "pages" | "detectedLabels" | "pageLabels"
->): PageLabel[] => {
-  const marked = markedLabels(pages);
-  return printedLabels(pages).map((printed, page) => ({
-    printed: marked[page] ?? printed,
-    fallback: labelOrNull((detectedLabels ?? catalog)?.[page]),
-  }));
-};
+>): PageLabel[] =>
+  printedLabels(pages.map((page) => edgeLines(asSeen(page)))).map(
+    (label, page) => ({
+      printed: label && `${label.prefix}${label.number}`,
+      fallback: labelOrNull((detectedLabels ?? catalog)?.[page]),
+    }),
+  );
 
 const PAGE_RANGE = regex(
   "^\\s*(?<prefix>[A-Za-z]?)(?<first>\\d+)\\s*[-–—]+\\s*[A-Za-z]?(?<last>\\d+)\\s*$",

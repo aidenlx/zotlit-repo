@@ -37,7 +37,7 @@ export const storedText = (
 
 export const storedLabels = (
   db: ZoteroDatabase,
-  { textID }: StoredText,
+  { textID }: Pick<StoredText, "textID">,
 ): PageLabel[] => db.all(labelsOf({ textID }));
 
 const DOCUMENT_PART = 0;
@@ -86,12 +86,17 @@ interface PageRange {
   readonly inflate: (data: Uint8Array) => string;
 }
 
+interface StoredPage {
+  readonly page: PageFacts;
+  readonly lines: PageLines;
+}
+
 /** Can give fewer pages than the range: it stops at the end of the part of the record that holds `first`. */
-export function pagesOfPart(
+function pagesOfPart(
   db: ZoteroDatabase,
   { textID }: Pick<StoredText, "textID">,
   { first, end, inflate }: PageRange,
-): { readonly page: PageFacts; readonly lines: PageLines }[] {
+): StoredPage[] {
   const { part, at } = partOfPage(first);
   const [row] = db.all(partsAt({ parts: JSON.stringify([[textID, part]]) }));
   if (row === undefined) return [];
@@ -112,3 +117,26 @@ export const textsOfPart = (
   pagesOfPart(db, text, range).map(({ page, lines }) =>
     pageBodyWithBreaks(page, lines),
   );
+
+/** Gives fewer than `pageCount` when another window deletes the text. */
+export function* mapPagesInSteps<Result>(
+  db: ZoteroDatabase,
+  { textID, pageCount }: Pick<StoredText, "textID" | "pageCount">,
+  {
+    inflate,
+    use,
+  }: {
+    readonly inflate: PageRange["inflate"];
+    readonly use: (page: StoredPage) => Result;
+  },
+): Generator<void, Result[]> {
+  const results: Result[] = [];
+  while (results.length < pageCount) {
+    yield;
+    const part = { first: results.length, end: pageCount, inflate };
+    const pages = pagesOfPart(db, { textID }, part);
+    if (pages.length === 0) break;
+    results.push(...pages.map(use));
+  }
+  return results;
+}

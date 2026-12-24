@@ -706,17 +706,51 @@ const CitingPaperCountsSchema = Schema.Struct({
 });
 export type CitingPaperCounts = typeof CitingPaperCountsSchema.Type;
 
-const CitingPaperSchema = Schema.Struct({
-  indexedKey: Schema.String,
-  title: Schema.String,
+const TextRangeSchema = Schema.Tuple([Schema.Int, Schema.Int]);
+
+const MarkedTextSchema = Schema.Struct({
+  text: Schema.String,
+  ranges: Schema.Array(TextRangeSchema),
+});
+
+const placeInPdf = {
   attachmentKey: Schema.String,
   pageIndex: Schema.Int,
   pageLabel: Schema.NullOr(Schema.String),
-  /** The part of the page around the reference, with the words that name the cited paper as its range. */
-  text: Schema.Struct({
-    text: Schema.String,
-    ranges: Schema.Array(Schema.Tuple([Schema.Int, Schema.Int])),
-  }),
+};
+
+/** Where a paper cites another one. */
+const CitationPlaceSchema = Schema.TaggedUnion({
+  /** A sentence of the body. */
+  Mention: {
+    ...placeInPdf,
+    /** The sentence, with the marker of the citation, such as "[3–7]", as its range. */
+    text: MarkedTextSchema,
+    /** The part of the sentence that is on this page. */
+    onPage: TextRangeSchema,
+    /** How many times the body cites the paper. */
+    count: Schema.Int,
+  },
+  /** The reference list, because ZotLit is sure of no sentence. */
+  Reference: {
+    ...placeInPdf,
+    /** The part of the page around the reference, with the words that name the cited paper as its range. */
+    text: MarkedTextSchema,
+  },
+});
+export type CitationPlace = typeof CitationPlaceSchema.Type;
+
+/** Two papers, each by the keys of one or more of its items. */
+const CitationPairSchema = Schema.Struct({
+  citing: Schema.Array(Schema.String),
+  cited: Schema.Array(Schema.String),
+});
+export type CitationPair = typeof CitationPairSchema.Type;
+
+const CitingPaperSchema = Schema.Struct({
+  indexedKey: Schema.String,
+  title: Schema.String,
+  place: CitationPlaceSchema,
 });
 export type CitingPaper = typeof CitingPaperSchema.Type;
 
@@ -971,6 +1005,15 @@ export class ZoteroReads extends RpcGroup.make(
   Rpc.make("CitingPapers", {
     payload: { scope: CitationScopeSchema, paper: Schema.String },
     success: Schema.Array(CitingPaperSchema),
+    error: DbUnavailable,
+  }),
+  /** For each pair, where the first paper cites the second. Null: no PDF of the Libraries shows it. */
+  Rpc.make("CitationPlaces", {
+    payload: {
+      scope: CitationScopeSchema,
+      pairs: Schema.Array(CitationPairSchema),
+    },
+    success: Schema.Array(Schema.NullOr(CitationPlaceSchema)),
     error: DbUnavailable,
   }),
   /** The PDFs of this source with a text to search. The call makes no store. Null: this source keeps no PDF text. */
