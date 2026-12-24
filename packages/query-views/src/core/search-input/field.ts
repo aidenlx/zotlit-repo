@@ -1,5 +1,5 @@
-import type { QuerySearch } from "@zotlit/item-query";
-import { searchValueParts } from "@zotlit/item-query";
+import type { CitationKey, QuerySearch, UnreadPaper } from "@zotlit/item-query";
+import { isCitationKey, searchValueParts } from "@zotlit/item-query";
 import * as m from "@zotlit/plugin-messages/messages.ts";
 import type {
   SearchKey,
@@ -48,6 +48,17 @@ export type StatusLine =
   /** The count of the unknown values that have no line of their own. */
   | { readonly kind: "unknown-more"; readonly count: number }
   | { readonly kind: "hint"; readonly hint: QuerySearch["hints"][number] }
+  | {
+      readonly kind: "citations";
+      readonly key: CitationKey;
+      readonly excluded: boolean;
+      readonly titles: readonly string[];
+    }
+  | {
+      readonly kind: "unread";
+      readonly reason: UnreadPaper;
+      readonly title: string;
+    }
   | { readonly kind: "reading"; readonly groups: readonly ReadingGroup[] };
 
 export type Status =
@@ -107,6 +118,8 @@ export const KEY_LABELS: { readonly [Key in SearchKey]: () => string } = {
   type: m.search_input_key_type,
   collection: m.search_input_key_collection,
   color: m.search_input_key_color,
+  cites: m.search_input_key_cites,
+  citedby: m.search_input_key_citedby,
 };
 
 /** A year is never unknown: a value that is not a year is an error of the search. */
@@ -120,6 +133,8 @@ const UNKNOWN: {
   collection: m.search_input_unknown_collection,
   type: m.search_input_unknown_type,
   color: m.search_input_unknown_color,
+  cites: m.search_input_unknown_paper,
+  citedby: m.search_input_unknown_paper,
 };
 
 const UNKNOWN_LINES = 3;
@@ -154,12 +169,27 @@ const eachOnce = (parts: readonly Alternative[]): readonly Alternative[] =>
     )
     .map(({ text, quoted }) => ({ text, quoted }));
 
+const eitherText = (texts: readonly string[]) =>
+  texts.reduce((before, after) => m.search_input_or({ before, after }));
+
+const CITATIONS = {
+  cites: [m.search_input_cites, m.search_input_cites_excluded],
+  citedby: [m.search_input_cited, m.search_input_cited_excluded],
+} as const satisfies Record<CitationKey, unknown>;
+
+const UNREAD: {
+  readonly [Reason in UnreadPaper]: (input: { title: string }) => string;
+} = {
+  "no-pdf": m.search_input_unread_no_pdf,
+  "no-text": m.search_input_unread_no_text,
+};
+
 function groupText({ key, alternatives }: ReadingGroup): string {
-  const values = alternatives
-    .map(({ text, quoted }) =>
+  const values = eitherText(
+    alternatives.map(({ text, quoted }) =>
       quoted ? m.search_input_phrase({ text }) : text,
-    )
-    .reduce((before, after) => m.search_input_or({ before, after }));
+    ),
+  );
   return m.search_input_group({
     group:
       key === null
@@ -180,6 +210,14 @@ export function lineText(line: StatusLine): string {
       return line.hint.kind === "skipped"
         ? m.search_input_hint_skipped()
         : HINTS[line.hint.text]({ operator: line.hint.text });
+    case "citations":
+      return CITATIONS[line.key][line.excluded ? 1 : 0]({
+        papers: eitherText(
+          line.titles.map((text) => m.search_input_phrase({ text })),
+        ),
+      });
+    case "unread":
+      return UNREAD[line.reason]({ title: line.title });
     case "reading":
       return m.search_input_reading({
         groups: line.groups
@@ -246,7 +284,10 @@ function readingGroups(
     ),
   }));
   return [...wordGroups, ...conditionGroups]
-    .filter(({ alternatives }) => alternatives.length > 1)
+    .filter(
+      ({ key, alternatives }) =>
+        alternatives.length > 1 && !(key && isCitationKey(key)),
+    )
     .toSorted((a, b) => a.at - b.at)
     .map(({ key, alternatives }) => ({ key, alternatives }));
 }
@@ -257,6 +298,30 @@ function readingLines(field: FieldText, search: QuerySearch): StatusLine[] {
   return groups.length === 0 ? [] : [{ kind: "reading", groups }];
 }
 
+const titlesOf = ({ value, titles = [value] }: Condition) => titles;
+
+const citationLines = (search: QuerySearch): StatusLine[] =>
+  search.conditions.flatMap((group): StatusLine[] => {
+    const [{ key, excluded }] = group;
+    if (!isCitationKey(key)) return [];
+    const read = group.filter(({ unknown, unread }) => !unknown && !unread);
+    const titles = [...new Set(read.flatMap(titlesOf))];
+    return [
+      ...(titles.length > 0
+        ? [{ kind: "citations" as const, key, excluded, titles }]
+        : []),
+      ...group.flatMap((condition) =>
+        condition.unread
+          ? titlesOf(condition).map((title) => ({
+              kind: "unread" as const,
+              reason: condition.unread!,
+              title,
+            }))
+          : [],
+      ),
+    ];
+  });
+
 function answerLines(
   field: FieldText,
   search: QuerySearch,
@@ -265,6 +330,7 @@ function answerLines(
   return [
     ...unknownLines(unknown),
     ...search.hints.map((hint): StatusLine => ({ kind: "hint", hint })),
+    ...citationLines(search),
     ...readingLines(field, search),
   ];
 }

@@ -2,6 +2,7 @@ import type { WordSearch } from "#worker/item-query/search-help.ts";
 import { describe, expect, it } from "vitest";
 
 import type { QuerySearch, SearchIndexCoverage } from "@zotlit/item-query";
+import { NO_PDF_TEXT } from "@zotlit/item-query";
 import { SEARCH_KEYS } from "@zotlit/shared/search-string";
 
 import { unsupportedFeature } from "#__fixtures__/item-query/guide-commands.ts";
@@ -26,9 +27,13 @@ const searchOf = (
   flags: Pick<SearchIndexCoverage, "longPhrase" | "droppedTerms"> = {},
 ): QuerySearch => ({
   terms: terms.map((text) => [word(text)]),
-  conditions: SEARCH_KEYS.map((key) => [
-    { key, value: "nowhere", excluded: false, unknown: true },
-  ]),
+  conditions: [
+    ...SEARCH_KEYS.map((key) => ({ key, unknown: true as const })),
+    ...(["no-pdf", "no-text"] as const).map((unread) => ({
+      key: "citedby" as const,
+      unread,
+    })),
+  ].map((condition) => [{ value: "nowhere", excluded: false, ...condition }]),
   filter: null,
   rest: terms.join(" "),
   hints: [
@@ -38,14 +43,21 @@ const searchOf = (
     })),
     { kind: "skipped", text: "OR" },
   ],
-  indexes: (["items", "units"] as const).flatMap((index) =>
-    STATES.map((state) => ({
-      index,
+  indexes: [
+    ...(["items", "units"] as const).flatMap((index) =>
+      STATES.map((state) => ({
+        index,
+        state,
+        cut: true,
+        ...flags,
+      })),
+    ),
+    ...[...STATES, NO_PDF_TEXT].map((state) => ({
+      index: "citations" as const,
       state,
-      cut: true,
-      ...flags,
+      cut: false,
     })),
-  ),
+  ],
 });
 
 const SEARCHES = [

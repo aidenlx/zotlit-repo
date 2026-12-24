@@ -24,8 +24,14 @@ import type {
 } from "@zotlit/shared/search-string";
 import { ITEM_TYPES } from "@zotlit/zotero-types/item-types";
 
+import type {
+  CitationValues,
+  CitationVocabulary,
+} from "./citation-conditions.ts";
+import { readCitationValues } from "./citation-conditions.ts";
 import type { QueryDataset } from "./dataset.ts";
 import type { Span } from "./fault.ts";
+import { keyFilter } from "./literal-limit.ts";
 import type {
   HitCondition,
   QuerySearch,
@@ -53,6 +59,8 @@ export interface LoweredSearch {
 export interface ResolvedSearch
   extends LoweredSearch, Omit<SearchText, "tokens"> {
   readonly conditions: readonly SearchGroup<ResolvedCondition>[];
+  readonly citations: SearchIndexCoverage | null;
+  readonly paperOf: CitationValues["paperOf"];
 }
 
 export interface PlannedSearch extends ResolvedSearch {
@@ -71,7 +79,7 @@ export type SearchProblem =
 
 type Read<A> = Effect.Effect<A, ItemQueryReaderError, ItemQueryDatabase>;
 
-export interface SearchVocabulary {
+export interface SearchVocabulary extends CitationVocabulary {
   readonly tags: (folded: ReadonlySet<string>) => Read<readonly string[]>;
   /** Root-first paths with / between the names. */
   readonly collections: (
@@ -84,7 +92,10 @@ type NameRead = "tags" | "collections";
 
 type Names = ReadonlyMap<string, ReadonlySet<string>>;
 const NO_NAMES: Names = new Map();
-type Value = Pick<ResolvedCondition, "unknown" | "test" | "values">;
+type Value = Pick<
+  ResolvedCondition,
+  "unknown" | "unread" | "titles" | "test" | "values"
+>;
 
 interface KeyRule {
   readonly oneOf: boolean;
@@ -139,6 +150,19 @@ const colored = (colors: readonly string[]) => ({
   test: (at: FieldPrefix) => colorTest(at, colors),
   values: colors,
 });
+
+const oneOfPapers = (keys: readonly string[]) => ({
+  test: (at: FieldPrefix) => keyFilter(`${at}indexedKey`, keys),
+  values: keys,
+});
+
+const CITATION: KeyRule = {
+  oneOf: false,
+  anyOf: (group) => oneOfPapers(valuesOf(group)),
+  vocabulary: null,
+  withoutRows: null,
+  value: () => ({ unknown: true, ...oneOfPapers([]) }),
+};
 
 const TYPE_NOISE = /[\s-]/gu;
 const typeKey = (text: string) => searchFold(text).replaceAll(TYPE_NOISE, "");
@@ -253,6 +277,8 @@ const KEYS: { readonly [K in SearchKey]: KeyRule } = {
       };
     },
   },
+  cites: CITATION,
+  citedby: CITATION,
 };
 
 /** True for a key whose values a search text joins with "or", also in separate conditions. */
@@ -590,16 +616,23 @@ export const resolveSearch = Effect.fnUntraced(function* (
     const found = yield* lookup(names, from.keys);
     lookups.set(from.read, found);
   }
-  const resolved = (token: SearchToken<SearchKey>): ResolvedCondition => {
+  const citations = yield* readCitationValues(tokens.flat(), vocabulary);
+  const valueOf = (token: SearchToken<SearchKey>): Value => {
+    const cited = citations?.of(token);
+    if (cited) {
+      const { keys, ...mark } = cited;
+      return { ...mark, ...oneOfPapers(keys) };
+    }
     const { vocabulary: from, value } = KEYS[token.name];
-    return {
-      key: token.name,
-      value: token.text,
-      excluded: token.excluded,
-      quoted: token.quoted,
-      ...value(token.text, (from && lookups.get(from.read)) ?? NO_NAMES)!,
-    };
+    return value(token.text, (from && lookups.get(from.read)) ?? NO_NAMES)!;
   };
+  const resolved = (token: SearchToken<SearchKey>): ResolvedCondition => ({
+    key: token.name,
+    value: token.text,
+    excluded: token.excluded,
+    quoted: token.quoted,
+    ...valueOf(token),
+  });
   const conditions = oneGroupForEachKey(
     tokens.map((group) => mapSearchGroup(group, resolved)),
   );
@@ -608,6 +641,8 @@ export const resolveSearch = Effect.fnUntraced(function* (
     terms,
     conditions,
     hints,
+    citations: citations && citations.coverage,
+    paperOf: citations && citations.paperOf,
     ...lowerSearch(dataset, terms, conditions),
   };
 });
@@ -641,19 +676,27 @@ export const markWithoutRows = Effect.fnUntraced(function* <
   };
 });
 
-export const searchAnswer = (
-  { terms, conditions, filter, annotations, rest, hints }: ResolvedSearch,
-  indexes: readonly SearchIndexCoverage[],
-): QuerySearch => ({
+/** The answer without the coverage of the indexes that its words read. */
+export const searchAnswer = ({
+  terms,
+  conditions,
+  filter,
+  annotations,
+  rest,
+  hints,
+  citations,
+}: ResolvedSearch): QuerySearch => ({
   terms,
   conditions: conditions.map((group) =>
     mapSearchGroup(
       group,
-      ({ key, value, excluded, unknown }): SearchCondition => ({
+      ({ key, value, excluded, unknown, unread, titles }): SearchCondition => ({
         key,
         value,
         excluded,
         ...(unknown && { unknown }),
+        ...(unread && { unread }),
+        ...(titles && { titles }),
       }),
     ),
   ),
@@ -661,5 +704,5 @@ export const searchAnswer = (
   ...(annotations !== null && { annotations }),
   rest,
   hints,
-  indexes,
+  indexes: citations ? [citations] : [],
 });

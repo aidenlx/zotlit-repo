@@ -986,6 +986,16 @@ const PLAN_PATHS: readonly {
     },
   },
   {
+    name: "a search for the papers that cite a paper that no Target Library has",
+    request: { search: "cites:nobody2020", fields: ["title"], limit: 10 },
+    result: { returnedCount: 0, truncated: false },
+    reads: {
+      "citation-key-window": [0, 0],
+      "named-papers": [0],
+      "candidate-set": [0],
+    },
+  },
+  {
     name: "a search of Annotations",
     annotation: true,
     request: { search: "annotation", fields: ["text"], limit: 10 },

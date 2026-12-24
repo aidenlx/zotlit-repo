@@ -7,6 +7,10 @@ import * as m from "@zotlit/plugin-messages/messages.ts";
 import { searchFold } from "@zotlit/shared/search-fold";
 import { parseSearch, SEARCH_KEYS } from "@zotlit/shared/search-string";
 
+import {
+  needsPdfText,
+  readingPdfsText,
+} from "#core/search-input/citations-text.ts";
 import { searchCut } from "#worker/item-query/search-cut.ts";
 
 const WORD = /[\p{Alphabetic}\p{N}]/u;
@@ -150,6 +154,13 @@ export function shownCut(
   return { cut, indexes: same.map(({ coverage }) => coverage) };
 }
 
+const citationsText = (found: Coverage): string => {
+  if (found.state._tag !== "Unavailable") return readingPdfsText();
+  return found.state.reason === "pdf-text"
+    ? needsPdfText()
+    : m.search_view_index_failed();
+};
+
 function coverageText(
   kind: SearchCoverageKind,
   found: readonly Coverage[],
@@ -190,8 +201,14 @@ export function searchCoverageNote({
 }): SearchCoverageNote | null {
   for (const { kind, holds } of COVERAGE_ORDER) {
     const found = indexes.filter(holds);
-    if (found.length > 0)
-      return { kind, text: coverageText(kind, found, terms) };
+    if (found.length === 0) continue;
+    const citations = found.find(({ index }) => index === "citations");
+    const words = found.filter((coverage) => coverage !== citations);
+    const texts = [
+      ...(words.length > 0 ? [coverageText(kind, words, terms)] : []),
+      ...(citations ? [citationsText(citations)] : []),
+    ];
+    return { kind, text: texts.join(" ") };
   }
   return null;
 }
