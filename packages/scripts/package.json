@@ -37,7 +37,6 @@
     "#affected-base": "./lib/affected-base.ts",
     "#gate-output": "./lib/gate-output.ts",
     "#bundle-gate": "./lib/bundle-gate.ts",
-    "#style-recalc": "./lib/style-recalc.ts",
     "#test-electron": "./lib/test-electron.ts",
     "#runtime-boundaries": "./lib/runtime-boundaries.ts",
     "#runtime-check": "./lib/runtime-check.ts",
