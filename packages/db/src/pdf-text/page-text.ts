@@ -51,7 +51,7 @@ const linesOf = (page: PageFacts): Line[] =>
     ? []
     : page.lines.map((line, place) => ({ ...line, place }));
 
-/** In points. A head keeps its distance from the top on a page of another size, and a foot from the bottom. On the labelled pages, 6 misses a head or a foot on 1 more page, 10 gives the same result as 8, and 12 takes out 4 more lines of content. */
+/** In points. A head keeps its distance from the top on a page of another size, and a foot from the bottom. Each limit of the rules for heads, feet and stamps was changed alone on 1,078 labelled pages: here, 6 misses a head or a foot on 1 more page, 10 gives the same result as 8, and 12 takes out 4 more lines of content. On all pages of the library, 10 takes out 62 more lines than 8. */
 const HEAD_HEIGHT_CHANGE = 8;
 
 const isAtSameHeight = (line: EdgeLine, other: EdgeLine) =>
@@ -63,7 +63,7 @@ const isAtSameHeight = (line: EdgeLine, other: EdgeLine) =>
 /** In points. On the labelled pages, 0.5 misses a head or a foot on 2 more pages, 2 gives the same result as 1, and 3 takes out 2 more lines of content. On all pages of the library, 2 takes out 67 more lines than 1, most of them parts of figures such as "(a)". */
 const HEAD_FONT_SIZE_CHANGE = 1;
 
-/** The lines whose numbers can go up with the pages. On a page that shows its page number, a number that goes up at another height is that of a table, a figure or a note. A collection prints the page of the paper beside its own page number. */
+/** The lines whose numbers can go up with the pages. On a page that shows its page number, a number that goes up at another height is that of a table, a figure or a note. Each line at the height of the page number counts, because a collection prints the page of the paper beside its own page number. */
 function countingLines(
   lines: readonly EdgeLine[],
   pageNumber: number | null,

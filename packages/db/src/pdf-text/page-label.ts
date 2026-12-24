@@ -26,7 +26,7 @@ const prefixOf = (letter: string): string =>
 
 type PageEdges = readonly EdgeLine[];
 
-/** With a fourth line, 430 labels of 45,387 pages change, some for the worse. */
+/** With a fourth line, 418 labels of 45,387 pages change, some for the worse. */
 const LABEL_EDGE_LINES = 3;
 
 const prefixByCandidateNumber = (

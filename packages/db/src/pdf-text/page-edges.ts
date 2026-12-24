@@ -2,18 +2,17 @@ import type { LineFacts, PageFacts } from "#pdf-record/index.ts";
 
 type Box = LineFacts["box"];
 
-/** A line at the top or the bottom of a page. */
 export interface EdgeLine {
   readonly place: number;
   readonly text: string;
-  /** In points, to the top of the line. */
+  /** Both distances are in points and go to the top of the line. */
   readonly fromTop: number;
   readonly fromBottom: number;
   readonly fontSize: number;
-  /** The text with "#" for each number. */
+  /** The text in lower case, with "#" for each number and no spaces. */
   readonly words: string;
   readonly numbers: readonly number[];
-  /** A Roman number follows only a Roman number, because a letter such as "x" can be a word too. */
+  /** A letter such as "x" can be a word too, so a line with a Roman number matches only another such line. */
   readonly isRoman: boolean;
 }
 
@@ -79,7 +78,7 @@ export const endsOf = <Item>(
     ? items
     : [...items.slice(0, atEachEnd), ...items.slice(-atEachEnd)];
 
-/** The lines at each end of a page that can be a head, a foot or a page number. Each limit of the rules for them was changed alone on 1,078 labelled pages: here, 3 misses a head or a foot on 23 more pages, and 5 takes out 3 more lines of content. */
+/** On 1,078 labelled pages, 3 misses a head or a foot on 23 more pages, and 5 takes out 3 more lines of content. */
 const EDGE_LINES = 4;
 
 /** The upright lines at the two ends of a page that `asSeen` gives, from the top. */
