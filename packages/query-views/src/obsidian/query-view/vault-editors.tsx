@@ -652,7 +652,6 @@ function ListEditor({
   useLayoutEffect(() => {
     latest.current = draft;
   });
-  const chipEnded = useRef(false);
   const app = useObsidianApp();
   const editingAt = draft.chip?.at;
   useEditorScope(root);
@@ -689,7 +688,6 @@ function ListEditor({
         ? start.right - edge.left - Number.parseFloat(style.paddingInlineEnd)
         : edge.right - Number.parseFloat(style.paddingInlineEnd) - start.left;
     box.style.setProperty("--zt-chip-room", `${Math.max(room, 0)}px`);
-    chipEnded.current = false;
     input.focus({ preventScroll: true });
     input.setSelectionRange(input.value.length, input.value.length);
   }, [editingAt]);
@@ -708,7 +706,6 @@ function ListEditor({
   const remove = (at: number, toField = false) => {
     const rest = removeDraftItem(latest.current, at);
     const before = toField ? -1 : placeAfterChip(rest, at) - 1;
-    chipEnded.current = true;
     focusNow(before);
     if (before < 0) refreshSuggest.current = true;
     onDraft(withChip(rest));
@@ -721,15 +718,12 @@ function ListEditor({
   const endChip = (keep: boolean) => {
     const at = latest.current.chip?.at;
     if (at === undefined) return;
-    chipEnded.current = true;
     const next = finishChipEdit(latest.current, keep);
     focusNow(next.items.length === latest.current.items.length ? at : at - 1);
     onDraft(next);
   };
-  const leaveChip = (target: EventTarget) => {
-    const { chip } = latest.current;
-    if (!chip || chipEnded.current || target === chipField.current) return;
-    chipEnded.current = true;
+  const leaveChip = (target: Element | null) => {
+    if (!latest.current.chip || target === chipField.current) return;
     const at = pills.current.findIndex((pill) => pill === target);
     focusNow(placeAfterChip(latest.current, at));
     onDraft(withChip(latest.current));
@@ -752,7 +746,7 @@ function ListEditor({
     at: number,
   ) => {
     const place = placeAfterChip(draft, at);
-    chip.focus();
+    leaveChip(chip);
     const shown = pills.current[place] ?? chip;
     const menu = openChipMenu(shown, pointer?.nativeEvent ?? null, {
       item: draft.items[at] ?? "",
@@ -818,7 +812,7 @@ function ListEditor({
         event.preventDefault();
         field.current?.focus();
       }}
-      onFocus={(event) => leaveChip(event.target)}
+      onClick={(event) => leaveChip(event.currentTarget.doc.activeElement)}
     >
       {draft.items.map((item, at) => (
         <VaultChip
@@ -835,13 +829,6 @@ function ListEditor({
               ? "zt:relative zt:[&>:not(:last-child)]:invisible"
               : undefined
           }
-          onMouseDown={(event) => {
-            if (draft.chip && event.target !== chipField.current)
-              event.preventDefault();
-          }}
-          onClick={(event) => {
-            if (at !== editingAt) event.currentTarget.focus();
-          }}
           onKeyDown={(event) => onPillKey(event, at)}
           onContextMenu={(event) => {
             if (at === editingAt) return;
@@ -867,6 +854,9 @@ function ListEditor({
             <span
               ref={chipBox}
               className="zt:absolute zt:inset-y-0 zt:start-0 zt:z-1 zt:flex zt:max-w-(--zt-chip-room) zt:min-w-full zt:rounded-(--radius-s) zt:bg-(--background-primary)"
+              onMouseDown={(event) => {
+                if (event.target !== chipField.current) event.preventDefault();
+              }}
             >
               <span
                 className={cn(
