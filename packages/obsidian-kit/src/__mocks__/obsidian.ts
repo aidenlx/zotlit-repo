@@ -701,12 +701,6 @@ export class FileSystemAdapter {
   }
 }
 
-export function sanitizeHTMLToDom(html: string): DocumentFragment {
-  const template = document.createElement("template");
-  template.innerHTML = html;
-  return template.content;
-}
-
 // oxlint-disable-next-line max-params -- mirrors Obsidian's own signature.
 export function renderMatches(
   el: HTMLElement,

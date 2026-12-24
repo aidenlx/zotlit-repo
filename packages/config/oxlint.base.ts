@@ -161,6 +161,13 @@ export const filterExpressionEditorPath = {
     "Read a Filter Expression through its typed AST: parseExpressionAst or parsePartialExpressionAst of @zotlit/filter-expression. Only the expression editor in packages/template-workbench/src/core/language reads the Lezer tree, whose node names the grammar owns.",
 };
 
+export const sanitizeHtmlPath = {
+  name: "obsidian",
+  importNames: ["sanitizeHTMLToDom"],
+  message:
+    "The text and the comment of an annotation are plain text with four tags, and an HTML parser drops what follows a `<`. Read them with @zotlit/db/annotation-markup, and show them with ExcerptText or appendExcerptText of @zotlit/annotations.",
+};
+
 export const baseImports = restrictImports(
   { patterns: [], paths: [] },
   {
@@ -172,6 +179,7 @@ export const baseImports = restrictImports(
       ...itemQuerySchemaPaths,
       ...uniqueIdPaths,
       fileSystemAdapterPath,
+      sanitizeHtmlPath,
       ...pluginServicesOwnFixturePaths,
     ],
   },
