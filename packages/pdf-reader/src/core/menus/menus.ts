@@ -2,6 +2,7 @@ import type { MenuItem, ReaderHost } from "#/core/host.ts";
 import type { ContextTarget } from "#/core/types.ts";
 import type { PageView } from "#/core/viewer/viewer.ts";
 
+import { joinLines } from "@zotlit/pdf-structure";
 import { normalizeUnicode as untypedNormalizeUnicode } from "@zotlit/pdfjs/lib";
 
 const normalizeUnicode: (text: string) => string = untypedNormalizeUnicode;
@@ -33,7 +34,7 @@ export function quoteText(
 }
 
 export function cleanText(text: string): string {
-  return normalizeUnicode(text.replaceAll(/[\n\r]+/g, " ")).replaceAll(
+  return normalizeUnicode(joinLines(text.split(/[\n\r]+/))).replaceAll(
     "\0",
     "",
   );

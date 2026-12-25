@@ -91,6 +91,7 @@ it.skipIf(!testElectron)(
       "[[chrome.pdf#page=1|chrome, 1 Introduction ]]",
       "[[chrome.pdf#page=1|chrome, Results and discussion of the experiment on the reading of PDFs]]",
     ]);
+    expect(report.highlights).toEqual(["河流记忆", "강과 물이"]);
     const atTheLine: unknown = expect.closeTo(0, 0);
     expect(report.offered).toEqual({
       before: true,

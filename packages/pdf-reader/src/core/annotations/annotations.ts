@@ -2,6 +2,7 @@ import type { ReaderDocument } from "#/core/document/document.ts";
 import type { ReaderHost } from "#/core/host.ts";
 import type { PageView } from "#/core/viewer/viewer.ts";
 
+import { joinLines } from "@zotlit/pdf-structure";
 import { PDFDateString } from "@zotlit/pdfjs/lib";
 
 import { IMAGE_RESOURCES } from "#/core/viewer/viewer.ts";
@@ -111,7 +112,7 @@ export class PageAnnotations {
 }
 
 export async function annotatedText(
-  document: ReaderDocument,
+  document: Pick<ReaderDocument, "textContent">,
   pageIndex: number,
   annotation: PdfAnnotation,
 ): Promise<string | null> {
@@ -137,7 +138,7 @@ export async function annotatedText(
     }
     if (text) parts.push(text);
   }
-  const joined = parts.join(" ").trim();
+  const joined = joinLines(parts).trim();
   return joined || null;
 }
 

@@ -14,6 +14,7 @@ import * as Effect from "effect/Effect";
 
 import {
   isVertical,
+  joinLines,
   layerRange,
   nearestChar,
   offsetBeside,
@@ -635,7 +636,7 @@ export class ReaderSelection implements Disposable {
       const part = textRange(chars, from, to);
       if (part.rects.length > 0) pages.push({ pageIndex: index, ...part });
     }
-    return { text: pages.map(({ text }) => text).join(" "), pages };
+    return { text: joinLines(pages.map(({ text }) => text)), pages };
   }
 
   #load(pageIndexes: readonly number[], loaded: () => void): void {
