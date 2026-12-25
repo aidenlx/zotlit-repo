@@ -1,147 +1,216 @@
-import type { MarkdownPostProcessorContext } from "obsidian";
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, it } from "vitest";
 
 import { createObsidianHost } from "@zotlit/obsidian-kit/__fixtures__/obsidian-host.ts";
 
-import { startsLine, writeBlockCode } from "./block-write.ts";
+import {
+  belowHeading,
+  codeStartsLine,
+  findCodeRange,
+  indentAs,
+  inWholeNote,
+  replaceInNote,
+} from "./block-write.ts";
 
 import { openTextFileView } from "#__fixtures__/query-view/open-text-view.ts";
 
 const PATH = "literatures/Paper.md";
 const OLD = "views:\n  - type: annotations\n    name: All";
 const NEW = "views:\n  - type: annotations\n    name: All\n    sort: []";
-const NOTE = `---\nzotero-key: ABCD2345\n---\n# Paper\n\n\`\`\`zotquery\n${OLD}\n\`\`\`\n\nAfter the block.\n`;
-
-function context(
-  text: string | null,
-  extra: Partial<MarkdownPostProcessorContext> = {},
-): MarkdownPostProcessorContext {
-  return {
-    docId: "doc",
-    sourcePath: PATH,
-    frontmatter: {},
-    addChild: vi.fn(),
-    getSectionInfo: () =>
-      text === null ? null : { text, lineStart: 5, lineEnd: 9 },
-    ...extra,
-  };
-}
-
-const el = {} as HTMLElement;
+const BLOCK = `\`\`\`zotquery\n${OLD}\n\`\`\``;
+const NOTE = `---\nzotero-key: ABCD2345\n---\n# Paper\n\n${BLOCK}\n\nAfter the block.\n`;
 const EDIT = { previous: OLD, next: NEW };
+const at = { sourcePath: PATH, snapshot: { text: NOTE, lineStart: 5 } };
 
-describe("startsLine", () => {
+describe("codeStartsLine", () => {
   it.each([
     { name: "the note", before: "", is: true },
     { name: "a callout", before: "> ", is: false },
   ])("is $is for a block of one line in $name", ({ before, is }) => {
     const text = `# Paper\n${before}\`\`\`zotquery\n${before}views: []\n`;
-    expect(startsLine({ text, lineStart: 1 }, "views: []")).toBe(is);
+    expect(codeStartsLine({ text, lineStart: 1 }, "views: []")).toBe(is);
   });
 });
 
-describe("writeBlockCode", () => {
-  it("hands the new code to the context's own replaceCode", async () => {
-    const host = createObsidianHost({ [PATH]: NOTE });
-    const replaceCode = vi.fn();
-    await writeBlockCode(
-      host.app,
-      { ctx: context(NOTE, { replaceCode }), el },
-      EDIT,
+describe("findCodeRange", () => {
+  const code = "views: []";
+  const block = `\`\`\`zotquery\n${code}\n\`\`\``;
+  const here = block.replace(code, "HERE");
+  const one = { text: `top\n${block}\nend\n`, lineStart: 1 };
+  const lower = {
+    text: `top\n${block}\nmid\n${block}\nend\n`,
+    lineStart: 5,
+  };
+  it.each([
+    { name: "unchanged", snapshot: one, now: `top\n${here}\nend\n` },
+    {
+      name: "moved by a longer line above",
+      snapshot: one,
+      now: `top line\n${here}\nend\n`,
+    },
+    {
+      name: "with other text above and below",
+      snapshot: one,
+      now: `new\ntop\n\n${here}\nother end\n`,
+    },
+    {
+      name: "indented, with a longer closing fence",
+      snapshot: one,
+      now: `- ${here.replace("\n```", "\n  ```` ")}\n`,
+    },
+    {
+      name: "the lower of two equal blocks in an unchanged text",
+      snapshot: lower,
+      now: `top\n${block}\nmid\n${here}\nend\n`,
+    },
+    {
+      name: "the lower of two equal blocks, with a new text above all of the old one",
+      snapshot: lower,
+      now: `---\na: b\n---\ntop\n${block}\nmid\n${here}\nend\n`,
+    },
+    {
+      name: "one of two equal blocks, with a changed line above",
+      snapshot: lower,
+      now: `top line\n${block}\nmid\n${block}\nend\n`,
+    },
+    {
+      name: "one of two equal blocks, because a copy came below it",
+      snapshot: one,
+      now: `top line\n${block}\n${block}\nend\n`,
+    },
+    {
+      name: "in a text that the note holds twice now",
+      snapshot: one,
+      now: `${one.text}${one.text}`,
+    },
+    { name: "gone", snapshot: one, now: "top\nend\n" },
+    {
+      name: "with a longer opening fence, so that its code goes on",
+      snapshot: one,
+      now: `top line\n\`${block}\n\`\`\`\`\nend\n`,
+    },
+    {
+      name: "with a fence added to the last line of its code",
+      snapshot: one,
+      now: `top line\n${block.replace(code, `${code} \`\`\``)}\nend\n`,
+    },
+    {
+      name: "with a line added to its code",
+      snapshot: one,
+      now: `top\n${block.replace(code, `${code}\nfilters: []`)}\nend\n`,
+    },
+    {
+      name: "the changed one of two equal blocks",
+      snapshot: lower,
+      now: `top\n${block}\nmid\n${block.replace(code, "views: [a]")}\nend\n`,
+    },
+  ])("finds a block that is $name", ({ snapshot, now }) => {
+    const from = now.indexOf("HERE");
+    expect(findCodeRange(now.replace("HERE", code), snapshot, code)).toEqual(
+      from === -1 ? null : { from, to: from + code.length },
     );
-    expect(replaceCode).toHaveBeenCalledWith(NEW);
-    expect(host.text(PATH)).toBe(NOTE);
+  });
+});
+
+describe("inWholeNote", () => {
+  const block = "```zotquery\nviews: []\n```\n";
+  const upper = `# Head\n\n${block}\n`;
+  const note = `top\n\n${upper}# Next\n\n${block}`;
+
+  it("does not take the equal block outside of the part for a block that changed", () => {
+    const shown = { text: upper, lineStart: 2 };
+    const changed = note.replace("views: []", "views: [a]");
+    const whole = inWholeNote(shown, note, note.indexOf(upper))!;
+    expect(findCodeRange(changed, whole, "views: []")).toBeNull();
   });
 
-  it("saves the open note after replaceCode has changed its editor", async () => {
+  it.each([
+    {
+      name: "at its offset",
+      text: `\n${block}`,
+      offset: note.lastIndexOf(`\n${block}`),
+      lineStart: 10,
+    },
+    {
+      name: "with no place in the note",
+      text: block,
+      offset: -1,
+      lineStart: null,
+    },
+    {
+      name: "that is not at its offset",
+      text: upper,
+      offset: 0,
+      lineStart: null,
+    },
+  ])("gives the line of a part $name", ({ text, offset, lineStart }) => {
+    expect(inWholeNote({ text, lineStart: 1 }, note, offset)).toEqual(
+      lineStart === null ? null : { text: note, lineStart },
+    );
+  });
+});
+
+describe("belowHeading", () => {
+  it.each(["\n", "\r\n"])(
+    "gives the line after a heading that ends with %j",
+    (newline) => {
+      const above = `top${newline}`;
+      const heading = "# Head";
+      const place = (offset: number) => ({ line: 1, col: 0, offset });
+      const position = {
+        start: place(above.length),
+        end: place(above.length + heading.length),
+      };
+      const text = `${above}${heading}${newline}body`;
+      const current = { heading: "Head", level: 1, position };
+      expect(text.slice(belowHeading(text, { current }))).toBe("body");
+    },
+  );
+});
+
+describe("indentAs", () => {
+  it.each([
+    {
+      name: "a list",
+      previous: "\n  views:\n    - type: table",
+      code: "  a:\n\n    - b",
+    },
+    {
+      name: "the note",
+      previous: "views:\n  - type: table",
+      code: "a:\n\n  - b",
+    },
+  ])("gives the code the indentation of $name", ({ previous, code }) => {
+    expect(indentAs(previous, "a:\n\n  - b")).toBe(code);
+  });
+});
+
+describe("replaceInNote", () => {
+  it("changes only the code of the block in the unsaved text of an open note", async () => {
     const host = createObsidianHost({ [PATH]: NOTE });
     const view = openTextFileView(host, host.file(PATH));
-    const next = NOTE.replace(OLD, NEW);
-    const replaceCode = () => view.edit(next);
-    await writeBlockCode(
-      host.app,
-      { ctx: context(NOTE, { replaceCode }), el },
-      EDIT,
-    );
-    expect(host.text(PATH)).toBe(next);
-  });
-
-  it("without replaceCode, rewrites only the block text in the note", async () => {
-    const host = createObsidianHost({ [PATH]: NOTE });
-    await writeBlockCode(host.app, { ctx: context(NOTE), el }, EDIT);
-    expect(host.text(PATH)).toBe(NOTE.replace(OLD, NEW));
-  });
-
-  it("uses the opening fence's marker and length to find the closing fence", async () => {
-    const previous = "example\n```\n~~~";
-    const note = NOTE.replace("```zotquery", "~~~~zotquery")
-      .replace("\n```\n", "\n   ~~~~~ \t\n")
-      .replace(OLD, previous);
-    const host = createObsidianHost({ [PATH]: note });
-    const block = { ctx: context(note), el };
-    await writeBlockCode(host.app, block, { previous, next: NEW });
-    expect(host.text(PATH)).toBe(note.replace(previous, NEW));
-  });
-
-  it("inserts new code between adjacent fences in an empty Query Block", async () => {
-    const empty = NOTE.replace(`${OLD}\n`, "");
-    const host = createObsidianHost({ [PATH]: empty });
-    const ctx = context(empty, {
-      getSectionInfo: () => ({ text: empty, lineStart: 5, lineEnd: 6 }),
-    });
-    await writeBlockCode(host.app, { ctx, el }, { previous: "", next: NEW });
-    expect(host.text(PATH)).toBe(NOTE.replace(OLD, NEW));
-  });
-
-  it("without replaceCode, rewrites the open note's unsaved text", async () => {
-    const host = createObsidianHost({ [PATH]: NOTE });
-    const view = openTextFileView(host, host.file(PATH));
-    const typed = `${NOTE}Typed below.\n`;
+    const typed = NOTE.replace("# Paper", "# Paper with a longer title");
     view.edit(typed);
-    await writeBlockCode(host.app, { ctx: context(typed), el }, EDIT);
+    await replaceInNote(host.app, at, EDIT);
     expect(view.getViewData()).toBe(typed.replace(OLD, NEW));
     expect(host.text(PATH)).toBe(typed.replace(OLD, NEW));
   });
 
-  it("without replaceCode, refuses when the block text changed since it rendered", async () => {
-    const host = createObsidianHost({
-      [PATH]: NOTE.replace("name: All", "name: Mine"),
-    });
-    await expect(
-      writeBlockCode(host.app, { ctx: context(NOTE), el }, EDIT),
-    ).rejects.toThrow();
-    expect(host.text(PATH)).toBe(NOTE.replace("name: All", "name: Mine"));
+  it("starts a line for the closing fence of an empty block", async () => {
+    const text = NOTE.replace(`${OLD}\n`, "");
+    const host = createObsidianHost({ [PATH]: text });
+    const snapshot = { text, lineStart: 5 };
+    await replaceInNote(
+      host.app,
+      { ...at, snapshot },
+      { previous: "", next: NEW },
+    );
+    expect(host.text(PATH)).toBe(NOTE.replace(OLD, NEW));
   });
 
-  it("refuses when a line was added inside the Query Block after it rendered", async () => {
-    const grown = NOTE.replace(OLD, `${OLD}\n    sort: [title]`);
-    const host = createObsidianHost({ [PATH]: grown });
-    await expect(
-      writeBlockCode(host.app, { ctx: context(NOTE), el }, EDIT),
-    ).rejects.toThrow();
-    expect(host.text(PATH)).toBe(grown);
-  });
-
-  it("without replaceCode, refuses when lines above the block moved it", async () => {
-    const moved = NOTE.replace("# Paper\n", "# Paper\nA new line.\n");
-    const host = createObsidianHost({ [PATH]: moved });
-    await expect(
-      writeBlockCode(host.app, { ctx: context(NOTE), el }, EDIT),
-    ).rejects.toThrow();
-    expect(host.text(PATH)).toBe(moved);
-  });
-
-  it("refuses where the block has no place in a note", async () => {
-    const host = createObsidianHost({ [PATH]: NOTE });
-    const replaceCode = vi.fn();
-    await expect(
-      writeBlockCode(
-        host.app,
-        { ctx: context(null, { replaceCode }), el },
-        EDIT,
-      ),
-    ).rejects.toThrow();
-    expect(replaceCode).not.toHaveBeenCalled();
-    expect(host.text(PATH)).toBe(NOTE);
+  it("leaves a note alone whose block holds other code now", async () => {
+    const changed = NOTE.replace("name: All", "name: Mine");
+    const host = createObsidianHost({ [PATH]: changed });
+    await expect(replaceInNote(host.app, at, EDIT)).rejects.toThrow();
+    expect(host.text(PATH)).toBe(changed);
   });
 });

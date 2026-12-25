@@ -23,6 +23,8 @@ export interface QueryFileStorage {
   read?: () => Promise<string>;
   write: (text: string) => void | Promise<void>;
   canWrite?: () => boolean;
+  /** Only the next edit writes again after a failed write, not a later `flush`. Without it, the close of the view tries the same text again. */
+  failsForGood?: boolean;
 }
 
 export interface QueryFileTextFollower {
@@ -98,6 +100,8 @@ export class QueryFileText {
   }
 
   flush(): Promise<void> {
+    if (this.#state._tag === "SaveFailed" && this.#storage.failsForGood)
+      return this.#writing;
     this.#stopTimer();
     this.#startWrite(QueryFileTextEvent.SaveDue());
     return this.#writing;
