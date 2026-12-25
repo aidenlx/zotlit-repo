@@ -16,6 +16,9 @@ import type { ExcerptRequest } from "#obsidian/excerpt-image/contract.ts";
 import { ExcerptImageService } from "#obsidian/excerpt-image/service.ts";
 import type { AvailableExcerpt, ExcerptOutcome } from "#obsidian/excerpt-image/service.ts";
 
+export const layerDisplayReaderHost = (reader: Layer.Layer<ReaderConnection> = layerReaderRefusingLoads) =>
+  Layer.merge(reader, Layer.succeed(ObsidianApp, stubService<ObsidianApp["Service"]>("App", { plugins: stubService<ObsidianApp["Service"]["plugins"]>("Plugins", { manifests: {} }) })));
+
 export class ExcerptDisplayFixture implements AsyncDisposable {
   readonly #stack = new AsyncDisposableStack();
   readonly #bridge;
@@ -40,8 +43,7 @@ export class ExcerptDisplayFixture implements AsyncDisposable {
     }));
     const runtime = buildRuntime(layerExcerptDisplays.pipe(Layer.provide(Layer.mergeAll(
       Layer.mock(QueryClients, deps.queries),
-      images.pipe(Layer.provideMerge(deps.reader ?? layerReaderRefusingLoads)),
-      Layer.succeed(ObsidianApp, stubService<ObsidianApp["Service"]>("App", { plugins: stubService<ObsidianApp["Service"]["plugins"]>("Plugins", { manifests: {} }) })),
+      images.pipe(Layer.provideMerge(layerDisplayReaderHost(deps.reader))),
     ))), this.#stack);
     this.#bridge = effectBridge(runtime);
     this.service = runtime.runSync(ExcerptDisplays);

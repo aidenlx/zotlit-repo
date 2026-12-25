@@ -635,6 +635,7 @@ const NOOP_DISPLAY: ExcerptImageDisplay = {
   image: null,
   current: false,
   status: "absent",
+  missingReader: null,
 };
 
 const NOOP_DEMAND: ExcerptDisplayDemand = {
