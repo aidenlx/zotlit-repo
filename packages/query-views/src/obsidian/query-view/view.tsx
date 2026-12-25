@@ -347,12 +347,10 @@ export function layoutProblems(view: QueryFileView): string[] {
   if (!layout) problems.push(m.query_view_problem_layout({ type: view.type }));
   else if (!layout.datasets.includes(view.from ?? "annotations"))
     problems.push(
-      layout === ANNOTATIONS_LAYOUT
-        ? m.query_view_problem_dataset()
-        : m.query_view_problem_layout_dataset({
-            layout: layout.name(),
-            datasets: layout.datasets.join(", "),
-          }),
+      m.query_view_problem_layout_dataset({
+        layout: layout.name(),
+        datasets: layout.datasets.join(", "),
+      }),
     );
   return problems;
 }

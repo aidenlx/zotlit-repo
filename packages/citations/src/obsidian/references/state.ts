@@ -76,7 +76,7 @@ export function referencesContent({
   formatting: ReferencesFormatting;
   dbReady: boolean;
 }): ReferencesContent {
-  if (scanFailed) return "scan-failed";
+  if (scanFailed) return dbReady ? "scan-failed" : "db-unavailable";
   if (entries.length === 0) {
     if (!known) return "loading";
     if (!noteOpen) return "no-note";

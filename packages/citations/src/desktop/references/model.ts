@@ -196,8 +196,9 @@ export function makeReferencesModel() {
             ))
         ? "pending"
         : render.formatting;
+    const failedScan = get(scanFailed);
     const content = referencesContent({
-      scanFailed: get(scanFailed),
+      scanFailed: failedScan,
       known:
         render.document !== null && render.document.path === selection.path,
       noteOpen: selection.path !== null,
@@ -225,7 +226,7 @@ export function makeReferencesModel() {
       copy:
         content === "loading"
           ? { kind: "blocked", reason: "pending" }
-          : content === "scan-failed"
+          : failedScan
             ? { kind: "blocked", reason: "scan-failed" }
             : referencesCopyState({
                 path,

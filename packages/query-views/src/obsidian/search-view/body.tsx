@@ -43,7 +43,7 @@ import { hitKind, SEARCH_SORTS } from "#core/search-view/tables.ts";
 import { FOCUS, PLAIN } from "#obsidian/citing-papers/row.tsx";
 import { PHONE_TAP } from "#obsidian/phone-tap.ts";
 import { SearchInput } from "#obsidian/search-input/search-input.tsx";
-import { SettingLink } from "#obsidian/setting-link.tsx";
+import { LineAction, SettingLink } from "#obsidian/setting-link.tsx";
 
 /** The live region speaks the count of an answer once the text has been still this long. */
 const LIVE_PAUSE_MS = 1000;
@@ -87,13 +87,14 @@ function StateLine({
   const line = fieldLine(state);
   if (line === null) return null;
   if (line._tag === "Failed") {
-    const { text, row } = failureLine(line.code, library);
+    const { text, row, retry } = failureLine(line.code, library);
     return (
       <LineOf
         surface={surface}
         text={text}
         row={row}
         data={{ "data-search-failed": line.code }}
+        retry={retry}
       />
     );
   }
@@ -112,11 +113,13 @@ function LineOf({
   text,
   row,
   data,
+  retry = false,
 }: {
   surface: SearchSurface;
   text: string;
   row: string | null;
   data: Readonly<Record<`data-${string}`, string>>;
+  retry?: boolean;
 }) {
   return (
     <p
@@ -124,6 +127,17 @@ function LineOf({
       {...data}
     >
       {text}
+      {retry && (
+        <LineAction
+          data-search-retry=""
+          onClick={() => {
+            surface.focusSearch();
+            surface.runner.again();
+          }}
+        >
+          {m.search_view_try_again()}
+        </LineAction>
+      )}
       {row !== null && (
         <SettingLink row={row} openSetting={surface.openSetting} />
       )}

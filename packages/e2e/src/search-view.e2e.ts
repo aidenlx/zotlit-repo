@@ -112,6 +112,23 @@ async function searchFor(text: string): Promise<void> {
   );
 }
 
+const failNextSearch = (text: string) =>
+  obRun(
+    run.vaultId,
+    async ({ zotlit }, { text }) => {
+      const query = (await zotlit.services.runtime.context()).mapUnsafe.get(
+        "zotlit/item-query/QueryService",
+      ) as import("@zotlit/query-views/obsidian/item-query/service.ts").QueryService["Service"];
+      const original = query.run.bind(query);
+      query.run = (request) => {
+        if (request.search !== text) return original(request);
+        query.run = original;
+        return original({ ...request, limit: -1 });
+      };
+    },
+    { text },
+  );
+
 /** Presses Enter while an input method composes the text, then commits the text. */
 async function composeWithEnter(text: string): Promise<void> {
   const window = await walk.focusedWindow(run.vaultId);
@@ -126,13 +143,13 @@ async function composeWithEnter(text: string): Promise<void> {
   await walk.type(run.vaultId, text);
 }
 
-const focusOnTitle = () =>
+const focusOnTitle = (within = PAPER_ROW) =>
   obRun(
     run.vaultId,
-    (_context, row) =>
-      activeDocument.activeElement?.matches(`${row} [data-search-title]`) ===
+    (_context, within) =>
+      activeDocument.activeElement?.matches(`${within} [data-search-title]`) ===
       true,
-    PAPER_ROW,
+    within,
   );
 
 const closeViews = () =>
@@ -199,6 +216,28 @@ describe("Search View", () => {
       attachment: PDF.key,
     });
     await walk.sees(run.vaultId, { sel: '[data-zpr-highlight="text"]' });
+  }, 180_000);
+
+  it("runs a search that failed again with the same text, and goes on in the field", async () => {
+    await using cleanup = new AsyncDisposableStack();
+    cleanup.defer(closeViews);
+    await walk.command(run.vaultId, "zotlit:open-search-view");
+    await failNextSearch(PDF_WORD.text);
+    await searchFor(PDF_WORD.text);
+    await walk.sees(run.vaultId, { sel: "[data-search-failed]" });
+    expect(await paperKeys()).toEqual([]);
+
+    await walk.click(run.vaultId, {
+      role: "button",
+      name: run.m.search_view_try_again(),
+    });
+    await obRunUntil(run.vaultId, searchShown, undefined, {
+      ready: ({ text, papers }) =>
+        text === PDF_WORD.text && papers.includes(PAPER.key),
+      what: "the papers of the same text after Try again",
+    });
+    await walk.press(run.vaultId, "Enter");
+    expect(await focusOnTitle(VIEW)).toBe(true);
   }, 180_000);
 
   it("counts the papers of the library that cite a paper, and opens the PDF of one at the sentence that cites the paper with the sentence marked", async () => {

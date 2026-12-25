@@ -51,6 +51,14 @@ export interface FormulaCheck {
   readonly fault?: PlacedFault;
 }
 
+export const SYNTAX_WORDS: ReadonlyMap<string, () => string> = new Map([
+  ["a name", m.query_view_formula_takes_name],
+  ["a number", m.query_view_formula_takes_number],
+  ["a string", m.query_view_formula_takes_text],
+  ["a regular expression", m.query_view_formula_takes_regexp],
+  ["end of filter", m.query_view_formula_takes_end],
+]);
+
 export function formulaCheck(
   text: string,
   run: FormulaRunFault | null,
@@ -62,7 +70,9 @@ export function formulaCheck(
     };
   const { error } = parseExpression(text);
   if (error) {
-    const expected = error.expected.join(", ");
+    const expected = error.expected
+      .map((word) => SYNTAX_WORDS.get(word)?.() ?? word)
+      .join(", ");
     const issue =
       error.found === null
         ? m.query_view_formula_syntax_end({ expected })
