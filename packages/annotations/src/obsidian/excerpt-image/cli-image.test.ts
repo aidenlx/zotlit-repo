@@ -168,6 +168,46 @@ it.effect.each(
   }),
 );
 
+it.effect.each([
+  { reader: { status: "absent" }, installed: false, step: "install and turn on" },
+  { reader: { status: "absent" }, installed: true, step: "to turn on" },
+  {
+    reader: { status: "incompatible", reason: { outdated: "reader" } },
+    installed: true,
+    step: "update ZotLit Reader",
+  },
+  {
+    reader: { status: "incompatible", reason: { outdated: "client" } },
+    installed: true,
+    step: "update ZotLit in",
+  },
+] as const)(
+  "names ZotLit Reader and the step '$step' when it cannot draw the image",
+  ({ reader, installed, step }) =>
+    Effect.gen(function* () {
+      const answerAnnotationImageResult = yield* answerAnnotationImage(
+        cliInput({ key: "ABCDEFGH" }),
+        {
+          read: () => Effect.succeed({ ...request, pdfPath: "/paper.pdf" }),
+          resolve: () => Effect.succeed({ kind: "unavailable", reader }),
+          publish: () =>
+            cannotFail("This answer publishes no bytes", new Error("No bytes")),
+          exists: (path) => Effect.succeed(path === "/paper.pdf"),
+          readerInstalled: Effect.succeed(installed),
+        },
+      );
+      const answer: unknown = JSON.parse(answerAnnotationImageResult);
+      expect(answer).toMatchObject({
+        ok: false,
+        diagnostic: {
+          code: "reader-unavailable",
+          message: stringMatching(/ZotLit Reader/u),
+          hint: stringMatching(new RegExp(`\\b${step}`, "u")),
+        },
+      });
+    }),
+);
+
 it.effect("reports a failed read with the reader's own message", () =>
   Effect.gen(function* () {
     const answerAnnotationImageResult = yield* answerAnnotationImage(

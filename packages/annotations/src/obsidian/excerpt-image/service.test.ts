@@ -1624,7 +1624,7 @@ it.effect(
       const other = yield* service.resolve(drawn);
 
       expect([absent, reader, readerAgain, other]).toMatchObject([
-        { kind: "unavailable" },
+        { kind: "unavailable", reader: { status: "absent" } },
         { kind: "available", provenance: "rendered" },
         { kind: "available", provenance: "cache" },
         { kind: "available", provenance: "rendered" },
