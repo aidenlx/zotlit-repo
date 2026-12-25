@@ -274,7 +274,7 @@ export function PopupColumn({
       <div className="zt:relative zt:flex zt:flex-wrap zt:items-center zt:justify-center zt:gap-0.5 zt:self-center">
         {row}
       </div>
-      <div className="zt:flex zt:min-h-6 zt:flex-col zt:gap-1 zt:overflow-x-hidden zt:overflow-y-auto zt:empty:hidden">
+      <div className="zt:-mb-1 zt:flex zt:min-h-7 zt:flex-col zt:gap-1 zt:overflow-x-hidden zt:overflow-y-auto zt:pb-1 zt:after:sticky zt:after:-bottom-1 zt:after:-my-1 zt:after:h-1 zt:after:shrink-0 zt:after:bg-background zt:empty:hidden">
         {children}
       </div>
     </div>
