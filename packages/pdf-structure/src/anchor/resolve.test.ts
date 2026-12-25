@@ -135,6 +135,27 @@ describe("a link into the same file", () => {
     });
   });
 
+  it("finds the copy that goes over the page end when the file has no list of running heads", async () => {
+    const names = "Ayo Fajemisin, Aluwani Guga, Moses Kamwela, Toivo Mabote";
+    const pages: AnchorPage[] = [
+      charsOf(names, "Editors and reviewers", "Ayo Fajemisin, Aluwani Guga,"),
+      charsOf("Journal of Rivers 13", "Moses Kamwela, Toivo Mabote"),
+    ].map((chars) => ({ chars }));
+    const { resolver } = open(pages);
+    const found = await resolver.resolve(
+      link("Aluwani Guga, Moses Kamwela,", {
+        prefix: "Ayo Fajemisin, ",
+        suffix: " Toivo Mabote",
+        endPageIndex: 1,
+        at: 0.87,
+      }),
+    );
+    expect(found).toMatchObject({
+      status: "exact",
+      place: [{ pageIndex: 0 }, { pageIndex: 1, start: 17 }],
+    });
+  });
+
   it.for([0.08, undefined])(
     "reads only the pages beside the hint, with the height %s",
     async (at) => {

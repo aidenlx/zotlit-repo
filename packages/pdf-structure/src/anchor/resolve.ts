@@ -49,13 +49,14 @@ export class PdfAnchorResolver {
 
     const isSameFile =
       hint.md5 !== undefined && hint.md5 === this.#document.md5;
+    const isOnHintedPages = (place: PdfSpan) =>
+      place[0].pageIndex === pageIndex &&
+      place.at(-1)!.pageIndex === endPageIndex;
     const found = (hit: Hit): PdfResolution => {
       const place = spanOfHit(hit, quote);
-      const isWhereItWas =
-        place[0].pageIndex === pageIndex &&
-        place.at(-1)!.pageIndex === endPageIndex;
       return {
-        status: hit.isVerbatim && isWhereItWas ? "exact" : "relocated",
+        status:
+          hit.isVerbatim && isOnHintedPages(place) ? "exact" : "relocated",
         place,
       };
     };
@@ -64,7 +65,9 @@ export class PdfAnchorResolver {
     const isFurnitureKnown = hinted.every(
       (page) => this.#pages.get(page)?.furniture !== undefined,
     );
-    if (!isFurnitureKnown && !near.some(isWhole))
+    const isAsHinted = (hit: Hit) =>
+      isWhole(hit) && isOnHintedPages(spanOfHit(hit, quote));
+    if (!isFurnitureKnown && !near.some(isAsHinted))
       near = best(quote, [
         ...near,
         ...hitsOverLines(quote, this.#run(hinted, true)),
