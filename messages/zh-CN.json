@@ -992,6 +992,8 @@
   "search_view_nothing": "没有文献符合此搜索。",
   "search_view_nothing_hint": "请检查拼写，或删去一个词或条件。",
   "search_short_word_hint": "至少输入 {letters} 个字母，才能同时找到以这些字母开头的更长的词；至少输入 {inside} 个字母，才能找到中间含有这些字母的词。也可以检查拼写，或删去一个词或条件。",
+  "search_short_word_hint_inside": "至少输入 {letters} 个字母，才能同时找到含有这些字母的更长的词。也可以检查拼写，或删去一个词或条件。",
+  "search_short_word_hint_hyphen": "连字符后至少输入 {letters} 个字母，才能同时找到更长的词。也可以检查拼写，或删去一个词或条件。",
   "search_view_search_all_kinds": "搜索所有类型",
   "search_view_help_intro": "在 Zotero 文库的标题、标注和摘要中查找词语。",
   "search_view_help_intro_pdfs": "在 Zotero 文库的标题、标注、摘要和 PDF 正文中查找词语。",

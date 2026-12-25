@@ -203,6 +203,33 @@ describe("listShown and fieldLine", () => {
   });
 });
 
+it("says that the library downloads before all else, and speaks no count of it", () => {
+  const { ask } = shown();
+  const download = { text: "40 of 900", syncing: true };
+  const said = (state: SearchViewState) => [
+    fieldLine(state, download),
+    liveStatus(state, false, true),
+  ];
+  const downloading = [
+    { _tag: "Downloading", download },
+    { _tag: "Downloading" },
+  ];
+  expect({
+    "empty field": said({ _tag: "Empty" }),
+    "first read": said({ _tag: "Asking", ask, shown: null }),
+    "failed read": said({
+      _tag: "Unread",
+      ask,
+      code: "database-error",
+      shown: null,
+    }),
+  }).toEqual({
+    "empty field": downloading,
+    "first read": downloading,
+    "failed read": downloading,
+  });
+});
+
 describe("an answer with no paper", () => {
   it("claims nothing for an unfinished value, and until the answer to the text that finishes it", () => {
     const askTyped = (marked: string) =>
