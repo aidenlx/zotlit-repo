@@ -244,7 +244,7 @@ export const layerAttachmentImport: Layer.Layer<
             ],
           })).pipe(Effect.andThen(Queue.offer(nudges, undefined)));
 
-    const loaded = yield* startAfterGraph(
+    const { wait: loaded } = yield* startAfterGraph(
       Effect.gen(function* () {
         const folders = yield* loadApprovedFolders.pipe(
           Effect.catch((error) =>

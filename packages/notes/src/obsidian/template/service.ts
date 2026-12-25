@@ -2696,7 +2696,7 @@ export const layerTemplate = Layer.effect(
         }).pipe(Effect.ensuring(Effect.sync(() => engine.intakeHandled()))),
       )
       .pipe(Effect.forkScoped({ startImmediately: true }));
-    const compiled = yield* startAfterGraph(
+    const { wait: compiled } = yield* startAfterGraph(
       Effect.gen(function* () {
         yield* Effect.gen(function* () {
           yield* forkEach(vault.changes, intake.callback("vault"));

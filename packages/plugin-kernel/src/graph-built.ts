@@ -1,6 +1,18 @@
-import { Context, Deferred, Effect, Layer, Scope } from "effect";
+import type { Cause, Stream } from "effect";
+import {
+  Context,
+  Deferred,
+  Effect,
+  Exit,
+  Layer,
+  Option,
+  PubSub,
+  Scope,
+  SubscriptionRef,
+} from "effect";
 
 import { scheduleBrowserTask } from "./browser-scheduler.ts";
+import { isScopeClosed } from "./effect-scope.ts";
 
 export class GraphBuilt extends Context.Service<
   GraphBuilt,
@@ -52,48 +64,123 @@ export function makeGraphBuilt(): {
   };
 }
 
+export type SettledOutcome<A, E = never> =
+  | { readonly state: "ready"; readonly value: A }
+  | { readonly state: "failed"; readonly cause: Cause.Cause<E> };
+
+export type DeferredOutcome<A, E = never> =
+  | { readonly state: "waiting" }
+  | { readonly state: "running" }
+  | SettledOutcome<A, E>;
+
+/** What a service gives its readers for a value that it loads after the start. */
+export interface DeferredLoad<A, E = never> {
+  /** The state now. This read never suspends. */
+  readonly outcome: Effect.Effect<DeferredOutcome<A, E>>;
+  readonly changes: Stream.Stream<DeferredOutcome<A, E>>;
+  /**
+   * Starts work that still waits, and gives its value. It is a synchronous read
+   * of a settled load, and it interrupts after the layer has closed.
+   */
+  readonly wait: Effect.Effect<A, E>;
+}
+
+/** The side of a load that only the service that owns it holds. */
+export interface OwnedLoad<A, E = never> extends DeferredLoad<A, E> {
+  /** Makes a settled load ready with the value that `next` gives, if it gives one. */
+  replace<E2, R2>(
+    next: (
+      now: SettledOutcome<A, E>,
+    ) => Effect.Effect<Option.Option<A>, E2, R2>,
+  ): Effect.Effect<void, E2, R2>;
+}
+
 const launchAfterGraph = Effect.fnUntraced(function* <A, E, R>(
   work: Effect.Effect<A, E, R>,
-) {
+): Effect.fn.Return<OwnedLoad<A, E>, never, GraphBuilt | Scope.Scope | R> {
   const graph = yield* GraphBuilt;
   const scope = yield* Scope.Scope;
   const context = yield* Effect.context<R>();
-  const outcome = yield* Deferred.make<A, E>();
-  let started = false;
-  const start = Effect.suspend(() => {
-    if (started) return Effect.void;
-    started = true;
-    return work.pipe(
-      Effect.provideContext(context),
-      Effect.onExit((exit) => Deferred.done(outcome, exit)),
-      Effect.forkIn(scope, { startImmediately: true }),
-      Effect.asVoid,
-    );
+  const outcome = yield* SubscriptionRef.make<DeferredOutcome<A, E>>({
+    state: "waiting",
+  });
+  yield* Effect.addFinalizer(() => PubSub.shutdown(outcome.pubsub));
+  const settled = yield* Deferred.make<void>();
+  const settle = (exit: Exit.Exit<A, E>) =>
+    (isScopeClosed(scope)
+      ? Effect.void
+      : SubscriptionRef.set(
+          outcome,
+          Exit.match(exit, {
+            onSuccess: (value) => ({ state: "ready" as const, value }),
+            onFailure: (cause) => ({ state: "failed" as const, cause }),
+          }),
+        )
+    ).pipe(Effect.andThen(Deferred.succeed(settled, undefined)));
+  const start = SubscriptionRef.modify(outcome, (now) =>
+    now.state === "waiting"
+      ? [true, { state: "running" as const }]
+      : [false, now],
+  ).pipe(
+    Effect.flatMap((mine) =>
+      mine
+        ? work.pipe(
+            Effect.provideContext(context),
+            Effect.onExit((exit) => settle(exit)),
+            Effect.forkIn(scope, { startImmediately: true }),
+            Effect.asVoid,
+          )
+        : Effect.void,
+    ),
+    Effect.uninterruptible,
+  );
+  const wait: Effect.Effect<A, E> = Effect.suspend(() => {
+    if (isScopeClosed(scope)) return Effect.interrupt;
+    const now = SubscriptionRef.getUnsafe(outcome);
+    switch (now.state) {
+      case "waiting":
+        return Effect.andThen(start, wait);
+      case "running":
+        return Effect.andThen(Deferred.await(settled), wait);
+      case "ready":
+        return Effect.succeed(now.value);
+      case "failed":
+        return Effect.failCause(now.cause);
+    }
   });
   yield* Effect.andThen(graph.started, start).pipe(
     Effect.forkIn(scope, { startImmediately: true }),
   );
-  return { graph, outcome, start };
+  return {
+    outcome: SubscriptionRef.get(outcome),
+    changes: SubscriptionRef.changes(outcome),
+    wait,
+    replace: (next) =>
+      SubscriptionRef.updateSomeEffect(outcome, (now) =>
+        now.state === "waiting" || now.state === "running"
+          ? Effect.succeedNone
+          : Effect.map(
+              next(now),
+              Option.map((value) => ({ state: "ready" as const, value })),
+            ),
+      ),
+  };
 });
 
 /**
  * Start-up work of a layer that nothing reads while the graph builds. It runs
  * once, in the layer's scope: in the first task after the plugin has started,
- * or at the first read of the returned outcome if that comes first. The outcome
- * is a synchronous read once the work has finished, and GraphBuilt.outcomesReady
- * waits for it.
+ * or at the first wait for it if that comes first.
  */
 export const startAfterGraph = Effect.fnUntraced(function* <A, E, R>(
   work: Effect.Effect<A, E, R>,
-): Effect.fn.Return<Effect.Effect<A, E>, never, GraphBuilt | Scope.Scope | R> {
-  const { graph, outcome, start } = yield* launchAfterGraph(work);
-  graph.track(Effect.asVoid(Effect.exit(Deferred.await(outcome))));
-  return yield* Effect.succeed(
-    start.pipe(Effect.andThen(Deferred.await(outcome))),
-  );
+): Effect.fn.Return<OwnedLoad<A, E>, never, GraphBuilt | Scope.Scope | R> {
+  const load = yield* launchAfterGraph(work);
+  (yield* GraphBuilt).track(Effect.asVoid(Effect.exit(load.wait)));
+  return load;
 });
 
-/** Start-up work that nothing reads: GraphBuilt.outcomesReady does not wait for it. */
+/** Start-up work that nothing reads. */
 export const forkAfterGraph = <A, E, R>(work: Effect.Effect<A, E, R>) =>
   Effect.asVoid(launchAfterGraph(work));
 

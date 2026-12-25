@@ -222,10 +222,7 @@ it.effect("adds the settings tab while one deferred load never ends", () =>
   Effect.scoped(
     Effect.gen(function* () {
       const graph = makeGraphBuilt();
-      yield* startAfterGraph(Effect.never).pipe(
-        Effect.provide(graph.layer),
-        Effect.asVoid,
-      );
+      yield* startAfterGraph(Effect.never).pipe(Effect.provide(graph.layer));
       const { added } = yield* tabLayerWith(graph.layer);
       graph.settle();
       yield* TestClock.withLive(Effect.sleep("10 millis"));

@@ -1735,7 +1735,7 @@ export const layerProfile = (profileRevision: ProfileRevision) =>
               }),
         ),
       );
-      const scanned = yield* startAfterGraph(
+      const { wait: scanned } = yield* startAfterGraph(
         Effect.gen(function* () {
           yield* template.compiled;
           yield* scan;
