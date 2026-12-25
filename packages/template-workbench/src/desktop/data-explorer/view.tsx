@@ -43,7 +43,7 @@ import { parseIndexedKey } from "@zotlit/zotero-types/keys";
 
 import { makeExportTemplateDataCommand } from "./atoms.ts";
 import { Explorer } from "./Explorer.tsx";
-import { exportTarget } from "./export-file.ts";
+import { exportTarget, exportTargetLabel } from "./export-file.ts";
 import type { ExplorerSession, ExplorerState } from "./model.ts";
 import {
   allSectionsCollapsed,
@@ -365,10 +365,7 @@ export class TemplateDataExplorerView extends ItemView {
       canExport: () => this.#exportTarget() !== null,
       onExport: () => this.#export(),
       exportLabel: () =>
-        this.#state().root === "annotation" &&
-        this.#exportTarget()?.root === "note"
-          ? m.template_data_explorer_export_selected_paper()
-          : m.template_data_explorer_menu_export_json(),
+        exportTargetLabel(this.#state().root, this.#exportTarget()),
       copyTarget: () => {
         const target = this.#exportTarget();
         return target

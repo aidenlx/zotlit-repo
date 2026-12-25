@@ -29,7 +29,6 @@ const PROFILE_FIELDS: readonly string[] = [
   "description",
   "version",
   "author",
-  "sampleItemType",
   "language",
 ];
 

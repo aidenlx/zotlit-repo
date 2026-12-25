@@ -10,6 +10,7 @@ export type RenderDiagnosticCode =
   | "citation-style-error"
   | "contract-version-mismatch"
   | "invalid-profile"
+  | "javascript-templates-off"
   | "liquid-syntax-error"
   | "missing-partial"
   | "property-append-conflict"
