@@ -60,6 +60,12 @@ export const PRODUCTS = {
     plugin: "resources",
     publish: true,
   },
+  pandoc: {
+    app: "apps/pandoc-pack",
+    tagPrefix: "pandoc-",
+    plugin: "pandoc",
+    publish: false,
+  },
 } as const satisfies Record<
   string,
   {
@@ -71,6 +77,14 @@ export const PRODUCTS = {
 >;
 
 export type Product = keyof typeof PRODUCTS;
+
+/** The pack products, by their name in a sentence. A release with ZotLit takes each on ZotLit's line. */
+export const PACKS = {
+  resources: "Resource Pack",
+  pandoc: "Pandoc Pack",
+} as const satisfies Partial<Record<Product, string>>;
+
+export type PackProduct = keyof typeof PACKS;
 
 export function releaseTag(product: Product, version: string): string {
   return `${PRODUCTS[product].tagPrefix}${version}`;
