@@ -26,10 +26,11 @@ export type Presence = ReaderKind | "request";
  * What a writer does next, when it waits for those that were in when it asked.
  * They finish first, with the gate open: a started search borrows again inside
  * its borrow, and a closed gate would stop both. A build step then runs beside
- * a later reader. An exclusive step needs an empty replica: it closes the gate,
- * but not on a later window-paced reader, which can stay long. It holds back
- * new readers of that kind only, so that they cannot follow each other without
- * end.
+ * a later reader, and beside each window-paced one, because a batch of notes
+ * keeps one Snapshot until it ends. An exclusive step needs an empty replica: it
+ * closes the gate, but not on a later window-paced reader, which can stay long.
+ * It holds back new readers of that kind only, so that they cannot follow each
+ * other without end.
  */
 export function nextTurn(
   present: ReadonlyMap<number, Presence>,
@@ -194,8 +195,9 @@ export const makeReadGate = Effect.gen(function* () {
     buildTurn: Effect.gen(function* () {
       // One yield to the host: a message that came during the last step is still in the queue of the Worker, where no count can see it.
       yield* Effect.yieldNow;
-      if (present.size === 0) return;
-      yield* askFor(() => true);
+      const counted = (presence: Presence) => presence !== "window-paced";
+      if (![...present.values()].some(counted)) return;
+      yield* askFor(counted);
       // The last reader wakes this fiber before its answer goes out.
       yield* Effect.yieldNow;
     }),
