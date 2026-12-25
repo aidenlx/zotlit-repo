@@ -1,4 +1,4 @@
-/** The version of the code in `main.js`, which a development build derives anew for its manifest. */
+/** The version compiled into `main.js`. A development build writes a derived version into its manifest. */
 export interface PluginBuild {
   readonly version: string;
   readonly development: boolean;
