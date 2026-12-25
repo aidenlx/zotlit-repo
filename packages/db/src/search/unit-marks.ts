@@ -1,5 +1,6 @@
 import type { ZoteroDatabase } from "#client/database.ts";
 
+import { isUnspaced } from "@zotlit/shared/text-norm";
 import type { Sql } from "@zotlit/sqlite";
 import { sql } from "@zotlit/sqlite";
 
@@ -215,17 +216,10 @@ const inTagWithASpace = (text: string, at: number) =>
 const isSpaceOutsideTags = (text: string, at: number) =>
   SPACE.test(text[at]!) && !inTagWithASpace(text, at);
 
-const isHanKanaOrHangulSyllable = (code: number) =>
-  (code >= 0x3400 && code <= 0x4dbf) ||
-  (code >= 0x4e00 && code <= 0x9fff) ||
-  (code >= 0x3041 && code <= 0x3096) ||
-  (code >= 0x30a1 && code <= 0x30fa) ||
-  (code >= 0xac00 && code <= 0xd7a3);
-
 const isTokenBoundary = (text: string, at: number) =>
   isSpaceOutsideTags(text, at - 1) ||
   isSpaceOutsideTags(text, at) ||
-  isHanKanaOrHangulSyllable(text.charCodeAt(at));
+  isUnspaced(text.codePointAt(at)!);
 
 export function tokenSpans(
   text: string,

@@ -341,6 +341,61 @@ describe.skipIf(skip)("text ranges", () => {
   );
 });
 
+const printedLines = (...lines: string[]): ZoteroChar[] =>
+  lines.flatMap((text, row) =>
+    Array.from(text, (c, at) => {
+      const [x, y] = [72 + at * 10, 700 - row * 14];
+      return {
+        c,
+        u: c,
+        rect: [x, y, x + 10, y + 10] as const,
+        fontSize: 10,
+        fontName: "Song",
+        rotation: 0,
+        baseline: y + 2,
+      };
+    }),
+  );
+
+describe.skipIf(skip)("the text of wrapped lines", () => {
+  it.each([
+    {
+      language: "Chinese",
+      lines: ["河流保存着土地的记", "忆并把它带到大海里"],
+      theirText: "河流保存着土地的记 忆并把它带到大海里",
+      ourText: "河流保存着土地的记忆并把它带到大海里",
+    },
+    {
+      language: "Korean",
+      lines: ["강은땅의기억을", "바다로가져간다"],
+      theirText: "강은땅의기억을 바다로가져간다",
+      ourText: "강은땅의기억을 바다로가져간다",
+    },
+  ])(
+    "has Zotero's rectangles, and its space only where $language has one",
+    async ({ lines, theirText, ourText }) => {
+      const zotero = (await import(
+        /* @vite-ignore */ join(checkout, "reader/src/pdf/selection.js")
+      )) as ZoteroSelection;
+      const { chars } = structureChars(
+        0,
+        [0, 0, 612, 792],
+        printedLines(...lines),
+      );
+      const theirs = zotero.extractRange({
+        chars,
+        pageIndex: 0,
+        anchor: 0,
+        head: chars.length,
+      })!;
+      const ours = textRange(chars, 0, chars.length);
+
+      expect(ours.rects).toEqual(theirs.position.rects);
+      expect([theirs.text, ours.text]).toEqual([theirText, ourText]);
+    },
+  );
+});
+
 describe.skipIf(skip)("the annotation of a selection between two ends", () => {
   it.each(withTextLayer())(
     "has Zotero's text, rectangles and Sort Index on %s",

@@ -117,6 +117,12 @@ describe("a paper that cites by numbers", () => {
       ],
       expected: ["3", "3–5"],
     },
+    {
+      what: "with raised numbers, after a Japanese and a Thai word",
+      label: (number: number) => `${number}.`,
+      text: ["แม่น้ำ^3^ Stones move.^4,5^", "湖のデータセンター^3^。"],
+      expected: ["3", "3"],
+    },
   ])("finds the markers $what", ({ label, text, expected }) => {
     expect(markers([text, numbered(label)])).toEqual(expected);
   });
@@ -314,5 +320,18 @@ it("tells most where it cites the reference with the fewest others", () => {
   const reference = { pageIndex: 1, start, end: start + TITLE.length };
   expect(tellingMention(mentionsOf(paper, reference, RIVERS))?.text).toContain(
     "sand keeps time",
+  );
+});
+
+it("tells about a paper with a sentence in Thai, not with the cell of a table", () => {
+  const printed = pagesPrinted(
+    ["Table 1 Lakes [1, 2].", "Marsh [3] Yes.", "แม่น้ำเก็บความทรงจำของแผ่นดิน [3]"],
+    numbered((number) => `[${number}]`),
+  );
+  const paper = paperText(printed);
+  const start = paper.text.indexOf(TITLE) - paper.pageStarts[1]!;
+  const reference = { pageIndex: 1, start, end: start + TITLE.length };
+  expect(tellingMention(mentionsOf(paper, reference, RIVERS))?.text).toContain(
+    "แม่น้ำ",
   );
 });

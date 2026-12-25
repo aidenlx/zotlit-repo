@@ -320,6 +320,7 @@ describe("the word under a finger", () => {
     },
     { language: "Japanese", text: "東京都で研究を行う", at: 4, wanted: "研究" },
     { language: "Korean", text: "한국어 문장", at: 1, wanted: "한국어" },
+    { language: "Thai", text: "ภาษาไทยง่าย", at: 5, wanted: "ไทย" },
   ])("is a dictionary word in $language", ({ text, at, wanted }) => {
     expect(word(line(text), at)).toBe(wanted);
   });
@@ -345,5 +346,10 @@ describe("the word under a finger", () => {
     const text = [...line("我们研", { y: 12 }), ...line("究方法")];
     expect(word(text, 2)).toBe("研究");
     expect(word(text, 3)).toBe("研究");
+  });
+
+  it("goes over a line end after the long vowel mark of a Japanese word", () => {
+    const text = [...line("コンピュー", { y: 12 }), ...line("ター")];
+    expect(word(text, 0)).toBe("コンピューター");
   });
 });

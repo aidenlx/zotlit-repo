@@ -34,6 +34,7 @@
     "./retry-delay": "./src/retry-delay.ts",
     "./search-fold": "./src/search-fold.ts",
     "./search-string": "./src/search-string.ts",
+    "./text-norm": "./src/text-norm.ts",
     "./worker-memory": "./src/worker-memory.ts",
     "./sorted-runs": "./src/sorted-runs.ts",
     "./storage-usage": "./src/storage-usage.ts",

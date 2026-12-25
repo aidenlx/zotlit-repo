@@ -4,6 +4,7 @@ import { describe, expect, it } from "vitest";
 
 import {
   adjustRange,
+  annotatableText,
   offsetsByRects,
   placeText,
   rectRotation,
@@ -96,6 +97,33 @@ describe("a range of Structured Characters", () => {
   it("puts a space at a line end and after a word", () => {
     expect(textRange(chars, 0, 16).text).toBe("the quick brown fox");
   });
+
+  it.for([
+    ["Chinese", "河流", "水", "河流水"],
+    ["Japanese, with a space after the line", "川と、 ", "水", "川と、水"],
+    ["Korean", "강과", "물", "강과 물"],
+    ["Chinese and an English word", "河流", "River", "河流 River"],
+  ] as const)("joins the lines of %s", ([, first, second, text]) => {
+    const { chars } = page(0, line(first), line(second, { y: 690 }));
+    expect(textRange(chars, 0, chars.length).text).toBe(text);
+  });
+
+  it.for([
+    ["a wrapped Chinese line", "河流", "水", "Song", "河流水"],
+    ["a Chinese heading", "河流", "水", "Hei", "河流 水"],
+    ["a wrapped English line", "the river", "bank", "Song", "the river  bank"],
+  ] as const)(
+    "joins the lines at a paragraph end that is %s",
+    ([, first, second, fontName, text]) => {
+      const last = { paragraphBreakAfter: true, fontName };
+      const { chars } = page(
+        0,
+        line(first, { last }),
+        line(second, { y: 690 }).map((char) => ({ ...char, fontName: "Song" })),
+      );
+      expect(textRange(chars, 0, chars.length).text).toBe(text);
+    },
+  );
 
   it("reads the same range from either end", () => {
     expect(textRange(chars, 13, 3)).toEqual(textRange(chars, 3, 13));
@@ -983,6 +1011,22 @@ describe("a highlight's range stepped by one end", () => {
         nextPageRects: [[100, 699, 105, 709]],
         text: "of one s",
       });
+    });
+
+    it("has no space between two pages of Chinese", () => {
+      const chinese = pagesOf(page(0, line("河流")), page(1, line("水")));
+      const position = { pageIndex: 0, rects: [[100, 699, 110, 709]] as const };
+      expect(
+        adjustRange({ position, end: "end", step: "right" }, chinese)?.text,
+      ).toBe("河流水");
+      expect(
+        annotatableText(
+          [0, 1].map((pageIndex) => {
+            const { chars } = chinese.get(pageIndex)!;
+            return { pageIndex, ...textRange(chars, 0, chars.length) };
+          }),
+        )?.selected.text,
+      ).toBe("河流水");
     });
 
     it("loses the next page's rects when the end steps back onto the first page", () => {

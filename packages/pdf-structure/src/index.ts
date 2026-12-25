@@ -37,6 +37,7 @@ export type {
 } from "#text-selection.ts";
 export {
   annotatableText,
+  joinLines,
   layerRange,
   readableChars,
   textRange,

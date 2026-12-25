@@ -4,8 +4,10 @@ import type {
   PdfReader,
   ReaderExtension,
 } from "#/core/index.ts";
+import type { TextContent } from "#/pdfjs.ts";
 import type { TestHost } from "#test/host.ts";
 
+import { annotatedText } from "#/core/annotations/annotations.ts";
 import { builtInItems } from "#/core/menus/menus.ts";
 import { testHost } from "#test/host.ts";
 import {
@@ -46,6 +48,7 @@ export interface MenusReport {
     readonly optionClosed: boolean;
   };
   readonly titled: readonly string[];
+  readonly highlights: readonly (string | null)[];
   readonly offered: {
     readonly before: boolean;
     readonly pages: readonly string[];
@@ -126,7 +129,7 @@ async function showPage(reader: PdfReader, pageIndex: number) {
 
 async function chromeMenus(
   engine: PdfEngine,
-): Promise<Omit<MenusReport, "titled" | "offered">> {
+): Promise<Omit<MenusReport, "titled" | "highlights" | "offered">> {
   const targets: ContextTarget[] = [];
   const extension: ReaderExtension<null> = {
     id: "probe",
@@ -389,12 +392,51 @@ function titled(): MenusReport["titled"] {
   });
 }
 
+function highlightOf(lines: readonly [string, string]): Promise<string | null> {
+  const [left, right] = [100, 120];
+  const items = lines.map((line, row) => ({
+    chars: Array.from(line, (u, at) => ({
+      u,
+      rect: [
+        left + at * 10,
+        700 - row * 20,
+        left + at * 10 + 10,
+        710 - row * 20,
+      ],
+      fontSize: 10,
+    })),
+  }));
+  return annotatedText(
+    { textContent: () => Promise.resolve({ items } as TextContent) },
+    0,
+    {
+      id: "9R",
+      subtype: "Highlight",
+      rect: [left, 680, right, 710],
+      quadPoints: [710, 690].flatMap((top) => [
+        left,
+        top,
+        right,
+        top,
+        left,
+        top - 10,
+        right,
+        top - 10,
+      ]),
+    },
+  );
+}
+
 export async function run(): Promise<MenusReport> {
   installStyles();
   using engine = testEngine();
   return {
     ...(await chromeMenus(engine)),
     titled: titled(),
+    highlights: await Promise.all([
+      highlightOf(["河流", "记忆"]),
+      highlightOf(["강과", "물이"]),
+    ]),
     offered: await offered(engine),
   };
 }

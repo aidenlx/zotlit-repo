@@ -1,7 +1,7 @@
 import type { ZoteroDatabase } from "#client/database.ts";
 
-import { regex } from "@zotlit/config/regex";
 import type { SearchGroup } from "@zotlit/shared/search-string";
+import { isUnspaced } from "@zotlit/shared/text-norm";
 import { sql } from "@zotlit/sqlite";
 
 import type { HitCondition } from "./hit-condition.ts";
@@ -23,7 +23,6 @@ import {
   UNIT_TERMS,
 } from "./unit-limits.ts";
 import { UNIT_INDEX_VERSION } from "./units.ts";
-import { UNSPACED } from "./unspaced.ts";
 
 export type UnitKind = "annotation" | "abstract" | "note";
 
@@ -114,8 +113,6 @@ const SHORT_LATIN_WORD = /^\p{scx=Latin}{1,2}$/u;
 export const isBroadWord = (tokens: readonly SearchToken[]): boolean =>
   tokens.length === 1 && SHORT_LATIN_WORD.test(tokens[0]![0]);
 
-const UNSPACED_TOKEN = regex.as(`^[${UNSPACED}]`, "u");
-
 export function unitQuery(
   groups: readonly SearchGroup<UnitTerm>[],
   tokens: readonly (readonly SearchToken[])[],
@@ -157,7 +154,7 @@ export function unitQuery(
       short:
         word &&
         characters < (tokens.length === 1 ? lengths.inside : lengths.start) &&
-        !UNSPACED_TOKEN.test(last),
+        !isUnspaced(last.codePointAt(0)!),
       long: phrase.tokens.length < tokens.length,
     };
   });

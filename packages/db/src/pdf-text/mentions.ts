@@ -1,6 +1,9 @@
 import type { CitableItem } from "#queries/citable-items.ts";
 import type { UnitRange } from "#search/unit-search.ts";
 
+import { regex } from "@zotlit/config/regex";
+import { UNSPACED } from "@zotlit/shared/text-norm";
+
 import { authorYearMarkers } from "./author-year-marker.ts";
 import type { Citation } from "./match-citations.ts";
 import { numberMarkers } from "./number-marker.ts";
@@ -133,8 +136,7 @@ export function mentionsOf(
 
 const WORD = /\p{L}[\p{L}'’-]*/gu;
 const SMALL_WORD = /^\p{Ll}/u;
-const UNSPACED_LETTER =
-  /[\p{sc=Han}\p{sc=Hangul}\p{sc=Hiragana}\p{sc=Katakana}]/gu;
+const UNSPACED_LETTER = regex.as(`[${UNSPACED}]`, "gu");
 
 /** A cell of a table and a list of names have few small words. */
 function isProse({ text }: Mention): boolean {

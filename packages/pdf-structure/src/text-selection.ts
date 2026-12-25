@@ -8,6 +8,8 @@
 import type { Rect, StructuredChar, StructuredPage } from "#chars.ts";
 import type { PdfRectsPosition } from "#sort-index.ts";
 
+import { lineJoin } from "@zotlit/shared/text-norm";
+
 import { POSITION_DECIMALS } from "#sort-index.ts";
 import {
   alignTextUnits,
@@ -110,14 +112,31 @@ function rectsFromChars(chars: readonly StructuredChar[]): Rect[] {
 
 function textFromChars(chars: readonly StructuredChar[]): string {
   const text: string[] = [];
+  let lineEnd: StructuredChar | null = null;
   for (const char of chars) {
     if (char.ignorable) continue;
+    if (lineEnd) text.push(spaceOver(lineEnd, char));
     text.push(char.c);
-    if (char.spaceAfter || char.lineBreakAfter) text.push(" ");
-    if (char.paragraphBreakAfter) text.push(" ");
+    lineEnd = char.lineBreakAfter ? char : null;
+    if (!lineEnd && char.spaceAfter) text.push(" ");
   }
   return text.join("").trim();
 }
+
+/** Zotero has one space for a line end and two for a paragraph end, in each script. */
+function spaceOver(lineEnd: StructuredChar, next: StructuredChar): string {
+  const space = lineJoin(lineEnd.c, next.c);
+  if (!lineEnd.paragraphBreakAfter) return space;
+  // structure.js also ends a paragraph at many wrapped lines of Chinese and Japanese, so only a change of font counts as an end here.
+  return space === "" && lineEnd.fontName === next.fontName ? "" : `${space} `;
+}
+
+export const joinLines = (texts: readonly string[]): string =>
+  texts
+    .map((text, at) =>
+      at === 0 ? text : lineJoin(texts[at - 1]!, text) + text,
+    )
+    .join("");
 
 export function textRange(
   chars: readonly StructuredChar[],
@@ -503,7 +522,7 @@ export function annotatableText(
       pageIndex: first.pageIndex,
       rects: [...first.rects],
       ...(next && { nextPageRects: [...next.rects] }),
-      text: next ? `${first.text} ${next.text}` : first.text,
+      text: joinLines(next ? [first.text, next.text] : [first.text]),
     },
     trimmed: placed.length > (next ? 2 : 1),
   };
@@ -764,7 +783,7 @@ export function adjustRange(
         nextPageRects: stored?.nextPageRects
           ? [...stored.nextPageRects]
           : spill.rects,
-        text: `${onPage.text} ${spill.text}`,
+        text: joinLines([onPage.text, spill.text]),
       }
     : { pageIndex, rects: stored?.rects ?? onPage.rects, text: onPage.text };
 }

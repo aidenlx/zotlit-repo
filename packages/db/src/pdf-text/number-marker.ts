@@ -1,4 +1,5 @@
 import { regex } from "@zotlit/config/regex";
+import { UNSPACED } from "@zotlit/shared/text-norm";
 
 import type { PaperLine, PaperText } from "./paper-text.ts";
 import { lineIndexAt } from "./paper-text.ts";
@@ -107,8 +108,10 @@ const RAISED_LIST = regex.as(`^\\d{1,3}(?:(?:[\\s,]|${DASH})+\\d{1,3})*`, "u");
 const UNIT =
   /(?:^|[\s\d/·(])(?:[ckmnµμ]?m|km|ha|ft|in|s|kg|kcal|[RrRχxXNn])\s*$/u;
 const VARIABLE = /(?:^|[^\p{L}\d'’])[\p{sc=Latin}\p{sc=Greek}]$/u;
-const WORD =
-  /(?:^|[\s(“"‘[/‐–—-])[\p{sc=Latin}\p{sc=Han}\p{sc=Hiragana}\p{sc=Katakana}\p{sc=Hangul}'’]{2,}[)\].,;:”’"%]*$/u;
+const WORD = regex.as(
+  `(?:^|[\\s(“"‘[/‐–—-])[\\p{sc=Latin}${UNSPACED}'’]{2,}[)\\].,;:”’"%]*$`,
+  "u",
+);
 
 /** "10 m²", "x²" and "10³" */
 const isPower = (before: string, number: number): boolean =>
