@@ -319,7 +319,6 @@ export function unitWindowRanks(
   return { more: rows.length > window, ranks: rows.slice(0, window) };
 }
 
-/** The items of the papers that have a unit. */
 export function unitsOfPapers(
   db: ZoteroDatabase,
   paperIDs: readonly number[],
@@ -352,7 +351,6 @@ interface UnitScope {
   readonly hit: HitCondition | null;
 }
 
-/** The caller defines `s` in a `with` clause: the units to read, with the columns itemID, kind, key and libraryID. */
 const visibleUnits = (hit: HitCondition | null) =>
   sql`select s.kind, s.key, s.itemID, a.itemID as attachmentID, p.itemID as parentItemID, s.libraryID, i.dateModified as modified
     from s cross join items as i on i.itemID = s.itemID and i.key = s.key and i.libraryID = s.libraryID

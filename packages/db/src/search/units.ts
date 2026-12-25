@@ -67,7 +67,6 @@ const typeIDOf = (name: ChildItemType) =>
 const sources = (source: Sql) =>
   sql`with s(itemID) as not materialized ${source}`;
 
-/** An item gives one unit at most, by its type, and the unit has the ID of the item. A search reads the largest IDs first, so an ID from the order of the writes would give another answer after a sync than after a build. */
 const unitRows = (within: Within) =>
   sql`select i.itemID, 'annotation', ${paperOfAnnotation}, i.libraryID, i.key
     from s cross join items as i on i.itemID = s.itemID
@@ -208,7 +207,6 @@ export function restartUnitBuild(db: ZoteroDatabase): void {
   writeUnitIndexValues(db, { cursor: 0 });
 }
 
-/** Give the source in the order of the item IDs (`unitText`). */
 export function writeUnits(db: ZoteroDatabase, sourceIDs: Sql): void {
   rewriteUnits(db, sourceIDs, { within: owned, work: "sync" });
   db.run(sql`${sources(sourceIDs)} update unitIndexUnits

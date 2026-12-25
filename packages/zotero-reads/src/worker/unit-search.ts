@@ -79,7 +79,6 @@ const SET_PAPERS_PER_TURN = 100;
 
 const SET_UNITS_PER_TURN = 5000;
 
-/** The span of the item IDs of one turn: SQLite also reads the matches of other papers between them. A prefix costs the same in each turn, so it gets fewer turns. */
 const SET_UNIT_SPAN = 80_000;
 const SET_PREFIX_UNIT_SPAN = 160_000;
 
