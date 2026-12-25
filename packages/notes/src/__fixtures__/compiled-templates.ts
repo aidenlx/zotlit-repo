@@ -19,6 +19,5 @@ export const compiledTemplates = (
   ...found,
 });
 
-/** The load of a Template service that has compiled. */
 export const templatesReady = (found?: Partial<CompiledTemplates>) =>
   fixedLoad({ state: "ready", value: compiledTemplates(found) });

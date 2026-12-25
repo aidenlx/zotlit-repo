@@ -12,7 +12,6 @@ import type { LiteratureNoteProfile, ProfileRegistry } from "./service.ts";
 import { Profile } from "./service.ts";
 import { profileSettings } from "./settings.ts";
 
-/** The Profiles of the vault, and null until they are read. */
 export const profileRegistryAtom = held(
   Stream.unwrap(
     Effect.map(Profile, (service) =>

@@ -47,7 +47,7 @@ export function layerSettingTab(
         }).pipe(Stream.debounce(REBUILD_SETTLE)),
       );
       // Obsidian builds every row when it adds the tab, so this waits for the
-      // start. A row whose value still loads says so and is drawn again later.
+      // start.
       yield* forkAfterGraph(
         Effect.gen(function* () {
           const tab = yield* host.addSettingTab(

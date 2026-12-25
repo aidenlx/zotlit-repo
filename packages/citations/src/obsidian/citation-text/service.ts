@@ -762,14 +762,10 @@ function profilePresentationFailuresEqual(
   next: DocumentCitations["presentationFailure"],
 ): boolean {
   if (prev === undefined || next === undefined) return prev === next;
-  if (prev.kind === "profiles-failed" || next.kind === "profiles-failed")
-    return (
-      prev.kind === next.kind &&
-      prev.kind === "profiles-failed" &&
-      next.kind === "profiles-failed" &&
-      prev.reason === next.reason
-    );
+  if (prev.kind === "profiles-failed")
+    return next.kind === "profiles-failed" && prev.reason === next.reason;
   return (
+    next.kind === "unusable" &&
     prev.target === next.target &&
     prev.diagnostic.code === next.diagnostic.code &&
     prev.diagnostic.hint === next.diagnostic.hint &&

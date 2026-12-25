@@ -21,7 +21,7 @@ import { PopoverStatus } from "./status.tsx";
 import { AmbiguousCandidates } from "#obsidian/citation-index/ambiguous-candidates.tsx";
 import {
   noteProfileFailureText,
-  switchableNote,
+  profileSwitchPath,
 } from "#obsidian/pandoc/document-presentation.ts";
 import { InlineContent } from "#obsidian/pandoc/inline-content.tsx";
 
@@ -77,7 +77,7 @@ function ProfileFailure({
   failure: NoteProfileFailure;
   actions: CitationPopoverActions;
 }) {
-  const note = switchableNote(failure);
+  const note = profileSwitchPath(failure);
   return (
     <div
       className={cn(blockClass(), "zt:text-destructive")}

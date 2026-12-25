@@ -238,6 +238,7 @@ export interface ProfileReader {
   profileOf(file?: TFile): NoteProfile;
   readonly changed: Stream.Stream<void>;
 }
+
 const log = (message: string, fields: Record<string, unknown>) =>
   Effect.logDebug(message).pipe(
     Effect.annotateLogs(fields),
@@ -337,8 +338,8 @@ const scanProfiles = Effect.fn("Profile.scan")(function* (
     {
       profiles: profiles.length,
       diagnostics: diagnostics.length,
-      defaultDocument: defaultDocument,
-      defaultExcluded: defaultExcluded,
+      defaultDocument,
+      defaultExcluded,
     },
   );
   const saved = yield* settings.current;
@@ -1495,14 +1496,12 @@ export class ProfileDocumentMissingError extends Schema.TaggedError<
   message: Schema.String,
 }) {}
 
-/** The Profiles that one scan of the compiled templates found. */
 export interface ProfileRegistry {
   readonly profiles: readonly LiteratureNoteProfile[];
   readonly diagnostics: readonly ProfileDiagnostic[];
   readonly defaultDocument: string | undefined;
   readonly defaultDocumentPath: string;
   readonly defaultExcluded: boolean;
-  /** The compile that the scan read. */
   readonly compiled: CompiledTemplates;
 }
 type ProfileOperationErrors = {
@@ -1587,7 +1586,6 @@ export type ProfileShare = Omit<PreparedProfileShare, "render"> & {
 };
 export class Profile extends Context.Service<
   Profile,
-  /** Loads the Profiles of the vault. */
   DeferredLoad<ProfileRegistry, TemplateFailure> & {
     readonly profiles: Effect.Effect<
       readonly LiteratureNoteProfile[],

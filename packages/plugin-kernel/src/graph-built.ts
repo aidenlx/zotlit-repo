@@ -44,7 +44,6 @@ export type DeferredOutcome<A, E = never> =
   | { readonly state: "running" }
   | SettledOutcome<A, E>;
 
-/** What a service gives its readers for a value that it loads after the start. */
 export interface DeferredLoad<A, E = never> {
   /** The state now. This read never suspends. */
   readonly outcome: Effect.Effect<DeferredOutcome<A, E>>;
@@ -56,7 +55,6 @@ export interface DeferredLoad<A, E = never> {
   readonly wait: Effect.Effect<A, E>;
 }
 
-/** The side of a load that only the service that owns it holds. */
 export interface OwnedLoad<A, E = never> extends DeferredLoad<A, E> {
   /** Makes a settled load ready with the value that `next` gives, if it gives one. */
   replace<E2, R2>(
@@ -143,7 +141,6 @@ export const startAfterGraph = Effect.fnUntraced(function* <A, E, R>(
   };
 });
 
-/** Start-up work that nothing reads. */
 export const forkAfterGraph = <A, E, R>(work: Effect.Effect<A, E, R>) =>
   Effect.asVoid(startAfterGraph(work));
 

@@ -36,10 +36,6 @@ type LoadsAfterStart<I> = I extends {
   ? I
   : never;
 
-/**
- * The services that a row can read at once. A service that loads its value
- * after the start is not one of them: `outcome` reads its state.
- */
 export type SettingTabSyncEnv = Exclude<
   SettingTabEnv,
   LoadsAfterStart<SettingTabEnv>
@@ -47,10 +43,6 @@ export type SettingTabSyncEnv = Exclude<
 
 export interface SettingTabShape {
   sync<A, E>(effect: Effect.Effect<A, E, SettingTabSyncEnv>): A;
-  /**
-   * The state of the value that a service loads after the start. The tab draws
-   * its rows again when that state changes.
-   */
   outcome<I extends SettingTabEnv, A, E>(
     service: Context.Key<I, DeferredLoad<A, E>>,
   ): DeferredOutcome<A, E>;

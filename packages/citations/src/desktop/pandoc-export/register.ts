@@ -54,7 +54,7 @@ import {
   documentPresentation,
   profileReaderOf,
   effectivePresentation,
-  switchableNote,
+  profileSwitchPath,
   styleSourceOf,
   vaultPresentation,
 } from "#obsidian/pandoc/document-presentation.ts";
@@ -367,7 +367,7 @@ function documentProblem(
   failure: DocumentPresentationFailure,
 ): ExportProblem {
   if (failure.kind !== "unusable" || failure.property === "profile") {
-    const note = switchableNote(failure);
+    const note = profileSwitchPath(failure);
     return {
       kind: "document-profile-invalid",
       failure,

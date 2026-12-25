@@ -51,7 +51,6 @@ export interface ProfilesLoadFailure {
   reason: string;
 }
 
-/** Why the Profile of an Imported Note gives no presentation. */
 export type NoteProfileFailure =
   | ProfilePresentationFailure
   | { kind: "profiles-loading" }
@@ -90,8 +89,7 @@ export function noteProfileFailureText(failure: NoteProfileFailure): string {
   }
 }
 
-/** The note whose Profile the reader can switch to repair the failure. */
-export function switchableNote(
+export function profileSwitchPath(
   failure: DocumentPresentationFailure,
 ): string | undefined {
   return failure.kind === "unusable" && failure.property === "profile"

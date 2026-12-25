@@ -29,7 +29,7 @@ import { useReferencesModel } from "./model.ts";
 import { AmbiguousCandidates } from "#obsidian/citation-index/ambiguous-candidates.tsx";
 import {
   noteProfileFailureText,
-  switchableNote,
+  profileSwitchPath,
 } from "#obsidian/pandoc/document-presentation.ts";
 import { InlineContent } from "#obsidian/pandoc/inline-content.tsx";
 import { engineUsable, PANDOC_ENGINE } from "#obsidian/pandoc/service.ts";
@@ -222,7 +222,7 @@ function referencesMessage(
 }
 
 export function documentProfileRecovery(failure: DocumentPresentationFailure) {
-  const target = switchableNote(failure);
+  const target = profileSwitchPath(failure);
   return target === undefined
     ? null
     : { target, label: m.profile_switch_recovery() };

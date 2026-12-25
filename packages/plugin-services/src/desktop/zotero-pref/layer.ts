@@ -200,7 +200,6 @@ export const layerZoteroPref = Layer.effect(
     );
 
     const firstRead = yield* startRead(overrides.profileDir);
-    // Only the wait has a limit: a late read still arrives.
     yield* Fiber.join(firstRead).pipe(
       Effect.timeoutOrElse({
         duration: "5 seconds",

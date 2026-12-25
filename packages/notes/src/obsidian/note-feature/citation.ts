@@ -8,7 +8,6 @@ import { formatErrorMessage } from "@zotlit/obsidian-kit/toast.ts";
 import { Profile } from "#obsidian/profile/service.ts";
 import { Template } from "#obsidian/template/service.ts";
 
-/** Answers at once: a caller of the editor cannot wait for the templates. */
 export const renderCitation = Effect.fn("NoteFeature.renderCitation")(
   function* (
     items: readonly CiteRef[],

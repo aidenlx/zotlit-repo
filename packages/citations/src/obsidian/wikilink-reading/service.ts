@@ -71,7 +71,7 @@ import "./style.css";
 
 import {
   noteProfileFailureText,
-  switchableNote,
+  profileSwitchPath,
 } from "#obsidian/pandoc/document-presentation.ts";
 
 export const layerWikilinkReading = Layer.effectDiscard(
@@ -215,7 +215,7 @@ export const layerWikilinkReading = Layer.effectDiscard(
       renderProfileRecovery(
         el,
         { workspace: hoverWorkspace },
-        { path: failure && switchableNote(failure) },
+        { path: failure && profileSwitchPath(failure) },
       );
       if (failure) {
         const diagnostic = noteProfileFailureText(failure);

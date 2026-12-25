@@ -17,7 +17,6 @@ export const profileRegistry = (
   ...found,
 });
 
-/** The load and the reads of a Profile service that has read the Profiles. */
 export function profilesReady(found?: Partial<ProfileRegistry>) {
   const value = profileRegistry(found);
   return {

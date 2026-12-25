@@ -139,7 +139,6 @@ export interface PrepareOptions {
 
 export class AttachmentImport extends Context.Service<
   AttachmentImport,
-  /** Loads the approved folders of this device. */
   DeferredLoad<readonly string[], DeviceStorageError> & {
     readonly rootsChanges: Stream.Stream<CanonicalRoots>;
     approveFolder(
@@ -208,7 +207,6 @@ export const layerAttachmentImport: Layer.Layer<
         ),
       ),
     );
-    // Zotero's own folders still import when the approved folders are unreadable.
     const usableFolders = load.wait.pipe(
       Effect.orElseSucceed((): readonly string[] => []),
     );

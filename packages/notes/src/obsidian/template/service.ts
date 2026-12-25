@@ -2265,7 +2265,6 @@ function toSingleLine(rendered: string): string {
   return rendered.trim().replaceAll(/\s*\n\s*/g, "");
 }
 
-/** What the last compile of the template folder found. Each compile makes a new one. */
 export interface CompiledTemplates {
   readonly javascriptTemplatesEnabled: boolean;
   readonly citation: CitationTemplateStatus;
@@ -2295,7 +2294,6 @@ export type TemplateFailure =
 
 export class Template extends Context.Service<
   Template,
-  /** Loads the compile of the template folder. */
   DeferredLoad<CompiledTemplates, TemplateFailure> & {
     readonly compileEvents: Stream.Stream<void>;
     readonly settingsApplied: Stream.Stream<Readonly<Settings>>;

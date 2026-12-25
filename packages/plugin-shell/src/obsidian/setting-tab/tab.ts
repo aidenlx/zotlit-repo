@@ -120,7 +120,6 @@ export function settingDefinitions(
   ];
 }
 
-/** The rows of one owner. An owner that throws loses its own rows only. */
 function builtRows(
   ctx: SettingTabContext,
   id: string,

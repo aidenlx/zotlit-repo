@@ -70,7 +70,7 @@ import "./style.css";
 
 import {
   noteProfileFailureText,
-  switchableNote,
+  profileSwitchPath,
 } from "#obsidian/pandoc/document-presentation.ts";
 
 interface PlacedCitation {
@@ -245,7 +245,7 @@ export const layerCitekeyReading = Layer.effectDiscard(
         el,
         { workspace: hoverWorkspace },
         {
-          path: failure && switchableNote(failure),
+          path: failure && profileSwitchPath(failure),
         },
       );
       const snapshotState = (citekey: string) =>

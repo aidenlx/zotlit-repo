@@ -9,10 +9,8 @@ export interface ZoteroProfileInfo {
   isDefault: boolean;
 }
 
-/** How far the read of the Zotero preferences is. */
 export type ZoteroPrefRead =
   | { readonly state: "loading" }
-  /** The first read passed the start-up limit and still runs: the paths are defaults. */
   | { readonly state: "loading-slow" }
   | { readonly state: "ready" }
   | { readonly state: "degraded"; readonly cause: Cause.Cause<unknown> };

@@ -23,14 +23,12 @@ export type NoteStyleProfile =
   | { readonly ok: false; readonly stamped: ProfileStamp };
 
 export interface ProfileStyleReader {
-  /** The load of the Profiles. `profileOf` needs it to be ready. */
   readonly outcome: DeferredOutcome<unknown, unknown>;
   profileOf(file?: TFile): NoteStyleProfile;
 }
 
 export class ProfileStyles extends Context.Service<
   ProfileStyles,
-  /** Loads the Profiles of the vault. */
   DeferredLoad<unknown, unknown> & {
     profileOf(
       file?: TFile,

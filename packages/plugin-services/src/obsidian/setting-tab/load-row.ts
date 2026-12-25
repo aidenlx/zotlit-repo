@@ -7,7 +7,6 @@ import * as m from "@zotlit/plugin-messages/messages.ts";
 
 import type { SettingsKey } from "./context.ts";
 
-/** What a row says in place of a value that is not ready, or null for a ready one. */
 export function loadText(
   outcome: DeferredOutcome<unknown, unknown>,
 ): string | null {
@@ -24,7 +23,6 @@ export function loadText(
   }
 }
 
-/** The row that stands in for the rows of a value that is not ready. */
 export function loadRows(
   outcome: DeferredOutcome<unknown, unknown>,
   row: { readonly id: string; readonly name: string },
