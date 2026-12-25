@@ -1,7 +1,7 @@
 import type { PdfLocator, TextQuote } from "./anchor.ts";
 import { matchKey, unitFrom } from "./text-norm.ts";
 
-/** With it, none of 26,758 links to a word or a short text of 30 PDFs opens another copy. */
+/** On each side of the text, in units of `matchKey`. */
 const CONTEXT_UNITS = 32;
 
 /** `text` is the text of the page, or as much of it as the writer has. */

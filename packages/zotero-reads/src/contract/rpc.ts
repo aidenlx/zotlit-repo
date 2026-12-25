@@ -1003,7 +1003,7 @@ export class ZoteroReads extends RpcGroup.make(
     success: Schema.NullOr(UnoutlinedPdfSchema),
     error: DbUnavailable,
   }),
-  /** The MD5 of the file of an attachment. Null: the store has no text of the file with this stamp. */
+  /** Null: the store has no text of the file with this stamp. */
   Rpc.make("StoredPdfMd5", {
     payload: { attachmentKey: Schema.String, stamp: FileStampSchema },
     success: Schema.NullOr(Schema.String),

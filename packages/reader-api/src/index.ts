@@ -50,8 +50,8 @@ export interface OpenOptions {
    * The place that the document opens at, such as `#page=3`. With
    * `#page=3&exact=…&prefix=…&suffix=…`, the reader finds and highlights
    * that text, with each `terms=…` in it stronger. `end-page`, `at` (the
-   * height on the page, from 0 to 1) and `md5` (of the PDF that the text was
-   * read from) tell which copy of the text to open.
+   * share of the page text before that text, from 0 to 1) and `md5` (of the
+   * PDF that the text was read from) tell which copy of the text to open.
    */
   readonly subpath?: string;
   readonly pane?: PaneType | boolean;

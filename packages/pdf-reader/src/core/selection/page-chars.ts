@@ -32,7 +32,7 @@ function charsOf(
   );
 }
 
-/** A loaded page holds more than 1 MB until the document closes, so load only a page that is on the screen. */
+/** `load` keeps more than 1 MB for each page until the document closes. For a page that is only searched, use `readWithoutKeeping`. */
 export class PageChars {
   readonly #document: ReaderDocument;
   readonly #loading = new Map<number, Promise<void>>();

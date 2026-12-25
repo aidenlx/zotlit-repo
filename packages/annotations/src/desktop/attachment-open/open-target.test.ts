@@ -97,7 +97,7 @@ describe("open", () => {
     () =>
       Effect.gen(function* () {
         const { opener, opened } = yield* openerFixture({
-          md5s: { [FILES.rougier]: "b".repeat(32) },
+          md5ByPath: { [FILES.rougier]: "b".repeat(32) },
         });
         const { anchor } = PAGE;
 

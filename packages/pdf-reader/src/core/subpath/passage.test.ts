@@ -23,7 +23,7 @@ it.skipIf(!testElectron)(
     });
     const replaced = "This PDF may have been updated or replaced.";
     const nothing = { passage: [], term: [], said: "" };
-    const onFirstPage = { pageIndex: 0, inView: true, term: [] };
+    const onFirstPage = { pageIndex: 0, firstMarkInView: true, term: [] };
     const exact = {
       ...onFirstPage,
       passage: ["1: carry sand to the sea"],
@@ -52,19 +52,19 @@ it.skipIf(!testElectron)(
       },
       noText: {
         ...nothing,
-        inView: false,
+        firstMarkInView: false,
         pageIndex: 2,
         said: "This page is a scanned image without selectable text, so the linked passage cannot be highlighted. Look for it on this page.",
       },
       notFound: {
         ...nothing,
-        inView: false,
+        firstMarkInView: false,
         pageIndex: 1,
         said: `The linked passage was not found, so the page from the link is shown. Look for it on this page, or search the PDF for a few of its words. ${replaced}`,
       },
       pastEnd: {
         ...nothing,
-        inView: false,
+        firstMarkInView: false,
         pageIndex: 8,
         said: `The link is to page 40, but this PDF has fewer pages (9), and the linked passage was not found in it. ${replaced}`,
       },
@@ -75,12 +75,12 @@ it.skipIf(!testElectron)(
       `This PDF has the same text in 2 places. Use the arrows to find the one you need.${current} of 2`;
     const onPage2 = {
       passage: ["2: samples were kept"],
-      inView: true,
+      firstMarkInView: true,
       said: same(1),
     };
     const onPage4 = {
       passage: ["4: samples were kept"],
-      inView: true,
+      firstMarkInView: true,
       said: same(2),
     };
     expect(report.steps).toMatchObject([onPage4, onPage2, onPage4, onPage2]);
@@ -94,7 +94,7 @@ it.skipIf(!testElectron)(
     expect(report.lowOnPage).toMatchObject({
       passage: ["5: move slowly"],
       pageIndex: 4,
-      inView: true,
+      firstMarkInView: true,
     });
     expect(report.lowOnPage.height).toBeGreaterThan(1 / 3);
     const onPage9 = { passage: ["9: move slowly"], pageIndex: 8, said: "" };

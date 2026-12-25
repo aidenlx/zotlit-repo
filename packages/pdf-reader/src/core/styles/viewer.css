@@ -97,7 +97,6 @@
   );
 }
 
-/* `plus-lighter` adds light, so a strong color hides light text. */
 .zpr-root[data-zpr-inverted] [data-zpr-highlight="passage"] {
   background-color: color-mix(
     in srgb,
@@ -106,6 +105,7 @@
   );
 }
 
+/* `plus-lighter` adds light, so a strong color hides light text. */
 .zpr-root[data-zpr-inverted] [data-zpr-highlight="term"] {
   background-color: color-mix(
     in srgb,

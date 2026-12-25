@@ -22,7 +22,7 @@ export interface Mention {
   readonly text: string;
   /** The marker in `text`. */
   readonly ranges: readonly UnitRange[];
-  /** What `text` shows of the page of the marker, as offsets in its body. */
+  /** The part of `text` that is on the page of the marker, as offsets in the body of that page. */
   readonly onPage: UnitRange;
   /** How many references the marker cites. */
   readonly references: number;

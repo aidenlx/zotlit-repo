@@ -77,8 +77,7 @@ interface Highlight {
   readonly cause: PageChangeCause;
   readonly links: SelectionLinks;
   readonly loading: Fiber.Fiber<void> | null;
-  /** By page. */
-  readonly painted: Map<number, Painted | null>;
+  readonly paintedByPageIndex: Map<number, Painted | null>;
   revealed: boolean;
 }
 
@@ -230,7 +229,8 @@ export class Navigation {
     if (!highlight) return false;
     this.#highlight = null;
     highlight.loading?.interruptUnsafe();
-    for (const painted of highlight.painted.values()) painted?.clear();
+    for (const painted of highlight.paintedByPageIndex.values())
+      painted?.clear();
     this.#options.lifetime.check();
     return true;
   }
@@ -758,7 +758,7 @@ export class Navigation {
               ),
             )
           : null,
-      painted: new Map(),
+      paintedByPageIndex: new Map(),
       revealed: false,
     };
     const pageIndexes =
@@ -777,7 +777,7 @@ export class Navigation {
     const highlight = this.#highlight;
     const view = this.#options.pages.view(page.pageIndex);
     if (!highlight || !view) return;
-    const { target, painted } = highlight;
+    const { target, paintedByPageIndex: painted } = highlight;
     const { pageIndex } = page;
     if (target.kind === "passage") {
       const marks = target.marks.get(pageIndex);
@@ -819,7 +819,7 @@ export class Navigation {
     highlight.revealed = true;
     const { scroller, pages } = this.#options;
     const { pageIndex } = highlight.target;
-    const painted = highlight.painted.get(pageIndex);
+    const painted = highlight.paintedByPageIndex.get(pageIndex);
     if (painted?.first) {
       const { first, last } = painted;
       const page = pages.view(pageIndex)?.div;

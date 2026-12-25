@@ -24,7 +24,7 @@ it.effect(
     const reads = stubService<ZoteroReadsApi>("ZoteroReadsApi", {
       StoredPdfMd5: (request) => {
         asked.push(request);
-        // The client answers void or a value by a type parameter.
+        // The result type of the RPC client depends on its `Discard` type parameter, so a plain value needs a cast.
         return Effect.succeed("md5" as never);
       },
     });

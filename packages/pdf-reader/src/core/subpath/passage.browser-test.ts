@@ -46,8 +46,7 @@ interface Seen {
   /** `<page number>: <words under the mark>`. */
   readonly passage: readonly string[];
   readonly term: readonly string[];
-  /** The first mark is on the screen. */
-  readonly inView: boolean;
+  readonly firstMarkInView: boolean;
   readonly said: string;
   readonly pageIndex: number;
   /** Of the first mark, from the top of the view: 1 is the end of the view. */
@@ -108,7 +107,7 @@ function seen(reader: PdfReader): Seen {
   return {
     passage: underMarks(reader, "passage"),
     term: underMarks(reader, "term"),
-    inView:
+    firstMarkInView:
       box !== undefined && box.top >= view.top && box.bottom <= view.bottom,
     said:
       reader.root.querySelector('[data-zpr-part="passage-bar"]')?.textContent ??

@@ -40,7 +40,6 @@ export class ReaderOpenFailed extends Schema.TaggedError<
 export interface ReaderOpenOptions {
   readonly subpath: string;
   readonly pane: PaneType | boolean;
-  /** Of the file as it is now, when known. */
   readonly md5?: string;
 }
 

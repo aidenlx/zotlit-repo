@@ -12,7 +12,7 @@ class StatFailed extends Schema.TaggedError<
   cause: Schema.Defect(),
 }) {}
 
-/** Null when the text store has no text of the file as it is now. */
+/** Null when the text store has no text of the file as it is now, or when the file or the store cannot be read. */
 export const storedMd5 = Effect.fn("storedMd5")(
   function* ({
     attachmentKey,

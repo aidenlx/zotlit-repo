@@ -234,7 +234,6 @@ export interface UnitMarks {
   readonly pageLabel: string | null;
   /** Each field of the unit that has text, with or without ranges. */
   readonly fields: readonly FieldMarks[];
-  /** For a page only. */
   readonly page?: PageOfText;
 }
 
