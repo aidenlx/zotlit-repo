@@ -208,6 +208,7 @@ export function layerSource(
       const loggedFallbacks = yield* Ref.make(new Set<ReadFallbackReason>());
       const mainWatcherScope = yield* Ref.make<Scope.Closeable | null>(null);
       const walWatcherScope = yield* Ref.make<Scope.Closeable | null>(null);
+      let watchedFile: string | null = null;
       const watchBinds = yield* Semaphore.make(1);
       const watchSignals = yield* Queue.unbounded<WatchSignal>();
       const watchTimer = yield* Ref.make<Fiber.Fiber<void> | null>(null);
@@ -870,17 +871,26 @@ export function layerSource(
         );
 
       const rebindWatchers = Effect.fnUntraced(function* () {
-        yield* closeWatcherScopes;
         const current = yield* Ref.get(state);
         if (!current.config?.autoRefresh) {
+          yield* closeWatcherScopes;
           yield* cancelWatchTimer;
           return;
         }
-        if (!current.sourcePath || !current.readMode) return;
-        yield* bindMainWatchers({
-          sourcePath: current.sourcePath,
-          readMode: current.readMode,
-        });
+        const { sourcePath, readMode, fingerprint } = current;
+        if (!sourcePath || !readMode) return yield* closeWatcherScopes;
+        const main = fingerprint?.main;
+        const file = main?.exists
+          ? `${main.dev} ${main.ino} ${sourcePath}`
+          : sourcePath;
+        // On macOS, the close of a folder watch can stop this thread for seconds.
+        if ((yield* Ref.get(mainWatcherScope)) && watchedFile === file)
+          yield* closeWalWatcher;
+        else {
+          yield* closeWatcherScopes;
+          yield* bindMainWatchers({ sourcePath, readMode });
+          watchedFile = file;
+        }
         yield* syncWalWatcherHeld();
       }, Semaphore.withPermit(watchBinds));
 

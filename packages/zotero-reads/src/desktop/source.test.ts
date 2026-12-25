@@ -27,7 +27,7 @@ import {
   statSync,
   writeSync,
 } from "node:fs";
-import { mkdir, readdir, rm, writeFile } from "node:fs/promises";
+import { mkdir, readdir, rename, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
@@ -1150,6 +1150,31 @@ describe("ZoteroReads source", () => {
           yield* source.reads.Refresh();
           const refreshedVersion = yield* source.version();
           expect(refreshedVersion).toBe(2);
+        }),
+    );
+  });
+
+  describe("watches across a refresh", () => {
+    it.effect(
+      "keeps the folder watch until another database file takes the place",
+      () =>
+        Effect.gen(function* () {
+          const { ports } = testPorts();
+          const source = yield* startSource(config(), ports);
+          const folderWatches = () =>
+            watchers.filter((w) => w.path === dir).map((w) => w.closed);
+          yield* source.version();
+          expect(folderWatches()).toEqual([false]);
+
+          writeLibrary(dbPath, 2);
+          yield* source.reads.Refresh();
+          expect(folderWatches()).toEqual([false]);
+
+          const restored = join(dir, "restored.sqlite");
+          writeLibrary(restored, 3);
+          yield* Effect.promise(() => rename(restored, dbPath));
+          yield* source.reads.Refresh();
+          expect(folderWatches()).toEqual([true, false]);
         }),
     );
   });
