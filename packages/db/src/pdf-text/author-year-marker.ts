@@ -7,7 +7,6 @@ import type { PaperText } from "./paper-text.ts";
 import { lineIndexAt } from "./paper-text.ts";
 import type { Range } from "./reference-number.ts";
 
-/** The mark of "が" is not here: it makes another letter. */
 const ACCENT = /[\u{300}-\u{36f}\u{a8}\u{b4}\u{b8}\u{2c6}\u{2dc}\u{ad}]/u;
 /** The mark of "が", and the second and third letters of "김". */
 const JOINS_LETTER = /[\u{3099}\u{309a}\u{1160}-\u{11ff}]/u;
@@ -22,9 +21,11 @@ const LETTERS_WITH_NO_ACCENT_MARK: ReadonlyMap<string, string> = new Map([
   ["‘", "'"],
   ["’", "'"],
   ["ʼ", "'"],
+  // The Korean dot "ㆍ", as NFKD gives it
+  ["\u{119e}", "·"],
 ]);
 
-/** A PDF can print "Türk" as "T ̈urk", and "が" as "か" and its mark. */
+/** A PDF can print "Türk" as "T ̈urk". */
 function unaccented(text: string): { text: string; offsets: number[] } {
   const letters: string[] = [];
   const offsets: number[] = [];
@@ -53,8 +54,7 @@ function unaccented(text: string): { text: string; offsets: number[] } {
 }
 
 const NAME_PATTERN = "a name of the item, in any case of its letters";
-/** "根据Smith" and "Smithら" have no space at the end of the name. */
-const LETTER = `(?!${CJK.source})\\p{L}`;
+const NON_CJK_LETTER = `(?!${CJK.source})\\p{L}`;
 
 /** In any case, because a PDF can print small capitals as small letters or as capitals. */
 const nameSource = (name: string): string =>
@@ -80,10 +80,8 @@ function printedForms(name: string): string[] {
 }
 
 interface Author {
-  /** The family name, or the full name of a Chinese, Japanese or Korean author. */
   readonly name: string;
-  /** What a paper can print, as parts of a regular expression. */
-  readonly forms: readonly string[];
+  readonly patterns: readonly string[];
   readonly isCjk: boolean;
 }
 
@@ -96,8 +94,9 @@ function authorOf({
   if (!CJK.test(family + given))
     return {
       name: family,
-      forms: printedForms(family).map(
-        (form) => `(?<!${LETTER})${nameSource(form)}(?!${LETTER})`,
+      patterns: printedForms(family).map(
+        (form) =>
+          `(?<!${NON_CJK_LETTER})${nameSource(form)}(?!${NON_CJK_LETTER})`,
       ),
       isCjk: false,
     };
@@ -109,7 +108,7 @@ function authorOf({
   return {
     name: family + given,
     // "根据张三" names 张三, but "森林" does not name 林.
-    forms: [
+    patterns: [
       isHan ? full : start + full,
       ...(given === "" ? [] : [start + nameSource(family)]),
     ],
@@ -157,7 +156,7 @@ function printedReference(
     .map(authorOf)
     .filter(({ name }) => name.length > 1);
   if (names.length === 0) return null;
-  for (const form of names[0]!.forms) {
+  for (const form of names[0]!.patterns) {
     const name = near.text
       .matchAll(dynamicRegExp(NAME_PATTERN, form, "gu"))
       .filter(({ index }) => offsetOf(index) <= start + 2)
@@ -208,10 +207,12 @@ function printedReference(
 
 const HEADING =
   /^\W*(?:\d+\.?\s*)?(?:references?(?:\s+cited|\s+and\s+notes)?|bibliography|works\s+cited|literature(?:\s+cited)?)\W*$/iu;
-/** Its spaces are gone. "参考文献(References)" is one heading. */
 const CJK_HEADING =
   /^[^\p{L}]*(?:主要)?(?:(?:(?:参考|參考|引用)[・·及]?){0,2}(?:文献|文獻)|(?:参考|參考)(?:资料|資料|书目|書目)|(?:참고|인용)?문헌|참고자료)[^\p{L}]*(?:references?[^\p{L}]*)?$/iu;
 const PAGES_OF_LIST = 25;
+
+const isListHeading = (line: string): boolean =>
+  HEADING.test(line) || CJK_HEADING.test(line.replaceAll(/\s/gu, ""));
 
 function listStart(paper: PaperText, reference: number): number {
   const line = lineIndexAt(paper, reference);
@@ -222,8 +223,7 @@ function listStart(paper: PaperText, reference: number): number {
       ({ facts, pageIndex: page }) =>
         pageIndex - page <= PAGES_OF_LIST &&
         facts.text.length < 40 &&
-        (HEADING.test(facts.text) ||
-          CJK_HEADING.test(facts.text.replaceAll(/\s/gu, ""))),
+        isListHeading(facts.text),
     );
   return heading?.start ?? paper.pageStarts[pageIndex]!;
 }
@@ -256,10 +256,9 @@ function hasTwin(
 
 const PARTICLE =
   "(?:van|von|de|der|den|del|della|dos|da|di|la|le|el|al|ter|ten|zu)";
-const NAME_WORD = `\\p{Lu}(?:${LETTER}|'(?!s\\b))*`;
+const NAME_WORD = `\\p{Lu}(?:${NON_CJK_LETTER}|'(?!s\\b))*`;
 const NAME = `(?:${PARTICLE}[\\s-]+){0,3}${NAME_WORD}(?:(?:[\\s-]+${PARTICLE}){0,2}[\\s-]${NAME_WORD})?`;
-/** "ᆞ" is the dot of some Korean fonts. */
-const CJK_LINK = "(?:[、·・‧ᆞ和与與及と와과및]|以及|および)";
+const CJK_LINK = "(?:[、·・‧和与與及と와과및]|以及|および)";
 const LINK = `(?:,\\s*(?:and|&)?|and|&|und|y|et(?!\\s+al)|${CJK_LINK})`;
 const CJK_ET_AL = "(?:等人?|ら|ほか|他|등|외(?:\\s*\\d+\\s*[인명])?)";
 const ET_AL = `(?<etAl>\\s*,?\\s*(?:et\\s+al\\b\\.?|(?:and|&)\\s+(?:colleagues|others|co-?workers)|${CJK_ET_AL}))?`;
@@ -280,7 +279,6 @@ function yearsAt(text: string, end: number): { letters: string; end: number } {
   };
 }
 
-/** The name before "和" or "," or the letter that touches the marker. */
 const LETTER_BEFORE = dynamicRegExp<
   string,
   { names: { linked: string | undefined; touching: string | undefined } }
@@ -293,7 +291,7 @@ const LETTER_BEFORE = dynamicRegExp<
 /** "张三和李四 (2020)" and "王李四 (2020)" cite another reference than that of 李四 when the list prints these names so. */
 function isPartOfNames(
   lead: string,
-  forms: string,
+  patterns: string,
   listText: () => string,
 ): boolean {
   const { linked, touching } = LETTER_BEFORE.exec(lead)?.groups ?? {};
@@ -302,14 +300,15 @@ function isPartOfNames(
     letter !== undefined &&
     dynamicRegExp(
       NAME_PATTERN,
-      `${letter}(?:[^,;、]{0,12}${LINK})?\\s*(?:${forms})`,
+      `${letter}(?:[^,;、]{0,12}${LINK})?\\s*(?:${patterns})`,
       "u",
     ).test(listText())
   );
 }
 
-/** Chinese, Japanese and Korean lists print "김철수 (2021)" as the text does. */
-const startsLine = (paper: PaperText, at: number): boolean =>
+/** A list can print "김철수 (2021)" as the text does. */
+const isListEntry = (paper: PaperText, list: Range, at: number): boolean =>
+  at >= list.start &&
   !/\p{L}/u.test(
     paper.text.slice(paper.lines[lineIndexAt(paper, at)]!.start, at),
   );
@@ -327,10 +326,10 @@ export function authorYearMarkers(
   const year = printed.year.slice(0, 4);
   const yearLetter = printed.year.slice(4);
   const [author, ...others] = printed.authors as [Author, ...Author[]];
-  const first = author.forms.join("|");
+  const first = author.patterns.join("|");
   const isCapital = /^\p{Lu}/u.test(author.name);
   const name = [
-    ...others.flatMap(({ isCjk, forms }) => (isCjk ? forms : [])),
+    ...others.flatMap(({ isCjk, patterns }) => (isCjk ? patterns : [])),
     `(?:\\p{Lu}\\.\\s*){0,3}${NAME}`,
   ].join("|");
   const names = dynamicRegExp(NAME_PATTERN, name, "gu");
@@ -339,7 +338,7 @@ export function authorYearMarkers(
     { names: { first: string; others: string; etAl: string | undefined } }
   >(
     NAME_PATTERN,
-    `(?<!${LETTER}-)(?<first>${first})(?:'s?)?(?<others>(?:\\s*${LINK}\\s*(?:${name})){0,12}?)${ET_AL}(?:\\s*'s?)?\\s*[,;:]?\\s*[([]?\\s*${YEARS_BEFORE}$`,
+    `(?<!${NON_CJK_LETTER}-)(?<first>${first})(?:'s?)?(?<others>(?:\\s*${LINK}\\s*(?:${name})){0,12}?)${ET_AL}(?:\\s*'s?)?\\s*[,;:]?\\s*[([]?\\s*${YEARS_BEFORE}$`,
     "u",
   );
   let listText: string | undefined;
@@ -377,8 +376,7 @@ export function authorYearMarkers(
     if (isPartOfNames(lead, first, textOfList)) continue;
     // "李明，2020年发表" is no citation.
     if (author.isCjk && !/[([][^)\]]*$/u.test(before.text)) continue;
-    if (author.isCjk && start >= list.start && startsLine(paper, start))
-      continue;
+    if (author.isCjk && isListEntry(paper, list, start)) continue;
     const cited = printedOthers.match(names) ?? [];
     if (!cited.every((other, index) => isNameOf(others[index], other)))
       continue;

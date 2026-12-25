@@ -286,6 +286,16 @@ describe("a paper that cites by author and year", () => {
       expected: ["김철수 (2021", "김철수, 2021"],
     },
     {
+      what: "two Korean authors",
+      text: "김철수와 이영희(2021)는 보았다. 김철수ㆍ이영희(2021)도 있다.",
+      list: [
+        "참고문헌",
+        `김철수, 이영희 (2021). ${TITLE}. 지리학회지, 56, 1-9.`,
+      ],
+      item: cjkWork(2021, "김 철수", "이 영희"),
+      expected: ["김철수와 이영희(2021", "김철수ㆍ이영희(2021"],
+    },
+    {
       what: "a Korean author with 외",
       text: "김철수 외 (2021)는 보았다. 강은 오래되었다(김철수 외 2인, 2021).",
       list: ["참고문헌", `김철수, 이영희, 박민 (2021). ${TITLE}. 지리학회지.`],
