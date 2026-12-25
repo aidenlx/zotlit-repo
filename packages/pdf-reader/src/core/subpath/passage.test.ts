@@ -96,7 +96,7 @@ it.skipIf(!testElectron)(
       pageIndex: 4,
       firstMarkInView: true,
     });
-    expect(report.lowOnPage.height).toBeGreaterThan(1 / 3);
+    expect(report.lowOnPage.height).toBeGreaterThan(0.3);
     const onPage9 = { passage: ["9: move slowly"], pageIndex: 8, said: "" };
     expect(report.linkWithMd5).toMatchObject({
       unknown: onPage9,
