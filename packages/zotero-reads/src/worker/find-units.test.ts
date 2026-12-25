@@ -866,28 +866,24 @@ const BASIL_SEED = `
   insert into itemAnnotations (itemID, parentItemID, type, text, comment, color, sortIndex, position) values
     ${BASIL_IDS.map((itemID) => `(${itemID}, ${PDF_OF_PAPER_1}, 1, '', 'basil ${itemID}', '#ffd400', '00000|000000|00000', '{"pageIndex":0,"rects":[[0,0,1,1]]}')`).join(", ")};`;
 
-const THYME_EDIT = `begin;
-  update itemAnnotations set comment = 'thyme ' || itemID where itemID >= 3000;
-  update libraries set clientVersion = clientVersion + 1 where libraryID = 1;
-  update items set clientDateModified = '2002-01-01 00:00:00', synced = 0,
-    clientVersion = (select clientVersion from libraries where libraryID = 1) where itemID >= 3000;
-  commit`;
-
-const QUILLON_EDIT = `begin;
-  insert into itemDataValues (valueID, value) values (9200, 'Quillon twins of the long river towns, revised');
-  update itemData set valueID = 9200 where itemID = 8 and fieldID = ${TITLE_FIELD};
-  update itemAnnotations set comment = 'quillon notes kept again' where itemID = 201;
-  update libraries set clientVersion = clientVersion + 1 where libraryID = 1;
-  update items set clientDateModified = '2002-01-01 00:00:00', synced = 0,
-    clientVersion = (select clientVersion from libraries where libraryID = 1) where itemID in (8, 201);
-  commit`;
-
 const zoteroSync = (itemIDs: readonly number[], change: string) => `begin;
   ${change};
   update libraries set clientVersion = clientVersion + 1 where libraryID = 1;
   update items set clientDateModified = '2002-01-01 00:00:00', synced = 0,
     clientVersion = (select clientVersion from libraries where libraryID = 1) where itemID in (${itemIDs.join(", ")});
   commit`;
+
+const THYME_EDIT = zoteroSync(
+  BASIL_IDS,
+  "update itemAnnotations set comment = 'thyme ' || itemID where itemID >= 3000",
+);
+
+const QUILLON_EDIT = zoteroSync(
+  [8, 201],
+  `insert into itemDataValues (valueID, value) values (9200, 'Quillon twins of the long river towns, revised');
+  update itemData set valueID = 9200 where itemID = 8 and fieldID = ${TITLE_FIELD};
+  update itemAnnotations set comment = 'quillon notes kept again' where itemID = 201`,
+);
 
 const BASIL_SYNCS = [
   zoteroSync(
