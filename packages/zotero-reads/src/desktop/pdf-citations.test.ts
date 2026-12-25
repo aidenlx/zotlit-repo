@@ -170,7 +170,7 @@ function settle(
   readings: readonly number[],
 ) {
   for (const source of sources) readPdfs(db, source, readings);
-  finish(settleTexts(db, asText));
+  finish(settleTexts(db, { tokenizer: 1, inflate: asText }));
   for (const source of sources)
     finish(
       settleCitations(
@@ -292,7 +292,7 @@ function* runSequence(seed: number) {
       const libraries =
         staleLibrary === null ? [library] : [library, staleLibrary];
       const windows = [
-        settleTexts(db, asText),
+        settleTexts(db, { tokenizer: 1, inflate: asText }),
         ...libraries.map((library) =>
           settleCitations(db, { sourceID, library }, asText),
         ),

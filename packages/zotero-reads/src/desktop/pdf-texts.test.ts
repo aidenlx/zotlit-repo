@@ -175,6 +175,7 @@ const memoryStore = () => openedStore(":memory:");
 const plainParts = (parts: readonly string[]) =>
   parts.map((part) => Buffer.from(part));
 const asPlain = (part: Uint8Array) => Buffer.from(part).toString();
+const TOKENIZER_1 = { tokenizer: 1, inflate: asPlain };
 
 let stores = 0;
 
@@ -756,7 +757,7 @@ describe.skipIf(LIBRARY === null)("the text of the PDFs", () => {
           pageCount: 3,
           textPages: text === "scan" ? 0 : 3,
         });
-      if (text !== "unindexed") for (const _ of settleTexts(db, asPlain));
+      if (text !== "unindexed") for (const _ of settleTexts(db, TOKENIZER_1));
       if (text === "earlier version")
         db.run("update pdfText set version = version - 1");
 
@@ -782,9 +783,9 @@ describe.skipIf(LIBRARY === null)("the text of the PDFs", () => {
 
     for (const [write, state] of [
       [() => keepPdfText(db, rivers, record), "unindexed"],
-      [() => [...settleTexts(db, asPlain)], "searchable"],
+      [() => [...settleTexts(db, TOKENIZER_1)], "searchable"],
       [() => other.db.run("update pdfText set rules = 0"), "unindexed"],
-      [() => [...settleTexts(other.db, asPlain)], "searchable"],
+      [() => [...settleTexts(other.db, TOKENIZER_1)], "searchable"],
       [() => deletePdfTexts(other.db), "unread"],
     ] as const) {
       const before = counts();
@@ -918,7 +919,7 @@ describe.skipIf(LIBRARY === null)("the text of the PDFs", () => {
       { ...pdf(12, "PDF00002", "rivers"), sourceID: "/other.sqlite" },
       record,
     );
-    for (const _ of settleTexts(db, asPlain));
+    for (const _ of settleTexts(db, TOKENIZER_1));
 
     const rows = matchingPages(db, "/other.sqlite", {
       match: "delta",
@@ -933,7 +934,7 @@ describe.skipIf(LIBRARY === null)("the text of the PDFs", () => {
       { ...pdf(11, "PDF00001", "rivers"), sourceID: "/zotero.sqlite" },
       { ...RIVERS, parts: plainParts(RIVERS.parts) },
     );
-    for (const _ of settleTexts(db, asPlain));
+    for (const _ of settleTexts(db, TOKENIZER_1));
   };
   const pagesWithDelta = (db: ZoteroWriteDatabase) =>
     matchingPages(db, "/zotero.sqlite", {
@@ -945,6 +946,8 @@ describe.skipIf(LIBRARY === null)("the text of the PDFs", () => {
     ends: endsRows((text) => db.all(text), "page"),
     unpaired: unpairedRows((text) => db.all(text), "page"),
   });
+  const writtenRows = (db: ZoteroWriteDatabase) =>
+    db.get<{ rows: number }>("select total_changes() as rows")!.rows;
   const pageIndexWith = (columns: string) =>
     `create virtual table pageIndex using fts5(
     ${columns}, tokenize = 'zotlit', content = '', contentless_delete = 1,
@@ -973,7 +976,7 @@ describe.skipIf(LIBRARY === null)("the text of the PDFs", () => {
       const { db } = store;
       const settle = () => {
         openPdfTextStore(db, 1);
-        for (const _ of settleTexts(db, asPlain));
+        for (const _ of settleTexts(db, TOKENIZER_1));
       };
       openPdfTextStore(db, tokenizer);
       keepRivers(db);
@@ -984,11 +987,9 @@ describe.skipIf(LIBRARY === null)("the text of the PDFs", () => {
       const { ends, unpaired } = pageRows(db);
       expect([ends.size, unpaired]).toEqual([3, []]);
 
-      const written = () =>
-        db.get<{ rows: number }>("select total_changes() as rows")!.rows;
-      const before = written();
+      const before = writtenRows(db);
       settle();
-      expect(written()).toBe(before);
+      expect(writtenRows(db)).toBe(before);
     },
   );
 
@@ -1006,7 +1007,7 @@ describe.skipIf(LIBRARY === null)("the text of the PDFs", () => {
     expect(pageRows(db).unpaired).toEqual([]);
 
     syncAttachments(db, { sourceID: "/zotero.sqlite", nowMs: 0 }, []);
-    for (const _ of settleTexts(db, asPlain));
+    for (const _ of settleTexts(db, TOKENIZER_1));
     expect([rows(), pageRows(db).unpaired]).toEqual([[], []]);
 
     keepRivers(db);
@@ -1023,6 +1024,26 @@ describe.skipIf(LIBRARY === null)("the text of the PDFs", () => {
     openPdfTextStore(db, 1);
 
     expect(pagesWithDelta(db)).toEqual([[11, 2]]);
+  });
+
+  it("indexes the pages again that a window with an older tokenizer wrote to the index of this one", () => {
+    using store = memoryStore();
+    const { db } = store;
+    openPdfTextStore(db, 2);
+    keepRivers(db);
+    db.run("delete from pageIndex");
+    db.run(
+      "insert into pageIndex (rowid, text) select pageID, 'other tokens' from pageUnit",
+    );
+    expect(pagesWithDelta(db)).toEqual([]);
+
+    for (const _ of settleTexts(db, { ...TOKENIZER_1, tokenizer: 2 }));
+    expect(pagesWithDelta(db)).toEqual([[11, 2]]);
+    expect(pageRows(db).unpaired).toEqual([]);
+
+    const before = writtenRows(db);
+    for (const _ of settleTexts(db, TOKENIZER_1));
+    expect(writtenRows(db)).toBe(before);
   });
 
   it.effect(
@@ -1250,7 +1271,7 @@ describe.skipIf(LIBRARY === null)("the text of the PDFs", () => {
     syncAttachments(db, { sourceID: "/own", nowMs: NOW }, [
       pdf(11, "PDF00001", "shared"),
     ]);
-    for (const _ of settleTexts(db, asPlain));
+    for (const _ of settleTexts(db, TOKENIZER_1));
 
     const column = (statement: string) =>
       db.all<{ value: string }>(statement).map(({ value }) => value);
@@ -1364,7 +1385,7 @@ describe.skipIf(LIBRARY === null)("the text of the PDFs", () => {
       },
     );
 
-    const windows = [0, 0].map(() => settleTexts(db, asPlain));
+    const windows = [0, 0].map(() => settleTexts(db, TOKENIZER_1));
     for (const _ of [1, 2, 3]) windows[0]!.next();
     while (windows.map((steps) => steps.next()).some(({ done }) => !done));
 
