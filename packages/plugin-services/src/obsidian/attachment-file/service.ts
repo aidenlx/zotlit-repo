@@ -24,7 +24,7 @@ export const layerAttachmentStore = (workerScript: PackScript) =>
     AttachmentStore,
     Effect.gen(function* () {
       const app = yield* ObsidianApp;
-      const pack = yield* ResourcePackPlatform;
+      const pack = (yield* ResourcePackPlatform).core;
       const notices = yield* Effect.context<
         DeviceStorage | Notifier | PluginHost
       >();
@@ -34,8 +34,10 @@ export const layerAttachmentStore = (workerScript: PackScript) =>
           .pipe(
             Effect.catchTag("PackScriptRefused", ({ status }) =>
               Effect.andThen(
-                packNotice(status).pipe(Effect.provide(notices)),
-                Effect.fail(storeFailed(new Error(packStatusSentence(status)))),
+                packNotice("core", status).pipe(Effect.provide(notices)),
+                Effect.fail(
+                  storeFailed(new Error(packStatusSentence("core", status))),
+                ),
               ),
             ),
           ),

@@ -66,6 +66,15 @@ Reader's view. Before you start a ZotLit release, check these items:
 The release order is: a ZotLit Reader beta on BRAT, then the community
 directory listing of ZotLit Reader, then that ZotLit release.
 
+### ZotLit and the packs
+
+The ZotLit Resource Pack (`apps/resources`) and the ZotLit Pandoc Pack
+(`apps/pandoc-pack`) each have their own version line. A new pin in the
+`packEntries` of a pack changes the hash that ZotLit accepts, so one release
+carries ZotLit and that pack, for example
+`pnpm release --obsidian prerelease --pandoc prerelease`. `pnpm release` then
+holds the pack to ZotLit's line.
+
 ### First release of a new plugin
 
 1. Add the plugin to `PUBLISHED_PLUGINS`

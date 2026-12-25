@@ -1,3 +1,4 @@
+import type { PackName } from "#core/managed-binary/resource-pack.ts";
 import { Context, Effect, Layer, PubSub, Schema, Stream } from "effect";
 
 import { obsidianEvents } from "@zotlit/obsidian-kit/effect-obsidian-events.ts";
@@ -14,10 +15,10 @@ import { refusalStatus } from "@zotlit/resource-pack/status.ts";
 import { cannotFail } from "@zotlit/shared/cannot-fail";
 import { PackBinaryRefusalSchema } from "@zotlit/zotero-reads/contract/rpc.ts";
 
-import { RESOURCE_PACK_ID } from "#core/managed-binary/resource-pack.ts";
+import { PACKS } from "#core/managed-binary/resource-pack.ts";
 
-export function openResourcePackPage(): void {
-  window.open(showPluginPage(RESOURCE_PACK_ID));
+export function openPackPage(pack: PackName): void {
+  window.open(showPluginPage(PACKS[pack].id));
 }
 
 /** The Resource Pack gave no worker script or Lua filter. */
@@ -50,13 +51,14 @@ export interface ResourcePackPorts {
   accepted(name: string): Effect.Effect<AcceptedEntry>;
   readEntry(location: PackLocation, name: string): Effect.Effect<PackRead>;
   readScript(script: PackScript): Effect.Effect<Blob, PackScriptRefused>;
-  /** The one watch of the installed Resource Pack, for all Managed Binaries. */
   readonly changes: Stream.Stream<void>;
 }
 
+export type ResourcePacks = Readonly<Record<PackName, ResourcePackPorts>>;
+
 export class ResourcePackPlatform extends Context.Service<
   ResourcePackPlatform,
-  ResourcePackPorts
+  ResourcePacks
 >()("zotlit/managed-binary/ResourcePackPlatform") {}
 
 export function resourcePackPorts(
@@ -110,40 +112,45 @@ export const layerResourcePackPlatform = Layer.effect(
   Effect.gen(function* () {
     const app = yield* ObsidianApp;
     const vault = yield* Vault;
-    const manifest = () => app.plugins.manifests[RESOURCE_PACK_ID];
     const events = yield* obsidianEvents<{ changed: [] }>();
-    const changed = yield* Effect.acquireRelease(
-      PubSub.unbounded<void>(),
-      (bus) => PubSub.shutdown(bus),
-    );
-    let seen = manifest();
+    const watch = Effect.fnUntraced(function* (pack: PackName) {
+      const manifest = () => app.plugins.manifests[PACKS[pack].id];
+      const changed = yield* Effect.acquireRelease(
+        PubSub.unbounded<void>(),
+        (bus) => PubSub.shutdown(bus),
+      );
+      let seen = manifest();
+      const ports = resourcePackPorts(
+        {
+          changes: Stream.fromPubSub(changed),
+          locate: Effect.gen(function* () {
+            const installed = manifest();
+            if (!installed?.dir) return null;
+            const url = yield* vault.resourcePath(`${installed.dir}/main.js`);
+            const query = url.lastIndexOf("?");
+            return {
+              version: installed.version,
+              url: query < 0 ? url : url.slice(0, query),
+            };
+          }),
+          open: (url) => fetchRange(url),
+        },
+        __ACCEPTED_BINARIES__,
+      );
+      const compare = Effect.suspend(() => {
+        const next = manifest();
+        if (next === seen) return Effect.void;
+        seen = next;
+        return PubSub.publish(changed, undefined);
+      });
+      return { ports, compare };
+    });
+    const core = yield* watch("core");
+    const pandoc = yield* watch("pandoc");
     yield* events.on("changed", app.plugins, "changed");
     yield* events
-      .consume(() =>
-        Effect.suspend(() => {
-          const next = manifest();
-          if (next === seen) return Effect.void;
-          seen = next;
-          return PubSub.publish(changed, undefined);
-        }),
-      )
+      .consume(() => Effect.andThen(core.compare, pandoc.compare))
       .pipe(Effect.forkScoped({ startImmediately: true }));
-    return resourcePackPorts(
-      {
-        changes: Stream.fromPubSub(changed),
-        locate: Effect.gen(function* () {
-          const installed = manifest();
-          if (!installed?.dir) return null;
-          const url = yield* vault.resourcePath(`${installed.dir}/main.js`);
-          const query = url.lastIndexOf("?");
-          return {
-            version: installed.version,
-            url: query < 0 ? url : url.slice(0, query),
-          };
-        }),
-        open: (url) => fetchRange(url),
-      },
-      __ACCEPTED_BINARIES__,
-    );
+    return { core: core.ports, pandoc: pandoc.ports } satisfies ResourcePacks;
   }),
 );

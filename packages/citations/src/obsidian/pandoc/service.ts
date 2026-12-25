@@ -24,6 +24,7 @@ export const engineUsable = (status: PandocEngineStatus): boolean =>
   engineRefusal(status) === null;
 
 export const PANDOC_ENGINE: PackBinary<CitationEngine> = {
+  pack: "pandoc",
   id: "pandoc-engine",
   label: "Pandoc engine",
   logCategory: ["pandoc", "engine"],

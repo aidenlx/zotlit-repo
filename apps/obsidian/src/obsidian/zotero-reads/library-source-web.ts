@@ -33,7 +33,7 @@ export const layerWebReplicaRoot = Layer.effect(
   Effect.gen(function* () {
     const app = yield* ObsidianApp;
     const worker = yield* ZoteroReadsWebWorker;
-    const pack = yield* ResourcePackPlatform;
+    const pack = (yield* ResourcePackPlatform).core;
     const replicaDirectoryOf = Effect.map(
       Effect.promise(() => import("@zotlit/zotero-reads/client/web-worker.ts")),
       ({ replicaDirectory }) => replicaDirectory,

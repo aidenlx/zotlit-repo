@@ -48,18 +48,18 @@ const publishUrl = (plugin: PublishedPluginName) =>
 const standInOf = (plugin: PublishedPluginName) =>
   join(root, `.scratch/publish-remote/${plugin}.git`);
 
-const epilogue = `Steps of obsidian, reader and resources: build, check, pack, store, shell, check, commit, push, source tag. The push of a stable version sends the tag, waits for the public release, and then moves main, because Obsidian offers the version that main names. Steps of zotero: build, release zt-<version>, update manifests, update channel, source tag. Each step skips what an earlier run finished, so a run that failed half way is run again as it is.
+const epilogue = `Steps of obsidian, reader, resources and pandoc: build, check, pack, store, shell, check, commit, push, source tag. The push of a stable version sends the tag, waits for the public release, and then moves main, because Obsidian offers the version that main names. Steps of zotero: build, release zt-<version>, update manifests, update channel, source tag. Each step skips what an earlier run finished, so a run that failed half way is run again as it is.
 
-A real run publishes the version that apps/<app>/package.json names, from a clean checkout of a commit of origin/${SOURCE_BRANCH} or origin/stable: a beta or a stable version. A real run of obsidian, reader or resources works in release.yml only, because the package store takes uploads from GitHub Actions alone. A stable hotfix is a pull request to stable: pnpm release --base stable, then release.yml.
+A real run publishes the version that apps/<app>/package.json names, from a clean checkout of a commit of origin/${SOURCE_BRANCH} or origin/stable: a beta or a stable version. A real run of obsidian, reader, resources or pandoc works in release.yml only, because the package store takes uploads from GitHub Actions alone. A stable hotfix is a pull request to stable: pnpm release --base stable, then release.yml.
 
 Credentials:
   package store   the OIDC token of the job in GitHub Actions
   publish repos   RELEASE_REPO_TOKEN when set; elsewhere the Git and gh login
   source tags     the remote origin of this checkout
 
-Publish repositories: obsidian ${PUBLISHED_PLUGINS.desktop.repository}, reader ${PUBLISHED_PLUGINS.reader.repository}, resources ${PUBLISHED_PLUGINS.resources.repository}, zotero ${RELEASE_REPOSITORY}. Source tags: obsidian <version>, zotero zt-<version>, reader reader-<version>, resources resources-<version>.
+Publish repositories: obsidian ${PUBLISHED_PLUGINS.desktop.repository}, reader ${PUBLISHED_PLUGINS.reader.repository}, resources ${PUBLISHED_PLUGINS.resources.repository}, pandoc ${PUBLISHED_PLUGINS.pandoc.repository}, zotero ${RELEASE_REPOSITORY}. Source tags: obsidian <version>, zotero zt-<version>, reader reader-<version>, resources resources-<version>, pandoc pandoc-<version>.
 
-resources is the Resource Pack: its main.js holds the data files at byte offsets, so the build, the bundle package and the shell copy it byte for byte, and the check compares main.js alone. Its version line is its own; its version picks its release line as for each product, and pnpm release holds that line to ZotLit's when one release carries both.
+resources is the Resource Pack and pandoc the Pandoc Pack: the main.js of each holds the data files at byte offsets, so the build, the bundle package and the shell copy it byte for byte, and the check compares main.js alone. The version line of each pack is its own; its version picks its release line as for each product, and pnpm release holds that line to ZotLit's when one release carries both.
 
 --dry-run publishes nothing: it reports the check of HEAD in place of refusing it, a local server takes the place of the package store, so the shell of the run names its address, a plugin's publish repository becomes the bare clone ${join(root, ".scratch/publish-remote/<plugin>.git")} (cloned and refreshed from the publish repository, read-only), and no tag is pushed. It prints each command a real run executes.`;
 
@@ -67,7 +67,7 @@ const argv = await yargs(hideBin(process.argv))
   .scriptName("release:publish")
   .version(false)
   .usage(
-    "pnpm release:publish <obsidian|zotero|reader|resources> [--dry-run [--version <v>]]",
+    "pnpm release:publish <obsidian|zotero|reader|resources|pandoc> [--dry-run [--version <v>]]",
   )
   .demandCommand(1, `Name the product: ${PRODUCT_NAMES}.`)
   .option("dry-run", {

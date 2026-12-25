@@ -38,7 +38,7 @@ import {
 
 const layerPackCitationParse = Layer.unwrap(
   Effect.gen(function* () {
-    const pack = yield* ResourcePackPlatform;
+    const pack = (yield* ResourcePackPlatform).core;
     const notices = yield* Effect.context<
       DeviceStorage | Notifier | PluginHost
     >();
@@ -46,7 +46,9 @@ const layerPackCitationParse = Layer.unwrap(
       for (;;) {
         const read = yield* Effect.result(pack.readScript(citationParseWorker));
         if (read._tag === "Success") return read.success;
-        yield* packNotice(read.failure.status).pipe(Effect.provide(notices));
+        yield* packNotice("core", read.failure.status).pipe(
+          Effect.provide(notices),
+        );
         yield* Stream.runHead(pack.changes);
       }
     });

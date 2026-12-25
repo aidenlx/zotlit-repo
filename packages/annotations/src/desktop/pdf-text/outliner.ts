@@ -24,7 +24,7 @@ export const layerPdfOutliner = (workerScript: PackScript) =>
   Layer.effect(
     PdfOutliner,
     Effect.gen(function* () {
-      const pack = yield* ResourcePackPlatform;
+      const pack = (yield* ResourcePackPlatform).core;
       const readEntry = Effect.fnUntraced(function* (name: string) {
         const location = yield* pack.locate;
         if (location === null)

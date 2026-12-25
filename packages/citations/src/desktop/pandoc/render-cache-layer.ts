@@ -80,7 +80,7 @@ export const layerBibliographyRender = Layer.effect(
       DeviceStorage | Notifier | PluginHost
     >();
     const noticeRefusal = (status: PackBinaryRefusal) =>
-      packNotice(status).pipe(Effect.provide(noticeServices));
+      packNotice(engine.pack, status).pipe(Effect.provide(noticeServices));
     const borrowEngine = Effect.suspend(() => engine.getEngine).pipe(
       Effect.tapError((error) => noticeRefusal(error.status)),
     );

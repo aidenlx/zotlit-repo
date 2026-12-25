@@ -12,10 +12,7 @@ import { stubService } from "@zotlit/plugin-kernel/__fixtures__/service-stub.ts"
 
 import { layerAttachmentStore } from "./service.ts";
 
-import {
-  layerPackDevice,
-  packDevice,
-} from "#obsidian/managed-binary/__fixtures__.ts";
+import { layerPackDevice } from "#obsidian/managed-binary/__fixtures__.ts";
 
 afterEach(() => {
   vi.unstubAllGlobals();
@@ -39,7 +36,7 @@ it.effect("starts no Worker when the layer builds", () =>
             ObsidianApp,
             stubService<App>("App", { appId: "0123456789abcdef" }),
           ),
-          layerPackDevice(packDevice(null)),
+          layerPackDevice({}),
           testNotifier().layer,
           layerDeviceStorageFrom(new MemoryDeviceStorage()),
           testPluginHost({ manifest: { id: "zotlit" } }).layer,

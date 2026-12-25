@@ -31,8 +31,10 @@ const script = async (version: string): Promise<PackScript> => ({
 
 const readScript = (file: Uint8Array | null, accepted: PackScript) =>
   Effect.gen(function* () {
-    const context = yield* Layer.build(layerPackDevice(packDevice(file)));
-    const pack = Context.get(context, ResourcePackPlatform);
+    const context = yield* Layer.build(
+      layerPackDevice({ core: packDevice(file) }),
+    );
+    const pack = Context.get(context, ResourcePackPlatform).core;
     return yield* pack.readScript(accepted).pipe(
       Effect.flatMap((blob) => Effect.promise(() => blob.text())),
       Effect.catchTag("PackScriptRefused", (refused) =>

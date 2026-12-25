@@ -202,7 +202,7 @@ export const layerItemLookup = Layer.effect(
         const absent = yield* readComponent;
         if (absent !== null) {
           if (query.trim() !== "")
-            yield* packNotice(packStatusOf(absent.cause)).pipe(
+            yield* packNotice("core", packStatusOf(absent.cause)).pipe(
               Effect.provide(notices),
             );
           return [];

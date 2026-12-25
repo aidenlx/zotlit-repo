@@ -53,7 +53,10 @@ import type {
   RenderRequest,
 } from "@zotlit/citations/obsidian/pandoc/engine.ts";
 import { ProfileStyles } from "@zotlit/citations/obsidian/pandoc/profile-styles.ts";
-import { PandocEngine } from "@zotlit/citations/obsidian/pandoc/service.ts";
+import {
+  PANDOC_ENGINE,
+  PandocEngine,
+} from "@zotlit/citations/obsidian/pandoc/service.ts";
 import { scanNote } from "@zotlit/citations/worker/citation-index/scan-note.ts";
 import { profileReader } from "@zotlit/notes/__fixtures__/profile/reader.ts";
 import type { ProfileFixtureSettings as Settings } from "@zotlit/notes/__fixtures__/profile/reader.ts";
@@ -83,7 +86,14 @@ import { ZoteroHttp } from "@zotlit/plugin-kernel/zotero-http.ts";
 import * as m from "@zotlit/plugin-messages/messages.ts";
 import { ZoteroPref } from "@zotlit/plugin-services/core/zotero-pref/service.ts";
 import type { ZoteroPrefSnapshot } from "@zotlit/plugin-services/core/zotero-pref/service.ts";
+import {
+  acceptedPins,
+  packBinary,
+  packDevice,
+  packFile,
+} from "@zotlit/plugin-services/obsidian/managed-binary/__fixtures__.ts";
 import { ManagedBinaryError } from "@zotlit/plugin-services/obsidian/managed-binary/pack-binary.ts";
+import { packStatusSentence } from "@zotlit/plugin-services/obsidian/managed-binary/pack-row.ts";
 import { PluginSettings } from "@zotlit/plugin-services/obsidian/settings/service.ts";
 import type { PackBinaryRefusal } from "@zotlit/resource-pack/status.ts";
 import { anyOf } from "@zotlit/shared/__fixtures__/matchers";
@@ -125,18 +135,18 @@ interface VaultOptions {
       Partial<ResolvedLiteratureNoteProfileBindings>,
       "citation.references-style"
     >;
-  engineInstalled?: boolean;
   engineStarts?: boolean;
   filter?: PackBinaryRefusal | null;
+  engine?: PandocEngine["Service"];
   basePath?: string;
 }
 
 function openVault({
   note,
   settings = {},
-  engineInstalled = true,
   engineStarts = true,
   filter = null,
+  engine,
   basePath = BASE_PATH,
   fileSystem = nodeFileSystem,
 }: VaultOptions = {}) {
@@ -241,37 +251,34 @@ function openVault({
     ),
     Context.add(
       PandocEngine,
-      stubService<PandocEngine["Service"]>("PandocEngine", {
-        current: Effect.sync(() =>
-          !engineInstalled
-            ? { kind: "pack-absent" }
-            : engineStarts
-              ? { kind: "ready", version: "test" }
-              : null,
-        ),
-        getEngine: Effect.suspend(
-          (): Effect.Effect<unknown, ManagedBinaryError> => {
-            if (engineStarts) return Effect.promise(() => getEngine());
-            return Effect.fail(
-              ManagedBinaryError.make({
-                message: "The Resource Pack gave no Pandoc engine",
-                status: { kind: "pack-damaged" },
-              }),
-            );
-          },
-        ).pipe(
-          Effect.map(() =>
-            stubService<CitationEngine>("CitationEngine", {
-              prepareDocument: async () => prepared,
-              renderPrepared: async (request) => {
-                rendered.push(request);
-                return new Uint8Array();
-              },
-              [Symbol.asyncDispose]: async () => {},
-            }),
+      engine ??
+        stubService<PandocEngine["Service"]>("PandocEngine", {
+          current: Effect.sync(() =>
+            engineStarts ? { kind: "ready", version: "test" } : null,
           ),
-        ),
-      }),
+          getEngine: Effect.suspend(
+            (): Effect.Effect<unknown, ManagedBinaryError> => {
+              if (engineStarts) return Effect.promise(() => getEngine());
+              return Effect.fail(
+                ManagedBinaryError.make({
+                  message: "ZotLit Pandoc Pack gave no Pandoc engine",
+                  status: { kind: "pack-damaged" },
+                }),
+              );
+            },
+          ).pipe(
+            Effect.map(() =>
+              stubService<CitationEngine>("CitationEngine", {
+                prepareDocument: async () => prepared,
+                renderPrepared: async (request) => {
+                  rendered.push(request);
+                  return new Uint8Array();
+                },
+                [Symbol.asyncDispose]: async () => {},
+              }),
+            ),
+          ),
+        }),
     ),
     Context.add(PandocFilter, {
       source:
@@ -609,26 +616,75 @@ describe("the Export note with citations command", () => {
     expect(vault.notices).toHaveLength(1);
   });
 
-  it("names the Resource Pack and opens its page where no pack is installed", async () => {
-    const open = vi.spyOn(window, "open").mockReturnValue(null);
-    const vault = openVault({ note: {}, engineInstalled: false });
+  effectIt.effect(
+    "names ZotLit Pandoc Pack and opens its page where it is absent, and exports once Obsidian installs it",
+    () =>
+      Effect.gen(function* () {
+        const open = vi.spyOn(window, "open").mockReturnValue(null);
+        const basePath = yield* Effect.acquireRelease(
+          Effect.promise(() => mkdtemp(join(tmpdir(), "zotlit-export-"))),
+          (dir) =>
+            Effect.promise(() => rm(dir, { recursive: true, force: true })),
+        );
+        const entries = {
+          [PANDOC_ENGINE.id]: new Uint8Array([0, 97, 115, 109]),
+        };
+        const pins = yield* Effect.promise(() => acceptedPins(entries));
+        const pandoc = packDevice(null, "1.0.0", pins);
+        const prepared: PreparedDocument = {
+          citedIds: [],
+          withCitedIds: () => prepared,
+        };
+        const engine = yield* packBinary(
+          {
+            ...PANDOC_ENGINE,
+            createEngine: () =>
+              Promise.resolve(
+                stubService<CitationEngine>("CitationEngine", {
+                  prepareDocument: async () => prepared,
+                  renderPrepared: async () => new Uint8Array(),
+                  [Symbol.asyncDispose]: async () => {},
+                }),
+              ),
+          },
+          { pandoc },
+        );
+        const vault = openVault({ note: {}, engine, basePath });
 
-    expect(await vault.export()).toEqual({
-      kind: "engine-missing",
-      status: { kind: "pack-absent" },
-    });
-    await vault.runFromPalette();
+        const missing = yield* Effect.promise(() => vault.export());
+        expect(missing).toEqual({
+          kind: "engine-missing",
+          status: { kind: "pack-absent" },
+        });
+        yield* Effect.promise(() => vault.runFromPalette());
+        const shown = yield* Effect.promise(() =>
+          vault.noticeWhere((messages) =>
+            messages.find((message) => typeof message !== "string"),
+          ),
+        );
+        const notice = noticeContentOf(shown);
+        expect(Modal.instances).toHaveLength(0);
+        expect(notice.lines).toEqual([
+          packStatusSentence("pandoc", { kind: "pack-absent" }),
+        ]);
+        notice.actions?.[0]?.run();
+        expect(open.mock.calls).toEqual([
+          ["obsidian://show-plugin?id=zotlit-pandoc"],
+        ]);
 
-    const notice = await vault.noticeWhere((messages) =>
-      messages.find((message) => typeof message !== "string"),
-    );
-    expect(Modal.instances).toHaveLength(0);
-    const [action] = noticeContentOf(notice).actions ?? [];
-    action?.run();
-    expect(open.mock.calls).toEqual([
-      ["obsidian://show-plugin?id=zotlit-resources"],
-    ]);
-  });
+        const installed = yield* Effect.promise(() => packFile(entries));
+        pandoc.install(installed);
+        pandoc.announce();
+        const dialog = yield* Effect.promise(() => vault.openDialog());
+        dialog.confirm();
+
+        const exported = yield* Effect.promise(() => dialog.outcome!);
+        expect(exported).toMatchObject({
+          kind: "exported",
+          destination: join(basePath, "draft.docx"),
+        });
+      }).pipe(Effect.scoped),
+  );
 
   it("answers a pack that gives no engine at the first borrow as a missing engine", async () => {
     const vault = openVault({ note: {}, engineStarts: false });

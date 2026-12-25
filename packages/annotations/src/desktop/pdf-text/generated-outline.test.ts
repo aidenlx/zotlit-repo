@@ -159,10 +159,12 @@ const outlinesFixture = Effect.fnUntraced(function* ({
             }),
         }),
         layerPackDevice({
-          ...device,
-          open: (url) => {
-            library.entriesRead++;
-            return device.open(url);
+          core: {
+            ...device,
+            open: (url) => {
+              library.entriesRead++;
+              return device.open(url);
+            },
           },
         }),
         layerReaderConnection((handlers) => {

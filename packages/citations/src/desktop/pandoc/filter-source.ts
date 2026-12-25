@@ -11,7 +11,7 @@ export class PandocFilterUnavailable extends Schema.TaggedError<
   { readonly brand: unique symbol }
 >()("PandocFilterUnavailable", { status: PackBinaryRefusalSchema }) {
   override get message(): string {
-    return packStatusSentence(this.status);
+    return packStatusSentence("core", this.status);
   }
 }
 
@@ -25,7 +25,7 @@ export const layerPandocFilter = (script: PackScript) =>
   Layer.effect(
     PandocFilter,
     Effect.gen(function* () {
-      const pack = yield* ResourcePackPlatform;
+      const pack = (yield* ResourcePackPlatform).core;
       return PandocFilter.of({
         source: pack.readScript(script).pipe(
           Effect.flatMap((blob) => Effect.promise(() => blob.text())),

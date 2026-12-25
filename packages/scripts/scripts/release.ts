@@ -28,7 +28,7 @@ import {
   preidOf,
   resolveVersionSpec,
 } from "#release/bump";
-import { PRODUCTS, releaseLine, releaseTag } from "#release/lines";
+import { PACKS, PRODUCTS, releaseLine, releaseTag } from "#release/lines";
 import {
   changeSubjects,
   isReleaseBase,
@@ -72,6 +72,11 @@ const APPS: Record<Product, AppMeta> = {
     name: "resources",
     display: "@zotlit/resources",
     pkgPath: join(workspaceRoot, "apps/resources/package.json"),
+  },
+  pandoc: {
+    name: "pandoc",
+    display: "@zotlit/pandoc-pack",
+    pkgPath: join(workspaceRoot, "apps/pandoc-pack/package.json"),
   },
 };
 
@@ -120,7 +125,7 @@ for (const app of targets) {
   const spec = flags[app.name];
   const zotlit = bumps.find((b) => b.app.name === "obsidian")?.next;
   const line =
-    app.name === "resources" && zotlit !== undefined
+    Object.hasOwn(PACKS, app.name) && zotlit !== undefined
       ? releaseLine(zotlit)
       : undefined;
   const next =
@@ -143,6 +148,7 @@ if (
 const conflict = lineConflict({
   obsidian: bumps.find((b) => b.app.name === "obsidian")?.next,
   resources: bumps.find((b) => b.app.name === "resources")?.next,
+  pandoc: bumps.find((b) => b.app.name === "pandoc")?.next,
 });
 if (conflict !== null) fail(conflict);
 const changelog = await readChangelog();
@@ -175,6 +181,7 @@ async function completeRelease(): Promise<void> {
     await syncObsidian(bumps, stagedPaths);
     await syncVersions("reader", bumps, stagedPaths);
     await syncVersions("resources", bumps, stagedPaths);
+    await syncVersions("pandoc", bumps, stagedPaths);
     s.stop("Versions bumped");
 
     s.start("Refreshing lockfile");
@@ -393,11 +400,15 @@ async function pickApps(): Promise<AppMeta[]> {
       { value: "reader", label: "ZotLit Reader (@zotlit/reader)" },
       { value: "resources", label: "Resource Pack (@zotlit/resources)" },
       { value: "with-pack", label: "Obsidian and the Resource Pack" },
+      { value: "pandoc", label: "Pandoc Pack (@zotlit/pandoc-pack)" },
+      { value: "with-packs", label: "Obsidian and both packs" },
     ] as const,
   });
   if (p.isCancel(selection)) cancel();
   if (selection === "both") return [APPS.obsidian, APPS.zotero];
   if (selection === "with-pack") return [APPS.obsidian, APPS.resources];
+  if (selection === "with-packs")
+    return [APPS.obsidian, APPS.resources, APPS.pandoc];
   return [APPS[selection]];
 }
 
@@ -477,7 +488,7 @@ async function syncObsidian(
 }
 
 async function syncVersions(
-  name: "reader" | "resources",
+  name: "reader" | "resources" | "pandoc",
   releases: Bump[],
   staged: Set<string>,
 ): Promise<void> {

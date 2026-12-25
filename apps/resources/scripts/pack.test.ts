@@ -9,36 +9,20 @@ import { PACK_INDEX_BYTES, parseIndex } from "@zotlit/resource-pack/format.ts";
 import { bytesRange, readPackEntry } from "@zotlit/resource-pack/reader.ts";
 import { writePack } from "@zotlit/resource-pack/writer.ts";
 import manifest from "@zotlit/resources/package.json" with { type: "json" };
+import { writeContainer } from "@zotlit/scripts/shell/pack-build";
 import type { TreeBuild } from "@zotlit/search-tokenizer/libraries.ts";
 import { sqliteEngine, treeBuild } from "@zotlit/search-tokenizer/libraries.ts";
 import { packPins } from "@zotlit/search-tokenizer/pack-pins.ts";
 import { treeDigest } from "@zotlit/search-tokenizer/source-digest.ts";
 
-import { buildResourcePack } from "./pack.ts";
-
-const PANDOC_VERSION = "3.10";
-const PANDOC_BINARY = new TextEncoder().encode("\0asm pretend pandoc");
-const PANDOC_LICENSE =
-  "Pandoc is released under the [GPL], version 2 or later:\n\nCopyright (C) 2006-2024 John MacFarlane\n";
+import type { ResourcePackOptions } from "./pack.ts";
+import { resourcePackContents } from "./pack.ts";
 
 const PACK_VERSION = "1.0.0-beta.3";
 const SQLITE_BINARY = new TextEncoder().encode("\0asm pretend sqlite");
 
 const sha256 = (bytes: Uint8Array) =>
   createHash("sha256").update(bytes).digest("hex");
-
-async function installedPandoc(version = PANDOC_VERSION) {
-  const packageDir = await mkdtemp(join(tmpdir(), "zotlit-pandoc-wasm-"));
-  await mkdir(join(packageDir, "src"), { recursive: true });
-  await writeFile(join(packageDir, "pandoc-version.txt"), `${version}\n`);
-  await writeFile(join(packageDir, "LICENSE"), PANDOC_LICENSE);
-  await writeFile(join(packageDir, "src", "pandoc.wasm"), PANDOC_BINARY);
-  return {
-    packageDir,
-    [Symbol.asyncDispose]: () =>
-      rm(packageDir, { recursive: true, force: true }),
-  };
-}
 
 const MAC_LIBRARY = new TextEncoder().encode("\xcf\xfa\xed\xfe pretend dylib");
 const LINUX_LIBRARY = new TextEncoder().encode("\x7fELF pretend so");
@@ -88,13 +72,17 @@ const pdfReader = fileURLToPath(
 const pdfjs = fileURLToPath(
   new URL(".", import.meta.resolve("@zotlit/pdfjs/package.json")),
 );
-const { "pandoc-engine": _, ...MANIFEST_PINS } = manifest.packEntries;
+const MANIFEST_PINS = manifest.packEntries;
 
 const PINS = {
   ...MANIFEST_PINS,
-  "pandoc-engine": { version: PANDOC_VERSION, sha256: sha256(PANDOC_BINARY) },
   "sqlite-engine": { version: PACK_VERSION, sha256: sha256(SQLITE_BINARY) },
 };
+
+const buildResourcePack = async (
+  options: Omit<ResourcePackOptions, "zotlit"> &
+    Partial<Pick<ResourcePackOptions, "zotlit">>,
+) => writeContainer(await resourcePackContents({ zotlit: [], ...options }));
 
 const readPinned = (pack: Uint8Array, name: keyof typeof PINS) =>
   readPackEntry(bytesRange(pack), { name, ...PINS[name] });
@@ -105,79 +93,10 @@ const versionInIndex = (pack: Uint8Array, name: string) =>
   )!.upstreamVersion;
 
 describe("buildResourcePack", () => {
-  it("packs the Pandoc Engine of the installed package, with the GPL text and the source of its version", async () => {
-    await using pandoc = await installedPandoc();
-    await using tokenizer = await installedTokenizer();
-    const pack = await buildResourcePack({
-      zotlit: [],
-      pins: PINS,
-      pandocWasm: pandoc.packageDir,
-      pdfOutline,
-      pdfReader,
-      pdfjs,
-      searchTokenizer: tokenizer.packageDir,
-      tree: tokenizer.tree(),
-    });
-
-    const read = await readPinned(pack, "pandoc-engine");
-    expect(read.ok && Array.from(read.bytes)).toEqual(
-      Array.from(PANDOC_BINARY),
-    );
-    const text = new TextDecoder().decode(pack);
-    expect(text).toContain("Copyright (C) 2006-2024 John MacFarlane");
-    expect(text).toContain("GNU GENERAL PUBLIC LICENSE");
-    expect(text).toContain("Version 2, June 1991");
-    expect(text).toContain("https://github.com/jgm/pandoc/tree/3.10");
-  });
-
-  it("refuses Pandoc bytes that differ from the pin", async () => {
-    await using pandoc = await installedPandoc();
-    await using tokenizer = await installedTokenizer();
-    await expect(
-      buildResourcePack({
-        zotlit: [],
-        pins: {
-          ...PINS,
-          "pandoc-engine": { version: PANDOC_VERSION, sha256: "0".repeat(64) },
-        },
-        pandocWasm: pandoc.packageDir,
-        pdfOutline,
-        pdfReader,
-        pdfjs,
-        searchTokenizer: tokenizer.packageDir,
-        tree: tokenizer.tree(),
-      }),
-    ).rejects.toThrow(
-      `The bytes of "pandoc-engine" hash to ${sha256(PANDOC_BINARY)}, and its pin is ${"0".repeat(64)}`,
-    );
-  });
-
-  it("refuses an installed Pandoc of another version than the pin", async () => {
-    await using pandoc = await installedPandoc("3.11");
-    await using tokenizer = await installedTokenizer();
-    await expect(
-      buildResourcePack({
-        zotlit: [],
-        pins: PINS,
-        pandocWasm: pandoc.packageDir,
-        pdfOutline,
-        pdfReader,
-        pdfjs,
-        searchTokenizer: tokenizer.packageDir,
-        tree: tokenizer.tree(),
-      }),
-    ).rejects.toThrow(
-      'The installed pandoc-wasm holds Pandoc 3.11, and the pin of "pandoc-engine" is 3.10',
-    );
-  });
-
   it("packs the SQLite engine of the Search Tokenizer package, with the public domain statement, the Unicode licence and the source", async () => {
-    await using pandoc = await installedPandoc();
     await using tokenizer = await installedTokenizer();
     const pack = await buildResourcePack({
-      zotlit: [],
       pins: PINS,
-      pandocWasm: pandoc.packageDir,
       pdfOutline,
       pdfReader,
       pdfjs,
@@ -200,12 +119,9 @@ describe("buildResourcePack", () => {
   });
 
   it("packs the files of the outline model that the manifest pins, and names them in the notice", async () => {
-    await using pandoc = await installedPandoc();
     await using tokenizer = await installedTokenizer();
     const pack = await buildResourcePack({
-      zotlit: [],
       pins: PINS,
-      pandocWasm: pandoc.packageDir,
       pdfOutline,
       pdfReader,
       pdfjs,
@@ -223,12 +139,9 @@ describe("buildResourcePack", () => {
   });
 
   it("packs the PDF.js entries of ZotLit Reader first, as their pins, with each licence", async () => {
-    await using pandoc = await installedPandoc();
     await using tokenizer = await installedTokenizer();
     const pack = await buildResourcePack({
-      zotlit: [],
       pins: PINS,
-      pandocWasm: pandoc.packageDir,
       pdfOutline,
       pdfReader,
       pdfjs,
@@ -256,7 +169,6 @@ describe("buildResourcePack", () => {
   });
 
   it("packs the worker scripts of ZotLit as the ZotLit build pins them: those that mobile reads at start first, the desktop ones last", async () => {
-    await using pandoc = await installedPandoc();
     await using tokenizer = await installedTokenizer();
     const script = (name: string) => {
       const bytes = new TextEncoder().encode(`(() => {/* ${name} */})();\n`);
@@ -272,7 +184,6 @@ describe("buildResourcePack", () => {
     const pack = await buildResourcePack({
       zotlit,
       pins: PINS,
-      pandocWasm: pandoc.packageDir,
       pdfOutline,
       pdfReader,
       pdfjs,
@@ -305,24 +216,42 @@ describe("buildResourcePack", () => {
     }
   });
 
+  it("refuses outline model bytes that differ from the pin", async () => {
+    await using tokenizer = await installedTokenizer();
+    const stale = "0".repeat(64);
+    await expect(
+      buildResourcePack({
+        pins: {
+          ...PINS,
+          "pdf-outline-net": { ...PINS["pdf-outline-net"], sha256: stale },
+        },
+        pdfOutline,
+        pdfReader,
+        pdfjs,
+        searchTokenizer: tokenizer.packageDir,
+        tree: tokenizer.tree(),
+      }),
+    ).rejects.toThrow(
+      `The bytes of "pdf-outline-net" hash to ${MANIFEST_PINS["pdf-outline-net"].sha256}, and its pin is ${stale}`,
+    );
+  });
+
   it("compresses an entry at least as small as the writer's own gzip does", async () => {
     const binary = new Uint8Array(await readFile(sqliteEngine()));
-    await using pandoc = await installedPandoc();
-    await using tokenizer = await installedTokenizer();
-    await writeFile(join(pandoc.packageDir, "src", "pandoc.wasm"), binary);
+    await using tokenizer = await installedTokenizer({
+      "sqlite-engine.wasm": binary,
+    });
     const pins = {
       ...PINS,
-      "pandoc-engine": { version: PANDOC_VERSION, sha256: sha256(binary) },
+      "sqlite-engine": { version: PACK_VERSION, sha256: sha256(binary) },
     };
     const lengthOf = (pack: Uint8Array) =>
       parseIndex(pack.subarray(0, PACK_INDEX_BYTES))!.entries.find(
-        ({ name }) => name === "pandoc-engine",
+        ({ name }) => name === "sqlite-engine",
       )!.length;
 
     const built = await buildResourcePack({
-      zotlit: [],
       pins,
-      pandocWasm: pandoc.packageDir,
       pdfOutline,
       pdfReader,
       pdfjs,
@@ -331,14 +260,14 @@ describe("buildResourcePack", () => {
     });
     const plain = await writePack({
       entries: [
-        { name: "pandoc-engine", bytes: binary, sha256: sha256(binary) },
+        { name: "sqlite-engine", bytes: binary, sha256: sha256(binary) },
       ],
     });
 
     expect(lengthOf(built)).toBeLessThan(lengthOf(plain));
     const read = await readPackEntry(bytesRange(built), {
-      name: "pandoc-engine",
-      ...pins["pandoc-engine"],
+      name: "sqlite-engine",
+      ...pins["sqlite-engine"],
     });
     expect(read.ok && read.bytes.length).toBe(binary.length);
   });
@@ -352,16 +281,15 @@ describe("the Search Tokenizer in the Resource Pack", () => {
   };
   const MANIFEST = {
     version: PACK_VERSION,
-    packEntries: { ...MANIFEST_PINS, "pandoc-engine": PINS["pandoc-engine"] },
+    packEntries: MANIFEST_PINS,
   };
   const pinsOf = (tokenizer: { readonly tree: () => TreeBuild }) =>
     packPins(MANIFEST, { tree: tokenizer.tree(), tokenizerVersion: 3 });
 
-  it("pins the Pandoc Engine from the manifest and each binary of the Tokenizer Build at the version of the pack", async () => {
+  it("pins the outline model and PDF.js from the manifest and each binary of the Tokenizer Build at the version of the pack", async () => {
     await using tokenizer = await installedTokenizer(LIBRARIES);
     expect(pinsOf(tokenizer)).toEqual({
       ...MANIFEST_PINS,
-      "pandoc-engine": PINS["pandoc-engine"],
       "search-tokenizer-darwin-arm64": {
         version: PACK_VERSION,
         sha256: sha256(MAC_LIBRARY),
@@ -385,13 +313,10 @@ describe("the Search Tokenizer in the Resource Pack", () => {
   });
 
   it("packs the library of each desktop target in the Tokenizer Build at the version of the pack, with the Unicode licence and the source once, and no entry for a target without one", async () => {
-    await using pandoc = await installedPandoc();
     await using tokenizer = await installedTokenizer(LIBRARIES);
     const pins = pinsOf(tokenizer);
     const pack = await buildResourcePack({
-      zotlit: [],
       pins,
-      pandocWasm: pandoc.packageDir,
       pdfOutline,
       pdfReader,
       pdfjs,
@@ -424,15 +349,12 @@ describe("the Search Tokenizer in the Resource Pack", () => {
   });
 
   it("packs a local build of the Search Tokenizer", async () => {
-    await using pandoc = await installedPandoc();
     await using tokenizer = await installedTokenizer(LIBRARIES, {
       local: true,
     });
     await expect(
       buildResourcePack({
-        zotlit: [],
         pins: pinsOf(tokenizer),
-        pandocWasm: pandoc.packageDir,
         pdfOutline,
         pdfReader,
         pdfjs,
@@ -443,7 +365,6 @@ describe("the Search Tokenizer in the Resource Pack", () => {
   });
 
   it("refuses a pin for a desktop target that the Tokenizer Build has no library for", async () => {
-    await using pandoc = await installedPandoc();
     await using tokenizer = await installedTokenizer(LIBRARIES);
     await using other = await installedTokenizer({
       ...ENGINE_FILE,
@@ -451,9 +372,7 @@ describe("the Search Tokenizer in the Resource Pack", () => {
     });
     await expect(
       buildResourcePack({
-        zotlit: [],
         pins: pinsOf(tokenizer),
-        pandocWasm: pandoc.packageDir,
         pdfOutline,
         pdfReader,
         pdfjs,
@@ -466,13 +385,10 @@ describe("the Search Tokenizer in the Resource Pack", () => {
   });
 
   it("refuses a library without a pin", async () => {
-    await using pandoc = await installedPandoc();
     await using tokenizer = await installedTokenizer(LIBRARIES);
     await expect(
       buildResourcePack({
-        zotlit: [],
         pins: PINS,
-        pandocWasm: pandoc.packageDir,
         pdfOutline,
         pdfReader,
         pdfjs,

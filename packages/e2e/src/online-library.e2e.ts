@@ -6,7 +6,10 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import { regex } from "@zotlit/config/regex";
 import type { LibraryView } from "@zotlit/library-view/obsidian/library/view.ts";
-import { RESOURCE_PACK_ID } from "@zotlit/plugin-services/core/managed-binary/resource-pack.ts";
+import {
+  PACKS,
+  RESOURCE_PACK_ID,
+} from "@zotlit/plugin-services/core/managed-binary/resource-pack.ts";
 import { WEB_API_URL_KEY } from "@zotlit/plugin-services/obsidian/library-source/storage-keys.ts";
 import { ITEMS, NOTES } from "@zotlit/scripts/fixture";
 import { pluginsOption } from "@zotlit/scripts/vault-plugins";
@@ -2121,7 +2124,10 @@ describe.skipIf(!reachable).each(REPLICA_ROOTS)(
             },
             { path: note },
           );
-          await restoreRunPack(vaultId, m.notice_resource_pack());
+          await restoreRunPack(
+            vaultId,
+            m.notice_resource_pack({ pack: PACKS.core.name }),
+          );
           await turnZotlitOff(vaultId);
           await obRun(
             vaultId,
@@ -2150,9 +2156,24 @@ describe.skipIf(!reachable).each(REPLICA_ROOTS)(
         let restored = false;
         try {
           for (const [variant, text] of [
-            ["older", m.settings_resource_pack_status_pack_outdated()],
-            ["newer", m.settings_resource_pack_status_plugin_outdated()],
-            ["damaged", m.settings_resource_pack_status_damaged()],
+            [
+              "older",
+              m.settings_resource_pack_status_pack_outdated({
+                pack: PACKS.core.name,
+              }),
+            ],
+            [
+              "newer",
+              m.settings_resource_pack_status_plugin_outdated({
+                pack: PACKS.core.name,
+              }),
+            ],
+            [
+              "damaged",
+              m.settings_resource_pack_status_damaged({
+                pack: PACKS.core.name,
+              }),
+            ],
           ] as const) {
             await installPackVariant(vaultId, variant);
             await restartZotlit(vaultId, { asUpdated: false });
@@ -2173,7 +2194,9 @@ describe.skipIf(!reachable).each(REPLICA_ROOTS)(
           await restartZotlit(vaultId, { asUpdated: false });
           await openZoteroPage();
           await statusShows(
-            exactly(m.settings_resource_pack_status_absent()),
+            exactly(
+              m.settings_resource_pack_status_absent({ pack: PACKS.core.name }),
+            ),
             "the status with no pack",
           );
           expect(SERVED_POOLS).toContainEqual(await replicaPoolNames(vaultId));
@@ -2216,11 +2239,17 @@ describe.skipIf(!reachable).each(REPLICA_ROOTS)(
             ),
           ).toBeNull();
 
-          await restoreRunPack(vaultId, m.notice_resource_pack());
+          await restoreRunPack(
+            vaultId,
+            m.notice_resource_pack({ pack: PACKS.core.name }),
+          );
           restored = true;
         } finally {
           if (!restored)
-            await restoreRunPack(vaultId, m.notice_resource_pack());
+            await restoreRunPack(
+              vaultId,
+              m.notice_resource_pack({ pack: PACKS.core.name }),
+            );
         }
         await restartZotlit(vaultId, { asUpdated: false });
         await openZoteroPage();

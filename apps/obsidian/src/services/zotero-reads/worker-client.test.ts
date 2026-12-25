@@ -204,7 +204,7 @@ const workerFixture = Effect.fn("workerFixture")(function* () {
     plugin: { loadData: async () => null, saveData: async () => undefined },
   });
   const device = packDevice(null, "1.2.0", {});
-  const packContext = yield* Layer.build(layerPackDevice(device));
+  const packContext = yield* Layer.build(layerPackDevice({ core: device }));
   const pack = Context.get(packContext, ResourcePackPlatform);
   const host = new MemoryWorkspace();
   const workspaceContext = yield* Layer.build(layerWorkspaceFrom(host));
@@ -512,7 +512,7 @@ it.effect(
       const refused = yield* Effect.flip(reads.SourceIdentity({}));
       expect(refused).toMatchObject({
         _tag: "DbUnavailable",
-        message: packStatusSentence({ kind: "pack-absent" }),
+        message: packStatusSentence("core", { kind: "pack-absent" }),
         pack: { kind: "pack-absent" },
       });
       expect(shown.notifier.notices).toHaveLength(1);

@@ -39,7 +39,7 @@ const layerNodeReplicaRoot = Layer.effect(
     const app = yield* ObsidianApp;
     const fs = yield* FileSystem.FileSystem;
     const tokenizer = yield* SearchTokenizer;
-    const pack = yield* ResourcePackPlatform;
+    const pack = (yield* ResourcePackPlatform).core;
     const userData = () => requireElectronRemote().app.getPath("userData");
     let startedWithSearch: boolean | null = null;
     return ReplicaRoot.of({

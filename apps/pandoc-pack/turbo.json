@@ -1,0 +1,27 @@
+{
+  "$schema": "https://turborepo.dev/schema.json",
+  "extends": ["//"],
+  "tasks": {
+    "build": {
+      "env": ["$TURBO_EXTENDS$", "MIN_APP_VERSION"],
+      "inputs": ["$TURBO_DEFAULT$", "$TURBO_ROOT$/licences/**"],
+      "dependsOn": [
+        "$TURBO_EXTENDS$",
+        "@zotlit/zotero-compat#generate:client-data",
+        "@zotlit/zotero-types#generate:fields"
+      ]
+    },
+    "build:dev": {
+      "cache": false,
+      "env": ["MIN_APP_VERSION", "ZT_VAULT_CASE"],
+      "dependsOn": [
+        "$TURBO_EXTENDS$",
+        "@zotlit/zotero-compat#generate:client-data",
+        "@zotlit/zotero-types#generate:fields"
+      ]
+    },
+    "test": {
+      "tags": ["ci-shard-3"]
+    }
+  }
+}

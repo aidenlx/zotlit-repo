@@ -8,6 +8,8 @@ import type {
   WebSyncStatus,
 } from "@zotlit/zotero-reads/contract/web-worker-rpc.ts";
 
+import { PACKS } from "#core/managed-binary/resource-pack.ts";
+
 export type SyncPhase =
   | { readonly kind: "starting" }
   | { readonly kind: "rate-wait"; readonly until: Temporal.Instant }
@@ -214,15 +216,16 @@ function syncPhaseLines(
 }
 
 function packText(refusal: PackBinaryRefusal): string {
+  const pack = PACKS.core.name;
   switch (refusal.kind) {
     case "pack-absent":
-      return m.settings_resource_pack_status_absent();
+      return m.settings_resource_pack_status_absent({ pack });
     case "pack-outdated":
-      return m.settings_resource_pack_status_pack_outdated();
+      return m.settings_resource_pack_status_pack_outdated({ pack });
     case "plugin-outdated":
-      return m.settings_resource_pack_status_plugin_outdated();
+      return m.settings_resource_pack_status_plugin_outdated({ pack });
     case "pack-damaged":
-      return m.settings_resource_pack_status_damaged();
+      return m.settings_resource_pack_status_damaged({ pack });
     case "failed":
       return m.settings_online_status_pack_failed();
   }

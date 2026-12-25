@@ -11,7 +11,10 @@ import { PdfTextReading } from "@zotlit/annotations/obsidian/pdf-text/service.ts
 import { ReaderConnection } from "@zotlit/annotations/obsidian/reader-connection/service.ts";
 import { PandocFilter } from "@zotlit/citations/desktop/pandoc/filter-source.ts";
 import { CitationIndex } from "@zotlit/citations/obsidian/citation-index/service.ts";
-import { PandocEngine } from "@zotlit/citations/obsidian/pandoc/service.ts";
+import {
+  PANDOC_ENGINE,
+  PandocEngine,
+} from "@zotlit/citations/obsidian/pandoc/service.ts";
 import { Release } from "@zotlit/library-view/obsidian/release/service.ts";
 import { LinkNotes } from "@zotlit/notes/desktop/link-notes/service.ts";
 import { NoteFeature } from "@zotlit/notes/desktop/note-feature/service.ts";
@@ -104,9 +107,9 @@ export const unimplementedTabServices = Layer.mergeAll(
   Layer.mock(PdfTextReading)({}),
   Layer.succeed(ObsidianApp, stubService<ObsidianApp["Service"]>("App", {})),
   Layer.mock(CitationIndex)({}),
-  Layer.mock(PandocEngine)({}),
+  Layer.mock(PandocEngine)({ pack: PANDOC_ENGINE.pack }),
   Layer.mock(ItemLookup)({}),
-  Layer.mock(SearchTokenizer)({}),
+  Layer.mock(SearchTokenizer)({ pack: "core" }),
   Layer.mock(AttachmentImport)({}),
   Layer.mock(Customize)({}),
   Layer.mock(TemplateWorkbenchLauncher)({}),

@@ -18,8 +18,10 @@ import {
   LIBRARY_SOURCE_KEY,
   WEB_API_KEY_SECRET_KEY,
 } from "@zotlit/plugin-services/obsidian/library-source/storage-keys.ts";
-import { packDevice } from "@zotlit/plugin-services/obsidian/managed-binary/__fixtures__.ts";
-import { ResourcePackPlatform } from "@zotlit/plugin-services/obsidian/managed-binary/pack-platform.ts";
+import {
+  layerPackDevice,
+  packDevice,
+} from "@zotlit/plugin-services/obsidian/managed-binary/__fixtures__.ts";
 import { resourcePackPorts } from "@zotlit/plugin-services/obsidian/managed-binary/pack-platform.ts";
 import { PluginSettings } from "@zotlit/plugin-services/obsidian/settings/service.ts";
 import { bytesRange, readPackEntry } from "@zotlit/resource-pack/reader.ts";
@@ -171,10 +173,7 @@ describe("the Zotero language through the online library", () => {
                   current: SubscriptionRef.get(settings),
                   changes: SubscriptionRef.changes(settings),
                 }),
-                Layer.mock(ResourcePackPlatform)({
-                  locate: Effect.succeed(null),
-                  changes: Stream.never,
-                }),
+                layerPackDevice({}),
                 Layer.succeed(
                   ObsidianEnv,
                   stubService<ObsidianEnv["Service"]>("ObsidianEnv", {

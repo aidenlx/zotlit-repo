@@ -114,7 +114,7 @@ const queriesAfterConfigure = (
 export const workerClient = Effect.fn("ZoteroReads.workerClient")(function* () {
   const settings = yield* PluginSettings;
   const pref = yield* ZoteroPref;
-  const pack = yield* ResourcePackPlatform;
+  const pack = (yield* ResourcePackPlatform).core;
   const { appId } = yield* ObsidianEnv;
   const workspace = yield* Workspace;
   const fs = yield* FileSystem.FileSystem;
@@ -152,10 +152,10 @@ export const workerClient = Effect.fn("ZoteroReads.workerClient")(function* () {
   const source = pack.readScript(workerScript).pipe(
     Effect.catchTag("PackScriptRefused", ({ status }) =>
       Effect.andThen(
-        packNotice(status).pipe(Effect.provide(notices)),
+        packNotice("core", status).pipe(Effect.provide(notices)),
         Effect.fail(
           DbUnavailable.make({
-            message: packStatusSentence(status),
+            message: packStatusSentence("core", status),
             pack: status,
           }),
         ),

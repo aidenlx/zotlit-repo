@@ -49,6 +49,7 @@ import { testPluginHost } from "@zotlit/obsidian-kit/__fixtures__/plugin-host.ts
 import { testEvent } from "@zotlit/plugin-kernel/__fixtures__/event-stream.ts";
 import { stubService } from "@zotlit/plugin-kernel/__fixtures__/service-stub.ts";
 import { subscribe } from "@zotlit/plugin-kernel/effect-stream.ts";
+import { PACKS } from "@zotlit/plugin-services/core/managed-binary/resource-pack.ts";
 import type { Held } from "@zotlit/plugin-services/core/query-client/service.ts";
 import { layerQueryClients } from "@zotlit/plugin-services/core/query-client/service.ts";
 import { ZoteroPref } from "@zotlit/plugin-services/core/zotero-pref/service.ts";
@@ -212,11 +213,12 @@ it.effect("a late native subscriber sees the unavailable selected style", () =>
 );
 
 it.effect(
-  "names the Resource Pack once when renders find no engine in the pack",
+  "shows no notice until a render finds no engine, then names the Pandoc pack once",
   () =>
     Effect.gen(function* () {
       const h = yield* harnessOf();
       h.pandocEngine.setStatus({ kind: "pack-absent" });
+      expect(h.cache.notices).toEqual([]);
 
       yield* Effect.promise(() =>
         h.cache.bridge.runPromise(h.cache.render([item("alpha")])),
@@ -228,6 +230,10 @@ it.effect(
       );
 
       expect(h.cache.notices).toHaveLength(1);
+      expect([
+        h.cache.storage.loadLocalStorage(PACKS.pandoc.noticeKey),
+        h.cache.storage.loadLocalStorage(PACKS.core.noticeKey),
+      ]).toEqual([["pack-absent"], null]);
     }),
 );
 
@@ -266,7 +272,7 @@ it.effect(
         h.cache.notices.map(
           ({ messages }) => noticeContentOf(messages[0]).lines,
         ),
-      ).toEqual([[packStatusSentence({ kind: "pack-outdated" })]]);
+      ).toEqual([[packStatusSentence("pandoc", { kind: "pack-outdated" })]]);
     }),
 );
 
