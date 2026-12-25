@@ -106,7 +106,7 @@ pnpm fixture change <address> user 7700001 add-item NEWAT226 '{"itemType":"attac
 
 Tap the row of A paper whose PDF is not uploaded, then tap **Open PDF** in the Reading Card.
 
-Expected: the Reading Card shows **Open PDF** and no note button. After **Open PDF**, a notice says "Zotero storage does not hold the file of this attachment. It can be a linked file, a file that Zotero syncs through WebDAV, or a file that Zotero has not uploaded yet." and offers **Open on zotero.org**. The notice is the same with or without ZotLit Reader in the vault.
+Expected: the Reading Card shows **Open PDF** and no note button. After **Open PDF**, a notice says that the file is not in Zotero storage, and that linked files do not sync. It offers **Open on zotero.org**. The notice is the same with or without ZotLit Reader in the vault.
 
 4. Run **ZotLit: Open literature note quick switcher**, type `preprint`, and tap A preprint whose Venue is its repository, which has no Literature Note.
 
@@ -461,7 +461,7 @@ Expected: **Online library** says "Select the secret with your Zotero API key to
 
 The **Online library data** group of **Settings → ZotLit → Advanced** removes the data that vaults leave on this device. It shows also while this vault reads Zotero on this computer.
 
-1. Open **Settings → ZotLit → Advanced**, and select **Remove the data of this vault**.
+1. Open **Settings → ZotLit → Advanced**, and select **Remove online library data**.
 
 Expected: the same dialog "Remove online library data?" as on the Zotero page. **Cancel** changes nothing. **Remove** does the same as **Remove online library data**.
 
@@ -485,7 +485,7 @@ Expected: a notice says that ZotLit did not remove 0e2e00000000dead, because a v
 
 4. Make a copy of `P/obsidian.json` named `P/obsidian.json.step4`, replace the content of `P/obsidian.json` with `{"vaults":[]}`, and close and open **Settings → ZotLit → Advanced**.
 
-Expected: **Data of other vaults** says in a warning color that ZotLit could not read the list of vaults of Obsidian, so it shows no folder to remove. The list shows no folder and has no delete button. The ZotLit log holds the reason. To finish the step, move `P/obsidian.json.step4` back to `P/obsidian.json`.
+Expected: **Data of other vaults** says in a warning color that ZotLit could not look for the data of other vaults. The list shows no folder and has no delete button. The ZotLit log holds the reason. To finish the step, move `P/obsidian.json.step4` back to `P/obsidian.json`.
 
 5. In a development build, run `app.saveLocalStorage("zotlit-online-library-root", "web")` in the console of the Fixture Vault, and reload it. This runs the Mobile engine on desktop. In the same Obsidian, create a second vault in `P/second-vault` with **Create new vault**. Copy the folders `.obsidian/plugins/zotlit` and `.obsidian/plugins/zotlit-resources` of the Fixture Vault into `P/second-vault/.obsidian/plugins/`, then in the second vault turn on community plugins and turn on ZotLit and ZotLit Resource Pack. Run `app.saveLocalStorage("zotlit-online-library-root", "web")` in the console of the second vault and reload it. Select the online library with the same key, wait until it is up to date, and close that vault's window. Open **Settings → ZotLit → Advanced** in the Fixture Vault.
 
