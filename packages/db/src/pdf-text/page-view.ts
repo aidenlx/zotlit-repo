@@ -51,7 +51,12 @@ function blocksOf(text: string, filePage: FilePage): LogicalBlock[] {
 export const pageView = (
   { page, lines }: { readonly page: PageFacts; readonly lines: PageLines },
   filePage: FilePage,
-): LogicalPage => ({
-  quality: pageQuality(page.status === "failed" ? null : page.quality),
-  blocks: blocksOf(pageBodyWithBreaks(page, lines), filePage),
-});
+): LogicalPage => {
+  const quality = pageQuality(page.status === "failed" ? null : page.quality);
+  const blocks = blocksOf(pageBodyWithBreaks(page, lines), filePage);
+  return {
+    quality:
+      quality === "read" && blocks.length === 0 ? "scanned-no-text" : quality,
+    blocks,
+  };
+};

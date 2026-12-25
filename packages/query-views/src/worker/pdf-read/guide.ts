@@ -79,8 +79,9 @@ THE ANSWER
 CAN YOU TRUST A PAGE
   quality tells if the text of the page is what the page prints:
     read             Yes.
-    scanned-no-text  The page has no text and no blocks: it is a scan, a picture
-                     or an empty page. ZotLit does not read text in images.
+    scanned-no-text  The page has no blocks, because it has no text other than a
+                     running head or a page number: it is a scan, a picture or
+                     an empty page. ZotLit does not read text in images.
     broken-cmap      A font of the PDF gives wrong characters, so words and
                      numbers of the text can be wrong. Do not quote it before
                      you or the researcher compare it with the page.
