@@ -10,6 +10,8 @@ import { grantJavaScriptTemplates } from "@zotlit/templates/javascript-consent";
 
 import { renderCitation } from "./citation.ts";
 
+import { profileRuntimeOf } from "#__fixtures__/profile.ts";
+import { createTemplateHost } from "#__fixtures__/template.ts";
 import { CITATION_TEMPLATE_SOURCE } from "#core/template/defaults.ts";
 import { Profile } from "#obsidian/profile/service.ts";
 import { Template } from "#obsidian/template/service.ts";
@@ -50,6 +52,26 @@ describe("renderCitation", () => {
       ).pipe(Effect.provide(citationLayer(render, loaded)));
       expect(result).toBeNull();
       expect(render).not.toHaveBeenCalled();
+    }),
+  );
+
+  it.effect("tells a failed template start from one that still loads", () =>
+    Effect.gen(function* () {
+      const host = createTemplateHost();
+      yield* Effect.acquireDisposable(
+        Effect.sync(() =>
+          vi.spyOn(host.vault, "getFolderByPath").mockImplementation(() => {
+            throw new Error("Vault unavailable");
+          }),
+        ),
+      );
+      const { runtime } = yield* profileRuntimeOf(host);
+      const answer = yield* Effect.promise(() =>
+        runtime.runPromise(
+          renderCitation([{ citationKey: "root2024" }], "main"),
+        ),
+      );
+      expect(answer).toEqual({ kind: "failed", reason: "Vault unavailable" });
     }),
   );
 

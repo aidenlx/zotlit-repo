@@ -33,7 +33,10 @@ import {
 import { PluginHost } from "@zotlit/obsidian-kit/plugin-host.ts";
 import { layerBuiltGraph } from "@zotlit/plugin-kernel/__fixtures__/graph-built.ts";
 import { stubService } from "@zotlit/plugin-kernel/__fixtures__/service-stub.ts";
-import { makeGraphBuilt } from "@zotlit/plugin-kernel/graph-built.ts";
+import {
+  makeGraphBuilt,
+  startAfterGraph,
+} from "@zotlit/plugin-kernel/graph-built.ts";
 import type { GraphBuilt } from "@zotlit/plugin-kernel/graph-built.ts";
 import { LocalServer } from "@zotlit/plugin-services/core/local-server/service.ts";
 import type { Settings } from "@zotlit/plugin-services/core/settings/schema.ts";
@@ -213,6 +216,22 @@ it.effect(
         expect(added.count).toBe(1);
       }),
     ),
+);
+
+it.effect("adds the settings tab while one deferred load never ends", () =>
+  Effect.scoped(
+    Effect.gen(function* () {
+      const graph = makeGraphBuilt();
+      yield* startAfterGraph(Effect.never).pipe(
+        Effect.provide(graph.layer),
+        Effect.asVoid,
+      );
+      const { added } = yield* tabLayerWith(graph.layer);
+      graph.settle();
+      yield* TestClock.withLive(Effect.sleep("10 millis"));
+      expect(added.count).toBe(1);
+    }),
+  ),
 );
 
 it.effect(
