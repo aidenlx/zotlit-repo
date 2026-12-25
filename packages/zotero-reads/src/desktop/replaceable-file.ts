@@ -10,8 +10,10 @@ export type FileReplaced = Extract<
   { readonly _tag: "search-file-replaced" }
 >;
 
-/** Tells whether `failure` comes from damage in the main file of `sqlite`, and not in an attached one. */
-export function isDamaged(sqlite: DatabaseSync, failure: unknown): boolean {
+export function isMainFileDamaged(
+  sqlite: DatabaseSync,
+  failure: unknown,
+): boolean {
   let error = failure;
   while (error instanceof Error && error.cause instanceof Error)
     error = error.cause;
@@ -19,9 +21,13 @@ export function isDamaged(sqlite: DatabaseSync, failure: unknown): boolean {
   try {
     const found = sqlite.prepare("pragma main.quick_check(1)").get();
     return found?.["quick_check"] !== "ok";
-  } catch (error) {
-    return isCorruption(error);
+  } catch (cause) {
+    return isCorruption(cause);
   }
+}
+
+function readSchema(sqlite: DatabaseSync): void {
+  sqlite.exec("select 1 from sqlite_schema");
 }
 
 export function deleteDatabase(path: string): void {
@@ -29,7 +35,6 @@ export function deleteDatabase(path: string): void {
     rmSync(path + suffix, { force: true });
 }
 
-/** Opens a file that ZotLit can make again. A damaged one is deleted, and `use` gets a new file. */
 export function openReplaceable<A>(
   path: string,
   use: (sqlite: DatabaseSync) => A,
@@ -43,11 +48,10 @@ export function openReplaceable<A>(
       readBigInts: true,
     });
     try {
-      // The tokenizer loads first in `use`, and its failure hides that of a damaged file.
-      sqlite.exec("select 1 from sqlite_schema");
+      readSchema(sqlite);
       return use(sqlite);
     } catch (cause) {
-      damaged = isDamaged(sqlite, cause);
+      damaged = isMainFileDamaged(sqlite, cause);
       sqlite.close();
       throw cause;
     }

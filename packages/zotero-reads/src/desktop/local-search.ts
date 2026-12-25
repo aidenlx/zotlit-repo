@@ -38,7 +38,7 @@ import { failureFacts } from "@zotlit/shared/log-text";
 import type { FileReplaced } from "./replaceable-file.ts";
 import {
   deleteDatabase,
-  isDamaged,
+  isMainFileDamaged,
   openReplaceable,
 } from "./replaceable-file.ts";
 import { loadSearchTokenizer } from "./search-tokenizer.ts";
@@ -79,7 +79,6 @@ type SearchIndexConfig = NonNullable<FileReadsConfig["searchIndex"]>;
 const SIZES = searchSizes(SEARCH_BUDGET_MIB);
 const PRAGMAS = localSearchPragmas(SIZES.cacheKiB);
 
-/** A replaced file gives a new connection to those that already hold the index. */
 interface LocalIndex {
   readonly config: SearchIndexConfig;
   sqlite: DatabaseSync;
@@ -394,7 +393,7 @@ export const layerLocalItemSearch = (
             try {
               return followClone();
             } catch (cause) {
-              if (!isDamaged(open.sqlite, cause)) throw cause;
+              if (!isMainFileDamaged(open.sqlite, cause)) throw cause;
               open.sqlite.close();
               deleteDatabase(open.config.path);
               onReplaced();
