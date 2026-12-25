@@ -21,7 +21,7 @@ import type { HostFloor } from "./host-version.ts";
 import { hostVersion, isAtFloor } from "./host-version.ts";
 import { UnloadAwarePlugin } from "./lifecycle.ts";
 import type { PluginBuild } from "./plugin-version.ts";
-import { versionCheck } from "./plugin-version.ts";
+import { repairedFromKey, versionCheck } from "./plugin-version.ts";
 
 export type ShellEntryPlugin = UnloadAwarePlugin & CliHost;
 
@@ -106,12 +106,19 @@ export function shellEntry(
 
     override async onload(): Promise<void> {
       await super.onload();
-      const check = versionCheck(body.build, this.manifest.version);
-      if (check.kind === "older") {
+      const repaired = repairedFromKey(this.manifest.id);
+      const repairedFrom: unknown = this.app.loadLocalStorage(repaired);
+      const check = versionCheck(
+        body.build,
+        this.manifest.version,
+        repairedFrom,
+      );
+      if (check.kind === "older" || check.kind === "repaired") {
         // Before any read of data.json, which a newer version wrote.
         const { showVersionMismatch } = await import("./version-mismatch.ts");
         return showVersionMismatch(this, check);
       }
+      if (repairedFrom !== null) this.app.saveLocalStorage(repaired, null);
       const { workspace } = this.app;
       if (when === "onload" || workspace.layoutReady) return this.#start();
       for (const action of linkActions) {

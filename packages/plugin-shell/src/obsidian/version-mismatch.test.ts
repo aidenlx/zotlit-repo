@@ -37,6 +37,7 @@ function pluginWithFiles() {
     },
   };
   const loadManifest = vi.fn(() => Promise.resolve());
+  const saveLocalStorage = vi.fn();
   const plugin = stubService<Plugin>("Plugin", {
     app: stubService<App>("App", {
       vault: stubService<App["vault"]>("Vault", {
@@ -44,26 +45,36 @@ function pluginWithFiles() {
         adapter: stubService<App["vault"]["adapter"]>("Adapter", adapter),
       }),
       plugins: stubService<App["plugins"]>("Plugins", { loadManifest }),
+      saveLocalStorage,
     }),
     manifest: stubService<PluginManifest>("PluginManifest", {
       id: "zotlit",
       dir: DIR,
     }),
   });
-  return { plugin, files, touched, loadManifest };
+  return { plugin, files, touched, loadManifest, saveLocalStorage };
 }
 
 it("names the running version in the manifest, rereads it and opens the plugin page", async () => {
   const open = vi.fn();
   vi.stubGlobal("window", { open });
-  const { plugin, files, touched, loadManifest } = pluginWithFiles();
+  const { plugin, files, touched, loadManifest, saveLocalStorage } =
+    pluginWithFiles();
 
-  await repairManifest(plugin, "2.2.6");
+  await repairManifest(plugin, {
+    kind: "older",
+    running: "2.2.6",
+    manifest: "2.2.7",
+  });
 
   expect(JSON.parse(files.get(`${DIR}/manifest.json`)!)).toEqual({
     ...STORED,
     version: "2.2.6",
   });
+  expect(saveLocalStorage).toHaveBeenCalledWith(
+    "zotlit-repaired-from",
+    "2.2.7",
+  );
   expect(loadManifest).toHaveBeenCalledWith(DIR);
   expect(open).toHaveBeenCalledWith(
     "obsidian://show-plugin?vault=Thesis&id=zotlit",

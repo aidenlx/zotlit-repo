@@ -9,6 +9,8 @@ export interface PluginBuild {
  * `manifest.json` and `data.json` of an update and keep the `main.js` before it.
  * Only that older build stops: after a Repair on one device writes its older
  * version into the synced manifest, a device with newer code still starts.
+ * After a Repair, the device keeps the version that the manifest named, and
+ * the build stays `repaired` until it reaches that version.
  */
 export type VersionCheck =
   | { readonly kind: "match" }
@@ -19,7 +21,17 @@ export type VersionCheck =
       readonly kind: "older";
       readonly running: string;
       readonly manifest: string;
+    }
+  | {
+      readonly kind: "repaired";
+      readonly running: string;
+      readonly required: string;
+      /** A prerelease comes through BRAT; the community directory lists only releases. */
+      readonly listed: boolean;
     };
+
+/** The key in Obsidian's local storage of this vault, which Sync does not copy. */
+export const repairedFromKey = (id: string) => `${id}-repaired-from`;
 
 interface Version {
   readonly core: readonly [number, number, number];
@@ -84,15 +96,29 @@ function compareVersions(a: Version, b: Version): number {
   return a.pre.length - b.pre.length;
 }
 
+/** `repairedFrom` is the stored value of `repairedFromKey`. */
 export function versionCheck(
   { version, development }: PluginBuild,
   manifest: string,
+  repairedFrom: unknown = null,
 ): VersionCheck {
   if (development) return { kind: "development" };
   const running = parseVersion(version);
+  if (running === undefined) return { kind: "unknown" };
   const listed = parseVersion(manifest);
-  if (running === undefined || listed === undefined) return { kind: "unknown" };
-  const order = compareVersions(running, listed);
-  if (order < 0) return { kind: "older", running: version, manifest };
+  const order = listed && compareVersions(running, listed);
+  if (order !== undefined && order < 0)
+    return { kind: "older", running: version, manifest };
+  if (typeof repairedFrom === "string") {
+    const required = parseVersion(repairedFrom);
+    if (required && compareVersions(running, required) < 0)
+      return {
+        kind: "repaired",
+        running: version,
+        required: repairedFrom,
+        listed: running.pre.length === 0,
+      };
+  }
+  if (order === undefined) return { kind: "unknown" };
   return { kind: order === 0 ? "match" : "newer" };
 }
