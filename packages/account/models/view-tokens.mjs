@@ -8,7 +8,8 @@ const rowA = (v) =>
       : v.row === "read"
         ? "Signed in as {name} ({email}) [Check again] [Manage account] [Sign out]"
         : ({
-            connection: "Signed in + 'No connection.' [Check again]",
+            connection:
+              "Signed in + 'Cannot connect to ZotLit Cloud. Check your internet connection.' [Check again]",
             unavailable:
               "Signed in + 'ZotLit Cloud is not available now. Try again at HH:MM.' [Check again off until then]",
             tooMany:
@@ -16,7 +17,7 @@ const rowA = (v) =>
             updateRequired:
               "Signed in + 'Update ZotLit to use your account.' [Check again off]",
             other:
-              "Signed in + 'ZotLit could not load your account.' [Check again]",
+              "Signed in + 'ZotLit could not load your account. Check again.' [Check again]",
           }[v.warning] ?? `Signed in + ${v.warning}`);
 export const title =
   "Token refresh and the account read (vault A, with vault B beside it)";
