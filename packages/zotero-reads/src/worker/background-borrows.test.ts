@@ -1,5 +1,5 @@
 import { it } from "@effect/vitest";
-import { Deferred, Effect, Fiber, Layer, Stream } from "effect";
+import { Context, Deferred, Effect, Fiber, Layer, Stream } from "effect";
 import { describe, expect, vi } from "vitest";
 
 import * as db from "@zotlit/db";
@@ -8,6 +8,7 @@ import { captureLogRecords } from "@zotlit/plugin-kernel/__fixtures__/log-captur
 import { Connection } from "./connection.ts";
 import type { QueryJobRunner } from "./handlers.ts";
 import { layerFullTextItemSearch } from "./item-search.ts";
+import { WebLibrarySync } from "./web-api-source.ts";
 
 import { inProcessClient, worksSql } from "#__fixtures__/in-process.ts";
 import { SEED } from "#__fixtures__/reads-seed.ts";
@@ -91,7 +92,7 @@ function observedConnection(
 }
 
 const webApiSource = (api: ReturnType<typeof seeded>) =>
-  memoryWebApiSource(api, { holdBack: "50 millis" });
+  memoryWebApiSource(api);
 
 const PUBLISHED = "Citation lookup published";
 
@@ -214,7 +215,6 @@ describe("background reads over the Web API source", () => {
         let probe: Effect.Effect<void> = Effect.void;
         const reads = yield* inProcessClient(
           mobileWebApiSource(api, {
-            holdBack: "50 millis",
             slicing: { sliceMillis: 0 },
             betweenSlices: Effect.suspend(() => probe),
           }),
@@ -235,6 +235,7 @@ describe("background reads over the Web API source", () => {
           );
         const searchResult = yield* search("Main Study");
         expect(searchResult).toContain("MAIN2345 Main Study");
+        yield* reads.Refresh();
         api.api.library({ type: "user", id: 42 }).updateItem("MAIN2345", {
           title: "Renamed Inquiry",
           dateModified: "2025-01-01T00:00:00Z",
@@ -268,21 +269,18 @@ describe("background reads over the Web API source", () => {
   );
 
   it.effect(
-    "a Query Job with no snapshot gives up its borrow after the hold-back, lets a sync commit, and runs again on the new library version",
+    "a Query Job that runs when a sync asks for its turn finishes on the old library version, and one that starts later runs again on the new one",
     () =>
       Effect.gen(function* () {
         const api = seeded();
-        const started = yield* Deferred.make<void>();
-        const release = yield* Deferred.make<void>();
-        let runs = 0;
+        const first = yield* Deferred.make<void>();
+        const started: string[] = [];
         const parkedJobs: QueryJobRunner = {
           run: (job, { client }) =>
             Effect.gen(function* () {
-              runs++;
-              if (runs === 1) {
-                yield* Deferred.succeed(started, undefined);
-                yield* Deferred.await(release);
-              }
+              started.push(job.id);
+              if (job.id === "first") yield* Deferred.await(first);
+              else if (started.length === 2) return yield* Effect.never;
               const [item] = db.getItemsByKey(client, ["MAIN2345"], {
                 libraryID: 1,
               });
@@ -295,29 +293,46 @@ describe("background reads over the Web API source", () => {
           answer: () => Stream.empty,
           cancelled: (job) => ({ command: job.command }),
         };
+        let waits: Effect.Effect<boolean> = Effect.succeed(false);
         const reads = yield* inProcessClient(
-          memoryWebApiSource(api, { holdBack: 0 }),
+          Layer.tap(memoryWebApiSource(api), (context) =>
+            Effect.sync(() => {
+              waits = Effect.map(
+                Context.get(context, WebLibrarySync).status,
+                (status) => status.waitingForReaders,
+              );
+            }),
+          ),
           { queryJobs: parkedJobs },
         );
+        const until = (holds: Effect.Effect<boolean>) =>
+          Effect.repeat(Effect.andThen(Effect.yieldNow, holds), {
+            until: (held) => held,
+          });
+        const query = (id: string) =>
+          Effect.forkChild(
+            reads.ItemQuery({ job: { id, command: "zotlit:query" } }),
+          );
         yield* reads.Libraries({});
         api.api.library({ type: "user", id: 42 }).updateItem("MAIN2345", {
           title: "Renamed Inquiry",
           dateModified: "2025-01-01T00:00:00Z",
         });
-        const job = yield* Effect.forkChild(
-          reads.ItemQuery({ job: { id: "parked", command: "zotlit:query" } }),
-        );
-        yield* Deferred.await(started);
+        const running = yield* query("first");
+        yield* until(Effect.sync(() => started.length === 1));
         const synced = yield* Effect.forkChild(reads.Refresh());
-        const first = yield* Effect.raceFirst(
-          Effect.as(Fiber.join(synced), "sync" as const),
-          Effect.as(Fiber.join(job), "job" as const),
-        );
-        yield* Deferred.succeed(release, undefined);
-        expect(first).toBe("sync");
-        const jobResult = yield* Fiber.join(job);
-        expect(jobResult).toEqual({ command: "Renamed Inquiry" });
-        expect(runs).toBe(2);
+        yield* until(Effect.suspend(() => waits));
+        const later = yield* query("later");
+        yield* until(Effect.sync(() => started.length === 2));
+        yield* Deferred.succeed(first, undefined);
+        const finished = yield* Fiber.join(running);
+        expect(finished).toEqual({ command: "Main Study" });
+        yield* Fiber.join(synced);
+        const repeated = yield* Fiber.join(later);
+        expect(repeated).toEqual({
+          command: "Renamed Inquiry",
+        });
+        expect(started).toEqual(["first", "later", "later"]);
       }).pipe(Effect.scoped),
     30_000,
   );
