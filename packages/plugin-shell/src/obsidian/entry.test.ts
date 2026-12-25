@@ -2,6 +2,7 @@ import { deflateRawSync } from "node:zlib";
 import type { App, PluginManifest, Workspace } from "obsidian";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 
+import { answerConfirmation } from "@zotlit/obsidian-kit/__fixtures__/confirm.ts";
 import {
   Notice,
   resetMockPlatform,
@@ -92,8 +93,14 @@ function entryInWindow(
   {
     build = RELEASE,
     manifest = RELEASE.version,
+    listed = true,
     app = {},
-  }: { build?: PluginBuild; manifest?: string; app?: Partial<App> } = {},
+  }: {
+    build?: PluginBuild;
+    manifest?: string;
+    listed?: boolean;
+    app?: Partial<App>;
+  } = {},
 ) {
   const appended = Promise.withResolvers<() => void>();
   const window = {};
@@ -114,6 +121,7 @@ function entryInWindow(
   const Entry = shellEntry(
     {
       build,
+      listed,
       minimum: MINIMUM,
       floor: { "temporal-polyfill/global": ["Temporal"] },
       piece: () => Promise.resolve(deflateRawSync("").toString("base64")),
@@ -235,10 +243,12 @@ it("starts a development build whatever version its manifest names", async () =>
 async function startOn(
   vault: ReturnType<typeof device>,
   build: PluginBuild,
-): Promise<{ started: boolean; buttons: string[] }> {
+  listed = true,
+) {
   const { plugin, load } = entryInWindow(FILLED, {
     build,
     manifest: vault.manifestVersion(),
+    listed,
     app: vault.app,
   });
   Object.assign(window, FILLED, { open: vi.fn() });
@@ -246,16 +256,28 @@ async function startOn(
   await plugin.onload();
   const notice = Notice.instances[shown];
   return {
-    started: load.mock.calls.length > 0,
+    started: () => load.mock.calls.length > 0,
     buttons: notice?.buttons.map(({ text }) => text) ?? [],
+    text: typeof notice?.message === "string" ? notice.message : "",
   };
 }
 
-async function selectRepair(vault: ReturnType<typeof device>) {
-  const notice = Notice.instances.at(-1)!;
-  notice.buttons
-    .find(({ text }) => text === "Repair")!
+const outcome = async (
+  ...args: Parameters<typeof startOn>
+): Promise<{ started: boolean; buttons: string[] }> => {
+  const { started, buttons } = await startOn(...args);
+  return { started: started(), buttons };
+};
+
+function select(label: string) {
+  Notice.instances
+    .at(-1)!
+    .buttons.find(({ text }) => text === label)!
     .callback(stubService<MouseEvent>("MouseEvent", {}));
+}
+
+async function selectRepair(vault: ReturnType<typeof device>) {
+  select("Repair");
   await vi.waitFor(() => {
     expect(vault.touched).toContain(`${DIR}/manifest.json`);
   });
@@ -264,18 +286,18 @@ async function selectRepair(vault: ReturnType<typeof device>) {
 it("keeps a build stopped after a Repair with no Update, until the build reaches the version that the manifest named", async () => {
   const vault = device("2.2.7");
   const older = { version: "2.2.6", development: false };
-  expect(await startOn(vault, older)).toEqual({
+  expect(await outcome(vault, older)).toEqual({
     started: false,
     buttons: ["Repair"],
   });
   await selectRepair(vault);
   expect(vault.manifestVersion()).toBe("2.2.6");
 
-  expect(await startOn(vault, older)).toEqual({
+  expect(await outcome(vault, older)).toEqual({
     started: false,
-    buttons: ["Open plugin page"],
+    buttons: ["Open plugin page", "Start anyway"],
   });
-  expect(await startOn(vault, older)).toMatchObject({ started: false });
+  expect(await outcome(vault, older)).toMatchObject({ started: false });
   expect(vault.files.get(`${DIR}/data.json`)).toBe(DATA);
   expect(vault.touched).not.toContain(`${DIR}/data.json`);
 
@@ -284,16 +306,71 @@ it("keeps a build stopped after a Repair with no Update, until the build reaches
     JSON.stringify({ id: "zotlit", version: "2.2.7" }),
   );
   expect(
-    await startOn(vault, { version: "2.2.7", development: false }),
+    await outcome(vault, { version: "2.2.7", development: false }),
   ).toMatchObject({ started: true });
   expect(vault.storage.size).toBe(0);
 });
 
-it("keeps a beta build stopped after a Repair, and offers no plugin page where the directory lists no beta", async () => {
+it("sends a beta build to BRAT after a Repair", async () => {
   const vault = device("1.0.0-beta.1");
   const older = { version: "1.0.0-beta.0", development: false };
   await startOn(vault, older);
   await selectRepair(vault);
-  expect(await startOn(vault, older)).toEqual({ started: false, buttons: [] });
+  const held = await startOn(vault, older);
+  expect([held.started(), held.buttons]).toEqual([false, ["Start anyway"]]);
+  expect(held.text).toContain("BRAT");
+  expect(vault.touched).not.toContain(`${DIR}/data.json`);
+});
+
+it("sends a release build to BRAT where Repair recorded a beta that the directory does not list", async () => {
+  const vault = device("2.3.0-beta.1");
+  const stable = { version: "2.2.7", development: false };
+  const first = await startOn(vault, stable);
+  expect(first.text).toContain("BRAT");
+  await selectRepair(vault);
+  const held = await startOn(vault, stable);
+  expect([held.started(), held.buttons]).toEqual([false, ["Start anyway"]]);
+  expect(held.text).toContain("BRAT");
+});
+
+it("sends a plugin that the directory does not list to BRAT at a release version", async () => {
+  const vault = device("1.0.1");
+  const reader = { version: "1.0.0", development: false };
+  const first = await startOn(vault, reader, false);
+  expect(first.text).toContain("BRAT");
+  await selectRepair(vault);
+  const held = await startOn(vault, reader, false);
+  expect([held.started(), held.buttons]).toEqual([false, ["Start anyway"]]);
+  expect(held.text).toContain("BRAT");
+});
+
+async function heldAfterRepair() {
+  const vault = device("2.3.0-beta.1");
+  const stable = { version: "2.2.7", development: false };
+  await startOn(vault, stable);
+  await selectRepair(vault);
+  return { vault, held: await startOn(vault, stable) };
+}
+
+it("starts the held build after Start anyway is confirmed, and forgets the record", async () => {
+  const { vault, held } = await heldAfterRepair();
+  using _confirm = answerConfirmation(true);
+  select("Start anyway");
+  await vi.waitFor(() => {
+    expect(held.started()).toBe(true);
+  });
+  expect(vault.storage.size).toBe(0);
+});
+
+it("keeps the held build stopped when Start anyway is cancelled", async () => {
+  const { vault, held } = await heldAfterRepair();
+  using confirm = answerConfirmation(false);
+  select("Start anyway");
+  await vi.waitFor(() => {
+    expect(confirm.opened).toHaveBeenCalledOnce();
+  });
+  expect(held.started()).toBe(false);
+  expect(vault.storage.get("zotlit-repaired-from")).toBe("2.3.0-beta.1");
+  expect(vault.files.get(`${DIR}/data.json`)).toBe(DATA);
   expect(vault.touched).not.toContain(`${DIR}/data.json`);
 });

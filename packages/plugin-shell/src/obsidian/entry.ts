@@ -45,6 +45,8 @@ export type ShellStartTime = "onload" | "layout-ready";
 /** `load` gives the body once the host is known to be at `minimum` and `piece` has filled the `floor` APIs that the window lacks. Otherwise `belowFloor` stands in. A release `build` older than the manifest starts neither. */
 export interface ShellBody {
   readonly build: PluginBuild;
+  /** Whether the community directory lists the plugin. BRAT gives a plugin that it does not list, and every prerelease. */
+  readonly listed: boolean;
   readonly minimum: HostFloor;
   readonly floor: Floor;
   readonly piece: () => Promise<string>;

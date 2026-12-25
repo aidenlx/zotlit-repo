@@ -21,6 +21,7 @@ const body = Platform.isDesktopApp
 export default class ZotLitPlugin extends shellEntry(
   {
     build: { version, development: __DEV__ },
+    listed: true,
     minimum: obsidian,
     floor: ZOTLIT_FLOOR,
     piece: async () => (await import("virtual:floor-piece")).default(),

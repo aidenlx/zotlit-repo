@@ -8,6 +8,7 @@ import { obsidian, version } from "#package-manifest";
 export default class ZotLitReaderPlugin extends shellEntry(
   {
     build: { version, development: __DEV__ },
+    listed: false,
     minimum: obsidian,
     floor: READER_FLOOR,
     piece: async () => (await import("virtual:floor-piece")).default(),
