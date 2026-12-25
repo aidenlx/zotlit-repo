@@ -1,6 +1,11 @@
 import type { ReaderDocument } from "#/core/document/document.ts";
+import type { PDFPageProxy, TextContent } from "#/pdfjs.ts";
 
-import type { StructuredChar, TextColumn } from "@zotlit/pdf-structure";
+import type {
+  AnchorPage,
+  StructuredChar,
+  TextColumn,
+} from "@zotlit/pdf-structure";
 import {
   isVertical,
   readableChars,
@@ -15,11 +20,26 @@ interface PageText {
   readonly mostlyVertical: boolean;
 }
 
-export class PageChars {
-  #loaded = new Map<number, PageText>();
+function charsOf(
+  pageIndex: number,
+  { view }: PDFPageProxy,
+  content: TextContent,
+): readonly StructuredChar[] {
+  const [left = 0, bottom = 0, right = 0, top = 0] = view;
+  return readableChars(
+    structureChars(pageIndex, [left, bottom, right, top], zoteroChars(content))
+      .chars,
+  );
+}
 
-  clear(): void {
-    this.#loaded = new Map();
+/** `load` keeps more than 1 MB for each page until the document closes. For a page that is only searched, use `readWithoutKeeping`. */
+export class PageChars {
+  readonly #document: ReaderDocument;
+  readonly #loading = new Map<number, Promise<void>>();
+  readonly #loaded = new Map<number, PageText>();
+
+  constructor(document: ReaderDocument) {
+    this.#document = document;
   }
 
   get(pageIndex: number): readonly StructuredChar[] | null {
@@ -34,22 +54,35 @@ export class PageChars {
     return this.#loaded.get(pageIndex)?.mostlyVertical ?? false;
   }
 
-  async load(document: ReaderDocument, pageIndex: number): Promise<void> {
-    const loaded = this.#loaded;
-    if (loaded.has(pageIndex)) return;
+  load(pageIndex: number): Promise<void> {
+    let loading = this.#loading.get(pageIndex);
+    if (!loading) {
+      loading = this.#load(pageIndex);
+      loading.catch(() => this.#loading.delete(pageIndex));
+      this.#loading.set(pageIndex, loading);
+    }
+    return loading;
+  }
+
+  async readWithoutKeeping(pageIndex: number): Promise<AnchorPage | null> {
+    await this.#loading.get(pageIndex);
+    const loaded = this.get(pageIndex);
+    if (loaded) return { chars: loaded };
+    const page = await this.#document.page(pageIndex);
+    const content = await page?.getTextContent({ includeChars: true });
+    return page && content
+      ? { chars: charsOf(pageIndex, page, content) }
+      : null;
+  }
+
+  async #load(pageIndex: number): Promise<void> {
     const [page, content] = await Promise.all([
-      document.page(pageIndex),
-      document.textContent(pageIndex),
+      this.#document.page(pageIndex),
+      this.#document.textContent(pageIndex),
     ]);
-    if (!page || !content || loaded.has(pageIndex)) return;
-    const [left = 0, bottom = 0, right = 0, top = 0] = page.view;
-    const structured = structureChars(
-      pageIndex,
-      [left, bottom, right, top],
-      zoteroChars(content),
-    );
-    const chars = readableChars(structured.chars);
-    loaded.set(pageIndex, {
+    if (!page || !content) return;
+    const chars = charsOf(pageIndex, page, content);
+    this.#loaded.set(pageIndex, {
       chars,
       columns: textColumns(chars),
       mostlyVertical: chars.filter(isVertical).length > chars.length / 2,

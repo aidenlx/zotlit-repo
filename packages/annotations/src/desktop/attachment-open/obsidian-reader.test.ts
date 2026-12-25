@@ -25,11 +25,8 @@ function vaultWith(file: TFile | null) {
 
 function reader(onOpened = vi.fn<() => void>()) {
   const open = vi.fn(
-    (
-      _file: TFile,
-      _subpath: string,
-      _pane: unknown,
-    ): Effect.Effect<ReaderOutcome> => Effect.succeed("opened"),
+    (_file: TFile, _options: unknown): Effect.Effect<ReaderOutcome> =>
+      Effect.succeed("opened"),
   );
   return {
     open,
@@ -48,23 +45,29 @@ it.effect("opens the resolved vault file, naming the Attachment it opens", () =>
     const target = yield* made.pipe(Effect.provide(vaultWith(file)));
     const openResult = yield* target.open(ATTACHMENT, false);
     expect(openResult).toBe("opened");
-    expect(open).toHaveBeenCalledWith(file, "#zt-attachment=ATCH2345", false);
+    expect(open).toHaveBeenCalledWith(file, {
+      subpath: "#zt-attachment=ATCH2345",
+      pane: false,
+    });
   }),
 );
 
 it.effect(
-  "lands on the page a subpath names, naming the Attachment beside it",
+  "lands on the page a subpath names, naming the Attachment beside it, and tells the MD5 of the file",
   () =>
     Effect.gen(function* () {
       const file = new TFile();
       const { open, made } = reader();
       const target = yield* made.pipe(Effect.provide(vaultWith(file)));
-      yield* target.open({ ...ATTACHMENT, subpath: "#page=7" }, false);
-      expect(open).toHaveBeenCalledWith(
-        file,
-        "#page=7&zt-attachment=ATCH2345",
+      yield* target.open(
+        { ...ATTACHMENT, subpath: "#page=7", md5: "abc" },
         false,
       );
+      expect(open).toHaveBeenCalledWith(file, {
+        subpath: "#page=7&zt-attachment=ATCH2345",
+        pane: false,
+        md5: "abc",
+      });
     }),
 );
 

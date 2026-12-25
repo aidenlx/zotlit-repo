@@ -1,24 +1,12 @@
-import type { PdfPlace } from "#core/search-view/hits.ts";
-
 import type { OpenTarget } from "@zotlit/annotations/obsidian/attachment-open/open-target.ts";
-import type { CitationPlace } from "@zotlit/zotero-reads/contract/rpc.ts";
 
-import { pageQuote } from "#core/search-view/hits.ts";
+type PageTarget = Extract<OpenTarget, { kind: "page" }>;
 
 export const pageTarget = ({
   attachmentKey,
-  pageIndex,
-  text,
-}: PdfPlace): OpenTarget => ({
+  anchor,
+}: Omit<PageTarget, "kind">): PageTarget => ({
   kind: "page",
   attachmentKey,
-  pageIndex,
-  ...pageQuote(text),
+  anchor,
 });
-
-export const citationTarget = (place: CitationPlace): OpenTarget =>
-  pageTarget(
-    place._tag === "Mention"
-      ? { ...place, text: { ...place.text, ranges: [place.onPage] } }
-      : place,
-  );

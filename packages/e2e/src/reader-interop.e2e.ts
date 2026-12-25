@@ -215,7 +215,9 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
           async ({ app, zotlit, page }, { path }) => {
             const file = app.vault.getFileByPath(path)!;
             const s = zotlit.services;
-            await s.bridge.runPromise(s.pdfReader.open(file, "#page=2", "tab"));
+            await s.bridge.runPromise(
+              s.pdfReader.open(file, { subpath: "#page=2", pane: "tab" }),
+            );
             await page.until("the Reader's tab", () =>
               page.reader.views().some((view) => view.file === file),
             );
@@ -300,7 +302,9 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
               ?.root.querySelector(
                 '[data-zpr-part="toolbar"] .zt-pdf-creation-toolbar',
               ) != null;
-          await s.bridge.runPromise(s.pdfReader.open(file, "#page=2", "tab"));
+          await s.bridge.runPromise(
+            s.pdfReader.open(file, { subpath: "#page=2", pane: "tab" }),
+          );
           const open = await page.until(
             "the Reader's tab",
             () =>
@@ -342,7 +346,7 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
             s.bridge.runSync(s.pdfAnnotationEditor.bindingFor(leaf.view)) !==
             null;
           const opened = await s.bridge.runPromise(
-            s.pdfReader.open(file, "#page=3", "tab"),
+            s.pdfReader.open(file, { subpath: "#page=3", pane: "tab" }),
           );
           const fresh = await page.until(
             "the new Reader tab",
@@ -445,7 +449,9 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
             originalError(...args);
           };
           const s = services();
-          await s.bridge.runPromise(s.pdfReader.open(file, "#page=2", "tab"));
+          await s.bridge.runPromise(
+            s.pdfReader.open(file, { subpath: "#page=2", pane: "tab" }),
+          );
           const view = await page.until(
             "the Reader's tab",
             () =>
@@ -602,7 +608,10 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
           const file = app.vault.getFileByPath(path)!;
           const readAtStart = readOf();
           await services().bridge.runPromise(
-            services().pdfReader.open(file, "#page=2", "tab"),
+            services().pdfReader.open(file, {
+              subpath: "#page=2",
+              pane: "tab",
+            }),
           );
           const before = await bound();
           await before.reader!.settled();
@@ -770,7 +779,9 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
               '[data-zpr-part="toolbar"] .zt-pdf-creation-toolbar',
             );
           const s = zotlit.services;
-          await s.bridge.runPromise(s.pdfReader.open(file, "#page=2", "tab"));
+          await s.bridge.runPromise(
+            s.pdfReader.open(file, { subpath: "#page=2", pane: "tab" }),
+          );
           const view = await page.until(
             "the Reader's tab",
             () =>
