@@ -14,9 +14,11 @@ import { startFakeZoteroServer } from "@zotlit/web-library/fake-zotero-api/serve
 import {
   adb,
   inObsidian,
+  nativeElement,
   reverse,
   savedLogcat,
   screenshot,
+  tapElement,
   waitForDevice,
 } from "./android.ts";
 
@@ -100,6 +102,23 @@ const showNote = (text: string) =>
     },
     { path: NOTE, text },
   );
+
+async function tapSearchField(): Promise<void> {
+  const { x, y } = await inObsidian(() => {
+    const field = Array.from(
+      document.querySelectorAll<HTMLElement>(
+        "[data-query-search] [data-search-field]",
+      ),
+    ).find((el) => el.offsetParent !== null);
+    if (!field) throw new Error("No search field shows");
+    const { left, top, width, height } = field.getBoundingClientRect();
+    return {
+      x: Math.round((left + width / 2) * devicePixelRatio),
+      y: Math.round((top + height / 2) * devicePixelRatio),
+    };
+  }, undefined);
+  await adb(["shell", "input", "tap", String(x), String(y)]);
+}
 
 const looks = async (name: string) => {
   for (const look of ["moonstone", "obsidian"] as const) {
@@ -311,7 +330,7 @@ describe("A Query Block on Android", () => {
     );
   }, 300_000);
 
-  it("shows the matched words of a block with a search over the online library", async ({
+  it("searches the online library in a block: the rows show their matched words, and the search key of the keyboard saves a longer search in the note", async ({
     onTestFailed,
   }) => {
     onTestFailed(failed("search"));
@@ -332,5 +351,24 @@ describe("A Query Block on Android", () => {
         .every((mark) => mark.toLowerCase().startsWith("seedwright12")),
       `each mark is the matched author: ${JSON.stringify(author.marks)}`,
     ).toBe(true);
+
+    await tapSearchField();
+    await adb(["shell", "input", "keyevent", "KEYCODE_MOVE_END"]);
+    await adb(["shell", "input", "text", "3"]);
+    const searchKey = await waitForDevice(() => nativeElement("Search"), {
+      ready: (key) => key !== undefined,
+      what: "the search key of the keyboard",
+    });
+    await tapElement(searchKey!);
+    await waitForDevice(
+      () =>
+        inObsidian(({ app }, { path }) => app.vault.adapter.read(path), {
+          path: NOTE,
+        }),
+      {
+        ready: (text) => text.includes("    search: Seedwright123\n"),
+        what: "the longer search in the text of the block",
+      },
+    );
   }, 300_000);
 });
