@@ -253,6 +253,13 @@ export function createPageHelpers(
       new Promise<Event>((resolve) =>
         win.addEventListener(type, resolve, { once: true, capture: true }),
       );
+    const pointIn = (el: Element, offset?: { x: number; y: number }) => {
+      const b = el.getBoundingClientRect();
+      return {
+        x: Math.round((b.left + (offset?.x ?? b.width / 2)) * zoom),
+        y: Math.round((b.top + (offset?.y ?? b.height / 2)) * zoom),
+      };
+    };
     return {
       key: async (keyCode: string, modifiers: string[] = []) => {
         const up = delivered("keyup");
@@ -264,29 +271,30 @@ export function createPageHelpers(
         offset?: { x: number; y: number },
         button: "left" | "right" = "left",
       ) => {
-        const b = el.getBoundingClientRect();
-        const at = {
-          x: Math.round((b.left + (offset?.x ?? b.width / 2)) * zoom),
-          y: Math.round((b.top + (offset?.y ?? b.height / 2)) * zoom),
-          button,
-          clickCount: 1,
-        };
+        const at = { ...pointIn(el, offset), button, clickCount: 1 };
         const up = delivered("mouseup");
         contents.sendInputEvent({ type: "mouseDown", ...at });
         contents.sendInputEvent({ type: "mouseUp", ...at });
         await up;
+      },
+      /** A click that keeps the button down until `during` ends. */
+      hold: async (el: Element, during: () => Promise<unknown>) => {
+        const at = { ...pointIn(el), button: "left", clickCount: 1 };
+        const up = delivered("mouseup");
+        contents.sendInputEvent({ type: "mouseDown", ...at });
+        try {
+          await during();
+        } finally {
+          contents.sendInputEvent({ type: "mouseUp", ...at });
+          await up;
+        }
       },
       clicks: async (
         el: Element,
         count: number,
         offset?: { x: number; y: number },
       ) => {
-        const b = el.getBoundingClientRect();
-        const at = {
-          x: Math.round((b.left + (offset?.x ?? b.width / 2)) * zoom),
-          y: Math.round((b.top + (offset?.y ?? b.height / 2)) * zoom),
-          button: "left",
-        };
+        const at = { ...pointIn(el, offset), button: "left" };
         for (let clickCount = 1; clickCount <= count; clickCount++) {
           const up = delivered("mouseup");
           contents.sendInputEvent({ type: "mouseDown", ...at, clickCount });

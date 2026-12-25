@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import { createObsidianHost } from "@zotlit/obsidian-kit/__fixtures__/obsidian-host.ts";
 
-import { blockNow, replaceInNote, startsLine } from "./block-write.ts";
+import { findCodeRange, replaceInNote, codeStartsLine } from "./block-write.ts";
 
 import { openTextFileView } from "#__fixtures__/query-view/open-text-view.ts";
 
@@ -12,19 +12,19 @@ const NEW = "views:\n  - type: annotations\n    name: All\n    sort: []";
 const BLOCK = `\`\`\`zotquery\n${OLD}\n\`\`\``;
 const NOTE = `---\nzotero-key: ABCD2345\n---\n# Paper\n\n${BLOCK}\n\nAfter the block.\n`;
 const EDIT = { previous: OLD, next: NEW };
-const at = { sourcePath: PATH, seen: { text: NOTE, lineStart: 5 } };
+const at = { sourcePath: PATH, snapshot: { text: NOTE, lineStart: 5 } };
 
-describe("startsLine", () => {
+describe("codeStartsLine", () => {
   it.each([
     { name: "the note", before: "", is: true },
     { name: "a callout", before: "> ", is: false },
   ])("is $is for a block of one line in $name", ({ before, is }) => {
     const text = `# Paper\n${before}\`\`\`zotquery\n${before}views: []\n`;
-    expect(startsLine({ text, lineStart: 1 }, "views: []")).toBe(is);
+    expect(codeStartsLine({ text, lineStart: 1 }, "views: []")).toBe(is);
   });
 });
 
-describe("blockNow", () => {
+describe("findCodeRange", () => {
   const code = "views: []";
   const block = `\`\`\`zotquery\n${code}\n\`\`\``;
   const here = block.replace(code, "HERE");
@@ -34,51 +34,51 @@ describe("blockNow", () => {
     lineStart: 5,
   };
   it.each([
-    { name: "unchanged", seen: one, now: `top\n${here}\nend\n` },
+    { name: "unchanged", snapshot: one, now: `top\n${here}\nend\n` },
     {
       name: "moved by a longer line above",
-      seen: one,
+      snapshot: one,
       now: `top line\n${here}\nend\n`,
     },
     {
       name: "with other text above and below",
-      seen: one,
+      snapshot: one,
       now: `new\ntop\n\n${here}\nother end\n`,
     },
     {
       name: "indented, with a longer closing fence",
-      seen: one,
+      snapshot: one,
       now: `- ${here.replace("\n```", "\n  ```` ")}\n`,
     },
     {
       name: "the lower of two equal blocks in an unchanged text",
-      seen: lower,
+      snapshot: lower,
       now: `top\n${block}\nmid\n${here}\nend\n`,
     },
     {
       name: "the lower of two equal blocks, with a new text above all of the old one",
-      seen: lower,
+      snapshot: lower,
       now: `---\na: b\n---\ntop\n${block}\nmid\n${here}\nend\n`,
     },
     {
       name: "one of two equal blocks, with a changed line above",
-      seen: lower,
+      snapshot: lower,
       now: `top line\n${block}\nmid\n${block}\nend\n`,
     },
-    { name: "gone", seen: one, now: "top\nend\n" },
+    { name: "gone", snapshot: one, now: "top\nend\n" },
     {
       name: "with a line added to its code",
-      seen: one,
+      snapshot: one,
       now: `top\n${block.replace(code, `${code}\nfilters: []`)}\nend\n`,
     },
     {
       name: "the changed one of two equal blocks",
-      seen: lower,
+      snapshot: lower,
       now: `top\n${block}\nmid\n${block.replace(code, "views: [a]")}\nend\n`,
     },
-  ])("finds a block that is $name", ({ seen, now }) => {
+  ])("finds a block that is $name", ({ snapshot, now }) => {
     const from = now.indexOf("HERE");
-    expect(blockNow(now.replace("HERE", code), seen, code)).toEqual(
+    expect(findCodeRange(now.replace("HERE", code), snapshot, code)).toEqual(
       from === -1 ? null : { from, to: from + code.length },
     );
   });
@@ -98,8 +98,12 @@ describe("replaceInNote", () => {
   it("starts a line for the closing fence of an empty block", async () => {
     const text = NOTE.replace(`${OLD}\n`, "");
     const host = createObsidianHost({ [PATH]: text });
-    const seen = { text, lineStart: 5 };
-    await replaceInNote(host.app, { ...at, seen }, { previous: "", next: NEW });
+    const snapshot = { text, lineStart: 5 };
+    await replaceInNote(
+      host.app,
+      { ...at, snapshot },
+      { previous: "", next: NEW },
+    );
     expect(host.text(PATH)).toBe(NOTE.replace(OLD, NEW));
   });
 

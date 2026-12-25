@@ -3055,9 +3055,27 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
     });
     await walk.press(run.vaultId, "End");
     await walk.type(run.vaultId, " and learning");
-    await walk.click(run.vaultId, {
-      sel: `${activeLeaf} .block-language-zotquery th[data-query-column="title"]`,
-    });
+    // The press saves the property. Obsidian draws the moved block again only after the release, so the sort always comes before that.
+    await obRun(
+      run.vaultId,
+      async ({ app, page }, { header, typed }) => {
+        const { contentEl, editor } = app.workspace.getMostRecentLeaf()!
+          .view as import("obsidian").MarkdownView;
+        const title = contentEl.querySelector<HTMLElement>(header)!;
+        title.scrollIntoView({ block: "center" });
+        await page
+          .trusted(title.win)
+          .hold(title, () =>
+            page.until("the property in the text of the note", () =>
+              editor.getValue().includes(typed),
+            ),
+          );
+      },
+      {
+        header: '.block-language-zotquery th[data-query-column="title"]',
+        typed: "Memory and learning",
+      },
+    );
 
     await fileBecomes(
       path,
@@ -3268,17 +3286,19 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
     await walk.click(run.vaultId, {
       sel: `${sel} th[data-query-column="title"]`,
     });
-    const after = await obRun(
+    await obRunUntil(
       run.vaultId,
-      async ({ app }, { path, sel }) => ({
-        canSave:
-          document.querySelector<QueryViewElement>(sel)!.zotlitQueryView!
-            .canSave,
-        text: await app.vault.adapter.read(path),
-      }),
-      { path, sel },
+      (_, { sel }) =>
+        document
+          .querySelector<QueryViewElement>(sel)!
+          .zotlitQueryView!.state.getState().saveFailed,
+      { sel },
+      {
+        ready: (saveFailed) => saveFailed,
+        what: "the view to tell that it did not save the sort",
+      },
     );
-    expect(after).toEqual({ canSave: false, text });
+    await fileBecomes(path, text);
   }, 180000);
 
   it("isolates focus, keys and drags inside a Query File embed and Query Block", async () => {

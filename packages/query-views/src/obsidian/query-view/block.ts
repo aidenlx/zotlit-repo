@@ -1,4 +1,4 @@
-import type { SeenBlock } from "#obsidian/query-view/block-write.ts";
+import type { BlockSnapshot } from "#obsidian/query-view/block-write.ts";
 import { EditorView } from "@codemirror/view";
 import type { MarkdownPostProcessorContext, Plugin, TFile } from "obsidian";
 import { editorInfoField, MarkdownRenderChild } from "obsidian";
@@ -19,11 +19,11 @@ import {
   QUERY_FILE_EXTENSION,
 } from "#core/query-view/query-file.ts";
 import {
+  codeStartsLine,
   replaceInNote,
   replaceInPane,
   saveNote,
-  seenBlock,
-  startsLine,
+  snapshotOf,
 } from "#obsidian/query-view/block-write.ts";
 
 const IN_QUERY_VIEW = ".zt-query-view";
@@ -82,8 +82,8 @@ class QueryBlock extends MarkdownRenderChild implements SlottedBlock {
   #note: TFile | null = null;
   /** False when Obsidian writes nothing and gives no error. */
   #writable = true;
-  /** The place that `#canSave` last found in the pane, because the block can save after it leaves. */
-  #seen: SeenBlock | null = null;
+  /** What `#canSave` last took from the pane, because the block can save after it leaves. */
+  #snapshot: BlockSnapshot | null = null;
   #leaving = false;
 
   constructor(
@@ -121,7 +121,7 @@ class QueryBlock extends MarkdownRenderChild implements SlottedBlock {
     const sourcePath = this.#ctx.sourcePath;
     this.#note = this.#deps.app.vault.getFileByPath(sourcePath);
     const section = this.#ctx.getSectionInfo(this.containerEl);
-    if (section) this.#writable = startsLine(section, this.#source);
+    if (section) this.#writable = codeStartsLine(section, this.#source);
     const text = new QueryFileText({
       write: (file) => this.#save(file),
       canWrite: () => this.#canSave(),
@@ -166,12 +166,12 @@ class QueryBlock extends MarkdownRenderChild implements SlottedBlock {
   }
 
   #canSave(): boolean {
-    if (this.#leaving) return this.#seen !== null;
+    if (this.#leaving) return this.#snapshot !== null;
     const el = this.containerEl;
     if (!this.#writable || el.closest(IN_COMMENT) !== null) return false;
-    const seen = seenBlock({ ctx: this.#ctx, el });
-    if (seen !== null) this.#seen = seen;
-    return seen !== null;
+    const snapshot = snapshotOf({ ctx: this.#ctx, el });
+    if (snapshot !== null) this.#snapshot = snapshot;
+    return snapshot !== null;
   }
 
   async #save(file: string): Promise<void> {
@@ -188,7 +188,10 @@ class QueryBlock extends MarkdownRenderChild implements SlottedBlock {
     try {
       inPane = !this.#leaving && replaceInPane(app, block, edit);
       if (inPane) await saveNote(app, sourcePath);
-      else await replaceInNote(app, { sourcePath, seen: this.#seen }, edit);
+      else {
+        const snapshot = this.#snapshot;
+        await replaceInNote(app, { sourcePath, snapshot }, edit);
+      }
     } catch (error) {
       if (!inPane) this.#source = previous;
       new BaseNotice(m.query_block_save_failed());

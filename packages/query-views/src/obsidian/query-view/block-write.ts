@@ -28,8 +28,11 @@ export interface BlockEdit {
   readonly next: string;
 }
 
-/** The text that a pane shows, and the line in it that opens the block. */
-export type SeenBlock = Pick<MarkdownSectionInformation, "text" | "lineStart">;
+/** The text of the pane at one moment, and the line in it that opens the block. In an embed of a heading, the text is only that part of the note. */
+export type BlockSnapshot = Pick<
+  MarkdownSectionInformation,
+  "text" | "lineStart"
+>;
 
 export interface CodeRange {
   readonly from: number;
@@ -52,14 +55,14 @@ function lineOffset(text: string, line: number): number {
 }
 
 /** False for a block of a callout or a list in Reading view, where other characters start each line. `replaceCode` of Obsidian writes only a source that starts the line. */
-export const startsLine = (
-  { text, lineStart }: SeenBlock,
+export const codeStartsLine = (
+  { text, lineStart }: BlockSnapshot,
   source: string,
 ): boolean => text.startsWith(source, lineOffset(text, lineStart + 1));
 
-/** The place of each Query Block that holds `code` and after it at most blank lines, by the offset of its opening line. */
-function placesOf(text: string, code: string): Map<number, CodeRange> {
-  const places = new Map<number, CodeRange>();
+/** The range of the code in each Query Block that holds `code` and after it at most blank lines, by the offset of its opening line. */
+function codeRanges(text: string, code: string): Map<number, CodeRange> {
+  const ranges = new Map<number, CodeRange>();
   for (const opening of text.matchAll(OPENING_LINE)) {
     const from = opening.index + opening[0].length + 1;
     const to = from + code.length;
@@ -67,27 +70,28 @@ function placesOf(text: string, code: string): Map<number, CodeRange> {
     const closing = CLOSING_FENCE.exec(text.slice(to));
     if (!closing?.groups.fence.startsWith(opening[1]!)) continue;
     if (code === "" || closing.groups.before.includes("\n"))
-      places.set(opening.index, { from, to });
+      ranges.set(opening.index, { from, to });
   }
-  return places;
+  return ranges;
 }
 
-/** The place of the code that the block shows, in the text of its note now. Null when the block is gone or changed, and when an equal block can be taken for it. */
-export function blockNow(
-  now: string,
-  seen: SeenBlock,
+/** The range in `text` of the code that the block shows. Null when the block is gone or changed, and when an equal block can be taken for it. */
+export function findCodeRange(
+  text: string,
+  snapshot: BlockSnapshot,
   code: string,
 ): CodeRange | null {
-  const places = placesOf(now, code);
-  const shift = now.indexOf(seen.text);
-  if (shift !== -1 && shift === now.lastIndexOf(seen.text))
-    return places.get(shift + lineOffset(seen.text, seen.lineStart)) ?? null;
-  const [only, other] = places.values();
-  return only && !other && placesOf(seen.text, code).size < 2 ? only : null;
+  const ranges = codeRanges(text, code);
+  const shift = text.indexOf(snapshot.text);
+  if (shift !== -1 && shift === text.lastIndexOf(snapshot.text))
+    return (
+      ranges.get(shift + lineOffset(snapshot.text, snapshot.lineStart)) ?? null
+    );
+  const [only, other] = ranges.values();
+  return only && !other && codeRanges(snapshot.text, code).size < 2
+    ? only
+    : null;
 }
-
-const notFound = () =>
-  new Error("The Query Block has no sure place in the text of its note");
 
 /** The widget of a code block in Live Preview. Both members are private to Obsidian. */
 interface CodeBlockWidget extends WidgetType {
@@ -102,7 +106,7 @@ function editorOf({ containerEl }: MarkdownPostProcessorContext) {
 }
 
 /** Obsidian 1.16.2 moves the decoration of a code block with each change of the text, also when it does not draw the block again. So the place of the decoration is never old. */
-function shownInEditor(editor: EditorView, el: HTMLElement) {
+function findWidget(editor: EditorView, el: HTMLElement) {
   const { doc } = editor.state;
   for (const set of editor.state.facet(EditorView.decorations)) {
     if (typeof set === "function") continue;
@@ -110,36 +114,50 @@ function shownInEditor(editor: EditorView, el: HTMLElement) {
       const { widget } = at.value.spec as { widget?: CodeBlockWidget };
       if (!widget?.containerEl?.contains(el)) continue;
       const lineStart = doc.lineAt(at.from).number - 1;
-      return { widget, seen: { text: doc.toString(), lineStart } };
+      return { widget, snapshot: { text: doc.toString(), lineStart } };
     }
   }
   return null;
 }
 
 /** Null where the block has no place in a note, such as in a callout of Live Preview. */
-export function seenBlock({ ctx, el }: RenderedBlock): SeenBlock | null {
+export function snapshotOf({ ctx, el }: RenderedBlock): BlockSnapshot | null {
   const section = ctx.getSectionInfo(el);
   const editor = editorOf(ctx);
   return section && editor
-    ? (shownInEditor(editor, el)?.seen ?? section)
+    ? (findWidget(editor, el)?.snapshot ?? section)
     : section;
 }
 
-/** False while a tab of the note holds another text than `drawn`, also for an embed that draws only a part of the note. In Reading view, `replaceCode` of Obsidian 1.16.2 cuts the new text at the offsets of the last draw. In an embed of a part, it also writes back the old text around that part. */
-function drewLatest(
+/** Also true for an embed that draws only a part of a note that is open in a tab. In Reading view, `replaceCode` of Obsidian 1.16.2 cuts the new text at the offsets of the last draw. In an embed of a part, it also writes back the old text around that part. False when no tab holds the note, because an embed then draws the text of the file. */
+function tabHoldsOtherText(
   app: BlockWriteApp,
   sourcePath: string,
   drawn: string,
 ): boolean {
-  let latest = true;
+  let holds = false;
   app.workspace.iterateAllLeaves(({ view }) => {
     if (view instanceof TextFileView && view.file?.path === sourcePath)
-      latest &&= view.getViewData() === drawn;
+      holds ||= view.getViewData() !== drawn;
   });
-  return latest;
+  return holds;
 }
 
-/** Writes with `replaceCode`, which keeps the view of the block on the screen. False, with nothing written, where only the text of the note can be changed. */
+/**
+ * Writes with `replaceCode`. False when nothing is written: `replaceInNote`
+ * then writes, or refuses a block that has no sure place.
+ *
+ * In Live Preview, `replaceCode` of Obsidian 1.16.2 writes at the offsets that
+ * the widget got at its last draw, and checks nothing. Obsidian does not draw
+ * the block again while a mouse button is down, but the same press can save a
+ * property that the user typed, and this moves the block. So the widget gets
+ * the range first, through its private `setPos`. This keeps the view on the
+ * screen. After `replaceInNote`, Obsidian builds the block again: the Filter
+ * popover closes at the first letter typed in it, the search field loses the
+ * focus after Enter, and the table is empty for some frames and goes back to
+ * its first row. When an update of Obsidian removes `setPos`, each write goes
+ * through `replaceInNote`: the note stays right, and the user gets this loss.
+ */
 export function replaceInPane(
   app: BlockWriteApp,
   { ctx, el }: RenderedBlock,
@@ -149,17 +167,19 @@ export function replaceInPane(
   if (typeof ctx.replaceCode !== "function" || previous === "") return false;
   const editor = editorOf(ctx);
   if (editor) {
-    const shown = shownInEditor(editor, el);
+    const shown = findWidget(editor, el);
     if (!shown?.widget.setPos) return false;
-    const place = blockNow(shown.seen.text, shown.seen, previous);
-    if (!place) throw notFound();
-    // `replaceCode` of Obsidian 1.16.2 writes at the offsets that the widget got at its last draw, and checks nothing. Obsidian does not draw the block again while a mouse button is down, but the same press can save a property that the user typed, and this moves the block.
-    shown.widget.setPos(place.from, place.to);
+    const range = findCodeRange(shown.snapshot.text, shown.snapshot, previous);
+    if (!range) return false;
+    shown.widget.setPos(range.from, range.to);
   } else {
     const section = ctx.getSectionInfo(el);
-    if (!section || !drewLatest(app, ctx.sourcePath, section.text))
+    if (
+      !section ||
+      tabHoldsOtherText(app, ctx.sourcePath, section.text) ||
+      !findCodeRange(section.text, section, previous)
+    )
       return false;
-    if (!blockNow(section.text, section, previous)) throw notFound();
   }
   ctx.replaceCode(next);
   return true;
@@ -175,16 +195,20 @@ export async function saveNote(
 
 export async function replaceInNote(
   app: BlockWriteApp,
-  { sourcePath, seen }: { sourcePath: string; seen: SeenBlock | null },
+  {
+    sourcePath,
+    snapshot,
+  }: { sourcePath: string; snapshot: BlockSnapshot | null },
   { previous, next }: BlockEdit,
 ): Promise<void> {
   const file = app.vault.getFileByPath(sourcePath);
   if (file === null) throw new Error(`No note at ${sourcePath}`);
   await processLiveText(app, file, (text) => {
-    const place = seen && blockNow(text, seen, previous);
-    if (!place) throw notFound();
-    const rest = text.slice(place.to);
+    const range = snapshot && findCodeRange(text, snapshot, previous);
+    if (!range)
+      throw new Error("The Query Block has no sure place in its note");
+    const rest = text.slice(range.to);
     const newline = /^\r?\n/.test(rest) ? "" : "\n";
-    return text.slice(0, place.from) + next + newline + rest;
+    return text.slice(0, range.from) + next + newline + rest;
   });
 }
