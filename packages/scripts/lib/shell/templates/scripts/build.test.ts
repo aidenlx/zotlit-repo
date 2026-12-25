@@ -1,0 +1,59 @@
+import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { createRequire } from "node:module";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { runInThisContext } from "node:vm";
+import { afterAll, describe, expect, it } from "vitest";
+
+import { buildPlugin } from "./build.mjs";
+
+const scratch = await mkdtemp(join(tmpdir(), "zt-shell-build-"));
+afterAll(() => rm(scratch, { recursive: true, force: true }));
+
+const ENTRY = `
+import url from "node:url";
+import * as fs from "node:fs";
+import { join } from "node:path";
+import "node:net";
+import os from "node:os";
+export default class {
+  run() {
+    return [url.pathToFileURL("/a").href, fs.existsSync("/"), join("a", "b"), os.EOL];
+  }
+}
+`;
+
+describe("buildPlugin", () => {
+  it("loads each Node built-in at its first use, with its interop", async () => {
+    const entry = join(scratch, "entry.ts");
+    const styles = join(scratch, "styles.css");
+    await writeFile(entry, ENTRY);
+    await writeFile(styles, "");
+    await buildPlugin({ entry, styles, outDir: scratch });
+    const code = await readFile(join(scratch, "main.js"), "utf8");
+
+    const loaded: string[] = [];
+    const nodeRequire = createRequire(import.meta.url);
+    const module = { exports: {} as new () => { run(): unknown[] } };
+    const load = runInThisContext(
+      `(function (module, exports, require) {${code}\n})`,
+    ) as (
+      module: object,
+      exports: object,
+      require: (id: string) => unknown,
+    ) => void;
+    load(module, module.exports, (id) => {
+      loaded.push(id);
+      return nodeRequire(id) as unknown;
+    });
+    expect(loaded).toEqual([]);
+
+    expect(new module.exports().run()).toEqual([
+      "file:///a",
+      true,
+      "a/b",
+      "\n",
+    ]);
+    expect(loaded).toEqual(["node:url", "node:fs", "node:path", "node:os"]);
+  });
+});
