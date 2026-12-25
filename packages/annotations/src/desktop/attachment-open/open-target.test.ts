@@ -21,7 +21,7 @@ const ANNOTATION: OpenTarget = {
   pageLabel: "2",
 };
 
-const PAGE: OpenTarget = {
+const PAGE = {
   kind: "page",
   attachmentKey: "RGRPDF24",
   anchor: {
@@ -30,7 +30,7 @@ const PAGE: OpenTarget = {
     suffix: " for figures",
     hint: { kind: "pdf", pageIndex: 1 },
   },
-};
+} satisfies OpenTarget;
 
 describe("open", () => {
   it.effect(
@@ -90,6 +90,34 @@ describe("open", () => {
         },
       ]);
     }),
+  );
+
+  it.effect(
+    "tells the reader the MD5 of the file when the link of a page has one",
+    () =>
+      Effect.gen(function* () {
+        const { opener, opened } = yield* openerFixture({
+          md5s: { [FILES.rougier]: "b".repeat(32) },
+        });
+        const { anchor } = PAGE;
+
+        yield* opener.open(PAGE, false);
+        yield* opener.open(
+          {
+            ...PAGE,
+            anchor: {
+              ...anchor,
+              hint: { ...anchor.hint, md5: "a".repeat(32) },
+            },
+          },
+          false,
+        );
+
+        expect(opened.map(({ attachment }) => attachment.md5)).toEqual([
+          undefined,
+          "b".repeat(32),
+        ]);
+      }),
   );
 
   it.effect(

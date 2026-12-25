@@ -57,6 +57,7 @@ export interface MountRequest {
   readonly restored: boolean;
   readonly kept: KeptValues;
   readonly subpath: string | null;
+  readonly md5?: string | undefined;
   readonly place?: ReaderPlace | null;
 }
 
@@ -268,6 +269,7 @@ export function makeLayer(options: LayerOptions): OwnedLayer {
         hostContext,
         kind: request.kind,
         subpath: request.subpath,
+        md5: request.md5,
         place: request.place,
         extensions: [...extensions],
         deferUntilVisible: request.kind !== "view",

@@ -101,7 +101,7 @@
 .zpr-root[data-zpr-inverted] [data-zpr-highlight="passage"] {
   background-color: color-mix(
     in srgb,
-    var(--zpr-focused-text) 18%,
+    var(--zpr-focused-text) 30%,
     transparent
   );
 }

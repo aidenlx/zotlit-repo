@@ -41,7 +41,7 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
           });
           const file = app.vault.getFileByPath(path)!;
           const outcome = await s.bridge.runPromise(
-            s.pdfReader.open(file, "#page=2", "tab"),
+            s.pdfReader.open(file, { subpath: "#page=2", pane: "tab" }),
           );
           const view = page.reader.views().find((v) => v.file === file)!;
           const reader = view.reader!;

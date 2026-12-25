@@ -14,12 +14,18 @@ import {
 
 const RIVER = "Rivers carry sand to the sea in each environment.";
 const SAMPLES = "All samples were kept cold.";
+const GLACIERS = "Glaciers move slowly down the valley.";
 
 const PAGES = [
   ["Methods", RIVER, "The hills lose"],
   ["their soil to the wind.", SAMPLES],
   [],
   [SAMPLES, "The end."],
+  ["Rain", "falls", "on", "the", "high", "ground.", GLACIERS],
+  ["Snow"],
+  ["Hail"],
+  ["Fog"],
+  [GLACIERS],
 ];
 
 const pdf = (pages: readonly (readonly string[])[]) =>
@@ -44,6 +50,8 @@ interface Seen {
   readonly inView: boolean;
   readonly said: string;
   readonly pageIndex: number;
+  /** Of the first mark, from the top of the view: 1 is the end of the view. */
+  readonly height: number | null;
 }
 
 export interface PassageReport {
@@ -51,6 +59,10 @@ export interface PassageReport {
   readonly zoomed: Seen;
   readonly steps: readonly Seen[];
   readonly closed: Seen;
+  readonly cancelled: Seen;
+  readonly lowOnPage: Seen;
+  /** By the MD5 that the host gives for the open file. */
+  readonly linkWithMd5: Readonly<Record<"unknown" | "same" | "other", Seen>>;
   readonly escaped: Seen;
   readonly left: Seen;
   readonly errors: readonly string[];
@@ -102,11 +114,16 @@ function seen(reader: PdfReader): Seen {
       reader.root.querySelector('[data-zpr-part="passage-bar"]')?.textContent ??
       "",
     pageIndex: reader.state.get().pageIndex,
+    height: box === undefined ? null : (box.top - view.top) / view.height,
   };
 }
 
-async function landed(reader: PdfReader, link: string): Promise<Seen> {
-  await within(link, reader.navigate(link));
+async function landed(
+  reader: PdfReader,
+  link: string,
+  md5?: string,
+): Promise<Seen> {
+  await within(link, reader.navigate({ subpath: link, md5 }));
   await within(`settled after ${link}`, reader.settled());
   // pdf.js reads the page number in the frame after a scroll.
   await frame();
@@ -126,6 +143,7 @@ const LINKS = {
     "#page=1&exact=Rivers+carry+land+to+the+sea&prefix=Methods+&suffix=+in+each+environment.",
   noText: "#page=3&exact=Rivers+dig+valleys&prefix=&suffix=",
   notFound: "#page=2&exact=Rivers+dig+valleys&prefix=&suffix=",
+  pastEnd: "#page=40&exact=Rivers+dig+valleys&prefix=&suffix=",
 };
 
 export async function run(): Promise<PassageReport> {
@@ -160,6 +178,16 @@ export async function run(): Promise<PassageReport> {
   await until("closed", () => seen(reader).said === "");
   const closed = seen(reader);
 
+  const inGlaciers = "&exact=move+slowly&prefix=Glaciers+&suffix=+down";
+  const lowOnPage = await landed(reader, `#page=5${inGlaciers}`);
+  const MD5 = "a".repeat(32);
+  const withMd5 = `#page=9${inGlaciers}&md5=${MD5}`;
+  const linkWithMd5 = {
+    unknown: await landed(reader, withMd5),
+    same: await landed(reader, withMd5, MD5),
+    other: await landed(reader, withMd5, "b".repeat(32)),
+  };
+
   await landed(reader, LINKS.moved);
   reader.command("escape");
   await until("escaped", () => seen(reader).said === "");
@@ -175,6 +203,11 @@ export async function run(): Promise<PassageReport> {
     ),
   });
   await within("ready", closing.reader.whenReady());
+  await within("navigated", closing.reader.navigate(LINKS.notFound));
+  closing.reader.command("escape");
+  await until("cancelled", () => seen(closing.reader).said !== "");
+  await within("settled after a cancel", closing.reader.settled());
+  const cancelled = seen(closing.reader);
   void closing.reader.navigate(LINKS.notFound);
   await frame();
   closing[Symbol.dispose]();
@@ -184,6 +217,9 @@ export async function run(): Promise<PassageReport> {
     zoomed,
     steps,
     closed,
+    cancelled,
+    lowOnPage,
+    linkWithMd5,
     escaped,
     left,
     errors: [...host.reports, ...closing.host.reports].map(({ error }) =>

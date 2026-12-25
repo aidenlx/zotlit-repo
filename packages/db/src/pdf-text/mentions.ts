@@ -9,6 +9,7 @@ import type { Citation } from "./match-citations.ts";
 import { numberMarkers } from "./number-marker.ts";
 import { PAGE_BREAK, PAGE_BREAK_IN_WORD } from "./page-text.ts";
 import type { PaperText } from "./paper-text.ts";
+import { pageTextOf } from "./paper-text.ts";
 import type { Range } from "./reference-number.ts";
 import { referenceNumber } from "./reference-number.ts";
 import { sentenceAround } from "./sentence.ts";
@@ -21,6 +22,8 @@ export interface Mention {
   readonly text: string;
   /** The marker in `text`. */
   readonly ranges: readonly UnitRange[];
+  /** What `text` shows of the page of the marker, as offsets in its body. */
+  readonly onPage: UnitRange;
   /** How many references the marker cites. */
   readonly references: number;
 }
@@ -81,7 +84,7 @@ function excerpt(
   { text }: PaperText,
   sentence: Range,
   marker: Range,
-): Pick<Mention, "text" | "ranges"> {
+): Pick<Mention, "text" | "ranges"> & { readonly shown: Range } {
   const free = Math.max(0, LONGEST_TEXT - (marker.end - marker.start));
   const before = marker.start - sentence.start;
   const after = sentence.end - marker.end;
@@ -109,6 +112,7 @@ function excerpt(
       withoutPageBreaks(text.slice(marker.end, end)) +
       (end === sentence.end ? "" : CUT),
     ranges: [[lead.length, lead.length + printed.length]],
+    shown: { start, end },
   };
 }
 
@@ -124,11 +128,20 @@ export function mentionsOf(
       (first) => first <= marker.start,
     );
     const first = paper.pageStarts[page]!;
+    const { shown, ...marked } = excerpt(
+      paper,
+      sentenceAround(paper, marker),
+      marker,
+    );
     return {
       pageIndex: page,
       start: marker.start - first,
       end: marker.end - first,
-      ...excerpt(paper, sentenceAround(paper, marker), marker),
+      ...marked,
+      onPage: [
+        Math.max(shown.start - first, 0),
+        Math.min(shown.end - first, pageTextOf(paper, page).length),
+      ],
       references,
     };
   });

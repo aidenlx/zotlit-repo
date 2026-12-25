@@ -21,6 +21,7 @@ it.skipIf(!testElectron)(
     onTestFailed(() => {
       process.stdout.write(`${JSON.stringify(report, null, 2)}\n`);
     });
+    const replaced = "This PDF may have been updated or replaced.";
     const nothing = { passage: [], term: [], said: "" };
     const onFirstPage = { pageIndex: 0, inView: true, term: [] };
     const exact = {
@@ -32,9 +33,9 @@ it.skipIf(!testElectron)(
     const moved = {
       ...onFirstPage,
       passage: ["1: carry sand to the sea"],
-      said: "The linked passage is on page 1 of this PDF, not on page 4. The PDF may have changed since the link was made.",
+      said: `Found on page 1 instead of page 4. ${replaced}`,
     };
-    expect(report.states).toEqual({
+    expect(report.states).toMatchObject({
       mount: exact,
       exact,
       overPageEnd: {
@@ -47,25 +48,31 @@ it.skipIf(!testElectron)(
       changed: {
         ...onFirstPage,
         passage: ["1: Rivers carry sand to the sea"],
-        said: "The text here is not quite the same as in the link. The PDF may have changed since the link was made.",
+        said: `The wording here differs slightly from the link. Check that this is the passage you need. ${replaced}`,
       },
       noText: {
         ...nothing,
         inView: false,
         pageIndex: 2,
-        said: "This page is a scanned image with no text, so the linked passage cannot be highlighted. Look for it on this page.",
+        said: "This page is a scanned image without selectable text, so the linked passage cannot be highlighted. Look for it on this page.",
       },
       notFound: {
         ...nothing,
         inView: false,
         pageIndex: 1,
-        said: "The linked passage was not found in this PDF. The PDF may be a different version from the one the link was made from.",
+        said: `The linked passage was not found, so the page from the link is shown. Look for it on this page, or search the PDF for a few of its words. ${replaced}`,
+      },
+      pastEnd: {
+        ...nothing,
+        inView: false,
+        pageIndex: 8,
+        said: `The link is to page 40, but this PDF ends at page 9, and the linked passage was not found in it. ${replaced}`,
       },
     });
-    expect(report.zoomed).toEqual(exact);
+    expect(report.zoomed).toMatchObject(exact);
 
     const same = (current: number) =>
-      `This PDF has the same passage in 2 places. Use the arrows to find the one you need.${current} of 2`;
+      `This PDF has the same text in 2 places. Use the arrows to find the one you need.${current} of 2`;
     const onPage2 = {
       passage: ["2: samples were kept"],
       inView: true,
@@ -78,7 +85,24 @@ it.skipIf(!testElectron)(
     };
     expect(report.steps).toMatchObject([onPage4, onPage2, onPage4, onPage2]);
 
-    expect(report.closed).toMatchObject(nothing);
+    expect(report.closed).toMatchObject({ ...onPage2, said: "" });
+    expect(report.cancelled).toMatchObject({
+      ...nothing,
+      pageIndex: 1,
+      said: "Search canceled. The page from the link is shown.",
+    });
+    expect(report.lowOnPage).toMatchObject({
+      passage: ["5: move slowly"],
+      pageIndex: 4,
+      inView: true,
+    });
+    expect(report.lowOnPage.height).toBeGreaterThan(1 / 3);
+    const onPage9 = { passage: ["9: move slowly"], pageIndex: 8, said: "" };
+    expect(report.linkWithMd5).toMatchObject({
+      unknown: onPage9,
+      same: onPage9,
+      other: { ...onPage9, said: same(2) },
+    });
     expect(report.escaped).toMatchObject(nothing);
     expect(report.left).toMatchObject({ ...nothing, pageIndex: 1 });
     expect(report.errors).toEqual([]);

@@ -72,6 +72,7 @@ function mentions(
       ...mention,
       marker: mention.text.slice(...mention.ranges[0]!),
       inBody: bodies[mention.pageIndex]!.slice(mention.start, mention.end),
+      shownInBody: bodies[mention.pageIndex]!.slice(...mention.onPage),
     }),
   );
 }
@@ -430,6 +431,20 @@ describe("the text of a mention", () => {
     ]);
     expect(text!.length).toBeLessThanOrEqual(302);
     expect(text).toMatch(/^…(?:rivers|and) .*lakes \[3\] and more .*…$/u);
+  });
+
+  it("tells which part of its page it shows, without the marks of a cut", () => {
+    const cut = `Lakes rest. ${"Rivers and ".repeat(60)}lakes [3] ${"and more ".repeat(60)}end.`;
+    const list = numbered((number) => `[${number}]`);
+    const [long] = mentions([[OTHERS, cut], list]);
+    expect(long!.shownInBody).toBe(long!.text.slice(1, -1));
+
+    const [overEnd] = mentions([
+      [OTHERS, "Lakes rest. Rivers move"],
+      ["the land [3]. Ice melts."],
+      list,
+    ]);
+    expect(overEnd!.shownInBody).toBe("the land [3].");
   });
 
   it("gives the place of the marker in the body of its page", () => {

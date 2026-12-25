@@ -1,24 +1,21 @@
 import { annotationColorLabel } from "@zotlit/plugin-kernel/annotation-colors.ts";
 import * as m from "@zotlit/plugin-messages/messages.ts";
-import { quoteAt } from "@zotlit/shared/anchor-quote";
 
 import type { Hit, Marked, Paper } from "./model.ts";
 import { pageText } from "./presentation.ts";
 
 type AnnotationHit = Extract<Hit, { kind: "annotation" }>;
 
-/** The place of some text in a PDF. */
-export type PdfPlace = Pick<
+type PageOfHit = Pick<
   Extract<Hit, { kind: "page" }>,
-  "attachmentKey" | "pageIndex" | "pageLabel" | "text"
+  "pageIndex" | "pageLabel"
 >;
 
-const pagePlace = ({ pageIndex }: Pick<PdfPlace, "pageIndex">) =>
+const pagePlace = ({ pageIndex }: Pick<PageOfHit, "pageIndex">) =>
   m.search_view_hit_page_place({ page: pageIndex + 1 });
 
-export const pageLabelText = (
-  place: Pick<PdfPlace, "pageIndex" | "pageLabel">,
-) => (place.pageLabel === null ? pagePlace(place) : pageText(place.pageLabel));
+export const pageLabelText = (place: PageOfHit) =>
+  place.pageLabel === null ? pagePlace(place) : pageText(place.pageLabel);
 
 /** What a screen reader hears before the text of a hit: its kind, the name of its color and its page. */
 export function hitName(hit: Hit): string {
@@ -57,31 +54,6 @@ export function hitLabel(hit: Hit): string | null {
     case "match":
       return m.search_view_hit_match();
   }
-}
-
-/** A soft hyphen is a page break in a word. */
-const PAGE_BREAK = /[\n\u{ad}]/gu;
-
-interface PagePassage extends ReturnType<typeof quoteAt> {
-  readonly terms: readonly string[];
-  /** 1 when the first match is after the page break. */
-  readonly pagesAfter: number;
-}
-
-export function pagePassage({ text, ranges }: Marked): PagePassage {
-  const start = ranges[0]?.[0] ?? 0;
-  const breaks = Array.from(text.matchAll(PAGE_BREAK), ({ index }) => index);
-  const from = (breaks.findLast((at) => at < start) ?? -1) + 1;
-  const to = breaks.find((at) => at > start) ?? text.length;
-  const matches = ranges
-    .filter(([matchStart]) => matchStart < to)
-    .map(([matchStart, matchEnd]) => [matchStart, Math.min(matchEnd, to)]);
-  const end = matches.at(-1)?.[1] ?? start;
-  return {
-    ...quoteAt(text.slice(from, to), start - from, end - from),
-    terms: [...new Set(matches.map((match) => text.slice(...match)))],
-    pagesAfter: breaks.filter((at) => at < start).length,
-  };
 }
 
 interface AnnotationLines {

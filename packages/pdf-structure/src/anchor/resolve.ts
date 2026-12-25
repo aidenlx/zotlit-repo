@@ -18,8 +18,6 @@ import { NO_UNICODE } from "#chars.ts";
 /** The open file. */
 export interface AnchorDocument {
   readonly pageCount: number;
-  /** Without it, a hint counts as one into this file. */
-  readonly md5?: string;
   /** Null for a page that cannot be read. */
   readonly page: (pageIndex: number) => Promise<AnchorPage | null>;
 }
@@ -51,7 +49,14 @@ export class PdfAnchorResolver {
 
   async resolve(
     anchor: DurableAnchor<PdfLocator>,
-    signal?: AbortSignal,
+    {
+      md5 = anchor.hint.md5,
+      signal,
+    }: {
+      /** Of the open file. Without it, a hint counts as one into this file. */
+      readonly md5?: string | undefined;
+      readonly signal?: AbortSignal;
+    } = {},
   ): Promise<PdfResolution> {
     const { hint } = anchor;
     const { pageIndex, endPageIndex = pageIndex } = hint;
@@ -60,7 +65,6 @@ export class PdfAnchorResolver {
     const quote = quoteOf(anchor);
     if (quote === null) return this.#unresolvable(hinted);
 
-    const { md5 = hint.md5 } = this.#document;
     const isSameFile = hint.md5 === undefined || hint.md5 === md5;
     const isOnHintedPages = (place: PdfSpan) =>
       place[0].pageIndex === pageIndex &&

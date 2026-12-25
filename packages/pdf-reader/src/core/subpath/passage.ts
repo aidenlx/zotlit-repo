@@ -12,6 +12,7 @@ import { termRuns, textRange } from "@zotlit/pdf-structure";
 
 export type PassageNotice =
   | { readonly kind: "searching" }
+  | { readonly kind: "cancelled" }
   | {
       readonly kind: "moved";
       readonly pageIndex: number;
@@ -23,7 +24,13 @@ export type PassageNotice =
       readonly current: number;
       readonly total: number;
     }
-  | { readonly kind: "unresolvable"; readonly reason: UnresolvableReason };
+  | { readonly kind: "unresolvable"; readonly reason: UnresolvableReason }
+  /** Not found, and the open PDF ends before the page of the link. */
+  | {
+      readonly kind: "past-end";
+      readonly linkedPageIndex: number;
+      readonly pageCount: number;
+    };
 
 export interface FoundPassage {
   /** In reading order. */
@@ -36,6 +43,7 @@ export interface FoundPassage {
 export function foundPassage(
   { hint }: DurableAnchor<PdfLocator>,
   resolution: AnchorResolution<PdfSpan>,
+  pageCount: number,
 ): FoundPassage {
   switch (resolution.status) {
     case "exact":
@@ -66,7 +74,10 @@ export function foundPassage(
       return {
         places: [],
         current: 0,
-        notice: { kind: "unresolvable", reason: resolution.reason },
+        notice:
+          hint.pageIndex < pageCount
+            ? { kind: "unresolvable", reason: resolution.reason }
+            : { kind: "past-end", linkedPageIndex: hint.pageIndex, pageCount },
       };
   }
 }

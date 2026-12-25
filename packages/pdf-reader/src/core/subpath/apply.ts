@@ -67,6 +67,54 @@ export function revealIn(container: HTMLElement, element: Element): void {
   container.scrollTop += offset;
 }
 
+/** The room of the message bar over the lower edge. */
+const BAR_ROOM = 120;
+
+/**
+ * The distance of a passage from the upper edge of the view: a third of the
+ * view, so that the lines before it show. pdf.js counts the page that shows
+ * most as the current one, so a passage near the end of its page goes lower.
+ */
+export function passageOffset({
+  view,
+  passage,
+  below,
+}: {
+  /** The height of the view. */
+  readonly view: number;
+  /** The height of the passage. */
+  readonly passage: number;
+  /** From the top of the passage to the end of its page. */
+  readonly below: number;
+}): number {
+  const wanted = Math.max(view / 3, view / 2 + SCROLL_MARGIN / 2 - below);
+  return Math.max(
+    Math.min(wanted, view - BAR_ROOM - passage),
+    Math.min(SCROLL_MARGIN, view / 3),
+  );
+}
+
+export function revealPassage(
+  container: HTMLElement,
+  {
+    first,
+    last,
+    page,
+  }: {
+    readonly first: Element;
+    readonly last: Element;
+    readonly page: Element;
+  },
+): void {
+  const { top } = first.getBoundingClientRect();
+  const offset = passageOffset({
+    view: container.clientHeight,
+    passage: last.getBoundingClientRect().bottom - top,
+    below: page.getBoundingClientRect().bottom - top,
+  });
+  container.scrollTop += top - container.getBoundingClientRect().top - offset;
+}
+
 export function scrollNearest(
   container: HTMLElement,
   element: Element,
@@ -82,6 +130,8 @@ export function scrollNearest(
 
 export interface Painted {
   readonly first: Element | null;
+  /** For a passage only. */
+  readonly last?: Element | null;
   clear(): void;
 }
 
@@ -144,6 +194,8 @@ export function paintPassage(
   layer.replaceChildren(...painted);
   return {
     first: painted[0] ?? null,
+    last:
+      painted[marks.findLastIndex(({ kind }) => kind === "passage")] ?? null,
     clear: () => layer.replaceChildren(),
   };
 }

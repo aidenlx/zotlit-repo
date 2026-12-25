@@ -45,7 +45,7 @@ export interface ChromeActions {
   cancelPassword(): void;
   loadAnyway(): void;
   stepPassage(by: 1 | -1): void;
-  dismissPassage(): void;
+  closePassageNotice(): void;
   openAgain(): void;
   showMenu(target: ContextTarget, at: MouseEvent | HTMLElement): void;
 }

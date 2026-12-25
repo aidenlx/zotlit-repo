@@ -1451,7 +1451,9 @@ describe.skipIf(!baseUrl)("Paired Run", () => {
             if (
               app.workspace.getLeavesOfType(page.reader.viewType).length === 0
             )
-              await s.bridge.runPromise(s.pdfReader.open(file!, "", "tab"));
+              await s.bridge.runPromise(
+                s.pdfReader.open(file!, { subpath: "", pane: "tab" }),
+              );
             app.commands.executeCommandById("zotlit:open-annot-view");
             app.commands.executeCommandById(
               "zotlit:annot-view-follow-active-tab",

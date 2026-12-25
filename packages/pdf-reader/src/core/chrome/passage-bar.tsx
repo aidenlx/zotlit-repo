@@ -6,7 +6,7 @@ import type { JSX } from "preact";
 
 import type { UnresolvableReason } from "@zotlit/pdf-structure";
 
-import { IconButton } from "./controls.tsx";
+import { Icon, IconButton } from "./controls.tsx";
 
 import { pageText, useChrome } from "#/core/chrome/model.ts";
 
@@ -27,6 +27,8 @@ function NoticeText(props: { readonly notice: PassageNotice }): JSX.Element {
   switch (notice.kind) {
     case "searching":
       return <>{host.t("pdf_reader_passage_searching")}</>;
+    case "cancelled":
+      return <>{host.t("pdf_reader_passage_cancelled")}</>;
     case "moved":
       return (
         <>
@@ -44,6 +46,15 @@ function NoticeText(props: { readonly notice: PassageNotice }): JSX.Element {
       );
     case "unresolvable":
       return <>{host.t(REASONS[notice.reason])}</>;
+    case "past-end":
+      return (
+        <>
+          {host.t("pdf_reader_passage_past_end", {
+            page: notice.linkedPageIndex + 1,
+            last: notice.pageCount,
+          })}
+        </>
+      );
   }
 }
 
@@ -94,6 +105,11 @@ export function PassageBar(): JSX.Element {
           }
           className="zpr:pointer-events-auto zpr:flex zpr:max-w-full zpr:items-center zpr:gap-1 zpr:rounded-md zpr:border zpr:border-border zpr:bg-surface zpr:py-1 zpr:ps-3 zpr:pe-1 zpr:text-sm zpr:text-foreground zpr:shadow-md"
         >
+          {notice.kind === "searching" && (
+            <span className="zpr:me-1 zpr:inline-flex zpr:shrink-0 zpr:animate-spin zpr:text-muted">
+              <Icon name="lucide-loader" />
+            </span>
+          )}
           <span className="zpr:me-1 zpr:min-w-0 zpr:max-w-prose zpr:py-1">
             <NoticeText notice={notice} />
           </span>
@@ -101,8 +117,12 @@ export function PassageBar(): JSX.Element {
           <IconButton
             icon="lucide-x"
             part="passage-close"
-            label={host.t("pdf_reader_passage_close")}
-            onClick={() => actions.dismissPassage()}
+            label={host.t(
+              notice.kind === "searching"
+                ? "pdf_reader_passage_cancel"
+                : "pdf_reader_passage_close",
+            )}
+            onClick={() => actions.closePassageNotice()}
           />
         </div>
       )}

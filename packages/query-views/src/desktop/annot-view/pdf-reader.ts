@@ -19,7 +19,7 @@ export const pdfReader: Effect.Effect<
   const settings = yield* PluginSettings;
   const reader = yield* ZotlitPdfReader;
   return yield* obsidianAttachmentReader({
-    open: (file, subpath, pane) => reader.open(file, subpath, pane),
+    open: (file, options) => reader.open(file, options),
     onOpened: Effect.flatMap(settings.current, (current) =>
       current["reader.focus-annot-view"]
         ? Effect.sync(() => void activateAnnotView(app))

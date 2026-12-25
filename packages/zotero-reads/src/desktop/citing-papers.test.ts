@@ -918,7 +918,7 @@ describe.skipIf(TOKENIZER === null)("the place of a citation", () => {
   );
 
   it.effect(
-    "tells the part of a sentence over a page end that is on the page of the marker",
+    "links to the part of a sentence over a page end that is on the page of the marker",
     () => {
       const papers = [paper(2, "2020", ["a"]), paper(3, "2019", ["b"])];
       const [next, before] = papers.map(({ pdfs }) => pdfs[0]!);
@@ -947,11 +947,7 @@ describe.skipIf(TOKENIZER === null)("the place of a citation", () => {
         expect(
           places.map(
             (place) =>
-              place?._tag === "Mention" && [
-                place.pageIndex,
-                place.text.text,
-                place.text.text.slice(...place.onPage),
-              ],
+              place && [place.pageIndex, place.text.text, place.anchor.exact],
           ),
         ).toEqual([
           [
@@ -965,6 +961,31 @@ describe.skipIf(TOKENIZER === null)("the place of a citation", () => {
             "The rain of Marsh (2014) leaves slow",
           ],
         ]);
+      }).pipe(Effect.provide(layerLibrary(papers)));
+    },
+  );
+
+  it.effect(
+    "links to a long sentence with the context of its page, not with the marks of the cut",
+    () => {
+      const papers = [paper(2, "2020", ["a"])];
+      const page = `Lakes forget. ${"Rivers and ".repeat(60)}lakes (Marsh, 2014) ${"and more ".repeat(60)}end.`;
+      return Effect.gen(function* () {
+        yield* keep([[papers[0]!.pdfs[0]!, [page, REFERENCE]]]);
+        const [place] = yield* placesFor([
+          { citing: [keyOf(2)], cited: [CITED] },
+        ]);
+        const { text, anchor } = place!;
+        expect(text.text).toMatch(/^….*…$/u);
+        expect(anchor.exact).toBe(text.text.slice(1, -1));
+        const { prefix, exact, suffix, hint } = anchor;
+        expect(prefix).not.toBe("");
+        expect(suffix).not.toBe("");
+        expect(page).toContain(prefix + exact + suffix);
+        expect(hint).toMatchObject({
+          pageIndex: 0,
+          md5: papers[0]!.pdfs[0]!.md5,
+        });
       }).pipe(Effect.provide(layerLibrary(papers)));
     },
   );

@@ -234,6 +234,15 @@ export interface UnitMarks {
   readonly pageLabel: string | null;
   /** Each field of the unit that has text, with or without ranges. */
   readonly fields: readonly FieldMarks[];
+  /** For a page only. */
+  readonly page?: PageOfText;
+}
+
+export interface PageOfText {
+  /** Of the PDF that the text comes from. */
+  readonly md5: string;
+  /** Where the page ends in the text of its field. The next page starts one character after it. */
+  readonly end: number;
 }
 
 export interface MarksRequest {

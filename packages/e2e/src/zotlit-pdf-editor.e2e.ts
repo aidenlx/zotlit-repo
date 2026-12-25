@@ -80,7 +80,10 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
           });
           const landed = page.annotationLinkTools(services).landedIn;
           const opened = await s.bridge.runPromise(
-            s.pdfReader.open(file, anchor(pageTwoMark), "tab"),
+            s.pdfReader.open(file, {
+              subpath: anchor(pageTwoMark),
+              pane: "tab",
+            }),
           );
           const leaf = page.reader.views().find((v) => v.file === file)!.leaf;
           const cold = {
@@ -99,7 +102,10 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
             .on("subpath", ({ subpath }) => navigated.push(keysOf(subpath)));
           cleanup.defer(offSubpath);
           await s.bridge.runPromise(
-            s.pdfReader.open(file, anchor(pageOneMark), false),
+            s.pdfReader.open(file, {
+              subpath: anchor(pageOneMark),
+              pane: false,
+            }),
           );
           const warm = {
             ...(await landed(leaf, pageOneMark, 1)),
@@ -112,7 +118,9 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
           s.bridge
             .runSync(s.pdfAnnotationEditor.sessionFor(view))!
             .setSelectedAnnotations([]);
-          await s.bridge.runPromise(s.pdfReader.open(file, "#page=2", false));
+          await s.bridge.runPromise(
+            s.pdfReader.open(file, { subpath: "#page=2", pane: false }),
+          );
           const reader = page.reader.readerOf(leaf.view)!;
           await page.until(
             "the plain page link",
@@ -308,11 +316,10 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
             page.reader.viewType,
           ).length;
           await s.bridge.runPromise(
-            s.pdfReader.open(
-              app.vault.getFileByPath(path)!,
-              `#page=1&zt-attachment=${sharedAttachment}&zt-annotation=${sharedAnnotation}`,
-              "tab",
-            ),
+            s.pdfReader.open(app.vault.getFileByPath(path)!, {
+              subpath: `#page=1&zt-attachment=${sharedAttachment}&zt-annotation=${sharedAnnotation}`,
+              pane: "tab",
+            }),
           );
           const coldLeaf = cleanup.adopt(
             app.workspace
@@ -575,7 +582,9 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
             );
 
           const passwordFile = app.vault.getFileByPath(passwordPath)!;
-          await s.bridge.runPromise(s.pdfReader.open(passwordFile, "", "tab"));
+          await s.bridge.runPromise(
+            s.pdfReader.open(passwordFile, { subpath: "", pane: "tab" }),
+          );
           const locked = await viewOf(passwordFile);
           const lockedReader = locked.reader!;
           await page.until(
@@ -611,7 +620,9 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
           await locked.leaf.setViewState({ type: "empty" });
 
           const outside = app.vault.getFileByPath(outsidePath)!;
-          await s.bridge.runPromise(s.pdfReader.open(outside, "", "tab"));
+          await s.bridge.runPromise(
+            s.pdfReader.open(outside, { subpath: "", pane: "tab" }),
+          );
           const outsideView = await viewOf(outside);
           await outsideView.reader!.whenReady();
           const outsideBinding = await page.until(
@@ -628,7 +639,9 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
           await outsideView.leaf.setViewState({ type: "empty" });
 
           const file = app.vault.getFileByPath(path)!;
-          await s.bridge.runPromise(s.pdfReader.open(file, "#page=2", "tab"));
+          await s.bridge.runPromise(
+            s.pdfReader.open(file, { subpath: "#page=2", pane: "tab" }),
+          );
           const view = await viewOf(file);
           const reader = view.reader!;
           await reader.whenReady();
@@ -805,7 +818,9 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
             });
             await page.reader.withTakeover(cleanup, openAll);
             const file = app.vault.getFileByPath(path)!;
-            await s.bridge.runPromise(s.pdfReader.open(file, "", "tab"));
+            await s.bridge.runPromise(
+              s.pdfReader.open(file, { subpath: "", pane: "tab" }),
+            );
             const tab = cleanup.adopt(
               await page.until(
                 "the ZotLit tab of the PDF",
@@ -993,7 +1008,9 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
               await leaf.setViewState({ type: "empty" });
           });
           const file = app.vault.getFileByPath(`file:${storagePath}`)!;
-          await s.bridge.runPromise(s.pdfReader.open(file, "#page=2", "tab"));
+          await s.bridge.runPromise(
+            s.pdfReader.open(file, { subpath: "#page=2", pane: "tab" }),
+          );
           const view = await page.until(
             "the reader of the storage file",
             () =>
