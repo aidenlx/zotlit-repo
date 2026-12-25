@@ -516,9 +516,12 @@ export function describeReplicaCounts(
           const scale = (
             key: string,
             [a, b]: [number, number],
-            { constant }: { constant: boolean },
+            {
+              constant,
+              most = 2.1,
+            }: { constant: boolean; most?: number },
           ) => {
-            if (constant ? a !== b : b > 2.1 * a)
+            if (constant ? a !== b : b > most * a)
               issues.push(`${key}: ${a} -> ${b}`);
           };
           const [smallBatches, largeBatches] = batches.map((costs) =>
@@ -551,15 +554,17 @@ export function describeReplicaCounts(
           // does not hold it. The file of 1,000 seeded papers fits in the 2 MiB of
           // cache of a unit build step, so its misses say nothing about growth. The
           // files with long notes are 7 and 14 times that cache. There, two times the
-          // papers gave 2.06 times the misses. A build that read each note again in
-          // each step gave 2.7 times.
+          // papers gave 2.06 times the misses. Tuning of the build (128 to 512 items a
+          // step, 1 to 3 MiB of cache, a merge of 8 to 32 segments) gave 1.91 to 2.33
+          // times. A build that read each note again in each step gave 2.72 times, and
+          // 2.44 times with 512 items a step.
           scale(
             "long notes first sync misses",
             [
               measured["long notes and CJK 1000 / first sync"]!.misses,
               measured["long notes and CJK 2000 / first sync"]!.misses,
             ],
-            { constant: false },
+            { constant: false, most: 2.4 },
           );
           {
             const a = measured["seed 1000 / library page"]!,
