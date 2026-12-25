@@ -2312,6 +2312,9 @@ importers:
       '@zotlit/config':
         specifier: workspace:*
         version: link:../config
+      '@zotlit/item-query':
+        specifier: workspace:*
+        version: link:../item-query
       '@zotlit/pdf-outline':
         specifier: workspace:*
         version: link:../pdf-outline

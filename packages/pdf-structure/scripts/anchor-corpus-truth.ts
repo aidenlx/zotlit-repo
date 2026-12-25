@@ -9,6 +9,7 @@ import {
 } from "@zotlit/db/__fixtures__/page-text";
 import type { PageStructureRecord, ReadPage } from "@zotlit/db/pdf-record";
 import type { DurableAnchor, PdfLocator } from "@zotlit/shared/anchor";
+import { quoteAt } from "@zotlit/shared/anchor-quote";
 import { normalizeRun } from "@zotlit/shared/text-norm";
 
 import type { readPdf } from "./reader-pdfjs.ts";
@@ -223,7 +224,6 @@ export const boxesOf = (
           : [],
       );
 
-const CONTEXT = 32;
 const LONGEST = 200;
 /** The second half of a character, a mark, or a part of a Korean syllable. */
 const GOES_ON = /[\udc00-\udfff\p{M}\u{1160}-\u{11ff}]/u;
@@ -254,13 +254,9 @@ export function cut(
   )
     end--;
   if (end - start < shortest) return null;
+  const { quote, at } = quoteAt(text, start, end);
   return {
-    anchor: {
-      exact: text.slice(start, end),
-      prefix: text.slice(Math.max(0, start - CONTEXT), start),
-      suffix: text.slice(end, end + CONTEXT),
-      hint: { kind: "pdf", pageIndex, at: start / text.length, md5 },
-    },
+    anchor: { ...quote, hint: { kind: "pdf", pageIndex, at, md5 } },
     truth: {
       first: { pageIndex, offset: offsets[start]! },
       last: { pageIndex, offset: offsets[end - 1]! },
@@ -283,7 +279,7 @@ export function acrossPageEnd(
   const head = cut(pdf, pageIndex, [length - before, length, 1]);
   const tail = cut(pdf, pageIndex + 1, [0, after, 1]);
   if (head === null || tail === null) return null;
-  const start = length - head.anchor.exact.length - head.anchor.suffix.length;
+  const start = page.text.lastIndexOf(head.anchor.exact + head.anchor.suffix);
   return {
     anchor: {
       exact: `${page.text.slice(start)}${tail.anchor.prefix}${tail.anchor.exact}`,

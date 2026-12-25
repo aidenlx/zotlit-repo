@@ -326,7 +326,7 @@ describe("Search View", () => {
       page: PDF_WORD.page,
       attachment: PDF.key,
     });
-    await walk.sees(run.vaultId, { sel: '[data-zpr-highlight="text"]' });
+    await walk.sees(run.vaultId, { sel: '[data-zpr-highlight="term"]' });
   }, 180_000);
 
   it("tells that a long text with no spaces counts only in part, and finds the paper after the person shortens it", async () => {

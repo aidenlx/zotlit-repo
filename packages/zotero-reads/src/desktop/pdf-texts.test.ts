@@ -400,6 +400,34 @@ describe.skipIf(LIBRARY === null)("the text of the PDFs", () => {
   );
 
   it.effect(
+    "knows the MD5 of a PDF only while its size and time are those of the stored text",
+    Effect.fnUntraced(
+      function* () {
+        const texts = yield* PdfTexts;
+        yield* texts.library;
+        const file = pdf(11, "RVERSPDF", "rivers");
+        yield* texts.keep(file, RIVERS);
+        const md5Of = (stamp: { size: number; modifiedMs: number }) =>
+          texts.storedMd5({ attachmentKey: "RVERSPDF", stamp });
+
+        const { size, modifiedMs } = file;
+        const same = yield* md5Of({ size, modifiedMs });
+        expect(same).toBe("rivers");
+        const resized = yield* md5Of({ size: size + 1, modifiedMs });
+        expect(resized).toBeNull();
+        const later = yield* md5Of({ size, modifiedMs: modifiedMs + 1 });
+        expect(later).toBeNull();
+        const unread = yield* texts.storedMd5({
+          attachmentKey: "LAKESPDF",
+          stamp: { size, modifiedMs },
+        });
+        expect(unread).toBeNull();
+      },
+      Effect.provide(layerWindow(KEYED)),
+    ),
+  );
+
+  it.effect(
     "gives no record of a PDF that has bookmarks, or that has no text",
     Effect.fnUntraced(
       function* () {

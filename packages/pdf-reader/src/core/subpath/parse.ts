@@ -1,9 +1,13 @@
+import type { DurableAnchor, PdfLocator } from "@zotlit/pdf-structure";
+import { parseAnchorSubpath } from "@zotlit/pdf-structure";
+
 export interface Subpath {
   readonly raw: string;
   readonly page: number | null;
   readonly offset: readonly [number, number, number] | null;
   readonly selection: readonly [number, number, number, number] | null;
   readonly annotation: string | null;
+  readonly passage: DurableAnchor<PdfLocator> | null;
   readonly height: number | null;
   readonly dest: string | null;
   readonly zoom: string | null;
@@ -57,6 +61,7 @@ export function parseSubpath(raw: string): Subpath {
     offset: offset as Subpath["offset"],
     selection: selection as Subpath["selection"],
     annotation: page === null ? null : (params.get("annotation") ?? null),
+    passage: parseAnchorSubpath(fragment),
     height: integerOf(params.get("height")),
     dest: !keyed && fragment.length > 0 ? decoded(fragment) : null,
     zoom: page === null ? (params.get("zoom") ?? null) : null,

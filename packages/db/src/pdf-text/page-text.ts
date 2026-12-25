@@ -444,10 +444,16 @@ export const indexedPage = (body: string, next: string): IndexedPage => ({
 export function withPageBreak(
   { text, nextStart }: PageText,
   ranges: readonly UnitRange[],
-): { readonly text: string; readonly ranges: readonly UnitRange[] } {
-  if (nextStart >= text.length || text[nextStart - 1] === PAGE_BREAK)
-    return { text, ranges };
+): {
+  readonly text: string;
+  readonly ranges: readonly UnitRange[];
+  readonly end: number;
+} {
+  if (nextStart >= text.length) return { text, ranges, end: text.length };
+  if (text[nextStart - 1] === PAGE_BREAK)
+    return { text, ranges, end: nextStart - 1 };
   return {
+    end: nextStart,
     text: text.slice(0, nextStart) + PAGE_BREAK_IN_WORD + text.slice(nextStart),
     ranges: ranges.map(([start, end]) => [
       start < nextStart ? start : start + 1,

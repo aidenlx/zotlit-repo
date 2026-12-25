@@ -187,3 +187,15 @@ export const foldChinese = (text: string): string =>
 /** For matching only. One text for both cases, and for Traditional and Simplified Chinese. The length stays. */
 export const foldVariants = (text: string): string =>
   foldChinese(text.replaceAll("İ", "i").toLowerCase().replaceAll("ς", "σ"));
+
+/** The first unit of the key at or after a place in the source. */
+export function unitFrom({ sourceStart }: MatchKey, source: number): number {
+  let low = 0;
+  let high = sourceStart.length;
+  while (low < high) {
+    const middle = (low + high) >> 1;
+    if (sourceStart[middle]! < source) low = middle + 1;
+    else high = middle;
+  }
+  return low;
+}

@@ -36,6 +36,7 @@ import { layerExcerptRevalidation } from "./excerpt-image/revalidation.ts";
 import { layerGeneratedOutlines } from "./pdf-text/generated-outline.ts";
 import { layerPdfTextReading } from "./pdf-text/reading.ts";
 import { pdfReadingRow } from "./pdf-text/settings-row.ts";
+import { storedMd5 } from "./pdf-text/stored-md5.ts";
 
 import { addAttachmentOpenActions } from "#obsidian/attachment-open/actions.ts";
 import { bindLiteratureNoteAttachments } from "#obsidian/attachment-open/handle.ts";
@@ -80,11 +81,13 @@ export const annotations = extendFeature(obsidianAnnotations, {
           AttachmentResolver,
           VaultDisk,
           FileSystem.FileSystem,
+          ZoteroReads,
         ],
       },
       layerTargetOpener({
         reader: PdfTargetReader,
         native: openWithSystem,
+        md5Of: storedMd5,
       }),
     ),
     serviceGroup(

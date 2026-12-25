@@ -67,8 +67,10 @@ in the open file, and answers one of four things:
 | `unresolvable` | No place, with the reason: the page has no text, its characters have no Unicode, it cannot be read, or the text is not there |
 
 It never takes another number, sign or voicing of a kana for the text. A hint
-into the same file opens its page and the three on each side of it, and each
-page when the text is not there. Any other hint opens each page.
+into the same file, or into a file whose MD5 is not known, opens its page and the
+three on each side of it, and each page when the text is not there. A hint into
+another file opens each page. The resolver keeps the text of the pages that it
+read and drops their characters.
 
 `anchor-corpus` resolves anchors into a folder of real PDFs, which are not in
 this repository, and compares each answer with the lines and boxes of the page

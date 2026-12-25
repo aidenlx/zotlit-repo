@@ -4,7 +4,7 @@ import type {
   ReaderIntent,
   ReaderPlace,
 } from "#/core/index.ts";
-import type { Mounted, ReaderLayer } from "#/obsidian/layer.ts";
+import type { Mounted, MountRequest, ReaderLayer } from "#/obsidian/layer.ts";
 import type { Menu, TFile, ViewStateResult, WorkspaceLeaf } from "obsidian";
 import { EditableFileView, Scope } from "obsidian";
 
@@ -33,15 +33,17 @@ interface DisplayEntry {
 
 export function ephemeral(state: unknown): {
   readonly subpath: string | null;
+  readonly md5: string | undefined;
   readonly place: ReaderPlace | null;
   readonly focus: boolean;
 } {
   if (typeof state !== "object" || state === null) {
-    return { subpath: null, place: null, focus: false };
+    return { subpath: null, md5: undefined, place: null, focus: false };
   }
-  const { subpath, place, focus } = state as Record<string, unknown>;
+  const { subpath, md5, place, focus } = state as Record<string, unknown>;
   return {
     subpath: typeof subpath === "string" && subpath !== "" ? subpath : null,
+    md5: typeof md5 === "string" ? md5 : undefined,
     place: readPlace(place),
     focus: focus === true,
   };
@@ -172,7 +174,7 @@ export abstract class PdfReaderView extends EditableFileView {
         this.readerLayer().claimRestored(this.leaf) ||
         !this.app.workspace.layoutReady,
       win,
-      timer: win.setTimeout(() => this.#mount(null), 0),
+      timer: win.setTimeout(() => this.#mount({ subpath: null }), 0),
       focus: null,
     };
   }
@@ -198,17 +200,17 @@ export abstract class PdfReaderView extends EditableFileView {
 
   override setEphemeralState(state: unknown): void {
     super.setEphemeralState(state);
-    const { subpath, place, focus } = ephemeral(state);
+    const { subpath, md5, place, focus } = ephemeral(state);
     const request = focus ? { from: this.containerEl.doc.activeElement } : null;
     const pending = this.#pending;
     if (pending) {
       pending.focus ??= request;
-      if (subpath !== null) this.#mount(subpath, place);
+      if (subpath !== null) this.#mount({ subpath, md5, place });
       return;
     }
     const reader = this.reader;
     if (!reader) return;
-    if (subpath !== null) void reader.navigate(subpath);
+    if (subpath !== null) void reader.navigate({ subpath, md5 });
     if (request) focusWhenReady(reader, request);
   }
 
@@ -231,7 +233,7 @@ export abstract class PdfReaderView extends EditableFileView {
     if (reader) addDisplayItems(menu, reader, this.readerLayer().t);
   }
 
-  #mount(subpath: string | null, place: ReaderPlace | null = null): void {
+  #mount(at: Pick<MountRequest, "subpath" | "md5" | "place">): void {
     const pending = this.#pending;
     if (!pending) return;
     this.#pending = null;
@@ -245,8 +247,7 @@ export abstract class PdfReaderView extends EditableFileView {
       sourcePath: null,
       restored: pending.restored,
       kept: this.#keptValues,
-      subpath,
-      place,
+      ...at,
     });
     if (pending.focus && this.#mounted)
       focusWhenReady(this.#mounted.reader, pending.focus);

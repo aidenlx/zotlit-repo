@@ -89,6 +89,8 @@ export class PageRegistry {
     if (!record) return;
     record.canvas = false;
     record.text = false;
+    // pdf.js removes the layers when it draws a page again, such as after a zoom.
+    place(record);
   }
 
   painted(event: PageEvent): void {
