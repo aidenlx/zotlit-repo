@@ -459,7 +459,11 @@ export function renderConflictPanel(
   }
   buttons(
     box,
-    cn("zt:mt-2", surface === "popup" && "zt:sticky zt:bottom-0 zt:bg-popover"),
+    cn(
+      "zt:mt-2",
+      surface === "popup" &&
+        "zt:bottom-0 zt:bg-popover zt:[@media(min-height:30rem)]:sticky",
+    ),
     conflict.actions.map(({ kind, label }) => ({
       label,
       primary: false,
