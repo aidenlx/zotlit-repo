@@ -371,6 +371,31 @@ class Reader<H> {
       (event) => this.#pointerDown(event),
       { signal },
     );
+    // The text layer of pdf.js handles the copy and stops it there.
+    scroller.addEventListener("copy", (event) => this.#copy(event), {
+      signal,
+      capture: true,
+    });
+  }
+
+  #nativeSelection(): { readonly text: string; readonly range: Range } | null {
+    const selection = this.#root.ownerDocument.getSelection();
+    if (!selection || selection.rangeCount === 0 || selection.isCollapsed)
+      return null;
+    const range = selection.getRangeAt(0);
+    if (!this.#chrome.scroller.contains(range.commonAncestorContainer))
+      return null;
+    const text = cleanText(selection.toString());
+    return text ? { text, range } : null;
+  }
+
+  #copy(event: ClipboardEvent): void {
+    if (!(event.target as Element).closest(".textLayer")) return;
+    const selected = this.#nativeSelection();
+    if (!selected || !event.clipboardData) return;
+    event.clipboardData.setData("text/plain", selected.text);
+    event.preventDefault();
+    event.stopPropagation();
   }
 
   #ownSelection(): ReaderSelection {
@@ -516,25 +541,13 @@ class Reader<H> {
     this.#navigation.clearHighlight();
     const pageIndex = view.id - 1;
     const targets: ContextTarget[] = [];
-    const selection = this.#root.ownerDocument.getSelection();
-    const range =
-      selection && selection.rangeCount > 0 && !selection.isCollapsed
-        ? selection.getRangeAt(0)
-        : null;
-    let textTarget: Promise<ContextTarget | null> =
-      this.#selection?.menuTarget() ?? Promise.resolve(null);
-    if (
-      range &&
-      this.#chrome.scroller.contains(range.commonAncestorContainer)
-    ) {
-      const text = cleanText(selection!.toString());
-      if (text) {
-        textTarget = this.#textTarget(held, view, {
-          text,
-          indexes: selectionRange(view, range),
-        });
-      }
-    }
+    const selected = this.#nativeSelection();
+    const textTarget: Promise<ContextTarget | null> = selected
+      ? this.#textTarget(held, view, {
+          text: selected.text,
+          indexes: selectionRange(view, selected.range),
+        })
+      : (this.#selection?.menuTarget() ?? Promise.resolve(null));
     const { clientX, clientY } = event;
     const point = pagePoint(view, clientX, clientY);
     const flow = Effect.gen({ self: this }, function* () {
