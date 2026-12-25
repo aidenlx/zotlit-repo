@@ -57,7 +57,7 @@ async function closeOverlay(c: Driver) {
 }
 const PAPER = "Ten Simple Rules for Better Figures";
 const CHOSEN_ITEM = "Why Most Published Research Findings Are False";
-const CHOSEN_RESULT = `Ioannidis (2005): ${CHOSEN_ITEM}`;
+const CHOSEN_RESULT_START = "Ioannidis (2005): Why Most";
 const WB = LEAF("zotlit-template-workbench");
 const UNCLOSED_NOTE = "{{ zt.title ";
 const UNCLOSED_ANNOTATION = "{{ zt.text ";
@@ -483,7 +483,7 @@ export const SCENES: SceneGroup[] = [
     },
     steps: [
       "Open templates/zotlit-profile.books.md with view type zotlit-template-workbench in a new tab (setViewState). Capture 'default'.",
-      `Click Choose item, type '${CHOSEN_ITEM}'. Capture 'item-chooser'. Click the search result '${CHOSEN_RESULT}'.`,
+      `Click Choose item, type '${CHOSEN_ITEM}'. Capture 'item-chooser'. Click the first result that starts with '${CHOSEN_RESULT_START}'.`,
       "Click the Match tab. Capture 'match'.",
       "Click Fields. Capture 'fields-popover'.",
       "Move keyboard focus with Tab to the first Expand or collapse button of the tree. Capture 'fields-focus'. Click Fields again to close.",
@@ -499,7 +499,7 @@ export const SCENES: SceneGroup[] = [
       await c.type(CHOSEN_ITEM);
       await c.wait(2000);
       await cap("item-chooser");
-      await c.click({ text: CHOSEN_RESULT, within: ".prompt" });
+      await c.click({ textIncludes: CHOSEN_RESULT_START, within: ".prompt" });
       await c.wait(2500);
       await c.click({ text: "Match", role: "tab", within: WB });
       await c.wait(900);

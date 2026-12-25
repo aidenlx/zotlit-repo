@@ -75,6 +75,7 @@ const KIND_LABELS: Record<NamedFilterFieldKind, Label> = {
   "tag-line": m.workbench_filter_field_tag_line,
   "annotation-color": m.workbench_filter_field_annotation_color,
   "match-color": m.workbench_filter_field_match_color,
+  "match-color-value": m.workbench_filter_field_match_color,
   "match-tags": m.workbench_filter_field_match_tag,
 };
 
@@ -455,6 +456,7 @@ function conditionsOf(
     icon: icon ? icon(field) : <FieldIcon field={field} />,
     detail: KIND_DETAILS[field.kind]?.() ?? field.path,
     ...(field.searchTerms && { searchTerms: field.searchTerms }),
+    ...(field.offered === false && { offered: false }),
     fresh: () => freshFilterRow(field),
     parse: (text) => {
       const row = parsed(text);

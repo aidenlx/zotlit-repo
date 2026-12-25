@@ -148,6 +148,7 @@
     "./shell/build": "./lib/shell/templates/scripts/build.mjs",
     "./shell/bundle-package": "./lib/shell/bundle-package.ts",
     "./shell/embedded-worker": "./lib/shell/embedded-worker.ts",
+    "./shell/zotlit-pack-entries": "./lib/shell/zotlit-pack-entries.ts",
     "./shell/entry-graph": "./lib/shell/entry-graph.ts",
     "./shell/floor-apis": "./lib/shell/floor-apis.ts",
     "./shell/floor-syntax": "./lib/shell/floor-syntax.ts",

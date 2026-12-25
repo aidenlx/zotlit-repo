@@ -2,6 +2,7 @@ import type { Creator, Item } from "@zotlit/db";
 import { creatorTypePriority, parseItemDate } from "@zotlit/db/domain";
 import * as m from "@zotlit/plugin-messages/messages.ts";
 import { runtime } from "@zotlit/plugin-messages/runtime.ts";
+import { FIELD_ALIASES } from "@zotlit/zotero-types";
 
 export type SummaryItem = Pick<Item, "key" | "creators" | "primaryCreatorType">;
 export type SummaryItemFields = {
@@ -16,6 +17,14 @@ export interface ItemSummary {
   formatted: string;
 }
 
+/** The title of an Item, or the field that stands for it, such as the Case Name of a case. */
+export function titleOf(fields: object): string | null {
+  const title = Object.entries(fields).find(
+    ([name, value]) => value && (FIELD_ALIASES[name] ?? name) === "title",
+  );
+  return title ? String(title[1]) : null;
+}
+
 export function itemSummary(
   item: SummaryItem,
   fields: SummaryItemFields,
@@ -23,7 +32,7 @@ export function itemSummary(
   const creators = creatorSummary(item);
   const date = fields.date ?? null;
   const year = parseItemDate(date)?.year ?? null;
-  const title = fields.title ?? fields.citationKey ?? item.key;
+  const title = titleOf(fields) ?? fields.citationKey ?? item.key;
 
   const subtitle = creators
     ? year === null
@@ -52,7 +61,7 @@ export function workLabel(
   if (!item) return null;
   const creators = creatorSummary(item);
   const year = parseItemDate(fields.date ?? null)?.year ?? null;
-  const title = fields.shortTitle?.trim() || fields.title?.trim() || "";
+  const title = fields.shortTitle?.trim() || titleOf(fields)?.trim() || "";
   if (!creators) {
     return title
       ? { byline: title, title: year === null ? "" : `${year}` }

@@ -58,6 +58,7 @@ import type {
   CitationPlaceInPdf,
   CitingPaperPdf,
   CitingPdf,
+  FileStamp,
   OnePaper,
   PaperCopies,
   PageMarks,
@@ -94,6 +95,7 @@ import {
   readPaperCopies,
   settleCitations,
   storedLabels,
+  storedMd5,
   storedOutline,
   storedParts,
   storedText,
@@ -609,6 +611,7 @@ export const layerPdfTexts = (initial: FileReadsConfig | null): PdfTextsLayer =>
           return page
             ? {
                 pageLabel: labelOf({ ...page, pageIndex }, fields.get(itemID)),
+                page: { md5: page.md5, end: page.end },
                 fields: [
                   { field: "page", text: page.text, ranges: page.ranges },
                 ],
@@ -708,7 +711,11 @@ export const layerPdfTexts = (initial: FileReadsConfig | null): PdfTextsLayer =>
             held,
             citationPlacesIn(
               held.db,
-              { textID, pageCount: ofText[0]!.pageCount },
+              {
+                textID,
+                pageCount: ofText[0]!.pageCount,
+                md5: ofText[0]!.md5,
+              },
               { references: [...references.values()], inflate },
             ),
           );
@@ -758,18 +765,18 @@ export const layerPdfTexts = (initial: FileReadsConfig | null): PdfTextsLayer =>
             found.find(({ place }) => place._tag === "Mention") ?? found[0];
           if (shown === undefined) return null;
           const { pdf, place } = shown;
-          const { pageIndex, text, ranges } = place;
+          const { pageIndex, text, ranges, anchor } = place;
           const inPdf = {
             attachmentKey: attachmentKeyOf(pdf),
             pageIndex,
             pageLabel: labelOf(place, fields.get(pdf.itemID)),
             text: { text, ranges },
+            anchor,
           };
           return place._tag === "Mention"
             ? {
                 _tag: "Mention",
                 ...inPdf,
-                onPage: place.onPage,
                 count: place.count,
               }
             : { _tag: "Reference", ...inPdf };
@@ -1180,6 +1187,23 @@ export const layerPdfTexts = (initial: FileReadsConfig | null): PdfTextsLayer =>
         return own.length === 0 ? { textID, md5 } : null;
       });
 
+      const md5Of = Effect.fnUntraced(function* ({
+        attachmentKey,
+        stamp,
+      }: {
+        readonly attachmentKey: string;
+        readonly stamp: FileStamp;
+      }) {
+        const itemID = yield* attachmentIDOf(attachmentKey);
+        const held = yield* madeStore;
+        if (itemID === undefined || held === null) return null;
+        const client = yield* connection.borrow;
+        const sourceID = yield* sourceIDOf(client);
+        return yield* onStore(held, (db) =>
+          storedMd5(db, { sourceID, itemID, ...stamp }),
+        );
+      }, Effect.scoped);
+
       const recordParts = Effect.fnUntraced(function* (textID: number) {
         const held = yield* madeStore;
         return held === null
@@ -1325,6 +1349,7 @@ export const layerPdfTexts = (initial: FileReadsConfig | null): PdfTextsLayer =>
         facts: Effect.fn("PdfTexts.facts")(facts),
         outline: Effect.fn("PdfTexts.outline")(outline),
         unoutlined: Effect.fn("PdfTexts.unoutlined")(unoutlined),
+        storedMd5: Effect.fn("PdfTexts.storedMd5")(md5Of),
         recordParts: Effect.fn("PdfTexts.recordParts")(recordParts),
         pageTexts: Effect.fn("PdfTexts.pageTexts")(pageTexts),
         citingPaperCounts: Effect.fn("PdfTexts.citingPaperCounts")(

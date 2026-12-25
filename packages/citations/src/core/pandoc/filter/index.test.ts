@@ -8,10 +8,12 @@ import {
   PANDOC_RESOLVE_MAP_FILENAME,
 } from "./index.ts";
 
+import { FILTER_SOURCE } from "#core/pandoc/filter/__fixtures__.ts";
+
 describe("bundled Pandoc integration files", () => {
   it("gives each filter variant only its own resolution path", () => {
-    const cli = pandocCliFilter();
-    const sandbox = pandocSandboxFilter();
+    const cli = pandocCliFilter(FILTER_SOURCE);
+    const sandbox = pandocSandboxFilter(FILTER_SOURCE);
     expect(cli).toContain('pandoc.pipe("obsidian"');
     expect(cli).not.toContain(PANDOC_RESOLVE_MAP_FILENAME);
 
@@ -20,8 +22,8 @@ describe("bundled Pandoc integration files", () => {
   });
 
   it("resolves an installed CSL style from the CLI variant alone", () => {
-    const cli = pandocCliFilter();
-    const sandbox = pandocSandboxFilter();
+    const cli = pandocCliFilter(FILTER_SOURCE);
+    const sandbox = pandocSandboxFilter(FILTER_SOURCE);
     expect(cli).toContain('"zotlit:csl"');
     expect(cli).toContain('meta["zotlit-csl"]');
 

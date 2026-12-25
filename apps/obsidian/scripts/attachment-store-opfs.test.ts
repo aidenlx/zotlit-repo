@@ -13,7 +13,7 @@ it.skipIf(!testElectron)(
   async () => {
     const source = exported(
       await builtModule({
-        ...attachmentStoreRoot("production"),
+        ...attachmentStoreRoot("production", undefined),
         form: "string",
       }),
     );

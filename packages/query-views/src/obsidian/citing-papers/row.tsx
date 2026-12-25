@@ -1,4 +1,5 @@
 import type { Marked } from "#core/search-view/model.ts";
+import type { TitleStyle } from "#core/title-markup.ts";
 import type { ReactNode } from "react";
 import { Fragment } from "react";
 
@@ -7,6 +8,7 @@ import { cn, lazyClasses } from "@zotlit/obsidian-kit/utils.ts";
 import type { Ranges, Segment } from "@zotlit/plugin-kernel/match-snippet.ts";
 import { matchSnippet } from "@zotlit/plugin-kernel/match-snippet.ts";
 
+import { drawnMarkup, styledSegments } from "#core/title-markup.ts";
 import { PHONE_TAP } from "#obsidian/phone-tap.ts";
 import "./row.css";
 
@@ -31,22 +33,45 @@ const MARK = lazyClasses(() =>
 const whole = (text: string, ranges: Ranges) =>
   matchSnippet(text, ranges, Infinity);
 
-/** A title shows whole; the text of a hit starts shortly before its first match, so that the match is in its first line. */
+function styled(text: ReactNode, styles: readonly TitleStyle[]): ReactNode {
+  return styles.reduceRight<ReactNode>((inner, style) => {
+    switch (style) {
+      case "nocase":
+        return inner;
+      case "small-caps":
+        return <span className="zt-small-caps">{inner}</span>;
+      default: {
+        const Tag = style;
+        return <Tag>{inner}</Tag>;
+      }
+    }
+  }, text);
+}
+
+/** A title shows whole; the text of a hit starts shortly before its first match, so that the match is in its first line. `markup` draws the tags that Zotero draws. */
 export function MarkedText({
   marked,
   from = whole,
+  markup = false,
 }: {
   marked: Marked;
+  markup?: boolean;
   from?: (text: string, ranges: Ranges) => readonly Segment[];
 }) {
-  return from(marked.text, marked.ranges).map(({ text, marked: match }, at) =>
-    match ? (
-      <mark key={at} className={MARK()}>
-        {text}
-      </mark>
-    ) : (
-      <Fragment key={at}>{text}</Fragment>
-    ),
+  const drawn = markup ? drawnMarkup(marked) : { ...marked, spans: [] };
+  return styledSegments(drawn, from(drawn.text, drawn.ranges)).map(
+    ({ runs, marked: match }, at) => {
+      const text = runs.map((run, index) => (
+        <Fragment key={index}>{styled(run.text, run.styles)}</Fragment>
+      ));
+      return match ? (
+        <mark key={at} className={MARK()}>
+          {text}
+        </mark>
+      ) : (
+        <Fragment key={at}>{text}</Fragment>
+      );
+    },
   );
 }
 

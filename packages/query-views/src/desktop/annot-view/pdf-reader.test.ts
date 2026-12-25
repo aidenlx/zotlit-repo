@@ -1,5 +1,11 @@
 import { Effect, Layer } from "effect";
-import type { App, Workspace, WorkspaceLeaf } from "obsidian";
+import type {
+  App,
+  View,
+  Workspace,
+  WorkspaceLeaf,
+  WorkspaceTabs,
+} from "obsidian";
 import { TFile } from "obsidian";
 import { describe, expect, it } from "vitest";
 
@@ -15,6 +21,8 @@ import { PluginSettings } from "@zotlit/plugin-services/obsidian/settings/servic
 import { pdfReader } from "./pdf-reader.ts";
 import { ANNOT_VIEW_TYPE } from "./view.tsx";
 
+import { SEARCH_VIEW_TYPE } from "#obsidian/search-view/view.tsx";
+
 const ATTACHMENT: ObsidianOpenableAttachment = {
   indexedKey: "ATCH2345",
   label: "Doe 2024.pdf",
@@ -22,8 +30,25 @@ const ATTACHMENT: ObsidianOpenableAttachment = {
   absolutePath: "/vault/Doe 2024.pdf",
 };
 
-function appWithSidebar() {
-  const sidebar = stubService<WorkspaceLeaf>("WorkspaceLeaf", {});
+function appWithSidebar({
+  search,
+}: { search?: { shown: boolean; beside: boolean } } = {}) {
+  const tabs = stubService<WorkspaceTabs>("WorkspaceTabs", {});
+  const sidebar = stubService<WorkspaceLeaf>("WorkspaceLeaf", { parent: tabs });
+  const searches = search
+    ? [
+        stubService<WorkspaceLeaf>("WorkspaceLeaf", {
+          parent: search.beside
+            ? tabs
+            : stubService<WorkspaceTabs>("WorkspaceTabs", {}),
+          view: stubService<View>("View", {
+            containerEl: stubService<HTMLElement>("HTMLElement", {
+              isShown: () => search.shown,
+            }),
+          }),
+        }),
+      ]
+    : [];
   const revealed: WorkspaceLeaf[] = [];
   const reveal = Promise.withResolvers<void>();
   const app = stubService<App>("App", {
@@ -32,7 +57,12 @@ function appWithSidebar() {
         stubService<WorkspaceLeaf>("WorkspaceLeaf", {
           openFile: () => Promise.resolve(),
         }),
-      getLeavesOfType: (type) => (type === ANNOT_VIEW_TYPE ? [sidebar] : []),
+      getLeavesOfType: (type) =>
+        type === ANNOT_VIEW_TYPE
+          ? [sidebar]
+          : type === SEARCH_VIEW_TYPE
+            ? searches
+            : [],
       revealLeaf: (leaf) => {
         revealed.push(leaf);
         reveal.resolve();
@@ -80,6 +110,22 @@ describe("pdfReader", () => {
 
     await revealing;
     expect(revealed).toStrictEqual([sidebar]);
+  });
+
+  it("keeps the results of a Search View in sight, and covers no other tabs", async () => {
+    const beside = appWithSidebar({ search: { shown: true, beside: true } });
+    await openWith(beside.app);
+    expect(beside.revealed).toStrictEqual([]);
+
+    for (const search of [
+      { shown: false, beside: true },
+      { shown: true, beside: false },
+    ]) {
+      const { app, sidebar, revealed, revealing } = appWithSidebar({ search });
+      await openWith(app);
+      await revealing;
+      expect(revealed).toStrictEqual([sidebar]);
+    }
   });
 
   it("leaves the sidebar alone once the user turns the reveal off", async () => {

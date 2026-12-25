@@ -1,5 +1,6 @@
 import type { ReaderDocument } from "#/core/document/document.ts";
 import type { OutlineSources, ShownOutline } from "#/core/state/outline.ts";
+import type { PassageNotice } from "#/core/subpath/passage.ts";
 import type { PageTheme } from "#/core/theme/theme.ts";
 import type {
   Observable,
@@ -48,6 +49,7 @@ export interface ReaderAtoms extends Disposable {
   readonly labelsAtom: Atom.Writable<readonly string[] | null>;
   readonly revealAtom: Atom.Writable<boolean>;
   readonly pageThemeAtom: Atom.Writable<PageTheme>;
+  readonly passageAtom: Atom.Writable<PassageNotice | null>;
   write<A>(atom: Atom.Writable<A>, value: A): void;
   readonly state: Observable<ReaderState>;
   readonly document: Observable<ReaderDocument | null>;
@@ -109,6 +111,7 @@ export function makeReaderAtoms(
   const labelsAtom = Atom.make<readonly string[] | null>(null);
   const revealAtom = Atom.make(false);
   const pageThemeAtom = Atom.make<PageTheme>(plainPage);
+  const passageAtom = Atom.make<PassageNotice | null>(null);
   const held = [
     registry.mount(stateAtom),
     registry.mount(documentAtom),
@@ -117,6 +120,7 @@ export function makeReaderAtoms(
     registry.mount(labelsAtom),
     registry.mount(revealAtom),
     registry.mount(pageThemeAtom),
+    registry.mount(passageAtom),
   ];
   let live = true;
   const isLive = () => live;
@@ -140,6 +144,7 @@ export function makeReaderAtoms(
     labelsAtom,
     revealAtom,
     pageThemeAtom,
+    passageAtom,
     write: (atom, value) => {
       if (live && registry.get(atom) !== value) registry.set(atom, value);
     },

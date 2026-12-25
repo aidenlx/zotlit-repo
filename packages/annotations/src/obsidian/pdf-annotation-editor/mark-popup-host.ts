@@ -4,6 +4,7 @@ import type { HoverParent } from "obsidian";
 import type { ReactNode } from "react";
 import { createElement, Fragment } from "react";
 
+import { keyboardHeight } from "@zotlit/obsidian-kit/keyboard-height.ts";
 import { hasActiveMenu } from "@zotlit/obsidian-kit/menu.ts";
 import { watch } from "@zotlit/obsidian-kit/view-atoms.ts";
 import {
@@ -13,7 +14,7 @@ import {
 import { windowOf } from "@zotlit/ui/window-of.ts";
 
 import type { PopupAnchor, Span } from "./mark-popup.tsx";
-import { keyboardHeight, MarkPopup, scrollToText } from "./mark-popup.tsx";
+import { MarkPopup, scrollToText } from "./mark-popup.tsx";
 import type { ReaderSurface } from "./reader-surface-model.ts";
 import { current } from "./reader-surface-model.ts";
 import type {

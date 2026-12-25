@@ -79,8 +79,10 @@ const PINS = {
   "sqlite-engine": { version: PACK_VERSION, sha256: sha256(SQLITE_BINARY) },
 };
 
-const buildResourcePack = async (options: ResourcePackOptions) =>
-  writeContainer(await resourcePackContents(options));
+const buildResourcePack = async (
+  options: Omit<ResourcePackOptions, "zotlit"> &
+    Partial<Pick<ResourcePackOptions, "zotlit">>,
+) => writeContainer(await resourcePackContents({ zotlit: [], ...options }));
 
 const readPinned = (pack: Uint8Array, name: keyof typeof PINS) =>
   readPackEntry(bytesRange(pack), { name, ...PINS[name] });
@@ -164,6 +166,54 @@ describe("buildResourcePack", () => {
       "Adobe CMaps:",
     ])
       expect(text).toContain(licence);
+  });
+
+  it("packs the worker scripts of ZotLit as the ZotLit build pins them: those that mobile reads at start first, the desktop ones last", async () => {
+    await using tokenizer = await installedTokenizer();
+    const script = (name: string) => {
+      const bytes = new TextEncoder().encode(`(() => {/* ${name} */})();\n`);
+      return { name, bytes, sha256: sha256(bytes), upstreamVersion: "2.3.0" };
+    };
+    const zotlit = [
+      "attachment-store-worker",
+      "citation-parse-worker",
+      "pdf-outline-worker",
+      "zotero-reads-web-worker",
+      "zotero-reads-worker",
+    ].map(script);
+    const pack = await buildResourcePack({
+      zotlit,
+      pins: PINS,
+      pdfOutline,
+      pdfReader,
+      pdfjs,
+      searchTokenizer: tokenizer.packageDir,
+      tree: tokenizer.tree(),
+    });
+
+    const names = parseIndex(pack.subarray(0, PACK_INDEX_BYTES))!.entries.map(
+      ({ name }) => name,
+    );
+    expect(names.slice(0, 4)).toEqual([
+      "citation-parse-worker",
+      "zotero-reads-web-worker",
+      "attachment-store-worker",
+      "pdfjs-worker",
+    ]);
+    expect(names.slice(-2)).toEqual([
+      "pdf-outline-worker",
+      "zotero-reads-worker",
+    ]);
+    for (const { name, bytes, sha256: pin, upstreamVersion } of zotlit) {
+      const read = await readPackEntry(bytesRange(pack), {
+        name,
+        version: upstreamVersion,
+        sha256: pin,
+      });
+      expect(read.ok && new TextDecoder().decode(read.bytes)).toBe(
+        new TextDecoder().decode(bytes),
+      );
+    }
   });
 
   it("refuses outline model bytes that differ from the pin", async () => {

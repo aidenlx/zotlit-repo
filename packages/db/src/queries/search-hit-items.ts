@@ -14,6 +14,9 @@ import {
   resolveVenue,
 } from "#lib/zt-venue.ts";
 
+// The Name of Act of a statute, the Case Name of a case and the Subject of an email stand for its title.
+const HIT_BASE_FIELDS = ["title", ...ITEM_BASE_FIELDS] as const;
+
 type ShownField = "title" | "date" | "citationKey";
 
 export type SearchHitItem = Pick<
@@ -37,7 +40,7 @@ export function getSearchHitItems(
   itemIDs: readonly number[],
 ): SearchHitItem[] {
   if (itemIDs.length === 0) return [];
-  const base = getBaseFieldTable(db, ITEM_BASE_FIELDS);
+  const base = getBaseFieldTable(db, HIT_BASE_FIELDS);
   const rows = db.all(
     searchHitItems({
       itemIDs: JSON.stringify(itemIDs),
@@ -55,7 +58,8 @@ export function getSearchHitItems(
       if (value === null) continue;
       if (shown !== null) fields[shown as ShownField] = value;
       const baseName = base.resolve(row.itemTypeID, fieldID);
-      if (baseName) baseFields[baseName] = value;
+      if (baseName === "title") fields.title = value;
+      else if (baseName) baseFields[baseName] = value;
     }
     return {
       itemID: row.itemID,

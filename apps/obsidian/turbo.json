@@ -64,6 +64,7 @@
       ],
       "cache": false,
       "env": [
+        "ZOTLIT_PACK_SCRIPTS",
         "ANALYZE",
         "ANNOTATION_SUGGESTER_ENABLED",
         "DOCS_SITE_URL",
@@ -94,6 +95,7 @@
         "@zotlit/search-tokenizer#libraries"
       ],
       "env": [
+        "ZOTLIT_PACK_SCRIPTS",
         "ANALYZE",
         "ANNOTATION_SUGGESTER_ENABLED",
         "DOCS_SITE_URL",

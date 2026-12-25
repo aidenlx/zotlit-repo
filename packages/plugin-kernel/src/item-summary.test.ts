@@ -41,6 +41,20 @@ describe("itemSummary", () => {
     });
   });
 
+  it.each(["caseName", "nameOfAct", "subject"])(
+    "takes %s as the title before the citation key",
+    (field) => {
+      const item = makeItem({ key: "A", creators: [] });
+      const fields = {
+        title: null,
+        [field]: "Roe v. Wade",
+        citationKey: "roe1973",
+      };
+      expect(itemSummary(item, fields).title).toBe("Roe v. Wade");
+      expect(workLabel(item, fields)?.byline).toBe("Roe v. Wade");
+    },
+  );
+
   it("uses the citation key when the item has no title", () => {
     const item = makeItem({
       key: "A",

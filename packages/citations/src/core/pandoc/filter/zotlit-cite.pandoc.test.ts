@@ -36,6 +36,8 @@ import {
   pandocSandboxFilter,
 } from "./index.ts";
 
+import { FILTER_SOURCE } from "#core/pandoc/filter/__fixtures__.ts";
+
 const pandocBin = process.env.PANDOC_BIN ?? "pandoc";
 const noPandoc =
   process.env.PANDOC_BIN === undefined &&
@@ -368,7 +370,7 @@ describe.skipIf(noPandoc)("zotlit-cite.lua under native Pandoc", () => {
     await writeFile(join(workspace, PANDOC_DEFAULTS_FILENAME), pandocDefaults);
     await writeFile(
       join(workspace, PANDOC_FILTER_FILENAME),
-      pandocSandboxFilter(),
+      pandocSandboxFilter(FILTER_SOURCE),
     );
   });
 
@@ -495,7 +497,10 @@ describe.skipIf(noPandoc)("zotlit-cite.lua under native Pandoc", () => {
     await chmod(stub, 0o755);
 
     await writeFile(join(notes, "input.md"), "[[Doe 2020#cite:locator=33]]\n");
-    await writeFile(join(notes, PANDOC_FILTER_FILENAME), pandocCliFilter());
+    await writeFile(
+      join(notes, PANDOC_FILTER_FILENAME),
+      pandocCliFilter(FILTER_SOURCE),
+    );
     await writeFile(join(notes, PANDOC_DEFAULTS_FILENAME), pandocDefaults);
 
     await writeFile(join(styles, "hidden", "journal.csl"), CSL_PARENT_STYLE);

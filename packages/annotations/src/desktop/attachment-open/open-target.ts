@@ -22,6 +22,7 @@ import { parseAnnotationOpenUri } from "@zotlit/zotero-types/uri";
 
 import { filename, obsidianOpenPath } from "#core/attachment-open/resolve.ts";
 import {
+  subpathOf,
   TargetOpener,
   zoteroUri,
 } from "#obsidian/attachment-open/open-target.ts";
@@ -41,9 +42,14 @@ class InvalidFileUrl extends Schema.TaggedError<
 
 export type NativeOpener = (url: string) => void;
 
-export interface TargetOpenerPorts<R, E> {
+export interface TargetOpenerPorts<R, E, M> {
   readonly reader: Effect.Effect<TargetReader<E>, never, R>;
   readonly native: NativeOpener;
+  /** Null when it is not known without a read of the whole file. */
+  readonly md5Of: (file: {
+    readonly attachmentKey: string;
+    readonly absolutePath: string;
+  }) => Effect.Effect<string | null, never, M>;
   readonly indexWait?: Duration.Input;
 }
 
@@ -51,33 +57,18 @@ type Claim<E> = (pane: PaneType | boolean) => Effect.Effect<OpenOutcome, E>;
 
 const MISSING_NOTICE_DURATION = Duration.seconds(10);
 
-function subpathOf(target: OpenTarget): string {
-  switch (target.kind) {
-    case "attachment":
-      return "";
-    case "annotation":
-      return formatAnnotationSubpath({
-        page: target.pageIndex === null ? null : target.pageIndex + 1,
-        annotation: target.annotationKey,
-      });
-    case "page": {
-      const { pageIndex, quote, before } = target;
-      const page = String(pageIndex + 1);
-      return `#${new URLSearchParams({ page, quote, before }).toString()}`;
-    }
-  }
-}
-
 const PAGE_NUMBER_RE = /^[1-9]\d*$/;
 
-export function layerTargetOpener<R, E>({
+export function layerTargetOpener<R, E, M = never>({
   reader: makeReader,
   native,
+  md5Of,
   indexWait = "5 seconds",
-}: TargetOpenerPorts<R, E>): Layer.Layer<
+}: TargetOpenerPorts<R, E, M>): Layer.Layer<
   TargetOpener,
   never,
   | R
+  | M
   | AttachmentResolver
   | PluginSettings
   | Notifier
@@ -95,6 +86,7 @@ export function layerTargetOpener<R, E>({
       const { basePath } = yield* VaultDisk;
       const fs = yield* FileSystem.FileSystem;
       const reader = yield* makeReader;
+      const context = yield* Effect.context<M>();
 
       const openable = (
         file: { attachmentKey: string; absolutePath: string },
@@ -270,10 +262,19 @@ export function layerTargetOpener<R, E>({
               if (target.kind === "annotation" && !(yield* opensAnnotations))
                 return yield* inZotero("settings");
               if (!attachment.openable) return yield* inZotero("not-openable");
-              return yield* read(openable(attachment, subpathOf(target)), {
-                pane,
-                fallback: uri,
-              });
+              const linkedMd5 =
+                target.kind === "page" ? target.anchor.hint.md5 : undefined;
+              const md5 =
+                linkedMd5 === undefined
+                  ? null
+                  : yield* md5Of(attachment).pipe(Effect.provide(context));
+              return yield* read(
+                {
+                  ...openable(attachment, subpathOf(target)),
+                  ...(md5 !== null && { md5 }),
+                },
+                { pane, fallback: uri },
+              );
             }),
           );
         }, reported),

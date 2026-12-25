@@ -416,7 +416,10 @@ it.effect(
       const current = yield* connection.current;
       expect(current).toEqual({ status: "connected", api });
       const file = paper();
-      const openResult = yield* reader.open(file, "#page=2", "tab");
+      const openResult = yield* reader.open(file, {
+        subpath: "#page=2",
+        pane: "tab",
+      });
       expect(openResult).toBe("opened");
       expect(open).toHaveBeenCalledExactlyOnceWith(file, {
         subpath: "#page=2",
@@ -454,7 +457,10 @@ it.effect(
       const current = yield* connection.current;
       expect(current).toEqual({ status: "absent" });
       const file = paper();
-      const openResult = yield* reader.open(file, "#page=2", "tab");
+      const openResult = yield* reader.open(file, {
+        subpath: "#page=2",
+        pane: "tab",
+      });
       expect(openResult).toBe("opened");
       expect(workspace.leafRequests).toEqual(["tab"]);
       expect(workspace.setViewState).toHaveBeenCalledExactlyOnceWith(
@@ -465,7 +471,10 @@ it.effect(
       answerConnect(events, api);
       const connectedState = yield* connection.current;
       expect(connectedState).toEqual({ status: "connected", api });
-      const connectedOpen = yield* reader.open(file, "", false);
+      const connectedOpen = yield* reader.open(file, {
+        subpath: "",
+        pane: false,
+      });
       expect(connectedOpen).toBe("opened");
       expect(open).toHaveBeenCalledOnce();
       expect(workspace.setViewState).toHaveBeenCalledOnce();
@@ -485,7 +494,7 @@ it.effect(
         reason: { outdated: "client" },
       });
       const file = paper();
-      const openResult = yield* reader.open(file, "", true);
+      const openResult = yield* reader.open(file, { subpath: "", pane: true });
       expect(openResult).toBe("opened");
       expect(workspace.setViewState).toHaveBeenCalledExactlyOnceWith(
         obsidianView(file),
@@ -503,21 +512,21 @@ it.effect(
     Effect.gen(function* () {
       const storage = new MemoryDeviceStorage();
       const first = yield* handshakeReader(undefined, { storage });
-      yield* first.reader.open(paper(), "#page=2", "tab");
-      yield* first.reader.open(paper(), "#page=3", "tab");
+      yield* first.reader.open(paper(), { subpath: "#page=2", pane: "tab" });
+      yield* first.reader.open(paper(), { subpath: "#page=3", pane: "tab" });
       expect(noticeTexts(first.notices)).toHaveLength(1);
       const later = yield* handshakeReader(undefined, {
         storage,
         installed: true,
       });
-      yield* later.reader.open(paper(), "", "tab");
-      yield* later.reader.open(paper(), "", "tab");
+      yield* later.reader.open(paper(), { subpath: "", pane: "tab" });
+      yield* later.reader.open(paper(), { subpath: "", pane: "tab" });
       expect(noticeTexts(later.notices)).toHaveLength(1);
       const again = yield* handshakeReader(undefined, {
         storage,
         installed: true,
       });
-      yield* again.reader.open(paper(), "", "tab");
+      yield* again.reader.open(paper(), { subpath: "", pane: "tab" });
       expect(again.notices).toEqual([]);
       expect(storage.loadLocalStorage(FALLBACK_NOTICE_KEY)).toEqual([
         "install",
@@ -533,7 +542,7 @@ it.effect("shows no notice when the PDF opens in ZotLit Reader", () =>
       (events) => answerConnect(events, api),
       { installed: true },
     );
-    yield* reader.open(paper(), "", "tab");
+    yield* reader.open(paper(), { subpath: "", pane: "tab" });
     expect(notices).toEqual([]);
   }),
 );

@@ -50,6 +50,16 @@ export function paperText(
   };
 }
 
+/** Without the break after it. */
+export const pageTextOf = (
+  { text, pageStarts }: PaperText,
+  pageIndex: number,
+): string =>
+  text.slice(
+    pageStarts[pageIndex],
+    (pageStarts[pageIndex + 1] ?? text.length) - 1,
+  );
+
 export function lineIndexAt({ lines }: PaperText, offset: number): number {
   let first = 0;
   let last = lines.length - 1;

@@ -42,15 +42,22 @@ export const layerWebReplicaRoot = Layer.effect(
       startWeb: Effect.fn("ReplicaRoot.startWeb")(function* (config) {
         const read = yield* worker.readWasm(pack);
         if (read.kind !== "ready") return read;
-        return yield* worker.start(read, { config, send: requestUrl }).pipe(
-          Effect.map((client): WebStart => ({ kind: "ready", client })),
-          Effect.catchTag("WebWorkerCodeUnreadable", (error) =>
-            Effect.as(
-              Effect.logError("The online library Worker did not load", error),
-              { kind: "code-unreadable" } as const,
-            ),
-          ),
-        );
+        return yield* worker
+          .start(read, { config, send: requestUrl }, pack)
+          .pipe(
+            Effect.map((client): WebStart => ({ kind: "ready", client })),
+            Effect.catchTags({
+              PackScriptRefused: ({ status }) => Effect.succeed(status),
+              WebWorkerCodeUnreadable: (error) =>
+                Effect.as(
+                  Effect.logError(
+                    "The online library Worker did not load",
+                    error,
+                  ),
+                  { kind: "code-unreadable" } as const,
+                ),
+            }),
+          );
       }),
       poolDirectory: Effect.map(replicaDirectoryOf, (directory) =>
         directory(app.appId),

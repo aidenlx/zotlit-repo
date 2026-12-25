@@ -1447,7 +1447,7 @@ class Validator<Item, Needs> {
   ): FilterNode<Item> {
     const { name, nameSpan, subject, args } = call;
     const candidates = this.#candidates(name, nameSpan, subject);
-    if (name === "named" && args.length === 0) {
+    if (name === "named" && (args.length === 0 || args.some(isBlank))) {
       const called = `${receiverField(subject) ?? "value"}.named`;
       return fail({
         kind: "plain",
@@ -1552,6 +1552,11 @@ function literalMembership(
       }),
   };
 }
+
+const isBlank = (node: FilterNode<never>) =>
+  node.kind === "literal" &&
+  typeof node.value === "string" &&
+  node.value.trim() === "";
 
 function literalValues(
   nodes: readonly FilterNode<never>[],

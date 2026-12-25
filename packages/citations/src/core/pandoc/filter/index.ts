@@ -1,9 +1,8 @@
 import { buildFilterVariant } from "./variant.ts";
-import filterSource from "./zotlit-cite.lua?raw";
 
-export const pandocCliFilter = (): string =>
+export const pandocCliFilter = (filterSource: string): string =>
   buildFilterVariant(filterSource, "cli");
-export const pandocSandboxFilter = (): string =>
+export const pandocSandboxFilter = (filterSource: string): string =>
   buildFilterVariant(filterSource, "sandbox");
 export { default as pandocDefaults } from "./zotlit.yaml?raw";
 

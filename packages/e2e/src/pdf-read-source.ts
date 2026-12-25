@@ -144,7 +144,10 @@ export async function verifyPdfReadSource(
     async ({ app, zotlit }) => {
       const s = zotlit.services;
       await s.bridge.runPromise(
-        s.pdfReader.open(app.vault.getFileByPath("old-source.pdf")!, "", "tab"),
+        s.pdfReader.open(app.vault.getFileByPath("old-source.pdf")!, {
+          subpath: "",
+          pane: "tab",
+        }),
       );
     },
     undefined,

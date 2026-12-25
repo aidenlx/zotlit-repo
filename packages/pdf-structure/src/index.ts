@@ -6,10 +6,17 @@ export type {
   PdfLocator,
   UnresolvableReason,
 } from "@zotlit/shared/anchor";
+export { parseAnchorSubpath } from "@zotlit/shared/anchor-link";
 
-export type { AnchorPage, PdfRun, PdfSpan } from "#anchor/page-run.ts";
+export type {
+  AnchorChar,
+  AnchorPage,
+  PdfRun,
+  PdfSpan,
+} from "#anchor/page-run.ts";
 export type { AnchorDocument } from "#anchor/resolve.ts";
 export { PdfAnchorResolver } from "#anchor/resolve.ts";
+export { termRuns } from "#anchor/terms.ts";
 export { positionOfSpan } from "#anchor/zotero-interop.ts";
 export type {
   Rect,

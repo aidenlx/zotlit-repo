@@ -131,6 +131,13 @@ describe("Show more", () => {
     ...match(["page", "PDF22222", "page"], "attention", [[0, 9]]),
     pageIndex,
     pageLabel,
+    anchor: {
+      exact: "attention",
+      prefix: "",
+      suffix: "",
+      terms: ["attention"],
+      hint: { kind: "pdf", pageIndex, at: 0 },
+    },
   });
 
   it("lists the pages of the PDFs after the first hits, and stops at the count of the paper", () => {

@@ -8,7 +8,10 @@ export interface ReaderApi {
   readonly pdfjsBuild: string;
   readonly viewType: string;
   addExtension(extension: ReaderExtension<ReaderHostContext>): () => void;
-  open(file: TFile, options?: OpenOptions): Promise<"opened" | "file-missing">;
+  open(
+    file: TFile,
+    options?: FileOpenOptions,
+  ): Promise<"opened" | "file-missing">;
   openSource(
     source: DocumentSource,
     options?: OpenOptions,
@@ -45,12 +48,22 @@ export interface ConnectRequest {
 export interface OpenOptions {
   /**
    * The place that the document opens at, such as `#page=3`. With
-   * `#page=3&quote=…`, the reader marks the quote on that page, and `before`
-   * gives the text in front of it when the page has the quote two times.
+   * `#page=3&exact=…&prefix=…&suffix=…`, the reader finds and highlights
+   * that text, with each `terms=…` in it stronger. `end-page`, `at` (the
+   * share of the page text before that text, from 0 to 1) and `md5` (of the
+   * PDF that the text was read from) tell which copy of the text to open.
    */
   readonly subpath?: string;
   readonly pane?: PaneType | boolean;
   readonly active?: boolean;
+}
+
+export interface FileOpenOptions extends OpenOptions {
+  /**
+   * The MD5 of the file as it is now, when it is known. A subpath with another
+   * `md5` then counts as a link into another version of the PDF.
+   */
+  readonly md5?: string;
 }
 
 export interface LoadOptions {
