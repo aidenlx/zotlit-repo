@@ -869,10 +869,8 @@ export function handlersLayer(options: HandlersOptions) {
             ).map(({ path }) => path),
           ),
 
-        SearchItems: (request) =>
-          Effect.scoped(
-            Effect.andThen(itemSearch.countRequest, itemSearch.search(request)),
-          ),
+        // Not counted: its reader enters the gate in the task of its message.
+        SearchItems: (request) => itemSearch.search(request),
       });
     }),
   );

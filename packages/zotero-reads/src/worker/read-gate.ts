@@ -19,7 +19,7 @@ import { monotonicMillis } from "@zotlit/plugin-kernel/worker/effect-clock.ts";
  */
 export type ReaderKind = "worker-paced" | "window-paced" | "revocable";
 
-/** A `request` is a search from its message to its answer. It can wait for a query slot before it reads. */
+/** A `request` is an `ItemQuery` or a `QueryAnswer` from its message to its answer. It can wait for a query slot before it reads. */
 export type Presence = ReaderKind | "request";
 
 /**
