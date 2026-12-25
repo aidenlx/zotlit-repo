@@ -3,11 +3,11 @@ import { join } from "node:path";
 import { inspect } from "node:util";
 import type { TestProject } from "vitest/node";
 
-import { RESOURCE_PACK_ID } from "@zotlit/plugin-services/core/managed-binary/resource-pack.ts";
 import { getWorkspaceRoot } from "@zotlit/scripts/package-roots";
 
 import type { PairedEnvironment } from "./paired-environment.ts";
 import { openPairedEnvironment } from "./paired-environment.ts";
+import { PACK_PLUGINS } from "./resource-pack.ts";
 import { e2eResultsDir } from "./results-dir.ts";
 import { isObsidianReachable } from "./vault-script.ts";
 
@@ -31,7 +31,7 @@ export default async function setup(project: TestProject) {
   console.log("Paired Run: checking Zotero launch and Local API readiness");
   try {
     const environment = await openPairedEnvironment(root, {
-      install: RESOURCE_PACK_ID,
+      install: PACK_PLUGINS,
     });
     const { layout, vaultPath, vaultId, baseUrl, debuggerPort } = environment;
     project.provide("pairedEnvironment", {
