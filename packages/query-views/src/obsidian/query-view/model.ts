@@ -141,7 +141,6 @@ export const isSearchUnsaved = (s: QueryViewState) =>
   isUnsaved(s.typed, s.saved);
 export const givesAnswers = ({ phase }: QueryViewState) =>
   phase !== "idle" && phase !== "failed";
-/** What saves the unsaved search. A new run keeps the failure of the last one until its result, so the step stays the same while a person types. */
 export const saveStepOf = (s: QueryViewState): "enter" | "fix-view" | null => {
   if (!isUnsaved(s.typed, s.saved)) return null;
   const answers = givesAnswers(s) && s.failure === null;

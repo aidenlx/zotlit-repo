@@ -51,7 +51,6 @@ export function moved(
   return { ...before, text, place, active: null, cursor: null };
 }
 
-/** True while the popup shows. `lineBelow` is a line under an empty field that the popup would cover. */
 export const isShown = (
   { shows, text }: Pick<Completion, "shows" | "text">,
   { focused, lineBelow }: { focused: boolean; lineBelow: boolean },
