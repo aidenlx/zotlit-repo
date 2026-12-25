@@ -159,6 +159,7 @@ export class ImportProfileModal extends Modal {
     });
     header.createDiv({
       cls: NOTE_CLASS,
+      // oxlint-disable-next-line obsidianmd/no-manifest-version -- the version of the Profile
       text: [initial.manifest.version, initial.manifest.author]
         .filter(Boolean)
         .join(" · "),

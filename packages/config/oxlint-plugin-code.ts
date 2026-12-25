@@ -341,6 +341,7 @@ const OBSIDIAN_GUIDELINE_RULES: DummyRuleMap = {
   "obsidianmd/hardcoded-config-path": "error",
   "obsidianmd/no-forbidden-elements": "error",
   "obsidianmd/no-global-this": "error",
+  "obsidianmd/no-manifest-version": "error",
   "obsidianmd/no-restricted-globals": "error",
   "obsidianmd/no-save-data": "error",
   "obsidianmd/no-sample-code": "error",

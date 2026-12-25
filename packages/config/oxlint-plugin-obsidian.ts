@@ -209,6 +209,74 @@ const noSaveData: AstRule = {
   },
 };
 
+function isManifestKey(node: OxcNode): boolean {
+  return (
+    node.type === "Property" && isNamed(node.key, node.computed, "manifest")
+  );
+}
+
+function resolvesToManifest(context: Context, node: OxcNode): boolean {
+  const value = unwrapped(node);
+  if (value.type === "MemberExpression")
+    return isNamed(value.property, value.computed, "manifest");
+  if (value.type !== "Identifier") return false;
+  if (value.name === "manifest") return true;
+  for (
+    let scope: OxcScope | null = context.sourceCode.getScope(value);
+    scope !== null;
+    scope = scope.upper
+  ) {
+    const def = scope.set.get(value.name)?.defs[0];
+    if (!def) continue;
+    if (def.node.type !== "VariableDeclarator" || def.node.init == null)
+      return false;
+    if (def.node.id === def.name)
+      return resolvesToManifest(context, def.node.init);
+    return def.name.parent !== undefined && isManifestKey(def.name.parent);
+  }
+  return false;
+}
+
+const noManifestVersion: AstRule = {
+  meta: {
+    type: "problem",
+    docs: {
+      description:
+        "Read the version of the running build from `version` of the plugin, the PluginHost or the context, not from `manifest.version`.",
+    },
+    schema: [],
+    messages: {
+      manifestVersion:
+        "Obsidian Sync can copy a manifest.json that names another version than the running main.js. Read `version` of the plugin, the PluginHost (@zotlit/obsidian-kit/plugin-host.ts) or the context. Where this is the manifest of a Profile or a template, disable the rule on this line and say so.",
+    },
+  },
+  create: (context) => ({
+    MemberExpression(node) {
+      if (
+        isNamed(node.property, node.computed, "version") &&
+        resolvesToManifest(context, node.object)
+      )
+        context.report({ node: node.property, messageId: "manifestVersion" });
+    },
+    VariableDeclarator(node) {
+      if (node.init == null) return;
+      const visit = (pattern: OxcNode, manifest: boolean): void => {
+        if (pattern.type !== "ObjectPattern") return;
+        for (const property of pattern.properties) {
+          if (property.type !== "Property") continue;
+          if (manifest && isNamed(property.key, property.computed, "version"))
+            context.report({
+              node: property.key,
+              messageId: "manifestVersion",
+            });
+          else visit(property.value, isManifestKey(property));
+        }
+      };
+      visit(node.id, resolvesToManifest(context, node.init));
+    },
+  }),
+};
+
 const vaultName = /^(?:v|\w*V)ault$/;
 
 /** The upstream rule needs type information, which oxlint does not give to a JS plugin. */
@@ -248,6 +316,7 @@ const preferTrashFile: AstRule = {
 
 const pluginRules: Record<string, Rule | AstRule> = {
   ...rules,
+  "no-manifest-version": noManifestVersion,
   "no-restricted-globals": noRestrictedGlobals,
   "no-save-data": noSaveData,
   "prefer-file-manager-trash-file": preferTrashFile,

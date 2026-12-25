@@ -31,11 +31,7 @@ export function shellStart<
   return async (plugin) => {
     if (__DEV__) enableStartupLogging();
 
-    const languagePack = startI18n(
-      plugin.app,
-      host.languagePack,
-      plugin.manifest,
-    );
+    const languagePack = startI18n(plugin, host.languagePack);
 
     await using stack = new AsyncDisposableStack();
 

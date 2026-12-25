@@ -71,9 +71,8 @@ describe("the account feature of a build with a cloud line", () => {
               },
             }),
           }),
-          manifest: stubService<PluginManifest>("PluginManifest", {
-            version: "2.3.0",
-          }),
+          manifest: stubService<PluginManifest>("PluginManifest", {}),
+          version: "2.3.0",
         });
 
         yield* Layer.build(

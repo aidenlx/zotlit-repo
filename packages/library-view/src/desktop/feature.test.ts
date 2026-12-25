@@ -10,6 +10,7 @@ import type { Notifier } from "@zotlit/obsidian-kit/notifier.ts";
 import type { PluginHost } from "@zotlit/obsidian-kit/plugin-host.ts";
 import { stubService } from "@zotlit/plugin-kernel/__fixtures__/service-stub.ts";
 import * as m from "@zotlit/plugin-messages/messages.ts";
+import type { Settings } from "@zotlit/plugin-services/core/settings/schema.ts";
 import type { LibrarySourceKind } from "@zotlit/plugin-services/obsidian/library-source/service.ts";
 import type { OnlineLibraryStatus } from "@zotlit/plugin-services/obsidian/library-source/status.ts";
 import { viewOf } from "@zotlit/plugin-services/obsidian/library-source/status.ts";
@@ -18,8 +19,10 @@ import type { WebSyncProblem } from "@zotlit/zotero-reads/contract/web-worker-rp
 
 import { libraryView } from "./feature.ts";
 
+import { releaseApp, releaseOf } from "#__fixtures__/release.ts";
 import { emptyStates } from "#obsidian/library/empty-state.ts";
 import { LibraryViewHost } from "#obsidian/library/host-port.ts";
+import { Release } from "#obsidian/release/service.ts";
 
 const group = libraryView.services.find(({ provides }) =>
   provides.includes(LibraryViewHost),
@@ -179,3 +182,41 @@ describe("the empty state of the Library View on desktop, where the library sour
     }).pipe(Effect.scoped),
   );
 });
+
+const releaseGroup = libraryView.services.find(({ provides }) =>
+  provides.includes(Release),
+);
+if (!releaseGroup) throw new Error("No service group gives Release");
+
+it.effect(
+  "keeps the recorded version of the running build when the synced manifest names an older one",
+  () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const state = {
+          "release.previous-version": "2.3.0",
+          "release.migration-pending": false,
+          "release.notices-enabled": true,
+          "release.update-pending": false,
+        } as Partial<Settings>;
+        const vault = releaseApp([]);
+        const fixture = yield* releaseOf({
+          app: vault.app,
+          layoutReady: () => vault.layoutReady(),
+          current: () => state as Settings,
+          origin: "current",
+          update: (patch) => Object.assign(state, patch),
+          release: releaseGroup.layer as never,
+          host: testPluginHost({
+            app: vault.app,
+            version: "2.3.0",
+            manifest: { id: "zotlit", version: "2.2.6" },
+          }).layer,
+        });
+        vault.layoutReady();
+        yield* fixture.release.checked;
+        expect(state["release.previous-version"]).toBe("2.3.0");
+        expect(fixture.update).not.toHaveBeenCalled();
+      }),
+    ),
+);

@@ -6,6 +6,7 @@ import { Scanner } from "@tailwindcss/oxide";
 import type { Rule, Selector } from "lightningcss";
 import { Features, transform } from "lightningcss";
 import { readFile } from "node:fs/promises";
+import { isBuiltin } from "node:module";
 import { basename, dirname, join, relative } from "node:path";
 import { setImmediate } from "node:timers/promises";
 import { createContext, runInContext } from "node:vm";
@@ -195,6 +196,7 @@ const MOBILE_OBSIDIAN: unknown = new Proxy(function () {}, {
 async function loadMain(
   code: string,
   onScope: (scope: Record<string, object>) => void = () => {},
+  onRequire: (id: string) => void = () => {},
 ): Promise<{ readonly floor?: Floor; readonly errors: readonly unknown[] }> {
   const module = { exports: {} as { readonly floor?: Floor } };
   const context = createContext();
@@ -210,12 +212,19 @@ async function loadMain(
   const load = runInContext(
     `(function (module, exports, require) {${code}\n})`,
     context,
-  ) as (module: object, exports: object, require: () => unknown) => void;
+  ) as (
+    module: object,
+    exports: object,
+    require: (id: string) => unknown,
+  ) => void;
   const errors: unknown[] = [];
   const onError = (error: unknown) => errors.push(error);
   process.on("unhandledRejection", onError);
   try {
-    load(module, module.exports, () => MOBILE_OBSIDIAN);
+    load(module, module.exports, (id: string) => {
+      onRequire(id);
+      return MOBILE_OBSIDIAN;
+    });
   } catch (error) {
     onError(error);
   }
@@ -299,6 +308,26 @@ export async function checkFloorLoad(
     (api) =>
       `${file} reads ${api} while it loads, before the floor fill: ${LOAD_THE_REST}`,
   );
+}
+
+export async function checkLoadedBuiltins(
+  file: string,
+  code: string,
+): Promise<{ line: string; failures: string[] }> {
+  const builtins = requiredModules(file, code).filter((id) => isBuiltin(id));
+  const loaded = new Set<string>();
+  await loadMain(code, undefined, (id) => {
+    if (isBuiltin(id)) loaded.add(id);
+  });
+  return {
+    line: `${file} loads ${loaded.size} of its ${builtins.length} Node built-ins while it loads`,
+    failures: [...loaded]
+      .toSorted()
+      .map(
+        (id) =>
+          `${file} loads "${id}" while it loads: read the module through the lazy getter of lazyBuiltins (packages/scripts/lib/shell/templates/scripts/build.mjs), at its first use`,
+      ),
+  };
 }
 
 function sizeLine(file: string, content: string): string {
@@ -832,12 +861,14 @@ export async function checkBundle(
   ) as { obsidian?: { mobileFloor?: unknown } };
   const pack = await profile.checkMain(mainJs, packageJson, appDir);
   const requires = checkRequires("main.js", mainJs, plugin.runtime);
+  const builtins = await checkLoadedBuiltins("main.js", mainJs);
   const selectors = readSelectors("styles.css", styles);
   return {
     name,
     lines: [
       sizeLine("main.js", mainJs),
       sizeLine("styles.css", styles),
+      builtins.line,
       ...pack.lines,
       ...selectors.notes,
     ],
@@ -852,6 +883,7 @@ export async function checkBundle(
         UTILITY_PREFIXES,
       ),
       ...requires.failures,
+      ...builtins.failures,
       ...nodeWorkerFailures("main.js", mainJs),
       ...(packageJson.obsidian?.mobileFloor
         ? await checkFloorLoad("main.js", mainJs)

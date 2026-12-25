@@ -10,6 +10,7 @@ import {
   checkBundle,
   checkFloorLoad,
   checkFreeGlobals,
+  checkLoadedBuiltins,
   checkModuleLevelRequires,
   checkRequires,
   checkBundleRuntime,
@@ -85,9 +86,14 @@ describe("checkBundle", () => {
       },
       dir,
     );
-    expect(report.lines).toEqual(["main.js 40 B", "styles.css 13 B"]);
+    expect(report.lines).toEqual([
+      "main.js 40 B",
+      "styles.css 13 B",
+      "main.js loads 1 of its 1 Node built-ins while it loads",
+    ]);
     expect(report.failures).toEqual([
       'main.js requires "node:fs", which the obsidian module alone does not give',
+      'main.js loads "node:fs" while it loads: read the module through the lazy getter of lazyBuiltins (packages/scripts/lib/shell/templates/scripts/build.mjs), at its first use',
     ]);
   });
 
@@ -549,7 +555,8 @@ describe("checkModuleLevelRequires", () => {
       "module-level",
       {},
       {
-        "main.js": 'let a = require("obsidian"); let b = require("node:fs");',
+        "main.js":
+          'let a = require("obsidian"); if (globalThis.never) require("node:fs");',
         "styles.css": "",
       },
     );
@@ -568,6 +575,34 @@ describe("checkModuleLevelRequires", () => {
       ).failures,
     ).toEqual([
       'main.js requires "node:fs" at its module level, which the Obsidian Mobile renderer does not give',
+    ]);
+  });
+});
+
+describe("checkLoadedBuiltins", () => {
+  const getter = (name: string, id: string) =>
+    `let ${name}$m; const ${name} = { get m() { return ${name}$m ??= require("${id}"); } };`;
+  const lazy = [
+    'require("obsidian");',
+    getter("url", "node:url"),
+    getter("fs", "node:fs"),
+    "module.exports = class { run() { return [url.m, fs.m]; } };",
+  ].join("\n");
+
+  it("counts the Node built-ins of a bundle and passes the ones it loads at their first use", async () => {
+    await expect(checkLoadedBuiltins("main.js", lazy)).resolves.toEqual({
+      line: "main.js loads 0 of its 2 Node built-ins while it loads",
+      failures: [],
+    });
+  });
+
+  it("fails a built-in that the bundle loads while it loads, through a getter or a require", async () => {
+    const code = `${lazy}\nurl.m = Object(url.m);\nrequire("node:os");`;
+    const { line, failures } = await checkLoadedBuiltins("main.js", code);
+    expect(line).toBe("main.js loads 2 of its 3 Node built-ins while it loads");
+    expect(failures).toEqual([
+      expect.stringMatching(/^main\.js loads "node:os" while it loads: /),
+      expect.stringMatching(/^main\.js loads "node:url" while it loads: /),
     ]);
   });
 });

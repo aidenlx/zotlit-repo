@@ -32,6 +32,7 @@ import {
   setMockPlatform,
 } from "@zotlit/obsidian-kit/__mocks__/obsidian.ts";
 import type { Notifier } from "@zotlit/obsidian-kit/notifier.ts";
+import type { RunningVersion } from "@zotlit/obsidian-kit/plugin-host.ts";
 import { openTestBridge } from "@zotlit/plugin-kernel/__fixtures__/effect-bridge.ts";
 import { testRuntime } from "@zotlit/plugin-kernel/__fixtures__/runtime.ts";
 import { stubService } from "@zotlit/plugin-kernel/__fixtures__/service-stub.ts";
@@ -243,11 +244,9 @@ function setup() {
   });
   const commands: Command[] = [];
   const registerView = vi.fn();
-  const plugin = stubService<Plugin>("Plugin", {
+  const plugin = stubService<Plugin & RunningVersion>("Plugin", {
     app,
-    manifest: stubService<Plugin["manifest"]>("PluginManifest", {
-      version: "2.1.3",
-    }),
+    version: "2.1.3",
     registerView,
     addCommand: (command: Command) => {
       commands.push(command);
@@ -300,7 +299,7 @@ function setup() {
 }
 
 function register(
-  plugin: Plugin,
+  plugin: Plugin & RunningVersion,
   deps: RegistrationHostDeps,
   notifier?: Notifier["Service"],
 ): void {

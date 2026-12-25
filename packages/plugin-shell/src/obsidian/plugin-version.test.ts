@@ -39,3 +39,22 @@ it.each([
 ] as const)("checks build %j against manifest %s", (build, manifest, check) => {
   expect(versionCheck(build, manifest)).toEqual(check);
 });
+
+it.each([
+  ["2.3.0-beta.9", "2.3.0-beta.10"],
+  ["2.3.0-1", "2.3.0-beta"],
+  ["2.3.0-beta", "2.3.0-beta.1"],
+  ["2.3.0-alpha.2", "2.3.0-beta.1"],
+  ["2.9.9", "2.10.0"],
+  ["1.99.99", "2.0.0"],
+])("orders %s before %s", (lower, higher) => {
+  expect(versionCheck(release(lower), higher).kind).toBe("older");
+  expect(versionCheck(release(higher), lower).kind).toBe("newer");
+});
+
+it.each(["2.02.0", "2.2.7-", "2.2.7-beta..1", "2.2.7.1", "2.2.x"])(
+  "starts a build whose manifest names the version %s that does not parse",
+  (manifest) => {
+    expect(versionCheck(release("2.2.6"), manifest).kind).toBe("unknown");
+  },
+);
