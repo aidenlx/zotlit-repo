@@ -1,4 +1,7 @@
-import type { BlockSnapshot } from "#obsidian/query-view/block-write.ts";
+import type {
+  BlockSnapshot,
+  IndexedNote,
+} from "#obsidian/query-view/block-write.ts";
 import { EditorView } from "@codemirror/view";
 import type { MarkdownPostProcessorContext, Plugin, TFile } from "obsidian";
 import { editorInfoField, MarkdownRenderChild } from "obsidian";
@@ -20,6 +23,8 @@ import {
 } from "#core/query-view/query-file.ts";
 import {
   codeStartsLine,
+  indentAs,
+  partialEmbedOf,
   replaceInNote,
   replaceInPane,
   saveNote,
@@ -83,7 +88,9 @@ class QueryBlock extends MarkdownRenderChild implements SlottedBlock {
   /** False when Obsidian writes nothing and gives no error. */
   #writable = true;
   /** What `#canSave` last took from the pane, because the block can save after it leaves. */
-  #snapshot: BlockSnapshot | null = null;
+  #snapshot: BlockSnapshot | "unsure" | null = null;
+  /** Null outside of an embed that shows only a part of its note. */
+  #indexed: IndexedNote | null = null;
   #leaving = false;
 
   constructor(
@@ -120,6 +127,7 @@ class QueryBlock extends MarkdownRenderChild implements SlottedBlock {
     }
     const sourcePath = this.#ctx.sourcePath;
     this.#note = this.#deps.app.vault.getFileByPath(sourcePath);
+    if (this.#note && partialEmbedOf(this.#ctx)) this.#followIndex(this.#note);
     const section = this.#ctx.getSectionInfo(this.containerEl);
     if (section) this.#writable = codeStartsLine(section, this.#source);
     const text = new QueryFileText({
@@ -140,6 +148,19 @@ class QueryBlock extends MarkdownRenderChild implements SlottedBlock {
     if (typed) host.resumeSearch(this.#source, typed);
     else host.setText(this.#source);
     this.#host = host;
+  }
+
+  /** The embed draws its part from these texts too. */
+  #followIndex(note: TFile): void {
+    const { metadataCache, vault } = this.#deps.app;
+    this.registerEvent(
+      metadataCache.on("changed", (changed, text, cache) => {
+        if (changed === note) this.#indexed = { text, cache };
+      }),
+    );
+    void vault.cachedRead(note).then((text) => {
+      this.#indexed ??= { text, cache: metadataCache.getFileCache(note) };
+    });
   }
 
   override unload(): void {
@@ -169,14 +190,14 @@ class QueryBlock extends MarkdownRenderChild implements SlottedBlock {
     if (this.#leaving) return this.#snapshot !== null;
     const el = this.containerEl;
     if (!this.#writable || el.closest(IN_COMMENT) !== null) return false;
-    const snapshot = snapshotOf({ ctx: this.#ctx, el });
+    const snapshot = snapshotOf({ ctx: this.#ctx, el }, this.#indexed);
     if (snapshot !== null) this.#snapshot = snapshot;
     return snapshot !== null;
   }
 
   async #save(file: string): Promise<void> {
-    const text = file.replace(/\n$/, "");
     const previous = this.#source;
+    const text = indentAs(previous, file.replace(/\n$/, ""));
     if (text === previous) return;
     this.#source = text;
     this.#host?.showsAs(text);

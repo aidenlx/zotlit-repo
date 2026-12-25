@@ -1,11 +1,12 @@
 import type { WidgetType } from "@codemirror/view";
 import { EditorView } from "@codemirror/view";
 import type {
+  CachedMetadata,
   MarkdownPostProcessorContext,
   MarkdownSectionInformation,
   Vault,
 } from "obsidian";
-import { TextFileView } from "obsidian";
+import { parseLinktext, resolveSubpath, TextFileView } from "obsidian";
 
 import { regex } from "@zotlit/config/regex";
 import {
@@ -28,11 +29,17 @@ export interface BlockEdit {
   readonly next: string;
 }
 
-/** The text of the pane at one moment, and the line in it that opens the block. In an embed of a heading, the text is only that part of the note. */
+/** A text at one moment, and the line in it that opens the block. */
 export type BlockSnapshot = Pick<
   MarkdownSectionInformation,
   "text" | "lineStart"
 >;
+
+/** The note that an embed takes its part from, as Obsidian last indexed it. */
+export interface IndexedNote {
+  readonly text: string;
+  readonly cache: CachedMetadata | null;
+}
 
 export interface CodeRange {
   readonly from: number;
@@ -75,15 +82,20 @@ function codeRanges(text: string, code: string): Map<number, CodeRange> {
   return ranges;
 }
 
-/** The range in `text` of the code that the block shows. Null when the block is gone or changed, and when an equal block can be taken for it. */
+function onlyIndexOf(text: string, part: string): number {
+  const at = text.indexOf(part);
+  return at === text.lastIndexOf(part) ? at : -1;
+}
+
+/** The range in `text` of the code that the block shows, where both texts are the whole note. Null when the block is gone or changed, and when an equal block can be taken for it. */
 export function findCodeRange(
   text: string,
   snapshot: BlockSnapshot,
   code: string,
 ): CodeRange | null {
   const ranges = codeRanges(text, code);
-  const shift = text.indexOf(snapshot.text);
-  if (shift !== -1 && shift === text.lastIndexOf(snapshot.text))
+  const shift = onlyIndexOf(text, snapshot.text);
+  if (shift !== -1)
     return (
       ranges.get(shift + lineOffset(snapshot.text, snapshot.lineStart)) ?? null
     );
@@ -91,6 +103,23 @@ export function findCodeRange(
   return only && !other && codeRanges(snapshot.text, code).size < 2
     ? only
     : null;
+}
+
+/** The same block in the text of the whole `note`. Without the `offset` of the part, the note must hold the part only once. Null when the part is not there. */
+export function inWholeNote(
+  part: BlockSnapshot,
+  note: string,
+  offset = onlyIndexOf(note, part.text),
+): BlockSnapshot | null {
+  if (offset === -1 || !note.startsWith(part.text, offset)) return null;
+  const linesAbove = note.slice(0, offset).split("\n").length - 1;
+  return { text: note, lineStart: linesAbove + part.lineStart };
+}
+
+/** Writes `code` with the indentation of `previous`, because each line of a block in a list has the indentation of the list. */
+export function indentAs(previous: string, code: string): string {
+  const indent = /^[ \t]*(?=\S)/m.exec(previous)?.[0] ?? "";
+  return code.replaceAll(/^(?=.)/gm, indent);
 }
 
 /** The widget of a code block in Live Preview. Both members are private to Obsidian. */
@@ -120,13 +149,38 @@ function findWidget(editor: EditorView, el: HTMLElement) {
   return null;
 }
 
-/** Null where the block has no place in a note, such as in a callout of Live Preview. */
-export function snapshotOf({ ctx, el }: RenderedBlock): BlockSnapshot | null {
+/** The embed that shows only a part of its note, such as one heading. Obsidian 1.16.2 writes the kind of the part on it. */
+export function partialEmbedOf({
+  containerEl,
+}: MarkdownPostProcessorContext): HTMLElement | null {
+  const embed = containerEl?.closest<HTMLElement>(".markdown-embed");
+  return embed?.dataset.type ? embed : null;
+}
+
+/** Only an embed in a note has `src`. A canvas card and a page preview have none. */
+function partOffset(
+  embed: HTMLElement,
+  { cache }: IndexedNote,
+): number | undefined {
+  const { subpath } = parseLinktext(embed.getAttribute("src") ?? "");
+  if (subpath === "") return undefined;
+  return (cache && resolveSubpath(cache, subpath)?.start.offset) ?? -1;
+}
+
+/** Null where the block has no place in a note, such as in a callout of Live Preview. "unsure" in an embed whose part is not in `note`. */
+export function snapshotOf(
+  { ctx, el }: RenderedBlock,
+  note: IndexedNote | null,
+): BlockSnapshot | "unsure" | null {
   const section = ctx.getSectionInfo(el);
+  if (!section) return null;
   const editor = editorOf(ctx);
-  return section && editor
-    ? (findWidget(editor, el)?.snapshot ?? section)
-    : section;
+  if (editor) return findWidget(editor, el)?.snapshot ?? section;
+  const embed = partialEmbedOf(ctx);
+  if (!embed) return section;
+  const whole =
+    note && inWholeNote(section, note.text, partOffset(embed, note));
+  return whole ?? "unsure";
 }
 
 /** Also true for an embed that draws only a part of a note that is open in a tab. In Reading view, `replaceCode` of Obsidian 1.16.2 cuts the new text at the offsets of the last draw. In an embed of a part, it also writes back the old text around that part. False when no tab holds the note, because an embed then draws the text of the file. */
@@ -198,13 +252,16 @@ export async function replaceInNote(
   {
     sourcePath,
     snapshot,
-  }: { sourcePath: string; snapshot: BlockSnapshot | null },
+  }: { sourcePath: string; snapshot: BlockSnapshot | "unsure" | null },
   { previous, next }: BlockEdit,
 ): Promise<void> {
   const file = app.vault.getFileByPath(sourcePath);
   if (file === null) throw new Error(`No note at ${sourcePath}`);
   await processLiveText(app, file, (text) => {
-    const range = snapshot && findCodeRange(text, snapshot, previous);
+    const range =
+      snapshot === null || snapshot === "unsure"
+        ? null
+        : findCodeRange(text, snapshot, previous);
     if (!range)
       throw new Error("The Query Block has no sure place in its note");
     const rest = text.slice(range.to);

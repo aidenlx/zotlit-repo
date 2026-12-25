@@ -2,7 +2,13 @@ import { describe, expect, it } from "vitest";
 
 import { createObsidianHost } from "@zotlit/obsidian-kit/__fixtures__/obsidian-host.ts";
 
-import { findCodeRange, replaceInNote, codeStartsLine } from "./block-write.ts";
+import {
+  codeStartsLine,
+  findCodeRange,
+  indentAs,
+  inWholeNote,
+  replaceInNote,
+} from "./block-write.ts";
 
 import { openTextFileView } from "#__fixtures__/query-view/open-text-view.ts";
 
@@ -65,7 +71,27 @@ describe("findCodeRange", () => {
       snapshot: lower,
       now: `top line\n${block}\nmid\n${block}\nend\n`,
     },
+    {
+      name: "one of two equal blocks, because a copy came below it",
+      snapshot: one,
+      now: `top line\n${block}\n${block}\nend\n`,
+    },
+    {
+      name: "in a text that the note holds twice now",
+      snapshot: one,
+      now: `${one.text}${one.text}`,
+    },
     { name: "gone", snapshot: one, now: "top\nend\n" },
+    {
+      name: "with a longer opening fence, so that its code goes on",
+      snapshot: one,
+      now: `top line\n\`${block}\n\`\`\`\`\nend\n`,
+    },
+    {
+      name: "with a fence added to the last line of its code",
+      snapshot: one,
+      now: `top line\n${block.replace(code, `${code} \`\`\``)}\nend\n`,
+    },
     {
       name: "with a line added to its code",
       snapshot: one,
@@ -81,6 +107,67 @@ describe("findCodeRange", () => {
     expect(findCodeRange(now.replace("HERE", code), snapshot, code)).toEqual(
       from === -1 ? null : { from, to: from + code.length },
     );
+  });
+});
+
+describe("inWholeNote", () => {
+  const block = "```zotquery\nviews: []\n```\n";
+  const upper = `# Head\n\n${block}\n`;
+  const note = `top\n\n${upper}# Next\n\n${block}`;
+
+  it("does not take the equal block outside of the part for a block that changed", () => {
+    const shown = { text: upper, lineStart: 2 };
+    const changed = note.replace("views: []", "views: [a]");
+    const whole = inWholeNote(shown, note)!;
+    expect(findCodeRange(changed, whole, "views: []")).toBeNull();
+  });
+
+  it.each([
+    {
+      name: "at its offset",
+      text: block,
+      offset: note.lastIndexOf(block),
+      lineStart: 10,
+    },
+    {
+      name: "that is there twice",
+      text: block,
+      offset: undefined,
+      lineStart: null,
+    },
+    {
+      name: "with no place in the note",
+      text: block,
+      offset: -1,
+      lineStart: null,
+    },
+    {
+      name: "that is not at its offset",
+      text: upper,
+      offset: 0,
+      lineStart: null,
+    },
+  ])("gives the line of a part $name", ({ text, offset, lineStart }) => {
+    expect(inWholeNote({ text, lineStart: 0 }, note, offset)).toEqual(
+      lineStart === null ? null : { text: note, lineStart },
+    );
+  });
+});
+
+describe("indentAs", () => {
+  it.each([
+    {
+      name: "a list",
+      previous: "\n  views:\n    - type: table",
+      code: "  a:\n\n    - b",
+    },
+    {
+      name: "the note",
+      previous: "views:\n  - type: table",
+      code: "a:\n\n  - b",
+    },
+  ])("gives the code the indentation of $name", ({ previous, code }) => {
+    expect(indentAs(previous, "a:\n\n  - b")).toBe(code);
   });
 });
 
