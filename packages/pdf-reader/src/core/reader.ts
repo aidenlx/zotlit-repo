@@ -371,11 +371,14 @@ class Reader<H> {
       (event) => this.#pointerDown(event),
       { signal },
     );
-    // The text layer of pdf.js handles the copy and stops it there.
-    scroller.addEventListener("copy", (event) => this.#copy(event), {
-      signal,
-      capture: true,
-    });
+    scroller.addEventListener(
+      "copy",
+      (event) => this.#replaceTextLayerCopy(event),
+      {
+        signal,
+        capture: true,
+      },
+    );
   }
 
   #nativeSelection(): { readonly text: string; readonly range: Range } | null {
@@ -389,13 +392,13 @@ class Reader<H> {
     return text ? { text, range } : null;
   }
 
-  #copy(event: ClipboardEvent): void {
+  #replaceTextLayerCopy(event: ClipboardEvent): void {
     if (!(event.target as Element).closest(".textLayer")) return;
+    event.stopPropagation();
     const selected = this.#nativeSelection();
     if (!selected || !event.clipboardData) return;
     event.clipboardData.setData("text/plain", selected.text);
     event.preventDefault();
-    event.stopPropagation();
   }
 
   #ownSelection(): ReaderSelection {
