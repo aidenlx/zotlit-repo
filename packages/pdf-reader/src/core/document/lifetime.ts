@@ -27,6 +27,7 @@ import type * as Redacted from "effect/Redacted";
 import * as Schema from "effect/Schema";
 import * as Scope from "effect/Scope";
 
+import { PdfAnchorResolver } from "@zotlit/pdf-structure";
 import { AnnotationMode } from "@zotlit/pdfjs/lib";
 
 import { holdDocument } from "#/core/document/document.ts";
@@ -38,6 +39,7 @@ import {
 } from "#/core/engine/error.ts";
 import { logNow, logTo } from "#/core/internal/log.ts";
 import { readerServices, reportFailure } from "#/core/internal/scheduler.ts";
+import { PageChars } from "#/core/selection/page-chars.ts";
 import { askPassword, fail, loading, ready } from "#/core/state/transitions.ts";
 import { SelectionLinks } from "#/core/subpath/legacy-selection.ts";
 import { isPainted } from "#/core/viewer/viewer.ts";
@@ -46,6 +48,8 @@ export interface Held {
   readonly headless: HeadlessDocument;
   readonly lease: ManagedDocument;
   readonly links: SelectionLinks;
+  readonly chars: PageChars;
+  readonly passages: PdfAnchorResolver;
   readonly scope: Scope.Closeable;
   labels: readonly string[] | null;
 }
@@ -379,7 +383,24 @@ export class DocumentLifetime<K> {
           (lease) => Effect.sync(() => lease.retire()),
         );
         const links = new SelectionLinks(lease.document, host);
-        const held: Held = { headless, lease, links, scope, labels: null };
+        const chars = new PageChars(lease.document);
+        const passages = new PdfAnchorResolver({
+          pageCount: headless.proxy.numPages,
+          page: (pageIndex) =>
+            chars.readWithoutKeeping(pageIndex).catch((error: unknown) => {
+              host.report(error, { phase: "passage" });
+              return null;
+            }),
+        });
+        const held: Held = {
+          headless,
+          lease,
+          links,
+          chars,
+          passages,
+          scope,
+          labels: null,
+        };
         this.#current = held;
         this.#answerOutOfRange();
         // From here a failed read can leave the reader waiting on pdf.js: for the page labels, the first page, or any later page.

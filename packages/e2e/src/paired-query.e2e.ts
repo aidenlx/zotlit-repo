@@ -430,11 +430,10 @@ describe.skipIf(!baseUrl)("Paired Run", () => {
           ) => {
             const s = zotlit.services;
             await s.bridge.runPromise(
-              s.pdfReader.open(
-                app.vault.getFileByPath(attachmentPath)!,
-                "",
-                "tab",
-              ),
+              s.pdfReader.open(app.vault.getFileByPath(attachmentPath)!, {
+                subpath: "",
+                pane: "tab",
+              }),
             );
           },
           { attachmentPath },

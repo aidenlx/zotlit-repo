@@ -1,9 +1,14 @@
 import type { DurableAnchor } from "@zotlit/shared/anchor";
 import type { MatchKey } from "@zotlit/shared/text-norm";
-import { foldVariants, KEY_GAP, matchKey } from "@zotlit/shared/text-norm";
+import {
+  foldVariants,
+  KEY_GAP,
+  matchKey,
+  unitFrom,
+} from "@zotlit/shared/text-norm";
 
 import type { PageRun, PdfSpan } from "./page-run.ts";
-import { spanOf, unitFrom } from "./page-run.ts";
+import { spanOf } from "./page-run.ts";
 
 type UnitRange = readonly [start: number, end: number];
 
