@@ -14,7 +14,6 @@ import { ANNOT_VIEW_TYPE } from "./view.tsx";
 
 import { SEARCH_VIEW_TYPE } from "#obsidian/search-view/view.tsx";
 
-/** True when the annotation view would come in front of the results that a person reads one after the other. */
 function hidesSearch({ workspace }: App): boolean {
   const [annotations] = workspace.getLeavesOfType(ANNOT_VIEW_TYPE);
   return workspace

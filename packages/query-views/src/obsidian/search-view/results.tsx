@@ -107,7 +107,6 @@ function HitText({ hit }: { hit: Hit }) {
   }
 }
 
-/** Shows on the row that the pointer or the focus is on, and always on a touch screen, which has no hover. */
 const HIT_MENU = lazyClasses(() =>
   cn(
     "zt:absolute zt:end-1 zt:top-(--size-2-1) zt:p-1 zt:opacity-0 zt:group-focus-within/hit:opacity-100 zt:group-hover/hit:opacity-100 zt:motion-safe:transition-opacity zt:pointer-coarse:opacity-100 zt:in-[.has-active-menu]:opacity-100 zt:[&.has-active-menu]:opacity-100",

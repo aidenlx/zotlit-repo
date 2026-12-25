@@ -73,14 +73,14 @@ function snippetOf(
     text.length - SNIPPET_LENGTH,
   );
   const to = from + SNIPPET_LENGTH;
-  // A cut inside another range would mark a part of a word, so that range stays out whole.
-  const cutBy = (at: number) =>
+  const splitRange = (at: number) =>
     ranges.find(
       ([rangeStart, rangeEnd]) =>
         rangeStart !== first && rangeStart < at && at < rangeEnd,
     );
-  const start = cutBy(from)?.[1] ?? (splitsPair(text, from) ? from + 1 : from);
-  const end = cutBy(to)?.[0] ?? (splitsPair(text, to) ? to - 1 : to);
+  const start =
+    splitRange(from)?.[1] ?? (splitsPair(text, from) ? from + 1 : from);
+  const end = splitRange(to)?.[0] ?? (splitsPair(text, to) ? to - 1 : to);
   const before = start > 0 ? CUT : "";
   const after = end < text.length ? CUT : "";
   const shift = before.length - start;
