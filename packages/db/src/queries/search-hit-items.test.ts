@@ -51,3 +51,31 @@ it("gives the shown part of each Item, in the order of the IDs, without child It
   expect(getSearchHitItems(db, ids)).toEqual(items.map(shown));
   expect(getSearchHitItems(db, [])).toEqual([]);
 });
+
+it.each([
+  ["case", "caseName"],
+  ["statute", "nameOfAct"],
+  ["email", "subject"],
+])("gives the name of a %s from %s as its title", (itemType, field) => {
+  using scenario = openScenarioDatabase(connectClient);
+  const { db, sqlite } = scenario;
+  const { itemID } = sqlite
+    .prepare(
+      `insert into items (itemTypeID, libraryID, key)
+       select itemTypeID, 1, 'NMD2TTLE' from itemTypesCombined where typeName = ?
+       returning itemID`,
+    )
+    .get(itemType) as { itemID: number };
+  const { valueID } = sqlite
+    .prepare("insert into itemDataValues (value) values (?) returning valueID")
+    .get("Name of the record") as { valueID: number };
+  sqlite
+    .prepare(
+      "insert into itemData (itemID, fieldID, valueID) select ?, fieldID, ? from fieldsCombined where fieldName = ?",
+    )
+    .run(itemID, valueID, field);
+  expect(getSearchHitItems(db, [itemID])[0]?.fields).toEqual({
+    itemType,
+    title: "Name of the record",
+  });
+});

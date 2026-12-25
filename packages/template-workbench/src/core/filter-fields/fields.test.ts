@@ -464,7 +464,7 @@ describe("the short forms of the search as rows", () => {
       ["x", "y"],
       'match.tags.containsAny("x", "y")',
     ],
-    ["items", "field:match.color", "is", "#ff6666", 'match.color == "#ff6666"'],
+    ["items", "match-color-value", "is", "#ff6666", 'match.color == "#ff6666"'],
   ];
 
   it.each(
@@ -500,7 +500,7 @@ describe("the short forms of the search as rows", () => {
           "annotation-color",
           "match-color",
           "match-tags",
-          "field:match.color",
+          "match-color-value",
           "year",
         ].includes(kind),
       ))
@@ -535,12 +535,11 @@ describe("the short forms of the search as rows", () => {
   it("offers the conditions on the match only with a search, and not on Annotations, where the row is the match", () => {
     const kinds = (dataset: "items" | "annotations", search: boolean) =>
       filterFields(dataset, { search })
-        .map(({ kind }) => kind)
-        .filter((kind) => kind.startsWith("match-"));
+        .filter(
+          ({ path, offered }) => path.startsWith("match.") && offered !== false,
+        )
+        .map(({ kind }) => kind);
     expect(kinds("items", true)).toEqual(["match-color", "match-tags"]);
-    expect(
-      filterFields("items", { search: true }).map(({ path }) => path),
-    ).toContain("match.color");
     expect(kinds("items", false)).toEqual([]);
     expect(kinds("annotations", true)).toEqual([]);
     expect(

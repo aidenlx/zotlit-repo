@@ -39,7 +39,7 @@ type RowMatch = {
   readonly pageIndex?: number;
   /** For a page only: the marked words of the snippet as a place in the PDF, with their context on the whole page. Its `exact` is empty when nothing is marked. */
   readonly anchor?: DurableAnchor<PdfLocator>;
-  /** The stored text of the field, cut around its first range when it is longer than {@link SNIPPET_LENGTH}, with "…" at each side that is cut. */
+  /** The stored text of the field, cut around its first range when it is longer than {@link SNIPPET_LENGTH}, with "…" at each side that is cut and no part of another range. */
   readonly snippet: string;
   /** UTF-16 offsets in the snippet. */
   readonly ranges: readonly MatchRange[];
@@ -71,16 +71,21 @@ const splitsPair = (text: string, at: number) =>
 
 type MarkedText = Pick<FieldMarks, "text" | "ranges">;
 
-function windowAt(text: string, first: number): MatchRange {
+function windowAt({ text, ranges }: MarkedText, first: number): MatchRange {
   if (text.length <= SNIPPET_LENGTH) return [0, text.length];
   const from = Math.min(
     Math.max(first - SNIPPET_LEAD, 0),
     text.length - SNIPPET_LENGTH,
   );
   const to = from + SNIPPET_LENGTH;
+  const splitRange = (at: number) =>
+    ranges.find(
+      ([rangeStart, rangeEnd]) =>
+        rangeStart !== first && rangeStart < at && at < rangeEnd,
+    );
   return [
-    splitsPair(text, from) ? from + 1 : from,
-    splitsPair(text, to) ? to - 1 : to,
+    splitRange(from)?.[1] ?? (splitsPair(text, from) ? from + 1 : from),
+    splitRange(to)?.[0] ?? (splitsPair(text, to) ? to - 1 : to),
   ];
 }
 
@@ -95,10 +100,11 @@ const rangesIn = (
   });
 
 function snippetOf(
-  { text, ranges }: MarkedText,
-  first = ranges[0]?.[0] ?? 0,
+  marks: MarkedText,
+  first = marks.ranges[0]?.[0] ?? 0,
 ): Pick<RowMatch, "snippet" | "ranges"> {
-  const window = windowAt(text, first);
+  const { text, ranges } = marks;
+  const window = windowAt(marks, first);
   const [start, end] = window;
   const before = start > 0 ? CUT : "";
   const after = end < text.length ? CUT : "";
@@ -182,11 +188,12 @@ function snippetOfField(marks: FieldMarks) {
 /** On one page: a match over the page end stops there. */
 function pageAnchor(
   pageIndex: number,
-  { text, ranges }: MarkedText,
+  marks: MarkedText,
   page: PageOfText | undefined,
 ): DurableAnchor<PdfLocator> {
+  const { text, ranges } = marks;
   const { end = text.length, md5 } = page ?? {};
-  const [shownStart, shownEnd] = windowAt(text, densestStart(ranges) ?? 0);
+  const [shownStart, shownEnd] = windowAt(marks, densestStart(ranges) ?? 0);
   const shown = ranges.filter(
     ([start]) => start >= shownStart && start < shownEnd,
   );
