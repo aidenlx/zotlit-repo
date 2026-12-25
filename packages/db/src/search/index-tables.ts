@@ -2,6 +2,7 @@ import type { ZoteroDatabase } from "#client/database.ts";
 
 import { sql } from "@zotlit/sqlite";
 
+import { withCacheKiB } from "./cache-size.ts";
 import {
   KEY_INDEX_DDL,
   KEY_INDEXES,
@@ -160,12 +161,6 @@ export const hasKeyIndexes = (db: ZoteroDatabase): boolean =>
 export function createMissingKeyIndex(db: ZoteroDatabase): boolean {
   const missing = missingKeyIndex(db);
   if (missing === -1) return false;
-  const { cache_size } = db.get<{ cache_size: number }>("pragma cache_size")!;
-  db.run(`pragma cache_size = -${SORT_CACHE_KIB}`);
-  try {
-    db.run(KEY_INDEX_DDL[missing]!);
-  } finally {
-    db.run(`pragma cache_size = ${cache_size}`);
-  }
+  withCacheKiB(db, SORT_CACHE_KIB, () => db.run(KEY_INDEX_DDL[missing]!));
   return true;
 }

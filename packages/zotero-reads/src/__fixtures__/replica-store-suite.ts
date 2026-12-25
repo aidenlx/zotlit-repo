@@ -129,7 +129,7 @@ function faulty(driver: ReplicaDriver, faults: Faults): ReplicaDriver {
             throw new Error("disk I/O error at the renewal");
           return handle.renew();
         },
-        releaseStatements: () => handle.releaseStatements(),
+        releaseMemory: () => handle.releaseMemory(),
         close: () => {
           faults.closes = (faults.closes ?? 0) + 1;
           handle.close();

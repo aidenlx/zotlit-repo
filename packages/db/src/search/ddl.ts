@@ -9,18 +9,47 @@ export const endsTable = (name: string, least: number): string =>
   `create virtual table ${name} using fts5(
     text, tokenize = 'zotlit ends ${least}', detail = none, content = '', contentless_delete = 1)`;
 
+const setting = (table: string, name: string, value: number): string =>
+  `insert into ${table} (${table}, rank) values ('${name}', ${value})`;
+
 // FTS5 holds up to 1 MiB of a transaction's terms in each table by default; a
 // large sync would take that much of the search budget of the SQLite Engine.
-const PENDING_BYTES = 128 * 1024;
+const TABLE_PENDING_KIB = 128;
 
-const pendingBytes = (name: string): string =>
-  `insert into ${name} (${name}, rank) values ('hashsize', ${PENDING_BYTES})`;
+const pendingKiB = (table: string, kib: number): string =>
+  setting(table, "hashsize", kib * 1024);
+
+const unitPending = (kib: number): readonly string[] => [
+  pendingKiB("unitIndex", kib),
+  pendingKiB("unitEnds", kib),
+];
+
+export const UNIT_PENDING_STATEMENTS = unitPending(TABLE_PENDING_KIB);
+// A step of the unit build writes more terms than a sync. Measured at 100,000
+// papers: with 512 KiB, a build takes 30 % more instructions. With 1.25 MiB, it takes
+// 2 % fewer on the SQLite Engine and 3 % fewer in Node, but the memory peak of the
+// SQLite Engine is 0.55 MiB higher.
+export const UNIT_BUILD_PENDING_STATEMENTS = unitPending(1024);
+
+// Most of the time of a unit build is the merge of FTS5 segments. The default
+// merges 4 segments at a time, so it writes each term again many times. A build
+// of 100,000 papers with 8 takes 14 % more instructions than with 16. With 32 it
+// takes about the same, but the first sync of 5,000 papers after it takes 1.5 s in
+// place of 0.8 s.
+// At `crisismerge` segments on one level, FTS5 merges all of them in one
+// statement. With the default of 16, one step of that build stopped the engine for
+// 1.0 s, and one sync of 128 changes after it for 0.3 s. With 32 or 100, FTS5 writes
+// the same pages and no crisis merge runs: the longest sync takes 0.1 s.
+const mergeSettings = (table: string): readonly string[] => [
+  setting(table, "automerge", 16),
+  setting(table, "crisismerge", 100),
+];
 
 export const SEARCH_TABLE_DDL: readonly string[] = [
   `create virtual table itemIndex using fts5(
     title, shortTitle, creators, venue, year, tokenize = 'zotlit', prefix = '1 2')`,
   endsTable("itemEnds", PAPER_INSIDE),
-  pendingBytes("itemEnds"),
+  pendingKiB("itemEnds", TABLE_PENDING_KIB),
   `create virtual table itemIndexTerms using fts5vocab(itemIndex, row)`,
   `create table itemIndexItems (
     itemID integer primary key,
@@ -58,9 +87,10 @@ export const UNIT_DDL: readonly string[] = [
   `create virtual table unitIndex using fts5(
     text, comment, abstract, note, tokenize = 'zotlit', content = '', contentless_delete = 1,
     prefix = '${UNIT_PREFIX_LENGTHS.join(" ")}')`,
-  pendingBytes("unitIndex"),
   endsTable("unitEnds", TEXT_INSIDE),
-  pendingBytes("unitEnds"),
+  ...UNIT_PENDING_STATEMENTS,
+  ...mergeSettings("unitIndex"),
+  ...mergeSettings("unitEnds"),
   `create table unitIndexUnits (
     unitID integer primary key autoincrement,
     kind text not null,

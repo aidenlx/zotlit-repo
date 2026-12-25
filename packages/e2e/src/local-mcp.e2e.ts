@@ -15,10 +15,18 @@ interface ToolAnswer {
   };
 }
 
+interface PdfReadAnswer {
+  readonly pages?: readonly {
+    readonly pageLabel: string | null;
+    readonly text: string;
+  }[];
+  readonly diagnostic?: { readonly code: string };
+}
+
 describe.skipIf(!reachable)("Local MCP server", () => {
   registerEndToEndRunHooks();
 
-  it("lets an AI program search the library, also after ZotLit restarts", async () => {
+  it("lets an AI program search the library and read a PDF, also after ZotLit restarts", async () => {
     const { vaultId, m } = run;
     const copied = async (rowName: string) => {
       await obRun(vaultId, () => {
@@ -53,7 +61,7 @@ describe.skipIf(!reachable)("Local MCP server", () => {
     const url = await copied(m.settings_mcp_address_name());
     const token = await copied(m.settings_mcp_token_name());
 
-    const search = async () => {
+    const call = async (name: string, args: Record<string, string>) => {
       const response = await fetch(url, {
         method: "POST",
         headers: {
@@ -65,18 +73,17 @@ describe.skipIf(!reachable)("Local MCP server", () => {
           jsonrpc: "2.0",
           id: 1,
           method: "tools/call",
-          params: {
-            name: "zotlit_query",
-            arguments: {
-              filter: `indexedKey == "${targetItem.key}"`,
-              fields: "title",
-            },
-          },
+          params: { name, arguments: args },
         }),
       });
       const { result } = (await response.json()) as ToolAnswer;
-      return JSON.parse(result.content[0]!.text) as ItemQueryReport;
+      return JSON.parse(result.content[0]!.text) as unknown;
     };
+    const search = () =>
+      call("zotlit_query", {
+        filter: `indexedKey == "${targetItem.key}"`,
+        fields: "title",
+      }) as Promise<ItemQueryReport>;
     const found = { ok: true, rows: [{ values: { title: targetItem.title } }] };
     const searchWhenListening = () =>
       readUntil(
@@ -86,6 +93,18 @@ describe.skipIf(!reachable)("Local MCP server", () => {
       );
 
     expect(await searchWhenListening()).toMatchObject(found);
+
+    const read = await readUntil(
+      () =>
+        call("zotlit_read", {
+          key: "RUGIER24",
+          pages: "7",
+        }) as Promise<PdfReadAnswer>,
+      ({ diagnostic }) => diagnostic?.code !== "still-reading",
+      { what: "the text of the PDF", tries: 120 },
+    );
+    expect(read.pages?.map(({ pageLabel }) => pageLabel)).toEqual(["7"]);
+    expect(read.pages?.[0]?.text).toContain("networks");
 
     await turnZotlitOff(vaultId);
     await expect(search()).rejects.toThrow("fetch failed");

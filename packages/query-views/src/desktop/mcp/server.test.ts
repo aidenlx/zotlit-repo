@@ -27,6 +27,7 @@ import { layerLocalMcp, LocalMcp } from "./service.ts";
 
 import { searchService } from "#__fixtures__/item-query/search-cli.ts";
 import { openSearchDatabase } from "#__fixtures__/item-query/search-scenario.ts";
+import { layerPdfScenario, pdfReadOf } from "#__fixtures__/pdf-read.ts";
 import { mcpUrl } from "#obsidian/item-query/mcp-settings.ts";
 import { QueryService } from "#obsidian/item-query/service.ts";
 
@@ -36,6 +37,7 @@ const TOOLS = [
   "zotlit_query_values",
   "zotlit_query_schema",
   "zotlit_query_guide",
+  "zotlit_read",
 ];
 
 type Headers = Record<string, string | undefined>;
@@ -103,7 +105,8 @@ function client(port: number, agent?: Agent) {
 const fixture = Effect.gen(function* () {
   const port = yield* Effect.promise(() => freePort());
   const db = yield* Effect.acquireDisposable(Effect.sync(openSearchDatabase));
-  const runs = yield* searchService(db.db);
+  const queries = yield* searchService(db.db);
+  const runs = { ...queries, readPdf: yield* pdfReadOf() };
   return { port, runs, token: () => Redacted.make("secret") };
 });
 
@@ -186,6 +189,9 @@ it.effect("runs the read-only tools for current and older clients", () =>
     const rows = yield* options.runs.query(
       cliInput({ fields: "title", limit: "1" }),
     );
+    const pages = yield* options.runs.readPdf(
+      cliInput({ key: "PDF2LIVE", "pdf-pages": "3" }),
+    );
     for (const send of [older, modern]) {
       const listed = yield* send("tools/list");
       expect(listed.body).toMatchObject({
@@ -202,6 +208,15 @@ it.effect("runs the read-only tools for current and older clients", () =>
       });
       const guide = yield* call("zotlit_query_guide", {});
       expect(guide).toMatchObject({ result: { isError: false } });
+      const read = yield* call("zotlit_read", {
+        key: "PDF2LIVE",
+        "pdf-pages": 3,
+      });
+      expect(read).toMatchObject({
+        result: { isError: false, content: [{ type: "text", text: pages }] },
+      });
+      const keyNotFound = yield* call("zotlit_read", { key: "ZZZZ9999" });
+      expect(keyNotFound).toMatchObject({ result: { isError: true } });
       for (const args of [{ filter: "(" }, { output: "/tmp/export.json" }]) {
         const refused = yield* call("zotlit_query", args);
         expect(refused).toMatchObject({ result: { isError: true } });
@@ -256,6 +271,7 @@ it.effect("serves at the port of the settings and at no other port", () =>
           }),
           testNotifier().layer,
           Layer.succeed(QueryService, runs),
+          layerPdfScenario(),
           testPluginHost({
             app: stubService<App>("App", {
               secretStorage: stubService<SecretStorage>("SecretStorage", {
