@@ -116,7 +116,7 @@ const launchTemplateWorkbench = Effect.fn(
 )(function* (target: ProfileTarget, options: WorkbenchOpenOptions = {}) {
   const vault = yield* Vault;
   if (target instanceof TFile) return yield* launchFile(target, options);
-  const path = target.defaultDocumentPath;
+  const path = yield* target.defaultDocumentPath;
   const file = path ? yield* vault.getFileByPath(path) : null;
   if (file)
     return yield* launchFile(file, { ...options, defaultProfile: true });

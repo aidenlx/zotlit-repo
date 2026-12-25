@@ -1,6 +1,7 @@
 import type { CslStyleRequest } from "#core/pandoc/csl-style.ts";
 import type { BibliographyItemRef } from "#desktop/pandoc/bibliography.ts";
 import type { ExportPorts } from "#desktop/pandoc/export.ts";
+import type { DocumentPresentationFailure } from "#obsidian/pandoc/document-presentation.ts";
 import type { CitationEngine } from "#obsidian/pandoc/engine.ts";
 import type { Context } from "effect";
 import { Cause, Effect, FileSystem, Option, Schema } from "effect";
@@ -53,6 +54,7 @@ import {
   documentPresentation,
   profileReaderOf,
   effectivePresentation,
+  profileSwitchPath,
   styleSourceOf,
   vaultPresentation,
 } from "#obsidian/pandoc/document-presentation.ts";
@@ -212,24 +214,11 @@ const prepareExport = Effect.fn("PandocExport.prepareExport")(function* (
     file,
     profileReaderOf(profiles, Effect.runSyncWith(context)),
   );
-  if (declared.kind === "unusable") {
+  if (declared.kind !== "read") {
     return {
       run: Effect.succeed({
         kind: "failed",
-        problem:
-          declared.property === "profile"
-            ? {
-                kind: "document-profile-invalid",
-                stamp: declared.diagnostic.stamp,
-                target: declared.target,
-                recover: () => requestProfileSwitch(app, declared.target),
-              }
-            : {
-                kind:
-                  declared.property === "language"
-                    ? "document-language-invalid"
-                    : "document-style-invalid",
-              },
+        problem: documentProblem(app, declared),
       }),
     };
   }
@@ -372,6 +361,27 @@ const exportPresentation = Effect.fn("PandocExport.exportPresentation")(
     return { locale: style.locale, title: citationStyleLabel() };
   },
 );
+
+function documentProblem(
+  app: App,
+  failure: DocumentPresentationFailure,
+): ExportProblem {
+  if (failure.kind !== "unusable" || failure.property === "profile") {
+    const note = profileSwitchPath(failure);
+    return {
+      kind: "document-profile-invalid",
+      failure,
+      recover:
+        note === undefined ? undefined : () => requestProfileSwitch(app, note),
+    };
+  }
+  return {
+    kind:
+      failure.property === "language"
+        ? "document-language-invalid"
+        : "document-style-invalid",
+  };
+}
 
 function exportPorts(
   metadata: MetadataCache["Service"],

@@ -56,10 +56,12 @@ function harness({ activeNote = null, profiles = [] }: Options = {}) {
   const items: (CustomizeItem | null | undefined)[] = [];
   const ports: CustomizePorts = {
     openView: (request, target) =>
-      Effect.sync(() => {
+      Effect.gen(function* () {
         items.push(request.item);
         openedFiles.push(
-          target instanceof TFile ? target.path : target.defaultDocumentPath,
+          target instanceof TFile
+            ? target.path
+            : yield* target.defaultDocumentPath,
         );
       }),
   };

@@ -77,7 +77,7 @@ export interface PandocResolveDeps {
   settings: Pick<PluginSettings["Service"], "current">;
   profile: Pick<
     ProfileStyles["Service"],
-    "loaded" | "profileOf" | "vaultStyleId"
+    "outcome" | "profileOf" | "vaultStyleId"
   >;
   filter: PandocFilter["Service"];
 }
@@ -309,7 +309,7 @@ const readDocumentStyle = Effect.fn("PandocCli.readDocumentStyle")(function* (
     file,
     profile,
   );
-  if (declared.kind === "unusable") return declared;
+  if (declared.kind !== "read") return declared;
   const { styleId } = effectivePresentation(
     declared.presentation,
     vaultPresentation(settings, profiles),

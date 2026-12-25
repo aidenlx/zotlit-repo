@@ -51,16 +51,9 @@ import { INITIAL_PANELS } from "#obsidian/workbench-ui/index.tsx";
 type RegistrationHostDeps = WorkbenchHostDeps & {
   profile: Profile["Service"];
 };
-const defaultTarget = (
-  profile: Pick<Profile["Service"], "defaultDocumentPath">,
-): DefaultProfileTarget => ({
-  get defaultDocumentPath() {
-    return Effect.runSync(profile.defaultDocumentPath);
-  },
-});
-const builtInDefault = defaultTarget({
+const builtInDefault: DefaultProfileTarget = {
   defaultDocumentPath: Effect.succeed("templates/zotlit-profile.default.md"),
-});
+};
 
 type LaunchServices = {
   profile?: Partial<Profile["Service"]>;
@@ -310,7 +303,7 @@ function register(
       ...(notifier ? { notifier } : {}),
       profile: deps.profile,
     }),
-    defaultProfile: defaultTarget(deps.profile),
+    defaultProfile: deps.profile,
   };
   registerTemplateWorkbenchView(plugin, options);
   registerFileMenu(plugin, [templateWorkbenchFileMenu(plugin.app, options)]);
@@ -549,7 +542,7 @@ Annotation`);
     await launch(
       app,
       openTemplateWorkbench(
-        defaultTarget({ defaultDocumentPath: Effect.succeed(file.path) }),
+        { defaultDocumentPath: Effect.succeed(file.path) },
         { customize: true, itemIndexedKey: "MAIN2345" },
       ),
     );

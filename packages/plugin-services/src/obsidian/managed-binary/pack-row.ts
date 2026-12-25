@@ -1,7 +1,7 @@
 import type { PackName } from "#core/managed-binary/resource-pack.ts";
 import type { SettingsKey } from "#obsidian/setting-tab/context.ts";
 import type {
-  SettingTabEnv,
+  SettingTabSyncEnv,
   SettingTabShape,
 } from "#obsidian/setting-tab/effect-tab.ts";
 import { Effect } from "effect";
@@ -21,7 +21,7 @@ import { paintEach } from "#obsidian/setting-tab/effect-tab.ts";
 export type PackBinaryTag = Effect.Effect<
   Pick<PackStatusApi, "pack" | "check" | "changes">,
   never,
-  SettingTabEnv
+  SettingTabSyncEnv
 >;
 
 export interface PackBinaryCopy {
