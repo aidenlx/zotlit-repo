@@ -331,7 +331,10 @@ describe("AttachmentImport", () => {
 
         expect(batch.decide(stored, "storage").approved).toBe(false);
         const rebuilt = yield* Stream.runCollect(
-          service.rootsChanges.pipe(Stream.drop(1), Stream.take(1)),
+          service.rootsChanges.pipe(
+            Stream.filter(() => batch.decide(stored, "storage").approved),
+            Stream.take(1),
+          ),
         ).pipe(Effect.forkChild({ startImmediately: true }));
 
         yield* moveZotero({ dataDir: movedDataDir, baseAttachmentPath: null });
