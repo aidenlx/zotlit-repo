@@ -22,7 +22,8 @@ upstream modules rather than an equivalent of its own.
 | `src/page-label.ts`     | The printed-page heuristic, plus the reader's alignment to the previous Annotation.                                                                                                                                                                                         |
 | `src/session.ts`        | `PdfTextStructure` — one per Reader Session, memoizing Structured Characters per page.                                                                                                                                                                                      |
 | `src/record/`           | The page-structure record: its extractor over a pdf.js document, exported as `@zotlit/pdf-structure/record`. The record type and the codec of its stored form are in `@zotlit/db/pdf-record`.                                                                               |
-| `scripts/`              | `extract-record`, which writes the records of PDF files from Node.js.                                                                                                                                                                                                       |
+| `src/anchor/`           | The PDF Anchor Resolver: the text of a link, with the text around it, to its place in the open file.                                                                                                                                                                        |
+| `scripts/`              | `extract-record`, which writes the records of PDF files from Node.js, and `anchor-corpus`, which checks the resolver on real PDFs.                                                                                                                                          |
 | `oracle/`               | The golden oracle: Zotero's own modules, run from a local checkout in Node.                                                                                                                                                                                                 |
 
 ## Using it
@@ -52,6 +53,32 @@ of the ZotLit PDF Reader. Its `getChars` gives the fork's per-glyph records,
 which are already in Zotero's shape, so `PdfTextStructure` groups them as they
 come. `getChars` returns new objects on each call, because the line grouping
 writes through the characters. `structureChars` is the same step for one page.
+
+## The place of an anchor
+
+`PdfAnchorResolver` finds the text of a `DurableAnchor` of `@zotlit/shared/anchor`
+in the open file, and answers one of four things:
+
+| Answer         | When                                                                                                                         |
+| -------------- | ---------------------------------------------------------------------------------------------------------------------------- |
+| `exact`        | The text as it was, on the page of the hint                                                                                  |
+| `relocated`    | The text on another page, in the other Chinese script, or with a small change that the text around it confirms               |
+| `ambiguous`    | Two or more places that the text around them does not tell apart                                                             |
+| `unresolvable` | No place, with the reason: the page has no text, its characters have no Unicode, it cannot be read, or the text is not there |
+
+It never takes another number, sign or voicing of a kana for the text. A hint
+into the same file opens its page and the three on each side of it, and each
+page when the text is not there. Any other hint opens each page.
+
+`anchor-corpus` resolves anchors into a folder of real PDFs, which are not in
+this repository, and compares each answer with the lines and boxes of the page
+record. It ends with code 1 when a bar is not reached. Run it after a change of
+`src/anchor/` or `@zotlit/shared/text-norm`:
+
+```sh
+pnpm --filter @zotlit/pdf-structure anchor-corpus /path/to/pdfs
+pnpm --filter @zotlit/pdf-structure anchor-corpus /path/to/pdfs --perf --jobs 1
+```
 
 ## The page-structure record
 

@@ -1,4 +1,17 @@
 export type {
+  AnchorResolution,
+  DurableAnchor,
+  LocatorHint,
+  PageQualityStatus,
+  PdfLocator,
+  UnresolvableReason,
+} from "@zotlit/shared/anchor";
+
+export type { AnchorPage, PdfRun, PdfSpan } from "#anchor/page-run.ts";
+export type { AnchorDocument } from "#anchor/resolve.ts";
+export { PdfAnchorResolver } from "#anchor/resolve.ts";
+export { positionOfSpan } from "#anchor/zotero-interop.ts";
+export type {
   Rect,
   StructuredChar,
   StructuredPage,

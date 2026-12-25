@@ -1,0 +1,300 @@
+import type { Rect, StructuredChar } from "#chars.ts";
+import { createHash } from "node:crypto";
+import { readFile } from "node:fs/promises";
+
+import {
+  linesOfBody,
+  pageBody,
+  pageLines,
+} from "@zotlit/db/__fixtures__/page-text";
+import type { PageStructureRecord, ReadPage } from "@zotlit/db/pdf-record";
+import type { DurableAnchor, PdfLocator } from "@zotlit/shared/anchor";
+import { normalizeRun } from "@zotlit/shared/text-norm";
+
+import type { readPdf } from "./reader-pdfjs.ts";
+
+import { structureChars, zoteroChars } from "#chars.ts";
+import { extractPageStructure } from "#record/index.ts";
+import { readableChars } from "#text-selection.ts";
+
+export type PdfFile = Awaited<ReturnType<typeof readPdf>["promise"]>;
+export type LivePage = readonly StructuredChar[];
+
+export async function livePages(pdf: PdfFile): Promise<LivePage[]> {
+  const pages: LivePage[] = [];
+  for (let at = 0; at < pdf.numPages; at++) {
+    const page = await pdf.getPage(at + 1);
+    const [left = 0, bottom = 0, right = 0, top = 0] = page.view;
+    const content = await page.getTextContent({ includeChars: true });
+    const { chars } = structureChars(
+      at,
+      [left, bottom, right, top],
+      zoteroChars(content),
+    );
+    pages.push(readableChars(chars));
+    page.cleanup();
+  }
+  return pages;
+}
+
+/** The place of an anchor text in the file, from the geometry of the record and never from the resolver. */
+export interface Truth {
+  readonly first: { readonly pageIndex: number; readonly offset: number };
+  readonly last: { readonly pageIndex: number; readonly offset: number };
+  /** The boxes of the lines that hold the text, by page. */
+  readonly boxes: ReadonlyMap<number, readonly Rect[]>;
+}
+
+export interface Sample {
+  readonly anchor: DurableAnchor<PdfLocator>;
+  readonly truth: Truth;
+}
+
+/** The text of a page as search and AI answers have it. */
+interface PageBody {
+  readonly text: string;
+  /** The offset of the character, or -1 for a joint between two lines. */
+  readonly offsets: Int32Array;
+  /** The place of the line in the record. */
+  readonly places: Int32Array;
+  readonly page: ReadPage | null;
+  readonly furniture: readonly number[];
+  readonly printed: readonly LineSource[];
+  /** `start` and `end` are units of `text`. */
+  readonly bodyLines: readonly {
+    readonly place: number;
+    readonly start: number;
+    readonly end: number;
+  }[];
+}
+
+interface LineSource {
+  readonly text: string;
+  /** The character of each unit of the text. */
+  readonly offsets: readonly number[];
+  readonly chars: readonly StructuredChar[];
+}
+
+/** The printed lines of the record again, with the character of each unit. */
+function lineSources(chars: LivePage): LineSource[] {
+  const lines: LineSource[] = [];
+  let text = "";
+  let offsets: number[] = [];
+  let start = 0;
+  for (const [at, char] of chars.entries()) {
+    const printed = `${char.ignorable ? "" : char.c}${char.spaceAfter ? " " : ""}`;
+    for (const unit of printed.split("")) {
+      const isSpace = /\s/u.test(unit);
+      if (isSpace && (text === "" || text.endsWith(" "))) continue;
+      text += isSpace ? " " : unit;
+      offsets.push(at);
+    }
+    if (!char.lineBreakAfter && at < chars.length - 1) continue;
+    const isLoneHyphen = char.ignorable && char.c === "-" && !/\S$/u.test(text);
+    if (isLoneHyphen) {
+      text += "-";
+      offsets.push(at);
+    }
+    const line = normalizeRun(text, "NFC");
+    const length = line.text.trimEnd().length;
+    if (length > 0)
+      lines.push({
+        text: line.text.slice(0, length),
+        offsets: Array.from(
+          line.sourceStart.subarray(0, length),
+          (source) => offsets[source]!,
+        ),
+        chars: chars.slice(start, at + 1),
+      });
+    start = at + 1;
+    text = "";
+    offsets = [];
+  }
+  return lines;
+}
+
+/** The lines of the record that are not the lines of the live page. */
+interface TruthChecks {
+  lines: number;
+  linesDiffer: number;
+}
+
+export interface CorpusPdf {
+  readonly md5: string;
+  readonly record: PageStructureRecord;
+  readonly live: readonly LivePage[];
+  readonly bodies: readonly PageBody[];
+  readonly furniture: readonly (readonly Rect[])[];
+  readonly checks: TruthChecks;
+}
+
+function boxOf(chars: readonly StructuredChar[]): Rect {
+  return [
+    Math.min(...chars.map(({ rect }) => rect[0])),
+    Math.min(...chars.map(({ rect }) => rect[1])),
+    Math.max(...chars.map(({ rect }) => rect[2])),
+    Math.max(...chars.map(({ rect }) => rect[3])),
+  ];
+}
+
+export const md5Of = async (path: string): Promise<string> =>
+  createHash("md5")
+    .update(await readFile(path))
+    .digest("hex");
+
+export async function corpusPdf(pdf: PdfFile, md5: string): Promise<CorpusPdf> {
+  const record = await extractPageStructure(pdf, { contentHash: md5 });
+  const live = await livePages(pdf);
+  const steps = pageLines(record.pages);
+  let step = steps.next();
+  while (!step.done) step = steps.next();
+  const linesOfPages = step.value;
+  const checks: TruthChecks = { lines: 0, linesDiffer: 0 };
+  const bodies = record.pages.map((page, at): PageBody => {
+    const lines = linesOfPages[at]!;
+    const text = pageBody(page, lines);
+    const offsets = new Int32Array(text.length).fill(-1);
+    const places = new Int32Array(text.length).fill(-1);
+    if (page.status === "failed")
+      return {
+        text,
+        offsets,
+        places,
+        page: null,
+        furniture: [],
+        printed: [],
+        bodyLines: [],
+      };
+    const sources = lineSources(live[at]!);
+    for (const [place, facts] of page.lines.entries()) {
+      const source = sources[place];
+      const box = source && boxOf(source.chars);
+      checks.lines++;
+      if (
+        source?.text !== facts.text ||
+        box?.some((side, i) => Math.abs(side - facts.box[i]!) > 0.1)
+      )
+        checks.linesDiffer++;
+    }
+    const bodyPlaces = page.lines
+      .keys()
+      .filter((place) => !lines.furniture.includes(place))
+      .toArray();
+    const bodyLines = linesOfBody(page, lines).map(({ facts, start }, i) => {
+      const place = bodyPlaces[i]!;
+      for (let unit = 0; unit < facts.text.length; unit++) {
+        offsets[start + unit] = sources[place]?.offsets[unit] ?? -1;
+        places[start + unit] = place;
+      }
+      return { place, start, end: start + facts.text.length };
+    });
+    return {
+      text,
+      offsets,
+      places,
+      page,
+      furniture: lines.furniture,
+      printed: sources,
+      bodyLines,
+    };
+  });
+  return {
+    md5,
+    record,
+    live,
+    bodies,
+    furniture: bodies.map(({ page, furniture }) =>
+      furniture.map((place) => page!.lines[place]!.box),
+    ),
+    checks,
+  };
+}
+
+export const boxesOf = (
+  { page, furniture }: PageBody,
+  first: number,
+  last: number,
+): Rect[] =>
+  page === null
+    ? []
+    : page.lines.flatMap(({ box }, place) =>
+        place >= first && place <= last && !furniture.includes(place)
+          ? [box]
+          : [],
+      );
+
+const CONTEXT = 32;
+const LONGEST = 200;
+/** The second half of a character, a mark, or a part of a Korean syllable. */
+const GOES_ON = /[\udc00-\udfff\p{M}\u{1160}-\u{11ff}]/u;
+
+/** Moves the ends inward to whole characters. */
+export function cut(
+  { bodies, md5 }: CorpusPdf,
+  pageIndex: number,
+  [from, to, shortest = 8]: readonly [
+    from: number,
+    to: number,
+    shortest?: number,
+  ],
+): Sample | null {
+  const body = bodies[pageIndex]!;
+  const { text, offsets, places } = body;
+  const hasCharacter = (unit: number) =>
+    offsets[unit]! >= 0 && /\S/u.test(text[unit]!);
+  let start = Math.max(0, from);
+  let end = Math.min(text.length, to, start + LONGEST);
+  while (start < end && (!hasCharacter(start) || GOES_ON.test(text[start]!)))
+    start++;
+  while (
+    end > start &&
+    (!hasCharacter(end - 1) ||
+      GOES_ON.test(text[end - 1]!) ||
+      GOES_ON.test(text[end] ?? ""))
+  )
+    end--;
+  if (end - start < shortest) return null;
+  return {
+    anchor: {
+      exact: text.slice(start, end),
+      prefix: text.slice(Math.max(0, start - CONTEXT), start),
+      suffix: text.slice(end, end + CONTEXT),
+      hint: { kind: "pdf", pageIndex, at: start / text.length, md5 },
+    },
+    truth: {
+      first: { pageIndex, offset: offsets[start]! },
+      last: { pageIndex, offset: offsets[end - 1]! },
+      boxes: new Map([
+        [pageIndex, boxesOf(body, places[start]!, places[end - 1]!)],
+      ]),
+    },
+  };
+}
+
+export function acrossPageEnd(
+  pdf: CorpusPdf,
+  pageIndex: number,
+  { before, after }: { readonly before: number; readonly after: number },
+): Sample | null {
+  const page = pdf.bodies[pageIndex]!;
+  const next = pdf.bodies[pageIndex + 1];
+  if (next === undefined) return null;
+  const { length } = page.text;
+  const head = cut(pdf, pageIndex, [length - before, length, 1]);
+  const tail = cut(pdf, pageIndex + 1, [0, after, 1]);
+  if (head === null || tail === null) return null;
+  const start = length - head.anchor.exact.length - head.anchor.suffix.length;
+  return {
+    anchor: {
+      exact: `${page.text.slice(start)}${tail.anchor.prefix}${tail.anchor.exact}`,
+      prefix: head.anchor.prefix,
+      suffix: tail.anchor.suffix,
+      hint: { ...head.anchor.hint, endPageIndex: pageIndex + 1 },
+    },
+    truth: {
+      first: head.truth.first,
+      last: tail.truth.last,
+      boxes: new Map([...head.truth.boxes, ...tail.truth.boxes]),
+    },
+  };
+}

@@ -1,0 +1,345 @@
+import type { StructuredChar } from "#chars.ts";
+import { describe, expect, it } from "vitest";
+
+import type { DurableAnchor, PdfLocator } from "@zotlit/shared/anchor";
+
+import type { AnchorPage, PdfSpan } from "./page-run.ts";
+import { PdfAnchorResolver } from "./resolve.ts";
+import { positionOfSpan } from "./zotero-interop.ts";
+
+const LINE_HEIGHT = 10;
+
+/** The characters of one page. A "-" at a line end is a hyphen that `readableChars` marks as ignorable. */
+const charsOf = (...lines: string[]): StructuredChar[] =>
+  lines.flatMap((line, row) => {
+    const chars = Array.from(line).flatMap((c, column) =>
+      c === " " ? [] : [{ c, column }],
+    );
+    const y = 700 - row * LINE_HEIGHT;
+    return chars.map(({ c, column }, at): StructuredChar => {
+      const isLast = at === chars.length - 1;
+      const rect = [column * 5, y, column * 5 + 5, y + 8] as const;
+      return {
+        c,
+        u: c,
+        rect,
+        inlineRect: rect,
+        offset: at,
+        fontSize: 8,
+        fontName: "Times",
+        baseline: y,
+        rotation: 0,
+        spaceAfter: line[column + 1] === " ",
+        lineBreakAfter: isLast,
+        ignorable: isLast && c === "-",
+      };
+    });
+  });
+
+const FILE = "a".repeat(32);
+const NEWER_FILE = "b".repeat(32);
+
+type Page = readonly StructuredChar[] | AnchorPage | null;
+
+function open(pages: readonly Page[], md5 = FILE) {
+  const read: number[] = [];
+  const resolver = new PdfAnchorResolver({
+    pageCount: pages.length,
+    md5,
+    page: async (at) => {
+      read.push(at);
+      const page = pages[at]!;
+      return Array.isArray(page)
+        ? { chars: page as readonly StructuredChar[], furniture: [] }
+        : (page as AnchorPage | null);
+    },
+  });
+  return { resolver, read };
+}
+
+const link = (
+  exact: string,
+  {
+    prefix = "",
+    suffix = "",
+    ...hint
+  }: { prefix?: string; suffix?: string } & Partial<PdfLocator> = {},
+): DurableAnchor<PdfLocator> => ({
+  exact,
+  prefix,
+  suffix,
+  hint: { kind: "pdf", pageIndex: 0, md5: FILE, ...hint },
+});
+
+const textOf = (pages: readonly Page[], span: PdfSpan) =>
+  span
+    .map(({ pageIndex, start, end }) =>
+      (pages[pageIndex] as readonly StructuredChar[])
+        .slice(start, end)
+        .map(({ c }) => c)
+        .join(""),
+    )
+    .join("|");
+
+const RIVER = charsOf(
+  "Rivers carry sand to the sea in each environ-",
+  "ment that we have measured since the flood.",
+);
+const HILLS = charsOf(
+  "Hills lose their soil to the wind and rain in",
+  "a dry season that lasts for half of the year.",
+);
+const COVER = charsOf("A cover page of the publisher");
+
+describe("a link into the same file", () => {
+  it("finds a sentence over a line end, with and without its hyphen", async () => {
+    const pages = [COVER, RIVER];
+    const { resolver } = open(pages);
+    for (const word of ["environment", "environ-ment"]) {
+      const found = await resolver.resolve(
+        link(`each ${word} that`, {
+          prefix: "sand to the sea in ",
+          suffix: " we have measured",
+          pageIndex: 1,
+          at: 0.4,
+        }),
+      );
+      expect(found.status).toBe("exact");
+      expect(textOf(pages, (found as { place: PdfSpan }).place)).toBe(
+        "eachenviron-mentthat",
+      );
+    }
+  });
+
+  it("finds a sentence over a page end and leaves out the running head", async () => {
+    const head = charsOf("Journal of Rivers 12");
+    const next = [...head, ...HILLS];
+    const { resolver } = open([
+      RIVER,
+      { chars: next, furniture: [[0, 700, 100, 708]] },
+    ]);
+    const found = await resolver.resolve(
+      link("since the flood. Hills lose their soil", {
+        prefix: "that we have measured ",
+        suffix: " to the wind",
+        endPageIndex: 1,
+        at: 0.8,
+      }),
+    );
+    expect(found).toMatchObject({
+      status: "exact",
+      place: [
+        { pageIndex: 0, end: RIVER.length },
+        { pageIndex: 1, start: head.length },
+      ],
+    });
+  });
+
+  it.for([0.08, undefined])(
+    "reads only the pages beside the hint, with the height %s",
+    async (at) => {
+      const pages = Array.from({ length: 20 }, () => HILLS);
+      pages[9] = RIVER;
+      const { resolver, read } = open(pages);
+      const anchor = link("carry sand to the sea", {
+        prefix: "Rivers ",
+        suffix: " in each environment",
+        pageIndex: 9,
+        at,
+      });
+      expect(await resolver.resolve(anchor)).toMatchObject({ status: "exact" });
+      expect(read.toSorted((a, b) => a - b)).toEqual([6, 7, 8, 9, 10, 11, 12]);
+    },
+  );
+});
+
+describe("a link after a page was inserted", () => {
+  it("goes to the sentence on its new page", async () => {
+    const pages = [COVER, HILLS, RIVER];
+    const { resolver } = open(pages, NEWER_FILE);
+    const found = await resolver.resolve(
+      link("carry sand to the sea", {
+        prefix: "Rivers ",
+        suffix: " in each environment",
+        pageIndex: 1,
+        at: 0.08,
+      }),
+    );
+    expect(found).toMatchObject({
+      status: "relocated",
+      place: [{ pageIndex: 2 }],
+    });
+  });
+
+  it("chooses between two pages with the same four characters by the text around them", async () => {
+    const pages = [
+      COVER,
+      charsOf("我们先讨论气候变化对农业的影响，再看水资源。"),
+      charsOf("许多研究认为气候变化会让洪水更加频繁。"),
+    ];
+    const { resolver } = open(pages, NEWER_FILE);
+    const found = await resolver.resolve(
+      link("气候变化", {
+        prefix: "许多研究认为",
+        suffix: "会让洪水更加频繁。",
+        pageIndex: 1,
+        at: 0.3,
+      }),
+    );
+    expect(found).toMatchObject({
+      status: "relocated",
+      place: [{ pageIndex: 2, start: 6, end: 10 }],
+    });
+  });
+});
+
+describe("a text that differs a little", () => {
+  const context = {
+    prefix: "Rivers carry sand to the sea ",
+    suffix: " that we have measured since",
+    md5: NEWER_FILE,
+  };
+
+  it("is found with one letter changed", async () => {
+    const pages = [RIVER];
+    const { resolver } = open(pages);
+    const found = await resolver.resolve(link("in each envirunment", context));
+    expect(found.status).toBe("relocated");
+    expect(textOf(pages, (found as { place: PdfSpan }).place)).toBe(
+      "ineachenviron-ment",
+    );
+  });
+
+  it.for([
+    ["資訊檢索系統", "信息检索系统的资讯检索系统很快"],
+    ["资讯检索系统", "信息檢索系統的資訊檢索系統很快"],
+  ] as const)(
+    "is found in the other Chinese script: %s",
+    async ([exact, text]) => {
+      const { resolver } = open([charsOf(text)]);
+      expect(await resolver.resolve(link(exact))).toMatchObject({
+        status: "relocated",
+        place: [{ start: 7, end: 13 }],
+      });
+    },
+  );
+
+  it.for([
+    ["ガラス", "カラス"],
+    ["ガラス".normalize("NFD"), "カラス"],
+    ["カラス", "ガラス"],
+    ["パン", "ハン"],
+    ["ハン", "パン"],
+    ["−1.0", "−10"],
+    ["1.0", "−1.0"],
+    ["−1.0", "1.0"],
+    ["p < 0.05", "p > 0.05"],
+    ["10", "−10"],
+    ["0.05", "0.06"],
+    ["2000.0", "200.0"],
+    ["4", "¼"],
+  ] as const)("is not found when %s is %s", async ([linked, printed]) => {
+    const { resolver } = open([
+      charsOf(
+        `Rivers carry sand to the sea ${printed} that we have measured since`,
+      ),
+    ]);
+    for (const around of [context, { md5: NEWER_FILE }])
+      expect(await resolver.resolve(link(linked, around))).toEqual({
+        status: "unresolvable",
+        reason: "text-removed",
+      });
+  });
+});
+
+describe("a text that is in the file two times", () => {
+  const TWO = [RIVER, HILLS, HILLS, HILLS, HILLS, RIVER];
+  const anchor = {
+    prefix: "Rivers ",
+    suffix: " in each environment",
+    at: 0.08,
+  };
+
+  it("is ambiguous after the file changed", async () => {
+    const { resolver } = open(TWO, NEWER_FILE);
+    expect(
+      await resolver.resolve(link("carry sand to the sea", anchor)),
+    ).toMatchObject({
+      status: "ambiguous",
+      candidates: [[{ pageIndex: 0 }], [{ pageIndex: 5 }]],
+    });
+  });
+
+  it.for([0, 5])("is exact in the same file on page %i", async (pageIndex) => {
+    const { resolver } = open(TWO);
+    expect(
+      await resolver.resolve(
+        link("carry sand to the sea", { ...anchor, pageIndex }),
+      ),
+    ).toMatchObject({ status: "exact", place: [{ pageIndex }] });
+  });
+
+  it.for([0.08, undefined])(
+    "is ambiguous when a page beside the hint has it too, with the height %s",
+    async (at) => {
+      const { resolver } = open([HILLS, RIVER, RIVER]);
+      expect(
+        await resolver.resolve(
+          link("carry sand to the sea", { ...anchor, pageIndex: 1, at }),
+        ),
+      ).toMatchObject({ status: "ambiguous" });
+    },
+  );
+});
+
+describe("a page number that is wrong", () => {
+  it.for([1, 2, 3])("by %i does not open the text of that page", async (by) => {
+    const pages = [HILLS, HILLS, HILLS, HILLS, HILLS];
+    pages[4] = charsOf("Glaciers carry sand to the sea in a cold summer.");
+    pages[4 - by] = RIVER;
+    for (const md5 of [FILE, NEWER_FILE]) {
+      const { resolver } = open(pages, md5);
+      expect(
+        await resolver.resolve(
+          link("carry sand to the sea", {
+            prefix: "Glaciers ",
+            suffix: " in a cold summer.",
+            pageIndex: 4 - by,
+            at: 0.2,
+          }),
+        ),
+      ).toMatchObject({ status: "relocated", place: [{ pageIndex: 4 }] });
+    }
+  });
+});
+
+describe("a text that nothing finds", () => {
+  it.for([
+    ["scanned-no-text", []],
+    ["page-failed", null],
+    ["broken-cmap", charsOf("Rivers carry \u{0}and to the \u{0}ea.")],
+    ["text-removed", RIVER],
+  ] as const)("gives the reason %s", async ([reason, page]) => {
+    const { resolver } = open([page, HILLS]);
+    expect(await resolver.resolve(link("Volcanoes erupt"))).toEqual({
+      status: "unresolvable",
+      reason,
+    });
+  });
+});
+
+it("gives Zotero one rectangle for each line of a place over a page end", () => {
+  const pages = [RIVER, HILLS];
+  const [first] = charsOf("Rivers");
+  const start = RIVER.findIndex(({ lineBreakAfter }) => lineBreakAfter) - 2;
+  const position = positionOfSpan(
+    [
+      { pageIndex: 0, start, end: RIVER.length },
+      { pageIndex: 1, start: 0, end: 5 },
+    ],
+    (at) => pages[at]!,
+  );
+  expect(position).toMatchObject({ pageIndex: 0 });
+  expect(position.rects).toHaveLength(2);
+  expect(position.nextPageRects).toEqual([[first!.rect[0], 700, 25, 708]]);
+});
