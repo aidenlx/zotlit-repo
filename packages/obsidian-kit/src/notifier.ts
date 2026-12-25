@@ -1,10 +1,10 @@
 import type { NoticeMessage } from "#notice.ts";
-import type { Duration } from "effect";
 import type { Scope } from "effect";
 import {
   Cause,
   Context,
   Deferred,
+  Duration,
   Effect,
   Exit,
   FiberSet,
@@ -103,11 +103,11 @@ export const reportProgress = Effect.fn("Notifier.reportProgress")(function* <
   const exit = Option.isSome(early) ? early.value : yield* outcome;
   if (Exit.isSuccess(exit)) {
     const { success } = copy;
-    yield* notice.setMessage(
+    return yield* showOutcome(
       typeof success === "function" ? success(exit.value) : success,
+      copy.successDuration ?? "2 seconds",
+      notice,
     );
-    yield* Effect.sleep(copy.successDuration ?? "2 seconds");
-    return;
   }
   if (Cause.hasInterruptsOnly(exit.cause)) return;
   const { error } = copy;
@@ -116,9 +116,28 @@ export const reportProgress = Effect.fn("Notifier.reportProgress")(function* <
     typeof error === "function" ? error : () => error,
   );
   if (message === undefined) return;
-  yield* notice.setMessage(message);
-  yield* Effect.sleep("4 seconds");
+  yield* showOutcome(message, "4 seconds", notice);
 }, Effect.scoped);
+
+const showOutcome = Effect.fnUntraced(function* (
+  message: NoticeMessage,
+  duration: Duration.Input,
+  progress?: ProgressNotice,
+) {
+  const notifier = yield* Notifier;
+  const hasButton =
+    typeof message !== "string" && (message.actions ?? []).length > 0;
+  if (progress && !hasButton) {
+    yield* progress.setMessage(message);
+    yield* Effect.sleep(duration);
+    return;
+  }
+  yield* notifier.show(message, {
+    duration: hasButton
+      ? 0
+      : Duration.toMillis(Duration.fromInputUnsafe(duration)),
+  });
+});
 
 const failureMessage = Effect.fnUntraced(function* (
   cause: Cause.Cause<unknown>,
@@ -156,9 +175,6 @@ export const withProgress = <A, E, R>(
     }),
   );
 
-const outcomeDuration = (message: NoticeMessage, plain: number): number =>
-  typeof message !== "string" && (message.actions ?? []).length > 0 ? 0 : plain;
-
 export interface OutcomeCopy<A> {
   readonly success: (result: A) => NoticeMessage | undefined;
   readonly error: (error: unknown) => NoticeMessage | undefined;
@@ -169,23 +185,18 @@ export const reportOutcome = Effect.fn("Notifier.reportOutcome")(function* <
   E,
   R,
 >(task: Effect.Effect<A, E, R>, copy: OutcomeCopy<A>) {
-  const notifier = yield* Notifier;
   const exit = yield* Effect.exit(task);
   if (Exit.isSuccess(exit)) {
     const message = copy.success(exit.value);
     if (message !== undefined && message !== "")
-      yield* notifier.show(message, {
-        duration: outcomeDuration(message, 2000),
-      });
+      yield* showOutcome(message, "2 seconds");
     return;
   }
   if (Cause.hasInterruptsOnly(exit.cause))
     return yield* Effect.failCause(exit.cause);
   const message = yield* failureMessage(exit.cause, copy.error);
   if (message !== undefined && message !== "")
-    yield* notifier.show(message, {
-      duration: outcomeDuration(message, 4000),
-    });
+    yield* showOutcome(message, "4 seconds");
 });
 
 /**

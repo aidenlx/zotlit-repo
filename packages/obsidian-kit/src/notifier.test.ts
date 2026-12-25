@@ -19,11 +19,13 @@ import { UserCancelled } from "@zotlit/plugin-kernel/user-cancel.ts";
 
 import { testNotifier } from "./__fixtures__/notifier.ts";
 import { LegacyPortError } from "./legacy-port.ts";
+import { noticeText } from "./notice.ts";
 import type { NoticeMessage } from "./notifier.ts";
 import {
   noticeFibers,
   Notifier,
   reportOutcome,
+  withOutcome,
   withProgress,
 } from "./notifier.ts";
 
@@ -84,6 +86,43 @@ const observedNotifier = Effect.fnUntraced(function* () {
   };
 });
 
+describe("a message with a button", () => {
+  const withButton = (title: string) => ({
+    title,
+    actions: [{ label: "Get help", run: () => {} }],
+  });
+  const copy = {
+    loading: "Creating",
+    success: () => withButton("Created"),
+    error: () => withButton("Failed"),
+  };
+  type Task = Effect.Effect<string, string>;
+
+  it.effect.each([
+    { path: "reportOutcome", run: (task: Task) => reportOutcome(task, copy) },
+    { path: "withOutcome", run: (task: Task) => withOutcome(task, copy) },
+    { path: "withProgress", run: (task: Task) => withProgress(task, copy) },
+  ])("stays open until it is closed, through $path", ({ run }) =>
+    Effect.gen(function* () {
+      const notifier = testNotifier();
+      const context = yield* Layer.build(notifier.layer);
+      for (const task of [Effect.fail("disk full"), Effect.succeed("Paper")])
+        yield* Effect.exit(run(task)).pipe(Effect.provideContext(context));
+      yield* TestClock.adjust("1 minute");
+      expect(
+        notifier.notices.map(({ messages, duration, hidden }) => ({
+          title: messages.map(noticeText),
+          duration,
+          hidden,
+        })),
+      ).toEqual([
+        { title: ["Failed"], duration: 0, hidden: false },
+        { title: ["Created"], duration: 0, hidden: false },
+      ]);
+    }),
+  );
+});
+
 describe("reportOutcome", () => {
   const copy = {
     success: (result: string) =>
@@ -101,26 +140,6 @@ describe("reportOutcome", () => {
         { messages: ["Failed: disk full"], duration: 4000, hidden: false },
       ]);
     }),
-  );
-
-  it.effect.each([
-    { outcome: "failure", task: Effect.fail("disk full") },
-    { outcome: "success", task: Effect.succeed("Paper") },
-  ])(
-    "keeps the notice of a $outcome with a button until it is closed",
-    ({ task }) =>
-      Effect.gen(function* () {
-        const notifier = testNotifier();
-        const withButton = () => ({
-          title: "Notice",
-          actions: [{ label: "Get help", run: () => {} }],
-        });
-        yield* reportOutcome<string, string, never>(task, {
-          success: withButton,
-          error: withButton,
-        }).pipe(Effect.provide(notifier.layer));
-        expect(notifier.notices.map(({ duration }) => duration)).toEqual([0]);
-      }),
   );
 
   it.effect("shows nothing when the task aborts", () =>
