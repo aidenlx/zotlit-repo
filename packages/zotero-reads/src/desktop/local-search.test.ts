@@ -12,6 +12,7 @@ import {
   Effect,
   Fiber,
   Layer,
+  Option,
   PlatformError,
   Stream,
   SubscriptionRef,
@@ -69,6 +70,7 @@ import { loadSearchTokenizer } from "./search-tokenizer.ts";
 import { snapshotRevision } from "./snapshot-revision.ts";
 import { layerSource } from "./source.ts";
 
+import { damageFile } from "#__fixtures__/damage-file.ts";
 import { endsRows, unpairedRows } from "#__fixtures__/ends-rows.ts";
 import {
   findIn,
@@ -877,6 +879,42 @@ describe.skipIf(LIBRARY === null)(
             building: building.flat(),
             ready: yield* herbHits(reads),
           }).toEqual({ replaced: "Building", building: [], ready: truth });
+        }).pipe(Effect.scoped),
+    );
+
+    it.effect.each([
+      { name: "from its first byte", from: 0 },
+      { name: "after its first page", from: 4096 },
+    ])(
+      "replaces an index file that is damaged $name, says so, and answers from the new file",
+      ({ from }) =>
+        Effect.gen(function* () {
+          const databasePath = seededDatabase();
+          const path = join(databasePath, "..", "search.sqlite");
+          const config = localConfig(databasePath, {
+            library: LIBRARY!,
+            version: 1,
+            path,
+          });
+          const before = yield* Effect.scoped(
+            Effect.flatMap(openReads(config), (reads) =>
+              searchUntilBuilt(reads, "kahneman"),
+            ),
+          );
+          damageFile(path, from);
+
+          const reads = yield* openReads(config);
+          const replaced = yield* reads.Changes().pipe(
+            Stream.filter((event) => event._tag === "search-file-replaced"),
+            Stream.runHead,
+            Effect.forkChild({ startImmediately: true }),
+          );
+          const after = yield* searchUntilBuilt(reads, "kahneman");
+          expect(after.keys).toEqual(before.keys);
+          const event = yield* Fiber.join(replaced);
+          expect(event).toEqual(
+            Option.some({ _tag: "search-file-replaced", file: "index" }),
+          );
         }).pipe(Effect.scoped),
     );
 
