@@ -52,6 +52,7 @@ import {
 import { reapCslStore } from "./reap-temps.ts";
 import { resolveInstalledStyle } from "./styles.ts";
 
+import { titleOrKey } from "#core/item-title.ts";
 import {
   documentPresentation,
   effectivePresentation,
@@ -348,7 +349,7 @@ const readItems = Effect.fn("PandocCli.readItems")(function* (
     items.set(indexedKey, {
       citationKey:
         ("citationKey" in item.fields ? item.fields.citationKey : null) ?? null,
-      title: ("title" in item.fields ? item.fields.title : null) ?? item.key,
+      title: titleOrKey(item),
     });
   }
   return items;

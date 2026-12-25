@@ -1,6 +1,8 @@
+import type { PluginManifest } from "obsidian";
 import { apiVersion } from "obsidian";
 
 import { docsUrl } from "@zotlit/obsidian-kit/docs-url.ts";
+import { getHelp } from "@zotlit/obsidian-kit/help-action.ts";
 import type {
   NoticeAction,
   NoticeContent,
@@ -31,7 +33,7 @@ export type BelowFloorReport =
       readonly needed: string;
     };
 
-export interface BelowFloorHost {
+export interface SupportHost {
   readonly plugin: string;
   readonly version: string;
   readonly obsidian: string;
@@ -84,27 +86,32 @@ function opens(label: string, url: string): NoticeAction {
   };
 }
 
-const getHelp = (): NoticeAction =>
-  opens(m.notice_below_floor_get_help(), docsUrl(`${GUIDE}#get-help`));
+export const startDetails = (
+  { plugin, version, obsidian, userAgentForSupport }: SupportHost,
+  facts: readonly string[],
+): string =>
+  [
+    `${plugin} ${version} could not start.`,
+    `Obsidian: ${obsidian}`,
+    ...facts,
+    `User agent: ${userAgentForSupport}`,
+  ].join("\n");
 
 export function belowFloorDetails(
   report: Exclude<BelowFloorReport, { kind: "desktop" }>,
-  host: BelowFloorHost,
+  host: SupportHost,
 ): string {
   const component = COMPONENT[report.platform];
-  return [
-    `${host.plugin} ${host.version} could not start.`,
-    `Obsidian: ${host.obsidian}`,
+  return startDetails(host, [
     `Platform: ${report.platform}`,
     `Found: ${report.found === null ? "unknown" : `${component} ${report.found}`}`,
     `Needed: ${component} ${report.needed} or later`,
-    `User agent: ${host.userAgentForSupport}`,
-  ].join("\n");
+  ]);
 }
 
 export function belowFloorNotice(
   report: BelowFloorReport,
-  host: BelowFloorHost,
+  host: SupportHost,
 ): NoticeContent {
   const { plugin } = host;
   if (report.kind === "desktop") return installerNotice(plugin);
@@ -131,8 +138,7 @@ export function belowFloorNotice(
         ),
       ],
     };
-  const details = belowFloorDetails(report, host);
-  return {
+  return noticeWithDetails({
     title: m.notice_below_floor_failed_title({ plugin }),
     lines: [
       found === null
@@ -140,6 +146,23 @@ export function belowFloorNotice(
         : messages.supported({ plugin, found }),
       m.notice_below_floor_ask_help(),
     ],
+    details: belowFloorDetails(report, host),
+    help: getHelp(docsUrl(`${GUIDE}#get-help`)),
+  });
+}
+
+export function noticeWithDetails({
+  title,
+  lines,
+  details,
+  help,
+}: Pick<NoticeContent, "title" | "lines"> & {
+  readonly details: string;
+  readonly help: NoticeAction;
+}): NoticeContent {
+  return {
+    title,
+    lines,
     actions: [
       {
         label: m.notice_below_floor_copy(),
@@ -150,7 +173,7 @@ export function belowFloorNotice(
                 {
                   title: m.notice_below_floor_copied(),
                   lines: [m.notice_below_floor_copied_next()],
-                  actions: [getHelp()],
+                  actions: [help],
                 },
                 0,
               );
@@ -158,7 +181,7 @@ export function belowFloorNotice(
             (error: unknown) => {
               // oxlint-disable-next-line effecttsgo/global-console, zotlit-logging/effect-logging-only -- the below-floor notice runs without the plugin's Effect logger
               console.warn(
-                "Could not copy the details of a below-floor start",
+                "Could not copy the details of a failed start",
                 error,
               );
               new BaseNotice(
@@ -168,7 +191,7 @@ export function belowFloorNotice(
                     m.notice_below_floor_copy_failed_next(),
                     ...details.split("\n"),
                   ],
-                  actions: [getHelp()],
+                  actions: [help],
                 },
                 0,
               );
@@ -176,23 +199,25 @@ export function belowFloorNotice(
           );
         },
       },
-      getHelp(),
+      help,
     ],
   };
 }
 
+export const supportHost = ({
+  name,
+  version,
+}: Pick<PluginManifest, "name" | "version">): SupportHost => ({
+  plugin: name,
+  version,
+  obsidian: apiVersion,
+  userAgentForSupport: Platform.userAgentForSupport(),
+});
+
 export function belowFloorStart(floor: HostFloor): StartShell {
   return async (plugin) => {
     const report = belowFloorReport(await hostVersion(floor));
-    new BaseNotice(
-      belowFloorNotice(report, {
-        plugin: plugin.manifest.name,
-        version: plugin.manifest.version,
-        obsidian: apiVersion,
-        userAgentForSupport: Platform.userAgentForSupport(),
-      }),
-      0,
-    );
+    new BaseNotice(belowFloorNotice(report, supportHost(plugin.manifest)), 0);
     return undefined;
   };
 }

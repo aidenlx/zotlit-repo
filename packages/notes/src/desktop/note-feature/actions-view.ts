@@ -30,11 +30,11 @@ import type {
 import { runBatchUpdateAll } from "./update-batch.ts";
 import {
   noteOperationDiagnosticContent,
+  operationFailure,
   updateNoteToast,
   updateWithNotice,
 } from "./update-single.ts";
 
-import { isInertTemplateError } from "#core/template/errors.ts";
 import { importedNoteProfileErrorNotice } from "#desktop/note-import/batch-import-notices.ts";
 import { reimportNoteByKey } from "#desktop/note-import/batch-import.ts";
 import { plainNoteError } from "#obsidian/note-feature/errors.ts";
@@ -157,10 +157,8 @@ export function reimportNoteToast(options: {
     success: reimportNoteNotice,
     error: (e) =>
       missingPartialNotice(e, options) ??
-      (isInertTemplateError(e)
-        ? e.message
-        : (importedNoteProfileErrorNotice(e, options) ??
-          m.notice_reimport_note_failed())),
+      importedNoteProfileErrorNotice(e, options) ??
+      operationFailure(m.notice_reimport_note_failed(), e),
   };
 }
 
@@ -191,7 +189,7 @@ export function overwriteNoteToast(options: { app: App }): ProgressCopy<{
       const e = plainNoteError(failure);
       return (
         missingPartialNotice(e, options) ??
-        (isInertTemplateError(e) ? e.message : m.notice_overwrite_note_failed())
+        operationFailure(m.notice_overwrite_note_failed(), e)
       );
     },
   };

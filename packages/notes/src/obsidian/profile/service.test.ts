@@ -606,6 +606,13 @@ describe("Profile", () => {
           f.profileService.prepareImport(document("default")),
         );
         expect(reserved).toBeInstanceOf(ProfileOperationError);
+        const broken = yield* Effect.flip(
+          f.profileService.prepareImport("---\nid: [\n---\nBody"),
+        );
+        expect(broken).toMatchObject({
+          _tag: "ProfileOperationError",
+          cause: { _tag: "LiteratureNoteTemplateError" },
+        });
         const invalid = yield* Effect.flip(
           f.profileService.prepareImport(document("my-profile-1")),
         );

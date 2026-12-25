@@ -32,7 +32,10 @@ import type { Item, Library } from "@zotlit/db";
 import { createFixtureSchema } from "@zotlit/db-testing";
 import { createClient } from "@zotlit/db/__fixtures__/client";
 import type { NodeDatabaseClient } from "@zotlit/db/client/node";
-import { testNotifier } from "@zotlit/obsidian-kit/__fixtures__/notifier.ts";
+import {
+  noticeContentOf,
+  testNotifier,
+} from "@zotlit/obsidian-kit/__fixtures__/notifier.ts";
 import { MemoryFileManager } from "@zotlit/obsidian-kit/__fixtures__/obsidian-file-manager.ts";
 import { createObsidianHost } from "@zotlit/obsidian-kit/__fixtures__/obsidian-host.ts";
 import { MetadataCache } from "@zotlit/obsidian-kit/obsidian-metadata-cache.ts";
@@ -731,8 +734,10 @@ describe("a write that rejects", () => {
         );
         const { runFailed } = modal.text;
         expect(
-          typeof runFailed === "function" ? runFailed(error) : runFailed,
-        ).toBe("Inert message");
+          noticeContentOf(
+            typeof runFailed === "function" ? runFailed(error) : runFailed,
+          ).lines,
+        ).toEqual(["Inert message"]);
       }),
   );
 
@@ -826,8 +831,10 @@ describe("a write that rejects", () => {
         );
         const { runFailed } = modal.text;
         expect(
-          typeof runFailed === "function" ? runFailed(error) : runFailed,
-        ).toBe("Inert message");
+          noticeContentOf(
+            typeof runFailed === "function" ? runFailed(error) : runFailed,
+          ).lines,
+        ).toEqual(["Inert message"]);
       }),
   );
 

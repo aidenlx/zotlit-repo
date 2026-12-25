@@ -1,7 +1,9 @@
 import { Effect, Schema } from "effect";
 import type { App, TFile } from "obsidian";
 
+import { failureWithHelp } from "@zotlit/obsidian-kit/failure-notice.ts";
 import { BaseNotice } from "@zotlit/obsidian-kit/notice.ts";
+import type { NoticeContent } from "@zotlit/obsidian-kit/notice.ts";
 import { withProgress } from "@zotlit/obsidian-kit/notifier.ts";
 import type {
   NoticeMessage,
@@ -32,6 +34,14 @@ export interface UpdateNoteCopy extends ProgressCopy<UpdateResult> {
   readonly error: (error: unknown) => NoticeMessage;
 }
 
+export const operationFailure = (
+  title: string,
+  error: unknown,
+): NoticeContent =>
+  isInertTemplateError(error)
+    ? { title, lines: [error.message] }
+    : failureWithHelp(title);
+
 export function updateNoteToast(
   scope: UpdateScope,
   options: { app?: App } = {},
@@ -44,9 +54,7 @@ export function updateNoteToast(
     const cause = plainNoteError(failure);
     return (
       missingPartialNotice(cause, options) ??
-      (isInertTemplateError(cause)
-        ? cause.message
-        : m.notice_update_note_failed())
+      operationFailure(m.notice_update_note_failed(), cause)
     );
   };
   if (scope === "metadata") {
@@ -66,9 +74,7 @@ export function updateNoteToast(
         ? diagnosticContent(result.diagnostic)
         : result.bodyUpdated
           ? m.notice_updated_note()
-          : result.noManagedBlock
-            ? m.notice_updated_note_no_managed_block()
-            : m.notice_updated_note_no_region(),
+          : m.notice_updated_note_no_managed_block(),
     error,
   };
 }
@@ -87,9 +93,7 @@ export function batchUpdateNotices(app: App): BatchUpdateNotices {
       const cause = plainNoteError(error);
       return (
         missingPartialNotice(cause, { app }) ??
-        (isInertTemplateError(cause)
-          ? cause.message
-          : m.batch_update_run_failed())
+        operationFailure(m.batch_update_run_failed(), cause)
       );
     },
   };
@@ -133,9 +137,9 @@ export function createNoteToast(
         missingPartialNotice(e, options) ??
         (Schema.is(FileExists)(e)
           ? m.notice_create_note_name_taken({ path: e.path })
-          : Schema.is(EmptyFilenameError)(e) || isInertTemplateError(e)
+          : Schema.is(EmptyFilenameError)(e)
             ? e.message
-            : m.notice_create_note_failed())
+            : operationFailure(m.notice_create_note_failed(), e))
       );
     },
   };

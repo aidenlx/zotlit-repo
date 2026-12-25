@@ -30,9 +30,8 @@ export function batchProfileSummary(
       m.batch_profile_updated({ count: profile.updated, label: profile.label }),
     )
     .join(", ");
-  const message = options.aborted
-    ? m.batch_profile_summary_aborted
-    : options.cancelled
+  const message =
+    options.aborted || options.cancelled
       ? m.batch_profile_summary_cancelled
       : m.batch_profile_summary;
   return message({

@@ -153,13 +153,12 @@ describe("originating-note update sequencing", () => {
         h.updateNote.mockResolvedValueOnce({
           bodyUpdated: false,
           duplicateRegionCount: 0,
-          noManagedBlock: true,
         });
         const result = yield* h.view.updateOriginatingNote();
         expect(result).toMatchObject({
           outcome: "updated",
           name: "Original",
-          result: { bodyUpdated: false, noManagedBlock: true },
+          result: { bodyUpdated: false },
         });
         expect(originatingNoteUpdateNotice(h.app, result)).toContain(
           "Original",
