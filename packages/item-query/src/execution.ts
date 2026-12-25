@@ -650,7 +650,6 @@ function soleDescendingField<I extends { scan: ScanRow }>(
     : undefined;
 }
 
-/** The date of a walk of the newest papers, or null when the query cannot take it. */
 function newestWalkOf<I extends { scan: ScanRow }>(
   run: QueryRun<I>,
   tuning: Tuning,
@@ -659,8 +658,8 @@ function newestWalkOf<I extends { scan: ScanRow }>(
   if (run.needsExactCount || run.paperOf !== null) return null;
   const field = soleDescendingField(run, tuning);
   if (field === "dateModified") return field;
-  // With no filter, `topPapersReader` reads this order from the library.
-  return field === "dateAdded" && run.filter !== undefined ? field : null;
+  const topPapersReadsThisOrder = run.filter === undefined;
+  return field === "dateAdded" && !topPapersReadsThisOrder ? field : null;
 }
 
 function topPapersReader<I extends { scan: ScanRow }>(
